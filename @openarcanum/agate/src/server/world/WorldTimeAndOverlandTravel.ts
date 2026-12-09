@@ -133,6 +133,10 @@ export const ARCANUM_OVERLAND_LOCATIONS: readonly OverlandLocation[] = Object.fr
   { id: 'loc:caladon', name: 'Caladon', x: 1605, y: 1829, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: false },
   { id: 'loc:wheel-clan', name: 'Wheel Clan', x: 954, y: 666, mapId: 'Arcanum1-024-fixed', terrain: 'mountains', discoveredByDefault: false },
   { id: 'loc:quintarra', name: 'Quintarra', x: 1549, y: 656, mapId: 'Arcanum1-024-fixed', terrain: 'forest', discoveredByDefault: false },
+  { id: 'loc:isle-of-despair', name: 'Isle of Despair', x: 256, y: 1412, mapId: 'Arcanum1-024-fixed', terrain: 'plains', discoveredByDefault: false },
+  { id: 'loc:tsen-ang', name: "T'sen-Ang", x: 1506, y: 296, mapId: 'Arcanum1-024-fixed', terrain: 'forest', discoveredByDefault: false },
+  { id: 'loc:vendigroth', name: 'Vendigroth Wastes', x: 308, y: 589, mapId: 'Arcanum1-024-fixed', terrain: 'mountains', discoveredByDefault: false },
+  { id: 'loc:the-void', name: 'The Void', x: 100, y: 100, mapId: 'Void', terrain: 'mountains', discoveredByDefault: false },
 ])
 
 const TERRAIN_SPEED_FACTOR: Readonly<Record<OverlandLocation['terrain'], number>> = Object.freeze({

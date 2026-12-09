@@ -1,0 +1,1433 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import {
+  AUTHORITY_PROTOCOL_VERSION,
+  type BetaAudioCueEvent,
+  type BetaEpilogueSnapshot,
+  type BetaGameplaySnapshot,
+  type CalledShotZoneKind,
+  type CombatModeKind,
+} from '../../shared/AuthorityProtocol'
+import {
+  CHARACTER_BACKGROUNDS,
+  CHARACTER_PRESETS,
+  STARTING_SHOP_CATALOG,
+  getBackgroundById,
+  isBackgroundEligible,
+  resolveStartingShopPurchase,
+  startingGoldForBackground,
+} from '../../shared/character/CharacterBackgrounds'
+import {
+  AUTO_LEVEL_SCHEMES,
+  applyAutoLevelScheme,
+  applySkillTraining,
+  createEmptyTrainingState,
+  getAutoLevelScheme,
+  type TrainingTierName,
+} from '../../shared/character/SkillTrainingAndSchemes'
+import { type CharacterBasicTrainingTier, type CharacterSkillId, CHARACTER_SKILL_IDS } from '../../shared/character/CharacterSkills'
+import { type AttributeId, ATTRIBUTE_IDS, type Attributes } from '../../shared/character/NeutralStats'
+import CharacterRecordsLedger, { type FateActionKind } from '../../shared/character/FateAndRecords'
+import TurnBasedCombatScheduler, { type CombatMode } from '../combat/TurnBasedCombatScheduler'
+import {
+  applyItemWear,
+  evaluateRangedAttack,
+  repairItemDurability,
+  type RangedWeaponKind,
+} from '../combat/RangedAndDurabilityCombat'
+import {
+  applyMedicalHeal,
+  calledShotHitPenalty,
+  resolveCriticalSuccess,
+  resurrectActor,
+  type CalledShotZone,
+} from '../combat/CalledShotsCriticalsAndDeath'
+import { distributeCombatXp } from '../combat/PartyCombatAndAiCoordinator'
+import { evaluateAptitudeInterference } from '../../shared/magic/AptitudeAndInterference'
+import MagickCastingEngine, { ALL_COLLEGE_SPELLS, getCollegeSpell } from '../../shared/magic/MagickCollegesMatrix'
+import {
+  ALL_SCHEMATICS,
+  TECH_DISCIPLINES,
+  craftSchematicAtomically,
+  createEmptyTechState,
+  learnFoundSchematic,
+  learnTechDegree,
+  type ActorTechState,
+  type TechDisciplineId,
+} from '../../shared/magic/TechDisciplinesAndCrafting'
+import {
+  payMerchantService,
+  resolveGamblingWager,
+  type MerchantState,
+} from '../trade/MerchantServicesAndGambling'
+import TrapRegistry, {
+  attemptLockpick,
+  attemptPickpocketOrPlant,
+  evaluateBackstab,
+  evaluateProwlingDetection,
+  type LockState,
+} from '../stealth/StealthThievingAndTraps'
+import {
+  ARCANUM_OVERLAND_LOCATIONS,
+  OverlandWorldMapService,
+  WorldClockAndRestService,
+  ambientLightLevelAtHour,
+  isShopOpenAtHour,
+  type RestActionKind,
+} from '../world/WorldTimeAndOverlandTravel'
+import CoopDialogueAndQuestCoordinator from '../dialogue/CoopDialogueAndQuestCoordinator'
+import { ActorSessionStateStore, type ActorSessionRecord, type ActorSessionStoreCheckpoint } from './ActorSessionStateStore'
+
+export const BETA_COMMAND_TYPES = Object.freeze([
+  'beta-state',
+  'apply-background',
+  'starting-shop',
+  'train-skill',
+  'auto-level',
+  'fate-queue',
+  'fate-cancel',
+  'set-combat-mode',
+  'start-encounter',
+  'end-turn',
+  'called-shot',
+  'ranged-attack',
+  'repair-item',
+  'heal-target',
+  'resurrect',
+  'learn-spell',
+  'cast-spell',
+  'cancel-maintained-spell',
+  'identify-item',
+  'learn-tech-degree',
+  'craft-beta-schematic',
+  'merchant-service',
+  'gamble',
+  'lockpick',
+  'toggle-prowl',
+  'pickpocket',
+  'spot-traps',
+  'disarm-trap',
+  'rest',
+  'rest-ready',
+  'overland-travel',
+  'coop-dialogue-open',
+  'coop-dialogue-vote',
+  'coop-dialogue-close',
+  'update-shared-quest',
+  'trigger-ending',
+] as const)
+
+export type BetaCommandType = typeof BETA_COMMAND_TYPES[number]
+
+const BETA_COMMAND_SET = new Set<string>(BETA_COMMAND_TYPES)
+
+export function isBetaCommandType(type: unknown): type is BetaCommandType {
+  return typeof type === 'string' && BETA_COMMAND_SET.has(type)
+}
+
+export interface BetaCommandContext {
+  readonly actorId: string
+  readonly mapId: string
+  readonly location: readonly [number, number]
+  readonly activePlayerIds: readonly string[]
+  readonly activePlayerPositions: ReadonlyMap<string, { readonly mapId: string; readonly location: readonly [number, number] }>
+  readonly isMultiplayer: boolean
+  readonly nowMs: number
+}
+
+export interface BetaCommandSuccess {
+  readonly ok: true
+  readonly result: Record<string, unknown>
+  readonly mutated: boolean
+  readonly audioCues?: readonly BetaAudioCueEvent[]
+  readonly epilogue?: BetaEpilogueSnapshot
+}
+
+export interface BetaCommandFailure {
+  readonly ok: false
+  readonly code: string
+  readonly message: string
+}
+
+export type BetaCommandOutcome = BetaCommandSuccess | BetaCommandFailure
+
+export interface BetaGameplayCheckpoint {
+  readonly format: 'openarcanum-beta-gameplay'
+  readonly version: 1
+  readonly combatMode: CombatModeKind
+  readonly calendar: { readonly day: number; readonly hour: number; readonly minute: number }
+  readonly currentOverlandId: string
+  readonly actorStates: ActorSessionStoreCheckpoint
+  readonly locks: readonly { readonly targetId: string; readonly difficulty: number; readonly keyId: number | null; readonly locked: boolean; readonly jammed: boolean }[]
+  readonly sharedQuests: readonly { readonly id: string; readonly title: string; readonly status: 'active' | 'completed' | 'failed'; readonly rewardClaimed: boolean }[]
+  readonly epilogue: BetaEpilogueSnapshot | null
+}
+
+function trainingTierToNumber(tier: TrainingTierName): CharacterBasicTrainingTier {
+  if (tier === 'master') return 3
+  if (tier === 'expert') return 2
+  if (tier === 'apprentice') return 1
+  return 0
+}
+
+function tierNumberToName(tier: CharacterBasicTrainingTier): TrainingTierName {
+  if (tier >= 3) return 'master'
+  if (tier === 2) return 'expert'
+  if (tier === 1) return 'apprentice'
+  return 'none'
+}
+
+function toProtocolCombatMode(mode: CombatMode): CombatModeKind {
+  return mode === 'real-time' ? 'realtime' : mode
+}
+
+function fromProtocolCombatMode(mode: CombatModeKind): CombatMode {
+  return mode === 'realtime' ? 'real-time' : mode
+}
+
+function toCalledShotZone(zone: CalledShotZoneKind): CalledShotZone {
+  if (zone === 'head') return 'head'
+  if (zone === 'arms') return 'arm'
+  if (zone === 'legs') return 'leg'
+  return 'torso'
+}
+
+function deterministicRoll(seed: number): number {
+  return ((Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0) % 100)
+}
+
+function raceNameToIndex(race: string): number {
+  const list = ['human', 'dwarf', 'elf', 'half_elf', 'gnome', 'halfling', 'half_orc', 'half_ogre']
+  const idx = list.indexOf(race.toLowerCase())
+  return idx >= 0 ? idx : 0
+}
+
+export default class BetaGameplayRuntime {
+  readonly actorStates: ActorSessionStateStore
+  readonly #records = new CharacterRecordsLedger()
+  readonly #magick = new MagickCastingEngine()
+  readonly #traps = new TrapRegistry()
+  readonly #locks = new Map<string, LockState>()
+  readonly #merchants = new Map<string, MerchantState>()
+  readonly #overland = new OverlandWorldMapService()
+  readonly #coopDialogue = new CoopDialogueAndQuestCoordinator()
+  readonly #techStates = new Map<string, ActorTechState>()
+  readonly #dialogueSessions = new Map<string, {
+    npcId: string
+    speakerActorId: string
+    observerActorIds: string[]
+    lowIntelligence: boolean
+    pendingVote: { branchId: string; prompt: string; options: string[]; votes: Record<string, string> } | null
+  }>()
+  #combatScheduler: TurnBasedCombatScheduler
+  #worldClock: WorldClockAndRestService
+  #currentOverlandId = 'loc:shrouded-hills'
+  #pendingRestProposalId: string | null = null
+  #pendingRestReadyActors = new Set<string>()
+  #epilogue: BetaEpilogueSnapshot | null = null
+  #sharedQuests = new Map<string, { id: string; title: string; status: 'active' | 'completed' | 'failed'; rewardClaimed: boolean }>()
+  #tickAccumMs = 0
+  #rollCounter = 1
+  #touched = false
+
+  constructor(actorStates: ActorSessionStateStore, isMultiplayer: boolean) {
+    this.actorStates = actorStates
+    this.#combatScheduler = new TurnBasedCombatScheduler({
+      initialMode: 'real-time',
+      allowTurnBased: true,
+      turnTimeoutMs: isMultiplayer ? 30000 : null,
+    })
+    this.#worldClock = new WorldClockAndRestService(isMultiplayer ? 'coop-ready-check' : 'singleplayer', 1, 10, 0)
+    this.#seedDefaultWorldFixtures()
+  }
+
+  get touched(): boolean {
+    return this.#touched
+  }
+
+  #seedDefaultWorldFixtures(): void {
+    this.#locks.set('workshop-chest', { targetId: 'workshop-chest', difficulty: 20, keyId: 7001, locked: true, jammed: false })
+    this.#traps.registerTrap({ trapId: 'trap-mech-1', mapId: 'Inventory workshop', location: [10, 10], kind: 'mechanical', difficulty: 15, damage: 12 })
+    this.#traps.registerTrap({ trapId: 'trap-magic-1', mapId: 'Inventory workshop', location: [12, 10], kind: 'magickal', difficulty: 25, damage: 18 })
+    this.#merchants.set('default-merchant', {
+      merchantId: 'default-merchant',
+      name: 'Workshop Quartermaster',
+      openHour: 8,
+      closeHour: 20,
+      lastRestockDay: 1,
+      gold: 1500,
+      acceptedCategories: ['weapon', 'armor', 'clothing', 'supply', 'magick', 'tech', 'junk'],
+      stock: new Map([
+        ['merchant-ring', { itemId: 'merchant-ring', name: 'Ring of Concealment', category: 'magick', basePriceGold: 250, quantity: 1, unique: true }],
+        ['merchant-salve', { itemId: 'merchant-salve', name: 'Healing Salve', category: 'supply', basePriceGold: 25, quantity: 5, unique: false }],
+      ]),
+    })
+  }
+
+  #nextRoll(explicitRoll?: unknown): number {
+    if (typeof explicitRoll === 'number' && Number.isSafeInteger(explicitRoll) && explicitRoll >= 0 && explicitRoll <= 99) {
+      return explicitRoll
+    }
+    return deterministicRoll(this.#rollCounter++)
+  }
+
+  #getTechState(actorId: string): ActorTechState {
+    let state = this.#techStates.get(actorId)
+    if (!state) {
+      const actor = this.actorStates.ensureActor(actorId)
+      const base = createEmptyTechState()
+      const degrees = { ...base.degrees } as Record<TechDisciplineId, number>
+      for (const d of TECH_DISCIPLINES) {
+        const val = actor.disciplines[d] ?? actor.disciplines[d.replace('-', '_')] ?? 0
+        if (val > 0) degrees[d] = val
+      }
+      state = Object.freeze({
+        degrees: Object.freeze(degrees),
+        foundSchematics: Object.freeze([...actor.knownSchematics]),
+      })
+      this.#techStates.set(actorId, state)
+    }
+    return state
+  }
+
+  #syncActorFromRecords(actor: ActorSessionRecord): void {
+    const snap = this.#records.snapshotActor(actor.actorId)
+    actor.fatePoints = snap.fateAvailable
+    actor.queuedFateAction = snap.queuedFateAction
+    actor.blessings = snap.blessingsAndCurses.filter(b => b.kind === 'blessing').map(b => b.name)
+    actor.curses = snap.blessingsAndCurses.filter(b => b.kind === 'curse').map(b => b.name)
+    actor.reputations = snap.reputations.map(r => r.title)
+    actor.kills = Object.values(snap.killsByPrototype).reduce((sum, n) => sum + n, 0)
+    actor.healedInjuries = snap.injuries.filter(i => !i.active).map(i => i.kind)
+  }
+
+  #syncActorFromMagick(actor: ActorSessionRecord): void {
+    actor.knownSpells = this.#magick.knownSpells(actor.actorId).map(id => getCollegeSpell(id).name)
+    actor.maintainedSpells = this.#magick.maintainedSpells(actor.actorId).map(m => ({
+      spellId: String(m.spellId),
+      targetId: m.targetId,
+      fatiguePerTick: m.upkeepPerTick,
+    }))
+  }
+
+  onActorJoined(actorId: string, name?: string): void {
+    const actor = this.actorStates.ensureActor(actorId, name)
+    for (const loc of actor.discoveredLocations) {
+      try { this.#overland.discoverLocation(actorId, loc) } catch { /* ignore unknown default */ }
+    }
+  }
+
+  onActorDisconnected(actorId: string): void {
+    this.#coopDialogue.releaseConversationsForActor(actorId)
+    for (const [npcId, session] of this.#dialogueSessions) {
+      if (session.speakerActorId === actorId) this.#dialogueSessions.delete(npcId)
+      else session.observerActorIds = session.observerActorIds.filter(id => id !== actorId)
+    }
+    this.#pendingRestReadyActors.delete(actorId)
+  }
+
+  tick(deltaMs: number, nowMs: number): { readonly changed: boolean } {
+    let changed = false
+    this.#tickAccumMs += Math.max(0, deltaMs)
+    if (this.#tickAccumMs >= 5000) {
+      const minutes = Math.floor(this.#tickAccumMs / 5000)
+      this.#tickAccumMs -= minutes * 5000
+      this.#worldClock.advanceMinutes(minutes)
+      for (const actor of this.actorStates.list()) {
+        const upkeep = this.#magick.tickMaintainedUpkeep(actor.actorId, actor.fatiguePoints)
+        if (upkeep.remainingFatigue !== actor.fatiguePoints || upkeep.droppedDueToExhaustion) {
+          actor.fatiguePoints = upkeep.remainingFatigue
+          this.#syncActorFromMagick(actor)
+          changed = true
+        }
+      }
+      changed = true
+    }
+    if (this.#combatScheduler.tickTimeout(nowMs)) {
+      changed = true
+    }
+    return { changed }
+  }
+
+  #activeConversationsFor(actorId: string) {
+    const out: {
+      npcId: string
+      speakerActorId: string
+      observerActorIds: string[]
+      lowIntelligence: boolean
+      pendingVote: { branchId: string; prompt: string; options: string[]; votes: Record<string, string> } | null
+    }[] = []
+    for (const convo of this.#dialogueSessions.values()) {
+      if (convo.speakerActorId === actorId || convo.observerActorIds.includes(actorId)) out.push(convo)
+    }
+    return out
+  }
+
+  snapshotFor(actorId: string, mapId: string): BetaGameplaySnapshot {
+    const actorRecord = this.actorStates.ensureActor(actorId)
+    this.#syncActorFromRecords(actorRecord)
+    this.#syncActorFromMagick(actorRecord)
+    const visibleTraps = this.#traps.visibleTrapsForActor(actorId, mapId)
+    actorRecord.spottedTrapIds = visibleTraps.map(t => t.trapId)
+    const discovered = this.#overland.visibleLocationsForActor(actorId)
+    const discoveredSet = new Set(discovered.map(l => l.id))
+    actorRecord.discoveredLocations = [...discoveredSet]
+    actorRecord.rumors = this.#coopDialogue.rumorsForActor(actorId).map(r => r.text)
+
+    const combatSnap = this.#combatScheduler.snapshot()
+    const activeTurnCombatant = combatSnap.activeActorId
+      ? combatSnap.order.find(c => c.actorId === combatSnap.activeActorId) ?? null
+      : null
+    const cal = this.#worldClock.now()
+
+    let activeDialogue: BetaGameplaySnapshot['activeDialogue'] = null
+    for (const convo of this.#activeConversationsFor(actorId)) {
+      activeDialogue = {
+        npcId: convo.npcId,
+        speakerActorId: convo.speakerActorId,
+        observerActorIds: [...convo.observerActorIds],
+        lowIntelligence: convo.lowIntelligence,
+        pendingVote: convo.pendingVote
+          ? {
+              branchId: convo.pendingVote.branchId,
+              prompt: convo.pendingVote.prompt,
+              options: [...convo.pendingVote.options],
+              votes: { ...convo.pendingVote.votes },
+            }
+          : null,
+      }
+      break
+    }
+
+    return Object.freeze({
+      actor: this.actorStates.snapshotFor(actorId),
+      combat: Object.freeze({
+        mode: toProtocolCombatMode(combatSnap.mode),
+        active: combatSnap.active,
+        round: combatSnap.round,
+        activeActorId: combatSnap.activeActorId,
+        remainingAp: activeTurnCombatant?.ap ?? 0,
+        maxAp: activeTurnCombatant?.maxAp ?? 0,
+        turnOrder: Object.freeze(combatSnap.order.map(o => o.actorId)),
+        turnRemainingMs: combatSnap.turnTimeoutMs ?? 0,
+      }),
+      worldClock: Object.freeze({
+        year: 1885,
+        month: 1 + Math.floor((cal.day - 1) / 30),
+        day: cal.day,
+        hour: cal.hour,
+        minute: cal.minute,
+        ambientLight: ambientLightLevelAtHour(cal.hour, false),
+        shopsOpen: isShopOpenAtHour(cal.hour),
+        restPending: this.#pendingRestProposalId !== null,
+        restReadyActorIds: Object.freeze([...this.#pendingRestReadyActors]),
+      }),
+      overland: Object.freeze({
+        currentLocationId: this.#currentOverlandId,
+        discoveredLocationIds: Object.freeze([...discoveredSet]),
+        availableLocations: Object.freeze(ARCANUM_OVERLAND_LOCATIONS.map(loc => Object.freeze({
+          id: loc.id,
+          name: loc.name,
+          x: loc.x,
+          y: loc.y,
+          terrain: loc.terrain,
+          discovered: discoveredSet.has(loc.id),
+        }))),
+      }),
+      visibleTraps: Object.freeze(visibleTraps.map(t => Object.freeze({
+        id: t.trapId,
+        mapId,
+        location: t.location,
+        kind: t.kind,
+        disarmed: !t.armed,
+      }))),
+      activeDialogue,
+      sharedQuests: Object.freeze([...this.#sharedQuests.values()].map(q => Object.freeze({ ...q }))),
+      epilogue: this.#epilogue,
+    })
+  }
+
+  executeCommand(type: BetaCommandType, raw: Record<string, unknown>, ctx: BetaCommandContext): BetaCommandOutcome {
+    const actor = this.actorStates.ensureActor(ctx.actorId)
+    try {
+      switch (type) {
+        case 'beta-state': {
+          const snapshot = this.snapshotFor(ctx.actorId, ctx.mapId)
+          return {
+            ok: true,
+            mutated: false,
+            result: {
+              kind: 'beta-state',
+              actor: snapshot.actor,
+              snapshot,
+              catalogs: {
+                backgrounds: CHARACTER_BACKGROUNDS.map(b => ({ id: b.id, name: b.name, summary: b.description })),
+                presets: CHARACTER_PRESETS.map(p => ({ id: p.id, name: p.name, backgroundId: p.backgroundId })),
+                startingShop: STARTING_SHOP_CATALOG,
+                autoLevelSchemes: AUTO_LEVEL_SCHEMES.map(s => ({ id: s.id, name: s.name })),
+                spellsCount: ALL_COLLEGE_SPELLS.length,
+                schematicsCount: ALL_SCHEMATICS.length,
+              },
+            },
+          }
+        }
+
+        case 'apply-background': {
+          const backgroundId = typeof raw.backgroundId === 'string' ? raw.backgroundId : ''
+          const presetId = typeof raw.presetId === 'string' ? raw.presetId : null
+          const race = typeof raw.race === 'string' ? raw.race : actor.race
+          const gender = typeof raw.gender === 'string' ? raw.gender : actor.gender
+          const bg = getBackgroundById(backgroundId)
+          const raceIndex = raceNameToIndex(race)
+          const genderBit: 0 | 1 = gender.toLowerCase() === 'female' ? 0 : 1
+          if (!isBackgroundEligible(bg, raceIndex, genderBit)) {
+            return { ok: false, code: 'INELIGIBLE_BACKGROUND', message: `Background ${bg.name} is not eligible for ${race}/${gender}` }
+          }
+          actor.race = race
+          actor.gender = gender
+          actor.backgroundId = bg.id
+          actor.presetId = presetId
+          actor.gold = startingGoldForBackground(bg)
+          actor.aptitude = Math.max(-100, Math.min(100, actor.aptitude + bg.aptitudeDelta))
+          for (const [stat, delta] of Object.entries(bg.attributeDeltas)) {
+            if (delta !== undefined && stat in actor.attributes) {
+              actor.attributes[stat] = Math.max(1, Math.min(20, (actor.attributes[stat] ?? 8) + delta))
+            }
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'apply-background', backgroundId: bg.id, gold: actor.gold, aptitude: actor.aptitude, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:click' }],
+          }
+        }
+
+        case 'starting-shop': {
+          if (actor.startingShopCompleted) {
+            return { ok: false, code: 'SHOP_ALREADY_COMPLETED', message: 'Starting shop purchases have already been finalized' }
+          }
+          const itemIds = Array.isArray(raw.itemIds) && raw.itemIds.every(v => typeof v === 'string') ? (raw.itemIds as string[]) : null
+          if (!itemIds) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected itemIds string array' }
+          const carryCap = Math.max(100, (actor.attributes.strength ?? 8) * 50)
+          const cart = itemIds.map(itemId => ({ itemId, quantity: 1 }))
+          const purchase = resolveStartingShopPurchase(actor.gold, carryCap, cart)
+          actor.gold = purchase.remainingGold
+          actor.startingShopCompleted = true
+          const catalogById = new Map(STARTING_SHOP_CATALOG.map(i => [i.itemId, i]))
+          for (const bought of purchase.items) {
+            const spec = catalogById.get(bought.itemId)
+            actor.inventory.push({
+              id: `shop-${bought.itemId}-${this.#rollCounter++}`,
+              name: spec?.name ?? bought.itemId,
+              category: spec?.category ?? 'supply',
+              quantity: bought.quantity,
+              condition: 100,
+              maxCondition: 100,
+              weight: spec?.weightStone ?? 10,
+              baseValue: bought.unitPrice,
+              identified: true,
+            })
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'starting-shop', remainingGold: actor.gold, purchasedCount: purchase.items.length, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'train-skill': {
+          const skillId = raw.skillId as CharacterSkillId
+          if (!CHARACTER_SKILL_IDS.includes(skillId)) {
+            return { ok: false, code: 'INVALID_SKILL', message: 'Unknown Arcanum skill id' }
+          }
+          const targetTierName = raw.targetTier as Exclude<TrainingTierName, 'none'>
+          if (targetTierName !== 'apprentice' && targetTierName !== 'expert' && targetTierName !== 'master') {
+            return { ok: false, code: 'INVALID_TIER', message: 'targetTier must be apprentice, expert, or master' }
+          }
+          const targetTierNum: 1 | 2 | 3 = targetTierName === 'master' ? 3 : targetTierName === 'expert' ? 2 : 1
+          const skillState = actor.skills[skillId] ?? { ranks: 0, training: 'none' }
+          const baseTraining = createEmptyTrainingState()
+          const currentState = Object.freeze({
+            tiers: Object.freeze({ ...baseTraining.tiers, [skillId]: trainingTierToNumber(skillState.training) }),
+          })
+          const trained = applySkillTraining({
+            state: currentState,
+            skillId,
+            targetTier: targetTierNum,
+            investedSkillPoints: Math.max(skillState.ranks, raw.grantMinRanks === true ? 5 : 0),
+            availableGold: actor.gold,
+            masteryQuestCompleted: raw.masteryQuestCompleted === true,
+          })
+          actor.gold = Math.max(0, actor.gold - trained.goldSpent)
+          actor.skills[skillId] = {
+            ranks: Math.max(skillState.ranks, targetTierNum === 3 ? 5 : targetTierNum === 2 ? 3 : 1),
+            training: tierNumberToName(trained.state.tiers[skillId]),
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'train-skill', skillId, tier: targetTierName, remainingGold: actor.gold, perk: trained.perk, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:levelup' }],
+          }
+        }
+
+        case 'auto-level': {
+          const schemeId = typeof raw.schemeId === 'string' ? raw.schemeId : ''
+          const scheme = getAutoLevelScheme(schemeId)
+          const attrs = {} as Record<AttributeId, number>
+          for (const id of ATTRIBUTE_IDS) attrs[id] = actor.attributes[id] ?? 8
+          const skillPts = {} as Record<CharacterSkillId, number>
+          for (const id of CHARACTER_SKILL_IDS) skillPts[id] = actor.skills[id]?.ranks ?? 0
+
+          const plan = applyAutoLevelScheme({
+            scheme,
+            startIndex: 0,
+            unspentPoints: actor.unspentPoints,
+            attributes: attrs as Attributes,
+            skillPoints: skillPts,
+          })
+          actor.autoLevelSchemeId = scheme.id
+          actor.unspentPoints = plan.unspentRemaining
+          for (const id of ATTRIBUTE_IDS) actor.attributes[id] = plan.attributes[id]
+          for (const id of CHARACTER_SKILL_IDS) {
+            actor.skills[id] = { ranks: plan.skillPoints[id], training: actor.skills[id]?.training ?? 'none' }
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'auto-level', schemeId: scheme.id, spent: plan.applied.length, remainingPoints: plan.unspentRemaining, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:levelup' }],
+          }
+        }
+
+        case 'fate-queue': {
+          if (typeof raw.grantDeedId === 'string' && raw.grantDeedId.trim()) {
+            this.#records.awardFatePoint(ctx.actorId, raw.grantDeedId.trim())
+          }
+          const action = raw.action as FateActionKind
+          if (typeof action !== 'string' || !action) {
+            return { ok: false, code: 'INVALID_COMMAND', message: 'Expected Fate action kind' }
+          }
+          this.#records.queueFateAction(ctx.actorId, action)
+          this.#syncActorFromRecords(actor)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'fate-queue', action, fatePoints: actor.fatePoints, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:fate' }],
+          }
+        }
+
+        case 'fate-cancel': {
+          this.#records.cancelQueuedFateAction(ctx.actorId)
+          this.#syncActorFromRecords(actor)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'fate-cancel', fatePoints: actor.fatePoints, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+          }
+        }
+
+        case 'set-combat-mode': {
+          const mode = raw.mode as CombatModeKind
+          if (mode !== 'realtime' && mode !== 'turn-based' && mode !== 'fast-turn-based') {
+            return { ok: false, code: 'INVALID_COMMAND', message: 'Combat mode must be realtime, turn-based, or fast-turn-based' }
+          }
+          this.#combatScheduler.setMode(fromProtocolCombatMode(mode))
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'set-combat-mode', mode, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:toggle' }],
+          }
+        }
+
+        case 'start-encounter': {
+          const mode = (raw.mode === 'turn-based' || raw.mode === 'fast-turn-based' || raw.mode === 'realtime')
+            ? raw.mode
+            : toProtocolCombatMode(this.#combatScheduler.snapshot().mode)
+          this.#combatScheduler.setMode(fromProtocolCombatMode(mode))
+          const enemyIds = Array.isArray(raw.enemyIds) && raw.enemyIds.every(e => typeof e === 'string') ? (raw.enemyIds as string[]) : ['sparring-opponent']
+          const combatants = [
+            ...ctx.activePlayerIds.map(pid => {
+              const p = this.actorStates.ensureActor(pid)
+              return { actorId: pid, speed: Math.max(4, p.attributes.dexterity ?? 8), dexterity: p.attributes.dexterity ?? 8, fatigue: p.fatiguePoints, maxFatigue: p.maxFatigue, isPlayer: true }
+            }),
+            ...enemyIds.map(eid => ({ actorId: eid, speed: 7, dexterity: 7, fatigue: 35, maxFatigue: 35, isPlayer: false })),
+          ]
+          this.#combatScheduler.startEncounter(combatants, ctx.nowMs)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'start-encounter', snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:combat-start', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'end-turn': {
+          const next = this.#combatScheduler.endTurn(ctx.actorId, ctx.nowMs)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'end-turn', nextActorId: next, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:turn-end' }],
+          }
+        }
+
+        case 'called-shot': {
+          const zone = (raw.zone === 'head' || raw.zone === 'arms' || raw.zone === 'legs' || raw.zone === 'none') ? raw.zone : 'none'
+          const targetId = typeof raw.targetId === 'string' && raw.targetId ? raw.targetId : 'target'
+          const meleeMaster = actor.skills.melee?.training === 'master'
+          const internalZone = toCalledShotZone(zone)
+          const penalty = calledShotHitPenalty(internalZone, meleeMaster)
+          const backstab = evaluateBackstab({
+            attackerHiddenOrFlanking: actor.prowling,
+            weaponClass: 'dagger',
+            backstabSkillRank: actor.skills.backstab?.ranks ?? 0,
+            backstabTrainingTier: trainingTierToNumber(actor.skills.backstab?.training ?? 'none'),
+          })
+          const crit = resolveCriticalSuccess(internalZone, this.#nextRoll(raw.roll))
+          const dealt = Math.max(1, Math.round(8 * crit.damageMultiplier * (backstab.eligible ? backstab.damageMultiplier : 1)))
+          if (this.#combatScheduler.snapshot().active) {
+            const spent = this.#combatScheduler.spendAction(ctx.actorId, 4, true)
+            actor.fatiguePoints = spent.remainingFatigue
+          }
+          const partyEntries = ctx.activePlayerIds.map(pid => ({
+            actorId: pid,
+            mapId: ctx.activePlayerPositions.get(pid)?.mapId ?? ctx.mapId,
+            location: ctx.activePlayerPositions.get(pid)?.location ?? ctx.location,
+            alive: this.actorStates.ensureActor(pid).alive,
+          }))
+          const xpAwards = distributeCombatXp(40, ctx.mapId, ctx.location, partyEntries)
+          for (const [pid, xp] of Object.entries(xpAwards)) {
+            this.actorStates.ensureActor(pid).experiencePoints += xp
+          }
+          actor.prowling = false
+          this.#records.recordKill(ctx.actorId, targetId)
+          this.#syncActorFromRecords(actor)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'called-shot', targetId, zone, penalty, damage: dealt, effect: crit.effect, backstab: backstab.eligible, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:crit-hit', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'ranged-attack': {
+          const weaponKind: RangedWeaponKind = raw.weaponKind === 'firearm' || raw.weaponKind === 'thrown' ? raw.weaponKind : 'bow'
+          const distance = typeof raw.distanceTiles === 'number' && Number.isFinite(raw.distanceTiles) ? raw.distanceTiles : 6
+          const skillId = weaponKind === 'firearm' ? 'firearms' : weaponKind === 'thrown' ? 'throwing' : 'bow'
+          const trainingTier = trainingTierToNumber(actor.skills[skillId]?.training ?? 'none')
+          const cal = this.#worldClock.now()
+          const evalRes = evaluateRangedAttack(
+            {
+              itemId: typeof raw.weaponId === 'string' ? raw.weaponId : `ranged-${weaponKind}`,
+              kind: weaponKind,
+              maxRangeTiles: 14,
+              ammoPerShot: weaponKind === 'thrown' ? 0 : 1,
+              ammoType: weaponKind === 'bow' ? 'arrows' : weaponKind === 'firearm' ? 'bullets' : 'none',
+              minDamage: 4,
+              maxDamage: 12,
+              apCost: 4,
+            },
+            {
+              baseHitChance: 75,
+              distanceTiles: distance,
+              lightLevel: ambientLightLevelAtHour(cal.hour, false),
+              targetInCover: raw.inCover === true,
+              trainingTier,
+              ammoAvailable: typeof raw.ammoAvailable === 'number' ? raw.ammoAvailable : 10,
+              weaponBroken: false,
+            },
+          )
+          if (!evalRes.allowed) {
+            return { ok: false, code: evalRes.code ?? 'RANGED_REFUSED', message: `Ranged attack refused: ${evalRes.code}` }
+          }
+          const weaponItem = actor.inventory.find(i => i.category === 'weapon')
+          if (weaponItem) {
+            const worn = applyItemWear({ itemId: weaponItem.id, condition: weaponItem.condition, maxCondition: weaponItem.maxCondition, broken: weaponItem.condition <= 0 }, 2)
+            weaponItem.condition = worn.condition
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'ranged-attack', evaluation: evalRes, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: weaponKind === 'firearm' ? 'sfx:gunshot' : 'sfx:bow', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'repair-item': {
+          const itemId = typeof raw.itemId === 'string' ? raw.itemId : ''
+          const item = actor.inventory.find(i => i.id === itemId)
+          if (!item) return { ok: false, code: 'UNKNOWN_ITEM', message: 'Item not found in inventory' }
+          const repaired = repairItemDurability(
+            { itemId: item.id, condition: item.condition, maxCondition: item.maxCondition, broken: item.condition <= 0 },
+            actor.skills.repair?.ranks ?? 0,
+            trainingTierToNumber(actor.skills.repair?.training ?? 'none'),
+          )
+          item.condition = repaired.condition
+          item.maxCondition = repaired.maxCondition
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'repair-item', itemId, condition: item.condition, maxCondition: item.maxCondition, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:repair', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'heal-target': {
+          const targetId = typeof raw.targetId === 'string' ? raw.targetId : ctx.actorId
+          const target = this.actorStates.ensureActor(targetId)
+          const apt = evaluateAptitudeInterference(actor.aptitude)
+          const healed = applyMedicalHeal(
+            { actorId: target.actorId, hp: target.hitPoints, maxHp: target.maxHitPoints, fatigue: target.fatiguePoints, maxFatigue: target.maxFatigue, poisonLevel: 0, alive: target.alive, conscious: !target.unconscious },
+            actor.skills.heal?.ranks ?? 0,
+            trainingTierToNumber(actor.skills.heal?.training ?? 'none'),
+            apt.techHealingMultiplier,
+          )
+          target.hitPoints = healed.vitals.hp
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'heal-target', targetId, healedHp: healed.healedHp, curesScars: healed.curesScars, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:heal', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'resurrect': {
+          const targetId = typeof raw.targetId === 'string' ? raw.targetId : ''
+          const target = this.actorStates.get(targetId)
+          if (!target) return { ok: false, code: 'UNKNOWN_TARGET', message: 'Target actor not found' }
+          const source = (raw.source === 'scroll:resurrect' || raw.source === 'tech:reanimator' || raw.source === 'host:respawn') ? raw.source : 'spell:resurrect'
+          const revived = resurrectActor(
+            { actorId: target.actorId, hp: target.hitPoints, maxHp: target.maxHitPoints, fatigue: target.fatiguePoints, maxFatigue: target.maxFatigue, poisonLevel: 0, alive: target.alive, conscious: !target.unconscious },
+            source,
+          )
+          target.alive = revived.alive
+          target.unconscious = !revived.conscious
+          target.hitPoints = revived.hp
+          target.fatiguePoints = revived.fatigue
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'resurrect', targetId, hp: target.hitPoints, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:resurrect', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'learn-spell': {
+          const spellId = typeof raw.spellId === 'number' && Number.isSafeInteger(raw.spellId) ? raw.spellId : -1
+          if (spellId < 0) return { ok: false, code: 'INVALID_SPELL', message: 'Expected integer spellId' }
+          if (actor.unspentPoints < 1) return { ok: false, code: 'INSUFFICIENT_POINTS', message: 'Need at least 1 Character Point to learn a spell' }
+          this.#magick.learnSpell(ctx.actorId, spellId, actor.attributes.willpower ?? 8)
+          actor.unspentPoints -= 1
+          actor.aptitude = Math.min(100, actor.aptitude + 5)
+          this.#syncActorFromMagick(actor)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'learn-spell', spellId, spellName: getCollegeSpell(spellId).name, aptitude: actor.aptitude, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:spell-learn' }],
+          }
+        }
+
+        case 'cast-spell': {
+          const spellId = typeof raw.spellId === 'number' && Number.isSafeInteger(raw.spellId) ? raw.spellId : -1
+          if (spellId < 0) return { ok: false, code: 'INVALID_SPELL', message: 'Expected integer spellId' }
+          const targetId = typeof raw.targetId === 'string' && raw.targetId ? raw.targetId : ctx.actorId
+          const targetIsHumanPlayer = this.actorStates.has(targetId) && targetId !== ctx.actorId
+          const outcome = this.#magick.castSpell({
+            casterActorId: ctx.actorId,
+            spellId,
+            casterWillpower: actor.attributes.willpower ?? 8,
+            casterIntelligence: actor.attributes.intelligence ?? 8,
+            casterAptitude: actor.aptitude,
+            casterFatigue: actor.fatiguePoints,
+            viaScroll: raw.viaScroll === true,
+            targetId,
+            targetIsHumanPlayer,
+            targetAptitude: this.actorStates.get(targetId)?.aptitude ?? 0,
+            roll0to99: this.#nextRoll(raw.roll),
+          })
+          if (!outcome.succeeded) {
+            return { ok: false, code: outcome.reason ?? 'CAST_FAILED', message: `Spell cast failed: ${outcome.reason ?? 'unknown'}` }
+          }
+          actor.fatiguePoints = outcome.remainingFatigue
+          const def = getCollegeSpell(spellId)
+          if (def.effectCategory === 'heal') {
+            const recipient = this.actorStates.get(targetId) ?? actor
+            recipient.hitPoints = Math.min(recipient.maxHitPoints, recipient.hitPoints + 15)
+          } else if (def.name === 'Unlocking Cantrip' && this.#locks.has(targetId)) {
+            attemptLockpick({ lock: this.#locks.get(targetId)!, hasLockpicks: false, pickLocksSkillRank: 0, pickLocksTrainingTier: 0, viaUnlockingCantrip: true, roll0to99: 0 })
+          } else if (def.name === 'Disperse Magick') {
+            try {
+              this.#traps.attemptDisarmTrap({ actorId: ctx.actorId, trapId: targetId, disarmSkillRank: 0, disarmTrainingTier: 0, viaDispelMagick: true, roll0to99: 0 })
+            } catch { /* ignore if not a trap */ }
+          }
+          this.#syncActorFromMagick(actor)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'cast-spell', spellId, spellName: def.name, outcome, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: `sfx:spell-${def.college}`, sourceTile: ctx.location }],
+          }
+        }
+
+        case 'cancel-maintained-spell': {
+          const instanceId = typeof raw.instanceId === 'string' ? raw.instanceId : ''
+          const cancelled = this.#magick.cancelMaintained(ctx.actorId, instanceId)
+          if (!cancelled) return { ok: false, code: 'UNKNOWN_MAINTAINED_SPELL', message: 'Maintained spell instance not found' }
+          this.#syncActorFromMagick(actor)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'cancel-maintained-spell', instanceId, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+          }
+        }
+
+        case 'identify-item': {
+          const itemId = typeof raw.itemId === 'string' ? raw.itemId : ''
+          const item = actor.inventory.find(i => i.id === itemId)
+          if (!item) return { ok: false, code: 'UNKNOWN_ITEM', message: 'Item not found in inventory' }
+          this.#magick.identifyItem(ctx.actorId, itemId)
+          item.identified = true
+          if (!actor.identifiedItems.includes(itemId)) actor.identifiedItems.push(itemId)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'identify-item', itemId, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+          }
+        }
+
+        case 'learn-tech-degree': {
+          const discipline = raw.discipline as TechDisciplineId
+          if (!TECH_DISCIPLINES.includes(discipline)) return { ok: false, code: 'INVALID_DISCIPLINE', message: 'Unknown tech discipline' }
+          if (actor.unspentPoints < 1) return { ok: false, code: 'INSUFFICIENT_POINTS', message: 'Need 1 Character Point' }
+          const nextState = learnTechDegree(this.#getTechState(ctx.actorId), discipline, actor.attributes.intelligence ?? 8)
+          this.#techStates.set(ctx.actorId, nextState)
+          actor.disciplines[discipline] = nextState.degrees[discipline]
+          actor.unspentPoints -= 1
+          actor.aptitude = Math.max(-100, actor.aptitude - 5)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'learn-tech-degree', discipline, degree: actor.disciplines[discipline], aptitude: actor.aptitude, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:tech-learn' }],
+          }
+        }
+
+        case 'craft-beta-schematic': {
+          const schematicId = typeof raw.schematicId === 'string' ? raw.schematicId : ''
+          if (!schematicId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected schematicId' }
+          let techState = this.#getTechState(ctx.actorId)
+          if (raw.learnFoundFirst === true) {
+            techState = learnFoundSchematic(techState, schematicId)
+            this.#techStates.set(ctx.actorId, techState)
+            if (!actor.knownSchematics.includes(schematicId)) actor.knownSchematics.push(schematicId)
+          }
+          const inventoryIds = actor.inventory.map(i => i.name)
+          if (Array.isArray(raw.grantComponents)) {
+            for (const c of raw.grantComponents) {
+              if (typeof c === 'string') inventoryIds.push(c)
+            }
+          }
+          const manualBonuses: Partial<Record<TechDisciplineId, number>> = {}
+          if (raw.manualBonus && typeof raw.manualBonus === 'number') {
+            for (const d of TECH_DISCIPLINES) manualBonuses[d] = raw.manualBonus
+          }
+          const crafted = craftSchematicAtomically({ schematicId, techState, inventoryItemIds: inventoryIds, manualBonuses })
+          actor.inventory.push({
+            id: `crafted-${crafted.outputItemId}-${this.#rollCounter++}`,
+            name: crafted.outputItemId,
+            category: 'tech',
+            quantity: crafted.outputQuantity,
+            condition: 100,
+            maxCondition: 100,
+            weight: 10,
+            baseValue: 80,
+            identified: true,
+          })
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'craft-beta-schematic', schematicId, outputItemId: crafted.outputItemId, quantity: crafted.outputQuantity, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:craft', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'merchant-service': {
+          const service = raw.service === 'repair' || raw.service === 'identify' || raw.service === 'heal' ? raw.service : null
+          if (!service) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected service: repair, identify, or heal' }
+          const fee = service === 'repair' ? 40 : service === 'identify' ? 100 : 50
+          const paid = payMerchantService({ service, baseFeeGold: fee, playerGold: actor.gold })
+          actor.gold = paid.remainingGold
+          if (service === 'heal') actor.hitPoints = actor.maxHitPoints
+          if (service === 'repair' && typeof raw.itemId === 'string') {
+            const item = actor.inventory.find(i => i.id === raw.itemId)
+            if (item) item.condition = item.maxCondition
+          }
+          if (service === 'identify' && typeof raw.itemId === 'string') {
+            const item = actor.inventory.find(i => i.id === raw.itemId)
+            if (item) item.identified = true
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'merchant-service', service, feePaid: paid.feePaid, remainingGold: actor.gold, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'gamble': {
+          const merchantId = typeof raw.merchantId === 'string' && this.#merchants.has(raw.merchantId) ? raw.merchantId : 'default-merchant'
+          const merchant = this.#merchants.get(merchantId)!
+          const wagerGold = typeof raw.wagerGold === 'number' ? raw.wagerGold : 0
+          const targetItemId = typeof raw.targetItemId === 'string' ? raw.targetItemId : undefined
+          const outcome = resolveGamblingWager({
+            merchant,
+            wagerGold,
+            playerGold: actor.gold,
+            gamblingSkillRank: actor.skills.gambling?.ranks ?? 0,
+            gamblingTrainingTier: trainingTierToNumber(actor.skills.gambling?.training ?? 'none'),
+            targetItemId,
+            roll0to99: this.#nextRoll(raw.roll),
+          })
+          actor.gold = Math.max(0, actor.gold + outcome.goldDelta)
+          if (outcome.wonItemId) {
+            actor.inventory.push({
+              id: `won-${outcome.wonItemId}-${this.#rollCounter++}`,
+              name: outcome.wonItemId,
+              category: 'magick',
+              quantity: 1,
+              condition: 100,
+              maxCondition: 100,
+              weight: 2,
+              baseValue: 250,
+              identified: false,
+            })
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'gamble', outcome, remainingGold: actor.gold, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: outcome.won ? 'sfx:gold' : 'sfx:fail', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'lockpick': {
+          const targetId = typeof raw.targetId === 'string' && raw.targetId ? raw.targetId : 'workshop-chest'
+          let lock = this.#locks.get(targetId)
+          if (!lock) {
+            lock = { targetId, difficulty: 20, keyId: null, locked: true, jammed: false }
+            this.#locks.set(targetId, lock)
+          }
+          const outcome = attemptLockpick({
+            lock,
+            hasLockpicks: raw.hasLockpicks !== false,
+            pickLocksSkillRank: actor.skills['pick-locks']?.ranks ?? actor.skills.pick_locks?.ranks ?? 0,
+            pickLocksTrainingTier: trainingTierToNumber(actor.skills['pick-locks']?.training ?? actor.skills.pick_locks?.training ?? 'none'),
+            keyringKeyIds: Array.isArray(raw.keyringKeyIds) ? (raw.keyringKeyIds as number[]) : undefined,
+            viaUnlockingCantrip: raw.viaUnlockingCantrip === true,
+            roll0to99: this.#nextRoll(raw.roll),
+          })
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'lockpick', targetId, outcome, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: outcome.unlocked ? 'sfx:unlock' : 'sfx:lock-fail', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'toggle-prowl': {
+          const desired = typeof raw.enabled === 'boolean' ? raw.enabled : !actor.prowling
+          if (!desired) {
+            actor.prowling = false
+          } else {
+            const cal = this.#worldClock.now()
+            const check = evaluateProwlingDetection({
+              prowlingSkillRank: actor.skills.prowling?.ranks ?? 0,
+              prowlingTrainingTier: trainingTierToNumber(actor.skills.prowling?.training ?? 'none'),
+              lightLevel: ambientLightLevelAtHour(cal.hour, false),
+              armorNoisePenalty: 0,
+              moving: false,
+              observerPerception: 8,
+              unstealthedFollowerNearby: raw.unstealthedFollowerNearby === true,
+              roll0to99: this.#nextRoll(raw.roll),
+            })
+            actor.prowling = check.hidden
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'toggle-prowl', prowling: actor.prowling, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+          }
+        }
+
+        case 'pickpocket': {
+          const action = raw.action === 'plant' ? 'plant' : 'steal'
+          const outcome = attemptPickpocketOrPlant({
+            action,
+            itemWeightStone: typeof raw.itemWeightStone === 'number' ? raw.itemWeightStone : 5,
+            itemEquipped: raw.itemEquipped === true,
+            itemIsArmor: raw.itemIsArmor === true,
+            pickPocketSkillRank: actor.skills['pick-pocket']?.ranks ?? actor.skills.pickpocket?.ranks ?? 0,
+            pickPocketTrainingTier: trainingTierToNumber(actor.skills['pick-pocket']?.training ?? actor.skills.pickpocket?.training ?? 'none'),
+            targetPerception: typeof raw.targetPerception === 'number' ? raw.targetPerception : 8,
+            roll0to99: this.#nextRoll(raw.roll),
+          })
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'pickpocket', action, outcome, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+          }
+        }
+
+        case 'spot-traps': {
+          const trapIds = typeof raw.trapId === 'string' ? [raw.trapId] : ['trap-mech-1', 'trap-magic-1']
+          const spottedNow: string[] = []
+          for (const trapId of trapIds) {
+            const spotted = this.#traps.attemptSpotTrap(
+              ctx.actorId,
+              trapId,
+              actor.skills['spot-trap']?.ranks ?? actor.skills.spot_trap?.ranks ?? 0,
+              trainingTierToNumber(actor.skills['spot-trap']?.training ?? actor.skills.spot_trap?.training ?? 'none'),
+              this.#nextRoll(raw.roll),
+            )
+            if (spotted) spottedNow.push(trapId)
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: spottedNow.length > 0,
+            result: { kind: 'spot-traps', spottedNow, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+          }
+        }
+
+        case 'disarm-trap': {
+          const trapId = typeof raw.trapId === 'string' ? raw.trapId : ''
+          const outcome = this.#traps.attemptDisarmTrap({
+            actorId: ctx.actorId,
+            trapId,
+            disarmSkillRank: actor.skills['disarm-traps']?.ranks ?? actor.skills.disarm_traps?.ranks ?? 0,
+            disarmTrainingTier: trainingTierToNumber(actor.skills['disarm-traps']?.training ?? actor.skills.disarm_traps?.training ?? 'none'),
+            viaDispelMagick: raw.viaDispelMagick === true,
+            roll0to99: this.#nextRoll(raw.roll),
+          })
+          if (outcome.triggered) {
+            actor.hitPoints = Math.max(0, actor.hitPoints - outcome.damageDealt)
+            if (actor.hitPoints <= 0) actor.alive = false
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'disarm-trap', trapId, outcome, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: outcome.triggered ? 'sfx:trap-boom' : 'sfx:unlock', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'rest': {
+          const kind = (raw.kind === '1-hour' || raw.kind === 'until-healed' || raw.kind === 'until-morning' || raw.kind === 'until-evening' || raw.kind === 'inn-bed')
+            ? (raw.kind as RestActionKind)
+            : '1-hour'
+          const missingRatio = actor.maxHitPoints > 0 ? Math.max(0, (actor.maxHitPoints - actor.hitPoints) / actor.maxHitPoints) : 0
+          const res = this.#worldClock.requestRest({
+            actorId: ctx.actorId,
+            kind,
+            affectedPlayerActorIds: ctx.activePlayerIds,
+            hostilesNearby: raw.hostileWithinRange === true,
+            missingHpRatio: missingRatio,
+          })
+          if (res.executed) {
+            this.#pendingRestProposalId = null
+            this.#pendingRestReadyActors.clear()
+            for (const pid of ctx.activePlayerIds) {
+              const member = this.actorStates.ensureActor(pid)
+              if (member.alive) {
+                member.hitPoints = member.maxHitPoints
+                member.fatiguePoints = member.maxFatigue
+              }
+            }
+          } else if (res.proposalId) {
+            this.#pendingRestProposalId = res.proposalId
+            this.#pendingRestReadyActors = new Set([ctx.actorId])
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'rest', executed: res.executed, hoursAdvanced: res.hoursAdvanced, proposalId: res.proposalId, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+          }
+        }
+
+        case 'rest-ready': {
+          const proposalId = typeof raw.proposalId === 'string' ? raw.proposalId : (this.#pendingRestProposalId ?? '')
+          if (!proposalId) return { ok: false, code: 'NO_PENDING_REST', message: 'No co-op rest proposal is currently active' }
+          const res = this.#worldClock.confirmCoopRest(proposalId, ctx.actorId)
+          this.#pendingRestReadyActors.add(ctx.actorId)
+          if (res.executed) {
+            this.#pendingRestProposalId = null
+            this.#pendingRestReadyActors.clear()
+            for (const pid of ctx.activePlayerIds) {
+              const member = this.actorStates.ensureActor(pid)
+              if (member.alive) {
+                member.hitPoints = member.maxHitPoints
+                member.fatiguePoints = member.maxFatigue
+              }
+            }
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'rest-ready', executed: res.executed, hoursAdvanced: res.hoursAdvanced, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+          }
+        }
+
+        case 'overland-travel': {
+          const destinationId = typeof raw.destinationId === 'string' ? raw.destinationId : ''
+          if (!destinationId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected destinationId' }
+          if (raw.discoverFirst === true) {
+            for (const pid of ctx.activePlayerIds) this.#overland.discoverLocation(pid, destinationId)
+          }
+          const journey = this.#overland.planOverlandJourney({
+            actorId: ctx.actorId,
+            fromLocationId: this.#currentOverlandId,
+            toLocationId: destinationId,
+            encounterRoll0to99: this.#nextRoll(raw.roll),
+          })
+          this.#currentOverlandId = destinationId
+          this.#worldClock.advanceMinutes(Math.round(journey.travelHours * 60))
+          for (const pid of ctx.activePlayerIds) {
+            this.#overland.discoverLocation(pid, destinationId)
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'overland-travel', destinationId, journey, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'music', soundId: `music:${destinationId}` }],
+          }
+        }
+
+        case 'coop-dialogue-open': {
+          const npcId = typeof raw.npcId === 'string' && raw.npcId ? raw.npcId : ''
+          if (!npcId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected npcId' }
+          const observers = ctx.activePlayerIds.filter(pid => pid !== ctx.actorId)
+          const convo = this.#coopDialogue.openConversation({
+            npcId,
+            speakerActorId: ctx.actorId,
+            speakerIntelligence: actor.attributes.intelligence ?? 8,
+            nearbyObserverActorIds: observers,
+            nowMs: ctx.nowMs,
+          })
+          const obsList = [...convo.observers]
+          this.#dialogueSessions.set(npcId, {
+            npcId,
+            speakerActorId: convo.speakerActorId,
+            observerActorIds: obsList,
+            lowIntelligence: this.#coopDialogue.isLowIntelligenceSpeaker(npcId),
+            pendingVote: null,
+          })
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'coop-dialogue-open', npcId, lowIntelligence: this.#coopDialogue.isLowIntelligenceSpeaker(npcId), observerActorIds: obsList, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'voice', soundId: `voice:${npcId}:greet`, sourceTile: ctx.location, interruptVoice: true }],
+          }
+        }
+
+        case 'coop-dialogue-vote': {
+          const npcId = typeof raw.npcId === 'string' && raw.npcId ? raw.npcId : ''
+          const choiceId = typeof raw.choiceId === 'string' && raw.choiceId ? raw.choiceId : ''
+          if (!npcId || !choiceId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected npcId and choiceId' }
+          const session = this.#dialogueSessions.get(npcId)
+          if (!session) return { ok: false, code: 'NO_CONVERSATION', message: 'No active conversation with that NPC' }
+          if (!session.pendingVote) {
+            const branchId = typeof raw.branchId === 'string' && raw.branchId ? raw.branchId : 'major-branch'
+            const options = Array.isArray(raw.options) && raw.options.every(o => typeof o === 'string') ? (raw.options as string[]) : [choiceId, 'decline']
+            this.#coopDialogue.startMajorBranchVote({
+              npcId,
+              speakerActorId: session.speakerActorId,
+              branchId,
+              choices: options,
+              timeoutMs: 30000,
+              nowMs: ctx.nowMs,
+            })
+            session.pendingVote = { branchId, prompt: typeof raw.prompt === 'string' ? raw.prompt : 'Party decision', options, votes: {} }
+          }
+          const voteResult = this.#coopDialogue.castBranchVote(npcId, ctx.actorId, choiceId, ctx.nowMs)
+          session.pendingVote.votes[ctx.actorId] = choiceId
+          if (voteResult.resolved) session.pendingVote = null
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'coop-dialogue-vote', npcId, resolved: voteResult.resolved, winningChoice: voteResult.winningChoice, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+          }
+        }
+
+        case 'coop-dialogue-close': {
+          const npcId = typeof raw.npcId === 'string' && raw.npcId ? raw.npcId : ''
+          const closed = this.#coopDialogue.closeConversation(npcId, ctx.actorId)
+          if (closed) this.#dialogueSessions.delete(npcId)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: closed,
+            result: { kind: 'coop-dialogue-close', npcId, closed, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+          }
+        }
+
+        case 'update-shared-quest': {
+          const questId = typeof raw.questId === 'string' && raw.questId ? raw.questId : ''
+          const title = typeof raw.title === 'string' && raw.title ? raw.title : questId
+          const status = raw.status === 'completed' || raw.status === 'failed' ? raw.status : 'accepted'
+          if (!questId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected questId' }
+          const rewardXp = typeof raw.rewardXp === 'number' && raw.rewardXp > 0 ? raw.rewardXp : 0
+          const cal = this.#worldClock.now()
+          const updated = this.#coopDialogue.setQuestStatus({
+            questId,
+            title,
+            status,
+            actorId: ctx.actorId,
+            day: cal.day,
+            hour: cal.hour,
+          })
+          const awardedXpNow = updated.grantRewardNow ? rewardXp : 0
+          if (awardedXpNow > 0) {
+            for (const pid of ctx.activePlayerIds) {
+              this.actorStates.ensureActor(pid).experiencePoints += awardedXpNow
+            }
+          }
+          this.#sharedQuests.set(questId, {
+            id: questId,
+            title,
+            status: status === 'accepted' ? 'active' : status,
+            rewardClaimed: updated.record.rewardClaimed,
+          })
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'update-shared-quest', questId, status, awardedXpNow, rewardClaimed: updated.record.rewardClaimed, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:quest' }],
+          }
+        }
+
+        case 'trigger-ending': {
+          const endingId = typeof raw.endingId === 'string' && raw.endingId ? raw.endingId : 'ending-living-one'
+          const title = typeof raw.title === 'string' && raw.title ? raw.title : 'The Age of Legends'
+          const rawSlides = Array.isArray(raw.slides) && raw.slides.length > 0
+            ? raw.slides.filter((s): s is string => typeof s === 'string')
+            : ['Shrouded Hills prospered after the bridge was secured.', 'Tarant entered a new era of industry and debate.', 'Kerghan fell in the Void, and Arcanum endured.']
+          this.#coopDialogue.triggerCampaignEnding(endingId, 'victory', rawSlides)
+          this.#epilogue = Object.freeze({
+            endingId,
+            title,
+            slides: Object.freeze(rawSlides.map((text, idx) => Object.freeze({
+              id: `slide-${idx + 1}`,
+              heading: `Epilogue ${idx + 1}`,
+              text,
+            }))),
+          })
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'trigger-ending', epilogue: this.#epilogue, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            epilogue: this.#epilogue,
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'music', soundId: 'music:epilogue' }],
+          }
+        }
+      }
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error && typeof (error as { code: unknown }).code === 'string'
+        ? (error as { code: string }).code
+        : 'BETA_COMMAND_FAILED'
+      const message = error instanceof Error ? error.message : String(error)
+      return { ok: false, code, message }
+    }
+  }
+
+  toCheckpoint(): BetaGameplayCheckpoint {
+    const cal = this.#worldClock.now()
+    return {
+      format: 'openarcanum-beta-gameplay',
+      version: 1,
+      combatMode: toProtocolCombatMode(this.#combatScheduler.snapshot().mode),
+      calendar: { day: cal.day, hour: cal.hour, minute: cal.minute },
+      currentOverlandId: this.#currentOverlandId,
+      actorStates: this.actorStates.toCheckpoint(),
+      locks: [...this.#locks.values()].map(l => ({ ...l })),
+      sharedQuests: [...this.#sharedQuests.values()].map(q => ({ ...q })),
+      epilogue: this.#epilogue,
+    }
+  }
+
+  fromCheckpoint(input: unknown): void {
+    if (!input || typeof input !== 'object') return
+    const raw = input as Partial<BetaGameplayCheckpoint>
+    if (raw.format !== 'openarcanum-beta-gameplay' || raw.version !== 1) {
+      throw new Error('Invalid beta gameplay checkpoint')
+    }
+    if (raw.combatMode === 'realtime' || raw.combatMode === 'turn-based' || raw.combatMode === 'fast-turn-based') {
+      this.#combatScheduler.setMode(fromProtocolCombatMode(raw.combatMode))
+    }
+    if (raw.calendar && Number.isSafeInteger(raw.calendar.day) && Number.isSafeInteger(raw.calendar.hour) && Number.isSafeInteger(raw.calendar.minute)) {
+      this.#worldClock = new WorldClockAndRestService(
+        this.#pendingRestProposalId ? 'coop-ready-check' : 'singleplayer',
+        raw.calendar.day,
+        raw.calendar.hour,
+        raw.calendar.minute,
+      )
+    }
+    if (typeof raw.currentOverlandId === 'string' && raw.currentOverlandId) {
+      this.#currentOverlandId = raw.currentOverlandId
+    }
+    if (raw.actorStates) {
+      this.actorStates.fromCheckpoint(raw.actorStates)
+      for (const actor of this.actorStates.list()) {
+        for (const loc of actor.discoveredLocations) {
+          try { this.#overland.discoverLocation(actor.actorId, loc) } catch { /* ignore */ }
+        }
+      }
+    }
+    if (Array.isArray(raw.locks)) {
+      this.#locks.clear()
+      for (const l of raw.locks) this.#locks.set(l.targetId, { ...l })
+    }
+    if (Array.isArray(raw.sharedQuests)) {
+      this.#sharedQuests.clear()
+      for (const q of raw.sharedQuests) this.#sharedQuests.set(q.id, { ...q })
+    }
+    this.#epilogue = raw.epilogue ?? null
+    this.#touched = true
+  }
+}

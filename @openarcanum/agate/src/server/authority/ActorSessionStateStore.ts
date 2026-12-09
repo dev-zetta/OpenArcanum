@@ -168,7 +168,7 @@ export function createDefaultActorSessionRecord(actorId: string, name?: string):
     knownSchematics: [],
     prowling: false,
     spottedTrapIds: [],
-    discoveredLocations: ['crash_site', 'shrouded_hills'],
+    discoveredLocations: ['loc:crash-site', 'loc:shrouded-hills'],
     rumors: [],
     inventory: [
       {
