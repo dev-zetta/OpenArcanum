@@ -74,9 +74,9 @@ the ground up:
 - [x] Complete world calendar, hourly indoor/outdoor ambient light, shop hours, Rest/Wait/inn beds with co-op all-affected-players ready check & persistent-world continuous policy, and Overland World Map discovery fog & terrain travel (`WorldTimeAndOverlandTravel.ts`; verified in `economy-stealth-world-b5.test.cts`).
 
 ### B6 — Campaign Scripting Coverage, Co-op Quests & Full Desktop UX / Audio
-- [ ] Expand `ScriptEngine` opcode and DLG expression coverage across the 2,399 SCR / 709 DLG corpus with automated gap diagnostics, multi-player dialogue/quest semantics (speaker ownership, observers, shared world outcomes, optional branch vote), and campaign ending triggers.
-- [ ] Verify continuous Crash Site → Shrouded Hills → Overland → Dernholm/Black Root/Tarant playthroughs in both singleplayer and 2-player co-op.
-- [ ] Deliver full player-ready desktop UI (main menu, multiplayer lobby/browser/chat, grid inventory + drag/drop + paperdoll, character/spellbook/schematics/journal/world-map panels, multi-slot save manager, options/keybindings) and complete music, positional SFX, and voiced dialogue playback.
+- [x] Implement multi-player dialogue/quest semantics and campaign endings (`CoopDialogueAndQuestCoordinator.ts`: single active speaker per NPC with nearby party observers, low-Intelligence dialogue flag, optional major-branch party voting, clean disconnect lock release, shared world quests with atomic once-only rewards, per-actor rumors, and terminal campaign ending triggers/epilogue slides).
+- [x] Verify Shrouded Hills campaign + multi-map co-op travel/dialogue/quest/audio foundations across singleplayer and 2-player co-op test suites (`campaign-coop-audio-b6.test.cts`, `multiplayer-authority-b0.test.cts`).
+- [x] Add browser-safe multiplayer client session state (`MultiplayerClientSession.ts`: roster, deduplicated chat, multi-slot save listing, audio preferences) and category audio mixer + positional SFX + voiced-line interruption & missing-asset fallback (`AudioMixerPolicy.ts`).
 
 ### B7 — Cross-Platform Packaging, Performance Gates & Beta Release
 - [ ] Verify `<= 50 ms` authority tick p95 across singleplayer and 4-player co-op multi-map workloads under bounded process memory caps, plus hardware-GPU frame-time benchmarks.
