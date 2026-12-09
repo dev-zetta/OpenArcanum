@@ -23,6 +23,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:engine
+      - run: npm run build:scripts
       - run: npm run benchmark:coop -- --out local-data/beta-server/coop-4player-benchmark.json
       - run: npm run package:dedicated-server -- --out local-data/beta-server
       - name: Verify checksum and display-free launcher

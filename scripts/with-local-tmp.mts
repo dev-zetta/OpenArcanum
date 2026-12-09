@@ -58,6 +58,22 @@ else if (command === 'npm') {
     if (!fs.existsSync(bundledCli)) throw new Error('Use npm run local -- npm ... to resolve the npm CLI on Windows')
     args.unshift(bundledCli); command = process.execPath
   }
+} else if (process.platform === 'win32') {
+  const directBins: Record<string, string> = {
+    tsc: path.join(projectRoot, 'node_modules/typescript/bin/tsc'),
+    vite: path.join(projectRoot, 'node_modules/vite/bin/vite.js'),
+  }
+  const direct = directBins[command]
+  if (direct && fs.existsSync(direct)) {
+    args.unshift(direct)
+    command = process.execPath
+  } else {
+    const cmdBin = path.join(projectRoot, 'node_modules/.bin', `${command}.cmd`)
+    if (fs.existsSync(cmdBin)) {
+      args = ['/d', '/s', '/c', cmdBin, ...args]
+      command = process.env.ComSpec || 'cmd.exe'
+    }
+  }
 }
 
 if (process.platform === 'linux') {
