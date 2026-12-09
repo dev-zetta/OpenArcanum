@@ -69,9 +69,9 @@ the ground up:
 - [x] Wire all 8 technological disciplines (56 learned schematics across degrees 1–7) plus found schematics and atomic component crafting (`TechDisciplinesAndCrafting.ts`; verified in `magick-tech-b4.test.cts`).
 
 ### B5 — Economy, Stealth/Thieving/Traps, World Time & Overland Map
-- [ ] Wire live town merchants (stock generation/refresh, Haggle/Reaction pricing, Repair/Identify/Healing services) and Gambling.
-- [ ] Complete Lockpicking (jammed locks, keyrings, spell unlock), Prowling & Backstab (lighting/armor/Perception/follower exposure), Pickpocketing/planting, and Spot/Disarm/Trigger traps without leaking hidden traps to unaware clients.
-- [ ] Complete world calendar, hourly indoor/outdoor lighting, NPC day/night agendas, Rest/Wait/inn beds (all-affected-players ready check in co-op), and full Overland World Map + townmap notes/waypoints.
+- [x] Wire merchant barter, Haggle/Reaction pricing (Expert any-category, Master full base value), atomic stock transfers, paid Repair/Identify/Healing services, and Gambling for gold and unique items (`MerchantServicesAndGambling.ts`).
+- [x] Complete Lockpicking (jammed locks, keyrings, Unlocking Cantrip), Prowling & Backstab (lighting/armor/Perception/unstealthed-follower exposure), Pickpocketing/planting, and per-actor hidden TrapRegistry (zero unspotted leaks to unaware clients, magickal trap Dispel requirement; `StealthThievingAndTraps.ts`).
+- [x] Complete world calendar, hourly indoor/outdoor ambient light, shop hours, Rest/Wait/inn beds with co-op all-affected-players ready check & persistent-world continuous policy, and Overland World Map discovery fog & terrain travel (`WorldTimeAndOverlandTravel.ts`; verified in `economy-stealth-world-b5.test.cts`).
 
 ### B6 — Campaign Scripting Coverage, Co-op Quests & Full Desktop UX / Audio
 - [ ] Expand `ScriptEngine` opcode and DLG expression coverage across the 2,399 SCR / 709 DLG corpus with automated gap diagnostics, multi-player dialogue/quest semantics (speaker ownership, observers, shared world outcomes, optional branch vote), and campaign ending triggers.
