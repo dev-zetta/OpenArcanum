@@ -475,6 +475,17 @@ export default class AuthorityObjectLights {
   #sourcePopulationReview: {readonly references: WeakRef<AuthorityRuntimeReferences>; readonly bindings: WeakRef<Map<string, OwnerBinding>>;
     readonly revision: object; readonly review: AuthorityRuntimeReferencePopulationReview;
     readonly fixedChecks: WeakMap<OwnerBinding, () => boolean>} | null = null
+  #verifiedFullProjection: {
+    readonly references: WeakRef<AuthorityRuntimeReferences>
+    readonly allocationEpoch: number
+    readonly populationRevision: object
+    readonly registry: WeakRef<ReadonlyMap<string, Entity>>
+    readonly managerRevision: number
+    mapId: string
+    resources: readonly LightProjectionResource[] | null
+    emitters: readonly LightProjectionEmitter[] | null
+  } | null = null
+  #walkOnlyProjectionEpoch = -1
   constructor(options: AuthorityObjectLightOptions) {
     check(options && !types.isProxy(options) && (options.content === undefined) !== (options.ownedEmpty === undefined), 'one explicit source or owned-empty light profile required')
     this.#referenceMethods=readOriginalLightSeedReferenceMethods()
@@ -957,7 +968,19 @@ export default class AuthorityObjectLights {
         samePoint(this.#actorOffset(row.actor), row.offset)), 'physical owner placement must commit before light placement')
       if (c.outerRender) {reviewRender(); check(c.writes.every(row => c.canonical.read(row.actor) === row.word), 'canonical render restore must install before lights')}
       else {c.render.preflight(); c.renderStarted = true; c.render.apply()}
+      const beforeEpoch = this.#epoch
+      const walkIlluminationChanged = walk && beforeEpoch === this.#walkOnlyProjectionEpoch
+        ? (this.#world.lists !== c.after.lists ||
+          this.#world.owners[walk.ownerIndex]!.state.nodes.some((node, slot) => node !== c.after.owners[walk.ownerIndex]!.state.nodes[slot]))
+        : false
       this.#bindings = c.bindings; this.#world = c.after; this.#epoch++; c.applied = true; c.appliedEpoch = this.#epoch
+      if (walk && beforeEpoch === this.#walkOnlyProjectionEpoch) {
+        this.#walkOnlyProjectionEpoch = this.#epoch
+        if (walkIlluminationChanged && this.#verifiedFullProjection) {
+          this.#verifiedFullProjection.resources = null
+          this.#verifiedFullProjection.emitters = null
+        }
+      }
       if (c.installedAllRenderWords) {
         const revision = readAppliedRenderRevision(c.canonical, c.render)
         if (revision !== undefined) this.#renderImage.set(c.after, revision)
@@ -1456,10 +1479,7 @@ export default class AuthorityObjectLights {
     for(const row of after.owners){check(saved.has(row.sourcePath),'checkpoint omitted an object color');result.set(bindings.get(row.sourcePath)!.actor,saved.get(row.sourcePath)!)}
     return result
   }
-  projection(mapId: string, context: {epoch: number; revision: number}): LightProjection {
-    const profileSpan = authorityProfile.begin('light', 'Build projection')
-    try {
-    this.#live(); check(this.#maps.has(mapId) && safe(context.epoch) && context.epoch >= 1 && safe(context.revision), 'public frame context required')
+  #buildProjectionPayload(mapId: string): {resources: readonly LightProjectionResource[]; emitters: readonly LightProjectionEmitter[]} {
     const nodes = new Map<string, OriginalObjectLightNode>(), aliases = new Map(this.#world.aliases.map(row => [row.nodeId, row.alias]))
     for (const row of this.#world.owners) for (let index = 0; index < 5; index++) {
       const node = row.state.nodes[index]; if (node && row.mapId === mapId) nodes.set(nodeId(row, index, node), node)
@@ -1478,8 +1498,59 @@ export default class AuthorityObjectLights {
         enabled: (node.flags & 1) === 0, dark: (node.flags & 2) !== 0}))
     }
     check(emitters.length <= 8192 && resources.size <= 2048, 'public light audience exceeds protocol bounds')
-    return Object.freeze({version: 1, epoch: context.epoch, mapId, revision: context.revision,
-      resources: Object.freeze([...resources.values()]), emitters: Object.freeze(emitters)})
+    return {resources: Object.freeze([...resources.values()]), emitters: Object.freeze(emitters)}
+  }
+  projection(mapId: string, context: {epoch: number; revision: number}): LightProjection {
+    const profileSpan = authorityProfile.begin('light', 'Build projection')
+    try {
+    this.#live(); check(this.#maps.has(mapId) && safe(context.epoch) && context.epoch >= 1 && safe(context.revision), 'public frame context required')
+    const {resources, emitters} = this.#buildProjectionPayload(mapId)
+    if (this.#completePopulationReviews && this.#world.version === 2) {
+      const references = this.#populationReferences?.deref(), revision = this.#populationRevision
+      if (references && revision && this.#referenceMethods.allocationRevision.call(references) === revision) {
+        this.#verifiedFullProjection = {
+          references: new WeakRef(references),
+          allocationEpoch: references.allocationEpoch,
+          populationRevision: revision,
+          registry: new WeakRef(this.#manager.entities),
+          managerRevision: this.#manager.registryRevision,
+          mapId,
+          resources,
+          emitters,
+        }
+        this.#walkOnlyProjectionEpoch = this.#epoch
+      }
+    }
+    return Object.freeze({version: 1, epoch: context.epoch, mapId, revision: context.revision, resources, emitters})
+    } finally { authorityProfile.end(profileSpan) }
+  }
+  /** Versioned Walk publication fast path: reuses a complete population-reviewed
+   * projection when every intervening light transition was a versioned Walk frame
+   * or clock-only advance and the allocation universe, roster version, and world
+   * invariants remain unchanged. Direct callers still use projection(). */
+  tryProjectionForVersionedWalk(mapId: string, context: {epoch: number; revision: number},
+    roster: AuthorityRosterVersion, references: AuthorityRuntimeReferences): LightProjection | null {
+    const profileSpan = authorityProfile.begin('light', 'Build versioned Walk projection')
+    try {
+      const verified = this.#verifiedFullProjection
+      if (!verified || !this.#completePopulationReviews || this.#world.version !== 2 || this.#walkOnlyProjectionEpoch !== this.#epoch) return null
+      if (verified.references.deref() !== references || this.#populationReferences?.deref() !== references) return null
+      const revision = this.#populationRevision
+      if (!revision || verified.populationRevision !== revision || this.#referenceMethods.allocationRevision.call(references) !== revision) return null
+      if (references.allocationEpoch !== verified.allocationEpoch) return null
+      if (this.#manager.registryRevision !== verified.managerRevision || verified.registry.deref() !== this.#manager.entities) return null
+      this.#worldLive()
+      roster.assertCurrent(this.#manager)
+      check(this.#maps.has(mapId) && safe(context.epoch) && context.epoch >= 1 && safe(context.revision), 'public frame context required')
+      if (verified.mapId === mapId && verified.resources && verified.emitters) {
+        return Object.freeze({version: 1, epoch: context.epoch, mapId, revision: context.revision,
+          resources: verified.resources, emitters: verified.emitters})
+      }
+      const {resources, emitters} = this.#buildProjectionPayload(mapId)
+      verified.mapId = mapId
+      verified.resources = resources
+      verified.emitters = emitters
+      return Object.freeze({version: 1, epoch: context.epoch, mapId, revision: context.revision, resources, emitters})
     } finally { authorityProfile.end(profileSpan) }
   }
   prepareRefresh(actor: AuthorityEntity): PreparedObjectLights {
@@ -2390,6 +2461,7 @@ export default class AuthorityObjectLights {
     if (elapsed <= 4) return false
     this.#world = Object.freeze({...world, clockMs})
     this.#lastTimestamp = now; this.#epoch++; this.#expire()
+    if (epoch === this.#walkOnlyProjectionEpoch) this.#walkOnlyProjectionEpoch = this.#epoch
     return false
   }
   /** A distinct clock2 pump. Equal-due insertion prepends; requeues wait for
@@ -2467,6 +2539,7 @@ export default class AuthorityObjectLights {
     for (const work of this.#pendingOverlayDrafts) {work.phase = 'discarded'; work.operations.length = 0; work.prepared = undefined; work.population = undefined; work.frame = undefined}
     this.#pendingOverlayDrafts.clear()
     this.#populationReferences = null; this.#populationRevision = null; this.#sourcePopulationReview = null
+    this.#verifiedFullProjection = null; this.#walkOnlyProjectionEpoch = -1
     this.#bindings.clear(); this.#scope = null; this.#lastTimestamp = null; this.#epoch++
     const owned=this.#ownedRender;this.#ownedRender=null;this.#renderKey=undefined;this.#sourceOffset=undefined
     try{owned?.dispose()}catch(error){failures.push(error)}

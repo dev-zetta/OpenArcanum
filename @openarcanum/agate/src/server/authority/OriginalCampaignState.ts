@@ -156,23 +156,26 @@ export default class OriginalCampaignState {
     draft.guard(() => {const pending = this.candidate(draft), next = rotateOriginalNewspaper(pending.value.newspaperQueue, genericArticle); pending.value.newspaperQueue = {version: 1, count: next.count, slots: [...next.slots]}})
   }
   storyState(draft?: ScriptTransactionDraft): number { return this.value(draft).storyState }
+  private rawPlayer(id: string, draft?: ScriptTransactionDraft): OriginalCampaignPlayer {
+    return this.value(draft).players.find(p => p.id === id) ?? fail('unregistered character')
+  }
   player(id: string, draft?: ScriptTransactionDraft): OriginalCampaignPlayer {
-    const player = this.value(draft).players.find(p => p.id === id) ?? fail('unregistered character'), read = this.pointReaders.get(id)
+    const player = this.rawPlayer(id, draft), read = this.pointReaders.get(id)
     const counts = read ? this.readPoints(read, draft) : null
     return frozen(structuredClone(counts ? {...player, skills: player.skills.map((packed, index) => ((packed & ~0x3f) | counts[index]!) >>> 0)} : player))
   }
   questStates(playerId: string, draft?: ScriptTransactionDraft): Readonly<Record<number, number>> {
-    const records = new Map(this.player(playerId, draft).quests.map(q => [q.id, q]))
+    const records = new Map(this.rawPlayer(playerId, draft).quests.map(q => [q.id, q]))
     return Object.freeze(Object.fromEntries(this.definition.quests.map(q => [q.id, questState(records.get(q.id))])))
   }
   questState(playerId: string | null, questId: number, draft?: ScriptTransactionDraft): number {
     this.quest(questId)
-    return playerId === null ? this.value(draft).globalQuests.find(q => q.id === questId)?.state ?? 2 : questState(this.player(playerId, draft).quests.find(q => q.id === questId))
+    return playerId === null ? this.value(draft).globalQuests.find(q => q.id === questId)?.state ?? 2 : questState(this.rawPlayer(playerId, draft).quests.find(q => q.id === questId))
   }
-  rewardedQuestIds(playerId: string, draft?: ScriptTransactionDraft): readonly number[] { return Object.freeze(this.player(playerId, draft).quests.filter(q => q.rewarded).map(q => q.id)) }
+  rewardedQuestIds(playerId: string, draft?: ScriptTransactionDraft): readonly number[] { return Object.freeze(this.rawPlayer(playerId, draft).quests.filter(q => q.rewarded).map(q => q.id)) }
   skillTraining(playerId: string, skillId: number, draft?: ScriptTransactionDraft): number { this.skill(skillId); return (this.player(playerId, draft).skills[skillId]! >>> 6) & 3 }
-  knowsRumor(playerId: string, rumorId: number, draft?: ScriptTransactionDraft): boolean { this.rumor(rumorId); const row = this.player(playerId, draft).rumors.find(r => r.id === rumorId); return !!row && !!(row.days || row.milliseconds) }
-  areaKnown(playerId: string, areaId: number, draft?: ScriptTransactionDraft): boolean { return !!(this.area(this.player(playerId, draft), areaId).flags & 1) }
+  knowsRumor(playerId: string, rumorId: number, draft?: ScriptTransactionDraft): boolean { this.rumor(rumorId); const row = this.rawPlayer(playerId, draft).rumors.find(r => r.id === rumorId); return !!row && !!(row.days || row.milliseconds) }
+  areaKnown(playerId: string, areaId: number, draft?: ScriptTransactionDraft): boolean { return !!(this.area(this.rawPlayer(playerId, draft), areaId).flags & 1) }
   advanceStory(value: number, draft: ScriptTransactionDraft): void {
     draft.guard(() => { check(i32(value), 'invalid story state'); const pending = this.candidate(draft); pending.value.storyState = Math.max(pending.value.storyState, value) })
   }

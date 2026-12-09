@@ -474,18 +474,24 @@ export default class AuthorityResources {
   //4EAB00/60 pass literal param6=0: include innate causes.603AD8 is
   // the original Special table pointer, not a process-global filter setting.
   readonly #sourceSpecialPolicy=Object.freeze({profile:'original-critical-param6-zero-v1',ignoreInnate:false})
+  readonly #specialEffectsCache = new WeakMap<NonNullable<AuthorityResourceActorState['effects']>, readonly OriginalResourceEffect[]>()
   #live(): void {if (this.#disposed) fail('resource owner ended')}
-  #binding(id: string): Bound {const row = this.#bound.get(id); if (!row) return fail('actor has no admitted canonical resources'); row.validate(); return row}
+  #boundRaw(id: string): Bound {const row = this.#bound.get(id); if (!row) return fail('actor has no admitted canonical resources'); return row}
+  #binding(id: string): Bound {const row = this.#boundRaw(id); row.validate(); return row}
   #character(draft?: ScriptTransactionDraft): ProgressionState | null {return typeof this.#progression.stateForDraft === 'function' ? this.#progression.stateForDraft(draft) : typeof this.#progression.combatStats === 'function' ? this.#progression.combatStats() : null}
   #maximum(row:AuthorityResourceActorState,character:ProgressionState|null):{maxHealth:number;maxFatigue:number} {
-    const bound=this.#binding(row.id),source=bound.source
-    if(!source)return bound.maximum(character)
+    const bound=this.#boundRaw(row.id),source=bound.source
+    if(!source){bound.validate();return bound.maximum(character)}
     if(!row.effects)fail('current Source effects required for resource maxima')
-    const special:OriginalResourceEffect[]=row.effects.map(effect=>{
-      const seed=source.initialEffects.find(seed=>seed.id===effect.id),rule=seed?.rule??(this.#expertiseContent&&expertiseRule.call(this.#expertiseContent,effect.id))
-      if(!rule)fail('current effect lacks verified immutable content')
-      return {cause:effect.cause,changes:rule.special}
-    })
+    let special=this.#specialEffectsCache.get(row.effects)
+    if(!special){
+      special=Object.freeze(row.effects.map(effect=>{
+        const seed=source.initialEffects.find(seed=>seed.id===effect.id),rule=seed?.rule??(this.#expertiseContent&&expertiseRule.call(this.#expertiseContent,effect.id))
+        if(!rule)fail('current effect lacks verified immutable content')
+        return Object.freeze({cause:effect.cause,changes:rule.special})
+      }))
+      this.#specialEffectsCache.set(row.effects,special)
+    }
     return source.maximum(character,special)
   }
   #build(state=this.#state,character=this.#character()): string {return JSON.stringify([...this.#bound.values()].map(row=>[row.id,this.#maximum(this.#row(state,row.id),character)]))}
@@ -497,7 +503,7 @@ export default class AuthorityResources {
     return Object.freeze({healthDamageAtDeath:death.damageAtDeath,maxHitPointsAtDeath:death.maxHealthAtDeath,maxHitPoints})
   }
   #reading(row: AuthorityResourceActorState, character = this.#character()): AuthorityResourceReading {
-    const bound = this.#binding(row.id), maximum = this.#maximum(row,character), hitPoints = originalCurrentResource(maximum.maxHealth, row.healthDamage), fatiguePoints = originalCurrentResource(maximum.maxFatigue, row.fatigueDamage)
+    const bound = this.#boundRaw(row.id), maximum = this.#maximum(row,character), hitPoints = originalCurrentResource(maximum.maxHealth, row.healthDamage), fatiguePoints = originalCurrentResource(maximum.maxFatigue, row.fatigueDamage)
     return Object.freeze({hitPoints, maxHitPoints: maximum.maxHealth, fatiguePoints, maxFatigue: maximum.maxFatigue,
       life: hitPoints < 1 ? 'dead' : fatiguePoints < 1 ? 'unconscious' : 'conscious', profile: bound.profile, healthSequence: row.healthSequence, fatigueSequence: row.fatigueSequence})
   }

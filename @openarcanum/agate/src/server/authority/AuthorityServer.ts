@@ -19,7 +19,7 @@ import {readOriginalBloodBodiesCheckpoint,validateOriginalBloodDecayQueue} from 
 import {restoreOriginalNpcPlanningBudget,captureOriginalNpcPlanningBudget,type OriginalNpcPlanningBudgetImage} from './AuthorityOriginalNpcPlanningBudget'
 import type {AuthorityOriginalAttackPlanningCapture,AuthorityOriginalAttackNativeActorState} from './AuthorityOriginalAttackNative'
 import {readOwnedRegistryGenerationMetadata,readOwnedRegistryProperty,registryMapGet} from '../../shared/entity/OwnedRegistryGeneration'
-import {captureAuthorityRosterVersion} from './AuthorityRosterVersion'
+import {captureAuthorityRosterVersion, type AuthorityRosterVersion} from './AuthorityRosterVersion'
 import {bindAuthorityOriginalNpcRouteSourceServer as bindNpcRouteSourceServer} from './AuthorityOriginalSpellWorld'
 import {readAuthorityOriginalNpcRouteRevisionDiagnostics,type OriginalNpcRouteRevisionCounters} from './AuthorityOriginalNpcRouteWorld'
 const checkpointOwnedRegistryMetadata=readOwnedRegistryGenerationMetadata,checkpointOwnedRegistryGet=registryMapGet,sourceOwnedRegistryProperty=readOwnedRegistryProperty,sourceRegistryIsProxy=types.isProxy
@@ -1235,6 +1235,23 @@ export class AuthorityServer {
   #corpseInteractionConstructing:object|null=null
   private vitalsChanged = false
   #itemSpellRetirementPending = false
+  #inPcWalkDraft = false
+  #nativePublicationSeal: {
+    readonly roster: AuthorityRosterVersion
+    readonly managerRevision: number
+    readonly mapId: string
+    readonly map: AuthorityMap
+    readonly mapEpoch: number
+    readonly scriptEpoch: number
+    readonly mutationRevision: number
+    readonly ownershipLifecycleRevision: number
+    readonly ownershipMutationVersion: number
+    readonly referenceEpoch: number
+    readonly referenceRevision: object
+    readonly itemRecords: readonly NativeItemPublicationRecord[]
+    readonly containerRecords: readonly NativeContainerPublicationRecord[]
+    readonly nativeIds: ReadonlySet<string>
+  } | null = null
   declare httpServer: http.Server
   declare io: Server
   constructor(options: Partial<AuthorityOptions> = {}) {
@@ -2661,7 +2678,7 @@ export class AuthorityServer {
           this.#validateFatigueEvents(fatigueEvents,actor=>readAuthorityResourceFinalizingActor(this.resources,actor,draft))
           this.#validateRestingEvents(readScriptFinalizingRestingEvents(this.scripts.engine,draft),actor=>readAuthorityResourceFinalizingActor(this.resources,actor,draft))
         }
-        this.inventoryRecipePrototypes?.assertCurrent()
+        if (!this.#inPcWalkDraft) this.inventoryRecipePrototypes?.assertCurrent()
         this.itemTransactions?.finalizeDraft(draft); this.ownership.finalizeDraft(draft); this.originalSocial?.finalizeDraft(draft); this.originalCampaign?.finalizeDraft(draft); this.originalNewspapers?.validateFinalizingQueue(draft); this.progression.finalizeDraft(draft); this.combat?.finalizeDraft(draft); this.magicTech?.finalizeDraft(draft); this.finalizePartyDraft(draft)
         this.ownedSpellLights?.finalizeDraft(draft)
         this.originalActorMetadata?.finalizeDraft(draft)
@@ -7337,9 +7354,13 @@ export class AuthorityServer {
     try {
     const owner = this.pcMotionOwner
     if (!owner) throw new Error('Source PC Walk owner is unavailable')
-    const transaction = pcPrepareDraft.call(this.scripts.engine, draft => draft.guard(() => {
-      this.assertPcWalkDraft(draft); prepare(owner, draft); this.stagePcWalkRoute(draft, values)
-    }), {scriptId: 'engine:source-pc-walk', line: 0})
+    let transaction: ReturnType<typeof pcPrepareDraft>
+    this.#inPcWalkDraft = true
+    try {
+      transaction = pcPrepareDraft.call(this.scripts.engine, draft => draft.guard(() => {
+        this.assertPcWalkDraft(draft); prepare(owner, draft); this.stagePcWalkRoute(draft, values)
+      }), {scriptId: 'engine:source-pc-walk', line: 0})
+    } finally { this.#inPcWalkDraft = false }
     try {transaction.commit()} catch (error) {transaction.rollback(); throw error}
     try {transaction.flushEffects()} catch (error) {this.pcWalkPublicationFault(error)}
     if (transaction.publicationErrors.length) this.pcWalkPublicationFault(transaction.publicationErrors[0]!.message)
@@ -10942,12 +10963,14 @@ export class AuthorityServer {
   /** One lazy immutable PUBLIC frame per current context in this invocation.
    * Metadata coherence is not actor validation: the first genuine projection
    * still performs its complete live review. Never store this reader on Server. */
-  #publicLightFrameReader(): () => LightProjection | null {
+  #publicLightFrameReader(versionedWalkRoster?: AuthorityRosterVersion): () => LightProjection | null {
     let captured: PublicLightFrameContext | null = null, frame: LightProjection | null = null
     return () => {
       const before = this.#publicLightContext()
       if (captured && this.#samePublicLightContext(captured, before)) return frame
-      const projected = before.owner?.projection(before.mapId, {epoch: before.scriptEpoch, revision: before.revision}) ?? null
+      const projected = (versionedWalkRoster && this.objectLights && before.owner === this.objectLights && this.liveReferences
+        ? this.objectLights.tryProjectionForVersionedWalk(before.mapId, {epoch: before.scriptEpoch, revision: before.revision}, versionedWalkRoster, this.liveReferences)
+        : null) ?? before.owner?.projection(before.mapId, {epoch: before.scriptEpoch, revision: before.revision}) ?? null
       if (before.lighting && projected && !before.ambientOwner) throw new Error('Public source lighting requires its actual ambient owner')
       const next = before.lighting && projected ? Object.freeze({...projected, ambient: before.ambientOwner!.readAmbient()}) : projected,
         after = this.#publicLightContext()
@@ -10959,14 +10982,14 @@ export class AuthorityServer {
   getSnapshot(audience?: object, serverTime = Date.now()) {
     return this.#snapshotForAudience(audience, serverTime, this.#publicLightFrameReader())
   }
-  #nativeInventoryForAudience(audience: object | undefined, census?: NativePublicationCensus) {
+  #projectNativeInventoryForAudience(audience: object | undefined, nativeRecords: readonly NativeItemPublicationRecord[],
+    nativeIds: ReadonlySet<string>, containerRecords: readonly NativeContainerPublicationRecord[]) {
     let publication = audience ? this.nativeItemAudiences.get(audience) : this.nativeItemDiagnosticAudience
     if (!publication) {
       publication = new AuthorityNativeItemPublication(this.nativeItemDefinitions)
       if (audience) this.nativeItemAudiences.set(audience, publication)
       else this.nativeItemDiagnosticAudience = publication
     }
-    const nativeRecords = this.nativeItemRecords(census), nativeIds = new Set(nativeRecords.map(row => row.id))
     const nativeItems = publication.project(nativeRecords, this.mapId)
     const nativePickupTargets = this.potionInventory || this.goldGroundTransfers ? {nativePickupTargets: nativeItems.objects.flatMap<GroundItem>(row => {
       if (row.state !== 'ground' || row.mapId !== this.mapId) return []
@@ -10988,17 +11011,60 @@ export class AuthorityServer {
       if (audience) this.nativeContainerAudiences.set(audience, containerPublication)
       else this.nativeContainerDiagnosticAudience = containerPublication
     }
-    const nativeContainers = containerPublication.project(this.nativeContainerRecords(census), this.mapId)
+    const nativeContainers = containerPublication.project(containerRecords, this.mapId)
     return {nativeItems, nativeIds, nativePickupTargets, nativeContainers}
   }
+  #nativeInventoryForAudience(audience: object | undefined, census?: NativePublicationCensus) {
+    const itemRecords = this.nativeItemRecords(census), nativeIds = new Set(itemRecords.map(row => row.id))
+    const containerRecords = this.nativeContainerRecords(census)
+    if (census && this.itemBirths && this.containerBirths && this.liveReferences && !this.ownership.invalidBaseline) {
+      const manager = this.world.entityManager as unknown as Manager
+      const roster = captureAuthorityRosterVersion(manager)
+      if (roster) this.#nativePublicationSeal = {
+        roster,
+        managerRevision: manager.registryRevision,
+        mapId: this.mapId,
+        map: this.map,
+        mapEpoch: this.mapEpoch,
+        scriptEpoch: this.scriptEpoch,
+        mutationRevision: this.mutationRevision,
+        ownershipLifecycleRevision: this.ownership.lifecycleRevision,
+        ownershipMutationVersion: this.ownership.mutationVersion,
+        referenceEpoch: this.liveReferences.allocationEpoch,
+        referenceRevision: this.liveReferences.allocationRevision(),
+        itemRecords,
+        containerRecords,
+        nativeIds,
+      }
+    }
+    return this.#projectNativeInventoryForAudience(audience, itemRecords, nativeIds, containerRecords)
+  }
+  #tryVersionedNativeInventoryForAudience(audience: object | undefined, versionedWalkRoster: AuthorityRosterVersion) {
+    const seal = this.#nativePublicationSeal
+    if (!seal || !this.itemBirths || !this.containerBirths || !this.liveReferences || this.ownership.invalidBaseline) return null
+    const manager = this.world.entityManager as unknown as Manager
+    if (seal.mapId !== this.mapId || seal.map !== this.map || seal.mapEpoch !== this.mapEpoch || seal.scriptEpoch !== this.scriptEpoch ||
+        seal.mutationRevision !== this.mutationRevision || seal.ownershipLifecycleRevision !== this.ownership.lifecycleRevision ||
+        seal.ownershipMutationVersion !== this.ownership.mutationVersion || seal.referenceEpoch !== this.liveReferences.allocationEpoch ||
+        seal.referenceRevision !== this.liveReferences.allocationRevision() ||
+        seal.roster.registry !== versionedWalkRoster.registry || seal.managerRevision !== manager.registryRevision) {
+      this.#nativePublicationSeal = null
+      return null
+    }
+    seal.roster.assertCurrent(manager)
+    return this.#projectNativeInventoryForAudience(audience, seal.itemRecords, seal.nativeIds, seal.containerRecords)
+  }
 
-  #snapshotForAudience(audience: object | undefined, serverTime: number, readLights: () => LightProjection | null) {
+  #snapshotForAudience(audience: object | undefined, serverTime: number, readLights: () => LightProjection | null,
+    versionedWalkRoster?: AuthorityRosterVersion) {
     const profileSpan = authorityProfile.begin('publication', 'Build audience snapshot')
     try {
     if (!this.player || this.stopped) return null
-    const {nativeItems, nativeIds, nativePickupTargets, nativeContainers} = this.itemBirths && this.containerBirths
-      ? this.ownership.withNativePublicationCensus(census => this.#nativeInventoryForAudience(audience, census))
-      : this.#nativeInventoryForAudience(audience)
+    const {nativeItems, nativeIds, nativePickupTargets, nativeContainers} = (versionedWalkRoster
+      ? this.#tryVersionedNativeInventoryForAudience(audience, versionedWalkRoster) : null) ??
+      (this.itemBirths && this.containerBirths
+        ? this.ownership.withNativePublicationCensus(census => this.#nativeInventoryForAudience(audience, census))
+        : this.#nativeInventoryForAudience(audience))
     let bloodPublication = audience ? this.nativeBloodAudiences.get(audience) : this.nativeBloodDiagnosticAudience
     if (!bloodPublication) {
       bloodPublication = new AuthorityNativeBloodPublication(this.nativeBloodDefinitions)
@@ -11073,7 +11139,9 @@ export class AuthorityServer {
     }
     const publicCritters = new Set([ACTOR_ID, ...npcs.map(row => row.id), ...managedNpcs.objects.map(row => row.id), ...generatedNpcs.objects.map(row => row.id)]),
       resources = {...resourceView, actors: resourceView.actors.filter(row => publicCritters.has(row.id) && resourceEntities.get(row.id)?.map === this.map)}
-    const critterTerrain = this.critterTerrainState!.projection([ACTOR_ID, ...npcs.map(row => row.id), ...managedNpcs.objects.map(row => row.id), ...generatedNpcs.objects.map(row => row.id)]),
+    const critterIds = [ACTOR_ID, ...npcs.map(row => row.id), ...managedNpcs.objects.map(row => row.id), ...generatedNpcs.objects.map(row => row.id)]
+    const critterTerrain = (versionedWalkRoster ? this.critterTerrainState!.tryProjectionForVersionedWalk(critterIds, versionedWalkRoster) : null) ??
+        this.critterTerrainState!.projection(critterIds),
       objectLights = readLights()
     const originalFloatingSpeech=this.originalFloatingSpeechState()
     const soundScheme=this.soundSchemeProjection(audience)
@@ -11120,14 +11188,17 @@ export class AuthorityServer {
     this.refreshOriginalMapLighting()
     if (mutated) this.merchants?.invalidateOnMutation()
     this.revision++
-    if (mutated) this.mutationRevision = this.revision
-    const serverTime = Date.now(), readLights = this.#publicLightFrameReader()
+    if (mutated) { this.mutationRevision = this.revision; this.#nativePublicationSeal = null }
+    const versionedWalkRoster = !mutated && this.liveReferences
+      ? captureAuthorityRosterVersion(this.world.entityManager as unknown as Manager)
+      : undefined
+    const serverTime = Date.now(), readLights = this.#publicLightFrameReader(versionedWalkRoster)
     const delivered: Socket[] = []
     let itemSpellContext = this.publishedItemSpellInventoryContext, itemSpellContextObserved = false
     for (const socket of this.io?.sockets.sockets.values() ?? []) {
       if (!socket.data.joined) continue
       let snapshot: ReturnType<AuthorityServer['getSnapshot']>
-      try { snapshot = this.#snapshotForAudience(socket, serverTime, readLights) }
+      try { snapshot = this.#snapshotForAudience(socket, serverTime, readLights, versionedWalkRoster) }
       catch (error) {
         if (!(error instanceof NativeItemAudienceLimitError) && !(error instanceof NativeContainerAudienceLimitError) && !(error instanceof NativeBloodAudienceLimitError)) throw error
         this.retireNativeItemAudience(socket)
@@ -11346,7 +11417,7 @@ export class AuthorityServer {
       this.originalActorMetadata?.dispose(); this.originalActorMetadata = null
       this.originalNearbyActors?.dispose(); this.originalNearbyActors = null
       this.scripts?.dispose()
-      this.scriptEffects = [];this.#itemSpellRetirementPending=false
+      this.scriptEffects = [];this.#itemSpellRetirementPending=false;this.#nativePublicationSeal=null
       this.soundSchemes?.dispose();this.soundSchemes=undefined;this.lastSoundScheme=undefined;this.sectorSoundContent=undefined
       this.doors?.clear()
       this.#corpseInteractions?.clear();this.#corpseInteractions=null

@@ -1118,3 +1118,102 @@ full-population scans: the two `Ownership validation` passes inside
 `withNativePublicationCensus`, `AuthorityObjectLights.projection()` ->
 `assertPopulationReview`, and repeated `Read PC motion inputs` /
 `OriginalInventoryRecipePrototypes.assertCurrent()` work inside `commitPcWalk`.
+
+## Versioned Walk publication boundaries, delta Ground candidates, and resource/campaign cuts, 2026-12-09
+
+Follow-up work after `47f5e8a` replaced the remaining full-population scans on
+non-mutated Walk ticks with versioned mutation boundaries while keeping every
+direct API and mutation-path full check intact:
+
+1. **Versioned Walk light projection (`AuthorityObjectLights`, `AuthorityServer`):**
+   `projection()` stays unchanged for direct callers and records a verified
+   population-reviewed baseline (`references`, `allocationEpoch`,
+   `populationRevision`, `registry`, `manager.registryRevision`, `mapId`,
+   `resources`, `emitters`) plus `#walkOnlyProjectionEpoch`. Only versioned Walk
+   `apply()` frames (which check illumination changes on `walk.ownerIndex` in
+   O(1)) and timer-free `advanceServerClock()` advances carry that epoch
+   forward; any non-Walk `apply()`, rollback, or timer firing invalidates it.
+   `AuthorityServer.publish(false)` calls `tryProjectionForVersionedWalk()` and
+   falls back to full `projection()` whenever the boundary is invalidated.
+2. **Versioned native inventory publication seal (`InventoryOwnership`, `AuthorityServer`):**
+   Added a monotonic `InventoryOwnership.mutationVersion` incremented on every
+   transactional apply/rollback, profile bind, enrollment, and clear, plus a
+   fast path in `componentOf()` when neither `container` nor `critter` is
+   present and reused `component` inside `captureOwnershipValidationCensus`.
+   `AuthorityServer.publish(false)` reuses sealed `itemRecords` and
+   `containerRecords` across per-audience `AuthorityNativeItemPublication` /
+   `AuthorityNativeContainerPublication` projection only when roster,
+   `manager.registryRevision`, `mapId`/`map`/`mapEpoch`/`scriptEpoch`,
+   `mutationRevision`, `ownership.lifecycleRevision`, `ownership.mutationVersion`,
+   `liveReferences.allocationEpoch`, and `liveReferences.allocationRevision()`
+   all match; `getSnapshot()` and every `publish(true)` always run the full
+   `withNativePublicationCensus` pass.
+3. **Delta Walk Ground-order candidates and zero-birth Walk draft guard (`AuthoritySourceGroundOrder`, `AuthorityServer`):**
+   `prepareLoadedWalkOffset` and `prepareLoadedWalkTile` now build a compact
+   1-entry, 1–2-bucket `WalkOffsetDelta` instead of cloning four 3,424-entry
+   Maps in `copy(this.#state)` and scanning all 3,424 entries in
+   `#sealCandidate`, applying and rolling back the delta in place with distinct
+   `before`/`after` `State` wrappers. `AuthorityServer.commitPcWalk` marks
+   `#inPcWalkDraft` so `finalizeDraft()` skips `inventoryRecipePrototypes.assertCurrent()`
+   during pure PC Walk drafts while retaining it on all script, item, and
+   checkpoint drafts.
+4. **Critter terrain versioned Walk projection, resource validation deduplication, and campaign query fast paths (`AuthorityCritterTerrainState`, `AuthorityResources`, `OriginalResourceSources`, `OriginalCampaignState`):**
+   - `AuthorityCritterTerrainState` hoists native entity type keys into a `Set`
+     and adds `tryProjectionForVersionedWalk()` keyed on `(registry, manager.registryRevision)`
+     while still running live `assertEntityAllocation()` and `effectiveWading()`
+     on each published critter.
+   - `AuthorityResources.#reading()` / `#maximum()` eliminate 3× redundant
+     per-actor `validate()` calls down to 1× live `validate()`, freeze and cache
+     `special` effect descriptors per `row.effects`, and `OriginalResourceSources`
+     keeps a persistent `statProof` raw-planning recipe instead of creating and
+     disposing one on every call while memoizing pure maxima arithmetic after
+     live `validate()`.
+   - `OriginalCampaignState` adds an internal `rawPlayer()` reader for
+     `rewardedQuestIds`, `questStates`, `questState`, `knowsRumor`, and
+     `areaKnown` so `progression.stateForDraft()` no longer `structuredClone`s
+     the entire player campaign object on every tick.
+5. **Campaign benchmark stability (`scripts/alpha-desktop-client.cts`):** Added a
+   2-rAF settle and `charisma === 9 && points === 4` check after clicking
+   `refresh-character` before calling `refreshCompanions()` so faster authority
+   responses do not race an in-flight character request.
+
+On the 25-tick headless Shrouded Hills Walk V8 CPU profile, total
+`#advanceSimulationSteps` JS dropped from 2,227.4 ms (`47f5e8a`) to **691.0 ms**
+(-69.0% vs Wave 1, -77.9% vs `36e607f`), `publish` dropped from 1,236.3 ms to
+**155.3 ms** (-87.4% vs Wave 1, -90.6% vs baseline), GC dropped from 811 ms to
+**20.2 ms**, idle 25 ms ticks dropped to **10.53 / 12.25 ms** (p50/p95), and
+Walk 25 ms ticks dropped to **16.30 / 52.78 ms** (p50/p95).
+
+| Full Electron Shrouded Hills campaign (`--melee --melee-seed 92 --travel-restart --campaign --xvfb`) | Baseline (`36e607f`, Dec 8) | Wave 1 (`47f5e8a`, Dec 9) | Wave 2+3 (Dec 9) | Change vs Baseline |
+| --- | ---: | ---: | ---: | ---: |
+| All ticks p50 | 210.637 ms | 75.294 ms | **22.845 ms** | -89.2% |
+| All ticks p95 | 363.753 ms | 246.375 ms | **71.929 ms** | -80.2% |
+| Active ticks p50 | 278.473 ms | 181.099 ms | **28.616 ms** | -89.7% |
+| Active ticks p95 | 396.942 ms | 272.406 ms | **75.986 ms** | -80.9% |
+| Native Walk ticks p50 | 277.138 ms | 180.620 ms | **28.596 ms** | -89.7% |
+| Native Walk ticks p95 | 383.690 ms | 259.353 ms | **73.794 ms** | -80.8% |
+| Versioned offset ticks p50 | 268.432 ms | 172.073 ms | **32.589 ms** | -87.9% |
+| Versioned offset ticks p95 | 360.701 ms | 238.411 ms | **80.996 ms** | -77.5% |
+| Same-sector Walk ticks p50 | 285.962 ms | 203.177 ms | **50.488 ms** | -82.3% |
+| Same-sector Walk ticks p95 | 381.658 ms | 270.420 ms | **97.561 ms** | -74.4% |
+| Sector-crossing ticks p95 | 926.133 ms | 738.966 ms | **593.308 ms** | -35.9% |
+| Tick start interval p50 (delay p50) | — | — | **26.590 ms (+1.590 ms)** | On 25 ms cadence |
+| Command acknowledgement p50 / p95 | 217.4 / 269.8 ms | 163.8 / 227.9 ms | **144.6 / 212.8 ms** | -33.5% / -21.1% |
+| Estimated missed start slots | 6,481 | 5,339 | **1,912** | -70.5% |
+| Active ticks above 50 ms target | 489 of 489 (100%) | 635 of 635 (100%) | **329 of 3,362 (9.8%)** | 90.2% `<= 50 ms` |
+
+The matched run used the same Shrouded Hills campaign world (manifest SHA-256
+`f309af1ef31b8231a63277204e5ec733a8c6ffb20cd2901443a8bb347f512fd4`), melee seed
+92, Electron 44.7.0, 512 MiB old-space, 8 MiB semi-space, 8 GiB per-process
+data limit, and one V8 helper. Both save and fresh-load sessions completed with
+2,205 native motion drafts (1,850 offset, 160 word, 189 tile) and zero renderer
+or application errors. The receipt is at
+`local-data/test-results/2026-12-09-walk-versioned-boundaries/desktop.json`.
+
+Active-tick p50 is now 28.62 ms (well under 50 ms, with 90.2% of active ticks
+`<= 50 ms` and tick start delay p50 at 1.59 ms). Closing the remaining tail
+(`activeTicks` p95 at 75.99 ms, `sameSectorTicks` p50 at 50.49 ms, sector
+crossings at 593 ms, and melee ticks at 671 ms) is the next targeted step:
+remaining headless CPU hotspots are `inventoryRecipePrototypes.assertCurrent()`
+on empty clock ticks (`scripts.tick`), `AuthorityOriginalCurrentAid.#reviewCaptured`,
+`AuthorityOriginalNpcAi.physical`, and `readAuthorityOriginalPcMotionInputs`.

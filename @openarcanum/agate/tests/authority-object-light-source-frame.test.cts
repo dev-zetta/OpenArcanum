@@ -899,3 +899,31 @@ test('source pose cursors reject forged copied revoked foreign and duplicated po
  assert.throws(()=>f.lights.captureSourceFramePrefix(f.player,poison));assert.equal(touches,0)
  assert.equal(f.lights.diagnostics().pendingParticipants,0)
 })
+
+test('tryProjectionForVersionedWalk reuses a full population-reviewed projection across clock-only and Walk frames and invalidates on non-Walk mutations', async t => {
+ const f = await fixture(t, true, true)
+ f.versioned(true)
+ const roster = api.captureAuthorityRosterVersion(f.manager)
+ assert.ok(roster)
+ assert.equal(f.lights.tryProjectionForVersionedWalk(f.map.id, {epoch: 1, revision: 1}, roster, f.references), null,
+  'requires a completed full population-reviewed projection first')
+ f.begin([origin[0] + 1, origin[1] + 1])
+ const full = f.lights.projection(f.map.id, {epoch: 1, revision: 1})
+ const reused = f.lights.tryProjectionForVersionedWalk(f.map.id, {epoch: 1, revision: 2}, roster, f.references)
+ assert.ok(reused)
+ assert.deepEqual(reused.emitters, full.emitters)
+ assert.deepEqual(reused.resources, full.resources)
+ assert.equal(reused.revision, 2)
+ assert.equal(f.lights.advanceServerClock(0), false)
+ assert.equal(f.lights.advanceServerClock(10, {paused: true}), false)
+ assert.ok(f.lights.tryProjectionForVersionedWalk(f.map.id, {epoch: 1, revision: 3}, roster, f.references),
+  'clock-only advances with no due timer preserve the versioned Walk projection boundary')
+ assert.equal(f.frame(0).status, 'advanced')
+ assert.ok(f.versionedFrames() > 0)
+ assert.ok(f.lights.tryProjectionForVersionedWalk(f.map.id, {epoch: 1, revision: 4}, roster, f.references),
+  'versioned Walk offset frames advance the Walk-only projection epoch')
+ const nonWalk = f.lights.prepareRefresh(f.sogg)
+ nonWalk.preflight(); nonWalk.apply(); nonWalk.publish(); nonWalk.discard()
+ assert.equal(f.lights.tryProjectionForVersionedWalk(f.map.id, {epoch: 1, revision: 5}, roster, f.references), null,
+  'any non-Walk light apply invalidates the versioned Walk projection boundary')
+})

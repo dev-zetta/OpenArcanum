@@ -12,6 +12,7 @@ before(async () => {
   const result = await build({stdin: {contents: `export {default as CritterTerrain} from './server/authority/AuthorityCritterTerrainState';
     export {default as Manager} from './shared/entity/Manager'; export {effectiveWading} from './shared/entity/EntityTerrain';
     export {bindAuthorityWorld} from './server/authority/AuthorityWorldScope';
+    export {captureAuthorityRosterVersion} from './server/authority/AuthorityRosterVersion';
     export {Entity as NativeTypes} from './shared/entity/Enums';`,
     resolveDir: path.join(root, '@openarcanum/agate/src'), sourcefile: 'owned-critter-terrain-state.ts'},
     bundle: true, platform: 'node', format: 'cjs', target: 'node24', write: false, external: ['electron', 'workerpool']})
@@ -335,4 +336,30 @@ test('a reused controlled-PC allocation cannot revive the world service lease', 
   assert.throws(() => f.service.snapshot(), /controlled allocation was superseded/)
   assert.throws(() => f.service.projection(['0']), /controlled allocation was superseded/)
   assert.throws(() => f.service.prepareRestore(saved), /controlled allocation was superseded/)
+})
+
+test('tryProjectionForVersionedWalk reuses a verified registry index and invalidates on registry revision change', async t => {
+  const f = await fixture(t)
+  f.manager.enableAuthorityRegistry()
+  const roster = api.captureAuthorityRosterVersion(f.manager)
+  assert.ok(roster)
+  assert.equal(f.service.tryProjectionForVersionedWalk(['0', f.first.sourcePath], roster), null,
+    'returns null before a full projection or snapshot verifies the registry')
+  const full = f.service.projection(['0', f.first.sourcePath])
+  const fast = f.service.tryProjectionForVersionedWalk(['0', f.first.sourcePath], roster)
+  assert.deepEqual(fast, full)
+  f.first.terrainWading = true
+  const updated = f.service.tryProjectionForVersionedWalk(['0', f.first.sourcePath], roster)
+  assert.equal(updated.objects.find((row: any) => row.id === f.first.sourcePath)?.wading, true)
+  const allocation = f.stage(); allocation.entity.map = f.map
+  const reg = f.manager.prepareStagedEntities([allocation])
+  reg.apply()
+  try {
+    const nextRoster = api.captureAuthorityRosterVersion(f.manager)
+    assert.equal(f.service.tryProjectionForVersionedWalk(['0', f.first.sourcePath], nextRoster), null,
+      'registry revision bump invalidates the cached verified index')
+  } finally {
+    reg.rollback()
+    f.dropPending(allocation)
+  }
 })

@@ -186,21 +186,28 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
     if (!sourceIdentity || !prototypeIdentity || !health || !fatigue || !stats || !flags || !spellFlags || controlled && !pc) fail('complete loader resource input binding required')
     // Validate the loader's known nested DATA before any semantic stat read.
     // A replaced accessor must not execute during the outer resource fence.
-    const statValues = () => {
-      const recipe=createAuthorityRawPlanningData()
-      try{
-        const values=statKeys.map(key=>readAuthorityRawPlanningField(recipe,stats,key))
-        assertAuthorityRawPlanningData(recipe);return values
-      }finally{disposeAuthorityRawPlanningData(recipe)}
-    }
+    const statProof = createAuthorityRawPlanningData()
+    const initialStats = statKeys.map(key => readAuthorityRawPlanningField(statProof, stats, key))
+    assertAuthorityRawPlanningData(statProof)
     const expectedStats: unknown[] = [...rawStats.slice(0, 5), controlled || lukan || humanMage ? 'Human' : henchman || sogg ? 'HalfOgre' : gaylin ? 'Elf' : halfling ? 'Halfling' : 'Gnome']
     // Sogg's immutable NoFlee seed is physical state. The three native C2
     // loyalty markers share the converted FlagSet but do not alter resources.
     // Admit only those social markers; no other physical state can hide here.
     const validFlags = (initial = false): boolean => {
-      const values = [...flags]
-      return sogg ? values.includes('NoFlee') && values.every(flag => flag === 'NoFlee' ||
-        !initial && ['CheckReactionBad', 'CheckAlignGood', 'CheckAlignBad'].includes(flag)) : values.length === 0
+      if (!sogg) {
+        for (const _flag of flags) return false
+        return true
+      }
+      let hasNoFlee = false
+      for (const flag of flags) {
+        if (flag === 'NoFlee') hasNoFlee = true
+        else if (initial || (flag !== 'CheckReactionBad' && flag !== 'CheckAlignGood' && flag !== 'CheckAlignBad')) return false
+      }
+      return hasNoFlee
+    }
+    const emptySpellFlags = (): boolean => {
+      for (const _flag of spellFlags) return false
+      return true
     }
     const sourceActorWords=(afterValidation:()=>void):OriginalSourceActorWords=>{
       const recipe=createAuthorityRawPlanningData(),field=(value:unknown,key:PropertyKey)=>readAuthorityRawPlanningField(recipe,value,key)
@@ -216,24 +223,29 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
         return Object.freeze({critterFlags:(bits&1)?0x08000000:0,critterFlags2:(bits>>>1&7)<<24,spellFlags:spellWord})
       }finally{disposeAuthorityRawPlanningData(recipe)}
     }
-    const initialStats = statValues(), initialHealth = [health.points, health.adjustment, health.damage], initialFatigue = [fatigue.points, fatigue.adjustment, fatigue.damage]
-    if (!same(initialStats, expectedStats) || !same(initialHealth, rawHp) || !same(initialFatigue, rawFt) || !validFlags(true) || [...spellFlags].length || controlled && Reflect.get(pc!, 'background') !== 0) fail('current converted resource inputs differ from source catalog')
+    const initialHealth = [health.points, health.adjustment, health.damage], initialFatigue = [fatigue.points, fatigue.adjustment, fatigue.damage]
+    if (!same(initialStats, expectedStats) || !same(initialHealth, rawHp) || !same(initialFatigue, rawFt) || !validFlags(true) || !emptySpellFlags() || controlled && Reflect.get(pc!, 'background') !== 0) fail('current converted resource inputs differ from source catalog')
+    const prototypeKey = String(source.prototype)
     const validate = () => {
       if (!lease.isCurrent() || !sameAuthorityWorld(map, entity.map) || allocation.sourcePath !== source.sourcePath || entity.base !== base || entity.critter !== critter || allocation.spell !== spell || allocation.pc !== pc ||
-          allocation.prototype !== alias || manager.prototypes.get(String(base.prototype)) !== prototype || base.type !== source.type || base.prototype !== source.prototype ||
+          allocation.prototype !== alias || manager.prototypes.get(prototypeKey) !== prototype || base.type !== source.type || base.prototype !== source.prototype ||
           Reflect.get(base, '_prototype') !== baseProto || Reflect.get(critter!, '_prototype') !== critterProto || Reflect.get(spell, '_prototype') !== spellProto ||
-          allocation.components !== components || components.length !== tokens.length || tokens.some((token, index) => components[index] !== token) ||
-          prototype.components !== prototypeComponents || prototypeComponents.length !== prototypeTokens.length || prototypeTokens.some((token, index) => prototypeComponents[index] !== token) ||
+          allocation.components !== components || components.length !== tokens.length ||
+          prototype.components !== prototypeComponents || prototypeComponents.length !== prototypeTokens.length ||
           documentIdentity.call(manager, allocation) !== sourceIdentity || documentIdentity.call(manager, prototype) !== prototypeIdentity ||
           base.health !== health || critter!.fatigue !== fatigue || critter!.stats !== stats || critter!.flags !== flags || spell.flags !== spellFlags ||
-          !same(statValues(), initialStats) || !same([health.points, health.adjustment, health.damage], initialHealth) || !same([fatigue.points, fatigue.adjustment, fatigue.damage], initialFatigue) ||
-          !validFlags() || [...spellFlags].length || controlled && Reflect.get(pc!, 'background') !== 0) fail('resource allocation, source input or canonical prototype was superseded')
+          health.points !== initialHealth[0] || health.adjustment !== initialHealth[1] || health.damage !== initialHealth[2] ||
+          fatigue.points !== initialFatigue[0] || fatigue.adjustment !== initialFatigue[1] || fatigue.damage !== initialFatigue[2] ||
+          !validFlags() || !emptySpellFlags() || controlled && Reflect.get(pc!, 'background') !== 0) fail('resource allocation, source input or canonical prototype was superseded')
+      for (let i = 0; i < tokens.length; i++) if (components[i] !== tokens[i]) fail('resource allocation, source input or canonical prototype was superseded')
+      for (let i = 0; i < prototypeTokens.length; i++) if (prototypeComponents[i] !== prototypeTokens[i]) fail('resource allocation, source input or canonical prototype was superseded')
+      assertAuthorityRawPlanningData(statProof)
     }
     const effects = ids.map((row, index) => ({cause: causes[index]!.value, changes: parsedEffects.get(row.value)!.stats})), special = ids.map((row, index) => ({cause: causes[index]!.value, changes: parsedEffects.get(row.value)!.special})),
       initialEffects=Object.freeze(ids.map((row,index)=>Object.freeze({id:row.value,cause:causes[index]!.value,rule:parsedEffects.get(row.value)!})))
     // Capture the selected projection once. Legacy health-only fixtures may
     // lack it; they cannot gain this read later by installing an equal object.
-    const prototypeKey = String(source.prototype), resistanceValues = resistanceKeys.map((_, index) => {
+    const resistanceValues = resistanceKeys.map((_, index) => {
         const cell = originalSocialIntCell(source, 'RESISTANCE_IDX', index)
         // 4072D0/408BB0/4E76C0 zero-fill a native null/unallocated cell.
         return cell.kind === 'value' ? cell.value : 0
@@ -390,16 +402,30 @@ export function captureOriginalResourceSources(options: {readonly map: Authority
         return sourceFreeze({profile:'original-source-npc-resistance-source-v1',resistanceType:type,base:resistanceValues[type]!,effects:resistanceEffects})
       }finally{if(stamp)disposeManagerSpatialAllocation(manager,stamp);disposeAuthorityRawPlanningData(recipe)}
     }
+    let lastMaximum: {w0: number; w1: number; w2: number; w3: number; specialRef: readonly OriginalResourceEffect[]; result: Readonly<{maxHealth: number; maxFatigue: number}>} | null = null
     const maximum = (character: ProgressionState | null,currentSpecialEffects?:readonly OriginalResourceEffect[]) => {
       validate()
       if (controlled && character?.creation) fail('canonical neutral source progression required')
       // An unsupported progression service has no mutable character build. In
       // that case only this exact catalog baseline supplies the source stats.
-      const words = controlled && character ? [character.attributes.strength, character.attributes.constitution, character.attributes.willpower, character.level] : rawStats.slice(0, 4)
-      if (!words.every(i32)) fail('canonical resource stats are not signed32')
-      const effective = [0, 2, 6, 17].map((slot, index) => effectiveOriginalResourceStat(words[index]!, slot as 0 | 2 | 6 | 17, rawStats[5]!, effects, {background: 0, poisonLevel: 0}))
-      return Object.freeze({maxHealth: originalMaximumHitPoints({points: rawHp[0]!, adjustment: rawHp[1]!, strength: effective[0]!, willpower: effective[2]!, level: effective[3]!, specialEffects: currentSpecialEffects??special}),
-        maxFatigue: originalMaximumFatigue({points: rawFt[0]!, adjustment: rawFt[1]!, constitution: effective[1]!, willpower: effective[2]!, level: effective[3]!, specialEffects: currentSpecialEffects??special})})
+      const w0 = controlled && character ? character.attributes.strength : rawStats[0]!
+      const w1 = controlled && character ? character.attributes.constitution : rawStats[1]!
+      const w2 = controlled && character ? character.attributes.willpower : rawStats[2]!
+      const w3 = controlled && character ? character.level : rawStats[3]!
+      if (!i32(w0) || !i32(w1) || !i32(w2) || !i32(w3)) fail('canonical resource stats are not signed32')
+      const specialRef = currentSpecialEffects ?? special
+      const canMemo = currentSpecialEffects === undefined || Object.isFrozen(currentSpecialEffects)
+      if (canMemo && lastMaximum && lastMaximum.w0 === w0 && lastMaximum.w1 === w1 && lastMaximum.w2 === w2 && lastMaximum.w3 === w3 && lastMaximum.specialRef === specialRef) {
+        return lastMaximum.result
+      }
+      const e0 = effectiveOriginalResourceStat(w0, 0, rawStats[5]!, effects, {background: 0, poisonLevel: 0})
+      const e1 = effectiveOriginalResourceStat(w1, 2, rawStats[5]!, effects, {background: 0, poisonLevel: 0})
+      const e2 = effectiveOriginalResourceStat(w2, 6, rawStats[5]!, effects, {background: 0, poisonLevel: 0})
+      const e3 = effectiveOriginalResourceStat(w3, 17, rawStats[5]!, effects, {background: 0, poisonLevel: 0})
+      const computed = Object.freeze({maxHealth: originalMaximumHitPoints({points: rawHp[0]!, adjustment: rawHp[1]!, strength: e0, willpower: e2, level: e3, specialEffects: specialRef}),
+        maxFatigue: originalMaximumFatigue({points: rawFt[0]!, adjustment: rawFt[1]!, constitution: e1, willpower: e2, level: e3, specialEffects: specialRef})})
+      if (canMemo) lastMaximum = {w0, w1, w2, w3, specialRef, result: computed}
+      return computed
     }
     const pcHealRate=(constitution:number|null,created:boolean,afterValidation:()=>void):number=>{
       validate();assertOriginalSocialCatalog(catalog)

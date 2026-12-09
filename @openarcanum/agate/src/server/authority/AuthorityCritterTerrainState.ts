@@ -50,6 +50,7 @@ const check: (value: unknown, detail: string) => asserts value = (value, detail)
   if (!value) throw new Error(`Critter terrain state: ${detail}`)
 }
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
+const NATIVE_ENTITY_TYPE_KEYS = new Set<string>(NativeEntityTypes.enums.map(nativeType => nativeType.key))
 const compareObjectIds = ([a]: [string, AuthorityEntity], [b]: [string, AuthorityEntity]) => compare(a, b)
 function fields(value: unknown, names: readonly string[]): asserts value is Record<string, unknown> {
   check(value && typeof value === 'object' && !types.isProxy(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value)), 'plain data record required')
@@ -88,6 +89,7 @@ export default class AuthorityCritterTerrainState {
   readonly #bindingMap: AuthorityMap
   readonly #playerLease: EntityAllocationLease
   #disposed = false
+  #verifiedRegistry: {readonly registry: WeakRef<ReadonlyMap<string, Entity>>; readonly managerRevision: number; readonly objects: ReadonlyMap<string, AuthorityEntity>} | null = null
   constructor(options: {manager: Manager; maps: ReadonlyMap<string, AuthorityMap>; player: AuthorityEntity}) {
     this.#manager = options.manager; this.#maps = options.maps; this.#player = options.player; this.#bindingMap = options.player.map
     check(options.manager instanceof Manager && options.player instanceof Entity && options.manager.gameEngine.options.headless === true && options.manager.systems.size === 0 && options.player.base.type === 'Pc', 'headless controlled-PC world required')
@@ -108,7 +110,7 @@ export default class AuthorityCritterTerrainState {
       // every published registration before selecting admitted native types.
       if (!staged.includes(raw)) this.#manager.assertEntityAllocation(raw)
       const type = raw.base?.type
-      check(NativeEntityTypes.enums.some(nativeType => nativeType.key === type), 'registered object type is outside the native terrain universe')
+      check(typeof type === 'string' && NATIVE_ENTITY_TYPE_KEYS.has(type), 'registered object type is outside the native terrain universe')
       const entity = raw as unknown as AuthorityEntity, id = entity === this.#player ? entity.id : entity.sourcePath
       check(raw.manager === this.#manager && key === entity.id && typeof id === 'string' && id.length > 0 && id.length <= 1024 && !found.has(id), 'ambiguous object allocation')
       check(staged.includes(raw) || sameAuthorityWorld(this.#bindingMap, entity.map) && this.#maps.get(entity.map.id!) === entity.map && entity.map.entityManager === this.#manager as unknown, 'object is outside its canonical world')
@@ -116,6 +118,9 @@ export default class AuthorityCritterTerrainState {
       found.set(id, entity)
     }
     check(found.get(this.#player.id) === this.#player, 'controlled PC is absent')
+    if (staged.length === 0 && registry === this.#manager.entities) {
+      this.#verifiedRegistry = {registry: new WeakRef(registry), managerRevision: this.#manager.registryRevision, objects: found}
+    }
     return found
   }
   snapshot(options: ObjectTerrainSnapshotOptions = {}): ObjectTerrainSnapshot {
@@ -137,6 +142,23 @@ export default class AuthorityCritterTerrainState {
     const objects = this.#objects(this.#manager.entities)
     return Object.freeze({version: 1, objects: Object.freeze([...new Set(ids)].sort(compare).map(id => {
       const entity = objects.get(id); check(entity && ['Pc', 'Npc'].includes(entity.base.type), `published critter is unavailable: ${id}`)
+      return Object.freeze({id, wading: effectiveWading(entity)})
+    }))})
+  }
+  /** Versioned Walk publication fast path: reuses a complete registry index
+   * when the entity registry and revision match, still checking live world
+   * invariants, roster version, and each published critter allocation/wading. */
+  tryProjectionForVersionedWalk(ids: readonly string[], roster: import('./AuthorityRosterVersion').AuthorityRosterVersion): CritterTerrainSnapshot | null {
+    const verified = this.#verifiedRegistry
+    if (!verified || verified.registry.deref() !== this.#manager.entities || verified.managerRevision !== this.#manager.registryRevision) return null
+    this.#live()
+    roster.assertCurrent(this.#manager)
+    return Object.freeze({version: 1, objects: Object.freeze([...new Set(ids)].sort(compare).map(id => {
+      const entity = verified.objects.get(id)
+      check(entity && ['Pc', 'Npc'].includes(entity.base.type), `published critter is unavailable: ${id}`)
+      this.#manager.assertEntityAllocation(entity as unknown as Entity)
+      check(sameAuthorityWorld(this.#bindingMap, entity.map) && this.#maps.get(entity.map.id!) === entity.map &&
+        entity.map.entityManager === this.#manager as unknown, 'object is outside its canonical world')
       return Object.freeze({id, wading: effectiveWading(entity)})
     }))})
   }
@@ -212,5 +234,5 @@ export default class AuthorityCritterTerrainState {
       discard: () => {check(!applied, 'applied terrain state must roll back before disposal'); finished = true},
     }
   }
-  dispose(): void {this.#disposed = true}
+  dispose(): void {this.#disposed = true; this.#verifiedRegistry = null}
 }

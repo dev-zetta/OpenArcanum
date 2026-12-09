@@ -292,8 +292,14 @@ interface State {
   readonly find: Map<string, readonly string[]>
   revision: object
 }
+interface WalkOffsetDelta {
+  readonly entryKey: string
+  readonly beforeEntry: Entry
+  readonly afterEntry: Entry
+  readonly loadedChanges: readonly {readonly tileKey: string; readonly before: readonly string[] | undefined; readonly after: readonly string[] | undefined}[]
+}
 interface Candidate {
-  walkOffset?: {readonly roster: AuthorityRosterVersion; readonly referenceEpoch: number; readonly tileKeys: readonly string[]; preflighted: boolean}
+  walkOffset?: {readonly roster: AuthorityRosterVersion; readonly referenceEpoch: number; readonly tileKeys: readonly string[]; readonly delta: WalkOffsetDelta; preflighted: boolean}
   planningRewinds?:Set<GroundPlanningRewind>
   singleMove?: true
   playerStepPreflight?: boolean
@@ -1452,11 +1458,41 @@ export default class AuthoritySourceGroundOrder {
     }
     check(scope === this.#live() && before === this.#state && epoch === this.#epoch && this.#referenceRevision(scope, before, revision),
       'loaded move audit was superseded')
-    const token = {}, candidate = this.#openCandidate(token)
+    const token = {}
+    if (roster) {
+      check(this.#pending.size < 64, 'too many link journals')
+      const fromKey = tkey(entry.loaded!), toKey = tkey(tile)
+      const beforeFromBucket = before.loaded.get(fromKey), beforeToBucket = toKey === fromKey ? beforeFromBucket : before.loaded.get(toKey)
+      check(beforeFromBucket, 'loaded unlink requires membership')
+      const remainingFrom = beforeFromBucket.filter(other => other !== entry.key)
+      const destKeys = toKey === fromKey ? remainingFrom : (beforeToBucket ?? [])
+      const bucket = destKeys.map(key => {
+        const other = splice.get(key)
+        check(other, 'destination link is absent from the live splice audit')
+        return other
+      })
+      const inserted = Object.freeze(insertOriginalGroundObject(bucket, facts).map(row => row.id))
+      const afterEntry: Entry = {...entry, pose: tile, loaded: tile, screenOffset: facts.screenOffset, ordering: ordering(facts)}
+      const loadedChanges = fromKey === toKey
+        ? [{tileKey: toKey, before: beforeToBucket, after: inserted}]
+        : [{tileKey: fromKey, before: beforeFromBucket, after: remainingFrom.length ? Object.freeze(remainingFrom) : undefined},
+           {tileKey: toKey, before: beforeToBucket, after: inserted}]
+      const delta: WalkOffsetDelta = {entryKey: entry.key, beforeEntry: entry, afterEntry, loadedChanges}
+      const after: State = {entries: before.entries, handles: before.handles, loaded: before.loaded, find: before.find, revision: before.revision}
+      const candidate: Candidate = {before, after, epoch, offsets: new Map([[entry.key, facts.screenOffset]]),
+        facts: new Map([[entry.key, facts]]), events: 1, kind: 'journal', status: 'open', appliedEpoch: -1, singleMove: true,
+        walkOffset: {roster, referenceEpoch, tileKeys: walkTile ? [fromKey, toKey] : [toKey], delta, preflighted: false}}
+      this.#pending.set(token, candidate)
+      try {
+        return this.#sealCandidate(token, candidate)
+      } catch (error) {
+        this.discard(token)
+        throw error
+      }
+    }
+    const candidate = this.#openCandidate(token)
     try {
       candidate.singleMove = true
-      if (roster) candidate.walkOffset = {roster, referenceEpoch,
-        tileKeys: walkTile ? [tkey(entry.loaded!), tkey(tile)] : [tkey(tile)], preflighted: false}
       if (auditAtPreflight) candidate.playerStepPreflight = false
       if (placement && readOwnedRegistryProperty(scope.manager, 'entities')) {
         const physical = readAuthorityPartyPlacementGroundStep(placement), row = physical?.rows[0]
@@ -1667,10 +1703,11 @@ export default class AuthoritySourceGroundOrder {
       assertAuthorityRuntimeReferenceCandidate(candidate.allocations, scope.references, scope.manager, candidate.registry!, 'before')
       this.#matchMembers(candidate.after, candidate.members!)
     }
-    for (const entry of candidate.after.entries.values()) {
+    const entriesToReview = candidate.walkOffset ? [candidate.walkOffset.delta.afterEntry] : candidate.after.entries.values()
+    for (const entry of entriesToReview) {
       // Unchanged links belong to the complete before-state audit. A player
       // step requires that audit at preflight before its candidate can apply.
-      if (!candidate.allocations && candidate.before.entries.get(entry.key) === entry) continue
+      if (!candidate.allocations && !candidate.walkOffset && candidate.before.entries.get(entry.key) === entry) continue
       if (entry.loaded) {this.#covered(entry.loaded); check(entry.active && entry.pose && samePose(entry.loaded, entry.pose), 'candidate loaded link differs from final pose')}
       if (entry.find) check(entry.active && entry.pose && sectorContains(entry.find, entry.pose), 'candidate Find link differs from final pose')
       if (!entry.active) check(!entry.loaded && !entry.find && entry.pose === null && entry.screenOffset === null && entry.ordering === null, 'inactive history cannot retain executable state or links')
@@ -1764,8 +1801,8 @@ export default class AuthoritySourceGroundOrder {
     }
     return prepared
   }
-  #reviewWalkOffset(token: object, candidate: Candidate, state?: State): void {
-    const scope = this.#live(), {roster, referenceEpoch, tileKeys} = candidate.walkOffset!
+  #reviewWalkOffset(token: object, candidate: Candidate, phase?: 'before' | 'after'): void {
+    const scope = this.#live(), {roster, referenceEpoch, tileKeys, delta} = candidate.walkOffset!
     const applied = candidate.status === 'applied'
     const assertVersion = () => {
       check(scope.references.allocationRevision() === candidate.before.revision && scope.references.allocationEpoch === referenceEpoch,
@@ -1775,8 +1812,17 @@ export default class AuthoritySourceGroundOrder {
         this.#epoch === (applied ? candidate.appliedEpoch : candidate.epoch), 'Walk offset Ground state changed')
     }
     assertVersion()
-    if (!state) return
-    for (const tileKey of tileKeys) for (const key of state.loaded.get(tileKey) ?? []) this.#review(state.entries.get(key)!, true, undefined, true)
+    if (!phase) return
+    const virtualAfter = phase === 'after' && !applied
+    for (const tileKey of tileKeys) {
+      const bucket = virtualAfter
+        ? delta.loadedChanges.find(change => change.tileKey === tileKey)?.after
+        : this.#state.loaded.get(tileKey)
+      for (const key of bucket ?? []) {
+        const entry = virtualAfter && key === delta.entryKey ? delta.afterEntry : this.#state.entries.get(key)!
+        this.#review(entry, true, undefined, true)
+      }
+    }
     assertVersion()
   }
   #operation(token: object, operation: 'preflight' | 'apply' | 'undo' | 'preflightUndo' | 'publish' | 'discard'): void {
@@ -1786,11 +1832,17 @@ export default class AuthoritySourceGroundOrder {
       if (operation === 'preflight') {
         check(candidate.status === 'sealed', 'Walk offset is not prepared')
         candidate.walkOffset.preflighted = false
-        this.#reviewWalkOffset(token, candidate, candidate.before)
+        this.#reviewWalkOffset(token, candidate, 'before')
         candidate.walkOffset.preflighted = true
       } else if (operation === 'apply') {
         check(candidate.status === 'sealed' && candidate.walkOffset.preflighted, 'Walk offset requires Ground preflight')
-        this.#reviewWalkOffset(token, candidate, candidate.after)
+        this.#reviewWalkOffset(token, candidate, 'after')
+        const {delta} = candidate.walkOffset
+        this.#state.entries.set(delta.entryKey, delta.afterEntry)
+        for (const change of delta.loadedChanges) {
+          if (change.after !== undefined) this.#state.loaded.set(change.tileKey, change.after)
+          else this.#state.loaded.delete(change.tileKey)
+        }
         this.#state = candidate.after; candidate.status = 'applied'; candidate.appliedEpoch = ++this.#epoch
         this.#markReadJournal(candidate, 'applied')
         for (const other of this.#pending.keys()) if (other !== token) this.discard(other)
@@ -1799,8 +1851,14 @@ export default class AuthoritySourceGroundOrder {
         this.#reviewWalkOffset(token, candidate)
         this.#markReadJournal(candidate, 'published'); this.discard(token)
       } else if (candidate.status === 'applied') {
-        this.#reviewWalkOffset(token, candidate, candidate.after)
+        this.#reviewWalkOffset(token, candidate, 'after')
         if (operation === 'undo') {
+          const {delta} = candidate.walkOffset
+          this.#state.entries.set(delta.entryKey, delta.beforeEntry)
+          for (const change of delta.loadedChanges) {
+            if (change.before !== undefined) this.#state.loaded.set(change.tileKey, change.before)
+            else this.#state.loaded.delete(change.tileKey)
+          }
           this.#state = candidate.before; this.#epoch++
           this.#markReadJournal(candidate, 'undone'); this.discard(token)
         }

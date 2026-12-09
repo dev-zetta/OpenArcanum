@@ -368,6 +368,7 @@ interface NativeEquipmentRemoval {readonly transactions:AuthorityItemTransaction
 const equipmentLocation=(value:unknown):value is number=>integer(value)&&(value>=0&&value<120||value>=1000&&value<=1008)
 const wornLocation=(value:number):boolean=>value>=1000&&value<=1008
 function componentOf(entity: AuthorityEntity): InventoryComponent | null | undefined {
+  if (entity.container === undefined && entity.critter === undefined) return null
   const type = entity.base?.type
   if (type === 'Container') return entity.container
   return type === 'Pc' || type === 'Npc' ? entity.critter : null
@@ -582,11 +583,11 @@ function ownershipValidationCensus(map: AuthorityMap, reviewedUnlisted: boolean)
     }
     const rich = !!entity.item || !!component
     if (!rich) {
-      const base = entity.base, item = entity.item, current = componentOf(entity)
+      const base = entity.base, item = entity.item
       reviews[entityIndex] = {entity, rich: false, id: entity.id, sourcePath: entity.sourcePath, map: entity.map,
-        base, type: base?.type, prototype: base?.prototype, item, current}
+        base, type: base?.type, prototype: base?.prototype, item, current: component}
     } else {
-      const base = entity.base, item = entity.item, current = componentOf(entity), entries = current?.inventory
+      const base = entity.base, item = entity.item, current = component, entries = current?.inventory
       const baseFlags = base?.flags, itemFlags = item?.flags
       const invDescriptor = component ? Object.getOwnPropertyDescriptor(component, 'inventory') : undefined
       const idxDescriptor = component ? Object.getOwnPropertyDescriptor(component, 'inventoryIndex') : undefined
@@ -1516,11 +1517,26 @@ export default class InventoryOwnership {
   private readonly quarantineCensusReviews = new WeakMap<ReviewedUnlistedInventoryItem, (census: OwnershipValidationCensus, sourceReview: boolean) => void>()
   private ownedGroundOrder?: OwnedGroundOrder
   lifecycleRevision = 0
+  #mutationVersion = 0
+  get mutationVersion(): number { return this.#mutationVersion }
+
+  #versionedTransaction(transaction: OwnershipTransaction): OwnershipTransaction {
+    return {
+      preflight: after => transaction.preflight(after),
+      apply: () => {
+        try { transaction.apply() } finally { this.#mutationVersion++ }
+      },
+      rollback: () => {
+        try { transaction.rollback() } finally { this.#mutationVersion++ }
+      },
+    }
+  }
 
   bindOwnedGroundOrder(order: OwnedGroundOrder): void {
     if (this.ownedGroundOrder || !(order instanceof OwnedGroundOrder) || order.ownership !== this) throw new Error('Owned ground order must bind once to its ownership service')
     this.ownedGroundOrder = order
     order.validateCurrent()
+    this.#mutationVersion++
   }
 
   /** Immutable source admission only. This callback must prove the supplied
@@ -1541,6 +1557,7 @@ export default class InventoryOwnership {
     }
     this.identificationReview = review
     for (const [record, profile] of profiles) { record.identification = profile; this.captureIdentification(record.entity, profile) }
+    this.#mutationVersion++
   }
   private readIdentificationSource(review: (entity: ItemEntity) => readonly string[] | null, entity: ItemEntity): readonly string[] | null {
     const value = review(entity)
@@ -1617,6 +1634,7 @@ export default class InventoryOwnership {
     for (const [record, location] of approved) if (record.entity.item.invLocation !== location) throw new Error('Original item grid source changed during binding')
     this.originalItemGridReview = review; this.validateOriginalItemGrid = validate
     for (const [record, location] of approved) { record.originalItemGrid = location; this.captureOriginalItemGrid(record.entity, location); this.originalItemLocations.set(record.entity.sourcePath, location) }
+    this.#mutationVersion++
   }
   private readOriginalItemGridSource(review: (entity: ItemEntity) => number | null, entity: ItemEntity): number | null {
     const location: unknown = review(entity)
@@ -2194,6 +2212,7 @@ export default class InventoryOwnership {
     // Publish this new read-only role only after the original complete bind
     // succeeds. Replacing both exposed tables cannot mint a new pickup member.
     binding.nativeProfile=equipmentFreeze({review,weight,records:pickupRecords})
+    this.#mutationVersion++
   }
   private reviewNativeEntity(entity: ItemEntity): boolean {
     const accepted: unknown = this.nativeItemReview?.(entity)
@@ -2243,6 +2262,7 @@ export default class InventoryOwnership {
     equipmentApply(equipmentMapEach,this.carriedArmor,[(value:unknown,key:unknown)=>armor.push(equipmentFreeze([key,value] as const))])
     for(let index=0;index<this.quarantinedItems.length;index++){const profile=this.quarantinedItems[index]!;quarantine.push(equipmentFreeze([profile,equipmentApply(equipmentWeakGet,this.quarantineCensusReviews,[profile])] as const))}
     equipmentApply(equipmentWeakSet,this.#equipmentSelectionNested,[actor,equipmentFreeze({armor:equipmentFreeze(armor),quarantine:equipmentFreeze(quarantine)})])
+    this.#mutationVersion++
     equipmentApply(equipmentMapSet,this.#sourceEquipmentOwners,[actor.sourcePath,actor])
   }
   #sourceEquipmentRecord(record:ItemRecord):SourceEquipmentBinding|undefined {
@@ -2426,6 +2446,7 @@ export default class InventoryOwnership {
     if (this.nativeContainerProfile || this.retainedContainers.size || this.nativeOwnerStates.size) throw new Error('Native Container profile must bind once before births')
     this.validateCurrent(); assertAuthorityContainerBirths(service, this)
     this.nativeContainerProfile = service
+    this.#mutationVersion++
   }
   nativeContainerProfileBound(): boolean { return this.nativeContainerProfile !== undefined }
   private nativeContainerRecordCurrent(record: NativeContainerRecord): boolean {
@@ -2785,6 +2806,7 @@ export default class InventoryOwnership {
       record.weightIdentity ??= weightIdentity(record.entity)
       record.identity = this.itemIdentity(record.entity)
     }
+    this.#mutationVersion++
   }
 
   /** Opt in only reviewed Gold. Its component identity stays fixed while the
@@ -2797,6 +2819,7 @@ export default class InventoryOwnership {
       record.mutableGold = true; record.goldComponent = record.entity.gold
       record.identity = this.itemIdentity(record.entity, undefined, true)
     }
+    this.#mutationVersion++
   }
 
   /** Native grid cells and ordered list indices are separate state. This opt-in
@@ -2820,6 +2843,7 @@ export default class InventoryOwnership {
     for (const item of snapshot.items) if (this.items.get(item.id)!.mutableGold) item.inventoryLocation = locations.get(item.id)!
     validate(snapshot, this.items, this.owners)
     this.nativeGoldLocations = locations; this.nativeGoldOwners = owners; this.fixedNativeGoldOwners = new Set(owners); this.validateOriginalGrid = validate; this.originalGoldGrid = true
+    this.#mutationVersion++
   }
 
   /** Currency must attest the source recipient first. This capability owns
@@ -3481,6 +3505,7 @@ export default class InventoryOwnership {
     if (this.destroyed.size || this.destructionProfileBound) throw new Error('Item destruction profile is already bound')
     this.destructionProfileBound = true
     this.destructionReview = review
+    this.#mutationVersion++
     // Missing or inconsistent recovered ownership must disable this optional
     // capability, not prevent unrelated movement/rendering from loading.
     // Inventory commands, saves and actual lifecycle mutations still validate
@@ -4373,9 +4398,11 @@ export default class InventoryOwnership {
         apply: () => {
           references?.preflightApply?.()
           physical.preflight(false); ordered?.transaction.preflight(false)
-          physical.apply(); physicalApplied = true
-          if (ordered) { ordered.transaction.apply(); orderApplied = true }
-          if (references) {referencesStarted = true; references.apply(); referencesApplied = true}
+          try {
+            physical.apply(); physicalApplied = true
+            if (ordered) { ordered.transaction.apply(); orderApplied = true }
+            if (references) {referencesStarted = true; references.apply(); referencesApplied = true}
+          } finally { this.#mutationVersion++ }
         },
         rollback: () => {
           if (referencesApplied) references!.preflightRollback?.()
@@ -4384,9 +4411,11 @@ export default class InventoryOwnership {
           // A composed participant may install its first child before a
           // later child throws. Its partial rollback owns the child barriers;
           // never rewind physical placement beneath that installed prefix.
-          if (referencesStarted) { references!.rollback(); referencesStarted = referencesApplied = false }
-          if (orderApplied) { ordered!.transaction.rollback(); orderApplied = false }
-          if (physicalApplied) { physical.rollback(); physicalApplied = false }
+          try {
+            if (referencesStarted) { references!.rollback(); referencesStarted = referencesApplied = false }
+            if (orderApplied) { ordered!.transaction.rollback(); orderApplied = false }
+            if (physicalApplied) { physical.rollback(); physicalApplied = false }
+          } finally { this.#mutationVersion++ }
         },
       }
       transaction.apply()
@@ -4544,13 +4573,13 @@ export default class InventoryOwnership {
         values.push([this, 'nativeItemParents', parents])
       }
       transaction = prepareOwnWrites(values)
-      transaction.apply()
+      try { transaction.apply() } finally { this.#mutationVersion++ }
       const contents = validateOwnership(this.map, container, 'UNSUPPORTED_CONTAINER', this.owners.get(container.sourcePath)?.inventorySource ?? 0, this.quarantinedItems)
       const inventory = this.actorInventory()
       if (contents.code !== undefined || inventory.code !== undefined) throw new Error('Transfer did not preserve reciprocal ownership')
       return { result: { kind, targetId: container.sourcePath, ...(all ? { itemIds } : { itemId }), items: contents.items, inventory } }
     } catch (_) {
-      transaction?.rollback()
+      try { transaction?.rollback() } finally { if (transaction) this.#mutationVersion++ }
       return error('INVENTORY_UNAVAILABLE', 'Verified inventory state could not be changed safely')
     }
   }
@@ -5243,7 +5272,7 @@ export default class InventoryOwnership {
     if (this.nativeContainerProfile) checkNativePresence = this.prepareNativeOwnerPresence(retainedContainers, activeContainers, values, sectors)
     const changed = JSON.stringify([...destroyed.values()].sort((a, b) => a.id.localeCompare(b.id))) !== JSON.stringify([...this.destroyed.values()].sort((a, b) => a.id.localeCompare(b.id)))
     values.push([this, 'destroyed', destroyed], [this, 'lifecycleRevision', this.lifecycleRevision + (changed || inventoryChanged || identificationChanged || itemGridChanged ? 1 : 0)])
-    const own = this.#npcPickupItemsTransaction(prepareExactWrites(values, baseline, () => { candidateReady(); this.validateCurrent() }),records)
+    const own = this.#versionedTransaction(this.#npcPickupItemsTransaction(prepareExactWrites(values, baseline, () => { candidateReady(); this.validateCurrent() }),records))
     const transaction = this.#equipmentTransaction(sharedSectors ? own : withItemSectors(own, sectors.prepare()),beforeEquipment,afterEquipment), manager = this.bindingMap.entityManager
     // Legacy unit adapters have no genuine Manager allocation capability.
     // They retain their existing transaction API and cannot mint this proof.
@@ -5291,6 +5320,7 @@ export default class InventoryOwnership {
     this.#ammoPhysicalOwner=null; this.ammoReview = undefined; this.ammoQuantity = undefined; this.ammoRemoved = undefined; this.ammoWeight = undefined
     this.nativeItemReview = undefined; this.nativeItemWeight = undefined; this.goldQuantity = undefined; this.nativeItemPoses.clear(); this.nativeItemParents.clear(); this.ownerInventoryProjections.clear()
     this.nativeContainerProfile = undefined; this.retainedContainers.clear(); this.nativeOwnerStates.clear()
+    this.#mutationVersion++
   }
 }
 

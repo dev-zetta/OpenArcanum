@@ -377,7 +377,8 @@ app.once('browser-window-created', (_event, window) => {
           let returnedParty
           if (sogg) {
             await clickButton(contents, 'refresh-character')
-            await waitFor(contents, row => row.commandReady && row.party?.characterStatus === 'ready', 45_000)
+            await contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+            await waitFor(contents, row => row.commandReady && row.party?.characterStatus === 'ready' && row.party.charisma === 9 && row.party.points === 4, 45_000)
             // The HUD only mounts companion controls while someone follows.
             // Read the same owner view directly to inspect the waiting case.
             await contents.executeJavaScript('globalThis.AGate._engine.client.refreshCompanions().then(() => true)')
