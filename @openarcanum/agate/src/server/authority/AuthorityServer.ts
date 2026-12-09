@@ -334,6 +334,8 @@ import CheckpointStore from './CheckpointStore'
 import MultiSlotCheckpointStore, { AUTOSAVE_SLOT, DEFAULT_CHECKPOINT_SLOT, isValidCheckpointSlot, normalizeCheckpointSlot } from './MultiSlotCheckpointStore'
 import { createDedicatedHostPolicy, type DedicatedHostPolicy, type DedicatedHostPolicyInput } from './DedicatedHostPolicy'
 import MultiplayerSessionRegistry, { validateChatText, type ChatChannel, type PlayerSessionRecord } from './MultiplayerSessionRegistry'
+import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../shared/modules/ModuleManifest'
+import { resolveUnifiedRulesProfile, type UnifiedRulesProfile } from './UnifiedRulesProfile'
 import { parseTravelRules, type TravelRules } from '../../shared/travel/Travel'
 import { bindAuthorityWorld } from './AuthorityWorldScope'
 import { preparePartyPlacement, type PartyPlacementRow,type PreparedPartyPlacement } from './AuthorityPartyPlacement'
@@ -955,6 +957,9 @@ export class AuthorityServer {
   declare hostPolicy: DedicatedHostPolicy
   declare saveSlots: MultiSlotCheckpointStore
   declare sessions: MultiplayerSessionRegistry
+  moduleManifest: ModuleManifest | null = null
+  moduleManifestHash: string | null = null
+  unifiedRules: UnifiedRulesProfile = resolveUnifiedRulesProfile(null)
   readonly #guestLastCommand = new Map<string, LastCommand>()
   #shutdownSaveDoc: unknown = null
   declare checkpointStore: CheckpointStore
@@ -1415,6 +1420,19 @@ export class AuthorityServer {
     globals.lle = (...args) => console.error(...args)
     this.assetLoader = new HeadlessAssetLoader()
     const capture = captureContentIdentity(this.assetLoader, { dataPath })
+    try {
+      const rawModule = await fs.readFile(path.join(dataPath, 'module.json'), 'utf8')
+      const manifest = parseModuleManifest(JSON.parse(rawModule))
+      const resolved = resolveModuleLoadOrder([manifest], PROTOCOL_VERSION)
+      this.moduleManifest = manifest
+      this.moduleManifestHash = resolved.manifestHash
+      this.unifiedRules = resolveUnifiedRulesProfile(manifest)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      this.moduleManifest = null
+      this.moduleManifestHash = null
+      this.unifiedRules = resolveUnifiedRulesProfile(null)
+    }
     this.saveSlots = new MultiSlotCheckpointStore(
       this.options.checkpointPath || path.join(dataPath, 'saves', 'local-checkpoint.json'),
       { savesDir: this.options.savesDir },

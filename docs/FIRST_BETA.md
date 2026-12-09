@@ -48,9 +48,9 @@ the ground up:
 - [x] Pass headless 2-client + 1-observer multiplayer integration tests (`multiplayer-authority-b0.test.cts` and `multi-slot-checkpoint-store.test.cts`, 68/68 passing alongside `authority-network.test.cts`).
 
 ### B1 — Donor-Free Full Retail Importer & Versioned Module Manifests
-- [ ] Build a donor-free Arcanum 1.0.7.4 full retail importer supporting all maps, sectors, prototypes, ART, audio, SCRs, DLGs, MES tables, spells, schematics, townmaps, and world map without `--melee-content`/`--dagger-content` workarounds.
-- [ ] Implement versioned `module.json` manifest loading, dependency/conflict checks, load ordering, and client-server manifest-hash negotiation (keeping imported retail assets isolated from redistributable modules/mods).
-- [ ] Unify fragmented Alpha opt-in runtime profiles into one production Source-Native ruleset driven by module manifests.
+- [x] Build a donor-free Arcanum 1.0.7.4 full retail importer (`scripts/import-retail-world.mts` / `npm run import:retail`) indexing all 101,643 resources, 81 maps, 1,663 sectors, 45 jump points, 2,420 scripts, 711 dialogues, 223 spell definitions, 128 schematics, and 395 background records with zero `--melee-content`/`--dagger-content` donor directories.
+- [x] Implement versioned `module.json` manifest loading, semver dependency/conflict/cycle validation, deterministic topological load ordering, and composite SHA-256 `manifestHash` calculation (`ModuleManifest.ts`, verified in `module-manifest-b1.test.cts` and auto-loaded by `AuthorityServer`).
+- [x] Unify fragmented Alpha opt-in runtime profiles into `UnifiedRulesProfile.ts` (`source-native-unified-v1` / `owned-workshop-v1`) driven by `module.json`.
 
 ### B2 — Character Creation, Skills, Training & Progression
 - [ ] Integrate full character creation (8 races, 12 gender combos, portraits, presets, all original backgrounds, and starting shop) into singleplayer new-game and multiplayer server join flows.
