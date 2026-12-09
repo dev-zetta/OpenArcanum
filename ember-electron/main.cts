@@ -502,11 +502,11 @@ ipcMain.on('openarcanum:client-script-dispose', event => {
   clientScriptHost.dispose()
   event.returnValue = true
 })
-ipcMain.handle('openarcanum:local-server-start', async (event, requestId: unknown) => {
+ipcMain.handle('openarcanum:local-server-start', async (event, requestId: unknown, hostOptions?: unknown) => {
   authorizeLocalServer(event)
   // A cancelled navigation/start is an expected result. Return it explicitly
   // instead of making Electron print an IPC handler exception for a stale page.
-  try { return { ok: true, session: await localSessions.start(requestId) } }
+  try { return { ok: true, session: await localSessions.start(requestId, hostOptions as import('./local-server.cjs').ListenHostOptions | undefined) } }
   catch (error) { return { ok: false, message: errorMessage(error) } }
 })
 ipcMain.handle('openarcanum:local-server-stop', async (event, requestId: unknown) => {

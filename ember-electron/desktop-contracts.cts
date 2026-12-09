@@ -1,4 +1,4 @@
-import type { LocalServerState, LocalSessionDescriptor } from './local-server.cjs'
+import type { ListenHostOptions, LocalServerState, LocalSessionDescriptor } from './local-server.cjs'
 import type { ProfileRequest, ProfileResponse, ProfilerSnapshot } from '@openarcanum/agate/microprofiler'
 import type { ProfileExportReply } from './microprofiler.cjs'
 import type {
@@ -85,7 +85,7 @@ export interface DesktopBridge {
   readonly assets: DesktopAssetBridge
   readonly clientScripts: DesktopClientScriptBridge
   readonly reportUiTestsDone?: (report: QUnitDoneReport) => void
-  readonly startLocalServer: (requestId: string) => Promise<LocalSessionDescriptor>
+  readonly startLocalServer: (requestId: string, hostOptions?: ListenHostOptions) => Promise<LocalSessionDescriptor>
   readonly stopLocalServer: (requestId: string) => Promise<LocalServerState>
   readonly getLocalServerState: () => Promise<LocalServerState>
   readonly profileLocal?: (request: ProfileRequest) => ProfileResponse

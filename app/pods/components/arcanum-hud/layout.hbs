@@ -1,0 +1,299 @@
+{{! Authentic Original Arcanum Bottom Interface Bar & Modal Windows }}
+{{#if this.isCharacterOpen}}
+  <aside class="arcanum-modal" data-arcanum-window="character" aria-label="Character Sheet">
+    <header class="arcanum-modal-hdr">
+      <h3>Character Sheet &amp; Backgrounds</h3>
+      <button type="button" data-action="arcanum-close-window" {{on "click" this.closeWindow}}>✕</button>
+    </header>
+    <div class="arcanum-modal-body">
+      {{#if this.vm.snapshot}}
+        <p><strong>{{this.vm.snapshot.actor.name}}</strong> · Level {{this.vm.snapshot.actor.level}} · XP {{this.vm.snapshot.actor.experiencePoints}} · Gold {{this.vm.snapshot.actor.gold}} · CP {{this.vm.snapshot.actor.unspentPoints}}</p>
+      {{/if}}
+      <div class="arcanum-row">
+        <label>Background
+          <select data-arcanum-background-select {{on "change" this.selectBackground}}>
+            {{#each this.catalogs.backgrounds as |bg|}}
+              <option value={{bg.id}}>{{bg.name}}</option>
+            {{/each}}
+          </select>
+        </label>
+        <button type="button" data-action="arcanum-apply-background" {{on "click" this.applyBackground}}>Apply Background</button>
+      </div>
+      <div class="arcanum-row">
+        <label>Auto-Level Scheme
+          <select data-arcanum-scheme-select {{on "change" this.selectScheme}}>
+            {{#each this.catalogs.autoLevelSchemes as |scheme|}}
+              <option value={{scheme.id}}>{{scheme.name}}</option>
+            {{/each}}
+          </select>
+        </label>
+        <button type="button" data-action="arcanum-apply-autolevel" {{on "click" this.applyAutoLevel}}>Apply Scheme</button>
+      </div>
+      <div class="arcanum-row">
+        <span>Fate Points: <strong>{{if this.vm.snapshot this.vm.snapshot.actor.fatePoints 0}}</strong></span>
+        <button type="button" data-action="arcanum-fate-crit" {{on "click" (fn this.queueFate "critical-hit")}}>Queue Critical Hit</button>
+        <button type="button" data-action="arcanum-fate-cancel" {{on "click" this.cancelFate}}>Cancel Fate</button>
+      </div>
+    </div>
+  </aside>
+{{/if}}
+
+{{#if this.isSpellsOpen}}
+  <aside class="arcanum-modal" data-arcanum-window="spells" aria-label="Spellbook">
+    <header class="arcanum-modal-hdr">
+      <h3>Magickal Spellbook (16 Colleges · 80 Spells)</h3>
+      <button type="button" data-action="arcanum-close-window" {{on "click" this.closeWindow}}>✕</button>
+    </header>
+    <div class="arcanum-modal-body">
+      <label>College
+        <select data-arcanum-college-select {{on "change" this.selectCollege}}>
+          {{#each this.catalogs.colleges as |college|}}
+            <option value={{college}}>{{college}}</option>
+          {{/each}}
+        </select>
+      </label>
+      <ul class="arcanum-list">
+        {{#each this.visibleCollegeSpells as |spell|}}
+          <li data-arcanum-spell={{spell.spellId}}>
+            <span>T{{spell.tier}} <strong>{{spell.name}}</strong> (WP {{spell.willpowerRequired}} · FT {{spell.fatigueCost}})</span>
+            <div>
+              <button type="button" data-action="arcanum-learn-spell" {{on "click" (fn this.learnSpell spell.spellId)}}>Learn</button>
+              <button type="button" data-action="arcanum-cast-spell" {{on "click" (fn this.castSpell spell.spellId)}}>Cast</button>
+            </div>
+          </li>
+        {{/each}}
+      </ul>
+    </div>
+  </aside>
+{{/if}}
+
+{{#if this.isSchematicsOpen}}
+  <aside class="arcanum-modal" data-arcanum-window="schematics" aria-label="Tech Schematics">
+    <header class="arcanum-modal-hdr">
+      <h3>Technological Disciplines (8 Disciplines · 56+ Schematics)</h3>
+      <button type="button" data-action="arcanum-close-window" {{on "click" this.closeWindow}}>✕</button>
+    </header>
+    <div class="arcanum-modal-body">
+      <div class="arcanum-row">
+        <label>Discipline
+          <select data-arcanum-discipline-select {{on "change" this.selectDiscipline}}>
+            {{#each this.catalogs.disciplines as |disc|}}
+              <option value={{disc}}>{{disc}}</option>
+            {{/each}}
+          </select>
+        </label>
+        <button type="button" data-action="arcanum-learn-discipline" {{on "click" this.learnTechDegree}}>Learn Next Degree</button>
+      </div>
+      <ul class="arcanum-list">
+        {{#each this.visibleDisciplineSchematics as |sch|}}
+          <li data-arcanum-schematic={{sch.id}}>
+            <span><strong>{{sch.name}}</strong> ({{sch.ingredientA}} + {{sch.ingredientB}})</span>
+            <button type="button" data-action="arcanum-craft-schematic" {{on "click" (fn this.craftSchematic sch.id)}}>Craft</button>
+          </li>
+        {{/each}}
+      </ul>
+    </div>
+  </aside>
+{{/if}}
+
+{{#if this.isMerchantOpen}}
+  <aside class="arcanum-modal" data-arcanum-window="merchant" aria-label="Merchant Services and Gambling">
+    <header class="arcanum-modal-hdr">
+      <h3>Merchant Services &amp; Gambling</h3>
+      <button type="button" data-action="arcanum-close-window" {{on "click" this.closeWindow}}>✕</button>
+    </header>
+    <div class="arcanum-modal-body">
+      <div class="arcanum-row">
+        <button type="button" data-action="arcanum-service-heal" {{on "click" (fn this.merchantService "heal")}}>Paid Healing (50g)</button>
+        <button type="button" data-action="arcanum-service-repair" {{on "click" (fn this.merchantService "repair")}}>Paid Repair (40g)</button>
+        <button type="button" data-action="arcanum-service-identify" {{on "click" (fn this.merchantService "identify")}}>Paid Identify (100g)</button>
+        <button type="button" data-action="arcanum-gamble" {{on "click" this.gambleGold}}>Gamble (25g)</button>
+      </div>
+    </div>
+  </aside>
+{{/if}}
+
+{{#if this.isOverlandOpen}}
+  <aside class="arcanum-modal" data-arcanum-window="overland" aria-label="Overland World Map">
+    <header class="arcanum-modal-hdr">
+      <h3>World Map of Arcanum</h3>
+      <button type="button" data-action="arcanum-close-window" {{on "click" this.closeWindow}}>✕</button>
+    </header>
+    <div class="arcanum-modal-body">
+      {{#if this.vm.snapshot}}
+        <p>Current Location: <strong>{{this.vm.snapshot.overland.currentLocationId}}</strong></p>
+        <ul class="arcanum-list">
+          {{#each this.vm.snapshot.overland.availableLocations as |loc|}}
+            <li data-arcanum-overland={{loc.id}}>
+              <span>{{loc.name}} ({{loc.terrain}}){{#unless loc.discovered}} · <em>Undiscovered</em>{{/unless}}</span>
+              {{#if loc.discovered}}
+                <button type="button" data-action="arcanum-travel-overland" {{on "click" (fn this.travelOverland loc.id)}}>Travel</button>
+              {{/if}}
+            </li>
+          {{/each}}
+        </ul>
+      {{else}}
+        <button type="button" {{on "click" this.refreshBetaState}}>Load World Map</button>
+      {{/if}}
+    </div>
+  </aside>
+{{/if}}
+
+{{#if this.isRestOpen}}
+  <aside class="arcanum-modal" data-arcanum-window="rest" aria-label="Rest and World Clock">
+    <header class="arcanum-modal-hdr">
+      <h3>Rest &amp; Pass Time ({{this.vm.clockText}})</h3>
+      <button type="button" data-action="arcanum-close-window" {{on "click" this.closeWindow}}>✕</button>
+    </header>
+    <div class="arcanum-modal-body">
+      <div class="arcanum-row">
+        <button type="button" data-action="arcanum-rest-1h" {{on "click" (fn this.requestRest "1-hour")}}>Rest 1 Hour</button>
+        <button type="button" data-action="arcanum-rest-healed" {{on "click" (fn this.requestRest "until-healed")}}>Rest Until Healed</button>
+        <button type="button" data-action="arcanum-rest-morning" {{on "click" (fn this.requestRest "until-morning")}}>Rest Until Morning</button>
+        <button type="button" data-action="arcanum-rest-ready" {{on "click" this.confirmCoopRest}}>Confirm Co-op Rest</button>
+      </div>
+    </div>
+  </aside>
+{{/if}}
+
+{{#if this.isSavesOpen}}
+  <aside class="arcanum-modal" data-arcanum-window="saves" aria-label="Save and Load Slots">
+    <header class="arcanum-modal-hdr">
+      <h3>Save &amp; Load Slots</h3>
+      <button type="button" data-action="arcanum-close-window" {{on "click" this.closeWindow}}>✕</button>
+    </header>
+    <div class="arcanum-modal-body">
+      <div class="arcanum-row">
+        <input type="text" value={{this.saveSlotInput}} aria-label="Save slot name" {{on "input" this.editSaveSlot}}>
+        <button type="button" data-action="arcanum-save-slot" {{on "click" this.saveNamedSlot}}>Save Slot</button>
+      </div>
+      <ul class="arcanum-list">
+        {{#each this.saveSlots as |row|}}
+          <li>
+            <span><strong>{{row.slot}}</strong> · {{row.savedAt}}</span>
+            <div>
+              <button type="button" {{on "click" (fn this.loadNamedSlot row.slot)}}>Load</button>
+              <button type="button" {{on "click" (fn this.deleteNamedSlot row.slot)}}>Delete</button>
+            </div>
+          </li>
+        {{/each}}
+      </ul>
+    </div>
+  </aside>
+{{/if}}
+
+{{#if this.isPartyOpen}}
+  <aside class="arcanum-modal" data-arcanum-window="party" aria-label="Party Roster and Chat">
+    <header class="arcanum-modal-hdr">
+      <h3>Party Chat &amp; Shared Quests</h3>
+      <button type="button" data-action="arcanum-close-window" {{on "click" this.closeWindow}}>✕</button>
+    </header>
+    <div class="arcanum-modal-body">
+      <ul class="arcanum-chat-log" data-arcanum-chat-log>
+        {{#each this.chatMessages as |msg|}}
+          <li><strong>[{{msg.channel}}] {{msg.senderName}}:</strong> {{msg.text}}</li>
+        {{/each}}
+      </ul>
+      <form class="arcanum-row" {{on "submit" this.submitChat}}>
+        <input type="text" value={{this.chatInput}} placeholder="Say to party..." aria-label="Party chat message" {{on "input" this.editChatInput}}>
+        <button type="submit" data-action="arcanum-send-chat">Send</button>
+      </form>
+    </div>
+  </aside>
+{{/if}}
+
+{{#if this.isAudioOpen}}
+  <aside class="arcanum-modal" data-arcanum-window="audio" aria-label="Audio Mixer">
+    <header class="arcanum-modal-hdr">
+      <h3>Audio Mixer</h3>
+      <button type="button" data-action="arcanum-close-window" {{on "click" this.closeWindow}}>✕</button>
+    </header>
+    <div class="arcanum-modal-body">
+      <div class="arcanum-row">
+        <label>Master <input type="range" min="0" max="1" step="0.05" value={{this.vm.audioMixer.masterVolume}} {{on "input" this.adjustMasterVolume}}></label>
+        <button type="button" data-action="arcanum-mute" {{on "click" this.toggleMute}}>{{if this.vm.audioMixer.muted "Unmute" "Mute All"}}</button>
+      </div>
+      <div class="arcanum-row">
+        <label>Music <input type="range" min="0" max="1" step="0.05" value={{this.vm.audioMixer.categories.music}} {{on "input" (fn this.adjustCategoryVolume "music")}}></label>
+        <label>SFX <input type="range" min="0" max="1" step="0.05" value={{this.vm.audioMixer.categories.sfx}} {{on "input" (fn this.adjustCategoryVolume "sfx")}}></label>
+        <label>Voice <input type="range" min="0" max="1" step="0.05" value={{this.vm.audioMixer.categories.voice}} {{on "input" (fn this.adjustCategoryVolume "voice")}}></label>
+      </div>
+    </div>
+  </aside>
+{{/if}}
+
+{{#if this.isEpilogueOpen}}
+  {{#if this.vm.epilogue}}
+    <aside class="arcanum-modal arcanum-epilogue" data-arcanum-window="epilogue" aria-label="Campaign Epilogue">
+      <header class="arcanum-modal-hdr">
+        <h3>{{this.vm.epilogue.title}}</h3>
+        <button type="button" data-action="arcanum-close-window" {{on "click" this.closeWindow}}>✕</button>
+      </header>
+      <div class="arcanum-modal-body">
+        {{#each this.vm.epilogue.slides as |slide|}}
+          <article class="arcanum-epilogue-slide">
+            <h4>{{slide.heading}}</h4>
+            <p>{{slide.text}}</p>
+          </article>
+        {{/each}}
+      </div>
+    </aside>
+  {{/if}}
+{{/if}}
+
+{{! Authentic Original Arcanum Bottom Bar (IntBotom layout) }}
+<footer class="arcanum-bottom-bar" data-arcanum-bottom-bar>
+  <div class="arcanum-vials" aria-label="Health and Fatigue Vials">
+    <div class="arcanum-vial arcanum-vial-health" title="Health {{this.vm.healthVial.current}}/{{this.vm.healthVial.max}}">
+      <div class="arcanum-vial-fill" style={{this.healthVialStyle}} data-vial-health></div>
+      <span>HP</span>
+    </div>
+    <div class="arcanum-vial arcanum-vial-fatigue" title="Fatigue {{this.vm.fatigueVial.current}}/{{this.vm.fatigueVial.max}}">
+      <div class="arcanum-vial-fill" style={{this.fatigueVialStyle}} data-vial-fatigue></div>
+      <span>FT</span>
+    </div>
+  </div>
+
+  <div class="arcanum-console-center">
+    <div class="arcanum-top-strip">
+      <div class="arcanum-aptitude" title="Magick/Technology Aptitude: {{this.vm.aptitudeLabel}}">
+        <span class="arcanum-apt-tech">Tech</span>
+        <div class="arcanum-apt-track"><span class="arcanum-apt-needle" style={{this.aptitudeNeedleStyle}}></span></div>
+        <span class="arcanum-apt-magick">Magick</span>
+      </div>
+      <span class="arcanum-clock" data-arcanum-clock>{{this.vm.clockText}} · {{this.vm.daylightLabel}}</span>
+      <button type="button" class="arcanum-btn" data-action="arcanum-combat-mode" {{on "click" this.cycleCombatMode}}>Mode: {{this.vm.combatMode}}</button>
+      {{#if this.vm.inTurnBasedCombat}}
+        <span class="arcanum-ap" data-arcanum-ap>AP {{this.vm.remainingAp}}/{{this.vm.maxAp}}</span>
+        <button type="button" class="arcanum-btn arcanum-btn-brass" data-action="arcanum-end-turn" {{on "click" this.endTurn}}>End Turn</button>
+      {{/if}}
+      <select class="arcanum-select-mini" aria-label="Called Shot Zone" {{on "change" this.selectCalledShot}}>
+        <option value="none">Body</option>
+        <option value="head">Head</option>
+        <option value="arms">Arms</option>
+        <option value="legs">Legs</option>
+      </select>
+    </div>
+
+    <div class="arcanum-hotbar" role="toolbar" aria-label="Quickslots">
+      {{#each this.vm.hotbar as |slot|}}
+        <button type="button" class="arcanum-hotbar-slot" data-hotbar-slot={{slot.slotIndex}} title="Quickslot {{slot.label}}">{{slot.label}}</button>
+      {{/each}}
+      <button type="button" class="arcanum-btn" data-action="arcanum-prowl" aria-pressed={{if this.vm.prowling "true" "false"}} {{on "click" this.toggleProwl}}>{{if this.vm.prowling "Prowling" "Prowl"}}</button>
+      <button type="button" class="arcanum-btn" data-action="arcanum-lockpick" {{on "click" this.lockpickNearest}}>Lockpick</button>
+      <button type="button" class="arcanum-btn" data-action="arcanum-spot-traps" {{on "click" this.spotTraps}}>Traps</button>
+    </div>
+  </div>
+
+  <nav class="arcanum-console-buttons" aria-label="Arcanum Windows">
+    <button type="button" class="arcanum-btn" data-action="arcanum-open-character" {{on "click" (fn this.toggleWindow "character")}}>Char</button>
+    <button type="button" class="arcanum-btn" data-action="arcanum-open-spells" {{on "click" (fn this.toggleWindow "spells")}}>Spells</button>
+    <button type="button" class="arcanum-btn" data-action="arcanum-open-schematics" {{on "click" (fn this.toggleWindow "schematics")}}>Tech</button>
+    <button type="button" class="arcanum-btn" data-action="arcanum-open-merchant" {{on "click" (fn this.toggleWindow "merchant")}}>Trade</button>
+    <button type="button" class="arcanum-btn" data-action="arcanum-open-overland" {{on "click" (fn this.toggleWindow "overland")}}>World</button>
+    <button type="button" class="arcanum-btn" data-action="arcanum-open-rest" {{on "click" (fn this.toggleWindow "rest")}}>Rest</button>
+    <button type="button" class="arcanum-btn" data-action="arcanum-open-saves" {{on "click" (fn this.toggleWindow "saves")}}>Saves</button>
+    <button type="button" class="arcanum-btn" data-action="arcanum-open-party" {{on "click" (fn this.toggleWindow "party")}}>Party</button>
+    <button type="button" class="arcanum-btn" data-action="arcanum-open-audio" {{on "click" (fn this.toggleWindow "audio")}}>Audio</button>
+  </nav>
+</footer>

@@ -10,6 +10,45 @@ import { errorMessage } from './desktop-contracts.cjs'
 // this scalar aligned with the canonical shared AuthorityProtocol source.
 export const LOCAL_AUTHORITY_PROTOCOL_VERSION = 51 as const
 
+export interface ListenHostOptions {
+  readonly bindHost?: string
+  readonly port?: number
+  readonly maxPlayers?: number
+  readonly serverName?: string
+  readonly password?: string
+  readonly allowObservers?: boolean
+  readonly pvpEnabled?: boolean
+  readonly friendlyFire?: boolean
+}
+
+export function validateListenHostOptions(input: unknown): Readonly<ListenHostOptions> | undefined {
+  if (input === undefined || input === null) return undefined
+  if (typeof input !== 'object' || Array.isArray(input) || types.isProxy(input)) {
+    throw new Error('Invalid co-op listen host options')
+  }
+  const raw = input as Record<string, unknown>
+  const bindHost = raw.bindHost === undefined ? '127.0.0.1' : typeof raw.bindHost === 'string' && /^[0-9A-Za-z.:-]+$/.test(raw.bindHost) ? raw.bindHost : null
+  if (!bindHost) throw new Error('Invalid listen host bind address')
+  const port = raw.port === undefined ? 0 : typeof raw.port === 'number' && Number.isSafeInteger(raw.port) && (raw.port === 0 || (raw.port >= 1024 && raw.port <= 65535)) ? raw.port : -1
+  if (port < 0) throw new Error('Invalid listen host port')
+  const maxPlayers = raw.maxPlayers === undefined ? 4 : typeof raw.maxPlayers === 'number' && Number.isSafeInteger(raw.maxPlayers) && raw.maxPlayers >= 1 && raw.maxPlayers <= 16 ? raw.maxPlayers : -1
+  if (maxPlayers < 1) throw new Error('Listen host maxPlayers must be between 1 and 16')
+  const serverName = raw.serverName === undefined ? 'OpenArcanum Co-op' : typeof raw.serverName === 'string' && raw.serverName.trim().length > 0 && raw.serverName.length <= 64 ? raw.serverName.trim() : null
+  if (!serverName) throw new Error('Invalid listen host server name')
+  const password = raw.password === undefined || raw.password === '' ? undefined : typeof raw.password === 'string' && raw.password.length <= 64 ? raw.password : null
+  if (password === null) throw new Error('Invalid listen host password')
+  return Object.freeze({
+    bindHost,
+    port,
+    maxPlayers,
+    serverName,
+    ...(password ? { password } : {}),
+    allowObservers: raw.allowObservers !== false,
+    pvpEnabled: raw.pvpEnabled === true,
+    friendlyFire: raw.friendlyFire === true,
+  })
+}
+
 export interface LocalSessionDescriptor {
   url: string
   token: string
@@ -392,17 +431,18 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
     return new Error(this._redact(message))
   }
 
-  start(): Promise<LocalSessionDescriptor> {
+  start(listenHost?: ListenHostOptions): Promise<LocalSessionDescriptor> {
+    const validatedHost = validateListenHostOptions(listenHost)
     if (this._run) {
       if (this._run.state === 'starting') return this._run.startPromise
       if (this._run.state === 'running') return Promise.resolve({ ...this._run.session! })
-      return (this._run.stopPromise || this.stop()).then(() => this.start())
+      return (this._run.stopPromise || this.stop()).then(() => this.start(validatedHost))
     }
 
     const ownerToken = randomBytes(32).toString('hex')
     const observerToken = randomBytes(32).toString('hex')
     this._diagnostics = ''
-    this._secrets = [ownerToken, observerToken]
+    this._secrets = [ownerToken, observerToken, ...(validatedHost?.password ? [validatedHost.password] : [])]
     const lifecycle: LocalServerLifecycle = { startedAtMs: performance.now(), spawnedAtMs: null, readyAtMs: null,
       pid: null, firstStopRequest: null, exit: null, close: null }
     this._lifecycle = lifecycle
@@ -477,7 +517,8 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       if (message.type !== 'ready') return
       let url: URL | undefined
       try { if (typeof message.url === 'string') url = new URL(message.url) } catch (_) { /* Invalid readiness is handled below. */ }
-      if (!url || url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || Number(url.port) <= 0 ||
+      const allowedHost = validatedHost?.bindHost && validatedHost.bindHost !== '0.0.0.0' ? validatedHost.bindHost : '127.0.0.1'
+      if (!url || url.protocol !== 'http:' || (url.hostname !== '127.0.0.1' && url.hostname !== allowedHost && url.hostname !== '0.0.0.0') || Number(url.port) <= 0 ||
           url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
           message.protocolVersion !== LOCAL_AUTHORITY_PROTOCOL_VERSION || message.mapId !== this.mapId) {
         this._failStartup(run, this._error('Local server sent invalid readiness information'))
@@ -501,6 +542,21 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       lifecycle.pid = child.pid || null
       if (run.state !== 'starting') return
       child.send({ type: 'start', config: { dataPath: this.dataPath, mapId: this.mapId,
+        ...(validatedHost ? {
+          host: validatedHost.bindHost,
+          port: validatedHost.port,
+          dedicated: {
+            bindHost: validatedHost.bindHost,
+            port: validatedHost.port,
+            maxPlayers: validatedHost.maxPlayers,
+            serverName: validatedHost.serverName,
+            ...(validatedHost.password ? { password: validatedHost.password } : {}),
+            allowObservers: validatedHost.allowObservers,
+            pvpEnabled: validatedHost.pvpEnabled,
+            friendlyFire: validatedHost.friendlyFire,
+            saveOnShutdown: true,
+          },
+        } : {}),
         ...(this.scriptManifestPath ? { scriptManifestPath: this.scriptManifestPath } : {}),
         ...(this.initialScriptFlags ? { initialScriptFlags: this.initialScriptFlags } : {}),
         ...(this.pcMotion ? { pcMotion: this.pcMotion } : {}),

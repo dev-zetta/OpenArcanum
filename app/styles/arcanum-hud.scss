@@ -1,0 +1,241 @@
+// Authentic Victorian Steampunk Arcanum HUD Styling (IntBotom walnut leather & antique brass)
+.arcanum-hud-root {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9500;
+  pointer-events: none;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.arcanum-bottom-bar {
+  pointer-events: auto;
+  margin: 0 auto;
+  max-width: 1120px;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  padding: 8px 14px;
+  background: linear-gradient(180deg, #3b2c1e 0%, #241911 100%);
+  border: 2px solid #a38642;
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(226, 198, 128, 0.35);
+}
+
+.arcanum-vials {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+}
+
+.arcanum-vial {
+  position: relative;
+  width: 28px;
+  height: 76px;
+  border: 2px solid #b8984e;
+  border-radius: 14px 14px 8px 8px;
+  background: #140f0b;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+
+  span {
+    position: relative;
+    z-index: 2;
+    font-size: 10px;
+    font-weight: 700;
+    color: #f6e7c1;
+    text-shadow: 0 1px 2px #000;
+    margin-bottom: 4px;
+  }
+}
+
+.arcanum-vial-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  transition: height 120ms ease-out;
+}
+
+.arcanum-vial-health .arcanum-vial-fill {
+  background: linear-gradient(180deg, #d93829 0%, #7d130b 100%);
+}
+
+.arcanum-vial-fatigue .arcanum-vial-fill {
+  background: linear-gradient(180deg, #2d7dd2 0%, #10396e 100%);
+}
+
+.arcanum-console-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.arcanum-top-strip,
+.arcanum-hotbar,
+.arcanum-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.arcanum-aptitude {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #e4cfa0;
+}
+
+.arcanum-apt-track {
+  position: relative;
+  width: 96px;
+  height: 10px;
+  border: 1px solid #a38642;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #4b5d67 0%, #3a2e22 50%, #6b3fa0 100%);
+}
+
+.arcanum-apt-needle {
+  position: absolute;
+  top: -3px;
+  width: 4px;
+  height: 14px;
+  margin-left: -2px;
+  background: #f6d57a;
+  border: 1px solid #2b1d0f;
+}
+
+.arcanum-clock {
+  font-size: 12px;
+  color: #ead7a7;
+  padding: 2px 6px;
+  background: rgba(16, 11, 7, 0.65);
+  border: 1px solid #725b2d;
+  border-radius: 4px;
+}
+
+.arcanum-hotbar-slot {
+  width: 30px;
+  height: 30px;
+  border: 1px solid #9f813c;
+  background: #1a120b;
+  color: #e7d4a5;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.arcanum-console-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 4px;
+  align-content: center;
+}
+
+.arcanum-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+  color: #f4e4bd;
+  background: linear-gradient(180deg, #5c462e 0%, #3a2a1b 100%);
+  border: 1px solid #b59449;
+  border-radius: 3px;
+  cursor: pointer;
+  text-shadow: 0 1px 1px #000;
+
+  &:hover {
+    background: linear-gradient(180deg, #74583a 0%, #4a3521 100%);
+  }
+}
+
+.arcanum-btn-brass {
+  border-color: #f0ca6b;
+  color: #fff4d1;
+}
+
+.arcanum-select-mini {
+  background: #1d140d;
+  color: #f0dfba;
+  border: 1px solid #a38642;
+  font-size: 11px;
+  padding: 3px 5px;
+}
+
+.arcanum-modal {
+  pointer-events: auto;
+  position: fixed;
+  left: 50%;
+  bottom: 108px;
+  transform: translateX(-50%);
+  width: min(720px, 94vw);
+  max-height: 62vh;
+  overflow-y: auto;
+  background: linear-gradient(180deg, #2f2217 0%, #1d140e 100%);
+  border: 2px solid #b59449;
+  border-radius: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.85);
+  color: #f3e4c3;
+}
+
+.arcanum-modal-hdr {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: #423020;
+  border-bottom: 1px solid #a38642;
+
+  h3 {
+    margin: 0;
+    font-size: 15px;
+    color: #f0cf7b;
+  }
+}
+
+.arcanum-modal-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.arcanum-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 5px 8px;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid #5c462b;
+    border-radius: 3px;
+  }
+}
+
+.arcanum-chat-log {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  max-height: 180px;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid #5c462b;
+}
+
+.arcanum-epilogue-slide {
+  padding: 10px;
+  border: 1px solid #a38642;
+  background: rgba(15, 10, 6, 0.7);
+}

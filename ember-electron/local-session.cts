@@ -1,8 +1,8 @@
-import type { LocalServerState, LocalSessionDescriptor } from './local-server.cjs'
+import type { ListenHostOptions, LocalServerState, LocalSessionDescriptor } from './local-server.cjs'
 
 export interface SessionHost {
   getState(): LocalServerState
-  start(): Promise<LocalSessionDescriptor>
+  start(listenHost?: ListenHostOptions): Promise<LocalSessionDescriptor>
   stop(): Promise<void>
 }
 
@@ -43,7 +43,7 @@ export class LocalSessionController {
     }
   }
 
-  start(requestId: unknown): Promise<LocalSessionDescriptor> {
+  start(requestId: unknown, listenHost?: ListenHostOptions): Promise<LocalSessionDescriptor> {
     validateRequestId(requestId)
     if (this.closed) return Promise.reject(new Error('Local session controller is closed'))
     if (this.current?.id === requestId && this.current.generation === this.generation) {
@@ -59,15 +59,15 @@ export class LocalSessionController {
     // Publish the replacement before any await, so late cleanup from the former
     // renderer cannot invalidate or stop this request's eventual child process.
     this.current = request
-    request.promise = this.startRequest(request, previous)
+    request.promise = this.startRequest(request, previous, listenHost)
     return request.promise
   }
 
-  async startRequest(request: SessionRequest, previous: SessionRequest | null): Promise<LocalSessionDescriptor> {
+  async startRequest(request: SessionRequest, previous: SessionRequest | null, listenHost?: ListenHostOptions): Promise<LocalSessionDescriptor> {
     try {
       if (previous || this.host.getState().state === 'stopping') await this.host.stop()
       this.assertCurrent(request)
-      const descriptor = await this.host.start()
+      const descriptor = await this.host.start(listenHost)
       this.assertCurrent(request)
       request.pending = false
       return descriptor

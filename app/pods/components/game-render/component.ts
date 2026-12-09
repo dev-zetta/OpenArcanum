@@ -590,7 +590,9 @@ class GameRender extends Component {
       if (authoredGui) await loadGuiStylesheet(runtime.getAppUrl('gui/gui-images.css'))
       if (startupAbort.signal.aborted || this.isDestroying || this.isDestroyed) return
       if (!desktop?.startLocalServer) throw new Error('The desktop local server bridge is unavailable')
-      const authoritySession = await desktop.startLocalServer(requestId)
+      const hostOptions = this.pendingHostOptions
+      this.pendingHostOptions = undefined
+      const authoritySession = await desktop.startLocalServer(requestId, hostOptions)
       if (startupAbort.signal.aborted || this.isDestroying || this.isDestroyed) {
         await this.stopLocalServer?.()
         return
@@ -1420,6 +1422,77 @@ class GameRender extends Component {
   removeBeforeUnloadListener() {
     if (this.onBeforeUnload) window.removeEventListener('beforeunload', this.onBeforeUnload)
     this.onBeforeUnload = undefined
+  }
+
+  betaSnapshot: unknown = null
+  betaChatMessages: readonly { readonly id: string; readonly senderName: string; readonly channel: string; readonly text: string }[] = []
+  betaSaveSlots: readonly { readonly slot: string; readonly savedAt: string }[] = []
+  coopMaxPlayers = 4
+  coopPort = 7777
+  coopPassword = ''
+
+  @action editCoopMaxPlayers(event: Event) {
+    const value = Number((event.target as HTMLInputElement).value)
+    if (Number.isSafeInteger(value) && value >= 2 && value <= 16) this.set('coopMaxPlayers', value)
+  }
+
+  @action editCoopPort(event: Event) {
+    const value = Number((event.target as HTMLInputElement).value)
+    if (Number.isSafeInteger(value) && value >= 1024 && value <= 65535) this.set('coopPort', value)
+  }
+
+  @action editCoopPassword(event: Event) {
+    this.set('coopPassword', (event.target as HTMLInputElement).value)
+  }
+
+  @action async startCoopHost() {
+    return this.startGameWithHostOptions({
+      bindHost: '0.0.0.0',
+      port: this.coopPort,
+      maxPlayers: this.coopMaxPlayers,
+      serverName: 'OpenArcanum Co-op',
+      ...(this.coopPassword ? { password: this.coopPassword } : {}),
+    })
+  }
+
+  @action async sendBetaCommand(type: string, payload: Record<string, unknown> = {}) {
+    const authority = (this.client as unknown as { authority?: { actorId?: string; command?: (actorId: string, type: string, payload: Record<string, unknown>) => Promise<Record<string, unknown>> } } | null)?.authority
+    if (!authority?.command) return undefined
+    const actorId = authority.actorId ?? '0'
+    const reply = await authority.command(actorId, type, payload)
+    const result = reply?.result as { snapshot?: unknown; slots?: readonly { readonly slot: string; readonly savedAt: string }[]; message?: { readonly id: string; readonly senderName: string; readonly channel: string; readonly text: string } } | undefined
+    if (result?.snapshot && !this.isDestroying && !this.isDestroyed) this.set('betaSnapshot', result.snapshot)
+    if (result?.slots && !this.isDestroying && !this.isDestroyed) this.set('betaSaveSlots', result.slots)
+    if (result?.message && !this.isDestroying && !this.isDestroyed) {
+      this.set('betaChatMessages', [...this.betaChatMessages.slice(-49), result.message])
+    }
+    return reply
+  }
+
+  @action sendBetaChat(channel: 'party' | 'global', text: string) {
+    return this.sendBetaCommand('chat', { channel, text })
+  }
+
+  @action async saveBetaSlot(slot: string) {
+    await this.sendBetaCommand('save', { slot })
+    return this.sendBetaCommand('list-saves')
+  }
+
+  @action loadBetaSlot(slot: string) {
+    return this.sendBetaCommand('load', { slot })
+  }
+
+  @action async deleteBetaSlot(slot: string) {
+    await this.sendBetaCommand('delete-save', { slot })
+    return this.sendBetaCommand('list-saves')
+  }
+
+  pendingHostOptions: import('../../../../ember-electron/local-server.cjs').ListenHostOptions | undefined = undefined
+
+  async startGameWithHostOptions(hostOptions?: import('../../../../ember-electron/local-server.cjs').ListenHostOptions) {
+    this.pendingHostOptions = hostOptions
+    try { return await this.startGame() }
+    finally { this.pendingHostOptions = undefined }
   }
 
   willDestroyElement() {

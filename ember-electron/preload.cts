@@ -7,7 +7,7 @@ import type {
   LocalSessionReply,
   QUnitDoneReport
 } from './desktop-contracts.cjs'
-import type { LocalServerState } from './local-server.cjs'
+import type { ListenHostOptions, LocalServerState } from './local-server.cjs'
 import type {
   AssetDirectoryListing,
   ClientScriptInitReply,
@@ -65,8 +65,8 @@ const bridge: DesktopBridge = Object.freeze({
       ipcRenderer.send('openarcanum:ui-tests-done', report)
     }
   } : {}),
-  startLocalServer: async (requestId: string) => {
-    const result = await ipcRenderer.invoke('openarcanum:local-server-start', requestId) as LocalSessionReply
+  startLocalServer: async (requestId: string, hostOptions?: ListenHostOptions) => {
+    const result = await ipcRenderer.invoke('openarcanum:local-server-start', requestId, hostOptions) as LocalSessionReply
     if (!result.ok) throw new Error(result.message)
     return result.session
   },

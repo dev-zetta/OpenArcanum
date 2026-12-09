@@ -32,6 +32,15 @@
       <button type="button" class="btn btn-primary" data-action="start-game" disabled={{this.starting}} {{on "click" this.startGame}}>
         {{#if this.dataStatus.ownedModule}}{{if this.starting "Loading" "Start"}} {{this.ownedWorkshopLabel}}{{if this.starting "…"}}{{else}}{{if this.starting "Loading local map…" "Start local map"}}{{/if}}
       </button>
+      <details class="arcanum-coop-lobby" data-coop-lobby>
+        <summary>Multiplayer Co-op Listen Host</summary>
+        <div class="arcanum-row">
+          <label>Max Players <input type="number" min="2" max="16" value={{this.coopMaxPlayers}} {{on "input" this.editCoopMaxPlayers}}></label>
+          <label>Port <input type="number" min="1024" max="65535" value={{this.coopPort}} {{on "input" this.editCoopPort}}></label>
+          <label>Password (optional) <input type="password" value={{this.coopPassword}} {{on "input" this.editCoopPassword}}></label>
+          <button type="button" class="btn btn-secondary" data-action="start-coop-host" disabled={{this.starting}} {{on "click" this.startCoopHost}}>Host Co-op Game</button>
+        </div>
+      </details>
     {{/if}}
     {{#if this.error}}<p role="alert">Startup failed: {{this.error}}</p>{{/if}}
   </section>
@@ -553,4 +562,18 @@
 </div>
 {{#if this.newspaperReading}}<NewspaperReader @reading={{this.newspaperReading}} @onClose={{this.closeNewspaper}} />{{/if}}
 {{#if this.writtenReading}}<WrittenReader @reading={{this.writtenReading}} @onClose={{this.closeWritten}} @onPrevious={{this.previousWrittenPage}} @onNext={{this.nextWrittenPage}} />{{/if}}
+{{#if this.running}}
+  {{#unless this.creationRequired}}
+    <ArcanumHud
+      @snapshot={{this.betaSnapshot}}
+      @chatMessages={{this.betaChatMessages}}
+      @saveSlots={{this.betaSaveSlots}}
+      @onBetaCommand={{this.sendBetaCommand}}
+      @onSendChat={{this.sendBetaChat}}
+      @onSaveSlot={{this.saveBetaSlot}}
+      @onLoadSlot={{this.loadBetaSlot}}
+      @onDeleteSlot={{this.deleteBetaSlot}}
+    />
+  {{/unless}}
+{{/if}}
 {{yield}}

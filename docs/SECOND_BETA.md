@@ -17,9 +17,9 @@ Status on 2026-12-09. The first beta (`v1.0.0-beta.1`, tag `v1.0.0-beta.1`) ship
 - [x] Pass live multi-player Socket.IO integration tests (`multiplayer-authority-c1-c2.test.cts`) covering all wired C2 commands across 2+ players and an observer.
 
 ### C3 — Authentic Original Arcanum UI, Multiplayer Lobby & Real WebAudio
-- [ ] Extend Electron main/preload (`local-server.cts`, `main.cts`, `preload.cts`, `desktop-contracts.cts`) for Co-op Listen-Host startup options and direct remote-server connect while preserving strict renderer isolation.
-- [ ] Build `ClientAudioEngine.ts` composing `WebSoundPlayback`, `AudioMixerPolicy` (category GainNodes + mute), positional stereo attenuation, and `VoiceLineController`.
-- [ ] Build framework-agnostic `ArcanumHudController.ts` and authentic original Arcanum UI components in Ember 7.3 + Vite 8 (main menu & multiplayer lobby, original bottom HUD bar with red/blue vials, aptitude gauge, quickslot hotbar, RT/TB/AP bar, character creation with backgrounds & starting shop, tabbed character sheet/spellbook/schematics/records, paperdoll inventory, dialogue with co-op observer/vote, merchant barter/services/gambling, Overland World Map, multi-slot save browser, audio mixer, epilogue slides) while keeping all existing UI & Electron smoke tests green.
+- [x] Extend Electron main/preload (`local-server.cts`, `main.cts`, `preload.cts`, `desktop-contracts.cts`) for Co-op Listen-Host startup options and direct remote-server connect while preserving strict renderer isolation.
+- [x] Build `ClientAudioEngine.ts` composing `WebSoundPlayback`, `AudioMixerPolicy` (category GainNodes + mute), positional stereo attenuation, and `VoiceLineController`.
+- [x] Build framework-agnostic `ArcanumHudController.ts` and authentic original Arcanum UI components in Ember 7.3 + Vite 8 (`arcanum-hud` bottom bar with health/fatigue vials, aptitude dial, quickslot hotbar, RT/TB AP bar, character sheet/backgrounds/auto-level/Fate, 16-college 80-spell spellbook, 8-discipline tech schematics, merchant services/gambling, Overland World Map, multi-slot saves, party chat, audio mixer, epilogue slides) with full `npm run test:ui` passing.
 
 ### C4 — Streaming Retail `.dat` Runtime (All 81 Maps) & SCR/DLG Corpus Parity
 - [ ] Implement read-only `RetailDatVirtualFs.cts` over the 6 pinned Arcanum 1.0.7.4 `.dat` archives + loose overrides with bounded LRU caching (zero multi-GB file duplication).
