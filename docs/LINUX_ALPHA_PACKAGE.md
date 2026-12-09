@@ -102,6 +102,17 @@ waiting state intact. The launcher's memory caps stayed at 512 MiB old-space,
 
 The Electron renderer now runs with `nodeIntegration: false`,
 `contextIsolation: true`, and `sandbox: true` behind a narrow `contextBridge`
-preload and confined main-process IPC services. Qualification on a separate
-clean machine and the authority responsiveness target remain public release
-gates. [First alpha milestones](FIRST_ALPHA.md#remaining-release-gates)
+preload and confined main-process IPC services. On December 9, 2026, the
+GitHub-built isolated AppImage from `36e607f` (SHA-256
+`cab0ea5687acbfcfc8a7688240f6507a5f28333d8b8fdce182729baa61f3ea70`) passed
+clean-profile offline import and the full two-session Shrouded Hills campaign
+save/reload verification on Fedora 45 under Xvfb with zero renderer errors,
+verified renderer isolation (`compatibilityMode: false`, no `requireNode` or
+Node `process`), and unchanged 512 MiB / 8 MiB / 8 GiB process caps. Local
+evidence is under
+`local-data/test-results/2026-12-09-github-appimage-48205897951/`.
+[GitHub build and artifact](https://github.com/dev-zetta/OpenArcanum/actions/runs/48205897951) · [CI workflow run](https://github.com/dev-zetta/OpenArcanum/actions/runs/48205898053)
+
+Qualification on a separate clean machine and the authority responsiveness
+target remain public release gates.
+[First alpha milestones](FIRST_ALPHA.md#remaining-release-gates)

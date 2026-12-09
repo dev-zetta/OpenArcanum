@@ -1937,6 +1937,20 @@ old-space, 8 MiB semi-space, and 8 GiB data limits (zero renderer errors;
 movement p95 383.7 ms; receipt at
 `local-data/test-results/2026-12-08-renderer-isolation/desktop.json`).
 
+On December 9, 2026, GitHub Actions CI (`Build and smoke test` run
+[48205898053](https://github.com/dev-zetta/OpenArcanum/actions/runs/48205898053))
+and the hosted `Linux alpha AppImage` build (run
+[48205897951](https://github.com/dev-zetta/OpenArcanum/actions/runs/48205897951))
+both passed on commit `36e607f`. The downloaded AppImage (SHA-256
+`cab0ea5687acbfcfc8a7688240f6507a5f28333d8b8fdce182729baa61f3ea70`) passed
+clean-profile offline import (12,504-file `melee-world`, manifest SHA-256
+`f309af1ef31b8231a63277204e5ec733a8c6ffb20cd2901443a8bb347f512fd4`) and the
+full two-session Shrouded Hills save/reload desktop verification on Fedora 45
+under Xvfb with `compatibilityMode: false`, no `requireNode` or Node `process`
+in the renderer, zero renderer errors, and preserved 512 MiB / 8 MiB / 8 GiB
+process caps (receipt at
+`local-data/test-results/2026-12-09-github-appimage-48205897951/qualification.json`).
+
 Separate clean-machine qualification of the updated AppImage and the 50 ms
 authority responsiveness target remain public release gates.
 [Linux alpha package](LINUX_ALPHA_PACKAGE.md) · [Electron host](../ember-electron/main.cts) · [CI workflow](../.github/workflows/build.yml)

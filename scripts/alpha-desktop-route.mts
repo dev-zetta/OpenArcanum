@@ -148,13 +148,19 @@ export function createAlphaDesktopRoute({dagger, opponent, sogg}: {dagger?: stri
     const selector = `[data-action="${action}"]${attribute ? `[data-${attribute.name}=${JSON.stringify(attribute.value)}]` : ''}`
     let reason = 'unavailable'
     for (const deadline = Date.now() + 30_000; Date.now() < deadline; await delay(100)) {
-      const button = await contents.executeJavaScript(`(() => {
+      const button = await contents.executeJavaScript(`(async () => {
         const error = document.querySelector('[role="alert"]')?.textContent;
         if (error) return {error};
         const button = document.querySelector(${JSON.stringify(selector)});
         if (!button) return {reason: 'absent'};
         if (button.disabled) return {reason: 'disabled'};
         button.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve, 100);
+          requestAnimationFrame(() => requestAnimationFrame(() => {clearTimeout(timer); resolve();}));
+        });
+        if (!button.isConnected) return {reason: 'absent'};
+        if (button.disabled) return {reason: 'disabled'};
         const rect = button.getBoundingClientRect(), x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
         return button.contains(document.elementFromPoint(x, y)) ? {point: {x, y}} : {reason: 'obscured'};
       })()`) as {point: {x: number; y: number}} | {reason: string} | {error: string}
