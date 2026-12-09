@@ -1,0 +1,107 @@
+name: Beta cross-platform packages
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dedicated-server:
+    name: Dedicated server (Linux x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build:engine
+      - run: npm run benchmark:coop -- --out local-data/beta-server/coop-4player-benchmark.json
+      - run: npm run package:dedicated-server -- --out local-data/beta-server
+      - name: Verify checksum and display-free launcher
+        working-directory: local-data/beta-server
+        run: |
+          sha256sum --check SHA256SUMS
+          tar -xzf openarcanum-server-*.tar.gz
+          ./openarcanum-server-*/openarcanum-server.sh --help
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: openarcanum-dedicated-server-linux-x86_64
+          path: |
+            local-data/beta-server/openarcanum-server-*.tar.gz
+            local-data/beta-server/SHA256SUMS
+            local-data/beta-server/server-build.json
+            local-data/beta-server/coop-4player-benchmark.json
+          if-no-files-found: error
+          retention-days: 14
+
+  windows-desktop:
+    name: Desktop bundle (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run package:desktop -- --out local-data/beta-win64
+      - name: Verify checksum
+        shell: pwsh
+        working-directory: local-data/beta-win64
+        run: |
+          $line = (Get-Content SHA256SUMS -TotalCount 1).Trim()
+          $parts = $line -split '\s+'
+          $expected = $parts[0].ToLowerInvariant()
+          $file = $parts[1]
+          $actual = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "SHA256 mismatch: expected $expected got $actual" }
+          Write-Host "Verified $file ($actual)"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: openarcanum-beta-win32-x64
+          path: |
+            local-data/beta-win64/OpenArcanum-*.zip
+            local-data/beta-win64/SHA256SUMS
+            local-data/beta-win64/build.json
+          if-no-files-found: error
+          retention-days: 14
+
+  macos-desktop:
+    name: Desktop bundle (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run package:desktop -- --out local-data/beta-macos
+      - name: Verify checksum
+        working-directory: local-data/beta-macos
+        run: shasum -a 256 -c SHA256SUMS
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: openarcanum-beta-darwin
+          path: |
+            local-data/beta-macos/OpenArcanum-*.tar.gz
+            local-data/beta-macos/SHA256SUMS
+            local-data/beta-macos/build.json
+          if-no-files-found: error
+          retention-days: 14
