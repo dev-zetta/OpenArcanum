@@ -26,4 +26,4 @@ Status on 2026-12-10. `v1.0.0-beta.2` (tag `v1.0.0-beta.2`) delivered the Protoc
 
 ### D5 — Unified `v1.0.0-rc.1` Packaging, Cross-Platform CI Smoke & Release
 - [x] Bundle `@openarcanum/original-formats` + `@openarcanum/asset-converter` in all 4 platform packages and unify `1.0.0-rc.1` naming across Linux AppImage, Windows x64, macOS arm64, and Linux Dedicated Server.
-- [ ] Add real packaged authority smoke tests to Windows x64 and macOS arm64 GitHub Actions workflows, pass 100% green CI across all workflows, and publish `v1.0.0-rc.1` GitHub prerelease.
+- [x] Add real packaged authority smoke tests to Windows x64 and macOS arm64 GitHub Actions workflows, pass 100% green CI across all workflows, and publish `v1.0.0-rc.1` GitHub prerelease.
