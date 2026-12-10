@@ -4,6 +4,7 @@ import {
   type BetaAudioCueEvent,
   type BetaEpilogueSnapshot,
   type BetaGameplaySnapshot,
+  type BetaRemoteActorPresence,
   type CalledShotZoneKind,
   type CombatModeKind,
 } from '../../shared/AuthorityProtocol'
@@ -362,7 +363,7 @@ export default class BetaGameplayRuntime {
     return out
   }
 
-  snapshotFor(actorId: string, mapId: string): BetaGameplaySnapshot {
+  snapshotFor(actorId: string, mapId: string, partyActors?: readonly BetaRemoteActorPresence[]): BetaGameplaySnapshot {
     const actorRecord = this.actorStates.ensureActor(actorId)
     this.#syncActorFromRecords(actorRecord)
     this.#syncActorFromMagick(actorRecord)
@@ -443,6 +444,7 @@ export default class BetaGameplayRuntime {
       activeDialogue,
       sharedQuests: Object.freeze([...this.#sharedQuests.values()].map(q => Object.freeze({ ...q }))),
       epilogue: this.#epilogue,
+      ...(partyActors ? { partyActors: Object.freeze(partyActors.map(p => Object.freeze({ ...p }))) } : {}),
     })
   }
 

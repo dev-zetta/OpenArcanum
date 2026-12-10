@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Exact local/multiplayer authority wire contract; content/checkpoint formats version separately. */
-export const AUTHORITY_PROTOCOL_VERSION = 51 as const
+export const AUTHORITY_PROTOCOL_VERSION = 52 as const
 export type AuthorityProtocolVersion = typeof AUTHORITY_PROTOCOL_VERSION
 
 export type CombatModeKind = 'realtime' | 'turn-based' | 'fast-turn-based'
@@ -113,6 +113,89 @@ export interface BetaAudioCueEvent {
   readonly interruptVoice?: boolean
 }
 
+export interface BetaRemoteActorPresence {
+  readonly actorId: string
+  readonly playerId: string
+  readonly displayName: string
+  readonly mapId: string
+  readonly location: readonly [number, number]
+  readonly hp: number
+  readonly maxHp: number
+  readonly prowling: boolean
+  readonly inCombat: boolean
+  readonly alive: boolean
+}
+
+export interface BetaFastTravelRouteSnapshot {
+  readonly id: string
+  readonly kind: 'train' | 'ship'
+  readonly fromLocationId: string
+  readonly toLocationId: string
+  readonly label: string
+  readonly fareGold: number
+  readonly travelHours: number
+}
+
+export interface BetaOverlandEncounterSnapshot {
+  readonly id: string
+  readonly terrain: string
+  readonly title: string
+  readonly enemies: readonly { readonly id: string; readonly name: string; readonly hp: number; readonly maxHp: number }[]
+}
+
+export interface BetaFastTravelSnapshot {
+  readonly routes: readonly BetaFastTravelRouteSnapshot[]
+  readonly activeEncounter: BetaOverlandEncounterSnapshot | null
+}
+
+export interface BetaNpcPresenceSnapshot {
+  readonly id: string
+  readonly name: string
+  readonly mapId: string
+  readonly location: readonly [number, number]
+  readonly hp: number
+  readonly maxHp: number
+  readonly alive: boolean
+  readonly hostile: boolean
+  readonly activity: string
+  readonly lootableCorpseId: string | null
+}
+
+export interface BetaChatEnvelope {
+  readonly version: AuthorityProtocolVersion
+  readonly message: {
+    readonly id: string
+    readonly senderId: string
+    readonly senderName: string
+    readonly channel: 'party' | 'global' | 'system'
+    readonly text: string
+    readonly sentAtMs: number
+  }
+}
+
+export interface BetaKickedEvent {
+  readonly version: AuthorityProtocolVersion
+  readonly reason: string
+}
+
+export interface BetaSnapshotPushEvent {
+  readonly version: AuthorityProtocolVersion
+  readonly actorId: string
+  readonly snapshot: BetaGameplaySnapshot
+}
+
+export interface BetaWorldTargetInfo {
+  readonly id: string
+  readonly name: string
+  readonly kind: 'npc' | 'player' | 'container' | 'door' | 'corpse' | 'trap' | 'object'
+  readonly hp?: number
+  readonly maxHp?: number
+  readonly locked?: boolean
+  readonly hostile?: boolean
+  readonly corpseId?: string | null
+  readonly location?: readonly [number, number]
+}
+
 export interface BetaGameplaySnapshot {
   readonly actor: BetaActorSnapshot
   readonly combat: BetaTurnBasedSnapshot
@@ -122,4 +205,7 @@ export interface BetaGameplaySnapshot {
   readonly activeDialogue: BetaCoopDialogueSnapshot | null
   readonly sharedQuests: readonly { readonly id: string; readonly title: string; readonly status: 'active' | 'completed' | 'failed'; readonly rewardClaimed: boolean }[]
   readonly epilogue: BetaEpilogueSnapshot | null
+  readonly partyActors?: readonly BetaRemoteActorPresence[]
+  readonly fastTravel?: BetaFastTravelSnapshot
+  readonly worldNpcs?: readonly BetaNpcPresenceSnapshot[]
 }

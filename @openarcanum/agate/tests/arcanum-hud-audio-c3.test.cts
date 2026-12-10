@@ -63,21 +63,21 @@ test('ClientAudioEngine applies category mixer gains, positional stereo panning,
   audio.updateMixer({ masterVolume: 0.5, categories: { sfx: 0.8 } })
   assert.equal(busGains.get('sfx'), 0.4)
 
-  const nearRight = await audio.handleCue({ version: PROTOCOL as 51, category: 'sfx', soundId: 'sfx:sword', sourceTile: [16, 10] })
+  const nearRight = await audio.handleCue({ version: PROTOCOL as 52, category: 'sfx', soundId: 'sfx:sword', sourceTile: [16, 10] })
   assert.equal(nearRight.played, true)
   assert.ok(nearRight.pan > 0.4 && nearRight.pan <= 1)
   assert.ok(nearRight.effectiveGain > 0 && nearRight.effectiveGain < 0.4)
 
-  const voice1 = await audio.handleCue({ version: PROTOCOL as 51, category: 'voice', soundId: 'voice:virgil:1', interruptVoice: true })
+  const voice1 = await audio.handleCue({ version: PROTOCOL as 52, category: 'voice', soundId: 'voice:virgil:1', interruptVoice: true })
   assert.equal(voice1.played, true)
   assert.equal(audio.activeVoiceLine?.lineId, 'voice:virgil:1')
 
-  const missingVoice = await audio.handleCue({ version: PROTOCOL as 51, category: 'voice', soundId: 'voice:missing:2', interruptVoice: true })
+  const missingVoice = await audio.handleCue({ version: PROTOCOL as 52, category: 'voice', soundId: 'voice:missing:2', interruptVoice: true })
   assert.equal(missingVoice.played, false)
   assert.equal(missingVoice.fallbackUsed, true)
 
   audio.updateMixer({ muted: true })
-  const mutedCue = await audio.handleCue({ version: PROTOCOL as 51, category: 'sfx', soundId: 'sfx:sword' })
+  const mutedCue = await audio.handleCue({ version: PROTOCOL as 52, category: 'sfx', soundId: 'sfx:sword' })
   assert.equal(mutedCue.effectiveGain, 0)
   assert.equal(mutedCue.played, false)
   audio.dispose()

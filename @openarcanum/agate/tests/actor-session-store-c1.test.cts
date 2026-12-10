@@ -59,8 +59,8 @@ async function emitAck<T = Record<string, unknown>>(socket: ReturnType<typeof io
 
 test('Protocol v51 matches desktop contract and ActorSessionStateStore isolates actors and migrates pre-v51 saves', () => {
   const { LOCAL_AUTHORITY_PROTOCOL_VERSION } = require('../../../dist-electron/local-server.cjs') as { LOCAL_AUTHORITY_PROTOCOL_VERSION: number }
-  assert.equal(PROTOCOL, 51)
-  assert.equal(LOCAL_AUTHORITY_PROTOCOL_VERSION, 51)
+  assert.equal(PROTOCOL, 52)
+  assert.equal(LOCAL_AUTHORITY_PROTOCOL_VERSION, 52)
 
   const store = new ActorSessionStateStore()
   const owner = store.ensureActor('0', 'Host Hero')

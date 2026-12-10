@@ -301,7 +301,7 @@ import {enrollAuthorityOriginalNpcMotionEquipmentInputs} from './AuthorityOrigin
 import {captureOriginalNpcMotionContentReader, loadOriginalNpcMotionContent, assertOriginalNpcMotionStandingWord, type OriginalNpcMotionContent, type OriginalNpcMotionContentReader} from './OriginalNpcMotionContent'
 import {ORIGINAL_SALVE_17190_TARGET,bindAuthorityOriginalTimedSpellComponentServer} from './AuthorityOriginalItemSpellBackend'
 import type AuthorityOriginalItemSpellBackend from './AuthorityOriginalItemSpellBackend'
-import {AUTHORITY_PROTOCOL_VERSION} from '../../shared/AuthorityProtocol'
+import {AUTHORITY_PROTOCOL_VERSION, type BetaRemoteActorPresence} from '../../shared/AuthorityProtocol'
 import {readAuthorityOriginalAttackPlanningOwners,assertAuthorityOriginalSourceAttackSceneryGoalPolicy,peekAuthorityOriginalSourceAttackPose,hasAuthorityOriginalAttackPresentation,prepareAuthorityOriginalProjectileRegistration,prepareAuthorityOriginalProjectileBindings,type AuthorityOriginalProjectileRegistration} from './AuthorityOriginalSpellWorld'
 import {readOriginalNpcBodyPose,type OriginalNpcBodyPose} from '../../shared/render/OriginalNpcBodyPose'
 import {loadOriginalSpellEyeCandyContent, assertOriginalElectricalShieldEmptyEyeCandy, type OriginalSpellEyeCandyContent} from './OriginalSpellEyeCandyContent'
@@ -7081,6 +7081,7 @@ export class AuthorityServer {
       }
       if (disconnected && disconnected.role === 'player' && !this.stopped && this.started) {
         this.publish(false)
+        this.#broadcastBetaSnapshots()
       }
     })
     socket.on('authority:join', (request: unknown, acknowledge: unknown) => {
@@ -7155,6 +7156,7 @@ export class AuthorityServer {
             ...(this.hostPolicy.maxPlayers > 1 ? { chatHistory: this.sessions.recentChat() } : {}),
           })
           this.publish(false)
+          this.#broadcastBetaSnapshots()
         } else {
           acknowledge({ ok: true, version: PROTOCOL_VERSION, role: socket.data.role,
             mapId: this.mapId, actorId: ACTOR_ID, nextCommandId: this.lastCommandId + 1, snapshot,
@@ -10553,6 +10555,57 @@ export class AuthorityServer {
     } finally { authorityProfile.end(profileSpan) }
   }
 
+  #buildPartyPresence(): readonly BetaRemoteActorPresence[] {
+    const out: BetaRemoteActorPresence[] = []
+    const combatActive = this.betaRuntime?.snapshotFor(ACTOR_ID, this.mapId).combat.active ?? false
+    const ownerState = this.actorStates.ensureActor(ACTOR_ID)
+    out.push({
+      actorId: ACTOR_ID,
+      playerId: 'owner',
+      displayName: ownerState.name,
+      mapId: this.mapId,
+      location: [this.player.base.location.x, this.player.base.location.y],
+      hp: ownerState.hitPoints,
+      maxHp: ownerState.maxHitPoints,
+      prowling: ownerState.prowling,
+      inCombat: combatActive,
+      alive: ownerState.alive,
+    })
+    for (const p of this.sessions?.listPlayers() ?? []) {
+      if (p.actorId === ACTOR_ID || !p.connected) continue
+      const guestState = this.actorStates.ensureActor(p.actorId, p.displayName)
+      out.push({
+        actorId: p.actorId,
+        playerId: p.playerId,
+        displayName: guestState.name || p.displayName,
+        mapId: p.mapId,
+        location: p.location,
+        hp: guestState.hitPoints,
+        maxHp: guestState.maxHitPoints,
+        prowling: guestState.prowling,
+        inCombat: combatActive,
+        alive: guestState.alive,
+      })
+    }
+    return out
+  }
+
+  #broadcastBetaSnapshots(): void {
+    if (!this.io || !this.betaRuntime || this.stopped) return
+    const partyActors = this.#buildPartyPresence()
+    for (const socket of this.io.sockets.sockets.values()) {
+      if (!socket.data?.joined) continue
+      const role = socket.data.role as string | undefined
+      const actorId = role === 'player' && typeof socket.data.actorId === 'string' ? socket.data.actorId : ACTOR_ID
+      const guest = role === 'player' && socket.id ? this.sessions?.getBySocket(socket.id) : undefined
+      const mapId = guest?.mapId ?? this.mapId
+      const snapshot = this.betaRuntime.snapshotFor(actorId, mapId, partyActors)
+      try {
+        socket.emit('authority:beta-snapshot', { version: PROTOCOL_VERSION, actorId, snapshot })
+      } catch { /* ignore disconnected socket */ }
+    }
+  }
+
   #executeBetaCommand(actorId: string, mapId: string, location: readonly [number, number], id: number, raw: Record<string, unknown>) {
     const type = raw.type
     if (!isBetaCommandType(type)) return this.reject(id, 'INVALID_COMMAND', 'Unsupported Beta command')
@@ -10575,6 +10628,9 @@ export class AuthorityServer {
       nowMs: Date.now(),
     })
     if (!outcome.ok) return this.reject(id, outcome.code, outcome.message)
+    const partyActors = this.#buildPartyPresence()
+    const enrichedSnapshot = this.betaRuntime.snapshotFor(actorId, mapId, partyActors)
+    const enrichedResult = { ...outcome.result, snapshot: enrichedSnapshot }
     if (outcome.audioCues) {
       for (const cue of outcome.audioCues) {
         this.io?.to('authority:joined').emit('authority:audio', cue)
@@ -10583,8 +10639,11 @@ export class AuthorityServer {
     if (outcome.epilogue) {
       this.io?.to('authority:joined').emit('authority:ending', { version: PROTOCOL_VERSION, epilogue: outcome.epilogue })
     }
-    if (outcome.mutated) this.publish(true)
-    return { ok: true, version: PROTOCOL_VERSION, id, actorId, status: 'completed', result: outcome.result, revision: this.revision }
+    if (outcome.mutated) {
+      this.publish(true)
+      this.#broadcastBetaSnapshots()
+    }
+    return { ok: true, version: PROTOCOL_VERSION, id, actorId, status: 'completed', result: enrichedResult, revision: this.revision }
   }
 
   #dispatchGuestCommand(socket: CommandSocket, raw: Record<string, unknown>) {
@@ -10852,7 +10911,8 @@ export class AuthorityServer {
     // elapsed wall time once; never queue stale clocks behind an active pump.
     if(this.stopped)return
     if (!this.paused && this.betaRuntime?.touched) {
-      this.betaRuntime.tick(this.options.tickMs ?? 50, Date.now())
+      const tickResult = this.betaRuntime.tick(this.options.tickMs ?? 50, Date.now())
+      if (tickResult.changed) this.#broadcastBetaSnapshots()
     }
     if (this.#cooperativeFrame.busy) {
       authorityProfile.counter('tick', 'Coalesced callback', 1, 'count')
@@ -11624,6 +11684,7 @@ export class AuthorityServer {
         ...(this.lastCommand.result ? { result: { ...this.lastCommand.result } } : {}) } : null }
     type SnapshotActorRow = typeof primaryActor & { playerId?: string; displayName?: string }
     const actorRows: SnapshotActorRow[] = [primaryActor]
+    const guestTerrainRows: { readonly id: string; readonly wading: boolean }[] = []
     if (multiplayerActive) {
       for (const p of this.sessions.listPlayers()) {
         if (p.role !== 'player' || !p.connected || p.mapId !== audienceMapId) continue
@@ -11636,9 +11697,13 @@ export class AuthorityServer {
           movement: null,
           lastCommand: guestCmd ? { ...guestCmd, ...(guestCmd.result ? { result: { ...guestCmd.result } } : {}) } : null,
         })
+        guestTerrainRows.push(Object.freeze({ id: p.actorId, wading: false }))
       }
     }
-    return { version: PROTOCOL_VERSION, ...(soundScheme?{soundScheme}:{}), ...(originalFloatingSpeech?{originalFloatingSpeech}:{}), ...(this.options.pcMotion?{movementModes:PC_MOVEMENT_MODES}:{}), resources, critterTerrain, ...(this.progression?.creationRules ? { creationRequired: this.progression.creationRequired } : {}), ...(this.travel ? { mapEpoch: this.mapEpoch, travel: this.travel.projection() } : {}), ...(combat ? { combat } : {}), nativeItems, nativeContainers, ...(this.bloodBirthContent?{nativeBlood}:{}), scriptTargets: this.scriptedUse?.snapshots() || [], scriptEpoch: this.scriptEpoch, scriptObjects: this.scripts?.publicObjects() || [], itemLifecycle: { version: 1, objects: (this.ownership?.publicObjects() || []).filter(row => !nativeIds.has(row.id) && !this.#guestClaimedItems.has(row.id)) }, mapId: audienceMapId, revision: this.revision, mutationRevision: this.mutationRevision,
+    const publishedCritterTerrain = guestTerrainRows.length > 0
+      ? Object.freeze({ version: critterTerrain.version, objects: Object.freeze([...critterTerrain.objects, ...guestTerrainRows]) })
+      : critterTerrain
+    return { version: PROTOCOL_VERSION, ...(soundScheme?{soundScheme}:{}), ...(originalFloatingSpeech?{originalFloatingSpeech}:{}), ...(this.options.pcMotion?{movementModes:PC_MOVEMENT_MODES}:{}), resources, critterTerrain: publishedCritterTerrain, ...(this.progression?.creationRules ? { creationRequired: this.progression.creationRequired } : {}), ...(this.travel ? { mapEpoch: this.mapEpoch, travel: this.travel.projection() } : {}), ...(combat ? { combat } : {}), nativeItems, nativeContainers, ...(this.bloodBirthContent?{nativeBlood}:{}), scriptTargets: this.scriptedUse?.snapshots() || [], scriptEpoch: this.scriptEpoch, scriptObjects: this.scripts?.publicObjects() || [], itemLifecycle: { version: 1, objects: (this.ownership?.publicObjects() || []).filter(row => !nativeIds.has(row.id) && !this.#guestClaimedItems.has(row.id)) }, mapId: audienceMapId, revision: this.revision, mutationRevision: this.mutationRevision,
       ...nativePickupTargets, objectLights,
       scriptEyeCandy: this.scriptEyeCandy?.state(this.mapId) ?? {version: 1 as const, catalog: null, animationMs: 0, actors: []},
       spellEyeCandy: this.spellEyeCandy?.state(this.mapId) ?? {version: 1 as const, catalog: null, animationMs: 0, actors: []},

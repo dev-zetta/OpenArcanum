@@ -41,6 +41,16 @@
           <button type="button" class="btn btn-secondary" data-action="start-coop-host" disabled={{this.starting}} {{on "click" this.startCoopHost}}>Host Co-op Game</button>
         </div>
       </details>
+      <details class="arcanum-coop-lobby" data-coop-join>
+        <summary>Join Remote Co-op Server</summary>
+        <div class="arcanum-row">
+          <label>Server URL <input type="text" value={{this.remoteServerUrl}} data-remote-url {{on "input" this.editRemoteServerUrl}}></label>
+          <label>Character Name <input type="text" maxlength="32" value={{this.remoteDisplayName}} data-remote-name {{on "input" this.editRemoteDisplayName}}></label>
+          <label>Password (optional) <input type="password" value={{this.remotePassword}} data-remote-password {{on "input" this.editRemotePassword}}></label>
+          <label><input type="checkbox" checked={{this.remoteAsObserver}} data-remote-observer {{on "change" this.toggleRemoteObserver}}> Observer</label>
+          <button type="button" class="btn btn-secondary" data-action="join-remote-coop" disabled={{this.starting}} {{on "click" this.joinRemoteCoop}}>Join Co-op Server</button>
+        </div>
+      </details>
     {{/if}}
     {{#if this.error}}<p role="alert">Startup failed: {{this.error}}</p>{{/if}}
   </section>
@@ -566,6 +576,9 @@
   {{#unless this.creationRequired}}
     <ArcanumHud
       @snapshot={{this.betaSnapshot}}
+      @audioCue={{this.latestAudioCue}}
+      @epilogueEvent={{this.latestEpilogue}}
+      @selectedTarget={{this.selectedWorldTarget}}
       @chatMessages={{this.betaChatMessages}}
       @saveSlots={{this.betaSaveSlots}}
       @onBetaCommand={{this.sendBetaCommand}}

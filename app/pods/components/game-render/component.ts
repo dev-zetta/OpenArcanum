@@ -11,11 +11,12 @@ import { service } from '@ember/service'
 import { action, computed } from '@ember/object'
 import { scheduleOnce } from '@ember/runloop'
 import { getAGate, getDataStatus, getDesktopBridge, loadGuiStylesheet } from 'open-arcanum/lib/runtime'
+import { AUTHORITY_PROTOCOL_VERSION, validateLobbyConfig, type BetaAudioCueEvent, type BetaEpilogueSnapshot, type BetaGameplaySnapshot, type BetaWorldTargetInfo } from '@openarcanum/agate/browser'
 import template from './layout.hbs'
 import type Owner from '@ember/owner'
 import type { DataStatus, GameClient, GameEngine, ClientEvents, DoorTarget, ContainerTarget, ItemRow,
   DisplayTarget, InteractionState, CheckpointState, PauseState, MovementModeState, InventoryState, GroundState,
-  ConversationState, MerchantState, JournalState, TownmapState, ExamineState, CharacterState, CompanionState, CompanionOrder, EquipmentSlot, CombatState, TravelState, ResourcesSnapshot } from '../../../types/runtime'
+  ConversationState, MerchantState, JournalState, TownmapState, ExamineState, CharacterState, CompanionState, CompanionOrder, EquipmentSlot, CombatState, TravelState, ResourcesSnapshot, LocalAuthoritySession, RemoteAuthoritySession } from '../../../types/runtime'
 
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const EQUIPMENT_LABELS: Record<EquipmentSlot, string> = { helmet: 'Helmet', ring1: 'Ring 1', ring2: 'Ring 2', medallion: 'Medallion',
@@ -547,6 +548,12 @@ class GameRender extends Component {
   declare onCombatUpdated: (state: ClientEvents['Player:CombatUpdated']) => void
   declare onResourcesUpdated: (state: ClientEvents['Player:ResourcesUpdated']) => void
   declare onTravelUpdated: (state: ClientEvents['World:TravelUpdated']) => void
+  declare onBetaSnapshot: (snapshot: ClientEvents['Game:BetaSnapshot']) => void
+  declare onAudioCue: (cue: ClientEvents['Game:AudioCue']) => void
+  declare onEnding: (epilogue: ClientEvents['Game:Ending']) => void
+  declare onBetaChat: (message: ClientEvents['Game:Chat']) => void
+  declare onKicked: (event: ClientEvents['Game:Kicked']) => void
+  declare onTargetSelected: (target: ClientEvents['Game:TargetSelected']) => void
 
   constructor(owner?: Owner) {
     super(owner)
@@ -589,10 +596,18 @@ class GameRender extends Component {
       if (!canvas) throw new Error('The game canvas is unavailable')
       if (authoredGui) await loadGuiStylesheet(runtime.getAppUrl('gui/gui-images.css'))
       if (startupAbort.signal.aborted || this.isDestroying || this.isDestroyed) return
-      if (!desktop?.startLocalServer) throw new Error('The desktop local server bridge is unavailable')
-      const hostOptions = this.pendingHostOptions
-      this.pendingHostOptions = undefined
-      const authoritySession = await desktop.startLocalServer(requestId, hostOptions)
+      const remoteSession = this.pendingRemoteSession
+      this.pendingRemoteSession = undefined
+      let authoritySession: LocalAuthoritySession | RemoteAuthoritySession
+      if (remoteSession) {
+        this.stopLocalServer = undefined
+        authoritySession = remoteSession
+      } else {
+        if (!desktop?.startLocalServer) throw new Error('The desktop local server bridge is unavailable')
+        const hostOptions = this.pendingHostOptions
+        this.pendingHostOptions = undefined
+        authoritySession = await desktop.startLocalServer(requestId, hostOptions)
+      }
       if (startupAbort.signal.aborted || this.isDestroying || this.isDestroyed) {
         await this.stopLocalServer?.()
         return
@@ -605,7 +620,7 @@ class GameRender extends Component {
         ...(ownedModule ? { moduleId: this.potionExpedition ? 'potion-expedition' : this.dataStatus.moduleId === 'perception-workshop' ? 'perception-workshop' : this.dataStatus.moduleId === 'combat-workshop' ? 'combat-workshop' : this.dataStatus.moduleId === 'travel-workshop' ? 'travel-workshop' : this.dataStatus.moduleId === 'creation-workshop' ? 'creation-workshop' : 'inventory-workshop' } : {}),
         mapId: this.dataStatus.mapId,
         authoritySession,
-        scriptManifestPath: desktop.config.scriptManifestPath,
+        scriptManifestPath: desktop?.config.scriptManifestPath,
         signal: startupAbort.signal
       })
       if (startupAbort.signal.aborted || this.isDestroying || this.isDestroyed) {
@@ -798,6 +813,34 @@ class GameRender extends Component {
       }
       this.client.events.on('World:TravelUpdated', this.onTravelUpdated)
       if (this.client.travelState) this.onTravelUpdated(this.client.travelState)
+      this.onBetaSnapshot = snapshot => {
+        if (!this.isDestroying && !this.isDestroyed) this.set('betaSnapshot', snapshot)
+      }
+      this.onAudioCue = cue => {
+        if (!this.isDestroying && !this.isDestroyed) this.set('latestAudioCue', cue)
+      }
+      this.onEnding = epilogue => {
+        if (!this.isDestroying && !this.isDestroyed) this.set('latestEpilogue', epilogue)
+      }
+      this.onBetaChat = message => {
+        if (!this.isDestroying && !this.isDestroyed) {
+          this.set('betaChatMessages', [...this.betaChatMessages.slice(-49), message])
+        }
+      }
+      this.onKicked = event => {
+        if (!this.isDestroying && !this.isDestroyed) {
+          this.setProperties({ error: `Disconnected by host (${event.reason})`, running: false })
+        }
+      }
+      this.onTargetSelected = target => {
+        if (!this.isDestroying && !this.isDestroyed) this.set('selectedWorldTarget', target)
+      }
+      this.client.events.on('Game:BetaSnapshot', this.onBetaSnapshot)
+      this.client.events.on('Game:AudioCue', this.onAudioCue)
+      this.client.events.on('Game:Ending', this.onEnding)
+      this.client.events.on('Game:Chat', this.onBetaChat)
+      this.client.events.on('Game:Kicked', this.onKicked)
+      this.client.events.on('Game:TargetSelected', this.onTargetSelected)
       this.onPauseUpdated(this.client.pauseState || { ...this.client.authorityState?.pause,
         moving: isActorMoving(this.client.authorityState?.actors?.find(actor => actor.id === this.client.player?.id)),
         status: 'idle', message: this.client.authorityState?.pause?.paused ? 'Local game paused.' : 'Local game running.' })
@@ -812,6 +855,8 @@ class GameRender extends Component {
       this.setProperties({ widgets, running: true })
       this.onWindowResize = () => this.client.emitUI('window.resize')
       window.addEventListener('resize', this.onWindowResize)
+      void this.sendBetaCommand('beta-state').catch(() => {})
+      void this.sendBetaCommand('list-saves').catch(() => {})
     } catch (error) {
       this.removeBeforeUnloadListener()
       this.gameEngine?.client?.stop()
@@ -1417,6 +1462,12 @@ class GameRender extends Component {
     if (this.onCombatUpdated) this.client.events.off('Player:CombatUpdated', this.onCombatUpdated)
     if (this.onResourcesUpdated) this.client.events.off('Player:ResourcesUpdated', this.onResourcesUpdated)
     if (this.onTravelUpdated) this.client.events.off('World:TravelUpdated', this.onTravelUpdated)
+    if (this.onBetaSnapshot) this.client.events.off('Game:BetaSnapshot', this.onBetaSnapshot)
+    if (this.onAudioCue) this.client.events.off('Game:AudioCue', this.onAudioCue)
+    if (this.onEnding) this.client.events.off('Game:Ending', this.onEnding)
+    if (this.onBetaChat) this.client.events.off('Game:Chat', this.onBetaChat)
+    if (this.onKicked) this.client.events.off('Game:Kicked', this.onKicked)
+    if (this.onTargetSelected) this.client.events.off('Game:TargetSelected', this.onTargetSelected)
   }
 
   removeBeforeUnloadListener() {
@@ -1424,12 +1475,67 @@ class GameRender extends Component {
     this.onBeforeUnload = undefined
   }
 
-  betaSnapshot: unknown = null
+  betaSnapshot: BetaGameplaySnapshot | null = null
+  latestAudioCue: BetaAudioCueEvent | null = null
+  latestEpilogue: BetaEpilogueSnapshot | null = null
+  selectedWorldTarget: BetaWorldTargetInfo | null = null
   betaChatMessages: readonly { readonly id: string; readonly senderName: string; readonly channel: string; readonly text: string }[] = []
   betaSaveSlots: readonly { readonly slot: string; readonly savedAt: string }[] = []
   coopMaxPlayers = 4
   coopPort = 7777
   coopPassword = ''
+  remoteServerUrl = 'http://127.0.0.1:7777'
+  remoteDisplayName = 'Traveler'
+  remotePassword = ''
+  remoteAsObserver = false
+  pendingRemoteSession: {
+    protocolVersion: number
+    url: string
+    role: 'player' | 'observer'
+    displayName: string
+    password?: string
+    remote: true
+  } | undefined = undefined
+
+  @action editRemoteServerUrl(event: Event) {
+    this.set('remoteServerUrl', (event.target as HTMLInputElement).value)
+  }
+
+  @action editRemoteDisplayName(event: Event) {
+    this.set('remoteDisplayName', (event.target as HTMLInputElement).value)
+  }
+
+  @action editRemotePassword(event: Event) {
+    this.set('remotePassword', (event.target as HTMLInputElement).value)
+  }
+
+  @action toggleRemoteObserver(event: Event) {
+    this.set('remoteAsObserver', (event.target as HTMLInputElement).checked)
+  }
+
+  @action async joinRemoteCoop() {
+    const validated = validateLobbyConfig({
+      mode: 'join',
+      serverUrl: this.remoteServerUrl,
+      displayName: this.remoteDisplayName,
+      password: this.remotePassword,
+      asObserver: this.remoteAsObserver,
+    })
+    if (!validated.ok) {
+      this.set('error', validated.message)
+      return
+    }
+    this.pendingRemoteSession = {
+      protocolVersion: AUTHORITY_PROTOCOL_VERSION,
+      url: validated.config.serverUrl,
+      role: validated.config.asObserver ? 'observer' : 'player',
+      displayName: validated.config.displayName,
+      ...(validated.config.password ? { password: validated.config.password } : {}),
+      remote: true,
+    }
+    try { return await this.startGame() }
+    finally { this.pendingRemoteSession = undefined }
+  }
 
   @action editCoopMaxPlayers(event: Event) {
     const value = Number((event.target as HTMLInputElement).value)

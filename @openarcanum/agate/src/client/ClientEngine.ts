@@ -1,7 +1,7 @@
 import {rendererProfile} from '../shared/profiler/runtime'
 import ClientSoundSchemes from './ClientSoundSchemes'
 import {readSnapshotMovementModes,type MovementMode,type MovementModeState} from '../shared/MovementModes'
-import {AUTHORITY_PROTOCOL_VERSION} from '../shared/AuthorityProtocol'
+import {AUTHORITY_PROTOCOL_VERSION, type BetaGameplaySnapshot} from '../shared/AuthorityProtocol'
 import type {ScriptedConversationEvent} from '../shared/ScriptedConversation'
 import OriginalCorpsePresentation from './OriginalCorpsePresentation'
 import OriginalNpcLifecyclePresentation,{validateOriginalNpcLifecycles,validateCorpseLootTargets} from './OriginalNpcLifecyclePresentation'
@@ -555,6 +555,29 @@ export default class ClientEngine extends ClientNetwork {
       onScriptedConversation: event => {if(this.authority===authority)this.receiveScriptedConversation(event)},
       onSpellEyeCandy: event => {if (this.authority === authority) this.receiveSpellEyeCandy(event)},
       onEyeCandyRemoval: event => {if (this.authority === authority) this.receiveEyeCandyRemoval(event)},
+      onBetaSnapshot: event => {
+        if (this.authority !== authority) return
+        const snap = event.snapshot as BetaGameplaySnapshot
+        this.events.emit('Game:BetaSnapshot', snap)
+        if (snap.partyActors && this.map?.id) {
+          this.scene?.syncRemotePartyAvatars?.(
+            snap.partyActors,
+            authority.actorId ?? this.player?.id ?? '0',
+            this.map.id,
+            (actorId, displayName, hp, maxHp, location) => {
+              this.events.emit('Game:TargetSelected', { id: actorId, name: displayName, kind: 'player', hp, maxHp, location })
+            },
+          )
+        }
+      },
+      onAudioCue: cue => { if (this.authority === authority) this.events.emit('Game:AudioCue', cue) },
+      onEnding: event => { if (this.authority === authority) this.events.emit('Game:Ending', event.epilogue) },
+      onChat: envelope => { if (this.authority === authority) this.events.emit('Game:Chat', envelope.message) },
+      onKicked: event => {
+        if (this.authority !== authority) return
+        this.events.emit('Game:Kicked', event)
+        this.onRuntimeError(new Error(`Disconnected by host: ${event.reason}`))
+      },
       onError: error => this.onRuntimeError(error)
     })
     this.authority = authority
@@ -562,12 +585,17 @@ export default class ClientEngine extends ClientNetwork {
       const joined = await authority.start()
       this.assertStartupActive()
       if (this.authority !== authority) throw new Error('Local authority startup was superseded')
-      if (joined.mapId !== mapId) throw new Error('Local server loaded a different map')
-      const actor = authority.snapshot!.actors.find(actor => actor.id === joined.actorId)
+      const resolvedMapId = session.remote ? (joined.mapId || mapId) : mapId
+      if (!session.remote && joined.mapId !== mapId) throw new Error('Local server loaded a different map')
+      const actor = authority.snapshot!.actors.find(actor => actor.id === joined.actorId) ?? authority.snapshot!.actors[0]
       if (!actor) throw new Error('Local server did not provide the controlled actor')
-      await this.startOffline(mapId, actor.location)
+      await this.startOffline(resolvedMapId, actor.location)
       if (this.authority !== authority) throw new Error('Local authority startup was superseded')
-      if (this.player.id !== joined.actorId) throw new Error('Controlled actor identity differs from the server')
+      if (joined.role !== 'owner' && this.player) {
+        this.player.id = joined.actorId
+      } else if (this.player.id !== joined.actorId) {
+        throw new Error('Controlled actor identity differs from the server')
+      }
       this.applyAuthoritySnapshot(authority.snapshot!)
       await this.groundVisualReady
       await this.scriptVisualReady
@@ -598,6 +626,7 @@ export default class ClientEngine extends ClientNetwork {
     this.scene.wallOcclusion?.dispose()
     this.scene.wallOcclusion = null
     this.scene.disposeRoofOcclusion()
+    this.scene.disposeRemotePartyAvatars?.()
     this.disposeObjectLights()
     this.disposeOriginalFloatingSpeech()
     this.disposeScriptEyeCandy(); this.disposeSpellEyeCandy(); this.eyeCandyRemovalPending=[]
@@ -799,6 +828,7 @@ export default class ClientEngine extends ClientNetwork {
     this.wallOcclusionGeneration = (this.wallOcclusionGeneration || 0) + 1
     this.scene?.wallOcclusion?.dispose()
     this.scene?.disposeRoofOcclusion?.()
+    this.scene?.disposeRemotePartyAvatars?.()
     this.disposeObjectLights()
     this.disposeOriginalFloatingSpeech()
     this.disposeScriptEyeCandy(); this.disposeSpellEyeCandy(); this.eyeCandyRemovalPending=[]

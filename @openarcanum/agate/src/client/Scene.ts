@@ -1211,6 +1211,100 @@ export default class Scene {
     return resultLight
   }
 
+  remotePartyLayer?: Container
+  readonly remotePartyAvatars = new Map<string, Container>()
+
+  disposeRemotePartyAvatars(): void {
+    for (const container of this.remotePartyAvatars.values()) {
+      container.parent?.removeChild(container)
+      container.destroy({ children: true })
+    }
+    this.remotePartyAvatars.clear()
+    if (this.remotePartyLayer) {
+      this.remotePartyLayer.parent?.removeChild(this.remotePartyLayer)
+      this.remotePartyLayer.destroy({ children: true })
+      this.remotePartyLayer = undefined
+    }
+  }
+
+  syncRemotePartyAvatars(
+    partyActors: readonly { readonly actorId: string; readonly displayName: string; readonly mapId: string; readonly location: readonly [number, number]; readonly hp: number; readonly maxHp: number; readonly prowling: boolean; readonly alive: boolean }[],
+    localActorId: string,
+    currentMapId: string,
+    onSelectActor?: (actorId: string, displayName: string, hp: number, maxHp: number, location: readonly [number, number]) => void,
+  ): void {
+    const parent = this.client?.map?.rootGroup ?? this.pixi?.stage
+    if (!parent || parent.destroyed) return
+    if (!this.remotePartyLayer || this.remotePartyLayer.destroyed) {
+      this.remotePartyLayer = new PIXI.Container()
+      this.remotePartyLayer.zIndex = 9500
+      parent.addChild(this.remotePartyLayer)
+    } else if (this.remotePartyLayer.parent !== parent) {
+      parent.addChild(this.remotePartyLayer)
+    }
+
+    const activeIds = new Set<string>()
+    for (const member of partyActors) {
+      if (member.actorId === localActorId || member.mapId !== currentMapId) continue
+      activeIds.add(member.actorId)
+      const projected = this.iso.projectXY({
+        x: member.location[0] * 40,
+        z: 0,
+        y: member.location[1] * 40,
+      })
+      let avatar = this.remotePartyAvatars.get(member.actorId)
+      if (!avatar || avatar.destroyed) {
+        avatar = new PIXI.Container()
+        avatar.eventMode = 'static'
+        avatar.cursor = 'pointer'
+        const token = new PIXI.Graphics()
+        token.label = 'token'
+        const hpBar = new PIXI.Graphics()
+        hpBar.label = 'hpBar'
+        const label = new PIXI.Text({
+          text: member.displayName,
+          style: { fontFamily: 'Georgia, serif', fontSize: 12, fill: 0xf4e4c1, stroke: { color: 0x1b120b, width: 3 } },
+        })
+        label.label = 'name'
+        label.anchor.set(0.5, 1)
+        label.position.set(0, -28)
+        avatar.addChild(token, hpBar, label)
+        avatar.on('pointertap', () => {
+          onSelectActor?.(member.actorId, member.displayName, member.hp, member.maxHp, member.location)
+        })
+        this.remotePartyLayer.addChild(avatar)
+        this.remotePartyAvatars.set(member.actorId, avatar)
+      }
+      avatar.position.set(projected.x, projected.y)
+      avatar.alpha = member.prowling ? 0.45 : 1
+      const token = avatar.getChildByLabel('token') as InstanceType<typeof PIXI.Graphics> | null
+      if (token) {
+        token.clear()
+        token
+          .poly([0, -20, 14, -6, 0, 8, -14, -6])
+          .fill({ color: member.alive ? 0x2c6eb5 : 0x5c2020, alpha: 0.9 })
+          .stroke({ color: 0xd4af37, width: 2 })
+      }
+      const hpBar = avatar.getChildByLabel('hpBar') as InstanceType<typeof PIXI.Graphics> | null
+      if (hpBar) {
+        const pct = Math.max(0, Math.min(1, member.maxHp > 0 ? member.hp / member.maxHp : 0))
+        hpBar.clear()
+        hpBar.rect(-16, -25, 32, 4).fill({ color: 0x1a120d })
+        hpBar.rect(-15, -24, Math.round(30 * pct), 2).fill({ color: pct > 0.35 ? 0x4ca64c : 0xc0392b })
+      }
+      const label = avatar.getChildByLabel('name') as InstanceType<typeof PIXI.Text> | null
+      if (label && label.text !== member.displayName) label.text = member.displayName
+    }
+
+    for (const [id, avatar] of this.remotePartyAvatars) {
+      if (!activeIds.has(id)) {
+        avatar.parent?.removeChild(avatar)
+        avatar.destroy({ children: true })
+        this.remotePartyAvatars.delete(id)
+      }
+    }
+  }
+
   /**
    *
    * @param groups

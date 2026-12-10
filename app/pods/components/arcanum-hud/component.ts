@@ -6,7 +6,10 @@ import {
   ArcanumHudController,
   type ArcanumHudViewModel,
   type ArcanumWindowId,
+  type BetaAudioCueEvent,
+  type BetaEpilogueSnapshot,
   type BetaGameplaySnapshot,
+  type BetaWorldTargetInfo,
   type CalledShotZoneKind,
   type CombatModeKind,
 } from '@openarcanum/agate/browser'
@@ -20,6 +23,9 @@ class ArcanumHud extends Component {
   dataArcanumHud = 'true'
 
   declare snapshot: BetaGameplaySnapshot | null
+  declare audioCue: BetaAudioCueEvent | null
+  declare epilogueEvent: BetaEpilogueSnapshot | null
+  declare selectedTarget: BetaWorldTargetInfo | null
   declare onBetaCommand: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
   declare onSendChat: (channel: 'party' | 'global', text: string) => Promise<unknown>
   declare onSaveSlot: (slot: string) => Promise<unknown>
@@ -38,10 +44,21 @@ class ArcanumHud extends Component {
   saveSlotInput = 'campaign-1'
   hudTick = 0
 
+  #lastAudioCue: BetaAudioCueEvent | null = null
+  #lastEpilogue: BetaEpilogueSnapshot | null = null
+
   didReceiveAttrs() {
     super.didReceiveAttrs()
     if (this.snapshot) {
       this.controller.applySnapshot(this.snapshot)
+    }
+    if (this.audioCue && this.audioCue !== this.#lastAudioCue) {
+      this.#lastAudioCue = this.audioCue
+      void this.controller.receiveAudioCue(this.audioCue)
+    }
+    if (this.epilogueEvent && this.epilogueEvent !== this.#lastEpilogue) {
+      this.#lastEpilogue = this.epilogueEvent
+      this.controller.openWindow('epilogue')
     }
   }
 

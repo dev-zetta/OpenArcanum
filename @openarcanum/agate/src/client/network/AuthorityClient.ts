@@ -1,7 +1,14 @@
 import {rendererProfile} from '../../shared/profiler/runtime'
 import {readSoundSchemeSelection} from '../../shared/audio/SoundSchemes'
 import {readSnapshotMovementModes} from '../../shared/MovementModes'
-import {AUTHORITY_PROTOCOL_VERSION} from '../../shared/AuthorityProtocol'
+import {
+  AUTHORITY_PROTOCOL_VERSION,
+  type BetaAudioCueEvent,
+  type BetaChatEnvelope,
+  type BetaEpilogueSnapshot,
+  type BetaKickedEvent,
+  type BetaSnapshotPushEvent,
+} from '../../shared/AuthorityProtocol'
 import {AUTHORITY_COMMAND_TIMEOUT_MS,AUTHORITY_CHECKPOINT_TIMEOUT_MS} from '../../shared/AuthorityTimeouts'
 import {readScriptedConversationEvent,type ScriptedConversationEvent} from '../../shared/ScriptedConversation'
 import type { AuthorityPresentation, AuthorityInventoryInvalidation } from '../ClientScriptTypes'
@@ -53,6 +60,12 @@ export default class AuthorityClient {
   declare onSpellEyeCandy?: (event: ScriptEyeCandyEvent) => void
   declare onEyeCandyRemoval?: (event: EyeCandyRemovalEvent) => void
   declare onOriginalFloatingSpeech?: (event: OriginalFloatingSpeechEnvelope, receivedAtMs: number) => void
+  declare onBetaSnapshot?: (event: BetaSnapshotPushEvent) => void
+  declare onAudioCue?: (event: BetaAudioCueEvent) => void
+  declare onEnding?: (event: { readonly version: number; readonly epilogue: BetaEpilogueSnapshot }) => void
+  declare onChat?: (event: BetaChatEnvelope) => void
+  declare onKicked?: (event: BetaKickedEvent) => void
+  declare role: 'owner' | 'player' | 'observer'
   private readonly presentationNow: () => number
   private floatingSpeechQueue: {event: OriginalFloatingSpeechEnvelope; receivedAtMs: number}[] = []
   private floatingSpeechSequence = 0
@@ -88,10 +101,16 @@ export default class AuthorityClient {
   declare actorId: string
   declare closeError: InstanceType<typeof Error>
 
-  constructor(session: AuthoritySession, { onSnapshot, onError, onPresentation, onInventoryInvalidated, onTownmap, onPosition, onScriptEyeCandy, onSpellEyeCandy, onEyeCandyRemoval, onOriginalFloatingSpeech, onScriptedConversation, presentationNow = () => Math.floor(performance.now()) >>> 0, socketFactory = io }: { onSnapshot: (snapshot: AuthoritySnapshot) => void; onError: (error: Error) => void; onPresentation?: (event: AuthorityPresentation) => void; onInventoryInvalidated?: (event: AuthorityInventoryInvalidation) => void; onTownmap?: (event: TownmapInvalidation) => void; onPosition?: (event: PositionPresentationEvent) => void; onScriptEyeCandy?: (event: ScriptEyeCandyEvent) => void; onSpellEyeCandy?: (event: ScriptEyeCandyEvent) => void; onEyeCandyRemoval?: (event: EyeCandyRemovalEvent) => void; onOriginalFloatingSpeech?: (event: OriginalFloatingSpeechEnvelope, receivedAtMs: number) => void; onScriptedConversation?: (event:ScriptedConversationEvent)=>void; presentationNow?: () => number; socketFactory?: typeof io }) {
+  constructor(session: AuthoritySession, { onSnapshot, onError, onPresentation, onInventoryInvalidated, onTownmap, onPosition, onScriptEyeCandy, onSpellEyeCandy, onEyeCandyRemoval, onOriginalFloatingSpeech, onScriptedConversation, onBetaSnapshot, onAudioCue, onEnding, onChat, onKicked, presentationNow = () => Math.floor(performance.now()) >>> 0, socketFactory = io }: { onSnapshot: (snapshot: AuthoritySnapshot) => void; onError: (error: Error) => void; onPresentation?: (event: AuthorityPresentation) => void; onInventoryInvalidated?: (event: AuthorityInventoryInvalidation) => void; onTownmap?: (event: TownmapInvalidation) => void; onPosition?: (event: PositionPresentationEvent) => void; onScriptEyeCandy?: (event: ScriptEyeCandyEvent) => void; onSpellEyeCandy?: (event: ScriptEyeCandyEvent) => void; onEyeCandyRemoval?: (event: EyeCandyRemovalEvent) => void; onOriginalFloatingSpeech?: (event: OriginalFloatingSpeechEnvelope, receivedAtMs: number) => void; onScriptedConversation?: (event:ScriptedConversationEvent)=>void; onBetaSnapshot?: (event: BetaSnapshotPushEvent) => void; onAudioCue?: (event: BetaAudioCueEvent) => void; onEnding?: (event: { readonly version: number; readonly epilogue: BetaEpilogueSnapshot }) => void; onChat?: (event: BetaChatEnvelope) => void; onKicked?: (event: BetaKickedEvent) => void; presentationNow?: () => number; socketFactory?: typeof io }) {
     this.session = session
+    this.role = session.role ?? 'owner'
     this.onSnapshot = onSnapshot
     this.onScriptedConversation=onScriptedConversation
+    this.onBetaSnapshot = onBetaSnapshot
+    this.onAudioCue = onAudioCue
+    this.onEnding = onEnding
+    this.onChat = onChat
+    this.onKicked = onKicked
     this.onError = onError
     this.onPresentation = onPresentation
     this.onInventoryInvalidated = onInventoryInvalidated
@@ -118,7 +137,15 @@ export default class AuthorityClient {
   async connectAndJoin(): Promise<JoinAck> {
     if (this.session.protocolVersion !== AUTHORITY_PROTOCOL_VERSION) throw new Error('Unsupported local server protocol')
     this.socket = this.socketFactory(this.session.url, {
-      auth: { version: AUTHORITY_PROTOCOL_VERSION, token: this.session.token },
+      auth: {
+        version: AUTHORITY_PROTOCOL_VERSION,
+        ...(this.session.token ? { token: this.session.token } : {}),
+        ...(this.session.role && this.session.role !== 'owner' ? { role: this.session.role } : {}),
+        ...(this.session.displayName ? { displayName: this.session.displayName } : {}),
+        ...(this.session.password ? { password: this.session.password } : {}),
+        ...(this.session.playerId ? { playerId: this.session.playerId } : {}),
+        ...(this.session.resumeToken ? { resumeToken: this.session.resumeToken } : {}),
+      },
       transports: ['websocket'], autoConnect: false, reconnection: false, timeout: 10000
     })
     this.socket.on('authority:snapshot', snapshot => this.receiveSnapshot(snapshot))
@@ -131,6 +158,27 @@ export default class AuthorityClient {
     this.socket.on('authority:spell-eye-candy', event => this.receiveSpellEyeCandy(event))
     this.socket.on('authority:overlay-eye-candy', event => this.receiveEyeCandyRemoval(event))
     this.socket.on('authority:original-floating-speech', event => this.receiveOriginalFloatingSpeech(event))
+    this.socket.on('authority:beta-snapshot', event => {
+      if (this.closed || !isRecord(event) || event.version !== AUTHORITY_PROTOCOL_VERSION || !isRecord(event.snapshot)) return
+      this.onBetaSnapshot?.(event as unknown as BetaSnapshotPushEvent)
+    })
+    this.socket.on('authority:audio', event => {
+      if (this.closed || !isRecord(event) || event.version !== AUTHORITY_PROTOCOL_VERSION || typeof event.soundId !== 'string') return
+      this.onAudioCue?.(event as unknown as BetaAudioCueEvent)
+    })
+    this.socket.on('authority:ending', event => {
+      if (this.closed || !isRecord(event) || event.version !== AUTHORITY_PROTOCOL_VERSION || !isRecord(event.epilogue)) return
+      this.onEnding?.(event as unknown as { readonly version: number; readonly epilogue: BetaEpilogueSnapshot })
+    })
+    this.socket.on('authority:chat', event => {
+      if (this.closed || !isRecord(event) || event.version !== AUTHORITY_PROTOCOL_VERSION || !isRecord(event.message)) return
+      this.onChat?.(event as unknown as BetaChatEnvelope)
+    })
+    this.socket.on('authority:kicked', event => {
+      if (this.closed || !isRecord(event) || event.version !== AUTHORITY_PROTOCOL_VERSION) return
+      const reason = typeof event.reason === 'string' ? event.reason : 'KICKED'
+      this.onKicked?.({ version: AUTHORITY_PROTOCOL_VERSION, reason })
+    })
     this.socket.on('disconnect', reason => {
       if (!this.closed) this.fail(new Error(`Local server disconnected: ${reason}`))
     })
@@ -142,20 +190,42 @@ export default class AuthorityClient {
         this.socket.once('connect_error', failed)
         this.socket.connect()
       }))
-      const joined: unknown = await this.wait(() => this.socket.timeout(10000).emitWithAck('authority:join', { version: AUTHORITY_PROTOCOL_VERSION }))
-      if (!isRecord(joined) || !joined.ok || joined.version !== AUTHORITY_PROTOCOL_VERSION || joined.role !== 'owner') {
+      const joinRequest: Record<string, unknown> = {
+        version: AUTHORITY_PROTOCOL_VERSION,
+        ...(this.session.displayName ? { displayName: this.session.displayName } : {}),
+        ...(this.session.resumeToken ? { resumeToken: this.session.resumeToken } : {}),
+      }
+      const joined: unknown = await this.wait(() => this.socket.timeout(10000).emitWithAck('authority:join', joinRequest))
+      const expectedRemote = this.session.remote === true || this.session.role === 'player' || this.session.role === 'observer'
+      const validRole = isRecord(joined) && (
+        joined.role === 'owner' ||
+        (expectedRemote && (joined.role === 'player' || joined.role === 'observer'))
+      )
+      if (!isRecord(joined) || !joined.ok || joined.version !== AUTHORITY_PROTOCOL_VERSION || !validRole) {
         throw new Error(isRecord(joined) && typeof joined.message === 'string' ? joined.message : 'Local server did not grant player ownership')
       }
       if (typeof joined.actorId !== 'string' || !joined.actorId ||
           !isInteger(joined.nextCommandId) || joined.nextCommandId < 1) {
         throw new Error('Local server supplied invalid player ownership information')
       }
+      this.role = joined.role as 'owner' | 'player' | 'observer'
       this.actorId = joined.actorId
-      if(typeof joined.conversationConnectionId!=='string'||!/^[a-f0-9]{32}$/.test(joined.conversationConnectionId))throw Error('Missing private conversation connection identity')
+      if (this.role === 'owner') {
+        if(typeof joined.conversationConnectionId!=='string'||!/^[a-f0-9]{32}$/.test(joined.conversationConnectionId))throw Error('Missing private conversation connection identity')
+        this.conversationConnectionId=joined.conversationConnectionId
+      } else if (typeof joined.conversationConnectionId === 'string' && /^[a-f0-9]{32}$/.test(joined.conversationConnectionId)) {
+        this.conversationConnectionId = joined.conversationConnectionId
+      }
       const earlyConversations=this.scriptedConversationQueue.splice(0)
-      this.conversationConnectionId=joined.conversationConnectionId
       this.nextId = joined.nextCommandId
       this.receiveSnapshot(joined.snapshot)
+      if (Array.isArray(joined.chatHistory)) {
+        for (const msg of joined.chatHistory) {
+          if (isRecord(msg) && typeof msg.text === 'string') {
+            this.onChat?.({ version: AUTHORITY_PROTOCOL_VERSION, message: msg as BetaChatEnvelope['message'] })
+          }
+        }
+      }
       for(const event of earlyConversations)this.receiveScriptedConversation(event)
       this.flushScriptedConversations()
       if (this.closed) throw this.closeError

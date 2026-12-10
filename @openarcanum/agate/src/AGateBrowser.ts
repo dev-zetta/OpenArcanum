@@ -30,8 +30,17 @@ export type {
 } from './client/ArcanumHudController'
 export type {
   BetaAudioCueEvent,
+  BetaChatEnvelope,
   BetaEpilogueSnapshot,
+  BetaFastTravelRouteSnapshot,
+  BetaFastTravelSnapshot,
   BetaGameplaySnapshot,
+  BetaKickedEvent,
+  BetaNpcPresenceSnapshot,
+  BetaOverlandEncounterSnapshot,
+  BetaRemoteActorPresence,
+  BetaSnapshotPushEvent,
+  BetaWorldTargetInfo,
   CalledShotZoneKind,
   CombatModeKind,
 } from './shared/AuthorityProtocol'

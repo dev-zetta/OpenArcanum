@@ -23,6 +23,14 @@ import type {ExamineState} from '../../@openarcanum/agate/src/client/ClientExami
 export type {ExamineState}
 export type {TownmapState}
 export type { TravelState }
+import type {
+  BetaAudioCueEvent,
+  BetaChatEnvelope,
+  BetaEpilogueSnapshot,
+  BetaGameplaySnapshot,
+  BetaKickedEvent,
+  BetaWorldTargetInfo,
+} from '../../@openarcanum/agate/src/shared/AuthorityProtocol'
 import type { CharacterAttribute, CharacterState, ConversationState, MerchantState, JournalState, SessionActor } from '../../@openarcanum/agate/src/client/SessionTypes'
 import type { DesktopBridge as FullDesktopBridge } from '../../ember-electron/desktop-contracts.cjs'
 export type { CharacterAttribute as AttributeRow, CharacterState, ConversationState, MerchantState, JournalState }
@@ -70,6 +78,14 @@ export type DesktopBridge = Pick<FullDesktopBridge, 'config' | 'startLocalServer
   Partial<Pick<FullDesktopBridge, 'getDataStatus' | 'getRendererRuntime' | 'assets' | 'clientScripts' | 'compatibilityMode' | 'reportUiTestsDone' | 'getLocalServerState' | 'platform' | 'versions'>> &
   Partial<MicroProfilerBridge>
 export type LocalAuthoritySession = Awaited<ReturnType<DesktopBridge['startLocalServer']>>
+export interface RemoteAuthoritySession {
+  protocolVersion: number
+  url: string
+  role: 'player' | 'observer'
+  displayName: string
+  password?: string
+  remote: true
+}
 
 export interface DisplayTarget { id: string; label?: string; reason?: string }
 export interface DoorTarget extends DisplayTarget { open: boolean; locked?: boolean }
@@ -118,6 +134,12 @@ export interface ClientEvents {
   'Player:CombatUpdated': CombatState | null
   'Player:ResourcesUpdated': ResourcesSnapshot | null
   'World:TravelUpdated': TravelState | null
+  'Game:BetaSnapshot': BetaGameplaySnapshot
+  'Game:AudioCue': BetaAudioCueEvent
+  'Game:Ending': BetaEpilogueSnapshot
+  'Game:Chat': BetaChatEnvelope['message']
+  'Game:Kicked': BetaKickedEvent
+  'Game:TargetSelected': BetaWorldTargetInfo | null
 }
 
 export interface ClientEventBus {
@@ -223,7 +245,7 @@ export interface GameEngine {
     authoredGui?: false
     regionalGroundAtlases?: true
     mapId?: string
-    authoritySession: LocalAuthoritySession
+    authoritySession: LocalAuthoritySession | RemoteAuthoritySession
     scriptManifestPath?: string
     signal: AbortSignal
   }): Promise<GameClient>
