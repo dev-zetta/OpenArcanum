@@ -2,7 +2,7 @@
 import AGateEngine from './AGate'
 import Utils from './shared/misc/Utils'
 import { staticGuiScripts } from './client/browser-shims/gui-scripts'
-import ArcanumHudController, { validateLobbyConfig } from './client/ArcanumHudController'
+import ArcanumHudController, { resolveHotkeyAction, validateLobbyConfig } from './client/ArcanumHudController'
 import ClientAudioEngine from './client/ClientAudioEngine'
 import MultiplayerClientSession from './client/MultiplayerClientSession'
 import { AUTHORITY_PROTOCOL_VERSION } from './shared/AuthorityProtocol'
@@ -15,6 +15,7 @@ export default AGateEngine
 export {
   Utils,
   ArcanumHudController,
+  resolveHotkeyAction,
   validateLobbyConfig,
   ClientAudioEngine,
   MultiplayerClientSession,
@@ -25,6 +26,7 @@ export type {
   ArcanumHudViewModel,
   ArcanumWindowId,
   HotbarSlotEntry,
+  HudHotkeyAction,
   LobbyConfig,
   LobbyMode,
 } from './client/ArcanumHudController'

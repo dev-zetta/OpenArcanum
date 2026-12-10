@@ -4,6 +4,7 @@ import { action, computed } from '@ember/object'
 import { htmlSafe } from '@ember/template'
 import {
   ArcanumHudController,
+  resolveHotkeyAction,
   type ArcanumHudViewModel,
   type ArcanumWindowId,
   type BetaAudioCueEvent,
@@ -42,15 +43,70 @@ class ArcanumHud extends Component {
   chatInput = ''
   chatChannel: 'party' | 'global' = 'party'
   saveSlotInput = 'campaign-1'
+  assignSlotIndex = 0
   hudTick = 0
 
   #lastAudioCue: BetaAudioCueEvent | null = null
   #lastEpilogue: BetaEpilogueSnapshot | null = null
+  #onKeyDown?: (event: KeyboardEvent) => void
+
+  didInsertElement() {
+    super.didInsertElement()
+    this.#onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName?.toUpperCase()
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return
+      const act = resolveHotkeyAction(event.key, {
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+        inTurnBasedCombat: this.vm.inTurnBasedCombat,
+      })
+      if (!act) return
+      event.preventDefault()
+      switch (act.kind) {
+        case 'hotbar':
+          void this.triggerHotbarSlot(act.slotIndex)
+          break
+        case 'cycle-combat-mode':
+          void this.cycleCombatMode()
+          break
+        case 'end-turn':
+          void this.endTurn()
+          break
+        case 'toggle-window':
+          this.toggleWindow(act.windowId)
+          break
+        case 'quicksave':
+          void this.onSaveSlot?.('quicksave')
+          break
+        case 'quickload':
+          void this.onLoadSlot?.('quicksave')
+          break
+        case 'close-window':
+          this.closeWindow()
+          break
+      }
+    }
+    window.addEventListener('keydown', this.#onKeyDown)
+    return super.didInsertElement()
+  }
+
+  willDestroyElement() {
+    if (this.#onKeyDown) {
+      window.removeEventListener('keydown', this.#onKeyDown)
+      this.#onKeyDown = undefined
+    }
+    return super.willDestroyElement()
+  }
 
   didReceiveAttrs() {
     super.didReceiveAttrs()
     if (this.snapshot) {
       this.controller.applySnapshot(this.snapshot)
+    }
+    if (this.selectedTarget !== undefined) {
+      this.controller.setSelectedTarget(this.selectedTarget ?? null)
     }
     if (this.audioCue && this.audioCue !== this.#lastAudioCue) {
       this.#lastAudioCue = this.audioCue
@@ -58,7 +114,7 @@ class ArcanumHud extends Component {
     }
     if (this.epilogueEvent && this.epilogueEvent !== this.#lastEpilogue) {
       this.#lastEpilogue = this.epilogueEvent
-      this.controller.openWindow('epilogue')
+      this.controller.applyEpilogue(this.epilogueEvent)
     }
   }
 
@@ -100,6 +156,7 @@ class ArcanumHud extends Component {
   @computed('vm.activeWindow') get isSpellsOpen() { return this.vm.activeWindow === 'spells' }
   @computed('vm.activeWindow') get isSchematicsOpen() { return this.vm.activeWindow === 'schematics' }
   @computed('vm.activeWindow') get isRecordsOpen() { return this.vm.activeWindow === 'records' }
+  @computed('vm.activeWindow') get isDialogueOpen() { return this.vm.activeWindow === 'dialogue' }
   @computed('vm.activeWindow') get isMerchantOpen() { return this.vm.activeWindow === 'merchant' }
   @computed('vm.activeWindow') get isOverlandOpen() { return this.vm.activeWindow === 'overland' }
   @computed('vm.activeWindow') get isRestOpen() { return this.vm.activeWindow === 'rest' }
@@ -149,9 +206,91 @@ class ArcanumHud extends Component {
     this.#bump()
   }
   @action toggleProwl() { return this.#dispatch('toggle-prowl') }
-  @action lockpickNearest() { return this.#dispatch('lockpick', { targetId: 'workshop-chest' }) }
+  @action lockpickNearest() {
+    const targetId = this.vm.selectedTarget?.id || 'workshop-chest'
+    return this.#dispatch('lockpick', { targetId })
+  }
   @action spotTraps() { return this.#dispatch('spot-traps') }
   @action disarmTrap(trapId: string) { return this.#dispatch('disarm-trap', { trapId }) }
+  @action selectWorldNpc(npc: { readonly id: string; readonly name: string; readonly hp: number; readonly maxHp: number; readonly hostile: boolean; readonly lootableCorpseId: string | null }) {
+    this.controller.setSelectedTarget({
+      id: npc.id,
+      name: npc.name,
+      kind: npc.lootableCorpseId ? 'corpse' : 'npc',
+      hp: npc.hp,
+      maxHp: npc.maxHp,
+      hostile: npc.hostile,
+      corpseId: npc.lootableCorpseId,
+    })
+    this.#bump()
+  }
+  @action attackSelectedTarget() {
+    const target = this.vm.selectedTarget
+    if (!target) return
+    if (this.vm.calledShot !== 'none') {
+      return this.#dispatch('called-shot', { targetId: target.id, zone: this.vm.calledShot })
+    }
+    return this.#dispatch('npc-attack', { targetNpcId: target.id })
+  }
+  @action lootSelectedCorpse() {
+    const corpseId = this.vm.selectedTarget?.corpseId || this.vm.selectedTarget?.id
+    if (!corpseId) return
+    return this.#dispatch('loot-corpse', { corpseId })
+  }
+  @action pickpocketSelectedTarget() {
+    const targetId = this.vm.selectedTarget?.id
+    if (!targetId) return
+    return this.#dispatch('pickpocket', { targetId })
+  }
+  @action openCoopDialogueSelected() {
+    const npcId = this.vm.selectedTarget?.id || 'npc:shrouded-guard'
+    return this.#dispatch('coop-dialogue-open', {
+      npcId,
+      prompt: `Negotiating with ${this.vm.selectedTarget?.name || npcId}`,
+      options: ['Offer alliance', 'Demand tribute', 'Depart peacefully'],
+    })
+  }
+  @action voteCoopDialogue(option: string) {
+    const npcId = this.vm.snapshot?.activeDialogue?.npcId
+    if (!npcId) return
+    return this.#dispatch('coop-dialogue-vote', { npcId, choiceId: option })
+  }
+  @action closeCoopDialogue() {
+    const npcId = this.vm.snapshot?.activeDialogue?.npcId
+    if (!npcId) {
+      this.closeWindow()
+      return
+    }
+    return this.#dispatch('coop-dialogue-close', { npcId })
+  }
+  @action bookFastTravel(routeId: string) {
+    return this.#dispatch('fast-travel', { routeId })
+  }
+  @action resolveEncounter(actionKind: 'fight' | 'flee') {
+    return this.#dispatch('resolve-encounter', { action: actionKind })
+  }
+  @action assignSpellToHotbar(spellId: number, spellName: string) {
+    const idx = this.assignSlotIndex
+    this.controller.assignHotbarSlot(idx, { kind: 'spell', targetId: String(spellId), label: spellName.slice(0, 6) })
+    this.set('assignSlotIndex', (idx + 1) % 10)
+    this.controller.setStatus(`Bound ${spellName} to Quickslot ${(idx + 1) % 10}.`)
+    this.#bump()
+  }
+  @action assignSchematicToHotbar(schematicId: string, name: string) {
+    const idx = this.assignSlotIndex
+    this.controller.assignHotbarSlot(idx, { kind: 'schematic', targetId: schematicId, label: name.slice(0, 6) })
+    this.set('assignSlotIndex', (idx + 1) % 10)
+    this.controller.setStatus(`Bound ${name} to Quickslot ${(idx + 1) % 10}.`)
+    this.#bump()
+  }
+  @action triggerHotbarSlot(slotIndex: number) {
+    const slot = this.vm.hotbar[slotIndex]
+    if (!slot || slot.kind === 'empty' || !slot.targetId) return
+    if (slot.kind === 'spell') return this.#dispatch('cast-spell', { spellId: Number(slot.targetId), ...(this.vm.selectedTarget ? { targetId: this.vm.selectedTarget.id } : {}) })
+    if (slot.kind === 'schematic') return this.#dispatch('craft-beta-schematic', { schematicId: slot.targetId })
+    if (slot.kind === 'skill' && slot.targetId === 'prowl') return this.#dispatch('toggle-prowl')
+    if (slot.kind === 'skill' && slot.targetId === 'spot-traps') return this.#dispatch('spot-traps')
+  }
   @action selectCollege(event: Event) { this.set('selectedCollege', (event.target as HTMLSelectElement).value) }
   @action selectDiscipline(event: Event) { this.set('selectedDiscipline', (event.target as HTMLSelectElement).value) }
   @action selectBackground(event: Event) { this.set('selectedBackgroundId', (event.target as HTMLSelectElement).value) }

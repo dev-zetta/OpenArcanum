@@ -10,6 +10,7 @@ const source = path.join(root, '@openarcanum/agate/src')
 let ClientAudioEngine: typeof import('../dist-types/client/ClientAudioEngine').default
 let ArcanumHudController: typeof import('../dist-types/client/ArcanumHudController').default
 let validateLobbyConfig: typeof import('../dist-types/client/ArcanumHudController').validateLobbyConfig
+let resolveHotkeyAction: typeof import('../dist-types/client/ArcanumHudController').resolveHotkeyAction
 let PROTOCOL: number
 
 before(async () => {
@@ -19,7 +20,7 @@ before(async () => {
     stdin: {
       contents: `
         export { default as ClientAudioEngine } from './client/ClientAudioEngine.ts';
-        export { default as ArcanumHudController, validateLobbyConfig } from './client/ArcanumHudController.ts';
+        export { default as ArcanumHudController, resolveHotkeyAction, validateLobbyConfig } from './client/ArcanumHudController.ts';
         export { AUTHORITY_PROTOCOL_VERSION as PROTOCOL } from './shared/AuthorityProtocol.ts';
       `,
       resolveDir: source,
@@ -42,6 +43,7 @@ before(async () => {
   ClientAudioEngine = mod.exports.ClientAudioEngine as typeof ClientAudioEngine
   ArcanumHudController = mod.exports.ArcanumHudController as typeof ArcanumHudController
   validateLobbyConfig = mod.exports.validateLobbyConfig as typeof validateLobbyConfig
+  resolveHotkeyAction = mod.exports.resolveHotkeyAction as typeof resolveHotkeyAction
   PROTOCOL = mod.exports.PROTOCOL as number
 })
 
@@ -112,4 +114,27 @@ test('ArcanumHudController drives original Arcanum vials, aptitude dial, AP pips
   hud.applyEpilogue({ endingId: 'void-win', title: 'End of the Void', slides: [{ id: 's1', heading: 'Slide 1', text: 'Arcanum endured.' }] })
   assert.equal(hud.viewModel.activeWindow, 'epilogue')
   assert.equal(hud.viewModel.epilogue?.slides.length, 1)
+})
+
+test('Phase D4: resolveHotkeyAction maps authentic Arcanum keys and suppresses modified chords', () => {
+  assert.deepEqual(resolveHotkeyAction('1'), { kind: 'hotbar', slotIndex: 0 })
+  assert.deepEqual(resolveHotkeyAction('0'), { kind: 'hotbar', slotIndex: 9 })
+  assert.deepEqual(resolveHotkeyAction(' '), { kind: 'cycle-combat-mode' })
+  assert.equal(resolveHotkeyAction('Enter', { inTurnBasedCombat: false }), null)
+  assert.deepEqual(resolveHotkeyAction('Enter', { inTurnBasedCombat: true }), { kind: 'end-turn' })
+  assert.deepEqual(resolveHotkeyAction('c'), { kind: 'toggle-window', windowId: 'character' })
+  assert.deepEqual(resolveHotkeyAction('S'), { kind: 'toggle-window', windowId: 'spells' })
+  assert.deepEqual(resolveHotkeyAction('t'), { kind: 'toggle-window', windowId: 'schematics' })
+  assert.deepEqual(resolveHotkeyAction('w'), { kind: 'toggle-window', windowId: 'overland' })
+  assert.deepEqual(resolveHotkeyAction('r'), { kind: 'toggle-window', windowId: 'rest' })
+  assert.deepEqual(resolveHotkeyAction('l'), { kind: 'toggle-window', windowId: 'records' })
+  assert.deepEqual(resolveHotkeyAction('p'), { kind: 'toggle-window', windowId: 'party' })
+  assert.deepEqual(resolveHotkeyAction('F7'), { kind: 'quicksave' })
+  assert.deepEqual(resolveHotkeyAction('F8'), { kind: 'quickload' })
+  assert.deepEqual(resolveHotkeyAction('Escape'), { kind: 'close-window' })
+  assert.equal(resolveHotkeyAction('c', { ctrlKey: true }), null, 'Ctrl+C must not hijack clipboard copy')
+
+  const hud = new ArcanumHudController()
+  hud.setSelectedTarget({ id: 'npc:bridge-bandit', name: 'Bridge Bandit', kind: 'npc', hp: 36, maxHp: 36 })
+  assert.equal(hud.viewModel.selectedTarget?.id, 'npc:bridge-bandit')
 })

@@ -21,8 +21,8 @@ Status on 2026-12-10. `v1.0.0-beta.2` (tag `v1.0.0-beta.2`) delivered the Protoc
 - [x] Implement the final 110 rare `.scr` action opcode instances to achieve **100.00%** (`48,240 / 48,240`) action opcode coverage across all 2,423 retail `.scr` files.
 
 ### D4 — Original Arcanum UX Polish, Hotkeys, Co-op Dialogue Modal & Visual Playtest
-- [ ] Wire authentic Arcanum keyboard hotkeys (`1–0`, `Space`, `Enter`, `C`, `S`, `T`, `W`, `R`, `L`, `P`, `F7`/`F8`, `Esc`), quickslot assignment from Spellbook/Schematics, live canvas-target HUD context bar, Co-op Dialogue Voting modal, and Train/Ship Fast Travel + Overland Encounter controls.
-- [ ] Run a live visual screenshot playtest verifying launcher, HUD vials/aptitude/hotbar, modals, and co-op dialogue rendering with zero clipping/overlap.
+- [x] Wire authentic Arcanum keyboard hotkeys (`1–0`, `Space`, `Enter`, `C`, `S`, `T`, `W`, `R`, `L`, `P`, `F7`/`F8`, `Esc`), quickslot assignment from Spellbook/Schematics, live canvas-target HUD context bar, Co-op Dialogue Voting modal, and Train/Ship Fast Travel + Overland Encounter controls.
+- [x] Run a live visual screenshot playtest verifying launcher, HUD vials/aptitude/hotbar, modals, and co-op dialogue rendering with zero clipping/overlap.
 
 ### D5 — Unified `v1.0.0-rc.1` Packaging, Cross-Platform CI Smoke & Release
 - [ ] Bundle `@openarcanum/original-formats` + `@openarcanum/asset-converter` in all 4 platform packages and unify `1.0.0-rc.1` naming across Linux AppImage, Windows x64, macOS arm64, and Linux Dedicated Server.

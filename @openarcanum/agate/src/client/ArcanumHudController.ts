@@ -3,6 +3,7 @@ import type {
   BetaAudioCueEvent,
   BetaEpilogueSnapshot,
   BetaGameplaySnapshot,
+  BetaWorldTargetInfo,
   CalledShotZoneKind,
   CombatModeKind,
 } from '../shared/AuthorityProtocol'
@@ -59,6 +60,7 @@ export interface VialGaugeView {
 
 export interface ArcanumHudViewModel {
   readonly activeWindow: ArcanumWindowId
+  readonly selectedTarget: BetaWorldTargetInfo | null
   readonly healthVial: VialGaugeView
   readonly fatigueVial: VialGaugeView
   readonly aptitude: number
@@ -108,6 +110,39 @@ export function validateLobbyConfig(input: Partial<LobbyConfig>): { readonly ok:
   }
 }
 
+export type HudHotkeyAction =
+  | { readonly kind: 'hotbar'; readonly slotIndex: number }
+  | { readonly kind: 'cycle-combat-mode' }
+  | { readonly kind: 'end-turn' }
+  | { readonly kind: 'toggle-window'; readonly windowId: ArcanumWindowId }
+  | { readonly kind: 'quicksave' }
+  | { readonly kind: 'quickload' }
+  | { readonly kind: 'close-window' }
+
+export function resolveHotkeyAction(
+  key: string,
+  options: { readonly ctrlKey?: boolean; readonly altKey?: boolean; readonly metaKey?: boolean; readonly inTurnBasedCombat?: boolean } = {},
+): HudHotkeyAction | null {
+  if (options.ctrlKey || options.altKey || options.metaKey) return null
+  if (key >= '1' && key <= '9') return { kind: 'hotbar', slotIndex: Number(key) - 1 }
+  if (key === '0') return { kind: 'hotbar', slotIndex: 9 }
+  if (key === ' ') return { kind: 'cycle-combat-mode' }
+  if (key === 'Enter' && options.inTurnBasedCombat) return { kind: 'end-turn' }
+  if (key === 'F7') return { kind: 'quicksave' }
+  if (key === 'F8') return { kind: 'quickload' }
+  if (key === 'Escape') return { kind: 'close-window' }
+  switch (key.toLowerCase()) {
+    case 'c': return { kind: 'toggle-window', windowId: 'character' }
+    case 's': return { kind: 'toggle-window', windowId: 'spells' }
+    case 't': return { kind: 'toggle-window', windowId: 'schematics' }
+    case 'w': return { kind: 'toggle-window', windowId: 'overland' }
+    case 'r': return { kind: 'toggle-window', windowId: 'rest' }
+    case 'l': return { kind: 'toggle-window', windowId: 'records' }
+    case 'p': return { kind: 'toggle-window', windowId: 'party' }
+    default: return null
+  }
+}
+
 /**
  * Framework-agnostic view-model controller for the authentic original Arcanum UI.
  * Works identically in Ember, React, or headless tests without Node APIs.
@@ -116,6 +151,7 @@ export default class ArcanumHudController {
   readonly session: MultiplayerClientSession
   readonly audio: ClientAudioEngine
   #activeWindow: ArcanumWindowId = 'none'
+  #selectedTarget: BetaWorldTargetInfo | null = null
   #calledShot: CalledShotZoneKind = 'none'
   #snapshot: BetaGameplaySnapshot | null = null
   #epilogue: BetaEpilogueSnapshot | null = null
@@ -170,6 +206,10 @@ export default class ArcanumHudController {
     this.#calledShot = zone
   }
 
+  setSelectedTarget(target: BetaWorldTargetInfo | null): void {
+    this.#selectedTarget = target
+  }
+
   assignHotbarSlot(slotIndex: number, entry: Omit<HotbarSlotEntry, 'slotIndex'>): void {
     if (!Number.isSafeInteger(slotIndex) || slotIndex < 0 || slotIndex > 9) return
     this.#hotbar[slotIndex] = Object.freeze({ slotIndex, ...entry })
@@ -185,6 +225,10 @@ export default class ArcanumHudController {
     if (snapshot.epilogue) {
       this.#epilogue = snapshot.epilogue
       this.#activeWindow = 'epilogue'
+    } else if (snapshot.activeDialogue) {
+      this.#activeWindow = 'dialogue'
+    } else if (this.#activeWindow === 'dialogue') {
+      this.#activeWindow = 'none'
     }
     if (statusMessage) this.#statusMessage = statusMessage
   }
@@ -234,6 +278,7 @@ export default class ArcanumHudController {
 
     return Object.freeze({
       activeWindow: this.#activeWindow,
+      selectedTarget: this.#selectedTarget,
       healthVial: Object.freeze({ current: hp, max: maxHp, fillPercent: Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100))) }),
       fatigueVial: Object.freeze({ current: fatigue, max: maxFatigue, fillPercent: Math.max(0, Math.min(100, Math.round((fatigue / maxFatigue) * 100))) }),
       aptitude,

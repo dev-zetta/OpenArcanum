@@ -62,6 +62,7 @@ interface SmokeModule {
   runCheckpointSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runContainerSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runPauseSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
+  runRc1HudSmoke?: (contents: WebContents, options: SmokeOptions) => Promise<SmokeResult>
   runLocalSessionSmoke?: (contents: WebContents) => Promise<SmokeResult>
 }
 
@@ -91,7 +92,8 @@ const sourcePcGoldSmoke = process.argv.includes('--smoke-source-pc-gold')
 const sourcePcCheckpointSmoke = process.argv.includes('--smoke-source-pc-checkpoint')
 const sourcePcApproachSmoke = process.argv.includes('--smoke-source-pc-approach') || sourcePcCheckpointSmoke
 const sourcePcWalkSmoke = process.argv.includes('--smoke-source-pc-walk') || sourcePcApproachSmoke || sourcePcGoldSmoke
-const gameSmoke = sourceSchematicsSmoke || process.argv.includes('--smoke-game') || sourcePcWalkSmoke || sourceNpcHealingSmoke || sourceNativeCombatSmoke
+const rc1HudSmoke = process.argv.includes('--smoke-rc1-hud')
+const gameSmoke = rc1HudSmoke || sourceSchematicsSmoke || process.argv.includes('--smoke-game') || sourcePcWalkSmoke || sourceNpcHealingSmoke || sourceNativeCombatSmoke
 const economySmoke = gameSmoke && process.argv.includes('--smoke-economy')
 const scriptSmoke = gameSmoke && process.argv.includes('--smoke-scripts')
 const aiSmoke = gameSmoke && process.argv.includes('--smoke-ai')
@@ -691,7 +693,7 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
     if (gameSmokeStarted) return
     gameSmokeStarted = true
     const workshop = config.moduleId === 'inventory-workshop'
-    const runGameSmoke = sourceSchematicsSmoke ? smokeModule('source-schematics').runSourceSchematicsSmoke! : sourcePlayerCombatSmoke ? smokeModule('source-player-combat').runSourcePlayerCombatSmoke! : sourceNativeCombatSmoke ? smokeModule('source-native-combat').runSourceNativeCombatSmoke! : sourceNpcHealingSmoke ? smokeModule('source-npc-healing').runSourceNpcHealingSmoke! : sourceLukanFloatingSmoke ? smokeModule('source-lukan-floating').runSourceLukanFloatingSmoke! : sourcePcGoldSmoke ? smokeModule('source-pc-gold').runSourcePcGoldSmoke! : sourcePcApproachSmoke ? smokeModule('source-pc-approach').runSourcePcApproachSmoke! : sourcePcWalkSmoke ? smokeModule('source-pc-motion').runSourcePcMotionSmoke! : wallOcclusionSmoke ? smokeModule('wall-occlusion').runWallOcclusionSmoke! : relocationSmoke ? smokeModule('relocation').runRelocationSmoke! : economySmoke ? smokeModule('economy').runEconomySmoke! : originalSoggSmoke ? smokeModule('original-sogg').runOriginalSoggSmoke! : originalRegionSmoke ? smokeModule('original-region').runOriginalRegionSmoke! : creationSmoke ? smokeModule('creation').runCreationSmoke! : originalTravelSmoke ? smokeModule('original-travel').runOriginalTravelSmoke! : travelSmoke ? smokeModule('travel').runTravelSmoke! : combatSmoke ? smokeModule('combat').runCombatSmoke! : equipmentSmoke ? smokeModule('equipment').runEquipmentSmoke! : monsterArtSmoke ? smokeModule('art-trailer').runMonsterArtSmoke! : artTrailerSmoke ? smokeModule('art-trailer').runArtTrailerSmoke! : critterArtSmoke ? smokeModule('critter-art').runCritterArtSmoke! : paletteSmoke ? smokeModule('palette').runPaletteSmoke! : artSmoke ? smokeModule('art').runArtSmoke! : originalAiSmoke ? smokeModule('original-ai').runOriginalAiSmoke! : npcDoorsSmoke ? smokeModule('npc-doors').runNpcDoorsSmoke! : perceptionSmoke ? smokeModule('perception').runPerceptionSmoke! : followSmoke ? smokeModule('follow').runFollowSmoke! : aiSmoke ? smokeModule('ai').runAiSmoke! : scriptSmoke ? smokeModule('script').runScriptSmoke! :
+    const runGameSmoke = rc1HudSmoke ? smokeModule('rc1-hud').runRc1HudSmoke! : sourceSchematicsSmoke ? smokeModule('source-schematics').runSourceSchematicsSmoke! : sourcePlayerCombatSmoke ? smokeModule('source-player-combat').runSourcePlayerCombatSmoke! : sourceNativeCombatSmoke ? smokeModule('source-native-combat').runSourceNativeCombatSmoke! : sourceNpcHealingSmoke ? smokeModule('source-npc-healing').runSourceNpcHealingSmoke! : sourceLukanFloatingSmoke ? smokeModule('source-lukan-floating').runSourceLukanFloatingSmoke! : sourcePcGoldSmoke ? smokeModule('source-pc-gold').runSourcePcGoldSmoke! : sourcePcApproachSmoke ? smokeModule('source-pc-approach').runSourcePcApproachSmoke! : sourcePcWalkSmoke ? smokeModule('source-pc-motion').runSourcePcMotionSmoke! : wallOcclusionSmoke ? smokeModule('wall-occlusion').runWallOcclusionSmoke! : relocationSmoke ? smokeModule('relocation').runRelocationSmoke! : economySmoke ? smokeModule('economy').runEconomySmoke! : originalSoggSmoke ? smokeModule('original-sogg').runOriginalSoggSmoke! : originalRegionSmoke ? smokeModule('original-region').runOriginalRegionSmoke! : creationSmoke ? smokeModule('creation').runCreationSmoke! : originalTravelSmoke ? smokeModule('original-travel').runOriginalTravelSmoke! : travelSmoke ? smokeModule('travel').runTravelSmoke! : combatSmoke ? smokeModule('combat').runCombatSmoke! : equipmentSmoke ? smokeModule('equipment').runEquipmentSmoke! : monsterArtSmoke ? smokeModule('art-trailer').runMonsterArtSmoke! : artTrailerSmoke ? smokeModule('art-trailer').runArtTrailerSmoke! : critterArtSmoke ? smokeModule('critter-art').runCritterArtSmoke! : paletteSmoke ? smokeModule('palette').runPaletteSmoke! : artSmoke ? smokeModule('art').runArtSmoke! : originalAiSmoke ? smokeModule('original-ai').runOriginalAiSmoke! : npcDoorsSmoke ? smokeModule('npc-doors').runNpcDoorsSmoke! : perceptionSmoke ? smokeModule('perception').runPerceptionSmoke! : followSmoke ? smokeModule('follow').runFollowSmoke! : aiSmoke ? smokeModule('ai').runAiSmoke! : scriptSmoke ? smokeModule('script').runScriptSmoke! :
       workshop ? smokeModule('workshop').runWorkshopSmoke! : smokeModule('game').runGameSmoke!
     // Keep this owned window throughout asynchronous smoke checks.
     const smokeWindow = mainWindow
@@ -705,10 +707,10 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
       ...(roofOcclusionSmoke ? {roofAcceptance: true} : {}),
       ...(originalJumpSmoke ? {originalJumpPoints: true} : {}),
       ...(workshop && process.argv.includes('--smoke-container-only') ? { containerOnly: true } : {}),
-      ...((sourceSchematicsSmoke || sourceNativeCombatSmoke || sourceNpcHealingSmoke || sourcePcWalkSmoke || wallOcclusionSmoke || relocationSmoke || originalSoggSmoke || originalRegionSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke) && option('--game-screenshot') ? { screenshotPath: option('--game-screenshot')! } : {}),
+      ...((rc1HudSmoke || sourceSchematicsSmoke || sourceNativeCombatSmoke || sourceNpcHealingSmoke || sourcePcWalkSmoke || wallOcclusionSmoke || relocationSmoke || originalSoggSmoke || originalRegionSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke) && option('--game-screenshot') ? { screenshotPath: option('--game-screenshot')! } : {}),
       ...(sourcePcCheckpointSmoke ? {checkpointExercise: true} : {}),
       ...(sourceSchematicsSmoke || sourceNativeCombatSmoke || sourceNpcHealingSmoke || sourcePcWalkSmoke || wallOcclusionSmoke || relocationSmoke || economySmoke || originalSoggSmoke || originalRegionSmoke || creationSmoke || originalTravelSmoke || travelSmoke || combatSmoke || equipmentSmoke || scriptSmoke || aiSmoke || originalAiSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke || followSmoke || perceptionSmoke || npcDoorsSmoke ? { moduleId: config.moduleId, checkpointPath: path.join(checkpointFixture!, 'checkpoint.json') } : {}) }).then(async result => {
-      if (!sourceSchematicsSmoke && !sourceNativeCombatSmoke && !sourceNpcHealingSmoke && !sourcePcWalkSmoke && !wallOcclusionSmoke && !relocationSmoke && !economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
+      if (!rc1HudSmoke && !sourceSchematicsSmoke && !sourceNativeCombatSmoke && !sourceNpcHealingSmoke && !sourcePcWalkSmoke && !wallOcclusionSmoke && !relocationSmoke && !economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
         const runDoorSmoke = smokeModule('door').runDoorSmoke!
         const runTownmapSmoke = smokeModule('townmap').runTownmapSmoke!
         const journal: TownmapRequestJournal = {rows: [], overflow: false}
@@ -726,7 +728,7 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
           if (!doors.ok) result.error = doors.error || 'Door interaction check failed'
         }
       }
-      if (!sourceSchematicsSmoke && !sourceNativeCombatSmoke && !sourceNpcHealingSmoke && !sourcePcWalkSmoke && !wallOcclusionSmoke && !relocationSmoke && !economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
+      if (!rc1HudSmoke && !sourceSchematicsSmoke && !sourceNativeCombatSmoke && !sourceNpcHealingSmoke && !sourcePcWalkSmoke && !wallOcclusionSmoke && !relocationSmoke && !economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
         const runCheckpointSmoke = smokeModule('checkpoint').runCheckpointSmoke!
         const checkpoint = await runCheckpointSmoke(smokeWindow.webContents, {
           testInput: process.argv.includes('--show')
@@ -734,7 +736,7 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
         result.checkpoint = checkpoint
         if (!checkpoint.ok) result.error = checkpoint.error || 'Checkpoint check failed'
       }
-      if (!sourceSchematicsSmoke && !sourceNativeCombatSmoke && !sourceNpcHealingSmoke && !sourcePcWalkSmoke && !wallOcclusionSmoke && !relocationSmoke && !economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
+      if (!rc1HudSmoke && !sourceSchematicsSmoke && !sourceNativeCombatSmoke && !sourceNpcHealingSmoke && !sourcePcWalkSmoke && !wallOcclusionSmoke && !relocationSmoke && !economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
         const runContainerSmoke = smokeModule('container').runContainerSmoke!
         const containers = await runContainerSmoke(smokeWindow.webContents, {
           testInput: process.argv.includes('--show')
@@ -742,7 +744,7 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
         result.containers = containers
         if (!containers.ok) result.error = containers.error || 'Container inspection check failed'
       }
-      if (!sourceSchematicsSmoke && !sourceNativeCombatSmoke && !sourceNpcHealingSmoke && !sourcePcWalkSmoke && !wallOcclusionSmoke && !relocationSmoke && !economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
+      if (!rc1HudSmoke && !sourceSchematicsSmoke && !sourceNativeCombatSmoke && !sourceNpcHealingSmoke && !sourcePcWalkSmoke && !wallOcclusionSmoke && !relocationSmoke && !economySmoke && !originalSoggSmoke && !originalRegionSmoke && !creationSmoke && !originalTravelSmoke && !travelSmoke && !combatSmoke && !equipmentSmoke && !scriptSmoke && !aiSmoke && !originalAiSmoke && !artSmoke && !paletteSmoke && !critterArtSmoke && !artTrailerSmoke && !monsterArtSmoke && !followSmoke && !perceptionSmoke && !npcDoorsSmoke && !workshop && !result.error) {
         const runPauseSmoke = smokeModule('pause').runPauseSmoke!
         const pause = await runPauseSmoke(smokeWindow.webContents, {
           testInput: process.argv.includes('--show')
@@ -755,8 +757,8 @@ ipcMain.on('openarcanum:renderer-ready', (event, renderer: RendererReport) => {
         const file = path.resolve(screenshot)
         fs.mkdirSync(path.dirname(file), { recursive: true })
         // These diagnostics capture before disposing their presentation fixtures.
-        const ownedCapture = sourceSchematicsSmoke || sourceNativeCombatSmoke || sourceNpcHealingSmoke || sourcePcWalkSmoke || wallOcclusionSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke || relocationSmoke
-        if (!ownedCapture || (result.screenshot !== file && result.screenshotPath !== file)) fs.writeFileSync(file, (await smokeWindow.webContents.capturePage()).toPNG())
+        const ownedCapture = rc1HudSmoke || sourceSchematicsSmoke || sourceNativeCombatSmoke || sourceNpcHealingSmoke || sourcePcWalkSmoke || wallOcclusionSmoke || artSmoke || paletteSmoke || critterArtSmoke || artTrailerSmoke || monsterArtSmoke || relocationSmoke
+        if (!ownedCapture || (!rc1HudSmoke && result.screenshot !== file && result.screenshotPath !== file)) fs.writeFileSync(file, (await smokeWindow.webContents.capturePage()).toPNG())
         // Preserve the Lukan harness's captured bitmap hash/geometry proof.
         if ((!sourceLukanFloatingSmoke && !sourceNpcHealingSmoke) || result.screenshotPath !== file || result.screenshot === null || typeof result.screenshot !== 'object') result.screenshot = file
       }

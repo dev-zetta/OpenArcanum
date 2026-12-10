@@ -59,6 +59,7 @@
             <div>
               <button type="button" data-action="arcanum-learn-spell" {{on "click" (fn this.learnSpell spell.spellId)}}>Learn</button>
               <button type="button" data-action="arcanum-cast-spell" {{on "click" (fn this.castSpell spell.spellId)}}>Cast</button>
+              <button type="button" data-action="arcanum-bind-spell" {{on "click" (fn this.assignSpellToHotbar spell.spellId spell.name)}}>+Slot</button>
             </div>
           </li>
         {{/each}}
@@ -88,7 +89,10 @@
         {{#each this.visibleDisciplineSchematics as |sch|}}
           <li data-arcanum-schematic={{sch.id}}>
             <span><strong>{{sch.name}}</strong> ({{sch.ingredientA}} + {{sch.ingredientB}})</span>
-            <button type="button" data-action="arcanum-craft-schematic" {{on "click" (fn this.craftSchematic sch.id)}}>Craft</button>
+            <div>
+              <button type="button" data-action="arcanum-craft-schematic" {{on "click" (fn this.craftSchematic sch.id)}}>Craft</button>
+              <button type="button" data-action="arcanum-bind-schematic" {{on "click" (fn this.assignSchematicToHotbar sch.id sch.name)}}>+Slot</button>
+            </div>
           </li>
         {{/each}}
       </ul>
@@ -122,6 +126,15 @@
     <div class="arcanum-modal-body">
       {{#if this.vm.snapshot}}
         <p>Current Location: <strong>{{this.vm.snapshot.overland.currentLocationId}}</strong></p>
+        {{#if this.vm.snapshot.fastTravel.activeEncounter}}
+          <section class="arcanum-encounter-box" data-arcanum-encounter>
+            <h4>Random Encounter: {{this.vm.snapshot.fastTravel.activeEncounter.title}} ({{this.vm.snapshot.fastTravel.activeEncounter.terrain}})</h4>
+            <div class="arcanum-row">
+              <button type="button" class="arcanum-btn arcanum-btn-brass" data-action="arcanum-encounter-fight" {{on "click" (fn this.resolveEncounter "fight")}}>Fight Encounter</button>
+              <button type="button" class="arcanum-btn" data-action="arcanum-encounter-flee" {{on "click" (fn this.resolveEncounter "flee")}}>Flee (-8 FT)</button>
+            </div>
+          </section>
+        {{/if}}
         <ul class="arcanum-list">
           {{#each this.vm.snapshot.overland.availableLocations as |loc|}}
             <li data-arcanum-overland={{loc.id}}>
@@ -132,6 +145,17 @@
             </li>
           {{/each}}
         </ul>
+        {{#if this.vm.snapshot.fastTravel.routes.length}}
+          <h4>Steam Train &amp; Ship Fast Travel</h4>
+          <ul class="arcanum-list" data-arcanum-fast-travel-routes>
+            {{#each this.vm.snapshot.fastTravel.routes as |route|}}
+              <li data-fast-travel-route={{route.id}}>
+                <span>{{route.label}} · {{route.fareGold}}g · {{route.travelHours}}h</span>
+                <button type="button" data-action="arcanum-book-fast-travel" {{on "click" (fn this.bookFastTravel route.id)}}>Board</button>
+              </li>
+            {{/each}}
+          </ul>
+        {{/if}}
       {{else}}
         <button type="button" {{on "click" this.refreshBetaState}}>Load World Map</button>
       {{/if}}
@@ -182,13 +206,83 @@
   </aside>
 {{/if}}
 
-{{#if this.isPartyOpen}}
-  <aside class="arcanum-modal" data-arcanum-window="party" aria-label="Party Roster and Chat">
+{{#if this.isRecordsOpen}}
+  <aside class="arcanum-modal" data-arcanum-window="records" aria-label="Character Records and Logbook">
     <header class="arcanum-modal-hdr">
-      <h3>Party Chat &amp; Shared Quests</h3>
+      <h3>Logbook, Reputations &amp; Shared Quests</h3>
       <button type="button" data-action="arcanum-close-window" {{on "click" this.closeWindow}}>✕</button>
     </header>
     <div class="arcanum-modal-body">
+      {{#if this.vm.snapshot}}
+        <p>Kills: <strong>{{this.vm.snapshot.actor.kills}}</strong> · Blessings: {{this.vm.snapshot.actor.blessings.length}} · Curses: {{this.vm.snapshot.actor.curses.length}} · Reputations: {{this.vm.snapshot.actor.reputations.length}}</p>
+        <h4>Shared Quests</h4>
+        <ul class="arcanum-list">
+          {{#each this.vm.snapshot.sharedQuests as |quest|}}
+            <li><span><strong>{{quest.title}}</strong> · {{quest.status}}</span></li>
+          {{/each}}
+        </ul>
+        {{#if this.vm.snapshot.worldNpcs.length}}
+          <h4>Nearby NPCs &amp; Corpses</h4>
+          <ul class="arcanum-list" data-arcanum-world-npcs>
+            {{#each this.vm.snapshot.worldNpcs as |npc|}}
+              <li data-world-npc={{npc.id}}>
+                <span><strong>{{npc.name}}</strong> · HP {{npc.hp}}/{{npc.maxHp}} · {{npc.activity}}</span>
+                <button type="button" data-action="arcanum-target-npc" {{on "click" (fn this.selectWorldNpc npc)}}>Target</button>
+              </li>
+            {{/each}}
+          </ul>
+        {{/if}}
+      {{else}}
+        <button type="button" {{on "click" this.refreshBetaState}}>Load Records</button>
+      {{/if}}
+    </div>
+  </aside>
+{{/if}}
+
+{{#if this.isDialogueOpen}}
+  {{#if this.vm.snapshot.activeDialogue}}
+    <aside class="arcanum-modal" data-arcanum-window="dialogue" aria-label="Co-op Dialogue">
+      <header class="arcanum-modal-hdr">
+        <h3>Co-op Dialogue · {{this.vm.snapshot.activeDialogue.npcId}} (Speaker: {{this.vm.snapshot.activeDialogue.speakerActorId}})</h3>
+        <button type="button" data-action="arcanum-close-dialogue" {{on "click" this.closeCoopDialogue}}>✕</button>
+      </header>
+      <div class="arcanum-modal-body">
+        {{#if this.vm.snapshot.activeDialogue.lowIntelligence}}
+          <p><em>Low-Intelligence dialogue branch active.</em></p>
+        {{/if}}
+        {{#if this.vm.snapshot.activeDialogue.pendingVote}}
+          <p data-coop-dialogue-prompt><strong>{{this.vm.snapshot.activeDialogue.pendingVote.prompt}}</strong></p>
+          <ul class="arcanum-list" data-coop-dialogue-options>
+            {{#each this.vm.snapshot.activeDialogue.pendingVote.options as |opt|}}
+              <li>
+                <span>{{opt}}</span>
+                <button type="button" class="arcanum-btn arcanum-btn-brass" data-action="arcanum-dialogue-vote" {{on "click" (fn this.voteCoopDialogue opt)}}>Vote / Choose</button>
+              </li>
+            {{/each}}
+          </ul>
+        {{/if}}
+        <button type="button" class="arcanum-btn" data-action="arcanum-end-dialogue" {{on "click" this.closeCoopDialogue}}>End Conversation</button>
+      </div>
+    </aside>
+  {{/if}}
+{{/if}}
+
+{{#if this.isPartyOpen}}
+  <aside class="arcanum-modal" data-arcanum-window="party" aria-label="Party Roster and Chat">
+    <header class="arcanum-modal-hdr">
+      <h3>Party Roster &amp; Chat</h3>
+      <button type="button" data-action="arcanum-close-window" {{on "click" this.closeWindow}}>✕</button>
+    </header>
+    <div class="arcanum-modal-body">
+      {{#if this.vm.snapshot.partyActors.length}}
+        <ul class="arcanum-list" data-arcanum-party-roster>
+          {{#each this.vm.snapshot.partyActors as |member|}}
+            <li data-party-actor={{member.actorId}}>
+              <span><strong>{{member.displayName}}</strong> · HP {{member.hp}}/{{member.maxHp}} · {{member.mapId}}{{#if member.prowling}} · Prowling{{/if}}</span>
+            </li>
+          {{/each}}
+        </ul>
+      {{/if}}
       <ul class="arcanum-chat-log" data-arcanum-chat-log>
         {{#each this.chatMessages as |msg|}}
           <li><strong>[{{msg.channel}}] {{msg.senderName}}:</strong> {{msg.text}}</li>
@@ -241,6 +335,19 @@
   {{/if}}
 {{/if}}
 
+{{! Contextual World Target Bar }}
+{{#if this.vm.selectedTarget}}
+  <div class="arcanum-target-bar" data-arcanum-target-bar>
+    <span>Target: <strong>{{this.vm.selectedTarget.name}}</strong>{{#if this.vm.selectedTarget.maxHp}} (HP {{this.vm.selectedTarget.hp}}/{{this.vm.selectedTarget.maxHp}}){{/if}}</span>
+    <button type="button" class="arcanum-btn arcanum-btn-brass" data-action="arcanum-attack-target" {{on "click" this.attackSelectedTarget}}>Attack</button>
+    <button type="button" class="arcanum-btn" data-action="arcanum-pickpocket-target" {{on "click" this.pickpocketSelectedTarget}}>Pickpocket</button>
+    {{#if this.vm.selectedTarget.corpseId}}
+      <button type="button" class="arcanum-btn arcanum-btn-brass" data-action="arcanum-loot-corpse" {{on "click" this.lootSelectedCorpse}}>Loot Corpse</button>
+    {{/if}}
+    <button type="button" class="arcanum-btn" data-action="arcanum-talk-coop" {{on "click" this.openCoopDialogueSelected}}>Talk</button>
+  </div>
+{{/if}}
+
 {{! Authentic Original Arcanum Bottom Bar (IntBotom layout) }}
 <footer class="arcanum-bottom-bar" data-arcanum-bottom-bar>
   <div class="arcanum-vials" aria-label="Health and Fatigue Vials">
@@ -277,11 +384,12 @@
 
     <div class="arcanum-hotbar" role="toolbar" aria-label="Quickslots">
       {{#each this.vm.hotbar as |slot|}}
-        <button type="button" class="arcanum-hotbar-slot" data-hotbar-slot={{slot.slotIndex}} title="Quickslot {{slot.label}}">{{slot.label}}</button>
+        <button type="button" class="arcanum-hotbar-slot" data-hotbar-slot={{slot.slotIndex}} title="Quickslot {{slot.label}}" {{on "click" (fn this.triggerHotbarSlot slot.slotIndex)}}>{{slot.label}}</button>
       {{/each}}
       <button type="button" class="arcanum-btn" data-action="arcanum-prowl" aria-pressed={{if this.vm.prowling "true" "false"}} {{on "click" this.toggleProwl}}>{{if this.vm.prowling "Prowling" "Prowl"}}</button>
       <button type="button" class="arcanum-btn" data-action="arcanum-lockpick" {{on "click" this.lockpickNearest}}>Lockpick</button>
       <button type="button" class="arcanum-btn" data-action="arcanum-spot-traps" {{on "click" this.spotTraps}}>Traps</button>
+      <button type="button" class="arcanum-btn" data-action="arcanum-open-records" {{on "click" (fn this.toggleWindow "records")}}>Log (L)</button>
     </div>
   </div>
 

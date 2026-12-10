@@ -1375,12 +1375,29 @@ export default class BetaGameplayRuntime {
             nowMs: ctx.nowMs,
           })
           const obsList = [...convo.observers]
+          const prompt = typeof raw.prompt === 'string' && raw.prompt.trim() ? raw.prompt.trim() : null
+          const options = Array.isArray(raw.options)
+            ? raw.options.filter((o): o is string => typeof o === 'string' && o.trim().length > 0)
+            : []
+          let pendingVote: { branchId: string; prompt: string; options: string[]; votes: Record<string, string> } | null = null
+          if (prompt && options.length > 0) {
+            const branchId = typeof raw.branchId === 'string' && raw.branchId ? raw.branchId : 'dialogue-branch-1'
+            this.#coopDialogue.startMajorBranchVote({
+              npcId,
+              speakerActorId: convo.speakerActorId,
+              branchId,
+              choices: options,
+              timeoutMs: 30000,
+              nowMs: ctx.nowMs,
+            })
+            pendingVote = { branchId, prompt, options, votes: {} }
+          }
           this.#dialogueSessions.set(npcId, {
             npcId,
             speakerActorId: convo.speakerActorId,
             observerActorIds: obsList,
             lowIntelligence: this.#coopDialogue.isLowIntelligenceSpeaker(npcId),
-            pendingVote: null,
+            pendingVote,
           })
           this.#touched = true
           return {
