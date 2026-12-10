@@ -75,9 +75,9 @@ export default class Utils extends LodashBase {
    * @returns {string | *}
    */
   static getFileBase(path: string) {
-    let dotPos = path.lastIndexOf(`.`)
-    let slashPos = path.lastIndexOf(`/`)
-    return path.substring(slashPos + 1, dotPos)
+    const slashPos = Math.max(path.lastIndexOf(`/`), path.lastIndexOf(`\\`))
+    const dotPos = path.lastIndexOf(`.`)
+    return dotPos > slashPos ? path.substring(slashPos + 1, dotPos) : path.substring(slashPos + 1)
   }
 
   /**
@@ -86,7 +86,8 @@ export default class Utils extends LodashBase {
    * @returns {string | *}
    */
   static getFileName(path: string) {
-    return path.substring(path.lastIndexOf(`/`) + 1)
+    const slashPos = Math.max(path.lastIndexOf(`/`), path.lastIndexOf(`\\`))
+    return path.substring(slashPos + 1)
   }
 
   /**
