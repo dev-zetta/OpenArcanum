@@ -17,8 +17,8 @@ Status on 2026-12-10. `v1.0.0-beta.2` (tag `v1.0.0-beta.2`) delivered the Protoc
 - [x] Expose narrow, read/validate-only retail folder picker IPC (`selectRetailDirectory`, `getRetailStatus`, `clearRetailDirectory`) on the frozen preload bridge and surface it in the desktop startup launcher.
 
 ### D3 — Live `GeneralNpcAiAndTravelCoordinator`, Live `RetailScriptOpcodeRuntime` & 100.00% `.scr` Coverage
-- [ ] Wire `GeneralNpcAiAndTravelCoordinator` and `RetailScriptOpcodeRuntime` live inside `BetaGameplayRuntime` / `AuthorityServer` (`npc-attack`, `loot-corpse`, `fast-travel`, `resolve-encounter`, `run-retail-script`, tick-driven day/night NPC standpoints & stealth aggro, checkpoint persistence).
-- [ ] Implement the final 110 rare `.scr` action opcode instances to achieve **100.00%** (`48,240 / 48,240`) action opcode coverage across all 2,423 retail `.scr` files.
+- [x] Wire `GeneralNpcAiAndTravelCoordinator` and `RetailScriptOpcodeRuntime` live inside `BetaGameplayRuntime` / `AuthorityServer` (`npc-attack`, `loot-corpse`, `fast-travel`, `resolve-encounter`, `run-retail-script`, tick-driven day/night NPC standpoints & stealth aggro, checkpoint persistence).
+- [x] Implement the final 110 rare `.scr` action opcode instances to achieve **100.00%** (`48,240 / 48,240`) action opcode coverage across all 2,423 retail `.scr` files.
 
 ### D4 — Original Arcanum UX Polish, Hotkeys, Co-op Dialogue Modal & Visual Playtest
 - [ ] Wire authentic Arcanum keyboard hotkeys (`1–0`, `Space`, `Enter`, `C`, `S`, `T`, `W`, `R`, `L`, `P`, `F7`/`F8`, `Esc`), quickslot assignment from Spellbook/Schematics, live canvas-target HUD context bar, Co-op Dialogue Voting modal, and Train/Ship Fast Travel + Overland Encounter controls.

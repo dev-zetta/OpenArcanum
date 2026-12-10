@@ -10636,9 +10636,18 @@ export class AuthorityServer {
     }
   }
 
-  #executeBetaCommand(actorId: string, mapId: string, location: readonly [number, number], id: number, raw: Record<string, unknown>) {
+  async #executeBetaCommand(actorId: string, mapId: string, location: readonly [number, number], id: number, raw: Record<string, unknown>) {
     const type = raw.type
     if (!isBetaCommandType(type)) return this.reject(id, 'INVALID_COMMAND', 'Unsupported Beta command')
+    let retailScriptBytes: Uint8Array | undefined
+    let retailScriptEntry: string | undefined
+    if (type === 'run-retail-script' && typeof raw.scriptPath === 'string' && raw.scriptPath.trim()) {
+      const sp = raw.scriptPath.trim()
+      if (!this.retailVfs) return this.reject(id, 'RETAIL_UNMOUNTED', 'No retail Arcanum directory is mounted on this server')
+      if (!this.retailVfs.has(sp)) return this.reject(id, 'SCRIPT_NOT_FOUND', `Retail script not found: ${sp}`)
+      retailScriptBytes = await this.retailVfs.readBytes(sp)
+      retailScriptEntry = sp
+    }
     const positions = new Map<string, { readonly mapId: string; readonly location: readonly [number, number] }>()
     const activeIds: string[] = [ACTOR_ID]
     positions.set(ACTOR_ID, { mapId: this.mapId, location: [this.player.base.location.x, this.player.base.location.y] })
@@ -10656,6 +10665,7 @@ export class AuthorityServer {
       activePlayerPositions: positions,
       isMultiplayer: this.hostPolicy.maxPlayers > 1,
       nowMs: Date.now(),
+      ...(retailScriptBytes ? { retailScriptBytes, retailScriptEntry } : {}),
     })
     if (!outcome.ok) return this.reject(id, outcome.code, outcome.message)
     const partyActors = this.#buildPartyPresence()
@@ -10941,7 +10951,15 @@ export class AuthorityServer {
     // elapsed wall time once; never queue stale clocks behind an active pump.
     if(this.stopped)return
     if (!this.paused && this.betaRuntime?.touched) {
-      const tickResult = this.betaRuntime.tick(this.options.tickMs ?? 50, Date.now())
+      const poses: { readonly actorId: string; readonly mapId: string; readonly location: readonly [number, number] }[] = [
+        { actorId: ACTOR_ID, mapId: this.mapId, location: [this.player.base.location.x, this.player.base.location.y] },
+      ]
+      for (const p of this.sessions?.listPlayers() ?? []) {
+        if (p.actorId !== ACTOR_ID && p.connected) {
+          poses.push({ actorId: p.actorId, mapId: p.mapId, location: p.location })
+        }
+      }
+      const tickResult = this.betaRuntime.tick(this.options.tickMs ?? 50, Date.now(), poses)
       if (tickResult.changed) this.#broadcastBetaSnapshots()
     }
     if (this.#cooperativeFrame.busy) {

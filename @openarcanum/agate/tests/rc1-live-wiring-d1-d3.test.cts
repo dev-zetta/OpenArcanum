@@ -190,3 +190,105 @@ test('Phase D2: AuthorityServer mounts read-only retailDir on startup and closes
     fs.rmSync(retailDir, { recursive: true, force: true })
   }
 })
+
+test('Phase D3: Live arbitrary-NPC combat/corpse-loot, fast-travel, Overland encounter, and run-retail-script over Protocol v52', async () => {
+  const ownerToken = 'd3-owner-token-0123456789abcdef0123456789'
+  const observerToken = 'd3-observer-token-0123456789abcdef012345'
+  const realRetailDir = '/home/gmax/dev/Arcanum/Arcanum'
+  const hasRealRetail = fs.existsSync(path.join(realRetailDir, 'arcanum1.dat'))
+  const server = createAuthorityServer({
+    dataPath: workshopData,
+    ...(hasRealRetail ? { retailDir: realRetailDir } : {}),
+    mapId: MAP_ID,
+    host: '127.0.0.1',
+    port: 0,
+    ownerToken,
+    observerToken,
+    dedicated: { bindHost: '127.0.0.1', maxPlayers: 4, serverName: 'RC1 D3 Living World Test' },
+  })
+  const ready = await server.start()
+  const owner = new AuthorityClientCtor(
+    { protocolVersion: PROTOCOL, url: ready.url, token: ownerToken, displayName: 'Living One' },
+    { onSnapshot: () => {}, onError: () => {}, socketFactory: io as never },
+  )
+  const guest = new AuthorityClientCtor(
+    { protocolVersion: PROTOCOL, url: ready.url, role: 'player', displayName: 'Virgil', remote: true },
+    { onSnapshot: () => {}, onError: () => {}, socketFactory: io as never },
+  )
+  try {
+    const oJoin = await owner.start()
+    const gJoin = await guest.start()
+
+    // 1. Arbitrary-NPC attack kills Bridge Bandit (36 HP) and splits proximity XP
+    const killAck = await owner.command(oJoin.actorId, 'npc-attack', { targetNpcId: 'npc:bridge-bandit', damage: 50 }) as unknown as {
+      ok: boolean
+      result: { killedNow: boolean; xpAwards: Record<string, number>; snapshot: { worldNpcs: { id: string; alive: boolean; lootableCorpseId: string | null }[] } }
+    }
+    assert.equal(killAck.ok, true)
+    assert.equal(killAck.result.killedNow, true)
+    assert.ok((killAck.result.xpAwards[oJoin.actorId] ?? 0) > 0)
+    assert.ok((killAck.result.xpAwards[gJoin.actorId] ?? 0) > 0)
+    const banditSnap = killAck.result.snapshot.worldNpcs.find(n => n.id === 'npc:bridge-bandit')
+    assert.equal(banditSnap?.alive, false)
+    assert.equal(banditSnap?.lootableCorpseId, 'npc:bridge-bandit')
+
+    // 2. Atomic once-only co-op corpse loot (guest wins bandit-dagger, owner rejected on duplicate)
+    const lootWin = await guest.command(gJoin.actorId, 'loot-corpse', { corpseId: 'npc:bridge-bandit', itemId: 'bandit-dagger' }) as unknown as { ok: boolean }
+    assert.equal(lootWin.ok, true)
+    await assert.rejects(
+      () => owner.command(oJoin.actorId, 'loot-corpse', { corpseId: 'npc:bridge-bandit', itemId: 'bandit-dagger' }),
+      /already looted|missing|ITEM_UNAVAILABLE/i,
+    )
+
+    // 3. Train/Ship fast travel deducts fare and advances clock
+    const travelAck = await owner.command(oJoin.actorId, 'fast-travel', { routeId: 'train:tarant-black-root' }) as unknown as {
+      ok: boolean
+      result: { remainingGold: number; snapshot: { overland: { currentLocationId: string }; fastTravel: { routes: unknown[] } } }
+    }
+    assert.equal(travelAck.ok, true)
+    assert.equal(travelAck.result.snapshot.overland.currentLocationId, 'loc:black-root')
+    assert.equal(travelAck.result.snapshot.fastTravel.routes.length, 8)
+
+    // 4. Overland random encounter trigger & resolution
+    const encAck = await owner.command(oJoin.actorId, 'overland-travel', { destinationId: 'loc:tarant', discoverFirst: true, triggerEncounter: true }) as unknown as {
+      ok: boolean
+      result: { activeEncounter: { id: string; enemies: unknown[] } | null }
+    }
+    assert.equal(encAck.ok, true)
+    assert.ok(encAck.result.activeEncounter && encAck.result.activeEncounter.enemies.length > 0)
+    const resolveAck = await owner.command(oJoin.actorId, 'resolve-encounter', { action: 'fight' }) as unknown as {
+      ok: boolean
+      result: { awardedXp: number; snapshot: { fastTravel: { activeEncounter: unknown } } }
+    }
+    assert.equal(resolveAck.ok, true)
+    assert.ok(resolveAck.result.awardedXp > 0)
+    assert.equal(resolveAck.result.snapshot.fastTravel.activeEncounter, null)
+
+    // 5. Live run-retail-script (inline opcodes + live retail .scr streaming if host has Arcanum 1.0.7.4)
+    const scriptAck = await owner.command(oJoin.actorId, 'run-retail-script', {
+      opcodes: [
+        { name: 'setStoryState', args: [7] },
+        { name: 'adjustGold', args: [125, oJoin.actorId] },
+        { name: 'healPoison', args: [oJoin.actorId] },
+      ],
+    }) as unknown as { ok: boolean; result: { opcodesHandled: number; storyState: number } }
+    assert.equal(scriptAck.ok, true)
+    assert.equal(scriptAck.result.opcodesHandled, 3)
+    assert.equal(scriptAck.result.storyState, 7)
+
+    if (hasRealRetail) {
+      const firstScr = server.retailVfs?.list('scr').find(e => e.normalizedPath.endsWith('.scr'))
+      assert.ok(firstScr, 'Expected real .scr script inside retail Arcanum mount')
+      const realScrAck = await owner.command(oJoin.actorId, 'run-retail-script', { scriptPath: firstScr.normalizedPath }) as unknown as {
+        ok: boolean
+        result: { rowsExecuted: number; opcodesHandled: number }
+      }
+      assert.equal(realScrAck.ok, true)
+      assert.equal(realScrAck.result.rowsExecuted, realScrAck.result.opcodesHandled)
+    }
+  } finally {
+    owner.close()
+    guest.close()
+    await server.stop()
+  }
+})

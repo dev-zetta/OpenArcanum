@@ -3,7 +3,10 @@ import {
   AUTHORITY_PROTOCOL_VERSION,
   type BetaAudioCueEvent,
   type BetaEpilogueSnapshot,
+  type BetaFastTravelSnapshot,
   type BetaGameplaySnapshot,
+  type BetaNpcPresenceSnapshot,
+  type BetaOverlandEncounterSnapshot,
   type BetaRemoteActorPresence,
   type CalledShotZoneKind,
   type CombatModeKind,
@@ -76,6 +79,13 @@ import {
   type RestActionKind,
 } from '../world/WorldTimeAndOverlandTravel'
 import CoopDialogueAndQuestCoordinator from '../dialogue/CoopDialogueAndQuestCoordinator'
+import GeneralNpcAiAndTravelCoordinator, { ARCANUM_FAST_TRAVEL_ROUTES, type GeneralNpcRecord } from '../ai/GeneralNpcAiAndTravelCoordinator'
+import {
+  createRetailScriptHost,
+  executeRetailActionOpcode,
+  executeRetailScriptBytecode,
+  type RetailOpcodeCall,
+} from '../../shared/scripting/RetailScriptOpcodeRuntime'
 import { ActorSessionStateStore, type ActorSessionRecord, type ActorSessionStoreCheckpoint } from './ActorSessionStateStore'
 
 export const BETA_COMMAND_TYPES = Object.freeze([
@@ -115,6 +125,11 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'coop-dialogue-close',
   'update-shared-quest',
   'trigger-ending',
+  'npc-attack',
+  'loot-corpse',
+  'fast-travel',
+  'resolve-encounter',
+  'run-retail-script',
 ] as const)
 
 export type BetaCommandType = typeof BETA_COMMAND_TYPES[number]
@@ -133,6 +148,8 @@ export interface BetaCommandContext {
   readonly activePlayerPositions: ReadonlyMap<string, { readonly mapId: string; readonly location: readonly [number, number] }>
   readonly isMultiplayer: boolean
   readonly nowMs: number
+  readonly retailScriptBytes?: Uint8Array
+  readonly retailScriptEntry?: string
 }
 
 export interface BetaCommandSuccess {
@@ -161,6 +178,8 @@ export interface BetaGameplayCheckpoint {
   readonly locks: readonly { readonly targetId: string; readonly difficulty: number; readonly keyId: number | null; readonly locked: boolean; readonly jammed: boolean }[]
   readonly sharedQuests: readonly { readonly id: string; readonly title: string; readonly status: 'active' | 'completed' | 'failed'; readonly rewardClaimed: boolean }[]
   readonly epilogue: BetaEpilogueSnapshot | null
+  readonly npcs?: readonly GeneralNpcRecord[]
+  readonly activeEncounter?: BetaOverlandEncounterSnapshot | null
 }
 
 function trainingTierToNumber(tier: TrainingTierName): CharacterBasicTrainingTier {
@@ -211,7 +230,11 @@ export default class BetaGameplayRuntime {
   readonly #merchants = new Map<string, MerchantState>()
   readonly #overland = new OverlandWorldMapService()
   readonly #coopDialogue = new CoopDialogueAndQuestCoordinator()
+  readonly #npcAi = new GeneralNpcAiAndTravelCoordinator()
+  readonly #npcActivities = new Map<string, string>()
+  readonly #retailScriptHost = createRetailScriptHost()
   readonly #techStates = new Map<string, ActorTechState>()
+  #activeEncounter: BetaOverlandEncounterSnapshot | null = null
   readonly #dialogueSessions = new Map<string, {
     npcId: string
     speakerActorId: string
@@ -261,6 +284,45 @@ export default class BetaGameplayRuntime {
         ['merchant-ring', { itemId: 'merchant-ring', name: 'Ring of Concealment', category: 'magick', basePriceGold: 250, quantity: 1, unique: true }],
         ['merchant-salve', { itemId: 'merchant-salve', name: 'Healing Salve', category: 'supply', basePriceGold: 25, quantity: 5, unique: false }],
       ]),
+    })
+    this.#npcAi.registerNpc({
+      npcId: 'npc:shrouded-guard',
+      name: 'Shrouded Hills Guard',
+      mapId: 'Inventory workshop',
+      location: [14, 12],
+      dayStandpoint: [14, 12],
+      nightStandpoint: [8, 8],
+      isShopkeeper: false,
+      openHour: 0,
+      closeHour: 24,
+      sightRangeTiles: 10,
+      hasRangedWeapon: false,
+      fleeHpRatio: 0.15,
+      xpReward: 75,
+      hostile: false,
+      maxHp: 45,
+      loot: [{ itemId: 'guard-halberd', name: 'Guard Halberd' }],
+    })
+    this.#npcAi.registerNpc({
+      npcId: 'npc:bridge-bandit',
+      name: 'Bridge Bandit',
+      mapId: 'Inventory workshop',
+      location: [18, 14],
+      dayStandpoint: [18, 14],
+      nightStandpoint: [16, 12],
+      isShopkeeper: false,
+      openHour: 0,
+      closeHour: 24,
+      sightRangeTiles: 8,
+      hasRangedWeapon: false,
+      fleeHpRatio: 0.2,
+      xpReward: 120,
+      hostile: true,
+      maxHp: 36,
+      loot: [
+        { itemId: 'bandit-dagger', name: 'Fine Steel Dagger' },
+        { itemId: 'bandit-salve', name: 'Healing Salve' },
+      ],
     })
   }
 
@@ -326,19 +388,38 @@ export default class BetaGameplayRuntime {
     this.#pendingRestReadyActors.delete(actorId)
   }
 
-  tick(deltaMs: number, nowMs: number): { readonly changed: boolean } {
+  tick(
+    deltaMs: number,
+    nowMs: number,
+    playerPoses?: readonly { readonly actorId: string; readonly mapId: string; readonly location: readonly [number, number] }[],
+  ): { readonly changed: boolean } {
     let changed = false
     this.#tickAccumMs += Math.max(0, deltaMs)
     if (this.#tickAccumMs >= 5000) {
       const minutes = Math.floor(this.#tickAccumMs / 5000)
       this.#tickAccumMs -= minutes * 5000
       this.#worldClock.advanceMinutes(minutes)
+      const cal = this.#worldClock.now()
+      this.#retailScriptHost.daySinceStartup = cal.day
+      this.#retailScriptHost.currentHour = cal.hour
+      this.#retailScriptHost.currentMinute = cal.minute
+      this.#retailScriptHost.hoursSinceStartup = (cal.day - 1) * 24 + cal.hour
       for (const actor of this.actorStates.list()) {
         const upkeep = this.#magick.tickMaintainedUpkeep(actor.actorId, actor.fatiguePoints)
         if (upkeep.remainingFatigue !== actor.fatiguePoints || upkeep.droppedDueToExhaustion) {
           actor.fatiguePoints = upkeep.remainingFatigue
           this.#syncActorFromMagick(actor)
           changed = true
+        }
+      }
+      if (playerPoses && playerPoses.length > 0) {
+        const poses = playerPoses.map(p => {
+          const rec = this.actorStates.ensureActor(p.actorId)
+          return { actorId: p.actorId, mapId: p.mapId, location: p.location, alive: rec.alive, prowling: rec.prowling }
+        })
+        const actions = this.#npcAi.tickAgenda(cal.hour, poses)
+        for (const act of actions) {
+          this.#npcActivities.set(act.npcId, act.kind)
         }
       }
       changed = true
@@ -399,6 +480,33 @@ export default class BetaGameplayRuntime {
       break
     }
 
+    const fastTravel: BetaFastTravelSnapshot = Object.freeze({
+      routes: Object.freeze(ARCANUM_FAST_TRAVEL_ROUTES.map(r => Object.freeze({
+        id: r.routeId,
+        kind: r.kind,
+        fromLocationId: r.fromLocationId,
+        toLocationId: r.toLocationId,
+        label: `${r.kind === 'train' ? 'Steam Train' : 'Steamship'}: ${r.fromLocationId.replace(/^loc:/, '')} → ${r.toLocationId.replace(/^loc:/, '')}`,
+        fareGold: r.fareGold,
+        travelHours: r.travelHours,
+      }))),
+      activeEncounter: this.#activeEncounter,
+    })
+    const worldNpcs: readonly BetaNpcPresenceSnapshot[] = Object.freeze(
+      this.#npcAi.listMapNpcs(mapId).map(n => Object.freeze({
+        id: n.npcId,
+        name: n.name,
+        mapId: n.mapId,
+        location: Object.freeze([n.location[0], n.location[1]] as const),
+        hp: n.hp,
+        maxHp: n.maxHp,
+        alive: n.alive,
+        hostile: n.hostile,
+        activity: this.#npcActivities.get(n.npcId) ?? (n.alive ? 'idle' : 'dead'),
+        lootableCorpseId: !n.alive && n.loot.length > 0 ? n.npcId : null,
+      })),
+    )
+
     return Object.freeze({
       actor: this.actorStates.snapshotFor(actorId),
       combat: Object.freeze({
@@ -444,6 +552,8 @@ export default class BetaGameplayRuntime {
       activeDialogue,
       sharedQuests: Object.freeze([...this.#sharedQuests.values()].map(q => Object.freeze({ ...q }))),
       epilogue: this.#epilogue,
+      fastTravel,
+      worldNpcs,
       ...(partyActors ? { partyActors: Object.freeze(partyActors.map(p => Object.freeze({ ...p }))) } : {}),
     })
   }
@@ -1228,11 +1338,27 @@ export default class BetaGameplayRuntime {
           for (const pid of ctx.activePlayerIds) {
             this.#overland.discoverLocation(pid, destinationId)
           }
+          if (raw.triggerEncounter === true) {
+            const loc = ARCANUM_OVERLAND_LOCATIONS.find(l => l.id === destinationId)
+            const terrain = (loc?.terrain === 'road' || loc?.terrain === 'forest' || loc?.terrain === 'mountains' ? loc.terrain : 'plains') as 'road' | 'plains' | 'forest' | 'mountains'
+            const tpl = this.#npcAi.selectRandomEncounter(terrain)
+            this.#activeEncounter = Object.freeze({
+              id: tpl.id,
+              terrain: tpl.terrain,
+              title: tpl.name,
+              enemies: Object.freeze(tpl.enemies.map((e, i) => Object.freeze({
+                id: `${tpl.id}:enemy:${i + 1}`,
+                name: e.name,
+                hp: e.maxHp,
+                maxHp: e.maxHp,
+              }))),
+            })
+          }
           this.#touched = true
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'overland-travel', destinationId, journey, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: { kind: 'overland-travel', destinationId, journey, activeEncounter: this.#activeEncounter, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'music', soundId: `music:${destinationId}` }],
           }
         }
@@ -1368,6 +1494,184 @@ export default class BetaGameplayRuntime {
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'music', soundId: 'music:epilogue' }],
           }
         }
+
+        case 'npc-attack': {
+          const targetNpcId = typeof raw.targetNpcId === 'string' && raw.targetNpcId ? raw.targetNpcId : ''
+          if (!targetNpcId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected targetNpcId' }
+          if (!this.#npcAi.getNpc(targetNpcId) && typeof raw.registerName === 'string' && raw.registerName) {
+            this.#npcAi.registerNpc({
+              npcId: targetNpcId,
+              name: raw.registerName,
+              mapId: ctx.mapId,
+              location: [ctx.location[0] + 1, ctx.location[1]],
+              dayStandpoint: [ctx.location[0] + 1, ctx.location[1]],
+              nightStandpoint: [ctx.location[0] + 1, ctx.location[1]],
+              isShopkeeper: false,
+              openHour: 0,
+              closeHour: 24,
+              sightRangeTiles: 10,
+              hasRangedWeapon: false,
+              fleeHpRatio: 0.15,
+              xpReward: typeof raw.xpReward === 'number' && raw.xpReward > 0 ? Math.trunc(raw.xpReward) : 80,
+              hostile: true,
+              maxHp: typeof raw.maxHp === 'number' && raw.maxHp > 0 ? Math.trunc(raw.maxHp) : 30,
+              loot: [{ itemId: `${targetNpcId}:trophy`, name: `${raw.registerName} Pouch` }],
+            })
+          }
+          const baseDmg = typeof raw.damage === 'number' && Number.isFinite(raw.damage) && raw.damage > 0
+            ? Math.trunc(raw.damage)
+            : Math.max(4, Math.trunc((actor.attributes.strength ?? 8) + (actor.skills.melee?.ranks ?? 0) * 3))
+          const partyPoses = ctx.activePlayerIds.map(pid => {
+            const pos = ctx.activePlayerPositions.get(pid) ?? { mapId: ctx.mapId, location: ctx.location }
+            const rec = this.actorStates.ensureActor(pid)
+            return { actorId: pid, mapId: pos.mapId, location: pos.location, alive: rec.alive }
+          })
+          const hit = this.#npcAi.damageNpc(targetNpcId, baseDmg, partyPoses)
+          if (hit.killedNow) {
+            for (const [pid, xp] of Object.entries(hit.xpAwards)) {
+              this.actorStates.ensureActor(pid).experiencePoints += xp
+            }
+            this.#records.recordKill(ctx.actorId, targetNpcId)
+          }
+          const cal = this.#worldClock.now()
+          const aiActions = this.#npcAi.tickAgenda(cal.hour, partyPoses.map(p => ({ ...p, prowling: this.actorStates.ensureActor(p.actorId).prowling })))
+          for (const act of aiActions) this.#npcActivities.set(act.npcId, act.kind)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'npc-attack', targetNpcId, damage: baseDmg, npcHp: hit.npcHp, killedNow: hit.killedNow, xpAwards: hit.xpAwards, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: hit.killedNow ? 'sfx:npc-death' : 'sfx:melee-hit', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'loot-corpse': {
+          const corpseId = typeof raw.corpseId === 'string' && raw.corpseId ? raw.corpseId : ''
+          if (!corpseId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected corpseId' }
+          const npc = this.#npcAi.getNpc(corpseId)
+          const itemId = typeof raw.itemId === 'string' && raw.itemId ? raw.itemId : (npc?.loot[0]?.itemId ?? '')
+          if (!itemId) return { ok: false, code: 'ITEM_UNAVAILABLE', message: 'No lootable items remain on corpse' }
+          const looted = this.#npcAi.lootCorpse(corpseId, itemId)
+          actor.inventory.push({
+            id: looted.itemId,
+            name: looted.name,
+            category: 'supply',
+            quantity: 1,
+            condition: 100,
+            maxCondition: 100,
+            weight: 2,
+            baseValue: 35,
+            identified: true,
+          })
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'loot-corpse', corpseId, looted, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:loot' }],
+          }
+        }
+
+        case 'fast-travel': {
+          const routeId = typeof raw.routeId === 'string' && raw.routeId ? raw.routeId : ''
+          if (!routeId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected routeId' }
+          const ticket = this.#npcAi.bookFastTravel(routeId, actor.gold)
+          actor.gold = ticket.remainingGold
+          this.#currentOverlandId = ticket.route.toLocationId
+          this.#worldClock.advanceMinutes(ticket.route.travelHours * 60)
+          for (const pid of ctx.activePlayerIds) {
+            this.#overland.discoverLocation(pid, ticket.route.toLocationId)
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'fast-travel', route: ticket.route, remainingGold: ticket.remainingGold, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ambient', soundId: ticket.route.kind === 'train' ? 'ambient:train' : 'ambient:ship' }],
+          }
+        }
+
+        case 'resolve-encounter': {
+          if (!this.#activeEncounter) return { ok: false, code: 'NO_ENCOUNTER', message: 'No Overland random encounter is currently active' }
+          const action = raw.action === 'flee' ? 'flee' : 'fight'
+          const enc = this.#activeEncounter
+          let awardedXp = 0
+          if (action === 'fight') {
+            awardedXp = enc.enemies.length * 60
+            for (const pid of ctx.activePlayerIds) {
+              this.actorStates.ensureActor(pid).experiencePoints += awardedXp
+            }
+          } else {
+            actor.fatiguePoints = Math.max(0, actor.fatiguePoints - 8)
+          }
+          this.#activeEncounter = null
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'resolve-encounter', action, encounterId: enc.id, awardedXp, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: action === 'fight' ? 'sfx:victory' : 'sfx:flee' }],
+          }
+        }
+
+        case 'run-retail-script': {
+          const cal = this.#worldClock.now()
+          this.#retailScriptHost.daySinceStartup = cal.day
+          this.#retailScriptHost.currentHour = cal.hour
+          this.#retailScriptHost.currentMinute = cal.minute
+          this.#retailScriptHost.hoursSinceStartup = (cal.day - 1) * 24 + cal.hour
+          this.#retailScriptHost.gold.set(ctx.actorId, actor.gold)
+          this.#retailScriptHost.xp.set(ctx.actorId, actor.experiencePoints)
+          this.#retailScriptHost.hp.set(ctx.actorId, actor.hitPoints)
+
+          let rowsExecuted = 0
+          let opcodesHandled = 0
+          let sourceEntry = ctx.retailScriptEntry ?? 'inline'
+          if (ctx.retailScriptBytes) {
+            const summary = executeRetailScriptBytecode(this.#retailScriptHost, ctx.retailScriptBytes, sourceEntry)
+            rowsExecuted = summary.rowsExecuted
+            opcodesHandled = summary.opcodesHandled
+          } else if (Array.isArray(raw.opcodes)) {
+            for (const item of raw.opcodes) {
+              if (!item || typeof item !== 'object' || typeof (item as { name?: unknown }).name !== 'string') continue
+              const call: RetailOpcodeCall = {
+                name: (item as { name: string }).name,
+                args: Array.isArray((item as { args?: unknown }).args) ? ((item as { args: (number | string)[] }).args) : [],
+              }
+              rowsExecuted++
+              const res = executeRetailActionOpcode(this.#retailScriptHost, call)
+              if (res.handled) opcodesHandled++
+              if (res.controlFlow !== 'continue') break
+            }
+          } else {
+            return { ok: false, code: 'SCRIPT_UNAVAILABLE', message: 'Provide a mounted retail scriptPath or opcodes array' }
+          }
+
+          const newGold = this.#retailScriptHost.gold.get(ctx.actorId)
+          if (typeof newGold === 'number') actor.gold = Math.max(0, newGold)
+          const newXp = this.#retailScriptHost.xp.get(ctx.actorId)
+          if (typeof newXp === 'number') actor.experiencePoints = Math.max(0, newXp)
+          const newHp = this.#retailScriptHost.hp.get(ctx.actorId)
+          if (typeof newHp === 'number') actor.hitPoints = Math.max(0, Math.min(actor.maxHitPoints, newHp))
+          const audioCues: BetaAudioCueEvent[] = []
+          let epilogue: BetaEpilogueSnapshot | undefined
+          if (this.#retailScriptHost.endedWithSlideSet !== null && !this.#epilogue) {
+            const slides = this.#retailScriptHost.queuedSlides.length > 0
+              ? this.#retailScriptHost.queuedSlides.map((id, i) => Object.freeze({ id: `retail-slide-${id}`, heading: `Epilogue ${i + 1}`, text: `Retail campaign epilogue slide #${id}.` }))
+              : [Object.freeze({ id: 'retail-slide-default', heading: 'Epilogue', text: 'Your journey across Arcanum has concluded.' })]
+            this.#epilogue = Object.freeze({ endingId: `retail-ending-${this.#retailScriptHost.endedWithSlideSet}`, title: 'Campaign Epilogue', slides: Object.freeze(slides) })
+            epilogue = this.#epilogue
+            audioCues.push({ version: AUTHORITY_PROTOCOL_VERSION, category: 'music', soundId: 'music:epilogue' })
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'run-retail-script', sourceEntry, rowsExecuted, opcodesHandled, storyState: this.#retailScriptHost.storyState, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            ...(audioCues.length ? { audioCues } : {}),
+            ...(epilogue ? { epilogue } : {}),
+          }
+        }
       }
     } catch (error) {
       const code = error && typeof error === 'object' && 'code' in error && typeof (error as { code: unknown }).code === 'string'
@@ -1390,6 +1694,8 @@ export default class BetaGameplayRuntime {
       locks: [...this.#locks.values()].map(l => ({ ...l })),
       sharedQuests: [...this.#sharedQuests.values()].map(q => ({ ...q })),
       epilogue: this.#epilogue,
+      npcs: this.#npcAi.listMapNpcs('Inventory workshop').map(n => ({ ...n, location: [n.location[0], n.location[1]] as [number, number], loot: [...n.loot] })),
+      activeEncounter: this.#activeEncounter,
     }
   }
 
@@ -1430,6 +1736,10 @@ export default class BetaGameplayRuntime {
       for (const q of raw.sharedQuests) this.#sharedQuests.set(q.id, { ...q })
     }
     this.#epilogue = raw.epilogue ?? null
+    if (Array.isArray(raw.npcs)) {
+      for (const npc of raw.npcs) this.#npcAi.registerNpc(npc)
+    }
+    this.#activeEncounter = raw.activeEncounter ?? null
     this.#touched = true
   }
 }
