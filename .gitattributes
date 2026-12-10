@@ -1,0 +1,18 @@
+# Preserve exact LF line endings and binary fixture hashes across Linux, macOS, and Windows checkouts.
+* text=auto eol=lf
+
+*.mes -text
+*.dlg -text
+*.scr -text
+*.sec -text
+*.mob -text
+*.pro -text
+*.art -text
+*.dat -text
+*.jmp -text
+*.prp -text
+*.zip binary
+*.png binary
+*.bmp binary
+*.wav binary
+*.mp3 binary
