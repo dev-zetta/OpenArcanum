@@ -35,8 +35,8 @@ RUN npm run build
 RUN npm run package:linux-alpha -- --out /artifacts --appimagetool /opt/appimage-tools/appimagetool \
       --runtime /opt/appimage-tools/runtime-x86_64
 RUN (cd /artifacts && sha256sum --check SHA256SUMS) \
-    && node scripts/with-local-tmp.mts env APPIMAGE_EXTRACT_AND_RUN=1 /artifacts/OpenArcanum-*-alpha-x86_64.AppImage --help \
-    && node scripts/with-local-tmp.mts env APPIMAGE_EXTRACT_AND_RUN=1 /artifacts/OpenArcanum-*-alpha-x86_64.AppImage import --help
+    && node scripts/with-local-tmp.mts env APPIMAGE_EXTRACT_AND_RUN=1 /artifacts/OpenArcanum-*.AppImage --help \
+    && node scripts/with-local-tmp.mts env APPIMAGE_EXTRACT_AND_RUN=1 /artifacts/OpenArcanum-*.AppImage import --help
 
 FROM scratch AS artifacts
 COPY --from=build /artifacts/ /

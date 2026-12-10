@@ -23,15 +23,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:engine
+      - run: npm run build:converter
       - run: npm run build:scripts
       - run: npm run benchmark:coop -- --out local-data/beta-server/coop-4player-benchmark.json
       - run: npm run package:dedicated-server -- --out local-data/beta-server
-      - name: Verify checksum and display-free launcher
-        working-directory: local-data/beta-server
+      - name: Verify checksum, display-free launcher, and live Protocol v52 boot
         run: |
-          sha256sum --check SHA256SUMS
-          tar -xzf openarcanum-server-*.tar.gz
-          ./openarcanum-server-*/openarcanum-server.sh --help
+          (cd local-data/beta-server && sha256sum --check SHA256SUMS && tar -xzf openarcanum-server-*.tar.gz && ./openarcanum-server-*/openarcanum-server.sh --help)
+          DIR=$(ls -d local-data/beta-server/openarcanum-server-*/ | head -n 1)
+          node scripts/smoke-packaged-authority.mts --authority "${DIR}@openarcanum/agate/dist/authority.cjs" --data-path "${DIR}examples/inventory-workshop/data"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: openarcanum-dedicated-server-linux-x86_64
@@ -58,10 +58,10 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run package:desktop -- --out local-data/beta-win64
-      - name: Verify checksum
+      - name: Verify checksum and packaged Windows authority smoke
         shell: pwsh
-        working-directory: local-data/beta-win64
         run: |
+          Push-Location local-data/beta-win64
           $line = (Get-Content SHA256SUMS -TotalCount 1).Trim()
           $parts = $line -split '\s+'
           $expected = $parts[0].ToLowerInvariant()
@@ -69,6 +69,10 @@ jobs:
           $actual = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { throw "SHA256 mismatch: expected $expected got $actual" }
           Write-Host "Verified $file ($actual)"
+          Expand-Archive -Path $file -DestinationPath unpacked -Force
+          Pop-Location
+          $stage = (Get-ChildItem -Directory local-data/beta-win64/unpacked | Select-Object -First 1).FullName
+          node scripts/smoke-packaged-authority.mts --authority "$stage/resources/app/@openarcanum/agate/dist/authority.cjs" --data-path "$stage/resources/app/examples/inventory-workshop/data"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: openarcanum-beta-win32-x64
@@ -94,9 +98,11 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run package:desktop -- --out local-data/beta-macos
-      - name: Verify checksum
-        working-directory: local-data/beta-macos
-        run: shasum -a 256 -c SHA256SUMS
+      - name: Verify checksum and packaged macOS authority smoke
+        run: |
+          (cd local-data/beta-macos && shasum -a 256 -c SHA256SUMS && mkdir -p unpacked && tar -xzf OpenArcanum-*.tar.gz -C unpacked)
+          STAGE=$(ls -d local-data/beta-macos/unpacked/OpenArcanum-* | head -n 1)
+          node scripts/smoke-packaged-authority.mts --authority "${STAGE}/OpenArcanum.app/Contents/Resources/app/@openarcanum/agate/dist/authority.cjs" --data-path "${STAGE}/OpenArcanum.app/Contents/Resources/app/examples/inventory-workshop/data"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: openarcanum-beta-darwin

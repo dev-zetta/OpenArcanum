@@ -49,7 +49,7 @@ await mkdir(outDir, { recursive: true })
 const work = await mkdtemp(path.join(tmpdir(), 'openarcanum-desktop-pkg-'))
 
 try {
-  const bundleName = `OpenArcanum-${project.version}-beta-${process.platform}-${process.arch}`
+  const bundleName = `OpenArcanum-${project.version}-rc.1-${process.platform}-${process.arch}`
   const stage = path.join(work, bundleName)
   await mkdir(stage, { recursive: true })
 
@@ -84,6 +84,10 @@ try {
     'THIRD_PARTY_NOTICES.md',
     '@openarcanum/agate/package.json',
     '@openarcanum/agate/dist',
+    '@openarcanum/original-formats/package.json',
+    '@openarcanum/original-formats/dist',
+    '@openarcanum/asset-converter/package.json',
+    '@openarcanum/asset-converter/dist',
     'examples/inventory-workshop/module.json',
     'examples/inventory-workshop/data',
   ]) {
@@ -122,9 +126,9 @@ try {
   assert.match(archiveSha, /^[a-f0-9]{64}$/)
   await writeFile(path.join(outDir, 'SHA256SUMS'), `${archiveSha}  ${archiveName}\n`)
   await writeFile(path.join(outDir, 'build.json'), json({
-    format: 'openarcanum-desktop-beta',
+    format: 'openarcanum-desktop-rc',
     version: 1,
-    releaseVersion: `${project.version}-beta.2`,
+    releaseVersion: `${project.version}-rc.1`,
     platform: process.platform,
     arch: process.arch,
     electron: project.devDependencies.electron,

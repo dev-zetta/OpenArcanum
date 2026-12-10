@@ -37,13 +37,17 @@ await mkdir(outDir, { recursive: true })
 const work = await mkdtemp(path.join(tmpdir(), 'openarcanum-dedicated-pkg-'))
 
 try {
-  const bundleName = `openarcanum-server-${project.version}-beta-${process.platform}-${process.arch}`
+  const bundleName = `openarcanum-server-${project.version}-rc.1-${process.platform}-${process.arch}`
   const stage = path.join(work, bundleName)
   await mkdir(stage, { recursive: true })
 
   for (const rel of [
     '@openarcanum/agate/dist/authority.cjs',
     '@openarcanum/agate/package.json',
+    '@openarcanum/original-formats/package.json',
+    '@openarcanum/original-formats/dist',
+    '@openarcanum/asset-converter/package.json',
+    '@openarcanum/asset-converter/dist',
     'examples/inventory-workshop/module.json',
     'examples/inventory-workshop/data',
     'LICENSE',
@@ -72,7 +76,7 @@ try {
   await writeFile(path.join(stage, 'server-build.json'), json({
     format: 'openarcanum-dedicated-server',
     version: 1,
-    releaseVersion: `${project.version}-beta.2`,
+    releaseVersion: `${project.version}-rc.1`,
     platform: process.platform,
     arch: process.arch,
     nodeVersion: process.version,
@@ -88,7 +92,7 @@ try {
   await writeFile(path.join(outDir, 'server-build.json'), json({
     format: 'openarcanum-dedicated-server',
     version: 1,
-    releaseVersion: `${project.version}-beta.2`,
+    releaseVersion: `${project.version}-rc.1`,
     archive: archiveName,
     platform: process.platform,
     arch: process.arch,

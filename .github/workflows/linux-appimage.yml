@@ -20,7 +20,7 @@ jobs:
         run: bash packaging/linux/build-appimage.sh local-data/linux-alpha
       - name: Archive the executable and checksums
         working-directory: local-data/linux-alpha
-        run: tar -cf openarcanum-linux-alpha-x86_64.tar OpenArcanum-*-alpha-x86_64.AppImage SHA256SUMS build.json
+        run: tar -cf openarcanum-linux-alpha-x86_64.tar OpenArcanum-*.AppImage SHA256SUMS build.json
       - uses: actions/upload-artifact@v7.0.2
         with:
           path: local-data/linux-alpha/openarcanum-linux-alpha-x86_64.tar

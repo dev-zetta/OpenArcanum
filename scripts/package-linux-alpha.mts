@@ -72,6 +72,8 @@ else {
     await symlink('openarcanum.png', path.join(appDir, '.DirIcon'))
     for (const entry of ['config.json', 'config/project.js', 'dist', 'dist-electron', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
       '@openarcanum/agate/package.json', '@openarcanum/agate/dist', '@openarcanum/agate/dist-types',
+      '@openarcanum/original-formats/package.json', '@openarcanum/original-formats/dist',
+      '@openarcanum/asset-converter/package.json', '@openarcanum/asset-converter/dist',
       'examples/inventory-workshop/module.json', 'examples/inventory-workshop/data']) {
       await copy(path.join(root, entry), path.join(app, entry))
     }
@@ -80,13 +82,13 @@ else {
     await symlink('../../@openarcanum/agate', path.join(app, 'node_modules/@openarcanum/agate'))
     await writeFile(path.join(app, 'package.json'), json({name: 'openarcanum', productName: 'OpenArcanum', version: project.version,
       license: 'GPL-3.0-or-later', main: 'dist-electron/main.cjs'}))
-    const packageInfo = {format: 'openarcanum-linux-alpha', version: 1, electron: project.devDependencies.electron,
+    const packageInfo = {format: 'openarcanum-linux-desktop', version: 1, releaseVersion: `${project.version}-rc.1`, electron: project.devDependencies.electron,
       packageLockSha256: await hash(path.join(root, 'package-lock.json'))}
     await writeFile(path.join(app, 'alpha-package.json'), json(packageInfo))
     await build({absWorkingDir: root, entryPoints: Object.fromEntries(importCommands.map(name => [name, `scripts/${name}.mts`])),
       outdir: path.join(app, 'scripts'), outExtension: {'.js': '.mjs'}, bundle: true, platform: 'node', format: 'esm', target: 'node24',
       external: ['esbuild'], banner: {js: "import {createRequire as createPackageRequire} from 'node:module'; const require=createPackageRequire(import.meta.url);"}})
-    const appImage = `OpenArcanum-${project.version}-alpha-x86_64.AppImage`
+    const appImage = `OpenArcanum-${project.version}-rc.1-linux-x86_64.AppImage`
     const built = path.join(work, appImage), artifact = path.join(output, appImage)
     await run(tool, ['--no-appstream', '--runtime-file', appImageRuntime,
       '--mksquashfs-opt=-processors', '--mksquashfs-opt=2', '--mksquashfs-opt=-mem', '--mksquashfs-opt=256M', appDir, built],
