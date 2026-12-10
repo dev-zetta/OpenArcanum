@@ -14,9 +14,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Preserve exact LF line endings on Windows checkout
-        shell: pwsh
-        run: git config --global core.autocrlf false
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
@@ -94,9 +91,6 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
-      - name: Preserve exact LF line endings on Windows checkout
-        shell: pwsh
-        run: git config --global core.autocrlf false
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
