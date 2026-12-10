@@ -12,9 +12,9 @@ Status on 2026-12-10. `v1.0.0-beta.2` (tag `v1.0.0-beta.2`) delivered the Protoc
 - [x] Subscribe `AuthorityClient`, `ClientEngine`, `game-render`, and `arcanum-hud` to `authority:beta-snapshot`, `authority:audio`, `authority:ending`, `authority:chat`, and `authority:kicked`; support `owner`/`player`/`observer` joins; add the in-app **Join Remote Co-op Server** UI; and render remote co-op party avatars on the PixiJS scene.
 
 ### D2 — Live Retail `.dat` Streaming Runtime & Persisted Native Folder Picker
-- [ ] Add `ember-electron/user-settings.cts` persisting validated `retailDirectory` in `userData/settings.json` with `--retail-dir` / `OPENARCANUM_RETAIL_DIR` precedence.
-- [ ] Mount read-only `RetailDatVirtualFs` / `RetailWorldMaterializer` inside `MainAssetHost`, Electron `asset://` protocol, `LocalServerHost`, and `AuthorityServer` / dedicated server CLI (`--retail-dir`).
-- [ ] Expose narrow, read/validate-only retail folder picker IPC (`selectRetailDirectory`, `getRetailStatus`, `clearRetailDirectory`) on the frozen preload bridge and surface it in the desktop startup launcher.
+- [x] Add `ember-electron/user-settings.cts` persisting validated `retailDirectory` in `userData/settings.json` with `--retail-dir` / `OPENARCANUM_RETAIL_DIR` precedence.
+- [x] Mount read-only `RetailDatVirtualFs` / `RetailWorldMaterializer` inside `MainAssetHost`, Electron `asset://` protocol, `LocalServerHost`, and `AuthorityServer` / dedicated server CLI (`--retail-dir`).
+- [x] Expose narrow, read/validate-only retail folder picker IPC (`selectRetailDirectory`, `getRetailStatus`, `clearRetailDirectory`) on the frozen preload bridge and surface it in the desktop startup launcher.
 
 ### D3 — Live `GeneralNpcAiAndTravelCoordinator`, Live `RetailScriptOpcodeRuntime` & 100.00% `.scr` Coverage
 - [ ] Wire `GeneralNpcAiAndTravelCoordinator` and `RetailScriptOpcodeRuntime` live inside `BetaGameplayRuntime` / `AuthorityServer` (`npc-attack`, `loot-corpse`, `fast-travel`, `resolve-encounter`, `run-retail-script`, tick-driven day/night NPC standpoints & stealth aggro, checkpoint persistence).

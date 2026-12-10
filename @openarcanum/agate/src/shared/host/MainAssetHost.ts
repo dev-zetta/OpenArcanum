@@ -18,6 +18,12 @@ export interface AssetDirectoryListing {
   readonly dirs: readonly string[]
 }
 
+export interface RetailVirtualFsLike {
+  has(virtualPath: string): boolean
+  readBytes(virtualPath: string): Promise<Buffer>
+  list(prefix?: string): readonly { readonly normalizedPath: string }[]
+}
+
 function isContained(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate)
   return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))
@@ -30,11 +36,17 @@ export class MainAssetHost {
   private readonly configuredRoot: string
   private archives: StreamZip[] = []
   private archiveEntries: ArchiveDirectory | null = null
+  private retailFallback: RetailVirtualFsLike | null = null
   private initPromise: Promise<void> | null = null
   private disposed = false
 
-  constructor(dataPath: string) {
+  constructor(dataPath: string, options?: { readonly retailFallback?: RetailVirtualFsLike | null }) {
     this.configuredRoot = path.resolve(dataPath)
+    this.retailFallback = options?.retailFallback ?? null
+  }
+
+  setRetailFallback(fallback: RetailVirtualFsLike | null): void {
+    this.retailFallback = fallback
   }
 
   private realRoot(): string | null {
@@ -182,7 +194,12 @@ export class MainAssetHost {
     if (virtual === null) return false
     if (this.resolveConfinedDiskPath(virtual, 'any') !== null) return true
     await this.initialize()
-    return this.findInArchives(virtual) !== null
+    if (this.findInArchives(virtual) !== null) return true
+    if (this.retailFallback && virtual) {
+      if (this.retailFallback.has(virtual)) return true
+      if (this.retailFallback.list(virtual).length > 0) return true
+    }
+    return false
   }
 
   async readFile(rawInput: unknown): Promise<Uint8Array | null> {
@@ -216,6 +233,15 @@ export class MainAssetHost {
       if (!archive) continue
       const bytes = archive.entryDataSync(found.entry)
       return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    }
+    if (this.retailFallback) {
+      for (const virtual of virtuals) {
+        if (!this.retailFallback.has(virtual)) continue
+        const bytes = await this.retailFallback.readBytes(virtual).catch(() => null)
+        if (!bytes) continue
+        if (bytes.byteLength > MAX_READ_BYTES) throw new Error('Retail archive asset exceeds read bound')
+        return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      }
     }
     return null
   }
@@ -253,6 +279,21 @@ export class MainAssetHost {
         }
       }
     }
+    if (this.retailFallback) {
+      const lowerPrefix = prefix.toLowerCase()
+      for (const item of this.retailFallback.list(virtual)) {
+        const entry = item.normalizedPath
+        const rest = lowerPrefix && entry.startsWith(lowerPrefix) ? entry.slice(lowerPrefix.length) : entry
+        if (!rest) continue
+        const slash = rest.indexOf('/')
+        if (slash === -1) {
+          if (!files.has(rest)) files.set(rest, `${prefix}${rest}`)
+        } else {
+          const dirName = rest.slice(0, slash)
+          if (dirName && !dirs.has(dirName)) dirs.set(dirName, `${prefix}${dirName}`)
+        }
+      }
+    }
     const sortEntries = (map: Map<string, string>) =>
       [...map].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, value]) => value)
     return { files: sortEntries(files), dirs: sortEntries(dirs) }
@@ -265,5 +306,6 @@ export class MainAssetHost {
     }
     this.archives = []
     this.archiveEntries = null
+    this.retailFallback = null
   }
 }

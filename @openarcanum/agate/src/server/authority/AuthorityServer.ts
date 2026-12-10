@@ -302,6 +302,7 @@ import {captureOriginalNpcMotionContentReader, loadOriginalNpcMotionContent, ass
 import {ORIGINAL_SALVE_17190_TARGET,bindAuthorityOriginalTimedSpellComponentServer} from './AuthorityOriginalItemSpellBackend'
 import type AuthorityOriginalItemSpellBackend from './AuthorityOriginalItemSpellBackend'
 import {AUTHORITY_PROTOCOL_VERSION, type BetaRemoteActorPresence} from '../../shared/AuthorityProtocol'
+import { RetailDatVirtualFs } from '@openarcanum/original-formats/maps/RetailDatVirtualFs'
 import {readAuthorityOriginalAttackPlanningOwners,assertAuthorityOriginalSourceAttackSceneryGoalPolicy,peekAuthorityOriginalSourceAttackPose,hasAuthorityOriginalAttackPresentation,prepareAuthorityOriginalProjectileRegistration,prepareAuthorityOriginalProjectileBindings,type AuthorityOriginalProjectileRegistration} from './AuthorityOriginalSpellWorld'
 import {readOriginalNpcBodyPose,type OriginalNpcBodyPose} from '../../shared/render/OriginalNpcBodyPose'
 import {loadOriginalSpellEyeCandyContent, assertOriginalElectricalShieldEmptyEyeCandy, type OriginalSpellEyeCandyContent} from './OriginalSpellEyeCandyContent'
@@ -432,7 +433,7 @@ const CHECKPOINT_ERRORS = {
   CHECKPOINT_IO_ERROR: 'The local checkpoint could not be read or written',
 }
 
-export interface AuthorityOptions { soundDirectory?:string; dataPath: string; mapId?: string; host?: string; port?: number; tickMs?: number; allowPause?: boolean; ownerToken?: string; observerToken?: string; checkpointPath?: string; savesDir?: string; sessionFile?: string; scriptManifestPath?: string; dedicated?: DedicatedHostPolicyInput; initialScriptFlags?: Record<string, Record<number, 0 | 1>>; pcMotion?: {readonly profile: 'selected-source-pc16086-private-walk-v1'}; npcMotion?: {readonly profile: 'selected-source-npc17106-private-walk-run-v1'|'source-critter-motion-v1'}; npcRun?: {readonly profile:'selected-source-lukan-native-run-clock2-v1'|'selected-source-lukan-scripted-run-v1'|'source-critter-scripted-movement-v1'}; npcAgenda?:{readonly profile:'source-critter-recurring-agenda-v1'} }
+export interface AuthorityOptions { soundDirectory?:string; dataPath: string; retailDir?: string; mapId?: string; host?: string; port?: number; tickMs?: number; allowPause?: boolean; ownerToken?: string; observerToken?: string; checkpointPath?: string; savesDir?: string; sessionFile?: string; scriptManifestPath?: string; dedicated?: DedicatedHostPolicyInput; initialScriptFlags?: Record<string, Record<number, 0 | 1>>; pcMotion?: {readonly profile: 'selected-source-pc16086-private-walk-v1'}; npcMotion?: {readonly profile: 'selected-source-npc17106-private-walk-run-v1'|'source-critter-motion-v1'}; npcRun?: {readonly profile:'selected-source-lukan-native-run-clock2-v1'|'selected-source-lukan-scripted-run-v1'|'source-critter-scripted-movement-v1'}; npcAgenda?:{readonly profile:'source-critter-recurring-agenda-v1'} }
 export interface AuthorityOptions { nativeCombat?:Readonly<{profile:'declared-source-native-combat-v1';actorId:string}> }
 export interface AuthorityOptions { nativeCombatAi?:Readonly<{profile:'module-hostile-player-v1';sightRangeTiles:number;thinkGameMs:number;retreatAtHealthPercent?:number}> }
 interface ResolvedOptions extends AuthorityOptions { port: number; tickMs: number; allowPause: boolean }
@@ -961,6 +962,14 @@ export class AuthorityServer {
   declare sessions: MultiplayerSessionRegistry
   declare actorStates: ActorSessionStateStore
   declare betaRuntime: BetaGameplayRuntime
+  retailVfs: RetailDatVirtualFs | null = null
+  retailStreaming: {
+    readonly mounted: boolean
+    readonly archivesMounted: number
+    readonly mapsIndexed: number
+    readonly sectorsIndexed: number
+    readonly indexedResources: number
+  } = Object.freeze({ mounted: false, archivesMounted: 0, mapsIndexed: 0, sectorsIndexed: 0, indexedResources: 0 })
   moduleManifest: ModuleManifest | null = null
   moduleManifestHash: string | null = null
   unifiedRules: UnifiedRulesProfile = resolveUnifiedRulesProfile(null)
@@ -6935,6 +6944,27 @@ export class AuthorityServer {
   async start() {
     if (this.started || this.stopped) throw new Error('Authority server cannot be started twice')
     try {
+      if (this.options.retailDir) {
+        const opened = await RetailDatVirtualFs.open(this.options.retailDir, { maxCacheBytes: 32 * 1024 * 1024 })
+        const mapNames = new Set<string>()
+        let sectorsIndexed = 0
+        for (const item of opened.list('maps')) {
+          const entry = item.normalizedPath
+          const parts = entry.split('/')
+          if (parts.length >= 3 && (entry.endsWith('.sec') || parts[2] === 'map.prp')) {
+            mapNames.add(parts[1]!)
+            if (entry.endsWith('.sec')) sectorsIndexed++
+          }
+        }
+        this.retailVfs = opened
+        this.retailStreaming = Object.freeze({
+          mounted: opened.archiveNames.length > 0 || opened.entryCount > 0,
+          archivesMounted: opened.archiveNames.length,
+          mapsIndexed: mapNames.size,
+          sectorsIndexed,
+          indexedResources: opened.entryCount,
+        })
+      }
       await this.loadWorld()
       this.assertWorldLoading()
       this.httpServer = http.createServer((_request, response) => {
@@ -11875,6 +11905,11 @@ export class AuthorityServer {
       // A stopped load may still be awaiting a bounded local read. Let it
       // reach its cancellation gate before tearing down its staged resources.
       await this.loadingWorld?.catch(() => {})
+      if (this.retailVfs) {
+        const vfs = this.retailVfs
+        this.retailVfs = null
+        await vfs.close().catch(() => {})
+      }
       // Native retire resolves on leaving the OUTERMOST Owner/kernel scope.
       // Await continuation runs after its synchronous prepare/commit driver's
       // fault, rollback and discard have returned. Never close journal/cache

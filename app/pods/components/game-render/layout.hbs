@@ -18,9 +18,21 @@
     {{else if this.dataStatus.alphaWorld}}
       <p>Explore the Shrouded Hills alpha and the Panarii Temple interior using your locally imported game files.</p>
     {{else}}
-      <p>The engine and game interface are under active development. {{#if this.dataStatus.mapId}}The configured map, {{this.dataStatus.mapId}}, can be tested locally.{{else}}Converted maps can be tested locally.{{/if}} A playable campaign is not yet available.</p>
+      <p>Play singleplayer or multiplayer co-op with bundled workshops, or select your retail Arcanum 1.0.7.4 folder below to stream all 81 retail maps directly from original <code>.dat</code> archives without extraction.</p>
     {{/if}}
     <p>{{this.dataStatus.message}}</p>
+    {{#if this.retailStatus}}
+      <section class="arcanum-coop-lobby" data-retail-streaming-panel data-retail-valid={{if this.retailStatus.valid "true" "false"}}>
+        <strong>Retail Arcanum 1.0.7.4 Streaming ({{this.retailStatus.label}})</strong>
+        <p data-retail-message>{{this.retailStatus.message}}</p>
+        <div class="arcanum-row">
+          <button type="button" class="btn btn-secondary" data-action="select-retail-dir" disabled={{this.retailBusy}} {{on "click" this.selectRetailDirectory}}>Select Retail Arcanum Folder</button>
+          {{#if this.retailStatus.configured}}
+            <button type="button" class="btn btn-secondary" data-action="clear-retail-dir" disabled={{this.retailBusy}} {{on "click" this.clearRetailDirectory}}>Use Bundled Workshop</button>
+          {{/if}}
+        </div>
+      </section>
+    {{/if}}
     {{#unless this.dataStatus.ownedModule}}
       <p>Local data directory: <code>{{this.dataStatus.dataPath}}</code></p>
       {{#unless this.dataStatus.alphaWorld}}

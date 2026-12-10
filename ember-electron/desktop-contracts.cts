@@ -73,6 +73,18 @@ export interface DesktopBootstrapPayload {
   readonly smoke: boolean
 }
 
+export interface RetailDirectoryStatus {
+  readonly configured: boolean
+  readonly valid: boolean
+  readonly source: 'cli' | 'env' | 'settings' | 'none'
+  readonly archiveCount: number
+  readonly mapsIndexed: number
+  readonly sectorsIndexed: number
+  readonly indexedResources: number
+  readonly label: string
+  readonly message: string
+}
+
 export interface DesktopRendererRuntimeInfo {
   readonly pid: number | null
 }
@@ -81,6 +93,9 @@ export interface DesktopBridge {
   readonly config: ProjectConfig
   readonly compatibilityMode: false
   readonly getDataStatus: () => DataStatus
+  readonly getRetailStatus?: () => Promise<RetailDirectoryStatus>
+  readonly selectRetailDirectory?: () => Promise<RetailDirectoryStatus>
+  readonly clearRetailDirectory?: () => Promise<RetailDirectoryStatus>
   readonly getRendererRuntime: () => Promise<DesktopRendererRuntimeInfo>
   readonly assets: DesktopAssetBridge
   readonly clientScripts: DesktopClientScriptBridge

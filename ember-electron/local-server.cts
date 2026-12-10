@@ -194,6 +194,7 @@ export interface LocalServerOptions {
   dataPath: string
   mapId: string
   checkpointPath?: string
+  retailDir?: string
   scriptManifestPath?: string
   initialScriptFlags?: InitialScriptFlags
   pcMotion?: SourcePcMotionPolicy
@@ -353,6 +354,7 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
   declare readonly npcAgenda: SourceNpcAgendaPolicies['npcAgenda'] | undefined
   declare readonly nativeCombat: SourceNativeCombatPolicies['nativeCombat'] | undefined
   declare readonly nativeCombatAi: SourceNativeCombatPolicies['nativeCombatAi'] | undefined
+  declare private _retailDir: string | undefined
   declare private readonly _fork: typeof forkProcess
   declare private readonly _startupTimeout: number
   declare private readonly _stopTimeout: number
@@ -362,7 +364,7 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
   declare private _lifecycle: LocalServerLifecycle | null
   declare private _secrets: string[]
 
-  constructor({ entryPath, dataPath, mapId, checkpointPath, scriptManifestPath, initialScriptFlags, pcMotion, npcMotion, npcRun, npcAgenda, nativeCombat, nativeCombatAi, fork = forkProcess, startupTimeoutMs, stopTimeoutMs, killTimeoutMs }: LocalServerOptions) {
+  constructor({ entryPath, dataPath, mapId, checkpointPath, retailDir, scriptManifestPath, initialScriptFlags, pcMotion, npcMotion, npcRun, npcAgenda, nativeCombat, nativeCombatAi, fork = forkProcess, startupTimeoutMs, stopTimeoutMs, killTimeoutMs }: LocalServerOptions) {
     super()
     if (typeof entryPath !== 'string' || !entryPath) throw new Error('A local server entry path is required')
     if (typeof dataPath !== 'string' || !dataPath) throw new Error('A local server data path is required')
@@ -374,6 +376,7 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       throw new Error('A configured checkpoint path must be a nonempty string')
     }
     this.checkpointPath = checkpointPath === undefined ? undefined : path.resolve(checkpointPath)
+    this._retailDir = typeof retailDir === 'string' && retailDir.trim() ? path.resolve(retailDir.trim()) : undefined
     if (scriptManifestPath !== undefined && (typeof scriptManifestPath !== 'string' || !scriptManifestPath)) {
       throw new Error('A configured script manifest path must be a nonempty string')
     }
@@ -398,6 +401,10 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
     this._diagnostics = ''
     this._lifecycle = null
     this._secrets = []
+  }
+
+  setRetailDir(dir?: string): void {
+    this._retailDir = typeof dir === 'string' && dir.trim() ? path.resolve(dir.trim()) : undefined
   }
 
   get diagnostics() {
@@ -563,6 +570,7 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
         ...(this.npcAgenda ? {npcMotion: this.npcMotion, npcRun: this.npcRun, npcAgenda: this.npcAgenda} : {}),
         ...(this.nativeCombat ? {nativeCombat: this.nativeCombat} : {}),
         ...(this.nativeCombatAi ? {nativeCombatAi: this.nativeCombatAi} : {}),
+        ...(this._retailDir ? { retailDir: this._retailDir } : {}),
         ...(this.checkpointPath ? { checkpointPath: this.checkpointPath } : {}), ownerToken, observerToken } }, error => {
         if (error && run.state === 'starting') this._failStartup(run, this._error(`Unable to configure local server: ${errorMessage(error)}`))
       })

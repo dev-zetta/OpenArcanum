@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { Socket } from 'socket.io-client'
-const assert = require('node:assert/strict') as typeof import('node:assert/strict')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const fs = require('node:fs') as typeof import('node:fs')
+const os = require('node:os') as typeof import('node:os')
 const { before, test } = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
@@ -60,7 +62,6 @@ test('Phase D1: Protocol v52 AuthorityClient + Server live beta-snapshot push, p
     observerToken,
     dedicated: {
       bindHost: '127.0.0.1',
-      port: 0,
       maxPlayers: 4,
       serverName: 'RC1 D1 Live Event Test',
       allowObservers: true,
@@ -81,7 +82,7 @@ test('Phase D1: Protocol v52 AuthorityClient + Server live beta-snapshot push, p
       onError: () => {},
       onBetaSnapshot: e => ownerPushes.push(e),
       onChat: e => ownerChats.push(e),
-      socketFactory: io,
+      socketFactory: io as never,
     },
   )
   const guestClient = new AuthorityClientCtor(
@@ -92,7 +93,7 @@ test('Phase D1: Protocol v52 AuthorityClient + Server live beta-snapshot push, p
       onBetaSnapshot: e => guestPushes.push(e),
       onAudioCue: c => guestAudio.push(c),
       onEnding: e => guestEndings.push(e),
-      socketFactory: io,
+      socketFactory: io as never,
     },
   )
   const observerClient = new AuthorityClientCtor(
@@ -100,7 +101,7 @@ test('Phase D1: Protocol v52 AuthorityClient + Server live beta-snapshot push, p
     {
       onSnapshot: () => {},
       onError: () => {},
-      socketFactory: io,
+      socketFactory: io as never,
     },
   )
 
@@ -115,7 +116,7 @@ test('Phase D1: Protocol v52 AuthorityClient + Server live beta-snapshot push, p
     await new Promise(resolve => setTimeout(resolve, 60))
 
     // Owner spots traps -> per-recipient beta-snapshot push reveals traps to owner ONLY, never leaks to guest
-    const spotReply = await ownerClient.command(ownerJoin.actorId, 'spot-traps') as unknown as {
+    const spotReply = await ownerClient.command(ownerJoin.actorId, 'spot-traps', {}) as unknown as {
       ok: boolean
       result: { snapshot: { visibleTraps: unknown[]; partyActors: { actorId: string; displayName: string }[] } }
     }
@@ -148,12 +149,44 @@ test('Phase D1: Protocol v52 AuthorityClient + Server live beta-snapshot push, p
     assert.ok(guestEndings.length >= 1, 'Guest AuthorityClient should receive authority:ending')
     assert.ok(guestAudio.some(c => (c as { soundId?: string }).soundId === 'music:epilogue'), 'Guest AuthorityClient should receive authority:audio')
 
-    const guestSocket: Socket | undefined = guestClient.socket
+    const guestSocket: Socket | undefined = guestClient.socket as unknown as Socket | undefined
     assert.ok(guestSocket)
   } finally {
     ownerClient.close()
     guestClient.close()
     observerClient.close()
     await server.stop()
+  }
+})
+
+test('Phase D2: AuthorityServer mounts read-only retailDir on startup and closes cleanly on stop', async () => {
+  const retailDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openarcanum-d2-retail-'))
+  try {
+    fs.mkdirSync(path.join(retailDir, 'data', 'maps', 'arcanum1-024-fixed'), { recursive: true })
+    fs.mkdirSync(path.join(retailDir, 'data', 'scr'), { recursive: true })
+    fs.writeFileSync(path.join(retailDir, 'data', 'maps', 'arcanum1-024-fixed', 'map.prp'), Buffer.alloc(16))
+    fs.writeFileSync(path.join(retailDir, 'data', 'maps', 'arcanum1-024-fixed', '100.sec'), Buffer.alloc(16))
+    fs.writeFileSync(path.join(retailDir, 'data', 'scr', '00001.scr'), Buffer.alloc(16))
+
+    const server = createAuthorityServer({
+      dataPath: workshopData,
+      retailDir,
+      mapId: MAP_ID,
+      host: '127.0.0.1',
+      port: 0,
+    })
+    try {
+      await server.start()
+      assert.equal(server.retailStreaming.mounted, true)
+      assert.equal(server.retailStreaming.mapsIndexed, 1)
+      assert.equal(server.retailStreaming.sectorsIndexed, 1)
+      assert.ok(server.retailStreaming.indexedResources >= 3)
+      assert.ok(server.retailVfs?.has('scr/00001.scr'))
+    } finally {
+      await server.stop()
+    }
+    assert.equal(server.retailVfs, null, 'retailVfs must be closed and cleared on server.stop()')
+  } finally {
+    fs.rmSync(retailDir, { recursive: true, force: true })
   }
 })

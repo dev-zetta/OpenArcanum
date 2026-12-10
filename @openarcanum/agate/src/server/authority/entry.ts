@@ -43,7 +43,7 @@ function reportCaptureError(error: unknown) {
 
 function authorityOptions(value: unknown): AuthorityOptions {
   if (!record(value) || typeof value.dataPath !== 'string') throw new Error('A converted dataPath is required')
-  for (const key of ['mapId', 'host', 'ownerToken', 'observerToken', 'checkpointPath', 'savesDir', 'sessionFile', 'scriptManifestPath']) {
+  for (const key of ['mapId', 'host', 'ownerToken', 'observerToken', 'checkpointPath', 'savesDir', 'sessionFile', 'scriptManifestPath', 'retailDir']) {
     if (value[key] !== undefined && typeof value[key] !== 'string') throw new Error(`${key} must be a string`)
   }
   for (const key of ['port', 'tickMs']) {
@@ -121,7 +121,7 @@ if (process.send) {
 async function main() {
   try {
     const { values } = parseArgs({ options: {
-      'data-path': { type: 'string' }, 'map-id': { type: 'string' },
+      'data-path': { type: 'string' }, 'retail-dir': { type: 'string' }, 'map-id': { type: 'string' },
       host: { type: 'string' }, port: { type: 'string' }, config: { type: 'string' },
       'session-file': { type: 'string' }, help: { type: 'boolean' },
       'checkpoint-path': { type: 'string' }, 'saves-dir': { type: 'string' },
@@ -135,7 +135,7 @@ async function main() {
       'profile-output': {type:'string'}, 'profile-delay': {type:'string'}, 'profile-duration': {type:'string'},
     } })
     if (values.help) {
-      console.info('Usage: node authority.cjs --data-path PATH [--map-id NAME] [--host 127.0.0.1] [--port 0] [--max-players 1..16] [--server-name NAME] [--password-file PATH] [--manifest-hash SHA256] [--saves-dir DIR] [--save-on-shutdown] [--no-pause] [--no-observers] [--pvp] [--friendly-fire] [--session-file PRIVATE_PATH] [--checkpoint-path PATH] [--config JSON_PATH] [--source-pc-walk] [--source-native-combat SOURCE_ACTOR_ID] [--source-native-ai] [--profile-output DIRECTORY [--profile-delay SECONDS] [--profile-duration SECONDS]]')
+      console.info('Usage: node authority.cjs --data-path PATH [--retail-dir ARCANUM_DIR] [--map-id NAME] [--host 127.0.0.1] [--port 0] [--max-players 1..16] [--server-name NAME] [--password-file PATH] [--manifest-hash SHA256] [--saves-dir DIR] [--save-on-shutdown] [--no-pause] [--no-observers] [--pvp] [--friendly-fire] [--session-file PRIVATE_PATH] [--checkpoint-path PATH] [--config JSON_PATH] [--source-pc-walk] [--source-native-combat SOURCE_ACTOR_ID] [--source-native-ai] [--profile-output DIRECTORY [--profile-delay SECONDS] [--profile-duration SECONDS]]')
     } else {
       const input: unknown = values.config ? JSON.parse(await fs.readFile(values.config, 'utf8')) : {}
       if (!record(input)) throw new Error('Authority config must be an object')
@@ -165,7 +165,9 @@ async function main() {
       if (directory !== undefined && !directory.trim() || directory === undefined && (delay !== undefined || duration !== undefined) ||
           delay === '' || duration === '' || !Number.isFinite(delayMs) || delayMs < 0 || delayMs > 3_600_000 ||
           !Number.isFinite(durationMs) || durationMs <= 0 || durationMs > 30_000) throw Error('Invalid timed profiler options')
+      const retailDir = values['retail-dir'] || process.env.OPENARCANUM_RETAIL_DIR || (typeof config.retailDir === 'string' ? config.retailDir : undefined)
       await start({ ...config, dataPath: values['data-path'] || config.dataPath,
+        ...(retailDir ? { retailDir } : {}),
         ...(values.host !== undefined ? { host: values.host } : {}),
         ...(values['saves-dir'] !== undefined ? { savesDir: values['saves-dir'] } : {}),
         ...(values['no-pause'] ? { allowPause: false } : {}),

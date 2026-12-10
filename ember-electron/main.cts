@@ -6,13 +6,14 @@ import { getHeapStatistics } from 'node:v8'
 import { createHash } from 'node:crypto'
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { readProfileRequest } from '@openarcanum/agate/microprofiler'
-import { ClientScriptHost, evaluateDataStatus, MainAssetHost } from '@openarcanum/agate/host-services'
+import { ClientScriptHost, evaluateDataStatus, MainAssetHost, RetailDatVirtualFs } from '@openarcanum/agate/host-services'
 import { HostMicroProfiler, isProfileExport, saveDesktopProfile } from './microprofiler.cjs'
 import { resolveProtocolFile, type ProtocolFileOptions } from './protocol-files.cjs'
+import { countMapsInRetailList, mimeTypeForVirtualPath, readUserSettings, resolveRetailDirectory, writeUserSettings, type RetailDirectorySource } from './user-settings.cjs'
 import { LocalServerHost, validateInitialScriptFlags, validateSourceNpcAgendaPolicies, sourceNativeCombatOptions } from './local-server.cjs'
 import { LocalSessionController } from './local-session.cjs'
 import {prepareSchematicSmokeFixture,prepareSoggSmokeFixture,allowSchematicSmokeMediaRequest,type SchematicSmokeFixture,type SoggSmokeFixture} from './source-schematics-options.cjs'
-import { errorMessage, errorStack, type ProjectConfig } from './desktop-contracts.cjs'
+import { errorMessage, errorStack, type ProjectConfig, type RetailDirectoryStatus } from './desktop-contracts.cjs'
 
 interface ErrorEntry { kind: string; message: string; stack?: string }
 interface FailedRequest { url: string; status?: number; message: string }
@@ -220,6 +221,105 @@ const assetHost = new MainAssetHost(config.dataPath)
 const clientScriptHost = new ClientScriptHost({ scriptManifestPath: config.scriptManifestPath, moduleId: config.moduleId })
 const hostMicroProfiler = new HostMicroProfiler()
 let profileExportActive = false
+let retailVfs: RetailDatVirtualFs | null = null
+let retailStatus: RetailDirectoryStatus = Object.freeze({
+  configured: false,
+  valid: false,
+  source: 'none',
+  archiveCount: 0,
+  mapsIndexed: 0,
+  sectorsIndexed: 0,
+  indexedResources: 0,
+  label: 'Bundled workshop mode',
+  message: 'Select your retail Arcanum 1.0.7.4 folder to stream all 81 retail maps without extraction.',
+})
+
+function settingsFilePath(): string {
+  return path.join(app.getPath('userData'), 'settings.json')
+}
+
+async function unmountRetailVfs(): Promise<void> {
+  assetHost.setRetailFallback(null)
+  localServer.setRetailDir(undefined)
+  const prev = retailVfs
+  retailVfs = null
+  if (prev) await prev.close().catch(() => {})
+}
+
+async function mountRetailDirectory(directory: string | undefined, source: RetailDirectorySource): Promise<RetailDirectoryStatus> {
+  await unmountRetailVfs()
+  if (!directory) {
+    retailStatus = Object.freeze({
+      configured: false,
+      valid: false,
+      source: 'none',
+      archiveCount: 0,
+      mapsIndexed: 0,
+      sectorsIndexed: 0,
+      indexedResources: 0,
+      label: 'Bundled workshop mode',
+      message: 'Select your retail Arcanum 1.0.7.4 folder to stream all 81 retail maps without extraction.',
+    })
+    return retailStatus
+  }
+  try {
+    const opened = await RetailDatVirtualFs.open(directory, { maxCacheBytes: 32 * 1024 * 1024 })
+    const archiveCount = opened.archiveNames.length
+    const indexedResources = opened.entryCount
+    const { mapsIndexed, sectorsIndexed } = countMapsInRetailList(opened.list('maps').map(e => e.normalizedPath))
+    if (archiveCount === 0 && indexedResources === 0) {
+      await opened.close().catch(() => {})
+      retailStatus = Object.freeze({
+        configured: true,
+        valid: false,
+        source,
+        archiveCount: 0,
+        mapsIndexed: 0,
+        sectorsIndexed: 0,
+        indexedResources: 0,
+        label: path.basename(directory) || 'Selected folder',
+        message: 'No Arcanum 1.0.7.4 .dat archives (arcanum1.dat, modules/Arcanum.dat) were found in the selected folder.',
+      })
+      return retailStatus
+    }
+    retailVfs = opened
+    assetHost.setRetailFallback(opened)
+    localServer.setRetailDir(directory)
+    retailStatus = Object.freeze({
+      configured: true,
+      valid: true,
+      source,
+      archiveCount,
+      mapsIndexed,
+      sectorsIndexed,
+      indexedResources,
+      label: path.basename(directory) || 'Arcanum',
+      message: `Streaming ${archiveCount} retail archive${archiveCount === 1 ? '' : 's'} · ${mapsIndexed} maps (${indexedResources.toLocaleString()} resources) read-only.`,
+    })
+    return retailStatus
+  } catch (error) {
+    retailStatus = Object.freeze({
+      configured: true,
+      valid: false,
+      source,
+      archiveCount: 0,
+      mapsIndexed: 0,
+      sectorsIndexed: 0,
+      indexedResources: 0,
+      label: path.basename(directory) || 'Selected folder',
+      message: `Could not mount retail folder: ${errorMessage(error)}`,
+    })
+    return retailStatus
+  }
+}
+
+async function initializeRetailStreaming(): Promise<void> {
+  const settings = automated ? {} : readUserSettings(settingsFilePath())
+  const resolved = resolveRetailDirectory({ argv: process.argv, env: process.env, settings })
+  if (resolved.directory) {
+    await mountRetailDirectory(resolved.directory, resolved.source)
+  }
+}
 
 app.setName('OpenArcanum')
 if (automated) {
@@ -287,6 +387,7 @@ async function finishSmoke(renderer: RendererReport | null = null, reason: strin
     await localSessions.invalidate({ closed: true })
     clientScriptHost.dispose()
     assetHost.dispose()
+    await unmountRetailVfs()
     if (checkpointFixture) fs.rmSync(checkpointFixture, { recursive: true, force: true })
   } catch (error) { recordError('local-server-cleanup', error) }
   if (uiTest && renderer && (!renderer.qunit || renderer.qunit.total === 0)) reason = 'QUnit completed without any assertions'
@@ -355,6 +456,22 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
   try {
     const file = resolveProtocolFile(settings.root, request.url, settings)
     if (!file) {
+      if (settings.scheme === 'asset' && retailVfs) {
+        const parsed = new URL(request.url)
+        const virtualPath = `${decodeURIComponent(parsed.hostname)}/${decodeURIComponent(parsed.pathname).replace(/^\/+/, '')}`.replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '')
+        if (virtualPath && !virtualPath.includes('..') && !virtualPath.includes('\\') && retailVfs.has(virtualPath)) {
+          const bytes = await retailVfs.readBytes(virtualPath).catch(() => null)
+          if (bytes) {
+            const headers = new Headers({
+              'Content-Type': mimeTypeForVirtualPath(virtualPath),
+              'Content-Length': String(bytes.byteLength),
+              'Access-Control-Allow-Origin': 'serve://app',
+              'Cross-Origin-Resource-Policy': 'cross-origin',
+            })
+            return recorded(new Response(request.method === 'HEAD' ? null : new Uint8Array(bytes), { status: 200, headers }))
+          }
+        }
+      }
       if (automated) failedRequests.push({ url: request.url, status: 404, message: 'Local resource not found' })
       return recorded(new Response('Local resource not found', { status: 404 }))
     }
@@ -468,6 +585,30 @@ ipcMain.on('openarcanum:desktop-bootstrap', event => {
 ipcMain.on('openarcanum:data-status', event => {
   authorizeLocalServer(event)
   event.returnValue = evaluateDataStatus(config, fs, path)
+})
+ipcMain.handle('openarcanum:retail-status', event => {
+  authorizeLocalServer(event)
+  return retailStatus
+})
+ipcMain.handle('openarcanum:retail-select-dir', async event => {
+  authorizeLocalServer(event)
+  if (!mainWindow || mainWindow.isDestroyed()) return retailStatus
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select Retail Arcanum 1.0.7.4 Installation Folder',
+    properties: ['openDirectory'],
+  })
+  if (result.canceled || !result.filePaths[0]) return retailStatus
+  const selected = result.filePaths[0]
+  const status = await mountRetailDirectory(selected, 'settings')
+  if (status.valid && !automated) {
+    writeUserSettings(settingsFilePath(), { retailDirectory: selected })
+  }
+  return status
+})
+ipcMain.handle('openarcanum:retail-clear-dir', async event => {
+  authorizeLocalServer(event)
+  if (!automated) writeUserSettings(settingsFilePath(), {})
+  return await mountRetailDirectory(undefined, 'none')
 })
 ipcMain.handle('openarcanum:renderer-runtime', event => {
   authorizeLocalServer(event)
@@ -649,7 +790,7 @@ ipcMain.on('openarcanum:ui-tests-done', (event, renderer: RendererReport) => {
   smokeSettleTimer = setTimeout(() => finishSmoke(renderer), 400)
 })
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!fs.existsSync(path.join(uiRoot, uiTest ? 'tests/index.html' : 'index.html'))) {
     throw new Error('Built Ember UI is missing. Run npm run build before launching Electron.')
   }
@@ -675,6 +816,7 @@ app.whenReady().then(() => {
       callback({ video: frame })
     } else callback({})
   })
+  await initializeRetailStreaming()
   createWindow()
 }).catch(error => {
   recordError('startup', error)
@@ -690,9 +832,10 @@ app.on('before-quit', event => {
   event.preventDefault()
   if (quitting) return
   quitting = true
-  localSessions.invalidate({ closed: true }).then(() => {
+  localSessions.invalidate({ closed: true }).then(async () => {
     clientScriptHost.dispose()
     assetHost.dispose()
+    await unmountRetailVfs()
     quitReady = true
     app.quit()
   }, error => {

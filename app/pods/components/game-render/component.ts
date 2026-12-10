@@ -16,7 +16,7 @@ import template from './layout.hbs'
 import type Owner from '@ember/owner'
 import type { DataStatus, GameClient, GameEngine, ClientEvents, DoorTarget, ContainerTarget, ItemRow,
   DisplayTarget, InteractionState, CheckpointState, PauseState, MovementModeState, InventoryState, GroundState,
-  ConversationState, MerchantState, JournalState, TownmapState, ExamineState, CharacterState, CompanionState, CompanionOrder, EquipmentSlot, CombatState, TravelState, ResourcesSnapshot, LocalAuthoritySession, RemoteAuthoritySession } from '../../../types/runtime'
+  ConversationState, MerchantState, JournalState, TownmapState, ExamineState, CharacterState, CompanionState, CompanionOrder, EquipmentSlot, CombatState, TravelState, ResourcesSnapshot, LocalAuthoritySession, RemoteAuthoritySession, RetailDirectoryStatus } from '../../../types/runtime'
 
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const EQUIPMENT_LABELS: Record<EquipmentSlot, string> = { helmet: 'Helmet', ring1: 'Ring 1', ring2: 'Ring 2', medallion: 'Medallion',
@@ -558,6 +558,43 @@ class GameRender extends Component {
   constructor(owner?: Owner) {
     super(owner)
     this.dataStatus = getDataStatus()
+    void this.refreshRetailStatus()
+  }
+
+  retailStatus: RetailDirectoryStatus | null = null
+  retailBusy = false
+
+  async refreshRetailStatus() {
+    const desktop = getDesktopBridge()
+    if (!desktop?.getRetailStatus) return
+    try {
+      const status = await desktop.getRetailStatus()
+      if (!this.isDestroying && !this.isDestroyed) this.set('retailStatus', status)
+    } catch { /* ignore in unit stubs */ }
+  }
+
+  @action async selectRetailDirectory() {
+    const desktop = getDesktopBridge()
+    if (!desktop?.selectRetailDirectory || this.retailBusy) return
+    this.set('retailBusy', true)
+    try {
+      const status = await desktop.selectRetailDirectory()
+      if (!this.isDestroying && !this.isDestroyed) this.set('retailStatus', status)
+    } finally {
+      if (!this.isDestroying && !this.isDestroyed) this.set('retailBusy', false)
+    }
+  }
+
+  @action async clearRetailDirectory() {
+    const desktop = getDesktopBridge()
+    if (!desktop?.clearRetailDirectory || this.retailBusy) return
+    this.set('retailBusy', true)
+    try {
+      const status = await desktop.clearRetailDirectory()
+      if (!this.isDestroying && !this.isDestroyed) this.set('retailStatus', status)
+    } finally {
+      if (!this.isDestroying && !this.isDestroyed) this.set('retailBusy', false)
+    }
   }
 
   getElement() { return this.element }
