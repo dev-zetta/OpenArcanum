@@ -3,13 +3,48 @@ import type Entity from '../shared/entity/Entity'
 import type { AssetDescriptor } from '../shared/assets/AssetLoader'
 import type { SpritesheetData } from './isometric/GeometryTypes'
 interface DebugGui { destroy(): void; addFolder(name: string): DebugGui; add(object: object, key: string): unknown }
-interface GuiWidget { hide(): void; show(): void; children?: Map<string, GuiWidget>; get(key: 'widget.id'): string; get(key: 'widget.visible'): boolean; bringToBack(): void; bringToFront(): void; createChild(options: { id: string; type: string; position: number[]; value: string; options: object }): unknown; getChild(id: string): GuiWidget | undefined; update(entity: Entity): void }
+interface GuiWidget {
+  hide(): void
+  show(): void
+  getId?(): string
+  isHidden?(): boolean
+  widget?: { id?: string | null; name?: string | null; visible?: boolean | null }
+  children?: Map<string, GuiWidget>
+  get(key: 'widget.id'): string
+  get(key: 'widget.visible'): boolean
+  bringToBack(): void
+  bringToFront(): void
+  createChild(options: { id: string; type: string; position: number[]; value: string; options: object }): unknown
+  getChild(id: string): GuiWidget | undefined
+  update(entity: Entity): void
+}
 interface GuiFrame { left: number; top: number; width: number; height: number }
 /* global AGate */
 
 import Utils from '../shared/misc/Utils'
-import Sprite from './GuiSprite'
+import Sprite, { type GuiSpriteFrame } from './GuiSprite'
 
+export interface GuiItemIconMeta {
+  readonly index: number
+  readonly source: string
+  readonly url: string
+  readonly assetUrl: string
+  readonly width: number
+  readonly height: number
+}
+
+export interface GuiPortraitMeta {
+  readonly id: string
+  readonly url: string
+  readonly assetUrl: string
+  readonly width: number
+  readonly height: number
+  readonly big: boolean
+}
+
+function normalizeGuiKey(raw: string): string {
+  return raw.replace(/[-_\s]/g, '').toLowerCase()
+}
 
 let DatConfig = {
   Entity: {
@@ -21,6 +56,10 @@ class Manager {
   private scriptHiddenWidgets = new WeakMap<GuiWidget, boolean>()
   declare gameEngine: GameEngine
   declare sprites: Map<string, Sprite>
+  private normalizedSprites = new Map<string, Sprite>()
+  private inventoryItemIcons = new Map<number, GuiItemIconMeta>()
+  private schematicIcons = new Map<number, GuiItemIconMeta>()
+  private portraits = new Map<string, GuiPortraitMeta>()
   declare widgets: Map<string, GuiWidget>
   declare currentWindow: GuiWidget | undefined
   declare rootWidget: GuiWidget | undefined
@@ -43,38 +82,77 @@ class Manager {
    * @returns {Promise<void>}
    */
   async loadAssets() {
-    //await this.generateAssets()
+    const assetPath = AGate.getAppPath('gui')
+    const assetLoader = this.gameEngine.assetLoader
 
-    let assetPath = AGate.getAppPath(`gui`)
-    let assetLoader = this.gameEngine.assetLoader
+    const guiMeta = await assetLoader.loadJsonFile(`${assetPath}/gui-images.json`) as Record<string, unknown>
 
-    let guiMeta = await assetLoader.loadJsonFile(`${assetPath}/gui-images.json`) as Record<string, unknown[]>
-
-    for (let key in guiMeta) {
-      let imageMeta = guiMeta[key]
-
-      let sprite = new Sprite(key, imageMeta)
+    for (const [key, entry] of Object.entries(guiMeta)) {
+      let sprite: Sprite
+      if (Array.isArray(entry)) {
+        sprite = new Sprite(key, entry as GuiSpriteFrame[])
+      } else if (entry && typeof entry === 'object' && 'url' in entry && typeof (entry as { url: unknown }).url === 'string') {
+        const typed = entry as { url: string; frames?: GuiSpriteFrame[] }
+        const fullUrl = typed.url.includes('://') ? typed.url : AGate.getAppUrl(typed.url)
+        sprite = new Sprite(key, typed.frames ?? [], fullUrl)
+      } else {
+        continue
+      }
       this.sprites.set(key, sprite)
+      this.normalizedSprites.set(normalizeGuiKey(key), sprite)
     }
 
+    try {
+      const iconsPath = `${assetPath}/item-icons.json`
+      const iconCatalog = await assetLoader.loadJsonFile(iconsPath) as {
+        inventory?: Record<string, { index: number; source: string; url: string; width: number; height: number }>
+        schematics?: Record<string, { index: number; source: string; url: string; width: number; height: number }>
+      }
+      if (iconCatalog?.inventory) {
+        for (const item of Object.values(iconCatalog.inventory)) {
+          if (item && typeof item.index === 'number' && typeof item.url === 'string') {
+            this.inventoryItemIcons.set(item.index, {
+              ...item,
+              assetUrl: item.url.includes('://') ? item.url : AGate.getAppUrl(item.url),
+            })
+          }
+        }
+      }
+      if (iconCatalog?.schematics) {
+        for (const item of Object.values(iconCatalog.schematics)) {
+          if (item && typeof item.index === 'number' && typeof item.url === 'string') {
+            this.schematicIcons.set(item.index, {
+              ...item,
+              assetUrl: item.url.includes('://') ? item.url : AGate.getAppUrl(item.url),
+            })
+          }
+        }
+      }
+    } catch {
+      // Optional item-icons catalog
+    }
 
-    /*let assetLoader = this.engine.assetLoader;
-    let guiPath = AGate.getDataPath('Interface');
-
-    let files = await assetLoader.findFiles(guiPath, '.json');
-
-    for (let i = 0; i < files.length; i++) {
-      let jsonFile = files[i];
-
-      let dotPos = jsonFile.lastIndexOf(".");
-      let slashPos = jsonFile.lastIndexOf("/");
-      let key = jsonFile.substring(slashPos + 1, dotPos);
-
-      let json = await assetLoader.loadJsonFile(jsonFile);
-      let sprite = new Sprite(key, json);
-
-      this.sprites[key] = sprite;
-    }*/
+    try {
+      const portraitsPath = `${assetPath}/portraits.json`
+      const rawPortraits = await assetLoader.loadJsonFile(portraitsPath) as Record<
+        string,
+        { id: string; url: string; width: number; height: number; big: boolean }
+      >
+      if (rawPortraits && typeof rawPortraits === 'object') {
+        for (const p of Object.values(rawPortraits)) {
+          if (p && typeof p.id === 'string' && typeof p.url === 'string') {
+            const meta: GuiPortraitMeta = {
+              ...p,
+              assetUrl: p.url.includes('://') ? p.url : AGate.getAppUrl(p.url),
+            }
+            this.portraits.set(p.id.toLowerCase(), meta)
+            this.portraits.set(normalizeGuiKey(p.id), meta)
+          }
+        }
+      }
+    } catch {
+      // Optional portraits catalog
+    }
   }
 
   /**
@@ -160,16 +238,44 @@ class Manager {
    * @param key
    * @returns {*}
    */
-  getSprite(key: string) {
-    //key = AGate.Utils.kebabCase(key);
-    let sprite = this.sprites.get(key)
-    if (sprite) {
+  getSprite(key: string): Sprite | undefined {
+    if (!key) return undefined
+    const exact = this.sprites.get(key)
+    if (exact) return exact
+    if (key.includes('://')) {
+      const sprite = Sprite.fromUrl(key)
+      this.sprites.set(key, sprite)
       return sprite
     }
+    const normalized = this.normalizedSprites.get(normalizeGuiKey(key))
+    if (normalized) {
+      this.sprites.set(key, normalized)
+      return normalized
+    }
+    return undefined
+  }
 
-    sprite = Sprite.fromUrl(key + `.gif`)
-    this.sprites.set(key, sprite)
-    return sprite
+  getItemIcon(index: number): GuiItemIconMeta | undefined {
+    return this.inventoryItemIcons.get(index)
+  }
+
+  getSchematicIcon(index: number): GuiItemIconMeta | undefined {
+    return this.schematicIcons.get(index)
+  }
+
+  getPortrait(id: string): GuiPortraitMeta | undefined {
+    if (!id) return undefined
+    return this.portraits.get(id.toLowerCase()) ?? this.portraits.get(normalizeGuiKey(id))
+  }
+
+  listPortraits(): readonly GuiPortraitMeta[] {
+    const unique = new Map<string, GuiPortraitMeta>()
+    for (const p of this.portraits.values()) unique.set(p.id, p)
+    return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id))
+  }
+
+  listSprites(): readonly string[] {
+    return [...this.normalizedSprites.keys()].sort()
   }
 
   /**
@@ -185,8 +291,10 @@ class Manager {
    * @param widget
    */
   addWidget(widget: GuiWidget) {
-    console.debug(`Adding widget ${widget.get(`widget.id`)}`)
-    this.widgets.set(widget.get(`widget.id`), widget)
+    const id = (typeof widget.getId === 'function' ? widget.getId() : '') || widget.widget?.name || widget.widget?.id || widget.get('widget.id')
+    if (!id) return
+    console.debug(`Adding widget ${id}`)
+    this.widgets.set(id, widget)
   }
 
   /**
@@ -196,25 +304,28 @@ class Manager {
    * @returns {null}
    */
   findWidget(id: string, children: Map<string, GuiWidget> | null = null): GuiWidget | null {
-    if (!children) {
-      children = this.widgets
-    }
+    if (!id) return null
+    const map = children ?? this.widgets
 
-    /*if (id == 'plugSlots')
-      console.error('found', children)*/
+    const exact = map.get(id)
+    if (exact) return exact
 
-    let widget = children.get(id)
-    if (widget) {
-      return widget
-    }
-
-    for (let [key, value] of children) {
-      if (!value.children) continue
-
-      let widget = this.findWidget(id, value.children)
-      if (widget) {
-        return widget
+    if (id.includes('.')) {
+      const parts = id.split('.')
+      let current: GuiWidget | null | undefined = map.get(parts[0]!)
+      if (!current) current = this.findWidget(parts[0]!, map)
+      for (let i = 1; current && i < parts.length; i++) {
+        const part = parts[i]!
+        current = current.children?.get(part) ?? (current.children ? this.findWidget(part, current.children) : null)
       }
+      if (current) return current
+    }
+
+    for (const [, value] of map) {
+      if (value.widget?.id === id || value.widget?.name === id) return value
+      if (!value.children) continue
+      const nested = this.findWidget(id, value.children)
+      if (nested) return nested
     }
 
     return null
@@ -278,28 +389,10 @@ class Manager {
    * @param key
    * @param index
    */
-  setMouseSprite(key: string, index = 0) {
-    /*let sprite = this.getSprite(key: string)
-
-    if (!sprite) {
-      return
-    }
-
-    let frame = sprite.getFrame(index)
-
-    let element = this.getMouseElement()
-
-    if (this.prevMouseClass) {
-      element.removeClass()
-    }
-
-    element.classList.add(sprite.className)
-
-    this.getRootWidget()
-      .getElement()
-      .css(`cursor`, element.css(`background-image`) + `, auto`)
-
-    this.prevMouseClass = sprite.className*/
+  setMouseSprite(key: string, _index = 0) {
+    const sprite = this.getSprite(key)
+    if (!sprite || !sprite.url || typeof document === 'undefined') return
+    document.body.style.cursor = `url("${sprite.url}") 0 0, auto`
   }
 
 
@@ -356,8 +449,9 @@ class Manager {
 
   addEntityBubble(entity: Entity) {
     let dialogWin = this.findWidget('dialogWin')
+    if (!dialogWin || !entity.visual) return
 
-    let { classes } = entity.visual!
+    let { classes } = entity.visual
     if (!classes) {
       return
     }
@@ -370,7 +464,7 @@ class Manager {
     let position = sprite.getGlobalPosition()
 
 
-    let model = dialogWin!.createChild({
+    dialogWin.createChild({
       id: entity.id,
       type: `dialog-bubble`,
       position: [position.x, position.y],

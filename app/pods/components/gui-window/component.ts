@@ -149,26 +149,36 @@ class GuiWindow extends GuiWidget {
     this.toggle()
   }
 
+  willDestroyElement(): this {
+    if (this.jsPanel) {
+      const panel = this.jsPanel
+      this.jsPanel = undefined
+      try { panel.close() } catch { panel.remove() }
+    }
+    return super.willDestroyElement()
+  }
+
   /**
    *
    * @param visible
-   * @param fade
    */
   setVisibility(visible: boolean) {
-    let display
+    const display = visible ? 'flex' : 'none'
     if (visible) {
-      display = `flex`
-      this.emitOwnEvent(`shown`)
+      this.bringToFront()
+      this.emitOwnEvent('shown')
     } else {
-      display = `none`
-      this.emitOwnEvent(`hidden`)
+      this.emitOwnEvent('hidden')
     }
 
     if (this.jsPanel) {
       this.jsPanel.style.display = display
+      this.getElement().css({ display: 'block' })
+    } else {
+      this.getElement().css({ display: visible ? 'block' : 'none' })
     }
 
-    this.set(`widget.visible`, visible)
+    this.set('widget.visible', visible)
   }
 }
 

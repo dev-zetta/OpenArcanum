@@ -132,13 +132,16 @@ export function resolveHotkeyAction(
   if (key === 'F8') return { kind: 'quickload' }
   if (key === 'Escape') return { kind: 'close-window' }
   switch (key.toLowerCase()) {
+    case 'i': return { kind: 'toggle-window', windowId: 'inventory' }
     case 'c': return { kind: 'toggle-window', windowId: 'character' }
     case 's': return { kind: 'toggle-window', windowId: 'spells' }
     case 't': return { kind: 'toggle-window', windowId: 'schematics' }
-    case 'w': return { kind: 'toggle-window', windowId: 'overland' }
+    case 'w':
+    case 'm': return { kind: 'toggle-window', windowId: 'overland' }
     case 'r': return { kind: 'toggle-window', windowId: 'rest' }
     case 'l': return { kind: 'toggle-window', windowId: 'records' }
     case 'p': return { kind: 'toggle-window', windowId: 'party' }
+    case 'o': return { kind: 'toggle-window', windowId: 'saves' }
     default: return null
   }
 }

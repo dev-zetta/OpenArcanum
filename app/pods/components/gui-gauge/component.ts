@@ -35,8 +35,43 @@ class GuiGauge extends GuiWidget {
     const placeholder = this.getOption('placeholder')
     if (placeholder) this.getWidget(placeholder)?.setValue(reading ? reading.points : '—')
   }
+  private applyGaugePosition(input: number): void {
+    const min = this.getMin(), max = this.getMax()
+    const span = max - min
+    const safeInput = Number.isFinite(input) ? input : 0
+    const value = Math.min(max, Math.max(min, safeInput))
+    const ratio = span > 0 ? (value - min) / span : 0
+    if (this.getOption('scrollStrip') || this.widget.id === 'topWin.timeGauge') {
+      const frameWidth = this.sprite && this.sprite.getFrameCount() > 0 ? this.sprite.getFrame(0).width : 384
+      const spriteWidth = frameWidth > 32 ? frameWidth : 384
+      const size = this.getSize()
+      const viewportWidth = typeof size?.width === 'number' ? size.width : 128
+      const travel = Math.max(0, spriteWidth - viewportWidth)
+      const offsetX = -Math.round(travel * ratio)
+      this.setStyle({ 'background-position': `${offsetX}px 0px`, 'background-repeat': 'no-repeat' })
+      if (this.element instanceof HTMLElement) {
+        this.element.style.backgroundPosition = `${offsetX}px 0px`
+        this.element.style.backgroundRepeat = 'no-repeat'
+      }
+      return
+    }
+    const percent = ratio * 100
+    const style: WidgetStyle = {}
+    if (this.sprite) {
+      const frame = this.sprite.getFrame()
+      if (this.getOrientation() === 'horizontal') style['background-position-x'] = `-${frame.width - frame.width / 100 * percent}px`
+      else if (this.getOrientation() === 'vertical') style['background-position-y'] = `${frame.height - frame.height / 100 * percent}px`
+      style['background-repeat'] = 'no-repeat'
+    }
+    this.setStyle(style)
+  }
+  didReceiveAttrs(): void {
+    super.didReceiveAttrs()
+    if (this.element) this.applyGaugePosition(this.value)
+  }
   didInsertElement(): this {
     super.didInsertElement()
+    this.applyGaugePosition(this.value)
     if (this.resourceKind) {
       const client = this.resourceClient = this.getClient()
       client.events.on('Player:ResourcesUpdated', this.onResourcesUpdated)
@@ -54,25 +89,23 @@ class GuiGauge extends GuiWidget {
   getMax(): number { return this.getOption('max') ?? 100 }
   getOrientation() { return this.getOption('orientation') }
   getValue(): number { return this.value }
-  setValue(value: unknown): void { this.set('value', Number(value)) }
-  @computed('widget', 'sprite') get value(): number { return Number(this.widget.value) || 0 }
+  setValue(value: unknown): void {
+    const num = Number(value)
+    const safe = Number.isFinite(num) ? num : 0
+    this.applyGaugePosition(safe)
+    this.set('value', safe)
+  }
+  @computed('widget', 'widget.value', 'sprite') get value(): number { return Number(this.widget.value) || 0 }
   set value(input: number) {
     const min = this.getMin(), max = this.getMax()
-    const value = Math.min(max, Math.max(min, input))
-    const percent = (max - min) * ((value - min) / 100)
-    const style: WidgetStyle = {}
-    if (this.sprite) {
-      const frame = this.sprite.getFrame()
-      if (this.getOrientation() === 'horizontal') style['background-position-x'] = `-${frame.width - frame.width / 100 * percent}px`
-      else if (this.getOrientation() === 'vertical') style['background-position-y'] = `${frame.height - frame.height / 100 * percent}px`
-      style['background-repeat'] = 'no-repeat'
-    }
-    this.setStyle(style)
+    const safeInput = Number.isFinite(input) ? input : 0
+    const value = Math.min(max, Math.max(min, safeInput))
+    this.applyGaugePosition(value)
     const placeholder = this.getOption('placeholder')
     if (placeholder && !this.resourceKind) this.getWidget(placeholder)?.setValue(value)
     this.widget.set('value', value)
   }
-  click(): boolean { if (!this.resourceKind) this.setValue(Math.floor(Math.random() * this.getMax()) + this.getMin()); return false }
+  click(): boolean { return false }
 }
 setComponentTemplate(template, GuiGauge)
 export default GuiGauge

@@ -1,59 +1,54 @@
-import type { WidgetDefinition, WidgetInstance, TabbedWidget, BookWidget, DisciplineWidget, CollegeWidget, SchemaWidget, Discipline } from '../../WidgetTypes.cjs'
+import type { WidgetDefinition, WidgetInstance } from '../../WidgetTypes.cjs'
+
 const definition = {
-  //parent: 'middleWin',
   type: `window`,
   sprite: `Inventor`,
-  position: `right-center`,
+  position: `center`,
+  style: { marginLeft: `calc(50% - 42px)`, marginRight: `auto` },
   visible: false,
   options: {
-    toolbar: true,
     title: `Backpack Inventory`
-  },
-
-  listeners: {
-    'topWin:created': function (this: WidgetInstance) {
-      this.callComponent(`plugSlots`, `createSlots`)
-      this.callComponent(`hotSlots`, `createSlots`)
-    }
   },
 
   components: {
     sortBtn: {
       type: `button`,
-      sprite: `LilGrnBut`,
-      position: [405, 198]
+      sprite: `InvenLilButt`,
+      position: [405, 197],
+      options: { tooltip: `Auto-Sort Inventory` },
+      events: {
+        click(this: WidgetInstance) {
+          this.emitEvent(`oa:ui:inventorySort`)
+        }
+      }
     },
     takeBtn: {
       type: `button`,
       sprite: `UseBoxOFF`,
-      position: [346, 300]
+      position: [345, 290],
+      options: {
+        tooltip: `Use Item`,
+        hoverSprite: `UseBoxON`,
+        activeSprite: `UseBoxON`
+      },
+      events: {
+        click(this: WidgetInstance) {
+          this.emitEvent(`oa:ui:inventoryUse`)
+        }
+      }
     },
     dropBtn: {
       type: `button`,
       sprite: `DropOFF`,
-      position: [346, 350]
-    },
-    inventory: {
-      type: `inventory`,
-      position: [10, 8],
-      size: [315, 377],
-      style: { zIndex: 2 },
+      position: [345, 344],
       options: {
-        slotSize: 31,
-        connectWith: [`hotSlots`, `plugSlots`]
-      },
-      listeners: {
-        'sortBtn:click': function (this: WidgetInstance) {
-          // get current dragged item
-        },
-        'dropBtn:click': function (this: WidgetInstance) {}
+        tooltip: `Drop Item`,
+        hoverSprite: `DropON`,
+        activeSprite: `DropON`
       },
       events: {
-        created(this: WidgetInstance) {
-
-          // Inventory contents will come from game state.
-          // The legacy extracted-item demonstration is not distributed.
-
+        click(this: WidgetInstance) {
+          this.emitEvent(`oa:ui:inventoryDrop`)
         }
       }
     }

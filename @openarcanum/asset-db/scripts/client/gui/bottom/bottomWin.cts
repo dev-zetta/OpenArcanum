@@ -1,30 +1,25 @@
-import type { WidgetDefinition, WidgetInstance, TabbedWidget, BookWidget, DisciplineWidget, CollegeWidget, SchemaWidget, Discipline } from '../../../WidgetTypes.cjs'
+import type { WidgetDefinition, WidgetInstance } from '../../../WidgetTypes.cjs'
+
 const definition = {
   type: `window`,
   sprite: `IntBotom`,
   position: `center-bottom`,
   visible: true,
-  style: { borderRadius: `10px 10px 0px 0px`},
-
-  listeners: {
-    ':switchDialog': function (this: TabbedWidget, id: string) {
-
-      if (this.currentTab) {
-        this.currentTab.hide()
-        this.currentTab.bringToBack()
-      }
-
-      //this.send(`playAudio`, `aaa`)
-
-      let tab = this.getChild(id)
-      tab.show()
-      tab.bringToFront()
-
-      this.currentTab = tab
-    }
-  },
+  style: { borderRadius: `0px` },
 
   components: {
+    collapseTabBtn: {
+      type: `button`,
+      position: [0, -13],
+      sprite: `FollowerArrowDwn`,
+      options: { tooltip: `Collapse / Expand Interface (F10)` },
+      events: {
+        click(this: WidgetInstance) {
+          this.emitEvent(`oa:ui:toggleHudCollapse`)
+        }
+      }
+    },
+
     healthBarBg: {
       type: `image`,
       position: [13.5, 31],
@@ -37,17 +32,13 @@ const definition = {
       position: [15, 24],
       size: [28, 96],
       sprite: `REDVIAL`,
-
       value: 100,
-
       options: {
         placeholder: `healthPoints`,
         orientation: `vertical`,
-
         max: 100,
         min: 0
       },
-
       animation: {
         duration: 1000,
         repeat: -1
@@ -55,132 +46,104 @@ const definition = {
     },
     healthPoints: {
       type: `text`,
-      position: [15, 133],
-      size: [28, 19],
-      value: 100,
+      position: [14, 134],
+      size: [30, 18],
+      value: `100`,
+      options: {
+        bitmapFont: `cloister18font`,
+        zeroPad: 3,
+        bitmapAlign: `center`
+      },
       style: {
         textAlign: `center`,
-        fontSize: `14px`,
-        lineHeight: `17px`
+        fontSize: `13px`,
+        lineHeight: `18px`,
+        color: `#ffffff`,
+        zIndex: 12,
+        overflow: `visible`
       }
     },
     goldIcon: {
       type: `icon`,
-      position: [61, 68],
-      size: [22, 22]
+      position: [56, 68],
+      size: [37, 24],
+      sprite: `AmmoIconGold`
     },
     goldNumber: {
       type: `text`,
-      position: [95, 70]
+      position: [99, 70],
+      size: [54, 18],
+      value: `000000`,
+      options: {
+        bitmapFont: `cloister18font`,
+        zeroPad: 6,
+        bitmapAlign: `center`
+      },
+      style: { textAlign: `center`, fontSize: `13px`, color: `#ffffff`, zIndex: 12, overflow: `visible` }
     },
     combatBtn: {
       type: `button`,
       position: [86, 16],
-      sprite: `CombatButton`
+      sprite: `CombatButton`,
+      options: { tooltip: `Toggle Combat Mode (Space)` },
+      events: {
+        click(this: WidgetInstance) {
+          this.emitEvent(`oa:ui:cycleCombatMode`)
+        }
+      }
     },
 
     lastSlot1: {
-      type: `inventory-slot`,
-      position: [68, 107],
-      size: [31, 31]
+      type: `button`,
+      position: [69, 107],
+      size: [32, 32],
+      sprite: `SKLConceal`,
+      options: { tooltip: `Prowl` },
+      events: {
+        click(this: WidgetInstance) {
+          this.emitEvent(`oa:ui:useActiveSkill`, `prowl`)
+        }
+      }
     },
     lastSlot2: {
-      type: `inventory-slot`,
-      position: [113, 107],
-      size: [31, 31]
+      type: `button`,
+      position: [114, 107],
+      size: [32, 32],
+      sprite: `SKLPickPocket`,
+      options: { tooltip: `Pick Pocket` },
+      events: {
+        click(this: WidgetInstance) {
+          this.emitEvent(`oa:ui:useActiveSkill`, `pickpocket`)
+        }
+      }
     },
     spellBtn2: {
       type: `button`,
       position: [161, 2],
       size: [35, 36],
-      sprite: `MagickWeaponButt`,
-      style: { backgroundSize: `cover`, backgroundBlendMode: `screen` }
+      style: { background: `transparent`, border: `none`, boxShadow: `none` },
+      options: { tooltip: `Options & Pause Menu (Esc)` },
+      events: {
+        click(this: WidgetInstance) {
+          this.emitEvent(`oa:ui:toggleWindow`, `pause`)
+        }
+      }
     },
 
     hotSlots: {
-      type: `inventory`,
+      type: `group`,
       position: [197, 4],
-      size: [406, 31],
-      style: {},
-      options: {
-        type: 'slots',
-        slotSize: 1,
-        connectWith: [`inventory`]
-      },
-      listeners: {
-        'sortBtn:click': function (this: WidgetInstance) {
-          // get current dragged item
-        },
-        'dropBtn:click': function (this: WidgetInstance) {}
-      },
-      methods: {
-        createSlots(this: WidgetInstance) {
-          let size = [31, 31]
-
-          this.addSlots({
-            hotSlot0: {
-              position: [0, 0],
-              size
-              //"sprite": "HKSlt0"
-            },
-            hotSlot1: {
-              position: [39, 0],
-              size
-              //"sprite": "HKSlt1"
-            },
-            hotSlot2: {
-              position: [77, 0],
-              size
-              //"sprite": "HKSlt2"
-            },
-            hotSlot3: {
-              position: [117, 0],
-              size
-              //"sprite": "HKSlt3"
-            },
-            hotSlot4: {
-              position: [155, 0],
-              size
-              //"sprite": "HKSlt4"
-            },
-
-            hotSlot5: {
-              position: [219, 0],
-              size
-              //"sprite": "HKSlt5"
-            },
-            hotSlot6: {
-              position: [257, 0],
-              size
-              //"sprite": "HKSlt6"
-            },
-            hotSlot7: {
-              position: [297, 0],
-              size
-              //"sprite": "HKSlt7"
-            },
-            hotSlot8: {
-              position: [335, 0],
-              size
-              //"sprite": "HKSlt8"
-            },
-            hotSlot9: {
-              position: [375, 0],
-              size
-              //"sprite": "HKSlt9"
-            }
-          })
-        }
-      }
+      size: [408, 32]
     },
 
     skillsBtn: {
       type: `button`,
       position: [693, 15],
       sprite: `SkillsButton`,
+      options: { tooltip: `Skills` },
       events: {
         click(this: WidgetInstance) {
-          this.emitEvent(`bottomWin:switchDialog`, `skillsPanel`)
+          this.emitEvent(`oa:ui:switchBottomDrum`, `skillsPanel`)
         }
       }
     },
@@ -188,9 +151,10 @@ const definition = {
       type: `button`,
       position: [649, 53],
       sprite: `SpellsButton`,
+      options: { tooltip: `Spells` },
       events: {
         click(this: WidgetInstance) {
-          this.emitEvent(`bottomWin:switchDialog`, `spellsPanel`)
+          this.emitEvent(`oa:ui:switchBottomDrum`, `spellsPanel`)
         }
       }
     },
@@ -198,9 +162,10 @@ const definition = {
       type: `button`,
       position: [693, 98],
       sprite: `SchematicsButton`,
+      options: { tooltip: `Schematics (S / T)` },
       events: {
         click(this: WidgetInstance) {
-          this.emitEvent(`bottomWin:switchDialog`, `schematicsPanel`)
+          this.emitEvent(`oa:ui:toggleWindow`, `schematics`)
         }
       }
     },
@@ -217,17 +182,13 @@ const definition = {
       position: [755, 24],
       size: [28, 96],
       sprite: `BLUVIAL`,
-
       value: 100,
-
       options: {
         placeholder: `fatiguePoints`,
         orientation: `vertical`,
-
         max: 100,
         min: 0
       },
-
       animation: {
         duration: 1000,
         repeat: -1
@@ -235,20 +196,34 @@ const definition = {
     },
     fatiguePoints: {
       type: `text`,
-      position: [754, 133],
-      size: [28, 19],
-      value: 100,
+      position: [754, 134],
+      size: [30, 18],
+      value: `100`,
+      options: {
+        bitmapFont: `cloister18font`,
+        zeroPad: 3,
+        bitmapAlign: `center`
+      },
       style: {
         textAlign: `center`,
-        fontSize: `14px`,
-        lineHeight: `17px`
+        fontSize: `13px`,
+        lineHeight: `18px`,
+        color: `#ffffff`,
+        zIndex: 12,
+        overflow: `visible`
       }
     },
 
     xpGauge: {
       type: `gauge`,
       position: [216, 47],
-      sprite: `XPGaugeMag`
+      sprite: `XPGaugeMag`,
+      value: 0,
+      options: {
+        orientation: `horizontal`,
+        min: 0,
+        max: 100
+      }
     },
 
     xpPipes: {
@@ -256,16 +231,14 @@ const definition = {
       position: [211, 37],
       events: {
         created(this: WidgetInstance) {
-          let items = [0, 38, 76, 116, 154, 192, 230, 268, 306, 344]
-
+          const items = [0, 38, 76, 116, 154, 192, 230, 268, 306, 344]
           for (let i = 0; i < items.length; i++) {
-            let item = items[i]
-
-            let model = this.createChild({
+            this.createChild({
               id: `xp${i}`,
               type: `icon`,
-              position: [item, 0],
-              sprite: `XPPip${i + 1}`
+              position: [items[i], 0],
+              sprite: `XPPip${i + 1}`,
+              visible: false
             })
           }
         }
@@ -274,25 +247,33 @@ const definition = {
 
     apBar: {
       type: `group`,
-      position: [226, -30],
+      visible: false,
+      position: [222, -30],
       sprite: `APBar`,
+      components: {
+        endTurnBtn: {
+          type: `button`,
+          position: [314, 7],
+          sprite: `EndTurnBut`,
+          options: { tooltip: `End Turn (Enter)` },
+          events: {
+            click(this: WidgetInstance) {
+              this.emitEvent(`oa:ui:endTurn`)
+            }
+          }
+        }
+      },
       events: {
         created(this: WidgetInstance) {
           let x = 22
-
           for (let i = 0; i < 20; i++) {
-            let model = this.createChild({
+            this.createChild({
               id: `ap${i}`,
               type: `icon`,
               position: [x, 10],
               sprite: `APGreen`
             })
-
-            if (i % 5 === 4) {
-              x += 19
-            } else {
-              x += 13
-            }
+            x += i % 5 === 4 ? 19 : 13
           }
         }
       }

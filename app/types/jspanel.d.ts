@@ -4,12 +4,15 @@ declare module 'jspanel4' {
     status: string
     minimize(): void
     normalize(): void
+    close(): void
+    front(): void
   }
   export interface PanelOptions {
-    headerLogo?: string; headerTitle?: string; headerControls?: { maximize: string }
+    theme?: string
+    headerLogo?: string; headerTitle?: string; headerControls?: { maximize?: string; smallify?: string }
     position?: string | { left: string | number; top: string | number } | null
     contentSize?: { width: string | number; height: string | number } | null
-    content: Element; dragit?: { snap: boolean }; resizeit?: boolean; contentOverflow?: string
+    content: Element; dragit?: { snap: boolean }; resizeit?: boolean | { minWidth?: number; minHeight?: number }; contentOverflow?: string
     callback?(panel: Panel): void; onbeforeclose?(): boolean
   }
   export const jsPanel: { create(options: PanelOptions): Panel }

@@ -1,25 +1,21 @@
-import type { WidgetDefinition, WidgetInstance, TabbedWidget, BookWidget, DisciplineWidget, CollegeWidget, SchemaWidget, Discipline } from '../../WidgetTypes.cjs'
+import type { WidgetDefinition } from '../../WidgetTypes.cjs'
+
 const definition = {
   type: `window`,
   sprite: `PDoll`,
-  position: `left-center`,
+  position: `center`,
+  style: { marginLeft: `calc(50% - 400px)`, marginRight: `auto` },
   visible: false,
   options: {
-    toolbar: true,
-    title: `Character Inventory`
-  },
-
-  listeners: {
-    'inventoryWin:toggle': function (this: WidgetInstance) {
-      this.toggle()
-    }
+    title: `Character Paperdoll`
   },
 
   components: {
     lens2: {
       type: `image`,
       position: [11, 9],
-      sprite: `CharPCC`
+      sprite: `lnspapr`,
+      style: { pointerEvents: `none` }
     },
     attackIcon: {
       type: `icon`,
@@ -34,54 +30,55 @@ const definition = {
 
     gauntletSlot: {
       type: `inventory-slot`,
+      visible: false,
       position: [55, 107],
       sprite: `CVRGauntlet`
     },
-
     helmetSlot: {
       type: `inventory-slot`,
+      visible: false,
       position: [152, 107],
       sprite: `CVRHelmet`
     },
-
     rintSlot: {
       type: `inventory-slot`,
+      visible: false,
       position: [247, 107],
       sprite: `CVRRing1`
     },
-
     ringSlot2: {
       type: `inventory-slot`,
+      visible: false,
       position: [279, 107],
       sprite: `CVRRing2`
     },
-
     medalionSlot: {
       type: `inventory-slot`,
+      visible: false,
       position: [247, 139],
       sprite: `CVRMedalion`
     },
-
     weaponSlot: {
       type: `inventory-slot`,
+      visible: false,
       position: [23, 170],
       sprite: `CVRWeapon`
     },
-
     armorSlot: {
       type: `inventory-slot`,
+      visible: false,
       position: [119, 171],
       sprite: `CVRArmor`
     },
-
     shieldSlot: {
       type: `inventory-slot`,
+      visible: false,
       position: [247, 171],
       sprite: `CVRShield`
     },
-
     bootSlot: {
       type: `inventory-slot`,
+      visible: false,
       position: [150, 331],
       sprite: `CVRBoot`
     }

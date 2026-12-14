@@ -122,7 +122,11 @@ class GuiWidget extends Component {
   getManager() { return this.getClient().guiManager }
   getDatabase(): unknown { return this.getEngine().database }
   getId(): string { return this.widget?.name || this.widget?.id || '' }
-  isHidden(): boolean { return !this.widget.visible }
+  isHidden(): boolean {
+    if (typeof this.widget?.visible === 'boolean') return !this.widget.visible
+    if (this.element instanceof HTMLElement) return this.element.style.display === 'none'
+    return false
+  }
   setVisibility(visible: boolean): void {
     this.getElement().css({ display: visible ? 'block' : 'none' })
     if (visible) this.bringToFront()
@@ -266,7 +270,7 @@ class GuiWidget extends Component {
   }
   didRender(): void {
     const target = this.element, options = this.widget.animation, sprite = this.sprite
-    if (!target || !options) { this.cancelBackgroundAnimation(); return }
+    if (!target || !options || !sprite || sprite.getFrameCount() <= 1) { this.cancelBackgroundAnimation(); return }
     const current = this.backgroundAnimation
     if (current?.target === target && current.sprite === sprite && current.options === options &&
       current.duration === options.duration && current.repeat === options.repeat) return
@@ -275,20 +279,23 @@ class GuiWidget extends Component {
       animation: this.startAnimation('background', options)}
   }
   willDestroyElement(): this { this.cancelBackgroundAnimation(); return this }
-  drag(_event: DragEvent): boolean { console.error('drag'); return false }
-  dragStart(_event: DragEvent): boolean { console.error('dragStart'); return false }
-  dragOver(): boolean { console.error('dragOver'); return false }
-  drop(_event: DragEvent): void { console.error('drop') }
-  mouseDown(_event?: MouseEvent): boolean { console.log('mouseDown'); return false }
-  mouseUp(): boolean { console.log('mouseUp'); return false }
+  drag(_event: DragEvent): boolean { return false }
+  dragStart(_event: DragEvent): boolean { return false }
+  dragOver(): boolean { return false }
+  drop(_event: DragEvent): void {}
+  mouseDown(_event?: MouseEvent): boolean { return false }
+  mouseUp(): boolean { return false }
   click(_event?: MouseEvent): boolean | undefined { this.emitOwnEvent('click'); return false }
   setValue(value: unknown): void { this.widget.set('value', value) }
-  async fetchAudio(_id: string): Promise<string> { return 'https://soundbible.com/mp3/Tyrannosaurus%20Rex%20Roar-SoundBible.com-807702404.mp3' }
+  async fetchAudio(id: string): Promise<string> { return getAGate()?.getAppUrl(`sound/${id}.wav`) ?? '' }
   @action required(event: Event): void {
     const target = event.target
     if (target instanceof HTMLInputElement && !target.value) this.set('errors', [...this.errors, { message: `${target.name} is required` }])
   }
-  @action async playAudio(id: string): Promise<void> { await new Audio(await this.fetchAudio(id)).play() }
+  @action async playAudio(id: string): Promise<void> {
+    const src = await this.fetchAudio(id)
+    if (src) await new Audio(src).play().catch(() => {})
+  }
 }
 setComponentTemplate(template, GuiWidget)
 export default GuiWidget

@@ -15,14 +15,25 @@ class GuiNumberSpinner extends GuiWidget {
     return [x, y]
   }
 
+  setValue(value: unknown): void {
+    super.setValue(value)
+    const text = this.get('text')
+    if (text) text.set('value', value)
+  }
+
   /**
    *
    * @param amount
    */
   adjustValue(amount: number) {
-    let text = this.get(`text`)
-    let value = (Number(text.value) || 0) + amount
-    text.set(`value`, value)
+    const statId = this.getOption('statId')
+    if (statId) {
+      this.emitEvent('oa:ui:statAdjust', statId, amount)
+      return
+    }
+    const text = this.get('text')
+    const value = (Number(text?.value) || 0) + amount
+    text?.set('value', value)
   }
 
   /**
@@ -31,12 +42,13 @@ class GuiNumberSpinner extends GuiWidget {
   didReceiveAttrs() {
     super.didReceiveAttrs()
 
-    let options = this.getOptions()
-    let self = this
+    const options = this.getOptions()
+    const isHtFt = options?.variant === 'htft'
+    const self = this
     this.createModelsForChildren({
       left: {
         type: `button`,
-        sprite: `CharMinus`,
+        sprite: isHtFt ? `CharHTFTMinus` : `CharMinus`,
         position: this.getAdvancedPosition(0, 0),
         options: {},
         events: {
@@ -48,7 +60,7 @@ class GuiNumberSpinner extends GuiWidget {
 
       text: {
         type: `text`,
-        position: this.getAdvancedPosition(23, -2),
+        position: this.getAdvancedPosition(isHtFt ? 24 : 23, -2),
         size: [30, 21],
         value: options ? options.value || 0 : 0,
         style: {
@@ -59,7 +71,7 @@ class GuiNumberSpinner extends GuiWidget {
 
       right: {
         type: `button`,
-        sprite: `CharPlus`,
+        sprite: isHtFt ? `CharHTFTPlus` : `CharPlus`,
         position: this.getAdvancedPosition(54, 0),
         events: {
           click(_event) {

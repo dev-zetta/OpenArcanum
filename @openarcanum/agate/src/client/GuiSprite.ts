@@ -1,126 +1,106 @@
-interface GuiElement { css(properties: Record<string, string>): unknown; addClass(name: string): unknown; removeClass(name: string): unknown }
+interface GuiElement {
+  css(properties: Record<string, string>): unknown
+  addClass(name: string): unknown
+  removeClass(name: string): unknown
+}
 import Utils from '../shared/misc/Utils'
+
+export interface GuiSpriteFrame {
+  readonly left: number
+  readonly top: number
+  readonly width: number
+  readonly height: number
+}
+
+const DEFAULT_FRAME: GuiSpriteFrame = Object.freeze({ left: 0, top: 0, width: 32, height: 32 })
 
 export default class Sprite {
   declare key: string
-  declare type: string
-  declare frames: unknown[]
+  declare type: 'src' | 'class' | 'atlas-url'
+  declare url: string | null
+  declare frames: GuiSpriteFrame[]
 
-  /**
-   *
-   * @param key
-   * @param json
-   */
-  constructor(key: string, json?: unknown[]) {
+  constructor(key: string, json?: readonly GuiSpriteFrame[] | unknown[], assetUrl?: string) {
     this.key = key
+    const parsedFrames: GuiSpriteFrame[] = Array.isArray(json)
+      ? json.filter((f): f is GuiSpriteFrame =>
+          Boolean(f && typeof f === 'object' && 'width' in f && 'height' in f),
+        )
+      : []
 
-    let isUrl = key.indexOf(`://`) !== -1
-    if (isUrl) {
-      this.type = `src`
-      this.frames = []
+    if (assetUrl) {
+      this.type = 'atlas-url'
+      this.url = assetUrl
+      this.frames = parsedFrames
+    } else if (key.includes('://')) {
+      this.type = 'src'
+      this.url = key
+      this.frames = parsedFrames
     } else {
-      this.type = `class`
-      this.frames = json!
+      this.type = 'class'
+      this.url = null
+      this.frames = parsedFrames
     }
-
-    /* let jsonFrames = json['frames'];
-     for (let key in jsonFrames) {
-       let jsonFrame = jsonFrames[key]['frame'];
-
-       let index = key.substr(key.lastIndexOf('/') + 1);
-
-       this.frames[index] = {
-         left: jsonFrame.x,
-         top: jsonFrame.y,
-         width: jsonFrame.w,
-         height: jsonFrame.h
-       };
-
-     }*/
   }
 
-  /**
-   *
-   */
-  get className() {
+  get className(): string {
     return Utils.kebabCase(this.key)
   }
 
-  /**
-   *
-   * @param index
-   * @returns {*}
-   */
-  getFrame(index = 0) {
-    return this.frames[index]
+  getFrame(index = 0): GuiSpriteFrame {
+    return this.frames[index] ?? this.frames[0] ?? DEFAULT_FRAME
   }
 
-  /**
-   *
-   * @param index
-   * @returns {boolean}
-   */
-  hasFrame(index: number) {
-    return index < this.frames.length
+  hasFrame(index: number): boolean {
+    return index >= 0 && index < this.frames.length
   }
 
-  /**
-   *
-   * @returns {number}
-   */
-  getFrameCount() {
+  getFrameCount(): number {
     return this.frames.length
   }
 
-  /**
-   *
-   * @returns {*}
-   */
-  getLastFrame() {
-    return this.frames[this.frames.length - 1]
+  getLastFrame(): GuiSpriteFrame {
+    return this.frames[this.frames.length - 1] ?? DEFAULT_FRAME
   }
 
-  /**
-   *
-   * @param url
-   * @returns {Sprite}
-   */
-  static fromUrl(url: string) {
-    return new Sprite(url)
+  static fromUrl(url: string, frames?: readonly GuiSpriteFrame[]): Sprite {
+    return frames && frames.length > 0 ? new Sprite(url, frames, url) : new Sprite(url)
   }
 
-  /**
-   *
-   * @param element
-   */
-  attachToElement(element: GuiElement) {
+  attachToElement(element: GuiElement): void {
     switch (this.type) {
-      case `src`:
+      case 'atlas-url':
         element.css({
-          backgroundImage: `url("${this.key}")`,
-          backgroundPosition: `center`
+          backgroundImage: `url("${this.url}")`,
+          backgroundRepeat: 'no-repeat',
+          backgroundPosition: '0px 0px',
         })
         break
-      case `class`:
+      case 'src':
+        element.css({
+          backgroundImage: `url("${this.key}")`,
+          backgroundRepeat: 'no-repeat',
+          backgroundPosition: 'center',
+        })
+        break
+      case 'class':
         element.addClass(this.className)
         break
     }
   }
 
-  /**
-   *
-   * @param element
-   */
-  detachFromElement(element: GuiElement) {
+  detachFromElement(element: GuiElement): void {
     switch (this.type) {
-      case `src`:
+      case 'atlas-url':
+      case 'src':
         element.css({
-          backgroundImage: ``
+          backgroundImage: '',
         })
         break
-      case `class`:
+      case 'class':
         element.removeClass(this.className)
         break
     }
   }
 }
+

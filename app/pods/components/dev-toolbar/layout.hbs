@@ -1,0 +1,140 @@
+{{#if this.collapsed}}
+  <button
+    type="button"
+    class="oa-dev-collapsed-pill"
+    data-dev-action="expand-toolbar"
+    title="Expand OpenArcanum Developer Toolbar (F12)"
+    {{on "click" this.toggleCollapsed}}
+  >
+    Dev Tools (F12)
+  </button>
+{{else}}
+  <div class="oa-dev-bar" data-dev-bar-expanded="true">
+    <div class="oa-dev-menus">
+      <div class="oa-dev-dropdown">
+        <button
+          type="button"
+          class="oa-dev-menu-btn {{if this.isEngineMenuOpen 'is-open'}}"
+          data-dev-menu="engine"
+          {{on "click" (fn this.toggleDropdown "engine")}}
+        >
+          Engine ▾
+        </button>
+        {{#if this.isEngineMenuOpen}}
+          <div class="oa-dev-menu-popup" role="menu">
+            {{#each this.engineMenuItems as |item|}}
+              <button
+                type="button"
+                class="oa-dev-menu-item"
+                role="menuitem"
+                disabled={{item.disabled}}
+                data-dev-menu-item={{item.id}}
+                {{on "click" (fn this.triggerMenuItem item.id)}}
+              >
+                <span>{{item.label}}</span>
+                {{#if item.shortcut}}<kbd>{{item.shortcut}}</kbd>{{/if}}
+              </button>
+            {{/each}}
+          </div>
+        {{/if}}
+      </div>
+
+      <div class="oa-dev-dropdown">
+        <button
+          type="button"
+          class="oa-dev-menu-btn {{if this.isPanelsMenuOpen 'is-open'}}"
+          data-dev-menu="panels"
+          {{on "click" (fn this.toggleDropdown "panels")}}
+        >
+          Panels ▾
+        </button>
+        {{#if this.isPanelsMenuOpen}}
+          <div class="oa-dev-menu-popup" role="menu">
+            {{#each this.panelsView as |panel|}}
+              <button
+                type="button"
+                class="oa-dev-menu-item {{if panel.isOpen 'is-active'}}"
+                role="menuitem"
+                data-dev-panel-item={{panel.id}}
+                {{on "click" (fn this.triggerPanel panel.id)}}
+              >
+                <span>{{if panel.isOpen "✓ " ""}}{{panel.title}}</span>
+                {{#if panel.shortcut}}<kbd>{{panel.shortcut}}</kbd>{{/if}}
+              </button>
+            {{/each}}
+          </div>
+        {{/if}}
+      </div>
+
+      <div class="oa-dev-dropdown">
+        <button
+          type="button"
+          class="oa-dev-menu-btn {{if this.isOverlaysMenuOpen 'is-open'}}"
+          data-dev-menu="overlays"
+          {{on "click" (fn this.toggleDropdown "overlays")}}
+        >
+          Overlays ▾
+        </button>
+        {{#if this.isOverlaysMenuOpen}}
+          <div class="oa-dev-menu-popup" role="menu">
+            {{#each this.togglesView as |tog|}}
+              <button
+                type="button"
+                class="oa-dev-menu-item {{if tog.active 'is-active'}}"
+                role="menuitem"
+                {{on "click" (fn this.triggerToggle tog.id)}}
+              >
+                <span>{{if tog.active "✓ " ""}}{{tog.tooltip}}</span>
+              </button>
+            {{/each}}
+          </div>
+        {{/if}}
+      </div>
+    </div>
+
+    <span class="oa-dev-divider"></span>
+
+    <div class="oa-dev-quick-panels">
+      {{#each this.panelsView as |panel|}}
+        <button
+          type="button"
+          class="oa-dev-toggle-btn {{if panel.isOpen 'is-active'}}"
+          data-dev-panel-btn={{panel.id}}
+          title="{{panel.title}} ({{panel.shortcut}})"
+          {{on "click" (fn this.triggerPanel panel.id)}}
+        >
+          {{panel.title}} {{#if panel.shortcut}}<small>{{panel.shortcut}}</small>{{/if}}
+        </button>
+      {{/each}}
+    </div>
+
+    <span class="oa-dev-divider"></span>
+
+    <div class="oa-dev-quick-toggles">
+      {{#each this.togglesView as |tog|}}
+        <button
+          type="button"
+          class="oa-dev-toggle-btn {{if tog.active 'is-active'}}"
+          data-dev-toggle={{tog.id}}
+          title={{tog.tooltip}}
+          {{on "click" (fn this.triggerToggle tog.id)}}
+        >
+          {{tog.label}}
+        </button>
+      {{/each}}
+    </div>
+
+    <div class="oa-dev-status">
+      <span class="oa-dev-status-text" data-dev-status="true">{{this.statusLabel}}</span>
+      <button
+        type="button"
+        class="oa-dev-collapse-btn"
+        data-dev-action="collapse-toolbar"
+        title="Collapse Developer Toolbar (F12)"
+        {{on "click" this.toggleCollapsed}}
+      >
+        ▾ F12
+      </button>
+    </div>
+  </div>
+{{/if}}

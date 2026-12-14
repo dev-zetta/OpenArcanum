@@ -1,0 +1,3754 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import {
+  ArcanumHudController,
+  resolveHotkeyAction,
+  type ArcanumWindowId,
+  type BetaAudioCueEvent,
+  type BetaEpilogueSnapshot,
+  type BetaGameplaySnapshot,
+  type BetaWorldTargetInfo,
+  type CalledShotZoneKind,
+  type CombatModeKind,
+} from '@openarcanum/agate/browser'
+import type {
+  CharacterState,
+  CompanionOrder,
+  CompanionState,
+  ConversationState,
+  EquipmentSlot,
+  ExamineState,
+  GameClient,
+  InteractionState,
+  InventoryState,
+  ItemRow,
+  JournalState,
+  MerchantState,
+  PortholeFrameInfo,
+  ResourcesSnapshot,
+  TravelState,
+} from '../types/runtime'
+import type GuiWidget from '../pods/components/gui-widget/component'
+import type GuiButton from '../pods/components/gui-button/component'
+import type GuiPropertyGauge from '../pods/components/gui-property-gauge/component'
+import { preloadStandardBitmapFonts, renderBitmapTextHtml } from './arcanum-bitmap-font'
+import { preloadAllInterfaceSprites, preloadDynamicIconUrls } from './ui-sprite-cache'
+
+export type ExtendedWindowId = ArcanumWindowId | 'fate' | 'loot' | 'pause' | 'options' | 'written'
+export type BottomDrumId = 'dialogPanel' | 'skillsPanel' | 'spellsPanel' | 'schematicsPanel'
+
+export interface WrittenDocumentView {
+  readonly title: string
+  readonly kind: 'book' | 'note' | 'newspaper' | 'telegram'
+  readonly pages: readonly string[]
+}
+
+export interface SelectedHeroIdentity {
+  readonly name: string
+  readonly race: string
+  readonly gender: string
+  readonly age: number
+  readonly portraitBase: string
+  readonly backgroundId: string
+}
+
+export interface GuiBridgeCallbacks {
+  readonly sendBetaCommand: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
+  readonly sendChat: (channel: 'party' | 'global', text: string) => Promise<unknown>
+  readonly saveSlot: (slot: string) => Promise<unknown>
+  readonly loadSlot: (slot: string) => Promise<unknown>
+  readonly deleteSlot: (slot: string) => Promise<unknown>
+  readonly quitToMenu: () => Promise<unknown>
+  readonly toggleTownmap: () => void
+  readonly getSaveSlots: () => readonly { readonly slot: string; readonly savedAt: string }[]
+}
+
+const ALL_MODAL_WINDOWS = [
+  'inventoryWin',
+  'charWin',
+  'lootWin',
+  'barterWin',
+  'characterEditor',
+  'bookWin',
+  'schemaWin',
+  'mapWin',
+  'saveLoadWin',
+  'restWin',
+  'fateWin',
+  'pauseWin',
+  'optionsWin',
+  'writtenWin',
+] as const
+
+const ALL_BOTTOM_DRUMS: readonly BottomDrumId[] = [
+  'dialogPanel',
+  'skillsPanel',
+  'spellsPanel',
+  'schematicsPanel',
+]
+
+const DISCIPLINE_ORDER = [
+  'herbology',
+  'chemistry',
+  'electric',
+  'explosives',
+  'gun-smithy',
+  'mechanical',
+  'smithy',
+  'therapeutics',
+] as const
+
+const COLLEGE_ORDER = [
+  'conveyance',
+  'divination',
+  'air',
+  'earth',
+  'fire',
+  'water',
+  'force',
+  'mental',
+  'meta',
+  'morph',
+  'nature',
+  'necromantic-white',
+  'necromantic-black',
+  'phantasm',
+  'summoning',
+  'temporal',
+] as const
+
+const DISCIPLINE_ID_MAP: Readonly<Record<string, string>> = {
+  Herbology: 'herbology',
+  Chemistry: 'chemistry',
+  Electrical: 'electric',
+  Electric: 'electric',
+  Explosives: 'explosives',
+  GunSmithy: 'gun-smithy',
+  'Gun Smithy': 'gun-smithy',
+  Mechanical: 'mechanical',
+  Smithy: 'smithy',
+  Therapeutics: 'therapeutics',
+}
+
+const COLLEGE_ID_MAP: Readonly<Record<string, string>> = {
+  Conveyance: 'conveyance',
+  Divination: 'divination',
+  Air: 'air',
+  Earth: 'earth',
+  Fire: 'fire',
+  Water: 'water',
+  Force: 'force',
+  Mental: 'mental',
+  Meta: 'meta',
+  Morph: 'morph',
+  Nature: 'nature',
+  GoodNecro: 'necromantic-white',
+  EvilNecro: 'necromantic-black',
+  Phantasm: 'phantasm',
+  Summoning: 'summoning',
+  Temporal: 'temporal',
+}
+
+const SKILL_CATEGORIES: Readonly<Record<string, readonly { readonly id: string; readonly title: string }[]>> = {
+  combat: [
+    { id: 'bow', title: 'Bow' },
+    { id: 'dodge', title: 'Dodge' },
+    { id: 'melee', title: 'Melee' },
+    { id: 'throwing', title: 'Throwing' },
+  ],
+  thieving: [
+    { id: 'backstab', title: 'Backstab' },
+    { id: 'pick-pocket', title: 'Pick Pocket' },
+    { id: 'prowling', title: 'Prowling' },
+    { id: 'spot-trap', title: 'Spot Trap' },
+  ],
+  social: [
+    { id: 'gambling', title: 'Gambling' },
+    { id: 'haggle', title: 'Haggle' },
+    { id: 'heal', title: 'Heal' },
+    { id: 'persuasion', title: 'Persuasion' },
+  ],
+  tech: [
+    { id: 'repair', title: 'Repair' },
+    { id: 'firearms', title: 'Firearms' },
+    { id: 'pick-locks', title: 'Pick Locks' },
+    { id: 'disarm-traps', title: 'Disarm Traps' },
+  ],
+}
+
+const SCHEMATIC_BLUEPRINT_BY_NAME: Readonly<Record<string, string>> = {
+  'healing salve': 'SInvigorator',
+  'fatigue restorer': 'fatiguerestorescheme',
+  'poison cure': 'curepoisonscheme',
+  'fatigue limiter': 'fatiguelimiterscheme',
+  'accelerate healing': 'healacceleratorscheme',
+  'wonder drug': 'wonderdrugscheme',
+  'cure all': 'cureallscheme',
+  'strong poison': 'poisonscheme',
+  'charges': 'Chargesscheme',
+  'animal scent': 'animalscentscheme',
+  'corrosive acid': 'acidscheme',
+  'hallucinite': 'hallicinitescheme',
+  'paralyzer': 'SPotionofParalysis',
+  'anaesthisizer': 'SKnockOutGas',
+  'electric light': 'electriclightscheme',
+  'charged ring': 'Schargedring',
+  'flow spektrometer': 'magicdetectorscheme',
+  'shocking staff': 'shockingstaffscheme',
+  'chapeau of magnetic inversion': 'invmaghatscheme',
+  'healing jacket': 'healingjacketscheme',
+  'tesla rod': 'telsarodscheme',
+  'molotov cocktail': 'MolitovSchematic',
+  'flash grenade': 'flashgrenadescheme',
+  'smoke grenade': 'smokegrenadescheme',
+  'stun grenade': 'stungrenadescheme',
+  'explosive grenade': 'explosivegrenadescheme',
+  'fire obstruction': 'fireobstructionscheme',
+  'dynamite': 'Sdynamite',
+  'hand crafted flintlock': 'CrudeFlintlockschem',
+  'fine revolver': 'revolverschem',
+  'repeater rifle': 'repeaterriflescheme',
+  'hushed revolver': 'hushedrevolverschem',
+  'looking glass rifle': 'lookingglassriflescheme',
+  'hand cannon': 'shandcannon',
+  'elephant gun': 'elephantgunscheme',
+  'spike trap': 'Sspiketrap',
+  'trap springer': 'Strapspringer',
+  'auto skeleton key': 'SAutoSkeletonKey',
+  'eye gear': 'Seyegear',
+  'bear trap': 'Sbeartrap',
+  'clockwork decoy': 'clockwotkdecoyscheme',
+  'mechanized arachnid': 'SchmMechAracnid',
+  'pure ore': 'pureorescheme',
+  'balanced sword': 'swordofbalancescheme',
+  'feather-weight axe': 'ultraliteaxescheme',
+  'dwarven gauntlets': 'dwarvengauntletscheme',
+  'helmet of vision': 'HelmetofVisionSchem',
+  'feather-weight chainmail': 'ultralitechainmailscheme',
+  'elite platemail': 'ElitePlateSchematic',
+  'elixir of persuasion': 'SElixirofHypnoticSuggestion',
+  'elixir of physical prowess': 'strengthboosterscheme',
+  'liquid of awareness': 'perceptionboosterscheme',
+  'tonic of increased reflexes': 'Sdexbooster',
+  'mind marvel': 'intelligenceboosterscheme',
+  'energizer': 'energizerscheme',
+  'revitalizer': 'svivifier',
+}
+
+const SCHEMATIC_DISCIPLINE_FALLBACK: Readonly<Record<string, string>> = {
+  herbology: 'SInvigorator',
+  chemistry: 'acidscheme',
+  electric: 'Chargesscheme',
+  explosives: 'MolitovSchematic',
+  'gun-smithy': 'CrudeFlintlockschem',
+  mechanical: 'AutomatonSchem',
+  smithy: 'MachinedPlateSchematic',
+  therapeutics: 'intelligenceboosterscheme',
+}
+
+const PAPERDOLL_SLOT_RECTS: ReadonlyArray<{
+  readonly slot: EquipmentSlot
+  readonly widgetId: string
+  readonly label: string
+  readonly left: number
+  readonly top: number
+  readonly width: number
+  readonly height: number
+}> = [
+  { slot: 'gauntlets', widgetId: 'gauntletSlot', label: 'Gauntlets', left: 55, top: 107, width: 63, height: 64 },
+  { slot: 'helmet', widgetId: 'helmetSlot', label: 'Helmet', left: 152, top: 107, width: 62, height: 64 },
+  { slot: 'ring1', widgetId: 'rintSlot', label: 'Left Ring', left: 247, top: 107, width: 32, height: 32 },
+  { slot: 'ring2', widgetId: 'ringSlot2', label: 'Right Ring', left: 279, top: 107, width: 32, height: 32 },
+  { slot: 'medallion', widgetId: 'medalionSlot', label: 'Amulet', left: 247, top: 139, width: 64, height: 31 },
+  { slot: 'weapon', widgetId: 'weaponSlot', label: 'Primary Weapon', left: 23, top: 170, width: 96, height: 129 },
+  { slot: 'torso', widgetId: 'armorSlot', label: 'Body Armor', left: 119, top: 171, width: 128, height: 160 },
+  { slot: 'shield', widgetId: 'shieldSlot', label: 'Off-Hand / Shield', left: 247, top: 171, width: 95, height: 127 },
+  { slot: 'boots', widgetId: 'bootSlot', label: 'Boots', left: 150, top: 331, width: 64, height: 63 },
+]
+
+interface ResolvedItemVisual {
+  readonly url: string | null
+  readonly width: number
+  readonly height: number
+  readonly cols: number
+  readonly rows: number
+}
+
+interface PlacedGridItem<T> {
+  readonly item: T
+  readonly visual: ResolvedItemVisual
+  readonly col: number
+  readonly row: number
+}
+
+function packSpatialGrid<T>(
+  entries: readonly { readonly item: T; readonly visual: ResolvedItemVisual }[],
+  gridCols: number,
+  gridRows: number,
+): PlacedGridItem<T>[] {
+  const occupied = new Uint8Array(gridCols * gridRows)
+  const placed: PlacedGridItem<T>[] = []
+  for (const entry of entries) {
+    const w = Math.min(gridCols, Math.max(1, entry.visual.cols))
+    const h = Math.min(gridRows, Math.max(1, entry.visual.rows))
+    let placedHere = false
+    for (let r = 0; r <= gridRows - h && !placedHere; r++) {
+      for (let c = 0; c <= gridCols - w; c++) {
+        let fits = true
+        for (let dy = 0; dy < h && fits; dy++) {
+          for (let dx = 0; dx < w; dx++) {
+            if (occupied[(r + dy) * gridCols + (c + dx)] !== 0) {
+              fits = false
+              break
+            }
+          }
+        }
+        if (fits) {
+          for (let dy = 0; dy < h; dy++) {
+            for (let dx = 0; dx < w; dx++) {
+              occupied[(r + dy) * gridCols + (c + dx)] = 1
+            }
+          }
+          placed.push({ item: entry.item, visual: entry.visual, col: c, row: r })
+          placedHere = true
+          break
+        }
+      }
+    }
+  }
+  return placed
+}
+
+const DEGREE_INT_REQUIREMENTS = [5, 8, 11, 14, 16, 18, 19] as const
+
+const COLLEGE_BUTTON_SPRITES: Readonly<Record<string, string>> = {
+  conveyance: 'sconveyance',
+  divination: 'sdivination',
+  air: 'sair',
+  earth: 'searth',
+  fire: 'sfire',
+  water: 'swater',
+  force: 'sforc',
+  mental: 'smental',
+  meta: 'smeta',
+  morph: 'smorph',
+  nature: 'snature',
+  'necromantic-white': 'sgoodnecro',
+  'necromantic-black': 'sevilnecro',
+  phantasm: 'sphantasm',
+  summoning: 'ssummoning',
+  temporal: 'stemporal',
+}
+
+const ACTIVE_SKILL_META: Readonly<Record<string, { readonly sprite: string; readonly label: string }>> = {
+  prowl: { sprite: 'SKLConceal', label: 'Prowl' },
+  pickpocket: { sprite: 'SKLPickPocket', label: 'Pick Pocket' },
+  'spot-traps': { sprite: 'SKLTraps', label: 'Spot & Disarm Traps' },
+  repair: { sprite: 'SKLRepair', label: 'Repair' },
+  lockpick: { sprite: 'SKLPickLock', label: 'Pick Locks' },
+  heal: { sprite: 'SKLHeal', label: 'Heal' },
+}
+
+const NPC_PORTRAIT_BY_KEYWORD: ReadonlyArray<readonly [string, string]> = [
+  ['virgil', 'npcvirg'],
+  ['sogg', 'npcsogg'],
+  ['magnus', 'npcmag'],
+  ['gar', 'npcgar'],
+  ['chukka', 'npcchukk'],
+  ['jayna', 'npcjay'],
+  ['raven', 'npcrav'],
+  ['zan', 'npczan'],
+  ["z'an", 'npczan'],
+  ['loghaire', 'npclog'],
+  ['worthless', 'npcdog'],
+  ['dog', 'npcdog'],
+  ['dante', 'npcdante'],
+  ['jormund', 'npcjor'],
+  ['thorvald', 'npcthor'],
+  ['franklin', 'npcfrank'],
+  ['payne', 'npcfrank'],
+  ['sebastian', 'npcseb'],
+  ['vollinger', 'npcvoll'],
+  ['perriman', 'npcperr'],
+  ['geoffrey', 'npcgeof'],
+  ['torian', 'npctor'],
+  ['bane', 'npcbane'],
+  ['arronax', 'npcarr'],
+  ['kraka', 'npckrak'],
+  ['gorgoth', 'npcgorg'],
+  ['waromon', 'npcwar'],
+  ['weldo', 'npcweldo'],
+  ['tollo', 'npctollo'],
+  ['cynthia', 'npccyn'],
+  ['swyft', 'npcswyft'],
+  ['doc', 'npcdoc'],
+  ['roberts', 'npcdoc'],
+  ['murgo', 'npcmerg'],
+]
+
+function arcanumLevelThreshold(level: number): number {
+  if (level <= 1) return 0
+  let total = 0
+  for (let lv = 1; lv < level; lv++) {
+    total += 1000 + Math.max(0, lv - 1) * 100
+  }
+  return total
+}
+
+function arcanumXpProgress(xp: number, level: number): { readonly percent: number; readonly nextThreshold: number } {
+  const safeLv = Math.max(1, level)
+  const floorXp = arcanumLevelThreshold(safeLv)
+  const ceilXp = arcanumLevelThreshold(safeLv + 1)
+  const span = Math.max(1, ceilXp - floorXp)
+  const into = Math.max(0, xp - floorXp)
+  return {
+    percent: Math.min(100, Math.max(0, Math.round((into / span) * 100))),
+    nextThreshold: ceilXp,
+  }
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+function isSpellKnownInSet(known: ReadonlySet<string>, sp: { readonly spellId: number; readonly name: string }): boolean {
+  return known.has(sp.name) || known.has(String(sp.spellId))
+}
+
+const overlayHtmlCache = new WeakMap<HTMLElement, string>()
+
+function setOverlayHtml(host: HTMLElement, html: string, onUpdated?: () => void): boolean {
+  if (overlayHtmlCache.get(host) === html) return false
+  overlayHtmlCache.set(host, html)
+  host.innerHTML = html
+  onUpdated?.()
+  return true
+}
+
+function ensureOverlayHost(
+  widget: GuiWidget | undefined,
+  overlayId: string,
+  rect: { left: number; top: number; width: number; height: number },
+): HTMLElement | null {
+  const root = widget?.element
+  if (!(root instanceof HTMLElement)) return null
+  let host = root.querySelector<HTMLElement>(`[data-oa-gui-overlay="${overlayId}"]`)
+  if (!host) {
+    host = document.createElement('div')
+    host.setAttribute('data-oa-gui-overlay', overlayId)
+    host.className = `oa-sprite-overlay oa-sprite-overlay--${overlayId}`
+    root.appendChild(host)
+  }
+  host.style.position = 'absolute'
+  host.style.left = `${rect.left}px`
+  host.style.top = `${rect.top}px`
+  host.style.width = `${rect.width}px`
+  host.style.height = `${rect.height}px`
+  host.style.zIndex = '1010'
+  host.style.pointerEvents = 'auto'
+  return host
+}
+
+export class AuthoritativeGuiBridge {
+  readonly controller = new ArcanumHudController()
+  private readonly client: GameClient
+  private readonly callbacks: GuiBridgeCallbacks
+  private activeWindow: ExtendedWindowId = 'none'
+  private activeBottomDrum: BottomDrumId = 'dialogPanel'
+  private hudCollapsed = false
+  private showMessageLogInDrum = false
+  private actionLog: string[] = ['Game Loaded Successfully.']
+
+  private selectedBookTab = 'Note'
+  private questFilter: 'all' | 'active' | 'completed' = 'all'
+  private bookPageIndex = 0
+  private customFieldNotes: string[] = []
+
+  private selectedCharMainTab: 'skillsTab' | 'disciplinesTab' | 'spellsTab' = 'skillsTab'
+  private selectedSkillCategory = 'combat'
+  private selectedCollege = 'conveyance'
+  private selectedDiscipline = 'herbology'
+  private selectedSchemeId = 'melee-dodge'
+
+  private selectedSchematicType: 'learned' | 'found' = 'learned'
+  private schematicPageIndex = 0
+
+  private selectedInventoryItemId: string | null = null
+  private selectedDestinationId: string | null = null
+  private mapZoomMode: 'zoomed' | 'whole' = 'whole'
+  private mapPanX = -750
+  private mapPanY = -1100
+  private isDraggingMap = false
+  private mapDragStart: [number, number] = [0, 0]
+
+  private assignSlotIndex = 0
+  private saveSlotName = 'campaign-1'
+  private selectedPortraitBase = 'hum1'
+  private heroIdentity: SelectedHeroIdentity = {
+    name: 'Living One',
+    race: 'Human',
+    gender: 'Male',
+    age: 25,
+    portraitBase: 'hum1',
+    backgroundId: 'none',
+  }
+  private optionsTab: 'game' | 'video' | 'sound' = 'game'
+  private gameOptions = {
+    module: 'Arcanum',
+    difficulty: 'Moderate',
+    violenceFilter: 'Off',
+    defaultCombatMode: 'Real Time',
+    autoAttack: 'On',
+    autoSwitchWeapons: 'Off',
+    alwaysRun: 'Off',
+    followerSkills: 'On',
+    brightness: 50,
+    objectLighting: 'On',
+    shadows: 'Off',
+    showFps: 'Off',
+  }
+  private activeWrittenDoc: WrittenDocumentView = {
+    title: 'The Tarantian — Special Edition',
+    kind: 'newspaper',
+    pages: [
+      'IFS ZEPHYR LOST OVER SHROUDED HILLS\n\nTragedy struck the skies above the Stonewall Range this morning as the pride of the Caladon-Tarant passenger line, the IFS Zephyr, was brought down under mysterious circumstances.\n\nEyewitnesses in Shrouded Hills reported dark flying contraptions pursuing the luxury airship moments before its hydrogen envelope ignited.',
+      'SURVIVORS FEARED LOST\n\nLocal constables and Panarii acolytes have dispatched search parties to the mountain crash site.\n\nAnyone bearing a silver ring marked with the initials "G.B." is urged to contact P. Schuyler & Sons in Tarant immediately.',
+    ],
+  }
+  private writtenPageIndex = 0
+  private writtenBookmarked = false
+  private disposed = false
+  private keyListener?: (event: KeyboardEvent) => void
+  private syncTimer?: ReturnType<typeof setTimeout>
+
+  private latestInventory: InventoryState | null = null
+  private latestCharacter: CharacterState | null = null
+  private latestConversation: ConversationState | null = null
+  private latestMerchant: MerchantState | null = null
+  private latestCompanions: CompanionState | null = null
+  private latestExamine: ExamineState | null = null
+  private latestJournal: JournalState | null = null
+  private latestTravel: TravelState | null = null
+  private latestContainer: InteractionState | null = null
+  private latestResources: ResourcesSnapshot | null = null
+
+  constructor(client: GameClient, callbacks: GuiBridgeCallbacks) {
+    this.client = client
+    this.callbacks = callbacks
+  }
+
+  private selectedFollowerMenuId: string | null = null
+  private recentActiveSkills: [string, string] = ['prowl', 'pickpocket']
+  private hoveredDrumCaption = ''
+  private unsubscribePostRender?: () => void
+  private activePortholeSpec: { readonly left: number; readonly top: number; readonly bezelSprite: string } | null = null
+  private portholeCanvas: HTMLCanvasElement | null = null
+  private portholeCtx: CanvasRenderingContext2D | null = null
+
+  attach(): void {
+    const hero = (globalThis as { __oaSelectedHero?: SelectedHeroIdentity }).__oaSelectedHero
+    if (hero) {
+      this.heroIdentity = hero
+      this.selectedPortraitBase = hero.portraitBase || 'hum1'
+    }
+    preloadStandardBitmapFonts(this.client.guiManager)
+    void preloadAllInterfaceSprites(this.client.guiManager).then(() => {
+      if (!this.disposed) {
+        preloadStandardBitmapFonts(this.client.guiManager)
+        this.scheduleSync(0)
+      }
+    })
+    this.bindUiEvents()
+    this.bindClientEvents()
+    this.bindKeyboard()
+    this.unsubscribePostRender = this.client.subscribePostRender?.(info => this.drawPortholeFrame(info))
+    this.scheduleSync(60)
+    this.scheduleSync(250)
+  }
+
+  openWrittenDocument(doc: WrittenDocumentView): void {
+    this.activeWrittenDoc = doc
+    this.writtenPageIndex = 0
+    this.writtenBookmarked = false
+    this.openWindow('written')
+  }
+
+  dispose(): void {
+    this.disposed = true
+    if (this.unsubscribePostRender) {
+      this.unsubscribePostRender()
+      this.unsubscribePostRender = undefined
+    }
+    this.activePortholeSpec = null
+    this.portholeCanvas = null
+    this.portholeCtx = null
+    if (this.syncTimer) {
+      clearTimeout(this.syncTimer)
+      this.syncTimer = undefined
+    }
+    if (this.keyListener) {
+      window.removeEventListener('keydown', this.keyListener)
+      this.keyListener = undefined
+    }
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('oa-hud-collapsed')
+      document.querySelector('[data-oa-follower-stack]')?.remove()
+      document.querySelector('[data-oa-window-chrome]')?.remove()
+    }
+    this.unbindClientEvents()
+    this.controller.audio.dispose()
+  }
+
+  private pushLog(entry: string): void {
+    if (!entry) return
+    const last = this.actionLog[this.actionLog.length - 1]
+    if (last === entry) return
+    this.actionLog = [...this.actionLog.slice(-39), entry]
+  }
+
+  applyBetaSnapshot(snapshot: BetaGameplaySnapshot | null): void {
+    if (this.disposed || !snapshot) return
+    this.controller.applySnapshot(snapshot)
+    if (snapshot.activeDialogue) {
+      this.switchBottomDrum('dialogPanel')
+      if (this.activeWindow !== 'dialogue') this.activeWindow = 'dialogue'
+    }
+    this.syncCursorSprite()
+    this.scheduleSync(0)
+  }
+
+  applySelectedTarget(target: BetaWorldTargetInfo | null): void {
+    if (this.disposed) return
+    this.controller.setSelectedTarget(target)
+    if (target) {
+      this.showMessageLogInDrum = false
+      this.switchBottomDrum('dialogPanel')
+      this.pushLog(`Targeted ${target.name}${target.hp !== undefined ? ` (${target.hp}/${target.maxHp ?? target.hp} HP)` : ''}.`)
+    }
+    this.scheduleSync(0)
+  }
+
+  applyAudioCue(cue: BetaAudioCueEvent | null): void {
+    if (this.disposed || !cue) return
+    void this.controller.receiveAudioCue(cue)
+  }
+
+  applyEpilogue(epilogue: BetaEpilogueSnapshot | null): void {
+    if (this.disposed || !epilogue) return
+    this.controller.applyEpilogue(epilogue)
+    this.scheduleSync(0)
+  }
+
+  applyContainerInteraction(container: InteractionState | null): void {
+    if (this.disposed) return
+    this.latestContainer = container
+    if (container) {
+      this.pushLog(`Opened container (${container.items?.length ?? 0} items).`)
+      this.openWindow('loot')
+      return
+    }
+    if (this.activeWindow === 'loot') {
+      this.closeAllModalWindows()
+      return
+    }
+    this.scheduleSync(0)
+  }
+
+  notifySaveSlotsUpdated(): void {
+    this.scheduleSync(0)
+  }
+
+  toggleWindow(windowId: ExtendedWindowId): void {
+    if (windowId === 'none' || this.activeWindow === windowId) {
+      this.closeAllModalWindows()
+      return
+    }
+    this.openWindow(windowId)
+  }
+
+  openWindow(windowId: ExtendedWindowId): void {
+    this.hideAllModalWidgets()
+    this.activeWindow = windowId
+    if (windowId !== 'fate' && windowId !== 'loot' && windowId !== 'pause' && windowId !== 'options' && windowId !== 'written') {
+      this.controller.toggleWindow(windowId)
+    }
+
+    const mgr = this.client.guiManager
+    switch (windowId) {
+      case 'inventory':
+        mgr.findWidget('charWin')?.show()
+        mgr.findWidget('inventoryWin')?.show()
+        break
+      case 'loot':
+        mgr.findWidget('lootWin')?.show()
+        mgr.findWidget('inventoryWin')?.show()
+        break
+      case 'merchant':
+        mgr.findWidget('barterWin')?.show()
+        mgr.findWidget('inventoryWin')?.show()
+        break
+      case 'character':
+        mgr.findWidget('characterEditor')?.show()
+        this.selectedCharMainTab = 'skillsTab'
+        this.client.emitUI('characterEditor:switchTab', 'skillsTab')
+        void this.client.refreshCharacter?.().catch(() => {})
+        break
+      case 'spells':
+        mgr.findWidget('characterEditor')?.show()
+        this.selectedCharMainTab = 'spellsTab'
+        this.client.emitUI('characterEditor:switchTab', 'spellsTab')
+        break
+      case 'records':
+        mgr.findWidget('bookWin')?.show()
+        void this.client.refreshJournal?.().catch(() => {})
+        break
+      case 'schematics':
+        mgr.findWidget('schemaWin')?.show()
+        void this.client.refreshSchematics?.().catch(() => {})
+        break
+      case 'overland':
+        mgr.findWidget('mapWin')?.show()
+        break
+      case 'rest':
+        mgr.findWidget('restWin')?.show()
+        break
+      case 'fate':
+        mgr.findWidget('fateWin')?.show()
+        break
+      case 'pause':
+        mgr.findWidget('pauseWin')?.show()
+        break
+      case 'options':
+        mgr.findWidget('optionsWin')?.show()
+        break
+      case 'written':
+        mgr.findWidget('writtenWin')?.show()
+        break
+      case 'saves':
+      case 'audio':
+      case 'party':
+        mgr.findWidget('saveLoadWin')?.show()
+        void this.dispatchBeta('list-saves')
+        break
+      default:
+        break
+    }
+    this.syncTopBarActiveButtons()
+    this.scheduleSync(0)
+  }
+
+  closeAllModalWindows(): void {
+    if (this.activeWindow === 'merchant' && this.latestMerchant?.status === 'ready') {
+      void this.client.closeMerchant()
+    }
+    this.hideAllModalWidgets()
+    this.activeWindow = 'none'
+    this.controller.closeWindows()
+    this.syncTopBarActiveButtons()
+    this.scheduleSync(0)
+  }
+
+  private switchBottomDrum(drumId: BottomDrumId): void {
+    const nextDrum: BottomDrumId =
+      drumId !== 'dialogPanel' && this.activeBottomDrum === drumId ? 'dialogPanel' : drumId
+    this.activeBottomDrum = nextDrum
+    const mgr = this.client.guiManager
+    for (const id of ALL_BOTTOM_DRUMS) {
+      const panel = mgr.findWidget(id) ?? mgr.findWidget(`bottomWin.${id}`)
+      if (!panel) continue
+      if (id === nextDrum) {
+        panel.show()
+        panel.bringToFront()
+      } else {
+        panel.hide()
+      }
+    }
+    ;(mgr.findWidget('bottomWin.skillsBtn') as GuiButton | undefined)?.setActiveState(nextDrum === 'skillsPanel')
+    ;(mgr.findWidget('bottomWin.spellBtn') as GuiButton | undefined)?.setActiveState(nextDrum === 'spellsPanel')
+    ;(mgr.findWidget('bottomWin.schemaBtn') as GuiButton | undefined)?.setActiveState(nextDrum === 'schematicsPanel')
+    this.scheduleSync(0)
+  }
+
+  private syncTopBarActiveButtons(): void {
+    const mgr = this.client.guiManager
+    ;(mgr.findWidget('topWin.characterBtn') as GuiButton | undefined)?.setActiveState(
+      this.activeWindow === 'character' || this.activeWindow === 'spells',
+    )
+    ;(mgr.findWidget('topWin.logbookBtn') as GuiButton | undefined)?.setActiveState(this.activeWindow === 'records')
+    ;(mgr.findWidget('topWin.mapBtn') as GuiButton | undefined)?.setActiveState(this.activeWindow === 'overland')
+    ;(mgr.findWidget('topWin.inventoryBtn') as GuiButton | undefined)?.setActiveState(
+      this.activeWindow === 'inventory' || this.activeWindow === 'loot' || this.activeWindow === 'merchant',
+    )
+  }
+
+  private syncCursorSprite(): void {
+    const vm = this.controller.viewModel
+    const mgr = this.client.guiManager
+    if (vm.calledShot === 'head') mgr.setMouseSprite('Cursor-Called-Head')
+    else if (vm.calledShot === 'arms') mgr.setMouseSprite('Cursor-Called-Arm')
+    else if (vm.calledShot === 'legs') mgr.setMouseSprite('Cursor-Called-Leg')
+    else if (vm.inTurnBasedCombat || vm.combatMode !== 'realtime') mgr.setMouseSprite('battlecur')
+    else mgr.setMouseSprite('cursor')
+  }
+
+  private hideAllModalWidgets(): void {
+    const mgr = this.client.guiManager
+    for (const id of ALL_MODAL_WINDOWS) {
+      mgr.findWidget(id)?.hide()
+    }
+  }
+
+  private scheduleSync(delayMs = 16): void {
+    if (this.disposed) return
+    if (this.syncTimer) clearTimeout(this.syncTimer)
+    this.syncTimer = setTimeout(() => {
+      this.syncTimer = undefined
+      if (!this.disposed) this.syncAllWidgets()
+    }, delayMs)
+  }
+
+  private async dispatchBeta(type: string, payload: Record<string, unknown> = {}): Promise<void> {
+    try {
+      await this.controller.audio.unlock()
+      const res = (await this.callbacks.sendBetaCommand(type, payload)) as { result?: { snapshot?: BetaGameplaySnapshot; message?: string } } | undefined
+      if (res?.result?.snapshot) {
+        this.controller.applySnapshot(res.result.snapshot, `Completed ${type}.`)
+      }
+      this.pushLog(res?.result?.message ?? `Action: ${type}`)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      this.controller.setStatus(msg)
+      this.pushLog(`Failed (${type}): ${msg}`)
+    }
+    this.syncCursorSprite()
+    this.scheduleSync(0)
+  }
+
+  private bindKeyboard(): void {
+    this.keyListener = (event: KeyboardEvent) => {
+      if (this.disposed) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      const tag = target?.tagName?.toUpperCase()
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable ||
+        target?.closest('[data-oa-tool-panel]')
+      ) {
+        return
+      }
+
+      if (this.latestConversation?.status === 'ready' && this.latestConversation.options?.length) {
+        if (event.key >= '1' && event.key <= '9' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+          const opt = this.latestConversation.options[Number(event.key) - 1]
+          if (opt) {
+            event.preventDefault()
+            void this.client.replyConversation(opt.id)
+            return
+          }
+        }
+      }
+
+      const vm = this.controller.viewModel
+      const act = resolveHotkeyAction(event.key, {
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+        inTurnBasedCombat: vm.inTurnBasedCombat,
+      })
+      if (!act) return
+      event.preventDefault()
+      switch (act.kind) {
+        case 'hotbar':
+          void this.triggerHotbarSlot(act.slotIndex)
+          break
+        case 'cycle-combat-mode':
+          void this.cycleCombatMode()
+          break
+        case 'end-turn':
+          void this.dispatchBeta('end-turn')
+          break
+        case 'toggle-window':
+          this.toggleWindow(act.windowId)
+          break
+        case 'quicksave':
+          this.pushLog('Quicksaved campaign.')
+          void this.callbacks.saveSlot('quicksave')
+          break
+        case 'quickload':
+          this.pushLog('Quickloaded campaign.')
+          void this.callbacks.loadSlot('quicksave')
+          break
+        case 'close-window':
+          if (this.latestConversation?.status === 'ready') {
+            void this.client.closeConversation()
+          } else if (this.activeWindow === 'options') {
+            this.openWindow('pause')
+          } else if (this.activeWindow !== 'none') {
+            this.closeAllModalWindows()
+          } else if (this.activeBottomDrum !== 'dialogPanel') {
+            this.switchBottomDrum('dialogPanel')
+          } else {
+            this.openWindow('pause')
+          }
+          break
+      }
+    }
+    window.addEventListener('keydown', this.keyListener)
+  }
+
+  private bindUiEvents(): void {
+    this.client.listenUI('oa:ui:toggleWindow', (winId: unknown) => {
+      if (typeof winId === 'string') this.toggleWindow(winId as ExtendedWindowId)
+    })
+    this.client.listenUI('oa:ui:closeWindows', () => this.closeAllModalWindows())
+    this.client.listenUI('oa:ui:switchBottomDrum', (drumId: unknown) => {
+      if (typeof drumId === 'string') this.switchBottomDrum(drumId as BottomDrumId)
+    })
+    this.client.listenUI('oa:ui:cycleCombatMode', () => { void this.cycleCombatMode() })
+    this.client.listenUI('oa:ui:endTurn', () => { void this.dispatchBeta('end-turn') })
+    this.client.listenUI('oa:ui:toggleProwl', () => { void this.dispatchBeta('toggle-prowl') })
+    this.client.listenUI('oa:ui:cycleCalledShot', () => {
+      const zones: readonly CalledShotZoneKind[] = ['none', 'head', 'arms', 'legs']
+      const cur = this.controller.viewModel.calledShot
+      const next = zones[(zones.indexOf(cur) + 1) % zones.length]!
+      this.controller.setCalledShot(next)
+      this.pushLog(`Called-shot target set to: ${next === 'none' ? 'Body (Normal)' : next.toUpperCase()}.`)
+      this.syncCursorSprite()
+      this.scheduleSync(0)
+    })
+    this.client.listenUI('oa:ui:toggleMessageLog', () => {
+      this.showMessageLogInDrum = !this.showMessageLogInDrum
+      this.switchBottomDrum('dialogPanel')
+    })
+    this.client.listenUI('oa:ui:toggleHudCollapse', () => {
+      this.hudCollapsed = !this.hudCollapsed
+      document.body.classList.toggle('oa-hud-collapsed', this.hudCollapsed)
+      const btn = this.client.guiManager.findWidget('bottomWin.collapseTabBtn')
+      btn?.setSprite(this.hudCollapsed ? 'FollowerArrowUp' : 'FollowerArrowDwn')
+    })
+    this.client.listenUI('oa:ui:useActiveSkill', (skillAction: unknown) => {
+      if (typeof skillAction !== 'string') return
+      if (ACTIVE_SKILL_META[skillAction] && this.recentActiveSkills[0] !== skillAction) {
+        this.recentActiveSkills = [skillAction, this.recentActiveSkills[0]]
+        this.syncRecentSkillButtons()
+      }
+      const targetId = this.controller.viewModel.selectedTarget?.id
+      switch (skillAction) {
+        case 'prowl':
+          void this.dispatchBeta('toggle-prowl')
+          break
+        case 'lockpick':
+          void this.dispatchBeta('lockpick', { targetId: targetId || 'nearest-lock' })
+          break
+        case 'pickpocket':
+          if (targetId) void this.dispatchBeta('pickpocket', { targetId })
+          else this.pushLog('Select an NPC target first to Pick Pocket.')
+          break
+        case 'spot-traps':
+          void this.dispatchBeta('spot-traps')
+          break
+        case 'heal':
+          void this.dispatchBeta('merchant-service', { service: 'heal' })
+          break
+        case 'repair':
+          void this.dispatchBeta('merchant-service', { service: 'repair' })
+          break
+      }
+    })
+    this.client.listenUI('oa:ui:autoLevelScheme', () => {
+      void this.dispatchBeta('auto-level', { schemeId: this.selectedSchemeId })
+    })
+    this.client.listenUI('oa:ui:cycleSpellCollege', (step: unknown) => {
+      const delta = typeof step === 'number' ? step : 1
+      const idx = Math.max(0, COLLEGE_ORDER.indexOf(this.selectedCollege as typeof COLLEGE_ORDER[number]))
+      this.selectedCollege = COLLEGE_ORDER[(idx + delta + COLLEGE_ORDER.length) % COLLEGE_ORDER.length]!
+      this.scheduleSync(0)
+    })
+    this.client.listenUI('oa:ui:cycleTechDiscipline', (step: unknown) => {
+      const delta = typeof step === 'number' ? step : 1
+      const idx = Math.max(0, DISCIPLINE_ORDER.indexOf(this.selectedDiscipline as typeof DISCIPLINE_ORDER[number]))
+      this.selectedDiscipline = DISCIPLINE_ORDER[(idx + delta + DISCIPLINE_ORDER.length) % DISCIPLINE_ORDER.length]!
+      this.schematicPageIndex = 0
+      this.scheduleSync(0)
+    })
+
+    // Character Sheet Stat / Skill / Tab Events
+    this.client.listenUI('oa:ui:charMainTabChanged', (tabId: unknown) => {
+      if (tabId === 'skillsTab' || tabId === 'disciplinesTab' || tabId === 'spellsTab') {
+        this.selectedCharMainTab = tabId
+        this.scheduleSync(0)
+      }
+    })
+    this.client.listenUI('oa:ui:statAdjust', (statId: unknown, amount: unknown) => {
+      if (typeof statId !== 'string' || typeof amount !== 'number' || amount === 0) return
+      if (this.latestCharacter?.supported) {
+        if (amount < 0) return
+        if (this.latestCharacter.unspentPoints <= 0) {
+          this.pushLog('No unspent Character Points available.')
+          this.scheduleSync(0)
+          return
+        }
+        void this.client.spendCharacterPoint(statId).then(() => {
+          this.pushLog(`Allocated Character Point to ${statId}.`)
+          this.scheduleSync(0)
+        }).catch(err => {
+          this.pushLog(`Stat allocation refused: ${err instanceof Error ? err.message : String(err)}`)
+          this.scheduleSync(0)
+        })
+      } else {
+        void this.dispatchBeta('allocate-attribute', { statId, delta: amount })
+      }
+    })
+    this.client.listenUI('oa:ui:skillCategory', (catId: unknown) => {
+      if (typeof catId === 'string' && SKILL_CATEGORIES[catId]) {
+        this.selectedSkillCategory = catId
+        this.scheduleSync(0)
+      }
+    })
+    this.client.listenUI('oa:ui:skillAdjust', (skillId: unknown, amount: unknown) => {
+      if (typeof skillId !== 'string' || typeof amount !== 'number' || amount === 0) return
+      if (this.latestCharacter?.supported) {
+        if (amount < 0) return
+        if (this.latestCharacter.unspentPoints <= 0) {
+          this.pushLog('No unspent Character Points available.')
+          this.scheduleSync(0)
+          return
+        }
+        void this.client.spendSkillPoint(skillId).then(() => {
+          this.pushLog(`Trained skill: ${skillId}.`)
+          this.scheduleSync(0)
+        }).catch(err => {
+          this.pushLog(`Skill training refused: ${err instanceof Error ? err.message : String(err)}`)
+          this.scheduleSync(0)
+        })
+      } else {
+        void this.dispatchBeta('allocate-skill', { skillId, delta: amount })
+      }
+    })
+    this.client.listenUI('oa:ui:charSelectDiscipline', (discId: unknown) => {
+      if (typeof discId === 'string') {
+        this.selectedDiscipline = discId
+        this.scheduleSync(0)
+      }
+    })
+
+    // Inventory & Loot Events
+    this.client.listenUI('oa:ui:inventorySort', () => {
+      this.pushLog('Sorted backpack items.')
+      this.scheduleSync(0)
+    })
+    this.client.listenUI('oa:ui:inventoryUse', () => {
+      const itemId = this.selectedInventoryItemId
+      if (!itemId) return
+      const found = (this.latestInventory?.items ?? []).find(r => r.id === itemId)
+      if (found?.equippedSlot) {
+        void this.client.unequipInventorySlot(found.equippedSlot)
+      } else if (found?.equipSlots && found.equipSlots.length > 0) {
+        void this.client.equipInventoryItem(itemId, found.equipSlots[0])
+      } else if (this.client.player?.id) {
+        void this.client.useInventoryItem(itemId, this.client.player.id)
+      }
+    })
+    this.client.listenUI('oa:ui:inventoryDrop', () => {
+      if (this.selectedInventoryItemId) {
+        void this.client.dropItem(this.selectedInventoryItemId, 1)
+        this.pushLog('Dropped item at feet.')
+      }
+    })
+    this.client.listenUI('oa:ui:lootTakeAll', () => {
+      if (this.latestContainer?.targetId) {
+        void this.client.takeAllItems(this.latestContainer.targetId)
+        this.pushLog('Looted all items from container.')
+      }
+    })
+
+    // Logbook Events
+    this.client.listenUI('oa:ui:bookTab', (tabName: unknown) => {
+      if (typeof tabName === 'string') {
+        this.selectedBookTab = tabName
+        this.bookPageIndex = 0
+        this.scheduleSync(0)
+      }
+    })
+    this.client.listenUI('oa:ui:bookPage', (delta: unknown) => {
+      const step = typeof delta === 'number' ? delta : 1
+      this.bookPageIndex = Math.max(0, this.bookPageIndex + step)
+      this.scheduleSync(0)
+    })
+
+    // Spells & Schematics Events
+    this.client.listenUI('oa:ui:collegeSelect', (collegeName: unknown) => {
+      if (typeof collegeName === 'string') {
+        this.selectedCollege = COLLEGE_ID_MAP[collegeName] ?? collegeName.toLowerCase()
+        this.scheduleSync(0)
+      }
+    })
+    this.client.listenUI('oa:ui:spellClick', (collegeName: unknown, rankIndex: unknown) => {
+      const collegeId = typeof collegeName === 'string' ? (COLLEGE_ID_MAP[collegeName] ?? collegeName.toLowerCase()) : this.selectedCollege
+      const rank = typeof rankIndex === 'number' ? rankIndex : 1
+      const spells = ArcanumHudController.catalogs.spells.filter(s => s.college === collegeId)
+      const spell = spells[rank - 1]
+      if (!spell) return
+      const known = new Set(this.controller.viewModel.snapshot?.actor.knownSpells ?? [])
+      if (isSpellKnownInSet(known, spell)) {
+        void this.dispatchBeta('cast-spell', { spellId: spell.spellId })
+      } else {
+        void this.dispatchBeta('learn-spell', { spellId: spell.spellId })
+      }
+    })
+    this.client.listenUI('oa:ui:schemaDiscipline', (name: unknown, type: unknown) => {
+      if (typeof name === 'string') {
+        this.selectedDiscipline = DISCIPLINE_ID_MAP[name] ?? name.toLowerCase()
+      }
+      if (type === 'learned' || type === 'found') {
+        this.selectedSchematicType = type
+      }
+      this.schematicPageIndex = 0
+      this.scheduleSync(0)
+    })
+    this.client.listenUI('oa:ui:schemaStep', (delta: unknown) => {
+      const list = this.currentDisciplineSchematics()
+      if (list.length === 0) return
+      const step = typeof delta === 'number' ? delta : 1
+      this.schematicPageIndex = (this.schematicPageIndex + step + list.length) % list.length
+      this.scheduleSync(0)
+    })
+    this.client.listenUI('oa:ui:schemaCraft', () => {
+      const list = this.currentDisciplineSchematics()
+      const current = list[this.schematicPageIndex]
+      if (current) void this.dispatchBeta('craft-beta-schematic', { schematicId: current.id })
+    })
+
+    // Map Events
+    this.client.listenUI('oa:ui:mapSetZoomMode', (mode: unknown) => {
+      if (mode === 'zoomed' || mode === 'whole') {
+        this.mapZoomMode = mode
+        this.scheduleSync(0)
+      }
+    })
+    this.client.listenUI('oa:ui:mapTravel', () => {
+      const dest = this.selectedDestinationId ?? this.controller.viewModel.snapshot?.overland.availableLocations[0]?.id
+      if (dest) void this.dispatchBeta('overland-travel', { destinationId: dest })
+    })
+    this.client.listenUI('oa:ui:mapToggleLocal', () => {
+      this.closeAllModalWindows()
+      this.callbacks.toggleTownmap()
+    })
+    this.client.listenUI('oa:ui:writtenPage', (delta: unknown) => {
+      const step = typeof delta === 'number' ? delta : 1
+      const maxPage = Math.max(0, this.activeWrittenDoc.pages.length - 1)
+      this.writtenPageIndex = Math.min(maxPage, Math.max(0, this.writtenPageIndex + step))
+      this.scheduleSync(0)
+    })
+    this.client.listenUI('oa:ui:writtenBookmark', () => {
+      this.writtenBookmarked = !this.writtenBookmarked
+      this.client.guiManager.findWidget('writtenWin.bookmarkBtn')?.setSprite(
+        this.writtenBookmarked ? 'unbookmarkbutt' : 'bookmarkbutt',
+      )
+      this.scheduleSync(0)
+    })
+  }
+
+  private readonly onInventory = (state: InventoryState | null) => { this.latestInventory = state; this.scheduleSync(0) }
+  private readonly onCharacter = (state: CharacterState | null) => { this.latestCharacter = state; this.scheduleSync(0) }
+  private readonly onConversation = (state: ConversationState | null) => {
+    this.latestConversation = state
+    if (state?.status === 'ready') this.switchBottomDrum('dialogPanel')
+    this.scheduleSync(0)
+  }
+  private readonly onMerchant = (state: MerchantState | null) => {
+    this.latestMerchant = state
+    if (state?.status === 'ready') this.openWindow('merchant')
+    else if (this.activeWindow === 'merchant') this.closeAllModalWindows()
+    else this.scheduleSync(0)
+  }
+  private readonly onCompanions = (state: CompanionState | null) => { this.latestCompanions = state; this.scheduleSync(0) }
+  private readonly onExamine = (state: ExamineState | null) => {
+    this.latestExamine = state
+    if (state?.text) this.pushLog(state.text)
+    this.scheduleSync(0)
+  }
+  private readonly onJournal = (state: JournalState | null) => { this.latestJournal = state; this.scheduleSync(0) }
+  private readonly onTravel = (state: TravelState | null) => { this.latestTravel = state; this.scheduleSync(0) }
+  private readonly onResources = (state: ResourcesSnapshot | null) => { this.latestResources = state; this.scheduleSync(0) }
+
+  private bindClientEvents(): void {
+    this.client.events.on('Player:InventoryUpdated', this.onInventory)
+    this.client.events.on('Player:CharacterUpdated', this.onCharacter)
+    this.client.events.on('Player:ConversationUpdated', this.onConversation)
+    this.client.events.on('Player:MerchantUpdated', this.onMerchant)
+    this.client.events.on('Player:CompanionsUpdated', this.onCompanions)
+    this.client.events.on('Player:ExamineUpdated', this.onExamine)
+    this.client.events.on('Player:JournalUpdated', this.onJournal)
+    this.client.events.on('World:TravelUpdated', this.onTravel)
+    this.client.events.on('Player:ResourcesUpdated', this.onResources)
+
+    this.latestInventory = this.client.inventoryState ?? null
+    this.latestCharacter = this.client.characterState ?? null
+    this.latestConversation = this.client.conversationState ?? null
+    this.latestMerchant = this.client.merchantState ?? null
+    this.latestCompanions = this.client.companionState ?? null
+    this.latestExamine = this.client.examineState ?? null
+    this.latestJournal = this.client.journalState ?? null
+    this.latestTravel = this.client.travelState ?? null
+    this.latestResources = this.client.resourceState ?? this.client.authorityState?.resources ?? null
+  }
+
+  private unbindClientEvents(): void {
+    this.client.events.off('Player:InventoryUpdated', this.onInventory)
+    this.client.events.off('Player:CharacterUpdated', this.onCharacter)
+    this.client.events.off('Player:ConversationUpdated', this.onConversation)
+    this.client.events.off('Player:MerchantUpdated', this.onMerchant)
+    this.client.events.off('Player:CompanionsUpdated', this.onCompanions)
+    this.client.events.off('Player:ExamineUpdated', this.onExamine)
+    this.client.events.off('Player:JournalUpdated', this.onJournal)
+    this.client.events.off('World:TravelUpdated', this.onTravel)
+    this.client.events.off('Player:ResourcesUpdated', this.onResources)
+  }
+
+  private async cycleCombatMode(): Promise<void> {
+    const order: readonly CombatModeKind[] = ['realtime', 'turn-based', 'fast-turn-based']
+    const current = this.controller.viewModel.combatMode
+    const next = order[(order.indexOf(current) + 1) % order.length]!
+    await this.dispatchBeta('set-combat-mode', { mode: next })
+  }
+
+  private async triggerHotbarSlot(slotIndex: number): Promise<void> {
+    const vm = this.controller.viewModel
+    const slot = vm.hotbar[slotIndex]
+    if (!slot || slot.kind === 'empty' || !slot.targetId) return
+    if (slot.kind === 'spell') {
+      await this.dispatchBeta('cast-spell', {
+        spellId: Number(slot.targetId),
+        ...(vm.selectedTarget ? { targetId: vm.selectedTarget.id } : {}),
+      })
+    } else if (slot.kind === 'schematic') {
+      await this.dispatchBeta('craft-beta-schematic', { schematicId: slot.targetId })
+    } else if (slot.kind === 'item' && this.client.player?.id) {
+      await this.client.useInventoryItem(slot.targetId, this.client.player.id)
+    } else if (slot.kind === 'skill') {
+      this.client.emitUI('oa:ui:useActiveSkill', slot.targetId)
+    }
+  }
+
+  private bindEntryToQuickslot(kind: 'spell' | 'schematic' | 'item' | 'skill', targetId: string, name: string): void {
+    const idx = this.assignSlotIndex
+    this.controller.assignHotbarSlot(idx, {
+      kind,
+      targetId,
+      label: name.slice(0, 6),
+    })
+    this.pushLog(`Bound ${name} to Quickslot ${idx === 9 ? 0 : idx + 1}.`)
+    this.assignSlotIndex = (idx + 1) % 10
+    this.scheduleSync(0)
+  }
+
+  private currentDisciplineSchematics() {
+    const all = ArcanumHudController.catalogs.schematics.filter(s => s.primaryDiscipline === this.selectedDiscipline)
+    return all.filter(s => s.source === this.selectedSchematicType)
+  }
+
+  private getPortraitAssetUrl(big = false): string | null {
+    const mgr = this.client.guiManager
+    const id = big ? `${this.selectedPortraitBase}_b` : this.selectedPortraitBase
+    const meta = mgr.getPortrait?.(id)
+    const url = meta?.assetUrl ?? mgr.getSprite(big ? `portrait${this.selectedPortraitBase}b` : `portrait${this.selectedPortraitBase}`)?.url ?? null
+    if (url) preloadDynamicIconUrls([url])
+    return url
+  }
+
+  private resolveNpcPortraitUrl(name: string, fallbackId = 'npcvirg'): string | null {
+    const mgr = this.client.guiManager
+    const lower = name.toLowerCase()
+    let matchedId = fallbackId
+    for (const [kw, pid] of NPC_PORTRAIT_BY_KEYWORD) {
+      if (lower.includes(kw)) {
+        matchedId = pid
+        break
+      }
+    }
+    const meta = mgr.getPortrait?.(matchedId)
+    if (meta?.assetUrl) return meta.assetUrl
+    return mgr.getSprite(`portrait${matchedId}`)?.url ?? null
+  }
+
+  private syncRecentSkillButtons(): void {
+    const mgr = this.client.guiManager
+    const [s1, s2] = this.recentActiveSkills
+    const m1 = ACTIVE_SKILL_META[s1] ?? ACTIVE_SKILL_META.prowl!
+    const m2 = ACTIVE_SKILL_META[s2] ?? ACTIVE_SKILL_META.pickpocket!
+    const b1 = mgr.findWidget('bottomWin.lastSlot1') as GuiButton | undefined
+    const b2 = mgr.findWidget('bottomWin.lastSlot2') as GuiButton | undefined
+    if (b1) {
+      b1.baseSpriteKey = m1.sprite
+      b1.setSprite(m1.sprite)
+      b1.changeFrame(0)
+      if (b1.element instanceof HTMLElement) b1.element.title = m1.label
+      b1.onClick = () => this.client.emitUI('oa:ui:useActiveSkill', s1)
+    }
+    if (b2) {
+      b2.baseSpriteKey = m2.sprite
+      b2.setSprite(m2.sprite)
+      b2.changeFrame(0)
+      if (b2.element instanceof HTMLElement) b2.element.title = m2.label
+      b2.onClick = () => this.client.emitUI('oa:ui:useActiveSkill', s2)
+    }
+  }
+
+  private syncAllWidgets(): void {
+    const mgr = this.client.guiManager
+    const vm = this.controller.viewModel
+    const snap = vm.snapshot
+
+    this.syncTopBar(mgr, vm, snap)
+    this.syncBottomBar(mgr, vm, snap)
+
+    if (this.activeWindow === 'inventory') {
+      this.renderPaperdoll()
+      this.renderBackpack()
+    } else if (this.activeWindow === 'loot') {
+      this.renderLootWindow()
+      this.renderBackpack()
+    } else if (this.activeWindow === 'merchant') {
+      this.renderBarterWindow()
+      this.renderBackpack()
+    } else if (this.activeWindow === 'character' || this.activeWindow === 'spells') {
+      this.renderCharacterAndSpells()
+    } else if (this.activeWindow === 'records') {
+      this.renderLogbook()
+    } else if (this.activeWindow === 'schematics') {
+      this.renderSchematics()
+    } else if (this.activeWindow === 'overland') {
+      this.renderWorldMap()
+    } else if (this.activeWindow === 'rest') {
+      this.renderRestModal()
+    } else if (this.activeWindow === 'fate') {
+      this.renderFateModal()
+    } else if (this.activeWindow === 'pause') {
+      this.renderPauseMenu()
+    } else if (this.activeWindow === 'options') {
+      this.renderOptionsMenu()
+    } else if (this.activeWindow === 'written') {
+      this.renderWrittenReader()
+    } else if (this.activeWindow === 'saves' || this.activeWindow === 'audio' || this.activeWindow === 'party') {
+      this.renderSaveAndSystemModal()
+    }
+
+    this.syncWindowChrome(mgr)
+  }
+
+  private syncWindowChrome(mgr: GameClient['guiManager']): void {
+    if (typeof document === 'undefined') return
+    const guiRoot = document.querySelector('#gui page') ?? document.getElementById('gui')
+    if (!guiRoot) return
+
+    let chromeEl = guiRoot.querySelector<HTMLElement>('[data-oa-window-chrome="true"]')
+    const win = this.activeWindow
+
+    let sizeMode: '400' | '600' | null = null
+    let title = ''
+    let portholeSpec: { readonly left: number; readonly top: number; readonly bezelSprite: string } | null = null
+    if (win === 'character' || win === 'spells') {
+      sizeMode = '400'
+      portholeSpec = { left: 12, top: 10, bezelSprite: 'charpcc' }
+      title =
+        this.selectedCharMainTab === 'spellsTab'
+          ? 'Magickal Colleges'
+          : this.selectedCharMainTab === 'disciplinesTab'
+            ? 'Technological Disciplines'
+            : 'Character Sheet'
+    } else if (win === 'inventory') {
+      sizeMode = '400'
+      portholeSpec = { left: 11, top: 9, bezelSprite: 'lnspapr' }
+      title = 'Inventory & Equipment'
+    } else if (win === 'loot') {
+      sizeMode = '400'
+      portholeSpec = { left: 16, top: 17, bezelSprite: 'lnsloot' }
+      title = 'Container & Inventory'
+    } else if (win === 'merchant') {
+      sizeMode = '400'
+      portholeSpec = { left: 16, top: 17, bezelSprite: 'lnsbart' }
+      title = 'Merchant Barter'
+    } else if (win === 'records') {
+      sizeMode = '400'
+      portholeSpec = { left: 25, top: 24, bezelSprite: 'pcwincvr' }
+      title = 'Logbook'
+    } else if (win === 'schematics') {
+      sizeMode = '400'
+      portholeSpec = { left: 50, top: 26, bezelSprite: 'schmpclens' }
+      title = 'Technological Schematics'
+    } else if (win === 'overland') {
+      sizeMode = '400'
+      portholeSpec = { left: 25, top: 24, bezelSprite: 'pcwincvr' }
+      title = 'World Map'
+    } else if (win === 'written') {
+      sizeMode = '400'
+      portholeSpec = { left: 25, top: 24, bezelSprite: 'pcwincvr' }
+      const rawTitle = this.activeWrittenDoc.title || 'Written Document'
+      title = (rawTitle.length > 26 ? (rawTitle.split(/\s*[—–]\s*/)[0] ?? rawTitle) : rawTitle).slice(0, 26)
+    } else if (win === 'options') {
+      sizeMode = '600'
+      title = 'Game Options'
+    } else if (win === 'saves' || win === 'audio' || win === 'party') {
+      sizeMode = '600'
+      title = 'Save & Load Game'
+    } else if (win === 'pause') {
+      sizeMode = '600'
+      title = ''
+    }
+
+    const hadPorthole = this.activePortholeSpec !== null
+    this.activePortholeSpec = portholeSpec
+
+    if (!sizeMode) {
+      if (chromeEl) {
+        chromeEl.style.display = 'none'
+      }
+      return
+    }
+
+    if (!chromeEl) {
+      chromeEl = document.createElement('div')
+      chromeEl.setAttribute('data-oa-window-chrome', 'true')
+      chromeEl.innerHTML = `
+        <div class="oa-window-bezel">
+          <span class="oa-window-rivet oa-window-rivet--tl"></span>
+          <span class="oa-window-rivet oa-window-rivet--tr"></span>
+          <span class="oa-window-rivet oa-window-rivet--ml"></span>
+          <span class="oa-window-rivet oa-window-rivet--mr"></span>
+          <span class="oa-window-rivet oa-window-rivet--bl"></span>
+          <span class="oa-window-rivet oa-window-rivet--br"></span>
+        </div>
+        <div class="oa-porthole-viewport" data-oa-porthole="true" style="display:none">
+          <canvas class="oa-porthole-canvas" width="178" height="178"></canvas>
+          <div class="oa-porthole-bezel" data-oa-porthole-bezel="true"></div>
+        </div>
+        <div class="oa-window-crown" data-oa-window-crown="true">
+          <div class="oa-window-crown-title" data-oa-window-title="true"></div>
+          <button type="button" class="oa-window-close-btn" data-oa-window-close="true" title="Close Window (Esc)" aria-label="Close Window"></button>
+        </div>`
+      chromeEl.querySelector<HTMLButtonElement>('[data-oa-window-close="true"]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        this.closeAllModalWindows()
+      })
+      this.portholeCanvas = chromeEl.querySelector<HTMLCanvasElement>('.oa-porthole-canvas')
+      this.portholeCtx = this.portholeCanvas?.getContext('2d', { alpha: false }) ?? null
+      if (this.portholeCtx) {
+        this.portholeCtx.imageSmoothingEnabled = false
+      }
+      guiRoot.appendChild(chromeEl)
+    }
+
+    chromeEl.className = `oa-modal-window-chrome oa-modal-window-chrome--${sizeMode}`
+    chromeEl.style.display = 'block'
+
+    const topBarUrl = sizeMode === '400' ? (mgr.getSprite('charcreatetopbar')?.url ?? null) : null
+    const cancelUrl = mgr.getSprite('lilcancel')?.url ?? null
+    const crownSig = `${sizeMode}|${title}|${topBarUrl ?? ''}|${cancelUrl ?? ''}`
+    if (chromeEl.dataset.oaChromeSig !== crownSig) {
+      chromeEl.dataset.oaChromeSig = crownSig
+      const crownEl = chromeEl.querySelector<HTMLElement>('[data-oa-window-crown="true"]')
+      const titleEl = chromeEl.querySelector<HTMLElement>('[data-oa-window-title="true"]')
+      const closeBtn = chromeEl.querySelector<HTMLButtonElement>('[data-oa-window-close="true"]')
+      if (crownEl) {
+        crownEl.className = `oa-window-crown${sizeMode === '400' ? ' oa-window-crown--raised' : ' oa-window-crown--inline'}`
+        crownEl.style.backgroundImage = topBarUrl ? `url("${topBarUrl.replaceAll('"', '\\"')}")` : ''
+      }
+      if (titleEl) {
+        titleEl.style.display = title ? 'flex' : 'none'
+        titleEl.innerHTML = title
+          ? renderBitmapTextHtml(mgr, 'morph15font', title, { color: '#f4d258', align: 'center' })
+          : ''
+      }
+      if (closeBtn) {
+        closeBtn.className = `oa-window-close-btn${cancelUrl ? ' has-sprite' : ''}`
+        closeBtn.style.backgroundImage = cancelUrl ? `url("${cancelUrl.replaceAll('"', '\\"')}")` : ''
+        closeBtn.innerHTML = cancelUrl ? '' : '<span class="oa-window-close-fallback" aria-hidden="true">&times;</span>'
+      }
+    }
+
+    const portholeEl = chromeEl.querySelector<HTMLElement>('[data-oa-porthole="true"]')
+    const portholeBezelEl = chromeEl.querySelector<HTMLElement>('[data-oa-porthole-bezel="true"]')
+    if (portholeEl && portholeBezelEl) {
+      if (!portholeSpec) {
+        portholeEl.style.display = 'none'
+      } else {
+        portholeEl.style.display = 'block'
+        portholeEl.style.left = `${portholeSpec.left}px`
+        portholeEl.style.top = `${portholeSpec.top}px`
+        const bezelUrl = mgr.getSprite(portholeSpec.bezelSprite)?.url ?? null
+        const bezelSig = `${portholeSpec.bezelSprite}|${bezelUrl ?? ''}`
+        if (portholeBezelEl.dataset.oaBezelSig !== bezelSig) {
+          portholeBezelEl.dataset.oaBezelSig = bezelSig
+          portholeBezelEl.className = `oa-porthole-bezel${bezelUrl ? '' : ' is-fallback'}`
+          portholeBezelEl.style.backgroundImage = bezelUrl ? `url("${bezelUrl.replaceAll('"', '\\"')}")` : ''
+        }
+        if (!hadPorthole) {
+          this.client.requestImmediatePostRender?.(true)
+        }
+      }
+    }
+  }
+
+  private drawPortholeFrame(info: PortholeFrameInfo): void {
+    if (this.disposed || !this.activePortholeSpec) return
+    const dstCanvas = this.portholeCanvas
+    const ctx = this.portholeCtx
+    const srcCanvas = info.canvas
+    if (!dstCanvas || !ctx || !srcCanvas || srcCanvas.width <= 0 || srcCanvas.height <= 0) return
+
+    // Original Arcanum.exe ui_pclens (0x00550da0 / 0x00551080) captures a 178x178
+    // world-pixel viewport centered on the PC (shifted 48px above ground contact so
+    // the full character body + selection ring + surrounding room/actors fit inside)
+    // and blits it into the 89x89 circular porthole beneath the brass lens mask.
+    const dpr = Math.max(1, Math.min(2, info.resolution || 1))
+    const targetSize = Math.round(178 * dpr)
+    if (dstCanvas.width !== targetSize || dstCanvas.height !== targetSize) {
+      dstCanvas.width = targetSize
+      dstCanvas.height = targetSize
+      ctx.imageSmoothingEnabled = false
+    }
+
+    ctx.fillStyle = '#000000'
+    ctx.fillRect(0, 0, targetSize, targetSize)
+
+    const zoom = info.zoom > 0 ? info.zoom : 1
+    const cropScreenSize = 178 * zoom
+    const halfCrop = cropScreenSize * 0.5
+    const centerX = info.hasPlayer ? info.playerScreenX : info.screenWidth * 0.5
+    const centerY = info.hasPlayer ? info.playerScreenY - 48 * zoom : info.screenHeight * 0.5
+
+    const res = info.resolution || 1
+    const srcLeft = Math.round((centerX - halfCrop) * res)
+    const srcTop = Math.round((centerY - halfCrop) * res)
+    const srcSpan = Math.max(1, Math.round(cropScreenSize * res))
+
+    const clampLeft = Math.max(0, srcLeft)
+    const clampTop = Math.max(0, srcTop)
+    const clampRight = Math.min(srcCanvas.width, srcLeft + srcSpan)
+    const clampBottom = Math.min(srcCanvas.height, srcTop + srcSpan)
+    const clampW = clampRight - clampLeft
+    const clampH = clampBottom - clampTop
+    if (clampW <= 0 || clampH <= 0) return
+
+    const scale = targetSize / srcSpan
+    const dstX = Math.round((clampLeft - srcLeft) * scale)
+    const dstY = Math.round((clampTop - srcTop) * scale)
+    const dstW = Math.max(1, Math.round(clampW * scale))
+    const dstH = Math.max(1, Math.round(clampH * scale))
+
+    ctx.drawImage(srcCanvas, clampLeft, clampTop, clampW, clampH, dstX, dstY, dstW, dstH)
+  }
+
+  private syncTopBar(mgr: GameClient['guiManager'], vm: ReturnType<ArcanumHudController['viewModel']['valueOf']> extends never ? never : ArcanumHudController['viewModel'], snap: BetaGameplaySnapshot | null): void {
+    const topWin = mgr.findWidget('topWin')
+    if (!(topWin?.element instanceof HTMLElement)) return
+    topWin.element.setAttribute('data-arcanum-top-bar', 'true')
+    this.syncTopBarActiveButtons()
+
+    mgr.findWidget('topWin.fatePoints')?.setValue(String(snap?.actor.fatePoints ?? 0).padStart(2, '0'))
+    const hour = snap?.worldClock.hour ?? 10
+    const minute = snap?.worldClock.minute ?? 0
+    const timePercent = Math.round(((hour * 60 + minute) / 1440) * 100)
+    const timeGauge = mgr.findWidget('topWin.timeGauge')
+    timeGauge?.setValue(timePercent)
+    if (timeGauge?.element instanceof HTMLElement) {
+      timeGauge.element.setAttribute('data-arcanum-clock', 'true')
+      timeGauge.element.title = `${vm.clockText} · ${vm.daylightLabel}`
+    }
+
+    // Middle 5 Maintained-Spell Sockets (`[280, 2]`, 235x35, 50px pitch):
+    // Retail Arcanum.exe renders `splslt1..5` (32x32 at [281+i*50, 3]) for open slots (i < floor(IN / 4))
+    // and `spplugged1..5` (35x35 at [280+i*50, 2]) for plugged wood covers (i >= floor(IN / 4)).
+    const plugHost = ensureOverlayHost(topWin, 'followers-and-maintained', { left: 280, top: 2, width: 235, height: 35 })
+    if (plugHost) {
+      const maintained = snap?.actor.maintainedSpells ?? []
+      const intel = snap?.actor.attributes.intelligence ?? 8
+      const openSlots = Math.min(5, Math.max(0, Math.floor(intel / 4)))
+      plugHost.style.pointerEvents = maintained.length > 0 ? 'auto' : 'none'
+      const slotNodes: string[] = []
+      for (let idx = 0; idx < 5; idx++) {
+        if (idx < openSlots) {
+          const openBg = mgr.getSprite(`splslt${idx + 1}`)?.url ?? null
+          const m = maintained[idx]
+          const sp = m ? ArcanumHudController.catalogs.spells.find(s => String(s.spellId) === String(m.spellId)) : undefined
+          const collegeSpells = sp ? ArcanumHudController.catalogs.spells.filter(s => s.college === sp.college) : []
+          const rank = sp ? Math.max(1, collegeSpells.findIndex(s => s.spellId === sp.spellId) + 1) : 1
+          const spellIcon = sp ? this.resolveSpellIconUrl(sp.college, rank) : null
+          const title = m
+            ? `${sp?.name ?? `Maintained Spell #${m.spellId}`} (${m.fatiguePerTick} FT/tick)`
+            : `Maintained Spell Slot ${idx + 1}`
+          slotNodes.push(`<div class="oa-top-plug-slot oa-top-plug-slot--open" style="left:${1 + idx * 50}px;top:1px;${openBg ? `background-image:url('${escapeHtml(openBg)}')` : ''}" title="${escapeHtml(title)}">
+            ${spellIcon ? `<img src="${escapeHtml(spellIcon)}" alt="" />` : ''}
+          </div>`)
+        } else {
+          const plugBg = mgr.getSprite(`spplugged${idx + 1}`)?.url ?? null
+          slotNodes.push(`<div class="oa-top-plug-slot oa-top-plug-slot--plugged" style="left:${idx * 50}px;top:0px;${plugBg ? `background-image:url('${escapeHtml(plugBg)}')` : ''}"></div>`)
+        }
+      }
+      setOverlayHtml(plugHost, `<div class="oa-top-plug-strip">${slotNodes.join('')}</div>`)
+    }
+
+    // Vertical Follower Portrait Stack hanging below IntTop on the left viewport edge (`x=10, y=49`, FollowerFrame 40x49)
+    const guiRoot = document.getElementById('gui')
+    if (guiRoot) {
+      let folHost = guiRoot.querySelector<HTMLElement>('[data-oa-follower-stack]')
+      if (!folHost) {
+        folHost = document.createElement('div')
+        folHost.setAttribute('data-oa-follower-stack', 'true')
+        folHost.className = 'oa-follower-stack'
+        guiRoot.appendChild(folHost)
+      }
+      const frameUrl = mgr.getSprite('FollowerFrame')?.url ?? null
+      const hpBarUrl = mgr.getSprite('FollowerFrameHP')?.url ?? null
+      const ftBarUrl = mgr.getSprite('FollowerFrameFT')?.url ?? null
+      const companions = this.latestCompanions?.companions ?? []
+      const partyPeers = snap?.partyActors ?? []
+      const cards: string[] = []
+      for (const comp of companions.slice(0, 5)) {
+        const res = this.latestResources?.actors.find(a => a.id === comp.id)
+        const hpPct = res && res.maxHitPoints > 0 ? Math.min(100, Math.max(0, Math.round((res.hitPoints / res.maxHitPoints) * 100))) : 100
+        const ftPct = res && res.maxFatigue > 0 ? Math.min(100, Math.max(0, Math.round((res.fatiguePoints / res.maxFatigue) * 100))) : 100
+        const portUrl = this.resolveNpcPortraitUrl(comp.label, 'npcvirg')
+        const menuOpen = this.selectedFollowerMenuId === comp.id
+        cards.push(`<div class="oa-follower-slot">
+          <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(comp.id)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(comp.label)} (${comp.order})">
+            <span class="oa-follower-port-box">
+              ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : `<span class="oa-follower-initials">${escapeHtml(comp.label.slice(0, 2).toUpperCase())}</span>`}
+            </span>
+            <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:${hpPct}%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
+            <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:${ftPct}%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
+          </button>
+          ${menuOpen ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(comp.id)}">
+            <button type="button" data-fcmd="follow" data-fid="${escapeHtml(comp.id)}">Follow</button>
+            <button type="button" data-fcmd="wait" data-fid="${escapeHtml(comp.id)}">Wait</button>
+            <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(comp.id)}">Back Off</button>
+            <button type="button" data-fcmd="attack" data-fid="${escapeHtml(comp.id)}">Attack</button>
+            <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(comp.id)}">Inventory</button>
+          </div>` : ''}
+        </div>`)
+      }
+      for (const peer of partyPeers.slice(0, Math.max(0, 5 - cards.length))) {
+        const hpPctPeer = peer.maxHp > 0 ? Math.min(100, Math.round((peer.hp / peer.maxHp) * 100)) : 100
+        const portUrl = mgr.getPortrait?.('elf1')?.assetUrl ?? mgr.getSprite('portraitelf1')?.url ?? null
+        const menuOpen = this.selectedFollowerMenuId === peer.actorId
+        cards.push(`<div class="oa-follower-slot">
+          <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(peer.actorId)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(peer.displayName)} (${peer.hp}/${peer.maxHp} HP)">
+            <span class="oa-follower-port-box">
+              ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : `<span class="oa-follower-initials">${escapeHtml(peer.displayName.slice(0, 2).toUpperCase())}</span>`}
+            </span>
+            <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:${hpPctPeer}%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
+            <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:100%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
+          </button>
+          ${menuOpen ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(peer.actorId)}">
+            <button type="button" data-fcmd="follow" data-fid="${escapeHtml(peer.actorId)}">Follow</button>
+            <button type="button" data-fcmd="wait" data-fid="${escapeHtml(peer.actorId)}">Wait</button>
+            <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(peer.actorId)}">Back Off</button>
+            <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(peer.actorId)}">Inventory</button>
+            <button type="button" data-fcmd="character" data-fid="${escapeHtml(peer.actorId)}">Character</button>
+          </div>` : ''}
+        </div>`)
+      }
+      folHost.style.display = cards.length > 0 && this.activeWindow === 'none' ? 'flex' : 'none'
+      setOverlayHtml(folHost, cards.join(''), () => {
+        folHost.querySelectorAll<HTMLButtonElement>('[data-comp-menu]').forEach(btn => {
+          btn.onclick = e => {
+            e.stopPropagation()
+            const id = btn.getAttribute('data-comp-menu')
+            this.selectedFollowerMenuId = this.selectedFollowerMenuId === id ? null : id
+            this.scheduleSync(0)
+          }
+        })
+        folHost.querySelectorAll<HTMLButtonElement>('[data-fcmd]').forEach(btn => {
+          btn.onclick = e => {
+            e.stopPropagation()
+            const cmd = btn.getAttribute('data-fcmd')
+            const fid = btn.getAttribute('data-fid')
+            this.selectedFollowerMenuId = null
+            if (cmd === 'inventory') {
+              this.openWindow('inventory')
+            } else if (cmd === 'character') {
+              this.openWindow('character')
+            } else if (fid && (cmd === 'follow' || cmd === 'wait')) {
+              void this.client.orderCompanion(fid, cmd)
+              this.pushLog(`Ordered follower to ${cmd}.`)
+            } else if (cmd) {
+              this.pushLog(`Follower command: ${cmd}.`)
+            }
+            this.scheduleSync(0)
+          }
+        })
+      })
+    }
+  }
+
+  private syncBottomBar(mgr: GameClient['guiManager'], vm: ArcanumHudController['viewModel'], snap: BetaGameplaySnapshot | null): void {
+    const bottomWin = mgr.findWidget('bottomWin')
+    if (!(bottomWin?.element instanceof HTMLElement)) return
+    bottomWin.element.setAttribute('data-arcanum-bottom-bar', 'true')
+
+    const resActor = this.latestResources?.actors.find(a => a.id === this.client.player?.id)
+    const hp = resActor?.hitPoints ?? vm.healthVial.current
+    const maxHp = resActor?.maxHitPoints ?? vm.healthVial.max
+    const ft = resActor?.fatiguePoints ?? vm.fatigueVial.current
+    const maxFt = resActor?.maxFatigue ?? vm.fatigueVial.max
+    const hpPct = maxHp > 0 ? Math.min(100, Math.max(0, Math.round((hp / maxHp) * 100))) : 100
+    const ftPct = maxFt > 0 ? Math.min(100, Math.max(0, Math.round((ft / maxFt) * 100))) : 100
+
+    mgr.findWidget('bottomWin.healthBar')?.setValue(hpPct)
+    mgr.findWidget('bottomWin.healthPoints')?.setValue(String(hp).padStart(3, '0'))
+    mgr.findWidget('bottomWin.fatigueBar')?.setValue(ftPct)
+    mgr.findWidget('bottomWin.fatiguePoints')?.setValue(String(ft).padStart(3, '0'))
+
+    const gold = snap?.actor.gold ?? 0
+    mgr.findWidget('bottomWin.goldNumber')?.setValue(String(gold).padStart(6, '0'))
+    const xp = snap?.actor.experiencePoints ?? 0
+    const lv = snap?.actor.level ?? 1
+    const { percent: xpPct } = arcanumXpProgress(xp, lv)
+    const xpWidget = mgr.findWidget('bottomWin.xpGauge') ?? mgr.findWidget('xpGauge')
+    xpWidget?.setValue(xpPct)
+    if (xpWidget?.element instanceof HTMLElement) {
+      xpWidget.element.style.clipPath = `inset(0 ${100 - xpPct}% 0 0)`
+    }
+    const litXpPips = Math.floor(xpPct / 10)
+    for (let i = 0; i < 10; i++) {
+      const pip = mgr.findWidget(`bottomWin.xpPipes.xp${i}`) ?? mgr.findWidget(`xp${i}`)
+      if (i < litXpPips) pip?.show()
+      else pip?.hide()
+    }
+
+    // Combat Button active glow & AP Bar strict turn-based visibility
+    ;(mgr.findWidget('bottomWin.combatBtn') as GuiButton | undefined)?.setActiveState(vm.combatMode !== 'realtime')
+    this.syncRecentSkillButtons()
+
+    const apBar = mgr.findWidget('bottomWin.apBar')
+    if (apBar) {
+      if (vm.inTurnBasedCombat || vm.combatMode !== 'realtime') {
+        apBar.show()
+        const maxAp = vm.maxAp > 0 ? vm.maxAp : 10
+        const remAp = vm.inTurnBasedCombat ? vm.remainingAp : maxAp
+        for (let i = 0; i < 20; i++) {
+          const pip = mgr.findWidget(`ap${i}`) ?? mgr.findWidget(`bottomWin.apBar.ap${i}`)
+          if (!pip) continue
+          if (i < remAp) pip.setSprite('APGreen')
+          else if (i < maxAp) pip.setSprite('APRed')
+          else pip.setSprite('APOrange')
+        }
+      } else {
+        apBar.hide()
+      }
+    }
+
+    // 10 Quickslots (`[197, 4]`, 406x32): clean empty brass recesses (no non-retail 1..9,0 key text!)
+    const hotSlotOffsets = [0, 39, 77, 117, 155, 219, 257, 297, 335, 375]
+    const hotbarHost = ensureOverlayHost(bottomWin, 'hotbar', { left: 197, top: 4, width: 406, height: 32 })
+    if (hotbarHost) {
+      const hotbarHtml = hotSlotOffsets.map((left, idx) => {
+        const entry = vm.hotbar[idx]
+        const keyNum = idx === 9 ? '0' : String(idx + 1)
+        const label = entry && entry.kind !== 'empty' ? entry.label : ''
+        const iconUrl = entry && entry.kind !== 'empty' ? this.resolveHotbarIconUrl(entry) : null
+        const scaleToFit = entry?.kind === 'item' || entry?.kind === 'schematic'
+        return `<button type="button" class="oa-hotslot-btn${iconUrl ? ' has-icon' : ''}" data-hotbar-slot="${idx}" style="left:${left}px" title="Quickslot ${keyNum}${label ? `: ${escapeHtml(label)} (Right-click to clear)` : ''}">
+          ${iconUrl ? `<span class="oa-hotslot-sprite${scaleToFit ? ' is-scaled' : ''}" style="background-image:url('${escapeHtml(iconUrl)}')"></span>` : ''}
+          ${label ? `<span class="${iconUrl ? 'oa-sr-only' : 'oa-hotslot-label'}">${escapeHtml(label)}</span>` : ''}
+        </button>`
+      }).join('')
+      setOverlayHtml(hotbarHost, hotbarHtml, () => {
+        hotbarHost.querySelectorAll<HTMLButtonElement>('[data-hotbar-slot]').forEach(btn => {
+          const slotIdx = Number(btn.getAttribute('data-hotbar-slot') ?? '0')
+          btn.onclick = e => {
+            e.stopPropagation()
+            void this.triggerHotbarSlot(slotIdx)
+          }
+          btn.oncontextmenu = e => {
+            e.preventDefault()
+            e.stopPropagation()
+            this.controller.assignHotbarSlot(slotIdx, { kind: 'empty', targetId: null, label: '' })
+            this.scheduleSync(0)
+          }
+        })
+      })
+    }
+
+    // Render active rotating 410x107 bottom drum content
+    if (this.activeBottomDrum === 'dialogPanel') {
+      this.renderDialogDrum(bottomWin, hp, maxHp, ft, maxFt)
+    } else if (this.activeBottomDrum === 'spellsPanel') {
+      this.renderSpellsDrum()
+    } else if (this.activeBottomDrum === 'schematicsPanel') {
+      this.renderSchematicsDrum()
+    } else if (this.activeBottomDrum === 'skillsPanel') {
+      this.renderSkillsDrum()
+    }
+  }
+
+  private renderDialogDrum(bottomWin: GuiWidget, pcHp: number, pcMaxHp: number, pcFt: number, pcMaxFt: number): void {
+    const vm = this.controller.viewModel
+    const snap = vm.snapshot
+    const mgr = this.client.guiManager
+    const coopDlg = snap?.activeDialogue
+    const npcConv = this.latestConversation?.status === 'ready' ? this.latestConversation : null
+    const target = vm.selectedTarget
+
+    const showTargetBars = Boolean(target || npcConv || coopDlg?.pendingVote)
+    for (const barId of ['healthBarBg2', 'healthBarFill2', 'fatigueBarBg2', 'fatigueBarFill2', 'level', 'healthPoints2', 'fatiguePoints2']) {
+      const w = mgr.findWidget(`dialogPanel.${barId}`)
+      if (showTargetBars) w?.show()
+      else w?.hide()
+    }
+
+    if (target || npcConv || coopDlg?.pendingVote) {
+      const speakerName = npcConv?.speaker || coopDlg?.npcId || target?.name || 'Stranger'
+      const targetRes = target?.id ? this.latestResources?.actors.find(a => a.id === target.id) : undefined
+      const dispHp = targetRes?.hitPoints ?? target?.hp ?? pcHp
+      const dispMaxHp = targetRes?.maxHitPoints ?? target?.maxHp ?? (target?.hp ?? pcMaxHp)
+      const dispFt = targetRes?.fatiguePoints ?? pcFt
+      const dispMaxFt = targetRes?.maxFatigue ?? pcMaxFt
+      const hpPctNum = dispMaxHp > 0 ? Math.round((Math.min(dispMaxHp, Math.max(0, dispHp)) / dispMaxHp) * 100) : 100
+      const ftPctNum = dispMaxFt > 0 ? Math.round((Math.min(dispMaxFt, Math.max(0, dispFt)) / dispMaxFt) * 100) : 100
+      const hpBarWidth = Math.round((hpPctNum / 100) * 235)
+      const ftBarWidth = Math.round((ftPctNum / 100) * 235)
+
+      const nameWidget = mgr.findWidget('dialogPanel.name')
+      nameWidget?.setValue(speakerName)
+      mgr.findWidget('dialogPanel.reaction')?.setValue(
+        target?.hostile ? 'Reaction: 15 (Hostile)' : 'Reaction: 53 (Neutral)',
+      )
+      mgr.findWidget('dialogPanel.level')?.setValue('Level: 1')
+      mgr.findWidget('dialogPanel.healthPoints2')?.setValue(`${dispHp}/${dispMaxHp}`)
+      mgr.findWidget('dialogPanel.fatiguePoints2')?.setValue(`${dispFt}/${dispMaxFt}`)
+
+      const hpFillEl = mgr.findWidget('dialogPanel.healthBarFill2')?.element
+      if (hpFillEl instanceof HTMLElement) hpFillEl.style.width = `${hpBarWidth}px`
+      const ftFillEl = mgr.findWidget('dialogPanel.fatigueBarFill2')?.element
+      if (ftFillEl instanceof HTMLElement) ftFillEl.style.width = `${ftBarWidth}px`
+
+      const iconWidget = mgr.findWidget('dialogPanel.currentIcon')
+      const portraitUrl = this.resolveNpcPortraitUrl(speakerName, '')
+      if (portraitUrl && iconWidget?.element instanceof HTMLElement) {
+        iconWidget.element.style.backgroundImage = `url("${encodeURI(portraitUrl)}")`
+        iconWidget.element.style.backgroundSize = '64px 64px'
+        iconWidget.element.style.backgroundPosition = '0px 0px'
+      } else {
+        iconWidget?.setSprite('RaceHumanIcon')
+      }
+    } else {
+      const latestMsg = this.latestExamine?.text || this.actionLog[this.actionLog.length - 1] || 'Game Loaded Successfully.'
+      const nameWidget = mgr.findWidget('dialogPanel.name')
+      nameWidget?.setValue(coopDlg?.npcId || latestMsg)
+      mgr.findWidget('dialogPanel.reaction')?.setValue(
+        vm.combatMode !== 'realtime' || vm.prowling || vm.calledShot !== 'none'
+          ? `Mode: ${vm.combatMode}${vm.prowling ? ' · Prowling' : ''}${vm.calledShot !== 'none' ? ` · Aim: ${vm.calledShot}` : ''}`
+          : '',
+      )
+      const iconWidget = mgr.findWidget('dialogPanel.currentIcon')
+      if (iconWidget) {
+        if (!iconWidget.setSprite('ExclaimationIcon')) {
+          iconWidget.setSprite('questionicon')
+        }
+        if (iconWidget.element instanceof HTMLElement) {
+          iconWidget.element.style.backgroundSize = ''
+        }
+      }
+    }
+
+    const drumPanel = mgr.findWidget('dialogPanel') ?? bottomWin
+    const drumHost = ensureOverlayHost(
+      drumPanel,
+      'drum-dialogue',
+      drumPanel === bottomWin ? { left: 196, top: 52, width: 410, height: 105 } : { left: 0, top: 0, width: 410, height: 105 },
+    )
+    if (!drumHost) return
+
+    const floatDlgHost = ensureOverlayHost(bottomWin, 'world-dialogue-responses', { left: 196, top: -136, width: 410, height: 128 })
+    if (coopDlg?.pendingVote && floatDlgHost) {
+      drumHost.innerHTML = ''
+      floatDlgHost.style.display = 'block'
+      floatDlgHost.setAttribute('data-arcanum-window', 'dialogue')
+      floatDlgHost.innerHTML = `
+        <div class="oa-world-dialogue-box">
+          <div class="oa-world-dialogue-npc" data-coop-dialogue-prompt="true">${escapeHtml(coopDlg.pendingVote.prompt)}</div>
+          <div class="oa-world-dialogue-opts">
+            ${coopDlg.pendingVote.options.map((opt, idx) =>
+              `<button type="button" class="oa-world-dialogue-opt" data-coop-vote="${escapeHtml(opt)}">${idx + 1}. ${escapeHtml(opt)}</button>`,
+            ).join('')}
+            <button type="button" class="oa-world-dialogue-opt" data-action="arcanum-end-dialogue">Farewell.</button>
+          </div>
+        </div>`
+      floatDlgHost.querySelectorAll<HTMLButtonElement>('[data-coop-vote]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation()
+          const choice = btn.getAttribute('data-coop-vote')
+          if (choice) void this.dispatchBeta('coop-dialogue-vote', { npcId: coopDlg.npcId, choiceId: choice })
+        }
+      })
+      floatDlgHost.querySelector<HTMLButtonElement>('[data-action="arcanum-end-dialogue"]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        void this.dispatchBeta('coop-dialogue-close', { npcId: coopDlg.npcId })
+        if (this.activeWindow === 'dialogue') this.activeWindow = 'none'
+      })
+      return
+    }
+
+    if (npcConv && floatDlgHost) {
+      drumHost.innerHTML = ''
+      floatDlgHost.style.display = 'block'
+      floatDlgHost.setAttribute('data-arcanum-window', 'dialogue')
+      const lines = npcConv.text ?? npcConv.message ?? ''
+      const opts = npcConv.options ?? []
+      floatDlgHost.innerHTML = `
+        <div class="oa-world-dialogue-box">
+          <div class="oa-world-dialogue-npc">${escapeHtml(lines)}</div>
+          <div class="oa-world-dialogue-opts">
+            ${opts.map((opt, idx) =>
+              `<button type="button" class="oa-world-dialogue-opt" data-conv-opt="${escapeHtml(opt.id)}">${idx + 1}. ${escapeHtml(opt.text)}</button>`,
+            ).join('')}
+            <button type="button" class="oa-world-dialogue-opt" data-action="arcanum-end-dialogue">Farewell.</button>
+          </div>
+        </div>`
+      floatDlgHost.querySelectorAll<HTMLButtonElement>('[data-conv-opt]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation()
+          const id = btn.getAttribute('data-conv-opt')
+          if (id) void this.client.replyConversation(id)
+        }
+      })
+      floatDlgHost.querySelector<HTMLButtonElement>('[data-action="arcanum-end-dialogue"]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        void this.client.closeConversation()
+      })
+      return
+    }
+
+    if (floatDlgHost) {
+      floatDlgHost.style.display = 'none'
+      floatDlgHost.removeAttribute('data-arcanum-window')
+      floatDlgHost.innerHTML = ''
+    }
+
+    drumHost.removeAttribute('data-arcanum-window')
+    if (this.showMessageLogInDrum) {
+      drumHost.innerHTML = `
+        <div class="oa-drum-dialogue oa-drum-log">
+          ${this.actionLog.slice(-6).map(line => `<div class="oa-log-line">• ${escapeHtml(line)}</div>`).join('')}
+        </div>`
+      return
+    }
+
+    if (target) {
+      drumHost.innerHTML = `
+        <div class="oa-drum-target" data-arcanum-target-bar="true">
+          <div class="oa-drum-target-actions">
+            <button type="button" class="oa-sprite-mini-btn" data-action="arcanum-talk-coop">Talk</button>
+            <button type="button" class="oa-sprite-mini-btn" data-action="arcanum-attack-target">Attack</button>
+            ${target.corpseId || target.kind === 'corpse' ? `<button type="button" class="oa-sprite-mini-btn" data-action="arcanum-loot-target">Loot</button>` : ''}
+            <button type="button" class="oa-sprite-mini-btn" data-action="arcanum-clear-target">×</button>
+          </div>
+        </div>`
+      drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-talk-coop"]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        void this.dispatchBeta('coop-dialogue-open', {
+          npcId: target.id,
+          prompt: `Negotiating with ${target.name}`,
+          options: ['Inquire about rumours', 'Offer assistance', 'Take my leave'],
+        })
+      })
+      drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-attack-target"]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        if (vm.calledShot !== 'none') {
+          void this.dispatchBeta('called-shot', { targetId: target.id, zone: vm.calledShot })
+        } else {
+          void this.dispatchBeta('npc-attack', { targetNpcId: target.id })
+        }
+      })
+      drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-loot-target"]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        void this.dispatchBeta('loot-corpse', { corpseId: target.corpseId || target.id })
+      })
+      drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-clear-target"]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        this.controller.setSelectedTarget(null)
+        this.scheduleSync(0)
+      })
+    } else {
+      drumHost.innerHTML = ''
+    }
+  }
+
+  private renderSkillsDrum(): void {
+    const mgr = this.client.guiManager
+    const panel = mgr.findWidget('skillsPanel')
+    const host = ensureOverlayHost(panel, 'skills-drum-labels', { left: 10, top: 73, width: 390, height: 22 })
+    if (!host) return
+    host.innerHTML = `<div class="oa-drum-caption-box">${escapeHtml(this.hoveredDrumCaption)}</div>`
+    const btnMap: ReadonlyArray<readonly [string, string, string]> = [
+      ['prowlSkillBtn', 'prowl', 'Prowl'],
+      ['pickPocketSkillBtn', 'pickpocket', 'Pick Pocket'],
+      ['trapsSkillBtn', 'spot-traps', 'Spot & Disarm Traps'],
+      ['repairSkillBtn', 'repair', 'Repair'],
+    ]
+    for (const [wid, skillId, label] of btnMap) {
+      const btn = (mgr.findWidget(`skillsPanel.${wid}`) ?? mgr.findWidget(wid))?.element
+      if (btn instanceof HTMLElement) {
+        btn.onmouseenter = () => {
+          const cap = host.querySelector<HTMLElement>('.oa-drum-caption-box')
+          if (cap) cap.textContent = label
+        }
+        btn.onmouseleave = () => {
+          const cap = host.querySelector<HTMLElement>('.oa-drum-caption-box')
+          if (cap) cap.textContent = ''
+        }
+        btn.oncontextmenu = e => {
+          e.preventDefault()
+          e.stopPropagation()
+          this.bindEntryToQuickslot('skill', skillId, label)
+        }
+      }
+    }
+  }
+
+  private resolveSpellIconUrl(college: string, rankIndex: number): string | null {
+    const prefixMap: Record<string, string> = {
+      conveyance: 'sconveyance',
+      divination: 'sdivination',
+      air: 'sair',
+      earth: 'searth',
+      fire: 'sfire',
+      water: 'swater',
+      force: 'sforce',
+      mental: 'smental',
+      meta: 'smeta',
+      morph: 'smorph',
+      nature: 'snature',
+      'necromantic-white': 'sgoodnecro',
+      'necromantic-black': 'sevilnecro',
+      phantasm: 'sphantasm',
+      summoning: 'ssummoning',
+      temporal: 'stemporal',
+    }
+    const prefix = prefixMap[college] ?? 'sconveyance'
+    const rank = Math.min(5, Math.max(1, rankIndex))
+    return this.client.guiManager.getSprite(`${prefix}${rank}`)?.url ?? null
+  }
+
+  private resolveHotbarIconUrl(entry: { kind: string; targetId: string | null; label: string }): string | null {
+    const mgr = this.client.guiManager
+    if (entry.kind === 'spell' && entry.targetId) {
+      const sp = ArcanumHudController.catalogs.spells.find(s => String(s.spellId) === entry.targetId)
+      if (sp) {
+        const collegeSpells = ArcanumHudController.catalogs.spells.filter(s => s.college === sp.college)
+        const rank = Math.max(1, collegeSpells.findIndex(s => s.spellId === sp.spellId) + 1)
+        return this.resolveSpellIconUrl(sp.college, rank)
+      }
+      return mgr.getSprite('sconveyance1')?.url ?? null
+    }
+    if (entry.kind === 'skill') {
+      const meta = (entry.targetId && ACTIVE_SKILL_META[entry.targetId]) || ACTIVE_SKILL_META.prowl!
+      return mgr.getSprite(meta.sprite)?.url ?? null
+    }
+    if (entry.kind === 'schematic') {
+      const sc = ArcanumHudController.catalogs.schematics.find(s => s.id === entry.targetId)
+      return this.resolveItemIconUrl({ label: sc?.name ?? entry.label }) ?? this.resolveSchematicThumbUrl(sc?.name ?? entry.label)
+    }
+    if (entry.kind === 'item') {
+      return this.resolveItemIconUrl({ label: entry.label })
+    }
+    return null
+  }
+
+  private resolveSchematicThumbUrl(name: string): string | null {
+    const sprite =
+      SCHEMATIC_BLUEPRINT_BY_NAME[name.toLowerCase()] ??
+      SCHEMATIC_DISCIPLINE_FALLBACK[this.selectedDiscipline] ??
+      'Blankscheme'
+    const url = this.client.guiManager.getSprite(sprite)?.url ?? null
+    if (url) preloadDynamicIconUrls([url])
+    return url
+  }
+
+  private renderSpellsDrum(): void {
+    const mgr = this.client.guiManager
+    const panel = mgr.findWidget('spellsPanel')
+    const host = ensureOverlayHost(panel, 'spells-drum-slots', { left: 0, top: 0, width: 410, height: 107 })
+    if (!host) return
+    const known = new Set(this.controller.viewModel.snapshot?.actor.knownSpells ?? [])
+    const collegesHtml = COLLEGE_ORDER.map((colId, idx) => {
+      const colSpells = ArcanumHudController.catalogs.spells.filter(s => s.college === colId)
+      const hasKnownInCol = colSpells.some(s => isSpellKnownInSet(known, s))
+      const isSelected = colId === this.selectedCollege
+      const runeSprite = mgr.getSprite(COLLEGE_BUTTON_SPRITES[colId] ?? 'sconveyance')
+      const runeUrl = runeSprite?.url ?? null
+      const frame = runeSprite?.getFrame(isSelected ? 1 : 0)
+      const colLabel = colId.replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
+      return `<button type="button" class="oa-spellro-college${isSelected ? ' is-selected' : ''}${hasKnownInCol ? ' has-known' : ''}" data-drum-col="${colId}" data-drum-cap="${escapeHtml(colLabel)}" style="left:${5 + idx * 25}px;top:6px;${runeUrl && (hasKnownInCol || isSelected) ? `background-image:url('${escapeHtml(runeUrl)}');background-position:-${frame?.left ?? 0}px -${frame?.top ?? 0}px` : ''}" title="${escapeHtml(colLabel)}"></button>`
+    }).join('')
+
+    const spells = ArcanumHudController.catalogs.spells.filter(s => s.college === this.selectedCollege)
+    const slotsHtml = spells.slice(0, 5).map((sp, i) => {
+      const isKnown = isSpellKnownInSet(known, sp)
+      const iconUrl = this.resolveSpellIconUrl(sp.college, i + 1)
+      return `<button type="button" class="oa-spellro-slot${isKnown ? ' is-known' : ''}" data-qspell="${sp.spellId}" data-qspell-name="${escapeHtml(sp.name)}" data-qspell-known="${isKnown ? '1' : '0'}" data-drum-cap="${escapeHtml(`${sp.name} (${sp.fatigueCost} FT)`)}" style="left:${88 + i * 50}px;top:36px;${iconUrl && isKnown ? `background-image:url('${escapeHtml(iconUrl)}')` : ''}" title="${escapeHtml(sp.name)} (${sp.fatigueCost} FT)">
+      </button>`
+    }).join('')
+
+    host.innerHTML = `${collegesHtml}${slotsHtml}<div class="oa-drum-caption-box oa-drum-caption-box--spellro"></div>`
+
+    const capEl = host.querySelector<HTMLElement>('.oa-drum-caption-box--spellro')
+    host.querySelectorAll<HTMLElement>('[data-drum-cap]').forEach(el => {
+      el.onmouseenter = () => { if (capEl) capEl.textContent = el.getAttribute('data-drum-cap') ?? '' }
+      el.onmouseleave = () => { if (capEl) capEl.textContent = '' }
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-drum-col]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const col = btn.getAttribute('data-drum-col')
+        if (col) {
+          this.selectedCollege = col
+          this.scheduleSync(0)
+        }
+      }
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-qspell]').forEach(btn => {
+      const id = Number(btn.getAttribute('data-qspell'))
+      const name = btn.getAttribute('data-qspell-name') ?? 'Spell'
+      const isKnown = btn.getAttribute('data-qspell-known') === '1'
+      btn.onclick = e => {
+        e.stopPropagation()
+        void this.dispatchBeta(isKnown ? 'cast-spell' : 'learn-spell', { spellId: id })
+      }
+      btn.oncontextmenu = e => {
+        e.preventDefault()
+        e.stopPropagation()
+        this.bindEntryToQuickslot('spell', String(id), name)
+      }
+    })
+  }
+
+  private renderSchematicsDrum(): void {
+    const panel = this.client.guiManager.findWidget('schematicsPanel')
+    const host = ensureOverlayHost(panel, 'schematics-drum-slots', { left: 48, top: 10, width: 310, height: 88 })
+    if (!host) return
+    const list = this.currentDisciplineSchematics().slice(0, 4)
+    host.innerHTML = `
+      <div class="oa-drum-quick-title">${escapeHtml(this.selectedDiscipline.replace('-', ' ').toUpperCase())}</div>
+      <div class="oa-drum-quick-row">
+        ${list.map(sc => {
+          const iconUrl = this.resolveSchematicThumbUrl(sc.name)
+          return `<button type="button" class="oa-drum-quick-card oa-drum-quick-card--icon" data-qschem="${escapeHtml(sc.id)}" data-qschem-name="${escapeHtml(sc.name)}" title="${escapeHtml(sc.name)} — Left-click: Assemble · Right-click: Bind to Quickslot">
+            ${iconUrl ? `<img src="${escapeHtml(iconUrl)}" alt="${escapeHtml(sc.name)}" />` : ''}
+          </button>`
+        }).join('')}
+      </div>`
+    host.querySelectorAll<HTMLButtonElement>('[data-qschem]').forEach(btn => {
+      const id = btn.getAttribute('data-qschem') ?? ''
+      const name = btn.getAttribute('data-qschem-name') ?? 'Craft'
+      btn.onclick = e => {
+        e.stopPropagation()
+        void this.dispatchBeta('craft-beta-schematic', { schematicId: id })
+      }
+      btn.oncontextmenu = e => {
+        e.preventDefault()
+        e.stopPropagation()
+        this.bindEntryToQuickslot('schematic', id, name)
+      }
+    })
+  }
+
+  private resolveItemVisual(item: { label: string; prototypeId?: number }): ResolvedItemVisual {
+    const mgr = this.client.guiManager
+    const directMeta = item.prototypeId !== undefined ? mgr.getItemIcon?.(item.prototypeId) : undefined
+    const lower = item.label.toLowerCase()
+    const fallbackIdx =
+      lower.includes('gold') || lower.includes('coin') ? 3000 :
+      lower.includes('lockpick') ? 9010 :
+      lower.includes('ring') ? 2700 :
+      lower.includes('amulet') || lower.includes('medallion') || lower.includes('necklace') ? 2802 :
+      lower.includes('dagger') || lower.includes('knife') ? 40 :
+      lower.includes('2h') || lower.includes('greatsword') ? 60 :
+      lower.includes('sword') || lower.includes('blade') || lower.includes('rapier') || lower.includes('axe') ? 49 :
+      lower.includes('rifle') || lower.includes('carbine') ? 201 :
+      lower.includes('gun') || lower.includes('pistol') || lower.includes('revolver') || lower.includes('flintlock') ? 120 :
+      lower.includes('bullet') ? 1020 :
+      lower.includes('arrow') ? 1000 :
+      lower.includes('jacket') || lower.includes('suit') || lower.includes('coat') ? 2020 :
+      lower.includes('armor') || lower.includes('leather') || lower.includes('mail') || lower.includes('plate') ? 2040 :
+      lower.includes('helmet') || lower.includes('helm') ? 2400 :
+      lower.includes('hat') || lower.includes('cap') || lower.includes('chapeau') ? 2406 :
+      lower.includes('glove') || lower.includes('gauntlet') ? 2503 :
+      lower.includes('shoe') ? 2603 :
+      lower.includes('boot') ? 2600 :
+      lower.includes('shield') ? 2300 :
+      lower.includes('key') ? 6000 :
+      lower.includes('newspaper') || lower.includes('tarantian') ? 8006 :
+      lower.includes('note') || lower.includes('letter') || lower.includes('book') || lower.includes('schematic') ? 8008 :
+      lower.includes('dwarven steel') ? 4100 :
+      lower.includes('pure ore') ? 9063 :
+      lower.includes('dwarven ore') ? 9057 :
+      lower.includes('iron ore') || lower.includes('ore') ? 9061 :
+      lower.includes('sheet metal') ? 9064 :
+      lower.includes('metal plate') ? 9028 :
+      lower.includes('metal shaving') ? 9054 :
+      lower.includes('metal casing') ? 9109 :
+      lower.includes('metal can') ? 9106 :
+      lower.includes('steel') ? 9065 :
+      lower.includes('charcoal') ? 9111 :
+      lower.includes('coal') ? 9093 :
+      lower.includes('large capacitor') ? 9035 :
+      lower.includes('capacitor') ? 9029 :
+      lower.includes('filament') ? 9032 :
+      lower.includes('lantern') ? 9052 :
+      lower.includes('wire') ? 9060 :
+      lower.includes('black powder') ? 9041 :
+      lower.includes('saltpeter') ? 9101 :
+      lower.includes('chassis') ? 9045 :
+      lower.includes('flintlock') || lower.includes('barrel') ? 9117 :
+      lower.includes('large spring') ? 9009 :
+      lower.includes('spring') ? 9013 :
+      lower.includes('large gear') ? 9008 :
+      lower.includes('gear') ? 9027 :
+      lower.includes('ginka') ? 4012 :
+      lower.includes('kadura') ? 4013 :
+      lower.includes('coca') ? 4005 :
+      lower.includes('tobacco') ? 4017 :
+      lower.includes('fatigue restorer') ? 4009 :
+      lower.includes('venom') ? 4018 :
+      lower.includes('carbolic') ? 4024 :
+      lower.includes('bromide') ? 9098 :
+      lower.includes('stearic') ? 9115 :
+      lower.includes('pill') || lower.includes('sulfur') ? 4036 :
+      lower.includes('catalyst') ? 4077 :
+      lower.includes('root') || lower.includes('stem') || lower.includes('herb') || lower.includes('leaf') || lower.includes('flower') || lower.includes('witchbane') ? 4014 :
+      lower.includes('salve') || lower.includes('potion') || lower.includes('heal') || lower.includes('elixir') || lower.includes('tonic') || lower.includes('liquid') || lower.includes('acid') || lower.includes('poison') ? 4000 :
+      4001
+    const meta = directMeta ?? mgr.getItemIcon?.(fallbackIdx) ?? mgr.getItemIcon?.(4000) ?? mgr.getItemIcon?.(20)
+    const width = meta?.width ?? 28
+    const height = meta?.height ?? 28
+    const cols = Math.max(1, Math.min(4, Math.ceil(width / 32)))
+    const rows = Math.max(1, Math.min(5, Math.ceil(height / 32)))
+    const url = meta?.assetUrl ?? null
+    if (url) preloadDynamicIconUrls([url])
+    return {
+      url,
+      width,
+      height,
+      cols,
+      rows,
+    }
+  }
+
+  private resolveItemIconUrl(item: { label: string; prototypeId?: number }): string | null {
+    return this.resolveItemVisual(item).url
+  }
+
+  private resolveItemIconHtml(item: { label: string; prototypeId?: number }): string {
+    const visual = this.resolveItemVisual(item)
+    if (visual.url) return `<img src="${escapeHtml(visual.url)}" alt="" class="oa-inv-cell-img" />`
+    return `<span class="oa-inv-cell-glyph">${escapeHtml(item.label.slice(0, 2).toUpperCase())}</span>`
+  }
+
+  private previewItemInDialogDrum(label: string, detail = ''): void {
+    const mgr = this.client.guiManager
+    const nameW = mgr.findWidget('dialogPanel.name')
+    nameW?.setValue(label)
+    mgr.findWidget('dialogPanel.reaction')?.setValue(detail)
+  }
+
+  private renderPaperdoll(): void {
+    const mgr = this.client.guiManager
+    const charWin = mgr.findWidget('charWin')
+    if (!charWin) return
+
+    const items: readonly ItemRow[] = this.latestInventory?.items ?? []
+    const equippedBySlot = new Map<EquipmentSlot, ItemRow>()
+    for (const it of items) {
+      if (it.equippedSlot) equippedBySlot.set(it.equippedSlot, it)
+    }
+
+    // CVR* sprites are the dark-grey equipment watermark silhouettes; show them when a slot is empty
+    // and hide them when an item is equipped so the item sprite sits over clean black grid cells!
+    for (const def of PAPERDOLL_SLOT_RECTS) {
+      const cvr = mgr.findWidget(`charWin.${def.widgetId}`) ?? mgr.findWidget(def.widgetId)
+      if (equippedBySlot.has(def.slot)) cvr?.hide()
+      else cvr?.show()
+    }
+
+    const snap = this.controller.viewModel.snapshot
+    const st = snap?.actor.attributes.strength ?? 8
+    const dx = snap?.actor.attributes.dexterity ?? 8
+
+    // Top-right Encumbrance Plaque (`[145, 30]`, 192x48 inside PDoll, matching Oracle 145..270, 32..72)
+    const dollHost = ensureOverlayHost(charWin, 'paperdoll-status', { left: 145, top: 30, width: 192, height: 48 })
+    if (dollHost) {
+      const carry = this.latestInventory?.carrying
+      const weight = carry && carry.supported ? Math.round(carry.weight) : items.length * 12
+      const capacity = carry && carry.supported ? Math.round(carry.capacity) : st * 75
+      const ratio = capacity > 0 ? weight / capacity : 0
+      const encLabel = ratio > 1 ? 'overloaded' : ratio > 0.75 ? 'heavy' : ratio > 0.5 ? 'medium' : ratio > 0.25 ? 'light' : 'none'
+      setOverlayHtml(
+        dollHost,
+        `
+        <div class="oa-pdoll-summary">
+          <div>Total weight: ${weight} stone</div>
+          <div>Encumbrance: ${encLabel} (${capacity})</div>
+          <div>Speed: ${dx}</div>
+        </div>`,
+      )
+    }
+
+    // Interactive Equipment Slots (`[0, 0]`, 358x400 overlay matching exact PDoll slot coords)
+    const slotsHost = ensureOverlayHost(charWin, 'paperdoll-slots', { left: 0, top: 0, width: 358, height: 400 })
+    if (slotsHost) {
+      slotsHost.style.pointerEvents = 'none'
+      const atkBonus = Math.max(0, dx - 5) + (equippedBySlot.has('weapon') ? 4 : 0)
+      const defBonus = Math.max(0, dx - 6) + equippedBySlot.size * 2
+      const atkBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(atkBonus), { color: '#ffffff', align: 'right', shadow: false })
+      const defBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(defBonus), { color: '#ffffff', align: 'left', shadow: false })
+
+      const slotsHtml =
+        PAPERDOLL_SLOT_RECTS.map(def => {
+          const eq = equippedBySlot.get(def.slot)
+          const vis = eq ? this.resolveItemVisual(eq) : null
+          return `<button type="button" class="oa-pdoll-slot${eq ? ' is-filled' : ''}" data-pdoll-slot="${def.slot}" data-item-title="${escapeHtml(eq ? eq.label : def.label)}" style="left:${def.left}px;top:${def.top}px;width:${def.width}px;height:${def.height}px;pointer-events:auto" title="${escapeHtml(eq ? `${def.label}: ${eq.label} (Click to Unequip)` : `${def.label}`)}">
+            ${eq && vis?.url ? `<img src="${escapeHtml(vis.url)}" alt="${escapeHtml(eq.label)}" style="width:${Math.min(def.width - 2, vis.width)}px;height:${Math.min(def.height - 2, vis.height)}px" />` : ''}
+            ${eq ? `<span class="oa-sr-only">${escapeHtml(eq.label)}</span>` : ''}
+          </button>`
+        }).join('') +
+        `<div class="oa-pdoll-combat-num" style="left:75px;top:358px">${atkBmp}</div>
+         <div class="oa-pdoll-combat-num" style="left:261px;top:358px">${defBmp}</div>`
+
+      setOverlayHtml(slotsHost, slotsHtml, () => {
+        slotsHost.querySelectorAll<HTMLButtonElement>('[data-pdoll-slot]').forEach(btn => {
+          btn.onmouseenter = () => {
+            const t = btn.getAttribute('data-item-title')
+            if (t) this.previewItemInDialogDrum(t)
+          }
+          btn.onclick = e => {
+            e.stopPropagation()
+            const slot = btn.getAttribute('data-pdoll-slot') as EquipmentSlot | null
+            if (!slot) return
+            const existing = (this.latestInventory?.items ?? []).find(r => r.equippedSlot === slot)
+            if (existing) {
+              void this.client.unequipInventorySlot(slot)
+              this.pushLog(`Unequipped ${existing.label}.`)
+            } else if (this.selectedInventoryItemId) {
+              void this.client.equipInventoryItem(this.selectedInventoryItemId, slot)
+              this.pushLog(`Equipped item into ${slot}.`)
+            }
+          }
+        })
+      })
+    }
+  }
+
+  private renderLootWindow(): void {
+    const lootWin = this.client.guiManager.findWidget('lootWin')
+    if (!lootWin) return
+    lootWin.element?.setAttribute('data-arcanum-window', 'loot')
+
+    const hdrHost = ensureOverlayHost(lootWin, 'loot-header', { left: 124, top: 42, width: 220, height: 54 })
+    const containerItems = this.latestContainer?.items ?? []
+    if (hdrHost) {
+      hdrHost.innerHTML = `
+        <div class="oa-pdoll-summary">
+          <div>Container (${containerItems.length} items)</div>
+          <div>Click item to transfer</div>
+        </div>`
+    }
+
+    // Exact 10x8 32px spatial tile grid inside loot.png (`[8, 136, 320, 256]`)
+    const gridHost = ensureOverlayHost(lootWin, 'loot-grid', { left: 8, top: 136, width: 320, height: 256 })
+    if (gridHost) {
+      const placed = packSpatialGrid(
+        containerItems.map(ci => ({ item: ci, visual: this.resolveItemVisual(ci) })),
+        10,
+        8,
+      )
+      gridHost.innerHTML = `
+        <div class="oa-spatial-grid" style="width:320px;height:256px">
+          ${placed.map(({ item: ci, visual, col, row }) => {
+            const cellW = visual.cols * 32 - 1
+            const cellH = visual.rows * 32 - 1
+            return `<button type="button" class="oa-spatial-item" data-loot-take="${escapeHtml(ci.id)}" data-item-title="${escapeHtml(ci.label)}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(ci.label)}${ci.quantity > 1 ? ` (${ci.quantity})` : ''}">
+              ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(ci.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(ci.label.slice(0, 3))}</span>`}
+              ${ci.quantity > 1 ? `<span class="oa-spatial-qty">${ci.quantity}</span>` : ''}
+            </button>`
+          }).join('')}
+        </div>`
+      gridHost.querySelectorAll<HTMLButtonElement>('[data-loot-take]').forEach(btn => {
+        btn.onmouseenter = () => {
+          const t = btn.getAttribute('data-item-title')
+          if (t) this.previewItemInDialogDrum(t)
+        }
+        btn.onclick = e => {
+          e.stopPropagation()
+          const itemId = btn.getAttribute('data-loot-take')
+          if (itemId && this.latestContainer?.targetId) {
+            void this.client.takeItem(this.latestContainer.targetId, itemId)
+          }
+        }
+      })
+    }
+  }
+
+  private renderBarterWindow(): void {
+    const barterWin = this.client.guiManager.findWidget('barterWin')
+    if (!barterWin) return
+    barterWin.element?.setAttribute('data-arcanum-window', 'merchant')
+    const m = this.latestMerchant
+
+    const hdrHost = ensureOverlayHost(barterWin, 'barter-header', { left: 124, top: 34, width: 220, height: 64 })
+    if (hdrHost) {
+      hdrHost.innerHTML = `
+        <div class="oa-pdoll-summary">
+          <div>${escapeHtml(m?.speaker ?? 'Merchant')} · ${m?.merchantGold ?? 500} gold</div>
+          <div class="oa-drum-target-actions" style="margin-top:4px">
+            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="identify">Identify</button>
+            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="repair">Repair</button>
+            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="heal">Heal</button>
+          </div>
+        </div>`
+      hdrHost.querySelectorAll<HTMLButtonElement>('[data-merch-svc]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation()
+          const svc = btn.getAttribute('data-merch-svc')
+          if (svc) void this.dispatchBeta('merchant-service', { service: svc })
+        }
+      })
+    }
+
+    // Exact 10x8 32px spatial tile grid inside barter.png (`[8, 136, 320, 256]`)
+    const stockHost = ensureOverlayHost(barterWin, 'barter-stock', { left: 8, top: 136, width: 320, height: 256 })
+    if (stockHost) {
+      const items = m?.items ?? []
+      const offers = m?.offers ?? []
+      const placed = packSpatialGrid(
+        items.map(it => ({ item: it, visual: this.resolveItemVisual(it) })),
+        10,
+        8,
+      )
+      stockHost.innerHTML = `
+        <div class="oa-spatial-grid" style="width:320px;height:256px">
+          ${placed.map(({ item: it, visual, col, row }) => {
+            const offer = offers.find(o => o.itemId === it.id)
+            const cellW = visual.cols * 32 - 1
+            const cellH = visual.rows * 32 - 1
+            return `<button type="button" class="oa-spatial-item" data-merch-buy="${escapeHtml(offer?.offerId ?? '')}" data-item-title="${escapeHtml(it.label)}" data-item-price="${offer ? `${offer.price} gold` : ''}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${offer ? ` (${offer.price} gold)` : ''}">
+              ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.label.slice(0, 3))}</span>`}
+              ${offer ? `<span class="oa-spatial-qty">${offer.price}g</span>` : ''}
+            </button>`
+          }).join('')}
+        </div>`
+      stockHost.querySelectorAll<HTMLButtonElement>('[data-merch-buy]').forEach(btn => {
+        btn.onmouseenter = () => {
+          const t = btn.getAttribute('data-item-title') ?? ''
+          const p = btn.getAttribute('data-item-price') ?? ''
+          if (t) this.previewItemInDialogDrum(t, p)
+        }
+        btn.onclick = e => {
+          e.stopPropagation()
+          const offerId = btn.getAttribute('data-merch-buy')
+          if (offerId && this.client.buyMerchant) void this.client.buyMerchant(offerId)
+        }
+      })
+    }
+  }
+
+  private renderBackpack(): void {
+    const invWin = this.client.guiManager.findWidget('inventoryWin')
+    if (!invWin) return
+    const items: readonly ItemRow[] = this.latestInventory?.items ?? []
+    const snap = this.controller.viewModel.snapshot
+    const snapItems = snap?.actor.inventory ?? []
+    const gold = snap?.actor.gold ?? 0
+
+    const merged = items.length > 0
+      ? items.map(it => ({
+          id: it.id,
+          label: it.label,
+          qty: it.quantity,
+          type: it.type,
+          equippedSlot: it.equippedSlot,
+          equipSlots: it.equipSlots,
+          prototypeId: it.prototypeId,
+          ammunition: it.ammunition,
+          virtualGold: false,
+        }))
+      : snapItems.map(it => ({
+          id: it.id,
+          label: it.name,
+          qty: it.quantity,
+          type: it.category,
+          equippedSlot: undefined as EquipmentSlot | undefined,
+          equipSlots: undefined as EquipmentSlot[] | undefined,
+          prototypeId: undefined as number | undefined,
+          ammunition: undefined,
+          virtualGold: false,
+        }))
+
+    // Only unequipped items occupy the 10x12 backpack grid; equipped items live on PDoll (matching Arcanum.exe)
+    const unequipped = merged.filter(it => !it.equippedSlot)
+    const hasGoldRow = unequipped.some(it => it.label.toLowerCase().includes('gold') || it.label.toLowerCase().includes('coin'))
+    const backpackEntries = [
+      ...(gold > 0 && !hasGoldRow
+        ? [{
+            id: '__pc_gold__',
+            label: `${gold} Gold Coins`,
+            qty: gold,
+            type: 'Gold',
+            equippedSlot: undefined as EquipmentSlot | undefined,
+            equipSlots: undefined as EquipmentSlot[] | undefined,
+            prototypeId: 3000 as number | undefined,
+            ammunition: undefined,
+            virtualGold: true,
+          }]
+        : []),
+      ...unequipped,
+    ]
+
+    // Exact 10x12 32px spatial tile grid inside inventor.png (`[10, 8, 320, 384]`)
+    const invHost = ensureOverlayHost(invWin, 'backpack-grid', { left: 10, top: 8, width: 320, height: 384 })
+    if (invHost) {
+      invHost.setAttribute('data-arcanum-window', 'inventory')
+      const placed = packSpatialGrid(
+        backpackEntries.map(it => ({ item: it, visual: this.resolveItemVisual(it) })),
+        10,
+        12,
+      )
+      const invHtml = `
+        <div class="oa-spatial-grid" style="width:320px;height:384px">
+          ${placed.map(({ item: it, visual, col, row }) => {
+            const selected = this.selectedInventoryItemId === it.id
+            const cellW = visual.cols * 32 - 1
+            const cellH = visual.rows * 32 - 1
+            return `<button type="button" class="oa-spatial-item${selected ? ' is-selected' : ''}" data-inv-id="${escapeHtml(it.id)}" data-inv-name="${escapeHtml(it.label)}" data-inv-gold="${it.virtualGold ? '1' : '0'}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${!it.virtualGold && it.qty > 1 ? ` (×${it.qty})` : ''}">
+              ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.label.slice(0, 3))}</span>`}
+              ${!it.virtualGold && it.qty > 1 ? `<span class="oa-spatial-qty">${it.qty}</span>` : ''}
+            </button>`
+          }).join('')}
+        </div>`
+
+      setOverlayHtml(invHost, invHtml, () => {
+        invHost.querySelectorAll<HTMLButtonElement>('[data-inv-id]').forEach(btn => {
+          const itemId = btn.getAttribute('data-inv-id') ?? ''
+          const itemName = btn.getAttribute('data-inv-name') ?? 'Item'
+          const isGold = btn.getAttribute('data-inv-gold') === '1'
+          btn.onmouseenter = () => {
+            this.previewItemInDialogDrum(itemName)
+          }
+          if (isGold) return
+          btn.onclick = e => {
+            e.stopPropagation()
+            this.selectedInventoryItemId = itemId
+            if (this.activeWindow === 'loot' && this.latestContainer?.targetId && this.latestContainer.canPut) {
+              void this.client.putItem(this.latestContainer.targetId, itemId)
+              return
+            }
+            if (this.activeWindow === 'merchant' && this.latestMerchant?.sellOffers && this.client.sellMerchant) {
+              const sell = this.latestMerchant.sellOffers.find(o => o.itemId === itemId)
+              if (sell) {
+                void this.client.sellMerchant(sell.offerId)
+                return
+              }
+            }
+            this.scheduleSync(0)
+          }
+          btn.ondblclick = e => {
+            e.stopPropagation()
+            const found = (this.latestInventory?.items ?? []).find(r => r.id === itemId)
+            if (!itemId) return
+            if (found?.equippedSlot) {
+              void this.client.unequipInventorySlot(found.equippedSlot)
+            } else if (found?.equipSlots && found.equipSlots.length > 0) {
+              void this.client.equipInventoryItem(itemId, found.equipSlots[0])
+            } else if (this.client.player?.id) {
+              void this.client.useInventoryItem(itemId, this.client.player.id)
+            }
+          }
+          btn.oncontextmenu = e => {
+            e.preventDefault()
+            e.stopPropagation()
+            this.bindEntryToQuickslot('item', itemId, itemName)
+          }
+        })
+      })
+    }
+
+    // 5 Currency & Ammunition Counter Readouts on the right side of `Inventor` (`[368, 72]`, width 58, step 24px, centered)
+    const ammoHost = ensureOverlayHost(invWin, 'ammo-counters', { left: 368, top: 72, width: 58, height: 124 })
+    if (ammoHost) {
+      ammoHost.style.pointerEvents = 'none'
+      const countMatch = (kw: string) =>
+        merged.filter(m => m.label.toLowerCase().includes(kw)).reduce((sum, m) => sum + m.qty, 0)
+      const arrows = countMatch('arrow')
+      const bullets = countMatch('bullet')
+      const fuel = countMatch('fuel')
+      const charges = countMatch('charge') + countMatch('cell')
+      const rows = [gold, arrows, bullets, fuel, charges]
+      setOverlayHtml(
+        ammoHost,
+        rows
+          .map((val, i) => `<div class="oa-inv-ammo-val" style="top:${i * 24}px">${val}</div>`)
+          .join(''),
+      )
+    }
+  }
+
+  private renderCharacterAndSpells(): void {
+    const mgr = this.client.guiManager
+    const charEd = mgr.findWidget('characterEditor')
+    if (!charEd) return
+    const vm = this.controller.viewModel
+    const snap = vm.snapshot
+    const attrs = snap?.actor.attributes ?? {}
+
+    // Top Identity Plaque (`[134, 14]`, 354x68): 64x64 Portrait inside nameplate + authentic 2-column bio (matching parity-char-open.png)
+    const idHost = ensureOverlayHost(charEd, 'identity-plaque', { left: 134, top: 14, width: 354, height: 68 })
+    if (idHost) {
+      const liveCp = this.latestCharacter?.supported ? this.latestCharacter.unspentPoints : 0
+      const cp = snap?.actor.unspentPoints ?? liveCp
+      const lv = snap?.actor.level ?? 1
+      const xp = snap?.actor.experiencePoints ?? 0
+      const { nextThreshold } = arcanumXpProgress(xp, lv)
+      const xpNext = Math.max(0, nextThreshold - xp)
+      const portUrl = this.getPortraitAssetUrl(false)
+      const heroNameBmp = renderBitmapTextHtml(mgr, 'morph15font', this.heroIdentity.name, { color: '#f4d258' })
+      const idHtml = `
+        <div class="oa-char-id-plaque oa-char-id-plaque--authentic">
+          <button type="button" class="oa-char-nameplate-port" data-char-port="1" title="Click to cycle character portrait">
+            ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : ''}
+          </button>
+          <div class="oa-char-nameplate-meta">
+            <div class="oa-char-nameplate-title">${heroNameBmp}</div>
+            <div class="oa-char-nameplate-cols">
+              <div>
+                <div>Level: ${lv}</div>
+                <div>Points: <strong class="oa-char-cp-val">${cp}</strong></div>
+                <div>XP Next: ${xpNext}</div>
+              </div>
+              <div>
+                <div>Race: ${escapeHtml(this.heroIdentity.race)}</div>
+                <div>Gender: ${escapeHtml(this.heroIdentity.gender)}</div>
+                <div>Age: ${this.heroIdentity.age}</div>
+              </div>
+            </div>
+          </div>
+        </div>`
+      setOverlayHtml(idHost, idHtml, () => {
+        idHost.querySelector<HTMLButtonElement>('[data-char-port]')?.addEventListener('click', e => {
+          e.stopPropagation()
+          const choices = ['hum1', 'hum2', 'hum3', 'hum4', 'elf1', 'dwm1', 'gnm1', 'ham1', 'hom1']
+          const next = choices[(choices.indexOf(this.selectedPortraitBase) + 1) % choices.length]!
+          this.selectedPortraitBase = next
+          this.scheduleSync(0)
+        })
+      })
+    }
+
+    // 21-frame radial alignment dial around brass hub `(57, 183)` + numeric alignment + right-aligned MTApt needle (`left: 775`, `top: 88..352`)
+    const alignFrame = Math.min(20, Math.max(0, Math.round(((vm.aptitude + 100) / 200) * 20)))
+    const alignWidget = mgr.findWidget('characterEditor.alignIndicator')
+    if (alignWidget) {
+      alignWidget.changeFrame(alignFrame)
+      const fr = alignWidget.sprite?.getFrame(alignFrame)
+      if (fr) {
+        const theta = Math.PI * (1 - alignFrame / 20)
+        const ax = 57 + Math.round(10 * Math.cos(theta))
+        const ay = 183 - Math.round(10 * Math.sin(theta))
+        const left = alignFrame === 10 ? 54 : alignFrame < 10 ? ax - fr.width : ax
+        const top = alignFrame === 10 ? 145 : Math.min(179, ay - fr.height + 2)
+        alignWidget.setPosition(left, top)
+      }
+    }
+    mgr.findWidget('characterEditor.alignmentValue')?.setValue(String(vm.aptitude))
+    mgr.findWidget('characterEditor.magicApt')?.setValue(String(Math.max(0, vm.aptitude)))
+    mgr.findWidget('characterEditor.techApt')?.setValue(String(Math.max(0, -vm.aptitude)))
+    const needleEl = mgr.findWidget('characterEditor.aptNeedle')?.element
+    if (needleEl instanceof HTMLElement) {
+      // +100 Magick -> top 88px, 0 Neutral -> 220px, -100 Tech -> 352px (flush right at 775px)
+      const needleTop = Math.round(220 - (vm.aptitude / 100) * 132)
+      needleEl.style.left = '775px'
+      needleEl.style.top = `${needleTop}px`
+    }
+
+    // 8 Primary Attributes + HP & Fatigue Spinners
+    const statMap: readonly [string, string, number][] = [
+      ['strengthSpinner', 'strength', attrs.strength ?? 8],
+      ['constitutionSpinner', 'constitution', attrs.constitution ?? 8],
+      ['dexteritySpinner', 'dexterity', attrs.dexterity ?? 8],
+      ['beautySpinner', 'beauty', attrs.beauty ?? 8],
+      ['intelligenceSpinner', 'intelligence', attrs.intelligence ?? 8],
+      ['willpowerSpinner', 'willpower', attrs.willpower ?? 8],
+      ['perceptionSpinner', 'perception', attrs.perception ?? 8],
+      ['characterSpinner', 'charisma', attrs.charisma ?? 8],
+    ]
+    const liveAttrs = this.latestCharacter?.supported ? this.latestCharacter.attributes : []
+    for (const [widgetKey, attrId, fallbackVal] of statMap) {
+      const liveAttr = liveAttrs.find(a => a.id === attrId)
+      mgr.findWidget(`characterEditor.${widgetKey}`)?.setValue(liveAttr?.value ?? fallbackVal)
+    }
+    mgr.findWidget('characterEditor.healthSpinner')?.setValue(vm.healthVial.max)
+    mgr.findWidget('characterEditor.fatigueSpinner')?.setValue(vm.fatigueVial.max)
+
+    // Bottom-Left Authentic 3-Column Derived Stats & Resistance Plaque (`[32, 274]`, 452x104, matching parity-char-open.png)
+    const derivedHost = ensureOverlayHost(charEd, 'derived-plaque', { left: 32, top: 274, width: 452, height: 104 })
+    if (derivedHost) {
+      const st = attrs.strength ?? 8
+      const dx = attrs.dexterity ?? 8
+      const cn = attrs.constitution ?? 8
+      const be = attrs.beauty ?? 8
+      const ch = attrs.charisma ?? 8
+      const carryCap = st * 500
+      const dmgBonus = st - 8
+      const acAdj = Math.max(0, dx - 6)
+      const spd = dx
+      const healRate = Math.max(1, Math.floor(cn / 3))
+      const poisRec = cn
+      const reactMod = (be - 8) * 2
+      const maxFol = Math.max(1, Math.floor(ch / 4))
+      const mr = Math.max(0, Math.round(vm.aptitude / 2))
+      const derivedHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Derived Stats', { color: '#ffffff', align: 'center' })
+      const resistHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Resistance', { color: '#ffffff', align: 'center' })
+      derivedHost.innerHTML = `
+        <div class="oa-char-derived-3col">
+          <div class="oa-char-derived-left">
+            <div class="oa-char-derived-hdr">${derivedHdr}</div>
+            <div class="oa-char-derived-pair">
+              <div class="oa-char-derived-col">
+                <div>Carry Weight: ${carryCap}</div>
+                <div>Damage Bonus: ${dmgBonus}</div>
+                <div>AC Adjustment: ${acAdj}</div>
+                <div>Speed: ${spd}</div>
+              </div>
+              <div class="oa-char-derived-col">
+                <div>Heal Rate: ${healRate}</div>
+                <div>Poison Recovery: ${poisRec}</div>
+                <div>Reaction Modifier: ${reactMod}</div>
+                <div>Max Followers: ${maxFol}</div>
+              </div>
+            </div>
+          </div>
+          <div class="oa-char-derived-right">
+            <div class="oa-char-derived-hdr">${resistHdr}</div>
+            <div class="oa-char-derived-col">
+              <div>Damage: 0</div>
+              <div>Magick: ${mr}</div>
+              <div>Fire: 0</div>
+              <div>Poison: ${cn * 2}</div>
+              <div>Electrical: 0</div>
+            </div>
+          </div>
+        </div>`
+    }
+
+    // Active Right-Hand Tab (`skillsTab` | `disciplinesTab` | `spellsTab`) + sub-category active buttons
+    ;(mgr.findWidget('characterEditor.skillsTabBtn') as GuiButton | undefined)?.setActiveState(this.selectedCharMainTab === 'skillsTab')
+    ;(mgr.findWidget('characterEditor.disciplinesTabBtn') as GuiButton | undefined)?.setActiveState(this.selectedCharMainTab === 'disciplinesTab')
+    ;(mgr.findWidget('characterEditor.spellsTabBtn') as GuiButton | undefined)?.setActiveState(this.selectedCharMainTab === 'spellsTab')
+
+    const skillCatOrder = ['combat', 'thieving', 'social', 'tech'] as const
+    skillCatOrder.forEach((catId, idx) => {
+      ;(mgr.findWidget(`skillCatBtn${idx}`) as GuiButton | undefined)?.setActiveState(this.selectedSkillCategory === catId)
+    })
+    const discUiOrder = ['herbology', 'electric', 'gun-smithy', 'smithy', 'chemistry', 'explosives', 'mechanical', 'therapeutics'] as const
+    discUiOrder.forEach((dId, idx) => {
+      ;(mgr.findWidget(`discSwitch${idx}`) as GuiButton | undefined)?.setActiveState(this.selectedDiscipline === dId)
+    })
+    for (const [colWidgetName, colId] of Object.entries(COLLEGE_ID_MAP)) {
+      ;(mgr.findWidget(`${colWidgetName}Switch`) as GuiButton | undefined)?.setActiveState(this.selectedCollege === colId)
+    }
+
+    // Populate the 4 `GuiPropertyGauge` bars on `skillsTab` from both live CharacterSkillsView (`value / 20`) and BetaSnapshot fallback
+    const catDefs = SKILL_CATEGORIES[this.selectedSkillCategory] ?? SKILL_CATEGORIES.combat!
+    const actorSkills = snap?.actor.skills ?? {}
+    const liveSkillRows = this.latestCharacter?.supported ? (this.latestCharacter.skills?.rows ?? []) : []
+    for (let i = 0; i < 4; i++) {
+      const def = catDefs[i]
+      const gauge = mgr.findWidget(`skillTabGauge${i}`) as GuiPropertyGauge | undefined
+      if (!gauge || !def) continue
+      const liveRow = liveSkillRows.find(r => r.id === def.id)
+      const train = actorSkills[def.id]?.training ?? 'none'
+      const fillPct = liveRow
+        ? Math.min(100, Math.max(0, Math.round((liveRow.value / liveRow.maximum) * 100)))
+        : Math.min(100, (actorSkills[def.id]?.ranks ?? 0) * 20)
+      gauge.setTitle(`${def.title}${train !== 'none' ? ` (${train[0]!.toUpperCase()})` : ''}`)
+      gauge.setSkillId(def.id)
+      gauge.setValue(fillPct)
+    }
+
+    // Populate Right Overlay for `disciplinesTab` (CharSkillTech) OR `spellsTab` (CharSpells)
+    const rightOverlay = ensureOverlayHost(charEd, 'char-right-overlay', { left: 511, top: 128, width: 220, height: 252 })
+    if (!rightOverlay) return
+
+    const addPlusUrl = mgr.getSprite('spelltechadd')?.url ?? null
+
+    if (this.selectedCharMainTab === 'spellsTab') {
+      charEd.element?.setAttribute('data-arcanum-window', 'spells')
+      rightOverlay.style.left = '518px'
+      rightOverlay.style.top = '144px'
+      rightOverlay.style.width = '210px'
+      rightOverlay.style.height = '234px'
+      rightOverlay.style.display = 'block'
+      const spells = ArcanumHudController.catalogs.spells.filter(s => s.college === this.selectedCollege)
+      const known = new Set(snap?.actor.knownSpells ?? [])
+      const firstUnknownIdx = spells.findIndex(sp => !isSpellKnownInSet(known, sp))
+      const minLevels = [1, 1, 5, 10, 15] as const
+      rightOverlay.innerHTML = `
+        <div class="oa-char-spells-tree">
+          ${spells.slice(0, 5).map((sp, idx) => {
+            const isKnown = isSpellKnownInSet(known, sp)
+            const isNext = !isKnown && (idx === firstUnknownIdx || (firstUnknownIdx === -1 && idx === 0))
+            const minLv = minLevels[idx] ?? 15
+            const spellIconUrl = this.resolveSpellIconUrl(sp.college, idx + 1)
+            const slotBgUrl = isNext ? addPlusUrl : spellIconUrl
+            const titleColor = isKnown ? '#ffffff' : isNext ? '#f4d258' : '#8a8680'
+            const titleBmp = renderBitmapTextHtml(mgr, 'morph15font', sp.name, { color: titleColor })
+            return `<div class="oa-spell-row oa-char-spell-tree-row${isKnown ? ' is-known' : isNext ? ' is-next' : ' is-locked'}">
+              <button type="button" class="oa-char-tree-icon-btn" data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}" style="${slotBgUrl ? `background-image:url('${escapeHtml(slotBgUrl)}')` : ''}" title="${escapeHtml(sp.name)} (${sp.fatigueCost} FT) — Click to ${isKnown ? 'Cast' : 'Learn'}"></button>
+              <button type="button" class="oa-char-tree-text-btn" data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}">
+                <span class="oa-char-tree-title">${titleBmp}</span>
+                <span class="oa-char-tree-sub">Minimum Level: ${minLv}</span>
+              </button>
+              <button type="button" class="oa-char-tree-bind" data-action="arcanum-bind-spell" data-bind-id="${sp.spellId}" data-bind-name="${escapeHtml(sp.name)}" title="Bind ${escapeHtml(sp.name)} to Quickslot">+</button>
+            </div>`
+          }).join('')}
+        </div>`
+      rightOverlay.querySelectorAll<HTMLButtonElement>('[data-spell-act]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation()
+          const id = Number(btn.getAttribute('data-spell-act'))
+          const isKnown = btn.getAttribute('data-spell-known') === '1'
+          void this.dispatchBeta(isKnown ? 'cast-spell' : 'learn-spell', { spellId: id })
+        }
+      })
+      rightOverlay.querySelectorAll<HTMLButtonElement>('[data-action="arcanum-bind-spell"]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation()
+          const id = btn.getAttribute('data-bind-id') ?? '0'
+          const name = btn.getAttribute('data-bind-name') ?? 'Spell'
+          this.bindEntryToQuickslot('spell', id, name)
+        }
+      })
+    } else if (this.selectedCharMainTab === 'disciplinesTab') {
+      charEd.element?.setAttribute('data-arcanum-window', 'character')
+      rightOverlay.style.left = '511px'
+      rightOverlay.style.top = '126px'
+      rightOverlay.style.width = '219px'
+      rightOverlay.style.height = '254px'
+      rightOverlay.style.display = 'block'
+      const learnedDegrees = snap?.actor.disciplines[this.selectedDiscipline] ?? 0
+      const discSchems = ArcanumHudController.catalogs.schematics.filter(
+        s => s.primaryDiscipline === this.selectedDiscipline && s.source === 'learned',
+      )
+      const degreeTitles = ['Layman', 'Apprentice', 'Associate', 'Journeyman', 'Technologist', 'Engineer', 'Master', 'Doctorate'] as const
+      const degreeTitle = degreeTitles[Math.min(degreeTitles.length - 1, learnedDegrees)] ?? 'Layman'
+      const discPretty = this.selectedDiscipline.replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
+      const expertise = Math.min(100, learnedDegrees * 14 + Math.max(0, -Math.round(vm.aptitude / 2)))
+      const RETAIL_DEGREE_PARTS: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
+        herbology: [
+          ['Ginka Root', 'Kadura Stem'],
+          ['Coca Leaves', 'Tobacco Leaves'],
+          ['Venom', 'Kadura Stem'],
+          ['Fatigue Restorer', 'Witchbane'],
+          ['Healing Salve', 'Coca Leaves'],
+          ['Accelerate Healing', 'Poppy Flowers'],
+          ['Wonder Drug', 'Big Chief Snake Oil'],
+        ],
+        chemistry: [
+          ['Varham\'s Aqua', 'Cleaned Bones'],
+          ['Electrolyte Solution', 'Metal Plates'],
+          ['Bromide', 'Perfume'],
+          ['Pete\'s Carbolic', 'Sulfur Pills'],
+          ['Mushrooms', 'Rubbing Alcohol'],
+          ['Venom', 'Bromide'],
+          ['Hallucinite', 'Paralyzer'],
+        ],
+        electric: [
+          ['Filament', 'Lantern'],
+          ['Capacitor', 'Copper Ring'],
+          ['Compass', 'Small Electrical Parts'],
+          ['Large Capacitor', 'Staff'],
+          ['Metal Shavings', 'Top Hat'],
+          ['Leather Jacket', 'Small Electrical Parts'],
+          ['Large Tesla Coil', ' shock Staff'],
+        ],
+        explosives: [
+          ['Fuel', 'Rag'],
+          ['Magnesium', 'Saltpeter'],
+          ['Charcoal', 'Fertilizer'],
+          ['Bromide', 'Flash Grenade'],
+          ['Black Powder', 'Metal Can'],
+          ['Fuel', 'Liquid Soap'],
+          ['Nitroglycerin', 'Saltpeter'],
+        ],
+        'gun-smithy': [
+          ['Broken Flintlock', 'Small Metal Tube'],
+          ['Revolver Chamber', 'Revolver Parts'],
+          ['Fine Revolver', 'Rifle Barrel'],
+          ['Fine Revolver', 'Muffler'],
+          ['Marksman Rifle', 'Spyglass'],
+          ['Clarington Rifle', 'Fine Hilt'],
+          ['Big Game Rifle', 'Metal Tube'],
+        ],
+        mechanical: [
+          ['Railroad Spike', 'Small Spring'],
+          ['Metal Casing', 'Small Spring'],
+          ['Lockpicks', 'Small Metal Tube'],
+          ['Pocket Watch', 'Spectacles'],
+          ['LargeJaw', 'Large Spring'],
+          ['Clockwork', 'Small Tin Plate'],
+          ['Arachnid Chassis', 'Steam Engine'],
+        ],
+        smithy: [
+          ['Iron Ore', 'Steel'],
+          ['Fine Hilt', 'Pure Ore'],
+          ['Dwarven Ore', 'Oak Haft'],
+          ['Leather Gloves', 'Sheet Metal'],
+          ['Leather Straps', 'Sheet Metal'],
+          ['Chainmail', 'Mithril Ore'],
+          ['Dwarven Steel', 'Elite Plate'],
+        ],
+        therapeutics: [
+          ['lodine', 'Mind\'s Eye'],
+          ['energizer', 'Tonic'],
+          ['Liquid Awareness', 'Coca Extract'],
+          ['Ginka Root', 'Stimulant'],
+          ['Bromide', 'Brain Builder'],
+          ['Quinine', 'Tonic Base'],
+          ['Energizer', 'Mind Marvel'],
+        ],
+      }
+      const fallbackList = RETAIL_DEGREE_PARTS[this.selectedDiscipline] ?? RETAIL_DEGREE_PARTS.herbology!
+      const humanPart = (raw: string, fallback: string): string => {
+        const leaf = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw
+        if (/^\d+$/.test(leaf)) return fallback
+        return leaf.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+      }
+      rightOverlay.innerHTML = `
+        <div class="oa-char-tech-tree">
+          <div class="oa-char-tech-hdr">
+            <span class="oa-char-tech-hdr-title">${escapeHtml(discPretty)} ${degreeTitle}</span>
+            <span class="oa-char-tech-hdr-score">${expertise}</span>
+          </div>
+          <div class="oa-char-tech-rows">
+            ${discSchems.slice(0, 7).map((sc, idx) => {
+              const unlocked = idx < learnedDegrees
+              const canLearnNext = idx === learnedDegrees
+              const [fbA, fbB] = fallbackList[idx] ?? ['Component A', 'Component B']
+              const partA = humanPart(sc.ingredientA, fbA)
+              const partB = humanPart(sc.ingredientB, fbB)
+              return `<div class="oa-char-tech-row${unlocked ? ' is-known' : canLearnNext ? ' is-next' : ' is-locked'}">
+                <button type="button" class="oa-char-tech-box" ${canLearnNext ? 'data-learn-disc="1"' : ''} style="${canLearnNext && addPlusUrl ? `background-image:url('${escapeHtml(addPlusUrl)}')` : ''}" title="${escapeHtml(sc.name)} (Req. IN ${DEGREE_INT_REQUIREMENTS[idx] ?? 19})">${unlocked ? '✓' : ''}</button>
+                <div class="oa-char-tech-meta">
+                  <div class="oa-char-tech-name">${escapeHtml(sc.name)}</div>
+                  <div class="oa-char-tech-parts">[${escapeHtml(partA)}]+[${escapeHtml(partB)}]</div>
+                </div>
+              </div>`
+            }).join('')}
+          </div>
+        </div>`
+      rightOverlay.querySelector<HTMLButtonElement>('[data-learn-disc]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        void this.dispatchBeta('learn-tech-degree', { discipline: this.selectedDiscipline })
+      })
+    } else {
+      charEd.element?.setAttribute('data-arcanum-window', 'character')
+      rightOverlay.style.display = 'none'
+      rightOverlay.innerHTML = ''
+    }
+  }
+
+  private renderLogbook(): void {
+    const mgr = this.client.guiManager
+    const bookWin = mgr.findWidget('bookWin')
+    if (!bookWin) return
+    bookWin.element?.setAttribute('data-arcanum-window', 'records')
+    for (const tabName of ['Note', 'Quest', 'Rep', 'BlessCurse', 'EgoInjure', 'BackGrnd', 'Keys'] as const) {
+      const tabBtn = (mgr.findWidget(`bookWin.${tabName}Switch`) ?? mgr.findWidget(`${tabName}Switch`)) as GuiButton | undefined
+      tabBtn?.setActiveState(tabName === this.selectedBookTab)
+    }
+    const host = ensureOverlayHost(bookWin, 'book-pages', { left: 48, top: 38, width: 458, height: 304 })
+    if (!host) return
+
+    const snap = this.controller.viewModel.snapshot
+    const journalQuests = this.latestJournal?.entries ?? []
+    const betaQuests = snap?.sharedQuests ?? []
+    const npcs = snap?.worldNpcs ?? []
+
+    let leftPageHtml = ''
+    let rightPageHtml = ''
+
+    switch (this.selectedBookTab) {
+      case 'Quest': {
+        const allQuests = journalQuests.length > 0
+          ? journalQuests.map(q => ({ title: q.title, status: q.status, text: q.text }))
+          : betaQuests.map(q => ({ title: q.title, status: q.status, text: '' }))
+        const activeQuests = allQuests.filter(q => q.status !== 'completed')
+        const doneQuests = allQuests.filter(q => q.status === 'completed')
+        leftPageHtml =
+          (activeQuests.length === 0
+            ? '<p class="oa-book-muted">No active quests recorded yet.</p>'
+            : activeQuests.slice(0, 6).map(q => `<div class="oa-book-entry"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`).join(''))
+        rightPageHtml =
+          (doneQuests.length > 0
+            ? doneQuests.slice(0, 6).map(q => `<div class="oa-book-entry oa-book-entry--completed"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`).join('')
+            : npcs.slice(0, 6).map(n => `<div class="oa-book-entry oa-book-npc-row">
+                <span><strong>${escapeHtml(n.name)}</strong> (${n.hp}/${n.maxHp})</span>
+                <button type="button" class="oa-book-link" data-action="arcanum-target-npc" data-npc-id="${escapeHtml(n.id)}">Locate</button>
+              </div>`).join(''))
+        break
+      }
+      case 'Note': {
+        const rumors = [...(snap?.actor.rumors ?? []), ...this.customFieldNotes]
+        const defaultChronicles = [
+          {
+            date: 'Jan 1, 1885  3:00pm',
+            text: 'It seems as if only I have survived the crash of the I.F.S. Zephyr. The zeppelin was unexpectedly set upon by strange flying machines. Among the wreckage I found a dying gnome who gave me a signet ring and bid me to find the boy who owned it.',
+          },
+          {
+            date: 'Jan 1, 1885  4:13pm',
+            text: 'After I dragged myself from the wreckage of the zeppelin crash, I was approached by a monk of the Panarii religion. He seems to believe that I am the "Living One", the reincarnation of some deity of theirs.',
+          },
+        ]
+        leftPageHtml = rumors.length > 0
+          ? rumors.map(r => `<div class="oa-book-entry">${escapeHtml(r)}</div>`).join('')
+          : defaultChronicles.map(c => `<div class="oa-book-entry"><strong>${c.date}</strong><p>${c.text}</p></div>`).join('')
+        rightPageHtml = `
+          <div class="oa-book-entry">
+            <strong>Jan 1, 1885  6:33pm</strong>
+            <p>The "Living One" is meant to be the reincarnation of an Elf named Nasrudin, a powerful elf wizard. Shrouded Hills lies down the mountain pass to the south.</p>
+          </div>
+          <div class="oa-book-entry" style="margin-top:10px">
+            <button type="button" class="oa-book-pill" data-open-written="1">Read The Tarantian</button>
+          </div>`
+        break
+      }
+      case 'Rep': {
+        const reps = snap?.actor.reputations ?? []
+        leftPageHtml = `<div class="oa-book-entry"><strong>Total Kills Recorded:</strong> ${snap?.actor.kills ?? 0}</div>` +
+          (reps.length > 0 ? reps.map(r => `<div class="oa-book-entry">${escapeHtml(r)}</div>`).join('') : '<p class="oa-book-muted">No town reputations earned yet.</p>')
+        rightPageHtml = `<h5 class="oa-book-subhdr">Alignment &amp; Aptitude</h5>
+          <div class="oa-book-entry">Aptitude: <strong>${escapeHtml(this.controller.viewModel.aptitudeLabel)}</strong></div>
+          <div class="oa-book-entry">Fate Points: <strong>${snap?.actor.fatePoints ?? 0}</strong></div>`
+        break
+      }
+      case 'BlessCurse': {
+        const b = snap?.actor.blessings ?? []
+        const c = snap?.actor.curses ?? []
+        leftPageHtml = `<h5 class="oa-book-subhdr">Divine Blessings</h5>` +
+          (b.length > 0 ? b.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('') : '<p class="oa-book-muted">No active blessings.</p>')
+        rightPageHtml = `<h5 class="oa-book-subhdr">Curses</h5>` +
+          (c.length > 0 ? c.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('') : '<p class="oa-book-muted">No curses upon you.</p>')
+        break
+      }
+      case 'EgoInjure': {
+        const inj = snap?.actor.healedInjuries ?? []
+        leftPageHtml = `<h5 class="oa-book-subhdr">Injuries &amp; Scars</h5>` +
+          (inj.length > 0 ? inj.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('') : '<p class="oa-book-muted">No crippling injuries or scars.</p>')
+        rightPageHtml = `<h5 class="oa-book-subhdr">Physical Condition</h5>
+          <div class="oa-book-entry">Health: ${this.controller.viewModel.healthVial.current} / ${this.controller.viewModel.healthVial.max}</div>
+          <div class="oa-book-entry">Fatigue: ${this.controller.viewModel.fatigueVial.current} / ${this.controller.viewModel.fatigueVial.max}</div>`
+        break
+      }
+      case 'BackGrnd': {
+        const bgId = snap?.actor.backgroundId ?? 'none'
+        const bg = ArcanumHudController.catalogs.backgrounds.find(b => b.id === bgId)
+        leftPageHtml = `<div class="oa-book-entry"><strong>${escapeHtml(bg?.name ?? 'Zephyr Survivor')}</strong></div>
+          <p class="oa-book-muted">${escapeHtml(bg?.description ?? 'Sole survivor of the IFS Zephyr crash in the mountains above Shrouded Hills.')}</p>`
+        rightPageHtml = `<h5 class="oa-book-subhdr">Choose / Apply Background</h5>
+          <div class="oa-book-scroll" style="max-height:220px">
+            ${ArcanumHudController.catalogs.backgrounds.slice(0, 8).map(b =>
+              `<button type="button" class="oa-book-pill" style="display:block;width:100%;text-align:left;margin-bottom:3px" data-apply-bg="${escapeHtml(b.id)}">${escapeHtml(b.name)}</button>`,
+            ).join('')}
+          </div>`
+        break
+      }
+      case 'Keys':
+      default: {
+        const keys = (this.latestInventory?.items ?? []).filter(i => i.type === 'Key' || i.label.toLowerCase().includes('key'))
+        leftPageHtml = `<h5 class="oa-book-subhdr">Keyring (${keys.length})</h5>` +
+          (keys.length > 0 ? keys.map(k => `<div class="oa-book-entry">${escapeHtml(k.label)}</div>`).join('') : '<p class="oa-book-muted">No keys on keyring.</p>')
+        rightPageHtml = `<h5 class="oa-book-subhdr">Recent Chronicles</h5>` +
+          this.actionLog.slice(-6).map(l => `<div class="oa-book-entry">${escapeHtml(l)}</div>`).join('')
+        break
+      }
+    }
+
+    const tabHeadings: Readonly<Record<string, string>> = {
+      Note: '-Rumors & Notes-',
+      Quest: '-Quests-',
+      Rep: '-Kills & Reputations-',
+      BlessCurse: '-Blessings & Curses-',
+      EgoInjure: '-Injuries & Scars-',
+      BackGrnd: '-Background-',
+      Keys: '-Keyring-',
+    }
+    const bookHeading = tabHeadings[this.selectedBookTab] ?? `-${this.selectedBookTab.toUpperCase()}-`
+    const headingBmp = renderBitmapTextHtml(mgr, 'morph15font', bookHeading, {
+      color: '#332010',
+      align: 'center',
+      shadow: false,
+    })
+    host.innerHTML = `
+      <div class="oa-book-two-page">
+        <div class="oa-book-page">
+          <h4 class="oa-book-heading oa-book-heading--centered">${headingBmp}</h4>
+          <div class="oa-book-scroll">${leftPageHtml}</div>
+          <div class="oa-book-page-num">-${this.bookPageIndex * 2 + 1}-</div>
+        </div>
+        <div class="oa-book-page">
+          <h4 class="oa-book-heading oa-book-heading--centered">${headingBmp}</h4>
+          <div class="oa-book-scroll">${rightPageHtml}</div>
+          <div class="oa-book-page-num">-${this.bookPageIndex * 2 + 2}-</div>
+        </div>
+      </div>`
+
+    host.querySelectorAll<HTMLButtonElement>('[data-qfilter]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const f = btn.getAttribute('data-qfilter')
+        if (f === 'all' || f === 'active' || f === 'completed') {
+          this.questFilter = f
+          this.scheduleSync(0)
+        }
+      }
+    })
+    host.querySelector<HTMLButtonElement>('[data-add-note]')?.addEventListener('click', e => {
+      e.stopPropagation()
+      const ta = host.querySelector<HTMLTextAreaElement>('.oa-book-note-input')
+      const txt = ta?.value.trim()
+      if (txt) {
+        this.customFieldNotes.push(txt)
+        this.scheduleSync(0)
+      }
+    })
+    host.querySelector<HTMLButtonElement>('[data-open-written]')?.addEventListener('click', e => {
+      e.stopPropagation()
+      this.openWindow('written')
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-apply-bg]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const id = btn.getAttribute('data-apply-bg')
+        if (id) void this.dispatchBeta('apply-background', { backgroundId: id })
+      }
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-action="arcanum-target-npc"]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const npcId = btn.getAttribute('data-npc-id')
+        const found = npcs.find(n => n.id === npcId)
+        if (found) {
+          this.controller.setSelectedTarget({
+            id: found.id,
+            name: found.name,
+            kind: found.lootableCorpseId ? 'corpse' : 'npc',
+            hp: found.hp,
+            maxHp: found.maxHp,
+            hostile: found.hostile,
+            corpseId: found.lootableCorpseId,
+          })
+          this.scheduleSync(0)
+        }
+      }
+    })
+  }
+
+  private renderSchematics(): void {
+    const mgr = this.client.guiManager
+    const schemaWin = mgr.findWidget('schemaWin')
+    if (!schemaWin) return
+    schemaWin.element?.setAttribute('data-arcanum-window', 'schematics')
+    const discIds = ['herbology', 'chemistry', 'electric', 'explosives', 'gun-smithy', 'mechanical', 'smithy', 'therapeutics'] as const
+    for (let i = 0; i < discIds.length; i++) {
+      const tabBtn = (mgr.findWidget(`schemaWin.disciplineTabBtn${i}`) ?? mgr.findWidget(`disciplineTabBtn${i}`)) as GuiButton | undefined
+      tabBtn?.setActiveState(discIds[i] === this.selectedDiscipline)
+    }
+
+    const list = this.currentDisciplineSchematics()
+    const current = list[this.schematicPageIndex] ?? list[0]
+    if (!current) return
+
+    ;(mgr.findWidget('schemaWin.switchToLearnedBtn') as GuiButton | undefined)?.setActiveState(this.selectedSchematicType === 'learned')
+    ;(mgr.findWidget('schemaWin.switchToFoundBtn') as GuiButton | undefined)?.setActiveState(this.selectedSchematicType === 'found')
+
+    const blueprintSprite =
+      SCHEMATIC_BLUEPRINT_BY_NAME[current.name.toLowerCase()] ??
+      SCHEMATIC_DISCIPLINE_FALLBACK[this.selectedDiscipline] ??
+      'Blankscheme'
+    mgr.findWidget('schemaWin.schemeImage')?.setSprite(blueprintSprite)
+
+    const humanizeId = (raw: string, slotFallback?: string): string => {
+      const leaf = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw
+      if (/^\d+$/.test(leaf) && slotFallback) return slotFallback
+      return leaf
+        .replace(/[-_]+/g, ' ')
+        .replace(/\b\w/g, ch => ch.toUpperCase())
+    }
+    const DISC_PARTS: Readonly<Record<string, readonly [string, string]>> = {
+      herbology: ['Ginka Root', 'Kadura Stem'],
+      chemistry: ['Strong Poison', 'Saltpeter'],
+      electric: ['Capacitor', 'Copper Wire'],
+      explosives: ['Black Powder', 'Saltpeter'],
+      'gun-smithy': ['Gun Chassis', 'Flintlock Barrel'],
+      mechanical: ['Small Spring', 'Metal Plates'],
+      smithy: ['Pure Ore', 'Dwarven Steel'],
+      therapeutics: ['Elixir Base', 'Catalyst'],
+    }
+    const [fallbackA, fallbackB] = DISC_PARTS[current.primaryDiscipline] ?? ['Component A', 'Component B']
+    const ingALabel = humanizeId(current.ingredientA, fallbackA)
+    const ingBLabel = humanizeId(current.ingredientB, fallbackB)
+    const outputLabel = humanizeId(current.outputItemId, current.name)
+
+    const invTokens = (this.latestInventory?.items ?? []).map(i => i.label.toLowerCase()).concat(
+      (this.controller.viewModel.snapshot?.actor.inventory ?? []).flatMap(i => [i.name.toLowerCase(), i.id.toLowerCase()]),
+    )
+    const hasA = invTokens.some(n => n === current.ingredientA.toLowerCase() || n.includes(ingALabel.toLowerCase()))
+    const hasB = invTokens.some(n => n === current.ingredientB.toLowerCase() || n.includes(ingBLabel.toLowerCase()))
+    mgr.findWidget('schemaWin.schemeItem1')?.setSprite(hasA ? 'SchemHaveItem' : 'SchemNOItem')
+    mgr.findWidget('schemaWin.schemeItem2')?.setSprite(hasB ? 'SchemHaveItem' : 'SchemNOItem')
+    const clampedPageIndex = Math.min(list.length - 1, Math.max(0, this.schematicPageIndex))
+
+    // Clean parchment header & dual component labels (`[230, 16]`, 448x122 + `[579, 166]` & `[579, 258]`)
+    const hdrHost = ensureOverlayHost(schemaWin, 'schema-header', { left: 230, top: 16, width: 448, height: 122 })
+    if (hdrHost) {
+      hdrHost.innerHTML = `
+        <div class="oa-schema-hdr-box">
+          <div class="oa-schema-title-row">
+            <h4 class="oa-schema-title">${escapeHtml(current.name)}</h4>
+            <span class="oa-schema-page">${clampedPageIndex + 1} / ${list.length}</span>
+          </div>
+          <p class="oa-schema-desc">
+            <strong>${escapeHtml(humanizeId(current.primaryDiscipline))}</strong> (Req. Expertise ${current.primaryExpertiseRequired})
+            · Produces <strong>${escapeHtml(outputLabel)}</strong> ×${current.outputQuantity}
+            <button type="button" class="oa-book-pill oa-schema-bind-pill" data-schema-bind="1" title="Bind schematic to Quickslot">+Quickslot</button>
+          </p>
+        </div>`
+      hdrHost.querySelector<HTMLButtonElement>('[data-schema-bind]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        this.bindEntryToQuickslot('schematic', current.id, current.name)
+      })
+    }
+
+    const compHost = ensureOverlayHost(schemaWin, 'schema-components', { left: 579, top: 181, width: 99, height: 163 })
+    if (compHost) {
+      compHost.style.pointerEvents = 'none'
+      const iconA = this.resolveItemIconHtml({ label: ingALabel })
+      const iconB = this.resolveItemIconHtml({ label: ingBLabel })
+      compHost.innerHTML = `
+        <div class="oa-schema-comp" style="top:0">
+          ${iconA}
+          <span>${escapeHtml(ingALabel)}</span>
+        </div>
+        <div class="oa-schema-comp" style="top:96px">
+          ${iconB}
+          <span>${escapeHtml(ingBLabel)}</span>
+        </div>`
+    }
+  }
+
+  private renderWorldMap(): void {
+    const mapWin = this.client.guiManager.findWidget('mapWin')
+    if (!mapWin) return
+    mapWin.element?.setAttribute('data-arcanum-window', 'overland')
+
+    ;(this.client.guiManager.findWidget('mapWin.zoomBtn') as GuiButton | undefined)?.setActiveState(this.mapZoomMode === 'zoomed')
+    ;(this.client.guiManager.findWidget('mapWin.wholeBtn') as GuiButton | undefined)?.setActiveState(this.mapZoomMode === 'whole')
+
+    const snap = this.controller.viewModel.snapshot
+    const locations = snap?.overland.availableLocations ?? []
+    const routes = snap?.fastTravel?.routes ?? []
+    const exits = this.latestTravel?.targets ?? []
+
+    const host = ensureOverlayHost(mapWin, 'overland-pins', { left: 150, top: 11, width: 501, height: 365 })
+    if (!host) return
+
+    const WORLD_COORDS: Readonly<Record<string, readonly [number, number]>> = {
+      'crash-site': [1453, 1292],
+      'shrouded-hills': [1409, 1317],
+      dernholm: [1235, 1652],
+      'black-root': [1097, 1441],
+      tarant: [972, 1029],
+      ashbury: [505, 978],
+      caladon: [1605, 1829],
+      'wheel-clan': [954, 666],
+      quintarra: [1547, 658],
+      'isle-of-despair': [1760, 1215],
+      'tsen-ang': [1506, 297],
+      vendigroth: [307, 588],
+      'vendigroth-wastes': [307, 588],
+      'the-void': [1000, 1000],
+      void: [1000, 1000],
+    }
+    const resolveWorldCoord = (id: string): readonly [number, number] | undefined => {
+      const slug = id.startsWith('loc:') ? id.slice(4) : id
+      return WORLD_COORDS[slug] ?? WORLD_COORDS[id]
+    }
+
+    const activeLocId = this.selectedDestinationId ?? snap?.overland.currentLocationId ?? 'crash-site'
+    const [activeW, activeS] = resolveWorldCoord(activeLocId) ?? [1453, 1292]
+
+    // Populate the two recessed brass W / S coordinate readouts under the Compass (`[672, 159]` & `[672, 189]`)
+    const coordHost = ensureOverlayHost(mapWin, 'map-coords', { left: 672, top: 159, width: 92, height: 54 })
+    if (coordHost) {
+      coordHost.style.pointerEvents = 'none'
+      coordHost.innerHTML = `
+        <div class="oa-map-coord-val" style="top:0">${activeW} W</div>
+        <div class="oa-map-coord-val" style="top:30px">${activeS} S</div>`
+    }
+
+    const pinsHtml = locations.map((loc, idx) => {
+      const [w, s] = resolveWorldCoord(loc.id) ?? [900 + (idx % 5) * 140, 700 + Math.floor(idx / 5) * 180]
+      const mapX = 2000 - w
+      const mapY = s
+      const px = this.mapZoomMode === 'zoomed' ? mapX : Math.round(68 + (mapX / 2000) * 365)
+      const py = this.mapZoomMode === 'zoomed' ? mapY : Math.round((mapY / 2000) * 365)
+      const active = activeLocId === loc.id
+      return `<button type="button" class="oa-map-dot${active ? ' is-selected' : ''}" data-map-dest="${escapeHtml(loc.id)}" data-coord-w="${w}" data-coord-s="${s}" style="left:${px}px;top:${py}px" title="${escapeHtml(loc.name)} (${w} W, ${s} S) — Double-click to Travel">
+        <span class="oa-map-dot-pip"></span>
+        <span class="oa-map-dot-label">${escapeHtml(loc.name)}</span>
+      </button>`
+    }).join('')
+
+    const mapStageHtml =
+      this.mapZoomMode === 'zoomed'
+        ? `<div class="oa-map-pan-layer" style="left:${this.mapPanX}px;top:${this.mapPanY}px">
+            <img class="oa-map-img oa-map-img--zoomed" src="asset://gui/sprites/worldmap.png" alt="" draggable="false" />
+            ${pinsHtml}
+          </div>`
+        : `<img class="oa-map-img oa-map-img--whole" src="asset://gui/sprites/worldmapwhole.png" alt="" draggable="false" />
+          ${pinsHtml}`
+
+    host.innerHTML = `
+      <div class="oa-map-canvas" style="${this.mapZoomMode === 'zoomed' ? 'cursor:grab' : ''}">
+        ${mapStageHtml}
+        <div class="oa-map-routes-strip" data-arcanum-fast-travel-routes="true">
+          ${exits.map(ex =>
+            `<button type="button" class="oa-map-waypoint-chip" data-map-exit="${escapeHtml(ex.id)}">${escapeHtml(ex.label ?? ex.id)}</button>`,
+          ).join('')}
+          ${routes.map(rt =>
+            `<button type="button" class="oa-map-waypoint-chip" data-fast-travel-route="${escapeHtml(rt.id)}" title="${rt.fareGold}g · ${rt.travelHours}h">${escapeHtml(rt.label)}</button>`,
+          ).join('')}
+        </div>
+      </div>`
+
+    const canvasEl = host.querySelector<HTMLElement>('.oa-map-canvas')
+    const panLayer = host.querySelector<HTMLElement>('.oa-map-pan-layer')
+    if (canvasEl && panLayer && this.mapZoomMode === 'zoomed') {
+      canvasEl.onmousedown = e => {
+        if ((e.target as HTMLElement).closest('button, details, summary')) return
+        this.isDraggingMap = true
+        this.mapDragStart = [e.clientX - this.mapPanX, e.clientY - this.mapPanY]
+      }
+      canvasEl.onmousemove = e => {
+        if (!this.isDraggingMap) return
+        this.mapPanX = Math.min(0, Math.max(-1499, e.clientX - this.mapDragStart[0]))
+        this.mapPanY = Math.min(0, Math.max(-1635, e.clientY - this.mapDragStart[1]))
+        panLayer.style.left = `${this.mapPanX}px`
+        panLayer.style.top = `${this.mapPanY}px`
+      }
+      canvasEl.onmouseup = () => { this.isDraggingMap = false }
+      canvasEl.onmouseleave = () => { this.isDraggingMap = false }
+    }
+
+    host.querySelectorAll<HTMLButtonElement>('[data-map-dest]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        this.selectedDestinationId = btn.getAttribute('data-map-dest')
+        this.scheduleSync(0)
+      }
+      btn.ondblclick = e => {
+        e.stopPropagation()
+        const dest = btn.getAttribute('data-map-dest')
+        if (dest) void this.dispatchBeta('overland-travel', { destinationId: dest })
+      }
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-map-exit]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const exitId = btn.getAttribute('data-map-exit')
+        if (exitId) {
+          this.closeAllModalWindows()
+          void this.client.travelToExit(exitId)
+        }
+      }
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-fast-travel-route]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const routeId = btn.getAttribute('data-fast-travel-route')
+        if (routeId) void this.dispatchBeta('fast-travel', { routeId })
+      }
+    })
+  }
+
+  private renderFateModal(): void {
+    const fateWin = this.client.guiManager.findWidget('fateWin')
+    if (!fateWin) return
+    fateWin.element?.setAttribute('data-arcanum-window', 'fate')
+    // Ghidra fate_ui_create (0x0056fc70): 12 options at 18px vertical pitch
+    const host = ensureOverlayHost(fateWin, 'fate-powers', { left: 11, top: 3, width: 228, height: 226 })
+    if (!host) return
+
+    const snap = this.controller.viewModel.snapshot
+    const pts = snap?.actor.fatePoints ?? 0
+    const queued = snap?.actor.queuedFateAction
+    const powers: readonly [string, string][] = [
+      ['critical-hit', 'Critical Hit'],
+      ['critical-success', 'Critical Success'],
+      ['critical-miss', 'Critical Miss (Opponent)'],
+      ['good-reaction', 'Force Good Reaction'],
+      ['heal-full', 'Miraculous Heal'],
+      ['identify', 'Identify Item'],
+      ['pickpocket', 'Force Pick Pocket'],
+      ['lockpick', 'Force Pick Lock'],
+      ['backstab', 'Force Backstab'],
+      ['disarm-trap', 'Force Disarm Trap'],
+      ['prowl', 'Force Prowl'],
+      ['max-damage', 'Maximum Damage'],
+    ]
+    host.innerHTML = `
+      <div class="oa-oracle-menu-list" title="Fate Points: ${pts}${queued ? ` (Queued: ${escapeHtml(String(queued))})` : ''}">
+        ${powers.map(([act, label]) =>
+          `<button type="button" class="oa-oracle-menu-row${queued === act ? ' is-active' : ''}" data-fate-act="${act}">${escapeHtml(label)}</button>`,
+        ).join('')}
+      </div>`
+    host.querySelectorAll<HTMLButtonElement>('[data-fate-act]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const act = btn.getAttribute('data-fate-act')
+        if (act) void this.dispatchBeta('fate-queue', { action: act })
+        this.closeAllModalWindows()
+      }
+    })
+  }
+
+  private renderRestModal(): void {
+    const restWin = this.client.guiManager.findWidget('restWin')
+    if (!restWin) return
+    restWin.element?.setAttribute('data-arcanum-window', 'rest')
+    // Ghidra sleep_ui_create (0x0057b4f0): 8 options at 18px vertical pitch starting at (36, 2)
+    const host = ensureOverlayHost(restWin, 'rest-options', { left: 32, top: 2, width: 186, height: 150 })
+    if (!host) return
+
+    const options: readonly [string, string][] = [
+      ['1-hour', 'Rest 1 Hour'],
+      ['2-hours', 'Rest 2 Hours'],
+      ['4-hours', 'Rest 4 Hours'],
+      ['8-hours', 'Rest 8 Hours'],
+      ['until-morning', 'Rest Until Morning'],
+      ['until-evening', 'Rest Until Evening'],
+      ['until-healed', 'Rest Until Healed'],
+      ['cancel', 'Cancel'],
+    ]
+    host.innerHTML = `
+      <div class="oa-oracle-menu-list">
+        ${options.map(([kind, label]) =>
+          `<button type="button" class="oa-oracle-menu-row" data-rest-kind="${kind}">${escapeHtml(label)}</button>`,
+        ).join('')}
+      </div>`
+    host.querySelectorAll<HTMLButtonElement>('[data-rest-kind]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const kind = btn.getAttribute('data-rest-kind') ?? 'cancel'
+        if (kind === '2-hours' || kind === '4-hours' || kind === '8-hours') {
+          const hours = Number.parseInt(kind, 10)
+          void (async () => {
+            for (let h = 0; h < hours; h++) await this.dispatchBeta('rest', { kind: '1-hour' })
+          })()
+        } else if (kind !== 'cancel') {
+          void this.dispatchBeta('rest', { kind })
+        }
+        this.closeAllModalWindows()
+      }
+    })
+  }
+
+  private renderPauseMenu(): void {
+    const mgr = this.client.guiManager
+    const pauseWin = mgr.findWidget('pauseWin')
+    if (!pauseWin) return
+    pauseWin.element?.setAttribute('data-arcanum-window', 'pause')
+    const host = ensureOverlayHost(pauseWin, 'pause-menu-plaque', { left: 266, top: 82, width: 268, height: 356 })
+    if (!host) return
+
+    const plaqueBtn = (act: string, label: string) =>
+      `<button type="button" class="oa-troika-menu-btn" data-pause-act="${act}">${renderBitmapTextHtml(mgr, 'casablancaantique30font', label, { color: '#a41d14', hoverColor: '#f2321b', align: 'center' })}</button>`
+
+    host.innerHTML = `
+      <div class="oa-troika-plaque">
+        ${plaqueBtn('save', 'Save Game')}
+        ${plaqueBtn('load', 'Load Game')}
+        ${plaqueBtn('options', 'Options')}
+        ${plaqueBtn('quit', 'Quit Game')}
+        ${plaqueBtn('continue', 'Continue')}
+      </div>`
+
+    host.querySelectorAll<HTMLButtonElement>('[data-pause-act]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const act = btn.getAttribute('data-pause-act')
+        if (act === 'save' || act === 'load') this.openWindow('saves')
+        else if (act === 'options') this.openWindow('options')
+        else if (act === 'quit') {
+          this.closeAllModalWindows()
+          void this.callbacks.quitToMenu()
+        } else {
+          this.closeAllModalWindows()
+        }
+      }
+    })
+  }
+
+  private renderOptionsMenu(): void {
+    const mgr = this.client.guiManager
+    const optWin = mgr.findWidget('optionsWin')
+    if (!optWin) return
+    optWin.element?.setAttribute('data-arcanum-window', 'options')
+    const host = ensureOverlayHost(optWin, 'options-screen', { left: 0, top: 0, width: 800, height: 600 })
+    if (!host) return
+
+    const mixer = this.controller.viewModel.audioMixer
+    const g = this.gameOptions
+    const cyclicRow = (id: string, title: string, value: string, left: number, top: number) => `
+      <div class="oa-opt-cyclic" style="left:${left}px;top:${top}px">
+        <div class="oa-opt-cyclic-title">${escapeHtml(title)}</div>
+        <div class="oa-opt-cyclic-ctrl">
+          <button type="button" class="oa-opt-arrow oa-opt-arrow--l" data-opt-cycle="${id}" data-dir="-1" aria-label="Previous ${escapeHtml(title)}"></button>
+          <span class="oa-opt-cyclic-val">${escapeHtml(value)}</span>
+          <button type="button" class="oa-opt-arrow oa-opt-arrow--r" data-opt-cycle="${id}" data-dir="1" aria-label="Next ${escapeHtml(title)}"></button>
+        </div>
+      </div>`
+
+    let bodyHtml = ''
+    if (this.optionsTab === 'game') {
+      bodyHtml =
+        cyclicRow('module', 'Module', g.module, 260, 122) +
+        cyclicRow('difficulty', 'Difficulty', g.difficulty, 260, 198) +
+        cyclicRow('violenceFilter', 'Violence Filter', g.violenceFilter, 260, 274) +
+        cyclicRow('defaultCombatMode', 'Default Combat Mode', g.defaultCombatMode, 260, 350) +
+        cyclicRow('autoAttack', 'Auto Attack', g.autoAttack, 530, 122) +
+        cyclicRow('autoSwitchWeapons', 'Auto Switch Weapons', g.autoSwitchWeapons, 530, 198) +
+        cyclicRow('alwaysRun', 'Always Run', g.alwaysRun, 530, 274) +
+        cyclicRow('followerSkills', 'Follower Skills', g.followerSkills, 530, 350)
+    } else if (this.optionsTab === 'video') {
+      bodyHtml =
+        cyclicRow('brightness', 'Brightness', `${g.brightness}%`, 260, 122) +
+        cyclicRow('objectLighting', 'Object Lighting', g.objectLighting, 260, 198) +
+        cyclicRow('shadows', 'Shadows', g.shadows, 260, 274) +
+        cyclicRow('showFps', 'Show FPS', g.showFps, 260, 350)
+    } else {
+      bodyHtml =
+        cyclicRow('masterVol', 'Master Volume', `${Math.round(mixer.masterVolume * 100)}%`, 260, 122) +
+        cyclicRow('musicVol', 'Music Volume', `${Math.round(mixer.categories.music * 100)}%`, 260, 198) +
+        cyclicRow('sfxVol', 'SFX Volume', `${Math.round(mixer.categories.sfx * 100)}%`, 260, 274) +
+        cyclicRow('voiceVol', 'Voice Volume', `${Math.round(mixer.categories.voice * 100)}%`, 260, 350) +
+        cyclicRow('muted', 'Audio Mute', mixer.muted ? 'Muted' : 'Active', 530, 122)
+    }
+
+    const navBtn = (tab: string, label: string, active: boolean) =>
+      `<button type="button" class="oa-troika-menu-btn${active ? ' is-active' : ''}" data-opt-tab="${tab}">${renderBitmapTextHtml(mgr, 'casablancaantique30font', label, { color: active ? '#f2321b' : '#a41d14', hoverColor: '#f2321b', align: 'center' })}</button>`
+
+    host.innerHTML = `
+      <div class="oa-opt-nav">
+        ${navBtn('game', 'Game', this.optionsTab === 'game')}
+        ${navBtn('video', 'Video', this.optionsTab === 'video')}
+        ${navBtn('sound', 'Sound', this.optionsTab === 'sound')}
+        ${navBtn('done', 'Done', false)}
+      </div>
+      ${bodyHtml}
+      <div class="oa-opt-footer-help"></div>`
+
+    host.querySelectorAll<HTMLButtonElement>('[data-opt-tab]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const t = btn.getAttribute('data-opt-tab')
+        if (t === 'done') this.openWindow('pause')
+        else if (t === 'game' || t === 'video' || t === 'sound') {
+          this.optionsTab = t
+          this.scheduleSync(0)
+        }
+      }
+    })
+
+    const cycleList = <T extends string>(cur: T, vals: readonly T[], dir: number): T =>
+      vals[(vals.indexOf(cur) + dir + vals.length) % vals.length]!
+
+    host.querySelectorAll<HTMLButtonElement>('[data-opt-cycle]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const id = btn.getAttribute('data-opt-cycle')
+        const dir = Number(btn.getAttribute('data-dir') ?? '1')
+        if (id === 'difficulty') g.difficulty = cycleList(g.difficulty, ['Easy', 'Moderate', 'Hard'], dir)
+        else if (id === 'violenceFilter') g.violenceFilter = g.violenceFilter === 'Off' ? 'On' : 'Off'
+        else if (id === 'defaultCombatMode') {
+          g.defaultCombatMode = cycleList(g.defaultCombatMode, ['Real Time', 'Turn-Based', 'Fast Turn-Based'], dir)
+          const modeMap: Record<string, CombatModeKind> = { 'Real Time': 'realtime', 'Turn-Based': 'turn-based', 'Fast Turn-Based': 'fast-turn-based' }
+          void this.dispatchBeta('set-combat-mode', { mode: modeMap[g.defaultCombatMode] ?? 'realtime' })
+        }
+        else if (id === 'autoAttack') g.autoAttack = g.autoAttack === 'On' ? 'Off' : 'On'
+        else if (id === 'autoSwitchWeapons') g.autoSwitchWeapons = g.autoSwitchWeapons === 'On' ? 'Off' : 'On'
+        else if (id === 'alwaysRun') g.alwaysRun = g.alwaysRun === 'On' ? 'Off' : 'On'
+        else if (id === 'followerSkills') g.followerSkills = g.followerSkills === 'On' ? 'Off' : 'On'
+        else if (id === 'brightness') g.brightness = Math.min(100, Math.max(0, g.brightness + dir * 10))
+        else if (id === 'objectLighting') g.objectLighting = g.objectLighting === 'On' ? 'Off' : 'On'
+        else if (id === 'shadows') g.shadows = g.shadows === 'On' ? 'Off' : 'On'
+        else if (id === 'showFps') g.showFps = g.showFps === 'On' ? 'Off' : 'On'
+        else if (id === 'masterVol') this.controller.updateAudioMixer({ masterVolume: Math.min(1, Math.max(0, Math.round((mixer.masterVolume + dir * 0.1) * 10) / 10)) })
+        else if (id === 'musicVol') this.controller.updateAudioMixer({ categories: { music: Math.min(1, Math.max(0, Math.round((mixer.categories.music + dir * 0.1) * 10) / 10)) } })
+        else if (id === 'sfxVol') this.controller.updateAudioMixer({ categories: { sfx: Math.min(1, Math.max(0, Math.round((mixer.categories.sfx + dir * 0.1) * 10) / 10)) } })
+        else if (id === 'voiceVol') this.controller.updateAudioMixer({ categories: { voice: Math.min(1, Math.max(0, Math.round((mixer.categories.voice + dir * 0.1) * 10) / 10)) } })
+        else if (id === 'muted') this.controller.updateAudioMixer({ muted: !mixer.muted })
+        this.scheduleSync(0)
+      }
+    })
+  }
+
+  private renderWrittenReader(): void {
+    const writtenWin = this.client.guiManager.findWidget('writtenWin')
+    if (!writtenWin) return
+    writtenWin.element?.setAttribute('data-arcanum-window', 'written')
+
+    const bgByKind: Record<WrittenDocumentView['kind'], string> = {
+      book: 'bookbackground',
+      note: 'notebackground',
+      newspaper: 'newsbackground',
+      telegram: 'telebackground',
+    }
+    const desiredSprite = bgByKind[this.activeWrittenDoc.kind]
+    if (writtenWin.sprite?.key !== desiredSprite) {
+      writtenWin.setSprite(desiredSprite)
+    }
+
+    const host = ensureOverlayHost(writtenWin, 'written-content', { left: 56, top: 38, width: 556, height: 312 })
+    if (!host) return
+    const pageText = this.activeWrittenDoc.pages[this.writtenPageIndex] ?? ''
+    host.innerHTML = `
+      <div class="oa-written-sheet">
+        <div class="oa-written-header">
+          <h4>${escapeHtml(this.activeWrittenDoc.title)}</h4>
+        </div>
+        <div class="oa-written-body">${escapeHtml(pageText).replaceAll('\n', '<br />')}</div>
+        <div class="oa-book-page-num">-${this.writtenPageIndex + 1} / ${this.activeWrittenDoc.pages.length}-${this.writtenBookmarked ? ' ★' : ''}</div>
+      </div>`
+
+    host.querySelectorAll<HTMLButtonElement>('[data-written-kind]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const k = btn.getAttribute('data-written-kind') as WrittenDocumentView['kind'] | null
+        if (k) {
+          this.activeWrittenDoc = { ...this.activeWrittenDoc, kind: k }
+          this.scheduleSync(0)
+        }
+      }
+    })
+  }
+
+  private renderSaveAndSystemModal(): void {
+    const mgr = this.client.guiManager
+    const saveWin = mgr.findWidget('saveLoadWin')
+    if (!saveWin) return
+    saveWin.element?.setAttribute('data-arcanum-window', 'saves')
+    const slots = this.callbacks.getSaveSlots()
+    const snap = this.controller.viewModel.snapshot
+    const lv = snap?.actor.level ?? 1
+    const portUrl = this.getPortraitAssetUrl(false)
+    const locId = (snap?.overland.currentLocationId ?? 'shrouded-hills').replace(/^loc:/, '')
+    const locLabel = locId.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+    const activeSlot = slots.find(s => s.slot === this.saveSlotName) ?? null
+    const displaySlotName = activeSlot?.slot ?? (this.saveSlotName || 'Auto-Save')
+    const displayDate = activeSlot?.savedAt ? activeSlot.savedAt.slice(0, 10) : '1/3/1885'
+    const displayTime = activeSlot?.savedAt && activeSlot.savedAt.length > 11 ? activeSlot.savedAt.slice(11, 19) : '16:25:02'
+
+    // Full 800x600 Save/Load stage matching retail Wine capture 20261212T234005736761Z-parity-loadgame.png
+    const host = ensureOverlayHost(saveWin, 'save-system', { left: 0, top: 0, width: 800, height: 600 })
+    if (!host) return
+    if (typeof document !== 'undefined' && host.contains(document.activeElement) && document.activeElement?.classList.contains('oa-save-input')) {
+      return
+    }
+
+    host.innerHTML = `
+      <div class="oa-saveload-stage">
+        <div class="oa-saveload-topbar"></div>
+        <div class="oa-saveload-mid">
+          <div class="oa-saveload-list" role="listbox" aria-label="Saved Games">
+            <button type="button" class="oa-saveload-row${!activeSlot ? ' is-selected' : ''}" data-select-slot="__new__">&lt;New Save Game&gt;</button>
+            ${slots.length === 0
+              ? `<button type="button" class="oa-saveload-row" data-select-slot="Auto-Save">Auto-Save</button>`
+              : slots.map(s =>
+                  `<button type="button" class="oa-saveload-row${activeSlot?.slot === s.slot ? ' is-selected' : ''}" data-select-slot="${escapeHtml(s.slot)}" data-load-slot="${escapeHtml(s.slot)}">${escapeHtml(s.slot)}</button>`,
+                ).join('')}
+          </div>
+          <button type="button" class="oa-saveload-del-btn" data-del-slot="${activeSlot ? escapeHtml(activeSlot.slot) : ''}" ${activeSlot ? '' : 'disabled'} title="Delete Selected Save"></button>
+
+          <div class="oa-saveload-oval">
+            <div class="oa-saveload-oval-inner">
+              <div class="oa-saveload-oval-top">
+                <div class="oa-saveload-date">${escapeHtml(displayDate)}<br />${escapeHtml(displayTime)}</div>
+                <div class="oa-saveload-port">${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : ''}</div>
+                <div class="oa-saveload-level">Level ${lv}</div>
+              </div>
+              <div class="oa-saveload-meta-lines">
+                <div>${escapeHtml(displaySlotName)}</div>
+                <div>${escapeHtml(this.heroIdentity.name)}</div>
+                <div>${escapeHtml(locLabel)}</div>
+                <p class="oa-saveload-story">Having been given the strange ring by Preston Radcliffe, you are currently attempting to find its owner.</p>
+              </div>
+            </div>
+            <div class="oa-saveload-oval-frame"></div>
+          </div>
+        </div>
+        <div class="oa-saveload-bottombar">
+          <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" data-save-back="1" title="Cancel / Back (Esc)"></button>
+          <div class="oa-saveload-msgbox">
+            <div class="oa-save-new-row">
+              <input type="text" class="oa-save-input" value="${escapeHtml(this.saveSlotName)}" aria-label="Save slot name" />
+              <button type="button" class="oa-sprite-mini-btn" data-save-new="1">Save</button>
+              <button type="button" class="oa-sprite-mini-btn" data-quicksave="1">F7 Save</button>
+              <button type="button" class="oa-sprite-mini-btn" data-quickload="1">F8 Load</button>
+              <button type="button" class="oa-sprite-mini-btn" data-ckpt-save="1">Checkpoint</button>
+            </div>
+          </div>
+          <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" data-save-accept="1" title="Save / Load Selected Slot"></button>
+        </div>
+      </div>`
+
+    const input = host.querySelector<HTMLInputElement>('.oa-save-input')
+    input?.addEventListener('input', () => { this.saveSlotName = input.value.trim() || 'campaign-1' })
+    host.querySelector<HTMLButtonElement>('[data-save-new]')?.addEventListener('click', () => { void this.callbacks.saveSlot(this.saveSlotName) })
+    host.querySelector<HTMLButtonElement>('[data-save-accept]')?.addEventListener('click', () => {
+      if (activeSlot) void this.callbacks.loadSlot(activeSlot.slot)
+      else void this.callbacks.saveSlot(this.saveSlotName)
+    })
+    host.querySelector<HTMLButtonElement>('[data-save-back]')?.addEventListener('click', () => { this.closeAllModalWindows() })
+    host.querySelector<HTMLButtonElement>('[data-quicksave]')?.addEventListener('click', () => { void this.callbacks.saveSlot('quicksave') })
+    host.querySelector<HTMLButtonElement>('[data-quickload]')?.addEventListener('click', () => { void this.callbacks.loadSlot('quicksave') })
+    host.querySelectorAll<HTMLButtonElement>('[data-select-slot]').forEach(btn => {
+      btn.onclick = () => {
+        const s = btn.getAttribute('data-select-slot')
+        if (s === '__new__') {
+          this.saveSlotName = `save-${slots.length + 1}`
+          this.scheduleSync(0)
+        } else if (s) {
+          this.saveSlotName = s
+          this.scheduleSync(0)
+        }
+      }
+      btn.ondblclick = () => {
+        const s = btn.getAttribute('data-load-slot')
+        if (s) void this.callbacks.loadSlot(s)
+      }
+    })
+    host.querySelector<HTMLButtonElement>('[data-del-slot]')?.addEventListener('click', e => {
+      const s = (e.currentTarget as HTMLElement).getAttribute('data-del-slot')
+      if (s) void this.callbacks.deleteSlot(s)
+    })
+    host.querySelector<HTMLButtonElement>('[data-ckpt-save]')?.addEventListener('click', () => { void this.client.saveCheckpoint() })
+  }
+}

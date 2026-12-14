@@ -32,8 +32,7 @@ import type {
   BetaWorldTargetInfo,
 } from '../../@openarcanum/agate/src/shared/AuthorityProtocol'
 import type { CharacterAttribute, CharacterState, ConversationState, MerchantState, JournalState, SessionActor } from '../../@openarcanum/agate/src/client/SessionTypes'
-import type { DesktopBridge as FullDesktopBridge, RetailDirectoryStatus } from '../../ember-electron/desktop-contracts.cjs'
-export type { RetailDirectoryStatus }
+import type { DesktopBridge as FullDesktopBridge } from '../../ember-electron/desktop-contracts.cjs'
 export type { CharacterAttribute as AttributeRow, CharacterState, ConversationState, MerchantState, JournalState }
 
 /** The UI consumes validated client views, never the server's mutable ledger. */
@@ -54,6 +53,7 @@ export interface DataStatus {
   moduleId?: string
   ownedModule?: boolean
   alphaWorld?: true
+  oamodModule?: true
 }
 
 export interface DataFileSystem {
@@ -76,7 +76,7 @@ export type MicroProfilerBridge = Pick<Required<FullDesktopBridge>, 'profileLoca
   Pick<FullDesktopBridge, 'profileRemote' | 'saveProfile'> &
   Partial<Pick<FullDesktopBridge, 'profileRefreshTiming'>>
 export type DesktopBridge = Pick<FullDesktopBridge, 'config' | 'startLocalServer' | 'stopLocalServer'> &
-  Partial<Pick<FullDesktopBridge, 'getDataStatus' | 'getRetailStatus' | 'selectRetailDirectory' | 'clearRetailDirectory' | 'getRendererRuntime' | 'assets' | 'clientScripts' | 'compatibilityMode' | 'reportUiTestsDone' | 'getLocalServerState' | 'platform' | 'versions'>> &
+  Partial<Pick<FullDesktopBridge, 'getDataStatus' | 'getRendererRuntime' | 'assets' | 'clientScripts' | 'compatibilityMode' | 'reportUiTestsDone' | 'getLocalServerState' | 'platform' | 'versions'>> &
   Partial<MicroProfilerBridge>
 export type LocalAuthoritySession = Awaited<ReturnType<DesktopBridge['startLocalServer']>>
 export interface RemoteAuthoritySession {
@@ -146,6 +146,17 @@ export interface ClientEvents {
 export interface ClientEventBus {
   on<K extends keyof ClientEvents>(name: K, callback: (value: ClientEvents[K]) => void): void
   off<K extends keyof ClientEvents>(name: K, callback: (value: ClientEvents[K]) => void): void
+}
+
+export interface PortholeFrameInfo {
+  readonly canvas: HTMLCanvasElement
+  readonly resolution: number
+  readonly screenWidth: number
+  readonly screenHeight: number
+  readonly zoom: number
+  readonly playerScreenX: number
+  readonly playerScreenY: number
+  readonly hasPlayer: boolean
 }
 
 export interface GameClient {
@@ -231,6 +242,8 @@ export interface GameClient {
   loadCheckpoint(): Promise<{ savedAt: string }>
   setPaused(paused: boolean): Promise<unknown>
   getGfxPath(art: unknown): string
+  subscribePostRender?(listener: (info: PortholeFrameInfo) => void): () => void
+  requestImmediatePostRender?(ensurePlayerVisible?: boolean): void
   emitUI(name: string, ...args: unknown[]): void
   listenUI(name: string, callback: (...args: unknown[]) => unknown, context?: unknown): void
   listenOnceUI(name: string, callback: (...args: unknown[]) => unknown, context?: unknown): void

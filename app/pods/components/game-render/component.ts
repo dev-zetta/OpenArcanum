@@ -12,11 +12,14 @@ import { action, computed } from '@ember/object'
 import { scheduleOnce } from '@ember/runloop'
 import { getAGate, getDataStatus, getDesktopBridge, loadGuiStylesheet } from 'open-arcanum/lib/runtime'
 import { AUTHORITY_PROTOCOL_VERSION, validateLobbyConfig, type BetaAudioCueEvent, type BetaEpilogueSnapshot, type BetaGameplaySnapshot, type BetaWorldTargetInfo } from '@openarcanum/agate/browser'
+import { AuthoritativeGuiBridge, type SelectedHeroIdentity } from '../../../lib/authoritative-gui-bridge'
+import { preloadLauncherUiSprites } from '../../../lib/ui-sprite-cache'
+import { UiExtensionRegistry, type UiExtensionContext } from '../../../lib/ui-extension-registry'
 import template from './layout.hbs'
 import type Owner from '@ember/owner'
 import type { DataStatus, GameClient, GameEngine, ClientEvents, DoorTarget, ContainerTarget, ItemRow,
   DisplayTarget, InteractionState, CheckpointState, PauseState, MovementModeState, InventoryState, GroundState,
-  ConversationState, MerchantState, JournalState, TownmapState, ExamineState, CharacterState, CompanionState, CompanionOrder, EquipmentSlot, CombatState, TravelState, ResourcesSnapshot, LocalAuthoritySession, RemoteAuthoritySession, RetailDirectoryStatus } from '../../../types/runtime'
+  ConversationState, MerchantState, JournalState, TownmapState, ExamineState, CharacterState, CompanionState, CompanionOrder, EquipmentSlot, CombatState, TravelState, ResourcesSnapshot, LocalAuthoritySession, RemoteAuthoritySession } from '../../../types/runtime'
 
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const EQUIPMENT_LABELS: Record<EquipmentSlot, string> = { helmet: 'Helmet', ring1: 'Ring 1', ring2: 'Ring 2', medallion: 'Medallion',
@@ -59,6 +62,253 @@ class GameRender extends Component {
   @computed('running', 'starting', 'error')
   get runtimeState() {
     return this.starting ? 'starting' : this.error ? 'error' : this.running ? 'running' : 'ready'
+  }
+  @computed('dataStatus.oamodModule', 'dataStatus.ownedModule', 'dataStatus.ready')
+  get authenticMainMenu() {
+    return Boolean(this.dataStatus.oamodModule) && !this.dataStatus.ownedModule && Boolean(this.dataStatus.ready)
+  }
+  mainMenuView: 'main' | 'single' | 'newgame' | 'chargen' | 'pregen' | 'multiplayer' | 'options' | 'credits' = 'main'
+  menuOptionsTab: 'game' | 'video' | 'sound' = 'game'
+  menuOptions = {
+    module: 'Arcanum',
+    difficulty: 'Moderate',
+    violenceFilter: 'Off',
+    defaultCombatMode: 'Real Time',
+    autoAttack: 'On',
+    autoSwitchWeapons: 'Off',
+    alwaysRun: 'Off',
+    followerSkills: 'On',
+    brightness: '50%',
+    objectLighting: 'On',
+    shadows: 'On',
+    showFps: 'Off',
+    masterVol: '100%',
+    musicVol: '80%',
+    sfxVol: '100%',
+    voiceVol: '100%',
+  }
+  @computed('menuOptionsTab') get isMenuOptGame() { return this.menuOptionsTab === 'game' }
+  @computed('menuOptionsTab') get isMenuOptVideo() { return this.menuOptionsTab === 'video' }
+  @computed('menuOptionsTab') get isMenuOptSound() { return this.menuOptionsTab === 'sound' }
+  @computed('menuOptionsTab') get menuOptionsTitle() {
+    return this.menuOptionsTab === 'video' ? 'Video Options' : this.menuOptionsTab === 'sound' ? 'Sound Options' : 'Game Options'
+  }
+  @action setMenuOptionsTab(tab: 'game' | 'video' | 'sound') {
+    this.set('menuOptionsTab', tab)
+  }
+  @action cycleMenuOption(key: keyof GameRender['menuOptions'], dir: number) {
+    const lists: Partial<Record<keyof GameRender['menuOptions'], readonly string[]>> = {
+      difficulty: ['Easy', 'Moderate', 'Hard'],
+      violenceFilter: ['Off', 'On'],
+      defaultCombatMode: ['Real Time', 'Turn-Based', 'Fast Turn-Based'],
+      autoAttack: ['On', 'Off'],
+      autoSwitchWeapons: ['Off', 'On'],
+      alwaysRun: ['Off', 'On'],
+      followerSkills: ['On', 'Off'],
+      brightness: ['20%', '40%', '50%', '60%', '80%', '100%'],
+      objectLighting: ['On', 'Off'],
+      shadows: ['On', 'Off'],
+      showFps: ['Off', 'On'],
+      masterVol: ['0%', '20%', '40%', '60%', '80%', '100%'],
+      musicVol: ['0%', '20%', '40%', '60%', '80%', '100%'],
+      sfxVol: ['0%', '20%', '40%', '60%', '80%', '100%'],
+      voiceVol: ['0%', '20%', '40%', '60%', '80%', '100%'],
+    }
+    const vals = lists[key]
+    if (!vals) return
+    const cur = this.menuOptions[key]
+    const next = vals[(vals.indexOf(cur) + dir + vals.length) % vals.length]!
+    this.set('menuOptions', { ...this.menuOptions, [key]: next })
+  }
+  heroName = 'Living One'
+  heroRace = 'Human'
+  heroGender = 'Male'
+  heroAge = 25
+  heroPortrait = 'hum1'
+  heroBackground = 'No significant background'
+  chargenFocusTopic: 'race' | 'background' = 'race'
+  readonly heroBackgrounds = [
+    { id: 'No significant background', desc: 'You begin your journey with no special upbringing modifiers beyond those of your race and gender.' },
+    { id: 'Only Child', desc: 'As a pampered only child you developed strong willpower (+6 WP) and magickal focus, though your social graces suffered (-4 CH).' },
+    { id: 'Miracle Operation', desc: 'An experimental surgical procedure heightened your intellect and perception (+3 IN, +3 PE, +5 CH) at the expense of your physique (-5 ST, -3 CN).' },
+    { id: 'Beat with an Ugly Stick', desc: 'Years of hard knocks left you physically tough (+2 ST, +2 DX, +2 CN), though decidedly unsightly (-6 BE).' },
+    { id: "Charlatan's Protégé", desc: 'Apprenticed to a traveling con artist, you excel at silver-tongued persuasion (+6 CH) while avoiding heavy labor (-2 ST, -2 CN).' },
+    { id: 'Sold Your Soul', desc: 'A dark bargain granted you potent magickal aptitude (+20% Magickal Aptitude), staining your moral alignment (-20 Alignment).' },
+    { id: 'Educated', desc: 'Formal university schooling sharpened your intellect (+1 IN) across both scholarly and technical disciplines.' },
+  ] as const
+  readonly heroRaces = [
+    { id: 'Human', icon: 'asset://gui/sprites/racehumanicon.png', age: 25, st: 8, cn: 8, dx: 8, be: 8, inStat: 8, wp: 8, pe: 8, ch: 8, desc: 'Humans have no special modifiers to their stats and abilities. Humans are the most populous and distributed race by far, having numerous cities and kingdoms throughout the world. They are not inherently predisposed towards magick or technology, but they are the front-runners in the latest technological race.' },
+    { id: 'Dwarf', icon: 'asset://gui/sprites/racedwarficon.png', age: 75, st: 9, cn: 9, dx: 7, be: 8, inStat: 8, wp: 8, pe: 8, ch: 7, desc: 'Dwarves gain +1 Strength and +1 Constitution, along with a natural bonus to all technological disciplines, though they suffer -1 Dexterity, -1 Charisma, and double fatigue costs when casting magickal spells.' },
+    { id: 'Elf', icon: 'asset://gui/sprites/raceelficon.png', age: 120, st: 7, cn: 6, dx: 9, be: 9, inStat: 8, wp: 9, pe: 8, ch: 8, desc: 'Elves are graceful and attuned to ancient magick (+1 DX, +1 BE, +1 WP, +15% Magickal Aptitude), though lighter of frame (-1 ST, -2 CN) and less adept with steam-age machinery.' },
+    { id: 'Half-Elf', icon: 'asset://gui/sprites/racehelficon.png', age: 40, st: 8, cn: 7, dx: 9, be: 9, inStat: 8, wp: 8, pe: 8, ch: 8, desc: 'Half-Elves inherit elven agility and beauty (+1 DX, +1 BE, +5% Magickal Aptitude) with only a slight penalty to Constitution (-1 CN).' },
+    { id: 'Gnome', icon: 'asset://gui/sprites/racegnomeicon.png', age: 65, st: 8, cn: 6, dx: 8, be: 8, inStat: 8, wp: 10, pe: 8, ch: 8, desc: 'Gnomes possess keen willpower (+2 WP) and sharp mercantile instincts (+2 Haggle), offset by a smaller stature (-2 CN).' },
+    { id: 'Halfling', icon: 'asset://gui/sprites/racehalflingicon.png', age: 50, st: 5, cn: 8, dx: 10, be: 8, inStat: 8, wp: 8, pe: 8, ch: 8, desc: 'Halflings are nimble (+2 DX) and naturally gifted in stealth and evasion (+2 Prowling, +2 Dodge), though considerably less strong (-3 ST).' },
+    { id: 'Half-Orc', icon: 'asset://gui/sprites/racehorcicon.png', age: 22, st: 9, cn: 9, dx: 8, be: 6, inStat: 8, wp: 8, pe: 8, ch: 6, desc: 'Half-Orcs are formidable warriors (+1 ST, +1 CN, +2 Melee, +2 Dodge), but face prejudice in polite society (-2 BE, -2 CH).' },
+    { id: 'Half-Ogre', icon: 'asset://gui/sprites/racehogreicon.png', age: 28, st: 12, cn: 8, dx: 8, be: 7, inStat: 4, wp: 8, pe: 8, ch: 8, desc: 'Half-Ogres tower over other folk with immense physical might (+4 ST), tempered by slower book-learning (-4 IN, -1 BE).' },
+  ] as const
+  readonly heroPortraits = [
+    { id: 'hum1', label: 'Human M 1', url: 'asset://gui/portraits/hum1.png' },
+    { id: 'hum2', label: 'Human M 2', url: 'asset://gui/portraits/hum2.png' },
+    { id: 'huf1', label: 'Human F 1', url: 'asset://gui/portraits/huf1.png' },
+    { id: 'elf1', label: 'Elf F 1', url: 'asset://gui/portraits/elf1.png' },
+    { id: 'elm1', label: 'Elf M 1', url: 'asset://gui/portraits/elm1.png' },
+    { id: 'dwm1', label: 'Dwarf M 1', url: 'asset://gui/portraits/dwm1.png' },
+    { id: 'gnm1', label: 'Gnome M 1', url: 'asset://gui/portraits/gnm1.png' },
+    { id: 'ham1', label: 'Halfling M 1', url: 'asset://gui/portraits/ham1.png' },
+    { id: 'hom1', label: 'Half-Orc M 1', url: 'asset://gui/portraits/hom1.png' },
+    { id: 'hgm1', label: 'Half-Ogre M 1', url: 'asset://gui/portraits/hgm1.png' },
+  ] as const
+  selectedPregenIndex = 0
+  readonly pregenHeroes: readonly (SelectedHeroIdentity & {
+    readonly title: string
+    readonly bio: string
+    readonly st: number; readonly cn: number; readonly dx: number; readonly be: number
+    readonly inStat: number; readonly wp: number; readonly pe: number; readonly ch: number
+    readonly carryWeight: number; readonly dmgBonus: string; readonly acAdj: number; readonly speed: number
+    readonly healRate: number; readonly poisonRec: number; readonly reactMod: string
+  })[] = [
+    {
+      name: 'Merwin Tumblebrook', race: 'Halfling', gender: 'Male', age: 50, portraitBase: 'ham1', backgroundId: 'none', title: 'Merwin Tumblebrook',
+      bio: 'Merwin Tumblebrook was raised in a small halfling town, where he showed a proficiency in various technological disciplines, but was also prone to random acts of theft and pilfery. Although not an evil child, his dresser was often full of the ill-gotten possessions of his friends and neighbors.\n\nMerwin has boarded the IFS Zephyr en route to Tarant, where he is enrolled in the spring semester at the Westrel Military Academy for Promising Young Men. Needless to say, he is less than exuberant over the whole affair.',
+      st: 5, cn: 8, dx: 10, be: 8, inStat: 8, wp: 8, pe: 8, ch: 8,
+      carryWeight: 2500, dmgBonus: '-2', acAdj: 0, speed: 10, healRate: 3, poisonRec: 8, reactMod: '-7',
+    },
+    {
+      name: 'Clarissa Shalmo', race: 'Human', gender: 'Female', age: 26, portraitBase: 'huf1', backgroundId: 'none', title: 'Arcane Scholar',
+      bio: 'Born to a prestigious Tarantian family of mages, Clarissa Shalmo excelled in Conveyance and Force magick from an early age. Disillusioned by the rigid politics of the Magickal Guilds, she set out to study ancient Elven ruins across Arcanum.\n\nShe booked passage aboard the IFS Zephyr hoping to meet fellow scholars in Tarant before journeying north toward the Glimmering Forest.',
+      st: 7, cn: 7, dx: 8, be: 9, inStat: 10, wp: 11, pe: 8, ch: 9,
+      carryWeight: 3500, dmgBonus: '-1', acAdj: 0, speed: 8, healRate: 2, poisonRec: 7, reactMod: '+5',
+    },
+    {
+      name: 'Garret Ironhand', race: 'Dwarf', gender: 'Male', age: 78, portraitBase: 'dwm1', backgroundId: 'none', title: 'Master Gunsmith',
+      bio: 'A veteran engineer from the Wheel Clan, Garret Ironhand dedicated decades to perfecting repeating firearms and steam-forged armor. Distrustful of magick and its unpredictable distortions, he relies exclusively on precision steel and black powder.\n\nHe boarded the IFS Zephyr to deliver a prototype schematics folio to the Industrial Council in Tarant.',
+      st: 10, cn: 10, dx: 7, be: 6, inStat: 9, wp: 8, pe: 9, ch: 6,
+      carryWeight: 5000, dmgBonus: '+2', acAdj: 0, speed: 7, healRate: 4, poisonRec: 10, reactMod: '-5',
+    },
+    {
+      name: 'Stennar', race: 'Half-Orc', gender: 'Male', age: 24, portraitBase: 'hom1', backgroundId: 'none', title: 'Pit Brawler',
+      bio: 'Raised in the rough boilermaker slums of Tarant, Stennar learned early that strength and grit settle arguments faster than polite words. Though often met with suspicion by high society, he values loyalty above coin.\n\nAfter a short stint as a caravan guard in Caladon, he boarded the IFS Zephyr looking for honest mercenary work.',
+      st: 11, cn: 10, dx: 9, be: 6, inStat: 6, wp: 8, pe: 8, ch: 6,
+      carryWeight: 5500, dmgBonus: '+3', acAdj: 1, speed: 9, healRate: 4, poisonRec: 10, reactMod: '-10',
+    },
+  ]
+
+  @computed('selectedPregenIndex')
+  get currentPregenHero() {
+    return this.pregenHeroes[this.selectedPregenIndex] ?? this.pregenHeroes[0]!
+  }
+
+  @computed('mainMenuView') get isMainMenuHome() { return this.mainMenuView === 'main' }
+  @computed('mainMenuView') get isMainMenuSingle() { return this.mainMenuView === 'single' }
+  @computed('mainMenuView') get isMainMenuNewGame() { return this.mainMenuView === 'newgame' }
+  @computed('mainMenuView') get isMainMenuCharGen() { return this.mainMenuView === 'chargen' }
+  @computed('mainMenuView') get isMainMenuPregen() { return this.mainMenuView === 'pregen' }
+  @computed('mainMenuView') get isMainMenuMultiplayer() { return this.mainMenuView === 'multiplayer' }
+  @computed('mainMenuView') get isMainMenuOptions() { return this.mainMenuView === 'options' }
+  @computed('mainMenuView') get isMainMenuCredits() { return this.mainMenuView === 'credits' }
+  @computed('heroPortrait') get heroPortraitBigUrl() { return `asset://gui/portraits/${this.heroPortrait}_b.png` }
+  @computed('heroRace', 'heroGender')
+  get heroInitialStats() {
+    const r = this.heroRaces.find(x => x.id === this.heroRace) ?? this.heroRaces[0]!
+    const femMod = this.heroGender === 'Female' ? -1 : 0
+    const st = Math.max(1, r.st + femMod)
+    const cn = Math.max(1, r.cn - femMod)
+    const dx = r.dx
+    const be = r.be
+    return {
+      st,
+      cn,
+      dx,
+      be,
+      inStat: r.inStat,
+      wp: r.wp,
+      pe: r.pe,
+      ch: r.ch,
+      carryWeight: st * 500,
+      dmgBonus: st - 9,
+      acAdj: dx - 10,
+      speed: dx,
+      healRate: Math.max(1, Math.floor(cn / 2.5)),
+      poisonRec: cn,
+      reactMod: (be - 10) * 3 - 1,
+    }
+  }
+  @computed('chargenFocusTopic')
+  get heroLoreHeading() {
+    return this.chargenFocusTopic === 'background' ? 'Background' : 'Race'
+  }
+  @computed('chargenFocusTopic', 'heroRace', 'heroBackground')
+  get heroLoreDescription() {
+    if (this.chargenFocusTopic === 'background') {
+      return (this.heroBackgrounds.find(b => b.id === this.heroBackground) ?? this.heroBackgrounds[0]!).desc
+    }
+    return (this.heroRaces.find(r => r.id === this.heroRace) ?? this.heroRaces[0]!).desc
+  }
+
+  @action setMainMenuView(view: 'main' | 'single' | 'newgame' | 'chargen' | 'pregen' | 'multiplayer' | 'options' | 'credits') {
+    this.set('mainMenuView', view)
+  }
+  @action selectHeroBackground(event: Event) {
+    this.set('heroBackground', (event.target as HTMLSelectElement).value)
+  }
+  @action stepHeroPortrait(delta: number) {
+    const len = this.heroPortraits.length
+    const curIdx = Math.max(0, this.heroPortraits.findIndex(p => p.id === this.heroPortrait))
+    const next = this.heroPortraits[(curIdx + delta + len) % len]!
+    this.set('heroPortrait', next.id)
+  }
+  @action stepHeroRace(delta: number) {
+    const len = this.heroRaces.length
+    const curIdx = Math.max(0, this.heroRaces.findIndex(r => r.id === this.heroRace))
+    const next = this.heroRaces[(curIdx + delta + len) % len]!
+    this.set('heroRace', next.id)
+    this.set('heroAge', next.age)
+    this.set('chargenFocusTopic', 'race')
+  }
+  @action stepHeroBackground(delta: number) {
+    const len = this.heroBackgrounds.length
+    const curIdx = Math.max(0, this.heroBackgrounds.findIndex(b => b.id === this.heroBackground))
+    const next = this.heroBackgrounds[(curIdx + delta + len) % len]!
+    this.set('heroBackground', next.id)
+    this.set('chargenFocusTopic', 'background')
+  }
+  @action exitDesktopApp() {
+    window.close()
+  }
+  @action stepPregenHero(delta: number) {
+    const len = this.pregenHeroes.length
+    this.set('selectedPregenIndex', (this.selectedPregenIndex + delta + len) % len)
+  }
+  @action async beginWithCurrentPregen() {
+    await this.selectPregenHero(this.currentPregenHero)
+  }
+  @action editHeroName(event: Event) {
+    this.set('heroName', (event.target as HTMLInputElement).value)
+  }
+  @action selectHeroRace(raceId: string, age: number) {
+    this.set('heroRace', raceId)
+    this.set('heroAge', age)
+  }
+  @action toggleHeroGender() {
+    this.set('heroGender', this.heroGender === 'Male' ? 'Female' : 'Male')
+  }
+  @action selectHeroPortrait(portraitId: string) {
+    this.set('heroPortrait', portraitId)
+  }
+  @action async beginWithCreatedHero() {
+    ;(globalThis as { __oaSelectedHero?: SelectedHeroIdentity }).__oaSelectedHero = {
+      name: this.heroName.trim() || 'Living One',
+      race: this.heroRace,
+      gender: this.heroGender,
+      age: this.heroAge,
+      portraitBase: this.heroPortrait,
+      backgroundId: this.heroBackground,
+    }
+    await this.startGame()
+  }
+  @action async selectPregenHero(hero: SelectedHeroIdentity) {
+    ;(globalThis as { __oaSelectedHero?: SelectedHeroIdentity }).__oaSelectedHero = hero
+    await this.startGame()
   }
   widgets: Iterable<unknown> | null = null
   running = false
@@ -558,42 +808,61 @@ class GameRender extends Component {
   constructor(owner?: Owner) {
     super(owner)
     this.dataStatus = getDataStatus()
-    void this.refreshRetailStatus()
-  }
-
-  retailStatus: RetailDirectoryStatus | null = null
-  retailBusy = false
-
-  async refreshRetailStatus() {
-    const desktop = getDesktopBridge()
-    if (!desktop?.getRetailStatus) return
-    try {
-      const status = await desktop.getRetailStatus()
-      if (!this.isDestroying && !this.isDestroyed) this.set('retailStatus', status)
-    } catch { /* ignore in unit stubs */ }
-  }
-
-  @action async selectRetailDirectory() {
-    const desktop = getDesktopBridge()
-    if (!desktop?.selectRetailDirectory || this.retailBusy) return
-    this.set('retailBusy', true)
-    try {
-      const status = await desktop.selectRetailDirectory()
-      if (!this.isDestroying && !this.isDestroyed) this.set('retailStatus', status)
-    } finally {
-      if (!this.isDestroying && !this.isDestroyed) this.set('retailBusy', false)
+    this.uiRegistry = new UiExtensionRegistry(() => this.uiExtensionContext)
+    ;(globalThis as Record<string, unknown>).OpenArcanumUI = this.uiRegistry
+    if (this.authenticMainMenu) {
+      preloadLauncherUiSprites()
     }
   }
 
-  @action async clearRetailDirectory() {
-    const desktop = getDesktopBridge()
-    if (!desktop?.clearRetailDirectory || this.retailBusy) return
-    this.set('retailBusy', true)
-    try {
-      const status = await desktop.clearRetailDirectory()
-      if (!this.isDestroying && !this.isDestroyed) this.set('retailStatus', status)
-    } finally {
-      if (!this.isDestroying && !this.isDestroyed) this.set('retailBusy', false)
+  authoredGuiActive = false
+  spriteHudHidden = false
+  canvasGridEnabled = false
+  guiBridge: AuthoritativeGuiBridge | null = null
+  uiRegistry: UiExtensionRegistry
+
+  @computed('running', 'dataStatus', 'betaSnapshot', 'selectedWorldTarget', 'spriteHudHidden', 'canvasGridEnabled')
+  get uiExtensionContext(): UiExtensionContext {
+    return {
+      running: this.running,
+      dataStatus: this.dataStatus,
+      client: this.client ?? null,
+      snapshot: this.betaSnapshot,
+      selectedTarget: this.selectedWorldTarget,
+      sendBetaCommand: (type, payload) => this.sendBetaCommand(type, payload),
+      toggleSpriteHud: () => {
+        const next = !this.spriteHudHidden
+        this.set('spriteHudHidden', next)
+        document.body.classList.toggle('oa-sprite-hud-hidden', next)
+      },
+      isSpriteHudHidden: () => this.spriteHudHidden,
+      toggleCanvasGrid: () => {
+        this.set('canvasGridEnabled', !this.canvasGridEnabled)
+      },
+      isCanvasGridEnabled: () => this.canvasGridEnabled,
+      startOrStopGame: async () => {
+        if (this.running) await this.quitToLauncher()
+        else await this.startGame()
+      },
+    }
+  }
+
+  @action
+  async quitToLauncher() {
+    this.startupAbort?.abort()
+    this.removeBeforeUnloadListener()
+    if (this.onWindowResize) window.removeEventListener('resize', this.onWindowResize)
+    document.body.classList.remove('oa-sprite-hud-hidden')
+    ;(globalThis as { __oaSelectedHero?: SelectedHeroIdentity }).__oaSelectedHero = undefined
+    this.removeInteractionListeners()
+    const client = this.client || this.gameEngine?.client
+    if (client) {
+      if (this.onRuntimeError) client.events.off('Game:Error', this.onRuntimeError)
+      client.stop()
+    }
+    await this.stopLocalServer?.()?.catch(() => {})
+    if (!this.isDestroying && !this.isDestroyed) {
+      this.setProperties({ running: false, starting: false, widgets: [], authoredGuiActive: false, spriteHudHidden: false, error: null })
     }
   }
 
@@ -627,11 +896,22 @@ class GameRender extends Component {
       if (!runtime) throw new Error('The desktop game runtime is unavailable')
       const ownedModule = this.dataStatus.ownedModule === true
       const alphaWorld = this.dataStatus.alphaWorld === true
-      const authoredGui = !ownedModule && !alphaWorld
+      const oamodModule = this.dataStatus.oamodModule === true
+      const hasGuiSprites = !ownedModule && !alphaWorld && (
+        desktop?.assets
+          ? Boolean(await desktop.assets.exists('gui/gui-images.json'))
+          : desktop?.config?.authoredGui !== false
+      )
+      const hasLegacyGuiCss = hasGuiSprites && (
+        desktop?.assets
+          ? Boolean(await desktop.assets.exists('gui/gui-images.css'))
+          : !oamodModule
+      )
+      const authoredGui = hasGuiSprites
       const widgets = authoredGui ? await this.store.query('gui-widget', { filter: { type: 'window' } }) : []
       const canvas = this.element?.querySelector('canvas')
       if (!canvas) throw new Error('The game canvas is unavailable')
-      if (authoredGui) await loadGuiStylesheet(runtime.getAppUrl('gui/gui-images.css'))
+      if (hasLegacyGuiCss) await loadGuiStylesheet(runtime.getAppUrl('gui/gui-images.css'))
       if (startupAbort.signal.aborted || this.isDestroying || this.isDestroyed) return
       const remoteSession = this.pendingRemoteSession
       this.pendingRemoteSession = undefined
@@ -653,7 +933,7 @@ class GameRender extends Component {
       this.client = await this.gameEngine.createClient(canvas, {
         standaloneMode: true,
         ...(!authoredGui ? { authoredGui:false as const } : {}),
-        ...(alphaWorld ? { regionalGroundAtlases:true as const } : {}),
+        ...((alphaWorld || (oamodModule && !ownedModule)) ? { regionalGroundAtlases:true as const } : {}),
         ...(ownedModule ? { moduleId: this.potionExpedition ? 'potion-expedition' : this.dataStatus.moduleId === 'perception-workshop' ? 'perception-workshop' : this.dataStatus.moduleId === 'combat-workshop' ? 'combat-workshop' : this.dataStatus.moduleId === 'travel-workshop' ? 'travel-workshop' : this.dataStatus.moduleId === 'creation-workshop' ? 'creation-workshop' : 'inventory-workshop' } : {}),
         mapId: this.dataStatus.mapId,
         authoritySession,
@@ -681,11 +961,17 @@ class GameRender extends Component {
         if (this.isDestroying || this.isDestroyed) return
         if (!interaction) { this.setProperties({ interaction: null, containerInteraction: null }); return }
         if (interaction.kind === 'container' || interaction.kind === 'corpse') {
-          this.setProperties({ interaction: null, containerInteraction: {...interaction,
-            ...(interaction.items ? {items:interaction.items.map(item => ({...item, ...(item.ammunition?{ammunition:{...item.ammunition}}:{}), ...(item.transfer ? {transfer:{...item.transfer}} : {})}))} : {})}, selectedContainerId: interaction.targetId })
+          const nextContainer = {...interaction,
+            ...(interaction.items ? {items:interaction.items.map(item => ({...item, ...(item.ammunition?{ammunition:{...item.ammunition}}:{}), ...(item.transfer ? {transfer:{...item.transfer}} : {})}))} : {})}
+          this.setProperties({ interaction: null, containerInteraction: nextContainer, selectedContainerId: interaction.targetId })
+          this.guiBridge?.applyContainerInteraction(nextContainer)
         } else if (interaction.kind === 'ground' || interaction.kind === 'conversation') {
           this.setProperties({ interaction: null, containerInteraction: null })
-        } else this.setProperties({ interaction, ...(interaction.kind === 'script' ? {} : { selectedDoorId: interaction.targetId }), containerInteraction: null })
+          this.guiBridge?.applyContainerInteraction(null)
+        } else {
+          this.setProperties({ interaction, ...(interaction.kind === 'script' ? {} : { selectedDoorId: interaction.targetId }), containerInteraction: null })
+          this.guiBridge?.applyContainerInteraction(null)
+        }
       }
       this.onContainersUpdated = containers => {
         if (this.isDestroying || this.isDestroyed) return
@@ -700,10 +986,30 @@ class GameRender extends Component {
         if (!this.isDestroying && !this.isDestroyed) this.set('scriptMessage', message)
       }
       this.client.events.on('Player:ScriptMessage', this.onScriptMessage)
-      this.onNewspaperUpdated=reading=>{if(!this.isDestroying&&!this.isDestroyed)this.set('newspaperReading',reading)}
+      this.onNewspaperUpdated=reading=>{
+        if(!this.isDestroying&&!this.isDestroyed){
+          this.set('newspaperReading',reading)
+          if(this.authoredGuiActive&&reading){
+            const title=reading.document.headline?.text||(reading.document.edition==='vendigroth'?'Vendigroth Daily':'The Tarantian')
+            const body=reading.document.paragraphs.map(p=>p.text).join('\n\n')
+            if(body){
+              this.guiBridge?.openWrittenDocument({title,kind:'newspaper',pages:[body]})
+            }
+          }
+        }
+      }
       this.client.events.on('Player:NewspaperUpdated',this.onNewspaperUpdated)
       if(this.client.newspaperReading)this.onNewspaperUpdated(this.client.newspaperReading)
-      this.onWrittenUpdated=reading=>{if(!this.isDestroying&&!this.isDestroyed)this.set('writtenReading',reading)}
+      this.onWrittenUpdated=reading=>{
+        if(!this.isDestroying&&!this.isDestroyed){
+          this.set('writtenReading',reading)
+          if(this.authoredGuiActive&&reading&&reading.text){
+            const rawKind=reading.document.kind
+            const kind=rawKind==='telegram'?'telegram':rawKind==='note'?'note':'book'
+            this.guiBridge?.openWrittenDocument({title:'Written Document',kind,pages:[reading.text]})
+          }
+        }
+      }
       this.client.events.on('Player:WrittenUpdated',this.onWrittenUpdated)
       if(this.client.writtenReading)this.onWrittenUpdated(this.client.writtenReading)
       if (this.client.scriptMessage) this.onScriptMessage(this.client.scriptMessage)
@@ -851,13 +1157,22 @@ class GameRender extends Component {
       this.client.events.on('World:TravelUpdated', this.onTravelUpdated)
       if (this.client.travelState) this.onTravelUpdated(this.client.travelState)
       this.onBetaSnapshot = snapshot => {
-        if (!this.isDestroying && !this.isDestroyed) this.set('betaSnapshot', snapshot)
+        if (!this.isDestroying && !this.isDestroyed) {
+          this.set('betaSnapshot', snapshot)
+          this.guiBridge?.applyBetaSnapshot(snapshot)
+        }
       }
       this.onAudioCue = cue => {
-        if (!this.isDestroying && !this.isDestroyed) this.set('latestAudioCue', cue)
+        if (!this.isDestroying && !this.isDestroyed) {
+          this.set('latestAudioCue', cue)
+          this.guiBridge?.applyAudioCue(cue)
+        }
       }
       this.onEnding = epilogue => {
-        if (!this.isDestroying && !this.isDestroyed) this.set('latestEpilogue', epilogue)
+        if (!this.isDestroying && !this.isDestroyed) {
+          this.set('latestEpilogue', epilogue)
+          this.guiBridge?.applyEpilogue(epilogue)
+        }
       }
       this.onBetaChat = message => {
         if (!this.isDestroying && !this.isDestroyed) {
@@ -870,7 +1185,10 @@ class GameRender extends Component {
         }
       }
       this.onTargetSelected = target => {
-        if (!this.isDestroying && !this.isDestroyed) this.set('selectedWorldTarget', target)
+        if (!this.isDestroying && !this.isDestroyed) {
+          this.set('selectedWorldTarget', target)
+          this.guiBridge?.applySelectedTarget(target)
+        }
       }
       this.client.events.on('Game:BetaSnapshot', this.onBetaSnapshot)
       this.client.events.on('Game:AudioCue', this.onAudioCue)
@@ -889,7 +1207,24 @@ class GameRender extends Component {
       const manager = this.getManager()
       manager.setRootWidget(this)
       if (!ownedModule) manager.setMouseSprite('cursor')
-      this.setProperties({ widgets, running: true })
+      this.setProperties({ widgets, running: true, authoredGuiActive: authoredGui })
+      if (authoredGui) {
+        this.guiBridge?.dispose()
+        this.guiBridge = new AuthoritativeGuiBridge(this.client, {
+          sendBetaCommand: (type, payload) => this.sendBetaCommand(type, payload),
+          sendChat: (channel, text) => this.sendBetaChat(channel, text),
+          saveSlot: slot => this.saveBetaSlot(slot),
+          loadSlot: slot => this.loadBetaSlot(slot),
+          deleteSlot: slot => this.deleteBetaSlot(slot),
+          quitToMenu: () => this.quitToLauncher(),
+          toggleTownmap: () => {
+            if (this.townmapOpen) this.closeTownmap()
+            else if (this.townmapAvailable) this.openTownmap()
+          },
+          getSaveSlots: () => this.betaSaveSlots,
+        })
+        this.guiBridge.attach()
+      }
       this.onWindowResize = () => this.client.emitUI('window.resize')
       window.addEventListener('resize', this.onWindowResize)
       void this.sendBetaCommand('beta-state').catch(() => {})
@@ -1470,6 +1805,8 @@ class GameRender extends Component {
   }
 
   removeInteractionListeners() {
+    this.guiBridge?.dispose()
+    this.guiBridge = null
     this.setProperties({itemUsePending: null, selectedUseTargetId: '', selectedUseTargetContext: null,schematics:null,schematicPending:null})
     if (!this.client) return
     if (this.onInteractionsUpdated) this.client.events.off('World:InteractionsUpdated', this.onInteractionsUpdated)
@@ -1604,8 +1941,15 @@ class GameRender extends Component {
     const actorId = authority.actorId ?? '0'
     const reply = await authority.command(actorId, type, payload)
     const result = reply?.result as { snapshot?: unknown; slots?: readonly { readonly slot: string; readonly savedAt: string }[]; message?: { readonly id: string; readonly senderName: string; readonly channel: string; readonly text: string } } | undefined
-    if (result?.snapshot && !this.isDestroying && !this.isDestroyed) this.set('betaSnapshot', result.snapshot)
-    if (result?.slots && !this.isDestroying && !this.isDestroyed) this.set('betaSaveSlots', result.slots)
+    if (result?.snapshot && !this.isDestroying && !this.isDestroyed) {
+      const snap = result.snapshot as BetaGameplaySnapshot
+      this.set('betaSnapshot', snap)
+      this.guiBridge?.applyBetaSnapshot(snap)
+    }
+    if (result?.slots && !this.isDestroying && !this.isDestroyed) {
+      this.set('betaSaveSlots', result.slots)
+      this.guiBridge?.notifySaveSlotsUpdated()
+    }
     if (result?.message && !this.isDestroying && !this.isDestroyed) {
       this.set('betaChatMessages', [...this.betaChatMessages.slice(-49), result.message])
     }
@@ -1639,6 +1983,9 @@ class GameRender extends Component {
   }
 
   willDestroyElement() {
+    this.uiRegistry?.dispose()
+    ;(globalThis as { OpenArcanumUI?: unknown }).OpenArcanumUI = undefined
+    document.body.classList.remove('oa-sprite-hud-hidden')
     this.startupAbort?.abort()
     this.removeBeforeUnloadListener()
     if (this.onWindowResize) window.removeEventListener('resize', this.onWindowResize)

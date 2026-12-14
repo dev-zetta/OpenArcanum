@@ -6,14 +6,10 @@ import template from './layout.hbs'
 import GuiWidget from '../gui-widget'
 
 import { action } from '@ember/object'
-
-import videojs from 'video.js'
 import { scheduleOnce } from '@ember/runloop'
 
-//@tagName(`video`)
-//@classNames(`video-js`)
 class GuiVideo extends GuiWidget {
-  player?: ReturnType<typeof videojs>
+  player?: HTMLVideoElement
   declare autoplay: boolean
   declare controls: boolean
   declare fluid: boolean
@@ -167,59 +163,75 @@ class GuiVideo extends GuiWidget {
   didInsertElement() : this {
     super.didInsertElement()
 
-    let element = this.get(`element`)
-    //element.classList.add('video-js')
+    const element = this.get(`element`)
+    const video = element?.getElementsByClassName(`video-js`)[0] as HTMLVideoElement | undefined
+    if (!video) return this
 
-    let video = element!.getElementsByClassName(`video-js`)[0] as HTMLVideoElement
+    this.player = video
+    video.autoplay = Boolean(this.setup.autoplay)
+    video.controls = Boolean(this.setup.controls)
+    if (this.setup.fluid) {
+      video.style.width = '100%'
+      video.style.height = '100%'
+    }
 
-    this.player = videojs(video, this.get(`setup`))
-    this.player.ready(() => {
-      // Set up a handler to automatically dispose the player on teardown.
-      this.one(`willDestroyElement`, () => {
-        this.player?.dispose()
-      })
-
-      // Set up event listeners defined in `playerEvents`.
-      const playerEvents = this.get(`playerEvents`)
-      if (playerEvents) {
-        for (let key in playerEvents) {
-          if (!playerEvents.hasOwnProperty(key)) {
-            continue
-          }
-
-          this.player?.on(playerEvents[key], (...args: unknown[]) => {
-            //console.error('calling ' + key)
-            const callback: unknown = Reflect.get(this, key)
-            if (typeof callback === 'function') Reflect.apply(callback, this, args)
-          })
+    const listeners: Array<[string, EventListener]> = []
+    const playerEvents = this.get(`playerEvents`)
+    if (playerEvents) {
+      for (const key of Object.keys(playerEvents)) {
+        const eventName = playerEvents[key]!
+        const handler: EventListener = (event) => {
+          const callback: unknown = Reflect.get(this, key)
+          if (typeof callback === 'function') Reflect.apply(callback, this, [event])
         }
+        video.addEventListener(eventName, handler)
+        listeners.push([eventName, handler])
       }
+    }
 
-      this.ready()
+    this.one(`willDestroyElement`, () => {
+      for (const [eventName, handler] of listeners) {
+        video.removeEventListener(eventName, handler)
+      }
+      video.pause()
+      video.removeAttribute('src')
+      video.load()
+      this.player = undefined
     })
-  
+
+    this.ready()
+
     return this
   }
 
   /**
-   * Sets the value of a property on a video.js player. If the property is
-   * already equal to the given value, no change is made.
-   *
-   * @method setPlayerProperty
-   * @param {Player} player the video.js player instance
-   * @param {String} playerProperty the name of the property to set
-   * @param {Object} value the value to set
+   * Sets the value of a property on the native HTMLVideoElement player.
    */
   setPlayerProperty(playerProperty: string, value: unknown) {
-    if (!this.player) return
-    const propertyMethod: unknown = Reflect.get(this.player, playerProperty)
-    if (typeof propertyMethod === 'function') {
-      Reflect.apply(propertyMethod, this.player, [value])
-
-      /*const previousValue = propertyMethod.call(this.player)
-      if (previousValue !== value) {
-        propertyMethod.call(this.player, value)
-      }*/
+    const video = this.player
+    if (!video || value === undefined) return
+    switch (playerProperty) {
+      case 'autoplay':
+      case 'controls':
+      case 'loop':
+      case 'muted':
+        video[playerProperty] = Boolean(value)
+        break
+      case 'playbackRate':
+      case 'volume':
+        if (typeof value === 'number' && Number.isFinite(value)) video[playerProperty] = value
+        break
+      case 'poster':
+      case 'src':
+        if (typeof value === 'string') video[playerProperty] = value
+        break
+      case 'language':
+        if (typeof value === 'string') video.lang = value
+        break
+      case 'fluid':
+        video.style.width = value ? '100%' : ''
+        video.style.height = value ? '100%' : ''
+        break
     }
   }
 
