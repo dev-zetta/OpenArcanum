@@ -32,6 +32,44 @@ async function listSources(directory: string): Promise<string[]> {
   }
   return result.sort()
 }
+async function writeFileIfChanged(target: string, contents: Uint8Array, createdInRun?: Set<string>): Promise<void> {
+  try {
+    const info = await fs.stat(target)
+    if (info.isFile() && info.size === contents.byteLength) {
+      const existing = await fs.readFile(target)
+      if (existing.equals(contents)) return
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    await fs.mkdir(path.dirname(target), {recursive: true})
+    await fs.writeFile(target, contents)
+    createdInRun?.add(target)
+    return
+  }
+  await fs.writeFile(target, contents)
+}
+async function pruneUnreferencedOutputs(directory: string, retained: ReadonlySet<string>): Promise<boolean> {
+  let entries: import('node:fs').Dirent[]
+  try { entries = await fs.readdir(directory, {withFileTypes: true}) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true
+    throw error
+  }
+  let empty = true
+  for (const entry of entries) {
+    const full = path.join(directory, entry.name)
+    if (entry.isDirectory() && !entry.isSymbolicLink()) {
+      const childEmpty = await pruneUnreferencedOutputs(full, retained)
+      if (childEmpty) await fs.rmdir(full).catch(() => { empty = false })
+      else empty = false
+    } else if (!retained.has(full)) {
+      await fs.rm(full, {force: true})
+    } else {
+      empty = false
+    }
+  }
+  return empty
+}
 /** Builds only output files. Editable originals are never emitted over, including
  * SharedSymbolCatalog and authored helper modules imported by script entries. */
 export async function buildGameScripts(options: BuildOptions): Promise<{manifest: string; scripts: number}> {
@@ -49,7 +87,7 @@ export async function buildGameScripts(options: BuildOptions): Promise<{manifest
     moduleDetection: 'force', strict: true, noEmit: true, skipLibCheck: false,
     types: ['node'], typeRoots: [path.resolve('node_modules/@types')],
     paths: {'@openarcanum/script-api': [sdkTypes], '@openarcanum/agate/script-api': [sdkTypes]}}, files: inputs}
-  await fs.writeFile(configFile, JSON.stringify(config, null, 2) + '\n')
+  await writeFileIfChanged(configFile, Buffer.from(JSON.stringify(config, null, 2) + '\n'))
   try {
     if (options.tsc) {
       await runCompiler(path.resolve(options.tsc), ['-p', configFile], {encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})
@@ -62,61 +100,81 @@ export async function buildGameScripts(options: BuildOptions): Promise<{manifest
     throw error
   }
   const manifest: Manifest = {apiVersion: 1, scripts: [], files: []}, ids = new Set<string>()
+  const createdInRun = new Set<string>(), retainedPaths = new Set<string>()
   // A complete candidate dist is prepared before its manifest becomes visible.
   // Content-addressed module filenames keep a previously valid manifest usable
   // if a later compile/definition validation fails.
-  for (const filename of inputs) {
-    // Keep the SDK's generated module name relative to this installation, even
-    // if esbuild's shared service was started from a different directory.
-    const compiled = await build({absWorkingDir: workingDirectory, entryPoints: [filename], write: false, bundle: true, platform: 'node', target: 'node24',
-      format: 'cjs', sourcemap: false, legalComments: 'none', minifyWhitespace: options.portable,
-      alias: {'@openarcanum/script-api': sdkRuntime, '@openarcanum/agate/script-api': sdkRuntime}})
-    const contents = compiled.outputFiles[0]?.contents
-    if (!contents) throw new Error(`No compiled script output: ${filename}`)
-    const hash = sha256(contents), relative = path.relative(source, filename).replaceAll(path.sep, '/')
-    const compiledName = `modules/${relative.replace(/\.ts$/, '')}.${hash.slice(0, 16)}.cjs`
-    const target = path.join(output, compiledName)
-    await fs.mkdir(path.dirname(target), {recursive: true}); await fs.writeFile(target, contents)
-    const loaded = loadForValidation(target)
-    const original = await fs.readFile(filename), originalHash = sha256(original)
-    const sourceName = `source/${relative.replace(/\.ts$/, '')}.${originalHash.slice(0, 16)}.ts`
-    await fs.mkdir(path.dirname(path.join(output, sourceName)), {recursive: true})
-    await fs.writeFile(path.join(output, sourceName), original)
-    if (relative.endsWith('SharedSymbolCatalog.ts') && loaded && typeof loaded === 'object' && 'symbols' in loaded) {
-      const symbols: unknown = loaded.symbols
-      if (!symbols || typeof symbols !== 'object') throw new Error('Invalid generated shared symbol catalog')
-      manifest.symbols = symbols as NonNullable<Manifest['symbols']>
+  try {
+    for (const filename of inputs) {
+      // Keep the SDK's generated module name relative to this installation, even
+      // if esbuild's shared service was started from different directory.
+      const compiled = await build({absWorkingDir: workingDirectory, entryPoints: [filename], write: false, bundle: true, platform: 'node', target: 'node24',
+        format: 'cjs', sourcemap: false, legalComments: 'none', minifyWhitespace: options.portable,
+        alias: {'@openarcanum/script-api': sdkRuntime, '@openarcanum/agate/script-api': sdkRuntime}})
+      const contents = compiled.outputFiles[0]?.contents
+      if (!contents) throw new Error(`No compiled script output: ${filename}`)
+      const hash = sha256(contents), relative = path.relative(source, filename).replaceAll(path.sep, '/')
+      const compiledName = `modules/${relative.replace(/\.ts$/, '')}.${hash.slice(0, 16)}.cjs`
+      const target = path.join(output, compiledName)
+      await writeFileIfChanged(target, contents, createdInRun)
+      const loaded = loadForValidation(target)
+      const original = await fs.readFile(filename), originalHash = sha256(original)
+      const sourceName = `source/${relative.replace(/\.ts$/, '')}.${originalHash.slice(0, 16)}.ts`
+      const sourceTarget = path.join(output, sourceName)
+      await writeFileIfChanged(sourceTarget, original, createdInRun)
+      retainedPaths.add(target)
+      retainedPaths.add(sourceTarget)
+      if (relative.endsWith('SharedSymbolCatalog.ts') && loaded && typeof loaded === 'object' && 'symbols' in loaded) {
+        const symbols: unknown = loaded.symbols
+        if (!symbols || typeof symbols !== 'object') throw new Error('Invalid generated shared symbol catalog')
+        manifest.symbols = symbols as NonNullable<Manifest['symbols']>
+      }
+      const hasDefinition = loaded && typeof loaded === 'object' && 'default' in loaded
+      const definition: unknown = hasDefinition ? loaded.default : null
+      if (!hasDefinition) {
+        manifest.files.push({path: sourceName, sha256: originalHash})
+        continue // Typed helper/symbol modules are checked and hash-covered.
+      }
+      if (!definition || typeof definition !== 'object' || !('id' in definition) || typeof definition.id !== 'string' ||
+          !/^[a-z][a-z0-9_-]*:[a-zA-Z0-9_.-]+$/.test(definition.id) ||
+          ('apiVersion' in definition && definition.apiVersion !== 1) ||
+          !('realm' in definition) || !['server', 'client'].includes(String(definition.realm)) ||
+          !('entryPoints' in definition) || !definition.entryPoints || typeof definition.entryPoints !== 'object' ||
+          Array.isArray(definition.entryPoints) || !Object.keys(definition.entryPoints).length ||
+          Object.entries(definition.entryPoints).some(([line, handler]) => !/^(0|[1-9][0-9]*)$/.test(line) || typeof handler !== 'function')) {
+        throw new Error(`Default export is not a script definition: ${filename}`)
+      }
+      if (ids.has(definition.id)) throw new Error(`Duplicate script definition ID${definition.id}`)
+      ids.add(definition.id)
+      // Import provenance survives ordinary TS editing. It identifies the input
+      // binary, while sourceSha256 independently identifies today's editable
+      // implementation; it does not certify that edits preserve its behavior.
+      const imported = /^\/\/ Original: ([^\r\n;]+); SHA256:([a-f0-9]{64})\r?$/m.exec(original.subarray(0, 4096).toString('utf8'))
+      if (imported && (imported[1]!.length > 1024 || !/^(?:Module template\/)?scr\/[^/\\\x00-\x1f\x7f]+\.scr$/i.test(imported[1]!))) throw new Error(`Invalid original SCR provenance in ${filename}`)
+      manifest.scripts.push({id: definition.id, realm: definition.realm as 'server' | 'client', source: sourceName,
+        compiled: compiledName, sourceSha256: originalHash, sha256: hash,
+        ...(imported ? {original: {sourceEntry: imported[1]!, sha256: imported[2]!}} : {})})
     }
-    const hasDefinition = loaded && typeof loaded === 'object' && 'default' in loaded
-    const definition: unknown = hasDefinition ? loaded.default : null
-    if (!hasDefinition) {
-      manifest.files.push({path: sourceName, sha256: originalHash})
-      continue // Typed helper/symbol modules are checked and hash-covered.
-    }
-    if (!definition || typeof definition !== 'object' || !('id' in definition) || typeof definition.id !== 'string' ||
-        !/^[a-z][a-z0-9_-]*:[a-zA-Z0-9_.-]+$/.test(definition.id) ||
-        ('apiVersion' in definition && definition.apiVersion !== 1) ||
-        !('realm' in definition) || !['server', 'client'].includes(String(definition.realm)) ||
-        !('entryPoints' in definition) || !definition.entryPoints || typeof definition.entryPoints !== 'object' ||
-        Array.isArray(definition.entryPoints) || !Object.keys(definition.entryPoints).length ||
-        Object.entries(definition.entryPoints).some(([line, handler]) => !/^(0|[1-9][0-9]*)$/.test(line) || typeof handler !== 'function')) {
-      throw new Error(`Default export is not a script definition: ${filename}`)
-    }
-    if (ids.has(definition.id)) throw new Error(`Duplicate script definition ID${definition.id}`)
-    ids.add(definition.id)
-    // Import provenance survives ordinary TS editing. It identifies the input
-    // binary, while sourceSha256 independently identifies today's editable
-    // implementation; it does not certify that edits preserve its behavior.
-    const imported = /^\/\/ Original: ([^\r\n;]+); SHA256:([a-f0-9]{64})\r?$/m.exec(original.subarray(0, 4096).toString('utf8'))
-    if (imported && (imported[1]!.length > 1024 || !/^(?:Module template\/)?scr\/[^/\\\x00-\x1f\x7f]+\.scr$/i.test(imported[1]!))) throw new Error(`Invalid original SCR provenance in ${filename}`)
-    manifest.scripts.push({id: definition.id, realm: definition.realm as 'server' | 'client', source: sourceName,
-      compiled: compiledName, sourceSha256: originalHash, sha256: hash,
-      ...(imported ? {original: {sourceEntry: imported[1]!, sha256: imported[2]!}} : {})})
+    if (!manifest.scripts.length) throw new Error('No script definition exports found')
+  } catch (error) {
+    for (const candidate of createdInRun) await fs.rm(candidate, {force: true}).catch(() => {})
+    throw error
   }
-  if (!manifest.scripts.length) throw new Error('No script definition exports found')
   manifest.scripts.sort((a, b) => a.id.localeCompare(b.id))
   const manifestFile = path.join(output, 'manifest.json'), temporary = path.join(output, '.manifest.candidate.json')
-  await fs.writeFile(temporary, JSON.stringify(manifest, null, 2) + '\n'); await fs.rename(temporary, manifestFile)
+  const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n')
+  let manifestUnchanged = false
+  try {
+    const existing = await fs.readFile(manifestFile)
+    manifestUnchanged = existing.equals(manifestBytes)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  if (!manifestUnchanged) {
+    await fs.writeFile(temporary, manifestBytes); await fs.rename(temporary, manifestFile)
+  }
+  await pruneUnreferencedOutputs(path.join(output, 'modules'), retainedPaths)
+  await pruneUnreferencedOutputs(path.join(output, 'source'), retainedPaths)
   return {manifest: manifestFile, scripts: manifest.scripts.length}
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

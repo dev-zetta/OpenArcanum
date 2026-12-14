@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { constants as fsConstants } from 'node:fs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -59,7 +60,7 @@ mod._compile(built.outputFiles[0]!.text, mod.filename)
 const { createAuthorityServer } = mod.exports
 
 const dataPath = await fs.mkdtemp(path.join(os.tmpdir(), 'openarcanum-coop-bench-'))
-await fs.cp(travelData, dataPath, { recursive: true })
+await fs.cp(travelData, dataPath, { recursive: true, mode: fsConstants.COPYFILE_FICLONE })
 const savesDir = path.join(dataPath, 'saves')
 const server = createAuthorityServer({
   dataPath,

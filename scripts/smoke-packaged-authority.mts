@@ -10,6 +10,7 @@ const { values } = parseArgs({
   options: {
     authority: { type: 'string' },
     'data-path': { type: 'string' },
+    'map-id': { type: 'string' },
     help: { type: 'boolean' },
   },
 })
@@ -24,19 +25,30 @@ const dataPath = path.resolve(values['data-path'])
 assert.ok(fs.existsSync(authorityPath), `Packaged authority missing: ${authorityPath}`)
 assert.ok(fs.existsSync(dataPath), `Packaged workshop data missing: ${dataPath}`)
 
-// 1. Verify --help includes --retail-dir
+// 1. Verify --help includes --data-path and --max-players (and does NOT expose legacy --retail-dir)
 const helpRes = spawnSync(process.execPath, [authorityPath, '--help'], { encoding: 'utf8', timeout: 15000 })
 assert.equal(helpRes.status, 0, `authority --help failed: ${helpRes.stderr}`)
-assert.ok(helpRes.stdout.includes('--retail-dir'), 'Expected --retail-dir in authority --help output')
+assert.ok(helpRes.stdout.includes('--data-path'), 'Expected --data-path in authority --help output')
+assert.ok(!helpRes.stdout.includes('--retail-dir'), 'Runtime authority must not mount raw retail .dat directories')
 
 // 2. Boot packaged authority server on loopback, verify v52 readiness + private session file, then shut down cleanly
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'openarcanum-pkg-smoke-'))
+const scratchRoot = path.join(path.dirname(import.meta.dirname), 'local-tmp')
+fs.mkdirSync(scratchRoot, { recursive: true })
+let targetMapId = values['map-id'] ?? 'Inventory workshop'
+if (!values['map-id'] && fs.existsSync(path.join(dataPath, 'module.json'))) {
+  try {
+    const mod = JSON.parse(fs.readFileSync(path.join(dataPath, 'module.json'), 'utf8')) as { entryMapId?: string }
+    if (typeof mod.entryMapId === 'string' && mod.entryMapId) targetMapId = mod.entryMapId
+  } catch { /* retain default */ }
+}
+
+const scratch = fs.mkdtempSync(path.join(scratchRoot, 'openarcanum-pkg-smoke-'))
 const sessionFile = path.join(scratch, 'session.json')
 try {
   const child = spawn(process.execPath, [
     authorityPath,
     '--data-path', dataPath,
-    '--map-id', 'Inventory workshop',
+    '--map-id', targetMapId,
     '--host', '127.0.0.1',
     '--port', '0',
     '--max-players', '4',
@@ -64,7 +76,7 @@ try {
 
   const session = JSON.parse(fs.readFileSync(sessionFile, 'utf8')) as { url?: string; port?: number; mapId?: string; ownerToken?: string }
   assert.ok(typeof session.url === 'string' && session.url.startsWith('http://127.0.0.1:'))
-  assert.equal(session.mapId, 'Inventory workshop')
+  assert.equal(session.mapId, targetMapId)
   assert.ok(typeof session.ownerToken === 'string' && session.ownerToken.length >= 32)
 
   await new Promise<void>(resolve => {

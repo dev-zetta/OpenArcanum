@@ -20,6 +20,12 @@ if (process.env.OPENARCANUM_LOCAL_TMP_ROOT !== localTmpRoot ||
 const uiTest = args.includes('--ui-test')
 const gameSmoke = args.includes('--smoke-source-schematics') || args.includes('--smoke-game') || args.includes('--smoke-source-pc-walk') || args.includes('--smoke-source-pc-gold') || args.includes('--smoke-source-npc-healing') || args.includes('--smoke-source-native-combat') || args.includes('--smoke-source-player-combat')
 const automated = uiTest || gameSmoke || args.includes('--smoke')
+if (!automated && !process.env.OPENARCANUM_DATA_PATH && !process.env.OPENARCANUM_MODULE) {
+  const retailOamodDir = path.join(projectRoot, 'local-data', 'modules', 'arcanum-1074')
+  if (fs.existsSync(path.join(retailOamodDir, 'module.json'))) {
+    process.env.OPENARCANUM_DATA_PATH = retailOamodDir
+  }
+}
 const resultPrefix = uiTest ? 'OPENARCANUM_UI_TEST' : gameSmoke ? 'OPENARCANUM_GAME_SMOKE' : 'OPENARCANUM_SMOKE'
 let receivedReport = false
 let outputTail = ''

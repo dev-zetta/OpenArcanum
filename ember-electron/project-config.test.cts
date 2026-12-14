@@ -147,3 +147,37 @@ test('travel workshop selects a reviewed two-map world and only its owned script
     assert.equal(config.authoredGui, false)
   })
 })
+
+test('converted .oamod module directories auto-configure entryMapId, isolated checkpoint slot, and optional script manifest from module.json', () => {
+  const scratchRoot = path.join(root, 'local-tmp')
+  mkdirSync(scratchRoot, { recursive: true })
+  const modDir = mkdtempSync(path.join(scratchRoot, 'oamod-project-config-'))
+  try {
+    const manifest = JSON.stringify({
+      format: 'openarcanum-module',
+      version: 1,
+      id: 'openarcanum:test-oamod',
+      entryMapId: 'Inventory workshop',
+      contentProfile: 'owned',
+      scriptManifest: 'scripts/manifest.json',
+    }, null, 2) + '\n'
+    mkdirSync(path.join(modDir, 'scripts'), { recursive: true })
+    writeFileSync(path.join(modDir, 'scripts/manifest.json'), '{"format":"openarcanum-script-manifest","version":1,"scripts":[]}\n')
+    writeFileSync(path.join(modDir, 'module.json'), manifest)
+    let config
+    withEnvironment({
+      OPENARCANUM_MODULE: undefined,
+      OPENARCANUM_DATA_PATH: modDir,
+      OPENARCANUM_DEVELOPMENT_MAP: undefined,
+      OPENARCANUM_SCRIPT_MANIFEST: undefined,
+    }, () => { config = projectConfig() })
+    assert.equal(config.developmentMap, 'Inventory workshop')
+    assert.equal(config.dataPath, modDir)
+    assert.equal(config.moduleManifestPath, path.join(modDir, 'module.json'))
+    assert.equal(config.scriptManifestPath, path.join(modDir, 'scripts/manifest.json'))
+    assert.equal(config.authoredGui, false)
+    assert.match(config.checkpointPath, /module-[a-f0-9]{64}\.json$/)
+  } finally {
+    rmSync(modDir, { recursive: true, force: true })
+  }
+})

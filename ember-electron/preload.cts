@@ -5,8 +5,7 @@ import type {
   DesktopBridge,
   DesktopRendererRuntimeInfo,
   LocalSessionReply,
-  QUnitDoneReport,
-  RetailDirectoryStatus
+  QUnitDoneReport
 } from './desktop-contracts.cjs'
 import type { ListenHostOptions, LocalServerState } from './local-server.cjs'
 import type {
@@ -56,9 +55,6 @@ const bridge: DesktopBridge = Object.freeze({
   }),
   compatibilityMode: false as const,
   getDataStatus: () => ipcRenderer.sendSync('openarcanum:data-status') as DataStatus,
-  getRetailStatus: () => ipcRenderer.invoke('openarcanum:retail-status') as Promise<RetailDirectoryStatus>,
-  selectRetailDirectory: () => ipcRenderer.invoke('openarcanum:retail-select-dir') as Promise<RetailDirectoryStatus>,
-  clearRetailDirectory: () => ipcRenderer.invoke('openarcanum:retail-clear-dir') as Promise<RetailDirectoryStatus>,
   getRendererRuntime: () => ipcRenderer.invoke('openarcanum:renderer-runtime') as Promise<DesktopRendererRuntimeInfo>,
   assets,
   clientScripts,

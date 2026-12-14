@@ -2,10 +2,9 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { constants, createReadStream } from 'node:fs'
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
@@ -29,7 +28,7 @@ async function run(command: string, args: string[], cwd: string): Promise<void> 
 
 async function copyTree(from: string, to: string): Promise<void> {
   await mkdir(path.dirname(to), { recursive: true })
-  await cp(from, to, { recursive: true, dereference: true, filter: source => !source.endsWith('.map') })
+  await cp(from, to, { recursive: true, dereference: true, mode: constants.COPYFILE_FICLONE, filter: source => !source.endsWith('.map') })
 }
 
 const { values } = parseArgs({ options: { out: { type: 'string' }, help: { type: 'boolean' } } })
@@ -46,7 +45,9 @@ const electronExe = load('electron') as string
 const electronDist = path.dirname(electronExe)
 const outDir = path.resolve(values.out)
 await mkdir(outDir, { recursive: true })
-const work = await mkdtemp(path.join(tmpdir(), 'openarcanum-desktop-pkg-'))
+const scratchBase = path.join(root, 'local-tmp')
+await mkdir(scratchBase, { recursive: true })
+const work = await mkdtemp(path.join(scratchBase, 'openarcanum-desktop-pkg-'))
 
 try {
   const bundleName = `OpenArcanum-${project.version}-rc.1-${process.platform}-${process.arch}`
@@ -58,7 +59,7 @@ try {
     const appBundle = path.resolve(electronExe, '..', '..', '..')
     assert.equal(path.basename(appBundle), 'Electron.app', `Expected Electron.app bundle at ${appBundle}`)
     const targetApp = path.join(stage, 'OpenArcanum.app')
-    await cp(appBundle, targetApp, { recursive: true, verbatimSymlinks: true })
+    await cp(appBundle, targetApp, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE })
     await rm(path.join(targetApp, 'Contents', 'Resources', 'default_app.asar'), { force: true })
     appDir = path.join(targetApp, 'Contents', 'Resources', 'app')
   } else {
@@ -84,10 +85,6 @@ try {
     'THIRD_PARTY_NOTICES.md',
     '@openarcanum/agate/package.json',
     '@openarcanum/agate/dist',
-    '@openarcanum/original-formats/package.json',
-    '@openarcanum/original-formats/dist',
-    '@openarcanum/asset-converter/package.json',
-    '@openarcanum/asset-converter/dist',
     'examples/inventory-workshop/module.json',
     'examples/inventory-workshop/data',
   ]) {

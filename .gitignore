@@ -16,6 +16,7 @@ tmp/
 coverage/
 .sass-cache/
 .cache/
+.fbcache/
 __pycache__/
 *.py[cod]
 .node_modules.ember-try/

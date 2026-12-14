@@ -23,7 +23,7 @@ function browserShimsPlugin(): Plugin {
   const guiFiles = listGuiScripts(guiScriptsRoot)
   const serverOnlyNames = new Set([
     'node:fs', 'fs', 'node:module', 'module', 'node:console', 'console',
-    'node:process', 'process', 'node-stream-zip', 'workerpool', 'find', 'socket.io'
+    'node:process', 'process', 'node:zlib', 'zlib', 'node-stream-zip', 'workerpool', 'find', 'socket.io'
   ])
   return {
     name: 'openarcanum-browser-shims',
@@ -31,7 +31,7 @@ function browserShimsPlugin(): Plugin {
       pluginBuild.onResolve({ filter: /^(?:node:)?crypto$/ }, () => ({ path: path.join(shims, 'crypto.ts') }))
       pluginBuild.onResolve({ filter: /^(?:node:)?util$/ }, () => ({ path: path.join(shims, 'util.ts') }))
       pluginBuild.onResolve({ filter: /^(?:node:)?path$/ }, () => ({ path: path.join(shims, 'path.ts') }))
-      pluginBuild.onResolve({ filter: /^(?:node:)?(?:fs|module|console|process)$|^(?:node-stream-zip|workerpool|find|socket\.io)$/ }, args => {
+      pluginBuild.onResolve({ filter: /^(?:node:)?(?:fs|module|console|process|zlib)$|^(?:node-stream-zip|workerpool|find|socket\.io)$/ }, args => {
         if (serverOnlyNames.has(args.path)) return { path: path.join(shims, 'server-only.ts') }
         return null
       })

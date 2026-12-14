@@ -5,7 +5,6 @@ import {createHash} from 'node:crypto'
 import {constants, createReadStream} from 'node:fs'
 import {access, chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
-import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {parseArgs} from 'node:util'
 import {build} from 'esbuild'
@@ -35,7 +34,7 @@ async function run(command: string, args: string[], env = process.env) {
 async function copy(from: string, to: string) {
   await mkdir(path.dirname(to), {recursive: true})
   await cp(from, to, {recursive: true, dereference: true, errorOnExist: true, force: false,
-    filter: source => !source.endsWith('.map')})
+    mode: constants.COPYFILE_FICLONE, filter: source => !source.endsWith('.map')})
 }
 
 const {values} = parseArgs({options: {out: {type: 'string'}, appimagetool: {type: 'string'}, runtime: {type: 'string'}, help: {type: 'boolean'}}})
@@ -54,7 +53,9 @@ else {
   const output = path.resolve(values.out)
   await mkdir(path.dirname(output), {recursive: true})
   await mkdir(output, {mode: 0o700})
-  const work = await mkdtemp(path.join(tmpdir(), 'openarcanum-linux-alpha-'))
+  const scratchBase = path.join(root, 'local-tmp')
+  await mkdir(scratchBase, {recursive: true})
+  const work = await mkdtemp(path.join(scratchBase, 'openarcanum-linux-alpha-'))
   try {
     const appDir = path.join(work, 'OpenArcanum.AppDir'), runtime = path.join(appDir, 'runtime'), app = path.join(runtime, 'resources', 'app')
     for (const entry of await readdir(path.dirname(electron))) {
@@ -93,7 +94,7 @@ else {
     await run(tool, ['--no-appstream', '--runtime-file', appImageRuntime,
       '--mksquashfs-opt=-processors', '--mksquashfs-opt=2', '--mksquashfs-opt=-mem', '--mksquashfs-opt=256M', appDir, built],
     {...process.env, APPIMAGE_EXTRACT_AND_RUN: '1', ARCH: 'x86_64', VERSION: project.version})
-    await cp(built, artifact, {force: false, errorOnExist: true})
+    await cp(built, artifact, {force: false, errorOnExist: true, mode: constants.COPYFILE_FICLONE})
     await chmod(artifact, 0o755)
     const artifactHash = await hash(artifact)
     await writeFile(path.join(output, 'SHA256SUMS'), `${artifactHash}  ${appImage}\n`, {flag: 'wx'})

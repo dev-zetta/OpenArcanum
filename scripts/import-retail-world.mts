@@ -1,26 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Donor-free full retail Arcanum 1.0.7.4 importer (Phase B1).
+ * Unified Offline Arcanum 1.0.7.4 → `.oamod` Converter (`import-retail-world.mts`)
  *
- * Indexes and verifies the complete original Arcanum 1.0.7.4 installation
- * (all 6 pinned DAT archives + loose overlays) without requiring pre-converted
- * --melee-content or --dagger-content donor directories. Emits:
- *   - retail-catalog.json   (verified archive/loose index for every map, sector,
- *                            prototype, script, dialogue, rule, sound, art, worldmap)
- *   - rules/RetailMaps.json (all parsed MapList entries + map properties + sector counts)
- *   - rules/RetailJumpPoints.json (all parsed .jmp map transition links)
- *   - rules/RetailSpells.json (all parsed spells from spelllist.mes)
- *   - rules/RetailSchematics.json (all parsed tech schematics from schematic.mes)
- *   - rules/RetailBackgrounds.json (all parsed backgrounds from backgrnd.mes)
- *   - rules/RetailScriptCatalog.json (all indexed .scr scripts & .dlg dialogues)
- *   - module.json           (versioned openarcanum-module manifest for handshake)
+ * Reads the original Arcanum 1.0.7.4 installation (6 pinned `.dat` archives + loose
+ * `data/` and `modules/Arcanum/` overrides) strictly offline with zero temporary
+ * 30k-file extraction on disk, and converts legacy formats into modern, seekable,
+ * searchable, modding-friendly `.oamod` archives:
+ *
+ *   - `archives/arcanum-core.oamod`
+ *       All `.pro` prototypes -> `Prototypes/<Type>/<id>.json` + `Prototypes/Bank.json`
+ *       + `16086.json` + parsed `rules/*.json` (`RetailMaps.json`, `RetailJumpPoints.json`,
+ *       `RetailSpells.json`, `RetailSchematics.json`, `RetailBackgrounds.json`,
+ *       `Description.json`, `ConversionReport.json`)
+ *   - `archives/arcanum-dialogue.oamod`
+ *       All `.dlg` dialogues -> structured `dialogue/<name>.json` + `dialogue/index.json`
+ *   - `archives/arcanum-scripts.oamod`
+ *       All `.scr` binary scripts -> editable TypeScript 7 (`scripts/src/*.ts`,
+ *       `scripts/symbols/SharedSymbolCatalog.ts`, `scripts/script-index.json`)
+ *   - `archives/arcanum-maps.oamod` (configurable via `--maps entry|all|<csv>`)
+ *       Converted `<MapName>/Map.json`, `<MapName>/Sector/<x>/<y>/Sector.json`,
+ *       and static sector entities
+ *   - `archives/arcanum-gfx.oamod` (when `--include-art` is passed)
+ *       Referenced `.art` sprites/tiles -> indexed PNG8 atlases (`STORE`, 64-byte aligned)
+ *       + `Stage.json` + `Meta.json`
+ *   - `archives/arcanum-gui.oamod` (when `--include-gui` is enabled; default true)
+ *       All `art/interface/*.art`, `tig.dat` UI sprites, `worldmap/map_zoomed.bmp`,
+ *       and `item_inven`/`item_schematic` item icons -> horizontal PNG8 strips
+ *       (`gui/sprites/*.png`, `gui/items/*.png`) + `gui/gui-images.json` + `gui/item-icons.json`
+ *   - `module.json` (`assetsRoot: "archives"`, `retailCatalog: null`)
  */
 import { createHash } from 'node:crypto'
 import { constants, createReadStream, type Stats } from 'node:fs'
 import { lstat, mkdir, open, readdir, realpath, writeFile, type FileHandle } from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { inflateSync } from 'node:zlib'
+import { crc32, deflateSync, inflateSync } from 'node:zlib'
+import { parseArt } from '@openarcanum/original-formats/art/BinaryArt'
+import {
+  applyOriginalVisualArtPresentation,
+  resolveOriginalVisualArt,
+} from '@openarcanum/original-formats/art/OriginalVisualArt'
 import { parseOriginalDatFooter } from '@openarcanum/original-formats/maps/OriginalDatFooter'
 import {
   ORIGINAL_DAT_DIRECTORY_MAX_BYTES,
@@ -28,16 +48,42 @@ import {
   parseOriginalDatDirectory,
   type OriginalDatMember,
 } from '@openarcanum/original-formats/maps/OriginalDatDirectory'
+import { projectOriginalEntity } from '@openarcanum/original-formats/maps/OriginalEntityProjection'
+import {
+  parseOriginalFacadeNames,
+  parseOriginalTileNames,
+  resolveOriginalGroundArt,
+} from '@openarcanum/original-formats/maps/OriginalGroundArt'
 import {
   parseOriginalJumpPoints,
   parseOriginalMapList,
   parseOriginalMapProperties,
 } from '@openarcanum/original-formats/maps/OriginalMap'
+import { parseOriginalPrototype, type OriginalObjectRecord } from '@openarcanum/original-formats/maps/OriginalObject'
+import { parseOriginalSector } from '@openarcanum/original-formats/maps/OriginalSector'
 import { parseOriginalMes } from '@openarcanum/original-formats/mes/OriginalMes'
-import { parseOriginalSpellList } from '@openarcanum/original-formats/mes/OriginalSpellList'
 import { parseOriginalSchematics } from '@openarcanum/original-formats/mes/OriginalSchematic'
+import { parseOriginalSpellList } from '@openarcanum/original-formats/mes/OriginalSpellList'
+import {
+  indexDialogue,
+  parseMes,
+  parseScript,
+  type OriginalScript,
+} from '@openarcanum/original-formats/scripts/BinaryScript'
+import { buildArtAtlases } from '../@openarcanum/asset-converter/dist/src/art/ArtAtlas.cjs'
+import { parseOriginalDialogue } from '../@openarcanum/asset-converter/dist/src/scripts/OriginalDialogue.cjs'
+import {
+  createSharedSymbolCatalog,
+  emitSharedSymbols,
+} from '../@openarcanum/asset-converter/dist/src/scripts/SharedSymbolCatalog.cjs'
+import { emitScript } from '../@openarcanum/asset-converter/dist/src/scripts/TypeScriptGenerator.cjs'
 import { AUTHORITY_PROTOCOL_VERSION } from '../@openarcanum/agate/src/shared/AuthorityProtocol.ts'
 import { computeModuleManifestHash, parseModuleManifest } from '../@openarcanum/agate/src/shared/modules/ModuleManifest.ts'
+import {
+  OamodArchiveWriter,
+  type OamodArchiveReceipt,
+  type OamodTextCompression,
+} from '../@openarcanum/agate/src/shared/modules/OamodArchive.ts'
 
 export const RETAIL_FULL_PROFILE = 'arcanum-1074-full-v1' as const
 
@@ -53,10 +99,431 @@ const MODULE_ARCHIVES = [
   ['modules/arcanum.patch0', '52ee07f97388ea465c83a83a34730699c1d8890fb615e4c5dee90429698e983f'],
 ] as const
 
+const ART_MES_TABLES = [
+  'wall/structure', 'wall/wallname', 'portal/portal', 'scenery/scenery', 'container/container',
+  'item/item_ground', 'item/item_inven', 'item/item_paper', 'item/item_schematic',
+  'light/light', 'roof/roofname', 'monster/monster', 'unique_npc/unique_npc',
+] as const
+
 type Archive = { handle: FileHandle; source: string; sha256: string; stat: Stats }
 type Supplier = { archive: Archive; member: OriginalDatMember } | { loose: string }
 
-const sha256 = (data: Uint8Array | string) => createHash('sha256').update(data).digest('hex')
+export interface ImportRetailOptions {
+  /**
+   * Which maps to materialize into `archives/arcanum-maps.oamod`:
+   *  - `'entry'` (default): converts the campaign entry map (`entryMapId`) for fast imports
+   *  - `'all'`: converts all maps with `.sec` geometry
+   *  - `'none'`: skips `arcanum-maps.oamod`
+   *  - `readonly string[]`: converts the named maps (case-insensitive)
+   */
+  readonly maps?: 'entry' | 'all' | 'none' | readonly string[]
+  /** When true, converts referenced `.art` sprites/tiles into PNG8 atlases inside `archives/arcanum-gfx.oamod`. */
+  readonly includeArt?: boolean
+  /** When true (default), converts `art/interface/*.art`, `tig.dat` UI sprites, `worldmap`, and inventory item icons into `archives/arcanum-gui.oamod`. */
+  readonly includeGui?: boolean
+  /** Text/JSON compression inside `.oamod` archives (`'zstd'` default, or `'deflate'`). */
+  readonly compression?: OamodTextCompression
+  /** Verify pinned retail 1.0.7.4 SHA-256 hashes (true by default; set false for synthetic test fixtures). */
+  readonly verifyRetailHashes?: boolean
+}
+
+export interface GuiSpriteFrameEntry {
+  readonly left: number
+  readonly top: number
+  readonly width: number
+  readonly height: number
+}
+
+export interface GuiSpriteAtlasEntry {
+  readonly url: string
+  readonly frames: readonly GuiSpriteFrameEntry[]
+}
+
+export interface GuiItemIconEntry {
+  readonly index: number
+  readonly source: string
+  readonly url: string
+  readonly width: number
+  readonly height: number
+}
+
+function normalizeGuiSpriteKey(raw: string): string {
+  return raw.replace(/[-_\s]/g, '').toLowerCase()
+}
+
+function writePngChunk(name: string, data: Uint8Array): Buffer {
+  const result = Buffer.alloc(data.byteLength + 12)
+  result.writeUInt32BE(data.byteLength, 0)
+  result.write(name, 4, 4, 'ascii')
+  result.set(data, 8)
+  result.writeUInt32BE(crc32(result.subarray(4, data.byteLength + 8)), data.byteLength + 8)
+  return result
+}
+
+const PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+const PNG_IEND = writePngChunk('IEND', Buffer.alloc(0))
+
+function encodeHorizontalArtStripPng8(
+  artBytes: Uint8Array,
+  sourceEntry: string,
+): { readonly png: Buffer; readonly frames: readonly GuiSpriteFrameEntry[]; readonly width: number; readonly height: number } | null {
+  const decoded = parseArt(artBytes, sourceEntry, { trailingData: 'preserve' })
+  const palette = decoded.palettes.find(p => p.slot === 0) ?? decoded.palettes[0]
+  if (!palette || decoded.frames.length === 0) return null
+  const frames: GuiSpriteFrameEntry[] = []
+  let totalWidth = 0
+  let maxHeight = 0
+  for (const frame of decoded.frames) {
+    if (frame.width <= 0 || frame.height <= 0) continue
+    frames.push({ left: totalWidth, top: 0, width: frame.width, height: frame.height })
+    totalWidth += frame.width
+    if (frame.height > maxHeight) maxHeight = frame.height
+  }
+  if (totalWidth <= 0 || maxHeight <= 0 || totalWidth > 16384 || maxHeight > 4096) return null
+
+  const stride = totalWidth + 1
+  const rows = Buffer.alloc(stride * maxHeight)
+  let offsetX = 0
+  for (const frame of decoded.frames) {
+    if (frame.width <= 0 || frame.height <= 0) continue
+    for (let y = 0; y < frame.height; y++) {
+      rows.set(frame.indices.subarray(y * frame.width, (y + 1) * frame.width), y * stride + 1 + offsetX)
+    }
+    offsetX += frame.width
+  }
+
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(totalWidth, 0)
+  ihdr.writeUInt32BE(maxHeight, 4)
+  ihdr[8] = 8
+  ihdr[9] = 3
+
+  const rgb = Buffer.alloc(256 * 3)
+  for (let i = 0; i < 256; i++) {
+    const word = palette.words[i] ?? 0
+    rgb[i * 3] = (word >>> 16) & 255
+    rgb[i * 3 + 1] = (word >>> 8) & 255
+    rgb[i * 3 + 2] = word & 255
+  }
+
+  const trns = Buffer.alloc(256, 255)
+  trns[0] = 0
+
+  const png = Buffer.concat([
+    PNG_MAGIC,
+    writePngChunk('IHDR', ihdr),
+    writePngChunk('PLTE', rgb),
+    writePngChunk('tRNS', trns),
+    writePngChunk('IDAT', deflateSync(rows, { level: 9 })),
+    PNG_IEND,
+  ])
+  return { png, frames, width: totalWidth, height: maxHeight }
+}
+
+function encodeBmp8ToPng8(
+  bmpBytes: Uint8Array,
+): { readonly png: Buffer; readonly width: number; readonly height: number } | null {
+  if (bmpBytes.byteLength < 54 || bmpBytes[0] !== 0x42 || bmpBytes[1] !== 0x4d) return null
+  const view = new DataView(bmpBytes.buffer, bmpBytes.byteOffset, bmpBytes.byteLength)
+  const dataOffset = view.getUint32(10, true)
+  const dibHeaderSize = view.getUint32(14, true)
+  const width = view.getInt32(18, true)
+  const rawHeight = view.getInt32(22, true)
+  const bpp = view.getUint16(28, true)
+  const compression = view.getUint32(30, true)
+  if (bpp !== 8 || compression !== 0 || width <= 0 || rawHeight === 0) return null
+  const topDown = rawHeight < 0
+  const height = Math.abs(rawHeight)
+  const paletteOffset = 14 + dibHeaderSize
+  const paletteColors = Math.min(256, Math.floor((dataOffset - paletteOffset) / 4))
+  if (paletteColors <= 0) return null
+
+  const rgb = Buffer.alloc(256 * 3)
+  for (let i = 0; i < paletteColors; i++) {
+    const base = paletteOffset + i * 4
+    rgb[i * 3] = bmpBytes[base + 2] ?? 0
+    rgb[i * 3 + 1] = bmpBytes[base + 1] ?? 0
+    rgb[i * 3 + 2] = bmpBytes[base] ?? 0
+  }
+
+  const bmpRowStride = (width + 3) & ~3
+  if (dataOffset + bmpRowStride * height > bmpBytes.byteLength) return null
+
+  const pngStride = width + 1
+  const rows = Buffer.alloc(pngStride * height)
+  for (let y = 0; y < height; y++) {
+    const srcRow = topDown ? y : height - 1 - y
+    const srcStart = dataOffset + srcRow * bmpRowStride
+    rows.set(bmpBytes.subarray(srcStart, srcStart + width), y * pngStride + 1)
+  }
+
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8
+  ihdr[9] = 3
+
+  const png = Buffer.concat([
+    PNG_MAGIC,
+    writePngChunk('IHDR', ihdr),
+    writePngChunk('PLTE', rgb),
+    writePngChunk('IDAT', deflateSync(rows, { level: 9 })),
+    PNG_IEND,
+  ])
+  return { png, width, height }
+}
+
+async function writeGuiOamodArchive(
+  game: string,
+  archivesOutDir: string,
+  resources: ReadonlyMap<string, Supplier>,
+  artMesMap: ReadonlyMap<string, ReadonlyMap<number, string>>,
+  compression: OamodTextCompression,
+): Promise<OamodArchiveReceipt | null> {
+  const guiWriter = await OamodArchiveWriter.open(path.join(archivesOutDir, 'arcanum-gui.oamod'), {
+    defaultTextCompression: compression,
+  })
+  try {
+    const guiImages: Record<string, GuiSpriteAtlasEntry> = {}
+    const candidates: { normKey: string; resourceKey: string; priority: number }[] = []
+
+    for (const key of resources.keys()) {
+      const lower = key.toLowerCase()
+      if (lower.startsWith('art/interface/') && lower.endsWith('.art')) {
+        const base = lower.slice('art/interface/'.length, -4)
+        if (!base.includes('/')) {
+          candidates.push({ normKey: normalizeGuiSpriteKey(base), resourceKey: key, priority: 2 })
+        }
+      } else if (lower.startsWith('art/') && lower.endsWith('.art') && !lower.slice(4).includes('/')) {
+        const base = lower.slice(4, -4)
+        candidates.push({ normKey: normalizeGuiSpriteKey(base), resourceKey: key, priority: 1 })
+      }
+    }
+
+    // Prefer art/interface/*.art (priority 2) over tig.dat art/*.art (priority 1)
+    candidates.sort((a, b) => b.priority - a.priority || (a.normKey < b.normKey ? -1 : a.normKey > b.normKey ? 1 : 0))
+    const seenKeys = new Set<string>()
+
+    for (const item of candidates) {
+      if (!item.normKey || seenKeys.has(item.normKey)) continue
+      const sup = resources.get(item.resourceKey)
+      if (!sup) continue
+      try {
+        const bytes = await readSupplierBytes(game, sup)
+        const strip = encodeHorizontalArtStripPng8(bytes, item.resourceKey)
+        if (!strip) continue
+        const spritePath = `gui/sprites/${item.normKey}.png`
+        guiWriter.addEntry({ path: spritePath, data: strip.png, compression: 'store' })
+        guiImages[item.normKey] = {
+          url: spritePath,
+          frames: strip.frames,
+        }
+        seenKeys.add(item.normKey)
+      } catch {
+        // Skip corrupt or unsupported optional interface art entry cleanly
+      }
+    }
+
+    // Worldmap: stitch 64 `smallmapchunks001..064.bmp` (8x8 x 250x250 = 2000x2000) into `worldmap`
+    // and export `worldmap/map_zoomed.bmp` (365x365) as `worldmapwhole`
+    const worldmapWholeSup = resources.get('worldmap/map_zoomed.bmp')
+    if (worldmapWholeSup && !seenKeys.has('worldmapwhole')) {
+      try {
+        const bmpBytes = await readSupplierBytes(game, worldmapWholeSup)
+        const encoded = encodeBmp8ToPng8(bmpBytes)
+        if (encoded) {
+          const spritePath = 'gui/sprites/worldmapwhole.png'
+          guiWriter.addEntry({ path: spritePath, data: encoded.png, compression: 'store' })
+          guiImages.worldmapwhole = {
+            url: spritePath,
+            frames: [{ left: 0, top: 0, width: encoded.width, height: encoded.height }],
+          }
+          seenKeys.add('worldmapwhole')
+        }
+      } catch {
+        // Optional overview worldmap bitmap
+      }
+    }
+
+    if (!seenKeys.has('worldmap')) {
+      try {
+        const gridCols = 8
+        const gridRows = 8
+        const tileW = 250
+        const tileH = 250
+        const fullW = gridCols * tileW
+        const fullH = gridRows * tileH
+        const pngStride = fullW * 3 + 1
+        const rgbRows = Buffer.alloc(pngStride * fullH)
+        let stitchedChunks = 0
+        for (let idx = 1; idx <= 64; idx++) {
+          const chunkName = `worldmap/smallmapchunks${String(idx).padStart(3, '0')}.bmp`
+          const sup = resources.get(chunkName)
+          if (!sup) continue
+          const bmp = await readSupplierBytes(game, sup)
+          if (bmp.byteLength < 54 || bmp[0] !== 0x42 || bmp[1] !== 0x4d) continue
+          const view = new DataView(bmp.buffer, bmp.byteOffset, bmp.byteLength)
+          const dataOff = view.getUint32(10, true)
+          const dibSize = view.getUint32(14, true)
+          const w = view.getInt32(18, true)
+          const rawH = view.getInt32(22, true)
+          const bpp = view.getUint16(28, true)
+          if (bpp !== 8 || w !== tileW || Math.abs(rawH) !== tileH) continue
+          const topDown = rawH < 0
+          const palOff = 14 + dibSize
+          const bmpStride = (w + 3) & ~3
+          const tileCol = (idx - 1) % gridCols
+          const tileRow = Math.floor((idx - 1) / gridCols)
+          const destX0 = tileCol * tileW
+          const destY0 = tileRow * tileH
+          for (let y = 0; y < tileH; y++) {
+            const srcRow = topDown ? y : tileH - 1 - y
+            const srcBase = dataOff + srcRow * bmpStride
+            const dstBase = (destY0 + y) * pngStride + 1 + destX0 * 3
+            for (let x = 0; x < tileW; x++) {
+              const cIdx = bmp[srcBase + x] ?? 0
+              const pBase = palOff + cIdx * 4
+              rgbRows[dstBase + x * 3] = bmp[pBase + 2] ?? 0
+              rgbRows[dstBase + x * 3 + 1] = bmp[pBase + 1] ?? 0
+              rgbRows[dstBase + x * 3 + 2] = bmp[pBase] ?? 0
+            }
+          }
+          stitchedChunks++
+        }
+        if (stitchedChunks === 64) {
+          const ihdr = Buffer.alloc(13)
+          ihdr.writeUInt32BE(fullW, 0)
+          ihdr.writeUInt32BE(fullH, 4)
+          ihdr[8] = 8
+          ihdr[9] = 2 // 24-bit RGB
+          const fullPng = Buffer.concat([
+            PNG_MAGIC,
+            writePngChunk('IHDR', ihdr),
+            writePngChunk('IDAT', deflateSync(rgbRows, { level: 6 })),
+            PNG_IEND,
+          ])
+          const spritePath = 'gui/sprites/worldmap.png'
+          guiWriter.addEntry({ path: spritePath, data: fullPng, compression: 'store' })
+          guiImages.worldmap = {
+            url: spritePath,
+            frames: [{ left: 0, top: 0, width: fullW, height: fullH }],
+          }
+          seenKeys.add('worldmap')
+        } else if (guiImages.worldmapwhole) {
+          guiImages.worldmap = guiImages.worldmapwhole
+          seenKeys.add('worldmap')
+        }
+      } catch {
+        if (guiImages.worldmapwhole) {
+          guiImages.worldmap = guiImages.worldmapwhole
+          seenKeys.add('worldmap')
+        }
+      }
+    }
+
+    // PC & NPC Portraits (`portrait/*.bmp`)
+    const portraits: Record<string, { readonly id: string; readonly url: string; readonly width: number; readonly height: number; readonly big: boolean }> = {}
+    for (const key of [...resources.keys()].sort()) {
+      const lower = key.toLowerCase()
+      if (!lower.startsWith('portrait/') || !lower.endsWith('.bmp')) continue
+      const base = lower.slice('portrait/'.length, -4)
+      if (!base || base.includes('/')) continue
+      const sup = resources.get(key)
+      if (!sup) continue
+      try {
+        const bmpBytes = await readSupplierBytes(game, sup)
+        const encoded = encodeBmp8ToPng8(bmpBytes)
+        if (!encoded) continue
+        const portPath = `gui/portraits/${base}.png`
+        guiWriter.addEntry({ path: portPath, data: encoded.png, compression: 'store' })
+        const big = base.endsWith('_b')
+        portraits[base] = {
+          id: base,
+          url: portPath,
+          width: encoded.width,
+          height: encoded.height,
+          big,
+        }
+        const spriteKey = `portrait${normalizeGuiSpriteKey(base)}`
+        if (!seenKeys.has(spriteKey)) {
+          guiImages[spriteKey] = {
+            url: portPath,
+            frames: [{ left: 0, top: 0, width: encoded.width, height: encoded.height }],
+          }
+          seenKeys.add(spriteKey)
+        }
+      } catch {
+        // Skip corrupt optional portrait bitmap
+      }
+    }
+
+    // Inventory & schematic item icons (`art/item/item_inven.mes` + `art/item/item_schematic.mes`)
+    const itemIcons: Record<string, GuiItemIconEntry> = {}
+    const schematicIcons: Record<string, GuiItemIconEntry> = {}
+    for (const [tableName, target] of [
+      ['item/item_inven', itemIcons],
+      ['item/item_schematic', schematicIcons],
+    ] as const) {
+      let table = artMesMap.get(tableName)
+      if (!table) {
+        const sup = resources.get(`art/${tableName}.mes`)
+        if (sup) {
+          try { table = parseOriginalMes(await readSupplierBytes(game, sup)) } catch { table = undefined }
+        }
+      }
+      if (!table) continue
+      const prefix = tableName === 'item/item_inven' ? 'gui/items' : 'gui/schematics'
+      for (const [index, rawFile] of [...table.entries()].sort(([a], [b]) => a - b)) {
+        const cleanFile = rawFile.trim().replaceAll('\\', '/')
+        if (!cleanFile) continue
+        const resourceKey = originalDatPath(`art/item/${cleanFile}`)
+        const sup = resources.get(resourceKey)
+        if (!sup) continue
+        try {
+          const bytes = await readSupplierBytes(game, sup)
+          const strip = encodeHorizontalArtStripPng8(bytes, resourceKey)
+          if (!strip || strip.frames.length === 0) continue
+          const first = strip.frames[0]!
+          const iconPath = `${prefix}/${index}.png`
+          guiWriter.addEntry({ path: iconPath, data: strip.png, compression: 'store' })
+          target[String(index)] = {
+            index,
+            source: cleanFile,
+            url: iconPath,
+            width: first.width,
+            height: first.height,
+          }
+          const baseName = cleanFile.toLowerCase().endsWith('.art') ? cleanFile.slice(0, -4) : cleanFile
+          const normItemKey = normalizeGuiSpriteKey(baseName)
+          if (normItemKey && !seenKeys.has(normItemKey)) {
+            guiImages[normItemKey] = {
+              url: iconPath,
+              frames: strip.frames,
+            }
+            seenKeys.add(normItemKey)
+          }
+        } catch {
+          // Optional missing item art skipped cleanly
+        }
+      }
+    }
+
+    if (Object.keys(guiImages).length === 0) {
+      await guiWriter.abort()
+      return null
+    }
+
+    guiWriter.addEntry({ path: 'gui/gui-images.json', data: jsonBytes(guiImages) })
+    guiWriter.addEntry({ path: 'gui/item-icons.json', data: jsonBytes({ inventory: itemIcons, schematics: schematicIcons }) })
+    guiWriter.addEntry({ path: 'gui/portraits.json', data: jsonBytes(portraits) })
+    return await guiWriter.finalize()
+  } catch (err) {
+    await guiWriter.abort()
+    throw err
+  }
+}
+
+const jsonBytes = (value: unknown): Buffer => Buffer.from(JSON.stringify(value, null, 2) + '\n', 'utf8')
 
 async function readSlice(handle: FileHandle, offset: number, length: number): Promise<Buffer> {
   const bytes = Buffer.alloc(length)
@@ -75,16 +542,17 @@ async function openInput(root: string, rel: string): Promise<FileHandle> {
   return open(filename, constants.O_RDONLY | constants.O_NOFOLLOW)
 }
 
-async function verifyFileHash(handle: FileHandle, source: string, expected: string): Promise<Stats> {
+async function verifyFileHash(handle: FileHandle, source: string, expected: string | null): Promise<{ stat: Stats; sha256: string }> {
   const before = await handle.stat()
   if (!before.isFile()) throw new Error(`Expected regular file at ${source}`)
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(source, { fd: handle.fd, start: 0, autoClose: false })) hash.update(chunk)
+  const digest = hash.digest('hex')
   const after = await handle.stat()
-  if (before.size !== after.size || before.ino !== after.ino || hash.digest('hex') !== expected) {
+  if (before.size !== after.size || before.ino !== after.ino || (expected !== null && digest !== expected)) {
     throw new Error(`Unsupported or modified retail input ${source} (expected ${expected} for ${RETAIL_FULL_PROFILE})`)
   }
-  return before
+  return { stat: before, sha256: digest }
 }
 
 async function readSupplierBytes(game: string, supplier: Supplier): Promise<Buffer> {
@@ -103,11 +571,28 @@ async function readSupplierBytes(game: string, supplier: Supplier): Promise<Buff
   return member.storage === 'zlib' ? inflateSync(raw) : raw
 }
 
-async function indexArchive(game: string, source: string, expectedSha: string, archives: Archive[], resources: Map<string, Supplier>): Promise<void> {
+async function indexArchive(
+  game: string,
+  source: string,
+  expectedSha: string | null,
+  required: boolean,
+  archives: Archive[],
+  resources: Map<string, Supplier>,
+): Promise<void> {
+  const candidate = path.join(game, source)
+  if (!required) {
+    try {
+      const st = await lstat(candidate)
+      if (!st.isFile()) return
+    } catch {
+      return
+    }
+  }
   const handle = await openInput(game, source)
   let archive: Archive
   try {
-    archive = { handle, source, sha256: expectedSha, stat: await verifyFileHash(handle, source, expectedSha) }
+    const verified = await verifyFileHash(handle, source, expectedSha)
+    archive = { handle, source, sha256: verified.sha256, stat: verified.stat }
   } catch (error) {
     await handle.close()
     throw error
@@ -146,52 +631,81 @@ async function indexLoose(game: string, root: string, resources: Map<string, Sup
   await visit('')
 }
 
-export async function importFullRetailWorld(gameDir: string, outDir: string): Promise<{
+function fallbackVisualForRawArtId(rawId: number): Readonly<Record<string, unknown>> {
+  const kind = rawId >>> 28
+  const names: Record<number, string> = {
+    0: 'Tile', 1: 'Critter', 2: 'Critter', 3: 'Interface', 4: 'Item',
+    5: 'Scenery', 6: 'Wall', 7: 'Facade', 8: 'Portal', 9: 'Light', 10: 'Roof',
+  }
+  return Object.freeze({
+    type: names[kind] ?? 'Scenery',
+    resource: `OriginalArt/${kind}/${(rawId >>> 0).toString(16).padStart(8, '0')}`,
+    originalArtId: rawId >>> 0,
+  })
+}
+
+export async function importFullRetailWorld(
+  gameDir: string,
+  outDir: string,
+  options?: ImportRetailOptions,
+): Promise<{
   readonly profile: typeof RETAIL_FULL_PROFILE
   readonly totalResources: number
   readonly mapCount: number
+  readonly convertedMapCount: number
   readonly sectorCount: number
+  readonly convertedSectorCount: number
+  readonly prototypeCount: number
   readonly jumpPointCount: number
   readonly scriptCount: number
   readonly dialogueCount: number
   readonly spellCount: number
   readonly schematicCount: number
   readonly backgroundCount: number
+  readonly archives: readonly { readonly name: string; readonly entryCount: number; readonly byteLength: number; readonly sha256: string }[]
   readonly manifestHash: string
 }> {
+  const verifyHashes = options?.verifyRetailHashes ?? true
+  const compression: OamodTextCompression = options?.compression ?? 'zstd'
+  const mapSelection = options?.maps ?? 'entry'
+  const includeArt = options?.includeArt ?? false
+  const includeGui = options?.includeGui ?? true
+
   const game = await realpath(gameDir)
-  const parent = await realpath(path.dirname(outDir))
-  const output = path.join(parent, path.basename(outDir))
+  await mkdir(path.dirname(path.resolve(outDir)), { recursive: true })
+  const parent = await realpath(path.dirname(path.resolve(outDir)))
+  const output = path.join(parent, path.basename(path.resolve(outDir)))
   const rel = path.relative(game, output)
   if (rel === '' || (!rel.startsWith(`..${path.sep}`) && rel !== '..' && !path.isAbsolute(rel))) {
     throw new Error('Output directory must be outside the original Arcanum installation')
   }
 
-  const exe = await openInput(game, EXECUTABLE[0])
-  try { await verifyFileHash(exe, EXECUTABLE[0], EXECUTABLE[1]) } finally { await exe.close() }
+  if (verifyHashes) {
+    const exe = await openInput(game, EXECUTABLE[0])
+    try { await verifyFileHash(exe, EXECUTABLE[0], EXECUTABLE[1]) } finally { await exe.close() }
+  }
 
   const archives: Archive[] = []
   const resources = new Map<string, Supplier>()
 
   try {
-    for (const [source, expected] of BASE_ARCHIVES) await indexArchive(game, source, expected, archives, resources)
+    for (const [source, expected] of BASE_ARCHIVES) {
+      await indexArchive(game, source, verifyHashes ? expected : null, verifyHashes, archives, resources)
+    }
     await indexLoose(game, 'data', resources)
-    for (const [source, expected] of MODULE_ARCHIVES) await indexArchive(game, source, expected, archives, resources)
+    for (const [source, expected] of MODULE_ARCHIVES) {
+      await indexArchive(game, source, verifyHashes ? expected : null, verifyHashes, archives, resources)
+    }
     await indexLoose(game, 'modules/Arcanum', resources)
 
     const mapListSupplier = resources.get('rules/maplist.mes')
     if (!mapListSupplier) throw new Error('Missing rules/maplist.mes in retail installation')
     const mapList = parseOriginalMapList(await readSupplierBytes(game, mapListSupplier), 'rules/maplist.mes')
 
-    // Count sectors, properties, jump points, scripts, dialogues, prototypes, audio, art, townmaps, worldmap.
     const sectorsByMap = new Map<string, string[]>()
-    const scripts: string[] = []
-    const dialogues: string[] = []
-    const prototypes: string[] = []
-    const soundFiles: string[] = []
-    const artFiles: string[] = []
-    const worldmapFiles: string[] = []
-    const townmapFiles: string[] = []
+    const scriptKeys: string[] = []
+    const dialogueKeys: string[] = []
+    const prototypeKeys: string[] = []
 
     for (const key of resources.keys()) {
       if (key.startsWith('maps/') && key.endsWith('.sec')) {
@@ -202,190 +716,826 @@ export async function importFullRetailWorld(gameDir: string, outDir: string): Pr
           list.push(key)
           sectorsByMap.set(mapKey, list)
         }
-      } else if (key.startsWith('scr/') && key.endsWith('.scr')) scripts.push(key)
-      else if (key.startsWith('dlg/') && key.endsWith('.dlg')) dialogues.push(key)
-      else if (key.startsWith('proto/') && key.endsWith('.pro')) prototypes.push(key)
-      else if (key.startsWith('sound/')) soundFiles.push(key)
-      else if (key.startsWith('art/')) artFiles.push(key)
-      else if (key.startsWith('worldmap/')) worldmapFiles.push(key)
-      else if (key.startsWith('townmap/') || key.includes('townmap')) townmapFiles.push(key)
+      } else if (key.startsWith('scr/') && key.endsWith('.scr')) scriptKeys.push(key)
+      else if (key.startsWith('dlg/') && key.endsWith('.dlg')) dialogueKeys.push(key)
+      else if (key.startsWith('proto/') && key.endsWith('.pro')) prototypeKeys.push(key)
     }
+    scriptKeys.sort()
+    dialogueKeys.sort()
+    prototypeKeys.sort()
 
-    let totalSectors = 0
-    const parsedMaps: Record<string, unknown>[] = []
-    const parsedJumpPoints: Record<string, unknown>[] = []
-    let totalJumpPoints = 0
+    // Prepare optional visual ART resolver if art MES tables exist in source
+    const artMesMap = new Map<string, ReadonlyMap<number, string>>()
+    let hasAllArtMes = true
+    for (const name of ART_MES_TABLES) {
+      const key = `art/${name}.mes`
+      const sup = resources.get(key)
+      if (!sup) {
+        hasAllArtMes = false
+        break
+      }
+      artMesMap.set(key, parseOriginalMes(await readSupplierBytes(game, sup)))
+    }
+    const missingArtSup = resources.get('art/missing.dat')
+    const missingArtBytes = missingArtSup ? await readSupplierBytes(game, missingArtSup) : null
+    const canResolveVisualArt = hasAllArtMes && missingArtBytes !== null
 
-    for (const mapDef of mapList.maps) {
-      const mapKey = mapDef.name.toLowerCase()
-      const mapSectors = (sectorsByMap.get(mapKey) ?? []).sort()
-      totalSectors += mapSectors.length
-      const prpSupplier = resources.get(`maps/${mapKey}/map.prp`)
-      let properties: ReturnType<typeof parseOriginalMapProperties> | null = null
-      if (prpSupplier) {
+    const resolvedArtCache = new Map<number, { sourceEntry: string; resourcePath: string; visual: Readonly<Record<string, unknown>> }>()
+    const referencedArtSources = new Map<string, string>() // resourcePath -> sourceEntry (only arts needed by PC + converted maps)
+
+    const resolveArt = async (
+      rawId: number,
+      markForAtlasExport = false,
+    ): Promise<{ sourceEntry: string; resourcePath: string; visual: Readonly<Record<string, unknown>> }> => {
+      const cached = resolvedArtCache.get(rawId)
+      if (cached) {
+        if (markForAtlasExport && cached.sourceEntry) {
+          referencedArtSources.set(cached.resourcePath, cached.sourceEntry)
+        }
+        return cached
+      }
+      if (canResolveVisualArt && missingArtBytes) {
         try {
-          properties = parseOriginalMapProperties(await readSupplierBytes(game, prpSupplier), `maps/${mapKey}/map.prp`)
+          const identity = resolveOriginalVisualArt(rawId, { mes: artMesMap, missingArt: missingArtBytes })
+          const artSup = resources.get(originalDatPath(identity.sourceEntry))
+          if (artSup) {
+            const artBytes = await readSupplierBytes(game, artSup)
+            const parsed = parseArt(artBytes, identity.sourceEntry, { trailingData: 'preserve' })
+            const presented = applyOriginalVisualArtPresentation(identity, {
+              sourceFlags: parsed.header.flags,
+              storedRotations: parsed.storedRotations,
+              framesPerRotation: parsed.header.framesPerRotation,
+              paletteSlots: parsed.palettes.map(p => p.slot),
+              sourceSha256: parsed.sha256,
+            })
+            const entry = {
+              sourceEntry: originalDatPath(presented.sourceEntry),
+              resourcePath: presented.resourcePath,
+              visual: presented.visual,
+            }
+            resolvedArtCache.set(rawId, entry)
+            if (markForAtlasExport) {
+              referencedArtSources.set(entry.resourcePath, entry.sourceEntry)
+            }
+            return entry
+          }
         } catch {
-          properties = null
+          // Fall back to deterministic metadata descriptor if an optional ART member is absent
         }
       }
-      const jmpSupplier = resources.get(`maps/${mapKey}/map.jmp`)
-      if (jmpSupplier) {
+      const fallback = {
+        sourceEntry: '',
+        resourcePath: `OriginalArt/${rawId >>> 28}/${(rawId >>> 0).toString(16).padStart(8, '0')}`,
+        visual: fallbackVisualForRawArtId(rawId),
+      }
+      resolvedArtCache.set(rawId, fallback)
+      return fallback
+    }
+
+    // Pre-warm art cache helper for synchronous projectOriginalEntity callback
+    const prewarmRecordArt = async (record: OriginalObjectRecord, markForAtlasExport = false): Promise<void> => {
+      for (const val of Object.values(record.fields)) {
+        if (typeof val === 'number' && val > 0 && (val >>> 28) <= 10) {
+          await resolveArt(val >>> 0, markForAtlasExport)
+        }
+      }
+    }
+
+    const startMapDef = mapList.maps.find(m => m.type === 'START_MAP') ?? mapList.maps[0]!
+    const startMap = startMapDef.name
+    const archivesOutDir = path.join(output, 'archives')
+    await mkdir(archivesOutDir, { recursive: true, mode: 0o700 })
+    const archiveReceipts: OamodArchiveReceipt[] = []
+
+    // ========================================================================
+    // 1. Convert Prototypes + Rules -> archives/arcanum-core.oamod
+    // ========================================================================
+    const prototypesById = new Map<number, OriginalObjectRecord>()
+    const prototypeBank: Record<string, unknown> = {}
+    const coreWriter = await OamodArchiveWriter.open(path.join(archivesOutDir, 'arcanum-core.oamod'), {
+      defaultTextCompression: compression,
+    })
+    let convertedPrototypeCount = 0
+    const prototypeDiagnostics: { prototype: number; sourceEntry: string; fallbackReason: string }[] = []
+
+    try {
+      for (const protoKey of prototypeKeys) {
+        const sup = resources.get(protoKey)
+        if (!sup) continue
+        const bytes = await readSupplierBytes(game, sup)
+        const record = parseOriginalPrototype(bytes, protoKey)
+        prototypesById.set(record.prototype, record)
+        await prewarmRecordArt(record)
+        let relProtoPath: string
+        let protoDoc: Record<string, Record<string, unknown>>
         try {
-          const jp = parseOriginalJumpPoints(await readSupplierBytes(game, jmpSupplier), `maps/${mapKey}/map.jmp`)
-          totalJumpPoints += jp.points.length
-          parsedJumpPoints.push({
-            mapId: mapDef.name,
-            runtimeMapId: mapDef.runtimeMapId,
-            points: jp.points,
+          const projected = projectOriginalEntity(record, record, {
+            mapName: startMap,
+            prototype: true,
+            resolveArt: rawId => resolvedArtCache.get(rawId >>> 0)?.visual ?? fallbackVisualForRawArtId(rawId >>> 0),
           })
-        } catch {
-          // Record missing/empty jmp cleanly without aborting other maps.
+          relProtoPath = projected.relativePath
+          protoDoc = projected.document
+        } catch (err) {
+          relProtoPath = `Prototypes/${record.type}/${record.prototype}.json`
+          const currentAid = typeof record.fields.CURRENT_AID === 'number' ? (record.fields.CURRENT_AID >>> 0) : 0
+          protoDoc = {
+            Base: {
+              id: String(record.prototype),
+              type: record.type,
+              prototype: record.prototype,
+              ...(typeof record.fields.NAME === 'number' ? { nameIndex: record.fields.NAME } : {}),
+              ...(currentAid > 0 ? { resource: resolvedArtCache.get(currentAid)?.visual ?? fallbackVisualForRawArtId(currentAid) } : {}),
+            },
+            ...(record.type === 'Generic' ? { Generic: {} } : {}),
+          }
+          prototypeDiagnostics.push({
+            prototype: record.prototype,
+            sourceEntry: protoKey,
+            fallbackReason: err instanceof Error ? err.message : String(err),
+          })
+        }
+        coreWriter.addEntry({ path: relProtoPath, data: jsonBytes(protoDoc) })
+        prototypeBank[String(record.prototype)] = protoDoc
+        convertedPrototypeCount++
+
+        if (record.prototype === 16086 && record.type === 'Pc') {
+          const currentAid = typeof record.fields.CURRENT_AID === 'number' ? (record.fields.CURRENT_AID >>> 0) : 0
+          if (currentAid > 0 && (currentAid >>> 28) === 2) {
+            // Ensure Stand (0), Walk (1), and Run (6) animations for PC 16086 are exported to arcanum-gfx.oamod
+            for (const anim of [0, 1, 6]) {
+              const animAid = ((currentAid & ~0x7c0) | (anim << 6)) >>> 0
+              await resolveArt(animAid, true)
+            }
+          }
+          const playerDoc = structuredClone(protoDoc)
+          if (playerDoc.Base) playerDoc.Base.location = [...startMapDef.location]
+          if (playerDoc.Critter) {
+            playerDoc.Critter = { ...playerDoc.Critter, inventory: [], inventoryIndex: 0, inventorySource: 0 }
+          }
+          coreWriter.addEntry({ path: '16086.json', data: jsonBytes(playerDoc) })
         }
       }
-      parsedMaps.push({
-        registryKey: mapDef.registryKey,
-        runtimeMapId: mapDef.runtimeMapId,
-        name: mapDef.name,
-        type: mapDef.type,
-        start: mapDef.location,
-        worldMap: mapDef.worldMap,
-        area: mapDef.area,
-        sectorCount: mapSectors.length,
-        properties: properties ? { width: properties.width, height: properties.height, terrain: properties.terrain } : null,
-      })
-    }
 
-    // Parse spells, schematics, and backgrounds directly from retail MES tables.
-    const spellSupplier = resources.get('rules/spelllist.mes')
-    const spells = spellSupplier ? parseOriginalSpellList(await readSupplierBytes(game, spellSupplier)) : null
+      coreWriter.addEntry({ path: 'Prototypes/Bank.json', data: jsonBytes(prototypeBank) })
 
-    const schematicSupplier = resources.get('rules/schematic.mes')
-    const schematics = schematicSupplier ? parseOriginalSchematics(await readSupplierBytes(game, schematicSupplier)) : null
+      let totalSectors = 0
+      let totalJumpPoints = 0
+      const parsedMaps: Record<string, unknown>[] = []
+      const parsedJumpPoints: Record<string, unknown>[] = []
+      const mapPropertiesByKey = new Map<string, ReturnType<typeof parseOriginalMapProperties>>()
 
-    const bgSupplier = resources.get('rules/backgrnd.mes')
-    const backgroundsMap = bgSupplier ? parseOriginalMes(await readSupplierBytes(game, bgSupplier)) : null
-    const backgrounds = backgroundsMap ? [...backgroundsMap.entries()].map(([id, text]) => ({ id, text })) : []
-
-    await mkdir(path.join(output, 'rules'), { recursive: true, mode: 0o700 })
-
-    const writeJson = async (relPath: string, value: unknown) => {
-      const buf = Buffer.from(JSON.stringify(value, null, 2) + '\n')
-      await writeFile(path.join(output, relPath), buf, { mode: 0o600 })
-      return { path: relPath, bytes: buf.length, sha256: sha256(buf) }
-    }
-
-    const rulesReceipts = [
-      await writeJson('rules/RetailMaps.json', { format: 'openarcanum-retail-maps', version: 1, profile: RETAIL_FULL_PROFILE, mapListSha256: mapList.sha256, maps: parsedMaps }),
-      await writeJson('rules/RetailJumpPoints.json', { format: 'openarcanum-retail-jump-points', version: 1, totalPoints: totalJumpPoints, maps: parsedJumpPoints }),
-      await writeJson('rules/RetailSpells.json', { format: 'openarcanum-retail-spells', version: 1, source: spells }),
-      await writeJson('rules/RetailSchematics.json', { format: 'openarcanum-retail-schematics', version: 1, count: schematics?.length ?? 0, schematics: schematics ?? [] }),
-      await writeJson('rules/RetailBackgrounds.json', { format: 'openarcanum-retail-backgrounds', version: 1, count: backgrounds.length, records: backgrounds }),
-      await writeJson('rules/RetailScriptCatalog.json', {
-        format: 'openarcanum-retail-script-catalog',
-        version: 1,
-        scripts: scripts.sort(),
-        dialogues: dialogues.sort(),
-      }),
-    ]
-
-    const catalogEntries = [...resources.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, sup]) => 'loose' in sup
-        ? { path: key, loose: sup.loose }
-        : {
-          path: key,
-          archive: sup.archive.source,
-          offset: sup.member.dataOffset,
-          bytes: sup.member.byteLength,
-          packedBytes: sup.member.packedByteLength,
-          storage: sup.member.storage,
+      for (const mapDef of mapList.maps) {
+        const mapKey = mapDef.name.toLowerCase()
+        const mapSectors = (sectorsByMap.get(mapKey) ?? []).sort()
+        totalSectors += mapSectors.length
+        const prpSupplier = resources.get(`maps/${mapKey}/map.prp`)
+        let properties: ReturnType<typeof parseOriginalMapProperties> | null = null
+        if (prpSupplier) {
+          try {
+            properties = parseOriginalMapProperties(await readSupplierBytes(game, prpSupplier), `maps/${mapKey}/map.prp`)
+            mapPropertiesByKey.set(mapKey, properties)
+          } catch {
+            properties = null
+          }
+        }
+        const jmpSupplier = resources.get(`maps/${mapKey}/map.jmp`)
+        if (jmpSupplier) {
+          try {
+            const jp = parseOriginalJumpPoints(await readSupplierBytes(game, jmpSupplier), `maps/${mapKey}/map.jmp`)
+            totalJumpPoints += jp.points.length
+            parsedJumpPoints.push({
+              mapId: mapDef.name,
+              runtimeMapId: mapDef.runtimeMapId,
+              points: jp.points,
+            })
+          } catch { /* retain valid maps */ }
+        }
+        parsedMaps.push({
+          registryKey: mapDef.registryKey,
+          runtimeMapId: mapDef.runtimeMapId,
+          name: mapDef.name,
+          type: mapDef.type,
+          start: mapDef.location,
+          worldMap: mapDef.worldMap,
+          area: mapDef.area,
+          sectorCount: mapSectors.length,
+          properties: properties ? { width: properties.width, height: properties.height, terrain: properties.terrain } : null,
         })
+      }
 
-    const catalogReceipt = await writeJson('retail-catalog.json', {
-      format: 'openarcanum-retail-catalog',
-      version: 1,
-      profile: RETAIL_FULL_PROFILE,
-      donorFree: true,
-      executable: { path: EXECUTABLE[0], sha256: EXECUTABLE[1] },
-      archives: archives.map(a => ({ path: a.source, bytes: a.stat.size, sha256: a.sha256 })),
-      counts: {
+      const spellSupplier = resources.get('rules/spelllist.mes')
+      const spells = spellSupplier ? parseOriginalSpellList(await readSupplierBytes(game, spellSupplier)) : null
+
+      const schematicSupplier = resources.get('rules/schematic.mes')
+      const schematics = schematicSupplier ? parseOriginalSchematics(await readSupplierBytes(game, schematicSupplier)) : null
+
+      const bgSupplier = resources.get('rules/backgrnd.mes')
+      const backgroundsMap = bgSupplier ? parseOriginalMes(await readSupplierBytes(game, bgSupplier)) : null
+      const backgrounds = backgroundsMap ? [...backgroundsMap.entries()].map(([id, text]) => ({ id, text })) : []
+
+      const descSupplier = resources.get('mes/description.mes') ?? resources.get('rules/description.mes')
+      const descriptionsMap = descSupplier ? parseOriginalMes(await readSupplierBytes(game, descSupplier)) : null
+      const descriptions: Record<string, string> = {}
+      if (descriptionsMap) {
+        for (const [id, text] of descriptionsMap.entries()) descriptions[String(id)] = text
+      }
+
+      coreWriter.addEntry({
+        path: 'rules/RetailMaps.json',
+        data: jsonBytes({ format: 'openarcanum-retail-maps', version: 1, profile: RETAIL_FULL_PROFILE, mapListSha256: mapList.sha256, maps: parsedMaps }),
+      })
+      coreWriter.addEntry({
+        path: 'rules/RetailJumpPoints.json',
+        data: jsonBytes({ format: 'openarcanum-retail-jump-points', version: 1, totalPoints: totalJumpPoints, maps: parsedJumpPoints }),
+      })
+      coreWriter.addEntry({
+        path: 'rules/RetailSpells.json',
+        data: jsonBytes({ format: 'openarcanum-retail-spells', version: 1, source: spells }),
+      })
+      coreWriter.addEntry({
+        path: 'rules/RetailSchematics.json',
+        data: jsonBytes({ format: 'openarcanum-retail-schematics', version: 1, count: schematics?.length ?? 0, schematics: schematics ?? [] }),
+      })
+      coreWriter.addEntry({
+        path: 'rules/RetailBackgrounds.json',
+        data: jsonBytes({ format: 'openarcanum-retail-backgrounds', version: 1, count: backgrounds.length, records: backgrounds }),
+      })
+      coreWriter.addEntry({
+        path: 'rules/Description.json',
+        data: jsonBytes(descriptions),
+      })
+      coreWriter.addEntry({
+        path: 'rules/ConversionReport.json',
+        data: jsonBytes({
+          format: 'openarcanum-conversion-report',
+          version: 1,
+          profile: RETAIL_FULL_PROFILE,
+          sourceArchives: archives.map(a => ({ path: a.source, bytes: a.stat.size, sha256: a.sha256 })),
+          counts: {
+            totalIndexedSourceEntries: resources.size,
+            prototypes: convertedPrototypeCount,
+            maps: parsedMaps.length,
+            sectors: totalSectors,
+            jumpPoints: totalJumpPoints,
+            scripts: scriptKeys.length,
+            dialogues: dialogueKeys.length,
+            spells: spells?.definitions.length ?? 0,
+            schematics: schematics?.length ?? 0,
+            backgrounds: backgrounds.length,
+            prototypeProjectionFallbacks: prototypeDiagnostics.length,
+          },
+          prototypeDiagnostics,
+        }),
+      })
+
+      archiveReceipts.push(await coreWriter.finalize())
+
+      // ======================================================================
+      // 2. Convert Dialogues (.dlg -> JSON) -> archives/arcanum-dialogue.oamod
+      // ======================================================================
+      let convertedDialogueCount = 0
+      if (dialogueKeys.length > 0) {
+        const dlgWriter = await OamodArchiveWriter.open(path.join(archivesOutDir, 'arcanum-dialogue.oamod'), {
+          defaultTextCompression: compression,
+        })
+        try {
+          const dialogueIndex: Record<string, unknown>[] = []
+          for (const dlgKey of dialogueKeys) {
+            const sup = resources.get(dlgKey)
+            if (!sup) continue
+            const bytes = await readSupplierBytes(game, sup)
+            const stem = path.posix.basename(dlgKey, '.dlg')
+            const outPath = `dialogue/${stem}.json`
+            try {
+              const parsed = parseOriginalDialogue(bytes, {
+                sourceEntry: dlgKey,
+                sourceProfile: RETAIL_FULL_PROFILE,
+              })
+              dlgWriter.addEntry({ path: outPath, data: jsonBytes(parsed) })
+              dialogueIndex.push({ id: parsed.id, path: outPath, sourceEntry: dlgKey, lineCount: parsed.records.length, strict: true })
+            } catch {
+              const indexed = indexDialogue(bytes, dlgKey)
+              dlgWriter.addEntry({ path: outPath, data: jsonBytes({ format: 'openarcanum-dialogue-indexed', version: 1, ...indexed }) })
+              dialogueIndex.push({ id: indexed.id, path: outPath, sourceEntry: dlgKey, lineCount: indexed.rows, strict: false })
+            }
+            convertedDialogueCount++
+          }
+          dlgWriter.addEntry({ path: 'dialogue/index.json', data: jsonBytes(dialogueIndex) })
+          archiveReceipts.push(await dlgWriter.finalize())
+        } catch (err) {
+          await dlgWriter.abort()
+          throw err
+        }
+      }
+
+      // ======================================================================
+      // 3. Convert Scripts (.scr -> TypeScript 7) -> archives/arcanum-scripts.oamod
+      // ======================================================================
+      let convertedScriptCount = 0
+      if (scriptKeys.length > 0) {
+        const scrWriter = await OamodArchiveWriter.open(path.join(archivesOutDir, 'arcanum-scripts.oamod'), {
+          defaultTextCompression: compression,
+        })
+        try {
+          const parsedScriptsById = new Map<number, OriginalScript>()
+          for (const scrKey of scriptKeys) {
+            const sup = resources.get(scrKey)
+            if (!sup) continue
+            try {
+              const parsed = parseScript(await readSupplierBytes(game, sup), scrKey)
+              parsedScriptsById.set(parsed.id, parsed)
+            } catch {
+              // Malformed unused retail stub script skipped cleanly
+            }
+          }
+          const uniqueScripts = [...parsedScriptsById.values()].sort((a, b) => a.id - b.id)
+          const flagSup = resources.get('mes/gameflag.mes') ?? resources.get('rules/gameflag.mes')
+          const varSup = resources.get('mes/gamevar.mes') ?? resources.get('rules/gamevar.mes')
+          const flagRecords = flagSup ? parseMes(await readSupplierBytes(game, flagSup)) : []
+          const varRecords = varSup ? parseMes(await readSupplierBytes(game, varSup)) : []
+          const symbolCatalog = createSharedSymbolCatalog(flagRecords, varRecords, uniqueScripts)
+
+          scrWriter.addEntry({
+            path: 'scripts/symbols/SharedSymbolCatalog.ts',
+            data: Buffer.from(emitSharedSymbols(symbolCatalog), 'utf8'),
+          })
+          scrWriter.addEntry({
+            path: 'scripts/symbol-catalog.json',
+            data: jsonBytes(symbolCatalog),
+          })
+
+          const usedScriptPaths = new Set<string>()
+          const scriptIndex: Record<string, unknown>[] = []
+          for (const script of uniqueScripts) {
+            const generated = emitScript(script, symbolCatalog)
+            let relTsPath = `scripts/src/${generated.filename}`
+            if (usedScriptPaths.has(relTsPath.toLowerCase())) {
+              relTsPath = `scripts/src/${script.id}-${generated.filename}`
+            }
+            usedScriptPaths.add(relTsPath.toLowerCase())
+            scrWriter.addEntry({
+              path: relTsPath,
+              data: Buffer.from(generated.text, 'utf8'),
+            })
+            scriptIndex.push({
+              id: `arcanum:${script.id}`,
+              originalId: script.id,
+              sourceEntry: script.sourceEntry,
+              sourceSha256: script.sha256,
+              editableSource: relTsPath,
+              entryLines: script.rows.map(r => r.line),
+              operations: generated.operations,
+            })
+            convertedScriptCount++
+          }
+          scrWriter.addEntry({ path: 'scripts/script-index.json', data: jsonBytes(scriptIndex) })
+          archiveReceipts.push(await scrWriter.finalize())
+        } catch (err) {
+          await scrWriter.abort()
+          throw err
+        }
+      }
+
+      // ======================================================================
+      // 4. Convert Selected Maps (.prp + .sec -> Map.json + Sector.json) -> archives/arcanum-maps.oamod
+      // ======================================================================
+      let convertedMapCount = 0
+      let convertedSectorCount = 0
+      const targetMaps = mapSelection === 'none'
+        ? []
+        : mapSelection === 'all'
+          ? mapList.maps
+          : mapSelection === 'entry'
+            ? mapList.maps.filter(m => m.name === startMap)
+            : mapList.maps.filter(m => mapSelection.some(sel => sel.toLowerCase() === m.name.toLowerCase()))
+
+      if (targetMaps.length > 0) {
+        const tileNamesSup = resources.get('art/tile/tilename.mes')
+        const facadeNamesSup = resources.get('art/facade/facadename.mes')
+        const tileNames = tileNamesSup ? parseOriginalTileNames(await readSupplierBytes(game, tileNamesSup)) : null
+        const facadeNames = facadeNamesSup ? parseOriginalFacadeNames(await readSupplierBytes(game, facadeNamesSup)) : null
+
+        const mapsWriter = await OamodArchiveWriter.open(path.join(archivesOutDir, 'arcanum-maps.oamod'), {
+          defaultTextCompression: compression,
+        })
+        try {
+          const convertedMapNames = new Set<string>()
+          for (const mapDef of targetMaps) {
+            if (convertedMapNames.has(mapDef.name.toLowerCase())) continue
+            const mapKey = mapDef.name.toLowerCase()
+            const mapSectorKeys = (sectorsByMap.get(mapKey) ?? []).sort()
+            const props = mapPropertiesByKey.get(mapKey)
+            if (!props || mapSectorKeys.length === 0) continue
+
+            const presentSectors = new Set<string>()
+            const walkableInStartSector = new Set<string>()
+            const blockedByObjectInStartSector = new Set<string>()
+            const desiredStart: readonly [number, number] = [mapDef.location[0], mapDef.location[1]]
+            const desiredSectorX = Math.floor(desiredStart[0] / 64)
+            const desiredSectorY = Math.floor(desiredStart[1] / 64)
+
+            for (const secKey of mapSectorKeys) {
+              const secSup = resources.get(secKey)
+              if (!secSup) continue
+              const secBytes = await readSupplierBytes(game, secSup)
+              const sector = parseOriginalSector(secBytes, secKey)
+              const runtimeX = sector.sector.y
+              const runtimeY = sector.sector.x
+              presentSectors.add(`${runtimeX},${runtimeY}`)
+              const isStartSector = runtimeX === desiredSectorX && runtimeY === desiredSectorY
+
+              const tiles = Array.from({ length: 64 }, (_, y) =>
+                Array.from({ length: 64 }, (_, x) => {
+                  const ordinal = y * 64 + x
+                  const rawId = sector.groundAids[ordinal]!
+                  const sectorBlocked = !!(sector.blockMask && (sector.blockMask[ordinal >>> 5]! & (1 << (ordinal & 31))))
+                  if (tileNames && facadeNames) {
+                    const cell = resolveOriginalGroundArt(rawId, {
+                      tileNames,
+                      facadeNames,
+                      sectorBlocked,
+                      source: { entry: sector.sourceEntry, offset: (sector.spans.ground?.offset ?? 0) + ordinal * 4, ordinal },
+                    })
+                    referencedArtSources.set(cell.resourcePath, originalDatPath(cell.sourceEntry))
+                    if (isStartSector && !cell.blocking.grounded) {
+                      walkableInStartSector.add(`${runtimeX * 64 + y},${runtimeY * 64 + x}`)
+                    }
+                    return {
+                      ...cell.visual,
+                      outdoor: cell.decoded.fields.outdoor === 1,
+                      blocked: cell.blocking.grounded,
+                      originalArtId: cell.rawId,
+                    }
+                  }
+                  if (isStartSector && !sectorBlocked) {
+                    walkableInStartSector.add(`${runtimeX * 64 + y},${runtimeY * 64 + x}`)
+                  }
+                  return {
+                    ...fallbackVisualForRawArtId(rawId),
+                    outdoor: true,
+                    blocked: sectorBlocked,
+                    originalArtId: rawId,
+                  }
+                }),
+              )
+
+              const roofs = await Promise.all(
+                Array.from({ length: 16 }, async (_, y) =>
+                  Promise.all(
+                    Array.from({ length: 16 }, async (_, x) => {
+                      const rawId = sector.roof.aids?.[y * 16 + x]
+                      if (rawId === undefined || rawId === 0xffffffff) return null
+                      const roofArt = await resolveArt(rawId, true)
+                      const frame = (rawId >>> 14) & 31
+                      const flipped = !!(rawId & 1)
+                      return {
+                        rawId,
+                        resource: roofArt.visual,
+                        fill: !!(rawId & 0x2000),
+                        fade: !!(rawId & 0x1000),
+                        piece: frame + (flipped ? 9 : 0),
+                      }
+                    }),
+                  ),
+                ),
+              )
+
+              const lights = []
+              for (const light of sector.lights) {
+                const art = await resolveArt(light.artId, true)
+                lights.push({
+                  resource: art.visual,
+                  rawId: light.artId,
+                  location: [light.location.y, light.location.x],
+                  offset: [light.offset.x, light.offset.y],
+                  flags: light.flags,
+                  rgb: [light.color.red, light.color.green, light.color.blue],
+                  color: `rgba(${light.color.red}, ${light.color.green}, ${light.color.blue}, 1)`,
+                  tintColor: light.tintColor,
+                  palette: light.palette,
+                })
+              }
+
+              mapsWriter.addEntry({
+                path: `${mapDef.name}/Sector/${runtimeX}/${runtimeY}/Sector.json`,
+                data: jsonBytes({ tiles, roofs, lights }),
+              })
+
+              // Project static sector objects against converted prototypes
+              for (const obj of sector.objects) {
+                const proto = prototypesById.get(obj.prototype)
+                if (!proto) continue
+                try {
+                  await prewarmRecordArt(proto, true)
+                  await prewarmRecordArt(obj, true)
+                  const projected = projectOriginalEntity(obj, proto, {
+                    mapName: mapDef.name,
+                    staticContext: { sector: sector.sector, ordinal: obj.ordinal },
+                    resolveArt: rawId => {
+                      const found = resolvedArtCache.get(rawId >>> 0)
+                      if (found && found.sourceEntry) referencedArtSources.set(found.resourcePath, found.sourceEntry)
+                      return found?.visual ?? fallbackVisualForRawArtId(rawId >>> 0)
+                    },
+                  })
+                  if (isStartSector) {
+                    const loc = projected.document.Base?.location
+                    const flags = Array.isArray(projected.document.Base?.flags) ? (projected.document.Base?.flags as string[]) : []
+                    if (Array.isArray(loc) && loc.length === 2 && !flags.includes('NoBlock') && !flags.includes('Off')) {
+                      blockedByObjectInStartSector.add(`${String(loc[0])},${String(loc[1])}`)
+                    }
+                  }
+                  mapsWriter.addEntry({
+                    path: projected.relativePath,
+                    data: jsonBytes(projected.document),
+                  })
+                } catch {
+                  // Unsupported experimental static subtype skipped without aborting sector
+                }
+              }
+
+              convertedSectorCount++
+            }
+
+            if (presentSectors.size > 0) {
+              // Find dense rectangle of converted sectors around start sector (bounded by MAX_LOADED_SECTORS = 4096)
+              let seedX = desiredSectorX
+              let seedY = desiredSectorY
+              if (!presentSectors.has(`${seedX},${seedY}`)) {
+                let bestDist = Number.POSITIVE_INFINITY
+                for (const coord of presentSectors) {
+                  const [cx, cy] = coord.split(',').map(Number) as [number, number]
+                  const d = Math.hypot(cx - desiredSectorX, cy - desiredSectorY)
+                  if (d < bestDist) {
+                    bestDist = d
+                    seedX = cx
+                    seedY = cy
+                  }
+                }
+              }
+              let rx0 = seedX
+              let rx1 = seedX
+              let ry0 = seedY
+              let ry1 = seedY
+              const hasRect = (x0: number, y0: number, x1: number, y1: number): boolean => {
+                if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4096) return false
+                for (let y = y0; y <= y1; y++) {
+                  for (let x = x0; x <= x1; x++) {
+                    if (!presentSectors.has(`${x},${y}`)) return false
+                  }
+                }
+                return true
+              }
+              let grew = true
+              while (grew) {
+                grew = false
+                if (rx0 > 0 && hasRect(rx0 - 1, ry0, rx1, ry1)) { rx0--; grew = true }
+                if (rx1 + 1 < props.height && hasRect(rx0, ry0, rx1 + 1, ry1)) { rx1++; grew = true }
+                if (ry0 > 0 && hasRect(rx0, ry0 - 1, rx1, ry1)) { ry0--; grew = true }
+                if (ry1 + 1 < props.width && hasRect(rx0, ry0, rx1, ry1 + 1)) { ry1++; grew = true }
+              }
+
+              // Ensure startLocation lands on an unblocked walkable tile inside the dense loadedSectorRegion
+              let finalStart: [number, number] = [
+                seedX === desiredSectorX ? desiredStart[0] : seedX * 64 + 32,
+                seedY === desiredSectorY ? desiredStart[1] : seedY * 64 + 32,
+              ]
+              if (seedX === desiredSectorX && seedY === desiredSectorY) {
+                const isClear = (tx: number, ty: number) =>
+                  walkableInStartSector.has(`${tx},${ty}`) && !blockedByObjectInStartSector.has(`${tx},${ty}`)
+                if (!isClear(finalStart[0], finalStart[1])) {
+                  let foundClear = false
+                  for (let r = 1; r <= 30 && !foundClear; r++) {
+                    for (let dy = -r; dy <= r && !foundClear; dy++) {
+                      for (let dx = -r; dx <= r && !foundClear; dx++) {
+                        const cx = finalStart[0] + dx
+                        const cy = finalStart[1] + dy
+                        if (Math.floor(cx / 64) === seedX && Math.floor(cy / 64) === seedY && isClear(cx, cy)) {
+                          finalStart = [cx, cy]
+                          foundClear = true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+
+              mapsWriter.addEntry({
+                path: `${mapDef.name}/Map.json`,
+                data: jsonBytes({
+                  width: props.height,
+                  height: props.width,
+                  startLocation: finalStart,
+                  loadedSectorRegion: {
+                    x: rx0,
+                    y: ry0,
+                    width: rx1 - rx0 + 1,
+                    height: ry1 - ry0 + 1,
+                  },
+                  nonSpatialEntities: [],
+                }),
+              })
+              convertedMapNames.add(mapDef.name.toLowerCase())
+              convertedMapCount++
+            }
+          }
+
+          if (mapsWriter.entryCount > 0) {
+            archiveReceipts.push(await mapsWriter.finalize())
+          } else {
+            await mapsWriter.abort()
+          }
+        } catch (err) {
+          await mapsWriter.abort()
+          throw err
+        }
+      }
+
+      // ======================================================================
+      // 5. Optional Referenced ART -> PNG8 Atlases -> archives/arcanum-gfx.oamod
+      // ======================================================================
+      if (includeArt && referencedArtSources.size > 0) {
+        const gfxWriter = await OamodArchiveWriter.open(path.join(archivesOutDir, 'arcanum-gfx.oamod'), {
+          defaultTextCompression: compression,
+        })
+        try {
+          for (const [resourcePath, sourceEntry] of [...referencedArtSources.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+            if (!sourceEntry) continue
+            const sup = resources.get(sourceEntry)
+            if (!sup) continue
+            try {
+              const artBytes = await readSupplierBytes(game, sup)
+              const atlas = buildArtAtlases(artBytes, sourceEntry, resourcePath, {
+                trailingData: 'preserve',
+                missingPalette: 'fallback-zero',
+              })
+              const prefix = `Gfx/2D/${resourcePath}`
+              gfxWriter.addEntry({ path: `${prefix}/Meta.json`, data: jsonBytes(atlas.meta) })
+              for (const sheet of atlas.sheets) {
+                const stem = `${prefix}/${sheet.paletteSlot}/${sheet.direction}`
+                gfxWriter.addEntry({ path: `${stem}/Stage.json`, data: jsonBytes(sheet.stage) })
+                gfxWriter.addEntry({ path: `${stem}/Sprite.png`, data: sheet.png, compression: 'store' })
+              }
+            } catch {
+              // Skip unsupported art edge case cleanly
+            }
+          }
+          if (gfxWriter.entryCount > 0) {
+            archiveReceipts.push(await gfxWriter.finalize())
+          } else {
+            await gfxWriter.abort()
+          }
+        } catch (err) {
+          await gfxWriter.abort()
+          throw err
+        }
+      }
+
+      // ======================================================================
+      // 6. Interface Sprites, Worldmap & Item Icons -> archives/arcanum-gui.oamod
+      // ======================================================================
+      if (includeGui) {
+        const guiReceipt = await writeGuiOamodArchive(game, archivesOutDir, resources, artMesMap, compression)
+        if (guiReceipt) archiveReceipts.push(guiReceipt)
+      }
+
+      const uniqueMapNames = [...new Set(mapList.maps.map(m => m.name))]
+      const manifest = parseModuleManifest({
+        format: 'openarcanum-module',
+        version: 1,
+        id: 'openarcanum:arcanum-1074',
+        name: 'Arcanum: Of Steamworks and Magick Obscura (1.0.7.4)',
+        semver: '1.0.7-oamod.1',
+        engineProtocol: [AUTHORITY_PROTOCOL_VERSION, AUTHORITY_PROTOCOL_VERSION],
+        contentProfile: RETAIL_FULL_PROFILE,
+        rulesProfile: 'source-native-unified-v1',
+        entryMapId: startMap,
+        maps: uniqueMapNames,
+        dependencies: [],
+        conflicts: [],
+        loadOrder: 0,
+        scriptManifest: convertedScriptCount > 0 ? 'scripts/script-index.json' : null,
+        assetsRoot: 'archives',
+        retailCatalog: null,
+      })
+      await writeFile(path.join(output, 'module.json'), jsonBytes(manifest), { mode: 0o600 })
+      const manifestHash = computeModuleManifestHash([manifest])
+
+      return {
+        profile: RETAIL_FULL_PROFILE,
         totalResources: resources.size,
-        maps: parsedMaps.length,
-        sectors: totalSectors,
-        jumpPoints: totalJumpPoints,
-        prototypes: prototypes.length,
-        scripts: scripts.length,
-        dialogues: dialogues.length,
-        sounds: soundFiles.length,
-        art: artFiles.length,
-        worldmap: worldmapFiles.length,
-        townmaps: townmapFiles.length,
-        spells: spells?.definitions.length ?? 0,
-        schematics: schematics?.length ?? 0,
-        backgrounds: backgrounds.length,
-      },
-      rules: rulesReceipts,
-      entries: catalogEntries,
-    })
-
-    const startMap = mapList.maps.find(m => m.type === 'START_MAP')?.name ?? mapList.maps[0]!.name
-    const uniqueMapNames = [...new Set(mapList.maps.map(m => m.name))]
-    const manifest = parseModuleManifest({
-      format: 'openarcanum-module',
-      version: 1,
-      id: 'openarcanum:arcanum-1074',
-      name: 'Arcanum: Of Steamworks and Magick Obscura (1.0.7.4)',
-      semver: '1.0.7-retail.1',
-      engineProtocol: [AUTHORITY_PROTOCOL_VERSION, AUTHORITY_PROTOCOL_VERSION],
-      contentProfile: RETAIL_FULL_PROFILE,
-      rulesProfile: 'source-native-unified-v1',
-      entryMapId: startMap,
-      maps: uniqueMapNames,
-      dependencies: [],
-      conflicts: [],
-      loadOrder: 0,
-      scriptManifest: null,
-      assetsRoot: null,
-      retailCatalog: catalogReceipt.path,
-    })
-    await writeJson('module.json', manifest)
-    const manifestHash = computeModuleManifestHash([manifest])
-
-    return {
-      profile: RETAIL_FULL_PROFILE,
-      totalResources: resources.size,
-      mapCount: parsedMaps.length,
-      sectorCount: totalSectors,
-      jumpPointCount: totalJumpPoints,
-      scriptCount: scripts.length,
-      dialogueCount: dialogues.length,
-      spellCount: spells?.definitions.length ?? 0,
-      schematicCount: schematics?.length ?? 0,
-      backgroundCount: backgrounds.length,
-      manifestHash,
+        mapCount: parsedMaps.length,
+        convertedMapCount,
+        sectorCount: totalSectors,
+        convertedSectorCount,
+        prototypeCount: convertedPrototypeCount,
+        jumpPointCount: totalJumpPoints,
+        scriptCount: convertedScriptCount,
+        dialogueCount: convertedDialogueCount,
+        spellCount: spells?.definitions.length ?? 0,
+        schematicCount: schematics?.length ?? 0,
+        backgroundCount: backgrounds.length,
+        archives: archiveReceipts.map(r => ({
+          name: path.basename(r.archivePath),
+          entryCount: r.entryCount,
+          byteLength: r.byteLength,
+          sha256: r.sha256,
+        })),
+        manifestHash,
+      }
+    } catch (err) {
+      await coreWriter.abort()
+      throw err
     }
   } finally {
     for (const archive of archives) await archive.handle.close().catch(() => {})
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+export async function importRetailGuiOnly(
+  gameDir: string,
+  outDir: string,
+  options?: { readonly compression?: OamodTextCompression; readonly verifyRetailHashes?: boolean },
+): Promise<{ readonly archive: { readonly name: string; readonly entryCount: number; readonly byteLength: number; readonly sha256: string } }> {
+  const verifyHashes = options?.verifyRetailHashes ?? true
+  const compression: OamodTextCompression = options?.compression ?? 'zstd'
+  const game = await realpath(gameDir)
+  await mkdir(path.join(path.resolve(outDir), 'archives'), { recursive: true, mode: 0o700 })
+  const archivesOutDir = path.join(await realpath(path.resolve(outDir)), 'archives')
+  if (verifyHashes) {
+    const exe = await openInput(game, EXECUTABLE[0])
+    try { await verifyFileHash(exe, EXECUTABLE[0], EXECUTABLE[1]) } finally { await exe.close() }
+  }
+  const archives: Archive[] = []
+  const resources = new Map<string, Supplier>()
+  try {
+    for (const [source, expected] of BASE_ARCHIVES) {
+      await indexArchive(game, source, verifyHashes ? expected : null, verifyHashes, archives, resources)
+    }
+    await indexLoose(game, 'data', resources)
+    for (const [source, expected] of MODULE_ARCHIVES) {
+      await indexArchive(game, source, verifyHashes ? expected : null, verifyHashes, archives, resources)
+    }
+    await indexLoose(game, 'modules/Arcanum', resources)
+    const receipt = await writeGuiOamodArchive(game, archivesOutDir, resources, new Map(), compression)
+    if (!receipt) throw new Error('No interface art entries found in retail installation')
+    return {
+      archive: {
+        name: path.basename(receipt.archivePath),
+        entryCount: receipt.entryCount,
+        byteLength: receipt.byteLength,
+        sha256: receipt.sha256,
+      },
+    }
+  } finally {
+    for (const archive of archives) await archive.handle.close().catch(() => {})
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({
     options: {
       game: { type: 'string' },
       out: { type: 'string' },
+      maps: { type: 'string', default: 'entry' },
+      'include-art': { type: 'boolean', default: false },
+      'no-gui': { type: 'boolean', default: false },
+      'gui-only': { type: 'boolean', default: false },
+      compression: { type: 'string', default: 'zstd' },
       help: { type: 'boolean' },
     },
   })
   if (values.help || !values.game || !values.out) {
-    console.info('Usage: node scripts/import-retail-world.mts --game <Arcanum 1.0.7.4 dir> --out <new output dir>')
+    console.info(
+      'Usage: npm run import:retail -- --game <Arcanum 1.0.7.4 dir> --out <output module dir> [--maps entry|all|none|<csv>] [--include-art] [--gui-only] [--no-gui] [--compression zstd|deflate]',
+    )
     process.exit(values.help ? 0 : 1)
   }
-  importFullRetailWorld(values.game, values.out)
-    .then(summary => console.info(JSON.stringify(summary, null, 2)))
-    .catch(error => {
-      console.error(`Retail import failed: ${error instanceof Error ? error.message : String(error)}`)
-      process.exitCode = 1
+  const comp = values.compression === 'deflate' ? 'deflate' : 'zstd'
+  if (values['gui-only']) {
+    importRetailGuiOnly(values.game, values.out, { compression: comp })
+      .then(summary => console.info(JSON.stringify(summary, null, 2)))
+      .catch(error => {
+        console.error(`Retail GUI .oamod conversion failed: ${error instanceof Error ? error.message : String(error)}`)
+        process.exitCode = 1
+      })
+  } else {
+    const rawMaps = values.maps ?? 'entry'
+    const mapsOpt: ImportRetailOptions['maps'] =
+      rawMaps === 'entry' || rawMaps === 'all' || rawMaps === 'none'
+        ? rawMaps
+        : rawMaps.split(',').map(s => s.trim()).filter(Boolean)
+
+    importFullRetailWorld(values.game, values.out, {
+      maps: mapsOpt,
+      includeArt: Boolean(values['include-art']),
+      includeGui: !values['no-gui'],
+      compression: comp,
     })
+      .then(summary => console.info(JSON.stringify(summary, null, 2)))
+      .catch(error => {
+        console.error(`Retail .oamod conversion failed: ${error instanceof Error ? error.message : String(error)}`)
+        process.exitCode = 1
+      })
+  }
 }

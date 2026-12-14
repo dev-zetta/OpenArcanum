@@ -65,3 +65,42 @@ export function resolveProtocolFile(root: string, rawUrl: string, { scheme, host
   return candidate
 }
 
+export function resolveProtocolVirtualPath(rawUrl: string, { scheme, host }: ProtocolFileOptions = {}): string | null {
+  const url = new URL(rawUrl)
+  if (url.protocol !== `${scheme}:` || url.username || url.password || url.port) {
+    throw new Error('Invalid local protocol URL')
+  }
+  if (host && url.hostname !== host) throw new Error('Unknown application host')
+  const pathname = decodeURIComponent(url.pathname)
+  const hostname = host ? '' : decodeURIComponent(url.hostname)
+  if (pathname.includes('\\') || hostname.includes('\\') || pathname.includes('\0') || hostname.includes('\0')) {
+    throw new Error('Invalid local protocol path')
+  }
+  const segments = `${hostname}/${pathname}`.split('/').filter(Boolean)
+  if (segments.length === 0 || segments.some(segment => segment === '.' || segment === '..')) return null
+  return segments.join('/')
+}
+
+export function protocolMimeType(virtualPath: string): string {
+  const ext = path.posix.extname(virtualPath).toLowerCase()
+  switch (ext) {
+    case '.png': return 'image/png'
+    case '.gif': return 'image/gif'
+    case '.jpg':
+    case '.jpeg': return 'image/jpeg'
+    case '.bmp': return 'image/bmp'
+    case '.webp': return 'image/webp'
+    case '.svg': return 'image/svg+xml'
+    case '.json': return 'application/json; charset=utf-8'
+    case '.css': return 'text/css; charset=utf-8'
+    case '.wav': return 'audio/wav'
+    case '.mp3': return 'audio/mpeg'
+    case '.ogg': return 'audio/ogg'
+    case '.txt':
+    case '.mes':
+    case '.ts': return 'text/plain; charset=utf-8'
+    default: return 'application/octet-stream'
+  }
+}
+
+

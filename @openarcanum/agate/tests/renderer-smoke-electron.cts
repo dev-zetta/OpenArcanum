@@ -9,6 +9,9 @@ let finished = false
 let window
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'agate-renderer-smoke-'))
 app.setPath('userData', userData)
+process.once('exit', () => {
+  try { fs.rmSync(userData, { recursive: true, force: true }) } catch {}
+})
 if (softwareRendering) {
   // Force the CPU-backed SwANGLE driver for this owned synthetic fixture only.
   // https://chromium.googlesource.com/chromium/src/+/main/docs/gpu/swiftshader.md

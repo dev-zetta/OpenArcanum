@@ -2,9 +2,8 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { constants, createReadStream } from 'node:fs'
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
@@ -34,7 +33,9 @@ if (values.help || !values.out) {
 const project = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as { version: string }
 const outDir = path.resolve(values.out)
 await mkdir(outDir, { recursive: true })
-const work = await mkdtemp(path.join(tmpdir(), 'openarcanum-dedicated-pkg-'))
+const scratchBase = path.join(root, 'local-tmp')
+await mkdir(scratchBase, { recursive: true })
+const work = await mkdtemp(path.join(scratchBase, 'openarcanum-dedicated-pkg-'))
 
 try {
   const bundleName = `openarcanum-server-${project.version}-rc.1-${process.platform}-${process.arch}`
@@ -44,10 +45,6 @@ try {
   for (const rel of [
     '@openarcanum/agate/dist/authority.cjs',
     '@openarcanum/agate/package.json',
-    '@openarcanum/original-formats/package.json',
-    '@openarcanum/original-formats/dist',
-    '@openarcanum/asset-converter/package.json',
-    '@openarcanum/asset-converter/dist',
     'examples/inventory-workshop/module.json',
     'examples/inventory-workshop/data',
     'LICENSE',
@@ -55,7 +52,7 @@ try {
   ]) {
     const dest = path.join(stage, rel)
     await mkdir(path.dirname(dest), { recursive: true })
-    await cp(path.join(root, rel), dest, { recursive: true, dereference: true })
+    await cp(path.join(root, rel), dest, { recursive: true, dereference: true, mode: constants.COPYFILE_FICLONE })
   }
 
   const launcher = path.join(stage, 'openarcanum-server.sh')

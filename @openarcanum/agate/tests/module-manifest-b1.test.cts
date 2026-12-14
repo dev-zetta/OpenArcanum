@@ -2,11 +2,11 @@
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { before, test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
-const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
 
 const root = path.resolve(__dirname, '../../..')
+const scratchRoot = path.join(root, 'local-tmp')
 const source = path.join(root, '@openarcanum/agate/src')
 const workshopData = path.join(root, 'examples/inventory-workshop/data')
 const { MAP_ID } = require('../../../examples/inventory-workshop/generate.cts')
@@ -120,7 +120,8 @@ test('ModuleManifest resolves topological load order deterministically, checks s
 })
 
 test('AuthorityServer automatically loads, validates, and hashes module.json from dataPath', { timeout: 15000 }, async t => {
-  const dataPath = await fs.mkdtemp(path.join(os.tmpdir(), 'agate-b1-module-'))
+  await fs.mkdir(scratchRoot, { recursive: true })
+  const dataPath = await fs.mkdtemp(path.join(scratchRoot, 'agate-b1-module-'))
   await fs.cp(workshopData, dataPath, { recursive: true })
   t.after(() => fs.rm(dataPath, { recursive: true, force: true }))
 

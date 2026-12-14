@@ -16,6 +16,7 @@ export interface DataStatus {
   moduleId?: string
   ownedModule?: boolean
   alphaWorld?: true
+  oamodModule?: true
 }
 
 export interface DataFileSystem {
@@ -39,6 +40,37 @@ export function evaluateDataStatus(configuration: DataStatusConfig, fs: DataFile
   if (moduleId === 'potion-expedition') return getPotionExpeditionStatus(configuration, fs, path)
   if (ownedModule) return getWorkshopStatus(configuration, fs, path)
   if (fs.existsSync(path.join(dataPath, 'alpha-world-manifest.json'))) return getAlphaWorldStatus(configuration, dataPath, fs, path)
+  const oamodModuleFile = path.join(dataPath, 'module.json')
+  if (fs.existsSync(oamodModuleFile)) {
+    try {
+      const parsed: unknown = JSON.parse(fs.readFileSync(oamodModuleFile, 'utf8'))
+      if (isRecord(parsed) && parsed.format === 'openarcanum-module' && parsed.version === 1 && typeof parsed.entryMapId === 'string') {
+        const archivePath = path.join(dataPath, 'archives')
+        const oamods = fs.existsSync(archivePath) && fs.statSync(archivePath).isDirectory()
+          ? fs.readdirSync(archivePath).filter(n => n.toLowerCase().endsWith('.oamod'))
+          : []
+        const mapId = configuration.developmentMap || parsed.entryMapId
+        if (oamods.length === 0) {
+          return {
+            ready: false,
+            dataPath,
+            mapId,
+            message: 'Module manifest found, but archives/*.oamod is empty.',
+          }
+        }
+        return {
+          ready: true,
+          dataPath,
+          mapId,
+          ownedModule: parsed.contentProfile === 'owned',
+          oamodModule: true,
+          message: `${typeof parsed.name === 'string' ? parsed.name : 'Converted .oamod module'} (${oamods.length} .oamod archive${oamods.length === 1 ? '' : 's'}) is ready to start.`,
+        }
+      }
+    } catch {
+      // Fall through to legacy loose/zip evaluation if module.json is not an openarcanum-module manifest
+    }
+  }
   const scriptsPath = configuration.scriptsPath || path.join(dataPath, 'scripts')
   const mapId = configuration.developmentMap || 'Bates Mansion Lev 2'
   const required = ['gui/gui-images.css', 'gui/gui-images.json', '16086.json']
@@ -46,12 +78,18 @@ export function evaluateDataStatus(configuration: DataStatusConfig, fs: DataFile
   if (!fs.existsSync(path.join(scriptsPath, 'client/gui'))) missing.push(`${scriptsPath}/client/gui`)
   const archivePath = path.join(dataPath, 'archives')
   const archives = fs.existsSync(archivePath) && fs.statSync(archivePath).isDirectory()
-    ? fs.readdirSync(archivePath).filter(name => name.toLowerCase().endsWith('.zip')) : []
+    ? fs.readdirSync(archivePath).filter(name => {
+      const lower = name.toLowerCase()
+      return lower.endsWith('.zip') || lower.endsWith('.oamod')
+    }) : []
   const archiveNames = new Set(archives.map(name => name.toLowerCase()))
-  for (const name of ['Prototypes.zip', 'Gfx.zip', 'Gfx-tiles.zip']) {
-    if (!archiveNames.has(name.toLowerCase())) missing.push(`archives/${name}`)
+  const hasOamodBase = archives.some(name => name.toLowerCase().endsWith('.oamod'))
+  if (!hasOamodBase) {
+    for (const name of ['Prototypes.zip', 'Gfx.zip', 'Gfx-tiles.zip']) {
+      if (!archiveNames.has(name.toLowerCase())) missing.push(`archives/${name}`)
+    }
+    if (!archiveNames.has(`${mapId}.zip`.toLowerCase())) missing.push(...missingLooseMapFiles(dataPath, mapId, fs, path))
   }
-  if (!archiveNames.has(`${mapId}.zip`.toLowerCase())) missing.push(...missingLooseMapFiles(dataPath, mapId, fs, path))
   return {
     ready: missing.length === 0,
     dataPath,

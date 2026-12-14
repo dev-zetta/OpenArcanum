@@ -90,6 +90,14 @@ export default class GeneralNpcAiAndTravelCoordinator {
     return [...this.#npcs.values()].filter(n => n.mapId === mapId)
   }
 
+  listAllNpcs(): readonly GeneralNpcRecord[] {
+    return [...this.#npcs.values()]
+  }
+
+  clearNpcs(): void {
+    this.#npcs.clear()
+  }
+
   /**
    * Executes one recurring Heartbeat / event10 tick for every living NPC across
    * all maps: enforces day/night standpoints, shopkeeper hours, hostile aggro,

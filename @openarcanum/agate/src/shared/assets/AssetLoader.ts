@@ -5,6 +5,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import mime from 'mime-types'
 import StreamZip from 'node-stream-zip'
+import { OamodArchiveReader } from '../modules/OamodArchive'
+import {
+  RuntimeFlatBufferCache,
+  type AtlasStageFlatBufferView,
+  type KeyValueBankFlatBufferView,
+  type SectorFlatBufferView,
+} from '../cache/RuntimeFlatBufferCache'
 import { authorityProfile, rendererProfile } from '../profiler/runtime'
 export interface AssetDescriptor {
   key: string
@@ -49,7 +56,9 @@ export default class AssetLoader {
   declare preloadAssets: QueueItem[]
   declare useBlobs: boolean
   declare archives: StreamZip[]
+  declare oamodArchives: OamodArchiveReader[]
   declare archiveEntries: ArchiveDirectory
+  declare fbCache: RuntimeFlatBufferCache | null
   declare queueRunning: boolean
 
 
@@ -61,6 +70,8 @@ export default class AssetLoader {
 
     this.useBlobs = false
     this.archives = []
+    this.oamodArchives = []
+    this.fbCache = null
     this.queueRunning = false
     constructedAssetLoaders.add(this)
   }
@@ -241,9 +252,20 @@ export default class AssetLoader {
       return
     }
     if (this.archiveEntries) return
-    let path = AGate.getAppPath(`archives/`)
+    let archivesDir = AGate.getAppPath(`archives/`)
+    const appRoot = path.resolve(AGate.getAppPath(''))
+    this.fbCache = new RuntimeFlatBufferCache({ cacheDirectory: path.join(appRoot, '.fbcache') })
 
-    let files = await this.findFiles(path, `.zip`) as string[]
+    let oamodFiles = await this.findFiles(archivesDir, `.oamod`) as string[]
+    for (const oamodFile of oamodFiles) {
+      try {
+        this.oamodArchives.push(OamodArchiveReader.openSync(oamodFile))
+      } catch {
+        // Fallback to StreamZip below if the file is a plain ZIP without fast-seek trailer
+      }
+    }
+
+    let files = await this.findFiles(archivesDir, `.zip`) as string[]
 
     this.archiveEntries = new Map()
 
@@ -384,6 +406,19 @@ export default class AssetLoader {
     // children still live in a ZIP. Resolve those paths back into the same
     // virtual namespace, without admitting paths outside this app's assets.
     const appRoot = path.resolve(AGate.getAppPath(''))
+    for (const candidate of Array.isArray(src) ? src : [src]) {
+      const relative = path.isAbsolute(candidate) ? path.relative(appRoot, candidate) : candidate
+      if (path.isAbsolute(relative) || relative === '..' || relative.startsWith(`..${path.sep}`)) continue
+      const virtualPath = relative.replaceAll('\\', '/')
+      for (let i = this.oamodArchives.length - 1; i >= 0; i--) {
+        const oamod = this.oamodArchives[i]!
+        const rec = oamod.getRecord(virtualPath)
+        if (rec) {
+          const buf = oamod.readRecordBytesSync(rec.index)
+          return encoding ? buf.toString(encoding) : buf
+        }
+      }
+    }
     let result: ReturnType<AssetLoader['findInArchives']> = null
     for (const candidate of Array.isArray(src) ? src : [src]) {
       const relative = path.isAbsolute(candidate) ? path.relative(appRoot, candidate) : candidate
@@ -531,6 +566,33 @@ export default class AssetLoader {
       lle(filePath, err)
       return null
     } finally { profiler.endElapsed(load, 'assets', 'Load JSON asset') }
+  }
+
+  /** Compiles/reads a Sector.json into the runtime FlatBuffers binary cache for O(1) tile walkability & struct seeks. */
+  async loadSectorFlatBuffer(sectorJsonPath: string): Promise<SectorFlatBufferView | null> {
+    if (!this.fbCache || getDesktopAssetBridge()) return null
+    const raw = await this.loadFile(sectorJsonPath)
+    if (!raw) return null
+    const buf = typeof raw === 'string' ? Buffer.from(raw, 'utf8') : raw
+    return this.fbCache.loadSector(buf)
+  }
+
+  /** Compiles/reads a Stage.json into the runtime FlatBuffers binary cache for O(1) frame rect/hotspot seeks. */
+  async loadAtlasStageFlatBuffer(stageJsonPath: string): Promise<AtlasStageFlatBufferView | null> {
+    if (!this.fbCache || getDesktopAssetBridge()) return null
+    const raw = await this.loadFile(stageJsonPath)
+    if (!raw) return null
+    const buf = typeof raw === 'string' ? Buffer.from(raw, 'utf8') : raw
+    return this.fbCache.loadAtlasStage(buf)
+  }
+
+  /** Compiles/reads a sorted key-value bank (Prototypes/Rules/Entities) into a FlatBuffer for O(log N) binary search. */
+  async loadKeyValueBankFlatBuffer(bankJsonPath: string): Promise<KeyValueBankFlatBufferView | null> {
+    if (!this.fbCache || getDesktopAssetBridge()) return null
+    const raw = await this.loadFile(bankJsonPath)
+    if (!raw) return null
+    const buf = typeof raw === 'string' ? Buffer.from(raw, 'utf8') : raw
+    return this.fbCache.loadKeyValueBank(buf)
   }
 
   /**
@@ -681,6 +743,14 @@ export default class AssetLoader {
       for (const [name, entry] of archiveRoot) if ((entry instanceof Map) === directories && matches(name)) {
         const logical = `${virtual}/${name}`
         output.set(name, logical)
+      }
+    }
+    for (const oamod of this.oamodArchives) {
+      const listed = oamod.listDirectory(virtual)
+      const items = directories ? listed.dirs : listed.files
+      for (const item of items) {
+        const base = item.slice(item.lastIndexOf('/') + 1)
+        if (matches(base)) output.set(base, item)
       }
     }
     let disk: fs.Dirent[]

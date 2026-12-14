@@ -109,3 +109,34 @@
 - Preserve required operating-system IPC paths such as `/tmp/.X11-unix`;
   they are not scratch data to relocate.
 - Do not delete or move unrelated `/tmp` contents or active process files.
+
+# Original-Game Parity Validation (Ghidra + Wine Oracle)
+
+- Whenever implementing, auditing, or claiming completeness for Arcanum UI
+  windows, widgets, coordinates, states, menus, or gameplay mechanics, always
+  validate against the locally installed original game using **both**:
+  1. **Ghidra 12.1.4** (`scripts/oracle/ghidra.sh --headless`) against the
+     pre-analyzed project at
+     `local-data/reference/oracle/ghidra-projects/Arcanum-a07f9ac1bb5a.gpr`
+     (pass `-noanalysis` for fast queries/decompilation).
+  2. **Wine 11.0 Oracle** (`scripts/oracle/oracle.py`) running the fingerprinted
+     working copy of `Arcanum.exe` in an isolated 800×600 Xvfb desktop, using
+     `--backend win32` for native cursor/key input and `capture` / `compare`
+     for side-by-side visual verification.
+- Never claim UI or mechanics completeness from OpenArcanum screenshots or
+  converted `.oamod` sprites alone. Record executable SHA-256, Ghidra function
+  addresses/XREFs, and Wine capture filenames/hashes as evidence in
+  `local-data/research/<date>-<topic>/`.
+- If Ghidra or Wine are ever missing on a host, install them locally inside
+  ignored `local-data/tools/` (never system-wide) via:
+  - `python3 scripts/oracle/install-ghidra.py`
+  - `bash scripts/oracle/install-wine.sh`
+  - `python3 scripts/oracle/oracle.py init --source ../Arcanum`
+- Never commit decompiled retail C, Ghidra project databases, Wine saves, or
+  captured retail screenshots; keep all private evidence under ignored
+  `local-data/reference/` and `local-data/research/`.
+- Always run `python3 scripts/oracle/oracle.py stop` and
+  `python3 scripts/oracle/oracle.py verify-source` after a Wine oracle session.
+- See `docs/ORACLE.md`, the workspace skill
+  `../.agents/skills/arcanum-oracle-audit/SKILL.md`, and the local stdio MCP
+  server `scripts/oracle/oracle-mcp-server.mts`.

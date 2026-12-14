@@ -3,8 +3,8 @@
 The desktop source entry point is `ember-electron/main.cts`; TypeScript 7 emits
 `dist-electron/main.cjs`. It uses Electron directly;
 the former Ember Electron, Electron Compile, and Forge 5 launch chain is removed.
-The root dependency is Electron 44.7.0, the stable release verified on 2026-10-11
-against [Electron's release listing](https://releases.electronjs.org/release/v44.7.0).
+The root dependency is Electron 45.7.0, the stable release verified on 2026-12-14
+against [Electron's release listing](https://releases.electronjs.org/release/v45.7.0).
 
 Run from the repository root:
 

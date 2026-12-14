@@ -7,15 +7,14 @@
  * Protocol v51 Socket.IO, plus optional live retail .dat streaming verification.
  */
 import assert from 'node:assert/strict'
+import { constants as fsConstants } from 'node:fs'
 import fs from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { parseArgs } from 'node:util'
 import { io } from 'socket.io-client'
 import { AUTHORITY_PROTOCOL_VERSION as PROTOCOL } from '../@openarcanum/agate/src/shared/AuthorityProtocol.ts'
-import { RetailDatVirtualFs } from '@openarcanum/original-formats/maps/RetailDatVirtualFs'
-import { RetailWorldMaterializer } from '../@openarcanum/asset-converter/dist/RetailWorldMaterializer.cjs'
+import { importFullRetailWorld } from './import-retail-world.mts'
 
 const root = path.dirname(import.meta.dirname)
 const require = createRequire(import.meta.url)
@@ -46,7 +45,10 @@ const { build } = await import('esbuild')
 const built = await build({
   absWorkingDir: root,
   stdin: {
-    contents: `export { createAuthorityServer } from './@openarcanum/agate/src/server/authority/AuthorityServer.ts';`,
+    contents: `
+      export { createAuthorityServer } from './@openarcanum/agate/src/server/authority/AuthorityServer.ts';
+      export { MainAssetHost } from './@openarcanum/agate/src/shared/host/MainAssetHost.ts';
+    `,
     resolveDir: root,
     sourcefile: 'verify-beta2-campaign-entry.ts',
   },
@@ -63,12 +65,14 @@ const mod = new ModuleCtor(path.join(root, 'local-tmp/verify-beta2-campaign.cjs'
 mod.filename = path.join(root, 'local-tmp/verify-beta2-campaign.cjs')
 mod.paths = ModuleCtor._nodeModulePaths(root)
 mod._compile(built.outputFiles[0]!.text, mod.filename)
-const { createAuthorityServer } = mod.exports
+const { createAuthorityServer, MainAssetHost } = mod.exports
 
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'openarcanum-beta2-campaign-'))
+const scratchRoot = path.join(root, 'local-tmp')
+await fs.mkdir(scratchRoot, { recursive: true })
+const dir = await fs.mkdtemp(path.join(scratchRoot, 'openarcanum-beta2-campaign-'))
 const dataPath = path.join(dir, 'data')
 const savesDir = path.join(dir, 'saves')
-await fs.cp(workshopData, dataPath, { recursive: true })
+await fs.cp(workshopData, dataPath, { recursive: true, mode: fsConstants.COPYFILE_FICLONE })
 
 const server = createAuthorityServer({
   dataPath,
@@ -160,46 +164,43 @@ try {
   assert.equal(finalSnap.result.snapshot.epilogue.endingId, 'kerghan-defeated-coop')
   assert.equal(finalSnap.result.snapshot.epilogue.slides.length, 4)
 
-  // Optional live retail streaming mount verification across key campaign maps
-  let retailVerification: Record<string, unknown> | null = null
+  // Optional offline retail -> .oamod conversion & FlatBuffers cache verification
+  let oamodVerification: Record<string, unknown> | null = null
   if (values.source) {
-    const vfs = await RetailDatVirtualFs.open(values.source)
+    const oamodOut = path.join(dir, 'converted-module')
+    const converted = await importFullRetailWorld(values.source, oamodOut, {
+      maps: ['Arcanum1-024-fixed', 'Void'],
+      includeArt: false,
+    })
+    const host = new MainAssetHost(oamodOut)
     try {
-      const mat = new RetailWorldMaterializer(vfs)
-      const maps = await mat.listMaps()
-      const keyMaps = ['Arcanum1-024-fixed', 'Void', 'Vendigroth Underground', 'Isle of Despair']
-      const parsedMaps: { map: string; sectorsAvailable: number; sampledObjects: number }[] = []
-      for (const name of keyMaps) {
-        const match = maps.find(m => m.name.toLowerCase().includes(name.toLowerCase()))
-        if (match && match.sectorFiles.length > 0) {
-          const samples = await mat.summarizeMapSectors(match.name, 2)
-          parsedMaps.push({
-            map: match.name,
-            sectorsAvailable: match.sectorFiles.length,
-            sampledObjects: samples.reduce((s, x) => s + x.objects, 0),
-          })
-        }
-      }
-      retailVerification = {
-        indexedResources: vfs.entryCount,
-        mapsIndexed: maps.length,
-        totalSectors: maps.reduce((s, m) => s + m.sectorFiles.length, 0),
-        keyCampaignMapsStreamed: parsedMaps,
+      await host.initialize()
+      const bankView = await host.loadCachedKeyValueBankFlatBuffer('Prototypes/Bank.json')
+      assert.ok(bankView && bankView.count > 1000, 'Expected Prototypes/Bank.json FlatBuffer index from arcanum-core.oamod')
+      const sectorFiles = await host.searchAssets('Arcanum1-024-fixed/Sector/', { extension: '.json', limit: 8 })
+      assert.ok(sectorFiles.length > 0, 'Expected converted Sector.json entries inside arcanum-maps.oamod')
+      const sectorFb = await host.loadCachedSectorFlatBuffer(sectorFiles[0]!)
+      assert.ok(sectorFb && sectorFb.tileCount === 4096, 'Expected 4096-tile SectorFlatBufferView')
+      oamodVerification = {
+        manifestHash: converted.manifestHash,
+        archives: converted.archives,
+        prototypesIndexedInFlatBuffer: bankView.count,
+        sampleSectorVerified: sectorFiles[0],
       }
     } finally {
-      await vfs.close()
+      host.dispose()
     }
   }
 
   const receipt = {
     format: 'openarcanum-beta2-campaign-verification',
-    version: 1,
+    version: 2,
     protocolVersion: PROTOCOL,
     coopPlayers: 2,
     stagesCompleted: visitedStages,
     epilogueSlidesVerified: 4,
     checkpointReloadVerified: true,
-    retailStreamingVerification: retailVerification,
+    oamodConversionVerification: oamodVerification,
     rssMiB: Number((process.memoryUsage().rss / (1024 * 1024)).toFixed(1)),
   }
   if (values.out) {

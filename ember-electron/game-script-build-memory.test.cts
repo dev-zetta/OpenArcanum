@@ -45,4 +45,27 @@ test('script compilation validates a module collection within a bounded heap and
     assert.equal(hash(await fs.readFile(path.join(output, entry.source))), entry.sourceSha256)
     assert.equal(hash(await fs.readFile(path.join(output, entry.compiled))), entry.sha256)
   }
+
+  const firstEntry = manifest.scripts.find(row => row.id === 'owned:memory0')!
+  const firstCompiledPath = path.join(output, firstEntry.compiled)
+  const firstSourcePath = path.join(output, firstEntry.source)
+  const manifestPath = path.join(output, 'manifest.json')
+  const beforeStats = await Promise.all([fs.stat(firstCompiledPath), fs.stat(firstSourcePath), fs.stat(manifestPath)])
+  await new Promise(resolve => setTimeout(resolve, 25))
+  await run(process.execPath, ['scripts/build-game-scripts.mts', '--source', source, '--output', output], {
+    cwd: root, timeout: 45000, maxBuffer: 64 * 1024, env: environment
+  })
+  const afterStats = await Promise.all([fs.stat(firstCompiledPath), fs.stat(firstSourcePath), fs.stat(manifestPath)])
+  assert.deepEqual(afterStats.map(s => s.mtimeMs), beforeStats.map(s => s.mtimeMs), 'idempotent rebuild skips rewriting unchanged outputs')
+
+  const updatedZero = `const payload = ${JSON.stringify(`updated:${payload}`)};\n` +
+    `export default {id:'owned:memory0',realm:'server',entryPoints:{0:()=>payload.length}};\n`
+  await fs.writeFile(path.join(source, '00.ts'), updatedZero)
+  await run(process.execPath, ['scripts/build-game-scripts.mts', '--source', source, '--output', output], {
+    cwd: root, timeout: 45000, maxBuffer: 64 * 1024, env: environment
+  })
+  await assert.rejects(fs.access(firstCompiledPath), {code: 'ENOENT'}, 'superseded hashed module is pruned after manifest update')
+  await assert.rejects(fs.access(firstSourcePath), {code: 'ENOENT'}, 'superseded hashed source snapshot is pruned after manifest update')
+  const moduleFiles = await fs.readdir(path.join(output, 'modules'))
+  assert.equal(moduleFiles.length, count, 'only current hashed modules remain on disk')
 })

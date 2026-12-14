@@ -10,6 +10,7 @@ import type Entity from '../entity/Entity'
 import type {EntityAllocationLease, InitialSpatialAcquisition, InitialSpatialAcquisitionRecorder} from '../entity/Manager'
 import type GameEngine from '../GameEngine'
 import type AssetLoader from '../assets/AssetLoader'
+import type { SectorFlatBufferView } from '../cache/RuntimeFlatBufferCache'
 import type EventEmitter from '../misc/EventEmitter'
 
 import Location from '../Location'
@@ -29,6 +30,7 @@ export default class Sector {
   declare roofs: unknown[]
   declare lights: Array<Record<string, unknown>>
   declare entities: Map<string, Entity>
+  declare flatBufferView: SectorFlatBufferView | null
   declare id: string
   declare x: number
   declare y: number
@@ -62,6 +64,7 @@ export default class Sector {
   constructor(map: GameMap) {
     this.map = map
     this.gameEngine = map.gameEngine
+    this.flatBufferView = null
     // Keep this transport type-only: Location -> Sector must not import the
     // Manager -> Npc -> Waypoint -> Location runtime chain. The server boundary
     // authenticates this recorder through captured genuine Manager intrinsics.
@@ -302,6 +305,9 @@ export default class Sector {
     }
 
     this.entities = new Map()
+    if (typeof this.assetLoader.loadSectorFlatBuffer === 'function' && this.assetLoader.fbCache) {
+      this.flatBufferView = await this.assetLoader.loadSectorFlatBuffer(`${path}/Sector.json`)
+    }
     await this.map.loadEntities(path, this)
 
     this.events.emit(`Sector:Loaded`, this)

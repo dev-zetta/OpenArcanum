@@ -1,92 +1,116 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const fs = require('node:fs') as typeof import('node:fs')
-const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const test = require('node:test') as typeof import('node:test')
+const { deflateRawSync, crc32 } = require('node:zlib') as typeof import('node:zlib')
 
 const root = path.resolve(__dirname, '..')
+const scratchRoot = path.join(root, 'local-tmp')
+fs.mkdirSync(scratchRoot, { recursive: true })
+
 const {
   readUserSettings,
   writeUserSettings,
-  resolveRetailDirectory,
-  countMapsInRetailList,
-  mimeTypeForVirtualPath,
 } = require(path.join(root, 'dist-electron/user-settings.cjs')) as typeof import('./user-settings.cjs')
-const { MainAssetHost, RetailDatVirtualFs } = require(path.join(root, '@openarcanum/agate/dist/host-services.cjs')) as typeof import('@openarcanum/agate/host-services')
+const { MainAssetHost } = require(path.join(root, '@openarcanum/agate/dist/host-services.cjs')) as typeof import('@openarcanum/agate/host-services')
 
-test('user-settings persists retailDirectory atomically and resolves CLI > env > settings precedence', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openarcanum-settings-'))
+function writeMinimalZip(filePath: string, entries: readonly { name: string; content: Buffer }[]): void {
+  const localChunks: Buffer[] = []
+  const centralChunks: Buffer[] = []
+  let offset = 0
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name, 'utf8')
+    const compressed = deflateRawSync(entry.content)
+    const crc = crc32(entry.content) >>> 0
+    const local = Buffer.alloc(30 + nameBuf.length)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt16LE(20, 4)
+    local.writeUInt16LE(0, 6)
+    local.writeUInt16LE(8, 8)
+    local.writeUInt32LE(crc, 14)
+    local.writeUInt32LE(compressed.length, 18)
+    local.writeUInt32LE(entry.content.length, 22)
+    local.writeUInt16LE(nameBuf.length, 26)
+    nameBuf.copy(local, 30)
+    localChunks.push(local, compressed)
+
+    const central = Buffer.alloc(46 + nameBuf.length)
+    central.writeUInt32LE(0x02014b50, 0)
+    central.writeUInt16LE(20, 4)
+    central.writeUInt16LE(20, 6)
+    central.writeUInt16LE(0, 8)
+    central.writeUInt16LE(8, 10)
+    central.writeUInt32LE(crc, 16)
+    central.writeUInt32LE(compressed.length, 20)
+    central.writeUInt32LE(entry.content.length, 24)
+    central.writeUInt16LE(nameBuf.length, 28)
+    central.writeUInt32LE(offset, 42)
+    nameBuf.copy(central, 46)
+    centralChunks.push(central)
+    offset += local.length + compressed.length
+  }
+  const centralBuf = Buffer.concat(centralChunks)
+  const eocd = Buffer.alloc(22)
+  eocd.writeUInt32LE(0x06054b50, 0)
+  eocd.writeUInt16LE(entries.length, 8)
+  eocd.writeUInt16LE(entries.length, 10)
+  eocd.writeUInt32LE(centralBuf.length, 12)
+  eocd.writeUInt32LE(offset, 16)
+  fs.writeFileSync(filePath, Buffer.concat([...localChunks, centralBuf, eocd]))
+}
+
+test('user-settings persists converted modulesDirectory and activeModules atomically', () => {
+  const dir = fs.mkdtempSync(path.join(scratchRoot, 'openarcanum-settings-'))
   try {
     const file = path.join(dir, 'settings.json')
     assert.deepEqual(readUserSettings(file), {})
 
-    const retailDir = path.join(dir, 'Arcanum')
-    writeUserSettings(file, { retailDirectory: retailDir })
-    assert.equal(readUserSettings(file).retailDirectory, path.resolve(retailDir))
-
-    const fromSettings = resolveRetailDirectory({ argv: ['electron'], env: {}, settings: readUserSettings(file) })
-    assert.equal(fromSettings.source, 'settings')
-    assert.equal(fromSettings.directory, path.resolve(retailDir))
-
-    const envDir = path.join(dir, 'EnvArcanum')
-    const fromEnv = resolveRetailDirectory({ argv: ['electron'], env: { OPENARCANUM_RETAIL_DIR: envDir }, settings: readUserSettings(file) })
-    assert.equal(fromEnv.source, 'env')
-    assert.equal(fromEnv.directory, path.resolve(envDir))
-
-    const cliDir = path.join(dir, 'CliArcanum')
-    const fromCli = resolveRetailDirectory({ argv: ['electron', `--retail-dir=${cliDir}`], env: { OPENARCANUM_RETAIL_DIR: envDir }, settings: readUserSettings(file) })
-    assert.equal(fromCli.source, 'cli')
-    assert.equal(fromCli.directory, path.resolve(cliDir))
-
-    const counts = countMapsInRetailList([
-      'maps/arcanum1-024-fixed/map.prp',
-      'maps/arcanum1-024-fixed/100.sec',
-      'maps/arcanum1-024-fixed/101.sec',
-      'maps/void/1.sec',
-      'scr/00001.scr',
-    ])
-    assert.equal(counts.mapsIndexed, 2)
-    assert.equal(counts.sectorsIndexed, 3)
-    assert.equal(mimeTypeForVirtualPath('sound/music/intro.mp3'), 'audio/mpeg')
-    assert.equal(mimeTypeForVirtualPath('sound/fx/hit.wav'), 'audio/wav')
+    const modDir = path.join(dir, 'modules')
+    writeUserSettings(file, {
+      modulesDirectory: modDir,
+      activeModules: ['openarcanum:arcanum-1074', 'community:extra-quests'],
+    })
+    const loaded = readUserSettings(file)
+    assert.equal(loaded.modulesDirectory, path.resolve(modDir))
+    assert.deepEqual(loaded.activeModules, ['openarcanum:arcanum-1074', 'community:extra-quests'])
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('MainAssetHost falls back cleanly to read-only RetailDatVirtualFs while keeping loose disk precedence', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openarcanum-mainhost-retail-'))
+test('MainAssetHost mounts .oamod module archives and enforces loose disk override precedence without .dat fallback', async () => {
+  const dir = fs.mkdtempSync(path.join(scratchRoot, 'openarcanum-mainhost-oamod-'))
   try {
     const localData = path.join(dir, 'local-data')
-    const retailRoot = path.join(dir, 'retail')
-    fs.mkdirSync(path.join(localData, 'mes'), { recursive: true })
-    fs.mkdirSync(path.join(retailRoot, 'data', 'mes'), { recursive: true })
-    fs.mkdirSync(path.join(retailRoot, 'data', 'sound'), { recursive: true })
-    fs.writeFileSync(path.join(localData, 'mes', 'override.mes'), 'local-override')
-    fs.writeFileSync(path.join(retailRoot, 'data', 'mes', 'override.mes'), 'retail-value')
-    fs.writeFileSync(path.join(retailRoot, 'data', 'sound', 'theme.mp3'), 'mp3-stream-bytes')
+    fs.mkdirSync(path.join(localData, 'archives'), { recursive: true })
+    fs.mkdirSync(path.join(localData, 'rules'), { recursive: true })
+    writeMinimalZip(path.join(localData, 'archives', 'base.oamod'), [
+      { name: 'rules/override.json', content: Buffer.from('{"from":"archive"}') },
+      { name: 'rules/only-archive.json', content: Buffer.from('{"from":"oamod"}') },
+    ])
+    fs.writeFileSync(path.join(localData, 'rules', 'override.json'), '{"from":"loose"}')
 
-    const vfs = await RetailDatVirtualFs.open(retailRoot)
-    const host = new MainAssetHost(localData, { retailFallback: vfs })
+    const host = new MainAssetHost(localData)
     try {
-      assert.equal(await host.exists('mes/override.mes'), true)
-      assert.equal(await host.exists('sound/theme.mp3'), true)
+      assert.equal(await host.exists('rules/override.json'), true)
+      assert.equal(await host.exists('rules/only-archive.json'), true)
       assert.equal(await host.exists('../escape.txt'), false)
 
-      const overrideBytes = await host.readFile('mes/override.mes')
-      assert.equal(Buffer.from(overrideBytes!).toString('utf8'), 'local-override')
+      const overrideBytes = await host.readFile('rules/override.json')
+      assert.equal(Buffer.from(overrideBytes!).toString('utf8'), '{"from":"loose"}')
 
-      const streamedBytes = await host.readFile('sound/theme.mp3')
-      assert.equal(Buffer.from(streamedBytes!).toString('utf8'), 'mp3-stream-bytes')
+      const archiveBytes = await host.readFile('rules/only-archive.json')
+      assert.equal(Buffer.from(archiveBytes!).toString('utf8'), '{"from":"oamod"}')
 
-      const listing = await host.listEntries('sound')
-      assert.ok(listing.files.includes('sound/theme.mp3'))
+      const listing = await host.listEntries('rules')
+      assert.ok(listing.files.includes('rules/override.json'))
+      assert.ok(listing.files.includes('rules/only-archive.json'))
     } finally {
       host.dispose()
-      await vfs.close()
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+

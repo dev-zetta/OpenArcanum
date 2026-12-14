@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { Socket } from 'socket.io-client'
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
-const fs = require('node:fs') as typeof import('node:fs')
-const os = require('node:os') as typeof import('node:os')
 const { before, test } = require('node:test') as typeof import('node:test')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
@@ -159,46 +157,11 @@ test('Phase D1: Protocol v52 AuthorityClient + Server live beta-snapshot push, p
   }
 })
 
-test('Phase D2: AuthorityServer mounts read-only retailDir on startup and closes cleanly on stop', async () => {
-  const retailDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openarcanum-d2-retail-'))
-  try {
-    fs.mkdirSync(path.join(retailDir, 'data', 'maps', 'arcanum1-024-fixed'), { recursive: true })
-    fs.mkdirSync(path.join(retailDir, 'data', 'scr'), { recursive: true })
-    fs.writeFileSync(path.join(retailDir, 'data', 'maps', 'arcanum1-024-fixed', 'map.prp'), Buffer.alloc(16))
-    fs.writeFileSync(path.join(retailDir, 'data', 'maps', 'arcanum1-024-fixed', '100.sec'), Buffer.alloc(16))
-    fs.writeFileSync(path.join(retailDir, 'data', 'scr', '00001.scr'), Buffer.alloc(16))
-
-    const server = createAuthorityServer({
-      dataPath: workshopData,
-      retailDir,
-      mapId: MAP_ID,
-      host: '127.0.0.1',
-      port: 0,
-    })
-    try {
-      await server.start()
-      assert.equal(server.retailStreaming.mounted, true)
-      assert.equal(server.retailStreaming.mapsIndexed, 1)
-      assert.equal(server.retailStreaming.sectorsIndexed, 1)
-      assert.ok(server.retailStreaming.indexedResources >= 3)
-      assert.ok(server.retailVfs?.has('scr/00001.scr'))
-    } finally {
-      await server.stop()
-    }
-    assert.equal(server.retailVfs, null, 'retailVfs must be closed and cleared on server.stop()')
-  } finally {
-    fs.rmSync(retailDir, { recursive: true, force: true })
-  }
-})
-
-test('Phase D3: Live arbitrary-NPC combat/corpse-loot, fast-travel, Overland encounter, and run-retail-script over Protocol v52', async () => {
+test('Phase D3: Live arbitrary-NPC combat/corpse-loot, fast-travel, and Overland encounter over Protocol v52 (no raw .dat/.scr runtime coupling)', async () => {
   const ownerToken = 'd3-owner-token-0123456789abcdef0123456789'
   const observerToken = 'd3-observer-token-0123456789abcdef012345'
-  const realRetailDir = '/home/gmax/dev/Arcanum/Arcanum'
-  const hasRealRetail = fs.existsSync(path.join(realRetailDir, 'arcanum1.dat'))
   const server = createAuthorityServer({
     dataPath: workshopData,
-    ...(hasRealRetail ? { retailDir: realRetailDir } : {}),
     mapId: MAP_ID,
     host: '127.0.0.1',
     port: 0,
@@ -264,31 +227,79 @@ test('Phase D3: Live arbitrary-NPC combat/corpse-loot, fast-travel, Overland enc
     assert.ok(resolveAck.result.awardedXp > 0)
     assert.equal(resolveAck.result.snapshot.fastTravel.activeEncounter, null)
 
-    // 5. Live run-retail-script (inline opcodes + live retail .scr streaming if host has Arcanum 1.0.7.4)
-    const scriptAck = await owner.command(oJoin.actorId, 'run-retail-script', {
-      opcodes: [
-        { name: 'setStoryState', args: [7] },
-        { name: 'adjustGold', args: [125, oJoin.actorId] },
-        { name: 'healPoison', args: [oJoin.actorId] },
-      ],
-    }) as unknown as { ok: boolean; result: { opcodesHandled: number; storyState: number } }
-    assert.equal(scriptAck.ok, true)
-    assert.equal(scriptAck.result.opcodesHandled, 3)
-    assert.equal(scriptAck.result.storyState, 7)
-
-    if (hasRealRetail) {
-      const firstScr = server.retailVfs?.list('scr').find(e => e.normalizedPath.endsWith('.scr'))
-      assert.ok(firstScr, 'Expected real .scr script inside retail Arcanum mount')
-      const realScrAck = await owner.command(oJoin.actorId, 'run-retail-script', { scriptPath: firstScr.normalizedPath }) as unknown as {
-        ok: boolean
-        result: { rowsExecuted: number; opcodesHandled: number }
-      }
-      assert.equal(realScrAck.ok, true)
-      assert.equal(realScrAck.result.rowsExecuted, realScrAck.result.opcodesHandled)
-    }
+    // 5. Runtime authority explicitly rejects raw binary run-retail-script commands
+    await assert.rejects(
+      () => owner.command(oJoin.actorId, 'run-retail-script', { scriptPath: 'scr/00001.scr' }),
+      /INVALID_COMMAND|Unsupported|Expected a supported intention/i,
+    )
   } finally {
     owner.close()
     guest.close()
     await server.stop()
+  }
+})
+
+test('Phase 4 Reconciliation: Non-workshop maps do not leak Inventory workshop sidecar fixtures and persist real map NPCs across checkpoints', async () => {
+  const travelData = path.join(root, 'examples/travel-workshop/data')
+  const ownerToken = 'p4-owner-token-0123456789abcdef0123456789'
+  const observerToken = 'p4-observer-token-0123456789abcdef012345'
+  const fs = require('node:fs/promises') as typeof import('node:fs/promises')
+  const scratchSaves = await fs.mkdtemp(path.join(root, 'local-tmp', 'p4-reconcile-saves-'))
+  const server = createAuthorityServer({
+    dataPath: travelData,
+    mapId: 'Travel camp',
+    savesDir: scratchSaves,
+    host: '127.0.0.1',
+    port: 0,
+    ownerToken,
+    observerToken,
+    dedicated: { bindHost: '127.0.0.1', maxPlayers: 2, serverName: 'Phase 4 World Reconciliation Test' },
+  })
+  const ready = await server.start()
+  const owner = new AuthorityClientCtor(
+    { protocolVersion: PROTOCOL, url: ready.url, token: ownerToken, displayName: 'Living One' },
+    { onSnapshot: () => {}, onError: () => {}, socketFactory: io as never },
+  )
+  try {
+    const oJoin = await owner.start()
+    const spotAck = await owner.command(oJoin.actorId, 'spot-traps', { roll: 99 }) as unknown as {
+      ok: boolean
+      result: { snapshot: { visibleTraps: unknown[]; worldNpcs: { id: string }[] } }
+    }
+    assert.equal(spotAck.ok, true)
+    assert.equal(
+      spotAck.result.snapshot.worldNpcs.some(n => n.id === 'npc:bridge-bandit' || n.id === 'npc:shrouded-guard'),
+      false,
+      'Non-workshop maps must never leak hardcoded Inventory workshop NPCs',
+    )
+    assert.equal(
+      spotAck.result.snapshot.visibleTraps.length,
+      0,
+      'Non-workshop maps must never leak hardcoded Inventory workshop traps',
+    )
+
+    // Register & damage a map NPC on 'Travel camp', save checkpoint, reload, and verify non-workshop NPC persisted!
+    await owner.command(oJoin.actorId, 'npc-attack', {
+      targetNpcId: 'npc:camp-scout',
+      registerName: 'Camp Scout',
+      maxHp: 50,
+      damage: 15,
+    })
+    await owner.command(oJoin.actorId, 'save', { slot: 'camp-slot' })
+    // Kill after saving, then reload 'camp-slot' -> NPC must be alive at 35 HP on 'Travel camp'!
+    await owner.command(oJoin.actorId, 'npc-attack', { targetNpcId: 'npc:camp-scout', damage: 50 })
+    await owner.command(oJoin.actorId, 'load', { slot: 'camp-slot' })
+
+    const reloaded = await owner.command(oJoin.actorId, 'spot-traps', { roll: 10 }) as unknown as {
+      result: { snapshot: { worldNpcs: { id: string; hp: number; alive: boolean }[] } }
+    }
+    const scout = reloaded.result.snapshot.worldNpcs.find(n => n.id === 'npc:camp-scout')
+    assert.ok(scout, 'Non-workshop map NPC must survive checkpoint save/load')
+    assert.equal(scout.alive, true)
+    assert.equal(scout.hp, 35)
+  } finally {
+    owner.close()
+    await server.stop()
+    await fs.rm(scratchSaves, { recursive: true, force: true })
   }
 })
