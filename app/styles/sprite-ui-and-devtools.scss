@@ -1413,6 +1413,10 @@ body.oa-sprite-hud-hidden #gui {
   align-items: center;
   justify-content: center;
   z-index: 100;
+  // The .game-render host is pointer-transparent so the canvas and #gui can
+  // receive world input; the out-of-game menus must opt back in, otherwise
+  // real mouse clicks fall through to <body>.
+  pointer-events: auto;
 }
 
 .oa-mainmenu-stage {

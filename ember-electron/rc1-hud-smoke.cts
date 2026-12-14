@@ -55,6 +55,17 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   if (hasRetailPanel) throw new Error('Direct retail .dat streaming panel must not be present in runtime launcher')
   screenshots.launcher = await saveShot(contents, outDir, 'sprite-ui-launcher.png')
 
+  // 1-hit. Real pointer input must reach the out-of-game menu buttons (the
+  // .game-render host is pointer-transparent; the menu backdrop must opt back in).
+  const menuHitTest = await contents.executeJavaScript(`(() => {
+    const el = document.querySelector('[data-menu-cmd="single-player"]');
+    if (!(el instanceof HTMLElement)) return { found: false, hits: false };
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { found: true, hits: Boolean(top && (top === el || el.contains(top))), top: top ? top.tagName + '.' + [...top.classList].join('.') : null };
+  })()`) as { found: boolean; hits: boolean; top?: string | null }
+  if (!menuHitTest.found || !menuHitTest.hits) throw new Error(`Main menu buttons must receive real pointer input, got ${JSON.stringify(menuHitTest)}`)
+
   // 1a. Verify Main Menu Options (`optionsmenuback` + 8 cyclic controls) -> Done
   await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="options"]')?.click()`)
   await waitForSelector(contents, '[data-arcanum-mainmenu="options"]')

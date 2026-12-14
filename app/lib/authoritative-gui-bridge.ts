@@ -461,7 +461,7 @@ export class AuthoritativeGuiBridge {
   private activeBottomDrum: BottomDrumId = 'dialogPanel'
   private hudCollapsed = false
   private showMessageLogInDrum = false
-  private actionLog: string[] = ['Game Loaded Successfully.']
+  private actionLog: string[] = []
 
   private selectedBookTab = 'Note'
   private questFilter: 'all' | 'active' | 'completed' = 'all'
@@ -1840,7 +1840,7 @@ export class AuthoritativeGuiBridge {
         iconWidget?.setSprite('RaceHumanIcon')
       }
     } else {
-      const latestMsg = this.latestExamine?.text || this.actionLog[this.actionLog.length - 1] || 'Game Loaded Successfully.'
+      const latestMsg = this.latestExamine?.text || this.actionLog[this.actionLog.length - 1] || ''
       const nameWidget = mgr.findWidget('dialogPanel.name')
       nameWidget?.setValue(coopDlg?.npcId || latestMsg)
       mgr.findWidget('dialogPanel.reaction')?.setValue(
