@@ -197,6 +197,8 @@ export default class Render extends System {
       base,
       visual: { classes }
     } = entity
+    if ((entity.scriptOff ?? base.flags?.has?.('Off')) || base.flags?.has?.('Destroyed')) return
+    if (base.type === 'Scenery' && entity.scenery?.flags?.has?.('NoAutoAnimate')) return
     if (!classes) {
       return
     }
@@ -248,7 +250,11 @@ export default class Render extends System {
     //if (this.getVisualRate(entity) != 1)
     //lle(elapsed, this.getVisualRate(entity))
 
-    sprite.update(elapsed, this.getVisualRate(entity))
+    // Arcanum.exe 0x0043F7F0 / 0x00502BC0 loops multi-frame Scenery automatically
+    // unless Scenery.flags includes NoAutoAnimate (handled above), even when
+    // the converted .art header bit 0x2 (Meta.animated) is false.
+    const loopOverride = base.type === 'Scenery' && sprite.totalFrames > 1 ? true : undefined
+    sprite.update(elapsed, this.getVisualRate(entity), loopOverride)
   }
 
   /**

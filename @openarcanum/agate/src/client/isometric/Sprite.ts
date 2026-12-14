@@ -33,6 +33,13 @@ import Point2 from './Point2'
  * @param {string|number} frame - If this IsoSprite is using part of a sprite sheet or texture atlas you can specify the exact frame to use by giving a string or numeric index.
  */
 
+const kPresentationOffsetY = Symbol('presentationOffsetY')
+const kGroundCullingOwner = Symbol('groundCullingOwner')
+const kCullSaved = Symbol('cullSaved')
+const kCullManager = Symbol('cullManager')
+const kStaticSectorFloorGroup = Symbol('staticSectorFloorGroup')
+let groundCullingMutationEpoch = 1
+
 export default class IsoSprite extends PIXI.Sprite {
   declare zIndex: number
   declare isometric: Isometric
@@ -49,15 +56,49 @@ export default class IsoSprite extends PIXI.Sprite {
   declare _isoPositionChanged: boolean
   declare _isoBoundsChanged: boolean
   declare _isoBounds: Cube
-  private _presentationOffsetY = 0
+  [kPresentationOffsetY] = 0;
+  [kGroundCullingOwner]: unknown = null;
+  [kCullSaved]: unknown = null;
+  [kCullManager]: object | null = null
+
+  static _bindGroundCullingOwner(iso: IsoSprite, owner: unknown): void {
+    iso[kGroundCullingOwner] = owner
+    groundCullingMutationEpoch++
+  }
+  static _bumpGroundCullingEpoch(): void {
+    groundCullingMutationEpoch++
+  }
+  static _getGroundCullingEpoch(): number {
+    return groundCullingMutationEpoch
+  }
+  static _markStaticSectorFloorGroup(group: Pixi.Container): void {
+    ;(group as unknown as Record<symbol, boolean>)[kStaticSectorFloorGroup] = true
+  }
+  static _isStaticSectorFloorGroup(group: Pixi.Container): boolean {
+    return (group as unknown as Record<symbol, boolean>)[kStaticSectorFloorGroup] === true
+  }
+  static _getGroundCullingOwner(iso: IsoSprite): unknown {
+    return iso[kGroundCullingOwner]
+  }
+  static _isZeroPresentationOffset(iso: IsoSprite): boolean {
+    return iso[kPresentationOffsetY] === 0
+  }
+  static _getCullSaved(iso: IsoSprite, manager: object): unknown {
+    return iso[kCullManager] === manager ? iso[kCullSaved] : null
+  }
+  static _setCullSaved(iso: IsoSprite, manager: object, saved: unknown): void {
+    iso[kCullManager] = saved === null ? null : manager
+    iso[kCullSaved] = saved
+  }
 
   /** Artwork displacement only. Ground contact, source offsets and depth keep
    * their logical values (native Wading's 43DFD0 rectangle adjustment). */
-  get presentationOffsetY(): number { return this._presentationOffsetY }
+  get presentationOffsetY(): number { return this[kPresentationOffsetY] }
   setPresentationOffsetY(value: number): void {
     if (!Number.isFinite(value)) throw new Error('Invalid sprite presentation offset')
-    if (value === this._presentationOffsetY) return
-    this._presentationOffsetY = value
+    if (value === this[kPresentationOffsetY]) return
+    this[kPresentationOffsetY] = value
+    groundCullingMutationEpoch++
     this._isoPositionChanged = true
     this._project()
   }
@@ -258,7 +299,7 @@ export default class IsoSprite extends PIXI.Sprite {
 
   _setPosition(x: number, y: number, z = 0) {
     this.x = Math.round(x)
-    this.y = Math.round(y) + this._presentationOffsetY
+    this.y = Math.round(y) + this[kPresentationOffsetY]
     //this.z = z
 
     this.updateDepth()
@@ -445,8 +486,24 @@ export default class IsoSprite extends PIXI.Sprite {
     // converted object offset is already in screen pixels; dividing it by a
     // tile width mixed units and placed wall decorations behind their walls.
     // Elevation moves the artwork above its ground point, not into another row.
+    // Arcanum.exe object_render (0x0043B390) places OF_FLAT objects in a lower
+    // Z-band (200M) below all standing non-flat objects (600M), and 0x004F20A0
+    // places Flat Scenery.UnderAll below ordinary Flat objects.
     const ground = this.projector.projectXY(this._isoPosition)
-    this.zIndex = ground.y +( this.offset ? this.offset.y : 0)
+    let depth = ground.y + (this.offset ? this.offset.y : 0)
+    const entity = (this as IsoSprite & {
+      data?: {
+        data?: {
+          base?: { type?: string; flags?: { has?(flag: string): boolean } }
+          scenery?: { flags?: { has?(flag: string): boolean } }
+        }
+      }
+    }).data?.data
+    if (entity?.base?.flags?.has?.('Flat') === true) {
+      const underAll = entity.base.type === 'Scenery' && entity.scenery?.flags?.has?.('UnderAll') === true
+      depth -= underAll ? 2_000_000_000 : 1_000_000_000
+    }
+    this.zIndex = depth
     this._depthChanged = false
   }
 

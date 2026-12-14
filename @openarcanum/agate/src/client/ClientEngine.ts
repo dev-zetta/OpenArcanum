@@ -473,6 +473,8 @@ export default class ClientEngine extends ClientNetwork {
   declare groundVisualReady: Promise<void> | undefined
   declare authorityState: AuthoritySnapshot
   declare authorityReceivedAt: number
+  private authorityPlayerMoveReceivedAt: number | undefined = undefined
+  private authorityVisualMove: { commandId: number; progress: number } | null = null
   declare ownershipCommandSignature: string
   declare authorityAnimation: string
   private authorityAppearance?: ActorAppearance
@@ -1393,6 +1395,48 @@ export default class ClientEngine extends ClientNetwork {
       return await new Promise<MovementCompletion>((resolve, reject) => {
         this.movement = { commandId: result.id, path: result.path, resolve, reject }
         // A delayed acknowledgement can arrive after a completion snapshot.
+        this.applyAuthoritySnapshot(this.authority.snapshot!)
+      })
+    } finally {
+      this.preparingMovement = false
+      this.finishInventoryMovementRequest(movementRequestId)
+    }
+  }
+
+  async retargetAuthoritativePlayerMove(destination: Location | number[]): Promise<MovementCompletion | null> {
+    if (!this.authority) return this.movePlayerTo(destination)
+    if (this.preparingMovement) return null
+    const movingActor = this.authorityState?.actors.find(actor => actor.id === this.player?.id)
+    if (!this.movement && !isActorMoving(movingActor)) return this.moveAuthoritativePlayer(destination)
+    this.assertAuthorityCommandReady({ allowMovementRetarget: true })
+    this.invalidateConversation()
+    this.clearContainerInspection()
+    const superseded = this.movement
+    this.preparingMovement = true
+    const mapEpoch = this.activeMapEpoch, movementRequestId = this.authority.nextId,
+      runRequested = this.movementModeState.modes ? this.preferredMovementMode === 'run' : undefined
+    this.authorityMovementRequestId = movementRequestId
+    try {
+      this.combatSession?.invalidateForMovement()
+      const rawDest = Location.transformToRaw(destination)
+      const result = runRequested === undefined ? await this.authority.move(this.player.id, rawDest) :
+        await this.authority.move(this.player.id, rawDest, runRequested)
+      if (!this.ready || this.stopped) throw new Error('Client stopped during movement request')
+      if (superseded && this.movement === superseded) {
+        this.movement = null
+        superseded.resolve({ path: superseded.path as [number, number][], commandId: superseded.commandId })
+      }
+      if (mapEpoch !== this.authorityState?.mapEpoch) {
+        await this.mapVisualReady
+        return { commandId: result.id, path: result.path }
+      }
+      this.authorityLastPath = result.path
+      if (result.status === 'completed') {
+        await this.authorityVisualReady
+        return { path: result.path, commandId: result.id }
+      }
+      return await new Promise<MovementCompletion>((resolve, reject) => {
+        this.movement = { commandId: result.id, path: result.path, resolve, reject }
         this.applyAuthoritySnapshot(this.authority.snapshot!)
       })
     } finally {
@@ -2580,7 +2624,7 @@ export default class ClientEngine extends ClientNetwork {
   }
 
   assertAuthorityCommandReady({ allowPaused = false, allowGroundRequest = false, allowConversationRequest = false,
-    allowCombatAction = false, allowUnable = false, allowCombatRequest = false, allowCreation = false, allowCreationRequest = false, allowCombatApproach = false } = {}) {
+    allowCombatAction = false, allowUnable = false, allowCombatRequest = false, allowCreation = false, allowCreationRequest = false, allowCombatApproach = false, allowMovementRetarget = false } = {}) {
     if (!this.authority || !this.ready || !this.player || this.stopped) throw new Error('Local player is not ready')
     if (this.authorityState.creationRequired && !allowCreation) throw Object.assign(new Error('Create your character before beginning the game'), { code: 'CREATION_REQUIRED' })
     if (this.creationSession?.busy && !allowCreationRequest) throw Object.assign(new Error('A character creation request is in progress'), { code: 'BUSY' })
@@ -2611,8 +2655,8 @@ export default class ClientEngine extends ClientNetwork {
       throw Object.assign(new Error('A conversation or journal action is already in progress'), { code: 'BUSY' })
     }
     const movingActor = this.authorityState?.actors.find(actor => actor.id === this.player.id)
-    if (this.movement || this.preparingMovement ||
-        isActorMoving(movingActor) && !(allowCombatApproach && isCombatApproach(movingActor))) {
+    if (!allowMovementRetarget && (this.movement || this.preparingMovement ||
+        isActorMoving(movingActor) && !(allowCombatApproach && isCombatApproach(movingActor)))) {
       throw Object.assign(new Error('Player is already moving'), { code: 'BUSY' })
     }
   }
@@ -4460,7 +4504,10 @@ export default class ClientEngine extends ClientNetwork {
       this.commitAuthorityWorldProjection(prepared)
       this.pendingMapSnapshot = snapshot
       this.authorityState = snapshot
-      this.authorityReceivedAt = performance.now()
+      const mapChangeTs = performance.now()
+      this.authorityReceivedAt = mapChangeTs
+      this.authorityPlayerMoveReceivedAt = mapChangeTs
+      this.authorityVisualMove = null
       this.activateAuthorityMap()
       return
     }
@@ -4490,13 +4537,26 @@ export default class ClientEngine extends ClientNetwork {
       this.scriptMessage = null; this.closeNewspaper(); this.clearWrittenAssets()
       this.events.emit('Player:ScriptMessage', null)
     }
+    const prevPlayerMove = this.authorityState?.actors?.find(a => a.id === this.player?.id)?.movement
+    const nextPlayerMove = snapshot.actors.find(a => a.id === this.player?.id)?.movement
+    const samePlayerMove = Boolean(
+      prevPlayerMove && nextPlayerMove &&
+      prevPlayerMove.commandId === nextPlayerMove.commandId &&
+      prevPlayerMove.index === nextPlayerMove.index &&
+      prevPlayerMove.elapsedMs === nextPlayerMove.elapsedMs &&
+      Boolean(this.authorityState?.pause?.paused) === Boolean(snapshot.pause?.paused)
+    )
     this.authorityState = snapshot
     if(snapshot.soundScheme&&this.authority){
       if(!this.soundSchemes){this.soundSchemes=new ClientSoundSchemes();globalThis.addEventListener?.('pointerdown',this.unlockSound,{passive:true});globalThis.addEventListener?.('keydown',this.unlockSound)}
       this.soundSchemes.update(snapshot.soundScheme,this.authority.session.url,snapshot.scriptEpoch+'/'+snapshot.mapId+'/'+(snapshot.mapEpoch??1))
     }else this.soundSchemes?.reset()
     this.publishMovementModeState()
-    this.authorityReceivedAt = performance.now()
+    const receivedNow = performance.now()
+    this.authorityReceivedAt = receivedNow
+    if (!samePlayerMove || this.authorityPlayerMoveReceivedAt === undefined) {
+      this.authorityPlayerMoveReceivedAt = receivedNow
+    }
     if (!this.ready || !this.player || !this.map) return
     if (this.inventoryState?.status === 'ready' && this.inventoryState.known &&
         this.inventoryState.items.some(item => snapshot.itemLifecycle.objects.some(row => row.id === item.id && row.destroyed) ||
@@ -4665,26 +4725,62 @@ export default class ClientEngine extends ClientNetwork {
       return
     }
     const movement = actor.movement
+    if (!movement) this.authorityVisualMove = null
     let x = actor.location[0], y = actor.location[1]
     const path = movement?.path || this.authorityLastPath
     const combat = this.combatProjection?.actors.find(row => row.id === this.player.id)
     if (path && path.length > 1) {
-      const index = movement ? Math.min(movement.index, path.length - 2) : path.length - 2
-      const previous = new Location(path[index]), next = new Location(path[index + 1])
-      sprite.stage = String(Location.velocityToDirection(Location.calculateVelocity(previous, next)))
-      if (movement) {
-        // Extrapolate only the displayed position within the current segment.
-        // Authoritative location and occupancy change only on server snapshots.
-        const lag = this.authorityState?.pause?.paused ? 0 : Math.min(150, Math.max(0, performance.now() - this.authorityReceivedAt))
-        const fraction = Math.min(1, (movement.elapsedMs + lag) / movement.durationMs)
-        x = previous.x + (next.x - previous.x) * fraction
-        y = previous.y + (next.y - previous.y) * fraction
+      if (movement && movement.durationMs > 0) {
+        // Extrapolate smoothly across planned path segments while keeping progress
+        // monotonic so IPC arrival jitter never jerks the sprite backward or stalls at tile edges.
+        const paused = Boolean(this.authorityState?.pause?.paused)
+        const moveReceivedAt = this.authorityPlayerMoveReceivedAt ?? this.authorityReceivedAt
+        const maxLag = Math.max(150, movement.durationMs)
+        const lag = paused ? 0 : Math.min(maxLag, Math.max(0, performance.now() - moveReceivedAt))
+        const baseProgress = movement.index + movement.elapsedMs / movement.durationMs
+        let progress = paused
+          ? Math.min(movement.index + 1, baseProgress)
+          : Math.min(path.length - 1, movement.index + 1.85, baseProgress + lag / movement.durationMs)
+        if (!paused && this.authorityVisualMove?.commandId === movement.commandId) {
+          const prior = this.authorityVisualMove.progress
+          if (progress < prior && prior - progress < 0.75) progress = prior
+        }
+        this.authorityVisualMove = paused ? null : { commandId: movement.commandId, progress }
+        const seg = Math.min(path.length - 2, Math.max(0, Math.floor(progress)))
+        const fraction = Math.max(0, Math.min(1, progress - seg))
+        const p0 = path[seg]!, p1 = path[seg + 1]!
+        sprite.stage = String(Location.velocityToDirection({ x: p1[0] - p0[0], y: p1[1] - p0[1] }))
+        x = p0[0] + (p1[0] - p0[0]) * fraction
+        y = p0[1] + (p1[1] - p0[1]) * fraction
+      } else {
+        const index = movement ? Math.min(movement.index, path.length - 2) : path.length - 2
+        const p0 = path[index]!, p1 = path[index + 1]!
+        sprite.stage = String(Location.velocityToDirection({ x: p1[0] - p0[0], y: p1[1] - p0[1] }))
       }
     }
     const facing = this.combatDirection(combat)
     if (facing) sprite.stage = facing
     if (!sprite.loading) sprite.setFrame(sprite.frame)
     sprite.setPosition(x * 40, y * 40)
+    if (movement && !this.authorityState?.pause?.paused) {
+      const vp = this.scene?.renderer?.viewport
+      const scr = this.scene?.pixi?.screen
+      if (vp && scr && scr.width > 0 && scr.height > 0 && Number.isFinite(sprite.iso.x) && Number.isFinite(sprite.iso.y)) {
+        const sx = sprite.iso.x * vp.scale.x + vp.x
+        const sy = sprite.iso.y * vp.scale.y + vp.y
+        const minX = scr.width * 0.28, maxX = scr.width * 0.72
+        const minY = scr.height * 0.25, maxY = scr.height * 0.68
+        let dx = 0, dy = 0
+        if (sx < minX) dx = minX - sx
+        else if (sx > maxX) dx = maxX - sx
+        if (sy < minY) dy = minY - sy
+        else if (sy > maxY) dy = maxY - sy
+        if (dx !== 0 || dy !== 0) {
+          vp.x += dx * 0.25
+          vp.y += dy * 0.25
+        }
+      }
+    }
   }
 
   /**
@@ -4917,7 +5013,11 @@ export default class ClientEngine extends ClientNetwork {
     if (isRecord(gameObject.data) && gameObject.data.scriptOff === true) return
     if (this.options.standaloneMode === true) {
       if (isRecord(gameObject.data) && ['Tile', 'Facade'].includes(gameObject.data.type as string)) {
-        this.movePlayerTo(gameObject.data.location as Location | number[]).catch(error => {
+        const dest = gameObject.data.location as Location | number[]
+        const movingActor = this.authorityState?.actors?.find(actor => actor.id === this.player?.id)
+        const retargeting = Boolean(this.authority && (this.movement || isActorMoving(movingActor)))
+        const action = retargeting ? this.retargetAuthoritativePlayerMove(dest) : this.movePlayerTo(dest)
+        action.catch(error => {
           this.events.emit('Player:MovementRejected', errorMessage(error))
           console.warn(errorMessage(error))
         })
@@ -5113,6 +5213,93 @@ export default class ClientEngine extends ClientNetwork {
     }
 
     return descriptor
+  }
+
+  private readonly portholeFrameBuffer = {
+    canvas: null as unknown as HTMLCanvasElement,
+    resolution: 1,
+    screenWidth: 800,
+    screenHeight: 600,
+    zoom: 1,
+    playerScreenX: 400,
+    playerScreenY: 300,
+    hasPlayer: false,
+  }
+
+  private computePlayerScreenAnchor(): { readonly x: number; readonly y: number; readonly valid: boolean } {
+    const viewport = this.scene?.renderer?.viewport
+    const player = this.player
+    if (!viewport || !player) return { x: 0, y: 0, valid: false }
+    const iso = player.visual?.classes?.current?.sprite?.iso
+    if (iso && !iso.destroyed && iso.parent) {
+      const gp = iso.getGlobalPosition()
+      if (Number.isFinite(gp.x) && Number.isFinite(gp.y)) {
+        return { x: gp.x, y: gp.y, valid: true }
+      }
+    }
+    const loc = player.base?.location
+    if (loc && typeof loc.worldToScreen === 'function') {
+      const worldPt = loc.worldToScreen()
+      const screenPt = viewport.toScreen(worldPt.x, worldPt.y)
+      if (Number.isFinite(screenPt.x) && Number.isFinite(screenPt.y)) {
+        return { x: screenPt.x, y: screenPt.y, valid: true }
+      }
+    }
+    return { x: 0, y: 0, valid: false }
+  }
+
+  subscribePostRender(listener: (info: {
+    readonly canvas: HTMLCanvasElement
+    readonly resolution: number
+    readonly screenWidth: number
+    readonly screenHeight: number
+    readonly zoom: number
+    readonly playerScreenX: number
+    readonly playerScreenY: number
+    readonly hasPlayer: boolean
+  }) => void): () => void {
+    const renderer = this.scene?.renderer
+    if (!renderer) return () => {}
+    return renderer.addPostRenderListener((canvas, resolution) => {
+      const screen = this.scene?.pixi?.screen
+      const viewport = renderer.viewport
+      const anchor = this.computePlayerScreenAnchor()
+      const buf = this.portholeFrameBuffer
+      buf.canvas = canvas
+      buf.resolution = resolution
+      buf.screenWidth = screen?.width || canvas.clientWidth || 800
+      buf.screenHeight = screen?.height || canvas.clientHeight || 600
+      buf.zoom = Math.abs(viewport?.scale?.x || 1) || 1
+      buf.playerScreenX = anchor.x
+      buf.playerScreenY = anchor.y
+      buf.hasPlayer = anchor.valid
+      listener(buf)
+    })
+  }
+
+  requestImmediatePostRender(ensurePlayerVisible = false): void {
+    const scene = this.scene
+    const renderer = scene?.renderer
+    if (!scene || !renderer || !renderer.isReady || renderer.stopped) return
+    if (ensurePlayerVisible && this.player?.base?.location) {
+      const screen = scene.pixi?.screen
+      const sw = screen?.width || 800
+      const sh = screen?.height || 600
+      const zoom = Math.abs(renderer.viewport?.scale?.x || 1) || 1
+      const anchor = this.computePlayerScreenAnchor()
+      const halfSpan = 89 * zoom
+      const cy = anchor.y - 48 * zoom
+      if (
+        !anchor.valid ||
+        anchor.x - halfSpan < 0 ||
+        anchor.x + halfSpan > sw ||
+        cy - halfSpan < 0 ||
+        cy + halfSpan > sh
+      ) {
+        scene.setCameraLocation(this.player.base.location)
+      }
+    }
+    renderer.renderCurrentStageForObservers()
   }
 
   /**

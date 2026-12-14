@@ -33,6 +33,7 @@ export default class RoofLayer {
   private native: RoofOcclusion | null = null
   private error: string | null = null
   private disposed = false
+  private groundCoverageSynced = false
   private sectorBindings = new Map<RoofSector, {grid: NonNullable<RoofSector['roofs']>; rows: NonNullable<RoofSector['roofs']>; cells: (RoofData | null)[][]}>()
 
   constructor(scene: Scene, map: GameMap, content: RoofOcclusionContent | null = null) {
@@ -97,6 +98,7 @@ export default class RoofLayer {
     for (const tile of (sector.tiles || []).flat()) {
       if (tile?.sprite) this.ground.push(tile as RenderedTile & { sprite: Sprite })
     }
+    this.groundCoverageSynced = false
     for (let y = 0; y < (sector.roofs || []).length; y++) {
       const row = sector.roofs![y]
       if (!Array.isArray(row)) continue // Legacy archives have missing roof rows.
@@ -141,6 +143,7 @@ export default class RoofLayer {
     const key = `${location.x},${location.y}`
     if (key === this.lastLocation) return
     this.lastLocation = key
+    const prevHidden = !this.native && this.hidden.size > 0 ? new Set(this.hidden) : null
     for (const cell of this.hidden) cell.sprite.iso.visible = true
     this.hidden.clear()
     const start = this.cells.get(`${Math.floor(location.x / 4)},${Math.floor(location.y / 4)}`)
@@ -165,10 +168,23 @@ export default class RoofLayer {
       cell.sprite.iso.visible = !presentation.fill
       if (presentation.fill) this.hidden.add(cell)
     }
-    // Covered interiors are omitted beneath visible roofs. The coverage test
-    // uses the original +3 tile lookup, rather than hiding a whole 4x4 cell.
-    for (const tile of this.ground) {
-      tile.sprite.iso.visible = this.native ? !this.isCovered(tile.location) : tile.outdoor !== false || !this.isCovered(tile.location)
+    const hiddenUnchanged = !this.native && (prevHidden === null
+      ? this.hidden.size === 0
+      : prevHidden.size === this.hidden.size && [...this.hidden].every(c => prevHidden.has(c)))
+    // Covered interiors are omitted beneath visible roofs. Skip rescanning all
+    // 36,864 floor tiles when outdoor roof coverage did not change on this step.
+    if (this.native || !this.groundCoverageSynced || !hiddenUnchanged) {
+      let groundChanged = false
+      for (const tile of this.ground) {
+        const nextVis = this.native ? !this.isCovered(tile.location) : tile.outdoor !== false || !this.isCovered(tile.location)
+        const iso = tile.sprite.iso
+        if (iso.visible !== nextVis) {
+          iso.visible = nextVis
+          groundChanged = true
+        }
+      }
+      if (groundChanged) Sprite.bumpGroundCullingEpoch()
+      this.groundCoverageSynced = true
     }
     for (const { entity, sprite } of this.objects.values()) {
       if (entity.map && entity.map !== this.map) continue
@@ -199,6 +215,7 @@ export default class RoofLayer {
       this.native.applyFades(changes)
     }
     this.wallOcclusionFades = next
+    this.groundCoverageSynced = false
     // Coverage may change while the controlled PC remains on the same tile.
     this.lastLocation = null
   }

@@ -302,7 +302,6 @@ import {captureOriginalNpcMotionContentReader, loadOriginalNpcMotionContent, ass
 import {ORIGINAL_SALVE_17190_TARGET,bindAuthorityOriginalTimedSpellComponentServer} from './AuthorityOriginalItemSpellBackend'
 import type AuthorityOriginalItemSpellBackend from './AuthorityOriginalItemSpellBackend'
 import {AUTHORITY_PROTOCOL_VERSION, type BetaRemoteActorPresence} from '../../shared/AuthorityProtocol'
-import { RetailDatVirtualFs } from '@openarcanum/original-formats/maps/RetailDatVirtualFs'
 import {readAuthorityOriginalAttackPlanningOwners,assertAuthorityOriginalSourceAttackSceneryGoalPolicy,peekAuthorityOriginalSourceAttackPose,hasAuthorityOriginalAttackPresentation,prepareAuthorityOriginalProjectileRegistration,prepareAuthorityOriginalProjectileBindings,type AuthorityOriginalProjectileRegistration} from './AuthorityOriginalSpellWorld'
 import {readOriginalNpcBodyPose,type OriginalNpcBodyPose} from '../../shared/render/OriginalNpcBodyPose'
 import {loadOriginalSpellEyeCandyContent, assertOriginalElectricalShieldEmptyEyeCandy, type OriginalSpellEyeCandyContent} from './OriginalSpellEyeCandyContent'
@@ -336,7 +335,13 @@ import MultiSlotCheckpointStore, { AUTOSAVE_SLOT, DEFAULT_CHECKPOINT_SLOT, isVal
 import { createDedicatedHostPolicy, type DedicatedHostPolicy, type DedicatedHostPolicyInput } from './DedicatedHostPolicy'
 import MultiplayerSessionRegistry, { validateChatText, type ChatChannel, type PlayerSessionRecord } from './MultiplayerSessionRegistry'
 import { ActorSessionStateStore, type ActorSessionStoreCheckpoint } from './ActorSessionStateStore'
-import BetaGameplayRuntime, { isBetaCommandType, type BetaGameplayCheckpoint } from './BetaGameplayRuntime'
+import BetaGameplayRuntime, {
+  isBetaCommandType,
+  type BetaAuthoritativeMapEntitySeed,
+  type BetaGameplayCheckpoint,
+} from './BetaGameplayRuntime'
+import { OamodArchiveReader } from '../../shared/modules/OamodArchive'
+import { RuntimeFlatBufferCache } from '../../shared/cache/RuntimeFlatBufferCache'
 import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../shared/modules/ModuleManifest'
 import { resolveUnifiedRulesProfile, type UnifiedRulesProfile } from './UnifiedRulesProfile'
 import { parseTravelRules, type TravelRules } from '../../shared/travel/Travel'
@@ -433,7 +438,7 @@ const CHECKPOINT_ERRORS = {
   CHECKPOINT_IO_ERROR: 'The local checkpoint could not be read or written',
 }
 
-export interface AuthorityOptions { soundDirectory?:string; dataPath: string; retailDir?: string; mapId?: string; host?: string; port?: number; tickMs?: number; allowPause?: boolean; ownerToken?: string; observerToken?: string; checkpointPath?: string; savesDir?: string; sessionFile?: string; scriptManifestPath?: string; dedicated?: DedicatedHostPolicyInput; initialScriptFlags?: Record<string, Record<number, 0 | 1>>; pcMotion?: {readonly profile: 'selected-source-pc16086-private-walk-v1'}; npcMotion?: {readonly profile: 'selected-source-npc17106-private-walk-run-v1'|'source-critter-motion-v1'}; npcRun?: {readonly profile:'selected-source-lukan-native-run-clock2-v1'|'selected-source-lukan-scripted-run-v1'|'source-critter-scripted-movement-v1'}; npcAgenda?:{readonly profile:'source-critter-recurring-agenda-v1'} }
+export interface AuthorityOptions { soundDirectory?:string; dataPath: string; mapId?: string; host?: string; port?: number; tickMs?: number; allowPause?: boolean; ownerToken?: string; observerToken?: string; checkpointPath?: string; savesDir?: string; sessionFile?: string; scriptManifestPath?: string; dedicated?: DedicatedHostPolicyInput; initialScriptFlags?: Record<string, Record<number, 0 | 1>>; pcMotion?: {readonly profile: 'selected-source-pc16086-private-walk-v1'}; npcMotion?: {readonly profile: 'selected-source-npc17106-private-walk-run-v1'|'source-critter-motion-v1'}; npcRun?: {readonly profile:'selected-source-lukan-native-run-clock2-v1'|'selected-source-lukan-scripted-run-v1'|'source-critter-scripted-movement-v1'}; npcAgenda?:{readonly profile:'source-critter-recurring-agenda-v1'} }
 export interface AuthorityOptions { nativeCombat?:Readonly<{profile:'declared-source-native-combat-v1';actorId:string}> }
 export interface AuthorityOptions { nativeCombatAi?:Readonly<{profile:'module-hostile-player-v1';sightRangeTiles:number;thinkGameMs:number;retreatAtHealthPercent?:number}> }
 interface ResolvedOptions extends AuthorityOptions { port: number; tickMs: number; allowPause: boolean }
@@ -444,7 +449,15 @@ const globals = globalThis as unknown as AuthorityGlobals
 interface ArchiveEntry extends StreamZip.ZipEntry { zipId: number }
 interface ArchiveTree extends Map<string, ArchiveTree | ArchiveEntry> {}
 interface GeometryArchive extends StreamZip { once(event: 'error', listener: (error: Error) => void): this; once(event: 'ready', listener: () => void): this }
-interface AuthorityAssetLoader { archives: GeometryArchive[]; archiveEntries: ArchiveTree; loadFile(filename: string): Promise<Buffer | undefined>; loadJsonFile(filename: string, ...args: unknown[]): Promise<unknown>; findFiles: AssetLoader['findFiles'] }
+interface AuthorityAssetLoader {
+  archives: GeometryArchive[]
+  oamodArchives: OamodArchiveReader[]
+  fbCache: RuntimeFlatBufferCache | null
+  archiveEntries: ArchiveTree
+  loadFile(filename: string): Promise<Buffer | undefined>
+  loadJsonFile(filename: string, ...args: unknown[]): Promise<unknown>
+  findFiles: AssetLoader['findFiles']
+}
 interface HeadlessEngine { options: { headless: true; standaloneMode: true }; assetLoader: AuthorityAssetLoader; events: EventEmitter }
 interface HeadlessWorld { init(options: object): Promise<void>; loadMap(mapId: string): Promise<AuthorityMap & { loadSector(x: number, y: number): Promise<unknown>; getLoadableSectorCoordinates(): readonly (readonly [number, number])[] }>; addPlayer(location: Location, map?: AuthorityMap): Promise<ActorEntity>; entityManager: Pick<Manager, 'stageEntity' | 'prepareStagedEntities' | 'loadPrototype' | 'prototypes' | 'enableAuthorityRegistry' | 'clearEntities'> & { systems: Map<string, unknown>; entities: ReadonlyMap<string, AuthorityEntity>; dynamicEntities: Map<string, AuthorityEntity> } }
 // The headless host deliberately provides only the subset consumed by loading
@@ -599,7 +612,9 @@ function openGeometryArchive(loader: AuthorityAssetLoader, filename: string): Pr
 
 async function loadOptionalRules(loader: AuthorityAssetLoader, dataPath: string, filename: string, maxBytes: number) {
   const [directory, name] = filename.split('/')
-  let present = (loader.archiveEntries.get(directory) as ArchiveTree | undefined)?.has(name) === true
+  let present =
+    (loader.archiveEntries.get(directory) as ArchiveTree | undefined)?.has(name) === true ||
+    loader.oamodArchives.some(oamod => oamod.has(filename))
   try { await fs.access(path.join(dataPath, filename)); present = true }
   catch (error) { if (errorCode(error) !== 'ENOENT') throw error }
   if (!present) return null
@@ -610,9 +625,32 @@ async function loadOptionalRules(loader: AuthorityAssetLoader, dataPath: string,
   return rules
 }
 
-/** Explicit loose selected-detail suppliers. Catalog loaders hash the captured
- * bytes; geometry archive precedence cannot silently choose another UI file. */
-async function readSelectedSupplier(dataPath: string, filename: string, maximumBytes = 64 * 1024 * 1024): Promise<Uint8Array> {
+function readFromOamodIfSafe(loader: AuthorityAssetLoader, filename: string, maximumBytes: number): Buffer | null {
+  if (typeof filename !== 'string' || !filename || path.isAbsolute(filename) || filename.includes('\\') || filename.split('/').some(p => !p || p === '.' || p === '..')) {
+    return null
+  }
+  for (let i = loader.oamodArchives.length - 1; i >= 0; i--) {
+    const oamod = loader.oamodArchives[i]!
+    const rec = oamod.getRecord(filename)
+    if (!rec) continue
+    if (rec.unpackedBytes > maximumBytes) throw new Error('Archive supplier exceeds its file bound')
+    return oamod.readRecordBytesSync(rec.index)
+  }
+  return null
+}
+
+/** Explicit loose selected-detail suppliers (with .oamod fallback when no loose path or symlink exists). */
+async function readSelectedSupplier(dataPath: string, filename: string, maximumBytes = 64 * 1024 * 1024, loader?: AuthorityAssetLoader): Promise<Uint8Array> {
+  if (loader) {
+    try {
+      await fs.lstat(path.join(dataPath, filename))
+    } catch (err) {
+      if (errorCode(err) === 'ENOENT') {
+        const archived = readFromOamodIfSafe(loader, filename, maximumBytes)
+        if (archived) return archived
+      }
+    }
+  }
   const resolved = await fs.realpath(path.join(dataPath, filename)), relative = path.relative(dataPath, resolved)
   if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error('Selected detail source escaped the module')
   const handle = await fs.open(resolved, 'r')
@@ -933,6 +971,7 @@ export class AuthorityServer {
 
   declare options: ResolvedOptions
   private stepDurationMs = DEFAULT_STEP_DURATION_MS
+  readonly #explicitTickMs: boolean
   declare mapId: string
   declare ownerToken: string
   declare observerToken: string
@@ -962,14 +1001,6 @@ export class AuthorityServer {
   declare sessions: MultiplayerSessionRegistry
   declare actorStates: ActorSessionStateStore
   declare betaRuntime: BetaGameplayRuntime
-  retailVfs: RetailDatVirtualFs | null = null
-  retailStreaming: {
-    readonly mounted: boolean
-    readonly archivesMounted: number
-    readonly mapsIndexed: number
-    readonly sectorsIndexed: number
-    readonly indexedResources: number
-  } = Object.freeze({ mounted: false, archivesMounted: 0, mapsIndexed: 0, sectorsIndexed: 0, indexedResources: 0 })
   moduleManifest: ModuleManifest | null = null
   moduleManifestHash: string | null = null
   unifiedRules: UnifiedRulesProfile = resolveUnifiedRulesProfile(null)
@@ -1353,6 +1384,7 @@ export class AuthorityServer {
       this.#nativeCombatAiPolicy=Object.freeze({profile:'module-hostile-player-v1',sightRangeTiles:sight.value,thinkGameMs:think.value,
         ...(retreat ? {retreatAtHealthPercent:retreat.value} : {})})
     }
+    this.#explicitTickMs = options.tickMs !== undefined
     this.options = { port: 0, tickMs: 50, allowPause: true, ...options, dataPath: options.dataPath,
       ...(this.#nativeCombatPolicy?{nativeCombat:this.#nativeCombatPolicy}:{}),
       ...(this.#nativeCombatAiPolicy?{nativeCombatAi:this.#nativeCombatAiPolicy}:{}),
@@ -1386,7 +1418,7 @@ export class AuthorityServer {
     this.sessions = new MultiplayerSessionRegistry(this.hostPolicy.maxPlayers, this.mapId, [0, 0])
     this.actorStates = new ActorSessionStateStore()
     this.actorStates.ensureActor(ACTOR_ID)
-    this.betaRuntime = new BetaGameplayRuntime(this.actorStates, this.hostPolicy.maxPlayers > 1)
+    this.betaRuntime = new BetaGameplayRuntime(this.actorStates, this.hostPolicy.maxPlayers > 1, { initialMapId: this.mapId })
     this.scriptEpoch = 1
     this.scriptSequence = 0
     this.scriptTickAt = performance.now()
@@ -1410,7 +1442,9 @@ export class AuthorityServer {
 
   loadWorld(): Promise<void> {
     if (this.loadingWorld || this.stopped) return Promise.reject(new Error('Authority world cannot be loaded twice or after stopping'))
-    this.loadingWorld = this.loadWorldContent()
+    this.loadingWorld = this.loadWorldContent().then(() => {
+      this.#syncBetaRuntimeWithWorld({ ingestMaps: true })
+    })
     return this.loadingWorld
   }
   private assertWorldLoading(): void { if (this.stopped) throw new Error('Authority world startup was cancelled') }
@@ -1443,6 +1477,9 @@ export class AuthorityServer {
       this.moduleManifest = manifest
       this.moduleManifestHash = resolved.manifestHash
       this.unifiedRules = resolveUnifiedRulesProfile(manifest)
+      if (!this.options.mapId && manifest.entryMapId) {
+        this.mapId = validateMapId(manifest.entryMapId)
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       this.moduleManifest = null
@@ -1458,6 +1495,24 @@ export class AuthorityServer {
     // needs prototypes and its own map only; loose recovered geometry still
     // takes precedence through AssetLoader.loadFile.
     this.assetLoader.archiveEntries = new Map()
+    this.assetLoader.fbCache = new RuntimeFlatBufferCache({ cacheDirectory: path.join(dataPath, '.fbcache') })
+    try {
+      const archiveDirEntries = await fs.readdir(path.join(dataPath, 'archives'), { withFileTypes: true })
+      const oamodNames = archiveDirEntries
+        .filter(e => e.isFile() && e.name.toLowerCase().endsWith('.oamod'))
+        .map(e => e.name)
+        .sort()
+      for (const oamodName of oamodNames) {
+        const oamodFile = path.join(dataPath, 'archives', oamodName)
+        try {
+          this.assetLoader.oamodArchives.push(OamodArchiveReader.openSync(oamodFile))
+        } catch {
+          await openGeometryArchive(this.assetLoader, oamodFile)
+        }
+      }
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw error
+    }
     for (const name of ['Prototypes.zip']) {
       const filename = path.join(dataPath, 'archives', name)
       try { await fs.access(filename) } catch { continue }
@@ -1465,7 +1520,7 @@ export class AuthorityServer {
     }
     this.#floatingSpeechConfig=readOriginalFloatingSpeechConfig(await loadOptionalRules(this.assetLoader,dataPath,'rules/OriginalFloatingSpeech.json',65536))
     if(this.#floatingSpeechConfig){
-      const font=this.#floatingSpeechConfig.font,bytes=await readSelectedSupplier(dataPath,font.path,font.byteLength)
+      const font=this.#floatingSpeechConfig.font,bytes=await readSelectedSupplier(dataPath,font.path,font.byteLength,this.assetLoader)
       if(bytes.length!==font.byteLength||createHash('sha256').update(bytes).digest('hex')!==font.sha256)throw new Error('Original floating speech font bytes differ from the declared reviewed font')
     }
     this.travelRules = parseTravelRules(await loadOptionalRules(this.assetLoader, dataPath, 'rules/Travel.json', 1024 * 1024))
@@ -1478,12 +1533,25 @@ export class AuthorityServer {
         throw new Error('Movement rules require an integer stepDurationMs between 100 and 2000')
       }
       this.stepDurationMs = movementRules.stepDurationMs
+    } else if (this.assetLoader.oamodArchives.length > 0) {
+      // Authentic Arcanum.exe walk cadence (~4.55 tiles/sec) and 40 Hz authority ticks
+      // for converted .oamod worlds; loose/workshop test fixtures preserve 1000ms.
+      this.stepDurationMs = 220
+      if (!this.#explicitTickMs) this.options.tickMs = Math.min(this.options.tickMs, 25)
     }
     const groundSourcesDocument = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalGroundSources.json', 16 * 1024 * 1024)
     const npcHealingModule=readOriginalNpcHealingModule(await loadOptionalRules(this.assetLoader,dataPath,'rules/OriginalNpcHealing.json',16384))
     const descriptionsDocument = await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalObjectDescriptions.json', 1024 * 1024)
     if (descriptionsDocument !== null) this.objectDescriptions = await loadOriginalObjectDescriptionContent(descriptionsDocument, {
       readBytes: async filename => {
+        try {
+          await fs.lstat(path.join(dataPath, filename))
+        } catch (err) {
+          if (errorCode(err) === 'ENOENT') {
+            const archived = readFromOamodIfSafe(this.assetLoader, filename, ORIGINAL_OBJECT_DESCRIPTION_LIMITS.fileBytes)
+            if (archived) return archived
+          }
+        }
         // This opt-in imports explicit loose MES suppliers. Bound before read,
         // reject links outside the module, then hash the exact bytes in the
         // catalog loader. No VFS winner or archive precedence is inferred.
@@ -1511,7 +1579,7 @@ export class AuthorityServer {
     if ((selectedText === null) !== (selectedIcons === null) || selectedText !== null && !this.objectDescriptions)
       throw new Error('Selected details require both text and icon catalogs plus object descriptions')
     if (selectedText !== null && selectedIcons !== null) {
-      const reader = {readBytes: (filename: string) => readSelectedSupplier(dataPath, filename)}
+      const reader = {readBytes: (filename: string) => readSelectedSupplier(dataPath, filename, 64 * 1024 * 1024, this.assetLoader)}
       this.selectedDetailText = await loadOriginalSelectedDetailContent(selectedText, reader)
       this.selectedIcons = await loadOriginalSelectedIconContent(selectedIcons, reader)
     }
@@ -1595,7 +1663,7 @@ export class AuthorityServer {
     this.sessions = new MultiplayerSessionRegistry(this.hostPolicy.maxPlayers, this.mapId, [this.player.base.location.x, this.player.base.location.y])
     this.actorStates = new ActorSessionStateStore()
     this.actorStates.ensureActor(ACTOR_ID)
-    this.betaRuntime = new BetaGameplayRuntime(this.actorStates, this.hostPolicy.maxPlayers > 1)
+    this.betaRuntime = new BetaGameplayRuntime(this.actorStates, this.hostPolicy.maxPlayers > 1, { initialMapId: this.mapId })
     this.world.entityManager.enableAuthorityRegistry()
     const sourceWorld = authorityEntities(this.map).map(entity => ({ sourcePath: entity.sourcePath, mapId: entity.map.id!, type: entity.base.type,
       prototype: entity.base.prototype, role: entity === this.player ? 'controlled-prototype' as const : 'source' as const }))
@@ -1688,8 +1756,8 @@ export class AuthorityServer {
     if ((itemSpellDocument === null) !== (spellGoalDocument === null)) throw new Error('Original item spells require both spell definitions and captured animation goal tables')
     if (itemSpellDocument !== null) {
       if (!originalContent) throw new Error('Original item spells require the reviewed critter source catalog')
-      this.itemSpellContent = await loadOriginalItemSpellContent(itemSpellDocument, {readBytes: filename => readSelectedSupplier(dataPath, filename, 4 * 1024 * 1024)})
-      this.spellGoalContent = await loadOriginalSpellGoalContent(spellGoalDocument, {readBytes: filename => readSelectedSupplier(dataPath, filename, 512)})
+      this.itemSpellContent = await loadOriginalItemSpellContent(itemSpellDocument, {readBytes: filename => readSelectedSupplier(dataPath, filename, 4 * 1024 * 1024, this.assetLoader)})
+      this.spellGoalContent = await loadOriginalSpellGoalContent(spellGoalDocument, {readBytes: filename => readSelectedSupplier(dataPath, filename, 512, this.assetLoader)})
     }
     const itemSpellExecution = loadItemSpellExecution(await loadOptionalRules(this.assetLoader, dataPath, 'rules/ItemSpellExecution.json', 16384))
     if (itemSpellExecution && (!this.itemSpellContent || itemSpellExecution.actorId !== this.player.sourcePath)) throw new Error('Item-spell execution requires its matching controlled actor and source catalogs')
@@ -1860,7 +1928,7 @@ export class AuthorityServer {
     if (townmapNoteDocument !== null && (!townmapContent || !this.objectDescriptions))
       throw new Error('Townmap notes require source-backed townmaps and object descriptions')
     const townmapNoteIcons = townmapNoteDocument === null ? null : await loadOriginalTownmapNoteIconContent(townmapNoteDocument, {
-      readBytes: filename => readSelectedSupplier(dataPath, filename),
+      readBytes: filename => readSelectedSupplier(dataPath, filename, 64 * 1024 * 1024, this.assetLoader),
     })
     this.itemBirthTerrains = await loadOriginalItemBirthTerrains(await loadOptionalRules(this.assetLoader, dataPath, 'rules/OriginalItemBirthTerrain.json', 1024 * 1024), {
       readBytes: filename => this.assetLoader.loadFile(filename),
@@ -1931,13 +1999,13 @@ export class AuthorityServer {
       try{
         if(actor.base.type!=='Npc'||actor.base.prototype!==17102)throw new Error('Original NPC healing requires the actual Source17102 actor')
         const selectedDescriptor=async(reference:OriginalNpcHealingModule['inventoryArt'])=>{
-          const decoded=readOriginalNpcHealingDescriptor(reference,await readSelectedSupplier(dataPath,reference.path,65536))
+          const decoded=readOriginalNpcHealingDescriptor(reference,await readSelectedSupplier(dataPath,reference.path,65536,this.assetLoader))
           const captured=await readCapturedContentJson(capture,this.assetLoader,reference.path)
           if(JSON.stringify(decoded)!==JSON.stringify(captured))throw new Error('Original NPC healing descriptor changed between bounded hash and active content capture')
           this.assertWorldLoading();return captured
         }
         const inventoryArt=await loadOriginalNpcHealingInventoryArt(await selectedDescriptor(npcHealingModule.inventoryArt),{sources,manager,map:this.map,actor,metadata},
-          {readBytes:filename=>readSelectedSupplier(dataPath,filename,64*1024*1024)})
+          {readBytes:filename=>readSelectedSupplier(dataPath,filename,64*1024*1024,this.assetLoader)})
         if(!inventoryArt)throw new Error('Original NPC healing inventory ART descriptor is missing')
         await selectedDescriptor(npcHealingModule.animation)
         const reader=captureOriginalNpcHealingAnimationContentReader(capture,this.assetLoader as unknown as AssetLoader)
@@ -3143,7 +3211,7 @@ export class AuthorityServer {
         ownedResourceRules?.actors.some(actor => actor.id === ACTOR_ID)))
       throw new Error('Standalone Source PC resources cannot overlap another resource enrollment')
     const standaloneResources = await loadOriginalSourceResourceContent(standaloneResourceDocument, {
-      readBytes: filename => readSelectedSupplier(dataPath, filename, 32 * 1024 * 1024), world: sourceWorld,
+      readBytes: filename => readSelectedSupplier(dataPath, filename, 32 * 1024 * 1024, this.assetLoader), world: sourceWorld,
     })
     this.resources = new AuthorityResources({map: this.map, player: this.player, progression: this.progression,
       ownedRules: ownedResourceRules,
@@ -6944,27 +7012,6 @@ export class AuthorityServer {
   async start() {
     if (this.started || this.stopped) throw new Error('Authority server cannot be started twice')
     try {
-      if (this.options.retailDir) {
-        const opened = await RetailDatVirtualFs.open(this.options.retailDir, { maxCacheBytes: 32 * 1024 * 1024 })
-        const mapNames = new Set<string>()
-        let sectorsIndexed = 0
-        for (const item of opened.list('maps')) {
-          const entry = item.normalizedPath
-          const parts = entry.split('/')
-          if (parts.length >= 3 && (entry.endsWith('.sec') || parts[2] === 'map.prp')) {
-            mapNames.add(parts[1]!)
-            if (entry.endsWith('.sec')) sectorsIndexed++
-          }
-        }
-        this.retailVfs = opened
-        this.retailStreaming = Object.freeze({
-          mounted: opened.archiveNames.length > 0 || opened.entryCount > 0,
-          archivesMounted: opened.archiveNames.length,
-          mapsIndexed: mapNames.size,
-          sectorsIndexed,
-          indexedResources: opened.entryCount,
-        })
-      }
       await this.loadWorld()
       this.assertWorldLoading()
       this.httpServer = http.createServer((_request, response) => {
@@ -7460,6 +7507,16 @@ export class AuthorityServer {
     if (x < 0 || y < 0 || x >= this.map.width * Sector.Width || y >= this.map.height * Sector.Height) {
       return this.reject(command.id, 'OUT_OF_BOUNDS', 'Destination is outside the map')
     }
+    let carryElapsedMs = 0
+    let carryNextTile: Position | null = null
+    if (!this.options.pcMotion && this.movement && !this.paused && !this.stopped) {
+      const now = performance.now()
+      this.advanceMovement(now, false)
+      if (this.movement && this.movement.index + 1 < this.movement.path.length) {
+        carryNextTile = this.movement.path[this.movement.index + 1]!
+        carryElapsedMs = Math.max(0, Math.min(this.stepDurationMs - 1, Math.floor(now - this.movement.startedAt - this.movement.index * this.movement.durationMs)))
+      }
+    }
     const origin = this.player.base.location
     if(this.sourceSpellWorld&&!this.#nativeAwayFromCombatMap()&&(this.#nativeCombatRuntime||this.#pcLocationPlanningFactory&&readAuthorityOriginalPcCombatMode(this.sourceSpellWorld,this.player)?.enabled===true)){
       // The original planner owns collision, including ignoring the moving
@@ -7484,8 +7541,10 @@ export class AuthorityServer {
       .map((point): Position => [point.x, point.y])
     if (path.length < 2) return this.reject(command.id, 'NO_PATH', 'No walkable path reaches the destination')
     if (this.options.pcMotion) return this.beginNativeMovement(command, path, target, runRequested)
-    this.movement = { commandId: command.id, path, index: 0, elapsedMs: 0,
-      durationMs: this.stepDurationMs, startedAt: performance.now(), ...(pendingTravelId ? { pendingTravelId } : {}) }
+    const startedNow = performance.now()
+    const preserveStride = carryNextTile !== null && carryElapsedMs > 0 && path[1]![0] === carryNextTile[0] && path[1]![1] === carryNextTile[1]
+    this.movement = { commandId: command.id, path, index: 0, elapsedMs: preserveStride ? carryElapsedMs : 0,
+      durationMs: this.stepDurationMs, startedAt: preserveStride ? startedNow - carryElapsedMs : startedNow, ...(pendingTravelId ? { pendingTravelId } : {}) }
     this.invalidateConversations()
     this.lastCommand = { id: command.id, status: 'accepted', ...(pendingTravelId ? { type: 'travel', targetId: pendingTravelId } : {}) }
     this.publish()
@@ -9697,7 +9756,7 @@ export class AuthorityServer {
     let betaGameplayCheckpoint: CheckpointCandidate['betaGameplayCheckpoint']
     if (record(document) && Object.hasOwn(document, 'betaGameplay')) {
       const probeStore = new ActorSessionStateStore()
-      const probeRuntime = new BetaGameplayRuntime(probeStore, this.hostPolicy.maxPlayers > 1)
+      const probeRuntime = new BetaGameplayRuntime(probeStore, this.hostPolicy.maxPlayers > 1, { initialMapId: this.mapId })
       try { probeRuntime.fromCheckpoint(document.betaGameplay) } catch { throw checkpointError('CHECKPOINT_INVALID') }
       betaGameplayCheckpoint = probeRuntime.toCheckpoint()
     }
@@ -10565,15 +10624,18 @@ export class AuthorityServer {
       this.sessions.restoreGuests(candidate.multiplayerGuests)
     }
     if (candidate.betaGameplayCheckpoint) {
-      this.betaRuntime = new BetaGameplayRuntime(this.actorStates, this.hostPolicy.maxPlayers > 1)
+      this.betaRuntime = new BetaGameplayRuntime(this.actorStates, this.hostPolicy.maxPlayers > 1, { initialMapId: this.mapId })
       this.betaRuntime.fromCheckpoint(candidate.betaGameplayCheckpoint)
+      this.#syncBetaRuntimeWithWorld({ ingestMaps: false })
     } else if (candidate.actorStatesCheckpoint) {
       this.actorStates.fromCheckpoint(candidate.actorStatesCheckpoint)
-      this.betaRuntime = new BetaGameplayRuntime(this.actorStates, this.hostPolicy.maxPlayers > 1)
+      this.betaRuntime = new BetaGameplayRuntime(this.actorStates, this.hostPolicy.maxPlayers > 1, { initialMapId: this.mapId })
+      this.#syncBetaRuntimeWithWorld({ ingestMaps: true })
     } else {
       this.actorStates.clear()
       this.actorStates.ensureActor(ACTOR_ID)
-      this.betaRuntime = new BetaGameplayRuntime(this.actorStates, this.hostPolicy.maxPlayers > 1)
+      this.betaRuntime = new BetaGameplayRuntime(this.actorStates, this.hostPolicy.maxPlayers > 1, { initialMapId: this.mapId })
+      this.#syncBetaRuntimeWithWorld({ ingestMaps: true })
     }
     this.#guestClaimedItems.clear()
     // A failed restore never reaches this point. Old-epoch lines and speaker
@@ -10585,7 +10647,83 @@ export class AuthorityServer {
     } finally { authorityProfile.end(profileSpan) }
   }
 
+  #syncBetaRuntimeWithWorld(options?: { readonly ingestMaps?: boolean }): void {
+    if (!this.betaRuntime || !this.player) return
+    if (options?.ingestMaps && this.mapId !== 'Inventory workshop') {
+      for (const [id, map] of this.maps) {
+        if (id === 'Inventory workshop') continue
+        const seeds: BetaAuthoritativeMapEntitySeed[] = []
+        for (const ent of authorityEntities(map)) {
+          if (ent === this.player) continue
+          const kind = String(ent.base.type)
+          if (kind !== 'Npc' && kind !== 'Portal' && kind !== 'Container' && kind !== 'Trap') continue
+          const entId = ent.sourcePath || ent.id
+          const loc: readonly [number, number] = [ent.base.location.x, ent.base.location.y]
+          const portal = (ent as { portal?: { flags?: { has(f: string): boolean }; lockDifficulty?: number; keyID?: number } }).portal
+          const container = (ent as { container?: { flags?: { has(f: string): boolean }; lockDifficulty?: number; keyId?: number } }).container
+          const npc = (ent as { npc?: { flags?: { has(f: string): boolean }; expWorth?: number }; critter?: { substituteInventoryId?: string | null } }).npc
+          const critter = (ent as { critter?: { substituteInventoryId?: string | null } }).critter
+          const trap = (ent as { trap?: { difficulty?: number } }).trap
+          const locked = Boolean(portal?.flags?.has('Locked') || container?.flags?.has('Locked'))
+          const lockDifficulty = portal?.lockDifficulty ?? container?.lockDifficulty
+          const keyId = portal?.keyID ?? container?.keyId ?? null
+          const hostile = Boolean(npc?.flags?.has('KillOnSight') || npc?.flags?.has('Fighting'))
+          const isShopkeeper = Boolean(critter?.substituteInventoryId)
+          seeds.push({
+            id: entId,
+            type: kind,
+            name: entId.split('/').at(-1)?.replace(/\.json$/i, '') ?? entId,
+            location: loc,
+            locked,
+            lockDifficulty,
+            keyId,
+            trapDifficulty: trap?.difficulty,
+            hostile,
+            isShopkeeper,
+            xpReward: npc?.expWorth,
+          })
+        }
+        if (seeds.length > 0) this.betaRuntime.ingestAuthoritativeMapEntities(id, seeds)
+      }
+    }
+    if (this.mapId !== 'Inventory workshop') {
+      let vitals: { hitPoints: number; maxHitPoints: number; fatiguePoints: number; maxFatigue: number; alive: boolean; unconscious: boolean } | undefined
+      try {
+        if (this.resources?.has(ACTOR_ID)) {
+          const r = readAuthorityResourceActor(this.resources, this.player)
+          vitals = {
+            hitPoints: r.hitPoints,
+            maxHitPoints: r.maxHitPoints,
+            fatiguePoints: r.fatiguePoints,
+            maxFatigue: r.maxFatigue,
+            alive: r.life !== 'dead',
+            unconscious: r.life === 'unconscious',
+          }
+        }
+      } catch { /* retain previous snapshot if resource draft is mid-transition */ }
+      const prog = this.progression?.combatStats() ?? null
+      let goldAmount: number | undefined
+      try {
+        if (this.gold) {
+          const pile = this.gold.recipientPile(this.player.sourcePath)
+          goldAmount = pile ? this.gold.amount(pile.id) : 0
+        }
+      } catch { /* ignore */ }
+      this.betaRuntime.syncOwnerFromAuthoritativePlayer(ACTOR_ID, {
+        ...(vitals ?? {}),
+        ...(prog ? {
+          level: prog.level,
+          experiencePoints: prog.experiencePoints,
+          unspentPoints: prog.unspentPoints,
+          attributes: { ...prog.attributes },
+        } : {}),
+        ...(goldAmount !== undefined ? { gold: goldAmount } : {}),
+      })
+    }
+  }
+
   #buildPartyPresence(): readonly BetaRemoteActorPresence[] {
+    this.#syncBetaRuntimeWithWorld({ ingestMaps: false })
     const out: BetaRemoteActorPresence[] = []
     const combatActive = this.betaRuntime?.snapshotFor(ACTOR_ID, this.mapId).combat.active ?? false
     const ownerState = this.actorStates.ensureActor(ACTOR_ID)
@@ -10639,15 +10777,6 @@ export class AuthorityServer {
   async #executeBetaCommand(actorId: string, mapId: string, location: readonly [number, number], id: number, raw: Record<string, unknown>) {
     const type = raw.type
     if (!isBetaCommandType(type)) return this.reject(id, 'INVALID_COMMAND', 'Unsupported Beta command')
-    let retailScriptBytes: Uint8Array | undefined
-    let retailScriptEntry: string | undefined
-    if (type === 'run-retail-script' && typeof raw.scriptPath === 'string' && raw.scriptPath.trim()) {
-      const sp = raw.scriptPath.trim()
-      if (!this.retailVfs) return this.reject(id, 'RETAIL_UNMOUNTED', 'No retail Arcanum directory is mounted on this server')
-      if (!this.retailVfs.has(sp)) return this.reject(id, 'SCRIPT_NOT_FOUND', `Retail script not found: ${sp}`)
-      retailScriptBytes = await this.retailVfs.readBytes(sp)
-      retailScriptEntry = sp
-    }
     const positions = new Map<string, { readonly mapId: string; readonly location: readonly [number, number] }>()
     const activeIds: string[] = [ACTOR_ID]
     positions.set(ACTOR_ID, { mapId: this.mapId, location: [this.player.base.location.x, this.player.base.location.y] })
@@ -10665,12 +10794,44 @@ export class AuthorityServer {
       activePlayerPositions: positions,
       isMultiplayer: this.hostPolicy.maxPlayers > 1,
       nowMs: Date.now(),
-      ...(retailScriptBytes ? { retailScriptBytes, retailScriptEntry } : {}),
     })
     if (!outcome.ok) return this.reject(id, outcome.code, outcome.message)
+    let effectiveMapId = mapId
+    let mapTransition: { readonly availableInLoadedWorld: boolean; readonly targetMapId: string; readonly destinationTile?: readonly [number, number] } | undefined
+    if (outcome.requestedTransition) {
+      const targetMap = this.maps.get(outcome.requestedTransition.targetMapId)
+      if (targetMap) {
+        const candidateX = outcome.requestedTransition.sectorX * 64 + 32
+        const candidateY = outcome.requestedTransition.sectorY * 64 + 32
+        const startLoc = targetMap.getStartLocation()
+        const destTile: readonly [number, number] = !targetMap.isTileBlocked(candidateX, candidateY)
+          ? [candidateX, candidateY]
+          : [startLoc.x, startLoc.y]
+        for (const p of this.sessions?.listPlayers() ?? []) {
+          if (p.actorId !== ACTOR_ID && p.connected) {
+            const rec = this.sessions?.getByActorId(p.actorId)
+            if (rec) {
+              rec.mapId = outcome.requestedTransition.targetMapId
+              rec.location = [destTile[0], destTile[1]]
+            }
+          }
+        }
+        effectiveMapId = outcome.requestedTransition.targetMapId
+        mapTransition = {
+          availableInLoadedWorld: true,
+          targetMapId: outcome.requestedTransition.targetMapId,
+          destinationTile: destTile,
+        }
+      } else {
+        mapTransition = {
+          availableInLoadedWorld: false,
+          targetMapId: outcome.requestedTransition.targetMapId,
+        }
+      }
+    }
     const partyActors = this.#buildPartyPresence()
-    const enrichedSnapshot = this.betaRuntime.snapshotFor(actorId, mapId, partyActors)
-    const enrichedResult = { ...outcome.result, snapshot: enrichedSnapshot }
+    const enrichedSnapshot = this.betaRuntime.snapshotFor(actorId, effectiveMapId, partyActors)
+    const enrichedResult = { ...outcome.result, ...(mapTransition ? { mapTransition } : {}), snapshot: enrichedSnapshot }
     if (outcome.audioCues) {
       for (const cue of outcome.audioCues) {
         this.io?.to('authority:joined').emit('authority:audio', cue)
@@ -11923,11 +12084,6 @@ export class AuthorityServer {
       // A stopped load may still be awaiting a bounded local read. Let it
       // reach its cancellation gate before tearing down its staged resources.
       await this.loadingWorld?.catch(() => {})
-      if (this.retailVfs) {
-        const vfs = this.retailVfs
-        this.retailVfs = null
-        await vfs.close().catch(() => {})
-      }
       // Native retire resolves on leaving the OUTERMOST Owner/kernel scope.
       // Await continuation runs after its synchronous prepare/commit driver's
       // fault, rollback and discard have returned. Never close journal/cache
@@ -12023,6 +12179,11 @@ export class AuthorityServer {
       if (this.io) await new Promise<void>(resolve => this.io.close(() => resolve()))
       else if (this.httpServer?.listening) await new Promise<void>(resolve => this.httpServer.close(() => resolve()))
       if (this.assetLoader) {
+        for (const oamod of this.assetLoader.oamodArchives ?? []) {
+          try { oamod.close() } catch { /* ignore */ }
+        }
+        if (this.assetLoader.oamodArchives) this.assetLoader.oamodArchives.length = 0
+        this.assetLoader.fbCache?.clearMemory()
         await Promise.all(this.assetLoader.archives.map(archive => new Promise<void>(resolve => archive.close(() => resolve()))))
         this.assetLoader.archives.length = 0
         this.assetLoader.archiveEntries?.clear()

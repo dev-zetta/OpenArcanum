@@ -43,6 +43,7 @@ before(async () => {
         export { default as SectorCache } from './shared/map/SectorCache.ts';
         export { default as Spritesheet } from './client/isometric/Spritesheet.ts';
         export { default as IsoSprite } from './client/isometric/Sprite.ts';
+        export { default as Render } from './shared/entity/systems/Render.ts';
         export { default as PIXI } from './client/libs/PIXI.ts';
         export { Filter } from './client/render/Filter.ts';
       `,
@@ -844,6 +845,81 @@ test('open portal state clears only that portal, retaining solid walls, occupant
   door.portalOpen = false
   door.base.flags.add('Off')
   assert.equal(map.isTileBlocked(1, 1), false, 'inactive object filtering still takes precedence')
+})
+
+test('original Wall pieces block walking across solid and window NoBlock records while allowing doorway arches and Passwalled walls', () => {
+  const flags = values => { const result = new engine.Flags(); result.set(values); return result }
+  const tile = { type: 'Tile', blocked: false }
+  const wallAid = (piece: number) => ((1 << 28) | ((piece & 63) << 14)) >>> 0
+  const wall = mutableFixture({
+    base: { type: 'Wall', flags: flags(['SeeThrough', 'ShootThrough', 'NoBlock', 'ProvidesCover']) },
+    spell: { flags: flags([]) },
+    visual: { classes: { current: { rawId: wallAid(0) } } },
+  })
+  const map = Object.create(engine.GameMap.prototype)
+  map.getSectorFromLocation = () => ({ getTileFromLocation: () => tile, getTileEntities: () => ({ wall }) })
+  assert.equal(map.isTileBlocked(1, 1), true, 'solid cliff/base Wall blocks walking even with NoBlock')
+  wall.visual.classes.current.rawId = wallAid(10)
+  assert.equal(map.isTileBlocked(1, 1), true, 'small window Wall blocks walking on foot')
+  wall.visual.classes.current.rawId = wallAid(25)
+  assert.equal(map.isTileBlocked(1, 1), false, 'doorway arch Wall allows passage when paired portal is absent or open')
+  wall.visual.classes.current.rawId = wallAid(0)
+  wall.spell.flags.add('Passwalled')
+  assert.equal(map.isTileBlocked(1, 1), false, 'Passwalled solid Wall allows passage')
+})
+
+test('IsoSprite places Flat and Flat+UnderAll objects into lower depth bands across multi-tile spans', () => {
+  const isometric = { projector: { projectXY: (p: { x: number; y: number }) => ({ x: p.x - p.y, y: (p.x + p.y) * 0.5 }) } }
+  const flags = (values: string[]) => { const result = new engine.Flags(); result.set(values); return result }
+  const makeIso = (tileX: number, tileY: number, baseFlags: string[], scenFlags: string[] = [], type = 'Scenery') => {
+    const iso = new engine.IsoSprite(isometric)
+    iso._isoPosition.x = tileX * 40
+    iso._isoPosition.y = tileY * 40
+    iso.data = { data: { base: { type, flags: flags(baseFlags) }, scenery: { flags: flags(scenFlags) } } }
+    iso.updateDepth()
+    return iso
+  }
+  const actorBehind = makeIso(10, 10, [], [], 'Pc')
+  const multiTileFlatAhead = makeIso(12, 12, ['Flat'])
+  const bloodUnderAllAhead = makeIso(14, 14, ['Flat'], ['UnderAll'])
+  try {
+    assert.ok(bloodUnderAllAhead.zIndex < multiTileFlatAhead.zIndex, 'Flat+UnderAll renders below ordinary Flat decals across tiles')
+    assert.ok(multiTileFlatAhead.zIndex < actorBehind.zIndex, 'multi-tile Flat plank/decal renders below standing actors on earlier rows')
+  } finally {
+    actorBehind.destroy()
+    multiTileFlatAhead.destroy()
+    bloodUnderAllAhead.destroy()
+  }
+})
+
+test('Render auto-loops multi-frame Scenery with Meta.animated=false unless Scenery.flags has NoAutoAnimate', () => {
+  const flags = (values: string[]) => { const result = new engine.Flags(); result.set(values); return result }
+  const calls: { elapsed: number; rate: number; loopOverride: boolean | undefined }[] = []
+  const makeScenery = (totalFrames: number, scenFlags: string[], baseFlags: string[] = []) => ({
+    base: { type: 'Scenery', flags: flags(baseFlags) },
+    scenery: { flags: flags(scenFlags) },
+    visual: {
+      classes: {
+        current: {
+          sprite: {
+            totalFrames,
+            update(elapsed: number, rate: number, loopOverride?: boolean) {
+              calls.push({ elapsed, rate, loopOverride })
+            },
+          },
+        },
+      },
+    },
+  })
+  const renderSystem = Object.create(engine.Render.prototype)
+  renderSystem.getVisualRate = () => 1
+  renderSystem.processVisual(makeScenery(20, ['Respawnable', 'SoundMedium']), 125)
+  assert.deepEqual(calls, [{ elapsed: 125, rate: 1, loopOverride: true }], 'CampFire multi-frame scenery loops')
+  calls.length = 0
+  renderSystem.processVisual(makeScenery(4, ['NoAutoAnimate', 'UnderAll']), 125)
+  assert.deepEqual(calls, [], 'NoAutoAnimate scenery variant stays static')
+  renderSystem.processVisual(makeScenery(1, []), 125)
+  assert.deepEqual(calls, [{ elapsed: 125, rate: 1, loopOverride: undefined }], 'single-frame static scenery does not force loop')
 })
 
 test('converted source paths distinguish duplicate basenames independently of runtime GUID allocation', async () => {

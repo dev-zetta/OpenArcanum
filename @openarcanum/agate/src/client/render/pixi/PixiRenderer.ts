@@ -16,8 +16,32 @@ import ProfilerGpuTimer from './ProfilerGpuTimer'
 export default class PixiRenderer extends BaseRenderer {
   private readonly viewportCulling=new ClientViewportCulling()
   private readonly profilerGpu = new ProfilerGpuTimer()
+  private readonly postRenderListeners = new Set<(canvas: HTMLCanvasElement, resolution: number) => void>()
   clearViewportCulling():void {this.viewportCulling.clear()}
-  stop():void {this.profilerGpu.dispose();this.clearViewportCulling();super.stop()}
+  stop():void {this.postRenderListeners.clear();this.profilerGpu.dispose();this.clearViewportCulling();super.stop()}
+  addPostRenderListener(listener: (canvas: HTMLCanvasElement, resolution: number) => void): () => void {
+    this.postRenderListeners.add(listener)
+    return () => { this.postRenderListeners.delete(listener) }
+  }
+  private notifyPostRender(): void {
+    if (this.postRenderListeners.size === 0) return
+    const canvas = this.clientEngine.scene?.canvas
+    if (!canvas) return
+    const resolution = this.renderer.resolution || 1
+    for (const listener of this.postRenderListeners) {
+      listener(canvas, resolution)
+    }
+  }
+  renderCurrentStageForObservers(): void {
+    if (!this.isReady || this.stopped || this.postRenderListeners.size === 0) return
+    this.viewport.update(0)
+    this.viewportCulling.frame(this.clientEngine.map?.rootGroup, this.pixi.screen)
+    const scene = this.clientEngine.scene
+    if (scene.roofLayer) scene.roofLayer.updateVisibility(this.clientEngine.player?.base.location)
+    if (scene.lightLayer) scene.lightLayer.update()
+    this.renderer.render({ container: this.pixi.stage })
+    this.notifyPostRender()
+  }
   declare sprites: Record<string, Sprite>
   declare isReady: boolean
   declare stopped: boolean
@@ -139,6 +163,7 @@ export default class PixiRenderer extends BaseRenderer {
       this.profilerGpu.end()
       rendererProfile.end(submit)
     }
+    this.notifyPostRender()
   }
 
   /**

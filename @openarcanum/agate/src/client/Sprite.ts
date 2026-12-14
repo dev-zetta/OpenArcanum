@@ -84,10 +84,54 @@ import type {NativeWallOcclusionGeometry, WallOcclusionSides} from './render/Nat
 import {nativeRoofOcclusionGeometry, NativeRoofOcclusionFilter} from './render/NativeRoofOcclusion'
 import type {NativeRoofOcclusionGeometry, NativeRoofOcclusionInput} from './render/NativeRoofOcclusion'
 
-const groundCullingOwners=new WeakMap<IsoSprite,{readonly owner:WeakRef<Sprite>;readonly hook:NonNullable<IsoSprite['onRender']>}>()
+const kSpriteMeta = Symbol('spriteMeta')
+const kSpriteData = Symbol('spriteData')
+const kSpriteIso = Symbol('spriteIso')
+const kCullMetaRef = Symbol('cullMetaRef')
+const kCullDataRef = Symbol('cullDataRef')
+const kRenderHook = Symbol('renderHook')
 
 export default class Sprite {
-  declare meta: VisualClass
+  [kSpriteMeta]!: VisualClass;
+  [kSpriteData]: unknown = undefined;
+  [kSpriteIso]!: IsoSprite & { data: Sprite };
+  [kCullMetaRef]: object | null = null;
+  [kCullDataRef]: object | null = null;
+  [kRenderHook]: (() => void) | null = null
+  private ensureRenderHook(): void {
+    if (this[kSpriteIso].destroyed) return
+    this[kRenderHook] ??= () => { this.refreshTerrainPresentation(); this.refreshWallOcclusionPresentation(); this.refreshRoofOcclusionPresentation() }
+    if (this[kSpriteIso].onRender === null) {
+      this[kSpriteIso].onRender = this[kRenderHook]
+      if (this.placement === 'original-ground') IsoSprite._bumpGroundCullingEpoch()
+    }
+  }
+  get meta(): VisualClass { return this[kSpriteMeta] }
+  set meta(value: VisualClass) {
+    this[kSpriteMeta] = value
+    const t = value && typeof value === 'object' ? Object.getOwnPropertyDescriptor(value, 'type')?.value : undefined
+    this[kCullMetaRef] = t === 'Tile' || t === 'Facade' ? value : null
+    if (this.placement === 'original-ground') IsoSprite._bumpGroundCullingEpoch()
+  }
+  get data(): unknown { return this[kSpriteData] }
+  set data(value: unknown) {
+    this[kSpriteData] = value
+    let valid = false
+    if (value && typeof value === 'object') {
+      const t = Object.getOwnPropertyDescriptor(value, 'type')?.value
+      if (t === 'Tile' || t === 'Facade') {
+        valid = true
+        let level = 0
+        for (let cur: object | null = value; cur; cur = Object.getPrototypeOf(cur)) {
+          if (++level > 64 || Object.hasOwn(cur, 'base') || Object.hasOwn(cur, 'visual')) { valid = false; break }
+        }
+      }
+    }
+    this[kCullDataRef] = valid ? (value as object) : null
+    if (this.placement === 'original-ground') IsoSprite._bumpGroundCullingEpoch()
+  }
+  get iso(): IsoSprite & { data: Sprite } { return this[kSpriteIso] }
+  set iso(value: IsoSprite & { data: Sprite }) { this[kSpriteIso] = value }
   declare portalStateFrame: number | undefined
 
   declare scene: Scene
@@ -104,9 +148,7 @@ export default class Sprite {
   declare loading: boolean
   declare variants: Record<string, Stage>[]
   declare stages: Record<string, Stage>
-  declare data: unknown
   declare offset: Vec2
-  declare iso: IsoSprite & { data: Sprite }
   /** Current-playback presentation callback; load/change clears it synchronously.
    * Never use this observer to authorize a gameplay action. */
   declare onTriggerFrame: (() => void) | undefined
@@ -135,7 +177,7 @@ export default class Sprite {
   get roofOcclusionPresentation(): NativeRoofOcclusionGeometry | null {return this.roofPlan}
 
   setRoofOcclusion(presentation: NativeRoofOcclusionInput | null): void {
-    if (presentation !== null) nativeRoofOcclusionGeometry(presentation)
+    if (presentation !== null) { nativeRoofOcclusionGeometry(presentation); this.ensureRenderHook() }
     this.roofInput = presentation === null ? null : Object.freeze({aid: presentation.aid, corners: Object.freeze([...presentation.corners])})
     this.refreshRoofOcclusionPresentation()
   }
@@ -167,6 +209,7 @@ export default class Sprite {
    * Converted flags, serialized alpha, sprite picking and shared ART stay intact. */
   setWallOcclusion(sideFlags: WallOcclusionSides | null): void {
     if (sideFlags !== null && ![0, 2, 4, 6].includes(sideFlags)) throw new Error('Invalid wall occlusion sides')
+    if (sideFlags !== null) this.ensureRenderHook()
     this.wallSideFlags = sideFlags
     this.refreshWallOcclusionPresentation()
     this.refreshRoofOcclusionPresentation()
@@ -204,22 +247,24 @@ export default class Sprite {
    * can change terrain without an animation tick or a changed logical pose. */
   /** Private constructor-role certificate for floor-art GPU culling. It
    * grants no entity, Source role or metadata/provider permission. */
+  static markStaticSectorFloorGroup(group: Container): void {
+    IsoSprite._markStaticSectorFloorGroup(group)
+  }
+  static bumpGroundCullingEpoch(): void {
+    IsoSprite._bumpGroundCullingEpoch()
+  }
   static isOriginalGroundCullingSprite(iso:IsoSprite):boolean {
-    const record=groundCullingOwners.get(iso),owner=record?.owner.deref()
-    if(!record||!owner||owner.placement!=='original-ground'||Object.getOwnPropertyDescriptor(owner,'iso')?.value!==iso||iso.destroyed||
-      Object.getOwnPropertyDescriptor(iso,'_onRender')?.value!==record.hook||Object.getOwnPropertyDescriptor(iso,'_presentationOffsetY')?.value!==0||
+    const owner=IsoSprite._getGroundCullingOwner(iso) as Sprite|null
+    if(!owner||owner.placement!=='original-ground'||iso.destroyed||owner[kSpriteIso]!==iso||
+      (iso as unknown as {_onRender:unknown})._onRender!==null||!IsoSprite._isZeroPresentationOffset(iso)||
       iso.setPresentationOffsetY!==groundCullingSetOffset||owner.refreshTerrainPresentation!==groundCullingTerrain||
       owner.refreshWallOcclusionPresentation!==groundCullingWall||owner.refreshRoofOcclusionPresentation!==groundCullingRoof||
       owner.wallSideFlags!==null||owner.roofInput!==null||owner.wadingFilter!==null||owner.wallFilter!==null||owner.roofFilter!==null)return false
-    const metadata=Object.getOwnPropertyDescriptor(owner,'meta')?.value,data=Object.getOwnPropertyDescriptor(owner,'data')?.value
-    if(!metadata||Object.getOwnPropertyDescriptor(metadata,'type')?.value!=='Tile'||!data||typeof data!=='object'||
-      Object.getOwnPropertyDescriptor(data,'type')?.value!=='Tile')return false
-    // Both callback readers inspect Base; Wall also reads Visual before its
-    // type gate. Refuse inherited DATA as well as getters instead of invoking.
-    let level=0
-    for(let value:object|null=data;value;value=Object.getPrototypeOf(value)){
-      if(++level>64||Object.getOwnPropertyDescriptor(value,'base')||Object.getOwnPropertyDescriptor(value,'visual'))return false
-    }
+    const metadata=owner[kSpriteMeta],data=owner[kSpriteData]
+    if(!metadata||owner[kCullMetaRef]!==metadata||(metadata.type!=='Tile'&&metadata.type!=='Facade')||
+      !data||typeof data!=='object'||owner[kCullDataRef]!==data)return false
+    const dataType=(data as {type?:unknown}).type
+    if((dataType!=='Tile'&&dataType!=='Facade')||'base' in data||'visual' in data)return false
     return true
   }
   refreshTerrainPresentation(): void {
@@ -297,12 +342,16 @@ export default class Sprite {
     sprite.data = this
 
     this.iso = sprite
-    // Pixi runs onRender before transform updates and render instructions.
-    sprite.onRender = () => { this.refreshTerrainPresentation(); this.refreshWallOcclusionPresentation(); this.refreshRoofOcclusionPresentation() }
-    if(placement==='original-ground')groundCullingOwners.set(sprite,{owner:new WeakRef(this),hook:sprite.onRender})
+    // Only dynamic/object sprites need per-frame presentation callbacks in Pixi's
+    // RenderGroup._onRenderContainers; 36,864 static floor tiles stay callback-free.
+    if (placement === 'original-ground') {
+      IsoSprite._bindGroundCullingOwner(sprite, this)
+    } else {
+      this.ensureRenderHook()
+    }
     sprite.on('destroyed', () => {
       this.#loadedClip = null; this.#preparedClips.clear()
-      groundCullingOwners.delete(sprite)
+      IsoSprite._bindGroundCullingOwner(sprite, null)
       this.wadingFilter?.destroy(); this.wadingFilter = null
       this.wallFilter?.destroy(); this.wallFilter = null
       this.roofFilter?.destroy(); this.roofFilter = null
@@ -696,7 +745,8 @@ export default class Sprite {
     // Authority presentation refreshes the same frame when direction changes.
     // Repainting it must not repeatedly reset the animation's fractional clock.
     if (index !== this.frame) { this.animationPosition = index; this.totalElapsed = 0; this.firstAnimationAdvance = false }
-    this.frame = index; this.setTexture(texture)
+    this.frame = index
+    if (this.iso.texture !== texture) this.setTexture(texture)
     const keys = this.generateKeys(); this.stageKey = keys.stageKey; this.frameKey = keys.frameKey
   }
 
@@ -779,18 +829,23 @@ export default class Sprite {
    * @param elapsed
    * @param speed
    */
-  update(elapsed: number, speed: number = 1.0) {
+  update(elapsed: number, speed: number = 1.0, loopOverride?: boolean) {
     if (this.loading || this.iso.destroyed || this.portalStateFrame !== undefined || !this.frameRate) return
     const spritesheet = this.spritesheet
     if (!spritesheet) return
+    const animated = loopOverride ?? this.animated
     const next = advanceSpriteAnimation({ position: this.animationPosition, firstAdvance: this.firstAnimationAdvance },
-      { frameRate: this.frameRate, animated: this.animated, triggerFrame: this.triggerFrame }, spritesheet.totalFrames, elapsed, speed)
+      { frameRate: this.frameRate, animated, triggerFrame: this.triggerFrame }, spritesheet.totalFrames, elapsed, speed)
     const texture = spritesheet.getTextureByIndex(next.frame)
     if (!texture) throw new Error(`Missing sprite frame texture: ${next.frame}`)
     this.animationPosition = next.position; this.firstAnimationAdvance = next.firstAdvance
     this.totalElapsed = Math.min(Number.MAX_SAFE_INTEGER, this.totalElapsed + elapsed * speed)
-    this.frame = next.frame; this.setTexture(texture)
-    const keys = this.generateKeys(); this.stageKey = keys.stageKey; this.frameKey = keys.frameKey
+    const frameChanged = next.frame !== this.frame
+    this.frame = next.frame
+    if (this.iso.texture !== texture) this.setTexture(texture)
+    if (frameChanged || !this.stageKey) {
+      const keys = this.generateKeys(); this.stageKey = keys.stageKey; this.frameKey = keys.frameKey
+    }
     // Commit presentation before invoking a callback that may seek/change/load.
     if (next.triggered) this.onTriggerFrame?.()
   }

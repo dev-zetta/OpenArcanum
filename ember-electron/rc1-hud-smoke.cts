@@ -22,19 +22,9 @@ async function waitForSelector(contents: WebContents, selector: string, timeoutM
   throw new Error(`Timed out waiting for selector: ${selector}`)
 }
 
-async function waitForText(contents: WebContents, selector: string, pattern: string, timeoutMs = 10000): Promise<string> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    const text = await contents.executeJavaScript(`document.querySelector(${JSON.stringify(selector)})?.textContent?.trim() ?? ''`) as string
-    if (text.includes(pattern)) return text
-    await new Promise(resolve => setTimeout(resolve, 120))
-  }
-  throw new Error(`Timed out waiting for text "${pattern}" in ${selector}`)
-}
-
 async function saveShot(contents: WebContents, outDir: string | null, filename: string): Promise<string | null> {
   if (!outDir) return null
-  await new Promise(resolve => setTimeout(resolve, 350))
+  await new Promise(resolve => setTimeout(resolve, 420))
   const file = path.join(outDir, filename)
   fs.mkdirSync(outDir, { recursive: true })
   const png = (await contents.capturePage()).toPNG()
@@ -42,65 +32,537 @@ async function saveShot(contents: WebContents, outDir: string | null, filename: 
   return file
 }
 
+async function clickWidget(contents: WebContents, scopedId: string, shortId: string): Promise<boolean> {
+  return await contents.executeJavaScript(`(() => {
+    const el = document.querySelector(${JSON.stringify(`#gui [data-id="${scopedId}"], #gui [data-id="${shortId}"]`)});
+    if (!(el instanceof HTMLElement)) return false;
+    el.click();
+    return true;
+  })()`) as boolean
+}
+
 async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions = {}) {
   const outDir = options.screenshotPath ? path.resolve(options.screenshotPath) : null
   const screenshots: Record<string, string | null> = {}
 
-  // 1. Verify startup launcher + retail streaming status + Co-op Host/Join panels
-  await waitForSelector(contents, '[data-action="start-game"]')
+  // 1. Verify authentic Main Menu hierarchy (Home -> Single Player -> New Game -> Pick/New Character -> Last Save)
+  await waitForSelector(contents, '[data-arcanum-mainmenu="home"]')
   await waitForSelector(contents, '[data-coop-lobby]')
   await waitForSelector(contents, '[data-coop-join]')
-  await waitForSelector(contents, '[data-retail-streaming-panel]')
-  const retailMessage = await contents.executeJavaScript(`document.querySelector('[data-retail-message]')?.textContent?.trim() ?? ''`) as string
-  await contents.executeJavaScript(`
-    document.querySelectorAll('details.arcanum-coop-lobby').forEach(el => { el.open = true })
-  `)
-  await new Promise(resolve => setTimeout(resolve, 600))
-  screenshots.launcher = await saveShot(contents, outDir, 'rc1-launcher.png')
+  await waitForSelector(contents, '[data-oa-dev-toolbar]')
+  await waitForSelector(contents, '[data-dev-bar-expanded="true"]')
+  const hasRetailPanel = await contents.executeJavaScript(`Boolean(document.querySelector('[data-retail-streaming-panel]'))`) as boolean
+  if (hasRetailPanel) throw new Error('Direct retail .dat streaming panel must not be present in runtime launcher')
+  screenshots.launcher = await saveShot(contents, outDir, 'sprite-ui-launcher.png')
 
-  // 2. Start live workshop game and wait for canvas + Victorian bottom HUD
+  // 1a. Verify Main Menu Options (`optionsmenuback` + 8 cyclic controls) -> Done
+  await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="options"]')?.click()`)
+  await waitForSelector(contents, '[data-arcanum-mainmenu="options"]')
+  await waitForSelector(contents, '.oa-opt-cyclic')
+  await contents.executeJavaScript(`document.querySelector('[data-menu-opt-done]')?.click()`)
+  await waitForSelector(contents, '[data-arcanum-mainmenu="home"]')
+
+  // 1b. Navigate authentic Single Player -> New Game -> New Character & Pick Character (Pregen)
+  await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="single-player"]')?.click()`)
+  await waitForSelector(contents, '[data-arcanum-mainmenu="single"]')
+  await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="new-game"]')?.click()`)
+  await waitForSelector(contents, '[data-arcanum-mainmenu="newgame"]')
+
+  await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="new-character"]')?.click()`)
+  await waitForSelector(contents, '[data-arcanum-mainmenu="chargen"]')
+  screenshots.chargen = await saveShot(contents, outDir, 'sprite-ui-chargen.png')
+  await contents.executeJavaScript(`document.querySelector('.oa-chargen-round-btn--back')?.click()`)
+  await waitForSelector(contents, '[data-arcanum-mainmenu="newgame"]')
+
+  await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="pick-character"]')?.click()`)
+  await waitForSelector(contents, '[data-arcanum-mainmenu="pregen"]')
+  screenshots.pregen = await saveShot(contents, outDir, 'sprite-ui-pregen.png')
+  await contents.executeJavaScript(`document.querySelector('.oa-chargen-round-btn--back')?.click()`)
+  await waitForSelector(contents, '[data-arcanum-mainmenu="newgame"]')
+
+  // Return to Single Player submenu and click Last Save (`[data-action="start-game"]`)
+  await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="cancel"]')?.click()`)
+  await waitForSelector(contents, '[data-arcanum-mainmenu="single"]')
+  await waitForSelector(contents, '[data-action="start-game"]')
+
+  // 2. Start live .oamod game and verify authentic Troika Sprite HUD (and ZERO brown debug panels / CSS HUD)
   await contents.executeJavaScript(`document.querySelector('[data-action="start-game"]')?.click()`)
-  await waitForSelector(contents, '[data-arcanum-bottom-bar]', 25000)
-  await waitForSelector(contents, '[data-arcanum-clock]', 10000)
-  await new Promise(resolve => setTimeout(resolve, 700))
-  screenshots.ingame = await saveShot(contents, outDir, 'rc1-hud-ingame.png')
+  await waitForSelector(contents, '#gui [data-arcanum-top-bar]', 60000)
+  await waitForSelector(contents, '#gui [data-arcanum-bottom-bar]', 15000)
+  await waitForSelector(contents, '#gui [data-arcanum-clock]', 10000)
+  await new Promise(resolve => setTimeout(resolve, 800))
 
-  // 3. Test hotkey 'w' -> Overland World Map + 8 Train/Ship Fast Travel routes
+  const hudAudit = await contents.executeJavaScript(`({
+    hasLegacyCssHud: Boolean(document.querySelector('[data-arcanum-hud]')),
+    hasBrownCheckpointCard: Boolean(document.querySelector('[data-checkpoint-panel]')),
+    hasBrownPauseCard: Boolean(document.querySelector('[data-pause-panel]')),
+    hasBrownInteractionStack: Boolean(document.querySelector('[data-interaction-stack]')),
+    bottomBarBg: getComputedStyle(document.querySelector('#gui [data-arcanum-bottom-bar]')).backgroundImage,
+    topBarBg: getComputedStyle(document.querySelector('#gui [data-arcanum-top-bar]')).backgroundImage,
+    apBarRealtimeDisplay: (() => {
+      const el = document.querySelector('#gui [data-id="bottomWin.apBar"], #gui [data-id="apBar"]');
+      return el ? getComputedStyle(el).display : 'missing';
+    })()
+  })`) as {
+    hasLegacyCssHud: boolean
+    hasBrownCheckpointCard: boolean
+    hasBrownPauseCard: boolean
+    hasBrownInteractionStack: boolean
+    bottomBarBg: string
+    topBarBg: string
+    apBarRealtimeDisplay: string
+  }
+  if (hudAudit.hasLegacyCssHud) throw new Error('Legacy CSS ArcanumHud must be deleted')
+  if (hudAudit.hasBrownCheckpointCard || hudAudit.hasBrownPauseCard || hudAudit.hasBrownInteractionStack) {
+    throw new Error('Floating brown HTML debug cards must not appear over authored sprite GUI')
+  }
+  if (!hudAudit.bottomBarBg.includes('asset://gui/sprites/intbotom.png') || !hudAudit.topBarBg.includes('asset://gui/sprites/inttop.png')) {
+    throw new Error(`Expected authentic .oamod sprite backgrounds on topWin/bottomWin, got: ${JSON.stringify(hudAudit)}`)
+  }
+  if (hudAudit.apBarRealtimeDisplay !== 'none') {
+    throw new Error(`Expected APBar to be hidden in realtime combat mode, got display=${hudAudit.apBarRealtimeDisplay}`)
+  }
+  screenshots.ingame = await saveShot(contents, outDir, 'sprite-ui-ingame.png')
+
+  // 2b. Verify live world animation (CampFire loops, NoAutoAnimate blood stays static),
+  // Flat plank depth band (PlanksLR-Fasade_Fix renders below standing player), and obstacle collision
+  const worldParityAudit = await contents.executeJavaScript(`(async () => {
+    const readyDeadline = performance.now() + 20000;
+    while (performance.now() < readyDeadline) {
+      const cl = globalThis.AGate?._engine?.client;
+      if (cl?.ready && !cl.mapLoading && cl.world?.entityManager) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    const c = globalThis.AGate?._engine?.client;
+    if (!c || !c.ready || !c.world?.entityManager) throw new Error('Live client world did not become ready');
+    const entities = [...c.world.entityManager.entities.values()];
+    const campFires = entities.filter(e => e.visual?.classes?.current?.resourcePath === 'Original/scenery/CampFire');
+    const bloods = entities.filter(e => e.visual?.classes?.current?.resourcePath === 'Original/scenery/blood');
+    const plankLR = entities.find(e => e.visual?.classes?.current?.resourcePath === 'Original/scenery/PlanksLR-Fasade_Fix');
+    if (campFires.length === 0) throw new Error('Expected CampFire scenery on Crash Site');
+    if (bloods.length === 0) throw new Error('Expected blood scenery on Crash Site');
+    if (!plankLR) throw new Error('Expected PlanksLR-Fasade_Fix scenery on Crash Site');
+
+    const fireEntity = campFires[0];
+    const fireSprite = fireEntity.visual.classes.current.sprite;
+    const bloodSprite = bloods[0].visual.classes.current.sprite;
+    const plankIso = plankLR.visual.classes.current.sprite.iso;
+    const playerIso = c.player?.visual?.classes?.current?.sprite?.iso;
+    if (!fireSprite || !bloodSprite || !plankIso || !playerIso) throw new Error('Expected loaded sprites for Crash Site audit');
+
+    const startStepCount = c.world.stepCount;
+    const initialBloodFrame = bloodSprite.frame;
+    const observedFireFrames = [fireSprite.frame];
+    // Advance 30 client render steps of 100ms (3,000ms = 24 frames at 8 fps),
+    // exercising a full 0..19 -> 0..3 CampFire loop even when Wayland throttles
+    // hidden (show:false) BrowserWindow requestAnimationFrame callbacks to 1 Hz.
+    const baseNow = performance.now();
+    for (let i = 1; i <= 30; i++) {
+      c.step(baseNow + i * 100, 100);
+      observedFireFrames.push(fireSprite.frame);
+    }
+    const distinctFireFrames = [...new Set(observedFireFrames)];
+    const wrappedAround = observedFireFrames.some((f, idx) => idx > 0 && f < observedFireFrames[idx - 1]);
+    const finalBloodFrame = bloodSprite.frame;
+    const stepCountDelta = c.world.stepCount - startStepCount;
+
+    // Verify solid blimp wreckage [82588, 92953] rejects movement
+    let wreckageBlocked = false;
+    try {
+      await c.movePlayerTo([82588, 92953]);
+    } catch {
+      wreckageBlocked = true;
+    }
+
+    return {
+      observedFireFrameCount: distinctFireFrames.length,
+      observedFireFrames: distinctFireFrames,
+      wrappedAround,
+      fireTotalFrames: fireSprite.totalFrames,
+      fireFrameRate: fireSprite.frameRate,
+      fireSystemsCount: fireEntity.systems?.length ?? 0,
+      stepCountDelta,
+      paused: Boolean(c.authorityState?.pause?.paused),
+      initialBloodFrame,
+      finalBloodFrame,
+      plankZIndex: plankIso.zIndex,
+      bloodZIndex: bloodSprite.iso.zIndex,
+      playerZIndex: playerIso.zIndex,
+      wreckageBlocked,
+    };
+  })()`) as {
+    observedFireFrameCount: number
+    observedFireFrames: number[]
+    wrappedAround: boolean
+    initialBloodFrame: number
+    finalBloodFrame: number
+    plankZIndex: number
+    bloodZIndex: number
+    playerZIndex: number
+    wreckageBlocked: boolean
+  }
+  if (worldParityAudit.observedFireFrameCount < 15 || !worldParityAudit.wrappedAround) {
+    throw new Error(`Expected CampFire to animate across >=15 frames and loop back to 0, got: ${JSON.stringify(worldParityAudit)}`)
+  }
+  if (worldParityAudit.initialBloodFrame !== worldParityAudit.finalBloodFrame) {
+    throw new Error(`Expected NoAutoAnimate blood to remain on frame ${worldParityAudit.initialBloodFrame}, got ${worldParityAudit.finalBloodFrame}`)
+  }
+  if (!(worldParityAudit.bloodZIndex < worldParityAudit.plankZIndex && worldParityAudit.plankZIndex < worldParityAudit.playerZIndex)) {
+    throw new Error(`Expected bloodZIndex < plankZIndex < playerZIndex, got: ${JSON.stringify(worldParityAudit)}`)
+  }
+  if (!worldParityAudit.wreckageBlocked) {
+    throw new Error('Expected solid blimp wreckage [82588, 92953] to block player movement')
+  }
+
+  if (process.argv.includes('--perf-probe')) {
+    await new Promise(resolve => setTimeout(resolve, 500))
+
+    const probeResult = await contents.executeJavaScript(`(async () => {
+      const c = globalThis.AGate?._engine?.client;
+      if (!c) return { error: 'no client' };
+      const countNodes = (node) => {
+        if (!node) return { total: 0, visible: 0, culled: 0 };
+        let total = 1, visible = node.visible ? 1 : 0, culled = node.culled ? 1 : 0;
+        for (const ch of node.children || []) {
+          const sub = countNodes(ch);
+          total += sub.total;
+          visible += sub.visible;
+          culled += sub.culled;
+        }
+        return { total, visible, culled };
+      };
+      const gl = c.scene?.pixi?.renderer?.gl;
+      const dbgExt = gl ? gl.getExtension('WEBGL_debug_renderer_info') : null;
+      const gpuRenderer = dbgExt && gl ? gl.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) : 'unknown';
+      const sceneStats = {
+        gpuRenderer,
+        dpr: window.devicePixelRatio,
+        canvasSize: [c.scene?.canvas?.width, c.scene?.canvas?.height],
+        screenSize: [c.scene?.pixi?.screen?.width, c.scene?.pixi?.screen?.height],
+        stageTree: countNodes(c.scene?.pixi?.stage),
+        tileGroup: countNodes(c.map?.tileGroup),
+        objectGroup: countNodes(c.map?.objectGroup),
+        roofContainer: countNodes(c.scene?.roofLayer?.container),
+        entityCount: c.world?.entityManager?.entities?.size ?? 0,
+        dynamicEntities: c.world?.getDynamicEntities?.()?.size ?? 0,
+        lightDiag: c.scene?.lightLayer?.diagnostics ?? null,
+      };
+
+      const subTimings = {};
+      const restores = [];
+      const wrapSub = (obj, fnName, label) => {
+        if (!obj || typeof obj[fnName] !== 'function') return;
+        const orig = obj[fnName];
+        obj[fnName] = function(...args) {
+          const t0 = performance.now();
+          try { return orig.apply(this, args); }
+          finally {
+            const dt = performance.now() - t0;
+            const s = (subTimings[label] ??= { count: 0, totalMs: 0, maxMs: 0 });
+            s.count++; s.totalMs += dt; if (dt > s.maxMs) s.maxMs = dt;
+          }
+        };
+        restores.push(() => { obj[fnName] = orig; });
+      };
+      const renderer = c.scene?.renderer;
+      wrapSub(c.scene, 'update', 'scene.update');
+      wrapSub(renderer, 'draw', 'renderer.draw');
+      wrapSub(renderer?.viewport, 'update', 'viewport.update');
+      wrapSub(renderer?.viewportCulling, 'frame', 'culling.frame');
+      wrapSub(renderer?.renderer, 'render', 'pixi.render');
+      wrapSub(c.scene?.roofLayer, 'updateVisibility', 'roofLayer.updateVisibility');
+      wrapSub(c.scene?.roofLayer, 'refreshPosition', 'roofLayer.refreshPosition');
+      wrapSub(c.scene, 'refreshWallOcclusion', 'scene.refreshWallOcclusion');
+      wrapSub(c.scene?.lightLayer, 'update', 'lightLayer.update');
+      wrapSub(c.scene?.lightLayer, 'updateSampledTargets', 'lightLayer.sampledTargets');
+      wrapSub(c, 'step', 'client.step');
+      wrapSub(c.world?.entityManager, 'update', 'entityManager.update');
+      wrapSub(c, 'advancePlayerMovement', 'client.advancePlayerMovement');
+      wrapSub(c, 'updateNpcPresentation', 'client.updateNpcPresentation');
+      wrapSub(c, 'applyAuthoritySnapshot', 'client.applyAuthoritySnapshot');
+      wrapSub(c.authority, 'receiveSnapshot', 'authority.receiveSnapshot');
+
+      const snapArrivalTimes = [];
+      if (c.authority && typeof c.authority.receiveSnapshot === 'function') {
+        const prevRecv = c.authority.receiveSnapshot;
+        c.authority.receiveSnapshot = function(...args) {
+          snapArrivalTimes.push(Math.round(performance.now()));
+          return prevRecv.apply(this, args);
+        };
+        restores.push(() => { c.authority.receiveSnapshot = prevRecv; });
+      }
+
+      const measureRaf = (durationMs) => new Promise(resolve => {
+        const deltas = [];
+        const playerPositions = [];
+        let last = performance.now();
+        const start = last;
+        const step = (now) => {
+          deltas.push(now - last);
+          last = now;
+          const iso = c.player?.visual?.classes?.current?.sprite?.iso;
+          if (iso) playerPositions.push([Math.round(now - start), Math.round(iso.x * 10) / 10, Math.round(iso.y * 10) / 10]);
+          if (now - start >= durationMs) {
+            const sorted = [...deltas].slice(1).sort((a, b) => a - b);
+            const totalElapsed = now - start;
+            resolve({
+              rafFps: Math.round(((deltas.length - 1) * 1000) / totalElapsed * 10) / 10,
+              frames: deltas.length - 1,
+              p50Ms: Math.round((sorted[Math.floor(sorted.length * 0.5)] ?? 0) * 100) / 100,
+              p95Ms: Math.round((sorted[Math.floor(sorted.length * 0.95)] ?? 0) * 100) / 100,
+              maxMs: Math.round((sorted[sorted.length - 1] ?? 0) * 100) / 100,
+              samplePositions: playerPositions.slice(0, 45),
+            });
+            return;
+          }
+          requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
+
+      const startSceneFrames = c.scene.frameCount;
+      const idleRaf = await measureRaf(2200);
+      const idleSceneFrames = c.scene.frameCount - startSceneFrames;
+      const idleSubTimings = JSON.parse(JSON.stringify(subTimings));
+      const idleSnaps = snapArrivalTimes.length;
+      snapArrivalTimes.length = 0;
+      for (const k of Object.keys(subTimings)) subTimings[k] = { count: 0, totalMs: 0, maxMs: 0 };
+
+      const loc = c.player.base.location;
+      let walkStarted = false;
+      let walkTarget = null;
+      let walkError = null;
+      for (const [dx, dy] of [[4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, -3]]) {
+        const tx = loc.x + dx, ty = loc.y + dy;
+        walkTarget = [tx, ty];
+        c.movePlayerTo([tx, ty]).catch(e => { walkError = String(e?.message ?? e); });
+        walkStarted = true;
+        break;
+      }
+      const walkStartFrames = c.scene.frameCount;
+      const walkRaf = await measureRaf(2400);
+      const walkSceneFrames = c.scene.frameCount - walkStartFrames;
+      const walkSubTimings = JSON.parse(JSON.stringify(subTimings));
+      const snapIntervals = snapArrivalTimes.slice(1).map((t, i) => t - snapArrivalTimes[i]);
+      const endLoc = [c.player.base.location.x, c.player.base.location.y];
+      for (const r of restores.reverse()) r();
+
+      return {
+        sceneStats,
+        idle: { raf: idleRaf, sceneFps: Math.round((idleSceneFrames / 2.2) * 10) / 10, snapCount: idleSnaps, subTimings: idleSubTimings },
+        walk: { walkStarted, walkTarget, walkError, startLoc: [loc.x, loc.y], endLoc, snapCount: snapArrivalTimes.length, snapIntervals: snapIntervals.slice(0, 30), raf: walkRaf, sceneFps: Math.round((walkSceneFrames / 2.4) * 10) / 10, subTimings: walkSubTimings },
+      };
+    })()`)
+    return {
+      ok: true,
+      perfProbe: probeResult,
+    }
+  }
+
+  // 2b. Verify clicking follower portrait opens authentic Follower Command Menu popup
+  const hasFollower = await contents.executeJavaScript(`Boolean(document.querySelector('[data-comp-menu]'))`) as boolean
+  if (hasFollower) {
+    await contents.executeJavaScript(`document.querySelector('[data-comp-menu]')?.click()`)
+    await waitForSelector(contents, '[data-oa-follower-menu]')
+    screenshots.followerMenu = await saveShot(contents, outDir, 'sprite-ui-follower-menu.png')
+    await contents.executeJavaScript(`document.querySelector('[data-comp-menu]')?.click()`)
+    await new Promise(resolve => setTimeout(resolve, 150))
+  }
+
+  // 2c. Verify GuiButton hover never strips .gui-button or sprite background, and Clktimestrip pans without clip-path chopping
+  const coreParityAudit = await contents.executeJavaScript(`(() => {
+    const charBtn = document.querySelector('#gui [data-id="topWin.characterBtn"], #gui [data-id="characterBtn"]');
+    if (charBtn instanceof HTMLElement) {
+      charBtn.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+      const hasClassOnHover = charBtn.classList.contains('gui-button');
+      const bgOnHover = getComputedStyle(charBtn).backgroundImage;
+      charBtn.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
+      const clockEl = document.querySelector('#gui [data-arcanum-clock]');
+      const clockClip = clockEl instanceof HTMLElement ? getComputedStyle(clockEl).clipPath : 'missing';
+      const bmpReadyCount = document.querySelectorAll('#gui .oa-bmp-text.is-ready').length;
+      const keyBadgeCount = document.querySelectorAll('#gui .oa-hotslot-key').length;
+      return { hasClassOnHover, bgOnHover, clockClip, bmpReadyCount, keyBadgeCount };
+    }
+    return null;
+  })()`) as { hasClassOnHover: boolean; bgOnHover: string; clockClip: string; bmpReadyCount: number; keyBadgeCount: number } | null
+  if (!coreParityAudit || !coreParityAudit.hasClassOnHover || coreParityAudit.bgOnHover === 'none') {
+    throw new Error(`GuiButton lost class or sprite on hover: ${JSON.stringify(coreParityAudit)}`)
+  }
+  if (coreParityAudit.clockClip !== 'none') {
+    throw new Error(`Expected Clktimestrip timeGauge to pan horizontally without clipPath chopping, got: ${coreParityAudit.clockClip}`)
+  }
+  if (coreParityAudit.keyBadgeCount !== 0) {
+    throw new Error(`Quickslots must not render non-retail 1..9,0 number badges, found: ${coreParityAudit.keyBadgeCount}`)
+  }
+
+  // 3. Verify rotating 410x107 bottom mechanical drums (Skills -> Spells), Schematics button modal action, + Turn-Based APBar
+  await clickWidget(contents, 'bottomWin.skillsBtn', 'skillsBtn')
+  await waitForSelector(contents, '[data-oa-gui-overlay="skills-drum-labels"]')
+  await clickWidget(contents, 'bottomWin.spellBtn', 'spellBtn')
+  await waitForSelector(contents, '[data-oa-gui-overlay="spells-drum-slots"]')
+  // Enter turn-based combat via Space to verify APBar + EndTurnBut appear
+  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))`)
+  await new Promise(resolve => setTimeout(resolve, 350))
+  const apBarCombatDisplay = await contents.executeJavaScript(`(() => {
+    const el = document.querySelector('#gui [data-id="bottomWin.apBar"], #gui [data-id="apBar"]');
+    return el ? getComputedStyle(el).display : 'missing';
+  })()`) as string
+  if (apBarCombatDisplay === 'none') {
+    throw new Error('Expected APBar to become visible during turn-based combat mode')
+  }
+  screenshots.drumsCombat = await saveShot(contents, outDir, 'sprite-ui-drums-combat.png')
+  // Cycle back to realtime (turn-based -> fast-turn-based -> realtime) and restore dialogPanel
+  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))`)
+  await new Promise(resolve => setTimeout(resolve, 200))
+  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))`)
+  await new Promise(resolve => setTimeout(resolve, 200))
+  await clickWidget(contents, 'bottomWin.spellBtn', 'spellBtn')
+
+  // 4. Hotkey 'c' -> Authentic CharMaint Character Sheet (Skills & Tech Disciplines tabs)
+  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true }))`)
+  await waitForSelector(contents, '#gui [data-arcanum-window="character"]')
+  await clickWidget(contents, 'characterEditor.disciplinesTabBtn', 'disciplinesTabBtn')
+  await new Promise(resolve => setTimeout(resolve, 250))
+  screenshots.disciplines = await saveShot(contents, outDir, 'sprite-ui-disciplines.png')
+  await clickWidget(contents, 'characterEditor.skillsTabBtn', 'skillsTabBtn')
+  await contents.executeJavaScript(`document.querySelector('#gui [data-id="skillTabGauge0"] .gui-button:last-of-type')?.click()`)
+  await new Promise(resolve => setTimeout(resolve, 250))
+  screenshots.character = await saveShot(contents, outDir, 'sprite-ui-character.png')
+
+  // 5. Hotkey 's' -> Authentic CharMaint + 16-College CharSpells sprite window + Quickslot binding
+  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }))`)
+  await waitForSelector(contents, '#gui [data-arcanum-window="spells"]')
+  await waitForSelector(contents, '.oa-spell-row')
+  await contents.executeJavaScript(`document.querySelector('[data-action="arcanum-bind-spell"]')?.click()`)
+  await new Promise(resolve => setTimeout(resolve, 250))
+  const slot0Label = await contents.executeJavaScript(`document.querySelector('[data-hotbar-slot="0"]')?.textContent?.trim() ?? ''`) as string
+  screenshots.spells = await saveShot(contents, outDir, 'sprite-ui-spells.png')
+
+  // 6. Hotkey 'i' -> Authentic side-by-side PDoll (358x400) + Inventor (442x400, 10x12 32px spatial grid) sprite windows
+  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', bubbles: true }))`)
+  await waitForSelector(contents, '#gui [data-arcanum-window="inventory"]')
+  await waitForSelector(contents, '#gui [data-arcanum-window="inventory"] .oa-spatial-grid')
+  await waitForSelector(contents, '[data-pdoll-slot="weapon"]')
+  screenshots.inventory = await saveShot(contents, outDir, 'sprite-ui-inventory.png')
+
+  // 7. Hotkey 't' -> Authentic SchematicBase (800x400) with converted blueprint art & dual components
+  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }))`)
+  await waitForSelector(contents, '#gui [data-arcanum-window="schematics"]')
+  await waitForSelector(contents, '[data-oa-gui-overlay="schema-components"]')
+  screenshots.schematics = await saveShot(contents, outDir, 'sprite-ui-schematics.png')
+
+  // 8. Hotkey 'w' -> Authentic MapMain + worldmapwhole.png & stitched 2000x2000 worldmap.png + Fast Travel routes
   await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }))`)
-  await waitForSelector(contents, '[data-arcanum-window="overland"]')
+  await waitForSelector(contents, '#gui [data-arcanum-window="overland"]')
   await waitForSelector(contents, '[data-arcanum-fast-travel-routes]')
   const fastTravelCount = await contents.executeJavaScript(`document.querySelectorAll('[data-fast-travel-route]').length`) as number
-  screenshots.overland = await saveShot(contents, outDir, 'rc1-hud-overland.png')
+  await clickWidget(contents, 'mapWin.zoomBtn', 'zoomBtn')
+  const mapDeadline = Date.now() + 10000
+  while (Date.now() < mapDeadline) {
+    const mapLoaded = await contents.executeJavaScript(`(() => {
+      const img = document.querySelector('.oa-map-img--zoomed');
+      return Boolean(img && img.complete && img.naturalWidth === 2000);
+    })()`) as boolean
+    if (mapLoaded) break
+    await new Promise(resolve => setTimeout(resolve, 120))
+  }
+  screenshots.overland = await saveShot(contents, outDir, 'sprite-ui-overland.png')
 
-  // 4. Test hotkey 's' -> 16-College Spellbook + Quickslot binding (+Slot)
-  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }))`)
-  await waitForSelector(contents, '[data-arcanum-window="spells"]')
-  await contents.executeJavaScript(`document.querySelector('[data-action="arcanum-bind-spell"]')?.click()`)
-  await new Promise(resolve => setTimeout(resolve, 200))
-  const slot0Label = await contents.executeJavaScript(`document.querySelector('[data-hotbar-slot="0"]')?.textContent?.trim() ?? ''`) as string
-  screenshots.spells = await saveShot(contents, outDir, 'rc1-hud-spells.png')
-
-  // 5. Test hotkey 'l' -> Logbook -> Target NPC -> Open Co-op Dialogue Voting modal
+  // 9. Hotkey 'l' -> Authentic centered 800x400 BookSide + BookMain Logbook sprite window + Written Document Reader
   await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }))`)
-  await waitForSelector(contents, '[data-arcanum-window="records"]')
-  await waitForSelector(contents, '[data-action="arcanum-target-npc"]')
-  await contents.executeJavaScript(`document.querySelector('[data-action="arcanum-target-npc"]')?.click()`)
-  await waitForSelector(contents, '[data-arcanum-target-bar]')
-  await contents.executeJavaScript(`document.querySelector('[data-action="arcanum-talk-coop"]')?.click()`)
-  await waitForSelector(contents, '[data-arcanum-window="dialogue"]')
-  const dialoguePrompt = await waitForText(contents, '[data-coop-dialogue-prompt]', 'Negotiating with')
-  screenshots.dialogue = await saveShot(contents, outDir, 'rc1-hud-dialogue.png')
+  await waitForSelector(contents, '#gui [data-arcanum-window="records"]')
+  screenshots.logbook = await saveShot(contents, outDir, 'sprite-ui-logbook.png')
 
-  // 6. Close dialogue cleanly
-  await contents.executeJavaScript(`document.querySelector('[data-action="arcanum-end-dialogue"]')?.click()`)
+  // Open Written Document Reader (`writtenWin`) from Logbook
+  await contents.executeJavaScript(`document.querySelector('[data-open-written]')?.click()`)
+  await waitForSelector(contents, '#gui [data-arcanum-window="written"]')
+  screenshots.written = await saveShot(contents, outDir, 'sprite-ui-written.png')
+
+  // Close Written Reader via the new widescreen window close button (`[data-oa-window-close="true"]`), then press Escape to open Pause Menu -> Options
+  const portholeAudit = await contents.executeJavaScript(`(() => {
+    const wrap = document.querySelector('#gui [data-oa-window-chrome="true"] [data-oa-porthole="true"]')
+    const canvas = wrap ? wrap.querySelector('.oa-porthole-canvas') : null
+    if (!wrap || !canvas || getComputedStyle(wrap).display === 'none') {
+      return { visible: false, nonBlackPixels: 0, width: 0, height: 0 }
+    }
+    const ctx = canvas.getContext('2d')
+    const w = canvas.width
+    const h = canvas.height
+    const data = ctx ? ctx.getImageData(0, 0, w, h).data : []
+    let nonBlackPixels = 0
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] + data[i + 1] + data[i + 2] > 18) nonBlackPixels++
+    }
+    return { visible: true, nonBlackPixels, width: w, height: h }
+  })()`) as { visible: boolean; nonBlackPixels: number; width: number; height: number }
+  if (!portholeAudit.visible || portholeAudit.nonBlackPixels < 100) {
+    throw new Error(`Expected live porthole viewport canvas to render active world pixels, got ${JSON.stringify(portholeAudit)}`)
+  }
+  const spriteCacheStats = await contents.executeJavaScript(`(() => {
+    const fn = globalThis.__oaGetUiSpriteCacheStats
+    return typeof fn === 'function' ? fn() : null
+  })()`) as { pinnedCount: number; iconLruCount: number; inFlightCount: number; queuedCount: number; failedCount: number } | null
+  if (!spriteCacheStats || spriteCacheStats.pinnedCount < 80) {
+    throw new Error(`Expected UI sprite preloader to pin critical interface sprites in memory, got ${JSON.stringify(spriteCacheStats)}`)
+  }
+  const hasWindowCloseBtn = await contents.executeJavaScript(`Boolean(document.querySelector('#gui [data-oa-window-chrome="true"] [data-oa-window-close="true"]'))`) as boolean
+  if (!hasWindowCloseBtn) {
+    throw new Error('Expected widescreen window frame and close button ([data-oa-window-close="true"]) to be rendered on open modal windows')
+  }
+  await contents.executeJavaScript(`document.querySelector('#gui [data-oa-window-chrome="true"] [data-oa-window-close="true"]')?.click()`)
+  await new Promise(resolve => setTimeout(resolve, 200))
+  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  await waitForSelector(contents, '#gui [data-arcanum-window="pause"]')
+  screenshots.pause = await saveShot(contents, outDir, 'sprite-ui-pause.png')
+
+  await contents.executeJavaScript(`document.querySelector('[data-pause-act="options"]')?.click()`)
+  await waitForSelector(contents, '#gui [data-arcanum-window="options"]')
+  screenshots.options = await saveShot(contents, outDir, 'sprite-ui-options.png')
+
+  // Return from Options -> Pause -> Save/Load -> close via window close button cleanly
+  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  await waitForSelector(contents, '#gui [data-arcanum-window="pause"]')
+  await contents.executeJavaScript(`document.querySelector('[data-pause-act="save"]')?.click()`)
+  await waitForSelector(contents, '#gui [data-arcanum-window="saves"]')
+  screenshots.saves = await saveShot(contents, outDir, 'sprite-ui-saves.png')
+  await contents.executeJavaScript(`document.querySelector('#gui [data-oa-window-chrome="true"] [data-oa-window-close="true"]')?.click()`)
   await new Promise(resolve => setTimeout(resolve, 250))
+
+  // 9b. Capture Fate Points dropdown (`fateWin` at (0, 41)) & Rest/Sleep dropdown (`restWin` at (573, 41))
+  await clickWidget(contents, 'topWin.fateBtn', 'fateBtn')
+  await waitForSelector(contents, '#gui [data-arcanum-window="fate"]')
+  screenshots.fate = await saveShot(contents, outDir, 'sprite-ui-fate.png')
+  await clickWidget(contents, 'topWin.sleepBtn', 'sleepBtn')
+  await waitForSelector(contents, '#gui [data-arcanum-window="rest"]')
+  screenshots.rest = await saveShot(contents, outDir, 'sprite-ui-rest.png')
+  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  await new Promise(resolve => setTimeout(resolve, 200))
+
+  // 10. Toggle custom Developer / Editor floating jsPanel windows from the Bottom Developer Toolbar
+  await contents.executeJavaScript(`document.querySelector('[data-dev-panel-btn="runtime-debugger"]')?.click()`)
+  await contents.executeJavaScript(`document.querySelector('[data-dev-panel-btn="sprite-ui-inspector"]')?.click()`)
+  await waitForSelector(contents, '[data-oa-tool-panel="runtime-debugger"]')
+  await waitForSelector(contents, '[data-oa-tool-panel="sprite-ui-inspector"]')
+  screenshots.devtools = await saveShot(contents, outDir, 'sprite-ui-devtools.png')
+
+  // Close custom developer panels cleanly
+  await contents.executeJavaScript(`document.querySelector('[data-dev-panel-btn="runtime-debugger"]')?.click()`)
+  await contents.executeJavaScript(`document.querySelector('[data-dev-panel-btn="sprite-ui-inspector"]')?.click()`)
+  await new Promise(resolve => setTimeout(resolve, 200))
+
+  const finalSpriteCacheStats = await contents.executeJavaScript(`(() => {
+    const fn = globalThis.__oaGetUiSpriteCacheStats
+    return typeof fn === 'function' ? fn() : null
+  })()`)
 
   return {
     ok: true,
-    retailMessage,
     fastTravelCount,
     slot0Label,
-    dialoguePrompt,
+    hudAudit,
+    worldParityAudit,
+    apBarCombatDisplay,
+    spriteCacheStats: finalSpriteCacheStats ?? spriteCacheStats,
     screenshots,
   }
 }

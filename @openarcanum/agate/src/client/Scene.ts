@@ -320,11 +320,7 @@ export default class Scene {
 
     await this.renderer.start()
 
-    const frameRate = 30
-    const timePerFrame = 1000 / frameRate
-   // lle(timePerFrame)
-
-    let renderLoop = (timestamp: number) => {
+    const renderLoop = (timestamp: number) => {
       if (this.stopped) {
         this.renderer.stop()
         return
@@ -337,27 +333,27 @@ export default class Scene {
       if (this.stats.lastFrameTime === null) {
         this.stats.lastFrameTime = timestamp
         this.stats.lastUpdateTime = timestamp
+        return
       }
-      const elapsed = timestamp - this.stats.lastFrameTime
+      const rawInterval = Math.max(0, timestamp - this.stats.lastUpdateTime!)
+      const dt = Math.min(100, rawInterval)
 
-      if (elapsed >= timePerFrame) {
-        const frame = rendererProfile.startFrame()
-        const span = rendererProfile.begin('renderer', 'Scene update')
-        try {
-          if (frame !== undefined) rendererProfile.counter('renderer', 'Frame interval', timestamp - this.stats.lastUpdateTime!, 'ms')
-          this.update(timestamp, timestamp - this.stats.lastUpdateTime!)
-          this.stats.lastUpdateTime = timestamp
-          this.frameCount++
-        } catch (error) {
-          this.error = errorMessage(error)
-          this.stop()
-          this.client.onRuntimeError(error)
-          return
-        } finally {
-          rendererProfile.end(span)
-          rendererProfile.endFrame(frame)
-        }
-        this.stats.lastFrameTime = timestamp -( elapsed % timePerFrame)
+      const frame = rendererProfile.startFrame()
+      const span = rendererProfile.begin('renderer', 'Scene update')
+      try {
+        if (frame !== undefined) rendererProfile.counter('renderer', 'Frame interval', rawInterval, 'ms')
+        this.update(timestamp, dt)
+        this.stats.lastUpdateTime = timestamp
+        this.stats.lastFrameTime = timestamp
+        this.frameCount++
+      } catch (error) {
+        this.error = errorMessage(error)
+        this.stop()
+        this.client.onRuntimeError(error)
+        return
+      } finally {
+        rendererProfile.end(span)
+        rendererProfile.endFrame(frame)
       }
     }
 
@@ -920,6 +916,7 @@ export default class Scene {
 
       ay += Sector.TileWidthHalf
     }
+    Sprite.markStaticSectorFloorGroup(tileGroup)
 
     if (sector.lights && this.client.options.standaloneMode !== true) {
       for (let light of sector.lights as unknown as MapLight[]) {

@@ -444,6 +444,19 @@ export default class GameMap {
         if (entity.portalOpen) continue
         return true
       }
+      if (entity.base.type === 'Wall') {
+        // Arcanum.exe 0x0043FE00 ignores OF_NO_BLOCK on Wall objects: solid
+        // walls (e.g. TrebseU0) and small windows (pieces 10,13,14,17,18,19)
+        // block walking even when Base.flags includes NoBlock; only doorway
+        // arch pieces (22,25,26,29,30,31,32) or Passwalled walls allow passage.
+        const rawId = entity.visual?.classes?.current?.rawId ?? entity.visual?.classes?.normal?.rawId
+        if (typeof rawId === 'number' && Number.isInteger(rawId) && (rawId >>> 28) === 1) {
+          const piece = (rawId >>> 14) & 63
+          if (piece === 22 || piece === 25 || piece === 26 || piece === 29 || piece === 30 || piece === 31 || piece === 32 ||
+              entity.spell?.flags?.has?.('Passwalled') === true) continue
+          return true
+        }
+      }
       if (entity.base.flags.has('NoBlock')) continue
       // Unmanaged portals retain the converted flags; other solid objects block.
       return true
