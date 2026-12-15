@@ -27,6 +27,7 @@ import type {
   ResourcesSnapshot,
   TravelState,
 } from '../types/runtime'
+import { creationRaceIndex, creationRaceLabel } from '../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import type GuiWidget from '../pods/components/gui-widget/component'
 import type GuiButton from '../pods/components/gui-button/component'
 import type GuiPropertyGauge from '../pods/components/gui-property-gauge/component'
@@ -49,6 +50,36 @@ export interface SelectedHeroIdentity {
   readonly age: number
   readonly portraitBase: string
   readonly backgroundId: string
+}
+
+export const DEFAULT_HERO_IDENTITY: SelectedHeroIdentity = Object.freeze({
+  name: 'Living One',
+  race: 'Human',
+  gender: 'Male',
+  age: 20,
+  portraitBase: 'hum1',
+  backgroundId: 'none',
+})
+
+/** GUI portrait ids are the retail `portrait/*.art` stems (hum1, ham1, huf1 ...). */
+export function guiPortraitBase(portraitId: unknown, fallback = DEFAULT_HERO_IDENTITY.portraitBase): string {
+  return typeof portraitId === 'string' && /^[a-z]{3}\d{1,2}$/.test(portraitId) ? portraitId : fallback
+}
+
+/** Renders hero identity strictly from the authoritative Beta actor snapshot,
+ * falling back to the neutral defaults before a snapshot arrives. */
+export function heroIdentityFromSnapshot(actor: BetaGameplaySnapshot['actor'] | null | undefined): SelectedHeroIdentity {
+  if (!actor) return DEFAULT_HERO_IDENTITY
+  const race = creationRaceIndex(actor.race)
+  const gender = typeof actor.gender === 'string' && actor.gender.toLowerCase() === 'female' ? 'Female' : 'Male'
+  return Object.freeze({
+    name: typeof actor.name === 'string' && actor.name ? actor.name : DEFAULT_HERO_IDENTITY.name,
+    race: race === null ? DEFAULT_HERO_IDENTITY.race : creationRaceLabel(race),
+    gender,
+    age: typeof actor.age === 'number' && Number.isSafeInteger(actor.age) && actor.age > 0 ? actor.age : DEFAULT_HERO_IDENTITY.age,
+    portraitBase: guiPortraitBase(actor.portraitId),
+    backgroundId: actor.backgroundId ?? 'none',
+  })
 }
 
 export interface GuiBridgeCallbacks {
@@ -487,14 +518,13 @@ export class AuthoritativeGuiBridge {
 
   private assignSlotIndex = 0
   private saveSlotName = 'campaign-1'
-  private selectedPortraitBase = 'hum1'
-  private heroIdentity: SelectedHeroIdentity = {
-    name: 'Living One',
-    race: 'Human',
-    gender: 'Male',
-    age: 25,
-    portraitBase: 'hum1',
-    backgroundId: 'none',
+  /** Local character-sheet portrait cycling override; null follows the authority. */
+  private portraitOverride: string | null = null
+  private get heroIdentity(): SelectedHeroIdentity {
+    return heroIdentityFromSnapshot(this.controller.viewModel.snapshot?.actor)
+  }
+  private get selectedPortraitBase(): string {
+    return this.portraitOverride ?? this.heroIdentity.portraitBase
   }
   private optionsTab: 'game' | 'video' | 'sound' = 'game'
   private gameOptions = {
@@ -550,11 +580,6 @@ export class AuthoritativeGuiBridge {
   private portholeCtx: CanvasRenderingContext2D | null = null
 
   attach(): void {
-    const hero = (globalThis as { __oaSelectedHero?: SelectedHeroIdentity }).__oaSelectedHero
-    if (hero) {
-      this.heroIdentity = hero
-      this.selectedPortraitBase = hero.portraitBase || 'hum1'
-    }
     preloadStandardBitmapFonts(this.client.guiManager)
     void preloadAllInterfaceSprites(this.client.guiManager).then(() => {
       if (!this.disposed) {
@@ -1636,10 +1661,13 @@ export class AuthoritativeGuiBridge {
       }
       for (const peer of partyPeers.slice(0, Math.max(0, 5 - cards.length))) {
         const hpPctPeer = peer.maxHp > 0 ? Math.min(100, Math.round((peer.hp / peer.maxHp) * 100)) : 100
-        const portUrl = mgr.getPortrait?.('elf1')?.assetUrl ?? mgr.getSprite('portraitelf1')?.url ?? null
+        // The local player's card shows the authoritative hero portrait;
+        // other party members show their own authoritative portrait ids.
+        const peerPortrait = peer.actorId === snap?.actor.actorId ? this.selectedPortraitBase : guiPortraitBase(peer.portraitId)
+        const portUrl = mgr.getPortrait?.(peerPortrait)?.assetUrl ?? mgr.getSprite(`portrait${peerPortrait}`)?.url ?? null
         const menuOpen = this.selectedFollowerMenuId === peer.actorId
         cards.push(`<div class="oa-follower-slot">
-          <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(peer.actorId)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(peer.displayName)} (${peer.hp}/${peer.maxHp} HP)">
+          <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(peer.actorId)}" data-party-portrait="${escapeHtml(peerPortrait)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(peer.displayName)} (${peer.hp}/${peer.maxHp} HP)">
             <span class="oa-follower-port-box">
               ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : `<span class="oa-follower-initials">${escapeHtml(peer.displayName.slice(0, 2).toUpperCase())}</span>`}
             </span>
@@ -2620,7 +2648,7 @@ export class AuthoritativeGuiBridge {
       const portUrl = this.getPortraitAssetUrl(false)
       const heroNameBmp = renderBitmapTextHtml(mgr, 'morph15font', this.heroIdentity.name, { color: '#f4d258' })
       const idHtml = `
-        <div class="oa-char-id-plaque oa-char-id-plaque--authentic">
+        <div class="oa-char-id-plaque oa-char-id-plaque--authentic" data-hero-name="${escapeHtml(this.heroIdentity.name)}" data-hero-race="${escapeHtml(this.heroIdentity.race)}" data-hero-gender="${escapeHtml(this.heroIdentity.gender)}" data-hero-age="${this.heroIdentity.age}" data-hero-portrait="${escapeHtml(this.selectedPortraitBase)}">
           <button type="button" class="oa-char-nameplate-port" data-char-port="1" title="Click to cycle character portrait">
             ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : ''}
           </button>
@@ -2645,7 +2673,7 @@ export class AuthoritativeGuiBridge {
           e.stopPropagation()
           const choices = ['hum1', 'hum2', 'hum3', 'hum4', 'elf1', 'dwm1', 'gnm1', 'ham1', 'hom1']
           const next = choices[(choices.indexOf(this.selectedPortraitBase) + 1) % choices.length]!
-          this.selectedPortraitBase = next
+          this.portraitOverride = next
           this.scheduleSync(0)
         })
       })
@@ -2689,8 +2717,11 @@ export class AuthoritativeGuiBridge {
       ['characterSpinner', 'charisma', attrs.charisma ?? 8],
     ]
     const liveAttrs = this.latestCharacter?.supported ? this.latestCharacter.attributes : []
+    // A selected hero's effective attributes live on the authoritative Beta
+    // actor record; the World progression ledger keeps the neutral baseline.
+    const heroSelected = snap?.actor.heroSelected === true
     for (const [widgetKey, attrId, fallbackVal] of statMap) {
-      const liveAttr = liveAttrs.find(a => a.id === attrId)
+      const liveAttr = heroSelected ? undefined : liveAttrs.find(a => a.id === attrId)
       mgr.findWidget(`characterEditor.${widgetKey}`)?.setValue(liveAttr?.value ?? fallbackVal)
     }
     mgr.findWidget('characterEditor.healthSpinner')?.setValue(vm.healthVial.max)

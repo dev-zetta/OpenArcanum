@@ -1,6 +1,7 @@
 import {SCHEMATIC_DISCIPLINES,type SchematicState} from '../../../../@openarcanum/agate/src/client/ClientSchematicTypes'
 import {isActorMoving} from '../../../../@openarcanum/agate/src/client/SessionTypes'
 import { ATTRIBUTE_IDS, ATTRIBUTES, type AttributeId } from '../../../../@openarcanum/agate/src/shared/character/NeutralStats'
+import { creationGenderAllowed, creationRaceIndex, deriveCreatedStats, originalStartingAttributes } from '../../../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import type { CreationBuild, CreationState } from '../../../types/runtime'
 import type { ScriptMessageState } from '../../../../@openarcanum/agate/src/client/ClientScriptTypes'
 import type {NewspaperReading} from '../../../../@openarcanum/agate/src/client/NewspaperReading'
@@ -26,6 +27,26 @@ const EQUIPMENT_LABELS: Record<EquipmentSlot, string> = { helmet: 'Helmet', ring
   weapon: 'Weapon', shield: 'Shield', torso: 'Body armor', gauntlets: 'Gauntlets', boots: 'Boots' }
 const BASIC_TRAINING_LABELS = ['Untrained', 'Apprentice', 'Expert', 'Master'] as const
 const transferableItem = isPrivateItemTransferable
+/** Menu background labels -> authoritative background ids (unmatched labels
+ * have no reviewed authority background and start with none). */
+const HERO_BACKGROUND_IDS: Readonly<Record<string, string>> = Object.freeze({
+  'No significant background': 'none',
+  'Miracle Operation': 'miracle-operation',
+  'Beat with an Ugly Stick': 'beat-with-an-ugly-stick',
+  "Charlatan's Protégé": 'charlatans-protege',
+  'Sold Your Soul': 'sold-your-soul',
+})
+/** Display-only preview of the statistics the authority will compute from the
+ * original race/gender rules (same shared rules; the server never trusts it). */
+function heroPreviewStats(race: string, gender: string) {
+  const index = creationRaceIndex(race) ?? 0
+  const sex = gender === 'Female' && creationGenderAllowed(index, 0) ? 0 : 1
+  const a = originalStartingAttributes(index, sex), d = deriveCreatedStats(a, 1)
+  const signed = (value: number) => value > 0 ? `+${value}` : String(value)
+  return { st: a.strength, cn: a.constitution, dx: a.dexterity, be: a.beauty, inStat: a.intelligence, wp: a.willpower, pe: a.perception, ch: a.charisma,
+    carryWeight: d.carryWeight, dmgBonus: signed(d.damageBonus), acAdj: d.armorClassAdjustment, speed: d.speed, healRate: d.healRate,
+    poisonRec: d.poisonRecovery, reactMod: signed(d.reactionModifier) }
+}
 // The authored GUI Store is a legacy Ember Data boundary. The renderer only
 // displays the queried records; it does not mutate or infer their attributes.
 interface GuiStore { query(type: 'gui-widget', query: { filter: { type: 'window' } }): PromiseLike<Iterable<unknown>> }
@@ -162,40 +183,29 @@ class GameRender extends Component {
   readonly pregenHeroes: readonly (SelectedHeroIdentity & {
     readonly title: string
     readonly bio: string
-    readonly st: number; readonly cn: number; readonly dx: number; readonly be: number
-    readonly inStat: number; readonly wp: number; readonly pe: number; readonly ch: number
-    readonly carryWeight: number; readonly dmgBonus: string; readonly acAdj: number; readonly speed: number
-    readonly healRate: number; readonly poisonRec: number; readonly reactMod: string
   })[] = [
     {
       name: 'Merwin Tumblebrook', race: 'Halfling', gender: 'Male', age: 50, portraitBase: 'ham1', backgroundId: 'none', title: 'Merwin Tumblebrook',
       bio: 'Merwin Tumblebrook was raised in a small halfling town, where he showed a proficiency in various technological disciplines, but was also prone to random acts of theft and pilfery. Although not an evil child, his dresser was often full of the ill-gotten possessions of his friends and neighbors.\n\nMerwin has boarded the IFS Zephyr en route to Tarant, where he is enrolled in the spring semester at the Westrel Military Academy for Promising Young Men. Needless to say, he is less than exuberant over the whole affair.',
-      st: 5, cn: 8, dx: 10, be: 8, inStat: 8, wp: 8, pe: 8, ch: 8,
-      carryWeight: 2500, dmgBonus: '-2', acAdj: 0, speed: 10, healRate: 3, poisonRec: 8, reactMod: '-7',
     },
     {
       name: 'Clarissa Shalmo', race: 'Human', gender: 'Female', age: 26, portraitBase: 'huf1', backgroundId: 'none', title: 'Arcane Scholar',
       bio: 'Born to a prestigious Tarantian family of mages, Clarissa Shalmo excelled in Conveyance and Force magick from an early age. Disillusioned by the rigid politics of the Magickal Guilds, she set out to study ancient Elven ruins across Arcanum.\n\nShe booked passage aboard the IFS Zephyr hoping to meet fellow scholars in Tarant before journeying north toward the Glimmering Forest.',
-      st: 7, cn: 7, dx: 8, be: 9, inStat: 10, wp: 11, pe: 8, ch: 9,
-      carryWeight: 3500, dmgBonus: '-1', acAdj: 0, speed: 8, healRate: 2, poisonRec: 7, reactMod: '+5',
     },
     {
       name: 'Garret Ironhand', race: 'Dwarf', gender: 'Male', age: 78, portraitBase: 'dwm1', backgroundId: 'none', title: 'Master Gunsmith',
       bio: 'A veteran engineer from the Wheel Clan, Garret Ironhand dedicated decades to perfecting repeating firearms and steam-forged armor. Distrustful of magick and its unpredictable distortions, he relies exclusively on precision steel and black powder.\n\nHe boarded the IFS Zephyr to deliver a prototype schematics folio to the Industrial Council in Tarant.',
-      st: 10, cn: 10, dx: 7, be: 6, inStat: 9, wp: 8, pe: 9, ch: 6,
-      carryWeight: 5000, dmgBonus: '+2', acAdj: 0, speed: 7, healRate: 4, poisonRec: 10, reactMod: '-5',
     },
     {
       name: 'Stennar', race: 'Half-Orc', gender: 'Male', age: 24, portraitBase: 'hom1', backgroundId: 'none', title: 'Pit Brawler',
       bio: 'Raised in the rough boilermaker slums of Tarant, Stennar learned early that strength and grit settle arguments faster than polite words. Though often met with suspicion by high society, he values loyalty above coin.\n\nAfter a short stint as a caravan guard in Caladon, he boarded the IFS Zephyr looking for honest mercenary work.',
-      st: 11, cn: 10, dx: 9, be: 6, inStat: 6, wp: 8, pe: 8, ch: 6,
-      carryWeight: 5500, dmgBonus: '+3', acAdj: 1, speed: 9, healRate: 4, poisonRec: 10, reactMod: '-10',
     },
   ]
 
   @computed('selectedPregenIndex')
   get currentPregenHero() {
-    return this.pregenHeroes[this.selectedPregenIndex] ?? this.pregenHeroes[0]!
+    const hero = this.pregenHeroes[this.selectedPregenIndex] ?? this.pregenHeroes[0]!
+    return { ...hero, ...heroPreviewStats(hero.race, hero.gender) }
   }
 
   @computed('mainMenuView') get isMainMenuHome() { return this.mainMenuView === 'main' }
@@ -209,29 +219,7 @@ class GameRender extends Component {
   @computed('heroPortrait') get heroPortraitBigUrl() { return `asset://gui/portraits/${this.heroPortrait}_b.png` }
   @computed('heroRace', 'heroGender')
   get heroInitialStats() {
-    const r = this.heroRaces.find(x => x.id === this.heroRace) ?? this.heroRaces[0]!
-    const femMod = this.heroGender === 'Female' ? -1 : 0
-    const st = Math.max(1, r.st + femMod)
-    const cn = Math.max(1, r.cn - femMod)
-    const dx = r.dx
-    const be = r.be
-    return {
-      st,
-      cn,
-      dx,
-      be,
-      inStat: r.inStat,
-      wp: r.wp,
-      pe: r.pe,
-      ch: r.ch,
-      carryWeight: st * 500,
-      dmgBonus: st - 9,
-      acAdj: dx - 10,
-      speed: dx,
-      healRate: Math.max(1, Math.floor(cn / 2.5)),
-      poisonRec: cn,
-      reactMod: (be - 10) * 3 - 1,
-    }
+    return heroPreviewStats(this.heroRace, this.heroGender)
   }
   @computed('chargenFocusTopic')
   get heroLoreHeading() {
@@ -264,6 +252,8 @@ class GameRender extends Component {
     this.set('heroRace', next.id)
     this.set('heroAge', next.age)
     this.set('chargenFocusTopic', 'race')
+    const raceIndex = creationRaceIndex(next.id)
+    if (this.heroGender === 'Female' && (raceIndex === null || !creationGenderAllowed(raceIndex, 0))) this.set('heroGender', 'Male')
   }
   @action stepHeroBackground(delta: number) {
     const len = this.heroBackgrounds.length
@@ -288,28 +278,39 @@ class GameRender extends Component {
   @action selectHeroRace(raceId: string, age: number) {
     this.set('heroRace', raceId)
     this.set('heroAge', age)
+    const raceIndex = creationRaceIndex(raceId)
+    if (this.heroGender === 'Female' && (raceIndex === null || !creationGenderAllowed(raceIndex, 0))) this.set('heroGender', 'Male')
   }
   @action toggleHeroGender() {
-    this.set('heroGender', this.heroGender === 'Male' ? 'Female' : 'Male')
+    const next = this.heroGender === 'Male' ? 'Female' : 'Male'
+    const race = creationRaceIndex(this.heroRace)
+    // Original creation offers women only for Human, Elf, Half-Elf and Half-Orc.
+    if (next === 'Female' && (race === null || !creationGenderAllowed(race, 0))) return
+    this.set('heroGender', next)
   }
   @action selectHeroPortrait(portraitId: string) {
     this.set('heroPortrait', portraitId)
   }
   @action async beginWithCreatedHero() {
-    ;(globalThis as { __oaSelectedHero?: SelectedHeroIdentity }).__oaSelectedHero = {
+    this.pendingHeroSelection = {
       name: this.heroName.trim() || 'Living One',
       race: this.heroRace,
       gender: this.heroGender,
       age: this.heroAge,
       portraitBase: this.heroPortrait,
-      backgroundId: this.heroBackground,
+      backgroundId: HERO_BACKGROUND_IDS[this.heroBackground] ?? 'none',
     }
     await this.startGame()
   }
   @action async selectPregenHero(hero: SelectedHeroIdentity) {
-    ;(globalThis as { __oaSelectedHero?: SelectedHeroIdentity }).__oaSelectedHero = hero
+    this.pendingHeroSelection = {
+      name: hero.name, race: hero.race, gender: hero.gender, age: hero.age, portraitBase: hero.portraitBase, backgroundId: hero.backgroundId,
+    }
     await this.startGame()
   }
+  /** Hero chosen in the main menu; sent to the authority once the world is
+   * ready and before the player can act. Never trusted for statistics. */
+  pendingHeroSelection: SelectedHeroIdentity | null = null
   widgets: Iterable<unknown> | null = null
   running = false
   starting = false
@@ -853,7 +854,7 @@ class GameRender extends Component {
     this.removeBeforeUnloadListener()
     if (this.onWindowResize) window.removeEventListener('resize', this.onWindowResize)
     document.body.classList.remove('oa-sprite-hud-hidden')
-    ;(globalThis as { __oaSelectedHero?: SelectedHeroIdentity }).__oaSelectedHero = undefined
+    this.pendingHeroSelection = null
     this.removeInteractionListeners()
     const client = this.client || this.gameEngine?.client
     if (client) {
@@ -944,6 +945,18 @@ class GameRender extends Component {
         this.client.stop()
         await this.stopLocalServer?.()
         return
+      }
+      const heroSelection = this.pendingHeroSelection
+      this.pendingHeroSelection = null
+      if (heroSelection && !remoteSession) {
+        // The world is ready but the HUD is not yet attached: commit the hero
+        // on the authority before the first frame the player can act in.
+        await this.commitHeroSelection(heroSelection)
+        if (startupAbort.signal.aborted || this.isDestroying || this.isDestroyed) {
+          this.client.stop()
+          await this.stopLocalServer?.()
+          return
+        }
       }
       this.onRuntimeError = error => {
         this.removeBeforeUnloadListener()
@@ -1238,7 +1251,22 @@ class GameRender extends Component {
       if (error instanceof Error && error.stack) console.debug('Game startup stack', error.stack)
       if (!this.isDestroying && !this.isDestroyed) this.set('error', errorMessage(error))
     } finally {
+      this.pendingHeroSelection = null
       if (!this.isDestroying && !this.isDestroyed) this.set('starting', false)
+    }
+  }
+
+  /** Sends the menu hero to the authority. The server validates it and computes
+   * every statistic from the original race/gender rules. */
+  async commitHeroSelection(hero: SelectedHeroIdentity) {
+    try {
+      const reply = await this.sendBetaCommand('select-hero', {
+        name: hero.name, race: hero.race, gender: hero.gender, age: hero.age,
+        portraitId: hero.portraitBase, backgroundId: hero.backgroundId,
+      }) as { ok?: boolean; code?: string; message?: string } | undefined
+      if (reply && reply.ok === false) console.warn(`Hero selection rejected (${reply.code ?? 'unknown'}): ${reply.message ?? ''}`)
+    } catch (error) {
+      console.warn('Hero selection failed', error)
     }
   }
 
