@@ -427,6 +427,10 @@ const pcWalkBegin = AuthorityOriginalPcMotion.prototype.stageBeginSegment,
   pcItemColorOnly = AuthorityObjectLights.prototype.hasOnlyObjectColorOperations
 const PC_MOVEMENT_MODES=Object.freeze(['walk','run'] as const)
 const ACTOR_ID = '0'
+/** Outfit selectors of the original PC prototype 16086 (CURRENT_AID
+ * 0x28002000: Underwear, palette 0, no shield, no weapon). A selected hero's
+ * body/gender is layered over these when no equipment ledger is bound. */
+const PRIMARY_DEFAULT_APPEARANCE = Object.freeze({ armor: 'Underwear', variant: 0, weapon: 'Unarmed', shield: 'None' } as const)
 const beginEditorAcquisition = Manager.prototype.beginInitialSpatialAcquisition,
   disposeEditorAcquisition = Manager.prototype.disposeInitialSpatialAcquisition
 const CHECKPOINT_FORMAT = 'openarcanum-local-checkpoint'
@@ -9717,7 +9721,7 @@ export class AuthorityServer {
       actor: { id: ACTOR_ID, location: [this.player.base.location.x, this.player.base.location.y] },
       ...(this.hostPolicy.maxPlayers > 1 && this.sessions?.checkpoint().length ? { multiplayer: { guests: this.sessions.checkpoint() } } : {}),
       ...(this.hostPolicy.maxPlayers > 1 && this.actorStates.list().length > 1 ? { actorStates: this.actorStates.toCheckpoint() } : {}),
-      ...(this.betaRuntime?.touched ? { betaGameplay: this.betaRuntime.toCheckpoint() } : {}),
+      ...(this.betaRuntime?.needsCheckpoint ? { betaGameplay: this.betaRuntime.toCheckpoint() } : {}),
       doors: this.doors.checkpointStates(), ownership, currency, ammunition, originalStartup, originalGenerators, originalItems, originalContainers, groundOrder, originalTileScripts, originalSectorScripts, objectTerrain: critterTerrain, objectLights: this.objectLights?.snapshot() ?? null, townmaps: this.townmaps?.snapshot() ?? null, originalCalendar: this.calendar?.snapshot() ?? null, originalCampaign: this.originalCampaign?.snapshot() ?? null, quests, character, equipment, combat, originalSocial: this.originalSocial?.snapshot() ?? null, scripts, ai: AuthorityAi.snapshotWorld(this.ais) }
   }
 
@@ -10738,6 +10742,7 @@ export class AuthorityServer {
       prowling: ownerState.prowling,
       inCombat: combatActive,
       alive: ownerState.alive,
+      portraitId: ownerState.portraitId,
     })
     for (const p of this.sessions?.listPlayers() ?? []) {
       if (p.actorId === ACTOR_ID || !p.connected) continue
@@ -10753,6 +10758,7 @@ export class AuthorityServer {
         prowling: guestState.prowling,
         inCombat: combatActive,
         alive: guestState.alive,
+        portraitId: guestState.portraitId,
       })
     }
     return out
@@ -11881,8 +11887,9 @@ export class AuthorityServer {
     const audienceSocket = audience as (Socket | undefined)
     const audienceGuest = multiplayerActive && audienceSocket?.id ? this.sessions.getBySocket(audienceSocket.id) : undefined
     const audienceMapId = audienceGuest?.mapId ?? this.mapId
+    const heroAppearance = this.progression?.creationAppearance() ?? this.betaRuntime?.heroAppearanceFor(ACTOR_ID)
     const primaryActor = { id: ACTOR_ID,
-      ...(this.equipment?.appearance() || this.progression?.creationAppearance() ? { appearance: { ...this.equipment?.appearance(), ...this.progression?.creationAppearance() } } : {}),
+      ...(this.equipment?.appearance() || heroAppearance ? { appearance: { ...PRIMARY_DEFAULT_APPEARANCE, ...this.equipment?.appearance(), ...heroAppearance } } : {}),
       location: [this.player.base.location.x, this.player.base.location.y] as [number, number],
       ...(this.options.pcMotion ? {sourcePose: this.pcCorpseSourcePose()} : {}),
       movement: movement && !movement.native ? { commandId: movement.commandId,

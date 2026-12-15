@@ -12,8 +12,12 @@ export interface BetaActorSnapshot {
   readonly race: string
   readonly gender: string
   readonly portraitId: string
+  /** Authoritative hero age in years. */
+  readonly age: number
   readonly backgroundId: string | null
   readonly presetId: string | null
+  /** True once the actor accepted a pregenerated or newly created hero. */
+  readonly heroSelected: boolean
   readonly startingShopCompleted: boolean
   readonly level: number
   readonly experiencePoints: number
@@ -124,6 +128,8 @@ export interface BetaRemoteActorPresence {
   readonly prowling: boolean
   readonly inCombat: boolean
   readonly alive: boolean
+  /** Authoritative hero portrait id of that party member, when known. */
+  readonly portraitId?: string
 }
 
 export interface BetaFastTravelRouteSnapshot {

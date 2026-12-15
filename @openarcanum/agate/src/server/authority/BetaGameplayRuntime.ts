@@ -30,6 +30,16 @@ import {
 } from '../../shared/character/SkillTrainingAndSchemes'
 import { type CharacterBasicTrainingTier, type CharacterSkillId, CHARACTER_SKILL_IDS } from '../../shared/character/CharacterSkills'
 import { type AttributeId, ATTRIBUTE_IDS, type Attributes } from '../../shared/character/NeutralStats'
+import {
+  CREATION_RACE_KEYS,
+  creationGenderAllowed,
+  creationMaximums,
+  creationRaceAge,
+  creationRaceIndex,
+  deriveCreatedStats,
+  originalCreationAppearance,
+  originalStartingAttributes,
+} from '../../shared/character/CharacterCreation'
 import CharacterRecordsLedger, { type FateActionKind } from '../../shared/character/FateAndRecords'
 import TurnBasedCombatScheduler, { type CombatMode } from '../combat/TurnBasedCombatScheduler'
 import {
@@ -84,6 +94,7 @@ import { ActorSessionStateStore, type ActorSessionRecord, type ActorSessionStore
 
 export const BETA_COMMAND_TYPES = Object.freeze([
   'beta-state',
+  'select-hero',
   'apply-background',
   'starting-shop',
   'train-skill',
@@ -210,6 +221,34 @@ export interface BetaGameplayCheckpoint {
   readonly epilogue: BetaEpilogueSnapshot | null
   readonly npcs?: readonly GeneralNpcRecord[]
   readonly activeEncounter?: BetaOverlandEncounterSnapshot | null
+  /** Whether Beta-only commands diverged actor state from the World ledgers.
+   * Absent in older checkpoints, which restore as diverged (true). */
+  readonly touched?: boolean
+}
+
+/** Initial unspent Character Points of a fresh level-one original character. */
+const FRESH_UNSPENT_POINTS = 5
+const HERO_NAME_PATTERN = /^[^\x00-\x1f\x7f]{1,40}$/
+const HERO_PORTRAIT_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
+
+function heroGenderBit(value: unknown): 0 | 1 | null {
+  if (value === 0 || value === 1) return value
+  if (typeof value !== 'string') return null
+  const lower = value.trim().toLowerCase()
+  return lower === 'female' ? 0 : lower === 'male' ? 1 : null
+}
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Math.trunc(value)))
+}
+
+/** Body art identity of an actor's selected hero, or undefined before selection. */
+export function heroAppearanceForRecord(record: ActorSessionRecord): { readonly body: string; readonly gender: 'Male' | 'Female'; readonly artIdentityVersion: 1 } | undefined {
+  if (!record.heroSelected) return undefined
+  const race = creationRaceIndex(record.race), gender = heroGenderBit(record.gender)
+  if (race === null || gender === null || !creationGenderAllowed(race, gender)) return undefined
+  const appearance = originalCreationAppearance(race, gender)
+  return { body: appearance.body, gender: appearance.artGender, artIdentityVersion: 1 }
 }
 
 function trainingTierToNumber(tier: TrainingTierName): CharacterBasicTrainingTier {
@@ -303,6 +342,16 @@ export default class BetaGameplayRuntime {
     return this.#touched
   }
 
+  /** A checkpoint is needed once Beta state diverged or any hero was selected. */
+  get needsCheckpoint(): boolean {
+    return this.#touched || this.actorStates.list().some(actor => actor.heroSelected)
+  }
+
+  heroAppearanceFor(actorId: string): ReturnType<typeof heroAppearanceForRecord> {
+    const record = this.actorStates.get(actorId)
+    return record ? heroAppearanceForRecord(record) : undefined
+  }
+
   /**
    * Synchronizes loaded authoritative map entities (NPCs, locked doors/containers,
    * traps, and merchants) into BetaGameplayRuntime so non-workshop converted
@@ -370,22 +419,66 @@ export default class BetaGameplayRuntime {
    */
   syncOwnerFromAuthoritativePlayer(actorId: string, state: BetaAuthoritativePlayerSync): void {
     const record = this.actorStates.ensureActor(actorId)
-    if (typeof state.hitPoints === 'number' && Number.isFinite(state.hitPoints)) record.hitPoints = state.hitPoints
-    if (typeof state.maxHitPoints === 'number' && state.maxHitPoints > 0) record.maxHitPoints = state.maxHitPoints
-    if (typeof state.fatiguePoints === 'number' && Number.isFinite(state.fatiguePoints)) record.fatiguePoints = state.fatiguePoints
-    if (typeof state.maxFatigue === 'number' && state.maxFatigue > 0) record.maxFatigue = state.maxFatigue
-    if (typeof state.alive === 'boolean') record.alive = state.alive
-    if (typeof state.unconscious === 'boolean') record.unconscious = state.unconscious
     if (!this.#touched) {
       if (typeof state.level === 'number' && state.level >= 1) record.level = state.level
       if (typeof state.experiencePoints === 'number' && state.experiencePoints >= 0) record.experiencePoints = state.experiencePoints
       if (typeof state.unspentPoints === 'number' && state.unspentPoints >= 0) record.unspentPoints = state.unspentPoints
       if (state.attributes) {
+        const caps = record.heroSelected ? this.#heroAttributeCaps(record) : null
         for (const [k, v] of Object.entries(state.attributes)) {
-          if (typeof v === 'number' && Number.isFinite(v)) record.attributes[k] = v
+          if (typeof v !== 'number' || !Number.isFinite(v)) continue
+          // A selected hero keeps its racial/gender/background offsets over
+          // the World ledger, so later World purchases still carry over.
+          record.attributes[k] = caps ? clampInt(v + (record.heroAttributeModifiers[k] ?? 0), 1, caps[k as AttributeId] ?? 20) : v
         }
       }
       if (typeof state.gold === 'number' && state.gold >= 0) record.gold = state.gold
+    }
+    const derived = record.heroSelected ? this.#heroDerivedStats(record) : null
+    if (derived) {
+      // World resources still run on the neutral ledger. Present the hero's
+      // own derived maxima and carry over the World's damage and fatigue loss.
+      if (typeof state.maxHitPoints === 'number' && state.maxHitPoints > 0 && typeof state.hitPoints === 'number' && Number.isFinite(state.hitPoints)) {
+        record.maxHitPoints = derived.maxHealth
+        record.hitPoints = state.hitPoints <= 0 ? Math.trunc(state.hitPoints) : clampInt(derived.maxHealth - Math.max(0, state.maxHitPoints - state.hitPoints), 1, derived.maxHealth)
+      }
+      if (typeof state.maxFatigue === 'number' && state.maxFatigue > 0 && typeof state.fatiguePoints === 'number' && Number.isFinite(state.fatiguePoints)) {
+        record.maxFatigue = derived.maxFatigue
+        record.fatiguePoints = state.fatiguePoints <= 0 ? Math.trunc(state.fatiguePoints) : clampInt(derived.maxFatigue - Math.max(0, state.maxFatigue - state.fatiguePoints), 1, derived.maxFatigue)
+      }
+    } else {
+      if (typeof state.hitPoints === 'number' && Number.isFinite(state.hitPoints)) record.hitPoints = state.hitPoints
+      if (typeof state.maxHitPoints === 'number' && state.maxHitPoints > 0) record.maxHitPoints = state.maxHitPoints
+      if (typeof state.fatiguePoints === 'number' && Number.isFinite(state.fatiguePoints)) record.fatiguePoints = state.fatiguePoints
+      if (typeof state.maxFatigue === 'number' && state.maxFatigue > 0) record.maxFatigue = state.maxFatigue
+    }
+    if (typeof state.alive === 'boolean') record.alive = state.alive
+    if (typeof state.unconscious === 'boolean') record.unconscious = state.unconscious
+  }
+
+  #heroAttributeCaps(record: ActorSessionRecord): Attributes | null {
+    const race = creationRaceIndex(record.race), gender = heroGenderBit(record.gender)
+    if (race === null || gender === null || !creationGenderAllowed(race, gender)) return null
+    const maximums = creationMaximums(race, gender)
+    return Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, Math.max(20, maximums[id])])) as Attributes
+  }
+
+  #heroDerivedStats(record: ActorSessionRecord): ReturnType<typeof deriveCreatedStats> | null {
+    const values = Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, clampInt(record.attributes[id] ?? 8, 1, 26)])) as Attributes
+    try { return deriveCreatedStats(values, clampInt(record.level, 1, 50)) } catch { return null }
+  }
+
+  /** Original background attribute/aptitude effects (shared by apply-background
+   * and select-hero). Starting gold is optional because the World gold ledger
+   * owns gold whenever one is bound. */
+  #applyBackgroundEffects(actor: ActorSessionRecord, bg: ReturnType<typeof getBackgroundById>, options: { readonly gold: boolean }): void {
+    actor.backgroundId = bg.id
+    if (options.gold) actor.gold = startingGoldForBackground(bg)
+    actor.aptitude = Math.max(-100, Math.min(100, actor.aptitude + bg.aptitudeDelta))
+    for (const [stat, delta] of Object.entries(bg.attributeDeltas)) {
+      if (delta !== undefined && stat in actor.attributes) {
+        actor.attributes[stat] = Math.max(1, Math.min(20, (actor.attributes[stat] ?? 8) + delta))
+      }
     }
   }
 
@@ -700,6 +793,60 @@ export default class BetaGameplayRuntime {
           }
         }
 
+        case 'select-hero': {
+          if (actor.heroSelected) {
+            return { ok: false, code: 'HERO_ALREADY_SELECTED', message: 'A hero has already been chosen for this character' }
+          }
+          if (this.#touched || actor.level !== 1 || actor.experiencePoints !== 0 || actor.unspentPoints !== FRESH_UNSPENT_POINTS ||
+              actor.backgroundId !== null || actor.startingShopCompleted) {
+            return { ok: false, code: 'HERO_NOT_FRESH', message: 'A hero can only be chosen before the adventure progresses' }
+          }
+          const name = typeof raw.name === 'string' ? raw.name.trim() : ''
+          const race = creationRaceIndex(raw.race)
+          const gender = heroGenderBit(raw.gender)
+          const portraitId = typeof raw.portraitId === 'string' ? raw.portraitId : ''
+          const backgroundId = raw.backgroundId === undefined || raw.backgroundId === null ? 'none' : raw.backgroundId
+          if (!HERO_NAME_PATTERN.test(name) || race === null || gender === null || !HERO_PORTRAIT_PATTERN.test(portraitId) ||
+              typeof backgroundId !== 'string' ||
+              (raw.age !== undefined && (typeof raw.age !== 'number' || !Number.isSafeInteger(raw.age) || raw.age < 1 || raw.age > 1000))) {
+            return { ok: false, code: 'INVALID_HERO', message: 'Choose a name, an original race, gender, portrait and age' }
+          }
+          if (!creationGenderAllowed(race, gender)) {
+            return { ok: false, code: 'INVALID_HERO', message: 'That race has no female characters in the original game' }
+          }
+          const bg = backgroundId === 'none' ? null : getBackgroundById(backgroundId)
+          if (bg && !isBackgroundEligible(bg, race, gender)) {
+            return { ok: false, code: 'INELIGIBLE_BACKGROUND', message: `Background ${bg.name} is not eligible for this hero` }
+          }
+          // The client's displayed numbers are never trusted: effective
+          // attributes come from the original racial and gender rules.
+          const worldAttributes = { ...actor.attributes }
+          const starting = originalStartingAttributes(race, gender)
+          for (const id of ATTRIBUTE_IDS) actor.attributes[id] = starting[id]
+          actor.name = name
+          actor.race = CREATION_RACE_KEYS[race]!
+          actor.gender = gender === 1 ? 'male' : 'female'
+          actor.portraitId = portraitId
+          actor.age = typeof raw.age === 'number' ? raw.age : creationRaceAge(race)
+          actor.presetId = typeof raw.presetId === 'string' && HERO_PORTRAIT_PATTERN.test(raw.presetId) ? raw.presetId : null
+          if (bg) this.#applyBackgroundEffects(actor, bg, { gold: false })
+          else actor.backgroundId = 'none'
+          actor.heroAttributeModifiers = Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, (actor.attributes[id] ?? 8) - (worldAttributes[id] ?? 8)]))
+          actor.heroSelected = true
+          const derived = this.#heroDerivedStats(actor)
+          if (derived) {
+            actor.maxHitPoints = derived.maxHealth
+            actor.hitPoints = derived.maxHealth
+            actor.maxFatigue = derived.maxFatigue
+            actor.fatiguePoints = derived.maxFatigue
+          }
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'select-hero', actor: this.actorStates.snapshotFor(ctx.actorId), snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+          }
+        }
+
         case 'apply-background': {
           const backgroundId = typeof raw.backgroundId === 'string' ? raw.backgroundId : ''
           const presetId = typeof raw.presetId === 'string' ? raw.presetId : null
@@ -713,15 +860,8 @@ export default class BetaGameplayRuntime {
           }
           actor.race = race
           actor.gender = gender
-          actor.backgroundId = bg.id
           actor.presetId = presetId
-          actor.gold = startingGoldForBackground(bg)
-          actor.aptitude = Math.max(-100, Math.min(100, actor.aptitude + bg.aptitudeDelta))
-          for (const [stat, delta] of Object.entries(bg.attributeDeltas)) {
-            if (delta !== undefined && stat in actor.attributes) {
-              actor.attributes[stat] = Math.max(1, Math.min(20, (actor.attributes[stat] ?? 8) + delta))
-            }
-          }
+          this.#applyBackgroundEffects(actor, bg, { gold: true })
           this.#touched = true
           return {
             ok: true,
@@ -1858,6 +1998,7 @@ export default class BetaGameplayRuntime {
       epilogue: this.#epilogue,
       npcs: this.#npcAi.listAllNpcs().map(n => ({ ...n, location: [n.location[0], n.location[1]] as [number, number], loot: [...n.loot] })),
       activeEncounter: this.#activeEncounter,
+      touched: this.#touched,
     }
   }
 
@@ -1903,6 +2044,6 @@ export default class BetaGameplayRuntime {
       for (const npc of raw.npcs) this.#npcAi.registerNpc(npc)
     }
     this.#activeEncounter = raw.activeEncounter ?? null
-    this.#touched = true
+    this.#touched = typeof raw.touched === 'boolean' ? raw.touched : true
   }
 }

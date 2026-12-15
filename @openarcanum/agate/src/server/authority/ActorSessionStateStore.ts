@@ -31,8 +31,18 @@ export interface ActorSessionRecord {
   race: string
   gender: string
   portraitId: string
+  /** Character age in years (original race default unless a hero chose one). */
+  age: number
   backgroundId: string | null
   presetId: string | null
+  /** True once a fresh actor accepted a pregenerated or newly created hero. */
+  heroSelected: boolean
+  /**
+   * Offsets of the selected hero's effective attributes over the authoritative
+   * World progression attributes at selection time (racial, gender and
+   * background effects). Later World attribute purchases keep these offsets.
+   */
+  heroAttributeModifiers: Record<string, number>
   startingShopCompleted: boolean
   level: number
   experiencePoints: number
@@ -107,6 +117,7 @@ function cloneActor(record: ActorSessionRecord): ActorSessionRecord {
   return {
     ...record,
     attributes: { ...record.attributes },
+    heroAttributeModifiers: { ...record.heroAttributeModifiers },
     skills,
     awardedFateDeeds: [...record.awardedFateDeeds],
     blessings: [...record.blessings],
@@ -136,8 +147,11 @@ export function createDefaultActorSessionRecord(actorId: string, name?: string):
     race: 'human',
     gender: 'male',
     portraitId: 'HUM_M_01',
+    age: 20,
     backgroundId: null,
     presetId: null,
+    heroSelected: false,
+    heroAttributeModifiers: {},
     startingShopCompleted: false,
     level: 1,
     experiencePoints: 0,
@@ -239,8 +253,10 @@ export class ActorSessionStateStore {
       race: record.race,
       gender: record.gender,
       portraitId: record.portraitId,
+      age: record.age,
       backgroundId: record.backgroundId,
       presetId: record.presetId,
+      heroSelected: record.heroSelected,
       startingShopCompleted: record.startingShopCompleted,
       level: record.level,
       experiencePoints: record.experiencePoints,
@@ -303,11 +319,28 @@ export class ActorSessionStateStore {
         throw new Error('Invalid actor record in checkpoint')
       }
       const base = createDefaultActorSessionRecord(entry.actorId, typeof entry.name === 'string' ? entry.name : undefined)
+      // Hero identity fields are optional so checkpoints written before hero
+      // carry-over (no age/heroSelected/heroAttributeModifiers) still load.
+      const optional = entry as Partial<ActorSessionRecord>
+      if (optional.age !== undefined && (!Number.isSafeInteger(optional.age) || optional.age < 1 || optional.age > 1000)) {
+        throw new Error('Invalid actor age in checkpoint')
+      }
+      if (optional.heroSelected !== undefined && typeof optional.heroSelected !== 'boolean') {
+        throw new Error('Invalid actor hero selection in checkpoint')
+      }
+      const modifiers = optional.heroAttributeModifiers
+      if (modifiers !== undefined && (!modifiers || typeof modifiers !== 'object' || Array.isArray(modifiers) ||
+          Object.entries(modifiers).some(([key, value]) => !(key in DEFAULT_ATTRIBUTES) || !Number.isSafeInteger(value) || Math.abs(value) > 30))) {
+        throw new Error('Invalid actor hero attribute modifiers in checkpoint')
+      }
       const merged: ActorSessionRecord = {
         ...base,
         ...cloneActor({
           ...base,
           ...entry,
+          age: optional.age ?? base.age,
+          heroSelected: optional.heroSelected ?? base.heroSelected,
+          heroAttributeModifiers: { ...(modifiers ?? {}) },
           attributes: { ...base.attributes, ...(entry.attributes ?? {}) },
           skills: { ...base.skills, ...(entry.skills ?? {}) },
           disciplines: { ...base.disciplines, ...(entry.disciplines ?? {}) },

@@ -163,6 +163,43 @@ export function previewCreation(rules: CreationRules, value: unknown): CreationP
     maximums: creationMaximums(value.race, value.gender), unspentPoints: 5 - spent, derived: deriveCreatedStats(effective, 1),
     age: row.age, traits: creationTraits(value.race, value.gender, effective) }
 }
+/** Stable lower-case race keys used by beta actor records, indexed by the
+ * original race ordinal (0 Human .. 7 Half-Ogre). */
+export const CREATION_RACE_KEYS = Object.freeze(['human', 'dwarf', 'elf', 'half_elf', 'gnome', 'halfling', 'half_orc', 'half_ogre'] as const)
+export type CreationRaceKey = typeof CREATION_RACE_KEYS[number]
+/** Original custom-creation race -> art body table, Arcanum.exe 0x5C5170
+ * (read by mainmenu_ui 0x545550): Human 0, Dwarf 1, Elf 4, Half-Elf 4,
+ * Gnome 2, Halfling 2, Half-Orc 0, Half-Ogre 3. */
+export const ORIGINAL_CREATION_BODY_TABLE = Object.freeze([0, 1, 4, 4, 2, 2, 0, 3] as const)
+/** Critter ART body selector names (bits 24..26), see CritterArtId. */
+export const ORIGINAL_ART_BODY_NAMES = Object.freeze(['Human', 'Dwarf', 'Gnome', 'HalfOgre', 'Elf'] as const)
+export function creationRaceIndex(value: unknown): number | null {
+  if (typeof value === 'number') return integer(value, 0, 7) ? value : null
+  if (typeof value !== 'string') return null
+  const key = value.trim().toLowerCase().replace(/[\s-]+/g, '_')
+  const index = CREATION_RACE_KEYS.indexOf(key as CreationRaceKey)
+  return index >= 0 ? index : null
+}
+export function creationRaceLabel(race: number): string { return rule(race, 1).label }
+export function creationRaceAge(race: number): number { return rule(race, 1).age }
+export function creationGenderAllowed(race: number, gender: number): boolean {
+  const found = races.find(row => row.id === race)
+  return !!found && (gender === 1 || (gender === 0 && found.female))
+}
+/** Effective level-one attributes of an unallocated original character:
+ * neutral raw 8 plus the original racial effects and the female modifier. */
+export function originalStartingAttributes(race: number, gender: number): Attributes {
+  return effectiveCreationAttributes(race, gender, attributes(() => 8))
+}
+/** Body art for a race/gender after the original executable's own artwork
+ * normalization (TIG name_normalize_aid: Elf female uses the Human female
+ * body; the Half-Elf table entry is the Elf body). */
+export function originalCreationAppearance(race: number, gender: number): CreationAppearance {
+  rule(race, gender)
+  const table = ORIGINAL_CREATION_BODY_TABLE[race]!
+  const body = table === 4 && gender === 0 ? 0 : table
+  return { body: ORIGINAL_ART_BODY_NAMES[body]!, artGender: gender === 1 ? 'Male' : 'Female', artIdentityVersion: 1 }
+}
 export function creationIdentity(rules: CreationRules, build: CreationBuild): CharacterIdentity {
   const preview = previewCreation(rules, build)
   return { id: '0', name: preview.build.name, race: preview.build.race, gender: preview.build.gender,
