@@ -1,0 +1,371 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const { before, test } = require('node:test') as typeof import('node:test')
+const path = require('node:path') as typeof import('node:path')
+const Module = require('node:module') as typeof import('node:module')
+
+let creationApi: typeof import('../src/shared/character/CharacterCreation')
+let betaApi: typeof import('../src/server/authority/BetaGameplayRuntime') & { ActorSessionStateStore: typeof import('../src/server/authority/ActorSessionStateStore').ActorSessionStateStore }
+let bridgeApi: {
+  DEFAULT_HERO_IDENTITY: {
+    readonly name: string
+    readonly race: string
+    readonly gender: string
+    readonly age: number
+    readonly portraitBase: string
+    readonly backgroundId: string
+  }
+  guiPortraitBase: (portraitId: unknown, fallback?: string) => string
+  heroIdentityFromSnapshot: (actor: unknown) => {
+    readonly name: string
+    readonly race: string
+    readonly gender: string
+    readonly age: number
+    readonly portraitBase: string
+    readonly backgroundId: string
+  }
+}
+let importApi: {
+  ORIGINAL_CREATION_BODY_TABLE: readonly number[]
+  HERO_BODY_ANIMATIONS: readonly number[]
+  originalHeroBodySelectors: () => readonly { readonly body: number; readonly gender: 0 | 1 }[]
+  originalHeroBodyAnimationAids: (currentAid: number, animations?: readonly number[]) => readonly number[]
+}
+
+before(async () => {
+  const root = path.resolve(__dirname, '../../..')
+  const { build } = await import('esbuild')
+
+  const emberStubPlugin = {
+    name: 'ember-stub',
+    setup(pluginBuild: { onResolve: Function; onLoad: Function }) {
+      pluginBuild.onResolve({ filter: /^@ember\// }, (args: { path: string }) => ({ path: args.path, namespace: 'ember-stub' }))
+      pluginBuild.onLoad({ filter: /.*/, namespace: 'ember-stub' }, () => ({ contents: 'export const htmlSafe = (s) => s', loader: 'js' }))
+    },
+  }
+
+  const compileBundle = async (contents: string, resolveDir: string, sourcefile: string, external: string[] = []) => {
+    const output = await build({
+      stdin: { contents, resolveDir, sourcefile },
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      target: 'node24',
+      external,
+      plugins: [emberStubPlugin as never],
+      write: false,
+    })
+    const compiled = new Module(`${__filename}.${sourcefile}.cjs`, module)
+    compiled.filename = `${__filename}.${sourcefile}.cjs`
+    compiled.paths = Module._nodeModulePaths(root)
+    compiled._compile(output.outputFiles[0].text, compiled.filename)
+    return compiled.exports
+  }
+
+  creationApi = await compileBundle(
+    "export * from './shared/character/CharacterCreation'",
+    path.join(root, '@openarcanum/agate/src'),
+    'creation.ts',
+  )
+  betaApi = await compileBundle(
+    "export { default, heroAppearanceForRecord, BETA_COMMAND_TYPES } from './server/authority/BetaGameplayRuntime'; export { ActorSessionStateStore } from './server/authority/ActorSessionStateStore'",
+    path.join(root, '@openarcanum/agate/src'),
+    'beta-runtime.ts',
+  )
+  bridgeApi = await compileBundle(
+    "export { DEFAULT_HERO_IDENTITY, guiPortraitBase, heroIdentityFromSnapshot } from './lib/authoritative-gui-bridge'",
+    path.join(root, 'app'),
+    'gui-bridge.ts',
+  )
+  importApi = await import(path.join(root, 'scripts/import-retail-world.mts'))
+})
+
+function makeRuntime() {
+  return new betaApi.default(new betaApi.ActorSessionStateStore(), false)
+}
+
+function ctxFor(actorId = '0') {
+  return {
+    actorId,
+    mapId: 'Arcanum1-024-fixed',
+    location: [82500, 92900] as const,
+    activePlayerIds: [actorId],
+    activePlayerPositions: new Map([[actorId, { mapId: 'Arcanum1-024-fixed', location: [82500, 92900] as const }]]),
+    isMultiplayer: false,
+    nowMs: 1_700_000_000_000,
+  }
+}
+
+test('select-hero accepts a fresh Halfling male and computes server-side attributes and derived vitals', () => {
+  const runtime = makeRuntime()
+  const outcome = runtime.executeCommand('select-hero', {
+    name: 'Merwin Tumblebrook',
+    race: 'Halfling',
+    gender: 'Male',
+    age: 50,
+    portraitId: 'ham1',
+    backgroundId: 'none',
+    // Untrusted client stat fields must be ignored by authority
+    attributes: { strength: 20, dexterity: 20 },
+  }, ctxFor())
+
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.mutated, true)
+  const snap = runtime.snapshotFor('0', 'Arcanum1-024-fixed')
+  assert.equal(snap.actor.name, 'Merwin Tumblebrook')
+  assert.equal(snap.actor.race, 'halfling')
+  assert.equal(snap.actor.gender, 'male')
+  assert.equal(snap.actor.age, 50)
+  assert.equal(snap.actor.portraitId, 'ham1')
+  assert.equal(snap.actor.backgroundId, 'none')
+  assert.equal(snap.actor.heroSelected, true)
+  assert.equal(snap.actor.attributes.strength, 5)
+  assert.equal(snap.actor.attributes.dexterity, 10)
+  assert.equal(snap.actor.attributes.constitution, 8)
+  assert.equal(snap.actor.attributes.beauty, 8)
+  assert.equal(snap.actor.attributes.intelligence, 8)
+  assert.equal(snap.actor.attributes.willpower, 8)
+  assert.equal(snap.actor.attributes.perception, 8)
+  assert.equal(snap.actor.attributes.charisma, 8)
+
+  const expectedDerived = creationApi.deriveCreatedStats(creationApi.originalStartingAttributes(5, 1), 1)
+  assert.equal(snap.actor.maxHitPoints, expectedDerived.maxHealth)
+  assert.equal(snap.actor.hitPoints, expectedDerived.maxHealth)
+  assert.equal(snap.actor.maxFatigue, expectedDerived.maxFatigue)
+  assert.equal(snap.actor.fatiguePoints, expectedDerived.maxFatigue)
+  assert.deepEqual(runtime.heroAppearanceFor('0'), { body: 'Gnome', gender: 'Male', artIdentityVersion: 1 })
+})
+
+test('select-hero applies original female modifier and non-none backgrounds without overwriting World gold', () => {
+  const runtime = makeRuntime()
+  const initialGold = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor.gold
+  const outcome = runtime.executeCommand('select-hero', {
+    name: 'Clarissa Shalmo',
+    race: 'Human',
+    gender: 'Female',
+    age: 26,
+    portraitId: 'huf1',
+    backgroundId: 'miracle-operation',
+  }, ctxFor())
+
+  assert.equal(outcome.ok, true)
+  const snap = runtime.snapshotFor('0', 'Arcanum1-024-fixed')
+  // Human female baseline: ST 7, CN 9; Miracle Operation: ST -3, CN -5, PE +3, IN +3, CH +3, aptitude -10
+  assert.equal(snap.actor.attributes.strength, 4)
+  assert.equal(snap.actor.attributes.constitution, 4)
+  assert.equal(snap.actor.attributes.perception, 11)
+  assert.equal(snap.actor.attributes.intelligence, 11)
+  assert.equal(snap.actor.attributes.charisma, 11)
+  assert.equal(snap.actor.aptitude, -10)
+  assert.equal(snap.actor.backgroundId, 'miracle-operation')
+  assert.equal(snap.actor.gold, initialGold)
+  assert.deepEqual(runtime.heroAppearanceFor('0'), { body: 'Human', gender: 'Female', artIdentityVersion: 1 })
+})
+
+test('select-hero rejects second selection, progressed actors, and invalid race/gender combinations', () => {
+  const runtime = makeRuntime()
+  const first = runtime.executeCommand('select-hero', {
+    name: 'Merwin Tumblebrook',
+    race: 'Halfling',
+    gender: 'Male',
+    age: 50,
+    portraitId: 'ham1',
+    backgroundId: 'none',
+  }, ctxFor())
+  assert.equal(first.ok, true)
+
+  const second = runtime.executeCommand('select-hero', {
+    name: 'Garret Ironhand',
+    race: 'Dwarf',
+    gender: 'Male',
+    age: 78,
+    portraitId: 'dwm1',
+    backgroundId: 'none',
+  }, ctxFor())
+  assert.equal(second.ok, false)
+  if (!second.ok) assert.equal(second.code, 'HERO_ALREADY_SELECTED')
+
+  // Reject after unspent points spent
+  const spentRuntime = makeRuntime()
+  spentRuntime.syncOwnerFromAuthoritativePlayer('0', { level: 1, experiencePoints: 0, unspentPoints: 4 })
+  const afterSpend = spentRuntime.executeCommand('select-hero', {
+    name: 'Merwin',
+    race: 'Halfling',
+    gender: 'Male',
+    age: 50,
+    portraitId: 'ham1',
+    backgroundId: 'none',
+  }, ctxFor())
+  assert.equal(afterSpend.ok, false)
+  if (!afterSpend.ok) assert.equal(afterSpend.code, 'HERO_NOT_FRESH')
+
+  // Reject after XP gained
+  const xpRuntime = makeRuntime()
+  xpRuntime.syncOwnerFromAuthoritativePlayer('0', { level: 1, experiencePoints: 100, unspentPoints: 5 })
+  const afterXp = xpRuntime.executeCommand('select-hero', {
+    name: 'Merwin',
+    race: 'Halfling',
+    gender: 'Male',
+    age: 50,
+    portraitId: 'ham1',
+    backgroundId: 'none',
+  }, ctxFor())
+  assert.equal(afterXp.ok, false)
+  if (!afterXp.ok) assert.equal(afterXp.code, 'HERO_NOT_FRESH')
+
+  // Reject disallowed female race (Dwarf female)
+  const freshRuntime = makeRuntime()
+  const badGender = freshRuntime.executeCommand('select-hero', {
+    name: 'Dwarfette',
+    race: 'Dwarf',
+    gender: 'Female',
+    age: 100,
+    portraitId: 'dwm1',
+    backgroundId: 'none',
+  }, ctxFor())
+  assert.equal(badGender.ok, false)
+  if (!badGender.ok) assert.equal(badGender.code, 'INVALID_HERO')
+})
+
+test('syncOwnerFromAuthoritativePlayer preserves selected hero offsets and derived vitals', () => {
+  const runtime = makeRuntime()
+  const outcome = runtime.executeCommand('select-hero', {
+    name: 'Merwin Tumblebrook',
+    race: 'Halfling',
+    gender: 'Male',
+    age: 50,
+    portraitId: 'ham1',
+    backgroundId: 'none',
+  }, ctxFor())
+  assert.equal(outcome.ok, true)
+
+  // Neutral World sync must not clobber Halfling ST 5 / DX 10
+  runtime.syncOwnerFromAuthoritativePlayer('0', {
+    level: 1,
+    experiencePoints: 0,
+    unspentPoints: 5,
+    attributes: { strength: 8, dexterity: 8, constitution: 8, beauty: 8, intelligence: 8, willpower: 8, perception: 8, charisma: 8 },
+    hitPoints: 35,
+    maxHitPoints: 40,
+    fatiguePoints: 38,
+    maxFatigue: 40,
+  })
+  const afterNeutral = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor
+  assert.equal(afterNeutral.attributes.strength, 5)
+  assert.equal(afterNeutral.attributes.dexterity, 10)
+  const expectedDerived = creationApi.deriveCreatedStats(creationApi.originalStartingAttributes(5, 1), 1)
+  assert.equal(afterNeutral.maxHitPoints, expectedDerived.maxHealth)
+  assert.equal(afterNeutral.hitPoints, expectedDerived.maxHealth - 5)
+  assert.equal(afterNeutral.maxFatigue, expectedDerived.maxFatigue)
+  assert.equal(afterNeutral.fatiguePoints, expectedDerived.maxFatigue - 2)
+
+  // Later World attribute purchase (+1 ST) stacks on top of the Halfling offset
+  runtime.syncOwnerFromAuthoritativePlayer('0', {
+    level: 1,
+    experiencePoints: 0,
+    unspentPoints: 4,
+    attributes: { strength: 9, dexterity: 8, constitution: 8, beauty: 8, intelligence: 8, willpower: 8, perception: 8, charisma: 8 },
+  })
+  const afterPurchase = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor
+  assert.equal(afterPurchase.attributes.strength, 6)
+  assert.equal(afterPurchase.attributes.dexterity, 10)
+  assert.equal(afterPurchase.unspentPoints, 4)
+})
+
+test('checkpoint roundtrip preserves hero identity and remains backward-compatible with legacy checkpoints', () => {
+  const runtime = makeRuntime()
+  assert.equal(runtime.needsCheckpoint, false)
+  const outcome = runtime.executeCommand('select-hero', {
+    name: 'Merwin Tumblebrook',
+    race: 'Halfling',
+    gender: 'Male',
+    age: 50,
+    portraitId: 'ham1',
+    backgroundId: 'none',
+  }, ctxFor())
+  assert.equal(outcome.ok, true)
+  assert.equal(runtime.touched, false)
+  assert.equal(runtime.needsCheckpoint, true)
+
+  const checkpoint = structuredClone(runtime.toCheckpoint())
+  const restored = makeRuntime()
+  restored.fromCheckpoint(checkpoint)
+  assert.equal(restored.touched, false)
+  assert.equal(restored.needsCheckpoint, true)
+  const snap = restored.snapshotFor('0', 'Arcanum1-024-fixed').actor
+  assert.equal(snap.name, 'Merwin Tumblebrook')
+  assert.equal(snap.race, 'halfling')
+  assert.equal(snap.gender, 'male')
+  assert.equal(snap.age, 50)
+  assert.equal(snap.portraitId, 'ham1')
+  assert.equal(snap.heroSelected, true)
+  assert.equal(snap.attributes.strength, 5)
+  assert.equal(snap.attributes.dexterity, 10)
+  assert.deepEqual(restored.heroAppearanceFor('0'), { body: 'Gnome', gender: 'Male', artIdentityVersion: 1 })
+
+  // Legacy checkpoint without age/heroSelected/heroAttributeModifiers/touched still loads
+  const legacy = structuredClone(checkpoint) as unknown as Record<string, unknown>
+  delete legacy.touched
+  const legacyActors = (legacy.actorStates as { actors: Record<string, unknown>[] }).actors
+  for (const actor of legacyActors) {
+    delete actor.age
+    delete actor.heroSelected
+    delete actor.heroAttributeModifiers
+  }
+  const fromLegacy = makeRuntime()
+  fromLegacy.fromCheckpoint(legacy as never)
+  assert.equal(fromLegacy.touched, true)
+  const legacyActor = fromLegacy.snapshotFor('0', 'Arcanum1-024-fixed').actor
+  assert.equal(legacyActor.age, 20)
+  assert.equal(legacyActor.heroSelected, false)
+  assert.equal(fromLegacy.heroAppearanceFor('0'), undefined)
+})
+
+test('GUI snapshot identity helpers render authoritative hero fields and validate portrait stems', () => {
+  const runtime = makeRuntime()
+  runtime.executeCommand('select-hero', {
+    name: 'Merwin Tumblebrook',
+    race: 'Halfling',
+    gender: 'Male',
+    age: 50,
+    portraitId: 'ham1',
+    backgroundId: 'none',
+  }, ctxFor())
+  const snap = runtime.snapshotFor('0', 'Arcanum1-024-fixed')
+  assert.deepEqual(bridgeApi.heroIdentityFromSnapshot(snap.actor), {
+    name: 'Merwin Tumblebrook',
+    race: 'Halfling',
+    gender: 'Male',
+    age: 50,
+    portraitBase: 'ham1',
+    backgroundId: 'none',
+  })
+  assert.deepEqual(bridgeApi.heroIdentityFromSnapshot(null), bridgeApi.DEFAULT_HERO_IDENTITY)
+  assert.equal(bridgeApi.guiPortraitBase('ham1'), 'ham1')
+  assert.equal(bridgeApi.guiPortraitBase('HUM_M_01'), 'hum1')
+})
+
+test('appearance mapping and retail converter body table match original Arcanum.exe 0x5C5170 rules', () => {
+  assert.deepEqual([...importApi.ORIGINAL_CREATION_BODY_TABLE], [...creationApi.ORIGINAL_CREATION_BODY_TABLE])
+  assert.deepEqual(creationApi.originalCreationAppearance(0, 1), { body: 'Human', artGender: 'Male', artIdentityVersion: 1 })
+  assert.deepEqual(creationApi.originalCreationAppearance(0, 0), { body: 'Human', artGender: 'Female', artIdentityVersion: 1 })
+  assert.deepEqual(creationApi.originalCreationAppearance(1, 1), { body: 'Dwarf', artGender: 'Male', artIdentityVersion: 1 })
+  assert.deepEqual(creationApi.originalCreationAppearance(2, 1), { body: 'Elf', artGender: 'Male', artIdentityVersion: 1 })
+  assert.deepEqual(creationApi.originalCreationAppearance(2, 0), { body: 'Human', artGender: 'Female', artIdentityVersion: 1 })
+  assert.deepEqual(creationApi.originalCreationAppearance(3, 1), { body: 'Elf', artGender: 'Male', artIdentityVersion: 1 })
+  assert.deepEqual(creationApi.originalCreationAppearance(3, 0), { body: 'Human', artGender: 'Female', artIdentityVersion: 1 })
+  assert.deepEqual(creationApi.originalCreationAppearance(4, 1), { body: 'Gnome', artGender: 'Male', artIdentityVersion: 1 })
+  assert.deepEqual(creationApi.originalCreationAppearance(5, 1), { body: 'Gnome', artGender: 'Male', artIdentityVersion: 1 })
+  assert.deepEqual(creationApi.originalCreationAppearance(6, 1), { body: 'Human', artGender: 'Male', artIdentityVersion: 1 })
+  assert.deepEqual(creationApi.originalCreationAppearance(6, 0), { body: 'Human', artGender: 'Female', artIdentityVersion: 1 })
+  assert.deepEqual(creationApi.originalCreationAppearance(7, 1), { body: 'HalfOgre', artGender: 'Male', artIdentityVersion: 1 })
+
+  const selectors = importApi.originalHeroBodySelectors()
+  assert.equal(selectors.length, 6)
+  const aids = importApi.originalHeroBodyAnimationAids(0x28002000)
+  assert.equal(aids.length, 18)
+  assert.equal(new Set(aids).size, 18)
+  assert.equal(aids.includes(0x2a002000), true) // Gnome/Halfling Male Stand
+  assert.equal(aids.includes(0x2a002040), true) // Gnome/Halfling Male Walk
+  assert.equal(aids.includes(0x2a002180), true) // Gnome/Halfling Male Run
+})

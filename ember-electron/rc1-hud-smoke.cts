@@ -85,19 +85,18 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   await contents.executeJavaScript(`document.querySelector('.oa-chargen-round-btn--back')?.click()`)
   await waitForSelector(contents, '[data-arcanum-mainmenu="newgame"]')
 
-  await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="pick-character"]')?.click()`)
-  await waitForSelector(contents, '[data-arcanum-mainmenu="pregen"]')
-  screenshots.pregen = await saveShot(contents, outDir, 'sprite-ui-pregen.png')
-  await contents.executeJavaScript(`document.querySelector('.oa-chargen-round-btn--back')?.click()`)
-  await waitForSelector(contents, '[data-arcanum-mainmenu="newgame"]')
-
-  // Return to Single Player submenu and click Last Save (`[data-action="start-game"]`)
+  // Verify Cancel returns to Single Player with Last Save (`[data-action="start-game"]`), then enter Pick Character
   await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="cancel"]')?.click()`)
   await waitForSelector(contents, '[data-arcanum-mainmenu="single"]')
   await waitForSelector(contents, '[data-action="start-game"]')
+  await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="new-game"]')?.click()`)
+  await waitForSelector(contents, '[data-arcanum-mainmenu="newgame"]')
+  await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="pick-character"]')?.click()`)
+  await waitForSelector(contents, '[data-arcanum-mainmenu="pregen"]')
+  screenshots.pregen = await saveShot(contents, outDir, 'sprite-ui-pregen.png')
 
-  // 2. Start live .oamod game and verify authentic Troika Sprite HUD (and ZERO brown debug panels / CSS HUD)
-  await contents.executeJavaScript(`document.querySelector('[data-action="start-game"]')?.click()`)
+  // 2. Begin Adventure with pregen Merwin Tumblebrook (Halfling Male, ST 5 / DX 10) and verify authentic Troika Sprite HUD
+  await contents.executeJavaScript(`document.querySelector('.oa-chargen-round-btn--next')?.click()`)
   await waitForSelector(contents, '#gui [data-arcanum-top-bar]', 60000)
   await waitForSelector(contents, '#gui [data-arcanum-bottom-bar]', 15000)
   await waitForSelector(contents, '#gui [data-arcanum-clock]', 10000)
@@ -158,8 +157,18 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
     const fireSprite = fireEntity.visual.classes.current.sprite;
     const bloodSprite = bloods[0].visual.classes.current.sprite;
     const plankIso = plankLR.visual.classes.current.sprite.iso;
-    const playerIso = c.player?.visual?.classes?.current?.sprite?.iso;
+    if (c.authorityVisualReady) await c.authorityVisualReady;
+    const playerVisual = c.player?.visual?.classes?.current;
+    const playerIso = playerVisual?.sprite?.iso;
     if (!fireSprite || !bloodSprite || !plankIso || !playerIso) throw new Error('Expected loaded sprites for Crash Site audit');
+    const heroBodyAudit = {
+      race: playerVisual?.race ?? null,
+      gender: playerVisual?.gender ?? null,
+      artIdentityVersion: playerVisual?.artIdentityVersion ?? null,
+      authorityBody: c.authorityAppearance?.body ?? null,
+      authorityGender: c.authorityAppearance?.gender ?? null,
+      partyPortrait: document.querySelector('[data-party-portrait]')?.getAttribute('data-party-portrait') ?? null,
+    };
 
     const startStepCount = c.world.stepCount;
     const initialBloodFrame = bloodSprite.frame;
@@ -200,6 +209,7 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
       bloodZIndex: bloodSprite.iso.zIndex,
       playerZIndex: playerIso.zIndex,
       wreckageBlocked,
+      heroBodyAudit,
     };
   })()`) as {
     observedFireFrameCount: number
@@ -211,6 +221,22 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
     bloodZIndex: number
     playerZIndex: number
     wreckageBlocked: boolean
+    heroBodyAudit: {
+      race: string | null
+      gender: string | null
+      artIdentityVersion: number | null
+      authorityBody: string | null
+      authorityGender: string | null
+      partyPortrait: string | null
+    }
+  }
+  if (worldParityAudit.heroBodyAudit.race !== 'Gnome' || worldParityAudit.heroBodyAudit.gender !== 'Male' ||
+      worldParityAudit.heroBodyAudit.artIdentityVersion !== 1 || worldParityAudit.heroBodyAudit.authorityBody !== 'Gnome' ||
+      worldParityAudit.heroBodyAudit.authorityGender !== 'Male') {
+    throw new Error(`Expected Merwin Halfling/Gnome Male player body, got: ${JSON.stringify(worldParityAudit.heroBodyAudit)}`)
+  }
+  if (worldParityAudit.heroBodyAudit.partyPortrait !== 'ham1') {
+    throw new Error(`Expected top-left party/PC portrait to be ham1, got: ${JSON.stringify(worldParityAudit.heroBodyAudit)}`)
   }
   if (worldParityAudit.observedFireFrameCount < 15 || !worldParityAudit.wrappedAround) {
     throw new Error(`Expected CampFire to animate across >=15 frames and loop back to 0, got: ${JSON.stringify(worldParityAudit)}`)
@@ -432,6 +458,36 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   // 4. Hotkey 'c' -> Authentic CharMaint Character Sheet (Skills & Tech Disciplines tabs)
   await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true }))`)
   await waitForSelector(contents, '#gui [data-arcanum-window="character"]')
+  await waitForSelector(contents, '.oa-char-id-plaque')
+  const heroSheetAudit = await contents.executeJavaScript(`(() => {
+    const plaque = document.querySelector('.oa-char-id-plaque');
+    const spinnerVal = (scoped, shortId) => {
+      const el = document.querySelector('#gui [data-id="' + scoped + '"], #gui [data-id="' + shortId + '"]');
+      return el ? (el.textContent || '').trim() : null;
+    };
+    return {
+      name: plaque?.getAttribute('data-hero-name') ?? null,
+      race: plaque?.getAttribute('data-hero-race') ?? null,
+      gender: plaque?.getAttribute('data-hero-gender') ?? null,
+      age: plaque?.getAttribute('data-hero-age') ?? null,
+      portrait: plaque?.getAttribute('data-hero-portrait') ?? null,
+      strength: spinnerVal('characterEditor.strengthSpinner', 'strengthSpinner'),
+      dexterity: spinnerVal('characterEditor.dexteritySpinner', 'dexteritySpinner'),
+    };
+  })()`) as {
+    name: string | null
+    race: string | null
+    gender: string | null
+    age: string | null
+    portrait: string | null
+    strength: string | null
+    dexterity: string | null
+  }
+  if (heroSheetAudit.name !== 'Merwin Tumblebrook' || heroSheetAudit.race !== 'Halfling' ||
+      heroSheetAudit.gender !== 'Male' || heroSheetAudit.age !== '50' || heroSheetAudit.portrait !== 'ham1' ||
+      heroSheetAudit.strength !== '5' || heroSheetAudit.dexterity !== '10') {
+    throw new Error(`Expected Character Sheet to carry over Merwin Tumblebrook (Halfling Male, age 50, ham1, ST 5, DX 10), got: ${JSON.stringify(heroSheetAudit)}`)
+  }
   await clickWidget(contents, 'characterEditor.disciplinesTabBtn', 'disciplinesTabBtn')
   await new Promise(resolve => setTimeout(resolve, 250))
   screenshots.disciplines = await saveShot(contents, outDir, 'sprite-ui-disciplines.png')
@@ -572,6 +628,7 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
     slot0Label,
     hudAudit,
     worldParityAudit,
+    heroSheetAudit,
     apBarCombatDisplay,
     spriteCacheStats: finalSpriteCacheStats ?? spriteCacheStats,
     screenshots,

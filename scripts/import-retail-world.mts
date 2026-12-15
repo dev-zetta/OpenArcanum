@@ -80,6 +80,7 @@ import { emitScript } from '../@openarcanum/asset-converter/dist/src/scripts/Typ
 import { AUTHORITY_PROTOCOL_VERSION } from '../@openarcanum/agate/src/shared/AuthorityProtocol.ts'
 import { computeModuleManifestHash, parseModuleManifest } from '../@openarcanum/agate/src/shared/modules/ModuleManifest.ts'
 import {
+  OamodArchiveReader,
   OamodArchiveWriter,
   type OamodArchiveReceipt,
   type OamodTextCompression,
@@ -644,6 +645,48 @@ function fallbackVisualForRawArtId(rawId: number): Readonly<Record<string, unkno
   })
 }
 
+/** Original custom-creation race -> art body table, Arcanum.exe 0x5C5170.
+ * Mirrors ORIGINAL_CREATION_BODY_TABLE in agate CharacterCreation.ts (kept
+ * local because Node's native .mts loader cannot resolve that module's
+ * extensionless imports); a unit test asserts both tables are identical. */
+export const ORIGINAL_CREATION_BODY_TABLE = Object.freeze([0, 1, 4, 4, 2, 2, 0, 3] as const)
+
+/** Player body animations carried over for a chosen hero: Stand, Walk, Run. */
+export const HERO_BODY_ANIMATIONS = Object.freeze([0, 1, 6] as const)
+
+/**
+ * Distinct Critter ART body/gender selectors (bits 24..26 / 27) of the twelve
+ * legal original race/gender combinations. Bodies come from the original
+ * custom-creation table (Arcanum.exe 0x5C5170); a female Elf/Half-Elf body 4
+ * is normalized to the Human female body exactly as TIG name_normalize_aid
+ * does, so it is not requested separately.
+ */
+export function originalHeroBodySelectors(): readonly { readonly body: number; readonly gender: 0 | 1 }[] {
+  const femaleRaces = new Set([0, 2, 3, 6])
+  const seen = new Set<string>(), out: { body: number; gender: 0 | 1 }[] = []
+  for (let race = 0; race < ORIGINAL_CREATION_BODY_TABLE.length; race++) {
+    for (const gender of [1, 0] as const) {
+      if (gender === 0 && !femaleRaces.has(race)) continue
+      const table = ORIGINAL_CREATION_BODY_TABLE[race]!
+      const body = table === 4 && gender === 0 ? 0 : table
+      const key = `${body}:${gender}`
+      if (!seen.has(key)) { seen.add(key); out.push({ body, gender }) }
+    }
+  }
+  return out
+}
+
+/** Packed AIDs of the PC's current outfit for each hero body and animation. */
+export function originalHeroBodyAnimationAids(currentAid: number, animations: readonly number[] = HERO_BODY_ANIMATIONS): readonly number[] {
+  if (!Number.isSafeInteger(currentAid) || (currentAid >>> 28) !== 2) throw new Error('Hero body art requires a Critter PC AID')
+  const out: number[] = []
+  for (const { body, gender } of originalHeroBodySelectors()) {
+    const base = ((currentAid & ~((7 << 24) | (1 << 27))) | (body << 24) | (gender << 27)) >>> 0
+    for (const animation of animations) out.push(((base & ~0x7c0) | (animation << 6)) >>> 0)
+  }
+  return out
+}
+
 export async function importFullRetailWorld(
   gameDir: string,
   outDir: string,
@@ -862,9 +905,9 @@ export async function importFullRetailWorld(
         if (record.prototype === 16086 && record.type === 'Pc') {
           const currentAid = typeof record.fields.CURRENT_AID === 'number' ? (record.fields.CURRENT_AID >>> 0) : 0
           if (currentAid > 0 && (currentAid >>> 28) === 2) {
-            // Ensure Stand (0), Walk (1), and Run (6) animations for PC 16086 are exported to arcanum-gfx.oamod
-            for (const anim of [0, 1, 6]) {
-              const animAid = ((currentAid & ~0x7c0) | (anim << 6)) >>> 0
+            // Ensure Stand (0), Walk (1), and Run (6) animations for PC 16086 are exported to arcanum-gfx.oamod,
+            // for its own body and for every body a chosen original hero can wear.
+            for (const animAid of originalHeroBodyAnimationAids(currentAid)) {
               await resolveArt(animAid, true)
             }
           }
@@ -1492,6 +1535,147 @@ export async function importRetailGuiOnly(
   }
 }
 
+export interface HeroBodyArtReceipt {
+  readonly archive: string
+  readonly status: 'unchanged' | 'updated' | 'dry-run'
+  readonly addedEntries: number
+  readonly replacedEntries: number
+  readonly totalEntries: number
+  readonly sha256: string | null
+  readonly clips: readonly {
+    readonly requestedAid: string
+    readonly sourceEntry: string
+    readonly resourcePath: string
+    readonly expectedResourcePath: string
+    readonly fallback: boolean
+    readonly sourceSha256: string
+    readonly entries: number
+  }[]
+}
+
+/**
+ * Adds (or verifies) the player hero body animations in an existing module's
+ * `archives/arcanum-gfx.oamod` without re-importing maps or other art. Source
+ * bytes come only from the read-only retail installation. The archive is
+ * rewritten atomically, and only when an entry is missing or differs.
+ */
+export async function importRetailHeroBodiesOnly(
+  gameDir: string,
+  outDir: string,
+  options?: { readonly compression?: OamodTextCompression; readonly verifyRetailHashes?: boolean; readonly dryRun?: boolean },
+): Promise<HeroBodyArtReceipt> {
+  const verifyHashes = options?.verifyRetailHashes ?? true
+  const compression: OamodTextCompression = options?.compression ?? 'zstd'
+  const game = await realpath(gameDir)
+  const gfxPath = path.join(await realpath(path.resolve(outDir)), 'archives', 'arcanum-gfx.oamod')
+  const relOut = path.relative(game, gfxPath)
+  if (!relOut.startsWith(`..${path.sep}`) && !path.isAbsolute(relOut)) throw new Error('Output module must be outside the original Arcanum installation')
+  if (verifyHashes) {
+    const exe = await openInput(game, EXECUTABLE[0])
+    try { await verifyFileHash(exe, EXECUTABLE[0], EXECUTABLE[1]) } finally { await exe.close() }
+  }
+  const archives: Archive[] = []
+  const resources = new Map<string, Supplier>()
+  try {
+    for (const [source, expected] of BASE_ARCHIVES) {
+      await indexArchive(game, source, verifyHashes ? expected : null, verifyHashes, archives, resources)
+    }
+    await indexLoose(game, 'data', resources)
+    for (const [source, expected] of MODULE_ARCHIVES) {
+      await indexArchive(game, source, verifyHashes ? expected : null, verifyHashes, archives, resources)
+    }
+    await indexLoose(game, 'modules/Arcanum', resources)
+    const artMesMap = new Map<string, ReadonlyMap<number, string>>()
+    for (const name of ART_MES_TABLES) {
+      const sup = resources.get(`art/${name}.mes`)
+      if (!sup) throw new Error(`Missing art/${name}.mes in retail installation`)
+      artMesMap.set(`art/${name}.mes`, parseOriginalMes(await readSupplierBytes(game, sup)))
+    }
+    const missingSup = resources.get('art/missing.dat')
+    if (!missingSup) throw new Error('Missing art/missing.dat in retail installation')
+    const missingArt = await readSupplierBytes(game, missingSup)
+    let currentAid = 0
+    for (const [key, sup] of resources) {
+      if (!key.startsWith('proto/') || !key.endsWith('.pro')) continue
+      const bytes = await readSupplierBytes(game, sup)
+      try {
+        const record = parseOriginalPrototype(bytes, key)
+        if (record.type === 'Pc' && record.prototype === 16086) {
+          currentAid = typeof record.fields.CURRENT_AID === 'number' ? record.fields.CURRENT_AID >>> 0 : 0
+          break
+        }
+      } catch { /* not a parseable prototype; keep scanning */ }
+    }
+    if ((currentAid >>> 28) !== 2) throw new Error('Original PC prototype 16086 with a Critter CURRENT_AID was not found')
+    const additions = new Map<string, { data: Buffer; compression?: 'store' }>()
+    const clips: HeroBodyArtReceipt['clips'][number][] = []
+    const animationNames = ['Stand', 'Walk', '', '', '', '', 'Run'] as const
+    const bodyNames = ['Human', 'Dwarf', 'Gnome', 'HalfOgre', 'Elf'] as const
+    for (const aid of originalHeroBodyAnimationAids(currentAid)) {
+      const identity = resolveOriginalVisualArt(aid, { mes: artMesMap, missingArt })
+      const sourceEntry = originalDatPath(identity.sourceEntry)
+      const sup = resources.get(sourceEntry)
+      if (!sup) throw new Error(`Original hero body ART is missing from the retail installation: ${sourceEntry}`)
+      const artBytes = await readSupplierBytes(game, sup)
+      const parsed = parseArt(artBytes, identity.sourceEntry, { trailingData: 'preserve' })
+      const presented = applyOriginalVisualArtPresentation(identity, {
+        sourceFlags: parsed.header.flags, storedRotations: parsed.storedRotations, framesPerRotation: parsed.header.framesPerRotation,
+        paletteSlots: parsed.palettes.map(p => p.slot), sourceSha256: parsed.sha256,
+      })
+      const atlas = buildArtAtlases(artBytes, presented.sourceEntry, presented.resourcePath, { trailingData: 'preserve', missingPalette: 'fallback-zero' })
+      const body = (aid >>> 24) & 7, gender = (aid >>> 27) & 1
+      const expectedResourcePath = `Critter/${bodyNames[body]}/${gender ? 'Male' : 'Female'}/Underwear/None/Unarmed/${animationNames[(aid >>> 6) & 31]}`
+      const prefix = `Gfx/2D/${presented.resourcePath}`
+      let entries = 1
+      additions.set(`${prefix}/Meta.json`, { data: jsonBytes(atlas.meta) })
+      for (const sheet of atlas.sheets) {
+        const stem = `${prefix}/${sheet.paletteSlot}/${sheet.direction}`
+        additions.set(`${stem}/Stage.json`, { data: jsonBytes(sheet.stage) })
+        additions.set(`${stem}/Sprite.png`, { data: Buffer.from(sheet.png), compression: 'store' })
+        entries += 2
+      }
+      clips.push({ requestedAid: `0x${aid.toString(16).padStart(8, '0')}`, sourceEntry: presented.sourceEntry, resourcePath: presented.resourcePath,
+        expectedResourcePath, fallback: presented.resourcePath !== expectedResourcePath, sourceSha256: parsed.sha256, entries })
+    }
+    const reader = await OamodArchiveReader.open(gfxPath)
+    let added = 0, replaced = 0
+    const records = reader.searchPrefix('')
+    try {
+      for (const [entryPath, value] of additions) {
+        const record = reader.getRecord(entryPath)
+        if (!record) added++
+        else if (!reader.readRecordBytesSync(record.index).equals(value.data)) replaced++
+      }
+      // Idempotent: never rewrite a multi-MB archive whose entries already match.
+      if (added === 0 && replaced === 0) {
+        return { archive: gfxPath, status: 'unchanged', addedEntries: 0, replacedEntries: 0, totalEntries: records.length, sha256: null, clips }
+      }
+      if (options?.dryRun) {
+        return { archive: gfxPath, status: 'dry-run', addedEntries: added, replacedEntries: replaced, totalEntries: records.length + added, sha256: null, clips }
+      }
+      const writer = await OamodArchiveWriter.open(gfxPath, { defaultTextCompression: compression })
+      try {
+        for (const record of records) {
+          if (additions.has(record.path)) continue
+          writer.addEntry({ path: record.path, data: reader.readRecordBytesSync(record.index), compression: record.compression })
+        }
+        for (const [entryPath, value] of [...additions].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+          writer.addEntry({ path: entryPath, data: value.data, ...(value.compression ? { compression: value.compression } : {}) })
+        }
+        const receipt = await writer.finalize()
+        return { archive: gfxPath, status: 'updated', addedEntries: added, replacedEntries: replaced, totalEntries: receipt.entryCount, sha256: receipt.sha256, clips }
+      } catch (error) {
+        await writer.abort()
+        throw error
+      }
+    } finally {
+      reader.close()
+    }
+  } finally {
+    for (const archive of archives) await archive.handle.close().catch(() => {})
+  }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({
     options: {
@@ -1501,18 +1685,27 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       'include-art': { type: 'boolean', default: false },
       'no-gui': { type: 'boolean', default: false },
       'gui-only': { type: 'boolean', default: false },
+      'hero-bodies-only': { type: 'boolean', default: false },
+      'dry-run': { type: 'boolean', default: false },
       compression: { type: 'string', default: 'zstd' },
       help: { type: 'boolean' },
     },
   })
   if (values.help || !values.game || !values.out) {
     console.info(
-      'Usage: npm run import:retail -- --game <Arcanum 1.0.7.4 dir> --out <output module dir> [--maps entry|all|none|<csv>] [--include-art] [--gui-only] [--no-gui] [--compression zstd|deflate]',
+      'Usage: npm run import:retail -- --game <Arcanum 1.0.7.4 dir> --out <output module dir> [--maps entry|all|none|<csv>] [--include-art] [--gui-only] [--hero-bodies-only [--dry-run]] [--no-gui] [--compression zstd|deflate]',
     )
     process.exit(values.help ? 0 : 1)
   }
   const comp = values.compression === 'deflate' ? 'deflate' : 'zstd'
-  if (values['gui-only']) {
+  if (values['hero-bodies-only']) {
+    importRetailHeroBodiesOnly(values.game, values.out, { compression: comp, dryRun: Boolean(values['dry-run']) })
+      .then(summary => console.info(JSON.stringify(summary, null, 2)))
+      .catch(error => {
+        console.error(`Retail hero body .oamod conversion failed: ${error instanceof Error ? error.message : String(error)}`)
+        process.exitCode = 1
+      })
+  } else if (values['gui-only']) {
     importRetailGuiOnly(values.game, values.out, { compression: comp })
       .then(summary => console.info(JSON.stringify(summary, null, 2)))
       .catch(error => {
