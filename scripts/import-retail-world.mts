@@ -59,7 +59,15 @@ import {
   parseOriginalMapList,
   parseOriginalMapProperties,
 } from '@openarcanum/original-formats/maps/OriginalMap'
-import { parseOriginalPrototype, type OriginalObjectRecord } from '@openarcanum/original-formats/maps/OriginalObject'
+import {
+  originalMobileAggregateBasename,
+  parseOriginalMobileAggregate,
+} from '@openarcanum/original-formats/maps/OriginalMobileAggregate'
+import {
+  parseOriginalObject,
+  parseOriginalPrototype,
+  type OriginalObjectRecord,
+} from '@openarcanum/original-formats/maps/OriginalObject'
 import { parseOriginalSector } from '@openarcanum/original-formats/maps/OriginalSector'
 import { parseOriginalMes } from '@openarcanum/original-formats/mes/OriginalMes'
 import { parseOriginalSchematics } from '@openarcanum/original-formats/mes/OriginalSchematic'
@@ -698,6 +706,7 @@ export async function importFullRetailWorld(
   readonly convertedMapCount: number
   readonly sectorCount: number
   readonly convertedSectorCount: number
+  readonly convertedMobileCount: number
   readonly prototypeCount: number
   readonly jumpPointCount: number
   readonly scriptCount: number
@@ -746,6 +755,7 @@ export async function importFullRetailWorld(
     const mapList = parseOriginalMapList(await readSupplierBytes(game, mapListSupplier), 'rules/maplist.mes')
 
     const sectorsByMap = new Map<string, string[]>()
+    const mobsByMap = new Map<string, string[]>()
     const scriptKeys: string[] = []
     const dialogueKeys: string[] = []
     const prototypeKeys: string[] = []
@@ -758,6 +768,14 @@ export async function importFullRetailWorld(
           const list = sectorsByMap.get(mapKey) ?? []
           list.push(key)
           sectorsByMap.set(mapKey, list)
+        }
+      } else if (key.startsWith('maps/') && key.endsWith('.mob')) {
+        const parts = key.split('/')
+        if (parts.length >= 3) {
+          const mapKey = parts[1]!
+          const list = mobsByMap.get(mapKey) ?? []
+          list.push(key)
+          mobsByMap.set(mapKey, list)
         }
       } else if (key.startsWith('scr/') && key.endsWith('.scr')) scriptKeys.push(key)
       else if (key.startsWith('dlg/') && key.endsWith('.dlg')) dialogueKeys.push(key)
@@ -837,9 +855,12 @@ export async function importFullRetailWorld(
 
     // Pre-warm art cache helper for synchronous projectOriginalEntity callback
     const prewarmRecordArt = async (record: OriginalObjectRecord, markForAtlasExport = false): Promise<void> => {
-      for (const val of Object.values(record.fields)) {
-        if (typeof val === 'number' && val > 0 && (val >>> 28) <= 10) {
-          await resolveArt(val >>> 0, markForAtlasExport)
+      for (const [key, val] of Object.entries(record.fields)) {
+        if (typeof val === 'number' && val !== 0 && (key.includes('AID') || (val > 0 && (val >>> 28) <= 10))) {
+          const u32 = val >>> 0
+          if ((u32 >>> 28) <= 14) {
+            await resolveArt(u32, markForAtlasExport)
+          }
         }
       }
     }
@@ -1145,6 +1166,7 @@ export async function importFullRetailWorld(
       // ======================================================================
       let convertedMapCount = 0
       let convertedSectorCount = 0
+      let convertedMobileCount = 0
       const targetMaps = mapSelection === 'none'
         ? []
         : mapSelection === 'all'
@@ -1298,6 +1320,132 @@ export async function importFullRetailWorld(
               }
 
               convertedSectorCount++
+            }
+
+            // Project dynamic mobile entities from the map's native mobile aggregate (e.g. qrmvs-420-1zjcnpgN)
+            // plus any loose maps/<map>/*.mob overrides.
+            const mobileRecords: OriginalObjectRecord[] = []
+            try {
+              const aggKey = `maps/${originalMobileAggregateBasename(mapDef.name).toLowerCase()}`
+              const aggSup = resources.get(aggKey)
+              if (aggSup) {
+                const aggBytes = await readSupplierBytes(game, aggSup)
+                const aggregate = parseOriginalMobileAggregate(aggBytes, aggKey)
+                for (const obj of aggregate.objects) mobileRecords.push(obj)
+              }
+            } catch {
+              // Map has no valid native mobile aggregate
+            }
+            const looseMobKeys = (mobsByMap.get(mapKey) ?? []).sort()
+            for (const mobKey of looseMobKeys) {
+              const mobSup = resources.get(mobKey)
+              if (!mobSup) continue
+              try {
+                const mobBytes = await readSupplierBytes(game, mobSup)
+                mobileRecords.push(parseOriginalObject(mobBytes, { storage: 'mobile', sourceEntry: mobKey }))
+              } catch {
+                // Skip unreadable loose .mob entry
+              }
+            }
+
+            if (mobileRecords.length > 0) {
+              const projectedMobilesByGuid = new Map<
+                string,
+                {
+                  readonly record: OriginalObjectRecord
+                  readonly proto: OriginalObjectRecord
+                  readonly projected: ReturnType<typeof projectOriginalEntity>
+                }
+              >()
+              const writtenMobilePaths = new Set<string>()
+              const ITEM_TYPES = new Set(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Written', 'Generic'])
+
+              for (const mob of mobileRecords) {
+                const proto = prototypesById.get(mob.prototype)
+                if (!proto) continue
+                try {
+                  await prewarmRecordArt(proto, true)
+                  await prewarmRecordArt(mob, true)
+                  // Prewarm idle (0), walk (1), and attack (6) animation ART clips for Critters (NPCs/PCs)
+                  if (mob.type === 'Npc' || mob.type === 'Pc') {
+                    const currentAid =
+                      typeof mob.fields.CURRENT_AID === 'number'
+                        ? mob.fields.CURRENT_AID >>> 0
+                        : typeof proto.fields.CURRENT_AID === 'number'
+                          ? proto.fields.CURRENT_AID >>> 0
+                          : 0
+                    const aidType = currentAid >>> 28
+                    if (currentAid > 0 && (aidType === 2 || aidType === 12 || aidType === 13)) {
+                      for (const anim of [0, 1, 6]) {
+                        const variant = ((currentAid & ~0x7c0) | (anim << 6)) >>> 0
+                        await resolveArt(variant, true)
+                      }
+                    }
+                  }
+                  const projected = projectOriginalEntity(mob, proto, {
+                    mapName: mapDef.name,
+                    resolveArt: rawId => {
+                      const found = resolvedArtCache.get(rawId >>> 0)
+                      if (found && found.sourceEntry) referencedArtSources.set(found.resourcePath, found.sourceEntry)
+                      return found?.visual ?? fallbackVisualForRawArtId(rawId >>> 0)
+                    },
+                  })
+                  projectedMobilesByGuid.set(projected.id, { record: mob, proto, projected })
+                } catch {
+                  // Unsupported experimental mobile subtype skipped without aborting map
+                }
+              }
+
+              // Wire reciprocal Critter/Container inventory, Critter goldId, and Item parent links
+              for (const { record, proto, projected } of projectedMobilesByGuid.values()) {
+                const effective = { ...proto.fields, ...record.fields }
+                if (record.type === 'Npc' || record.type === 'Pc' || record.type === 'Container') {
+                  const listField = record.type === 'Container' ? 'CONTAINER_INVENTORY_LIST_IDX' : 'CRITTER_INVENTORY_LIST_IDX'
+                  const rawList = effective[listField]
+                  if (Array.isArray(rawList)) {
+                    const invEntries: { id: string; slot: number }[] = []
+                    for (const row of rawList) {
+                      const r = row as { slot?: number; value?: { kind?: string; id?: string } }
+                      if (typeof r?.slot === 'number' && r?.value?.kind === 'guid' && typeof r.value.id === 'string') {
+                        const target = projectedMobilesByGuid.get(r.value.id)
+                        if (target) invEntries.push({ id: target.projected.relativePath, slot: r.slot })
+                      }
+                    }
+                    const compName = record.type === 'Container' ? 'Container' : 'Critter'
+                    const comp = (projected.document[compName] ??= {}) as Record<string, unknown>
+                    comp.inventory = invEntries
+                  }
+                }
+                if (record.type === 'Npc' || record.type === 'Pc') {
+                  const goldRef = effective.CRITTER_GOLD as { kind?: string; id?: string } | null | undefined
+                  if (goldRef && typeof goldRef === 'object' && goldRef.kind === 'guid' && typeof goldRef.id === 'string') {
+                    const target = projectedMobilesByGuid.get(goldRef.id)
+                    if (target) {
+                      const comp = (projected.document.Critter ??= {}) as Record<string, unknown>
+                      comp.goldId = target.projected.relativePath
+                    }
+                  }
+                }
+                if (ITEM_TYPES.has(record.type)) {
+                  const parentRef = effective.ITEM_PARENT as { kind?: string; id?: string } | null | undefined
+                  if (parentRef && typeof parentRef === 'object' && parentRef.kind === 'guid' && typeof parentRef.id === 'string') {
+                    const target = projectedMobilesByGuid.get(parentRef.id)
+                    if (target) {
+                      const comp = (projected.document.Item ??= {}) as Record<string, unknown>
+                      comp.parent = target.projected.relativePath
+                    }
+                  }
+                }
+
+                if (!writtenMobilePaths.has(projected.relativePath)) {
+                  writtenMobilePaths.add(projected.relativePath)
+                  mapsWriter.addEntry({
+                    path: projected.relativePath,
+                    data: jsonBytes(projected.document),
+                  })
+                  convertedMobileCount++
+                }
+              }
             }
 
             if (presentSectors.size > 0) {
@@ -1471,6 +1619,7 @@ export async function importFullRetailWorld(
         convertedMapCount,
         sectorCount: totalSectors,
         convertedSectorCount,
+        convertedMobileCount,
         prototypeCount: convertedPrototypeCount,
         jumpPointCount: totalJumpPoints,
         scriptCount: convertedScriptCount,
