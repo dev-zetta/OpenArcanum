@@ -11887,9 +11887,21 @@ export class AuthorityServer {
     const audienceSocket = audience as (Socket | undefined)
     const audienceGuest = multiplayerActive && audienceSocket?.id ? this.sessions.getBySocket(audienceSocket.id) : undefined
     const audienceMapId = audienceGuest?.mapId ?? this.mapId
-    const heroAppearance = this.progression?.creationAppearance() ?? this.betaRuntime?.heroAppearanceFor(ACTOR_ID)
+    const betaHeroAppearance = this.betaRuntime?.heroAppearanceFor(ACTOR_ID)
+    const heroAppearance = this.progression?.creationAppearance() ?? betaHeroAppearance
+    const equipmentAppearance = this.equipment?.appearance()
+    const resolvedAppearance = equipmentAppearance || heroAppearance
+      ? {
+          ...PRIMARY_DEFAULT_APPEARANCE,
+          ...equipmentAppearance,
+          ...(betaHeroAppearance && (!equipmentAppearance || equipmentAppearance.armor === 'Underwear')
+            ? { armor: 'CityDweller' as const }
+            : {}),
+          ...heroAppearance,
+        }
+      : undefined
     const primaryActor = { id: ACTOR_ID,
-      ...(this.equipment?.appearance() || heroAppearance ? { appearance: { ...PRIMARY_DEFAULT_APPEARANCE, ...this.equipment?.appearance(), ...heroAppearance } } : {}),
+      ...(resolvedAppearance ? { appearance: resolvedAppearance } : {}),
       location: [this.player.base.location.x, this.player.base.location.y] as [number, number],
       ...(this.options.pcMotion ? {sourcePose: this.pcCorpseSourcePose()} : {}),
       movement: movement && !movement.native ? { commandId: movement.commandId,

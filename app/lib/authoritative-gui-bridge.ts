@@ -574,6 +574,22 @@ export class AuthoritativeGuiBridge {
   private selectedFollowerMenuId: string | null = null
   private recentActiveSkills: [string, string] = ['pickpocket', 'prowl']
   private hoveredDrumCaption = ''
+  private openingVirgilTriggered = false
+  private activeRetailDialogue: {
+    readonly npcName: string
+    readonly reaction: number
+    readonly level: number
+    readonly records: readonly {
+      readonly id: number
+      readonly kind: 'npc' | 'pc'
+      readonly text: string
+      readonly femaleText?: string
+      readonly iq: number
+      readonly target: number
+      readonly conditions?: string
+    }[]
+    nodeId: number
+  } | null = null
   private unsubscribePostRender?: () => void
   private activePortholeSpec: { readonly left: number; readonly top: number; readonly bezelSprite: string } | null = null
   private portholeCanvas: HTMLCanvasElement | null = null
@@ -602,6 +618,87 @@ export class AuthoritativeGuiBridge {
     this.writtenPageIndex = 0
     this.writtenBookmarked = false
     this.openWindow('written')
+  }
+
+  private maybeTriggerCrashSiteOpeningDialogue(): void {
+    if (this.openingVirgilTriggered || this.disposed || this.activeWindow !== 'none') return
+    const snap = this.controller.viewModel.snapshot as ({ mapId?: string; actor?: { location?: readonly [number, number] } } | null | undefined)
+    const clientMap = (this.client as unknown as { map?: { id?: string; name?: string } }).map
+    const mapName = snap?.mapId || clientMap?.id || clientMap?.name || ''
+    if (mapName !== 'Arcanum1-024-fixed') return
+    const snapLoc = snap?.actor?.location
+    if (snapLoc && (snapLoc[0] !== 0 || snapLoc[1] !== 0) && Math.hypot(snapLoc[0] - 82590, snapLoc[1] - 92956) > 40) return
+    this.openingVirgilTriggered = true
+    const loadDoc: Promise<unknown> = typeof fetch === 'function'
+      ? fetch('asset://dialogue/01324virgil.json').then(res => (res.ok ? res.json() : null))
+      : Promise.resolve(null)
+    void loadDoc
+      .then((raw: unknown) => {
+        const doc = raw as { records?: unknown[] } | null
+        if (this.disposed || this.activeWindow !== 'none' || !doc || !Array.isArray(doc.records)) return
+        const records = doc.records
+          .filter((r): r is { id: number; kind: 'npc' | 'pc'; text: string; femaleText?: string; iq: number; target: number; conditions?: string } => {
+            if (!r || typeof r !== 'object') return false
+            const rec = r as Record<string, unknown>
+            return typeof rec.id === 'number' && (rec.kind === 'npc' || rec.kind === 'pc') && typeof rec.text === 'string'
+          })
+        if (records.some(r => r.id === 1 && r.kind === 'npc')) {
+          this.activeRetailDialogue = {
+            npcName: 'Human Villager',
+            reaction: 63,
+            level: 1,
+            records,
+            nodeId: 1,
+          }
+          this.scheduleSync(0)
+        }
+      })
+      .catch(() => {})
+  }
+
+  private resolveRetailDialogueNode(): {
+    readonly npcName: string
+    readonly reaction: number
+    readonly level: number
+    readonly npcText: string
+    readonly options: readonly { readonly id: number; readonly text: string; readonly target: number }[]
+  } | null {
+    const dlg = this.activeRetailDialogue
+    if (!dlg) return null
+    const idx = dlg.records.findIndex(r => r.id === dlg.nodeId && r.kind === 'npc')
+    if (idx < 0) return null
+    const npcRec = dlg.records[idx]!
+    const actor = this.controller.viewModel.snapshot?.actor
+    const isFemale = actor?.gender === 'Female'
+    const intel = actor?.attributes?.intelligence ?? 8
+    const npcText = (isFemale && npcRec.femaleText ? npcRec.femaleText : npcRec.text).trim()
+    const options: { id: number; text: string; target: number }[] = []
+    const seenText = new Set<string>()
+    for (let i = idx + 1; i < dlg.records.length; i++) {
+      const rec = dlg.records[i]!
+      if (rec.kind === 'npc') break
+      if (rec.iq > 0 && intel < rec.iq) continue
+      if (rec.iq < 0 && intel > -rec.iq) continue
+      if (rec.conditions) {
+        const reMatch = /\bre(-?\d+)\b/.exec(rec.conditions)
+        if (reMatch) {
+          const threshold = Number(reMatch[1])
+          if (threshold > 0 && dlg.reaction < threshold) continue
+          if (threshold < 0 && dlg.reaction > -threshold) continue
+        }
+      }
+      const text = rec.text.trim()
+      if (!text || seenText.has(text)) continue
+      seenText.add(text)
+      options.push({ id: rec.id, text, target: rec.target })
+    }
+    return {
+      npcName: dlg.npcName,
+      reaction: dlg.reaction,
+      level: dlg.level,
+      npcText,
+      options,
+    }
   }
 
   dispose(): void {
@@ -698,6 +795,7 @@ export class AuthoritativeGuiBridge {
   }
 
   openWindow(windowId: ExtendedWindowId): void {
+    if (windowId !== 'dialogue') this.activeRetailDialogue = null
     this.hideAllModalWidgets()
     this.activeWindow = windowId
     if (windowId !== 'fate' && windowId !== 'loot' && windowId !== 'pause' && windowId !== 'options' && windowId !== 'written') {
@@ -1898,6 +1996,50 @@ export class AuthoritativeGuiBridge {
     if (!drumHost) return
 
     const floatDlgHost = ensureOverlayHost(bottomWin, 'world-dialogue-responses', { left: 196, top: -136, width: 410, height: 128 })
+    this.maybeTriggerCrashSiteOpeningDialogue()
+    const retailDlg = this.activeWindow === 'none' && !this.showMessageLogInDrum && this.activeBottomDrum === 'dialogPanel'
+      ? this.resolveRetailDialogueNode()
+      : null
+    if (retailDlg && floatDlgHost) {
+      const reactLabel = retailDlg.reaction >= 80 ? 'Friendly' : retailDlg.reaction >= 60 ? 'Courteous' : retailDlg.reaction >= 40 ? 'Neutral' : 'Suspicious'
+      drumHost.innerHTML = `
+        <div class="oa-drum-npc-status" data-arcanum-dialogue-target="true">
+          <div class="oa-drum-npc-title">${renderBitmapTextHtml(this.client.guiManager, 'morph15font', retailDlg.npcName, { color: '#ffffff' })}</div>
+          <div class="oa-drum-npc-meta">
+            <span>Reaction: ${retailDlg.reaction} (${reactLabel})</span>
+            <span>Level: ${retailDlg.level}</span>
+          </div>
+          <div class="oa-drum-npc-bars">
+            <div class="oa-drum-npc-bar-row"><div class="oa-drum-npc-bar oa-drum-npc-bar--hp"></div><span class="oa-drum-npc-pct oa-drum-npc-pct--hp">100%</span></div>
+            <div class="oa-drum-npc-bar-row"><div class="oa-drum-npc-bar oa-drum-npc-bar--ft"></div><span class="oa-drum-npc-pct oa-drum-npc-pct--ft">100%</span></div>
+          </div>
+        </div>`
+      floatDlgHost.style.display = 'block'
+      floatDlgHost.setAttribute('data-arcanum-window', 'dialogue')
+      floatDlgHost.innerHTML = `
+        <div class="oa-world-dialogue-box oa-world-dialogue-box--retail">
+          <div class="oa-world-dialogue-npc" data-retail-dialogue-npc="true">${escapeHtml(retailDlg.npcText)}</div>
+          <div class="oa-world-dialogue-opts">
+            ${retailDlg.options.map(opt =>
+              `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}">${escapeHtml(opt.text)}</button>`,
+            ).join('')}
+            ${retailDlg.options.length === 0 ? `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="0">Farewell.</button>` : ''}
+          </div>
+        </div>`
+      floatDlgHost.querySelectorAll<HTMLButtonElement>('[data-retail-dlg-target]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation()
+          const target = Number(btn.getAttribute('data-retail-dlg-target') ?? '0')
+          if (!this.activeRetailDialogue || !Number.isFinite(target) || target <= 0) {
+            this.activeRetailDialogue = null
+          } else {
+            this.activeRetailDialogue.nodeId = target
+          }
+          this.scheduleSync(0)
+        }
+      })
+      return
+    }
     if (coopDlg?.pendingVote && floatDlgHost) {
       drumHost.innerHTML = ''
       floatDlgHost.style.display = 'block'

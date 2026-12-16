@@ -2387,6 +2387,81 @@ body.oa-sprite-hud-hidden #gui {
   }
 }
 
+.oa-world-dialogue-box--retail {
+  background: rgba(12, 10, 7, 0.42);
+  border-radius: 3px;
+  padding: 6px 10px;
+  gap: 6px;
+}
+
+.oa-drum-npc-status {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  background: #060504;
+  padding: 8px 16px 8px 86px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  font-family: Georgia, "Times New Roman", serif;
+  color: #f4eedc;
+}
+
+.oa-drum-npc-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.1;
+}
+
+.oa-drum-npc-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  color: #f0e6cc;
+}
+
+.oa-drum-npc-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.oa-drum-npc-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.oa-drum-npc-bar {
+  flex: 1;
+  height: 8px;
+  border: 1px solid #3c2e1c;
+  border-radius: 1px;
+
+  &--hp {
+    background: linear-gradient(180deg, #ff4040 0%, #c81414 100%);
+  }
+
+  &--ft {
+    background: linear-gradient(180deg, #3c6aff 0%, #1630b8 100%);
+  }
+}
+
+.oa-drum-npc-pct {
+  width: 34px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 700;
+
+  &--hp { color: #e23c30; }
+  &--ft { color: #3d6bff; }
+}
+
 // Live circular porthole ("PC Lens", Arcanum.exe 0x00550da0) is rendered via .oa-porthole-viewport
 
 
