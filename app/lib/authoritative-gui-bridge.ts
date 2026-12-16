@@ -27,7 +27,7 @@ import type {
   ResourcesSnapshot,
   TravelState,
 } from '../types/runtime'
-import { creationRaceIndex, creationRaceLabel } from '../../@openarcanum/agate/src/shared/character/CharacterCreation'
+import { creationRaceIndex, creationRaceLabel, deriveCreatedStats } from '../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import type GuiWidget from '../pods/components/gui-widget/component'
 import type GuiButton from '../pods/components/gui-button/component'
 import type GuiPropertyGauge from '../pods/components/gui-property-gauge/component'
@@ -620,6 +620,36 @@ export class AuthoritativeGuiBridge {
     this.openWindow('written')
   }
 
+  private openRetailDialogue(dlgPath: string, npcName: string, reaction = 63, level = 1): Promise<boolean> {
+    if (typeof fetch !== 'function') return Promise.resolve(false)
+    return fetch(`asset://${dlgPath}`)
+      .then(res => (res.ok ? res.json() : null))
+      .then((raw: unknown) => {
+        const doc = raw as { records?: unknown[] } | null
+        if (this.disposed || !doc || !Array.isArray(doc.records)) return false
+        const records = doc.records
+          .filter((r): r is { id: number; kind: 'npc' | 'pc'; text: string; femaleText?: string; iq: number; target: number; conditions?: string } => {
+            if (!r || typeof r !== 'object') return false
+            const rec = r as Record<string, unknown>
+            return typeof rec.id === 'number' && (rec.kind === 'npc' || rec.kind === 'pc') && typeof rec.text === 'string'
+          })
+        const firstNpc = records.find(r => r.kind === 'npc')
+        if (!firstNpc) return false
+        this.activeRetailDialogue = {
+          npcName,
+          reaction,
+          level,
+          records,
+          nodeId: firstNpc.id,
+        }
+        this.activeBottomDrum = 'dialogPanel'
+        this.showMessageLogInDrum = false
+        this.scheduleSync(0)
+        return true
+      })
+      .catch(() => false)
+  }
+
   private maybeTriggerCrashSiteOpeningDialogue(): void {
     if (this.openingVirgilTriggered || this.disposed || this.activeWindow !== 'none') return
     const snap = this.controller.viewModel.snapshot as ({ mapId?: string; actor?: { location?: readonly [number, number] } } | null | undefined)
@@ -629,31 +659,7 @@ export class AuthoritativeGuiBridge {
     const snapLoc = snap?.actor?.location
     if (snapLoc && (snapLoc[0] !== 0 || snapLoc[1] !== 0) && Math.hypot(snapLoc[0] - 82590, snapLoc[1] - 92956) > 40) return
     this.openingVirgilTriggered = true
-    const loadDoc: Promise<unknown> = typeof fetch === 'function'
-      ? fetch('asset://dialogue/01324virgil.json').then(res => (res.ok ? res.json() : null))
-      : Promise.resolve(null)
-    void loadDoc
-      .then((raw: unknown) => {
-        const doc = raw as { records?: unknown[] } | null
-        if (this.disposed || this.activeWindow !== 'none' || !doc || !Array.isArray(doc.records)) return
-        const records = doc.records
-          .filter((r): r is { id: number; kind: 'npc' | 'pc'; text: string; femaleText?: string; iq: number; target: number; conditions?: string } => {
-            if (!r || typeof r !== 'object') return false
-            const rec = r as Record<string, unknown>
-            return typeof rec.id === 'number' && (rec.kind === 'npc' || rec.kind === 'pc') && typeof rec.text === 'string'
-          })
-        if (records.some(r => r.id === 1 && r.kind === 'npc')) {
-          this.activeRetailDialogue = {
-            npcName: 'Human Villager',
-            reaction: 63,
-            level: 1,
-            records,
-            nodeId: 1,
-          }
-          this.scheduleSync(0)
-        }
-      })
-      .catch(() => {})
+    void this.openRetailDialogue('dialogue/01324virgil.json', 'Human Villager', 63, 1)
   }
 
   private resolveRetailDialogueNode(): {
@@ -2126,6 +2132,14 @@ export class AuthoritativeGuiBridge {
         </div>`
       drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-talk-coop"]')?.addEventListener('click', e => {
         e.stopPropagation()
+        const lowerName = (target.name || '').toLowerCase()
+        const dlgPath = lowerName.includes('virgil') || target.id.includes('63CD9DA0')
+          ? 'dialogue/01324virgil.json'
+          : null
+        if (dlgPath) {
+          void this.openRetailDialogue(dlgPath, target.name || 'Human Villager', target.hostile ? 15 : 63, 1)
+          return
+        }
         void this.dispatchBeta('coop-dialogue-open', {
           npcId: target.id,
           prompt: `Negotiating with ${target.name}`,
@@ -2889,19 +2903,26 @@ export class AuthoritativeGuiBridge {
     // Bottom-Left Authentic 3-Column Derived Stats & Resistance Plaque (`[32, 274]`, 452x104, matching parity-char-open.png)
     const derivedHost = ensureOverlayHost(charEd, 'derived-plaque', { left: 32, top: 274, width: 452, height: 104 })
     if (derivedHost) {
-      const st = attrs.strength ?? 8
-      const dx = attrs.dexterity ?? 8
-      const cn = attrs.constitution ?? 8
-      const be = attrs.beauty ?? 8
-      const ch = attrs.charisma ?? 8
-      const carryCap = st * 500
-      const dmgBonus = st - 8
-      const acAdj = Math.max(0, dx - 6)
-      const spd = dx
-      const healRate = Math.max(1, Math.floor(cn / 3))
-      const poisRec = cn
-      const reactMod = (be - 8) * 2
-      const maxFol = Math.max(1, Math.floor(ch / 4))
+      const st = Math.max(1, Math.min(20, Math.trunc(attrs.strength ?? 8)))
+      const dx = Math.max(1, Math.min(20, Math.trunc(attrs.dexterity ?? 8)))
+      const cn = Math.max(1, Math.min(20, Math.trunc(attrs.constitution ?? 8)))
+      const be = Math.max(1, Math.min(20, Math.trunc(attrs.beauty ?? 8)))
+      const intel = Math.max(1, Math.min(20, Math.trunc(attrs.intelligence ?? 8)))
+      const wp = Math.max(1, Math.min(20, Math.trunc(attrs.willpower ?? 8)))
+      const pe = Math.max(1, Math.min(20, Math.trunc(attrs.perception ?? 8)))
+      const ch = Math.max(1, Math.min(20, Math.trunc(attrs.charisma ?? 8)))
+      const derived = deriveCreatedStats(
+        { strength: st, constitution: cn, dexterity: dx, beauty: be, intelligence: intel, willpower: wp, perception: pe, charisma: ch },
+        Math.max(1, Math.min(50, Math.trunc(snap?.actor.level || 1))),
+      )
+      const carryCap = derived.carryWeight
+      const dmgBonus = derived.damageBonus
+      const acAdj = derived.armorClassAdjustment
+      const spd = derived.speed
+      const healRate = derived.healRate
+      const poisRec = derived.poisonRecovery
+      const reactMod = derived.reactionModifier
+      const maxFol = derived.maxFollowers
       const mr = Math.max(0, Math.round(vm.aptitude / 2))
       const derivedHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Derived Stats', { color: '#ffffff', align: 'center' })
       const resistHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Resistance', { color: '#ffffff', align: 'center' })
@@ -3745,6 +3766,12 @@ export class AuthoritativeGuiBridge {
     const navBtn = (tab: string, label: string, active: boolean) =>
       `<button type="button" class="oa-troika-menu-btn${active ? ' is-active' : ''}" data-opt-tab="${tab}">${renderBitmapTextHtml(mgr, 'casablancaantique30font', label, { color: active ? '#f2321b' : '#a41d14', hoverColor: '#f2321b', align: 'center' })}</button>`
 
+    const defaultTabHelp = this.optionsTab === 'game'
+      ? 'Configure gameplay difficulty, combat pacing, and follower behavior.'
+      : this.optionsTab === 'video'
+        ? 'Adjust brightness, dynamic object lighting, shadows, and FPS display.'
+        : 'Adjust master, music, sound effect, and voice volume levels.'
+
     host.innerHTML = `
       <div class="oa-opt-nav">
         ${navBtn('game', 'Game', this.optionsTab === 'game')}
@@ -3753,7 +3780,7 @@ export class AuthoritativeGuiBridge {
         ${navBtn('done', 'Done', false)}
       </div>
       ${bodyHtml}
-      <div class="oa-opt-footer-help"></div>`
+      <div class="oa-opt-footer-help">${escapeHtml(defaultTabHelp)}</div>`
 
     host.querySelectorAll<HTMLButtonElement>('[data-opt-tab]').forEach(btn => {
       btn.onclick = e => {

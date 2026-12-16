@@ -76,6 +76,7 @@
             <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" title="Back to New Game Menu" {{on "click" (fn this.setMainMenuView "newgame")}}>
               <span class="oa-sr-only">Back to Main Menu</span>
             </button>
+            <div class="oa-chargen-bottom-hint">Choose your name, gender, race, background, and portrait. Click the green arrow to begin your adventure.</div>
             <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" title="Begin Adventure" disabled={{this.starting}} {{on "click" this.beginWithCreatedHero}}>
               <span class="oa-sr-only">Begin Adventure</span>
             </button>
@@ -131,6 +132,7 @@
             <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" title="Back to New Game Menu" {{on "click" (fn this.setMainMenuView "newgame")}}>
               <span class="oa-sr-only">Back to Main Menu</span>
             </button>
+            <div class="oa-chargen-bottom-hint">Browse pre-generated characters with the portrait arrows. Click the green arrow to begin your adventure.</div>
             <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" title="Accept Character & Begin Adventure" disabled={{this.starting}} {{on "click" this.beginWithCurrentPregen}}>
               <span class="oa-sr-only">Begin Adventure</span>
             </button>
