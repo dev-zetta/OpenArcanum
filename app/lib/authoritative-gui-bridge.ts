@@ -575,9 +575,15 @@ export class AuthoritativeGuiBridge {
   private recentActiveSkills: [string, string] = ['pickpocket', 'prowl']
   private hoveredDrumCaption = ''
   private openingVirgilTriggered = false
+  private readonly mapDialogueBindings = new Map<string, Record<string, { readonly dialogId: number | null; readonly dialoguePath: string | null; readonly firstHeartbeatId: number | null }>>()
+  private readonly mapDialogueBindingsLoading = new Set<string>()
+  private readonly dialogueGlobalFlags = new Map<number, number>()
+  private readonly dialogueLocalFlags = new Map<string, Map<number, number>>()
+  private readonly recruitedNpcNames = new Set<string>()
   private activeRetailDialogue: {
+    readonly dlgPath: string
     readonly npcName: string
-    readonly reaction: number
+    reaction: number
     readonly level: number
     readonly records: readonly {
       readonly id: number
@@ -587,7 +593,9 @@ export class AuthoritativeGuiBridge {
       readonly iq: number
       readonly target: number
       readonly conditions?: string
+      readonly effects?: string
     }[]
+    readonly appliedNodes: Set<number>
     nodeId: number
   } | null = null
   private unsubscribePostRender?: () => void
@@ -620,6 +628,108 @@ export class AuthoritativeGuiBridge {
     this.openWindow('written')
   }
 
+  private ensureMapDialogueBindings(mapName: string): void {
+    if (!mapName || this.mapDialogueBindings.has(mapName) || this.mapDialogueBindingsLoading.has(mapName) || typeof fetch !== 'function') return
+    this.mapDialogueBindingsLoading.add(mapName)
+    void fetch(`asset://${encodeURIComponent(mapName)}/entity-dialogue-bindings.json`)
+      .then(res => (res.ok ? res.json() : null))
+      .then((raw: unknown) => {
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          this.mapDialogueBindings.set(
+            mapName,
+            raw as Record<string, { readonly dialogId: number | null; readonly dialoguePath: string | null; readonly firstHeartbeatId: number | null }>,
+          )
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.mapDialogueBindingsLoading.delete(mapName)
+      })
+  }
+
+  private resolveNpcDialoguePath(mapName: string, targetId: string, targetName: string): string | null {
+    const bindings = mapName ? this.mapDialogueBindings.get(mapName) : undefined
+    if (bindings) {
+      const exact = bindings[targetId]
+      if (exact?.dialoguePath) return exact.dialoguePath
+      const lowerId = targetId.toLowerCase()
+      for (const [relPath, entry] of Object.entries(bindings)) {
+        if (entry.dialoguePath && (relPath.toLowerCase() === lowerId || relPath.toLowerCase().endsWith(lowerId) || lowerId.endsWith(relPath.toLowerCase()))) {
+          return entry.dialoguePath
+        }
+      }
+    }
+    const lowerName = (targetName || '').toLowerCase()
+    if (lowerName.includes('virgil') || targetId.includes('63CD9DA0')) return 'dialogue/01324virgil.json'
+    return null
+  }
+
+  private applyRetailDialogueEffects(effects: string | undefined): void {
+    const dlg = this.activeRetailDialogue
+    if (!dlg || !effects || !effects.trim()) return
+    const tokens = effects.split(',').map(t => t.trim()).filter(Boolean)
+    for (const token of tokens) {
+      const gf = /^gf\s*(\d+)\s+(\d+)$/i.exec(token)
+      if (gf) {
+        this.dialogueGlobalFlags.set(Number(gf[1]), Number(gf[2]))
+        continue
+      }
+      const lf = /^lf\s*(\d+)\s+(\d+)$/i.exec(token)
+      if (lf) {
+        let map = this.dialogueLocalFlags.get(dlg.dlgPath)
+        if (!map) {
+          map = new Map()
+          this.dialogueLocalFlags.set(dlg.dlgPath, map)
+        }
+        map.set(Number(lf[1]), Number(lf[2]))
+        continue
+      }
+      const re = /^re\s*([+-]?\d+)$/i.exec(token)
+      if (re) {
+        const rawVal = re[1]!
+        const n = Number(rawVal)
+        if (rawVal.startsWith('+') || rawVal.startsWith('-')) {
+          dlg.reaction = Math.max(0, Math.min(100, dlg.reaction + n))
+        } else {
+          dlg.reaction = Math.max(0, Math.min(100, n))
+        }
+        continue
+      }
+      const qu = /^qu\s*(\d+)\s+(\d+)$/i.exec(token)
+      if (qu) {
+        const qId = Number(qu[1])
+        const qState = Number(qu[2])
+        const status = qState >= 4 ? 'completed' : qState >= 2 ? 'accepted' : 'mentioned'
+        void this.dispatchBeta('update-shared-quest', { questId: `quest-${qId}`, status })
+        this.pushLog(`Logbook updated: Quest #${qId} (${status}).`)
+        continue
+      }
+      const ru = /^ru\s*(\d+)$/i.exec(token)
+      if (ru) {
+        this.pushLog(`New rumor (#${ru[1]}) recorded in Logbook.`)
+        continue
+      }
+      const mm = /^mm\s*(\d+)$/i.exec(token)
+      if (mm) {
+        this.pushLog(`World Map updated with location #${mm[1]}.`)
+        continue
+      }
+      const jo = /^jo\b/i.exec(token)
+      if (jo) {
+        const joinName = dlg.dlgPath.includes('01324virgil') ? 'Virgil' : dlg.npcName
+        if (!this.recruitedNpcNames.has(joinName)) {
+          this.recruitedNpcNames.add(joinName)
+          this.pushLog(`${joinName} has joined your party!`)
+        }
+        continue
+      }
+      const al = /^al\s*([+-]?\d+)$/i.exec(token)
+      if (al) {
+        this.pushLog(`Alignment shifted (${al[1]}).`)
+      }
+    }
+  }
+
   private openRetailDialogue(dlgPath: string, npcName: string, reaction = 63, level = 1): Promise<boolean> {
     if (typeof fetch !== 'function') return Promise.resolve(false)
     return fetch(`asset://${dlgPath}`)
@@ -628,7 +738,7 @@ export class AuthoritativeGuiBridge {
         const doc = raw as { records?: unknown[] } | null
         if (this.disposed || !doc || !Array.isArray(doc.records)) return false
         const records = doc.records
-          .filter((r): r is { id: number; kind: 'npc' | 'pc'; text: string; femaleText?: string; iq: number; target: number; conditions?: string } => {
+          .filter((r): r is { id: number; kind: 'npc' | 'pc'; text: string; femaleText?: string; iq: number; target: number; conditions?: string; effects?: string } => {
             if (!r || typeof r !== 'object') return false
             const rec = r as Record<string, unknown>
             return typeof rec.id === 'number' && (rec.kind === 'npc' || rec.kind === 'pc') && typeof rec.text === 'string'
@@ -636,12 +746,16 @@ export class AuthoritativeGuiBridge {
         const firstNpc = records.find(r => r.kind === 'npc')
         if (!firstNpc) return false
         this.activeRetailDialogue = {
+          dlgPath,
           npcName,
           reaction,
           level,
           records,
+          appliedNodes: new Set(),
           nodeId: firstNpc.id,
         }
+        this.activeRetailDialogue.appliedNodes.add(firstNpc.id)
+        this.applyRetailDialogueEffects(firstNpc.effects)
         this.activeBottomDrum = 'dialogPanel'
         this.showMessageLogInDrum = false
         this.scheduleSync(0)
@@ -651,10 +765,11 @@ export class AuthoritativeGuiBridge {
   }
 
   private maybeTriggerCrashSiteOpeningDialogue(): void {
-    if (this.openingVirgilTriggered || this.disposed || this.activeWindow !== 'none') return
     const snap = this.controller.viewModel.snapshot as ({ mapId?: string; actor?: { location?: readonly [number, number] } } | null | undefined)
     const clientMap = (this.client as unknown as { map?: { id?: string; name?: string } }).map
     const mapName = snap?.mapId || clientMap?.id || clientMap?.name || ''
+    if (mapName) this.ensureMapDialogueBindings(mapName)
+    if (this.openingVirgilTriggered || this.disposed || this.activeWindow !== 'none') return
     if (mapName !== 'Arcanum1-024-fixed') return
     const snapLoc = snap?.actor?.location
     if (snapLoc && (snapLoc[0] !== 0 || snapLoc[1] !== 0) && Math.hypot(snapLoc[0] - 82590, snapLoc[1] - 92956) > 40) return
@@ -667,18 +782,22 @@ export class AuthoritativeGuiBridge {
     readonly reaction: number
     readonly level: number
     readonly npcText: string
-    readonly options: readonly { readonly id: number; readonly text: string; readonly target: number }[]
+    readonly options: readonly { readonly id: number; readonly text: string; readonly target: number; readonly effects?: string }[]
   } | null {
     const dlg = this.activeRetailDialogue
     if (!dlg) return null
     const idx = dlg.records.findIndex(r => r.id === dlg.nodeId && r.kind === 'npc')
     if (idx < 0) return null
     const npcRec = dlg.records[idx]!
+    if (!dlg.appliedNodes.has(npcRec.id)) {
+      dlg.appliedNodes.add(npcRec.id)
+      this.applyRetailDialogueEffects(npcRec.effects)
+    }
     const actor = this.controller.viewModel.snapshot?.actor
     const isFemale = actor?.gender === 'Female'
     const intel = actor?.attributes?.intelligence ?? 8
     const npcText = (isFemale && npcRec.femaleText ? npcRec.femaleText : npcRec.text).trim()
-    const options: { id: number; text: string; target: number }[] = []
+    const options: { id: number; text: string; target: number; effects?: string }[] = []
     const seenText = new Set<string>()
     for (let i = idx + 1; i < dlg.records.length; i++) {
       const rec = dlg.records[i]!
@@ -692,11 +811,17 @@ export class AuthoritativeGuiBridge {
           if (threshold > 0 && dlg.reaction < threshold) continue
           if (threshold < 0 && dlg.reaction > -threshold) continue
         }
+        const gfMatch = /\bgf(\d+)\s+(\d+)\b/.exec(rec.conditions)
+        if (gfMatch) {
+          const expected = Number(gfMatch[2])
+          const current = this.dialogueGlobalFlags.get(Number(gfMatch[1])) ?? 0
+          if (current !== expected) continue
+        }
       }
       const text = rec.text.trim()
       if (!text || seenText.has(text)) continue
       seenText.add(text)
-      options.push({ id: rec.id, text, target: rec.target })
+      options.push({ id: rec.id, text, target: rec.target, ...(rec.effects ? { effects: rec.effects } : {}) })
     }
     return {
       npcName: dlg.npcName,
@@ -2027,14 +2152,16 @@ export class AuthoritativeGuiBridge {
           <div class="oa-world-dialogue-npc" data-retail-dialogue-npc="true">${escapeHtml(retailDlg.npcText)}</div>
           <div class="oa-world-dialogue-opts">
             ${retailDlg.options.map(opt =>
-              `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}">${escapeHtml(opt.text)}</button>`,
+              `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}" data-retail-dlg-effects="${escapeHtml(opt.effects ?? '')}">${escapeHtml(opt.text)}</button>`,
             ).join('')}
-            ${retailDlg.options.length === 0 ? `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="0">Farewell.</button>` : ''}
+            ${retailDlg.options.length === 0 ? `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="0" data-retail-dlg-effects="">Farewell.</button>` : ''}
           </div>
         </div>`
       floatDlgHost.querySelectorAll<HTMLButtonElement>('[data-retail-dlg-target]').forEach(btn => {
         btn.onclick = e => {
           e.stopPropagation()
+          const eff = btn.getAttribute('data-retail-dlg-effects') ?? ''
+          if (eff) this.applyRetailDialogueEffects(eff)
           const target = Number(btn.getAttribute('data-retail-dlg-target') ?? '0')
           if (!this.activeRetailDialogue || !Number.isFinite(target) || target <= 0) {
             this.activeRetailDialogue = null
@@ -2132,10 +2259,10 @@ export class AuthoritativeGuiBridge {
         </div>`
       drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-talk-coop"]')?.addEventListener('click', e => {
         e.stopPropagation()
-        const lowerName = (target.name || '').toLowerCase()
-        const dlgPath = lowerName.includes('virgil') || target.id.includes('63CD9DA0')
-          ? 'dialogue/01324virgil.json'
-          : null
+        const snapObj = this.controller.viewModel.snapshot as ({ mapId?: string } | null | undefined)
+        const clientMap = (this.client as unknown as { map?: { id?: string; name?: string } }).map
+        const mapName = snapObj?.mapId || clientMap?.id || clientMap?.name || ''
+        const dlgPath = this.resolveNpcDialoguePath(mapName, target.id, target.name || '')
         if (dlgPath) {
           void this.openRetailDialogue(dlgPath, target.name || 'Human Villager', target.hostile ? 15 : 63, 1)
           return

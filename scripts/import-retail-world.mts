@@ -1059,6 +1059,7 @@ export async function importFullRetailWorld(
       // 2. Convert Dialogues (.dlg -> JSON) -> archives/arcanum-dialogue.oamod
       // ======================================================================
       let convertedDialogueCount = 0
+      const dialoguePathById = new Map<number, string>()
       if (dialogueKeys.length > 0) {
         const dlgWriter = await OamodArchiveWriter.open(path.join(archivesOutDir, 'arcanum-dialogue.oamod'), {
           defaultTextCompression: compression,
@@ -1077,10 +1078,12 @@ export async function importFullRetailWorld(
                 sourceProfile: RETAIL_FULL_PROFILE,
               })
               dlgWriter.addEntry({ path: outPath, data: jsonBytes(parsed) })
+              dialoguePathById.set(parsed.id, outPath)
               dialogueIndex.push({ id: parsed.id, path: outPath, sourceEntry: dlgKey, lineCount: parsed.records.length, strict: true })
             } catch {
               const indexed = indexDialogue(bytes, dlgKey)
               dlgWriter.addEntry({ path: outPath, data: jsonBytes({ format: 'openarcanum-dialogue-indexed', version: 1, ...indexed }) })
+              if (indexed.id !== null) dialoguePathById.set(indexed.id, outPath)
               dialogueIndex.push({ id: indexed.id, path: outPath, sourceEntry: dlgKey, lineCount: indexed.rows, strict: false })
             }
             convertedDialogueCount++
@@ -1397,7 +1400,47 @@ export async function importFullRetailWorld(
               }
 
               // Wire reciprocal Critter/Container inventory, Critter goldId, and Item parent links
+              const parseSlotScriptId = (slot: { readonly scriptId?: string | null } | undefined): number | null => {
+                if (!slot?.scriptId) return null
+                const m = /(\d+)$/.exec(slot.scriptId)
+                if (!m) return null
+                const n = Number(m[1])
+                return Number.isFinite(n) && n > 0 ? n : null
+              }
+              const entityDialogueBindings: Record<string, {
+                readonly dialogId: number | null
+                readonly dialoguePath: string | null
+                readonly firstHeartbeatId: number | null
+                readonly nameIndex: number | null
+                readonly descIndex: number | null
+              }> = {}
               for (const { record, proto, projected } of projectedMobilesByGuid.values()) {
+                const slots = projected.scriptSlots
+                const dialogId = parseSlotScriptId(slots['9'])
+                const firstHeartbeatId = parseSlotScriptId(slots['10'])
+                let dialoguePath =
+                  (dialogId !== null ? dialoguePathById.get(dialogId) : undefined) ??
+                  (firstHeartbeatId !== null ? dialoguePathById.get(firstHeartbeatId) : undefined) ??
+                  null
+                if (!dialoguePath) {
+                  for (const slot of Object.values(slots)) {
+                    const id = parseSlotScriptId(slot)
+                    if (id !== null && dialoguePathById.has(id)) {
+                      dialoguePath = dialoguePathById.get(id)!
+                      break
+                    }
+                  }
+                }
+                if (dialogId !== null || dialoguePath !== null || firstHeartbeatId !== null) {
+                  const base = projected.document.Base as Record<string, unknown> | undefined
+                  entityDialogueBindings[projected.relativePath] = {
+                    dialogId,
+                    dialoguePath,
+                    firstHeartbeatId,
+                    nameIndex: typeof base?.nameIndex === 'number' ? base.nameIndex : null,
+                    descIndex: typeof base?.descIndex === 'number' ? base.descIndex : null,
+                  }
+                }
                 const effective = { ...proto.fields, ...record.fields }
                 if (record.type === 'Npc' || record.type === 'Pc' || record.type === 'Container') {
                   const listField = record.type === 'Container' ? 'CONTAINER_INVENTORY_LIST_IDX' : 'CRITTER_INVENTORY_LIST_IDX'
@@ -1445,6 +1488,12 @@ export async function importFullRetailWorld(
                   })
                   convertedMobileCount++
                 }
+              }
+              if (Object.keys(entityDialogueBindings).length > 0) {
+                mapsWriter.addEntry({
+                  path: `${mapDef.name}/entity-dialogue-bindings.json`,
+                  data: jsonBytes(entityDialogueBindings),
+                })
               }
             }
 
