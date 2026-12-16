@@ -40,6 +40,7 @@ export default class GameMap {
   loadedSectorRegion: LoadedSectorRegion | null = null
   private loadedSectors = new Map<string, Sector>()
   private sectorLoads = new Map<string, Promise<Sector>>()
+  private streamedSectorIds = new Set<string>()
   /** Held items retain their original coordinates without requiring terrain there. */
   private nonSpatialEntities: readonly string[] = []
 
@@ -124,6 +125,10 @@ export default class GameMap {
   isSectorInLoadedRegion(x: number, y: number): boolean {
     if (![x, y, this.width, this.height].every(Number.isSafeInteger) || this.width < 1 || this.height < 1 ||
         x < 0 || y < 0 || x >= this.width || y >= this.height) return false
+    if (this.streamedSectorIds.size > 0) {
+      const id = Sector.makeId(x, y)
+      if (this.streamedSectorIds.has(id) || this.loadedSectors?.has(id)) return true
+    }
     const region = this.loadedSectorRegion
     return !region || x >= region.x && y >= region.y && x < region.x + region.width && y < region.y + region.height
   }
@@ -263,6 +268,28 @@ export default class GameMap {
     if (!this.getActiveSectors().some(sector => sector.x === location.sectorX && sector.y === location.sectorY)) {
       await this.sectors.load(location.sectorX, location.sectorY)
     }
+    if (!this.getTile(location.x, location.y)) throw new Error('Map landing requires a loaded tile')
+  }
+
+  async streamToLocation(location: Location): Promise<void> {
+    if (!Number.isSafeInteger(location.x) || !Number.isSafeInteger(location.y) || location.x < 0 || location.y < 0 ||
+        location.x >= this.width * Sector.Width || location.y >= this.height * Sector.Height) {
+      throw new Error('Map landing is outside its bounds')
+    }
+    if (this.loadedSectorRegion && !this.isSectorInLoadedRegion(location.sectorX, location.sectorY)) {
+      for (const existingKey of this.loadedSectors.keys()) this.streamedSectorIds.add(existingKey)
+      const w = Math.max(4, this.loadedSectorRegion.width)
+      const h = Math.max(4, this.loadedSectorRegion.height)
+      const nextX = Math.max(0, Math.min(this.width - w, location.sectorX - Math.floor(w / 2)))
+      const nextY = Math.max(0, Math.min(this.height - h, location.sectorY - Math.floor(h / 2)))
+      for (let sy = nextY; sy < nextY + h; sy++) {
+        for (let sx = nextX; sx < nextX + w; sx++) {
+          this.streamedSectorIds.add(Sector.makeId(sx, sy))
+        }
+      }
+      this.loadedSectorRegion = Object.freeze({ x: nextX, y: nextY, width: w, height: h })
+    }
+    await this.sectors.load(location.sectorX, location.sectorY)
     if (!this.getTile(location.x, location.y)) throw new Error('Map landing requires a loaded tile')
   }
 
@@ -703,6 +730,29 @@ export default class GameMap {
     if (originSector !== targetSector) {
       originSector.entities.delete(entity.id)
       targetSector.entities.set(entity.id, entity)
+    }
+  }
+
+  relocateEntityToStreamedTile(entity: Entity, origin: Location, target: Location): void {
+    const ex = origin.sectorX
+    const ey = origin.sectorY
+    const wx = target.sectorX
+    const wy = target.sectorY
+    const originSector = this.loadedSectors?.get(Sector.makeId(ex, ey)) ?? this.getSector(ex, ey) ?? null
+    const targetSector = this.getSector(wx, wy) ?? this.loadedSectors?.get(Sector.makeId(wx, wy)) ?? null
+    if (!targetSector) throw new Error('Streamed destination sector is not loaded')
+    const targetTile = targetSector.getTileFromLocation(target)
+    if (!targetTile) throw new Error('Streamed destination tile is not loaded')
+    if (originSector) {
+      const originTile = originSector.getTileFromLocation(origin)
+      if (originTile) originSector.removeEntityFromTile(originTile, entity)
+      if (originSector !== targetSector) originSector.entities.delete(entity.id)
+    }
+    targetSector.addEntityToTile(targetTile, entity)
+    targetSector.entities.set(entity.id, entity)
+    entity.base.location.set([target.x, target.y])
+    if (ex !== wx || ey !== wy) {
+      this.events.emit('Entity:MoveToSector', { entity, originSector, targetSector })
     }
   }
 

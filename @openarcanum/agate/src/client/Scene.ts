@@ -706,6 +706,9 @@ export default class Scene {
     } else this.renderer.stage.addChild(map.rootGroup)
     map.rootGroup.visible = true
     map.rootGroup.eventMode = 'passive'
+    if (!this.mapRoofs.has(map)) {
+      this.mapRoofs.set(map, new RoofLayer(this, map, this.roofOcclusionContent))
+    }
     this.roofLayer = this.mapRoofs.get(map)!
     this.roofLayer.lastLocation = null
 

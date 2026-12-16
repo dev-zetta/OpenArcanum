@@ -1040,6 +1040,74 @@ export async function importFullRetailWorld(
         for (const [id, text] of notesMap.entries()) gameNotes[String(id)] = text
       }
 
+      const areaSup = resources.get('mes/gamearea.mes')
+      const areaMap = areaSup ? parseOriginalMes(await readSupplierBytes(game, areaSup)) : null
+      const gameAreas: Record<string, { readonly id: number; readonly name: string; readonly description: string; readonly tile: readonly [number, number]; readonly labelOffset: readonly [number, number] }> = {}
+      if (areaMap) {
+        for (const [id, rawLine] of areaMap.entries()) {
+          if (id <= 0) continue
+          // Format: "90226, 84176, 0, 0 /Shrouded Hills/A small mining town." (note: raw coords are Y, X -> runtime tile [X, Y])
+          const slashParts = rawLine.split('/')
+          const coordNums = (slashParts[0] ?? '').split(',').map(s => Number.parseInt(s.trim(), 10))
+          if (coordNums.length < 2 || !Number.isFinite(coordNums[0]) || !Number.isFinite(coordNums[1])) continue
+          const rawY = coordNums[0]!
+          const rawX = coordNums[1]!
+          const offX = Number.isFinite(coordNums[2]) ? coordNums[2]! : 0
+          const offY = Number.isFinite(coordNums[3]) ? coordNums[3]! : 0
+          const name = (slashParts[1] ?? `Area #${id}`).trim()
+          const description = (slashParts[2] ?? '').trim()
+          if (rawX > 0 && rawY > 0) {
+            gameAreas[String(id)] = {
+              id,
+              name,
+              description,
+              tile: [rawX, rawY],
+              labelOffset: [offX, offY],
+            }
+          }
+        }
+      }
+
+      const questLogSup = resources.get('mes/gamequestlog.mes')
+      const questLogMap = questLogSup ? parseOriginalMes(await readSupplierBytes(game, questLogSup)) : null
+      const questsByCode: Record<string, string> = {}
+      if (questLogMap) {
+        for (const [id, text] of questLogMap.entries()) {
+          if (text.trim()) questsByCode[String(id)] = text.trim()
+        }
+      }
+
+      const rumorsSup = resources.get('mes/game_rd_npc_m2m.mes')
+      const rumorsMap = rumorsSup ? parseOriginalMes(await readSupplierBytes(game, rumorsSup)) : null
+      const rumorsByCode: Record<string, string> = {}
+      if (rumorsMap) {
+        for (const [id, text] of rumorsMap.entries()) {
+          const clean = text.trim()
+          if (!clean) continue
+          rumorsByCode[String(id)] = clean
+          if (id % 10 === 0) rumorsByCode[String(Math.trunc(id / 10))] = clean
+          if (id % 10 === 1 && !rumorsByCode[String(Math.trunc(id / 10))]) rumorsByCode[String(Math.trunc(id / 10))] = clean
+        }
+      }
+
+      const repLogSup = resources.get('mes/gamereplog.mes')
+      const repLogMap = repLogSup ? parseOriginalMes(await readSupplierBytes(game, repLogSup)) : null
+      const reputationsByCode: Record<string, string> = {}
+      if (repLogMap) {
+        for (const [id, text] of repLogMap.entries()) {
+          if (text.trim()) reputationsByCode[String(id)] = text.trim()
+        }
+      }
+
+      const storySup = resources.get('mes/storystate.mes')
+      const storyMap = storySup ? parseOriginalMes(await readSupplierBytes(game, storySup)) : null
+      const storyStates: Record<string, string> = {}
+      if (storyMap) {
+        for (const [id, text] of storyMap.entries()) {
+          if (text.trim()) storyStates[String(id)] = text.trim()
+        }
+      }
+
       coreWriter.addEntry({
         path: 'rules/RetailMaps.json',
         data: jsonBytes({ format: 'openarcanum-retail-maps', version: 1, profile: RETAIL_FULL_PROFILE, mapListSha256: mapList.sha256, maps: parsedMaps }),
@@ -1071,6 +1139,19 @@ export async function importFullRetailWorld(
       coreWriter.addEntry({
         path: 'rules/GameNotes.json',
         data: jsonBytes(gameNotes),
+      })
+      coreWriter.addEntry({
+        path: 'rules/GameAreas.json',
+        data: jsonBytes(gameAreas),
+      })
+      coreWriter.addEntry({
+        path: 'rules/GameQuestLog.json',
+        data: jsonBytes({
+          quests: questsByCode,
+          rumors: rumorsByCode,
+          reputations: reputationsByCode,
+          storyStates,
+        }),
       })
       coreWriter.addEntry({
         path: 'rules/ConversionReport.json',

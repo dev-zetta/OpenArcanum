@@ -115,6 +115,39 @@ const TOOLS = [
     },
   },
   {
+    name: 'playtest_attack',
+    description: 'Walk into melee range of a hostile animal, monster, or NPC (by ID, GUID substring, or name) and attack with equipped weapon + active followers.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        targetId: { type: 'string', description: 'Target entity ID, GUID substring, or display name.' },
+      },
+      required: ['targetId'],
+    },
+  },
+  {
+    name: 'playtest_item',
+    description: 'Equip/unequip a weapon, armor, shield, or ring onto the Paperdoll, examine quest documents/notes (Passport, Matchbook, letters), or consume healing items from inventory.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        itemId: { type: 'string', description: 'Inventory item ID or case-insensitive display name substring.' },
+      },
+      required: ['itemId'],
+    },
+  },
+  {
+    name: 'playtest_travel',
+    description: 'Travel overland across Arcanum to a discovered World Map area (e.g. "Shrouded Hills" or area ID "1"), streaming sectors on both authority server and WebGPU client.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        destination: { type: 'string', description: 'Destination area name (e.g. "Shrouded Hills") or numeric area ID.' },
+      },
+      required: ['destination'],
+    },
+  },
+  {
     name: 'playtest_ui',
     description: 'Open/close an Arcanum HUD modal window (character, inventory, records, overland, spells, schematics, saves, options, rest, fate, none), press a key, or click a selector / [x, y] coordinate.',
     inputSchema: {
@@ -204,6 +237,12 @@ async function dispatchTool(name: string, args: Record<string, unknown>): Promis
       return textResult(await callPlaytestApi('POST', '/dialogue', args))
     case 'playtest_loot':
       return textResult(await callPlaytestApi('POST', '/loot', args))
+    case 'playtest_attack':
+      return textResult(await callPlaytestApi('POST', '/attack', args))
+    case 'playtest_item':
+      return textResult(await callPlaytestApi('POST', '/item', args))
+    case 'playtest_travel':
+      return textResult(await callPlaytestApi('POST', '/travel', args))
     case 'playtest_ui':
       return textResult(await callPlaytestApi('POST', '/ui', args))
     case 'playtest_screenshot':

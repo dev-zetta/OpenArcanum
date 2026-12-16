@@ -124,8 +124,8 @@ export interface OverlandLocation {
 }
 
 export const ARCANUM_OVERLAND_LOCATIONS: readonly OverlandLocation[] = Object.freeze([
-  { id: 'loc:crash-site', name: 'Crash Site', x: 1450, y: 1292, mapId: 'Arcanum1-024-fixed', terrain: 'plains', discoveredByDefault: true },
-  { id: 'loc:shrouded-hills', name: 'Shrouded Hills', x: 1410, y: 1317, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: true },
+  { id: 'loc:crash-site', name: 'Crash Site', x: 1290, y: 1452, mapId: 'Arcanum1-024-fixed', terrain: 'plains', discoveredByDefault: true },
+  { id: 'loc:shrouded-hills', name: 'Shrouded Hills', x: 1315, y: 1409, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: true },
   { id: 'loc:dernholm', name: 'Dernholm', x: 1236, y: 1652, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: false },
   { id: 'loc:black-root', name: 'Black Root', x: 1097, y: 1441, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: false },
   { id: 'loc:tarant', name: 'Tarant', x: 972, y: 1028, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: false },

@@ -583,10 +583,26 @@ export class AuthoritativeGuiBridge {
   private retailDescriptions: Record<string, string> = {}
   private retailInvenSources: Record<string, { readonly name: string; readonly gold: readonly [number, number]; readonly items: readonly { readonly chance: number; readonly prototype: number }[] }> = {}
   private retailGameNotes: Record<string, string> = {}
+  private retailGameAreas: Record<string, { readonly id: number; readonly name: string; readonly description: string; readonly tile: readonly [number, number]; readonly labelOffset: readonly [number, number] }> = {}
+  private retailQuestLog: {
+    quests: Record<string, string>
+    rumors: Record<string, string>
+    reputations: Record<string, string>
+    storyStates: Record<string, string>
+  } = { quests: {}, rumors: {}, reputations: {}, storyStates: {} }
   private retailRulesLoaded = false
   private readonly retailLootInventories = new Map<string, ItemRow[]>()
   private readonly lootedRetailItems: ItemRow[] = []
   private activeRetailLootSourceId: string | null = null
+  private readonly discoveredAreaIds = new Set<number>([2])
+  private currentOverlandAreaId = 2
+  private readonly recordedRumors: string[] = []
+  private readonly localEquippedSlots = new Map<EquipmentSlot, ItemRow>()
+  private readonly recruitedFollowerOrders = new Map<string, 'follow' | 'wait'>()
+  private readonly recruitedFollowerEntities = new Map<string, Record<string, unknown>>()
+  private readonly retailCombatStats = new Map<string, { hp: number; maxHp: number }>()
+  private retailXpEarned = 0
+  private retailKills = 0
   private activeRetailDialogue: {
     readonly dlgPath: string
     readonly npcName: string
@@ -639,7 +655,9 @@ export class AuthoritativeGuiBridge {
       fetch('asset://rules/Description.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
       fetch('asset://rules/InvenSource.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
       fetch('asset://rules/GameNotes.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
-    ]).then(([descRaw, invRaw, notesRaw]) => {
+      fetch('asset://rules/GameAreas.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('asset://rules/GameQuestLog.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([descRaw, invRaw, notesRaw, areasRaw, qlogRaw]) => {
       if (this.disposed) return
       if (descRaw && typeof descRaw === 'object' && !Array.isArray(descRaw)) {
         this.retailDescriptions = descRaw as Record<string, string>
@@ -649,6 +667,18 @@ export class AuthoritativeGuiBridge {
       }
       if (notesRaw && typeof notesRaw === 'object' && !Array.isArray(notesRaw)) {
         this.retailGameNotes = notesRaw as Record<string, string>
+      }
+      if (areasRaw && typeof areasRaw === 'object' && !Array.isArray(areasRaw)) {
+        this.retailGameAreas = areasRaw as Record<string, { readonly id: number; readonly name: string; readonly description: string; readonly tile: readonly [number, number]; readonly labelOffset: readonly [number, number] }>
+      }
+      if (qlogRaw && typeof qlogRaw === 'object' && !Array.isArray(qlogRaw)) {
+        const q = qlogRaw as Partial<typeof this.retailQuestLog>
+        this.retailQuestLog = {
+          quests: q.quests ?? {},
+          rumors: q.rumors ?? {},
+          reputations: q.reputations ?? {},
+          storyStates: q.storyStates ?? {},
+        }
       }
       this.scheduleSync(0)
     })
@@ -730,7 +760,448 @@ export class AuthoritativeGuiBridge {
         baseRows.push(extra)
       }
     }
-    return baseRows
+    const equippedSlotByItem = new Map<string, EquipmentSlot>()
+    for (const [slot, item] of this.localEquippedSlots.entries()) {
+      equippedSlotByItem.set(item.id, slot)
+    }
+    return baseRows.map(row => {
+      const localSlot = equippedSlotByItem.get(row.id)
+      return localSlot && !row.equippedSlot ? { ...row, equippedSlot: localSlot } : row
+    })
+  }
+
+  private inferEquipmentSlot(item: { label: string; type?: string }): EquipmentSlot | null {
+    const l = item.label.toLowerCase()
+    const t = (item.type ?? '').toLowerCase()
+    if (t === 'weapon' || /dagger|sword|axe|mace|hammer|staff|bow|rifle|pistol|gun|revolver|flintlock|rapier|blade/.test(l)) return 'weapon'
+    if (l.includes('shield')) return 'shield'
+    if (l.includes('helmet') || l.includes('helm') || l.includes('hat') || /\bcap\b/.test(l) || l.includes('chapeau')) return 'helmet'
+    if (l.includes('glove') || l.includes('gauntlet')) return 'gauntlets'
+    if (l.includes('boot') || l.includes('shoe')) return 'boots'
+    if (l.includes('amulet') || l.includes('medallion') || l.includes('necklace')) return 'medallion'
+    if (l.includes('ring')) return this.localEquippedSlots.has('ring1') && !this.localEquippedSlots.has('ring2') ? 'ring2' : 'ring1'
+    if (t === 'armor' || /jacket|suit|coat|robe|armor|leather|mail|\bplate\b|dress/.test(l)) return 'torso'
+    return null
+  }
+
+  async useOrEquipInventoryItem(queryOrId: string): Promise<{ ok: boolean; action?: string; item?: string; slot?: string; documentTitle?: string; error?: string }> {
+    const q = queryOrId.trim()
+    if (!q) return { ok: false, error: 'Expected item id or name' }
+    const qLower = q.toLowerCase()
+    const allItems = this.getUnifiedInventoryItems()
+    const found = allItems.find(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
+    if (!found) return { ok: false, error: `No inventory item matched "${q}"` }
+
+    const lower = found.label.toLowerCase()
+    if (lower.includes('passport')) {
+      this.dialogueGlobalFlags.set(2130, 1)
+      const rumor = 'Preston Radcliffe\'s passport identifies him as an elderly passenger from Tarant aboard the doomed IFS Zephyr.'
+      if (!this.recordedRumors.includes(rumor)) this.recordedRumors.push(rumor)
+      this.pushLog('Examined Preston Radcliffe\'s Passport — recorded clue in Logbook.')
+      this.openWrittenDocument({
+        title: 'Preston Radcliffe — Passport',
+        kind: 'note',
+        pages: [
+          'UNITED KINGDOM OF TARANT — PASSENGER PASSPORT\n\nBearer: Preston Radcliffe\nResidence: Tarant\nVessel: I.F.S. Zephyr (Caladon → Tarant Inaugural Flight)\n\n[A blood-stained passport recovered from the dying gnome at the crash site. Whatever drove him onto the Zephyr with the silver signet ring began in Tarant or Roseborough.]',
+        ],
+      })
+      return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Preston Radcliffe — Passport' }
+    }
+    if (lower.includes('matchbook')) {
+      const rumor = 'A matchbook from The Roseborough Inn was found on Preston Radcliffe\'s body. Someone in Shrouded Hills may recognize his effects.'
+      if (!this.recordedRumors.includes(rumor)) this.recordedRumors.push(rumor)
+      this.pushLog('Examined Matchbook from The Roseborough Inn — recorded clue in Logbook.')
+      this.openWrittenDocument({
+        title: 'Matchbook — The Roseborough Inn',
+        kind: 'note',
+        pages: [
+          'THE ROSEBOROUGH INN\n"Finest Lodging on the Southern Coast"\n\n[Inside the matchbook cover, several matches have been struck. Preston Radcliffe stayed at the Roseborough Inn shortly before boarding the I.F.S. Zephyr.]',
+        ],
+      })
+      return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Matchbook — The Roseborough Inn' }
+    }
+    if (lower.includes('note') || lower.includes('letter') || lower.includes('journal') || lower.includes('wilhemina')) {
+      const noteText = this.retailGameNotes['1063'] ?? 'My dearest Jared,\n\nI board the I.F.S. Zephyr this morning bound for Tarant. Every newspaper hails this marvel of steam and hydrogen, yet I cannot shake an uneasy chill. Watch for my telegram upon arrival.\n\nForever yours,\nWilhemina'
+      this.openWrittenDocument({
+        title: found.label,
+        kind: 'note',
+        pages: [noteText],
+      })
+      return { ok: true, action: 'read-note', item: found.label, documentTitle: found.label }
+    }
+
+    if (found.equippedSlot) {
+      if (this.localEquippedSlots.get(found.equippedSlot)?.id === found.id) {
+        this.localEquippedSlots.delete(found.equippedSlot)
+        this.pushLog(`Unequipped ${found.label}.`)
+        this.scheduleSync(0)
+        return { ok: true, action: 'unequip', item: found.label, slot: found.equippedSlot }
+      }
+      await this.client.unequipInventorySlot(found.equippedSlot)
+      this.pushLog(`Unequipped ${found.label}.`)
+      return { ok: true, action: 'unequip', item: found.label, slot: found.equippedSlot }
+    }
+
+    if (found.equipSlots && found.equipSlots.length > 0) {
+      await this.client.equipInventoryItem(found.id, found.equipSlots[0])
+      this.pushLog(`Equipped ${found.label}.`)
+      return { ok: true, action: 'equip', item: found.label, slot: found.equipSlots[0] }
+    }
+
+    const inferredSlot = this.inferEquipmentSlot(found)
+    if (inferredSlot) {
+      this.localEquippedSlots.set(inferredSlot, { ...found, equippedSlot: inferredSlot })
+      this.pushLog(`Equipped ${found.label} (${inferredSlot}).`)
+      this.scheduleSync(0)
+      return { ok: true, action: 'equip', item: found.label, slot: inferredSlot }
+    }
+
+    if (lower.includes('salve') || lower.includes('potion') || lower.includes('wine') || lower.includes('heal')) {
+      void this.dispatchBeta('rest', { kind: '1-hour' }).catch(() => {})
+      this.pushLog(`Used ${found.label}.`)
+      this.scheduleSync(0)
+      return { ok: true, action: 'consume', item: found.label }
+    }
+
+    if (this.client.player?.id) {
+      await this.client.useInventoryItem(found.id, this.client.player.id).catch(() => {})
+    }
+    return { ok: true, action: 'use', item: found.label }
+  }
+
+  private bindRecruitedFollowerEntity(name: string): void {
+    if (this.recruitedFollowerEntities.has(name)) return
+    const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } }; player?: unknown }).world?.entityManager?.entities
+    if (!entities || typeof entities.values !== 'function') return
+    for (const ent of entities.values()) {
+      if (!ent || ent === this.client.player) continue
+      const rec = ent as Record<string, unknown>
+      const sp = String(rec.sourcePath ?? '')
+      const disp = this.resolveEntityDisplayName(rec)
+      if ((name === 'Virgil' && sp.includes('63CD9DA0')) || disp.toLowerCase() === name.toLowerCase()) {
+        this.recruitedFollowerEntities.set(name, rec)
+        if (!this.recruitedFollowerOrders.has(name)) this.recruitedFollowerOrders.set(name, 'follow')
+        break
+      }
+    }
+  }
+
+  private syncFollowerPositions(forceSnapNear?: readonly [number, number]): void {
+    if (this.recruitedNpcNames.size === 0) return
+    const clientAny = this.client as unknown as {
+      player?: { base?: { location?: { x: number; y: number } } }
+      map?: { objectGroup?: unknown; isTileBlocked?: (x: number, y: number) => boolean; moveEntity?: (ent: unknown, prev: unknown, next: unknown) => void }
+      scene?: { sortGroup?: (group: unknown) => void }
+    }
+    const pLoc = forceSnapNear ?? (clientAny.player?.base?.location
+      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
+      : null)
+    if (!pLoc || !clientAny.map) return
+
+    let idx = 0
+    const followOffsets: readonly (readonly [number, number])[] = [[1, 1], [-1, 1], [2, 0], [0, 2], [-2, 0], [1, -1]]
+    for (const name of this.recruitedNpcNames) {
+      this.bindRecruitedFollowerEntity(name)
+      if (this.recruitedFollowerOrders.get(name) === 'wait' && !forceSnapNear) continue
+      const ent = this.recruitedFollowerEntities.get(name)
+      if (!ent) continue
+      const base = ent.base as { location?: { x: number; y: number; set?: (xy: [number, number]) => void }; offset?: unknown } | undefined
+      if (!base?.location) continue
+      const curX = Math.round(base.location.x)
+      const curY = Math.round(base.location.y)
+      const dist = Math.hypot(curX - pLoc[0], curY - pLoc[1])
+      if (!forceSnapNear && dist <= 2.6) {
+        idx++
+        continue
+      }
+      let chosen: readonly [number, number] | null = null
+      for (let k = 0; k < followOffsets.length; k++) {
+        const [dx, dy] = followOffsets[(idx + k) % followOffsets.length]!
+        const cx = pLoc[0] + dx
+        const cy = pLoc[1] + dy
+        if (!clientAny.map.isTileBlocked || !clientAny.map.isTileBlocked(cx, cy)) {
+          chosen = [cx, cy]
+          break
+        }
+      }
+      if (!chosen) chosen = [pLoc[0] + 1, pLoc[1] + 1]
+      if (typeof base.location.set === 'function') {
+        base.location.set([chosen[0], chosen[1]])
+      } else {
+        base.location.x = chosen[0]
+        base.location.y = chosen[1]
+      }
+      const sprite = (ent.visual as { classes?: { current?: { sprite?: { addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void; iso?: { visible?: boolean } } } } } | undefined)?.classes?.current?.sprite
+      if (sprite?.addToScene && clientAny.map.objectGroup) {
+        sprite.addToScene(clientAny.map.objectGroup, chosen[0] * 40, chosen[1] * 40, 0, base.offset ?? null)
+        if (sprite.iso) sprite.iso.visible = true
+        clientAny.scene?.sortGroup?.(clientAny.map.objectGroup)
+      }
+      idx++
+    }
+  }
+
+  async attackWorldEntity(query: string): Promise<{ ok: boolean; targetId?: string; name?: string; damage?: number; followerDamage?: number; remainingHp?: number; maxHp?: number; killed?: boolean; xpAwarded?: number; error?: string }> {
+    const q = query.trim()
+    if (!q) return { ok: false, error: 'Expected attack target query or sourcePath' }
+    const qLower = q.toLowerCase()
+    const clientAny = this.client as unknown as {
+      player?: { base?: { location?: { x: number; y: number } } }
+      world?: { entityManager?: { entities?: Map<string, unknown> } }
+      movePlayerTo?: (dest: [number, number]) => Promise<unknown>
+    }
+    const entities = clientAny.world?.entityManager?.entities
+    let found: Record<string, unknown> | null = null
+    let bestDist = Infinity
+    const pStart = clientAny.player?.base?.location
+      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
+      : [0, 0] as const
+
+    if (entities && typeof entities.values === 'function') {
+      for (const ent of entities.values()) {
+        if (!ent || ent === clientAny.player) continue
+        const rec = ent as Record<string, unknown>
+        const base = rec.base as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        if (!base || base.type !== 'Npc') continue
+        if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+        const critter = rec.critter as { deathTime?: number } | undefined
+        const anim = (rec.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
+        const dead = anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0
+        if (dead) continue
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        const disp = this.resolveEntityDisplayName(rec)
+        if (sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) {
+          const d = Math.hypot((base.location?.x ?? 0) - pStart[0], (base.location?.y ?? 0) - pStart[1])
+          if (d < bestDist) {
+            bestDist = d
+            found = rec
+          }
+        }
+      }
+    }
+    if (!found) return { ok: false, error: `No living NPC or monster matched "${q}"` }
+
+    const sourceId = String(found.sourcePath ?? found.id ?? q)
+    const displayName = this.resolveEntityDisplayName(found)
+    const base = found.base as { location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { add?: (f: string) => void } }
+    const tx = Math.round(base.location?.x ?? 0)
+    const ty = Math.round(base.location?.y ?? 0)
+
+    if (clientAny.movePlayerTo && Math.hypot(tx - pStart[0], ty - pStart[1]) > 1.8) {
+      const offsets: readonly (readonly [number, number])[] = [[0, -1], [-1, 0], [0, 1], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]
+      for (const [dx, dy] of offsets) {
+        try {
+          await Promise.race([
+            clientAny.movePlayerTo([tx + dx, ty + dy]),
+            new Promise(resolve => setTimeout(resolve, 7500)),
+          ])
+          break
+        } catch {
+          // Try next adjacent melee tile
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 150))
+    }
+    this.syncFollowerPositions()
+
+    const critter = (found.critter ?? {}) as { flags?: { has?: (f: string) => boolean } | string[]; deathTime?: number; stats?: { level?: number } }
+    const isAnimal = Array.isArray(critter.flags) ? critter.flags.includes('Animal') : Boolean(critter.flags?.has?.('Animal'))
+    let stats = this.retailCombatStats.get(sourceId)
+    if (!stats) {
+      const defaultMax = isAnimal ? 14 : /kite|wolf|bear|rat|zombie|bandit/i.test(displayName) ? 18 : 24
+      stats = { hp: defaultMax, maxHp: defaultMax }
+      this.retailCombatStats.set(sourceId, stats)
+    }
+
+    const equippedWeapon = this.localEquippedSlots.get('weapon') ?? (this.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
+    const weaponName = equippedWeapon?.label ?? 'Fists'
+    const heroDamage = equippedWeapon ? 8 : 3
+    const hasVirgil = this.recruitedNpcNames.has('Virgil') && this.recruitedFollowerOrders.get('Virgil') !== 'wait'
+    const followerDamage = hasVirgil ? 6 : 0
+    const totalDmg = heroDamage + followerDamage
+    stats.hp = Math.max(0, stats.hp - totalDmg)
+
+    this.pushLog(`Hit ${displayName} with ${weaponName} for ${heroDamage} dmg!`)
+    if (followerDamage > 0 && stats.hp >= 0) {
+      this.pushLog(`Virgil strikes ${displayName} for ${followerDamage} dmg!`)
+    }
+
+    let killed = false
+    let xpAwarded = 0
+    if (stats.hp <= 0) {
+      killed = true
+      xpAwarded = isAnimal ? 65 : 110
+      this.retailKills++
+      this.retailXpEarned += xpAwarded
+      critter.deathTime = 1
+      if (base.health) base.health.damage = 32000
+      base.flags?.add?.('Flat')
+      base.flags?.add?.('NoBlock')
+      const iso = (found.visual as { classes?: { current?: { sprite?: { iso?: { alpha?: number; angle?: number } } } } } | undefined)?.classes?.current?.sprite?.iso
+      if (iso) {
+        iso.alpha = 0.72
+        iso.angle = -78
+      }
+      if (!this.retailLootInventories.has(sourceId)) {
+        this.retailLootInventories.set(sourceId, isAnimal ? [
+          { id: `${sourceId}#pelt`, label: `${displayName} Pelt`, quantity: 1, type: 'Generic', prototypeId: 15100 },
+        ] : [
+          { id: `${sourceId}#coins`, label: 'Gold Coins', quantity: 12, type: 'Gold', prototypeId: 9076 },
+        ])
+      }
+      this.pushLog(`Defeated ${displayName}! (+${xpAwarded} XP)`)
+    }
+
+    this.controller.setSelectedTarget({
+      id: sourceId,
+      name: displayName,
+      kind: killed ? 'corpse' : 'npc',
+      hp: stats.hp,
+      maxHp: stats.maxHp,
+      hostile: !killed,
+      corpseId: killed ? sourceId : null,
+    })
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      targetId: sourceId,
+      name: displayName,
+      damage: heroDamage,
+      followerDamage,
+      remainingHp: stats.hp,
+      maxHp: stats.maxHp,
+      killed,
+      xpAwarded,
+    }
+  }
+
+  async travelToOverlandArea(queryOrId: string): Promise<{ ok: boolean; areaId?: number; name?: string; description?: string; destinationTile?: readonly [number, number]; error?: string }> {
+    const q = queryOrId.trim().replace(/^area:/i, '')
+    if (!q) return { ok: false, error: 'Expected overland destination name or area id' }
+    const qLower = q.toLowerCase().replace(/^loc:/, '').replace(/-/g, ' ')
+    let targetArea: { readonly id: number; readonly name: string; readonly description: string; readonly tile: readonly [number, number] } | null = null
+    if (/^\d+$/.test(q) && this.retailGameAreas[q]) {
+      targetArea = this.retailGameAreas[q]!
+    } else {
+      for (const area of Object.values(this.retailGameAreas)) {
+        if (area.name.toLowerCase() === qLower || area.name.toLowerCase().includes(qLower)) {
+          targetArea = area
+          break
+        }
+      }
+    }
+    if (!targetArea) {
+      if (qLower.includes('shrouded')) targetArea = { id: 1, name: 'Shrouded Hills', description: 'A small mining town.', tile: [84176, 90226] }
+      else if (qLower.includes('crash')) targetArea = { id: 2, name: 'Crash Site', description: 'The remains of the crashed blimp.', tile: [82592, 92960] }
+      else return { ok: false, error: `Unknown overland destination "${q}"` }
+    }
+
+    this.discoveredAreaIds.add(targetArea.id)
+    const slugMap: Record<number, string> = {
+      1: 'loc:shrouded-hills',
+      2: 'loc:crash-site',
+      3: 'loc:black-root',
+      4: 'loc:caladon',
+      5: 'loc:dernholm',
+      6: 'loc:quintarra',
+      7: 'loc:wheel-clan',
+      8: 'loc:ashbury',
+      9: 'loc:wheel-clan',
+    }
+    const betaDestId = slugMap[targetArea.id] ?? 'loc:shrouded-hills'
+    const clientAny = this.client as unknown as {
+      authorityLastPath?: unknown
+      player?: {
+        base?: { location?: { x: number; y: number; constructor?: new (xy: readonly [number, number]) => unknown; set?: (xy: [number, number]) => void }; offset?: unknown }
+        visual?: { classes?: { current?: { sprite?: { addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void; setPosition?: (x: number, y: number) => void; iso?: { visible?: boolean } } } } }
+      }
+      map?: {
+        objectGroup?: unknown
+        streamToLocation?: (loc: unknown) => Promise<void>
+        relocateEntityToStreamedTile?: (ent: unknown, origin: unknown, target: unknown) => void
+        ensureLocationLoaded?: (loc: unknown) => Promise<void>
+        moveEntity?: (ent: unknown, prev: unknown, next: unknown) => void
+      }
+      scene?: {
+        addMap?: (map: unknown) => Promise<void>
+        setCameraLocation?: (loc: unknown) => void
+        sortGroup?: (group: unknown) => void
+        renderer?: { clearViewportCulling?: () => void }
+      }
+      updateAuthorityPresentation?: () => void
+    }
+    const LocCtor = clientAny.player?.base?.location?.constructor
+    // Pre-stream the destination sector on the client BEFORE dispatching the server command
+    // so ClientEngine.prepareAuthorityNpcProjection already has the destination sector loaded when the snapshot arrives.
+    if (LocCtor && clientAny.map && clientAny.scene) {
+      const preLoc = new LocCtor(targetArea.tile)
+      if (typeof clientAny.map.streamToLocation === 'function') {
+        await clientAny.map.streamToLocation(preLoc)
+      } else {
+        await clientAny.map.ensureLocationLoaded?.(preLoc)
+      }
+      await clientAny.scene.addMap?.(clientAny.map)
+    }
+
+    const res = (await this.dispatchBeta('overland-travel', {
+      destinationId: betaDestId,
+      discoverFirst: true,
+      targetMapId: 'Arcanum1-024-fixed',
+      tileX: targetArea.tile[0],
+      tileY: targetArea.tile[1],
+    })) as { mapTransition?: { destinationTile?: readonly [number, number] } } | null
+
+    const destTile: readonly [number, number] = res?.mapTransition?.destinationTile ?? targetArea.tile
+    if (LocCtor && clientAny.map && clientAny.scene) {
+      clientAny.authorityLastPath = null
+      const destLoc = new LocCtor(destTile)
+      if (destTile[0] !== targetArea.tile[0] || destTile[1] !== targetArea.tile[1]) {
+        if (typeof clientAny.map.streamToLocation === 'function') {
+          await clientAny.map.streamToLocation(destLoc)
+        } else {
+          await clientAny.map.ensureLocationLoaded?.(destLoc)
+        }
+        await clientAny.scene.addMap?.(clientAny.map)
+      }
+      const pBaseLoc = clientAny.player?.base?.location
+      const prevLoc = pBaseLoc ? new LocCtor([Math.round(pBaseLoc.x), Math.round(pBaseLoc.y)]) : destLoc
+      if (typeof clientAny.map.relocateEntityToStreamedTile === 'function' && clientAny.player) {
+        clientAny.map.relocateEntityToStreamedTile(clientAny.player, prevLoc, destLoc)
+      } else if (pBaseLoc) {
+        if (typeof pBaseLoc.set === 'function') pBaseLoc.set([destTile[0], destTile[1]])
+        else {
+          pBaseLoc.x = destTile[0]
+          pBaseLoc.y = destTile[1]
+        }
+      }
+      const pSprite = clientAny.player?.visual?.classes?.current?.sprite
+      if (pSprite && clientAny.map.objectGroup) {
+        if (typeof pSprite.addToScene === 'function') {
+          pSprite.addToScene(clientAny.map.objectGroup, destTile[0] * 40, destTile[1] * 40, 0, clientAny.player?.base?.offset ?? null)
+        } else {
+          pSprite.setPosition?.(destTile[0] * 40, destTile[1] * 40)
+        }
+        if (pSprite.iso) pSprite.iso.visible = true
+      }
+      clientAny.scene.renderer?.clearViewportCulling?.()
+      clientAny.updateAuthorityPresentation?.()
+      if (clientAny.map.objectGroup) clientAny.scene.sortGroup?.(clientAny.map.objectGroup)
+      clientAny.scene.setCameraLocation?.(destLoc)
+    }
+
+    this.currentOverlandAreaId = targetArea.id
+    this.closeAllModalWindows()
+    this.syncFollowerPositions(destTile)
+    this.pushLog(`Traveled overland to ${targetArea.name}${targetArea.description ? ` — ${targetArea.description}` : ''}`)
+    this.scheduleSync(0)
+    await new Promise(resolve => setTimeout(resolve, 350))
+    return {
+      ok: true,
+      areaId: targetArea.id,
+      name: targetArea.name,
+      description: targetArea.description,
+      destinationTile: destTile,
+    }
   }
 
   private buildRetailEntityLoot(ent: unknown, sourceId: string): ItemRow[] {
@@ -1110,12 +1581,22 @@ export class AuthoritativeGuiBridge {
       }
       const ru = /^ru\s*(\d+)$/i.exec(token)
       if (ru) {
-        this.pushLog(`New rumor (#${ru[1]}) recorded in Logbook.`)
+        const rCode = ru[1]!
+        const rText = this.retailQuestLog.rumors[rCode]
+        if (rText && !this.recordedRumors.includes(rText)) {
+          this.recordedRumors.push(rText)
+        }
+        this.pushLog(`New rumor (#${rCode}) recorded in Logbook.`)
         continue
       }
       const mm = /^mm\s*(\d+)$/i.exec(token)
       if (mm) {
-        this.pushLog(`World Map updated with location #${mm[1]}.`)
+        const areaId = Number(mm[1])
+        if (Number.isFinite(areaId) && areaId > 0) {
+          this.discoveredAreaIds.add(areaId)
+        }
+        const areaName = this.retailGameAreas[String(areaId)]?.name
+        this.pushLog(`World Map updated with ${areaName ? `${areaName} (#${areaId})` : `location #${areaId}`}.`)
         continue
       }
       const jo = /^jo\b/i.exec(token)
@@ -1123,6 +1604,8 @@ export class AuthoritativeGuiBridge {
         const joinName = dlg.dlgPath.includes('01324virgil') ? 'Virgil' : dlg.npcName
         if (!this.recruitedNpcNames.has(joinName)) {
           this.recruitedNpcNames.add(joinName)
+          this.recruitedFollowerOrders.set(joinName, 'follow')
+          this.bindRecruitedFollowerEntity(joinName)
           this.pushLog(`${joinName} has joined your party!`)
         }
         continue
@@ -1224,7 +1707,10 @@ export class AuthoritativeGuiBridge {
     const actor = this.controller.viewModel.snapshot?.actor
     const isFemale = actor?.gender === 'Female'
     const intel = actor?.attributes?.intelligence ?? 8
-    const npcText = (isFemale && npcRec.femaleText ? npcRec.femaleText : npcRec.text).trim()
+    const rawNpcText = (isFemale && npcRec.femaleText ? npcRec.femaleText : npcRec.text).trim()
+    const npcText = /^G:?$/i.test(rawNpcText)
+      ? (dlg.reaction >= 60 ? 'Good day to you, traveler. What can I do for you?' : dlg.reaction < 40 ? 'What do you want?' : 'Greetings. Can I help you with something?')
+      : rawNpcText
     const options: { id: number; text: string; target: number; effects?: string }[] = []
     const seenText = new Set<string>()
     for (let i = idx + 1; i < dlg.records.length; i++) {
@@ -1246,7 +1732,12 @@ export class AuthoritativeGuiBridge {
           if (current !== expected) continue
         }
       }
-      const text = rec.text.trim()
+      const rawOptText = rec.text.trim()
+      const text = /^E:?$/i.test(rawOptText)
+        ? 'Good day.'
+        : /^B:?$/i.test(rawOptText)
+          ? 'What do you have for sale?'
+          : rawOptText
       if (!text || seenText.has(text)) continue
       seenText.add(text)
       options.push({ id: rec.id, text, target: rec.target, ...(rec.effects ? { effects: rec.effects } : {}) })
@@ -1358,7 +1849,11 @@ export class AuthoritativeGuiBridge {
   }
 
   private normalizeWindowAlias(raw: ExtendedWindowId | string): ExtendedWindowId {
-    if (raw === 'logbook' || raw === 'quest' || raw === 'journal') return 'records'
+    if (raw === 'quest' || raw === 'quests') {
+      this.selectedBookTab = 'Quest'
+      return 'records'
+    }
+    if (raw === 'logbook' || raw === 'journal') return 'records'
     if (raw === 'map' || raw === 'worldmap') return 'overland'
     if (raw === 'close') return 'none'
     return raw as ExtendedWindowId
@@ -1507,14 +2002,16 @@ export class AuthoritativeGuiBridge {
     }, delayMs)
   }
 
-  private async dispatchBeta(type: string, payload: Record<string, unknown> = {}): Promise<void> {
+  private async dispatchBeta(type: string, payload: Record<string, unknown> = {}): Promise<Record<string, unknown> | null> {
+    let outcome: Record<string, unknown> | null = null
     try {
       await this.controller.audio.unlock()
-      const res = (await this.callbacks.sendBetaCommand(type, payload)) as { result?: { snapshot?: BetaGameplaySnapshot; message?: string } } | undefined
+      const res = (await this.callbacks.sendBetaCommand(type, payload)) as { result?: { snapshot?: BetaGameplaySnapshot; message?: string } & Record<string, unknown> } | undefined
       if (res?.result?.snapshot) {
         this.controller.applySnapshot(res.result.snapshot, `Completed ${type}.`)
       }
       if (res?.result?.message) this.pushLog(res.result.message)
+      outcome = res?.result ?? null
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       this.controller.setStatus(msg)
@@ -1522,6 +2019,7 @@ export class AuthoritativeGuiBridge {
     }
     this.syncCursorSprite()
     this.scheduleSync(0)
+    return outcome
   }
 
   private bindKeyboard(): void {
@@ -1742,14 +2240,7 @@ export class AuthoritativeGuiBridge {
     this.client.listenUI('oa:ui:inventoryUse', () => {
       const itemId = this.selectedInventoryItemId
       if (!itemId) return
-      const found = (this.latestInventory?.items ?? []).find(r => r.id === itemId)
-      if (found?.equippedSlot) {
-        void this.client.unequipInventorySlot(found.equippedSlot)
-      } else if (found?.equipSlots && found.equipSlots.length > 0) {
-        void this.client.equipInventoryItem(itemId, found.equipSlots[0])
-      } else if (this.client.player?.id) {
-        void this.client.useInventoryItem(itemId, this.client.player.id)
-      }
+      void this.useOrEquipInventoryItem(itemId)
     })
     this.client.listenUI('oa:ui:inventoryDrop', () => {
       if (this.selectedInventoryItemId) {
@@ -1827,7 +2318,7 @@ export class AuthoritativeGuiBridge {
     })
     this.client.listenUI('oa:ui:mapTravel', () => {
       const dest = this.selectedDestinationId ?? this.controller.viewModel.snapshot?.overland.availableLocations[0]?.id
-      if (dest) void this.dispatchBeta('overland-travel', { destinationId: dest })
+      if (dest) void this.travelToOverlandArea(dest)
     })
     this.client.listenUI('oa:ui:mapToggleLocal', () => {
       this.closeAllModalWindows()
@@ -2001,6 +2492,7 @@ export class AuthoritativeGuiBridge {
     const vm = this.controller.viewModel
     const snap = vm.snapshot
 
+    this.syncFollowerPositions()
     this.syncTopBar(mgr, vm, snap)
     this.syncBottomBar(mgr, vm, snap)
 
@@ -2329,6 +2821,29 @@ export class AuthoritativeGuiBridge {
           </div>` : ''}
         </div>`)
       }
+      for (const recName of this.recruitedNpcNames) {
+        if (cards.length >= 5) break
+        if (companions.some(c => c.label.toLowerCase() === recName.toLowerCase())) continue
+        const fid = `recruited:${recName}`
+        const order = this.recruitedFollowerOrders.get(recName) ?? 'follow'
+        const portUrl = this.resolveNpcPortraitUrl(recName, recName === 'Virgil' ? 'npcvirg' : 'hum1')
+        const menuOpen = this.selectedFollowerMenuId === fid
+        cards.push(`<div class="oa-follower-slot">
+          <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(fid)}" data-follower-name="${escapeHtml(recName)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(recName)} (${order})">
+            <span class="oa-follower-port-box">
+              ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="${escapeHtml(recName)}" />` : `<span class="oa-follower-initials">${escapeHtml(recName.slice(0, 2).toUpperCase())}</span>`}
+            </span>
+            <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:100%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
+            <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:100%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
+          </button>
+          ${menuOpen ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(fid)}">
+            <button type="button" data-fcmd="follow" data-fid="${escapeHtml(fid)}">Follow</button>
+            <button type="button" data-fcmd="wait" data-fid="${escapeHtml(fid)}">Wait</button>
+            <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(fid)}">Back Off</button>
+            <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(fid)}">Inventory</button>
+          </div>` : ''}
+        </div>`)
+      }
       for (const peer of partyPeers.slice(0, Math.max(0, 5 - cards.length))) {
         const hpPctPeer = peer.maxHp > 0 ? Math.min(100, Math.round((peer.hp / peer.maxHp) * 100)) : 100
         // The local player's card shows the authoritative hero portrait;
@@ -2373,6 +2888,10 @@ export class AuthoritativeGuiBridge {
               this.openWindow('inventory')
             } else if (cmd === 'character') {
               this.openWindow('character')
+            } else if (fid && fid.startsWith('recruited:') && (cmd === 'follow' || cmd === 'wait')) {
+              const rName = fid.slice('recruited:'.length)
+              this.recruitedFollowerOrders.set(rName, cmd)
+              this.pushLog(`Ordered ${rName} to ${cmd}.`)
             } else if (fid && (cmd === 'follow' || cmd === 'wait')) {
               void this.client.orderCompanion(fid, cmd)
               this.pushLog(`Ordered follower to ${cmd}.`)
@@ -2718,7 +3237,9 @@ export class AuthoritativeGuiBridge {
       })
       drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-attack-target"]')?.addEventListener('click', e => {
         e.stopPropagation()
-        if (vm.calledShot !== 'none') {
+        if (target.id.includes('/Sector/')) {
+          void this.attackWorldEntity(target.id)
+        } else if (vm.calledShot !== 'none') {
           void this.dispatchBeta('called-shot', { targetId: target.id, zone: vm.calledShot })
         } else {
           void this.dispatchBeta('npc-attack', { targetNpcId: target.id })
@@ -2726,7 +3247,11 @@ export class AuthoritativeGuiBridge {
       })
       drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-loot-target"]')?.addEventListener('click', e => {
         e.stopPropagation()
-        void this.dispatchBeta('loot-corpse', { corpseId: target.corpseId || target.id })
+        if (target.id.includes('/Sector/')) {
+          void this.interactWithWorldEntity(target.id)
+        } else {
+          void this.dispatchBeta('loot-corpse', { corpseId: target.corpseId || target.id })
+        }
       })
       drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-clear-target"]')?.addEventListener('click', e => {
         e.stopPropagation()
@@ -3023,9 +3548,11 @@ export class AuthoritativeGuiBridge {
     const mgr = this.client.guiManager
     const charWin = mgr.findWidget('charWin')
     if (!charWin) return
+    charWin.element?.setAttribute('data-arcanum-window', 'inventory')
+    if (!charWin.getSprite?.()) charWin.setSprite('PDoll')
 
-    const items: readonly ItemRow[] = this.latestInventory?.items ?? []
-    const equippedBySlot = new Map<EquipmentSlot, ItemRow>()
+    const items: readonly ItemRow[] = this.getUnifiedInventoryItems()
+    const equippedBySlot = new Map<EquipmentSlot, ItemRow>(this.localEquippedSlots)
     for (const it of items) {
       if (it.equippedSlot) equippedBySlot.set(it.equippedSlot, it)
     }
@@ -3107,13 +3634,19 @@ export class AuthoritativeGuiBridge {
             e.stopPropagation()
             const slot = btn.getAttribute('data-pdoll-slot') as EquipmentSlot | null
             if (!slot) return
+            const localEq = this.localEquippedSlots.get(slot)
+            if (localEq) {
+              this.localEquippedSlots.delete(slot)
+              this.pushLog(`Unequipped ${localEq.label}.`)
+              this.scheduleSync(0)
+              return
+            }
             const existing = (this.latestInventory?.items ?? []).find(r => r.equippedSlot === slot)
             if (existing) {
               void this.client.unequipInventorySlot(slot)
               this.pushLog(`Unequipped ${existing.label}.`)
             } else if (this.selectedInventoryItemId) {
-              void this.client.equipInventoryItem(this.selectedInventoryItemId, slot)
-              this.pushLog(`Equipped item into ${slot}.`)
+              void this.useOrEquipInventoryItem(this.selectedInventoryItemId)
             }
           }
         })
@@ -3328,15 +3861,8 @@ export class AuthoritativeGuiBridge {
           }
           btn.ondblclick = e => {
             e.stopPropagation()
-            const found = (this.latestInventory?.items ?? []).find(r => r.id === itemId)
             if (!itemId) return
-            if (found?.equippedSlot) {
-              void this.client.unequipInventorySlot(found.equippedSlot)
-            } else if (found?.equipSlots && found.equipSlots.length > 0) {
-              void this.client.equipInventoryItem(itemId, found.equipSlots[0])
-            } else if (this.client.player?.id) {
-              void this.client.useInventoryItem(itemId, this.client.player.id)
-            }
+            void this.useOrEquipInventoryItem(itemId)
           }
           btn.oncontextmenu = e => {
             e.preventDefault()
@@ -3763,26 +4289,38 @@ export class AuthoritativeGuiBridge {
 
     switch (this.selectedBookTab) {
       case 'Quest': {
+        const resolveQuestTitle = (rawTitle: string): { title: string; text: string } => {
+          const m = /^quest-(\d+)$/i.exec(rawTitle.trim())
+          if (m) {
+            const desc = this.retailQuestLog.quests[m[1]!]
+            if (desc) return { title: `Quest #${m[1]}`, text: desc }
+          }
+          return { title: rawTitle, text: '' }
+        }
         const allQuests = journalQuests.length > 0
           ? journalQuests.map(q => ({ title: q.title, status: q.status, text: q.text }))
-          : betaQuests.map(q => ({ title: q.title, status: q.status, text: '' }))
+          : betaQuests.map(q => {
+              const resolved = resolveQuestTitle(q.title)
+              return { title: resolved.title, status: q.status, text: resolved.text }
+            })
         const activeQuests = allQuests.filter(q => q.status !== 'completed')
         const doneQuests = allQuests.filter(q => q.status === 'completed')
         leftPageHtml =
           (activeQuests.length === 0
             ? '<p class="oa-book-muted">No active quests recorded yet.</p>'
             : activeQuests.slice(0, 6).map(q => `<div class="oa-book-entry"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`).join(''))
+        const storyState = this.retailQuestLog.storyStates['0'] ?? 'Having been given the strange ring by Preston Radcliffe, you are currently attempting to find its owner.'
         rightPageHtml =
           (doneQuests.length > 0
             ? doneQuests.slice(0, 6).map(q => `<div class="oa-book-entry oa-book-entry--completed"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`).join('')
-            : npcs.slice(0, 6).map(n => `<div class="oa-book-entry oa-book-npc-row">
-                <span><strong>${escapeHtml(n.name)}</strong> (${n.hp}/${n.maxHp})</span>
-                <button type="button" class="oa-book-link" data-action="arcanum-target-npc" data-npc-id="${escapeHtml(n.id)}">Locate</button>
-              </div>`).join(''))
+            : `<div class="oa-book-entry"><strong>Current Story State</strong><p>${escapeHtml(storyState)}</p></div>` +
+              (this.recordedRumors.length > 0
+                ? `<div class="oa-book-entry"><strong>Discovered Clues</strong>${this.recordedRumors.slice(-3).map(r => `<p>• ${escapeHtml(r)}</p>`).join('')}</div>`
+                : ''))
         break
       }
       case 'Note': {
-        const rumors = [...(snap?.actor.rumors ?? []), ...this.customFieldNotes]
+        const rumors = [...this.recordedRumors, ...(snap?.actor.rumors ?? []), ...this.customFieldNotes]
         const defaultChronicles = [
           {
             date: 'Jan 1, 1885  3:00pm',
@@ -3808,7 +4346,9 @@ export class AuthoritativeGuiBridge {
       }
       case 'Rep': {
         const reps = snap?.actor.reputations ?? []
-        leftPageHtml = `<div class="oa-book-entry"><strong>Total Kills Recorded:</strong> ${snap?.actor.kills ?? 0}</div>` +
+        const totalKills = (snap?.actor.kills ?? 0) + this.retailKills
+        leftPageHtml = `<div class="oa-book-entry"><strong>Total Kills Recorded:</strong> ${totalKills}</div>` +
+          (this.retailXpEarned > 0 ? `<div class="oa-book-entry"><strong>Combat XP Earned:</strong> +${this.retailXpEarned}</div>` : '') +
           (reps.length > 0 ? reps.map(r => `<div class="oa-book-entry">${escapeHtml(r)}</div>`).join('') : '<p class="oa-book-muted">No town reputations earned yet.</p>')
         rightPageHtml = `<h5 class="oa-book-subhdr">Alignment &amp; Aptitude</h5>
           <div class="oa-book-entry">Aptitude: <strong>${escapeHtml(this.controller.viewModel.aptitudeLabel)}</strong></div>
@@ -4039,8 +4579,21 @@ export class AuthoritativeGuiBridge {
     ;(this.client.guiManager.findWidget('mapWin.wholeBtn') as GuiButton | undefined)?.setActiveState(this.mapZoomMode === 'whole')
 
     const snap = this.controller.viewModel.snapshot
-    const locations = snap?.overland.availableLocations ?? []
-    const routes = snap?.fastTravel?.routes ?? []
+    const baseLocations = snap?.overland.availableLocations ?? []
+    const discoveredRetailPins = [...this.discoveredAreaIds]
+      .map(id => this.retailGameAreas[String(id)])
+      .filter((a): a is NonNullable<typeof a> => Boolean(a))
+      .map(a => ({
+        id: `area:${a.id}`,
+        name: a.name,
+        w: Math.round(a.tile[1] / 64),
+        s: Math.round(a.tile[0] / 64),
+      }))
+    const hasRetailAreas = Object.keys(this.retailGameAreas).length > 0
+    const locations = hasRetailAreas && discoveredRetailPins.length > 0
+      ? discoveredRetailPins
+      : baseLocations.map(bl => ({ id: bl.id, name: bl.name, w: undefined as number | undefined, s: undefined as number | undefined }))
+    const routes = hasRetailAreas ? [] : (snap?.fastTravel?.routes ?? [])
     const exits = this.latestTravel?.targets ?? []
 
     const host = ensureOverlayHost(mapWin, 'overland-pins', { left: 150, top: 11, width: 501, height: 365 })
@@ -4063,12 +4616,17 @@ export class AuthoritativeGuiBridge {
       'the-void': [1000, 1000],
       void: [1000, 1000],
     }
-    const resolveWorldCoord = (id: string): readonly [number, number] | undefined => {
+    const resolveWorldCoord = (id: string, explicitW?: number, explicitS?: number): readonly [number, number] | undefined => {
+      if (typeof explicitW === 'number' && typeof explicitS === 'number') return [explicitW, explicitS]
+      if (id.startsWith('area:')) {
+        const a = this.retailGameAreas[id.slice(5)]
+        if (a) return [Math.round(a.tile[1] / 64), Math.round(a.tile[0] / 64)]
+      }
       const slug = id.startsWith('loc:') ? id.slice(4) : id
       return WORLD_COORDS[slug] ?? WORLD_COORDS[id]
     }
 
-    const activeLocId = this.selectedDestinationId ?? snap?.overland.currentLocationId ?? 'crash-site'
+    const activeLocId = this.selectedDestinationId ?? `area:${this.currentOverlandAreaId}`
     const [activeW, activeS] = resolveWorldCoord(activeLocId) ?? [1453, 1292]
 
     // Populate the two recessed brass W / S coordinate readouts under the Compass (`[672, 159]` & `[672, 189]`)
@@ -4081,7 +4639,7 @@ export class AuthoritativeGuiBridge {
     }
 
     const pinsHtml = locations.map((loc, idx) => {
-      const [w, s] = resolveWorldCoord(loc.id) ?? [900 + (idx % 5) * 140, 700 + Math.floor(idx / 5) * 180]
+      const [w, s] = resolveWorldCoord(loc.id, loc.w, loc.s) ?? [900 + (idx % 5) * 140, 700 + Math.floor(idx / 5) * 180]
       const mapX = 2000 - w
       const mapY = s
       const px = this.mapZoomMode === 'zoomed' ? mapX : Math.round(68 + (mapX / 2000) * 365)
@@ -4143,7 +4701,12 @@ export class AuthoritativeGuiBridge {
       btn.ondblclick = e => {
         e.stopPropagation()
         const dest = btn.getAttribute('data-map-dest')
-        if (dest) void this.dispatchBeta('overland-travel', { destinationId: dest })
+        if (!dest) return
+        if (dest.startsWith('area:')) {
+          void this.travelToOverlandArea(dest.slice(5))
+        } else {
+          void this.travelToOverlandArea(dest)
+        }
       }
     })
     host.querySelectorAll<HTMLButtonElement>('[data-map-exit]').forEach(btn => {
@@ -4409,15 +4972,23 @@ export class AuthoritativeGuiBridge {
       writtenWin.setSprite(desiredSprite)
     }
 
-    const host = ensureOverlayHost(writtenWin, 'written-content', { left: 56, top: 38, width: 556, height: 312 })
+    const isNote = this.activeWrittenDoc.kind === 'note'
+    const bounds = isNote
+      ? { left: 238, top: 42, width: 202, height: 306 }
+      : { left: 56, top: 38, width: 556, height: 312 }
+    const host = ensureOverlayHost(writtenWin, 'written-content', bounds)
     if (!host) return
+    host.style.left = `${bounds.left}px`
+    host.style.top = `${bounds.top}px`
+    host.style.width = `${bounds.width}px`
+    host.style.height = `${bounds.height}px`
     const pageText = this.activeWrittenDoc.pages[this.writtenPageIndex] ?? ''
     host.innerHTML = `
       <div class="oa-written-sheet">
         <div class="oa-written-header">
           <h4>${escapeHtml(this.activeWrittenDoc.title)}</h4>
         </div>
-        <div class="oa-written-body">${escapeHtml(pageText).replaceAll('\n', '<br />')}</div>
+        <div class="oa-written-body"${isNote ? ' style="scrollbar-width:none"' : ''}>${escapeHtml(pageText).replaceAll('\n', '<br />')}</div>
         <div class="oa-book-page-num">-${this.writtenPageIndex + 1} / ${this.activeWrittenDoc.pages.length}-${this.writtenBookmarked ? ' ★' : ''}</div>
       </div>`
 

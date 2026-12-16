@@ -228,6 +228,15 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         groundTargets: (c?.getGroundInteractionTargets?.() ?? []).slice(0, 20).map(g => ({ id: g.id, label: g.label, quantity: g.quantity ?? 1 })),
         quests: snap?.sharedQuests ?? [],
         recruitedFollowers: bridge?.recruitedNpcNames ? [...bridge.recruitedNpcNames] : [],
+        equipped: bridge?.localEquippedSlots
+          ? [...bridge.localEquippedSlots.entries()].map(([slot, it]) => ({ slot, id: it.id, label: it.label }))
+          : [],
+        discoveredAreas: bridge?.discoveredAreaIds
+          ? [...bridge.discoveredAreaIds].map(id => bridge.retailGameAreas?.[String(id)]?.name ?? String(id))
+          : [],
+        currentArea: bridge?.retailGameAreas?.[String(bridge?.currentOverlandAreaId ?? 2)]?.name ?? null,
+        kills: bridge?.retailKills ?? 0,
+        xpEarned: bridge?.retailXpEarned ?? 0,
         actionLog: Array.isArray(bridge?.actionLog) ? bridge.actionLog.slice(-10) : [],
         nearbyEntities: nearbyEntities.slice(0, 35),
       };
@@ -410,6 +419,63 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /attack') {
+        const body = await readJsonBody(req)
+        const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : ''
+        if (!targetId) {
+          sendJson(res, 400, { ok: false, error: 'Expected targetId string' })
+          return
+        }
+        const { contents } = requireContents()
+        const attackResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (typeof bridge?.attackWorldEntity === 'function') {
+            return await bridge.attackWorldEntity(${JSON.stringify(targetId)});
+          }
+          return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+        })()`)
+        sendJson(res, 200, { attackResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /item') {
+        const body = await readJsonBody(req)
+        const itemId = typeof body.itemId === 'string' ? body.itemId.trim() : ''
+        if (!itemId) {
+          sendJson(res, 400, { ok: false, error: 'Expected itemId string' })
+          return
+        }
+        const { contents } = requireContents()
+        const itemResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (typeof bridge?.useOrEquipInventoryItem === 'function') {
+            return await bridge.useOrEquipInventoryItem(${JSON.stringify(itemId)});
+          }
+          return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+        })()`)
+        sendJson(res, 200, { itemResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /travel') {
+        const body = await readJsonBody(req)
+        const destination = typeof body.destination === 'string' ? body.destination.trim() : ''
+        if (!destination) {
+          sendJson(res, 400, { ok: false, error: 'Expected destination string' })
+          return
+        }
+        const { contents } = requireContents()
+        const travelResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (typeof bridge?.travelToOverlandArea === 'function') {
+            return await bridge.travelToOverlandArea(${JSON.stringify(destination)});
+          }
+          return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+        })()`)
+        sendJson(res, 200, { travelResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /ui') {
         const body = await readJsonBody(req)
         const { contents } = requireContents()
@@ -458,7 +524,10 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         fs.mkdirSync(dirPath, { recursive: true })
         const outFile = path.join(dirPath, filename.endsWith('.png') ? filename : `${filename}.png`)
         const { contents } = requireContents()
-        await new Promise(resolve => setTimeout(resolve, 220))
+        await new Promise(resolve => setTimeout(resolve, 140))
+        // Prime the hidden/offscreen BrowserWindow swapchain so the second capture reflects all latest DOM & WebGPU mutations.
+        await contents.capturePage()
+        await new Promise(resolve => setTimeout(resolve, 90))
         const image = await contents.capturePage()
         const png = image.toPNG()
         fs.writeFileSync(outFile, png)

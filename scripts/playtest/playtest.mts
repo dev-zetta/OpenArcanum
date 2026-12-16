@@ -258,6 +258,7 @@ async function cliMain(): Promise<void> {
       close: { type: 'boolean', default: false },
       action: { type: 'string', default: 'take-all' },
       item: { type: 'string' },
+      destination: { type: 'string' },
       window: { type: 'string' },
       key: { type: 'string' },
       click: { type: 'string' },
@@ -312,6 +313,15 @@ async function cliMain(): Promise<void> {
         ...(values.item ? { itemId: String(values.item) } : {}),
       })
       break
+    case 'attack':
+      result = await callPlaytestApi('POST', '/attack', { targetId: String(values.target ?? '') })
+      break
+    case 'item':
+      result = await callPlaytestApi('POST', '/item', { itemId: String(values.item ?? '') })
+      break
+    case 'travel':
+      result = await callPlaytestApi('POST', '/travel', { destination: String(values.destination ?? '') })
+      break
     case 'ui': {
       const xyParts = typeof values.xy === 'string' ? values.xy.split(',').map(Number) : null
       result = await callPlaytestApi('POST', '/ui', {
@@ -349,7 +359,7 @@ async function cliMain(): Promise<void> {
       break
     default:
       console.info(
-        'Usage: node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts <launch|status|start-game|walk|interact|dialogue|loot|ui|screenshot|perfetto-start|perfetto-stop|perfetto-query|stop> [options]',
+        'Usage: node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts <launch|status|start-game|walk|interact|attack|dialogue|loot|item|travel|ui|screenshot|perfetto-start|perfetto-stop|perfetto-query|stop> [options]',
       )
       return
   }

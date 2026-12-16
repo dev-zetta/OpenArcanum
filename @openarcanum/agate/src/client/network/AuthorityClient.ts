@@ -804,7 +804,7 @@ export default class AuthorityClient {
     if (this.closed || !this.socket?.connected) throw new Error('Local server is not connected')
     const id = this.nextId++
     const mapEpoch = this.snapshot?.mapEpoch, mapId = this.snapshot?.mapId
-    const timeout=type==='save'||type==='load'?AUTHORITY_CHECKPOINT_TIMEOUT_MS:AUTHORITY_COMMAND_TIMEOUT_MS
+    const timeout=type==='save'||type==='load'||type==='overland-travel'||type==='fast-travel'?AUTHORITY_CHECKPOINT_TIMEOUT_MS:AUTHORITY_COMMAND_TIMEOUT_MS
     const result: unknown = await this.wait(() => this.socket.timeout(timeout).emitWithAck('authority:command', {
       version: AUTHORITY_PROTOCOL_VERSION, id, actorId, type, ...intention, ...(mapEpoch === undefined ? {} : { mapEpoch })
     }))

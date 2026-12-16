@@ -161,6 +161,8 @@ export interface BetaRequestedMapTransition {
   readonly targetMapId: string
   readonly sectorX: number
   readonly sectorY: number
+  readonly tileX?: number
+  readonly tileY?: number
 }
 
 export interface BetaAuthoritativeMapEntitySeed {
@@ -1691,9 +1693,12 @@ export default class BetaGameplayRuntime {
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'music', soundId: `music:${destinationId}` }],
             requestedTransition: {
               destinationLocationId: destinationId,
-              targetMapId: journey.destination.mapId,
-              sectorX: journey.destination.x,
-              sectorY: journey.destination.y,
+              targetMapId: typeof raw.targetMapId === 'string' && raw.targetMapId ? raw.targetMapId : journey.destination.mapId,
+              sectorX: typeof raw.tileX === 'number' && Number.isFinite(raw.tileX) ? Math.floor(raw.tileX / 64) : journey.destination.x,
+              sectorY: typeof raw.tileY === 'number' && Number.isFinite(raw.tileY) ? Math.floor(raw.tileY / 64) : journey.destination.y,
+              ...(typeof raw.tileX === 'number' && Number.isFinite(raw.tileX) && typeof raw.tileY === 'number' && Number.isFinite(raw.tileY)
+                ? { tileX: Math.trunc(raw.tileX), tileY: Math.trunc(raw.tileY) }
+                : {}),
             },
           }
         }

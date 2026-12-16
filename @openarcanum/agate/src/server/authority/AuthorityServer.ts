@@ -1233,6 +1233,7 @@ export class AuthorityServer {
   private sourceGroundOrder: AuthoritySourceGroundOrder | null = null
   private staticReferenceQueries: AuthorityStaticReferenceQueries | null = null
   private spatialJournal: AuthoritySpatialJournal | null = null
+  private overlandStreamed = false
   private worldFault: Error | null = null
   /** Bounded local diagnostics; never included in a network snapshot/reply. */
   private checkpointFailure: readonly string[] = []
@@ -10807,18 +10808,65 @@ export class AuthorityServer {
     if (outcome.requestedTransition) {
       const targetMap = this.maps.get(outcome.requestedTransition.targetMapId)
       if (targetMap) {
-        const candidateX = outcome.requestedTransition.sectorX * 64 + 32
-        const candidateY = outcome.requestedTransition.sectorY * 64 + 32
+        const candidateX = typeof outcome.requestedTransition.tileX === 'number'
+          ? outcome.requestedTransition.tileX
+          : outcome.requestedTransition.sectorX * 64 + 32
+        const candidateY = typeof outcome.requestedTransition.tileY === 'number'
+          ? outcome.requestedTransition.tileY
+          : outcome.requestedTransition.sectorY * 64 + 32
+        const streamTarget = targetMap as unknown as {
+          streamToLocation?: (loc: Location) => Promise<void>
+          ensureLocationLoaded?: (loc: Location) => Promise<void>
+        }
+        if (typeof streamTarget.streamToLocation === 'function') {
+          await streamTarget.streamToLocation(new Location([candidateX, candidateY])).catch(() => {})
+        } else {
+          await streamTarget.ensureLocationLoaded?.(new Location([candidateX, candidateY]))?.catch(() => {})
+        }
         const startLoc = targetMap.getStartLocation()
-        const destTile: readonly [number, number] = !targetMap.isTileBlocked(candidateX, candidateY)
+        let destTile: readonly [number, number] | null = !targetMap.isTileBlocked(candidateX, candidateY)
           ? [candidateX, candidateY]
-          : [startLoc.x, startLoc.y]
+          : null
+        if (!destTile) {
+          for (let r = 1; r <= 14 && !destTile; r++) {
+            for (let dx = -r; dx <= r && !destTile; dx++) {
+              for (let dy = -r; dy <= r && !destTile; dy++) {
+                if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue
+                if (!targetMap.isTileBlocked(candidateX + dx, candidateY + dy)) {
+                  destTile = [candidateX + dx, candidateY + dy]
+                }
+              }
+            }
+          }
+        }
+        const resolvedTile: readonly [number, number] = destTile ?? [startLoc.x, startLoc.y]
+        if (targetMap === this.map && !this.options.pcMotion) {
+          this.movement = null
+          const originLoc = new Location([this.player.base.location.x, this.player.base.location.y])
+          const nextLoc = new Location([resolvedTile[0], resolvedTile[1]])
+          if (!originLoc.equals(nextLoc)) {
+            try {
+              this.applyPlayerStep(originLoc, nextLoc)
+            } catch {
+              this.overlandStreamed = true
+              const streamReloc = this.map as unknown as {
+                relocateEntityToStreamedTile?: (ent: unknown, origin: Location, target: Location) => void
+              }
+              if (typeof streamReloc.relocateEntityToStreamedTile === 'function') {
+                streamReloc.relocateEntityToStreamedTile(this.player, originLoc, nextLoc)
+              } else {
+                this.player.base.location.set([nextLoc.x, nextLoc.y])
+              }
+            }
+          }
+          this.sessions?.syncOwnerPose(this.mapId, [resolvedTile[0], resolvedTile[1]], this.lastCommandId)
+        }
         for (const p of this.sessions?.listPlayers() ?? []) {
           if (p.actorId !== ACTOR_ID && p.connected) {
             const rec = this.sessions?.getByActorId(p.actorId)
             if (rec) {
               rec.mapId = outcome.requestedTransition.targetMapId
-              rec.location = [destTile[0], destTile[1]]
+              rec.location = [resolvedTile[0], resolvedTile[1]]
             }
           }
         }
@@ -10826,7 +10874,7 @@ export class AuthorityServer {
         mapTransition = {
           availableInLoadedWorld: true,
           targetMapId: outcome.requestedTransition.targetMapId,
-          destinationTile: destTile,
+          destinationTile: resolvedTile,
         }
       } else {
         mapTransition = {
@@ -11438,7 +11486,7 @@ export class AuthorityServer {
   }
 
   private applyPlayerStep(origin: Location, target: Location): void {
-    if (!this.spatialJournal && !this.objectLights) {
+    if (this.overlandStreamed || (!this.spatialJournal && !this.objectLights)) {
       this.map.moveEntity(this.player, origin, target)
       this.player.base.location.set([target.x, target.y])
       return
