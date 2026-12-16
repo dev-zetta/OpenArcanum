@@ -572,7 +572,7 @@ export class AuthoritativeGuiBridge {
   }
 
   private selectedFollowerMenuId: string | null = null
-  private recentActiveSkills: [string, string] = ['prowl', 'pickpocket']
+  private recentActiveSkills: [string, string] = ['pickpocket', 'prowl']
   private hoveredDrumCaption = ''
   private unsubscribePostRender?: () => void
   private activePortholeSpec: { readonly left: number; readonly top: number; readonly bezelSprite: string } | null = null

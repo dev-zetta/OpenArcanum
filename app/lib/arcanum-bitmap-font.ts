@@ -15,6 +15,7 @@ interface FontLuminanceMask {
   readonly width: number
   readonly height: number
   readonly lum: Uint8Array
+  readonly tightAdvance: Map<number, number>
 }
 
 const MAX_STRIP_CACHE = 128
@@ -130,7 +131,31 @@ function extractMaskFromImage(img: HTMLImageElement): FontLuminanceMask | null {
     const l = Math.round((r + g + b) / 3)
     if (l > 8) lum[p] = l
   }
-  return { width, height, lum }
+  return { width, height, lum, tightAdvance: new Map() }
+}
+
+function measureGlyphAdvance(mask: FontLuminanceMask | null, frameIndex: number, left: number, top: number, width: number, height: number, code: number): number {
+  if (!mask || code === 32 || width <= 3) return width
+  const cached = mask.tightAdvance.get(frameIndex)
+  if (cached !== undefined) return cached
+  const x0 = Math.max(0, left)
+  const x1 = Math.min(mask.width, left + width)
+  const y0 = Math.max(0, top)
+  const y1 = Math.min(mask.height, top + height)
+  let maxRelX = -1
+  for (let y = y0; y < y1; y++) {
+    const rowOff = y * mask.width
+    for (let x = x1 - 1; x >= x0; x--) {
+      if (mask.lum[rowOff + x]! > 16) {
+        const rel = x - x0
+        if (rel > maxRelX) maxRelX = rel
+        break
+      }
+    }
+  }
+  const advance = maxRelX >= 0 ? Math.max(3, Math.min(width, maxRelX + 2)) : width
+  mask.tightAdvance.set(frameIndex, advance)
+  return advance
 }
 
 function synthesizeStripSync(mask: FontLuminanceMask, cacheKey: string, normalizedColor: string): string | null {
@@ -258,6 +283,7 @@ export function renderBitmapTextHtml(
   const hoverKey = hoverColor ? `${fontKey.toLowerCase()}:${hoverColor}` : ''
   const readyHoverUrl = hoverColor ? ensureBitmapFontStrip(mgr, fontKey, hoverColor) : null
 
+  const mask = fontMaskCache.get(fontKey.toLowerCase()) ?? null
   const spacing = opts.letterSpacing ?? 0
   let glyphs = ''
   for (let i = 0; i < text.length; i++) {
@@ -267,9 +293,11 @@ export function renderBitmapTextHtml(
       continue
     }
     const frameIndex = code >= 32 && code <= 255 ? code - 31 : 1
-    const fr = sprite.getFrame(sprite.hasFrame(frameIndex) ? frameIndex : 1)
+    const resolvedIndex = sprite.hasFrame(frameIndex) ? frameIndex : 1
+    const fr = sprite.getFrame(resolvedIndex)
+    const advW = measureGlyphAdvance(mask, resolvedIndex, fr.left, fr.top, fr.width, fr.height, code)
     const mr = spacing !== 0 && i + 1 < text.length ? `margin-right:${spacing}px;` : ''
-    glyphs += `<i class="oa-bmp-ch" style="width:${fr.width}px;height:${fr.height}px;background-position:-${fr.left}px -${fr.top}px;${mr}"></i>`
+    glyphs += `<i class="oa-bmp-ch" style="width:${advW}px;height:${fr.height}px;background-position:-${fr.left}px -${fr.top}px;${mr}"></i>`
   }
 
   const alignClass = opts.align ? ` is-${opts.align}` : ''
