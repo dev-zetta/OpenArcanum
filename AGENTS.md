@@ -110,6 +110,25 @@
   they are not scratch data to relocate.
 - Do not delete or move unrelated `/tmp` contents or active process files.
 
+# Live Visual Gameplay Testing & Parity Loop
+
+- **Never rely on headless tests alone** when changing gameplay, UI/HUD,
+  rendering, lighting, occlusion, animations, dialogue, combat, or input.
+  Unit tests and headless smokes verify state transitions, not visual fidelity.
+- **Capture and visually inspect live WebGPU frames every time:**
+  - Run `node scripts/with-local-tmp.mts node scripts/retail-oamod-launch.cts --smoke-game --smoke-rc1-hud --game-screenshot=local-data/research/<date>-<topic>`
+    (or the targeted `--smoke-*` scenario with `--game-screenshot=...` and
+    `--show` for native pointer/keyboard input).
+  - Open and **visually inspect** the captured PNGs (world, lighting, sprite
+    anchors/z-order, HUD chrome, bitmap fonts, portraits, modals, combat,
+    dialogue, and overlays) to catch visual defects before declaring done.
+  - Keep all captured PNGs and audit notes inside ignored
+    `local-data/research/<date>-<topic>/`.
+- **Validate against the original game side-by-side:** For every UI surface,
+  visual effect, or gameplay mechanic being implemented or fixed, capture the
+  matching state in the Wine 11.0 Oracle (`scripts/oracle/oracle.py capture` /
+  `compare`) and cross-check rules/coordinates in Ghidra 12.1.4.
+
 # Original-Game Parity Validation (Ghidra + Wine Oracle)
 
 - Whenever implementing, auditing, or claiming completeness for Arcanum UI
