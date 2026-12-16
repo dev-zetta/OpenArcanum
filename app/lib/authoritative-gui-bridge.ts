@@ -845,7 +845,7 @@ export class AuthoritativeGuiBridge {
       if (res?.result?.snapshot) {
         this.controller.applySnapshot(res.result.snapshot, `Completed ${type}.`)
       }
-      this.pushLog(res?.result?.message ?? `Action: ${type}`)
+      if (res?.result?.message) this.pushLog(res.result.message)
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       this.controller.setStatus(msg)
@@ -2317,8 +2317,15 @@ export class AuthoritativeGuiBridge {
     const dollHost = ensureOverlayHost(charWin, 'paperdoll-status', { left: 145, top: 30, width: 192, height: 48 })
     if (dollHost) {
       const carry = this.latestInventory?.carrying
-      const weight = carry && carry.supported ? Math.round(carry.weight) : items.length * 12
-      const capacity = carry && carry.supported ? Math.round(carry.capacity) : st * 75
+      const estimatedItemsWeight = items.reduce((sum, item) => {
+        const rawWeight = Number((item as { weight?: number }).weight)
+        const perUnit = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : (/gold|coin/i.test(item.label) ? 0 : 10)
+        return sum + perUnit * Math.max(1, item.quantity ?? 1)
+      }, 0)
+      const weight = carry && carry.supported && (carry.weight > 0 || items.length === 0)
+        ? Math.round(carry.weight)
+        : Math.round(estimatedItemsWeight)
+      const capacity = carry && carry.supported && carry.capacity > 0 ? Math.round(carry.capacity) : st * 500
       const ratio = capacity > 0 ? weight / capacity : 0
       const encLabel = ratio > 1 ? 'overloaded' : ratio > 0.75 ? 'heavy' : ratio > 0.5 ? 'medium' : ratio > 0.25 ? 'light' : 'none'
       setOverlayHtml(
