@@ -2,6 +2,7 @@ import type {WebContents} from 'electron'
 'use strict'
 
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
+const { LOCAL_AUTHORITY_PROTOCOL_VERSION } = require('../dist-electron/local-server.cjs') as typeof import('./local-server.cjs')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
 const { runNativeContainerWorkshopSlice } = require('./native-container-workshop-smoke.cts')
 const { runGroundOrderWorkshopSlice } = require('./ground-order-workshop-smoke.cts')
@@ -208,13 +209,13 @@ async function runWorkshopSmoke(contents, { timeout = 60000, testInput = false, 
       JSON.stringify(initial.game.player.location) === '[4,4]' && initial.game.inventory?.known === true && initial.game.inventory.items.length === 0,
     'Workshop startup did not use its own spawn, explicit actor ownership, graphics and GUI mode')
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 24, token: session.observerToken },
+    observer = io(session.url, { auth: { version: LOCAL_AUTHORITY_PROTOCOL_VERSION, token: session.observerToken },
       transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', snapshot => snapshots.push(snapshot))
     await new Promise<void>((resolve, reject) => {
       observer.once('connect', resolve); observer.once('connect_error', reject); observer.connect()
     })
-    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 24 })
+    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: LOCAL_AUTHORITY_PROTOCOL_VERSION })
     check(joined?.ok && joined.role === 'observer', 'Workshop observer did not join')
     snapshots.push(joined.snapshot)
 

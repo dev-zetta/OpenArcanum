@@ -3,6 +3,7 @@ import type {WebContents} from 'electron'
 
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { LOCAL_AUTHORITY_PROTOCOL_VERSION } = require('../dist-electron/local-server.cjs') as typeof import('./local-server.cjs')
 
 const TARGET = 'Bates Mansion Lev 2/Sector/1/1/Portal/02B406F7-4EB4-1542-AEF6-F60EC04B6DDE.json'
 
@@ -50,7 +51,7 @@ async function runDoorSmoke(contents, { testInput = false, timeout = 45000 } = {
       if (snapshot) {
         const actor = snapshot.actors.find(actor => actor.id === state.authority.actor.id)
         const door = snapshot.doors?.find(door => door.id === TARGET)
-        check(snapshot.version === 24 && snapshot.mapId === 'Bates Mansion Lev 2' &&
+        check(snapshot.version === LOCAL_AUTHORITY_PROTOCOL_VERSION && snapshot.mapId === 'Bates Mansion Lev 2' &&
           snapshot.serverTime === state.authority.serverTime &&
           JSON.stringify(actor) === JSON.stringify(state.authority.actor) &&
           JSON.stringify(door) === JSON.stringify(state.door), 'The observer and renderer disagree about the authoritative door interaction')
@@ -97,7 +98,7 @@ async function runDoorSmoke(contents, { testInput = false, timeout = 45000 } = {
       'Door approach verification requires a nonadjacent starting actor')
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
     observer = io(session.url, {
-      auth: { version: 24, token: session.observerToken },
+      auth: { version: LOCAL_AUTHORITY_PROTOCOL_VERSION, token: session.observerToken },
       transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 5000
     })
     observer.on('authority:snapshot', snapshot => { snapshots.push(snapshot); if (snapshots.length > 1500) snapshots.shift() })
@@ -108,8 +109,8 @@ async function runDoorSmoke(contents, { testInput = false, timeout = 45000 } = {
       observer.once('connect_error', failed)
       observer.connect()
     })
-    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 24 })
-    check(joined?.ok && joined.role === 'observer' && joined.version === 24 && joined.mapId === 'Bates Mansion Lev 2',
+    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: LOCAL_AUTHORITY_PROTOCOL_VERSION })
+    check(joined?.ok && joined.role === 'observer' && joined.version === LOCAL_AUTHORITY_PROTOCOL_VERSION && joined.mapId === 'Bates Mansion Lev 2',
       'The door observer did not join the same local map')
     snapshots.push(joined.snapshot)
 

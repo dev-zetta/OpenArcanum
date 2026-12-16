@@ -3,6 +3,7 @@ import type {WebContents} from 'electron'
 
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { LOCAL_AUTHORITY_PROTOCOL_VERSION } = require('../dist-electron/local-server.cjs') as typeof import('./local-server.cjs')
 
 // Exercise a real mid-tile pause through the normal owner and optional native
 // button input. Main provides an isolated checkpoint for all smoke scenarios.
@@ -84,7 +85,7 @@ async function runPauseSmoke(contents, { testInput = false, timeout = 20000 } = 
       report.initial.authority.pause?.supported && !report.initial.authority.pause.paused,
     'Pause regression requires the running restored movement baseline')
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 24, token: session.observerToken },
+    observer = io(session.url, { auth: { version: LOCAL_AUTHORITY_PROTOCOL_VERSION, token: session.observerToken },
       transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', snapshot => snapshots.push(snapshot))
     await new Promise<void>((resolve, reject) => {
@@ -92,7 +93,7 @@ async function runPauseSmoke(contents, { testInput = false, timeout = 20000 } = 
       observer.once('connect_error', reject)
       observer.connect()
     })
-    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 24 })
+    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: LOCAL_AUTHORITY_PROTOCOL_VERSION })
     check(joined?.ok && joined.role === 'observer', 'Pause observer did not join')
     snapshots.push(joined.snapshot)
 

@@ -209,7 +209,7 @@ const CRITICAL_HUD_AND_MODAL_KEYS: readonly string[] = [
 ]
 
 export async function preloadAllInterfaceSprites(mgr: GuiManager | null | undefined): Promise<void> {
-  if (!mgr || typeof Image === 'undefined') return
+  if (!mgr || typeof mgr.getSprite !== 'function' || typeof Image === 'undefined') return
   if (typeof globalThis !== 'undefined') {
     ;(globalThis as Record<string, unknown>).__oaGetUiSpriteCacheStats = getUiSpriteCacheStats
   }
@@ -224,17 +224,26 @@ export async function preloadAllInterfaceSprites(mgr: GuiManager | null | undefi
       criticalUrls.push(url)
     }
   }
-  for (const fixedUrl of [
-    'asset://gui/sprites/saveloadbackground.png',
-    'asset://gui/sprites/saveshotcover.png',
-    'asset://gui/sprites/optionsmenuback.png',
-    'asset://gui/sprites/follwercomandmenu.png',
-    'asset://gui/sprites/worldmap.png',
-    'asset://gui/sprites/worldmapwhole.png',
+  const desktopAssets = (globalThis as {
+    openArcanumDesktop?: { assets?: { exists?: (relPath: string) => Promise<boolean> } }
+  }).openArcanumDesktop?.assets
+  for (const key of [
+    'saveloadbackground',
+    'saveshotcover',
+    'optionsmenuback',
+    'follwercomandmenu',
+    'worldmap',
+    'worldmapwhole',
   ]) {
-    if (!seen.has(fixedUrl)) {
-      seen.add(fixedUrl)
-      criticalUrls.push(fixedUrl)
+    const spriteUrl = mgr.getSprite(key)?.url
+    const resolvedUrl = spriteUrl ?? (
+      desktopAssets?.exists && await desktopAssets.exists(`gui/sprites/${key}.png`)
+        ? `asset://gui/sprites/${key}.png`
+        : null
+    )
+    if (resolvedUrl && !seen.has(resolvedUrl)) {
+      seen.add(resolvedUrl)
+      criticalUrls.push(resolvedUrl)
     }
   }
 

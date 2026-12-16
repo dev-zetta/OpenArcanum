@@ -3,6 +3,7 @@ import type {WebContents} from 'electron'
 
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
 const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { LOCAL_AUTHORITY_PROTOCOL_VERSION } = require('../dist-electron/local-server.cjs') as typeof import('./local-server.cjs')
 
 const TARGET = 'Bates Mansion Lev 2/Sector/1/1/Container/E505FDA5-0E4E-11D4-8F1D-00E02920220C.json'
 const LOCKED = 'Bates Mansion Lev 2/Sector/1/1/Container/E505FDAB-0E4E-11D4-8F1D-00E02920220C.json'
@@ -99,7 +100,7 @@ async function runContainerSmoke(contents, { testInput = false, timeout = 90000 
     const target = report.initial.authority.containers?.find(container => container.id === TARGET)
     check(target?.usable && !target.locked, 'The original empty dresser is missing recovered ownership or access metadata')
     const session = await evaluate('globalThis.AGate._engine.client.options.authoritySession')
-    observer = io(session.url, { auth: { version: 24, token: session.observerToken },
+    observer = io(session.url, { auth: { version: LOCAL_AUTHORITY_PROTOCOL_VERSION, token: session.observerToken },
       transports: ['websocket'], reconnection: false, autoConnect: false, forceNew: true, timeout: 5000 })
     observer.on('authority:snapshot', snapshot => {
       snapshots.push(snapshot)
@@ -110,7 +111,7 @@ async function runContainerSmoke(contents, { testInput = false, timeout = 90000 
       observer.once('connect_error', reject)
       observer.connect()
     })
-    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 24 })
+    const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: LOCAL_AUTHORITY_PROTOCOL_VERSION })
     check(joined?.ok && joined.role === 'observer', 'Container observer did not join')
     snapshots.push(joined.snapshot)
 

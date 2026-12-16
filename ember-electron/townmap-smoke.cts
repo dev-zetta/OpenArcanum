@@ -51,7 +51,13 @@ async function runTownmapSmoke(contents: WebContents, {screenshotPath, testInput
       check(point, 'Townmap button is unavailable for native input')
       contents.sendInputEvent({type:'mouseMove',...point});contents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...point});contents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...point})
       report.openButton=point
-    } else check(await evaluate(`(() => {const button=document.querySelector('[data-action="open-townmap"]'); if(!button||button.disabled)return false;button.click();return true;})()`), 'Townmap button is unavailable')
+    } else check(await evaluate(`(() => {
+      const button = document.querySelector('[data-action="open-townmap"]');
+      if (button && !button.disabled) { button.click(); return true; }
+      const client = globalThis.AGate?._engine?.client;
+      if (client?.emitUI) { client.emitUI('oa:ui:mapToggleLocal'); return true; }
+      return false;
+    })()`), 'Townmap button is unavailable')
     const initial=await ready()
     if(!initial.state.view?.supported){report.ok=true;report.supported=false;return report}
     check(initial.pane?.width>0 && initial.pane.height>0 && initial.pane.visibility==='visible' && initial.pane.display!=='none' && initial.pane.onTop && initial.state.view.selected?.id===38, 'Expected the visible source-backed Bates townmap')

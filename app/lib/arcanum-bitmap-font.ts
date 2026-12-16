@@ -218,7 +218,7 @@ export function ensureBitmapFontStrip(mgr: GuiManager | null | undefined, fontKe
 }
 
 export function preloadStandardBitmapFonts(mgr: GuiManager | null | undefined): void {
-  if (!mgr) return
+  if (!mgr || typeof mgr.getSprite !== 'function') return
   const pairs: ReadonlyArray<readonly [string, string]> = [
     ['rollerfont', '#ffffff'],
     ['morph15font', '#ffffff'],

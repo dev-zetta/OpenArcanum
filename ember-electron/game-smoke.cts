@@ -2,6 +2,7 @@ import type {WebContents} from 'electron'
 'use strict'
 
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
+const { LOCAL_AUTHORITY_PROTOCOL_VERSION } = require('../dist-electron/local-server.cjs') as typeof import('./local-server.cjs')
 
 async function readState(contents) {
   return contents.executeJavaScript(`(() => {
@@ -54,7 +55,7 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
     return { ...state, error: 'The local map, textures and controlled actor are not ready.' }
   }
   const authority = state.game.authority
-  if (authority?.mode !== 'local-server' || authority.protocolVersion !== 24 || !authority.connected ||
+  if (authority?.mode !== 'local-server' || authority.protocolVersion !== LOCAL_AUTHORITY_PROTOCOL_VERSION || !authority.connected ||
       !Number.isInteger(authority.serverPid) || authority.serverPid <= 0 ||
       !Number.isInteger(authority.revision) || !Number.isFinite(authority.serverTime) ||
       authority.actor?.id !== state.game.player.id ||
@@ -129,21 +130,21 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
     const context = await contents.executeJavaScript(`(() => {
       const client = globalThis.AGate._engine.client;
       const session = client.options.authoritySession;
-      if (!session?.observerToken || session.protocolVersion !== 24) {
+      if (!session?.observerToken || session.protocolVersion !== ${LOCAL_AUTHORITY_PROTOCOL_VERSION}) {
         throw new Error('The local session did not provide observer access.');
       }
       return { url: session.url, observerToken: session.observerToken, mapId: client.map.id, playerId: client.player.id };
     })()`)
     const socketModule = require('socket.io-client')
     const observer = socketModule.io(context.url, {
-      auth: { version: 24, token: context.observerToken },
+      auth: { version: LOCAL_AUTHORITY_PROTOCOL_VERSION, token: context.observerToken },
       transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 5000
     })
     const snapshots: Array<Record<string, any>> = []
     observer.on('authority:snapshot', (snapshot: Record<string, any>) => snapshots.push(snapshot))
     const completedActor = (snapshot: Record<string, any>) => snapshot?.actors?.find((actor: { id: string }) => actor.id === context.playerId)
     const observeCompletion = (commandId: string, revision: number) => {
-      const matches = (snapshot: Record<string, any>) => snapshot.version === 24 && snapshot.mapId === context.mapId &&
+      const matches = (snapshot: Record<string, any>) => snapshot.version === LOCAL_AUTHORITY_PROTOCOL_VERSION && snapshot.mapId === context.mapId &&
         snapshot.revision === revision && completedActor(snapshot)?.lastCommand?.id === commandId &&
         completedActor(snapshot)?.lastCommand?.status === 'completed'
       const existing = snapshots.find(matches)
@@ -163,8 +164,8 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
         observer.once('connect_error', failed)
         observer.connect()
       })
-      const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: 24 })
-      if (!joined.ok || joined.version !== 24 || joined.role !== 'observer' ||
+      const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: LOCAL_AUTHORITY_PROTOCOL_VERSION })
+      if (!joined.ok || joined.version !== LOCAL_AUTHORITY_PROTOCOL_VERSION || joined.role !== 'observer' ||
           joined.mapId !== context.mapId || joined.actorId !== context.playerId ||
           JSON.stringify(completedActor(joined.snapshot)?.location) !== '[92,99]') {
         throw new Error('The second socket did not join the same authoritative world as an observer.')
@@ -221,7 +222,7 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
       movement.after.authority.actor.lastCommand.status !== 'completed' || movement.after.authority.actor.movement !== null ||
       JSON.stringify(movement.after.authority.actor.location) !== '[94,99]' ||
       !movement.after.authority.actor.location.every(Number.isInteger) ||
-      movement.observer.role !== 'observer' || movement.observer.protocolVersion !== 24 ||
+      movement.observer.role !== 'observer' || movement.observer.protocolVersion !== LOCAL_AUTHORITY_PROTOCOL_VERSION ||
       movement.observer.completedRevision !== movement.after.authority.revision ||
       movement.observer.serverTime !== movement.after.authority.serverTime || !movement.observer.progressSnapshots ||
       JSON.stringify(movement.observer.actor) !== JSON.stringify(movement.after.authority.actor) ||

@@ -580,6 +580,8 @@ export class AuthoritativeGuiBridge {
   private portholeCtx: CanvasRenderingContext2D | null = null
 
   attach(): void {
+    const mgr = this.client?.guiManager as { findWidget?: unknown; getSprite?: unknown } | null | undefined
+    if (!mgr || typeof mgr.findWidget !== 'function' || typeof mgr.getSprite !== 'function') return
     preloadStandardBitmapFonts(this.client.guiManager)
     void preloadAllInterfaceSprites(this.client.guiManager).then(() => {
       if (!this.disposed) {

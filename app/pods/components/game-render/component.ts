@@ -1220,8 +1220,11 @@ class GameRender extends Component {
       const manager = this.getManager()
       manager.setRootWidget(this)
       if (!ownedModule) manager.setMouseSprite('cursor')
-      this.setProperties({ widgets, running: true, authoredGuiActive: authoredGui })
-      if (authoredGui) {
+      const canRunAuthoredGui = authoredGui &&
+        typeof (manager as { findWidget?: unknown } | null | undefined)?.findWidget === 'function' &&
+        typeof (manager as { getSprite?: unknown } | null | undefined)?.getSprite === 'function'
+      this.setProperties({ widgets, running: true, authoredGuiActive: canRunAuthoredGui })
+      if (canRunAuthoredGui) {
         this.guiBridge?.dispose()
         this.guiBridge = new AuthoritativeGuiBridge(this.client, {
           sendBetaCommand: (type, payload) => this.sendBetaCommand(type, payload),

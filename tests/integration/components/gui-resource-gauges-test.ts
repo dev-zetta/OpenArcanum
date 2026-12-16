@@ -35,7 +35,7 @@ module('Integration | canonical self resource gauges', function(hooks) {
       attachToElement() {}, detachFromElement() {},
       getFrame: () => ({left: 0, top: 0, width: 20, height: 100}),
       getLastFrame: () => ({left: 0, top: 0, width: 20, height: 100}),
-      getFrameCount: () => 1, hasFrame: index => index === 0
+      getFrameCount: () => 2, hasFrame: index => index === 0 || index === 1
     }
     const replacementArt: GuiSprite = {...art, getLastFrame: () => ({left: 20, top: 0, width: 20, height: 100})}
     const client = {
