@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { GuiManager } from '../types/widgets'
 
-const MAX_PINNED_SPRITES = 900
-const MAX_ICON_LRU = 320
+const MAX_PINNED_SPRITES = 200
+const MAX_ICON_LRU = 128
 const MAX_CONCURRENT_DECODES = 12
-const IDLE_BATCH_SIZE = 16
 
 const pinnedImages = new Map<string, HTMLImageElement>()
 const iconLruImages = new Map<string, HTMLImageElement>()
@@ -249,50 +248,12 @@ export async function preloadAllInterfaceSprites(mgr: GuiManager | null | undefi
 
   await Promise.all(criticalUrls.map(url => preloadImageUrl(url, true)))
 
-  // Tier 2: Idle micro-batched warmup for all remaining gui/sprites/* in the catalog
-  const allKeys = mgr.listSprites?.() ?? []
-  const remainingUrls: string[] = []
-  for (const key of allKeys) {
-    const url = mgr.getSprite(key)?.url
-    if (url && !seen.has(url)) {
-      seen.add(url)
-      remainingUrls.push(url)
-    }
-  }
-
+  // Cancel any prior idle warmup; avoid bulk-decoding hundreds of unused sprites
+  // that can saturate Chromium/Skia's GPU ImageDecodeCache on WebGPU/Vulkan.
   if (idleWarmupCancel) {
     idleWarmupCancel()
     idleWarmupCancel = null
   }
-  if (remainingUrls.length === 0) return
-
-  let cancelled = false
-  let cursor = 0
-  idleWarmupCancel = () => {
-    cancelled = true
-  }
-
-  const scheduleNextChunk = (): void => {
-    if (cancelled || cursor >= remainingUrls.length) return
-    const runChunk = () => {
-      if (cancelled || cursor >= remainingUrls.length) return
-      const slice = remainingUrls.slice(cursor, cursor + IDLE_BATCH_SIZE)
-      cursor += slice.length
-      void Promise.all(slice.map(u => preloadImageUrl(u, true))).then(() => {
-        if (!cancelled && cursor < remainingUrls.length) {
-          scheduleNextChunk()
-        }
-      })
-    }
-    const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback
-    if (typeof ric === 'function') {
-      ric(runChunk, { timeout: 120 })
-    } else {
-      setTimeout(runChunk, 16)
-    }
-  }
-
-  scheduleNextChunk()
 }
 
 export function preloadDynamicIconUrls(urls: Iterable<string | null | undefined>): void {

@@ -25,7 +25,6 @@ async function waitForSelector(contents: WebContents, selector: string, timeoutM
 async function saveShot(contents: WebContents, outDir: string | null, filename: string): Promise<string | null> {
   if (!outDir) return null
   await new Promise(resolve => setTimeout(resolve, 420))
-  await contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
   const file = path.join(outDir, filename)
   fs.mkdirSync(outDir, { recursive: true })
   const png = (await contents.capturePage()).toPNG()

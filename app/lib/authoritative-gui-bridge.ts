@@ -511,8 +511,8 @@ export class AuthoritativeGuiBridge {
   private selectedInventoryItemId: string | null = null
   private selectedDestinationId: string | null = null
   private mapZoomMode: 'zoomed' | 'whole' = 'whole'
-  private mapPanX = -750
-  private mapPanY = -1100
+  private mapPanX = -297
+  private mapPanY = -1110
   private isDraggingMap = false
   private mapDragStart: [number, number] = [0, 0]
 
@@ -2317,12 +2317,20 @@ export class AuthoritativeGuiBridge {
     const dollHost = ensureOverlayHost(charWin, 'paperdoll-status', { left: 145, top: 30, width: 192, height: 48 })
     if (dollHost) {
       const carry = this.latestInventory?.carrying
-      const estimatedItemsWeight = items.reduce((sum, item) => {
-        const rawWeight = Number((item as { weight?: number }).weight)
-        const perUnit = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : (/gold|coin/i.test(item.label) ? 0 : 10)
-        return sum + perUnit * Math.max(1, item.quantity ?? 1)
-      }, 0)
-      const weight = carry && carry.supported && (carry.weight > 0 || items.length === 0)
+      const snapItems = snap?.actor.inventory ?? []
+      const estimatedItemsWeight = items.length > 0
+        ? items.reduce((sum, item) => {
+            const rawWeight = Number((item as { weight?: number }).weight)
+            const perUnit = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : (/gold|coin/i.test(item.label) ? 0 : 10)
+            return sum + perUnit * Math.max(1, item.quantity ?? 1)
+          }, 0)
+        : snapItems.reduce((sum, item) => {
+            const rawWeight = Number((item as { weight?: number }).weight)
+            const perUnit = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : (item.category === 'gold' || /gold|coin/i.test(item.name) ? 0 : 10)
+            return sum + perUnit * Math.max(1, item.quantity ?? 1)
+          }, 0)
+      const totalItemCount = items.length > 0 ? items.length : snapItems.length
+      const weight = carry && carry.supported && (carry.weight > 0 || totalItemCount === 0)
         ? Math.round(carry.weight)
         : Math.round(estimatedItemsWeight)
       const capacity = carry && carry.supported && carry.capacity > 0 ? Math.round(carry.capacity) : st * 500
