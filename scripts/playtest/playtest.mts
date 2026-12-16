@@ -1,0 +1,364 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { execFile, spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs, promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
+
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
+export const REPO_ROOT = path.resolve(SCRIPT_DIR, '../..')
+const WITH_LOCAL_TMP = path.join(REPO_ROOT, 'scripts/with-local-tmp.mts')
+const RETAIL_LAUNCH = path.join(REPO_ROOT, 'scripts/retail-oamod-launch.cts')
+const INSTALL_PERFETTO = path.join(REPO_ROOT, 'scripts/playtest/install-perfetto.py')
+const TRACE_PROCESSOR = path.join(REPO_ROOT, 'local-data/tools/perfetto/trace_processor_shell')
+export const DEFAULT_SESSION_FILE = path.join(REPO_ROOT, 'local-tmp/playtest/session.json')
+
+export interface PlaytestSessionInfo {
+  readonly pid: number
+  readonly host: string
+  readonly port: number
+  readonly token: string
+  readonly startedAt: string
+  readonly dataPath: string
+  readonly uiRoot: string
+}
+
+export const PERFETTO_SQL_PRESETS: Readonly<Record<string, string>> = {
+  top_slices: `
+    SELECT
+      name,
+      category,
+      COUNT(*) AS calls,
+      ROUND(SUM(dur) / 1e6, 2) AS total_ms,
+      ROUND(AVG(dur) / 1e6, 3) AS avg_ms,
+      ROUND(MAX(dur) / 1e6, 2) AS max_ms
+    FROM slice
+    WHERE dur > 0
+    GROUP BY name, category
+    ORDER BY SUM(dur) DESC
+    LIMIT 25;
+  `,
+  long_slices: `
+    SELECT
+      name,
+      category,
+      ROUND(ts / 1e6, 2) AS ts_ms,
+      ROUND(dur / 1e6, 2) AS dur_ms
+    FROM slice
+    WHERE dur >= 8000000
+    ORDER BY dur DESC
+    LIMIT 30;
+  `,
+  webgpu_gpu: `
+    SELECT
+      name,
+      category,
+      COUNT(*) AS calls,
+      ROUND(SUM(dur) / 1e6, 2) AS total_ms,
+      ROUND(MAX(dur) / 1e6, 2) AS max_ms
+    FROM slice
+    WHERE category LIKE '%gpu%' OR category LIKE '%viz%' OR name LIKE '%GPU%' OR name LIKE '%WebGPU%' OR name LIKE '%Dawn%' OR name LIKE '%Vulkan%'
+    GROUP BY name, category
+    ORDER BY SUM(dur) DESC
+    LIMIT 25;
+  `,
+  v8_js: `
+    SELECT
+      name,
+      category,
+      COUNT(*) AS calls,
+      ROUND(SUM(dur) / 1e6, 2) AS total_ms,
+      ROUND(MAX(dur) / 1e6, 2) AS max_ms
+    FROM slice
+    WHERE category LIKE '%v8%' OR name LIKE '%V8%' OR name LIKE '%GC%' OR name LIKE '%FunctionCall%'
+    GROUP BY name, category
+    ORDER BY SUM(dur) DESC
+    LIMIT 25;
+  `,
+  process_threads: `
+    SELECT
+      process.name AS process_name,
+      thread.name AS thread_name,
+      COUNT(slice.id) AS slice_count,
+      ROUND(SUM(slice.dur) / 1e6, 2) AS total_dur_ms
+    FROM slice
+    JOIN thread_track ON slice.track_id = thread_track.id
+    JOIN thread USING (utid)
+    LEFT JOIN process USING (upid)
+    GROUP BY process.name, thread.name
+    ORDER BY SUM(slice.dur) DESC
+    LIMIT 25;
+  `,
+}
+
+export function readSessionFile(sessionFile = DEFAULT_SESSION_FILE): PlaytestSessionInfo | null {
+  try {
+    if (!fs.existsSync(sessionFile)) return null
+    const parsed = JSON.parse(fs.readFileSync(sessionFile, 'utf8')) as PlaytestSessionInfo
+    if (!parsed || typeof parsed.port !== 'number' || typeof parsed.token !== 'string') return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+export async function callPlaytestApi(
+  method: 'GET' | 'POST',
+  endpoint: string,
+  body?: Record<string, unknown>,
+  sessionFile = DEFAULT_SESSION_FILE,
+): Promise<unknown> {
+  const session = readSessionFile(sessionFile)
+  if (!session) {
+    throw new Error(`No active playtest session at ${sessionFile}. Run 'launch' first.`)
+  }
+  const res = await fetch(`http://${session.host}:${session.port}${endpoint}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${session.token}`,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  const text = await res.text()
+  let parsed: unknown = text
+  try {
+    parsed = JSON.parse(text)
+  } catch {}
+  if (!res.ok) {
+    throw new Error(`Playtest API ${method} ${endpoint} failed (${res.status}): ${typeof parsed === 'string' ? parsed : JSON.stringify(parsed)}`)
+  }
+  return parsed
+}
+
+export async function launchPlaytestSession(options: {
+  readonly show?: boolean
+  readonly sessionFile?: string
+  readonly timeoutMs?: number
+} = {}): Promise<unknown> {
+  const sessionFile = options.sessionFile ?? DEFAULT_SESSION_FILE
+  const existing = readSessionFile(sessionFile)
+  if (existing) {
+    try {
+      const live = await callPlaytestApi('GET', '/status', undefined, sessionFile)
+      return { reusedExistingSession: true, session: { pid: existing.pid, port: existing.port, startedAt: existing.startedAt }, status: live }
+    } catch {
+      try { fs.unlinkSync(sessionFile) } catch {}
+    }
+  }
+
+  fs.mkdirSync(path.dirname(sessionFile), { recursive: true, mode: 0o700 })
+  const logFile = path.join(path.dirname(sessionFile), 'electron-playtest.log')
+  const logFd = fs.openSync(logFile, 'w', 0o600)
+  const args = [WITH_LOCAL_TMP, process.execPath, RETAIL_LAUNCH, `--playtest-session=${sessionFile}`]
+  if (options.show) args.push('--show')
+
+  const child = spawn(process.execPath, args, {
+    cwd: REPO_ROOT,
+    detached: true,
+    stdio: ['ignore', logFd, logFd],
+  })
+  child.unref()
+  fs.closeSync(logFd)
+
+  const deadline = Date.now() + (options.timeoutMs ?? 25000)
+  while (Date.now() < deadline) {
+    const info = readSessionFile(sessionFile)
+    if (info) {
+      try {
+        const status = await callPlaytestApi('GET', '/status', undefined, sessionFile)
+        return { launched: true, pid: info.pid, port: info.port, logFile, status }
+      } catch {}
+    }
+    await new Promise(resolve => setTimeout(resolve, 180))
+  }
+  const tail = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').slice(-1500) : ''
+  throw new Error(`Timed out waiting for playtest session at ${sessionFile}. Log tail:\n${tail}`)
+}
+
+export async function stopPlaytestSession(sessionFile = DEFAULT_SESSION_FILE): Promise<unknown> {
+  const existing = readSessionFile(sessionFile)
+  if (!existing) return { ok: true, alreadyStopped: true }
+  try {
+    await callPlaytestApi('POST', '/stop', {}, sessionFile)
+  } catch {}
+  const deadline = Date.now() + 5000
+  while (Date.now() < deadline) {
+    if (!readSessionFile(sessionFile)) break
+    await new Promise(resolve => setTimeout(resolve, 120))
+  }
+  try {
+    if (fs.existsSync(sessionFile)) fs.unlinkSync(sessionFile)
+  } catch {}
+  return { ok: true, stoppedPid: existing.pid }
+}
+
+export async function ensurePerfettoInstalled(): Promise<string> {
+  if (fs.existsSync(TRACE_PROCESSOR)) return TRACE_PROCESSOR
+  await execFileAsync('python3', [INSTALL_PERFETTO], { cwd: REPO_ROOT, timeout: 120000 })
+  if (!fs.existsSync(TRACE_PROCESSOR)) {
+    throw new Error(`Perfetto trace_processor_shell missing at ${TRACE_PROCESSOR}`)
+  }
+  return TRACE_PROCESSOR
+}
+
+export async function runPerfettoQuery(options: {
+  readonly tracePath: string
+  readonly sql?: string
+  readonly preset?: string
+}): Promise<unknown> {
+  const binary = await ensurePerfettoInstalled()
+  const resolvedTrace = path.resolve(REPO_ROOT, options.tracePath)
+  if (!fs.existsSync(resolvedTrace)) {
+    throw new Error(`Trace file not found: ${resolvedTrace}`)
+  }
+  const query = options.sql?.trim()
+    ? options.sql.trim()
+    : (options.preset && PERFETTO_SQL_PRESETS[options.preset] ? PERFETTO_SQL_PRESETS[options.preset]! : PERFETTO_SQL_PRESETS.top_slices!)
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'perfetto-sql-'))
+  const sqlFile = path.join(tmpDir, 'query.sql')
+  try {
+    fs.writeFileSync(sqlFile, query.endsWith(';') ? `${query}\n` : `${query};\n`, 'utf8')
+    const { stdout, stderr } = await execFileAsync(
+      binary,
+      ['--query-file', sqlFile, resolvedTrace],
+      { cwd: REPO_ROOT, timeout: 60000, maxBuffer: 16 * 1024 * 1024 },
+    )
+    return {
+      ok: true,
+      tracePath: resolvedTrace,
+      preset: options.preset ?? (options.sql ? null : 'top_slices'),
+      sql: query.trim(),
+      output: stdout.trim(),
+      stderr: stderr.trim() || null,
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+}
+
+async function cliMain(): Promise<void> {
+  const subcommand = process.argv[2] ?? 'help'
+  const { values } = parseArgs({
+    args: process.argv.slice(3),
+    options: {
+      show: { type: 'boolean', default: false },
+      mode: { type: 'string', default: 'pregen' },
+      'pregen-index': { type: 'string', default: '0' },
+      x: { type: 'string' },
+      y: { type: 'string' },
+      target: { type: 'string' },
+      index: { type: 'string' },
+      text: { type: 'string' },
+      close: { type: 'boolean', default: false },
+      action: { type: 'string', default: 'take-all' },
+      item: { type: 'string' },
+      window: { type: 'string' },
+      key: { type: 'string' },
+      click: { type: 'string' },
+      xy: { type: 'string' },
+      'out-dir': { type: 'string' },
+      name: { type: 'string' },
+      trace: { type: 'string' },
+      sql: { type: 'string' },
+      preset: { type: 'string' },
+    },
+    strict: false,
+  })
+
+  let result: unknown
+  switch (subcommand) {
+    case 'launch':
+      result = await launchPlaytestSession({ show: Boolean(values.show) })
+      break
+    case 'status':
+      result = {
+        perfettoInstalled: fs.existsSync(TRACE_PROCESSOR),
+        perfettoPresets: Object.keys(PERFETTO_SQL_PRESETS),
+        sessionActive: Boolean(readSessionFile()),
+        ...(readSessionFile() ? { live: await callPlaytestApi('GET', '/status') } : {}),
+      }
+      break
+    case 'start-game':
+      result = await callPlaytestApi('POST', '/start-game', {
+        mode: values.mode,
+        pregenIndex: Number(values['pregen-index'] ?? '0'),
+      })
+      break
+    case 'walk':
+      result = await callPlaytestApi('POST', '/walk', {
+        x: Number(values.x),
+        y: Number(values.y),
+      })
+      break
+    case 'interact':
+      result = await callPlaytestApi('POST', '/interact', { targetId: String(values.target ?? '') })
+      break
+    case 'dialogue':
+      result = await callPlaytestApi('POST', '/dialogue', {
+        ...(values.index !== undefined ? { optionIndex: Number(values.index) } : {}),
+        ...(values.text !== undefined ? { optionText: String(values.text) } : {}),
+        ...(values.close ? { close: true } : {}),
+      })
+      break
+    case 'loot':
+      result = await callPlaytestApi('POST', '/loot', {
+        action: String(values.action ?? 'take-all'),
+        ...(values.item ? { itemId: String(values.item) } : {}),
+      })
+      break
+    case 'ui': {
+      const xyParts = typeof values.xy === 'string' ? values.xy.split(',').map(Number) : null
+      result = await callPlaytestApi('POST', '/ui', {
+        ...(typeof values.window === 'string' ? { window: values.window } : {}),
+        ...(typeof values.key === 'string' ? { key: values.key } : {}),
+        ...(typeof values.click === 'string' ? { clickSelector: values.click } : {}),
+        ...(xyParts && xyParts.length === 2 ? { clickXY: xyParts } : {}),
+      })
+      break
+    }
+    case 'screenshot':
+      result = await callPlaytestApi('POST', '/screenshot', {
+        ...(typeof values['out-dir'] === 'string' ? { outDir: values['out-dir'] } : {}),
+        ...(typeof values.name === 'string' ? { filename: values.name } : {}),
+      })
+      break
+    case 'perfetto-start':
+      result = await callPlaytestApi('POST', '/perfetto/start', {})
+      break
+    case 'perfetto-stop':
+      result = await callPlaytestApi('POST', '/perfetto/stop', {
+        ...(typeof values['out-dir'] === 'string' ? { outDir: values['out-dir'] } : {}),
+        ...(typeof values.name === 'string' ? { name: values.name } : {}),
+      })
+      break
+    case 'perfetto-query':
+      result = await runPerfettoQuery({
+        tracePath: String(values.trace ?? ''),
+        ...(typeof values.sql === 'string' ? { sql: values.sql } : {}),
+        ...(typeof values.preset === 'string' ? { preset: values.preset } : {}),
+      })
+      break
+    case 'stop':
+      result = await stopPlaytestSession()
+      break
+    default:
+      console.info(
+        'Usage: node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts <launch|status|start-game|walk|interact|dialogue|loot|ui|screenshot|perfetto-start|perfetto-stop|perfetto-query|stop> [options]',
+      )
+      return
+  }
+  console.info(JSON.stringify(result, null, 2))
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  cliMain().catch(error => {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exitCode = 1
+  })
+}

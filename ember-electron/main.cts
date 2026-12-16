@@ -13,6 +13,7 @@ import { LocalServerHost, validateInitialScriptFlags, validateSourceNpcAgendaPol
 import { LocalSessionController } from './local-session.cjs'
 import {prepareSchematicSmokeFixture,prepareSoggSmokeFixture,allowSchematicSmokeMediaRequest,type SchematicSmokeFixture,type SoggSmokeFixture} from './source-schematics-options.cjs'
 import { errorMessage, errorStack, type ProjectConfig } from './desktop-contracts.cjs'
+import { startPlaytestHarness, type PlaytestHarnessHandle } from './playtest-harness.cjs'
 
 interface ErrorEntry { kind: string; message: string; stack?: string }
 interface FailedRequest { url: string; status?: number; message: string }
@@ -129,6 +130,8 @@ const defaultTimeout = gameSmoke ? (sourceSchematicsSmoke ? 240000 : sourceNativ
 const configuredTimeout = Number(option('--game-smoke-timeout') || option('--ui-test-timeout') || option('--smoke-timeout') || defaultTimeout)
 const smokeTimeout = Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : defaultTimeout
 const smokeReport = option('--game-smoke-report') || option('--ui-test-report') || option('--smoke-report')
+const playtestSession = option('--playtest-session')
+let playtestHarness: PlaytestHarnessHandle | null = null
 const errors: ErrorEntry[] = []
 const messages: ConsoleMessage[] = []
 const failedRequests: FailedRequest[] = []
@@ -412,7 +415,7 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
       headers
     }))
   } catch (error) {
-    if (automated) failedRequests.push({ url: request.url, message: errorMessage(error) })
+    if (automated || playtestSession) failedRequests.push({ url: request.url, message: errorMessage(error) })
     return recorded(new Response('Invalid local resource request', { status: 403 }))
   }
 }
@@ -421,7 +424,7 @@ function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 900,
-    show: !automated || process.argv.includes('--show') || Boolean(option('--game-screenshot')),
+    show: (!automated && !playtestSession) || process.argv.includes('--show') || Boolean(option('--game-screenshot')),
     title: 'OpenArcanum',
     backgroundColor: '#191611',
     autoHideMenuBar: true,
@@ -433,7 +436,7 @@ function createWindow(): void {
       webSecurity: true,
       webviewTag: false,
       nodeIntegrationInWorker: false,
-      backgroundThrottling: !automated,
+      backgroundThrottling: !automated && !playtestSession,
       additionalArguments: uiTest ? ['--ui-test'] : gameSmoke ? ['--smoke-game'] : smoke ? ['--smoke'] : []
     }
   })
@@ -448,8 +451,8 @@ function createWindow(): void {
     const record = {
       level: details.level, message: details.message, line: details.lineNumber, source: details.sourceId
     }
-    if (automated && messages.length < 200) messages.push(record)
-    if (automated && record.level === 'error') recordError('renderer-console', record.message)
+    if ((automated || playtestSession) && messages.length < 200) messages.push(record)
+    if ((automated || playtestSession) && record.level === 'error') recordError('renderer-console', record.message)
   })
   contents.on('did-fail-load', (event, code, description, url, isMainFrame) => {
     if (isMainFrame && code !== -3) {
@@ -718,6 +721,22 @@ app.whenReady().then(async () => {
     } else callback({})
   })
   createWindow()
+  if (playtestSession) {
+    playtestHarness = await startPlaytestHarness({
+      sessionFile: playtestSession,
+      projectRoot,
+      dataPath: config.dataPath,
+      uiRoot,
+      getWindow: () => mainWindow,
+      getDiagnostics: () => ({
+        errors: [...errors],
+        failedRequests: [...failedRequests],
+        recentConsole: messages.slice(-25).map(m => ({ level: m.level, message: m.message })),
+        localServerState: localServer.getState(),
+      }),
+      requestQuit: () => app.quit(),
+    })
+  }
 }).catch(error => {
   recordError('startup', error)
   if (automated) finishSmoke(null, 'Electron startup failed')
@@ -732,7 +751,7 @@ app.on('before-quit', event => {
   event.preventDefault()
   if (quitting) return
   quitting = true
-  localSessions.invalidate({ closed: true }).then(() => {
+  Promise.resolve(playtestHarness?.stop()).catch(() => {}).then(() => localSessions.invalidate({ closed: true })).then(() => {
     clientScriptHost.dispose()
     assetHost.dispose()
     quitReady = true

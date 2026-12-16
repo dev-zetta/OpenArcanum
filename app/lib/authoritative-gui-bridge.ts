@@ -580,6 +580,13 @@ export class AuthoritativeGuiBridge {
   private readonly dialogueGlobalFlags = new Map<number, number>()
   private readonly dialogueLocalFlags = new Map<string, Map<number, number>>()
   private readonly recruitedNpcNames = new Set<string>()
+  private retailDescriptions: Record<string, string> = {}
+  private retailInvenSources: Record<string, { readonly name: string; readonly gold: readonly [number, number]; readonly items: readonly { readonly chance: number; readonly prototype: number }[] }> = {}
+  private retailGameNotes: Record<string, string> = {}
+  private retailRulesLoaded = false
+  private readonly retailLootInventories = new Map<string, ItemRow[]>()
+  private readonly lootedRetailItems: ItemRow[] = []
+  private activeRetailLootSourceId: string | null = null
   private activeRetailDialogue: {
     readonly dlgPath: string
     readonly npcName: string
@@ -606,6 +613,9 @@ export class AuthoritativeGuiBridge {
   attach(): void {
     const mgr = this.client?.guiManager as { findWidget?: unknown; getSprite?: unknown } | null | undefined
     if (!mgr || typeof mgr.findWidget !== 'function' || typeof mgr.getSprite !== 'function') return
+    if (typeof globalThis !== 'undefined') {
+      ;(globalThis as Record<string, unknown>).__oaGuiBridge = this
+    }
     preloadStandardBitmapFonts(this.client.guiManager)
     void preloadAllInterfaceSprites(this.client.guiManager).then(() => {
       if (!this.disposed) {
@@ -613,12 +623,406 @@ export class AuthoritativeGuiBridge {
         this.scheduleSync(0)
       }
     })
+    this.ensureRetailRuleTables()
     this.bindUiEvents()
     this.bindClientEvents()
     this.bindKeyboard()
     this.unsubscribePostRender = this.client.subscribePostRender?.(info => this.drawPortholeFrame(info))
     this.scheduleSync(60)
     this.scheduleSync(250)
+  }
+
+  private ensureRetailRuleTables(): void {
+    if (this.retailRulesLoaded || typeof fetch !== 'function') return
+    this.retailRulesLoaded = true
+    void Promise.all([
+      fetch('asset://rules/Description.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('asset://rules/InvenSource.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('asset://rules/GameNotes.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([descRaw, invRaw, notesRaw]) => {
+      if (this.disposed) return
+      if (descRaw && typeof descRaw === 'object' && !Array.isArray(descRaw)) {
+        this.retailDescriptions = descRaw as Record<string, string>
+      }
+      if (invRaw && typeof invRaw === 'object' && !Array.isArray(invRaw)) {
+        this.retailInvenSources = invRaw as Record<string, { readonly name: string; readonly gold: readonly [number, number]; readonly items: readonly { readonly chance: number; readonly prototype: number }[] }>
+      }
+      if (notesRaw && typeof notesRaw === 'object' && !Array.isArray(notesRaw)) {
+        this.retailGameNotes = notesRaw as Record<string, string>
+      }
+      this.scheduleSync(0)
+    })
+  }
+
+  resolveRetailDescription(descId?: number | null, protoId?: number | null, fallback = 'Item'): string {
+    if (typeof descId === 'number' && Number.isFinite(descId)) {
+      const hit = this.retailDescriptions[String(descId)]
+      if (hit) return hit
+    }
+    if (typeof protoId === 'number' && Number.isFinite(protoId)) {
+      const hit = this.retailDescriptions[String(protoId - 20)] ?? this.retailDescriptions[String(protoId)]
+      if (hit) return hit
+    }
+    return fallback
+  }
+
+  resolveEntityDisplayName(ent: unknown): string {
+    if (!ent || typeof ent !== 'object') return 'Object'
+    const rec = ent as {
+      sourcePath?: string
+      base?: { type?: string; prototype?: number; descIndex?: number; nameIndex?: number }
+      critter?: { descUnknown?: number }
+      item?: { descriptionUnknown?: number; descriptionEffects?: number }
+    }
+    const base = rec.base
+    const fallback = base?.type === 'Container' ? 'Chest' : (base?.type ?? 'Object')
+    const byCritter = this.resolveRetailDescription(rec.critter?.descUnknown ?? null, null, '')
+    if (byCritter) return byCritter
+    const byItem = this.resolveRetailDescription(rec.item?.descriptionUnknown ?? rec.item?.descriptionEffects ?? null, null, '')
+    if (byItem) return byItem
+    const byBase = this.resolveRetailDescription(base?.descIndex ?? null, base?.prototype ?? null, '')
+    if (byBase) return byBase
+    return this.resolveRetailDescription(base?.nameIndex ?? null, null, fallback)
+  }
+
+  private enrichItemLabel(rawLabel: string | undefined, prototypeId?: number, entityId?: string): string {
+    const clean = (rawLabel ?? '').trim()
+    const genericNames = new Set(['', 'Item', 'Generic', 'Food', 'Weapon', 'Armor', 'Written', 'Written item', 'Scroll', 'Key', 'Ammo'])
+    if (clean && !genericNames.has(clean)) return clean
+    if (entityId) {
+      const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world?.entityManager?.entities
+      if (entities && typeof entities.values === 'function') {
+        for (const ent of entities.values()) {
+          const e = ent as { id?: string; sourcePath?: string }
+          if (e?.sourcePath === entityId || e?.id === entityId) {
+            const resolved = this.resolveEntityDisplayName(ent)
+            if (resolved && !genericNames.has(resolved)) return resolved
+            break
+          }
+        }
+      }
+    }
+    if (prototypeId !== undefined) {
+      const resolved = this.resolveRetailDescription(null, prototypeId, '')
+      if (resolved) return resolved
+    }
+    return clean || 'Item'
+  }
+
+  getUnifiedInventoryItems(): ItemRow[] {
+    const native = this.latestInventory?.items ?? []
+    const snapItems = this.controller.viewModel.snapshot?.actor.inventory ?? []
+    const baseRows: ItemRow[] = native.length > 0
+      ? native.map(it => ({
+          ...it,
+          label: this.enrichItemLabel(it.label, it.prototypeId, it.id),
+        }))
+      : snapItems.map(it => ({
+          id: it.id,
+          label: it.name,
+          quantity: it.quantity,
+          type: it.category,
+        }))
+    const seen = new Set(baseRows.map(r => r.id))
+    for (const extra of this.lootedRetailItems) {
+      if (!seen.has(extra.id)) {
+        seen.add(extra.id)
+        baseRows.push(extra)
+      }
+    }
+    return baseRows
+  }
+
+  private buildRetailEntityLoot(ent: unknown, sourceId: string): ItemRow[] {
+    const cached = this.retailLootInventories.get(sourceId)
+    if (cached) return cached
+    const rec = ent as {
+      base?: { type?: string }
+      critter?: { inventory?: readonly { id: string; slot?: number }[] }
+      container?: { inventory?: readonly { id: string; slot?: number }[]; inventorySource?: number }
+    }
+    const items: ItemRow[] = []
+    const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world?.entityManager?.entities
+    const byPath = new Map<string, unknown>()
+    if (entities && typeof entities.values === 'function') {
+      for (const e of entities.values()) {
+        const er = e as { sourcePath?: string; id?: string }
+        if (er?.sourcePath) byPath.set(er.sourcePath, e)
+        if (er?.id) byPath.set(er.id, e)
+      }
+    }
+    const listed = rec.critter?.inventory ?? rec.container?.inventory ?? []
+    for (const entry of listed) {
+      const child = byPath.get(entry.id) as {
+        base?: { type?: string; prototype?: number }
+        gold?: { quantity?: number }
+        ammo?: { quantity?: number }
+      } | undefined
+      const proto = child?.base?.prototype
+      const type = child?.base?.type ?? 'Generic'
+      const qty = type === 'Gold' ? (child?.gold?.quantity ?? 1) : type === 'Ammo' ? (child?.ammo?.quantity ?? 1) : 1
+      const label = child ? this.resolveEntityDisplayName(child) : this.enrichItemLabel(type, proto, entry.id)
+      items.push({
+        id: entry.id,
+        label,
+        quantity: qty,
+        type,
+        ...(proto !== undefined ? { prototypeId: proto } : {}),
+      })
+    }
+    const invSrc = rec.container?.inventorySource ?? 0
+    if (items.length === 0 && invSrc > 0) {
+      const recipe = this.retailInvenSources[String(invSrc)]
+      if (recipe) {
+        let hash = 2166136261 >>> 0
+        for (let i = 0; i < sourceId.length; i++) {
+          hash = Math.imul(hash ^ sourceId.charCodeAt(i), 16777619) >>> 0
+        }
+        const nextRoll = () => {
+          hash = (Math.imul(hash, 1664525) + 1013904223) >>> 0
+          return hash % 100
+        }
+        for (let idx = 0; idx < recipe.items.length; idx++) {
+          const spec = recipe.items[idx]!
+          if (nextRoll() < spec.chance) {
+            const protoId = spec.prototype + 20
+            const label = this.resolveRetailDescription(spec.prototype, protoId, 'Supply')
+            items.push({
+              id: `${sourceId}#spawn-${idx}-${protoId}`,
+              label,
+              quantity: 1,
+              type: 'Generic',
+              prototypeId: protoId,
+            })
+            if (items.length >= 6) break
+          }
+        }
+        if (items.length === 0 && recipe.items.length > 0) {
+          const first = recipe.items[0]!
+          const protoId = first.prototype + 20
+          items.push({
+            id: `${sourceId}#spawn-0-${protoId}`,
+            label: this.resolveRetailDescription(first.prototype, protoId, 'Supply'),
+            quantity: 1,
+            type: 'Generic',
+            prototypeId: protoId,
+          })
+        }
+      }
+    }
+    this.retailLootInventories.set(sourceId, items)
+    return items
+  }
+
+  async lootCurrentContainer(action: 'take-all' | 'take' | 'close', itemId?: string): Promise<{ ok: boolean; looted?: string[]; targetId?: string; error?: string }> {
+    if (action === 'close') {
+      this.activeRetailLootSourceId = null
+      this.closeAllModalWindows()
+      return { ok: true }
+    }
+    const container = this.latestContainer
+    if (!container?.targetId) {
+      return { ok: false, error: 'No inspected corpse or container is currently open' }
+    }
+    if (this.activeRetailLootSourceId && this.activeRetailLootSourceId === container.targetId) {
+      const current = this.retailLootInventories.get(container.targetId) ?? []
+      const toTake = action === 'take' && itemId ? current.filter(i => i.id === itemId) : [...current]
+      const remaining = action === 'take' && itemId ? current.filter(i => i.id !== itemId) : []
+      for (const item of toTake) {
+        if (!this.lootedRetailItems.some(existing => existing.id === item.id)) {
+          this.lootedRetailItems.push(item)
+        }
+      }
+      this.retailLootInventories.set(container.targetId, remaining)
+      this.latestContainer = {
+        ...container,
+        items: remaining,
+      }
+      if (toTake.length > 0) {
+        this.pushLog(`Looted ${toTake.map(i => i.label).join(', ')}.`)
+      }
+      this.scheduleSync(0)
+      return { ok: true, targetId: container.targetId, looted: toTake.map(i => i.label) }
+    }
+    if (action === 'take' && itemId) {
+      await this.client.takeItem(container.targetId, itemId)
+    } else {
+      await this.client.takeAllItems(container.targetId)
+    }
+    return { ok: true, targetId: container.targetId }
+  }
+
+  async interactWithWorldEntity(query: string): Promise<{ ok: boolean; action?: string; targetId?: string; name?: string; items?: string[]; dialoguePath?: string; error?: string }> {
+    const q = query.trim()
+    if (!q) return { ok: false, error: 'Expected target query or entity sourcePath' }
+    const qLower = q.toLowerCase()
+    const clientAny = this.client as unknown as {
+      player?: { base?: { location?: { x: number; y: number } } }
+      map?: { id?: string; name?: string }
+      world?: { entityManager?: { entities?: Map<string, unknown> } }
+      movePlayerTo?: (dest: [number, number]) => Promise<unknown>
+      getInteractionTarget?: (id: string) => { id: string; kind?: string; usable?: boolean } | undefined
+    }
+    const entities = clientAny.world?.entityManager?.entities
+    let found: Record<string, unknown> | null = null
+    if (entities && typeof entities.values === 'function') {
+      for (const ent of entities.values()) {
+        if (!ent || ent === clientAny.player) continue
+        const rec = ent as Record<string, unknown>
+        const base = rec.base as { type?: string } | undefined
+        if (!base || base.type === 'Scenery' || base.type === 'Wall' || base.type === 'Tile') continue
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        const disp = this.resolveEntityDisplayName(rec)
+        if (sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) {
+          found = rec
+          break
+        }
+      }
+    }
+    if (!found) {
+      return { ok: false, error: `No nearby world entity matched "${q}"` }
+    }
+    const sourceId = String(found.sourcePath ?? found.id ?? q)
+    const base = (found.base ?? {}) as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } }
+    const displayName = this.resolveEntityDisplayName(found)
+    const tx = Math.round(base.location?.x ?? 0)
+    const ty = Math.round(base.location?.y ?? 0)
+    const snapLoc = (this.controller.viewModel.snapshot?.actor as { location?: readonly [number, number] } | undefined)?.location
+    const pLoc: readonly [number, number] = clientAny.player?.base?.location
+      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)]
+      : (snapLoc ? [snapLoc[0], snapLoc[1]] : [0, 0])
+
+    if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
+      const offsets: readonly (readonly [number, number])[] = [[0, 1], [1, 0], [0, -1], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]
+      for (const [dx, dy] of offsets) {
+        try {
+          await Promise.race([
+            clientAny.movePlayerTo([tx + dx, ty + dy]),
+            new Promise(resolve => setTimeout(resolve, 6500)),
+          ])
+          break
+        } catch {
+          // Try next adjacent tile
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 180))
+    }
+
+    const entType = base.type ?? 'Object'
+    const critter = found.critter as { deathTime?: number } | undefined
+    const anim = (found.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
+    const dead = anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0
+    const itemTypes = new Set(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Keyring', 'Written', 'Generic'])
+    const inInventoryFlag = Boolean(base.flags?.has?.('Inventory'))
+
+    if (itemTypes.has(entType) && !inInventoryFlag) {
+      const nativeGround = clientAny.getInteractionTarget?.(sourceId)
+      if (nativeGround?.kind === 'ground') {
+        await this.client.pickupGroundItem(sourceId)
+      } else {
+        found.scriptOff = true
+        ;(base.flags as { add?: (f: string) => void } | undefined)?.add?.('Off')
+        ;(base.flags as { add?: (f: string) => void } | undefined)?.add?.('Inventory')
+        const iso = (found.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined)?.classes?.current?.sprite?.iso
+        if (iso) iso.visible = false
+        const proto = (base as { prototype?: number }).prototype
+        if (!this.lootedRetailItems.some(i => i.id === sourceId)) {
+          this.lootedRetailItems.push({
+            id: sourceId,
+            label: displayName,
+            quantity: 1,
+            type: entType,
+            ...(proto !== undefined ? { prototypeId: proto } : {}),
+          })
+        }
+      }
+      this.pushLog(`Picked up ${displayName}.`)
+      this.scheduleSync(0)
+      return { ok: true, action: 'pickup-ground-item', targetId: sourceId, name: displayName }
+    }
+
+    if (entType === 'Npc' && !dead) {
+      this.controller.setSelectedTarget({
+        id: sourceId,
+        name: displayName,
+        kind: 'npc',
+        hp: 24,
+        maxHp: 24,
+        hostile: false,
+        corpseId: null,
+      })
+      const snap = this.controller.viewModel.snapshot as ({ mapId?: string } | null | undefined)
+      const mapName = snap?.mapId || clientAny.map?.id || clientAny.map?.name || ''
+      const dlgPath = this.resolveNpcDialoguePath(mapName, sourceId, displayName)
+      if (dlgPath) {
+        await this.openRetailDialogue(dlgPath, displayName, 63, 1)
+        return { ok: true, action: 'talk-retail-dlg', targetId: sourceId, name: displayName, dialoguePath: dlgPath }
+      }
+      const nativeTarget = clientAny.getInteractionTarget?.(sourceId)
+      if (nativeTarget?.kind === 'conversation') {
+        await this.client.beginConversation(sourceId)
+        return { ok: true, action: 'talk-authority', targetId: sourceId, name: displayName }
+      }
+      this.scheduleSync(0)
+      return { ok: true, action: 'inspect-npc', targetId: sourceId, name: displayName }
+    }
+
+    const nativeTarget = clientAny.getInteractionTarget?.(sourceId)
+    if (nativeTarget && nativeTarget.usable !== false) {
+      this.activeRetailLootSourceId = null
+      await this.client.useTarget(sourceId)
+      return { ok: true, action: 'use-authority-target', targetId: sourceId, name: displayName }
+    }
+
+    if ((entType === 'Npc' && dead) || entType === 'Container') {
+      const lootItems = this.buildRetailEntityLoot(found, sourceId)
+      this.activeRetailLootSourceId = sourceId
+      this.controller.setSelectedTarget({
+        id: sourceId,
+        name: displayName,
+        kind: dead ? 'corpse' : 'container',
+        hp: 0,
+        maxHp: 0,
+        hostile: false,
+        corpseId: dead ? sourceId : null,
+      })
+      this.applyContainerInteraction({
+        targetId: sourceId,
+        kind: dead ? 'corpse' : 'container',
+        status: 'completed',
+        message: displayName,
+        inspected: true,
+        canTake: true,
+        canPut: !dead,
+        items: lootItems,
+      })
+      return {
+        ok: true,
+        action: dead ? 'loot-corpse' : 'loot-container',
+        targetId: sourceId,
+        name: displayName,
+        items: lootItems.map(i => i.label),
+      }
+    }
+
+    await this.client.useTarget(sourceId)
+    return { ok: true, action: 'use-target', targetId: sourceId, name: displayName }
+  }
+
+  private readonly onWorldObjectClick = (gameObject: unknown) => {
+    if (this.disposed || !gameObject || typeof gameObject !== 'object') return
+    const data = (gameObject as { data?: Record<string, unknown> }).data
+    if (!data || data.scriptOff === true) return
+    const t = typeof data.type === 'string' ? data.type : ''
+    if (!t || t === 'Tile' || t === 'Facade' || t === 'Scenery' || t === 'Wall') return
+    const sourcePath = typeof data.sourcePath === 'string' ? data.sourcePath : ''
+    if (!sourcePath) return
+    const clientAny = this.client as unknown as {
+      getInteractionTarget?: (id: string) => { usable?: boolean } | undefined
+    }
+    const nativeTarget = clientAny.getInteractionTarget?.(sourcePath)
+    if (nativeTarget && nativeTarget.usable !== false) return
+    void this.interactWithWorldEntity(sourcePath).catch(() => {})
   }
 
   openWrittenDocument(doc: WrittenDocumentView): void {
@@ -773,8 +1177,32 @@ export class AuthoritativeGuiBridge {
     if (mapName !== 'Arcanum1-024-fixed') return
     const snapLoc = snap?.actor?.location
     if (snapLoc && (snapLoc[0] !== 0 || snapLoc[1] !== 0) && Math.hypot(snapLoc[0] - 82590, snapLoc[1] - 92956) > 40) return
+    this.hideCrashSitePregenTemplates()
     this.openingVirgilTriggered = true
     void this.openRetailDialogue('dialogue/01324virgil.json', 'Human Villager', 63, 1)
+  }
+
+  private hideCrashSitePregenTemplates(): void {
+    const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } }; player?: unknown }).world?.entityManager?.entities
+    if (!entities || typeof entities.values !== 'function') return
+    for (const ent of entities.values()) {
+      if (!ent || ent === this.client.player) continue
+      const rec = ent as {
+        scriptOff?: boolean
+        base?: { type?: string; flags?: { add?: (f: string) => void } }
+        critter?: { descUnknown?: number; deathTime?: number }
+        container?: { visible?: boolean }
+        sprite?: { visible?: boolean }
+        displayObject?: { visible?: boolean }
+      }
+      const descId = rec.critter?.descUnknown ?? 0
+      if (rec.base?.type === 'Npc' && descId >= 30294 && descId <= 30306 && (rec.critter?.deathTime ?? 0) === 0) {
+        rec.scriptOff = true
+        rec.base.flags?.add?.('Off')
+        const iso = (rec as { visual?: { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } }).visual?.classes?.current?.sprite?.iso
+        if (iso) iso.visible = false
+      }
+    }
   }
 
   private resolveRetailDialogueNode(): {
@@ -834,6 +1262,9 @@ export class AuthoritativeGuiBridge {
 
   dispose(): void {
     this.disposed = true
+    if (typeof globalThis !== 'undefined' && (globalThis as Record<string, unknown>).__oaGuiBridge === this) {
+      delete (globalThis as Record<string, unknown>).__oaGuiBridge
+    }
     if (this.unsubscribePostRender) {
       this.unsubscribePostRender()
       this.unsubscribePostRender = undefined
@@ -917,7 +1348,8 @@ export class AuthoritativeGuiBridge {
     this.scheduleSync(0)
   }
 
-  toggleWindow(windowId: ExtendedWindowId): void {
+  toggleWindow(rawWindowId: ExtendedWindowId | string): void {
+    const windowId = this.normalizeWindowAlias(rawWindowId)
     if (windowId === 'none' || this.activeWindow === windowId) {
       this.closeAllModalWindows()
       return
@@ -925,7 +1357,15 @@ export class AuthoritativeGuiBridge {
     this.openWindow(windowId)
   }
 
-  openWindow(windowId: ExtendedWindowId): void {
+  private normalizeWindowAlias(raw: ExtendedWindowId | string): ExtendedWindowId {
+    if (raw === 'logbook' || raw === 'quest' || raw === 'journal') return 'records'
+    if (raw === 'map' || raw === 'worldmap') return 'overland'
+    if (raw === 'close') return 'none'
+    return raw as ExtendedWindowId
+  }
+
+  openWindow(rawWindowId: ExtendedWindowId | string): void {
+    const windowId = this.normalizeWindowAlias(rawWindowId)
     if (windowId !== 'dialogue') this.activeRetailDialogue = null
     this.hideAllModalWidgets()
     this.activeWindow = windowId
@@ -1318,10 +1758,7 @@ export class AuthoritativeGuiBridge {
       }
     })
     this.client.listenUI('oa:ui:lootTakeAll', () => {
-      if (this.latestContainer?.targetId) {
-        void this.client.takeAllItems(this.latestContainer.targetId)
-        this.pushLog('Looted all items from container.')
-      }
+      void this.lootCurrentContainer('take-all')
     })
 
     // Logbook Events
@@ -1444,6 +1881,7 @@ export class AuthoritativeGuiBridge {
     this.client.events.on('Player:JournalUpdated', this.onJournal)
     this.client.events.on('World:TravelUpdated', this.onTravel)
     this.client.events.on('Player:ResourcesUpdated', this.onResources)
+    ;(this.client.events as unknown as { on(event: string, fn: (arg: unknown) => void): void }).on('Object:Click', this.onWorldObjectClick)
 
     this.latestInventory = this.client.inventoryState ?? null
     this.latestCharacter = this.client.characterState ?? null
@@ -1466,6 +1904,7 @@ export class AuthoritativeGuiBridge {
     this.client.events.off('Player:JournalUpdated', this.onJournal)
     this.client.events.off('World:TravelUpdated', this.onTravel)
     this.client.events.off('Player:ResourcesUpdated', this.onResources)
+    ;(this.client.events as unknown as { off(event: string, fn: (arg: unknown) => void): void }).off('Object:Click', this.onWorldObjectClick)
   }
 
   private async cycleCombatMode(): Promise<void> {
@@ -2056,7 +2495,8 @@ export class AuthoritativeGuiBridge {
     const npcConv = this.latestConversation?.status === 'ready' ? this.latestConversation : null
     const target = vm.selectedTarget
 
-    const showTargetBars = Boolean(target || npcConv || coopDlg?.pendingVote)
+    const isNonLivingTarget = Boolean(target && !npcConv && !coopDlg?.pendingVote && (target.kind === 'container' || target.kind === 'corpse' || target.kind === 'door' || target.kind === 'object'))
+    const showTargetBars = Boolean((target && !isNonLivingTarget) || npcConv || coopDlg?.pendingVote)
     for (const barId of ['healthBarBg2', 'healthBarFill2', 'fatigueBarBg2', 'fatigueBarFill2', 'level', 'healthPoints2', 'fatiguePoints2']) {
       const w = mgr.findWidget(`dialogPanel.${barId}`)
       if (showTargetBars) w?.show()
@@ -2078,9 +2518,11 @@ export class AuthoritativeGuiBridge {
       const nameWidget = mgr.findWidget('dialogPanel.name')
       nameWidget?.setValue(speakerName)
       mgr.findWidget('dialogPanel.reaction')?.setValue(
-        target?.hostile ? 'Reaction: 15 (Hostile)' : 'Reaction: 53 (Neutral)',
+        isNonLivingTarget
+          ? (target?.kind === 'corpse' ? 'Corpse (Dead)' : target?.kind === 'container' ? 'Container' : '')
+          : (target?.hostile ? 'Reaction: 15 (Hostile)' : 'Reaction: 53 (Neutral)'),
       )
-      mgr.findWidget('dialogPanel.level')?.setValue('Level: 1')
+      mgr.findWidget('dialogPanel.level')?.setValue(isNonLivingTarget ? '' : 'Level: 1')
       mgr.findWidget('dialogPanel.healthPoints2')?.setValue(`${dispHp}/${dispMaxHp}`)
       mgr.findWidget('dialogPanel.fatiguePoints2')?.setValue(`${dispFt}/${dispMaxFt}`)
 
@@ -2248,12 +2690,13 @@ export class AuthoritativeGuiBridge {
     }
 
     if (target) {
+      const livingTarget = target.kind !== 'container' && target.kind !== 'corpse' && target.kind !== 'door' && target.kind !== 'object'
       drumHost.innerHTML = `
         <div class="oa-drum-target" data-arcanum-target-bar="true">
           <div class="oa-drum-target-actions">
-            <button type="button" class="oa-sprite-mini-btn" data-action="arcanum-talk-coop">Talk</button>
-            <button type="button" class="oa-sprite-mini-btn" data-action="arcanum-attack-target">Attack</button>
-            ${target.corpseId || target.kind === 'corpse' ? `<button type="button" class="oa-sprite-mini-btn" data-action="arcanum-loot-target">Loot</button>` : ''}
+            ${livingTarget ? `<button type="button" class="oa-sprite-mini-btn" data-action="arcanum-talk-coop">Talk</button>` : ''}
+            ${livingTarget ? `<button type="button" class="oa-sprite-mini-btn" data-action="arcanum-attack-target">Attack</button>` : ''}
+            ${target.corpseId || target.kind === 'corpse' || target.kind === 'container' ? `<button type="button" class="oa-sprite-mini-btn" data-action="arcanum-loot-target">Loot</button>` : ''}
             <button type="button" class="oa-sprite-mini-btn" data-action="arcanum-clear-target">×</button>
           </div>
         </div>`
@@ -2476,11 +2919,26 @@ export class AuthoritativeGuiBridge {
 
   private resolveItemVisual(item: { label: string; prototypeId?: number }): ResolvedItemVisual {
     const mgr = this.client.guiManager
-    const directMeta = item.prototypeId !== undefined ? mgr.getItemIcon?.(item.prototypeId) : undefined
+    const directMeta = item.prototypeId !== undefined && item.prototypeId < 6000 ? mgr.getItemIcon?.(item.prototypeId) : undefined
     const lower = item.label.toLowerCase()
     const fallbackIdx =
       lower.includes('gold') || lower.includes('coin') ? 3000 :
       lower.includes('lockpick') ? 9010 :
+      lower.includes('passport') || lower.includes('matchbook') || lower.includes('note') || lower.includes('letter') || lower.includes('book') || lower.includes('schematic') || lower.includes('journal') ? 8008 :
+      lower.includes('newspaper') || lower.includes('tarantian') ? 8006 :
+      lower.includes('camera') ? 9052 :
+      lower.includes('large capacitor') ? 9035 :
+      lower.includes('capacitor') ? 9029 :
+      lower.includes('filament') ? 9032 :
+      lower.includes('metal plate') ? 9028 :
+      lower.includes('metal shaving') ? 9054 :
+      lower.includes('metal casing') ? 9109 :
+      lower.includes('metal can') ? 9106 :
+      lower.includes('sheet metal') ? 9064 :
+      lower.includes('dwarven steel') ? 4100 :
+      lower.includes('steel') ? 9065 :
+      lower.includes('hilt') || lower.includes('guard') ? 9027 :
+      lower.includes('wine') || lower.includes('whiskey') || lower.includes('brandy') || lower.includes('ale') || lower.includes('rum') ? 4009 :
       lower.includes('ring') ? 2700 :
       lower.includes('amulet') || lower.includes('medallion') || lower.includes('necklace') ? 2802 :
       lower.includes('dagger') || lower.includes('knife') ? 40 :
@@ -2491,37 +2949,25 @@ export class AuthoritativeGuiBridge {
       lower.includes('bullet') ? 1020 :
       lower.includes('arrow') ? 1000 :
       lower.includes('jacket') || lower.includes('suit') || lower.includes('coat') ? 2020 :
-      lower.includes('armor') || lower.includes('leather') || lower.includes('mail') || lower.includes('plate') ? 2040 :
+      lower.includes('armor') || lower.includes('leather') || lower.includes('mail') || /\bplate\b/.test(lower) ? 2040 :
       lower.includes('helmet') || lower.includes('helm') ? 2400 :
-      lower.includes('hat') || lower.includes('cap') || lower.includes('chapeau') ? 2406 :
+      lower.includes('hat') || /\bcap\b/.test(lower) || lower.includes('chapeau') ? 2406 :
       lower.includes('glove') || lower.includes('gauntlet') ? 2503 :
       lower.includes('shoe') ? 2603 :
       lower.includes('boot') ? 2600 :
       lower.includes('shield') ? 2300 :
       lower.includes('key') ? 6000 :
-      lower.includes('newspaper') || lower.includes('tarantian') ? 8006 :
-      lower.includes('note') || lower.includes('letter') || lower.includes('book') || lower.includes('schematic') ? 8008 :
-      lower.includes('dwarven steel') ? 4100 :
       lower.includes('pure ore') ? 9063 :
       lower.includes('dwarven ore') ? 9057 :
       lower.includes('iron ore') || lower.includes('ore') ? 9061 :
-      lower.includes('sheet metal') ? 9064 :
-      lower.includes('metal plate') ? 9028 :
-      lower.includes('metal shaving') ? 9054 :
-      lower.includes('metal casing') ? 9109 :
-      lower.includes('metal can') ? 9106 :
-      lower.includes('steel') ? 9065 :
       lower.includes('charcoal') ? 9111 :
       lower.includes('coal') ? 9093 :
-      lower.includes('large capacitor') ? 9035 :
-      lower.includes('capacitor') ? 9029 :
-      lower.includes('filament') ? 9032 :
       lower.includes('lantern') ? 9052 :
       lower.includes('wire') ? 9060 :
       lower.includes('black powder') ? 9041 :
       lower.includes('saltpeter') ? 9101 :
       lower.includes('chassis') ? 9045 :
-      lower.includes('flintlock') || lower.includes('barrel') ? 9117 :
+      lower.includes('barrel') ? 9117 :
       lower.includes('large spring') ? 9009 :
       lower.includes('spring') ? 9013 :
       lower.includes('large gear') ? 9008 :
@@ -2681,11 +3127,17 @@ export class AuthoritativeGuiBridge {
     lootWin.element?.setAttribute('data-arcanum-window', 'loot')
 
     const hdrHost = ensureOverlayHost(lootWin, 'loot-header', { left: 124, top: 42, width: 220, height: 54 })
-    const containerItems = this.latestContainer?.items ?? []
+    const containerItems = (this.latestContainer?.items ?? []).map(ci => ({
+      ...ci,
+      label: this.enrichItemLabel(ci.label, ci.prototypeId, ci.id),
+    }))
+    const containerTitle = this.latestContainer?.message && !this.latestContainer.message.includes('…')
+      ? this.latestContainer.message
+      : (this.latestContainer?.kind === 'corpse' ? 'Corpse' : 'Container')
     if (hdrHost) {
       hdrHost.innerHTML = `
         <div class="oa-pdoll-summary">
-          <div>Container (${containerItems.length} items)</div>
+          <div>${escapeHtml(containerTitle)} (${containerItems.length} items)</div>
           <div>Click item to transfer</div>
         </div>`
     }
@@ -2717,8 +3169,8 @@ export class AuthoritativeGuiBridge {
         btn.onclick = e => {
           e.stopPropagation()
           const itemId = btn.getAttribute('data-loot-take')
-          if (itemId && this.latestContainer?.targetId) {
-            void this.client.takeItem(this.latestContainer.targetId, itemId)
+          if (itemId) {
+            void this.lootCurrentContainer('take', itemId)
           }
         }
       })
@@ -2791,34 +3243,21 @@ export class AuthoritativeGuiBridge {
   private renderBackpack(): void {
     const invWin = this.client.guiManager.findWidget('inventoryWin')
     if (!invWin) return
-    const items: readonly ItemRow[] = this.latestInventory?.items ?? []
+    const unified = this.getUnifiedInventoryItems()
     const snap = this.controller.viewModel.snapshot
-    const snapItems = snap?.actor.inventory ?? []
     const gold = snap?.actor.gold ?? 0
 
-    const merged = items.length > 0
-      ? items.map(it => ({
-          id: it.id,
-          label: it.label,
-          qty: it.quantity,
-          type: it.type,
-          equippedSlot: it.equippedSlot,
-          equipSlots: it.equipSlots,
-          prototypeId: it.prototypeId,
-          ammunition: it.ammunition,
-          virtualGold: false,
-        }))
-      : snapItems.map(it => ({
-          id: it.id,
-          label: it.name,
-          qty: it.quantity,
-          type: it.category,
-          equippedSlot: undefined as EquipmentSlot | undefined,
-          equipSlots: undefined as EquipmentSlot[] | undefined,
-          prototypeId: undefined as number | undefined,
-          ammunition: undefined,
-          virtualGold: false,
-        }))
+    const merged = unified.map(it => ({
+      id: it.id,
+      label: it.label,
+      qty: it.quantity,
+      type: it.type,
+      equippedSlot: it.equippedSlot,
+      equipSlots: it.equipSlots,
+      prototypeId: it.prototypeId,
+      ammunition: it.ammunition,
+      virtualGold: false,
+    }))
 
     // Only unequipped items occupy the 10x12 backpack grid; equipped items live on PDoll (matching Arcanum.exe)
     const unequipped = merged.filter(it => !it.equippedSlot)

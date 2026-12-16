@@ -1,0 +1,568 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { randomBytes } from 'node:crypto'
+import fs from 'node:fs'
+import http from 'node:http'
+import path from 'node:path'
+import { contentTracing, type BrowserWindow } from 'electron'
+
+export interface PlaytestHarnessOptions {
+  readonly sessionFile: string
+  readonly projectRoot: string
+  readonly dataPath: string
+  readonly uiRoot: string
+  readonly getWindow: () => BrowserWindow | null
+  readonly getDiagnostics: () => {
+    readonly errors: readonly { kind: string; message: string; stack?: string }[]
+    readonly failedRequests: readonly { url: string; status?: number; message: string }[]
+    readonly recentConsole: readonly { level: number | string; message: string }[]
+    readonly localServerState: unknown
+  }
+  readonly requestQuit: () => void
+}
+
+export interface PlaytestHarnessHandle {
+  stop(): Promise<void>
+}
+
+const DEFAULT_IDLE_TTL_MS = 20 * 60 * 1000
+const DEFAULT_TRACE_CATEGORIES = [
+  'devtools.timeline',
+  'v8',
+  'v8.execute',
+  'blink',
+  'blink.user_timing',
+  'cc',
+  'gpu',
+  'viz',
+  'wakeup.flow',
+  'disabled-by-default-v8.cpu_profiler',
+]
+
+function sanitizePathInside(rootDir: string, candidate: string): string {
+  const resolvedRoot = path.resolve(rootDir)
+  const resolved = path.resolve(resolvedRoot, candidate)
+  const rel = path.relative(resolvedRoot, resolved)
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error(`Output path must reside inside ${resolvedRoot}`)
+  }
+  return resolved
+}
+
+async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = []
+  let total = 0
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array)
+    total += buf.byteLength
+    if (total > 1024 * 1024) throw new Error('Request body exceeds 1 MiB limit')
+    chunks.push(buf)
+  }
+  if (chunks.length === 0) return {}
+  const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+  return parsed as Record<string, unknown>
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  const payload = Buffer.from(JSON.stringify(body, null, 2) + '\n', 'utf8')
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': String(payload.byteLength),
+    'Cache-Control': 'no-store',
+  })
+  res.end(payload)
+}
+
+export async function startPlaytestHarness(options: PlaytestHarnessOptions): Promise<PlaytestHarnessHandle> {
+  const token = randomBytes(24).toString('hex')
+  const researchRoot = path.join(options.projectRoot, 'local-data', 'research')
+  let tracingActive = false
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+
+  const resetIdleTimer = (): void => {
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      options.requestQuit()
+    }, DEFAULT_IDLE_TTL_MS)
+    idleTimer.unref?.()
+  }
+  resetIdleTimer()
+
+  const requireContents = () => {
+    const win = options.getWindow()
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) {
+      throw new Error('BrowserWindow is not ready or has been closed')
+    }
+    return { win, contents: win.webContents }
+  }
+
+  const waitForSelector = async (selector: string, timeoutMs = 20000): Promise<void> => {
+    const { contents } = requireContents()
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      const found = (await contents.executeJavaScript(
+        `Boolean(document.querySelector(${JSON.stringify(selector)}))`,
+      )) as boolean
+      if (found) return
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    throw new Error(`Timed out waiting for selector: ${selector}`)
+  }
+
+  const queryLiveStatus = async (): Promise<unknown> => {
+    const { contents } = requireContents()
+    const rendererState = (await contents.executeJavaScript(`(() => {
+      const menuEl = document.querySelector('[data-arcanum-mainmenu]');
+      const menuStage = menuEl ? menuEl.getAttribute('data-arcanum-mainmenu') : null;
+      const inGame = Boolean(document.querySelector('#gui [data-arcanum-top-bar]'));
+      const c = globalThis.AGate?._engine?.client;
+      const bridge = globalThis.__oaGuiBridge;
+      const vm = bridge?.controller?.viewModel;
+      const snap = vm?.snapshot;
+      const pixiRenderer = c?.scene?.pixi?.renderer;
+      const gpuInfo = pixiRenderer?.gpu?.adapter?.info;
+      const gpuAdapter = gpuInfo
+        ? [gpuInfo.vendor, gpuInfo.architecture, gpuInfo.device, gpuInfo.description].filter(Boolean).join(' ') || 'webgpu'
+        : (pixiRenderer?.name ?? 'unknown');
+
+      const playerTile = c?.player?.base?.location
+        ? [Math.round(c.player.base.location.x), Math.round(c.player.base.location.y)]
+        : (snap?.actor?.location ? [snap.actor.location[0], snap.actor.location[1]] : null);
+
+      const nearbyEntities = [];
+      const em = c?.world?.entityManager?.entities;
+      if (em && typeof em.values === 'function' && playerTile) {
+        for (const ent of em.values()) {
+          const base = ent?.base;
+          if (!base || ent === c.player) continue;
+          const t = base.type;
+          if (t === 'Scenery' || t === 'Wall' || t === 'Tile') continue;
+          if (base.flags?.has?.('Inventory') || base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue;
+          const tx = Math.round(base.location?.x ?? 0);
+          const ty = Math.round(base.location?.y ?? 0);
+          const dist = Math.round(Math.hypot(tx - playerTile[0], ty - playerTile[1]) * 10) / 10;
+          if (dist > 35) continue;
+          const hpDmg = base.health?.damage ?? 0;
+          const anim = ent?.visual?.getCurrent?.()?.animation ?? null;
+          const dead = anim === 'FallDown' || hpDmg >= 1000 || (ent?.critter?.deathTime ?? 0) > 0;
+          const invCount = Array.isArray(ent?.critter?.inventory)
+            ? ent.critter.inventory.length
+            : Array.isArray(ent?.container?.inventory)
+              ? ent.container.inventory.length
+              : (ent?.container?.inventorySource ?? 0) > 0
+                ? -1
+                : 0;
+          nearbyEntities.push({
+            id: ent.sourcePath ?? ent.id ?? '',
+            name: typeof bridge?.resolveEntityDisplayName === 'function' ? bridge.resolveEntityDisplayName(ent) : null,
+            type: t,
+            prototype: base.prototype ?? null,
+            tile: [tx, ty],
+            distance: dist,
+            dead,
+            animation: anim,
+            inventoryCount: invCount,
+          });
+        }
+        nearbyEntities.sort((a, b) => a.distance - b.distance);
+      }
+
+      const retailDlgNode = typeof bridge?.resolveRetailDialogueNode === 'function' ? bridge.resolveRetailDialogueNode() : null;
+      const activeDialogue = retailDlgNode
+        ? {
+            kind: 'retail-dlg',
+            npcName: retailDlgNode.npcName,
+            reaction: retailDlgNode.reaction,
+            level: retailDlgNode.level,
+            npcText: retailDlgNode.npcText,
+            options: retailDlgNode.options.map((o, idx) => ({ index: idx, id: o.id, text: o.text, target: o.target })),
+          }
+        : (c?.conversationState?.status === 'ready'
+            ? {
+                kind: 'authority-conversation',
+                npcName: c.conversationState.speaker ?? 'NPC',
+                npcText: c.conversationState.text ?? c.conversationState.message ?? '',
+                options: (c.conversationState.options ?? []).map((o, idx) => ({ index: idx, id: o.id, text: o.text })),
+              }
+            : null);
+
+      const container = bridge?.latestContainer ?? c?.containerState ?? null;
+      const openLoot = container && container.inspected
+        ? {
+            targetId: container.targetId ?? null,
+            status: container.status ?? null,
+            items: (container.items ?? []).map(i => ({ id: i.id, label: i.label, quantity: i.quantity ?? 1 })),
+          }
+        : null;
+
+      const unifiedInv = typeof bridge?.getUnifiedInventoryItems === 'function'
+        ? bridge.getUnifiedInventoryItems()
+        : (c?.inventoryState?.items?.length ? c.inventoryState.items : (snap?.actor?.inventory ?? []));
+      const invItems = unifiedInv.map(i => ({
+        id: i.id,
+        label: i.label ?? i.name ?? i.id,
+        quantity: i.quantity ?? 1,
+        type: i.type ?? null,
+        prototypeId: i.prototypeId ?? null,
+      }));
+
+      return {
+        phase: inGame ? 'ingame' : (menuStage ?? 'loading'),
+        renderer: { name: pixiRenderer?.name ?? 'unknown', gpuAdapter, frameCount: c?.scene?.frameCount ?? 0 },
+        mapId: snap?.mapId || c?.map?.id || c?.map?.name || null,
+        activeWindow: bridge?.activeWindow ?? 'none',
+        activeBottomDrum: bridge?.activeBottomDrum ?? null,
+        hero: snap?.actor ? {
+          name: snap.actor.name,
+          race: snap.actor.race,
+          gender: snap.actor.gender,
+          level: snap.actor.level,
+          gold: snap.actor.gold,
+          hp: [vm?.healthVial?.current ?? 0, vm?.healthVial?.max ?? 0],
+          fatigue: [vm?.fatigueVial?.current ?? 0, vm?.fatigueVial?.max ?? 0],
+          tile: playerTile,
+        } : { tile: playerTile },
+        activeDialogue,
+        openLoot,
+        inventory: invItems,
+        groundTargets: (c?.getGroundInteractionTargets?.() ?? []).slice(0, 20).map(g => ({ id: g.id, label: g.label, quantity: g.quantity ?? 1 })),
+        quests: snap?.sharedQuests ?? [],
+        recruitedFollowers: bridge?.recruitedNpcNames ? [...bridge.recruitedNpcNames] : [],
+        actionLog: Array.isArray(bridge?.actionLog) ? bridge.actionLog.slice(-10) : [],
+        nearbyEntities: nearbyEntities.slice(0, 35),
+      };
+    })()`)) as Record<string, unknown>
+
+    return {
+      ok: true,
+      tracingActive,
+      rendererState,
+      diagnostics: options.getDiagnostics(),
+    }
+  }
+
+  const server = http.createServer((req, res) => {
+    void (async () => {
+      resetIdleTimer()
+      const auth = req.headers.authorization
+      if (auth !== `Bearer ${token}`) {
+        sendJson(res, 401, { ok: false, error: 'Unauthorized playtest request' })
+        return
+      }
+
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+      const route = `${req.method ?? 'GET'} ${url.pathname}`
+
+      if (route === 'GET /status') {
+        sendJson(res, 200, await queryLiveStatus())
+        return
+      }
+
+      if (route === 'POST /start-game') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const alreadyInGame = (await contents.executeJavaScript(
+          `Boolean(document.querySelector('#gui [data-arcanum-top-bar]'))`,
+        )) as boolean
+        if (!alreadyInGame) {
+          await waitForSelector('[data-arcanum-mainmenu]', 20000)
+          const mode = body.mode === 'custom' ? 'custom' : 'pregen'
+          const pregenSteps = typeof body.pregenIndex === 'number' ? Math.max(0, Math.min(20, Math.trunc(body.pregenIndex))) : 0
+
+          await contents.executeJavaScript(`(() => {
+            const stage = document.querySelector('[data-arcanum-mainmenu]')?.getAttribute('data-arcanum-mainmenu');
+            if (stage === 'home') document.querySelector('[data-menu-cmd="single-player"]')?.click();
+          })()`)
+          await waitForSelector('[data-arcanum-mainmenu="single"], [data-arcanum-mainmenu="newgame"], [data-arcanum-mainmenu="pregen"], [data-arcanum-mainmenu="chargen"]', 10000)
+          await contents.executeJavaScript(`(() => {
+            const stage = document.querySelector('[data-arcanum-mainmenu]')?.getAttribute('data-arcanum-mainmenu');
+            if (stage === 'single') document.querySelector('[data-menu-cmd="new-game"]')?.click();
+          })()`)
+          await waitForSelector('[data-arcanum-mainmenu="newgame"], [data-arcanum-mainmenu="pregen"], [data-arcanum-mainmenu="chargen"]', 10000)
+          if (mode === 'custom') {
+            await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="new-character"]')?.click()`)
+            await waitForSelector('[data-arcanum-mainmenu="chargen"]', 10000)
+          } else {
+            await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="pick-character"]')?.click()`)
+            await waitForSelector('[data-arcanum-mainmenu="pregen"]', 10000)
+            for (let i = 0; i < pregenSteps; i++) {
+              await contents.executeJavaScript(`document.querySelector('.oa-pregen-arrow--r')?.click()`)
+              await new Promise(resolve => setTimeout(resolve, 80))
+            }
+          }
+          await contents.executeJavaScript(`document.querySelector('.oa-chargen-round-btn--next')?.click()`)
+          await waitForSelector('#gui [data-arcanum-top-bar]', 60000)
+          await waitForSelector('#gui [data-arcanum-bottom-bar]', 15000)
+          await new Promise(resolve => setTimeout(resolve, 650))
+        }
+        sendJson(res, 200, await queryLiveStatus())
+        return
+      }
+
+      if (route === 'POST /walk') {
+        const body = await readJsonBody(req)
+        const tx = Number(body.x)
+        const ty = Number(body.y)
+        if (!Number.isFinite(tx) || !Number.isFinite(ty)) {
+          sendJson(res, 400, { ok: false, error: 'Expected numeric tile coordinates x and y' })
+          return
+        }
+        const timeoutMs = typeof body.timeoutMs === 'number' ? Math.max(500, Math.min(30000, body.timeoutMs)) : 12000
+        const { contents } = requireContents()
+        const walkResult = await contents.executeJavaScript(`(async () => {
+          const c = globalThis.AGate?._engine?.client;
+          const bridge = globalThis.__oaGuiBridge;
+          if (!c || !c.player) return { ok: false, error: 'Game client not active' };
+          if (bridge?.activeWindow && bridge.activeWindow !== 'none') bridge.closeAllModalWindows();
+          const readTile = () => {
+            if (c?.player?.base?.location) {
+              return [Math.round(c.player.base.location.x), Math.round(c.player.base.location.y)];
+            }
+            const loc = bridge?.controller?.viewModel?.snapshot?.actor?.location;
+            if (loc) return [loc[0], loc[1]];
+            return [0, 0];
+          };
+          const startTile = readTile();
+          let moveErr = null;
+          try {
+            await Promise.race([
+              c.movePlayerTo([${Math.trunc(tx)}, ${Math.trunc(ty)}]),
+              new Promise(resolve => setTimeout(resolve, ${timeoutMs})),
+            ]);
+          } catch (e) {
+            moveErr = String(e?.message ?? e);
+          }
+          await new Promise(resolve => setTimeout(resolve, 250));
+          const endTile = readTile();
+          return { ok: moveErr === null, startTile, requestedTile: [${Math.trunc(tx)}, ${Math.trunc(ty)}], endTile, error: moveErr };
+        })()`)
+        sendJson(res, 200, { walkResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /interact') {
+        const body = await readJsonBody(req)
+        const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : ''
+        if (!targetId) {
+          sendJson(res, 400, { ok: false, error: 'Expected targetId string' })
+          return
+        }
+        const { contents } = requireContents()
+        const interactResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (typeof bridge?.interactWithWorldEntity === 'function') {
+            return await bridge.interactWithWorldEntity(${JSON.stringify(targetId)});
+          }
+          return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+        })()`)
+        sendJson(res, 200, { interactResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /dialogue') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const dlgResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          const c = globalThis.AGate?._engine?.client;
+          if (${Boolean(body.close)}) {
+            if (bridge?.activeRetailDialogue) {
+              bridge.activeRetailDialogue = null;
+              bridge.scheduleSync(0);
+            }
+            if (c?.conversationState?.status === 'ready') await c.closeConversation();
+            return { ok: true, closed: true };
+          }
+          const optButtons = [...document.querySelectorAll('#gui [data-retail-dlg-target], #gui [data-conv-opt], #gui [data-coop-vote]')];
+          if (optButtons.length === 0) return { ok: false, error: 'No active dialogue reply buttons on screen' };
+          const wantText = ${typeof body.optionText === 'string' ? JSON.stringify(body.optionText.toLowerCase()) : 'null'};
+          const wantIdx = ${typeof body.optionIndex === 'number' ? Math.trunc(body.optionIndex) : 0};
+          let chosen = null;
+          if (wantText) {
+            chosen = optButtons.find(b => (b.textContent || '').toLowerCase().includes(wantText)) ?? null;
+          }
+          if (!chosen && wantIdx >= 0 && wantIdx < optButtons.length) {
+            chosen = optButtons[wantIdx];
+          }
+          if (!(chosen instanceof HTMLElement)) return { ok: false, error: 'Matching dialogue option not found' };
+          const clickedText = (chosen.textContent || '').trim();
+          chosen.click();
+          await new Promise(r => setTimeout(r, 200));
+          return { ok: true, clickedText };
+        })()`)
+        sendJson(res, 200, { dialogueResult: dlgResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /loot') {
+        const body = await readJsonBody(req)
+        const action = typeof body.action === 'string' ? body.action : 'take-all'
+        const itemId = typeof body.itemId === 'string' ? body.itemId : ''
+        const { contents } = requireContents()
+        const lootResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (typeof bridge?.lootCurrentContainer === 'function') {
+            return await bridge.lootCurrentContainer(${JSON.stringify(action)}, ${JSON.stringify(itemId)});
+          }
+          return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+        })()`)
+        sendJson(res, 200, { lootResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /ui') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        if (typeof body.window === 'string') {
+          await contents.executeJavaScript(`(() => {
+            const bridge = globalThis.__oaGuiBridge;
+            const w = ${JSON.stringify(body.window)};
+            if (w === 'none' || w === 'close') bridge?.closeAllModalWindows?.();
+            else bridge?.openWindow?.(w);
+          })()`)
+        }
+        if (typeof body.key === 'string' && body.key.length > 0) {
+          const k = body.key
+          await contents.executeJavaScript(
+            `window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true }))`,
+          )
+        }
+        if (typeof body.clickSelector === 'string' && body.clickSelector.length > 0) {
+          await contents.executeJavaScript(
+            `document.querySelector(${JSON.stringify(body.clickSelector)})?.click()`,
+          )
+        }
+        if (Array.isArray(body.clickXY) && body.clickXY.length === 2) {
+          const x = Math.round(Number(body.clickXY[0]))
+          const y = Math.round(Number(body.clickXY[1]))
+          if (Number.isFinite(x) && Number.isFinite(y)) {
+            contents.sendInputEvent({ type: 'mouseMove', x, y })
+            contents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
+            contents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 })
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 250))
+        sendJson(res, 200, await queryLiveStatus())
+        return
+      }
+
+      if (route === 'POST /screenshot') {
+        const body = await readJsonBody(req)
+        const subDir = typeof body.outDir === 'string' && body.outDir.trim() ? body.outDir.trim() : 'playtest-captures'
+        const filename = typeof body.filename === 'string' && body.filename.trim() ? body.filename.trim() : `shot-${Date.now()}.png`
+        if (!/^[A-Za-z0-9._-]+$/.test(filename)) {
+          sendJson(res, 400, { ok: false, error: 'Invalid screenshot filename' })
+          return
+        }
+        const dirPath = sanitizePathInside(researchRoot, subDir)
+        fs.mkdirSync(dirPath, { recursive: true })
+        const outFile = path.join(dirPath, filename.endsWith('.png') ? filename : `${filename}.png`)
+        const { contents } = requireContents()
+        await new Promise(resolve => setTimeout(resolve, 220))
+        const image = await contents.capturePage()
+        const png = image.toPNG()
+        fs.writeFileSync(outFile, png)
+        const size = image.getSize()
+        sendJson(res, 200, { ok: true, path: outFile, bytes: png.byteLength, width: size.width, height: size.height })
+        return
+      }
+
+      if (route === 'POST /perfetto/start') {
+        const body = await readJsonBody(req)
+        if (tracingActive) {
+          sendJson(res, 409, { ok: false, error: 'Perfetto contentTracing is already active' })
+          return
+        }
+        const cats = Array.isArray(body.categories)
+          ? body.categories.filter((c): c is string => typeof c === 'string' && c.length > 0)
+          : DEFAULT_TRACE_CATEGORIES
+        await contentTracing.startRecording({
+          included_categories: cats,
+          excluded_categories: ['*'],
+        })
+        tracingActive = true
+        sendJson(res, 200, { ok: true, tracingActive: true, categories: cats })
+        return
+      }
+
+      if (route === 'POST /perfetto/stop') {
+        const body = await readJsonBody(req)
+        if (!tracingActive) {
+          sendJson(res, 409, { ok: false, error: 'Perfetto contentTracing is not currently active' })
+          return
+        }
+        const subDir = typeof body.outDir === 'string' && body.outDir.trim() ? body.outDir.trim() : 'perfetto-traces'
+        const stem = typeof body.name === 'string' && /^[A-Za-z0-9._-]+$/.test(body.name) ? body.name : `openarcanum-${Date.now()}`
+        const dirPath = sanitizePathInside(researchRoot, subDir)
+        fs.mkdirSync(dirPath, { recursive: true })
+        const outFile = path.join(dirPath, `${stem}.pftrace.json`)
+        const recordedPath = await contentTracing.stopRecording(outFile)
+        tracingActive = false
+        const stat = fs.statSync(recordedPath)
+        sendJson(res, 200, { ok: true, tracingActive: false, tracePath: recordedPath, bytes: stat.size })
+        return
+      }
+
+      if (route === 'POST /stop') {
+        if (tracingActive) {
+          try { await contentTracing.stopRecording() } catch {}
+          tracingActive = false
+        }
+        sendJson(res, 200, { ok: true, stopping: true })
+        setTimeout(() => options.requestQuit(), 80)
+        return
+      }
+
+      sendJson(res, 404, { ok: false, error: `Unknown playtest route: ${route}` })
+    })().catch(error => {
+      sendJson(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) })
+    })
+  })
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => resolve())
+  })
+  const addr = server.address()
+  if (!addr || typeof addr === 'string') {
+    server.close()
+    throw new Error('Failed to bind loopback playtest control port')
+  }
+
+  const sessionDir = path.dirname(path.resolve(options.sessionFile))
+  fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 })
+  const tempFile = `${path.resolve(options.sessionFile)}.${process.pid}.tmp`
+  const sessionPayload = {
+    pid: process.pid,
+    host: '127.0.0.1',
+    port: addr.port,
+    token,
+    startedAt: new Date().toISOString(),
+    dataPath: options.dataPath,
+    uiRoot: options.uiRoot,
+  }
+  fs.writeFileSync(tempFile, JSON.stringify(sessionPayload, null, 2) + '\n', { mode: 0o600 })
+  fs.renameSync(tempFile, path.resolve(options.sessionFile))
+
+  const cleanupSessionFile = (): void => {
+    try {
+      const target = path.resolve(options.sessionFile)
+      if (fs.existsSync(target)) {
+        const current = JSON.parse(fs.readFileSync(target, 'utf8')) as { pid?: number }
+        if (current.pid === process.pid) fs.unlinkSync(target)
+      }
+    } catch {}
+  }
+
+  return {
+    async stop(): Promise<void> {
+      if (idleTimer) clearTimeout(idleTimer)
+      if (tracingActive) {
+        try { await contentTracing.stopRecording() } catch {}
+        tracingActive = false
+      }
+      cleanupSessionFile()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+    },
+  }
+}

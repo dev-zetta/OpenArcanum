@@ -5,5 +5,5 @@
     "types": ["node"], "noEmit": true, "allowImportingTsExtensions": true,
     "esModuleInterop": true
   },
-  "include": ["scripts/*.mts", "scripts/*.cts", "*.mts", "types/tooling.d.ts"]
+  "include": ["scripts/*.mts", "scripts/*.cts", "scripts/playtest/*.mts", "*.mts", "types/tooling.d.ts"]
 }

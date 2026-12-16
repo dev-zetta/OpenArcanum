@@ -998,11 +998,46 @@ export async function importFullRetailWorld(
       const backgroundsMap = bgSupplier ? parseOriginalMes(await readSupplierBytes(game, bgSupplier)) : null
       const backgrounds = backgroundsMap ? [...backgroundsMap.entries()].map(([id, text]) => ({ id, text })) : []
 
-      const descSupplier = resources.get('mes/description.mes') ?? resources.get('rules/description.mes')
-      const descriptionsMap = descSupplier ? parseOriginalMes(await readSupplierBytes(game, descSupplier)) : null
       const descriptions: Record<string, string> = {}
-      if (descriptionsMap) {
-        for (const [id, text] of descriptionsMap.entries()) descriptions[String(id)] = text
+      for (const descKey of ['oemes/oname.mes', 'mes/description.mes', 'rules/description.mes', 'mes/gamedesc.mes']) {
+        const sup = resources.get(descKey)
+        if (!sup) continue
+        const parsedMes = parseOriginalMes(await readSupplierBytes(game, sup))
+        for (const [id, text] of parsedMes.entries()) descriptions[String(id)] = text
+      }
+
+      const invenSourceSup = resources.get('rules/invensource.mes')
+      const invenSourceMap = invenSourceSup ? parseOriginalMes(await readSupplierBytes(game, invenSourceSup)) : null
+      const invenSources: Record<string, { readonly name: string; readonly gold: readonly [number, number]; readonly items: readonly { readonly chance: number; readonly prototype: number }[] }> = {}
+      if (invenSourceMap) {
+        for (const [id, rawLine] of invenSourceMap.entries()) {
+          const colonIdx = rawLine.indexOf(':')
+          if (colonIdx < 0) continue
+          const name = rawLine.slice(0, colonIdx).trim()
+          const tokens = rawLine.slice(colonIdx + 1).trim().split(/\s+/).filter(Boolean)
+          let gold: readonly [number, number] = [0, 0]
+          const items: { readonly chance: number; readonly prototype: number }[] = []
+          for (let ti = 0; ti < tokens.length; ti++) {
+            const parts = tokens[ti]!.split(',')
+            if (parts.length !== 2) continue
+            const a = Number.parseInt(parts[0]!, 10)
+            const b = Number.parseInt(parts[1]!, 10)
+            if (!Number.isFinite(a) || !Number.isFinite(b)) continue
+            if (ti === 0 && b < 1000) {
+              gold = [Math.max(0, a), Math.max(0, b)]
+            } else if (b >= 1000) {
+              items.push({ chance: a, prototype: b })
+            }
+          }
+          invenSources[String(id)] = { name, gold, items }
+        }
+      }
+
+      const notesSup = resources.get('mes/gamenote.mes')
+      const notesMap = notesSup ? parseOriginalMes(await readSupplierBytes(game, notesSup)) : null
+      const gameNotes: Record<string, string> = {}
+      if (notesMap) {
+        for (const [id, text] of notesMap.entries()) gameNotes[String(id)] = text
       }
 
       coreWriter.addEntry({
@@ -1028,6 +1063,14 @@ export async function importFullRetailWorld(
       coreWriter.addEntry({
         path: 'rules/Description.json',
         data: jsonBytes(descriptions),
+      })
+      coreWriter.addEntry({
+        path: 'rules/InvenSource.json',
+        data: jsonBytes(invenSources),
+      })
+      coreWriter.addEntry({
+        path: 'rules/GameNotes.json',
+        data: jsonBytes(gameNotes),
       })
       coreWriter.addEntry({
         path: 'rules/ConversionReport.json',
@@ -1444,8 +1487,14 @@ export async function importFullRetailWorld(
                 const effective = { ...proto.fields, ...record.fields }
                 if (record.type === 'Npc' || record.type === 'Pc' || record.type === 'Container') {
                   const listField = record.type === 'Container' ? 'CONTAINER_INVENTORY_LIST_IDX' : 'CRITTER_INVENTORY_LIST_IDX'
-                  const rawList = effective[listField]
-                  if (Array.isArray(rawList)) {
+                  const rawVal = effective[listField]
+                  const maybeEntries = (rawVal as unknown as { entries?: unknown } | null | undefined)?.entries
+                  const rawList = Array.isArray(rawVal)
+                    ? rawVal
+                    : Array.isArray(maybeEntries)
+                      ? maybeEntries
+                      : null
+                  if (rawList) {
                     const invEntries: { id: string; slot: number }[] = []
                     for (const row of rawList) {
                       const r = row as { slot?: number; value?: { kind?: string; id?: string } }

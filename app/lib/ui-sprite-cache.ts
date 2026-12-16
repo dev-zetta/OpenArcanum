@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { GuiManager } from '../types/widgets'
 
-const MAX_PINNED_SPRITES = 200
+const MAX_PINNED_SPRITES = 260
 const MAX_ICON_LRU = 128
 const MAX_CONCURRENT_DECODES = 12
 
@@ -195,6 +195,8 @@ const CRITICAL_HUD_AND_MODAL_KEYS: readonly string[] = [
   'dialogpanel', 'skillro', 'spellro', 'combinerot',
   'alignindicator', 'mtapt', 'sklgauge', 'sklplus', 'sklminus', 'charplus', 'charminus',
   'totalattack', 'totaldefens', 'takeallbutt', 'identifybut', 'dropbut', 'autoarrange',
+  'cvrgauntlet', 'cvrhelmet', 'cvrring1', 'cvrring2', 'cvrmedalion', 'cvrweapon', 'cvrarmor', 'cvrshield', 'cvrboot',
+  'invenlilbutt', 'useboxoff', 'useboxon', 'dropoff', 'dropon', 'containericon',
   'tabnote', 'tabnoteup', 'tabquest', 'tabquestup', 'tabrep', 'tabrepup',
   'tabrumor', 'tabrumorup', 'tabkills', 'tabkillsup', 'tabinj', 'tabinjup', 'tabkeys', 'tabkeysup',
   'anatomicaltab', 'anatomicalup', 'chemistrytab', 'chemistryup', 'electrictab', 'electricup',
