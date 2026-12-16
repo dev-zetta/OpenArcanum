@@ -1,4 +1,4 @@
-import type { Container, Sprite as PixiSprite, RenderTexture, WebGLRenderer, FilterSystem, Texture, Filter as PixiFilter } from 'pixi.js'
+import type { Container, Sprite as PixiSprite, RenderTexture, Renderer, FilterSystem, Texture, Filter as PixiFilter } from 'pixi.js'
 import type {LightProjectionAmbient} from '../shared/render/LightProjection'
 import type { Pixels } from './TexturePixels'
 import { isRecord } from './SessionTypes'
@@ -74,6 +74,99 @@ void main() {
   finalColor = vec4(clamp(previous + uLightSign * contribution, 0.0, 1.0), 1.0);
 }`
 
+const wgslMultiply = `
+struct GlobalFilterUniforms {
+  uInputSize: vec4<f32>,
+  uInputPixel: vec4<f32>,
+  uInputClamp: vec4<f32>,
+  uOutputFrame: vec4<f32>,
+  uGlobalFrame: vec4<f32>,
+  uOutputTexture: vec4<f32>,
+};
+struct LightUniforms {
+  uLightMatrix: mat3x3<f32>,
+};
+@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
+@group(0) @binding(1) var uTexture: texture_2d<f32>;
+@group(0) @binding(2) var uSampler: sampler;
+@group(1) @binding(0) var<uniform> lightUniforms: LightUniforms;
+@group(1) @binding(1) var uLightMap: texture_2d<f32>;
+@group(1) @binding(2) var uLightSampler: sampler;
+struct VSOutput {
+  @builtin(position) position: vec4<f32>,
+  @location(0) vTextureCoord: vec2<f32>,
+  @location(1) vLightCoord: vec2<f32>,
+};
+@vertex
+fn mainVertex(@location(0) aPosition: vec2<f32>) -> VSOutput {
+  let position = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;
+  let clip = vec4<f32>(
+    position.x * 2.0 / gfu.uOutputTexture.x - 1.0,
+    position.y * 2.0 * gfu.uOutputTexture.z / gfu.uOutputTexture.y - gfu.uOutputTexture.z,
+    0.0, 1.0
+  );
+  let vTextureCoord = aPosition * gfu.uOutputFrame.zw * gfu.uInputSize.zw;
+  let vLightCoord = (lightUniforms.uLightMatrix * vec3<f32>(vTextureCoord, 1.0)).xy;
+  return VSOutput(clip, vTextureCoord, vLightCoord);
+}
+@fragment
+fn mainFragment(
+  @location(0) vTextureCoord: vec2<f32>,
+  @location(1) vLightCoord: vec2<f32>
+) -> @location(0) vec4<f32> {
+  let artwork = textureSample(uTexture, uSampler, vTextureCoord);
+  let illumination = textureSample(uLightMap, uLightSampler, clamp(vLightCoord, vec2<f32>(0.0), vec2<f32>(1.0))).rgb;
+  return vec4<f32>(artwork.rgb * illumination, artwork.a);
+}`
+
+const wgslCompose = `
+struct GlobalFilterUniforms {
+  uInputSize: vec4<f32>,
+  uInputPixel: vec4<f32>,
+  uInputClamp: vec4<f32>,
+  uOutputFrame: vec4<f32>,
+  uGlobalFrame: vec4<f32>,
+  uOutputTexture: vec4<f32>,
+};
+struct ComposeUniforms {
+  uLightMatrix: mat3x3<f32>,
+  uLightColor: vec3<f32>,
+  uLightSign: f32,
+};
+@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
+@group(0) @binding(1) var uTexture: texture_2d<f32>;
+@group(0) @binding(2) var uSampler: sampler;
+@group(1) @binding(0) var<uniform> composeUniforms: ComposeUniforms;
+@group(1) @binding(1) var uLightMap: texture_2d<f32>;
+@group(1) @binding(2) var uLightSampler: sampler;
+struct VSOutput {
+  @builtin(position) position: vec4<f32>,
+  @location(0) vTextureCoord: vec2<f32>,
+  @location(1) vLightCoord: vec2<f32>,
+};
+@vertex
+fn mainVertex(@location(0) aPosition: vec2<f32>) -> VSOutput {
+  let position = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;
+  let clip = vec4<f32>(
+    position.x * 2.0 / gfu.uOutputTexture.x - 1.0,
+    position.y * 2.0 * gfu.uOutputTexture.z / gfu.uOutputTexture.y - gfu.uOutputTexture.z,
+    0.0, 1.0
+  );
+  let vTextureCoord = aPosition * gfu.uOutputFrame.zw * gfu.uInputSize.zw;
+  let vLightCoord = (composeUniforms.uLightMatrix * vec3<f32>(vTextureCoord, 1.0)).xy;
+  return VSOutput(clip, vTextureCoord, vLightCoord);
+}
+@fragment
+fn mainFragment(
+  @location(0) vTextureCoord: vec2<f32>,
+  @location(1) vLightCoord: vec2<f32>
+) -> @location(0) vec4<f32> {
+  let previous = textureSample(uTexture, uSampler, vTextureCoord).rgb;
+  let source = textureSample(uLightMap, uLightSampler, clamp(vLightCoord, vec2<f32>(0.0), vec2<f32>(1.0))).rgb;
+  let contribution = floor(source * composeUniforms.uLightColor * 255.0 + 0.0001) / 255.0;
+  return vec4<f32>(clamp(previous + composeUniforms.uLightSign * contribution, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}`
+
 export function lightRGB(value: unknown): RGB {
   if (!Array.isArray(value) || value.length !== 3 || [0, 1, 2].some(index =>
     !Number.isInteger(value[index]) || value[index] < 0 || value[index] > 255)) {
@@ -118,18 +211,29 @@ function multiplyTint(tint: number, rgb: number[]) {
 
 class LightMultiplyFilter extends PIXI.Filter {
   declare lightMapSprite: PixiSprite
+  private readonly lightMatrix = new PIXI.Matrix()
+  private readonly lightUniforms: InstanceType<typeof PIXI.UniformGroup>
 
   constructor(sprite: PixiSprite) {
+    const lightMatrix = new PIXI.Matrix()
+    const lightUniforms = new PIXI.UniformGroup({
+      uLightMatrix: { value: lightMatrix, type: 'mat3x3<f32>' }
+    })
     super({
+      gpuProgram: PIXI.GpuProgram.from({
+        vertex: { source: wgslMultiply, entryPoint: 'mainVertex' },
+        fragment: { source: wgslMultiply, entryPoint: 'mainFragment' },
+        name: 'arcanum-light-map'
+      }),
       glProgram: PIXI.GlProgram.from({ vertex, fragment, name: 'arcanum-light-map' }),
       resources: {
-        lightUniforms: {
-          uLightMatrix: { value: new PIXI.Matrix(), type: 'mat3x3<f32>' }
-        },
+        lightUniforms,
         uLightMap: sprite.texture.source,
         uLightSampler: sprite.texture.source.style
       }
     })
+    this.lightMatrix = lightMatrix
+    this.lightUniforms = lightUniforms
     this.lightMapSprite = sprite
   }
 
@@ -137,25 +241,48 @@ class LightMultiplyFilter extends PIXI.Filter {
     // Use Pixi's filter-space mapping, also used by its DisplacementFilter.
     // This handles cropped target bounds and other filters without assuming
     // the filter input texture fills the entire screen.
-    manager.calculateSpriteMatrix(
-      this.resources.lightUniforms.uniforms.uLightMatrix, this.lightMapSprite)
+    manager.calculateSpriteMatrix(this.lightMatrix, this.lightMapSprite)
+    const uniformBatch = (manager.renderer as { renderPipes?: { uniformBatch?: { getUboResource(group: unknown): unknown } } }).renderPipes?.uniformBatch
+    this.resources.lightUniforms = uniformBatch ? uniformBatch.getUboResource(this.lightUniforms) : this.lightUniforms
+    this.resources.uLightMap = this.lightMapSprite.texture.source
+    this.resources.uLightSampler = this.lightMapSprite.texture.source.style
     manager.applyFilter(this, input, output, clear)
   }
 }
 
 class LightComposeFilter extends PIXI.Filter {
+  private readonly lightMatrix: InstanceType<typeof PIXI.Matrix>
+  private readonly composeUniforms: InstanceType<typeof PIXI.UniformGroup>
+
   constructor(private readonly mask: PixiSprite) {
-    super({glProgram: PIXI.GlProgram.from({vertex, fragment: composeFragment, name: 'arcanum-ordered-point-light'}),
-      resources: {composeUniforms: {uLightMatrix: {value: new PIXI.Matrix(), type: 'mat3x3<f32>'},
-        uLightColor: {value: new Float32Array([1, 1, 1]), type: 'vec3<f32>'}, uLightSign: {value: 1, type: 'f32'}},
+    const lightMatrix = new PIXI.Matrix()
+    const composeUniforms = new PIXI.UniformGroup({
+      uLightMatrix: {value: lightMatrix, type: 'mat3x3<f32>'},
+      uLightColor: {value: new Float32Array([1, 1, 1]), type: 'vec3<f32>'},
+      uLightSign: {value: 1, type: 'f32'}
+    })
+    super({
+      gpuProgram: PIXI.GpuProgram.from({
+        vertex: { source: wgslCompose, entryPoint: 'mainVertex' },
+        fragment: { source: wgslCompose, entryPoint: 'mainFragment' },
+        name: 'arcanum-ordered-point-light'
+      }),
+      glProgram: PIXI.GlProgram.from({vertex, fragment: composeFragment, name: 'arcanum-ordered-point-light'}),
+      resources: {composeUniforms,
       uLightMap: mask.texture.source, uLightSampler: mask.texture.source.style}})
+    this.lightMatrix = lightMatrix
+    this.composeUniforms = composeUniforms
   }
   contribution(tint: number, dark: boolean): void {
-    this.resources.composeUniforms.uniforms.uLightColor = new Float32Array([(tint >>> 16 & 255) / 255, (tint >>> 8 & 255) / 255, (tint & 255) / 255])
-    this.resources.composeUniforms.uniforms.uLightSign = dark ? -1 : 1
+    this.composeUniforms.uniforms.uLightColor = new Float32Array([(tint >>> 16 & 255) / 255, (tint >>> 8 & 255) / 255, (tint & 255) / 255])
+    this.composeUniforms.uniforms.uLightSign = dark ? -1 : 1
   }
   apply(manager: FilterSystem, input: Parameters<FilterSystem['applyFilter']>[1], output: Parameters<FilterSystem['applyFilter']>[2], clear: Parameters<FilterSystem['applyFilter']>[3]) {
-    manager.calculateSpriteMatrix(this.resources.composeUniforms.uniforms.uLightMatrix, this.mask)
+    manager.calculateSpriteMatrix(this.lightMatrix, this.mask)
+    const uniformBatch = (manager.renderer as { renderPipes?: { uniformBatch?: { getUboResource(group: unknown): unknown } } }).renderPipes?.uniformBatch
+    this.resources.composeUniforms = uniformBatch ? uniformBatch.getUboResource(this.composeUniforms) : this.composeUniforms
+    this.resources.uLightMap = this.mask.texture.source
+    this.resources.uLightSampler = this.mask.texture.source.style
     manager.applyFilter(this, input, output, clear)
   }
 }
@@ -184,7 +311,7 @@ class LightComposeFilter extends PIXI.Filter {
 export default class LightLayer {
   private readonly ownedLights = new Map<Light, OwnedMask>()
   private clearing = false
-  declare renderer: WebGLRenderer
+  declare renderer: Renderer
   declare viewport: Pick<Container, 'getGlobalTransform'>
   declare target: Container | undefined
   declare targets: Set<Container>
@@ -212,9 +339,9 @@ export default class LightLayer {
   private maskDrawSprite: PixiSprite
   private composeFilter: LightComposeFilter
 
-  constructor({ renderer, viewport, target, ambient, indoorAmbient }: { renderer: WebGLRenderer; viewport: Pick<Container, 'getGlobalTransform'>; target?: Container; ambient: unknown; indoorAmbient?: unknown }) {
-    if (renderer.type !== PIXI.RendererType.WEBGL) {
-      throw new Error('Static map lighting currently requires the WebGL renderer')
+  constructor({ renderer, viewport, target, ambient, indoorAmbient }: { renderer: Renderer; viewport: Pick<Container, 'getGlobalTransform'>; target?: Container; ambient: unknown; indoorAmbient?: unknown }) {
+    if (renderer.type !== PIXI.RendererType.WEBGL && renderer.type !== PIXI.RendererType.WEBGPU) {
+      throw new Error('Static map lighting requires the WebGL or WebGPU renderer')
     }
     const initialAmbient = lightRGB(ambient), initialIndoor = indoorAmbient === undefined ? undefined : lightRGB(indoorAmbient)
     this.renderer = renderer

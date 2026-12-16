@@ -143,9 +143,10 @@ export async function runSmoke() {
   if (!canvas) throw new Error('Renderer smoke fixture canvas is missing')
   await scene.create(canvas)
   const renderer = scene.pixi.renderer
-  const gl = renderer.gl
-  check(gl, 'Scene did not create a WebGL renderer')
-  check(gl.getError() === gl.NO_ERROR, 'WebGL startup reported an error')
+  const gl = 'gl' in renderer ? renderer.gl : null
+  const isWebGpu = renderer.type === PIXI.RendererType.WEBGPU
+  check(isWebGpu || gl, 'Scene did not create a WebGPU or WebGL renderer')
+  if (gl) check(gl.getError() === gl.NO_ERROR, 'WebGL startup reported an error')
 
   const image = document.createElement('canvas')
   image.width = 12
@@ -192,29 +193,69 @@ export async function runSmoke() {
       vec4 sampleColor = texture(uSampler, vTextureCoord);
       outFragColor = vec4(0.0, 0.0, sampleColor.r * iTime, sampleColor.a);
     }
+  `, `
+    struct GlobalFilterUniforms {
+      uInputSize: vec4<f32>,
+      uInputPixel: vec4<f32>,
+      uInputClamp: vec4<f32>,
+      uOutputFrame: vec4<f32>,
+      uGlobalFrame: vec4<f32>,
+      uOutputTexture: vec4<f32>,
+    };
+    struct EngineUniforms {
+      iTime: f32,
+      iResolution: vec2<f32>,
+      iMouse: vec2<f32>,
+      iWorldPosition: vec2<f32>,
+    };
+    @group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
+    @group(0) @binding(1) var uTexture: texture_2d<f32>;
+    @group(0) @binding(2) var uSampler: sampler;
+    @group(1) @binding(0) var<uniform> engineUniforms: EngineUniforms;
+    struct VSOutput {
+      @builtin(position) position: vec4<f32>,
+      @location(0) vTextureCoord: vec2<f32>,
+    };
+    @vertex
+    fn mainVertex(@location(0) aPosition: vec2<f32>) -> VSOutput {
+      let position = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;
+      let clip = vec4<f32>(
+        position.x * 2.0 / gfu.uOutputTexture.x - 1.0,
+        position.y * 2.0 * gfu.uOutputTexture.z / gfu.uOutputTexture.y - gfu.uOutputTexture.z,
+        0.0, 1.0
+      );
+      return VSOutput(clip, aPosition * gfu.uOutputFrame.zw * gfu.uInputSize.zw);
+    }
+    @fragment
+    fn mainFragment(@location(0) vTextureCoord: vec2<f32>) -> @location(0) vec4<f32> {
+      let sampleColor = textureSample(uTexture, uSampler, vTextureCoord);
+      return vec4<f32>(0.0, 0.0, sampleColor.r * engineUniforms.iTime, sampleColor.a);
+    }
   `)
-  const program = gl.createProgram()
-  if (!program) throw new Error('Could not create shader program')
-  const shaders: WebGLShader[] = []
-  for (const [name, type] of [['vertex', gl.VERTEX_SHADER], ['fragment', gl.FRAGMENT_SHADER]] as const) {
-    const shader = gl.createShader(type)
-    if (!shader) throw new Error(`Could not create ${name} shader`)
-    const shaderSource = filter.glProgram[name]
-    if (!shaderSource) throw new Error(`Custom ${name} shader source is missing`)
-    gl.shaderSource(shader, shaderSource)
-    gl.compileShader(shader)
-    const compiled = gl.getShaderParameter(shader, gl.COMPILE_STATUS)
-    const message = gl.getShaderInfoLog(shader)
-    gl.attachShader(program, shader)
-    shaders.push(shader)
-    check(compiled, `Custom ${name} shader did not compile: ${message}`)
+  if (gl) {
+    const program = gl.createProgram()
+    if (!program) throw new Error('Could not create shader program')
+    const shaders: WebGLShader[] = []
+    for (const [name, type] of [['vertex', gl.VERTEX_SHADER], ['fragment', gl.FRAGMENT_SHADER]] as const) {
+      const shader = gl.createShader(type)
+      if (!shader) throw new Error(`Could not create ${name} shader`)
+      const shaderSource = filter.glProgram[name]
+      if (!shaderSource) throw new Error(`Custom ${name} shader source is missing`)
+      gl.shaderSource(shader, shaderSource)
+      gl.compileShader(shader)
+      const compiled = gl.getShaderParameter(shader, gl.COMPILE_STATUS)
+      const message = gl.getShaderInfoLog(shader)
+      gl.attachShader(program, shader)
+      shaders.push(shader)
+      check(compiled, `Custom ${name} shader did not compile: ${message}`)
+    }
+    gl.linkProgram(program)
+    const linked = gl.getProgramParameter(program, gl.LINK_STATUS)
+    const linkMessage = gl.getProgramInfoLog(program)
+    gl.deleteProgram(program)
+    for (const shader of shaders) gl.deleteShader(shader)
+    check(linked, `Custom shader program did not link: ${linkMessage}`)
   }
-  gl.linkProgram(program)
-  const linked = gl.getProgramParameter(program, gl.LINK_STATUS)
-  const linkMessage = gl.getProgramInfoLog(program)
-  gl.deleteProgram(program)
-  for (const shader of shaders) gl.deleteShader(shader)
-  check(linked, `Custom shader program did not link: ${linkMessage}`)
   blue.filters = [filter]
   const green = new IsoSprite(scene.isometric)
   green.setTexture('renderer-smoke/1')
@@ -317,13 +358,18 @@ export async function runSmoke() {
   const lighting = lightingFixture(renderer)
   const floatingSpeech = floatingSpeechFixture(scene)
   const viewportCulling = viewportCullingFixture(scene)
-  const glError = gl.getError()
-  check(glError === gl.NO_ERROR, `WebGL draw/extraction error: ${glError}`)
-  const debugInfo = gl.getExtension('WEBGL_debug_renderer_info')
+  const glError = gl ? gl.getError() : 0
+  if (gl) check(glError === gl.NO_ERROR, `WebGL draw/extraction error: ${glError}`)
+  const debugInfo = gl ? gl.getExtension('WEBGL_debug_renderer_info') : null
+  const gpuAdapterInfo = 'gpu' in renderer ? (renderer as { gpu?: { adapter?: { info?: { vendor?: string; architecture?: string; device?: string; description?: string } } } }).gpu?.adapter?.info : undefined
+  const gpuName = gpuAdapterInfo
+    ? [gpuAdapterInfo.vendor, gpuAdapterInfo.architecture, gpuAdapterInfo.device, gpuAdapterInfo.description].filter(Boolean).join(' ') || 'webgpu'
+    : (gl ? (debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : 'unknown')
   const report = {
     pixi: PIXI.VERSION,
-    webgl: gl.getParameter(gl.VERSION),
-    gpu: debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+    backend: renderer.name,
+    webgl: gl ? gl.getParameter(gl.VERSION) : null,
+    gpu: gpuName,
     size: { width, height },
     samples,
     roofs,

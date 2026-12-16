@@ -1,7 +1,7 @@
 const fs = require('node:fs') as typeof import('node:fs')
 const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
-const { app, BrowserWindow } = require('electron') as typeof import('electron')
+const { app, BrowserWindow, protocol } = require('electron') as typeof import('electron')
 const fixture = process.argv[2]
 const softwareRendering = process.argv.includes('--software-rendering')
 const errors = []
@@ -20,7 +20,16 @@ if (softwareRendering) {
   // This mode executes only our owned local fixture. Explicit opt-in avoids
   // Chromium's deprecated automatic software-WebGL fallback path.
   app.commandLine.appendSwitch('enable-unsafe-swiftshader')
+} else if (process.platform === 'linux') {
+  if (process.env.DISPLAY && !app.commandLine.hasSwitch('ozone-platform')) {
+    app.commandLine.appendSwitch('ozone-platform', 'x11')
+  }
+  app.commandLine.appendSwitch('enable-unsafe-webgpu')
+  app.commandLine.appendSwitch('enable-features', 'Vulkan,VulkanFromANGLE,DefaultANGLEVulkan')
 }
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'smoke', privileges: { standard: true, secure: true, supportFetchAPI: true } }
+])
 
 function finish(ok, renderer = null, error = null) {
   if (finished) return
@@ -32,6 +41,9 @@ function finish(ok, renderer = null, error = null) {
 }
 const timeout = setTimeout(() => finish(false, null, 'Renderer smoke timed out'), 30000)
 app.whenReady().then(async () => {
+  protocol.handle('smoke', () => new Response('<!doctype html><html><body style="margin:0"><canvas></canvas></body></html>', {
+    headers: { 'content-type': 'text/html' }
+  }))
   window = new BrowserWindow({
     width: 128,
     height: 128,
@@ -49,7 +61,7 @@ app.whenReady().then(async () => {
     if (event.level === 'error') errors.push(event.message)
   })
   window.webContents.on('render-process-gone', (_event, details) => finish(false, null, `Renderer exited: ${details.reason}`))
-  await window.loadURL('data:text/html,<html><body style="margin:0"><canvas></canvas></body></html>')
+  await window.loadURL('smoke://fixture/')
   const renderer = await window.webContents.executeJavaScript(`require(${JSON.stringify(fixture)}).runSmoke()`)
   if (softwareRendering && !/swiftshader/i.test(renderer.gpu)) {
     throw new Error(`SwiftShader was requested but the renderer reported: ${renderer.gpu}`)

@@ -1,4 +1,4 @@
-import type { WebGLRenderer, Texture, AlphaFilter, Container, RenderOptions } from 'pixi.js'
+import type { Renderer, Texture, AlphaFilter, Container, RenderOptions } from 'pixi.js'
 import PIXI from '../src/client/libs/PIXI'
 import LightLayer from '../src/client/LightLayer'
 
@@ -11,7 +11,7 @@ function close(actual: readonly number[], expected: readonly number[], label: st
     `${label}: expected ${expected}, received ${actual}`)
 }
 
-export function lightingFixture(renderer: WebGLRenderer) {
+export function lightingFixture(renderer: Renderer) {
   const originalSize = { width: renderer.screen.width, height: renderer.screen.height }
   const root = new PIXI.Container()
   const viewport = new PIXI.Container()
@@ -222,7 +222,9 @@ export function lightingFixture(renderer: WebGLRenderer) {
     close(sampled.head, [99, 148, 204, 255], 'Tall object ground-sampled head tint')
     close(sampled.body, sampled.head, 'Tall object head/body use one ground factor')
     check(sampled.hole[3] === 0, 'Ground sampling filled a transparent object pixel')
-    close(sampled.translucent, [50, 74, 102, 128], 'Ground sampling preserved partial artwork alpha')
+    // PixiJS WebGL extract.pixels() reads premultiplied RGBA from gl.readPixels,
+    // while WebGPU extract.pixels() reads straight RGBA from Canvas2D getImageData.
+    close(sampled.translucent, renderer.type === PIXI.RendererType.WEBGPU ? [100, 148, 204, 128] : [50, 74, 102, 128], 'Ground sampling preserved partial artwork alpha')
     const fullTint = tall.tint
     worldPoint.x = 8
     tall.position.x = 8
@@ -289,7 +291,7 @@ export function lightingFixture(renderer: WebGLRenderer) {
 }
 
 /** Real WebGL pixels and public light mutations; no Source permission or FPS claim. */
-function lightViewportCullingFixture(renderer: WebGLRenderer) {
+function lightViewportCullingFixture(renderer: Renderer) {
   const size = {width: renderer.screen.width, height: renderer.screen.height}, root = new PIXI.Container(), viewport = new PIXI.Container()
   const outdoor = new PIXI.Container(), indoor = new PIXI.Container()
   root.addChild(viewport); viewport.addChild(outdoor, indoor)
@@ -310,7 +312,7 @@ function lightViewportCullingFixture(renderer: WebGLRenderer) {
   const order = layer.worldLights.children.slice(), cases: {name: string; calls: number}[] = []
   const frame = (name: string, calls: number) => {
     const render = renderer.render; let actual = 0
-    try { renderer.render = function (this: WebGLRenderer, ...args: [Container | RenderOptions, Parameters<WebGLRenderer['render']>[1]?]) { actual++; Reflect.apply(render, this, args) }; layer.update() }
+    try { renderer.render = function (this: Renderer, ...args: [Container | RenderOptions, Parameters<Renderer['render']>[1]?]) { actual++; Reflect.apply(render, this, args) }; layer.update() }
     finally { renderer.render = render }
     check(actual === calls, `${name}: expected ${calls} light passes, received ${actual}`)
     check(order.every((node, index) => layer.worldLights.children[index] === node), `${name}: culling changed light source order`)

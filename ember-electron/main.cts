@@ -224,6 +224,23 @@ const hostMicroProfiler = new HostMicroProfiler()
 let profileExportActive = false
 
 app.setName('OpenArcanum')
+if (process.platform === 'linux' &&
+    !app.commandLine.hasSwitch('enable-unsafe-swiftshader') &&
+    app.commandLine.getSwitchValue('use-angle') !== 'swiftshader' &&
+    !app.commandLine.hasSwitch('disable-webgpu')) {
+  // Chromium's Wayland Ozone surface factory does not support Vulkan yet;
+  // prefer X11/XWayland when DISPLAY is available unless the caller pinned ozone-platform.
+  if (process.env.DISPLAY && !app.commandLine.hasSwitch('ozone-platform')) {
+    app.commandLine.appendSwitch('ozone-platform', 'x11')
+  }
+  app.commandLine.appendSwitch('enable-unsafe-webgpu')
+  const existingFeatures = app.commandLine.getSwitchValue('enable-features')
+    .split(',').map(feature => feature.trim()).filter(Boolean)
+  for (const feature of ['Vulkan', 'VulkanFromANGLE', 'DefaultANGLEVulkan']) {
+    if (!existingFeatures.includes(feature)) existingFeatures.push(feature)
+  }
+  app.commandLine.appendSwitch('enable-features', existingFeatures.join(','))
+}
 if (automated) {
   const smokeUserData = fs.mkdtempSync(path.join(os.tmpdir(), 'openarcanum-electron-smoke-'))
   app.setPath('userData', smokeUserData)
@@ -312,7 +329,7 @@ async function finishSmoke(renderer: RendererReport | null = null, reason: strin
     application: { url: loadUrl, uiRoot, dataPath: config.dataPath, dataDirectoryExists: fs.existsSync(config.dataPath) },
     compatibility: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true },
     graphics: {
-      switches: Object.fromEntries(['use-gl', 'use-angle', 'enable-unsafe-swiftshader', 'disable-gpu-vsync', 'disable-frame-rate-limit',
+      switches: Object.fromEntries(['use-gl', 'use-angle', 'enable-unsafe-webgpu', 'enable-features', 'enable-unsafe-swiftshader', 'disable-gpu-vsync', 'disable-frame-rate-limit',
         'disable-backgrounding-occluded-windows', 'disable-renderer-backgrounding', 'disable-background-timer-throttling', 'force-device-scale-factor', 'ozone-platform']
         .map(name => [name, {present: app.commandLine.hasSwitch(name), value: app.commandLine.getSwitchValue(name)}])),
       featureStatus: app.getGPUFeatureStatus()

@@ -1,4 +1,4 @@
-import type { Application, Container, WebGLRenderer } from 'pixi.js'
+import type { Application, Container, Renderer as PixiAppRenderer } from 'pixi.js'
 import {rendererProfile} from '../shared/profiler/runtime'
 import type { AssetDescriptor, AssetTarget } from '../shared/assets/AssetLoader'
 import type Projector from './isometric/Projector'
@@ -121,7 +121,7 @@ export default class Scene {
   declare canvas: HTMLCanvasElement
   declare stats: { lastFrameTime: number | null; lastUpdateTime: number | null }
   declare stopped: boolean
-  declare pixi: Application<WebGLRenderer>
+  declare pixi: Application<PixiAppRenderer>
   declare camera: Camera
   declare isometric: Isometric
   declare iso: Projector
@@ -363,7 +363,7 @@ export default class Scene {
   stop() {
     this.stopped = true
     if (this.frameRequest) global.cancelAnimationFrame(this.frameRequest)
-    this.renderer.stop()
+    this.renderer?.stop()
   }
 
   /**
@@ -406,7 +406,7 @@ export default class Scene {
       autoStart: false,
       canvas,
       backgroundAlpha: 0,
-      preference: 'webgl',
+      preference: 'webgpu',
       resolution: window.devicePixelRatio || 1,
       resizeTo: window
     })
@@ -626,7 +626,7 @@ export default class Scene {
    * @param height
    */
   resizeViewport(width: number, height: number) {
-    this.renderer.viewport.resize(width, height)
+    this.renderer?.viewport?.resize(width, height)
   }
 
   /**

@@ -156,7 +156,8 @@ export default class PixiRenderer extends BaseRenderer {
     if(floatingMap?.rootGroup&&typeof this.clientEngine.renderOriginalFloatingSpeech==='function')this.clientEngine.renderOriginalFloatingSpeech(Math.floor(performance.now())>>>0,{world:floatingMap.rootGroup,width:this.pixi.screen.width,height:this.pixi.screen.height,zoomPolicy:'screen-pixel-fixed'})
     const submit = rendererProfile.begin('renderer', 'Pixi draw submission')
     try {
-      if (submit) this.profilerGpu.begin(this.renderer.gl)
+      const gl = 'gl' in this.renderer ? this.renderer.gl : undefined
+      if (submit && gl) this.profilerGpu.begin(gl)
       else this.profilerGpu.dispose()
       this.renderer.render({ container: this.pixi.stage })
     } finally {

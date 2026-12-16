@@ -117,8 +117,8 @@
     "@embroider/config-meta-loader": "1.0.1",
     "@embroider/core": "4.6.11",
     "@embroider/macros": "1.21.4",
-    "@embroider/router": "4.0.1",
-    "@embroider/vite": "1.8.3",
+    "@embroider/router": "4.1.0",
+    "@embroider/vite": "1.8.5",
     "@glimmer/component": "2.2.1",
     "@rollup/plugin-babel": "7.2.1",
     "@shopify/draggable": "1.2.1",
@@ -141,7 +141,7 @@
     "ember-cli": "7.5.0",
     "ember-cli-babel": "8.3.2",
     "ember-cli-htmlbars": "7.0.1",
-    "ember-intl": "9.4.2",
+    "ember-intl": "9.4.3",
     "ember-load-initializers": "3.0.1",
     "ember-qunit": "9.3.0",
     "ember-resolver": "13.3.0",
@@ -153,7 +153,7 @@
     "qunit-dom": "3.6.0",
     "sass": "1.109.0",
     "typescript": "7.0.2",
-    "vite": "8.4.2"
+    "vite": "8.4.4"
   },
   "engines": {
     "node": ">=24.11.0 <25",

@@ -72,12 +72,61 @@ void main() {
   finalColor = artwork * (vArtCoord.y >= uWaterline ? uLowerAlpha : 1.0);
 }`
 
+const wgsl = `
+struct GlobalFilterUniforms {
+  uInputSize: vec4<f32>,
+  uInputPixel: vec4<f32>,
+  uInputClamp: vec4<f32>,
+  uOutputFrame: vec4<f32>,
+  uGlobalFrame: vec4<f32>,
+  uOutputTexture: vec4<f32>,
+};
+struct WadingUniforms {
+  uArtMatrix: mat3x3<f32>,
+  uWaterline: f32,
+  uLowerAlpha: f32,
+};
+@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
+@group(0) @binding(1) var uTexture: texture_2d<f32>;
+@group(0) @binding(2) var uSampler: sampler;
+@group(1) @binding(0) var<uniform> wadingUniforms: WadingUniforms;
+struct VSOutput {
+  @builtin(position) position: vec4<f32>,
+  @location(0) vTextureCoord: vec2<f32>,
+  @location(1) vArtCoord: vec2<f32>,
+};
+@vertex
+fn mainVertex(@location(0) aPosition: vec2<f32>) -> VSOutput {
+  let position = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;
+  let clip = vec4<f32>(
+    position.x * 2.0 / gfu.uOutputTexture.x - 1.0,
+    position.y * 2.0 * gfu.uOutputTexture.z / gfu.uOutputTexture.y - gfu.uOutputTexture.z,
+    0.0, 1.0
+  );
+  let vTextureCoord = aPosition * gfu.uOutputFrame.zw * gfu.uInputSize.zw;
+  let vArtCoord = (wadingUniforms.uArtMatrix * vec3<f32>(vTextureCoord, 1.0)).xy;
+  return VSOutput(clip, vTextureCoord, vArtCoord);
+}
+@fragment
+fn mainFragment(
+  @location(0) vTextureCoord: vec2<f32>,
+  @location(1) vArtCoord: vec2<f32>
+) -> @location(0) vec4<f32> {
+  let artwork = textureSample(uTexture, uSampler, vTextureCoord);
+  return artwork * select(1.0, wadingUniforms.uLowerAlpha, vArtCoord.y >= wadingUniforms.uWaterline);
+}`
+
 /** One presentation-owned filter. It shares the immutable program, never the
  * per-sprite matrix/uniforms; destroying it must not destroy that program or
- * any shared ART texture. Only the WebGL renderer is currently supported. */
+ * any shared ART texture. Supports both WebGPU and WebGL renderers. */
 export class NativeWadingFilter extends PIXI.Filter {
   constructor(private readonly sprite: Sprite) {
     super({
+      gpuProgram: PIXI.GpuProgram.from({
+        vertex: { source: wgsl, entryPoint: 'mainVertex' },
+        fragment: { source: wgsl, entryPoint: 'mainFragment' },
+        name: 'arcanum-native-wading',
+      }),
       glProgram: PIXI.GlProgram.from({ vertex, fragment, name: 'arcanum-native-wading' }),
       resources: { wadingUniforms: {
         uArtMatrix: { value: new PIXI.Matrix(), type: 'mat3x3<f32>' },

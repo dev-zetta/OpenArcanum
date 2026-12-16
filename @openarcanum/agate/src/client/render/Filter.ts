@@ -15,7 +15,7 @@ export class Filter extends PIXI.Filter {
    * @param fragShader
    * @param vertShader
    */
-  constructor(vertShader: string, fragShader: string) {
+  constructor(vertShader: string, fragShader: string, wgslShader?: string) {
     vertShader = vertShader.replace(`#include default`, default_vertex)
     vertShader = vertShader.replace(`#include header`, header_vertex)
 
@@ -23,6 +23,12 @@ export class Filter extends PIXI.Filter {
     fragShader = fragShader.replace(`#include default`, default_fragment)
 
     super({
+      ...(wgslShader ? {
+        gpuProgram: PIXI.GpuProgram.from({
+          vertex: { source: wgslShader, entryPoint: 'mainVertex' },
+          fragment: { source: wgslShader, entryPoint: 'mainFragment' }
+        })
+      } : {}),
       glProgram: PIXI.GlProgram.from({ vertex: vertShader, fragment: fragShader }),
       resources: {
         engineUniforms: {

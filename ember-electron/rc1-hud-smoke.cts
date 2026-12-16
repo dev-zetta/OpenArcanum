@@ -268,10 +268,15 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
         }
         return { total, visible, culled };
       };
-      const gl = c.scene?.pixi?.renderer?.gl;
+      const pixiRenderer = c.scene?.pixi?.renderer;
+      const gl = pixiRenderer?.gl;
       const dbgExt = gl ? gl.getExtension('WEBGL_debug_renderer_info') : null;
-      const gpuRenderer = dbgExt && gl ? gl.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) : 'unknown';
+      const gpuAdapterInfo = pixiRenderer?.gpu?.adapter?.info;
+      const gpuRenderer = gpuAdapterInfo
+        ? [gpuAdapterInfo.vendor, gpuAdapterInfo.architecture, gpuAdapterInfo.device, gpuAdapterInfo.description].filter(Boolean).join(' ') || 'webgpu'
+        : (dbgExt && gl ? gl.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) : 'unknown');
       const sceneStats = {
+        rendererName: pixiRenderer?.name ?? 'unknown',
         gpuRenderer,
         dpr: window.devicePixelRatio,
         canvasSize: [c.scene?.canvas?.width, c.scene?.canvas?.height],

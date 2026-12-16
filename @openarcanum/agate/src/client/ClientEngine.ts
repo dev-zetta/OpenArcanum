@@ -1197,7 +1197,7 @@ export default class ClientEngine extends ClientNetwork {
       }
     }
     const sprite = this.player && this.player.visual.classes.current.sprite
-    const center = this.scene && this.scene.renderer.viewport.center
+    const center = this.scene?.renderer?.viewport?.center
     const interaction = this.interactionState ? { ...this.interactionState,
       ...(this.interactionState.items ? { items: this.interactionState.items.map( (item)=>({...item}))}:{})}:null
     return {

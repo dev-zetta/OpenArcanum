@@ -83,6 +83,52 @@ void main() {
   finalColor = artwork * mix(uAlpha.x, uAlpha.y, clamp((x - uClip.x) / uClip.y, 0.0, 1.0));
 }`
 
+const wgsl = `
+struct GlobalFilterUniforms {
+  uInputSize: vec4<f32>,
+  uInputPixel: vec4<f32>,
+  uInputClamp: vec4<f32>,
+  uOutputFrame: vec4<f32>,
+  uGlobalFrame: vec4<f32>,
+  uOutputTexture: vec4<f32>,
+};
+struct WallOcclusionUniforms {
+  uArtMatrix: mat3x3<f32>,
+  uAlpha: vec2<f32>,
+  uClip: vec2<f32>,
+  uMirror: f32,
+};
+@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
+@group(0) @binding(1) var uTexture: texture_2d<f32>;
+@group(0) @binding(2) var uSampler: sampler;
+@group(1) @binding(0) var<uniform> wallOcclusionUniforms: WallOcclusionUniforms;
+struct VSOutput {
+  @builtin(position) position: vec4<f32>,
+  @location(0) vTextureCoord: vec2<f32>,
+  @location(1) vArtCoord: vec2<f32>,
+};
+@vertex
+fn mainVertex(@location(0) aPosition: vec2<f32>) -> VSOutput {
+  let position = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;
+  let clip = vec4<f32>(
+    position.x * 2.0 / gfu.uOutputTexture.x - 1.0,
+    position.y * 2.0 * gfu.uOutputTexture.z / gfu.uOutputTexture.y - gfu.uOutputTexture.z,
+    0.0, 1.0
+  );
+  let vTextureCoord = aPosition * gfu.uOutputFrame.zw * gfu.uInputSize.zw;
+  let vArtCoord = (wallOcclusionUniforms.uArtMatrix * vec3<f32>(vTextureCoord, 1.0)).xy;
+  return VSOutput(clip, vTextureCoord, vArtCoord);
+}
+@fragment
+fn mainFragment(
+  @location(0) vTextureCoord: vec2<f32>,
+  @location(1) vArtCoord: vec2<f32>
+) -> @location(0) vec4<f32> {
+  let artwork = textureSample(uTexture, uSampler, vTextureCoord);
+  let x = mix(vArtCoord.x, 1.0 - vArtCoord.x, wallOcclusionUniforms.uMirror);
+  return artwork * mix(wallOcclusionUniforms.uAlpha.x, wallOcclusionUniforms.uAlpha.y, clamp((x - wallOcclusionUniforms.uClip.x) / wallOcclusionUniforms.uClip.y, 0.0, 1.0));
+}`
+
 /** One sprite owns its uniforms and inverse-frame matrix. The shader program
  * and source atlas remain shared resources; destroying this filter never
  * destroys either. It composes with the existing static-light filter. */
@@ -90,7 +136,13 @@ export class NativeWallOcclusionFilter extends PIXI.Filter {
   private alphaLeft = 255
   private alphaRight = 255
   constructor(private readonly sprite: Sprite) {
-    super({glProgram: PIXI.GlProgram.from({vertex, fragment, name: 'arcanum-native-wall-occlusion'}),
+    super({
+      gpuProgram: PIXI.GpuProgram.from({
+        vertex: {source: wgsl, entryPoint: 'mainVertex'},
+        fragment: {source: wgsl, entryPoint: 'mainFragment'},
+        name: 'arcanum-native-wall-occlusion',
+      }),
+      glProgram: PIXI.GlProgram.from({vertex, fragment, name: 'arcanum-native-wall-occlusion'}),
       resources: {wallOcclusionUniforms: {
         uArtMatrix: {value: new PIXI.Matrix(), type: 'mat3x3<f32>'},
         uAlpha: {value: new Float32Array([1, 1]), type: 'vec2<f32>'},
