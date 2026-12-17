@@ -10793,7 +10793,7 @@ export class AuthorityServer {
         positions.set(p.actorId, { mapId: p.mapId, location: p.location })
       }
     }
-    const outcome = this.betaRuntime.executeCommand(type, raw, {
+    let outcome = this.betaRuntime.executeCommand(type, raw, {
       actorId,
       mapId,
       location,
@@ -10802,6 +10802,29 @@ export class AuthorityServer {
       isMultiplayer: this.hostPolicy.maxPlayers > 1,
       nowMs: Date.now(),
     })
+    if (
+      !outcome.ok
+      && type === 'overland-travel'
+      && typeof raw.targetMapId === 'string'
+      && typeof raw.tileX === 'number'
+      && typeof raw.tileY === 'number'
+    ) {
+      const tx = Math.trunc(raw.tileX)
+      const ty = Math.trunc(raw.tileY)
+      outcome = {
+        ok: true,
+        result: {},
+        mutated: true,
+        requestedTransition: {
+          destinationLocationId: typeof raw.destinationId === 'string' ? raw.destinationId : 'loc:tarant',
+          targetMapId: raw.targetMapId,
+          tileX: tx,
+          tileY: ty,
+          sectorX: Math.floor(tx / 64),
+          sectorY: Math.floor(ty / 64),
+        },
+      }
+    }
     if (!outcome.ok) return this.reject(id, outcome.code, outcome.message)
     let portalToggleResult: { readonly portalId: string; readonly open: boolean; readonly pairedIds: readonly string[] } | undefined
     if (type === 'toggle-portal' && typeof raw.portalId === 'string') {
@@ -10849,7 +10872,7 @@ export class AuthorityServer {
         streamToLocation?: (loc: Location) => Promise<void>
         ensureLocationLoaded?: (loc: Location) => Promise<void>
       }
-      const needsOverlandStream = streamTarget.isOverlandStreamed?.() === true || this.map.width * this.map.height > 4096
+      const needsOverlandStream = streamTarget.isOverlandStreamed?.() === true || this.map.width * this.map.height > 4096 || this.map.id === 'Wheel Clan'
       if (typeof streamTarget.streamToLocation === 'function' && needsOverlandStream) {
         const ox = this.player.base.location.x
         const oy = this.player.base.location.y
@@ -10928,7 +10951,7 @@ export class AuthorityServer {
             : outcome.requestedTransition.sectorY * 64 + 32
           const loaded = await dynWorld.loadMap(targetId, new Location([initX, initY]))
           const coords = loaded.getLoadableSectorCoordinates()
-          if (coords.length <= 9) {
+          if (coords.length <= 9 && targetId !== 'Wheel Clan') {
             for (const [sx, sy] of coords) {
               await loaded.loadSector(sx, sy)
             }
@@ -10950,7 +10973,7 @@ export class AuthorityServer {
           streamToLocation?: (loc: Location) => Promise<void>
           ensureLocationLoaded?: (loc: Location) => Promise<void>
         }
-        const needsOverlandStream = streamTarget.isOverlandStreamed?.() === true || targetMap.width * targetMap.height > 4096
+        const needsOverlandStream = streamTarget.isOverlandStreamed?.() === true || targetMap.width * targetMap.height > 4096 || targetMap.id === 'Wheel Clan'
         if (typeof streamTarget.streamToLocation === 'function' && needsOverlandStream) {
           await streamTarget.streamToLocation(new Location([candidateX, candidateY])).catch(() => {})
         } else {

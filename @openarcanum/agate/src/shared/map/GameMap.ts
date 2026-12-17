@@ -298,7 +298,7 @@ export default class GameMap {
         location.x >= this.width * Sector.Width || location.y >= this.height * Sector.Height) {
       throw new Error('Map landing is outside its bounds')
     }
-    if (this.loadedSectorRegion && (this.streamedSectorIds.size > 0 || !this.isSectorInLoadedRegion(location.sectorX, location.sectorY))) {
+    if (this.loadedSectorRegion) {
       for (const existingKey of this.loadedSectors.keys()) this.streamedSectorIds.add(existingKey)
       const w = Math.max(4, this.loadedSectorRegion.width)
       const h = Math.max(4, this.loadedSectorRegion.height)

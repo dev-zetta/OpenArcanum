@@ -501,7 +501,9 @@ export default class AssetLoader {
    */
   async createAndLoadImage(src: string, callback: ((error: false, image: HTMLImageElement | ImageBitmap) => unknown) | null = null) {
     let image: HTMLImageElement | ImageBitmap
-    if (typeof Image === 'function' && typeof URL?.createObjectURL === 'function') {
+    if (typeof createImageBitmap === 'function') {
+      image = await createImageBitmap(await this.loadFileToBlob(src))
+    } else if (typeof Image === 'function' && typeof URL?.createObjectURL === 'function') {
       const url = await this.loadFileToBlobUrl(src)
       try {
         const img = new Image()
@@ -511,8 +513,6 @@ export default class AssetLoader {
       } finally {
         URL.revokeObjectURL(url)
       }
-    } else if (typeof createImageBitmap === 'function') {
-      image = await createImageBitmap(await this.loadFileToBlob(src))
     } else {
       const img = new Image()
       img.src = await this.loadFileToDataUrl(src)

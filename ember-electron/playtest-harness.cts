@@ -418,6 +418,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           if (!(chosen instanceof HTMLElement)) return { ok: false, error: 'Matching dialogue option not found' };
           const clickedText = (chosen.textContent || '').trim();
           chosen.click();
+          if (bridge?.pendingDialogueScriptPromise) {
+            await bridge.pendingDialogueScriptPromise;
+          }
           await new Promise(r => setTimeout(r, 200));
           return { ok: true, clickedText };
         })()`)

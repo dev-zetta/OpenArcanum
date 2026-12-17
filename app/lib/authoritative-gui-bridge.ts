@@ -615,6 +615,8 @@ export class AuthoritativeGuiBridge {
   private retailXpEarned = 0
   private retailKills = 0
   private persuasionQuarterRanks = 0
+  private readonly allocatedAttributeBonuses = new Map<string, number>()
+  pendingDialogueScriptPromise: Promise<void> | null = null
   private activeRetailDialogue: {
     readonly dlgPath: string
     readonly npcName: string
@@ -824,7 +826,17 @@ export class AuthoritativeGuiBridge {
     const t = (item.type ?? '').toLowerCase()
     if (t === 'weapon' || /dagger|sword|axe|mace|hammer|staff|bow|rifle|pistol|gun|revolver|flintlock|rapier|blade/.test(l)) return 'weapon'
     if (l.includes('shield')) return 'shield'
-    if (l.includes('helmet') || l.includes('helm') || l.includes('hat') || /\bcap\b/.test(l) || l.includes('chapeau')) return 'helmet'
+    if (
+      l.includes('helmet')
+      || l.includes('helm')
+      || l.includes('hat')
+      || /\bcap\b/.test(l)
+      || l.includes('chapeau')
+      || l.includes('spectacle')
+      || l.includes('glasses')
+      || l.includes('goggle')
+      || l.includes('eye gear')
+    ) return 'helmet'
     if (l.includes('glove') || l.includes('gauntlet')) return 'gauntlets'
     if (l.includes('boot') || l.includes('shoe')) return 'boots'
     if (l.includes('amulet') || l.includes('medallion') || l.includes('necklace')) return 'medallion'
@@ -894,6 +906,20 @@ export class AuthoritativeGuiBridge {
       })
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: found.label }
     }
+    if (lower.includes("m'in gorad") || lower.includes('gorad') || found.prototypeId === 5203 || found.prototypeId === 14083) {
+      const rText = this.retailQuestLog.rumors['2046']
+        ?? "M'in Gorad's letter proves that dark elves operating through Stillwater arranged the banishment of the Black Mountain Clan."
+      if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
+      const noteText = this.retailGameNotes['1024']
+        ?? "Loghaire,\n\nThe Black Mountain Clan refused to abandon their engines or yield their mines. By arrangement with Tarant, they have been exiled beyond the known world. See that the Wheel Clan does not interfere, lest your own people share their fate.\n\n— M'in Gorad"
+      this.pushLog("Examined M'in Gorad's Letter — dark elves traced to Stillwater!")
+      this.openWrittenDocument({
+        title: found.label,
+        kind: 'note',
+        pages: [noteText],
+      })
+      return { ok: true, action: 'examine-document', item: found.label, documentTitle: found.label }
+    }
     if (lower.includes('note') || lower.includes('letter') || lower.includes('journal') || lower.includes('wilhemina')) {
       const noteText = this.retailGameNotes['1063'] ?? 'My dearest Jared,\n\nI board the I.F.S. Zephyr this morning bound for Tarant. Every newspaper hails this marvel of steam and hydrogen, yet I cannot shake an uneasy chill. Watch for my telegram upon arrival.\n\nForever yours,\nWilhemina'
       this.openWrittenDocument({
@@ -904,20 +930,24 @@ export class AuthoritativeGuiBridge {
       return { ok: true, action: 'read-note', item: found.label, documentTitle: found.label }
     }
 
+    const isWheelClanSpectacles = found.prototypeId === 2806 || found.prototypeId === 8227 || lower.includes('spectacle')
     if (found.equippedSlot) {
       if (this.localEquippedSlots.get(found.equippedSlot)?.id === found.id) {
         this.localEquippedSlots.delete(found.equippedSlot)
+        if (isWheelClanSpectacles) this.dialogueGlobalFlags.set(2095, 0)
         this.pushLog(`Unequipped ${found.label}.`)
         this.scheduleSync(0)
         return { ok: true, action: 'unequip', item: found.label, slot: found.equippedSlot }
       }
       await this.client.unequipInventorySlot(found.equippedSlot)
+      if (isWheelClanSpectacles) this.dialogueGlobalFlags.set(2095, 0)
       this.pushLog(`Unequipped ${found.label}.`)
       return { ok: true, action: 'unequip', item: found.label, slot: found.equippedSlot }
     }
 
     if (found.equipSlots && found.equipSlots.length > 0) {
       await this.client.equipInventoryItem(found.id, found.equipSlots[0])
+      if (isWheelClanSpectacles) this.dialogueGlobalFlags.set(2095, 1)
       this.pushLog(`Equipped ${found.label}.`)
       return { ok: true, action: 'equip', item: found.label, slot: found.equipSlots[0] }
     }
@@ -925,6 +955,7 @@ export class AuthoritativeGuiBridge {
     const inferredSlot = this.inferEquipmentSlot(found)
     if (inferredSlot) {
       this.localEquippedSlots.set(inferredSlot, { ...found, equippedSlot: inferredSlot })
+      if (isWheelClanSpectacles) this.dialogueGlobalFlags.set(2095, 1)
       this.pushLog(`Equipped ${found.label} (${inferredSlot}).`)
       this.scheduleSync(0)
       return { ok: true, action: 'equip', item: found.label, slot: inferredSlot }
@@ -1207,7 +1238,9 @@ export class AuthoritativeGuiBridge {
       if (qLower.includes('shrouded')) targetArea = { id: 1, name: 'Shrouded Hills', description: 'A small mining town.', tile: [84176, 90226] }
       else if (qLower.includes('crash')) targetArea = { id: 2, name: 'Crash Site', description: 'The remains of the crashed blimp.', tile: [82592, 92960] }
       else if (qLower.includes('tarant')) targetArea = { id: 21, name: 'Tarant', description: 'The industrial capital of Arcanum.', tile: [65663, 62178] }
-      else if (qLower.includes('black mountain') || qLower === 'bmc') targetArea = { id: 7, name: 'Black Mountain Clan', description: 'Ancient Dwarven mines high in the Stonewall Range.', tile: [73120, 74208] }
+      else if (qLower.includes('black mountain') || qLower === 'bmc') targetArea = { id: 7, name: 'The Black Mountain Mines', description: 'Ancient Dwarven mines high in the Stonewall Range.', tile: [48174, 83690] }
+      else if (qLower.includes('wheel clan')) targetArea = { id: 9, name: 'Wheel Clan', description: 'Hidden Dwarven stronghold beneath the Stonewall Range.', tile: [42562, 61050] }
+      else if (qLower.includes('stillwater')) targetArea = { id: 10, name: 'Stillwater', description: 'A quiet mountain village near Hardin\'s Pass.', tile: [48162, 76113] }
       else return { ok: false, error: `Unknown overland destination "${q}"` }
     }
 
@@ -1222,6 +1255,7 @@ export class AuthoritativeGuiBridge {
       7: 'loc:wheel-clan',
       8: 'loc:ashbury',
       9: 'loc:wheel-clan',
+      10: 'loc:quintarra',
       19: 'loc:isle-of-despair',
       21: 'loc:tarant',
     }
@@ -1275,8 +1309,12 @@ export class AuthoritativeGuiBridge {
       await clientAny.scene.addMap?.(clientAny.map)
     }
 
+    const curBetaLoc = this.controller.viewModel.snapshot?.overland?.currentLocationId
+    const effectiveBetaDestId = curBetaLoc === betaDestId
+      ? (betaDestId === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant')
+      : betaDestId
     const res = (await this.dispatchBeta('overland-travel', {
-      destinationId: betaDestId,
+      destinationId: effectiveBetaDestId,
       discoverFirst: true,
       targetMapId: 'Arcanum1-024-fixed',
       tileX: targetArea.tile[0],
@@ -1543,6 +1581,70 @@ export class AuthoritativeGuiBridge {
     if (sp.includes('1e971d5ce147') || (mapId === 'BMC' && tx === 66 && ty === 530)) {
       return { objectName: 'Dwarven Stairs Up', targetMapId: 'BMC', tileX: 87, tileY: 649, label: 'Black Mountain Mines — Level 1 North' }
     }
+    if (sp.includes('10528b16e724') || (mapId === 'Arcanum1-024-fixed' && tx === 42557 && ty === 61039)) {
+      return { objectName: 'Wheel Clan Hidden Entrance', targetMapId: 'Wheel Clan', tileX: 96, tileY: 696, label: 'The Wheel Clan — Entrance Hall' }
+    }
+    if (sp.includes('8aa5aed36b0e') || (mapId === 'Wheel Clan' && tx === 96 && ty === 699)) {
+      return { objectName: 'Wheel Clan Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 42562, tileY: 61050, label: 'The Wheel Clan — Mountain Exterior' }
+    }
+    if (sp.includes('13124d2559ba') || (mapId === 'Wheel Clan' && tx === 79 && ty === 646)) {
+      return { objectName: 'Dwarven Stairs', targetMapId: 'Wheel Clan', tileX: 75, tileY: 479, label: 'The Wheel Clan — Residential Plaza' }
+    }
+    if (sp.includes('bb4e6421a615') || (mapId === 'Wheel Clan' && tx === 74 && ty === 478)) {
+      return { objectName: 'Dwarven Stairs', targetMapId: 'Wheel Clan', tileX: 80, tileY: 647, label: 'The Wheel Clan — Entrance Hall' }
+    }
+    if (sp.includes('58abf8f1b90b') || (mapId === 'Wheel Clan' && tx === 111 && ty === 646)) {
+      return { objectName: 'Dwarven Stairs', targetMapId: 'Wheel Clan', tileX: 121, tileY: 475, label: 'The Wheel Clan — Market Tier' }
+    }
+    if (sp.includes('48e563f393c7') || (mapId === 'Wheel Clan' && tx === 121 && ty === 474)) {
+      return { objectName: 'Dwarven Stairs', targetMapId: 'Wheel Clan', tileX: 111, tileY: 648, label: 'The Wheel Clan — Entrance Hall' }
+    }
+    if (sp.includes('11b492c4') || (mapId === 'Wheel Clan' && tx === 98 && ty === 450)) {
+      return { objectName: 'Dwarven Passage', targetMapId: 'Wheel Clan', tileX: 224, tileY: 634, label: 'The Wheel Clan — Upper Halls' }
+    }
+    if (sp.includes('9b16768e') || (mapId === 'Wheel Clan' && tx === 223 && ty === 638)) {
+      return { objectName: 'Dwarven Passage', targetMapId: 'Wheel Clan', tileX: 98, tileY: 452, label: 'The Wheel Clan — Residential Plaza' }
+    }
+    if (sp.includes('3da66a8d2d46') || (mapId === 'Wheel Clan' && tx === 68 && ty === 464)) {
+      return { objectName: 'Dwarven Stairs', targetMapId: 'Wheel Clan', tileX: 30, tileY: 465, label: 'The Wheel Clan — Western Quarters' }
+    }
+    if (sp.includes('0a5424b913d5') || (mapId === 'Wheel Clan' && tx === 29 && ty === 464)) {
+      return { objectName: 'Dwarven Stairs', targetMapId: 'Wheel Clan', tileX: 69, tileY: 465, label: 'The Wheel Clan — Residential Plaza' }
+    }
+    if (sp.includes('f5a6daec3c8d') || (mapId === 'Wheel Clan' && tx === 194 && ty === 602)) {
+      return { objectName: 'Royal Corridor Stairs', targetMapId: 'Wheel Clan', tileX: 194, tileY: 548, label: 'The Wheel Clan — Royal Antechamber' }
+    }
+    if (sp.includes('04800408b25c') || (mapId === 'Wheel Clan' && tx === 193 && ty === 546)) {
+      return { objectName: 'Royal Corridor Stairs', targetMapId: 'Wheel Clan', tileX: 193, tileY: 605, label: 'The Wheel Clan — Upper Halls' }
+    }
+    if (sp.includes('3bb5e3a2d7e8') || (mapId === 'Wheel Clan' && tx === 255 && ty === 602)) {
+      return { objectName: 'East Gallery Stairs', targetMapId: 'Wheel Clan', tileX: 254, tileY: 548, label: 'The Wheel Clan — East Royal Gallery' }
+    }
+    if (sp.includes('8facafd100ab') || (mapId === 'Wheel Clan' && tx === 253 && ty === 546)) {
+      return { objectName: 'East Gallery Stairs', targetMapId: 'Wheel Clan', tileX: 254, tileY: 605, label: 'The Wheel Clan — Upper Halls' }
+    }
+    if (sp.includes('7085e6903168') || (mapId === 'Wheel Clan' && tx === 224 && ty === 524)) {
+      return { objectName: 'Throne Room Entry', targetMapId: 'Wheel Clan', tileX: 224, tileY: 486, label: "The Wheel Clan — Randver's Throne Room" }
+    }
+    if (sp.includes('01060277cd06') || (mapId === 'Wheel Clan' && tx === 224 && ty === 487)) {
+      return { objectName: 'Throne Room Exit', targetMapId: 'Wheel Clan', tileX: 223, tileY: 525, label: 'The Wheel Clan — Royal Antechamber' }
+    }
+    if (
+      sp.includes('995b2fd2caa6')
+      || sp.includes('16a264986042')
+      || (mapId === 'Wheel Clan' && (tx === 224 || tx === 220) && ty === 478)
+    ) {
+      return { objectName: 'Secret Stone Passage', targetMapId: 'Wheel Clan', tileX: 372, tileY: 79, label: "The Wheel Clan — King Loghaire's Exile Chamber" }
+    }
+    if (sp.includes('57d74d52b2d4') || (mapId === 'Wheel Clan' && tx === 377 && ty === 86)) {
+      return { objectName: 'Secret Stone Stairs', targetMapId: 'Wheel Clan', tileX: 224, tileY: 481, label: "The Wheel Clan — Randver's Throne Room" }
+    }
+    if (sp.includes('42e560fa03b2') || (mapId === 'Wheel Clan' && tx === 197 && ty === 535)) {
+      return { objectName: 'Dredge Descent', targetMapId: 'Wheel Clan', tileX: 263, tileY: 162, label: 'The Wheel Clan — The Dredge' }
+    }
+    if (sp.includes('1506a1212a07') || (mapId === 'Wheel Clan' && tx === 262 && ty === 160)) {
+      return { objectName: 'Dredge Ascent', targetMapId: 'Wheel Clan', tileX: 198, tileY: 536, label: 'The Wheel Clan — Royal Antechamber' }
+    }
     return null
   }
 
@@ -1579,6 +1681,22 @@ export class AuthoritativeGuiBridge {
               clientAny.scene?.sortGroup?.(clientAny.map?.objectGroup)
             }).catch(() => {})
           }
+        }
+      }
+    }
+    if (
+      (this.dialogueGlobalFlags.get(1036) === 1 || this.hasDialogueItem(4419))
+      && clientAny.map?.id === 'Arcanum1-024-fixed'
+    ) {
+      for (const ent of entities.values()) {
+        const rec = ent as Record<string, unknown>
+        if (rec.map && rec.map !== clientAny.map) continue
+        const sp = String(rec.sourcePath ?? rec.id ?? '').toLowerCase()
+        if (
+          (sp.includes('a86a1b45197a') || sp.includes('e77b24f15e7e') || sp.includes('6409b585d706') || sp.includes('463a7426f2ff'))
+          && rec.portalOpen !== true
+        ) {
+          void this.toggleWorldPortal(sp.includes('6409') || sp.includes('463a') ? '6409b585d706' : 'a86a1b45197a', true)
         }
       }
     }
@@ -1623,7 +1741,7 @@ export class AuthoritativeGuiBridge {
 
     if (clientAny.world?.loadMap) {
       const preMap = await clientAny.world.loadMap(targetMapId, landingLoc)
-      if (targetMapId === 'Arcanum1-024-fixed' && landingLoc && typeof preMap.streamToLocation === 'function') {
+      if ((targetMapId === 'Arcanum1-024-fixed' || targetMapId === 'Wheel Clan') && landingLoc && typeof preMap.streamToLocation === 'function') {
         await preMap.streamToLocation(landingLoc)
         if (sameMapBefore && clientAny.scene?.addMap) {
           await clientAny.scene.addMap(preMap)
@@ -1644,8 +1762,10 @@ export class AuthoritativeGuiBridge {
       }
     }
 
+    const curBetaLoc = this.controller.viewModel.snapshot?.overland?.currentLocationId
+    const subBetaDestId = curBetaLoc === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant'
     const res = (await this.dispatchBeta('overland-travel', {
-      destinationId: 'loc:tarant',
+      destinationId: subBetaDestId,
       discoverFirst: true,
       targetMapId,
       tileX,
@@ -1759,6 +1879,24 @@ export class AuthoritativeGuiBridge {
 
     const subTransition = this.lookupSubMapTransition(found)
     if (subTransition) {
+      const spCheck = sourceId.toLowerCase()
+      if (spCheck.includes('10528b16e724')) {
+        const wearingSpectacles = [...this.localEquippedSlots.values()].some(
+          it => it.prototypeId === 2806 || it.prototypeId === 8227 || it.label.toLowerCase().includes('spectacle'),
+        ) || this.dialogueGlobalFlags.get(2095) === 1 || this.hasDialogueItem(2806)
+        if (!wearingSpectacles) {
+          this.pushLog('Solid mountain rock blocks the cliffside. Only Wheel Clan crystal lenses can pierce the illusion.')
+          this.scheduleSync(0)
+          return { ok: false, error: 'Wheel Clan entrance illusion unrevealed — equip Wheel Clan Spectacles first' }
+        }
+        this.dialogueGlobalFlags.set(2095, 1)
+        this.pushLog('Through the crystal lenses of the Wheel Clan Spectacles, an ancient dwarven archway shimmers into view!')
+      }
+      if ((spCheck.includes('995b2fd2caa6') || spCheck.includes('16a264986042')) && (this.dialogueGlobalFlags.get(1056) ?? 0) !== 1) {
+        this.pushLog('The carved dwarven stone wall behind the throne shows no visible handle.')
+        this.scheduleSync(0)
+        return { ok: false, error: 'The carved dwarven stone wall is sealed shut — persuade Randver Thunder Stone first' }
+      }
       const moved = await this.transitionToSubMap(
         subTransition.targetMapId,
         subTransition.tileX,
@@ -1995,15 +2133,18 @@ export class AuthoritativeGuiBridge {
   }
 
   async allocateAttribute(statId: string, delta = 1): Promise<{ ok: boolean; statId: string; delta: number }> {
-    if (statId.trim().toLowerCase() === 'persuasion') {
+    const norm = statId.trim().toLowerCase()
+    if (norm === 'persuasion') {
       await this.dispatchBeta('allocate-skill', { skillId: 'persuasion', delta })
       this.persuasionQuarterRanks += Math.max(1, delta) * 4
       this.pushLog(`Trained Persuasion (+${Math.max(1, delta)} rank).`)
       this.scheduleSync(0)
       return { ok: true, statId: 'persuasion', delta }
     }
-    await this.dispatchBeta('allocate-attribute', { statId, delta })
-    return { ok: true, statId, delta }
+    await this.dispatchBeta('allocate-attribute', { statId: norm, delta })
+    this.allocatedAttributeBonuses.set(norm, (this.allocatedAttributeBonuses.get(norm) ?? 0) + delta)
+    this.scheduleSync(0)
+    return { ok: true, statId: norm, delta }
   }
 
   async toggleWorldPortal(queryOrId: string, forceOpen?: boolean): Promise<{ ok: boolean; portalId?: string; open?: boolean; pairedIds?: string[]; error?: string }> {
@@ -2274,10 +2415,14 @@ export class AuthoritativeGuiBridge {
       if (it.prototypeId === protoOrNameId || it.prototypeId === protoOrNameId + 20 || it.prototypeId === protoOrNameId - 20) return true
       const l = it.label.toLowerCase()
       if (protoOrNameId === 2804 && (l.includes('ring') || it.id.includes('2804'))) return true
+      if (protoOrNameId === 2806 && (l.includes('spectacle') || it.id.includes('2806'))) return true
       if (protoOrNameId === 5607 && l.includes('camera')) return true
       if (protoOrNameId === 5606 && l.includes('boot') && l.includes('bessie')) return true
+      if (protoOrNameId === 5203 && l.includes('gorad')) return true
+      if (protoOrNameId === 2004 && l.includes('harrow')) return true
       if (protoOrNameId === 4402 && l.includes('bridge') && l.includes('key')) return true
       if (protoOrNameId === 4403 && l.includes('key')) return true
+      if (protoOrNameId === 4419 && l.includes('key')) return true
     }
     return false
   }
@@ -2297,6 +2442,10 @@ export class AuthoritativeGuiBridge {
         }
         if (gfId === 1024 && gfVal === 1) {
           void this.toggleWorldPortal('462024187b09', true)
+        }
+        if (gfId === 1036 && gfVal === 1) {
+          void this.toggleWorldPortal('a86a1b45197a', true)
+          void this.toggleWorldPortal('6409b585d706', true)
         }
         continue
       }
@@ -2392,14 +2541,29 @@ export class AuthoritativeGuiBridge {
         const rawNum = Number(itemEff[1])
         const absId = Math.abs(rawNum)
         if (rawNum < 0) {
-          const itemLabel = this.resolveRetailDescription(absId, absId + 20, `Quest Item #${absId}`)
+          const fallbackLabels: Record<number, string> = {
+            2004: 'Harrow',
+            2806: 'Wheel Clan Spectacles',
+            4419: "Ogdin's Key",
+            5203: "M'in Gorad's Letter",
+          }
+          const itemLabel = this.resolveRetailDescription(absId, absId + 20, fallbackLabels[absId] ?? `Quest Item #${absId}`)
           const syntheticId = `dlg-item-${absId}`
+          const itemType = absId === 4402 || absId === 4403 || absId === 4417 || absId === 4419
+            ? 'Key'
+            : absId === 2806
+              ? 'Armor'
+              : absId === 2004
+                ? 'Weapon'
+                : absId === 5203
+                  ? 'Written'
+                  : 'Generic'
           if (!this.lootedRetailItems.some(i => i.id === syntheticId)) {
             this.lootedRetailItems.push({
               id: syntheticId,
               label: itemLabel,
               quantity: 1,
-              type: absId === 4402 || absId === 4403 || absId === 4417 ? 'Key' : 'Generic',
+              type: itemType,
               prototypeId: absId,
             })
           }
@@ -2408,6 +2572,10 @@ export class AuthoritativeGuiBridge {
           }
           if (absId === 4403) {
             void this.toggleWorldPortal('a1b8402fb148', true)
+          }
+          if (absId === 4419) {
+            void this.toggleWorldPortal('a86a1b45197a', true)
+            void this.toggleWorldPortal('6409b585d706', true)
           }
           this.pushLog(`Received ${itemLabel}.`)
         } else {
@@ -2565,6 +2733,17 @@ export class AuthoritativeGuiBridge {
       this.scheduleSync(0)
       return
     }
+    if (scriptId === 1067 && entryLine === 9) {
+      this.dialogueGlobalFlags.set(1056, 1)
+      this.activeRetailDialogue = null
+      this.scheduleSync(0)
+      return
+    }
+    if ((scriptId === 1159 && entryLine === 5) || (scriptId === 1071 && entryLine === 17)) {
+      this.activeRetailDialogue = null
+      this.scheduleSync(0)
+      return
+    }
     if (!this.retailScriptIndex) {
       this.retailScriptIndex = new Map()
       try {
@@ -2711,9 +2890,11 @@ export class AuthoritativeGuiBridge {
         } else if (dlgPath.includes('01061edward_teach')) {
           const targetId = (this.dialogueGlobalFlags.get(1030) ?? 0) === 1
             ? 504
-            : (this.dialogueGlobalFlags.get(1029) ?? 0) === 1
-              ? 475
-              : 1
+            : (this.dialogueGlobalFlags.get(1031) ?? 0) === 1
+              ? 483
+              : (this.dialogueGlobalFlags.get(1029) ?? 0) === 1
+                ? 475
+                : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         }
         this.activeRetailDialogue = {
@@ -2793,7 +2974,10 @@ export class AuthoritativeGuiBridge {
   private evaluateRetailDialogueConditions(condStr: string | undefined, dlg: NonNullable<AuthoritativeGuiBridge['activeRetailDialogue']>): boolean {
     if (!condStr || !condStr.trim()) return true
     const actor = this.controller.viewModel.snapshot?.actor
-    const charisma = (actor?.attributes?.charisma ?? 8) + (dlg.reaction >= 70 ? 2 : 0)
+    const attrVal = (key: string, fallback = 8) =>
+      ((actor?.attributes as Record<string, number | undefined> | undefined)?.[key] ?? fallback)
+      + (this.allocatedAttributeBonuses.get(key) ?? 0)
+    const charisma = attrVal('charisma', 8) + (dlg.reaction >= 70 ? 2 : 0)
     const gold = actor?.gold ?? 0
     const localMap = this.dialogueLocalFlags.get(dlg.dlgPath)
     const clauses = condStr.split(',').map(c => c.trim()).filter(Boolean)
@@ -2855,7 +3039,9 @@ export class AuthoritativeGuiBridge {
             ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sogg')) || comps.some(c => c.label.toLowerCase().includes('sogg')))
             : absCode === 6411
               ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('magnus')) || comps.some(c => c.label.toLowerCase().includes('magnus')))
-              : absCode === 6616
+              : absCode === 6410
+                ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('thorvald')) || comps.some(c => c.label.toLowerCase().includes('thorvald')))
+                : absCode === 6616
                 ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('chukka')) || comps.some(c => c.label.toLowerCase().includes('chukka')))
                 : false
         if (rawCode > 0 && !inParty) return false
@@ -2921,6 +3107,23 @@ export class AuthoritativeGuiBridge {
         if (thr < 0 && charisma > -thr) return false
         continue
       }
+      const statM = /^(st|dx|cn|be|iq|wp|pe)\s*(-?\d+)$/i.exec(clause)
+      if (statM) {
+        const keyMap: Record<string, string> = {
+          st: 'strength',
+          dx: 'dexterity',
+          cn: 'constitution',
+          be: 'beauty',
+          iq: 'intelligence',
+          wp: 'willpower',
+          pe: 'perception',
+        }
+        const curStat = attrVal(keyMap[statM[1]!.toLowerCase()] ?? 'intelligence', 8)
+        const thr = Number(statM[2])
+        if (thr > 0 && curStat < thr) return false
+        if (thr < 0 && curStat > -thr) return false
+        continue
+      }
       const goldM = /^\$\$\s*(-?\d+)$/.exec(clause)
       if (goldM) {
         const thr = Number(goldM[1])
@@ -2951,7 +3154,7 @@ export class AuthoritativeGuiBridge {
     }
     const actor = this.controller.viewModel.snapshot?.actor
     const isFemale = actor?.gender === 'Female'
-    const intel = actor?.attributes?.intelligence ?? 8
+    const intel = (actor?.attributes?.intelligence ?? 8) + (this.allocatedAttributeBonuses.get('intelligence') ?? 0)
     const rawNpcText = (isFemale && npcRec.femaleText ? npcRec.femaleText : npcRec.text).trim()
     const greetDispatch = /^G:\s*(\d+\s+\d+(?:\s*,\s*\d+\s+\d+)*)$/i.exec(rawNpcText)
     if (greetDispatch) {
@@ -2992,7 +3195,11 @@ export class AuthoritativeGuiBridge {
               ? 'What do you have for sale?'
               : /^K:?$/i.test(rawOptText)
                 ? 'Let me ask you something else.'
-                : rawOptText
+                : /^Y:?$/i.test(rawOptText)
+                  ? 'Yes.'
+                  : /^N:?$/i.test(rawOptText)
+                    ? 'No.'
+                    : rawOptText
       if (!text || seenText.has(text)) continue
       seenText.add(text)
       options.push({
@@ -4421,7 +4628,11 @@ export class AuthoritativeGuiBridge {
           if (!Number.isFinite(target) || target === 0) {
             this.activeRetailDialogue = null
           } else if (target < 0) {
-            void this.resolveNegativeDialogueScriptTarget(this.activeRetailDialogue.dlgPath, Math.abs(target))
+            const p = this.resolveNegativeDialogueScriptTarget(this.activeRetailDialogue.dlgPath, Math.abs(target))
+            this.pendingDialogueScriptPromise = p
+            void p.finally(() => {
+              if (this.pendingDialogueScriptPromise === p) this.pendingDialogueScriptPromise = null
+            })
             return
           } else {
             this.activeRetailDialogue.nodeId = target

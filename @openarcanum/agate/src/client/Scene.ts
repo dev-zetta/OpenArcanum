@@ -131,6 +131,7 @@ export default class Scene {
   private renderedSectors = new WeakSet<Sector>()
   private renderedFloorSectors = new WeakSet<Sector>()
   private sectorFloorGroups = new WeakMap<Sector, Container>()
+  private lastDualAmbientPair?: LightProjectionAmbient
   wallOcclusion: WallOcclusion | null = null
   private roofOcclusionContent: RoofOcclusionContent | null = null
   private roofOcclusionWorld: GameWorld | null = null
@@ -700,6 +701,7 @@ export default class Scene {
     lll(`Placing to scene: ${map.path}`)
     this.mapRoofs ||= new Map(); this.renderedSectors ||= new WeakSet()
     if (this.activeMap && this.activeMap !== map) this.retireMap(this.activeMap, this.client.player)
+    const preserveDualAmbient = this.activeMap === map && this.lightLayer?.dualAmbient ? this.lastDualAmbientPair : undefined
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
     this.activeMap = map
@@ -769,6 +771,9 @@ export default class Scene {
       sortGroups.push((sector as ClientSector).staticGroup)
     }
     await this.addMapLighting(map, sectors)
+    if (!this.lightLayer && preserveDualAmbient && this.authorityObjectLighting && this.authoritativeAmbient) {
+      this.ensureObjectLightLayer(map, preserveDualAmbient)
+    }
     this.wallOcclusion?.activate(map)
     const gcAfterLoad = (this.pixi?.renderer as unknown as { gc?: { run?: () => void } })?.gc
     gcAfterLoad?.run?.()
@@ -796,6 +801,7 @@ export default class Scene {
     player?.visual?.classes.current?.sprite?.iso.removeFromParent()
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
+    this.lastDualAmbientPair = undefined
     if (map.tileGroup && !map.tileGroup.destroyed) {
       for (const child of [...map.tileGroup.children]) {
         child.destroy({ children: true })
@@ -893,7 +899,9 @@ export default class Scene {
       for (const run of targets) if (run.outdoor !== undefined) layer.addTarget(run.target, run.outdoor ? 'outdoor' : 'indoor')
       layer.addOutdoorAmbientTarget(this.roofLayer.container)
       this.lightLayer = layer
+      this.lastDualAmbientPair = pair
       for (const {entity, sprite} of this.roofLayer.objects.values()) this.applyEntityLighting(entity, sprite)
+      layer.update()
       return layer
     } catch (error) {this.lightLayer = null; layer.destroy(); throw error}
   }
