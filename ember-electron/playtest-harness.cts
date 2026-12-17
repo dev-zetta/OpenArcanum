@@ -136,8 +136,10 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         for (const ent of em.values()) {
           const base = ent?.base;
           if (!base || ent === c.player) continue;
+          if (c?.map && ent.map && ent.map !== c.map) continue;
           const t = base.type;
-          if (t === 'Scenery' || t === 'Wall' || t === 'Tile') continue;
+          const subTransition = typeof bridge?.lookupSubMapTransition === 'function' ? bridge.lookupSubMapTransition(ent) : null;
+          if ((t === 'Scenery' && !subTransition) || t === 'Wall' || t === 'Tile') continue;
           if (base.flags?.has?.('Inventory') || base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue;
           const tx = Math.round(base.location?.x ?? 0);
           const ty = Math.round(base.location?.y ?? 0);
@@ -155,13 +157,14 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
                 : 0;
           nearbyEntities.push({
             id: ent.sourcePath ?? ent.id ?? '',
-            name: typeof bridge?.resolveEntityDisplayName === 'function' ? bridge.resolveEntityDisplayName(ent) : null,
+            name: subTransition?.objectName ?? (typeof bridge?.resolveEntityDisplayName === 'function' ? bridge.resolveEntityDisplayName(ent) : null),
             type: t,
             prototype: base.prototype ?? null,
             tile: [tx, ty],
             distance: dist,
             dead,
             ...(t === 'Portal' ? { portalOpen: Boolean(ent.portalOpen === true || base.flags?.has?.('NoBlock')) } : {}),
+            ...(subTransition ? { subMapTarget: subTransition.targetMapId, subMapLabel: subTransition.label } : {}),
             animation: anim,
             inventoryCount: invCount,
           });

@@ -271,6 +271,10 @@ export default class GameMap {
   }
 
   async ensureLocationLoaded(location: Location): Promise<void> {
+    if (this.streamedSectorIds.size > 0 && !this.isSectorInLoadedRegion(location.sectorX, location.sectorY)) {
+      await this.streamToLocation(location)
+      return
+    }
     this.validateLocation(location)
     if (!this.getActiveSectors().some(sector => sector.x === location.sectorX && sector.y === location.sectorY)) {
       await this.sectors.load(location.sectorX, location.sectorY)

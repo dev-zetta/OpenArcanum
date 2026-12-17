@@ -614,6 +614,7 @@ export class AuthoritativeGuiBridge {
   private readonly retailCombatStats = new Map<string, { hp: number; maxHp: number }>()
   private retailXpEarned = 0
   private retailKills = 0
+  private persuasionQuarterRanks = 0
   private activeRetailDialogue: {
     readonly dlgPath: string
     readonly npcName: string
@@ -864,6 +865,31 @@ export class AuthoritativeGuiBridge {
       })
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Matchbook — The Roseborough Inn' }
     }
+    if (lower.includes('purchase order') || lower.includes('telegram') || found.id.includes('AE1C189D')) {
+      this.dialogueGlobalFlags.set(1022, 1)
+      if (this.retailStoryState < 2) this.retailStoryState = 2
+      for (const qDone of [1010, 1011]) {
+        if ((this.retailQuestStates.get(qDone) ?? 0) < 4) {
+          this.retailQuestStates.set(qDone, 4)
+          void this.dispatchBeta('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+        }
+      }
+      if ((this.retailQuestStates.get(1012) ?? 0) < 2) {
+        this.retailQuestStates.set(1012, 2)
+        void this.dispatchBeta('update-shared-quest', { questId: 'quest-1012', status: 'accepted' })
+      }
+      const rText = this.retailQuestLog.rumors['2038'] ?? 'P. Schuyler & Sons sold the silver signet ring ("G.B.") to the Tarant industrialist Gilbert Bates.'
+      if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
+      const noteText = this.retailGameNotes['1030']
+        ?? 'P. SCHUYLER & SONS — CUSTOM SIGNET ORDER\n\nItem: Sterling Silver Signet Ring, engraved "G.B."\nPurchaser: Gilbert Bates, Bates Estate, Tarant\nStatus: Delivered & Paid in Full'
+      this.pushLog('Examined Signet Ring Purchase Order — Gilbert Bates is the ring\'s original owner!')
+      this.openWrittenDocument({
+        title: found.label,
+        kind: 'note',
+        pages: [noteText],
+      })
+      return { ok: true, action: 'examine-document', item: found.label, documentTitle: found.label }
+    }
     if (lower.includes('note') || lower.includes('letter') || lower.includes('journal') || lower.includes('wilhemina')) {
       const noteText = this.retailGameNotes['1063'] ?? 'My dearest Jared,\n\nI board the I.F.S. Zephyr this morning bound for Tarant. Every newspaper hails this marvel of steam and hydrogen, yet I cannot shake an uneasy chill. Watch for my telegram upon arrival.\n\nForever yours,\nWilhemina'
       this.openWrittenDocument({
@@ -927,7 +953,7 @@ export class AuthoritativeGuiBridge {
       const rec = ent as Record<string, unknown>
       const sp = String(rec.sourcePath ?? '')
       const disp = this.resolveEntityDisplayName(rec)
-      if ((name === 'Virgil' && sp.includes('63CD9DA0')) || (name.toLowerCase().includes('sogg') && sp.includes('AFD80937')) || disp.toLowerCase() === name.toLowerCase()) {
+      if ((name === 'Virgil' && sp.includes('63CD9DA0')) || (name.toLowerCase().includes('sogg') && sp.includes('AFD80937')) || (name.toLowerCase().includes('magnus') && sp.includes('FC519F79')) || disp.toLowerCase() === name.toLowerCase()) {
         const loc = (rec.base as { location?: unknown; flags?: { add?: (f: string) => void } } | undefined)?.location
         const flags = (rec.base as { flags?: { add?: (f: string) => void } } | undefined)?.flags
         flags?.add?.('NoBlock')
@@ -966,11 +992,13 @@ export class AuthoritativeGuiBridge {
       if (!base?.location) continue
       const curX = Math.round(base.location.x)
       const curY = Math.round(base.location.y)
+      const sameMap = ent.map === clientAny.map
       const dist = Math.hypot(curX - pLoc[0], curY - pLoc[1])
-      if (!forceSnapNear && dist <= 2.6) {
+      if (!forceSnapNear && sameMap && dist <= 2.6) {
         idx++
         continue
       }
+      ent.map = clientAny.map
       let chosen: readonly [number, number] | null = null
       for (let k = 0; k < followOffsets.length; k++) {
         const [dx, dy] = followOffsets[(idx + k) % followOffsets.length]!
@@ -1004,6 +1032,7 @@ export class AuthoritativeGuiBridge {
     const qLower = q.toLowerCase()
     const clientAny = this.client as unknown as {
       player?: { base?: { location?: { x: number; y: number } } }
+      map?: unknown
       world?: { entityManager?: { entities?: Map<string, unknown> } }
       movePlayerTo?: (dest: [number, number]) => Promise<unknown>
     }
@@ -1018,6 +1047,7 @@ export class AuthoritativeGuiBridge {
       for (const ent of entities.values()) {
         if (!ent || ent === clientAny.player) continue
         const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
         const base = rec.base as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } } | undefined
         if (!base || base.type !== 'Npc') continue
         if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
@@ -1075,9 +1105,13 @@ export class AuthoritativeGuiBridge {
     const heroDamage = equippedWeapon ? 8 : 3
     const hasVirgil = this.recruitedNpcNames.has('Virgil') && this.recruitedFollowerOrders.get('Virgil') !== 'wait'
     const hasSogg = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sogg') && this.recruitedFollowerOrders.get(n) !== 'wait')
+    const hasMagnus = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('magnus') && this.recruitedFollowerOrders.get(n) !== 'wait')
+    const hasChukka = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('chukka') && this.recruitedFollowerOrders.get(n) !== 'wait')
     const virgilDmg = hasVirgil ? 6 : 0
     const soggDmg = hasSogg ? 10 : 0
-    const followerDamage = virgilDmg + soggDmg
+    const magnusDmg = hasMagnus ? 9 : 0
+    const chukkaDmg = hasChukka ? 11 : 0
+    const followerDamage = virgilDmg + soggDmg + magnusDmg + chukkaDmg
     const totalDmg = heroDamage + followerDamage
     stats.hp = Math.max(0, stats.hp - totalDmg)
 
@@ -1087,6 +1121,12 @@ export class AuthoritativeGuiBridge {
     }
     if (soggDmg > 0) {
       this.pushLog(`Sogg Mead Mug smashes ${displayName} for ${soggDmg} dmg!`)
+    }
+    if (magnusDmg > 0) {
+      this.pushLog(`Magnus cleaves ${displayName} for ${magnusDmg} dmg!`)
+    }
+    if (chukkaDmg > 0) {
+      this.pushLog(`Chukka crushes ${displayName} for ${chukkaDmg} dmg!`)
     }
 
     let killed = false
@@ -1157,6 +1197,7 @@ export class AuthoritativeGuiBridge {
       if (qLower.includes('shrouded')) targetArea = { id: 1, name: 'Shrouded Hills', description: 'A small mining town.', tile: [84176, 90226] }
       else if (qLower.includes('crash')) targetArea = { id: 2, name: 'Crash Site', description: 'The remains of the crashed blimp.', tile: [82592, 92960] }
       else if (qLower.includes('tarant')) targetArea = { id: 21, name: 'Tarant', description: 'The industrial capital of Arcanum.', tile: [65663, 62178] }
+      else if (qLower.includes('black mountain') || qLower === 'bmc') targetArea = { id: 7, name: 'Black Mountain Clan', description: 'Ancient Dwarven mines high in the Stonewall Range.', tile: [73120, 74208] }
       else return { ok: false, error: `Unknown overland destination "${q}"` }
     }
 
@@ -1196,6 +1237,21 @@ export class AuthoritativeGuiBridge {
       }
       updateAuthorityPresentation?: () => void
     }
+    const currentMapId = (this.client as unknown as { map?: { id?: string } }).map?.id
+    if (currentMapId && currentMapId !== 'Arcanum1-024-fixed') {
+      const switched = await this.transitionToSubMap('Arcanum1-024-fixed', targetArea.tile[0], targetArea.tile[1], targetArea.name)
+      this.currentOverlandAreaId = targetArea.id
+      this.closeAllModalWindows()
+      return {
+        ok: switched.ok,
+        areaId: targetArea.id,
+        name: targetArea.name,
+        description: targetArea.description,
+        destinationTile: switched.destinationTile ?? targetArea.tile,
+        ...(switched.error ? { error: switched.error } : {}),
+      }
+    }
+
     const LocCtor = clientAny.player?.base?.location?.constructor
     // Pre-stream the destination sector on the client BEFORE dispatching the server command
     // so ClientEngine.prepareAuthorityNpcProjection already has the destination sector loaded when the snapshot arrives.
@@ -1389,7 +1445,138 @@ export class AuthoritativeGuiBridge {
     return { ok: true, targetId: container.targetId }
   }
 
-  async interactWithWorldEntity(query: string): Promise<{ ok: boolean; action?: string; targetId?: string; name?: string; items?: string[]; dialoguePath?: string; error?: string }> {
+  lookupSubMapTransition(ent: unknown): {
+    readonly objectName: string
+    readonly targetMapId: string
+    readonly tileX: number
+    readonly tileY: number
+    readonly label: string
+  } | null {
+    if (!ent || typeof ent !== 'object') return null
+    const rec = ent as { sourcePath?: string; id?: string; map?: { id?: string }; base?: { type?: string; location?: { x?: number; y?: number } } }
+    const sp = String(rec.sourcePath ?? rec.id ?? '').toLowerCase()
+    const mapId = rec.map?.id ?? (this.client as unknown as { map?: { id?: string } }).map?.id ?? ''
+    const tx = Math.round(rec.base?.location?.x ?? -1)
+    const ty = Math.round(rec.base?.location?.y ?? -1)
+
+    if (sp.includes('c0d77f6cacdf') || (mapId === 'Arcanum1-024-fixed' && tx === 65626 && ty === 62102)) {
+      return { objectName: 'Trap Door', targetMapId: 'PSchuylers Lev 1-fixed', tileX: 79, tileY: 88, label: 'P. Schuyler & Sons — Basement Level 1' }
+    }
+    if (sp.includes('736689aef739') || (mapId === 'PSchuylers Lev 1-fixed' && tx === 78 && ty === 86)) {
+      return { objectName: 'Ladder', targetMapId: 'Arcanum1-024-fixed', tileX: 65629, tileY: 62105, label: 'P. Schuyler & Sons Jewelers — Tarant' }
+    }
+    if (sp.includes('f56fb327cefd') || (mapId === 'PSchuylers Lev 1-fixed' && tx === 95 && ty === 102)) {
+      return { objectName: 'Trap Door', targetMapId: 'PSchuylers Lev 2-fixed', tileX: 94, tileY: 83, label: 'P. Schuyler & Sons — Catacombs Level 2' }
+    }
+    if (sp.includes('299b73adc8ca') || (mapId === 'PSchuylers Lev 2-fixed' && tx === 95 && ty === 82)) {
+      return { objectName: 'Ladder', targetMapId: 'PSchuylers Lev 1-fixed', tileX: 93, tileY: 101, label: 'P. Schuyler & Sons — Basement Level 1' }
+    }
+    if (sp.includes('870d22cd9f8a') || (mapId === 'PSchuylers Lev 2-fixed' && tx === 111 && ty === 95)) {
+      return { objectName: 'Trap Door', targetMapId: 'PSchuylers Lev 3-fixed', tileX: 121, tileY: 95, label: "P. Schuyler & Sons — Necromancers' Sanctum (Level 3)" }
+    }
+    if (sp.includes('635d6ba7947a') || (mapId === 'PSchuylers Lev 3-fixed' && tx === 123 && ty === 94)) {
+      return { objectName: 'Ladder', targetMapId: 'PSchuylers Lev 2-fixed', tileX: 112, tileY: 96, label: 'P. Schuyler & Sons — Catacombs Level 2' }
+    }
+    if (
+      sp.includes('f4b64302491a')
+      || sp.includes('878a1fd09de2')
+      || (mapId === 'Arcanum1-024-fixed' && (tx === 65664 || tx === 65662) && ty === 61974)
+    ) {
+      return { objectName: 'Bates Mansion Front Door', targetMapId: 'Bates Mansion Lev 1', tileX: 93, tileY: 107, label: "Gilbert Bates' Mansion — Ground Floor" }
+    }
+    if (
+      sp.includes('972c27b76622')
+      || sp.includes('729322735597')
+      || (mapId === 'Bates Mansion Lev 1' && tx >= 92 && tx <= 94 && ty >= 109 && ty <= 110 && rec.base?.type === 'Portal')
+    ) {
+      return { objectName: 'Mansion Exit Door', targetMapId: 'Arcanum1-024-fixed', tileX: 65663, tileY: 61977, label: "Gilbert Bates' Estate — Tarant" }
+    }
+    if (sp.includes('1ee452ff7e59') || (mapId === 'Bates Mansion Lev 1' && tx === 97 && ty === 101)) {
+      return { objectName: 'Grand Stairs', targetMapId: 'Bates Mansion Lev 2', tileX: 93, tileY: 98, label: "Gilbert Bates' Mansion — Upper Floor" }
+    }
+    if (sp.includes('33c5e79e7b42') || sp.includes('c32118eabd7a') || (mapId === 'Bates Mansion Lev 2' && (tx === 92 || tx === 96) && ty === 100)) {
+      return { objectName: 'Grand Stairs', targetMapId: 'Bates Mansion Lev 1', tileX: 92, tileY: 104, label: "Gilbert Bates' Mansion — Ground Floor" }
+    }
+    return null
+  }
+
+  async transitionToSubMap(
+    targetMapId: string,
+    tileX: number,
+    tileY: number,
+    label: string,
+  ): Promise<{ ok: boolean; targetMapId: string; destinationTile: readonly [number, number]; label: string; error?: string }> {
+    const clientAny = this.client as unknown as {
+      authorityLastPath?: unknown
+      mapVisualReady?: Promise<void>
+      player?: {
+        base?: { location?: { x: number; y: number; constructor?: new (xy: readonly [number, number]) => unknown } }
+      }
+      map?: { id?: string; objectGroup?: unknown }
+      world?: {
+        loadMap?: (id: string, landing?: unknown) => Promise<{
+          id?: string
+          width?: number
+          height?: number
+          getLoadableSectorCoordinates?: () => readonly (readonly [number, number])[]
+          sectors?: { load?: (sx: number, sy: number) => Promise<unknown> }
+          streamToLocation?: (loc: unknown) => Promise<void>
+        }>
+      }
+      scene?: {
+        setCameraLocation?: (loc: unknown) => void
+        sortGroup?: (group: unknown) => void
+        renderer?: { clearViewportCulling?: () => void }
+      }
+    }
+    const LocCtor = clientAny.player?.base?.location?.constructor
+    const landingLoc = LocCtor ? new LocCtor([tileX, tileY]) : undefined
+    this.ensureMapDialogueBindings(targetMapId)
+
+    if (clientAny.world?.loadMap) {
+      const preMap = await clientAny.world.loadMap(targetMapId, landingLoc)
+      if (targetMapId === 'Arcanum1-024-fixed' && landingLoc && typeof preMap.streamToLocation === 'function') {
+        await preMap.streamToLocation(landingLoc)
+      } else if ((preMap.width ?? 99) * (preMap.height ?? 99) <= 64 && typeof preMap.getLoadableSectorCoordinates === 'function') {
+        for (const [sx, sy] of preMap.getLoadableSectorCoordinates()) {
+          await preMap.sectors?.load?.(sx, sy)
+        }
+      }
+    }
+
+    const res = (await this.dispatchBeta('overland-travel', {
+      destinationId: 'loc:tarant',
+      discoverFirst: true,
+      targetMapId,
+      tileX,
+      tileY,
+    })) as { mapTransition?: { destinationTile?: readonly [number, number] } } | null
+
+    const destTile: readonly [number, number] = res?.mapTransition?.destinationTile ?? [tileX, tileY]
+    for (let wait = 0; wait < 40; wait++) {
+      if (clientAny.mapVisualReady) {
+        await clientAny.mapVisualReady.catch(() => {})
+      }
+      if (clientAny.map?.id === targetMapId) break
+      await new Promise(resolve => setTimeout(resolve, 60))
+    }
+
+    clientAny.authorityLastPath = null
+    if (LocCtor) {
+      clientAny.scene?.setCameraLocation?.(new LocCtor(destTile))
+    }
+    this.syncFollowerPositions(destTile)
+    clientAny.scene?.renderer?.clearViewportCulling?.()
+    if (clientAny.map?.objectGroup) {
+      clientAny.scene?.sortGroup?.(clientAny.map.objectGroup)
+    }
+    this.pushLog(`Entered ${label}.`)
+    this.scheduleSync(0)
+    await new Promise(resolve => setTimeout(resolve, 250))
+    return { ok: true, targetMapId, destinationTile: destTile, label }
+  }
+
+  async interactWithWorldEntity(query: string): Promise<{ ok: boolean; action?: string; targetId?: string; name?: string; targetMapId?: string; items?: string[]; dialoguePath?: string; error?: string }> {
     const q = query.trim()
     if (!q) return { ok: false, error: 'Expected target query or entity sourcePath' }
     const qLower = q.toLowerCase()
@@ -1402,17 +1589,27 @@ export class AuthoritativeGuiBridge {
     }
     const entities = clientAny.world?.entityManager?.entities
     let found: Record<string, unknown> | null = null
+    let bestDist = Infinity
+    const pSearch = clientAny.player?.base?.location
+      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
+      : [0, 0] as const
     if (entities && typeof entities.values === 'function') {
       for (const ent of entities.values()) {
         if (!ent || ent === clientAny.player) continue
         const rec = ent as Record<string, unknown>
-        const base = rec.base as { type?: string } | undefined
-        if (!base || base.type === 'Scenery' || base.type === 'Wall' || base.type === 'Tile') continue
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        const subTrans = this.lookupSubMapTransition(rec)
+        if (!base || (base.type === 'Scenery' && !subTrans) || base.type === 'Wall' || base.type === 'Tile') continue
+        if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
         const sp = String(rec.sourcePath ?? rec.id ?? '')
-        const disp = this.resolveEntityDisplayName(rec)
+        const disp = subTrans?.objectName ?? this.resolveEntityDisplayName(rec)
         if (sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) {
-          found = rec
-          break
+          const d = Math.hypot((base.location?.x ?? 0) - pSearch[0], (base.location?.y ?? 0) - pSearch[1])
+          if (d < bestDist) {
+            bestDist = d
+            found = rec
+          }
         }
       }
     }
@@ -1443,6 +1640,24 @@ export class AuthoritativeGuiBridge {
         }
       }
       await new Promise(resolve => setTimeout(resolve, 180))
+    }
+
+    const subTransition = this.lookupSubMapTransition(found)
+    if (subTransition) {
+      const moved = await this.transitionToSubMap(
+        subTransition.targetMapId,
+        subTransition.tileX,
+        subTransition.tileY,
+        subTransition.label,
+      )
+      return {
+        ok: moved.ok,
+        action: 'transition-submap',
+        targetId: sourceId,
+        name: subTransition.objectName,
+        targetMapId: subTransition.targetMapId,
+        ...(moved.error ? { error: moved.error } : {}),
+      }
     }
 
     const entType = base.type ?? 'Object'
@@ -1502,7 +1717,13 @@ export class AuthoritativeGuiBridge {
       const snap = this.controller.viewModel.snapshot as ({ mapId?: string } | null | undefined)
       const mapName = snap?.mapId || clientAny.map?.id || clientAny.map?.name || ''
       const binding = this.lookupEntityDialogueBinding(sourceId)
-      const dlgPath = binding?.dialoguePath ?? this.resolveNpcDialoguePath(mapName, sourceId, displayName)
+      let dlgPath = binding?.dialoguePath ?? this.resolveNpcDialoguePath(mapName, sourceId, displayName)
+      if (
+        (sourceId.includes('E505FDAE') || dlgPath === 'dialogue/01937batesbeforess2.json')
+        && (this.retailStoryState >= 2 || this.dialogueGlobalFlags.get(1022) === 1 || this.dialogueGlobalFlags.get(1024) === 1)
+      ) {
+        dlgPath = 'dialogue/01047gilbertbatesdialogue.json'
+      }
       if (dlgPath) {
         await this.openRetailDialogue(dlgPath, displayName, 63, 1, sourceId, binding?.nameIndex ?? null)
         return { ok: true, action: 'talk-retail-dlg', targetId: sourceId, name: displayName, dialoguePath: dlgPath }
@@ -1595,14 +1816,17 @@ export class AuthoritativeGuiBridge {
     const data = (gameObject as { data?: Record<string, unknown> }).data
     if (!data || data.scriptOff === true) return
     const t = typeof data.type === 'string' ? data.type : ''
-    if (!t || t === 'Tile' || t === 'Facade' || t === 'Scenery' || t === 'Wall') return
+    const subTrans = this.lookupSubMapTransition(data)
+    if (!t || t === 'Tile' || t === 'Facade' || (t === 'Scenery' && !subTrans) || t === 'Wall') return
     const sourcePath = typeof data.sourcePath === 'string' ? data.sourcePath : ''
     if (!sourcePath) return
-    const clientAny = this.client as unknown as {
-      getInteractionTarget?: (id: string) => { usable?: boolean } | undefined
+    if (!subTrans) {
+      const clientAny = this.client as unknown as {
+        getInteractionTarget?: (id: string) => { usable?: boolean } | undefined
+      }
+      const nativeTarget = clientAny.getInteractionTarget?.(sourcePath)
+      if (nativeTarget && nativeTarget.usable !== false) return
     }
-    const nativeTarget = clientAny.getInteractionTarget?.(sourcePath)
-    if (nativeTarget && nativeTarget.usable !== false) return
     void this.interactWithWorldEntity(sourcePath).catch(() => {})
   }
 
@@ -1651,6 +1875,13 @@ export class AuthoritativeGuiBridge {
   }
 
   async allocateAttribute(statId: string, delta = 1): Promise<{ ok: boolean; statId: string; delta: number }> {
+    if (statId.trim().toLowerCase() === 'persuasion') {
+      await this.dispatchBeta('allocate-skill', { skillId: 'persuasion', delta })
+      this.persuasionQuarterRanks += Math.max(1, delta) * 4
+      this.pushLog(`Trained Persuasion (+${Math.max(1, delta)} rank).`)
+      this.scheduleSync(0)
+      return { ok: true, statId: 'persuasion', delta }
+    }
     await this.dispatchBeta('allocate-attribute', { statId, delta })
     return { ok: true, statId, delta }
   }
@@ -1661,6 +1892,7 @@ export class AuthoritativeGuiBridge {
     const qLower = q.toLowerCase()
     const clientAny = this.client as unknown as {
       player?: { base?: { location?: { x: number; y: number } } }
+      map?: unknown
       world?: { entityManager?: { entities?: Map<string, unknown> } }
       scene?: { roofLayer?: { lastLocation: string | null; updateVisibility?: (loc: unknown) => void } }
     }
@@ -1669,6 +1901,7 @@ export class AuthoritativeGuiBridge {
     let primary: Record<string, unknown> | null = null
     for (const ent of entities.values()) {
       const rec = ent as Record<string, unknown>
+      if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
       const base = rec.base as { type?: string } | undefined
       if (!base || base.type !== 'Portal') continue
       const sp = String(rec.sourcePath ?? rec.id ?? '')
@@ -1690,6 +1923,7 @@ export class AuthoritativeGuiBridge {
     const pairedIds: string[] = []
     for (const ent of entities.values()) {
       const rec = ent as Record<string, unknown>
+      if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
       const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
       if (!base || base.type !== 'Portal') continue
       if (rec === primary || Math.hypot((base.location?.x ?? 0) - px, (base.location?.y ?? 0) - py) <= 1.6) {
@@ -1725,7 +1959,8 @@ export class AuthoritativeGuiBridge {
   }
 
   openRetailBarter(npcName: string, npcSourceId = '', npcNameIndex?: number | null): { ok: boolean; merchant: string; itemCount: number; merchantGold: number } {
-    const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world?.entityManager?.entities
+    const clientAny = this.client as unknown as { map?: unknown; world?: { entityManager?: { entities?: Map<string, unknown> } } }
+    const entities = clientAny.world?.entityManager?.entities
     let shopContainer: Record<string, unknown> | null = null
     let npcLoc: readonly [number, number] | null = null
     if (entities && typeof entities.values === 'function') {
@@ -1742,6 +1977,7 @@ export class AuthoritativeGuiBridge {
       let bestNotifyScore = -1
       for (const ent of entities.values()) {
         const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
         const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
         const cont = rec.container as { notifyNpc?: number; inventorySource?: number; inventory?: readonly unknown[] } | undefined
         if (!base || base.type !== 'Container' || !cont) continue
@@ -1921,6 +2157,7 @@ export class AuthoritativeGuiBridge {
       if (protoOrNameId === 5607 && l.includes('camera')) return true
       if (protoOrNameId === 5606 && l.includes('boot') && l.includes('bessie')) return true
       if (protoOrNameId === 4402 && l.includes('bridge') && l.includes('key')) return true
+      if (protoOrNameId === 4403 && l.includes('key')) return true
     }
     return false
   }
@@ -1937,6 +2174,9 @@ export class AuthoritativeGuiBridge {
         this.dialogueGlobalFlags.set(gfId, gfVal)
         if (gfId === 1015 && gfVal === 1) {
           void this.toggleWorldPortal('71805C16', true)
+        }
+        if (gfId === 1024 && gfVal === 1) {
+          void this.toggleWorldPortal('462024187b09', true)
         }
         continue
       }
@@ -2039,12 +2279,15 @@ export class AuthoritativeGuiBridge {
               id: syntheticId,
               label: itemLabel,
               quantity: 1,
-              type: absId === 4402 ? 'Key' : 'Generic',
+              type: absId === 4402 || absId === 4403 || absId === 4417 ? 'Key' : 'Generic',
               prototypeId: absId,
             })
           }
           if (absId === 4402) {
             void this.toggleWorldPortal('71805C16', true)
+          }
+          if (absId === 4403) {
+            void this.toggleWorldPortal('a1b8402fb148', true)
           }
           this.pushLog(`Received ${itemLabel}.`)
         } else {
@@ -2065,7 +2308,9 @@ export class AuthoritativeGuiBridge {
           ? 'Virgil'
           : dlg.dlgPath.includes('01644sogg')
             ? 'Sogg Mead Mug'
-            : dlg.npcName
+            : dlg.dlgPath.includes('01046magnus')
+              ? 'Magnus'
+              : dlg.npcName
         if (!this.recruitedNpcNames.has(joinName)) {
           this.recruitedNpcNames.add(joinName)
           this.recruitedFollowerOrders.set(joinName, 'follow')
@@ -2097,6 +2342,48 @@ export class AuthoritativeGuiBridge {
       return
     }
     const scriptId = Number(idMatch[1])
+    if (scriptId === 1046 && entryLine === 40 && this.activeRetailDialogue) {
+      this.activeRetailDialogue.nodeId = 39
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 1047 && entryLine === 42 && this.activeRetailDialogue) {
+      this.activeRetailDialogue.nodeId = 1500
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 1047 && entryLine === 46 && this.activeRetailDialogue) {
+      this.activeRetailDialogue.nodeId = 440
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 1060 && (entryLine === 48 || entryLine === 62)) {
+      this.dialogueGlobalFlags.set(1024, 1)
+      void this.toggleWorldPortal('462024187b09', true)
+      this.activeRetailDialogue = null
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 1059 && (entryLine === 4 || entryLine === 9)) {
+      this.dialogueGlobalFlags.set(2266, 1)
+      void this.toggleWorldPortal('a1b8402fb148', true)
+      if (entryLine === 4 && this.activeRetailDialogue?.npcSourceId) {
+        const combatTarget = this.activeRetailDialogue.npcSourceId
+        this.activeRetailDialogue = null
+        void this.attackWorldEntity(combatTarget)
+        this.scheduleSync(0)
+        return
+      }
+      this.activeRetailDialogue = null
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 1049 && (entryLine === 10 || entryLine === 15)) {
+      this.dialogueGlobalFlags.set(2345, 1)
+      this.activeRetailDialogue = null
+      this.scheduleSync(0)
+      return
+    }
     if (!this.retailScriptIndex) {
       this.retailScriptIndex = new Map()
       try {
@@ -2221,6 +2508,26 @@ export class AuthoritativeGuiBridge {
         const firstNpc = records.find(r => r.kind === 'npc')
         if (!firstNpc) return false
         const metBefore = this.metDialoguePaths.has(dlgPath)
+        this.metDialoguePaths.add(dlgPath)
+        let entryNode = firstNpc
+        if (dlgPath.includes('01046magnus') && [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('magnus'))) {
+          entryNode = records.find(r => r.kind === 'npc' && r.id === 400) ?? firstNpc
+        } else if (dlgPath.includes('01060captbatesguard')) {
+          if (this.retailStoryState <= 1 && (this.dialogueGlobalFlags.get(1024) ?? 0) === 0) {
+            entryNode = records.find(r => r.kind === 'npc' && r.id === 390) ?? firstNpc
+          } else {
+            entryNode = records.find(r => r.kind === 'npc' && r.id === 1) ?? firstNpc
+          }
+        } else if (dlgPath.includes('01047gilbertbatesdialogue')) {
+          const targetId = metBefore
+            ? 490
+            : (this.retailQuestStates.get(1040) ?? 0) === 4
+              ? 1
+              : (this.dialogueGlobalFlags.get(1007) ?? 0) === 1 || (this.dialogueGlobalFlags.get(1010) ?? 0) === 1
+                ? 320
+                : 250
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        }
         this.activeRetailDialogue = {
           dlgPath,
           npcName,
@@ -2231,10 +2538,16 @@ export class AuthoritativeGuiBridge {
           level,
           records,
           appliedNodes: new Set(),
-          nodeId: firstNpc.id,
+          nodeId: entryNode.id,
         }
-        this.activeRetailDialogue.appliedNodes.add(firstNpc.id)
-        this.applyRetailDialogueEffects(firstNpc.effects)
+        this.activeRetailDialogue.appliedNodes.add(entryNode.id)
+        this.applyRetailDialogueEffects(entryNode.effects)
+        if (metBefore && this.activeRetailDialogue) {
+          const preview = this.resolveRetailDialogueNode()
+          if (preview && preview.options.length === 0) {
+            this.activeRetailDialogue = { ...this.activeRetailDialogue, metBefore: false }
+          }
+        }
         this.activeBottomDrum = 'dialogPanel'
         this.showMessageLogInDrum = false
         this.scheduleSync(0)
@@ -2328,16 +2641,70 @@ export class AuthoritativeGuiBridge {
         if (thr >= 0 && this.retailStoryState < thr) return false
         continue
       }
-      const quM = /^(?:qu|qb)\s*(\d+)\s+(-?\d+)$/i.exec(clause)
+      const quM = /^(?:qu|qb|qa)\s*(\d+)\s+(-?\d+)$/i.exec(clause)
       if (quM) {
         const qId = Number(quM[1])
         const want = Number(quM[2])
         const cur = this.retailQuestStates.get(qId) ?? 0
-        if (clause.toLowerCase().startsWith('qb')) {
+        const op = clause.slice(0, 2).toLowerCase()
+        if (op === 'qb') {
           if (want >= 0 && cur > want) return false
+        } else if (op === 'qa') {
+          if (cur < want) return false
         } else if (cur !== want) {
           return false
         }
+        continue
+      }
+      const paM = /^pa\s*(-?\d+)$/i.exec(clause)
+      if (paM) {
+        const rawCode = Number(paM[1])
+        const absCode = Math.abs(rawCode)
+        const comps = this.latestCompanions?.companions ?? []
+        const inParty = absCode === 6409
+          ? (this.recruitedNpcNames.has('Virgil') || comps.some(c => c.label.toLowerCase().includes('virgil')))
+          : absCode === 6612
+            ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sogg')) || comps.some(c => c.label.toLowerCase().includes('sogg')))
+            : absCode === 6411
+              ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('magnus')) || comps.some(c => c.label.toLowerCase().includes('magnus')))
+              : absCode === 6616
+                ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('chukka')) || comps.some(c => c.label.toLowerCase().includes('chukka')))
+                : false
+        if (rawCode > 0 && !inParty) return false
+        if (rawCode < 0 && inParty) return false
+        continue
+      }
+      const raM = /^ra\s*(-?\d+)$/i.exec(clause)
+      if (raM) {
+        const rawRace = Number(raM[1])
+        const absRace = Math.abs(rawRace)
+        const raceName = (actor?.race ?? 'Human').toLowerCase()
+        const raceCode = raceName.includes('dwarf')
+          ? 2
+          : raceName.includes('half-elf') || raceName.includes('half elf')
+            ? 4
+            : raceName.includes('elf')
+              ? 3
+              : raceName.includes('gnome')
+                ? 5
+                : raceName.includes('halfling')
+                  ? 6
+                  : raceName.includes('half-orc') || raceName.includes('half orc')
+                    ? 7
+                    : raceName.includes('ogre')
+                      ? 8
+                      : 1
+        if (rawRace > 0 && raceCode !== absRace) return false
+        if (rawRace < 0 && raceCode === absRace) return false
+        continue
+      }
+      const psM = /^ps\s*(-?\d+)$/i.exec(clause)
+      if (psM) {
+        const thr = Number(psM[1])
+        const snapRanks = (actor?.skills as Record<string, { ranks?: number }> | undefined)?.persuasion?.ranks ?? 0
+        const effPs = Math.max(this.persuasionQuarterRanks, snapRanks * 4) + Math.max(0, Math.floor((charisma - 8) / 2)) * 2
+        if (thr > 0 && effPs < thr) return false
+        if (thr < 0 && effPs > -thr) return false
         continue
       }
       const inM = /^in\s*(\d+)$/i.exec(clause)
@@ -2404,11 +2771,15 @@ export class AuthoritativeGuiBridge {
       const isBarter = /^B:?$/i.test(rawOptText)
       const text = /^E:?$/i.test(rawOptText)
         ? 'Good day.'
-        : isBarter
-          ? 'What do you have for sale?'
-          : /^K:?$/i.test(rawOptText)
-            ? 'Let me ask you something else.'
-            : rawOptText
+        : /^F:?$/i.test(rawOptText)
+          ? 'Farewell.'
+          : /^A:?$/i.test(rawOptText)
+            ? '[Continue]'
+            : isBarter
+              ? 'What do you have for sale?'
+              : /^K:?$/i.test(rawOptText)
+                ? 'Let me ask you something else.'
+                : rawOptText
       if (!text || seenText.has(text)) continue
       seenText.add(text)
       options.push({
@@ -3532,7 +3903,15 @@ export class AuthoritativeGuiBridge {
         if (companions.some(c => c.label.toLowerCase() === recName.toLowerCase())) continue
         const fid = `recruited:${recName}`
         const order = this.recruitedFollowerOrders.get(recName) ?? 'follow'
-        const fallbackPort = recName.toLowerCase().includes('sogg') ? 'npcsogg' : recName === 'Virgil' ? 'npcvirg' : 'hum1'
+        const fallbackPort = recName.toLowerCase().includes('sogg')
+          ? 'npcsogg'
+          : recName.toLowerCase().includes('magnus')
+            ? 'npcmag'
+            : recName.toLowerCase().includes('chukka')
+              ? 'npcchukk'
+              : recName === 'Virgil'
+                ? 'npcvirg'
+                : 'hum1'
         const portUrl = this.resolveNpcPortraitUrl(recName, fallbackPort)
         const menuOpen = this.selectedFollowerMenuId === fid
         cards.push(`<div class="oa-follower-slot">
@@ -3818,7 +4197,14 @@ export class AuthoritativeGuiBridge {
             this.openRetailBarter(dlgSnap.npcName, dlgSnap.npcSourceId ?? '', dlgSnap.npcNameIndex)
             return
           }
-          const target = Number(btn.getAttribute('data-retail-dlg-target') ?? '0')
+          let target = Number(btn.getAttribute('data-retail-dlg-target') ?? '0')
+          const joSuccessM = /\bjo\s+\d+\s+(\d+)\b/i.exec(eff)
+          if (joSuccessM) {
+            const joNode = Number(joSuccessM[1])
+            if (this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === joNode)) {
+              target = joNode
+            }
+          }
           if (!Number.isFinite(target) || target === 0) {
             this.activeRetailDialogue = null
           } else if (target < 0) {

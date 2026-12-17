@@ -345,7 +345,7 @@ import { RuntimeFlatBufferCache } from '../../shared/cache/RuntimeFlatBufferCach
 import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../shared/modules/ModuleManifest'
 import { resolveUnifiedRulesProfile, type UnifiedRulesProfile } from './UnifiedRulesProfile'
 import { parseTravelRules, type TravelRules } from '../../shared/travel/Travel'
-import { bindAuthorityWorld } from './AuthorityWorldScope'
+import { bindAuthorityWorld, enrollAuthorityWorldMap } from './AuthorityWorldScope'
 import { preparePartyPlacement, type PartyPlacementRow,type PreparedPartyPlacement } from './AuthorityPartyPlacement'
 import AuthorityTravel from './AuthorityTravel'
 import { travellingFollowers, partyArrivalPositions } from './AuthorityPartyTravel'
@@ -8977,7 +8977,7 @@ export class AuthorityServer {
     }
     if (outcome.code !== undefined) return this.reject(command.id, outcome.code, outcome.message)
     if (source && command.type === 'talk') this.conversations.invalidate()
-    const aiChanged = this.ai.cancel(this.activeConversation?.targetId, 'conversation')
+    const aiChanged = this.ai?.cancel(this.activeConversation?.targetId, 'conversation') ?? false
     if (outcome.changed) {
       this.lastCommand = { id: command.id, type: command.type, status: 'completed', result: { kind: command.type } }
       this.publish()
@@ -10849,7 +10849,65 @@ export class AuthorityServer {
     let effectiveMapId = mapId
     let mapTransition: { readonly availableInLoadedWorld: boolean; readonly targetMapId: string; readonly destinationTile?: readonly [number, number] } | undefined
     if (outcome.requestedTransition) {
-      const targetMap = this.maps.get(outcome.requestedTransition.targetMapId)
+      let targetMap = this.maps.get(outcome.requestedTransition.targetMapId)
+      if (!targetMap && !this.options.pcMotion && !this.travelRules && this.world) {
+        try {
+          const targetId = outcome.requestedTransition.targetMapId
+          const dynWorld = this.world as unknown as {
+            maps: Map<string, AuthorityMap>
+            addMap: (opts: { id: string }) => AuthorityMap
+          }
+          const pendingMap = dynWorld.maps.get(targetId) || dynWorld.addMap({ id: targetId })
+          // Pre-enroll pendingMap and its AuthorityAi service synchronously before awaiting sector
+          // loads so any interim background simulation tick sees full world/AI map coverage.
+          enrollAuthorityWorldMap(this.maps, this.map, pendingMap, false)
+          if (!this.ais.has(targetId)) {
+            const subAiDoors = new AiDoorActions(pendingMap, this.doors, this.scripts, new Map(), () => {
+              this.aiActionsChanged = true
+              this.invalidateConversations()
+            })
+            this.aiDoorServices.set(targetId, subAiDoors)
+            const subAi = new AuthorityAi(
+              pendingMap,
+              null,
+              new Map([[this.player.id, this.player]]),
+              (x, y) => isAuthorityTileOpaque(pendingMap, this.doors, x, y),
+              subAiDoors,
+              new Map(),
+              {
+                available: aId => this.combat.isConscious(aId),
+                busy: aId => this.combat.isBusy(aId),
+                lastHostileHitAtMs: (vId, atkId) => this.combat.lastHostileHitAtMs(vId, atkId),
+                healthPercent: aId => {
+                  if (!this.combat.has(aId)) return null
+                  const { hitPoints, maxHitPoints } = this.resources.readCurrent(aId)
+                  return (100 * hitPoints) / maxHitPoints
+                },
+                strike: (aId, tId) => {
+                  try {
+                    const action = this.combat.attack(aId, tId)
+                    action.apply()
+                    action.publish()
+                    action.discard()
+                    this.aiActionsChanged = true
+                    return true
+                  } catch {
+                    return false
+                  }
+                },
+              },
+            )
+            this.ais.set(targetId, subAi)
+          }
+          const loaded = await this.world.loadMap(targetId)
+          for (const [sx, sy] of loaded.getLoadableSectorCoordinates()) {
+            await loaded.loadSector(sx, sy)
+          }
+          targetMap = loaded
+        } catch {
+          targetMap = undefined
+        }
+      }
       if (targetMap) {
         const candidateX = typeof outcome.requestedTransition.tileX === 'number'
           ? outcome.requestedTransition.tileX
@@ -10902,6 +10960,28 @@ export class AuthorityServer {
               }
             }
           }
+          this.sessions?.syncOwnerPose(this.mapId, [resolvedTile[0], resolvedTile[1]], this.lastCommandId)
+        } else if (targetMap !== this.map && !this.options.pcMotion) {
+          enrollAuthorityWorldMap(this.maps, this.map, targetMap)
+          this.movement = null
+          this.overlandStreamed = true
+          try {
+            preparePartyPlacement([{ entity: this.player, destination: targetMap, position: [resolvedTile[0], resolvedTile[1]] }]).apply()
+          } catch {
+            this.player.map = targetMap
+            this.player.base.location.set([resolvedTile[0], resolvedTile[1]])
+          }
+          this.map = targetMap
+          this.mapId = targetMap.id!
+          this.mapEpoch += 1
+          this.doors = new DoorInteractions(targetMap, {
+            canUseKey: (actor, keyId) => this.ownership?.hasKey(actor, keyId) === true,
+            canEverUseKey: keyId => this.ownership?.canEverUseKey(keyId) === true,
+          })
+          this.containers = new ContainerInteractions(targetMap, {
+            canUseKey: (actor, keyId) => this.ownership?.hasKey(actor, keyId) === true,
+          })
+          this.ai = this.ais.get(this.mapId) ?? (null as unknown as AuthorityAi)
           this.sessions?.syncOwnerPose(this.mapId, [resolvedTile[0], resolvedTile[1]], this.lastCommandId)
         }
         for (const p of this.sessions?.listPlayers() ?? []) {

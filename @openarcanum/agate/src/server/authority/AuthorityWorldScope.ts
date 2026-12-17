@@ -14,6 +14,30 @@ export function bindAuthorityWorld(maps: ReadonlyMap<string, AuthorityMap>, acti
   return scope
 }
 
+export function enrollAuthorityWorldMap(
+  maps: Map<string, AuthorityMap>,
+  rootMap: AuthorityMap,
+  targetMap: AuthorityMap,
+  activate = true,
+): AuthorityWorldScope {
+  if (!targetMap.id || targetMap.entityManager !== rootMap.entityManager) {
+    throw new Error('Invalid dynamic sub-map authority enrollment')
+  }
+  maps.set(targetMap.id, targetMap)
+  const existing = rootMap.authorityWorld
+  if (!existing) {
+    return bindAuthorityWorld(maps, activate ? targetMap : rootMap)
+  }
+  ;(existing.maps as Map<string, AuthorityMap>).set(targetMap.id, targetMap)
+  if (targetMap.authorityWorld !== existing) {
+    Object.defineProperty(targetMap, 'authorityWorld', { value: existing, enumerable: false, configurable: true })
+  }
+  if (activate) {
+    existing.activeMap = targetMap
+  }
+  return existing
+}
+
 export function authorityMaps(map: AuthorityMap): readonly AuthorityMap[] {
   return map.authorityWorld ? [...map.authorityWorld.maps.values()] : [map]
 }

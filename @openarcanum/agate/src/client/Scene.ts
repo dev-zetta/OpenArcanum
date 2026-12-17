@@ -24,6 +24,7 @@ import Point3 from './isometric/Point3'
 import Sector from '../shared/map/Sector'
 import Location from '../shared/Location'
 import Utils from '../shared/misc/Utils'
+import GfxPathBuilder from '../shared/assets/GfxPathBuilder'
 import Light from './Light'
 import Sprite from './Sprite'
 import RoofLayer from './RoofLayer'
@@ -543,6 +544,7 @@ export default class Scene {
    * @returns {Promise<void>}
    */
   async onNewEntity(entity: Entity) {
+    if (entity.base?.type === 'Trap') return []
     const sprites: Promise<unknown>[] = []
     let visualComponent = entity.visual
     if (visualComponent) {
@@ -555,6 +557,7 @@ export default class Scene {
 
         let visualClass = visualClasses[className] || visualClasses.normal
         if (!visualClass) continue
+        if (GfxPathBuilder.build(visualClass).includes('undefined')) continue
         if (visualClass.sprite) {sprites.push(visualClass.sprite.whenReady()); continue}
 
         let sprite = new Sprite(this)

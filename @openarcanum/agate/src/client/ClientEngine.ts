@@ -4532,8 +4532,10 @@ export default class ClientEngine extends ClientNetwork {
       this.activateAuthorityMap()
       return
     }
-    if (this.ready && this.map && travel && (this.mapLoading || snapshot.mapId !== this.map.id || snapshot.mapEpoch !== this.activeMapEpoch)) {
-      if (this.activeMapEpoch !== undefined && snapshot.mapEpoch! < this.activeMapEpoch) throw new Error('Authoritative map timeline regressed')
+    if (this.ready && this.map && (travel
+      ? (this.mapLoading || snapshot.mapId !== this.map.id || snapshot.mapEpoch !== this.activeMapEpoch)
+      : (this.mapLoading || snapshot.mapId !== this.map.id))) {
+      if (travel && this.activeMapEpoch !== undefined && snapshot.mapEpoch! < this.activeMapEpoch) throw new Error('Authoritative map timeline regressed')
       this.preparePositionMapChange(snapshot)
       const prepared = this.prepareAuthorityNpcProjection(snapshot)
       this.commitAuthorityWorldProjection(prepared)
