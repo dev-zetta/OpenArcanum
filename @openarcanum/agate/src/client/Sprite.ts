@@ -450,7 +450,7 @@ export default class Sprite {
   static createSpritesheet(descriptor: AtlasDescriptor): AtlasDescriptor & { spritesheet: Spritesheet } {
     let spritesheet = Spritesheet.newSpritesheet(
       descriptor.key,
-      descriptor.image as ImageBitmap,
+      descriptor.image as HTMLImageElement | ImageBitmap,
       descriptor.meta as SpritesheetData
     )
 

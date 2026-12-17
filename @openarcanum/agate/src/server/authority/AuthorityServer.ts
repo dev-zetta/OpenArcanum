@@ -10828,14 +10828,29 @@ export class AuthorityServer {
         portalToggleResult = { portalId: primary.sourcePath || primary.id, open: nextOpen, pairedIds: paired }
       }
     }
+    const killedNpcTarget = typeof raw.targetNpcId === 'string' ? raw.targetNpcId : typeof raw.targetId === 'string' ? raw.targetId : null
+    if (type === 'npc-attack' && raw.killed === true && killedNpcTarget) {
+      const q = killedNpcTarget.trim()
+      const qLower = q.toLowerCase()
+      for (const ent of this.world.entityManager.entities.values()) {
+        if (ent.map !== this.map || ent.base.type !== 'Npc') continue
+        if (ent.sourcePath === q || ent.id === q || ent.sourcePath?.toLowerCase().includes(qLower)) {
+          ent.combatLife = 'dead'
+          ;(ent.base.flags as unknown as { add?: (flag: string) => void }).add?.('NoBlock')
+          break
+        }
+      }
+    }
     if (type === 'stream-sector' && typeof raw.x === 'number' && typeof raw.y === 'number') {
       const tx = Math.trunc(raw.x)
       const ty = Math.trunc(raw.y)
       const streamTarget = this.map as unknown as {
         isOverlandStreamed?: () => boolean
         streamToLocation?: (loc: Location) => Promise<void>
+        ensureLocationLoaded?: (loc: Location) => Promise<void>
       }
-      if (typeof streamTarget.streamToLocation === 'function' && streamTarget.isOverlandStreamed?.()) {
+      const needsOverlandStream = streamTarget.isOverlandStreamed?.() === true || this.map.width * this.map.height > 4096
+      if (typeof streamTarget.streamToLocation === 'function' && needsOverlandStream) {
         const ox = this.player.base.location.x
         const oy = this.player.base.location.y
         const steps = Math.min(8, Math.max(1, Math.ceil(Math.hypot(tx - ox, ty - oy) / 48)))
@@ -10844,6 +10859,8 @@ export class AuthorityServer {
           const sy = Math.round(oy + ((ty - oy) * i) / steps)
           await streamTarget.streamToLocation(new Location([sx, sy])).catch(() => {})
         }
+      } else if ((this.map.width > 3 || this.map.height > 3) && typeof streamTarget.ensureLocationLoaded === 'function') {
+        await streamTarget.ensureLocationLoaded(new Location([tx, ty])).catch(() => {})
       }
     }
     let effectiveMapId = mapId
@@ -10856,6 +10873,10 @@ export class AuthorityServer {
           const dynWorld = this.world as unknown as {
             maps: Map<string, AuthorityMap>
             addMap: (opts: { id: string }) => AuthorityMap
+            loadMap: (id: string, landing?: Location) => Promise<AuthorityMap & {
+              getLoadableSectorCoordinates: () => readonly (readonly [number, number])[]
+              loadSector: (sx: number, sy: number) => Promise<unknown>
+            }>
           }
           const pendingMap = dynWorld.maps.get(targetId) || dynWorld.addMap({ id: targetId })
           // Pre-enroll pendingMap and its AuthorityAi service synchronously before awaiting sector
@@ -10899,9 +10920,18 @@ export class AuthorityServer {
             )
             this.ais.set(targetId, subAi)
           }
-          const loaded = await this.world.loadMap(targetId)
-          for (const [sx, sy] of loaded.getLoadableSectorCoordinates()) {
-            await loaded.loadSector(sx, sy)
+          const initX = typeof outcome.requestedTransition.tileX === 'number'
+            ? outcome.requestedTransition.tileX
+            : outcome.requestedTransition.sectorX * 64 + 32
+          const initY = typeof outcome.requestedTransition.tileY === 'number'
+            ? outcome.requestedTransition.tileY
+            : outcome.requestedTransition.sectorY * 64 + 32
+          const loaded = await dynWorld.loadMap(targetId, new Location([initX, initY]))
+          const coords = loaded.getLoadableSectorCoordinates()
+          if (coords.length <= 9) {
+            for (const [sx, sy] of coords) {
+              await loaded.loadSector(sx, sy)
+            }
           }
           targetMap = loaded
         } catch {
@@ -10916,10 +10946,12 @@ export class AuthorityServer {
           ? outcome.requestedTransition.tileY
           : outcome.requestedTransition.sectorY * 64 + 32
         const streamTarget = targetMap as unknown as {
+          isOverlandStreamed?: () => boolean
           streamToLocation?: (loc: Location) => Promise<void>
           ensureLocationLoaded?: (loc: Location) => Promise<void>
         }
-        if (typeof streamTarget.streamToLocation === 'function') {
+        const needsOverlandStream = streamTarget.isOverlandStreamed?.() === true || targetMap.width * targetMap.height > 4096
+        if (typeof streamTarget.streamToLocation === 'function' && needsOverlandStream) {
           await streamTarget.streamToLocation(new Location([candidateX, candidateY])).catch(() => {})
         } else {
           await streamTarget.ensureLocationLoaded?.(new Location([candidateX, candidateY]))?.catch(() => {})
@@ -10951,11 +10983,14 @@ export class AuthorityServer {
             } catch {
               this.overlandStreamed = true
               const streamReloc = this.map as unknown as {
+                isOverlandStreamed?: () => boolean
+                moveEntity?: (ent: unknown, prev: Location, next: Location) => void
                 relocateEntityToStreamedTile?: (ent: unknown, origin: Location, target: Location) => void
               }
-              if (typeof streamReloc.relocateEntityToStreamedTile === 'function') {
+              if (typeof streamReloc.relocateEntityToStreamedTile === 'function' && streamReloc.isOverlandStreamed?.()) {
                 streamReloc.relocateEntityToStreamedTile(this.player, originLoc, nextLoc)
               } else {
+                streamReloc.moveEntity?.(this.player, originLoc, nextLoc)
                 this.player.base.location.set([nextLoc.x, nextLoc.y])
               }
             }

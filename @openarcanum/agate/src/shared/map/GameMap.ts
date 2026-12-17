@@ -41,6 +41,7 @@ export default class GameMap {
   private loadedSectors = new Map<string, Sector>()
   private sectorLoads = new Map<string, Promise<Sector>>()
   private streamedSectorIds = new Set<string>()
+  private missingStreamedSectors = new Set<string>()
   /** Held items retain their original coordinates without requiring terrain there. */
   private nonSpatialEntities: readonly string[] = []
 
@@ -254,11 +255,21 @@ export default class GameMap {
     this.loadedSectors ||= new Map(); this.sectorLoads ||= new Map()
     const key = Sector.makeId(x, y), existing = this.loadedSectors.get(key)
     if (existing) return existing
+    if (this.streamedSectorIds.size > 0 && this.missingStreamedSectors.has(key)) {
+      return null as unknown as Sector
+    }
     const pending = this.sectorLoads.get(key)
     if (pending) return pending
     const sector = new Sector(this), loading = sector.load(this.getSectorPath(x, y), x, y).then(() => {
       this.loadedSectors.set(key, sector)
       return sector
+    }).catch(error => {
+      if (this.streamedSectorIds.size > 0 && error instanceof Error && error.message.includes('Invalid or missing converted sector:')) {
+        this.missingStreamedSectors.add(key)
+        this.streamedSectorIds.delete(key)
+        return null as unknown as Sector
+      }
+      throw error
     })
     this.sectorLoads.set(key, loading)
     try { return await loading } finally { if (this.sectorLoads.get(key) === loading) this.sectorLoads.delete(key) }

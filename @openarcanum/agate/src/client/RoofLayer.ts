@@ -91,14 +91,23 @@ export default class RoofLayer {
     }
   }
 
-  async addSector(sector: RoofSector) {
-    if (this.disposed) throw new Error('Roof layer disposed')
-    this.native?.assertSector(sector)
-    if (this.native) this.sectorBindings.set(sector, {grid: sector.roofs!, rows: [...sector.roofs!], cells: sector.roofs!.map(row => [...row])})
+  clearFloorGround(): void {
+    this.ground.length = 0
+    this.groundCoverageSynced = false
+  }
+
+  registerSectorFloorGround(sector: RoofSector): void {
     for (const tile of (sector.tiles || []).flat()) {
       if (tile?.sprite) this.ground.push(tile as RenderedTile & { sprite: Sprite })
     }
     this.groundCoverageSynced = false
+  }
+
+  async addSector(sector: RoofSector) {
+    if (this.disposed) throw new Error('Roof layer disposed')
+    this.native?.assertSector(sector)
+    if (this.native) this.sectorBindings.set(sector, {grid: sector.roofs!, rows: [...sector.roofs!], cells: sector.roofs!.map(row => [...row])})
+    this.registerSectorFloorGround(sector)
     for (let y = 0; y < (sector.roofs || []).length; y++) {
       const row = sector.roofs![y]
       if (!Array.isArray(row)) continue // Legacy archives have missing roof rows.

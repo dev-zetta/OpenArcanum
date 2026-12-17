@@ -1373,13 +1373,32 @@ export default class ClientEngine extends ClientNetwork {
     const [tx, ty] = rawDest
     if (typeof tx !== 'number' || typeof ty !== 'number' || !Number.isFinite(tx) || !Number.isFinite(ty)) return
     const streamMap = this.map as unknown as {
+      width?: number
+      height?: number
       isOverlandStreamed?: () => boolean
       streamToLocation?: (loc: Location) => Promise<void>
+      ensureLocationLoaded?: (loc: Location) => Promise<void>
       getActiveSectors?: () => { x: number; y: number }[]
     }
-    if (!streamMap?.isOverlandStreamed?.() || typeof streamMap.streamToLocation !== 'function') return
     const destLoc = new Location([Math.trunc(tx), Math.trunc(ty)])
-    const active = streamMap.getActiveSectors?.() ?? []
+    const active = streamMap?.getActiveSectors?.() ?? []
+    if (!streamMap?.isOverlandStreamed?.() || typeof streamMap.streamToLocation !== 'function') {
+      if (((streamMap?.width ?? 0) > 3 || (streamMap?.height ?? 0) > 3) && typeof streamMap?.ensureLocationLoaded === 'function') {
+        if (!active.some(s => s.x === destLoc.sectorX && s.y === destLoc.sectorY)) {
+          await streamMap.ensureLocationLoaded(destLoc).catch(() => {})
+          if (this.scene && typeof this.scene.addMap === 'function') {
+            await this.scene.addMap(this.map).catch(() => {})
+          }
+          const authAny = this.authority as unknown as {
+            command?: (actorId: string, type: string, payload: Record<string, unknown>) => Promise<unknown>
+          }
+          if (typeof authAny?.command === 'function' && this.player?.id) {
+            await authAny.command(this.player.id, 'stream-sector', { x: destLoc.x, y: destLoc.y }).catch(() => {})
+          }
+        }
+      }
+      return
+    }
     if (active.some(s => s.x === destLoc.sectorX && s.y === destLoc.sectorY)) return
     const ox = Math.round(this.player?.base?.location?.x ?? destLoc.x)
     const oy = Math.round(this.player?.base?.location?.y ?? destLoc.y)

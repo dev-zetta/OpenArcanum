@@ -194,14 +194,14 @@ export default class Spritesheet {
    */
   static newSpritesheet(
     key: string,
-    image: ImageBitmap,
+    image: HTMLImageElement | ImageBitmap,
     meta: SpritesheetData
   ): Spritesheet {
 
     const sourceKey = `agate:source:${key}`
     let baseTexture = PIXI.Cache.has(sourceKey) ? PIXI.Cache.get(sourceKey) : null
     if (!baseTexture) {
-      baseTexture = new PIXI.ImageSource({ resource: image, scaleMode: 'nearest' })
+      baseTexture = new PIXI.ImageSource({ resource: image, scaleMode: 'nearest', autoGarbageCollect: true })
       PIXI.Cache.set(sourceKey, baseTexture)
     }
 

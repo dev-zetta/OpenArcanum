@@ -129,6 +129,8 @@ export default class Scene {
   private activeMap?: GameMap
   private mapRoofs = new Map<GameMap, RoofLayer>()
   private renderedSectors = new WeakSet<Sector>()
+  private renderedFloorSectors = new WeakSet<Sector>()
+  private sectorFloorGroups = new WeakMap<Sector, Container>()
   wallOcclusion: WallOcclusion | null = null
   private roofOcclusionContent: RoofOcclusionContent | null = null
   private roofOcclusionWorld: GameWorld | null = null
@@ -408,6 +410,9 @@ export default class Scene {
       canvas,
       backgroundAlpha: 0,
       preference: 'webgpu',
+      gcActive: true,
+      gcMaxUnusedTime: 10_000,
+      gcFrequency: 4_000,
       resolution: window.devicePixelRatio || 1,
       resizeTo: window
     })
@@ -717,16 +722,56 @@ export default class Scene {
 
     let sectors = map.getActiveSectors()
 
+    this.renderedFloorSectors ||= new WeakSet()
+    this.sectorFloorGroups ||= new WeakMap()
+    const activeSet = new Set(sectors)
+    const allLoaded = (map as unknown as { loadedSectors?: Map<string, Sector> }).loadedSectors
+    let evictedFloor = false
+    if (allLoaded) {
+      for (const loaded of allLoaded.values()) {
+        if (!activeSet.has(loaded) && this.renderedFloorSectors.has(loaded)) {
+          this.sectorFloorGroups.get(loaded)?.destroy({ children: true })
+          this.sectorFloorGroups.delete(loaded)
+          this.renderedFloorSectors.delete(loaded)
+          loaded.inspectTiles((tile: unknown) => {
+            if (tile && typeof tile === 'object' && 'sprite' in tile) {
+              delete (tile as { sprite?: unknown }).sprite
+            }
+          })
+          evictedFloor = true
+        }
+      }
+    }
+    if (evictedFloor) {
+      this.roofLayer.clearFloorGround()
+      for (const active of sectors) {
+        if (this.renderedFloorSectors.has(active)) {
+          this.roofLayer.registerSectorFloorGround(active as unknown as RoofSector)
+        }
+      }
+    }
     let sortGroups = []
     for (let sector of sectors) {
-      if (this.renderedSectors.has(sector)) continue
+      if (this.renderedSectors.has(sector)) {
+        if (!this.renderedFloorSectors.has(sector)) {
+          const rebuilt = await this.addSectorFloorTiles(sector, map.tileGroup)
+          const existingRes = this.sectors.get(sector.id)
+          if (existingRes && rebuilt) existingRes.tileGroup = rebuilt
+          this.roofLayer.registerSectorFloorGround(sector as unknown as RoofSector)
+          this.renderedFloorSectors.add(sector)
+        }
+        continue
+      }
       await this.addSector(sector, map.tileGroup, map.objectGroup)
       await this.roofLayer.addSector(sector as unknown as RoofSector)
       this.renderedSectors.add(sector)
+      this.renderedFloorSectors.add(sector)
       sortGroups.push((sector as ClientSector).staticGroup)
     }
     await this.addMapLighting(map, sectors)
     this.wallOcclusion?.activate(map)
+    const gcAfterLoad = (this.pixi?.renderer as unknown as { gc?: { run?: () => void } })?.gc
+    gcAfterLoad?.run?.()
 
     /*for (let col = 0; col < map.height; col++) {
       for (let row = 0; row < map.width; row++) {
@@ -751,12 +796,35 @@ export default class Scene {
     player?.visual?.classes.current?.sprite?.iso.removeFromParent()
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
+    if (map.tileGroup && !map.tileGroup.destroyed) {
+      for (const child of [...map.tileGroup.children]) {
+        child.destroy({ children: true })
+      }
+    }
+    this.mapRoofs.get(map)?.clearFloorGround()
+    const loadedSectors = (map as unknown as { loadedSectors?: Map<string, Sector> }).loadedSectors
+    if (loadedSectors) {
+      for (const sector of loadedSectors.values()) {
+        this.renderedFloorSectors?.delete(sector)
+        sector.inspectTiles((tile: unknown) => {
+          if (tile && typeof tile === 'object' && 'sprite' in tile) {
+            delete (tile as { sprite?: unknown }).sprite
+          }
+        })
+      }
+    }
     if (map.rootGroup) {
       map.rootGroup.visible = false
       map.rootGroup.eventMode = 'none'
       map.rootGroup.removeFromParent()
     }
     if (this.activeMap === map) this.activeMap = undefined
+    const gc = (this.pixi?.renderer as unknown as { gc?: { maxUnusedTime: number; run?: () => void } })?.gc
+    if (gc && typeof gc.run === 'function') {
+      const prev = gc.maxUnusedTime
+      gc.maxUnusedTime = 0
+      try { gc.run() } finally { gc.maxUnusedTime = prev }
+    }
   }
 
   async addMapLighting(map: GameMap, sectors: Sector[]) {
@@ -781,6 +849,7 @@ export default class Scene {
     if (environments.size !== 1 || ![true, false].includes([...environments][0]!)) return
     const ambient = lightRGB(environments.has(true) ? lighting.outdoor : lighting.indoor)
     const outdoor = lightRGB(lighting.outdoor)
+    this.lightLayer?.destroy()
     this.lightLayer = new LightLayer({
       renderer: this.pixi.renderer,
       viewport: this.renderer.viewport,
@@ -875,54 +944,35 @@ export default class Scene {
    * @param sector
    * @param target
    */
+  private async addSectorFloorTiles(sector: Sector, target: Container) {
+    if (!sector.tiles) return
+    const tileGroup = this.newGroup(target)
+    const offset = new Vec2(0, Sector.TileHeightHalf - 1)
+    for (let y = 0; y < Sector.Height; y++) {
+      for (let x = 0; x < Sector.Width; x++) {
+        const tile = sector.getTile(x, y) as unknown as RenderedTile | undefined
+        if (!tile || !tile.type) continue
+        tile.sprite = new Sprite(this, 'original-ground')
+        await tile.sprite.load(tile as unknown as Record<string, unknown>)
+        this.addSprite(tile.sprite, tileGroup,
+          tile.location.x * Sector.TileWidthHalf,
+          tile.location.y * Sector.TileWidthHalf, 0, offset)
+        tile.sprite.setData(tile)
+      }
+    }
+    Sprite.markStaticSectorFloorGroup(tileGroup)
+    this.sectorFloorGroups ||= new WeakMap()
+    this.sectorFloorGroups.set(sector, tileGroup)
+    return tileGroup
+  }
+
   async addSector(sector: Sector, target: Container, objectGroup: Container) {
     if (!sector.tiles) {
       lll(`Invalid sector`)
       return
     }
 
-    // Add tiles
-    const tileGroup = this.newGroup(target)
-
-    let ax = sector.x * Sector.Width * Sector.TileHeight
-    let ay = sector.y * Sector.Height * Sector.TileHeight
-
-    // Converted 78x40 ground frames have a (39,39) hotspot. Relative to the
-    // entity ground origin, the original floor starts 20 pixels above it.
-    let offset = new Vec2(0, Sector.TileHeightHalf - 1)
-    lll(`Adding sector to scene`, ax, ay)
-    for (let y = 0; y < Sector.Height; y++) {
-      let dx = ax
-      for (let x = 0; x < Sector.Width; x++) {
-        let tile = sector.getTile(x, y) as unknown as RenderedTile | undefined
-        if (!tile) {
-          lll(`No tile for sector`)
-          continue
-        }
-
-        // A typed BlackYall-ending tile still contains opaque black pixels.
-        // True void entries have no type; dropping these frames exposed the
-        // canvas through the map's boundary and omitted original ground art.
-        if (tile.type) {
-          tile.sprite = new Sprite(this, 'original-ground')
-          await tile.sprite.load(tile as unknown as Record<string, unknown>)
-          this.addSprite(tile.sprite, tileGroup,
-            tile.location.x * Sector.TileWidthHalf,
-            tile.location.y * Sector.TileWidthHalf, 0, offset)
-          //tile.sprite.setPipeline('Light2D')
-          tile.sprite.setData(tile)
-        }
-
-        /*if ((x % 2 == 0) || (y % 2 == 0)) {
-          tile.sprite.sprite.setTint(0xaaaaaa);
-        }*/
-
-        dx += Sector.TileWidthHalf
-      }
-
-      ay += Sector.TileWidthHalf
-    }
-    Sprite.markStaticSectorFloorGroup(tileGroup)
+    const tileGroup = await this.addSectorFloorTiles(sector, target)
 
     if (sector.lights && this.client.options.standaloneMode !== true) {
       for (let light of sector.lights as unknown as MapLight[]) {
