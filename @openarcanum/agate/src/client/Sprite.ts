@@ -301,14 +301,21 @@ export default class Sprite {
     return this.placement === 'original-ground' && this.originalResource && (this.type === Gfx.Types.Tile || this.type === Gfx.Types.Facade)
   }
   private setTexture(texture: Texture | string): void {
-    if (this.originalGround && typeof texture !== 'string' && (texture.orig.width !== 78 || texture.orig.height !== 40)) {
+    if (
+      this.originalGround
+      && typeof texture !== 'string'
+      && (texture.orig.width !== 78 || (texture.orig.height !== 40 && !(this.type === Gfx.Types.Facade && texture.orig.height === 39)))
+    ) {
       throw new Error('Original ground placement requires the source78x40 frame rectangle')
     }
     this.iso.texture = texture
-    // Original tile_draw0x4D6950 uses the same fixed78x40 source/destination
-    // rectangle for Tile and Facade. ART frame hotspots are not consulted.
-    // Texture changes restore defaultAnchor, so reapply this placement policy.
-    if (this.originalGround) this.iso.anchor.set(39 / 78, 39 / 40)
+    // Original tile_draw0x4D6950 uses the same fixed top-left origin for Tile
+    // and Facade (including 78x39 ElfBridge1/DarkElf-Bridge1 frame 43).
+    // ART frame hotspots are not consulted; reapply after texture changes.
+    if (this.originalGround) {
+      const origH = typeof texture !== 'string' && texture.orig.height > 0 ? texture.orig.height : 40
+      this.iso.anchor.set(39 / 78, 39 / origH)
+    }
     this.refreshTerrainPresentation()
     this.refreshWallOcclusionPresentation()
     this.refreshRoofOcclusionPresentation()

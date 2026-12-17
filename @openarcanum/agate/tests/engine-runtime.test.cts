@@ -1265,9 +1265,10 @@ test('resolved original ground tiles keep the fixed tile_draw rectangle for both
 test('resolved original ground Facades ignore ART hotspots on load and frame changes while ordinary Facade objects retain them', async () => {
   const { PIXI, Spritesheet, Sprite } = engine
   const resourcePath = 'Original/facade/owned-ground-origin', key = `${resourcePath}/0/North`
-  const source = new PIXI.TextureSource({ width: 156, height: 40 }), sheet = new Spritesheet(source, { frames: {
+  const source = new PIXI.TextureSource({ width: 234, height: 40 }), sheet = new Spritesheet(source, { frames: {
     [`${key}/0`]: { frame: { x: 0, y: 0, w: 78, h: 40 }, center: { x: 30, y: 32 }, trimmed: false },
-    [`${key}/1`]: { frame: { x: 78, y: 0, w: 78, h: 40 }, center: { x: 12, y: 26 }, trimmed: false }
+    [`${key}/1`]: { frame: { x: 78, y: 0, w: 78, h: 40 }, center: { x: 12, y: 26 }, trimmed: false },
+    [`${key}/2`]: { frame: { x: 156, y: 0, w: 78, h: 39 }, center: { x: 49, y: 5 }, trimmed: false }
   } })
   const assets = originalSpriteAssets('Original/facade/owned-unused'), scene = assets.sprite.scene
   scene.assetLoader.getCachedAsset = name => name === key ? { spritesheet: sheet } : undefined
@@ -1283,6 +1284,8 @@ test('resolved original ground Facades ignore ART hotspots on load and frame cha
     ground.setFrame(1); object.setFrame(1)
     assert.equal(ground.iso.getBounds().minX, 100 - 39); assert.equal(ground.iso.getBounds().minY, 200 - 20)
     assert.equal(object.iso.getBounds().minX, 100 - 12); assert.equal(object.iso.getBounds().minY, 219 - 26)
+    ground.setFrame(2)
+    assert.equal(ground.iso.getBounds().minX, 100 - 39); assert.equal(ground.iso.getBounds().minY, 200 - 20)
     ground.setFrame(0); ground.addToScene(target, 100, 200, 0, { x: 0, y: 19 })
     assert.equal(ground.iso.getBounds().minX, 100 - 39); assert.equal(ground.iso.getBounds().minY, 200 - 20)
     assert.deepEqual(sheet.data.frames[`${key}/0`].center, { x: 30, y: 32 }); assert.deepEqual(sheet.data.frames[`${key}/1`].center, { x: 12, y: 26 })

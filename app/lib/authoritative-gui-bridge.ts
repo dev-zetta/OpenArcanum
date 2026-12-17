@@ -608,6 +608,7 @@ export class AuthoritativeGuiBridge {
   private readonly discoveredAreaIds = new Set<number>([2])
   private currentOverlandAreaId = 2
   private readonly recordedRumors: string[] = []
+  private readonly knownRumorIds = new Set<number>()
   private readonly localEquippedSlots = new Map<EquipmentSlot, ItemRow>()
   private readonly recruitedFollowerOrders = new Map<string, 'follow' | 'wait'>()
   private readonly recruitedFollowerEntities = new Map<string, Record<string, unknown>>()
@@ -759,11 +760,13 @@ export class AuthoritativeGuiBridge {
     }
     const byCritter = this.resolveRetailDescription(rec.critter?.descUnknown ?? null, null, '')
     if (byCritter) return byCritter
+    const byNameIdx = this.resolveRetailDescription(base?.nameIndex ?? null, null, '')
+    const isPlaceholderDesc = (s: string) => /^Generic Item\b|^Written Item\b|^Item$/i.test(s.trim())
     const byItem = this.resolveRetailDescription(rec.item?.descriptionUnknown ?? rec.item?.descriptionEffects ?? null, null, '')
-    if (byItem) return byItem
+    if (byItem && !(isPlaceholderDesc(byItem) && byNameIdx)) return byItem
     const byBase = this.resolveRetailDescription(base?.descIndex ?? null, base?.prototype ?? null, '')
-    if (byBase) return byBase
-    return this.resolveRetailDescription(base?.nameIndex ?? null, null, fallback)
+    if (byBase && !(isPlaceholderDesc(byBase) && byNameIdx)) return byBase
+    return byNameIdx || byItem || byBase || fallback
   }
 
   private enrichItemLabel(rawLabel: string | undefined, prototypeId?: number, entityId?: string): string {
@@ -895,9 +898,9 @@ export class AuthoritativeGuiBridge {
         void this.dispatchBeta('update-shared-quest', { questId: 'quest-1012', status: 'accepted' })
       }
       const rText = this.retailQuestLog.rumors['2038'] ?? 'P. Schuyler & Sons sold the silver signet ring ("G.B.") to the Tarant industrialist Gilbert Bates.'
+      this.knownRumorIds.add(2038)
       if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
-      const noteText = this.retailGameNotes['1030']
-        ?? 'P. SCHUYLER & SONS — CUSTOM SIGNET ORDER\n\nItem: Sterling Silver Signet Ring, engraved "G.B."\nPurchaser: Gilbert Bates, Bates Estate, Tarant\nStatus: Delivered & Paid in Full'
+      const noteText = 'P. SCHUYLER & SONS — CUSTOM SIGNET ORDER\n\nItem: Sterling Silver Signet Ring, engraved "G.B."\nPurchaser: Gilbert Bates, Bates Estate, Tarant\nStatus: Delivered & Paid in Full'
       this.pushLog('Examined Signet Ring Purchase Order — Gilbert Bates is the ring\'s original owner!')
       this.openWrittenDocument({
         title: found.label,
@@ -906,13 +909,114 @@ export class AuthoritativeGuiBridge {
       })
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: found.label }
     }
+    if (
+      found.id.includes('FECE330C')
+      || found.prototypeId === 14086
+      || lower.includes("gorad's note")
+      || lower.includes("k'an hua")
+    ) {
+      this.dialogueGlobalFlags.set(1099, 1)
+      this.dialogueGlobalFlags.set(2744, 1)
+      if (this.retailStoryState < 15) this.retailStoryState = 15
+      if ((this.retailQuestStates.get(1016) ?? 0) < 4) {
+        this.retailQuestStates.set(1016, 4)
+        void this.dispatchBeta('update-shared-quest', { questId: 'quest-1016', status: 'completed' })
+      }
+      this.discoveredAreaIds.add(4)
+      const rText = this.retailQuestLog.rumors['2104']
+        ?? "K'an Hua's note in M'in Gorad's chamber reveals that the Black Mountain Clan is being worked in the Void to hasten Arronax's return, and orders the destruction of the Vendigroth Device."
+      this.knownRumorIds.add(2104)
+      if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
+      const noteText = (this.retailGameNotes['1030']
+        ?? "Stennar's escape from the Void using the unfinished gate pushed our timetable back a fair amount. The dwarves are now being worked twice as hard to facilitate the imminent return of Arronax. Please report on your progress in regards to the Vendigroth matter. We must destroy the device in order to ensure the success of our plan.\n\n— K'an Hua").replaceAll('\r\n', '\n')
+      this.pushLog("Examined K'an Hua's Note to M'in Gorad — Arronax's return & the Vendigroth plot revealed!")
+      this.openWrittenDocument({
+        title: "K'an Hua's Note to M'in Gorad",
+        kind: 'note',
+        pages: [noteText],
+      })
+      return { ok: true, action: 'examine-document', item: found.label, documentTitle: "K'an Hua's Note to M'in Gorad" }
+    }
+    if (
+      found.id.includes('A7A20E8D')
+      || lower.includes('horror among')
+      || lower.includes('dark elves')
+    ) {
+      if (this.retailStoryState < 14) this.retailStoryState = 14
+      this.knownRumorIds.add(2005)
+      this.knownRumorIds.add(2001)
+      const rText = this.retailQuestLog.rumors['2005']
+        ?? "Renford A. Terwilliger's forbidden volume 'Horror Among the Dark Elves' pins the hidden dark-elf city of T'sen-Ang deep within the northern Glimmering Forest."
+      if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
+      for (const qDone of [1020, 1022]) {
+        this.retailQuestStates.set(qDone, 4)
+        void this.dispatchBeta('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+      }
+      this.discoveredAreaIds.add(16)
+      const noteText = (this.retailGameNotes['1230']
+        ?? "HORROR AMONG THE DARK ELVES\nBy Renford A. Terwilliger\n\nDedicated to dearest Raven of Qintarra.\n\nBeyond the misty canopies west of Qintarra, at the northern edge of the Glimmering Forest, stand the blood-soaked treetops of T'sen-Ang — stronghold of M'in Gorad and the Dark Elves who broke from the Silver Lady's rule in the Age of Legends.").replaceAll('\r\n', '\n')
+      this.pushLog("Read 'Horror Among the Dark Elves' — T'sen-Ang (#16) marked on World Map!")
+      this.openWrittenDocument({
+        title: 'Horror Among the Dark Elves — Renford A. Terwilliger',
+        kind: 'book',
+        pages: [noteText],
+      })
+      return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Horror Among the Dark Elves' }
+    }
+    if (
+      found.id.includes('1C7A4BAC')
+      || lower.includes('curse of t')
+      || lower.includes("t'sen-ang")
+    ) {
+      if (this.retailStoryState < 12) this.retailStoryState = 12
+      this.knownRumorIds.add(2099)
+      const rText = this.retailQuestLog.rumors['2099']
+        ?? "'The Curse of T'sen-Ang' notes that the last surviving copy of Terwilliger's 'Horror Among the Dark Elves' passed into the estate of Victor Misk in Caladon."
+      if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
+      this.discoveredAreaIds.add(4)
+      for (const qAcc of [1022, 1048]) {
+        if ((this.retailQuestStates.get(qAcc) ?? 0) < 2) {
+          this.retailQuestStates.set(qAcc, 2)
+          void this.dispatchBeta('update-shared-quest', { questId: `quest-${qAcc}`, status: 'accepted' })
+        }
+      }
+      this.pushLog("Read 'The Curse of T'sen-Ang' — Caladon (#4) marked on World Map!")
+      this.openWrittenDocument({
+        title: "The Curse of T'sen-Ang",
+        kind: 'book',
+        pages: [
+          "THE CURSE OF T'SEN-ANG\n\nEvery collector who possessed Renford A. Terwilliger's suppressed account, 'Horror Among the Dark Elves', met an untimely end. The sole remaining volume was last catalogued in the private collection of Victor Misk of Caladon, whose family plot lies in Roseborough.",
+        ],
+      })
+      return { ok: true, action: 'examine-document', item: found.label, documentTitle: "The Curse of T'sen-Ang" }
+    }
+    if (found.id.includes('DA52E2FD') || lower.includes('terwilliger')) {
+      if (this.retailStoryState < 11) this.retailStoryState = 11
+      this.retailQuestStates.set(1021, 4)
+      void this.dispatchBeta('update-shared-quest', { questId: 'quest-1021', status: 'completed' })
+      if ((this.retailQuestStates.get(1022) ?? 0) < 2) {
+        this.retailQuestStates.set(1022, 2)
+        void this.dispatchBeta('update-shared-quest', { questId: 'quest-1022', status: 'accepted' })
+      }
+      this.pushLog("Examined Renford A. Terwilliger's Obituary — author of 'Horror Among the Dark Elves'!")
+      this.openWrittenDocument({
+        title: 'The Tarantian — Obituary of Renford A. Terwilliger',
+        kind: 'newspaper',
+        pages: [
+          "OBITUARY — RENFORD A. TERWILLIGER (1804)\n\nNoted Tarant historian and explorer Renford A. Terwilliger passed away yesterday. Best known for his controversial anthropological monograph 'Horror Among the Dark Elves', Terwilliger maintained until his final days that a hidden dark-elf enclave endures in the Glimmering Forest.",
+        ],
+      })
+      return { ok: true, action: 'examine-document', item: found.label, documentTitle: "Renford A. Terwilliger's Obituary" }
+    }
     if (lower.includes("m'in gorad") || lower.includes('gorad') || found.prototypeId === 5203 || found.prototypeId === 14083) {
       const rText = this.retailQuestLog.rumors['2046']
         ?? "M'in Gorad's letter proves that dark elves operating through Stillwater arranged the banishment of the Black Mountain Clan."
+      this.knownRumorIds.add(2046)
       if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
-      const noteText = this.retailGameNotes['1024']
-        ?? "Loghaire,\n\nThe Black Mountain Clan refused to abandon their engines or yield their mines. By arrangement with Tarant, they have been exiled beyond the known world. See that the Wheel Clan does not interfere, lest your own people share their fate.\n\n— M'in Gorad"
-      this.pushLog("Examined M'in Gorad's Letter — dark elves traced to Stillwater!")
+      const noteText = (this.retailGameNotes['1180']
+        ?? this.retailGameNotes['1024']
+        ?? "Loghaire,\n\nThe judgement on the Black Mountain Clan has been passed. Make certain they are at the appointed meeting place at the agreed upon time. I speak with the authority of the Silver Lady, Queen of the Elves. If all conditions are not met, we will next meet upon the field of battle.\n\n— M'in Gorad").replaceAll('\r\n', '\n')
+      this.pushLog("Examined M'in Gorad's Letter — dark elves traced to Stillwater & Qintarra!")
       this.openWrittenDocument({
         title: found.label,
         kind: 'note',
@@ -988,7 +1092,14 @@ export class AuthoritativeGuiBridge {
       const rec = ent as Record<string, unknown>
       const sp = String(rec.sourcePath ?? '')
       const disp = this.resolveEntityDisplayName(rec)
-      if ((name === 'Virgil' && sp.includes('63CD9DA0')) || (name.toLowerCase().includes('sogg') && sp.includes('AFD80937')) || (name.toLowerCase().includes('magnus') && sp.includes('FC519F79')) || disp.toLowerCase() === name.toLowerCase()) {
+      if (
+        (name === 'Virgil' && sp.includes('63CD9DA0'))
+        || (name.toLowerCase().includes('sogg') && sp.includes('AFD80937'))
+        || (name.toLowerCase().includes('magnus') && sp.includes('FC519F79'))
+        || (name.toLowerCase().includes('raven') && sp.includes('EC9330E4'))
+        || (name.toLowerCase().includes('loghaire') && sp.includes('5539E886'))
+        || disp.toLowerCase() === name.toLowerCase()
+      ) {
         const loc = (rec.base as { location?: unknown; flags?: { add?: (f: string) => void } } | undefined)?.location
         const flags = (rec.base as { flags?: { add?: (f: string) => void } } | undefined)?.flags
         flags?.add?.('NoBlock')
@@ -1182,11 +1293,14 @@ export class AuthoritativeGuiBridge {
         iso.angle = -78
       }
       if (!this.retailLootInventories.has(sourceId)) {
-        this.retailLootInventories.set(sourceId, isAnimal ? [
-          { id: `${sourceId}#pelt`, label: `${displayName} Pelt`, quantity: 1, type: 'Generic', prototypeId: 15100 },
-        ] : [
-          { id: `${sourceId}#coins`, label: 'Gold Coins', quantity: 12, type: 'Gold', prototypeId: 9076 },
-        ])
+        const builtLoot = this.buildRetailEntityLoot(found, sourceId)
+        if (builtLoot.length === 0) {
+          this.retailLootInventories.set(sourceId, isAnimal ? [
+            { id: `${sourceId}#pelt`, label: `${displayName} Pelt`, quantity: 1, type: 'Generic', prototypeId: 15100 },
+          ] : [
+            { id: `${sourceId}#coins`, label: 'Gold Coins', quantity: 12, type: 'Gold', prototypeId: 9076 },
+          ])
+        }
       }
       this.pushLog(`Defeated ${displayName}! (+${xpAwarded} XP)`)
       void this.dispatchBeta('npc-attack', {
@@ -1237,10 +1351,17 @@ export class AuthoritativeGuiBridge {
     if (!targetArea) {
       if (qLower.includes('shrouded')) targetArea = { id: 1, name: 'Shrouded Hills', description: 'A small mining town.', tile: [84176, 90226] }
       else if (qLower.includes('crash')) targetArea = { id: 2, name: 'Crash Site', description: 'The remains of the crashed blimp.', tile: [82592, 92960] }
-      else if (qLower.includes('tarant')) targetArea = { id: 21, name: 'Tarant', description: 'The industrial capital of Arcanum.', tile: [65663, 62178] }
+      else if (qLower.includes('caladon')) targetArea = { id: 4, name: 'Caladon', description: 'A thriving feudal kingdom.', tile: [116894, 102768] }
+      else if (qLower.includes('qintarra') || qLower.includes('quintarra')) targetArea = { id: 6, name: 'Qintarra', description: 'A large elven community.', tile: [42009, 98922] }
       else if (qLower.includes('black mountain') || qLower === 'bmc') targetArea = { id: 7, name: 'The Black Mountain Mines', description: 'Ancient Dwarven mines high in the Stonewall Range.', tile: [48174, 83690] }
+      else if (qLower.includes('ashbury')) targetArea = { id: 8, name: 'Ashbury', description: 'A city on the eastern seaboard.', tile: [62472, 32320] }
       else if (qLower.includes('wheel clan')) targetArea = { id: 9, name: 'Wheel Clan', description: 'Hidden Dwarven stronghold beneath the Stonewall Range.', tile: [42562, 61050] }
       else if (qLower.includes('stillwater')) targetArea = { id: 10, name: 'Stillwater', description: 'A quiet mountain village near Hardin\'s Pass.', tile: [48162, 76113] }
+      else if (qLower.includes('falcon')) targetArea = { id: 12, name: "Falcon's Ache", description: 'Elven holy ground, at the edge of the Glimmering Forest.', tile: [35969, 104172] }
+      else if (qLower.includes('roseborough')) targetArea = { id: 13, name: 'Roseborough', description: 'A small town near the Ring of Brodgar.', tile: [96883, 112027] }
+      else if (qLower.includes("t'sen") || qLower.includes('tsen')) targetArea = { id: 16, name: "T'sen-Ang", description: 'Home of the Dark Elves.', tile: [18911, 96416] }
+      else if (qLower.includes('hardin')) targetArea = { id: 17, name: "Hardin's Pass", description: 'A treacherous snowy pass leading to the Glimmering Forest.', tile: [45629, 82492] }
+      else if (qLower.includes('tarant')) targetArea = { id: 21, name: 'Tarant', description: 'The industrial capital of Arcanum.', tile: [65663, 62178] }
       else return { ok: false, error: `Unknown overland destination "${q}"` }
     }
 
@@ -1256,6 +1377,10 @@ export class AuthoritativeGuiBridge {
       8: 'loc:ashbury',
       9: 'loc:wheel-clan',
       10: 'loc:quintarra',
+      12: 'loc:quintarra',
+      13: 'loc:caladon',
+      16: 'loc:quintarra',
+      17: 'loc:quintarra',
       19: 'loc:isle-of-despair',
       21: 'loc:tarant',
     }
@@ -1361,6 +1486,7 @@ export class AuthoritativeGuiBridge {
 
     this.currentOverlandAreaId = targetArea.id
     this.closeAllModalWindows()
+    this.syncStoryDrivenWorldEntities()
     this.syncFollowerPositions(destTile)
     this.pushLog(`Traveled overland to ${targetArea.name}${targetArea.description ? ` — ${targetArea.description}` : ''}`)
     this.scheduleSync(0)
@@ -1472,6 +1598,17 @@ export class AuthoritativeGuiBridge {
       for (const item of toTake) {
         if (!this.lootedRetailItems.some(existing => existing.id === item.id)) {
           this.lootedRetailItems.push(item)
+        }
+        if (item.id.includes('A7A20E8D') || item.label.toLowerCase().includes('horror among')) {
+          if (this.retailStoryState < 14) this.retailStoryState = 14
+          this.knownRumorIds.add(2005)
+          this.knownRumorIds.add(2001)
+          for (const qDone of [1020, 1022]) {
+            this.retailQuestStates.set(qDone, 4)
+            void this.dispatchBeta('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+          }
+          this.discoveredAreaIds.add(16)
+          this.pushLog("Recovered 'Horror Among the Dark Elves' — T'sen-Ang (#16) marked on World Map!")
         }
       }
       this.retailLootInventories.set(container.targetId, remaining)
@@ -1645,6 +1782,37 @@ export class AuthoritativeGuiBridge {
     if (sp.includes('1506a1212a07') || (mapId === 'Wheel Clan' && tx === 262 && ty === 160)) {
       return { objectName: 'Dredge Ascent', targetMapId: 'Wheel Clan', tileX: 198, tileY: 536, label: 'The Wheel Clan — Royal Antechamber' }
     }
+    if (mapId === 'Arcanum1-024-fixed' && Math.abs(tx - 48133) <= 3 && Math.abs(ty - 75983) <= 3) {
+      return { objectName: 'Stillwater Cave Entrance', targetMapId: 'Stillwater Giants Cave', tileX: 2095, tileY: 2083, label: 'Stillwater Giant\'s Cave' }
+    }
+    if (mapId === 'Stillwater Giants Cave' && Math.abs(tx - 2095) <= 4 && Math.abs(ty - 2085) <= 4) {
+      return { objectName: 'Cave Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 48133, tileY: 75986, label: 'Stillwater — North Hills' }
+    }
+    if (sp.includes('82b7a6ddd445') || (mapId === 'Qintarra' && tx === 2032 && ty === 2006)) {
+      return { objectName: 'Qintarra Exit Passage', targetMapId: 'Arcanum1-024-fixed', tileX: 42009, tileY: 98910, label: 'Glimmering Forest — Qintarra Gate' }
+    }
+    if (sp.includes('4f4cbc942e7f') || (mapId === 'Qintarra' && tx === 2063 && ty === 1974)) {
+      return { objectName: "Queen's Chambers Door", targetMapId: 'Qintarra-Queens Chambers', tileX: 99, tileY: 100, label: "Qintarra — The Silver Lady's Sanctuary" }
+    }
+    if (sp.includes('3a3ec634dd2f') || (mapId === 'Qintarra-Queens Chambers' && tx === 99 && ty === 102)) {
+      return { objectName: "Sanctuary Exit", targetMapId: 'Qintarra', tileX: 2064, tileY: 1975, label: 'Qintarra — Royal Platform' }
+    }
+    if (sp.includes('ae43f9d2ed8a') || (mapId === 'Arcanum1-024-fixed' && tx === 18912 && ty === 96387)) {
+      return { objectName: "T'sen-Ang Tree Lift", targetMapId: "T'sen-Ang", tileX: 2038, tileY: 2040, label: "T'sen-Ang — Dark Elf Treetop Walkways" }
+    }
+    if (
+      sp.includes('2f8155e0c467')
+      || sp.includes('fcb2930c3f9b')
+      || (mapId === "T'sen-Ang" && ((tx === 2038 && ty === 2037) || (tx === 2035 && ty === 2033)))
+    ) {
+      return { objectName: "T'sen-Ang Forest Descent", targetMapId: 'Arcanum1-024-fixed', tileX: 18909, tileY: 96390, label: "Glimmering Forest — Beneath T'sen-Ang" }
+    }
+    if (sp.includes('96cd69a77646') || (mapId === "T'sen-Ang" && tx === 2008 && ty === 2006)) {
+      return { objectName: "M'in Gorad's Chamber Door", targetMapId: "T'sen-Ang", tileX: 1955, tileY: 1939, label: "T'sen-Ang — M'in Gorad's Sanctum" }
+    }
+    if (sp.includes('90438db47cb7') || (mapId === "T'sen-Ang" && tx === 1955 && ty === 1942)) {
+      return { objectName: 'Sanctum Exit', targetMapId: "T'sen-Ang", tileX: 2008, tileY: 2007, label: "T'sen-Ang — Upper Canopy" }
+    }
     return null
   }
 
@@ -1656,31 +1824,37 @@ export class AuthoritativeGuiBridge {
     }
     const entities = clientAny.world?.entityManager?.entities
     if (!entities || typeof entities.values !== 'function') return
-    if (this.retailStoryState >= 4 && clientAny.map?.id === 'BMC') {
-      for (const ent of entities.values()) {
-        const rec = ent as Record<string, unknown>
-        if (rec.map && rec.map !== clientAny.map) continue
-        const sp = String(rec.sourcePath ?? rec.id ?? '')
-        if (!sp.includes('4187123A')) continue
-        const base = rec.base as { flags?: { has?: (f: string) => boolean; remove?: (f: string) => void; delete?: (f: string) => void } } | undefined
-        if (rec.scriptOff === true || base?.flags?.has?.('Off')) {
-          rec.scriptOff = false
-          base?.flags?.remove?.('Off')
-          base?.flags?.delete?.('Off')
-          const sprite = (rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } } | undefined)?.classes?.current?.sprite
-          if (sprite?.iso) {
-            sprite.iso.visible = true
-            sprite.iso.renderable = true
-          } else if (clientAny.scene?.addEntity && clientAny.map.objectGroup) {
-            void clientAny.scene.addEntity(rec, clientAny.map.objectGroup).then(() => {
-              const loaded = (rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } } | undefined)?.classes?.current?.sprite
-              if (loaded?.iso) {
-                loaded.iso.visible = true
-                loaded.iso.renderable = true
-              }
-              clientAny.scene?.sortGroup?.(clientAny.map?.objectGroup)
-            }).catch(() => {})
-          }
+    const mapId = clientAny.map?.id ?? ''
+    const shouldUnhide = (sp: string): boolean => {
+      if (mapId === 'BMC' && this.retailStoryState >= 4 && sp.includes('4187123A')) return true
+      if (mapId === 'Arcanum1-024-fixed' && this.retailStoryState >= 8 && sp.includes('31F152A3')) return true
+      if ((mapId === 'Qintarra' || this.recruitedNpcNames.has('Raven')) && sp.includes('EC9330E4')) return true
+      if (mapId === "T'sen-Ang" && (sp.includes('8E633C20') || sp.includes('EA78902F') || sp.includes('ECB7776C'))) return true
+      return false
+    }
+    for (const ent of entities.values()) {
+      const rec = ent as Record<string, unknown>
+      if (rec.map && rec.map !== clientAny.map) continue
+      const sp = String(rec.sourcePath ?? rec.id ?? '')
+      if (!shouldUnhide(sp)) continue
+      const base = rec.base as { flags?: { has?: (f: string) => boolean; remove?: (f: string) => void; delete?: (f: string) => void } } | undefined
+      if (rec.scriptOff === true || base?.flags?.has?.('Off')) {
+        rec.scriptOff = false
+        base?.flags?.remove?.('Off')
+        base?.flags?.delete?.('Off')
+        const sprite = (rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } } | undefined)?.classes?.current?.sprite
+        if (sprite?.iso) {
+          sprite.iso.visible = true
+          sprite.iso.renderable = true
+        } else if (clientAny.scene?.addEntity && clientAny.map?.objectGroup) {
+          void clientAny.scene.addEntity(rec, clientAny.map.objectGroup).then(() => {
+            const loaded = (rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } } | undefined)?.classes?.current?.sprite
+            if (loaded?.iso) {
+              loaded.iso.visible = true
+              loaded.iso.renderable = true
+            }
+            clientAny.scene?.sortGroup?.(clientAny.map?.objectGroup)
+          }).catch(() => {})
         }
       }
     }
@@ -1738,10 +1912,13 @@ export class AuthoritativeGuiBridge {
     const LocCtor = clientAny.player?.base?.location?.constructor
     const landingLoc = LocCtor ? new LocCtor([tileX, tileY]) : undefined
     this.ensureMapDialogueBindings(targetMapId)
+    for (let bWait = 0; bWait < 20 && this.mapDialogueBindingsLoading.has(targetMapId); bWait++) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
 
     if (clientAny.world?.loadMap) {
       const preMap = await clientAny.world.loadMap(targetMapId, landingLoc)
-      if ((targetMapId === 'Arcanum1-024-fixed' || targetMapId === 'Wheel Clan') && landingLoc && typeof preMap.streamToLocation === 'function') {
+      if ((targetMapId === 'Arcanum1-024-fixed' || targetMapId === 'Wheel Clan' || targetMapId === 'Qintarra' || targetMapId === "T'sen-Ang") && landingLoc && typeof preMap.streamToLocation === 'function') {
         await preMap.streamToLocation(landingLoc)
         if (sameMapBefore && clientAny.scene?.addMap) {
           await clientAny.scene.addMap(preMap)
@@ -1897,6 +2074,23 @@ export class AuthoritativeGuiBridge {
         this.scheduleSync(0)
         return { ok: false, error: 'The carved dwarven stone wall is sealed shut — persuade Randver Thunder Stone first' }
       }
+      if (spCheck.includes('4f4cbc942e7f')) {
+        const gf1098 = this.dialogueGlobalFlags.get(1098) ?? 0
+        const gf1088 = this.dialogueGlobalFlags.get(1088) ?? 0
+        const gf1084 = this.dialogueGlobalFlags.get(1084) ?? 0
+        const allowedFirstVisit = this.knownRumorIds.has(2053) && gf1084 !== 1
+        const allowedReturnVisit = gf1098 === 1 && gf1088 !== 1
+        if (!allowedFirstVisit && !allowedReturnVisit) {
+          this.pushLog("Princess Raven guards the threshold to the Silver Lady's sanctuary.")
+          this.scheduleSync(0)
+          return { ok: false, error: "Speak with Raven first to earn an audience with the Silver Lady" }
+        }
+      }
+      if (spCheck.includes('ae43f9d2ed8a') && (this.dialogueGlobalFlags.get(2541) ?? 0) !== 1) {
+        this.pushLog('Dark Elf sentries bar the rope lift into T\'sen-Ang.')
+        this.scheduleSync(0)
+        return { ok: false, error: "Convince the Dark Elf Guard (present the Molochean Hand Amulet) before ascending into T'sen-Ang" }
+      }
       const moved = await this.transitionToSubMap(
         subTransition.targetMapId,
         subTransition.tileX,
@@ -1940,6 +2134,19 @@ export class AuthoritativeGuiBridge {
             ...(proto !== undefined ? { prototypeId: proto } : {}),
           })
         }
+      }
+      if (sourceId.includes('FECE330C') || displayName.toLowerCase().includes("gorad's note")) {
+        this.dialogueGlobalFlags.set(2744, 1)
+      }
+      if (sourceId.includes('A7A20E8D') || displayName.toLowerCase().includes('horror among')) {
+        if (this.retailStoryState < 14) this.retailStoryState = 14
+        this.knownRumorIds.add(2005)
+        this.knownRumorIds.add(2001)
+        for (const qDone of [1020, 1022]) {
+          this.retailQuestStates.set(qDone, 4)
+          void this.dispatchBeta('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+        }
+        this.discoveredAreaIds.add(16)
       }
       this.pushLog(`Picked up ${displayName}.`)
       this.scheduleSync(0)
@@ -2416,6 +2623,8 @@ export class AuthoritativeGuiBridge {
       const l = it.label.toLowerCase()
       if (protoOrNameId === 2804 && (l.includes('ring') || it.id.includes('2804'))) return true
       if (protoOrNameId === 2806 && (l.includes('spectacle') || it.id.includes('2806'))) return true
+      if (protoOrNameId === 2807 && (it.prototypeId === 8179 || (l.includes('amulet') && l.includes('molochean')) || l.includes('molochean') || it.id.includes('2807'))) return true
+      if (protoOrNameId === 5612 && (it.prototypeId === 15085 || it.prototypeId === 15199 || l.includes('pelt') || it.id.includes('5612') || it.id.includes('9D736C3A'))) return true
       if (protoOrNameId === 5607 && l.includes('camera')) return true
       if (protoOrNameId === 5606 && l.includes('boot') && l.includes('bessie')) return true
       if (protoOrNameId === 5203 && l.includes('gorad')) return true
@@ -2497,11 +2706,24 @@ export class AuthoritativeGuiBridge {
       const ru = /^ru\s*(\d+)$/i.exec(token)
       if (ru) {
         const rCode = ru[1]!
+        const rNum = Number(rCode)
+        if (Number.isFinite(rNum)) this.knownRumorIds.add(rNum)
         const rText = this.retailQuestLog.rumors[rCode]
         if (rText && !this.recordedRumors.includes(rText)) {
           this.recordedRumors.push(rText)
         }
         this.pushLog(`New rumor (#${rCode}) recorded in Logbook.`)
+        continue
+      }
+      const fl = /^fl\s*(\d+)$/i.exec(token)
+      if (fl) {
+        const flId = Number(fl[1])
+        const flRec = dlg.records.find(r => r.id === flId)
+        if (flRec && !dlg.appliedNodes.has(flRec.id)) {
+          dlg.appliedNodes.add(flRec.id)
+          if (flRec.text) this.pushLog(`${dlg.npcName}: "${flRec.text}"`)
+          if (flRec.effects) this.applyRetailDialogueEffects(flRec.effects)
+        }
         continue
       }
       const mm = /^mm\s*(\d+)$/i.exec(token)
@@ -2598,7 +2820,11 @@ export class AuthoritativeGuiBridge {
             ? 'Sogg Mead Mug'
             : dlg.dlgPath.includes('01046magnus')
               ? 'Magnus'
-              : dlg.npcName
+              : dlg.dlgPath.includes('01074raven')
+                ? 'Raven'
+                : dlg.dlgPath.includes('01068king_loghaire')
+                  ? 'Loghaire Thunder Stone'
+                  : dlg.npcName
         if (!this.recruitedNpcNames.has(joinName)) {
           this.recruitedNpcNames.add(joinName)
           this.recruitedFollowerOrders.set(joinName, 'follow')
@@ -2736,6 +2962,21 @@ export class AuthoritativeGuiBridge {
     if (scriptId === 1067 && entryLine === 9) {
       this.dialogueGlobalFlags.set(1056, 1)
       this.activeRetailDialogue = null
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 1082 && entryLine === 7) {
+      this.retailQuestStates.set(1018, 4)
+      void this.dispatchBeta('update-shared-quest', { questId: 'quest-1018', status: 'completed' })
+      this.activeRetailDialogue = null
+      await this.transitionToSubMap('Qintarra', 2030, 2007, 'Qintarra — Elven Treetop City')
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 1074 && entryLine === 31 && this.activeRetailDialogue) {
+      const actor = this.controller.viewModel.snapshot?.actor
+      const isMaleElfOrHuman = actor?.gender !== 'Female' && /^(human|elf|half-elf|half elf)$/i.test(actor?.race ?? 'Human')
+      this.activeRetailDialogue.nodeId = isMaleElfOrHuman ? 498 : 493
       this.scheduleSync(0)
       return
     }
@@ -2896,6 +3137,15 @@ export class AuthoritativeGuiBridge {
                 ? 475
                 : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01076myrthdialogue')) {
+          const targetId = metBefore ? 24 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01073silver_lady')) {
+          const targetId = (this.dialogueGlobalFlags.get(1098) ?? 0) === 1 ? 97 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01074raven')) {
+          const targetId = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('raven')) ? 1040 : 50
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         }
         this.activeRetailDialogue = {
           dlgPath,
@@ -3042,8 +3292,12 @@ export class AuthoritativeGuiBridge {
               : absCode === 6410
                 ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('thorvald')) || comps.some(c => c.label.toLowerCase().includes('thorvald')))
                 : absCode === 6616
-                ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('chukka')) || comps.some(c => c.label.toLowerCase().includes('chukka')))
-                : false
+                  ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('chukka')) || comps.some(c => c.label.toLowerCase().includes('chukka')))
+                  : absCode === 6426
+                    ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('raven')) || comps.some(c => c.label.toLowerCase().includes('raven')))
+                    : absCode === 6412
+                      ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('loghaire')) || comps.some(c => c.label.toLowerCase().includes('loghaire')))
+                      : false
         if (rawCode > 0 && !inParty) return false
         if (rawCode < 0 && inParty) return false
         continue
@@ -3124,6 +3378,14 @@ export class AuthoritativeGuiBridge {
         if (thr < 0 && curStat > -thr) return false
         continue
       }
+      const ruM = /^ru\s*(-?\d+)$/i.exec(clause)
+      if (ruM) {
+        const rawRumor = Number(ruM[1])
+        const hasRumor = this.knownRumorIds.has(Math.abs(rawRumor))
+        if (rawRumor > 0 && !hasRumor) return false
+        if (rawRumor < 0 && hasRumor) return false
+        continue
+      }
       const goldM = /^\$\$\s*(-?\d+)$/.exec(clause)
       if (goldM) {
         const thr = Number(goldM[1])
@@ -3164,8 +3426,30 @@ export class AuthoritativeGuiBridge {
       }).filter(p => p.target > 0)
       if (pairs.length > 0) {
         const raceLower = (actor?.race ?? 'Human').toLowerCase()
-        const preferKey = (raceLower.includes('halfling') || raceLower.includes('gnome')) ? 6 : 9
-        const chosen = pairs.find(p => p.key === preferKey) ?? pairs.find(p => p.key === 9) ?? pairs[pairs.length - 1]!
+        const raceCode = raceLower.includes('dwarf')
+          ? 2
+          : raceLower.includes('half-elf') || raceLower.includes('half elf')
+            ? 4
+            : raceLower.includes('elf')
+              ? 3
+              : raceLower.includes('gnome')
+                ? 5
+                : raceLower.includes('halfling')
+                  ? 6
+                  : raceLower.includes('half-orc') || raceLower.includes('half orc')
+                    ? 7
+                    : raceLower.includes('ogre')
+                      ? 8
+                      : 1
+        const wearingMolocheanAmulet = [...this.localEquippedSlots.values()].some(
+          it => it.prototypeId === 8179 || it.prototypeId === 2807 || it.label.toLowerCase().includes('molochean') || it.id.includes('78AC971E') || it.id.includes('3869B340'),
+        )
+        const preferKey = dlg.dlgPath.includes('01087mingorad') && wearingMolocheanAmulet ? 9 : raceCode
+        const chosen = pairs.find(p => p.key === preferKey)
+          ?? pairs.find(p => p.key === raceCode)
+          ?? pairs.find(p => p.key === 9)
+          ?? pairs.find(p => p.key === 1)
+          ?? pairs[0]!
         if (chosen.target !== dlg.nodeId && dlg.records.some(r => r.kind === 'npc' && r.id === chosen.target)) {
           dlg.nodeId = chosen.target
           return this.resolveRetailDialogueNode()
@@ -3199,7 +3483,9 @@ export class AuthoritativeGuiBridge {
                   ? 'Yes.'
                   : /^N:?$/i.test(rawOptText)
                     ? 'No.'
-                    : rawOptText
+                    : /^C:?$/i.test(rawOptText)
+                      ? 'Can you tell me about this place?'
+                      : rawOptText
       if (!text || seenText.has(text)) continue
       seenText.add(text)
       options.push({
@@ -3965,6 +4251,7 @@ export class AuthoritativeGuiBridge {
     const vm = this.controller.viewModel
     const snap = vm.snapshot
 
+    this.syncStoryDrivenWorldEntities()
     this.syncFollowerPositions()
     this.syncTopBar(mgr, vm, snap)
     this.syncBottomBar(mgr, vm, snap)
@@ -4051,7 +4338,8 @@ export class AuthoritativeGuiBridge {
       sizeMode = '400'
       portholeSpec = { left: 25, top: 24, bezelSprite: 'pcwincvr' }
       const rawTitle = this.activeWrittenDoc.title || 'Written Document'
-      title = (rawTitle.length > 26 ? (rawTitle.split(/\s*[—–]\s*/)[0] ?? rawTitle) : rawTitle).slice(0, 26)
+      const baseTitle = (rawTitle.split(/\s*[—–]\s*/)[0] ?? rawTitle).trim()
+      title = baseTitle.length <= 30 ? baseTitle : `${baseTitle.slice(0, 27).replace(/\s+\S*$/, '')}…`
     } else if (win === 'options') {
       sizeMode = '600'
       title = 'Game Options'
@@ -6492,6 +6780,7 @@ export class AuthoritativeGuiBridge {
     }
 
     const isNote = this.activeWrittenDoc.kind === 'note'
+    const isBook = this.activeWrittenDoc.kind === 'book'
     const bounds = isNote
       ? { left: 238, top: 42, width: 202, height: 306 }
       : { left: 56, top: 38, width: 556, height: 312 }
@@ -6502,12 +6791,19 @@ export class AuthoritativeGuiBridge {
     host.style.width = `${bounds.width}px`
     host.style.height = `${bounds.height}px`
     const pageText = this.activeWrittenDoc.pages[this.writtenPageIndex] ?? ''
+    const headerStyle = isNote ? ' style="padding:0 10px 4px;margin-bottom:8px;justify-content:center;text-align:center"' : ''
+    const h4Style = isNote ? ' style="font-size:13.5px;line-height:1.25"' : ''
+    const bodyStyle = isNote
+      ? ' style="scrollbar-width:none;font-size:12px;line-height:1.4;padding:2px 8px 0"'
+      : isBook
+        ? ' style="padding:4px 28px 0;column-count:2;column-gap:46px"'
+        : ''
     host.innerHTML = `
       <div class="oa-written-sheet">
-        <div class="oa-written-header">
-          <h4>${escapeHtml(this.activeWrittenDoc.title)}</h4>
+        <div class="oa-written-header"${headerStyle}>
+          <h4${h4Style}>${escapeHtml(this.activeWrittenDoc.title)}</h4>
         </div>
-        <div class="oa-written-body"${isNote ? ' style="scrollbar-width:none"' : ''}>${escapeHtml(pageText).replaceAll('\n', '<br />')}</div>
+        <div class="oa-written-body"${bodyStyle}>${escapeHtml(pageText).replaceAll('\n', '<br />')}</div>
         <div class="oa-book-page-num">-${this.writtenPageIndex + 1} / ${this.activeWrittenDoc.pages.length}-${this.writtenBookmarked ? ' ★' : ''}</div>
       </div>`
 

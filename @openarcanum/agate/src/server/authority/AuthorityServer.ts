@@ -10872,7 +10872,8 @@ export class AuthorityServer {
         streamToLocation?: (loc: Location) => Promise<void>
         ensureLocationLoaded?: (loc: Location) => Promise<void>
       }
-      const needsOverlandStream = streamTarget.isOverlandStreamed?.() === true || this.map.width * this.map.height > 4096 || this.map.id === 'Wheel Clan'
+      const isStreamedSubMap = this.map.id === 'Wheel Clan' || this.map.id === 'Qintarra' || this.map.id === "T'sen-Ang"
+      const needsOverlandStream = streamTarget.isOverlandStreamed?.() === true || this.map.width * this.map.height > 4096 || isStreamedSubMap
       if (typeof streamTarget.streamToLocation === 'function' && needsOverlandStream) {
         const ox = this.player.base.location.x
         const oy = this.player.base.location.y
@@ -10951,7 +10952,8 @@ export class AuthorityServer {
             : outcome.requestedTransition.sectorY * 64 + 32
           const loaded = await dynWorld.loadMap(targetId, new Location([initX, initY]))
           const coords = loaded.getLoadableSectorCoordinates()
-          if (coords.length <= 9 && targetId !== 'Wheel Clan') {
+          const isStreamedTarget = targetId === 'Wheel Clan' || targetId === 'Qintarra' || targetId === "T'sen-Ang"
+          if (coords.length <= 9 && !isStreamedTarget) {
             for (const [sx, sy] of coords) {
               await loaded.loadSector(sx, sy)
             }
@@ -10973,7 +10975,8 @@ export class AuthorityServer {
           streamToLocation?: (loc: Location) => Promise<void>
           ensureLocationLoaded?: (loc: Location) => Promise<void>
         }
-        const needsOverlandStream = streamTarget.isOverlandStreamed?.() === true || targetMap.width * targetMap.height > 4096 || targetMap.id === 'Wheel Clan'
+        const isStreamedTarget = targetMap.id === 'Wheel Clan' || targetMap.id === 'Qintarra' || targetMap.id === "T'sen-Ang"
+        const needsOverlandStream = streamTarget.isOverlandStreamed?.() === true || targetMap.width * targetMap.height > 4096 || isStreamedTarget
         if (typeof streamTarget.streamToLocation === 'function' && needsOverlandStream) {
           await streamTarget.streamToLocation(new Location([candidateX, candidateY])).catch(() => {})
         } else {
