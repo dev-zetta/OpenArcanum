@@ -147,8 +147,15 @@ export default class GameMap {
     return coordinates
   }
 
+  isOverlandStreamed(): boolean {
+    return this.streamedSectorIds.size > 0
+  }
+
   /** Inclusive absolute tile bounds; dimensions and source paths are never rebased. */
   getTileBounds(): MapTileBounds {
+    if (this.streamedSectorIds.size > 0) {
+      return { minX: 0, minY: 0, maxX: this.width * Sector.Width - 1, maxY: this.height * Sector.Height - 1 }
+    }
     const region = this.loadedSectorRegion || { x: 0, y: 0, width: this.width, height: this.height }
     return { minX: region.x * Sector.Width, minY: region.y * Sector.Height,
       maxX: (region.x + region.width) * Sector.Width - 1, maxY: (region.y + region.height) * Sector.Height - 1 }
@@ -276,12 +283,17 @@ export default class GameMap {
         location.x >= this.width * Sector.Width || location.y >= this.height * Sector.Height) {
       throw new Error('Map landing is outside its bounds')
     }
-    if (this.loadedSectorRegion && !this.isSectorInLoadedRegion(location.sectorX, location.sectorY)) {
+    if (this.loadedSectorRegion && (this.streamedSectorIds.size > 0 || !this.isSectorInLoadedRegion(location.sectorX, location.sectorY))) {
       for (const existingKey of this.loadedSectors.keys()) this.streamedSectorIds.add(existingKey)
       const w = Math.max(4, this.loadedSectorRegion.width)
       const h = Math.max(4, this.loadedSectorRegion.height)
       const nextX = Math.max(0, Math.min(this.width - w, location.sectorX - Math.floor(w / 2)))
       const nextY = Math.max(0, Math.min(this.height - h, location.sectorY - Math.floor(h / 2)))
+      for (let sy = Math.max(0, location.sectorY - 2); sy <= Math.min(this.height - 1, location.sectorY + 2); sy++) {
+        for (let sx = Math.max(0, location.sectorX - 2); sx <= Math.min(this.width - 1, location.sectorX + 2); sx++) {
+          this.streamedSectorIds.add(Sector.makeId(sx, sy))
+        }
+      }
       for (let sy = nextY; sy < nextY + h; sy++) {
         for (let sx = nextX; sx < nextX + w; sx++) {
           this.streamedSectorIds.add(Sector.makeId(sx, sy))

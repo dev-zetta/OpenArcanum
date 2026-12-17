@@ -16,6 +16,7 @@ export interface PlaytestHarnessOptions {
     readonly failedRequests: readonly { url: string; status?: number; message: string }[]
     readonly recentConsole: readonly { level: number | string; message: string }[]
     readonly localServerState: unknown
+    readonly localServerDiagnostics?: string
   }
   readonly requestQuit: () => void
 }
@@ -160,6 +161,7 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             tile: [tx, ty],
             distance: dist,
             dead,
+            ...(t === 'Portal' ? { portalOpen: Boolean(ent.portalOpen === true || base.flags?.has?.('NoBlock')) } : {}),
             animation: anim,
             inventoryCount: invCount,
           });
@@ -195,6 +197,16 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           }
         : null;
 
+      const merch = bridge?.latestMerchant ?? c?.merchantState ?? null;
+      const openBarter = bridge?.activeWindow === 'merchant' && merch
+        ? {
+            speaker: merch.speaker ?? 'Merchant',
+            merchantGold: merch.merchantGold ?? 0,
+            offers: (merch.offers ?? []).map(o => ({ offerId: o.offerId, itemId: o.itemId, label: o.label, price: o.price, quantity: o.quantity ?? 1 })),
+            sellOffers: (merch.sellOffers ?? []).map(o => ({ offerId: o.offerId, itemId: o.itemId, label: o.label, price: o.price })),
+          }
+        : null;
+
       const unifiedInv = typeof bridge?.getUnifiedInventoryItems === 'function'
         ? bridge.getUnifiedInventoryItems()
         : (c?.inventoryState?.items?.length ? c.inventoryState.items : (snap?.actor?.inventory ?? []));
@@ -217,6 +229,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           race: snap.actor.race,
           gender: snap.actor.gender,
           level: snap.actor.level,
+          xp: snap.actor.experiencePoints,
+          unspentPoints: snap.actor.unspentPoints,
+          charisma: snap.actor.attributes?.charisma ?? 8,
           gold: snap.actor.gold,
           hp: [vm?.healthVial?.current ?? 0, vm?.healthVial?.max ?? 0],
           fatigue: [vm?.fatigueVial?.current ?? 0, vm?.fatigueVial?.max ?? 0],
@@ -224,6 +239,7 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         } : { tile: playerTile },
         activeDialogue,
         openLoot,
+        openBarter,
         inventory: invItems,
         groundTargets: (c?.getGroundInteractionTargets?.() ?? []).slice(0, 20).map(g => ({ id: g.id, label: g.label, quantity: g.quantity ?? 1 })),
         quests: snap?.sharedQuests ?? [],
@@ -316,7 +332,7 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           sendJson(res, 400, { ok: false, error: 'Expected numeric tile coordinates x and y' })
           return
         }
-        const timeoutMs = typeof body.timeoutMs === 'number' ? Math.max(500, Math.min(30000, body.timeoutMs)) : 12000
+        const timeoutMs = typeof body.timeoutMs === 'number' ? Math.max(500, Math.min(45000, body.timeoutMs)) : 25000
         const { contents } = requireContents()
         const walkResult = await contents.executeJavaScript(`(async () => {
           const c = globalThis.AGate?._engine?.client;
@@ -334,8 +350,11 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const startTile = readTile();
           let moveErr = null;
           try {
+            const movePromise = typeof c.retargetAuthoritativePlayerMove === 'function'
+              ? c.retargetAuthoritativePlayerMove([${Math.trunc(tx)}, ${Math.trunc(ty)}])
+              : c.movePlayerTo([${Math.trunc(tx)}, ${Math.trunc(ty)}]);
             await Promise.race([
-              c.movePlayerTo([${Math.trunc(tx)}, ${Math.trunc(ty)}]),
+              movePromise,
               new Promise(resolve => setTimeout(resolve, ${timeoutMs})),
             ]);
           } catch (e) {
@@ -476,6 +495,22 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /barter') {
+        const body = await readJsonBody(req)
+        const action = body.action === 'sell' ? 'sell' : body.action === 'close' ? 'close' : 'buy'
+        const itemId = typeof body.itemId === 'string' ? body.itemId.trim() : ''
+        const { contents } = requireContents()
+        const barterResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (typeof bridge?.barterRetailMerchant === 'function') {
+            return await bridge.barterRetailMerchant(${JSON.stringify(action)}, ${JSON.stringify(itemId)});
+          }
+          return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+        })()`)
+        sendJson(res, 200, { barterResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /ui') {
         const body = await readJsonBody(req)
         const { contents } = requireContents()
@@ -485,6 +520,15 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             const w = ${JSON.stringify(body.window)};
             if (w === 'none' || w === 'close') bridge?.closeAllModalWindows?.();
             else bridge?.openWindow?.(w);
+          })()`)
+        }
+        if (typeof body.allocateAttribute === 'string' && body.allocateAttribute.trim()) {
+          const statId = body.allocateAttribute.trim()
+          await contents.executeJavaScript(`(async () => {
+            const bridge = globalThis.__oaGuiBridge;
+            if (typeof bridge?.allocateAttribute === 'function') {
+              await bridge.allocateAttribute(${JSON.stringify(statId)}, 1);
+            }
           })()`)
         }
         if (typeof body.key === 'string' && body.key.length > 0) {

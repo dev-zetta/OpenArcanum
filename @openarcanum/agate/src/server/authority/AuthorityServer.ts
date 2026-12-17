@@ -10803,6 +10803,49 @@ export class AuthorityServer {
       nowMs: Date.now(),
     })
     if (!outcome.ok) return this.reject(id, outcome.code, outcome.message)
+    let portalToggleResult: { readonly portalId: string; readonly open: boolean; readonly pairedIds: readonly string[] } | undefined
+    if (type === 'toggle-portal' && typeof raw.portalId === 'string') {
+      const q = raw.portalId.trim()
+      const qLower = q.toLowerCase()
+      const allEntities = [...this.world.entityManager.entities.values()]
+      const primary = allEntities.find(ent =>
+        ent.map === this.map &&
+        ent.base.type === 'Portal' &&
+        (ent.sourcePath === q || ent.sourcePath?.toLowerCase().includes(qLower) || ent.id === q),
+      )
+      if (primary) {
+        const nextOpen = typeof raw.open === 'boolean' ? raw.open : !(primary.portalOpen === true || primary.base.flags.has('NoBlock'))
+        const px = primary.base.location.x
+        const py = primary.base.location.y
+        const paired: string[] = []
+        for (const ent of allEntities) {
+          if (ent.map !== this.map || ent.base.type !== 'Portal') continue
+          if (ent === primary || Math.hypot(ent.base.location.x - px, ent.base.location.y - py) <= 1.6) {
+            ent.portalOpen = nextOpen
+            paired.push(ent.sourcePath || ent.id)
+          }
+        }
+        portalToggleResult = { portalId: primary.sourcePath || primary.id, open: nextOpen, pairedIds: paired }
+      }
+    }
+    if (type === 'stream-sector' && typeof raw.x === 'number' && typeof raw.y === 'number') {
+      const tx = Math.trunc(raw.x)
+      const ty = Math.trunc(raw.y)
+      const streamTarget = this.map as unknown as {
+        isOverlandStreamed?: () => boolean
+        streamToLocation?: (loc: Location) => Promise<void>
+      }
+      if (typeof streamTarget.streamToLocation === 'function' && streamTarget.isOverlandStreamed?.()) {
+        const ox = this.player.base.location.x
+        const oy = this.player.base.location.y
+        const steps = Math.min(8, Math.max(1, Math.ceil(Math.hypot(tx - ox, ty - oy) / 48)))
+        for (let i = 1; i <= steps; i++) {
+          const sx = Math.round(ox + ((tx - ox) * i) / steps)
+          const sy = Math.round(oy + ((ty - oy) * i) / steps)
+          await streamTarget.streamToLocation(new Location([sx, sy])).catch(() => {})
+        }
+      }
+    }
     let effectiveMapId = mapId
     let mapTransition: { readonly availableInLoadedWorld: boolean; readonly targetMapId: string; readonly destinationTile?: readonly [number, number] } | undefined
     if (outcome.requestedTransition) {
@@ -10828,7 +10871,7 @@ export class AuthorityServer {
           ? [candidateX, candidateY]
           : null
         if (!destTile) {
-          for (let r = 1; r <= 14 && !destTile; r++) {
+          for (let r = 1; r <= 24 && !destTile; r++) {
             for (let dx = -r; dx <= r && !destTile; dx++) {
               for (let dy = -r; dy <= r && !destTile; dy++) {
                 if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue
@@ -10885,7 +10928,12 @@ export class AuthorityServer {
     }
     const partyActors = this.#buildPartyPresence()
     const enrichedSnapshot = this.betaRuntime.snapshotFor(actorId, effectiveMapId, partyActors)
-    const enrichedResult = { ...outcome.result, ...(mapTransition ? { mapTransition } : {}), snapshot: enrichedSnapshot }
+    const enrichedResult = {
+      ...outcome.result,
+      ...(mapTransition ? { mapTransition } : {}),
+      ...(portalToggleResult ? { portalToggle: portalToggleResult } : {}),
+      snapshot: enrichedSnapshot,
+    }
     if (outcome.audioCues) {
       for (const cue of outcome.audioCues) {
         this.io?.to('authority:joined').emit('authority:audio', cue)

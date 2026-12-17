@@ -733,6 +733,7 @@ app.whenReady().then(async () => {
         failedRequests: [...failedRequests],
         recentConsole: messages.slice(-25).map(m => ({ level: m.level, message: m.message })),
         localServerState: localServer.getState(),
+        localServerDiagnostics: localServer.diagnostics,
       }),
       requestQuit: () => app.quit(),
     })

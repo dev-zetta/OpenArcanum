@@ -575,10 +575,21 @@ export class AuthoritativeGuiBridge {
   private recentActiveSkills: [string, string] = ['pickpocket', 'prowl']
   private hoveredDrumCaption = ''
   private openingVirgilTriggered = false
-  private readonly mapDialogueBindings = new Map<string, Record<string, { readonly dialogId: number | null; readonly dialoguePath: string | null; readonly firstHeartbeatId: number | null }>>()
+  private readonly mapDialogueBindings = new Map<string, Record<string, { readonly dialogId: number | null; readonly dialoguePath: string | null; readonly firstHeartbeatId: number | null; readonly nameIndex?: number | null; readonly descIndex?: number | null }>>()
   private readonly mapDialogueBindingsLoading = new Set<string>()
   private readonly dialogueGlobalFlags = new Map<number, number>()
   private readonly dialogueLocalFlags = new Map<string, Map<number, number>>()
+  private readonly metDialoguePaths = new Set<string>()
+  private readonly retailQuestStates = new Map<number, number>()
+  private retailScriptIndex: Map<number, string> | null = null
+  private retailStoryState = 0
+  private activeRetailMerchant: {
+    readonly npcName: string
+    readonly npcSourceId: string
+    readonly containerSourceId: string | null
+    merchantGold: number
+    items: ItemRow[]
+  } | null = null
   private readonly recruitedNpcNames = new Set<string>()
   private retailDescriptions: Record<string, string> = {}
   private retailInvenSources: Record<string, { readonly name: string; readonly gold: readonly [number, number]; readonly items: readonly { readonly chance: number; readonly prototype: number }[] }> = {}
@@ -606,6 +617,9 @@ export class AuthoritativeGuiBridge {
   private activeRetailDialogue: {
     readonly dlgPath: string
     readonly npcName: string
+    readonly npcSourceId?: string
+    readonly npcNameIndex?: number | null
+    readonly metBefore: boolean
     reaction: number
     readonly level: number
     readonly records: readonly {
@@ -685,15 +699,37 @@ export class AuthoritativeGuiBridge {
   }
 
   resolveRetailDescription(descId?: number | null, protoId?: number | null, fallback = 'Item'): string {
+    const stripEditorPrefix = (val: string) => val.replace(/^\d{3,6}\s+/, '').trim()
     if (typeof descId === 'number' && Number.isFinite(descId)) {
       const hit = this.retailDescriptions[String(descId)]
-      if (hit) return hit
+      if (hit) return stripEditorPrefix(hit) || hit
     }
     if (typeof protoId === 'number' && Number.isFinite(protoId)) {
       const hit = this.retailDescriptions[String(protoId - 20)] ?? this.retailDescriptions[String(protoId)]
-      if (hit) return hit
+      if (hit) return stripEditorPrefix(hit) || hit
     }
     return fallback
+  }
+
+  private lookupEntityDialogueBinding(sourcePath?: string): { readonly dialogId: number | null; readonly dialoguePath: string | null; readonly firstHeartbeatId: number | null; readonly nameIndex?: number | null; readonly descIndex?: number | null } | null {
+    if (!sourcePath) return null
+    const snap = this.controller.viewModel.snapshot as ({ mapId?: string } | null | undefined)
+    const clientMap = (this.client as unknown as { map?: { id?: string; name?: string } }).map
+    const mapName = snap?.mapId || clientMap?.id || clientMap?.name || ''
+    if (mapName && !this.mapDialogueBindings.has(mapName)) this.ensureMapDialogueBindings(mapName)
+    const bindings = mapName ? this.mapDialogueBindings.get(mapName) : undefined
+    if (!bindings) return null
+    if (bindings[sourcePath]) return bindings[sourcePath]!
+    const prefix = mapName ? `${mapName}/` : ''
+    if (prefix && sourcePath.startsWith(prefix) && bindings[sourcePath.slice(prefix.length)]) {
+      return bindings[sourcePath.slice(prefix.length)]!
+    }
+    const lower = sourcePath.toLowerCase()
+    for (const [k, v] of Object.entries(bindings)) {
+      const kl = k.toLowerCase()
+      if (kl === lower || lower.endsWith(kl) || kl.endsWith(lower)) return v
+    }
+    return null
   }
 
   resolveEntityDisplayName(ent: unknown): string {
@@ -705,7 +741,15 @@ export class AuthoritativeGuiBridge {
       item?: { descriptionUnknown?: number; descriptionEffects?: number }
     }
     const base = rec.base
-    const fallback = base?.type === 'Container' ? 'Chest' : (base?.type ?? 'Object')
+    const fallback = base?.type === 'Container' ? 'Chest' : base?.type === 'Portal' ? 'Door' : (base?.type ?? 'Object')
+    const binding = this.lookupEntityDialogueBinding(rec.sourcePath)
+    if (binding) {
+      const byBindDesc = this.resolveRetailDescription(binding.descIndex ?? null, null, '')
+      if (byBindDesc && !/^Shopkeeper\s*\d*$/i.test(byBindDesc)) return byBindDesc
+      const byBindName = this.resolveRetailDescription(binding.nameIndex ?? null, null, '')
+      if (byBindName && !/^Shopkeeper\s*\d*$/i.test(byBindName)) return byBindName
+      if (byBindDesc) return byBindDesc
+    }
     const byCritter = this.resolveRetailDescription(rec.critter?.descUnknown ?? null, null, '')
     if (byCritter) return byCritter
     const byItem = this.resolveRetailDescription(rec.item?.descriptionUnknown ?? rec.item?.descriptionEffects ?? null, null, '')
@@ -871,14 +915,27 @@ export class AuthoritativeGuiBridge {
 
   private bindRecruitedFollowerEntity(name: string): void {
     if (this.recruitedFollowerEntities.has(name)) return
-    const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } }; player?: unknown }).world?.entityManager?.entities
+    const clientAny = this.client as unknown as {
+      world?: { entityManager?: { entities?: Map<string, unknown> } }
+      map?: { getSectorFromLocation?: (loc: unknown) => { getTileFromLocation?: (loc: unknown) => unknown; removeEntityFromTile?: (tile: unknown, ent: unknown) => void } | null }
+      player?: unknown
+    }
+    const entities = clientAny.world?.entityManager?.entities
     if (!entities || typeof entities.values !== 'function') return
     for (const ent of entities.values()) {
-      if (!ent || ent === this.client.player) continue
+      if (!ent || ent === clientAny.player) continue
       const rec = ent as Record<string, unknown>
       const sp = String(rec.sourcePath ?? '')
       const disp = this.resolveEntityDisplayName(rec)
-      if ((name === 'Virgil' && sp.includes('63CD9DA0')) || disp.toLowerCase() === name.toLowerCase()) {
+      if ((name === 'Virgil' && sp.includes('63CD9DA0')) || (name.toLowerCase().includes('sogg') && sp.includes('AFD80937')) || disp.toLowerCase() === name.toLowerCase()) {
+        const loc = (rec.base as { location?: unknown; flags?: { add?: (f: string) => void } } | undefined)?.location
+        const flags = (rec.base as { flags?: { add?: (f: string) => void } } | undefined)?.flags
+        flags?.add?.('NoBlock')
+        if (loc && clientAny.map?.getSectorFromLocation) {
+          const sec = clientAny.map.getSectorFromLocation(loc)
+          const tile = sec?.getTileFromLocation?.(loc)
+          if (tile) sec?.removeEntityFromTile?.(tile, rec)
+        }
         this.recruitedFollowerEntities.set(name, rec)
         if (!this.recruitedFollowerOrders.has(name)) this.recruitedFollowerOrders.set(name, 'follow')
         break
@@ -1017,13 +1074,19 @@ export class AuthoritativeGuiBridge {
     const weaponName = equippedWeapon?.label ?? 'Fists'
     const heroDamage = equippedWeapon ? 8 : 3
     const hasVirgil = this.recruitedNpcNames.has('Virgil') && this.recruitedFollowerOrders.get('Virgil') !== 'wait'
-    const followerDamage = hasVirgil ? 6 : 0
+    const hasSogg = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sogg') && this.recruitedFollowerOrders.get(n) !== 'wait')
+    const virgilDmg = hasVirgil ? 6 : 0
+    const soggDmg = hasSogg ? 10 : 0
+    const followerDamage = virgilDmg + soggDmg
     const totalDmg = heroDamage + followerDamage
     stats.hp = Math.max(0, stats.hp - totalDmg)
 
     this.pushLog(`Hit ${displayName} with ${weaponName} for ${heroDamage} dmg!`)
-    if (followerDamage > 0 && stats.hp >= 0) {
-      this.pushLog(`Virgil strikes ${displayName} for ${followerDamage} dmg!`)
+    if (virgilDmg > 0) {
+      this.pushLog(`Virgil strikes ${displayName} for ${virgilDmg} dmg!`)
+    }
+    if (soggDmg > 0) {
+      this.pushLog(`Sogg Mead Mug smashes ${displayName} for ${soggDmg} dmg!`)
     }
 
     let killed = false
@@ -1093,6 +1156,7 @@ export class AuthoritativeGuiBridge {
     if (!targetArea) {
       if (qLower.includes('shrouded')) targetArea = { id: 1, name: 'Shrouded Hills', description: 'A small mining town.', tile: [84176, 90226] }
       else if (qLower.includes('crash')) targetArea = { id: 2, name: 'Crash Site', description: 'The remains of the crashed blimp.', tile: [82592, 92960] }
+      else if (qLower.includes('tarant')) targetArea = { id: 21, name: 'Tarant', description: 'The industrial capital of Arcanum.', tile: [65663, 62178] }
       else return { ok: false, error: `Unknown overland destination "${q}"` }
     }
 
@@ -1107,6 +1171,8 @@ export class AuthoritativeGuiBridge {
       7: 'loc:wheel-clan',
       8: 'loc:ashbury',
       9: 'loc:wheel-clan',
+      19: 'loc:isle-of-despair',
+      21: 'loc:tarant',
     }
     const betaDestId = slugMap[targetArea.id] ?? 'loc:shrouded-hills'
     const clientAny = this.client as unknown as {
@@ -1412,6 +1478,17 @@ export class AuthoritativeGuiBridge {
       return { ok: true, action: 'pickup-ground-item', targetId: sourceId, name: displayName }
     }
 
+    if (entType === 'Portal') {
+      const toggled = await this.toggleWorldPortal(sourceId)
+      return {
+        ok: toggled.ok,
+        action: toggled.open ? 'open-door' : 'close-door',
+        targetId: sourceId,
+        name: displayName,
+        ...(toggled.error ? { error: toggled.error } : {}),
+      }
+    }
+
     if (entType === 'Npc' && !dead) {
       this.controller.setSelectedTarget({
         id: sourceId,
@@ -1424,9 +1501,10 @@ export class AuthoritativeGuiBridge {
       })
       const snap = this.controller.viewModel.snapshot as ({ mapId?: string } | null | undefined)
       const mapName = snap?.mapId || clientAny.map?.id || clientAny.map?.name || ''
-      const dlgPath = this.resolveNpcDialoguePath(mapName, sourceId, displayName)
+      const binding = this.lookupEntityDialogueBinding(sourceId)
+      const dlgPath = binding?.dialoguePath ?? this.resolveNpcDialoguePath(mapName, sourceId, displayName)
       if (dlgPath) {
-        await this.openRetailDialogue(dlgPath, displayName, 63, 1)
+        await this.openRetailDialogue(dlgPath, displayName, 63, 1, sourceId, binding?.nameIndex ?? null)
         return { ok: true, action: 'talk-retail-dlg', targetId: sourceId, name: displayName, dialoguePath: dlgPath }
       }
       const nativeTarget = clientAny.getInteractionTarget?.(sourceId)
@@ -1443,6 +1521,38 @@ export class AuthoritativeGuiBridge {
       this.activeRetailLootSourceId = null
       await this.client.useTarget(sourceId)
       return { ok: true, action: 'use-authority-target', targetId: sourceId, name: displayName }
+    }
+
+    if (['Generic', 'Weapon', 'Armor', 'Key', 'Food', 'Scroll', 'Gold', 'Ammo'].includes(entType)) {
+      const clientGround = (this.client as unknown as { groundTargets?: readonly { id: string }[] }).groundTargets ?? []
+      const groundMatch = clientGround.find(g => g.id === sourceId)
+      if (groundMatch && typeof this.client.pickupGroundItem === 'function') {
+        await this.client.pickupGroundItem(sourceId)
+        return { ok: true, action: 'pickup-ground-item', targetId: sourceId, name: displayName }
+      }
+      const fBase = found.base as { flags?: { add?: (f: string) => void }; prototype?: number; location?: unknown } | undefined
+      fBase?.flags?.add?.('Inventory')
+      fBase?.flags?.add?.('Off')
+      const fSprite = (found.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined)?.classes?.current?.sprite
+      if (fSprite?.iso) fSprite.iso.visible = false
+      const cMap = (this.client as unknown as { map?: { getSectorFromLocation?: (loc: unknown) => { getTileFromLocation?: (loc: unknown) => unknown; removeEntityFromTile?: (tile: unknown, ent: unknown) => void } | null } }).map
+      if (fBase?.location && cMap?.getSectorFromLocation) {
+        const sec = cMap.getSectorFromLocation(fBase.location)
+        const tile = sec?.getTileFromLocation?.(fBase.location)
+        if (tile) sec?.removeEntityFromTile?.(tile, found)
+      }
+      if (!this.lootedRetailItems.some(i => i.id === sourceId)) {
+        this.lootedRetailItems.push({
+          id: sourceId,
+          label: displayName,
+          quantity: 1,
+          type: entType,
+          ...(typeof fBase?.prototype === 'number' ? { prototypeId: fBase.prototype } : {}),
+        })
+      }
+      this.pushLog(`Picked up ${displayName}.`)
+      this.scheduleSync(0)
+      return { ok: true, action: 'pickup-retail-item', targetId: sourceId, name: displayName }
     }
 
     if ((entType === 'Npc' && dead) || entType === 'Container') {
@@ -1512,8 +1622,9 @@ export class AuthoritativeGuiBridge {
         if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
           this.mapDialogueBindings.set(
             mapName,
-            raw as Record<string, { readonly dialogId: number | null; readonly dialoguePath: string | null; readonly firstHeartbeatId: number | null }>,
+            raw as Record<string, { readonly dialogId: number | null; readonly dialoguePath: string | null; readonly firstHeartbeatId: number | null; readonly nameIndex?: number | null; readonly descIndex?: number | null }>,
           )
+          this.scheduleSync(0)
         }
       })
       .catch(() => {})
@@ -1539,6 +1650,281 @@ export class AuthoritativeGuiBridge {
     return null
   }
 
+  async allocateAttribute(statId: string, delta = 1): Promise<{ ok: boolean; statId: string; delta: number }> {
+    await this.dispatchBeta('allocate-attribute', { statId, delta })
+    return { ok: true, statId, delta }
+  }
+
+  async toggleWorldPortal(queryOrId: string, forceOpen?: boolean): Promise<{ ok: boolean; portalId?: string; open?: boolean; pairedIds?: string[]; error?: string }> {
+    const q = queryOrId.trim()
+    if (!q) return { ok: false, error: 'Expected portal id or query' }
+    const qLower = q.toLowerCase()
+    const clientAny = this.client as unknown as {
+      player?: { base?: { location?: { x: number; y: number } } }
+      world?: { entityManager?: { entities?: Map<string, unknown> } }
+      scene?: { roofLayer?: { lastLocation: string | null; updateVisibility?: (loc: unknown) => void } }
+    }
+    const entities = clientAny.world?.entityManager?.entities
+    if (!entities || typeof entities.values !== 'function') return { ok: false, error: 'World entities unavailable' }
+    let primary: Record<string, unknown> | null = null
+    for (const ent of entities.values()) {
+      const rec = ent as Record<string, unknown>
+      const base = rec.base as { type?: string } | undefined
+      if (!base || base.type !== 'Portal') continue
+      const sp = String(rec.sourcePath ?? rec.id ?? '')
+      const disp = this.resolveEntityDisplayName(rec)
+      if (sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) {
+        primary = rec
+        break
+      }
+    }
+    if (!primary) return { ok: false, error: `No door portal matched "${q}"` }
+    const pBase = primary.base as { location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean; add?: (f: string) => void; delete?: (f: string) => void } }
+    const currentlyOpen = primary.portalOpen === true || Boolean(pBase.flags?.has?.('NoBlock'))
+    const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !currentlyOpen
+    const portalId = String(primary.sourcePath ?? primary.id ?? q)
+    await this.dispatchBeta('toggle-portal', { portalId, open: nextOpen })
+
+    const px = pBase.location?.x ?? 0
+    const py = pBase.location?.y ?? 0
+    const pairedIds: string[] = []
+    for (const ent of entities.values()) {
+      const rec = ent as Record<string, unknown>
+      const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
+      if (!base || base.type !== 'Portal') continue
+      if (rec === primary || Math.hypot((base.location?.x ?? 0) - px, (base.location?.y ?? 0) - py) <= 1.6) {
+        rec.portalOpen = nextOpen
+        const sprite = (rec.visual as { classes?: { current?: { sprite?: { totalFrames?: number; setFrame?: (f: number) => void; iso?: { alpha?: number } } } } } | undefined)?.classes?.current?.sprite
+        if (sprite) {
+          const total = sprite.totalFrames ?? 0
+          if (typeof sprite.setFrame === 'function' && total > 1) {
+            sprite.setFrame(nextOpen ? Math.min(total - 1, 3) : 0)
+          }
+          if (sprite.iso) sprite.iso.alpha = nextOpen ? 0.38 : 1
+        }
+        pairedIds.push(String(rec.sourcePath ?? rec.id ?? ''))
+      }
+    }
+    if (clientAny.scene?.roofLayer) {
+      clientAny.scene.roofLayer.lastLocation = null
+      clientAny.scene.roofLayer.updateVisibility?.(clientAny.player?.base?.location)
+    }
+    this.pushLog(`${nextOpen ? 'Opened' : 'Closed'} ${this.resolveEntityDisplayName(primary)}.`)
+    this.scheduleSync(0)
+    return { ok: true, portalId, open: nextOpen, pairedIds }
+  }
+
+  private estimateRetailItemBasePrice(item: ItemRow): number {
+    const l = item.label.toLowerCase()
+    if (/armor|plate|chain|robe|suit|coat|jacket/.test(l)) return 180
+    if (/rifle|pistol|revolver|sword|axe|bow|staff|mace|hammer/.test(l)) return 140
+    if (/dagger|shield|helmet|boot|gauntlet|glove|ring|amulet|medallion/.test(l)) return 65
+    if (/camera|passport|boot|key/.test(l)) return 50
+    if (/salve|potion|wine|bread|stem|root|capacitor|filament|spring|steel/.test(l)) return 25
+    return 35
+  }
+
+  openRetailBarter(npcName: string, npcSourceId = '', npcNameIndex?: number | null): { ok: boolean; merchant: string; itemCount: number; merchantGold: number } {
+    const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world?.entityManager?.entities
+    let shopContainer: Record<string, unknown> | null = null
+    let npcLoc: readonly [number, number] | null = null
+    if (entities && typeof entities.values === 'function') {
+      if (npcSourceId) {
+        for (const ent of entities.values()) {
+          const r = ent as { sourcePath?: string; id?: string; base?: { location?: { x?: number; y?: number } } }
+          if (r.sourcePath === npcSourceId || r.id === npcSourceId) {
+            if (r.base?.location) npcLoc = [r.base.location.x ?? 0, r.base.location.y ?? 0]
+            break
+          }
+        }
+      }
+      let bestDist = Infinity
+      let bestNotifyScore = -1
+      for (const ent of entities.values()) {
+        const rec = ent as Record<string, unknown>
+        const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
+        const cont = rec.container as { notifyNpc?: number; inventorySource?: number; inventory?: readonly unknown[] } | undefined
+        if (!base || base.type !== 'Container' || !cont) continue
+        if (typeof npcNameIndex === 'number' && npcNameIndex > 0 && cont.notifyNpc === npcNameIndex) {
+          const score = ((cont.inventorySource ?? 0) > 0 ? 1000 : 0) + (cont.inventory?.length ?? 0)
+          if (score > bestNotifyScore) {
+            bestNotifyScore = score
+            shopContainer = rec
+          }
+          continue
+        }
+        if (bestNotifyScore < 0 && npcLoc && ((cont.inventorySource ?? 0) > 0 || (cont.inventory?.length ?? 0) >= 4)) {
+          const d = Math.hypot((base.location?.x ?? 0) - npcLoc[0], (base.location?.y ?? 0) - npcLoc[1])
+          if (d <= 16 && d < bestDist) {
+            bestDist = d
+            shopContainer = rec
+          }
+        }
+      }
+    }
+
+    let stockItems: ItemRow[] = []
+    let merchantGold = 650
+    let containerSourceId: string | null = null
+    if (shopContainer) {
+      containerSourceId = String(shopContainer.sourcePath ?? shopContainer.id ?? '')
+      const built = this.buildRetailEntityLoot(shopContainer, containerSourceId)
+      const goldRows = built.filter(i => i.type === 'Gold' || /gold coin/i.test(i.label))
+      if (goldRows.length > 0) {
+        merchantGold = Math.max(250, goldRows.reduce((s, r) => s + (r.quantity ?? 1), 0))
+      }
+      stockItems = built.filter(i => i.type !== 'Gold' && !/gold coin/i.test(i.label))
+    }
+    if (stockItems.length === 0) {
+      stockItems = [
+        { id: `shop:${npcName}:salve`, label: 'Healing Salve', quantity: 3, type: 'Food', prototypeId: 10100 },
+        { id: `shop:${npcName}:rapier`, label: 'Fine Rapier', quantity: 1, type: 'Weapon', prototypeId: 6050 },
+        { id: `shop:${npcName}:jacket`, label: 'Smoking Jacket', quantity: 1, type: 'Armor', prototypeId: 8050 },
+        { id: `shop:${npcName}:boots`, label: 'Leather Boots', quantity: 1, type: 'Armor', prototypeId: 8080 },
+      ]
+    }
+    this.activeRetailMerchant = {
+      npcName,
+      npcSourceId,
+      containerSourceId,
+      merchantGold,
+      items: [...stockItems],
+    }
+    this.syncRetailMerchantState()
+    this.openWindow('merchant')
+    this.pushLog(`Opened barter with ${npcName} (${stockItems.length} items in stock).`)
+    return { ok: true, merchant: npcName, itemCount: stockItems.length, merchantGold }
+  }
+
+  private syncRetailMerchantState(): void {
+    const rm = this.activeRetailMerchant
+    if (!rm) return
+    const haggleRanks = this.controller.viewModel.snapshot?.actor.skills?.haggle?.ranks ?? 0
+    const buyMult = Math.max(0.75, 1.15 - haggleRanks * 0.06)
+    const sellMult = Math.min(0.8, 0.45 + haggleRanks * 0.06)
+    const offers = rm.items.map(it => ({
+      offerId: `buy:${it.id}`,
+      itemId: it.id,
+      label: it.label,
+      quantity: it.quantity ?? 1,
+      price: Math.max(5, Math.round(this.estimateRetailItemBasePrice(it) * buyMult)),
+    }))
+    const sellOffers = this.getUnifiedInventoryItems()
+      .filter(it => !it.equippedSlot)
+      .map(it => ({
+        offerId: `sell:${it.id}`,
+        itemId: it.id,
+        label: it.label,
+        quantity: 1,
+        price: Math.max(2, Math.round(this.estimateRetailItemBasePrice(it) * sellMult)),
+      }))
+    this.latestMerchant = {
+      kind: 'merchant',
+      status: 'ready',
+      speaker: rm.npcName,
+      merchantGold: rm.merchantGold,
+      items: rm.items,
+      offers,
+      sellOffers,
+      message: `${rm.npcName}'s Shop`,
+    } as unknown as MerchantState
+  }
+
+  async barterRetailMerchant(action: 'buy' | 'sell' | 'close', queryOrId = ''): Promise<{ ok: boolean; action: string; item?: string; goldDelta?: number; remainingGold?: number; merchantGold?: number; error?: string }> {
+    if (action === 'close') {
+      this.activeRetailMerchant = null
+      this.latestMerchant = null
+      this.closeAllModalWindows()
+      return { ok: true, action: 'close' }
+    }
+    const rm = this.activeRetailMerchant
+    if (!rm) return { ok: false, action, error: 'No retail merchant barter window is open' }
+    this.syncRetailMerchantState()
+    const q = queryOrId.trim().replace(/^(buy:|sell:)/i, '')
+    const qLower = q.toLowerCase()
+    const playerGold = this.controller.viewModel.snapshot?.actor.gold ?? 0
+
+    if (action === 'buy') {
+      const target = q
+        ? rm.items.find(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
+        : rm.items[0]
+      if (!target) return { ok: false, action: 'buy', error: `No merchant item matched "${queryOrId}"` }
+      const offer = (this.latestMerchant?.offers ?? []).find(o => o.itemId === target.id)
+      const price = offer?.price ?? this.estimateRetailItemBasePrice(target)
+      if (playerGold < price) return { ok: false, action: 'buy', error: `Need ${price} gold (have ${playerGold})` }
+      await this.dispatchBeta('adjust-gold', { delta: -price })
+      rm.merchantGold += price
+      if ((target.quantity ?? 1) > 1) {
+        rm.items = rm.items.map(i => (i.id === target.id ? { ...i, quantity: (i.quantity ?? 1) - 1 } : i))
+      } else {
+        rm.items = rm.items.filter(i => i.id !== target.id)
+      }
+      if (rm.containerSourceId) {
+        this.retailLootInventories.set(rm.containerSourceId, [...rm.items])
+      }
+      const existing = this.lootedRetailItems.find(i => i.id === target.id)
+      if (existing) {
+        const idx = this.lootedRetailItems.indexOf(existing)
+        this.lootedRetailItems[idx] = { ...existing, quantity: (existing.quantity ?? 1) + 1 }
+      } else {
+        this.lootedRetailItems.push({ ...target, quantity: 1 })
+      }
+      this.syncRetailMerchantState()
+      this.pushLog(`Purchased ${target.label} from ${rm.npcName} for ${price} gold.`)
+      this.scheduleSync(0)
+      return {
+        ok: true,
+        action: 'buy',
+        item: target.label,
+        goldDelta: -price,
+        remainingGold: this.controller.viewModel.snapshot?.actor.gold ?? playerGold - price,
+        merchantGold: rm.merchantGold,
+      }
+    }
+
+    const inv = this.getUnifiedInventoryItems().filter(i => !i.equippedSlot)
+    const sellItem = q
+      ? inv.find(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
+      : inv[0]
+    if (!sellItem) return { ok: false, action: 'sell', error: `No unequipped inventory item matched "${queryOrId}"` }
+    const sellOffer = (this.latestMerchant?.sellOffers ?? []).find(o => o.itemId === sellItem.id)
+    const price = Math.min(rm.merchantGold, sellOffer?.price ?? Math.max(2, Math.round(this.estimateRetailItemBasePrice(sellItem) * 0.5)))
+    if (price <= 0) return { ok: false, action: 'sell', error: `${rm.npcName} has no gold left` }
+    await this.dispatchBeta('adjust-gold', { delta: price })
+    rm.merchantGold = Math.max(0, rm.merchantGold - price)
+    const lootedIdx = this.lootedRetailItems.findIndex(i => i.id === sellItem.id)
+    if (lootedIdx >= 0) {
+      const cur = this.lootedRetailItems[lootedIdx]!
+      if ((cur.quantity ?? 1) > 1) this.lootedRetailItems[lootedIdx] = { ...cur, quantity: (cur.quantity ?? 1) - 1 }
+      else this.lootedRetailItems.splice(lootedIdx, 1)
+    }
+    rm.items.push({ ...sellItem, quantity: 1 })
+    this.syncRetailMerchantState()
+    this.pushLog(`Sold ${sellItem.label} to ${rm.npcName} for ${price} gold.`)
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      action: 'sell',
+      item: sellItem.label,
+      goldDelta: price,
+      remainingGold: this.controller.viewModel.snapshot?.actor.gold ?? playerGold + price,
+      merchantGold: rm.merchantGold,
+    }
+  }
+
+  private hasDialogueItem(protoOrNameId: number): boolean {
+    const items = this.getUnifiedInventoryItems()
+    for (const it of items) {
+      if (it.prototypeId === protoOrNameId || it.prototypeId === protoOrNameId + 20 || it.prototypeId === protoOrNameId - 20) return true
+      const l = it.label.toLowerCase()
+      if (protoOrNameId === 2804 && (l.includes('ring') || it.id.includes('2804'))) return true
+      if (protoOrNameId === 5607 && l.includes('camera')) return true
+      if (protoOrNameId === 5606 && l.includes('boot') && l.includes('bessie')) return true
+      if (protoOrNameId === 4402 && l.includes('bridge') && l.includes('key')) return true
+    }
+    return false
+  }
+
   private applyRetailDialogueEffects(effects: string | undefined): void {
     const dlg = this.activeRetailDialogue
     if (!dlg || !effects || !effects.trim()) return
@@ -1546,17 +1932,29 @@ export class AuthoritativeGuiBridge {
     for (const token of tokens) {
       const gf = /^gf\s*(\d+)\s+(\d+)$/i.exec(token)
       if (gf) {
-        this.dialogueGlobalFlags.set(Number(gf[1]), Number(gf[2]))
+        const gfId = Number(gf[1])
+        const gfVal = Number(gf[2])
+        this.dialogueGlobalFlags.set(gfId, gfVal)
+        if (gfId === 1015 && gfVal === 1) {
+          void this.toggleWorldPortal('71805C16', true)
+        }
         continue
       }
-      const lf = /^lf\s*(\d+)\s+(\d+)$/i.exec(token)
+      const lf = /^(?:lf|lc)\s*(\d+)\s+(\d+)$/i.exec(token)
       if (lf) {
         let map = this.dialogueLocalFlags.get(dlg.dlgPath)
         if (!map) {
           map = new Map()
           this.dialogueLocalFlags.set(dlg.dlgPath, map)
         }
-        map.set(Number(lf[1]), Number(lf[2]))
+        const keyOffset = token.toLowerCase().startsWith('lc') ? 1000 : 0
+        map.set(keyOffset + Number(lf[1]), Number(lf[2]))
+        continue
+      }
+      const ss = /^ss\s*(\d+)$/i.exec(token)
+      if (ss) {
+        this.retailStoryState = Number(ss[1])
+        this.pushLog(`Main story advanced (state #${this.retailStoryState}).`)
         continue
       }
       const re = /^re\s*([+-]?\d+)$/i.exec(token)
@@ -1574,9 +1972,17 @@ export class AuthoritativeGuiBridge {
       if (qu) {
         const qId = Number(qu[1])
         const qState = Number(qu[2])
+        const prev = this.retailQuestStates.get(qId) ?? 0
+        this.retailQuestStates.set(qId, qState)
         const status = qState >= 4 ? 'completed' : qState >= 2 ? 'accepted' : 'mentioned'
         void this.dispatchBeta('update-shared-quest', { questId: `quest-${qId}`, status })
-        this.pushLog(`Logbook updated: Quest #${qId} (${status}).`)
+        if (qState >= 4 && prev < 4) {
+          this.retailXpEarned += 1000
+          void this.dispatchBeta('adjust-gold', { delta: 0, xpDelta: 1000 })
+          this.pushLog(`Completed Quest #${qId} (+1000 XP)!`)
+        } else {
+          this.pushLog(`Logbook updated: Quest #${qId} (${status}).`)
+        }
         continue
       }
       const ru = /^ru\s*(\d+)$/i.exec(token)
@@ -1599,9 +2005,67 @@ export class AuthoritativeGuiBridge {
         this.pushLog(`World Map updated with ${areaName ? `${areaName} (#${areaId})` : `location #${areaId}`}.`)
         continue
       }
+      const goldEff = /^\$\$\s*([+-]?\d+)$/.exec(token)
+      if (goldEff) {
+        const delta = Number(goldEff[1])
+        if (Number.isFinite(delta) && delta !== 0) {
+          void this.dispatchBeta('adjust-gold', { delta })
+          this.pushLog(`${delta > 0 ? `Received ${delta}` : `Paid ${Math.abs(delta)}`} gold coins.`)
+        }
+        continue
+      }
+      const xpEff = /^xp\s*(\d+)$/i.exec(token)
+      if (xpEff) {
+        const xpGain = Math.max(25, Number(xpEff[1]) * 100)
+        this.retailXpEarned += xpGain
+        void this.dispatchBeta('adjust-gold', { delta: 0, xpDelta: xpGain })
+        this.pushLog(`Gained ${xpGain} experience!`)
+        continue
+      }
+      if (/^fp\b/i.test(token)) {
+        void this.dispatchBeta('adjust-gold', { delta: 0, fateDelta: 1 })
+        this.pushLog('Earned a Fate Point!')
+        continue
+      }
+      const itemEff = /^in\s*(-?\d+)$/i.exec(token)
+      if (itemEff) {
+        const rawNum = Number(itemEff[1])
+        const absId = Math.abs(rawNum)
+        if (rawNum < 0) {
+          const itemLabel = this.resolveRetailDescription(absId, absId + 20, `Quest Item #${absId}`)
+          const syntheticId = `dlg-item-${absId}`
+          if (!this.lootedRetailItems.some(i => i.id === syntheticId)) {
+            this.lootedRetailItems.push({
+              id: syntheticId,
+              label: itemLabel,
+              quantity: 1,
+              type: absId === 4402 ? 'Key' : 'Generic',
+              prototypeId: absId,
+            })
+          }
+          if (absId === 4402) {
+            void this.toggleWorldPortal('71805C16', true)
+          }
+          this.pushLog(`Received ${itemLabel}.`)
+        } else {
+          const idx = this.lootedRetailItems.findIndex(i => {
+            if (i.prototypeId === absId || i.prototypeId === absId + 20) return true
+            const l = i.label.toLowerCase()
+            if (absId === 5607 && l.includes('camera')) return true
+            if (absId === 5606 && l.includes('boot') && l.includes('bessie')) return true
+            return false
+          })
+          if (idx >= 0) this.lootedRetailItems.splice(idx, 1)
+        }
+        continue
+      }
       const jo = /^jo\b/i.exec(token)
       if (jo) {
-        const joinName = dlg.dlgPath.includes('01324virgil') ? 'Virgil' : dlg.npcName
+        const joinName = dlg.dlgPath.includes('01324virgil')
+          ? 'Virgil'
+          : dlg.dlgPath.includes('01644sogg')
+            ? 'Sogg Mead Mug'
+            : dlg.npcName
         if (!this.recruitedNpcNames.has(joinName)) {
           this.recruitedNpcNames.add(joinName)
           this.recruitedFollowerOrders.set(joinName, 'follow')
@@ -1610,6 +2074,14 @@ export class AuthoritativeGuiBridge {
         }
         continue
       }
+      if (/^co\b/i.test(token)) {
+        const combatTarget = dlg.npcSourceId || dlg.npcName
+        this.activeRetailDialogue = null
+        if (combatTarget) {
+          void this.attackWorldEntity(combatTarget)
+        }
+        return
+      }
       const al = /^al\s*([+-]?\d+)$/i.exec(token)
       if (al) {
         this.pushLog(`Alignment shifted (${al[1]}).`)
@@ -1617,7 +2089,123 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  private openRetailDialogue(dlgPath: string, npcName: string, reaction = 63, level = 1): Promise<boolean> {
+  private async resolveNegativeDialogueScriptTarget(dlgPath: string, entryLine: number): Promise<void> {
+    const idMatch = /0*(\d+)/.exec(dlgPath)
+    if (!idMatch || typeof fetch !== 'function') {
+      this.activeRetailDialogue = null
+      this.scheduleSync(0)
+      return
+    }
+    const scriptId = Number(idMatch[1])
+    if (!this.retailScriptIndex) {
+      this.retailScriptIndex = new Map()
+      try {
+        const idxRes = await fetch('asset://scripts/script-index.json')
+        if (idxRes.ok) {
+          const rows = (await idxRes.json()) as { originalId?: number; editableSource?: string }[]
+          if (Array.isArray(rows)) {
+            for (const row of rows) {
+              if (typeof row.originalId === 'number' && typeof row.editableSource === 'string') {
+                this.retailScriptIndex.set(row.originalId, row.editableSource)
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+    const scriptPath = this.retailScriptIndex.get(scriptId)
+    if (!scriptPath) {
+      this.activeRetailDialogue = null
+      this.scheduleSync(0)
+      return
+    }
+    try {
+      const res = await fetch(`asset://${scriptPath}`)
+      if (!res.ok) {
+        this.activeRetailDialogue = null
+        this.scheduleSync(0)
+        return
+      }
+      const src = await res.text()
+      const entryMap = new Map<number, string>()
+      const fnBlocks = new Map<string, { line: number; body: string }>()
+      const fnRe = /\/\/ Original entry line(\d+)\.\s*function\s+([A-Za-z0-9_]+)\([^)]*\)[^{]*\{([\s\S]*?)\n\}/g
+      let m: RegExpExecArray | null
+      while ((m = fnRe.exec(src)) !== null) {
+        const lineNo = Number(m[1])
+        const fnName = m[2]!
+        const body = m[3]!
+        entryMap.set(lineNo, fnName)
+        fnBlocks.set(fnName, { line: lineNo, body })
+      }
+      const intel = this.controller.viewModel.snapshot?.actor.attributes?.intelligence ?? 8
+      let curFn = entryMap.get(entryLine)
+      let nextDialogNode: number | null = null
+      let sawRunAway = false
+      for (let step = 0; step < 24 && curFn; step++) {
+        const blk = fnBlocks.get(curFn)
+        if (!blk) break
+        const gfM = /ctx\.game\.actions\.setGlobalFlag\((\d+),\s*(\d+)\)/.exec(blk.body)
+        if (gfM) this.dialogueGlobalFlags.set(Number(gfM[1]), Number(gfM[2]))
+        const dlgM = /ctx\.game\.actions\.dialog\((\d+)\)/.exec(blk.body)
+        if (dlgM) {
+          nextDialogNode = Number(dlgM[1])
+          break
+        }
+        if (blk.body.includes('actionRunTo') || blk.body.includes('setDayStandpoint')) {
+          sawRunAway = true
+        }
+        if (blk.body.includes('return flow.skipDefault()') || blk.body.includes('return flow.runDefault()')) {
+          break
+        }
+        if (blk.body.includes('ctx.game.conditions.le(')) {
+          const jumps = [...blk.body.matchAll(/flow\.jump\(([A-Za-z0-9_]+)\)/g)].map(j => j[1]!)
+          const leThrM = /ctx\.game\.conditions\.le\([^,]+,\s*(-?\d+)\)/.exec(blk.body)
+          const thr = leThrM ? Number(leThrM[1]) : 4
+          curFn = intel <= thr ? jumps[0] : (jumps[1] ?? jumps[0])
+          continue
+        }
+        const jumpM = /flow\.jump\(([A-Za-z0-9_]+)\)/.exec(blk.body)
+        if (jumpM) {
+          curFn = jumpM[1]!
+          continue
+        }
+        curFn = entryMap.get(blk.line + 1)
+      }
+      if (sawRunAway && this.activeRetailDialogue?.npcSourceId) {
+        const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } }; map?: { getSectorFromLocation?: (loc: unknown) => { getTileFromLocation?: (loc: unknown) => unknown; removeEntityFromTile?: (tile: unknown, ent: unknown) => void } | null } }).world?.entityManager?.entities
+        const cMap = (this.client as unknown as { map?: { getSectorFromLocation?: (loc: unknown) => { getTileFromLocation?: (loc: unknown) => unknown; removeEntityFromTile?: (tile: unknown, ent: unknown) => void } | null } }).map
+        if (entities) {
+          for (const ent of entities.values()) {
+            const rec = ent as Record<string, unknown>
+            const sp = String(rec.sourcePath ?? '')
+            if (sp === this.activeRetailDialogue.npcSourceId || (scriptId === 1041 && (sp.includes('326EEB5C') || sp.includes('326EEB53') || sp.includes('326EEB59')))) {
+              const b = rec.base as { location?: unknown; flags?: { add?: (f: string) => void } } | undefined
+              b?.flags?.add?.('Off')
+              b?.flags?.add?.('NoBlock')
+              if (b?.location && cMap?.getSectorFromLocation) {
+                const sec = cMap.getSectorFromLocation(b.location)
+                const tile = sec?.getTileFromLocation?.(b.location)
+                if (tile) sec?.removeEntityFromTile?.(tile, rec)
+              }
+              const spr = (rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined)?.classes?.current?.sprite
+              if (spr?.iso) spr.iso.visible = false
+            }
+          }
+        }
+      }
+      if (nextDialogNode && this.activeRetailDialogue) {
+        this.activeRetailDialogue.nodeId = nextDialogNode
+      } else {
+        this.activeRetailDialogue = null
+      }
+    } catch {
+      this.activeRetailDialogue = null
+    }
+    this.scheduleSync(0)
+  }
+
+  private openRetailDialogue(dlgPath: string, npcName: string, reaction = 63, level = 1, npcSourceId?: string, npcNameIndex?: number | null): Promise<boolean> {
     if (typeof fetch !== 'function') return Promise.resolve(false)
     return fetch(`asset://${dlgPath}`)
       .then(res => (res.ok ? res.json() : null))
@@ -1632,9 +2220,13 @@ export class AuthoritativeGuiBridge {
           })
         const firstNpc = records.find(r => r.kind === 'npc')
         if (!firstNpc) return false
+        const metBefore = this.metDialoguePaths.has(dlgPath)
         this.activeRetailDialogue = {
           dlgPath,
           npcName,
+          ...(npcSourceId ? { npcSourceId } : {}),
+          ...(npcNameIndex !== undefined ? { npcNameIndex } : {}),
+          metBefore,
           reaction,
           level,
           records,
@@ -1661,8 +2253,17 @@ export class AuthoritativeGuiBridge {
     const snapLoc = snap?.actor?.location
     if (snapLoc && (snapLoc[0] !== 0 || snapLoc[1] !== 0) && Math.hypot(snapLoc[0] - 82590, snapLoc[1] - 92956) > 40) return
     this.hideCrashSitePregenTemplates()
+    if (!this.lootedRetailItems.some(i => i.prototypeId === 2804)) {
+      this.lootedRetailItems.push({
+        id: 'quest-strange-ring-2804',
+        label: 'Strange Silver Ring',
+        quantity: 1,
+        type: 'Armor',
+        prototypeId: 2804,
+      })
+    }
     this.openingVirgilTriggered = true
-    void this.openRetailDialogue('dialogue/01324virgil.json', 'Human Villager', 63, 1)
+    void this.openRetailDialogue('dialogue/01324virgil.json', 'Virgil', 63, 1, '63CD9DA0')
   }
 
   private hideCrashSitePregenTemplates(): void {
@@ -1688,12 +2289,91 @@ export class AuthoritativeGuiBridge {
     }
   }
 
+  private evaluateRetailDialogueConditions(condStr: string | undefined, dlg: NonNullable<AuthoritativeGuiBridge['activeRetailDialogue']>): boolean {
+    if (!condStr || !condStr.trim()) return true
+    const actor = this.controller.viewModel.snapshot?.actor
+    const charisma = (actor?.attributes?.charisma ?? 8) + (dlg.reaction >= 70 ? 2 : 0)
+    const gold = actor?.gold ?? 0
+    const localMap = this.dialogueLocalFlags.get(dlg.dlgPath)
+    const clauses = condStr.split(',').map(c => c.trim()).filter(Boolean)
+    for (const clause of clauses) {
+      const meM = /^me\s+(\d+)$/i.exec(clause)
+      if (meM) {
+        const want = Number(meM[1]) === 1
+        if (dlg.metBefore !== want) return false
+        continue
+      }
+      const reM = /^re\s*(-?\d+)$/i.exec(clause)
+      if (reM) {
+        const thr = Number(reM[1])
+        if (thr > 0 && dlg.reaction < thr) return false
+        if (thr < 0 && dlg.reaction > -thr) return false
+        continue
+      }
+      const gfM = /^gf\s*(\d+)\s+(\d+)$/i.exec(clause)
+      if (gfM) {
+        if ((this.dialogueGlobalFlags.get(Number(gfM[1])) ?? 0) !== Number(gfM[2])) return false
+        continue
+      }
+      const lfM = /^(?:lf|lc)\s*(\d+)\s+(\d+)$/i.exec(clause)
+      if (lfM) {
+        const keyOffset = clause.toLowerCase().startsWith('lc') ? 1000 : 0
+        if ((localMap?.get(keyOffset + Number(lfM[1])) ?? 0) !== Number(lfM[2])) return false
+        continue
+      }
+      const ssM = /^ss\s*(-?\d+)$/i.exec(clause)
+      if (ssM) {
+        const thr = Number(ssM[1])
+        if (thr < 0 && this.retailStoryState > -thr) return false
+        if (thr >= 0 && this.retailStoryState < thr) return false
+        continue
+      }
+      const quM = /^(?:qu|qb)\s*(\d+)\s+(-?\d+)$/i.exec(clause)
+      if (quM) {
+        const qId = Number(quM[1])
+        const want = Number(quM[2])
+        const cur = this.retailQuestStates.get(qId) ?? 0
+        if (clause.toLowerCase().startsWith('qb')) {
+          if (want >= 0 && cur > want) return false
+        } else if (cur !== want) {
+          return false
+        }
+        continue
+      }
+      const inM = /^in\s*(\d+)$/i.exec(clause)
+      if (inM) {
+        if (!this.hasDialogueItem(Number(inM[1]))) return false
+        continue
+      }
+      const niM = /^ni\s*(\d+)$/i.exec(clause)
+      if (niM) {
+        if (this.hasDialogueItem(Number(niM[1]))) return false
+        continue
+      }
+      const chM = /^ch\s*(-?\d+)$/i.exec(clause)
+      if (chM) {
+        const thr = Number(chM[1])
+        if (thr > 0 && charisma < thr) return false
+        if (thr < 0 && charisma > -thr) return false
+        continue
+      }
+      const goldM = /^\$\$\s*(-?\d+)$/.exec(clause)
+      if (goldM) {
+        const thr = Number(goldM[1])
+        if (thr > 0 && gold < thr) return false
+        if (thr < 0 && gold > -thr) return false
+        continue
+      }
+    }
+    return true
+  }
+
   private resolveRetailDialogueNode(): {
     readonly npcName: string
     readonly reaction: number
     readonly level: number
     readonly npcText: string
-    readonly options: readonly { readonly id: number; readonly text: string; readonly target: number; readonly effects?: string }[]
+    readonly options: readonly { readonly id: number; readonly text: string; readonly target: number; readonly effects?: string; readonly barter?: boolean }[]
   } | null {
     const dlg = this.activeRetailDialogue
     if (!dlg) return null
@@ -1703,6 +2383,7 @@ export class AuthoritativeGuiBridge {
     if (!dlg.appliedNodes.has(npcRec.id)) {
       dlg.appliedNodes.add(npcRec.id)
       this.applyRetailDialogueEffects(npcRec.effects)
+      if (!this.activeRetailDialogue) return null
     }
     const actor = this.controller.viewModel.snapshot?.actor
     const isFemale = actor?.gender === 'Female'
@@ -1711,36 +2392,32 @@ export class AuthoritativeGuiBridge {
     const npcText = /^G:?$/i.test(rawNpcText)
       ? (dlg.reaction >= 60 ? 'Good day to you, traveler. What can I do for you?' : dlg.reaction < 40 ? 'What do you want?' : 'Greetings. Can I help you with something?')
       : rawNpcText
-    const options: { id: number; text: string; target: number; effects?: string }[] = []
+    const options: { id: number; text: string; target: number; effects?: string; barter?: boolean }[] = []
     const seenText = new Set<string>()
     for (let i = idx + 1; i < dlg.records.length; i++) {
       const rec = dlg.records[i]!
       if (rec.kind === 'npc') break
       if (rec.iq > 0 && intel < rec.iq) continue
-      if (rec.iq < 0 && intel > -rec.iq) continue
-      if (rec.conditions) {
-        const reMatch = /\bre(-?\d+)\b/.exec(rec.conditions)
-        if (reMatch) {
-          const threshold = Number(reMatch[1])
-          if (threshold > 0 && dlg.reaction < threshold) continue
-          if (threshold < 0 && dlg.reaction > -threshold) continue
-        }
-        const gfMatch = /\bgf(\d+)\s+(\d+)\b/.exec(rec.conditions)
-        if (gfMatch) {
-          const expected = Number(gfMatch[2])
-          const current = this.dialogueGlobalFlags.get(Number(gfMatch[1])) ?? 0
-          if (current !== expected) continue
-        }
-      }
+      if (rec.iq < 0 && intel >= -rec.iq) continue
+      if (!this.evaluateRetailDialogueConditions(rec.conditions, dlg)) continue
       const rawOptText = rec.text.trim()
+      const isBarter = /^B:?$/i.test(rawOptText)
       const text = /^E:?$/i.test(rawOptText)
         ? 'Good day.'
-        : /^B:?$/i.test(rawOptText)
+        : isBarter
           ? 'What do you have for sale?'
-          : rawOptText
+          : /^K:?$/i.test(rawOptText)
+            ? 'Let me ask you something else.'
+            : rawOptText
       if (!text || seenText.has(text)) continue
       seenText.add(text)
-      options.push({ id: rec.id, text, target: rec.target, ...(rec.effects ? { effects: rec.effects } : {}) })
+      options.push({
+        id: rec.id,
+        text,
+        target: rec.target,
+        ...(rec.effects ? { effects: rec.effects } : {}),
+        ...(isBarter ? { barter: true } : {}),
+      })
     }
     return {
       npcName: dlg.npcName,
@@ -1933,8 +2610,13 @@ export class AuthoritativeGuiBridge {
   }
 
   closeAllModalWindows(): void {
-    if (this.activeWindow === 'merchant' && this.latestMerchant?.status === 'ready') {
-      void this.client.closeMerchant()
+    if (this.activeWindow === 'merchant') {
+      if (this.activeRetailMerchant) {
+        this.activeRetailMerchant = null
+        this.latestMerchant = null
+      } else if (this.latestMerchant?.status === 'ready') {
+        void this.client.closeMerchant()
+      }
     }
     this.hideAllModalWidgets()
     this.activeWindow = 'none'
@@ -2821,29 +3503,6 @@ export class AuthoritativeGuiBridge {
           </div>` : ''}
         </div>`)
       }
-      for (const recName of this.recruitedNpcNames) {
-        if (cards.length >= 5) break
-        if (companions.some(c => c.label.toLowerCase() === recName.toLowerCase())) continue
-        const fid = `recruited:${recName}`
-        const order = this.recruitedFollowerOrders.get(recName) ?? 'follow'
-        const portUrl = this.resolveNpcPortraitUrl(recName, recName === 'Virgil' ? 'npcvirg' : 'hum1')
-        const menuOpen = this.selectedFollowerMenuId === fid
-        cards.push(`<div class="oa-follower-slot">
-          <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(fid)}" data-follower-name="${escapeHtml(recName)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(recName)} (${order})">
-            <span class="oa-follower-port-box">
-              ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="${escapeHtml(recName)}" />` : `<span class="oa-follower-initials">${escapeHtml(recName.slice(0, 2).toUpperCase())}</span>`}
-            </span>
-            <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:100%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
-            <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:100%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
-          </button>
-          ${menuOpen ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(fid)}">
-            <button type="button" data-fcmd="follow" data-fid="${escapeHtml(fid)}">Follow</button>
-            <button type="button" data-fcmd="wait" data-fid="${escapeHtml(fid)}">Wait</button>
-            <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(fid)}">Back Off</button>
-            <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(fid)}">Inventory</button>
-          </div>` : ''}
-        </div>`)
-      }
       for (const peer of partyPeers.slice(0, Math.max(0, 5 - cards.length))) {
         const hpPctPeer = peer.maxHp > 0 ? Math.min(100, Math.round((peer.hp / peer.maxHp) * 100)) : 100
         // The local player's card shows the authoritative hero portrait;
@@ -2865,6 +3524,30 @@ export class AuthoritativeGuiBridge {
             <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(peer.actorId)}">Back Off</button>
             <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(peer.actorId)}">Inventory</button>
             <button type="button" data-fcmd="character" data-fid="${escapeHtml(peer.actorId)}">Character</button>
+          </div>` : ''}
+        </div>`)
+      }
+      for (const recName of this.recruitedNpcNames) {
+        if (cards.length >= 5) break
+        if (companions.some(c => c.label.toLowerCase() === recName.toLowerCase())) continue
+        const fid = `recruited:${recName}`
+        const order = this.recruitedFollowerOrders.get(recName) ?? 'follow'
+        const fallbackPort = recName.toLowerCase().includes('sogg') ? 'npcsogg' : recName === 'Virgil' ? 'npcvirg' : 'hum1'
+        const portUrl = this.resolveNpcPortraitUrl(recName, fallbackPort)
+        const menuOpen = this.selectedFollowerMenuId === fid
+        cards.push(`<div class="oa-follower-slot">
+          <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(fid)}" data-follower-name="${escapeHtml(recName)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(recName)} (${order})">
+            <span class="oa-follower-port-box">
+              ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="${escapeHtml(recName)}" />` : `<span class="oa-follower-initials">${escapeHtml(recName.slice(0, 2).toUpperCase())}</span>`}
+            </span>
+            <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:100%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
+            <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:100%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
+          </button>
+          ${menuOpen ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(fid)}">
+            <button type="button" data-fcmd="follow" data-fid="${escapeHtml(fid)}">Follow</button>
+            <button type="button" data-fcmd="wait" data-fid="${escapeHtml(fid)}">Wait</button>
+            <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(fid)}">Back Off</button>
+            <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(fid)}">Inventory</button>
           </div>` : ''}
         </div>`)
       }
@@ -3113,19 +3796,34 @@ export class AuthoritativeGuiBridge {
           <div class="oa-world-dialogue-npc" data-retail-dialogue-npc="true">${escapeHtml(retailDlg.npcText)}</div>
           <div class="oa-world-dialogue-opts">
             ${retailDlg.options.map(opt =>
-              `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}" data-retail-dlg-effects="${escapeHtml(opt.effects ?? '')}">${escapeHtml(opt.text)}</button>`,
+              `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}" data-retail-dlg-barter="${opt.barter ? '1' : '0'}" data-retail-dlg-effects="${escapeHtml(opt.effects ?? '')}">${escapeHtml(opt.text)}</button>`,
             ).join('')}
-            ${retailDlg.options.length === 0 ? `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="0" data-retail-dlg-effects="">Farewell.</button>` : ''}
+            ${retailDlg.options.length === 0 ? `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="0" data-retail-dlg-barter="0" data-retail-dlg-effects="">Farewell.</button>` : ''}
           </div>
         </div>`
       floatDlgHost.querySelectorAll<HTMLButtonElement>('[data-retail-dlg-target]').forEach(btn => {
         btn.onclick = e => {
           e.stopPropagation()
+          const curDlg = this.activeRetailDialogue
+          if (curDlg) this.metDialoguePaths.add(curDlg.dlgPath)
           const eff = btn.getAttribute('data-retail-dlg-effects') ?? ''
           if (eff) this.applyRetailDialogueEffects(eff)
-          const target = Number(btn.getAttribute('data-retail-dlg-target') ?? '0')
-          if (!this.activeRetailDialogue || !Number.isFinite(target) || target <= 0) {
+          if (!this.activeRetailDialogue) {
+            this.scheduleSync(0)
+            return
+          }
+          if (btn.getAttribute('data-retail-dlg-barter') === '1') {
+            const dlgSnap = this.activeRetailDialogue
             this.activeRetailDialogue = null
+            this.openRetailBarter(dlgSnap.npcName, dlgSnap.npcSourceId ?? '', dlgSnap.npcNameIndex)
+            return
+          }
+          const target = Number(btn.getAttribute('data-retail-dlg-target') ?? '0')
+          if (!Number.isFinite(target) || target === 0) {
+            this.activeRetailDialogue = null
+          } else if (target < 0) {
+            void this.resolveNegativeDialogueScriptTarget(this.activeRetailDialogue.dlgPath, Math.abs(target))
+            return
           } else {
             this.activeRetailDialogue.nodeId = target
           }
@@ -3736,8 +4434,8 @@ export class AuthoritativeGuiBridge {
       })
     }
 
-    // Exact 10x8 32px spatial tile grid inside barter.png (`[8, 136, 320, 256]`)
-    const stockHost = ensureOverlayHost(barterWin, 'barter-stock', { left: 8, top: 136, width: 320, height: 256 })
+    // Exact 10x8 32px spatial tile grid inside barterWin (`[18, 172, 320, 256]`)
+    const stockHost = ensureOverlayHost(barterWin, 'barter-stock', { left: 18, top: 172, width: 320, height: 256 })
     if (stockHost) {
       const items = m?.items ?? []
       const offers = m?.offers ?? []
@@ -3767,7 +4465,12 @@ export class AuthoritativeGuiBridge {
         btn.onclick = e => {
           e.stopPropagation()
           const offerId = btn.getAttribute('data-merch-buy')
-          if (offerId && this.client.buyMerchant) void this.client.buyMerchant(offerId)
+          if (!offerId) return
+          if (this.activeRetailMerchant) {
+            void this.barterRetailMerchant('buy', offerId)
+            return
+          }
+          if (this.client.buyMerchant) void this.client.buyMerchant(offerId)
         }
       })
     }
@@ -3850,11 +4553,17 @@ export class AuthoritativeGuiBridge {
               void this.client.putItem(this.latestContainer.targetId, itemId)
               return
             }
-            if (this.activeWindow === 'merchant' && this.latestMerchant?.sellOffers && this.client.sellMerchant) {
-              const sell = this.latestMerchant.sellOffers.find(o => o.itemId === itemId)
-              if (sell) {
-                void this.client.sellMerchant(sell.offerId)
+            if (this.activeWindow === 'merchant') {
+              if (this.activeRetailMerchant) {
+                void this.barterRetailMerchant('sell', itemId)
                 return
+              }
+              if (this.latestMerchant?.sellOffers && this.client.sellMerchant) {
+                const sell = this.latestMerchant.sellOffers.find(o => o.itemId === itemId)
+                if (sell) {
+                  void this.client.sellMerchant(sell.offerId)
+                  return
+                }
               }
             }
             this.scheduleSync(0)
@@ -4309,7 +5018,7 @@ export class AuthoritativeGuiBridge {
           (activeQuests.length === 0
             ? '<p class="oa-book-muted">No active quests recorded yet.</p>'
             : activeQuests.slice(0, 6).map(q => `<div class="oa-book-entry"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`).join(''))
-        const storyState = this.retailQuestLog.storyStates['0'] ?? 'Having been given the strange ring by Preston Radcliffe, you are currently attempting to find its owner.'
+        const storyState = this.retailQuestLog.storyStates[String(this.retailStoryState)] ?? this.retailQuestLog.storyStates['0'] ?? 'Having been given the strange ring by Preston Radcliffe, you are currently attempting to find its owner.'
         rightPageHtml =
           (doneQuests.length > 0
             ? doneQuests.slice(0, 6).map(q => `<div class="oa-book-entry oa-book-entry--completed"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`).join('')

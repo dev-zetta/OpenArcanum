@@ -260,6 +260,7 @@ async function cliMain(): Promise<void> {
       item: { type: 'string' },
       destination: { type: 'string' },
       window: { type: 'string' },
+      allocate: { type: 'string' },
       key: { type: 'string' },
       click: { type: 'string' },
       xy: { type: 'string' },
@@ -322,10 +323,17 @@ async function cliMain(): Promise<void> {
     case 'travel':
       result = await callPlaytestApi('POST', '/travel', { destination: String(values.destination ?? '') })
       break
+    case 'barter':
+      result = await callPlaytestApi('POST', '/barter', {
+        action: String(values.action ?? 'buy'),
+        ...(values.item ? { itemId: String(values.item) } : {}),
+      })
+      break
     case 'ui': {
       const xyParts = typeof values.xy === 'string' ? values.xy.split(',').map(Number) : null
       result = await callPlaytestApi('POST', '/ui', {
         ...(typeof values.window === 'string' ? { window: values.window } : {}),
+        ...(typeof values.allocate === 'string' ? { allocateAttribute: values.allocate } : {}),
         ...(typeof values.key === 'string' ? { key: values.key } : {}),
         ...(typeof values.click === 'string' ? { clickSelector: values.click } : {}),
         ...(xyParts && xyParts.length === 2 ? { clickXY: xyParts } : {}),
@@ -359,7 +367,7 @@ async function cliMain(): Promise<void> {
       break
     default:
       console.info(
-        'Usage: node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts <launch|status|start-game|walk|interact|attack|dialogue|loot|item|travel|ui|screenshot|perfetto-start|perfetto-stop|perfetto-query|stop> [options]',
+        'Usage: node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts <launch|status|start-game|walk|interact|attack|dialogue|loot|barter|item|travel|ui|screenshot|perfetto-start|perfetto-stop|perfetto-query|stop> [options]',
       )
       return
   }

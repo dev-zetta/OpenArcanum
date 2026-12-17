@@ -204,7 +204,7 @@ export default class Render extends System {
     }
 
     let { sprite } = classes.current
-    if (!sprite) {
+    if (!sprite || sprite.loading) {
       return
     }
 

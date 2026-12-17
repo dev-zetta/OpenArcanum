@@ -128,7 +128,7 @@ export const ARCANUM_OVERLAND_LOCATIONS: readonly OverlandLocation[] = Object.fr
   { id: 'loc:shrouded-hills', name: 'Shrouded Hills', x: 1315, y: 1409, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: true },
   { id: 'loc:dernholm', name: 'Dernholm', x: 1236, y: 1652, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: false },
   { id: 'loc:black-root', name: 'Black Root', x: 1097, y: 1441, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: false },
-  { id: 'loc:tarant', name: 'Tarant', x: 972, y: 1028, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: false },
+  { id: 'loc:tarant', name: 'Tarant', x: 1025, y: 971, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: false },
   { id: 'loc:ashbury', name: 'Ashbury', x: 505, y: 978, mapId: 'Arcanum1-024-fixed', terrain: 'plains', discoveredByDefault: false },
   { id: 'loc:caladon', name: 'Caladon', x: 1605, y: 1829, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: false },
   { id: 'loc:wheel-clan', name: 'Wheel Clan', x: 954, y: 666, mapId: 'Arcanum1-024-fixed', terrain: 'mountains', discoveredByDefault: false },

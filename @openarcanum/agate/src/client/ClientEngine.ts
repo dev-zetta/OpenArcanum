@@ -1368,18 +1368,52 @@ export default class ClientEngine extends ClientNetwork {
       (previous.y + (next.y - previous.y) * fraction) * 40)
   }
 
+  private async ensureStreamedMoveDestination(rawDest: number[]): Promise<void> {
+    if (!Array.isArray(rawDest) || rawDest.length !== 2) return
+    const [tx, ty] = rawDest
+    if (typeof tx !== 'number' || typeof ty !== 'number' || !Number.isFinite(tx) || !Number.isFinite(ty)) return
+    const streamMap = this.map as unknown as {
+      isOverlandStreamed?: () => boolean
+      streamToLocation?: (loc: Location) => Promise<void>
+      getActiveSectors?: () => { x: number; y: number }[]
+    }
+    if (!streamMap?.isOverlandStreamed?.() || typeof streamMap.streamToLocation !== 'function') return
+    const destLoc = new Location([Math.trunc(tx), Math.trunc(ty)])
+    const active = streamMap.getActiveSectors?.() ?? []
+    if (active.some(s => s.x === destLoc.sectorX && s.y === destLoc.sectorY)) return
+    const ox = Math.round(this.player?.base?.location?.x ?? destLoc.x)
+    const oy = Math.round(this.player?.base?.location?.y ?? destLoc.y)
+    const steps = Math.min(8, Math.max(1, Math.ceil(Math.hypot(destLoc.x - ox, destLoc.y - oy) / 48)))
+    for (let i = 1; i <= steps; i++) {
+      const sx = Math.round(ox + ((destLoc.x - ox) * i) / steps)
+      const sy = Math.round(oy + ((destLoc.y - oy) * i) / steps)
+      await streamMap.streamToLocation(new Location([sx, sy])).catch(() => {})
+      if (this.scene && typeof this.scene.addMap === 'function') {
+        await this.scene.addMap(this.map).catch(() => {})
+      }
+    }
+    const authAny = this.authority as unknown as {
+      command?: (actorId: string, type: string, payload: Record<string, unknown>) => Promise<unknown>
+    }
+    if (typeof authAny?.command === 'function' && this.player?.id) {
+      await authAny.command(this.player.id, 'stream-sector', { x: destLoc.x, y: destLoc.y }).catch(() => {})
+    }
+  }
+
   async moveAuthoritativePlayer(destination: Location | number[]): Promise<MovementCompletion> {
     this.assertAuthorityCommandReady()
     this.invalidateConversation()
     this.clearContainerInspection()
     this.preparingMovement = true
+    const rawDest = Location.transformToRaw(destination)
+    await this.ensureStreamedMoveDestination(rawDest)
     const mapEpoch = this.activeMapEpoch, movementRequestId = this.authority.nextId,
       runRequested=this.movementModeState.modes?this.preferredMovementMode==='run':undefined
     this.authorityMovementRequestId = movementRequestId
     try {
       this.combatSession?.invalidateForMovement()
-      const result = runRequested===undefined ? await this.authority.move(this.player.id, Location.transformToRaw(destination)) :
-        await this.authority.move(this.player.id, Location.transformToRaw(destination),runRequested)
+      const result = runRequested===undefined ? await this.authority.move(this.player.id, rawDest) :
+        await this.authority.move(this.player.id, rawDest,runRequested)
       if (!this.ready || this.stopped) throw new Error('Client stopped during movement request')
       if (mapEpoch !== this.authorityState?.mapEpoch) {
         await this.mapVisualReady
@@ -1413,12 +1447,13 @@ export default class ClientEngine extends ClientNetwork {
     this.clearContainerInspection()
     const superseded = this.movement
     this.preparingMovement = true
+    const rawDest = Location.transformToRaw(destination)
+    await this.ensureStreamedMoveDestination(rawDest)
     const mapEpoch = this.activeMapEpoch, movementRequestId = this.authority.nextId,
       runRequested = this.movementModeState.modes ? this.preferredMovementMode === 'run' : undefined
     this.authorityMovementRequestId = movementRequestId
     try {
       this.combatSession?.invalidateForMovement()
-      const rawDest = Location.transformToRaw(destination)
       const result = runRequested === undefined ? await this.authority.move(this.player.id, rawDest) :
         await this.authority.move(this.player.id, rawDest, runRequested)
       if (!this.ready || this.stopped) throw new Error('Client stopped during movement request')

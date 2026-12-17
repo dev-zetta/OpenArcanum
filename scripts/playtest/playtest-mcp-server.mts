@@ -148,12 +148,24 @@ const TOOLS = [
     },
   },
   {
+    name: 'playtest_barter',
+    description: 'Buy or sell an item in the open merchant barter window (barterWin), or close barter.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['buy', 'sell', 'close'], description: 'Barter action (default buy).' },
+        itemId: { type: 'string', description: 'Item ID or display name substring to buy or sell.' },
+      },
+    },
+  },
+  {
     name: 'playtest_ui',
     description: 'Open/close an Arcanum HUD modal window (character, inventory, records, overland, spells, schematics, saves, options, rest, fate, none), press a key, or click a selector / [x, y] coordinate.',
     inputSchema: {
       type: 'object',
       properties: {
         window: { type: 'string', description: 'Modal window ID to open, or none to close.' },
+        allocateAttribute: { type: 'string', description: 'Spend 1 unspent Character Point on an attribute (strength, constitution, dexterity, beauty, intelligence, willpower, perception, charisma, hitPoints, fatigue).' },
         key: { type: 'string', description: 'Keyboard key to dispatch.' },
         clickSelector: { type: 'string', description: 'CSS selector to click.' },
         clickXY: { type: 'array', items: { type: 'number' }, description: 'Native [x, y] pointer click.' },
@@ -243,6 +255,8 @@ async function dispatchTool(name: string, args: Record<string, unknown>): Promis
       return textResult(await callPlaytestApi('POST', '/item', args))
     case 'playtest_travel':
       return textResult(await callPlaytestApi('POST', '/travel', args))
+    case 'playtest_barter':
+      return textResult(await callPlaytestApi('POST', '/barter', args))
     case 'playtest_ui':
       return textResult(await callPlaytestApi('POST', '/ui', args))
     case 'playtest_screenshot':

@@ -50,7 +50,7 @@ const check: (value: unknown, detail: string) => asserts value = (value, detail)
   if (!value) throw new Error(`Critter terrain state: ${detail}`)
 }
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
-const NATIVE_ENTITY_TYPE_KEYS = new Set<string>(NativeEntityTypes.enums.map(nativeType => nativeType.key))
+const NATIVE_ENTITY_TYPE_KEYS = new Set<string>([...NativeEntityTypes.enums.map(nativeType => nativeType.key), 'KeyRing'])
 const compareObjectIds = ([a]: [string, AuthorityEntity], [b]: [string, AuthorityEntity]) => compare(a, b)
 function fields(value: unknown, names: readonly string[]): asserts value is Record<string, unknown> {
   check(value && typeof value === 'object' && !types.isProxy(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value)), 'plain data record required')

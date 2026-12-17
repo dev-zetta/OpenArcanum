@@ -467,7 +467,7 @@ export default class Sprite {
    * @returns {*}
    */
   get type() {
-    return Gfx.Types.get(this.meta.type as string)
+    return this.meta ? Gfx.Types.get(this.meta.type as string) : undefined
   }
 
   /**

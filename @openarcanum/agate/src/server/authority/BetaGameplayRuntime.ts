@@ -136,6 +136,9 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'loot-corpse',
   'fast-travel',
   'resolve-encounter',
+  'toggle-portal',
+  'adjust-gold',
+  'stream-sector',
 ] as const)
 
 export type BetaCommandType = typeof BETA_COMMAND_TYPES[number]
@@ -1977,6 +1980,58 @@ export default class BetaGameplayRuntime {
             mutated: true,
             result: { kind: 'resolve-encounter', action, encounterId: enc.id, awardedXp, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: action === 'fight' ? 'sfx:victory' : 'sfx:flee' }],
+          }
+        }
+
+        case 'toggle-portal': {
+          const portalId = typeof raw.portalId === 'string' && raw.portalId.trim() ? raw.portalId.trim() : ''
+          if (!portalId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected portalId string' }
+          const requestedOpen = typeof raw.open === 'boolean' ? raw.open : undefined
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'toggle-portal',
+              portalId,
+              ...(requestedOpen !== undefined ? { open: requestedOpen } : {}),
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:door', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'adjust-gold': {
+          const delta = typeof raw.delta === 'number' && Number.isFinite(raw.delta) ? Math.trunc(raw.delta) : 0
+          if (delta < 0 && actor.gold + delta < 0) {
+            return { ok: false, code: 'INSUFFICIENT_GOLD', message: 'Not enough gold coins' }
+          }
+          actor.gold = Math.max(0, actor.gold + delta)
+          if (typeof raw.xpDelta === 'number' && Number.isFinite(raw.xpDelta) && raw.xpDelta > 0) {
+            actor.experiencePoints += Math.trunc(raw.xpDelta)
+            while (actor.level < 50 && actor.experiencePoints >= actor.level * 1000) {
+              actor.level += 1
+              actor.unspentPoints += actor.level % 5 === 0 ? 2 : 1
+            }
+          }
+          if (typeof raw.fateDelta === 'number' && Number.isFinite(raw.fateDelta) && raw.fateDelta > 0) {
+            actor.fatePoints += Math.trunc(raw.fateDelta)
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'adjust-gold', gold: actor.gold, delta, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'stream-sector': {
+          const x = typeof raw.x === 'number' && Number.isFinite(raw.x) ? Math.trunc(raw.x) : 0
+          const y = typeof raw.y === 'number' && Number.isFinite(raw.y) ? Math.trunc(raw.y) : 0
+          return {
+            ok: true,
+            mutated: false,
+            result: { kind: 'stream-sector', x, y, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
           }
         }
       }
