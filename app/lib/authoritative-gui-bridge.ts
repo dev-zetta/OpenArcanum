@@ -578,6 +578,7 @@ export class AuthoritativeGuiBridge {
   private readonly mapDialogueBindings = new Map<string, Record<string, { readonly dialogId: number | null; readonly dialoguePath: string | null; readonly firstHeartbeatId: number | null; readonly nameIndex?: number | null; readonly descIndex?: number | null }>>()
   private readonly mapDialogueBindingsLoading = new Set<string>()
   private readonly dialogueGlobalFlags = new Map<number, number>()
+  private readonly dialogueGlobalVariables = new Map<number, number>()
   private readonly dialogueLocalFlags = new Map<string, Map<number, number>>()
   private readonly metDialoguePaths = new Set<string>()
   private readonly retailQuestStates = new Map<number, number>()
@@ -1008,6 +1009,67 @@ export class AuthoritativeGuiBridge {
       })
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: "Renford A. Terwilliger's Obituary" }
     }
+    if (
+      found.id.includes('A4CE79E3')
+      || found.prototypeId === 5214
+      || lower.includes('saint mannox')
+      || lower.includes('mannox')
+    ) {
+      this.dialogueGlobalFlags.set(2020, 1)
+      this.knownRumorIds.add(2004)
+      const rText = this.retailQuestLog.rumors['2004']
+        ?? "Saint Mannox's hidden journal reveals that K'an Hua betrayed Nasrudin, murdered Mannox by entombing him beneath Roseborough, and forged the Panarii relic cult while Nasrudin sailed across the waters to the Isle of Thanatos."
+      if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
+      this.pushLog("Read the Journal of Saint Mannox — K'an Hua's betrayal & Nasrudin's voyage to Thanatos uncovered!")
+      this.openWrittenDocument({
+        title: 'Journal of Saint Mannox',
+        kind: 'book',
+        pages: [
+          "JOURNAL OF SAINT MANNOX\n\nMay Nasrudin forgive my silence. K'an Hua did not witness my ascension — he sealed me within this vault when I uncovered his deceit.\n\nThe skeleton resting beneath the First Panarii Temple in Caladon is not Nasrudin's, nor did Nasrudin perish upon the mainland. After the Banishment of Arronax, Nasrudin crossed the southern waters to the Isle of Thanatos to keep eternal vigil against the Void.",
+        ],
+      })
+      return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Journal of Saint Mannox' }
+    }
+    if (
+      found.id.includes('8744B48D')
+      || found.id === 'dlg-item-5207'
+      || found.prototypeId === 5207
+      || lower.includes('discrepancy')
+      || lower.includes('archaeon')
+    ) {
+      this.dialogueGlobalFlags.set(2037, 1)
+      this.dialogueGlobalFlags.set(2040, 1)
+      if (this.retailStoryState < 17) this.retailStoryState = 17
+      this.discoveredAreaIds.add(3)
+      this.knownRumorIds.add(2073)
+      const noteText = (this.retailGameNotes['1020']
+        ?? 'I\'ve found a discrepancy in the translations of the Archaeon. We assumed that "southernmost tip of the land" meant the MAINLAND. Not true. This older translation says Nasrudin "crossed the waters" and then laid himself down to rest.\nPerhaps his remains are not here, but on the Isle of Thanatos. The island is southernmost of ANY land in Arcanum.').replaceAll('\r\n', '\n')
+      this.pushLog("Examined Gunther's Archaeon Translation Note — Nasrudin crossed the waters to Thanatos!")
+      this.openWrittenDocument({
+        title: "Gunther's Archaeon Note",
+        kind: 'note',
+        pages: [noteText],
+      })
+      return { ok: true, action: 'examine-document', item: found.label, documentTitle: "Gunther's Archaeon Note" }
+    }
+    if (
+      found.id.includes('5A27E4A1')
+      || lower.includes('thanatos')
+      || lower.includes('ashlag')
+    ) {
+      this.discoveredAreaIds.add(51)
+      this.discoveredAreaIds.add(54)
+      this.discoveredAreaIds.add(23)
+      this.pushLog("Read Explorer's Journal on Thanatos — Ashlag Village (#51), Land Bridge (#54) & Nasrudin's Sanctuary (#23) marked!")
+      this.openWrittenDocument({
+        title: 'Expedition Journal — Isle of Thanatos',
+        kind: 'book',
+        pages: [
+          "EXPEDITION TO THE ISLE OF THANATOS\n\nThree weeks ashore upon this mist-choked jungle island. Far to the northeast lies the ruined Village of the Ashlag Tribe, slaughtered by a dreadful beast in the swamps.\n\nBeyond the eastern ridge spans a narrow Land Bridge leading to a secluded headland where the natives whispered an ancient elven sage still walks among the banyan trees.",
+        ],
+      })
+      return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Expedition Journal — Isle of Thanatos' }
+    }
     if (lower.includes("m'in gorad") || lower.includes('gorad') || found.prototypeId === 5203 || found.prototypeId === 14083) {
       const rText = this.retailQuestLog.rumors['2046']
         ?? "M'in Gorad's letter proves that dark elves operating through Stillwater arranged the banishment of the Black Mountain Clan."
@@ -1351,17 +1413,30 @@ export class AuthoritativeGuiBridge {
     if (!targetArea) {
       if (qLower.includes('shrouded')) targetArea = { id: 1, name: 'Shrouded Hills', description: 'A small mining town.', tile: [84176, 90226] }
       else if (qLower.includes('crash')) targetArea = { id: 2, name: 'Crash Site', description: 'The remains of the crashed blimp.', tile: [82592, 92960] }
+      else if (qLower.includes('black root') || qLower.includes('blackroot')) targetArea = { id: 3, name: 'Black Root', description: 'A border town.', tile: [92096, 70218] }
       else if (qLower.includes('caladon')) targetArea = { id: 4, name: 'Caladon', description: 'A thriving feudal kingdom.', tile: [116894, 102768] }
+      else if (qLower.includes('dernholm')) targetArea = { id: 5, name: 'Dernholm, capital of Cumbria', description: 'A dying feudal kingdom.', tile: [105618, 79163] }
       else if (qLower.includes('qintarra') || qLower.includes('quintarra')) targetArea = { id: 6, name: 'Qintarra', description: 'A large elven community.', tile: [42009, 98922] }
       else if (qLower.includes('black mountain') || qLower === 'bmc') targetArea = { id: 7, name: 'The Black Mountain Mines', description: 'Ancient Dwarven mines high in the Stonewall Range.', tile: [48174, 83690] }
       else if (qLower.includes('ashbury')) targetArea = { id: 8, name: 'Ashbury', description: 'A city on the eastern seaboard.', tile: [62472, 32320] }
       else if (qLower.includes('wheel clan')) targetArea = { id: 9, name: 'Wheel Clan', description: 'Hidden Dwarven stronghold beneath the Stonewall Range.', tile: [42562, 61050] }
       else if (qLower.includes('stillwater')) targetArea = { id: 10, name: 'Stillwater', description: 'A quiet mountain village near Hardin\'s Pass.', tile: [48162, 76113] }
+      else if (qLower.includes('tulla')) targetArea = { id: 11, name: 'Tulla', description: 'A mysterious city of mages deep in the Vendigroth Wastes.', tile: [31171, 28455] }
       else if (qLower.includes('falcon')) targetArea = { id: 12, name: "Falcon's Ache", description: 'Elven holy ground, at the edge of the Glimmering Forest.', tile: [35969, 104172] }
       else if (qLower.includes('roseborough')) targetArea = { id: 13, name: 'Roseborough', description: 'A small town near the Ring of Brodgar.', tile: [96883, 112027] }
+      else if (qLower.includes('ancient ruins') || qLower.includes('brodgar')) targetArea = { id: 14, name: 'Ancient Ruins', description: 'Ancient Ruins.', tile: [94639, 112279] }
+      else if (qLower.includes('dark elf camp')) targetArea = { id: 15, name: 'Dark Elf Camp', description: "The dark elves' base camp near the ruins of Vendigroth.", tile: [41521, 22184] }
       else if (qLower.includes("t'sen") || qLower.includes('tsen')) targetArea = { id: 16, name: "T'sen-Ang", description: 'Home of the Dark Elves.', tile: [18911, 96416] }
       else if (qLower.includes('hardin')) targetArea = { id: 17, name: "Hardin's Pass", description: 'A treacherous snowy pass leading to the Glimmering Forest.', tile: [45629, 82492] }
+      else if (qLower.includes('gateway') || qLower.includes('wastes')) targetArea = { id: 20, name: 'Gateway to the Wastes', description: 'A bridge leading into the Vendigroth Wastes.', tile: [47350, 29874] }
       else if (qLower.includes('tarant')) targetArea = { id: 21, name: 'Tarant', description: 'The industrial capital of Arcanum.', tile: [65663, 62178] }
+      else if (qLower.includes('vendigroth')) targetArea = { id: 22, name: 'Vendigroth Ruins', description: 'The remnants of an ancient city.', tile: [37452, 19704] }
+      else if (qLower.includes('nasrudin')) targetArea = { id: 23, name: "Nasrudin's Resting Place", description: 'Reputed to be the location of the remains of Nasrudin.', tile: [120881, 46198] }
+      else if (qLower.includes('stringy pete')) targetArea = { id: 24, name: 'Stringy Petes Cove', description: 'A haunted cove.', tile: [85717, 43669] }
+      else if (qLower.includes('boat landing') || qLower.includes('thanatos')) targetArea = { id: 50, name: 'Boat Landing on Thanatos', description: 'Landing for the Isle of Death.', tile: [101945, 40223] }
+      else if (qLower.includes('ashlag')) targetArea = { id: 51, name: 'Village of the Ashlag Tribe', description: 'The home of a primitive tribe.', tile: [108786, 47628] }
+      else if (qLower.includes('bogaroth')) targetArea = { id: 52, name: 'The Lair of the Bogaroth', description: 'The reputed lair of the Bogaroth.', tile: [112926, 41056] }
+      else if (qLower.includes('land bridge')) targetArea = { id: 54, name: 'Land Bridge', description: 'Beginning of the trail leading to the god of Thanatos.', tile: [120624, 46112] }
       else return { ok: false, error: `Unknown overland destination "${q}"` }
     }
 
@@ -1377,12 +1452,23 @@ export class AuthoritativeGuiBridge {
       8: 'loc:ashbury',
       9: 'loc:wheel-clan',
       10: 'loc:quintarra',
+      11: 'loc:tarant',
       12: 'loc:quintarra',
       13: 'loc:caladon',
+      14: 'loc:caladon',
+      15: 'loc:tarant',
       16: 'loc:quintarra',
       17: 'loc:quintarra',
       19: 'loc:isle-of-despair',
+      20: 'loc:tarant',
       21: 'loc:tarant',
+      22: 'loc:tarant',
+      23: 'loc:caladon',
+      24: 'loc:black-root',
+      50: 'loc:caladon',
+      51: 'loc:caladon',
+      52: 'loc:caladon',
+      54: 'loc:caladon',
     }
     const betaDestId = slugMap[targetArea.id] ?? 'loc:shrouded-hills'
     const clientAny = this.client as unknown as {
@@ -1599,6 +1685,10 @@ export class AuthoritativeGuiBridge {
         if (!this.lootedRetailItems.some(existing => existing.id === item.id)) {
           this.lootedRetailItems.push(item)
         }
+        if (item.id.includes('A4CE79E3') || item.label.toLowerCase().includes('saint mannox')) {
+          this.knownRumorIds.add(2004)
+          this.pushLog("Recovered the Journal of Saint Mannox from his hidden vault!")
+        }
         if (item.id.includes('A7A20E8D') || item.label.toLowerCase().includes('horror among')) {
           if (this.retailStoryState < 14) this.retailStoryState = 14
           this.knownRumorIds.add(2005)
@@ -1813,6 +1903,30 @@ export class AuthoritativeGuiBridge {
     if (sp.includes('90438db47cb7') || (mapId === "T'sen-Ang" && tx === 1955 && ty === 1942)) {
       return { objectName: 'Sanctum Exit', targetMapId: "T'sen-Ang", tileX: 2008, tileY: 2007, label: "T'sen-Ang — Upper Canopy" }
     }
+    if (sp.includes('9fc9ed9364da') || (mapId === 'Arcanum1-024-fixed' && tx === 116817 && ty === 102645)) {
+      return { objectName: 'First Panarii Temple Entrance', targetMapId: 'Caladon-Panarrii Temple', tileX: 96, tileY: 124, label: 'Caladon — First Panarii Temple' }
+    }
+    if (sp.includes('eb047445768f') || (mapId === 'Caladon-Panarrii Temple' && tx === 96 && ty === 127)) {
+      return { objectName: 'Temple Courtyard Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 116816, tileY: 102647, label: 'Caladon — Panarii Temple Courtyard' }
+    }
+    if (sp.includes('ed6e98d2d5e4') || (mapId === 'Caladon-Panarrii Temple' && tx === 94 && ty === 46)) {
+      return { objectName: 'Catacomb Stairs Down', targetMapId: 'Caladon-Panarrii Temple', tileX: 36, tileY: 129, label: "First Panarii Temple — Nasrudin's Crypt" }
+    }
+    if (sp.includes('2b5438854d98') || (mapId === 'Caladon-Panarrii Temple' && tx === 34 && ty === 130)) {
+      return { objectName: 'Catacomb Stairs Up', targetMapId: 'Caladon-Panarrii Temple', tileX: 93, tileY: 47, label: 'First Panarii Temple — Inner Hall' }
+    }
+    if (sp.includes('a02455a874f8') || (mapId === 'Caladon-Panarrii Temple' && tx === 78 && ty === 62)) {
+      return { objectName: 'High Priesthood Stairs', targetMapId: 'Caladon-Panarrii Temple', tileX: 149, tileY: 117, label: "First Panarii Temple — K'an Hua's Sanctum" }
+    }
+    if (sp.includes('1691dd896c32') || (mapId === 'Caladon-Panarrii Temple' && tx === 146 && ty === 118)) {
+      return { objectName: 'High Priesthood Exit', targetMapId: 'Caladon-Panarrii Temple', tileX: 79, tileY: 61, label: 'First Panarii Temple — Inner Hall' }
+    }
+    if (sp.includes('c2f688ff825b') || (mapId === 'Arcanum1-024-fixed' && tx === 96651 && ty === 112027)) {
+      return { objectName: "Mannox's Stone Vault", targetMapId: "Mannox's Hole", tileX: 89, tileY: 163, label: 'Roseborough — Hidden Tomb of Saint Mannox' }
+    }
+    if (sp.includes('afc1b06ea7b1') || (mapId === "Mannox's Hole" && tx === 90 && ty === 162)) {
+      return { objectName: 'Vault Ladder Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 96650, tileY: 112028, label: 'Roseborough — Coastal Cliffs' }
+    }
     return null
   }
 
@@ -1830,6 +1944,24 @@ export class AuthoritativeGuiBridge {
       if (mapId === 'Arcanum1-024-fixed' && this.retailStoryState >= 8 && sp.includes('31F152A3')) return true
       if ((mapId === 'Qintarra' || this.recruitedNpcNames.has('Raven')) && sp.includes('EC9330E4')) return true
       if (mapId === "T'sen-Ang" && (sp.includes('8E633C20') || sp.includes('EA78902F') || sp.includes('ECB7776C'))) return true
+      if (
+        mapId === 'Caladon-Panarrii Temple'
+        && (
+          sp.includes('BC3A4281')
+          || sp.includes('9504A4F2')
+          || sp.includes('BC3A4285')
+          || ((this.retailStoryState >= 15 || (this.retailQuestStates.get(1026) ?? 0) >= 2) && sp.includes('12081D55'))
+        )
+      ) {
+        return true
+      }
+      if (
+        mapId === 'Arcanum1-024-fixed'
+        && this.retailStoryState >= 17
+        && (sp.includes('67F14C77') || sp.includes('52CB9E16') || sp.includes('97877195'))
+      ) {
+        return true
+      }
       return false
     }
     for (const ent of entities.values()) {
@@ -2091,6 +2223,16 @@ export class AuthoritativeGuiBridge {
         this.scheduleSync(0)
         return { ok: false, error: "Convince the Dark Elf Guard (present the Molochean Hand Amulet) before ascending into T'sen-Ang" }
       }
+      if (spCheck.includes('c2f688ff825b')) {
+        const knowsMannoxClue = this.knownRumorIds.has(2072) || (this.dialogueGlobalFlags.get(2016) ?? 0) === 1 || this.hasDialogueItem(5618)
+        if (!knowsMannoxClue) {
+          this.pushLog('The weathered stone vault near Roseborough reveals no seam or keyhole.')
+          this.scheduleSync(0)
+          return { ok: false, error: 'Uncover the Panarii catacomb & Gunther Willhelm clue before opening Mannox\'s Stone Vault' }
+        }
+        this.dialogueGlobalFlags.set(2671, 1)
+        this.pushLog("Using the Glass Key and the Panarii clue, Saint Mannox's hidden vault grinds open!")
+      }
       const moved = await this.transitionToSubMap(
         subTransition.targetMapId,
         subTransition.tileX,
@@ -2202,6 +2344,49 @@ export class AuthoritativeGuiBridge {
       return { ok: true, action: 'inspect-npc', targetId: sourceId, name: displayName }
     }
 
+    if ((entType === 'Npc' && dead) || entType === 'Container') {
+      if (sourceId.includes('A5D6A2F7')) {
+        this.dialogueGlobalFlags.set(2016, 1)
+        this.dialogueGlobalFlags.set(2096, 1)
+        this.knownRumorIds.add(2003)
+        this.pushLog('Inside the lid of the sarcophagus, a broken ring and the word "Roseborough" are scrawled in dried blood — and the skeleton is missing a finger!')
+      } else if (sourceId.includes('BC3A4280')) {
+        this.dialogueGlobalFlags.set(2017, 1)
+      } else if (sourceId.includes('BC3A427E')) {
+        this.dialogueGlobalFlags.set(2018, 1)
+      } else if (sourceId.includes('BC3A427F')) {
+        this.dialogueGlobalFlags.set(2019, 1)
+      }
+      const lootItems = this.buildRetailEntityLoot(found, sourceId)
+      this.activeRetailLootSourceId = sourceId
+      this.controller.setSelectedTarget({
+        id: sourceId,
+        name: displayName,
+        kind: dead ? 'corpse' : 'container',
+        hp: 0,
+        maxHp: 0,
+        hostile: false,
+        corpseId: dead ? sourceId : null,
+      })
+      this.applyContainerInteraction({
+        targetId: sourceId,
+        kind: dead ? 'corpse' : 'container',
+        status: 'completed',
+        message: displayName,
+        inspected: true,
+        canTake: true,
+        canPut: !dead,
+        items: lootItems,
+      })
+      return {
+        ok: true,
+        action: dead ? 'loot-corpse' : 'loot-container',
+        targetId: sourceId,
+        name: displayName,
+        items: lootItems.map(i => i.label),
+      }
+    }
+
     const nativeTarget = clientAny.getInteractionTarget?.(sourceId)
     if (nativeTarget && nativeTarget.usable !== false) {
       this.activeRetailLootSourceId = null
@@ -2241,37 +2426,6 @@ export class AuthoritativeGuiBridge {
       return { ok: true, action: 'pickup-retail-item', targetId: sourceId, name: displayName }
     }
 
-    if ((entType === 'Npc' && dead) || entType === 'Container') {
-      const lootItems = this.buildRetailEntityLoot(found, sourceId)
-      this.activeRetailLootSourceId = sourceId
-      this.controller.setSelectedTarget({
-        id: sourceId,
-        name: displayName,
-        kind: dead ? 'corpse' : 'container',
-        hp: 0,
-        maxHp: 0,
-        hostile: false,
-        corpseId: dead ? sourceId : null,
-      })
-      this.applyContainerInteraction({
-        targetId: sourceId,
-        kind: dead ? 'corpse' : 'container',
-        status: 'completed',
-        message: displayName,
-        inspected: true,
-        canTake: true,
-        canPut: !dead,
-        items: lootItems,
-      })
-      return {
-        ok: true,
-        action: dead ? 'loot-corpse' : 'loot-container',
-        targetId: sourceId,
-        name: displayName,
-        items: lootItems.map(i => i.label),
-      }
-    }
-
     await this.client.useTarget(sourceId)
     return { ok: true, action: 'use-target', targetId: sourceId, name: displayName }
   }
@@ -2285,7 +2439,7 @@ export class AuthoritativeGuiBridge {
     if (!t || t === 'Tile' || t === 'Facade' || (t === 'Scenery' && !subTrans) || t === 'Wall') return
     const sourcePath = typeof data.sourcePath === 'string' ? data.sourcePath : ''
     if (!sourcePath) return
-    if (!subTrans) {
+    if (!subTrans && t !== 'Container') {
       const clientAny = this.client as unknown as {
         getInteractionTarget?: (id: string) => { usable?: boolean } | undefined
       }
@@ -2418,6 +2572,8 @@ export class AuthoritativeGuiBridge {
 
   private estimateRetailItemBasePrice(item: ItemRow): number {
     const l = item.label.toLowerCase()
+    if (item.id.includes('37CE6D7B') || l.includes('eye of kraka')) return 120000
+    if (item.id.includes('00696D0B') || l.includes('sword of mannox')) return 1800
     if (/armor|plate|chain|robe|suit|coat|jacket/.test(l)) return 180
     if (/rifle|pistol|revolver|sword|axe|bow|staff|mace|hammer/.test(l)) return 140
     if (/dagger|shield|helmet|boot|gauntlet|glove|ring|amulet|medallion/.test(l)) return 65
@@ -2478,6 +2634,9 @@ export class AuthoritativeGuiBridge {
         merchantGold = Math.max(250, goldRows.reduce((s, r) => s + (r.quantity ?? 1), 0))
       }
       stockItems = built.filter(i => i.type !== 'Gold' && !/gold coin/i.test(i.label))
+    }
+    if ((npcSourceId.includes('73A3B338') || /razzia|fence|magick|shop|merchant/i.test(npcName)) && this.getUnifiedInventoryItems().some(i => i.id.includes('37CE6D7B') || i.label.toLowerCase().includes('eye of kraka'))) {
+      merchantGold = Math.max(merchantGold, 65000)
     }
     if (stockItems.length === 0) {
       stockItems = [
@@ -2625,6 +2784,12 @@ export class AuthoritativeGuiBridge {
       if (protoOrNameId === 2806 && (l.includes('spectacle') || it.id.includes('2806'))) return true
       if (protoOrNameId === 2807 && (it.prototypeId === 8179 || (l.includes('amulet') && l.includes('molochean')) || l.includes('molochean') || it.id.includes('2807'))) return true
       if (protoOrNameId === 5612 && (it.prototypeId === 15085 || it.prototypeId === 15199 || l.includes('pelt') || it.id.includes('5612') || it.id.includes('9D736C3A'))) return true
+      if (protoOrNameId === 5615 && (it.id.includes('9973A72F') || it.id.includes('1E7AA4E7') || l.includes('skull'))) return true
+      if (protoOrNameId === 5618 && (it.id.includes('319B5D9B') || (l.includes('glass') && l.includes('key')))) return true
+      if (protoOrNameId === 5619 && (it.id.includes('37CE6D7B') || l.includes('kraka-tur'))) return true
+      if (protoOrNameId === 2005 && (it.prototypeId === 6077 || it.id.includes('00696D0B') || l.includes('sword of mannox'))) return true
+      if (protoOrNameId === 5207 && (it.id.includes('8744B48D') || l.includes('archaeon') || l.includes('gunther'))) return true
+      if (protoOrNameId === 5214 && (it.id.includes('A4CE79E3') || l.includes('saint mannox'))) return true
       if (protoOrNameId === 5607 && l.includes('camera')) return true
       if (protoOrNameId === 5606 && l.includes('boot') && l.includes('bessie')) return true
       if (protoOrNameId === 5203 && l.includes('gorad')) return true
@@ -2656,6 +2821,19 @@ export class AuthoritativeGuiBridge {
           void this.toggleWorldPortal('a86a1b45197a', true)
           void this.toggleWorldPortal('6409b585d706', true)
         }
+        if (gfId === 2087 && gfVal === 1) {
+          void this.toggleWorldPortal('68fe02421af5', true)
+          void this.toggleWorldPortal('1d815ab92bc7', true)
+          void this.toggleWorldPortal('9cdc66117891', true)
+        }
+        if (gfId === 2730 && gfVal === 1) {
+          void this.toggleWorldPortal('f1ebdf4079c4', true)
+        }
+        continue
+      }
+      const gv = /^gv\s*(\d+)\s+(-?\d+)$/i.exec(token)
+      if (gv) {
+        this.dialogueGlobalVariables.set(Number(gv[1]), Number(gv[2]))
         continue
       }
       const lf = /^(?:lf|lc)\s*(\d+)\s+(\d+)$/i.exec(token)
@@ -2672,6 +2850,9 @@ export class AuthoritativeGuiBridge {
       const ss = /^ss\s*(\d+)$/i.exec(token)
       if (ss) {
         this.retailStoryState = Number(ss[1])
+        if (this.retailStoryState >= 17) {
+          this.discoveredAreaIds.add(3)
+        }
         this.pushLog(`Main story advanced (state #${this.retailStoryState}).`)
         continue
       }
@@ -2768,6 +2949,8 @@ export class AuthoritativeGuiBridge {
             2806: 'Wheel Clan Spectacles',
             4419: "Ogdin's Key",
             5203: "M'in Gorad's Letter",
+            5207: "Gunther's Archaeon Note",
+            5681: 'Ship Deed',
           }
           const itemLabel = this.resolveRetailDescription(absId, absId + 20, fallbackLabels[absId] ?? `Quest Item #${absId}`)
           const syntheticId = `dlg-item-${absId}`
@@ -2806,6 +2989,8 @@ export class AuthoritativeGuiBridge {
             const l = i.label.toLowerCase()
             if (absId === 5607 && l.includes('camera')) return true
             if (absId === 5606 && l.includes('boot') && l.includes('bessie')) return true
+            if (absId === 5615 && (i.id.includes('9973A72F') || l.includes('skull'))) return true
+            if (absId === 2005 && (i.id.includes('00696D0B') || l.includes('sword of mannox'))) return true
             return false
           })
           if (idx >= 0) this.lootedRetailItems.splice(idx, 1)
@@ -2985,6 +3170,112 @@ export class AuthoritativeGuiBridge {
       this.scheduleSync(0)
       return
     }
+    if (scriptId === 2873 || scriptId === 2511 || scriptId === 2510) {
+      const destinations: Record<number, { tile: readonly [number, number]; areaId: number; label: string }> = scriptId === 2510
+        ? {
+            5: { tile: [101945, 40223], areaId: 50, label: 'Isle of Thanatos — Boat Landing' },
+            7: { tile: [116952, 102689], areaId: 4, label: 'Caladon Docks' },
+            9: { tile: [65740, 62168], areaId: 21, label: 'Tarant Docks' },
+            11: { tile: [62480, 32190], areaId: 8, label: 'Ashbury Docks' },
+            13: { tile: [92075, 70089], areaId: 3, label: 'Black Root Docks' },
+          }
+        : {
+            5: { tile: [101945, 40223], areaId: 50, label: 'Isle of Thanatos — Boat Landing' },
+            7: { tile: [62499, 32206], areaId: 8, label: 'Ashbury Docks' },
+            9: { tile: [65756, 62183], areaId: 21, label: 'Tarant Docks' },
+            11: { tile: [116968, 102703], areaId: 4, label: 'Caladon Docks' },
+            13: { tile: [92094, 70104], areaId: 3, label: 'Black Root Docks' },
+          }
+      const dest = destinations[entryLine]
+      if (dest) {
+        this.activeRetailDialogue = null
+        this.discoveredAreaIds.add(dest.areaId)
+        this.currentOverlandAreaId = dest.areaId
+        await this.transitionToSubMap('Arcanum1-024-fixed', dest.tile[0], dest.tile[1], dest.label)
+        this.pushLog(`Sailed across the southern sea to ${dest.label}!`)
+        this.scheduleSync(0)
+        return
+      }
+    }
+    if (scriptId === 2969 && this.activeRetailDialogue) {
+      if (entryLine === 2) {
+        this.dialogueGlobalFlags.set(2730, 1)
+        this.activeRetailDialogue.nodeId = 50
+        this.applyRetailDialogueEffects('gf2730 1')
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 14) {
+        this.dialogueGlobalFlags.set(2730, 1)
+        void this.toggleWorldPortal('f1ebdf4079c4', true)
+        this.activeRetailDialogue = null
+        this.scheduleSync(0)
+        return
+      }
+    }
+    if (scriptId === 1092) {
+      if (entryLine === 9 && this.activeRetailDialogue) {
+        this.activeRetailDialogue.nodeId = 61
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 7) {
+        this.activeRetailDialogue = null
+        this.scheduleSync(0)
+        return
+      }
+    }
+    if (scriptId === 1108) {
+      if (entryLine === 20 && this.activeRetailDialogue) {
+        this.activeRetailDialogue.nodeId = 90
+        const r90 = this.activeRetailDialogue.records.find(r => r.id === 90)
+        this.activeRetailDialogue.appliedNodes.add(90)
+        this.applyRetailDialogueEffects(r90?.effects)
+        this.scheduleSync(0)
+        return
+      }
+      if ((entryLine === 28 || entryLine === 35) && this.activeRetailDialogue) {
+        this.activeRetailDialogue.nodeId = 46
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 40 && this.activeRetailDialogue) {
+        this.activeRetailDialogue.nodeId = 192
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 24) {
+        this.discoveredAreaIds.add(14)
+        this.activeRetailDialogue = null
+        this.scheduleSync(0)
+        return
+      }
+    }
+    if (scriptId === 2098 && this.activeRetailDialogue) {
+      if (entryLine === 6 || entryLine === 9) {
+        this.activeRetailDialogue.nodeId = 44
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 53) {
+        const stake = this.dialogueGlobalVariables.get(1019) ?? 1500
+        this.dialogueGlobalVariables.set(1063, (this.dialogueGlobalVariables.get(1063) ?? 0) + stake)
+        this.activeRetailDialogue.nodeId = 185
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 56) {
+        this.activeRetailDialogue.nodeId = 196
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 59) {
+        const won = this.dialogueGlobalVariables.get(1063) ?? 0
+        this.activeRetailDialogue.nodeId = won >= 15000 ? 17 : 216
+        this.scheduleSync(0)
+        return
+      }
+    }
     if (!this.retailScriptIndex) {
       this.retailScriptIndex = new Map()
       try {
@@ -3146,6 +3437,34 @@ export class AuthoritativeGuiBridge {
         } else if (dlgPath.includes('01074raven')) {
           const targetId = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('raven')) ? 1040 : 50
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('02873pcboatdialog')) {
+          const ownsBoat = (this.dialogueGlobalFlags.get(2473) ?? 0) === 1
+            || (this.dialogueGlobalFlags.get(2670) ?? 0) === 1
+            || (this.dialogueGlobalFlags.get(2550) ?? 0) === 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === (ownsBoat ? 5 : 1)) ?? firstNpc
+        } else if (dlgPath.includes('02511thanatos_ship_wheel_teleports')) {
+          entryNode = records.find(r => r.kind === 'npc' && r.id === 5) ?? firstNpc
+        } else if (dlgPath.includes('02510petes_ship_wheel_teleports')) {
+          const ownsPeteBoat = (this.dialogueGlobalFlags.get(2550) ?? 0) === 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === (ownsPeteBoat ? 5 : 1)) ?? firstNpc
+        } else if (dlgPath.includes('02098killian_drake')) {
+          const targetId = metBefore ? 330 : 241
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01163ed_teach2')) {
+          const targetId = (this.dialogueGlobalFlags.get(2473) ?? 0) === 1 ? 146 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01092kanhua')) {
+          const targetId = (this.dialogueGlobalFlags.get(2039) ?? 0) === 1 ? 323 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01108nasrudin')) {
+          const targetId = (this.dialogueGlobalFlags.get(2039) ?? 0) === 1
+            ? 690
+            : (this.retailQuestStates.get(1051) ?? 0) === 2
+              ? ((this.dialogueGlobalFlags.get(2027) ?? 0) === 1 ? 565 : 559)
+              : (this.retailQuestStates.get(1053) ?? 0) === 2
+                ? 540
+                : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         }
         this.activeRetailDialogue = {
           dlgPath,
@@ -3250,6 +3569,11 @@ export class AuthoritativeGuiBridge {
         if ((this.dialogueGlobalFlags.get(Number(gfM[1])) ?? 0) !== Number(gfM[2])) return false
         continue
       }
+      const gvM = /^gv\s*(\d+)\s+(-?\d+)$/i.exec(clause)
+      if (gvM) {
+        if ((this.dialogueGlobalVariables.get(Number(gvM[1])) ?? 0) !== Number(gvM[2])) return false
+        continue
+      }
       const lfM = /^(?:lf|lc)\s*(\d+)\s+(\d+)$/i.exec(clause)
       if (lfM) {
         const keyOffset = clause.toLowerCase().startsWith('lc') ? 1000 : 0
@@ -3344,9 +3668,12 @@ export class AuthoritativeGuiBridge {
         if (thr < 0 && effHa > -thr) return false
         continue
       }
-      const inM = /^in\s*(\d+)$/i.exec(clause)
+      const inM = /^in\s*(-?\d+)$/i.exec(clause)
       if (inM) {
-        if (!this.hasDialogueItem(Number(inM[1]))) return false
+        const rawIn = Number(inM[1])
+        const hasIt = this.hasDialogueItem(Math.abs(rawIn))
+        if (rawIn > 0 && !hasIt) return false
+        if (rawIn < 0 && hasIt) return false
         continue
       }
       const niM = /^ni\s*(\d+)$/i.exec(clause)
@@ -3393,6 +3720,38 @@ export class AuthoritativeGuiBridge {
         if (thr < 0 && gold > -thr) return false
         continue
       }
+      const naM = /^na\s*(-?\d+)$/i.exec(clause)
+      if (naM) {
+        const thr = Number(naM[1])
+        const align = (actor as { alignment?: number } | undefined)?.alignment ?? 10
+        if (align > thr) return false
+        continue
+      }
+      const alM = /^al\s*(-?\d+)$/i.exec(clause)
+      if (alM) {
+        const thr = Number(alM[1])
+        const align = (actor as { alignment?: number } | undefined)?.alignment ?? 10
+        if (thr >= 0 && align < thr) return false
+        if (thr < 0 && align > thr) return false
+        continue
+      }
+      const arM = /^(?:ar|ia)\s*(-?\d+)$/i.exec(clause)
+      if (arM) {
+        const rawArea = Number(arM[1])
+        const known = this.discoveredAreaIds.has(Math.abs(rawArea))
+        if (rawArea > 0 && !known) return false
+        if (rawArea < 0 && known) return false
+        continue
+      }
+      const trM = /^tr\s*(\d+)\s+(-?\d+)$/i.exec(clause)
+      if (trM) {
+        const skillId = Number(trM[1])
+        const wantTier = Number(trM[2])
+        const curTier = (skillId === 8 || skillId === 9 || skillId === 11) && this.persuasionQuarterRanks >= 12 ? 3 : 0
+        if (wantTier > 0 && curTier < wantTier) return false
+        if (wantTier < 0 && curTier > -wantTier) return false
+        continue
+      }
     }
     return true
   }
@@ -3418,12 +3777,12 @@ export class AuthoritativeGuiBridge {
     const isFemale = actor?.gender === 'Female'
     const intel = (actor?.attributes?.intelligence ?? 8) + (this.allocatedAttributeBonuses.get('intelligence') ?? 0)
     const rawNpcText = (isFemale && npcRec.femaleText ? npcRec.femaleText : npcRec.text).trim()
-    const greetDispatch = /^G:\s*(\d+\s+\d+(?:\s*,\s*\d+\s+\d+)*)$/i.exec(rawNpcText)
-    if (greetDispatch) {
+    const greetDispatch = /^G:\s*(.+)$/i.exec(rawNpcText)
+    if (greetDispatch && /\d+\s+(?:fl\s+)?\d+/i.test(greetDispatch[1]!)) {
       const pairs = greetDispatch[1]!.split(',').map(part => {
-        const [k, v] = part.trim().split(/\s+/).map(Number)
-        return { key: k ?? 0, target: v ?? 0 }
-      }).filter(p => p.target > 0)
+        const m = /^(\d+)\s+(?:(fl)\s+)?(\d+)$/i.exec(part.trim())
+        return { key: m ? Number(m[1]) : 0, isFloat: Boolean(m?.[2]), target: m ? Number(m[3]) : 0 }
+      }).filter(p => p.key > 0 && p.target > 0)
       if (pairs.length > 0) {
         const raceLower = (actor?.race ?? 'Human').toLowerCase()
         const raceCode = raceLower.includes('dwarf')
@@ -3445,10 +3804,11 @@ export class AuthoritativeGuiBridge {
           it => it.prototypeId === 8179 || it.prototypeId === 2807 || it.label.toLowerCase().includes('molochean') || it.id.includes('78AC971E') || it.id.includes('3869B340'),
         )
         const preferKey = dlg.dlgPath.includes('01087mingorad') && wearingMolocheanAmulet ? 9 : raceCode
-        const chosen = pairs.find(p => p.key === preferKey)
-          ?? pairs.find(p => p.key === raceCode)
-          ?? pairs.find(p => p.key === 9)
-          ?? pairs.find(p => p.key === 1)
+        const nonFloatPairs = pairs.filter(p => !p.isFloat)
+        const chosen = nonFloatPairs.find(p => p.key === preferKey)
+          ?? nonFloatPairs.find(p => p.key === raceCode)
+          ?? nonFloatPairs.find(p => p.key === 9)
+          ?? nonFloatPairs.find(p => p.key === 1)
           ?? pairs[0]!
         if (chosen.target !== dlg.nodeId && dlg.records.some(r => r.kind === 'npc' && r.id === chosen.target)) {
           dlg.nodeId = chosen.target
