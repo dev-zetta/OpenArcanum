@@ -140,7 +140,7 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const t = base.type;
           const subTransition = typeof bridge?.lookupSubMapTransition === 'function' ? bridge.lookupSubMapTransition(ent) : null;
           const spRaw = String(ent.sourcePath ?? ent.id ?? '').toLowerCase();
-          const isInteractiveScenery = spRaw.includes('99e92c8cb0e9') || spRaw.includes('fa006f32');
+          const isInteractiveScenery = spRaw.includes('99e92c8cb0e9') || spRaw.includes('fa006f32') || spRaw.includes('b5b59aa0');
           if ((t === 'Scenery' && !subTransition && !isInteractiveScenery) || t === 'Wall' || t === 'Tile') continue;
           if (base.flags?.has?.('Inventory') || base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue;
           const tx = Math.round(base.location?.x ?? 0);
@@ -257,6 +257,7 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           : [],
         currentArea: bridge?.retailGameAreas?.[String(bridge?.currentOverlandAreaId ?? 2)]?.name ?? null,
         storyState: bridge?.retailStoryState ?? 0,
+        saveSlots: typeof bridge?.getSavedCampaignSlots === 'function' ? bridge.getSavedCampaignSlots() : [],
         epilogue: bridge?.epilogueCompleted
           ? {
               completed: true,
@@ -530,12 +531,43 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
       if (route === 'POST /ui') {
         const body = await readJsonBody(req)
         const { contents } = requireContents()
+        let slotResult: unknown = null
         if (typeof body.window === 'string') {
           await contents.executeJavaScript(`(() => {
             const bridge = globalThis.__oaGuiBridge;
             const w = ${JSON.stringify(body.window)};
             if (w === 'none' || w === 'close') bridge?.closeAllModalWindows?.();
             else bridge?.openWindow?.(w);
+          })()`)
+        }
+        if (typeof body.saveSlot === 'string' && body.saveSlot.trim()) {
+          const slotName = body.saveSlot.trim()
+          slotResult = await contents.executeJavaScript(`(async () => {
+            const bridge = globalThis.__oaGuiBridge;
+            if (typeof bridge?.saveCampaignSlot === 'function') {
+              return await bridge.saveCampaignSlot(${JSON.stringify(slotName)});
+            }
+            return { ok: false, error: 'saveCampaignSlot unavailable' };
+          })()`)
+        }
+        if (typeof body.loadSlot === 'string' && body.loadSlot.trim()) {
+          const slotName = body.loadSlot.trim()
+          slotResult = await contents.executeJavaScript(`(async () => {
+            const bridge = globalThis.__oaGuiBridge;
+            if (typeof bridge?.loadCampaignSlot === 'function') {
+              return await bridge.loadCampaignSlot(${JSON.stringify(slotName)});
+            }
+            return { ok: false, error: 'loadCampaignSlot unavailable' };
+          })()`)
+        }
+        if (typeof body.deleteSlot === 'string' && body.deleteSlot.trim()) {
+          const slotName = body.deleteSlot.trim()
+          slotResult = await contents.executeJavaScript(`(async () => {
+            const bridge = globalThis.__oaGuiBridge;
+            if (typeof bridge?.deleteCampaignSlot === 'function') {
+              return await bridge.deleteCampaignSlot(${JSON.stringify(slotName)});
+            }
+            return { ok: false, error: 'deleteCampaignSlot unavailable' };
           })()`)
         }
         if (typeof body.allocateAttribute === 'string' && body.allocateAttribute.trim()) {
@@ -568,7 +600,8 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           }
         }
         await new Promise(resolve => setTimeout(resolve, 250))
-        sendJson(res, 200, await queryLiveStatus())
+        const live = (await queryLiveStatus()) as Record<string, unknown>
+        sendJson(res, 200, slotResult ? { ...live, slotResult } : live)
         return
       }
 

@@ -620,6 +620,7 @@ export class AuthoritativeGuiBridge {
   private readonly allocatedAttributeBonuses = new Map<string, number>()
   private epilogueCompleted = false
   private epilogueEndingId: string | null = null
+  private readonly campaignSlotMemory = new Map<string, Record<string, unknown>>()
   pendingDialogueScriptPromise: Promise<void> | null = null
   private activeRetailDialogue: {
     readonly dlgPath: string
@@ -769,6 +770,36 @@ export class AuthoritativeGuiBridge {
     if (spLower.includes('79cb6bb1')) {
       return "Arronax's Magickal Shell"
     }
+    if (spLower.includes('08ec7bf7')) {
+      return "Torian Kel's Ancestral Sword"
+    }
+    if (spLower.includes('87ace252')) {
+      return 'Ceremonial Silver Dagger'
+    }
+    if (spLower.includes('b5b59aa0')) {
+      return 'The Dragon Pool'
+    }
+    if (spLower.includes('fd3227ac')) {
+      return 'Void Ring'
+    }
+    if (spLower.includes('63cd9da0')) return 'Virgil'
+    if (spLower.includes('afd80937')) return 'Sogg Mead Mug'
+    if (spLower.includes('fc519f79')) return 'Magnus'
+    if (spLower.includes('ec9330e4')) return 'Raven'
+    if (spLower.includes('5539e886')) return 'Loghaire Thunder Stone'
+    if (spLower.includes('e90e8753')) return 'Arronax'
+    if (spLower.includes('cb2ad2c9')) return 'Jayna Stiles'
+    if (spLower.includes('3e7f79b1')) return 'Dante'
+    if (spLower.includes('e07079e8')) return 'Geoffrey Tarrelond-Ashe'
+    if (spLower.includes('4815e655')) return 'Worthless Mutt'
+    if (spLower.includes('6657c4ad')) return 'Torian Kel'
+    if (spLower.includes('6d349471') || spLower.includes('4b467a53')) return 'Vollinger'
+    if (spLower.includes('32d4bd4e')) return 'Sebastian'
+    if (spLower.includes('98f7dae0')) return 'Franklin Payne'
+    if (spLower.includes('7ecfbfc3')) return "Z'an Al'urin"
+    if (spLower.includes('5ce10335')) return 'Gorgoth'
+    if (spLower.includes('7681b1d3')) return 'Kraka-tur'
+    if (spLower.includes('88ebc896')) return 'The Bane of Kree'
     const base = rec.base
     const fallback = base?.type === 'Container' ? 'Chest' : base?.type === 'Portal' ? 'Door' : (base?.type ?? 'Object')
     const binding = this.lookupEntityDialogueBinding(rec.sourcePath)
@@ -798,6 +829,9 @@ export class AuthoritativeGuiBridge {
       if (idLower.includes('cfd5ed68')) return 'The Vendigroth Device'
       if (idLower.includes('99609a59')) return "The Warven's Crystal"
       if (idLower.includes('3de88d4c')) return "Pelojian's Amulet"
+      if (idLower.includes('08ec7bf7')) return "Torian Kel's Ancestral Sword"
+      if (idLower.includes('87ace252')) return 'Ceremonial Silver Dagger'
+      if (idLower.includes('fd3227ac')) return 'Void Ring'
     }
     const genericNames = new Set(['', 'Item', 'Generic', 'Food', 'Weapon', 'Armor', 'Written', 'Written item', 'Scroll', 'Key', 'Ammo'])
     if (clean && !genericNames.has(clean)) return clean
@@ -1156,6 +1190,26 @@ export class AuthoritativeGuiBridge {
       })
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Verses of the Wanderer' }
     }
+    if (
+      found.prototypeId === 3619
+      || found.prototypeId === 10124
+      || lower.includes("dragon's blood")
+      || lower.includes('dragon blood')
+    ) {
+      const mapId = (this.client as unknown as { map?: { id?: string } }).map?.id ?? ''
+      if (mapId === 'Temple of the Derian Ka') {
+        this.dialogueGlobalFlags.set(2680, 1)
+        const bloodIdx = this.lootedRetailItems.findIndex(i => i.id === found.id)
+        if (bloodIdx >= 0) this.lootedRetailItems.splice(bloodIdx, 1)
+        this.syncStoryDrivenWorldEntities()
+        this.pushLog("Poured the Dragon's Blood over the ancient skeleton — flesh knits upon bone and Torian Kel rises!")
+        await this.openRetailDialogue('dialogue/01661torian_kel.json', 'Torian Kel', 68, 1, '6657C4AD', 6616)
+        return { ok: true, action: 'revive-torian-kel', item: found.label }
+      }
+      this.pushLog("Carry the Dragon's Blood into the Temple of the Derian-Ka to restore the cursed skeleton.")
+      this.scheduleSync(0)
+      return { ok: true, action: 'examine-item', item: found.label }
+    }
     if (lower.includes('note') || lower.includes('letter') || lower.includes('journal') || lower.includes('wilhemina')) {
       const noteText = this.retailGameNotes['1063'] ?? 'My dearest Jared,\n\nI board the I.F.S. Zephyr this morning bound for Tarant. Every newspaper hails this marvel of steam and hydrogen, yet I cannot shake an uneasy chill. Watch for my telegram upon arrival.\n\nForever yours,\nWilhemina'
       this.openWrittenDocument({
@@ -1245,6 +1299,18 @@ export class AuthoritativeGuiBridge {
         || (name.toLowerCase().includes('raven') && sp.includes('EC9330E4'))
         || (name.toLowerCase().includes('loghaire') && sp.includes('5539E886'))
         || (name.toLowerCase().includes('arronax') && sp.includes('E90E8753'))
+        || (name.toLowerCase().includes('jayna') && sp.includes('CB2AD2C9'))
+        || (name.toLowerCase().includes('dante') && sp.includes('3E7F79B1'))
+        || (name.toLowerCase().includes('geoffrey') && sp.includes('E07079E8'))
+        || ((name.toLowerCase().includes('mutt') || name.toLowerCase().includes('dog')) && sp.includes('4815E655'))
+        || (name.toLowerCase().includes('torian') && sp.includes('6657C4AD'))
+        || (name.toLowerCase().includes('vollinger') && (sp.includes('6D349471') || sp.includes('4B467A53')))
+        || (name.toLowerCase().includes('sebastian') && sp.includes('32D4BD4E'))
+        || ((name.toLowerCase().includes('franklin') || name.toLowerCase().includes('payne')) && sp.includes('98F7DAE0'))
+        || ((name.toLowerCase().includes("z'an") || name.toLowerCase().includes('zan')) && sp.includes('7ECFBFC3'))
+        || (name.toLowerCase().includes('bane') && sp.includes('88EBC896'))
+        || (name.toLowerCase().includes('gorgoth') && sp.includes('5CE10335'))
+        || (name.toLowerCase().includes('kraka') && sp.includes('7681B1D3'))
         || disp.toLowerCase() === name.toLowerCase()
       ) {
         const loc = (rec.base as { location?: unknown; flags?: { add?: (f: string) => void } } | undefined)?.location
@@ -1349,6 +1415,7 @@ export class AuthoritativeGuiBridge {
         const anim = (rec.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
         const dead = anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0
         if (dead) continue
+        if ([...this.recruitedFollowerEntities.values()].includes(rec)) continue
         const sp = String(rec.sourcePath ?? rec.id ?? '')
         const disp = this.resolveEntityDisplayName(rec)
         if (sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) {
@@ -1402,19 +1469,48 @@ export class AuthoritativeGuiBridge {
       equippedWeapon && (equippedWeapon.id.includes('6B6F22E4') || /kryggird|falchion/i.test(equippedWeapon.label)),
     )
     const heroDamage = wieldingFalchion ? 28 : equippedWeapon ? 8 : 3
+    const activePartyOrder = (kw: string) =>
+      [...this.recruitedNpcNames].some(n => n.toLowerCase().includes(kw) && this.recruitedFollowerOrders.get(n) !== 'wait')
     const hasVirgil = this.recruitedNpcNames.has('Virgil') && this.recruitedFollowerOrders.get('Virgil') !== 'wait'
-    const hasSogg = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sogg') && this.recruitedFollowerOrders.get(n) !== 'wait')
-    const hasMagnus = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('magnus') && this.recruitedFollowerOrders.get(n) !== 'wait')
-    const hasChukka = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('chukka') && this.recruitedFollowerOrders.get(n) !== 'wait')
-    const hasRaven = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('raven') && this.recruitedFollowerOrders.get(n) !== 'wait')
-    const hasArronax = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('arronax') && this.recruitedFollowerOrders.get(n) !== 'wait')
+    const hasSogg = activePartyOrder('sogg')
+    const hasMagnus = activePartyOrder('magnus')
+    const hasChukka = activePartyOrder('chukka')
+    const hasRaven = activePartyOrder('raven')
+    const hasArronax = activePartyOrder('arronax')
+    const hasJayna = activePartyOrder('jayna')
+    const hasDante = activePartyOrder('dante')
+    const hasGeoffrey = activePartyOrder('geoffrey')
+    const hasDog = activePartyOrder('mutt') || activePartyOrder('dog')
+    const hasTorian = activePartyOrder('torian')
+    const hasVollinger = activePartyOrder('vollinger')
+    const hasSebastian = activePartyOrder('sebastian')
+    const hasFranklin = activePartyOrder('franklin') || activePartyOrder('payne')
+    const hasZan = activePartyOrder("z'an") || activePartyOrder('zan')
+    const hasBane = activePartyOrder('bane')
+    const hasGorgoth = activePartyOrder('gorgoth')
+    const hasKraka = activePartyOrder('kraka')
     const virgilDmg = hasVirgil ? 6 : 0
     const soggDmg = hasSogg ? 10 : 0
     const magnusDmg = hasMagnus ? 9 : 0
     const chukkaDmg = hasChukka ? 11 : 0
     const ravenDmg = hasRaven ? 9 : 0
     const arronaxDmg = hasArronax ? 18 : 0
-    const followerDamage = virgilDmg + soggDmg + magnusDmg + chukkaDmg + ravenDmg + arronaxDmg
+    const extraCompanions: readonly [boolean, string, number][] = [
+      [hasJayna, 'Jayna Stiles', 7],
+      [hasDante, 'Dante', 9],
+      [hasGeoffrey, 'Geoffrey Tarrelond-Ashe', 11],
+      [hasDog, 'Worthless Mutt', 14],
+      [hasTorian, 'Torian Kel', 13],
+      [hasVollinger, 'Vollinger', 10],
+      [hasSebastian, 'Sebastian', 12],
+      [hasFranklin, 'Franklin Payne', 12],
+      [hasZan, "Z'an Al'urin", 11],
+      [hasBane, 'The Bane of Kree', 17],
+      [hasGorgoth, 'Gorgoth', 19],
+      [hasKraka, 'Kraka-tur', 20],
+    ]
+    const extraDmg = extraCompanions.reduce((sum, [active, , dmg]) => sum + (active ? dmg : 0), 0)
+    const followerDamage = virgilDmg + soggDmg + magnusDmg + chukkaDmg + ravenDmg + arronaxDmg + extraDmg
     const totalDmg = heroDamage + followerDamage
     stats.hp = Math.max(0, stats.hp - totalDmg)
 
@@ -1437,6 +1533,9 @@ export class AuthoritativeGuiBridge {
     if (arronaxDmg > 0) {
       this.pushLog(`Arronax unleashes arcane wrath upon ${displayName} for ${arronaxDmg} dmg!`)
     }
+    for (const [active, compLabel, dmg] of extraCompanions) {
+      if (active) this.pushLog(`${compLabel} strikes ${displayName} for ${dmg} dmg!`)
+    }
 
     let killed = false
     let xpAwarded = 0
@@ -1454,9 +1553,17 @@ export class AuthoritativeGuiBridge {
         iso.alpha = 0.72
         iso.angle = -78
       }
+      const curMapId = (clientAny.map as { id?: string } | undefined)?.id ?? ''
+      const entProto = (base as { prototype?: number }).prototype ?? 0
+      const isVoidBeast = curMapId === 'Void' && ((entProto >= 28456 && entProto <= 28459) || /lizard|beast|stalker/i.test(displayName))
       if (!this.retailLootInventories.has(sourceId)) {
         const builtLoot = this.buildRetailEntityLoot(found, sourceId)
-        if (builtLoot.length === 0) {
+        if (isVoidBeast && !builtLoot.some(i => i.prototypeId === 5620 || i.prototypeId === 15198)) {
+          this.retailLootInventories.set(sourceId, [
+            ...builtLoot,
+            { id: `${sourceId}#carcass-5620`, label: 'Animal Carcass', quantity: 1, type: 'Generic', prototypeId: 5620 },
+          ])
+        } else if (builtLoot.length === 0) {
           this.retailLootInventories.set(sourceId, isAnimal ? [
             { id: `${sourceId}#pelt`, label: `${displayName} Pelt`, quantity: 1, type: 'Generic', prototypeId: 15100 },
           ] : [
@@ -1468,6 +1575,7 @@ export class AuthoritativeGuiBridge {
       if (sourceId.includes('9B69841C') || /warven/i.test(displayName)) {
         this.dialogueGlobalFlags.set(2091, 1)
         this.dialogueGlobalFlags.set(2068, 1)
+        this.dialogueGlobalFlags.set(2060, 1)
         this.retailQuestStates.set(1057, 4)
         this.syncStoryDrivenWorldEntities()
         this.pushLog("With the Warven slain, Arronax's magickal prison shell shatters!")
@@ -1553,6 +1661,13 @@ export class AuthoritativeGuiBridge {
       else if (qLower.includes('ashlag')) targetArea = { id: 51, name: 'Village of the Ashlag Tribe', description: 'The home of a primitive tribe.', tile: [108786, 47628] }
       else if (qLower.includes('bogaroth')) targetArea = { id: 52, name: 'The Lair of the Bogaroth', description: 'The reputed lair of the Bogaroth.', tile: [112926, 41056] }
       else if (qLower.includes('land bridge')) targetArea = { id: 54, name: 'Land Bridge', description: 'Beginning of the trail leading to the god of Thanatos.', tile: [120624, 46112] }
+      else if (qLower.includes('dragon pool')) targetArea = { id: 55, name: 'Dungeon of the Dragon Pool', description: 'Ancient mountain cavern rumoured to hold a pool of Dragon\'s Blood.', tile: [50488, 63608] }
+      else if (qLower.includes('ancient temple') || qLower.includes('derian')) targetArea = { id: 56, name: 'Ancient Temple', description: 'Ruined temple of the Derian-Ka.', tile: [58743, 49718] }
+      else if (qLower.includes('vollinger')) targetArea = { id: 47, name: "Vollinger's Meeting Place", description: 'Secluded cabin rendezvous.', tile: [62751, 78754] }
+      else if (qLower.includes('thieves cave')) targetArea = { id: 62, name: 'Thieves Cave', description: 'Hidden bandit cavern.', tile: [98206, 99225] }
+      else if (qLower.includes('gorgoth pass')) targetArea = { id: 18, name: 'Gorgoth Pass', description: 'A long forgotten pass joining the kingdoms of Dernholm and Caladon.', tile: [92287, 96014] }
+      else if (qLower.includes('kree')) targetArea = { id: 43, name: 'Kree', description: 'Ruined barbarian city.', tile: [76973, 40699] }
+      else if (qLower.includes('vooriden')) targetArea = { id: 26, name: 'Vooriden', description: 'Shrine village of Halcyon.', tile: [76127, 55779] }
       else return { ok: false, error: `Unknown overland destination "${q}"` }
     }
 
@@ -2178,6 +2293,151 @@ export class AuthoritativeGuiBridge {
     if (sp.includes('32ca989c68b1') || (mapId === 'VOID-Kerghans Castle' && tx === 667 && ty === 105)) {
       return { objectName: 'Castle Halls Teleporter', targetMapId: 'VOID-Kerghans Castle', tileX: 109, tileY: 426, label: "Kerghan's Castle — Upper Sanctum Halls" }
     }
+    // Void Floating Exile Islands (Gorgoth, Kraka-tur, Bane of Kree, and outer ring)
+    if (sp.includes('fc50a52750aa') || (mapId === 'Void' && tx === 1039 && ty === 1039)) {
+      return { objectName: "Void Teleporter (Gorgoth's Island)", targetMapId: 'Void', tileX: 843, tileY: 942, label: "The Void — Gorgoth's Island" }
+    }
+    if (sp.includes('4a5619a642de') || sp.includes('7a55f814ab14') || (mapId === 'Void' && ((tx === 843 && ty === 942) || (tx === 876 && ty === 940)))) {
+      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    }
+    if (sp.includes('70569ebd203a') || (mapId === 'Void' && tx === 1056 && ty === 1060)) {
+      return { objectName: "Void Teleporter (Kraka-tur's Island)", targetMapId: 'Void', tileX: 1060, tileY: 1173, label: "The Void — Kraka-tur's Island" }
+    }
+    if (sp.includes('4efb181dcd30') || sp.includes('8ad5f3e0808e') || (mapId === 'Void' && ((tx === 1060 && ty === 1173) || (tx === 1048 && ty === 1176)))) {
+      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    }
+    if (sp.includes('79041b21ae1c') || (mapId === 'Void' && tx === 1047 && ty === 1061)) {
+      return { objectName: 'Void Teleporter (Bane of Kree)', targetMapId: 'Void', tileX: 865, tileY: 1167, label: 'The Void — Island of the Bane of Kree' }
+    }
+    if (sp.includes('93add493689a') || sp.includes('40303339c138') || (mapId === 'Void' && ((tx === 865 && ty === 1167) || (tx === 853 && ty === 1167)))) {
+      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    }
+    if (sp.includes('c9b3e995eb74') || (mapId === 'Void' && tx === 1055 && ty === 1038)) {
+      return { objectName: 'Void Teleporter (North Ridge)', targetMapId: 'Void', tileX: 1100, tileY: 947, label: 'The Void — North Ridge Island' }
+    }
+    if (sp.includes('409ca0796e9e') || sp.includes('2a39c19e4b84') || (mapId === 'Void' && tx === 1100 && (ty === 947 || ty === 938))) {
+      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    }
+    if (sp.includes('4e8210564e86') || (mapId === 'Void' && tx === 1062 && ty === 1046)) {
+      return { objectName: 'Void Teleporter (Beast Hunting Grounds)', targetMapId: 'Void', tileX: 1166, tileY: 1068, label: 'The Void — Beast Hunting Grounds' }
+    }
+    if (sp.includes('83ddd1482778') || (mapId === 'Void' && tx === 1166 && ty === 1068)) {
+      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    }
+    if (sp.includes('6776aef253a6') || (mapId === 'Void' && tx === 1062 && ty === 1055)) {
+      return { objectName: 'Void Teleporter (Eastern Ruins)', targetMapId: 'Void', tileX: 1178, tileY: 1159, label: 'The Void — Eastern Ruins Island' }
+    }
+    if (sp.includes('4f47fb707c8d') || sp.includes('67e839997853') || (mapId === 'Void' && ((tx === 1178 && ty === 1159) || (tx === 1165 && ty === 1181)))) {
+      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    }
+    // Dernholm Castle (5070) & Dernholm Pits (5068)
+    if (
+      sp.includes('03fc5a269941')
+      || sp.includes('685c7d9d4980')
+      || sp.includes('6bb874b64d1d')
+      || sp.includes('abe4b5abef9c')
+      || (mapId === 'Arcanum1-024-fixed' && tx >= 105618 && tx <= 105621 && ty === 79071 && rec.base?.type === 'Scenery')
+    ) {
+      return { objectName: 'Dernholm Castle Entrance', targetMapId: 'Dernholm-Castle', tileX: 225, tileY: 246, label: 'Dernholm Castle — Royal Hall of King Praetor' }
+    }
+    if (sp.includes('cb579df3a120') || (mapId === 'Dernholm-Castle' && tx === 226 && ty === 250)) {
+      return { objectName: 'Dernholm Castle Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 105620, tileY: 79072, label: 'Dernholm — Castle Courtyard' }
+    }
+    if (sp.includes('2361a2562721') || (mapId === 'Arcanum1-024-fixed' && tx === 105609 && ty === 79027)) {
+      return { objectName: 'The Pits of Dernholm', targetMapId: 'Dernholm Pits', tileX: 360, tileY: 414, label: 'The Pits of Dernholm — Prison Cavern' }
+    }
+    if (sp.includes('672a8386d97d') || sp.includes('ff9639ba1b66') || (mapId === 'Arcanum1-024-fixed' && tx === 105433 && (ty === 79133 || ty === 79134))) {
+      return { objectName: 'Dernholm Cliff Tunnel', targetMapId: 'Dernholm Pits', tileX: 279, tileY: 435, label: 'The Pits of Dernholm — Escape Tunnel' }
+    }
+    if (sp.includes('435146b3e5a1') || sp.includes('506f0d55a9fa') || (mapId === 'Dernholm Pits' && tx === 358 && ty === 414)) {
+      return { objectName: 'Pit Rope Ladder', targetMapId: 'Arcanum1-024-fixed', tileX: 105611, tileY: 79029, label: 'Dernholm — Pit Rim' }
+    }
+    if (sp.includes('a0ecdd8819cb') || sp.includes('c6450e03d0c3') || (mapId === 'Dernholm Pits' && tx === 279 && ty === 433)) {
+      return { objectName: 'Pit Escape Passage', targetMapId: 'Arcanum1-024-fixed', tileX: 105437, tileY: 79134, label: 'Dernholm — Western Cliffs' }
+    }
+    // Castle Caladon (5024)
+    if (
+      sp.includes('3e9554c7-6bb1')
+      || sp.includes('6a9d8ef5-6899')
+      || sp.includes('e3d916f1-a8f4')
+      || sp.includes('f4b0454e-004a')
+      || (mapId === 'Arcanum1-024-fixed' && tx >= 116893 && tx <= 116896 && ty === 102612 && rec.base?.type === 'Scenery')
+    ) {
+      return { objectName: 'Castle Caladon Entrance', targetMapId: 'Caladon-Castle Main Floor', tileX: 93, tileY: 502, label: 'Castle Caladon — Royal Palace Hall' }
+    }
+    if (
+      sp.includes('106d3628a197')
+      || sp.includes('36d7e1ea5e53')
+      || sp.includes('5992953ca46b')
+      || sp.includes('6cf92c522997')
+      || sp.includes('d64786eab8eb')
+      || (mapId === 'Caladon-Castle Main Floor' && tx >= 93 && tx <= 96 && (ty === 506 || ty === 507))
+    ) {
+      return { objectName: 'Castle Caladon Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 116894, tileY: 102613, label: 'Caladon — Royal Palace Steps' }
+    }
+    // Ashbury Haunted Castle (5039)
+    if (
+      sp.includes('04e7c7d35660')
+      || sp.includes('31b5b1ecd93a')
+      || sp.includes('88889bce3215')
+      || sp.includes('bb263ea84853')
+      || (mapId === 'Arcanum1-024-fixed' && tx >= 62366 && tx <= 62369 && ty === 32231 && rec.base?.type === 'Scenery')
+    ) {
+      return { objectName: 'Haunted Castle Entrance', targetMapId: 'Ashbury Haunted Castle', tileX: 92, tileY: 376, label: 'Ashbury Haunted Castle — Entrance Hall' }
+    }
+    if (
+      sp.includes('3674793623d7')
+      || sp.includes('3846fb9be4a2')
+      || sp.includes('82276f1b1e28')
+      || sp.includes('dbfea28d932f')
+      || (mapId === 'Ashbury Haunted Castle' && tx >= 92 && tx <= 95 && ty === 382)
+    ) {
+      return { objectName: 'Haunted Castle Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 62368, tileY: 32233, label: 'Ashbury — Castle Courtyard' }
+    }
+    if (mapId === 'Ashbury Haunted Castle' && tx >= 66 && tx <= 70 && ty >= 373 && ty <= 378 && rec.base?.type === 'Scenery') {
+      return { objectName: 'Castle Stairs Up', targetMapId: 'Ashbury Haunted Castle', tileX: 68, tileY: 120, label: 'Ashbury Haunted Castle — Upper Gallery' }
+    }
+    if (mapId === 'Ashbury Haunted Castle' && tx >= 66 && tx <= 70 && ty >= 118 && ty <= 123 && rec.base?.type === 'Scenery') {
+      return { objectName: 'Castle Stairs Down', targetMapId: 'Ashbury Haunted Castle', tileX: 68, tileY: 376, label: 'Ashbury Haunted Castle — Entrance Hall' }
+    }
+    if (mapId === 'Ashbury Haunted Castle' && tx >= 114 && tx <= 118 && ty >= 321 && ty <= 327 && rec.base?.type === 'Scenery') {
+      return { objectName: 'Castle Crypt Stairs Down', targetMapId: 'Ashbury Haunted Castle', tileX: 121, tileY: 196, label: "Ashbury Haunted Castle — Lorderdam's Crypt" }
+    }
+    if (mapId === 'Ashbury Haunted Castle' && tx >= 119 && tx <= 124 && ty >= 193 && ty <= 199 && rec.base?.type === 'Scenery') {
+      return { objectName: 'Castle Crypt Stairs Up', targetMapId: 'Ashbury Haunted Castle', tileX: 116, tileY: 324, label: 'Ashbury Haunted Castle — East Wing' }
+    }
+    // Ancient Temple / Temple of the Derian Ka (5065) & Dungeon of the Dragon Pool (5066)
+    if (sp.includes('62fa33662a94') || (mapId === 'Arcanum1-024-fixed' && Math.abs(tx - 58734) <= 3 && Math.abs(ty - 49713) <= 3 && rec.base?.type === 'Scenery')) {
+      return { objectName: 'Ancient Temple Entrance', targetMapId: 'Temple of the Derian Ka', tileX: 340, tileY: 323, label: 'Ancient Temple — Hall of the Derian-Ka' }
+    }
+    if (sp.includes('68982e5eda0a') || sp.includes('d5c538efc82e') || (mapId === 'Temple of the Derian Ka' && ((tx === 342 && ty === 322) || (tx === 338 && ty === 325)))) {
+      return { objectName: 'Ancient Temple Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 58716, tileY: 49689, label: 'Ancient Temple — Ruined Courtyard' }
+    }
+    if (sp.includes('546aa826126f') || sp.includes('e20cba6ce581') || (mapId === 'Arcanum1-024-fixed' && tx === 50449 && (ty === 63570 || ty === 63571))) {
+      return { objectName: 'Dragon Pool Cavern Entrance', targetMapId: 'Dungeon of the Dragon Pool', tileX: 327, tileY: 416, label: 'Dungeon of the Dragon Pool — Upper Cavern' }
+    }
+    if (sp.includes('2ac9e9afcd2e') || (mapId === 'Dungeon of the Dragon Pool' && tx === 326 && ty === 416)) {
+      return { objectName: 'Cavern Surface Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 50452, tileY: 63571, label: 'Grey Mountains — Dragon Pool Cavern Mouth' }
+    }
+    if (sp.includes('91b4231f8160') || (mapId === 'Dungeon of the Dragon Pool' && tx === 347 && ty === 334)) {
+      return { objectName: 'Dragon Pool Descent', targetMapId: 'Dungeon of the Dragon Pool', tileX: 331, tileY: 267, label: 'Dungeon of the Dragon Pool — Sanctum of the Pool' }
+    }
+    if (sp.includes('4cec1998412c') || (mapId === 'Dungeon of the Dragon Pool' && tx === 331 && ty === 266)) {
+      return { objectName: 'Dragon Pool Ascent', targetMapId: 'Dungeon of the Dragon Pool', tileX: 347, tileY: 335, label: 'Dungeon of the Dragon Pool — Upper Cavern' }
+    }
+    // Vollinger's Basement (5073) & Bessie Toone's Mine (5001)
+    if (sp.includes('89f7b20967b2') || (mapId === 'Arcanum1-024-fixed' && tx === 62743 && ty === 78741)) {
+      return { objectName: "Vollinger's Trap Door", targetMapId: 'Vollingers Basement', tileX: 155, tileY: 163, label: "Vollinger's Basement" }
+    }
+    if (sp.includes('2c9a9500664f') || sp.includes('eca96aec00ed') || (mapId === 'Vollingers Basement' && tx >= 154 && tx <= 155 && ty >= 158 && ty <= 160)) {
+      return { objectName: 'Basement Ladder', targetMapId: 'Arcanum1-024-fixed', tileX: 62744, tileY: 78738, label: "Vollinger's Meeting Place" }
+    }
+    if (mapId === 'Arcanum1-024-fixed' && Math.abs(tx - 84096) <= 3 && Math.abs(ty - 90318) <= 3 && rec.base?.type === 'Scenery') {
+      return { objectName: "Bessie Toone's Mine Entrance", targetMapId: 'BessieToonesMine-fixed', tileX: 124, tileY: 95, label: "Bessie Toone's Mine" }
+    }
+    if (mapId === 'BessieToonesMine-fixed' && Math.abs(tx - 124) <= 4 && Math.abs(ty - 95) <= 4 && rec.base?.type === 'Scenery') {
+      return { objectName: 'Mine Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 84096, tileY: 90318, label: 'Shrouded Hills — Mine Entrance' }
+    }
     return null
   }
 
@@ -2236,10 +2496,45 @@ export class AuthoritativeGuiBridge {
       ) {
         return true
       }
+      if (
+        (mapId === 'Temple of the Derian Ka' || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian')))
+        && ((this.dialogueGlobalFlags.get(2680) ?? 0) === 1 || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian')))
+        && sp.includes('6657C4AD')
+      ) {
+        return true
+      }
+      if (
+        (mapId === 'Arcanum1-024-fixed' || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sebastian')))
+        && (this.knownRumorIds.has(2139) || this.retailStoryState >= 5 || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sebastian')))
+        && sp.includes('32D4BD4E')
+      ) {
+        return true
+      }
+      if (
+        (mapId === 'Arcanum1-024-fixed' || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('franklin')))
+        && (this.retailStoryState >= 16 || this.discoveredAreaIds.has(3) || (this.retailQuestStates.get(1053) ?? 0) >= 1 || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('franklin')))
+        && sp.includes('98F7DAE0')
+      ) {
+        return true
+      }
       return false
     }
     const shouldHide = (sp: string): boolean => {
       const spLow = sp.toLowerCase()
+      if (
+        mapId === 'Temple of the Derian Ka'
+        && ((this.dialogueGlobalFlags.get(2680) ?? 0) === 1 || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian')))
+        && spLow.includes('400eb7ca')
+      ) {
+        return true
+      }
+      if (
+        mapId === 'Arcanum1-024-fixed'
+        && ((this.dialogueGlobalFlags.get(2368) ?? 0) === 1 || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('mutt') || n.toLowerCase().includes('dog')))
+        && spLow.includes('3c502fbe')
+      ) {
+        return true
+      }
       if (
         mapId === "VOID - Arronax's Interior"
         && ((this.dialogueGlobalFlags.get(2091) ?? 0) === 1 || (this.dialogueGlobalFlags.get(2068) ?? 0) === 1 || this.recruitedNpcNames.has('Arronax'))
@@ -2359,6 +2654,13 @@ export class AuthoritativeGuiBridge {
         targetMapId === 'Qintarra' ||
         targetMapId === "T'sen-Ang" ||
         targetMapId === 'Caladon-Panarrii Temple' ||
+        targetMapId === 'Caladon-Castle Main Floor' ||
+        targetMapId === 'Dernholm-Castle' ||
+        targetMapId === 'Dernholm Pits' ||
+        targetMapId === 'Ashbury Haunted Castle' ||
+        targetMapId === 'Temple of the Derian Ka' ||
+        targetMapId === 'Dungeon of the Dragon Pool' ||
+        targetMapId === 'Vollingers Basement' ||
         targetMapId === 'Tulla Interior' ||
         targetMapId === 'Vendigroth Underground' ||
         targetMapId === 'Void' ||
@@ -2460,7 +2762,7 @@ export class AuthoritativeGuiBridge {
         const base = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
         const subTrans = this.lookupSubMapTransition(rec)
         const sp = String(rec.sourcePath ?? rec.id ?? '')
-        const isInteractiveScenery = sp.toLowerCase().includes('99e92c8cb0e9') || sp.toLowerCase().includes('fa006f32')
+        const isInteractiveScenery = sp.toLowerCase().includes('99e92c8cb0e9') || sp.toLowerCase().includes('fa006f32') || sp.toLowerCase().includes('b5b59aa0')
         if (!base || (base.type === 'Scenery' && !subTrans && !isInteractiveScenery) || base.type === 'Wall' || base.type === 'Tile') continue
         if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
         const disp = subTrans?.objectName ?? this.resolveEntityDisplayName(rec)
@@ -2666,6 +2968,23 @@ export class AuthoritativeGuiBridge {
         ],
       })
       return { ok: true, action: 'inspect-mural', targetId: sourceId, name: 'Mural of Enlightenment' }
+    }
+
+    if (sourceId.toLowerCase().includes('b5b59aa0')) {
+      if (!this.hasDialogueItem(3619)) {
+        this.lootedRetailItems.push({
+          id: 'dlg-item-3619',
+          label: "Dragon's Blood",
+          quantity: 1,
+          type: 'Food',
+          prototypeId: 3619,
+        })
+        this.pushLog("Filled a crystal flask from the simmering Dragon Pool — acquired Dragon's Blood!")
+      } else {
+        this.pushLog("You already carry a flask of Dragon's Blood from the pool.")
+      }
+      this.scheduleSync(0)
+      return { ok: true, action: 'collect-dragons-blood', targetId: sourceId, name: 'The Dragon Pool', items: ["Dragon's Blood"] }
     }
 
     const isPelojianSpirit = sourceId.includes('F5B47B99') || sourceId.includes('8630A5FE')
@@ -3164,6 +3483,12 @@ export class AuthoritativeGuiBridge {
       if (protoOrNameId === 4402 && l.includes('bridge') && l.includes('key')) return true
       if (protoOrNameId === 4403 && l.includes('key')) return true
       if (protoOrNameId === 4419 && l.includes('key')) return true
+      if (protoOrNameId === 2002 && (it.id.toUpperCase().includes('87ACE252') || (l.includes('ceremonial') && l.includes('dagger')) || l.includes('silver dagger'))) return true
+      if ((protoOrNameId === 2008 || protoOrNameId === 2031) && (it.id.toUpperCase().includes('08EC7BF7') || l.includes('ancestral sword') || (l.includes('torian') && l.includes('sword')))) return true
+      if (protoOrNameId === 2857 && (it.prototypeId === 8278 || it.id.toLowerCase().includes('fd3227ac') || l.includes('void ring'))) return true
+      if (protoOrNameId === 3619 && (it.prototypeId === 10124 || l.includes("dragon's blood") || l.includes('dragons blood'))) return true
+      if (protoOrNameId === 5601 && l.includes('black root') && l.includes('tax')) return true
+      if (protoOrNameId === 5620 && (it.prototypeId === 15198 || l.includes('animal carcass') || it.id.includes('carcass-5620'))) return true
     }
     return false
   }
@@ -3327,24 +3652,32 @@ export class AuthoritativeGuiBridge {
         const absId = Math.abs(rawNum)
         if (rawNum < 0) {
           const fallbackLabels: Record<number, string> = {
+            2002: 'Ceremonial Silver Dagger',
             2004: 'Harrow',
+            2008: "Torian Kel's Ancestral Sword",
+            2031: "Torian Kel's Ancestral Sword",
             2806: 'Wheel Clan Spectacles',
+            3619: "Dragon's Blood",
             4419: "Ogdin's Key",
             5203: "M'in Gorad's Letter",
             5207: "Gunther's Archaeon Note",
+            5601: 'Black Root Taxes',
+            5620: 'Animal Carcass',
             5681: 'Ship Deed',
           }
-          const itemLabel = this.resolveRetailDescription(absId, absId + 20, fallbackLabels[absId] ?? `Quest Item #${absId}`)
+          const itemLabel = fallbackLabels[absId] ?? this.resolveRetailDescription(absId, absId + 20, `Quest Item #${absId}`)
           const syntheticId = `dlg-item-${absId}`
           const itemType = absId === 4402 || absId === 4403 || absId === 4417 || absId === 4419
             ? 'Key'
             : absId === 2806
               ? 'Armor'
-              : absId === 2004
+              : absId === 2002 || absId === 2004 || absId === 2008 || absId === 2031
                 ? 'Weapon'
                 : absId === 5203
                   ? 'Written'
-                  : 'Generic'
+                  : absId === 3619
+                    ? 'Food'
+                    : 'Generic'
           if (!this.lootedRetailItems.some(i => i.id === syntheticId)) {
             this.lootedRetailItems.push({
               id: syntheticId,
@@ -3369,6 +3702,11 @@ export class AuthoritativeGuiBridge {
           const idx = this.lootedRetailItems.findIndex(i => {
             if (i.prototypeId === absId || i.prototypeId === absId + 20) return true
             const l = i.label.toLowerCase()
+            if (absId === 2002 && (i.id.toUpperCase().includes('87ACE252') || (l.includes('ceremonial') && l.includes('dagger')) || l.includes('silver dagger'))) return true
+            if ((absId === 2008 || absId === 2031) && (i.id.toUpperCase().includes('08EC7BF7') || l.includes('ancestral sword'))) return true
+            if (absId === 3619 && (i.prototypeId === 10124 || l.includes("dragon's blood"))) return true
+            if (absId === 5601 && l.includes('black root') && l.includes('tax')) return true
+            if (absId === 5620 && (i.prototypeId === 15198 || l.includes('animal carcass') || i.id.includes('carcass-5620'))) return true
             if (absId === 5607 && l.includes('camera')) return true
             if (absId === 5606 && l.includes('boot') && l.includes('bessie')) return true
             if (absId === 5615 && (i.id.includes('9973A72F') || l.includes('skull'))) return true
@@ -3379,7 +3717,7 @@ export class AuthoritativeGuiBridge {
         }
         continue
       }
-      const jo = /^jo\b/i.exec(token)
+      const jo = /^jo(?:\b|\d)/i.exec(token)
       if (jo) {
         const joinName = dlg.dlgPath.includes('01324virgil')
           ? 'Virgil'
@@ -3393,13 +3731,47 @@ export class AuthoritativeGuiBridge {
                   ? 'Loghaire Thunder Stone'
                   : dlg.dlgPath.includes('01116arronax')
                     ? 'Arronax'
-                    : dlg.npcName
+                    : dlg.dlgPath.includes('02886jayna')
+                      ? 'Jayna Stiles'
+                      : dlg.dlgPath.includes('01013dante')
+                        ? 'Dante'
+                        : dlg.dlgPath.includes('01677franklin')
+                          ? 'Franklin Payne'
+                          : dlg.dlgPath.includes('01358geoffrey')
+                            ? 'Geoffrey Tarrelond-Ashe'
+                            : dlg.dlgPath.includes('02911dog')
+                              ? 'Worthless Mutt'
+                              : dlg.dlgPath.includes('01661torian_kel')
+                                ? 'Torian Kel'
+                                : dlg.dlgPath.includes('01650vollinger')
+                                  ? 'Vollinger'
+                                  : dlg.dlgPath.includes('02834sebastian')
+                                    ? 'Sebastian'
+                                    : dlg.dlgPath.includes('01649zan')
+                                      ? "Z'an Al'urin"
+                                      : dlg.dlgPath.includes('01113gorgoth')
+                                        ? 'Gorgoth'
+                                        : dlg.dlgPath.includes('01114kraka')
+                                          ? 'Kraka-tur'
+                                          : dlg.dlgPath.includes('01115bane')
+                                            ? 'The Bane of Kree'
+                                            : dlg.npcName
         if (!this.recruitedNpcNames.has(joinName)) {
           this.recruitedNpcNames.add(joinName)
           this.recruitedFollowerOrders.set(joinName, 'follow')
           this.bindRecruitedFollowerEntity(joinName)
           this.syncFollowerPositions()
           this.pushLog(`${joinName} has joined your party!`)
+        }
+        continue
+      }
+      if (/^lv\b/i.test(token)) {
+        for (const n of [...this.recruitedNpcNames]) {
+          if (dlg.npcName.toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(dlg.npcName.toLowerCase())) {
+            this.recruitedNpcNames.delete(n)
+            this.recruitedFollowerOrders.delete(n)
+            this.pushLog(`${n} has left your party.`)
+          }
         }
         continue
       }
@@ -3701,6 +4073,7 @@ export class AuthoritativeGuiBridge {
       this.activeRetailDialogue = null
       this.dialogueGlobalFlags.set(2091, 1)
       this.dialogueGlobalFlags.set(2068, 1)
+      this.dialogueGlobalFlags.set(2060, 1)
       this.retailQuestStates.set(1057, 4)
       const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world?.entityManager?.entities
       if (entities) {
@@ -3858,6 +4231,112 @@ export class AuthoritativeGuiBridge {
         this.scheduleSync(0)
         return
       }
+    }
+    if (scriptId === 1000 && this.activeRetailDialogue) {
+      if (entryLine === 58) {
+        this.activeRetailDialogue.nodeId = 63
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 60 || entryLine === 75) {
+        this.applyRetailDialogueEffects('in5601')
+        this.activeRetailDialogue.nodeId = 100
+        const r100 = this.activeRetailDialogue.records.find(r => r.id === 100)
+        this.activeRetailDialogue.appliedNodes.add(100)
+        this.applyRetailDialogueEffects(r100?.effects)
+        this.scheduleSync(0)
+        return
+      }
+    }
+    if (scriptId === 1825 && entryLine === 22) {
+      this.activeRetailDialogue = null
+      this.dialogueGlobalFlags.set(2368, 1)
+      this.syncStoryDrivenWorldEntities()
+      this.pushLog('Stopped the cruel gnome in Ashbury — the stray dog trots over gratefully!')
+      await this.openRetailDialogue('dialogue/02911dog.json', 'Worthless Mutt', 75, 5, '4815E655', 6636)
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 1113 && this.activeRetailDialogue) {
+      if (entryLine === 8) {
+        this.activeRetailDialogue = null
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 22) {
+        this.applyRetailDialogueEffects('in5620')
+        this.dialogueGlobalFlags.set(2065, 1)
+        if (!this.recruitedNpcNames.has('Gorgoth')) {
+          this.recruitedNpcNames.add('Gorgoth')
+          this.recruitedFollowerOrders.set('Gorgoth', 'follow')
+          this.bindRecruitedFollowerEntity('Gorgoth')
+          this.syncFollowerPositions()
+          this.pushLog('Gorgoth the Devourer has joined your party in the Void!')
+        }
+        const nextNode = this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 89) ? 89 : 101
+        this.activeRetailDialogue.nodeId = nextNode
+        this.scheduleSync(0)
+        return
+      }
+    }
+    if (scriptId === 1115 && this.activeRetailDialogue && entryLine === 10) {
+      const hasTorian = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian'))
+      const nextNode = hasTorian && this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 131)
+        ? 131
+        : (this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 125) ? 125 : 50)
+      this.activeRetailDialogue.nodeId = nextNode
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 1650 && this.activeRetailDialogue && entryLine === 11) {
+      const hasVirgil = this.recruitedNpcNames.has('Virgil')
+      const nextNode = hasVirgil && this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 121)
+        ? 121
+        : (this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 103) ? 103 : 143)
+      this.activeRetailDialogue.nodeId = nextNode
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 2834 && this.activeRetailDialogue && entryLine === 11) {
+      this.activeRetailDialogue.nodeId = this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 127) ? 127 : 36
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 1649 && this.activeRetailDialogue && (entryLine === 16 || entryLine === 22 || entryLine === 28)) {
+      if (!this.recruitedNpcNames.has("Z'an Al'urin")) {
+        this.recruitedNpcNames.add("Z'an Al'urin")
+        this.recruitedFollowerOrders.set("Z'an Al'urin", 'follow')
+        this.bindRecruitedFollowerEntity("Z'an Al'urin")
+        this.syncFollowerPositions()
+        this.pushLog("Z'an Al'urin has joined your party!")
+      }
+      this.activeRetailDialogue.nodeId = this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 198) ? 198 : 202
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 1661 && this.activeRetailDialogue && (entryLine === 13 || entryLine === 25)) {
+      if (!this.recruitedNpcNames.has('Torian Kel')) {
+        this.recruitedNpcNames.add('Torian Kel')
+        this.recruitedFollowerOrders.set('Torian Kel', 'follow')
+        this.bindRecruitedFollowerEntity('Torian Kel')
+        this.syncFollowerPositions()
+        this.pushLog('Torian Kel, Champion of the Derian-Ka, has joined your party!')
+      }
+      this.activeRetailDialogue.nodeId = this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 186) ? 186 : 264
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 1358 && this.activeRetailDialogue && (entryLine === 18 || entryLine === 36)) {
+      if (!this.recruitedNpcNames.has('Geoffrey Tarrelond-Ashe')) {
+        this.recruitedNpcNames.add('Geoffrey Tarrelond-Ashe')
+        this.recruitedFollowerOrders.set('Geoffrey Tarrelond-Ashe', 'follow')
+        this.bindRecruitedFollowerEntity('Geoffrey Tarrelond-Ashe')
+        this.syncFollowerPositions()
+        this.pushLog('Geoffrey Tarrelond-Ashe has joined your party!')
+      }
+      this.activeRetailDialogue.nodeId = this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 81) ? 81 : 85
+      this.scheduleSync(0)
+      return
     }
     if (!this.retailScriptIndex) {
       this.retailScriptIndex = new Map()
@@ -4072,6 +4551,63 @@ export class AuthoritativeGuiBridge {
               ? 495
               : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01000praetor')) {
+          const targetId = metBefore ? 93 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01009mayor_blackroot')) {
+          const targetId = metBefore && (this.retailQuestStates.get(1005) ?? 0) === 0 && (this.retailQuestStates.get(1000) ?? 0) === 2 ? 30 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01653torian_kel_skeleton')) {
+          const targetId = this.hasDialogueItem(3619) ? 24 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01661torian_kel')) {
+          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian'))
+          const targetId = inParty ? 264 : metBefore ? 21 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('02911dog')) {
+          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('mutt') || n.toLowerCase().includes('dog'))
+          const targetId = inParty ? 20 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('02886jayna')) {
+          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('jayna'))
+          const targetId = inParty ? 210 : metBefore ? 289 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01013dante')) {
+          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('dante'))
+          const targetId = inParty ? 220 : metBefore ? 255 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01358geoffrey')) {
+          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('geoffrey'))
+          const targetId = inParty ? 85 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01650vollinger')) {
+          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('vollinger'))
+          const targetId = inParty ? 260 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('02834sebastian')) {
+          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sebastian'))
+          const targetId = inParty ? 36 : metBefore ? 371 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01677franklin')) {
+          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('franklin') || n.toLowerCase().includes('payne'))
+          const targetId = inParty ? 409 : metBefore ? 404 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01649zan')) {
+          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('zan') || n.toLowerCase().includes("z'an"))
+          const targetId = inParty ? 202 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01113gorgoth')) {
+          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('gorgoth'))
+          const targetId = inParty ? 101 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01114kraka')) {
+          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('kraka'))
+          const targetId = inParty ? 260 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01115bane')) {
+          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('bane'))
+          const targetId = inParty ? 320 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         }
         this.activeRetailDialogue = {
           dlgPath,
@@ -4240,7 +4776,19 @@ export class AuthoritativeGuiBridge {
                                 ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('gorgoth'))
                                 : absCode === 6551
                                   ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('kraka'))
-                                  : false
+                                  : absCode === 6708
+                                    ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('jayna'))
+                                    : absCode === 6408
+                                      ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('dante'))
+                                      : absCode === 6636
+                                        ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('mutt') || n.toLowerCase().includes('dog'))
+                                        : absCode === 6614
+                                          ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('vollinger'))
+                                          : absCode === 6650
+                                            ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sebastian'))
+                                            : absCode === 6617
+                                              ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('franklin') || n.toLowerCase().includes('payne'))
+                                              : false
         if (rawCode > 0 && !inParty) return false
         if (rawCode < 0 && inParty) return false
         continue
@@ -4260,6 +4808,24 @@ export class AuthoritativeGuiBridge {
           - ((actor as { magickAptitude?: number } | undefined)?.magickAptitude ?? 0)
         if (thr > 0 && techApt < thr) return false
         if (thr < 0 && techApt > -thr) return false
+        continue
+      }
+      const maM = /^ma\s*(-?\d+)$/i.exec(clause)
+      if (maM) {
+        const thr = Number(maM[1])
+        const magApt = ((actor as { magickAptitude?: number; techAptitude?: number } | undefined)?.magickAptitude ?? 0)
+          - ((actor as { techAptitude?: number } | undefined)?.techAptitude ?? 0)
+        if (thr > 0 && magApt < thr) return false
+        if (thr < 0 && magApt > -thr) return false
+        continue
+      }
+      const rpM = /^rp\s*(-?\d+)$/i.exec(clause)
+      if (rpM) {
+        const rawRp = Number(rpM[1])
+        const absRp = Math.abs(rawRp)
+        const hasRep = (this.dialogueGlobalFlags.get(3000 + absRp) ?? 0) === 1
+        if (rawRp > 0 && !hasRep) return false
+        if (rawRp < 0 && hasRep) return false
         continue
       }
       const raM = /^ra\s*(-?\d+)$/i.exec(clause)
@@ -4452,18 +5018,56 @@ export class AuthoritativeGuiBridge {
         }
       }
     }
-    const npcText = /^G:?$/i.test(rawNpcText)
+    const npcText = (/^G:?$/i.test(rawNpcText)
       ? (dlg.reaction >= 60 ? 'Good day to you, traveler. What can I do for you?' : dlg.reaction < 40 ? 'What do you want?' : 'Greetings. Can I help you with something?')
-      : rawNpcText
+      : rawNpcText).replace(/@pcname@/gi, this.heroIdentity.name)
+    const resolveDynamicQuestRecord = (
+      startRec: { id: number; text: string; target: number; effects?: string },
+      depth = 0,
+    ): { id: number; text: string; target: number; effects?: string } | null => {
+      if (depth > 6) return null
+      const qMatch = /^Q:\s*(\d+)$/i.exec(startRec.text.trim())
+      if (!qMatch) return startRec
+      const qId = Number(qMatch[1])
+      let qState = this.retailQuestStates.get(qId) ?? 0
+      if (qState === 2 && qId === 1000 && this.hasDialogueItem(5601)) {
+        qState = 3
+        this.retailQuestStates.set(1000, 3)
+      }
+      const baseId = startRec.id >= 301 && startRec.id <= 396 && ((startRec.id - 300) % 8 === 0)
+        ? startRec.id
+        : 300 + (Math.max(1, startRec.target || 1) - 1) * 8
+      const lowIq = intel < 5
+      const slotOffset = qState <= 0
+        ? (lowIq ? 2 : 1)
+        : qState === 1
+          ? (lowIq ? 4 : 3)
+          : qState === 2
+            ? 5
+            : qState === 3
+              ? (lowIq ? 7 : 6)
+              : 8
+      const cand = dlg.records.find(r => r.kind === 'pc' && r.id === baseId + slotOffset)
+      if (!cand) return null
+      if (!this.evaluateRetailDialogueConditions(cand.conditions, dlg)) return null
+      if (/^Q:\s*\d+$/i.test(cand.text.trim())) {
+        return resolveDynamicQuestRecord(cand, depth + 1)
+      }
+      return cand
+    }
     const options: { id: number; text: string; target: number; effects?: string; barter?: boolean }[] = []
     const seenText = new Set<string>()
     for (let i = idx + 1; i < dlg.records.length; i++) {
-      const rec = dlg.records[i]!
-      if (rec.kind === 'npc') break
-      if (rec.iq > 0 && intel < rec.iq) continue
-      if (rec.iq < 0 && intel >= -rec.iq) continue
-      if (!this.evaluateRetailDialogueConditions(rec.conditions, dlg)) continue
-      const rawOptText = rec.text.trim()
+      const baseRec = dlg.records[i]!
+      if (baseRec.kind === 'npc') break
+      if (baseRec.iq > 0 && intel < baseRec.iq) continue
+      if (baseRec.iq < 0 && intel >= -baseRec.iq) continue
+      if (!this.evaluateRetailDialogueConditions(baseRec.conditions, dlg)) continue
+      const rec = /^Q:\s*\d+$/i.test(baseRec.text.trim())
+        ? resolveDynamicQuestRecord(baseRec)
+        : baseRec
+      if (!rec) continue
+      const rawOptText = rec.text.trim().replace(/@pcname@/gi, this.heroIdentity.name)
       const isBarter = /^B:?$/i.test(rawOptText)
       const text = /^E:?$/i.test(rawOptText)
         ? 'Good day.'
@@ -4481,7 +5085,13 @@ export class AuthoritativeGuiBridge {
                     ? 'No.'
                     : /^C:?$/i.test(rawOptText)
                       ? 'Can you tell me about this place?'
-                      : rawOptText
+                      : /^W:?$/i.test(rawOptText)
+                        ? 'Who are you?'
+                        : /^H:?$/i.test(rawOptText)
+                          ? 'Can you heal my wounds?'
+                          : /^T:\s*\d*$/i.test(rawOptText)
+                            ? 'Can you train me?'
+                            : rawOptText
       if (!text || seenText.has(text)) continue
       seenText.add(text)
       options.push({
@@ -4577,6 +5187,8 @@ export class AuthoritativeGuiBridge {
     const hasArronax = this.recruitedNpcNames.has('Arronax')
     const hasRaven = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('raven'))
     const hasVirgil = this.recruitedNpcNames.has('Virgil')
+    const hasTorian = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian'))
+    const hasVoidExiles = [...this.recruitedNpcNames].some(n => /gorgoth|kraka|bane/i.test(n))
     const restoredLoghaire = (this.retailQuestStates.get(1058) ?? 0) >= 4 || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('loghaire'))
 
     const slides: BetaEpilogueSnapshot['slides'] = endingKind === 'dark-alliance'
@@ -4606,7 +5218,7 @@ export class AuthoritativeGuiBridge {
           {
             id: 'companions-of-the-living-one',
             heading: 'Companions of the Living One',
-            text: `${hasArronax ? 'Redeemed at last, Arronax returned from his two-millennia exile to rebuild the scarred wastes of Vendigroth in quiet penance. ' : ''}${hasRaven ? 'Princess Raven ascended beside the Silver Lady in Qintarra, healing the rift between forest and city. ' : ''}${hasVirgil ? 'And faithful Virgil walked once more under open skies beside the friend whose journey had begun in the burning wreckage of the I.F.S. Zephyr.' : ''}`,
+            text: `${hasArronax ? 'Redeemed at last, Arronax returned from his two-millennia exile to rebuild the scarred wastes of Vendigroth in quiet penance. ' : ''}${hasTorian ? 'Restored to mortal flesh, Torian Kel reclaimed his ancestral blade and founded a vigilant watch over the ancient temples of the Derian-Ka. ' : ''}${hasVoidExiles ? 'Released from the Void alongside the Living One, the ancient exiles carved new legends across the wild frontiers of Arcanum. ' : ''}${hasRaven ? 'Princess Raven ascended beside the Silver Lady in Qintarra, healing the rift between forest and city. ' : ''}${hasVirgil ? 'And faithful Virgil walked once more under open skies beside the friend whose journey had begun in the burning wreckage of the I.F.S. Zephyr.' : ''}`,
           },
         ]
 
@@ -4880,12 +5492,10 @@ export class AuthoritativeGuiBridge {
           this.toggleWindow(act.windowId)
           break
         case 'quicksave':
-          this.pushLog('Quicksaved campaign.')
-          void this.callbacks.saveSlot('quicksave')
+          void this.saveCampaignSlot('quicksave')
           break
         case 'quickload':
-          this.pushLog('Quickloaded campaign.')
-          void this.callbacks.loadSlot('quicksave')
+          void this.loadCampaignSlot('quicksave')
           break
         case 'close-window':
           if (this.latestConversation?.status === 'ready') {
@@ -5956,7 +6566,7 @@ export class AuthoritativeGuiBridge {
             return
           }
           let target = Number(btn.getAttribute('data-retail-dlg-target') ?? '0')
-          const joSuccessM = /\bjo\s+\d+\s+(\d+)\b/i.exec(eff)
+          const joSuccessM = /\bjo\s*\d+\s+(\d+)\b/i.exec(eff)
           if (joSuccessM) {
             const joNode = Number(joSuccessM[1])
             if (this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === joNode)) {
@@ -7871,19 +8481,324 @@ export class AuthoritativeGuiBridge {
     })
   }
 
+  private describeStoryStateSummary(storyState: number, mapId: string): string {
+    const fromTable = this.retailQuestLog.storyStates[String(storyState)]
+    if (fromTable && fromTable.trim()) return fromTable.trim()
+    if (storyState >= 24) return 'Kerghan the Terrible has been defeated in the Void, and the fate of Arcanum is sealed in legend.'
+    if (storyState >= 20 || mapId === 'Void') return 'Banished beyond the Ring of Brodgar into the Void, you seek Arronax and confront Kerghan the Terrible.'
+    if (storyState >= 18) return 'Armed with Nasrudin\'s counsel on Thanatos, you cross the Vendigroth Wastes toward Tulla and the Void.'
+    if (storyState >= 13) return 'Uncovering the Dark Elf conspiracy in T\'sen-Ang and Caladon, you pursue the truth of Nasrudin and Arronax.'
+    if (storyState >= 9) return 'Guided by the Elves of Qintarra and the Dwarves of the Stonewall Range, you trace the fate of the Black Mountain Clan.'
+    if (storyState >= 5) return 'Serving Gilbert Bates in Tarant, you investigate the disappearance of the Black Mountain Clan.'
+    return 'Having been given the strange ring by Preston Radcliffe at the Zephyr crash site, you seek its owner across Arcanum.'
+  }
+
+  getSavedCampaignSlots(): readonly {
+    readonly slot: string
+    readonly savedAt: string
+    readonly mapId?: string
+    readonly locationLabel?: string
+    readonly storyState?: number
+    readonly level?: number
+    readonly heroName?: string
+  }[] {
+    const merged = new Map<string, {
+      slot: string
+      savedAt: string
+      mapId?: string
+      locationLabel?: string
+      storyState?: number
+      level?: number
+      heroName?: string
+    }>()
+    for (const s of this.callbacks.getSaveSlots()) {
+      merged.set(s.slot, { slot: s.slot, savedAt: s.savedAt })
+    }
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const idxRaw = localStorage.getItem('oa:campaign-saves:index')
+        if (idxRaw) {
+          const names = JSON.parse(idxRaw) as unknown
+          if (Array.isArray(names)) {
+            for (const rawName of names) {
+              if (typeof rawName !== 'string' || !rawName) continue
+              const rawPayload = localStorage.getItem(`oa:campaign-save:${rawName}`)
+              if (rawPayload) {
+                const parsed = JSON.parse(rawPayload) as Record<string, unknown>
+                this.campaignSlotMemory.set(rawName, parsed)
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+    for (const [slot, rec] of this.campaignSlotMemory.entries()) {
+      merged.set(slot, {
+        slot,
+        savedAt: typeof rec.savedAt === 'string' ? rec.savedAt : (merged.get(slot)?.savedAt ?? new Date().toISOString()),
+        ...(typeof rec.mapId === 'string' ? { mapId: rec.mapId } : {}),
+        ...(typeof rec.locationLabel === 'string' ? { locationLabel: rec.locationLabel } : {}),
+        ...(typeof rec.retailStoryState === 'number' ? { storyState: rec.retailStoryState } : {}),
+        ...(typeof rec.level === 'number' ? { level: rec.level } : {}),
+        ...(typeof rec.heroName === 'string' ? { heroName: rec.heroName } : {}),
+      })
+    }
+    return [...merged.values()].sort((a, b) => b.savedAt.localeCompare(a.savedAt))
+  }
+
+  async saveCampaignSlot(rawSlot: string): Promise<{ ok: boolean; slot: string; savedAt: string; mapId: string; tile: readonly [number, number]; storyState: number; companions: readonly string[] }> {
+    const slot = (rawSlot || this.saveSlotName || 'campaign-1').trim() || 'campaign-1'
+    this.saveSlotName = slot
+    const clientAny = this.client as unknown as {
+      map?: { id?: string; name?: string }
+      player?: { base?: { location?: { x?: number; y?: number } } }
+    }
+    const snap = this.controller.viewModel.snapshot
+    const mapId = String(clientAny.map?.id ?? (snap as { mapId?: string } | null)?.mapId ?? 'Arcanum1-024-fixed')
+    const snapActorLoc = (snap?.actor as { location?: readonly [number, number] } | undefined)?.location
+    const px = Math.round(clientAny.player?.base?.location?.x ?? snapActorLoc?.[0] ?? 82592)
+    const py = Math.round(clientAny.player?.base?.location?.y ?? snapActorLoc?.[1] ?? 92960)
+    const areaMeta = this.retailGameAreas[String(this.currentOverlandAreaId)]
+    const locationLabel = mapId === 'Arcanum1-024-fixed'
+      ? (areaMeta?.name ?? (snap?.overland.currentLocationId ?? 'Crash Site').replace(/^loc:/, '').replace(/-/g, ' '))
+      : mapId
+    const savedAt = new Date().toISOString()
+    const localFlagsObj: Record<string, [number, number][]> = {}
+    for (const [dlgPath, fmap] of this.dialogueLocalFlags.entries()) {
+      localFlagsObj[dlgPath] = [...fmap.entries()]
+    }
+    const payload: Record<string, unknown> = {
+      version: 1,
+      slot,
+      savedAt,
+      heroName: this.heroIdentity.name,
+      level: snap?.actor.level ?? 1,
+      mapId,
+      tile: [px, py],
+      locationLabel,
+      currentOverlandAreaId: this.currentOverlandAreaId,
+      discoveredAreaIds: [...this.discoveredAreaIds],
+      retailStoryState: this.retailStoryState,
+      retailQuestStates: [...this.retailQuestStates.entries()],
+      dialogueGlobalFlags: [...this.dialogueGlobalFlags.entries()],
+      dialogueGlobalVariables: [...this.dialogueGlobalVariables.entries()],
+      dialogueLocalFlags: localFlagsObj,
+      metDialoguePaths: [...this.metDialoguePaths],
+      recruitedNpcNames: [...this.recruitedNpcNames],
+      recruitedFollowerOrders: [...this.recruitedFollowerOrders.entries()],
+      lootedRetailItems: this.lootedRetailItems.map(it => ({ ...it })),
+      localEquippedSlots: [...this.localEquippedSlots.entries()].map(([eqSlot, it]) => [eqSlot, { ...it }]),
+      knownRumorIds: [...this.knownRumorIds],
+      recordedRumors: [...this.recordedRumors],
+      persuasionQuarterRanks: this.persuasionQuarterRanks,
+      allocatedAttributeBonuses: [...this.allocatedAttributeBonuses.entries()],
+      retailKills: this.retailKills,
+      retailXpEarned: this.retailXpEarned,
+      epilogueCompleted: this.epilogueCompleted,
+      epilogueEndingId: this.epilogueEndingId,
+      openingVirgilTriggered: this.openingVirgilTriggered,
+    }
+    this.campaignSlotMemory.set(slot, payload)
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(`oa:campaign-save:${slot}`, JSON.stringify(payload))
+        const existingRaw = localStorage.getItem('oa:campaign-saves:index')
+        const existing = existingRaw ? (JSON.parse(existingRaw) as string[]) : []
+        const nextIdx = [slot, ...existing.filter(s => s !== slot)]
+        localStorage.setItem('oa:campaign-saves:index', JSON.stringify(nextIdx))
+      } catch {}
+    }
+    await this.callbacks.saveSlot(slot).catch(() => {})
+    this.pushLog(`Saved campaign slot "${slot}" at ${locationLabel} ([${px}, ${py}], story #${this.retailStoryState}).`)
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      slot,
+      savedAt,
+      mapId,
+      tile: [px, py],
+      storyState: this.retailStoryState,
+      companions: [...this.recruitedNpcNames],
+    }
+  }
+
+  async loadCampaignSlot(rawSlot: string): Promise<{ ok: boolean; slot: string; mapId?: string; tile?: readonly [number, number]; storyState?: number; companions?: readonly string[]; error?: string }> {
+    const slot = (rawSlot || this.saveSlotName || 'campaign-1').trim() || 'campaign-1'
+    let payload = this.campaignSlotMemory.get(slot) ?? null
+    if (!payload && typeof localStorage !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(`oa:campaign-save:${slot}`)
+        if (raw) {
+          payload = JSON.parse(raw) as Record<string, unknown>
+          this.campaignSlotMemory.set(slot, payload)
+        }
+      } catch {}
+    }
+    await this.callbacks.loadSlot(slot).catch(() => {})
+    if (!payload) {
+      this.pushLog(`Loaded authority slot "${slot}".`)
+      this.scheduleSync(0)
+      return { ok: true, slot }
+    }
+    this.saveSlotName = slot
+    this.activeRetailDialogue = null
+    this.closeAllModalWindows()
+
+    if (typeof payload.currentOverlandAreaId === 'number') this.currentOverlandAreaId = payload.currentOverlandAreaId
+    if (Array.isArray(payload.discoveredAreaIds)) {
+      this.discoveredAreaIds.clear()
+      for (const id of payload.discoveredAreaIds) if (typeof id === 'number') this.discoveredAreaIds.add(id)
+    }
+    if (typeof payload.retailStoryState === 'number') this.retailStoryState = payload.retailStoryState
+    if (Array.isArray(payload.retailQuestStates)) {
+      this.retailQuestStates.clear()
+      for (const pair of payload.retailQuestStates) {
+        if (Array.isArray(pair) && typeof pair[0] === 'number' && typeof pair[1] === 'number') {
+          this.retailQuestStates.set(pair[0], pair[1])
+        }
+      }
+    }
+    if (Array.isArray(payload.dialogueGlobalFlags)) {
+      this.dialogueGlobalFlags.clear()
+      for (const pair of payload.dialogueGlobalFlags) {
+        if (Array.isArray(pair) && typeof pair[0] === 'number' && typeof pair[1] === 'number') {
+          this.dialogueGlobalFlags.set(pair[0], pair[1])
+        }
+      }
+    }
+    if (Array.isArray(payload.dialogueGlobalVariables)) {
+      this.dialogueGlobalVariables.clear()
+      for (const pair of payload.dialogueGlobalVariables) {
+        if (Array.isArray(pair) && typeof pair[0] === 'number' && typeof pair[1] === 'number') {
+          this.dialogueGlobalVariables.set(pair[0], pair[1])
+        }
+      }
+    }
+    if (payload.dialogueLocalFlags && typeof payload.dialogueLocalFlags === 'object') {
+      this.dialogueLocalFlags.clear()
+      for (const [k, entries] of Object.entries(payload.dialogueLocalFlags as Record<string, unknown>)) {
+        if (Array.isArray(entries)) {
+          const m = new Map<number, number>()
+          for (const pair of entries) {
+            if (Array.isArray(pair) && typeof pair[0] === 'number' && typeof pair[1] === 'number') m.set(pair[0], pair[1])
+          }
+          this.dialogueLocalFlags.set(k, m)
+        }
+      }
+    }
+    if (Array.isArray(payload.metDialoguePaths)) {
+      this.metDialoguePaths.clear()
+      for (const p of payload.metDialoguePaths) if (typeof p === 'string') this.metDialoguePaths.add(p)
+    }
+    this.recruitedFollowerEntities.clear()
+    if (Array.isArray(payload.recruitedNpcNames)) {
+      this.recruitedNpcNames.clear()
+      for (const n of payload.recruitedNpcNames) if (typeof n === 'string') this.recruitedNpcNames.add(n)
+    }
+    if (Array.isArray(payload.recruitedFollowerOrders)) {
+      this.recruitedFollowerOrders.clear()
+      for (const pair of payload.recruitedFollowerOrders) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && (pair[1] === 'follow' || pair[1] === 'wait')) {
+          this.recruitedFollowerOrders.set(pair[0], pair[1])
+        }
+      }
+    }
+    if (Array.isArray(payload.lootedRetailItems)) {
+      this.lootedRetailItems.splice(0, this.lootedRetailItems.length, ...(payload.lootedRetailItems as ItemRow[]).map(it => ({ ...it })))
+    }
+    if (Array.isArray(payload.localEquippedSlots)) {
+      this.localEquippedSlots.clear()
+      for (const pair of payload.localEquippedSlots) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && pair[1] && typeof pair[1] === 'object') {
+          this.localEquippedSlots.set(pair[0] as EquipmentSlot, { ...(pair[1] as ItemRow) })
+        }
+      }
+    }
+    if (Array.isArray(payload.knownRumorIds)) {
+      this.knownRumorIds.clear()
+      for (const rId of payload.knownRumorIds) if (typeof rId === 'number') this.knownRumorIds.add(rId)
+    }
+    if (Array.isArray(payload.recordedRumors)) {
+      this.recordedRumors.splice(0, this.recordedRumors.length, ...(payload.recordedRumors.filter((x): x is string => typeof x === 'string')))
+    }
+    if (typeof payload.persuasionQuarterRanks === 'number') this.persuasionQuarterRanks = payload.persuasionQuarterRanks
+    if (Array.isArray(payload.allocatedAttributeBonuses)) {
+      this.allocatedAttributeBonuses.clear()
+      for (const pair of payload.allocatedAttributeBonuses) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'number') {
+          this.allocatedAttributeBonuses.set(pair[0], pair[1])
+        }
+      }
+    }
+    if (typeof payload.retailKills === 'number') this.retailKills = payload.retailKills
+    if (typeof payload.retailXpEarned === 'number') this.retailXpEarned = payload.retailXpEarned
+    if (typeof payload.epilogueCompleted === 'boolean') this.epilogueCompleted = payload.epilogueCompleted
+    this.epilogueEndingId = typeof payload.epilogueEndingId === 'string' ? payload.epilogueEndingId : null
+    if (typeof payload.openingVirgilTriggered === 'boolean') this.openingVirgilTriggered = payload.openingVirgilTriggered
+
+    const targetMapId = typeof payload.mapId === 'string' ? payload.mapId : 'Arcanum1-024-fixed'
+    const rawTile = Array.isArray(payload.tile) ? payload.tile : [82592, 92960]
+    const tx = typeof rawTile[0] === 'number' ? rawTile[0] : 82592
+    const ty = typeof rawTile[1] === 'number' ? rawTile[1] : 92960
+    const locLabel = typeof payload.locationLabel === 'string' ? payload.locationLabel : targetMapId
+
+    await this.transitionToSubMap(targetMapId, tx, ty, locLabel)
+    for (const compName of this.recruitedNpcNames) {
+      this.bindRecruitedFollowerEntity(compName)
+    }
+    this.syncStoryDrivenWorldEntities()
+    this.syncFollowerPositions([tx, ty])
+    this.pushLog(`Restored campaign slot "${slot}" at ${locLabel} ([${tx}, ${ty}], story #${this.retailStoryState}).`)
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      slot,
+      mapId: targetMapId,
+      tile: [tx, ty],
+      storyState: this.retailStoryState,
+      companions: [...this.recruitedNpcNames],
+    }
+  }
+
+  async deleteCampaignSlot(rawSlot: string): Promise<{ ok: boolean; slot: string }> {
+    const slot = rawSlot.trim()
+    if (!slot) return { ok: false, slot }
+    this.campaignSlotMemory.delete(slot)
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem(`oa:campaign-save:${slot}`)
+        const existingRaw = localStorage.getItem('oa:campaign-saves:index')
+        if (existingRaw) {
+          const existing = (JSON.parse(existingRaw) as string[]).filter(s => s !== slot)
+          localStorage.setItem('oa:campaign-saves:index', JSON.stringify(existing))
+        }
+      } catch {}
+    }
+    await this.callbacks.deleteSlot(slot).catch(() => {})
+    this.pushLog(`Deleted campaign slot "${slot}".`)
+    this.scheduleSync(0)
+    return { ok: true, slot }
+  }
+
   private renderSaveAndSystemModal(): void {
     const mgr = this.client.guiManager
     const saveWin = mgr.findWidget('saveLoadWin')
     if (!saveWin) return
     saveWin.element?.setAttribute('data-arcanum-window', 'saves')
-    const slots = this.callbacks.getSaveSlots()
+    const slots = this.getSavedCampaignSlots()
     const snap = this.controller.viewModel.snapshot
-    const lv = snap?.actor.level ?? 1
-    const portUrl = this.getPortraitAssetUrl(false)
-    const locId = (snap?.overland.currentLocationId ?? 'shrouded-hills').replace(/^loc:/, '')
-    const locLabel = locId.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
     const activeSlot = slots.find(s => s.slot === this.saveSlotName) ?? null
+    const lv = activeSlot?.level ?? snap?.actor.level ?? 1
+    const portUrl = this.getPortraitAssetUrl(false)
+    const clientMapId = String((this.client as unknown as { map?: { id?: string } }).map?.id ?? 'Arcanum1-024-fixed')
+    const liveLocLabel = clientMapId === 'Arcanum1-024-fixed'
+      ? (this.retailGameAreas[String(this.currentOverlandAreaId)]?.name
+        ?? (snap?.overland.currentLocationId ?? 'shrouded-hills').replace(/^loc:/, '').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()))
+      : clientMapId
+    const locLabel = activeSlot?.locationLabel ?? liveLocLabel
     const displaySlotName = activeSlot?.slot ?? (this.saveSlotName || 'Auto-Save')
+    const displayHeroName = activeSlot?.heroName ?? this.heroIdentity.name
+    const displayStory = this.describeStoryStateSummary(activeSlot?.storyState ?? this.retailStoryState, activeSlot?.mapId ?? clientMapId)
     const displayDate = activeSlot?.savedAt ? activeSlot.savedAt.slice(0, 10) : '1/3/1885'
     const displayTime = activeSlot?.savedAt && activeSlot.savedAt.length > 11 ? activeSlot.savedAt.slice(11, 19) : '16:25:02'
 
@@ -7917,9 +8832,9 @@ export class AuthoritativeGuiBridge {
               </div>
               <div class="oa-saveload-meta-lines">
                 <div>${escapeHtml(displaySlotName)}</div>
-                <div>${escapeHtml(this.heroIdentity.name)}</div>
+                <div>${escapeHtml(displayHeroName)}</div>
                 <div>${escapeHtml(locLabel)}</div>
-                <p class="oa-saveload-story">Having been given the strange ring by Preston Radcliffe, you are currently attempting to find its owner.</p>
+                <p class="oa-saveload-story">${escapeHtml(displayStory)}</p>
               </div>
             </div>
             <div class="oa-saveload-oval-frame"></div>
@@ -7942,14 +8857,14 @@ export class AuthoritativeGuiBridge {
 
     const input = host.querySelector<HTMLInputElement>('.oa-save-input')
     input?.addEventListener('input', () => { this.saveSlotName = input.value.trim() || 'campaign-1' })
-    host.querySelector<HTMLButtonElement>('[data-save-new]')?.addEventListener('click', () => { void this.callbacks.saveSlot(this.saveSlotName) })
+    host.querySelector<HTMLButtonElement>('[data-save-new]')?.addEventListener('click', () => { void this.saveCampaignSlot(this.saveSlotName) })
     host.querySelector<HTMLButtonElement>('[data-save-accept]')?.addEventListener('click', () => {
-      if (activeSlot) void this.callbacks.loadSlot(activeSlot.slot)
-      else void this.callbacks.saveSlot(this.saveSlotName)
+      if (activeSlot) void this.loadCampaignSlot(activeSlot.slot)
+      else void this.saveCampaignSlot(this.saveSlotName)
     })
     host.querySelector<HTMLButtonElement>('[data-save-back]')?.addEventListener('click', () => { this.closeAllModalWindows() })
-    host.querySelector<HTMLButtonElement>('[data-quicksave]')?.addEventListener('click', () => { void this.callbacks.saveSlot('quicksave') })
-    host.querySelector<HTMLButtonElement>('[data-quickload]')?.addEventListener('click', () => { void this.callbacks.loadSlot('quicksave') })
+    host.querySelector<HTMLButtonElement>('[data-quicksave]')?.addEventListener('click', () => { void this.saveCampaignSlot('quicksave') })
+    host.querySelector<HTMLButtonElement>('[data-quickload]')?.addEventListener('click', () => { void this.loadCampaignSlot('quicksave') })
     host.querySelectorAll<HTMLButtonElement>('[data-select-slot]').forEach(btn => {
       btn.onclick = () => {
         const s = btn.getAttribute('data-select-slot')
@@ -7963,12 +8878,12 @@ export class AuthoritativeGuiBridge {
       }
       btn.ondblclick = () => {
         const s = btn.getAttribute('data-load-slot')
-        if (s) void this.callbacks.loadSlot(s)
+        if (s) void this.loadCampaignSlot(s)
       }
     })
     host.querySelector<HTMLButtonElement>('[data-del-slot]')?.addEventListener('click', e => {
       const s = (e.currentTarget as HTMLElement).getAttribute('data-del-slot')
-      if (s) void this.callbacks.deleteSlot(s)
+      if (s) void this.deleteCampaignSlot(s)
     })
     host.querySelector<HTMLButtonElement>('[data-ckpt-save]')?.addEventListener('click', () => { void this.client.saveCheckpoint() })
   }

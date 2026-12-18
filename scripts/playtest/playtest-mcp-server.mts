@@ -160,11 +160,14 @@ const TOOLS = [
   },
   {
     name: 'playtest_ui',
-    description: 'Open/close an Arcanum HUD modal window (character, inventory, records, overland, spells, schematics, saves, options, rest, fate, none), press a key, or click a selector / [x, y] coordinate.',
+    description: 'Open/close an Arcanum HUD modal window (character, inventory, records, overland, spells, schematics, saves, options, rest, fate, none), save/load/delete a full campaign save slot, press a key, or click a selector / [x, y] coordinate.',
     inputSchema: {
       type: 'object',
       properties: {
         window: { type: 'string', description: 'Modal window ID to open, or none to close.' },
+        saveSlot: { type: 'string', description: 'Save full campaign state (map, tile, story state, quests, flags, companions, inventory, equipment) into named slot.' },
+        loadSlot: { type: 'string', description: 'Restore full campaign state from named slot and stream destination map/sector.' },
+        deleteSlot: { type: 'string', description: 'Delete named campaign save slot.' },
         allocateAttribute: { type: 'string', description: 'Spend 1 unspent Character Point on an attribute (strength, constitution, dexterity, beauty, intelligence, willpower, perception, charisma, hitPoints, fatigue).' },
         key: { type: 'string', description: 'Keyboard key to dispatch.' },
         clickSelector: { type: 'string', description: 'CSS selector to click.' },

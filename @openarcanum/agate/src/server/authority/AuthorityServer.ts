@@ -10877,6 +10877,13 @@ export class AuthorityServer {
         this.map.id === 'Qintarra' ||
         this.map.id === "T'sen-Ang" ||
         this.map.id === 'Caladon-Panarrii Temple' ||
+        this.map.id === 'Caladon-Castle Main Floor' ||
+        this.map.id === 'Dernholm-Castle' ||
+        this.map.id === 'Dernholm Pits' ||
+        this.map.id === 'Ashbury Haunted Castle' ||
+        this.map.id === 'Temple of the Derian Ka' ||
+        this.map.id === 'Dungeon of the Dragon Pool' ||
+        this.map.id === 'Vollingers Basement' ||
         this.map.id === 'Tulla Interior' ||
         this.map.id === 'Vendigroth Underground' ||
         this.map.id === 'Void' ||
@@ -10965,6 +10972,13 @@ export class AuthorityServer {
             targetId === 'Qintarra' ||
             targetId === "T'sen-Ang" ||
             targetId === 'Caladon-Panarrii Temple' ||
+            targetId === 'Caladon-Castle Main Floor' ||
+            targetId === 'Dernholm-Castle' ||
+            targetId === 'Dernholm Pits' ||
+            targetId === 'Ashbury Haunted Castle' ||
+            targetId === 'Temple of the Derian Ka' ||
+            targetId === 'Dungeon of the Dragon Pool' ||
+            targetId === 'Vollingers Basement' ||
             targetId === 'Tulla Interior' ||
             targetId === 'Vendigroth Underground' ||
             targetId === 'Void' ||
@@ -11000,6 +11014,13 @@ export class AuthorityServer {
           targetMap.id === 'Qintarra' ||
           targetMap.id === "T'sen-Ang" ||
           targetMap.id === 'Caladon-Panarrii Temple' ||
+          targetMap.id === 'Caladon-Castle Main Floor' ||
+          targetMap.id === 'Dernholm-Castle' ||
+          targetMap.id === 'Dernholm Pits' ||
+          targetMap.id === 'Ashbury Haunted Castle' ||
+          targetMap.id === 'Temple of the Derian Ka' ||
+          targetMap.id === 'Dungeon of the Dragon Pool' ||
+          targetMap.id === 'Vollingers Basement' ||
           targetMap.id === 'Tulla Interior' ||
           targetMap.id === 'Vendigroth Underground' ||
           targetMap.id === 'Void' ||

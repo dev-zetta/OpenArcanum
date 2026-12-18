@@ -260,6 +260,9 @@ async function cliMain(): Promise<void> {
       item: { type: 'string' },
       destination: { type: 'string' },
       window: { type: 'string' },
+      'save-slot': { type: 'string' },
+      'load-slot': { type: 'string' },
+      'delete-slot': { type: 'string' },
       allocate: { type: 'string' },
       key: { type: 'string' },
       click: { type: 'string' },
@@ -333,6 +336,9 @@ async function cliMain(): Promise<void> {
       const xyParts = typeof values.xy === 'string' ? values.xy.split(',').map(Number) : null
       result = await callPlaytestApi('POST', '/ui', {
         ...(typeof values.window === 'string' ? { window: values.window } : {}),
+        ...(typeof values['save-slot'] === 'string' ? { saveSlot: values['save-slot'] } : {}),
+        ...(typeof values['load-slot'] === 'string' ? { loadSlot: values['load-slot'] } : {}),
+        ...(typeof values['delete-slot'] === 'string' ? { deleteSlot: values['delete-slot'] } : {}),
         ...(typeof values.allocate === 'string' ? { allocateAttribute: values.allocate } : {}),
         ...(typeof values.key === 'string' ? { key: values.key } : {}),
         ...(typeof values.click === 'string' ? { clickSelector: values.click } : {}),
