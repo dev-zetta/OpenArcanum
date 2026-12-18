@@ -264,6 +264,14 @@ async function cliMain(): Promise<void> {
       'load-slot': { type: 'string' },
       'delete-slot': { type: 'string' },
       allocate: { type: 'string' },
+      'allocate-skill': { type: 'string' },
+      'skill-category': { type: 'string' },
+      drum: { type: 'string' },
+      'book-tab': { type: 'string' },
+      college: { type: 'string' },
+      discipline: { type: 'string' },
+      spell: { type: 'string' },
+      schematic: { type: 'string' },
       key: { type: 'string' },
       click: { type: 'string' },
       xy: { type: 'string' },
@@ -332,6 +340,21 @@ async function cliMain(): Promise<void> {
         ...(values.item ? { itemId: String(values.item) } : {}),
       })
       break
+    case 'spell':
+      result = await callPlaytestApi('POST', '/spell', {
+        action: values.action === 'learn' ? 'learn' : 'cast',
+        spell: String(values.spell ?? values.name ?? ''),
+        ...(values.target ? { targetId: String(values.target) } : {}),
+        ...(values.destination ? { destination: String(values.destination) } : {}),
+      })
+      break
+    case 'craft':
+      result = await callPlaytestApi('POST', '/craft', {
+        action: values.action === 'learn-degree' || values.action === 'learn-schematic' ? values.action : 'craft',
+        ...(values.discipline ? { discipline: String(values.discipline) } : {}),
+        ...(values.schematic ? { schematic: String(values.schematic) } : {}),
+      })
+      break
     case 'ui': {
       const xyParts = typeof values.xy === 'string' ? values.xy.split(',').map(Number) : null
       result = await callPlaytestApi('POST', '/ui', {
@@ -340,6 +363,12 @@ async function cliMain(): Promise<void> {
         ...(typeof values['load-slot'] === 'string' ? { loadSlot: values['load-slot'] } : {}),
         ...(typeof values['delete-slot'] === 'string' ? { deleteSlot: values['delete-slot'] } : {}),
         ...(typeof values.allocate === 'string' ? { allocateAttribute: values.allocate } : {}),
+        ...(typeof values['allocate-skill'] === 'string' ? { allocateSkill: values['allocate-skill'] } : {}),
+        ...(typeof values['skill-category'] === 'string' ? { skillCategory: values['skill-category'] } : {}),
+        ...(typeof values.drum === 'string' ? { drum: values.drum } : {}),
+        ...(typeof values['book-tab'] === 'string' ? { bookTab: values['book-tab'] } : {}),
+        ...(typeof values.college === 'string' ? { college: values.college } : {}),
+        ...(typeof values.discipline === 'string' ? { discipline: values.discipline } : {}),
         ...(typeof values.key === 'string' ? { key: values.key } : {}),
         ...(typeof values.click === 'string' ? { clickSelector: values.click } : {}),
         ...(xyParts && xyParts.length === 2 ? { clickXY: xyParts } : {}),
@@ -373,7 +402,7 @@ async function cliMain(): Promise<void> {
       break
     default:
       console.info(
-        'Usage: node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts <launch|status|start-game|walk|interact|attack|dialogue|loot|barter|item|travel|ui|screenshot|perfetto-start|perfetto-stop|perfetto-query|stop> [options]',
+        'Usage: node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts <launch|status|start-game|walk|interact|attack|dialogue|loot|barter|item|spell|craft|travel|ui|screenshot|perfetto-start|perfetto-stop|perfetto-query|stop> [options]',
       )
       return
   }

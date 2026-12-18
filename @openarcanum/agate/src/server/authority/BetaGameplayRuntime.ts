@@ -116,7 +116,9 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'cancel-maintained-spell',
   'identify-item',
   'learn-tech-degree',
+  'learn-found-schematic',
   'craft-beta-schematic',
+  'grant-blessing',
   'merchant-service',
   'gamble',
   'lockpick',
@@ -926,15 +928,18 @@ export default class BetaGameplayRuntime {
           const currentState = Object.freeze({
             tiers: Object.freeze({ ...baseTraining.tiers, [skillId]: trainingTierToNumber(skillState.training) }),
           })
+          const freeFromDialogue = raw.freeFromDialogue === true
           const trained = applySkillTraining({
             state: currentState,
             skillId,
             targetTier: targetTierNum,
             investedSkillPoints: Math.max(skillState.ranks, raw.grantMinRanks === true ? 5 : 0),
-            availableGold: actor.gold,
-            masteryQuestCompleted: raw.masteryQuestCompleted === true,
+            availableGold: freeFromDialogue ? Math.max(actor.gold, 1000) : actor.gold,
+            masteryQuestCompleted: raw.masteryQuestCompleted === true || (freeFromDialogue && targetTierNum === 3),
           })
-          actor.gold = Math.max(0, actor.gold - trained.goldSpent)
+          if (!freeFromDialogue) {
+            actor.gold = Math.max(0, actor.gold - trained.goldSpent)
+          }
           actor.skills[skillId] = {
             ranks: Math.max(skillState.ranks, targetTierNum === 3 ? 5 : targetTierNum === 2 ? 3 : 1),
             training: tierNumberToName(trained.state.tiers[skillId]),
@@ -1315,9 +1320,39 @@ export default class BetaGameplayRuntime {
           }
           actor.fatiguePoints = outcome.remainingFatigue
           const def = getCollegeSpell(spellId)
-          if (def.effectCategory === 'heal') {
+          let spellDamage = 0
+          let healedHp = 0
+          const magickScale = 1 + Math.max(0, actor.aptitude) / 100 + Math.max(0, (actor.attributes.willpower ?? 8) - 8) * 0.05
+          if (def.effectCategory === 'damage') {
+            const baseBySpell: Record<string, number> = {
+              Harm: 16,
+              'Plague of Insects': 18,
+              'Poison Vapours': 20,
+              'Stone Throw': 22,
+              'Wall of Fire': 20,
+              Jolt: 22,
+              'Unseen Force': 26,
+              'Squall of Ice': 30,
+              Fireflash: 34,
+              'Bolt of Lightning': 48,
+              'Quench Life': 110,
+              Disintegrate: 150,
+            }
+            const base = baseBySpell[def.name] ?? (def.tier * 14)
+            spellDamage = Math.max(4, Math.round(base * magickScale))
+          } else if (def.effectCategory === 'heal') {
             const recipient = this.actorStates.get(targetId) ?? actor
-            recipient.hitPoints = Math.min(recipient.maxHitPoints, recipient.hitPoints + 15)
+            const baseHeal = def.name === 'Major Healing' ? 60 : def.name === 'Regenerate' ? 45 : def.name === 'Halt Poison' ? 12 : 22
+            const prevHp = recipient.hitPoints
+            recipient.hitPoints = Math.min(recipient.maxHitPoints, recipient.hitPoints + Math.round(baseHeal * magickScale))
+            healedHp = recipient.hitPoints - prevHp
+          } else if (def.effectCategory === 'resurrect') {
+            const recipient = this.actorStates.get(targetId) ?? actor
+            recipient.alive = true
+            recipient.unconscious = false
+            recipient.hitPoints = recipient.maxHitPoints
+            recipient.fatiguePoints = Math.max(recipient.fatiguePoints, Math.ceil(recipient.maxFatigue / 2))
+            healedHp = recipient.hitPoints
           } else if (def.name === 'Unlocking Cantrip' && this.#locks.has(targetId)) {
             attemptLockpick({ lock: this.#locks.get(targetId)!, hasLockpicks: false, pickLocksSkillRank: 0, pickLocksTrainingTier: 0, viaUnlockingCantrip: true, roll0to99: 0 })
           } else if (def.name === 'Disperse Magick') {
@@ -1330,7 +1365,7 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'cast-spell', spellId, spellName: def.name, outcome, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: { kind: 'cast-spell', spellId, spellName: def.name, effectCategory: def.effectCategory, spellDamage, healedHp, outcome, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: `sfx:spell-${def.college}`, sourceTile: ctx.location }],
           }
         }
@@ -1378,6 +1413,104 @@ export default class BetaGameplayRuntime {
             mutated: true,
             result: { kind: 'learn-tech-degree', discipline, degree: actor.disciplines[discipline], aptitude: actor.aptitude, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:tech-learn' }],
+          }
+        }
+
+        case 'learn-found-schematic': {
+          const schematicId = typeof raw.schematicId === 'string' ? raw.schematicId.trim() : ''
+          if (!schematicId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected schematicId' }
+          const nextState = learnFoundSchematic(this.#getTechState(ctx.actorId), schematicId)
+          this.#techStates.set(ctx.actorId, nextState)
+          if (!actor.knownSchematics.includes(schematicId)) actor.knownSchematics.push(schematicId)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'learn-found-schematic', schematicId, knownSchematics: [...actor.knownSchematics], snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:tech-learn' }],
+          }
+        }
+
+        case 'grant-blessing': {
+          const blessingId = typeof raw.blessingId === 'string' && raw.blessingId.trim()
+            ? raw.blessingId.trim()
+            : (typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : '')
+          const blessingName = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : blessingId
+          if (!blessingId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected blessingId' }
+          const kind: 'blessing' | 'curse' = raw.kind === 'curse' ? 'curse' : 'blessing'
+          const existingSnap = this.#records.snapshotActor(ctx.actorId)
+          const revertRecord = (recId: string) => {
+            const found = existingSnap.blessingsAndCurses.find(b => b.id === recId)
+            if (!found) return
+            for (const [attr, delta] of Object.entries(found.attributeDeltas)) {
+              if (typeof delta === 'number' && delta !== 0) {
+                actor.attributes[attr] = Math.max(1, (actor.attributes[attr] ?? 8) - delta)
+              }
+            }
+            for (const [sk, delta] of Object.entries(found.skillDeltas)) {
+              if (typeof delta === 'number' && delta !== 0) {
+                const cur = actor.skills[sk] ?? { ranks: 0, training: 'none' }
+                actor.skills[sk] = { ranks: clampInt(cur.ranks - delta, 0, 5), training: cur.training }
+              }
+            }
+            this.#records.removeBlessingOrCurse(ctx.actorId, recId)
+          }
+          if (Array.isArray(raw.removeIds)) {
+            for (const remId of raw.removeIds) {
+              if (typeof remId === 'string' && remId) revertRecord(remId)
+            }
+          }
+          const alreadyHad = existingSnap.blessingsAndCurses.some(b => b.id === blessingId)
+          revertRecord(blessingId)
+
+          const attributeDeltas: Partial<Record<AttributeId, number>> = {}
+          if (raw.attributeDeltas && typeof raw.attributeDeltas === 'object') {
+            for (const [k, v] of Object.entries(raw.attributeDeltas as Record<string, unknown>)) {
+              if ((ATTRIBUTE_IDS as readonly string[]).includes(k) && typeof v === 'number' && Number.isFinite(v) && v !== 0) {
+                const d = Math.trunc(v)
+                attributeDeltas[k as AttributeId] = d
+                actor.attributes[k] = Math.max(1, (actor.attributes[k] ?? 8) + d)
+              }
+            }
+          }
+          const skillDeltas: Partial<Record<CharacterSkillId, number>> = {}
+          if (raw.skillDeltas && typeof raw.skillDeltas === 'object') {
+            for (const [k, v] of Object.entries(raw.skillDeltas as Record<string, unknown>)) {
+              if ((CHARACTER_SKILL_IDS as readonly string[]).includes(k) && typeof v === 'number' && Number.isFinite(v) && v !== 0) {
+                const d = Math.trunc(v)
+                skillDeltas[k as CharacterSkillId] = d
+                const cur = actor.skills[k] ?? { ranks: 0, training: 'none' }
+                actor.skills[k] = { ranks: clampInt(cur.ranks + d, 0, 5), training: cur.training }
+              }
+            }
+          }
+          if (!alreadyHad) {
+            const hpDelta = typeof raw.maxHpDelta === 'number' && Number.isFinite(raw.maxHpDelta) ? Math.trunc(raw.maxHpDelta) : 0
+            const ftDelta = typeof raw.maxFatigueDelta === 'number' && Number.isFinite(raw.maxFatigueDelta) ? Math.trunc(raw.maxFatigueDelta) : 0
+            if (hpDelta !== 0) {
+              actor.maxHitPoints = Math.max(1, actor.maxHitPoints + hpDelta)
+              actor.hitPoints = Math.max(1, Math.min(actor.maxHitPoints, actor.hitPoints + Math.max(0, hpDelta)))
+            }
+            if (ftDelta !== 0) {
+              actor.maxFatigue = Math.max(1, actor.maxFatigue + ftDelta)
+              actor.fatiguePoints = Math.max(0, Math.min(actor.maxFatigue, actor.fatiguePoints + Math.max(0, ftDelta)))
+            }
+          }
+          this.#records.grantBlessingOrCurse(ctx.actorId, {
+            id: blessingId,
+            name: blessingName,
+            kind,
+            bypassesResistance: true,
+            attributeDeltas,
+            skillDeltas,
+          })
+          this.#syncActorFromRecords(actor)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'grant-blessing', id: blessingId, name: blessingName, blessings: [...actor.blessings], snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:fate' }],
           }
         }
 
@@ -2084,9 +2217,37 @@ export default class BetaGameplayRuntime {
     }
     if (raw.actorStates) {
       this.actorStates.fromCheckpoint(raw.actorStates)
+      this.#techStates.clear()
       for (const actor of this.actorStates.list()) {
         for (const loc of actor.discoveredLocations) {
           try { this.#overland.discoverLocation(actor.actorId, loc) } catch { /* ignore */ }
+        }
+        const spellDefs = actor.knownSpells
+          .map(name => ALL_COLLEGE_SPELLS.find(s => s.name === name))
+          .filter((s): s is NonNullable<typeof s> => Boolean(s))
+          .sort((a, b) => a.tier - b.tier)
+        for (const sp of spellDefs) {
+          try { this.#magick.learnSpell(actor.actorId, sp.spellId, Math.max(actor.attributes.willpower ?? 8, sp.willpowerRequired)) } catch { /* ignore */ }
+        }
+        for (const bName of actor.blessings) {
+          this.#records.grantBlessingOrCurse(actor.actorId, {
+            id: `blessing:${bName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+            name: bName,
+            kind: 'blessing',
+            bypassesResistance: true,
+            attributeDeltas: {},
+            skillDeltas: {},
+          })
+        }
+        for (const cName of actor.curses) {
+          this.#records.grantBlessingOrCurse(actor.actorId, {
+            id: `curse:${cName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+            name: cName,
+            kind: 'curse',
+            bypassesResistance: true,
+            attributeDeltas: {},
+            skillDeltas: {},
+          })
         }
       }
     }

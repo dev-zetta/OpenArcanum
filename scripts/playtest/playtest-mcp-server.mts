@@ -159,16 +159,48 @@ const TOOLS = [
     },
   },
   {
+    name: 'playtest_spell',
+    description: 'Learn a spell in one of the 16 Magick Colleges or cast a learned spell on a live world monster/NPC, locked door/chest, party member, or Teleport destination.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['learn', 'cast'], description: 'Spell action (learn or cast).' },
+        spell: { type: 'string', description: 'Spell name (e.g. "Harm", "Minor Healing", "Unlocking Cantrip", "Teleport") or numeric spellId (0..79).' },
+        targetId: { type: 'string', description: 'Optional world entity ID, GUID substring, or NPC/door/chest name.' },
+        destination: { type: 'string', description: 'Optional overland destination when casting Teleport.' },
+      },
+      required: ['spell'],
+    },
+  },
+  {
+    name: 'playtest_craft',
+    description: 'Learn a Technological Discipline degree (herbology, chemistry, electric, explosives, gun-smithy, mechanical, smithy, therapeutics), study a Found Schematic, or assemble a schematic from real inventory ingredients.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['learn-degree', 'learn-schematic', 'craft'], description: 'Tech/crafting action (default craft).' },
+        discipline: { type: 'string', description: 'Tech discipline ID when action is learn-degree.' },
+        schematic: { type: 'string', description: 'Schematic ID or display name (e.g. "Healing Salve", "Balanced Sword", "Pyrotechnic Axe") when action is craft or learn-schematic.' },
+      },
+    },
+  },
+  {
     name: 'playtest_ui',
-    description: 'Open/close an Arcanum HUD modal window (character, inventory, records, overland, spells, schematics, saves, options, rest, fate, none), save/load/delete a full campaign save slot, press a key, or click a selector / [x, y] coordinate.',
+    description: 'Open/close an Arcanum HUD modal window (character, inventory, records, overland, spells, schematics, saves, options, rest, fate, none), switch bottom drums or tabs, allocate attributes/skills, save/load/delete a full campaign save slot, press a key, or click a selector / [x, y] coordinate.',
     inputSchema: {
       type: 'object',
       properties: {
         window: { type: 'string', description: 'Modal window ID to open, or none to close.' },
-        saveSlot: { type: 'string', description: 'Save full campaign state (map, tile, story state, quests, flags, companions, inventory, equipment) into named slot.' },
-        loadSlot: { type: 'string', description: 'Restore full campaign state from named slot and stream destination map/sector.' },
+        saveSlot: { type: 'string', description: 'Save full campaign state into named slot.' },
+        loadSlot: { type: 'string', description: 'Restore full campaign state from named slot.' },
         deleteSlot: { type: 'string', description: 'Delete named campaign save slot.' },
-        allocateAttribute: { type: 'string', description: 'Spend 1 unspent Character Point on an attribute (strength, constitution, dexterity, beauty, intelligence, willpower, perception, charisma, hitPoints, fatigue).' },
+        allocateAttribute: { type: 'string', description: 'Spend 1 unspent Character Point on an attribute.' },
+        allocateSkill: { type: 'string', description: 'Spend 1 unspent Character Point on one of the 16 skills (e.g. firearms, melee, persuasion, pick-locks).' },
+        skillCategory: { type: 'string', description: 'Select skill category tab (combat, thieving, social, tech).' },
+        drum: { type: 'string', description: 'Switch bottom HUD drum (dialogPanel, skillsPanel, spellsPanel, schematicsPanel).' },
+        bookTab: { type: 'string', description: 'Select Logbook tab (Note, Quest, Rep, BlessCurse, EgoInjure, BackGrnd, Keys).' },
+        college: { type: 'string', description: 'Select Magick College on spellsTab / spellsPanel.' },
+        discipline: { type: 'string', description: 'Select Technological Discipline on disciplinesTab / schemaWin.' },
         key: { type: 'string', description: 'Keyboard key to dispatch.' },
         clickSelector: { type: 'string', description: 'CSS selector to click.' },
         clickXY: { type: 'array', items: { type: 'number' }, description: 'Native [x, y] pointer click.' },
@@ -260,6 +292,10 @@ async function dispatchTool(name: string, args: Record<string, unknown>): Promis
       return textResult(await callPlaytestApi('POST', '/travel', args))
     case 'playtest_barter':
       return textResult(await callPlaytestApi('POST', '/barter', args))
+    case 'playtest_spell':
+      return textResult(await callPlaytestApi('POST', '/spell', args))
+    case 'playtest_craft':
+      return textResult(await callPlaytestApi('POST', '/craft', args))
     case 'playtest_ui':
       return textResult(await callPlaytestApi('POST', '/ui', args))
     case 'playtest_screenshot':

@@ -1602,12 +1602,31 @@ export default class AuthorityAi {
     if (!integer(nowMs) || nowMs < this.clockMs) invalid('clock moved backwards')
     const clockAdvanced = nowMs > this.clockMs, clockDelta = nowMs - this.clockMs
     this.clockMs = nowMs
+    const isOverlandStreamed = (this.map as unknown as { isOverlandStreamed?: () => boolean }).isOverlandStreamed?.() === true
+    let activeLeaderPositions: Position[] | null = null
+    if (isOverlandStreamed) {
+      activeLeaderPositions = []
+      for (const leader of this.leaders.values()) {
+        if (leader.map === this.map) activeLeaderPositions.push(position(leader))
+      }
+    }
     let changed = false
     for (const agent of this.agents.values()) {
       // Earlier tile/door callbacks can replace the agent registry while this
       // iterator still refers to the previous Map. Do not run obsolete goals
       // or combat/portal callbacks for one of its retired entries.
       if (this.agents.get(agent.brain.id) !== agent) continue
+      if (activeLeaderPositions && !this.companion(agent)) {
+        if (activeLeaderPositions.length === 0) continue
+        let nearAnyLeader = false
+        for (const lp of activeLeaderPositions) {
+          if (distance(agent.brain.location, lp) <= 256) {
+            nearAnyLeader = true
+            break
+          }
+        }
+        if (!nearAnyLeader) continue
+      }
       const old = agent.brain, brain = clone(old), { profile, entity } = agent
       let doorActionProcessed = false
       const cancel = () => { brain.movement = null; brain.pendingDoor = null }

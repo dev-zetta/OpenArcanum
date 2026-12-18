@@ -206,6 +206,298 @@ const SKILL_CATEGORIES: Readonly<Record<string, readonly { readonly id: string; 
   ],
 }
 
+const TROIKA_SKILL_BY_INDEX: readonly { readonly id: string; readonly label: string }[] = [
+  { id: 'bow', label: 'Bow' },
+  { id: 'dodge', label: 'Dodge' },
+  { id: 'melee', label: 'Melee' },
+  { id: 'throwing', label: 'Throwing' },
+  { id: 'backstab', label: 'Backstab' },
+  { id: 'pick-pocket', label: 'Pick Pocket' },
+  { id: 'prowling', label: 'Prowling' },
+  { id: 'spot-trap', label: 'Spot Trap' },
+  { id: 'gambling', label: 'Gambling' },
+  { id: 'haggle', label: 'Haggle' },
+  { id: 'heal', label: 'Heal' },
+  { id: 'persuasion', label: 'Persuasion' },
+  { id: 'repair', label: 'Repair' },
+  { id: 'firearms', label: 'Firearms' },
+  { id: 'pick-locks', label: 'Pick Locks' },
+  { id: 'disarm-traps', label: 'Disarm Traps' },
+]
+
+const CANONICAL_RETAIL_DEGREE_PARTS: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
+  herbology: [
+    ['Ginka Root', 'Kadura Stem'],
+    ['Coca Leaves', 'Tobacco Leaves'],
+    ['Venom', 'Kadura Stem'],
+    ['Fatigue Restorer', 'Witchbane'],
+    ['Healing Salve', 'Coca Leaves'],
+    ['Accelerate Healing', 'Poppy Flowers'],
+    ['Wonder Drug', 'Big Chief Snake Oil'],
+  ],
+  chemistry: [
+    ["Varham's Aqua", 'Cleaned Bones'],
+    ['Electrolyte Solution', 'Metal Plates'],
+    ['Bromide', 'Perfume'],
+    ["Pete's Carbolic", 'Sulfur Pills'],
+    ['Mushrooms', 'Rubbing Alcohol'],
+    ['Venom', 'Bromide'],
+    ['Hallucinite', 'Paralyzer'],
+  ],
+  electric: [
+    ['Filament', 'Lantern'],
+    ['Capacitor', 'Copper Ring'],
+    ['Compass', 'Small Electrical Parts'],
+    ['Large Capacitor', 'Staff'],
+    ['Metal Shavings', 'Top Hat'],
+    ['Leather Jacket', 'Small Electrical Parts'],
+    ['Large Tesla Coil', 'Shocking Staff'],
+  ],
+  explosives: [
+    ['Fuel', 'Rag'],
+    ['Magnesium', 'Saltpeter'],
+    ['Charcoal', 'Fertilizer'],
+    ['Bromide', 'Flash Grenade'],
+    ['Black Powder', 'Metal Can'],
+    ['Fuel', 'Liquid Soap'],
+    ['Nitroglycerin', 'Saltpeter'],
+  ],
+  'gun-smithy': [
+    ['Broken Flintlock', 'Small Metal Tube'],
+    ['Revolver Chamber', 'Revolver Parts'],
+    ['Fine Revolver', 'Rifle Barrel'],
+    ['Fine Revolver', 'Muffler'],
+    ['Marksman Rifle', 'Spyglass'],
+    ['Clarington Rifle', 'Fine Hilt'],
+    ['Big Game Rifle', 'Metal Tube'],
+  ],
+  mechanical: [
+    ['Railroad Spike', 'Small Spring'],
+    ['Metal Casing', 'Small Spring'],
+    ['Lockpicks', 'Small Metal Tube'],
+    ['Pocket Watch', 'Spectacles'],
+    ['Large Jaw', 'Large Spring'],
+    ['Clockwork', 'Small Tin Plate'],
+    ['Arachnid Chassis', 'Steam Engine'],
+  ],
+  smithy: [
+    ['Iron Ore', 'Steel'],
+    ['Fine Hilt', 'Pure Ore'],
+    ['Dwarven Ore', 'Oak Haft'],
+    ['Leather Gloves', 'Sheet Metal'],
+    ['Leather Straps', 'Sheet Metal'],
+    ['Chainmail', 'Mithril Ore'],
+    ['Dwarven Steel', 'Elite Plate'],
+  ],
+  therapeutics: [
+    ['Iodine', "Mind's Eye"],
+    ['Energizer', 'Tonic'],
+    ['Liquid Awareness', 'Coca Extract'],
+    ['Ginka Root', 'Stimulant'],
+    ['Bromide', 'Brain Builder'],
+    ['Quinine', 'Tonic Base'],
+    ['Energizer', 'Mind Marvel'],
+  ],
+}
+
+const CANONICAL_FOUND_SCHEMATIC_PARTS: Readonly<Record<string, readonly [string, string]>> = {
+  'found:pyrotechnic-axe': ['Feather-Weight Axe', 'Fuel'],
+  'found:automaton': ['Mechanized Arachnid', 'Elite Platemail'],
+  'found:drochs-warbringer': ['Hand Cannon', 'Vendigroth Device'],
+}
+
+interface PaganGodAltarSpec {
+  readonly key: string
+  readonly altarLabel: string
+  readonly blessingId: string
+  readonly blessingName: string
+  readonly uuids: readonly string[]
+  readonly requiredOfferingLabel: string | null
+  readonly prerequisiteGods: readonly string[]
+  readonly supersedes: readonly string[]
+  readonly gv1065Mask: number
+  readonly attributeDeltas: Readonly<Record<string, number>>
+  readonly skillDeltas: Readonly<Record<string, number>>
+  readonly maxHpDelta?: number
+  readonly maxFatigueDelta?: number
+  readonly matchOffering?: (item: ItemRow) => boolean
+}
+
+const PAGAN_GOD_ALTARS: readonly PaganGodAltarSpec[] = [
+  {
+    key: 'terel',
+    altarLabel: "Altar of Ter'el",
+    blessingId: 'god:terel',
+    blessingName: "Blessing of Ter'el (+1 PE, +1 Bow)",
+    uuids: ['88b593e2'],
+    requiredOfferingLabel: "Li'tani",
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: { perception: 1 },
+    skillDeltas: { bow: 1 },
+    matchOffering: it => it.prototypeId === 5682 || it.prototypeId === 15201 || /li'tani|litani/i.test(it.label),
+  },
+  {
+    key: 'makaal',
+    altarLabel: 'Altar of Makaal',
+    blessingId: 'god:makaal',
+    blessingName: 'Blessing of Makaal (+1 DX)',
+    uuids: ['a5b9f34f'],
+    requiredOfferingLabel: 'Heartstone',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: { dexterity: 1 },
+    skillDeltas: {},
+    matchOffering: it => it.prototypeId === 5683 || it.prototypeId === 15202 || /heartstone/i.test(it.label),
+  },
+  {
+    key: 'alberich',
+    altarLabel: 'Altar of Alberich',
+    blessingId: 'god:alberich',
+    blessingName: 'Blessing of Alberich (+1 ST)',
+    uuids: ['a65bcf96'],
+    requiredOfferingLabel: 'Lava Rock',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: { strength: 1 },
+    skillDeltas: {},
+    matchOffering: it => it.prototypeId === 5685 || it.prototypeId === 15204 || /lava rock/i.test(it.label),
+  },
+  {
+    key: 'geshtianna',
+    altarLabel: 'Altar of Geshtianna',
+    blessingId: 'god:geshtianna',
+    blessingName: 'Blessing of Geshtianna (+1 BE)',
+    uuids: ['6d0a7b65', 'ed563b96519f'],
+    requiredOfferingLabel: 'Passion Root',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: { beauty: 1 },
+    skillDeltas: {},
+    matchOffering: it => it.prototypeId === 3609 || it.prototypeId === 10145 || /passion root/i.test(it.label),
+  },
+  {
+    key: 'halcyon',
+    altarLabel: 'Altar of Halcyon',
+    blessingId: 'god:halcyon',
+    blessingName: 'Greater Blessing of Halcyon (+2 WP, +2 PE, +1 Heal, +1 Spot Trap)',
+    uuids: ['1a94315c', '7bc37d809a59', 'dd4648ed1bbe'],
+    requiredOfferingLabel: 'Olive Branch',
+    prerequisiteGods: ['terel', 'makaal', 'alberich', 'geshtianna'],
+    supersedes: ['god:terel', 'god:makaal', 'god:alberich', 'god:geshtianna'],
+    gv1065Mask: 1,
+    attributeDeltas: { willpower: 2, perception: 2 },
+    skillDeltas: { heal: 1, 'spot-trap': 1 },
+    matchOffering: it => it.prototypeId === 5686 || it.prototypeId === 15205 || /olive branch/i.test(it.label),
+  },
+  {
+    key: 'torg',
+    altarLabel: 'Altar of Torg',
+    blessingId: 'god:torg',
+    blessingName: 'Blessing of Torg (+1 CN)',
+    uuids: ['eaa5d98f'],
+    requiredOfferingLabel: 'Ruby',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: { constitution: 1 },
+    skillDeltas: {},
+    matchOffering: it => it.prototypeId === 5684 || it.prototypeId === 15151 || it.prototypeId === 15221 || it.prototypeId === 15224 || /\bruby\b/i.test(it.label),
+  },
+  {
+    key: 'bolo',
+    altarLabel: 'Altar of Bolo',
+    blessingId: 'god:bolo',
+    blessingName: 'Blessing of Bolo (+1 Pick Pocket, +1 Pick Locks)',
+    uuids: ['eca3ab47'],
+    requiredOfferingLabel: 'Ring',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: {},
+    skillDeltas: { 'pick-pocket': 1, 'pick-locks': 1 },
+    matchOffering: it => /\bring\b/i.test(it.label) && !it.equippedSlot,
+  },
+  {
+    key: 'kerlin',
+    altarLabel: 'Altar of Kerlin',
+    blessingId: 'god:kerlin',
+    blessingName: 'Blessing of Kerlin (+1 Haggle, +1 Gambling)',
+    uuids: ['0364ed87'],
+    requiredOfferingLabel: 'Mnura Coin',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: {},
+    skillDeltas: { haggle: 1, gambling: 1 },
+    matchOffering: it => it.prototypeId === 5691 || it.prototypeId === 15210 || /mnura/i.test(it.label),
+  },
+  {
+    key: 'shakar',
+    altarLabel: 'Altar of Shakar',
+    blessingId: 'god:shakar',
+    blessingName: 'Blessing of Shakar (+1 Melee, +1 Dodge)',
+    uuids: ['383308e0'],
+    requiredOfferingLabel: 'Bone-Handled Dagger',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: {},
+    skillDeltas: { melee: 1, dodge: 1 },
+    matchOffering: it => !it.equippedSlot && (it.prototypeId === 2027 || /bone|dagger|sword|axe|mace/i.test(it.label) || it.type === 'Weapon'),
+  },
+  {
+    key: 'moorindal',
+    altarLabel: 'Altar of Moorindal',
+    blessingId: 'god:moorindal',
+    blessingName: 'Greater Blessing of Moorindal (+2 Backstab, +2 Prowling)',
+    uuids: ['7f85471e'],
+    requiredOfferingLabel: 'Black Diamond',
+    prerequisiteGods: ['torg', 'bolo', 'kerlin', 'shakar'],
+    supersedes: ['god:torg', 'god:bolo', 'god:kerlin', 'god:shakar'],
+    gv1065Mask: 2,
+    attributeDeltas: {},
+    skillDeltas: { backstab: 2, prowling: 2 },
+    matchOffering: it => it.prototypeId === 5687 || it.prototypeId === 15207 || /black diamond/i.test(it.label),
+  },
+  {
+    key: 'kaitan',
+    altarLabel: "Altar of Kai'tan",
+    blessingId: 'god:kaitan',
+    blessingName: "Greater Blessing of Kai'tan (+1 BE, +1 CH, +1 Persuasion, +1 Bow)",
+    uuids: ['286ec296'],
+    requiredOfferingLabel: 'Geode',
+    prerequisiteGods: ['alberich', 'makaal', 'bolo', 'kerlin'],
+    supersedes: ['god:alberich', 'god:makaal', 'god:bolo', 'god:kerlin'],
+    gv1065Mask: 12,
+    attributeDeltas: { beauty: 1, charisma: 1 },
+    skillDeltas: { persuasion: 1, bow: 1 },
+    matchOffering: it => it.prototypeId === 5688 || it.prototypeId === 15206 || /geode/i.test(it.label),
+  },
+  {
+    key: 'velorien',
+    altarLabel: 'Altar of Velorien',
+    blessingId: 'god:velorien',
+    blessingName: "Velorien's Blessing (+100 HP, +100 FT, +4 DX, +30% DR/MR, +3 Melee/Firearms/Dodge/Persuasion/Pick-Pocket)",
+    uuids: ['7787ec313459', '9164ba35d255', 'e191f5a62d6e'],
+    requiredOfferingLabel: null,
+    prerequisiteGods: ['halcyon', 'moorindal', 'kaitan'],
+    supersedes: [
+      'god:terel', 'god:makaal', 'god:alberich', 'god:geshtianna', 'god:halcyon',
+      'god:torg', 'god:bolo', 'god:kerlin', 'god:shakar', 'god:moorindal', 'god:kaitan',
+    ],
+    gv1065Mask: 16,
+    attributeDeltas: { dexterity: 4 },
+    skillDeltas: { melee: 3, firearms: 3, dodge: 3, persuasion: 3, 'pick-pocket': 3 },
+    maxHpDelta: 100,
+    maxFatigueDelta: 100,
+  },
+]
+
 const SCHEMATIC_BLUEPRINT_BY_NAME: Readonly<Record<string, string>> = {
   'healing salve': 'SInvigorator',
   'fatigue restorer': 'fatiguerestorescheme',
@@ -263,6 +555,9 @@ const SCHEMATIC_BLUEPRINT_BY_NAME: Readonly<Record<string, string>> = {
   'mind marvel': 'intelligenceboosterscheme',
   'energizer': 'energizerscheme',
   'revitalizer': 'svivifier',
+  'pyrotechnic axe': 'ultraliteaxescheme',
+  'automaton': 'AutomatonSchem',
+  "droch's warbringer": 'shandcannon',
 }
 
 const SCHEMATIC_DISCIPLINE_FALLBACK: Readonly<Record<string, string>> = {
@@ -618,6 +913,12 @@ export class AuthoritativeGuiBridge {
   private retailKills = 0
   private persuasionQuarterRanks = 0
   private readonly allocatedAttributeBonuses = new Map<string, number>()
+  private readonly localSkillRanks = new Map<string, number>()
+  private readonly localSkillTraining = new Map<string, 'none' | 'apprentice' | 'expert' | 'master'>()
+  private readonly completedPaganAltars = new Set<string>()
+  private readonly activePaganBlessings = new Map<string, string>()
+  private readonly learnedSpellIds = new Set<number>()
+  private readonly learnedFoundSchematicIds = new Set<string>()
   private epilogueCompleted = false
   private epilogueEndingId: string | null = null
   private readonly campaignSlotMemory = new Map<string, Record<string, unknown>>()
@@ -782,6 +1083,18 @@ export class AuthoritativeGuiBridge {
     if (spLower.includes('fd3227ac')) {
       return 'Void Ring'
     }
+    for (const altar of PAGAN_GOD_ALTARS) {
+      if (altar.uuids.some(u => spLower.includes(u))) return altar.altarLabel
+    }
+    if (spLower.includes('92f034ea') || rec.base?.prototype === 15202 || rec.base?.nameIndex === 5683) return 'Heartstone'
+    if (spLower.includes('446a5060') || rec.base?.prototype === 15204 || rec.base?.nameIndex === 5685) return 'Lava Rock'
+    if (spLower.includes('1210de31') || rec.base?.prototype === 10145 || rec.base?.nameIndex === 3609) return 'Passion Root'
+    if (spLower.includes('26ac1c90') || rec.base?.prototype === 15205 || rec.base?.nameIndex === 5686) return 'Olive Branch'
+    if (spLower.includes('44f862b4') || rec.base?.prototype === 15151 || rec.base?.prototype === 15221 || rec.base?.prototype === 15224 || rec.base?.nameIndex === 5684) return 'Ruby'
+    if (spLower.includes('9ab405ca') || rec.base?.prototype === 15207 || rec.base?.nameIndex === 5687) return 'Black Diamond'
+    if (spLower.includes('0432a08a') || spLower.includes('1d0a69df') || rec.base?.prototype === 15206 || rec.base?.nameIndex === 5688) return 'Geode'
+    if (rec.base?.prototype === 15201 || rec.base?.nameIndex === 5682) return "Li'tani"
+    if (rec.base?.prototype === 15210 || rec.base?.nameIndex === 5691) return 'Mnura Coin'
     if (spLower.includes('63cd9da0')) return 'Virgil'
     if (spLower.includes('afd80937')) return 'Sogg Mead Mug'
     if (spLower.includes('fc519f79')) return 'Magnus'
@@ -832,6 +1145,16 @@ export class AuthoritativeGuiBridge {
       if (idLower.includes('08ec7bf7')) return "Torian Kel's Ancestral Sword"
       if (idLower.includes('87ace252')) return 'Ceremonial Silver Dagger'
       if (idLower.includes('fd3227ac')) return 'Void Ring'
+      if (idLower.includes('92f034ea')) return 'Heartstone'
+      if (idLower.includes('446a5060')) return 'Lava Rock'
+      if (idLower.includes('1210de31')) return 'Passion Root'
+      if (idLower.includes('26ac1c90')) return 'Olive Branch'
+      if (idLower.includes('44f862b4')) return 'Ruby'
+      if (idLower.includes('9ab405ca')) return 'Black Diamond'
+      if (idLower.includes('0432a08a') || idLower.includes('1d0a69df')) return 'Geode'
+    }
+    if (clean.startsWith('crafted:')) {
+      return clean.slice(8).replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
     }
     const genericNames = new Set(['', 'Item', 'Generic', 'Food', 'Weapon', 'Armor', 'Written', 'Written item', 'Scroll', 'Key', 'Ammo'])
     if (clean && !genericNames.has(clean)) return clean
@@ -863,12 +1186,14 @@ export class AuthoritativeGuiBridge {
           ...it,
           label: this.enrichItemLabel(it.label, it.prototypeId, it.id),
         }))
-      : snapItems.map(it => ({
-          id: it.id,
-          label: it.name,
-          quantity: it.quantity,
-          type: it.category,
-        }))
+      : snapItems
+          .filter(it => !it.id.startsWith('crafted-crafted:'))
+          .map(it => ({
+            id: it.id,
+            label: this.enrichItemLabel(it.name, undefined, it.id),
+            quantity: it.quantity,
+            type: it.category,
+          }))
     const seen = new Set(baseRows.map(r => r.id))
     for (const extra of this.lootedRetailItems) {
       if (!seen.has(extra.id)) {
@@ -1209,6 +1534,30 @@ export class AuthoritativeGuiBridge {
       this.pushLog("Carry the Dragon's Blood into the Temple of the Derian-Ka to restore the cursed skeleton.")
       this.scheduleSync(0)
       return { ok: true, action: 'examine-item', item: found.label }
+    }
+    if (
+      lower.includes('schematic')
+      || lower.includes('pyrotechnic axe')
+      || lower.includes('automaton')
+      || lower.includes("droch's warbringer")
+      || lower.includes('warbringer')
+    ) {
+      if (lower.includes('schematic') || found.type === 'Written' || found.type === 'Scroll' || found.type === 'Generic') {
+        const foundCat = ArcanumHudController.catalogs.schematics.find(
+          s => s.source === 'found' && (lower.includes(s.name.toLowerCase()) || s.name.toLowerCase().includes(lower.replace(/\s*schematic\s*/g, '').trim())),
+        )
+        if (foundCat) {
+          const learned = await this.learnFoundSchematic(foundCat.id)
+          if (learned.ok) {
+            const scIdx = this.lootedRetailItems.findIndex(i => i.id === found.id)
+            if (scIdx >= 0) this.lootedRetailItems.splice(scIdx, 1)
+            this.selectedDiscipline = foundCat.primaryDiscipline
+            this.selectedSchematicType = 'found'
+            this.openWindow('schematics')
+            return { ok: true, action: 'learn-schematic', item: found.label, documentTitle: foundCat.name }
+          }
+        }
+      }
     }
     if (lower.includes('note') || lower.includes('letter') || lower.includes('journal') || lower.includes('wilhemina')) {
       const noteText = this.retailGameNotes['1063'] ?? 'My dearest Jared,\n\nI board the I.F.S. Zephyr this morning bound for Tarant. Every newspaper hails this marvel of steam and hydrogen, yet I cannot shake an uneasy chill. Watch for my telegram upon arrival.\n\nForever yours,\nWilhemina'
@@ -1624,6 +1973,8 @@ export class AuthoritativeGuiBridge {
     let targetArea: { readonly id: number; readonly name: string; readonly description: string; readonly tile: readonly [number, number] } | null = null
     if (qLower.includes('ring of brodgar') || qLower === 'brodgar') {
       targetArea = { id: 14, name: 'Ring of Brodgar', description: 'Ancient circle of standing stones northwest of Roseborough.', tile: [96793, 111985] }
+    } else if (qLower.includes("kai'tan") || qLower.includes('kaitan')) {
+      targetArea = { id: 18, name: 'Gorgoth Pass', description: "Treacherous mountain pass housing the Altar of Kai'tan.", tile: [92252, 95842] }
     } else if (/^\d+$/.test(q) && this.retailGameAreas[q]) {
       targetArea = this.retailGameAreas[q]!
     } else {
@@ -1668,6 +2019,11 @@ export class AuthoritativeGuiBridge {
       else if (qLower.includes('gorgoth pass')) targetArea = { id: 18, name: 'Gorgoth Pass', description: 'A long forgotten pass joining the kingdoms of Dernholm and Caladon.', tile: [92287, 96014] }
       else if (qLower.includes('kree')) targetArea = { id: 43, name: 'Kree', description: 'Ruined barbarian city.', tile: [76973, 40699] }
       else if (qLower.includes('vooriden')) targetArea = { id: 26, name: 'Vooriden', description: 'Shrine village of Halcyon.', tile: [76127, 55779] }
+      else if (qLower.includes('bedokaan')) targetArea = { id: 34, name: 'The Bedokaan Village', description: 'Hidden marshland village of the Bedokaan.', tile: [20051, 75497] }
+      else if (qLower.includes('torg')) targetArea = { id: 69, name: "Torg's Altar", description: 'Ancient stone altar of Torg.', tile: [72805, 77797] }
+      else if (qLower.includes('kerlin')) targetArea = { id: 70, name: "Kerlin's Altar", description: 'Ancient altar of Kerlin, God of Coin.', tile: [26977, 56490] }
+      else if (qLower.includes('bolo')) targetArea = { id: 71, name: "Bolo's Altar", description: 'Secluded woodland altar of Bolo.', tile: [104610, 104104] }
+      else if (qLower.includes('ancient maze') || qLower === 'maze') targetArea = { id: 78, name: 'Ancient Maze', description: 'Overgrown labyrinth of weathered stone.', tile: [101345, 87527] }
       else return { ok: false, error: `Unknown overland destination "${q}"` }
     }
 
@@ -1915,6 +2271,12 @@ export class AuthoritativeGuiBridge {
       const toTake = action === 'take' && itemId ? current.filter(i => i.id === itemId) : [...current]
       const remaining = action === 'take' && itemId ? current.filter(i => i.id !== itemId) : []
       for (const item of toTake) {
+        if (item.type === 'Gold' || /^gold(\s+coins?)?$/i.test(item.label)) {
+          const coins = Math.max(1, item.quantity ?? 1)
+          await this.dispatchBeta('adjust-gold', { delta: coins })
+          this.pushLog(`Looted ${coins} gold coins.`)
+          continue
+        }
         if (!this.lootedRetailItems.some(existing => existing.id === item.id)) {
           this.lootedRetailItems.push(item)
         }
@@ -2762,7 +3124,9 @@ export class AuthoritativeGuiBridge {
         const base = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
         const subTrans = this.lookupSubMapTransition(rec)
         const sp = String(rec.sourcePath ?? rec.id ?? '')
-        const isInteractiveScenery = sp.toLowerCase().includes('99e92c8cb0e9') || sp.toLowerCase().includes('fa006f32') || sp.toLowerCase().includes('b5b59aa0')
+        const spLow = sp.toLowerCase()
+        const isPaganScenery = PAGAN_GOD_ALTARS.some(a => a.uuids.some(u => spLow.includes(u)))
+        const isInteractiveScenery = spLow.includes('99e92c8cb0e9') || spLow.includes('fa006f32') || spLow.includes('b5b59aa0') || isPaganScenery
         if (!base || (base.type === 'Scenery' && !subTrans && !isInteractiveScenery) || base.type === 'Wall' || base.type === 'Tile') continue
         if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
         const disp = subTrans?.objectName ?? this.resolveEntityDisplayName(rec)
@@ -2809,7 +3173,7 @@ export class AuthoritativeGuiBridge {
       const spCheck = sourceId.toLowerCase()
       if (spCheck.includes('10528b16e724')) {
         const wearingSpectacles = [...this.localEquippedSlots.values()].some(
-          it => it.prototypeId === 2806 || it.prototypeId === 8227 || it.label.toLowerCase().includes('spectacle'),
+          it => it.prototypeId === 2806 || it.prototypeId === 8227 || it.prototypeId === 8203 || it.prototypeId === 8204 || /spectacle|glasses|eye gear|goggle/i.test(it.label),
         ) || this.dialogueGlobalFlags.get(2095) === 1 || this.hasDialogueItem(2806)
         if (!wearingSpectacles) {
           this.pushLog('Solid mountain rock blocks the cliffside. Only Wheel Clan crystal lenses can pierce the illusion.')
@@ -2893,6 +3257,13 @@ export class AuthoritativeGuiBridge {
         const iso = (found.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined)?.classes?.current?.sprite?.iso
         if (iso) iso.visible = false
         const proto = (base as { prototype?: number }).prototype
+        if (entType === 'Gold' || /^gold(\s+coins?)?$/i.test(displayName)) {
+          const coins = Math.max(1, (found as { gold?: { quantity?: number } }).gold?.quantity ?? 1)
+          await this.dispatchBeta('adjust-gold', { delta: coins })
+          this.pushLog(`Picked up ${coins} gold coins.`)
+          this.scheduleSync(0)
+          return { ok: true, action: 'pickup-gold', targetId: sourceId, name: `${coins} Gold Coins` }
+        }
         if (!this.lootedRetailItems.some(i => i.id === sourceId)) {
           this.lootedRetailItems.push({
             id: sourceId,
@@ -2985,6 +3356,11 @@ export class AuthoritativeGuiBridge {
       }
       this.scheduleSync(0)
       return { ok: true, action: 'collect-dragons-blood', targetId: sourceId, name: 'The Dragon Pool', items: ["Dragon's Blood"] }
+    }
+
+    const matchedAltar = PAGAN_GOD_ALTARS.find(a => a.uuids.some(u => sourceId.toLowerCase().includes(u)))
+    if (matchedAltar) {
+      return await this.offerAtPaganAltar(matchedAltar, sourceId)
     }
 
     const isPelojianSpirit = sourceId.includes('F5B47B99') || sourceId.includes('8630A5FE')
@@ -3116,7 +3492,9 @@ export class AuthoritativeGuiBridge {
     if (!data || data.scriptOff === true) return
     const t = typeof data.type === 'string' ? data.type : ''
     const subTrans = this.lookupSubMapTransition(data)
-    if (!t || t === 'Tile' || t === 'Facade' || (t === 'Scenery' && !subTrans) || t === 'Wall') return
+    const spClick = typeof data.sourcePath === 'string' ? data.sourcePath.toLowerCase() : ''
+    const isAltarScenery = PAGAN_GOD_ALTARS.some(a => a.uuids.some(u => spClick.includes(u)))
+    if (!t || t === 'Tile' || t === 'Facade' || (t === 'Scenery' && !subTrans && !isAltarScenery) || t === 'Wall') return
     const sourcePath = typeof data.sourcePath === 'string' ? data.sourcePath : ''
     if (!sourcePath) return
     if (!subTrans && t !== 'Container') {
@@ -3173,19 +3551,652 @@ export class AuthoritativeGuiBridge {
     return null
   }
 
+  getEffectiveSkillState(rawSkillId: string): {
+    readonly skillId: string
+    readonly label: string
+    readonly ranks: number
+    readonly training: 'none' | 'apprentice' | 'expert' | 'master'
+    readonly tierNum: 0 | 1 | 2 | 3
+  } {
+    const norm = rawSkillId.trim().toLowerCase().replaceAll('_', '-')
+    const troika = TROIKA_SKILL_BY_INDEX.find(s => s.id === norm || s.label.toLowerCase() === norm)
+    const skillId = troika?.id ?? norm
+    const label = troika?.label ?? skillId.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+    const actorSkills = this.controller.viewModel.snapshot?.actor.skills ?? {}
+    const snapEntry = actorSkills[skillId] ?? actorSkills[skillId.replaceAll('-', '_')]
+    const snapRanks = snapEntry?.ranks ?? 0
+    const localRanks = this.localSkillRanks.get(skillId) ?? 0
+    const ranks = Math.min(5, Math.max(snapRanks, localRanks))
+    const tierOrder = { none: 0, apprentice: 1, expert: 2, master: 3 } as const
+    const snapTraining = snapEntry?.training ?? 'none'
+    const localTraining = this.localSkillTraining.get(skillId) ?? 'none'
+    const training = tierOrder[localTraining] >= tierOrder[snapTraining] ? localTraining : snapTraining
+    return {
+      skillId,
+      label,
+      ranks,
+      training,
+      tierNum: tierOrder[training],
+    }
+  }
+
+  async allocateSkill(rawSkillId: string, delta = 1): Promise<{ ok: boolean; skillId: string; ranks?: number; training?: string; error?: string }> {
+    const state = this.getEffectiveSkillState(rawSkillId)
+    const cp = this.controller.viewModel.snapshot?.actor.unspentPoints ?? 0
+    if (delta > 0 && cp <= 0) {
+      this.pushLog('No unspent Character Points available.')
+      this.scheduleSync(0)
+      return { ok: false, skillId: state.skillId, error: 'No unspent Character Points available' }
+    }
+    const steps = Math.max(1, Math.abs(Math.trunc(delta)))
+    const dir = delta < 0 ? -1 : 1
+    let lastOutcome: Record<string, unknown> | null = null
+    for (let s = 0; s < steps; s++) {
+      lastOutcome = await this.dispatchBeta('allocate-skill', { skillId: state.skillId, delta: dir })
+      if (!lastOutcome) break
+    }
+    const updatedSnap = this.controller.viewModel.snapshot?.actor.skills[state.skillId]
+    const nextRanks = updatedSnap?.ranks ?? Math.min(5, Math.max(0, state.ranks + dir * steps))
+    this.localSkillRanks.set(state.skillId, nextRanks)
+    if (state.skillId === 'persuasion') {
+      this.persuasionQuarterRanks = Math.max(this.persuasionQuarterRanks, nextRanks * 4)
+    }
+    this.pushLog(`Trained ${state.label} (Rank ${nextRanks}/5).`)
+    this.scheduleSync(0)
+    return { ok: Boolean(lastOutcome), skillId: state.skillId, ranks: nextRanks, training: updatedSnap?.training ?? state.training }
+  }
+
   async allocateAttribute(statId: string, delta = 1): Promise<{ ok: boolean; statId: string; delta: number }> {
     const norm = statId.trim().toLowerCase()
-    if (norm === 'persuasion') {
-      await this.dispatchBeta('allocate-skill', { skillId: 'persuasion', delta })
-      this.persuasionQuarterRanks += Math.max(1, delta) * 4
-      this.pushLog(`Trained Persuasion (+${Math.max(1, delta)} rank).`)
-      this.scheduleSync(0)
-      return { ok: true, statId: 'persuasion', delta }
+    const maybeSkill = TROIKA_SKILL_BY_INDEX.find(s => s.id === norm.replaceAll('_', '-') || s.label.toLowerCase() === norm)
+    if (maybeSkill) {
+      const sk = await this.allocateSkill(maybeSkill.id, delta)
+      return { ok: sk.ok, statId: maybeSkill.id, delta }
     }
     await this.dispatchBeta('allocate-attribute', { statId: norm, delta })
     this.allocatedAttributeBonuses.set(norm, (this.allocatedAttributeBonuses.get(norm) ?? 0) + delta)
     this.scheduleSync(0)
     return { ok: true, statId: norm, delta }
+  }
+
+  private resolveSpellCatalogEntry(spellIdOrQuery: number | string) {
+    const catalog = ArcanumHudController.catalogs.spells
+    if (typeof spellIdOrQuery === 'number' && Number.isFinite(spellIdOrQuery)) {
+      return catalog.find(s => s.spellId === Math.trunc(spellIdOrQuery)) ?? null
+    }
+    const q = String(spellIdOrQuery).trim()
+    if (!q) return null
+    if (/^\d+$/.test(q)) {
+      const idNum = Number(q)
+      return catalog.find(s => s.spellId === idNum) ?? null
+    }
+    const qLower = q.toLowerCase()
+    return catalog.find(s => s.name.toLowerCase() === qLower)
+      ?? catalog.find(s => s.name.toLowerCase().includes(qLower))
+      ?? null
+  }
+
+  async learnSpell(spellIdOrQuery: number | string): Promise<{ ok: boolean; spellId?: number; spellName?: string; college?: string; tier?: number; error?: string }> {
+    const def = this.resolveSpellCatalogEntry(spellIdOrQuery)
+    if (!def) return { ok: false, error: `Unknown spell "${String(spellIdOrQuery)}"` }
+    const known = new Set(this.controller.viewModel.snapshot?.actor.knownSpells ?? [])
+    if (isSpellKnownInSet(known, def) || this.learnedSpellIds.has(def.spellId)) {
+      return { ok: true, spellId: def.spellId, spellName: def.name, college: def.college, tier: def.tier }
+    }
+    const res = await this.dispatchBeta('learn-spell', { spellId: def.spellId })
+    if (!res) {
+      return { ok: false, spellId: def.spellId, spellName: def.name, error: this.actionLog[this.actionLog.length - 1] ?? `Could not learn ${def.name}` }
+    }
+    this.learnedSpellIds.add(def.spellId)
+    this.selectedCollege = def.college
+    this.pushLog(`Learned ${def.name} (${def.college.replace('-', ' ')} Tier ${def.tier})!`)
+    this.scheduleSync(0)
+    return { ok: true, spellId: def.spellId, spellName: def.name, college: def.college, tier: def.tier }
+  }
+
+  async castSpellOnWorldTarget(
+    spellIdOrQuery: number | string,
+    targetQuery?: string,
+    destinationQuery?: string,
+  ): Promise<{ ok: boolean; spellId?: number; spellName?: string; effectCategory?: string; targetId?: string; targetName?: string; damage?: number; healedHp?: number; killed?: boolean; xpAwarded?: number; destination?: string; error?: string }> {
+    const def = this.resolveSpellCatalogEntry(spellIdOrQuery)
+    if (!def) return { ok: false, error: `Unknown spell "${String(spellIdOrQuery)}"` }
+
+    const clientAny = this.client as unknown as {
+      player?: { base?: { location?: { x: number; y: number } } }
+      map?: { id?: string }
+      world?: { entityManager?: { entities?: Map<string, unknown> } }
+    }
+    const entities = clientAny.world?.entityManager?.entities
+    const pLoc: readonly [number, number] = clientAny.player?.base?.location
+      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)]
+      : [0, 0]
+
+    if (def.name === 'Teleport' || def.effectCategory === 'teleport') {
+      const betaRes = await this.dispatchBeta('cast-spell', { spellId: def.spellId })
+      if (!betaRes) {
+        return { ok: false, spellId: def.spellId, spellName: def.name, error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed' }
+      }
+      if (destinationQuery && destinationQuery.trim()) {
+        const traveled = await this.travelToOverlandArea(destinationQuery.trim())
+        if (traveled.ok) {
+          this.pushLog(`Cast ${def.name} — materialized instantaneously at ${traveled.name}!`)
+          this.scheduleSync(0)
+          return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory, destination: traveled.name }
+        }
+        return { ok: false, spellId: def.spellId, spellName: def.name, error: traveled.error ?? 'Teleport destination failed' }
+      }
+      this.openWindow('overland')
+      this.pushLog(`Cast ${def.name} — choose a destination on the World Map to materialize there!`)
+      this.scheduleSync(0)
+      return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory }
+    }
+
+    if (def.name === 'Unlocking Cantrip') {
+      let lockEnt: Record<string, unknown> | null = null
+      let bestDist = Infinity
+      const q = (targetQuery ?? this.controller.viewModel.selectedTarget?.id ?? '').trim().toLowerCase()
+      if (entities && typeof entities.values === 'function') {
+        for (const ent of entities.values()) {
+          const rec = ent as Record<string, unknown>
+          if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+          const base = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+          if (!base || (base.type !== 'Portal' && base.type !== 'Container')) continue
+          if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+          const sp = String(rec.sourcePath ?? rec.id ?? '')
+          const disp = this.resolveEntityDisplayName(rec)
+          const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
+          const matchesQuery = q ? (sp.toLowerCase() === q || sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q)) : (d <= 14 && rec.portalOpen !== true)
+          if (matchesQuery && d < bestDist) {
+            bestDist = d
+            lockEnt = rec
+          }
+        }
+      }
+      const lockTargetId = lockEnt ? String(lockEnt.sourcePath ?? lockEnt.id ?? '') : (targetQuery || 'nearest-lock')
+      const betaRes = await this.dispatchBeta('cast-spell', { spellId: def.spellId, targetId: lockTargetId })
+      if (!betaRes) {
+        return { ok: false, spellId: def.spellId, spellName: def.name, error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed' }
+      }
+      let targetName = 'Lock'
+      if (lockEnt) {
+        targetName = this.resolveEntityDisplayName(lockEnt)
+        const entType = (lockEnt.base as { type?: string } | undefined)?.type
+        if (entType === 'Portal') {
+          await this.toggleWorldPortal(lockTargetId, true)
+        } else {
+          await this.interactWithWorldEntity(lockTargetId)
+        }
+      }
+      this.pushLog(`Cast Unlocking Cantrip — arcane tumblers snap open on ${targetName}!`)
+      this.scheduleSync(0)
+      return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory, targetId: lockTargetId, targetName }
+    }
+
+    if (def.name === 'Divine Magic') {
+      const betaRes = await this.dispatchBeta('cast-spell', { spellId: def.spellId })
+      if (!betaRes) {
+        return { ok: false, spellId: def.spellId, spellName: def.name, error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed' }
+      }
+      const snapItems = this.controller.viewModel.snapshot?.actor.inventory ?? []
+      for (const it of snapItems) {
+        if (!it.identified) await this.dispatchBeta('identify-item', { itemId: it.id })
+      }
+      this.pushLog('Cast Divine Magic — revealed the true nature of all carried artifacts!')
+      this.scheduleSync(0)
+      return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory }
+    }
+
+    if (def.effectCategory === 'damage') {
+      this.syncStoryDrivenWorldEntities()
+      let found: Record<string, unknown> | null = null
+      let bestDist = Infinity
+      const q = (targetQuery ?? this.controller.viewModel.selectedTarget?.id ?? '').trim()
+      const qLower = q.toLowerCase()
+      if (entities && typeof entities.values === 'function') {
+        for (const ent of entities.values()) {
+          if (!ent || ent === (this.client as unknown as { player?: unknown }).player) continue
+          const rec = ent as Record<string, unknown>
+          if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+          const base = rec.base as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+          if (!base || base.type !== 'Npc') continue
+          if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+          const critter = rec.critter as { deathTime?: number; flags?: { has?: (f: string) => boolean } | string[] } | undefined
+          const anim = (rec.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
+          const dead = anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0
+          if (dead) continue
+          if ([...this.recruitedFollowerEntities.values()].includes(rec)) continue
+          const sp = String(rec.sourcePath ?? rec.id ?? '')
+          const disp = this.resolveEntityDisplayName(rec)
+          const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
+          if (q) {
+            if ((sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) && d < bestDist) {
+              bestDist = d
+              found = rec
+            }
+          } else {
+            const isAnimal = Array.isArray(critter?.flags) ? critter.flags.includes('Animal') : Boolean(critter?.flags?.has?.('Animal'))
+            const looksHostile = isAnimal || /wolf|kite|rat|bear|spider|zombie|skeleton|ghoul|bandit|thief|rogue|guard|beast|stalker|demon|kerghan|warven/i.test(disp)
+            if (looksHostile && d <= 22 && d < bestDist) {
+              bestDist = d
+              found = rec
+            }
+          }
+        }
+      }
+      if (!found) {
+        return { ok: false, spellId: def.spellId, spellName: def.name, error: q ? `No living target matched "${q}"` : 'No hostile target within spell range' }
+      }
+      const sourceId = String(found.sourcePath ?? found.id ?? '')
+      const displayName = this.resolveEntityDisplayName(found)
+      const betaRes = await this.dispatchBeta('cast-spell', { spellId: def.spellId, targetId: sourceId })
+      if (!betaRes) {
+        return { ok: false, spellId: def.spellId, spellName: def.name, error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed' }
+      }
+      const spellDamage = typeof betaRes.spellDamage === 'number' && betaRes.spellDamage > 0 ? betaRes.spellDamage : Math.max(12, def.tier * 16)
+      const base = found.base as { prototype?: number; health?: { damage?: number }; flags?: { add?: (f: string) => void } }
+      const critter = (found.critter ?? {}) as { flags?: { has?: (f: string) => boolean } | string[]; deathTime?: number }
+      const isAnimal = Array.isArray(critter.flags) ? critter.flags.includes('Animal') : Boolean(critter.flags?.has?.('Animal'))
+      let stats = this.retailCombatStats.get(sourceId)
+      if (!stats) {
+        const isKerghan = sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)
+        const isWarven = sourceId.includes('9B69841C') || /warven/i.test(displayName)
+        const defaultMax = isKerghan ? 120 : isWarven ? 36 : isAnimal ? 14 : /kite|wolf|bear|rat|zombie|bandit/i.test(displayName) ? 18 : 24
+        stats = { hp: defaultMax, maxHp: defaultMax }
+        this.retailCombatStats.set(sourceId, stats)
+      }
+      stats.hp = Math.max(0, stats.hp - spellDamage)
+      this.pushLog(`Cast ${def.name} on ${displayName} for ${spellDamage} arcane dmg!`)
+
+      let killed = false
+      let xpAwarded = 0
+      if (stats.hp <= 0) {
+        killed = true
+        xpAwarded = isAnimal ? 65 : 110
+        this.retailKills++
+        this.retailXpEarned += xpAwarded
+        critter.deathTime = 1
+        if (base.health) base.health.damage = 32000
+        base.flags?.add?.('Flat')
+        base.flags?.add?.('NoBlock')
+        const iso = (found.visual as { classes?: { current?: { sprite?: { iso?: { alpha?: number; angle?: number } } } } } | undefined)?.classes?.current?.sprite?.iso
+        if (iso) {
+          iso.alpha = 0.72
+          iso.angle = -78
+        }
+        const curMapId = clientAny.map?.id ?? ''
+        const entProto = base.prototype ?? 0
+        const isVoidBeast = curMapId === 'Void' && ((entProto >= 28456 && entProto <= 28459) || /lizard|beast|stalker/i.test(displayName))
+        if (!this.retailLootInventories.has(sourceId)) {
+          const builtLoot = this.buildRetailEntityLoot(found, sourceId)
+          if (isVoidBeast && !builtLoot.some(i => i.prototypeId === 5620 || i.prototypeId === 15198)) {
+            this.retailLootInventories.set(sourceId, [
+              ...builtLoot,
+              { id: `${sourceId}#carcass-5620`, label: 'Animal Carcass', quantity: 1, type: 'Generic', prototypeId: 5620 },
+            ])
+          } else if (builtLoot.length === 0) {
+            this.retailLootInventories.set(sourceId, isAnimal ? [
+              { id: `${sourceId}#pelt`, label: `${displayName} Pelt`, quantity: 1, type: 'Generic', prototypeId: 15100 },
+            ] : [
+              { id: `${sourceId}#coins`, label: 'Gold Coins', quantity: 12, type: 'Gold', prototypeId: 9076 },
+            ])
+          }
+        }
+        this.pushLog(`Defeated ${displayName} with ${def.name}! (+${xpAwarded} XP)`)
+        if (sourceId.includes('9B69841C') || /warven/i.test(displayName)) {
+          this.dialogueGlobalFlags.set(2091, 1)
+          this.dialogueGlobalFlags.set(2068, 1)
+          this.dialogueGlobalFlags.set(2060, 1)
+          this.retailQuestStates.set(1057, 4)
+          this.syncStoryDrivenWorldEntities()
+          this.pushLog("With the Warven slain, Arronax's magickal prison shell shatters!")
+        }
+        if (sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)) {
+          this.retailQuestStates.set(1030, 4)
+          void this.dispatchBeta('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
+          this.retailStoryState = 24
+          this.dialogueGlobalFlags.set(2676, 1)
+          this.triggerRetailEndgameEpilogue('combat')
+        }
+        void this.dispatchBeta('adjust-gold', { delta: 0, xpDelta: xpAwarded })
+        void this.dispatchBeta('npc-attack', {
+          targetNpcId: sourceId,
+          damage: spellDamage,
+          killed: true,
+        })
+      }
+      this.controller.setSelectedTarget({
+        id: sourceId,
+        name: displayName,
+        kind: killed ? 'corpse' : 'npc',
+        hp: stats.hp,
+        maxHp: stats.maxHp,
+        hostile: !killed,
+        corpseId: killed ? sourceId : null,
+      })
+      this.scheduleSync(0)
+      return {
+        ok: true,
+        spellId: def.spellId,
+        spellName: def.name,
+        effectCategory: def.effectCategory,
+        targetId: sourceId,
+        targetName: displayName,
+        damage: spellDamage,
+        killed,
+        xpAwarded,
+      }
+    }
+
+    const betaRes = await this.dispatchBeta('cast-spell', {
+      spellId: def.spellId,
+      ...(targetQuery ? { targetId: targetQuery } : {}),
+    })
+    if (!betaRes) {
+      return { ok: false, spellId: def.spellId, spellName: def.name, error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed' }
+    }
+    const healedHp = typeof betaRes.healedHp === 'number' ? betaRes.healedHp : 0
+    if (def.effectCategory === 'heal' || def.effectCategory === 'resurrect') {
+      this.pushLog(`Cast ${def.name} (+${healedHp} HP restored).`)
+    } else {
+      this.pushLog(`Cast ${def.name}${def.maintained ? ' (maintained)' : ''}!`)
+    }
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      spellId: def.spellId,
+      spellName: def.name,
+      effectCategory: def.effectCategory,
+      ...(healedHp > 0 ? { healedHp } : {}),
+    }
+  }
+
+  resolveSchematicIngredients(sc: {
+    readonly id: string
+    readonly name: string
+    readonly source?: string
+    readonly primaryDiscipline: string
+    readonly degree?: number
+    readonly ingredientA: string
+    readonly ingredientB: string
+  }): readonly [string, string] {
+    if (CANONICAL_FOUND_SCHEMATIC_PARTS[sc.id]) {
+      return CANONICAL_FOUND_SCHEMATIC_PARTS[sc.id]!
+    }
+    const discPairs = CANONICAL_RETAIL_DEGREE_PARTS[sc.primaryDiscipline]
+    const degIdx = typeof sc.degree === 'number' && sc.degree >= 1
+      ? sc.degree - 1
+      : (() => {
+          const tail = Number(sc.id.split(':').pop())
+          return Number.isFinite(tail) && tail >= 1 ? tail - 1 : 0
+        })()
+    if (discPairs && discPairs[degIdx]) {
+      return discPairs[degIdx]!
+    }
+    const humanize = (raw: string) => {
+      const leaf = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw
+      return leaf.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+    }
+    return [humanize(sc.ingredientA), humanize(sc.ingredientB)]
+  }
+
+  async learnTechDiscipline(disciplineOrQuery?: string): Promise<{ ok: boolean; discipline?: string; degree?: number; error?: string }> {
+    const raw = (disciplineOrQuery ?? this.selectedDiscipline).trim()
+    const mapped = DISCIPLINE_ID_MAP[raw] ?? raw.toLowerCase().replace(/\s+/g, '-')
+    if (!(DISCIPLINE_ORDER as readonly string[]).includes(mapped)) {
+      return { ok: false, error: `Unknown technological discipline "${raw}"` }
+    }
+    this.selectedDiscipline = mapped
+    const res = await this.dispatchBeta('learn-tech-degree', { discipline: mapped })
+    if (!res) {
+      return { ok: false, discipline: mapped, error: this.actionLog[this.actionLog.length - 1] ?? `Could not learn ${mapped}` }
+    }
+    const deg = typeof res.degree === 'number' ? res.degree : (this.controller.viewModel.snapshot?.actor.disciplines[mapped] ?? 1)
+    const learnedSchem = ArcanumHudController.catalogs.schematics.find(
+      s => s.primaryDiscipline === mapped && s.source === 'learned' && s.degree === deg,
+    )
+    this.pushLog(`Learned ${mapped.replace('-', ' ')} Degree ${deg}${learnedSchem ? `: ${learnedSchem.name}` : ''}!`)
+    this.scheduleSync(0)
+    return { ok: true, discipline: mapped, degree: deg }
+  }
+
+  async learnFoundSchematic(schematicIdOrQuery: string): Promise<{ ok: boolean; schematicId?: string; name?: string; error?: string }> {
+    const q = schematicIdOrQuery.trim().toLowerCase()
+    const found = ArcanumHudController.catalogs.schematics.find(
+      s => s.source === 'found' && (s.id.toLowerCase() === q || s.name.toLowerCase() === q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q)),
+    )
+    if (!found) return { ok: false, error: `Unknown found schematic "${schematicIdOrQuery}"` }
+    const res = await this.dispatchBeta('learn-found-schematic', { schematicId: found.id })
+    if (!res) {
+      return { ok: false, schematicId: found.id, error: this.actionLog[this.actionLog.length - 1] ?? `Could not learn ${found.name}` }
+    }
+    this.learnedFoundSchematicIds.add(found.id)
+    this.selectedDiscipline = found.primaryDiscipline
+    this.selectedSchematicType = 'found'
+    this.pushLog(`Studied Found Schematic: ${found.name}!`)
+    this.scheduleSync(0)
+    return { ok: true, schematicId: found.id, name: found.name }
+  }
+
+  async craftRetailOrBetaSchematic(schematicIdOrQuery?: string): Promise<{ ok: boolean; schematicId?: string; outputItem?: string; consumed?: readonly [string, string]; quantity?: number; error?: string }> {
+    const catalog = ArcanumHudController.catalogs.schematics
+    const list = this.currentDisciplineSchematics()
+    const currentFallback = list[this.schematicPageIndex] ?? list[0]
+    const q = (schematicIdOrQuery ?? '').trim().toLowerCase()
+    const schematic = q
+      ? (catalog.find(s => s.id.toLowerCase() === q || s.name.toLowerCase() === q)
+        ?? catalog.find(s => s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q))
+        ?? null)
+      : (currentFallback ?? null)
+    if (!schematic) return { ok: false, error: `Unknown schematic "${schematicIdOrQuery ?? ''}"` }
+
+    const [ingALabel, ingBLabel] = this.resolveSchematicIngredients(schematic)
+    const inv = this.getUnifiedInventoryItems().filter(i => !i.equippedSlot)
+    const matchesIng = (row: ItemRow, humanLabel: string, rawCode: string): boolean => {
+      const l = row.label.toLowerCase()
+      const h = humanLabel.toLowerCase()
+      const r = rawCode.toLowerCase()
+      return l === h || l === r || l.includes(h) || h.includes(l)
+    }
+    const itemA = inv.find(row => matchesIng(row, ingALabel, schematic.ingredientA))
+    if (!itemA) {
+      const msg = `Missing ingredient: ${ingALabel} (for ${schematic.name})`
+      this.pushLog(msg)
+      this.scheduleSync(0)
+      return { ok: false, schematicId: schematic.id, error: msg }
+    }
+    const itemB = inv.find(row => (row.id !== itemA.id || (row.quantity ?? 1) >= 2) && matchesIng(row, ingBLabel, schematic.ingredientB))
+    if (!itemB) {
+      const msg = `Missing ingredient: ${ingBLabel} (for ${schematic.name})`
+      this.pushLog(msg)
+      this.scheduleSync(0)
+      return { ok: false, schematicId: schematic.id, error: msg }
+    }
+
+    const manualCount = inv.filter(row => /manual/i.test(row.label)).length
+    const res = await this.dispatchBeta('craft-beta-schematic', {
+      schematicId: schematic.id,
+      grantComponents: [schematic.ingredientA, schematic.ingredientB],
+      ...(this.learnedFoundSchematicIds.has(schematic.id) ? { learnFoundFirst: true } : {}),
+      ...(manualCount > 0 ? { manualBonus: manualCount * 15 } : {}),
+    })
+    if (!res) {
+      return {
+        ok: false,
+        schematicId: schematic.id,
+        error: this.actionLog[this.actionLog.length - 1] ?? `Cannot assemble ${schematic.name}`,
+      }
+    }
+
+    const consumeOne = (targetId: string) => {
+      const idx = this.lootedRetailItems.findIndex(i => i.id === targetId)
+      if (idx >= 0) {
+        const cur = this.lootedRetailItems[idx]!
+        if ((cur.quantity ?? 1) > 1) {
+          this.lootedRetailItems[idx] = { ...cur, quantity: (cur.quantity ?? 1) - 1 }
+        } else {
+          this.lootedRetailItems.splice(idx, 1)
+        }
+      }
+    }
+    consumeOne(itemA.id)
+    consumeOne(itemB.id)
+
+    const lowerOut = schematic.name.toLowerCase()
+    const outType =
+      /flintlock|revolver|rifle|cannon|gun|warbringer|sword|axe|staff|rod|grenade|cocktail|dynamite/.test(lowerOut)
+        ? 'Weapon'
+        : /ring|chapeau|jacket|gauntlet|helmet|chainmail|platemail|eye gear/.test(lowerOut)
+          ? 'Armor'
+          : /salve|restorer|cure|limiter|healing|drug|elixir|prowess|awareness|reflexes|marvel|energizer|revitalizer/.test(lowerOut)
+            ? 'Food'
+            : 'Generic'
+    const outId = `crafted:${schematic.id}`
+    const existingOut = this.lootedRetailItems.find(i => i.id === outId || i.label.toLowerCase() === lowerOut)
+    if (existingOut) {
+      const idx = this.lootedRetailItems.indexOf(existingOut)
+      this.lootedRetailItems[idx] = {
+        ...existingOut,
+        quantity: (existingOut.quantity ?? 1) + schematic.outputQuantity,
+      }
+    } else {
+      this.lootedRetailItems.push({
+        id: outId,
+        label: schematic.name,
+        quantity: schematic.outputQuantity,
+        type: outType,
+      })
+    }
+    this.pushLog(`Assembled ${schematic.name} from ${itemA.label} + ${itemB.label}!`)
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      schematicId: schematic.id,
+      outputItem: schematic.name,
+      consumed: [itemA.label, itemB.label],
+      quantity: schematic.outputQuantity,
+    }
+  }
+
+  async offerAtPaganAltar(
+    altarOrQuery: PaganGodAltarSpec | string,
+    sourceId = '',
+  ): Promise<{ ok: boolean; action: string; targetId?: string; name: string; blessing?: string; items?: string[]; error?: string }> {
+    const spec = typeof altarOrQuery === 'string'
+      ? PAGAN_GOD_ALTARS.find(
+          a => a.key === altarOrQuery.toLowerCase()
+            || a.altarLabel.toLowerCase().includes(altarOrQuery.toLowerCase())
+            || a.uuids.some(u => altarOrQuery.toLowerCase().includes(u)),
+        )
+      : altarOrQuery
+    if (!spec) return { ok: false, action: 'pagan-altar', name: 'Altar', error: `Unknown Pagan Altar "${String(altarOrQuery)}"` }
+
+    const missingPrereqs = spec.prerequisiteGods.filter(reqKey => !this.completedPaganAltars.has(reqKey))
+    if (missingPrereqs.length > 0) {
+      const prettyMissing = missingPrereqs
+        .map(k => PAGAN_GOD_ALTARS.find(a => a.key === k)?.altarLabel.replace(/^Altar of /, '') ?? k)
+        .join(', ')
+      const msg = `${spec.altarLabel} remains silent — you must first receive the blessings of ${prettyMissing}.`
+      this.pushLog(msg)
+      if (spec.key === 'velorien') {
+        this.openWrittenDocument({
+          title: 'Altar of Velorien — The All-Father',
+          kind: 'book',
+          pages: [
+            `THE THREE CIRCLES OF THE ANCIENT GODS\n\n"Only one who bears the Greater Blessings of all Three Circles — Halcyon of Truth, Moorindal of Shadow, and Kai'tan of Balance — may kneel before Velorien, Father of All."\n\nMissing Greater Blessings: ${prettyMissing}`,
+          ],
+        })
+      }
+      this.scheduleSync(0)
+      return { ok: false, action: 'pagan-altar-locked', targetId: sourceId || spec.key, name: spec.altarLabel, error: msg }
+    }
+
+    let consumedLabel: string | null = null
+    if (spec.requiredOfferingLabel && spec.matchOffering) {
+      const inv = this.getUnifiedInventoryItems()
+      const nonQuestRingFirst = spec.key === 'bolo'
+        ? (inv.find(it => spec.matchOffering!(it) && it.prototypeId !== 2804 && !/strange silver/i.test(it.label)) ?? inv.find(it => spec.matchOffering!(it)))
+        : inv.find(it => spec.matchOffering!(it))
+      if (!nonQuestRingFirst) {
+        const msg = `${spec.altarLabel} awaits its sacred offering: ${spec.requiredOfferingLabel}.`
+        this.pushLog(msg)
+        this.scheduleSync(0)
+        return { ok: false, action: 'pagan-altar-needs-offering', targetId: sourceId || spec.key, name: spec.altarLabel, error: msg }
+      }
+      consumedLabel = nonQuestRingFirst.label
+      const idx = this.lootedRetailItems.findIndex(i => i.id === nonQuestRingFirst.id)
+      if (idx >= 0) {
+        const cur = this.lootedRetailItems[idx]!
+        if ((cur.quantity ?? 1) > 1) this.lootedRetailItems[idx] = { ...cur, quantity: (cur.quantity ?? 1) - 1 }
+        else this.lootedRetailItems.splice(idx, 1)
+      }
+    }
+
+    for (const remId of spec.supersedes) {
+      this.activePaganBlessings.delete(remId)
+    }
+    this.completedPaganAltars.add(spec.key)
+    this.activePaganBlessings.set(spec.blessingId, spec.blessingName)
+    if (spec.gv1065Mask > 0) {
+      const prevMask = this.dialogueGlobalVariables.get(1065) ?? 0
+      this.dialogueGlobalVariables.set(1065, prevMask | spec.gv1065Mask)
+    }
+
+    const blessingPayload = {
+      blessingId: spec.blessingId,
+      name: spec.blessingName,
+      kind: 'blessing',
+      removeIds: [...spec.supersedes],
+      attributeDeltas: spec.attributeDeltas,
+      skillDeltas: spec.skillDeltas,
+      ...(spec.maxHpDelta ? { maxHpDelta: spec.maxHpDelta } : {}),
+      ...(spec.maxFatigueDelta ? { maxFatigueDelta: spec.maxFatigueDelta } : {}),
+    }
+    let blessingRes = await this.dispatchBeta('grant-blessing', blessingPayload)
+    if (!blessingRes) {
+      await new Promise(resolve => setTimeout(resolve, 250))
+      blessingRes = await this.dispatchBeta('grant-blessing', blessingPayload)
+    }
+    this.controller.setSelectedTarget({
+      id: sourceId || spec.key,
+      name: spec.altarLabel,
+      kind: 'object',
+    })
+    for (const [sk, delta] of Object.entries(spec.skillDeltas)) {
+      const next = this.getEffectiveSkillState(sk)
+      this.localSkillRanks.set(sk, Math.min(5, next.ranks))
+      if (sk === 'persuasion') {
+        this.persuasionQuarterRanks = Math.max(this.persuasionQuarterRanks, (next.ranks + delta) * 4)
+      }
+    }
+
+    if (spec.key === 'velorien') {
+      this.retailXpEarned += 2500
+      await this.dispatchBeta('adjust-gold', { delta: 0, xpDelta: 2500, fateDelta: 1 })
+      this.pushLog("Velorien the All-Father bestows His Supreme Blessing upon you! (+100 HP, +100 FT, +4 DX, +30% DR/MR, +2500 XP, +1 Fate Point)")
+      this.openWrittenDocument({
+        title: "Velorien's Supreme Blessing",
+        kind: 'book',
+        pages: [
+          "APOTHEOSIS OF VELORIEN, FATHER OF ALL\n\nGolden light erupts across the sunken Vendigrothian altar as the Three Circles of Halcyon, Moorindal, and Kai'tan converge into one.\n\n• +100 Maximum Health & +100 Maximum Fatigue\n• +4 Dexterity\n• +30% Damage Resistance & +30% Magick Resistance\n• +3 Ranks in Melee, Firearms, Dodge, Persuasion & Pick Pocket",
+        ],
+      })
+    } else {
+      this.pushLog(
+        consumedLabel
+          ? `Offered ${consumedLabel} upon the ${spec.altarLabel} — received ${spec.blessingName}!`
+          : `Prayed at the ${spec.altarLabel} — received ${spec.blessingName}!`,
+      )
+    }
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      action: 'pagan-blessing',
+      targetId: sourceId || spec.key,
+      name: spec.altarLabel,
+      blessing: spec.blessingName,
+      ...(consumedLabel ? { items: [consumedLabel] } : {}),
+    }
   }
 
   async toggleWorldPortal(queryOrId: string, forceOpen?: boolean): Promise<{ ok: boolean; portalId?: string; open?: boolean; pairedIds?: string[]; error?: string }> {
@@ -3800,6 +4811,57 @@ export class AuthoritativeGuiBridge {
         }
         return
       }
+      const atEff = /^at\s*(\d+)$/i.exec(token)
+      if (atEff) {
+        const skIdx = Number(atEff[1])
+        const skMeta = TROIKA_SKILL_BY_INDEX[skIdx]
+        if (skMeta) {
+          const cur = this.getEffectiveSkillState(skMeta.id)
+          const goldNow = this.controller.viewModel.snapshot?.actor.gold ?? 0
+          if (cur.ranks < 1) {
+            this.pushLog(`${dlg.npcName}: "You lack the basic aptitude in ${skMeta.label} — invest at least 1 rank first."`)
+          } else if (goldNow < 100) {
+            this.pushLog(`${dlg.npcName}: "Apprentice training in ${skMeta.label} costs 100 gold coins."`)
+          } else {
+            this.localSkillTraining.set(skMeta.id, 'apprentice')
+            void this.dispatchBeta('train-skill', { skillId: skMeta.id, targetTier: 'apprentice' })
+            this.pushLog(`Trained as an Apprentice in ${skMeta.label} (-100 gold)!`)
+          }
+        }
+        continue
+      }
+      const trEff = /^tr\s*(\d+)\s+([123])$/i.exec(token)
+      if (trEff) {
+        const skIdx = Number(trEff[1])
+        const tierNum = Number(trEff[2]) as 1 | 2 | 3
+        const skMeta = TROIKA_SKILL_BY_INDEX[skIdx]
+        if (skMeta) {
+          const tierName = tierNum === 3 ? 'master' : tierNum === 2 ? 'expert' : 'apprentice'
+          const minRanks = tierNum === 3 ? 5 : tierNum === 2 ? 3 : 1
+          const cur = this.getEffectiveSkillState(skMeta.id)
+          this.localSkillTraining.set(skMeta.id, tierName)
+          this.localSkillRanks.set(skMeta.id, Math.max(cur.ranks, minRanks))
+          void this.dispatchBeta('train-skill', {
+            skillId: skMeta.id,
+            targetTier: tierName,
+            freeFromDialogue: true,
+            grantMinRanks: cur.ranks < minRanks,
+            ...(tierNum === 3 ? { masteryQuestCompleted: true } : {}),
+          })
+          this.pushLog(`Achieved ${tierName[0]!.toUpperCase()}${tierName.slice(1)} Mastery in ${skMeta.label}!`)
+        }
+        continue
+      }
+      const rpEff = /^rp\s*(\d+)$/i.exec(token)
+      if (rpEff) {
+        const repId = Number(rpEff[1])
+        if (Number.isFinite(repId)) {
+          this.dialogueGlobalFlags.set(3000 + repId, 1)
+          const repText = this.retailQuestLog.reputations[String(repId)]
+          if (repText) this.pushLog(`Earned Reputation: ${repText}`)
+        }
+        continue
+      }
       const al = /^al\s*([+-]?\d+)$/i.exec(token)
       if (al) {
         this.pushLog(`Alignment shifted (${al[1]}).`)
@@ -3815,6 +4877,15 @@ export class AuthoritativeGuiBridge {
       return
     }
     const scriptId = Number(idMatch[1])
+    if (scriptId === 1040 && (entryLine === 8 || entryLine === 16 || entryLine === 24) && this.activeRetailDialogue) {
+      this.dialogueGlobalFlags.set(1007, 1)
+      this.activeRetailDialogue.nodeId = 370
+      const r370 = this.activeRetailDialogue.records.find(r => r.id === 370)
+      this.activeRetailDialogue.appliedNodes.add(370)
+      this.applyRetailDialogueEffects(r370?.effects)
+      this.scheduleSync(0)
+      return
+    }
     if (scriptId === 1046 && entryLine === 40 && this.activeRetailDialogue) {
       this.activeRetailDialogue.nodeId = 39
       this.scheduleSync(0)
@@ -4947,9 +6018,12 @@ export class AuthoritativeGuiBridge {
       }
       const trM = /^tr\s*(\d+)\s+(-?\d+)$/i.exec(clause)
       if (trM) {
-        const skillId = Number(trM[1])
+        const skillIdx = Number(trM[1])
         const wantTier = Number(trM[2])
-        const curTier = (skillId === 8 || skillId === 9 || skillId === 11) && this.persuasionQuarterRanks >= 12 ? 3 : 0
+        const skMeta = TROIKA_SKILL_BY_INDEX[skillIdx]
+        const curTier = skMeta
+          ? this.getEffectiveSkillState(skMeta.id).tierNum
+          : ((skillIdx === 8 || skillIdx === 9 || skillIdx === 11) && this.persuasionQuarterRanks >= 12 ? 3 : 0)
         if (wantTier > 0 && curTier < wantTier) return false
         if (wantTier < 0 && curTier > -wantTier) return false
         continue
@@ -5068,6 +6142,31 @@ export class AuthoritativeGuiBridge {
         : baseRec
       if (!rec) continue
       const rawOptText = rec.text.trim().replace(/@pcname@/gi, this.heroIdentity.name)
+      const trainerMacro = /^T:\s*([\d,\s]+)$/i.exec(rawOptText)
+      if (trainerMacro) {
+        const listedIndices = trainerMacro[1]!
+          .split(',')
+          .map(part => Number(part.trim()))
+          .filter(n => Number.isInteger(n) && n >= 0 && n < TROIKA_SKILL_BY_INDEX.length)
+        for (const skIdx of listedIndices) {
+          const skMeta = TROIKA_SKILL_BY_INDEX[skIdx]!
+          const skState = this.getEffectiveSkillState(skMeta.id)
+          if (skState.tierNum >= 1) continue
+          const trainLine = intel < 5
+            ? `Me learn ${skMeta.label}? (100 gold)`
+            : `Can you train me as an Apprentice in ${skMeta.label}? (100 gold)`
+          if (seenText.has(trainLine)) continue
+          seenText.add(trainLine)
+          const combinedEffects = [rec.effects, `at${skIdx}`].filter(Boolean).join(', ')
+          options.push({
+            id: rec.id * 100 + skIdx,
+            text: trainLine,
+            target: rec.target,
+            effects: combinedEffects,
+          })
+        }
+        continue
+      }
       const isBarter = /^B:?$/i.test(rawOptText)
       const text = /^E:?$/i.test(rawOptText)
         ? 'Good day.'
@@ -5600,7 +6699,8 @@ export class AuthoritativeGuiBridge {
     })
     this.client.listenUI('oa:ui:statAdjust', (statId: unknown, amount: unknown) => {
       if (typeof statId !== 'string' || typeof amount !== 'number' || amount === 0) return
-      if (this.latestCharacter?.supported) {
+      const heroSelected = this.controller.viewModel.snapshot?.actor.heroSelected === true
+      if (this.latestCharacter?.supported && !heroSelected) {
         if (amount < 0) return
         if (this.latestCharacter.unspentPoints <= 0) {
           this.pushLog('No unspent Character Points available.')
@@ -5615,7 +6715,7 @@ export class AuthoritativeGuiBridge {
           this.scheduleSync(0)
         })
       } else {
-        void this.dispatchBeta('allocate-attribute', { statId, delta: amount })
+        void this.allocateAttribute(statId, amount)
       }
     })
     this.client.listenUI('oa:ui:skillCategory', (catId: unknown) => {
@@ -5626,7 +6726,8 @@ export class AuthoritativeGuiBridge {
     })
     this.client.listenUI('oa:ui:skillAdjust', (skillId: unknown, amount: unknown) => {
       if (typeof skillId !== 'string' || typeof amount !== 'number' || amount === 0) return
-      if (this.latestCharacter?.supported) {
+      const heroSelected = this.controller.viewModel.snapshot?.actor.heroSelected === true
+      if (this.latestCharacter?.supported && !heroSelected) {
         if (amount < 0) return
         if (this.latestCharacter.unspentPoints <= 0) {
           this.pushLog('No unspent Character Points available.')
@@ -5641,7 +6742,7 @@ export class AuthoritativeGuiBridge {
           this.scheduleSync(0)
         })
       } else {
-        void this.dispatchBeta('allocate-skill', { skillId, delta: amount })
+        void this.allocateSkill(skillId, amount)
       }
     })
     this.client.listenUI('oa:ui:charSelectDiscipline', (discId: unknown) => {
@@ -5700,9 +6801,9 @@ export class AuthoritativeGuiBridge {
       if (!spell) return
       const known = new Set(this.controller.viewModel.snapshot?.actor.knownSpells ?? [])
       if (isSpellKnownInSet(known, spell)) {
-        void this.dispatchBeta('cast-spell', { spellId: spell.spellId })
+        void this.castSpellOnWorldTarget(spell.spellId)
       } else {
-        void this.dispatchBeta('learn-spell', { spellId: spell.spellId })
+        void this.learnSpell(spell.spellId)
       }
     })
     this.client.listenUI('oa:ui:schemaDiscipline', (name: unknown, type: unknown) => {
@@ -5725,7 +6826,7 @@ export class AuthoritativeGuiBridge {
     this.client.listenUI('oa:ui:schemaCraft', () => {
       const list = this.currentDisciplineSchematics()
       const current = list[this.schematicPageIndex]
-      if (current) void this.dispatchBeta('craft-beta-schematic', { schematicId: current.id })
+      if (current) void this.craftRetailOrBetaSchematic(current.id)
     })
 
     // Map Events
@@ -5829,14 +6930,11 @@ export class AuthoritativeGuiBridge {
     const slot = vm.hotbar[slotIndex]
     if (!slot || slot.kind === 'empty' || !slot.targetId) return
     if (slot.kind === 'spell') {
-      await this.dispatchBeta('cast-spell', {
-        spellId: Number(slot.targetId),
-        ...(vm.selectedTarget ? { targetId: vm.selectedTarget.id } : {}),
-      })
+      await this.castSpellOnWorldTarget(Number(slot.targetId), vm.selectedTarget?.id)
     } else if (slot.kind === 'schematic') {
-      await this.dispatchBeta('craft-beta-schematic', { schematicId: slot.targetId })
-    } else if (slot.kind === 'item' && this.client.player?.id) {
-      await this.client.useInventoryItem(slot.targetId, this.client.player.id)
+      await this.craftRetailOrBetaSchematic(slot.targetId)
+    } else if (slot.kind === 'item') {
+      await this.useOrEquipInventoryItem(slot.targetId)
     } else if (slot.kind === 'skill') {
       this.client.emitUI('oa:ui:useActiveSkill', slot.targetId)
     }
@@ -6573,6 +7671,27 @@ export class AuthoritativeGuiBridge {
               target = joNode
             }
           }
+          const etBranchM = /\b(et|mt)\s*(\d+)\s+(\d+)\b/i.exec(eff)
+          if (etBranchM) {
+            const opKind = etBranchM[1]!.toLowerCase()
+            const skIdx = Number(etBranchM[2])
+            const eligibleNode = Number(etBranchM[3])
+            const skMeta = TROIKA_SKILL_BY_INDEX[skIdx]
+            if (skMeta) {
+              const skState = this.getEffectiveSkillState(skMeta.id)
+              const reqRanks = opKind === 'mt' ? 5 : 3
+              const reqTier = opKind === 'mt' ? 2 : 1
+              if (skState.ranks >= reqRanks && skState.tierNum >= reqTier) {
+                if (this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === eligibleNode)) {
+                  target = eligibleNode
+                }
+              } else {
+                this.pushLog(
+                  `${this.activeRetailDialogue.npcName}: "${opKind === 'mt' ? 'Master' : 'Expert'} training in ${skMeta.label} requires ${opKind === 'mt' ? 'Expert' : 'Apprentice'} status and Rank ${reqRanks} (currently Rank ${skState.ranks})."`,
+                )
+              }
+            }
+          }
           if (!Number.isFinite(target) || target === 0) {
             this.activeRetailDialogue = null
           } else if (target < 0) {
@@ -6858,7 +7977,7 @@ export class AuthoritativeGuiBridge {
       const isKnown = btn.getAttribute('data-qspell-known') === '1'
       btn.onclick = e => {
         e.stopPropagation()
-        void this.dispatchBeta(isKnown ? 'cast-spell' : 'learn-spell', { spellId: id })
+        void (isKnown ? this.castSpellOnWorldTarget(id) : this.learnSpell(id))
       }
       btn.oncontextmenu = e => {
         e.preventDefault()
@@ -6888,7 +8007,7 @@ export class AuthoritativeGuiBridge {
       const name = btn.getAttribute('data-qschem-name') ?? 'Craft'
       btn.onclick = e => {
         e.stopPropagation()
-        void this.dispatchBeta('craft-beta-schematic', { schematicId: id })
+        void this.craftRetailOrBetaSchematic(id)
       }
       btn.oncontextmenu = e => {
         e.preventDefault()
@@ -7482,7 +8601,9 @@ export class AuthoritativeGuiBridge {
       const poisRec = derived.poisonRecovery
       const reactMod = derived.reactionModifier
       const maxFol = derived.maxFollowers
-      const mr = Math.max(0, Math.round(vm.aptitude / 2))
+      const hasVelorien = this.completedPaganAltars.has('velorien') || (snap?.actor.blessings ?? []).some(b => b.includes('Velorien'))
+      const dmgRes = hasVelorien ? 30 : 0
+      const mr = Math.min(95, Math.max(0, Math.round(vm.aptitude / 2)) + (hasVelorien ? 30 : 0))
       const derivedHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Derived Stats', { color: '#ffffff', align: 'center' })
       const resistHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Resistance', { color: '#ffffff', align: 'center' })
       derivedHost.innerHTML = `
@@ -7507,7 +8628,7 @@ export class AuthoritativeGuiBridge {
           <div class="oa-char-derived-right">
             <div class="oa-char-derived-hdr">${resistHdr}</div>
             <div class="oa-char-derived-col">
-              <div>Damage: 0</div>
+              <div>Damage: ${dmgRes}</div>
               <div>Magick: ${mr}</div>
               <div>Fire: 0</div>
               <div>Poison: ${cn * 2}</div>
@@ -7534,19 +8655,20 @@ export class AuthoritativeGuiBridge {
       ;(mgr.findWidget(`${colWidgetName}Switch`) as GuiButton | undefined)?.setActiveState(this.selectedCollege === colId)
     }
 
-    // Populate the 4 `GuiPropertyGauge` bars on `skillsTab` from both live CharacterSkillsView (`value / 20`) and BetaSnapshot fallback
+    // Populate the 4 `GuiPropertyGauge` bars on `skillsTab` from effective skill state + live CharacterSkillsView
     const catDefs = SKILL_CATEGORIES[this.selectedSkillCategory] ?? SKILL_CATEGORIES.combat!
-    const actorSkills = snap?.actor.skills ?? {}
-    const liveSkillRows = this.latestCharacter?.supported ? (this.latestCharacter.skills?.rows ?? []) : []
+    const liveSkillRows = (!heroSelected && this.latestCharacter?.supported) ? (this.latestCharacter.skills?.rows ?? []) : []
     for (let i = 0; i < 4; i++) {
       const def = catDefs[i]
       const gauge = mgr.findWidget(`skillTabGauge${i}`) as GuiPropertyGauge | undefined
       if (!gauge || !def) continue
       const liveRow = liveSkillRows.find(r => r.id === def.id)
-      const train = actorSkills[def.id]?.training ?? 'none'
+      const effSkill = this.getEffectiveSkillState(def.id)
+      const train = effSkill.training
+      const betaFillPct = Math.min(100, effSkill.ranks * 20)
       const fillPct = liveRow
-        ? Math.min(100, Math.max(0, Math.round((liveRow.value / liveRow.maximum) * 100)))
-        : Math.min(100, (actorSkills[def.id]?.ranks ?? 0) * 20)
+        ? Math.max(betaFillPct, Math.min(100, Math.max(0, Math.round((liveRow.value / liveRow.maximum) * 100))))
+        : betaFillPct
       gauge.setTitle(`${def.title}${train !== 'none' ? ` (${train[0]!.toUpperCase()})` : ''}`)
       gauge.setSkillId(def.id)
       gauge.setValue(fillPct)
@@ -7594,7 +8716,7 @@ export class AuthoritativeGuiBridge {
           e.stopPropagation()
           const id = Number(btn.getAttribute('data-spell-act'))
           const isKnown = btn.getAttribute('data-spell-known') === '1'
-          void this.dispatchBeta(isKnown ? 'cast-spell' : 'learn-spell', { spellId: id })
+          void (isKnown ? this.castSpellOnWorldTarget(id) : this.learnSpell(id))
         }
       })
       rightOverlay.querySelectorAll<HTMLButtonElement>('[data-action="arcanum-bind-spell"]').forEach(btn => {
@@ -7620,81 +8742,7 @@ export class AuthoritativeGuiBridge {
       const degreeTitle = degreeTitles[Math.min(degreeTitles.length - 1, learnedDegrees)] ?? 'Layman'
       const discPretty = this.selectedDiscipline.replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
       const expertise = Math.min(100, learnedDegrees * 14 + Math.max(0, -Math.round(vm.aptitude / 2)))
-      const RETAIL_DEGREE_PARTS: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
-        herbology: [
-          ['Ginka Root', 'Kadura Stem'],
-          ['Coca Leaves', 'Tobacco Leaves'],
-          ['Venom', 'Kadura Stem'],
-          ['Fatigue Restorer', 'Witchbane'],
-          ['Healing Salve', 'Coca Leaves'],
-          ['Accelerate Healing', 'Poppy Flowers'],
-          ['Wonder Drug', 'Big Chief Snake Oil'],
-        ],
-        chemistry: [
-          ['Varham\'s Aqua', 'Cleaned Bones'],
-          ['Electrolyte Solution', 'Metal Plates'],
-          ['Bromide', 'Perfume'],
-          ['Pete\'s Carbolic', 'Sulfur Pills'],
-          ['Mushrooms', 'Rubbing Alcohol'],
-          ['Venom', 'Bromide'],
-          ['Hallucinite', 'Paralyzer'],
-        ],
-        electric: [
-          ['Filament', 'Lantern'],
-          ['Capacitor', 'Copper Ring'],
-          ['Compass', 'Small Electrical Parts'],
-          ['Large Capacitor', 'Staff'],
-          ['Metal Shavings', 'Top Hat'],
-          ['Leather Jacket', 'Small Electrical Parts'],
-          ['Large Tesla Coil', ' shock Staff'],
-        ],
-        explosives: [
-          ['Fuel', 'Rag'],
-          ['Magnesium', 'Saltpeter'],
-          ['Charcoal', 'Fertilizer'],
-          ['Bromide', 'Flash Grenade'],
-          ['Black Powder', 'Metal Can'],
-          ['Fuel', 'Liquid Soap'],
-          ['Nitroglycerin', 'Saltpeter'],
-        ],
-        'gun-smithy': [
-          ['Broken Flintlock', 'Small Metal Tube'],
-          ['Revolver Chamber', 'Revolver Parts'],
-          ['Fine Revolver', 'Rifle Barrel'],
-          ['Fine Revolver', 'Muffler'],
-          ['Marksman Rifle', 'Spyglass'],
-          ['Clarington Rifle', 'Fine Hilt'],
-          ['Big Game Rifle', 'Metal Tube'],
-        ],
-        mechanical: [
-          ['Railroad Spike', 'Small Spring'],
-          ['Metal Casing', 'Small Spring'],
-          ['Lockpicks', 'Small Metal Tube'],
-          ['Pocket Watch', 'Spectacles'],
-          ['LargeJaw', 'Large Spring'],
-          ['Clockwork', 'Small Tin Plate'],
-          ['Arachnid Chassis', 'Steam Engine'],
-        ],
-        smithy: [
-          ['Iron Ore', 'Steel'],
-          ['Fine Hilt', 'Pure Ore'],
-          ['Dwarven Ore', 'Oak Haft'],
-          ['Leather Gloves', 'Sheet Metal'],
-          ['Leather Straps', 'Sheet Metal'],
-          ['Chainmail', 'Mithril Ore'],
-          ['Dwarven Steel', 'Elite Plate'],
-        ],
-        therapeutics: [
-          ['lodine', 'Mind\'s Eye'],
-          ['energizer', 'Tonic'],
-          ['Liquid Awareness', 'Coca Extract'],
-          ['Ginka Root', 'Stimulant'],
-          ['Bromide', 'Brain Builder'],
-          ['Quinine', 'Tonic Base'],
-          ['Energizer', 'Mind Marvel'],
-        ],
-      }
-      const fallbackList = RETAIL_DEGREE_PARTS[this.selectedDiscipline] ?? RETAIL_DEGREE_PARTS.herbology!
+      const fallbackList = CANONICAL_RETAIL_DEGREE_PARTS[this.selectedDiscipline] ?? CANONICAL_RETAIL_DEGREE_PARTS.herbology!
       const humanPart = (raw: string, fallback: string): string => {
         const leaf = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw
         if (/^\d+$/.test(leaf)) return fallback
@@ -7725,7 +8773,7 @@ export class AuthoritativeGuiBridge {
         </div>`
       rightOverlay.querySelector<HTMLButtonElement>('[data-learn-disc]')?.addEventListener('click', e => {
         e.stopPropagation()
-        void this.dispatchBeta('learn-tech-degree', { discipline: this.selectedDiscipline })
+        void this.learnTechDiscipline(this.selectedDiscipline)
       })
     } else {
       charEd.element?.setAttribute('data-arcanum-window', 'character')
@@ -7823,10 +8871,18 @@ export class AuthoritativeGuiBridge {
         break
       }
       case 'BlessCurse': {
-        const b = snap?.actor.blessings ?? []
+        const bSet = new Set<string>([...(snap?.actor.blessings ?? []), ...this.activePaganBlessings.values()])
+        const b = [...bSet]
         const c = snap?.actor.curses ?? []
+        const circleBits = this.dialogueGlobalVariables.get(1065) ?? 0
+        const circleSummary: string[] = []
+        if (circleBits & 1) circleSummary.push('Good Circle (Halcyon)')
+        if (circleBits & 2) circleSummary.push('Evil Circle (Moorindal)')
+        if ((circleBits & 12) === 12) circleSummary.push("Neutral Circle (Kai'tan)")
+        if (circleBits & 16) circleSummary.push('All-Father (Velorien)')
         leftPageHtml = `<h5 class="oa-book-subhdr">Divine Blessings</h5>` +
-          (b.length > 0 ? b.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('') : '<p class="oa-book-muted">No active blessings.</p>')
+          (b.length > 0 ? b.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('') : '<p class="oa-book-muted">No active blessings.</p>') +
+          (circleSummary.length > 0 ? `<div class="oa-book-entry" style="margin-top:8px"><strong>Circles Completed:</strong> ${escapeHtml(circleSummary.join(' · '))}</div>` : '')
         rightPageHtml = `<h5 class="oa-book-subhdr">Curses</h5>` +
           (c.length > 0 ? c.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('') : '<p class="oa-book-muted">No curses upon you.</p>')
         break
@@ -7975,29 +9031,21 @@ export class AuthoritativeGuiBridge {
         .replace(/[-_]+/g, ' ')
         .replace(/\b\w/g, ch => ch.toUpperCase())
     }
-    const DISC_PARTS: Readonly<Record<string, readonly [string, string]>> = {
-      herbology: ['Ginka Root', 'Kadura Stem'],
-      chemistry: ['Strong Poison', 'Saltpeter'],
-      electric: ['Capacitor', 'Copper Wire'],
-      explosives: ['Black Powder', 'Saltpeter'],
-      'gun-smithy': ['Gun Chassis', 'Flintlock Barrel'],
-      mechanical: ['Small Spring', 'Metal Plates'],
-      smithy: ['Pure Ore', 'Dwarven Steel'],
-      therapeutics: ['Elixir Base', 'Catalyst'],
-    }
-    const [fallbackA, fallbackB] = DISC_PARTS[current.primaryDiscipline] ?? ['Component A', 'Component B']
-    const ingALabel = humanizeId(current.ingredientA, fallbackA)
-    const ingBLabel = humanizeId(current.ingredientB, fallbackB)
+    const [ingALabel, ingBLabel] = this.resolveSchematicIngredients(current)
     const outputLabel = humanizeId(current.outputItemId, current.name)
 
-    const invTokens = (this.latestInventory?.items ?? []).map(i => i.label.toLowerCase()).concat(
-      (this.controller.viewModel.snapshot?.actor.inventory ?? []).flatMap(i => [i.name.toLowerCase(), i.id.toLowerCase()]),
-    )
-    const hasA = invTokens.some(n => n === current.ingredientA.toLowerCase() || n.includes(ingALabel.toLowerCase()))
-    const hasB = invTokens.some(n => n === current.ingredientB.toLowerCase() || n.includes(ingBLabel.toLowerCase()))
+    const unifiedTokens = this.getUnifiedInventoryItems()
+      .filter(i => !i.equippedSlot)
+      .map(i => i.label.toLowerCase())
+    const hasA = unifiedTokens.some(n => n === current.ingredientA.toLowerCase() || n.includes(ingALabel.toLowerCase()) || ingALabel.toLowerCase().includes(n))
+    const hasB = unifiedTokens.some(n => n === current.ingredientB.toLowerCase() || n.includes(ingBLabel.toLowerCase()) || ingBLabel.toLowerCase().includes(n))
     mgr.findWidget('schemaWin.schemeItem1')?.setSprite(hasA ? 'SchemHaveItem' : 'SchemNOItem')
     mgr.findWidget('schemaWin.schemeItem2')?.setSprite(hasB ? 'SchemHaveItem' : 'SchemNOItem')
     const clampedPageIndex = Math.min(list.length - 1, Math.max(0, this.schematicPageIndex))
+    const snap = this.controller.viewModel.snapshot
+    const isLearned = current.source === 'learned'
+      ? (snap?.actor.disciplines[current.primaryDiscipline] ?? 0) >= (current.degree ?? 1)
+      : (this.learnedFoundSchematicIds.has(current.id) || (snap?.actor.knownSchematics ?? []).includes(current.id))
 
     // Clean parchment header & dual component labels (`[230, 16]`, 448x122 + `[579, 166]` & `[579, 258]`)
     const hdrHost = ensureOverlayHost(schemaWin, 'schema-header', { left: 230, top: 16, width: 448, height: 122 })
@@ -8011,9 +9059,14 @@ export class AuthoritativeGuiBridge {
           <p class="oa-schema-desc">
             <strong>${escapeHtml(humanizeId(current.primaryDiscipline))}</strong> (Req. Expertise ${current.primaryExpertiseRequired})
             · Produces <strong>${escapeHtml(outputLabel)}</strong> ×${current.outputQuantity}
+            <button type="button" class="oa-book-pill oa-schema-craft-pill" data-schema-craft="1" ${isLearned && hasA && hasB ? '' : 'style="opacity:0.6"'} title="Assemble ${escapeHtml(current.name)} from ${escapeHtml(ingALabel)} + ${escapeHtml(ingBLabel)}">Assemble</button>
             <button type="button" class="oa-book-pill oa-schema-bind-pill" data-schema-bind="1" title="Bind schematic to Quickslot">+Quickslot</button>
           </p>
         </div>`
+      hdrHost.querySelector<HTMLButtonElement>('[data-schema-craft]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        void this.craftRetailOrBetaSchematic(current.id)
+      })
       hdrHost.querySelector<HTMLButtonElement>('[data-schema-bind]')?.addEventListener('click', e => {
         e.stopPropagation()
         this.bindEntryToQuickslot('schematic', current.id, current.name)
@@ -8592,6 +9645,12 @@ export class AuthoritativeGuiBridge {
       recordedRumors: [...this.recordedRumors],
       persuasionQuarterRanks: this.persuasionQuarterRanks,
       allocatedAttributeBonuses: [...this.allocatedAttributeBonuses.entries()],
+      localSkillRanks: [...this.localSkillRanks.entries()],
+      localSkillTraining: [...this.localSkillTraining.entries()],
+      completedPaganAltars: [...this.completedPaganAltars],
+      activePaganBlessings: [...this.activePaganBlessings.entries()],
+      learnedSpellIds: [...this.learnedSpellIds],
+      learnedFoundSchematicIds: [...this.learnedFoundSchematicIds],
       retailKills: this.retailKills,
       retailXpEarned: this.retailXpEarned,
       epilogueCompleted: this.epilogueCompleted,
@@ -8729,6 +9788,60 @@ export class AuthoritativeGuiBridge {
           this.allocatedAttributeBonuses.set(pair[0], pair[1])
         }
       }
+    }
+    if (Array.isArray(payload.localSkillRanks)) {
+      this.localSkillRanks.clear()
+      for (const pair of payload.localSkillRanks) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'number') {
+          this.localSkillRanks.set(pair[0], pair[1])
+        }
+      }
+    }
+    if (Array.isArray(payload.localSkillTraining)) {
+      this.localSkillTraining.clear()
+      for (const pair of payload.localSkillTraining) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && (pair[1] === 'none' || pair[1] === 'apprentice' || pair[1] === 'expert' || pair[1] === 'master')) {
+          this.localSkillTraining.set(pair[0], pair[1])
+        }
+      }
+    }
+    if (Array.isArray(payload.completedPaganAltars)) {
+      this.completedPaganAltars.clear()
+      for (const k of payload.completedPaganAltars) if (typeof k === 'string') this.completedPaganAltars.add(k)
+    }
+    if (Array.isArray(payload.activePaganBlessings)) {
+      this.activePaganBlessings.clear()
+      for (const pair of payload.activePaganBlessings) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string') {
+          this.activePaganBlessings.set(pair[0], pair[1])
+        }
+      }
+      const existingServerBlessings = new Set(this.controller.viewModel.snapshot?.actor.blessings ?? [])
+      for (const [bId, bName] of this.activePaganBlessings.entries()) {
+        if (!existingServerBlessings.has(bName)) {
+          const spec = PAGAN_GOD_ALTARS.find(a => a.blessingId === bId)
+          if (spec) {
+            await this.dispatchBeta('grant-blessing', {
+              blessingId: spec.blessingId,
+              name: spec.blessingName,
+              kind: 'blessing',
+              removeIds: [...spec.supersedes],
+              attributeDeltas: spec.attributeDeltas,
+              skillDeltas: spec.skillDeltas,
+              ...(spec.maxHpDelta ? { maxHpDelta: spec.maxHpDelta } : {}),
+              ...(spec.maxFatigueDelta ? { maxFatigueDelta: spec.maxFatigueDelta } : {}),
+            })
+          }
+        }
+      }
+    }
+    if (Array.isArray(payload.learnedSpellIds)) {
+      this.learnedSpellIds.clear()
+      for (const id of payload.learnedSpellIds) if (typeof id === 'number') this.learnedSpellIds.add(id)
+    }
+    if (Array.isArray(payload.learnedFoundSchematicIds)) {
+      this.learnedFoundSchematicIds.clear()
+      for (const id of payload.learnedFoundSchematicIds) if (typeof id === 'string') this.learnedFoundSchematicIds.add(id)
     }
     if (typeof payload.retailKills === 'number') this.retailKills = payload.retailKills
     if (typeof payload.retailXpEarned === 'number') this.retailXpEarned = payload.retailXpEarned

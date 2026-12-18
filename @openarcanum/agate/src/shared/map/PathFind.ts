@@ -48,9 +48,12 @@ export default class PathFind {
 
     // Cover both directions and every boundary cell. Empty/unloaded tiles remain
     // blocked; an object click must never force a wall or void to be walkable.
+    const isOverlandStreamed = (map as { isOverlandStreamed?: () => boolean }).isOverlandStreamed?.() === true
+    const maxStreamedRange = Math.max(96, Math.ceil(start.distanceTo(end)))
     let range = Math.max(8, Math.ceil(start.distanceTo(end) / 2))
     let checkedEndpoints = false
     for (;;) {
+      if (isOverlandStreamed && range > maxStreamedRange) return []
       const startX = Math.max(bounds.minX, Math.min(start.x, end.x) - range)
       const startY = Math.max(bounds.minY, Math.min(start.y, end.y) - range)
       const endX = Math.min(bounds.maxX, Math.max(start.x, end.x) + range)

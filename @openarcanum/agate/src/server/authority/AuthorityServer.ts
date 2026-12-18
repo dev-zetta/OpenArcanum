@@ -11629,7 +11629,11 @@ export class AuthorityServer {
   private syncAi(): boolean {
     let changed = false
     const services = this.ais?.size ? this.ais : new Map([[this.mapId, this.ai]])
+    const overlandCampaign =
+      (this.map as unknown as { isOverlandStreamed?: () => boolean })?.isOverlandStreamed?.() === true ||
+      (this.maps.get('Arcanum1-024-fixed') as unknown as { isOverlandStreamed?: () => boolean } | undefined)?.isOverlandStreamed?.() === true
     for (const [id, ai] of services) {
+      if (overlandCampaign && id !== this.mapId) continue
       this.assertHealthyWorld()
       const route = id === this.mapId && this.movement ? this.movement.path.slice(this.movement.index + 1) : []
       const reserved = route[0] || null
@@ -11638,10 +11642,15 @@ export class AuthorityServer {
       this.assertHealthyWorld()
     }
     if (this.aiActionsChanged) for (const [mapId, ai] of services) {
+      if (overlandCampaign && mapId !== this.mapId) continue
       this.assertHealthyWorld()
       const map = this.maps.get(mapId) ?? this.map
+      const bySourcePath = new Map<string, AuthorityEntity>()
+      for (const value of map.entityManager.entities.values()) {
+        if (value.sourcePath && !bySourcePath.has(value.sourcePath)) bySourcePath.set(value.sourcePath, value)
+      }
       for (const row of ai.snapshots()) {
-        const entity = [...map.entityManager.entities.values()].find(value => value.sourcePath === row.id)
+        const entity = bySourcePath.get(row.id)
         if (!entity || entity.base.flags.has('DontDraw') || (entity.scriptOff ?? entity.base.flags.has('Off')) || !this.scripts.canRunAi(row.id) || this.activeConversation?.targetId === row.id || !this.combat.canAct(row.id)) {
           changed = ai.cancel(row.id, this.activeConversation?.targetId === row.id ? 'conversation' : 'door-script-gate') || changed
           this.assertHealthyWorld()

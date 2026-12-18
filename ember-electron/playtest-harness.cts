@@ -140,7 +140,16 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const t = base.type;
           const subTransition = typeof bridge?.lookupSubMapTransition === 'function' ? bridge.lookupSubMapTransition(ent) : null;
           const spRaw = String(ent.sourcePath ?? ent.id ?? '').toLowerCase();
-          const isInteractiveScenery = spRaw.includes('99e92c8cb0e9') || spRaw.includes('fa006f32') || spRaw.includes('b5b59aa0');
+          const isInteractiveScenery =
+            spRaw.includes('99e92c8cb0e9')
+            || spRaw.includes('fa006f32')
+            || spRaw.includes('b5b59aa0')
+            || spRaw.includes('ed563b96519f')
+            || spRaw.includes('7bc37d809a59')
+            || spRaw.includes('dd4648ed1bbe')
+            || spRaw.includes('7787ec313459')
+            || spRaw.includes('9164ba35d255')
+            || spRaw.includes('e191f5a62d6e');
           if ((t === 'Scenery' && !subTransition && !isInteractiveScenery) || t === 'Wall' || t === 'Tile') continue;
           if (base.flags?.has?.('Inventory') || base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue;
           const tx = Math.round(base.location?.x ?? 0);
@@ -223,6 +232,28 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         prototypeId: i.prototypeId ?? null,
       }));
 
+      const skillIds = [
+        'bow', 'dodge', 'melee', 'throwing',
+        'backstab', 'pick-pocket', 'prowling', 'spot-trap',
+        'gambling', 'haggle', 'heal', 'persuasion',
+        'repair', 'firearms', 'pick-locks', 'disarm-traps',
+      ];
+      const activeSkills = {};
+      for (const sid of skillIds) {
+        const st = typeof bridge?.getEffectiveSkillState === 'function'
+          ? bridge.getEffectiveSkillState(sid)
+          : (snap?.actor?.skills?.[sid] ?? { ranks: 0, training: 'none' });
+        if ((st?.ranks ?? 0) > 0 || (st?.training && st.training !== 'none')) {
+          activeSkills[sid] = { ranks: st.ranks ?? 0, training: st.training ?? 'none' };
+        }
+      }
+      const mergedBlessings = [
+        ...new Set([
+          ...(snap?.actor?.blessings ?? []),
+          ...(bridge?.activePaganBlessings ? [...bridge.activePaganBlessings.values()] : []),
+        ]),
+      ];
+
       return {
         phase: inGame ? 'ingame' : (menuStage ?? 'loading'),
         renderer: { name: pixiRenderer?.name ?? 'unknown', gpuAdapter, frameCount: c?.scene?.frameCount ?? 0 },
@@ -236,7 +267,16 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           level: snap.actor.level,
           xp: snap.actor.experiencePoints,
           unspentPoints: snap.actor.unspentPoints,
+          aptitude: snap.actor.aptitude ?? 0,
           charisma: snap.actor.attributes?.charisma ?? 8,
+          attributes: snap.actor.attributes ?? {},
+          skills: activeSkills,
+          knownSpells: snap.actor.knownSpells ?? [],
+          maintainedSpells: snap.actor.maintainedSpells ?? [],
+          disciplines: snap.actor.disciplines ?? {},
+          knownSchematics: snap.actor.knownSchematics ?? [],
+          blessings: mergedBlessings,
+          completedAltars: bridge?.completedPaganAltars ? [...bridge.completedPaganAltars] : [],
           gold: snap.actor.gold,
           hp: [vm?.healthVial?.current ?? 0, vm?.healthVial?.max ?? 0],
           fatigue: [vm?.fatigueVial?.current ?? 0, vm?.fatigueVial?.max ?? 0],
@@ -528,6 +568,50 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /spell') {
+        const body = await readJsonBody(req)
+        const action = body.action === 'learn' ? 'learn' : 'cast'
+        const spell = typeof body.spell === 'number' || typeof body.spell === 'string' ? body.spell : ''
+        const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : ''
+        const destination = typeof body.destination === 'string' ? body.destination.trim() : ''
+        if (spell === '') {
+          sendJson(res, 400, { ok: false, error: 'Expected spell id or name' })
+          return
+        }
+        const { contents } = requireContents()
+        const spellResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(action)} === 'learn') {
+            return await bridge.learnSpell(${JSON.stringify(spell)});
+          }
+          return await bridge.castSpellOnWorldTarget(${JSON.stringify(spell)}, ${JSON.stringify(targetId)}, ${JSON.stringify(destination)});
+        })()`)
+        sendJson(res, 200, { spellResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /craft') {
+        const body = await readJsonBody(req)
+        const action = body.action === 'learn-degree' || body.action === 'learn-schematic' ? body.action : 'craft'
+        const discipline = typeof body.discipline === 'string' ? body.discipline.trim() : ''
+        const schematic = typeof body.schematic === 'string' ? body.schematic.trim() : ''
+        const { contents } = requireContents()
+        const craftResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(action)} === 'learn-degree') {
+            return await bridge.learnTechDiscipline(${JSON.stringify(discipline)});
+          }
+          if (${JSON.stringify(action)} === 'learn-schematic') {
+            return await bridge.learnFoundSchematic(${JSON.stringify(schematic)});
+          }
+          return await bridge.craftRetailOrBetaSchematic(${JSON.stringify(schematic)});
+        })()`)
+        sendJson(res, 200, { craftResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /ui') {
         const body = await readJsonBody(req)
         const { contents } = requireContents()
@@ -577,6 +661,52 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             if (typeof bridge?.allocateAttribute === 'function') {
               await bridge.allocateAttribute(${JSON.stringify(statId)}, 1);
             }
+          })()`)
+        }
+        if (typeof body.allocateSkill === 'string' && body.allocateSkill.trim()) {
+          const skillId = body.allocateSkill.trim()
+          await contents.executeJavaScript(`(async () => {
+            const bridge = globalThis.__oaGuiBridge;
+            if (typeof bridge?.allocateSkill === 'function') {
+              await bridge.allocateSkill(${JSON.stringify(skillId)}, 1);
+            }
+          })()`)
+        }
+        if (typeof body.drum === 'string' && body.drum.trim()) {
+          const drumId = body.drum.trim()
+          await contents.executeJavaScript(`(() => {
+            const c = globalThis.AGate?._engine?.client;
+            c?.emitUI?.('oa:ui:switchBottomDrum', ${JSON.stringify(drumId)});
+          })()`)
+        }
+        if (typeof body.bookTab === 'string' && body.bookTab.trim()) {
+          const tabName = body.bookTab.trim()
+          await contents.executeJavaScript(`(() => {
+            const c = globalThis.AGate?._engine?.client;
+            c?.emitUI?.('oa:ui:bookTab', ${JSON.stringify(tabName)});
+          })()`)
+        }
+        if (typeof body.college === 'string' && body.college.trim()) {
+          const colName = body.college.trim()
+          await contents.executeJavaScript(`(() => {
+            const c = globalThis.AGate?._engine?.client;
+            c?.emitUI?.('oa:ui:collegeSelect', ${JSON.stringify(colName)});
+          })()`)
+        }
+        if (typeof body.discipline === 'string' && body.discipline.trim()) {
+          const discName = body.discipline.trim()
+          await contents.executeJavaScript(`(() => {
+            const c = globalThis.AGate?._engine?.client;
+            c?.emitUI?.('oa:ui:charMainTabChanged', 'disciplinesTab');
+            c?.emitUI?.('oa:ui:schemaDiscipline', ${JSON.stringify(discName)});
+          })()`)
+        }
+        if (typeof body.skillCategory === 'string' && body.skillCategory.trim()) {
+          const catName = body.skillCategory.trim()
+          await contents.executeJavaScript(`(() => {
+            const c = globalThis.AGate?._engine?.client;
+            c?.emitUI?.('oa:ui:charMainTabChanged', 'skillsTab');
+            c?.emitUI?.('oa:ui:skillCategory', ${JSON.stringify(catName)});
           })()`)
         }
         if (typeof body.key === 'string' && body.key.length > 0) {

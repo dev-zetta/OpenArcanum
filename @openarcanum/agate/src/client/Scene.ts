@@ -131,6 +131,7 @@ export default class Scene {
   private renderedSectors = new WeakSet<Sector>()
   private renderedFloorSectors = new WeakSet<Sector>()
   private sectorFloorGroups = new WeakMap<Sector, Container>()
+  private evictedSectorObjects = new WeakMap<Sector, Container[]>()
   private lastDualAmbientPair?: LightProjectionAmbient
   wallOcclusion: WallOcclusion | null = null
   private roofOcclusionContent: RoofOcclusionContent | null = null
@@ -726,21 +727,41 @@ export default class Scene {
 
     this.renderedFloorSectors ||= new WeakSet()
     this.sectorFloorGroups ||= new WeakMap()
+    this.evictedSectorObjects ||= new WeakMap()
     const activeSet = new Set(sectors)
+    const isStreamedMap =
+      (map as unknown as { isOverlandStreamed?: () => boolean }).isOverlandStreamed?.() === true ||
+      map.width * map.height > 256
     const allLoaded = (map as unknown as { loadedSectors?: Map<string, Sector> }).loadedSectors
     let evictedFloor = false
+    let evictedObjects = false
     if (allLoaded) {
       for (const loaded of allLoaded.values()) {
-        if (!activeSet.has(loaded) && this.renderedFloorSectors.has(loaded)) {
-          this.sectorFloorGroups.get(loaded)?.destroy({ children: true })
-          this.sectorFloorGroups.delete(loaded)
-          this.renderedFloorSectors.delete(loaded)
-          loaded.inspectTiles((tile: unknown) => {
-            if (tile && typeof tile === 'object' && 'sprite' in tile) {
-              delete (tile as { sprite?: unknown }).sprite
+        if (!activeSet.has(loaded)) {
+          if (this.renderedFloorSectors.has(loaded)) {
+            this.sectorFloorGroups.get(loaded)?.destroy({ children: true })
+            this.sectorFloorGroups.delete(loaded)
+            this.renderedFloorSectors.delete(loaded)
+            loaded.inspectTiles((tile: unknown) => {
+              if (tile && typeof tile === 'object' && 'sprite' in tile) {
+                delete (tile as { sprite?: unknown }).sprite
+              }
+            })
+            evictedFloor = true
+          }
+          if (isStreamedMap && this.renderedSectors.has(loaded) && !this.evictedSectorObjects.has(loaded) && map.objectGroup) {
+            const detached: Container[] = []
+            for (const ent of loaded.entities.values()) {
+              if (ent === this.client.player) continue
+              const iso = (ent.visual?.classes?.current?.sprite ?? ent.visual?.classes?.normal?.sprite)?.iso
+              if (iso && !iso.destroyed && iso.parent === map.objectGroup) {
+                iso.removeFromParent()
+                detached.push(iso)
+              }
             }
-          })
-          evictedFloor = true
+            this.evictedSectorObjects.set(loaded, detached)
+            if (detached.length > 0) evictedObjects = true
+          }
         }
       }
     }
@@ -753,6 +774,7 @@ export default class Scene {
       }
     }
     let sortGroups = []
+    let reattachedObjects = false
     for (let sector of sectors) {
       if (this.renderedSectors.has(sector)) {
         if (!this.renderedFloorSectors.has(sector)) {
@@ -762,6 +784,16 @@ export default class Scene {
           this.roofLayer.registerSectorFloorGround(sector as unknown as RoofSector)
           this.renderedFloorSectors.add(sector)
         }
+        const parked = this.evictedSectorObjects.get(sector)
+        if (parked && map.objectGroup) {
+          for (const iso of parked) {
+            if (!iso.destroyed && !iso.parent) {
+              map.objectGroup.addChild(iso)
+              reattachedObjects = true
+            }
+          }
+          this.evictedSectorObjects.delete(sector)
+        }
         continue
       }
       await this.addSector(sector, map.tileGroup, map.objectGroup)
@@ -770,13 +802,24 @@ export default class Scene {
       this.renderedFloorSectors.add(sector)
       sortGroups.push((sector as ClientSector).staticGroup)
     }
+    if (reattachedObjects && map.objectGroup) {
+      this.sortGroup(map.objectGroup)
+    }
     await this.addMapLighting(map, sectors)
     if (!this.lightLayer && preserveDualAmbient && this.authorityObjectLighting && this.authoritativeAmbient) {
       this.ensureObjectLightLayer(map, preserveDualAmbient)
     }
     this.wallOcclusion?.activate(map)
-    const gcAfterLoad = (this.pixi?.renderer as unknown as { gc?: { run?: () => void } })?.gc
-    gcAfterLoad?.run?.()
+    const gcAfterLoad = (this.pixi?.renderer as unknown as { gc?: { maxUnusedTime: number; run?: () => void } })?.gc
+    if (gcAfterLoad && typeof gcAfterLoad.run === 'function') {
+      if (evictedFloor || evictedObjects) {
+        const prev = gcAfterLoad.maxUnusedTime
+        gcAfterLoad.maxUnusedTime = 0
+        try { gcAfterLoad.run() } finally { gcAfterLoad.maxUnusedTime = prev }
+      } else {
+        gcAfterLoad.run()
+      }
+    }
 
     /*for (let col = 0; col < map.height; col++) {
       for (let row = 0; row < map.width; row++) {
