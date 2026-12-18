@@ -10872,7 +10872,17 @@ export class AuthorityServer {
         streamToLocation?: (loc: Location) => Promise<void>
         ensureLocationLoaded?: (loc: Location) => Promise<void>
       }
-      const isStreamedSubMap = this.map.id === 'Wheel Clan' || this.map.id === 'Qintarra' || this.map.id === "T'sen-Ang"
+      const isStreamedSubMap =
+        this.map.id === 'Wheel Clan' ||
+        this.map.id === 'Qintarra' ||
+        this.map.id === "T'sen-Ang" ||
+        this.map.id === 'Caladon-Panarrii Temple' ||
+        this.map.id === 'Tulla Interior' ||
+        this.map.id === 'Vendigroth Underground' ||
+        this.map.id === 'Void' ||
+        this.map.id === "VOID - Arronax's Interior" ||
+        this.map.id === "Void - Cave Of Kriggyrd's Falchion" ||
+        this.map.id === 'VOID-Kerghans Castle'
       const needsOverlandStream = streamTarget.isOverlandStreamed?.() === true || this.map.width * this.map.height > 4096 || isStreamedSubMap
       if (typeof streamTarget.streamToLocation === 'function' && needsOverlandStream) {
         const ox = this.player.base.location.x
@@ -10950,9 +10960,19 @@ export class AuthorityServer {
           const initY = typeof outcome.requestedTransition.tileY === 'number'
             ? outcome.requestedTransition.tileY
             : outcome.requestedTransition.sectorY * 64 + 32
-          const loaded = await dynWorld.loadMap(targetId, new Location([initX, initY]))
+          const isStreamedTarget =
+            targetId === 'Wheel Clan' ||
+            targetId === 'Qintarra' ||
+            targetId === "T'sen-Ang" ||
+            targetId === 'Caladon-Panarrii Temple' ||
+            targetId === 'Tulla Interior' ||
+            targetId === 'Vendigroth Underground' ||
+            targetId === 'Void' ||
+            targetId === "VOID - Arronax's Interior" ||
+            targetId === "Void - Cave Of Kriggyrd's Falchion" ||
+            targetId === 'VOID-Kerghans Castle'
+          const loaded = await dynWorld.loadMap(targetId, isStreamedTarget ? undefined : new Location([initX, initY]))
           const coords = loaded.getLoadableSectorCoordinates()
-          const isStreamedTarget = targetId === 'Wheel Clan' || targetId === 'Qintarra' || targetId === "T'sen-Ang"
           if (coords.length <= 9 && !isStreamedTarget) {
             for (const [sx, sy] of coords) {
               await loaded.loadSector(sx, sy)
@@ -10975,7 +10995,17 @@ export class AuthorityServer {
           streamToLocation?: (loc: Location) => Promise<void>
           ensureLocationLoaded?: (loc: Location) => Promise<void>
         }
-        const isStreamedTarget = targetMap.id === 'Wheel Clan' || targetMap.id === 'Qintarra' || targetMap.id === "T'sen-Ang"
+        const isStreamedTarget =
+          targetMap.id === 'Wheel Clan' ||
+          targetMap.id === 'Qintarra' ||
+          targetMap.id === "T'sen-Ang" ||
+          targetMap.id === 'Caladon-Panarrii Temple' ||
+          targetMap.id === 'Tulla Interior' ||
+          targetMap.id === 'Vendigroth Underground' ||
+          targetMap.id === 'Void' ||
+          targetMap.id === "VOID - Arronax's Interior" ||
+          targetMap.id === "Void - Cave Of Kriggyrd's Falchion" ||
+          targetMap.id === 'VOID-Kerghans Castle'
         const needsOverlandStream = streamTarget.isOverlandStreamed?.() === true || targetMap.width * targetMap.height > 4096 || isStreamedTarget
         if (typeof streamTarget.streamToLocation === 'function' && needsOverlandStream) {
           await streamTarget.streamToLocation(new Location([candidateX, candidateY])).catch(() => {})

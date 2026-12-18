@@ -139,7 +139,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           if (c?.map && ent.map && ent.map !== c.map) continue;
           const t = base.type;
           const subTransition = typeof bridge?.lookupSubMapTransition === 'function' ? bridge.lookupSubMapTransition(ent) : null;
-          if ((t === 'Scenery' && !subTransition) || t === 'Wall' || t === 'Tile') continue;
+          const spRaw = String(ent.sourcePath ?? ent.id ?? '').toLowerCase();
+          const isInteractiveScenery = spRaw.includes('99e92c8cb0e9') || spRaw.includes('fa006f32');
+          if ((t === 'Scenery' && !subTransition && !isInteractiveScenery) || t === 'Wall' || t === 'Tile') continue;
           if (base.flags?.has?.('Inventory') || base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue;
           const tx = Math.round(base.location?.x ?? 0);
           const ty = Math.round(base.location?.y ?? 0);
@@ -254,6 +256,14 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           ? [...bridge.discoveredAreaIds].map(id => bridge.retailGameAreas?.[String(id)]?.name ?? String(id))
           : [],
         currentArea: bridge?.retailGameAreas?.[String(bridge?.currentOverlandAreaId ?? 2)]?.name ?? null,
+        storyState: bridge?.retailStoryState ?? 0,
+        epilogue: bridge?.epilogueCompleted
+          ? {
+              completed: true,
+              endingId: bridge?.epilogueEndingId ?? null,
+              title: vm?.epilogue?.title ?? bridge?.activeWrittenDoc?.title ?? null,
+            }
+          : null,
         kills: bridge?.retailKills ?? 0,
         xpEarned: bridge?.retailXpEarned ?? 0,
         actionLog: Array.isArray(bridge?.actionLog) ? bridge.actionLog.slice(-10) : [],

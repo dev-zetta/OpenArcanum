@@ -618,6 +618,8 @@ export class AuthoritativeGuiBridge {
   private retailKills = 0
   private persuasionQuarterRanks = 0
   private readonly allocatedAttributeBonuses = new Map<string, number>()
+  private epilogueCompleted = false
+  private epilogueEndingId: string | null = null
   pendingDialogueScriptPromise: Promise<void> | null = null
   private activeRetailDialogue: {
     readonly dlgPath: string
@@ -749,6 +751,24 @@ export class AuthoritativeGuiBridge {
     if (spLower.includes('cd485541') || spLower.includes('99e92c8cb0e9')) {
       return 'Pillar of Truth'
     }
+    if (spLower.includes('6b6f22e4')) {
+      return "Kryggird's Falchion"
+    }
+    if (spLower.includes('cfd5ed68')) {
+      return 'The Vendigroth Device'
+    }
+    if (spLower.includes('99609a59')) {
+      return "The Warven's Crystal"
+    }
+    if (spLower.includes('3de88d4c')) {
+      return "Pelojian's Amulet"
+    }
+    if (spLower.includes('fa006f32')) {
+      return 'Mural of Enlightenment'
+    }
+    if (spLower.includes('79cb6bb1')) {
+      return "Arronax's Magickal Shell"
+    }
     const base = rec.base
     const fallback = base?.type === 'Container' ? 'Chest' : base?.type === 'Portal' ? 'Door' : (base?.type ?? 'Object')
     const binding = this.lookupEntityDialogueBinding(rec.sourcePath)
@@ -772,6 +792,13 @@ export class AuthoritativeGuiBridge {
 
   private enrichItemLabel(rawLabel: string | undefined, prototypeId?: number, entityId?: string): string {
     const clean = (rawLabel ?? '').trim()
+    if (entityId) {
+      const idLower = entityId.toLowerCase()
+      if (idLower.includes('6b6f22e4')) return "Kryggird's Falchion"
+      if (idLower.includes('cfd5ed68')) return 'The Vendigroth Device'
+      if (idLower.includes('99609a59')) return "The Warven's Crystal"
+      if (idLower.includes('3de88d4c')) return "Pelojian's Amulet"
+    }
     const genericNames = new Set(['', 'Item', 'Generic', 'Food', 'Weapon', 'Armor', 'Written', 'Written item', 'Scroll', 'Key', 'Ammo'])
     if (clean && !genericNames.has(clean)) return clean
     if (entityId) {
@@ -828,7 +855,7 @@ export class AuthoritativeGuiBridge {
   private inferEquipmentSlot(item: { label: string; type?: string }): EquipmentSlot | null {
     const l = item.label.toLowerCase()
     const t = (item.type ?? '').toLowerCase()
-    if (t === 'weapon' || /dagger|sword|axe|mace|hammer|staff|bow|rifle|pistol|gun|revolver|flintlock|rapier|blade/.test(l)) return 'weapon'
+    if (t === 'weapon' || /dagger|sword|axe|mace|hammer|staff|bow|rifle|pistol|gun|revolver|flintlock|rapier|blade|falchion/.test(l)) return 'weapon'
     if (l.includes('shield')) return 'shield'
     if (
       l.includes('helmet')
@@ -1086,6 +1113,49 @@ export class AuthoritativeGuiBridge {
       })
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: found.label }
     }
+    if (
+      found.id.includes('CFD5ED68')
+      || found.prototypeId === 5616
+      || lower.includes('vendigroth device')
+    ) {
+      if (this.retailStoryState < 19) this.retailStoryState = 19
+      if ((this.retailQuestStates.get(1028) ?? 0) < 2) {
+        this.retailQuestStates.set(1028, 2)
+        void this.dispatchBeta('update-shared-quest', { questId: 'quest-1028', status: 'accepted' })
+      }
+      this.discoveredAreaIds.add(13)
+      this.discoveredAreaIds.add(14)
+      this.syncStoryDrivenWorldEntities()
+      this.pushLog('Examined The Vendigroth Device — Nasrudin awaits at the Ring of Brodgar!')
+      this.openWrittenDocument({
+        title: 'The Vendigroth Device',
+        kind: 'book',
+        pages: [
+          'VENDIGROTHIAN SOUL-SEVERANCE APPARATUS\n\nForged in the deepest subterranean vault of Vendigroth on the eve of Arronax\'s wrath, this intricate brass-and-quartz resonator generates a harmonic anti-necromantic field capable of severing an immortal Void-bound spirit from the mortal plane forever.\n\nReturn immediately to Nasrudin at the Ring of Brodgar outside Roseborough to undergo the Banishment into the Void.',
+        ],
+      })
+      return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'The Vendigroth Device' }
+    }
+    if (
+      found.id.includes('94A676E1')
+      || found.id.includes('A3B8B500')
+      || found.id.includes('06901CF2')
+      || found.id.includes('E890A9B2')
+      || lower.includes('wanderer')
+      || lower.includes('canto')
+    ) {
+      this.dialogueGlobalFlags.set(2552, 1)
+      this.syncStoryDrivenWorldEntities()
+      this.pushLog('Read Pelojian\'s Verses of the Wanderer — the four school symbols align around Pelojian\'s Pool!')
+      this.openWrittenDocument({
+        title: 'Verses of the Wanderer — Pelojian of Tulla',
+        kind: 'note',
+        pages: [
+          'VERSES OF THE WANDERER\n\n"First tread the shadow where Phantasm gleams,\nThen cross the threshold of Diviner\'s dreams;\nNext bind the Elements in mortal clay,\nLast speak to Time before the break of day.\nBear my silver amulet unto the pool,\nAnd wake the sleeper of the mystic school."',
+        ],
+      })
+      return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Verses of the Wanderer' }
+    }
     if (lower.includes('note') || lower.includes('letter') || lower.includes('journal') || lower.includes('wilhemina')) {
       const noteText = this.retailGameNotes['1063'] ?? 'My dearest Jared,\n\nI board the I.F.S. Zephyr this morning bound for Tarant. Every newspaper hails this marvel of steam and hydrogen, yet I cannot shake an uneasy chill. Watch for my telegram upon arrival.\n\nForever yours,\nWilhemina'
       this.openWrittenDocument({
@@ -1097,16 +1167,20 @@ export class AuthoritativeGuiBridge {
     }
 
     const isWheelClanSpectacles = found.prototypeId === 2806 || found.prototypeId === 8227 || lower.includes('spectacle')
+    const isPelojiansAmulet = found.id.includes('3DE88D4C') || found.prototypeId === 8181 || found.prototypeId === 2848 || lower.includes('pelojian')
+    const isKryggirdsFalchion = found.id.includes('6B6F22E4') || found.prototypeId === 2008 || lower.includes('kryggird') || lower.includes('falchion')
     if (found.equippedSlot) {
       if (this.localEquippedSlots.get(found.equippedSlot)?.id === found.id) {
         this.localEquippedSlots.delete(found.equippedSlot)
         if (isWheelClanSpectacles) this.dialogueGlobalFlags.set(2095, 0)
+        if (isPelojiansAmulet) this.dialogueGlobalFlags.set(2552, 0)
         this.pushLog(`Unequipped ${found.label}.`)
         this.scheduleSync(0)
         return { ok: true, action: 'unequip', item: found.label, slot: found.equippedSlot }
       }
       await this.client.unequipInventorySlot(found.equippedSlot)
       if (isWheelClanSpectacles) this.dialogueGlobalFlags.set(2095, 0)
+      if (isPelojiansAmulet) this.dialogueGlobalFlags.set(2552, 0)
       this.pushLog(`Unequipped ${found.label}.`)
       return { ok: true, action: 'unequip', item: found.label, slot: found.equippedSlot }
     }
@@ -1114,6 +1188,11 @@ export class AuthoritativeGuiBridge {
     if (found.equipSlots && found.equipSlots.length > 0) {
       await this.client.equipInventoryItem(found.id, found.equipSlots[0])
       if (isWheelClanSpectacles) this.dialogueGlobalFlags.set(2095, 1)
+      if (isPelojiansAmulet) {
+        this.dialogueGlobalFlags.set(2552, 1)
+        this.syncStoryDrivenWorldEntities()
+      }
+      if (isKryggirdsFalchion && this.retailStoryState < 23) this.retailStoryState = 23
       this.pushLog(`Equipped ${found.label}.`)
       return { ok: true, action: 'equip', item: found.label, slot: found.equipSlots[0] }
     }
@@ -1122,6 +1201,11 @@ export class AuthoritativeGuiBridge {
     if (inferredSlot) {
       this.localEquippedSlots.set(inferredSlot, { ...found, equippedSlot: inferredSlot })
       if (isWheelClanSpectacles) this.dialogueGlobalFlags.set(2095, 1)
+      if (isPelojiansAmulet) {
+        this.dialogueGlobalFlags.set(2552, 1)
+        this.syncStoryDrivenWorldEntities()
+      }
+      if (isKryggirdsFalchion && this.retailStoryState < 23) this.retailStoryState = 23
       this.pushLog(`Equipped ${found.label} (${inferredSlot}).`)
       this.scheduleSync(0)
       return { ok: true, action: 'equip', item: found.label, slot: inferredSlot }
@@ -1160,6 +1244,7 @@ export class AuthoritativeGuiBridge {
         || (name.toLowerCase().includes('magnus') && sp.includes('FC519F79'))
         || (name.toLowerCase().includes('raven') && sp.includes('EC9330E4'))
         || (name.toLowerCase().includes('loghaire') && sp.includes('5539E886'))
+        || (name.toLowerCase().includes('arronax') && sp.includes('E90E8753'))
         || disp.toLowerCase() === name.toLowerCase()
       ) {
         const loc = (rec.base as { location?: unknown; flags?: { add?: (f: string) => void } } | undefined)?.location
@@ -1304,23 +1389,32 @@ export class AuthoritativeGuiBridge {
     const isAnimal = Array.isArray(critter.flags) ? critter.flags.includes('Animal') : Boolean(critter.flags?.has?.('Animal'))
     let stats = this.retailCombatStats.get(sourceId)
     if (!stats) {
-      const defaultMax = isAnimal ? 14 : /kite|wolf|bear|rat|zombie|bandit/i.test(displayName) ? 18 : 24
+      const isKerghan = sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)
+      const isWarven = sourceId.includes('9B69841C') || /warven/i.test(displayName)
+      const defaultMax = isKerghan ? 120 : isWarven ? 36 : isAnimal ? 14 : /kite|wolf|bear|rat|zombie|bandit/i.test(displayName) ? 18 : 24
       stats = { hp: defaultMax, maxHp: defaultMax }
       this.retailCombatStats.set(sourceId, stats)
     }
 
     const equippedWeapon = this.localEquippedSlots.get('weapon') ?? (this.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
     const weaponName = equippedWeapon?.label ?? 'Fists'
-    const heroDamage = equippedWeapon ? 8 : 3
+    const wieldingFalchion = Boolean(
+      equippedWeapon && (equippedWeapon.id.includes('6B6F22E4') || /kryggird|falchion/i.test(equippedWeapon.label)),
+    )
+    const heroDamage = wieldingFalchion ? 28 : equippedWeapon ? 8 : 3
     const hasVirgil = this.recruitedNpcNames.has('Virgil') && this.recruitedFollowerOrders.get('Virgil') !== 'wait'
     const hasSogg = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sogg') && this.recruitedFollowerOrders.get(n) !== 'wait')
     const hasMagnus = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('magnus') && this.recruitedFollowerOrders.get(n) !== 'wait')
     const hasChukka = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('chukka') && this.recruitedFollowerOrders.get(n) !== 'wait')
+    const hasRaven = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('raven') && this.recruitedFollowerOrders.get(n) !== 'wait')
+    const hasArronax = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('arronax') && this.recruitedFollowerOrders.get(n) !== 'wait')
     const virgilDmg = hasVirgil ? 6 : 0
     const soggDmg = hasSogg ? 10 : 0
     const magnusDmg = hasMagnus ? 9 : 0
     const chukkaDmg = hasChukka ? 11 : 0
-    const followerDamage = virgilDmg + soggDmg + magnusDmg + chukkaDmg
+    const ravenDmg = hasRaven ? 9 : 0
+    const arronaxDmg = hasArronax ? 18 : 0
+    const followerDamage = virgilDmg + soggDmg + magnusDmg + chukkaDmg + ravenDmg + arronaxDmg
     const totalDmg = heroDamage + followerDamage
     stats.hp = Math.max(0, stats.hp - totalDmg)
 
@@ -1336,6 +1430,12 @@ export class AuthoritativeGuiBridge {
     }
     if (chukkaDmg > 0) {
       this.pushLog(`Chukka crushes ${displayName} for ${chukkaDmg} dmg!`)
+    }
+    if (ravenDmg > 0) {
+      this.pushLog(`Raven looses an elven arrow into ${displayName} for ${ravenDmg} dmg!`)
+    }
+    if (arronaxDmg > 0) {
+      this.pushLog(`Arronax unleashes arcane wrath upon ${displayName} for ${arronaxDmg} dmg!`)
     }
 
     let killed = false
@@ -1365,6 +1465,20 @@ export class AuthoritativeGuiBridge {
         }
       }
       this.pushLog(`Defeated ${displayName}! (+${xpAwarded} XP)`)
+      if (sourceId.includes('9B69841C') || /warven/i.test(displayName)) {
+        this.dialogueGlobalFlags.set(2091, 1)
+        this.dialogueGlobalFlags.set(2068, 1)
+        this.retailQuestStates.set(1057, 4)
+        this.syncStoryDrivenWorldEntities()
+        this.pushLog("With the Warven slain, Arronax's magickal prison shell shatters!")
+      }
+      if (sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)) {
+        this.retailQuestStates.set(1030, 4)
+        void this.dispatchBeta('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
+        this.retailStoryState = 24
+        this.dialogueGlobalFlags.set(2676, 1)
+        this.triggerRetailEndgameEpilogue('combat')
+      }
       void this.dispatchBeta('npc-attack', {
         targetNpcId: sourceId,
         damage: heroDamage + followerDamage,
@@ -1400,7 +1514,9 @@ export class AuthoritativeGuiBridge {
     if (!q) return { ok: false, error: 'Expected overland destination name or area id' }
     const qLower = q.toLowerCase().replace(/^loc:/, '').replace(/-/g, ' ')
     let targetArea: { readonly id: number; readonly name: string; readonly description: string; readonly tile: readonly [number, number] } | null = null
-    if (/^\d+$/.test(q) && this.retailGameAreas[q]) {
+    if (qLower.includes('ring of brodgar') || qLower === 'brodgar') {
+      targetArea = { id: 14, name: 'Ring of Brodgar', description: 'Ancient circle of standing stones northwest of Roseborough.', tile: [96793, 111985] }
+    } else if (/^\d+$/.test(q) && this.retailGameAreas[q]) {
       targetArea = this.retailGameAreas[q]!
     } else {
       for (const area of Object.values(this.retailGameAreas)) {
@@ -1424,7 +1540,7 @@ export class AuthoritativeGuiBridge {
       else if (qLower.includes('tulla')) targetArea = { id: 11, name: 'Tulla', description: 'A mysterious city of mages deep in the Vendigroth Wastes.', tile: [31171, 28455] }
       else if (qLower.includes('falcon')) targetArea = { id: 12, name: "Falcon's Ache", description: 'Elven holy ground, at the edge of the Glimmering Forest.', tile: [35969, 104172] }
       else if (qLower.includes('roseborough')) targetArea = { id: 13, name: 'Roseborough', description: 'A small town near the Ring of Brodgar.', tile: [96883, 112027] }
-      else if (qLower.includes('ancient ruins') || qLower.includes('brodgar')) targetArea = { id: 14, name: 'Ancient Ruins', description: 'Ancient Ruins.', tile: [94639, 112279] }
+      else if (qLower.includes('ancient ruins')) targetArea = { id: 14, name: 'Ancient Ruins', description: 'Ancient Ruins.', tile: [94639, 112279] }
       else if (qLower.includes('dark elf camp')) targetArea = { id: 15, name: 'Dark Elf Camp', description: "The dark elves' base camp near the ruins of Vendigroth.", tile: [41521, 22184] }
       else if (qLower.includes("t'sen") || qLower.includes('tsen')) targetArea = { id: 16, name: "T'sen-Ang", description: 'Home of the Dark Elves.', tile: [18911, 96416] }
       else if (qLower.includes('hardin')) targetArea = { id: 17, name: "Hardin's Pass", description: 'A treacherous snowy pass leading to the Glimmering Forest.', tile: [45629, 82492] }
@@ -1571,6 +1687,7 @@ export class AuthoritativeGuiBridge {
     }
 
     this.currentOverlandAreaId = targetArea.id
+    this.activeRetailDialogue = null
     this.closeAllModalWindows()
     this.syncStoryDrivenWorldEntities()
     this.syncFollowerPositions(destTile)
@@ -1612,7 +1729,8 @@ export class AuthoritativeGuiBridge {
         ammo?: { quantity?: number }
       } | undefined
       const proto = child?.base?.prototype
-      const type = child?.base?.type ?? 'Generic'
+      const idLower = entry.id.toLowerCase()
+      const type = child?.base?.type ?? (idLower.includes('6b6f22e4') ? 'Weapon' : 'Generic')
       const qty = type === 'Gold' ? (child?.gold?.quantity ?? 1) : type === 'Ammo' ? (child?.ammo?.quantity ?? 1) : 1
       const label = child ? this.resolveEntityDisplayName(child) : this.enrichItemLabel(type, proto, entry.id)
       items.push({
@@ -1699,6 +1817,23 @@ export class AuthoritativeGuiBridge {
           }
           this.discoveredAreaIds.add(16)
           this.pushLog("Recovered 'Horror Among the Dark Elves' — T'sen-Ang (#16) marked on World Map!")
+        }
+        if (item.id.includes('CFD5ED68') || item.label.toLowerCase().includes('vendigroth device')) {
+          if (this.retailStoryState < 19) this.retailStoryState = 19
+          if ((this.retailQuestStates.get(1028) ?? 0) < 2) {
+            this.retailQuestStates.set(1028, 2)
+            void this.dispatchBeta('update-shared-quest', { questId: 'quest-1028', status: 'accepted' })
+          }
+          this.discoveredAreaIds.add(13)
+          this.discoveredAreaIds.add(14)
+          this.syncStoryDrivenWorldEntities()
+          this.pushLog('Recovered The Vendigroth Device — travel to Nasrudin at the Ring of Brodgar!')
+        }
+        if (item.id.includes('6B6F22E4') || item.label.toLowerCase().includes('falchion') || item.label.toLowerCase().includes('kryggird')) {
+          if (this.retailStoryState < 23) this.retailStoryState = 23
+          this.dialogueGlobalFlags.set(2675, 1)
+          this.syncStoryDrivenWorldEntities()
+          this.pushLog("Claimed Kryggird's Falchion from the Void Altar!")
         }
       }
       this.retailLootInventories.set(container.targetId, remaining)
@@ -1927,6 +2062,122 @@ export class AuthoritativeGuiBridge {
     if (sp.includes('afc1b06ea7b1') || (mapId === "Mannox's Hole" && tx === 90 && ty === 162)) {
       return { objectName: 'Vault Ladder Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 96650, tileY: 112028, label: 'Roseborough — Coastal Cliffs' }
     }
+    if (sp.includes('13c1320e') || (mapId === 'Arcanum1-024-fixed' && tx === 31171 && ty === 28376)) {
+      return { objectName: 'Tulla Sanctum Entrance', targetMapId: 'Tulla Interior', tileX: 221, tileY: 507, label: 'Tulla — Great Hall of the Mage-Masters' }
+    }
+    if (sp.includes('5d2d4e13e787') || (mapId === 'Tulla Interior' && tx === 221 && ty === 510)) {
+      return { objectName: 'Tulla Courtyard Door', targetMapId: 'Arcanum1-024-fixed', tileX: 31171, tileY: 28378, label: "Tulla — Pelojian's Courtyard" }
+    }
+    if (sp.includes('be855ea13e72') || (mapId === 'Tulla Interior' && tx === 218 && ty === 282)) {
+      return { objectName: "Simeon Tor's Sanctum Door", targetMapId: 'Tulla Interior', tileX: 218, tileY: 165, label: "Tulla — Master Simeon Tor's Sanctum" }
+    }
+    if (sp.includes('5225440e1abf') || (mapId === 'Tulla Interior' && tx === 219 && ty === 169)) {
+      return { objectName: 'Sanctum Descent Door', targetMapId: 'Tulla Interior', tileX: 217, tileY: 284, label: 'Tulla — Hall of Divination' }
+    }
+    if (sp.includes('2fad5cf17e0d') || (mapId === 'Tulla Interior' && tx === 217 && ty === 156)) {
+      return { objectName: 'Ring of Brodgar Teleporter', targetMapId: 'Arcanum1-024-fixed', tileX: 96793, tileY: 111985, label: 'Ring of Brodgar — Standing Stones' }
+    }
+    if (sp.includes('90f1db7c2aeb') || (mapId === 'Arcanum1-024-fixed' && tx === 37486 && ty === 19689)) {
+      return { objectName: 'Vendigroth Subterranean Entrance', targetMapId: 'Vendigroth Underground', tileX: 2038, tileY: 2051, label: 'Vendigroth Ruins — Underground Level 1' }
+    }
+    if (sp.includes('f2832b8292a1') || (mapId === 'Vendigroth Underground' && tx === 2038 && ty === 2050)) {
+      return { objectName: 'Vendigroth Surface Stairs', targetMapId: 'Arcanum1-024-fixed', tileX: 37487, tileY: 19689, label: 'Vendigroth Wastes — Surface Ruins' }
+    }
+    if (sp.includes('621771e8b4b9') || (mapId === 'Vendigroth Underground' && tx === 1982 && ty === 2094)) {
+      return { objectName: 'Vendigroth Shaft Down (L2)', targetMapId: 'Vendigroth Underground', tileX: 2033, tileY: 1951, label: 'Vendigroth Underground — Level 2' }
+    }
+    if (sp.includes('845bf4588d9c') || (mapId === 'Vendigroth Underground' && tx === 2034 && ty === 1950)) {
+      return { objectName: 'Vendigroth Shaft Up (L1)', targetMapId: 'Vendigroth Underground', tileX: 1982, tileY: 2094, label: 'Vendigroth Underground — Level 1' }
+    }
+    if (sp.includes('04ff3cfe1c12') || (mapId === 'Vendigroth Underground' && tx === 1998 && ty === 1964)) {
+      return { objectName: 'Vendigroth Shaft Down (L3)', targetMapId: 'Vendigroth Underground', tileX: 2032, tileY: 1803, label: 'Vendigroth Underground — Level 3' }
+    }
+    if (sp.includes('a18b3b4d6c8b') || (mapId === 'Vendigroth Underground' && tx === 2032 && ty === 1802)) {
+      return { objectName: 'Vendigroth Shaft Up (L2)', targetMapId: 'Vendigroth Underground', tileX: 1998, tileY: 1963, label: 'Vendigroth Underground — Level 2' }
+    }
+    if (sp.includes('3140188c8623') || (mapId === 'Vendigroth Underground' && tx === 1999 && ty === 1878)) {
+      return { objectName: 'Vendigroth Shaft Down (L4)', targetMapId: 'Vendigroth Underground', tileX: 1994, tileY: 1708, label: 'Vendigroth Underground — Sunken City Plaza (Level 4)' }
+    }
+    if (sp.includes('78d7fe14c550') || (mapId === 'Vendigroth Underground' && tx === 1998 && ty === 1708)) {
+      return { objectName: 'Vendigroth Shaft Up (L3)', targetMapId: 'Vendigroth Underground', tileX: 1998, tileY: 1882, label: 'Vendigroth Underground — Level 3' }
+    }
+    if (sp.includes('7a2dd63b4d6f') || (mapId === 'Vendigroth Underground' && tx === 2019 && ty === 1697)) {
+      return { objectName: 'Vendigroth Great Laboratory Archway', targetMapId: 'Vendigroth Underground', tileX: 2008, tileY: 1594, label: 'Vendigroth Underground — Great Laboratory' }
+    }
+    if (sp.includes('b43230fbc42f') || sp.includes('1f9506436bf4') || (mapId === 'Vendigroth Underground' && ((tx === 2009 && ty === 1598) || (tx === 2011 && ty === 1602)))) {
+      return { objectName: 'Vendigroth Plaza Exit', targetMapId: 'Vendigroth Underground', tileX: 2020, tileY: 1700, label: 'Vendigroth Underground — Sunken City Plaza' }
+    }
+    if (sp.includes('5050fc67f27d') || (mapId === 'Vendigroth Underground' && tx === 2007 && ty === 1527)) {
+      return { objectName: 'Vendigroth Deep Vault Stairs', targetMapId: 'Vendigroth Underground', tileX: 2042, tileY: 1444, label: 'Vendigroth Underground — Bottom Vault (Level 5)' }
+    }
+    if (sp.includes('9f5769d1d66a') || (mapId === 'Vendigroth Underground' && tx === 2041 && ty === 1446)) {
+      return { objectName: 'Vendigroth Laboratory Stairs Up', targetMapId: 'Vendigroth Underground', tileX: 2008, tileY: 1530, label: 'Vendigroth Underground — Great Laboratory' }
+    }
+    if (sp.includes('707ba1a90444') || sp.includes('9c428924b8af') || (mapId === 'Void' && tx === 1185 && ty === 1050)) {
+      return { objectName: 'Void Arrival Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    }
+    if (sp.includes('70d8e714f470') || (mapId === 'Void' && tx === 1046 && ty === 1037)) {
+      return { objectName: "Void Teleporter (Arronax's Prison)", targetMapId: 'Void', tileX: 1126, tileY: 932, label: "The Void — Arronax's Prison Island" }
+    }
+    if (sp.includes('de10518c6144') || (mapId === 'Void' && tx === 1037 && ty === 1047)) {
+      return { objectName: "Void Teleporter (Kryggird's Cave)", targetMapId: 'Void', tileX: 996, tileY: 957, label: "The Void — Island of Kryggird's Falchion" }
+    }
+    if (sp.includes('8707d9c1006e') || (mapId === 'Void' && tx === 1039 && ty === 1055)) {
+      return { objectName: "Void Teleporter (Kerghan's Castle)", targetMapId: 'Void', tileX: 871, tileY: 1052, label: "The Void — Kerghan's Fortress Approach" }
+    }
+    if (sp.includes('b7e46c4b570a') || (mapId === 'Void' && tx === 1050 && ty === 1049)) {
+      return { objectName: 'Void Return Teleporter', targetMapId: 'Void', tileX: 1180, tileY: 1055, label: 'The Void — Arrival Island' }
+    }
+    if (sp.includes('8574bf7489ac') || sp.includes('dcb47089d72b') || (mapId === 'Void' && ((tx === 1125 && ty === 937) || (tx === 1124 && ty === 933)))) {
+      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    }
+    if (sp.includes('91c80a19c553') || (mapId === 'Void' && tx === 982 && ty === 937)) {
+      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    }
+    if (sp.includes('647eaa4c5efd') || (mapId === 'Void' && tx === 875 && ty === 1053)) {
+      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    }
+    if (sp.includes('9e4198b75dcb') || (mapId === 'Void' && tx === 1127 && ty === 934)) {
+      return { objectName: "Arronax's Prison Entrance", targetMapId: "VOID - Arronax's Interior", tileX: 349, tileY: 361, label: "The Void — Arronax's Prison" }
+    }
+    if (sp.includes('505914775b8c') || sp.includes('947596ab0932') || (mapId === "VOID - Arronax's Interior" && tx === 346 && ty === 364)) {
+      return { objectName: 'Prison Exit Teleporter', targetMapId: 'Void', tileX: 1126, tileY: 932, label: "The Void — Arronax's Prison Island" }
+    }
+    if (sp.includes('06cd41f7577c') || (mapId === 'Void' && tx === 997 && ty === 957)) {
+      return { objectName: "Cave of Kryggird's Falchion Entrance", targetMapId: "Void - Cave Of Kriggyrd's Falchion", tileX: 379, tileY: 435, label: "The Void — Cave of Kryggird's Falchion" }
+    }
+    if (sp.includes('3e3f162654e2') || (mapId === "Void - Cave Of Kriggyrd's Falchion" && tx === 379 && ty === 441)) {
+      return { objectName: 'Cave Exit Passage', targetMapId: 'Void', tileX: 996, tileY: 957, label: "The Void — Island of Kryggird's Falchion" }
+    }
+    if (sp.includes('4f54b2b27fe4') || (mapId === 'Void' && tx === 871 && ty === 1051)) {
+      return { objectName: "Kerghan's Castle Gate", targetMapId: 'VOID-Kerghans Castle', tileX: 93, tileY: 696, label: "The Void — Kerghan's Castle" }
+    }
+    if (sp.includes('41870d626309') || (mapId === 'VOID-Kerghans Castle' && tx === 94 && ty === 703)) {
+      return { objectName: 'Castle Exterior Gate', targetMapId: 'Void', tileX: 871, tileY: 1052, label: "The Void — Kerghan's Fortress Approach" }
+    }
+    if (sp.includes('f56f44fcbe35') || (mapId === 'VOID-Kerghans Castle' && tx === 93 && ty === 653)) {
+      return { objectName: 'Stargate Chamber Teleporter', targetMapId: 'VOID-Kerghans Castle', tileX: 96, tileY: 563, label: "Kerghan's Castle — Black Mountain Clan Stargate Chamber" }
+    }
+    if (sp.includes('6dd0d65fa66c') || (mapId === 'VOID-Kerghans Castle' && tx === 96 && ty === 565)) {
+      return { objectName: 'Castle Entrance Teleporter', targetMapId: 'VOID-Kerghans Castle', tileX: 93, tileY: 656, label: "Kerghan's Castle — Entrance Hall" }
+    }
+    if (sp.includes('5c3bdcbe36f4') || (mapId === 'VOID-Kerghans Castle' && tx === 106 && ty === 553)) {
+      return { objectName: 'Upper Sanctum Teleporter', targetMapId: 'VOID-Kerghans Castle', tileX: 73, tileY: 439, label: "Kerghan's Castle — Upper Sanctum Halls" }
+    }
+    if (sp.includes('5b52365f7f09') || (mapId === 'VOID-Kerghans Castle' && tx === 71 && ty === 439)) {
+      return { objectName: 'Stargate Chamber Teleporter', targetMapId: 'VOID-Kerghans Castle', tileX: 104, tileY: 553, label: "Kerghan's Castle — Black Mountain Clan Stargate Chamber" }
+    }
+    if (
+      sp.includes('6498c7045b44')
+      || sp.includes('0dc2c0e377af')
+      || sp.includes('9f2d7e537e06')
+      || (mapId === 'VOID-Kerghans Castle' && (tx === 112 || tx === 122) && ty === 428)
+    ) {
+      return { objectName: "Kerghan's Sanctum Teleporter", targetMapId: 'VOID-Kerghans Castle', tileX: 667, tileY: 96, label: "Kerghan's Castle — Inner Throne Sanctum" }
+    }
+    if (sp.includes('32ca989c68b1') || (mapId === 'VOID-Kerghans Castle' && tx === 667 && ty === 105)) {
+      return { objectName: 'Castle Halls Teleporter', targetMapId: 'VOID-Kerghans Castle', tileX: 109, tileY: 426, label: "Kerghan's Castle — Upper Sanctum Halls" }
+    }
     return null
   }
 
@@ -1962,12 +2213,64 @@ export class AuthoritativeGuiBridge {
       ) {
         return true
       }
+      if (
+        mapId === 'Arcanum1-024-fixed'
+        && (this.retailStoryState >= 19 || this.hasDialogueItem(5616) || (this.retailQuestStates.get(1028) ?? 0) >= 2)
+        && sp.includes('EECA6E6F')
+      ) {
+        return true
+      }
+      if (
+        mapId === 'Arcanum1-024-fixed'
+        && (this.retailQuestStates.get(1027) ?? 0) >= 2
+        && (this.dialogueGlobalFlags.get(2035) ?? 0) !== 1
+        && sp.includes('BA544F06')
+      ) {
+        return true
+      }
+      if (
+        mapId === 'Arcanum1-024-fixed'
+        && ((this.retailQuestStates.get(1139) ?? 0) >= 2 || (this.dialogueGlobalFlags.get(2552) ?? 0) === 1 || this.hasDialogueItem(2848))
+        && (this.dialogueGlobalFlags.get(2553) ?? 0) !== 1
+        && sp.includes('8630A5FE')
+      ) {
+        return true
+      }
+      return false
+    }
+    const shouldHide = (sp: string): boolean => {
+      const spLow = sp.toLowerCase()
+      if (
+        mapId === "VOID - Arronax's Interior"
+        && ((this.dialogueGlobalFlags.get(2091) ?? 0) === 1 || (this.dialogueGlobalFlags.get(2068) ?? 0) === 1 || this.recruitedNpcNames.has('Arronax'))
+        && spLow.includes('79cb6bb1')
+      ) {
+        return true
+      }
+      if (
+        mapId === "Void - Cave Of Kriggyrd's Falchion"
+        && ((this.dialogueGlobalFlags.get(2675) ?? 0) === 1 || this.hasDialogueItem(2008))
+        && spLow.includes('e86dd72a')
+      ) {
+        return true
+      }
       return false
     }
     for (const ent of entities.values()) {
       const rec = ent as Record<string, unknown>
       if (rec.map && rec.map !== clientAny.map) continue
       const sp = String(rec.sourcePath ?? rec.id ?? '')
+      if (shouldHide(sp)) {
+        const base = rec.base as { flags?: { add?: (f: string) => void } } | undefined
+        rec.scriptOff = true
+        base?.flags?.add?.('Off')
+        const sprite = (rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } } | undefined)?.classes?.current?.sprite
+        if (sprite?.iso) {
+          sprite.iso.visible = false
+          sprite.iso.renderable = false
+        }
+        continue
+      }
       if (!shouldUnhide(sp)) continue
       const base = rec.base as { flags?: { has?: (f: string) => boolean; remove?: (f: string) => void; delete?: (f: string) => void } } | undefined
       if (rec.scriptOff === true || base?.flags?.has?.('Off')) {
@@ -2041,6 +2344,7 @@ export class AuthoritativeGuiBridge {
       }
     }
     const sameMapBefore = clientAny.map?.id === targetMapId
+    this.activeRetailDialogue = null
     const LocCtor = clientAny.player?.base?.location?.constructor
     const landingLoc = LocCtor ? new LocCtor([tileX, tileY]) : undefined
     this.ensureMapDialogueBindings(targetMapId)
@@ -2049,8 +2353,20 @@ export class AuthoritativeGuiBridge {
     }
 
     if (clientAny.world?.loadMap) {
-      const preMap = await clientAny.world.loadMap(targetMapId, landingLoc)
-      if ((targetMapId === 'Arcanum1-024-fixed' || targetMapId === 'Wheel Clan' || targetMapId === 'Qintarra' || targetMapId === "T'sen-Ang") && landingLoc && typeof preMap.streamToLocation === 'function') {
+      const isStreamedTarget =
+        targetMapId === 'Arcanum1-024-fixed' ||
+        targetMapId === 'Wheel Clan' ||
+        targetMapId === 'Qintarra' ||
+        targetMapId === "T'sen-Ang" ||
+        targetMapId === 'Caladon-Panarrii Temple' ||
+        targetMapId === 'Tulla Interior' ||
+        targetMapId === 'Vendigroth Underground' ||
+        targetMapId === 'Void' ||
+        targetMapId === "VOID - Arronax's Interior" ||
+        targetMapId === "Void - Cave Of Kriggyrd's Falchion" ||
+        targetMapId === 'VOID-Kerghans Castle'
+      const preMap = await clientAny.world.loadMap(targetMapId, isStreamedTarget ? undefined : landingLoc)
+      if (isStreamedTarget && landingLoc && typeof preMap.streamToLocation === 'function') {
         await preMap.streamToLocation(landingLoc)
         if (sameMapBefore && clientAny.scene?.addMap) {
           await clientAny.scene.addMap(preMap)
@@ -2144,8 +2460,8 @@ export class AuthoritativeGuiBridge {
         const base = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
         const subTrans = this.lookupSubMapTransition(rec)
         const sp = String(rec.sourcePath ?? rec.id ?? '')
-        const isPillarScenery = sp.toLowerCase().includes('99e92c8cb0e9')
-        if (!base || (base.type === 'Scenery' && !subTrans && !isPillarScenery) || base.type === 'Wall' || base.type === 'Tile') continue
+        const isInteractiveScenery = sp.toLowerCase().includes('99e92c8cb0e9') || sp.toLowerCase().includes('fa006f32')
+        if (!base || (base.type === 'Scenery' && !subTrans && !isInteractiveScenery) || base.type === 'Wall' || base.type === 'Tile') continue
         if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
         const disp = subTrans?.objectName ?? this.resolveEntityDisplayName(rec)
         if (sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) {
@@ -2233,6 +2549,14 @@ export class AuthoritativeGuiBridge {
         this.dialogueGlobalFlags.set(2671, 1)
         this.pushLog("Using the Glass Key and the Panarii clue, Saint Mannox's hidden vault grinds open!")
       }
+      if (spCheck.includes('13c1320e') && (this.dialogueGlobalFlags.get(2527) ?? 0) !== 1) {
+        this.pushLog('The arcane wards of Tulla hum softly — speak with the Tulla Gate Guard first to gain admission.')
+        this.scheduleSync(0)
+        return { ok: false, error: 'Speak with the Tulla Gate Guard first to gain admission into Tulla' }
+      }
+      if ((spCheck.includes('707ba1a90444') || spCheck.includes('9c428924b8af')) && this.retailStoryState < 21) {
+        this.retailStoryState = 21
+      }
       const moved = await this.transitionToSubMap(
         subTransition.targetMapId,
         subTransition.tileX,
@@ -2280,6 +2604,25 @@ export class AuthoritativeGuiBridge {
       if (sourceId.includes('FECE330C') || displayName.toLowerCase().includes("gorad's note")) {
         this.dialogueGlobalFlags.set(2744, 1)
       }
+      if (sourceId.includes('3DE88D4C') || displayName.toLowerCase().includes('pelojian')) {
+        this.dialogueGlobalFlags.set(2552, 1)
+        this.syncStoryDrivenWorldEntities()
+      }
+      if (sourceId.includes('CFD5ED68') || displayName.toLowerCase().includes('vendigroth device')) {
+        if (this.retailStoryState < 19) this.retailStoryState = 19
+        if ((this.retailQuestStates.get(1028) ?? 0) < 2) {
+          this.retailQuestStates.set(1028, 2)
+          void this.dispatchBeta('update-shared-quest', { questId: 'quest-1028', status: 'accepted' })
+        }
+        this.discoveredAreaIds.add(13)
+        this.discoveredAreaIds.add(14)
+        this.syncStoryDrivenWorldEntities()
+      }
+      if (sourceId.includes('6B6F22E4') || displayName.toLowerCase().includes('falchion')) {
+        if (this.retailStoryState < 23) this.retailStoryState = 23
+        this.dialogueGlobalFlags.set(2675, 1)
+        this.syncStoryDrivenWorldEntities()
+      }
       if (sourceId.includes('A7A20E8D') || displayName.toLowerCase().includes('horror among')) {
         if (this.retailStoryState < 14) this.retailStoryState = 14
         this.knownRumorIds.add(2005)
@@ -2311,7 +2654,22 @@ export class AuthoritativeGuiBridge {
       return { ok: true, action: 'talk-retail-dlg', targetId: sourceId, name: 'Pillar of Truth', dialoguePath: 'dialogue/01168pillaroftruthstory.json' }
     }
 
-    if (entType === 'Npc' && (!dead || (sourceId.includes('EA78AF98') && this.dialogueGlobalFlags.get(2345) === 1))) {
+    if (sourceId.toLowerCase().includes('fa006f32')) {
+      this.dialogueGlobalFlags.set(2528, 1)
+      this.knownRumorIds.add(2200)
+      this.pushLog('Studied Pelojian\'s Mural of Enlightenment — the four outer arcane sigils converge upon the Wanderer!')
+      this.openWrittenDocument({
+        title: 'The Mural of Enlightenment — Tulla',
+        kind: 'book',
+        pages: [
+          'THE MURAL OF ENLIGHTENMENT\n\nPainted by Pelojian, founder of Tulla, across the marble wall of the Great Hall. Four luminous arcane seals — Phantasm, Divination, Nature, and Temporal — spiral inward toward a solitary silver chalice above Pelojian\'s Pool.\n\nThose who wear Pelojian\'s Amulet and trace his four canti in the courtyard may commune with his waiting spirit.',
+        ],
+      })
+      return { ok: true, action: 'inspect-mural', targetId: sourceId, name: 'Mural of Enlightenment' }
+    }
+
+    const isPelojianSpirit = sourceId.includes('F5B47B99') || sourceId.includes('8630A5FE')
+    if (entType === 'Npc' && (!dead || isPelojianSpirit || (sourceId.includes('EA78AF98') && this.dialogueGlobalFlags.get(2345) === 1))) {
       this.controller.setSelectedTarget({
         id: sourceId,
         name: displayName,
@@ -2325,6 +2683,9 @@ export class AuthoritativeGuiBridge {
       const mapName = snap?.mapId || clientAny.map?.id || clientAny.map?.name || ''
       const binding = this.lookupEntityDialogueBinding(sourceId)
       let dlgPath = binding?.dialoguePath ?? this.resolveNpcDialoguePath(mapName, sourceId, displayName)
+      if (isPelojianSpirit && !dlgPath) {
+        dlgPath = 'dialogue/01921pelojian.json'
+      }
       if (
         (sourceId.includes('E505FDAE') || dlgPath === 'dialogue/01937batesbeforess2.json')
         && (this.retailStoryState >= 2 || this.dialogueGlobalFlags.get(1022) === 1 || this.dialogueGlobalFlags.get(1024) === 1)
@@ -2573,6 +2934,7 @@ export class AuthoritativeGuiBridge {
   private estimateRetailItemBasePrice(item: ItemRow): number {
     const l = item.label.toLowerCase()
     if (item.id.includes('37CE6D7B') || l.includes('eye of kraka')) return 120000
+    if (item.id.includes('6B6F22E4') || l.includes('falchion') || l.includes('kryggird')) return 25000
     if (item.id.includes('00696D0B') || l.includes('sword of mannox')) return 1800
     if (/armor|plate|chain|robe|suit|coat|jacket/.test(l)) return 180
     if (/rifle|pistol|revolver|sword|axe|bow|staff|mace|hammer/.test(l)) return 140
@@ -2788,6 +3150,11 @@ export class AuthoritativeGuiBridge {
       if (protoOrNameId === 5618 && (it.id.includes('319B5D9B') || (l.includes('glass') && l.includes('key')))) return true
       if (protoOrNameId === 5619 && (it.id.includes('37CE6D7B') || l.includes('kraka-tur'))) return true
       if (protoOrNameId === 2005 && (it.prototypeId === 6077 || it.id.includes('00696D0B') || l.includes('sword of mannox'))) return true
+      if (protoOrNameId === 2008 && (it.id.includes('6B6F22E4') || l.includes('falchion') || l.includes('kryggird'))) return true
+      if (protoOrNameId === 2808 && (it.id.includes('99609A59') || l.includes('warven'))) return true
+      if (protoOrNameId === 2848 && (it.id.includes('3DE88D4C') || it.prototypeId === 8181 || l.includes('pelojian'))) return true
+      if (protoOrNameId === 5616 && (it.id.includes('CFD5ED68') || l.includes('vendigroth device'))) return true
+      if (protoOrNameId === 8278 && (l.includes('void ring') || it.id.includes('8278'))) return true
       if (protoOrNameId === 5207 && (it.id.includes('8744B48D') || l.includes('archaeon') || l.includes('gunther'))) return true
       if (protoOrNameId === 5214 && (it.id.includes('A4CE79E3') || l.includes('saint mannox'))) return true
       if (protoOrNameId === 5607 && l.includes('camera')) return true
@@ -2829,6 +3196,10 @@ export class AuthoritativeGuiBridge {
         if (gfId === 2730 && gfVal === 1) {
           void this.toggleWorldPortal('f1ebdf4079c4', true)
         }
+        if (gfId === 2553 && gfVal === 1) {
+          this.dialogueGlobalFlags.set(2070, 1)
+          this.syncStoryDrivenWorldEntities()
+        }
         continue
       }
       const gv = /^gv\s*(\d+)\s+(-?\d+)$/i.exec(token)
@@ -2853,6 +3224,10 @@ export class AuthoritativeGuiBridge {
         if (this.retailStoryState >= 17) {
           this.discoveredAreaIds.add(3)
         }
+        if (this.retailStoryState >= 18) {
+          this.discoveredAreaIds.add(20)
+          this.discoveredAreaIds.add(11)
+        }
         this.pushLog(`Main story advanced (state #${this.retailStoryState}).`)
         continue
       }
@@ -2873,6 +3248,13 @@ export class AuthoritativeGuiBridge {
         const qState = Number(qu[2])
         const prev = this.retailQuestStates.get(qId) ?? 0
         this.retailQuestStates.set(qId, qState)
+        if (qId === 1051 && qState >= 2) {
+          this.discoveredAreaIds.add(20)
+          this.discoveredAreaIds.add(11)
+        }
+        if (qId === 1139 && qState >= 2) {
+          this.syncStoryDrivenWorldEntities()
+        }
         const status = qState >= 4 ? 'completed' : qState >= 2 ? 'accepted' : 'mentioned'
         void this.dispatchBeta('update-shared-quest', { questId: `quest-${qId}`, status })
         if (qState >= 4 && prev < 4) {
@@ -3009,13 +3391,33 @@ export class AuthoritativeGuiBridge {
                 ? 'Raven'
                 : dlg.dlgPath.includes('01068king_loghaire')
                   ? 'Loghaire Thunder Stone'
-                  : dlg.npcName
+                  : dlg.dlgPath.includes('01116arronax')
+                    ? 'Arronax'
+                    : dlg.npcName
         if (!this.recruitedNpcNames.has(joinName)) {
           this.recruitedNpcNames.add(joinName)
           this.recruitedFollowerOrders.set(joinName, 'follow')
           this.bindRecruitedFollowerEntity(joinName)
+          this.syncFollowerPositions()
           this.pushLog(`${joinName} has joined your party!`)
         }
+        continue
+      }
+      if (/^wa\b/i.test(token)) {
+        for (const n of this.recruitedNpcNames) {
+          if (dlg.npcName.toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(dlg.npcName.toLowerCase())) {
+            this.recruitedFollowerOrders.set(n, 'wait')
+          }
+        }
+        continue
+      }
+      if (/^uw\b/i.test(token)) {
+        for (const n of this.recruitedNpcNames) {
+          if (dlg.npcName.toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(dlg.npcName.toLowerCase())) {
+            this.recruitedFollowerOrders.set(n, 'follow')
+          }
+        }
+        this.syncFollowerPositions()
         continue
       }
       if (/^co\b/i.test(token)) {
@@ -3276,6 +3678,187 @@ export class AuthoritativeGuiBridge {
         return
       }
     }
+    if ((scriptId === 1171 || scriptId === 1172) && entryLine === 2) {
+      this.activeRetailDialogue = null
+      if (this.retailStoryState < 20) this.retailStoryState = 20
+      this.retailQuestStates.set(1051, 4)
+      this.retailQuestStates.set(1028, 4)
+      if (scriptId === 1171) {
+        this.retailQuestStates.set(1111, 2)
+        void this.dispatchBeta('update-shared-quest', { questId: 'quest-1051', status: 'completed' })
+        void this.dispatchBeta('update-shared-quest', { questId: 'quest-1111', status: 'accepted' })
+      } else {
+        this.retailQuestStates.set(1029, 2)
+        void this.dispatchBeta('update-shared-quest', { questId: 'quest-1029', status: 'accepted' })
+      }
+      await this.transitionToSubMap('Void', 1180, 1055, 'The Void — Arrival Island')
+      this.pushLog('At the Ring of Brodgar, Nasrudin invokes the Banishment ritual — reality tears open and hurls your party into the Void!')
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 2630 && entryLine === 7) {
+      const warvenId = this.activeRetailDialogue?.npcSourceId
+      this.activeRetailDialogue = null
+      this.dialogueGlobalFlags.set(2091, 1)
+      this.dialogueGlobalFlags.set(2068, 1)
+      this.retailQuestStates.set(1057, 4)
+      const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world?.entityManager?.entities
+      if (entities) {
+        for (const ent of entities.values()) {
+          const rec = ent as Record<string, unknown>
+          const sp = String(rec.sourcePath ?? rec.id ?? '')
+          if ((warvenId && sp === warvenId) || sp.includes('9B69841C')) {
+            rec.scriptOff = true
+            ;(rec.base as { flags?: { add?: (f: string) => void } } | undefined)?.flags?.add?.('Off')
+            ;(rec.base as { flags?: { add?: (f: string) => void } } | undefined)?.flags?.add?.('NoBlock')
+            const iso = (rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined)?.classes?.current?.sprite?.iso
+            if (iso) iso.visible = false
+          }
+        }
+      }
+      this.syncStoryDrivenWorldEntities()
+      this.pushLog("Released from its crystalline bond, the Warven fades from the Void — and Arronax's magickal prison shell shatters!")
+      this.scheduleSync(0)
+      return
+    }
+    if (scriptId === 1116 && this.activeRetailDialogue) {
+      if (entryLine === 57) {
+        this.activeRetailDialogue.nodeId = 108
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 22 || entryLine === 30) {
+        if (!this.recruitedNpcNames.has('Arronax')) {
+          this.recruitedNpcNames.add('Arronax')
+          this.recruitedFollowerOrders.set('Arronax', 'follow')
+          this.bindRecruitedFollowerEntity('Arronax')
+          this.syncFollowerPositions()
+          this.pushLog('Arronax, Mage of Vengeance, has joined your party!')
+        }
+        if (this.retailStoryState < 22) this.retailStoryState = 22
+        this.retailQuestStates.set(1111, 4)
+        this.retailQuestStates.set(1030, 2)
+        void this.dispatchBeta('update-shared-quest', { questId: 'quest-1111', status: 'completed' })
+        void this.dispatchBeta('update-shared-quest', { questId: 'quest-1030', status: 'accepted' })
+        this.syncStoryDrivenWorldEntities()
+        this.activeRetailDialogue.nodeId = 655
+        const r655 = this.activeRetailDialogue.records.find(r => r.id === 655)
+        this.activeRetailDialogue.appliedNodes.add(655)
+        this.applyRetailDialogueEffects(r655?.effects)
+        this.scheduleSync(0)
+        return
+      }
+    }
+    if (scriptId === 1105) {
+      if (entryLine === 103 && this.activeRetailDialogue) {
+        this.activeRetailDialogue.nodeId = 103
+        this.scheduleSync(0)
+        return
+      }
+      if ((entryLine === 24 || entryLine === 32 || entryLine === 41) && this.activeRetailDialogue) {
+        this.activeRetailDialogue.nodeId = 129
+        const r129 = this.activeRetailDialogue.records.find(r => r.id === 129)
+        this.activeRetailDialogue.appliedNodes.add(129)
+        this.applyRetailDialogueEffects(r129?.effects)
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 18 && this.activeRetailDialogue) {
+        this.activeRetailDialogue.nodeId = 688
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 51 && this.activeRetailDialogue) {
+        this.activeRetailDialogue.nodeId = 557
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 53 && this.activeRetailDialogue) {
+        this.retailQuestStates.set(1031, 2)
+        this.activeRetailDialogue.nodeId = 358
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 55 && this.activeRetailDialogue) {
+        this.activeRetailDialogue.nodeId = 324
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 68 && this.activeRetailDialogue) {
+        if (!this.lootedRetailItems.some(i => i.prototypeId === 8278)) {
+          this.lootedRetailItems.push({
+            id: 'dlg-item-8278',
+            label: 'Void Ring',
+            quantity: 1,
+            type: 'Armor',
+            prototypeId: 8278,
+          })
+        }
+        this.activeRetailDialogue.nodeId = 364
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 81) {
+        const kerghanId = this.activeRetailDialogue?.npcSourceId
+        this.activeRetailDialogue = null
+        this.retailQuestStates.set(1030, 4)
+        void this.dispatchBeta('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
+        this.retailStoryState = 24
+        this.retailXpEarned += 5000
+        void this.dispatchBeta('adjust-gold', { delta: 0, xpDelta: 5000, fateDelta: 1 })
+        const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world?.entityManager?.entities
+        if (entities) {
+          for (const ent of entities.values()) {
+            const rec = ent as Record<string, unknown>
+            const sp = String(rec.sourcePath ?? rec.id ?? '')
+            if ((kerghanId && sp === kerghanId) || sp.includes('36A0BF2E')) {
+              const critter = rec.critter as { deathTime?: number } | undefined
+              if (critter) critter.deathTime = 1
+              const base = rec.base as { health?: { damage?: number }; flags?: { add?: (f: string) => void } } | undefined
+              if (base?.health) base.health.damage = 32000
+              base?.flags?.add?.('Flat')
+              base?.flags?.add?.('NoBlock')
+              const iso = (rec.visual as { classes?: { current?: { sprite?: { iso?: { alpha?: number; angle?: number } } } } } | undefined)?.classes?.current?.sprite?.iso
+              if (iso) {
+                iso.alpha = 0.45
+                iso.angle = -78
+              }
+            }
+          }
+        }
+        const usedDevice = (this.dialogueGlobalFlags.get(2674) ?? 0) === 1 || this.hasDialogueItem(5616)
+        this.pushLog(
+          usedDevice
+            ? 'Activated The Vendigroth Device — Kerghan the Terrible is severed from Arcanum forever! (+5000 XP)'
+            : "With Kryggird's Falchion, Kerghan's bond to the mortal plane is severed forever! (+5000 XP)",
+        )
+        this.triggerRetailEndgameEpilogue(usedDevice ? 'vendigroth-device' : 'kryggirds-falchion')
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 71 || entryLine === 72) {
+        const combatTarget = this.activeRetailDialogue?.npcSourceId || '36A0BF2E'
+        this.activeRetailDialogue = null
+        if ((this.retailQuestStates.get(1030) ?? 0) < 2) {
+          this.retailQuestStates.set(1030, 2)
+          void this.dispatchBeta('update-shared-quest', { questId: 'quest-1030', status: 'accepted' })
+        }
+        this.dialogueGlobalFlags.set(2066, 1)
+        this.pushLog('Kerghan the Terrible rises in necrotic fury — final battle for the fate of Arcanum!')
+        void this.attackWorldEntity(combatTarget)
+        this.scheduleSync(0)
+        return
+      }
+      if (entryLine === 101) {
+        this.activeRetailDialogue = null
+        this.retailQuestStates.set(1031, 4)
+        void this.dispatchBeta('update-shared-quest', { questId: 'quest-1031', status: 'completed' })
+        this.retailStoryState = 24
+        this.triggerRetailEndgameEpilogue('dark-alliance')
+        this.scheduleSync(0)
+        return
+      }
+    }
     if (!this.retailScriptIndex) {
       this.retailScriptIndex = new Map()
       try {
@@ -3465,6 +4048,30 @@ export class AuthoritativeGuiBridge {
                 ? 540
                 : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01921pelojian')) {
+          const awakened = ((this.retailQuestStates.get(1139) ?? 0) >= 2 || (this.dialogueGlobalFlags.get(2552) ?? 0) === 1 || this.hasDialogueItem(2848))
+          const targetId = (this.dialogueGlobalFlags.get(2553) ?? 0) === 1 ? 52 : awakened ? 1 : 52
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('02630warven')) {
+          const lf1 = this.dialogueLocalFlags.get(dlgPath)?.get(1) ?? 0
+          const targetId = lf1 === 1 ? 50 : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01116arronax')) {
+          const freed = (this.dialogueGlobalFlags.get(2068) ?? 0) === 1 || (this.dialogueGlobalFlags.get(2091) ?? 0) === 1
+          const lf19 = this.dialogueLocalFlags.get(dlgPath)?.get(19) ?? 0
+          const targetId = this.recruitedNpcNames.has('Arronax')
+            ? 760
+            : freed
+              ? (lf19 === 1 ? 671 : metBefore ? 750 : 600)
+              : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
+        } else if (dlgPath.includes('01105kerghan')) {
+          const targetId = (this.retailQuestStates.get(1031) ?? 0) >= 2
+            ? 395
+            : metBefore
+              ? 495
+              : 1
+          entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         }
         this.activeRetailDialogue = {
           dlgPath,
@@ -3616,14 +4223,43 @@ export class AuthoritativeGuiBridge {
               : absCode === 6410
                 ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('thorvald')) || comps.some(c => c.label.toLowerCase().includes('thorvald')))
                 : absCode === 6616
-                  ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('chukka')) || comps.some(c => c.label.toLowerCase().includes('chukka')))
+                  ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian') || n.toLowerCase().includes('chukka')) || comps.some(c => c.label.toLowerCase().includes('torian') || c.label.toLowerCase().includes('chukka')))
                   : absCode === 6426
                     ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('raven')) || comps.some(c => c.label.toLowerCase().includes('raven')))
-                    : absCode === 6412
+                    : absCode === 6412 || absCode === 6557
                       ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('loghaire')) || comps.some(c => c.label.toLowerCase().includes('loghaire')))
-                      : false
+                      : absCode === 6436
+                        ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('arronax')) || comps.some(c => c.label.toLowerCase().includes('arronax')))
+                        : absCode === 6577
+                          ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('geoffrey')) || comps.some(c => c.label.toLowerCase().includes('geoffrey')))
+                          : absCode === 6613
+                            ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('zan') || n.toLowerCase().includes("z'an")) || comps.some(c => c.label.toLowerCase().includes('zan')))
+                            : absCode === 6449
+                              ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('bane'))
+                              : absCode === 6550
+                                ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('gorgoth'))
+                                : absCode === 6551
+                                  ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('kraka'))
+                                  : false
         if (rawCode > 0 && !inParty) return false
         if (rawCode < 0 && inParty) return false
+        continue
+      }
+      const waM = /^wa\s*(-?\d+)$/i.exec(clause)
+      if (waM) {
+        const rawWa = Number(waM[1])
+        const isWaiting = [...this.recruitedFollowerOrders.values()].some(o => o === 'wait')
+        if (rawWa > 0 && !isWaiting) return false
+        if (rawWa < 0 && isWaiting) return false
+        continue
+      }
+      const taM = /^ta\s*(-?\d+)$/i.exec(clause)
+      if (taM) {
+        const thr = Number(taM[1])
+        const techApt = ((actor as { techAptitude?: number; magickAptitude?: number } | undefined)?.techAptitude ?? 0)
+          - ((actor as { magickAptitude?: number } | undefined)?.magickAptitude ?? 0)
+        if (thr > 0 && techApt < thr) return false
+        if (thr < 0 && techApt > -thr) return false
         continue
       }
       const raM = /^ra\s*(-?\d+)$/i.exec(clause)
@@ -3934,6 +4570,59 @@ export class AuthoritativeGuiBridge {
     this.scheduleSync(0)
   }
 
+  private triggerRetailEndgameEpilogue(endingKind: 'vendigroth-device' | 'kryggirds-falchion' | 'combat' | 'dark-alliance'): void {
+    this.epilogueCompleted = true
+    this.epilogueEndingId = endingKind
+    const heroName = this.heroIdentity.name
+    const hasArronax = this.recruitedNpcNames.has('Arronax')
+    const hasRaven = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('raven'))
+    const hasVirgil = this.recruitedNpcNames.has('Virgil')
+    const restoredLoghaire = (this.retailQuestStates.get(1058) ?? 0) >= 4 || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('loghaire'))
+
+    const slides: BetaEpilogueSnapshot['slides'] = endingKind === 'dark-alliance'
+      ? [
+          {
+            id: 'dark-void-silence',
+            heading: 'The Silence of Kerghan',
+            text: `Standing beside Kerghan the Terrible, ${heroName} shattered the veil between the Void and Arcanum. Across mountain and sea, steam engines cooled and arcane towers fell forever silent beneath an eternal twilight.`,
+          },
+        ]
+      : [
+          {
+            id: 'arcanum-restored',
+            heading: 'The Fate of Arcanum',
+            text:
+              endingKind === 'vendigroth-device'
+                ? `In the heart of the Void, ${heroName} answered Kerghan's two-thousand-year despair with wisdom rather than hatred — activating the Vendigroth Device to sever the First Necromancer peacefully from the wheel of life and seal the rift to Arcanum forever.`
+                : endingKind === 'kryggirds-falchion'
+                  ? `Wielding Kryggird's Falchion in the heart of Kerghan's Castle, ${heroName} severed the First Necromancer's immortal tether and sealed the rift between the Void and Arcanum.`
+                  : `Upon the obsidian dais of Kerghan's Castle, ${heroName} struck down Kerghan the Terrible in mortal combat, shattering his necrotic dominion and sealing the rift between the Void and Arcanum.`,
+          },
+          {
+            id: 'kingdoms-and-clans',
+            heading: 'Tarant, Caladon & The Dwarven Clans',
+            text: `${restoredLoghaire ? 'King Loghaire Thunder Stone returned to his throne in the Wheel Clan, welcoming home the liberated dwarves of the Black Mountain Clan and forging an enduring treaty with Gilbert Bates in Tarant.' : 'Freed from their enslavement in the Void, the survivors of the Black Mountain Clan returned to the Stonewall Range as Tarant and Caladon entered a new age of steam and commerce.'} In Caladon, Saint Mannox's recovered journal exposed K'an Hua's centuries-old betrayal and reformed the Panarii faith in truth.`,
+          },
+          {
+            id: 'companions-of-the-living-one',
+            heading: 'Companions of the Living One',
+            text: `${hasArronax ? 'Redeemed at last, Arronax returned from his two-millennia exile to rebuild the scarred wastes of Vendigroth in quiet penance. ' : ''}${hasRaven ? 'Princess Raven ascended beside the Silver Lady in Qintarra, healing the rift between forest and city. ' : ''}${hasVirgil ? 'And faithful Virgil walked once more under open skies beside the friend whose journey had begun in the burning wreckage of the I.F.S. Zephyr.' : ''}`,
+          },
+        ]
+
+    const epilogueSnapshot: BetaEpilogueSnapshot = {
+      endingId: endingKind,
+      title: 'The Chronicles of Arcanum — Epilogue',
+      slides,
+    }
+    this.applyEpilogue(epilogueSnapshot)
+    this.openWrittenDocument({
+      title: 'The Chronicles of Arcanum — Epilogue',
+      kind: 'book',
+      pages: slides.map(s => `${s.heading.toUpperCase()}\n\n${s.text}`),
+    })
+  }
+
   applyContainerInteraction(container: InteractionState | null): void {
     if (this.disposed) return
     this.latestContainer = container
@@ -4056,6 +4745,7 @@ export class AuthoritativeGuiBridge {
       }
     }
     this.hideAllModalWidgets()
+    this.activeRetailDialogue = null
     this.activeWindow = 'none'
     this.controller.closeWindows()
     this.syncTopBarActiveButtons()
@@ -7143,7 +7833,9 @@ export class AuthoritativeGuiBridge {
     const isBook = this.activeWrittenDoc.kind === 'book'
     const bounds = isNote
       ? { left: 238, top: 42, width: 202, height: 306 }
-      : { left: 56, top: 38, width: 556, height: 312 }
+      : isBook
+        ? { left: 56, top: 38, width: 534, height: 312 }
+        : { left: 56, top: 38, width: 556, height: 312 }
     const host = ensureOverlayHost(writtenWin, 'written-content', bounds)
     if (!host) return
     host.style.left = `${bounds.left}px`
@@ -7156,7 +7848,7 @@ export class AuthoritativeGuiBridge {
     const bodyStyle = isNote
       ? ' style="scrollbar-width:none;font-size:12px;line-height:1.4;padding:2px 8px 0"'
       : isBook
-        ? ' style="padding:4px 28px 0;column-count:2;column-gap:46px"'
+        ? ' style="padding:4px 36px 0 26px;column-count:2;column-gap:52px"'
         : ''
     host.innerHTML = `
       <div class="oa-written-sheet">
