@@ -13,6 +13,7 @@ import {
   runPerfettoQuery,
   stopPlaytestSession,
 } from './playtest.mts'
+import { analyzeVideoProfileBundle } from '../analyze-video-profile.mts'
 
 interface JsonRpcRequest {
   readonly jsonrpc?: string
@@ -351,6 +352,49 @@ const TOOLS = [
     },
   },
   {
+    name: 'video_profile_start',
+    description: 'Start synchronized in-engine Gameplay Video (.mp4) + 3-lane MicroProfiler (renderer, authority, host) recording.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        outDir: { type: 'string', description: 'Subdirectory under local-data/research/ (default recordings).' },
+        name: { type: 'string', description: 'Recording filename stem.' },
+        fps: { type: 'number', description: 'Video framerate (2..30, default 10).' },
+        maxDurationSec: { type: 'number', description: 'Automatic safety stop cap in seconds (default 30, max 120).' },
+      },
+    },
+  },
+  {
+    name: 'video_profile_stop',
+    description: 'Stop synchronized Gameplay Video + 3-lane MicroProfiler recording, writing .mp4, .trace.json, .profile.html, .summary.txt, and frame-correlated .recording.json.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'video_profile_analyze',
+    description: 'Analyze a synchronized Video + MicroProfiler .recording.json bundle, correlating worst renderer/authority spikes to exact .mp4 video timestamps and optionally extracting keyframe PNGs.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        recordingPath: { type: 'string', description: 'Path to <name>.recording.json or its containing directory.' },
+        extractSpikes: { type: 'boolean', description: 'Extract PNG keyframes from the .mp4 at top MicroProfiler spike timestamps.' },
+      },
+      required: ['recordingPath'],
+    },
+  },
+  {
+    name: 'oracle_visual_compare',
+    description: 'Capture OpenArcanum at exact 800x600 original-engine parity layout and generate a 3-panel side-by-side comparison sheet + UI chrome match report against original Wine Arcanum.exe 1.0.7.4.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        screen: { type: 'string', enum: ['hud', 'inventory', 'character', 'tech', 'spells', 'sleep', 'saves', 'skills-drum', 'spells-drum', 'schematics-drum'], description: 'Canonical screen to capture and compare at 800x600.' },
+        outDir: { type: 'string', description: 'Output subdirectory under local-data/research/ (default oracle-parity).' },
+        reference: { type: 'string', description: 'Optional explicit 800x600 Wine Arcanum.exe PNG path.' },
+        threshold: { type: 'number', description: 'Per-channel RGB delta threshold (default 16).' },
+      },
+    },
+  },
+  {
     name: 'playtest_stop',
     description: 'Stop the active live OpenArcanum playtest session and clean up its session socket.',
     inputSchema: { type: 'object', properties: {} },
@@ -422,6 +466,19 @@ async function dispatchTool(name: string, args: Record<string, unknown>): Promis
           ...(typeof args.preset === 'string' ? { preset: args.preset } : {}),
         }),
       )
+    case 'video_profile_start':
+      return textResult(await callPlaytestApi('POST', '/record/start', args))
+    case 'video_profile_stop':
+      return textResult(await callPlaytestApi('POST', '/record/stop', {}))
+    case 'video_profile_analyze':
+      return textResult(
+        await analyzeVideoProfileBundle({
+          recordingOrDirPath: String(args.recordingPath ?? ''),
+          extractSpikes: Boolean(args.extractSpikes),
+        }),
+      )
+    case 'oracle_visual_compare':
+      return textResult(await callPlaytestApi('POST', '/parity-compare', args))
     case 'playtest_stop':
       return textResult(await stopPlaytestSession())
     default:

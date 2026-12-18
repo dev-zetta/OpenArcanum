@@ -1,6 +1,7 @@
 import type { ListenHostOptions, LocalServerState, LocalSessionDescriptor } from './local-server.cjs'
 import type { ProfileRequest, ProfileResponse, ProfilerSnapshot } from '@openarcanum/agate/microprofiler'
 import type { ProfileExportReply } from './microprofiler.cjs'
+import type { VideoProfileRecordingManifest, VideoProfileStatus } from './video-profiler-recorder.cjs'
 import type {
   AssetDirectoryListing,
   ClientScriptInitReply,
@@ -92,6 +93,10 @@ export interface DesktopBridge {
   readonly profileRefreshTiming?: (ms: number) => void
   readonly profileRemote: (target: 'host' | 'authority', request: ProfileRequest) => Promise<ProfileResponse>
   readonly saveProfile: (snapshot: ProfilerSnapshot) => Promise<ProfileExportReply>
+  readonly videoProfileControl?: (
+    action: 'status' | 'start' | 'stop',
+    options?: { readonly outDir?: string; readonly name?: string; readonly fps?: number; readonly maxDurationSec?: number },
+  ) => Promise<VideoProfileStatus | { ok: true; sessionId: string; name: string; outDir: string; videoMp4: string; fps: number; maxDurationSec: number } | VideoProfileRecordingManifest>
   readonly platform: NodeJS.Platform
   readonly versions: Readonly<{ electron: string | undefined; node: string }>
 }

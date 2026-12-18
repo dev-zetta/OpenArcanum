@@ -924,7 +924,7 @@ export class AuthoritativeGuiBridge {
   }
 
   private selectedFollowerMenuId: string | null = null
-  private recentActiveSkills: [string, string] = ['pickpocket', 'prowl']
+  private recentActiveSkills: [string, string] = ['prowl', 'pickpocket']
   private hoveredDrumCaption = ''
   private openingVirgilTriggered = false
   private readonly mapDialogueBindings = new Map<string, Record<string, { readonly dialogId: number | null; readonly dialoguePath: string | null; readonly firstHeartbeatId: number | null; readonly nameIndex?: number | null; readonly descIndex?: number | null }>>()
@@ -9726,9 +9726,15 @@ export class AuthoritativeGuiBridge {
     } else if (win === 'options') {
       sizeMode = '600'
       title = 'Game Options'
-    } else if (win === 'saves' || win === 'audio' || win === 'party') {
+    } else if (win === 'saves') {
       sizeMode = '600'
       title = 'Save & Load Game'
+    } else if (win === 'party') {
+      sizeMode = '600'
+      title = 'Multiplayer Co-op Party'
+    } else if (win === 'audio') {
+      sizeMode = '600'
+      title = 'Steampunk & Arcane Audio Mixer'
     } else if (win === 'pause') {
       sizeMode = '600'
       title = ''
@@ -11514,6 +11520,13 @@ export class AuthoritativeGuiBridge {
     }
 
     // Active Right-Hand Tab (`skillsTab` | `disciplinesTab` | `spellsTab`) + sub-category active buttons
+    for (const tabId of ['skillsTab', 'disciplinesTab', 'spellsTab'] as const) {
+      const tabGroup = mgr.findWidget(`characterEditor.${tabId}`) ?? mgr.findWidget(tabId)
+      if (tabGroup) {
+        if (this.selectedCharMainTab === tabId) tabGroup.show()
+        else tabGroup.hide()
+      }
+    }
     ;(mgr.findWidget('characterEditor.skillsTabBtn') as GuiButton | undefined)?.setActiveState(this.selectedCharMainTab === 'skillsTab')
     ;(mgr.findWidget('characterEditor.disciplinesTabBtn') as GuiButton | undefined)?.setActiveState(this.selectedCharMainTab === 'disciplinesTab')
     ;(mgr.findWidget('characterEditor.spellsTabBtn') as GuiButton | undefined)?.setActiveState(this.selectedCharMainTab === 'spellsTab')
@@ -12633,6 +12646,7 @@ export class AuthoritativeGuiBridge {
       <div class="oa-troika-plaque">
         ${plaqueBtn('save', 'Save Game')}
         ${plaqueBtn('load', 'Load Game')}
+        ${plaqueBtn('party', 'Co-op Party')}
         ${plaqueBtn('options', 'Options')}
         ${plaqueBtn('quit', 'Quit Game')}
         ${plaqueBtn('continue', 'Continue')}
@@ -12643,6 +12657,7 @@ export class AuthoritativeGuiBridge {
         e.stopPropagation()
         const act = btn.getAttribute('data-pause-act')
         if (act === 'save' || act === 'load') this.openWindow('saves')
+        else if (act === 'party') this.openWindow('party')
         else if (act === 'options') this.openWindow('options')
         else if (act === 'quit') {
           this.closeAllModalWindows()
@@ -13289,10 +13304,234 @@ export class AuthoritativeGuiBridge {
     return { ok: true, slot }
   }
 
+  async startCoopDialogueVote(
+    prompt = 'How should the party handle Constable Owens & the Shrouded Hills bridge?',
+    options: readonly string[] = ['Negotiate peaceful passage', 'Bribe Lukan the Witless', 'Storm the bridge by force'],
+    npcId = 'npc:constable-owens',
+  ): Promise<{ ok: boolean; npcId: string; prompt: string; options: readonly string[] }> {
+    await this.dispatchBeta('coop-dialogue-open', {
+      npcId,
+      branchId: `vote-${Date.now()}`,
+      prompt,
+      options,
+    })
+    this.pushLog(`Opened Co-op Party Dialogue Vote: "${prompt}"`)
+    this.scheduleSync(0)
+    return { ok: true, npcId, prompt, options }
+  }
+
+  private renderPartyAndCoopModal(saveWin: GuiWidget): void {
+    saveWin.element?.setAttribute('data-arcanum-window', 'party')
+    const host = ensureOverlayHost(saveWin, 'save-system', { left: 0, top: 0, width: 800, height: 600 })
+    if (!host) return
+    const snap = this.controller.viewModel.snapshot
+    const peers = snap?.partyActors ?? []
+    const activeDlg = snap?.activeDialogue ?? null
+    const restPending = snap?.worldClock.restPending === true
+    const restReadyIds = snap?.worldClock.restReadyActorIds ?? []
+    const sharedQuests = snap?.sharedQuests ?? []
+    const companions = [...this.recruitedNpcNames]
+    const summons = this.summonedAllies
+
+    const peersHtml =
+      peers.length > 0
+        ? peers.map(p => `
+            <div class="oa-coop-member-card">
+              <div><strong>${escapeHtml(p.displayName)}</strong> <span class="oa-coop-badge">${p.actorId === snap?.actor.actorId ? 'Host / You' : 'Co-op Peer'}</span></div>
+              <div class="oa-coop-meta">HP ${p.hp}/${p.maxHp} · Map ${escapeHtml(p.mapId)} · Tile [${p.location[0]}, ${p.location[1]}]</div>
+            </div>`).join('')
+        : `<div class="oa-coop-member-card">
+            <div><strong>${escapeHtml(this.heroIdentity.name)}</strong> <span class="oa-coop-badge">Host / Lv ${snap?.actor.level ?? 1}</span></div>
+            <div class="oa-coop-meta">${escapeHtml(this.heroIdentity.race)} · Aptitude ${snap?.actor.aptitude ?? 0} · Gold ${snap?.actor.gold ?? 0}g</div>
+          </div>`
+
+    const followersHtml =
+      companions.length === 0 && summons.length === 0
+        ? '<div class="oa-coop-muted">No NPC companions or constructs currently following.</div>'
+        : [
+            ...companions.map(c => `<div class="oa-coop-member-card"><strong>${escapeHtml(c)}</strong> <span class="oa-coop-badge">Companion (${escapeHtml((this.recruitedFollowerOrders.get(c) ?? 'follow').toUpperCase())})</span></div>`),
+            ...summons.map(s => `<div class="oa-coop-member-card"><strong>${escapeHtml(s.name)}</strong> <span class="oa-coop-badge">${s.kind === 'automaton' || s.kind === 'arachnid' ? '⚙ Construct' : '✦ Summon'} (${s.hp}/${s.maxHp} HP)</span></div>`),
+          ].join('')
+
+    const voteHtml = activeDlg?.pendingVote
+      ? `<div class="oa-coop-vote-box" data-coop-active-vote="true">
+          <div class="oa-coop-vote-prompt"><strong>Active Party Branch Vote (${escapeHtml(activeDlg.npcId)}):</strong> ${escapeHtml(activeDlg.pendingVote.prompt)}</div>
+          <div class="oa-coop-vote-opts">
+            ${activeDlg.pendingVote.options.map(opt => {
+              const count = Object.values(activeDlg.pendingVote?.votes ?? {}).filter(v => v === opt).length
+              return `<button type="button" class="oa-coop-btn" data-cast-coop-vote="${escapeHtml(opt)}" data-vote-npc="${escapeHtml(activeDlg.npcId)}">🗳 ${escapeHtml(opt)} (${count})</button>`
+            }).join('')}
+          </div>
+        </div>`
+      : `<div class="oa-coop-vote-box">
+          <div class="oa-coop-muted">No major quest branch vote is pending.</div>
+          <button type="button" class="oa-coop-btn" data-start-coop-vote="1">⚖ Propose Shared Quest Decision Vote</button>
+        </div>`
+
+    const restHtml = restPending
+      ? `<div class="oa-coop-vote-box">
+          <div><strong>Pending Co-op Camp Proposal:</strong> (${restReadyIds.length} party members ready)</div>
+          <button type="button" class="oa-coop-btn" data-confirm-coop-rest="1">✓ Confirm Ready to Camp</button>
+        </div>`
+      : `<div class="oa-coop-muted">Co-op camp ready-check idle (all party members synchronized · Day ${snap?.worldClock.day ?? 1}, ${String(snap?.worldClock.hour ?? 10).padStart(2, '0')}:${String(snap?.worldClock.minute ?? 0).padStart(2, '0')}).</div>`
+
+    host.innerHTML = `
+      <div class="oa-saveload-stage oa-coop-stage" data-arcanum-coop-modal="true">
+        <div class="oa-saveload-topbar"></div>
+        <div class="oa-coop-grid">
+          <div class="oa-coop-panel">
+            <h4>Authoritative Co-op Party (${Math.max(1, peers.length)}/4 Players)</h4>
+            ${peersHtml}
+            <h4 style="margin-top:10px">Companions &amp; Summons (${companions.length + summons.length})</h4>
+            ${followersHtml}
+          </div>
+          <div class="oa-coop-panel">
+            <h4>Shared Dialogue Voting &amp; Camp Sync</h4>
+            ${voteHtml}
+            <div style="margin-top:8px">${restHtml}</div>
+            <h4 style="margin-top:10px">Shared Party Quests (${sharedQuests.length})</h4>
+            <div class="oa-coop-quest-list">
+              ${sharedQuests.length === 0
+                ? '<div class="oa-coop-muted">No shared party quests logged yet.</div>'
+                : sharedQuests.slice(0, 5).map(q => `<div class="oa-coop-quest-row"><span>${escapeHtml(q.title)}</span><strong>${escapeHtml(q.status.toUpperCase())}</strong></div>`).join('')}
+            </div>
+          </div>
+        </div>
+        <div class="oa-saveload-bottombar">
+          <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" data-coop-close="1" title="Back / Close (Esc)"></button>
+          <div class="oa-saveload-msgbox">
+            <div class="oa-save-new-row">
+              <button type="button" class="oa-sprite-mini-btn" data-open-audio-modal="1">🔊 Audio Mixer</button>
+              <button type="button" class="oa-sprite-mini-btn" data-open-saves-modal="1">💾 Save / Load</button>
+            </div>
+          </div>
+          <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" data-coop-close="1" title="Return to Arcanum"></button>
+        </div>
+      </div>`
+
+    host.querySelectorAll<HTMLButtonElement>('[data-coop-close]').forEach(btn => {
+      btn.onclick = () => this.closeAllModalWindows()
+    })
+    host.querySelector<HTMLButtonElement>('[data-open-audio-modal]')?.addEventListener('click', () => this.openWindow('audio'))
+    host.querySelector<HTMLButtonElement>('[data-open-saves-modal]')?.addEventListener('click', () => this.openWindow('saves'))
+    host.querySelector<HTMLButtonElement>('[data-start-coop-vote]')?.addEventListener('click', () => {
+      void this.startCoopDialogueVote()
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-cast-coop-vote]').forEach(btn => {
+      btn.onclick = () => {
+        const choiceId = btn.getAttribute('data-cast-coop-vote')
+        const npcId = btn.getAttribute('data-vote-npc')
+        if (choiceId && npcId) {
+          void this.dispatchBeta('coop-dialogue-vote', { npcId, choiceId })
+        }
+      }
+    })
+    host.querySelector<HTMLButtonElement>('[data-confirm-coop-rest]')?.addEventListener('click', () => {
+      void this.dispatchBeta('rest-ready', {})
+    })
+  }
+
+  private renderAudioMixerModal(saveWin: GuiWidget): void {
+    saveWin.element?.setAttribute('data-arcanum-window', 'audio')
+    const host = ensureOverlayHost(saveWin, 'save-system', { left: 0, top: 0, width: 800, height: 600 })
+    if (!host) return
+    const mixer = this.controller.viewModel.audioMixer
+    const recent = this.controller.audio.recentCues.slice(-7).reverse()
+
+    const busRow = (key: 'master' | 'music' | 'ambient' | 'sfx' | 'voice', label: string, val: number) => {
+      const pct = Math.round(val * 100)
+      return `<div class="oa-audio-bus-row">
+        <span class="oa-audio-bus-lbl">${escapeHtml(label)}</span>
+        <button type="button" class="oa-sprite-mini-btn" data-audio-step="${key}" data-delta="-0.1">−</button>
+        <div class="oa-audio-meter"><div class="oa-audio-meter-fill" style="width:${pct}%"></div></div>
+        <span class="oa-audio-pct">${pct}%</span>
+        <button type="button" class="oa-sprite-mini-btn" data-audio-step="${key}" data-delta="0.1">+</button>
+      </div>`
+    }
+
+    host.innerHTML = `
+      <div class="oa-saveload-stage oa-coop-stage" data-arcanum-audio-modal="true">
+        <div class="oa-saveload-topbar"></div>
+        <div class="oa-coop-grid">
+          <div class="oa-coop-panel">
+            <h4>5-Bus Positional WebAudio Mixer (${mixer.muted ? 'MUTED' : 'ACTIVE'})</h4>
+            ${busRow('master', 'Master Bus', mixer.masterVolume)}
+            ${busRow('music', 'Chamber Music', mixer.categories.music)}
+            ${busRow('ambient', 'Steam & World Ambient', mixer.categories.ambient)}
+            ${busRow('sfx', 'Combat & Arcane SFX', mixer.categories.sfx)}
+            ${busRow('voice', 'NPC Dialogue Voice', mixer.categories.voice)}
+            <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="oa-coop-btn" data-audio-mute="1">${mixer.muted ? '🔊 Unmute Master' : '🔇 Mute Master'}</button>
+              <button type="button" class="oa-coop-btn" data-audio-test="ui:fate">✦ Audition Arcane Chime</button>
+              <button type="button" class="oa-coop-btn" data-audio-test="ambient:train">🚂 Audition Steam Locomotive</button>
+            </div>
+          </div>
+          <div class="oa-coop-panel">
+            <h4>Recent Positional Audio Cues (${recent.length})</h4>
+            <div class="oa-coop-quest-list">
+              ${recent.length === 0
+                ? '<div class="oa-coop-muted">No audio cues triggered yet.</div>'
+                : recent.map(c => `<div class="oa-coop-quest-row"><span>[${escapeHtml(c.category.toUpperCase())}] ${escapeHtml(c.soundId)}</span><strong>Gain ${Math.round(c.effectiveGain * 100)}% · Pan ${c.pan.toFixed(2)}</strong></div>`).join('')}
+            </div>
+          </div>
+        </div>
+        <div class="oa-saveload-bottombar">
+          <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" data-audio-close="1" title="Back / Close (Esc)"></button>
+          <div class="oa-saveload-msgbox">
+            <div class="oa-save-new-row">
+              <button type="button" class="oa-sprite-mini-btn" data-open-party-modal="1">⚔ Co-op Party</button>
+              <button type="button" class="oa-sprite-mini-btn" data-open-options-modal="1">⚙ Game Options</button>
+            </div>
+          </div>
+          <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" data-audio-close="1" title="Return to Arcanum"></button>
+        </div>
+      </div>`
+
+    host.querySelectorAll<HTMLButtonElement>('[data-audio-close]').forEach(btn => {
+      btn.onclick = () => this.closeAllModalWindows()
+    })
+    host.querySelector<HTMLButtonElement>('[data-open-party-modal]')?.addEventListener('click', () => this.openWindow('party'))
+    host.querySelector<HTMLButtonElement>('[data-open-options-modal]')?.addEventListener('click', () => this.openWindow('options'))
+    host.querySelector<HTMLButtonElement>('[data-audio-mute]')?.addEventListener('click', () => {
+      this.controller.audio.updateMixer({ muted: !mixer.muted })
+      this.scheduleSync(0)
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-audio-step]').forEach(btn => {
+      btn.onclick = () => {
+        const bus = btn.getAttribute('data-audio-step')
+        const delta = Number(btn.getAttribute('data-delta') ?? '0')
+        if (bus === 'master') {
+          this.controller.audio.updateMixer({ masterVolume: Math.max(0, Math.min(1, Number((mixer.masterVolume + delta).toFixed(2)))) })
+        } else if (bus === 'music' || bus === 'ambient' || bus === 'sfx' || bus === 'voice') {
+          const cur = mixer.categories[bus]
+          this.controller.audio.updateMixer({ categories: { [bus]: Math.max(0, Math.min(1, Number((cur + delta).toFixed(2)))) } })
+        }
+        this.scheduleSync(0)
+      }
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-audio-test]').forEach(btn => {
+      btn.onclick = () => {
+        const sid = btn.getAttribute('data-audio-test') ?? 'ui:fate'
+        const cat = sid.startsWith('ambient:') ? 'ambient' : 'ui'
+        void this.controller.audio.unlock().then(() =>
+          this.controller.receiveAudioCue({ version: 52, category: cat, soundId: sid }),
+        ).then(() => this.scheduleSync(0))
+      }
+    })
+  }
+
   private renderSaveAndSystemModal(): void {
     const mgr = this.client.guiManager
     const saveWin = mgr.findWidget('saveLoadWin')
     if (!saveWin) return
+    if (this.activeWindow === 'party') {
+      this.renderPartyAndCoopModal(saveWin)
+      return
+    }
+    if (this.activeWindow === 'audio') {
+      this.renderAudioMixerModal(saveWin)
+      return
+    }
     saveWin.element?.setAttribute('data-arcanum-window', 'saves')
     const slots = this.getSavedCampaignSlots()
     const snap = this.controller.viewModel.snapshot

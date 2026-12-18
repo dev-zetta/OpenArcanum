@@ -76,7 +76,7 @@ export type MicroProfilerBridge = Pick<Required<FullDesktopBridge>, 'profileLoca
   Pick<FullDesktopBridge, 'profileRemote' | 'saveProfile'> &
   Partial<Pick<FullDesktopBridge, 'profileRefreshTiming'>>
 export type DesktopBridge = Pick<FullDesktopBridge, 'config' | 'startLocalServer' | 'stopLocalServer'> &
-  Partial<Pick<FullDesktopBridge, 'getDataStatus' | 'getRendererRuntime' | 'assets' | 'clientScripts' | 'compatibilityMode' | 'reportUiTestsDone' | 'getLocalServerState' | 'platform' | 'versions'>> &
+  Partial<Pick<FullDesktopBridge, 'getDataStatus' | 'getRendererRuntime' | 'assets' | 'clientScripts' | 'compatibilityMode' | 'reportUiTestsDone' | 'getLocalServerState' | 'videoProfileControl' | 'platform' | 'versions'>> &
   Partial<MicroProfilerBridge>
 export type LocalAuthoritySession = Awaited<ReturnType<DesktopBridge['startLocalServer']>>
 export interface RemoteAuthoritySession {

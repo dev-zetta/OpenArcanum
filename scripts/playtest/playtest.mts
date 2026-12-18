@@ -7,6 +7,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
 
+import { analyzeVideoProfileBundle } from '../analyze-video-profile.mts'
+
 const execFileAsync = promisify(execFile)
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -313,6 +315,13 @@ async function cliMain(): Promise<void> {
       xy: { type: 'string' },
       'out-dir': { type: 'string' },
       name: { type: 'string' },
+      fps: { type: 'string' },
+      'max-duration': { type: 'string' },
+      recording: { type: 'string' },
+      'extract-spikes': { type: 'boolean', default: false },
+      screen: { type: 'string' },
+      reference: { type: 'string' },
+      threshold: { type: 'string' },
       trace: { type: 'string' },
       sql: { type: 'string' },
       preset: { type: 'string' },
@@ -503,6 +512,34 @@ async function cliMain(): Promise<void> {
         tracePath: String(values.trace ?? ''),
         ...(typeof values.sql === 'string' ? { sql: values.sql } : {}),
         ...(typeof values.preset === 'string' ? { preset: values.preset } : {}),
+      })
+      break
+    case 'record-start':
+      result = await callPlaytestApi('POST', '/record/start', {
+        ...(typeof values['out-dir'] === 'string' ? { outDir: values['out-dir'] } : {}),
+        ...(typeof values.name === 'string' ? { name: values.name } : {}),
+        ...(typeof values.fps === 'string' ? { fps: Number(values.fps) } : {}),
+        ...(typeof values['max-duration'] === 'string' ? { maxDurationSec: Number(values['max-duration']) } : {}),
+      })
+      break
+    case 'record-stop':
+      result = await callPlaytestApi('POST', '/record/stop', {})
+      break
+    case 'record-status':
+      result = await callPlaytestApi('GET', '/record/status')
+      break
+    case 'record-analyze':
+      result = await analyzeVideoProfileBundle({
+        recordingOrDirPath: String(values.recording ?? values['out-dir'] ?? path.join(REPO_ROOT, 'local-data/research/recordings')),
+        extractSpikes: Boolean(values['extract-spikes']),
+      })
+      break
+    case 'parity-compare':
+      result = await callPlaytestApi('POST', '/parity-compare', {
+        ...(typeof values.screen === 'string' ? { screen: values.screen } : {}),
+        ...(typeof values['out-dir'] === 'string' ? { outDir: values['out-dir'] } : {}),
+        ...(typeof values.reference === 'string' ? { reference: values.reference } : {}),
+        ...(typeof values.threshold === 'string' ? { threshold: Number(values.threshold) } : {}),
       })
       break
     case 'stop':

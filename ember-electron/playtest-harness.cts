@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
+import { promisify } from 'node:util'
 import { contentTracing, type BrowserWindow } from 'electron'
+import type { VideoProfilerRecorder } from './video-profiler-recorder.cjs'
+
+const execFileAsync = promisify(execFile)
 
 export interface PlaytestHarnessOptions {
   readonly sessionFile: string
@@ -11,6 +16,7 @@ export interface PlaytestHarnessOptions {
   readonly dataPath: string
   readonly uiRoot: string
   readonly getWindow: () => BrowserWindow | null
+  readonly videoRecorder?: VideoProfilerRecorder
   readonly getDiagnostics: () => {
     readonly errors: readonly { kind: string; message: string; stack?: string }[]
     readonly failedRequests: readonly { url: string; status?: number; message: string }[]
@@ -41,7 +47,8 @@ const DEFAULT_TRACE_CATEGORIES = [
 
 function sanitizePathInside(rootDir: string, candidate: string): string {
   const resolvedRoot = path.resolve(rootDir)
-  const resolved = path.resolve(resolvedRoot, candidate)
+  const normalized = candidate.replace(/^(?:\.\/)?local-data\/research\/+/, '')
+  const resolved = path.resolve(resolvedRoot, normalized)
   const rel = path.relative(resolvedRoot, resolved)
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
     throw new Error(`Output path must reside inside ${resolvedRoot}`)
@@ -1060,7 +1067,7 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const discName = body.discipline.trim()
           await contents.executeJavaScript(`(() => {
             const c = globalThis.AGate?._engine?.client;
-            c?.emitUI?.('oa:ui:charMainTabChanged', 'disciplinesTab');
+            c?.emitUI?.('characterEditor:switchTab', 'disciplinesTab');
             c?.emitUI?.('oa:ui:schemaDiscipline', ${JSON.stringify(discName)});
           })()`)
         }
@@ -1068,7 +1075,7 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const catName = body.skillCategory.trim()
           await contents.executeJavaScript(`(() => {
             const c = globalThis.AGate?._engine?.client;
-            c?.emitUI?.('oa:ui:charMainTabChanged', 'skillsTab');
+            c?.emitUI?.('characterEditor:switchTab', 'skillsTab');
             c?.emitUI?.('oa:ui:skillCategory', ${JSON.stringify(catName)});
           })()`)
         }
@@ -1155,6 +1162,139 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         tracingActive = false
         const stat = fs.statSync(recordedPath)
         sendJson(res, 200, { ok: true, tracingActive: false, tracePath: recordedPath, bytes: stat.size })
+        return
+      }
+
+      if (route === 'GET /record/status') {
+        if (!options.videoRecorder) {
+          sendJson(res, 501, { ok: false, error: 'VideoProfilerRecorder is unavailable' })
+          return
+        }
+        sendJson(res, 200, { ok: true, recording: options.videoRecorder.getStatus() })
+        return
+      }
+
+      if (route === 'POST /record/start') {
+        if (!options.videoRecorder) {
+          sendJson(res, 501, { ok: false, error: 'VideoProfilerRecorder is unavailable' })
+          return
+        }
+        const body = await readJsonBody(req)
+        const started = await options.videoRecorder.start({
+          ...(typeof body.outDir === 'string' ? { outDir: body.outDir } : {}),
+          ...(typeof body.name === 'string' ? { name: body.name } : {}),
+          ...(typeof body.fps === 'number' ? { fps: body.fps } : {}),
+          ...(typeof body.maxDurationSec === 'number' ? { maxDurationSec: body.maxDurationSec } : {}),
+        })
+        sendJson(res, 200, started)
+        return
+      }
+
+      if (route === 'POST /record/stop') {
+        if (!options.videoRecorder) {
+          sendJson(res, 501, { ok: false, error: 'VideoProfilerRecorder is unavailable' })
+          return
+        }
+        const manifest = await options.videoRecorder.stop('manual')
+        sendJson(res, 200, { ok: true, manifest })
+        return
+      }
+
+      if (route === 'POST /parity-compare') {
+        const body = await readJsonBody(req)
+        const screenId = typeof body.screen === 'string' && body.screen.trim() ? body.screen.trim() : 'character'
+        const subDir = typeof body.outDir === 'string' && body.outDir.trim() ? body.outDir.trim() : 'oracle-parity'
+        const explicitRef = typeof body.reference === 'string' && body.reference.trim() ? body.reference.trim() : ''
+        const threshold = typeof body.threshold === 'number' && Number.isFinite(body.threshold) ? Math.max(0, Math.min(255, Math.trunc(body.threshold))) : 16
+        const runOracleCompare = body.runOracleCompare !== false
+        const dirPath = sanitizePathInside(researchRoot, subDir)
+        fs.mkdirSync(dirPath, { recursive: true })
+        const safeScreen = screenId.replace(/[^A-Za-z0-9._-]+/g, '-')
+        const implFile = path.join(dirPath, `${safeScreen}-openarcanum-800x600.png`)
+        const triptychFile = path.join(dirPath, `${safeScreen}-parity-triptych.png`)
+
+        const { win, contents } = requireContents()
+        const prevContentBounds = win.getContentBounds()
+        try {
+          // Navigate UI to the target screen before switching to exact 800x600 parity framing
+          await contents.executeJavaScript(`(() => {
+            document.documentElement.setAttribute('data-oa-parity-800x600', 'true');
+            const bridge = globalThis.__oaGuiBridge;
+            const c = globalThis.AGate?._engine?.client;
+            const s = ${JSON.stringify(screenId)};
+            if (!bridge) return;
+            if (s === 'hud') {
+              bridge.closeAllModalWindows?.();
+              c?.emitUI?.('oa:ui:switchBottomDrum', 'dialogPanel');
+            } else if (s === 'skills-drum') {
+              bridge.closeAllModalWindows?.();
+              c?.emitUI?.('oa:ui:switchBottomDrum', 'skillsPanel');
+            } else if (s === 'spells-drum') {
+              bridge.closeAllModalWindows?.();
+              c?.emitUI?.('oa:ui:switchBottomDrum', 'spellsPanel');
+            } else if (s === 'schematics-drum') {
+              bridge.closeAllModalWindows?.();
+              c?.emitUI?.('oa:ui:switchBottomDrum', 'schematicsPanel');
+            } else if (s === 'inventory') {
+              bridge.openWindow?.('inventory');
+            } else if (s === 'character') {
+              bridge.openWindow?.('character');
+              c?.emitUI?.('characterEditor:switchTab', 'skillsTab');
+            } else if (s === 'tech') {
+              bridge.openWindow?.('character');
+              c?.emitUI?.('characterEditor:switchTab', 'disciplinesTab');
+            } else if (s === 'spells') {
+              bridge.openWindow?.('character');
+              c?.emitUI?.('characterEditor:switchTab', 'spellsTab');
+            } else if (s === 'sleep' || s === 'rest') {
+              bridge.openWindow?.('rest');
+            } else if (s === 'saves' || s === 'loadgame') {
+              bridge.openWindow?.('saves');
+            }
+            bridge.scheduleSync?.(0);
+          })()`)
+
+          win.setContentSize(800, 600)
+          contents.enableDeviceEmulation({
+            screenPosition: 'desktop',
+            screenSize: { width: 800, height: 600 },
+            viewPosition: { x: 0, y: 0 },
+            viewSize: { width: 800, height: 600 },
+            deviceScaleFactor: 1,
+            scale: 1,
+          })
+          await new Promise(resolve => setTimeout(resolve, 260))
+          await contents.capturePage()
+          await new Promise(resolve => setTimeout(resolve, 120))
+          const image = await contents.capturePage({ x: 0, y: 0, width: 800, height: 600 })
+          fs.writeFileSync(implFile, image.toPNG())
+        } finally {
+          try { contents.disableDeviceEmulation() } catch {}
+          try { win.setContentSize(prevContentBounds.width || 1280, prevContentBounds.height || 900) } catch {}
+          await contents.executeJavaScript(`(() => {
+            document.documentElement.removeAttribute('data-oa-parity-800x600');
+            globalThis.__oaGuiBridge?.scheduleSync?.(0);
+          })()`).catch(() => {})
+          await new Promise(resolve => setTimeout(resolve, 120))
+        }
+
+        const comparatorScript = path.join(options.projectRoot, 'scripts', 'oracle', 'visual-parity-compare.py')
+        const pyArgs = [
+          comparatorScript,
+          '--screen',
+          screenId,
+          '--implementation',
+          implFile,
+          '--out-triptych',
+          triptychFile,
+          '--threshold',
+          String(threshold),
+        ]
+        if (explicitRef) pyArgs.push('--reference', explicitRef)
+        if (runOracleCompare) pyArgs.push('--run-oracle-compare')
+        const { stdout } = await execFileAsync('python3', pyArgs, { cwd: options.projectRoot, timeout: 60000 })
+        const parsed = JSON.parse(stdout) as Record<string, unknown>
+        sendJson(res, 200, parsed)
         return
       }
 

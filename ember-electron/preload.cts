@@ -76,6 +76,10 @@ const bridge: DesktopBridge = Object.freeze({
     ipcRenderer.invoke('openarcanum:microprofiler-control', target, request) as Promise<ProfileResponse>,
   saveProfile: (snapshot: ProfilerSnapshot) =>
     ipcRenderer.invoke('openarcanum:microprofiler-save', snapshot) as Promise<ProfileExportReply>,
+  videoProfileControl: (
+    action: 'status' | 'start' | 'stop',
+    options?: { readonly outDir?: string; readonly name?: string; readonly fps?: number; readonly maxDurationSec?: number },
+  ) => ipcRenderer.invoke('openarcanum:video-profile-control', action, options),
   platform: process.platform,
   versions: Object.freeze({ electron: process.versions.electron, node: process.versions.node })
 })

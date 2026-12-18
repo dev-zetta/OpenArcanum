@@ -73,6 +73,8 @@ export class UiExtensionRegistry {
   private readonly listeners = new Set<() => void>()
   private contextProvider: () => UiExtensionContext
 
+  private videoRecordingActive = false
+
   constructor(contextProvider: () => UiExtensionContext) {
     this.contextProvider = contextProvider
     this.registerBuiltInPanels()
@@ -240,7 +242,21 @@ export class UiExtensionRegistry {
       label: 'Close All Tool Panels',
       onSelect: () => this.closeAllPanels(),
     })
+    this.registerMenuItem({
+      id: 'engine-video-profile',
+      menu: 'engine',
+      label: 'Start / Stop Video + MicroProfiler Capture',
+      requiresRunning: true,
+      onSelect: () => { void this.toggleVideoProfileCapture() },
+    })
 
+    this.registerToggle({
+      id: 'toggle-video-profile',
+      label: '● REC',
+      tooltip: 'Record Synchronized Gameplay Video (.mp4) + 3-Lane MicroProfiler (.trace.json)',
+      isActive: () => this.videoRecordingActive,
+      onToggle: () => { void this.toggleVideoProfileCapture() },
+    })
     this.registerToggle({
       id: 'toggle-grid',
       label: 'Grid',
@@ -266,6 +282,37 @@ export class UiExtensionRegistry {
         }
       },
     })
+  }
+
+  private async toggleVideoProfileCapture(): Promise<void> {
+    const ctl = (globalThis as { openArcanumDesktop?: { videoProfileControl?: (action: 'status' | 'start' | 'stop') => Promise<unknown> } }).openArcanumDesktop?.videoProfileControl
+    const bridge = (globalThis as { __oaGuiBridge?: { pushLog?: (msg: string) => void; scheduleSync?: (ms: number) => void } }).__oaGuiBridge
+    if (typeof ctl !== 'function') {
+      bridge?.pushLog?.('Video+MicroProfiler recorder requires the OpenArcanum Electron desktop host.')
+      bridge?.scheduleSync?.(0)
+      return
+    }
+    try {
+      const status = (await ctl('status')) as { active?: boolean } | null
+      if (status?.active) {
+        const res = (await ctl('stop')) as { capturedFrames?: number; files?: { videoMp4?: string; traceJson?: string } } | null
+        this.videoRecordingActive = false
+        this.notify()
+        bridge?.pushLog?.(`Saved Video+MicroProfiler capture (${res?.capturedFrames ?? 0} frames): ${res?.files?.videoMp4 ?? 'recordings/'}`)
+        bridge?.scheduleSync?.(0)
+      } else {
+        const res = (await ctl('start')) as { name?: string; fps?: number } | null
+        this.videoRecordingActive = true
+        this.notify()
+        bridge?.pushLog?.(`Recording Gameplay Video + 3-Lane MicroProfiler (${res?.name ?? 'capture'} @ ${res?.fps ?? 10} fps)...`)
+        bridge?.scheduleSync?.(0)
+      }
+    } catch (err) {
+      this.videoRecordingActive = false
+      this.notify()
+      bridge?.pushLog?.(`Video+MicroProfiler error: ${err instanceof Error ? err.message : String(err)}`)
+      bridge?.scheduleSync?.(0)
+    }
   }
 
   private registerBuiltInPanels(): void {

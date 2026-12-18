@@ -14,6 +14,7 @@ import { LocalSessionController } from './local-session.cjs'
 import {prepareSchematicSmokeFixture,prepareSoggSmokeFixture,allowSchematicSmokeMediaRequest,type SchematicSmokeFixture,type SoggSmokeFixture} from './source-schematics-options.cjs'
 import { errorMessage, errorStack, type ProjectConfig } from './desktop-contracts.cjs'
 import { startPlaytestHarness, type PlaytestHarnessHandle } from './playtest-harness.cjs'
+import { VideoProfilerRecorder } from './video-profiler-recorder.cjs'
 
 interface ErrorEntry { kind: string; message: string; stack?: string }
 interface FailedRequest { url: string; status?: number; message: string }
@@ -224,6 +225,12 @@ const localSessions = new LocalSessionController(localServer)
 const assetHost = new MainAssetHost(config.dataPath)
 const clientScriptHost = new ClientScriptHost({ scriptManifestPath: config.scriptManifestPath, moduleId: config.moduleId })
 const hostMicroProfiler = new HostMicroProfiler()
+const videoProfilerRecorder = new VideoProfilerRecorder({
+  projectRoot,
+  getWindow: () => mainWindow,
+  hostProfiler: hostMicroProfiler,
+  requestAuthorityProfile: request => localServer.requestProfile(request),
+})
 let profileExportActive = false
 
 app.setName('OpenArcanum')
@@ -582,6 +589,24 @@ ipcMain.handle('openarcanum:microprofiler-save', async (event, snapshot: unknown
   } finally { profileExportActive = false }
 })
 
+ipcMain.handle('openarcanum:video-profile-control', async (event, action: unknown, rawOpts: unknown) => {
+  authorizeLocalServer(event)
+  if (action === 'status') return videoProfilerRecorder.getStatus()
+  if (action === 'start') {
+    const opts = rawOpts && typeof rawOpts === 'object' && !Array.isArray(rawOpts) ? (rawOpts as Record<string, unknown>) : {}
+    return await videoProfilerRecorder.start({
+      ...(typeof opts.outDir === 'string' ? { outDir: opts.outDir } : {}),
+      ...(typeof opts.name === 'string' ? { name: opts.name } : {}),
+      ...(typeof opts.fps === 'number' ? { fps: opts.fps } : {}),
+      ...(typeof opts.maxDurationSec === 'number' ? { maxDurationSec: opts.maxDurationSec } : {}),
+    })
+  }
+  if (action === 'stop') {
+    return await videoProfilerRecorder.stop('manual')
+  }
+  throw new Error('Invalid video-profile-control action')
+})
+
 ipcMain.on('openarcanum:renderer-error', (event, error: unknown) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) return
   const kind = error && typeof error === 'object' && 'kind' in error && typeof error.kind === 'string'
@@ -728,6 +753,7 @@ app.whenReady().then(async () => {
       dataPath: config.dataPath,
       uiRoot,
       getWindow: () => mainWindow,
+      videoRecorder: videoProfilerRecorder,
       getDiagnostics: () => ({
         errors: [...errors],
         failedRequests: [...failedRequests],
@@ -752,7 +778,7 @@ app.on('before-quit', event => {
   event.preventDefault()
   if (quitting) return
   quitting = true
-  Promise.resolve(playtestHarness?.stop()).catch(() => {}).then(() => localSessions.invalidate({ closed: true })).then(() => {
+  Promise.resolve(videoProfilerRecorder.getStatus().active ? videoProfilerRecorder.stop('shutdown') : null).catch(() => {}).then(() => Promise.resolve(playtestHarness?.stop())).catch(() => {}).then(() => localSessions.invalidate({ closed: true })).then(() => {
     clientScriptHost.dispose()
     assetHost.dispose()
     quitReady = true

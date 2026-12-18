@@ -4169,7 +4169,7 @@ body.oa-sprite-hud-hidden #gui {
   line-height: 13px;
   padding: 1px 5px;
   cursor: pointer;
-  max-width: 124px;
+  max-width: 90px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4186,5 +4186,226 @@ body.oa-sprite-hud-hidden #gui {
   color: #fff3c4;
   font-weight: 700;
 }
+
+// ============================================================================
+// Exact 800x600 Original-Engine Parity Layout (`IntTop` 0..44 + Modal 44..444 + `IntBottom` 444..600)
+// ============================================================================
+html[data-oa-parity-800x600="true"] {
+  .oa-dev-toolbar-host,
+  .oa-char-autoscheme-bar {
+    display: none !important;
+  }
+
+  #gui [data-arcanum-bottom-bar] {
+    bottom: 0 !important;
+  }
+
+  #gui [data-id="characterEditor"],
+  #gui [data-id="bookWin"],
+  #gui [data-id="schemaWin"],
+  #gui [data-id="mapWin"],
+  #gui [data-id="restWin"],
+  #gui [data-id="fateWin"],
+  #gui [data-id="writtenWin"] {
+    top: 44px !important;
+    bottom: auto !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+  }
+
+  #gui [data-id="charWin"],
+  #gui [data-id="lootWin"],
+  #gui [data-id="barterWin"] {
+    left: 0 !important;
+    right: auto !important;
+    top: 44px !important;
+    bottom: auto !important;
+    margin: 0 !important;
+  }
+
+  #gui [data-id="inventoryWin"] {
+    left: 352px !important;
+    right: auto !important;
+    top: 44px !important;
+    bottom: auto !important;
+    margin: 0 !important;
+  }
+
+  .oa-modal-window-chrome--400 {
+    top: 44px !important;
+    bottom: auto !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+
+    .oa-window-bezel,
+    .oa-window-crown {
+      display: none !important;
+    }
+  }
+
+  .oa-modal-window-chrome--600 {
+    top: 0 !important;
+    bottom: auto !important;
+    margin-top: 0 !important;
+
+    .oa-window-bezel,
+    .oa-window-crown {
+      display: none !important;
+    }
+  }
+}
+
+// Pulsing crimson active state for Dev Toolbar ● REC Video+MicroProfiler toggle
+.oa-dev-toggle-btn[data-dev-toggle="toggle-video-profile"].is-active,
+.oa-dev-menu-item.is-active {
+  color: #ffb8b0;
+}
+
+// ============================================================================
+// Authoritative Multiplayer Co-op Party & 5-Bus WebAudio Mixer Modals (800x600)
+// ============================================================================
+.oa-coop-stage {
+  color: #f4e8c8;
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.oa-coop-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  padding: 16px 26px;
+  background: radial-gradient(circle at 50% 45%, rgba(36, 26, 16, 0.96) 0%, rgba(15, 11, 7, 0.98) 100%);
+  overflow: hidden;
+}
+
+.oa-coop-panel {
+  background: rgba(18, 13, 8, 0.88);
+  border: 1px solid #9d7e3b;
+  box-shadow: inset 0 0 0 1px rgba(255, 224, 148, 0.14);
+  padding: 10px 12px;
+  overflow-y: auto;
+
+  h4 {
+    margin: 0 0 7px;
+    font-size: 13px;
+    color: #f4d258;
+    border-bottom: 1px solid rgba(168, 134, 64, 0.45);
+    padding-bottom: 3px;
+  }
+}
+
+.oa-coop-member-card {
+  padding: 5px 8px;
+  margin-bottom: 5px;
+  background: rgba(34, 24, 14, 0.85);
+  border: 1px solid rgba(156, 124, 58, 0.6);
+  font-size: 11px;
+}
+
+.oa-coop-badge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 2px;
+  background: rgba(94, 68, 30, 0.78);
+  border: 1px solid #c99d4b;
+  color: #ffe7a4;
+  font-size: 9.5px;
+}
+
+.oa-coop-meta,
+.oa-coop-muted {
+  font-size: 10.5px;
+  color: #c8b894;
+}
+
+.oa-coop-vote-box {
+  padding: 7px 9px;
+  background: rgba(30, 21, 12, 0.92);
+  border: 1px solid #b58d47;
+  font-size: 11px;
+}
+
+.oa-coop-vote-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.oa-coop-btn {
+  background: linear-gradient(180deg, #563e1c 0%, #2a1c0b 100%);
+  border: 1px solid #c99d4b;
+  border-radius: 2px;
+  color: #fff2cc;
+  font-family: Georgia, serif;
+  font-size: 10.5px;
+  padding: 4px 9px;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    border-color: #ffe48f;
+    color: #fff;
+  }
+}
+
+.oa-coop-quest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.oa-coop-quest-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 7px;
+  background: rgba(26, 19, 11, 0.8);
+  border: 1px solid rgba(140, 110, 52, 0.45);
+  font-size: 10.5px;
+
+  strong {
+    color: #f4d258;
+    font-size: 9.5px;
+  }
+}
+
+.oa-audio-bus-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 7px;
+  font-size: 11px;
+}
+
+.oa-audio-bus-lbl {
+  width: 128px;
+  flex: 0 0 128px;
+}
+
+.oa-audio-meter {
+  flex: 1;
+  height: 10px;
+  background: #100c07;
+  border: 1px solid #8a6d34;
+  overflow: hidden;
+}
+
+.oa-audio-meter-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #8b6220 0%, #f4d258 100%);
+}
+
+.oa-audio-pct {
+  width: 34px;
+  text-align: right;
+  font-size: 10.5px;
+  color: #ffd97d;
+}
+
+
 
 

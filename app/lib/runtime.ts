@@ -4,6 +4,9 @@ import { evaluateDataStatus, unavailableDataStatus } from '../../@openarcanum/ag
 import type { AGateRuntime, DesktopBridge, RuntimeConfig, DataStatus, DesktopRequire } from '../types/runtime'
 
 export { rendererProfile }
+if (typeof globalThis !== 'undefined') {
+  ;(globalThis as Record<string, unknown>).__oaRendererProfile = rendererProfile
+}
 
 let testDesktopBridge: DesktopBridge | null | undefined
 

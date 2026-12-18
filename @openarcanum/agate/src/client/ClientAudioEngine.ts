@@ -106,6 +106,58 @@ export class WebAudioBusBackend implements AudioBusBackend {
     }
   }
 
+  synthesizeProceduralCue(options: {
+    readonly category: AudioCategory
+    readonly soundId: string
+    readonly gain: number
+    readonly pan: number
+  }): boolean {
+    if (this.#disposed || !this.#context || this.#context.state !== 'running') return false
+    const bus = this.#buses.get(options.category)
+    if (!bus || options.gain <= 0) return false
+    try {
+      const ctx = this.#context
+      const now = ctx.currentTime
+      const sid = options.soundId.toLowerCase()
+      const spec: { readonly freqs: readonly number[]; readonly type: OscillatorType; readonly durSec: number; readonly amp: number } =
+        sid.includes('levelup') || sid.includes('victory')
+          ? { freqs: [392, 493.88, 587.33], type: 'triangle', durSec: 0.34, amp: 0.16 }
+          : sid.includes('fate')
+            ? { freqs: [440, 554.37, 659.25], type: 'sine', durSec: 0.32, amp: 0.15 }
+            : sid.includes('spell') || sid.includes('resurrect') || sid.includes('heal')
+              ? { freqs: [523.25, 659.25], type: 'sine', durSec: 0.26, amp: 0.13 }
+              : sid.includes('train')
+                ? { freqs: [146.83, 220], type: 'sawtooth', durSec: 0.38, amp: 0.09 }
+                : sid.includes('ship')
+                  ? { freqs: [110, 164.81], type: 'triangle', durSec: 0.42, amp: 0.11 }
+                  : sid.includes('repair') || sid.includes('door')
+                    ? { freqs: [261.63, 196], type: 'square', durSec: 0.12, amp: 0.08 }
+                    : { freqs: [329.63], type: 'triangle', durSec: 0.08, amp: 0.08 }
+      const panner = ctx.createStereoPanner()
+      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, options.pan)), now)
+      panner.connect(bus)
+      spec.freqs.forEach((freq, idx) => {
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        const t0 = now + idx * 0.055
+        const t1 = t0 + spec.durSec
+        osc.type = spec.type
+        osc.frequency.setValueAtTime(freq, t0)
+        const peak = Math.max(0.001, Math.min(0.35, options.gain * spec.amp))
+        g.gain.setValueAtTime(0.0001, t0)
+        g.gain.exponentialRampToValueAtTime(peak, t0 + 0.015)
+        g.gain.exponentialRampToValueAtTime(0.0001, t1)
+        osc.connect(g)
+        g.connect(panner)
+        osc.start(t0)
+        osc.stop(t1 + 0.01)
+      })
+      return true
+    } catch {
+      return false
+    }
+  }
+
   dispose(): void {
     this.#disposed = true
     this.#buffers.clear()
@@ -218,6 +270,9 @@ export default class ClientAudioEngine {
     let played = false
     if (effectiveGain > 0 && url && this.#unlocked) {
       played = await this.#backend.playToneOrBuffer({ category, soundId: cue.soundId, gain: effectiveGain, pan, url })
+    }
+    if (!played && effectiveGain > 0 && this.#unlocked && this.#backend instanceof WebAudioBusBackend) {
+      this.#backend.synthesizeProceduralCue({ category, soundId: cue.soundId, gain: effectiveGain, pan })
     }
     const record: PlayedAudioRecord = {
       category,
