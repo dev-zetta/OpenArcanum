@@ -41,7 +41,7 @@ export interface BetaActorSnapshot {
   readonly kills: number
   readonly healedInjuries: readonly string[]
   readonly knownSpells: readonly string[]
-  readonly maintainedSpells: readonly { readonly spellId: string; readonly targetId: string | null; readonly fatiguePerTick: number }[]
+  readonly maintainedSpells: readonly { readonly instanceId?: string; readonly spellId: string; readonly targetId: string | null; readonly fatiguePerTick: number }[]
   readonly identifiedItems: readonly string[]
   readonly disciplines: Readonly<Record<string, number>>
   readonly knownSchematics: readonly string[]

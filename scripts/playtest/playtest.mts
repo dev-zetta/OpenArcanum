@@ -274,6 +274,8 @@ async function cliMain(): Promise<void> {
       action: { type: 'string', default: 'take-all' },
       item: { type: 'string' },
       destination: { type: 'string' },
+      'fast-travel': { type: 'string' },
+      'transit-kind': { type: 'string' },
       'plot-only': { type: 'boolean', default: false },
       'trigger-encounter': { type: 'boolean', default: false },
       'encounter-kind': { type: 'string' },
@@ -286,6 +288,8 @@ async function cliMain(): Promise<void> {
       'for-item': { type: 'boolean', default: false },
       'pre-wear': { type: 'string' },
       roll: { type: 'string' },
+      injury: { type: 'string' },
+      poison: { type: 'string' },
       follower: { type: 'string' },
       order: { type: 'string' },
       window: { type: 'string' },
@@ -294,6 +298,9 @@ async function cliMain(): Promise<void> {
       'delete-slot': { type: 'string' },
       allocate: { type: 'string' },
       'allocate-skill': { type: 'string' },
+      'auto-level': { type: 'string' },
+      'grant-xp': { type: 'string' },
+      'open-barter': { type: 'string' },
       'skill-category': { type: 'string' },
       drum: { type: 'string' },
       'book-tab': { type: 'string' },
@@ -395,6 +402,8 @@ async function cliMain(): Promise<void> {
     case 'travel':
       result = await callPlaytestApi('POST', '/travel', {
         ...(typeof values.destination === 'string' ? { destination: values.destination } : {}),
+        ...(typeof values['fast-travel'] === 'string' ? { fastTravel: values['fast-travel'] } : {}),
+        ...(typeof values['transit-kind'] === 'string' ? { transitKind: values['transit-kind'] } : {}),
         ...(values['plot-only'] ? { plotOnly: true } : {}),
         ...(values['trigger-encounter'] ? { triggerEncounter: true } : {}),
         ...(typeof values['encounter-kind'] === 'string' ? { encounterKind: values['encounter-kind'] } : {}),
@@ -418,6 +427,8 @@ async function cliMain(): Promise<void> {
         ...(values['for-item'] ? { forItem: true } : {}),
         ...(typeof values['pre-wear'] === 'string' ? { preWear: Number(values['pre-wear']) } : {}),
         ...(typeof values.roll === 'string' ? { roll: Number(values.roll) } : {}),
+        ...(typeof values.injury === 'string' ? { injury: values.injury } : {}),
+        ...(typeof values.poison === 'string' ? { poison: Number(values.poison) } : {}),
       })
       break
     case 'follower':
@@ -436,7 +447,7 @@ async function cliMain(): Promise<void> {
       break
     case 'spell':
       result = await callPlaytestApi('POST', '/spell', {
-        action: values.action === 'learn' ? 'learn' : 'cast',
+        action: values.action === 'learn' ? 'learn' : values.action === 'cancel-maintained' ? 'cancel-maintained' : 'cast',
         spell: String(values.spell ?? values.name ?? ''),
         ...(values.target ? { targetId: String(values.target) } : {}),
         ...(values.destination ? { destination: String(values.destination) } : {}),
@@ -458,6 +469,9 @@ async function cliMain(): Promise<void> {
         ...(typeof values['delete-slot'] === 'string' ? { deleteSlot: values['delete-slot'] } : {}),
         ...(typeof values.allocate === 'string' ? { allocateAttribute: values.allocate } : {}),
         ...(typeof values['allocate-skill'] === 'string' ? { allocateSkill: values['allocate-skill'] } : {}),
+        ...(typeof values['auto-level'] === 'string' ? { autoLevel: values['auto-level'] } : {}),
+        ...(typeof values['grant-xp'] === 'string' ? { grantXp: Number(values['grant-xp']) } : {}),
+        ...(typeof values['open-barter'] === 'string' ? { openBarter: values['open-barter'] } : {}),
         ...(typeof values['skill-category'] === 'string' ? { skillCategory: values['skill-category'] } : {}),
         ...(typeof values.drum === 'string' ? { drum: values.drum } : {}),
         ...(typeof values['book-tab'] === 'string' ? { bookTab: values['book-tab'] } : {}),

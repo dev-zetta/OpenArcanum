@@ -281,6 +281,11 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           skills: activeSkills,
           knownSpells: snap.actor.knownSpells ?? [],
           maintainedSpells: snap.actor.maintainedSpells ?? [],
+          autoLevelSchemeId: snap.actor.autoLevelSchemeId ?? bridge?.selectedSchemeId ?? 'none',
+          activeInjuries: bridge?.activeInjuries ?? [],
+          scars: bridge?.recordedScars ?? [],
+          poisonLevel: bridge?.poisonLevel ?? 0,
+          keyring: typeof bridge?.getKeyringItems === 'function' ? bridge.getKeyringItems().map(k => k.label) : [],
           disciplines: snap.actor.disciplines ?? {},
           knownSchematics: snap.actor.knownSchematics ?? [],
           blessings: mergedBlessings,
@@ -297,6 +302,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         groundTargets: (c?.getGroundInteractionTargets?.() ?? []).slice(0, 20).map(g => ({ id: g.id, label: g.label, quantity: g.quantity ?? 1 })),
         quests: snap?.sharedQuests ?? [],
         recruitedFollowers: bridge?.recruitedNpcNames ? [...bridge.recruitedNpcNames] : [],
+        summonedAllies: Array.isArray(bridge?.summonedAllies)
+          ? bridge.summonedAllies.map(a => ({ id: a.id, name: a.name, kind: a.kind, hp: [a.hp, a.maxHp], attackDamage: a.attackDamage, order: a.order }))
+          : [],
         inspectedCompanion: bridge?.inspectedCompanionName ?? null,
         companions: typeof bridge?.getCompanionRosterSummary === 'function' ? bridge.getCompanionRosterSummary() : [],
         equipped: bridge?.localEquippedSlots
@@ -313,6 +321,7 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         mapNotes: typeof bridge?.getMapNotes === 'function' ? bridge.getMapNotes() : [],
         activeEncounter: bridge?.activeOverlandEncounter ?? null,
         calendar: snap?.worldClock ?? { day: 1, hour: 10, minute: 0 },
+        dayNightPhase: document.querySelector('[data-oa-daynight-lighting]')?.getAttribute('data-daynight-phase') ?? 'day',
         combat: {
           mode: vm?.combatMode ?? 'realtime',
           inTurnBasedCombat: Boolean(vm?.inTurnBasedCombat),
@@ -730,6 +739,8 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
       if (route === 'POST /travel') {
         const body = await readJsonBody(req)
         const destination = typeof body.destination === 'string' ? body.destination.trim() : ''
+        const fastTravel = typeof body.fastTravel === 'string' ? body.fastTravel.trim() : ''
+        const transitKind = body.transitKind === 'train' || body.transitKind === 'ship' ? body.transitKind : undefined
         const resolveStrategy = body.resolveEncounter === 'fight' || body.resolveEncounter === 'evade' || body.resolveEncounter === 'bribe'
           ? body.resolveEncounter
           : null
@@ -738,14 +749,17 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         const encounterKind = body.encounterKind === 'molochean' || body.encounterKind === 'wolves' || body.encounterKind === 'orcs'
           ? body.encounterKind
           : undefined
-        if (!destination && !resolveStrategy) {
-          sendJson(res, 400, { ok: false, error: 'Expected destination string or resolveEncounter strategy' })
+        if (!destination && !fastTravel && !resolveStrategy) {
+          sendJson(res, 400, { ok: false, error: 'Expected destination, fastTravel route/city, or resolveEncounter strategy' })
           return
         }
         const { contents } = requireContents()
         const travelResult = await contents.executeJavaScript(`(async () => {
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(fastTravel)}) {
+            return await bridge.bookFastTravelTicket(${JSON.stringify(fastTravel)}, ${JSON.stringify(transitKind)});
+          }
           if (${JSON.stringify(resolveStrategy)}) {
             return await bridge.resolveOverlandEncounter(${JSON.stringify(resolveStrategy)});
           }
@@ -811,12 +825,27 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         const forItem = Boolean(body.forItem)
         const preWear = typeof body.preWear === 'number' ? body.preWear : undefined
         const roll = typeof body.roll === 'number' ? body.roll : undefined
+        const injury = typeof body.injury === 'string' ? body.injury.trim() : 'crippled-arm'
+        const poison = typeof body.poison === 'number' ? body.poison : 0
+        const neutralizePoison = body.neutralizePoison !== false
         const spawnUnidentified = body.spawnUnidentified !== false
         const { contents } = requireContents()
         const serviceResult = await contents.executeJavaScript(`(async () => {
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           const act = ${JSON.stringify(action)};
+          if (act === 'medical-heal') {
+            return await bridge.useMedicalHealSkill({ neutralizePoison: ${JSON.stringify(neutralizePoison)} });
+          }
+          if (act === 'inflict-injury') {
+            return bridge.inflictCharacterCondition(${JSON.stringify(injury)}, ${JSON.stringify(poison)});
+          }
+          if (act === 'deploy-construct') {
+            return bridge.deployMechanicalConstruct(${JSON.stringify(item || 'Automaton')});
+          }
+          if (act === 'dismiss-ally') {
+            return await bridge.dismissSummonedAlly(${JSON.stringify(item)});
+          }
           if (act === 'repair-skill') {
             return await bridge.repairInventoryItem(${JSON.stringify(item)}, {
               ...(typeof ${JSON.stringify(preWear)} === 'number' ? { preWear: ${JSON.stringify(preWear)} } : {}),
@@ -880,11 +909,11 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
 
       if (route === 'POST /spell') {
         const body = await readJsonBody(req)
-        const action = body.action === 'learn' ? 'learn' : 'cast'
+        const action = body.action === 'learn' ? 'learn' : body.action === 'cancel-maintained' ? 'cancel-maintained' : 'cast'
         const spell = typeof body.spell === 'number' || typeof body.spell === 'string' ? body.spell : ''
         const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : ''
         const destination = typeof body.destination === 'string' ? body.destination.trim() : ''
-        if (spell === '') {
+        if (spell === '' && action !== 'cancel-maintained') {
           sendJson(res, 400, { ok: false, error: 'Expected spell id or name' })
           return
         }
@@ -892,6 +921,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         const spellResult = await contents.executeJavaScript(`(async () => {
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(action)} === 'cancel-maintained') {
+            return await bridge.cancelMaintainedSpell(${JSON.stringify(String(spell))});
+          }
           if (${JSON.stringify(action)} === 'learn') {
             return await bridge.learnSpell(${JSON.stringify(spell)});
           }
@@ -980,6 +1012,27 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             if (typeof bridge?.allocateSkill === 'function') {
               await bridge.allocateSkill(${JSON.stringify(skillId)}, 1);
             }
+          })()`)
+        }
+        if ((typeof body.autoLevel === 'string' && body.autoLevel.trim()) || typeof body.grantXp === 'number') {
+          const schemeQuery = typeof body.autoLevel === 'string' ? body.autoLevel.trim() : ''
+          const grantXp = typeof body.grantXp === 'number' ? body.grantXp : 0
+          slotResult = await contents.executeJavaScript(`(async () => {
+            const bridge = globalThis.__oaGuiBridge;
+            if (typeof bridge?.applyHeroAutoLevelScheme === 'function') {
+              return await bridge.applyHeroAutoLevelScheme(${JSON.stringify(schemeQuery)}, { grantXp: ${JSON.stringify(grantXp)} });
+            }
+            return { ok: false, error: 'applyHeroAutoLevelScheme unavailable' };
+          })()`)
+        }
+        if (typeof body.openBarter === 'string' && body.openBarter.trim()) {
+          const merchName = body.openBarter.trim()
+          slotResult = await contents.executeJavaScript(`(() => {
+            const bridge = globalThis.__oaGuiBridge;
+            if (typeof bridge?.openRetailBarter === 'function') {
+              return bridge.openRetailBarter(${JSON.stringify(merchName)});
+            }
+            return { ok: false, error: 'openRetailBarter unavailable' };
           })()`)
         }
         if (typeof body.drum === 'string' && body.drum.trim()) {

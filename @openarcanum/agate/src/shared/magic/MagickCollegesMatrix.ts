@@ -297,7 +297,7 @@ export default class MagickCastingEngine {
   cancelMaintained(actorId: string, instanceId: string): boolean {
     const list = this.#maintained.get(actorId)
     if (!list) return false
-    const idx = list.findIndex(item => item.instanceId === instanceId)
+    const idx = list.findIndex(item => item.instanceId === instanceId || String(item.spellId) === instanceId)
     if (idx < 0) return false
     list.splice(idx, 1)
     return true

@@ -15,6 +15,7 @@ export interface ActorInventoryItemRecord {
 }
 
 export interface ActorMaintainedSpellRecord {
+  instanceId?: string
   spellId: string
   targetId: string | null
   fatiguePerTick: number

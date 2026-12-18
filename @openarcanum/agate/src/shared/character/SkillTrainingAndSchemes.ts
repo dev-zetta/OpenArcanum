@@ -163,6 +163,27 @@ export const AUTO_LEVEL_SCHEMES: readonly AutoLevelScheme[] = Object.freeze([
       { kind: 'skill', skillId: 'firearms' },
     ],
   },
+  {
+    id: 'thief-prowler',
+    name: 'Thief & Prowler',
+    steps: [
+      { kind: 'attribute', statId: 'dexterity' },
+      { kind: 'skill', skillId: 'prowling' },
+      { kind: 'skill', skillId: 'pick-locks' },
+      { kind: 'attribute', statId: 'perception' },
+      { kind: 'skill', skillId: 'backstab' },
+    ],
+  },
+  {
+    id: 'diplomat-charlatan',
+    name: 'Diplomat & Persuader',
+    steps: [
+      { kind: 'attribute', statId: 'charisma' },
+      { kind: 'skill', skillId: 'persuasion' },
+      { kind: 'attribute', statId: 'intelligence' },
+      { kind: 'skill', skillId: 'haggle' },
+    ],
+  },
 ])
 
 export function getAutoLevelScheme(id: string): AutoLevelScheme {

@@ -369,3 +369,54 @@ test('appearance mapping and retail converter body table match original Arcanum.
   assert.equal(aids.includes(0x2a002040), true) // Gnome/Halfling Male Walk
   assert.equal(aids.includes(0x2a002180), true) // Gnome/Halfling Male Run
 })
+
+test('fast-travel enforces +45 Magick-Aptitude Steam Train ban while permitting Passenger Ships and auto-level schemes', () => {
+  const runtime = makeRuntime()
+  runtime.executeCommand('adjust-gold', { delta: 500, xpDelta: 4500 }, ctxFor())
+
+  // Spend unspent CP via new thief-prowler Auto-Level Scheme
+  const autoRes = runtime.executeCommand('auto-level', { schemeId: 'thief-prowler' }, ctxFor())
+  assert.equal(autoRes.ok, true)
+  const afterAuto = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor
+  assert.equal(afterAuto.autoLevelSchemeId, 'thief-prowler')
+  assert.equal(afterAuto.unspentPoints, 0)
+  assert.equal((afterAuto.skills.prowling?.ranks ?? 0) >= 1, true)
+
+  // Neutral/tech hero boards Steam Train with retail tileX/tileY coordinates
+  const railOk = runtime.executeCommand('fast-travel', {
+    routeId: 'train:tarant-ashbury',
+    targetMapId: 'Arcanum1-024-fixed',
+    tileX: 62472,
+    tileY: 32320,
+  }, ctxFor())
+  assert.equal(railOk.ok, true)
+  if (railOk.ok) {
+    assert.equal(railOk.requestedTransition?.tileX, 62472)
+    assert.equal(railOk.requestedTransition?.tileY, 32320)
+  }
+
+  // Raise Magickal Aptitude >= +45 via spell learning and verify Steam Train refusal + Ship acceptance
+  runtime.executeCommand('adjust-gold', { delta: 0, xpDelta: 45000 }, ctxFor())
+  for (let i = 0; i < 10; i++) {
+    runtime.executeCommand('allocate-attribute', { statId: 'willpower', delta: 1 }, ctxFor())
+  }
+  for (const spellId of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+    runtime.executeCommand('learn-spell', { spellId }, ctxFor())
+  }
+  const mageSnap = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor
+  assert.equal(mageSnap.aptitude >= 45, true)
+
+  const railBanned = runtime.executeCommand('fast-travel', { routeId: 'train:ashbury-tarant' }, ctxFor())
+  assert.equal(railBanned.ok, false)
+  if (!railBanned.ok) {
+    assert.equal(railBanned.code, 'MAGICK_TRAIN_BANNED')
+  }
+
+  const shipAllowed = runtime.executeCommand('fast-travel', {
+    routeId: 'ship:ashbury-caladon',
+    targetMapId: 'Arcanum1-024-fixed',
+    tileX: 116894,
+    tileY: 102768,
+  }, ctxFor())
+  assert.equal(shipAllowed.ok, true)
+})

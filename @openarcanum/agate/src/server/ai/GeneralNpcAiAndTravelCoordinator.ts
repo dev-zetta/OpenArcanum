@@ -37,9 +37,16 @@ export const ARCANUM_FAST_TRAVEL_ROUTES: readonly FastTravelRoute[] = Object.fre
   { routeId: 'train:ashbury-tarant', kind: 'train', fromLocationId: 'loc:ashbury', toLocationId: 'loc:tarant', fareGold: 50, travelHours: 4 },
   { routeId: 'train:tarant-black-root', kind: 'train', fromLocationId: 'loc:tarant', toLocationId: 'loc:black-root', fareGold: 50, travelHours: 4 },
   { routeId: 'train:black-root-tarant', kind: 'train', fromLocationId: 'loc:black-root', toLocationId: 'loc:tarant', fareGold: 50, travelHours: 4 },
+  { routeId: 'ship:tarant-ashbury', kind: 'ship', fromLocationId: 'loc:tarant', toLocationId: 'loc:ashbury', fareGold: 100, travelHours: 9 },
+  { routeId: 'ship:ashbury-tarant', kind: 'ship', fromLocationId: 'loc:ashbury', toLocationId: 'loc:tarant', fareGold: 100, travelHours: 9 },
+  { routeId: 'ship:tarant-black-root', kind: 'ship', fromLocationId: 'loc:tarant', toLocationId: 'loc:black-root', fareGold: 100, travelHours: 10 },
+  { routeId: 'ship:black-root-tarant', kind: 'ship', fromLocationId: 'loc:black-root', toLocationId: 'loc:tarant', fareGold: 100, travelHours: 10 },
+  { routeId: 'ship:tarant-caladon', kind: 'ship', fromLocationId: 'loc:tarant', toLocationId: 'loc:caladon', fareGold: 100, travelHours: 16 },
+  { routeId: 'ship:caladon-tarant', kind: 'ship', fromLocationId: 'loc:caladon', toLocationId: 'loc:tarant', fareGold: 100, travelHours: 16 },
   { routeId: 'ship:black-root-caladon', kind: 'ship', fromLocationId: 'loc:black-root', toLocationId: 'loc:caladon', fareGold: 100, travelHours: 12 },
   { routeId: 'ship:caladon-black-root', kind: 'ship', fromLocationId: 'loc:caladon', toLocationId: 'loc:black-root', fareGold: 100, travelHours: 12 },
   { routeId: 'ship:ashbury-caladon', kind: 'ship', fromLocationId: 'loc:ashbury', toLocationId: 'loc:caladon', fareGold: 100, travelHours: 10 },
+  { routeId: 'ship:caladon-ashbury', kind: 'ship', fromLocationId: 'loc:caladon', toLocationId: 'loc:ashbury', fareGold: 100, travelHours: 10 },
   { routeId: 'ship:black-root-isle-of-despair', kind: 'ship', fromLocationId: 'loc:black-root', toLocationId: 'loc:isle-of-despair', fareGold: 150, travelHours: 18 },
 ])
 

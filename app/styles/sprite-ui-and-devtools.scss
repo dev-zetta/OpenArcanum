@@ -4001,3 +4001,190 @@ body.oa-sprite-hud-hidden #gui {
   }
 }
 
+// Live Day/Night WebGPU World Atmospheric Lighting Overlay (mounted over #render2d inside .game-render, below #gui)
+.oa-daynight-lighting {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.35s ease, background 0.35s ease;
+
+  &[data-daynight-phase="dawn"] {
+    opacity: 1;
+    background: radial-gradient(circle at 55% 42%, rgba(255, 178, 108, 0.14) 0%, rgba(112, 58, 42, 0.24) 100%);
+  }
+
+  &[data-daynight-phase="day"] {
+    opacity: 0;
+  }
+
+  &[data-daynight-phase="dusk"] {
+    opacity: 1;
+    background: radial-gradient(circle at 48% 46%, rgba(242, 132, 58, 0.18) 0%, rgba(74, 30, 24, 0.34) 100%);
+  }
+
+  &[data-daynight-phase="night"] {
+    opacity: 1;
+    background: radial-gradient(circle at 50% 46%, rgba(16, 30, 76, 0.46) 0%, rgba(5, 11, 34, 0.72) 100%);
+    box-shadow: inset 0 0 130px rgba(3, 6, 18, 0.75);
+  }
+
+  &[data-daynight-phase="dungeon"] {
+    opacity: 1;
+    background: radial-gradient(circle at 50% 50%, rgba(255, 168, 76, 0.06) 0%, rgba(8, 5, 3, 0.44) 100%);
+  }
+}
+
+// Chartered Steam Rail & Passenger Ship Fast-Travel Plaque on World Map
+.oa-map-transit-plaque {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 32px;
+  z-index: 7;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  background: rgba(18, 13, 8, 0.91);
+  border: 1px solid #b58d47;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.78);
+  pointer-events: auto;
+}
+
+.oa-map-transit-hdr {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 10px;
+  font-weight: 700;
+  color: #f4d258;
+  margin-right: 2px;
+}
+
+.oa-map-transit-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.oa-map-transit-chip {
+  background: linear-gradient(180deg, #4b3619 0%, #25190a 100%);
+  border: 1px solid #c99d4b;
+  border-radius: 2px;
+  color: #fff2cc;
+  font-family: Georgia, serif;
+  font-size: 9.5px;
+  padding: 1px 6px;
+  cursor: pointer;
+
+  &:hover {
+    border-color: #ffe38e;
+    color: #fff;
+  }
+
+  &.is-banned {
+    background: linear-gradient(180deg, #5c1e18 0%, #2c0c09 100%);
+    border-color: #d96b59;
+    color: #ffd3cb;
+  }
+}
+
+// Clickable Maintained-Spell Socket Aura & Cancel Indicator (`IntTop` splslt1..5)
+.oa-top-plug-slot.is-maintained {
+  padding: 0;
+  cursor: pointer;
+  box-shadow: inset 0 0 6px rgba(120, 224, 255, 0.75), 0 0 5px rgba(244, 210, 88, 0.55);
+
+  .oa-top-maint-cancel-x {
+    position: absolute;
+    right: 1px;
+    top: 0;
+    font-size: 10px;
+    line-height: 10px;
+    font-weight: 700;
+    color: #ffe4a3;
+    text-shadow: 0 1px 2px #000;
+    opacity: 0.85;
+    pointer-events: none;
+  }
+
+  &:hover .oa-top-maint-cancel-x {
+    color: #ff6e5e;
+    opacity: 1;
+  }
+}
+
+// Summoned Creature & Deployed Automaton Badge on Follower Portrait Stack
+.oa-follower-card--summon {
+  .oa-summon-tag {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    padding: 0 2px;
+    border-radius: 2px;
+    background: rgba(22, 14, 38, 0.88);
+    color: #9ee6ff;
+    font-size: 8.5px;
+    line-height: 10px;
+    pointer-events: none;
+  }
+
+  &.is-construct .oa-summon-tag {
+    background: rgba(34, 24, 10, 0.9);
+    color: #ffd269;
+  }
+}
+
+// Active Wounds & Venom Highlighting in Logbook (`EgoInjure`)
+.oa-book-injury-active {
+  color: #7c160e;
+  background: rgba(164, 36, 24, 0.1);
+  border-left: 2px solid #9e1b13;
+  padding-left: 5px;
+}
+
+.oa-book-injury-poison {
+  color: #20571d;
+  background: rgba(44, 128, 38, 0.12);
+  border-left: 2px solid #2e7d29;
+  padding-left: 5px;
+}
+
+// Auto-Level Scheme Picker inside Hero Character Sheet Identity Plaque
+.oa-char-autoscheme-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.oa-char-scheme-cycle,
+.oa-char-scheme-apply {
+  background: rgba(18, 14, 9, 0.88);
+  border: 1px solid #8e7035;
+  border-radius: 2px;
+  color: #e6d7b2;
+  font-family: Georgia, serif;
+  font-size: 9.5px;
+  line-height: 13px;
+  padding: 1px 5px;
+  cursor: pointer;
+  max-width: 124px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &:hover {
+    border-color: #f4d258;
+    color: #fff;
+  }
+}
+
+.oa-char-scheme-apply.is-ready {
+  background: linear-gradient(180deg, #5d431d 0%, #2d1e0b 100%);
+  border-color: #f4d258;
+  color: #fff3c4;
+  font-weight: 700;
+}
+
+

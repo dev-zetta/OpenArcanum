@@ -601,6 +601,7 @@ export default class BetaGameplayRuntime {
   #syncActorFromMagick(actor: ActorSessionRecord): void {
     actor.knownSpells = this.#magick.knownSpells(actor.actorId).map(id => getCollegeSpell(id).name)
     actor.maintainedSpells = this.#magick.maintainedSpells(actor.actorId).map(m => ({
+      instanceId: m.instanceId,
       spellId: String(m.spellId),
       targetId: m.targetId,
       fatiguePerTick: m.upkeepPerTick,
@@ -1049,6 +1050,15 @@ export default class BetaGameplayRuntime {
           } else {
             return { ok: false, code: 'INVALID_STAT', message: 'Unknown attribute id' }
           }
+          const allocAttrs = {} as Record<AttributeId, number>
+          for (const id of ATTRIBUTE_IDS) allocAttrs[id] = actor.attributes[id] ?? 8
+          const allocDerived = deriveCreatedStats(allocAttrs as Attributes, Math.max(1, actor.level))
+          const allocHpDelta = allocDerived.maxHealth - actor.maxHitPoints
+          const allocFtDelta = allocDerived.maxFatigue - actor.maxFatigue
+          actor.maxHitPoints = Math.max(1, allocDerived.maxHealth)
+          actor.maxFatigue = Math.max(1, allocDerived.maxFatigue)
+          actor.hitPoints = Math.max(1, Math.min(actor.maxHitPoints, actor.hitPoints + Math.max(0, allocHpDelta)))
+          actor.fatiguePoints = Math.max(0, Math.min(actor.maxFatigue, actor.fatiguePoints + Math.max(0, allocFtDelta)))
           this.#touched = true
           return {
             ok: true,
@@ -1079,6 +1089,13 @@ export default class BetaGameplayRuntime {
           for (const id of CHARACTER_SKILL_IDS) {
             actor.skills[id] = { ranks: plan.skillPoints[id], training: actor.skills[id]?.training ?? 'none' }
           }
+          const schemeDerived = deriveCreatedStats(plan.attributes, Math.max(1, actor.level))
+          const hpGain = Math.max(0, schemeDerived.maxHealth - actor.maxHitPoints)
+          const ftGain = Math.max(0, schemeDerived.maxFatigue - actor.maxFatigue)
+          actor.maxHitPoints = Math.max(actor.maxHitPoints, schemeDerived.maxHealth)
+          actor.maxFatigue = Math.max(actor.maxFatigue, schemeDerived.maxFatigue)
+          actor.hitPoints = Math.min(actor.maxHitPoints, actor.hitPoints + hpGain)
+          actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + ftGain)
           this.#touched = true
           return {
             ok: true,
@@ -2255,6 +2272,14 @@ export default class BetaGameplayRuntime {
         case 'fast-travel': {
           const routeId = typeof raw.routeId === 'string' && raw.routeId ? raw.routeId : ''
           if (!routeId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected routeId' }
+          const routeCandidate = ARCANUM_FAST_TRAVEL_ROUTES.find(r => r.routeId === routeId)
+          if (routeCandidate?.kind === 'train' && actor.aptitude >= 45 && raw.bypassMagickBan !== true) {
+            return {
+              ok: false,
+              code: 'MAGICK_TRAIN_BANNED',
+              message: `Train Conductor refuses boarding: your high Magickal Aptitude (+${actor.aptitude}) threatens the steam locomotive boiler! Travel by passenger ship or overland instead.`,
+            }
+          }
           const ticket = this.#npcAi.bookFastTravel(routeId, actor.gold)
           actor.gold = ticket.remainingGold
           this.#currentOverlandId = ticket.route.toLocationId
@@ -2263,18 +2288,24 @@ export default class BetaGameplayRuntime {
             this.#overland.discoverLocation(pid, ticket.route.toLocationId)
           }
           const destLoc = ARCANUM_OVERLAND_LOCATIONS.find(l => l.id === ticket.route.toLocationId)
+          const hasExplicitTile =
+            typeof raw.tileX === 'number' &&
+            Number.isFinite(raw.tileX) &&
+            typeof raw.tileY === 'number' &&
+            Number.isFinite(raw.tileY)
           this.#touched = true
           return {
             ok: true,
             mutated: true,
             result: { kind: 'fast-travel', route: ticket.route, remainingGold: ticket.remainingGold, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ambient', soundId: ticket.route.kind === 'train' ? 'ambient:train' : 'ambient:ship' }],
-            ...(destLoc ? {
+            ...(destLoc || hasExplicitTile ? {
               requestedTransition: {
-                destinationLocationId: destLoc.id,
-                targetMapId: destLoc.mapId,
-                sectorX: destLoc.x,
-                sectorY: destLoc.y,
+                destinationLocationId: destLoc?.id ?? ticket.route.toLocationId,
+                targetMapId: typeof raw.targetMapId === 'string' && raw.targetMapId ? raw.targetMapId : (destLoc?.mapId ?? ctx.mapId),
+                sectorX: hasExplicitTile ? Math.floor((raw.tileX as number) / 64) : (destLoc?.x ?? 0),
+                sectorY: hasExplicitTile ? Math.floor((raw.tileY as number) / 64) : (destLoc?.y ?? 0),
+                ...(hasExplicitTile ? { tileX: Math.trunc(raw.tileX as number), tileY: Math.trunc(raw.tileY as number) } : {}),
               },
             } : {}),
           }
@@ -2372,10 +2403,22 @@ export default class BetaGameplayRuntime {
           }
           actor.gold = Math.max(0, actor.gold + delta)
           if (typeof raw.xpDelta === 'number' && Number.isFinite(raw.xpDelta) && raw.xpDelta > 0) {
+            const prevLv = actor.level
             actor.experiencePoints += Math.trunc(raw.xpDelta)
             while (actor.level < 50 && actor.experiencePoints >= actor.level * 1000) {
               actor.level += 1
               actor.unspentPoints += actor.level % 5 === 0 ? 2 : 1
+            }
+            if (actor.level > prevLv) {
+              const lvAttrs = {} as Record<AttributeId, number>
+              for (const id of ATTRIBUTE_IDS) lvAttrs[id] = actor.attributes[id] ?? 8
+              const lvDerived = deriveCreatedStats(lvAttrs as Attributes, actor.level)
+              const hpGain = Math.max(0, lvDerived.maxHealth - actor.maxHitPoints)
+              const ftGain = Math.max(0, lvDerived.maxFatigue - actor.maxFatigue)
+              actor.maxHitPoints = Math.max(actor.maxHitPoints, lvDerived.maxHealth)
+              actor.maxFatigue = Math.max(actor.maxFatigue, lvDerived.maxFatigue)
+              actor.hitPoints = Math.min(actor.maxHitPoints, actor.hitPoints + hpGain)
+              actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + ftGain)
             }
           }
           if (typeof raw.fateDelta === 'number' && Number.isFinite(raw.fateDelta) && raw.fateDelta > 0) {

@@ -629,6 +629,28 @@ interface ResolvedItemVisual {
   readonly rows: number
 }
 
+export interface SummonedConstructAlly {
+  readonly id: string
+  readonly name: string
+  readonly kind: 'undead' | 'demon' | 'elemental' | 'nature' | 'automaton' | 'arachnid'
+  readonly attackDamage: number
+  readonly portraitSprite: string
+  readonly spellInstanceId?: string
+  readonly spellId?: number
+  readonly returnItem?: ItemRow
+  hp: number
+  readonly maxHp: number
+  order: 'follow' | 'wait'
+}
+
+export interface ActiveCharacterInjury {
+  readonly id: string
+  readonly label: string
+  readonly penaltyText: string
+  readonly statId: 'dexterity' | 'perception' | 'intelligence' | 'beauty' | 'speed'
+  readonly penaltyAmount: number
+}
+
 interface PlacedGridItem<T> {
   readonly item: T
   readonly visual: ResolvedItemVisual
@@ -964,6 +986,10 @@ export class AuthoritativeGuiBridge {
   private inspectedCompanionName: string | null = null
   private readonly companionInventories = new Map<string, ItemRow[]>()
   private readonly companionEquippedSlots = new Map<string, Map<EquipmentSlot, ItemRow>>()
+  private readonly summonedAllies: SummonedConstructAlly[] = []
+  private readonly activeInjuries: ActiveCharacterInjury[] = []
+  private readonly recordedScars: string[] = []
+  private poisonLevel = 0
   private epilogueCompleted = false
   private epilogueEndingId: string | null = null
   private readonly campaignSlotMemory = new Map<string, Record<string, unknown>>()
@@ -1723,6 +1749,18 @@ export class AuthoritativeGuiBridge {
       return { ok: true, action: 'equip', item: found.label, slot: inferredSlot }
     }
 
+    if (/\bautomaton\b|arachnid|clockwork physician|explosive decoy/i.test(lower)) {
+      const deployed = this.deployMechanicalConstruct(found.label, found)
+      if (deployed.ok) {
+        return { ok: true, action: 'deploy-construct', item: found.label }
+      }
+    }
+
+    if (lower.includes('bandage') || lower.includes('medical') || lower.includes('antidote') || lower.includes('cure')) {
+      const med = await this.useMedicalHealSkill({ neutralizePoison: lower.includes('antidote') || lower.includes('cure') || true })
+      return { ok: med.ok, action: 'medical-heal', item: found.label }
+    }
+
     if (lower.includes('salve') || lower.includes('potion') || lower.includes('wine') || lower.includes('heal')) {
       void this.dispatchBeta('rest', { kind: '1-hour' }).catch(() => {})
       this.pushLog(`Used ${found.label}.`)
@@ -2137,9 +2175,11 @@ export class AuthoritativeGuiBridge {
     // service === 'heal'
     const res = (await this.dispatchBeta('merchant-service', { service: 'heal' })) as { feePaid?: number; remainingGold?: number } | null
     if (!res) return { ok: false, service, npcName, error: 'Healer service command failed' }
+    this.activeInjuries.splice(0, this.activeInjuries.length)
+    this.poisonLevel = 0
     const vm = this.controller.viewModel
     const remGold = vm.snapshot?.actor.gold ?? Math.max(0, goldBefore - fee)
-    this.pushLog(`${npcName} tended the party's wounds — full Health restored (-${res.feePaid ?? fee} gold)!`)
+    this.pushLog(`${npcName} tended the party's wounds, purged venom & mended injuries — full Health restored (-${res.feePaid ?? fee} gold)!`)
     this.scheduleSync(0)
     return {
       ok: true,
@@ -2356,6 +2396,30 @@ export class AuthoritativeGuiBridge {
       }
     }
     const inv = this.getUnifiedInventoryItems()
+    const keyring = this.getKeyringItems()
+    const matchingKey = keyring.find(k => {
+      const kl = k.label.toLowerCase()
+      const dl = disp.toLowerCase()
+      if (/skeleton key/i.test(kl)) return false
+      if (kl.includes('safe') && dl.includes('safe')) return true
+      if (kl.includes('chest') && dl.includes('chest')) return true
+      if (kl.includes('door') || kl.includes('bridge') || kl.includes('vault') || kl.includes('schuyler') || kl.includes('ogdin') || kl.includes('iron key') || kl.includes('brass key')) {
+        return base.type === 'Portal' || dl.includes('chest') || dl.includes('safe')
+      }
+      return true
+    })
+    if (matchingKey) {
+      this.unlockedWorldLockIds.add(sourceId)
+      this.jammedWorldLockIds.delete(sourceId)
+      if (base.type === 'Portal') {
+        targetEnt.portalOpen = true
+        base.flags?.add?.('NoBlock')
+        await this.dispatchBeta('toggle-portal', { portalId: sourceId, open: true }).catch(() => {})
+      }
+      this.pushLog(`Unlocked ${disp} automatically using ${matchingKey.label} from Keyring!`)
+      this.scheduleSync(0)
+      return { ok: true, targetId: sourceId, name: disp, unlocked: true, jammed: false, fateUsed: false }
+    }
     const hasAutoKey = inv.some(i => /auto skeleton key/i.test(i.label))
     const hasLockpicks = hasAutoKey || inv.some(i => /lockpick|skeleton key/i.test(i.label) || i.prototypeId === 12004)
     const queuedFate = this.controller.viewModel.snapshot?.actor.queuedFateAction
@@ -2582,12 +2646,132 @@ export class AuthoritativeGuiBridge {
     }
     if (triggered) {
       this.disarmedWorldTrapIds.add(target.id)
-      this.pushLog(`Trap on ${target.name} detonated for ${res?.outcome?.damageDealt ?? 8} dmg!`)
+      this.inflictCharacterCondition('crippled-arm', 12)
+      this.pushLog(`Trap on ${target.name} detonated for ${res?.outcome?.damageDealt ?? 8} dmg — shrapnel inflicted Crippled Arm & venom!`)
     } else {
       this.pushLog(`Failed to disarm trap on ${target.name}.`)
     }
     this.scheduleSync(0)
     return { ok: false, action: 'disarm', spotted: [target.name], triggered, fateUsed, error: triggered ? 'Trap triggered' : 'Disarm failed' }
+  }
+
+  getKeyringItems(): ItemRow[] {
+    return this.getUnifiedInventoryItems().filter(i => {
+      if (/auto skeleton key|lockpick/i.test(i.label)) return false
+      return i.type === 'Key' || /\bkey\b|passkey|combination/i.test(i.label)
+    })
+  }
+
+  inflictCharacterCondition(
+    kind: 'crippled-arm' | 'eye-injury' | 'head-trauma' | 'crippled-leg' | 'scar' | 'poison' = 'crippled-arm',
+    poisonDelta = 0,
+  ): {
+    ok: boolean
+    activeInjuries: ReadonlyArray<ActiveCharacterInjury>
+    scars: readonly string[]
+    poisonLevel: number
+  } {
+    if (kind === 'poison') {
+      this.poisonLevel = Math.min(100, this.poisonLevel + Math.max(15, poisonDelta || 25))
+      this.pushLog(`Afflicted by venom! (Poison Level: ${this.poisonLevel})`)
+    } else if (kind === 'scar') {
+      const scarText = 'Jagged Battle Scar (-1 BE until Expert Heal)'
+      if (!this.recordedScars.includes(scarText)) this.recordedScars.push(scarText)
+      this.pushLog(`Sustained ${scarText}!`)
+    } else {
+      const INJURY_CATALOG: Readonly<Record<string, Omit<ActiveCharacterInjury, 'id'>>> = {
+        'crippled-arm': { label: 'Crippled Sword-Arm', penaltyText: '-2 DX', statId: 'dexterity', penaltyAmount: 2 },
+        'eye-injury': { label: 'Blinded Eye Trauma', penaltyText: '-2 PE', statId: 'perception', penaltyAmount: 2 },
+        'head-trauma': { label: 'Cranial Concussion', penaltyText: '-2 IN', statId: 'intelligence', penaltyAmount: 2 },
+        'crippled-leg': { label: 'Shattered Knee', penaltyText: '-3 Speed', statId: 'speed', penaltyAmount: 3 },
+      }
+      const spec = INJURY_CATALOG[kind] ?? INJURY_CATALOG['crippled-arm']!
+      if (!this.activeInjuries.some(a => a.label === spec.label)) {
+        this.activeInjuries.push({ id: `inj:${kind}:${Date.now()}`, ...spec })
+      }
+      if (poisonDelta > 0) {
+        this.poisonLevel = Math.min(100, this.poisonLevel + poisonDelta)
+      }
+      this.pushLog(`Critical wound sustained: ${spec.label} (${spec.penaltyText})!`)
+    }
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      activeInjuries: [...this.activeInjuries],
+      scars: [...this.recordedScars],
+      poisonLevel: this.poisonLevel,
+    }
+  }
+
+  async useMedicalHealSkill(
+    options?: { readonly neutralizePoison?: boolean },
+  ): Promise<{
+    ok: boolean
+    healedHp: number
+    curesScars: boolean
+    injuriesTreated: readonly string[]
+    scarsRemoved: number
+    poisonCleared: boolean
+    remainingInjuries: number
+    remainingScars: number
+    poisonLevel: number
+  }> {
+    const effHeal = this.getEffectiveSkillState('heal')
+    const res = (await this.dispatchBeta('heal-target', {})) as { healedHp?: number; curesScars?: boolean } | null
+    const healedHp = res?.healedHp ?? Math.max(6, 4 + effHeal.ranks * 5)
+    const curesScars = Boolean(res?.curesScars) || effHeal.training === 'expert' || effHeal.training === 'master'
+    const inv = this.getUnifiedInventoryItems()
+    const bandage = inv.find(i => /bandage|medical|herb|salve/i.test(i.label))
+    if (bandage) {
+      const bIdx = this.lootedRetailItems.findIndex(r => r.id === bandage.id)
+      if (bIdx >= 0) {
+        const row = this.lootedRetailItems[bIdx]!
+        if ((row.quantity ?? 1) > 1) this.lootedRetailItems[bIdx] = { ...row, quantity: (row.quantity ?? 1) - 1 }
+        else this.lootedRetailItems.splice(bIdx, 1)
+      }
+    }
+    const injuriesTreated: string[] = []
+    if (this.activeInjuries.length > 0) {
+      for (const inj of this.activeInjuries) {
+        injuriesTreated.push(inj.label)
+        if (!curesScars) {
+          const scarNote = `Healed Scar (${inj.label})`
+          if (!this.recordedScars.includes(scarNote)) this.recordedScars.push(scarNote)
+        }
+      }
+      this.activeInjuries.splice(0, this.activeInjuries.length)
+    }
+    let scarsRemoved = 0
+    if (curesScars && this.recordedScars.length > 0) {
+      scarsRemoved = this.recordedScars.length
+      this.recordedScars.splice(0, this.recordedScars.length)
+    }
+    let poisonCleared = false
+    if (this.poisonLevel > 0 && (options?.neutralizePoison || effHeal.ranks >= 1 || curesScars)) {
+      this.poisonLevel = 0
+      poisonCleared = true
+    } else if (this.poisonLevel > 0) {
+      this.poisonLevel = Math.max(0, this.poisonLevel - 15)
+    }
+    const summaryParts = [`+${healedHp} HP`]
+    if (injuriesTreated.length > 0) {
+      summaryParts.push(`mended ${injuriesTreated.join(', ')}${curesScars ? ' (scarless Expert/Master surgery!)' : ' (left battle scar)'}`)
+    }
+    if (scarsRemoved > 0) summaryParts.push(`erased ${scarsRemoved} old scar(s)`)
+    if (poisonCleared) summaryParts.push('purged venom')
+    this.pushLog(`Applied Medical Heal skill (${summaryParts.join(' · ')})!`)
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      healedHp,
+      curesScars,
+      injuriesTreated,
+      scarsRemoved,
+      poisonCleared,
+      remainingInjuries: this.activeInjuries.length,
+      remainingScars: this.recordedScars.length,
+      poisonLevel: this.poisonLevel,
+    }
   }
 
   async awardFatePoint(deedId: string): Promise<{ ok: boolean; deedId: string; awarded: boolean; fatePoints: number }> {
@@ -2976,7 +3160,9 @@ export class AuthoritativeGuiBridge {
       [hasKraka, 'Kraka-tur', 20],
     ]
     const extraDmg = extraCompanions.reduce((sum, [active, , dmg]) => sum + (active ? dmg : 0), 0)
-    const followerDamage = virgilDmg + soggDmg + magnusDmg + chukkaDmg + ravenDmg + arronaxDmg + extraDmg
+    const activeSummons = this.summonedAllies.filter(a => a.order !== 'wait' && a.hp > 0)
+    const summonDamage = activeSummons.reduce((sum, a) => sum + a.attackDamage, 0)
+    const followerDamage = virgilDmg + soggDmg + magnusDmg + chukkaDmg + ravenDmg + arronaxDmg + extraDmg + summonDamage
     const totalDmg = heroDamage + followerDamage
     stats.hp = Math.max(0, stats.hp - totalDmg)
 
@@ -3013,6 +3199,15 @@ export class AuthoritativeGuiBridge {
     }
     for (const [active, compLabel, dmg] of extraCompanions) {
       if (active) this.pushLog(`${compLabel} strikes ${displayName} for ${dmg} dmg!`)
+    }
+    for (const ally of activeSummons) {
+      const verb =
+        ally.kind === 'automaton' || ally.kind === 'arachnid'
+          ? 'delivers a steam-driven strike to'
+          : ally.kind === 'demon' || ally.kind === 'elemental'
+            ? 'sears'
+            : 'savages'
+      this.pushLog(`${ally.name} ${verb} ${displayName} for ${ally.attackDamage} dmg!`)
     }
 
     let killed = false
@@ -3433,6 +3628,255 @@ export class AuthoritativeGuiBridge {
       destinationTile: destTile,
       travelHours,
       encounterTriggered: false,
+    }
+  }
+
+  getAvailableFastTravelRoutesForCurrentHub(): ReadonlyArray<{
+    readonly id: string
+    readonly kind: 'train' | 'ship'
+    readonly fromLocationId: string
+    readonly toLocationId: string
+    readonly destAreaId: number
+    readonly destName: string
+    readonly destTile: readonly [number, number]
+    readonly fareGold: number
+    readonly travelHours: number
+    readonly bannedByMagick: boolean
+    readonly label: string
+  }> {
+    const HUB_BY_AREA: Readonly<Record<number, string>> = {
+      21: 'loc:tarant',
+      3: 'loc:black-root',
+      8: 'loc:ashbury',
+      4: 'loc:caladon',
+      19: 'loc:isle-of-despair',
+    }
+    const DEST_META: Readonly<Record<string, { readonly areaId: number; readonly name: string; readonly stationTile: readonly [number, number]; readonly harborTile: readonly [number, number] }>> = {
+      'loc:tarant': { areaId: 21, name: 'Tarant', stationTile: [65663, 62178], harborTile: [65760, 62310] },
+      'loc:black-root': { areaId: 3, name: 'Black Root', stationTile: [92096, 70218], harborTile: [92166, 70276] },
+      'loc:ashbury': { areaId: 8, name: 'Ashbury', stationTile: [62472, 32320], harborTile: [62497, 32199] },
+      'loc:caladon': { areaId: 4, name: 'Caladon', stationTile: [116894, 102768], harborTile: [116894, 102768] },
+      'loc:isle-of-despair': { areaId: 19, name: 'Isle of Despair', stationTile: [56027, 20691], harborTile: [56027, 20691] },
+    }
+    const snap = this.controller.viewModel.snapshot
+    const aptitude = snap?.actor.aptitude ?? 0
+    const curHub = HUB_BY_AREA[this.currentOverlandAreaId] ?? snap?.overland?.currentLocationId ?? ''
+    const allRoutes = snap?.fastTravel?.routes ?? []
+    const out: Array<{
+      readonly id: string
+      readonly kind: 'train' | 'ship'
+      readonly fromLocationId: string
+      readonly toLocationId: string
+      readonly destAreaId: number
+      readonly destName: string
+      readonly destTile: readonly [number, number]
+      readonly fareGold: number
+      readonly travelHours: number
+      readonly bannedByMagick: boolean
+      readonly label: string
+    }> = []
+    for (const rt of allRoutes) {
+      if (curHub && rt.fromLocationId !== curHub) continue
+      const meta = DEST_META[rt.toLocationId]
+      if (!meta) continue
+      const bannedByMagick = rt.kind === 'train' && aptitude >= 45
+      const destTile = rt.kind === 'train' ? meta.stationTile : meta.harborTile
+      out.push({
+        id: rt.id,
+        kind: rt.kind,
+        fromLocationId: rt.fromLocationId,
+        toLocationId: rt.toLocationId,
+        destAreaId: meta.areaId,
+        destName: meta.name,
+        destTile,
+        fareGold: rt.fareGold,
+        travelHours: rt.travelHours,
+        bannedByMagick,
+        label: `${rt.kind === 'train' ? '🚂 Rail' : '⛵ Ship'} → ${meta.name} (${rt.fareGold}g · ${rt.travelHours}h)${bannedByMagick ? ' [Magick Ban]' : ''}`,
+      })
+    }
+    return out
+  }
+
+  async bookFastTravelTicket(
+    routeOrDest: string,
+    preferredKind?: 'train' | 'ship',
+  ): Promise<{
+    ok: boolean
+    routeId?: string
+    kind?: 'train' | 'ship'
+    destination?: string
+    areaId?: number
+    fareGold?: number
+    remainingGold?: number
+    travelHours?: number
+    destinationTile?: readonly [number, number]
+    bannedByMagick?: boolean
+    code?: string
+    error?: string
+  }> {
+    const q = routeOrDest.trim().toLowerCase()
+    if (!q) return { ok: false, error: 'Expected fast-travel routeId or destination city' }
+    const DEST_META: Readonly<Record<string, { readonly areaId: number; readonly name: string; readonly stationTile: readonly [number, number]; readonly harborTile: readonly [number, number] }>> = {
+      'loc:tarant': { areaId: 21, name: 'Tarant', stationTile: [65663, 62178], harborTile: [65760, 62310] },
+      'loc:black-root': { areaId: 3, name: 'Black Root', stationTile: [92096, 70218], harborTile: [92166, 70276] },
+      'loc:ashbury': { areaId: 8, name: 'Ashbury', stationTile: [62472, 32320], harborTile: [62497, 32199] },
+      'loc:caladon': { areaId: 4, name: 'Caladon', stationTile: [116894, 102768], harborTile: [116894, 102768] },
+      'loc:isle-of-despair': { areaId: 19, name: 'Isle of Despair', stationTile: [56027, 20691], harborTile: [56027, 20691] },
+    }
+    const HUB_BY_AREA: Readonly<Record<number, string>> = {
+      21: 'loc:tarant',
+      3: 'loc:black-root',
+      8: 'loc:ashbury',
+      4: 'loc:caladon',
+      19: 'loc:isle-of-despair',
+    }
+    const snap = this.controller.viewModel.snapshot
+    const allRoutes = snap?.fastTravel?.routes ?? []
+    const curHub = HUB_BY_AREA[this.currentOverlandAreaId] ?? snap?.overland?.currentLocationId ?? 'loc:tarant'
+    let matched = allRoutes.find(r => r.id.toLowerCase() === q)
+    if (!matched) {
+      const slug = q.replace(/\s+/g, '-')
+      const candidates = allRoutes.filter(r => {
+        const destSlug = r.toLocationId.replace(/^loc:/, '')
+        return r.fromLocationId === curHub && (destSlug === slug || destSlug.includes(slug))
+      })
+      matched =
+        (preferredKind ? candidates.find(c => c.kind === preferredKind) : undefined) ??
+        candidates.find(c => c.kind === 'train') ??
+        candidates[0]
+    }
+    if (!matched) {
+      return { ok: false, error: `No Steam Rail or Passenger Ship route matched "${routeOrDest}" from current hub` }
+    }
+    const aptitude = snap?.actor.aptitude ?? 0
+    const meta = DEST_META[matched.toLocationId] ?? { areaId: 21, name: 'Tarant', stationTile: [65663, 62178] as const, harborTile: [65760, 62310] as const }
+    if (matched.kind === 'train' && aptitude >= 45) {
+      await this.dispatchBeta('fast-travel', { routeId: matched.id })
+      const msg = `Train Conductor refuses boarding on ${matched.id}: your Magickal Aptitude (+${aptitude}) threatens the steam locomotive boiler! Travel by passenger ship or overland instead.`
+      this.pushLog(msg)
+      this.scheduleSync(0)
+      return {
+        ok: false,
+        routeId: matched.id,
+        kind: matched.kind,
+        destination: meta.name,
+        bannedByMagick: true,
+        code: 'MAGICK_TRAIN_BANNED',
+        error: msg,
+      }
+    }
+    const curGold = snap?.actor.gold ?? 0
+    if (curGold < matched.fareGold) {
+      const msg = `Need ${matched.fareGold} gold coins for ${matched.kind === 'train' ? 'Steam Rail' : 'Passenger Ship'} ticket to ${meta.name} (have ${curGold}g).`
+      this.pushLog(msg)
+      this.scheduleSync(0)
+      return { ok: false, routeId: matched.id, kind: matched.kind, destination: meta.name, fareGold: matched.fareGold, code: 'INSUFFICIENT_GOLD', error: msg }
+    }
+
+    const targetTile = matched.kind === 'train' ? meta.stationTile : meta.harborTile
+    const currentMapId = (this.client as unknown as { map?: { id?: string } }).map?.id
+    if (currentMapId && currentMapId !== 'Arcanum1-024-fixed') {
+      await this.transitionToSubMap('Arcanum1-024-fixed', targetTile[0], targetTile[1], meta.name)
+    }
+    const clientAny = this.client as unknown as {
+      authorityLastPath?: unknown
+      player?: {
+        base?: { location?: { x: number; y: number; constructor?: new (xy: readonly [number, number]) => unknown; set?: (xy: [number, number]) => void }; offset?: unknown }
+        visual?: { classes?: { current?: { sprite?: { addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void; setPosition?: (x: number, y: number) => void; iso?: { visible?: boolean } } } } }
+      }
+      map?: {
+        objectGroup?: unknown
+        streamToLocation?: (loc: unknown) => Promise<void>
+        relocateEntityToStreamedTile?: (ent: unknown, origin: unknown, target: unknown) => void
+        ensureLocationLoaded?: (loc: unknown) => Promise<void>
+      }
+      scene?: {
+        addMap?: (map: unknown) => Promise<void>
+        setCameraLocation?: (loc: unknown) => void
+        sortGroup?: (group: unknown) => void
+        renderer?: { clearViewportCulling?: () => void }
+      }
+      updateAuthorityPresentation?: () => void
+    }
+    const LocCtor = clientAny.player?.base?.location?.constructor
+    if (LocCtor && clientAny.map && clientAny.scene) {
+      const preLoc = new LocCtor(targetTile)
+      if (typeof clientAny.map.streamToLocation === 'function') {
+        await clientAny.map.streamToLocation(preLoc)
+      } else {
+        await clientAny.map.ensureLocationLoaded?.(preLoc)
+      }
+      await clientAny.scene.addMap?.(clientAny.map)
+    }
+
+    const res = (await this.dispatchBeta('fast-travel', {
+      routeId: matched.id,
+      targetMapId: 'Arcanum1-024-fixed',
+      tileX: targetTile[0],
+      tileY: targetTile[1],
+    })) as { remainingGold?: number; mapTransition?: { destinationTile?: readonly [number, number] } } | null
+    if (!res) {
+      return { ok: false, routeId: matched.id, kind: matched.kind, destination: meta.name, error: this.actionLog[this.actionLog.length - 1] ?? 'Fast-travel booking failed' }
+    }
+
+    const destTile: readonly [number, number] = res.mapTransition?.destinationTile ?? targetTile
+    if (LocCtor && clientAny.map && clientAny.scene) {
+      clientAny.authorityLastPath = null
+      const destLoc = new LocCtor(destTile)
+      const pBaseLoc = clientAny.player?.base?.location
+      const prevLoc = pBaseLoc ? new LocCtor([Math.round(pBaseLoc.x), Math.round(pBaseLoc.y)]) : destLoc
+      if (typeof clientAny.map.relocateEntityToStreamedTile === 'function' && clientAny.player) {
+        clientAny.map.relocateEntityToStreamedTile(clientAny.player, prevLoc, destLoc)
+      } else if (pBaseLoc) {
+        if (typeof pBaseLoc.set === 'function') pBaseLoc.set([destTile[0], destTile[1]])
+        else {
+          pBaseLoc.x = destTile[0]
+          pBaseLoc.y = destTile[1]
+        }
+      }
+      const pSprite = clientAny.player?.visual?.classes?.current?.sprite
+      if (pSprite && clientAny.map.objectGroup) {
+        if (typeof pSprite.addToScene === 'function') {
+          pSprite.addToScene(clientAny.map.objectGroup, destTile[0] * 40, destTile[1] * 40, 0, clientAny.player?.base?.offset ?? null)
+        } else {
+          pSprite.setPosition?.(destTile[0] * 40, destTile[1] * 40)
+        }
+        if (pSprite.iso) pSprite.iso.visible = true
+      }
+      clientAny.scene.renderer?.clearViewportCulling?.()
+      clientAny.updateAuthorityPresentation?.()
+      if (clientAny.map.objectGroup) clientAny.scene.sortGroup?.(clientAny.map.objectGroup)
+      clientAny.scene.setCameraLocation?.(destLoc)
+    }
+
+    this.discoveredAreaIds.add(meta.areaId)
+    this.currentOverlandAreaId = meta.areaId
+    this.selectedDestinationId = `area:${meta.areaId}`
+    this.activeOverlandEncounter = null
+    this.activeRetailDialogue = null
+    this.closeAllModalWindows()
+    this.recordCurrentLocalSector()
+    this.syncStoryDrivenWorldEntities()
+    this.syncFollowerPositions(destTile)
+    const remainingGold = this.controller.viewModel.snapshot?.actor.gold ?? (curGold - matched.fareGold)
+    this.pushLog(
+      matched.kind === 'train'
+        ? `Boarded Steam Train → ${meta.name} Station (-${matched.fareGold}g, +${matched.travelHours}h)!`
+        : `Sailed aboard Passenger Ship → ${meta.name} Harbor (-${matched.fareGold}g, +${matched.travelHours}h)!`,
+    )
+    this.scheduleSync(0)
+    await new Promise(resolve => setTimeout(resolve, 350))
+    return {
+      ok: true,
+      routeId: matched.id,
+      kind: matched.kind,
+      destination: meta.name,
+      areaId: meta.areaId,
+      fareGold: matched.fareGold,
+      remainingGold,
+      travelHours: matched.travelHours,
+      destinationTile: destTile,
     }
   }
 
@@ -5763,7 +6207,46 @@ export class AuthoritativeGuiBridge {
       return { ok: false, spellId: def.spellId, spellName: def.name, error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed' }
     }
     const healedHp = typeof betaRes.healedHp === 'number' ? betaRes.healedHp : 0
-    if (def.effectCategory === 'heal' || def.effectCategory === 'resurrect') {
+    if (def.effectCategory === 'summon') {
+      const maintainedList = this.controller.viewModel.snapshot?.actor.maintainedSpells ?? []
+      const matchedMaint = [...maintainedList].reverse().find(m => Number(m.spellId) === def.spellId)
+      const summonSpec: { readonly name: string; readonly kind: SummonedConstructAlly['kind']; readonly maxHp: number; readonly dmg: number; readonly port: string } =
+        def.name === 'Orcish Champion'
+          ? { name: 'Orcish Champion', kind: 'nature', maxHp: 68, dmg: 16, port: 'npcchukk' }
+          : def.name === 'Guardian Ogre'
+            ? { name: 'Guardian Ogre', kind: 'nature', maxHp: 90, dmg: 20, port: 'npcsogg' }
+            : def.name === 'Hellgate'
+              ? { name: 'Hellgate Demon', kind: 'demon', maxHp: 115, dmg: 26, port: 'npcgorg' }
+              : def.name === 'Familiar'
+                ? { name: 'Arcane Familiar', kind: 'nature', maxHp: 38, dmg: 9, port: 'npcdog' }
+                : def.name === 'Create Undead' || def.name === 'Summon Undead'
+                  ? { name: def.name === 'Create Undead' ? 'Reanimated Zombie' : 'Undead Guardian', kind: 'undead', maxHp: 52, dmg: 13, port: 'npctor' }
+                  : def.name === 'Phantasmal Fiend'
+                    ? { name: 'Phantasmal Fiend', kind: 'demon', maxHp: 60, dmg: 15, port: 'npcbane' }
+                    : def.name === 'Succour Beast'
+                      ? { name: 'Vorpal Forest Beast', kind: 'nature', maxHp: 58, dmg: 14, port: 'npcdog' }
+                      : { name: def.name.replace(/^Call\s+/i, ''), kind: 'elemental', maxHp: 82, dmg: 19, port: 'npcarr' }
+      const allyId = `summon:${def.spellId}:${matchedMaint?.instanceId ?? Date.now()}`
+      this.summonedAllies.push({
+        id: allyId,
+        name: summonSpec.name,
+        kind: summonSpec.kind,
+        attackDamage: summonSpec.dmg,
+        portraitSprite: summonSpec.port,
+        ...(matchedMaint?.instanceId ? { spellInstanceId: matchedMaint.instanceId } : {}),
+        spellId: def.spellId,
+        hp: summonSpec.maxHp,
+        maxHp: summonSpec.maxHp,
+        order: 'follow',
+      })
+      this.pushLog(`Summoned ${summonSpec.name} (${summonSpec.maxHp} HP, +${summonSpec.dmg} dmg) — maintained in top bar!`)
+    } else if (def.effectCategory === 'heal' || def.effectCategory === 'resurrect') {
+      if (def.name === 'Halt Poison' || def.name === 'Major Healing') {
+        this.poisonLevel = 0
+      }
+      if (def.name === 'Major Healing' && this.activeInjuries.length > 0) {
+        this.activeInjuries.splice(0, this.activeInjuries.length)
+      }
       this.pushLog(`Cast ${def.name} (+${healedHp} HP restored).`)
     } else {
       this.pushLog(`Cast ${def.name}${def.maintained ? ' (maintained)' : ''}!`)
@@ -5775,6 +6258,158 @@ export class AuthoritativeGuiBridge {
       spellName: def.name,
       effectCategory: def.effectCategory,
       ...(healedHp > 0 ? { healedHp } : {}),
+    }
+  }
+
+  async cancelMaintainedSpell(
+    instanceIdOrQuery?: string,
+  ): Promise<{ ok: boolean; cancelledInstanceId?: string; spellName?: string; dismissedAllies?: readonly string[]; remainingMaintained?: number; error?: string }> {
+    const maintained = this.controller.viewModel.snapshot?.actor.maintainedSpells ?? []
+    if (maintained.length === 0) {
+      return { ok: false, error: 'No maintained spells are currently active' }
+    }
+    const q = (instanceIdOrQuery ?? '').trim().toLowerCase()
+    const target = !q
+      ? maintained[maintained.length - 1]
+      : maintained.find(m => {
+          if ((m.instanceId ?? '').toLowerCase() === q || String(m.spellId) === q) return true
+          const sp = ArcanumHudController.catalogs.spells.find(s => String(s.spellId) === String(m.spellId))
+          return Boolean(sp && sp.name.toLowerCase().includes(q))
+        })
+    if (!target) {
+      return { ok: false, error: `No active maintained spell matched "${instanceIdOrQuery}"` }
+    }
+    const sp = ArcanumHudController.catalogs.spells.find(s => String(s.spellId) === String(target.spellId))
+    const spellName = sp?.name ?? `Spell #${target.spellId}`
+    const cancelKey = target.instanceId ?? String(target.spellId)
+    const res = await this.dispatchBeta('cancel-maintained-spell', { instanceId: cancelKey })
+    if (!res) {
+      return { ok: false, error: `Failed to cancel maintained spell ${spellName}` }
+    }
+    const dismissedAllies: string[] = []
+    for (let i = this.summonedAllies.length - 1; i >= 0; i--) {
+      const ally = this.summonedAllies[i]!
+      if ((target.instanceId && ally.spellInstanceId === target.instanceId) || (ally.spellId !== undefined && String(ally.spellId) === String(target.spellId))) {
+        dismissedAllies.push(ally.name)
+        this.summonedAllies.splice(i, 1)
+      }
+    }
+    this.pushLog(
+      `Cancelled maintained spell: ${spellName}${dismissedAllies.length > 0 ? ` — banished ${dismissedAllies.join(', ')}` : ''}.`,
+    )
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      cancelledInstanceId: cancelKey,
+      spellName,
+      dismissedAllies,
+      remainingMaintained: this.controller.viewModel.snapshot?.actor.maintainedSpells.length ?? 0,
+    }
+  }
+
+  deployMechanicalConstruct(
+    queryOrKind = 'Automaton',
+    sourceItem?: ItemRow,
+  ): { ok: boolean; allyId?: string; name?: string; kind?: SummonedConstructAlly['kind']; hp?: number; attackDamage?: number; fromInventory?: boolean; error?: string } {
+    const q = queryOrKind.trim().toLowerCase()
+    const inv = this.getUnifiedInventoryItems()
+    const foundItem =
+      sourceItem ??
+      inv.find(i => (q ? i.label.toLowerCase().includes(q) : /\bautomaton\b|arachnid|clockwork/i.test(i.label)))
+    let returnItem: ItemRow | undefined
+    if (foundItem) {
+      const lIdx = this.lootedRetailItems.findIndex(r => r.id === foundItem.id)
+      if (lIdx >= 0) {
+        const row = this.lootedRetailItems[lIdx]!
+        if ((row.quantity ?? 1) > 1) {
+          this.lootedRetailItems[lIdx] = { ...row, quantity: (row.quantity ?? 1) - 1 }
+        } else {
+          this.lootedRetailItems.splice(lIdx, 1)
+        }
+      } else {
+        this.consumedShopQuantities.set(foundItem.id, (this.consumedShopQuantities.get(foundItem.id) ?? 0) + 1)
+      }
+      returnItem = { ...foundItem, quantity: 1 }
+    }
+    const labelSrc = (foundItem?.label ?? queryOrKind).trim()
+    const lower = labelSrc.toLowerCase()
+    const spec: { readonly name: string; readonly kind: SummonedConstructAlly['kind']; readonly hp: number; readonly dmg: number; readonly port: string } =
+      lower.includes('medical') || lower.includes('physician')
+        ? { name: 'Medical Arachnid', kind: 'arachnid', hp: 58, dmg: 11, port: 'npcmag' }
+        : lower.includes('poison') || lower.includes('venom')
+          ? { name: 'Poisonous Arachnid', kind: 'arachnid', hp: 62, dmg: 16, port: 'npcseb' }
+          : lower.includes('arachnid')
+            ? { name: 'Mechanical Arachnid', kind: 'arachnid', hp: 54, dmg: 14, port: 'npcmag' }
+            : { name: 'Steam Automaton', kind: 'automaton', hp: 96, dmg: 22, port: 'npcmag' }
+    const allyId = `construct:${spec.kind}:${Date.now()}`
+    this.summonedAllies.push({
+      id: allyId,
+      name: spec.name,
+      kind: spec.kind,
+      attackDamage: spec.dmg,
+      portraitSprite: spec.port,
+      ...(returnItem ? { returnItem } : {
+        returnItem: {
+          id: `folded:${allyId}`,
+          label: spec.name,
+          quantity: 1,
+          type: 'Generic',
+          prototypeId: spec.kind === 'automaton' ? 15210 : 15208,
+        },
+      }),
+      hp: spec.hp,
+      maxHp: spec.hp,
+      order: 'follow',
+    })
+    if (spec.name === 'Medical Arachnid') {
+      this.poisonLevel = 0
+      void this.dispatchBeta('heal-target', {})
+    }
+    this.pushLog(`Deployed ${spec.name} (${spec.hp} HP, +${spec.dmg} mechanical dmg)!`)
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      allyId,
+      name: spec.name,
+      kind: spec.kind,
+      hp: spec.hp,
+      attackDamage: spec.dmg,
+      fromInventory: Boolean(foundItem),
+    }
+  }
+
+  async dismissSummonedAlly(
+    idOrQuery?: string,
+  ): Promise<{ ok: boolean; dismissedName?: string; foldedToInventory?: boolean; remainingAllies?: number; error?: string }> {
+    if (this.summonedAllies.length === 0) {
+      return { ok: false, error: 'No summoned creatures or deployed constructs are active' }
+    }
+    const q = (idOrQuery ?? '').trim().toLowerCase()
+    const idx = !q
+      ? this.summonedAllies.length - 1
+      : this.summonedAllies.findIndex(a => a.id.toLowerCase() === q || a.name.toLowerCase().includes(q) || a.kind.toLowerCase() === q)
+    if (idx < 0) {
+      return { ok: false, error: `No active summon or construct matched "${idOrQuery}"` }
+    }
+    const [ally] = this.summonedAllies.splice(idx, 1)
+    if (!ally) return { ok: false, error: 'Ally already dismissed' }
+    let foldedToInventory = false
+    if (ally.returnItem && (ally.kind === 'automaton' || ally.kind === 'arachnid')) {
+      this.lootedRetailItems.push({ ...ally.returnItem, id: `folded:${Date.now()}:${ally.returnItem.id}`, quantity: 1 })
+      foldedToInventory = true
+      this.pushLog(`Folded ${ally.name} back into inventory.`)
+    } else {
+      if (ally.spellInstanceId) {
+        await this.dispatchBeta('cancel-maintained-spell', { instanceId: ally.spellInstanceId }).catch(() => {})
+      }
+      this.pushLog(`Dismissed ${ally.name}.`)
+    }
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      dismissedName: ally.name,
+      foldedToInventory,
+      remainingAllies: this.summonedAllies.length,
     }
   }
 
@@ -6141,7 +6776,20 @@ export class AuthoritativeGuiBridge {
     return 35
   }
 
-  openRetailBarter(npcName: string, npcSourceId = '', npcNameIndex?: number | null): { ok: boolean; merchant: string; itemCount: number; merchantGold: number } {
+  openRetailBarter(
+    npcName: string,
+    npcSourceId = '',
+    npcNameIndex?: number | null,
+    options?: { readonly allowAfterHours?: boolean },
+  ): { ok: boolean; merchant: string; itemCount: number; merchantGold: number; closedForNight?: boolean; hour?: number; error?: string } {
+    const hour = this.controller.viewModel.snapshot?.worldClock.hour ?? 10
+    const is24HourVenue = /inn|bartender|tavern|fence|razzia|madame|lil|doc|healer|herbalist|wise woman/i.test(npcName)
+    if (!options?.allowAfterHours && !is24HourVenue && (hour < 7 || hour >= 20)) {
+      const msg = `${npcName}'s shop is closed for the night (${String(hour).padStart(2, '0')}:00 — open 07:00–20:00). Rest until morning, rent an inn bed, or prowl after hours!`
+      this.pushLog(msg)
+      this.scheduleSync(0)
+      return { ok: false, merchant: npcName, itemCount: 0, merchantGold: 0, closedForNight: true, hour, error: msg }
+    }
     const clientAny = this.client as unknown as { map?: unknown; world?: { entityManager?: { entities?: Map<string, unknown> } } }
     const entities = clientAny.world?.entityManager?.entities
     let shopContainer: Record<string, unknown> | null = null
@@ -8538,7 +9186,7 @@ export class AuthoritativeGuiBridge {
           void this.spotAndDisarmWorldTraps('spot')
           break
         case 'heal':
-          void this.dispatchBeta('heal-target', {})
+          void this.useMedicalHealSkill({ neutralizePoison: true })
           break
         case 'repair':
           void this.repairInventoryItem()
@@ -8546,7 +9194,7 @@ export class AuthoritativeGuiBridge {
       }
     })
     this.client.listenUI('oa:ui:autoLevelScheme', () => {
-      void this.dispatchBeta('auto-level', { schemeId: this.selectedSchemeId })
+      void this.applyHeroAutoLevelScheme(undefined, { cycleNext: (this.controller.viewModel.snapshot?.actor.unspentPoints ?? 0) === 0 })
     })
     this.client.listenUI('oa:ui:cycleSpellCollege', (step: unknown) => {
       const delta = typeof step === 'number' ? step : 1
@@ -8882,6 +9530,103 @@ export class AuthoritativeGuiBridge {
     }
   }
 
+  async applyHeroAutoLevelScheme(
+    schemeIdOrQuery?: string,
+    options?: { readonly grantXp?: number; readonly cycleNext?: boolean },
+  ): Promise<{
+    ok: boolean
+    schemeId: string
+    schemeName: string
+    level: number
+    spentPoints: number
+    remainingPoints: number
+    error?: string
+  }> {
+    if (typeof options?.grantXp === 'number' && Number.isFinite(options.grantXp) && options.grantXp > 0) {
+      await this.dispatchBeta('adjust-gold', { delta: 0, xpDelta: Math.trunc(options.grantXp) })
+    }
+    const schemes = ArcanumHudController.catalogs.autoLevelSchemes
+    let chosen = schemes.find(s => s.id === this.selectedSchemeId) ?? schemes[0]!
+    if (options?.cycleNext) {
+      const curIdx = Math.max(0, schemes.findIndex(s => s.id === this.selectedSchemeId))
+      chosen = schemes[(curIdx + 1) % schemes.length]!
+    } else if (schemeIdOrQuery && schemeIdOrQuery.trim()) {
+      const q = schemeIdOrQuery.trim().toLowerCase()
+      const hit = schemes.find(s => s.id.toLowerCase() === q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q))
+      if (!hit) {
+        return {
+          ok: false,
+          schemeId: this.selectedSchemeId,
+          schemeName: chosen.name,
+          level: this.controller.viewModel.snapshot?.actor.level ?? 1,
+          spentPoints: 0,
+          remainingPoints: this.controller.viewModel.snapshot?.actor.unspentPoints ?? 0,
+          error: `Unknown Auto-Level Scheme "${schemeIdOrQuery}"`,
+        }
+      }
+      chosen = hit
+    }
+    this.selectedSchemeId = chosen.id
+    const res = (await this.dispatchBeta('auto-level', { schemeId: chosen.id })) as {
+      spent?: number
+      remainingPoints?: number
+    } | null
+    const snap = this.controller.viewModel.snapshot
+    const spent = res?.spent ?? 0
+    const remaining = res?.remainingPoints ?? snap?.actor.unspentPoints ?? 0
+    const lv = snap?.actor.level ?? 1
+    this.pushLog(
+      spent > 0
+        ? `Auto-Level Scheme [${chosen.name}] allocated ${spent} CP (Level ${lv}, ${remaining} CP remaining)!`
+        : `Selected Auto-Level Scheme: ${chosen.name} (Level ${lv}, ${remaining} CP available).`,
+    )
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      schemeId: chosen.id,
+      schemeName: chosen.name,
+      level: lv,
+      spentPoints: spent,
+      remainingPoints: remaining,
+    }
+  }
+
+  private syncDayNightLighting(snap: BetaGameplaySnapshot | null): void {
+    if (typeof document === 'undefined') return
+    const canvas = document.getElementById('render2d')
+    const hostParent = canvas?.parentElement
+    if (!hostParent) return
+    let layer = hostParent.querySelector<HTMLElement>('[data-oa-daynight-lighting="true"]')
+    if (!layer) {
+      layer = document.createElement('div')
+      layer.setAttribute('data-oa-daynight-lighting', 'true')
+      layer.className = 'oa-daynight-lighting'
+      hostParent.appendChild(layer)
+    }
+    const hour = snap?.worldClock.hour ?? 10
+    const mapId = String((this.client as unknown as { map?: { id?: string } }).map?.id ?? '')
+    const isUnderground =
+      mapId !== '' &&
+      mapId !== 'Arcanum1-024-fixed' &&
+      /mine|cave|crypt|dungeon|sewer|clan|temple|void|dredge|pit/i.test(mapId)
+    const phase: 'dawn' | 'day' | 'dusk' | 'night' | 'dungeon' = isUnderground
+      ? 'dungeon'
+      : hour >= 5 && hour < 7
+        ? 'dawn'
+        : hour >= 7 && hour < 18
+          ? 'day'
+          : hour >= 18 && hour < 20
+            ? 'dusk'
+            : 'night'
+    if (layer.getAttribute('data-daynight-phase') !== phase) {
+      layer.setAttribute('data-daynight-phase', phase)
+    }
+    const hourStr = String(hour)
+    if (layer.getAttribute('data-clock-hour') !== hourStr) {
+      layer.setAttribute('data-clock-hour', hourStr)
+    }
+  }
+
   private syncAllWidgets(): void {
     const mgr = this.client.guiManager
     const vm = this.controller.viewModel
@@ -8889,6 +9634,7 @@ export class AuthoritativeGuiBridge {
 
     this.syncStoryDrivenWorldEntities()
     this.syncFollowerPositions()
+    this.syncDayNightLighting(snap)
     this.syncTopBar(mgr, vm, snap)
     this.syncBottomBar(mgr, vm, snap)
 
@@ -9167,17 +9913,30 @@ export class AuthoritativeGuiBridge {
           const rank = sp ? Math.max(1, collegeSpells.findIndex(s => s.spellId === sp.spellId) + 1) : 1
           const spellIcon = sp ? this.resolveSpellIconUrl(sp.college, rank) : null
           const title = m
-            ? `${sp?.name ?? `Maintained Spell #${m.spellId}`} (${m.fatiguePerTick} FT/tick)`
-            : `Maintained Spell Slot ${idx + 1}`
-          slotNodes.push(`<div class="oa-top-plug-slot oa-top-plug-slot--open" style="left:${1 + idx * 50}px;top:1px;${openBg ? `background-image:url('${escapeHtml(openBg)}')` : ''}" title="${escapeHtml(title)}">
-            ${spellIcon ? `<img src="${escapeHtml(spellIcon)}" alt="" />` : ''}
-          </div>`)
+            ? `${sp?.name ?? `Maintained Spell #${m.spellId}`} (${m.fatiguePerTick} FT/tick) — Click to Cancel`
+            : `Maintained Spell Slot ${idx + 1} (Open)`
+          if (m) {
+            slotNodes.push(`<button type="button" class="oa-top-plug-slot oa-top-plug-slot--open is-maintained" data-cancel-maintained="${escapeHtml(m.instanceId ?? String(m.spellId))}" style="left:${1 + idx * 50}px;top:1px;${openBg ? `background-image:url('${escapeHtml(openBg)}')` : ''}" title="${escapeHtml(title)}">
+              ${spellIcon ? `<img src="${escapeHtml(spellIcon)}" alt="${escapeHtml(sp?.name ?? '')}" />` : ''}
+              <span class="oa-top-maint-cancel-x" aria-hidden="true">×</span>
+            </button>`)
+          } else {
+            slotNodes.push(`<div class="oa-top-plug-slot oa-top-plug-slot--open" style="left:${1 + idx * 50}px;top:1px;${openBg ? `background-image:url('${escapeHtml(openBg)}')` : ''}" title="${escapeHtml(title)}"></div>`)
+          }
         } else {
           const plugBg = mgr.getSprite(`spplugged${idx + 1}`)?.url ?? null
           slotNodes.push(`<div class="oa-top-plug-slot oa-top-plug-slot--plugged" style="left:${idx * 50}px;top:0px;${plugBg ? `background-image:url('${escapeHtml(plugBg)}')` : ''}"></div>`)
         }
       }
-      setOverlayHtml(plugHost, `<div class="oa-top-plug-strip">${slotNodes.join('')}</div>`)
+      setOverlayHtml(plugHost, `<div class="oa-top-plug-strip">${slotNodes.join('')}</div>`, () => {
+        plugHost.querySelectorAll<HTMLButtonElement>('[data-cancel-maintained]').forEach(btn => {
+          btn.onclick = e => {
+            e.stopPropagation()
+            const instId = btn.getAttribute('data-cancel-maintained')
+            if (instId) void this.cancelMaintainedSpell(instId)
+          }
+        })
+      })
     }
 
     // Vertical Follower Portrait Stack hanging below IntTop on the left viewport edge (`x=10, y=49`, FollowerFrame 40x49)
@@ -9277,6 +10036,28 @@ export class AuthoritativeGuiBridge {
           </div>` : ''}
         </div>`)
       }
+      for (const ally of this.summonedAllies) {
+        if (cards.length >= 6) break
+        const hpPct = ally.maxHp > 0 ? Math.min(100, Math.max(0, Math.round((ally.hp / ally.maxHp) * 100))) : 100
+        const portUrl = mgr.getPortrait?.(ally.portraitSprite)?.assetUrl ?? mgr.getSprite(`portrait${ally.portraitSprite}`)?.url ?? null
+        const menuOpen = this.selectedFollowerMenuId === ally.id
+        const isTech = ally.kind === 'automaton' || ally.kind === 'arachnid'
+        cards.push(`<div class="oa-follower-slot">
+          <button type="button" class="oa-follower-card oa-follower-card--summon${isTech ? ' is-construct' : ''}${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(ally.id)}" data-summon-kind="${escapeHtml(ally.kind)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(ally.name)} (${ally.hp}/${ally.maxHp} HP · +${ally.attackDamage} dmg · ${ally.order})">
+            <span class="oa-follower-port-box">
+              ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="${escapeHtml(ally.name)}" />` : `<span class="oa-follower-initials">${escapeHtml(ally.name.slice(0, 2).toUpperCase())}</span>`}
+              <span class="oa-summon-tag">${isTech ? '⚙' : '✦'}</span>
+            </span>
+            <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:${hpPct}%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
+            <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:100%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
+          </button>
+          ${menuOpen ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(ally.id)}">
+            <button type="button" data-fcmd="summon-follow" data-fid="${escapeHtml(ally.id)}">Follow</button>
+            <button type="button" data-fcmd="summon-wait" data-fid="${escapeHtml(ally.id)}">Stand Guard</button>
+            <button type="button" data-fcmd="summon-dismiss" data-fid="${escapeHtml(ally.id)}">${isTech ? 'Fold to Pack' : 'Banish'}</button>
+          </div>` : ''}
+        </div>`)
+      }
       folHost.style.display = cards.length > 0 && this.activeWindow === 'none' ? 'flex' : 'none'
       setOverlayHtml(folHost, cards.join(''), () => {
         folHost.querySelectorAll<HTMLButtonElement>('[data-comp-menu]').forEach(btn => {
@@ -9294,7 +10075,15 @@ export class AuthoritativeGuiBridge {
             const fid = btn.getAttribute('data-fid')
             const fname = btn.getAttribute('data-fname') ?? (fid?.startsWith('recruited:') ? fid.slice('recruited:'.length) : null)
             this.selectedFollowerMenuId = null
-            if (cmd === 'inventory') {
+            if (cmd === 'summon-dismiss' && fid) {
+              void this.dismissSummonedAlly(fid)
+            } else if ((cmd === 'summon-follow' || cmd === 'summon-wait') && fid) {
+              const foundAlly = this.summonedAllies.find(a => a.id === fid)
+              if (foundAlly) {
+                foundAlly.order = cmd === 'summon-wait' ? 'wait' : 'follow'
+                this.pushLog(`Ordered ${foundAlly.name} to ${foundAlly.order === 'wait' ? 'stand guard' : 'follow'}.`)
+              }
+            } else if (cmd === 'inventory') {
               this.inspectedCompanionName = fname
               this.openWindow('inventory')
             } else if (cmd === 'character') {
@@ -9323,10 +10112,13 @@ export class AuthoritativeGuiBridge {
     bottomWin.element.setAttribute('data-arcanum-bottom-bar', 'true')
 
     const resActor = this.latestResources?.actors.find(a => a.id === this.client.player?.id)
-    const hp = resActor?.hitPoints ?? vm.healthVial.current
-    const maxHp = resActor?.maxHitPoints ?? vm.healthVial.max
-    const ft = resActor?.fatiguePoints ?? vm.fatigueVial.current
-    const maxFt = resActor?.maxFatigue ?? vm.fatigueVial.max
+    const preferBetaVitals = Boolean(
+      snap && (snap.actor.heroSelected || snap.actor.level > 1 || (snap.actor.autoLevelSchemeId && snap.actor.autoLevelSchemeId !== 'none') || vm.healthVial.max !== (resActor?.maxHitPoints ?? vm.healthVial.max)),
+    )
+    const hp = preferBetaVitals ? vm.healthVial.current : (resActor?.hitPoints ?? vm.healthVial.current)
+    const maxHp = preferBetaVitals ? vm.healthVial.max : (resActor?.maxHitPoints ?? vm.healthVial.max)
+    const ft = preferBetaVitals ? vm.fatigueVial.current : (resActor?.fatiguePoints ?? vm.fatigueVial.current)
+    const maxFt = preferBetaVitals ? vm.fatigueVial.max : (resActor?.maxFatigue ?? vm.fatigueVial.max)
     const hpPct = maxHp > 0 ? Math.min(100, Math.max(0, Math.round((hp / maxHp) * 100))) : 100
     const ftPct = maxFt > 0 ? Math.min(100, Math.max(0, Math.round((ft / maxFt) * 100))) : 100
 
@@ -10548,13 +11340,21 @@ export class AuthoritativeGuiBridge {
         const xpNext = Math.max(0, nextThreshold - xp)
         const portUrl = this.getPortraitAssetUrl(false)
         const heroNameBmp = renderBitmapTextHtml(mgr, 'morph15font', this.heroIdentity.name, { color: '#f4d258' })
+        const schemes = ArcanumHudController.catalogs.autoLevelSchemes
+        const curScheme = schemes.find(s => s.id === this.selectedSchemeId) ?? schemes[0]
         const idHtml = `
-          <div class="oa-char-id-plaque oa-char-id-plaque--authentic" data-hero-name="${escapeHtml(this.heroIdentity.name)}" data-hero-race="${escapeHtml(this.heroIdentity.race)}" data-hero-gender="${escapeHtml(this.heroIdentity.gender)}" data-hero-age="${this.heroIdentity.age}" data-hero-portrait="${escapeHtml(this.selectedPortraitBase)}">
+          <div class="oa-char-id-plaque oa-char-id-plaque--authentic" data-hero-name="${escapeHtml(this.heroIdentity.name)}" data-hero-race="${escapeHtml(this.heroIdentity.race)}" data-hero-gender="${escapeHtml(this.heroIdentity.gender)}" data-hero-age="${this.heroIdentity.age}" data-hero-portrait="${escapeHtml(this.selectedPortraitBase)}" data-auto-scheme="${escapeHtml(curScheme?.id ?? 'melee-dodge')}">
             <button type="button" class="oa-char-nameplate-port" data-char-port="1" title="Click to cycle character portrait">
               ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : ''}
             </button>
             <div class="oa-char-nameplate-meta">
-              <div class="oa-char-nameplate-title">${heroNameBmp}</div>
+              <div class="oa-char-nameplate-title">
+                <span>${heroNameBmp}</span>
+                <span class="oa-char-autoscheme-bar">
+                  <button type="button" class="oa-char-scheme-cycle" data-cycle-scheme="1" title="Cycle Auto-Level Scheme (${escapeHtml(curScheme?.name ?? 'Melee & Dodge')})">⚙ ${escapeHtml(curScheme?.name ?? 'Melee & Dodge')}</button>
+                  <button type="button" class="oa-char-scheme-apply${cp > 0 ? ' is-ready' : ''}" data-apply-scheme="1" title="Auto-spend ${cp} Character Points using ${escapeHtml(curScheme?.name ?? 'Scheme')}">Auto</button>
+                </span>
+              </div>
               <div class="oa-char-nameplate-cols">
                 <div>
                   <div>Level: ${lv}</div>
@@ -10576,6 +11376,17 @@ export class AuthoritativeGuiBridge {
             const next = choices[(choices.indexOf(this.selectedPortraitBase) + 1) % choices.length]!
             this.portraitOverride = next
             this.scheduleSync(0)
+          })
+          idHost.querySelector<HTMLButtonElement>('[data-cycle-scheme]')?.addEventListener('click', e => {
+            e.stopPropagation()
+            const list = ArcanumHudController.catalogs.autoLevelSchemes
+            const idx = Math.max(0, list.findIndex(s => s.id === this.selectedSchemeId))
+            this.selectedSchemeId = list[(idx + 1) % list.length]!.id
+            this.scheduleSync(0)
+          })
+          idHost.querySelector<HTMLButtonElement>('[data-apply-scheme]')?.addEventListener('click', e => {
+            e.stopPropagation()
+            void this.applyHeroAutoLevelScheme(this.selectedSchemeId)
           })
         })
       }
@@ -10620,9 +11431,16 @@ export class AuthoritativeGuiBridge {
     ]
     const liveAttrs = this.latestCharacter?.supported ? this.latestCharacter.attributes : []
     const heroSelected = snap?.actor.heroSelected === true
+    const hasAutoScheme = Boolean(snap?.actor.autoLevelSchemeId && snap.actor.autoLevelSchemeId !== 'none')
+    const injuryStatPenalty = (statId: string): number => {
+      if (compProf) return 0
+      return this.activeInjuries.filter(inj => inj.statId === statId).reduce((s, inj) => s + inj.penaltyAmount, 0)
+    }
     for (const [widgetKey, attrId, fallbackVal] of statMap) {
-      const liveAttr = compProf || heroSelected ? undefined : liveAttrs.find(a => a.id === attrId)
-      mgr.findWidget(`characterEditor.${widgetKey}`)?.setValue(liveAttr?.value ?? fallbackVal)
+      const liveAttr = compProf || heroSelected || hasAutoScheme ? undefined : liveAttrs.find(a => a.id === attrId)
+      const rawVal = liveAttr ? Math.max(liveAttr.value, fallbackVal) : fallbackVal
+      const effVal = Math.max(1, rawVal - injuryStatPenalty(attrId))
+      mgr.findWidget(`characterEditor.${widgetKey}`)?.setValue(effVal)
     }
     if (compProf) {
       const compHp = 18 + compProf.attributes.strength + compProf.attributes.constitution * 2 + effLevel * 2
@@ -10653,7 +11471,7 @@ export class AuthoritativeGuiBridge {
       const carryCap = derived.carryWeight
       const dmgBonus = derived.damageBonus + (compName ? this.computeCompanionWeaponBonus(compName).bonus : 0)
       const acAdj = derived.armorClassAdjustment + compArmorBonus
-      const spd = derived.speed
+      const spd = Math.max(1, derived.speed - injuryStatPenalty('speed'))
       const healRate = derived.healRate
       const poisRec = derived.poisonRecovery
       const reactMod = derived.reactionModifier
@@ -10938,11 +11756,20 @@ export class AuthoritativeGuiBridge {
         break
       }
       case 'Rep': {
-        const reps = snap?.actor.reputations ?? []
+        const retailReps: string[] = []
+        for (const [flagId, val] of this.dialogueGlobalFlags.entries()) {
+          if (flagId >= 3000 && flagId < 4000 && val > 0) {
+            const repId = flagId - 3000
+            const txt = this.retailQuestLog.reputations[String(repId)] ?? `Town Reputation #${repId}`
+            if (!retailReps.includes(txt)) retailReps.push(txt)
+          }
+        }
+        const reps = [...new Set([...(snap?.actor.reputations ?? []), ...retailReps])]
         const totalKills = (snap?.actor.kills ?? 0) + this.retailKills
         leftPageHtml = `<div class="oa-book-entry"><strong>Total Kills Recorded:</strong> ${totalKills}</div>` +
           (this.retailXpEarned > 0 ? `<div class="oa-book-entry"><strong>Combat XP Earned:</strong> +${this.retailXpEarned}</div>` : '') +
-          (reps.length > 0 ? reps.map(r => `<div class="oa-book-entry">${escapeHtml(r)}</div>`).join('') : '<p class="oa-book-muted">No town reputations earned yet.</p>')
+          `<h5 class="oa-book-subhdr" style="margin-top:6px">Earned Reputations (${reps.length})</h5>` +
+          (reps.length > 0 ? reps.map(r => `<div class="oa-book-entry">★ ${escapeHtml(r)}</div>`).join('') : '<p class="oa-book-muted">No town reputations earned yet.</p>')
         rightPageHtml = `<h5 class="oa-book-subhdr">Alignment &amp; Aptitude</h5>
           <div class="oa-book-entry">Aptitude: <strong>${escapeHtml(this.controller.viewModel.aptitudeLabel)}</strong></div>
           <div class="oa-book-entry">Fate Points: <strong>${snap?.actor.fatePoints ?? 0}</strong></div>`
@@ -10966,12 +11793,28 @@ export class AuthoritativeGuiBridge {
         break
       }
       case 'EgoInjure': {
-        const inj = snap?.actor.healedInjuries ?? []
-        leftPageHtml = `<h5 class="oa-book-subhdr">Injuries &amp; Scars</h5>` +
-          (inj.length > 0 ? inj.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('') : '<p class="oa-book-muted">No crippling injuries or scars.</p>')
+        const scars = [...new Set([...(snap?.actor.healedInjuries ?? []), ...this.recordedScars])]
+        const activeHtml = this.activeInjuries.length > 0
+          ? this.activeInjuries.map(inj => `<div class="oa-book-entry oa-book-injury-active"><strong>🩸 ${escapeHtml(inj.label)}</strong> <span>(${escapeHtml(inj.penaltyText)})</span></div>`).join('')
+          : '<p class="oa-book-muted">No active crippling wounds.</p>'
+        const poisonHtml = this.poisonLevel > 0
+          ? `<div class="oa-book-entry oa-book-injury-poison"><strong>☠ Venom Affliction:</strong> Severity ${this.poisonLevel}</div>`
+          : ''
+        const scarsHtml = scars.length > 0
+          ? `<h5 class="oa-book-subhdr" style="margin-top:8px">Battle Scars (${scars.length})</h5>` +
+            scars.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('')
+          : ''
+        leftPageHtml = `<h5 class="oa-book-subhdr">Active Wounds &amp; Afflictions</h5>${poisonHtml}${activeHtml}${scarsHtml}`
+        const effHeal = this.getEffectiveSkillState('heal')
         rightPageHtml = `<h5 class="oa-book-subhdr">Physical Condition</h5>
           <div class="oa-book-entry">Health: ${this.controller.viewModel.healthVial.current} / ${this.controller.viewModel.healthVial.max}</div>
-          <div class="oa-book-entry">Fatigue: ${this.controller.viewModel.fatigueVial.current} / ${this.controller.viewModel.fatigueVial.max}</div>`
+          <div class="oa-book-entry">Fatigue: ${this.controller.viewModel.fatigueVial.current} / ${this.controller.viewModel.fatigueVial.max}</div>
+          <div class="oa-book-entry">Poison Status: <strong>${this.poisonLevel > 0 ? `Poisoned (${this.poisonLevel})` : 'Clean'}</strong></div>
+          <div class="oa-book-entry">Medical Heal: <strong>Rank ${effHeal.ranks}${effHeal.training !== 'none' ? ` (${effHeal.training.toUpperCase()})` : ''}</strong></div>
+          <div class="oa-book-entry" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="oa-book-pill" data-medical-heal="1">🩹 Bind Wounds (Heal Skill)</button>
+            ${this.poisonLevel > 0 ? '<button type="button" class="oa-book-pill" data-purge-poison="1">⚗ Neutralize Venom</button>' : ''}
+          </div>`
         break
       }
       case 'BackGrnd': {
@@ -10989,9 +11832,11 @@ export class AuthoritativeGuiBridge {
       }
       case 'Keys':
       default: {
-        const keys = (this.latestInventory?.items ?? []).filter(i => i.type === 'Key' || i.label.toLowerCase().includes('key'))
+        const keys = this.getKeyringItems()
         leftPageHtml = `<h5 class="oa-book-subhdr">Keyring (${keys.length})</h5>` +
-          (keys.length > 0 ? keys.map(k => `<div class="oa-book-entry">${escapeHtml(k.label)}</div>`).join('') : '<p class="oa-book-muted">No keys on keyring.</p>')
+          (keys.length > 0
+            ? keys.map(k => `<div class="oa-book-entry">🗝 <strong>${escapeHtml(k.label)}</strong> <span class="oa-book-muted">(Auto-Unlocks Doors/Chests)</span></div>`).join('')
+            : '<p class="oa-book-muted">No keys on keyring.</p>')
         rightPageHtml = `<h5 class="oa-book-subhdr">Recent Chronicles</h5>` +
           this.actionLog.slice(-6).map(l => `<div class="oa-book-entry">${escapeHtml(l)}</div>`).join('')
         break
@@ -11067,6 +11912,14 @@ export class AuthoritativeGuiBridge {
     host.querySelector<HTMLButtonElement>('[data-open-local-map]')?.addEventListener('click', e => {
       e.stopPropagation()
       this.setMapViewMode('local')
+    })
+    host.querySelector<HTMLButtonElement>('[data-medical-heal]')?.addEventListener('click', e => {
+      e.stopPropagation()
+      void this.useMedicalHealSkill({ neutralizePoison: false })
+    })
+    host.querySelector<HTMLButtonElement>('[data-purge-poison]')?.addEventListener('click', e => {
+      e.stopPropagation()
+      void this.useMedicalHealSkill({ neutralizePoison: true })
     })
     host.querySelectorAll<HTMLButtonElement>('[data-action="arcanum-target-npc"]').forEach(btn => {
       btn.onclick = e => {
@@ -11220,6 +12073,7 @@ export class AuthoritativeGuiBridge {
     const locations = hasRetailAreas && discoveredRetailPins.length > 0
       ? discoveredRetailPins
       : baseLocations.map(bl => ({ id: bl.id, name: bl.name, w: undefined as number | undefined, s: undefined as number | undefined }))
+    const hubFastTravelRoutes = this.getAvailableFastTravelRoutesForCurrentHub()
     const routes = hasRetailAreas ? [] : (snap?.fastTravel?.routes ?? [])
     const exits = this.latestTravel?.targets ?? []
 
@@ -11370,6 +12224,16 @@ export class AuthoritativeGuiBridge {
           <button type="button" class="oa-map-mode-chip is-active" data-map-switch-mode="world">World Map</button>
           <button type="button" class="oa-map-mode-chip" data-map-switch-mode="local">Local Town Map</button>
         </div>
+        ${hubFastTravelRoutes.length > 0 && !this.activeOverlandEncounter
+          ? `<div class="oa-map-transit-plaque" data-arcanum-hub-transit="true">
+              <span class="oa-map-transit-hdr">Chartered Transit:</span>
+              <div class="oa-map-transit-chips">
+                ${hubFastTravelRoutes.map(rt =>
+                  `<button type="button" class="oa-map-transit-chip${rt.bannedByMagick ? ' is-banned' : ''}" data-fast-travel-route="${escapeHtml(rt.id)}" title="${escapeHtml(rt.bannedByMagick ? `Refused by Steam Rail Conductor: Magickal Aptitude (+${snap?.actor.aptitude ?? 0}) >= +45` : `${rt.fareGold}g · ${rt.travelHours}h`)}">${escapeHtml(rt.label)}</button>`,
+                ).join('')}
+              </div>
+            </div>`
+          : ''}
         ${routeBannerHtml}
         ${encounterModalHtml}
         <div class="oa-map-routes-strip" data-arcanum-fast-travel-routes="true">
@@ -11458,7 +12322,7 @@ export class AuthoritativeGuiBridge {
       btn.onclick = e => {
         e.stopPropagation()
         const routeId = btn.getAttribute('data-fast-travel-route')
-        if (routeId) void this.dispatchBeta('fast-travel', { routeId })
+        if (routeId) void this.bookFastTravelTicket(routeId)
       }
     })
   }

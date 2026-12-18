@@ -183,11 +183,13 @@ const TOOLS = [
   },
   {
     name: 'playtest_travel',
-    description: 'Plot a dotted overland trail, travel overland across Arcanum (optionally triggering a random road/wilderness ambush), or resolve an active overland random encounter (fight, evade, bribe).',
+    description: 'Plot a dotted overland trail, travel overland across Arcanum (optionally triggering a random road/wilderness ambush), resolve an active overland random encounter (fight, evade, bribe), or book a Steam Rail / Commercial Passenger Ship fast-travel ticket (enforcing the +45 Magick-Aptitude Steam Train ban).',
     inputSchema: {
       type: 'object',
       properties: {
         destination: { type: 'string', description: 'Destination area name (e.g. "Shrouded Hills", "Tarant") or numeric area ID.' },
+        fastTravel: { type: 'string', description: 'Steam Rail or Passenger Ship routeId (e.g. "train:tarant-ashbury", "ship:tarant-caladon") or destination city name.' },
+        transitKind: { type: 'string', enum: ['train', 'ship'], description: 'Preferred chartered transit mode when booking by destination city.' },
         plotOnly: { type: 'boolean', description: 'Select destination on mapWin to plot the dotted trail without moving yet.' },
         triggerEncounter: { type: 'boolean', description: 'Trigger an interactive overland random encounter midway along the trail.' },
         encounterKind: { type: 'string', enum: ['molochean', 'wolves', 'orcs'], description: 'Optional encounter type.' },
@@ -210,17 +212,19 @@ const TOOLS = [
   },
   {
     name: 'playtest_service',
-    description: 'Use the Repair skill on worn weapons/armor, pay for NPC services (Blacksmith repair, Wise Woman identify, Healer heal, Innkeeper safe room rental), or gamble gold/items at dice.',
+    description: 'Use the Repair or Medical Heal skills, inflict/treat crippling injuries & venom, deploy/fold technological Automatons & Arachnids, pay for NPC services (Blacksmith repair, Wise Woman identify, Healer heal, Innkeeper room), or gamble gold/items at dice.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['repair-skill', 'merchant-repair', 'identify', 'heal', 'inn-bed', 'gamble'], description: 'Service or gambling action.' },
-        item: { type: 'string', description: 'Optional target item ID or name substring.' },
+        action: { type: 'string', enum: ['repair-skill', 'medical-heal', 'inflict-injury', 'deploy-construct', 'dismiss-ally', 'merchant-repair', 'identify', 'heal', 'inn-bed', 'gamble'], description: 'Service, medical, construct, or gambling action.' },
+        item: { type: 'string', description: 'Optional target item/construct ID or name substring.' },
         npcName: { type: 'string', description: 'Optional NPC name providing the service.' },
         wager: { type: 'number', description: 'Gold wager amount when action is gamble (default 50).' },
         forItem: { type: 'boolean', description: 'Wager for an enchanted item prize when action is gamble.' },
         preWear: { type: 'number', description: 'Optional durability wear to apply before testing repair-skill.' },
         roll: { type: 'number', description: 'Optional deterministic d100 roll override for gamble.' },
+        injury: { type: 'string', enum: ['crippled-arm', 'eye-injury', 'head-trauma', 'crippled-leg', 'scar', 'poison'], description: 'Condition kind when action is inflict-injury.' },
+        poison: { type: 'number', description: 'Venom severity delta when action is inflict-injury.' },
       },
       required: ['action'],
     },
@@ -252,16 +256,15 @@ const TOOLS = [
   },
   {
     name: 'playtest_spell',
-    description: 'Learn a spell in one of the 16 Magick Colleges or cast a learned spell on a live world monster/NPC, locked door/chest, party member, or Teleport destination.',
+    description: 'Learn a spell in one of the 16 Magick Colleges, cast a learned spell (including summoning spells like Orcish Champion, Guardian Ogre, Hellgate, Elementals) on a live world target, or cancel an active maintained spell.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['learn', 'cast'], description: 'Spell action (learn or cast).' },
-        spell: { type: 'string', description: 'Spell name (e.g. "Harm", "Minor Healing", "Unlocking Cantrip", "Teleport") or numeric spellId (0..79).' },
+        action: { type: 'string', enum: ['learn', 'cast', 'cancel-maintained'], description: 'Spell action (learn, cast, or cancel-maintained).' },
+        spell: { type: 'string', description: 'Spell name (e.g. "Harm", "Orcish Champion", "Unlocking Cantrip", "Teleport"), maintained instanceId, or numeric spellId (0..79).' },
         targetId: { type: 'string', description: 'Optional world entity ID, GUID substring, or NPC/door/chest name.' },
         destination: { type: 'string', description: 'Optional overland destination when casting Teleport.' },
       },
-      required: ['spell'],
     },
   },
   {
@@ -288,6 +291,9 @@ const TOOLS = [
         deleteSlot: { type: 'string', description: 'Delete named campaign save slot.' },
         allocateAttribute: { type: 'string', description: 'Spend 1 unspent Character Point on an attribute.' },
         allocateSkill: { type: 'string', description: 'Spend 1 unspent Character Point on one of the 16 skills (e.g. firearms, melee, persuasion, pick-locks).' },
+        autoLevel: { type: 'string', description: 'Select and apply an Auto-Level Scheme (e.g. melee-dodge, gunslinger, elemental-mage, tech-smith, thief-prowler, diplomat-charlatan).' },
+        grantXp: { type: 'number', description: 'Optional XP delta to grant before applying an Auto-Level Scheme.' },
+        openBarter: { type: 'string', description: 'Open retail merchant barter by NPC name (tests Day/Night 07:00-20:00 shopkeeper hours).' },
         skillCategory: { type: 'string', description: 'Select skill category tab (combat, thieving, social, tech).' },
         drum: { type: 'string', description: 'Switch bottom HUD drum (dialogPanel, skillsPanel, spellsPanel, schematicsPanel).' },
         bookTab: { type: 'string', description: 'Select Logbook tab (Note, Quest, Rep, BlessCurse, EgoInjure, BackGrnd, Keys).' },
