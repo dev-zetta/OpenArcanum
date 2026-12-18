@@ -4,13 +4,22 @@ import type { CharacterSkillId } from './CharacterSkills'
 
 export type FateActionKind =
   | 'critical-hit'
+  | 'critical-success'
+  | 'critical-miss'
   | 'critical-miss-avoid'
   | 'auto-dodge'
-  | 'lockpick'
-  | 'pickpocket'
-  | 'repair'
-  | 'heal'
+  | 'good-reaction'
   | 'reaction-boost'
+  | 'heal-full'
+  | 'heal'
+  | 'identify'
+  | 'pickpocket'
+  | 'lockpick'
+  | 'backstab'
+  | 'disarm-trap'
+  | 'prowl'
+  | 'repair'
+  | 'max-damage'
 
 export interface BlessingOrCurseRecord {
   readonly id: string

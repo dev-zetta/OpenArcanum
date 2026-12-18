@@ -1,6 +1,7 @@
 import {SCHEMATIC_DISCIPLINES,type SchematicState} from '../../../../@openarcanum/agate/src/client/ClientSchematicTypes'
 import {isActorMoving} from '../../../../@openarcanum/agate/src/client/SessionTypes'
 import { ATTRIBUTE_IDS, ATTRIBUTES, type AttributeId } from '../../../../@openarcanum/agate/src/shared/character/NeutralStats'
+import { CHARACTER_BACKGROUNDS, STARTING_SHOP_CATALOG, isBackgroundEligible, startingGoldForBackground } from '../../../../@openarcanum/agate/src/shared/character/CharacterBackgrounds'
 import { creationGenderAllowed, creationRaceIndex, deriveCreatedStats, originalStartingAttributes } from '../../../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import type { CreationBuild, CreationState } from '../../../types/runtime'
 import type { ScriptMessageState } from '../../../../@openarcanum/agate/src/client/ClientScriptTypes'
@@ -27,25 +28,34 @@ const EQUIPMENT_LABELS: Record<EquipmentSlot, string> = { helmet: 'Helmet', ring
   weapon: 'Weapon', shield: 'Shield', torso: 'Body armor', gauntlets: 'Gauntlets', boots: 'Boots' }
 const BASIC_TRAINING_LABELS = ['Untrained', 'Apprentice', 'Expert', 'Master'] as const
 const transferableItem = isPrivateItemTransferable
-/** Menu background labels -> authoritative background ids (unmatched labels
- * have no reviewed authority background and start with none). */
-const HERO_BACKGROUND_IDS: Readonly<Record<string, string>> = Object.freeze({
-  'No significant background': 'none',
-  'Miracle Operation': 'miracle-operation',
-  'Beat with an Ugly Stick': 'beat-with-an-ugly-stick',
-  "Charlatan's Protégé": 'charlatans-protege',
-  'Sold Your Soul': 'sold-your-soul',
-})
 /** Display-only preview of the statistics the authority will compute from the
- * original race/gender rules (same shared rules; the server never trusts it). */
-function heroPreviewStats(race: string, gender: string) {
+ * original race/gender/background rules (the server never trusts it). */
+function heroPreviewStats(race: string, gender: string, backgroundId = 'none') {
   const index = creationRaceIndex(race) ?? 0
-  const sex = gender === 'Female' && creationGenderAllowed(index, 0) ? 0 : 1
-  const a = originalStartingAttributes(index, sex), d = deriveCreatedStats(a, 1)
+  const sex: 0 | 1 = gender === 'Female' && creationGenderAllowed(index, 0) ? 0 : 1
+  const base = originalStartingAttributes(index, sex)
+  const bg = CHARACTER_BACKGROUNDS.find(b => b.id === backgroundId && isBackgroundEligible(b, index, sex)) ?? CHARACTER_BACKGROUNDS[0]!
+  const a = { ...base }
+  for (const [k, delta] of Object.entries(bg.attributeDeltas)) {
+    if (typeof delta === 'number' && k in a) {
+      const key = k as AttributeId
+      a[key] = Math.max(1, Math.min(24, a[key] + delta))
+    }
+  }
+  const d = deriveCreatedStats(a, 1)
+  const baseApt = index === 1 ? -16 : index === 2 ? 15 : index === 3 ? 5 : 0
+  const aptitude = Math.max(-100, Math.min(100, baseApt + bg.aptitudeDelta))
+  const gold = startingGoldForBackground(bg)
   const signed = (value: number) => value > 0 ? `+${value}` : String(value)
-  return { st: a.strength, cn: a.constitution, dx: a.dexterity, be: a.beauty, inStat: a.intelligence, wp: a.willpower, pe: a.perception, ch: a.charisma,
-    carryWeight: d.carryWeight, dmgBonus: signed(d.damageBonus), acAdj: d.armorClassAdjustment, speed: d.speed, healRate: d.healRate,
-    poisonRec: d.poisonRecovery, reactMod: signed(d.reactionModifier) }
+  return {
+    st: a.strength, cn: a.constitution, dx: a.dexterity, be: a.beauty,
+    inStat: a.intelligence, wp: a.willpower, pe: a.perception, ch: a.charisma,
+    carryWeight: d.carryWeight, dmgBonus: signed(d.damageBonus), acAdj: d.armorClassAdjustment,
+    speed: d.speed, healRate: d.healRate, poisonRec: d.poisonRecovery,
+    reactMod: signed(d.reactionModifier + bg.reactionDelta),
+    gold,
+    aptitude: signed(aptitude),
+  }
 }
 // The authored GUI Store is a legacy Ember Data boundary. The renderer only
 // displays the queried records; it does not mutate or infer their attributes.
@@ -144,19 +154,17 @@ class GameRender extends Component {
   heroName = 'Living One'
   heroRace = 'Human'
   heroGender = 'Male'
-  heroAge = 25
+  heroAge = 20
   heroPortrait = 'hum1'
-  heroBackground = 'No significant background'
-  chargenFocusTopic: 'race' | 'background' = 'race'
-  readonly heroBackgrounds = [
-    { id: 'No significant background', desc: 'You begin your journey with no special upbringing modifiers beyond those of your race and gender.' },
-    { id: 'Only Child', desc: 'As a pampered only child you developed strong willpower (+6 WP) and magickal focus, though your social graces suffered (-4 CH).' },
-    { id: 'Miracle Operation', desc: 'An experimental surgical procedure heightened your intellect and perception (+3 IN, +3 PE, +5 CH) at the expense of your physique (-5 ST, -3 CN).' },
-    { id: 'Beat with an Ugly Stick', desc: 'Years of hard knocks left you physically tough (+2 ST, +2 DX, +2 CN), though decidedly unsightly (-6 BE).' },
-    { id: "Charlatan's Protégé", desc: 'Apprenticed to a traveling con artist, you excel at silver-tongued persuasion (+6 CH) while avoiding heavy labor (-2 ST, -2 CN).' },
-    { id: 'Sold Your Soul', desc: 'A dark bargain granted you potent magickal aptitude (+20% Magickal Aptitude), staining your moral alignment (-20 Alignment).' },
-    { id: 'Educated', desc: 'Formal university schooling sharpened your intellect (+1 IN) across both scholarly and technical disciplines.' },
-  ] as const
+  heroBackgroundId = 'none'
+  chargenFocusTopic: 'race' | 'background' | 'shop' = 'race'
+  shopCartIds: string[] = []
+  readonly heroBackgrounds = CHARACTER_BACKGROUNDS.map(bg => ({
+    id: bg.id,
+    name: bg.id === 'none' ? 'No significant background' : bg.name,
+    desc: bg.description,
+    raw: bg,
+  }))
   readonly heroRaces = [
     { id: 'Human', icon: 'asset://gui/sprites/racehumanicon.png', age: 25, st: 8, cn: 8, dx: 8, be: 8, inStat: 8, wp: 8, pe: 8, ch: 8, desc: 'Humans have no special modifiers to their stats and abilities. Humans are the most populous and distributed race by far, having numerous cities and kingdoms throughout the world. They are not inherently predisposed towards magick or technology, but they are the front-runners in the latest technological race.' },
     { id: 'Dwarf', icon: 'asset://gui/sprites/racedwarficon.png', age: 75, st: 9, cn: 9, dx: 7, be: 8, inStat: 8, wp: 8, pe: 8, ch: 7, desc: 'Dwarves gain +1 Strength and +1 Constitution, along with a natural bonus to all technological disciplines, though they suffer -1 Dexterity, -1 Charisma, and double fatigue costs when casting magickal spells.' },
@@ -168,16 +176,16 @@ class GameRender extends Component {
     { id: 'Half-Ogre', icon: 'asset://gui/sprites/racehogreicon.png', age: 28, st: 12, cn: 8, dx: 8, be: 7, inStat: 4, wp: 8, pe: 8, ch: 8, desc: 'Half-Ogres tower over other folk with immense physical might (+4 ST), tempered by slower book-learning (-4 IN, -1 BE).' },
   ] as const
   readonly heroPortraits = [
-    { id: 'hum1', label: 'Human M 1', url: 'asset://gui/portraits/hum1.png' },
-    { id: 'hum2', label: 'Human M 2', url: 'asset://gui/portraits/hum2.png' },
-    { id: 'huf1', label: 'Human F 1', url: 'asset://gui/portraits/huf1.png' },
-    { id: 'elf1', label: 'Elf F 1', url: 'asset://gui/portraits/elf1.png' },
-    { id: 'elm1', label: 'Elf M 1', url: 'asset://gui/portraits/elm1.png' },
-    { id: 'dwm1', label: 'Dwarf M 1', url: 'asset://gui/portraits/dwm1.png' },
-    { id: 'gnm1', label: 'Gnome M 1', url: 'asset://gui/portraits/gnm1.png' },
-    { id: 'ham1', label: 'Halfling M 1', url: 'asset://gui/portraits/ham1.png' },
-    { id: 'hom1', label: 'Half-Orc M 1', url: 'asset://gui/portraits/hom1.png' },
-    { id: 'hgm1', label: 'Half-Ogre M 1', url: 'asset://gui/portraits/hgm1.png' },
+    { id: 'hum1', label: 'Human M 1', races: ['Human', 'Half-Elf'], gender: 'Male', url: 'asset://gui/portraits/hum1.png' },
+    { id: 'hum2', label: 'Human M 2', races: ['Human', 'Half-Elf'], gender: 'Male', url: 'asset://gui/portraits/hum2.png' },
+    { id: 'huf1', label: 'Human F 1', races: ['Human', 'Half-Elf', 'Half-Orc'], gender: 'Female', url: 'asset://gui/portraits/huf1.png' },
+    { id: 'elf1', label: 'Elf F 1', races: ['Elf', 'Half-Elf'], gender: 'Female', url: 'asset://gui/portraits/elf1.png' },
+    { id: 'elm1', label: 'Elf M 1', races: ['Elf', 'Half-Elf'], gender: 'Male', url: 'asset://gui/portraits/elm1.png' },
+    { id: 'dwm1', label: 'Dwarf M 1', races: ['Dwarf'], gender: 'Male', url: 'asset://gui/portraits/dwm1.png' },
+    { id: 'gnm1', label: 'Gnome M 1', races: ['Gnome'], gender: 'Male', url: 'asset://gui/portraits/gnm1.png' },
+    { id: 'ham1', label: 'Halfling M 1', races: ['Halfling'], gender: 'Male', url: 'asset://gui/portraits/ham1.png' },
+    { id: 'hom1', label: 'Half-Orc M 1', races: ['Half-Orc'], gender: 'Male', url: 'asset://gui/portraits/hom1.png' },
+    { id: 'hgm1', label: 'Half-Ogre M 1', races: ['Half-Ogre'], gender: 'Male', url: 'asset://gui/portraits/hgm1.png' },
   ] as const
   selectedPregenIndex = 0
   readonly pregenHeroes: readonly (SelectedHeroIdentity & {
@@ -205,7 +213,28 @@ class GameRender extends Component {
   @computed('selectedPregenIndex')
   get currentPregenHero() {
     const hero = this.pregenHeroes[this.selectedPregenIndex] ?? this.pregenHeroes[0]!
-    return { ...hero, ...heroPreviewStats(hero.race, hero.gender) }
+    return { ...hero, ...heroPreviewStats(hero.race, hero.gender, hero.backgroundId) }
+  }
+
+  @computed('heroRace', 'heroGender')
+  get eligibleHeroBackgrounds() {
+    const idx = creationRaceIndex(this.heroRace) ?? 0
+    const sex: 0 | 1 = this.heroGender === 'Female' && creationGenderAllowed(idx, 0) ? 0 : 1
+    return this.heroBackgrounds.filter(b => isBackgroundEligible(b.raw, idx, sex))
+  }
+
+  @computed('heroRace', 'heroGender')
+  get eligibleHeroPortraits() {
+    const matched = this.heroPortraits.filter(
+      p => (p.races as readonly string[]).includes(this.heroRace) && p.gender === this.heroGender,
+    )
+    return matched.length > 0 ? matched : this.heroPortraits
+  }
+
+  @computed('heroBackgroundId', 'eligibleHeroBackgrounds')
+  get heroBackground() {
+    const found = this.eligibleHeroBackgrounds.find(b => b.id === this.heroBackgroundId) ?? this.eligibleHeroBackgrounds[0]!
+    return found.name
   }
 
   @computed('mainMenuView') get isMainMenuHome() { return this.mainMenuView === 'main' }
@@ -217,50 +246,134 @@ class GameRender extends Component {
   @computed('mainMenuView') get isMainMenuOptions() { return this.mainMenuView === 'options' }
   @computed('mainMenuView') get isMainMenuCredits() { return this.mainMenuView === 'credits' }
   @computed('heroPortrait') get heroPortraitBigUrl() { return `asset://gui/portraits/${this.heroPortrait}_b.png` }
-  @computed('heroRace', 'heroGender')
+  @computed('heroRace', 'heroGender', 'heroBackgroundId')
   get heroInitialStats() {
-    return heroPreviewStats(this.heroRace, this.heroGender)
+    return heroPreviewStats(this.heroRace, this.heroGender, this.heroBackgroundId)
+  }
+  @computed('chargenFocusTopic')
+  get isChargenShopOpen() {
+    return this.chargenFocusTopic === 'shop'
   }
   @computed('chargenFocusTopic')
   get heroLoreHeading() {
-    return this.chargenFocusTopic === 'background' ? 'Background' : 'Race'
+    return this.chargenFocusTopic === 'shop' ? 'Starting Equipment Shop' : this.chargenFocusTopic === 'background' ? 'Background' : 'Race'
   }
-  @computed('chargenFocusTopic', 'heroRace', 'heroBackground')
+  @computed('chargenFocusTopic', 'heroRace', 'heroBackgroundId', 'eligibleHeroBackgrounds')
   get heroLoreDescription() {
     if (this.chargenFocusTopic === 'background') {
-      return (this.heroBackgrounds.find(b => b.id === this.heroBackground) ?? this.heroBackgrounds[0]!).desc
+      const bg = this.eligibleHeroBackgrounds.find(b => b.id === this.heroBackgroundId) ?? this.eligibleHeroBackgrounds[0]!
+      const parts: string[] = [bg.desc]
+      const gold = startingGoldForBackground(bg.raw)
+      parts.push(`Starting Gold: ${gold}g${bg.raw.aptitudeDelta !== 0 ? ` · Aptitude: ${bg.raw.aptitudeDelta > 0 ? `+${bg.raw.aptitudeDelta} Magick` : `${bg.raw.aptitudeDelta} Tech`}` : ''}`)
+      return parts.join('\n\n')
     }
     return (this.heroRaces.find(r => r.id === this.heroRace) ?? this.heroRaces[0]!).desc
+  }
+  @computed('shopCartIds.[]', 'heroInitialStats')
+  get chargenSpentGold() {
+    const byId = new Map(STARTING_SHOP_CATALOG.map(i => [i.itemId, i]))
+    return this.shopCartIds.reduce((sum, id) => sum + (byId.get(id)?.priceGold ?? 0), 0)
+  }
+  @computed('heroInitialStats', 'chargenSpentGold')
+  get chargenRemainingGold() {
+    return Math.max(0, (this.heroInitialStats.gold ?? 400) - this.chargenSpentGold)
+  }
+  @computed('shopCartIds.[]')
+  get chargenSpentWeight() {
+    const byId = new Map(STARTING_SHOP_CATALOG.map(i => [i.itemId, i]))
+    return this.shopCartIds.reduce((sum, id) => sum + (byId.get(id)?.weightStone ?? 0), 0)
+  }
+  @computed('shopCartIds.[]', 'chargenRemainingGold', 'chargenSpentWeight', 'heroInitialStats')
+  get chargenShopRows() {
+    const maxWeight = Math.max(100, (this.heroInitialStats.st ?? 8) * 50)
+    return STARTING_SHOP_CATALOG.map(item => {
+      const count = this.shopCartIds.filter(id => id === item.itemId).length
+      const canAdd =
+        item.priceGold <= this.chargenRemainingGold &&
+        this.chargenSpentWeight + item.weightStone <= maxWeight &&
+        (item.stackable || count === 0)
+      return {
+        ...item,
+        count,
+        canAdd,
+        canRemove: count > 0,
+      }
+    })
+  }
+
+  private syncChargenEligibility(nextRace: string, nextGender: string) {
+    const idx = creationRaceIndex(nextRace) ?? 0
+    const sex: 0 | 1 = nextGender === 'Female' && creationGenderAllowed(idx, 0) ? 0 : 1
+    const curBg = CHARACTER_BACKGROUNDS.find(b => b.id === this.heroBackgroundId)
+    if (!curBg || !isBackgroundEligible(curBg, idx, sex)) {
+      this.set('heroBackgroundId', 'none')
+    }
+    const validPortraits = this.heroPortraits.filter(
+      p => (p.races as readonly string[]).includes(nextRace) && p.gender === nextGender,
+    )
+    if (validPortraits.length > 0 && !validPortraits.some(p => p.id === this.heroPortrait)) {
+      this.set('heroPortrait', validPortraits[0]!.id)
+    }
+    this.set('shopCartIds', [])
   }
 
   @action setMainMenuView(view: 'main' | 'single' | 'newgame' | 'chargen' | 'pregen' | 'multiplayer' | 'options' | 'credits') {
     this.set('mainMenuView', view)
   }
+  @action toggleChargenShop() {
+    this.set('chargenFocusTopic', this.chargenFocusTopic === 'shop' ? 'race' : 'shop')
+  }
+  @action addChargenShopItem(itemId: string) {
+    const item = STARTING_SHOP_CATALOG.find(i => i.itemId === itemId)
+    if (!item) return
+    const count = this.shopCartIds.filter(id => id === itemId).length
+    if (!item.stackable && count >= 1) return
+    const maxWeight = Math.max(100, (this.heroInitialStats.st ?? 8) * 50)
+    if (item.priceGold > this.chargenRemainingGold || this.chargenSpentWeight + item.weightStone > maxWeight) return
+    this.set('shopCartIds', [...this.shopCartIds, itemId])
+  }
+  @action removeChargenShopItem(itemId: string) {
+    const idx = this.shopCartIds.lastIndexOf(itemId)
+    if (idx < 0) return
+    const next = [...this.shopCartIds]
+    next.splice(idx, 1)
+    this.set('shopCartIds', next)
+  }
   @action selectHeroBackground(event: Event) {
-    this.set('heroBackground', (event.target as HTMLSelectElement).value)
+    const val = (event.target as HTMLSelectElement).value
+    const found = this.eligibleHeroBackgrounds.find(b => b.id === val || b.name === val)
+    this.set('heroBackgroundId', found?.id ?? 'none')
+    this.set('shopCartIds', [])
   }
   @action stepHeroPortrait(delta: number) {
-    const len = this.heroPortraits.length
-    const curIdx = Math.max(0, this.heroPortraits.findIndex(p => p.id === this.heroPortrait))
-    const next = this.heroPortraits[(curIdx + delta + len) % len]!
+    const pool = this.eligibleHeroPortraits
+    const len = pool.length
+    const curIdx = Math.max(0, pool.findIndex(p => p.id === this.heroPortrait))
+    const next = pool[(curIdx + delta + len) % len]!
     this.set('heroPortrait', next.id)
   }
   @action stepHeroRace(delta: number) {
     const len = this.heroRaces.length
     const curIdx = Math.max(0, this.heroRaces.findIndex(r => r.id === this.heroRace))
     const next = this.heroRaces[(curIdx + delta + len) % len]!
+    const raceIndex = creationRaceIndex(next.id)
+    const nextGender = (this.heroGender === 'Female' && (raceIndex === null || !creationGenderAllowed(raceIndex, 0)))
+      ? 'Male'
+      : this.heroGender
     this.set('heroRace', next.id)
     this.set('heroAge', next.age)
-    this.set('chargenFocusTopic', 'race')
-    const raceIndex = creationRaceIndex(next.id)
-    if (this.heroGender === 'Female' && (raceIndex === null || !creationGenderAllowed(raceIndex, 0))) this.set('heroGender', 'Male')
+    this.set('heroGender', nextGender)
+    if (this.chargenFocusTopic !== 'shop') this.set('chargenFocusTopic', 'race')
+    this.syncChargenEligibility(next.id, nextGender)
   }
   @action stepHeroBackground(delta: number) {
-    const len = this.heroBackgrounds.length
-    const curIdx = Math.max(0, this.heroBackgrounds.findIndex(b => b.id === this.heroBackground))
-    const next = this.heroBackgrounds[(curIdx + delta + len) % len]!
-    this.set('heroBackground', next.id)
-    this.set('chargenFocusTopic', 'background')
+    const pool = this.eligibleHeroBackgrounds
+    const len = pool.length
+    const curIdx = Math.max(0, pool.findIndex(b => b.id === this.heroBackgroundId))
+    const next = pool[(curIdx + delta + len) % len]!
+    this.set('heroBackgroundId', next.id)
+    this.set('shopCartIds', [])
+    if (this.chargenFocusTopic !== 'shop') this.set('chargenFocusTopic', 'background')
   }
   @action exitDesktopApp() {
     window.close()
@@ -276,10 +389,14 @@ class GameRender extends Component {
     this.set('heroName', (event.target as HTMLInputElement).value)
   }
   @action selectHeroRace(raceId: string, age: number) {
+    const raceIndex = creationRaceIndex(raceId)
+    const nextGender = (this.heroGender === 'Female' && (raceIndex === null || !creationGenderAllowed(raceIndex, 0)))
+      ? 'Male'
+      : this.heroGender
     this.set('heroRace', raceId)
     this.set('heroAge', age)
-    const raceIndex = creationRaceIndex(raceId)
-    if (this.heroGender === 'Female' && (raceIndex === null || !creationGenderAllowed(raceIndex, 0))) this.set('heroGender', 'Male')
+    this.set('heroGender', nextGender)
+    this.syncChargenEligibility(raceId, nextGender)
   }
   @action toggleHeroGender() {
     const next = this.heroGender === 'Male' ? 'Female' : 'Male'
@@ -287,6 +404,7 @@ class GameRender extends Component {
     // Original creation offers women only for Human, Elf, Half-Elf and Half-Orc.
     if (next === 'Female' && (race === null || !creationGenderAllowed(race, 0))) return
     this.set('heroGender', next)
+    this.syncChargenEligibility(this.heroRace, next)
   }
   @action selectHeroPortrait(portraitId: string) {
     this.set('heroPortrait', portraitId)
@@ -298,7 +416,9 @@ class GameRender extends Component {
       gender: this.heroGender,
       age: this.heroAge,
       portraitBase: this.heroPortrait,
-      backgroundId: HERO_BACKGROUND_IDS[this.heroBackground] ?? 'none',
+      backgroundId: this.heroBackgroundId || 'none',
+      applyBackgroundGold: true,
+      shopItemIds: [...this.shopCartIds],
     }
     await this.startGame()
   }
@@ -1266,8 +1386,20 @@ class GameRender extends Component {
       const reply = await this.sendBetaCommand('select-hero', {
         name: hero.name, race: hero.race, gender: hero.gender, age: hero.age,
         portraitId: hero.portraitBase, backgroundId: hero.backgroundId,
+        ...(hero.applyBackgroundGold ? { applyBackgroundGold: true } : {}),
       }) as { ok?: boolean; code?: string; message?: string } | undefined
-      if (reply && reply.ok === false) console.warn(`Hero selection rejected (${reply.code ?? 'unknown'}): ${reply.message ?? ''}`)
+      if (reply && reply.ok === false) {
+        console.warn(`Hero selection rejected (${reply.code ?? 'unknown'}): ${reply.message ?? ''}`)
+        return
+      }
+      if (Array.isArray(hero.shopItemIds) && hero.shopItemIds.length > 0) {
+        const shopReply = await this.sendBetaCommand('starting-shop', {
+          itemIds: [...hero.shopItemIds],
+        }) as { ok?: boolean; code?: string; message?: string } | undefined
+        if (shopReply && shopReply.ok === false) {
+          console.warn(`Starting shop rejected (${shopReply.code ?? 'unknown'}): ${shopReply.message ?? ''}`)
+        }
+      }
     } catch (error) {
       console.warn('Hero selection failed', error)
     }

@@ -50,6 +50,8 @@ export interface SelectedHeroIdentity {
   readonly age: number
   readonly portraitBase: string
   readonly backgroundId: string
+  readonly applyBackgroundGold?: boolean
+  readonly shopItemIds?: readonly string[]
 }
 
 export const DEFAULT_HERO_IDENTITY: SelectedHeroIdentity = Object.freeze({
@@ -919,6 +921,12 @@ export class AuthoritativeGuiBridge {
   private readonly activePaganBlessings = new Map<string, string>()
   private readonly learnedSpellIds = new Set<number>()
   private readonly learnedFoundSchematicIds = new Set<string>()
+  private readonly consumedShopQuantities = new Map<string, number>()
+  private readonly unlockedWorldLockIds = new Set<string>()
+  private readonly jammedWorldLockIds = new Set<string>()
+  private readonly spottedWorldTrapIds = new Set<string>()
+  private readonly disarmedWorldTrapIds = new Set<string>()
+  private readonly pickpocketedWorldNpcIds = new Set<string>()
   private epilogueCompleted = false
   private epilogueEndingId: string | null = null
   private readonly campaignSlotMemory = new Map<string, Record<string, unknown>>()
@@ -1178,23 +1186,87 @@ export class AuthoritativeGuiBridge {
     return clean || 'Item'
   }
 
+  private mapStartingShopSnapItem(it: { readonly id: string; readonly name: string; readonly quantity: number; readonly category: string }): ItemRow | null {
+    const consumed = this.consumedShopQuantities.get(it.id) ?? 0
+    const lower = it.name.toLowerCase()
+    if (lower.startsWith('arrows')) {
+      const total = it.quantity * 20 - consumed
+      if (total <= 0) return null
+      return { id: it.id, label: 'Arrow', quantity: total, type: 'Ammo', prototypeId: 7001 }
+    }
+    if (lower.startsWith('bullets')) {
+      const total = it.quantity * 20 - consumed
+      if (total <= 0) return null
+      return { id: it.id, label: 'Bullet', quantity: total, type: 'Ammo', prototypeId: 7002 }
+    }
+    const rem = it.quantity - consumed
+    if (rem <= 0) return null
+    if (lower.includes('revolver')) return { id: it.id, label: 'Revolver', quantity: rem, type: 'Weapon', prototypeId: 6041 }
+    if (lower.includes('short bow')) return { id: it.id, label: 'Short Bow', quantity: rem, type: 'Weapon', prototypeId: 6014 }
+    if (lower.includes('rapier')) return { id: it.id, label: 'Rapier', quantity: rem, type: 'Weapon', prototypeId: 6011 }
+    if (lower.includes('dagger')) return { id: it.id, label: 'Dagger', quantity: rem, type: 'Weapon', prototypeId: 6001 }
+    if (lower.includes('leather armor')) return { id: it.id, label: 'Leather Armor', quantity: rem, type: 'Armor', prototypeId: 8005 }
+    if (lower.includes('cloak') || lower.includes('jacket')) return { id: it.id, label: it.name, quantity: rem, type: 'Armor', prototypeId: 8001 }
+    if (lower.includes('lockpick')) return { id: it.id, label: 'Lockpicks', quantity: rem, type: 'Generic', prototypeId: 12004 }
+    if (lower.includes('schematic')) return { id: it.id, label: it.name, quantity: rem, type: 'Generic', prototypeId: 15180 }
+    return { id: it.id, label: it.name, quantity: rem, type: 'Food', prototypeId: 10040 }
+  }
+
+  private consumeInventoryAmmo(ammoKind: 'bullet' | 'arrow'): { consumed: boolean; remaining: number } {
+    const matchAmmo = (row: ItemRow) => {
+      const l = row.label.toLowerCase()
+      return ammoKind === 'bullet' ? /\bbullet/i.test(l) : /\barrow/i.test(l)
+    }
+    const lootIdx = this.lootedRetailItems.findIndex(matchAmmo)
+    if (lootIdx >= 0) {
+      const cur = this.lootedRetailItems[lootIdx]!
+      const q = cur.quantity ?? 1
+      if (q > 1) this.lootedRetailItems[lootIdx] = { ...cur, quantity: q - 1 }
+      else this.lootedRetailItems.splice(lootIdx, 1)
+    } else {
+      const shopItem = this.getUnifiedInventoryItems().find(r => r.id.startsWith('shop-start:') && matchAmmo(r))
+      if (!shopItem) return { consumed: false, remaining: 0 }
+      this.consumedShopQuantities.set(shopItem.id, (this.consumedShopQuantities.get(shopItem.id) ?? 0) + 1)
+    }
+    const remaining = this.getUnifiedInventoryItems()
+      .filter(matchAmmo)
+      .reduce((sum, r) => sum + (r.quantity ?? 1), 0)
+    return { consumed: true, remaining }
+  }
+
   getUnifiedInventoryItems(): ItemRow[] {
     const native = this.latestInventory?.items ?? []
-    const snapItems = this.controller.viewModel.snapshot?.actor.inventory ?? []
+    const snap = this.controller.viewModel.snapshot
+    const snapItems = snap?.actor.inventory ?? []
+    const shopDone = snap?.actor.startingShopCompleted === true
     const baseRows: ItemRow[] = native.length > 0
       ? native.map(it => ({
           ...it,
           label: this.enrichItemLabel(it.label, it.prototypeId, it.id),
         }))
       : snapItems
-          .filter(it => !it.id.startsWith('crafted-crafted:'))
-          .map(it => ({
-            id: it.id,
-            label: this.enrichItemLabel(it.name, undefined, it.id),
-            quantity: it.quantity,
-            type: it.category,
-          }))
+          .filter(it => !it.id.startsWith('crafted-crafted:') && !it.id.startsWith('shop-start:'))
+          .filter(it => !(shopDone && (it.id === 'starter-dagger-0' || it.id === 'starter-salve-0')))
+          .map(it => {
+            const rem = it.quantity - (this.consumedShopQuantities.get(it.id) ?? 0)
+            return {
+              id: it.id,
+              label: this.enrichItemLabel(it.name, undefined, it.id),
+              quantity: rem,
+              type: it.category,
+            }
+          })
+          .filter(it => (it.quantity ?? 1) > 0)
     const seen = new Set(baseRows.map(r => r.id))
+    for (const it of snapItems) {
+      if (it.id.startsWith('shop-start:') && !seen.has(it.id)) {
+        const mapped = this.mapStartingShopSnapItem(it)
+        if (mapped) {
+          seen.add(mapped.id)
+          baseRows.push(mapped)
+        }
+      }
+    }
     for (const extra of this.lootedRetailItems) {
       if (!seen.has(extra.id)) {
         seen.add(extra.id)
@@ -1734,7 +1806,542 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  async attackWorldEntity(query: string): Promise<{ ok: boolean; targetId?: string; name?: string; damage?: number; followerDamage?: number; remainingHp?: number; maxHp?: number; killed?: boolean; xpAwarded?: number; error?: string }> {
+  async setCombatMode(mode: CombatModeKind): Promise<{ ok: boolean; mode: CombatModeKind; inTurnBasedCombat: boolean; ap: number; maxAp: number }> {
+    await this.dispatchBeta('set-combat-mode', { mode })
+    if (mode === 'realtime' && this.controller.viewModel.snapshot?.combat.active) {
+      await this.dispatchBeta('end-encounter')
+    }
+    this.syncCursorSprite()
+    this.pushLog(`Combat mode set to ${mode === 'turn-based' ? 'Turn-Based' : mode === 'fast-turn-based' ? 'Fast Turn-Based' : 'Real-Time'}.`)
+    this.scheduleSync(0)
+    const vm = this.controller.viewModel
+    return { ok: true, mode: vm.combatMode, inTurnBasedCombat: vm.inTurnBasedCombat, ap: vm.remainingAp, maxAp: vm.maxAp }
+  }
+
+  setCalledShotZone(zone: CalledShotZoneKind): { ok: boolean; calledShot: CalledShotZoneKind } {
+    this.controller.setCalledShot(zone)
+    this.syncCursorSprite()
+    this.pushLog(`Called-shot target set to: ${zone === 'none' ? 'Body (Normal)' : zone.toUpperCase()}.`)
+    this.scheduleSync(0)
+    return { ok: true, calledShot: this.controller.viewModel.calledShot }
+  }
+
+  async endTurnBasedRound(): Promise<{ ok: boolean; round: number; ap: number; maxAp: number; enemyCounterDamage: number; error?: string }> {
+    const snap = this.controller.viewModel.snapshot
+    if (!snap?.combat.active) {
+      return { ok: false, round: 0, ap: 0, maxAp: 0, enemyCounterDamage: 0, error: 'No active turn-based combat encounter' }
+    }
+    await this.dispatchBeta('end-turn', { resolveAiTurns: true })
+    let enemyCounterDamage = 0
+    const nearbyHostile = this.findNearbyLivingHostile(3.2)
+    if (nearbyHostile) {
+      const hasVelorien = this.completedPaganAltars.has('velorien')
+      const armorMitigation = this.localEquippedSlots.has('torso') ? 2 : 0
+      enemyCounterDamage = Math.max(1, Math.round((5 - armorMitigation) * (hasVelorien ? 0.7 : 1)))
+      this.pushLog(`${nearbyHostile.name} counter-attacks during the enemy turn for ${enemyCounterDamage} dmg!`)
+    }
+    const vm = this.controller.viewModel
+    const round = vm.snapshot?.combat.round ?? 1
+    this.pushLog(`Turn ended — Round ${round} begins (${vm.remainingAp}/${vm.maxAp} AP).`)
+    this.scheduleSync(0)
+    return { ok: true, round, ap: vm.remainingAp, maxAp: vm.maxAp, enemyCounterDamage }
+  }
+
+  private findNearbyLivingHostile(maxDistTiles = 18): { readonly id: string; readonly name: string; readonly distance: number } | null {
+    const clientAny = this.client as unknown as {
+      player?: { base?: { location?: { x: number; y: number } } }
+      map?: unknown
+      world?: { entityManager?: { entities?: Map<string, unknown> } }
+    }
+    const entities = clientAny.world?.entityManager?.entities
+    const pLoc = clientAny.player?.base?.location
+    if (!entities || !pLoc) return null
+    const px = Math.round(pLoc.x)
+    const py = Math.round(pLoc.y)
+    let best: { readonly id: string; readonly name: string; readonly distance: number } | null = null
+    for (const ent of entities.values()) {
+      if (!ent || ent === clientAny.player) continue
+      const rec = ent as Record<string, unknown>
+      if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+      const base = rec.base as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+      if (!base || base.type !== 'Npc') continue
+      if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+      const critter = rec.critter as { deathTime?: number; flags?: { has?: (f: string) => boolean } | string[] } | undefined
+      const anim = (rec.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
+      if (anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0) continue
+      if ([...this.recruitedFollowerEntities.values()].includes(rec)) continue
+      const disp = this.resolveEntityDisplayName(rec)
+      const isAnimal = Array.isArray(critter?.flags) ? critter!.flags.includes('Animal') : Boolean(critter?.flags?.has?.('Animal'))
+      const isHostileMonster = isAnimal || /wolf|kite|rat|zombie|skeleton|ghoul|spider|bear|boar|molochean|assassin|stalker|warven|beast|demon|elemental/i.test(disp)
+      if (!isHostileMonster) continue
+      const d = Math.hypot((base.location?.x ?? 0) - px, (base.location?.y ?? 0) - py)
+      if (d <= maxDistTiles && (!best || d < best.distance)) {
+        best = { id: String(rec.sourcePath ?? rec.id ?? disp), name: disp, distance: Number(d.toFixed(1)) }
+      }
+    }
+    return best
+  }
+
+  private syncPlayerStealthVisual(prowling: boolean): void {
+    const clientAny = this.client as unknown as {
+      player?: { visual?: { classes?: { current?: { sprite?: { iso?: { alpha?: number; tint?: number } } } } } }
+    }
+    const iso = clientAny.player?.visual?.classes?.current?.sprite?.iso
+    if (iso) {
+      iso.alpha = prowling ? 0.52 : 1.0
+    }
+  }
+
+  async toggleProwl(desired?: boolean): Promise<{ ok: boolean; prowling: boolean; fateUsed: boolean }> {
+    const hostile = this.findNearbyLivingHostile(10)
+    const res = (await this.dispatchBeta('toggle-prowl', {
+      ...(typeof desired === 'boolean' ? { enabled: desired } : {}),
+      observerPerception: hostile ? 10 : 6,
+      roll: hostile ? 25 : 10,
+    })) as { prowling?: boolean; fateUsed?: boolean } | null
+    const prowling = Boolean(res?.prowling ?? this.controller.viewModel.snapshot?.actor.prowling)
+    const fateUsed = Boolean(res?.fateUsed)
+    this.syncPlayerStealthVisual(prowling)
+    this.pushLog(
+      prowling
+        ? `Entered stealth (Prowling — hidden in shadow${fateUsed ? ', Fate Point: Force Prowl!' : ''}).`
+        : 'Exited stealth.',
+    )
+    this.scheduleSync(0)
+    return { ok: true, prowling, fateUsed }
+  }
+
+  async pickLockWorldTarget(targetQuery?: string): Promise<{ ok: boolean; targetId?: string; name?: string; unlocked?: boolean; jammed?: boolean; fateUsed?: boolean; error?: string }> {
+    const clientAny = this.client as unknown as {
+      player?: { base?: { location?: { x: number; y: number } } }
+      map?: unknown
+      world?: { entityManager?: { entities?: Map<string, unknown> } }
+      movePlayerTo?: (dest: [number, number]) => Promise<unknown>
+    }
+    const entities = clientAny.world?.entityManager?.entities
+    const pLoc = clientAny.player?.base?.location
+      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
+      : [0, 0] as const
+    const q = (targetQuery ?? this.controller.viewModel.selectedTarget?.id ?? '').trim().toLowerCase()
+    let targetEnt: Record<string, unknown> | null = null
+    let bestDist = Infinity
+    if (entities && typeof entities.values === 'function') {
+      for (const ent of entities.values()) {
+        const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        if (!base || (base.type !== 'Portal' && base.type !== 'Container')) continue
+        if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        const disp = this.resolveEntityDisplayName(rec)
+        if (/non opening window|stained glass/i.test(disp)) continue
+        const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
+        const matches = q ? (sp.toLowerCase() === q || sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q)) : (d <= 14 && rec.portalOpen !== true && !this.unlockedWorldLockIds.has(sp))
+        if (matches && d < bestDist) {
+          bestDist = d
+          targetEnt = rec
+        }
+      }
+    }
+    if (!targetEnt) return { ok: false, error: q ? `No lockable door or container matched "${targetQuery}"` : 'No locked door or container nearby' }
+    const sourceId = String(targetEnt.sourcePath ?? targetEnt.id ?? '')
+    const disp = this.resolveEntityDisplayName(targetEnt)
+    if (this.jammedWorldLockIds.has(sourceId)) {
+      const msg = `${disp} lock is jammed — use Unlocking Cantrip or smash it open!`
+      this.pushLog(msg)
+      this.scheduleSync(0)
+      return { ok: false, targetId: sourceId, name: disp, unlocked: false, jammed: true, error: msg }
+    }
+    const base = targetEnt.base as { type?: string; location?: { x?: number; y?: number }; flags?: { add?: (f: string) => void } }
+    const tx = Math.round(base.location?.x ?? pLoc[0])
+    const ty = Math.round(base.location?.y ?? pLoc[1])
+    if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
+      for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
+        try {
+          await Promise.race([clientAny.movePlayerTo([tx + dx, ty + dy]), new Promise(r => setTimeout(r, 5000))])
+          break
+        } catch {}
+      }
+    }
+    const inv = this.getUnifiedInventoryItems()
+    const hasAutoKey = inv.some(i => /auto skeleton key/i.test(i.label))
+    const hasLockpicks = hasAutoKey || inv.some(i => /lockpick|skeleton key/i.test(i.label) || i.prototypeId === 12004)
+    const queuedFate = this.controller.viewModel.snapshot?.actor.queuedFateAction
+    if (!hasLockpicks && queuedFate !== 'lockpick' && queuedFate !== 'critical-success') {
+      const msg = `You need Lockpicks (or Auto Skeleton Key) to pick ${disp}!`
+      this.pushLog(msg)
+      this.scheduleSync(0)
+      return { ok: false, targetId: sourceId, name: disp, unlocked: false, error: msg }
+    }
+    const containerMeta = targetEnt.container as { lockDifficulty?: number } | undefined
+    const portalMeta = targetEnt.portal as { lockDifficulty?: number } | undefined
+    const rawDiff = containerMeta?.lockDifficulty ?? portalMeta?.lockDifficulty ?? 20
+    const difficulty = Math.max(10, hasAutoKey ? Math.max(5, rawDiff - 15) : rawDiff)
+    const res = (await this.dispatchBeta('lockpick', {
+      targetId: sourceId,
+      hasLockpicks: true,
+      difficulty,
+    })) as { outcome?: { unlocked?: boolean; jammed?: boolean }; fateUsed?: boolean } | null
+    const unlocked = Boolean(res?.outcome?.unlocked)
+    const jammed = Boolean(res?.outcome?.jammed)
+    const fateUsed = Boolean(res?.fateUsed)
+    if (unlocked) {
+      this.unlockedWorldLockIds.add(sourceId)
+      this.jammedWorldLockIds.delete(sourceId)
+      if (base.type === 'Portal') {
+        targetEnt.portalOpen = true
+        base.flags?.add?.('NoBlock')
+        await this.dispatchBeta('toggle-portal', { targetId: sourceId, open: true }).catch(() => {})
+      }
+      this.retailXpEarned += 30
+      this.pushLog(`Picked lock on ${disp}${fateUsed ? ' (Fate Point: Force Pick Lock!)' : ''}! (+30 XP)`)
+    } else if (jammed) {
+      this.jammedWorldLockIds.add(sourceId)
+      this.pushLog(`Critical failure — jammed the lock on ${disp}!`)
+    } else {
+      this.pushLog(`Failed to pick the lock on ${disp}.`)
+    }
+    this.scheduleSync(0)
+    return { ok: unlocked, targetId: sourceId, name: disp, unlocked, jammed, fateUsed, ...(!unlocked ? { error: jammed ? 'Lock jammed' : 'Lockpick attempt failed' } : {}) }
+  }
+
+  async pickPocketWorldNpc(targetQuery?: string): Promise<{ ok: boolean; targetId?: string; npcName?: string; stolenItem?: string; stolenGold?: number; caught?: boolean; fateUsed?: boolean; error?: string }> {
+    const clientAny = this.client as unknown as {
+      player?: { base?: { location?: { x: number; y: number } } }
+      map?: unknown
+      world?: { entityManager?: { entities?: Map<string, unknown> } }
+      movePlayerTo?: (dest: [number, number]) => Promise<unknown>
+    }
+    const entities = clientAny.world?.entityManager?.entities
+    const pLoc = clientAny.player?.base?.location
+      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
+      : [0, 0] as const
+    const q = (targetQuery ?? this.controller.viewModel.selectedTarget?.id ?? '').trim().toLowerCase()
+    if (!q) return { ok: false, error: 'Expected NPC target name or sourcePath to Pick Pocket' }
+    let npcEnt: Record<string, unknown> | null = null
+    let bestDist = Infinity
+    if (entities && typeof entities.values === 'function') {
+      for (const ent of entities.values()) {
+        if (!ent || ent === clientAny.player) continue
+        const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        if (!base || base.type !== 'Npc') continue
+        if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+        const critter = rec.critter as { deathTime?: number } | undefined
+        if ((base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0) continue
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        const disp = this.resolveEntityDisplayName(rec)
+        if (sp.toLowerCase() === q || sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q)) {
+          const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
+          if (d < bestDist) {
+            bestDist = d
+            npcEnt = rec
+          }
+        }
+      }
+    }
+    if (!npcEnt) return { ok: false, error: `No living NPC matched "${targetQuery}"` }
+    const sourceId = String(npcEnt.sourcePath ?? npcEnt.id ?? '')
+    const npcName = this.resolveEntityDisplayName(npcEnt)
+    const base = npcEnt.base as { location?: { x?: number; y?: number } }
+    const tx = Math.round(base.location?.x ?? pLoc[0])
+    const ty = Math.round(base.location?.y ?? pLoc[1])
+    if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
+      for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
+        try {
+          await Promise.race([clientAny.movePlayerTo([tx + dx, ty + dy]), new Promise(r => setTimeout(r, 5000))])
+          break
+        } catch {}
+      }
+    }
+    const res = (await this.dispatchBeta('pickpocket', {
+      targetId: sourceId,
+      action: 'steal',
+      targetPerception: 8,
+    })) as { outcome?: { succeeded?: boolean; caught?: boolean }; fateUsed?: boolean } | null
+    const succeeded = Boolean(res?.outcome?.succeeded)
+    const caught = Boolean(res?.outcome?.caught)
+    const fateUsed = Boolean(res?.fateUsed)
+    if (succeeded) {
+      let pool = this.retailLootInventories.get(sourceId)
+      if (!pool) {
+        pool = this.buildRetailEntityLoot(npcEnt, sourceId)
+        this.retailLootInventories.set(sourceId, pool)
+      }
+      const nonGold = pool.find(it => it.type !== 'Gold')
+      let stolenItem: string | undefined
+      let stolenGold = 0
+      if (nonGold) {
+        const idx = pool.findIndex(it => it.id === nonGold.id)
+        if (idx >= 0) pool.splice(idx, 1)
+        this.lootedRetailItems.push({ ...nonGold, id: `stolen:${nonGold.id}` })
+        stolenItem = nonGold.label
+      } else if (!this.pickpocketedWorldNpcIds.has(sourceId)) {
+        stolenGold = 45
+        await this.dispatchBeta('adjust-gold', { delta: stolenGold })
+      } else {
+        this.pushLog(`${npcName}'s pockets are already empty.`)
+        this.scheduleSync(0)
+        return { ok: true, targetId: sourceId, npcName, stolenGold: 0, fateUsed }
+      }
+      this.pickpocketedWorldNpcIds.add(sourceId)
+      this.pushLog(
+        `Pickpocketed ${stolenItem ? stolenItem : `${stolenGold} gold coins`} from ${npcName}${fateUsed ? ' (Fate Point: Force Pick Pocket!)' : ''}!`,
+      )
+      this.scheduleSync(0)
+      return { ok: true, targetId: sourceId, npcName, ...(stolenItem ? { stolenItem } : {}), stolenGold, caught: false, fateUsed }
+    }
+    if (caught) {
+      if (this.activeRetailDialogue && this.activeRetailDialogue.npcName === npcName) {
+        this.activeRetailDialogue.reaction = Math.max(1, this.activeRetailDialogue.reaction - 30)
+      }
+      this.pushLog(`Caught attempting to pickpocket ${npcName}! (-30 Reaction)`)
+    } else {
+      this.pushLog(`Pickpocket attempt on ${npcName} came up empty.`)
+    }
+    this.scheduleSync(0)
+    return { ok: false, targetId: sourceId, npcName, caught, fateUsed, error: caught ? `Caught pickpocketing ${npcName}` : 'Pickpocket failed' }
+  }
+
+  async spotAndDisarmWorldTraps(
+    action: 'spot' | 'disarm' = 'spot',
+    targetQuery?: string,
+  ): Promise<{ ok: boolean; action: 'spot' | 'disarm'; spotted: readonly string[]; disarmedTarget?: string; triggered?: boolean; fateUsed?: boolean; error?: string }> {
+    const clientAny = this.client as unknown as {
+      player?: { base?: { location?: { x: number; y: number } } }
+      map?: unknown
+      world?: { entityManager?: { entities?: Map<string, unknown> } }
+      movePlayerTo?: (dest: [number, number]) => Promise<unknown>
+    }
+    const entities = clientAny.world?.entityManager?.entities
+    const pLoc = clientAny.player?.base?.location
+      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
+      : [0, 0] as const
+    const q = (targetQuery ?? '').trim().toLowerCase()
+    const candidates: { readonly id: string; readonly name: string; readonly rec: Record<string, unknown>; readonly dist: number }[] = []
+    if (entities && typeof entities.values === 'function') {
+      for (const ent of entities.values()) {
+        const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        if (!base || (base.type !== 'Container' && base.type !== 'Portal' && base.type !== 'Trap' && base.type !== 'Scenery')) continue
+        if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        if (this.disarmedWorldTrapIds.has(sp)) continue
+        const disp = this.resolveEntityDisplayName(rec)
+        if (/non opening window|stained glass/i.test(disp)) continue
+        const isTrapCandidate =
+          base.type === 'Trap' ||
+          /trap|safe|chest|vault|door/i.test(disp) ||
+          Boolean((rec.scripts as unknown[] | undefined)?.length)
+        if (!isTrapCandidate && !q) continue
+        const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
+        if (q ? (sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q)) : d <= 14) {
+          candidates.push({ id: sp, name: disp, rec, dist: d })
+        }
+      }
+    }
+    candidates.sort((a, b) => a.dist - b.dist)
+    if (action === 'spot') {
+      const target = candidates[0]
+      if (!target) {
+        this.pushLog('Scanned surroundings for traps — none detected nearby.')
+        this.scheduleSync(0)
+        return { ok: true, action: 'spot', spotted: [] }
+      }
+      await this.dispatchBeta('spot-traps', { trapId: target.id, difficulty: 12, roll: 5 })
+      this.spottedWorldTrapIds.add(target.id)
+      this.pushLog(`Spotted mechanical trap wired to ${target.name}!`)
+      this.scheduleSync(0)
+      return { ok: true, action: 'spot', spotted: [target.name] }
+    }
+    const target = candidates[0]
+    if (!target) return { ok: false, action: 'disarm', spotted: [], error: 'No trapped object nearby to disarm' }
+    const base = target.rec.base as { location?: { x?: number; y?: number } }
+    const tx = Math.round(base.location?.x ?? pLoc[0])
+    const ty = Math.round(base.location?.y ?? pLoc[1])
+    if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
+      for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
+        try {
+          await Promise.race([clientAny.movePlayerTo([tx + dx, ty + dy]), new Promise(r => setTimeout(r, 5000))])
+          break
+        } catch {}
+      }
+    }
+    if (!this.spottedWorldTrapIds.has(target.id)) {
+      await this.dispatchBeta('spot-traps', { trapId: target.id, difficulty: 12, roll: 1 })
+      this.spottedWorldTrapIds.add(target.id)
+    }
+    const res = (await this.dispatchBeta('disarm-trap', {
+      trapId: target.id,
+      difficulty: 15,
+      damage: 8,
+    })) as { outcome?: { disarmed?: boolean; triggered?: boolean; damageDealt?: number }; fateUsed?: boolean } | null
+    const disarmed = Boolean(res?.outcome?.disarmed)
+    const triggered = Boolean(res?.outcome?.triggered)
+    const fateUsed = Boolean(res?.fateUsed)
+    if (disarmed) {
+      this.disarmedWorldTrapIds.add(target.id)
+      this.retailXpEarned += 35
+      this.pushLog(`Disarmed trap on ${target.name}${fateUsed ? ' (Fate Point: Force Disarm Trap!)' : ''}! (+35 XP)`)
+      this.scheduleSync(0)
+      return { ok: true, action: 'disarm', spotted: [target.name], disarmedTarget: target.name, triggered: false, fateUsed }
+    }
+    if (triggered) {
+      this.disarmedWorldTrapIds.add(target.id)
+      this.pushLog(`Trap on ${target.name} detonated for ${res?.outcome?.damageDealt ?? 8} dmg!`)
+    } else {
+      this.pushLog(`Failed to disarm trap on ${target.name}.`)
+    }
+    this.scheduleSync(0)
+    return { ok: false, action: 'disarm', spotted: [target.name], triggered, fateUsed, error: triggered ? 'Trap triggered' : 'Disarm failed' }
+  }
+
+  async awardFatePoint(deedId: string): Promise<{ ok: boolean; deedId: string; awarded: boolean; fatePoints: number }> {
+    const res = (await this.dispatchBeta('award-fate', { deedId })) as { awarded?: boolean; fatePoints?: number } | null
+    const awarded = Boolean(res?.awarded)
+    const fatePoints = res?.fatePoints ?? this.controller.viewModel.snapshot?.actor.fatePoints ?? 0
+    if (awarded) {
+      this.pushLog(`Earned a Fate Point (${deedId})! Total Fate Points: ${fatePoints}.`)
+    }
+    this.scheduleSync(0)
+    return { ok: true, deedId, awarded, fatePoints }
+  }
+
+  async queueFatePower(action: string, grantDeedId?: string): Promise<{ ok: boolean; action: string; fatePoints: number; queuedFateAction: string | null; immediateEffect?: string; error?: string }> {
+    if (action === 'cancel') {
+      await this.dispatchBeta('fate-cancel')
+      const pts = this.controller.viewModel.snapshot?.actor.fatePoints ?? 0
+      this.pushLog(`Cancelled queued Fate Power (Fate Points: ${pts}).`)
+      this.scheduleSync(0)
+      return { ok: true, action: 'cancel', fatePoints: pts, queuedFateAction: null }
+    }
+    if (action === 'identify') {
+      const res = await this.dispatchBeta('fate-queue', {
+        action: 'identify',
+        ...(grantDeedId ? { grantDeedId } : {}),
+      })
+      if (!res) return { ok: false, action, fatePoints: this.controller.viewModel.snapshot?.actor.fatePoints ?? 0, queuedFateAction: null, error: 'No Fate Points available' }
+      let identifiedCount = 0
+      for (let idx = 0; idx < this.lootedRetailItems.length; idx++) {
+        const it = this.lootedRetailItems[idx]!
+        if (/^unidentified\b/i.test(it.label)) {
+          const clean = it.label.replace(/^Unidentified\s+/i, 'Enchanted ')
+          this.lootedRetailItems[idx] = { ...it, label: clean }
+          identifiedCount++
+        }
+      }
+      await this.dispatchBeta('fate-cancel')
+      await this.dispatchBeta('fate-queue', { action: 'heal-full', deferConsume: false })
+      this.pushLog(`Fate Point spent — divined ${identifiedCount || 1} enchanted item(s) in inventory!`)
+      this.scheduleSync(0)
+      return { ok: true, action, fatePoints: this.controller.viewModel.snapshot?.actor.fatePoints ?? 0, queuedFateAction: null, immediateEffect: `identified-${identifiedCount || 1}` }
+    }
+    if (action === 'good-reaction') {
+      const res = await this.dispatchBeta('fate-queue', {
+        action: 'good-reaction',
+        ...(grantDeedId ? { grantDeedId } : {}),
+      })
+      if (!res) return { ok: false, action, fatePoints: this.controller.viewModel.snapshot?.actor.fatePoints ?? 0, queuedFateAction: null, error: 'No Fate Points available' }
+      if (this.activeRetailDialogue) {
+        this.activeRetailDialogue.reaction = Math.min(100, Math.max(85, this.activeRetailDialogue.reaction + 35))
+      }
+      this.pushLog('Fate Point queued — Force Good Reaction (+35 NPC Reaction)!')
+      this.scheduleSync(0)
+      return { ok: true, action, fatePoints: this.controller.viewModel.snapshot?.actor.fatePoints ?? 0, queuedFateAction: this.controller.viewModel.snapshot?.actor.queuedFateAction ?? action }
+    }
+    const res = (await this.dispatchBeta('fate-queue', {
+      action,
+      ...(grantDeedId ? { grantDeedId } : {}),
+    })) as { healedImmediate?: boolean; fatePoints?: number } | null
+    const snap = this.controller.viewModel.snapshot
+    const pts = res?.fatePoints ?? snap?.actor.fatePoints ?? 0
+    if (!res) {
+      return { ok: false, action, fatePoints: pts, queuedFateAction: snap?.actor.queuedFateAction ?? null, error: 'No Fate Points available' }
+    }
+    if (res.healedImmediate) {
+      this.pushLog('Fate Point spent — Miraculous Heal restores full Health and Fatigue!')
+      this.scheduleSync(0)
+      return { ok: true, action, fatePoints: pts, queuedFateAction: null, immediateEffect: 'healed-full' }
+    }
+    this.pushLog(`Fate Point queued: ${action} (Remaining Fate Points: ${pts}).`)
+    this.scheduleSync(0)
+    return { ok: true, action, fatePoints: pts, queuedFateAction: snap?.actor.queuedFateAction ?? action }
+  }
+
+  async restParty(kind: '1-hour' | '2-hours' | '4-hours' | '8-hours' | 'until-morning' | 'until-evening' | 'until-healed' = 'until-healed'): Promise<{ ok: boolean; kind: string; hoursAdvanced: number; calendar: { day: number; hour: number; minute: number }; hp: readonly [number, number]; fatigue: readonly [number, number]; blockedBy?: string; error?: string }> {
+    const nearbyHostile = this.findNearbyLivingHostile(18)
+    const vm = this.controller.viewModel
+    const curCal = vm.snapshot?.worldClock ?? { day: 1, hour: 10, minute: 0 }
+    if (nearbyHostile) {
+      const msg = `Cannot rest while hostile creatures (${nearbyHostile.name}, ${nearbyHostile.distance} tiles away) are nearby!`
+      this.pushLog(msg)
+      this.scheduleSync(0)
+      return {
+        ok: false,
+        kind,
+        hoursAdvanced: 0,
+        calendar: { day: curCal.day, hour: curCal.hour, minute: curCal.minute },
+        hp: [vm.healthVial.current, vm.healthVial.max],
+        fatigue: [vm.fatigueVial.current, vm.fatigueVial.max],
+        blockedBy: nearbyHostile.name,
+        error: msg,
+      }
+    }
+    let totalHours = 0
+    if (kind === '2-hours' || kind === '4-hours' || kind === '8-hours') {
+      const n = Number.parseInt(kind, 10)
+      for (let i = 0; i < n; i++) {
+        const r = (await this.dispatchBeta('rest', { kind: '1-hour', hostileWithinRange: false })) as { hoursAdvanced?: number } | null
+        totalHours += r?.hoursAdvanced ?? 1
+      }
+    } else {
+      const r = (await this.dispatchBeta('rest', { kind, hostileWithinRange: false })) as { hoursAdvanced?: number } | null
+      totalHours = r?.hoursAdvanced ?? 1
+    }
+    const nextVm = this.controller.viewModel
+    const cal = nextVm.snapshot?.worldClock ?? curCal
+    const hh = String(cal.hour).padStart(2, '0')
+    const mm = String(cal.minute).padStart(2, '0')
+    this.pushLog(`Rested (${kind}, +${totalHours}h) — Day ${cal.day}, ${hh}:${mm}. Health & Fatigue restored.`)
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      kind,
+      hoursAdvanced: totalHours,
+      calendar: { day: cal.day, hour: cal.hour, minute: cal.minute },
+      hp: [nextVm.healthVial.current, nextVm.healthVial.max],
+      fatigue: [nextVm.fatigueVial.current, nextVm.fatigueVial.max],
+    }
+  }
+
+  async attackWorldEntity(
+    query: string,
+    options?: { readonly calledShot?: CalledShotZoneKind },
+  ): Promise<{
+    ok: boolean
+    targetId?: string
+    name?: string
+    weapon?: string
+    ranged?: boolean
+    shotsFired?: number
+    ammoRemaining?: number
+    calledShot?: CalledShotZoneKind
+    criticalEffect?: string
+    backstab?: boolean
+    fateUsed?: boolean
+    combatMode?: CombatModeKind
+    apRemaining?: number
+    damage?: number
+    followerDamage?: number
+    remainingHp?: number
+    maxHp?: number
+    killed?: boolean
+    xpAwarded?: number
+    code?: string
+    error?: string
+  }> {
     const q = query.trim()
     if (!q) return { ok: false, error: 'Expected attack target query or sourcePath' }
     const qLower = q.toLowerCase()
@@ -1783,8 +2390,56 @@ export class AuthoritativeGuiBridge {
     const base = found.base as { location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { add?: (f: string) => void } }
     const tx = Math.round(base.location?.x ?? 0)
     const ty = Math.round(base.location?.y ?? 0)
+    const equippedWeapon = this.localEquippedSlots.get('weapon') ?? (this.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
+    const weaponName = equippedWeapon?.label ?? 'Fists'
+    const wLower = weaponName.toLowerCase()
+    const rangedKind: 'firearm' | 'bow' | 'thrown' | null =
+      /revolver|pistol|rifle|flintlock|gun|cannon|warbringer/i.test(wLower)
+        ? 'firearm'
+        : /\bbow\b/i.test(wLower)
+          ? 'bow'
+          : /boomerang|chakram|grenade|molotov|dynamite|throwing/i.test(wLower)
+            ? 'thrown'
+            : null
 
-    if (clientAny.movePlayerTo && Math.hypot(tx - pStart[0], ty - pStart[1]) > 1.8) {
+    if (options?.calledShot) {
+      this.controller.setCalledShot(options.calledShot)
+      this.syncCursorSprite()
+    }
+    const calledZone: CalledShotZoneKind = options?.calledShot ?? this.controller.viewModel.calledShot
+    const curMode = this.controller.viewModel.combatMode
+    if (curMode !== 'realtime' && !this.controller.viewModel.snapshot?.combat.active) {
+      await this.dispatchBeta('start-encounter', { mode: curMode, enemyIds: [sourceId] })
+    }
+    if (this.controller.viewModel.snapshot?.combat.active) {
+      const curAp = this.controller.viewModel.remainingAp
+      if (curAp < 4) {
+        const msg = `Insufficient Action Points (${curAp}/4 AP) — end your turn to restore AP!`
+        this.pushLog(msg)
+        this.scheduleSync(0)
+        return {
+          ok: false,
+          code: 'INSUFFICIENT_AP',
+          targetId: sourceId,
+          name: displayName,
+          combatMode: curMode,
+          apRemaining: curAp,
+          error: msg,
+        }
+      }
+    }
+
+    const distToTarget = Math.hypot(tx - pStart[0], ty - pStart[1])
+    if (rangedKind) {
+      if (clientAny.movePlayerTo && distToTarget > 14) {
+        const ratio = (distToTarget - 10) / distToTarget
+        const stepX = Math.round(pStart[0] + (tx - pStart[0]) * ratio)
+        const stepY = Math.round(pStart[1] + (ty - pStart[1]) * ratio)
+        try {
+          await Promise.race([clientAny.movePlayerTo([stepX, stepY]), new Promise(r => setTimeout(r, 6000))])
+        } catch {}
+      }
+    } else if (clientAny.movePlayerTo && distToTarget > 1.8) {
       const offsets: readonly (readonly [number, number])[] = [[0, -1], [-1, 0], [0, 1], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]
       for (const [dx, dy] of offsets) {
         try {
@@ -1812,12 +2467,72 @@ export class AuthoritativeGuiBridge {
       this.retailCombatStats.set(sourceId, stats)
     }
 
-    const equippedWeapon = this.localEquippedSlots.get('weapon') ?? (this.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
-    const weaponName = equippedWeapon?.label ?? 'Fists'
     const wieldingFalchion = Boolean(
       equippedWeapon && (equippedWeapon.id.includes('6B6F22E4') || /kryggird|falchion/i.test(equippedWeapon.label)),
     )
-    const heroDamage = wieldingFalchion ? 28 : equippedWeapon ? 8 : 3
+    let heroDamage = wieldingFalchion ? 28 : /rapier/i.test(wLower) ? 11 : /sword|katana|axe|mace|hammer/i.test(wLower) ? 12 : equippedWeapon ? 8 : 4
+    let shotsFired = 1
+    let ammoRemaining: number | undefined
+    let criticalEffect = 'normal'
+    let backstabTriggered = false
+    let fateUsed = false
+
+    if (rangedKind) {
+      const neededAmmoKind = rangedKind === 'firearm' ? 'bullet' : rangedKind === 'bow' ? 'arrow' : null
+      if (neededAmmoKind) {
+        const ammoLabel = neededAmmoKind === 'bullet' ? 'Bullet' : 'Arrow'
+        const avail = this.getUnifiedInventoryItems()
+          .filter(r => (neededAmmoKind === 'bullet' ? /\bbullet/i.test(r.label) : /\barrow/i.test(r.label)))
+          .reduce((s, r) => s + (r.quantity ?? 1), 0)
+        if (avail <= 0) {
+          const msg = `Out of ${ammoLabel}s for ${weaponName}!`
+          this.pushLog(msg)
+          this.scheduleSync(0)
+          return { ok: false, code: 'OUT_OF_AMMO', targetId: sourceId, name: displayName, weapon: weaponName, ranged: true, ammoRemaining: 0, error: msg }
+        }
+        const pNow = clientAny.player?.base?.location
+          ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
+          : pStart
+        const liveDist = Math.max(1, Math.round(Math.hypot(tx - pNow[0], ty - pNow[1])))
+        const rangedRes = (await this.dispatchBeta('ranged-attack', {
+          weaponKind: rangedKind,
+          weaponId: equippedWeapon?.id ?? `ranged-${rangedKind}`,
+          distanceTiles: Math.min(14, liveDist),
+          ammoAvailable: avail,
+          allowOverreach: false,
+        })) as { shotsFired?: number; damage?: number; fateUsed?: boolean } | null
+        const spent = this.consumeInventoryAmmo(neededAmmoKind)
+        ammoRemaining = spent.remaining
+        shotsFired = rangedRes?.shotsFired ?? 1
+        fateUsed = Boolean(rangedRes?.fateUsed)
+        const zoneMult = calledZone === 'head' ? 1.5 : calledZone === 'arms' || calledZone === 'legs' ? 1.25 : 1
+        heroDamage = Math.max(4, Math.round((rangedRes?.damage ?? 11) * zoneMult))
+        if (calledZone === 'head') criticalEffect = 'head-shot-stun'
+        else if (calledZone === 'arms') criticalEffect = 'arm-shot-disarm'
+        else if (calledZone === 'legs') criticalEffect = 'leg-shot-cripple'
+      } else {
+        heroDamage = 12
+      }
+      if (this.controller.viewModel.snapshot?.actor.prowling) {
+        await this.dispatchBeta('toggle-prowl', { enabled: false })
+        this.syncPlayerStealthVisual(false)
+      }
+    } else {
+      const csRes = (await this.dispatchBeta('called-shot', {
+        targetId: sourceId,
+        zone: calledZone,
+        baseDamage: heroDamage,
+        roll: calledZone !== 'none' ? 88 : 50,
+        allowOverreach: false,
+      })) as { damage?: number; effect?: string; backstab?: boolean; fateUsed?: boolean } | null
+      if (csRes && typeof csRes.damage === 'number') {
+        heroDamage = csRes.damage
+        criticalEffect = csRes.effect ?? 'normal'
+        backstabTriggered = Boolean(csRes.backstab)
+        fateUsed = Boolean(csRes.fateUsed)
+      }
+      this.syncPlayerStealthVisual(false)
+    }
     const activePartyOrder = (kw: string) =>
       [...this.recruitedNpcNames].some(n => n.toLowerCase().includes(kw) && this.recruitedFollowerOrders.get(n) !== 'wait')
     const hasVirgil = this.recruitedNpcNames.has('Virgil') && this.recruitedFollowerOrders.get('Virgil') !== 'wait'
@@ -1863,7 +2578,19 @@ export class AuthoritativeGuiBridge {
     const totalDmg = heroDamage + followerDamage
     stats.hp = Math.max(0, stats.hp - totalDmg)
 
-    this.pushLog(`Hit ${displayName} with ${weaponName} for ${heroDamage} dmg!`)
+    const attackDescParts: string[] = []
+    if (rangedKind) {
+      attackDescParts.push(`Fired ${weaponName}${shotsFired > 1 ? ` (${shotsFired}x Expert Volley)` : ''}`)
+    } else if (backstabTriggered) {
+      attackDescParts.push(`Backstabbed with ${weaponName}`)
+    } else {
+      attackDescParts.push(`Hit with ${weaponName}`)
+    }
+    if (calledZone !== 'none') attackDescParts.push(`[${calledZone.toUpperCase()} Called Shot]`)
+    if (fateUsed) attackDescParts.push('[FATE CRITICAL!]')
+    this.pushLog(
+      `${attackDescParts.join(' ')} → ${displayName} takes ${heroDamage} dmg!${typeof ammoRemaining === 'number' ? ` (${ammoRemaining} ammo left)` : ''}`,
+    )
     if (virgilDmg > 0) {
       this.pushLog(`Virgil strikes ${displayName} for ${virgilDmg} dmg!`)
     }
@@ -1921,6 +2648,9 @@ export class AuthoritativeGuiBridge {
         }
       }
       this.pushLog(`Defeated ${displayName}! (+${xpAwarded} XP)`)
+      if (/lukan/i.test(displayName)) {
+        await this.awardFatePoint('deed:slay-lukan-bridge-thieves')
+      }
       if (sourceId.includes('9B69841C') || /warven/i.test(displayName)) {
         this.dialogueGlobalFlags.set(2091, 1)
         this.dialogueGlobalFlags.set(2068, 1)
@@ -1928,6 +2658,7 @@ export class AuthoritativeGuiBridge {
         this.retailQuestStates.set(1057, 4)
         this.syncStoryDrivenWorldEntities()
         this.pushLog("With the Warven slain, Arronax's magickal prison shell shatters!")
+        await this.awardFatePoint('deed:free-arronax')
       }
       if (sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)) {
         this.retailQuestStates.set(1030, 4)
@@ -1941,8 +2672,12 @@ export class AuthoritativeGuiBridge {
         damage: heroDamage + followerDamage,
         killed: true,
       })
+      if (this.controller.viewModel.snapshot?.combat.active && !this.findNearbyLivingHostile(8)) {
+        await this.dispatchBeta('end-encounter')
+      }
     }
 
+    const vmAfter = this.controller.viewModel
     this.controller.setSelectedTarget({
       id: sourceId,
       name: displayName,
@@ -1957,6 +2692,16 @@ export class AuthoritativeGuiBridge {
       ok: true,
       targetId: sourceId,
       name: displayName,
+      weapon: weaponName,
+      ranged: rangedKind !== null,
+      shotsFired,
+      ...(typeof ammoRemaining === 'number' ? { ammoRemaining } : {}),
+      calledShot: calledZone,
+      criticalEffect,
+      backstab: backstabTriggered,
+      fateUsed,
+      combatMode: vmAfter.combatMode,
+      apRemaining: vmAfter.remainingAp,
       damage: heroDamage,
       followerDamage,
       remainingHp: stats.hp,
@@ -6623,8 +7368,8 @@ export class AuthoritativeGuiBridge {
       if (typeof drumId === 'string') this.switchBottomDrum(drumId as BottomDrumId)
     })
     this.client.listenUI('oa:ui:cycleCombatMode', () => { void this.cycleCombatMode() })
-    this.client.listenUI('oa:ui:endTurn', () => { void this.dispatchBeta('end-turn') })
-    this.client.listenUI('oa:ui:toggleProwl', () => { void this.dispatchBeta('toggle-prowl') })
+    this.client.listenUI('oa:ui:endTurn', () => { void this.endTurnBasedRound() })
+    this.client.listenUI('oa:ui:toggleProwl', () => { void this.toggleProwl() })
     this.client.listenUI('oa:ui:cycleCalledShot', () => {
       const zones: readonly CalledShotZoneKind[] = ['none', 'head', 'arms', 'legs']
       const cur = this.controller.viewModel.calledShot
@@ -6653,17 +7398,17 @@ export class AuthoritativeGuiBridge {
       const targetId = this.controller.viewModel.selectedTarget?.id
       switch (skillAction) {
         case 'prowl':
-          void this.dispatchBeta('toggle-prowl')
+          void this.toggleProwl()
           break
         case 'lockpick':
-          void this.dispatchBeta('lockpick', { targetId: targetId || 'nearest-lock' })
+          void this.pickLockWorldTarget(targetId)
           break
         case 'pickpocket':
-          if (targetId) void this.dispatchBeta('pickpocket', { targetId })
+          if (targetId) void this.pickPocketWorldNpc(targetId)
           else this.pushLog('Select an NPC target first to Pick Pocket.')
           break
         case 'spot-traps':
-          void this.dispatchBeta('spot-traps')
+          void this.spotAndDisarmWorldTraps('spot')
           break
         case 'heal':
           void this.dispatchBeta('merchant-service', { service: 'heal' })
@@ -9283,7 +10028,7 @@ export class AuthoritativeGuiBridge {
       btn.onclick = e => {
         e.stopPropagation()
         const act = btn.getAttribute('data-fate-act')
-        if (act) void this.dispatchBeta('fate-queue', { action: act })
+        if (act) void this.queueFatePower(act)
         this.closeAllModalWindows()
       }
     })
@@ -9317,13 +10062,8 @@ export class AuthoritativeGuiBridge {
       btn.onclick = e => {
         e.stopPropagation()
         const kind = btn.getAttribute('data-rest-kind') ?? 'cancel'
-        if (kind === '2-hours' || kind === '4-hours' || kind === '8-hours') {
-          const hours = Number.parseInt(kind, 10)
-          void (async () => {
-            for (let h = 0; h < hours; h++) await this.dispatchBeta('rest', { kind: '1-hour' })
-          })()
-        } else if (kind !== 'cancel') {
-          void this.dispatchBeta('rest', { kind })
+        if (kind !== 'cancel') {
+          void this.restParty(kind as '1-hour' | '2-hours' | '4-hours' | '8-hours' | 'until-morning' | 'until-evening' | 'until-healed')
         }
         this.closeAllModalWindows()
       }
@@ -9651,6 +10391,14 @@ export class AuthoritativeGuiBridge {
       activePaganBlessings: [...this.activePaganBlessings.entries()],
       learnedSpellIds: [...this.learnedSpellIds],
       learnedFoundSchematicIds: [...this.learnedFoundSchematicIds],
+      consumedShopQuantities: [...this.consumedShopQuantities.entries()],
+      unlockedWorldLockIds: [...this.unlockedWorldLockIds],
+      jammedWorldLockIds: [...this.jammedWorldLockIds],
+      spottedWorldTrapIds: [...this.spottedWorldTrapIds],
+      disarmedWorldTrapIds: [...this.disarmedWorldTrapIds],
+      pickpocketedWorldNpcIds: [...this.pickpocketedWorldNpcIds],
+      combatMode: this.controller.viewModel.combatMode,
+      calledShot: this.controller.viewModel.calledShot,
       retailKills: this.retailKills,
       retailXpEarned: this.retailXpEarned,
       epilogueCompleted: this.epilogueCompleted,
@@ -9842,6 +10590,40 @@ export class AuthoritativeGuiBridge {
     if (Array.isArray(payload.learnedFoundSchematicIds)) {
       this.learnedFoundSchematicIds.clear()
       for (const id of payload.learnedFoundSchematicIds) if (typeof id === 'string') this.learnedFoundSchematicIds.add(id)
+    }
+    if (Array.isArray(payload.consumedShopQuantities)) {
+      this.consumedShopQuantities.clear()
+      for (const pair of payload.consumedShopQuantities) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'number') {
+          this.consumedShopQuantities.set(pair[0], pair[1])
+        }
+      }
+    }
+    if (Array.isArray(payload.unlockedWorldLockIds)) {
+      this.unlockedWorldLockIds.clear()
+      for (const id of payload.unlockedWorldLockIds) if (typeof id === 'string') this.unlockedWorldLockIds.add(id)
+    }
+    if (Array.isArray(payload.jammedWorldLockIds)) {
+      this.jammedWorldLockIds.clear()
+      for (const id of payload.jammedWorldLockIds) if (typeof id === 'string') this.jammedWorldLockIds.add(id)
+    }
+    if (Array.isArray(payload.spottedWorldTrapIds)) {
+      this.spottedWorldTrapIds.clear()
+      for (const id of payload.spottedWorldTrapIds) if (typeof id === 'string') this.spottedWorldTrapIds.add(id)
+    }
+    if (Array.isArray(payload.disarmedWorldTrapIds)) {
+      this.disarmedWorldTrapIds.clear()
+      for (const id of payload.disarmedWorldTrapIds) if (typeof id === 'string') this.disarmedWorldTrapIds.add(id)
+    }
+    if (Array.isArray(payload.pickpocketedWorldNpcIds)) {
+      this.pickpocketedWorldNpcIds.clear()
+      for (const id of payload.pickpocketedWorldNpcIds) if (typeof id === 'string') this.pickpocketedWorldNpcIds.add(id)
+    }
+    if (payload.combatMode === 'realtime' || payload.combatMode === 'turn-based' || payload.combatMode === 'fast-turn-based') {
+      await this.dispatchBeta('set-combat-mode', { mode: payload.combatMode })
+    }
+    if (payload.calledShot === 'none' || payload.calledShot === 'head' || payload.calledShot === 'arms' || payload.calledShot === 'legs') {
+      this.controller.setCalledShot(payload.calledShot)
     }
     if (typeof payload.retailKills === 'number') this.retailKills = payload.retailKills
     if (typeof payload.retailXpEarned === 'number') this.retailXpEarned = payload.retailXpEarned

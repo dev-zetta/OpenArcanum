@@ -3093,6 +3093,88 @@ body.oa-sprite-hud-hidden #gui {
   background-image: url("asset://gui/sprites/createcharacterbase.png") !important;
 }
 
+.oa-chargen-bio-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.oa-chargen-shop-toggle {
+  background: linear-gradient(180deg, #4b391e 0%, #2a1e0e 100%);
+  border: 1px solid #b58d47;
+  border-radius: 3px;
+  color: #f6eed6;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 11px;
+  padding: 2px 8px;
+  cursor: pointer;
+
+  &:hover {
+    border-color: #f0ca75;
+    color: #ffffff;
+  }
+}
+
+.oa-chargen-shop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  white-space: normal;
+  font-size: 11.5px;
+}
+
+.oa-chargen-shop-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+  background: rgba(20, 14, 7, 0.45);
+  border: 1px solid rgba(181, 141, 71, 0.28);
+  border-radius: 2px;
+}
+
+.oa-chargen-shop-name {
+  color: #f6eed6;
+  font-weight: 600;
+}
+
+.oa-chargen-shop-meta {
+  color: #d6be8a;
+  font-size: 11px;
+}
+
+.oa-chargen-shop-ctrls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.oa-chargen-shop-btn {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  line-height: 16px;
+  text-align: center;
+  background: #362713;
+  border: 1px solid #b58d47;
+  color: #f6eed6;
+  border-radius: 2px;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+}
+
+.oa-chargen-shop-qty {
+  min-width: 14px;
+  text-align: center;
+  color: #ffe29a;
+}
+
 .oa-chargen-oval-edit,
 .oa-chargen-oval-cycle {
   pointer-events: auto !important;

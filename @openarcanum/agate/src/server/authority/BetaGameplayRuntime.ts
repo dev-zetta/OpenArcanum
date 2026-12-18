@@ -101,10 +101,12 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'allocate-skill',
   'allocate-attribute',
   'auto-level',
+  'award-fate',
   'fate-queue',
   'fate-cancel',
   'set-combat-mode',
   'start-encounter',
+  'end-encounter',
   'end-turn',
   'called-shot',
   'ranged-attack',
@@ -478,13 +480,25 @@ export default class BetaGameplayRuntime {
   /** Original background attribute/aptitude effects (shared by apply-background
    * and select-hero). Starting gold is optional because the World gold ledger
    * owns gold whenever one is bound. */
-  #applyBackgroundEffects(actor: ActorSessionRecord, bg: ReturnType<typeof getBackgroundById>, options: { readonly gold: boolean }): void {
+  #applyBackgroundEffects(
+    actor: ActorSessionRecord,
+    bg: ReturnType<typeof getBackgroundById>,
+    options: { readonly gold: boolean; readonly fullCreation?: boolean },
+  ): void {
     actor.backgroundId = bg.id
     if (options.gold) actor.gold = startingGoldForBackground(bg)
     actor.aptitude = Math.max(-100, Math.min(100, actor.aptitude + bg.aptitudeDelta))
     for (const [stat, delta] of Object.entries(bg.attributeDeltas)) {
       if (delta !== undefined && stat in actor.attributes) {
         actor.attributes[stat] = Math.max(1, Math.min(20, (actor.attributes[stat] ?? 8) + delta))
+      }
+    }
+    if (options.fullCreation) {
+      for (const [sk, delta] of Object.entries(bg.skillDeltas)) {
+        if (typeof delta === 'number' && delta !== 0 && (CHARACTER_SKILL_IDS as readonly string[]).includes(sk)) {
+          const cur = actor.skills[sk] ?? { ranks: 0, training: 'none' }
+          actor.skills[sk] = { ranks: clampInt(cur.ranks + delta, 0, 5), training: cur.training }
+        }
       }
     }
   }
@@ -836,8 +850,15 @@ export default class BetaGameplayRuntime {
           actor.portraitId = portraitId
           actor.age = typeof raw.age === 'number' ? raw.age : creationRaceAge(race)
           actor.presetId = typeof raw.presetId === 'string' && HERO_PORTRAIT_PATTERN.test(raw.presetId) ? raw.presetId : null
-          if (bg) this.#applyBackgroundEffects(actor, bg, { gold: false })
-          else actor.backgroundId = 'none'
+          const applyFullCreation = raw.applyBackgroundGold === true
+          if (applyFullCreation) {
+            actor.aptitude = race === 1 ? -16 : race === 2 ? 15 : race === 3 ? 5 : 0
+          }
+          if (bg) this.#applyBackgroundEffects(actor, bg, { gold: applyFullCreation, fullCreation: applyFullCreation })
+          else {
+            actor.backgroundId = 'none'
+            if (applyFullCreation) actor.gold = 400
+          }
           actor.heroAttributeModifiers = Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, (actor.attributes[id] ?? 8) - (worldAttributes[id] ?? 8)]))
           actor.heroSelected = true
           const derived = this.#heroDerivedStats(actor)
@@ -885,11 +906,23 @@ export default class BetaGameplayRuntime {
           const itemIds = Array.isArray(raw.itemIds) && raw.itemIds.every(v => typeof v === 'string') ? (raw.itemIds as string[]) : null
           if (!itemIds) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected itemIds string array' }
           const carryCap = Math.max(100, (actor.attributes.strength ?? 8) * 50)
-          const cart = itemIds.map(itemId => ({ itemId, quantity: 1 }))
+          const counts = new Map<string, number>()
+          for (const itemId of itemIds) {
+            counts.set(itemId, (counts.get(itemId) ?? 0) + 1)
+          }
+          const catalogById = new Map(STARTING_SHOP_CATALOG.map(i => [i.itemId, i]))
+          const cart: { readonly itemId: string; readonly quantity: number }[] = []
+          for (const [itemId, qty] of counts.entries()) {
+            const spec = catalogById.get(itemId)
+            if (spec && !spec.stackable && qty > 1) {
+              for (let q = 0; q < qty; q++) cart.push({ itemId, quantity: 1 })
+            } else {
+              cart.push({ itemId, quantity: qty })
+            }
+          }
           const purchase = resolveStartingShopPurchase(actor.gold, carryCap, cart)
           actor.gold = purchase.remainingGold
           actor.startingShopCompleted = true
-          const catalogById = new Map(STARTING_SHOP_CATALOG.map(i => [i.itemId, i]))
           for (const bought of purchase.items) {
             const spec = catalogById.get(bought.itemId)
             actor.inventory.push({
@@ -1055,6 +1088,20 @@ export default class BetaGameplayRuntime {
           }
         }
 
+        case 'award-fate': {
+          const deedId = typeof raw.deedId === 'string' && raw.deedId.trim() ? raw.deedId.trim() : ''
+          if (!deedId) return { ok: false, code: 'INVALID_DEED', message: 'Expected non-empty deedId' }
+          const awarded = this.#records.awardFatePoint(ctx.actorId, deedId)
+          this.#syncActorFromRecords(actor)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: awarded,
+            result: { kind: 'award-fate', deedId, awarded, fatePoints: actor.fatePoints, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            ...(awarded ? { audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui' as const, soundId: 'ui:fate' }] } : {}),
+          }
+        }
+
         case 'fate-queue': {
           if (typeof raw.grantDeedId === 'string' && raw.grantDeedId.trim()) {
             this.#records.awardFatePoint(ctx.actorId, raw.grantDeedId.trim())
@@ -1063,13 +1110,25 @@ export default class BetaGameplayRuntime {
           if (typeof action !== 'string' || !action) {
             return { ok: false, code: 'INVALID_COMMAND', message: 'Expected Fate action kind' }
           }
+          if (this.#records.snapshotActor(ctx.actorId).queuedFateAction !== null) {
+            this.#records.cancelQueuedFateAction(ctx.actorId)
+          }
           this.#records.queueFateAction(ctx.actorId, action)
+          let healedImmediate = false
+          if (action === 'heal-full' && raw.deferConsume !== true) {
+            this.#records.consumeQueuedFateAction(ctx.actorId, 'heal-full')
+            actor.hitPoints = actor.maxHitPoints
+            actor.fatiguePoints = actor.maxFatigue
+            actor.alive = true
+            actor.unconscious = false
+            healedImmediate = true
+          }
           this.#syncActorFromRecords(actor)
           this.#touched = true
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'fate-queue', action, fatePoints: actor.fatePoints, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: { kind: 'fate-queue', action, healedImmediate, fatePoints: actor.fatePoints, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:fate' }],
           }
         }
@@ -1123,8 +1182,26 @@ export default class BetaGameplayRuntime {
           }
         }
 
+        case 'end-encounter': {
+          this.#combatScheduler.endEncounter()
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: { kind: 'end-encounter', snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+          }
+        }
+
         case 'end-turn': {
-          const next = this.#combatScheduler.endTurn(ctx.actorId, ctx.nowMs)
+          let next = this.#combatScheduler.endTurn(ctx.actorId, ctx.nowMs)
+          if (raw.resolveAiTurns === true) {
+            let guard = 0
+            while (guard++ < 16) {
+              const cur = this.#combatScheduler.activeActor()
+              if (!cur || cur.isPlayer) break
+              next = this.#combatScheduler.endTurn(cur.actorId, ctx.nowMs)
+            }
+          }
           this.#touched = true
           return {
             ok: true,
@@ -1140,16 +1217,30 @@ export default class BetaGameplayRuntime {
           const meleeMaster = actor.skills.melee?.training === 'master'
           const internalZone = toCalledShotZone(zone)
           const penalty = calledShotHitPenalty(internalZone, meleeMaster)
+          const fateCrit =
+            this.#records.consumeQueuedFateAction(ctx.actorId, 'critical-hit') ||
+            this.#records.consumeQueuedFateAction(ctx.actorId, 'critical-success')
+          const fateMaxDmg = this.#records.consumeQueuedFateAction(ctx.actorId, 'max-damage')
+          const fateBackstab = this.#records.consumeQueuedFateAction(ctx.actorId, 'backstab')
           const backstab = evaluateBackstab({
-            attackerHiddenOrFlanking: actor.prowling,
+            attackerHiddenOrFlanking: actor.prowling || fateBackstab,
             weaponClass: 'dagger',
-            backstabSkillRank: actor.skills.backstab?.ranks ?? 0,
+            backstabSkillRank: Math.max(fateBackstab ? 3 : 0, actor.skills.backstab?.ranks ?? 0),
             backstabTrainingTier: trainingTierToNumber(actor.skills.backstab?.training ?? 'none'),
           })
-          const crit = resolveCriticalSuccess(internalZone, this.#nextRoll(raw.roll))
-          const dealt = Math.max(1, Math.round(8 * crit.damageMultiplier * (backstab.eligible ? backstab.damageMultiplier : 1)))
+          const crit = resolveCriticalSuccess(internalZone, fateCrit ? 99 : this.#nextRoll(raw.roll))
+          const baseWeaponDmg = typeof raw.baseDamage === 'number' && Number.isFinite(raw.baseDamage) ? Math.max(1, Math.trunc(raw.baseDamage)) : 8
+          const dealt = Math.max(
+            1,
+            Math.round(
+              baseWeaponDmg
+              * (fateMaxDmg ? 2 : 1)
+              * crit.damageMultiplier
+              * (backstab.eligible ? backstab.damageMultiplier : 1),
+            ),
+          )
           if (this.#combatScheduler.snapshot().active) {
-            const spent = this.#combatScheduler.spendAction(ctx.actorId, 4, true)
+            const spent = this.#combatScheduler.spendAction(ctx.actorId, 4, raw.allowOverreach !== false)
             actor.fatiguePoints = spent.remainingFatigue
           }
           const partyEntries = ctx.activePlayerIds.map(pid => ({
@@ -1169,7 +1260,17 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'called-shot', targetId, zone, penalty, damage: dealt, effect: crit.effect, backstab: backstab.eligible, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'called-shot',
+              targetId,
+              zone,
+              penalty,
+              damage: dealt,
+              effect: crit.effect,
+              backstab: backstab.eligible,
+              fateUsed: fateCrit || fateMaxDmg || fateBackstab,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:crit-hit', sourceTile: ctx.location }],
           }
         }
@@ -1179,20 +1280,21 @@ export default class BetaGameplayRuntime {
           const distance = typeof raw.distanceTiles === 'number' && Number.isFinite(raw.distanceTiles) ? raw.distanceTiles : 6
           const skillId = weaponKind === 'firearm' ? 'firearms' : weaponKind === 'thrown' ? 'throwing' : 'bow'
           const trainingTier = trainingTierToNumber(actor.skills[skillId]?.training ?? 'none')
+          const skillRanks = actor.skills[skillId]?.ranks ?? 0
           const cal = this.#worldClock.now()
           const evalRes = evaluateRangedAttack(
             {
               itemId: typeof raw.weaponId === 'string' ? raw.weaponId : `ranged-${weaponKind}`,
               kind: weaponKind,
-              maxRangeTiles: 14,
+              maxRangeTiles: 16,
               ammoPerShot: weaponKind === 'thrown' ? 0 : 1,
               ammoType: weaponKind === 'bow' ? 'arrows' : weaponKind === 'firearm' ? 'bullets' : 'none',
               minDamage: 4,
-              maxDamage: 12,
+              maxDamage: 14,
               apCost: 4,
             },
             {
-              baseHitChance: 75,
+              baseHitChance: Math.min(95, 55 + skillRanks * 8 + ((actor.attributes.perception ?? 8) - 8) * 3),
               distanceTiles: distance,
               lightLevel: ambientLightLevelAtHour(cal.hour, false),
               targetInCover: raw.inCover === true,
@@ -1204,16 +1306,35 @@ export default class BetaGameplayRuntime {
           if (!evalRes.allowed) {
             return { ok: false, code: evalRes.code ?? 'RANGED_REFUSED', message: `Ranged attack refused: ${evalRes.code}` }
           }
+          if (this.#combatScheduler.snapshot().active) {
+            const spent = this.#combatScheduler.spendAction(ctx.actorId, 4, raw.allowOverreach !== false)
+            actor.fatiguePoints = spent.remainingFatigue
+          }
+          const fateCrit =
+            this.#records.consumeQueuedFateAction(ctx.actorId, 'critical-hit') ||
+            this.#records.consumeQueuedFateAction(ctx.actorId, 'critical-success')
+          const fateMaxDmg = this.#records.consumeQueuedFateAction(ctx.actorId, 'max-damage')
+          const shotsFired = weaponKind === 'bow' && trainingTier >= 2 ? 2 : 1
+          const baseShotDmg = weaponKind === 'firearm' ? 11 + skillRanks * 2 : weaponKind === 'bow' ? 8 + skillRanks * 2 : 7 + skillRanks * 2
+          const damage = Math.round(baseShotDmg * shotsFired * (fateCrit ? 2 : 1) * (fateMaxDmg ? 1.5 : 1))
           const weaponItem = actor.inventory.find(i => i.category === 'weapon')
           if (weaponItem) {
             const worn = applyItemWear({ itemId: weaponItem.id, condition: weaponItem.condition, maxCondition: weaponItem.maxCondition, broken: weaponItem.condition <= 0 }, 2)
             weaponItem.condition = worn.condition
           }
+          this.#syncActorFromRecords(actor)
           this.#touched = true
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'ranged-attack', evaluation: evalRes, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'ranged-attack',
+              evaluation: evalRes,
+              shotsFired,
+              damage,
+              fateUsed: fateCrit || fateMaxDmg,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: weaponKind === 'firearm' ? 'sfx:gunshot' : 'sfx:bow', sourceTile: ctx.location }],
           }
         }
@@ -1504,6 +1625,9 @@ export default class BetaGameplayRuntime {
             attributeDeltas,
             skillDeltas,
           })
+          if (blessingId === 'god:velorien') {
+            this.#records.awardFatePoint(ctx.actorId, 'deed:velorien-blessing')
+          }
           this.#syncActorFromRecords(actor)
           this.#touched = true
           return {
@@ -1619,31 +1743,42 @@ export default class BetaGameplayRuntime {
           const targetId = typeof raw.targetId === 'string' && raw.targetId ? raw.targetId : 'workshop-chest'
           let lock = this.#locks.get(targetId)
           if (!lock) {
-            lock = { targetId, difficulty: 20, keyId: null, locked: true, jammed: false }
+            const diff = typeof raw.difficulty === 'number' && Number.isFinite(raw.difficulty) ? Math.max(0, Math.trunc(raw.difficulty)) : 20
+            lock = { targetId, difficulty: diff, keyId: typeof raw.keyId === 'number' ? raw.keyId : null, locked: true, jammed: false }
             this.#locks.set(targetId, lock)
           }
+          const fateLock =
+            this.#records.consumeQueuedFateAction(ctx.actorId, 'lockpick') ||
+            this.#records.consumeQueuedFateAction(ctx.actorId, 'critical-success')
           const outcome = attemptLockpick({
             lock,
-            hasLockpicks: raw.hasLockpicks !== false,
+            hasLockpicks: fateLock ? true : raw.hasLockpicks !== false,
             pickLocksSkillRank: actor.skills['pick-locks']?.ranks ?? actor.skills.pick_locks?.ranks ?? 0,
             pickLocksTrainingTier: trainingTierToNumber(actor.skills['pick-locks']?.training ?? actor.skills.pick_locks?.training ?? 'none'),
             keyringKeyIds: Array.isArray(raw.keyringKeyIds) ? (raw.keyringKeyIds as number[]) : undefined,
-            viaUnlockingCantrip: raw.viaUnlockingCantrip === true,
-            roll0to99: this.#nextRoll(raw.roll),
+            viaUnlockingCantrip: raw.viaUnlockingCantrip === true || fateLock,
+            roll0to99: fateLock ? 1 : this.#nextRoll(raw.roll),
           })
+          this.#syncActorFromRecords(actor)
           this.#touched = true
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'lockpick', targetId, outcome, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: { kind: 'lockpick', targetId, outcome, fateUsed: fateLock, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: outcome.unlocked ? 'sfx:unlock' : 'sfx:lock-fail', sourceTile: ctx.location }],
           }
         }
 
         case 'toggle-prowl': {
           const desired = typeof raw.enabled === 'boolean' ? raw.enabled : !actor.prowling
+          const fateProwl = desired && (
+            this.#records.consumeQueuedFateAction(ctx.actorId, 'prowl') ||
+            this.#records.consumeQueuedFateAction(ctx.actorId, 'critical-success')
+          )
           if (!desired) {
             actor.prowling = false
+          } else if (fateProwl) {
+            actor.prowling = true
           } else {
             const cal = this.#worldClock.now()
             const check = evaluateProwlingDetection({
@@ -1652,42 +1787,59 @@ export default class BetaGameplayRuntime {
               lightLevel: ambientLightLevelAtHour(cal.hour, false),
               armorNoisePenalty: 0,
               moving: false,
-              observerPerception: 8,
+              observerPerception: typeof raw.observerPerception === 'number' ? raw.observerPerception : 8,
               unstealthedFollowerNearby: raw.unstealthedFollowerNearby === true,
               roll0to99: this.#nextRoll(raw.roll),
             })
             actor.prowling = check.hidden
           }
+          this.#syncActorFromRecords(actor)
           this.#touched = true
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'toggle-prowl', prowling: actor.prowling, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: { kind: 'toggle-prowl', prowling: actor.prowling, fateUsed: fateProwl, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
           }
         }
 
         case 'pickpocket': {
           const action = raw.action === 'plant' ? 'plant' : 'steal'
-          const outcome = attemptPickpocketOrPlant({
-            action,
-            itemWeightStone: typeof raw.itemWeightStone === 'number' ? raw.itemWeightStone : 5,
-            itemEquipped: raw.itemEquipped === true,
-            itemIsArmor: raw.itemIsArmor === true,
-            pickPocketSkillRank: actor.skills['pick-pocket']?.ranks ?? actor.skills.pickpocket?.ranks ?? 0,
-            pickPocketTrainingTier: trainingTierToNumber(actor.skills['pick-pocket']?.training ?? actor.skills.pickpocket?.training ?? 'none'),
-            targetPerception: typeof raw.targetPerception === 'number' ? raw.targetPerception : 8,
-            roll0to99: this.#nextRoll(raw.roll),
-          })
+          const fatePick =
+            this.#records.consumeQueuedFateAction(ctx.actorId, 'pickpocket') ||
+            this.#records.consumeQueuedFateAction(ctx.actorId, 'critical-success')
+          const outcome = fatePick
+            ? { succeeded: true, caught: false, criticalFailure: false, effectiveChance: 100 }
+            : attemptPickpocketOrPlant({
+                action,
+                itemWeightStone: typeof raw.itemWeightStone === 'number' ? raw.itemWeightStone : 5,
+                itemEquipped: raw.itemEquipped === true,
+                itemIsArmor: raw.itemIsArmor === true,
+                pickPocketSkillRank: actor.skills['pick-pocket']?.ranks ?? actor.skills.pickpocket?.ranks ?? 0,
+                pickPocketTrainingTier: trainingTierToNumber(actor.skills['pick-pocket']?.training ?? actor.skills.pickpocket?.training ?? 'none'),
+                targetPerception: typeof raw.targetPerception === 'number' ? raw.targetPerception : 8,
+                roll0to99: this.#nextRoll(raw.roll),
+              })
+          this.#syncActorFromRecords(actor)
           this.#touched = true
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'pickpocket', action, outcome, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: { kind: 'pickpocket', action, outcome, fateUsed: fatePick, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
           }
         }
 
         case 'spot-traps': {
-          const trapIds = typeof raw.trapId === 'string' ? [raw.trapId] : ['trap-mech-1', 'trap-magic-1']
+          const trapIds = typeof raw.trapId === 'string' && raw.trapId ? [raw.trapId] : ['trap-mech-1', 'trap-magic-1']
+          if (typeof raw.trapId === 'string' && raw.trapId && typeof raw.difficulty === 'number') {
+            this.#traps.registerTrap({
+              trapId: raw.trapId,
+              mapId: ctx.mapId,
+              location: ctx.location,
+              kind: raw.trapKind === 'magickal' ? 'magickal' : 'mechanical',
+              difficulty: Math.max(1, Math.trunc(raw.difficulty)),
+              damage: typeof raw.damage === 'number' ? Math.max(1, Math.trunc(raw.damage)) : 12,
+            })
+          }
           const spottedNow: string[] = []
           for (const trapId of trapIds) {
             const spotted = this.#traps.attemptSpotTrap(
@@ -1709,23 +1861,37 @@ export default class BetaGameplayRuntime {
 
         case 'disarm-trap': {
           const trapId = typeof raw.trapId === 'string' ? raw.trapId : ''
+          if (trapId && typeof raw.difficulty === 'number') {
+            this.#traps.registerTrap({
+              trapId,
+              mapId: ctx.mapId,
+              location: ctx.location,
+              kind: raw.trapKind === 'magickal' ? 'magickal' : 'mechanical',
+              difficulty: Math.max(1, Math.trunc(raw.difficulty)),
+              damage: typeof raw.damage === 'number' ? Math.max(1, Math.trunc(raw.damage)) : 12,
+            })
+          }
+          const fateDisarm =
+            this.#records.consumeQueuedFateAction(ctx.actorId, 'disarm-trap') ||
+            this.#records.consumeQueuedFateAction(ctx.actorId, 'critical-success')
           const outcome = this.#traps.attemptDisarmTrap({
             actorId: ctx.actorId,
             trapId,
             disarmSkillRank: actor.skills['disarm-traps']?.ranks ?? actor.skills.disarm_traps?.ranks ?? 0,
             disarmTrainingTier: trainingTierToNumber(actor.skills['disarm-traps']?.training ?? actor.skills.disarm_traps?.training ?? 'none'),
-            viaDispelMagick: raw.viaDispelMagick === true,
-            roll0to99: this.#nextRoll(raw.roll),
+            viaDispelMagick: raw.viaDispelMagick === true || fateDisarm,
+            roll0to99: fateDisarm ? 1 : this.#nextRoll(raw.roll),
           })
           if (outcome.triggered) {
             actor.hitPoints = Math.max(0, actor.hitPoints - outcome.damageDealt)
             if (actor.hitPoints <= 0) actor.alive = false
           }
+          this.#syncActorFromRecords(actor)
           this.#touched = true
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'disarm-trap', trapId, outcome, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: { kind: 'disarm-trap', trapId, outcome, fateUsed: fateDisarm, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: outcome.triggered ? 'sfx:trap-boom' : 'sfx:unlock', sourceTile: ctx.location }],
           }
         }

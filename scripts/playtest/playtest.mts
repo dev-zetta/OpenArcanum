@@ -250,6 +250,21 @@ async function cliMain(): Promise<void> {
       show: { type: 'boolean', default: false },
       mode: { type: 'string', default: 'pregen' },
       'pregen-index': { type: 'string', default: '0' },
+      'hero-name': { type: 'string' },
+      race: { type: 'string' },
+      gender: { type: 'string' },
+      background: { type: 'string' },
+      portrait: { type: 'string' },
+      'shop-items': { type: 'string' },
+      'open-shop': { type: 'boolean', default: false },
+      'pause-at-chargen': { type: 'boolean', default: false },
+      'combat-mode': { type: 'string' },
+      'called-shot': { type: 'string' },
+      'end-turn': { type: 'boolean', default: false },
+      enabled: { type: 'string' },
+      power: { type: 'string' },
+      deed: { type: 'string' },
+      kind: { type: 'string' },
       x: { type: 'string' },
       y: { type: 'string' },
       target: { type: 'string' },
@@ -301,6 +316,14 @@ async function cliMain(): Promise<void> {
       result = await callPlaytestApi('POST', '/start-game', {
         mode: values.mode,
         pregenIndex: Number(values['pregen-index'] ?? '0'),
+        ...(typeof values['hero-name'] === 'string' ? { heroName: values['hero-name'] } : {}),
+        ...(typeof values.race === 'string' ? { race: values.race } : {}),
+        ...(typeof values.gender === 'string' ? { gender: values.gender } : {}),
+        ...(typeof values.background === 'string' ? { background: values.background } : {}),
+        ...(typeof values.portrait === 'string' ? { portrait: values.portrait } : {}),
+        ...(typeof values['shop-items'] === 'string' ? { shopItems: values['shop-items'] } : {}),
+        ...(values['open-shop'] ? { openShop: true } : {}),
+        ...(values['pause-at-chargen'] ? { pauseAtChargen: true } : {}),
       })
       break
     case 'walk':
@@ -326,7 +349,31 @@ async function cliMain(): Promise<void> {
       })
       break
     case 'attack':
-      result = await callPlaytestApi('POST', '/attack', { targetId: String(values.target ?? '') })
+      result = await callPlaytestApi('POST', '/attack', {
+        ...(values.target ? { targetId: String(values.target) } : {}),
+        ...(typeof values['combat-mode'] === 'string' ? { combatMode: values['combat-mode'] } : {}),
+        ...(typeof values['called-shot'] === 'string' ? { calledShot: values['called-shot'] } : {}),
+        ...(values['end-turn'] ? { endTurn: true } : {}),
+      })
+      break
+    case 'thievery':
+      result = await callPlaytestApi('POST', '/thievery', {
+        action: typeof values.action === 'string' && values.action !== 'take-all' ? values.action : 'prowl',
+        ...(values.target ? { targetId: String(values.target) } : {}),
+        ...(values.enabled === 'true' ? { enabled: true } : values.enabled === 'false' ? { enabled: false } : {}),
+      })
+      break
+    case 'fate':
+      result = await callPlaytestApi('POST', '/fate', {
+        action: values.action === 'award' || values.action === 'cancel' ? values.action : 'queue',
+        ...(typeof values.power === 'string' ? { power: values.power } : {}),
+        ...(typeof values.deed === 'string' ? { deedId: values.deed } : {}),
+      })
+      break
+    case 'rest':
+      result = await callPlaytestApi('POST', '/rest', {
+        kind: typeof values.kind === 'string' ? values.kind : 'until-healed',
+      })
       break
     case 'item':
       result = await callPlaytestApi('POST', '/item', { itemId: String(values.item ?? '') })
@@ -402,7 +449,7 @@ async function cliMain(): Promise<void> {
       break
     default:
       console.info(
-        'Usage: node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts <launch|status|start-game|walk|interact|attack|dialogue|loot|barter|item|spell|craft|travel|ui|screenshot|perfetto-start|perfetto-stop|perfetto-query|stop> [options]',
+        'Usage: node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts <launch|status|start-game|walk|interact|attack|thievery|fate|rest|dialogue|loot|barter|item|spell|craft|travel|ui|screenshot|perfetto-start|perfetto-stop|perfetto-query|stop> [options]',
       )
       return
   }

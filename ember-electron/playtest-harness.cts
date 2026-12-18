@@ -264,10 +264,14 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           name: snap.actor.name,
           race: snap.actor.race,
           gender: snap.actor.gender,
+          backgroundId: snap.actor.backgroundId ?? 'none',
           level: snap.actor.level,
           xp: snap.actor.experiencePoints,
           unspentPoints: snap.actor.unspentPoints,
           aptitude: snap.actor.aptitude ?? 0,
+          fatePoints: snap.actor.fatePoints ?? 0,
+          queuedFateAction: snap.actor.queuedFateAction ?? null,
+          prowling: Boolean(snap.actor.prowling),
           charisma: snap.actor.attributes?.charisma ?? 8,
           attributes: snap.actor.attributes ?? {},
           skills: activeSkills,
@@ -296,6 +300,15 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           ? [...bridge.discoveredAreaIds].map(id => bridge.retailGameAreas?.[String(id)]?.name ?? String(id))
           : [],
         currentArea: bridge?.retailGameAreas?.[String(bridge?.currentOverlandAreaId ?? 2)]?.name ?? null,
+        calendar: snap?.worldClock ?? { day: 1, hour: 10, minute: 0 },
+        combat: {
+          mode: vm?.combatMode ?? 'realtime',
+          inTurnBasedCombat: Boolean(vm?.inTurnBasedCombat),
+          round: snap?.combat?.round ?? 0,
+          ap: vm?.remainingAp ?? 0,
+          maxAp: vm?.maxAp ?? 0,
+          calledShot: vm?.calledShot ?? 'none',
+        },
         storyState: bridge?.retailStoryState ?? 0,
         saveSlots: typeof bridge?.getSavedCampaignSlots === 'function' ? bridge.getSavedCampaignSlots() : [],
         epilogue: bridge?.epilogueCompleted
@@ -359,8 +372,99 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           })()`)
           await waitForSelector('[data-arcanum-mainmenu="newgame"], [data-arcanum-mainmenu="pregen"], [data-arcanum-mainmenu="chargen"]', 10000)
           if (mode === 'custom') {
-            await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="new-character"]')?.click()`)
-            await waitForSelector('[data-arcanum-mainmenu="chargen"]', 10000)
+            const curStage = (await contents.executeJavaScript(
+              `document.querySelector('[data-arcanum-mainmenu]')?.getAttribute('data-arcanum-mainmenu') ?? ''`,
+            )) as string
+            if (curStage !== 'chargen') {
+              await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="new-character"]')?.click()`)
+              await waitForSelector('[data-arcanum-mainmenu="chargen"]', 10000)
+            }
+            if (typeof body.heroName === 'string' && body.heroName.trim()) {
+              await contents.executeJavaScript(`(() => {
+                const inp = document.querySelector('.oa-chargen-oval-input');
+                if (inp instanceof HTMLInputElement) {
+                  inp.value = ${JSON.stringify(body.heroName.trim())};
+                  inp.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+              })()`)
+            }
+            if (typeof body.race === 'string' && body.race.trim()) {
+              const wantRace = body.race.trim().toLowerCase()
+              for (let i = 0; i < 10; i++) {
+                const matched = (await contents.executeJavaScript(`(() => {
+                  const txt = (document.querySelector('.oa-pregen-oval--race span')?.textContent ?? '').trim().toLowerCase();
+                  if (txt === ${JSON.stringify(wantRace)}) return true;
+                  document.querySelector('.oa-pregen-oval--race .oa-chargen-mini-arrow--r')?.click();
+                  return false;
+                })()`)) as boolean
+                if (matched) break
+                await new Promise(resolve => setTimeout(resolve, 60))
+              }
+            }
+            if (typeof body.gender === 'string' && body.gender.trim()) {
+              const wantGender = body.gender.trim().toLowerCase()
+              await contents.executeJavaScript(`(() => {
+                const txt = (document.querySelector('.oa-pregen-oval--gender span')?.textContent ?? '').trim().toLowerCase();
+                if (txt !== ${JSON.stringify(wantGender)}) {
+                  document.querySelector('.oa-pregen-oval--gender .oa-chargen-mini-arrow--r')?.click();
+                }
+              })()`)
+              await new Promise(resolve => setTimeout(resolve, 60))
+            }
+            if (typeof body.background === 'string' && body.background.trim()) {
+              const wantBg = body.background.trim().toLowerCase().replace(/-/g, ' ')
+              for (let i = 0; i < 24; i++) {
+                const matched = (await contents.executeJavaScript(`(() => {
+                  const txt = (document.querySelector('.oa-pregen-oval--bg span')?.textContent ?? '').trim().toLowerCase().replace(/-/g, ' ');
+                  if (txt === ${JSON.stringify(wantBg)} || txt.includes(${JSON.stringify(wantBg)})) return true;
+                  document.querySelector('.oa-pregen-oval--bg .oa-chargen-mini-arrow--r')?.click();
+                  return false;
+                })()`)) as boolean
+                if (matched) break
+                await new Promise(resolve => setTimeout(resolve, 60))
+              }
+            }
+            if (typeof body.portrait === 'string' && body.portrait.trim()) {
+              const wantPort = body.portrait.trim().toLowerCase()
+              for (let i = 0; i < 12; i++) {
+                const matched = (await contents.executeJavaScript(`(() => {
+                  const src = (document.querySelector('.oa-pregen-portrait')?.getAttribute('src') ?? '').toLowerCase();
+                  if (src.includes(${JSON.stringify(wantPort)})) return true;
+                  document.querySelector('.oa-pregen-arrow--r')?.click();
+                  return false;
+                })()`)) as boolean
+                if (matched) break
+                await new Promise(resolve => setTimeout(resolve, 60))
+              }
+            }
+            const rawShopItems = Array.isArray(body.shopItems)
+              ? body.shopItems.map(String)
+              : (typeof body.shopItems === 'string' && body.shopItems.trim() ? body.shopItems.split(',').map((s: string) => s.trim()).filter(Boolean) : [])
+            if (rawShopItems.length > 0 || body.openShop === true) {
+              await contents.executeJavaScript(`(() => {
+                if (!document.querySelector('[data-arcanum-chargen-shop]')) {
+                  document.querySelector('[data-chargen-open-shop]')?.click();
+                }
+              })()`)
+              await waitForSelector('[data-arcanum-chargen-shop]', 5000)
+              for (const itemQuery of rawShopItems) {
+                const qLow = itemQuery.toLowerCase()
+                await contents.executeJavaScript(`(() => {
+                  const rows = [...document.querySelectorAll('[data-arcanum-chargen-shop] .oa-chargen-shop-row')];
+                  const hit = rows.find(r => {
+                    const id = (r.getAttribute('data-shop-item') ?? '').toLowerCase();
+                    const nm = (r.querySelector('.oa-chargen-shop-name')?.textContent ?? '').toLowerCase();
+                    return id === ${JSON.stringify(qLow)} || nm === ${JSON.stringify(qLow)} || nm.includes(${JSON.stringify(qLow)});
+                  });
+                  hit?.querySelector('[data-shop-add]')?.click();
+                })()`)
+                await new Promise(resolve => setTimeout(resolve, 60))
+              }
+            }
+            if (body.pauseAtChargen === true) {
+              sendJson(res, 200, await queryLiveStatus())
+              return
+            }
           } else {
             await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="pick-character"]')?.click()`)
             await waitForSelector('[data-arcanum-mainmenu="pregen"]', 10000)
@@ -498,19 +602,97 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
       if (route === 'POST /attack') {
         const body = await readJsonBody(req)
         const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : ''
-        if (!targetId) {
-          sendJson(res, 400, { ok: false, error: 'Expected targetId string' })
-          return
-        }
+        const combatMode = body.combatMode === 'realtime' || body.combatMode === 'turn-based' || body.combatMode === 'fast-turn-based'
+          ? body.combatMode
+          : null
+        const calledShot = body.calledShot === 'none' || body.calledShot === 'head' || body.calledShot === 'arms' || body.calledShot === 'legs'
+          ? body.calledShot
+          : null
+        const endTurn = body.endTurn === true
         const { contents } = requireContents()
         const attackResult = await contents.executeJavaScript(`(async () => {
           const bridge = globalThis.__oaGuiBridge;
-          if (typeof bridge?.attackWorldEntity === 'function') {
-            return await bridge.attackWorldEntity(${JSON.stringify(targetId)});
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          let modeRes = null;
+          if (${JSON.stringify(combatMode)}) {
+            modeRes = await bridge.setCombatMode(${JSON.stringify(combatMode)});
           }
-          return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(calledShot)} && !${JSON.stringify(targetId)}) {
+            return bridge.setCalledShotZone(${JSON.stringify(calledShot)});
+          }
+          if (${JSON.stringify(endTurn)}) {
+            return await bridge.endTurnBasedRound();
+          }
+          if (!${JSON.stringify(targetId)}) {
+            return modeRes ?? { ok: false, error: 'Expected targetId, combatMode, calledShot, or endTurn' };
+          }
+          return await bridge.attackWorldEntity(${JSON.stringify(targetId)}, ${JSON.stringify(calledShot ? { calledShot } : undefined)});
         })()`)
         sendJson(res, 200, { attackResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /thievery') {
+        const body = await readJsonBody(req)
+        const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'
+        const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : ''
+        const enabled = typeof body.enabled === 'boolean' ? body.enabled : undefined
+        const { contents } = requireContents()
+        const thieveryResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(action)} === 'prowl') {
+            return await bridge.toggleProwl(${JSON.stringify(enabled)});
+          }
+          if (${JSON.stringify(action)} === 'lockpick') {
+            return await bridge.pickLockWorldTarget(${JSON.stringify(targetId)});
+          }
+          if (${JSON.stringify(action)} === 'pickpocket') {
+            return await bridge.pickPocketWorldNpc(${JSON.stringify(targetId)});
+          }
+          if (${JSON.stringify(action)} === 'spot-traps') {
+            return await bridge.spotAndDisarmWorldTraps('spot', ${JSON.stringify(targetId)});
+          }
+          if (${JSON.stringify(action)} === 'disarm-trap') {
+            return await bridge.spotAndDisarmWorldTraps('disarm', ${JSON.stringify(targetId)});
+          }
+          return { ok: false, error: 'Unknown thievery action: ' + ${JSON.stringify(action)} };
+        })()`)
+        sendJson(res, 200, { thieveryResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /fate') {
+        const body = await readJsonBody(req)
+        const action = body.action === 'award' ? 'award' : body.action === 'cancel' ? 'cancel' : 'queue'
+        const power = typeof body.power === 'string' ? body.power.trim() : 'critical-hit'
+        const deedId = typeof body.deedId === 'string' ? body.deedId.trim() : ''
+        const { contents } = requireContents()
+        const fateResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(action)} === 'award') {
+            return await bridge.awardFatePoint(${JSON.stringify(deedId || 'deed:heroic-act')});
+          }
+          if (${JSON.stringify(action)} === 'cancel') {
+            return await bridge.queueFatePower('cancel');
+          }
+          return await bridge.queueFatePower(${JSON.stringify(power)}, ${JSON.stringify(deedId || undefined)});
+        })()`)
+        sendJson(res, 200, { fateResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /rest') {
+        const body = await readJsonBody(req)
+        const kind = typeof body.kind === 'string' && body.kind.trim() ? body.kind.trim() : 'until-healed'
+        const { contents } = requireContents()
+        const restResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.restParty(${JSON.stringify(kind)});
+        })()`)
+        sendJson(res, 200, { restResult, status: await queryLiveStatus() })
         return
       }
 

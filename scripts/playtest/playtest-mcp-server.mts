@@ -59,12 +59,20 @@ const TOOLS = [
   },
   {
     name: 'playtest_start_game',
-    description: 'Navigate Main Menu -> Single Player -> New Game -> Pregen or Custom Hero and enter Crash Site.',
+    description: 'Navigate Main Menu -> Single Player -> New Game -> Pregen or Custom Hero (with custom name, race, gender, background, portrait, and Starting Equipment Shop items) and enter Crash Site.',
     inputSchema: {
       type: 'object',
       properties: {
         mode: { type: 'string', enum: ['pregen', 'custom'], description: 'Character creation mode (default pregen).' },
         pregenIndex: { type: 'number', description: 'Pregen hero index (0 = Merwin Tumblebrook).' },
+        heroName: { type: 'string', description: 'Custom hero name when mode is custom.' },
+        race: { type: 'string', description: 'Custom hero race (Human, Dwarf, Elf, Half-Elf, Gnome, Halfling, Half-Orc, Half-Ogre).' },
+        gender: { type: 'string', enum: ['Male', 'Female'], description: 'Custom hero gender (Female available for Human, Elf, Half-Elf, Half-Orc).' },
+        background: { type: 'string', description: 'Background name or ID (e.g. "Bandit", "Sold Your Soul", "Wealthy Merchant").' },
+        portrait: { type: 'string', description: 'Optional portrait stem (e.g. hum1, huf1, elf1, dwm1).' },
+        shopItems: { type: 'array', items: { type: 'string' }, description: 'Items to buy in the Starting Equipment Shop (e.g. ["Revolver", "Bullets (20)", "Lockpicks"]).' },
+        openShop: { type: 'boolean', description: 'Open the Starting Equipment Shop panel on chargen.' },
+        pauseAtChargen: { type: 'boolean', description: 'Configure chargen/shop and stop before entering Crash Site (for visual inspection).' },
       },
     },
   },
@@ -116,13 +124,50 @@ const TOOLS = [
   },
   {
     name: 'playtest_attack',
-    description: 'Walk into melee range of a hostile animal, monster, or NPC (by ID, GUID substring, or name) and attack with equipped weapon + active followers.',
+    description: 'Attack a hostile monster or NPC with melee or ranged weapons (consuming Bullets/Arrows), switch combat mode (realtime, turn-based, fast-turn-based), set Called Shot zone (none, head, arms, legs), or end the current Turn-Based round.',
     inputSchema: {
       type: 'object',
       properties: {
         targetId: { type: 'string', description: 'Target entity ID, GUID substring, or display name.' },
+        combatMode: { type: 'string', enum: ['realtime', 'turn-based', 'fast-turn-based'], description: 'Optional combat mode switch.' },
+        calledShot: { type: 'string', enum: ['none', 'head', 'arms', 'legs'], description: 'Optional Called Shot body zone.' },
+        endTurn: { type: 'boolean', description: 'End the active Turn-Based round and refill Action Points.' },
       },
-      required: ['targetId'],
+    },
+  },
+  {
+    name: 'playtest_thievery',
+    description: 'Execute stealth & thievery skills on live .oamod world entities: toggle Prowl stealth, pick locks on doors/chests, pickpocket NPCs, or spot and disarm traps.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['prowl', 'lockpick', 'pickpocket', 'spot-traps', 'disarm-trap'], description: 'Thievery skill action.' },
+        targetId: { type: 'string', description: 'Optional door, chest, trap, or NPC target ID/name.' },
+        enabled: { type: 'boolean', description: 'Explicit prowl state when action is prowl.' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'playtest_fate',
+    description: 'Award a deed-based Fate Point, queue one of the 12 Fate Point powers (critical-hit, heal-full, lockpick, pickpocket, disarm-trap, prowl, identify, good-reaction, max-damage, backstab), or cancel a queued Fate power.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['queue', 'award', 'cancel'], description: 'Fate Point action (default queue).' },
+        power: { type: 'string', description: 'Fate Power ID when action is queue.' },
+        deedId: { type: 'string', description: 'Deed ID when awarding a Fate Point.' },
+      },
+    },
+  },
+  {
+    name: 'playtest_rest',
+    description: 'Rest / make camp (1-hour, 2-hours, 4-hours, 8-hours, until-morning, until-evening, until-healed), checking for nearby hostiles, advancing the world clock, and restoring Health & Fatigue.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['1-hour', '2-hours', '4-hours', '8-hours', 'until-morning', 'until-evening', 'until-healed'], description: 'Rest duration.' },
+      },
     },
   },
   {
@@ -286,6 +331,12 @@ async function dispatchTool(name: string, args: Record<string, unknown>): Promis
       return textResult(await callPlaytestApi('POST', '/loot', args))
     case 'playtest_attack':
       return textResult(await callPlaytestApi('POST', '/attack', args))
+    case 'playtest_thievery':
+      return textResult(await callPlaytestApi('POST', '/thievery', args))
+    case 'playtest_fate':
+      return textResult(await callPlaytestApi('POST', '/fate', args))
+    case 'playtest_rest':
+      return textResult(await callPlaytestApi('POST', '/rest', args))
     case 'playtest_item':
       return textResult(await callPlaytestApi('POST', '/item', args))
     case 'playtest_travel':

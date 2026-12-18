@@ -63,13 +63,35 @@
                   <div>Heal Rate: {{this.heroInitialStats.healRate}}</div>
                   <div>Poison Recovery: {{this.heroInitialStats.poisonRec}}</div>
                   <div>Reaction Modifier: {{this.heroInitialStats.reactMod}}</div>
+                  <div>Gold: {{this.chargenRemainingGold}} · Apt: {{this.heroInitialStats.aptitude}}</div>
                 </div>
               </div>
             </div>
 
             <div class="oa-pregen-bio-box">
-              <div class="oa-pregen-stats-hdr">{{this.heroLoreHeading}}</div>
-              <div>{{this.heroLoreDescription}}</div>
+              <div class="oa-pregen-stats-hdr oa-chargen-bio-hdr">
+                <span>{{this.heroLoreHeading}}</span>
+                <button type="button" class="oa-chargen-shop-toggle" data-chargen-open-shop {{on "click" this.toggleChargenShop}}>
+                  {{#if this.isChargenShopOpen}}Back to Lore{{else}}Shop Gear ({{this.chargenRemainingGold}}g){{/if}}
+                </button>
+              </div>
+              {{#if this.isChargenShopOpen}}
+                <div class="oa-chargen-shop-list" data-arcanum-chargen-shop>
+                  {{#each this.chargenShopRows as |row|}}
+                    <div class="oa-chargen-shop-row" data-shop-item={{row.itemId}}>
+                      <span class="oa-chargen-shop-name">{{row.name}}</span>
+                      <span class="oa-chargen-shop-meta">{{row.priceGold}}g · {{row.weightStone}}st</span>
+                      <div class="oa-chargen-shop-ctrls">
+                        <button type="button" class="oa-chargen-shop-btn" disabled={{unless row.canRemove true}} data-shop-remove={{row.itemId}} {{on "click" (fn this.removeChargenShopItem row.itemId)}}>-</button>
+                        <span class="oa-chargen-shop-qty">{{row.count}}</span>
+                        <button type="button" class="oa-chargen-shop-btn" disabled={{unless row.canAdd true}} data-shop-add={{row.itemId}} {{on "click" (fn this.addChargenShopItem row.itemId)}}>+</button>
+                      </div>
+                    </div>
+                  {{/each}}
+                </div>
+              {{else}}
+                <div>{{this.heroLoreDescription}}</div>
+              {{/if}}
             </div>
           </div>
           <div class="oa-chargen-bottom oa-chargen-bottom--arrows">
