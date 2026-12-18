@@ -183,13 +183,60 @@ const TOOLS = [
   },
   {
     name: 'playtest_travel',
-    description: 'Travel overland across Arcanum to a discovered World Map area (e.g. "Shrouded Hills" or area ID "1"), streaming sectors on both authority server and WebGPU client.',
+    description: 'Plot a dotted overland trail, travel overland across Arcanum (optionally triggering a random road/wilderness ambush), or resolve an active overland random encounter (fight, evade, bribe).',
     inputSchema: {
       type: 'object',
       properties: {
-        destination: { type: 'string', description: 'Destination area name (e.g. "Shrouded Hills") or numeric area ID.' },
+        destination: { type: 'string', description: 'Destination area name (e.g. "Shrouded Hills", "Tarant") or numeric area ID.' },
+        plotOnly: { type: 'boolean', description: 'Select destination on mapWin to plot the dotted trail without moving yet.' },
+        triggerEncounter: { type: 'boolean', description: 'Trigger an interactive overland random encounter midway along the trail.' },
+        encounterKind: { type: 'string', enum: ['molochean', 'wolves', 'orcs'], description: 'Optional encounter type.' },
+        resolveEncounter: { type: 'string', enum: ['fight', 'evade', 'bribe'], description: 'Resolve an active overland random encounter and arrive at destination.' },
       },
-      required: ['destination'],
+    },
+  },
+  {
+    name: 'playtest_map',
+    description: 'Switch mapWin between World Map and Local Town Map (fog-of-war sector chart with landmarks), or pin/delete custom player Map Notes synced to the Logbook Note tab.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['world', 'local'], description: 'Map view mode.' },
+        addNote: { type: 'string', description: 'Pin a custom map note with this title at the hero tile.' },
+        noteText: { type: 'string', description: 'Optional detail text for the custom map note.' },
+        deleteNote: { type: 'string', description: 'Note ID or title substring to remove.' },
+      },
+    },
+  },
+  {
+    name: 'playtest_service',
+    description: 'Use the Repair skill on worn weapons/armor, pay for NPC services (Blacksmith repair, Wise Woman identify, Healer heal, Innkeeper safe room rental), or gamble gold/items at dice.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['repair-skill', 'merchant-repair', 'identify', 'heal', 'inn-bed', 'gamble'], description: 'Service or gambling action.' },
+        item: { type: 'string', description: 'Optional target item ID or name substring.' },
+        npcName: { type: 'string', description: 'Optional NPC name providing the service.' },
+        wager: { type: 'number', description: 'Gold wager amount when action is gamble (default 50).' },
+        forItem: { type: 'boolean', description: 'Wager for an enchanted item prize when action is gamble.' },
+        preWear: { type: 'number', description: 'Optional durability wear to apply before testing repair-skill.' },
+        roll: { type: 'number', description: 'Optional deterministic d100 roll override for gamble.' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'playtest_follower',
+    description: 'Inspect a recruited companion Paperdoll inventory or Character Sheet, transfer/equip weapons & armor onto followers, take items back, or issue follow/wait orders.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['inspect-inventory', 'inspect-sheet', 'hero', 'give', 'take', 'equip', 'unequip', 'order'], description: 'Follower management action.' },
+        follower: { type: 'string', description: 'Recruited companion name (e.g. "Virgil", "Sogg Mead Mug", "Magnus").' },
+        item: { type: 'string', description: 'Item ID, name substring, or equipment slot.' },
+        order: { type: 'string', enum: ['follow', 'wait'], description: 'Companion order when action is order.' },
+      },
+      required: ['action'],
     },
   },
   {
@@ -341,6 +388,12 @@ async function dispatchTool(name: string, args: Record<string, unknown>): Promis
       return textResult(await callPlaytestApi('POST', '/item', args))
     case 'playtest_travel':
       return textResult(await callPlaytestApi('POST', '/travel', args))
+    case 'playtest_map':
+      return textResult(await callPlaytestApi('POST', '/map', args))
+    case 'playtest_service':
+      return textResult(await callPlaytestApi('POST', '/service', args))
+    case 'playtest_follower':
+      return textResult(await callPlaytestApi('POST', '/follower', args))
     case 'playtest_barter':
       return textResult(await callPlaytestApi('POST', '/barter', args))
     case 'playtest_spell':

@@ -274,6 +274,20 @@ async function cliMain(): Promise<void> {
       action: { type: 'string', default: 'take-all' },
       item: { type: 'string' },
       destination: { type: 'string' },
+      'plot-only': { type: 'boolean', default: false },
+      'trigger-encounter': { type: 'boolean', default: false },
+      'encounter-kind': { type: 'string' },
+      'resolve-encounter': { type: 'string' },
+      'add-note': { type: 'string' },
+      'note-text': { type: 'string' },
+      'delete-note': { type: 'string' },
+      npc: { type: 'string' },
+      wager: { type: 'string' },
+      'for-item': { type: 'boolean', default: false },
+      'pre-wear': { type: 'string' },
+      roll: { type: 'string' },
+      follower: { type: 'string' },
+      order: { type: 'string' },
       window: { type: 'string' },
       'save-slot': { type: 'string' },
       'load-slot': { type: 'string' },
@@ -379,7 +393,40 @@ async function cliMain(): Promise<void> {
       result = await callPlaytestApi('POST', '/item', { itemId: String(values.item ?? '') })
       break
     case 'travel':
-      result = await callPlaytestApi('POST', '/travel', { destination: String(values.destination ?? '') })
+      result = await callPlaytestApi('POST', '/travel', {
+        ...(typeof values.destination === 'string' ? { destination: values.destination } : {}),
+        ...(values['plot-only'] ? { plotOnly: true } : {}),
+        ...(values['trigger-encounter'] ? { triggerEncounter: true } : {}),
+        ...(typeof values['encounter-kind'] === 'string' ? { encounterKind: values['encounter-kind'] } : {}),
+        ...(typeof values['resolve-encounter'] === 'string' ? { resolveEncounter: values['resolve-encounter'] } : {}),
+      })
+      break
+    case 'map':
+      result = await callPlaytestApi('POST', '/map', {
+        ...(values.mode === 'world' || values.mode === 'local' ? { mode: values.mode } : {}),
+        ...(typeof values['add-note'] === 'string' ? { addNote: values['add-note'] } : {}),
+        ...(typeof values['note-text'] === 'string' ? { noteText: values['note-text'] } : {}),
+        ...(typeof values['delete-note'] === 'string' ? { deleteNote: values['delete-note'] } : {}),
+      })
+      break
+    case 'service':
+      result = await callPlaytestApi('POST', '/service', {
+        action: typeof values.action === 'string' && values.action !== 'take-all' ? values.action : 'identify',
+        ...(typeof values.item === 'string' ? { item: values.item } : {}),
+        ...(typeof values.npc === 'string' ? { npcName: values.npc } : {}),
+        ...(typeof values.wager === 'string' ? { wager: Number(values.wager) } : {}),
+        ...(values['for-item'] ? { forItem: true } : {}),
+        ...(typeof values['pre-wear'] === 'string' ? { preWear: Number(values['pre-wear']) } : {}),
+        ...(typeof values.roll === 'string' ? { roll: Number(values.roll) } : {}),
+      })
+      break
+    case 'follower':
+      result = await callPlaytestApi('POST', '/follower', {
+        action: typeof values.action === 'string' && values.action !== 'take-all' ? values.action : 'inspect-inventory',
+        ...(typeof values.follower === 'string' ? { follower: values.follower } : typeof values.name === 'string' ? { follower: values.name } : {}),
+        ...(typeof values.item === 'string' ? { item: values.item } : {}),
+        ...(typeof values.order === 'string' ? { order: values.order } : {}),
+      })
       break
     case 'barter':
       result = await callPlaytestApi('POST', '/barter', {
@@ -449,7 +496,7 @@ async function cliMain(): Promise<void> {
       break
     default:
       console.info(
-        'Usage: node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts <launch|status|start-game|walk|interact|attack|thievery|fate|rest|dialogue|loot|barter|item|spell|craft|travel|ui|screenshot|perfetto-start|perfetto-stop|perfetto-query|stop> [options]',
+        'Usage: node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts <launch|status|start-game|walk|interact|attack|thievery|fate|rest|dialogue|loot|barter|item|spell|craft|travel|map|service|follower|ui|screenshot|perfetto-start|perfetto-stop|perfetto-query|stop> [options]',
       )
       return
   }

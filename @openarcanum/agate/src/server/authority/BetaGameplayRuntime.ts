@@ -1342,19 +1342,36 @@ export default class BetaGameplayRuntime {
         case 'repair-item': {
           const itemId = typeof raw.itemId === 'string' ? raw.itemId : ''
           const item = actor.inventory.find(i => i.id === itemId)
-          if (!item) return { ok: false, code: 'UNKNOWN_ITEM', message: 'Item not found in inventory' }
-          const repaired = repairItemDurability(
-            { itemId: item.id, condition: item.condition, maxCondition: item.maxCondition, broken: item.condition <= 0 },
-            actor.skills.repair?.ranks ?? 0,
-            trainingTierToNumber(actor.skills.repair?.training ?? 'none'),
-          )
-          item.condition = repaired.condition
-          item.maxCondition = repaired.maxCondition
+          if (!item && !(typeof raw.condition === 'number' && typeof raw.maxCondition === 'number')) {
+            return { ok: false, code: 'UNKNOWN_ITEM', message: 'Item not found in inventory' }
+          }
+          const curCond = item ? item.condition : Math.max(0, Math.trunc(Number(raw.condition)))
+          const curMax = item ? item.maxCondition : Math.max(1, Math.trunc(Number(raw.maxCondition)))
+          const fateRepair = actor.queuedFateAction === 'critical-success'
+          if (fateRepair) actor.queuedFateAction = null
+          const repaired = fateRepair
+            ? { itemId: item?.id ?? (itemId || 'retail-item'), condition: curMax, maxCondition: curMax, broken: false }
+            : repairItemDurability(
+                { itemId: item?.id ?? (itemId || 'retail-item'), condition: curCond, maxCondition: curMax, broken: curCond <= 0 },
+                actor.skills.repair?.ranks ?? 0,
+                trainingTierToNumber(actor.skills.repair?.training ?? 'none'),
+              )
+          if (item) {
+            item.condition = repaired.condition
+            item.maxCondition = repaired.maxCondition
+          }
           this.#touched = true
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'repair-item', itemId, condition: item.condition, maxCondition: item.maxCondition, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'repair-item',
+              itemId: repaired.itemId,
+              condition: repaired.condition,
+              maxCondition: repaired.maxCondition,
+              fateUsed: fateRepair,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:repair', sourceTile: ctx.location }],
           }
         }
@@ -1993,15 +2010,19 @@ export default class BetaGameplayRuntime {
             mutated: true,
             result: { kind: 'overland-travel', destinationId, journey, activeEncounter: this.#activeEncounter, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'music', soundId: `music:${destinationId}` }],
-            requestedTransition: {
-              destinationLocationId: destinationId,
-              targetMapId: typeof raw.targetMapId === 'string' && raw.targetMapId ? raw.targetMapId : journey.destination.mapId,
-              sectorX: typeof raw.tileX === 'number' && Number.isFinite(raw.tileX) ? Math.floor(raw.tileX / 64) : journey.destination.x,
-              sectorY: typeof raw.tileY === 'number' && Number.isFinite(raw.tileY) ? Math.floor(raw.tileY / 64) : journey.destination.y,
-              ...(typeof raw.tileX === 'number' && Number.isFinite(raw.tileX) && typeof raw.tileY === 'number' && Number.isFinite(raw.tileY)
-                ? { tileX: Math.trunc(raw.tileX), tileY: Math.trunc(raw.tileY) }
-                : {}),
-            },
+            ...(raw.pauseForEncounter === true
+              ? {}
+              : {
+                  requestedTransition: {
+                    destinationLocationId: destinationId,
+                    targetMapId: typeof raw.targetMapId === 'string' && raw.targetMapId ? raw.targetMapId : journey.destination.mapId,
+                    sectorX: typeof raw.tileX === 'number' && Number.isFinite(raw.tileX) ? Math.floor(raw.tileX / 64) : journey.destination.x,
+                    sectorY: typeof raw.tileY === 'number' && Number.isFinite(raw.tileY) ? Math.floor(raw.tileY / 64) : journey.destination.y,
+                    ...(typeof raw.tileX === 'number' && Number.isFinite(raw.tileX) && typeof raw.tileY === 'number' && Number.isFinite(raw.tileY)
+                      ? { tileX: Math.trunc(raw.tileX), tileY: Math.trunc(raw.tileY) }
+                      : {}),
+                  },
+                }),
           }
         }
 
@@ -2261,13 +2282,50 @@ export default class BetaGameplayRuntime {
 
         case 'resolve-encounter': {
           if (!this.#activeEncounter) return { ok: false, code: 'NO_ENCOUNTER', message: 'No Overland random encounter is currently active' }
-          const action = raw.action === 'flee' ? 'flee' : 'fight'
+          const action =
+            raw.action === 'flee' || raw.action === 'evade' || raw.action === 'bribe'
+              ? raw.action
+              : 'fight'
           const enc = this.#activeEncounter
           let awardedXp = 0
+          let goldDelta = 0
+          let fateUsed = false
           if (action === 'fight') {
             awardedXp = enc.enemies.length * 60
+            goldDelta = enc.enemies.length * 25
+            actor.gold += goldDelta
             for (const pid of ctx.activePlayerIds) {
-              this.actorStates.ensureActor(pid).experiencePoints += awardedXp
+              const p = this.actorStates.ensureActor(pid)
+              p.experiencePoints += awardedXp
+              while (p.level < 50 && p.experiencePoints >= p.level * 1000) {
+                p.level += 1
+                p.unspentPoints += p.level % 5 === 0 ? 2 : 1
+              }
+            }
+          } else if (action === 'evade') {
+            if (actor.queuedFateAction === 'prowl' || actor.queuedFateAction === 'critical-success') {
+              actor.queuedFateAction = null
+              fateUsed = true
+            }
+            const prowlRanks = actor.skills.prowling?.ranks ?? 0
+            awardedXp = fateUsed || prowlRanks >= 1 ? 35 : 15
+            if (!fateUsed && prowlRanks < 1) {
+              actor.fatiguePoints = Math.max(0, actor.fatiguePoints - 4)
+            }
+            actor.experiencePoints += awardedXp
+          } else if (action === 'bribe') {
+            const persRanks = actor.skills.persuasion?.ranks ?? 0
+            if (persRanks >= 2 || actor.queuedFateAction === 'critical-success') {
+              if (actor.queuedFateAction === 'critical-success') {
+                actor.queuedFateAction = null
+                fateUsed = true
+              }
+              awardedXp = 45
+              actor.experiencePoints += awardedXp
+            } else {
+              const toll = Math.min(actor.gold, 50)
+              actor.gold = Math.max(0, actor.gold - toll)
+              goldDelta = -toll
             }
           } else {
             actor.fatiguePoints = Math.max(0, actor.fatiguePoints - 8)
@@ -2277,7 +2335,15 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'resolve-encounter', action, encounterId: enc.id, awardedXp, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'resolve-encounter',
+              action,
+              encounterId: enc.id,
+              awardedXp,
+              goldDelta,
+              fateUsed,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: action === 'fight' ? 'sfx:victory' : 'sfx:flee' }],
           }
         }

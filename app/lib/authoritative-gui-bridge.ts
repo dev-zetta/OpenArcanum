@@ -43,6 +43,34 @@ export interface WrittenDocumentView {
   readonly pages: readonly string[]
 }
 
+export interface CustomMapNote {
+  readonly id: string
+  readonly mapId: string
+  readonly areaName: string
+  readonly tile: readonly [number, number]
+  readonly title: string
+  readonly text: string
+  readonly createdAt: string
+}
+
+export interface ActiveOverlandEncounter {
+  readonly id: string
+  readonly title: string
+  readonly subtitle: string
+  readonly kind: 'molochean' | 'wolves' | 'orcs'
+  readonly originAreaId: number
+  readonly originName: string
+  readonly destAreaId: number
+  readonly destName: string
+  readonly destTile: readonly [number, number]
+  readonly midpointW: number
+  readonly midpointS: number
+  readonly travelHours: number
+  readonly enemies: readonly string[]
+  readonly lootDropLabel: string
+  readonly lootPrototypeId: number
+}
+
 export interface SelectedHeroIdentity {
   readonly name: string
   readonly race: string
@@ -807,6 +835,11 @@ export class AuthoritativeGuiBridge {
 
   private selectedInventoryItemId: string | null = null
   private selectedDestinationId: string | null = null
+  private mapViewMode: 'world' | 'local' = 'world'
+  private localMapRadiusTiles = 42
+  private readonly visitedLocalSectors = new Set<string>()
+  private readonly customMapNotes: CustomMapNote[] = []
+  private activeOverlandEncounter: ActiveOverlandEncounter | null = null
   private mapZoomMode: 'zoomed' | 'whole' = 'whole'
   private mapPanX = -297
   private mapPanY = -1110
@@ -927,6 +960,10 @@ export class AuthoritativeGuiBridge {
   private readonly spottedWorldTrapIds = new Set<string>()
   private readonly disarmedWorldTrapIds = new Set<string>()
   private readonly pickpocketedWorldNpcIds = new Set<string>()
+  private readonly itemDurability = new Map<string, { condition: number; maxCondition: number }>()
+  private inspectedCompanionName: string | null = null
+  private readonly companionInventories = new Map<string, ItemRow[]>()
+  private readonly companionEquippedSlots = new Map<string, Map<EquipmentSlot, ItemRow>>()
   private epilogueCompleted = false
   private epilogueEndingId: string | null = null
   private readonly campaignSlotMemory = new Map<string, Record<string, unknown>>()
@@ -1836,7 +1873,9 @@ export class AuthoritativeGuiBridge {
     const nearbyHostile = this.findNearbyLivingHostile(3.2)
     if (nearbyHostile) {
       const hasVelorien = this.completedPaganAltars.has('velorien')
-      const armorMitigation = this.localEquippedSlots.has('torso') ? 2 : 0
+      const equippedTorso = this.localEquippedSlots.get('torso')
+      if (equippedTorso) this.degradeItemDurability(equippedTorso, 2)
+      const armorMitigation = equippedTorso && (this.getItemDurability(equippedTorso)?.condition ?? 100) > 0 ? 2 : 0
       enemyCounterDamage = Math.max(1, Math.round((5 - armorMitigation) * (hasVelorien ? 0.7 : 1)))
       this.pushLog(`${nearbyHostile.name} counter-attacks during the enemy turn for ${enemyCounterDamage} dmg!`)
     }
@@ -1845,6 +1884,359 @@ export class AuthoritativeGuiBridge {
     this.pushLog(`Turn ended — Round ${round} begins (${vm.remainingAp}/${vm.maxAp} AP).`)
     this.scheduleSync(0)
     return { ok: true, round, ap: vm.remainingAp, maxAp: vm.maxAp, enemyCounterDamage }
+  }
+
+  isDurableGearItem(item: { readonly id: string; readonly label: string; readonly type?: string }): boolean {
+    if (item.id === '__pc_gold__') return false
+    const t = (item.type ?? '').toLowerCase()
+    const l = item.label.toLowerCase()
+    if (t === 'ammo' || t === 'gold' || t === 'food' || t === 'key' || t === 'written' || t === 'scroll') return false
+    if (/\bbullet|\barrow|\bcoin|\bgold\b|potion|salve|note|letter|journal|passport|matchbook/i.test(l)) return false
+    return t === 'weapon' || t === 'armor' || this.inferEquipmentSlot(item) !== null
+  }
+
+  getItemDurability(item: { readonly id: string; readonly label: string; readonly type?: string }): { condition: number; maxCondition: number } | null {
+    if (!this.isDurableGearItem(item)) return null
+    const local = this.itemDurability.get(item.id)
+    if (local) return local
+    const snapItem = this.controller.viewModel.snapshot?.actor.inventory.find(s => s.id === item.id)
+    if (snapItem && typeof snapItem.condition === 'number' && typeof snapItem.maxCondition === 'number') {
+      const entry = { condition: snapItem.condition, maxCondition: snapItem.maxCondition }
+      this.itemDurability.set(item.id, entry)
+      return entry
+    }
+    const seeded = { condition: 100, maxCondition: 100 }
+    this.itemDurability.set(item.id, seeded)
+    return seeded
+  }
+
+  private degradeItemDurability(item: { readonly id: string; readonly label: string; readonly type?: string } | undefined, wearAmount = 2): { condition: number; maxCondition: number; brokeNow: boolean } | null {
+    if (!item) return null
+    const cur = this.getItemDurability(item)
+    if (!cur) return null
+    const prev = cur.condition
+    const nextCond = Math.max(0, prev - Math.max(1, Math.trunc(wearAmount)))
+    const updated = { condition: nextCond, maxCondition: cur.maxCondition }
+    this.itemDurability.set(item.id, updated)
+    const brokeNow = prev > 0 && nextCond <= 0
+    if (brokeNow) {
+      this.pushLog(`Warning: ${item.label} has broken (0/${cur.maxCondition} durability)! Repair it soon.`)
+    }
+    return { ...updated, brokeNow }
+  }
+
+  async repairInventoryItem(
+    itemQuery?: string,
+    options?: { readonly preWear?: number },
+  ): Promise<{
+    ok: boolean
+    item?: string
+    itemId?: string
+    previousCondition?: number
+    condition?: number
+    maxCondition?: number
+    repairSkillRanks?: number
+    repairTraining?: string
+    fateUsed?: boolean
+    error?: string
+  }> {
+    const q = (itemQuery ?? this.selectedInventoryItemId ?? '').trim().toLowerCase()
+    const equippedCandidates = [...this.localEquippedSlots.values()]
+    const invCandidates = this.getUnifiedInventoryItems()
+    const allDurable = [...equippedCandidates, ...invCandidates.filter(i => !equippedCandidates.some(e => e.id === i.id))]
+      .filter(i => this.isDurableGearItem(i))
+    let target = q
+      ? allDurable.find(i => i.id.toLowerCase() === q || i.id.toLowerCase().includes(q) || i.label.toLowerCase().includes(q))
+      : allDurable.find(i => (this.getItemDurability(i)?.condition ?? 100) < (this.getItemDurability(i)?.maxCondition ?? 100)) ?? allDurable[0]
+    if (!target) {
+      return { ok: false, error: q ? `No repairable weapon or armor matched "${itemQuery}"` : 'No repairable weapon or armor carried' }
+    }
+    if (typeof options?.preWear === 'number' && options.preWear > 0) {
+      this.degradeItemDurability(target, options.preWear)
+    }
+    const before = this.getItemDurability(target) ?? { condition: 85, maxCondition: 100 }
+    const sk = this.getEffectiveSkillState('repair')
+    const queuedFate = this.controller.viewModel.snapshot?.actor.queuedFateAction
+    if (sk.ranks < 1 && queuedFate !== 'critical-success') {
+      const msg = `Cannot field-repair ${target.label}: invest at least 1 rank in Repair (or visit a Blacksmith).`
+      this.pushLog(msg)
+      this.scheduleSync(0)
+      return { ok: false, item: target.label, itemId: target.id, previousCondition: before.condition, error: msg }
+    }
+    const startCond = before.condition >= before.maxCondition ? Math.max(1, before.maxCondition - 12) : before.condition
+    const res = (await this.dispatchBeta('repair-item', {
+      itemId: target.id,
+      condition: startCond,
+      maxCondition: before.maxCondition,
+    })) as { condition?: number; maxCondition?: number; fateUsed?: boolean } | null
+    if (!res) {
+      return { ok: false, item: target.label, itemId: target.id, error: 'Field repair failed' }
+    }
+    const nextCond = res.condition ?? before.maxCondition
+    const nextMax = res.maxCondition ?? before.maxCondition
+    const fateUsed = Boolean(res.fateUsed)
+    this.itemDurability.set(target.id, { condition: nextCond, maxCondition: nextMax })
+    this.pushLog(
+      `Repaired ${target.label} (${startCond}/${before.maxCondition} → ${nextCond}/${nextMax} HP${sk.training === 'master' ? ', Master Repair: 0 max loss' : ''}${fateUsed ? ', Fate Critical!' : ''}).`,
+    )
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      item: target.label,
+      itemId: target.id,
+      previousCondition: startCond,
+      condition: nextCond,
+      maxCondition: nextMax,
+      repairSkillRanks: sk.ranks,
+      repairTraining: sk.training,
+      fateUsed,
+    }
+  }
+
+  async useNpcService(
+    service: 'repair' | 'identify' | 'heal' | 'inn-bed',
+    options?: { readonly itemQuery?: string; readonly npcName?: string; readonly spawnUnidentifiedIfNone?: boolean },
+  ): Promise<{
+    ok: boolean
+    service: 'repair' | 'identify' | 'heal' | 'inn-bed'
+    npcName: string
+    feePaid?: number
+    remainingGold?: number
+    repairedItems?: readonly string[]
+    identifiedItems?: readonly string[]
+    calendar?: { day: number; hour: number; minute: number }
+    hp?: readonly [number, number]
+    fatigue?: readonly [number, number]
+    error?: string
+  }> {
+    const snapBefore = this.controller.viewModel.snapshot
+    const goldBefore = snapBefore?.actor.gold ?? 0
+    const defaultNpc =
+      service === 'identify'
+        ? 'Wise Woman'
+        : service === 'repair'
+          ? (this.activeRetailMerchant?.npcName ?? 'Lloyd Gurloes (Blacksmith)')
+          : service === 'inn-bed'
+            ? 'Innkeeper'
+            : 'Doc Roberts'
+    const npcName = options?.npcName?.trim() || defaultNpc
+
+    if (service === 'inn-bed') {
+      const fee = 25
+      if (goldBefore < fee) {
+        const msg = `${npcName}: "A room for the night costs ${fee} gold coins (you carry ${goldBefore})."`
+        this.pushLog(msg)
+        this.scheduleSync(0)
+        return { ok: false, service, npcName, error: msg }
+      }
+      await this.dispatchBeta('adjust-gold', { delta: -fee })
+      await this.dispatchBeta('rest', { kind: 'inn-bed', hostileWithinRange: false })
+      const vm = this.controller.viewModel
+      const cal = vm.snapshot?.worldClock ?? { day: 2, hour: 8, minute: 0 }
+      const remGold = vm.snapshot?.actor.gold ?? Math.max(0, goldBefore - fee)
+      this.pushLog(
+        `Rented a warm bed at ${npcName}'s inn (-${fee} gold) — rested until Day ${cal.day}, ${String(cal.hour).padStart(2, '0')}:${String(cal.minute).padStart(2, '0')}. Full Health & Fatigue restored!`,
+      )
+      this.scheduleSync(0)
+      return {
+        ok: true,
+        service,
+        npcName,
+        feePaid: fee,
+        remainingGold: remGold,
+        calendar: { day: cal.day, hour: cal.hour, minute: cal.minute },
+        hp: [vm.healthVial.current, vm.healthVial.max],
+        fatigue: [vm.fatigueVial.current, vm.fatigueVial.max],
+      }
+    }
+
+    const fee = service === 'identify' ? 100 : service === 'heal' ? 50 : 40
+    if (goldBefore < fee) {
+      const msg = `${npcName}: "That ${service} service costs ${fee} gold coins (you have ${goldBefore})."`
+      this.pushLog(msg)
+      this.scheduleSync(0)
+      return { ok: false, service, npcName, error: msg }
+    }
+
+    if (service === 'identify') {
+      const q = (options?.itemQuery ?? '').trim().toLowerCase()
+      const hasUnid = this.lootedRetailItems.some(it => /^unidentified\b/i.test(it.label))
+        || (snapBefore?.actor.inventory ?? []).some(it => !it.identified)
+      if (!hasUnid && options?.spawnUnidentifiedIfNone) {
+        this.lootedRetailItems.push({
+          id: `mystery-artifact-${Date.now()}`,
+          label: 'Unidentified Magick Ring',
+          quantity: 1,
+          type: 'Armor',
+          prototypeId: 2804,
+        })
+      }
+      const res = (await this.dispatchBeta('merchant-service', { service: 'identify' })) as { feePaid?: number; remainingGold?: number } | null
+      if (!res) return { ok: false, service, npcName, error: 'Merchant identify command failed' }
+      const identifiedItems: string[] = []
+      const revealTitle = (rawLabel: string): string => {
+        const l = rawLabel.toLowerCase()
+        if (l.includes('ring')) return 'Ring of Virility (+2 CN)'
+        if (l.includes('dagger') || l.includes('blade')) return 'Arcane Dagger (+4 Magick Dmg)'
+        if (l.includes('sword')) return 'Enchanted Broadsword (+6 Dmg)'
+        if (l.includes('amulet') || l.includes('medallion')) return "Amulet of N'Tala (+1 ST, +1 CN)"
+        if (l.includes('robe') || l.includes('armor')) return 'Charmed Traveller Cloak (+12 AC)'
+        return rawLabel.replace(/^Unidentified\s+/i, 'Enchanted ')
+      }
+      for (let i = 0; i < this.lootedRetailItems.length; i++) {
+        const it = this.lootedRetailItems[i]!
+        if (!/^unidentified\b/i.test(it.label)) continue
+        if (q && !it.label.toLowerCase().includes(q) && !it.id.toLowerCase().includes(q)) continue
+        const revealed = revealTitle(it.label)
+        this.lootedRetailItems[i] = { ...it, label: revealed }
+        identifiedItems.push(revealed)
+      }
+      for (const snapIt of this.controller.viewModel.snapshot?.actor.inventory ?? []) {
+        if (!snapIt.identified) {
+          await this.dispatchBeta('identify-item', { itemId: snapIt.id })
+          identifiedItems.push(snapIt.name)
+        }
+      }
+      const remGold = this.controller.viewModel.snapshot?.actor.gold ?? Math.max(0, goldBefore - fee)
+      this.pushLog(
+        identifiedItems.length > 0
+          ? `${npcName} divined ${identifiedItems.join(', ')} (-${res.feePaid ?? fee} gold)!`
+          : `${npcName} inspected your pack — all carried artifacts are now identified (-${res.feePaid ?? fee} gold).`,
+      )
+      this.scheduleSync(0)
+      return { ok: true, service, npcName, feePaid: res.feePaid ?? fee, remainingGold: remGold, identifiedItems }
+    }
+
+    if (service === 'repair') {
+      const res = (await this.dispatchBeta('merchant-service', { service: 'repair' })) as { feePaid?: number; remainingGold?: number } | null
+      if (!res) return { ok: false, service, npcName, error: 'Merchant repair command failed' }
+      const q = (options?.itemQuery ?? '').trim().toLowerCase()
+      const repairedItems: string[] = []
+      const candidates = [...this.localEquippedSlots.values(), ...this.getUnifiedInventoryItems()]
+      const seen = new Set<string>()
+      for (const it of candidates) {
+        if (seen.has(it.id) || !this.isDurableGearItem(it)) continue
+        seen.add(it.id)
+        if (q && !it.label.toLowerCase().includes(q) && !it.id.toLowerCase().includes(q)) continue
+        const dur = this.getItemDurability(it)
+        if (dur && (dur.condition < dur.maxCondition || q)) {
+          this.itemDurability.set(it.id, { condition: dur.maxCondition, maxCondition: dur.maxCondition })
+          repairedItems.push(`${it.label} (${dur.maxCondition}/${dur.maxCondition})`)
+        }
+      }
+      const remGold = this.controller.viewModel.snapshot?.actor.gold ?? Math.max(0, goldBefore - fee)
+      this.pushLog(
+        repairedItems.length > 0
+          ? `${npcName} forged & restored ${repairedItems.join(', ')} (-${res.feePaid ?? fee} gold)!`
+          : `${npcName} polished all equipped weapons & armor to 100% durability (-${res.feePaid ?? fee} gold).`,
+      )
+      this.scheduleSync(0)
+      return { ok: true, service, npcName, feePaid: res.feePaid ?? fee, remainingGold: remGold, repairedItems }
+    }
+
+    // service === 'heal'
+    const res = (await this.dispatchBeta('merchant-service', { service: 'heal' })) as { feePaid?: number; remainingGold?: number } | null
+    if (!res) return { ok: false, service, npcName, error: 'Healer service command failed' }
+    const vm = this.controller.viewModel
+    const remGold = vm.snapshot?.actor.gold ?? Math.max(0, goldBefore - fee)
+    this.pushLog(`${npcName} tended the party's wounds — full Health restored (-${res.feePaid ?? fee} gold)!`)
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      service,
+      npcName,
+      feePaid: res.feePaid ?? fee,
+      remainingGold: remGold,
+      hp: [vm.healthVial.current, vm.healthVial.max],
+      fatigue: [vm.fatigueVial.current, vm.fatigueVial.max],
+    }
+  }
+
+  async gambleWithNpc(
+    wagerGold = 50,
+    options?: { readonly npcName?: string; readonly forItem?: boolean; readonly roll?: number },
+  ): Promise<{
+    ok: boolean
+    npcName: string
+    wagerGold: number
+    won: boolean
+    goldDelta: number
+    remainingGold: number
+    wonItem?: string
+    gamblingRanks: number
+    gamblingTraining: string
+    error?: string
+  }> {
+    const npcName = options?.npcName?.trim() || this.activeRetailMerchant?.npcName || 'Tavern Gambler'
+    const amount = Math.max(10, Math.min(500, Math.trunc(wagerGold || 50)))
+    const curGold = this.controller.viewModel.snapshot?.actor.gold ?? 0
+    const sk = this.getEffectiveSkillState('gambling')
+    if (curGold < amount) {
+      const msg = `${npcName}: "Put ${amount} gold on the table first (you only carry ${curGold})."`
+      this.pushLog(msg)
+      this.scheduleSync(0)
+      return {
+        ok: false,
+        npcName,
+        wagerGold: amount,
+        won: false,
+        goldDelta: 0,
+        remainingGold: curGold,
+        gamblingRanks: sk.ranks,
+        gamblingTraining: sk.training,
+        error: msg,
+      }
+    }
+    const res = (await this.dispatchBeta('gamble', {
+      wagerGold: amount,
+      ...(typeof options?.roll === 'number' ? { roll: options.roll } : {}),
+    })) as { outcome?: { won?: boolean; goldDelta?: number; wonItemId?: string | null }; remainingGold?: number } | null
+    if (!res?.outcome) {
+      return {
+        ok: false,
+        npcName,
+        wagerGold: amount,
+        won: false,
+        goldDelta: 0,
+        remainingGold: curGold,
+        gamblingRanks: sk.ranks,
+        gamblingTraining: sk.training,
+        error: 'Gambling wager could not be resolved',
+      }
+    }
+    const won = Boolean(res.outcome.won)
+    const goldDelta = res.outcome.goldDelta ?? (won ? amount : -amount)
+    const remainingGold = res.remainingGold ?? (this.controller.viewModel.snapshot?.actor.gold ?? curGold + goldDelta)
+    let wonItem: string | undefined
+    if (won && (options?.forItem || amount >= 100 || res.outcome.wonItemId)) {
+      const prizeLabel = amount >= 150 ? 'Unidentified Enchanted Dagger' : 'Unidentified Magick Ring'
+      const prizeId = `gamble-prize-${Date.now()}`
+      this.lootedRetailItems.push({
+        id: prizeId,
+        label: prizeLabel,
+        quantity: 1,
+        type: prizeLabel.includes('Dagger') ? 'Weapon' : 'Armor',
+        prototypeId: prizeLabel.includes('Dagger') ? 6001 : 2804,
+      })
+      wonItem = prizeLabel
+    }
+    this.pushLog(
+      won
+        ? `Won dice wager against ${npcName} (+${goldDelta} gold${wonItem ? ` & ${wonItem}` : ''}; Gambling Rank ${sk.ranks})!`
+        : `Lost dice wager to ${npcName} (${goldDelta} gold; Gambling Rank ${sk.ranks}).`,
+    )
+    this.scheduleSync(0)
+    return {
+      ok: true,
+      npcName,
+      wagerGold: amount,
+      won,
+      goldDelta,
+      remainingGold,
+      ...(wonItem ? { wonItem } : {}),
+      gamblingRanks: sk.ranks,
+      gamblingTraining: sk.training,
+    }
   }
 
   private findNearbyLivingHostile(maxDistTiles = 18): { readonly id: string; readonly name: string; readonly distance: number } | null {
@@ -2324,6 +2716,7 @@ export class AuthoritativeGuiBridge {
     targetId?: string
     name?: string
     weapon?: string
+    weaponCondition?: readonly [number, number]
     ranged?: boolean
     shotsFired?: number
     ammoRemaining?: number
@@ -2470,7 +2863,12 @@ export class AuthoritativeGuiBridge {
     const wieldingFalchion = Boolean(
       equippedWeapon && (equippedWeapon.id.includes('6B6F22E4') || /kryggird|falchion/i.test(equippedWeapon.label)),
     )
+    const preWeaponDur = equippedWeapon ? this.getItemDurability(equippedWeapon) : null
+    const weaponBrokenBefore = Boolean(preWeaponDur && preWeaponDur.condition <= 0)
     let heroDamage = wieldingFalchion ? 28 : /rapier/i.test(wLower) ? 11 : /sword|katana|axe|mace|hammer/i.test(wLower) ? 12 : equippedWeapon ? 8 : 4
+    if (weaponBrokenBefore) {
+      heroDamage = Math.max(2, Math.round(heroDamage * 0.5))
+    }
     let shotsFired = 1
     let ammoRemaining: number | undefined
     let criticalEffect = 'normal'
@@ -2533,6 +2931,7 @@ export class AuthoritativeGuiBridge {
       }
       this.syncPlayerStealthVisual(false)
     }
+    const weaponWear = equippedWeapon ? this.degradeItemDurability(equippedWeapon, 2) : null
     const activePartyOrder = (kw: string) =>
       [...this.recruitedNpcNames].some(n => n.toLowerCase().includes(kw) && this.recruitedFollowerOrders.get(n) !== 'wait')
     const hasVirgil = this.recruitedNpcNames.has('Virgil') && this.recruitedFollowerOrders.get('Virgil') !== 'wait'
@@ -2553,24 +2952,27 @@ export class AuthoritativeGuiBridge {
     const hasBane = activePartyOrder('bane')
     const hasGorgoth = activePartyOrder('gorgoth')
     const hasKraka = activePartyOrder('kraka')
-    const virgilDmg = hasVirgil ? 6 : 0
-    const soggDmg = hasSogg ? 10 : 0
-    const magnusDmg = hasMagnus ? 9 : 0
-    const chukkaDmg = hasChukka ? 11 : 0
-    const ravenDmg = hasRaven ? 9 : 0
-    const arronaxDmg = hasArronax ? 18 : 0
+    const virgilBonus = hasVirgil ? this.computeCompanionWeaponBonus('Virgil') : { bonus: 0, weaponLabel: null }
+    const soggBonus = hasSogg ? this.computeCompanionWeaponBonus('Sogg Mead Mug') : { bonus: 0, weaponLabel: null }
+    const magnusBonus = hasMagnus ? this.computeCompanionWeaponBonus('Magnus') : { bonus: 0, weaponLabel: null }
+    const virgilDmg = hasVirgil ? 6 + virgilBonus.bonus : 0
+    const soggDmg = hasSogg ? 10 + soggBonus.bonus : 0
+    const magnusDmg = hasMagnus ? 9 + magnusBonus.bonus : 0
+    const chukkaDmg = hasChukka ? 11 + this.computeCompanionWeaponBonus('Chukka').bonus : 0
+    const ravenDmg = hasRaven ? 9 + this.computeCompanionWeaponBonus('Raven').bonus : 0
+    const arronaxDmg = hasArronax ? 18 + this.computeCompanionWeaponBonus('Arronax').bonus : 0
     const extraCompanions: readonly [boolean, string, number][] = [
-      [hasJayna, 'Jayna Stiles', 7],
-      [hasDante, 'Dante', 9],
-      [hasGeoffrey, 'Geoffrey Tarrelond-Ashe', 11],
+      [hasJayna, 'Jayna Stiles', 7 + (hasJayna ? this.computeCompanionWeaponBonus('Jayna Stiles').bonus : 0)],
+      [hasDante, 'Dante', 9 + (hasDante ? this.computeCompanionWeaponBonus('Dante').bonus : 0)],
+      [hasGeoffrey, 'Geoffrey Tarrelond-Ashe', 11 + (hasGeoffrey ? this.computeCompanionWeaponBonus('Geoffrey Tarrelond-Ashe').bonus : 0)],
       [hasDog, 'Worthless Mutt', 14],
-      [hasTorian, 'Torian Kel', 13],
-      [hasVollinger, 'Vollinger', 10],
-      [hasSebastian, 'Sebastian', 12],
-      [hasFranklin, 'Franklin Payne', 12],
-      [hasZan, "Z'an Al'urin", 11],
-      [hasBane, 'The Bane of Kree', 17],
-      [hasGorgoth, 'Gorgoth', 19],
+      [hasTorian, 'Torian Kel', 13 + (hasTorian ? this.computeCompanionWeaponBonus('Torian Kel').bonus : 0)],
+      [hasVollinger, 'Vollinger', 10 + (hasVollinger ? this.computeCompanionWeaponBonus('Vollinger').bonus : 0)],
+      [hasSebastian, 'Sebastian', 12 + (hasSebastian ? this.computeCompanionWeaponBonus('Sebastian').bonus : 0)],
+      [hasFranklin, 'Franklin Payne', 12 + (hasFranklin ? this.computeCompanionWeaponBonus('Franklin Payne').bonus : 0)],
+      [hasZan, "Z'an Al'urin", 11 + (hasZan ? this.computeCompanionWeaponBonus("Z'an Al'urin").bonus : 0)],
+      [hasBane, 'The Bane of Kree', 17 + (hasBane ? this.computeCompanionWeaponBonus('The Bane of Kree').bonus : 0)],
+      [hasGorgoth, 'Gorgoth', 19 + (hasGorgoth ? this.computeCompanionWeaponBonus('Gorgoth').bonus : 0)],
       [hasKraka, 'Kraka-tur', 20],
     ]
     const extraDmg = extraCompanions.reduce((sum, [active, , dmg]) => sum + (active ? dmg : 0), 0)
@@ -2592,13 +2994,13 @@ export class AuthoritativeGuiBridge {
       `${attackDescParts.join(' ')} → ${displayName} takes ${heroDamage} dmg!${typeof ammoRemaining === 'number' ? ` (${ammoRemaining} ammo left)` : ''}`,
     )
     if (virgilDmg > 0) {
-      this.pushLog(`Virgil strikes ${displayName} for ${virgilDmg} dmg!`)
+      this.pushLog(`Virgil strikes ${displayName}${virgilBonus.weaponLabel ? ` with ${virgilBonus.weaponLabel}` : ''} for ${virgilDmg} dmg!`)
     }
     if (soggDmg > 0) {
-      this.pushLog(`Sogg Mead Mug smashes ${displayName} for ${soggDmg} dmg!`)
+      this.pushLog(`Sogg Mead Mug smashes ${displayName}${soggBonus.weaponLabel ? ` with ${soggBonus.weaponLabel}` : ''} for ${soggDmg} dmg!`)
     }
     if (magnusDmg > 0) {
-      this.pushLog(`Magnus cleaves ${displayName} for ${magnusDmg} dmg!`)
+      this.pushLog(`Magnus cleaves ${displayName}${magnusBonus.weaponLabel ? ` with ${magnusBonus.weaponLabel}` : ''} for ${magnusDmg} dmg!`)
     }
     if (chukkaDmg > 0) {
       this.pushLog(`Chukka crushes ${displayName} for ${chukkaDmg} dmg!`)
@@ -2693,6 +3095,7 @@ export class AuthoritativeGuiBridge {
       targetId: sourceId,
       name: displayName,
       weapon: weaponName,
+      ...(weaponWear ? { weaponCondition: [weaponWear.condition, weaponWear.maxCondition] as const } : {}),
       ranged: rangedKind !== null,
       shotsFired,
       ...(typeof ammoRemaining === 'number' ? { ammoRemaining } : {}),
@@ -2711,7 +3114,20 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  async travelToOverlandArea(queryOrId: string): Promise<{ ok: boolean; areaId?: number; name?: string; description?: string; destinationTile?: readonly [number, number]; error?: string }> {
+  async travelToOverlandArea(
+    queryOrId: string,
+    options?: { readonly triggerEncounter?: boolean; readonly encounterKind?: 'molochean' | 'wolves' | 'orcs' },
+  ): Promise<{
+    ok: boolean
+    areaId?: number
+    name?: string
+    description?: string
+    destinationTile?: readonly [number, number]
+    travelHours?: number
+    encounterTriggered?: boolean
+    encounter?: ActiveOverlandEncounter
+    error?: string
+  }> {
     const q = queryOrId.trim().replace(/^area:/i, '')
     if (!q) return { ok: false, error: 'Expected overland destination name or area id' }
     const qLower = q.toLowerCase().replace(/^loc:/, '').replace(/-/g, ' ')
@@ -2773,6 +3189,102 @@ export class AuthoritativeGuiBridge {
     }
 
     this.discoveredAreaIds.add(targetArea.id)
+    const originArea = this.retailGameAreas[String(this.currentOverlandAreaId)] ?? {
+      id: this.currentOverlandAreaId,
+      name: this.currentOverlandAreaId === 2 ? 'Crash Site' : 'Shrouded Hills',
+      tile: [84176, 90226] as const,
+    }
+    const rawTileDist = Math.hypot(targetArea.tile[0] - originArea.tile[0], targetArea.tile[1] - originArea.tile[1])
+    const travelHours = Math.max(4, Math.min(96, Math.round(rawTileDist / 850) || 6))
+
+    if (options?.triggerEncounter) {
+      const originW = Math.round(originArea.tile[1] / 64)
+      const originS = Math.round(originArea.tile[0] / 64)
+      const destW = Math.round(targetArea.tile[1] / 64)
+      const destS = Math.round(targetArea.tile[0] / 64)
+      const midpointW = Math.round((originW + destW) * 0.5)
+      const midpointS = Math.round((originS + destS) * 0.5)
+      const encKind = options.encounterKind ?? (this.retailStoryState >= 1 ? 'molochean' : 'wolves')
+      const encounterSpec: ActiveOverlandEncounter =
+        encKind === 'wolves'
+          ? {
+              id: `enc-wolves-${Date.now()}`,
+              title: 'Voracious Mountain Wolves',
+              subtitle: 'A snarling pack of grey Stonewall timber wolves surrounds your camp along the trail!',
+              kind: 'wolves',
+              originAreaId: originArea.id,
+              originName: originArea.name,
+              destAreaId: targetArea.id,
+              destName: targetArea.name,
+              destTile: targetArea.tile,
+              midpointW,
+              midpointS,
+              travelHours,
+              enemies: ['Voracious Timber Wolf', 'Alpha Crag Wolf', 'Timber Wolf'],
+              lootDropLabel: 'Wolf Pelt',
+              lootPrototypeId: 15085,
+            }
+          : encKind === 'orcs'
+            ? {
+                id: `enc-orcs-${Date.now()}`,
+                title: 'Stonewall Orc Bandits',
+                subtitle: 'Armed orcish highwaymen block the mountain road and demand a toll!',
+                kind: 'orcs',
+                originAreaId: originArea.id,
+                originName: originArea.name,
+                destAreaId: targetArea.id,
+                destName: targetArea.name,
+                destTile: targetArea.tile,
+                midpointW,
+                midpointS,
+                travelHours,
+                enemies: ['Orc Highwayman', 'Orc Crossbowman'],
+                lootDropLabel: 'Unidentified Enchanted Dagger',
+                lootPrototypeId: 6001,
+              }
+            : {
+                id: `enc-molochean-${Date.now()}`,
+                title: 'Molochean Hand Ambush',
+                subtitle: 'Cloaked assassins bearing crimson hand medallions emerge from ambush on the overland trail!',
+                kind: 'molochean',
+                originAreaId: originArea.id,
+                originName: originArea.name,
+                destAreaId: targetArea.id,
+                destName: targetArea.name,
+                destTile: targetArea.tile,
+                midpointW,
+                midpointS,
+                travelHours,
+                enemies: ['Molochean Hand Assassin', 'Molochean Hand Cutthroat'],
+                lootDropLabel: 'Molochean Hand Amulet',
+                lootPrototypeId: 8179,
+              }
+      const curBetaLocEnc = this.controller.viewModel.snapshot?.overland?.currentLocationId
+      const encBetaDest = curBetaLocEnc === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant'
+      await this.dispatchBeta('overland-travel', {
+        destinationId: encBetaDest,
+        discoverFirst: true,
+        triggerEncounter: true,
+        pauseForEncounter: true,
+        terrain: encKind === 'wolves' ? 'mountain' : 'road',
+      })
+      this.selectedDestinationId = `area:${targetArea.id}`
+      this.activeOverlandEncounter = encounterSpec
+      this.mapViewMode = 'world'
+      this.openWindow('overland')
+      this.pushLog(`Overland ambush en route to ${targetArea.name}: ${encounterSpec.title} at (${midpointW} W, ${midpointS} S)!`)
+      this.scheduleSync(0)
+      return {
+        ok: true,
+        areaId: targetArea.id,
+        name: targetArea.name,
+        description: targetArea.description,
+        destinationTile: targetArea.tile,
+        travelHours,
+        encounterTriggered: true,
+        encounter: encounterSpec,
+      }
+    }
     const slugMap: Record<number, string> = {
       1: 'loc:shrouded-hills',
       2: 'loc:crash-site',
@@ -2903,11 +3415,14 @@ export class AuthoritativeGuiBridge {
     }
 
     this.currentOverlandAreaId = targetArea.id
+    this.selectedDestinationId = `area:${targetArea.id}`
+    this.activeOverlandEncounter = null
     this.activeRetailDialogue = null
     this.closeAllModalWindows()
+    this.recordCurrentLocalSector()
     this.syncStoryDrivenWorldEntities()
     this.syncFollowerPositions(destTile)
-    this.pushLog(`Traveled overland to ${targetArea.name}${targetArea.description ? ` — ${targetArea.description}` : ''}`)
+    this.pushLog(`Traveled overland to ${targetArea.name} (+${travelHours}h)${targetArea.description ? ` — ${targetArea.description}` : ''}`)
     this.scheduleSync(0)
     await new Promise(resolve => setTimeout(resolve, 350))
     return {
@@ -2916,7 +3431,614 @@ export class AuthoritativeGuiBridge {
       name: targetArea.name,
       description: targetArea.description,
       destinationTile: destTile,
+      travelHours,
+      encounterTriggered: false,
     }
+  }
+
+  async resolveOverlandEncounter(
+    strategy: 'fight' | 'evade' | 'bribe' = 'fight',
+  ): Promise<{
+    ok: boolean
+    strategy: 'fight' | 'evade' | 'bribe'
+    encounterTitle?: string
+    awardedXp?: number
+    goldDelta?: number
+    lootDropped?: readonly string[]
+    arrivedAt?: string
+    destinationTile?: readonly [number, number]
+    error?: string
+  }> {
+    const enc = this.activeOverlandEncounter
+    if (!enc) {
+      return { ok: false, strategy, error: 'No active overland random encounter to resolve' }
+    }
+    const betaRes = (await this.dispatchBeta('resolve-encounter', { action: strategy })) as {
+      awardedXp?: number
+      goldDelta?: number
+      fateUsed?: boolean
+    } | null
+    const awardedXp = betaRes?.awardedXp ?? (strategy === 'fight' ? enc.enemies.length * 60 : strategy === 'bribe' ? 45 : 35)
+    const goldDelta = betaRes?.goldDelta ?? (strategy === 'fight' ? enc.enemies.length * 25 : strategy === 'bribe' ? -50 : 0)
+    const lootDropped: string[] = []
+    if (strategy === 'fight') {
+      this.retailKills += enc.enemies.length
+      this.retailXpEarned += awardedXp
+      const dropId = `encounter-loot-${enc.kind}-${enc.lootPrototypeId}`
+      if (!this.lootedRetailItems.some(i => i.id === dropId)) {
+        this.lootedRetailItems.push({
+          id: dropId,
+          label: enc.lootDropLabel,
+          quantity: 1,
+          type: enc.lootPrototypeId === 8179 ? 'Armor' : enc.lootPrototypeId === 6001 ? 'Weapon' : 'Generic',
+          prototypeId: enc.lootPrototypeId,
+        })
+        lootDropped.push(enc.lootDropLabel)
+      }
+      if (enc.kind === 'molochean' && !this.lootedRetailItems.some(i => i.id === 'encounter-unid-ring')) {
+        this.lootedRetailItems.push({
+          id: 'encounter-unid-ring',
+          label: 'Unidentified Magick Ring',
+          quantity: 1,
+          type: 'Armor',
+          prototypeId: 2804,
+        })
+        lootDropped.push('Unidentified Magick Ring')
+      }
+      this.pushLog(
+        `Defeated ${enc.title} (+${awardedXp} XP, +${Math.max(0, goldDelta)} gold${lootDropped.length ? `, looted ${lootDropped.join(' & ')}` : ''})!`,
+      )
+    } else if (strategy === 'evade') {
+      this.retailXpEarned += awardedXp
+      this.pushLog(`Evaded ${enc.title} through stealth (+${awardedXp} XP)!`)
+    } else {
+      this.pushLog(
+        goldDelta < 0
+          ? `Paid ${Math.abs(goldDelta)} gold to bypass ${enc.title} safely.`
+          : `Parleyed past ${enc.title} with Persuasion (+${awardedXp} XP)!`,
+      )
+    }
+    this.activeOverlandEncounter = null
+    const arrived = await this.travelToOverlandArea(String(enc.destAreaId))
+    return {
+      ok: arrived.ok,
+      strategy,
+      encounterTitle: enc.title,
+      awardedXp,
+      goldDelta,
+      lootDropped,
+      ...(arrived.name ? { arrivedAt: arrived.name } : {}),
+      ...(arrived.destinationTile ? { destinationTile: arrived.destinationTile } : {}),
+      ...(arrived.error ? { error: arrived.error } : {}),
+    }
+  }
+
+  recordCurrentLocalSector(): void {
+    const clientAny = this.client as unknown as {
+      map?: { id?: string }
+      player?: { base?: { location?: { x?: number; y?: number } } }
+    }
+    const mapId = String(clientAny.map?.id ?? 'Arcanum1-024-fixed')
+    const px = Math.round(clientAny.player?.base?.location?.x ?? 0)
+    const py = Math.round(clientAny.player?.base?.location?.y ?? 0)
+    if (px <= 0 && py <= 0) return
+    const sx = Math.floor(px / 64)
+    const sy = Math.floor(py / 64)
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        this.visitedLocalSectors.add(`${mapId}:${sx + dx},${sy + dy}`)
+      }
+    }
+  }
+
+  setMapViewMode(mode: 'world' | 'local'): { ok: boolean; mode: 'world' | 'local'; noteCount: number; visitedSectors: number } {
+    this.mapViewMode = mode
+    this.recordCurrentLocalSector()
+    if (this.activeWindow !== 'overland') {
+      this.openWindow('overland')
+    } else {
+      this.scheduleSync(0)
+    }
+    return {
+      ok: true,
+      mode: this.mapViewMode,
+      noteCount: this.customMapNotes.length,
+      visitedSectors: this.visitedLocalSectors.size,
+    }
+  }
+
+  addMapNote(
+    rawTitle: string,
+    rawText = '',
+    explicitTile?: readonly [number, number],
+  ): { ok: boolean; note?: CustomMapNote; totalNotes: number; error?: string } {
+    const title = rawTitle.trim()
+    if (!title) return { ok: false, totalNotes: this.customMapNotes.length, error: 'Expected non-empty map note title' }
+    const clientAny = this.client as unknown as {
+      map?: { id?: string }
+      player?: { base?: { location?: { x?: number; y?: number } } }
+    }
+    const mapId = String(clientAny.map?.id ?? 'Arcanum1-024-fixed')
+    const px = explicitTile ? Math.round(explicitTile[0]) : Math.round(clientAny.player?.base?.location?.x ?? 84176)
+    const py = explicitTile ? Math.round(explicitTile[1]) : Math.round(clientAny.player?.base?.location?.y ?? 90226)
+    const areaName =
+      mapId === 'Arcanum1-024-fixed'
+        ? (this.retailGameAreas[String(this.currentOverlandAreaId)]?.name ?? 'Arcanum Overland')
+        : mapId
+    const note: CustomMapNote = {
+      id: `note-${Date.now()}-${this.customMapNotes.length + 1}`,
+      mapId,
+      areaName,
+      tile: [px, py],
+      title,
+      text: rawText.trim() || `Marked at ${areaName} [${px}, ${py}].`,
+      createdAt: new Date().toISOString(),
+    }
+    this.customMapNotes.push(note)
+    this.recordCurrentLocalSector()
+    this.pushLog(`Added Map Note "${note.title}" at ${areaName} [${px}, ${py}].`)
+    this.scheduleSync(0)
+    return { ok: true, note, totalNotes: this.customMapNotes.length }
+  }
+
+  deleteMapNote(idOrTitle: string): { ok: boolean; deletedId?: string; totalNotes: number; error?: string } {
+    const q = idOrTitle.trim().toLowerCase()
+    if (!q) return { ok: false, totalNotes: this.customMapNotes.length, error: 'Expected note id or title' }
+    const idx = this.customMapNotes.findIndex(n => n.id.toLowerCase() === q || n.title.toLowerCase() === q || n.title.toLowerCase().includes(q))
+    if (idx < 0) return { ok: false, totalNotes: this.customMapNotes.length, error: `No map note matched "${idOrTitle}"` }
+    const [removed] = this.customMapNotes.splice(idx, 1)
+    this.pushLog(`Removed Map Note "${removed!.title}".`)
+    this.scheduleSync(0)
+    return { ok: true, deletedId: removed!.id, totalNotes: this.customMapNotes.length }
+  }
+
+  getMapNotes(): readonly CustomMapNote[] {
+    return [...this.customMapNotes]
+  }
+
+  private resolveCanonicalCompanionName(rawQuery?: string): string | null {
+    const q = (rawQuery ?? this.inspectedCompanionName ?? '').trim()
+    const allNames = [
+      ...this.recruitedNpcNames,
+      ...(this.latestCompanions?.companions.map(c => c.label) ?? []),
+    ]
+    const unique = [...new Set(allNames)]
+    if (!q) return unique[0] ?? null
+    const qLower = q.toLowerCase()
+    return (
+      unique.find(n => n.toLowerCase() === qLower) ??
+      unique.find(n => n.toLowerCase().includes(qLower) || qLower.includes(n.toLowerCase())) ??
+      null
+    )
+  }
+
+  resolveCompanionProfile(companionName: string): {
+    readonly name: string
+    readonly race: string
+    readonly gender: 'Male' | 'Female'
+    readonly age: number
+    readonly portraitFallback: string
+    readonly baseLevel: number
+    readonly aptitude: number
+    readonly schemeTitle: string
+    readonly attributes: Readonly<Record<'strength' | 'constitution' | 'dexterity' | 'beauty' | 'intelligence' | 'willpower' | 'perception' | 'charisma', number>>
+    readonly skills: Readonly<Record<string, { readonly ranks: number; readonly training: 'none' | 'apprentice' | 'expert' | 'master' }>>
+    readonly knownSpellNames: readonly string[]
+    readonly disciplines: Readonly<Record<string, number>>
+    readonly starterEquipped: readonly { readonly slot: EquipmentSlot; readonly item: ItemRow }[]
+    readonly starterPack: readonly ItemRow[]
+  } {
+    const n = companionName.trim()
+    const low = n.toLowerCase()
+    if (low.includes('virgil')) {
+      return {
+        name: 'Virgil',
+        race: 'Human',
+        gender: 'Male',
+        age: 25,
+        portraitFallback: 'npcvirg',
+        baseLevel: 1,
+        aptitude: 18,
+        schemeTitle: 'White Necromancer & Healer',
+        attributes: { strength: 9, constitution: 9, dexterity: 10, beauty: 10, intelligence: 9, willpower: 12, perception: 9, charisma: 10 },
+        skills: {
+          melee: { ranks: 1, training: 'apprentice' },
+          dodge: { ranks: 1, training: 'none' },
+          heal: { ranks: 1, training: 'apprentice' },
+          'pick-locks': { ranks: 1, training: 'none' },
+        },
+        knownSpellNames: ['Minor Healing', 'Halt Poison', 'Major Healing', 'Resurrect'],
+        disciplines: {},
+        starterEquipped: [
+          { slot: 'weapon', item: { id: 'comp-virgil-staff', label: 'Walking Staff', quantity: 1, type: 'Weapon', prototypeId: 6008 } },
+          { slot: 'torso', item: { id: 'comp-virgil-robes', label: "Panarii Acolyte's Robes", quantity: 1, type: 'Armor', prototypeId: 8001 } },
+        ],
+        starterPack: [
+          { id: 'comp-virgil-lockpicks', label: 'Crude Lockpicks', quantity: 1, type: 'Generic', prototypeId: 12004 },
+        ],
+      }
+    }
+    if (low.includes('sogg')) {
+      return {
+        name: 'Sogg Mead Mug',
+        race: 'Half-Ogre',
+        gender: 'Male',
+        age: 31,
+        portraitFallback: 'npcsogg',
+        baseLevel: 2,
+        aptitude: 0,
+        schemeTitle: 'Melee Bodyguard',
+        attributes: { strength: 15, constitution: 12, dexterity: 9, beauty: 6, intelligence: 5, willpower: 8, perception: 8, charisma: 7 },
+        skills: {
+          melee: { ranks: 2, training: 'apprentice' },
+          dodge: { ranks: 2, training: 'apprentice' },
+        },
+        knownSpellNames: [],
+        disciplines: {},
+        starterEquipped: [
+          { slot: 'weapon', item: { id: 'comp-sogg-sword', label: 'Heavy Broadsword', quantity: 1, type: 'Weapon', prototypeId: 6011 } },
+          { slot: 'torso', item: { id: 'comp-sogg-leather', label: 'Stout Leather Armor', quantity: 1, type: 'Armor', prototypeId: 8005 } },
+        ],
+        starterPack: [
+          { id: 'comp-sogg-wine', label: 'Dwarven Ale', quantity: 1, type: 'Food', prototypeId: 10040 },
+        ],
+      }
+    }
+    if (low.includes('magnus')) {
+      return {
+        name: 'Magnus',
+        race: 'Dwarf',
+        gender: 'Male',
+        age: 112,
+        portraitFallback: 'npcmag',
+        baseLevel: 8,
+        aptitude: -38,
+        schemeTitle: 'Dwarven Smith & Mechanician',
+        attributes: { strength: 11, constitution: 12, dexterity: 10, beauty: 8, intelligence: 12, willpower: 10, perception: 10, charisma: 8 },
+        skills: {
+          melee: { ranks: 3, training: 'expert' },
+          dodge: { ranks: 2, training: 'apprentice' },
+          repair: { ranks: 2, training: 'apprentice' },
+        },
+        knownSpellNames: [],
+        disciplines: { mechanical: 3, smithy: 3 },
+        starterEquipped: [
+          { slot: 'weapon', item: { id: 'comp-magnus-axe', label: 'Dwarven War Axe', quantity: 1, type: 'Weapon', prototypeId: 6011 } },
+          { slot: 'torso', item: { id: 'comp-magnus-chain', label: 'Dwarven Clan Chainmail', quantity: 1, type: 'Armor', prototypeId: 8005 } },
+          { slot: 'gauntlets', item: { id: 'comp-magnus-gauntlets', label: 'Dwarven Iron Clan Gauntlets', quantity: 1, type: 'Armor', prototypeId: 8020 } },
+        ],
+        starterPack: [],
+      }
+    }
+    if (low.includes('jayna')) {
+      return {
+        name: 'Jayna Stiles',
+        race: 'Human',
+        gender: 'Female',
+        age: 24,
+        portraitFallback: 'huf2',
+        baseLevel: 4,
+        aptitude: -28,
+        schemeTitle: 'Herbologist & Physician',
+        attributes: { strength: 8, constitution: 9, dexterity: 11, beauty: 12, intelligence: 13, willpower: 9, perception: 10, charisma: 10 },
+        skills: {
+          melee: { ranks: 1, training: 'apprentice' },
+          dodge: { ranks: 1, training: 'none' },
+          heal: { ranks: 2, training: 'apprentice' },
+        },
+        knownSpellNames: [],
+        disciplines: { herbology: 3, therapeutics: 2 },
+        starterEquipped: [
+          { slot: 'weapon', item: { id: 'comp-jayna-dagger', label: 'Fine Steel Dagger', quantity: 1, type: 'Weapon', prototypeId: 6001 } },
+          { slot: 'torso', item: { id: 'comp-jayna-dress', label: "Physician's Travelling Coat", quantity: 1, type: 'Armor', prototypeId: 8001 } },
+        ],
+        starterPack: [
+          { id: 'comp-jayna-salve', label: 'Healing Salve', quantity: 2, type: 'Food', prototypeId: 10040 },
+        ],
+      }
+    }
+    if (low.includes('raven')) {
+      return {
+        name: 'Raven',
+        race: 'Elf',
+        gender: 'Female',
+        age: 164,
+        portraitFallback: 'elf1',
+        baseLevel: 16,
+        aptitude: 62,
+        schemeTitle: 'Royal Elven Ranger-Mage',
+        attributes: { strength: 10, constitution: 10, dexterity: 16, beauty: 15, intelligence: 13, willpower: 16, perception: 15, charisma: 13 },
+        skills: {
+          bow: { ranks: 4, training: 'expert' },
+          dodge: { ranks: 4, training: 'expert' },
+        },
+        knownSpellNames: ['Call Winds', 'Body of Water', 'Charm Beast', 'Minor Healing'],
+        disciplines: {},
+        starterEquipped: [
+          { slot: 'weapon', item: { id: 'comp-raven-bow', label: 'Elven Hunter Bow', quantity: 1, type: 'Weapon', prototypeId: 6014 } },
+          { slot: 'torso', item: { id: 'comp-raven-mail', label: 'Qintarran Chain Tunic', quantity: 1, type: 'Armor', prototypeId: 8005 } },
+        ],
+        starterPack: [
+          { id: 'comp-raven-arrows', label: 'Arrow', quantity: 40, type: 'Ammo', prototypeId: 7001 },
+        ],
+      }
+    }
+    if (low.includes('arronax')) {
+      return {
+        name: 'Arronax',
+        race: 'Elf',
+        gender: 'Male',
+        age: 2150,
+        portraitFallback: 'elm1',
+        baseLevel: 35,
+        aptitude: 95,
+        schemeTitle: 'Archmage of the Council',
+        attributes: { strength: 11, constitution: 12, dexterity: 14, beauty: 13, intelligence: 19, willpower: 20, perception: 15, charisma: 14 },
+        skills: {
+          melee: { ranks: 3, training: 'expert' },
+          dodge: { ranks: 4, training: 'expert' },
+        },
+        knownSpellNames: ['Disintegrate', 'Fireflash', 'Harm', 'Quench Life', 'Teleport'],
+        disciplines: {},
+        starterEquipped: [
+          { slot: 'weapon', item: { id: 'comp-arronax-staff', label: 'Arcane Archmage Staff', quantity: 1, type: 'Weapon', prototypeId: 6008 } },
+          { slot: 'torso', item: { id: 'comp-arronax-robes', label: 'Arcane Robes of Renewal', quantity: 1, type: 'Armor', prototypeId: 8001 } },
+        ],
+        starterPack: [],
+      }
+    }
+    return {
+      name: n,
+      race: low.includes('loghaire') ? 'Dwarf' : low.includes('mutt') || low.includes('dog') ? 'Beast' : 'Human',
+      gender: low.includes('zan') || low.includes("z'an") ? 'Female' : 'Male',
+      age: 32,
+      portraitFallback: 'hum1',
+      baseLevel: 8,
+      aptitude: low.includes('vollinger') || low.includes('sebastian') || low.includes('franklin') ? -45 : 15,
+      schemeTitle: low.includes('vollinger') || low.includes('sebastian') ? 'Technologist Marksman' : 'Sworn Companion',
+      attributes: { strength: 12, constitution: 11, dexterity: 12, beauty: 10, intelligence: 11, willpower: 11, perception: 11, charisma: 10 },
+      skills: {
+        melee: { ranks: 3, training: 'expert' },
+        dodge: { ranks: 3, training: 'expert' },
+        ...(low.includes('vollinger') || low.includes('sebastian') || low.includes('franklin')
+          ? { firearms: { ranks: 3, training: 'expert' as const } }
+          : {}),
+      },
+      knownSpellNames: [],
+      disciplines: {},
+      starterEquipped: low.includes('mutt') || low.includes('dog')
+        ? []
+        : [
+            { slot: 'weapon', item: { id: `comp-${low.replace(/\W+/g, '-')}-wpn`, label: low.includes('vollinger') || low.includes('sebastian') ? 'Fine Revolver' : 'Fine Broadsword', quantity: 1, type: 'Weapon', prototypeId: 6011 } },
+            { slot: 'torso', item: { id: `comp-${low.replace(/\W+/g, '-')}-arm`, label: 'Adventurer Leather Coat', quantity: 1, type: 'Armor', prototypeId: 8005 } },
+          ],
+      starterPack: [],
+    }
+  }
+
+  private ensureCompanionGearInitialized(companionName: string): {
+    readonly equipped: Map<EquipmentSlot, ItemRow>
+    readonly pack: ItemRow[]
+  } {
+    let equipped = this.companionEquippedSlots.get(companionName)
+    let pack = this.companionInventories.get(companionName)
+    if (!equipped || !pack) {
+      const prof = this.resolveCompanionProfile(companionName)
+      if (!equipped) {
+        equipped = new Map<EquipmentSlot, ItemRow>()
+        for (const { slot, item } of prof.starterEquipped) {
+          equipped.set(slot, { ...item, equippedSlot: slot })
+        }
+        this.companionEquippedSlots.set(companionName, equipped)
+      }
+      if (!pack) {
+        pack = prof.starterPack.map(i => ({ ...i }))
+        this.companionInventories.set(companionName, pack)
+      }
+    }
+    return { equipped, pack }
+  }
+
+  private computeCompanionWeaponBonus(companionName: string): { readonly bonus: number; readonly weaponLabel: string | null } {
+    const canon = this.resolveCanonicalCompanionName(companionName) ?? companionName
+    const eqMap = this.companionEquippedSlots.get(canon)
+    const wpn = eqMap?.get('weapon')
+    if (!wpn) return { bonus: 0, weaponLabel: null }
+    const l = wpn.label.toLowerCase()
+    if (/walking staff|fine steel dagger|heavy broadsword|dwarven war axe|elven hunter bow|arcane archmage staff/.test(l) && wpn.id.startsWith('comp-')) {
+      return { bonus: 0, weaponLabel: wpn.label }
+    }
+    const bonus =
+      /falchion|kryggird|warbringer|pyrotechnic|arcane/i.test(l)
+        ? 14
+        : /balanced|enchanted|revolver|rifle|katana|great|charmed/i.test(l)
+          ? 8
+          : /sword|axe|mace|hammer|rapier|bow|pistol/i.test(l)
+            ? 5
+            : 3
+    return { bonus, weaponLabel: wpn.label }
+  }
+
+  getCompanionRosterSummary(): readonly {
+    readonly name: string
+    readonly order: string
+    readonly level: number
+    readonly scheme: string
+    readonly equipped: readonly { readonly slot: EquipmentSlot; readonly id: string; readonly label: string }[]
+    readonly inventory: readonly { readonly id: string; readonly label: string; readonly quantity: number }[]
+  }[] {
+    const heroLv = this.controller.viewModel.snapshot?.actor.level ?? 1
+    const allNames = [
+      ...new Set([
+        ...this.recruitedNpcNames,
+        ...(this.latestCompanions?.companions.map(c => c.label) ?? []),
+      ]),
+    ]
+    return allNames.map(name => {
+      const prof = this.resolveCompanionProfile(name)
+      const { equipped, pack } = this.ensureCompanionGearInitialized(name)
+      return {
+        name,
+        order: this.recruitedFollowerOrders.get(name) ?? 'follow',
+        level: Math.max(prof.baseLevel, heroLv),
+        scheme: prof.schemeTitle,
+        equipped: [...equipped.entries()].map(([slot, it]) => ({ slot, id: it.id, label: it.label })),
+        inventory: pack.map(it => ({ id: it.id, label: it.label, quantity: it.quantity ?? 1 })),
+      }
+    })
+  }
+
+  async manageFollowerGear(
+    action: 'inspect-inventory' | 'inspect-sheet' | 'hero' | 'give' | 'take' | 'equip' | 'unequip' | 'order',
+    followerQuery?: string,
+    itemQuery?: string,
+    orderArg?: 'follow' | 'wait',
+  ): Promise<{
+    ok: boolean
+    action: string
+    follower?: string
+    inspectedCompanion?: string | null
+    item?: string
+    slot?: string
+    order?: string
+    equipped?: readonly { readonly slot: EquipmentSlot; readonly label: string }[]
+    inventory?: readonly string[]
+    error?: string
+  }> {
+    if (action === 'hero') {
+      this.inspectedCompanionName = null
+      this.scheduleSync(0)
+      return { ok: true, action, inspectedCompanion: null }
+    }
+    const followerName = this.resolveCanonicalCompanionName(followerQuery)
+    if (!followerName) {
+      return { ok: false, action, error: followerQuery ? `No recruited follower matched "${followerQuery}"` : 'No followers currently in party' }
+    }
+    const { equipped, pack } = this.ensureCompanionGearInitialized(followerName)
+    const summarize = () => ({
+      equipped: [...equipped.entries()].map(([slot, it]) => ({ slot, label: it.label })),
+      inventory: pack.map(it => it.label),
+    })
+
+    if (action === 'inspect-inventory') {
+      this.inspectedCompanionName = followerName
+      this.openWindow('inventory')
+      return { ok: true, action, follower: followerName, inspectedCompanion: followerName, ...summarize() }
+    }
+    if (action === 'inspect-sheet') {
+      this.inspectedCompanionName = followerName
+      this.openWindow('character')
+      return { ok: true, action, follower: followerName, inspectedCompanion: followerName, ...summarize() }
+    }
+    if (action === 'order') {
+      const nextOrd: 'follow' | 'wait' = orderArg === 'wait' ? 'wait' : 'follow'
+      this.recruitedFollowerOrders.set(followerName, nextOrd)
+      const authComp = this.latestCompanions?.companions.find(c => c.label.toLowerCase() === followerName.toLowerCase())
+      if (authComp) void this.client.orderCompanion(authComp.id, nextOrd)
+      if (nextOrd === 'follow') this.syncFollowerPositions()
+      this.pushLog(`Ordered ${followerName} to ${nextOrd}.`)
+      this.scheduleSync(0)
+      return { ok: true, action, follower: followerName, order: nextOrd, ...summarize() }
+    }
+
+    const q = (itemQuery ?? this.selectedInventoryItemId ?? '').trim()
+    const qLower = q.toLowerCase()
+
+    if (action === 'give' || action === 'equip') {
+      const heroItems = this.getUnifiedInventoryItems().filter(i => !i.equippedSlot && i.id !== '__pc_gold__')
+      const target = q
+        ? heroItems.find(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
+        : heroItems[0]
+      if (!target) {
+        // Also check if the item is already in the follower's pack when action === 'equip'
+        if (action === 'equip' && q) {
+          const inPackIdx = pack.findIndex(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
+          if (inPackIdx >= 0) {
+            const fromPack = pack[inPackIdx]!
+            const slot = this.inferEquipmentSlot(fromPack)
+            if (!slot) return { ok: false, action, follower: followerName, error: `${fromPack.label} cannot be equipped` }
+            pack.splice(inPackIdx, 1)
+            const prevEq = equipped.get(slot)
+            if (prevEq) pack.push({ ...prevEq, equippedSlot: undefined })
+            equipped.set(slot, { ...fromPack, equippedSlot: slot })
+            this.inspectedCompanionName = followerName
+            this.pushLog(`${followerName} equipped ${fromPack.label} (${slot}).`)
+            this.scheduleSync(0)
+            return { ok: true, action, follower: followerName, inspectedCompanion: followerName, item: fromPack.label, slot, ...summarize() }
+          }
+        }
+        return { ok: false, action, follower: followerName, error: q ? `No unequipped hero item matched "${q}"` : 'No unequipped hero item to transfer' }
+      }
+
+      // Remove 1 unit from hero inventory
+      const lootIdx = this.lootedRetailItems.findIndex(i => i.id === target.id)
+      if (lootIdx >= 0) {
+        const cur = this.lootedRetailItems[lootIdx]!
+        if ((cur.quantity ?? 1) > 1) {
+          this.lootedRetailItems[lootIdx] = { ...cur, quantity: (cur.quantity ?? 1) - 1 }
+        } else {
+          this.lootedRetailItems.splice(lootIdx, 1)
+        }
+      } else if (target.id.startsWith('shop-start:')) {
+        this.consumedShopQuantities.set(target.id, (this.consumedShopQuantities.get(target.id) ?? 0) + 1)
+      }
+
+      const transferred: ItemRow = { ...target, quantity: 1, equippedSlot: undefined }
+      const slot = action === 'equip' ? this.inferEquipmentSlot(transferred) : null
+      if (slot) {
+        const prevEq = equipped.get(slot)
+        if (prevEq) pack.push({ ...prevEq, equippedSlot: undefined })
+        equipped.set(slot, { ...transferred, equippedSlot: slot })
+        this.inspectedCompanionName = followerName
+        this.pushLog(`Gave & equipped ${transferred.label} on ${followerName} (${slot})!`)
+        this.scheduleSync(0)
+        return { ok: true, action, follower: followerName, inspectedCompanion: followerName, item: transferred.label, slot, ...summarize() }
+      }
+      pack.push(transferred)
+      this.inspectedCompanionName = followerName
+      this.pushLog(`Transferred ${transferred.label} to ${followerName}'s pack.`)
+      this.scheduleSync(0)
+      return { ok: true, action, follower: followerName, inspectedCompanion: followerName, item: transferred.label, ...summarize() }
+    }
+
+    if (action === 'unequip') {
+      const matchEntry = [...equipped.entries()].find(
+        ([slot, it]) => !q || slot.toLowerCase() === qLower || it.id.toLowerCase().includes(qLower) || it.label.toLowerCase().includes(qLower),
+      )
+      if (!matchEntry) {
+        return { ok: false, action, follower: followerName, error: q ? `No equipped item on ${followerName} matched "${q}"` : `${followerName} has no equipped items` }
+      }
+      const [slot, removed] = matchEntry
+      equipped.delete(slot)
+      pack.push({ ...removed, equippedSlot: undefined })
+      this.pushLog(`Unequipped ${removed.label} from ${followerName}.`)
+      this.scheduleSync(0)
+      return { ok: true, action, follower: followerName, inspectedCompanion: this.inspectedCompanionName, item: removed.label, slot, ...summarize() }
+    }
+
+    // action === 'take' (return item from follower pack or equipped slot to hero backpack)
+    const packIdx = q
+      ? pack.findIndex(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
+      : (pack.length > 0 ? 0 : -1)
+    if (packIdx >= 0) {
+      const [taken] = pack.splice(packIdx, 1)
+      this.lootedRetailItems.push({ ...taken!, equippedSlot: undefined })
+      this.pushLog(`Took ${taken!.label} from ${followerName}'s pack.`)
+      this.scheduleSync(0)
+      return { ok: true, action, follower: followerName, inspectedCompanion: this.inspectedCompanionName, item: taken!.label, ...summarize() }
+    }
+    const eqEntry = [...equipped.entries()].find(
+      ([slot, it]) => !q || slot.toLowerCase() === qLower || it.id.toLowerCase().includes(qLower) || it.label.toLowerCase().includes(qLower),
+    )
+    if (eqEntry) {
+      const [slot, taken] = eqEntry
+      equipped.delete(slot)
+      this.lootedRetailItems.push({ ...taken, equippedSlot: undefined })
+      this.pushLog(`Took ${taken.label} from ${followerName} (${slot}).`)
+      this.scheduleSync(0)
+      return { ok: true, action, follower: followerName, inspectedCompanion: this.inspectedCompanionName, item: taken.label, slot, ...summarize() }
+    }
+    return { ok: false, action, follower: followerName, error: `No item on ${followerName} matched "${q}"` }
   }
 
   private buildRetailEntityLoot(ent: unknown, sourceId: string): ItemRow[] {
@@ -7361,7 +8483,12 @@ export class AuthoritativeGuiBridge {
 
   private bindUiEvents(): void {
     this.client.listenUI('oa:ui:toggleWindow', (winId: unknown) => {
-      if (typeof winId === 'string') this.toggleWindow(winId as ExtendedWindowId)
+      if (typeof winId === 'string') {
+        if (winId === 'inventory' || winId === 'character' || winId === 'spells') {
+          this.inspectedCompanionName = null
+        }
+        this.toggleWindow(winId as ExtendedWindowId)
+      }
     })
     this.client.listenUI('oa:ui:closeWindows', () => this.closeAllModalWindows())
     this.client.listenUI('oa:ui:switchBottomDrum', (drumId: unknown) => {
@@ -7411,10 +8538,10 @@ export class AuthoritativeGuiBridge {
           void this.spotAndDisarmWorldTraps('spot')
           break
         case 'heal':
-          void this.dispatchBeta('merchant-service', { service: 'heal' })
+          void this.dispatchBeta('heal-target', {})
           break
         case 'repair':
-          void this.dispatchBeta('merchant-service', { service: 'repair' })
+          void this.repairInventoryItem()
           break
       }
     })
@@ -7586,8 +8713,14 @@ export class AuthoritativeGuiBridge {
       if (dest) void this.travelToOverlandArea(dest)
     })
     this.client.listenUI('oa:ui:mapToggleLocal', () => {
-      this.closeAllModalWindows()
-      this.callbacks.toggleTownmap()
+      if (this.client.townmapState?.view) {
+        this.closeAllModalWindows()
+        this.callbacks.toggleTownmap()
+        return
+      }
+      this.mapViewMode = this.mapViewMode === 'local' ? 'world' : 'local'
+      this.recordCurrentLocalSector()
+      this.scheduleSync(0)
     })
     this.client.listenUI('oa:ui:writtenPage', (delta: unknown) => {
       const step = typeof delta === 'number' ? delta : 1
@@ -7807,16 +8940,17 @@ export class AuthoritativeGuiBridge {
     if (win === 'character' || win === 'spells') {
       sizeMode = '400'
       portholeSpec = { left: 12, top: 10, bezelSprite: 'charpcc' }
-      title =
+      const baseSheetTitle =
         this.selectedCharMainTab === 'spellsTab'
           ? 'Magickal Colleges'
           : this.selectedCharMainTab === 'disciplinesTab'
             ? 'Technological Disciplines'
             : 'Character Sheet'
+      title = this.inspectedCompanionName ? `${this.inspectedCompanionName} — ${baseSheetTitle}` : baseSheetTitle
     } else if (win === 'inventory') {
       sizeMode = '400'
       portholeSpec = { left: 11, top: 9, bezelSprite: 'lnspapr' }
-      title = 'Inventory & Equipment'
+      title = this.inspectedCompanionName ? `${this.inspectedCompanionName} — Inventory & Gear` : 'Inventory & Equipment'
     } else if (win === 'loot') {
       sizeMode = '400'
       portholeSpec = { left: 16, top: 17, bezelSprite: 'lnsloot' }
@@ -7836,7 +8970,7 @@ export class AuthoritativeGuiBridge {
     } else if (win === 'overland') {
       sizeMode = '400'
       portholeSpec = { left: 25, top: 24, bezelSprite: 'pcwincvr' }
-      title = 'World Map'
+      title = this.mapViewMode === 'local' ? 'Local Town Map' : 'World Map'
     } else if (win === 'written') {
       sizeMode = '400'
       portholeSpec = { left: 25, top: 24, bezelSprite: 'pcwincvr' }
@@ -8077,11 +9211,12 @@ export class AuthoritativeGuiBridge {
             <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:${ftPct}%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
           </button>
           ${menuOpen ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(comp.id)}">
-            <button type="button" data-fcmd="follow" data-fid="${escapeHtml(comp.id)}">Follow</button>
-            <button type="button" data-fcmd="wait" data-fid="${escapeHtml(comp.id)}">Wait</button>
-            <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(comp.id)}">Back Off</button>
-            <button type="button" data-fcmd="attack" data-fid="${escapeHtml(comp.id)}">Attack</button>
-            <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(comp.id)}">Inventory</button>
+            <button type="button" data-fcmd="follow" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Follow</button>
+            <button type="button" data-fcmd="wait" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Wait</button>
+            <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Back Off</button>
+            <button type="button" data-fcmd="attack" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Attack</button>
+            <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Inventory</button>
+            <button type="button" data-fcmd="character" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Character</button>
           </div>` : ''}
         </div>`)
       }
@@ -8134,10 +9269,11 @@ export class AuthoritativeGuiBridge {
             <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:100%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
           </button>
           ${menuOpen ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(fid)}">
-            <button type="button" data-fcmd="follow" data-fid="${escapeHtml(fid)}">Follow</button>
-            <button type="button" data-fcmd="wait" data-fid="${escapeHtml(fid)}">Wait</button>
-            <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(fid)}">Back Off</button>
-            <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(fid)}">Inventory</button>
+            <button type="button" data-fcmd="follow" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Follow</button>
+            <button type="button" data-fcmd="wait" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Wait</button>
+            <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Back Off</button>
+            <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Inventory</button>
+            <button type="button" data-fcmd="character" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Character</button>
           </div>` : ''}
         </div>`)
       }
@@ -8156,10 +9292,13 @@ export class AuthoritativeGuiBridge {
             e.stopPropagation()
             const cmd = btn.getAttribute('data-fcmd')
             const fid = btn.getAttribute('data-fid')
+            const fname = btn.getAttribute('data-fname') ?? (fid?.startsWith('recruited:') ? fid.slice('recruited:'.length) : null)
             this.selectedFollowerMenuId = null
             if (cmd === 'inventory') {
+              this.inspectedCompanionName = fname
               this.openWindow('inventory')
             } else if (cmd === 'character') {
+              this.inspectedCompanionName = fname
               this.openWindow('character')
             } else if (fid && fid.startsWith('recruited:') && (cmd === 'follow' || cmd === 'wait')) {
               const rName = fid.slice('recruited:'.length)
@@ -8864,6 +10003,34 @@ export class AuthoritativeGuiBridge {
     mgr.findWidget('dialogPanel.reaction')?.setValue(detail)
   }
 
+  private renderPartyMemberSwitcherHtml(): string {
+    const names = [
+      ...new Set([
+        ...this.recruitedNpcNames,
+        ...(this.latestCompanions?.companions.map(c => c.label) ?? []),
+      ]),
+    ]
+    if (names.length === 0) return ''
+    return `
+      <div class="oa-party-switcher" data-oa-party-switcher="true">
+        <button type="button" class="oa-party-switch-pill${this.inspectedCompanionName === null ? ' is-active' : ''}" data-party-inspect="__hero__">${escapeHtml(this.heroIdentity.name.split(' ')[0] ?? 'Hero')}</button>
+        ${names.slice(0, 4).map(n =>
+          `<button type="button" class="oa-party-switch-pill${this.inspectedCompanionName === n ? ' is-active' : ''}" data-party-inspect="${escapeHtml(n)}">${escapeHtml(n.split(' ')[0] ?? n)}</button>`,
+        ).join('')}
+      </div>`
+  }
+
+  private bindPartyMemberSwitcher(root: HTMLElement): void {
+    root.querySelectorAll<HTMLButtonElement>('[data-party-inspect]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const target = btn.getAttribute('data-party-inspect')
+        this.inspectedCompanionName = !target || target === '__hero__' ? null : target
+        this.scheduleSync(0)
+      }
+    })
+  }
+
   private renderPaperdoll(): void {
     const mgr = this.client.guiManager
     const charWin = mgr.findWidget('charWin')
@@ -8871,10 +10038,33 @@ export class AuthoritativeGuiBridge {
     charWin.element?.setAttribute('data-arcanum-window', 'inventory')
     if (!charWin.getSprite?.()) charWin.setSprite('PDoll')
 
+    const compName = this.inspectedCompanionName ? this.resolveCanonicalCompanionName(this.inspectedCompanionName) : null
+    if (this.inspectedCompanionName && !compName) {
+      this.inspectedCompanionName = null
+    }
+    charWin.element?.setAttribute('data-inspected-member', compName ?? 'hero')
+
     const items: readonly ItemRow[] = this.getUnifiedInventoryItems()
-    const equippedBySlot = new Map<EquipmentSlot, ItemRow>(this.localEquippedSlots)
-    for (const it of items) {
-      if (it.equippedSlot) equippedBySlot.set(it.equippedSlot, it)
+    let equippedBySlot: Map<EquipmentSlot, ItemRow>
+    let compPack: ItemRow[] = []
+    let st = 8
+    let dx = 8
+    const snap = this.controller.viewModel.snapshot
+
+    if (compName) {
+      const prof = this.resolveCompanionProfile(compName)
+      const gear = this.ensureCompanionGearInitialized(compName)
+      equippedBySlot = new Map<EquipmentSlot, ItemRow>(gear.equipped)
+      compPack = gear.pack
+      st = prof.attributes.strength
+      dx = prof.attributes.dexterity
+    } else {
+      equippedBySlot = new Map<EquipmentSlot, ItemRow>(this.localEquippedSlots)
+      for (const it of items) {
+        if (it.equippedSlot) equippedBySlot.set(it.equippedSlot, it)
+      }
+      st = snap?.actor.attributes.strength ?? 8
+      dx = snap?.actor.attributes.dexterity ?? 8
     }
 
     // CVR* sprites are the dark-grey equipment watermark silhouettes; show them when a slot is empty
@@ -8885,66 +10075,111 @@ export class AuthoritativeGuiBridge {
       else cvr?.show()
     }
 
-    const snap = this.controller.viewModel.snapshot
-    const st = snap?.actor.attributes.strength ?? 8
-    const dx = snap?.actor.attributes.dexterity ?? 8
+    // Top Party Switcher Strip (`[102, 5]`, 246x22)
+    const switcherHost = ensureOverlayHost(charWin, 'paperdoll-switcher', { left: 102, top: 5, width: 246, height: 22 })
+    if (switcherHost) {
+      const swHtml = this.renderPartyMemberSwitcherHtml()
+      setOverlayHtml(switcherHost, swHtml, () => this.bindPartyMemberSwitcher(switcherHost))
+    }
 
     // Top-right Encumbrance Plaque (`[145, 30]`, 192x48 inside PDoll, matching Oracle 145..270, 32..72)
     const dollHost = ensureOverlayHost(charWin, 'paperdoll-status', { left: 145, top: 30, width: 192, height: 48 })
     if (dollHost) {
-      const carry = this.latestInventory?.carrying
-      const snapItems = snap?.actor.inventory ?? []
-      const estimatedItemsWeight = items.length > 0
-        ? items.reduce((sum, item) => {
-            const rawWeight = Number((item as { weight?: number }).weight)
-            const perUnit = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : (/gold|coin/i.test(item.label) ? 0 : 10)
-            return sum + perUnit * Math.max(1, item.quantity ?? 1)
-          }, 0)
-        : snapItems.reduce((sum, item) => {
-            const rawWeight = Number((item as { weight?: number }).weight)
-            const perUnit = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : (item.category === 'gold' || /gold|coin/i.test(item.name) ? 0 : 10)
-            return sum + perUnit * Math.max(1, item.quantity ?? 1)
-          }, 0)
-      const totalItemCount = items.length > 0 ? items.length : snapItems.length
-      const weight = carry && carry.supported && (carry.weight > 0 || totalItemCount === 0)
-        ? Math.round(carry.weight)
-        : Math.round(estimatedItemsWeight)
-      const capacity = carry && carry.supported && carry.capacity > 0 ? Math.round(carry.capacity) : st * 500
-      const ratio = capacity > 0 ? weight / capacity : 0
-      const encLabel = ratio > 1 ? 'overloaded' : ratio > 0.75 ? 'heavy' : ratio > 0.5 ? 'medium' : ratio > 0.25 ? 'light' : 'none'
-      setOverlayHtml(
-        dollHost,
-        `
-        <div class="oa-pdoll-summary">
-          <div>Total weight: ${weight} stone</div>
-          <div>Encumbrance: ${encLabel} (${capacity})</div>
-          <div>Speed: ${dx}</div>
-        </div>`,
-      )
+      if (compName) {
+        const compAll = [...equippedBySlot.values(), ...compPack]
+        const weight = Math.round(compAll.reduce((sum, it) => sum + 12 * Math.max(1, it.quantity ?? 1), 0))
+        const capacity = st * 500
+        const ratio = capacity > 0 ? weight / capacity : 0
+        const encLabel = ratio > 1 ? 'overloaded' : ratio > 0.75 ? 'heavy' : ratio > 0.5 ? 'medium' : ratio > 0.25 ? 'light' : 'none'
+        setOverlayHtml(
+          dollHost,
+          `
+          <div class="oa-pdoll-summary">
+            <div style="color:#f4d258">${escapeHtml(compName)} · ${weight} stone</div>
+            <div>Encumbrance: ${encLabel} (${capacity})</div>
+            <div>Speed: ${dx} · Pack: ${compPack.length} item${compPack.length === 1 ? '' : 's'}</div>
+          </div>`,
+        )
+      } else {
+        const carry = this.latestInventory?.carrying
+        const snapItems = snap?.actor.inventory ?? []
+        const estimatedItemsWeight = items.length > 0
+          ? items.reduce((sum, item) => {
+              const rawWeight = Number((item as { weight?: number }).weight)
+              const perUnit = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : (/gold|coin/i.test(item.label) ? 0 : 10)
+              return sum + perUnit * Math.max(1, item.quantity ?? 1)
+            }, 0)
+          : snapItems.reduce((sum, item) => {
+              const rawWeight = Number((item as { weight?: number }).weight)
+              const perUnit = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : (item.category === 'gold' || /gold|coin/i.test(item.name) ? 0 : 10)
+              return sum + perUnit * Math.max(1, item.quantity ?? 1)
+            }, 0)
+        const totalItemCount = items.length > 0 ? items.length : snapItems.length
+        const weight = carry && carry.supported && (carry.weight > 0 || totalItemCount === 0)
+          ? Math.round(carry.weight)
+          : Math.round(estimatedItemsWeight)
+        const capacity = carry && carry.supported && carry.capacity > 0 ? Math.round(carry.capacity) : st * 500
+        const ratio = capacity > 0 ? weight / capacity : 0
+        const encLabel = ratio > 1 ? 'overloaded' : ratio > 0.75 ? 'heavy' : ratio > 0.5 ? 'medium' : ratio > 0.25 ? 'light' : 'none'
+        setOverlayHtml(
+          dollHost,
+          `
+          <div class="oa-pdoll-summary">
+            <div>Total weight: ${weight} stone</div>
+            <div>Encumbrance: ${encLabel} (${capacity})</div>
+            <div>Speed: ${dx}</div>
+          </div>`,
+        )
+      }
     }
 
     // Interactive Equipment Slots (`[0, 0]`, 358x400 overlay matching exact PDoll slot coords)
     const slotsHost = ensureOverlayHost(charWin, 'paperdoll-slots', { left: 0, top: 0, width: 358, height: 400 })
     if (slotsHost) {
       slotsHost.style.pointerEvents = 'none'
-      const atkBonus = Math.max(0, dx - 5) + (equippedBySlot.has('weapon') ? 4 : 0)
+      const compWpnBonus = compName ? this.computeCompanionWeaponBonus(compName).bonus : 0
+      const atkBonus = Math.max(0, dx - 5) + (equippedBySlot.has('weapon') ? 4 + compWpnBonus : 0)
       const defBonus = Math.max(0, dx - 6) + equippedBySlot.size * 2
       const atkBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(atkBonus), { color: '#ffffff', align: 'right', shadow: false })
       const defBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(defBonus), { color: '#ffffff', align: 'left', shadow: false })
+
+      const compPackStripHtml = compName && compPack.length > 0
+        ? `<div class="oa-comp-pack-strip" style="pointer-events:auto">
+            ${compPack.slice(0, 4).map(pi =>
+              `<button type="button" class="oa-comp-pack-chip" data-comp-take="${escapeHtml(pi.id)}" title="Click to return ${escapeHtml(pi.label)} to Hero backpack">↩ ${escapeHtml(pi.label)}${(pi.quantity ?? 1) > 1 ? ` ×${pi.quantity}` : ''}</button>`,
+            ).join('')}
+          </div>`
+        : ''
 
       const slotsHtml =
         PAPERDOLL_SLOT_RECTS.map(def => {
           const eq = equippedBySlot.get(def.slot)
           const vis = eq ? this.resolveItemVisual(eq) : null
-          return `<button type="button" class="oa-pdoll-slot${eq ? ' is-filled' : ''}" data-pdoll-slot="${def.slot}" data-item-title="${escapeHtml(eq ? eq.label : def.label)}" style="left:${def.left}px;top:${def.top}px;width:${def.width}px;height:${def.height}px;pointer-events:auto" title="${escapeHtml(eq ? `${def.label}: ${eq.label} (Click to Unequip)` : `${def.label}`)}">
+          const dur = eq ? this.getItemDurability(eq) : null
+          const durLabel = dur ? ` · Cond ${dur.condition}/${dur.maxCondition}${dur.condition <= 0 ? ' [BROKEN]' : ''}` : ''
+          const condBadge = dur && dur.condition < dur.maxCondition
+            ? `<span class="oa-pdoll-cond${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}/${dur.maxCondition}</span>`
+            : ''
+          return `<button type="button" class="oa-pdoll-slot${eq ? ' is-filled' : ''}" data-pdoll-slot="${def.slot}" data-item-title="${escapeHtml(eq ? `${eq.label}${durLabel}` : def.label)}" style="left:${def.left}px;top:${def.top}px;width:${def.width}px;height:${def.height}px;pointer-events:auto" title="${escapeHtml(eq ? `${def.label}: ${eq.label}${durLabel} (Click to ${compName ? 'Take / Unequip' : 'Unequip'})` : `${def.label}${compName && this.selectedInventoryItemId ? ' — Click to Equip Selected Item on Follower' : ''}`)}">
             ${eq && vis?.url ? `<img src="${escapeHtml(vis.url)}" alt="${escapeHtml(eq.label)}" style="width:${Math.min(def.width - 2, vis.width)}px;height:${Math.min(def.height - 2, vis.height)}px" />` : ''}
+            ${condBadge}
             ${eq ? `<span class="oa-sr-only">${escapeHtml(eq.label)}</span>` : ''}
           </button>`
         }).join('') +
+        compPackStripHtml +
         `<div class="oa-pdoll-combat-num" style="left:75px;top:358px">${atkBmp}</div>
          <div class="oa-pdoll-combat-num" style="left:261px;top:358px">${defBmp}</div>`
 
       setOverlayHtml(slotsHost, slotsHtml, () => {
+        slotsHost.querySelectorAll<HTMLButtonElement>('[data-comp-take]').forEach(btn => {
+          btn.onclick = e => {
+            e.stopPropagation()
+            const itemId = btn.getAttribute('data-comp-take')
+            if (compName && itemId) {
+              void this.manageFollowerGear('take', compName, itemId)
+            }
+          }
+        })
         slotsHost.querySelectorAll<HTMLButtonElement>('[data-pdoll-slot]').forEach(btn => {
           btn.onmouseenter = () => {
             const t = btn.getAttribute('data-item-title')
@@ -8954,6 +10189,14 @@ export class AuthoritativeGuiBridge {
             e.stopPropagation()
             const slot = btn.getAttribute('data-pdoll-slot') as EquipmentSlot | null
             if (!slot) return
+            if (compName) {
+              if (equippedBySlot.has(slot)) {
+                void this.manageFollowerGear('take', compName, slot)
+              } else if (this.selectedInventoryItemId) {
+                void this.manageFollowerGear('equip', compName, this.selectedInventoryItemId)
+              }
+              return
+            }
             const localEq = this.localEquippedSlots.get(slot)
             if (localEq) {
               this.localEquippedSlots.delete(slot)
@@ -9041,18 +10284,26 @@ export class AuthoritativeGuiBridge {
       hdrHost.innerHTML = `
         <div class="oa-pdoll-summary">
           <div>${escapeHtml(m?.speaker ?? 'Merchant')} · ${m?.merchantGold ?? 500} gold</div>
-          <div class="oa-drum-target-actions" style="margin-top:4px">
-            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="identify">Identify</button>
-            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="repair">Repair</button>
-            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="heal">Heal</button>
+          <div class="oa-drum-target-actions" style="margin-top:3px;flex-wrap:wrap;gap:2px">
+            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="identify" title="Identify Enchanted Item (100g)">Identify</button>
+            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="repair" title="Repair All Weapons &amp; Armor (40g)">Repair</button>
+            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="heal" title="Heal Party Wounds (50g)">Heal</button>
+            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="inn-bed" title="Rent Safe Inn Room (25g)">Inn Bed</button>
+            <button type="button" class="oa-sprite-mini-btn" data-merch-gamble="50" title="Wager 50 Gold at Dice (Gambling Skill)">Gamble</button>
           </div>
         </div>`
       hdrHost.querySelectorAll<HTMLButtonElement>('[data-merch-svc]').forEach(btn => {
         btn.onclick = e => {
           e.stopPropagation()
           const svc = btn.getAttribute('data-merch-svc')
-          if (svc) void this.dispatchBeta('merchant-service', { service: svc })
+          if (svc === 'identify' || svc === 'repair' || svc === 'heal' || svc === 'inn-bed') {
+            void this.useNpcService(svc, { npcName: m?.speaker })
+          }
         }
+      })
+      hdrHost.querySelector<HTMLButtonElement>('[data-merch-gamble]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        void this.gambleWithNpc(50, { npcName: m?.speaker })
       })
     }
 
@@ -9152,9 +10403,14 @@ export class AuthoritativeGuiBridge {
             const selected = this.selectedInventoryItemId === it.id
             const cellW = visual.cols * 32 - 1
             const cellH = visual.rows * 32 - 1
-            return `<button type="button" class="oa-spatial-item${selected ? ' is-selected' : ''}" data-inv-id="${escapeHtml(it.id)}" data-inv-name="${escapeHtml(it.label)}" data-inv-gold="${it.virtualGold ? '1' : '0'}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${!it.virtualGold && it.qty > 1 ? ` (×${it.qty})` : ''}">
+            const dur = !it.virtualGold ? this.getItemDurability(it) : null
+            const isUnid = /^unidentified\b/i.test(it.label)
+            const durSuffix = dur ? ` · Cond ${dur.condition}/${dur.maxCondition}` : ''
+            const transferHint = this.inspectedCompanionName && !it.virtualGold ? ` (Double-click to give/equip on ${this.inspectedCompanionName})` : ''
+            return `<button type="button" class="oa-spatial-item${selected ? ' is-selected' : ''}${isUnid ? ' is-unidentified' : ''}" data-inv-id="${escapeHtml(it.id)}" data-inv-name="${escapeHtml(`${it.label}${durSuffix}`)}" data-inv-gold="${it.virtualGold ? '1' : '0'}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${!it.virtualGold && it.qty > 1 ? ` (×${it.qty})` : ''}${escapeHtml(durSuffix)}${escapeHtml(transferHint)}">
               ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.label.slice(0, 3))}</span>`}
               ${!it.virtualGold && it.qty > 1 ? `<span class="oa-spatial-qty">${it.qty}</span>` : ''}
+              ${isUnid ? `<span class="oa-spatial-badge oa-spatial-badge--unid">?</span>` : dur && dur.condition < dur.maxCondition ? `<span class="oa-spatial-badge${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}</span>` : ''}
             </button>`
           }).join('')}
         </div>`
@@ -9193,6 +10449,11 @@ export class AuthoritativeGuiBridge {
           btn.ondblclick = e => {
             e.stopPropagation()
             if (!itemId) return
+            if (this.inspectedCompanionName) {
+              const slot = this.inferEquipmentSlot({ label: itemName })
+              void this.manageFollowerGear(slot ? 'equip' : 'give', this.inspectedCompanionName, itemId)
+              return
+            }
             void this.useOrEquipInventoryItem(itemId)
           }
           btn.oncontextmenu = e => {
@@ -9230,53 +10491,98 @@ export class AuthoritativeGuiBridge {
     if (!charEd) return
     const vm = this.controller.viewModel
     const snap = vm.snapshot
-    const attrs = snap?.actor.attributes ?? {}
+
+    const compName = this.inspectedCompanionName ? this.resolveCanonicalCompanionName(this.inspectedCompanionName) : null
+    if (this.inspectedCompanionName && !compName) {
+      this.inspectedCompanionName = null
+    }
+    const compProf = compName ? this.resolveCompanionProfile(compName) : null
+    const compGear = compName ? this.ensureCompanionGearInitialized(compName) : null
+    charEd.element?.setAttribute('data-inspected-member', compName ?? 'hero')
+
+    const switcherHost = ensureOverlayHost(charEd, 'char-party-switcher', { left: 492, top: 6, width: 298, height: 22 })
+    if (switcherHost) {
+      const swHtml = this.renderPartyMemberSwitcherHtml()
+      setOverlayHtml(switcherHost, swHtml, () => this.bindPartyMemberSwitcher(switcherHost))
+    }
+
+    const attrs: Readonly<Record<string, number>> = compProf ? compProf.attributes : (snap?.actor.attributes ?? {})
+    const effAptitude = compProf ? compProf.aptitude : vm.aptitude
+    const heroLv = snap?.actor.level ?? 1
+    const effLevel = compProf ? Math.max(compProf.baseLevel, heroLv) : heroLv
 
     // Top Identity Plaque (`[134, 14]`, 354x68): 64x64 Portrait inside nameplate + authentic 2-column bio (matching parity-char-open.png)
     const idHost = ensureOverlayHost(charEd, 'identity-plaque', { left: 134, top: 14, width: 354, height: 68 })
     if (idHost) {
-      const liveCp = this.latestCharacter?.supported ? this.latestCharacter.unspentPoints : 0
-      const cp = snap?.actor.unspentPoints ?? liveCp
-      const lv = snap?.actor.level ?? 1
-      const xp = snap?.actor.experiencePoints ?? 0
-      const { nextThreshold } = arcanumXpProgress(xp, lv)
-      const xpNext = Math.max(0, nextThreshold - xp)
-      const portUrl = this.getPortraitAssetUrl(false)
-      const heroNameBmp = renderBitmapTextHtml(mgr, 'morph15font', this.heroIdentity.name, { color: '#f4d258' })
-      const idHtml = `
-        <div class="oa-char-id-plaque oa-char-id-plaque--authentic" data-hero-name="${escapeHtml(this.heroIdentity.name)}" data-hero-race="${escapeHtml(this.heroIdentity.race)}" data-hero-gender="${escapeHtml(this.heroIdentity.gender)}" data-hero-age="${this.heroIdentity.age}" data-hero-portrait="${escapeHtml(this.selectedPortraitBase)}">
-          <button type="button" class="oa-char-nameplate-port" data-char-port="1" title="Click to cycle character portrait">
-            ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : ''}
-          </button>
-          <div class="oa-char-nameplate-meta">
-            <div class="oa-char-nameplate-title">${heroNameBmp}</div>
-            <div class="oa-char-nameplate-cols">
-              <div>
-                <div>Level: ${lv}</div>
-                <div>Points: <strong class="oa-char-cp-val">${cp}</strong></div>
-                <div>XP Next: ${xpNext}</div>
-              </div>
-              <div>
-                <div>Race: ${escapeHtml(this.heroIdentity.race)}</div>
-                <div>Gender: ${escapeHtml(this.heroIdentity.gender)}</div>
-                <div>Age: ${this.heroIdentity.age}</div>
+      if (compProf) {
+        const compPortUrl = this.resolveNpcPortraitUrl(compProf.name, compProf.portraitFallback)
+        const compNameBmp = renderBitmapTextHtml(mgr, 'morph15font', compProf.name, { color: '#f4d258' })
+        const compHtml = `
+          <div class="oa-char-id-plaque oa-char-id-plaque--authentic" data-hero-name="${escapeHtml(compProf.name)}" data-hero-race="${escapeHtml(compProf.race)}" data-hero-gender="${escapeHtml(compProf.gender)}" data-hero-age="${compProf.age}">
+            <div class="oa-char-nameplate-port" title="${escapeHtml(compProf.name)} (${escapeHtml(compProf.schemeTitle)})">
+              ${compPortUrl ? `<img src="${escapeHtml(compPortUrl)}" alt="${escapeHtml(compProf.name)}" />` : ''}
+            </div>
+            <div class="oa-char-nameplate-meta">
+              <div class="oa-char-nameplate-title">${compNameBmp}</div>
+              <div class="oa-char-nameplate-cols">
+                <div>
+                  <div>Level: ${effLevel}</div>
+                  <div>Scheme: <strong class="oa-char-cp-val">${escapeHtml(compProf.schemeTitle.split(' ')[0] ?? 'Auto')}</strong></div>
+                  <div>Order: ${escapeHtml((this.recruitedFollowerOrders.get(compProf.name) ?? 'follow').toUpperCase())}</div>
+                </div>
+                <div>
+                  <div>Race: ${escapeHtml(compProf.race)}</div>
+                  <div>Gender: ${escapeHtml(compProf.gender)}</div>
+                  <div>Age: ${compProf.age}</div>
+                </div>
               </div>
             </div>
-          </div>
-        </div>`
-      setOverlayHtml(idHost, idHtml, () => {
-        idHost.querySelector<HTMLButtonElement>('[data-char-port]')?.addEventListener('click', e => {
-          e.stopPropagation()
-          const choices = ['hum1', 'hum2', 'hum3', 'hum4', 'elf1', 'dwm1', 'gnm1', 'ham1', 'hom1']
-          const next = choices[(choices.indexOf(this.selectedPortraitBase) + 1) % choices.length]!
-          this.portraitOverride = next
-          this.scheduleSync(0)
+          </div>`
+        setOverlayHtml(idHost, compHtml)
+      } else {
+        const liveCp = this.latestCharacter?.supported ? this.latestCharacter.unspentPoints : 0
+        const cp = snap?.actor.unspentPoints ?? liveCp
+        const lv = snap?.actor.level ?? 1
+        const xp = snap?.actor.experiencePoints ?? 0
+        const { nextThreshold } = arcanumXpProgress(xp, lv)
+        const xpNext = Math.max(0, nextThreshold - xp)
+        const portUrl = this.getPortraitAssetUrl(false)
+        const heroNameBmp = renderBitmapTextHtml(mgr, 'morph15font', this.heroIdentity.name, { color: '#f4d258' })
+        const idHtml = `
+          <div class="oa-char-id-plaque oa-char-id-plaque--authentic" data-hero-name="${escapeHtml(this.heroIdentity.name)}" data-hero-race="${escapeHtml(this.heroIdentity.race)}" data-hero-gender="${escapeHtml(this.heroIdentity.gender)}" data-hero-age="${this.heroIdentity.age}" data-hero-portrait="${escapeHtml(this.selectedPortraitBase)}">
+            <button type="button" class="oa-char-nameplate-port" data-char-port="1" title="Click to cycle character portrait">
+              ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : ''}
+            </button>
+            <div class="oa-char-nameplate-meta">
+              <div class="oa-char-nameplate-title">${heroNameBmp}</div>
+              <div class="oa-char-nameplate-cols">
+                <div>
+                  <div>Level: ${lv}</div>
+                  <div>Points: <strong class="oa-char-cp-val">${cp}</strong></div>
+                  <div>XP Next: ${xpNext}</div>
+                </div>
+                <div>
+                  <div>Race: ${escapeHtml(this.heroIdentity.race)}</div>
+                  <div>Gender: ${escapeHtml(this.heroIdentity.gender)}</div>
+                  <div>Age: ${this.heroIdentity.age}</div>
+                </div>
+              </div>
+            </div>
+          </div>`
+        setOverlayHtml(idHost, idHtml, () => {
+          idHost.querySelector<HTMLButtonElement>('[data-char-port]')?.addEventListener('click', e => {
+            e.stopPropagation()
+            const choices = ['hum1', 'hum2', 'hum3', 'hum4', 'elf1', 'dwm1', 'gnm1', 'ham1', 'hom1']
+            const next = choices[(choices.indexOf(this.selectedPortraitBase) + 1) % choices.length]!
+            this.portraitOverride = next
+            this.scheduleSync(0)
+          })
         })
-      })
+      }
     }
 
     // 21-frame radial alignment dial around brass hub `(57, 183)` + numeric alignment + right-aligned MTApt needle (`left: 775`, `top: 88..352`)
-    const alignFrame = Math.min(20, Math.max(0, Math.round(((vm.aptitude + 100) / 200) * 20)))
+    const alignFrame = Math.min(20, Math.max(0, Math.round(((effAptitude + 100) / 200) * 20)))
     const alignWidget = mgr.findWidget('characterEditor.alignIndicator')
     if (alignWidget) {
       alignWidget.changeFrame(alignFrame)
@@ -9290,13 +10596,13 @@ export class AuthoritativeGuiBridge {
         alignWidget.setPosition(left, top)
       }
     }
-    mgr.findWidget('characterEditor.alignmentValue')?.setValue(String(vm.aptitude))
-    mgr.findWidget('characterEditor.magicApt')?.setValue(String(Math.max(0, vm.aptitude)))
-    mgr.findWidget('characterEditor.techApt')?.setValue(String(Math.max(0, -vm.aptitude)))
+    mgr.findWidget('characterEditor.alignmentValue')?.setValue(String(effAptitude))
+    mgr.findWidget('characterEditor.magicApt')?.setValue(String(Math.max(0, effAptitude)))
+    mgr.findWidget('characterEditor.techApt')?.setValue(String(Math.max(0, -effAptitude)))
     const needleEl = mgr.findWidget('characterEditor.aptNeedle')?.element
     if (needleEl instanceof HTMLElement) {
       // +100 Magick -> top 88px, 0 Neutral -> 220px, -100 Tech -> 352px (flush right at 775px)
-      const needleTop = Math.round(220 - (vm.aptitude / 100) * 132)
+      const needleTop = Math.round(220 - (effAptitude / 100) * 132)
       needleEl.style.left = '775px'
       needleEl.style.top = `${needleTop}px`
     }
@@ -9313,15 +10619,20 @@ export class AuthoritativeGuiBridge {
       ['characterSpinner', 'charisma', attrs.charisma ?? 8],
     ]
     const liveAttrs = this.latestCharacter?.supported ? this.latestCharacter.attributes : []
-    // A selected hero's effective attributes live on the authoritative Beta
-    // actor record; the World progression ledger keeps the neutral baseline.
     const heroSelected = snap?.actor.heroSelected === true
     for (const [widgetKey, attrId, fallbackVal] of statMap) {
-      const liveAttr = heroSelected ? undefined : liveAttrs.find(a => a.id === attrId)
+      const liveAttr = compProf || heroSelected ? undefined : liveAttrs.find(a => a.id === attrId)
       mgr.findWidget(`characterEditor.${widgetKey}`)?.setValue(liveAttr?.value ?? fallbackVal)
     }
-    mgr.findWidget('characterEditor.healthSpinner')?.setValue(vm.healthVial.max)
-    mgr.findWidget('characterEditor.fatigueSpinner')?.setValue(vm.fatigueVial.max)
+    if (compProf) {
+      const compHp = 18 + compProf.attributes.strength + compProf.attributes.constitution * 2 + effLevel * 2
+      const compFt = 18 + compProf.attributes.constitution + compProf.attributes.willpower * 2 + effLevel * 2
+      mgr.findWidget('characterEditor.healthSpinner')?.setValue(compHp)
+      mgr.findWidget('characterEditor.fatigueSpinner')?.setValue(compFt)
+    } else {
+      mgr.findWidget('characterEditor.healthSpinner')?.setValue(vm.healthVial.max)
+      mgr.findWidget('characterEditor.fatigueSpinner')?.setValue(vm.fatigueVial.max)
+    }
 
     // Bottom-Left Authentic 3-Column Derived Stats & Resistance Plaque (`[32, 274]`, 452x104, matching parity-char-open.png)
     const derivedHost = ensureOverlayHost(charEd, 'derived-plaque', { left: 32, top: 274, width: 452, height: 104 })
@@ -9336,19 +10647,20 @@ export class AuthoritativeGuiBridge {
       const ch = Math.max(1, Math.min(20, Math.trunc(attrs.charisma ?? 8)))
       const derived = deriveCreatedStats(
         { strength: st, constitution: cn, dexterity: dx, beauty: be, intelligence: intel, willpower: wp, perception: pe, charisma: ch },
-        Math.max(1, Math.min(50, Math.trunc(snap?.actor.level || 1))),
+        Math.max(1, Math.min(50, Math.trunc(effLevel || 1))),
       )
+      const compArmorBonus = compGear ? compGear.equipped.size * 4 : 0
       const carryCap = derived.carryWeight
-      const dmgBonus = derived.damageBonus
-      const acAdj = derived.armorClassAdjustment
+      const dmgBonus = derived.damageBonus + (compName ? this.computeCompanionWeaponBonus(compName).bonus : 0)
+      const acAdj = derived.armorClassAdjustment + compArmorBonus
       const spd = derived.speed
       const healRate = derived.healRate
       const poisRec = derived.poisonRecovery
       const reactMod = derived.reactionModifier
       const maxFol = derived.maxFollowers
-      const hasVelorien = this.completedPaganAltars.has('velorien') || (snap?.actor.blessings ?? []).some(b => b.includes('Velorien'))
-      const dmgRes = hasVelorien ? 30 : 0
-      const mr = Math.min(95, Math.max(0, Math.round(vm.aptitude / 2)) + (hasVelorien ? 30 : 0))
+      const hasVelorien = !compProf && (this.completedPaganAltars.has('velorien') || (snap?.actor.blessings ?? []).some(b => b.includes('Velorien')))
+      const dmgRes = compGear ? Math.min(45, compGear.equipped.size * 6) : (hasVelorien ? 30 : 0)
+      const mr = Math.min(95, Math.max(0, Math.round(effAptitude / 2)) + (hasVelorien ? 30 : 0))
       const derivedHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Derived Stats', { color: '#ffffff', align: 'center' })
       const resistHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Resistance', { color: '#ffffff', align: 'center' })
       derivedHost.innerHTML = `
@@ -9366,7 +10678,7 @@ export class AuthoritativeGuiBridge {
                 <div>Heal Rate: ${healRate}</div>
                 <div>Poison Recovery: ${poisRec}</div>
                 <div>Reaction Modifier: ${reactMod}</div>
-                <div>Max Followers: ${maxFol}</div>
+                <div class="oa-char-scheme-line" title="${compProf ? escapeHtml(compProf.schemeTitle) : ''}">${compProf ? `Scheme: ${escapeHtml(compProf.schemeTitle)}` : `Max Followers: ${maxFol}`}</div>
               </div>
             </div>
           </div>
@@ -9402,21 +10714,29 @@ export class AuthoritativeGuiBridge {
 
     // Populate the 4 `GuiPropertyGauge` bars on `skillsTab` from effective skill state + live CharacterSkillsView
     const catDefs = SKILL_CATEGORIES[this.selectedSkillCategory] ?? SKILL_CATEGORIES.combat!
-    const liveSkillRows = (!heroSelected && this.latestCharacter?.supported) ? (this.latestCharacter.skills?.rows ?? []) : []
+    const liveSkillRows = (!compProf && !heroSelected && this.latestCharacter?.supported) ? (this.latestCharacter.skills?.rows ?? []) : []
     for (let i = 0; i < 4; i++) {
       const def = catDefs[i]
       const gauge = mgr.findWidget(`skillTabGauge${i}`) as GuiPropertyGauge | undefined
       if (!gauge || !def) continue
-      const liveRow = liveSkillRows.find(r => r.id === def.id)
-      const effSkill = this.getEffectiveSkillState(def.id)
-      const train = effSkill.training
-      const betaFillPct = Math.min(100, effSkill.ranks * 20)
-      const fillPct = liveRow
-        ? Math.max(betaFillPct, Math.min(100, Math.max(0, Math.round((liveRow.value / liveRow.maximum) * 100))))
-        : betaFillPct
-      gauge.setTitle(`${def.title}${train !== 'none' ? ` (${train[0]!.toUpperCase()})` : ''}`)
-      gauge.setSkillId(def.id)
-      gauge.setValue(fillPct)
+      if (compProf) {
+        const cSk = compProf.skills[def.id] ?? { ranks: 0, training: 'none' as const }
+        const train = cSk.training
+        gauge.setTitle(`${def.title}${train !== 'none' ? ` (${train[0]!.toUpperCase()})` : ''}`)
+        gauge.setSkillId(def.id)
+        gauge.setValue(Math.min(100, cSk.ranks * 20))
+      } else {
+        const liveRow = liveSkillRows.find(r => r.id === def.id)
+        const effSkill = this.getEffectiveSkillState(def.id)
+        const train = effSkill.training
+        const betaFillPct = Math.min(100, effSkill.ranks * 20)
+        const fillPct = liveRow
+          ? Math.max(betaFillPct, Math.min(100, Math.max(0, Math.round((liveRow.value / liveRow.maximum) * 100))))
+          : betaFillPct
+        gauge.setTitle(`${def.title}${train !== 'none' ? ` (${train[0]!.toUpperCase()})` : ''}`)
+        gauge.setSkillId(def.id)
+        gauge.setValue(fillPct)
+      }
     }
 
     // Populate Right Overlay for `disciplinesTab` (CharSkillTech) OR `spellsTab` (CharSpells)
@@ -9594,12 +10914,25 @@ export class AuthoritativeGuiBridge {
         leftPageHtml = rumors.length > 0
           ? rumors.map(r => `<div class="oa-book-entry">${escapeHtml(r)}</div>`).join('')
           : defaultChronicles.map(c => `<div class="oa-book-entry"><strong>${c.date}</strong><p>${c.text}</p></div>`).join('')
-        rightPageHtml = `
+        const customNotesHtml = this.customMapNotes.length > 0
+          ? `<h5 class="oa-book-subhdr">Field &amp; Town Map Notes (${this.customMapNotes.length})</h5>` +
+            this.customMapNotes.slice(-4).map(n => `
+              <div class="oa-book-entry oa-book-map-note">
+                <div class="oa-book-note-hdr">
+                  <strong>📌 ${escapeHtml(n.title)}</strong>
+                  <button type="button" class="oa-book-link" data-del-map-note="${escapeHtml(n.id)}" title="Delete Map Note">✕</button>
+                </div>
+                <div class="oa-book-muted">${escapeHtml(n.areaName)} [${n.tile[0]}, ${n.tile[1]}]</div>
+                <p>${escapeHtml(n.text)}</p>
+              </div>`).join('')
+          : `
           <div class="oa-book-entry">
             <strong>Jan 1, 1885  6:33pm</strong>
             <p>The "Living One" is meant to be the reincarnation of an Elf named Nasrudin, a powerful elf wizard. Shrouded Hills lies down the mountain pass to the south.</p>
-          </div>
-          <div class="oa-book-entry" style="margin-top:10px">
+          </div>`
+        rightPageHtml = `${customNotesHtml}
+          <div class="oa-book-entry" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="oa-book-pill" data-open-local-map="1">Open Local Town Map</button>
             <button type="button" class="oa-book-pill" data-open-written="1">Read The Tarantian</button>
           </div>`
         break
@@ -9724,6 +11057,17 @@ export class AuthoritativeGuiBridge {
         if (id) void this.dispatchBeta('apply-background', { backgroundId: id })
       }
     })
+    host.querySelectorAll<HTMLButtonElement>('[data-del-map-note]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const id = btn.getAttribute('data-del-map-note')
+        if (id) this.deleteMapNote(id)
+      }
+    })
+    host.querySelector<HTMLButtonElement>('[data-open-local-map]')?.addEventListener('click', e => {
+      e.stopPropagation()
+      this.setMapViewMode('local')
+    })
     host.querySelectorAll<HTMLButtonElement>('[data-action="arcanum-target-npc"]').forEach(btn => {
       btn.onclick = e => {
         e.stopPropagation()
@@ -9838,10 +11182,28 @@ export class AuthoritativeGuiBridge {
   private renderWorldMap(): void {
     const mapWin = this.client.guiManager.findWidget('mapWin')
     if (!mapWin) return
+    this.recordCurrentLocalSector()
     mapWin.element?.setAttribute('data-arcanum-window', 'overland')
+    mapWin.element?.setAttribute('data-map-mode', this.mapViewMode)
 
-    ;(this.client.guiManager.findWidget('mapWin.zoomBtn') as GuiButton | undefined)?.setActiveState(this.mapZoomMode === 'zoomed')
-    ;(this.client.guiManager.findWidget('mapWin.wholeBtn') as GuiButton | undefined)?.setActiveState(this.mapZoomMode === 'whole')
+    ;(this.client.guiManager.findWidget('mapWin.zoomBtn') as GuiButton | undefined)?.setActiveState(
+      this.mapViewMode === 'world' && this.mapZoomMode === 'zoomed',
+    )
+    ;(this.client.guiManager.findWidget('mapWin.wholeBtn') as GuiButton | undefined)?.setActiveState(
+      this.mapViewMode === 'world' && this.mapZoomMode === 'whole',
+    )
+    ;(this.client.guiManager.findWidget('mapWin.navBtn') as GuiButton | undefined)?.setActiveState(
+      this.mapViewMode === 'local',
+    )
+
+    const host = ensureOverlayHost(mapWin, 'overland-pins', { left: 150, top: 11, width: 501, height: 365 })
+    const coordHost = ensureOverlayHost(mapWin, 'map-coords', { left: 672, top: 159, width: 92, height: 54 })
+    if (!host) return
+
+    if (this.mapViewMode === 'local') {
+      this.renderLocalTownMap(host, coordHost)
+      return
+    }
 
     const snap = this.controller.viewModel.snapshot
     const baseLocations = snap?.overland.availableLocations ?? []
@@ -9860,9 +11222,6 @@ export class AuthoritativeGuiBridge {
       : baseLocations.map(bl => ({ id: bl.id, name: bl.name, w: undefined as number | undefined, s: undefined as number | undefined }))
     const routes = hasRetailAreas ? [] : (snap?.fastTravel?.routes ?? [])
     const exits = this.latestTravel?.targets ?? []
-
-    const host = ensureOverlayHost(mapWin, 'overland-pins', { left: 150, top: 11, width: 501, height: 365 })
-    if (!host) return
 
     const WORLD_COORDS: Readonly<Record<string, readonly [number, number]>> = {
       'crash-site': [1453, 1292],
@@ -9890,44 +11249,129 @@ export class AuthoritativeGuiBridge {
       const slug = id.startsWith('loc:') ? id.slice(4) : id
       return WORLD_COORDS[slug] ?? WORLD_COORDS[id]
     }
-
-    const activeLocId = this.selectedDestinationId ?? `area:${this.currentOverlandAreaId}`
-    const [activeW, activeS] = resolveWorldCoord(activeLocId) ?? [1453, 1292]
-
-    // Populate the two recessed brass W / S coordinate readouts under the Compass (`[672, 159]` & `[672, 189]`)
-    const coordHost = ensureOverlayHost(mapWin, 'map-coords', { left: 672, top: 159, width: 92, height: 54 })
-    if (coordHost) {
-      coordHost.style.pointerEvents = 'none'
-      coordHost.innerHTML = `
-        <div class="oa-map-coord-val" style="top:0">${activeW} W</div>
-        <div class="oa-map-coord-val" style="top:30px">${activeS} S</div>`
-    }
-
-    const pinsHtml = locations.map((loc, idx) => {
-      const [w, s] = resolveWorldCoord(loc.id, loc.w, loc.s) ?? [900 + (idx % 5) * 140, 700 + Math.floor(idx / 5) * 180]
+    const toStagePx = (w: number, s: number): readonly [number, number] => {
       const mapX = 2000 - w
       const mapY = s
       const px = this.mapZoomMode === 'zoomed' ? mapX : Math.round(68 + (mapX / 2000) * 365)
       const py = this.mapZoomMode === 'zoomed' ? mapY : Math.round((mapY / 2000) * 365)
+      return [px, py]
+    }
+
+    const curLocId = `area:${this.currentOverlandAreaId}`
+    const activeLocId = this.selectedDestinationId ?? curLocId
+    const [curW, curS] = resolveWorldCoord(curLocId) ?? [1453, 1292]
+    const [activeW, activeS] = resolveWorldCoord(activeLocId) ?? [curW, curS]
+
+    if (coordHost) {
+      coordHost.style.pointerEvents = 'none'
+      const enc = this.activeOverlandEncounter
+      const dispW = enc ? enc.midpointW : activeW
+      const dispS = enc ? enc.midpointS : activeS
+      coordHost.innerHTML = `
+        <div class="oa-map-coord-val" style="top:0">${dispW} W</div>
+        <div class="oa-map-coord-val" style="top:30px">${dispS} S</div>`
+    }
+
+    // Dotted overland travel trail SVG between current location and selected destination
+    const [curPx, curPy] = toStagePx(curW, curS)
+    const [destPx, destPy] = toStagePx(activeW, activeS)
+    const hasRouteSelection = activeLocId !== curLocId || Boolean(this.activeOverlandEncounter)
+    const stageW = this.mapZoomMode === 'zoomed' ? 2000 : 501
+    const stageH = this.mapZoomMode === 'zoomed' ? 2000 : 365
+    let trailSvgHtml = ''
+    if (hasRouteSelection) {
+      const enc = this.activeOverlandEncounter
+      const [ambPx, ambPy] = enc ? toStagePx(enc.midpointW, enc.midpointS) : [Math.round((curPx + destPx) * 0.5), Math.round((curPy + destPy) * 0.5)]
+      const dx = destPx - curPx
+      const dy = destPy - curPy
+      const distPx = Math.max(1, Math.hypot(dx, dy))
+      const steps = Math.max(6, Math.min(28, Math.round(distPx / 11)))
+      const dots: string[] = []
+      for (let sIdx = 1; sIdx < steps; sIdx++) {
+        const t = sIdx / steps
+        const bx = Math.round(curPx + dx * t)
+        const by = Math.round(curPy + dy * t)
+        const traveled = enc ? t <= 0.52 : true
+        dots.push(
+          `<circle cx="${bx}" cy="${by}" r="${traveled ? 3.1 : 2.3}" fill="${traveled ? '#e03422' : 'rgba(244,210,88,0.55)'}" stroke="#1a0d06" stroke-width="1" />`,
+        )
+      }
+      trailSvgHtml = `
+        <svg class="oa-map-trail-svg" width="${stageW}" height="${stageH}" viewBox="0 0 ${stageW} ${stageH}">
+          <line x1="${curPx}" y1="${curPy}" x2="${destPx}" y2="${destPy}" stroke="rgba(26,12,6,0.72)" stroke-width="4" stroke-dasharray="3 8" />
+          ${dots.join('')}
+          <circle cx="${curPx}" cy="${curPy}" r="5.5" fill="#46d160" stroke="#120b05" stroke-width="1.5" />
+          ${enc ? `<circle cx="${ambPx}" cy="${ambPy}" r="7.5" fill="#d92218" stroke="#ffe07d" stroke-width="2" />` : ''}
+        </svg>
+        ${enc ? `<div class="oa-map-ambush-pin" style="left:${ambPx}px;top:${ambPy}px" title="${escapeHtml(enc.title)}">⚔</div>` : ''}`
+    }
+
+    const pinsHtml = locations.map((loc, idx) => {
+      const [w, s] = resolveWorldCoord(loc.id, loc.w, loc.s) ?? [900 + (idx % 5) * 140, 700 + Math.floor(idx / 5) * 180]
+      const [px, py] = toStagePx(w, s)
       const active = activeLocId === loc.id
-      return `<button type="button" class="oa-map-dot${active ? ' is-selected' : ''}" data-map-dest="${escapeHtml(loc.id)}" data-coord-w="${w}" data-coord-s="${s}" style="left:${px}px;top:${py}px" title="${escapeHtml(loc.name)} (${w} W, ${s} S) — Double-click to Travel">
+      const isCurrent = curLocId === loc.id
+      return `<button type="button" class="oa-map-dot${active ? ' is-selected' : ''}${isCurrent ? ' is-current' : ''}" data-map-dest="${escapeHtml(loc.id)}" data-coord-w="${w}" data-coord-s="${s}" style="left:${px}px;top:${py}px" title="${escapeHtml(loc.name)} (${w} W, ${s} S)${isCurrent ? ' — Current Location' : ' — Click to Plot Trail, Double-click to Travel'}">
         <span class="oa-map-dot-pip"></span>
         <span class="oa-map-dot-label">${escapeHtml(loc.name)}</span>
       </button>`
     }).join('')
 
+    const curLocMeta = locations.find(l => l.id === curLocId)
+    const destLocMeta = locations.find(l => l.id === activeLocId)
+    const estHours = Math.max(4, Math.min(96, Math.round(Math.hypot(activeW - curW, activeS - curS) * 0.08) || 6))
+    const routeBannerHtml =
+      hasRouteSelection && !this.activeOverlandEncounter
+        ? `<div class="oa-map-route-plaque">
+            <span><strong>${escapeHtml(curLocMeta?.name ?? 'Origin')}</strong> → <strong>${escapeHtml(destLocMeta?.name ?? activeLocId.replace(/^area:|^loc:/, ''))}</strong> · ~${estHours}h</span>
+            <div class="oa-map-route-actions">
+              <button type="button" class="oa-map-action-pill" data-map-embark="0">Embark</button>
+              <button type="button" class="oa-map-action-pill oa-map-action-pill--warn" data-map-embark="1" title="Embark along wilderness road with active ambush check">Road Patrol</button>
+            </div>
+          </div>`
+        : ''
+
+    const enc = this.activeOverlandEncounter
+    const encounterModalHtml = enc
+      ? `<div class="oa-map-encounter-modal" data-oa-overland-encounter="${escapeHtml(enc.kind)}">
+          <div class="oa-map-enc-hdr">
+            <span class="oa-map-enc-badge">⚔ Overland Ambush</span>
+            <span class="oa-map-enc-coords">${enc.midpointW} W, ${enc.midpointS} S</span>
+          </div>
+          <h4 class="oa-map-enc-title">${escapeHtml(enc.title)}</h4>
+          <p class="oa-map-enc-desc">${escapeHtml(enc.subtitle)}</p>
+          <div class="oa-map-enc-meta">
+            <span>Route: <strong>${escapeHtml(enc.originName)} → ${escapeHtml(enc.destName)}</strong></span>
+            <span>Hostiles: <strong>${escapeHtml(enc.enemies.join(', '))}</strong></span>
+          </div>
+          <div class="oa-map-enc-btns">
+            <button type="button" class="oa-map-enc-btn oa-map-enc-btn--fight" data-enc-resolve="fight">⚔ Fight Ambush</button>
+            <button type="button" class="oa-map-enc-btn" data-enc-resolve="evade">🕶 Evade (Prowl)</button>
+            <button type="button" class="oa-map-enc-btn" data-enc-resolve="bribe">🪙 Parley / Bribe (50g)</button>
+          </div>
+        </div>`
+      : ''
+
     const mapStageHtml =
       this.mapZoomMode === 'zoomed'
         ? `<div class="oa-map-pan-layer" style="left:${this.mapPanX}px;top:${this.mapPanY}px">
             <img class="oa-map-img oa-map-img--zoomed" src="asset://gui/sprites/worldmap.png" alt="" draggable="false" />
+            ${trailSvgHtml}
             ${pinsHtml}
           </div>`
         : `<img class="oa-map-img oa-map-img--whole" src="asset://gui/sprites/worldmapwhole.png" alt="" draggable="false" />
+          ${trailSvgHtml}
           ${pinsHtml}`
 
     host.innerHTML = `
       <div class="oa-map-canvas" style="${this.mapZoomMode === 'zoomed' ? 'cursor:grab' : ''}">
         ${mapStageHtml}
+        <div class="oa-map-mode-bar">
+          <button type="button" class="oa-map-mode-chip is-active" data-map-switch-mode="world">World Map</button>
+          <button type="button" class="oa-map-mode-chip" data-map-switch-mode="local">Local Town Map</button>
+        </div>
+        ${routeBannerHtml}
+        ${encounterModalHtml}
         <div class="oa-map-routes-strip" data-arcanum-fast-travel-routes="true">
           ${exits.map(ex =>
             `<button type="button" class="oa-map-waypoint-chip" data-map-exit="${escapeHtml(ex.id)}">${escapeHtml(ex.label ?? ex.id)}</button>`,
@@ -9942,7 +11386,7 @@ export class AuthoritativeGuiBridge {
     const panLayer = host.querySelector<HTMLElement>('.oa-map-pan-layer')
     if (canvasEl && panLayer && this.mapZoomMode === 'zoomed') {
       canvasEl.onmousedown = e => {
-        if ((e.target as HTMLElement).closest('button, details, summary')) return
+        if ((e.target as HTMLElement).closest('button, details, summary, .oa-map-encounter-modal')) return
         this.isDraggingMap = true
         this.mapDragStart = [e.clientX - this.mapPanX, e.clientY - this.mapPanY]
       }
@@ -9957,6 +11401,32 @@ export class AuthoritativeGuiBridge {
       canvasEl.onmouseleave = () => { this.isDraggingMap = false }
     }
 
+    host.querySelectorAll<HTMLButtonElement>('[data-map-switch-mode]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const m = btn.getAttribute('data-map-switch-mode')
+        if (m === 'world' || m === 'local') this.setMapViewMode(m)
+      }
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-map-embark]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const dest = this.selectedDestinationId
+        if (!dest) return
+        const triggerEncounter = btn.getAttribute('data-map-embark') === '1'
+        const cleanDest = dest.startsWith('area:') ? dest.slice(5) : dest
+        void this.travelToOverlandArea(cleanDest, { triggerEncounter })
+      }
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-enc-resolve]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const strat = btn.getAttribute('data-enc-resolve')
+        if (strat === 'fight' || strat === 'evade' || strat === 'bribe') {
+          void this.resolveOverlandEncounter(strat)
+        }
+      }
+    })
     host.querySelectorAll<HTMLButtonElement>('[data-map-dest]').forEach(btn => {
       btn.onclick = e => {
         e.stopPropagation()
@@ -9989,6 +11459,220 @@ export class AuthoritativeGuiBridge {
         e.stopPropagation()
         const routeId = btn.getAttribute('data-fast-travel-route')
         if (routeId) void this.dispatchBeta('fast-travel', { routeId })
+      }
+    })
+  }
+
+  private renderLocalTownMap(host: HTMLElement, coordHost: HTMLElement | null): void {
+    const clientAny = this.client as unknown as {
+      map?: { id?: string; name?: string }
+      player?: { base?: { location?: { x?: number; y?: number } } }
+      world?: { entityManager?: { entities?: Map<string, unknown> } }
+      movePlayerTo?: (dest: [number, number]) => Promise<unknown>
+    }
+    const mapId = String(clientAny.map?.id ?? 'Arcanum1-024-fixed')
+    const px = Math.round(clientAny.player?.base?.location?.x ?? 84176)
+    const py = Math.round(clientAny.player?.base?.location?.y ?? 90226)
+    const areaTitle =
+      mapId === 'Arcanum1-024-fixed'
+        ? (this.retailGameAreas[String(this.currentOverlandAreaId)]?.name ?? 'Arcanum Frontier')
+        : mapId
+    const wCoord = Math.round(py / 64)
+    const sCoord = Math.round(px / 64)
+    if (coordHost) {
+      coordHost.style.pointerEvents = 'none'
+      coordHost.innerHTML = `
+        <div class="oa-map-coord-val" style="top:0">${wCoord} W</div>
+        <div class="oa-map-coord-val" style="top:30px">${sCoord} S</div>`
+    }
+
+    const radius = Math.max(20, Math.min(90, this.localMapRadiusTiles))
+    const viewW = 501
+    const viewH = 365
+    const cx = 250
+    const cy = 186
+    const scale = Math.min(viewW, viewH) / (radius * 2)
+    const projectTile = (tx: number, ty: number): readonly [number, number] => {
+      // Isometric-aligned north-up tactical projection matching CompassN
+      const dx = tx - px
+      const dy = ty - py
+      const sx = Math.round(cx + (dx - dy) * 0.72 * scale)
+      const sy = Math.round(cy + (dx + dy) * 0.42 * scale)
+      return [sx, sy]
+    }
+
+    interface LandmarkPin {
+      readonly id: string
+      readonly label: string
+      readonly kind: 'follower' | 'npc' | 'exit' | 'door' | 'chest'
+      readonly sx: number
+      readonly sy: number
+      readonly tile: readonly [number, number]
+    }
+    const landmarks: LandmarkPin[] = []
+    const entities = clientAny.world?.entityManager?.entities
+    if (entities && typeof entities.values === 'function') {
+      const followerSet = new Set(this.recruitedFollowerEntities.values())
+      for (const ent of entities.values()) {
+        if (!ent || ent === clientAny.player) continue
+        const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        if (!base?.location) continue
+        if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed') || base.flags?.has?.('Inventory')) continue
+        const tx = Math.round(base.location.x ?? 0)
+        const ty = Math.round(base.location.y ?? 0)
+        if (Math.hypot(tx - px, ty - py) > radius * 1.35) continue
+        const subTrans = this.lookupSubMapTransition(rec)
+        const t = base.type ?? ''
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        const [sx, sy] = projectTile(tx, ty)
+        if (sx < 14 || sx > viewW - 14 || sy < 34 || sy > viewH - 36) continue
+        if (subTrans) {
+          landmarks.push({ id: sp, label: subTrans.objectName, kind: 'exit', sx, sy, tile: [tx, ty] })
+          continue
+        }
+        if (followerSet.has(rec)) {
+          landmarks.push({ id: sp, label: this.resolveEntityDisplayName(rec), kind: 'follower', sx, sy, tile: [tx, ty] })
+          continue
+        }
+        if (t === 'Npc') {
+          const critter = rec.critter as { deathTime?: number } | undefined
+          if ((base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0) continue
+          const disp = this.resolveEntityDisplayName(rec)
+          if (!disp || /^npc$/i.test(disp)) continue
+          landmarks.push({ id: sp, label: disp, kind: 'npc', sx, sy, tile: [tx, ty] })
+        } else if (t === 'Container') {
+          landmarks.push({ id: sp, label: this.resolveEntityDisplayName(rec), kind: 'chest', sx, sy, tile: [tx, ty] })
+        } else if (t === 'Portal' && landmarks.filter(l => l.kind === 'door').length < 10) {
+          const disp = this.resolveEntityDisplayName(rec)
+          if (!/window/i.test(disp)) {
+            landmarks.push({ id: sp, label: disp, kind: 'door', sx, sy, tile: [tx, ty] })
+          }
+        }
+      }
+    }
+
+    // De-clutter labels so named landmarks stay crisp and legible
+    const namedLandmarks = landmarks.filter(l => l.kind === 'follower' || l.kind === 'exit' || (l.kind === 'npc' && !/guard|villager|citizen|peasant/i.test(l.label)))
+    const placedLabelBoxes: { x: number; y: number }[] = []
+    const shouldShowLabel = (sx: number, sy: number, important: boolean): boolean => {
+      if (!important) return false
+      if (placedLabelBoxes.some(b => Math.abs(b.x - sx) < 62 && Math.abs(b.y - sy) < 16)) return false
+      placedLabelBoxes.push({ x: sx, y: sy })
+      return true
+    }
+
+    const mapNotesOnThisMap = this.customMapNotes.filter(n => n.mapId === mapId)
+    const exploredCount = [...this.visitedLocalSectors].filter(k => k.startsWith(`${mapId}:`)).length
+
+    host.innerHTML = `
+      <div class="oa-localmap-stage" data-oa-local-townmap="true">
+        <div class="oa-localmap-grid"></div>
+        <div class="oa-localmap-fog"></div>
+        <div class="oa-map-mode-bar">
+          <button type="button" class="oa-map-mode-chip" data-map-switch-mode="world">World Map</button>
+          <button type="button" class="oa-map-mode-chip is-active" data-map-switch-mode="local">Local Town Map</button>
+          <span class="oa-localmap-title">${escapeHtml(areaTitle)} · [${px}, ${py}] · ${exploredCount} sectors</span>
+          <div class="oa-localmap-zoom">
+            <button type="button" class="oa-map-mode-chip" data-local-zoom="-12" title="Zoom In">+</button>
+            <button type="button" class="oa-map-mode-chip" data-local-zoom="12" title="Zoom Out">−</button>
+          </div>
+        </div>
+
+        ${landmarks.slice(0, 38).map(lm => {
+          const showLbl = shouldShowLabel(
+            lm.sx,
+            lm.sy,
+            lm.kind === 'follower' || lm.kind === 'exit' || (lm.kind === 'npc' && namedLandmarks.includes(lm)),
+          )
+          return `<button type="button" class="oa-local-pin oa-local-pin--${lm.kind}" data-local-ent="${escapeHtml(lm.id)}" style="left:${lm.sx}px;top:${lm.sy}px" title="${escapeHtml(lm.label)} [${lm.tile[0]}, ${lm.tile[1]}]">
+            <span class="oa-local-pin-dot"></span>
+            ${showLbl ? `<span class="oa-local-pin-lbl">${escapeHtml(lm.label)}</span>` : ''}
+          </button>`
+        }).join('')}
+
+        <div class="oa-local-pin oa-local-pin--hero" style="left:${cx}px;top:${cy}px" title="${escapeHtml(this.heroIdentity.name)} [${px}, ${py}]">
+          <span class="oa-local-pin-dot">★</span>
+          <span class="oa-local-pin-lbl">${escapeHtml(this.heroIdentity.name)}</span>
+        </div>
+
+        ${mapNotesOnThisMap.map(note => {
+          const [nx, ny] = projectTile(note.tile[0], note.tile[1])
+          const clampedX = Math.max(24, Math.min(viewW - 24, nx))
+          const clampedY = Math.max(42, Math.min(viewH - 44, ny))
+          return `<div class="oa-local-note-pin" style="left:${clampedX}px;top:${clampedY}px" title="${escapeHtml(note.title)}: ${escapeHtml(note.text)}">
+            <span class="oa-local-note-seal">📌</span>
+            <span class="oa-local-note-tag">${escapeHtml(note.title)}</span>
+            <button type="button" class="oa-local-note-del" data-del-local-note="${escapeHtml(note.id)}" title="Remove note">×</button>
+          </div>`
+        }).join('')}
+
+        <div class="oa-localmap-footer">
+          <div class="oa-localmap-legend">
+            <span><i class="is-hero"></i>Hero</span>
+            <span><i class="is-fol"></i>Party</span>
+            <span><i class="is-npc"></i>NPC</span>
+            <span><i class="is-exit"></i>Passage</span>
+            <span><i class="is-note"></i>Note (${mapNotesOnThisMap.length})</span>
+          </div>
+          <div class="oa-localmap-note-form">
+            <input type="text" class="oa-localmap-note-input" placeholder="Pin custom note at [${px}, ${py}]…" maxlength="60" aria-label="Custom map note" />
+            <button type="button" class="oa-map-action-pill" data-add-local-note="1">+ Pin Note</button>
+          </div>
+        </div>
+      </div>`
+
+    host.querySelectorAll<HTMLButtonElement>('[data-map-switch-mode]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const m = btn.getAttribute('data-map-switch-mode')
+        if (m === 'world' || m === 'local') this.setMapViewMode(m)
+      }
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-local-zoom]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const delta = Number(btn.getAttribute('data-local-zoom') ?? '0')
+        this.localMapRadiusTiles = Math.max(20, Math.min(90, this.localMapRadiusTiles + delta))
+        this.scheduleSync(0)
+      }
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-local-ent]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const id = btn.getAttribute('data-local-ent')
+        if (id) {
+          this.closeAllModalWindows()
+          void this.interactWithWorldEntity(id)
+        }
+      }
+    })
+    host.querySelectorAll<HTMLButtonElement>('[data-del-local-note]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const id = btn.getAttribute('data-del-local-note')
+        if (id) this.deleteMapNote(id)
+      }
+    })
+    const noteInput = host.querySelector<HTMLInputElement>('.oa-localmap-note-input')
+    const submitNote = () => {
+      const val = noteInput?.value.trim() ?? ''
+      if (val) {
+        this.addMapNote(val)
+      } else {
+        this.addMapNote(`${areaTitle} Landmark`, `Scouted ${areaTitle} around [${px}, ${py}].`)
+      }
+    }
+    host.querySelector<HTMLButtonElement>('[data-add-local-note]')?.addEventListener('click', e => {
+      e.stopPropagation()
+      submitNote()
+    })
+    noteInput?.addEventListener('keydown', e => {
+      e.stopPropagation()
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        submitNote()
       }
     })
   }
@@ -10397,6 +12081,15 @@ export class AuthoritativeGuiBridge {
       spottedWorldTrapIds: [...this.spottedWorldTrapIds],
       disarmedWorldTrapIds: [...this.disarmedWorldTrapIds],
       pickpocketedWorldNpcIds: [...this.pickpocketedWorldNpcIds],
+      mapViewMode: this.mapViewMode,
+      visitedLocalSectors: [...this.visitedLocalSectors],
+      customMapNotes: this.customMapNotes.map(n => ({ ...n, tile: [n.tile[0], n.tile[1]] })),
+      itemDurability: [...this.itemDurability.entries()].map(([id, d]) => [id, { ...d }]),
+      companionInventories: [...this.companionInventories.entries()].map(([name, rows]) => [name, rows.map(r => ({ ...r }))]),
+      companionEquippedSlots: [...this.companionEquippedSlots.entries()].map(([name, eqMap]) => [
+        name,
+        [...eqMap.entries()].map(([slot, r]) => [slot, { ...r }]),
+      ]),
       combatMode: this.controller.viewModel.combatMode,
       calledShot: this.controller.viewModel.calledShot,
       retailKills: this.retailKills,
@@ -10618,6 +12311,63 @@ export class AuthoritativeGuiBridge {
     if (Array.isArray(payload.pickpocketedWorldNpcIds)) {
       this.pickpocketedWorldNpcIds.clear()
       for (const id of payload.pickpocketedWorldNpcIds) if (typeof id === 'string') this.pickpocketedWorldNpcIds.add(id)
+    }
+    if (payload.mapViewMode === 'world' || payload.mapViewMode === 'local') {
+      this.mapViewMode = payload.mapViewMode
+    }
+    if (Array.isArray(payload.visitedLocalSectors)) {
+      this.visitedLocalSectors.clear()
+      for (const k of payload.visitedLocalSectors) if (typeof k === 'string') this.visitedLocalSectors.add(k)
+    }
+    if (Array.isArray(payload.customMapNotes)) {
+      this.customMapNotes.splice(
+        0,
+        this.customMapNotes.length,
+        ...(payload.customMapNotes as CustomMapNote[])
+          .filter(n => n && typeof n === 'object' && typeof n.title === 'string' && Array.isArray(n.tile))
+          .map(n => ({
+            id: String(n.id || `note-${Date.now()}`),
+            mapId: String(n.mapId || 'Arcanum1-024-fixed'),
+            areaName: String(n.areaName || 'Arcanum'),
+            tile: [Number(n.tile[0]) || 0, Number(n.tile[1]) || 0] as const,
+            title: String(n.title),
+            text: String(n.text || ''),
+            createdAt: String(n.createdAt || new Date().toISOString()),
+          })),
+      )
+    }
+    if (Array.isArray(payload.itemDurability)) {
+      this.itemDurability.clear()
+      for (const pair of payload.itemDurability) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && pair[1] && typeof pair[1] === 'object') {
+          const d = pair[1] as { condition?: number; maxCondition?: number }
+          if (typeof d.condition === 'number' && typeof d.maxCondition === 'number') {
+            this.itemDurability.set(pair[0], { condition: d.condition, maxCondition: d.maxCondition })
+          }
+        }
+      }
+    }
+    if (Array.isArray(payload.companionInventories)) {
+      this.companionInventories.clear()
+      for (const pair of payload.companionInventories) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && Array.isArray(pair[1])) {
+          this.companionInventories.set(pair[0], (pair[1] as ItemRow[]).map(r => ({ ...r })))
+        }
+      }
+    }
+    if (Array.isArray(payload.companionEquippedSlots)) {
+      this.companionEquippedSlots.clear()
+      for (const pair of payload.companionEquippedSlots) {
+        if (Array.isArray(pair) && typeof pair[0] === 'string' && Array.isArray(pair[1])) {
+          const m = new Map<EquipmentSlot, ItemRow>()
+          for (const slotPair of pair[1]) {
+            if (Array.isArray(slotPair) && typeof slotPair[0] === 'string' && slotPair[1] && typeof slotPair[1] === 'object') {
+              m.set(slotPair[0] as EquipmentSlot, { ...(slotPair[1] as ItemRow) })
+            }
+          }
+          this.companionEquippedSlots.set(pair[0], m)
+        }
+      }
     }
     if (payload.combatMode === 'realtime' || payload.combatMode === 'turn-based' || payload.combatMode === 'fast-turn-based') {
       await this.dispatchBeta('set-combat-mode', { mode: payload.combatMode })

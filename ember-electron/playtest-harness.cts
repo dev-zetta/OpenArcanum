@@ -224,13 +224,17 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
       const unifiedInv = typeof bridge?.getUnifiedInventoryItems === 'function'
         ? bridge.getUnifiedInventoryItems()
         : (c?.inventoryState?.items?.length ? c.inventoryState.items : (snap?.actor?.inventory ?? []));
-      const invItems = unifiedInv.map(i => ({
-        id: i.id,
-        label: i.label ?? i.name ?? i.id,
-        quantity: i.quantity ?? 1,
-        type: i.type ?? null,
-        prototypeId: i.prototypeId ?? null,
-      }));
+      const invItems = unifiedInv.map(i => {
+        const dur = typeof bridge?.getItemDurability === 'function' ? bridge.getItemDurability(i) : null;
+        return {
+          id: i.id,
+          label: i.label ?? i.name ?? i.id,
+          quantity: i.quantity ?? 1,
+          type: i.type ?? null,
+          prototypeId: i.prototypeId ?? null,
+          ...(dur ? { condition: [dur.condition, dur.maxCondition] } : {}),
+        };
+      });
 
       const skillIds = [
         'bow', 'dodge', 'melee', 'throwing',
@@ -293,13 +297,21 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         groundTargets: (c?.getGroundInteractionTargets?.() ?? []).slice(0, 20).map(g => ({ id: g.id, label: g.label, quantity: g.quantity ?? 1 })),
         quests: snap?.sharedQuests ?? [],
         recruitedFollowers: bridge?.recruitedNpcNames ? [...bridge.recruitedNpcNames] : [],
+        inspectedCompanion: bridge?.inspectedCompanionName ?? null,
+        companions: typeof bridge?.getCompanionRosterSummary === 'function' ? bridge.getCompanionRosterSummary() : [],
         equipped: bridge?.localEquippedSlots
-          ? [...bridge.localEquippedSlots.entries()].map(([slot, it]) => ({ slot, id: it.id, label: it.label }))
+          ? [...bridge.localEquippedSlots.entries()].map(([slot, it]) => {
+              const dur = typeof bridge?.getItemDurability === 'function' ? bridge.getItemDurability(it) : null;
+              return { slot, id: it.id, label: it.label, ...(dur ? { condition: [dur.condition, dur.maxCondition] } : {}) };
+            })
           : [],
         discoveredAreas: bridge?.discoveredAreaIds
           ? [...bridge.discoveredAreaIds].map(id => bridge.retailGameAreas?.[String(id)]?.name ?? String(id))
           : [],
         currentArea: bridge?.retailGameAreas?.[String(bridge?.currentOverlandAreaId ?? 2)]?.name ?? null,
+        mapViewMode: bridge?.mapViewMode ?? 'world',
+        mapNotes: typeof bridge?.getMapNotes === 'function' ? bridge.getMapNotes() : [],
+        activeEncounter: bridge?.activeOverlandEncounter ?? null,
         calendar: snap?.worldClock ?? { day: 1, hour: 10, minute: 0 },
         combat: {
           mode: vm?.combatMode ?? 'realtime',
@@ -718,19 +730,135 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
       if (route === 'POST /travel') {
         const body = await readJsonBody(req)
         const destination = typeof body.destination === 'string' ? body.destination.trim() : ''
-        if (!destination) {
-          sendJson(res, 400, { ok: false, error: 'Expected destination string' })
+        const resolveStrategy = body.resolveEncounter === 'fight' || body.resolveEncounter === 'evade' || body.resolveEncounter === 'bribe'
+          ? body.resolveEncounter
+          : null
+        const plotOnly = Boolean(body.plotOnly)
+        const triggerEncounter = Boolean(body.triggerEncounter)
+        const encounterKind = body.encounterKind === 'molochean' || body.encounterKind === 'wolves' || body.encounterKind === 'orcs'
+          ? body.encounterKind
+          : undefined
+        if (!destination && !resolveStrategy) {
+          sendJson(res, 400, { ok: false, error: 'Expected destination string or resolveEncounter strategy' })
           return
         }
         const { contents } = requireContents()
         const travelResult = await contents.executeJavaScript(`(async () => {
           const bridge = globalThis.__oaGuiBridge;
-          if (typeof bridge?.travelToOverlandArea === 'function') {
-            return await bridge.travelToOverlandArea(${JSON.stringify(destination)});
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(resolveStrategy)}) {
+            return await bridge.resolveOverlandEncounter(${JSON.stringify(resolveStrategy)});
           }
-          return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(plotOnly)}) {
+            const q = ${JSON.stringify(destination)}.toLowerCase();
+            let areaId = null;
+            for (const a of Object.values(bridge.retailGameAreas ?? {})) {
+              if (a && typeof a.name === 'string' && a.name.toLowerCase().includes(q)) { areaId = a.id; break; }
+            }
+            if (!areaId && /^\\d+$/.test(q)) areaId = Number(q);
+            if (areaId) {
+              bridge.discoveredAreaIds?.add?.(areaId);
+              bridge.selectedDestinationId = 'area:' + areaId;
+            } else {
+              bridge.selectedDestinationId = ${JSON.stringify(destination)};
+            }
+            bridge.setMapViewMode?.('world');
+            return { ok: true, plotted: bridge.selectedDestinationId };
+          }
+          return await bridge.travelToOverlandArea(${JSON.stringify(destination)}, {
+            triggerEncounter: ${JSON.stringify(triggerEncounter)},
+            ...( ${JSON.stringify(encounterKind)} ? { encounterKind: ${JSON.stringify(encounterKind)} } : {} ),
+          });
         })()`)
         sendJson(res, 200, { travelResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /map') {
+        const body = await readJsonBody(req)
+        const mode = body.mode === 'local' ? 'local' : body.mode === 'world' ? 'world' : null
+        const addNote = typeof body.addNote === 'string' ? body.addNote.trim() : ''
+        const noteText = typeof body.noteText === 'string' ? body.noteText.trim() : ''
+        const deleteNote = typeof body.deleteNote === 'string' ? body.deleteNote.trim() : ''
+        const { contents } = requireContents()
+        const mapResult = await contents.executeJavaScript(`(() => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          const out = { ok: true };
+          if (${JSON.stringify(mode)}) {
+            Object.assign(out, bridge.setMapViewMode(${JSON.stringify(mode)}));
+          }
+          if (${JSON.stringify(addNote)}) {
+            out.addedNote = bridge.addMapNote(${JSON.stringify(addNote)}, ${JSON.stringify(noteText)});
+            out.ok = Boolean(out.addedNote?.ok);
+          }
+          if (${JSON.stringify(deleteNote)}) {
+            out.deletedNote = bridge.deleteMapNote(${JSON.stringify(deleteNote)});
+            out.ok = Boolean(out.deletedNote?.ok);
+          }
+          return out;
+        })()`)
+        sendJson(res, 200, { mapResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /service') {
+        const body = await readJsonBody(req)
+        const action = typeof body.action === 'string' ? body.action.trim() : 'identify'
+        const item = typeof body.item === 'string' ? body.item.trim() : ''
+        const npcName = typeof body.npcName === 'string' ? body.npcName.trim() : ''
+        const wager = typeof body.wager === 'number' ? body.wager : 50
+        const forItem = Boolean(body.forItem)
+        const preWear = typeof body.preWear === 'number' ? body.preWear : undefined
+        const roll = typeof body.roll === 'number' ? body.roll : undefined
+        const spawnUnidentified = body.spawnUnidentified !== false
+        const { contents } = requireContents()
+        const serviceResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          const act = ${JSON.stringify(action)};
+          if (act === 'repair-skill') {
+            return await bridge.repairInventoryItem(${JSON.stringify(item)}, {
+              ...(typeof ${JSON.stringify(preWear)} === 'number' ? { preWear: ${JSON.stringify(preWear)} } : {}),
+            });
+          }
+          if (act === 'gamble') {
+            return await bridge.gambleWithNpc(${JSON.stringify(wager)}, {
+              npcName: ${JSON.stringify(npcName)},
+              forItem: ${JSON.stringify(forItem)},
+              ...(typeof ${JSON.stringify(roll)} === 'number' ? { roll: ${JSON.stringify(roll)} } : {}),
+            });
+          }
+          const svcMap = { 'merchant-repair': 'repair', repair: 'repair', identify: 'identify', heal: 'heal', 'inn-bed': 'inn-bed' };
+          const svc = svcMap[act] || 'identify';
+          return await bridge.useNpcService(svc, {
+            itemQuery: ${JSON.stringify(item)},
+            npcName: ${JSON.stringify(npcName)},
+            spawnUnidentifiedIfNone: ${JSON.stringify(spawnUnidentified)},
+          });
+        })()`)
+        sendJson(res, 200, { serviceResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /follower') {
+        const body = await readJsonBody(req)
+        const action = typeof body.action === 'string' ? body.action.trim() : 'inspect-inventory'
+        const follower = typeof body.follower === 'string' ? body.follower.trim() : ''
+        const item = typeof body.item === 'string' ? body.item.trim() : ''
+        const order = body.order === 'wait' ? 'wait' : 'follow'
+        const { contents } = requireContents()
+        const followerResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.manageFollowerGear(
+            ${JSON.stringify(action)},
+            ${JSON.stringify(follower)},
+            ${JSON.stringify(item)},
+            ${JSON.stringify(order)},
+          );
+        })()`)
+        sendJson(res, 200, { followerResult, status: await queryLiveStatus() })
         return
       }
 
