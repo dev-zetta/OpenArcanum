@@ -420,3 +420,63 @@ test('fast-travel enforces +45 Magick-Aptitude Steam Train ban while permitting 
   }, ctxFor())
   assert.equal(shipAllowed.ok, true)
 })
+
+test('running fatigue exhaustion knocks actor unconscious, blocks attacks, and critical miss/hit tables resolve accurately', () => {
+  const runtime = makeRuntime()
+  const initSnap = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor
+  const startXp = initSnap.experiencePoints
+  const startHp = initSnap.hitPoints
+
+  // Critical Miss (self-hit): deals non-lethal self damage, zero XP
+  const missRes = runtime.executeCommand('called-shot', {
+    targetId: 'npc:wolf',
+    zone: 'none',
+    baseDamage: 10,
+    forceCritical: 'self-hit',
+  }, ctxFor())
+  assert.equal(missRes.ok, true)
+  if (missRes.ok) {
+    const r = missRes.result as Record<string, unknown>
+    assert.equal(r.criticalTier, 'critical-miss')
+    assert.equal(r.effect, 'self-hit')
+    assert.equal(r.damage, 0)
+    assert.equal(r.xpAwarded, 0)
+    assert.equal((r.selfDamage as number) >= 2, true)
+  }
+  const afterMiss = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor
+  assert.equal(afterMiss.experiencePoints, startXp)
+  assert.equal(afterMiss.hitPoints < startHp, true)
+
+  // Critical Hit (knockdown): >= 2x base damage & targetKnockedDown
+  const critRes = runtime.executeCommand('called-shot', {
+    targetId: 'npc:wolf',
+    zone: 'none',
+    baseDamage: 10,
+    forceCritical: 'knockdown',
+  }, ctxFor())
+  assert.equal(critRes.ok, true)
+  if (critRes.ok) {
+    const r = critRes.result as Record<string, unknown>
+    assert.equal(r.criticalTier, 'critical-hit')
+    assert.equal(r.effect, 'knockdown')
+    assert.equal(r.targetKnockedDown, true)
+    assert.equal((r.damage as number) >= 20, true)
+  }
+
+  // Drain fatigue to 0 -> Unconscious knockout blocks attacks until recovery
+  const koRes = runtime.executeCommand('drain-fatigue', { amount: 200, reason: 'run' }, ctxFor())
+  assert.equal(koRes.ok, true)
+  const koActor = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor
+  assert.equal(koActor.fatiguePoints, 0)
+  assert.equal(koActor.unconscious, true)
+
+  const blockedAtk = runtime.executeCommand('called-shot', { targetId: 'npc:wolf', baseDamage: 10 }, ctxFor())
+  assert.equal(blockedAtk.ok, false)
+  if (!blockedAtk.ok) assert.equal(blockedAtk.code, 'UNCONSCIOUS')
+
+  const wakeRes = runtime.executeCommand('drain-fatigue', { recover: true, amount: 12 }, ctxFor())
+  assert.equal(wakeRes.ok, true)
+  const awakeActor = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor
+  assert.equal(awakeActor.unconscious, false)
+  assert.equal(awakeActor.fatiguePoints, 12)
+})

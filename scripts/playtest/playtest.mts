@@ -262,6 +262,10 @@ async function cliMain(): Promise<void> {
       'pause-at-chargen': { type: 'boolean', default: false },
       'combat-mode': { type: 'string' },
       'called-shot': { type: 'string' },
+      critical: { type: 'string' },
+      gait: { type: 'string' },
+      amount: { type: 'string' },
+      recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
       power: { type: 'string' },
@@ -383,7 +387,15 @@ async function cliMain(): Promise<void> {
         ...(values.target ? { targetId: String(values.target) } : {}),
         ...(typeof values['combat-mode'] === 'string' ? { combatMode: values['combat-mode'] } : {}),
         ...(typeof values['called-shot'] === 'string' ? { calledShot: values['called-shot'] } : {}),
+        ...(typeof values.critical === 'string' ? { forceCritical: values.critical } : {}),
         ...(values['end-turn'] ? { endTurn: true } : {}),
+      })
+      break
+    case 'stamina':
+      result = await callPlaytestApi('POST', '/stamina', {
+        ...(typeof values.gait === 'string' ? { gait: values.gait } : {}),
+        ...(typeof values.amount === 'string' ? { amount: Number(values.amount) } : {}),
+        ...(values.recover ? { recover: true } : {}),
       })
       break
     case 'thievery':

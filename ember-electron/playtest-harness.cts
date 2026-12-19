@@ -636,8 +636,12 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         const calledShot = body.calledShot === 'none' || body.calledShot === 'head' || body.calledShot === 'arms' || body.calledShot === 'legs'
           ? body.calledShot
           : null
+        const forceCritical = typeof body.forceCritical === 'string' && body.forceCritical.trim() ? body.forceCritical.trim() : null
         const endTurn = body.endTurn === true
         const { contents } = requireContents()
+        const attackOpts: Record<string, unknown> = {}
+        if (calledShot) attackOpts.calledShot = calledShot
+        if (forceCritical) attackOpts.forceCritical = forceCritical
         const attackResult = await contents.executeJavaScript(`(async () => {
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
@@ -654,9 +658,30 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           if (!${JSON.stringify(targetId)}) {
             return modeRes ?? { ok: false, error: 'Expected targetId, combatMode, calledShot, or endTurn' };
           }
-          return await bridge.attackWorldEntity(${JSON.stringify(targetId)}, ${JSON.stringify(calledShot ? { calledShot } : undefined)});
+          return await bridge.attackWorldEntity(${JSON.stringify(targetId)}, ${JSON.stringify(Object.keys(attackOpts).length > 0 ? attackOpts : undefined)});
         })()`)
         sendJson(res, 200, { attackResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /stamina') {
+        const body = await readJsonBody(req)
+        const gait = body.gait === 'walk' || body.gait === 'run' ? body.gait : null
+        const amount = typeof body.amount === 'number' && Number.isFinite(body.amount) ? body.amount : undefined
+        const tiles = typeof body.tiles === 'number' && Number.isFinite(body.tiles) ? body.tiles : undefined
+        const recover = body.recover === true
+        const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : undefined
+        const { contents } = requireContents()
+        const staminaResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(gait)}) {
+            const gRes = bridge.setMovementGait(${JSON.stringify(gait)});
+            if (${JSON.stringify(amount === undefined && tiles === undefined && !recover)}) return gRes;
+          }
+          return await bridge.drainRunningFatigue(${JSON.stringify({ ...(amount !== undefined ? { amount } : {}), ...(tiles !== undefined ? { tiles } : {}), ...(reason ? { reason } : {}), recover })});
+        })()`)
+        sendJson(res, 200, { staminaResult, status: await queryLiveStatus() })
         return
       }
 
@@ -1246,6 +1271,12 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             } else if (s === 'spells') {
               bridge.openWindow?.('character');
               c?.emitUI?.('characterEditor:switchTab', 'spellsTab');
+            } else if (s === 'logbook' || s === 'records') {
+              bridge.openWindow?.('records');
+            } else if (s === 'schematics') {
+              bridge.openWindow?.('schematics');
+            } else if (s === 'pause') {
+              bridge.openWindow?.('pause');
             } else if (s === 'sleep' || s === 'rest') {
               bridge.openWindow?.('rest');
             } else if (s === 'saves' || s === 'loadgame') {

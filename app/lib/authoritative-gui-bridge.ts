@@ -925,6 +925,8 @@ export class AuthoritativeGuiBridge {
 
   private selectedFollowerMenuId: string | null = null
   private recentActiveSkills: [string, string] = ['prowl', 'pickpocket']
+  private movementGait: 'walk' | 'run' = 'run'
+  private lastCriticalCallout: string | null = null
   private hoveredDrumCaption = ''
   private openingVirgilTriggered = false
   private readonly mapDialogueBindings = new Map<string, Record<string, { readonly dialogId: number | null; readonly dialoguePath: string | null; readonly firstHeartbeatId: number | null; readonly nameIndex?: number | null; readonly descIndex?: number | null }>>()
@@ -2892,9 +2894,54 @@ export class AuthoritativeGuiBridge {
     }
   }
 
+  setMovementGait(gait: 'walk' | 'run'): { readonly ok: true; readonly gait: 'walk' | 'run' } {
+    this.movementGait = gait
+    this.pushLog(`Movement gait set to ${gait === 'run' ? 'RUN (faster, drains fatigue in combat)' : 'WALK (steady, conserves fatigue)'}.`)
+    this.scheduleSync(0)
+    return { ok: true, gait: this.movementGait }
+  }
+
+  async drainRunningFatigue(options?: { readonly amount?: number; readonly tiles?: number; readonly reason?: string; readonly recover?: boolean }): Promise<{
+    readonly ok: boolean
+    readonly gait: 'walk' | 'run'
+    readonly fatigue: readonly [number, number]
+    readonly unconscious: boolean
+    readonly cancelledSpells: number
+  }> {
+    const recover = options?.recover === true
+    const amt = typeof options?.amount === 'number' && Number.isFinite(options.amount)
+      ? Math.max(0, Math.trunc(options.amount))
+      : typeof options?.tiles === 'number' && Number.isFinite(options.tiles)
+        ? (this.movementGait === 'run' ? Math.max(1, Math.floor(options.tiles / 5)) : 0)
+        : 4
+    const res = (await this.dispatchBeta('drain-fatigue', {
+      amount: amt,
+      reason: options?.reason ?? (this.movementGait === 'run' ? 'run' : 'exhaustion'),
+      recover,
+    })) as { fatiguePoints?: number; maxFatigue?: number; unconscious?: boolean; newlyUnconscious?: boolean; wokeUp?: boolean; cancelledSpells?: number } | null
+    const vm = this.controller.viewModel
+    const ftNow = res?.fatiguePoints ?? vm.fatigueVial.current
+    const ftMax = res?.maxFatigue ?? vm.fatigueVial.max
+    const unc = Boolean(res?.unconscious)
+    if (res?.newlyUnconscious) {
+      this.pushLog(
+        `Exhaustion! Fatigue reached 0 — collapsed UNCONSCIOUS!${(res.cancelledSpells ?? 0) > 0 ? ` (${res.cancelledSpells} maintained spell(s) dropped)` : ''}`,
+      )
+    } else if (res?.wokeUp) {
+      this.pushLog(`Recovered stamina (${ftNow}/${ftMax} FT) and regained consciousness.`)
+    } else if (!recover && amt > 0) {
+      this.pushLog(`Running drained ${amt} Fatigue (${ftNow}/${ftMax} FT remaining).`)
+    }
+    this.scheduleSync(0)
+    return { ok: true, gait: this.movementGait, fatigue: [ftNow, ftMax], unconscious: unc, cancelledSpells: res?.cancelledSpells ?? 0 }
+  }
+
   async attackWorldEntity(
     query: string,
-    options?: { readonly calledShot?: CalledShotZoneKind },
+    options?: {
+      readonly calledShot?: CalledShotZoneKind
+      readonly forceCritical?: 'hit' | 'miss' | 'knockdown' | 'stun' | 'weapon-break' | 'self-hit' | 'fumble-knockdown' | 'cripple'
+    },
   ): Promise<{
     ok: boolean
     targetId?: string
@@ -2905,7 +2952,12 @@ export class AuthoritativeGuiBridge {
     shotsFired?: number
     ammoRemaining?: number
     calledShot?: CalledShotZoneKind
+    criticalTier?: 'critical-hit' | 'critical-miss' | 'normal'
     criticalEffect?: string
+    selfDamage?: number
+    selfFatigueDamage?: number
+    targetKnockedDown?: boolean
+    targetStunned?: boolean
     backstab?: boolean
     fateUsed?: boolean
     combatMode?: CombatModeKind
@@ -2919,6 +2971,12 @@ export class AuthoritativeGuiBridge {
     code?: string
     error?: string
   }> {
+    if (this.controller.viewModel.snapshot?.actor.unconscious) {
+      const msg = 'Cannot attack while UNCONSCIOUS — recover Fatigue first!'
+      this.pushLog(msg)
+      this.scheduleSync(0)
+      return { ok: false, code: 'UNCONSCIOUS', error: msg }
+    }
     const q = query.trim()
     if (!q) return { ok: false, error: 'Expected attack target query or sourcePath' }
     const qLower = q.toLowerCase()
@@ -3055,7 +3113,13 @@ export class AuthoritativeGuiBridge {
     }
     let shotsFired = 1
     let ammoRemaining: number | undefined
+    let criticalTier: 'critical-hit' | 'critical-miss' | 'normal' = 'normal'
     let criticalEffect = 'normal'
+    let selfDamage = 0
+    let selfFatigueDamage = 0
+    let weaponDamagePenalty = 0
+    let targetKnockedDown = false
+    let targetStunned = false
     let backstabTriggered = false
     let fateUsed = false
 
@@ -3105,15 +3169,74 @@ export class AuthoritativeGuiBridge {
         zone: calledZone,
         baseDamage: heroDamage,
         roll: calledZone !== 'none' ? 88 : 50,
+        ...(options?.forceCritical ? { forceCritical: options.forceCritical } : {}),
         allowOverreach: false,
-      })) as { damage?: number; effect?: string; backstab?: boolean; fateUsed?: boolean } | null
+      })) as {
+        damage?: number
+        criticalTier?: 'critical-hit' | 'critical-miss' | 'normal'
+        effect?: string
+        selfDamage?: number
+        selfFatigueDamage?: number
+        weaponDamagePenalty?: number
+        targetKnockedDown?: boolean
+        targetStunned?: boolean
+        backstab?: boolean
+        fateUsed?: boolean
+      } | null
       if (csRes && typeof csRes.damage === 'number') {
         heroDamage = csRes.damage
+        criticalTier = csRes.criticalTier ?? 'normal'
         criticalEffect = csRes.effect ?? 'normal'
+        selfDamage = csRes.selfDamage ?? 0
+        selfFatigueDamage = csRes.selfFatigueDamage ?? 0
+        weaponDamagePenalty = csRes.weaponDamagePenalty ?? 0
+        targetKnockedDown = Boolean(csRes.targetKnockedDown)
+        targetStunned = Boolean(csRes.targetStunned)
         backstabTriggered = Boolean(csRes.backstab)
         fateUsed = Boolean(csRes.fateUsed)
       }
       this.syncPlayerStealthVisual(false)
+    }
+
+    // Critical Miss (Fumble) — attacker misses target, takes self-hit / knockdown / weapon wear, 0 XP
+    if (criticalTier === 'critical-miss') {
+      const wearExtra = equippedWeapon && weaponDamagePenalty > 0 ? this.degradeItemDurability(equippedWeapon, weaponDamagePenalty) : null
+      const fumbleMsg =
+        criticalEffect === 'weapon-break'
+          ? `CRITICAL MISS! ${weaponName} struck hard stone and suffered -${weaponDamagePenalty} durability!${wearExtra ? ` (${wearExtra.condition}/${wearExtra.maxCondition})` : ''}`
+          : criticalEffect === 'fumble-knockdown'
+            ? `CRITICAL MISS! Slipped and fell prone (${selfDamage} self-dmg, -${selfFatigueDamage} FT, turn lost)!`
+            : `CRITICAL MISS! Self-hit with ${weaponName} for ${selfDamage} HP and ${selfFatigueDamage} FT (0 XP)!`
+      this.lastCriticalCallout = fumbleMsg
+      this.pushLog(fumbleMsg)
+      this.scheduleSync(0)
+      const vmMiss = this.controller.viewModel
+      return {
+        ok: true,
+        targetId: sourceId,
+        name: displayName,
+        weapon: weaponName,
+        ...(wearExtra ? { weaponCondition: [wearExtra.condition, wearExtra.maxCondition] as const } : {}),
+        ranged: rangedKind !== null,
+        shotsFired,
+        calledShot: calledZone,
+        criticalTier,
+        criticalEffect,
+        selfDamage,
+        selfFatigueDamage,
+        targetKnockedDown: false,
+        targetStunned: false,
+        backstab: false,
+        fateUsed: false,
+        combatMode: vmMiss.combatMode,
+        apRemaining: vmMiss.remainingAp,
+        damage: 0,
+        followerDamage: 0,
+        remainingHp: stats.hp,
+        maxHp: stats.maxHp,
+        killed: false,
+        xpAwarded: 0,
+      }
     }
     const weaponWear = equippedWeapon ? this.degradeItemDurability(equippedWeapon, 2) : null
     const activePartyOrder = (kw: string) =>
@@ -3175,6 +3298,10 @@ export class AuthoritativeGuiBridge {
       attackDescParts.push(`Hit with ${weaponName}`)
     }
     if (calledZone !== 'none') attackDescParts.push(`[${calledZone.toUpperCase()} Called Shot]`)
+    if (criticalTier === 'critical-hit') {
+      attackDescParts.push(`[CRITICAL HIT: ${criticalEffect.toUpperCase()}!]`)
+      this.lastCriticalCallout = `CRITICAL HIT (${criticalEffect.toUpperCase()}) on ${displayName} for ${heroDamage} dmg!`
+    }
     if (fateUsed) attackDescParts.push('[FATE CRITICAL!]')
     this.pushLog(
       `${attackDescParts.join(' ')} → ${displayName} takes ${heroDamage} dmg!${typeof ammoRemaining === 'number' ? ` (${ammoRemaining} ammo left)` : ''}`,
@@ -3295,7 +3422,12 @@ export class AuthoritativeGuiBridge {
       shotsFired,
       ...(typeof ammoRemaining === 'number' ? { ammoRemaining } : {}),
       calledShot: calledZone,
+      criticalTier,
       criticalEffect,
+      selfDamage,
+      selfFatigueDamage,
+      targetKnockedDown,
+      targetStunned,
       backstab: backstabTriggered,
       fateUsed,
       combatMode: vmAfter.combatMode,
@@ -9887,6 +10019,8 @@ export class AuthoritativeGuiBridge {
     const topWin = mgr.findWidget('topWin')
     if (!(topWin?.element instanceof HTMLElement)) return
     topWin.element.setAttribute('data-arcanum-top-bar', 'true')
+    const isFullScreenMenu = this.activeWindow === 'pause' || this.activeWindow === 'options' || this.activeWindow === 'saves'
+    topWin.element.style.visibility = isFullScreenMenu ? 'hidden' : ''
     this.syncTopBarActiveButtons()
 
     mgr.findWidget('topWin.fatePoints')?.setValue(String(snap?.actor.fatePoints ?? 0).padStart(2, '0'))
@@ -10119,7 +10253,15 @@ export class AuthoritativeGuiBridge {
 
     const resActor = this.latestResources?.actors.find(a => a.id === this.client.player?.id)
     const preferBetaVitals = Boolean(
-      snap && (snap.actor.heroSelected || snap.actor.level > 1 || (snap.actor.autoLevelSchemeId && snap.actor.autoLevelSchemeId !== 'none') || vm.healthVial.max !== (resActor?.maxHitPoints ?? vm.healthVial.max)),
+      snap && (
+        snap.actor.heroSelected
+        || snap.actor.unconscious
+        || snap.actor.level > 1
+        || (snap.actor.autoLevelSchemeId && snap.actor.autoLevelSchemeId !== 'none')
+        || vm.healthVial.max !== (resActor?.maxHitPoints ?? vm.healthVial.max)
+        || vm.fatigueVial.current !== (resActor?.fatiguePoints ?? vm.fatigueVial.current)
+        || vm.healthVial.current !== (resActor?.hitPoints ?? vm.healthVial.current)
+      ),
     )
     const hp = preferBetaVitals ? vm.healthVial.current : (resActor?.hitPoints ?? vm.healthVial.current)
     const maxHp = preferBetaVitals ? vm.healthVial.max : (resActor?.maxHitPoints ?? vm.healthVial.max)
@@ -10132,6 +10274,31 @@ export class AuthoritativeGuiBridge {
     mgr.findWidget('bottomWin.healthPoints')?.setValue(String(hp).padStart(3, '0'))
     mgr.findWidget('bottomWin.fatigueBar')?.setValue(ftPct)
     mgr.findWidget('bottomWin.fatiguePoints')?.setValue(String(ft).padStart(3, '0'))
+
+    // Authentic Arcanum Unconscious / Exhaustion Banner above bottom drum when Fatigue reaches 0
+    const uncHost = ensureOverlayHost(bottomWin, 'unconscious-banner', { left: 196, top: -38, width: 408, height: 32 })
+    if (uncHost) {
+      if (snap?.actor.unconscious) {
+        uncHost.style.display = 'block'
+        uncHost.style.pointerEvents = 'auto'
+        setOverlayHtml(
+          uncHost,
+          `<div class="oa-unconscious-banner" data-unconscious="true">
+            <span>💤 UNCONSCIOUS — Exhausted (0/${maxFt} FT)</span>
+            <button type="button" class="oa-coop-btn" data-wake-recover="1">Recover &amp; Wake</button>
+          </div>`,
+          () => {
+            uncHost.querySelector<HTMLButtonElement>('[data-wake-recover]')?.addEventListener('click', e => {
+              e.stopPropagation()
+              void this.drainRunningFatigue({ recover: true })
+            })
+          },
+        )
+      } else {
+        uncHost.style.display = 'none'
+        uncHost.innerHTML = ''
+      }
+    }
 
     const gold = snap?.actor.gold ?? 0
     mgr.findWidget('bottomWin.goldNumber')?.setValue(String(gold).padStart(6, '0'))

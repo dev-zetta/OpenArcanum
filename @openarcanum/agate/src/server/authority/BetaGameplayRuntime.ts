@@ -109,6 +109,7 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'end-encounter',
   'end-turn',
   'called-shot',
+  'drain-fatigue',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -641,6 +642,15 @@ export default class BetaGameplayRuntime {
         if (upkeep.remainingFatigue !== actor.fatiguePoints || upkeep.droppedDueToExhaustion) {
           actor.fatiguePoints = upkeep.remainingFatigue
           this.#syncActorFromMagick(actor)
+          changed = true
+        }
+        if (actor.alive && actor.fatiguePoints < actor.maxFatigue && !this.#combatScheduler.snapshot().active) {
+          const cn = Math.max(1, actor.attributes.constitution ?? 8)
+          const recoverAmt = Math.max(1, Math.floor(cn / 3)) * Math.max(1, minutes)
+          actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + recoverAmt)
+          if (actor.unconscious && actor.fatiguePoints >= Math.min(4, Math.max(1, Math.ceil(actor.maxFatigue * 0.2)))) {
+            actor.unconscious = false
+          }
           changed = true
         }
       }
@@ -1228,7 +1238,58 @@ export default class BetaGameplayRuntime {
           }
         }
 
+        case 'drain-fatigue': {
+          const recover = raw.recover === true
+          const amount = typeof raw.amount === 'number' && Number.isFinite(raw.amount)
+            ? Math.max(0, Math.min(500, Math.trunc(raw.amount)))
+            : 1
+          const reason = typeof raw.reason === 'string' && raw.reason.trim() ? raw.reason.trim() : 'run'
+          const wasUnconscious = actor.unconscious
+          let cancelledSpells = 0
+          if (recover) {
+            const gain = amount > 0 ? amount : Math.max(6, Math.ceil(actor.maxFatigue * 0.35))
+            actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + gain)
+            if (actor.fatiguePoints > 0) actor.unconscious = false
+          } else {
+            actor.fatiguePoints = Math.max(0, actor.fatiguePoints - amount)
+            if (actor.fatiguePoints <= 0 && !wasUnconscious) {
+              actor.unconscious = true
+              const activeMaintained = [...this.#magick.maintainedSpells(ctx.actorId)]
+              for (const m of activeMaintained) {
+                if (this.#magick.cancelMaintained(ctx.actorId, m.instanceId)) cancelledSpells++
+              }
+              if (cancelledSpells > 0) this.#syncActorFromMagick(actor)
+              if (this.#combatScheduler.snapshot().active) {
+                this.#combatScheduler.endTurn(ctx.actorId)
+              }
+            }
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'drain-fatigue',
+              reason,
+              recover,
+              fatiguePoints: actor.fatiguePoints,
+              maxFatigue: actor.maxFatigue,
+              unconscious: actor.unconscious,
+              newlyUnconscious: !wasUnconscious && actor.unconscious,
+              wokeUp: wasUnconscious && !actor.unconscious,
+              cancelledSpells,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: !wasUnconscious && actor.unconscious
+              ? [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:knockdown', sourceTile: ctx.location }]
+              : [],
+          }
+        }
+
         case 'called-shot': {
+          if (actor.unconscious) {
+            return { ok: false, code: 'UNCONSCIOUS', message: 'Cannot attack while unconscious.' }
+          }
           const zone = (raw.zone === 'head' || raw.zone === 'arms' || raw.zone === 'legs' || raw.zone === 'none') ? raw.zone : 'none'
           const targetId = typeof raw.targetId === 'string' && raw.targetId ? raw.targetId : 'target'
           const meleeMaster = actor.skills.melee?.training === 'master'
@@ -1245,14 +1306,89 @@ export default class BetaGameplayRuntime {
             backstabSkillRank: Math.max(fateBackstab ? 3 : 0, actor.skills.backstab?.ranks ?? 0),
             backstabTrainingTier: trainingTierToNumber(actor.skills.backstab?.training ?? 'none'),
           })
-          const crit = resolveCriticalSuccess(internalZone, fateCrit ? 99 : this.#nextRoll(raw.roll))
+          const forceCritical = typeof raw.forceCritical === 'string' ? raw.forceCritical.trim().toLowerCase() : ''
+          const rollVal = fateCrit
+            ? 99
+            : forceCritical === 'miss' || forceCritical === 'self-hit' || forceCritical === 'weapon-break' || forceCritical === 'fumble-knockdown'
+              ? 2
+              : forceCritical === 'hit' || forceCritical === 'knockdown' || forceCritical === 'stun' || forceCritical === 'cripple'
+                ? 99
+                : this.#nextRoll(raw.roll)
           const baseWeaponDmg = typeof raw.baseDamage === 'number' && Number.isFinite(raw.baseDamage) ? Math.max(1, Math.trunc(raw.baseDamage)) : 8
+
+          // Critical Miss (Fumble) Table (Arcanum.exe 4B6410): self-hit, fumble knockdown, weapon break, zero XP
+          if (!fateCrit && (rollVal <= 5 || forceCritical === 'miss' || forceCritical === 'self-hit' || forceCritical === 'weapon-break' || forceCritical === 'fumble-knockdown')) {
+            const fumbleKind =
+              forceCritical === 'weapon-break'
+                ? 'weapon-break'
+                : forceCritical === 'fumble-knockdown'
+                  ? 'fumble-knockdown'
+                  : forceCritical === 'self-hit' || rollVal <= 2
+                    ? 'self-hit'
+                    : rollVal <= 4
+                      ? 'fumble-knockdown'
+                      : 'weapon-break'
+            let selfDamage = 0
+            let selfFatigueDamage = 0
+            let weaponDamagePenalty = 0
+            if (fumbleKind === 'self-hit' || fumbleKind === 'fumble-knockdown') {
+              selfDamage = Math.max(2, Math.round(baseWeaponDmg * 0.4))
+              selfFatigueDamage = fumbleKind === 'fumble-knockdown' ? 4 : 2
+              actor.hitPoints = Math.max(1, actor.hitPoints - selfDamage)
+              actor.fatiguePoints = Math.max(0, actor.fatiguePoints - selfFatigueDamage)
+              if (actor.fatiguePoints <= 0) actor.unconscious = true
+            } else if (fumbleKind === 'weapon-break') {
+              weaponDamagePenalty = 25
+            }
+            if (this.#combatScheduler.snapshot().active) {
+              this.#combatScheduler.endTurn(ctx.actorId)
+            }
+            actor.prowling = false
+            this.#touched = true
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'called-shot',
+                targetId,
+                zone,
+                penalty,
+                damage: 0,
+                criticalTier: 'critical-miss',
+                effect: fumbleKind,
+                selfDamage,
+                selfFatigueDamage,
+                weaponDamagePenalty,
+                targetKnockedDown: false,
+                targetStunned: false,
+                xpAwarded: 0,
+                backstab: false,
+                fateUsed: false,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+              audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:crit-miss', sourceTile: ctx.location }],
+            }
+          }
+
+          const crit = resolveCriticalSuccess(internalZone, rollVal)
+          const isCritHit = fateCrit || rollVal >= 95 || forceCritical === 'hit' || forceCritical === 'knockdown' || forceCritical === 'stun' || forceCritical === 'cripple'
+          const critEffect =
+            forceCritical === 'knockdown'
+              ? 'knockdown'
+              : forceCritical === 'stun'
+                ? 'stunned'
+                : forceCritical === 'cripple'
+                  ? 'crippled-limb'
+                  : isCritHit && crit.effect === 'none'
+                    ? 'double-damage'
+                    : crit.effect
+          const critMult = isCritHit ? Math.max(2, crit.damageMultiplier) : crit.damageMultiplier
           const dealt = Math.max(
             1,
             Math.round(
               baseWeaponDmg
               * (fateMaxDmg ? 2 : 1)
-              * crit.damageMultiplier
+              * critMult
               * (backstab.eligible ? backstab.damageMultiplier : 1),
             ),
           )
@@ -1283,7 +1419,14 @@ export default class BetaGameplayRuntime {
               zone,
               penalty,
               damage: dealt,
-              effect: crit.effect,
+              criticalTier: isCritHit ? 'critical-hit' : 'normal',
+              effect: critEffect,
+              selfDamage: 0,
+              selfFatigueDamage: 0,
+              weaponDamagePenalty: 0,
+              targetKnockedDown: critEffect === 'knockdown',
+              targetStunned: critEffect === 'stun' || critEffect === 'stunned' || critEffect === 'head-trauma',
+              xpAwarded: xpAwards[ctx.actorId] ?? 0,
               backstab: backstab.eligible,
               fateUsed: fateCrit || fateMaxDmg || fateBackstab,
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
