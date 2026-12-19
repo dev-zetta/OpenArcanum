@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Original 45E180 / 4AA8C0 / 45E040 orchestration. These synchronous ports
  * grant no Source actor, party, timer, animation or transaction authority. */
-import {types} from 'node:util'
+import { types } from 'node:util'
 
 interface RemovalGuard {
   guard<T>(body: () => T): T
@@ -72,18 +72,29 @@ const speciesGetter = own(Promise, Symbol.species)!.get
 function call(host: RemovalGuard, name: string, args: unknown[] = []): unknown {
   if (!host || typeof host !== 'object' || types.isProxy(host)) fail('ordinary native ports required')
   const descriptor = own(host, name)
-  if (!descriptor || !Object.hasOwn(descriptor, 'value') ||
-      typeof descriptor.value !== 'function' || types.isProxy(descriptor.value) ||
-      types.isAsyncFunction(descriptor.value)) fail('synchronous native port required: ' + name)
+  if (
+    !descriptor ||
+    !Object.hasOwn(descriptor, 'value') ||
+    typeof descriptor.value !== 'function' ||
+    types.isProxy(descriptor.value) ||
+    types.isAsyncFunction(descriptor.value)
+  )
+    fail('synchronous native port required: ' + name)
   const value: unknown = apply(descriptor.value, host, args)
   if (types.isPromise(value)) {
     // Observe an ordinary rejected Promise without executing foreign species
     // suppliers; no Promise may stand in for a synchronous original result.
     if (!types.isProxy(value) && Object.getPrototypeOf(value) === promisePrototype) {
-      const constructor = own(value, 'constructor'), base = own(promisePrototype, 'constructor')
+      const constructor = own(value, 'constructor'),
+        base = own(promisePrototype, 'constructor')
       const species = own(nativePromise, Symbol.species)
-      if ((!constructor || Object.hasOwn(constructor, 'value') && constructor.value === nativePromise) &&
-          base && Object.hasOwn(base, 'value') && base.value === nativePromise && species?.get === speciesGetter) {
+      if (
+        (!constructor || (Object.hasOwn(constructor, 'value') && constructor.value === nativePromise)) &&
+        base &&
+        Object.hasOwn(base, 'value') &&
+        base.value === nativePromise &&
+        species?.get === speciesGetter
+      ) {
         apply(then, value, [undefined, () => {}])
       }
     }
@@ -93,8 +104,8 @@ function call(host: RemovalGuard, name: string, args: unknown[] = []): unknown {
 }
 
 function signed32(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) ||
-      value < -0x80000000 || value > 0x7fffffff) fail('signed32 native result required')
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff)
+    fail('signed32 native result required')
   return value
 }
 
@@ -121,15 +132,22 @@ function write(host: RemovalGuard, name: string, args: unknown[] = []): void {
 }
 
 function guarded<T>(host: RemovalGuard, body: () => T): T {
-  let entered = false, completed = false, replayed = false
+  let entered = false,
+    completed = false,
+    replayed = false
   let expected: T
-  const result = call(host, 'guard', [() => {
-    if (entered) {replayed = true; fail('native guard replay')}
-    entered = true
-    expected = body()
-    completed = true
-    return expected
-  }])
+  const result = call(host, 'guard', [
+    () => {
+      if (entered) {
+        replayed = true
+        fail('native guard replay')
+      }
+      entered = true
+      expected = body()
+      completed = true
+      return expected
+    },
+  ])
   if (!entered || !completed || replayed || result !== expected!) fail('actual synchronous native guard required')
   return expected!
 }
@@ -154,11 +172,10 @@ export function removeOriginalCritter(host: OriginalCritterRemovalHost, actor: s
 /** 4AA8C0 resumes a waiting follower. The captured leader is passed to 45DE90
  * AFTER clearing NPC_LEADER and cancelling type17 events. It is not detachment.
  * Only mode0 checks recruitment eligibility; other signed modes are forwarded. */
-export function resumeOriginalWaitingFollower(
-  host: OriginalWaitingFollowerHost, actor: string, mode: number,
-): void {
+export function resumeOriginalWaitingFollower(host: OriginalWaitingFollowerHost, actor: string, mode: number): void {
   guarded(host, () => {
-    identity(actor); signed32(mode)
+    identity(actor)
+    signed32(mode)
     if (signed32(call(host, 'objectType', [actor])) !== 16) return
     const network = word(call(host, 'multiplayerFlags'))
     if ((network & 1) !== 0 && (network & 2) === 0) return

@@ -18,7 +18,6 @@ export default class System {
   declare manager: Manager
   declare totalElapsed: number
 
-
   /**
    * @class  Manager
    * @constructor

@@ -1,4 +1,7 @@
-interface KeyboardClient { gameEngine: { events: { on(event: string, listener: () => void): unknown } }; sendInput(name: string, options: { movement: boolean }): unknown }
+interface KeyboardClient {
+  gameEngine: { events: { on(event: string, listener: () => void): unknown } }
+  sendInput(name: string, options: { movement: boolean }): unknown
+}
 // based on http://keycode.info/
 
 // keyboard handling
@@ -164,7 +167,7 @@ const keyCodeTable: Record<number, string> = {
   242: `hiragana/katakana`,
   243: `half-width/full-width`,
   244: `kanji`,
-  255: `toggle touchpad`
+  255: `toggle touchpad`,
 }
 
 /**
@@ -202,13 +205,10 @@ class KeyboardControls {
       for (let keyName of Object.keys(this.boundKeys)) {
         if (this.keyState[keyName] && this.keyState[keyName].isDown) {
           // handle repeat press
-          if (
-            this.boundKeys[keyName].options.repeat ||
-            this.keyState[keyName].count == 0
-          ) {
+          if (this.boundKeys[keyName].options.repeat || this.keyState[keyName].count == 0) {
             // todo movement is probably redundant
             this.clientEngine.sendInput(this.boundKeys[keyName].actionName, {
-              movement: true
+              movement: true,
             })
             this.keyState[keyName].count++
           }
@@ -218,10 +218,10 @@ class KeyboardControls {
   }
 
   setupListeners() {
-    document.addEventListener(`keydown`, (e) => {
+    document.addEventListener(`keydown`, e => {
       this.onKeyChange(e, true)
     })
-    document.addEventListener(`keyup`, (e) => {
+    document.addEventListener(`keyup`, e => {
       this.onKeyChange(e, false)
     })
   }
@@ -245,26 +245,26 @@ class KeyboardControls {
 
     let keyOptions = Object.assign(
       {
-        repeat: false
+        repeat: false,
       },
-      options
+      options,
     )
 
     keys.forEach(keyName => {
-      this.boundKeys[keyName] = {actionName, options: keyOptions}
+      this.boundKeys[keyName] = { actionName, options: keyOptions }
     })
   }
 
   // todo implement unbindKey
 
   onKeyChange(e: KeyboardEvent, isDown: boolean) {
-    e = e || window.event as KeyboardEvent
+    e = e || (window.event as KeyboardEvent)
 
     let keyName = keyCodeTable[e.keyCode]
     if (keyName && this.boundKeys[keyName]) {
       if (this.keyState[keyName] == null) {
         this.keyState[keyName] = {
-          count: 0
+          count: 0,
         }
       }
       this.keyState[keyName].isDown = isDown

@@ -34,10 +34,17 @@ if (values.help) {
   process.exit(0)
 }
 
-async function emitAck<T = Record<string, unknown>>(socket: ReturnType<typeof io>, event: string, payload: Record<string, unknown>): Promise<T> {
+async function emitAck<T = Record<string, unknown>>(
+  socket: ReturnType<typeof io>,
+  event: string,
+  payload: Record<string, unknown>,
+): Promise<T> {
   return await new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Timed out on ${event}`)), 5000)
-    socket.emit(event, payload, (reply: T) => { clearTimeout(timer); resolve(reply) })
+    socket.emit(event, payload, (reply: T) => {
+      clearTimeout(timer)
+      resolve(reply)
+    })
   })
 }
 
@@ -113,20 +120,39 @@ try {
   const gJoin = await emitAck<{ ok: boolean; actorId: string }>(guest, 'authority:join', { version: PROTOCOL })
   let oId = 1
   let gId = 1
-  const sendO = <T = Record<string, unknown>,>(type: string, extra: Record<string, unknown> = {}) =>
+  const sendO = <T extends unknown = Record<string, unknown>>(type: string, extra: Record<string, unknown> = {}) =>
     emitAck<T>(owner, 'authority:command', { version: PROTOCOL, id: oId++, actorId: oJoin.actorId, type, ...extra })
-  const sendG = <T = Record<string, unknown>,>(type: string, extra: Record<string, unknown> = {}) =>
+  const sendG = <T extends unknown = Record<string, unknown>>(type: string, extra: Record<string, unknown> = {}) =>
     emitAck<T>(guest, 'authority:command', { version: PROTOCOL, id: gId++, actorId: gJoin.actorId, type, ...extra })
 
   // Character creation + background + starting shop
-  assert.equal((await sendO<{ ok: boolean }>('apply-background', { backgroundId: 'child-of-a-hero', race: 'human', gender: 'male' })).ok, true)
-  assert.equal((await sendO<{ ok: boolean }>('starting-shop', { itemIds: ['start:rusty-dagger', 'start:healing-salve', 'start:lockpicks'] })).ok, true)
+  assert.equal(
+    (
+      await sendO<{ ok: boolean }>('apply-background', {
+        backgroundId: 'child-of-a-hero',
+        race: 'human',
+        gender: 'male',
+      })
+    ).ok,
+    true,
+  )
+  assert.equal(
+    (
+      await sendO<{ ok: boolean }>('starting-shop', {
+        itemIds: ['start:rusty-dagger', 'start:healing-salve', 'start:lockpicks'],
+      })
+    ).ok,
+    true,
+  )
   assert.equal((await sendG<{ ok: boolean }>('auto-level', { schemeId: 'melee-dodge' })).ok, true)
 
   // Traverse all 11 campaign milestones from Crash Site -> The Void
   const visitedStages: string[] = []
   for (const stage of CAMPAIGN_STAGES) {
-    const travel = await sendO<{ ok: boolean; result: { destinationId: string } }>('overland-travel', { destinationId: stage.id, discoverFirst: true })
+    const travel = await sendO<{ ok: boolean; result: { destinationId: string } }>('overland-travel', {
+      destinationId: stage.id,
+      discoverFirst: true,
+    })
     assert.equal(travel.ok, true)
     assert.equal(travel.result.destinationId, stage.id)
     const quest = await sendO<{ ok: boolean; result: { awardedXpNow: number } }>('update-shared-quest', {
@@ -142,23 +168,40 @@ try {
 
   // Final Void confrontation + Epilogue slides + named save/reload verification
   assert.equal((await sendO<{ ok: boolean }>('set-combat-mode', { mode: 'turn-based' })).ok, true)
-  assert.equal((await sendO<{ ok: boolean }>('start-encounter', { mode: 'turn-based', enemyIds: ['kerghan'] })).ok, true)
+  assert.equal(
+    (await sendO<{ ok: boolean }>('start-encounter', { mode: 'turn-based', enemyIds: ['kerghan'] })).ok,
+    true,
+  )
   assert.equal((await sendG<{ ok: boolean }>('end-turn')).ok, true)
   assert.equal((await sendO<{ ok: boolean }>('called-shot', { targetId: 'kerghan', zone: 'head', roll: 85 })).ok, true)
-  assert.equal((await sendO<{ ok: boolean }>('trigger-ending', {
-    endingId: 'kerghan-defeated-coop',
-    title: 'Arcanum Saved',
-    slides: [
-      'Shrouded Hills flourished under new leadership.',
-      'Tarant and Caladon signed an enduring concord.',
-      'Vendigroth technology was rediscovered responsibly.',
-      'Kerghan was vanquished in The Void, and the Living One entered legend.',
-    ],
-  })).ok, true)
+  assert.equal(
+    (
+      await sendO<{ ok: boolean }>('trigger-ending', {
+        endingId: 'kerghan-defeated-coop',
+        title: 'Arcanum Saved',
+        slides: [
+          'Shrouded Hills flourished under new leadership.',
+          'Tarant and Caladon signed an enduring concord.',
+          'Vendigroth technology was rediscovered responsibly.',
+          'Kerghan was vanquished in The Void, and the Living One entered legend.',
+        ],
+      })
+    ).ok,
+    true,
+  )
 
   assert.equal((await sendO<{ ok: boolean }>('save', { slot: 'endgame-void' })).ok, true)
   assert.equal((await sendO<{ ok: boolean }>('load', { slot: 'endgame-void' })).ok, true)
-  const finalSnap = await sendO<{ ok: boolean; result: { snapshot: { overland: { currentLocationId: string }; sharedQuests: unknown[]; epilogue: { endingId: string; slides: unknown[] } } } }>('beta-state')
+  const finalSnap = await sendO<{
+    ok: boolean
+    result: {
+      snapshot: {
+        overland: { currentLocationId: string }
+        sharedQuests: unknown[]
+        epilogue: { endingId: string; slides: unknown[] }
+      }
+    }
+  }>('beta-state')
   assert.equal(finalSnap.result.snapshot.overland.currentLocationId, 'loc:the-void')
   assert.equal(finalSnap.result.snapshot.sharedQuests.length, CAMPAIGN_STAGES.length)
   assert.equal(finalSnap.result.snapshot.epilogue.endingId, 'kerghan-defeated-coop')
@@ -176,7 +219,10 @@ try {
     try {
       await host.initialize()
       const bankView = await host.loadCachedKeyValueBankFlatBuffer('Prototypes/Bank.json')
-      assert.ok(bankView && bankView.count > 1000, 'Expected Prototypes/Bank.json FlatBuffer index from arcanum-core.oamod')
+      assert.ok(
+        bankView && bankView.count > 1000,
+        'Expected Prototypes/Bank.json FlatBuffer index from arcanum-core.oamod',
+      )
       const sectorFiles = await host.searchAssets('Arcanum1-024-fixed/Sector/', { extension: '.json', limit: 8 })
       assert.ok(sectorFiles.length > 0, 'Expected converted Sector.json entries inside arcanum-maps.oamod')
       const sectorFb = await host.loadCachedSectorFlatBuffer(sectorFiles[0]!)

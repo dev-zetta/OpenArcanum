@@ -1,30 +1,71 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { WebContents } from 'electron'
-'use strict'
+;('use strict')
 const fs = require('node:fs') as typeof import('node:fs')
 const path = require('node:path') as typeof import('node:path')
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
 type Value = Awaited<ReturnType<WebContents['executeJavaScript']>>
-interface Options { timeout?: number; testInput?: boolean; moduleId?: string; checkpointPath?: string; screenshotPath?: string; roofAcceptance?: boolean }
-const LOWER = 'Bates Mansion Lev 1', UPPER = 'Bates Mansion Lev 2'
+interface Options {
+  timeout?: number
+  testInput?: boolean
+  moduleId?: string
+  checkpointPath?: string
+  screenshotPath?: string
+  roofAcceptance?: boolean
+}
+const LOWER = 'Bates Mansion Lev 1',
+  UPPER = 'Bates Mansion Lev 2'
 
 /** Private retail-content acceptance. All gameplay changes are ordinary client
  * intentions. The sole diagnostic override temporarily disables one sprite's
  * presentation filter while extracting the same retained stage synchronously. */
-async function runWallOcclusionSmoke(contents: WebContents, { timeout = 239000, testInput = false, moduleId, checkpointPath, screenshotPath, roofAcceptance = false }: Options = {}) {
-  const started = Date.now(), report: Record<string, any> = {ok: false, scenario: 'original-bates-wall-occlusion', inputs: [], captures: [], captureChecks: [],
-    scope: 'Private Bates scene: ordinary PC movement, original stair Use and checkpoint restore; source-backed wall selection and ordinary constant-alpha GPU presentation. Native queue timing, complete roof rendering, software blitter and Wine pixel parity remain outside this check.'}
+async function runWallOcclusionSmoke(
+  contents: WebContents,
+  {
+    timeout = 239000,
+    testInput = false,
+    moduleId,
+    checkpointPath,
+    screenshotPath,
+    roofAcceptance = false,
+  }: Options = {},
+) {
+  const started = Date.now(),
+    report: Record<string, any> = {
+      ok: false,
+      scenario: 'original-bates-wall-occlusion',
+      inputs: [],
+      captures: [],
+      captureChecks: [],
+      scope:
+        'Private Bates scene: ordinary PC movement, original stair Use and checkpoint restore; source-backed wall selection and ordinary constant-alpha GPU presentation. Native queue timing, complete roof rendering, software blitter and Wine pixel parity remain outside this check.',
+    }
   let last: Value
   if (roofAcceptance) {
-    report.scenario = 'original-bates-roof-and-wall-occlusion'; report.roofCaptures = []; report.roofCaptureChecks = []
-    report.scope = 'Private Bates ordinary movement, stairs and checkpoint restore; source-backed roof FILL/FADE state and retained ART, plus paired visible wall captures. Roof pixel pairs are recorded only where ordinary reachable gameplay exposes faded roof art. Owned WebGL fixtures separately verify edge alpha. Native queue chronology, other video modes and Wine/D3D pixel parity remain outside this check.'
+    report.scenario = 'original-bates-roof-and-wall-occlusion'
+    report.roofCaptures = []
+    report.roofCaptureChecks = []
+    report.scope =
+      'Private Bates ordinary movement, stairs and checkpoint restore; source-backed roof FILL/FADE state and retained ART, plus paired visible wall captures. Roof pixel pairs are recorded only where ordinary reachable gameplay exposes faded roof art. Owned WebGL fixtures separately verify edge alpha. Native queue chronology, other video modes and Wine/D3D pixel parity remain outside this check.'
   }
-  const check = (condition: unknown, message: string): void => {if (!condition) throw new Error(message)}
+  const check = (condition: unknown, message: string): void => {
+    if (!condition) throw new Error(message)
+  }
   async function evaluate(source: string): Promise<Value> {
     let timer: ReturnType<typeof setTimeout> | undefined
-    try {return await Promise.race([contents.executeJavaScript(source), new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Wall scene witness timed out')), Math.max(1, started + timeout - Date.now()))
-    })])} finally {clearTimeout(timer)}
+    try {
+      return await Promise.race([
+        contents.executeJavaScript(source),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('Wall scene witness timed out')),
+            Math.max(1, started + timeout - Date.now()),
+          )
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
   }
   async function read() {
     last = await evaluate(`(()=>{
@@ -61,50 +102,119 @@ async function runWallOcclusionSmoke(contents: WebContents, { timeout = 239000, 
     })()`)
     return last
   }
-  const ready = (s: Value) => s.game?.ready && s.game.frameCount > 2 && s.game.travel?.status === 'ready' && !s.game.player.moving && !s.busy &&
-    s.walls.filter(w => w.mapId === s.game.map.id && w.attached).every(w => !w.loading && w.texture?.width > 0 && w.texture?.height > 0)
+  const ready = (s: Value) =>
+    s.game?.ready &&
+    s.game.frameCount > 2 &&
+    s.game.travel?.status === 'ready' &&
+    !s.game.player.moving &&
+    !s.busy &&
+    s.walls
+      .filter(w => w.mapId === s.game.map.id && w.attached)
+      .every(w => !w.loading && w.texture?.width > 0 && w.texture?.height > 0)
   async function waitFor(predicate: (s: Value) => boolean, message: string, maximum = 60000) {
     console.log(`OPENARCANUM_WALL_STEP ${message}`)
     const end = Math.min(started + timeout, Date.now() + maximum)
-    while (Date.now() < end) {const s = await read(); check(!s.error, s.error); if (predicate(s)) return s; await delay(25)}
+    while (Date.now() < end) {
+      const s = await read()
+      check(!s.error, s.error)
+      if (predicate(s)) return s
+      await delay(25)
+    }
     throw new Error(message)
   }
   async function settle(completed: Value) {
-    const mapId = completed.game.map.id, location = JSON.stringify(completed.game.player.location), frame = completed.game.frameCount
+    const mapId = completed.game.map.id,
+      location = JSON.stringify(completed.game.player.location),
+      frame = completed.game.frameCount
     // Command completion may precede the newly activated map's first scene
     // update. Wait for presentation updates without issuing a gameplay command.
-    return waitFor(s => ready(s) && s.game.map.id === mapId && JSON.stringify(s.game.player.location) === location && s.game.frameCount >= frame + 2,
-      'Completed Bates command did not settle two scene updates', 10000)
+    return waitFor(
+      s =>
+        ready(s) &&
+        s.game.map.id === mapId &&
+        JSON.stringify(s.game.player.location) === location &&
+        s.game.frameCount >= frame + 2,
+      'Completed Bates command did not settle two scene updates',
+      10000,
+    )
   }
   function continuity(s: Value) {
-    check(s.session.connected && s.session.pid === report.initial.session.pid && s.session.socketId === report.initial.session.socketId, 'Wall scene authority restarted or reconnected')
-    check(s.retained?.player && s.retained.world && s.retained.manager && s.retained.walls.length > 0, 'Wall scene replaced the retained PC, world or Manager')
-    check(s.retained.walls.every(r => r.entity && r.base && r.wall && r.sprite && r.texture && r.textureSource && r.sourceUnchanged && r.depthUnchanged && r.positionUnchanged),
-      'Travel changed a retained wall allocation, source flags, depth, placement or shared ART texture')
-    check(s.wall && !s.wall.disposed && !s.wall.error && s.wall.identity === report.initial.wall.identity && s.wall.mapId === s.game.map.id, 'Wall occlusion lost its current canonical map/profile')
+    check(
+      s.session.connected &&
+        s.session.pid === report.initial.session.pid &&
+        s.session.socketId === report.initial.session.socketId,
+      'Wall scene authority restarted or reconnected',
+    )
+    check(
+      s.retained?.player && s.retained.world && s.retained.manager && s.retained.walls.length > 0,
+      'Wall scene replaced the retained PC, world or Manager',
+    )
+    check(
+      s.retained.walls.every(
+        r =>
+          r.entity &&
+          r.base &&
+          r.wall &&
+          r.sprite &&
+          r.texture &&
+          r.textureSource &&
+          r.sourceUnchanged &&
+          r.depthUnchanged &&
+          r.positionUnchanged,
+      ),
+      'Travel changed a retained wall allocation, source flags, depth, placement or shared ART texture',
+    )
+    check(
+      s.wall &&
+        !s.wall.disposed &&
+        !s.wall.error &&
+        s.wall.identity === report.initial.wall.identity &&
+        s.wall.mapId === s.game.map.id,
+      'Wall occlusion lost its current canonical map/profile',
+    )
     if (roofAcceptance) {
-      check(s.roofs?.native?.identity && !s.roofs.native.error && s.roofs.native.mapId === s.game.map.id, 'Roof profile lost its current map or faulted')
-      check(s.roofs.retained.length === 72 && s.roofs.retained.every(r => r.cell && r.sprite && r.texture && r.textureSource && r.source && r.position && r.depth),
-        'Travel changed a retained roof allocation, source record, placement or shared texture')
-      check(s.roofs.records.every(r => !!r.plan && r.plan.supported && r.visible === !r.plan.fill), 'Roof FILL is not reflected by actual sprite visibility')
+      check(
+        s.roofs?.native?.identity && !s.roofs.native.error && s.roofs.native.mapId === s.game.map.id,
+        'Roof profile lost its current map or faulted',
+      )
+      check(
+        s.roofs.retained.length === 72 &&
+          s.roofs.retained.every(
+            r => r.cell && r.sprite && r.texture && r.textureSource && r.source && r.position && r.depth,
+          ),
+        'Travel changed a retained roof allocation, source record, placement or shared texture',
+      )
+      check(
+        s.roofs.records.every(r => !!r.plan && r.plan.supported && r.visible === !r.plan.fill),
+        'Roof FILL is not reflected by actual sprite visibility',
+      )
     }
   }
   async function button(action: string) {
-    let point: Value, previous: string | undefined, stableAt = 0
+    let point: Value,
+      previous: string | undefined,
+      stableAt = 0
     const end = Math.min(started + timeout, Date.now() + 5000)
     do {
-      point = await evaluate(`(async()=>{const b=document.querySelector('[data-action=${JSON.stringify(action)}]');if(!b||b.disabled)return null;
+      point =
+        await evaluate(`(async()=>{const b=document.querySelector('[data-action=${JSON.stringify(action)}]');if(!b||b.disabled)return null;
         b.scrollIntoView({block:'nearest',inline:'nearest'});await new Promise(requestAnimationFrame);if(!b.isConnected||b.disabled)return null;
         const r=b.getBoundingClientRect(),x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);return r.width&&r.height&&document.elementFromPoint(x,y)===b?{x,y}:null})()`)
       const identity = point ? JSON.stringify(point) : undefined
-      if (!identity || identity !== previous) {previous = identity; stableAt = Date.now()}
+      if (!identity || identity !== previous) {
+        previous = identity
+        stableAt = Date.now()
+      }
       if (point && Date.now() - stableAt >= 80) break
       await delay(10)
     } while (Date.now() < end)
     check(point && Date.now() - stableAt >= 80, `Unavailable or unsettled ${action} control`)
-    if (testInput) {contents.sendInputEvent({type:'mouseMove',...point}); contents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...point}); contents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...point})}
-    else await evaluate(`document.querySelector('[data-action=${JSON.stringify(action)}]').click()`)
-    report.inputs.push({action,kind:testInput?'native-button':'ui-button'})
+    if (testInput) {
+      contents.sendInputEvent({ type: 'mouseMove', ...point })
+      contents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point })
+      contents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point })
+    } else await evaluate(`document.querySelector('[data-action=${JSON.stringify(action)}]').click()`)
+    report.inputs.push({ action, kind: testInput ? 'native-button' : 'ui-button' })
   }
   async function capture(label: string) {
     if (roofAcceptance) await captureRoof(label)
@@ -141,19 +251,41 @@ async function runWallOcclusionSmoke(contents: WebContents, { timeout = 239000, 
       }
       return {missing:true,candidates:candidates.length,activeWalls:snapshot.walls.length,error:snapshot.error};
     })()`)
-    if (pair.missing) {report.captureChecks.push({label,...pair}); return pair}
-    check(pair.changedPixels > 0 && pair.absoluteDifference > 0 && pair.sameTexture && pair.sameDepth && pair.samePosition && pair.restored, 'Actual stage has no isolated visible wall-fade effect')
+    if (pair.missing) {
+      report.captureChecks.push({ label, ...pair })
+      return pair
+    }
+    check(
+      pair.changedPixels > 0 &&
+        pair.absoluteDifference > 0 &&
+        pair.sameTexture &&
+        pair.sameDepth &&
+        pair.samePosition &&
+        pair.restored,
+      'Actual stage has no isolated visible wall-fade effect',
+    )
     if (screenshotPath) {
-      const filename = path.resolve(screenshotPath), stem = filename.replace(/\.png$/i, '')
-      fs.mkdirSync(path.dirname(filename), {recursive:true})
-      for (const [kind, data] of [['faded', pair.fadedPng], ['baseline', pair.baselinePng]] as const) {
-        check(typeof data === 'string' && data.startsWith('data:image/png;base64,') && data.length < 12 * 1024 * 1024, 'Paired wall PNG exceeded its bound')
-        const output = `${stem}-${label}-${kind}.png`; fs.writeFileSync(output, Buffer.from(data.slice('data:image/png;base64,'.length), 'base64')); pair[`${kind}Path`] = output
+      const filename = path.resolve(screenshotPath),
+        stem = filename.replace(/\.png$/i, '')
+      fs.mkdirSync(path.dirname(filename), { recursive: true })
+      for (const [kind, data] of [
+        ['faded', pair.fadedPng],
+        ['baseline', pair.baselinePng],
+      ] as const) {
+        check(
+          typeof data === 'string' && data.startsWith('data:image/png;base64,') && data.length < 12 * 1024 * 1024,
+          'Paired wall PNG exceeded its bound',
+        )
+        const output = `${stem}-${label}-${kind}.png`
+        fs.writeFileSync(output, Buffer.from(data.slice('data:image/png;base64,'.length), 'base64'))
+        pair[`${kind}Path`] = output
       }
     }
-    delete pair.fadedPng; delete pair.baselinePng
-    report.captureChecks.push({label,missing:false,id:pair.id,changedPixels:pair.changedPixels})
-    report.captures.push({label,...pair}); return pair
+    delete pair.fadedPng
+    delete pair.baselinePng
+    report.captureChecks.push({ label, missing: false, id: pair.id, changedPixels: pair.changedPixels })
+    report.captures.push({ label, ...pair })
+    return pair
   }
   async function captureRoof(label: string) {
     const pair = await evaluate(`(()=>{
@@ -175,32 +307,70 @@ async function runWallOcclusionSmoke(contents: WebContents, { timeout = 239000, 
           restored:!!p.roofOcclusionPresentation?.supported,fadedPng,baselinePng};
       }return {missing:true,candidates:candidates.length};
     })()`)
-    if (pair.missing) {report.roofCaptureChecks.push({label,...pair}); return}
-    check(pair.changedPixels > 0 && pair.sameTexture && pair.samePose && pair.restored, 'Roof presentation pair changed source geometry or failed to restore')
-    if (screenshotPath) for (const kind of ['faded', 'baseline']) {
-      const data = pair[`${kind}Png`]; check(typeof data === 'string' && data.startsWith('data:image/png;base64,') && data.length < 12 * 1024 * 1024, 'Roof PNG exceeds capture bound')
-      const filename = path.resolve(screenshotPath).replace(/\.png$/i, '') + `-roof-${label}-${kind}.png`
-      fs.mkdirSync(path.dirname(filename), {recursive:true}); fs.writeFileSync(filename, Buffer.from(data.slice('data:image/png;base64,'.length), 'base64')); pair[`${kind}Path`] = filename
+    if (pair.missing) {
+      report.roofCaptureChecks.push({ label, ...pair })
+      return
     }
-    delete pair.fadedPng; delete pair.baselinePng
-    report.roofCaptureChecks.push({label,missing:false,changedPixels:pair.changedPixels}); report.roofCaptures.push({label,...pair})
+    check(
+      pair.changedPixels > 0 && pair.sameTexture && pair.samePose && pair.restored,
+      'Roof presentation pair changed source geometry or failed to restore',
+    )
+    if (screenshotPath)
+      for (const kind of ['faded', 'baseline']) {
+        const data = pair[`${kind}Png`]
+        check(
+          typeof data === 'string' && data.startsWith('data:image/png;base64,') && data.length < 12 * 1024 * 1024,
+          'Roof PNG exceeds capture bound',
+        )
+        const filename = path.resolve(screenshotPath).replace(/\.png$/i, '') + `-roof-${label}-${kind}.png`
+        fs.mkdirSync(path.dirname(filename), { recursive: true })
+        fs.writeFileSync(filename, Buffer.from(data.slice('data:image/png;base64,'.length), 'base64'))
+        pair[`${kind}Path`] = filename
+      }
+    delete pair.fadedPng
+    delete pair.baselinePng
+    report.roofCaptureChecks.push({ label, missing: false, changedPixels: pair.changedPixels })
+    report.roofCaptures.push({ label, ...pair })
   }
   async function travel(mapId: string, destination: readonly number[]) {
-    const before = await read(), x = mapId === LOWER ? 92 : 97
-    const target = before.targets.find(r => r.location[0] === x && r.location[1] === 101 && /stair/i.test(r.art?.path || ''))
+    const before = await read(),
+      x = mapId === LOWER ? 92 : 97
+    const target = before.targets.find(
+      r => r.location[0] === x && r.location[1] === 101 && /stair/i.test(r.art?.path || ''),
+    )
     check(target?.art?.attached && target.art.texture?.width > 0, 'Recovered original stair is absent or not rendered')
-    report.inputs.push({action:'use-original-stair',kind:'client-intention',id:target.id})
+    report.inputs.push({ action: 'use-original-stair', kind: 'client-intention', id: target.id })
     await evaluate(`globalThis.AGate._engine.client.useTarget(${JSON.stringify(target.id)})`)
-    const completed = await waitFor(s => ready(s) && s.game.map.id === mapId && s.game.travel.mapEpoch > before.game.travel.mapEpoch && s.game.authority.actor.lastCommand?.status === 'completed', `Original stair did not reach ${mapId}`)
+    const completed = await waitFor(
+      s =>
+        ready(s) &&
+        s.game.map.id === mapId &&
+        s.game.travel.mapEpoch > before.game.travel.mapEpoch &&
+        s.game.authority.actor.lastCommand?.status === 'completed',
+      `Original stair did not reach ${mapId}`,
+    )
     const s = await settle(completed)
-    check(JSON.stringify(s.game.player.location) === JSON.stringify(destination), 'Original stair changed its destination tile'); continuity(s); return s
+    check(
+      JSON.stringify(s.game.player.location) === JSON.stringify(destination),
+      'Original stair changed its destination tile',
+    )
+    continuity(s)
+    return s
   }
-  async function checkpoint(action: 'save'|'load') {
-    const before = await read(); await button(action === 'save' ? 'save-checkpoint' : 'load-checkpoint')
-    const completed = await waitFor(s => ready(s) && s.checkpoint?.status === 'completed' && s.game.authority.actor.lastCommand?.type === action &&
-      s.game.authority.actor.lastCommand?.id > (before.game.authority.actor.lastCommand?.id || 0), `Wall scene checkpoint ${action} did not settle`)
+  async function checkpoint(action: 'save' | 'load') {
+    const before = await read()
+    await button(action === 'save' ? 'save-checkpoint' : 'load-checkpoint')
+    const completed = await waitFor(
+      s =>
+        ready(s) &&
+        s.checkpoint?.status === 'completed' &&
+        s.game.authority.actor.lastCommand?.type === action &&
+        s.game.authority.actor.lastCommand?.id > (before.game.authority.actor.lastCommand?.id || 0),
+      `Wall scene checkpoint ${action} did not settle`,
+    )
     const s = await settle(completed)
-    continuity(s); return s
+    continuity(s)
+    return s
   }
   async function exploreRoofEdge() {
     const plan = await evaluate(`(()=>{
@@ -218,20 +388,40 @@ async function runWallOcclusionSmoke(contents: WebContents, { timeout = 239000, 
     report.roofEdgeTraversal = plan
     if (!plan.to) return
     async function move(target: readonly number[], label: string) {
-      report.inputs.push({action:'move',kind:'client-intention',roofWitness:label,to:target})
+      report.inputs.push({ action: 'move', kind: 'client-intention', roofWitness: label, to: target })
       await evaluate(`globalThis.AGate._engine.client.movePlayerTo(${JSON.stringify(target)})`)
-      const done = await waitFor(s => ready(s) && JSON.stringify(s.game.player.location) === JSON.stringify(target) && s.game.authority.actor.lastCommand?.status === 'completed', 'Roof edge walk did not settle')
-      const settled = await settle(done); continuity(settled); return settled
+      const done = await waitFor(
+        s =>
+          ready(s) &&
+          JSON.stringify(s.game.player.location) === JSON.stringify(target) &&
+          s.game.authority.actor.lastCommand?.status === 'completed',
+        'Roof edge walk did not settle',
+      )
+      const settled = await settle(done)
+      continuity(settled)
+      return settled
     }
-    report.roofEdge = await move(plan.to, 'edge'); await capture('roof-edge')
-    report.roofInterior = await move(plan.from, 'interior'); await capture('roof-interior')
+    report.roofEdge = await move(plan.to, 'edge')
+    await capture('roof-edge')
+    report.roofInterior = await move(plan.from, 'interior')
+    await capture('roof-interior')
   }
   try {
-    check(!moduleId && !!checkpointPath, 'Wall acceptance requires private default Bates content and an isolated save slot')
+    check(
+      !moduleId && !!checkpointPath,
+      'Wall acceptance requires private default Bates content and an isolated save slot',
+    )
     await button('start-game')
-    report.initial = await waitFor(s => ready(s) && s.game.map.id === UPPER && !!s.wall, 'Private upper Bates scene did not start')
-    check(report.initial.wall.mode === 'constant-alpha' && !report.initial.wall.error, 'Private wall profile is unavailable or failed')
-    report.retainedCount = await evaluate(`(()=>{const c=globalThis.AGate._engine.client,m=c.world.entityManager,flags=f=>f?[...f].sort():[];
+    report.initial = await waitFor(
+      s => ready(s) && s.game.map.id === UPPER && !!s.wall,
+      'Private upper Bates scene did not start',
+    )
+    check(
+      report.initial.wall.mode === 'constant-alpha' && !report.initial.wall.error,
+      'Private wall profile is unavailable or failed',
+    )
+    report.retainedCount =
+      await evaluate(`(()=>{const c=globalThis.AGate._engine.client,m=c.world.entityManager,flags=f=>f?[...f].sort():[];
       const walls=[...m.entities.values()].filter(e=>e.map===c.map&&e.base?.type==='Wall'&&!e.visual?.classes.current?.sprite?.loading&&e.visual?.classes.current?.sprite?.iso.texture?.orig.width>1).map(e=>{const p=e.visual.classes.current.sprite,t=p.iso.texture;return {id:e.id,entity:new WeakRef(e),base:new WeakRef(e.base),wall:e.wall===undefined?null:new WeakRef(e.wall),sprite:new WeakRef(p),texture:new WeakRef(t),textureSource:new WeakRef(t.source),
         source:JSON.stringify([flags(e.base.flags),flags(e.wall?.flags),flags(e.visual?.render?.flags)]),depth:p.iso.zIndex,position:JSON.stringify([p.iso.x,p.iso.y])}});
       globalThis.__openArcanumWallWitness={player:new WeakRef(c.player),world:new WeakRef(c.world),manager:new WeakRef(m),walls};return walls.length})()`)
@@ -243,41 +433,92 @@ async function runWallOcclusionSmoke(contents: WebContents, { timeout = 239000, 
     }
     continuity(await read())
     await capture('initial')
-    const move = await evaluate(`(()=>{const c=globalThis.AGate._engine.client,l=c.player.base.location,C=l.constructor,start=new C([l.x,l.y]);
+    const move =
+      await evaluate(`(()=>{const c=globalThis.AGate._engine.client,l=c.player.base.location,C=l.constructor,start=new C([l.x,l.y]);
       for(const [dx,dy] of [[1,0],[0,1],[-1,0],[0,-1]]){const target=[l.x+dx,l.y+dy];if(!c.map.getTile(...target))continue;
         const route=c.map.pathFind.findPath(start,new C(target));if(route.length===2)return {from:[l.x,l.y],to:target};}return null})()`)
     check(move, 'No adjacent ordinary Bates walking route was available')
-    report.inputs.push({action:'move',kind:'client-intention',...move})
+    report.inputs.push({ action: 'move', kind: 'client-intention', ...move })
     await evaluate(`globalThis.AGate._engine.client.movePlayerTo(${JSON.stringify(move.to)})`)
-    report.walked = await waitFor(s => ready(s) && JSON.stringify(s.game.player.location) === JSON.stringify(move.to) && s.game.authority.actor.lastCommand?.status === 'completed', 'Ordinary Bates movement did not settle')
+    report.walked = await waitFor(
+      s =>
+        ready(s) &&
+        JSON.stringify(s.game.player.location) === JSON.stringify(move.to) &&
+        s.game.authority.actor.lastCommand?.status === 'completed',
+      'Ordinary Bates movement did not settle',
+    )
     report.walked = await settle(report.walked)
-    continuity(report.walked); await capture('walked')
+    continuity(report.walked)
+    await capture('walked')
     if (roofAcceptance) await exploreRoofEdge()
-    report.lower = await travel(LOWER, [92,104]); await capture('lower')
+    report.lower = await travel(LOWER, [92, 104])
+    await capture('lower')
     report.saved = await checkpoint('save')
     const save = JSON.parse(fs.readFileSync(checkpointPath!, 'utf8'))
     check(save.mapId === LOWER, 'Wall witness checkpoint saved the wrong active map')
-    report.checkpoint = {version:save.version,mapId:save.mapId,bytes:fs.statSync(checkpointPath!).size}
-    report.returned = await travel(UPPER, [91,99]); await capture('returned')
+    report.checkpoint = { version: save.version, mapId: save.mapId, bytes: fs.statSync(checkpointPath!).size }
+    report.returned = await travel(UPPER, [91, 99])
+    await capture('returned')
     report.restored = await checkpoint('load')
-    check(report.restored.game.map.id === LOWER && JSON.stringify(report.restored.game.player.location) === '[92,104]', 'Wall checkpoint restored the wrong map or location')
+    check(
+      report.restored.game.map.id === LOWER && JSON.stringify(report.restored.game.player.location) === '[92,104]',
+      'Wall checkpoint restored the wrong map or location',
+    )
     await capture('restored')
-    check(report.captures.length > 0, 'No visible private Bates wall produced an isolated fade difference at any ordinary gameplay position')
+    check(
+      report.captures.length > 0,
+      'No visible private Bates wall produced an isolated fade difference at any ordinary gameplay position',
+    )
     if (roofAcceptance) {
-      check(report.initial.roofs.hidden > 0 && report.returned.roofs.hidden > 0 && report.lower.roofs.cells === 0 && report.restored.roofs.cells === 0,
-        'Ordinary travel did not exercise source roof FILL and the roof-free lower floor')
-      report.roofPixelWitness = {visiblePairs:report.roofCaptures.length,
-        scope:report.roofCaptures.length ? 'Paired visible retail roof art plus owned GPU arithmetic checks' : 'Retail FILL/FADE state and source retention; edge alpha verified separately with owned GPU art'}
+      check(
+        report.initial.roofs.hidden > 0 &&
+          report.returned.roofs.hidden > 0 &&
+          report.lower.roofs.cells === 0 &&
+          report.restored.roofs.cells === 0,
+        'Ordinary travel did not exercise source roof FILL and the roof-free lower floor',
+      )
+      report.roofPixelWitness = {
+        visiblePairs: report.roofCaptures.length,
+        scope: report.roofCaptures.length
+          ? 'Paired visible retail roof art plus owned GPU arithmetic checks'
+          : 'Retail FILL/FADE state and source retention; edge alpha verified separately with owned GPU art',
+      }
     }
-    report.transitions = {initial:report.initial.wall,walked:report.walked.wall,lower:report.lower.wall,returned:report.returned.wall,restored:report.restored.wall}
-    const signature = (state: Value) => JSON.stringify({mapId:state.wall.mapId,walls:state.wall.walls.map(w=>[w.id,w.sideFlags]),roofs:state.wall.roofs})
-    report.selectionChanges = {walked:signature(report.initial)!==signature(report.walked),crossedMap:signature(report.walked)!==signature(report.lower),
-      restoredExactSelection:signature(report.saved)===signature(report.restored)}
-    check(report.selectionChanges.crossedMap && report.selectionChanges.restoredExactSelection, 'Map activation/restore did not restore the correct wall/roof selection')
-    if (screenshotPath) {report.screenshot = path.resolve(screenshotPath); fs.writeFileSync(report.screenshot, (await contents.capturePage()).toPNG())}
+    report.transitions = {
+      initial: report.initial.wall,
+      walked: report.walked.wall,
+      lower: report.lower.wall,
+      returned: report.returned.wall,
+      restored: report.restored.wall,
+    }
+    const signature = (state: Value) =>
+      JSON.stringify({
+        mapId: state.wall.mapId,
+        walls: state.wall.walls.map(w => [w.id, w.sideFlags]),
+        roofs: state.wall.roofs,
+      })
+    report.selectionChanges = {
+      walked: signature(report.initial) !== signature(report.walked),
+      crossedMap: signature(report.walked) !== signature(report.lower),
+      restoredExactSelection: signature(report.saved) === signature(report.restored),
+    }
+    check(
+      report.selectionChanges.crossedMap && report.selectionChanges.restoredExactSelection,
+      'Map activation/restore did not restore the correct wall/roof selection',
+    )
+    if (screenshotPath) {
+      report.screenshot = path.resolve(screenshotPath)
+      fs.writeFileSync(report.screenshot, (await contents.capturePage()).toPNG())
+    }
     report.ok = true
-  } catch (error) {report.error = error instanceof Error ? error.message : String(error); report.state = last || await read().catch(() => null)}
-  finally {await evaluate('delete globalThis.__openArcanumWallWitness; delete globalThis.__openArcanumRoofWitness').catch(() => {})}
+  } catch (error) {
+    report.error = error instanceof Error ? error.message : String(error)
+    report.state = last || (await read().catch(() => null))
+  } finally {
+    await evaluate('delete globalThis.__openArcanumWallWitness; delete globalThis.__openArcanumRoofWitness').catch(
+      () => {},
+    )
+  }
   return report
 }
 module.exports = { runWallOcclusionSmoke }

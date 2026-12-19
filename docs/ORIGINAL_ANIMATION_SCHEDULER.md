@@ -52,19 +52,19 @@ the common scheduler's pending queue.
 
 The local executable and cached Ghidra analysis establish these boundaries:
 
-| Original routine | Recovered behavior |
-| --- | --- |
-| `0044CCB0` | One first-free 216-cell animation array, stride `0xD38` |
-| `0044D730` / `0044D926` | Initial event after 5 native units; event discriminator 1, clock domain 2 |
-| `0045B8C0` / `0045BB40` | Insert before equal deadlines; callback-time ordinary insertion enters PENDING |
-| `0045B370` | Pop MAIN before execution, retain the pumping flag during callbacks |
-| `0045B750` | Pop PENDING heads and reinsert into MAIN after pumping |
-| `0045B820` | Explicit immediate insertion bypasses PENDING |
-| `0044D2F0` / `0044D340` | Scan eligible live physical slots in ascending order, resuming after the previous index |
-| `0044E830` | Test compatibility against only the first eligible actor slot, using the requested header's aliases |
-| `00423300` | Scan eligible actor slots for a ROOT header with field `+8` equal to zero |
-| `00424070` | Stop interruption at the first actual refusal; earlier successful cleanups remain |
-| `0044E2C0` | Termination of the executing cell defers cleanup until its callback returns |
+| Original routine        | Recovered behavior                                                                                  |
+| ----------------------- | --------------------------------------------------------------------------------------------------- |
+| `0044CCB0`              | One first-free 216-cell animation array, stride `0xD38`                                             |
+| `0044D730` / `0044D926` | Initial event after 5 native units; event discriminator 1, clock domain 2                           |
+| `0045B8C0` / `0045BB40` | Insert before equal deadlines; callback-time ordinary insertion enters PENDING                      |
+| `0045B370`              | Pop MAIN before execution, retain the pumping flag during callbacks                                 |
+| `0045B750`              | Pop PENDING heads and reinsert into MAIN after pumping                                              |
+| `0045B820`              | Explicit immediate insertion bypasses PENDING                                                       |
+| `0044D2F0` / `0044D340` | Scan eligible live physical slots in ascending order, resuming after the previous index             |
+| `0044E830`              | Test compatibility against only the first eligible actor slot, using the requested header's aliases |
+| `00423300`              | Scan eligible actor slots for a ROOT header with field `+8` equal to zero                           |
+| `00424070`              | Stop interruption at the first actual refusal; earlier successful cleanups remain                   |
+| `0044E2C0`              | Termination of the executing cell defers cleanup until its callback returns                         |
 
 Actor-slot eligibility requires the active bit, no termination bit, a live
 native slot word, nonnegative frame depth and the matching object handle.

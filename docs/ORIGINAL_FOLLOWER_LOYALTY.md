@@ -335,15 +335,15 @@ native empty text and speech ID−1; it does not itself authorize skipping the
 outer float callback. Malformed provider results and unsupported content fault
 instead of masquerading as an empty native result.
 
-| Reason | Meaning | Warning range | Departure/refusal range |
-| --- | --- | --- | --- |
-|1|Alignment too good|5200–5299|1600–1699|
-|2|Alignment too bad|5300–5399|1700–1799|
-|3|Reaction|5400–5499|1800–1899|
-|4|Existing leader|Empty|2600–2699|
-|5|Capacity|Empty|2700–2799|
-|6|No followers|Empty|2800–2899|
-|7|Level|Empty|2900–2999|
+| Reason | Meaning            | Warning range | Departure/refusal range |
+| ------ | ------------------ | ------------- | ----------------------- |
+| 1      | Alignment too good | 5200–5299     | 1600–1699               |
+| 2      | Alignment too bad  | 5300–5399     | 1700–1799               |
+| 3      | Reaction           | 5400–5499     | 1800–1899               |
+| 4      | Existing leader    | Empty         | 2600–2699               |
+| 5      | Capacity           | Empty         | 2700–2799               |
+| 6      | No followers       | Empty         | 2800–2899               |
+| 7      | Level              | Empty         | 2900–2999               |
 
 `OriginalDialogueText.followerWarning` selects the new warning ranges; departure
 shares the existing `refusal` selector. Both use the original `00418780`

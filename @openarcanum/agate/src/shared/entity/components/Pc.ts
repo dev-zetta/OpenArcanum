@@ -10,7 +10,6 @@ export default class Weapon extends Component {
   declare playerName: string
   declare bankMoney: string
 
-
   /**
    *
    */
@@ -20,7 +19,7 @@ export default class Weapon extends Component {
     this.fateFlags = new Flags()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
   }
 }

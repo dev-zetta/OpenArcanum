@@ -25,21 +25,45 @@ export interface NativeWadingGeometry {
  * Native shadow darkening/placement is separate and is not implemented here.
  */
 export function nativeWadingGeometry(input: {
-  height: number; artScaleY: number; wading: boolean; waterWalking: boolean
-  flat?: boolean; blendMode?: string; alpha?: number
+  height: number
+  artScaleY: number
+  wading: boolean
+  waterWalking: boolean
+  flat?: boolean
+  blendMode?: string
+  alpha?: number
 }): NativeWadingGeometry {
-  if (!Number.isFinite(input.height) || input.height <= 0 || !Number.isFinite(input.artScaleY) ||
-      typeof input.wading !== 'boolean' || typeof input.waterWalking !== 'boolean') throw new Error('Invalid Wading artwork geometry')
+  if (
+    !Number.isFinite(input.height) ||
+    input.height <= 0 ||
+    !Number.isFinite(input.artScaleY) ||
+    typeof input.wading !== 'boolean' ||
+    typeof input.waterWalking !== 'boolean'
+  )
+    throw new Error('Invalid Wading artwork geometry')
   const baseline = { offsetY: 0, waterline: 1, alpha: 1 }
   if (!input.wading || input.waterWalking) return Object.freeze({ supported: true, ...baseline })
-  const reason = input.flat ? 'flat' : input.blendMode !== undefined && input.blendMode !== 'normal' ? 'blend-mode' :
-    input.alpha !== undefined && input.alpha !== 1 ? 'constant-alpha' : input.artScaleY <= 0 ? 'vertical-scale' : null
+  const reason = input.flat
+    ? 'flat'
+    : input.blendMode !== undefined && input.blendMode !== 'normal'
+      ? 'blend-mode'
+      : input.alpha !== undefined && input.alpha !== 1
+        ? 'constant-alpha'
+        : input.artScaleY <= 0
+          ? 'vertical-scale'
+          : null
   if (reason) return Object.freeze({ supported: false, reason, ...baseline })
   const height = input.height * input.artScaleY
   // The original does not clamp its negative upper rectangle. Do not invent a
   // short-frame approximation for the admitted ordinary critter profile.
-  if (!Number.isFinite(height) || height < NATIVE_WADING_DEPTH) return Object.freeze({ supported: false, reason: 'short-frame', ...baseline })
-  return Object.freeze({ supported: true, offsetY: NATIVE_WADING_DEPTH, waterline: 1 - NATIVE_WADING_DEPTH / height, alpha: NATIVE_WADING_ALPHA / 255 })
+  if (!Number.isFinite(height) || height < NATIVE_WADING_DEPTH)
+    return Object.freeze({ supported: false, reason: 'short-frame', ...baseline })
+  return Object.freeze({
+    supported: true,
+    offsetY: NATIVE_WADING_DEPTH,
+    waterline: 1 - NATIVE_WADING_DEPTH / height,
+    alpha: NATIVE_WADING_ALPHA / 255,
+  })
 }
 
 const vertex = `
@@ -128,11 +152,13 @@ export class NativeWadingFilter extends PIXI.Filter {
         name: 'arcanum-native-wading',
       }),
       glProgram: PIXI.GlProgram.from({ vertex, fragment, name: 'arcanum-native-wading' }),
-      resources: { wadingUniforms: {
-        uArtMatrix: { value: new PIXI.Matrix(), type: 'mat3x3<f32>' },
-        uWaterline: { value: 1, type: 'f32' },
-        uLowerAlpha: { value: NATIVE_WADING_ALPHA / 255, type: 'f32' },
-      } },
+      resources: {
+        wadingUniforms: {
+          uArtMatrix: { value: new PIXI.Matrix(), type: 'mat3x3<f32>' },
+          uWaterline: { value: 1, type: 'f32' },
+          uLowerAlpha: { value: NATIVE_WADING_ALPHA / 255, type: 'f32' },
+        },
+      },
     })
   }
 
@@ -141,7 +167,12 @@ export class NativeWadingFilter extends PIXI.Filter {
     this.resources.wadingUniforms.uniforms.uLowerAlpha = geometry.alpha
   }
 
-  apply(manager: FilterSystem, input: Parameters<FilterSystem['applyFilter']>[1], output: Parameters<FilterSystem['applyFilter']>[2], clear: Parameters<FilterSystem['applyFilter']>[3]): void {
+  apply(
+    manager: FilterSystem,
+    input: Parameters<FilterSystem['applyFilter']>[1],
+    output: Parameters<FilterSystem['applyFilter']>[2],
+    clear: Parameters<FilterSystem['applyFilter']>[3],
+  ): void {
     // Pixi's inverse world mapping preserves the original frame/hotspot even
     // for trimmed atlas frames, horizontal mirrors and viewport transforms.
     manager.calculateSpriteMatrix(this.resources.wadingUniforms.uniforms.uArtMatrix, this.sprite)

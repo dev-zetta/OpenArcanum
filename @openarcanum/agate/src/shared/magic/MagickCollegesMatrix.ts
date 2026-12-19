@@ -2,12 +2,27 @@
 import { evaluateAptitudeInterference, spellResistanceFromTargetAptitude } from './AptitudeAndInterference'
 
 export const MAGICK_COLLEGES = Object.freeze([
-  'conveyance', 'divination', 'air', 'earth', 'fire', 'water', 'force', 'mental',
-  'meta', 'morph', 'nature', 'necromantic-black', 'necromantic-white', 'phantasm', 'summoning', 'temporal',
+  'conveyance',
+  'divination',
+  'air',
+  'earth',
+  'fire',
+  'water',
+  'force',
+  'mental',
+  'meta',
+  'morph',
+  'nature',
+  'necromantic-black',
+  'necromantic-white',
+  'phantasm',
+  'summoning',
+  'temporal',
 ] as const)
-export type MagickCollegeId = typeof MAGICK_COLLEGES[number]
+export type MagickCollegeId = (typeof MAGICK_COLLEGES)[number]
 export type SpellTargetKind = 'self' | 'actor' | 'tile' | 'area' | 'portal' | 'corpse' | 'item'
-export type SpellEffectCategory = 'damage' | 'heal' | 'buff' | 'debuff' | 'control' | 'summon' | 'utility' | 'teleport' | 'resurrect'
+export type SpellEffectCategory =
+  'damage' | 'heal' | 'buff' | 'debuff' | 'control' | 'summon' | 'utility' | 'teleport' | 'resurrect'
 
 export interface CollegeSpellDefinition {
   readonly spellId: number // 0..79
@@ -27,7 +42,9 @@ const TIER_WP = [6, 9, 12, 15, 18] as const
 
 type SpellSpec = readonly [string, number, boolean, number, SpellTargetKind, SpellEffectCategory, boolean?]
 
-const COLLEGE_SPELLS_RAW: Readonly<Record<MagickCollegeId, readonly [SpellSpec, SpellSpec, SpellSpec, SpellSpec, SpellSpec]>> = {
+const COLLEGE_SPELLS_RAW: Readonly<
+  Record<MagickCollegeId, readonly [SpellSpec, SpellSpec, SpellSpec, SpellSpec, SpellSpec]>
+> = {
   conveyance: [
     ['Disarm', 10, false, 0, 'actor', 'debuff'],
     ['Unlocking Cantrip', 15, false, 0, 'portal', 'utility'],
@@ -144,19 +161,21 @@ const COLLEGE_SPELLS_RAW: Readonly<Record<MagickCollegeId, readonly [SpellSpec, 
 
 export const ALL_COLLEGE_SPELLS: readonly CollegeSpellDefinition[] = Object.freeze(
   MAGICK_COLLEGES.flatMap((college, collegeIndex) =>
-    COLLEGE_SPELLS_RAW[college].map((spec, tierIdx) => Object.freeze({
-      spellId: collegeIndex * 5 + tierIdx,
-      college,
-      tier: (tierIdx + 1) as 1 | 2 | 3 | 4 | 5,
-      name: spec[0],
-      willpowerRequired: TIER_WP[tierIdx]!,
-      fatigueCost: spec[1],
-      maintained: spec[2],
-      upkeepPerTick: spec[3],
-      targetKind: spec[4],
-      effectCategory: spec[5],
-      multiplayerPlayerTargetAllowed: spec[6] ?? true,
-    })),
+    COLLEGE_SPELLS_RAW[college].map((spec, tierIdx) =>
+      Object.freeze({
+        spellId: collegeIndex * 5 + tierIdx,
+        college,
+        tier: (tierIdx + 1) as 1 | 2 | 3 | 4 | 5,
+        name: spec[0],
+        willpowerRequired: TIER_WP[tierIdx]!,
+        fatigueCost: spec[1],
+        maintained: spec[2],
+        upkeepPerTick: spec[3],
+        targetKind: spec[4],
+        effectCategory: spec[5],
+        multiplayerPlayerTargetAllowed: spec[6] ?? true,
+      }),
+    ),
   ),
 )
 
@@ -213,12 +232,17 @@ export default class MagickCastingEngine {
   learnSpell(actorId: string, spellId: number, willpower: number): void {
     const spell = getCollegeSpell(spellId)
     if (willpower < spell.willpowerRequired) {
-      throw Object.assign(new Error(`${spell.name} requires Willpower ${spell.willpowerRequired}`), { code: 'INSUFFICIENT_WILLPOWER' })
+      throw Object.assign(new Error(`${spell.name} requires Willpower ${spell.willpowerRequired}`), {
+        code: 'INSUFFICIENT_WILLPOWER',
+      })
     }
     const known = this.#knownSpells.get(actorId) ?? new Set<number>()
-    if (known.has(spellId)) throw Object.assign(new Error(`${spell.name} is already learned`), { code: 'ALREADY_LEARNED' })
+    if (known.has(spellId))
+      throw Object.assign(new Error(`${spell.name} is already learned`), { code: 'ALREADY_LEARNED' })
     if (spell.tier > 1 && !known.has(spellId - 1)) {
-      throw Object.assign(new Error(`Must learn tier ${spell.tier - 1} in ${spell.college} first`), { code: 'PREREQUISITE_SPELL_REQUIRED' })
+      throw Object.assign(new Error(`Must learn tier ${spell.tier - 1} in ${spell.college} first`), {
+        code: 'PREREQUISITE_SPELL_REQUIRED',
+      })
     }
     known.add(spellId)
     this.#knownSpells.set(actorId, known)
@@ -234,20 +258,28 @@ export default class MagickCastingEngine {
 
   castSpell(req: CastSpellRequest): CastSpellOutcome {
     const spell = getCollegeSpell(req.spellId)
-    if (!req.viaScroll && !(this.#knownSpells.get(req.casterActorId)?.has(req.spellId))) {
-      throw Object.assign(new Error(`Actor ${req.casterActorId} does not know ${spell.name}`), { code: 'SPELL_NOT_KNOWN' })
+    if (!req.viaScroll && !this.#knownSpells.get(req.casterActorId)?.has(req.spellId)) {
+      throw Object.assign(new Error(`Actor ${req.casterActorId} does not know ${spell.name}`), {
+        code: 'SPELL_NOT_KNOWN',
+      })
     }
     if (req.targetIsHumanPlayer && !spell.multiplayerPlayerTargetAllowed) {
-      throw Object.assign(new Error(`${spell.name} cannot target another player character in multiplayer`), { code: 'PLAYER_TARGET_FORBIDDEN' })
+      throw Object.assign(new Error(`${spell.name} cannot target another player character in multiplayer`), {
+        code: 'PLAYER_TARGET_FORBIDDEN',
+      })
     }
     const fatigueCost = req.viaScroll ? 0 : spell.fatigueCost
     if (req.casterFatigue < fatigueCost) {
-      throw Object.assign(new Error(`Insufficient fatigue (${req.casterFatigue}) for ${spell.name} (${fatigueCost})`), { code: 'INSUFFICIENT_FATIGUE' })
+      throw Object.assign(new Error(`Insufficient fatigue (${req.casterFatigue}) for ${spell.name} (${fatigueCost})`), {
+        code: 'INSUFFICIENT_FATIGUE',
+      })
     }
     const maxSlots = Math.max(1, Math.floor(req.casterIntelligence / 4))
     const active = this.#maintained.get(req.casterActorId) ?? []
     if (spell.maintained && active.length >= maxSlots) {
-      throw Object.assign(new Error(`Maintained spell limit (${maxSlots}) reached`), { code: 'MAINTAINED_LIMIT_REACHED' })
+      throw Object.assign(new Error(`Maintained spell limit (${maxSlots}) reached`), {
+        code: 'MAINTAINED_LIMIT_REACHED',
+      })
     }
 
     const remainingFatigue = req.casterFatigue - fatigueCost
@@ -257,40 +289,56 @@ export default class MagickCastingEngine {
     if (req.roll0to99 < interference.spellCriticalFailurePercent) {
       if (collapsedUnconscious) this.dropAllMaintained(req.casterActorId)
       return Object.freeze({
-        ok: true, succeeded: false, reason: 'TECH_INTERFERENCE_FIZZLE',
-        fatigueSpent: fatigueCost, remainingFatigue, collapsedUnconscious,
-        maintainedInstanceId: null, scrollConsumed: Boolean(req.viaScroll),
+        ok: true,
+        succeeded: false,
+        reason: 'TECH_INTERFERENCE_FIZZLE',
+        fatigueSpent: fatigueCost,
+        remainingFatigue,
+        collapsedUnconscious,
+        maintainedInstanceId: null,
+        scrollConsumed: Boolean(req.viaScroll),
       })
     }
     const resist = req.targetAptitude !== undefined ? spellResistanceFromTargetAptitude(req.targetAptitude) : 0
     if (spell.effectCategory !== 'buff' && spell.effectCategory !== 'utility' && req.roll0to99 < resist) {
       if (collapsedUnconscious) this.dropAllMaintained(req.casterActorId)
       return Object.freeze({
-        ok: true, succeeded: false, reason: 'TARGET_RESISTED',
-        fatigueSpent: fatigueCost, remainingFatigue, collapsedUnconscious,
-        maintainedInstanceId: null, scrollConsumed: Boolean(req.viaScroll),
+        ok: true,
+        succeeded: false,
+        reason: 'TARGET_RESISTED',
+        fatigueSpent: fatigueCost,
+        remainingFatigue,
+        collapsedUnconscious,
+        maintainedInstanceId: null,
+        scrollConsumed: Boolean(req.viaScroll),
       })
     }
 
     let maintainedInstanceId: string | null = null
     if (spell.maintained && !collapsedUnconscious) {
       maintainedInstanceId = `spell-${this.#nextInstance++}`
-      active.push(Object.freeze({
-        instanceId: maintainedInstanceId,
-        casterActorId: req.casterActorId,
-        spellId: req.spellId,
-        targetId: req.targetId,
-        upkeepPerTick: spell.upkeepPerTick,
-      }))
+      active.push(
+        Object.freeze({
+          instanceId: maintainedInstanceId,
+          casterActorId: req.casterActorId,
+          spellId: req.spellId,
+          targetId: req.targetId,
+          upkeepPerTick: spell.upkeepPerTick,
+        }),
+      )
       this.#maintained.set(req.casterActorId, active)
     } else if (collapsedUnconscious) {
       this.dropAllMaintained(req.casterActorId)
     }
 
     return Object.freeze({
-      ok: true, succeeded: true,
-      fatigueSpent: fatigueCost, remainingFatigue, collapsedUnconscious,
-      maintainedInstanceId, scrollConsumed: Boolean(req.viaScroll),
+      ok: true,
+      succeeded: true,
+      fatigueSpent: fatigueCost,
+      remainingFatigue,
+      collapsedUnconscious,
+      maintainedInstanceId,
+      scrollConsumed: Boolean(req.viaScroll),
     })
   }
 
@@ -310,7 +358,10 @@ export default class MagickCastingEngine {
     return count
   }
 
-  tickMaintainedUpkeep(actorId: string, currentFatigue: number): { readonly remainingFatigue: number; readonly droppedDueToExhaustion: boolean } {
+  tickMaintainedUpkeep(
+    actorId: string,
+    currentFatigue: number,
+  ): { readonly remainingFatigue: number; readonly droppedDueToExhaustion: boolean } {
     const list = this.#maintained.get(actorId) ?? []
     const upkeep = list.reduce((sum, item) => sum + item.upkeepPerTick, 0)
     if (upkeep <= 0) return Object.freeze({ remainingFatigue: currentFatigue, droppedDueToExhaustion: false })

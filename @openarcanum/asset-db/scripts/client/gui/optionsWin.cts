@@ -9,9 +9,9 @@ const definition = {
   visible: false,
   style: { zIndex: 1060 },
   options: {
-    title: `Options`
+    title: `Options`,
   },
-  components: {}
+  components: {},
 } satisfies WidgetDefinition
 
 export = definition

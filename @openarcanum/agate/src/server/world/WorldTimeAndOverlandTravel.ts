@@ -71,7 +71,12 @@ export class WorldClockAndRestService {
     readonly hostilesNearby: boolean
     readonly affectedPlayerActorIds: readonly string[]
     readonly missingHpRatio?: number
-  }): { readonly executed: boolean; readonly proposalId: string | null; readonly hoursAdvanced: number; readonly calendar: WorldCalendarState } {
+  }): {
+    readonly executed: boolean
+    readonly proposalId: string | null
+    readonly hoursAdvanced: number
+    readonly calendar: WorldCalendarState
+  } {
     if (this.policy === 'persistent-continuous') {
       throw Object.assign(new Error('Time skipping is disabled on persistent worlds'), { code: 'TIME_SKIP_DISABLED' })
     }
@@ -94,7 +99,10 @@ export class WorldClockAndRestService {
     return Object.freeze({ executed: false, proposalId: proposal.proposalId, hoursAdvanced: 0, calendar: this.now() })
   }
 
-  confirmCoopRest(proposalId: string, actorId: string): { readonly executed: boolean; readonly hoursAdvanced: number; readonly calendar: WorldCalendarState } {
+  confirmCoopRest(
+    proposalId: string,
+    actorId: string,
+  ): { readonly executed: boolean; readonly hoursAdvanced: number; readonly calendar: WorldCalendarState } {
     const proposal = this.#pendingProposal
     if (!proposal || proposal.proposalId !== proposalId) {
       throw Object.assign(new Error('No matching co-op rest proposal is active'), { code: 'UNKNOWN_PROPOSAL' })
@@ -124,19 +132,123 @@ export interface OverlandLocation {
 }
 
 export const ARCANUM_OVERLAND_LOCATIONS: readonly OverlandLocation[] = Object.freeze([
-  { id: 'loc:crash-site', name: 'Crash Site', x: 1290, y: 1452, mapId: 'Arcanum1-024-fixed', terrain: 'plains', discoveredByDefault: true },
-  { id: 'loc:shrouded-hills', name: 'Shrouded Hills', x: 1315, y: 1409, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: true },
-  { id: 'loc:dernholm', name: 'Dernholm', x: 1236, y: 1652, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: false },
-  { id: 'loc:black-root', name: 'Black Root', x: 1097, y: 1441, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: false },
-  { id: 'loc:tarant', name: 'Tarant', x: 1025, y: 971, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: false },
-  { id: 'loc:ashbury', name: 'Ashbury', x: 505, y: 978, mapId: 'Arcanum1-024-fixed', terrain: 'plains', discoveredByDefault: false },
-  { id: 'loc:caladon', name: 'Caladon', x: 1605, y: 1829, mapId: 'Arcanum1-024-fixed', terrain: 'road', discoveredByDefault: false },
-  { id: 'loc:wheel-clan', name: 'Wheel Clan', x: 954, y: 666, mapId: 'Arcanum1-024-fixed', terrain: 'mountains', discoveredByDefault: false },
-  { id: 'loc:quintarra', name: 'Quintarra', x: 1549, y: 656, mapId: 'Arcanum1-024-fixed', terrain: 'forest', discoveredByDefault: false },
-  { id: 'loc:isle-of-despair', name: 'Isle of Despair', x: 256, y: 1412, mapId: 'Arcanum1-024-fixed', terrain: 'plains', discoveredByDefault: false },
-  { id: 'loc:tsen-ang', name: "T'sen-Ang", x: 1506, y: 296, mapId: 'Arcanum1-024-fixed', terrain: 'forest', discoveredByDefault: false },
-  { id: 'loc:vendigroth', name: 'Vendigroth Wastes', x: 308, y: 589, mapId: 'Arcanum1-024-fixed', terrain: 'mountains', discoveredByDefault: false },
-  { id: 'loc:the-void', name: 'The Void', x: 100, y: 100, mapId: 'Void', terrain: 'mountains', discoveredByDefault: false },
+  {
+    id: 'loc:crash-site',
+    name: 'Crash Site',
+    x: 1290,
+    y: 1452,
+    mapId: 'Arcanum1-024-fixed',
+    terrain: 'plains',
+    discoveredByDefault: true,
+  },
+  {
+    id: 'loc:shrouded-hills',
+    name: 'Shrouded Hills',
+    x: 1315,
+    y: 1409,
+    mapId: 'Arcanum1-024-fixed',
+    terrain: 'road',
+    discoveredByDefault: true,
+  },
+  {
+    id: 'loc:dernholm',
+    name: 'Dernholm',
+    x: 1236,
+    y: 1652,
+    mapId: 'Arcanum1-024-fixed',
+    terrain: 'road',
+    discoveredByDefault: false,
+  },
+  {
+    id: 'loc:black-root',
+    name: 'Black Root',
+    x: 1097,
+    y: 1441,
+    mapId: 'Arcanum1-024-fixed',
+    terrain: 'road',
+    discoveredByDefault: false,
+  },
+  {
+    id: 'loc:tarant',
+    name: 'Tarant',
+    x: 1025,
+    y: 971,
+    mapId: 'Arcanum1-024-fixed',
+    terrain: 'road',
+    discoveredByDefault: false,
+  },
+  {
+    id: 'loc:ashbury',
+    name: 'Ashbury',
+    x: 505,
+    y: 978,
+    mapId: 'Arcanum1-024-fixed',
+    terrain: 'plains',
+    discoveredByDefault: false,
+  },
+  {
+    id: 'loc:caladon',
+    name: 'Caladon',
+    x: 1605,
+    y: 1829,
+    mapId: 'Arcanum1-024-fixed',
+    terrain: 'road',
+    discoveredByDefault: false,
+  },
+  {
+    id: 'loc:wheel-clan',
+    name: 'Wheel Clan',
+    x: 954,
+    y: 666,
+    mapId: 'Arcanum1-024-fixed',
+    terrain: 'mountains',
+    discoveredByDefault: false,
+  },
+  {
+    id: 'loc:quintarra',
+    name: 'Quintarra',
+    x: 1549,
+    y: 656,
+    mapId: 'Arcanum1-024-fixed',
+    terrain: 'forest',
+    discoveredByDefault: false,
+  },
+  {
+    id: 'loc:isle-of-despair',
+    name: 'Isle of Despair',
+    x: 256,
+    y: 1412,
+    mapId: 'Arcanum1-024-fixed',
+    terrain: 'plains',
+    discoveredByDefault: false,
+  },
+  {
+    id: 'loc:tsen-ang',
+    name: "T'sen-Ang",
+    x: 1506,
+    y: 296,
+    mapId: 'Arcanum1-024-fixed',
+    terrain: 'forest',
+    discoveredByDefault: false,
+  },
+  {
+    id: 'loc:vendigroth',
+    name: 'Vendigroth Wastes',
+    x: 308,
+    y: 589,
+    mapId: 'Arcanum1-024-fixed',
+    terrain: 'mountains',
+    discoveredByDefault: false,
+  },
+  {
+    id: 'loc:the-void',
+    name: 'The Void',
+    x: 100,
+    y: 100,
+    mapId: 'Void',
+    terrain: 'mountains',
+    discoveredByDefault: false,
+  },
 ])
 
 const TERRAIN_SPEED_FACTOR: Readonly<Record<OverlandLocation['terrain'], number>> = Object.freeze({
@@ -178,12 +290,18 @@ export class OverlandWorldMapService {
     readonly fromLocationId: string
     readonly toLocationId: string
     readonly encounterRoll0to99: number
-  }): { readonly destination: OverlandLocation; readonly travelHours: number; readonly randomEncounterTriggered: boolean } {
+  }): {
+    readonly destination: OverlandLocation
+    readonly travelHours: number
+    readonly randomEncounterTriggered: boolean
+  } {
     const from = ARCANUM_OVERLAND_LOCATIONS.find(l => l.id === options.fromLocationId)
     const to = ARCANUM_OVERLAND_LOCATIONS.find(l => l.id === options.toLocationId)
     if (!from || !to) throw Object.assign(new Error('Unknown overland location'), { code: 'UNKNOWN_LOCATION' })
     if (!this.ensure(options.actorId).has(to.id)) {
-      throw Object.assign(new Error(`Location "${to.name}" has not been discovered yet`), { code: 'LOCATION_UNDISCOVERED' })
+      throw Object.assign(new Error(`Location "${to.name}" has not been discovered yet`), {
+        code: 'LOCATION_UNDISCOVERED',
+      })
     }
     const dist = Math.hypot(to.x - from.x, to.y - from.y)
     const travelHours = Math.max(1, Math.round((dist / 40) * TERRAIN_SPEED_FACTOR[to.terrain]))

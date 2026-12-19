@@ -1,7 +1,11 @@
 interface DepthSprite {
-  _isoPosition: Point3Like; isoBounds: import('./GeometryTypes').Bounds3Like
-  isoSpritesBehind?: (DepthSprite | null)[]; isoVisitedFlag?: boolean
-  depth: number; displayOriginY: number; postUpdate(): void
+  _isoPosition: Point3Like
+  isoBounds: import('./GeometryTypes').Bounds3Like
+  isoSpritesBehind?: (DepthSprite | null)[]
+  isoVisitedFlag?: boolean
+  depth: number
+  displayOriginY: number
+  postUpdate(): void
 }
 import type { Point2Like, Point3Like } from './GeometryTypes'
 import type Camera from './Camera'
@@ -85,10 +89,7 @@ export default class Projector {
     }
 
     this._projectionAngle = angle
-    this._transform = [
-      Math.cos(this._projectionAngle),
-      Math.sin(this._projectionAngle)
-    ]
+    this._transform = [Math.cos(this._projectionAngle), Math.sin(this._projectionAngle)]
 
     //console.log(this._projectionAngle,  this._transform)
 
@@ -113,23 +114,22 @@ export default class Projector {
 
     if (false) {
       if (!offset) {
-        offset = {x: 0, y: 0}
-
+        offset = { x: 0, y: 0 }
       }
     } else {
       //offset = {x: 0, y: 0}
     }
 
-    out.x = ( point.x - point.y) * this._transform[0]
-    out.y = ((point.x + point.y) * this._transform[1]) - point.z
+    out.x = (point.x - point.y) * this._transform[0]
+    out.y = (point.x + point.y) * this._transform[1] - point.z
 
     out.x += this.camera.width * this.anchor.x
     out.y += this.camera.height * this.anchor.y
 
-  if (offset) {
-    out.x += offset.x
-    out.y += offset.y
-  }
+    if (offset) {
+      out.x += offset.x
+      out.y += offset.y
+    }
 
     return out
   }
@@ -173,8 +173,8 @@ export default class Projector {
     const x = point.x + this.camera.x - this.camera.width * this.anchor.x
     const y = point.y + this.camera.y - this.camera.height * this.anchor.y + z
 
-    out.x = x /( 2 * this._transform[0]) + y /( 2 * this._transform[1])
-    out.y = - (x/(2*this._transform[0]))+ y /( 2 * this._transform[1])
+    out.x = x / (2 * this._transform[0]) + y / (2 * this._transform[1])
+    out.y = -(x / (2 * this._transform[0])) + y / (2 * this._transform[1])
     out.z = z
 
     //lll(point, out.x / 40, out.y / 40, this.camera.x, this.camera.y)
@@ -199,8 +199,8 @@ export default class Projector {
     const x = point.x // - (this.cameras.main.width * this.anchor.x);
     const y = point.y // - (this.cameras.main.height * this.anchor.y) + z;
 
-    out.x = x /( 2 * this._transform[0]) + y /( 2 * this._transform[1])
-    out.y = - (x/(2*this._transform[0]))+ y /( 2 * this._transform[1])
+    out.x = x / (2 * this._transform[0]) + y / (2 * this._transform[1])
+    out.y = -(x / (2 * this._transform[0])) + y / (2 * this._transform[1])
     out.z = z
 
     return out
@@ -312,9 +312,7 @@ export default class Projector {
         //let y = ((pos.x + pos.y) / 2) - child.displayOriginY;
 
         //child.depth = x * y; //Math.round((child._isoPosition.x * (child._isoPosition.y * 64)) / 40);
-        child.depth =
-          child._isoPosition.x *( child._isoPosition.y * 64) -
-          child.displayOriginY
+        child.depth = child._isoPosition.x * (child._isoPosition.y * 64) - child.displayOriginY
         //child.depth = children[i][prop];
 
         //child.debug();

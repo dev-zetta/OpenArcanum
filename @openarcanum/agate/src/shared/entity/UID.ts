@@ -18,8 +18,7 @@ import { v4 as uuidv4 } from 'uuid'
 // generator is silently reset to 0
 const MAX_SALTS = 10000
 
-const MAX_ENTITY_PER_GENERATOR =
-  Math.floor(Number.MAX_SAFE_INTEGER / MAX_SALTS) - 1
+const MAX_ENTITY_PER_GENERATOR = Math.floor(Number.MAX_SAFE_INTEGER / MAX_SALTS) - 1
 let currentSalt = 0
 
 /**
@@ -152,7 +151,7 @@ const UID = {
    * @method  nextGenerator
    * @return {UIDGenerator} The created UIDGenerator.
    */
-  nextGenerator: () => new UIDGenerator(UID.nextSalt())
+  nextGenerator: () => new UIDGenerator(UID.nextSalt()),
 }
 
 export default UID

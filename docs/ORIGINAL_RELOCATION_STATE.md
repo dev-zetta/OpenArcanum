@@ -18,16 +18,16 @@ The retained C and assembly are private local evidence. CE source was a
 navigation aid; the branches described here are present in the executable
 exports.
 
-| Function | Established behavior |
-| --- | --- |
-| `004D3380` | Copies a 96-byte teleport request into pending state. A pending request already marked for the local PC blocks replacement. It identifies the local PC and can invoke fade/render-lock delegates; it does not itself install the destination pose. |
-| `004D39A0`, same-map branch | Walks the scheduled teleport list, skips objects whose original Inventory flag is set, performs cleanup, and calls `004EDF20` with each spatial object's scheduled LOCATION and zero offsets. It retains those native allocations. |
-| `004EDF20` | In the examined local/offline branch, its final argument can select a local-PC call to `004B8CE0` before movement through `0043E770`. The complete origin/display delegate is not closed by this caller. |
-| `0043E770` | Rejects Destroyed objects. Equal old/new LOCATION goes to offset handling `004423E0`. A changed LOCATION is installed with sector bookkeeping before `00444270`: mode 2 when the sector changes, mode 1 otherwise. |
-| `004423E0` | Updates offsets and associated spatial state, then calls `00444270` in mode 0. Equal LOCATION therefore has a render/invalidation path, without a terrain or townmap refresh. |
+| Function                     | Established behavior                                                                                                                                                                                                                                                                           |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `004D3380`                   | Copies a 96-byte teleport request into pending state. A pending request already marked for the local PC blocks replacement. It identifies the local PC and can invoke fade/render-lock delegates; it does not itself install the destination pose.                                             |
+| `004D39A0`, same-map branch  | Walks the scheduled teleport list, skips objects whose original Inventory flag is set, performs cleanup, and calls `004EDF20` with each spatial object's scheduled LOCATION and zero offsets. It retains those native allocations.                                                             |
+| `004EDF20`                   | In the examined local/offline branch, its final argument can select a local-PC call to `004B8CE0` before movement through `0043E770`. The complete origin/display delegate is not closed by this caller.                                                                                       |
+| `0043E770`                   | Rejects Destroyed objects. Equal old/new LOCATION goes to offset handling `004423E0`. A changed LOCATION is installed with sector bookkeeping before `00444270`: mode 2 when the sector changes, mode 1 otherwise.                                                                             |
+| `004423E0`                   | Updates offsets and associated spatial state, then calls `00444270` in mode 0. Equal LOCATION therefore has a render/invalidation path, without a terrain or townmap refresh.                                                                                                                  |
 | `004D39A0`, cross-map branch | Serializes scheduled objects to destination `mobile.mdy` with Dynamic and Teleported flags and their destination pose, then retires the source instances. Destination loading and native allocation/reference reconstruction are separate work. Native failure here is not an atomic rollback. |
-| `00410C50` | During map postprocessing, restores references as required, queues notification type 32 for each Teleported object, and clears its Teleported flag. |
-| `0043EAC0` | A nonnull current handle invokes `00444270` in mode 2. This is a queued position refresh, not the Teleport script event. |
+| `00410C50`                   | During map postprocessing, restores references as required, queues notification type 32 for each Teleported object, and clears its Teleported flag.                                                                                                                                            |
+| `0043EAC0`                   | A nonnull current handle invokes `00444270` in mode 2. This is a queued position refresh, not the Teleport script event.                                                                                                                                                                       |
 
 The pending request and mover are distinct from the current engine's
 `ScriptEngine` teleport writes. The existing modern script host applies a
@@ -131,15 +131,15 @@ It contains `004d39a0.{c,asm}`, `004edf20.{c,asm}`,
 `00410c50.{c,asm}` and `0043eac0.{c,asm}`;
 `details/0043e770.{c,asm}` closes the same-map mover.
 
-| Retained evidence | SHA-256 |
-| --- | --- |
-| `teleport-primary/report.json` | `38338288ed38f717d691e770ac66e1c5e3eec5a9055b6eefa13fd9d3e6103ab8` |
+| Retained evidence                        | SHA-256                                                            |
+| ---------------------------------------- | ------------------------------------------------------------------ |
+| `teleport-primary/report.json`           | `38338288ed38f717d691e770ac66e1c5e3eec5a9055b6eefa13fd9d3e6103ab8` |
 | `teleport-primary/executable-proof.json` | `6e036cb8a1a98bef7885f3f326e1aca9ebd793e14d2aa019874e8867de6f090d` |
-| `teleport-primary/details/report.json` | `f61d2ad369f43c83464e4be4b78d9048eccf8c7c0680cd35d6e109edeccaabf3` |
-| `004d39a0.asm` | `69f42c6be3c722ffcdd95c066931900eca074613ba1cc72bef0607599f64aaa7` |
-| `004edf20.asm` | `138b457ee7e153820773dc05e74f90710a7023e4d267086bcbae99f826d83486` |
-| `00410c50.asm` | `f3cd6a7ad0a35fa57660faaff4e7eaa8d9388e9d03a76c154060cf809681d9b3` |
-| `details/0043e770.asm` | `2c561f29738c86087d34f43ff85a863131210e6613ff65e7d5e429fc2bb861d1` |
+| `teleport-primary/details/report.json`   | `f61d2ad369f43c83464e4be4b78d9048eccf8c7c0680cd35d6e109edeccaabf3` |
+| `004d39a0.asm`                           | `69f42c6be3c722ffcdd95c066931900eca074613ba1cc72bef0607599f64aaa7` |
+| `004edf20.asm`                           | `138b457ee7e153820773dc05e74f90710a7023e4d267086bcbae99f826d83486` |
+| `00410c50.asm`                           | `f3cd6a7ad0a35fa57660faaff4e7eaa8d9388e9d03a76c154060cf809681d9b3` |
+| `details/0043e770.asm`                   | `2c561f29738c86087d34f43ff85a863131210e6613ff65e7d5e429fc2bb861d1` |
 
 The earlier directory
 `local-data/research/travel-2026-10-14/ghidra/` contains

@@ -44,15 +44,15 @@ for diagnostics before teardown.
 
 ## Verified original functions
 
-| Native function | Role |
-| --- | --- |
-| `45DA20` | Dying hook and default death sequence |
-| `4B3F20`, `465020` | Combat exit and canonical unarmed/standing artwork |
-| `44D520`, `44D730` | Shared goal registration and arbitration |
-| `42BC10`, `42D570`, `42D6F0` | Death selection, begin and frame update |
-| `42FED0`, `42FF40`, `42FFE0` | Effects, corpse completion and cleanup |
-| `45ECE0`, `4B96F0` | Combat-focus expiry and current-location distance |
-| `4AA8C0`, `45DE50`, `4EFFC0` | Reached unled leader paths |
+| Native function              | Role                                               |
+| ---------------------------- | -------------------------------------------------- |
+| `45DA20`                     | Dying hook and default death sequence              |
+| `4B3F20`, `465020`           | Combat exit and canonical unarmed/standing artwork |
+| `44D520`, `44D730`           | Shared goal registration and arbitration           |
+| `42BC10`, `42D570`, `42D6F0` | Death selection, begin and frame update            |
+| `42FED0`, `42FF40`, `42FFE0` | Effects, corpse completion and cleanup             |
+| `45ECE0`, `4B96F0`           | Combat-focus expiry and current-location distance  |
+| `4AA8C0`, `45DE50`, `4EFFC0` | Reached unled leader paths                         |
 
 Existing local Ghidra exports provide the primary function evidence. This
 milestone does not claim a new Wine comparison or complete original-game parity.

@@ -30,17 +30,17 @@ they do not independently specify an on-disk codec.
 `OBJ_VERSION` is **119 / 0x77** (`Obj.h:21`). `Obj_Type` has 18 kinds, numbered
 0–17, followed by a count sentinel; `obj_type_none` is -1 (`Obj.h:30–51`).
 
-| Ordinal | Kind | Original field sections |
-| ---: | --- | --- |
-| 0 | Wall | Common + wall |
-| 1 | Portal | Common + portal |
-| 2 | Container | Common + container |
-| 3 | Scenery | Common + scenery |
-| 4 | Projectile | Common + projectile |
-| 5–14 | Weapon, Ammo, Armor, Gold, Food, Scroll, Key, Key ring, Written, Generic | Common + item + specific kind |
-| 15 | PC | Common + critter + PC |
-| 16 | NPC | Common + critter + NPC |
-| 17 | Trap | Common + trap |
+| Ordinal | Kind                                                                     | Original field sections       |
+| ------: | ------------------------------------------------------------------------ | ----------------------------- |
+|       0 | Wall                                                                     | Common + wall                 |
+|       1 | Portal                                                                   | Common + portal               |
+|       2 | Container                                                                | Common + container            |
+|       3 | Scenery                                                                  | Common + scenery              |
+|       4 | Projectile                                                               | Common + projectile           |
+|    5–14 | Weapon, Ammo, Armor, Gold, Food, Scroll, Key, Key ring, Written, Generic | Common + item + specific kind |
+|      15 | PC                                                                       | Common + critter + PC         |
+|      16 | NPC                                                                      | Common + critter + NPC        |
+|      17 | Trap                                                                     | Common + trap                 |
 
 A projectile is not an item. The original mobile-kind predicate also includes
 containers and all items, besides projectiles and critters (`Obj.h:53–56`).
@@ -110,13 +110,13 @@ The following little-endian layout is supported by the supplemental CE
 implementation and the locally decoded records, rather than by `Obj.h` alone.
 CE references: `obj.c:1233–1252,2892–3078`, `obj_id.h:6–32`.
 
-| Offset | Bytes | PRO | Normal MOB / object inside SEC |
-| ---: | ---: | --- | --- |
-| 0 | 4 | Version 119 | Version 119 |
-| 4 | 24 | Blocked prototype-parent identity, kind -1 | Prototype identity, kind 1 |
-| 28 | 24 | This prototype's identity, kind 1 | This object's identity |
-| 52 | 4 | Object kind ordinal | Object kind ordinal |
-| 56 | 2 | Not present | Number of overridden fields |
+|  Offset |    Bytes | PRO                                                       | Normal MOB / object inside SEC                        |
+| ------: | -------: | --------------------------------------------------------- | ----------------------------------------------------- |
+|       0 |        4 | Version 119                                               | Version 119                                           |
+|       4 |       24 | Blocked prototype-parent identity, kind -1                | Prototype identity, kind 1                            |
+|      28 |       24 | This prototype's identity, kind 1                         | This object's identity                                |
+|      52 |        4 | Object kind ordinal                                       | Object kind ordinal                                   |
+|      56 |        2 | Not present                                               | Number of overridden fields                           |
 | 56 / 58 | Variable | Per-section mask words, followed by all applicable fields | Per-section mask words, followed by overridden fields |
 
 SEC has its own surrounding lights, tiles, roofs, script sections and object
@@ -128,14 +128,14 @@ The reconstructed serialized object ID is 24 bytes: a signed 16-bit kind at
 offset 0, padding through offset 7, and a 16-byte payload at offset 8. The
 payload may contain:
 
-| Kind | Meaning in supplemental implementation | Current recovery handling |
-| ---: | --- | --- |
-| -2 | Runtime handle | Rejected as a persisted recovery identity |
-| -1 | Blocked / prototype-parent sentinel | Accepted only where a PRO header requires it |
-| 0 | Null | Preserved; static objects need not have GUIDs |
-| 1 | Prototype number | Preserved in prototype references |
-| 2 | GUID | Decoded with Windows GUID byte ordering |
-| 3 | Position: 64-bit location, temporary ID, map | Decoded by MOB/PRO field reader; not accepted as a standalone MOB's GUID |
+| Kind | Meaning in supplemental implementation       | Current recovery handling                                                |
+| ---: | -------------------------------------------- | ------------------------------------------------------------------------ |
+|   -2 | Runtime handle                               | Rejected as a persisted recovery identity                                |
+|   -1 | Blocked / prototype-parent sentinel          | Accepted only where a PRO header requires it                             |
+|    0 | Null                                         | Preserved; static objects need not have GUIDs                            |
+|    1 | Prototype number                             | Preserved in prototype references                                        |
+|    2 | GUID                                         | Decoded with Windows GUID byte ordering                                  |
+|    3 | Position: 64-bit location, temporary ID, map | Decoded by MOB/PRO field reader; not accepted as a standalone MOB's GUID |
 
 The static SEC identity decoder currently accepts null/GUID object identities
 only. It fails explicitly on other kinds. That is a bounded importer contract,
@@ -212,10 +212,10 @@ archives. It also decoded selected original PRO records in the older private
 `local-data/unpacked_data.zip` has no original `proto/` entries.
 
 | Original PRO in `#UNPACKED/proto/` | Bytes | Kind | Prototype ID |
-| --- | ---: | ---: | ---: |
-| `003044 - Container.pro` | 398 | 2 | 3044 |
-| `015148 - Generic.pro` | 464 | 14 | 15148 |
-| `017094 - NPC.pro` | 952 | 16 | 17094 |
+| ---------------------------------- | ----: | ---: | -----------: |
+| `003044 - Container.pro`           |   398 |    2 |         3044 |
+| `015148 - Generic.pro`             |   464 |   14 |        15148 |
+| `017094 - NPC.pro`                 |   952 |   16 |        17094 |
 
 All three have version 119 and header identity kinds -1 then 1. One additional
 PRO per each of the eight supported recovery kinds was decoded to compare
@@ -241,13 +241,13 @@ The header identifies `obj_f_npc_generator_data` (301 / `0x12D`), but does not
 declare its bit layout. Read-only original executable exports `0x4BA500` and
 `0x4BA620` verify this packed unsigned 32-bit value:
 
-| Bits | Value |
-| --- | --- |
-| 0–6 | Current total generated |
-| 7–13 | Maximum total |
-| 14–18 | Maximum concurrent |
+| Bits  | Value                                            |
+| ----- | ------------------------------------------------ |
+| 0–6   | Current total generated                          |
+| 7–13  | Maximum total                                    |
+| 14–18 | Maximum concurrent                               |
 | 19–26 | Generator ID, indexing a 256-entry runtime table |
-| 27–31 | Generator flags |
+| 27–31 | Generator flags                                  |
 
 Decoded flag masks 1/2 permit day/night generation; 4 suppresses generation while
 the source rectangle intersects the screen; 8 permits all missing concurrent
@@ -282,13 +282,13 @@ original header audit; they do not constitute a witnessed playable generator.
 These are audit results, not changes made in this delivery. Priorities describe
 future importer work; known bounded runtime behavior remains explicit.
 
-| Priority | Finding and evidence | Proposed correction |
-| --- | --- | --- |
-| High for general conversion | Legacy C++ container/critter loaders discard inventory lists; critter followers are also skipped. `Source/Converter/agate/arcanum/entity/specific/entity_container.cpp:81–89`, `entity_critter.cpp:203–227`. Item parent is read at `entity_item.cpp:69–71` but absent from its JSON export at 247–308. The Bates chest and guard have actual membership in the original bytes. | Export typed IDs, sparse slots and reciprocal parent links generically. Keep current recovery overlays as provenance-checked adapters until then; never infer empty ownership from omitted data. |
-| High before reusing legacy array code | `entity_base.cpp:442–468` allocates packed element-count bytes but advances its destination by sparse logical holes. It also resets the mask every **31 elements**, rather than advancing 32-bit words by logical key. A direct safe emulation sends a dense 32-element vector's last value to slot 63; the observed three-script guard vector needs logical slots 9,19,22 despite a packed count of three. | Use packed values plus explicit logical keys, as current TS readers do. If a flat array is requested, allocate from a validated maximum key and zero its holes. The audit does not claim an observed crash in the old converter; some call sites use oversized skip buffers. |
-| High for complete scripting | Legacy `entity_base.cpp:749–751` discards `scripts_idx`. Absence in old JSON therefore cannot prove script-free behavior. | Retain original attachment records and explicit empty overrides in the main conversion pipeline. Current MOB/SEC/prototype script recovery already repairs the supported slice separately. |
-| Medium for original inventory coverage | Legacy `specific/entity_keyring.cpp:50–52,89–98` drops ring contents and emits no ring data. The engine component registry omits Keyring, Food and Scroll. Full MOB/PRO recovery supports eight kinds and refuses Key/Keyring/PC. A separate [PC artwork prefix reader](../CRITTER_ARTWORK.md) reads only the first current-art field and does not enable PC inventory/body decoding. | Add each missing kind with its correct field schema and semantics; ring entries are integer key IDs. Preserve conservative rejection until the relevant behavior is implemented. |
-| Medium before legacy reference reuse | Legacy `entity_base.cpp:475–495` recognizes only a GUID object reference and returns failure for present prototype/position IDs; callers such as `entity_item.cpp:69–71` do not check that result. | Preserve a tagged ID union, validate the complete reference and propagate unsupported/malformed-value errors. Current TS MOB/PRO field decoding already retains null/prototype/GUID/position forms. |
+| Priority                               | Finding and evidence                                                                                                                                                                                                                                                                                                                                                                                        | Proposed correction                                                                                                                                                                                                                                                          |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| High for general conversion            | Legacy C++ container/critter loaders discard inventory lists; critter followers are also skipped. `Source/Converter/agate/arcanum/entity/specific/entity_container.cpp:81–89`, `entity_critter.cpp:203–227`. Item parent is read at `entity_item.cpp:69–71` but absent from its JSON export at 247–308. The Bates chest and guard have actual membership in the original bytes.                             | Export typed IDs, sparse slots and reciprocal parent links generically. Keep current recovery overlays as provenance-checked adapters until then; never infer empty ownership from omitted data.                                                                             |
+| High before reusing legacy array code  | `entity_base.cpp:442–468` allocates packed element-count bytes but advances its destination by sparse logical holes. It also resets the mask every **31 elements**, rather than advancing 32-bit words by logical key. A direct safe emulation sends a dense 32-element vector's last value to slot 63; the observed three-script guard vector needs logical slots 9,19,22 despite a packed count of three. | Use packed values plus explicit logical keys, as current TS readers do. If a flat array is requested, allocate from a validated maximum key and zero its holes. The audit does not claim an observed crash in the old converter; some call sites use oversized skip buffers. |
+| High for complete scripting            | Legacy `entity_base.cpp:749–751` discards `scripts_idx`. Absence in old JSON therefore cannot prove script-free behavior.                                                                                                                                                                                                                                                                                   | Retain original attachment records and explicit empty overrides in the main conversion pipeline. Current MOB/SEC/prototype script recovery already repairs the supported slice separately.                                                                                   |
+| Medium for original inventory coverage | Legacy `specific/entity_keyring.cpp:50–52,89–98` drops ring contents and emits no ring data. The engine component registry omits Keyring, Food and Scroll. Full MOB/PRO recovery supports eight kinds and refuses Key/Keyring/PC. A separate [PC artwork prefix reader](../CRITTER_ARTWORK.md) reads only the first current-art field and does not enable PC inventory/body decoding.                       | Add each missing kind with its correct field schema and semantics; ring entries are integer key IDs. Preserve conservative rejection until the relevant behavior is implemented.                                                                                             |
+| Medium before legacy reference reuse   | Legacy `entity_base.cpp:475–495` recognizes only a GUID object reference and returns failure for present prototype/position IDs; callers such as `entity_item.cpp:69–71` do not check that result.                                                                                                                                                                                                          | Preserve a tagged ID union, validate the complete reference and propagate unsupported/malformed-value errors. Current TS MOB/PRO field decoding already retains null/prototype/GUID/position forms.                                                                          |
 
 All legacy C++ references above are relative to
 `my_projects/OpenArcanumCpp/` in the local workspace. Current TypeScript paths

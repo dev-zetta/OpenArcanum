@@ -1,5 +1,9 @@
 import type { Texture, TextureSource } from 'pixi.js'
-export interface Pixels { data: Uint8ClampedArray; width: number; height: number }
+export interface Pixels {
+  data: Uint8ClampedArray
+  width: number
+  height: number
+}
 // Decoded atlas pixels are shared by CPU hit tests and static light sampling.
 // Reading the source image avoids GPU readbacks and keeps samples in ART pixels.
 const sources = new WeakMap<TextureSource, Pixels>()

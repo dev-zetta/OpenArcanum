@@ -66,13 +66,13 @@ owner with `readAuthorityOriginalSourcePcLockpick`. The World exposes
 and live Reference before and after the read. It does not borrow the selected
 NPC's Native pair or create a common task.
 
-| Input | Defining owner |
-| --- | --- |
-| Invested points | Current canonical CharacterSkills slot14, when that ledger is installed; otherwise the actual Source technical2 cell |
-| Training and other packed bits | Immutable Source CRITTER_TECH_SKILL_IDX slot2; no new technical-training writer is invented |
-| Dexterity and Intelligence | Current Source-bound authoritative primary stats |
-| Effects | Existing reviewed Human/effect64 PC profile, whose effect row is empty |
-| Reference and lifetime | Actual World/Manager/ScriptEngine/Reference tuple and the modifier owner's allocation lease |
+| Input                          | Defining owner                                                                                                       |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Invested points                | Current canonical CharacterSkills slot14, when that ledger is installed; otherwise the actual Source technical2 cell |
+| Training and other packed bits | Immutable Source CRITTER_TECH_SKILL_IDX slot2; no new technical-training writer is invented                          |
+| Dexterity and Intelligence     | Current Source-bound authoritative primary stats                                                                     |
+| Effects                        | Existing reviewed Human/effect64 PC profile, whose effect row is empty                                               |
+| Reference and lifetime         | Actual World/Manager/ScriptEngine/Reference tuple and the modifier owner's allocation lease                          |
 
 Native6680 masks rank with3F.6580 multiplies it by4;65E0 applies the effect
 fold, clamps to0..20, then applies the governing-stat cap. Table5B6F34 selects
@@ -143,7 +143,6 @@ paths and active-task restoration are accepted.
 
 Container frame1 closing and Window/off-map artwork still need their defining
 writers. Do not silently skip their motion offsets, render flags or redraw.
-
 
 State405 verifies the real foreign-parent rejection and completed PC task,
 23-view rollback and fresh saved-pose restoration. It also verifies an actual

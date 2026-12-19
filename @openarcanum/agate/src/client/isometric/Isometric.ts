@@ -71,9 +71,6 @@ export default class Isometric {
   }
 }
 
-
 //  Directional consts
 
 //  Type consts
-
-

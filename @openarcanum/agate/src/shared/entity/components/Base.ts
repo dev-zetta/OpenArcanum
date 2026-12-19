@@ -1,4 +1,3 @@
-
 export type Resistance = { damage: number; fire: number; electrical: number; poison: number; magic: number }
 export type Health = { points: number; adjustment: number; damage: number }
 import Component from './Component'
@@ -22,8 +21,7 @@ export default class Base extends Component {
   declare resistance: Resistance
   declare health: Health
 
-
-                     // tile xy
+  // tile xy
 
   /**
    *
@@ -34,8 +32,7 @@ export default class Base extends Component {
     this.offset = new Vec2()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
   }
-
 }

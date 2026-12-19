@@ -24,7 +24,7 @@ export default class Cube {
   declare widthX: number
   declare widthY: number
   declare height: number
-  declare _corners: (InstanceType<typeof Point3>)[]
+  declare _corners: InstanceType<typeof Point3>[]
 
   constructor(x = 0, y = 0, z = 0, widthX = 0, widthY = 0, height = 0) {
     /**
@@ -69,11 +69,7 @@ export default class Cube {
       new Point3(this.x + this.widthX, this.y, this.z),
       new Point3(this.x + this.widthX, this.y, this.z + this.height),
       new Point3(this.x + this.widthX, this.y + this.widthY, this.z),
-      new Point3(
-        this.x + this.widthX,
-        this.y + this.widthY,
-        this.z + this.height
-      )
+      new Point3(this.x + this.widthX, this.y + this.widthY, this.z + this.height),
     ]
   }
 
@@ -106,14 +102,7 @@ export default class Cube {
    * @return {Cube} This Cube object.
    */
   copyFrom(source: CubeLike) {
-    this.setTo(
-      source.x,
-      source.y,
-      source.z,
-      source.widthX,
-      source.widthY,
-      source.height
-    )
+    this.setTo(source.x, source.y, source.z, source.widthX, source.widthY, source.height)
   }
 
   /**
@@ -200,11 +189,7 @@ export default class Cube {
     this._corners[4].setTo(this.x + this.widthX, this.y, this.z)
     this._corners[5].setTo(this.x + this.widthX, this.y, this.z + this.height)
     this._corners[6].setTo(this.x + this.widthX, this.y + this.widthY, this.z)
-    this._corners[7].setTo(
-      this.x + this.widthX,
-      this.y + this.widthY,
-      this.z + this.height
-    )
+    this._corners[7].setTo(this.x + this.widthX, this.y + this.widthY, this.z + this.height)
 
     return this._corners
   }
@@ -496,14 +481,7 @@ export default class Cube {
       return false
     }
 
-    return (
-      x >= a.x &&
-      x <= a.frontX &&
-      y >= a.y &&
-      y <= a.frontY &&
-      z >= a.z &&
-      z <= a.top
-    )
+    return x >= a.x && x <= a.frontX && y >= a.y && y <= a.frontY && z >= a.z && z <= a.top
   }
 
   /**
@@ -547,14 +525,7 @@ export default class Cube {
       return false
     }
 
-    return (
-      a.x >= b.x &&
-      a.y >= b.y &&
-      a.z >= b.z &&
-      a.frontX <= b.frontX &&
-      a.frontY <= b.frontY &&
-      a.top <= b.top
-    )
+    return a.x >= b.x && a.y >= b.y && a.z >= b.z && a.frontX <= b.frontX && a.frontY <= b.frontY && a.top <= b.top
   }
 
   /**
@@ -566,23 +537,9 @@ export default class Cube {
    * @return {boolean} A value of true if the specified object intersects with this Cube object; otherwise false.
    */
   static intersects(a: Cube, b: Cube) {
-    if (
-      a.widthX <= 0 ||
-      a.widthY <= 0 ||
-      a.height <= 0 ||
-      b.widthX <= 0 ||
-      b.widthY <= 0 ||
-      b.height <= 0
-    ) {
+    if (a.widthX <= 0 || a.widthY <= 0 || a.height <= 0 || b.widthX <= 0 || b.widthY <= 0 || b.height <= 0) {
       return false
     }
-    return !(
-      a.frontX < b.x ||
-      a.frontY < b.y ||
-      a.x > b.frontX ||
-      a.y > b.frontY ||
-      a.z > b.top ||
-      a.top < b.z
-    )
+    return !(a.frontX < b.x || a.frontY < b.y || a.x > b.frontX || a.y > b.frontY || a.z > b.top || a.top < b.z)
   }
 }

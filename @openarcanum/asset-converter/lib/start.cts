@@ -1,5 +1,5 @@
-'use strict';
+'use strict'
 
-import executor = require('./src/GlobalConveterExecutor.cjs');
+import executor = require('./src/GlobalConveterExecutor.cjs')
 
-executor.start();
+executor.start()

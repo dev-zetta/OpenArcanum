@@ -28,7 +28,11 @@ import {
   getAutoLevelScheme,
   type TrainingTierName,
 } from '../../shared/character/SkillTrainingAndSchemes'
-import { type CharacterBasicTrainingTier, type CharacterSkillId, CHARACTER_SKILL_IDS } from '../../shared/character/CharacterSkills'
+import {
+  type CharacterBasicTrainingTier,
+  type CharacterSkillId,
+  CHARACTER_SKILL_IDS,
+} from '../../shared/character/CharacterSkills'
 import { type AttributeId, ATTRIBUTE_IDS, type Attributes } from '../../shared/character/NeutralStats'
 import {
   CREATION_RACE_KEYS,
@@ -68,11 +72,7 @@ import {
   type ActorTechState,
   type TechDisciplineId,
 } from '../../shared/magic/TechDisciplinesAndCrafting'
-import {
-  payMerchantService,
-  resolveGamblingWager,
-  type MerchantState,
-} from '../trade/MerchantServicesAndGambling'
+import { payMerchantService, resolveGamblingWager, type MerchantState } from '../trade/MerchantServicesAndGambling'
 import TrapRegistry, {
   attemptLockpick,
   attemptPickpocketOrPlant,
@@ -89,8 +89,15 @@ import {
   type RestActionKind,
 } from '../world/WorldTimeAndOverlandTravel'
 import CoopDialogueAndQuestCoordinator from '../dialogue/CoopDialogueAndQuestCoordinator'
-import GeneralNpcAiAndTravelCoordinator, { ARCANUM_FAST_TRAVEL_ROUTES, type GeneralNpcRecord } from '../ai/GeneralNpcAiAndTravelCoordinator'
-import { ActorSessionStateStore, type ActorSessionRecord, type ActorSessionStoreCheckpoint } from './ActorSessionStateStore'
+import GeneralNpcAiAndTravelCoordinator, {
+  ARCANUM_FAST_TRAVEL_ROUTES,
+  type GeneralNpcRecord,
+} from '../ai/GeneralNpcAiAndTravelCoordinator'
+import {
+  ActorSessionStateStore,
+  type ActorSessionRecord,
+  type ActorSessionStoreCheckpoint,
+} from './ActorSessionStateStore'
 
 export const BETA_COMMAND_TYPES = Object.freeze([
   'beta-state',
@@ -146,7 +153,7 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'stream-sector',
 ] as const)
 
-export type BetaCommandType = typeof BETA_COMMAND_TYPES[number]
+export type BetaCommandType = (typeof BETA_COMMAND_TYPES)[number]
 
 const BETA_COMMAND_SET = new Set<string>(BETA_COMMAND_TYPES)
 
@@ -159,7 +166,10 @@ export interface BetaCommandContext {
   readonly mapId: string
   readonly location: readonly [number, number]
   readonly activePlayerIds: readonly string[]
-  readonly activePlayerPositions: ReadonlyMap<string, { readonly mapId: string; readonly location: readonly [number, number] }>
+  readonly activePlayerPositions: ReadonlyMap<
+    string,
+    { readonly mapId: string; readonly location: readonly [number, number] }
+  >
   readonly isMultiplayer: boolean
   readonly nowMs: number
 }
@@ -226,8 +236,19 @@ export interface BetaGameplayCheckpoint {
   readonly calendar: { readonly day: number; readonly hour: number; readonly minute: number }
   readonly currentOverlandId: string
   readonly actorStates: ActorSessionStoreCheckpoint
-  readonly locks: readonly { readonly targetId: string; readonly difficulty: number; readonly keyId: number | null; readonly locked: boolean; readonly jammed: boolean }[]
-  readonly sharedQuests: readonly { readonly id: string; readonly title: string; readonly status: 'active' | 'completed' | 'failed'; readonly rewardClaimed: boolean }[]
+  readonly locks: readonly {
+    readonly targetId: string
+    readonly difficulty: number
+    readonly keyId: number | null
+    readonly locked: boolean
+    readonly jammed: boolean
+  }[]
+  readonly sharedQuests: readonly {
+    readonly id: string
+    readonly title: string
+    readonly status: 'active' | 'completed' | 'failed'
+    readonly rewardClaimed: boolean
+  }[]
   readonly epilogue: BetaEpilogueSnapshot | null
   readonly npcs?: readonly GeneralNpcRecord[]
   readonly activeEncounter?: BetaOverlandEncounterSnapshot | null
@@ -253,9 +274,12 @@ function clampInt(value: number, min: number, max: number): number {
 }
 
 /** Body art identity of an actor's selected hero, or undefined before selection. */
-export function heroAppearanceForRecord(record: ActorSessionRecord): { readonly body: string; readonly gender: 'Male' | 'Female'; readonly artIdentityVersion: 1 } | undefined {
+export function heroAppearanceForRecord(
+  record: ActorSessionRecord,
+): { readonly body: string; readonly gender: 'Male' | 'Female'; readonly artIdentityVersion: 1 } | undefined {
   if (!record.heroSelected) return undefined
-  const race = creationRaceIndex(record.race), gender = heroGenderBit(record.gender)
+  const race = creationRaceIndex(record.race),
+    gender = heroGenderBit(record.gender)
   if (race === null || gender === null || !creationGenderAllowed(race, gender)) return undefined
   const appearance = originalCreationAppearance(race, gender)
   return { body: appearance.body, gender: appearance.artGender, artIdentityVersion: 1 }
@@ -291,7 +315,7 @@ function toCalledShotZone(zone: CalledShotZoneKind): CalledShotZone {
 }
 
 function deterministicRoll(seed: number): number {
-  return ((Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0) % 100)
+  return (Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0) % 100
 }
 
 function raceNameToIndex(race: string): number {
@@ -313,20 +337,26 @@ export default class BetaGameplayRuntime {
   readonly #npcActivities = new Map<string, string>()
   readonly #techStates = new Map<string, ActorTechState>()
   #activeEncounter: BetaOverlandEncounterSnapshot | null = null
-  readonly #dialogueSessions = new Map<string, {
-    npcId: string
-    speakerActorId: string
-    observerActorIds: string[]
-    lowIntelligence: boolean
-    pendingVote: { branchId: string; prompt: string; options: string[]; votes: Record<string, string> } | null
-  }>()
+  readonly #dialogueSessions = new Map<
+    string,
+    {
+      npcId: string
+      speakerActorId: string
+      observerActorIds: string[]
+      lowIntelligence: boolean
+      pendingVote: { branchId: string; prompt: string; options: string[]; votes: Record<string, string> } | null
+    }
+  >()
   #combatScheduler: TurnBasedCombatScheduler
   #worldClock: WorldClockAndRestService
   #currentOverlandId = 'loc:shrouded-hills'
   #pendingRestProposalId: string | null = null
   #pendingRestReadyActors = new Set<string>()
   #epilogue: BetaEpilogueSnapshot | null = null
-  #sharedQuests = new Map<string, { id: string; title: string; status: 'active' | 'completed' | 'failed'; rewardClaimed: boolean }>()
+  #sharedQuests = new Map<
+    string,
+    { id: string; title: string; status: 'active' | 'completed' | 'failed'; rewardClaimed: boolean }
+  >()
   #tickAccumMs = 0
   #rollCounter = 1
   #touched = false
@@ -431,15 +461,19 @@ export default class BetaGameplayRuntime {
     const record = this.actorStates.ensureActor(actorId)
     if (!this.#touched) {
       if (typeof state.level === 'number' && state.level >= 1) record.level = state.level
-      if (typeof state.experiencePoints === 'number' && state.experiencePoints >= 0) record.experiencePoints = state.experiencePoints
-      if (typeof state.unspentPoints === 'number' && state.unspentPoints >= 0) record.unspentPoints = state.unspentPoints
+      if (typeof state.experiencePoints === 'number' && state.experiencePoints >= 0)
+        record.experiencePoints = state.experiencePoints
+      if (typeof state.unspentPoints === 'number' && state.unspentPoints >= 0)
+        record.unspentPoints = state.unspentPoints
       if (state.attributes) {
         const caps = record.heroSelected ? this.#heroAttributeCaps(record) : null
         for (const [k, v] of Object.entries(state.attributes)) {
           if (typeof v !== 'number' || !Number.isFinite(v)) continue
           // A selected hero keeps its racial/gender/background offsets over
           // the World ledger, so later World purchases still carry over.
-          record.attributes[k] = caps ? clampInt(v + (record.heroAttributeModifiers[k] ?? 0), 1, caps[k as AttributeId] ?? 20) : v
+          record.attributes[k] = caps
+            ? clampInt(v + (record.heroAttributeModifiers[k] ?? 0), 1, caps[k as AttributeId] ?? 20)
+            : v
         }
       }
       if (typeof state.gold === 'number' && state.gold >= 0) record.gold = state.gold
@@ -448,18 +482,35 @@ export default class BetaGameplayRuntime {
     if (derived) {
       // World resources still run on the neutral ledger. Present the hero's
       // own derived maxima and carry over the World's damage and fatigue loss.
-      if (typeof state.maxHitPoints === 'number' && state.maxHitPoints > 0 && typeof state.hitPoints === 'number' && Number.isFinite(state.hitPoints)) {
+      if (
+        typeof state.maxHitPoints === 'number' &&
+        state.maxHitPoints > 0 &&
+        typeof state.hitPoints === 'number' &&
+        Number.isFinite(state.hitPoints)
+      ) {
         record.maxHitPoints = derived.maxHealth
-        record.hitPoints = state.hitPoints <= 0 ? Math.trunc(state.hitPoints) : clampInt(derived.maxHealth - Math.max(0, state.maxHitPoints - state.hitPoints), 1, derived.maxHealth)
+        record.hitPoints =
+          state.hitPoints <= 0
+            ? Math.trunc(state.hitPoints)
+            : clampInt(derived.maxHealth - Math.max(0, state.maxHitPoints - state.hitPoints), 1, derived.maxHealth)
       }
-      if (typeof state.maxFatigue === 'number' && state.maxFatigue > 0 && typeof state.fatiguePoints === 'number' && Number.isFinite(state.fatiguePoints)) {
+      if (
+        typeof state.maxFatigue === 'number' &&
+        state.maxFatigue > 0 &&
+        typeof state.fatiguePoints === 'number' &&
+        Number.isFinite(state.fatiguePoints)
+      ) {
         record.maxFatigue = derived.maxFatigue
-        record.fatiguePoints = state.fatiguePoints <= 0 ? Math.trunc(state.fatiguePoints) : clampInt(derived.maxFatigue - Math.max(0, state.maxFatigue - state.fatiguePoints), 1, derived.maxFatigue)
+        record.fatiguePoints =
+          state.fatiguePoints <= 0
+            ? Math.trunc(state.fatiguePoints)
+            : clampInt(derived.maxFatigue - Math.max(0, state.maxFatigue - state.fatiguePoints), 1, derived.maxFatigue)
       }
     } else {
       if (typeof state.hitPoints === 'number' && Number.isFinite(state.hitPoints)) record.hitPoints = state.hitPoints
       if (typeof state.maxHitPoints === 'number' && state.maxHitPoints > 0) record.maxHitPoints = state.maxHitPoints
-      if (typeof state.fatiguePoints === 'number' && Number.isFinite(state.fatiguePoints)) record.fatiguePoints = state.fatiguePoints
+      if (typeof state.fatiguePoints === 'number' && Number.isFinite(state.fatiguePoints))
+        record.fatiguePoints = state.fatiguePoints
       if (typeof state.maxFatigue === 'number' && state.maxFatigue > 0) record.maxFatigue = state.maxFatigue
     }
     if (typeof state.alive === 'boolean') record.alive = state.alive
@@ -467,15 +518,22 @@ export default class BetaGameplayRuntime {
   }
 
   #heroAttributeCaps(record: ActorSessionRecord): Attributes | null {
-    const race = creationRaceIndex(record.race), gender = heroGenderBit(record.gender)
+    const race = creationRaceIndex(record.race),
+      gender = heroGenderBit(record.gender)
     if (race === null || gender === null || !creationGenderAllowed(race, gender)) return null
     const maximums = creationMaximums(race, gender)
     return Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, Math.max(20, maximums[id])])) as Attributes
   }
 
   #heroDerivedStats(record: ActorSessionRecord): ReturnType<typeof deriveCreatedStats> | null {
-    const values = Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, clampInt(record.attributes[id] ?? 8, 1, 26)])) as Attributes
-    try { return deriveCreatedStats(values, clampInt(record.level, 1, 50)) } catch { return null }
+    const values = Object.fromEntries(
+      ATTRIBUTE_IDS.map(id => [id, clampInt(record.attributes[id] ?? 8, 1, 26)]),
+    ) as Attributes
+    try {
+      return deriveCreatedStats(values, clampInt(record.level, 1, 50))
+    } catch {
+      return null
+    }
   }
 
   /** Original background attribute/aptitude effects (shared by apply-background
@@ -505,9 +563,29 @@ export default class BetaGameplayRuntime {
   }
 
   #seedDefaultWorldFixtures(): void {
-    this.#locks.set('workshop-chest', { targetId: 'workshop-chest', difficulty: 20, keyId: 7001, locked: true, jammed: false })
-    this.#traps.registerTrap({ trapId: 'trap-mech-1', mapId: 'Inventory workshop', location: [10, 10], kind: 'mechanical', difficulty: 15, damage: 12 })
-    this.#traps.registerTrap({ trapId: 'trap-magic-1', mapId: 'Inventory workshop', location: [12, 10], kind: 'magickal', difficulty: 25, damage: 18 })
+    this.#locks.set('workshop-chest', {
+      targetId: 'workshop-chest',
+      difficulty: 20,
+      keyId: 7001,
+      locked: true,
+      jammed: false,
+    })
+    this.#traps.registerTrap({
+      trapId: 'trap-mech-1',
+      mapId: 'Inventory workshop',
+      location: [10, 10],
+      kind: 'mechanical',
+      difficulty: 15,
+      damage: 12,
+    })
+    this.#traps.registerTrap({
+      trapId: 'trap-magic-1',
+      mapId: 'Inventory workshop',
+      location: [12, 10],
+      kind: 'magickal',
+      difficulty: 25,
+      damage: 18,
+    })
     this.#merchants.set('default-merchant', {
       merchantId: 'default-merchant',
       name: 'Workshop Quartermaster',
@@ -517,8 +595,28 @@ export default class BetaGameplayRuntime {
       gold: 1500,
       acceptedCategories: ['weapon', 'armor', 'clothing', 'supply', 'magick', 'tech', 'junk'],
       stock: new Map([
-        ['merchant-ring', { itemId: 'merchant-ring', name: 'Ring of Concealment', category: 'magick', basePriceGold: 250, quantity: 1, unique: true }],
-        ['merchant-salve', { itemId: 'merchant-salve', name: 'Healing Salve', category: 'supply', basePriceGold: 25, quantity: 5, unique: false }],
+        [
+          'merchant-ring',
+          {
+            itemId: 'merchant-ring',
+            name: 'Ring of Concealment',
+            category: 'magick',
+            basePriceGold: 250,
+            quantity: 1,
+            unique: true,
+          },
+        ],
+        [
+          'merchant-salve',
+          {
+            itemId: 'merchant-salve',
+            name: 'Healing Salve',
+            category: 'supply',
+            basePriceGold: 25,
+            quantity: 5,
+            unique: false,
+          },
+        ],
       ]),
     })
     this.#npcAi.registerNpc({
@@ -563,7 +661,12 @@ export default class BetaGameplayRuntime {
   }
 
   #nextRoll(explicitRoll?: unknown): number {
-    if (typeof explicitRoll === 'number' && Number.isSafeInteger(explicitRoll) && explicitRoll >= 0 && explicitRoll <= 99) {
+    if (
+      typeof explicitRoll === 'number' &&
+      Number.isSafeInteger(explicitRoll) &&
+      explicitRoll >= 0 &&
+      explicitRoll <= 99
+    ) {
       return explicitRoll
     }
     return deterministicRoll(this.#rollCounter++)
@@ -612,7 +715,11 @@ export default class BetaGameplayRuntime {
   onActorJoined(actorId: string, name?: string): void {
     const actor = this.actorStates.ensureActor(actorId, name)
     for (const loc of actor.discoveredLocations) {
-      try { this.#overland.discoverLocation(actorId, loc) } catch { /* ignore unknown default */ }
+      try {
+        this.#overland.discoverLocation(actorId, loc)
+      } catch {
+        /* ignore unknown default */
+      }
     }
   }
 
@@ -628,7 +735,11 @@ export default class BetaGameplayRuntime {
   tick(
     deltaMs: number,
     nowMs: number,
-    playerPoses?: readonly { readonly actorId: string; readonly mapId: string; readonly location: readonly [number, number] }[],
+    playerPoses?: readonly {
+      readonly actorId: string
+      readonly mapId: string
+      readonly location: readonly [number, number]
+    }[],
   ): { readonly changed: boolean } {
     let changed = false
     this.#tickAccumMs += Math.max(0, deltaMs)
@@ -699,7 +810,7 @@ export default class BetaGameplayRuntime {
 
     const combatSnap = this.#combatScheduler.snapshot()
     const activeTurnCombatant = combatSnap.activeActorId
-      ? combatSnap.order.find(c => c.actorId === combatSnap.activeActorId) ?? null
+      ? (combatSnap.order.find(c => c.actorId === combatSnap.activeActorId) ?? null)
       : null
     const cal = this.#worldClock.now()
 
@@ -723,30 +834,36 @@ export default class BetaGameplayRuntime {
     }
 
     const fastTravel: BetaFastTravelSnapshot = Object.freeze({
-      routes: Object.freeze(ARCANUM_FAST_TRAVEL_ROUTES.map(r => Object.freeze({
-        id: r.routeId,
-        kind: r.kind,
-        fromLocationId: r.fromLocationId,
-        toLocationId: r.toLocationId,
-        label: `${r.kind === 'train' ? 'Steam Train' : 'Steamship'}: ${r.fromLocationId.replace(/^loc:/, '')} → ${r.toLocationId.replace(/^loc:/, '')}`,
-        fareGold: r.fareGold,
-        travelHours: r.travelHours,
-      }))),
+      routes: Object.freeze(
+        ARCANUM_FAST_TRAVEL_ROUTES.map(r =>
+          Object.freeze({
+            id: r.routeId,
+            kind: r.kind,
+            fromLocationId: r.fromLocationId,
+            toLocationId: r.toLocationId,
+            label: `${r.kind === 'train' ? 'Steam Train' : 'Steamship'}: ${r.fromLocationId.replace(/^loc:/, '')} → ${r.toLocationId.replace(/^loc:/, '')}`,
+            fareGold: r.fareGold,
+            travelHours: r.travelHours,
+          }),
+        ),
+      ),
       activeEncounter: this.#activeEncounter,
     })
     const worldNpcs: readonly BetaNpcPresenceSnapshot[] = Object.freeze(
-      this.#npcAi.listMapNpcs(mapId).map(n => Object.freeze({
-        id: n.npcId,
-        name: n.name,
-        mapId: n.mapId,
-        location: Object.freeze([n.location[0], n.location[1]] as const),
-        hp: n.hp,
-        maxHp: n.maxHp,
-        alive: n.alive,
-        hostile: n.hostile,
-        activity: this.#npcActivities.get(n.npcId) ?? (n.alive ? 'idle' : 'dead'),
-        lootableCorpseId: !n.alive && n.loot.length > 0 ? n.npcId : null,
-      })),
+      this.#npcAi.listMapNpcs(mapId).map(n =>
+        Object.freeze({
+          id: n.npcId,
+          name: n.name,
+          mapId: n.mapId,
+          location: Object.freeze([n.location[0], n.location[1]] as const),
+          hp: n.hp,
+          maxHp: n.maxHp,
+          alive: n.alive,
+          hostile: n.hostile,
+          activity: this.#npcActivities.get(n.npcId) ?? (n.alive ? 'idle' : 'dead'),
+          lootableCorpseId: !n.alive && n.loot.length > 0 ? n.npcId : null,
+        }),
+      ),
     )
 
     return Object.freeze({
@@ -775,22 +892,30 @@ export default class BetaGameplayRuntime {
       overland: Object.freeze({
         currentLocationId: this.#currentOverlandId,
         discoveredLocationIds: Object.freeze([...discoveredSet]),
-        availableLocations: Object.freeze(ARCANUM_OVERLAND_LOCATIONS.map(loc => Object.freeze({
-          id: loc.id,
-          name: loc.name,
-          x: loc.x,
-          y: loc.y,
-          terrain: loc.terrain,
-          discovered: discoveredSet.has(loc.id),
-        }))),
+        availableLocations: Object.freeze(
+          ARCANUM_OVERLAND_LOCATIONS.map(loc =>
+            Object.freeze({
+              id: loc.id,
+              name: loc.name,
+              x: loc.x,
+              y: loc.y,
+              terrain: loc.terrain,
+              discovered: discoveredSet.has(loc.id),
+            }),
+          ),
+        ),
       }),
-      visibleTraps: Object.freeze(visibleTraps.map(t => Object.freeze({
-        id: t.trapId,
-        mapId,
-        location: t.location,
-        kind: t.kind,
-        disarmed: !t.armed,
-      }))),
+      visibleTraps: Object.freeze(
+        visibleTraps.map(t =>
+          Object.freeze({
+            id: t.trapId,
+            mapId,
+            location: t.location,
+            kind: t.kind,
+            disarmed: !t.armed,
+          }),
+        ),
+      ),
       activeDialogue,
       sharedQuests: Object.freeze([...this.#sharedQuests.values()].map(q => Object.freeze({ ...q }))),
       epilogue: this.#epilogue,
@@ -827,28 +952,60 @@ export default class BetaGameplayRuntime {
 
         case 'select-hero': {
           if (actor.heroSelected) {
-            return { ok: false, code: 'HERO_ALREADY_SELECTED', message: 'A hero has already been chosen for this character' }
+            return {
+              ok: false,
+              code: 'HERO_ALREADY_SELECTED',
+              message: 'A hero has already been chosen for this character',
+            }
           }
-          if (this.#touched || actor.level !== 1 || actor.experiencePoints !== 0 || actor.unspentPoints !== FRESH_UNSPENT_POINTS ||
-              actor.backgroundId !== null || actor.startingShopCompleted) {
-            return { ok: false, code: 'HERO_NOT_FRESH', message: 'A hero can only be chosen before the adventure progresses' }
+          if (
+            this.#touched ||
+            actor.level !== 1 ||
+            actor.experiencePoints !== 0 ||
+            actor.unspentPoints !== FRESH_UNSPENT_POINTS ||
+            actor.backgroundId !== null ||
+            actor.startingShopCompleted
+          ) {
+            return {
+              ok: false,
+              code: 'HERO_NOT_FRESH',
+              message: 'A hero can only be chosen before the adventure progresses',
+            }
           }
           const name = typeof raw.name === 'string' ? raw.name.trim() : ''
           const race = creationRaceIndex(raw.race)
           const gender = heroGenderBit(raw.gender)
           const portraitId = typeof raw.portraitId === 'string' ? raw.portraitId : ''
           const backgroundId = raw.backgroundId === undefined || raw.backgroundId === null ? 'none' : raw.backgroundId
-          if (!HERO_NAME_PATTERN.test(name) || race === null || gender === null || !HERO_PORTRAIT_PATTERN.test(portraitId) ||
-              typeof backgroundId !== 'string' ||
-              (raw.age !== undefined && (typeof raw.age !== 'number' || !Number.isSafeInteger(raw.age) || raw.age < 1 || raw.age > 1000))) {
-            return { ok: false, code: 'INVALID_HERO', message: 'Choose a name, an original race, gender, portrait and age' }
+          if (
+            !HERO_NAME_PATTERN.test(name) ||
+            race === null ||
+            gender === null ||
+            !HERO_PORTRAIT_PATTERN.test(portraitId) ||
+            typeof backgroundId !== 'string' ||
+            (raw.age !== undefined &&
+              (typeof raw.age !== 'number' || !Number.isSafeInteger(raw.age) || raw.age < 1 || raw.age > 1000))
+          ) {
+            return {
+              ok: false,
+              code: 'INVALID_HERO',
+              message: 'Choose a name, an original race, gender, portrait and age',
+            }
           }
           if (!creationGenderAllowed(race, gender)) {
-            return { ok: false, code: 'INVALID_HERO', message: 'That race has no female characters in the original game' }
+            return {
+              ok: false,
+              code: 'INVALID_HERO',
+              message: 'That race has no female characters in the original game',
+            }
           }
           const bg = backgroundId === 'none' ? null : getBackgroundById(backgroundId)
           if (bg && !isBackgroundEligible(bg, race, gender)) {
-            return { ok: false, code: 'INELIGIBLE_BACKGROUND', message: `Background ${bg.name} is not eligible for this hero` }
+            return {
+              ok: false,
+              code: 'INELIGIBLE_BACKGROUND',
+              message: `Background ${bg.name} is not eligible for this hero`,
+            }
           }
           // The client's displayed numbers are never trusted: effective
           // attributes come from the original racial and gender rules.
@@ -860,7 +1017,8 @@ export default class BetaGameplayRuntime {
           actor.gender = gender === 1 ? 'male' : 'female'
           actor.portraitId = portraitId
           actor.age = typeof raw.age === 'number' ? raw.age : creationRaceAge(race)
-          actor.presetId = typeof raw.presetId === 'string' && HERO_PORTRAIT_PATTERN.test(raw.presetId) ? raw.presetId : null
+          actor.presetId =
+            typeof raw.presetId === 'string' && HERO_PORTRAIT_PATTERN.test(raw.presetId) ? raw.presetId : null
           const applyFullCreation = raw.applyBackgroundGold === true
           if (applyFullCreation) {
             actor.aptitude = race === 1 ? -16 : race === 2 ? 15 : race === 3 ? 5 : 0
@@ -870,7 +1028,9 @@ export default class BetaGameplayRuntime {
             actor.backgroundId = 'none'
             if (applyFullCreation) actor.gold = 400
           }
-          actor.heroAttributeModifiers = Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, (actor.attributes[id] ?? 8) - (worldAttributes[id] ?? 8)]))
+          actor.heroAttributeModifiers = Object.fromEntries(
+            ATTRIBUTE_IDS.map(id => [id, (actor.attributes[id] ?? 8) - (worldAttributes[id] ?? 8)]),
+          )
           actor.heroSelected = true
           const derived = this.#heroDerivedStats(actor)
           if (derived) {
@@ -882,7 +1042,11 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'select-hero', actor: this.actorStates.snapshotFor(ctx.actorId), snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'select-hero',
+              actor: this.actorStates.snapshotFor(ctx.actorId),
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
           }
         }
 
@@ -895,7 +1059,11 @@ export default class BetaGameplayRuntime {
           const raceIndex = raceNameToIndex(race)
           const genderBit: 0 | 1 = gender.toLowerCase() === 'female' ? 0 : 1
           if (!isBackgroundEligible(bg, raceIndex, genderBit)) {
-            return { ok: false, code: 'INELIGIBLE_BACKGROUND', message: `Background ${bg.name} is not eligible for ${race}/${gender}` }
+            return {
+              ok: false,
+              code: 'INELIGIBLE_BACKGROUND',
+              message: `Background ${bg.name} is not eligible for ${race}/${gender}`,
+            }
           }
           actor.race = race
           actor.gender = gender
@@ -905,16 +1073,29 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'apply-background', backgroundId: bg.id, gold: actor.gold, aptitude: actor.aptitude, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'apply-background',
+              backgroundId: bg.id,
+              gold: actor.gold,
+              aptitude: actor.aptitude,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:click' }],
           }
         }
 
         case 'starting-shop': {
           if (actor.startingShopCompleted) {
-            return { ok: false, code: 'SHOP_ALREADY_COMPLETED', message: 'Starting shop purchases have already been finalized' }
+            return {
+              ok: false,
+              code: 'SHOP_ALREADY_COMPLETED',
+              message: 'Starting shop purchases have already been finalized',
+            }
           }
-          const itemIds = Array.isArray(raw.itemIds) && raw.itemIds.every(v => typeof v === 'string') ? (raw.itemIds as string[]) : null
+          const itemIds =
+            Array.isArray(raw.itemIds) && raw.itemIds.every(v => typeof v === 'string')
+              ? (raw.itemIds as string[])
+              : null
           if (!itemIds) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected itemIds string array' }
           const carryCap = Math.max(100, (actor.attributes.strength ?? 8) * 50)
           const counts = new Map<string, number>()
@@ -952,8 +1133,15 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'starting-shop', remainingGold: actor.gold, purchasedCount: purchase.items.length, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
+            result: {
+              kind: 'starting-shop',
+              remainingGold: actor.gold,
+              purchasedCount: purchase.items.length,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              { version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location },
+            ],
           }
         }
 
@@ -992,7 +1180,14 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'train-skill', skillId, tier: targetTierName, remainingGold: actor.gold, perk: trained.perk, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'train-skill',
+              skillId,
+              tier: targetTierName,
+              remainingGold: actor.gold,
+              perk: trained.perk,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:levelup' }],
           }
         }
@@ -1024,7 +1219,13 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'allocate-skill', skillId, ranks: actor.skills[skillId]!.ranks, remainingPoints: actor.unspentPoints, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'allocate-skill',
+              skillId,
+              ranks: actor.skills[skillId]!.ranks,
+              remainingPoints: actor.unspentPoints,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:button' }],
           }
         }
@@ -1034,7 +1235,8 @@ export default class BetaGameplayRuntime {
           const delta = typeof raw.delta === 'number' && raw.delta < 0 ? -1 : 1
           if (statId === 'hitPoints' || statId === 'fatigue') {
             if (delta > 0) {
-              if (actor.unspentPoints <= 0) return { ok: false, code: 'NO_POINTS', message: 'No unspent Character Points available' }
+              if (actor.unspentPoints <= 0)
+                return { ok: false, code: 'NO_POINTS', message: 'No unspent Character Points available' }
               actor.unspentPoints -= 1
               if (statId === 'hitPoints') {
                 actor.maxHitPoints += 4
@@ -1048,7 +1250,8 @@ export default class BetaGameplayRuntime {
             const attrKey = statId as AttributeId
             const cur = actor.attributes[attrKey] ?? 8
             if (delta > 0) {
-              if (actor.unspentPoints <= 0) return { ok: false, code: 'NO_POINTS', message: 'No unspent Character Points available' }
+              if (actor.unspentPoints <= 0)
+                return { ok: false, code: 'NO_POINTS', message: 'No unspent Character Points available' }
               if (cur >= 20) return { ok: false, code: 'MAX_STAT', message: 'Attribute already at maximum' }
               actor.unspentPoints -= 1
               actor.attributes[attrKey] = cur + 1
@@ -1073,7 +1276,12 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'allocate-attribute', statId, remainingPoints: actor.unspentPoints, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'allocate-attribute',
+              statId,
+              remainingPoints: actor.unspentPoints,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:button' }],
           }
         }
@@ -1110,7 +1318,13 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'auto-level', schemeId: scheme.id, spent: plan.applied.length, remainingPoints: plan.unspentRemaining, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'auto-level',
+              schemeId: scheme.id,
+              spent: plan.applied.length,
+              remainingPoints: plan.unspentRemaining,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:levelup' }],
           }
         }
@@ -1124,8 +1338,16 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: awarded,
-            result: { kind: 'award-fate', deedId, awarded, fatePoints: actor.fatePoints, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            ...(awarded ? { audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui' as const, soundId: 'ui:fate' }] } : {}),
+            result: {
+              kind: 'award-fate',
+              deedId,
+              awarded,
+              fatePoints: actor.fatePoints,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            ...(awarded
+              ? { audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui' as const, soundId: 'ui:fate' }] }
+              : {}),
           }
         }
 
@@ -1155,7 +1377,13 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'fate-queue', action, healedImmediate, fatePoints: actor.fatePoints, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'fate-queue',
+              action,
+              healedImmediate,
+              fatePoints: actor.fatePoints,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:fate' }],
           }
         }
@@ -1167,14 +1395,22 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'fate-cancel', fatePoints: actor.fatePoints, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'fate-cancel',
+              fatePoints: actor.fatePoints,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
           }
         }
 
         case 'set-combat-mode': {
           const mode = raw.mode as CombatModeKind
           if (mode !== 'realtime' && mode !== 'turn-based' && mode !== 'fast-turn-based') {
-            return { ok: false, code: 'INVALID_COMMAND', message: 'Combat mode must be realtime, turn-based, or fast-turn-based' }
+            return {
+              ok: false,
+              code: 'INVALID_COMMAND',
+              message: 'Combat mode must be realtime, turn-based, or fast-turn-based',
+            }
           }
           this.#combatScheduler.setMode(fromProtocolCombatMode(mode))
           this.#touched = true
@@ -1187,17 +1423,35 @@ export default class BetaGameplayRuntime {
         }
 
         case 'start-encounter': {
-          const mode = (raw.mode === 'turn-based' || raw.mode === 'fast-turn-based' || raw.mode === 'realtime')
-            ? raw.mode
-            : toProtocolCombatMode(this.#combatScheduler.snapshot().mode)
+          const mode =
+            raw.mode === 'turn-based' || raw.mode === 'fast-turn-based' || raw.mode === 'realtime'
+              ? raw.mode
+              : toProtocolCombatMode(this.#combatScheduler.snapshot().mode)
           this.#combatScheduler.setMode(fromProtocolCombatMode(mode))
-          const enemyIds = Array.isArray(raw.enemyIds) && raw.enemyIds.every(e => typeof e === 'string') ? (raw.enemyIds as string[]) : ['sparring-opponent']
+          const enemyIds =
+            Array.isArray(raw.enemyIds) && raw.enemyIds.every(e => typeof e === 'string')
+              ? (raw.enemyIds as string[])
+              : ['sparring-opponent']
           const combatants = [
             ...ctx.activePlayerIds.map(pid => {
               const p = this.actorStates.ensureActor(pid)
-              return { actorId: pid, speed: Math.max(4, p.attributes.dexterity ?? 8), dexterity: p.attributes.dexterity ?? 8, fatigue: p.fatiguePoints, maxFatigue: p.maxFatigue, isPlayer: true }
+              return {
+                actorId: pid,
+                speed: Math.max(4, p.attributes.dexterity ?? 8),
+                dexterity: p.attributes.dexterity ?? 8,
+                fatigue: p.fatiguePoints,
+                maxFatigue: p.maxFatigue,
+                isPlayer: true,
+              }
             }),
-            ...enemyIds.map(eid => ({ actorId: eid, speed: 7, dexterity: 7, fatigue: 35, maxFatigue: 35, isPlayer: false })),
+            ...enemyIds.map(eid => ({
+              actorId: eid,
+              speed: 7,
+              dexterity: 7,
+              fatigue: 35,
+              maxFatigue: 35,
+              isPlayer: false,
+            })),
           ]
           this.#combatScheduler.startEncounter(combatants, ctx.nowMs)
           this.#touched = true
@@ -1205,7 +1459,14 @@ export default class BetaGameplayRuntime {
             ok: true,
             mutated: true,
             result: { kind: 'start-encounter', snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:combat-start', sourceTile: ctx.location }],
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: 'sfx:combat-start',
+                sourceTile: ctx.location,
+              },
+            ],
           }
         }
 
@@ -1240,9 +1501,10 @@ export default class BetaGameplayRuntime {
 
         case 'drain-fatigue': {
           const recover = raw.recover === true
-          const amount = typeof raw.amount === 'number' && Number.isFinite(raw.amount)
-            ? Math.max(0, Math.min(500, Math.trunc(raw.amount)))
-            : 1
+          const amount =
+            typeof raw.amount === 'number' && Number.isFinite(raw.amount)
+              ? Math.max(0, Math.min(500, Math.trunc(raw.amount)))
+              : 1
           const reason = typeof raw.reason === 'string' && raw.reason.trim() ? raw.reason.trim() : 'run'
           const wasUnconscious = actor.unconscious
           let cancelledSpells = 0
@@ -1280,9 +1542,17 @@ export default class BetaGameplayRuntime {
               cancelledSpells,
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
-            audioCues: !wasUnconscious && actor.unconscious
-              ? [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:knockdown', sourceTile: ctx.location }]
-              : [],
+            audioCues:
+              !wasUnconscious && actor.unconscious
+                ? [
+                    {
+                      version: AUTHORITY_PROTOCOL_VERSION,
+                      category: 'sfx',
+                      soundId: 'sfx:knockdown',
+                      sourceTile: ctx.location,
+                    },
+                  ]
+                : [],
           }
         }
 
@@ -1290,7 +1560,8 @@ export default class BetaGameplayRuntime {
           if (actor.unconscious) {
             return { ok: false, code: 'UNCONSCIOUS', message: 'Cannot attack while unconscious.' }
           }
-          const zone = (raw.zone === 'head' || raw.zone === 'arms' || raw.zone === 'legs' || raw.zone === 'none') ? raw.zone : 'none'
+          const zone =
+            raw.zone === 'head' || raw.zone === 'arms' || raw.zone === 'legs' || raw.zone === 'none' ? raw.zone : 'none'
           const targetId = typeof raw.targetId === 'string' && raw.targetId ? raw.targetId : 'target'
           const meleeMaster = actor.skills.melee?.training === 'master'
           const internalZone = toCalledShotZone(zone)
@@ -1309,15 +1580,31 @@ export default class BetaGameplayRuntime {
           const forceCritical = typeof raw.forceCritical === 'string' ? raw.forceCritical.trim().toLowerCase() : ''
           const rollVal = fateCrit
             ? 99
-            : forceCritical === 'miss' || forceCritical === 'self-hit' || forceCritical === 'weapon-break' || forceCritical === 'fumble-knockdown'
+            : forceCritical === 'miss' ||
+                forceCritical === 'self-hit' ||
+                forceCritical === 'weapon-break' ||
+                forceCritical === 'fumble-knockdown'
               ? 2
-              : forceCritical === 'hit' || forceCritical === 'knockdown' || forceCritical === 'stun' || forceCritical === 'cripple'
+              : forceCritical === 'hit' ||
+                  forceCritical === 'knockdown' ||
+                  forceCritical === 'stun' ||
+                  forceCritical === 'cripple'
                 ? 99
                 : this.#nextRoll(raw.roll)
-          const baseWeaponDmg = typeof raw.baseDamage === 'number' && Number.isFinite(raw.baseDamage) ? Math.max(1, Math.trunc(raw.baseDamage)) : 8
+          const baseWeaponDmg =
+            typeof raw.baseDamage === 'number' && Number.isFinite(raw.baseDamage)
+              ? Math.max(1, Math.trunc(raw.baseDamage))
+              : 8
 
           // Critical Miss (Fumble) Table (Arcanum.exe 4B6410): self-hit, fumble knockdown, weapon break, zero XP
-          if (!fateCrit && (rollVal <= 5 || forceCritical === 'miss' || forceCritical === 'self-hit' || forceCritical === 'weapon-break' || forceCritical === 'fumble-knockdown')) {
+          if (
+            !fateCrit &&
+            (rollVal <= 5 ||
+              forceCritical === 'miss' ||
+              forceCritical === 'self-hit' ||
+              forceCritical === 'weapon-break' ||
+              forceCritical === 'fumble-knockdown')
+          ) {
             const fumbleKind =
               forceCritical === 'weapon-break'
                 ? 'weapon-break'
@@ -1366,12 +1653,25 @@ export default class BetaGameplayRuntime {
                 fateUsed: false,
                 snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
               },
-              audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:crit-miss', sourceTile: ctx.location }],
+              audioCues: [
+                {
+                  version: AUTHORITY_PROTOCOL_VERSION,
+                  category: 'sfx',
+                  soundId: 'sfx:crit-miss',
+                  sourceTile: ctx.location,
+                },
+              ],
             }
           }
 
           const crit = resolveCriticalSuccess(internalZone, rollVal)
-          const isCritHit = fateCrit || rollVal >= 95 || forceCritical === 'hit' || forceCritical === 'knockdown' || forceCritical === 'stun' || forceCritical === 'cripple'
+          const isCritHit =
+            fateCrit ||
+            rollVal >= 95 ||
+            forceCritical === 'hit' ||
+            forceCritical === 'knockdown' ||
+            forceCritical === 'stun' ||
+            forceCritical === 'cripple'
           const critEffect =
             forceCritical === 'knockdown'
               ? 'knockdown'
@@ -1386,10 +1686,7 @@ export default class BetaGameplayRuntime {
           const dealt = Math.max(
             1,
             Math.round(
-              baseWeaponDmg
-              * (fateMaxDmg ? 2 : 1)
-              * critMult
-              * (backstab.eligible ? backstab.damageMultiplier : 1),
+              baseWeaponDmg * (fateMaxDmg ? 2 : 1) * critMult * (backstab.eligible ? backstab.damageMultiplier : 1),
             ),
           )
           if (this.#combatScheduler.snapshot().active) {
@@ -1431,13 +1728,22 @@ export default class BetaGameplayRuntime {
               fateUsed: fateCrit || fateMaxDmg || fateBackstab,
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:crit-hit', sourceTile: ctx.location }],
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: 'sfx:crit-hit',
+                sourceTile: ctx.location,
+              },
+            ],
           }
         }
 
         case 'ranged-attack': {
-          const weaponKind: RangedWeaponKind = raw.weaponKind === 'firearm' || raw.weaponKind === 'thrown' ? raw.weaponKind : 'bow'
-          const distance = typeof raw.distanceTiles === 'number' && Number.isFinite(raw.distanceTiles) ? raw.distanceTiles : 6
+          const weaponKind: RangedWeaponKind =
+            raw.weaponKind === 'firearm' || raw.weaponKind === 'thrown' ? raw.weaponKind : 'bow'
+          const distance =
+            typeof raw.distanceTiles === 'number' && Number.isFinite(raw.distanceTiles) ? raw.distanceTiles : 6
           const skillId = weaponKind === 'firearm' ? 'firearms' : weaponKind === 'thrown' ? 'throwing' : 'bow'
           const trainingTier = trainingTierToNumber(actor.skills[skillId]?.training ?? 'none')
           const skillRanks = actor.skills[skillId]?.ranks ?? 0
@@ -1464,7 +1770,11 @@ export default class BetaGameplayRuntime {
             },
           )
           if (!evalRes.allowed) {
-            return { ok: false, code: evalRes.code ?? 'RANGED_REFUSED', message: `Ranged attack refused: ${evalRes.code}` }
+            return {
+              ok: false,
+              code: evalRes.code ?? 'RANGED_REFUSED',
+              message: `Ranged attack refused: ${evalRes.code}`,
+            }
           }
           if (this.#combatScheduler.snapshot().active) {
             const spent = this.#combatScheduler.spendAction(ctx.actorId, 4, raw.allowOverreach !== false)
@@ -1475,11 +1785,24 @@ export default class BetaGameplayRuntime {
             this.#records.consumeQueuedFateAction(ctx.actorId, 'critical-success')
           const fateMaxDmg = this.#records.consumeQueuedFateAction(ctx.actorId, 'max-damage')
           const shotsFired = weaponKind === 'bow' && trainingTier >= 2 ? 2 : 1
-          const baseShotDmg = weaponKind === 'firearm' ? 11 + skillRanks * 2 : weaponKind === 'bow' ? 8 + skillRanks * 2 : 7 + skillRanks * 2
+          const baseShotDmg =
+            weaponKind === 'firearm'
+              ? 11 + skillRanks * 2
+              : weaponKind === 'bow'
+                ? 8 + skillRanks * 2
+                : 7 + skillRanks * 2
           const damage = Math.round(baseShotDmg * shotsFired * (fateCrit ? 2 : 1) * (fateMaxDmg ? 1.5 : 1))
           const weaponItem = actor.inventory.find(i => i.category === 'weapon')
           if (weaponItem) {
-            const worn = applyItemWear({ itemId: weaponItem.id, condition: weaponItem.condition, maxCondition: weaponItem.maxCondition, broken: weaponItem.condition <= 0 }, 2)
+            const worn = applyItemWear(
+              {
+                itemId: weaponItem.id,
+                condition: weaponItem.condition,
+                maxCondition: weaponItem.maxCondition,
+                broken: weaponItem.condition <= 0,
+              },
+              2,
+            )
             weaponItem.condition = worn.condition
           }
           this.#syncActorFromRecords(actor)
@@ -1495,7 +1818,14 @@ export default class BetaGameplayRuntime {
               fateUsed: fateCrit || fateMaxDmg,
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: weaponKind === 'firearm' ? 'sfx:gunshot' : 'sfx:bow', sourceTile: ctx.location }],
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: weaponKind === 'firearm' ? 'sfx:gunshot' : 'sfx:bow',
+                sourceTile: ctx.location,
+              },
+            ],
           }
         }
 
@@ -1512,7 +1842,12 @@ export default class BetaGameplayRuntime {
           const repaired = fateRepair
             ? { itemId: item?.id ?? (itemId || 'retail-item'), condition: curMax, maxCondition: curMax, broken: false }
             : repairItemDurability(
-                { itemId: item?.id ?? (itemId || 'retail-item'), condition: curCond, maxCondition: curMax, broken: curCond <= 0 },
+                {
+                  itemId: item?.id ?? (itemId || 'retail-item'),
+                  condition: curCond,
+                  maxCondition: curMax,
+                  broken: curCond <= 0,
+                },
                 actor.skills.repair?.ranks ?? 0,
                 trainingTierToNumber(actor.skills.repair?.training ?? 'none'),
               )
@@ -1532,7 +1867,9 @@ export default class BetaGameplayRuntime {
               fateUsed: fateRepair,
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:repair', sourceTile: ctx.location }],
+            audioCues: [
+              { version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:repair', sourceTile: ctx.location },
+            ],
           }
         }
 
@@ -1541,7 +1878,16 @@ export default class BetaGameplayRuntime {
           const target = this.actorStates.ensureActor(targetId)
           const apt = evaluateAptitudeInterference(actor.aptitude)
           const healed = applyMedicalHeal(
-            { actorId: target.actorId, hp: target.hitPoints, maxHp: target.maxHitPoints, fatigue: target.fatiguePoints, maxFatigue: target.maxFatigue, poisonLevel: 0, alive: target.alive, conscious: !target.unconscious },
+            {
+              actorId: target.actorId,
+              hp: target.hitPoints,
+              maxHp: target.maxHitPoints,
+              fatigue: target.fatiguePoints,
+              maxFatigue: target.maxFatigue,
+              poisonLevel: 0,
+              alive: target.alive,
+              conscious: !target.unconscious,
+            },
             actor.skills.heal?.ranks ?? 0,
             trainingTierToNumber(actor.skills.heal?.training ?? 'none'),
             apt.techHealingMultiplier,
@@ -1551,8 +1897,16 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'heal-target', targetId, healedHp: healed.healedHp, curesScars: healed.curesScars, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:heal', sourceTile: ctx.location }],
+            result: {
+              kind: 'heal-target',
+              targetId,
+              healedHp: healed.healedHp,
+              curesScars: healed.curesScars,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              { version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:heal', sourceTile: ctx.location },
+            ],
           }
         }
 
@@ -1560,9 +1914,21 @@ export default class BetaGameplayRuntime {
           const targetId = typeof raw.targetId === 'string' ? raw.targetId : ''
           const target = this.actorStates.get(targetId)
           if (!target) return { ok: false, code: 'UNKNOWN_TARGET', message: 'Target actor not found' }
-          const source = (raw.source === 'scroll:resurrect' || raw.source === 'tech:reanimator' || raw.source === 'host:respawn') ? raw.source : 'spell:resurrect'
+          const source =
+            raw.source === 'scroll:resurrect' || raw.source === 'tech:reanimator' || raw.source === 'host:respawn'
+              ? raw.source
+              : 'spell:resurrect'
           const revived = resurrectActor(
-            { actorId: target.actorId, hp: target.hitPoints, maxHp: target.maxHitPoints, fatigue: target.fatiguePoints, maxFatigue: target.maxFatigue, poisonLevel: 0, alive: target.alive, conscious: !target.unconscious },
+            {
+              actorId: target.actorId,
+              hp: target.hitPoints,
+              maxHp: target.maxHitPoints,
+              fatigue: target.fatiguePoints,
+              maxFatigue: target.maxFatigue,
+              poisonLevel: 0,
+              alive: target.alive,
+              conscious: !target.unconscious,
+            },
             source,
           )
           target.alive = revived.alive
@@ -1573,15 +1939,32 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'resurrect', targetId, hp: target.hitPoints, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:resurrect', sourceTile: ctx.location }],
+            result: {
+              kind: 'resurrect',
+              targetId,
+              hp: target.hitPoints,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: 'sfx:resurrect',
+                sourceTile: ctx.location,
+              },
+            ],
           }
         }
 
         case 'learn-spell': {
           const spellId = typeof raw.spellId === 'number' && Number.isSafeInteger(raw.spellId) ? raw.spellId : -1
           if (spellId < 0) return { ok: false, code: 'INVALID_SPELL', message: 'Expected integer spellId' }
-          if (actor.unspentPoints < 1) return { ok: false, code: 'INSUFFICIENT_POINTS', message: 'Need at least 1 Character Point to learn a spell' }
+          if (actor.unspentPoints < 1)
+            return {
+              ok: false,
+              code: 'INSUFFICIENT_POINTS',
+              message: 'Need at least 1 Character Point to learn a spell',
+            }
           this.#magick.learnSpell(ctx.actorId, spellId, actor.attributes.willpower ?? 8)
           actor.unspentPoints -= 1
           actor.aptitude = Math.min(100, actor.aptitude + 5)
@@ -1590,7 +1973,13 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'learn-spell', spellId, spellName: getCollegeSpell(spellId).name, aptitude: actor.aptitude, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'learn-spell',
+              spellId,
+              spellName: getCollegeSpell(spellId).name,
+              aptitude: actor.aptitude,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:spell-learn' }],
           }
         }
@@ -1614,13 +2003,18 @@ export default class BetaGameplayRuntime {
             roll0to99: this.#nextRoll(raw.roll),
           })
           if (!outcome.succeeded) {
-            return { ok: false, code: outcome.reason ?? 'CAST_FAILED', message: `Spell cast failed: ${outcome.reason ?? 'unknown'}` }
+            return {
+              ok: false,
+              code: outcome.reason ?? 'CAST_FAILED',
+              message: `Spell cast failed: ${outcome.reason ?? 'unknown'}`,
+            }
           }
           actor.fatiguePoints = outcome.remainingFatigue
           const def = getCollegeSpell(spellId)
           let spellDamage = 0
           let healedHp = 0
-          const magickScale = 1 + Math.max(0, actor.aptitude) / 100 + Math.max(0, (actor.attributes.willpower ?? 8) - 8) * 0.05
+          const magickScale =
+            1 + Math.max(0, actor.aptitude) / 100 + Math.max(0, (actor.attributes.willpower ?? 8) - 8) * 0.05
           if (def.effectCategory === 'damage') {
             const baseBySpell: Record<string, number> = {
               Harm: 16,
@@ -1636,13 +2030,17 @@ export default class BetaGameplayRuntime {
               'Quench Life': 110,
               Disintegrate: 150,
             }
-            const base = baseBySpell[def.name] ?? (def.tier * 14)
+            const base = baseBySpell[def.name] ?? def.tier * 14
             spellDamage = Math.max(4, Math.round(base * magickScale))
           } else if (def.effectCategory === 'heal') {
             const recipient = this.actorStates.get(targetId) ?? actor
-            const baseHeal = def.name === 'Major Healing' ? 60 : def.name === 'Regenerate' ? 45 : def.name === 'Halt Poison' ? 12 : 22
+            const baseHeal =
+              def.name === 'Major Healing' ? 60 : def.name === 'Regenerate' ? 45 : def.name === 'Halt Poison' ? 12 : 22
             const prevHp = recipient.hitPoints
-            recipient.hitPoints = Math.min(recipient.maxHitPoints, recipient.hitPoints + Math.round(baseHeal * magickScale))
+            recipient.hitPoints = Math.min(
+              recipient.maxHitPoints,
+              recipient.hitPoints + Math.round(baseHeal * magickScale),
+            )
             healedHp = recipient.hitPoints - prevHp
           } else if (def.effectCategory === 'resurrect') {
             const recipient = this.actorStates.get(targetId) ?? actor
@@ -1652,26 +2050,59 @@ export default class BetaGameplayRuntime {
             recipient.fatiguePoints = Math.max(recipient.fatiguePoints, Math.ceil(recipient.maxFatigue / 2))
             healedHp = recipient.hitPoints
           } else if (def.name === 'Unlocking Cantrip' && this.#locks.has(targetId)) {
-            attemptLockpick({ lock: this.#locks.get(targetId)!, hasLockpicks: false, pickLocksSkillRank: 0, pickLocksTrainingTier: 0, viaUnlockingCantrip: true, roll0to99: 0 })
+            attemptLockpick({
+              lock: this.#locks.get(targetId)!,
+              hasLockpicks: false,
+              pickLocksSkillRank: 0,
+              pickLocksTrainingTier: 0,
+              viaUnlockingCantrip: true,
+              roll0to99: 0,
+            })
           } else if (def.name === 'Disperse Magick') {
             try {
-              this.#traps.attemptDisarmTrap({ actorId: ctx.actorId, trapId: targetId, disarmSkillRank: 0, disarmTrainingTier: 0, viaDispelMagick: true, roll0to99: 0 })
-            } catch { /* ignore if not a trap */ }
+              this.#traps.attemptDisarmTrap({
+                actorId: ctx.actorId,
+                trapId: targetId,
+                disarmSkillRank: 0,
+                disarmTrainingTier: 0,
+                viaDispelMagick: true,
+                roll0to99: 0,
+              })
+            } catch {
+              /* ignore if not a trap */
+            }
           }
           this.#syncActorFromMagick(actor)
           this.#touched = true
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'cast-spell', spellId, spellName: def.name, effectCategory: def.effectCategory, spellDamage, healedHp, outcome, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: `sfx:spell-${def.college}`, sourceTile: ctx.location }],
+            result: {
+              kind: 'cast-spell',
+              spellId,
+              spellName: def.name,
+              effectCategory: def.effectCategory,
+              spellDamage,
+              healedHp,
+              outcome,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: `sfx:spell-${def.college}`,
+                sourceTile: ctx.location,
+              },
+            ],
           }
         }
 
         case 'cancel-maintained-spell': {
           const instanceId = typeof raw.instanceId === 'string' ? raw.instanceId : ''
           const cancelled = this.#magick.cancelMaintained(ctx.actorId, instanceId)
-          if (!cancelled) return { ok: false, code: 'UNKNOWN_MAINTAINED_SPELL', message: 'Maintained spell instance not found' }
+          if (!cancelled)
+            return { ok: false, code: 'UNKNOWN_MAINTAINED_SPELL', message: 'Maintained spell instance not found' }
           this.#syncActorFromMagick(actor)
           this.#touched = true
           return {
@@ -1698,9 +2129,15 @@ export default class BetaGameplayRuntime {
 
         case 'learn-tech-degree': {
           const discipline = raw.discipline as TechDisciplineId
-          if (!TECH_DISCIPLINES.includes(discipline)) return { ok: false, code: 'INVALID_DISCIPLINE', message: 'Unknown tech discipline' }
-          if (actor.unspentPoints < 1) return { ok: false, code: 'INSUFFICIENT_POINTS', message: 'Need 1 Character Point' }
-          const nextState = learnTechDegree(this.#getTechState(ctx.actorId), discipline, actor.attributes.intelligence ?? 8)
+          if (!TECH_DISCIPLINES.includes(discipline))
+            return { ok: false, code: 'INVALID_DISCIPLINE', message: 'Unknown tech discipline' }
+          if (actor.unspentPoints < 1)
+            return { ok: false, code: 'INSUFFICIENT_POINTS', message: 'Need 1 Character Point' }
+          const nextState = learnTechDegree(
+            this.#getTechState(ctx.actorId),
+            discipline,
+            actor.attributes.intelligence ?? 8,
+          )
           this.#techStates.set(ctx.actorId, nextState)
           actor.disciplines[discipline] = nextState.degrees[discipline]
           actor.unspentPoints -= 1
@@ -1709,7 +2146,13 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'learn-tech-degree', discipline, degree: actor.disciplines[discipline], aptitude: actor.aptitude, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'learn-tech-degree',
+              discipline,
+              degree: actor.disciplines[discipline],
+              aptitude: actor.aptitude,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:tech-learn' }],
           }
         }
@@ -1724,15 +2167,23 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'learn-found-schematic', schematicId, knownSchematics: [...actor.knownSchematics], snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'learn-found-schematic',
+              schematicId,
+              knownSchematics: [...actor.knownSchematics],
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:tech-learn' }],
           }
         }
 
         case 'grant-blessing': {
-          const blessingId = typeof raw.blessingId === 'string' && raw.blessingId.trim()
-            ? raw.blessingId.trim()
-            : (typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : '')
+          const blessingId =
+            typeof raw.blessingId === 'string' && raw.blessingId.trim()
+              ? raw.blessingId.trim()
+              : typeof raw.id === 'string' && raw.id.trim()
+                ? raw.id.trim()
+                : ''
           const blessingName = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : blessingId
           if (!blessingId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected blessingId' }
           const kind: 'blessing' | 'curse' = raw.kind === 'curse' ? 'curse' : 'blessing'
@@ -1764,7 +2215,12 @@ export default class BetaGameplayRuntime {
           const attributeDeltas: Partial<Record<AttributeId, number>> = {}
           if (raw.attributeDeltas && typeof raw.attributeDeltas === 'object') {
             for (const [k, v] of Object.entries(raw.attributeDeltas as Record<string, unknown>)) {
-              if ((ATTRIBUTE_IDS as readonly string[]).includes(k) && typeof v === 'number' && Number.isFinite(v) && v !== 0) {
+              if (
+                (ATTRIBUTE_IDS as readonly string[]).includes(k) &&
+                typeof v === 'number' &&
+                Number.isFinite(v) &&
+                v !== 0
+              ) {
                 const d = Math.trunc(v)
                 attributeDeltas[k as AttributeId] = d
                 actor.attributes[k] = Math.max(1, (actor.attributes[k] ?? 8) + d)
@@ -1774,7 +2230,12 @@ export default class BetaGameplayRuntime {
           const skillDeltas: Partial<Record<CharacterSkillId, number>> = {}
           if (raw.skillDeltas && typeof raw.skillDeltas === 'object') {
             for (const [k, v] of Object.entries(raw.skillDeltas as Record<string, unknown>)) {
-              if ((CHARACTER_SKILL_IDS as readonly string[]).includes(k) && typeof v === 'number' && Number.isFinite(v) && v !== 0) {
+              if (
+                (CHARACTER_SKILL_IDS as readonly string[]).includes(k) &&
+                typeof v === 'number' &&
+                Number.isFinite(v) &&
+                v !== 0
+              ) {
                 const d = Math.trunc(v)
                 skillDeltas[k as CharacterSkillId] = d
                 const cur = actor.skills[k] ?? { ranks: 0, training: 'none' }
@@ -1783,8 +2244,12 @@ export default class BetaGameplayRuntime {
             }
           }
           if (!alreadyHad) {
-            const hpDelta = typeof raw.maxHpDelta === 'number' && Number.isFinite(raw.maxHpDelta) ? Math.trunc(raw.maxHpDelta) : 0
-            const ftDelta = typeof raw.maxFatigueDelta === 'number' && Number.isFinite(raw.maxFatigueDelta) ? Math.trunc(raw.maxFatigueDelta) : 0
+            const hpDelta =
+              typeof raw.maxHpDelta === 'number' && Number.isFinite(raw.maxHpDelta) ? Math.trunc(raw.maxHpDelta) : 0
+            const ftDelta =
+              typeof raw.maxFatigueDelta === 'number' && Number.isFinite(raw.maxFatigueDelta)
+                ? Math.trunc(raw.maxFatigueDelta)
+                : 0
             if (hpDelta !== 0) {
               actor.maxHitPoints = Math.max(1, actor.maxHitPoints + hpDelta)
               actor.hitPoints = Math.max(1, Math.min(actor.maxHitPoints, actor.hitPoints + Math.max(0, hpDelta)))
@@ -1810,7 +2275,13 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'grant-blessing', id: blessingId, name: blessingName, blessings: [...actor.blessings], snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'grant-blessing',
+              id: blessingId,
+              name: blessingName,
+              blessings: [...actor.blessings],
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:fate' }],
           }
         }
@@ -1834,7 +2305,12 @@ export default class BetaGameplayRuntime {
           if (raw.manualBonus && typeof raw.manualBonus === 'number') {
             for (const d of TECH_DISCIPLINES) manualBonuses[d] = raw.manualBonus
           }
-          const crafted = craftSchematicAtomically({ schematicId, techState, inventoryItemIds: inventoryIds, manualBonuses })
+          const crafted = craftSchematicAtomically({
+            schematicId,
+            techState,
+            inventoryItemIds: inventoryIds,
+            manualBonuses,
+          })
           actor.inventory.push({
             id: `crafted-${crafted.outputItemId}-${this.#rollCounter++}`,
             name: crafted.outputItemId,
@@ -1850,14 +2326,24 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'craft-beta-schematic', schematicId, outputItemId: crafted.outputItemId, quantity: crafted.outputQuantity, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:craft', sourceTile: ctx.location }],
+            result: {
+              kind: 'craft-beta-schematic',
+              schematicId,
+              outputItemId: crafted.outputItemId,
+              quantity: crafted.outputQuantity,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              { version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:craft', sourceTile: ctx.location },
+            ],
           }
         }
 
         case 'merchant-service': {
-          const service = raw.service === 'repair' || raw.service === 'identify' || raw.service === 'heal' ? raw.service : null
-          if (!service) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected service: repair, identify, or heal' }
+          const service =
+            raw.service === 'repair' || raw.service === 'identify' || raw.service === 'heal' ? raw.service : null
+          if (!service)
+            return { ok: false, code: 'INVALID_COMMAND', message: 'Expected service: repair, identify, or heal' }
           const fee = service === 'repair' ? 40 : service === 'identify' ? 100 : 50
           const paid = payMerchantService({ service, baseFeeGold: fee, playerGold: actor.gold })
           actor.gold = paid.remainingGold
@@ -1874,13 +2360,24 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'merchant-service', service, feePaid: paid.feePaid, remainingGold: actor.gold, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
+            result: {
+              kind: 'merchant-service',
+              service,
+              feePaid: paid.feePaid,
+              remainingGold: actor.gold,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              { version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location },
+            ],
           }
         }
 
         case 'gamble': {
-          const merchantId = typeof raw.merchantId === 'string' && this.#merchants.has(raw.merchantId) ? raw.merchantId : 'default-merchant'
+          const merchantId =
+            typeof raw.merchantId === 'string' && this.#merchants.has(raw.merchantId)
+              ? raw.merchantId
+              : 'default-merchant'
           const merchant = this.#merchants.get(merchantId)!
           const wagerGold = typeof raw.wagerGold === 'number' ? raw.wagerGold : 0
           const targetItemId = typeof raw.targetItemId === 'string' ? raw.targetItemId : undefined
@@ -1911,8 +2408,20 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'gamble', outcome, remainingGold: actor.gold, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: outcome.won ? 'sfx:gold' : 'sfx:fail', sourceTile: ctx.location }],
+            result: {
+              kind: 'gamble',
+              outcome,
+              remainingGold: actor.gold,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: outcome.won ? 'sfx:gold' : 'sfx:fail',
+                sourceTile: ctx.location,
+              },
+            ],
           }
         }
 
@@ -1920,8 +2429,17 @@ export default class BetaGameplayRuntime {
           const targetId = typeof raw.targetId === 'string' && raw.targetId ? raw.targetId : 'workshop-chest'
           let lock = this.#locks.get(targetId)
           if (!lock) {
-            const diff = typeof raw.difficulty === 'number' && Number.isFinite(raw.difficulty) ? Math.max(0, Math.trunc(raw.difficulty)) : 20
-            lock = { targetId, difficulty: diff, keyId: typeof raw.keyId === 'number' ? raw.keyId : null, locked: true, jammed: false }
+            const diff =
+              typeof raw.difficulty === 'number' && Number.isFinite(raw.difficulty)
+                ? Math.max(0, Math.trunc(raw.difficulty))
+                : 20
+            lock = {
+              targetId,
+              difficulty: diff,
+              keyId: typeof raw.keyId === 'number' ? raw.keyId : null,
+              locked: true,
+              jammed: false,
+            }
             this.#locks.set(targetId, lock)
           }
           const fateLock =
@@ -1931,7 +2449,9 @@ export default class BetaGameplayRuntime {
             lock,
             hasLockpicks: fateLock ? true : raw.hasLockpicks !== false,
             pickLocksSkillRank: actor.skills['pick-locks']?.ranks ?? actor.skills.pick_locks?.ranks ?? 0,
-            pickLocksTrainingTier: trainingTierToNumber(actor.skills['pick-locks']?.training ?? actor.skills.pick_locks?.training ?? 'none'),
+            pickLocksTrainingTier: trainingTierToNumber(
+              actor.skills['pick-locks']?.training ?? actor.skills.pick_locks?.training ?? 'none',
+            ),
             keyringKeyIds: Array.isArray(raw.keyringKeyIds) ? (raw.keyringKeyIds as number[]) : undefined,
             viaUnlockingCantrip: raw.viaUnlockingCantrip === true || fateLock,
             roll0to99: fateLock ? 1 : this.#nextRoll(raw.roll),
@@ -1941,17 +2461,30 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'lockpick', targetId, outcome, fateUsed: fateLock, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: outcome.unlocked ? 'sfx:unlock' : 'sfx:lock-fail', sourceTile: ctx.location }],
+            result: {
+              kind: 'lockpick',
+              targetId,
+              outcome,
+              fateUsed: fateLock,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: outcome.unlocked ? 'sfx:unlock' : 'sfx:lock-fail',
+                sourceTile: ctx.location,
+              },
+            ],
           }
         }
 
         case 'toggle-prowl': {
           const desired = typeof raw.enabled === 'boolean' ? raw.enabled : !actor.prowling
-          const fateProwl = desired && (
-            this.#records.consumeQueuedFateAction(ctx.actorId, 'prowl') ||
-            this.#records.consumeQueuedFateAction(ctx.actorId, 'critical-success')
-          )
+          const fateProwl =
+            desired &&
+            (this.#records.consumeQueuedFateAction(ctx.actorId, 'prowl') ||
+              this.#records.consumeQueuedFateAction(ctx.actorId, 'critical-success'))
           if (!desired) {
             actor.prowling = false
           } else if (fateProwl) {
@@ -1975,7 +2508,12 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'toggle-prowl', prowling: actor.prowling, fateUsed: fateProwl, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'toggle-prowl',
+              prowling: actor.prowling,
+              fateUsed: fateProwl,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
           }
         }
 
@@ -1992,7 +2530,9 @@ export default class BetaGameplayRuntime {
                 itemEquipped: raw.itemEquipped === true,
                 itemIsArmor: raw.itemIsArmor === true,
                 pickPocketSkillRank: actor.skills['pick-pocket']?.ranks ?? actor.skills.pickpocket?.ranks ?? 0,
-                pickPocketTrainingTier: trainingTierToNumber(actor.skills['pick-pocket']?.training ?? actor.skills.pickpocket?.training ?? 'none'),
+                pickPocketTrainingTier: trainingTierToNumber(
+                  actor.skills['pick-pocket']?.training ?? actor.skills.pickpocket?.training ?? 'none',
+                ),
                 targetPerception: typeof raw.targetPerception === 'number' ? raw.targetPerception : 8,
                 roll0to99: this.#nextRoll(raw.roll),
               })
@@ -2001,7 +2541,13 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'pickpocket', action, outcome, fateUsed: fatePick, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'pickpocket',
+              action,
+              outcome,
+              fateUsed: fatePick,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
           }
         }
 
@@ -2055,7 +2601,9 @@ export default class BetaGameplayRuntime {
             actorId: ctx.actorId,
             trapId,
             disarmSkillRank: actor.skills['disarm-traps']?.ranks ?? actor.skills.disarm_traps?.ranks ?? 0,
-            disarmTrainingTier: trainingTierToNumber(actor.skills['disarm-traps']?.training ?? actor.skills.disarm_traps?.training ?? 'none'),
+            disarmTrainingTier: trainingTierToNumber(
+              actor.skills['disarm-traps']?.training ?? actor.skills.disarm_traps?.training ?? 'none',
+            ),
             viaDispelMagick: raw.viaDispelMagick === true || fateDisarm,
             roll0to99: fateDisarm ? 1 : this.#nextRoll(raw.roll),
           })
@@ -2068,16 +2616,35 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'disarm-trap', trapId, outcome, fateUsed: fateDisarm, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: outcome.triggered ? 'sfx:trap-boom' : 'sfx:unlock', sourceTile: ctx.location }],
+            result: {
+              kind: 'disarm-trap',
+              trapId,
+              outcome,
+              fateUsed: fateDisarm,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: outcome.triggered ? 'sfx:trap-boom' : 'sfx:unlock',
+                sourceTile: ctx.location,
+              },
+            ],
           }
         }
 
         case 'rest': {
-          const kind = (raw.kind === '1-hour' || raw.kind === 'until-healed' || raw.kind === 'until-morning' || raw.kind === 'until-evening' || raw.kind === 'inn-bed')
-            ? (raw.kind as RestActionKind)
-            : '1-hour'
-          const missingRatio = actor.maxHitPoints > 0 ? Math.max(0, (actor.maxHitPoints - actor.hitPoints) / actor.maxHitPoints) : 0
+          const kind =
+            raw.kind === '1-hour' ||
+            raw.kind === 'until-healed' ||
+            raw.kind === 'until-morning' ||
+            raw.kind === 'until-evening' ||
+            raw.kind === 'inn-bed'
+              ? (raw.kind as RestActionKind)
+              : '1-hour'
+          const missingRatio =
+            actor.maxHitPoints > 0 ? Math.max(0, (actor.maxHitPoints - actor.hitPoints) / actor.maxHitPoints) : 0
           const res = this.#worldClock.requestRest({
             actorId: ctx.actorId,
             kind,
@@ -2103,13 +2670,20 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'rest', executed: res.executed, hoursAdvanced: res.hoursAdvanced, proposalId: res.proposalId, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'rest',
+              executed: res.executed,
+              hoursAdvanced: res.hoursAdvanced,
+              proposalId: res.proposalId,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
           }
         }
 
         case 'rest-ready': {
           const proposalId = typeof raw.proposalId === 'string' ? raw.proposalId : (this.#pendingRestProposalId ?? '')
-          if (!proposalId) return { ok: false, code: 'NO_PENDING_REST', message: 'No co-op rest proposal is currently active' }
+          if (!proposalId)
+            return { ok: false, code: 'NO_PENDING_REST', message: 'No co-op rest proposal is currently active' }
           const res = this.#worldClock.confirmCoopRest(proposalId, ctx.actorId)
           this.#pendingRestReadyActors.add(ctx.actorId)
           if (res.executed) {
@@ -2127,7 +2701,12 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'rest-ready', executed: res.executed, hoursAdvanced: res.hoursAdvanced, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'rest-ready',
+              executed: res.executed,
+              hoursAdvanced: res.hoursAdvanced,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
           }
         }
 
@@ -2150,35 +2729,61 @@ export default class BetaGameplayRuntime {
           }
           if (raw.triggerEncounter === true) {
             const loc = ARCANUM_OVERLAND_LOCATIONS.find(l => l.id === destinationId)
-            const terrain = (loc?.terrain === 'road' || loc?.terrain === 'forest' || loc?.terrain === 'mountains' ? loc.terrain : 'plains') as 'road' | 'plains' | 'forest' | 'mountains'
+            const terrain = (
+              loc?.terrain === 'road' || loc?.terrain === 'forest' || loc?.terrain === 'mountains'
+                ? loc.terrain
+                : 'plains'
+            ) as 'road' | 'plains' | 'forest' | 'mountains'
             const tpl = this.#npcAi.selectRandomEncounter(terrain)
             this.#activeEncounter = Object.freeze({
               id: tpl.id,
               terrain: tpl.terrain,
               title: tpl.name,
-              enemies: Object.freeze(tpl.enemies.map((e, i) => Object.freeze({
-                id: `${tpl.id}:enemy:${i + 1}`,
-                name: e.name,
-                hp: e.maxHp,
-                maxHp: e.maxHp,
-              }))),
+              enemies: Object.freeze(
+                tpl.enemies.map((e, i) =>
+                  Object.freeze({
+                    id: `${tpl.id}:enemy:${i + 1}`,
+                    name: e.name,
+                    hp: e.maxHp,
+                    maxHp: e.maxHp,
+                  }),
+                ),
+              ),
             })
           }
           this.#touched = true
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'overland-travel', destinationId, journey, activeEncounter: this.#activeEncounter, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'overland-travel',
+              destinationId,
+              journey,
+              activeEncounter: this.#activeEncounter,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'music', soundId: `music:${destinationId}` }],
             ...(raw.pauseForEncounter === true
               ? {}
               : {
                   requestedTransition: {
                     destinationLocationId: destinationId,
-                    targetMapId: typeof raw.targetMapId === 'string' && raw.targetMapId ? raw.targetMapId : journey.destination.mapId,
-                    sectorX: typeof raw.tileX === 'number' && Number.isFinite(raw.tileX) ? Math.floor(raw.tileX / 64) : journey.destination.x,
-                    sectorY: typeof raw.tileY === 'number' && Number.isFinite(raw.tileY) ? Math.floor(raw.tileY / 64) : journey.destination.y,
-                    ...(typeof raw.tileX === 'number' && Number.isFinite(raw.tileX) && typeof raw.tileY === 'number' && Number.isFinite(raw.tileY)
+                    targetMapId:
+                      typeof raw.targetMapId === 'string' && raw.targetMapId
+                        ? raw.targetMapId
+                        : journey.destination.mapId,
+                    sectorX:
+                      typeof raw.tileX === 'number' && Number.isFinite(raw.tileX)
+                        ? Math.floor(raw.tileX / 64)
+                        : journey.destination.x,
+                    sectorY:
+                      typeof raw.tileY === 'number' && Number.isFinite(raw.tileY)
+                        ? Math.floor(raw.tileY / 64)
+                        : journey.destination.y,
+                    ...(typeof raw.tileX === 'number' &&
+                    Number.isFinite(raw.tileX) &&
+                    typeof raw.tileY === 'number' &&
+                    Number.isFinite(raw.tileY)
                       ? { tileX: Math.trunc(raw.tileX), tileY: Math.trunc(raw.tileY) }
                       : {}),
                   },
@@ -2202,7 +2807,12 @@ export default class BetaGameplayRuntime {
           const options = Array.isArray(raw.options)
             ? raw.options.filter((o): o is string => typeof o === 'string' && o.trim().length > 0)
             : []
-          let pendingVote: { branchId: string; prompt: string; options: string[]; votes: Record<string, string> } | null = null
+          let pendingVote: {
+            branchId: string
+            prompt: string
+            options: string[]
+            votes: Record<string, string>
+          } | null = null
           if (prompt && options.length > 0) {
             const branchId = typeof raw.branchId === 'string' && raw.branchId ? raw.branchId : 'dialogue-branch-1'
             this.#coopDialogue.startMajorBranchVote({
@@ -2226,8 +2836,22 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'coop-dialogue-open', npcId, lowIntelligence: this.#coopDialogue.isLowIntelligenceSpeaker(npcId), observerActorIds: obsList, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'voice', soundId: `voice:${npcId}:greet`, sourceTile: ctx.location, interruptVoice: true }],
+            result: {
+              kind: 'coop-dialogue-open',
+              npcId,
+              lowIntelligence: this.#coopDialogue.isLowIntelligenceSpeaker(npcId),
+              observerActorIds: obsList,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'voice',
+                soundId: `voice:${npcId}:greet`,
+                sourceTile: ctx.location,
+                interruptVoice: true,
+              },
+            ],
           }
         }
 
@@ -2239,7 +2863,10 @@ export default class BetaGameplayRuntime {
           if (!session) return { ok: false, code: 'NO_CONVERSATION', message: 'No active conversation with that NPC' }
           if (!session.pendingVote) {
             const branchId = typeof raw.branchId === 'string' && raw.branchId ? raw.branchId : 'major-branch'
-            const options = Array.isArray(raw.options) && raw.options.every(o => typeof o === 'string') ? (raw.options as string[]) : [choiceId, 'decline']
+            const options =
+              Array.isArray(raw.options) && raw.options.every(o => typeof o === 'string')
+                ? (raw.options as string[])
+                : [choiceId, 'decline']
             this.#coopDialogue.startMajorBranchVote({
               npcId,
               speakerActorId: session.speakerActorId,
@@ -2248,7 +2875,12 @@ export default class BetaGameplayRuntime {
               timeoutMs: 30000,
               nowMs: ctx.nowMs,
             })
-            session.pendingVote = { branchId, prompt: typeof raw.prompt === 'string' ? raw.prompt : 'Party decision', options, votes: {} }
+            session.pendingVote = {
+              branchId,
+              prompt: typeof raw.prompt === 'string' ? raw.prompt : 'Party decision',
+              options,
+              votes: {},
+            }
           }
           const voteResult = this.#coopDialogue.castBranchVote(npcId, ctx.actorId, choiceId, ctx.nowMs)
           session.pendingVote.votes[ctx.actorId] = choiceId
@@ -2257,7 +2889,13 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'coop-dialogue-vote', npcId, resolved: voteResult.resolved, winningChoice: voteResult.winningChoice, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'coop-dialogue-vote',
+              npcId,
+              resolved: voteResult.resolved,
+              winningChoice: voteResult.winningChoice,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
           }
         }
 
@@ -2304,7 +2942,14 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'update-shared-quest', questId, status, awardedXpNow, rewardClaimed: updated.record.rewardClaimed, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'update-shared-quest',
+              questId,
+              status,
+              awardedXpNow,
+              rewardClaimed: updated.record.rewardClaimed,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:quest' }],
           }
         }
@@ -2312,24 +2957,37 @@ export default class BetaGameplayRuntime {
         case 'trigger-ending': {
           const endingId = typeof raw.endingId === 'string' && raw.endingId ? raw.endingId : 'ending-living-one'
           const title = typeof raw.title === 'string' && raw.title ? raw.title : 'The Age of Legends'
-          const rawSlides = Array.isArray(raw.slides) && raw.slides.length > 0
-            ? raw.slides.filter((s): s is string => typeof s === 'string')
-            : ['Shrouded Hills prospered after the bridge was secured.', 'Tarant entered a new era of industry and debate.', 'Kerghan fell in the Void, and Arcanum endured.']
+          const rawSlides =
+            Array.isArray(raw.slides) && raw.slides.length > 0
+              ? raw.slides.filter((s): s is string => typeof s === 'string')
+              : [
+                  'Shrouded Hills prospered after the bridge was secured.',
+                  'Tarant entered a new era of industry and debate.',
+                  'Kerghan fell in the Void, and Arcanum endured.',
+                ]
           this.#coopDialogue.triggerCampaignEnding(endingId, 'victory', rawSlides)
           this.#epilogue = Object.freeze({
             endingId,
             title,
-            slides: Object.freeze(rawSlides.map((text, idx) => Object.freeze({
-              id: `slide-${idx + 1}`,
-              heading: `Epilogue ${idx + 1}`,
-              text,
-            }))),
+            slides: Object.freeze(
+              rawSlides.map((text, idx) =>
+                Object.freeze({
+                  id: `slide-${idx + 1}`,
+                  heading: `Epilogue ${idx + 1}`,
+                  text,
+                }),
+              ),
+            ),
           })
           this.#touched = true
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'trigger-ending', epilogue: this.#epilogue, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
+            result: {
+              kind: 'trigger-ending',
+              epilogue: this.#epilogue,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
             epilogue: this.#epilogue,
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'music', soundId: 'music:epilogue' }],
           }
@@ -2358,9 +3016,10 @@ export default class BetaGameplayRuntime {
               loot: [{ itemId: `${targetNpcId}:trophy`, name: `${raw.registerName} Pouch` }],
             })
           }
-          const baseDmg = typeof raw.damage === 'number' && Number.isFinite(raw.damage) && raw.damage > 0
-            ? Math.trunc(raw.damage)
-            : Math.max(4, Math.trunc((actor.attributes.strength ?? 8) + (actor.skills.melee?.ranks ?? 0) * 3))
+          const baseDmg =
+            typeof raw.damage === 'number' && Number.isFinite(raw.damage) && raw.damage > 0
+              ? Math.trunc(raw.damage)
+              : Math.max(4, Math.trunc((actor.attributes.strength ?? 8) + (actor.skills.melee?.ranks ?? 0) * 3))
           const partyPoses = ctx.activePlayerIds.map(pid => {
             const pos = ctx.activePlayerPositions.get(pid) ?? { mapId: ctx.mapId, location: ctx.location }
             const rec = this.actorStates.ensureActor(pid)
@@ -2374,14 +3033,32 @@ export default class BetaGameplayRuntime {
             this.#records.recordKill(ctx.actorId, targetNpcId)
           }
           const cal = this.#worldClock.now()
-          const aiActions = this.#npcAi.tickAgenda(cal.hour, partyPoses.map(p => ({ ...p, prowling: this.actorStates.ensureActor(p.actorId).prowling })))
+          const aiActions = this.#npcAi.tickAgenda(
+            cal.hour,
+            partyPoses.map(p => ({ ...p, prowling: this.actorStates.ensureActor(p.actorId).prowling })),
+          )
           for (const act of aiActions) this.#npcActivities.set(act.npcId, act.kind)
           this.#touched = true
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'npc-attack', targetNpcId, damage: baseDmg, npcHp: hit.npcHp, killedNow: hit.killedNow, xpAwards: hit.xpAwards, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: hit.killedNow ? 'sfx:npc-death' : 'sfx:melee-hit', sourceTile: ctx.location }],
+            result: {
+              kind: 'npc-attack',
+              targetNpcId,
+              damage: baseDmg,
+              npcHp: hit.npcHp,
+              killedNow: hit.killedNow,
+              xpAwards: hit.xpAwards,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: hit.killedNow ? 'sfx:npc-death' : 'sfx:melee-hit',
+                sourceTile: ctx.location,
+              },
+            ],
           }
         }
 
@@ -2440,26 +3117,43 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'fast-travel', route: ticket.route, remainingGold: ticket.remainingGold, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ambient', soundId: ticket.route.kind === 'train' ? 'ambient:train' : 'ambient:ship' }],
-            ...(destLoc || hasExplicitTile ? {
-              requestedTransition: {
-                destinationLocationId: destLoc?.id ?? ticket.route.toLocationId,
-                targetMapId: typeof raw.targetMapId === 'string' && raw.targetMapId ? raw.targetMapId : (destLoc?.mapId ?? ctx.mapId),
-                sectorX: hasExplicitTile ? Math.floor((raw.tileX as number) / 64) : (destLoc?.x ?? 0),
-                sectorY: hasExplicitTile ? Math.floor((raw.tileY as number) / 64) : (destLoc?.y ?? 0),
-                ...(hasExplicitTile ? { tileX: Math.trunc(raw.tileX as number), tileY: Math.trunc(raw.tileY as number) } : {}),
+            result: {
+              kind: 'fast-travel',
+              route: ticket.route,
+              remainingGold: ticket.remainingGold,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'ambient',
+                soundId: ticket.route.kind === 'train' ? 'ambient:train' : 'ambient:ship',
               },
-            } : {}),
+            ],
+            ...(destLoc || hasExplicitTile
+              ? {
+                  requestedTransition: {
+                    destinationLocationId: destLoc?.id ?? ticket.route.toLocationId,
+                    targetMapId:
+                      typeof raw.targetMapId === 'string' && raw.targetMapId
+                        ? raw.targetMapId
+                        : (destLoc?.mapId ?? ctx.mapId),
+                    sectorX: hasExplicitTile ? Math.floor((raw.tileX as number) / 64) : (destLoc?.x ?? 0),
+                    sectorY: hasExplicitTile ? Math.floor((raw.tileY as number) / 64) : (destLoc?.y ?? 0),
+                    ...(hasExplicitTile
+                      ? { tileX: Math.trunc(raw.tileX as number), tileY: Math.trunc(raw.tileY as number) }
+                      : {}),
+                  },
+                }
+              : {}),
           }
         }
 
         case 'resolve-encounter': {
-          if (!this.#activeEncounter) return { ok: false, code: 'NO_ENCOUNTER', message: 'No Overland random encounter is currently active' }
+          if (!this.#activeEncounter)
+            return { ok: false, code: 'NO_ENCOUNTER', message: 'No Overland random encounter is currently active' }
           const action =
-            raw.action === 'flee' || raw.action === 'evade' || raw.action === 'bribe'
-              ? raw.action
-              : 'fight'
+            raw.action === 'flee' || raw.action === 'evade' || raw.action === 'bribe' ? raw.action : 'fight'
           const enc = this.#activeEncounter
           let awardedXp = 0
           let goldDelta = 0
@@ -2518,7 +3212,13 @@ export default class BetaGameplayRuntime {
               fateUsed,
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: action === 'fight' ? 'sfx:victory' : 'sfx:flee' }],
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: action === 'fight' ? 'sfx:victory' : 'sfx:flee',
+              },
+            ],
           }
         }
 
@@ -2535,7 +3235,9 @@ export default class BetaGameplayRuntime {
               ...(requestedOpen !== undefined ? { open: requestedOpen } : {}),
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:door', sourceTile: ctx.location }],
+            audioCues: [
+              { version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:door', sourceTile: ctx.location },
+            ],
           }
         }
 
@@ -2571,8 +3273,15 @@ export default class BetaGameplayRuntime {
           return {
             ok: true,
             mutated: true,
-            result: { kind: 'adjust-gold', gold: actor.gold, delta, snapshot: this.snapshotFor(ctx.actorId, ctx.mapId) },
-            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
+            result: {
+              kind: 'adjust-gold',
+              gold: actor.gold,
+              delta,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              { version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location },
+            ],
           }
         }
 
@@ -2587,9 +3296,10 @@ export default class BetaGameplayRuntime {
         }
       }
     } catch (error) {
-      const code = error && typeof error === 'object' && 'code' in error && typeof (error as { code: unknown }).code === 'string'
-        ? (error as { code: string }).code
-        : 'BETA_COMMAND_FAILED'
+      const code =
+        error && typeof error === 'object' && 'code' in error && typeof (error as { code: unknown }).code === 'string'
+          ? (error as { code: string }).code
+          : 'BETA_COMMAND_FAILED'
       const message = error instanceof Error ? error.message : String(error)
       return { ok: false, code, message }
     }
@@ -2607,7 +3317,9 @@ export default class BetaGameplayRuntime {
       locks: [...this.#locks.values()].map(l => ({ ...l })),
       sharedQuests: [...this.#sharedQuests.values()].map(q => ({ ...q })),
       epilogue: this.#epilogue,
-      npcs: this.#npcAi.listAllNpcs().map(n => ({ ...n, location: [n.location[0], n.location[1]] as [number, number], loot: [...n.loot] })),
+      npcs: this.#npcAi
+        .listAllNpcs()
+        .map(n => ({ ...n, location: [n.location[0], n.location[1]] as [number, number], loot: [...n.loot] })),
       activeEncounter: this.#activeEncounter,
       touched: this.#touched,
     }
@@ -2622,7 +3334,12 @@ export default class BetaGameplayRuntime {
     if (raw.combatMode === 'realtime' || raw.combatMode === 'turn-based' || raw.combatMode === 'fast-turn-based') {
       this.#combatScheduler.setMode(fromProtocolCombatMode(raw.combatMode))
     }
-    if (raw.calendar && Number.isSafeInteger(raw.calendar.day) && Number.isSafeInteger(raw.calendar.hour) && Number.isSafeInteger(raw.calendar.minute)) {
+    if (
+      raw.calendar &&
+      Number.isSafeInteger(raw.calendar.day) &&
+      Number.isSafeInteger(raw.calendar.hour) &&
+      Number.isSafeInteger(raw.calendar.minute)
+    ) {
       this.#worldClock = new WorldClockAndRestService(
         this.#pendingRestProposalId ? 'coop-ready-check' : 'singleplayer',
         raw.calendar.day,
@@ -2638,14 +3355,26 @@ export default class BetaGameplayRuntime {
       this.#techStates.clear()
       for (const actor of this.actorStates.list()) {
         for (const loc of actor.discoveredLocations) {
-          try { this.#overland.discoverLocation(actor.actorId, loc) } catch { /* ignore */ }
+          try {
+            this.#overland.discoverLocation(actor.actorId, loc)
+          } catch {
+            /* ignore */
+          }
         }
         const spellDefs = actor.knownSpells
           .map(name => ALL_COLLEGE_SPELLS.find(s => s.name === name))
           .filter((s): s is NonNullable<typeof s> => Boolean(s))
           .sort((a, b) => a.tier - b.tier)
         for (const sp of spellDefs) {
-          try { this.#magick.learnSpell(actor.actorId, sp.spellId, Math.max(actor.attributes.willpower ?? 8, sp.willpowerRequired)) } catch { /* ignore */ }
+          try {
+            this.#magick.learnSpell(
+              actor.actorId,
+              sp.spellId,
+              Math.max(actor.attributes.willpower ?? 8, sp.willpowerRequired),
+            )
+          } catch {
+            /* ignore */
+          }
         }
         for (const bName of actor.blessings) {
           this.#records.grantBlessingOrCurse(actor.actorId, {

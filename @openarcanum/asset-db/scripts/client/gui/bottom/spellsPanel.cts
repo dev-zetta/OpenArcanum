@@ -7,7 +7,7 @@ const definition = {
   sprite: `SpellRo`,
   visible: false,
 
-  components: {}
+  components: {},
 } satisfies WidgetDefinition
 
 export = definition

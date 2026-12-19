@@ -1,11 +1,15 @@
 import Utils from '../misc/Utils'
 import type { RealmSchema, RealmStore, RealmRecord } from '../../libs/Realm'
-interface ModelSource {model: Model; filePath: string; loaded: boolean}
+interface ModelSource {
+  model: Model
+  filePath: string
+  loaded: boolean
+}
 function jsonRecord(value: unknown): RealmRecord {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid legacy model JSON')
   return value as RealmRecord
 }
-import type AssetLoader from '../assets/AssetLoader';
+import type AssetLoader from '../assets/AssetLoader'
 
 import Model from './models/Model'
 import * as Schemas from './models/Schemas'
@@ -17,7 +21,6 @@ export default class Database {
   declare assetLoader: AssetLoader
   declare models: Map<string, Model>
   declare realm: RealmStore
-
 
   /**
    *
@@ -92,7 +95,7 @@ export default class Database {
 
     this.realm = await Realm.open({
       path: AGate.getAppPath(`cache/db.realm`),
-      schema: schemas
+      schema: schemas,
     })
 
     for (let schema of schemas) {
@@ -134,7 +137,7 @@ export default class Database {
           models[modelName] = {
             model,
             filePath,
-            loaded: false
+            loaded: false,
           }
         }
       }
@@ -154,7 +157,7 @@ export default class Database {
    */
   async generateModels(modelName: string, models: Record<string, ModelSource>, force: boolean) {
     let current = models[modelName]
-    let {model, loaded, filePath} = current
+    let { model, loaded, filePath } = current
 
     if (loaded) {
       return

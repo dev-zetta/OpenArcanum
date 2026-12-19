@@ -1,9 +1,9 @@
-import type {OriginalSourcePose} from '../shared/ai/OriginalLocomotion'
+import type { OriginalSourcePose } from '../shared/ai/OriginalLocomotion'
 import type { InventoryState } from './PrivateInventoryTypes'
 import type { AttributeId, DerivedNeutralStats } from '../shared/character/NeutralStats'
 import type { CharacterIdentity } from '../shared/character/CharacterCreation'
 import type { CharacterSkillsView } from '../shared/character/CharacterSkills'
-import type {CharacterDisciplinesView} from '../shared/character/CharacterDisciplines'
+import type { CharacterDisciplinesView } from '../shared/character/CharacterDisciplines'
 import type { CombatSnapshot } from './ClientCombatTypes'
 import type { MerchantItemRow, MerchantOffer, MerchantSaleOffer } from '../shared/trade/Merchant'
 
@@ -28,32 +28,53 @@ export interface SupportedCharacterView {
   attributes: CharacterAttribute[]
   derived: DerivedNeutralStats
   skills?: CharacterSkillsView
-  disciplines?:CharacterDisciplinesView
+  disciplines?: CharacterDisciplinesView
 }
 
-export interface UnsupportedCharacterView { kind: 'character'; supported: false }
+export interface UnsupportedCharacterView {
+  kind: 'character'
+  supported: false
+}
 export type CharacterView = SupportedCharacterView | UnsupportedCharacterView
 export type CharacterState =
   | (SupportedCharacterView & { status: 'ready'; revision: number; message: string })
-  | { status: 'unavailable' | 'stale' | 'pending' | 'rejected'; supported: false;
-      kind?: 'character'; revision?: number; message: string }
+  | {
+      status: 'unavailable' | 'stale' | 'pending' | 'rejected'
+      supported: false
+      kind?: 'character'
+      revision?: number
+      message: string
+    }
 
 export interface CharacterRequest {
-  action: 'read' | 'buy-attribute' | 'buy-skill'|'learn-discipline'
+  action: 'read' | 'buy-attribute' | 'buy-skill' | 'learn-discipline'
   revision?: number
   commandId?: number
   promise?: Promise<CharacterState | null>
 }
 
-export interface ConversationOption { id: string; text: string }
-export interface QuestEntry { id: string; title: string; status: 'active' | 'completed'; text: string }
+export interface ConversationOption {
+  id: string
+  text: string
+}
+export interface QuestEntry {
+  id: string
+  title: string
+  status: 'active' | 'completed'
+  text: string
+}
 export interface JournalState {
   status: 'ready' | 'pending' | 'stale' | 'rejected'
   message: string
   revision?: number
   entries: QuestEntry[]
 }
-export interface ConversationTarget { id: string; kind: 'conversation'; label: string; location: [number, number] }
+export interface ConversationTarget {
+  id: string
+  kind: 'conversation'
+  label: string
+  location: [number, number]
+}
 interface ConversationDetails {
   targetId?: string
   speaker?: string
@@ -65,8 +86,15 @@ interface ConversationDetails {
   options: ConversationOption[]
 }
 export type ConversationState =
-  | (ConversationDetails & { status: 'ready'; targetId: string; revision: number;
-      conversationId: string; nodeId: string; speaker: string; text: string })
+  | (ConversationDetails & {
+      status: 'ready'
+      targetId: string
+      revision: number
+      conversationId: string
+      nodeId: string
+      speaker: string
+      text: string
+    })
   | (ConversationDetails & { status: 'pending' | 'closed' | 'stale' | 'rejected' })
 export interface ConversationRequest {
   action: 'talk' | 'reply' | 'close'
@@ -76,17 +104,47 @@ export interface ConversationRequest {
   commandId?: number
   identity?: { actorId: string; mapId?: string; mapEpoch?: number; scriptEpoch?: number }
 }
-export interface JournalRequest { revision: number; promise?: Promise<JournalState | null> }
+export interface JournalRequest {
+  revision: number
+  promise?: Promise<JournalState | null>
+}
 interface MerchantDetails {
-  targetId?: string; sessionId?: string; stockId?: string; speaker?: string; revision?: number
-  message: string; items: MerchantItemRow[]; merchantGold?: number; offers?: readonly MerchantOffer[]; pcGold?: number
-  pcItems?: MerchantItemRow[]; sellOffers?: readonly MerchantSaleOffer[]
+  targetId?: string
+  sessionId?: string
+  stockId?: string
+  speaker?: string
+  revision?: number
+  message: string
+  items: MerchantItemRow[]
+  merchantGold?: number
+  offers?: readonly MerchantOffer[]
+  pcGold?: number
+  pcItems?: MerchantItemRow[]
+  sellOffers?: readonly MerchantSaleOffer[]
 }
 export type MerchantState =
-  | (MerchantDetails & { status: 'ready'; targetId: string; sessionId: string; stockId: string; speaker: string; revision: number; merchantGold: number })
+  | (MerchantDetails & {
+      status: 'ready'
+      targetId: string
+      sessionId: string
+      stockId: string
+      speaker: string
+      revision: number
+      merchantGold: number
+    })
   | (MerchantDetails & { status: 'pending' | 'closed' | 'stale' | 'rejected' })
-export interface ActorCommand { id: number; type?: string; status: string; code?: string; message?: string }
-export interface SessionActor { lastCommand?: ActorCommand | null; movement?: unknown; sourcePose?: OriginalSourcePose | null }
+export interface ActorCommand {
+  id: number
+  type?: string
+  status: string
+  code?: string
+  message?: string
+}
+export interface SessionActor {
+  lastCommand?: ActorCommand | null
+  movement?: unknown
+  sourcePose?: OriginalSourcePose | null
+}
 /** Only validated public actors enter this check. A Stand pose remains idle;
  * native screen offsets and local rendering markers do not imply motion. */
 export function isActorMoving(actor?: Pick<SessionActor, 'movement' | 'sourcePose'>): boolean {
@@ -95,30 +153,61 @@ export function isActorMoving(actor?: Pick<SessionActor, 'movement' | 'sourcePos
 /** Derived from an already validated public actor, never a local movement flag.
  * This permits only reading/cancelling the same accepted attack approach. */
 export function isCombatApproach(actor?: SessionActor): boolean {
-  const command = actor?.lastCommand, movement = actor?.movement
-  return !actor?.sourcePose?.animation && isRecord(movement) && isInteger(movement.commandId) &&
-    command?.type === 'attack' && command.status === 'accepted' && command.id === movement.commandId
+  const command = actor?.lastCommand,
+    movement = actor?.movement
+  return (
+    !actor?.sourcePose?.animation &&
+    isRecord(movement) &&
+    isInteger(movement.commandId) &&
+    command?.type === 'attack' &&
+    command.status === 'accepted' &&
+    command.id === movement.commandId
+  )
 }
-export interface RevisionSnapshot { revision: number; mutationRevision: number; mapId?: string; mapEpoch?: number; scriptEpoch?: number; creationRequired?: boolean }
-export interface SessionSnapshot extends RevisionSnapshot { conversationTargets?: unknown; combat?: CombatSnapshot;
-  pause?:{paused:boolean};checkpoint?:{busy:boolean};creationRequired?:boolean }
+export interface RevisionSnapshot {
+  revision: number
+  mutationRevision: number
+  mapId?: string
+  mapEpoch?: number
+  scriptEpoch?: number
+  creationRequired?: boolean
+}
+export interface SessionSnapshot extends RevisionSnapshot {
+  conversationTargets?: unknown
+  combat?: CombatSnapshot
+  pause?: { paused: boolean }
+  checkpoint?: { busy: boolean }
+  creationRequired?: boolean
+}
 
 /** Only the private command surface consumed by these sessions. Wire replies
  * remain unknown until the corresponding session has validated their shape. */
 export interface SessionAuthority {
   /** Opaque identity of this joined private dialogue recipient, if supported. */
-  conversationOwnerIdentity?():string|null
+  conversationOwnerIdentity?(): string | null
   nextId: number
   character(actorId: string): Promise<unknown>
   buyAttribute(actorId: string, statId: string, revision: number): Promise<unknown>
   buySkill(actorId: string, skillId: string, revision: number): Promise<unknown>
-  learnDiscipline?(actorId:string,disciplineId:string,revision:number):Promise<unknown>
+  learnDiscipline?(actorId: string, disciplineId: string, revision: number): Promise<unknown>
   talk(actorId: string, targetId: string): Promise<unknown>
   reply(actorId: string, targetId: string, conversationId: string, optionId: string, revision: number): Promise<unknown>
   closeConversation(actorId: string, targetId: string, conversationId: string): Promise<unknown>
   closeMerchant?(actorId: string, targetId: string, sessionId: string): Promise<unknown>
-  buyMerchant?(actorId: string, targetId: string, sessionId: string, offerId: string, expectedRevision: number): Promise<unknown>
-  sellMerchant?(actorId: string, targetId: string, sessionId: string, offerId: string, expectedRevision: number): Promise<unknown>
+  buyMerchant?(
+    actorId: string,
+    targetId: string,
+    sessionId: string,
+    offerId: string,
+    expectedRevision: number,
+  ): Promise<unknown>
+  sellMerchant?(
+    actorId: string,
+    targetId: string,
+    sessionId: string,
+    offerId: string,
+    expectedRevision: number,
+  ): Promise<unknown>
   journal(actorId: string): Promise<unknown>
 }
 
@@ -141,10 +230,16 @@ export interface SessionClient {
   characterRequest: CharacterRequest | null
   conversationRequest: ConversationRequest | null
   journalRequest: JournalRequest | null
-  assertAuthorityCommandReady(options?: { allowPaused?: boolean; allowCombatAction?: boolean; allowUnable?: boolean }): void
+  assertAuthorityCommandReady(options?: {
+    allowPaused?: boolean
+    allowCombatAction?: boolean
+    allowUnable?: boolean
+  }): void
   invalidateConversation(): void
   invalidateMerchant?(message?: string): void
-  getMerchantSession?(): { acceptOpen(response: unknown, targetId: string, minimumRevision: number): MerchantState | null }
+  getMerchantSession?(): {
+    acceptOpen(response: unknown, targetId: string, minimumRevision: number): MerchantState | null
+  }
   clearContainerInspection(): void
   useTarget(targetId: string, options: { conversationAction: true }): Promise<unknown>
   getCharacterSession(): { apply(view: unknown, revision: number): CharacterState | null }

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type {PreparedScriptTransaction} from '../../shared/scripting/ScriptEngine'
-import type {AuthorityEntity} from './AuthorityTypes'
+import type { PreparedScriptTransaction } from '../../shared/scripting/ScriptEngine'
+import type { AuthorityEntity } from './AuthorityTypes'
 import type AuthorityTileScripts from './AuthorityTileScripts'
 import type AuthoritySectorScripts from './AuthoritySectorScripts'
 import type AuthorityFollowerNewSector from './AuthorityFollowerNewSector'
-import {authorityMapId} from './AuthorityWorldScope'
+import { authorityMapId } from './AuthorityWorldScope'
 
 export type AuthorityPositionScriptMode = 1 | 2
 export interface AuthorityPositionScriptOptions {
@@ -29,9 +29,14 @@ export interface AuthorityPositionScriptOptions {
  * notification, lighting and final render invalidation belong to the host's
  * surrounding refresh stages; this is not a complete native refresh grant. */
 export function executeAuthorityPositionScripts(options: AuthorityPositionScriptOptions): number {
-  const {actor, player, mode, tile, sector, followers, onPrepared, capturedLocation: location} = options
+  const { actor, player, mode, tile, sector, followers, onPrepared, capturedLocation: location } = options
   if (mode !== 1 && mode !== 2) throw new Error('Authority position scripts: mode must be 1 or 2')
-  if (!Array.isArray(location) || location.length !== 2 || !Number.isSafeInteger(location[0]) || !Number.isSafeInteger(location[1])) {
+  if (
+    !Array.isArray(location) ||
+    location.length !== 2 ||
+    !Number.isSafeInteger(location[0]) ||
+    !Number.isSafeInteger(location[1])
+  ) {
     throw new Error('Authority position scripts: captured LOCATION must contain two integers')
   }
   const captured = Object.freeze([location[0], location[1]]) as readonly [number, number]
@@ -45,12 +50,18 @@ export function executeAuthorityPositionScripts(options: AuthorityPositionScript
   // notification may name another type without granting it a tile callback.
   if (tile && (actor.base.type === 'Pc' || actor.base.type === 'Npc')) {
     const transaction = tile.prepareUse(actor, mapId(), captured)
-    if (transaction) {onPrepared(transaction); committed++}
+    if (transaction) {
+      onPrepared(transaction)
+      committed++
+    }
   }
   if (mode === 2 && actor === player && actor.base.type === 'Pc') {
     if (sector) {
       const transaction = sector.prepareUse(player, mapId(), captured)
-      if (transaction) {onPrepared(transaction); committed++}
+      if (transaction) {
+        onPrepared(transaction)
+        committed++
+      }
     }
     // Capture direct followers only after sector Use and its header writeback.
     committed += followers?.dispatch(onPrepared) ?? 0

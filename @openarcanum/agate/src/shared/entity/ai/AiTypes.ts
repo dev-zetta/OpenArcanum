@@ -16,10 +16,14 @@ export interface AiScheme {
   actions?: Record<string, AiScheme> | Map<string, AiScheme>
   priority?: number
   totalActions?: number
-  action?: new(actor: Actor, scheme: AiScheme, context: AiContext, score: number) => Action
+  action?: new (actor: Actor, scheme: AiScheme, context: AiContext, score: number) => Action
   rules?: Record<string, (context: AiContext) => number | undefined>
 }
-export interface ActionNode { actions: Map<string, Action>; addAction(action: Action): void; removeAction(action: Action): void }
+export interface ActionNode {
+  actions: Map<string, Action>
+  addAction(action: Action): void
+  removeAction(action: Action): void
+}
 export interface ActionCallbacks {
   findPath?(this: Action): boolean
   onStart?(this: Action): void
@@ -28,4 +32,6 @@ export interface ActionCallbacks {
   onChildStarted?(this: Action, action: Action): void
   onChildStopped?(this: Action, action: Action): void
 }
-export function isAiEntity(entity: Entity): entity is AiEntity { return !!entity.critter }
+export function isAiEntity(entity: Entity): entity is AiEntity {
+  return !!entity.critter
+}

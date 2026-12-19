@@ -12,14 +12,16 @@ export const statSync = () => disabled('fs.statSync')
 export const promises = Object.freeze({
   readdir: () => disabled('fs.promises.readdir'),
   mkdir: () => disabled('fs.promises.mkdir'),
-  writeFile: () => disabled('fs.promises.writeFile')
+  writeFile: () => disabled('fs.promises.writeFile'),
 })
 export const fileSync = () => disabled('find.fileSync')
 export const pool = () => ({ exec: () => disabled('workerpool.exec') })
 export const createRequire = () => disabled('module.createRequire')
 
 export class ServerDisabled {
-  constructor() { disabled('ServerEngine') }
+  constructor() {
+    disabled('ServerEngine')
+  }
 }
 
 export default class DisabledModule {
@@ -33,5 +35,7 @@ export default class DisabledModule {
   static fileSync = fileSync
   static pool = pool
   static createRequire = createRequire
-  constructor() { disabled('Node-only runtime module') }
+  constructor() {
+    disabled('Node-only runtime module')
+  }
 }

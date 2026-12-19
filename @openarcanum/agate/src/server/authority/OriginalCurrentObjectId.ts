@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {types} from 'node:util'
-import type {OriginalObjectHandle} from '@openarcanum/original-formats/maps/OriginalObjectPool'
+import { types } from 'node:util'
+import type { OriginalObjectHandle } from '@openarcanum/original-formats/maps/OriginalObjectPool'
 
 /** Native LOCATION: original x in low, original y in high. */
-export interface OriginalCurrentObjectIdLocation {readonly low: number; readonly high: number}
+export interface OriginalCurrentObjectIdLocation {
+  readonly low: number
+  readonly high: number
+}
 export type OriginalCurrentObjectIdReport = 'resident-positional-id' | 'invalid-object-id'
 export interface OriginalPositionalObjectIdHost {
   typeId(subject: OriginalObjectHandle): number
@@ -38,17 +41,39 @@ export interface OriginalCurrentObjectIdHost extends OriginalPositionalObjectIdH
 }
 export class OriginalCurrentObjectIdError extends Error {
   readonly code = 'UNSUPPORTED_ORIGINAL_CURRENT_OBJECT_ID'
-  constructor(detail: string) {super(`Original current ObjectID: ${detail}`); this.name = 'OriginalCurrentObjectIdError'}
+  constructor(detail: string) {
+    super(`Original current ObjectID: ${detail}`)
+    this.name = 'OriginalCurrentObjectIdError'
+  }
 }
-const fail = (detail: string): never => {throw new OriginalCurrentObjectIdError(detail)}
-const uint = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff
-const sint = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff
+const fail = (detail: string): never => {
+  throw new OriginalCurrentObjectIdError(detail)
+}
+const uint = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff
+const sint = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff
 function words(value: unknown): OriginalObjectHandle {
-  if (!value || typeof value !== 'object' || types.isProxy(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
-    Reflect.ownKeys(value).length !== 2) return fail('two own unsigned words required')
-  const low = Object.getOwnPropertyDescriptor(value, 'low'), high = Object.getOwnPropertyDescriptor(value, 'high')
-  if (!low || !high || !Object.hasOwn(low, 'value') || !Object.hasOwn(high, 'value') || !uint(low.value) || !uint(high.value)) return fail('two own unsigned words required')
-  return Object.freeze({low: low.value, high: high.value})
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    types.isProxy(value) ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
+    Reflect.ownKeys(value).length !== 2
+  )
+    return fail('two own unsigned words required')
+  const low = Object.getOwnPropertyDescriptor(value, 'low'),
+    high = Object.getOwnPropertyDescriptor(value, 'high')
+  if (
+    !low ||
+    !high ||
+    !Object.hasOwn(low, 'value') ||
+    !Object.hasOwn(high, 'value') ||
+    !uint(low.value) ||
+    !uint(high.value)
+  )
+    return fail('two own unsigned words required')
+  return Object.freeze({ low: low.value, high: high.value })
 }
 const typedArray = Object.getPrototypeOf(Uint8Array.prototype) as object
 const arrayKind = Object.getOwnPropertyDescriptor(typedArray, Symbol.toStringTag)!.get!
@@ -56,29 +81,56 @@ const arrayLength = Object.getOwnPropertyDescriptor(typedArray, 'byteLength')!.g
 const arrayOffset = Object.getOwnPropertyDescriptor(typedArray, 'byteOffset')!.get!
 const arrayBuffer = Object.getOwnPropertyDescriptor(typedArray, 'buffer')!.get!
 function bytes(value: unknown): Buffer {
-  if (!value || typeof value !== 'object' || types.isProxy(value) || !ArrayBuffer.isView(value) ||
-    arrayKind.call(value) !== 'Uint8Array' || arrayLength.call(value) !== 24) return fail('exactly24 ObjectID bytes required')
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    types.isProxy(value) ||
+    !ArrayBuffer.isView(value) ||
+    arrayKind.call(value) !== 'Uint8Array' ||
+    arrayLength.call(value) !== 24
+  )
+    return fail('exactly24 ObjectID bytes required')
   const buffer = arrayBuffer.call(value) as ArrayBuffer
   if (types.isSharedArrayBuffer(buffer)) return fail('shared ObjectID bytes are unsupported')
   return Buffer.from(Buffer.from(buffer, arrayOffset.call(value) as number, 24))
 }
-const POSITION_METHODS = Object.freeze(['typeId','flags','location','temporaryId','currentMap','report'] as const)
-const METHODS = Object.freeze([...POSITION_METHODS, 'isValidHandle','reverseLookup','lockObjectId','unlock','writeObjectId','editor',
-  'initializeGuid','cacheInsert','writeModified','isValidObjectId'] as const)
+const POSITION_METHODS = Object.freeze(['typeId', 'flags', 'location', 'temporaryId', 'currentMap', 'report'] as const)
+const METHODS = Object.freeze([
+  ...POSITION_METHODS,
+  'isValidHandle',
+  'reverseLookup',
+  'lockObjectId',
+  'unlock',
+  'writeObjectId',
+  'editor',
+  'initializeGuid',
+  'cacheInsert',
+  'writeModified',
+  'isValidObjectId',
+] as const)
 const executing = new WeakSet<object>()
-type Method = typeof METHODS[number]
+type Method = (typeof METHODS)[number]
 type Functions = Partial<Record<Method, (...args: unknown[]) => unknown>>
 function functions(host: OriginalPositionalObjectIdHost, methods: readonly Method[]): Functions {
-  if (!host || typeof host !== 'object' || types.isProxy(host) || ![Object.prototype, null].includes(Object.getPrototypeOf(host))) return fail('explicit complete host required')
+  if (
+    !host ||
+    typeof host !== 'object' ||
+    types.isProxy(host) ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(host))
+  )
+    return fail('explicit complete host required')
   const result: Functions = Object.create(null)
   for (const name of methods) {
-    const descriptor = Object.getOwnPropertyDescriptor(host, name), fn: unknown = descriptor && Object.hasOwn(descriptor, 'value') ? descriptor.value : undefined
-    if (typeof fn !== 'function' || types.isProxy(fn) || types.isAsyncFunction(fn) || types.isGeneratorFunction(fn)) return fail(`synchronous ${name} host required`)
+    const descriptor = Object.getOwnPropertyDescriptor(host, name),
+      fn: unknown = descriptor && Object.hasOwn(descriptor, 'value') ? descriptor.value : undefined
+    if (typeof fn !== 'function' || types.isProxy(fn) || types.isAsyncFunction(fn) || types.isGeneratorFunction(fn))
+      return fail(`synchronous ${name} host required`)
     result[name] = (...args) => {
       const value: unknown = Reflect.apply(fn, host, args)
       if (value && (typeof value === 'object' || typeof value === 'function')) {
         if (types.isPromise(value)) {
-          if (Object.getPrototypeOf(value) === Promise.prototype && !Object.hasOwn(value, 'constructor')) void Promise.prototype.then.call(value, undefined, () => {})
+          if (Object.getPrototypeOf(value) === Promise.prototype && !Object.hasOwn(value, 'constructor'))
+            void Promise.prototype.then.call(value, undefined, () => {})
           return fail(`${name} must finish synchronously`)
         }
         if (types.isProxy(value)) return fail(`${name} returned a proxy`)
@@ -97,8 +149,12 @@ const call = (fn: Functions, name: Method, ...args: unknown[]): unknown => fn[na
 function effect(fn: Functions, name: Method, ...args: unknown[]): void {
   if (call(fn, name, ...args) !== undefined) fail(`${name} must return no value`)
 }
-function boolean(value: unknown): boolean {return typeof value === 'boolean' ? value : fail('host must return a boolean')}
-function word(value: unknown): number {return uint(value) ? value : fail('host must return an unsigned DWORD')}
+function boolean(value: unknown): boolean {
+  return typeof value === 'boolean' ? value : fail('host must return a boolean')
+}
+function word(value: unknown): number {
+  return uint(value) ? value : fail('host must return an unsigned DWORD')
+}
 function typeId(fn: Functions, subject: OriginalObjectHandle): number {
   const value = word(call(fn, 'typeId', subject))
   return value < 18 ? value : fail('host type is outside the eighteen native families')
@@ -119,7 +175,8 @@ function position(previous: Buffer, subject: OriginalObjectHandle, fn: Functions
     return result
   }
   const location = words(call(fn, 'location', subject))
-  result.writeUInt32LE(location.low, 8); result.writeUInt32LE(location.high, 12)
+  result.writeUInt32LE(location.low, 8)
+  result.writeUInt32LE(location.high, 12)
   const temporaryId = call(fn, 'temporaryId', subject)
   if (!sint(temporaryId)) return fail('host TEMP_ID must be signed32')
   result.writeInt32LE(temporaryId, 16)
@@ -134,12 +191,21 @@ function position(previous: Buffer, subject: OriginalObjectHandle, fn: Functions
  * ordinal is automatically admitted as a live TEMP_ID or current native map.
  * This detached projection publishes no intermediate writes. If a read throws,
  * it does not reproduce the native constructor's partially written live union. */
-export function createOriginalPositionalObjectId(previousObjectId: Uint8Array, input: OriginalObjectHandle,
-  host: OriginalPositionalObjectIdHost): Uint8Array {
-  const previous = bytes(previousObjectId), subject = words(input), fn = functions(host, POSITION_METHODS)
+export function createOriginalPositionalObjectId(
+  previousObjectId: Uint8Array,
+  input: OriginalObjectHandle,
+  host: OriginalPositionalObjectIdHost,
+): Uint8Array {
+  const previous = bytes(previousObjectId),
+    subject = words(input),
+    fn = functions(host, POSITION_METHODS)
   if (executing.has(host)) return fail('host execution is nonreentrant')
   executing.add(host)
-  try {return position(previous, subject, fn)} finally {executing.delete(host)}
+  try {
+    return position(previous, subject, fn)
+  } finally {
+    executing.delete(host)
+  }
 }
 
 /** 00407EF0's mutable getter, scoped to a trusted nonreentrant synchronous
@@ -157,7 +223,8 @@ export function createOriginalPositionalObjectId(previousObjectId: Uint8Array, i
  * authority, and has no implicit current-world binding.
  */
 export function getOriginalCurrentObjectId(input: OriginalObjectHandle, host: OriginalCurrentObjectIdHost): Uint8Array {
-  const subject = words(input), fn = functions(host, METHODS)
+  const subject = words(input),
+    fn = functions(host, METHODS)
   if (executing.has(host)) return fail('host execution is nonreentrant')
   executing.add(host)
   try {
@@ -167,10 +234,12 @@ export function getOriginalCurrentObjectId(input: OriginalObjectHandle, host: Or
     try {
       let current = bytes(locked)
       if (current.readInt16LE() === 0) {
-        if (!boolean(call(fn, 'editor')) && originalObjectIdStaticDomain(typeId(fn, subject)) && isStatic(fn, subject)) current = position(current, subject, fn)
+        if (!boolean(call(fn, 'editor')) && originalObjectIdStaticDomain(typeId(fn, subject)) && isStatic(fn, subject))
+          current = position(current, subject, fn)
         else {
           const generated = bytes(call(fn, 'initializeGuid', Buffer.from(current)))
-          if (generated.readInt16LE() !== 2 || !generated.subarray(2, 8).equals(current.subarray(2, 8))) return fail('GUID delegate must preserve padding and set TAG2')
+          if (generated.readInt16LE() !== 2 || !generated.subarray(2, 8).equals(current.subarray(2, 8)))
+            return fail('GUID delegate must preserve padding and set TAG2')
           current = generated
         }
         effect(fn, 'writeObjectId', subject, Buffer.from(current))

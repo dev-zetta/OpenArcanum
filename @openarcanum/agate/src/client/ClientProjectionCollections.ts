@@ -15,16 +15,29 @@ export function captureProjectionCollection(value: unknown, bucket = false): (()
     return () => value.size === entries.length && [...value].every((entry, index) => entry === entries[index])
   }
   if (bucket && value && typeof value === 'object') {
-    const prototype = Object.getPrototypeOf(value), keys = Reflect.ownKeys(value)
+    const prototype = Object.getPrototypeOf(value),
+      keys = Reflect.ownKeys(value)
     const descriptors = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(value, key)!]))
     return () => {
       const currentKeys = Reflect.ownKeys(value)
-      return Object.getPrototypeOf(value) === prototype && keys.length === currentKeys.length && keys.every((key, index) => {
-        if (currentKeys[index] !== key) return false
-        const before = descriptors.get(key)!, current = Object.getOwnPropertyDescriptor(value, key)
-        return !!current && before.value === current.value && before.get === current.get && before.set === current.set &&
-          before.writable === current.writable && before.enumerable === current.enumerable && before.configurable === current.configurable
-      })
+      return (
+        Object.getPrototypeOf(value) === prototype &&
+        keys.length === currentKeys.length &&
+        keys.every((key, index) => {
+          if (currentKeys[index] !== key) return false
+          const before = descriptors.get(key)!,
+            current = Object.getOwnPropertyDescriptor(value, key)
+          return (
+            !!current &&
+            before.value === current.value &&
+            before.get === current.get &&
+            before.set === current.set &&
+            before.writable === current.writable &&
+            before.enumerable === current.enumerable &&
+            before.configurable === current.configurable
+          )
+        })
+      )
     }
   }
   return undefined

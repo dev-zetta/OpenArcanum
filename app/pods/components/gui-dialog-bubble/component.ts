@@ -21,7 +21,6 @@ class GuiDialogBubble extends GuiWidget {
    *
    */
 
-
   setEntity(entity: GuiEntity) {
     this.entity = entity
     //
@@ -44,7 +43,6 @@ class GuiDialogBubble extends GuiWidget {
     this.set(`widget.value`, value)
   }
 
-
   aiActionsToString(actions: Map<string, GuiAIAction> | undefined, indent = ''): string {
     if (!actions) {
       return ''
@@ -52,8 +50,8 @@ class GuiDialogBubble extends GuiWidget {
 
     let result = ''
     for (let [name, action] of actions) {
-      result += indent + action.toString() + "<br />"
-      result += this.aiActionsToString(action.actions, indent + ">>")
+      result += indent + action.toString() + '<br />'
+      result += this.aiActionsToString(action.actions, indent + '>>')
     }
 
     return result
@@ -79,26 +77,22 @@ class GuiDialogBubble extends GuiWidget {
   //
 
   update(entity = this.entity) {
-
     if (!entity) return
-    let {visual, critter} = entity
+    let { visual, critter } = entity
 
     if (!visual) {
       return
     }
 
-    let {classes} = visual
+    let { classes } = visual
     if (!classes) {
       return
     }
-
 
     let { sprite } = classes.current
     if (!sprite) {
       return
     }
-
-
 
     let position = sprite.getGlobalPosition()
 
@@ -107,15 +101,10 @@ class GuiDialogBubble extends GuiWidget {
     let bubbleWidth = clientRect.width
     let bubbleHeight = clientRect.height
 
-
-    let data = [
-      this.aiActionsToString(critter?.aiState.actions),
-      classes.current.animation
-
-    ]
+    let data = [this.aiActionsToString(critter?.aiState.actions), classes.current.animation]
 
     this.setValue(data) // `${position.x}, ${position.y}`
-    this.setPosition(position.x - bubbleWidth /2, position.y - bubbleHeight)
+    this.setPosition(position.x - bubbleWidth / 2, position.y - bubbleHeight)
   }
 }
 

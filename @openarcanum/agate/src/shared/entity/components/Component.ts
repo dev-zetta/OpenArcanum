@@ -9,7 +9,6 @@ export default class Component extends GameComponent {
   declare entity: Entity
   declare flags: Flags
 
-
   /**
    *
    * @param entity
@@ -25,7 +24,7 @@ export default class Component extends GameComponent {
    * @param params
    * @param data
    */
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     //super.init(params)
     this.entity = params.entity
   }

@@ -75,10 +75,10 @@ caused by comparing checkpoint object prototypes; the corrected comparison in
 The original first-free scan considers all 216 slots. The freed attack slot is
 not necessarily its result. The real replay observes:
 
-| Item | Slot | Generation | Allocation serial | Interval |
-|---|---:|---:|---:|---:|
-| Retiring attack | 3 | 2 | 5 | 200 ms |
-| New NPC fidget | 2 | 4 | 12 | 125 ms |
+| Item            | Slot | Generation | Allocation serial | Interval |
+| --------------- | ---: | ---------: | ----------------: | -------: |
+| Retiring attack |    3 |          2 |                 5 |   200 ms |
+| New NPC fidget  |    2 |          4 |                12 |   125 ms |
 
 Slot 2 was already free and retained its own 125 ms frame interval. Goal 2
 inherits that physical slot history, rather than the retiring attack's 200 ms

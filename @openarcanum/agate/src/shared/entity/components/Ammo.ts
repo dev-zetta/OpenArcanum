@@ -4,7 +4,6 @@ export default class Ammo extends Component {
   declare quantity: number
   declare type: number
 
-
   /**
    *
    */
@@ -12,7 +11,7 @@ export default class Ammo extends Component {
     super()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
   }
 }

@@ -1,5 +1,5 @@
-import type {AuthorityProtocolVersion} from '../shared/AuthorityProtocol'
-export type {AuthorityPresentation} from '../shared/written/WrittenPresentationEvent'
+import type { AuthorityProtocolVersion } from '../shared/AuthorityProtocol'
+export type { AuthorityPresentation } from '../shared/written/WrittenPresentationEvent'
 /** Owner-only notification. Item identities remain in private query responses. */
 export interface AuthorityInventoryInvalidation {
   version: AuthorityProtocolVersion
@@ -12,4 +12,7 @@ export interface ScriptMessageState {
   epoch: number
   sequence: number
 }
-export interface ScriptObjectState { id: string; off: boolean }
+export interface ScriptObjectState {
+  id: string
+  off: boolean
+}

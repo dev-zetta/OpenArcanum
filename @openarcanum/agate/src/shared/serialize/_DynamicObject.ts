@@ -5,9 +5,15 @@ import BaseTypes from './BaseTypes'
 import MathUtils from '../misc/MathUtils'
 
 interface PhysicalProps {
-  playerId?: number; position?: TwoVector; velocity?: TwoVector;
-  angle?: number; mass?: number; angularVelocity?: number;
-   width?: number; height?: number; isStatic?: number
+  playerId?: number
+  position?: TwoVector
+  velocity?: TwoVector
+  angle?: number
+  mass?: number
+  angularVelocity?: number
+  width?: number
+  height?: number
+  isStatic?: number
 }
 
 /**
@@ -76,9 +82,9 @@ class DynamicObject extends GameObject {
         height: { type: 'int16' },
         isStatic: { type: 'uint8' },
         velocity: { type: 'class' },
-        angle: { type: 'float' }
+        angle: { type: 'float' },
       },
-      super.netScheme
+      super.netScheme,
     )
   }
 
@@ -97,7 +103,11 @@ class DynamicObject extends GameObject {
    * @param {Number} props.height - object height
    * @param {Number} props.width - object width
    */
-  constructor(gameEngine: ConstructorParameters<typeof GameObject>[0], options?: ConstructorParameters<typeof GameObject>[1], props?: PhysicalProps) {
+  constructor(
+    gameEngine: ConstructorParameters<typeof GameObject>[0],
+    options?: ConstructorParameters<typeof GameObject>[1],
+    props?: PhysicalProps,
+  ) {
     super(gameEngine, options)
 
     /**
@@ -313,8 +323,14 @@ class DynamicObject extends GameObject {
     this.deceleration = other.deceleration
   }
 
-  bendToCurrent(original: DynamicObject, percent: number, worldSettings: unknown, isLocal: boolean, increments: number) {
-    let bending = {increments, percent}
+  bendToCurrent(
+    original: DynamicObject,
+    percent: number,
+    worldSettings: unknown,
+    isLocal: boolean,
+    increments: number,
+  ) {
+    let bending = { increments, percent }
     // if the object has defined a bending multiples for this object, use them
     let positionBending = Object.assign({}, bending, this.bending.position)
     let velocityBending = Object.assign({}, bending, this.bending.velocity)
@@ -328,22 +344,10 @@ class DynamicObject extends GameObject {
 
     // get the incremental delta position & velocity
     this.incrementScale = percent / increments
-    this.bendingPositionDelta = original.position.getBendingDelta(
-      this.position,
-      positionBending
-    )
-    this.bendingVelocityDelta = original.velocity.getBendingDelta(
-      this.velocity,
-      velocityBending
-    )
+    this.bendingPositionDelta = original.position.getBendingDelta(this.position, positionBending)
+    this.bendingVelocityDelta = original.velocity.getBendingDelta(this.velocity, velocityBending)
     this.bendingAngleDelta =
-      MathUtils.interpolateDeltaWithWrapping(
-        original.angle,
-        this.angle,
-        angleBending.percent,
-        0,
-        360
-      ) / increments
+      MathUtils.interpolateDeltaWithWrapping(original.angle, this.angle, angleBending.percent, 0, 360) / increments
 
     this.bendingTarget = Reflect.construct(this.constructor, []) as DynamicObject
     this.bendingTarget.syncTo(this)
@@ -364,12 +368,8 @@ class DynamicObject extends GameObject {
     let timeFactor = 1
     if (stepDesc && stepDesc.dt) timeFactor = stepDesc.dt / (1000 / 60)
 
-    const posDelta = this.bendingPositionDelta
-      .clone()
-      .multiplyScalar(timeFactor)
-    const velDelta = this.bendingVelocityDelta
-      .clone()
-      .multiplyScalar(timeFactor)
+    const posDelta = this.bendingPositionDelta.clone().multiplyScalar(timeFactor)
+    const velDelta = this.bendingVelocityDelta.clone().multiplyScalar(timeFactor)
     this.position.add(posDelta)
     this.velocity.add(velDelta)
     this.angle += this.bendingAngleDelta * timeFactor
@@ -382,7 +382,7 @@ class DynamicObject extends GameObject {
     // registration point is in the middle
     return {
       min: [this.x - this.width / 2, this.y - this.height / 2],
-      max: [this.x + this.width / 2, this.y + this.height / 2]
+      max: [this.x + this.width / 2, this.y + this.height / 2],
     }
   }
 

@@ -24,7 +24,6 @@ export default class Npc extends Component {
   declare waypoints: WaypointList
   declare currentWaypoint: number | null | undefined
 
-
   /**
    *
    */
@@ -36,7 +35,7 @@ export default class Npc extends Component {
     this.standpointNight = new Location()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
 
     // Components are pooled. An instance-only profile must not opt the next

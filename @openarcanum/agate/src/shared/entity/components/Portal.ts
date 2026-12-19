@@ -7,7 +7,6 @@ export default class Portal extends Component {
   declare keyID: number
   declare notifyNPC: number
 
-
   /**
    *
    */
@@ -15,7 +14,7 @@ export default class Portal extends Component {
     super()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
   }
 }

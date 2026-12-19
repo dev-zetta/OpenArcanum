@@ -16,10 +16,10 @@ export default {
     `Facade`,
     `Monster`,
     `UniqueNpc`,
-    `EyeCandy`
+    `EyeCandy`,
   ]),
 
   Gender: new Enum([`Female`, `Male`, `Both`]),
   Shield: new Enum([`None`, `Shield`]),
-  Race: new Enum([`Human`, `Dwarf`, `Gnome`, `Halfling`, `Elf`])
+  Race: new Enum([`Human`, `Dwarf`, `Gnome`, `Halfling`, `Elf`]),
 }

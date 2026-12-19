@@ -14,9 +14,13 @@ export const DEFAULT_AUDIO_MIXER: AudioMixerSettings = Object.freeze({
   categories: Object.freeze({ music: 0.75, ambient: 0.8, sfx: 0.9, voice: 1.0 }),
 })
 
-const clamp01 = (value: number): number => Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0
+const clamp01 = (value: number): number => (Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0)
 
-export function normalizeAudioMixer(input: Omit<Partial<AudioMixerSettings>, 'categories'> & { readonly categories?: Partial<Record<AudioCategory, number>> }): AudioMixerSettings {
+export function normalizeAudioMixer(
+  input: Omit<Partial<AudioMixerSettings>, 'categories'> & {
+    readonly categories?: Partial<Record<AudioCategory, number>>
+  },
+): AudioMixerSettings {
   return Object.freeze({
     masterVolume: clamp01(input.masterVolume ?? DEFAULT_AUDIO_MIXER.masterVolume),
     muted: Boolean(input.muted ?? DEFAULT_AUDIO_MIXER.muted),
@@ -64,7 +68,10 @@ export class VoiceLineController {
   #interruptedCount = 0
   readonly #missing: string[] = []
 
-  playLine(lineId: string, assetAvailable: boolean): { readonly playing: boolean; readonly interruptedPrevious: boolean } {
+  playLine(
+    lineId: string,
+    assetAvailable: boolean,
+  ): { readonly playing: boolean; readonly interruptedPrevious: boolean } {
     const interruptedPrevious = this.#activeLineId !== null && this.#activeLineId !== lineId
     if (interruptedPrevious) this.#interruptedCount += 1
     if (!assetAvailable) {

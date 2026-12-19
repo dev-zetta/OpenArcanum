@@ -11,20 +11,21 @@ export default {
 
     let { targetEntity } = state
 
-    let moving = aiState.hasAny([
-      State.Flags.Moving,
-      State.Flags.PlanningToMove
-    ])
+    let moving = aiState.hasAny([State.Flags.Moving, State.Flags.PlanningToMove])
 
     // if (!moving || (moving && ) {
     //   return Action.Score100
     // }
 
-    if (typeof context.distanceToTarget === 'number' && typeof context.minDistance === 'number' && context.distanceToTarget > context.minDistance) {
+    if (
+      typeof context.distanceToTarget === 'number' &&
+      typeof context.minDistance === 'number' &&
+      context.distanceToTarget > context.minDistance
+    ) {
       //lle(`distance`, context.distanceToTarget, context.minDistance)
       return Action.Score100
     }
 
     return Action.NoScore
-  }
+  },
 }

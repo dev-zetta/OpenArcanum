@@ -3,7 +3,10 @@ const assert: typeof import('node:assert/strict') = require('node:assert/strict'
 const { test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const path = require('node:path') as typeof import('node:path')
-const { RetailDatVirtualFs, normalizeRetailVirtualPath } = require('../../original-formats/dist/maps/RetailDatVirtualFs.cjs')
+const {
+  RetailDatVirtualFs,
+  normalizeRetailVirtualPath,
+} = require('../../original-formats/dist/maps/RetailDatVirtualFs.cjs')
 
 const root = path.resolve(__dirname, '../../..')
 const scratchRoot = path.join(root, 'local-tmp')
@@ -37,4 +40,3 @@ test('Offline converter input reader RetailDatVirtualFs resolves loose precedenc
     await fs.rm(dir, { recursive: true, force: true })
   }
 })
-

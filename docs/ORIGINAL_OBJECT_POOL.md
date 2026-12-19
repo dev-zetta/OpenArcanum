@@ -12,17 +12,17 @@ is shared with the converter through its matching reexport. Handles are frozen
 `{low, high}` unsigned DWORD pairs. Handle construction uses `bigint`.
 The pool keeps its headers and generation state per instance.
 
-| API | Contract |
-| --- | --- |
-| `new OriginalObjectPool({initialGeneration, maxSlots?})` | Explicit generation from 1 through `0x7FFFFF`; default modern limit 100,000 slots |
-| `createOriginalPoolInitialGeneration(word)` | Return `(word & 0x3FFFFF) * 2 + 1` for a supplied signed or unsigned 32-bit word; read no clock |
-| `allocate()` | Allocate normally or consume the pending requested handle; return a frozen handle, or null at the admission limit |
-| `release(handle)` | Release a current non-null handle; stale, duplicate and null releases fault before mutation |
-| `request(handle)` | Admit a released slot or extend the used range with released placeholders; preserve native free-prefix behavior |
-| `isValidHandle(handle)` | Check the admitted slot, header generation and live status; the all-zero handle is valid but empty |
-| `slotOf(handle)` | Extract an admitted non-null marked slot; reject unsafe negative or oversized indices |
-| `walk()` | Return frozen live-header entries in descending slot order; return empty when the live counter is zero |
-| `snapshot()` / `OriginalObjectPool.fromSnapshot(state, {maxSlots?})` | Capture detached frozen version-1 data and validate an independent restoration |
+| API                                                                  | Contract                                                                                                          |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `new OriginalObjectPool({initialGeneration, maxSlots?})`             | Explicit generation from 1 through `0x7FFFFF`; default modern limit 100,000 slots                                 |
+| `createOriginalPoolInitialGeneration(word)`                          | Return `(word & 0x3FFFFF) * 2 + 1` for a supplied signed or unsigned 32-bit word; read no clock                   |
+| `allocate()`                                                         | Allocate normally or consume the pending requested handle; return a frozen handle, or null at the admission limit |
+| `release(handle)`                                                    | Release a current non-null handle; stale, duplicate and null releases fault before mutation                       |
+| `request(handle)`                                                    | Admit a released slot or extend the used range with released placeholders; preserve native free-prefix behavior   |
+| `isValidHandle(handle)`                                              | Check the admitted slot, header generation and live status; the all-zero handle is valid but empty                |
+| `slotOf(handle)`                                                     | Extract an admitted non-null marked slot; reject unsafe negative or oversized indices                             |
+| `walk()`                                                             | Return frozen live-header entries in descending slot order; return empty when the live counter is zero            |
+| `snapshot()` / `OriginalObjectPool.fromSnapshot(state, {maxSlots?})` | Capture detached frozen version-1 data and validate an independent restoration                                    |
 
 The maximum modern slot limit is the native ceiling, `0x200000` (2,097,152).
 This bound controls retained state; it is separate from backing capacity, which
@@ -170,12 +170,12 @@ and requested-handle admission only; growth reuses its exact existing function.
 Every body and raw window is independently PE-matched. Earlier artifacts remain
 unchanged.
 
-| Batch | Exact entries | Result / postexit finalizer |
-| --- | --- | --- |
-| 1 | `00408710`, `004E4FB0`, `00405BF0`, `004E5920`, `004E59A0`, `004E58C0`, `004097B0` | `original-pool-primary-attempt1/report.json`; `original-pool-derived-project-attempt1/derivation-verification.json` |
-| 2 | `004E4E60`, `004E56A0`, `004E52F0` | `original-pool-primary-attempt2/report.json`; `original-pool-derived-project-attempt2/derivation-verification.json` |
-| 3 | `004E5640`, `004E5770`, `004E5980` | `original-pool-primary-attempt3/report.json`; `original-pool-derived-project-attempt3/derivation-verification.json` |
-| 4 | `004E4CD0`, `004E5530`, `004E56E0` | `original-pool-primary-attempt4/report.json`; `original-pool-derived-project-attempt4/derivation-verification.json` |
+| Batch | Exact entries                                                                      | Result / postexit finalizer                                                                                         |
+| ----- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 1     | `00408710`, `004E4FB0`, `00405BF0`, `004E5920`, `004E59A0`, `004E58C0`, `004097B0` | `original-pool-primary-attempt1/report.json`; `original-pool-derived-project-attempt1/derivation-verification.json` |
+| 2     | `004E4E60`, `004E56A0`, `004E52F0`                                                 | `original-pool-primary-attempt2/report.json`; `original-pool-derived-project-attempt2/derivation-verification.json` |
+| 3     | `004E5640`, `004E5770`, `004E5980`                                                 | `original-pool-primary-attempt3/report.json`; `original-pool-derived-project-attempt3/derivation-verification.json` |
+| 4     | `004E4CD0`, `004E5530`, `004E56E0`                                                 | `original-pool-primary-attempt4/report.json`; `original-pool-derived-project-attempt4/derivation-verification.json` |
 
 Batch 4 retains `original-pool-primary-attempt4/004E4CD0.{c,asm,bin}`,
 `004E5530.{c,asm,bin}` and `004E56E0.{c,asm,bin}`, with separate bounded raw

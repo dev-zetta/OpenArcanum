@@ -4,7 +4,10 @@ import Sector from '../map/Sector'
 import Math from '../misc/Math'
 import Location from '../Location'
 
-export interface PathPoint { x: number; y: number }
+export interface PathPoint {
+  x: number
+  y: number
+}
 export type MovingEntity = Entity
 
 export default class MovementPath {
@@ -17,11 +20,19 @@ export default class MovementPath {
   declare velocity: PathPoint
   directionName: string | null = null
 
-  get currentWaypoint(): PathPoint | undefined { return this.waypoints[this.currentIndex] }
-  get nextWaypoint(): PathPoint | undefined { return this.waypoints[this.currentIndex + 1] }
-  get lastWaypoint(): PathPoint | undefined { return this.waypoints[this.waypoints.length - 1] }
+  get currentWaypoint(): PathPoint | undefined {
+    return this.waypoints[this.currentIndex]
+  }
+  get nextWaypoint(): PathPoint | undefined {
+    return this.waypoints[this.currentIndex + 1]
+  }
+  get lastWaypoint(): PathPoint | undefined {
+    return this.waypoints[this.waypoints.length - 1]
+  }
 
-  valid(): boolean { return this.waypoints.length > 0 }
+  valid(): boolean {
+    return this.waypoints.length > 0
+  }
 
   clear(): void {
     this.waypoints.length = 0

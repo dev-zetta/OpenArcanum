@@ -6,11 +6,11 @@ The opt-in `source-critter-recurring-agenda-v1` composition connects the actual 
 
 The corrected three-phase fixture uses the original Lukan dialogue1041/reply229, scripts, MOB/PRO data and public checkpoint commands. Each consumer verifies the previous producer's closed successful receipt, log and saved bytes, including the complete lineage and exact runtime cohort. The test uses a fixed fixture seed and extended 90-second transport/command waits; neither changes production policy.
 
-| Phase | Witnessed behavior | Elapsed | Peak job RSS |
-| --- | --- | ---: | ---: |
-| A2 | Genuine mutation-before-repair refusal; late-fault rollback/retry; idle public Pause/Save and retained Load | 147.152 s | 1,038,540,800 bytes |
-| B2 | Fresh idle Load; natural dialogue and rewards; both henchmen's goal7/Walk, offsets and tile crossings; active Save and retained active Load | 486.126 s | 1,058,439,168 bytes |
-| C2 | Fresh active Load and resumed walking; all three original2774 heartbeat removals; checkpoint rewind; both clients' final poses | 199.595 s | 1,079,463,936 bytes |
+| Phase | Witnessed behavior                                                                                                                          |   Elapsed |        Peak job RSS |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------: | ------------------: |
+| A2    | Genuine mutation-before-repair refusal; late-fault rollback/retry; idle public Pause/Save and retained Load                                 | 147.152 s | 1,038,540,800 bytes |
+| B2    | Fresh idle Load; natural dialogue and rewards; both henchmen's goal7/Walk, offsets and tile crossings; active Save and retained active Load | 486.126 s | 1,058,439,168 bytes |
+| C2    | Fresh active Load and resumed walking; all three original2774 heartbeat removals; checkpoint rewind; both clients' final poses              | 199.595 s | 1,079,463,936 bytes |
 
 All three closed with exit0, one TAP pass, zero failures/skips, unchanged monitored inputs and no RSS-watchdog trigger. The 512 MiB old-space, 8 MiB semi-space, 1,536 MiB aggregate RSS, 610-second deadline and existing 128 MiB post-second-stop retained-heap guard were preserved. Post-job-boundary heap use was 48,350,416 / 54,761,128 / 49,778,776 bytes respectively. Separate processes do not establish the cause or repair of Source20's single-process retention failure. Pause acknowledgements still took tens of seconds, so this is functional checkpoint evidence rather than production responsiveness or a speedup measurement.
 

@@ -1,21 +1,24 @@
 import getGoogleProvider from './Google'
-import type {OAuthClient, OAuthTokens} from './Google'
+import type { OAuthClient, OAuthTokens } from './Google'
 import fs from 'node:fs'
-interface AuthOptions { saveTokens?: boolean; scopes?: string[]; video?: Record<string, unknown>; file?: string }
-export interface GoogleCredentials {web: {client_id: string; client_secret: string; redirect_uris: string[]}}
+interface AuthOptions {
+  saveTokens?: boolean
+  scopes?: string[]
+  video?: Record<string, unknown>
+  file?: string
+}
+export interface GoogleCredentials {
+  web: { client_id: string; client_secret: string; redirect_uris: string[] }
+}
 
 const CREDENTIALS_FILENAME = `.google-oauth2-credentials.json`
 
-const TOKEN_DIR =
-  (process.env.HOME || process.env.HOMEPATH || process.env.USERPROFILE) +
-  `/.credentials/`
+const TOKEN_DIR = (process.env.HOME || process.env.HOMEPATH || process.env.USERPROFILE) + `/.credentials/`
 const TOKEN_PATH = TOKEN_DIR + `agate-youtube-token.json`
-
-
 
 export default class Auth {
   declare _authenticated: boolean
-  declare opts: AuthOptions & {saveTokens: boolean; scopes: string[]}
+  declare opts: AuthOptions & { saveTokens: boolean; scopes: string[] }
   declare oauth: OAuthClient
   declare tokens: OAuthTokens
 
@@ -25,7 +28,7 @@ export default class Auth {
    */
   constructor(opts: AuthOptions = {}) {
     this._authenticated = false
-    this.opts = Object.assign({saveTokens: true, scopes: []}, opts)
+    this.opts = Object.assign({ saveTokens: true, scopes: [] }, opts)
   }
 
   /**
@@ -91,7 +94,10 @@ export default class Auth {
           reject(new Error(`Error while trying to retrieve access token: ${err.message}`))
           return
         }
-        if (!token) { reject(new Error('Google returned no token')); return }
+        if (!token) {
+          reject(new Error('Google returned no token'))
+          return
+        }
         this.setCredentials(token)
         resolve(this.oauth)
       })
@@ -102,7 +108,7 @@ export default class Auth {
     return this.oauth.generateAuthUrl({
       access_type: `offline`,
       prompt: `consent`, // access type and approval prompt will force a new refresh token to be made each time signs in
-      scope: this.opts.scopes.join(` `)
+      scope: this.opts.scopes.join(` `),
     })
   }
 
@@ -114,7 +120,7 @@ export default class Auth {
         throw err
       }
     }
-    fs.writeFile(TOKEN_PATH, JSON.stringify(token), (err) => {
+    fs.writeFile(TOKEN_PATH, JSON.stringify(token), err => {
       if (err) throw err
       console.log(`Token stored to ` + TOKEN_PATH)
     })

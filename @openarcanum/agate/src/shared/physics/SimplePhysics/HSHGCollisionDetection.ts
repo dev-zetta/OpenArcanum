@@ -11,7 +11,7 @@ class HSHGCollisionDetection {
   declare stepCollidingPairs: Record<string, { o1: PhysicsObject; o2: PhysicsObject }>
 
   constructor(options: CollisionOptions = {}) {
-    this.options = Object.assign({COLLISION_DISTANCE: 28}, options)
+    this.options = Object.assign({ COLLISION_DISTANCE: 28 }, options)
   }
 
   init(options: { gameEngine: PhysicsGameEngine }) {
@@ -37,7 +37,7 @@ class HSHGCollisionDetection {
       .queryForCollisionPairs()
       .reduce<Record<string, { o1: PhysicsObject; o2: PhysicsObject }>>((accumulator, currentValue, i) => {
         let pairId = getArrayPairId(currentValue)
-        accumulator[pairId] = {o1: currentValue[0], o2: currentValue[1]}
+        accumulator[pairId] = { o1: currentValue[0], o2: currentValue[1] }
         return accumulator
       }, {})
 

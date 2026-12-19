@@ -51,15 +51,15 @@ range, revision and action-state checks.
 Encumbrance uses these reviewed strict upper bounds. At an exact boundary, the
 next band applies; for example, exactly 600/4,000 stone is light.
 
-| Band | Carried weight / capacity |
-| --- | --- |
-| none | below 15% |
-| light | 15% to below 30% |
-| moderate | 30% to below 45% |
-| medium | 45% to below 60% |
-| significant | 60% to below 75% |
-| heavy | 75% to below 90% |
-| severe | 90% and above |
+| Band        | Carried weight / capacity |
+| ----------- | ------------------------- |
+| none        | below 15%                 |
+| light       | 15% to below 30%          |
+| moderate    | 30% to below 45%          |
+| medium      | 45% to below 60%          |
+| significant | 60% to below 75%          |
+| heavy       | 75% to below 90%          |
+| severe      | 90% and above             |
 
 The band is information in this slice. **Movement speed and fatigue do not yet
 change with encumbrance.** Equipment, stacks, Gold/Ammo weight rules, magical

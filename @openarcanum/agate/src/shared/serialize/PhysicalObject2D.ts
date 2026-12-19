@@ -5,9 +5,15 @@ import TwoVector from './TwoVector'
 import MathUtils from '../misc/MathUtils'
 
 interface PhysicalProps {
-  playerId?: number; position?: TwoVector; velocity?: TwoVector;
-  angle?: number; mass?: number; angularVelocity?: number;
-   width?: number; height?: number; isStatic?: number
+  playerId?: number
+  position?: TwoVector
+  velocity?: TwoVector
+  angle?: number
+  mass?: number
+  angularVelocity?: number
+  width?: number
+  height?: number
+  isStatic?: number
 }
 
 /**
@@ -15,7 +21,12 @@ interface PhysicalProps {
  */
 type XY = { x: number; y: number; copy?(other: XY): unknown }
 type Coordinates = XY | Float32Array | number[]
-interface PhysicsBody2D { position: Coordinates; velocity: Coordinates; angle: number; angularVelocity: number }
+interface PhysicsBody2D {
+  position: Coordinates
+  velocity: Coordinates
+  angle: number
+  angularVelocity: number
+}
 class PhysicalObject2D extends GameObject {
   declare physicsObj: PhysicsBody2D
   declare playerId: number
@@ -64,9 +75,9 @@ class PhysicalObject2D extends GameObject {
         position: { type: 'class' },
         angle: { type: 'float' },
         velocity: { type: 'class' },
-        angularVelocity: { type: 'float' }
+        angularVelocity: { type: 'float' },
       },
-      super.netScheme
+      super.netScheme,
     )
   }
 
@@ -85,7 +96,11 @@ class PhysicalObject2D extends GameObject {
    * @param {Number} props.mass - the mass
    * @param {Number} props.angularVelocity - angular velocity
    */
-  constructor(gameEngine: ConstructorParameters<typeof GameObject>[0], options?: ConstructorParameters<typeof GameObject>[1], props?: PhysicalProps) {
+  constructor(
+    gameEngine: ConstructorParameters<typeof GameObject>[0],
+    options?: ConstructorParameters<typeof GameObject>[1],
+    props?: PhysicalProps,
+  ) {
     super(gameEngine, options)
     this.playerId = 0
     this.bendingIncrements = 0
@@ -164,8 +179,14 @@ class PhysicalObject2D extends GameObject {
   // - bendingAngleDelta
   // these can later be used to "bend" incrementally from the state described
   // by "original" to the state described by "self"
-  bendToCurrent(original: PhysicalObject2D, percent: number, worldSettings: unknown, isLocal: boolean, increments: number) {
-    let bending = {increments, percent}
+  bendToCurrent(
+    original: PhysicalObject2D,
+    percent: number,
+    worldSettings: unknown,
+    isLocal: boolean,
+    increments: number,
+  ) {
+    let bending = { increments, percent }
     // if the object has defined a bending multiples for this object, use them
     let positionBending = Object.assign({}, bending, this.bending.position)
     let velocityBending = Object.assign({}, bending, this.bending.velocity)
@@ -182,30 +203,16 @@ class PhysicalObject2D extends GameObject {
 
     // get the incremental delta position & velocity
     this.incrementScale = percent / increments
-    this.bendingPositionDelta = original.position.getBendingDelta(
-      this.position,
-      positionBending
-    )
-    this.bendingVelocityDelta = original.velocity.getBendingDelta(
-      this.velocity,
-      velocityBending
-    )
+    this.bendingPositionDelta = original.position.getBendingDelta(this.position, positionBending)
+    this.bendingVelocityDelta = original.velocity.getBendingDelta(this.velocity, velocityBending)
 
     // get the incremental angular-velocity
-    this.bendingAVDelta =
-      (this.angularVelocity - original.angularVelocity) *
-      this.incrementScale *
-      avBending.percent
+    this.bendingAVDelta = (this.angularVelocity - original.angularVelocity) * this.incrementScale * avBending.percent
 
     // get the incremental angle correction
     this.bendingAngleDelta =
-      MathUtils.interpolateDeltaWithWrapping(
-        original.angle,
-        this.angle,
-        angleBending.percent,
-        0,
-        2 * Math.PI
-      ) / increments
+      MathUtils.interpolateDeltaWithWrapping(original.angle, this.angle, angleBending.percent, 0, 2 * Math.PI) /
+      increments
 
     this.bendingTarget = Reflect.construct(this.constructor, []) as PhysicalObject2D
     this.bendingTarget.syncTo(this)
@@ -222,7 +229,7 @@ class PhysicalObject2D extends GameObject {
     this.refreshToPhysics()
   }
 
-  syncTo(other: PhysicalObject2D, options?: {keepVelocity?: boolean}) {
+  syncTo(other: PhysicalObject2D, options?: { keepVelocity?: boolean }) {
     super.syncTo(other)
 
     this.position.copy(other.position)
@@ -250,11 +257,18 @@ class PhysicalObject2D extends GameObject {
   // should define copyFromLanceVector and copyToLanceVector
   copyVector(source: Coordinates, target: Coordinates) {
     const indexed = source as ArrayLike<number>
-    const sourceVec = typeof indexed[0] === 'number' && typeof indexed[1] === 'number'
-      ? {x: indexed[0], y: indexed[1]} : source as XY
+    const sourceVec =
+      typeof indexed[0] === 'number' && typeof indexed[1] === 'number'
+        ? { x: indexed[0], y: indexed[1] }
+        : (source as XY)
     if ('copy' in target && typeof target.copy === 'function') target.copy(sourceVec)
-    else if (target instanceof Float32Array) { target[0] = sourceVec.x; target[1] = sourceVec.y }
-    else { (target as XY).x = sourceVec.x; (target as XY).y = sourceVec.y }
+    else if (target instanceof Float32Array) {
+      target[0] = sourceVec.x
+      target[1] = sourceVec.y
+    } else {
+      ;(target as XY).x = sourceVec.x
+      ;(target as XY).y = sourceVec.y
+    }
   }
 
   // update position, angle, angular velocity, and velocity from new game state.
@@ -272,12 +286,8 @@ class PhysicalObject2D extends GameObject {
     let timeFactor = 1
     if (stepDesc && stepDesc.dt) timeFactor = stepDesc.dt / (1000 / 60)
 
-    const posDelta = this.bendingPositionDelta
-      .clone()
-      .multiplyScalar(timeFactor)
-    const velDelta = this.bendingVelocityDelta
-      .clone()
-      .multiplyScalar(timeFactor)
+    const posDelta = this.bendingPositionDelta.clone().multiplyScalar(timeFactor)
+    const velDelta = this.bendingVelocityDelta.clone().multiplyScalar(timeFactor)
     this.position.add(posDelta)
     this.velocity.add(velDelta)
     this.angularVelocity += this.bendingAVDelta * timeFactor
@@ -290,13 +300,7 @@ class PhysicalObject2D extends GameObject {
   interpolate(nextObj: PhysicalObject2D, percent: number) {
     // slerp to target position
     this.position.lerp(nextObj.position, percent)
-    this.angle = MathUtils.interpolateDeltaWithWrapping(
-      this.angle,
-      nextObj.angle,
-      percent,
-      0,
-      2 * Math.PI
-    )
+    this.angle = MathUtils.interpolateDeltaWithWrapping(this.angle, nextObj.angle, percent, 0, 2 * Math.PI)
   }
 }
 

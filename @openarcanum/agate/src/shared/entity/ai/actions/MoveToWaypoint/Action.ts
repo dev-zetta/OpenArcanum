@@ -40,12 +40,10 @@ export default class MoveToWaypoint extends Action {
       },
 
       onUpdate(elapsed: number) {
-        context.distanceToTarget = base.location.distanceTo(
-          context.target!.location
-        )
+        context.distanceToTarget = base.location.distanceTo(context.target!.location)
 
         return true
-      }
+      },
     }
   }
 

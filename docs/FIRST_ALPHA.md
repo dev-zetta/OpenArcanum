@@ -15,13 +15,13 @@ AppImage removal preserving player data) have all passed.
 
 ## Implementation progress
 
-| Area | Verified scope | Work still needed |
-| --- | --- | --- |
-| Desktop, local server and saves | Electron owns a loopback authority process with an isolated, sandboxed renderer (`nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`). One player and read-only observers use protocol 50. Supported state uses transactional checkpoints, currently schema 91. The GitHub-built Linux AppImage passed full import, two-session save/reload and removal on Fedora 45 and in a clean Ubuntu 24.04.5 LTS LinuxKit VM container without system Node, npm or build tools. | Physical multi-distro/GPU smoke testing, code signing, and Windows/macOS packaging follow the first alpha. [Linux alpha package](LINUX_ALPHA_PACKAGE.md) and [development notes](DEVELOPMENT.md). |
-| Maps and interactions | Selected original maps render with recovered geometry, collision, roofs and lighting. Reviewed doors, container transfers, item identity and selected map transitions have client or authority tests. | Expand movement, terrain, visuals, sound and interactions beyond the Shrouded Hills route in later slices. [Travel](TRAVEL.md) and [inventory recovery](INVENTORY_RECOVERY.md). |
-| Combat, items and AI | Selected original NPCs have independent damage reactions and defender reads. The equipped dagger applies damage at its original strike frame. Three matched desktop runs meet the 50 ms authority tick p95 gate under the 512 MiB / 8 MiB / 8 GiB limits. Focused replays cover armor, Electrical Shield, exhaustion, death, corpse drops, loot and decay. Utility AI and behavior trees drive owned and reviewed NPC and follower behaviors. | Expand weapons, spells, turn-based combat, opponent behavior and data coverage in later slices. [NPC bodies](ORIGINAL_NPC_BODIES.md), [player combat](ORIGINAL_PLAYER_COMBAT.md) and [AI](AI.md). |
-| Story, party and progression | Desktop and headless runs verify the Charisma purchase and Sogg's recruitment and waiting state alongside the encounter and travel. Wine and Ghidra confirm the selected recruitment and Wait behavior. Character creation and more progression branches run in owned workshops. | Implement original character creation and expand dialogue, follower and progression coverage beyond this route. [Dialogue and quests](DIALOGUE_QUESTS.md), [follower loyalty](ORIGINAL_FOLLOWER_LOYALTY.md) and [campaign state](ORIGINAL_CAMPAIGN.md). |
-| Assets, scripts and modding | The offline AppImage importer assembles and verifies both alpha regions, route scripts and sector audio from the pinned installation and the reviewed campaign inputs on both Fedora 45 and clean Ubuntu 24.04.5 LTS (offline, zero system Node/npm). The documented local corpus has 2,399 SCR files converted to editable TS7 and 709 indexed DLGs. ScriptEngine runs a verified subset of original operations. | Full dialogue expressions, opcode behavior and external authoring are later work. [Alpha source import](ALPHA_SOURCE_IMPORT.md), [data pipeline](formats/DATA_PIPELINE.md) and [scripting](SCRIPTING.md). |
+| Area                            | Verified scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Work still needed                                                                                                                                                                                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Desktop, local server and saves | Electron owns a loopback authority process with an isolated, sandboxed renderer (`nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`). One player and read-only observers use protocol 50. Supported state uses transactional checkpoints, currently schema 91. The GitHub-built Linux AppImage passed full import, two-session save/reload and removal on Fedora 45 and in a clean Ubuntu 24.04.5 LTS LinuxKit VM container without system Node, npm or build tools. | Physical multi-distro/GPU smoke testing, code signing, and Windows/macOS packaging follow the first alpha. [Linux alpha package](LINUX_ALPHA_PACKAGE.md) and [development notes](DEVELOPMENT.md).                                                       |
+| Maps and interactions           | Selected original maps render with recovered geometry, collision, roofs and lighting. Reviewed doors, container transfers, item identity and selected map transitions have client or authority tests.                                                                                                                                                                                                                                                                                 | Expand movement, terrain, visuals, sound and interactions beyond the Shrouded Hills route in later slices. [Travel](TRAVEL.md) and [inventory recovery](INVENTORY_RECOVERY.md).                                                                         |
+| Combat, items and AI            | Selected original NPCs have independent damage reactions and defender reads. The equipped dagger applies damage at its original strike frame. Three matched desktop runs meet the 50 ms authority tick p95 gate under the 512 MiB / 8 MiB / 8 GiB limits. Focused replays cover armor, Electrical Shield, exhaustion, death, corpse drops, loot and decay. Utility AI and behavior trees drive owned and reviewed NPC and follower behaviors.                                         | Expand weapons, spells, turn-based combat, opponent behavior and data coverage in later slices. [NPC bodies](ORIGINAL_NPC_BODIES.md), [player combat](ORIGINAL_PLAYER_COMBAT.md) and [AI](AI.md).                                                       |
+| Story, party and progression    | Desktop and headless runs verify the Charisma purchase and Sogg's recruitment and waiting state alongside the encounter and travel. Wine and Ghidra confirm the selected recruitment and Wait behavior. Character creation and more progression branches run in owned workshops.                                                                                                                                                                                                      | Implement original character creation and expand dialogue, follower and progression coverage beyond this route. [Dialogue and quests](DIALOGUE_QUESTS.md), [follower loyalty](ORIGINAL_FOLLOWER_LOYALTY.md) and [campaign state](ORIGINAL_CAMPAIGN.md). |
+| Assets, scripts and modding     | The offline AppImage importer assembles and verifies both alpha regions, route scripts and sector audio from the pinned installation and the reviewed campaign inputs on both Fedora 45 and clean Ubuntu 24.04.5 LTS (offline, zero system Node/npm). The documented local corpus has 2,399 SCR files converted to editable TS7 and 709 indexed DLGs. ScriptEngine runs a verified subset of original operations.                                                                     | Full dialogue expressions, opcode behavior and external authoring are later work. [Alpha source import](ALPHA_SOURCE_IMPORT.md), [data pipeline](formats/DATA_PIPELINE.md) and [scripting](SCRIPTING.md).                                               |
 
 ## Current responsiveness baseline
 
@@ -35,10 +35,10 @@ resources, path, landing coordinates and audio transitions. Only the paced
 world includes the new movement rule.
 
 | Unprofiled loopback run | First Use acknowledgement | Town to temple | Temple to town | Authority tick p95 |
-| --- | ---: | ---: | ---: | ---: |
-| Baseline at `349fadb` | 29 ms | 62.75 s | 5.80 s | 561 ms |
-| 588 ms pace, run 1 | 28 ms | 37.62 s | 4.09 s | 652 ms |
-| 588 ms pace, run 2 | 29 ms | 37.64 s | 4.11 s | 642 ms |
+| ----------------------- | ------------------------: | -------------: | -------------: | -----------------: |
+| Baseline at `349fadb`   |                     29 ms |        62.75 s |         5.80 s |             561 ms |
+| 588 ms pace, run 1      |                     28 ms |        37.62 s |         4.09 s |             652 ms |
+| 588 ms pace, run 2      |                     29 ms |        37.64 s |         4.11 s |             642 ms |
 
 The paced Linux Electron smoke reached the temple in 38.71 s. It observed
 588 ms steps in the client and completed the round trip with zero logged errors.
@@ -101,10 +101,10 @@ and the current reference revision. Bound allocation changes, replacement
 tables and restores retain the full allocation-matching path.
 
 | Unprofiled paced round trip | Tile commit p95 | Authority tick p95 | Town to temple |
-| --- | ---: | ---: | ---: |
-| Baseline at `80ef3ee` | 627 ms | 655 ms | 37.67 s |
-| Retained leases, run 1 | 548 ms | 528 ms | 37.56 s |
-| Retained leases, run 2 | 506 ms | 513 ms | 37.57 s |
+| --------------------------- | --------------: | -----------------: | -------------: |
+| Baseline at `80ef3ee`       |          627 ms |             655 ms |        37.67 s |
+| Retained leases, run 1      |          548 ms |             528 ms |        37.56 s |
+| Retained leases, run 2      |          506 ms |             513 ms |        37.57 s |
 
 All three loopback runs recorded the same 65 physical tile commits, every
 path position, and both scripted landings and audio transitions. Tick p95
@@ -128,10 +128,10 @@ of applied state still review the live population. The focused tests include
 invalid coordinates, changed links, offset providers, births and rollback.
 
 | Unprofiled paced round trip | Preparation median | Tile commit p95 | Authority tick p95 |
-| --- | ---: | ---: | ---: |
-| Baseline at `11f9a0b` | 219 ms | 494 ms | 509 ms |
-| Direct comparison, run 1 | 190 ms | 439 ms | 448 ms |
-| Direct comparison, run 2 | 188 ms | 437 ms | 441 ms |
+| --------------------------- | -----------------: | --------------: | -----------------: |
+| Baseline at `11f9a0b`       |             219 ms |          494 ms |             509 ms |
+| Direct comparison, run 1    |             190 ms |          439 ms |             448 ms |
+| Direct comparison, run 2    |             188 ms |          437 ms |             441 ms |
 
 Both runs preserved the exact route through all 65 crossings, both landing
 positions, and the scripted audio transitions. Median preparation fell by
@@ -154,11 +154,11 @@ validation. Allocation binding checks still run against the current world.
 A regression test checks that a forged initial-row wrapper is rejected before
 its getter runs and that revoking source history invalidates a warmed read.
 
-| Unprofiled paced round trip | Preparation median | Tile commit p95 | Authority tick p95 |
-| --- | ---: | ---: | ---: |
-| Fresh baseline at `12b2bea` | 190 ms | 461 ms | 467 ms |
-| Consolidated source review, run 1 | 177 ms | 427 ms | 424 ms |
-| Consolidated source review, run 2 | 184 ms | 441 ms | 451 ms |
+| Unprofiled paced round trip       | Preparation median | Tile commit p95 | Authority tick p95 |
+| --------------------------------- | -----------------: | --------------: | -----------------: |
+| Fresh baseline at `12b2bea`       |             190 ms |          461 ms |             467 ms |
+| Consolidated source review, run 1 |             177 ms |          427 ms |             424 ms |
+| Consolidated source review, run 2 |             184 ms |          441 ms |             451 ms |
 
 Both runs kept all 65 tile crossings, the same landings and audio transitions.
 Median preparation fell by 3–7%. The production engine replay restored the
@@ -179,12 +179,12 @@ pool header on each lookup. The format suite compares extraction with an
 independent signed 64-bit implementation across word and generation boundaries.
 [Original object pool](ORIGINAL_OBJECT_POOL.md)
 
-| Unprofiled paced round trip | Preparation median | Tile commit median | Authority tick p95 |
-| --- | ---: | ---: | ---: |
-| Baseline at `ae14c29`, run 1 | 175 ms | 398 ms | 421 ms |
-| DWORD validation, run 1 | 164 ms | 372 ms | 394 ms |
-| Baseline at `ae14c29`, run 2 | 173 ms | 394 ms | 416 ms |
-| DWORD validation, run 2 | 163 ms | 370 ms | 391 ms |
+| Unprofiled paced round trip  | Preparation median | Tile commit median | Authority tick p95 |
+| ---------------------------- | -----------------: | -----------------: | -----------------: |
+| Baseline at `ae14c29`, run 1 |             175 ms |             398 ms |             421 ms |
+| DWORD validation, run 1      |             164 ms |             372 ms |             394 ms |
+| Baseline at `ae14c29`, run 2 |             173 ms |             394 ms |             416 ms |
+| DWORD validation, run 2      |             163 ms |             370 ms |             391 ms |
 
 All four runs matched the world manifest and every position on the 65-tile
 round trip. Median tile-commit work fell by 6–7%, and the first approach
@@ -204,10 +204,10 @@ applied state still audit the live world. Cross-sector, multi-operation and
 allocation-changing journals use their existing preparation path.
 
 | Unprofiled paced round trip | Preparation median | Tile commit median | Authority tick p95 |
-| --- | ---: | ---: | ---: |
-| Fresh baseline at `97960e4` | 163 ms | 367 ms | 386 ms |
-| Single audit, run 1 | 82 ms | 286 ms | 303 ms |
-| Single audit, run 2 | 84 ms | 293 ms | 309 ms |
+| --------------------------- | -----------------: | -----------------: | -----------------: |
+| Fresh baseline at `97960e4` |             163 ms |             367 ms |             386 ms |
+| Single audit, run 1         |              82 ms |             286 ms |             303 ms |
+| Single audit, run 2         |              84 ms |             293 ms |             309 ms |
 
 Both runs matched all 65 tile crossings and both landing positions. Median
 preparation fell by 48–50%, and authority tick p95 fell by 20–22%. The first
@@ -230,10 +230,10 @@ About 1.7 of 8.4 sampled seconds in baseline movement apply were in the
 current-ID cache coverage check.
 
 | Unprofiled paced round trip | Tile commit median | Authority tick p95 |
-| --- | ---: | ---: |
-| Fresh baseline at `9a63b3f` | 294 ms | 312 ms |
-| Reused ID decoding, run 1 | 273 ms | 289 ms |
-| Reused ID decoding, run 2 | 283 ms | 299 ms |
+| --------------------------- | -----------------: | -----------------: |
+| Fresh baseline at `9a63b3f` |             294 ms |             312 ms |
+| Reused ID decoding, run 1   |             273 ms |             289 ms |
+| Reused ID decoding, run 2   |             283 ms |             299 ms |
 
 Both runs matched all 65 crossings, the scripted landing positions and the
 audio transitions. Median tile-commit work fell by 4–7%. The production
@@ -253,11 +253,11 @@ Copied and caller-owned inputs go through normal parsing. The regression
 mutates a copied handle between reads and checks that an accessor-backed
 handle fails without executing the getter.
 
-| Unprofiled paced round trip | Preparation median | Tile commit median | Authority tick p95 |
-| --- | ---: | ---: | ---: |
-| Fresh baseline at `aa6f258` | 85 ms | 279 ms | 297 ms |
-| Reused installed keys, run 1 | 79 ms | 257 ms | 274 ms |
-| Reused installed keys, run 2 | 79 ms | 264 ms | 281 ms |
+| Unprofiled paced round trip  | Preparation median | Tile commit median | Authority tick p95 |
+| ---------------------------- | -----------------: | -----------------: | -----------------: |
+| Fresh baseline at `aa6f258`  |              85 ms |             279 ms |             297 ms |
+| Reused installed keys, run 1 |              79 ms |             257 ms |             274 ms |
+| Reused installed keys, run 2 |              79 ms |             264 ms |             281 ms |
 
 Both replays matched all 65 crossings, the landing positions and the audio
 transitions. Median tile-commit work fell by 5–8%. The production replay
@@ -279,10 +279,10 @@ world. The regression changes a component during a pose getter and verifies
 that preparation rejects it and accepts an honest retry.
 
 | Unprofiled paced round trip | Tile commit median | Tile commit p95 | Authority tick p95 |
-| --- | ---: | ---: | ---: |
-| Fresh baseline at `40d52f1` | 256 ms | 287 ms | 273 ms |
-| One allocation read, run 1 | 244 ms | 281 ms | 259 ms |
-| One allocation read, run 2 | 248 ms | 284 ms | 264 ms |
+| --------------------------- | -----------------: | --------------: | -----------------: |
+| Fresh baseline at `40d52f1` |             256 ms |          287 ms |             273 ms |
+| One allocation read, run 1  |             244 ms |          281 ms |             259 ms |
+| One allocation read, run 2  |             248 ms |          284 ms |             264 ms |
 
 Both replays matched all 65 crossings, both landings and the audio
 transitions. The production build used both entrances and restored the
@@ -316,12 +316,12 @@ reused with a new generation, malformed records and the freeze receiver.
 [Original object pool](ORIGINAL_OBJECT_POOL.md)
 
 | Unprofiled checkout benchmark | Tile commit median | Authority tick p95 |
-| --- | ---: | ---: |
-| Baseline at `d98b2d9`, run 1 | 252 ms | 268 ms |
-| Baseline at `d98b2d9`, run 2 | 245 ms | 263 ms |
-| Issued handles, trial 1 | 241 ms | 258 ms |
-| Issued handles, trial 2 | 236 ms | 252 ms |
-| Issued handles, final build | 235 ms | 253 ms |
+| ----------------------------- | -----------------: | -----------------: |
+| Baseline at `d98b2d9`, run 1  |             252 ms |             268 ms |
+| Baseline at `d98b2d9`, run 2  |             245 ms |             263 ms |
+| Issued handles, trial 1       |             241 ms |             258 ms |
+| Issued handles, trial 2       |             236 ms |             252 ms |
+| Issued handles, final build   |             235 ms |             253 ms |
 
 All five runs matched the world manifest, movement recordings, accepted
 paths, both landings and sound transitions. Median tile work fell 4–7%
@@ -338,12 +338,12 @@ terrain state. The Manager now performs immediate registration checks
 without minting leases, and the projection sorts only the published critter
 IDs. Checkpoints still serialize all admitted objects in canonical order.
 
-| Unprofiled paced round trip | Publication median | Authority tick median | Authority tick p95 |
-| --- | ---: | ---: | ---: |
-| Baseline at `780de13`, run 1 | 13.09 ms | 13.58 ms | 257 ms |
-| Terrain projection, run 1 | 9.72 ms | 10.17 ms | 253 ms |
-| Baseline at `780de13`, run 2 | 13.15 ms | 13.63 ms | 250 ms |
-| Terrain projection, run 2 | 9.74 ms | 10.18 ms | 228 ms |
+| Unprofiled paced round trip  | Publication median | Authority tick median | Authority tick p95 |
+| ---------------------------- | -----------------: | --------------------: | -----------------: |
+| Baseline at `780de13`, run 1 |           13.09 ms |              13.58 ms |             257 ms |
+| Terrain projection, run 1    |            9.72 ms |              10.17 ms |             253 ms |
+| Baseline at `780de13`, run 2 |           13.15 ms |              13.63 ms |             250 ms |
+| Terrain projection, run 2    |            9.74 ms |              10.18 ms |             228 ms |
 
 Median publication fell by 26%. Both candidate runs matched the baseline
 world, accepted paths, all 65 crossings, both landings and audio.
@@ -359,12 +359,12 @@ The 2026-11-26 checkout benchmark reproduced both landings and all 65
 crossings with the same authority bundle as the fresh baseline. It recorded
 510 ticks at 251 ms p95 overall.
 
-| Tick activity | Ticks | Over 50 ms | p50 | Maximum |
-| --- | ---: | ---: | ---: | ---: |
-| No tile step | 445 | 0 | 10 ms | 18 ms |
-| Movement within a sector | 61 | 61 | 247 ms | 296 ms |
-| Sector crossing | 2 | 2 | 313 ms | 326 ms |
-| Scripted travel | 2 | 2 | 1,173 ms | 1,201 ms |
+| Tick activity            | Ticks | Over 50 ms |      p50 |  Maximum |
+| ------------------------ | ----: | ---------: | -------: | -------: |
+| No tile step             |   445 |          0 |    10 ms |    18 ms |
+| Movement within a sector |    61 |         61 |   247 ms |   296 ms |
+| Sector crossing          |     2 |          2 |   313 ms |   326 ms |
+| Scripted travel          |     2 |          2 | 1,173 ms | 1,201 ms |
 
 Both scripted travel ticks included a final step within a sector. The Use
 completion itself took 938 and 950 ms. All 65 over-budget ticks included a
@@ -402,12 +402,12 @@ metadata-only rows. Movement audits now check eligibility for the
 callback-free pose shortcut only on rows with an executable actor. The
 audit still checks allocation identity and ground membership on every row.
 
-| Isolated placement | Median CPU | CPU p95 |
-| --- | ---: | ---: |
-| Baseline at `8e08d4d`, run 1 | 241.7 ms | 248.4 ms |
-| Skip pose eligibility on metadata, run 1 | 236.9 ms | 263.1 ms |
-| Baseline at `8e08d4d`, run 2 | 237.7 ms | 243.3 ms |
-| Skip pose eligibility on metadata, run 2 | 232.7 ms | 234.5 ms |
+| Isolated placement                       | Median CPU |  CPU p95 |
+| ---------------------------------------- | ---------: | -------: |
+| Baseline at `8e08d4d`, run 1             |   241.7 ms | 248.4 ms |
+| Skip pose eligibility on metadata, run 1 |   236.9 ms | 263.1 ms |
+| Baseline at `8e08d4d`, run 2             |   237.7 ms | 243.3 ms |
+| Skip pose eligibility on metadata, run 2 |   232.7 ms | 234.5 ms |
 
 Median CPU fell by about 5 ms in both comparisons. The p95 results varied.
 The live replay matched all 65 crossings and both landings and audio
@@ -423,12 +423,12 @@ words are frozen own data. Other handles are read again at lookup time.
 Population audits still resolve the current target and validate its live
 pool slot and exact handle words.
 
-| Isolated placement | Median CPU | CPU p95 |
-| --- | ---: | ---: |
-| Baseline at `df5fada`, run 1 | 235.4 ms | 240.7 ms |
-| Cached keys, run 1 | 233.4 ms | 238.1 ms |
-| Baseline at `df5fada`, run 2 | 236.6 ms | 247.3 ms |
-| Cached keys, run 2 | 234.1 ms | 240.6 ms |
+| Isolated placement           | Median CPU |  CPU p95 |
+| ---------------------------- | ---------: | -------: |
+| Baseline at `df5fada`, run 1 |   235.4 ms | 240.7 ms |
+| Cached keys, run 1           |   233.4 ms | 238.1 ms |
+| Baseline at `df5fada`, run 2 |   236.6 ms | 247.3 ms |
+| Cached keys, run 2           |   234.1 ms | 240.6 ms |
 
 Both comparisons used the isolated benchmark with the paced original-data
 world, a 512 MiB Node old-space limit and an 8 MiB semi-space limit. A packed
@@ -457,12 +457,12 @@ in each profile, the repeated Ground scope checks fell from 206 to 61 ms of
 sampled time. Live allocation reads accounted for 48% of the follow-up profile
 in those placements, including 34% in actor binding review.
 
-| Unprofiled live route | Tick p95 | Same-sector tick p95 | Tile commit p95 |
-| --- | ---: | ---: | ---: |
-| Baseline at `0a2258a`, run 1 | 254.3 ms | 265.2 ms | 257.6 ms |
-| Reused signatures, run 1 | 233.0 ms | 242.9 ms | 251.9 ms |
-| Baseline at `0a2258a`, run 2 | 245.8 ms | 255.1 ms | 263.4 ms |
-| Reused signatures, run 2 | 240.1 ms | 248.8 ms | 239.6 ms |
+| Unprofiled live route        | Tick p95 | Same-sector tick p95 | Tile commit p95 |
+| ---------------------------- | -------: | -------------------: | --------------: |
+| Baseline at `0a2258a`, run 1 | 254.3 ms |             265.2 ms |        257.6 ms |
+| Reused signatures, run 1     | 233.0 ms |             242.9 ms |        251.9 ms |
+| Baseline at `0a2258a`, run 2 | 245.8 ms |             255.1 ms |        263.4 ms |
+| Reused signatures, run 2     | 240.1 ms |             248.8 ms |        239.6 ms |
 
 All comparisons used the paced original-data world at the configured
 50 ms interval, with a 512 MiB Node old-space limit and an 8 MiB semi-space
@@ -481,12 +481,12 @@ slot in one weak lookup. The getter and writer observe the same slot across
 installs and rollbacks. Retaining the getter leaves the owner and its actor
 graph collectible.
 
-| Unprofiled live route | Tick p95 | Same-sector tick p95 | Tile commit p95 |
-| --- | ---: | ---: | ---: |
-| Baseline at `d196997`, run 1 | 237.4 ms | 248.0 ms | 245.4 ms |
-| Direct registry lookup, run 1 | 234.0 ms | 243.8 ms | 257.9 ms |
-| Baseline at `d196997`, run 2 | 235.1 ms | 244.6 ms | 248.4 ms |
-| Direct registry lookup, run 2 | 230.9 ms | 240.0 ms | 234.2 ms |
+| Unprofiled live route         | Tick p95 | Same-sector tick p95 | Tile commit p95 |
+| ----------------------------- | -------: | -------------------: | --------------: |
+| Baseline at `d196997`, run 1  | 237.4 ms |             248.0 ms |        245.4 ms |
+| Direct registry lookup, run 1 | 234.0 ms |             243.8 ms |        257.9 ms |
+| Baseline at `d196997`, run 2  | 235.1 ms |             244.6 ms |        248.4 ms |
+| Direct registry lookup, run 2 | 230.9 ms |             240.0 ms |        234.2 ms |
 
 Live tick p95 fell by 3.4–4.2 ms. The tile commit tail varied, and all 65
 movement ticks remained above 50 ms. The live profiles recorded 87 ms in
@@ -521,12 +521,12 @@ token, owner, ID and live registry membership. Sealed registries supply
 their current view directly. Replacement weak references retain their
 original admission path.
 
-| Unprofiled live route | Tick p95 | Same-sector tick p95 | Tile commit p95 |
-| --- | ---: | ---: | ---: |
-| Baseline at `308e17a`, run 1 | 230.2 ms | 239.2 ms | 244.8 ms |
-| Indexed component review, run 1 | 224.4 ms | 235.5 ms | 224.8 ms |
-| Baseline at `308e17a`, run 2 | 228.5 ms | 238.7 ms | 229.5 ms |
-| Indexed component review, run 2 | 218.5 ms | 228.1 ms | 240.4 ms |
+| Unprofiled live route           | Tick p95 | Same-sector tick p95 | Tile commit p95 |
+| ------------------------------- | -------: | -------------------: | --------------: |
+| Baseline at `308e17a`, run 1    | 230.2 ms |             239.2 ms |        244.8 ms |
+| Indexed component review, run 1 | 224.4 ms |             235.5 ms |        224.8 ms |
+| Baseline at `308e17a`, run 2    | 228.5 ms |             238.7 ms |        229.5 ms |
+| Indexed component review, run 2 | 218.5 ms |             228.1 ms |        240.4 ms |
 
 Live tick p95 fell by 5.8–10.0 ms across the paired runs. Tile commit p95
 varied, and all 65 movement ticks remained above the 50 ms budget. The
@@ -551,12 +551,12 @@ movement. Apply still audits the installed reference population and the
 physical after-state. Cross-sector movement and general spatial journals
 retain their existing validation phases.
 
-| Unprofiled live route | Tick p95 | Same-sector tick p95 | Preparation p95 |
-| --- | ---: | ---: | ---: |
-| Baseline at `f6eac9a`, run 1 | 224.2 ms | 234.2 ms | 67.5 ms |
-| Destination-only preparation, run 1 | 165.8 ms | 171.5 ms | 5.9 ms |
-| Baseline at `f6eac9a`, run 2 | 224.5 ms | 234.2 ms | 67.3 ms |
-| Destination-only preparation, run 2 | 160.9 ms | 170.2 ms | 5.7 ms |
+| Unprofiled live route               | Tick p95 | Same-sector tick p95 | Preparation p95 |
+| ----------------------------------- | -------: | -------------------: | --------------: |
+| Baseline at `f6eac9a`, run 1        | 224.2 ms |             234.2 ms |         67.5 ms |
+| Destination-only preparation, run 1 | 165.8 ms |             171.5 ms |          5.9 ms |
+| Baseline at `f6eac9a`, run 2        | 224.5 ms |             234.2 ms |         67.3 ms |
+| Destination-only preparation, run 2 | 160.9 ms |             170.2 ms |          5.7 ms |
 
 Live tick p95 fell by 58.3–63.6 ms across the paired runs. All 65 movement
 ticks still exceeded 50 ms. The comparison used the original-data route
@@ -580,12 +580,12 @@ the audit returns. Ground still checks the physical pose, ordering and
 current lease, including the fresh allocation read for callback-backed poses.
 Other registry and journal paths use the separate reviews.
 
-| Unprofiled live route | Tick p95 | Same-sector tick p95 | Tile commit p95 |
-| --- | ---: | ---: | ---: |
-| Baseline at `2959761`, run 1 | 165.0 ms | 170.8 ms | 159.9 ms |
-| Shared apply review, run 1 | 147.9 ms | 156.3 ms | 145.5 ms |
-| Baseline at `2959761`, run 2 | 165.3 ms | 171.1 ms | 161.0 ms |
-| Shared apply review, run 2 | 149.2 ms | 160.9 ms | 159.9 ms |
+| Unprofiled live route        | Tick p95 | Same-sector tick p95 | Tile commit p95 |
+| ---------------------------- | -------: | -------------------: | --------------: |
+| Baseline at `2959761`, run 1 | 165.0 ms |             170.8 ms |        159.9 ms |
+| Shared apply review, run 1   | 147.9 ms |             156.3 ms |        145.5 ms |
+| Baseline at `2959761`, run 2 | 165.3 ms |             171.1 ms |        161.0 ms |
+| Shared apply review, run 2   | 149.2 ms |             160.9 ms |        159.9 ms |
 
 Live tick p95 fell by 16.1–17.1 ms with the same original-data world,
 512 MiB Node old-space limit and 8 MiB semi-space limit. All 65 movement
@@ -609,12 +609,12 @@ actor binding and lease. If the audit detects a change, the world commit
 discards the uninstalled Ground journal and restores the player's pose and
 occupancy. Cross-sector and unverified placements use the existing preflight.
 
-| Unprofiled live route | Tick p95 | Same-sector tick p95 | Tile commit p95 |
-| --- | ---: | ---: | ---: |
-| Baseline at `8fae2c3`, run 1 | 139.1 ms | 144.3 ms | 138.2 ms |
-| Ground preflight checks only the mover, run 1 | 86.7 ms | 94.6 ms | 93.5 ms |
-| Baseline at `8fae2c3`, run 2 | 146.9 ms | 156.0 ms | 164.5 ms |
-| Ground preflight checks only the mover, run 2 | 84.6 ms | 93.0 ms | 83.1 ms |
+| Unprofiled live route                         | Tick p95 | Same-sector tick p95 | Tile commit p95 |
+| --------------------------------------------- | -------: | -------------------: | --------------: |
+| Baseline at `8fae2c3`, run 1                  | 139.1 ms |             144.3 ms |        138.2 ms |
+| Ground preflight checks only the mover, run 1 |  86.7 ms |              94.6 ms |         93.5 ms |
+| Baseline at `8fae2c3`, run 2                  | 146.9 ms |             156.0 ms |        164.5 ms |
+| Ground preflight checks only the mover, run 2 |  84.6 ms |              93.0 ms |         83.1 ms |
 
 Live tick p95 fell by 52.3–62.2 ms in the paired runs. All 65 movement ticks
 in each run exceeded the 50 ms target. The comparison used the same
@@ -644,13 +644,13 @@ current registry membership. Custom leases and callback-backed fields retain
 the original `isCurrent()` call. Ground still repeats the allocation read
 after a callback-backed pose and verifies the current binding and lineage.
 
-| Unprofiled live route | Tick p95 | Same-sector tick p95 | Tile commit p95 |
-| --- | ---: | ---: | ---: |
-| Baseline at `851f932`, run 1 | 86.7 ms | 94.6 ms | 93.5 ms |
-| Baseline at `851f932`, run 2 | 89.0 ms | 98.5 ms | 87.5 ms |
-| Single lease read, run 1 | 85.0 ms | 90.8 ms | 84.7 ms |
-| Single lease read, run 2 | 86.9 ms | 91.2 ms | 80.7 ms |
-| Single lease read, run 3 | 87.6 ms | 94.5 ms | 83.9 ms |
+| Unprofiled live route        | Tick p95 | Same-sector tick p95 | Tile commit p95 |
+| ---------------------------- | -------: | -------------------: | --------------: |
+| Baseline at `851f932`, run 1 |  86.7 ms |              94.6 ms |         93.5 ms |
+| Baseline at `851f932`, run 2 |  89.0 ms |              98.5 ms |         87.5 ms |
+| Single lease read, run 1     |  85.0 ms |              90.8 ms |         84.7 ms |
+| Single lease read, run 2     |  86.9 ms |              91.2 ms |         80.7 ms |
+| Single lease read, run 3     |  87.6 ms |              94.5 ms |         83.9 ms |
 
 Tile commit p95 was lower in all three runs. Overall live tick p95 ranges
 overlapped, and all 65 movement ticks in each run exceeded 50 ms. In the
@@ -686,12 +686,12 @@ generation. If a supplier switches the live registry, the member checks
 membership in the current registry. Prototype and component bindings,
 lineage, and allocation leases still run their live checks.
 
-| Unprofiled live route | Tick p95 | Same-sector tick p95 | Tile commit p95 |
-| --- | ---: | ---: | ---: |
-| Baseline at `1d80cda`, run 1 | 86.9 ms | 91.2 ms | 80.7 ms |
-| Reused sealed membership, run 1 | 87.8 ms | 94.6 ms | 87.0 ms |
-| Baseline at `1d80cda`, run 2 | 87.6 ms | 94.5 ms | 83.9 ms |
-| Reused sealed membership, run 2 | 86.8 ms | 92.8 ms | 81.4 ms |
+| Unprofiled live route           | Tick p95 | Same-sector tick p95 | Tile commit p95 |
+| ------------------------------- | -------: | -------------------: | --------------: |
+| Baseline at `1d80cda`, run 1    |  86.9 ms |              91.2 ms |         80.7 ms |
+| Reused sealed membership, run 1 |  87.8 ms |              94.6 ms |         87.0 ms |
+| Baseline at `1d80cda`, run 2    |  87.6 ms |              94.5 ms |         83.9 ms |
+| Reused sealed membership, run 2 |  86.8 ms |              92.8 ms |         81.4 ms |
 
 The change removes two registry lookups per eligible member. Live p95
 was comparable in these runs, and all 65 movement ticks in each run exceeded
@@ -739,14 +739,14 @@ that owner. Both reads stay live on each pass. In separate CPU-profiled
 replays, direct samples in terrain publication fell from 1.82 to 1.61 s
 across the route. Inventory component classification fell from 1.19 to 0.55 s.
 
-| Metric | Baseline at `5720b94` | Updated |
-| --- | ---: | ---: |
-| All authority ticks, p95 | 66.7–69.0 ms | 65.6–66.4 ms |
-| Same-sector ticks without travel, p95 | 72.7–78.5 ms | 72.0–74.3 ms |
-| Active authority ticks, p95 | 240.2–248.1 ms | 236.2–242.3 ms |
-| Tile placements, p95 | 66.1–75.3 ms | 66.4–72.0 ms |
-| Use acknowledgements, p95 | 79.0–80.7 ms | 79.5–83.3 ms |
-| Renderer frame intervals, p95 | 83.4 ms | 83.4 ms |
+| Metric                                | Baseline at `5720b94` |        Updated |
+| ------------------------------------- | --------------------: | -------------: |
+| All authority ticks, p95              |          66.7–69.0 ms |   65.6–66.4 ms |
+| Same-sector ticks without travel, p95 |          72.7–78.5 ms |   72.0–74.3 ms |
+| Active authority ticks, p95           |        240.2–248.1 ms | 236.2–242.3 ms |
+| Tile placements, p95                  |          66.1–75.3 ms |   66.4–72.0 ms |
+| Use acknowledgements, p95             |          79.0–80.7 ms |   79.5–83.3 ms |
+| Renderer frame intervals, p95         |               83.4 ms |        83.4 ms |
 
 The ranges cover three unprofiled runs per build, with identical paths,
 landings, sound selections, and desktop/UI bundles. The 61 ordinary movement
@@ -786,11 +786,11 @@ observed attack poses and a hit that reduced the opponent's HP and fatigue.
 The profiled run observed frames 0–8 and reduced HP from 55 to 51 and fatigue
 from 50 to 48. Both unprofiled runs missed once before landing a hit.
 
-| Run | Active melee ticks | Melee tick p95 | Attack acknowledgement p95 | Renderer frame interval p95 |
-| --- | ---: | ---: | ---: | ---: |
-| CPU profile | 11 | 4,853 ms | 2,448 ms | 416.7 ms |
-| Unprofiled 1 | 23 | 3,160 ms | 2,208 ms | 366.7 ms |
-| Unprofiled 2 | 22 | 3,212 ms | 2,255 ms | 366.7 ms |
+| Run          | Active melee ticks | Melee tick p95 | Attack acknowledgement p95 | Renderer frame interval p95 |
+| ------------ | -----------------: | -------------: | -------------------------: | --------------------------: |
+| CPU profile  |                 11 |       4,853 ms |                   2,448 ms |                    416.7 ms |
+| Unprofiled 1 |                 23 |       3,160 ms |                   2,208 ms |                    366.7 ms |
+| Unprofiled 2 |                 22 |       3,212 ms |                   2,255 ms |                    366.7 ms |
 
 Every sampled melee tick exceeded 50 ms. The bench measures completed
 authority frames with an active attack before or after the frame. Timer callbacks
@@ -829,12 +829,12 @@ the same imported world and the same 512 MiB old-space, 8 MiB semi-space and
 8 GiB per-process data limits. Each showed attack frames 0–8 and the same HP
 and fatigue damage on the first click.
 
-| Run | Active melee ticks | Melee tick p95 | Attack acknowledgement | Renderer frame interval p95 |
-| --- | ---: | ---: | ---: | ---: |
-| Baseline `4aa3493`, run 1 | 11 | 3,862 ms | 2,078 ms | 366.6 ms |
-| Baseline `4aa3493`, run 2 | 12 | 3,942 ms | 1,995 ms | 366.7 ms |
-| Updated, run 1 | 12 | 3,410 ms | 1,942 ms | 366.7 ms |
-| Updated, run 2 | 12 | 3,537 ms | 1,857 ms | 366.6 ms |
+| Run                       | Active melee ticks | Melee tick p95 | Attack acknowledgement | Renderer frame interval p95 |
+| ------------------------- | -----------------: | -------------: | ---------------------: | --------------------------: |
+| Baseline `4aa3493`, run 1 |                 11 |       3,862 ms |               2,078 ms |                    366.6 ms |
+| Baseline `4aa3493`, run 2 |                 12 |       3,942 ms |               1,995 ms |                    366.7 ms |
+| Updated, run 1            |                 12 |       3,410 ms |               1,942 ms |                    366.7 ms |
+| Updated, run 2            |                 12 |       3,537 ms |               1,857 ms |                    366.6 ms |
 
 The average of the two live p95 values dropped by 11%. Every sampled tick
 still exceeded the 50 ms target. In the separate CPU profiles, sampled time
@@ -863,10 +863,10 @@ and 512 MiB old-space, 8 MiB semi-space and 8 GiB per-process data limits.
 Each run used benchmark seed 92, recorded attack frames 0–8 and observed the
 first hit reducing the opponent's HP from 55 to 51 and fatigue from 50 to 47.
 
-| Unprofiled melee tick p95 | Run 1 | Run 2 | Run 3 | Median |
-| --- | ---: | ---: | ---: | ---: |
-| Baseline `9d710e1` | 4,665 ms | 3,593 ms | 3,443 ms | 3,593 ms |
-| Updated | 3,207 ms | 3,225 ms | 3,377 ms | 3,225 ms |
+| Unprofiled melee tick p95 |    Run 1 |    Run 2 |    Run 3 |   Median |
+| ------------------------- | -------: | -------: | -------: | -------: |
+| Baseline `9d710e1`        | 4,665 ms | 3,593 ms | 3,443 ms | 3,593 ms |
+| Updated                   | 3,207 ms | 3,225 ms | 3,377 ms | 3,225 ms |
 
 The median live p95 fell by 10.2%. Each run recorded 11–12 active ticks, all
 above the 50 ms target.
@@ -898,10 +898,10 @@ Hills import and the same 512 MiB old-space, 8 MiB semi-space and 8 GiB
 per-process data limits. Seed 92 produced the same first-click hit in each
 run, with attack frames 0–8 and damage of 4 HP and 3 fatigue.
 
-| Unprofiled melee tick p95 | Run 1 | Run 2 | Run 3 | Median |
-| --- | ---: | ---: | ---: | ---: |
-| Baseline `2c298c8` | 3,740 ms | 3,024 ms | 3,568 ms | 3,568 ms |
-| Updated | 2,954 ms | 3,066 ms | 3,026 ms | 3,026 ms |
+| Unprofiled melee tick p95 |    Run 1 |    Run 2 |    Run 3 |   Median |
+| ------------------------- | -------: | -------: | -------: | -------: |
+| Baseline `2c298c8`        | 3,740 ms | 3,024 ms | 3,568 ms | 3,568 ms |
+| Updated                   | 2,954 ms | 3,066 ms | 3,026 ms | 3,026 ms |
 
 The median live p95 fell by 15.2%. Each run recorded 11–12 active melee
 ticks, all above the 50 ms target.
@@ -935,11 +935,11 @@ per-process data limits. Seed 92 produced the same first-click hit for 4 HP
 and 3 fatigue, with attack frames 0–8, in each run.
 
 | Interleaved unprofiled run | Active ticks | Tick p50 | Tick p95 |
-| --- | ---: | ---: | ---: |
-| Baseline `6fbb0e7`, pair 1 | 11 | 953 ms | 3,436 ms |
-| Updated, pair 1 | 11 | 903 ms | 3,731 ms |
-| Baseline `6fbb0e7`, pair 2 | 11 | 768 ms | 3,289 ms |
-| Updated, pair 2 | 12 | 753 ms | 3,159 ms |
+| -------------------------- | -----------: | -------: | -------: |
+| Baseline `6fbb0e7`, pair 1 |           11 |   953 ms | 3,436 ms |
+| Updated, pair 1            |           11 |   903 ms | 3,731 ms |
+| Baseline `6fbb0e7`, pair 2 |           11 |   768 ms | 3,289 ms |
+| Updated, pair 2            |           12 |   753 ms | 3,159 ms |
 
 Live p50 fell in both pairs. The live p95 results were mixed, and every
 sampled tick exceeded 50 ms. The two earlier experiments that shared a
@@ -974,13 +974,13 @@ with SwiftShader. The authority used the same 512 MiB old-space, 8 MiB
 semi-space and 8 GiB per-process data limits. Benchmark seed 92 reproduced
 attack frames 0–8 and a first-click hit for 4 HP and 3 fatigue in each run.
 
-| Unprofiled run | Active melee ticks | Tick p95 |
-| --- | ---: | ---: |
-| Baseline `f7d1915`, run 1 | 11 | 3,045 ms |
-| Baseline `f7d1915`, run 2 | 11 | 3,012 ms |
-| Updated, run 1 | 11 | 2,861 ms |
-| Updated, run 2 | 11 | 2,931 ms |
-| Updated, run 3 | 12 | 2,799 ms |
+| Unprofiled run            | Active melee ticks | Tick p95 |
+| ------------------------- | -----------------: | -------: |
+| Baseline `f7d1915`, run 1 |                 11 | 3,045 ms |
+| Baseline `f7d1915`, run 2 |                 11 | 3,012 ms |
+| Updated, run 1            |                 11 | 2,861 ms |
+| Updated, run 2            |                 11 | 2,931 ms |
+| Updated, run 3            |                 12 | 2,799 ms |
 
 The median live p95 fell from 3,028 to 2,861 ms. All sampled melee ticks
 still exceeded the 50 ms target.
@@ -1017,9 +1017,9 @@ per-process data. Each run landed the first click for 4 HP and 3 fatigue
 with seed 92 and rendered attack frames 0–8.
 
 | Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
-| --- | ---: | ---: | ---: | ---: |
-| `90601c6` | 2,828 ms | 2,917 ms | 2,743 ms | 2,828 ms |
-| Pose variant | 2,992 ms | 3,027 ms | 2,745 ms | 2,992 ms |
+| ---------------- | --------: | --------: | --------: | ---------: |
+| `90601c6`        |  2,828 ms |  2,917 ms |  2,743 ms |   2,828 ms |
+| Pose variant     |  2,992 ms |  3,027 ms |  2,745 ms |   2,992 ms |
 
 Median live p50 decreased from 723 to 684 ms. All sampled melee ticks
 exceeded 50 ms in both builds.
@@ -1057,10 +1057,10 @@ In an isolated single-actor benchmark, the median lookup fell from 91 to
 lookup with the variant. The full light population review accounted for
 846 ms of the slowest tick in the baseline profile and 1,135 ms in the variant.
 
-| Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
-| --- | ---: | ---: | ---: | ---: |
-| `3b0fd52` | 3,090 ms | 2,942 ms | 2,766 ms | 2,942 ms |
-| Sealed getter variant | 3,641 ms | 2,676 ms | 3,249 ms | 3,249 ms |
+| Unprofiled build      | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
+| --------------------- | --------: | --------: | --------: | ---------: |
+| `3b0fd52`             |  3,090 ms |  2,942 ms |  2,766 ms |   2,942 ms |
+| Sealed getter variant |  3,641 ms |  2,676 ms |  3,249 ms |   3,249 ms |
 
 The engine retains the `3b0fd52` lookup after the variant raised median
 live p95. Every sampled melee tick exceeded 50 ms. Each run used the same
@@ -1089,10 +1089,10 @@ The second membership and Source checks still follow the complete traversal,
 where they can catch changes made by a later member's supplier. Draft and
 registration rosters use the complete generic reader.
 
-| Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
-| --- | ---: | ---: | ---: | ---: |
-| `85a12d6` | 2,814 ms | 3,238 ms | 2,801 ms | 2,814 ms |
-| Sealed roster review | 2,799 ms | 2,717 ms | 2,679 ms | 2,717 ms |
+| Unprofiled build     | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
+| -------------------- | --------: | --------: | --------: | ---------: |
+| `85a12d6`            |  2,814 ms |  3,238 ms |  2,801 ms |   2,814 ms |
+| Sealed roster review |  2,799 ms |  2,717 ms |  2,679 ms |   2,717 ms |
 
 Median live melee p95 fell by 3.4%. Median live p50 moved from 729 to
 734 ms. Every sampled melee tick exceeded the 50 ms target. All six runs
@@ -1127,10 +1127,10 @@ live allocation token, retirement and the canonical prototype. If the
 generation has changed, the check uses the ordinary allocation reader.
 The intervening Universe, lineage and current-ID cache reviews still run.
 
-| Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Run 4 p95 | Median p95 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `3706ea6` | 2,693 ms | 3,068 ms | 2,925 ms | 2,583 ms | 2,809 ms |
-| Shared allocation checks | 3,182 ms | 2,544 ms | 2,503 ms | | 2,544 ms |
+| Unprofiled build         | Run 1 p95 | Run 2 p95 | Run 3 p95 | Run 4 p95 | Median p95 |
+| ------------------------ | --------: | --------: | --------: | --------: | ---------: |
+| `3706ea6`                |  2,693 ms |  3,068 ms |  2,925 ms |  2,583 ms |   2,809 ms |
+| Shared allocation checks |  3,182 ms |  2,544 ms |  2,503 ms |           |   2,544 ms |
 
 Median live melee p95 fell by 9.4%, with one updated run above the baseline
 range. Every sampled melee tick exceeded 50 ms. All runs used the same
@@ -1165,10 +1165,10 @@ actor and prototype lifetimes, component names, map binding and lineage are
 checked on each review. Ordinary and staged rosters use their existing
 allocation checks.
 
-| Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
-| --- | ---: | ---: | ---: | ---: |
-| `e3d357b` | 2,582 ms | 3,490 ms | 2,707 ms | 2,707 ms |
-| Single registry lookup | 2,659 ms | 2,607 ms | 2,842 ms | 2,659 ms |
+| Unprofiled build       | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
+| ---------------------- | --------: | --------: | --------: | ---------: |
+| `e3d357b`              |  2,582 ms |  3,490 ms |  2,707 ms |   2,707 ms |
+| Single registry lookup |  2,659 ms |  2,607 ms |  2,842 ms |   2,659 ms |
 
 The median live melee p95 decreased by 1.7%, with mixed results across
 individual pairs. Median p50 fell from 740 to 714 ms. Every melee tick
@@ -1201,11 +1201,11 @@ The first rechecked native array iteration each time. The second verified
 the layout of frozen name records at capture and used indexed reads. Both
 still read each constructor's current component name and class name.
 
-| Unprofiled build | Runs | Live melee p95 range | Median p95 |
-| --- | ---: | ---: | ---: |
-| `12c9955` | 6 | 2,577–3,428 ms | 2,800 ms |
-| Per-actor iteration checks | 3 | 2,629–4,741 ms | 3,390 ms |
-| Indexed name records | 5 | 2,745–3,811 ms | 3,194 ms |
+| Unprofiled build           | Runs | Live melee p95 range | Median p95 |
+| -------------------------- | ---: | -------------------: | ---------: |
+| `12c9955`                  |    6 |       2,577–3,428 ms |   2,800 ms |
+| Per-actor iteration checks |    3 |       2,629–4,741 ms |   3,390 ms |
+| Indexed name records       |    5 |       2,745–3,811 ms |   3,194 ms |
 
 Both variants raised median live p95, so the engine uses the `12c9955`
 review. Every sampled melee tick exceeded 50 ms. Electron 44.7.0 used the
@@ -1247,17 +1247,17 @@ identity on the private allocation row and uses the installed handle when
 the live cache returns that exact immutable handle. It still checks the
 pool slot, and aliases use the live target and Source lineage checks.
 
-| Sampled work within profiled melee ticks | Baseline | Updated |
-| --- | ---: | ---: |
-| Animation boundary commits | 8,436 ms | 7,478 ms |
-| Light population review | 2,033 ms | 2,055 ms |
-| Current-ID cache coverage across all owners | 454 ms | 387 ms |
-| Ground validation during strike preparation | 1,651 ms | 793 ms |
+| Sampled work within profiled melee ticks    | Baseline |  Updated |
+| ------------------------------------------- | -------: | -------: |
+| Animation boundary commits                  | 8,436 ms | 7,478 ms |
+| Light population review                     | 2,033 ms | 2,055 ms |
+| Current-ID cache coverage across all owners |   454 ms |   387 ms |
+| Ground validation during strike preparation | 1,651 ms |   793 ms |
 
-| Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
-| --- | ---: | ---: | ---: | ---: |
-| `1cfca71` | 3,431 ms | 2,651 ms | 2,781 ms | 2,781 ms |
-| Batched Ground and current-ID review | 2,394 ms | 2,669 ms | 2,410 ms | 2,410 ms |
+| Unprofiled build                     | Run 1 p95 | Run 2 p95 | Run 3 p95 | Median p95 |
+| ------------------------------------ | --------: | --------: | --------: | ---------: |
+| `1cfca71`                            |  3,431 ms |  2,651 ms |  2,781 ms |   2,781 ms |
+| Batched Ground and current-ID review |  2,394 ms |  2,669 ms |  2,410 ms |   2,410 ms |
 
 Median live melee p95 fell by 13.3%. Each run sampled 11 melee ticks, all
 above the 50 ms target. The six runs alternated builds using the same
@@ -1300,11 +1300,11 @@ Source callback. The CPU profiles sampled 151 ms in copied-document
 comparison inside Light reviews on the baseline and 121 ms on the updated
 build. Total sampled Light review time was about 1,809 ms in both profiles.
 
-| Unprofiled build | Run 1 p95 | Run 2 p95 | Run 3 p95 | Run 4 p95 | Median p95 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `5415d4c` | 2,438 ms | 2,413 ms | 2,558 ms | 2,411 ms | 2,426 ms |
-| Indexed roster experiment | 2,936 ms | 2,484 ms | 2,366 ms | | 2,484 ms |
-| Specialized copied-document matching | 2,292 ms | 2,429 ms | 2,303 ms | | 2,303 ms |
+| Unprofiled build                     | Run 1 p95 | Run 2 p95 | Run 3 p95 | Run 4 p95 | Median p95 |
+| ------------------------------------ | --------: | --------: | --------: | --------: | ---------: |
+| `5415d4c`                            |  2,438 ms |  2,413 ms |  2,558 ms |  2,411 ms |   2,426 ms |
+| Indexed roster experiment            |  2,936 ms |  2,484 ms |  2,366 ms |           |   2,484 ms |
+| Specialized copied-document matching |  2,292 ms |  2,429 ms |  2,303 ms |           |   2,303 ms |
 
 The retained matcher lowered median live melee p95 by 5.1%. Every sampled
 melee tick exceeded 50 ms. All runs used the same Shrouded Hills import in
@@ -1334,11 +1334,11 @@ existing campaign checkpoint on `Arcanum1-024-fixed`, walked one tile with the
 dagger stowed and one with it drawn, then landed the first click for 2 HP and 1 fatigue
 on strike frame 3. The engine build and test type checks passed.
 
-| Operation | Wall time |
-| --- | ---: |
-| Stowed walk, command acknowledgement / arrival | 1.47 s / 16.07 s |
-| Armed walk, command acknowledgement / arrival | 1.39 s / 95.48 s |
-| First attack, acknowledgement / strike frame | 1.76 s / 18.26 s |
+| Operation                                                 |                 Wall time |
+| --------------------------------------------------------- | ------------------------: |
+| Stowed walk, command acknowledgement / arrival            |          1.47 s / 16.07 s |
+| Armed walk, command acknowledgement / arrival             |          1.39 s / 95.48 s |
+| First attack, acknowledgement / strike frame              |          1.76 s / 18.26 s |
 | 38 authoritative simulation steps, median / p95 / maximum | 1.57 s / 9.43 s / 17.36 s |
 
 The client timings include loopback and test-driver work. The step timings
@@ -1362,46 +1362,46 @@ separate smoke test for the packaged application. [Development roadmap](FEATURE_
 ## Alpha TODO
 
 - [x] Verify the integrated desktop route with Sogg's recruitment and waiting
-  state through a temple round trip and a fresh Electron and authority restart.
+      state through a temple round trip and a fresh Electron and authority restart.
 - [x] Repeat the integrated route headlessly through a fresh authority reload.
 - [x] Compare Sogg's recruitment and waiting behavior with the original-game
-  oracle. [Wine and Ghidra verification](ALPHA_SOGG_ORACLE.md)
+      oracle. [Wine and Ghidra verification](ALPHA_SOGG_ORACLE.md)
 - [x] Verify the private Fedora RPM from an empty install prefix and RPM
-  database through offline import, gameplay, fresh restart and uninstall.
+      database through offline import, gameplay, fresh restart and uninstall.
 - [x] Qualify the Docker-built AppImage on the same local game route through
-  fresh reload and removal. [AppImage setup](LINUX_ALPHA_PACKAGE.md)
+      fresh reload and removal. [AppImage setup](LINUX_ALPHA_PACKAGE.md)
 - [x] Qualify the GitHub-built AppImage through clean-profile import, the full
-  Shrouded Hills route and a fresh restart. [Hosted run](https://github.com/dev-zetta/OpenArcanum/actions/runs/47579428845) · [Package verification](LINUX_ALPHA_PACKAGE.md#scope)
+      Shrouded Hills route and a fresh restart. [Hosted run](https://github.com/dev-zetta/OpenArcanum/actions/runs/47579428845) · [Package verification](LINUX_ALPHA_PACKAGE.md#scope)
 - [x] Address the Electron renderer privilege boundary (`nodeIntegration: false`,
-  `contextIsolation: true`, `sandbox: true`, narrow `contextBridge` preload,
-  confined main-process `MainAssetHost`/`ClientScriptHost` IPC, and browser-safe
-  `@openarcanum/agate/dist/browser.mjs` without `requireNode`).
-  [Electron shell](../ember-electron/README.md#renderer-isolation)
+      `contextIsolation: true`, `sandbox: true`, narrow `contextBridge` preload,
+      confined main-process `MainAssetHost`/`ClientScriptHost` IPC, and browser-safe
+      `@openarcanum/agate/dist/browser.mjs` without `requireNode`).
+      [Electron shell](../ember-electron/README.md#renderer-isolation)
 - [x] Qualify the Linux release candidate in a separate clean Linux environment
-  (Ubuntu 24.04.5 LTS inside an isolated LinuxKit VM container with
-  `--network=none`, unprivileged user, zero system `node`/`npm`/`npx`/`git`/`gcc`/`make`/`python3`,
-  fresh default XDG profile, and read-only Arcanum 1.0.7.4 + reviewed melee/dagger
-  inputs): the GitHub-built AppImage from `f325408` (run
-  [48308042039](https://github.com/dev-zetta/OpenArcanum/actions/runs/48308042039),
-  SHA-256 `a3133678e0f8887f890ee4fe588c944f2daee51ed9e2d47cd6db313b8807566b`)
-  passed `SHA256SUMS` verification, `--help`/`import --help`, offline import
-  (12,504 verified `melee-world` files + 8,932 base `world` files, manifest
-  SHA-256 `299f93a5933da5e420933c925fd369291a24ef7a54af8f3ceba5148a6a725eb1`,
-  byte-identical across all 12,499 non-script files with the 4 route scripts
-  updated for `ScriptEngine.nextScheduledAtMs`), the full two-session Shrouded
-  Hills campaign save/reload under Xvfb with isolated sandboxed renderer and
-  512 MiB / 8 MiB / 8 GiB process caps, and AppImage removal leaving the
-  checkpoint (`64d9a558630b53ac954cfb6b191afc3805bc43800b6bd6ea12efdde7e6737def`)
-  and 21,440 imported files intact (receipt at
-  `local-data/test-results/2026-12-09-clean-ubuntu24-appimage-48308042039/qualification.json`).
-  [Package verification](LINUX_ALPHA_PACKAGE.md#scope)
+      (Ubuntu 24.04.5 LTS inside an isolated LinuxKit VM container with
+      `--network=none`, unprivileged user, zero system `node`/`npm`/`npx`/`git`/`gcc`/`make`/`python3`,
+      fresh default XDG profile, and read-only Arcanum 1.0.7.4 + reviewed melee/dagger
+      inputs): the GitHub-built AppImage from `f325408` (run
+      [48308042039](https://github.com/dev-zetta/OpenArcanum/actions/runs/48308042039),
+      SHA-256 `a3133678e0f8887f890ee4fe588c944f2daee51ed9e2d47cd6db313b8807566b`)
+      passed `SHA256SUMS` verification, `--help`/`import --help`, offline import
+      (12,504 verified `melee-world` files + 8,932 base `world` files, manifest
+      SHA-256 `299f93a5933da5e420933c925fd369291a24ef7a54af8f3ceba5148a6a725eb1`,
+      byte-identical across all 12,499 non-script files with the 4 route scripts
+      updated for `ScriptEngine.nextScheduledAtMs`), the full two-session Shrouded
+      Hills campaign save/reload under Xvfb with isolated sandboxed renderer and
+      512 MiB / 8 MiB / 8 GiB process caps, and AppImage removal leaving the
+      checkpoint (`64d9a558630b53ac954cfb6b191afc3805bc43800b6bd6ea12efdde7e6737def`)
+      and 21,440 imported files intact (receipt at
+      `local-data/test-results/2026-12-09-clean-ubuntu24-appimage-48308042039/qualification.json`).
+      [Package verification](LINUX_ALPHA_PACKAGE.md#scope)
 - [x] Resume Walk tail-latency work and meet the 50 ms authority tick p95 gate
-  across three matched desktop Shrouded Hills campaign runs under the 512 MiB /
-  8 MiB / 8 GiB memory caps (overall ticks p95 45.9–47.3 ms, active ticks p95
-  48.8–50.0 ms, native Walk ticks p95 47.0–49.1 ms, active ticks `<= 50 ms`
-  95.0–95.2%, command ack p50 123–144 ms under 233 ms Xvfb software rendering;
-  receipts at `local-data/test-results/2026-12-09-walk-gate-run{1,2,3}/desktop.json`
-  and `headless.json`). [Performance audit](ORIGINAL_SECTOR_PERFORMANCE_AUDIT.md#closing-the-50-ms-walk-p95-authority-gate-three-matched-desktop-runs-2026-12-09)
+      across three matched desktop Shrouded Hills campaign runs under the 512 MiB /
+      8 MiB / 8 GiB memory caps (overall ticks p95 45.9–47.3 ms, active ticks p95
+      48.8–50.0 ms, native Walk ticks p95 47.0–49.1 ms, active ticks `<= 50 ms`
+      95.0–95.2%, command ack p50 123–144 ms under 233 ms Xvfb software rendering;
+      receipts at `local-data/test-results/2026-12-09-walk-gate-run{1,2,3}/desktop.json`
+      and `headless.json`). [Performance audit](ORIGINAL_SECTOR_PERFORMANCE_AUDIT.md#closing-the-50-ms-walk-p95-authority-gate-three-matched-desktop-runs-2026-12-09)
 
 ## Alpha route verification history
 
@@ -1574,10 +1574,10 @@ population review for single loaded moves, including native offset-only
 frames. The regression observed fewer live map lookups and verified that the
 shared audit caught an unrelated actor's offset change after preflight.
 
-| Unprofiled full route | Ticks | Overall p95 | Native Walk p95 | Same-sector crossing p95 | Melee p95 | Travel p95 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Original Ground audit | 310 | 3,731 ms | 3,973 ms | 3,723 ms | 2,387 ms | 4,826 ms |
-| Shared Ground audit experiment | 322 | 4,927 ms | 5,694 ms | 4,728 ms | 3,240 ms | 6,180 ms |
+| Unprofiled full route          | Ticks | Overall p95 | Native Walk p95 | Same-sector crossing p95 | Melee p95 | Travel p95 |
+| ------------------------------ | ----: | ----------: | --------------: | -----------------------: | --------: | ---------: |
+| Original Ground audit          |   310 |    3,731 ms |        3,973 ms |                 3,723 ms |  2,387 ms |   4,826 ms |
+| Shared Ground audit experiment |   322 |    4,927 ms |        5,694 ms |                 4,728 ms |  3,240 ms |   6,180 ms |
 
 Each build had one unprofiled run with the same instrumentation, world
 manifest, Electron 44.7.0 binary, desktop bundle and 512 MiB old-space,
@@ -1605,9 +1605,9 @@ a same-ID map alias, registry changes before physical apply, transaction
 rollback, publication failure and restore under the current checkpoint
 schema. The engine and tooling type checks and the engine build passed.
 
-| Unprofiled full route | Overall tick p95 | Native Walk p95 |
-| --- | ---: | ---: |
-| `61548ef` control | 3,731 ms (310 ticks) | 3,973 ms (193 ticks) |
+| Unprofiled full route |     Overall tick p95 |      Native Walk p95 |
+| --------------------- | -------------------: | -------------------: |
+| `61548ef` control     | 3,731 ms (310 ticks) | 3,973 ms (193 ticks) |
 | Updated Light reviews | 3,768 ms (307 ticks) | 3,932 ms (193 ticks) |
 
 The updated build completed the full dialogue, dagger and temple route
@@ -1638,11 +1638,11 @@ incomplete and stale rosters, generated and inactive allocation lifetimes,
 rollback, and publication. The engine and tooling type checks and engine
 build passed.
 
-| Unprofiled full route | Overall tick p95 | Native Walk p95 |
-| --- | ---: | ---: |
+| Unprofiled full route    |     Overall tick p95 |      Native Walk p95 |
+| ------------------------ | -------------------: | -------------------: |
 | Updated build, first run | 4,026 ms (313 ticks) | 4,220 ms (193 ticks) |
-| Fresh `cb1b5da` control | 3,682 ms (306 ticks) | 3,812 ms (193 ticks) |
-| Updated build, repeat | 3,675 ms (319 ticks) | 3,803 ms (193 ticks) |
+| Fresh `cb1b5da` control  | 3,682 ms (306 ticks) | 3,812 ms (193 ticks) |
+| Updated build, repeat    | 3,675 ms (319 ticks) | 3,803 ms (193 ticks) |
 
 All three runs finished the same dialogue, dagger strike, temple round
 trip and fresh-process reload in Electron 44.7.0 with zero renderer
@@ -1666,11 +1666,11 @@ reject the change. Restoring the bindings allows the original candidate
 to apply and undo. All 34 focused Light and render tests, engine and
 tooling type checks, and the engine build passed.
 
-| Unprofiled full route | Overall tick p95 | Native Walk p95 |
-| --- | ---: | ---: |
+| Unprofiled full route    |     Overall tick p95 |      Native Walk p95 |
+| ------------------------ | -------------------: | -------------------: |
 | Joined checks, first run | 4,317 ms (295 ticks) | 4,650 ms (193 ticks) |
-| Joined checks, repeat | 4,594 ms (317 ticks) | 4,882 ms (193 ticks) |
-| Fresh `0845f98` control | 3,917 ms (306 ticks) | 4,082 ms (193 ticks) |
+| Joined checks, repeat    | 4,594 ms (317 ticks) | 4,882 ms (193 ticks) |
+| Fresh `0845f98` control  | 3,917 ms (306 ticks) | 4,082 ms (193 ticks) |
 
 All three runs completed the full route and fresh-process reload in
 Electron 44.7.0 with zero renderer errors. The world manifest, desktop
@@ -1696,9 +1696,9 @@ candidate rejects the change without overwriting the word. A fresh
 candidate can install and undo its word and color together. The 36
 focused tests, engine and tooling type checks, and engine build passed.
 
-| Unprofiled full route | Overall tick p95 | Native Walk p95 |
-| --- | ---: | ---: |
-| Previous control | 3,917 ms (306 ticks) | 4,082 ms (193 ticks) |
+| Unprofiled full route |     Overall tick p95 |      Native Walk p95 |
+| --------------------- | -------------------: | -------------------: |
+| Previous control      | 3,917 ms (306 ticks) | 4,082 ms (193 ticks) |
 | Prepared render index | 3,965 ms (304 ticks) | 4,114 ms (193 ticks) |
 
 The updated build completed dialogue, dagger combat, the temple round
@@ -1725,11 +1725,11 @@ also rejected a stale write after the original pose was restored. The two
 stores are selectable only in the benchmark. Normal builds use the direct
 motion record and do not bundle Effect.
 
-| Unprofiled full route | Overall tick p95 | Native Walk p95 |
-| --- | ---: | ---: |
+| Unprofiled full route            |     Overall tick p95 |      Native Walk p95 |
+| -------------------------------- | -------------------: | -------------------: |
 | Direct record, `6dabda3` control | 3,649 ms (308 ticks) | 3,784 ms (193 ticks) |
-| Owned registry generation | 5,050 ms (305 ticks) | 5,414 ms (193 ticks) |
-| Effect TxRef | 3,860 ms (317 ticks) | 3,999 ms (193 ticks) |
+| Owned registry generation        | 5,050 ms (305 ticks) | 5,414 ms (193 ticks) |
+| Effect TxRef                     | 3,860 ms (317 ticks) | 3,999 ms (193 ticks) |
 
 Each variant completed one full run and a fresh-process reload with zero
 renderer errors. The runs matched the world manifest, desktop and renderer
@@ -1771,9 +1771,9 @@ rejects the stale image, leaves the newer canonical word intact, and can be
 retried. Fourteen focused tests, the engine and tooling type checks, and the
 engine build passed.
 
-| Unprofiled full route | Overall tick p95 | Native Walk p95 |
-| --- | ---: | ---: |
-| Prior direct-record control | 3,649 ms (308 ticks) | 3,784 ms (193 ticks) |
+| Unprofiled full route        |     Overall tick p95 |      Native Walk p95 |
+| ---------------------------- | -------------------: | -------------------: |
+| Prior direct-record control  | 3,649 ms (308 ticks) | 3,784 ms (193 ticks) |
 | Reuse committed render words | 3,738 ms (313 ticks) | 3,866 ms (193 ticks) |
 
 The changed build completed dagger equipment, dialogue, the seeded strike,
@@ -1809,11 +1809,11 @@ starts, and estimated skipped start slots. Start intervals are scoped to each
 recorded process. The slot estimate counts whole missed periods between
 observed starts, separately from callbacks that arrive while work is active.
 
-| Authority work in the unprofiled Electron replay | Prior p95 | Versioned Walk p95 |
-| --- | ---: | ---: |
-| Full route | 3,738 ms (313 ticks) | 1,826 ms (318 ticks) |
-| Native movement | 3,866 ms (193 ticks) | 1,888 ms (193 ticks) |
-| Seeded melee | 2,648 ms (7 ticks) | 2,346 ms (7 ticks) |
+| Authority work in the unprofiled Electron replay |            Prior p95 |   Versioned Walk p95 |
+| ------------------------------------------------ | -------------------: | -------------------: |
+| Full route                                       | 3,738 ms (313 ticks) | 1,826 ms (318 ticks) |
+| Native movement                                  | 3,866 ms (193 ticks) | 1,888 ms (193 ticks) |
+| Seeded melee                                     |   2,648 ms (7 ticks) |   2,346 ms (7 ticks) |
 
 The replay selected the versioned path for 746 of 912 native motion drafts.
 The 108 ticks with versioned work and no tile arrival or travel had a p95 of
@@ -1858,11 +1858,11 @@ after it. Generator and Light population reviews still took about 1.9 and
 1.8 seconds, respectively, across the ten ticks. Profiler and control receipts are in
 `local-data/test-results/2026-11-28-alpha-walk-multiple-drafts/`.
 
-| Authority work in the unprofiled Electron replay | `9f2e7a3` p95 | Read-only carrying p95 |
-| --- | ---: | ---: |
-| Full route | 1,826 ms (318 ticks) | 1,352 ms (310 ticks) |
-| Native Walk | 1,888 ms (193 ticks) | 1,403 ms (193 ticks) |
-| Walk with at least four drafts, excluding travel and melee | 1,837 ms (190 ticks) | 1,384 ms (190 ticks) |
+| Authority work in the unprofiled Electron replay           |        `9f2e7a3` p95 | Read-only carrying p95 |
+| ---------------------------------------------------------- | -------------------: | ---------------------: |
+| Full route                                                 | 1,826 ms (318 ticks) |   1,352 ms (310 ticks) |
+| Native Walk                                                | 1,888 ms (193 ticks) |   1,403 ms (193 ticks) |
+| Walk with at least four drafts, excluding travel and melee | 1,837 ms (190 ticks) |   1,384 ms (190 ticks) |
 
 Both runs processed 912 motion drafts and 746 versioned offsets. All 202
 active ticks still exceeded 50 ms. The estimated missed tick starts fell
@@ -1896,10 +1896,10 @@ It completed dagger pickup/equipment, William Radcliffe's dialogue, a seeded
 reload with zero recorded renderer errors. The word-only path handled 70 of
 912 motion drafts; 746 used the existing versioned offset path.
 
-| One unprofiled full Electron route per build | Overall tick p95 | Native Walk p95 | Active ticks above 50 ms |
-| --- | ---: | ---: | ---: |
-| Previous carrying-read build | 1,352 ms (310 ticks) | 1,403 ms (193 ticks) | 202 of 202 |
-| Versioned word-only build | 1,097 ms (321 ticks) | 1,195 ms (193 ticks) | 202 of 202 |
+| One unprofiled full Electron route per build |     Overall tick p95 |      Native Walk p95 | Active ticks above 50 ms |
+| -------------------------------------------- | -------------------: | -------------------: | -----------------------: |
+| Previous carrying-read build                 | 1,352 ms (310 ticks) | 1,403 ms (193 ticks) |               202 of 202 |
+| Versioned word-only build                    | 1,097 ms (321 ticks) | 1,195 ms (193 ticks) |               202 of 202 |
 
 The runs show a useful reduction for this route, but one run per build and
 the different tick distributions do not establish a stable speedup. A separate
@@ -1930,11 +1930,11 @@ fresh-process reload. It recorded zero errors. The selected paths handled
 drafts in each run. The previous and new runs each include 82 same-sector ticks
 and 193 native movement ticks.
 
-| Full Electron route | Overall tick p95 | Native Walk p95 | Same-sector p95 | Active ticks above 50 ms |
-| --- | ---: | ---: | ---: | ---: |
-| Word-only build | 1,097 ms | 1,195 ms | 1,219 ms | 202 of 202 |
-| Same-sector build, first run | 790 ms | 790 ms | 689 ms | 202 of 202 |
-| Same-sector build, final adjacent-tile guard | 855 ms | 816 ms | 729 ms | 202 of 202 |
+| Full Electron route                          | Overall tick p95 | Native Walk p95 | Same-sector p95 | Active ticks above 50 ms |
+| -------------------------------------------- | ---------------: | --------------: | --------------: | -----------------------: |
+| Word-only build                              |         1,097 ms |        1,195 ms |        1,219 ms |               202 of 202 |
+| Same-sector build, first run                 |           790 ms |          790 ms |          689 ms |               202 of 202 |
+| Same-sector build, final adjacent-tile guard |           855 ms |          816 ms |          729 ms |               202 of 202 |
 
 The observed improvement has a single earlier control run and two candidate
 runs; a controlled repeated comparison is still needed for a stable speedup
@@ -1996,12 +1996,12 @@ removal leaving the saved checkpoint and all 21,440 imported files intact
 All first-alpha Linux release gates are now satisfied.
 [Linux alpha package](LINUX_ALPHA_PACKAGE.md) · [Electron host](../ember-electron/main.cts) · [CI workflow](../.github/workflows/build.yml)
 
-| Milestone | Exit criteria |
-| --- | --- |
-| **1. Freeze the route and its inputs** | Name the supported original game build and patch, map start, preset and required files. Run a documented import and validation from a clean install with no existing converted files. Preserve a manifest of input and output identities and diagnose missing or unsupported input clearly. Keep the Bates rendering smoke as a regression. |
-| **2. Make the route responsive (verified)** | Profile the authority during movement and melee, then optimize the confirmed hot paths while preserving collision, transaction and strike outcomes. On a declared Linux reference machine, record command acknowledgement, active tick duration and renderer frame times in three desktop runs. Start with p95 input acknowledgement at or below 150 ms and p95 authority tick work within the configured interval. Measure rendered cadence separately. |
-| **3. Pass the integrated campaign run** | Play the agreed route from the normal UI without debug actions. Check visuals and audio, dialogue consequence, item and equipment state, encounter results, travel and an exact fresh-process reload. Repeat the route with a headless regression and compare the consequential behavior against the original-game oracle. |
-| **4. Qualify one release candidate** | Freeze a commit and import manifest. Review the Electron renderer privilege boundary and move required privileged work into a narrow preload and main-process interface. Pass the build, focused automated checks and native Desktop run on the same candidate. Install on a clean Linux machine, import local game data, play, exit, restart and uninstall. Ship the supported-scenario notes, package checksums and known limitations with the candidate. |
+| Milestone                                   | Exit criteria                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Freeze the route and its inputs**      | Name the supported original game build and patch, map start, preset and required files. Run a documented import and validation from a clean install with no existing converted files. Preserve a manifest of input and output identities and diagnose missing or unsupported input clearly. Keep the Bates rendering smoke as a regression.                                                                                                                 |
+| **2. Make the route responsive (verified)** | Profile the authority during movement and melee, then optimize the confirmed hot paths while preserving collision, transaction and strike outcomes. On a declared Linux reference machine, record command acknowledgement, active tick duration and renderer frame times in three desktop runs. Start with p95 input acknowledgement at or below 150 ms and p95 authority tick work within the configured interval. Measure rendered cadence separately.    |
+| **3. Pass the integrated campaign run**     | Play the agreed route from the normal UI without debug actions. Check visuals and audio, dialogue consequence, item and equipment state, encounter results, travel and an exact fresh-process reload. Repeat the route with a headless regression and compare the consequential behavior against the original-game oracle.                                                                                                                                  |
+| **4. Qualify one release candidate**        | Freeze a commit and import manifest. Review the Electron renderer privilege boundary and move required privileged work into a narrow preload and main-process interface. Pass the build, focused automated checks and native Desktop run on the same candidate. Install on a clean Linux machine, import local game data, play, exit, restart and uninstall. Ship the supported-scenario notes, package checksums and known limitations with the candidate. |
 
 The remaining campaign, full character creation, turn-based coverage, supported
 mod tooling, Windows and macOS qualification, co-op and persistent hosting

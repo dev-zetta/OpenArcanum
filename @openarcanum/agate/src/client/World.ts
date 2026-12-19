@@ -1,5 +1,5 @@
 import GameWorld from '../shared/GameWorld'
-import GameMap from './Map';
+import GameMap from './Map'
 
 export default class World extends GameWorld {
   /**

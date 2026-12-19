@@ -17,9 +17,9 @@ class Trace {
   constructor(options: { traceLevel?: number } = {}) {
     this.options = Object.assign(
       {
-        traceLevel: Trace.TRACE_DEBUG
+        traceLevel: Trace.TRACE_DEBUG,
       },
-      options
+      options,
     )
 
     this.traceBuffer = []
@@ -88,12 +88,13 @@ class Trace {
   }
 
   trace(level: number | (() => string), dataCB?: () => string) {
-    if (typeof level === 'function') { dataCB = level; level = Trace.TRACE_ALL }
+    if (typeof level === 'function') {
+      dataCB = level
+      level = Trace.TRACE_ALL
+    }
     // all traces must be functions which return strings
     if (typeof dataCB !== `function`) {
-      throw new Error(
-        `Lance trace was called but instead of passing a function, it received a [${typeof dataCB}]`
-      )
+      throw new Error(`Lance trace was called but instead of passing a function, it received a [${typeof dataCB}]`)
     }
 
     if (level < this.options.traceLevel) return
@@ -102,7 +103,7 @@ class Trace {
       data: dataCB(),
       level,
       step: this.step,
-      time: new Date()
+      time: new Date(),
     })
   }
 

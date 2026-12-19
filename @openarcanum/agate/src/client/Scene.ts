@@ -1,14 +1,19 @@
 import type { Application, Container, Renderer as PixiAppRenderer } from 'pixi.js'
-import {rendererProfile} from '../shared/profiler/runtime'
+import { rendererProfile } from '../shared/profiler/runtime'
 import type { AssetDescriptor, AssetTarget } from '../shared/assets/AssetLoader'
 import type Projector from './isometric/Projector'
 import type { Point2Like } from './isometric/GeometryTypes'
 import type { RenderedTile, RoofSector } from './RenderTypes'
 import type { LightDefinition, LightEnvironment } from './LightLayer'
-import type {LightProjectionAmbient} from '../shared/render/LightProjection'
+import type { LightProjectionAmbient } from '../shared/render/LightProjection'
 import { errorMessage } from './SessionTypes'
 type ClientSector = Sector & { staticGroup?: Container }
-interface MapLight extends LightDefinition { resource?: import('./RenderTypes').ArtResource; color?: string; offset?: {x:number;y:number}; location: Location }
+interface MapLight extends LightDefinition {
+  resource?: import('./RenderTypes').ArtResource
+  color?: string
+  offset?: { x: number; y: number }
+  location: Location
+}
 import type ClientEngine from './ClientEngine'
 import type GameMap from './Map'
 import type Entity from '../shared/entity/Entity'
@@ -30,53 +35,68 @@ import Sprite from './Sprite'
 import RoofLayer from './RoofLayer'
 import LightLayer, { lightRGB } from './LightLayer'
 import objectLightPosition from './ObjectLightPosition'
-import WallOcclusion, {type WallOcclusionContent} from './WallOcclusion'
-import type {RoofOcclusionContent} from './RoofOcclusion'
+import WallOcclusion, { type WallOcclusionContent } from './WallOcclusion'
+import type { RoofOcclusionContent } from './RoofOcclusion'
 import type GameWorld from '../shared/GameWorld'
-import {readPositionPresentationLocation} from '../shared/render/PositionPresentation'
+import { readPositionPresentationLocation } from '../shared/render/PositionPresentation'
 
 import Gfx from '../shared/enums/Gfx'
 
 import Renderer from './Renderer'
 import Camera from './Camera'
-import Vec2 from '../shared/misc/Vec2';
+import Vec2 from '../shared/misc/Vec2'
 
 const ShaderTest = `outline`
 const ShaderTest2 = `test`
 
-
-interface FloorLightRun {readonly target: Container; readonly outdoor: boolean | undefined}
+interface FloorLightRun {
+  readonly target: Container
+  readonly outdoor: boolean | undefined
+}
 const floorLightRuns = new WeakMap<Container, readonly FloorLightRun[]>()
 /** Split only the already depth-sorted, immutable floor roster into contiguous
  * environment runs. Flattened order stays exact; object depth is untouched. */
 export function createFloorLightRuns(group: Container): readonly FloorLightRun[] {
   const previous = floorLightRuns.get(group)
   if (previous) {
-    if (group.children.length !== previous.length || previous.some((run, index) => group.children[index] !== run.target)) throw new Error('Floor lighting roster changed')
+    if (
+      group.children.length !== previous.length ||
+      previous.some((run, index) => group.children[index] !== run.target)
+    )
+      throw new Error('Floor lighting roster changed')
     return previous
   }
   const choices = new Map<Container, boolean | undefined>()
   for (const child of group.children) {
-    const tile = (child as Container & {data?: {data?: RenderedTile & {end?: {category?: string}}}}).data?.data
-    if (!tile || typeof tile.outdoor !== 'boolean' && tile.end?.category !== 'BlackYall') throw new Error('Floor lighting requires a known tile environment')
+    const tile = (child as Container & { data?: { data?: RenderedTile & { end?: { category?: string } } } }).data?.data
+    if (!tile || (typeof tile.outdoor !== 'boolean' && tile.end?.category !== 'BlackYall'))
+      throw new Error('Floor lighting requires a known tile environment')
     choices.set(child, tile.outdoor)
   }
   group.sortChildren()
-  const ordered = [...group.children], result: FloorLightRun[] = []
+  const ordered = [...group.children],
+    result: FloorLightRun[] = []
   group.removeChildren()
   group.sortableChildren = false
   for (const child of ordered) {
     const outdoor = choices.get(child)
     let run = result[result.length - 1]
     if (!run || run.outdoor !== outdoor) {
-      const target = new PIXI.Container(); target.sortableChildren = false; group.addChild(target)
-      run = Object.freeze({target, outdoor}); result.push(run)
+      const target = new PIXI.Container()
+      target.sortableChildren = false
+      group.addChild(target)
+      run = Object.freeze({ target, outdoor })
+      result.push(run)
     }
     run.target.addChild(child)
   }
-  const frozen = Object.freeze(result); floorLightRuns.set(group, frozen); return frozen
+  const frozen = Object.freeze(result)
+  floorLightRuns.set(group, frozen)
+  return frozen
 }
-function ambientRGB(value: number): [number, number, number] {return lightRGB([value >>> 16, value >>> 8 & 255, value & 255])}
+function ambientRGB(value: number): [number, number, number] {
+  return lightRGB([value >>> 16, (value >>> 8) & 255, value & 255])
+}
 
 const sourceOrderedGroups = new WeakSet<Container>()
 /** Original sector_object_list0x4F20A0 puts Flat before non-Flat on the
@@ -90,14 +110,17 @@ function sortSameTileFlatObjects(group: Container): void {
     if (!location || !Number.isSafeInteger(location.x) || !Number.isSafeInteger(location.y)) continue
     const flat = entity.base.flags.has('Flat')
     const underAll = flat && entity.base.type === 'Scenery' && entity.scenery?.flags.has('UnderAll')
-    const key = `${location.x},${location.y}`, entries = tiles.get(key) || []
-    entries.push({ index, child, rank: underAll ? 0 : flat ? 1 : 2 }); tiles.set(key, entries)
+    const key = `${location.x},${location.y}`,
+      entries = tiles.get(key) || []
+    entries.push({ index, child, rank: underAll ? 0 : flat ? 1 : 2 })
+    tiles.set(key, entries)
   }
   for (const entries of tiles.values()) {
     if (entries.length < 2 || entries.every(entry => entry.rank === entries[0]!.rank)) continue
     const ordered = [...entries].sort((a, b) => a.rank - b.rank)
     entries.forEach((entry, index) => {
-      const expected = ordered[index]!.child, current = group.children[entry.index]!
+      const expected = ordered[index]!.child,
+        current = group.children[entry.index]!
       // Pixi's swap API invalidates cached render instructions without marking
       // depth sorting dirty again or moving unrelated children out of slots.
       if (current !== expected) group.swapChildren(current, expected)
@@ -139,34 +162,52 @@ export default class Scene {
   private authorityObjectLighting = false
   private authoritativeAmbient = false
   private positionPresentationOwned = false
-  private positionCameraAnchor: Readonly<{mapId: string; location: readonly [number, number]}> | null = null
+  private positionCameraAnchor: Readonly<{ mapId: string; location: readonly [number, number] }> | null = null
 
   /** An admitted ordered host replaces only the modern per-frame PC polling.
    * Rendering still applies the already-owned roof/wall presentation normally. */
   configurePositionPresentation(owned: boolean): void {
     if (typeof owned !== 'boolean') throw new Error('Invalid position presentation ownership')
-    this.positionPresentationOwned = owned; this.positionCameraAnchor = null
+    this.positionPresentationOwned = owned
+    this.positionCameraAnchor = null
   }
 
   private capturedPresentationMap(mapId: string): GameMap {
-    const map = this.activeMap, world = this.client.world
-    if (!this.positionPresentationOwned || !map || map.id !== mapId || this.client.map !== map ||
-      !world || this.gameEngine.world !== world || map.world !== world || world.maps.get(mapId) !== map) throw new Error('Captured position presentation map is not active and canonical')
+    const map = this.activeMap,
+      world = this.client.world
+    if (
+      !this.positionPresentationOwned ||
+      !map ||
+      map.id !== mapId ||
+      this.client.map !== map ||
+      !world ||
+      this.gameEngine.world !== world ||
+      map.world !== world ||
+      world.maps.get(mapId) !== map
+    )
+      throw new Error('Captured position presentation map is not active and canonical')
     return map
   }
 
   refreshPositionRoof(mapId: string, location: readonly [number, number]): void {
     const map = this.capturedPresentationMap(mapId)
-    const point = readPositionPresentationLocation(location), roof = this.roofLayer
-    if (!roof || roof.map !== map || !roof.snapshot().native) throw new Error('Captured roof stage requires its admitted source profile')
-    roof.refreshPosition(point); roof.updateVisibility(new Location(point[0], point[1]))
+    const point = readPositionPresentationLocation(location),
+      roof = this.roofLayer
+    if (!roof || roof.map !== map || !roof.snapshot().native)
+      throw new Error('Captured roof stage requires its admitted source profile')
+    roof.refreshPosition(point)
+    roof.updateVisibility(new Location(point[0], point[1]))
   }
 
   refreshPositionWall(mapId: string, location: readonly [number, number]): void {
     const map = this.capturedPresentationMap(mapId)
-    const point = readPositionPresentationLocation(location), wall = this.wallOcclusion, roof = this.roofLayer
-    if (!roof || roof.map !== map || !roof.snapshot().native) throw new Error('Captured wall stage lost its active source roof layer')
-    if (!wall || wall.snapshot().mapId !== mapId || !wall.refresh(point)) throw new Error('Captured wall stage requires its admitted active source profile')
+    const point = readPositionPresentationLocation(location),
+      wall = this.wallOcclusion,
+      roof = this.roofLayer
+    if (!roof || roof.map !== map || !roof.snapshot().native)
+      throw new Error('Captured wall stage lost its active source roof layer')
+    if (!wall || wall.snapshot().mapId !== mapId || !wall.refresh(point))
+      throw new Error('Captured wall stage requires its admitted active source profile')
     const state = wall.snapshot()
     if (state.error) throw new Error(state.error)
     // Wall FADE transitions can change roof coverage at the same LOCATION.
@@ -178,9 +219,11 @@ export default class Scene {
    * anchor state; it does not claim the native viewport moved immediately. */
   capturePositionCamera(mapId: string, location: readonly [number, number]): void {
     this.capturedPresentationMap(mapId)
-    this.positionCameraAnchor = Object.freeze({mapId, location: readPositionPresentationLocation(location)})
+    this.positionCameraAnchor = Object.freeze({ mapId, location: readPositionPresentationLocation(location) })
   }
-  positionCameraAnchorSnapshot() {return this.positionCameraAnchor}
+  positionCameraAnchorSnapshot() {
+    return this.positionCameraAnchor
+  }
 
   /** Explicit modern viewport policy, separate from the native anchor setter. */
   centerViewportOnPositionAnchor(): void {
@@ -193,7 +236,8 @@ export default class Scene {
   /** An admitted authority profile supplies the complete ordered mask union,
    * including SEC lights. Do not add a second legacy copy of those masks. */
   configureObjectLights(enabled: boolean, authoritativeAmbient = false): void {
-    this.authorityObjectLighting = enabled; this.authoritativeAmbient = enabled && authoritativeAmbient
+    this.authorityObjectLighting = enabled
+    this.authoritativeAmbient = enabled && authoritativeAmbient
   }
 
   /** Visual profiles belong to one world. Cached geometry may survive map
@@ -220,10 +264,12 @@ export default class Scene {
   /** Explicit captured-location seam for a future ordered refresh host. The
    * current client calls it with committed PC pose before each rendered frame. */
   refreshWallOcclusion(location: Location | readonly [number, number]): void {
-    this.wallOcclusion?.refresh(Array.isArray(location) ? location as readonly [number, number] :
-      [(location as Location).x, (location as Location).y])
+    this.wallOcclusion?.refresh(
+      Array.isArray(location)
+        ? (location as readonly [number, number])
+        : [(location as Location).x, (location as Location).y],
+    )
   }
-
 
   /**
    *
@@ -320,7 +366,7 @@ export default class Scene {
     this.stopped = false
     this.stats = {
       lastFrameTime: null,
-      lastUpdateTime: null
+      lastUpdateTime: null,
     }
 
     await this.renderer.start()
@@ -416,7 +462,7 @@ export default class Scene {
       gcMaxUnusedTime: 10_000,
       gcFrequency: 4_000,
       resolution: window.devicePixelRatio || 1,
-      resizeTo: window
+      resizeTo: window,
     })
 
     this.pixi.ticker.stop()
@@ -468,7 +514,7 @@ export default class Scene {
     key: string,
     type: string,
     options: Record<string, unknown>,
-    target?: AssetTarget | null
+    target?: AssetTarget | null,
   ): Promise<AssetDescriptor | null> {
     return this.client.loadAsset(key, type, options, target)
   }
@@ -489,7 +535,7 @@ export default class Scene {
     let dataUrl = AGate.getDataPath(`Gfx/2D`)
     await tiles.loadSpritesheet(`tiles`, {
       texture: `${dataUrl}/Tile/tiles.png`,
-      data: `${dataUrl}/Tile/tiles.json`
+      data: `${dataUrl}/Tile/tiles.json`,
     })
   }
 
@@ -499,7 +545,6 @@ export default class Scene {
    */
   onMapLoading(map: GameMap) {
     lll(`Scene: onMapLoading`)
-
   }
 
   /**
@@ -513,13 +558,13 @@ export default class Scene {
     let center = this.iso.projectXY({
       x: (map.width * 40) / 2,
       z: 0,
-      y: (map.height * 40) / 2
+      y: (map.height * 40) / 2,
     })
 
     //this.player = this.add.sprite(center.x, center.y, 'pointer');
     //this.player.setDepth(1);
 
-    if (this.client.deferMapAttachment || this.client.map && this.client.map !== map) return
+    if (this.client.deferMapAttachment || (this.client.map && this.client.map !== map)) return
     this.setCameraLocation(map.getCenterLocation())
 
     this.mapReady = this.addMap(map)
@@ -530,9 +575,7 @@ export default class Scene {
    * @param sector
    * @returns {Promise<void>}
    */
-  onSectorLoading(sector: Sector) {
-
-  }
+  onSectorLoading(sector: Sector) {}
 
   /**
    *
@@ -558,14 +601,18 @@ export default class Scene {
       let visualClasses = visualComponent.classes
 
       for (let className of ['current']) {
-        if (className.charAt(0) === '_') { // TODO: Hack. Use function to check if prop is private
+        if (className.charAt(0) === '_') {
+          // TODO: Hack. Use function to check if prop is private
           continue
         }
 
         let visualClass = visualClasses[className] || visualClasses.normal
         if (!visualClass) continue
         if (GfxPathBuilder.build(visualClass).includes('undefined')) continue
-        if (visualClass.sprite) {sprites.push(visualClass.sprite.whenReady()); continue}
+        if (visualClass.sprite) {
+          sprites.push(visualClass.sprite.whenReady())
+          continue
+        }
 
         let sprite = new Sprite(this)
         sprite.setData(entity)
@@ -574,7 +621,12 @@ export default class Scene {
         const initial = sprite.load(visualClass)
         // Both the original and later callers follow the latest version. An
         // obsolete initial load may resolve before its replacement is ready.
-        sprites.push(initial.then(() => sprite.whenReady(), () => sprite.whenReady()))
+        sprites.push(
+          initial.then(
+            () => sprite.whenReady(),
+            () => sprite.whenReady(),
+          ),
+        )
 
         //lll(`loaded visual`, entity.base.type)
       }
@@ -590,7 +642,6 @@ export default class Scene {
    */
   onObjectClick(gameObject: Record<string, unknown>) {
     // Selection must not mutate the source art with the old debug tint.
-
     //gameObject.setPipeline(ShaderTest)
   }
 
@@ -601,7 +652,7 @@ export default class Scene {
    * @returns {Promise<void>}
    */
   async onNewDynamicEntity(entity: Entity) {
-    if (this.client.deferMapAttachment || entity.map && this.client.map && entity.map !== this.client.map) return
+    if (this.client.deferMapAttachment || (entity.map && this.client.map && entity.map !== this.client.map)) return
     await this.onNewEntity(entity)
     if (this.client.stopped) return
 
@@ -658,7 +709,9 @@ export default class Scene {
    *
    * @param tiles
    */
-  highlightTiles(tiles: Array<{ x: number; y: number }>) { return }
+  highlightTiles(tiles: Array<{ x: number; y: number }>) {
+    return
+  }
 
   /**
    *
@@ -687,7 +740,10 @@ export default class Scene {
       const depthSort = group.sortChildren
       // Pixi may re-sort after any later zIndex change. Apply source tile order
       // after every such sort, not only during the initial map insertion.
-      group.sortChildren = function () { depthSort.call(this); sortSameTileFlatObjects(this) }
+      group.sortChildren = function () {
+        depthSort.call(this)
+        sortSameTileFlatObjects(this)
+      }
       sourceOrderedGroups.add(group)
     }
     group.sortChildren()
@@ -700,9 +756,11 @@ export default class Scene {
    */
   async addMap(map: GameMap) {
     lll(`Placing to scene: ${map.path}`)
-    this.mapRoofs ||= new Map(); this.renderedSectors ||= new WeakSet()
+    this.mapRoofs ||= new Map()
+    this.renderedSectors ||= new WeakSet()
     if (this.activeMap && this.activeMap !== map) this.retireMap(this.activeMap, this.client.player)
-    const preserveDualAmbient = this.activeMap === map && this.lightLayer?.dualAmbient ? this.lastDualAmbientPair : undefined
+    const preserveDualAmbient =
+      this.activeMap === map && this.lightLayer?.dualAmbient ? this.lastDualAmbientPair : undefined
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
     this.activeMap = map
@@ -711,8 +769,13 @@ export default class Scene {
       map.litGroup = this.newGroup(map.rootGroup)
       map.tileGroup = this.newGroup(map.litGroup)
       map.objectGroup = this.newGroup(map.litGroup)
-      if (this.roofOcclusionContent && (this.roofOcclusionWorld !== map.world ||
-          this.client.world !== map.world || this.gameEngine.world !== map.world)) throw new Error('Roof occlusion world expired')
+      if (
+        this.roofOcclusionContent &&
+        (this.roofOcclusionWorld !== map.world ||
+          this.client.world !== map.world ||
+          this.gameEngine.world !== map.world)
+      )
+        throw new Error('Roof occlusion world expired')
       this.mapRoofs.set(map, new RoofLayer(this, map, this.roofOcclusionContent))
     } else this.renderer.stage.addChild(map.rootGroup)
     map.rootGroup.visible = true
@@ -749,7 +812,12 @@ export default class Scene {
             })
             evictedFloor = true
           }
-          if (isStreamedMap && this.renderedSectors.has(loaded) && !this.evictedSectorObjects.has(loaded) && map.objectGroup) {
+          if (
+            isStreamedMap &&
+            this.renderedSectors.has(loaded) &&
+            !this.evictedSectorObjects.has(loaded) &&
+            map.objectGroup
+          ) {
             const detached: Container[] = []
             for (const ent of loaded.entities.values()) {
               if (ent === this.client.player) continue
@@ -815,7 +883,11 @@ export default class Scene {
       if (evictedFloor || evictedObjects) {
         const prev = gcAfterLoad.maxUnusedTime
         gcAfterLoad.maxUnusedTime = 0
-        try { gcAfterLoad.run() } finally { gcAfterLoad.maxUnusedTime = prev }
+        try {
+          gcAfterLoad.run()
+        } finally {
+          gcAfterLoad.maxUnusedTime = prev
+        }
       } else {
         gcAfterLoad.run()
       }
@@ -872,7 +944,11 @@ export default class Scene {
     if (gc && typeof gc.run === 'function') {
       const prev = gc.maxUnusedTime
       gc.maxUnusedTime = 0
-      try { gc.run() } finally { gc.maxUnusedTime = prev }
+      try {
+        gc.run()
+      } finally {
+        gc.maxUnusedTime = prev
+      }
     }
   }
 
@@ -888,7 +964,7 @@ export default class Scene {
     for (const sector of sectors) {
       sector.inspectTiles((input: unknown) => {
         const tile = input as RenderedTile & { end?: { category?: string } }
-        if (!tile?.type ||( tile.type === 'Tile' && tile.end?.category === 'BlackYall')) return
+        if (!tile?.type || (tile.type === 'Tile' && tile.end?.category === 'BlackYall')) return
         environments.add(tile.outdoor)
       })
     }
@@ -903,10 +979,10 @@ export default class Scene {
       renderer: this.pixi.renderer,
       viewport: this.renderer.viewport,
       target: map.tileGroup,
-      ambient
+      ambient,
     })
     const [r, g, b] = outdoor
-    this.roofLayer.container.tint = (r << 16) |( g << 8) | b
+    this.roofLayer.container.tint = (r << 16) | (g << 8) | b
     for (const { entity, sprite } of this.roofLayer.objects.values()) {
       this.applyEntityLighting(entity, sprite)
     }
@@ -932,25 +1008,39 @@ export default class Scene {
   /** Source maps may have no converted constant Map.lighting. Attach the
    * dual environment renderer only from the validated active projection. */
   ensureObjectLightLayer(map: GameMap, pair: LightProjectionAmbient): LightLayer {
-    if (!this.authorityObjectLighting || !this.authoritativeAmbient || this.activeMap !== map || !map.tileGroup) throw new Error('Authoritative ambient map context is unavailable')
+    if (!this.authorityObjectLighting || !this.authoritativeAmbient || this.activeMap !== map || !map.tileGroup)
+      throw new Error('Authoritative ambient map context is unavailable')
     if (this.lightLayer?.dualAmbient) return this.lightLayer
     const targets = map.tileGroup.children.flatMap(group => [...createFloorLightRuns(group)])
-    const indoor = ambientRGB(pair.indoor), outdoor = ambientRGB(pair.outdoor)
-    this.lightLayer?.destroy(); this.lightLayer = null
-    const layer = new LightLayer({renderer: this.pixi.renderer, viewport: this.renderer.viewport, ambient: outdoor, indoorAmbient: indoor})
+    const indoor = ambientRGB(pair.indoor),
+      outdoor = ambientRGB(pair.outdoor)
+    this.lightLayer?.destroy()
+    this.lightLayer = null
+    const layer = new LightLayer({
+      renderer: this.pixi.renderer,
+      viewport: this.renderer.viewport,
+      ambient: outdoor,
+      indoorAmbient: indoor,
+    })
     try {
-      for (const run of targets) if (run.outdoor !== undefined) layer.addTarget(run.target, run.outdoor ? 'outdoor' : 'indoor')
+      for (const run of targets)
+        if (run.outdoor !== undefined) layer.addTarget(run.target, run.outdoor ? 'outdoor' : 'indoor')
       layer.addOutdoorAmbientTarget(this.roofLayer.container)
       this.lightLayer = layer
       this.lastDualAmbientPair = pair
-      for (const {entity, sprite} of this.roofLayer.objects.values()) this.applyEntityLighting(entity, sprite)
+      for (const { entity, sprite } of this.roofLayer.objects.values()) this.applyEntityLighting(entity, sprite)
       layer.update()
       return layer
-    } catch (error) {this.lightLayer = null; layer.destroy(); throw error}
+    } catch (error) {
+      this.lightLayer = null
+      layer.destroy()
+      throw error
+    }
   }
 
   private objectLightEnvironment(entity: Entity): LightEnvironment {
-    const map = this.activeMap, location = entity.base.location
+    const map = this.activeMap,
+      location = entity.base.location
     if (!map || entity.map !== map) throw new Error('Object lighting requires the active ground map')
     const tile = map.getTile(location.x, location.y)
     if (typeof tile?.outdoor !== 'boolean') throw new Error('Object lighting requires a known ground tile environment')
@@ -961,8 +1051,11 @@ export default class Scene {
     // Unlit and original blend effects bypass illumination while remaining in
     // the same depth-sorted object container, so walls can still cover them.
     const blends = Array.from(entity.visual?.render?.flags || [])
-    if (this.lightLayer && !entity.base.flags.hasAny(['DontLight']) &&
-        !blends.some(flag => ['BlendAdd', 'BlendMul', 'BlendSub'].includes(flag))) {
+    if (
+      this.lightLayer &&
+      !entity.base.flags.hasAny(['DontLight']) &&
+      !blends.some(flag => ['BlendAdd', 'BlendMul', 'BlendSub'].includes(flag))
+    ) {
       const selected = this.lightLayer.dualAmbient ? () => this.objectLightEnvironment(entity) : 'outdoor'
       if (String(entity.base.type) === 'Wall') {
         this.lightLayer.addTarget(sprite.iso, selected)
@@ -1005,9 +1098,14 @@ export default class Scene {
         if (!tile || !tile.type) continue
         tile.sprite = new Sprite(this, 'original-ground')
         await tile.sprite.load(tile as unknown as Record<string, unknown>)
-        this.addSprite(tile.sprite, tileGroup,
+        this.addSprite(
+          tile.sprite,
+          tileGroup,
           tile.location.x * Sector.TileWidthHalf,
-          tile.location.y * Sector.TileWidthHalf, 0, offset)
+          tile.location.y * Sector.TileWidthHalf,
+          0,
+          offset,
+        )
         tile.sprite.setData(tile)
       }
     }
@@ -1036,11 +1134,18 @@ export default class Scene {
     //target.add(this.staticGroup);
 
     const entities = Array.from(sector.entities.values())
-    await Promise.all(entities.map(entity => {
-      if (entity.ground === false || (entity.scriptOff ?? entity.base.flags.has('Off')) || entity.base.flags.has('Destroyed') ||(
-           entity.ground !== true && entity.base.flags.hasAny(['Inventory']))) return
-      return this.onNewEntity(entity)
-    }))
+    await Promise.all(
+      entities.map(entity => {
+        if (
+          entity.ground === false ||
+          (entity.scriptOff ?? entity.base.flags.has('Off')) ||
+          entity.base.flags.has('Destroyed') ||
+          (entity.ground !== true && entity.base.flags.hasAny(['Inventory']))
+        )
+          return
+        return this.onNewEntity(entity)
+      }),
+    )
     // A doorway and its portal may have identical depth. The original draws
     // the wall first. Reorder only those same-tile slots, preserving unrelated
     // source order and letting the normal depth sort handle different rows.
@@ -1053,9 +1158,12 @@ export default class Scene {
       doorwaySlots.get(key)!.push(index)
     })
     for (const slots of doorwaySlots.values()) {
-      const ordered = slots.map(index => entities[index]).sort((a, b) =>
-        Number(String(a.base.type) === 'Portal') - Number(String(b.base.type) === 'Portal'))
-      slots.forEach((index, i) => { entities[index] = ordered[i] })
+      const ordered = slots
+        .map(index => entities[index])
+        .sort((a, b) => Number(String(a.base.type) === 'Portal') - Number(String(b.base.type) === 'Portal'))
+      slots.forEach((index, i) => {
+        entities[index] = ordered[i]
+      })
     }
     // Load atlases concurrently, then insert in source order. Pixi preserves
     // insertion order for equal depths; network/disk timing must not decide
@@ -1079,14 +1187,30 @@ export default class Scene {
    * @param target
    */
   async addEntity(entity: Entity, target: Container) {
-    const activeMap = this.client.map, originalWorld = this.client.world, manager = entity.manager, allocation = manager.captureEntityAllocation(entity),
-      originalBase = entity.base, originalVisual = entity.visual, originalMap = entity.map
-    const current = () => allocation.isCurrent() && entity.manager === manager && entity.base === originalBase &&
-      entity.visual === originalVisual && entity.map === originalMap && this.client.world === originalWorld && this.client.map === activeMap && !this.client.stopped && !target.destroyed
+    const activeMap = this.client.map,
+      originalWorld = this.client.world,
+      manager = entity.manager,
+      allocation = manager.captureEntityAllocation(entity),
+      originalBase = entity.base,
+      originalVisual = entity.visual,
+      originalMap = entity.map
+    const current = () =>
+      allocation.isCurrent() &&
+      entity.manager === manager &&
+      entity.base === originalBase &&
+      entity.visual === originalVisual &&
+      entity.map === originalMap &&
+      this.client.world === originalWorld &&
+      this.client.map === activeMap &&
+      !this.client.stopped &&
+      !target.destroyed
     // Inventory objects carry the owner's world location. They are retained in
     // the ECS, but their ground graphics must not be displayed on the floor.
-    const excluded = () => entity.ground === false || (entity.scriptOff ?? entity.base.flags.has('Off')) || entity.base.flags.has('Destroyed') ||
-      entity.ground !== true && entity.base.flags.has('Inventory')
+    const excluded = () =>
+      entity.ground === false ||
+      (entity.scriptOff ?? entity.base.flags.has('Off')) ||
+      entity.base.flags.has('Destroyed') ||
+      (entity.ground !== true && entity.base.flags.has('Inventory'))
     if (excluded()) return
     await this.onNewEntity(entity)
     // A newer authoritative lifecycle can arrive while artwork is loading.
@@ -1121,8 +1245,14 @@ export default class Scene {
     // A replacement can start in a microtask between onNewEntity's resolution
     // and this continuation. Rejoin it before reading type or inserting pixels.
     for (;;) {
-      if (!await sprite.whenReady()) return
-      if (!current() || excluded() || (visualComponent.classes.current !== visualClass && visualComponent.classes.normal !== visualClass) || visualClass.sprite !== sprite) return
+      if (!(await sprite.whenReady())) return
+      if (
+        !current() ||
+        excluded() ||
+        (visualComponent.classes.current !== visualClass && visualComponent.classes.normal !== visualClass) ||
+        visualClass.sprite !== sprite
+      )
+        return
       if (sprite.artworkReady) break
     }
     if (sprite.iso.destroyed) return
@@ -1188,15 +1318,11 @@ export default class Scene {
     } else {
     }
 
-    this.addSprite(
-      sprite,
-      target,
-      x,
-      y,
-      0 /*position.y / 64 + position.x*/,
-      offset
-    )
-    if (!current() || sprite.iso.destroyed) {if (!sprite.iso.destroyed && sprite.iso.parent === target) sprite.iso.removeFromParent(); return}
+    this.addSprite(sprite, target, x, y, 0 /*position.y / 64 + position.x*/, offset)
+    if (!current() || sprite.iso.destroyed) {
+      if (!sprite.iso.destroyed && sprite.iso.parent === target) sprite.iso.removeFromParent()
+      return
+    }
     sprite.setData(entity)
     if (this.roofLayer) this.roofLayer.trackEntity(entity, sprite)
 
@@ -1210,7 +1336,6 @@ export default class Scene {
 
       // Process render flags
       if (renderComponent.flags) {
-
         //lll('render flags', renderComponent)
         let flags = renderComponent.flags
 
@@ -1231,27 +1356,24 @@ export default class Scene {
       if (lightComponent.color) {
         //sprite.setTint(color);
 
-        entity.light = this.addLight(
-          lightComponent,
-          this,
-          baseComponent.location
-        )
+        entity.light = this.addLight(lightComponent, this, baseComponent.location)
       }
     }
 
-    if (this.client.options.standaloneMode !== true &&(
-         sprite.type === Gfx.Types.Critter || sprite.type === Gfx.Types.UniqueNpc)) {
+    if (
+      this.client.options.standaloneMode !== true &&
+      (sprite.type === Gfx.Types.Critter || sprite.type === Gfx.Types.UniqueNpc)
+    ) {
       let shader = this.renderer.getShader('GlowFilter')
       if (shader) {
-       // shader.uniforms.thickness = 4
+        // shader.uniforms.thickness = 4
         // shader.uniforms.shadowDirection = [0.4, 0.5];
         // shader.uniforms.floorY = 129
-         shader.padding = 50
+        shader.padding = 50
       }
 
       sprite.setFilter(shader)
     }
-
   }
 
   /**
@@ -1263,14 +1385,7 @@ export default class Scene {
    * @param z
    * @param offset
    */
-  addSprite(
-    sprite: Sprite,
-    target: Container,
-    x: number,
-    y: number,
-    z: number = 0,
-    offset: Point2Like | null = null
-  ) {
+  addSprite(sprite: Sprite, target: Container, x: number, y: number, z: number = 0, offset: Point2Like | null = null) {
     // lll('adding sprite to scene')
 
     sprite.addToScene(target, x, y, z, offset)
@@ -1282,7 +1397,11 @@ export default class Scene {
    * @param target
    * @param location
    */
-  addLight(light: { location?: Location; offset?: Point2Like; color?: string | number }, target: object, location: Location | null | undefined = null) {
+  addLight(
+    light: { location?: Location; offset?: Point2Like; color?: string | number },
+    target: object,
+    location: Location | null | undefined = null,
+  ) {
     if (!location) {
       location = light.location
     }
@@ -1294,7 +1413,7 @@ export default class Scene {
 
     let pos = this.isometric.projector.unprojectAbsolute({
       x: location.x,
-      y: location.y
+      y: location.y,
     })
 
     if (light.offset) {
@@ -1332,10 +1451,25 @@ export default class Scene {
   }
 
   syncRemotePartyAvatars(
-    partyActors: readonly { readonly actorId: string; readonly displayName: string; readonly mapId: string; readonly location: readonly [number, number]; readonly hp: number; readonly maxHp: number; readonly prowling: boolean; readonly alive: boolean }[],
+    partyActors: readonly {
+      readonly actorId: string
+      readonly displayName: string
+      readonly mapId: string
+      readonly location: readonly [number, number]
+      readonly hp: number
+      readonly maxHp: number
+      readonly prowling: boolean
+      readonly alive: boolean
+    }[],
     localActorId: string,
     currentMapId: string,
-    onSelectActor?: (actorId: string, displayName: string, hp: number, maxHp: number, location: readonly [number, number]) => void,
+    onSelectActor?: (
+      actorId: string,
+      displayName: string,
+      hp: number,
+      maxHp: number,
+      location: readonly [number, number],
+    ) => void,
   ): void {
     const parent = this.client?.map?.rootGroup ?? this.pixi?.stage
     if (!parent || parent.destroyed) return
@@ -1419,10 +1553,7 @@ export default class Scene {
 
   static stringToColor(value: string): number | undefined {
     if (value.startsWith(`rgba`) || value.startsWith(`rgb`)) {
-      let text = value.substring(
-        value.indexOf(`(`) + 1,
-        value.indexOf(`)`) - 1
-      )
+      let text = value.substring(value.indexOf(`(`) + 1, value.indexOf(`)`) - 1)
       let values = text.split(`,`)
 
       let r = Utils.parseInt(values[0])

@@ -1,7 +1,15 @@
 import type StepState from '../../../shared/StepState'
 import type ClientNetwork from '../../network/ClientNetwork'
-import type { LegacySyncClient, LegacySyncEngine, SyncOptions, SyncBatch, SyncReceived, SyncObject, ObjectSyncEvent } from '../LegacySyncTypes'
-'use strict'
+import type {
+  LegacySyncClient,
+  LegacySyncEngine,
+  SyncOptions,
+  SyncBatch,
+  SyncReceived,
+  SyncObject,
+  ObjectSyncEvent,
+} from '../LegacySyncTypes'
+;('use strict')
 
 export default class SyncStrategy {
   declare clientEngine: LegacySyncClient
@@ -10,7 +18,11 @@ export default class SyncStrategy {
   declare options: SyncOptions
   declare requiredSyncs: SyncBatch[]
   declare SYNC_APPLIED: string
-  declare STEP_DRIFT_THRESHOLDS: { "onServerSync": { "MAX_LEAD": number; "MAX_LAG": number }; "onEveryStep": { "MAX_LEAD": number; "MAX_LAG": number }; "clientReset": number }
+  declare STEP_DRIFT_THRESHOLDS: {
+    onServerSync: { MAX_LEAD: number; MAX_LAG: number }
+    onEveryStep: { MAX_LEAD: number; MAX_LAG: number }
+    clientReset: number
+  }
   declare lastSync: SyncBatch | null
 
   constructor(clientEngine: ClientNetwork, inputOptions: SyncOptions) {
@@ -25,7 +37,7 @@ export default class SyncStrategy {
     this.STEP_DRIFT_THRESHOLDS = {
       onServerSync: { MAX_LEAD: 1, MAX_LAG: 3 }, // max step lead/lag allowed after every server sync
       onEveryStep: { MAX_LEAD: 7, MAX_LAG: 8 }, // max step lead/lag allowed at every step
-      clientReset: 20 // if we are behind this many steps, just reset the step counter
+      clientReset: 20, // if we are behind this many steps, just reset the step counter
     }
   }
 
@@ -47,12 +59,7 @@ export default class SyncStrategy {
       // we may need to store more than one sync.
 
       // ignore syncs which are older than the latest
-      if (
-        this.lastSync &&
-        this.lastSync.stepCount &&
-        this.lastSync.stepCount > e.stepCount
-      )
-        return
+      if (this.lastSync && this.lastSync.stepCount && this.lastSync.stepCount > e.stepCount) return
     }
 
     // before we overwrite the last sync, check if it was a required sync
@@ -66,10 +73,10 @@ export default class SyncStrategy {
       stepCount: e.stepCount,
       fullUpdate: e.fullUpdate,
       syncObjects: {},
-      syncSteps: {}
+      syncSteps: {},
     })
 
-    e.syncEvents.forEach((sEvent) => {
+    e.syncEvents.forEach(sEvent => {
       // keep a reference of events by object id
       if (sEvent.objectInstance) {
         let objectId = sEvent.objectInstance.id
@@ -80,29 +87,27 @@ export default class SyncStrategy {
       // keep a reference of events by step
       let stepCount = sEvent.stepCount
       let eventName = sEvent.eventName
-      if (eventName === `objectDestroy` || eventName === `objectCreate`)
-        lastSync.required = true
+      if (eventName === `objectDestroy` || eventName === `objectCreate`) lastSync.required = true
 
       if (!lastSync.syncSteps[stepCount]) lastSync.syncSteps[stepCount] = {}
-      if (!lastSync.syncSteps[stepCount][eventName])
-        lastSync.syncSteps[stepCount][eventName] = []
+      if (!lastSync.syncSteps[stepCount][eventName]) lastSync.syncSteps[stepCount][eventName] = []
       lastSync.syncSteps[stepCount][eventName].push(sEvent)
     })
 
     let eventCount = e.syncEvents.length
     let objCount = Object.keys(lastSync.syncObjects).length
     let stepCount = Object.keys(lastSync.syncSteps).length
-    this.gameEngine.trace.debug(
-      () =>
-        `sync contains ${objCount} objects ${eventCount} events ${stepCount} steps`
-    )
+    this.gameEngine.trace.debug(() => `sync contains ${objCount} objects ${eventCount} events ${stepCount} steps`)
   }
 
   // add an object to our world
   addNewObject(objId: string, newObj: SyncObject, options?: { visible: boolean }) {
-    let curObj = new (newObj.constructor as new (engine: LegacySyncEngine, options: { id: string }) => SyncObject)(this.gameEngine, {
-      id: objId
-    })
+    let curObj = new (newObj.constructor as new (engine: LegacySyncEngine, options: { id: string }) => SyncObject)(
+      this.gameEngine,
+      {
+        id: objId,
+      },
+    )
 
     // enforce object implementations of syncTo
     // if (!curObj.__proto__.hasOwnProperty(`syncTo`)) {
@@ -112,13 +117,14 @@ export default class SyncStrategy {
 
     curObj.syncTo(newObj)
     this.gameEngine.addDynamicEntityToWorld(curObj)
-    if (this.clientEngine.options.verbose)
-      console.log(`adding new object ${curObj}`)
+    if (this.clientEngine.options.verbose) console.log(`adding new object ${curObj}`)
 
     return curObj
   }
 
-  applySync(sync: SyncBatch, required: boolean): string | null { throw new Error('A synchronization strategy must implement applySync') }
+  applySync(sync: SyncBatch, required: boolean): string | null {
+    throw new Error('A synchronization strategy must implement applySync')
+  }
 
   // sync to step, by applying bending, and applying the latest sync
   syncStep(stepDesc: StepState) {
@@ -131,17 +137,16 @@ export default class SyncStrategy {
       }
     }
 
-
     // apply all pending required syncs
     while (this.requiredSyncs.length) {
       let requiredStep = this.requiredSyncs[0].stepCount
 
       // if we haven't reached the corresponding step, it's too soon to apply syncs
-      if (requiredStep > this.clientEngine.world.stepCount) {return}
+      if (requiredStep > this.clientEngine.world.stepCount) {
+        return
+      }
 
-      this.gameEngine.trace.trace(
-        () => `applying a required sync ${requiredStep}`
-      )
+      this.gameEngine.trace.trace(() => `applying a required sync ${requiredStep}`)
       this.applySync(this.requiredSyncs.shift()!, true)
     }
 

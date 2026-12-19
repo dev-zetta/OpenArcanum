@@ -52,12 +52,7 @@ export default class Timer {
   }
 
   loop(time: number, callback: (...args: unknown[]) => unknown) {
-    let timerEvent = new TimerEvent(
-      this,
-      TimerEvent.TYPES.repeat,
-      time,
-      callback
-    )
+    let timerEvent = new TimerEvent(this, TimerEvent.TYPES.repeat, time, callback)
 
     this.events[timerEvent.id] = timerEvent
 
@@ -65,14 +60,7 @@ export default class Timer {
   }
 
   add(time: number, callback: (...args: unknown[]) => unknown, thisContext?: unknown, args?: unknown[]) {
-    let timerEvent = new TimerEvent(
-      this,
-      TimerEvent.TYPES.single,
-      time,
-      callback,
-      thisContext,
-      args
-    )
+    let timerEvent = new TimerEvent(this, TimerEvent.TYPES.single, time, callback, thisContext, args)
 
     this.events[timerEvent.id] = timerEvent
     return timerEvent
@@ -87,7 +75,7 @@ export default class Timer {
 
 // timer event
 class TimerEvent {
-  declare static TYPES: { repeat: "repeat"; single: "single" }
+  declare static TYPES: { repeat: 'repeat'; single: 'single' }
   declare id: number
   declare timer: Timer
   declare type: 'repeat' | 'single'
@@ -98,7 +86,14 @@ class TimerEvent {
   declare args: unknown[] | undefined
   declare destroy: () => void
 
-  constructor(timer: Timer, type: "repeat" | "single", time: number, callback: (...args: unknown[]) => unknown, thisContext?: unknown, args?: unknown[]) {
+  constructor(
+    timer: Timer,
+    type: 'repeat' | 'single',
+    time: number,
+    callback: (...args: unknown[]) => unknown,
+    thisContext?: unknown,
+    args?: unknown[],
+  ) {
     this.id = ++timer.idCounter
     this.timer = timer
     this.type = type
@@ -108,7 +103,7 @@ class TimerEvent {
     this.thisContext = thisContext
     this.args = args
 
-    this.destroy = function() {
+    this.destroy = function () {
       this.timer.destroy(this.id)
     }
   }
@@ -116,5 +111,5 @@ class TimerEvent {
 
 TimerEvent.TYPES = {
   repeat: `repeat`,
-  single: `single`
+  single: `single`,
 }

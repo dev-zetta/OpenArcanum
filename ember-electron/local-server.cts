@@ -27,15 +27,45 @@ export function validateListenHostOptions(input: unknown): Readonly<ListenHostOp
     throw new Error('Invalid co-op listen host options')
   }
   const raw = input as Record<string, unknown>
-  const bindHost = raw.bindHost === undefined ? '127.0.0.1' : typeof raw.bindHost === 'string' && /^[0-9A-Za-z.:-]+$/.test(raw.bindHost) ? raw.bindHost : null
+  const bindHost =
+    raw.bindHost === undefined
+      ? '127.0.0.1'
+      : typeof raw.bindHost === 'string' && /^[0-9A-Za-z.:-]+$/.test(raw.bindHost)
+        ? raw.bindHost
+        : null
   if (!bindHost) throw new Error('Invalid listen host bind address')
-  const port = raw.port === undefined ? 0 : typeof raw.port === 'number' && Number.isSafeInteger(raw.port) && (raw.port === 0 || (raw.port >= 1024 && raw.port <= 65535)) ? raw.port : -1
+  const port =
+    raw.port === undefined
+      ? 0
+      : typeof raw.port === 'number' &&
+          Number.isSafeInteger(raw.port) &&
+          (raw.port === 0 || (raw.port >= 1024 && raw.port <= 65535))
+        ? raw.port
+        : -1
   if (port < 0) throw new Error('Invalid listen host port')
-  const maxPlayers = raw.maxPlayers === undefined ? 4 : typeof raw.maxPlayers === 'number' && Number.isSafeInteger(raw.maxPlayers) && raw.maxPlayers >= 1 && raw.maxPlayers <= 16 ? raw.maxPlayers : -1
+  const maxPlayers =
+    raw.maxPlayers === undefined
+      ? 4
+      : typeof raw.maxPlayers === 'number' &&
+          Number.isSafeInteger(raw.maxPlayers) &&
+          raw.maxPlayers >= 1 &&
+          raw.maxPlayers <= 16
+        ? raw.maxPlayers
+        : -1
   if (maxPlayers < 1) throw new Error('Listen host maxPlayers must be between 1 and 16')
-  const serverName = raw.serverName === undefined ? 'OpenArcanum Co-op' : typeof raw.serverName === 'string' && raw.serverName.trim().length > 0 && raw.serverName.length <= 64 ? raw.serverName.trim() : null
+  const serverName =
+    raw.serverName === undefined
+      ? 'OpenArcanum Co-op'
+      : typeof raw.serverName === 'string' && raw.serverName.trim().length > 0 && raw.serverName.length <= 64
+        ? raw.serverName.trim()
+        : null
   if (!serverName) throw new Error('Invalid listen host server name')
-  const password = raw.password === undefined || raw.password === '' ? undefined : typeof raw.password === 'string' && raw.password.length <= 64 ? raw.password : null
+  const password =
+    raw.password === undefined || raw.password === ''
+      ? undefined
+      : typeof raw.password === 'string' && raw.password.length <= 64
+        ? raw.password
+        : null
   if (password === null) throw new Error('Invalid listen host password')
   return Object.freeze({
     bindHost,
@@ -65,8 +95,14 @@ export interface LocalServerState {
 }
 
 type RunState = 'starting' | 'running' | 'stopping' | 'failed'
-interface LifecycleMoment { atMs: number; stateAtEvent: RunState | 'stopped' }
-interface LifecycleExit extends LifecycleMoment { code: number | null; signal: NodeJS.Signals | null }
+interface LifecycleMoment {
+  atMs: number
+  stateAtEvent: RunState | 'stopped'
+}
+interface LifecycleExit extends LifecycleMoment {
+  code: number | null
+  signal: NodeJS.Signals | null
+}
 /** Administrative diagnostics only: fixed-size scalars, no process or session references. */
 export interface LocalServerLifecycle {
   startedAtMs: number
@@ -79,25 +115,42 @@ export interface LocalServerLifecycle {
 }
 
 export type InitialScriptFlags = Readonly<Record<string, Readonly<Record<number, 0 | 1>>>>
-export interface SourcePcMotionPolicy {readonly profile: 'selected-source-pc16086-private-walk-v1'}
+export interface SourcePcMotionPolicy {
+  readonly profile: 'selected-source-pc16086-private-walk-v1'
+}
 export interface SourceNpcAgendaPolicies {
-  readonly npcMotion: Readonly<{profile: 'source-critter-motion-v1'}>
-  readonly npcRun: Readonly<{profile: 'source-critter-scripted-movement-v1'}>
-  readonly npcAgenda: Readonly<{profile: 'source-critter-recurring-agenda-v1'}>
+  readonly npcMotion: Readonly<{ profile: 'source-critter-motion-v1' }>
+  readonly npcRun: Readonly<{ profile: 'source-critter-scripted-movement-v1' }>
+  readonly npcAgenda: Readonly<{ profile: 'source-critter-recurring-agenda-v1' }>
 }
 export interface SourceNativeCombatPolicies {
-  readonly nativeCombat: Readonly<{profile: 'declared-source-native-combat-v1'; actorId: string}>
-  readonly nativeCombatAi?: Readonly<{profile: 'module-hostile-player-v1'; sightRangeTiles: number; thinkGameMs: number}>
+  readonly nativeCombat: Readonly<{ profile: 'declared-source-native-combat-v1'; actorId: string }>
+  readonly nativeCombatAi?: Readonly<{
+    profile: 'module-hostile-player-v1'
+    sightRangeTiles: number
+    thinkGameMs: number
+  }>
 }
 
 /** Host-only bootstrap; the renderer receives public poses, never these policies. */
-export function validateSourceNativeCombatPolicies(pcMotion: unknown, value: unknown): Readonly<SourceNativeCombatPolicies> {
+export function validateSourceNativeCombatPolicies(
+  pcMotion: unknown,
+  value: unknown,
+): Readonly<SourceNativeCombatPolicies> {
   if (pcMotion === undefined) throw new Error('Native combat requires --source-pc-walk')
   validateSourcePcMotionPolicy(pcMotion)
-  const fail = (): never => {throw new Error('Invalid Source native combat policies')}
+  const fail = (): never => {
+    throw new Error('Invalid Source native combat policies')
+  }
   const data = (raw: unknown, keys: readonly string[]): Record<string, unknown> => {
-    if (!raw || typeof raw !== 'object' || types.isProxy(raw) ||
-        ![Object.prototype, null].includes(Object.getPrototypeOf(raw)) || Reflect.ownKeys(raw).length !== keys.length) return fail()
+    if (
+      !raw ||
+      typeof raw !== 'object' ||
+      types.isProxy(raw) ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(raw)) ||
+      Reflect.ownKeys(raw).length !== keys.length
+    )
+      return fail()
     const output: Record<string, unknown> = Object.create(null)
     for (const key of keys) {
       const field = Object.getOwnPropertyDescriptor(raw, key)
@@ -107,24 +160,54 @@ export function validateSourceNativeCombatPolicies(pcMotion: unknown, value: unk
     return output
   }
   if (!value || typeof value !== 'object' || types.isProxy(value)) return fail()
-  const policies = data(value, Object.hasOwn(value, 'nativeCombatAi') ? ['nativeCombat', 'nativeCombatAi'] : ['nativeCombat'])
-  const combat = data(policies.nativeCombat, ['profile', 'actorId']), id = combat.actorId
-  if (combat.profile !== 'declared-source-native-combat-v1' || typeof id !== 'string' || id.length > 1024 ||
-      !id.startsWith('Arcanum1-024-fixed/Sector/') || !(/\/Npc\/[^/]+\.json$/).test(id) ||
-      /[\\\x00-\x1f\x7f]/.test(id) || id.split('/').some(part => !part || part === '.' || part === '..')) return fail()
-  const nativeCombat = Object.freeze({profile: 'declared-source-native-combat-v1' as const, actorId: id})
-  if (!Object.hasOwn(policies, 'nativeCombatAi')) return Object.freeze({nativeCombat})
+  const policies = data(
+    value,
+    Object.hasOwn(value, 'nativeCombatAi') ? ['nativeCombat', 'nativeCombatAi'] : ['nativeCombat'],
+  )
+  const combat = data(policies.nativeCombat, ['profile', 'actorId']),
+    id = combat.actorId
+  if (
+    combat.profile !== 'declared-source-native-combat-v1' ||
+    typeof id !== 'string' ||
+    id.length > 1024 ||
+    !id.startsWith('Arcanum1-024-fixed/Sector/') ||
+    !/\/Npc\/[^/]+\.json$/.test(id) ||
+    /[\\\x00-\x1f\x7f]/.test(id) ||
+    id.split('/').some(part => !part || part === '.' || part === '..')
+  )
+    return fail()
+  const nativeCombat = Object.freeze({ profile: 'declared-source-native-combat-v1' as const, actorId: id })
+  if (!Object.hasOwn(policies, 'nativeCombatAi')) return Object.freeze({ nativeCombat })
   const ai = data(policies.nativeCombatAi, ['profile', 'sightRangeTiles', 'thinkGameMs'])
-  if (ai.profile !== 'module-hostile-player-v1' || typeof ai.sightRangeTiles !== 'number' ||
-      !Number.isSafeInteger(ai.sightRangeTiles) || ai.sightRangeTiles < 1 || ai.sightRangeTiles > 30 ||
-      typeof ai.thinkGameMs !== 'number' || !Number.isSafeInteger(ai.thinkGameMs) || ai.thinkGameMs < 100 || ai.thinkGameMs > 5000) return fail()
-  return Object.freeze({nativeCombat, nativeCombatAi: Object.freeze({profile: 'module-hostile-player-v1' as const,
-    sightRangeTiles: ai.sightRangeTiles, thinkGameMs: ai.thinkGameMs})})
+  if (
+    ai.profile !== 'module-hostile-player-v1' ||
+    typeof ai.sightRangeTiles !== 'number' ||
+    !Number.isSafeInteger(ai.sightRangeTiles) ||
+    ai.sightRangeTiles < 1 ||
+    ai.sightRangeTiles > 30 ||
+    typeof ai.thinkGameMs !== 'number' ||
+    !Number.isSafeInteger(ai.thinkGameMs) ||
+    ai.thinkGameMs < 100 ||
+    ai.thinkGameMs > 5000
+  )
+    return fail()
+  return Object.freeze({
+    nativeCombat,
+    nativeCombatAi: Object.freeze({
+      profile: 'module-hostile-player-v1' as const,
+      sightRangeTiles: ai.sightRangeTiles,
+      thinkGameMs: ai.thinkGameMs,
+    }),
+  })
 }
 
 /** Both --option=value and --option value work in the ordinary desktop launcher. */
-export function sourceNativeCombatOptions(args: readonly string[], pcMotion: unknown): Readonly<SourceNativeCombatPolicies> | undefined {
-  let actorId: string | undefined, ai = false
+export function sourceNativeCombatOptions(
+  args: readonly string[],
+  pcMotion: unknown,
+): Readonly<SourceNativeCombatPolicies> | undefined {
+  let actorId: string | undefined,
+    ai = false
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
     if (arg === '--source-native-ai') {
@@ -140,48 +223,85 @@ export function sourceNativeCombatOptions(args: readonly string[], pcMotion: unk
   }
   if (actorId === undefined && !ai) return undefined
   if (actorId === undefined) throw new Error('--source-native-ai requires --source-native-combat')
-  return validateSourceNativeCombatPolicies(pcMotion, {nativeCombat: {profile: 'declared-source-native-combat-v1', actorId},
-    ...(ai ? {nativeCombatAi: {profile: 'module-hostile-player-v1', sightRangeTiles: 20, thinkGameMs: 250}} : {})})
+  return validateSourceNativeCombatPolicies(pcMotion, {
+    nativeCombat: { profile: 'declared-source-native-combat-v1', actorId },
+    ...(ai ? { nativeCombatAi: { profile: 'module-hostile-player-v1', sightRangeTiles: 20, thinkGameMs: 250 } } : {}),
+  })
 }
 
 /** Trusted host bootstrap only. The experimental driver has a fixed scope. */
 export function validateSourcePcMotionPolicy(value: unknown): Readonly<SourcePcMotionPolicy> {
   const descriptor = value && typeof value === 'object' ? Object.getOwnPropertyDescriptor(value, 'profile') : undefined
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Reflect.ownKeys(value).length !== 1 ||
-      !descriptor || !Object.hasOwn(descriptor, 'value') || descriptor.value !== 'selected-source-pc16086-private-walk-v1') {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Reflect.ownKeys(value).length !== 1 ||
+    !descriptor ||
+    !Object.hasOwn(descriptor, 'value') ||
+    descriptor.value !== 'selected-source-pc16086-private-walk-v1'
+  ) {
     throw new Error('Invalid source PC motion policy')
   }
-  return Object.freeze({profile: 'selected-source-pc16086-private-walk-v1'})
+  return Object.freeze({ profile: 'selected-source-pc16086-private-walk-v1' })
 }
 
 /** Explicit trusted desktop opt-in only; never a renderer-selected policy. */
 export function validateSourceNpcAgendaPolicies(pcMotion: unknown, value: unknown): Readonly<SourceNpcAgendaPolicies> {
   if (pcMotion === undefined) throw new Error('Source NPC agenda requires --source-pc-walk selected PC policy')
   validateSourcePcMotionPolicy(pcMotion)
-  const expected = {npcMotion: 'source-critter-motion-v1', npcRun: 'source-critter-scripted-movement-v1',
-    npcAgenda: 'source-critter-recurring-agenda-v1'} as const
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Reflect.ownKeys(value).length !== 3 ||
-      (Object.keys(expected) as (keyof SourceNpcAgendaPolicies)[]).some(key => {
-        const field = Object.getOwnPropertyDescriptor(value, key), policy = field && Object.hasOwn(field, 'value') ? field.value : undefined,
-          profile = policy && typeof policy === 'object' ? Object.getOwnPropertyDescriptor(policy, 'profile') : undefined
-        return !policy || typeof policy !== 'object' || Array.isArray(policy) || Reflect.ownKeys(policy).length !== 1 ||
-          !profile || !Object.hasOwn(profile, 'value') || profile.value !== expected[key]
-      })) throw new Error('Invalid Source NPC agenda policies')
-  return Object.freeze({npcMotion: Object.freeze({profile: 'source-critter-motion-v1'}),
-    npcRun: Object.freeze({profile: 'source-critter-scripted-movement-v1'}),
-    npcAgenda: Object.freeze({profile: 'source-critter-recurring-agenda-v1'})})
+  const expected = {
+    npcMotion: 'source-critter-motion-v1',
+    npcRun: 'source-critter-scripted-movement-v1',
+    npcAgenda: 'source-critter-recurring-agenda-v1',
+  } as const
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Reflect.ownKeys(value).length !== 3 ||
+    (Object.keys(expected) as (keyof SourceNpcAgendaPolicies)[]).some(key => {
+      const field = Object.getOwnPropertyDescriptor(value, key),
+        policy = field && Object.hasOwn(field, 'value') ? field.value : undefined,
+        profile = policy && typeof policy === 'object' ? Object.getOwnPropertyDescriptor(policy, 'profile') : undefined
+      return (
+        !policy ||
+        typeof policy !== 'object' ||
+        Array.isArray(policy) ||
+        Reflect.ownKeys(policy).length !== 1 ||
+        !profile ||
+        !Object.hasOwn(profile, 'value') ||
+        profile.value !== expected[key]
+      )
+    })
+  )
+    throw new Error('Invalid Source NPC agenda policies')
+  return Object.freeze({
+    npcMotion: Object.freeze({ profile: 'source-critter-motion-v1' }),
+    npcRun: Object.freeze({ profile: 'source-critter-scripted-movement-v1' }),
+    npcAgenda: Object.freeze({ profile: 'source-critter-recurring-agenda-v1' }),
+  })
 }
 
 /** Trusted host bootstrap data; no renderer or socket command can set flags. */
 export function validateInitialScriptFlags(value: unknown): InitialScriptFlags {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length > 64) throw new Error('Invalid initial script flags')
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length > 64)
+    throw new Error('Invalid initial script flags')
   const output: Record<string, Readonly<Record<number, 0 | 1>>> = {}
   for (const [namespace, raw] of Object.entries(value)) {
-    if (!/^[a-z][a-z0-9_-]*$/.test(namespace) || !raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).length > 65536) throw new Error('Invalid initial script flag namespace')
+    if (
+      !/^[a-z][a-z0-9_-]*$/.test(namespace) ||
+      !raw ||
+      typeof raw !== 'object' ||
+      Array.isArray(raw) ||
+      Object.keys(raw).length > 65536
+    )
+      throw new Error('Invalid initial script flag namespace')
     const flags: Record<number, 0 | 1> = {}
     for (const [key, state] of Object.entries(raw)) {
       const id = Number(key)
-      if (!/^(0|[1-9][0-9]*)$/.test(key) || !Number.isSafeInteger(id) || id > 65535 || (state !== 0 && state !== 1)) throw new Error('Invalid initial script flag value')
+      if (!/^(0|[1-9][0-9]*)$/.test(key) || !Number.isSafeInteger(id) || id > 65535 || (state !== 0 && state !== 1))
+        throw new Error('Invalid initial script flag value')
       flags[id] = state
     }
     output[namespace] = Object.freeze(flags)
@@ -232,11 +352,27 @@ interface ServerRun {
 function createRun(): ServerRun {
   let resolve!: ServerRun['resolve']
   let reject!: ServerRun['reject']
-  const startPromise = new Promise<LocalSessionDescriptor>((accept, fail) => { resolve = accept; reject = fail })
+  const startPromise = new Promise<LocalSessionDescriptor>((accept, fail) => {
+    resolve = accept
+    reject = fail
+  })
   let resolveClose!: ServerRun['resolveClose']
-  const closePromise = new Promise<void>(accept => { resolveClose = accept })
-  return { state: 'starting', child: null, exited: false, closed: false, startupTimer: null, session: null,
-    startPromise, closePromise, resolve, reject, resolveClose }
+  const closePromise = new Promise<void>(accept => {
+    resolveClose = accept
+  })
+  return {
+    state: 'starting',
+    child: null,
+    exited: false,
+    closed: false,
+    startupTimer: null,
+    session: null,
+    startPromise,
+    closePromise,
+    resolve,
+    reject,
+    resolveClose,
+  }
 }
 
 function isMessage(message: unknown): message is Record<string, unknown> {
@@ -297,24 +433,36 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
     frozen?: import('@openarcanum/agate/microprofiler').ProfilerContextSnapshot
   }
 
-  async requestProfile(request: import('@openarcanum/agate/microprofiler').ProfileRequest):
-    Promise<import('@openarcanum/agate/microprofiler').ProfileResponse> {
-    const unavailable = {version: request.version, session: request.session, requestId: request.requestId, status: 'unavailable'} as const
-    const run = this._run, child = run?.child
+  async requestProfile(
+    request: import('@openarcanum/agate/microprofiler').ProfileRequest,
+  ): Promise<import('@openarcanum/agate/microprofiler').ProfileResponse> {
+    const unavailable = {
+      version: request.version,
+      session: request.session,
+      requestId: request.requestId,
+      status: 'unavailable',
+    } as const
+    const run = this._run,
+      child = run?.child
     if (!run || run.state !== 'running' || !child?.connected) return unavailable
     if (request.action === 'clock' && (this.#profileRun?.run !== run || this.#profileRun.session !== request.session))
-      this.#profileRun = {session: request.session, run}
+      this.#profileRun = { session: request.session, run }
     const binding = this.#profileRun
     if (binding?.run !== run || binding.session !== request.session) return unavailable
     if (request.action === 'snapshot' && request.fromUs === undefined && binding.frozen)
-      return {...unavailable, status: 'ok', paused: true, snapshot: binding.frozen}
+      return { ...unavailable, status: 'ok', paused: true, snapshot: binding.frozen }
     if (request.action === 'pause') binding.pauseRequest = request.requestId
-    if (request.action === 'clear' || request.action === 'resume' || request.action === 'start' || request.action === 'stop') {
+    if (
+      request.action === 'clear' ||
+      request.action === 'resume' ||
+      request.action === 'start' ||
+      request.action === 'stop'
+    ) {
       binding.pauseRequest = undefined
       binding.frozen = undefined
     }
     return new Promise(resolve => {
-      const deadline = setTimeout(() => request.action === 'pause' ? resolve(unavailable) : finish(), 500)
+      const deadline = setTimeout(() => (request.action === 'pause' ? resolve(unavailable) : finish()), 500)
       // Retain one late freeze reply briefly so export can recover the exact
       // frozen capture without retrying pause or appending subsequent events.
       const expiry = request.action === 'pause' ? setTimeout(() => finish(), 5000) : undefined
@@ -329,7 +477,13 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       const receive = (message: unknown) => {
         if (!isMessage(message) || message.type !== 'microprofiler-reply') return
         const reply = message.reply as import('@openarcanum/agate/microprofiler').ProfileResponse | undefined
-        if (!reply || reply.version !== request.version || reply.session !== request.session || reply.requestId !== request.requestId) return
+        if (
+          !reply ||
+          reply.version !== request.version ||
+          reply.session !== request.session ||
+          reply.requestId !== request.requestId
+        )
+          return
         if (this._run !== run || run.state !== 'running' || this.#profileRun !== binding) return finish()
         if (request.action === 'pause' && binding.pauseRequest === request.requestId && reply.paused === true)
           binding.frozen = reply.snapshot
@@ -337,8 +491,13 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       }
       child.on('message', receive)
       child.once('disconnect', disconnect)
-      try { child.send({type: 'microprofiler-request', request}, error => { if (error) finish() }) }
-      catch { finish() }
+      try {
+        child.send({ type: 'microprofiler-request', request }, error => {
+          if (error) finish()
+        })
+      } catch {
+        finish()
+      }
     })
   }
   declare readonly entryPath: string
@@ -362,7 +521,24 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
   declare private _lifecycle: LocalServerLifecycle | null
   declare private _secrets: string[]
 
-  constructor({ entryPath, dataPath, mapId, checkpointPath, scriptManifestPath, initialScriptFlags, pcMotion, npcMotion, npcRun, npcAgenda, nativeCombat, nativeCombatAi, fork = forkProcess, startupTimeoutMs, stopTimeoutMs, killTimeoutMs }: LocalServerOptions) {
+  constructor({
+    entryPath,
+    dataPath,
+    mapId,
+    checkpointPath,
+    scriptManifestPath,
+    initialScriptFlags,
+    pcMotion,
+    npcMotion,
+    npcRun,
+    npcAgenda,
+    nativeCombat,
+    nativeCombatAi,
+    fork = forkProcess,
+    startupTimeoutMs,
+    stopTimeoutMs,
+    killTimeoutMs,
+  }: LocalServerOptions) {
     super()
     if (typeof entryPath !== 'string' || !entryPath) throw new Error('A local server entry path is required')
     if (typeof dataPath !== 'string' || !dataPath) throw new Error('A local server data path is required')
@@ -378,16 +554,25 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       throw new Error('A configured script manifest path must be a nonempty string')
     }
     this.scriptManifestPath = scriptManifestPath === undefined ? undefined : path.resolve(scriptManifestPath)
-    this.initialScriptFlags = initialScriptFlags === undefined ? undefined : validateInitialScriptFlags(initialScriptFlags)
+    this.initialScriptFlags =
+      initialScriptFlags === undefined ? undefined : validateInitialScriptFlags(initialScriptFlags)
     this.pcMotion = pcMotion === undefined ? undefined : validateSourcePcMotionPolicy(pcMotion)
-    const npcPolicies = npcMotion === undefined && npcRun === undefined && npcAgenda === undefined ? undefined :
-      validateSourceNpcAgendaPolicies(this.pcMotion, {npcMotion, npcRun, npcAgenda})
+    const npcPolicies =
+      npcMotion === undefined && npcRun === undefined && npcAgenda === undefined
+        ? undefined
+        : validateSourceNpcAgendaPolicies(this.pcMotion, { npcMotion, npcRun, npcAgenda })
     this.npcMotion = npcPolicies?.npcMotion
     this.npcRun = npcPolicies?.npcRun
     this.npcAgenda = npcPolicies?.npcAgenda
-    const nativePolicies = nativeCombat === undefined && nativeCombatAi === undefined ? undefined :
-      validateSourceNativeCombatPolicies(this.pcMotion, {nativeCombat, ...(nativeCombatAi === undefined ? {} : {nativeCombatAi})})
-    if (nativePolicies && npcPolicies) throw new Error('Native combat and Source NPC agenda cannot share a motion owner')
+    const nativePolicies =
+      nativeCombat === undefined && nativeCombatAi === undefined
+        ? undefined
+        : validateSourceNativeCombatPolicies(this.pcMotion, {
+            nativeCombat,
+            ...(nativeCombatAi === undefined ? {} : { nativeCombatAi }),
+          })
+    if (nativePolicies && npcPolicies)
+      throw new Error('Native combat and Source NPC agenda cannot share a motion owner')
     this.nativeCombat = nativePolicies?.nativeCombat
     this.nativeCombatAi = nativePolicies?.nativeCombatAi
     this._fork = fork
@@ -406,18 +591,22 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
 
   get lifecycle(): LocalServerLifecycle | null {
     const current = this._lifecycle
-    return current ? { ...current,
-      firstStopRequest: current.firstStopRequest ? { ...current.firstStopRequest } : null,
-      exit: current.exit ? { ...current.exit } : null,
-      close: current.close ? { ...current.close } : null } : null
+    return current
+      ? {
+          ...current,
+          firstStopRequest: current.firstStopRequest ? { ...current.firstStopRequest } : null,
+          exit: current.exit ? { ...current.exit } : null,
+          close: current.close ? { ...current.close } : null,
+        }
+      : null
   }
 
   getState(): LocalServerState {
     const run = this._run
     return {
       state: !run ? 'stopped' : run.state === 'failed' ? 'stopping' : run.state,
-      pid: run && run.child && !run.exited ? (run.child.pid || null) : null,
-      mapId: this.mapId
+      pid: run && run.child && !run.exited ? run.child.pid || null : null,
+      mapId: this.mapId,
     }
   }
 
@@ -443,8 +632,15 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
     const observerToken = randomBytes(32).toString('hex')
     this._diagnostics = ''
     this._secrets = [ownerToken, observerToken, ...(validatedHost?.password ? [validatedHost.password] : [])]
-    const lifecycle: LocalServerLifecycle = { startedAtMs: performance.now(), spawnedAtMs: null, readyAtMs: null,
-      pid: null, firstStopRequest: null, exit: null, close: null }
+    const lifecycle: LocalServerLifecycle = {
+      startedAtMs: performance.now(),
+      spawnedAtMs: null,
+      readyAtMs: null,
+      pid: null,
+      firstStopRequest: null,
+      exit: null,
+      close: null,
+    }
     this._lifecycle = lifecycle
     const run = createRun()
     this._run = run
@@ -452,7 +648,8 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
     const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
     // The child executes our built entry, without inherited Node preload/debug
     // flags. Pass only trusted numeric generation ceilings to Electron's Node child.
-    const heapLimitMiB = localServerHeapLimitMiB(), semiSpaceLimitMiB = localServerSemiSpaceLimitMiB()
+    const heapLimitMiB = localServerHeapLimitMiB(),
+      semiSpaceLimitMiB = localServerSemiSpaceLimitMiB()
     delete env.NODE_OPTIONS
     delete env.NODE_PATH
     delete env.NODE_TEST_CONTEXT
@@ -462,10 +659,14 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
         execPath: process.execPath,
         // Let V8 schedule background collection on the one bounded helper.
         // Disabling it at small heap sizes caused long pauses during Walk.
-        execArgv: [`--max-old-space-size=${heapLimitMiB}`, `--max-semi-space-size=${semiSpaceLimitMiB}`, '--v8-pool-size=1'],
+        execArgv: [
+          `--max-old-space-size=${heapLimitMiB}`,
+          `--max-semi-space-size=${semiSpaceLimitMiB}`,
+          '--v8-pool-size=1',
+        ],
         env,
         windowsHide: true,
-        stdio: ['ignore', 'pipe', 'pipe', 'ipc']
+        stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       })
     } catch (error) {
       this._run = null
@@ -482,7 +683,8 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       this._diagnostics = (this._diagnostics + String(chunk)).slice(-DIAGNOSTIC_LIMIT)
     }
     run.onError = error => {
-      if (run.state === 'starting') this._failStartup(run, this._error(`Local server process failed: ${errorMessage(error)}`))
+      if (run.state === 'starting')
+        this._failStartup(run, this._error(`Local server process failed: ${errorMessage(error)}`))
       else if (run.state === 'running') {
         this.emit('failure', this._error(`Local server process failed: ${errorMessage(error)}`))
         this.stop().catch(failure => this.emit('failure', failure))
@@ -492,7 +694,10 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       run.exited = true
       if (!fromClose) lifecycle.exit = { atMs: performance.now(), code, signal, stateAtEvent: run.state }
       if (run.state === 'starting') {
-        this._failStartup(run, this._error(`Local server exited before becoming ready (code ${code}, signal ${signal || 'none'})`))
+        this._failStartup(
+          run,
+          this._error(`Local server exited before becoming ready (code ${code}, signal ${signal || 'none'})`),
+        )
       } else if (run.state === 'running') {
         run.state = 'failed'
         this.emit('failure', this._error(`Local server exited unexpectedly (code ${code}, signal ${signal || 'none'})`))
@@ -511,16 +716,34 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
     run.onMessage = message => {
       if (run.state !== 'starting' || !isMessage(message)) return
       if (message.type === 'error') {
-        this._failStartup(run, this._error(`Local server startup failed: ${String(message.message || 'Unknown error')}`))
+        this._failStartup(
+          run,
+          this._error(`Local server startup failed: ${String(message.message || 'Unknown error')}`),
+        )
         return
       }
       if (message.type !== 'ready') return
       let url: URL | undefined
-      try { if (typeof message.url === 'string') url = new URL(message.url) } catch (_) { /* Invalid readiness is handled below. */ }
-      const allowedHost = validatedHost?.bindHost && validatedHost.bindHost !== '0.0.0.0' ? validatedHost.bindHost : '127.0.0.1'
-      if (!url || url.protocol !== 'http:' || (url.hostname !== '127.0.0.1' && url.hostname !== allowedHost && url.hostname !== '0.0.0.0') || Number(url.port) <= 0 ||
-          url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
-          message.protocolVersion !== LOCAL_AUTHORITY_PROTOCOL_VERSION || message.mapId !== this.mapId) {
+      try {
+        if (typeof message.url === 'string') url = new URL(message.url)
+      } catch (_) {
+        /* Invalid readiness is handled below. */
+      }
+      const allowedHost =
+        validatedHost?.bindHost && validatedHost.bindHost !== '0.0.0.0' ? validatedHost.bindHost : '127.0.0.1'
+      if (
+        !url ||
+        url.protocol !== 'http:' ||
+        (url.hostname !== '127.0.0.1' && url.hostname !== allowedHost && url.hostname !== '0.0.0.0') ||
+        Number(url.port) <= 0 ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        url.pathname !== '/' ||
+        message.protocolVersion !== LOCAL_AUTHORITY_PROTOCOL_VERSION ||
+        message.mapId !== this.mapId
+      ) {
         this._failStartup(run, this._error('Local server sent invalid readiness information'))
         return
       }
@@ -533,7 +756,7 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
         observerToken,
         protocolVersion: LOCAL_AUTHORITY_PROTOCOL_VERSION,
         pid: child.pid,
-        mapId: this.mapId
+        mapId: this.mapId,
       }
       run.resolve({ ...run.session })
     }
@@ -541,31 +764,45 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       lifecycle.spawnedAtMs = performance.now()
       lifecycle.pid = child.pid || null
       if (run.state !== 'starting') return
-      child.send({ type: 'start', config: { dataPath: this.dataPath, mapId: this.mapId,
-        ...(validatedHost ? {
-          host: validatedHost.bindHost,
-          port: validatedHost.port,
-          dedicated: {
-            bindHost: validatedHost.bindHost,
-            port: validatedHost.port,
-            maxPlayers: validatedHost.maxPlayers,
-            serverName: validatedHost.serverName,
-            ...(validatedHost.password ? { password: validatedHost.password } : {}),
-            allowObservers: validatedHost.allowObservers,
-            pvpEnabled: validatedHost.pvpEnabled,
-            friendlyFire: validatedHost.friendlyFire,
-            saveOnShutdown: true,
+      child.send(
+        {
+          type: 'start',
+          config: {
+            dataPath: this.dataPath,
+            mapId: this.mapId,
+            ...(validatedHost
+              ? {
+                  host: validatedHost.bindHost,
+                  port: validatedHost.port,
+                  dedicated: {
+                    bindHost: validatedHost.bindHost,
+                    port: validatedHost.port,
+                    maxPlayers: validatedHost.maxPlayers,
+                    serverName: validatedHost.serverName,
+                    ...(validatedHost.password ? { password: validatedHost.password } : {}),
+                    allowObservers: validatedHost.allowObservers,
+                    pvpEnabled: validatedHost.pvpEnabled,
+                    friendlyFire: validatedHost.friendlyFire,
+                    saveOnShutdown: true,
+                  },
+                }
+              : {}),
+            ...(this.scriptManifestPath ? { scriptManifestPath: this.scriptManifestPath } : {}),
+            ...(this.initialScriptFlags ? { initialScriptFlags: this.initialScriptFlags } : {}),
+            ...(this.pcMotion ? { pcMotion: this.pcMotion } : {}),
+            ...(this.npcAgenda ? { npcMotion: this.npcMotion, npcRun: this.npcRun, npcAgenda: this.npcAgenda } : {}),
+            ...(this.nativeCombat ? { nativeCombat: this.nativeCombat } : {}),
+            ...(this.nativeCombatAi ? { nativeCombatAi: this.nativeCombatAi } : {}),
+            ...(this.checkpointPath ? { checkpointPath: this.checkpointPath } : {}),
+            ownerToken,
+            observerToken,
           },
-        } : {}),
-        ...(this.scriptManifestPath ? { scriptManifestPath: this.scriptManifestPath } : {}),
-        ...(this.initialScriptFlags ? { initialScriptFlags: this.initialScriptFlags } : {}),
-        ...(this.pcMotion ? { pcMotion: this.pcMotion } : {}),
-        ...(this.npcAgenda ? {npcMotion: this.npcMotion, npcRun: this.npcRun, npcAgenda: this.npcAgenda} : {}),
-        ...(this.nativeCombat ? {nativeCombat: this.nativeCombat} : {}),
-        ...(this.nativeCombatAi ? {nativeCombatAi: this.nativeCombatAi} : {}),
-        ...(this.checkpointPath ? { checkpointPath: this.checkpointPath } : {}), ownerToken, observerToken } }, error => {
-        if (error && run.state === 'starting') this._failStartup(run, this._error(`Unable to configure local server: ${errorMessage(error)}`))
-      })
+        },
+        error => {
+          if (error && run.state === 'starting')
+            this._failStartup(run, this._error(`Unable to configure local server: ${errorMessage(error)}`))
+        },
+      )
     }
     child.on('error', run.onError)
     child.once('exit', run.onExit)
@@ -584,9 +821,12 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
     if (run.state !== 'starting') return
     run.state = 'failed'
     if (run.startupTimer) clearTimeout(run.startupTimer)
-    this.stop().then(() => run.reject(error), cleanupError => {
-      run.reject(this._error(`${errorMessage(error)}; ${errorMessage(cleanupError)}`))
-    })
+    this.stop().then(
+      () => run.reject(error),
+      cleanupError => {
+        run.reject(this._error(`${errorMessage(error)}; ${errorMessage(cleanupError)}`))
+      },
+    )
   }
 
   private _cleanup(run: ServerRun): void {
@@ -620,24 +860,32 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
     if (run.startupTimer) clearTimeout(run.startupTimer)
     run.stopPromise = (async () => {
       if (!run.exited && run.child?.connected) {
-        try { run.child.send({ type: 'stop' }, () => {}) } catch (_) { /* A closed IPC pipe still needs process cleanup. */ }
+        try {
+          run.child.send({ type: 'stop' }, () => {})
+        } catch (_) {
+          /* A closed IPC pipe still needs process cleanup. */
+        }
       }
-      if (!await waitForClose(run, this._stopTimeout)) {
+      if (!(await waitForClose(run, this._stopTimeout))) {
         if (!run.exited) run.child?.kill('SIGTERM')
-        if (!await waitForClose(run, this._killTimeout)) {
+        if (!(await waitForClose(run, this._killTimeout))) {
           if (!run.exited) run.child?.kill('SIGKILL')
-          if (!await waitForClose(run, this._killTimeout)) throw this._error('Local server did not close after forced termination')
+          if (!(await waitForClose(run, this._killTimeout)))
+            throw this._error('Local server did not close after forced termination')
         }
       }
       this._cleanup(run)
     })()
-    run.stopPromise.then(() => {
-      if (cancelledStartup) run.reject(this._error('Local server startup was cancelled'))
-    }, error => {
-      if (cancelledStartup) run.reject(error instanceof Error ? error : this._error(error))
-      // Retain ownership so a failed stop can be retried instead of losing the child.
-      run.stopPromise = null
-    })
+    run.stopPromise.then(
+      () => {
+        if (cancelledStartup) run.reject(this._error('Local server startup was cancelled'))
+      },
+      error => {
+        if (cancelledStartup) run.reject(error instanceof Error ? error : this._error(error))
+        // Retain ownership so a failed stop can be retried instead of losing the child.
+        run.stopPromise = null
+      },
+    )
     return run.stopPromise
   }
 }

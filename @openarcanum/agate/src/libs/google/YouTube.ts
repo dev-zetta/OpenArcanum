@@ -1,26 +1,26 @@
 import getGoogleProvider from './Google'
-import type {GoogleCallback, YouTubeAction} from './Google'
+import type { GoogleCallback, YouTubeAction } from './Google'
 import fs from 'node:fs'
-import {Readable} from 'node:stream'
+import { Readable } from 'node:stream'
 import mime from 'mime-types'
-interface UploadRequest {mediaFilename: string | Readable; params: Record<string, unknown>; properties: Record<string, unknown>}
-interface UploadProgress {uploadedMB: number; percentComplete: number}
+interface UploadRequest {
+  mediaFilename: string | Readable
+  params: Record<string, unknown>
+  properties: Record<string, unknown>
+}
+interface UploadProgress {
+  uploadedMB: number
+  percentComplete: number
+}
 import Auth from './Auth'
-
 
 //const path = require(`path`)
 
-
-
-
-const SCOPES = [
-  `https://www.googleapis.com/auth/youtube`,
-  `https://www.googleapis.com/auth/youtube.upload`
-]
+const SCOPES = [`https://www.googleapis.com/auth/youtube`, `https://www.googleapis.com/auth/youtube.upload`]
 
 export default class YoutubeApi extends Auth {
   constructor() {
-    super({scopes: SCOPES})
+    super({ scopes: SCOPES })
   }
 
   /**
@@ -107,14 +107,16 @@ export default class YoutubeApi extends Auth {
 
         // show some progress
         if (fileSize && callback) {
-          let intervalId = setInterval(function() {
+          let intervalId = setInterval(function () {
             console.log(req)
 
             let uploadedBytes = data.request?.connection?._bytesDispatched
-            if (uploadedBytes === undefined) { clearInterval(intervalId); return }
+            if (uploadedBytes === undefined) {
+              clearInterval(intervalId)
+              return
+            }
             let uploadedMBytes = uploadedBytes / 1000000
-            let progress =
-              uploadedBytes > fileSize ? 100 : (uploadedBytes / fileSize) * 100
+            let progress = uploadedBytes > fileSize ? 100 : (uploadedBytes / fileSize) * 100
 
             console.log(progress, uploadedBytes, fileSize)
 
@@ -136,22 +138,12 @@ export default class YoutubeApi extends Auth {
   }
 
   list(params: Record<string, unknown>, callback?: GoogleCallback) {
-    const options = Object.assign(
-      {},
-      { part: `status,snippet` },
-      this.opts.video,
-      params
-    )
+    const options = Object.assign({}, { part: `status,snippet` }, this.opts.video, params)
     return this._command(`list`, options, callback)
   }
 
   updatefunction(params: Record<string, unknown>, callback?: GoogleCallback) {
-    const options = Object.assign(
-      {},
-      { part: `status,snippet`},
-      this.opts.video,
-      params
-    )
+    const options = Object.assign({}, { part: `status,snippet` }, this.opts.video, params)
     return this._command(`update`, options, callback)
   }
 
@@ -164,10 +156,7 @@ export default class YoutubeApi extends Auth {
   }
 
   thumbnails(id: string, media: unknown, callback?: GoogleCallback) {
-    const params = Object.assign(
-      { auth: this.oauth },
-      { videoId: id, media: media }
-    )
+    const params = Object.assign({ auth: this.oauth }, { videoId: id, media: media })
     return getGoogleProvider().youtube('v3').thumbnails.set(params, callback)
   }
 

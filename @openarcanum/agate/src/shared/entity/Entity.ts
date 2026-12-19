@@ -26,7 +26,11 @@ import type System from './System'
 import type Prototype from './Prototype'
 import type Manager from './Manager'
 import type { GameObjectParameters, GameObjectOptions } from '../serialize/GameObject'
-export interface ComponentConstructor { new(): Component; componentName?: string; readonly name: string }
+export interface ComponentConstructor {
+  new (): Component
+  componentName?: string
+  readonly name: string
+}
 /** Supplies component defaults and update tracking without requiring a loaded
  * object prototype. Native fully resolved documents use instance-owned data. */
 export interface ComponentPrototype {
@@ -44,7 +48,7 @@ const componentNames = new Map<string, string>()
 const componentNameCamelCase = Utils.camelCase
 
 export default class Entity extends GameObject {
-  declare light?: import("../../client/Light").default | null
+  declare light?: import('../../client/Light').default | null
   declare id: string
   declare sourcePath: string
   declare sourceId: string
@@ -97,7 +101,6 @@ export default class Entity extends GameObject {
   declare scroll?: Scroll
   declare keyRing?: KeyRing
 
-
   declare manager: Manager
   declare moved: boolean
   declare systems: Array<System>
@@ -132,7 +135,7 @@ export default class Entity extends GameObject {
    *
    * @property {Object} components
    */
-                       // Class
+  // Class
 
   /**
    * All tags that this entity currently has.
@@ -242,9 +245,15 @@ export default class Entity extends GameObject {
    * @returns {string | *}
    */
   static componentToName(component: ComponentConstructor | string | Component): string {
-    const name = typeof component === 'string' ? component : typeof component === 'function' ? component.componentName || component.name : component.constructor.name
+    const name =
+      typeof component === 'string'
+        ? component
+        : typeof component === 'function'
+          ? component.componentName || component.name
+          : component.constructor.name
     const camelCase = Utils.camelCase
-    if (typeof name !== 'string' || name.length > 256 || camelCase !== componentNameCamelCase) return Reflect.apply(camelCase, Utils, [name])
+    if (typeof name !== 'string' || name.length > 256 || camelCase !== componentNameCamelCase)
+      return Reflect.apply(camelCase, Utils, [name])
     const cached = componentNames.get(name)
     if (cached !== undefined) return cached
     const result = Reflect.apply(camelCase, Utils, [name])
@@ -261,10 +270,17 @@ export default class Entity extends GameObject {
    * @param prototype
    * @returns {Proxy<Object>}
    */
-  onAddComponent(componentName: string, componentData: Record<string, unknown>, component: Component, prototype?: ComponentPrototype | null) {
+  onAddComponent(
+    componentName: string,
+    componentData: Record<string, unknown>,
+    component: Component,
+    prototype?: ComponentPrototype | null,
+  ) {
     //lll(componentName, componentData, component, prototype)
 
-    return prototype ? prototype.wrapComponent(componentName, componentData, component) : Object.assign(component, componentData)
+    return prototype
+      ? prototype.wrapComponent(componentName, componentData, component)
+      : Object.assign(component, componentData)
   }
 
   /**
@@ -277,14 +293,9 @@ export default class Entity extends GameObject {
   addComponent(
     componentClass: ComponentConstructor | string,
     componentData: Record<string, unknown>,
-    prototype?: ComponentPrototype | null
+    prototype?: ComponentPrototype | null,
   ) {
-    return this.manager.addComponentToEntity(
-      this,
-      componentClass,
-      componentData,
-      prototype
-    )
+    return this.manager.addComponentToEntity(this, componentClass, componentData, prototype)
   }
 
   /**
@@ -339,8 +350,7 @@ export default class Entity extends GameObject {
    * @returns {Boolean} true if the gameObject contains this component
    */
   hasComponent(componentClass: ComponentConstructor | string): boolean {
-    const className =
-      typeof componentClass === `string` ? componentClass : componentClass.name
+    const className = typeof componentClass === `string` ? componentClass : componentClass.name
     return className in this
   }
 
@@ -371,8 +381,7 @@ export default class Entity extends GameObject {
    * @returns {*}
    */
   getComponent(componentClass: ComponentConstructor | string): Component | undefined {
-    const className =
-      typeof componentClass === `string` ? componentClass : componentClass.name
+    const className = typeof componentClass === `string` ? componentClass : componentClass.name
     return Reflect.get(this, className) as Component | undefined
   }
 
@@ -435,7 +444,7 @@ export default class Entity extends GameObject {
   getUpdateState() {
     if (!this._update) {
       this._update = {
-        _totalUpdates: 0
+        _totalUpdates: 0,
       }
     }
 
@@ -473,78 +482,119 @@ export default class Entity extends GameObject {
 // Callback-free admission for the exact warm-cache branch consumed by staged
 // registration preflight. No callback/cache miss or alternate naming policy is
 // approved here. The original componentToName method still executes afterward.
-const nativeComponentApply=Reflect.apply,nativeComponentDescriptor=Object.getOwnPropertyDescriptor,nativeComponentOwn=Object.hasOwn,
- nativeComponentPrototype=Object.getPrototypeOf,
- nativeComponentMapGet=Map.prototype.get,nativeComponentMapPrototype=Map.prototype,
- nativeComponentSlice=String.prototype.slice,nativeComponentCode=String.prototype.charCodeAt,nativeComponentFromCode=String.fromCharCode,
- nativeComponentOriginal=Entity.componentToName
-function nativeComponentData(value:object,key:PropertyKey):unknown {
- let current:object|null=value
- for(let depth=0;current&&depth<32;depth++){
-  if(nativeComponentIsProxy(current))throw new Error('Native component-name proxy is unsupported')
-  const d=nativeComponentDescriptor(current,key)
-  if(d){if(!nativeComponentOwn(d,'value'))throw new Error('Native component-name requires DATA');return d.value}
-  current=nativeComponentPrototype(current)
- }
- if(current)throw new Error('Native component-name prototype bound')
- return undefined
+const nativeComponentApply = Reflect.apply,
+  nativeComponentDescriptor = Object.getOwnPropertyDescriptor,
+  nativeComponentOwn = Object.hasOwn,
+  nativeComponentPrototype = Object.getPrototypeOf,
+  nativeComponentMapGet = Map.prototype.get,
+  nativeComponentMapPrototype = Map.prototype,
+  nativeComponentSlice = String.prototype.slice,
+  nativeComponentCode = String.prototype.charCodeAt,
+  nativeComponentFromCode = String.fromCharCode,
+  nativeComponentOriginal = Entity.componentToName
+function nativeComponentData(value: object, key: PropertyKey): unknown {
+  let current: object | null = value
+  for (let depth = 0; current && depth < 32; depth++) {
+    if (nativeComponentIsProxy(current)) throw new Error('Native component-name proxy is unsupported')
+    const d = nativeComponentDescriptor(current, key)
+    if (d) {
+      if (!nativeComponentOwn(d, 'value')) throw new Error('Native component-name requires DATA')
+      return d.value
+    }
+    current = nativeComponentPrototype(current)
+  }
+  if (current) throw new Error('Native component-name prototype bound')
+  return undefined
 }
-export function readEntityNativeComponentName(component:ComponentConstructor|string):string {
- if(nativeComponentData(Entity,'componentToName')!==nativeComponentOriginal||nativeComponentData(Utils,'camelCase')!==componentNameCamelCase||
-  nativeComponentPrototype(componentNames)!==nativeComponentMapPrototype||nativeComponentData(componentNames,'get')!==nativeComponentMapGet)throw new Error('Native component-name dispatch changed')
- const name=typeof component==='string'?component:typeof component==='function'?(nativeComponentData(component,'componentName')||nativeComponentData(component,'name')):undefined
- if(typeof name!=='string'||!name||name.length>256)throw new Error('Native component-name primitive required')
- for(let index=0;index<name.length;index++){
-  const code=nativeComponentApply(nativeComponentCode,name,[index]) as number,next=index+1<name.length?nativeComponentApply(nativeComponentCode,name,[index+1]) as number:0
-  if(!(code>=97&&code<=122||code>=65&&code<=90&&next>=97&&next<=122))throw new Error('Native component-name ordinary ASCII domain required')
- }
- const first=nativeComponentApply(nativeComponentCode,name,[0]) as number,expected=(first>=65&&first<=90?nativeComponentFromCode(first+32):nativeComponentApply(nativeComponentSlice,name,[0,1]) as string)+(nativeComponentApply(nativeComponentSlice,name,[1]) as string),
-  cached=nativeComponentApply(nativeComponentMapGet,componentNames,[name]) as unknown
- if(cached!==expected)throw new Error('Native component-name requires its exact warm cache result')
- return expected
+export function readEntityNativeComponentName(component: ComponentConstructor | string): string {
+  if (
+    nativeComponentData(Entity, 'componentToName') !== nativeComponentOriginal ||
+    nativeComponentData(Utils, 'camelCase') !== componentNameCamelCase ||
+    nativeComponentPrototype(componentNames) !== nativeComponentMapPrototype ||
+    nativeComponentData(componentNames, 'get') !== nativeComponentMapGet
+  )
+    throw new Error('Native component-name dispatch changed')
+  const name =
+    typeof component === 'string'
+      ? component
+      : typeof component === 'function'
+        ? nativeComponentData(component, 'componentName') || nativeComponentData(component, 'name')
+        : undefined
+  if (typeof name !== 'string' || !name || name.length > 256)
+    throw new Error('Native component-name primitive required')
+  for (let index = 0; index < name.length; index++) {
+    const code = nativeComponentApply(nativeComponentCode, name, [index]) as number,
+      next = index + 1 < name.length ? (nativeComponentApply(nativeComponentCode, name, [index + 1]) as number) : 0
+    if (!((code >= 97 && code <= 122) || (code >= 65 && code <= 90 && next >= 97 && next <= 122)))
+      throw new Error('Native component-name ordinary ASCII domain required')
+  }
+  const first = nativeComponentApply(nativeComponentCode, name, [0]) as number,
+    expected =
+      (first >= 65 && first <= 90
+        ? nativeComponentFromCode(first + 32)
+        : (nativeComponentApply(nativeComponentSlice, name, [0, 1]) as string)) +
+      (nativeComponentApply(nativeComponentSlice, name, [1]) as string),
+    cached = nativeComponentApply(nativeComponentMapGet, componentNames, [name]) as unknown
+  if (cached !== expected) throw new Error('Native component-name requires its exact warm cache result')
+  return expected
 }
 
 // This role is server-only. Renderer module evaluation never acquires Node
 // util; the first actual server invocation captures its builtin classifier.
-let nativeComponentProxyCheck:((value:unknown)=>boolean)|undefined
-function nativeComponentIsProxy(value:unknown):boolean {
- if(!nativeComponentProxyCheck){
-  const util=require('node:util') as typeof import('node:util'),types=nativeComponentDescriptor(util,'types'),method=types&&nativeComponentOwn(types,'value')&&nativeComponentDescriptor(types.value,'isProxy')
-  if(!method||!nativeComponentOwn(method,'value')||typeof method.value!=='function')throw new Error('Native component-name Proxy classifier unavailable')
-  nativeComponentProxyCheck=method.value
- }
- return nativeComponentProxyCheck!(value)
+let nativeComponentProxyCheck: ((value: unknown) => boolean) | undefined
+function nativeComponentIsProxy(value: unknown): boolean {
+  if (!nativeComponentProxyCheck) {
+    const util = require('node:util') as typeof import('node:util'),
+      types = nativeComponentDescriptor(util, 'types'),
+      method = types && nativeComponentOwn(types, 'value') && nativeComponentDescriptor(types.value, 'isProxy')
+    if (!method || !nativeComponentOwn(method, 'value') || typeof method.value !== 'function')
+      throw new Error('Native component-name Proxy classifier unavailable')
+    nativeComponentProxyCheck = method.value
+  }
+  return nativeComponentProxyCheck!(value)
 }
-
 
 // Pure admission for the module-owned primitive-name cache hit only. Token
 // selection/Proxy admission remains with the caller; no classifier, require,
 // converter or inspected function executes and a miss never warms the cache.
-const nativeComponentCacheUtils=Utils,nativeComponentCacheUtilsBase=Object.getPrototypeOf(Utils),nativeComponentCacheError=Error
-export function readEntityNativeComponentNameCache(name:unknown):string {
- const refuse=():never=>{throw new nativeComponentCacheError('Native component-name cache path is unsupported')}
- if(typeof name!=='string'||!name||name.length>256)return refuse()
- // Both constructor objects and the private cache were created by this module
- // graph. Inspect an unknown replacement superclass only by identity, never by
- // traversing it or reading its properties.
- const method=nativeComponentDescriptor(Entity,'componentToName'),ownConverter=nativeComponentDescriptor(nativeComponentCacheUtils,'camelCase')
- if(!method||!nativeComponentOwn(method,'value')||method.value!==nativeComponentOriginal)return refuse()
- if(ownConverter){if(!nativeComponentOwn(ownConverter,'value')||ownConverter.value!==componentNameCamelCase)return refuse()}
- else {
-  if(nativeComponentPrototype(nativeComponentCacheUtils)!==nativeComponentCacheUtilsBase)return refuse()
-  const inherited=nativeComponentDescriptor(nativeComponentCacheUtilsBase,'camelCase')
-  if(!inherited||!nativeComponentOwn(inherited,'value')||inherited.value!==componentNameCamelCase)return refuse()
- }
- if(nativeComponentPrototype(componentNames)!==nativeComponentMapPrototype)return refuse()
- const ownGet=nativeComponentDescriptor(componentNames,'get'),get=ownGet??nativeComponentDescriptor(nativeComponentMapPrototype,'get')
- if(!get||!nativeComponentOwn(get,'value')||get.value!==nativeComponentMapGet)return refuse()
- for(let index=0;index<name.length;index++){
-  const code=nativeComponentApply(nativeComponentCode,name,[index]) as number,next=index+1<name.length?nativeComponentApply(nativeComponentCode,name,[index+1]) as number:0
-  if(!(code>=97&&code<=122||code>=65&&code<=90&&next>=97&&next<=122))return refuse()
- }
- const first=nativeComponentApply(nativeComponentCode,name,[0]) as number,
-  expected=(first>=65&&first<=90?nativeComponentFromCode(first+32):nativeComponentApply(nativeComponentSlice,name,[0,1]) as string)+(nativeComponentApply(nativeComponentSlice,name,[1]) as string),
-  cached=nativeComponentApply(nativeComponentMapGet,componentNames,[name]) as unknown
- if(cached!==expected)return refuse()
- return expected
+const nativeComponentCacheUtils = Utils,
+  nativeComponentCacheUtilsBase = Object.getPrototypeOf(Utils),
+  nativeComponentCacheError = Error
+export function readEntityNativeComponentNameCache(name: unknown): string {
+  const refuse = (): never => {
+    throw new nativeComponentCacheError('Native component-name cache path is unsupported')
+  }
+  if (typeof name !== 'string' || !name || name.length > 256) return refuse()
+  // Both constructor objects and the private cache were created by this module
+  // graph. Inspect an unknown replacement superclass only by identity, never by
+  // traversing it or reading its properties.
+  const method = nativeComponentDescriptor(Entity, 'componentToName'),
+    ownConverter = nativeComponentDescriptor(nativeComponentCacheUtils, 'camelCase')
+  if (!method || !nativeComponentOwn(method, 'value') || method.value !== nativeComponentOriginal) return refuse()
+  if (ownConverter) {
+    if (!nativeComponentOwn(ownConverter, 'value') || ownConverter.value !== componentNameCamelCase) return refuse()
+  } else {
+    if (nativeComponentPrototype(nativeComponentCacheUtils) !== nativeComponentCacheUtilsBase) return refuse()
+    const inherited = nativeComponentDescriptor(nativeComponentCacheUtilsBase, 'camelCase')
+    if (!inherited || !nativeComponentOwn(inherited, 'value') || inherited.value !== componentNameCamelCase)
+      return refuse()
+  }
+  if (nativeComponentPrototype(componentNames) !== nativeComponentMapPrototype) return refuse()
+  const ownGet = nativeComponentDescriptor(componentNames, 'get'),
+    get = ownGet ?? nativeComponentDescriptor(nativeComponentMapPrototype, 'get')
+  if (!get || !nativeComponentOwn(get, 'value') || get.value !== nativeComponentMapGet) return refuse()
+  for (let index = 0; index < name.length; index++) {
+    const code = nativeComponentApply(nativeComponentCode, name, [index]) as number,
+      next = index + 1 < name.length ? (nativeComponentApply(nativeComponentCode, name, [index + 1]) as number) : 0
+    if (!((code >= 97 && code <= 122) || (code >= 65 && code <= 90 && next >= 97 && next <= 122))) return refuse()
+  }
+  const first = nativeComponentApply(nativeComponentCode, name, [0]) as number,
+    expected =
+      (first >= 65 && first <= 90
+        ? nativeComponentFromCode(first + 32)
+        : (nativeComponentApply(nativeComponentSlice, name, [0, 1]) as string)) +
+      (nativeComponentApply(nativeComponentSlice, name, [1]) as string),
+    cached = nativeComponentApply(nativeComponentMapGet, componentNames, [name]) as unknown
+  if (cached !== expected) return refuse()
+  return expected
 }

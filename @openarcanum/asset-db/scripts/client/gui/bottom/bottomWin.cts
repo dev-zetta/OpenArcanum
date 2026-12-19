@@ -16,15 +16,15 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:toggleHudCollapse`)
-        }
-      }
+        },
+      },
     },
 
     healthBarBg: {
       type: `image`,
       position: [13.5, 31],
       size: [28, 90],
-      sprite: `CLRVIAL`
+      sprite: `CLRVIAL`,
     },
 
     healthBar: {
@@ -37,12 +37,12 @@ const definition = {
         placeholder: `healthPoints`,
         orientation: `vertical`,
         max: 100,
-        min: 0
+        min: 0,
       },
       animation: {
         duration: 1000,
-        repeat: -1
-      }
+        repeat: -1,
+      },
     },
     healthPoints: {
       type: `text`,
@@ -52,7 +52,7 @@ const definition = {
       options: {
         bitmapFont: `cloister18font`,
         zeroPad: 3,
-        bitmapAlign: `center`
+        bitmapAlign: `center`,
       },
       style: {
         textAlign: `center`,
@@ -60,14 +60,14 @@ const definition = {
         lineHeight: `18px`,
         color: `#ffffff`,
         zIndex: 12,
-        overflow: `visible`
-      }
+        overflow: `visible`,
+      },
     },
     goldIcon: {
       type: `icon`,
       position: [56, 68],
       size: [37, 24],
-      sprite: `AmmoIconGold`
+      sprite: `AmmoIconGold`,
     },
     goldNumber: {
       type: `text`,
@@ -77,9 +77,9 @@ const definition = {
       options: {
         bitmapFont: `cloister18font`,
         zeroPad: 6,
-        bitmapAlign: `center`
+        bitmapAlign: `center`,
       },
-      style: { textAlign: `center`, fontSize: `13px`, color: `#ffffff`, zIndex: 12, overflow: `visible` }
+      style: { textAlign: `center`, fontSize: `13px`, color: `#ffffff`, zIndex: 12, overflow: `visible` },
     },
     combatBtn: {
       type: `button`,
@@ -89,8 +89,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:cycleCombatMode`)
-        }
-      }
+        },
+      },
     },
 
     lastSlot1: {
@@ -102,8 +102,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:useActiveSkill`, `prowl`)
-        }
-      }
+        },
+      },
     },
     lastSlot2: {
       type: `button`,
@@ -114,8 +114,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:useActiveSkill`, `pickpocket`)
-        }
-      }
+        },
+      },
     },
     spellBtn2: {
       type: `button`,
@@ -126,14 +126,14 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:toggleWindow`, `pause`)
-        }
-      }
+        },
+      },
     },
 
     hotSlots: {
       type: `group`,
       position: [197, 4],
-      size: [408, 32]
+      size: [408, 32],
     },
 
     skillsBtn: {
@@ -144,8 +144,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:switchBottomDrum`, `skillsPanel`)
-        }
-      }
+        },
+      },
     },
     spellBtn: {
       type: `button`,
@@ -155,8 +155,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:switchBottomDrum`, `spellsPanel`)
-        }
-      }
+        },
+      },
     },
     schemaBtn: {
       type: `button`,
@@ -166,15 +166,15 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:toggleWindow`, `schematics`)
-        }
-      }
+        },
+      },
     },
 
     fatigueBarBg: {
       type: `image`,
       position: [753.5, 31],
       size: [28, 90],
-      sprite: `CLRVIAL`
+      sprite: `CLRVIAL`,
     },
 
     fatigueBar: {
@@ -187,12 +187,12 @@ const definition = {
         placeholder: `fatiguePoints`,
         orientation: `vertical`,
         max: 100,
-        min: 0
+        min: 0,
       },
       animation: {
         duration: 1000,
-        repeat: -1
-      }
+        repeat: -1,
+      },
     },
     fatiguePoints: {
       type: `text`,
@@ -202,7 +202,7 @@ const definition = {
       options: {
         bitmapFont: `cloister18font`,
         zeroPad: 3,
-        bitmapAlign: `center`
+        bitmapAlign: `center`,
       },
       style: {
         textAlign: `center`,
@@ -210,8 +210,8 @@ const definition = {
         lineHeight: `18px`,
         color: `#ffffff`,
         zIndex: 12,
-        overflow: `visible`
-      }
+        overflow: `visible`,
+      },
     },
 
     xpGauge: {
@@ -222,8 +222,8 @@ const definition = {
       options: {
         orientation: `horizontal`,
         min: 0,
-        max: 100
-      }
+        max: 100,
+      },
     },
 
     xpPipes: {
@@ -238,11 +238,11 @@ const definition = {
               type: `icon`,
               position: [items[i], 0],
               sprite: `XPPip${i + 1}`,
-              visible: false
+              visible: false,
             })
           }
-        }
-      }
+        },
+      },
     },
 
     apBar: {
@@ -259,9 +259,9 @@ const definition = {
           events: {
             click(this: WidgetInstance) {
               this.emitEvent(`oa:ui:endTurn`)
-            }
-          }
-        }
+            },
+          },
+        },
       },
       events: {
         created(this: WidgetInstance) {
@@ -271,14 +271,14 @@ const definition = {
               id: `ap${i}`,
               type: `icon`,
               position: [x, 10],
-              sprite: `APGreen`
+              sprite: `APGreen`,
             })
             x += i % 5 === 4 ? 19 : 13
           }
-        }
-      }
-    }
-  }
+        },
+      },
+    },
+  },
 } satisfies WidgetDefinition
 
 export = definition

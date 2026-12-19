@@ -8,11 +8,11 @@ encounters and its deterministic RNG. Both scripts and combat use that same
 resource owner. Retail resource admission is separate from owned combat.
 
 ```ts
-const adventurer = ctx.triggerer;
-const health = ctx.game.hitPoints(adventurer);
-const fatigue = ctx.game.fatiguePoints(adventurer);
-ctx.game.healHp(adventurer, health.maximum - health.current);
-ctx.game.healFatigue(adventurer, fatigue.maximum - fatigue.current);
+const adventurer = ctx.triggerer
+const health = ctx.game.hitPoints(adventurer)
+const fatigue = ctx.game.fatiguePoints(adventurer)
+ctx.game.healHp(adventurer, health.maximum - health.current)
+ctx.game.healFatigue(adventurer, fatigue.maximum - fatigue.current)
 ```
 
 These server APIs map to original SCR operations 107, 108, 75 and 76. Returned
@@ -653,7 +653,6 @@ run sequentially through the project-local temporary launcher. Focused tests
 use a 512 MiB Node heap and 1 GiB data limit; failed attempts remain recorded and
 no allocation limit was increased. Full-suite, Wine gameplay, native FX pixels
 and hardware performance parity are not claimed.
-
 
 ## Original Source fatigue integration (2026-11-03)
 

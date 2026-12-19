@@ -7,12 +7,18 @@ const pebbleName = 9007
 /** Pick up the nearby pebble, then Use this station. The NAME search looks in
  * the player's immediate inventory. A ground pebble is not consumed remotely. */
 export default defineScript({
-  apiVersion: 1, id: 'lifecycle:recycler', name: 'Workshop pebble recycler', realm: 'server',
+  apiVersion: 1,
+  id: 'lifecycle:recycler',
+  name: 'Workshop pebble recycler',
+  realm: 'server',
   entryPoints: {
     0(ctx) {
       ctx.at(0, 'recycle-player-pebble')
       if (ctx.game.isDestroyed({ id: pebbleId })) {
-        ctx.ui.message('The pebble has already been recycled. Load an earlier checkpoint to restore it.', ctx.attachee?.id)
+        ctx.ui.message(
+          'The pebble has already been recycled. Load an earlier checkpoint to restore it.',
+          ctx.attachee?.id,
+        )
         return flow.skipDefault()
       }
       ctx.game.destroyItemNamed(pebbleName, ctx.triggerer)

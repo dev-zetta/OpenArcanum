@@ -17,8 +17,12 @@ export function start(discoveredModuleCount: number) {
   if (desktop?.reportUiTestsDone) {
     const failures: QUnitFailureRecord[] = []
     let testCounts: QUnitTestCounts | null = null
-    const qunitEvents = QUnit as unknown as { on(event: 'runEnd', callback: (details: { testCounts: QUnitTestCounts }) => void): void }
-    qunitEvents.on('runEnd', details => { testCounts = { ...details.testCounts } })
+    const qunitEvents = QUnit as unknown as {
+      on(event: 'runEnd', callback: (details: { testCounts: QUnitTestCounts }) => void): void
+    }
+    qunitEvents.on('runEnd', details => {
+      testCounts = { ...details.testCounts }
+    })
     QUnit.log(details => {
       if (!details.result && failures.length < 100) {
         failures.push({
@@ -27,16 +31,23 @@ export function start(discoveredModuleCount: number) {
           message: String(details.message || 'Failed assertion'),
           actual: String(details.actual),
           expected: String(details.expected),
-          source: details.source ? String(details.source) : null
+          source: details.source ? String(details.source) : null,
         })
       }
     })
     QUnit.done(details => {
       desktop.reportUiTestsDone!({
-        qunit: { passed: details.passed, failed: details.failed, total: details.total, runtime: details.runtime, testCounts, failures },
+        qunit: {
+          passed: details.passed,
+          failed: details.failed,
+          total: details.total,
+          runtime: details.runtime,
+          testCounts,
+          failures,
+        },
         hasAGate: Boolean(globalThis.AGate),
         title: document.title,
-        location: window.location.href
+        location: window.location.href,
       })
     })
   }

@@ -363,17 +363,17 @@ is needed: Native7/outer65/protocol23/rulesv91 and all script modules remain.
 
 ## Captured state
 
-| Part | Preserved data |
-| --- | --- |
-| Native attacker | Current AID, location, offset, critter/spell words and revision |
-| Native PC presentation | Current AID and revision, exact fidget allocation identity, stationary motion content/location/revision |
-| Attack payload | Stack frames, optional written operands, control/cleanup continuation, target, retained operand identities, initial flags and active-goal count |
-| Common scheduler | Native clock, remainder, MAIN/PENDING queues, selected event, allocation generations, event counters and all 216 physical path/timing banks |
-| Fidgets | Current goal state, initial DATA, five notification records and initial deadline |
-| Projectiles | Current and initial goal state, separate initial DATA, notification records, initial deadline and live common cell, when present |
-| Projectile bodies | Birth identity/recipe, logical allocator and identity reservation floor, current location/offset/AID, ordered base flags, combat words and parent weapon identity |
-| Damage | Goal 45 state, effect identity, content identity and notifications |
-| Shared combat words | World-owned item-trigger source, PC combat flags and headless native audio policy/state |
+| Part                   | Preserved data                                                                                                                                                    |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Native attacker        | Current AID, location, offset, critter/spell words and revision                                                                                                   |
+| Native PC presentation | Current AID and revision, exact fidget allocation identity, stationary motion content/location/revision                                                           |
+| Attack payload         | Stack frames, optional written operands, control/cleanup continuation, target, retained operand identities, initial flags and active-goal count                   |
+| Common scheduler       | Native clock, remainder, MAIN/PENDING queues, selected event, allocation generations, event counters and all 216 physical path/timing banks                       |
+| Fidgets                | Current goal state, initial DATA, five notification records and initial deadline                                                                                  |
+| Projectiles            | Current and initial goal state, separate initial DATA, notification records, initial deadline and live common cell, when present                                  |
+| Projectile bodies      | Birth identity/recipe, logical allocator and identity reservation floor, current location/offset/AID, ordered base flags, combat words and parent weapon identity |
+| Damage                 | Goal 45 state, effect identity, content identity and notifications                                                                                                |
+| Shared combat words    | World-owned item-trigger source, PC combat flags and headless native audio policy/state                                                                           |
 
 Other checkpoint owners continue to own resources, RNG, inventory/ammunition,
 scripts, overlays, physical placement, lights, references and the remaining
@@ -426,12 +426,12 @@ weapon must resolve to a genuine Weapon allocation in the candidate registry.
 The resources expose allocations for the common registration. Calling
 `resources.prepare(registration)` authenticates that registration and returns:
 
-| Part | Responsibility |
-| --- | --- |
-| `metadata` | Current/retained birth membership and the saved logical allocator |
-| `physical` | Reversible location, offset, flags, canonical AID and projectile-word writes |
-| `lineage` | Opaque owner/registration-bound candidate membership for Reference preparation |
-| `image` | Detached validated data |
+| Part       | Responsibility                                                                 |
+| ---------- | ------------------------------------------------------------------------------ |
+| `metadata` | Current/retained birth membership and the saved logical allocator              |
+| `physical` | Reversible location, offset, flags, canonical AID and projectile-word writes   |
+| `lineage`  | Opaque owner/registration-bound candidate membership for Reference preparation |
+| `image`    | Detached validated data                                                        |
 
 Reference-universe capture accepts `projectileRestore: prepared.lineage`. This
 exposes the saved active membership and inactive future bodies before changing
@@ -777,7 +777,6 @@ registration undo during active combat, stale client events and client rendering
 movement, additional common animation lanes, campaign acquisition and broad
 combat AI remain separate work. The supported paused native profile must not be
 presented as complete campaign combat or multiplayer combat acceptance.
-
 
 ### MoveNear8 continuation (Rules94)
 

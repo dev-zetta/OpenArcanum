@@ -1,27 +1,44 @@
 import ClientViewportCulling from '../../ClientViewportCulling'
 import type { Sprite, Container, Filter, FederatedEvent, FederatedPointerEvent } from 'pixi.js'
-interface RenderObject { id: string; position: {x: number; y: number}; angle: number; hasComponent(component: typeof PixiRenderableComponent): boolean; getComponent(component: typeof PixiRenderableComponent): PixiRenderableComponent }
-interface DisplayObject extends Container { data?: unknown }
+interface RenderObject {
+  id: string
+  position: { x: number; y: number }
+  angle: number
+  hasComponent(component: typeof PixiRenderableComponent): boolean
+  getComponent(component: typeof PixiRenderableComponent): PixiRenderableComponent
+}
+interface DisplayObject extends Container {
+  data?: unknown
+}
 import type ClientEngine from '../../ClientEngine'
 
 import PIXI from '../../libs/PIXI'
 import BaseRenderer from '../BaseRenderer'
 import PixiRenderableComponent from './PixiRenderableComponent'
-import {rendererProfile} from '../../../shared/profiler/runtime'
+import { rendererProfile } from '../../../shared/profiler/runtime'
 import ProfilerGpuTimer from './ProfilerGpuTimer'
 
 /**
  * Pixi Renderer
  */
 export default class PixiRenderer extends BaseRenderer {
-  private readonly viewportCulling=new ClientViewportCulling()
+  private readonly viewportCulling = new ClientViewportCulling()
   private readonly profilerGpu = new ProfilerGpuTimer()
   private readonly postRenderListeners = new Set<(canvas: HTMLCanvasElement, resolution: number) => void>()
-  clearViewportCulling():void {this.viewportCulling.clear()}
-  stop():void {this.postRenderListeners.clear();this.profilerGpu.dispose();this.clearViewportCulling();super.stop()}
+  clearViewportCulling(): void {
+    this.viewportCulling.clear()
+  }
+  stop(): void {
+    this.postRenderListeners.clear()
+    this.profilerGpu.dispose()
+    this.clearViewportCulling()
+    super.stop()
+  }
   addPostRenderListener(listener: (canvas: HTMLCanvasElement, resolution: number) => void): () => void {
     this.postRenderListeners.add(listener)
-    return () => { this.postRenderListeners.delete(listener) }
+    return () => {
+      this.postRenderListeners.delete(listener)
+    }
   }
   private notifyPostRender(): void {
     if (this.postRenderListeners.size === 0) return
@@ -46,8 +63,7 @@ export default class PixiRenderer extends BaseRenderer {
   declare isReady: boolean
   declare stopped: boolean
   declare viewport: InstanceType<typeof PIXI.Viewport>
-  declare layers: { "base": InstanceType<typeof PIXI.Container> }
-
+  declare layers: { base: InstanceType<typeof PIXI.Container> }
 
   constructor(clientEngine: ClientEngine) {
     super(clientEngine)
@@ -84,14 +100,14 @@ export default class PixiRenderer extends BaseRenderer {
 
       events: this.renderer.events,
       // AGate advances the viewport from its own render scheduler.
-      noTicker: true
+      noTicker: true,
     })
 
     this.pixi.stage.addChild(this.viewport)
 
     // Viewport filters movement and pinch gestures; raw Pixi pointertap also
     // fires after a drag. Cancel/outside/leave releases are not gameplay clicks.
-    this.viewport.on("clicked", ({ event }: { event: FederatedEvent }) => {
+    this.viewport.on('clicked', ({ event }: { event: FederatedEvent }) => {
       if (event.type === 'pointerup' && event.target) {
         this.onDisplayObjectClick(event.target)
       }
@@ -101,15 +117,11 @@ export default class PixiRenderer extends BaseRenderer {
     })
     this.viewport.on('pointerout', () => this.onDisplayObjectHover(null))
 
-    this.viewport
-      .drag()
-      .pinch()
-      .wheel()
-      .decelerate()
+    this.viewport.drag().pinch().wheel().decelerate()
 
     // default layers
     this.layers = {
-      base: new PIXI.Container()
+      base: new PIXI.Container(),
     }
 
     this.stage.addChild(this.layers.base)
@@ -140,20 +152,30 @@ export default class PixiRenderer extends BaseRenderer {
         sprite.x = objData.position.x
         sprite.y = objData.position.y
         sprite.rotation =
-          ((this.gameEngine.world as unknown as { objects: Record<string, RenderObject> }).objects[objId].angle * Math.PI) / 180
+          ((this.gameEngine.world as unknown as { objects: Record<string, RenderObject> }).objects[objId].angle *
+            Math.PI) /
+          180
       }
     }
 
     const culling = rendererProfile.begin('renderer', 'Viewport and culling')
     try {
       this.viewport.update(dt)
-      this.viewportCulling.frame(this.clientEngine.map?.rootGroup,this.pixi.screen)
-    } finally { rendererProfile.end(culling) }
+      this.viewportCulling.frame(this.clientEngine.map?.rootGroup, this.pixi.screen)
+    } finally {
+      rendererProfile.end(culling)
+    }
     const scene = this.clientEngine.scene
     if (scene.roofLayer) scene.roofLayer.updateVisibility(this.clientEngine.player?.base.location)
     if (scene.lightLayer) scene.lightLayer.update()
-    const floatingMap=this.clientEngine.map
-    if(floatingMap?.rootGroup&&typeof this.clientEngine.renderOriginalFloatingSpeech==='function')this.clientEngine.renderOriginalFloatingSpeech(Math.floor(performance.now())>>>0,{world:floatingMap.rootGroup,width:this.pixi.screen.width,height:this.pixi.screen.height,zoomPolicy:'screen-pixel-fixed'})
+    const floatingMap = this.clientEngine.map
+    if (floatingMap?.rootGroup && typeof this.clientEngine.renderOriginalFloatingSpeech === 'function')
+      this.clientEngine.renderOriginalFloatingSpeech(Math.floor(performance.now()) >>> 0, {
+        world: floatingMap.rootGroup,
+        width: this.pixi.screen.width,
+        height: this.pixi.screen.height,
+        zoomPolicy: 'screen-pixel-fixed',
+      })
     const submit = rendererProfile.begin('renderer', 'Pixi draw submission')
     try {
       const gl = 'gl' in this.renderer ? this.renderer.gl : undefined
@@ -175,7 +197,7 @@ export default class PixiRenderer extends BaseRenderer {
     const obj = input as RenderObject
     if (obj.hasComponent(PixiRenderableComponent)) {
       let renderable = obj.getComponent(PixiRenderableComponent)
-      let sprite =( this.sprites[obj.id] = renderable.createRenderable()!)
+      let sprite = (this.sprites[obj.id] = renderable.createRenderable()!)
       sprite.anchor.set(0.5, 0.5)
       sprite.position.set(obj.position.x, obj.position.y)
       this.layers.base.addChild(sprite)
@@ -218,9 +240,7 @@ export default class PixiRenderer extends BaseRenderer {
    *
    * @param object
    */
-  onDisplayObjectClick(object: DisplayObject) {
-
-  }
+  onDisplayObjectClick(object: DisplayObject) {}
 
   onDisplayObjectHover(object: DisplayObject | null) {}
 
@@ -229,5 +249,4 @@ export default class PixiRenderer extends BaseRenderer {
     if (!FilterType) throw new Error(`Unknown Pixi filter: ${name}`)
     return new FilterType(options)
   }
-
 }

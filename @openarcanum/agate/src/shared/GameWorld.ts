@@ -1,15 +1,18 @@
 import type Trace from './misc/Trace'
-export interface RawEntityDocument { Base: Record<string, unknown>; [key: string]: Record<string, unknown> }
+export interface RawEntityDocument {
+  Base: Record<string, unknown>
+  [key: string]: Record<string, unknown>
+}
 import type GameEngine from './GameEngine'
 import type AssetLoader from './assets/AssetLoader'
 import type EventEmitter from './misc/EventEmitter'
 
 import GameMap from './map/GameMap'
 
-import Location from './Location';
-import Entity from './entity/Entity';
-import AiSystem from './entity/ai/System';
-import Manager from './entity/Manager';
+import Location from './Location'
+import Entity from './entity/Entity'
+import AiSystem from './entity/ai/System'
+import Manager from './entity/Manager'
 
 //import SimplePhysicsEngine from './physics/SimplePhysicsEngine'
 
@@ -27,7 +30,6 @@ export default class GameWorld {
   private mapLoads = new Map<string, Promise<GameMap>>()
   declare settings: { id?: string; [key: string]: unknown }
   declare stepCount: number
-
 
   /**
    * Constructor of the World instance
@@ -138,7 +140,11 @@ export default class GameWorld {
     }
     const loading = map.load(AGate.getDataPath(id), landing).then(() => map)
     this.mapLoads.set(id, loading)
-    try { return await loading } finally { if (this.mapLoads.get(id) === loading) this.mapLoads.delete(id) }
+    try {
+      return await loading
+    } finally {
+      if (this.mapLoads.get(id) === loading) this.mapLoads.delete(id)
+    }
   }
 
   /**
@@ -154,7 +160,7 @@ export default class GameWorld {
    * @param {number} id id of the object to remove
    */
   removeObject(id: number) {
-      //object.onRemoveFromWorld(this)
+    //object.onRemoveFromWorld(this)
   }
 
   /**
@@ -226,7 +232,7 @@ export default class GameWorld {
     let file = `16086.json`
     let path = AGate.getAppPath(file)
 
-    let data = await this.assetLoader.loadJsonFile(path) as RawEntityDocument | null
+    let data = (await this.assetLoader.loadJsonFile(path)) as RawEntityDocument | null
 
     if (!data || !data.Base) throw new Error(`Missing converted actor: ${file}`)
     return data
@@ -282,10 +288,7 @@ export default class GameWorld {
       }
 
       this.trace.trace(
-        () =>
-          `object[${entity.id}] after ${
-            params.isReenact ? `reenact` : `step`
-            } : ${entity.toString()}`
+        () => `object[${entity.id}] after ${params.isReenact ? `reenact` : `step`} : ${entity.toString()}`,
       )
     }
 
@@ -293,25 +296,24 @@ export default class GameWorld {
   }
 
   moveEntity(entity: Entity, origin: { x: number; y: number }, target: { x: number; y: number }): void {
-    entity.map.moveEntity(entity, origin instanceof Location ? origin : new Location(origin),
-      target instanceof Location ? target : new Location(target))
+    entity.map.moveEntity(
+      entity,
+      origin instanceof Location ? origin : new Location(origin),
+      target instanceof Location ? target : new Location(target),
+    )
   }
 
   /**
    *
    * @param map
    */
-  onMapLoading(map: GameMap) {
-
-  }
+  onMapLoading(map: GameMap) {}
 
   /**
    *
    * @param map
    */
-  onMapLoaded(map: GameMap) {
-
-  }
+  onMapLoaded(map: GameMap) {}
 
   /**
    *

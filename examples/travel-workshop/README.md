@@ -23,11 +23,11 @@ checkpoint to check the retained discovery and terrain state.
 The independently authored MapList/JMP suppliers in `byte-source.cts` also
 provide three [source-backed jump tiles](../../docs/ORIGINAL_JUMP_POINTS.md):
 
-| Source map and runtime tile | Destination |
-| --- | --- |
-| Camp `[3,1]` | Expedition `[3,9]` |
-| Expedition `[3,10]` | Camp `[3,2]` |
-| Camp `[1,10]` | Current map, wet camp `[12,10]` |
+| Source map and runtime tile | Destination                     |
+| --------------------------- | ------------------------------- |
+| Camp `[3,1]`                | Expedition `[3,9]`              |
+| Expedition `[3,10]`         | Camp `[3,2]`                    |
+| Camp `[1,10]`               | Current map, wet camp `[12,10]` |
 
 The complete MapList uses keys **5000/5001**, corresponding to runtime map IDs
 **1/2**. The third JMP retains native destination **-1** for the current map;

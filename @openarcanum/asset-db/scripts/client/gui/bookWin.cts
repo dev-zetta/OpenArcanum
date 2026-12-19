@@ -8,20 +8,20 @@ const definition = {
   sprite: `BookMain`,
   options: {
     title: `Logbook`,
-    icon: `MMSkull`
+    icon: `MMSkull`,
   },
 
   components: {
     bookSide: {
       type: `image`,
       sprite: `BookSide`,
-      position: [-165, 0]
+      position: [-165, 0],
     },
     pcLens: {
       type: `image`,
       sprite: `pcwincvr`,
       position: [-140, 24],
-      style: { pointerEvents: `none` }
+      style: { pointerEvents: `none` },
     },
     prevPageBtn: {
       type: `button`,
@@ -31,8 +31,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:bookPage`, -1)
-        }
-      }
+        },
+      },
     },
     nextPageBtn: {
       type: `button`,
@@ -42,9 +42,9 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:bookPage`, 1)
-        }
-      }
-    }
+        },
+      },
+    },
   },
 
   events: {
@@ -56,7 +56,7 @@ const definition = {
         { name: `BlessCurse`, label: `Blessings & Curses`, button: `TabBlessCurse` },
         { name: `EgoInjure`, label: `Injuries & Scars`, button: `TabEgoInjure` },
         { name: `BackGrnd`, label: `Character Background`, button: `TabBackGrnd` },
-        { name: `Keys`, label: `Keyring & Contacts`, button: `TabKeys` }
+        { name: `Keys`, label: `Keyring & Contacts`, button: `TabKeys` },
       ]
 
       const self = this
@@ -82,13 +82,13 @@ const definition = {
           events: {
             click(this: WidgetInstance) {
               self.switchTo(i)
-            }
-          }
+            },
+          },
         })
         y += 45
       }
-    }
-  }
+    },
+  },
 } satisfies WidgetDefinition
 
 export = definition

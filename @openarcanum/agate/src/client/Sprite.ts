@@ -3,15 +3,28 @@ import type { AssetDescriptor } from '../shared/assets/AssetLoader'
 import type { VisualClass } from '../shared/entity/components/Visual'
 import { snapshotVisual } from './SpriteVisual'
 import type { SpritesheetData, Point2Like } from './isometric/GeometryTypes'
-interface AtlasDescriptor extends AssetDescriptor { spritesheet?: Spritesheet; stageName?: string }
-interface Stage { name: string; spritesheet?: Spritesheet }
+interface AtlasDescriptor extends AssetDescriptor {
+  spritesheet?: Spritesheet
+  stageName?: string
+}
+interface Stage {
+  name: string
+  spritesheet?: Spritesheet
+}
 interface PreparedSpriteClip {
-  readonly scene: Scene; readonly loader: Sprite['assetLoader']; readonly path: string; readonly variant: number
-  readonly metadata: Readonly<SpriteMeta>; readonly stages: Readonly<Record<string, Stage>>
+  readonly scene: Scene
+  readonly loader: Sprite['assetLoader']
+  readonly path: string
+  readonly variant: number
+  readonly metadata: Readonly<SpriteMeta>
+  readonly stages: Readonly<Record<string, Stage>>
 }
 type SpritePlacement = 'object' | 'original-ground'
 interface SpriteMeta {
-  frameRate: number; animated?: boolean; triggerFrame?: number; imageExtension?: string
+  frameRate: number
+  animated?: boolean
+  triggerFrame?: number
+  imageExtension?: string
   /** Original ART format flags, exported with explicitly resolved resources. */
   sourceFlags?: number
   /** Number of physically exported directions; single-rotation ART stores one. */
@@ -29,18 +42,25 @@ function paletteSlot(value: unknown): number {
   return value
 }
 
-function selectPalette(visual: VisualClass, metadata: SpriteMeta | null, onlyZero = false, allowFallback = true): number {
+function selectPalette(
+  visual: VisualClass,
+  metadata: SpriteMeta | null,
+  onlyZero = false,
+  allowFallback = true,
+): number {
   const explicit = visual.palette === undefined ? undefined : paletteSlot(visual.palette)
   const slots = metadata?.paletteSlots
   if (slots !== undefined) {
-    if (!Array.isArray(slots) || !slots.length || slots.length > 4) throw new Error('Invalid sprite paletteSlots declaration')
+    if (!Array.isArray(slots) || !slots.length || slots.length > 4)
+      throw new Error('Invalid sprite paletteSlots declaration')
     const present = new Set(Array.from(slots, paletteSlot))
     if (present.size !== slots.length) throw new Error('Duplicate sprite paletteSlots declaration')
   }
   const fallback = metadata?.paletteFallback
   if (fallback !== undefined) {
     if (fallback !== 'zero') throw new Error('Invalid sprite paletteFallback declaration')
-    if (slots === undefined || !slots.includes(0)) throw new Error('Sprite paletteFallback requires declared palette slot 0')
+    if (slots === undefined || !slots.includes(0))
+      throw new Error('Sprite paletteFallback requires declared palette slot 0')
   }
   // Roof's legacy variant also carries flip bookkeeping; tile sprites come
   // from the existing global atlas. Neither opts into ordinary palette hints.
@@ -52,7 +72,8 @@ function selectPalette(visual: VisualClass, metadata: SpriteMeta | null, onlyZer
   if (slots === undefined) {
     // Historical exports contain only palette 0 even when the converted entity
     // hints at another slot. An explicit request must never silently fall back.
-    if (explicit !== undefined && explicit !== 0) throw new Error(`Sprite palette slot ${explicit} requires declared paletteSlots`)
+    if (explicit !== undefined && explicit !== 0)
+      throw new Error(`Sprite palette slot ${explicit} requires declared paletteSlots`)
     return 0
   }
   const hint = visual.variant === undefined ? 0 : paletteSlot(visual.variant)
@@ -66,7 +87,7 @@ function selectPalette(visual: VisualClass, metadata: SpriteMeta | null, onlyZer
 
 import { spriteAnimationMetadata, advanceSpriteAnimation } from './SpriteAnimation'
 import type Scene from './Scene'
-export type Meta = {  }
+export type Meta = {}
 import Gfx from '../shared/enums/Gfx'
 import Math from '../shared/misc/Math'
 import IsoSprite from './isometric/Sprite'
@@ -79,10 +100,10 @@ import { effectiveWading } from '../shared/entity/EntityTerrain'
 import { createAlphaHitArea } from './AlphaHitArea'
 import { nativeWadingGeometry, NativeWadingFilter } from './render/NativeWading'
 import type { NativeWadingGeometry } from './render/NativeWading'
-import {nativeWallOcclusionGeometry, NativeWallOcclusionFilter} from './render/NativeWallOcclusion'
-import type {NativeWallOcclusionGeometry, WallOcclusionSides} from './render/NativeWallOcclusion'
-import {nativeRoofOcclusionGeometry, NativeRoofOcclusionFilter} from './render/NativeRoofOcclusion'
-import type {NativeRoofOcclusionGeometry, NativeRoofOcclusionInput} from './render/NativeRoofOcclusion'
+import { nativeWallOcclusionGeometry, NativeWallOcclusionFilter } from './render/NativeWallOcclusion'
+import type { NativeWallOcclusionGeometry, WallOcclusionSides } from './render/NativeWallOcclusion'
+import { nativeRoofOcclusionGeometry, NativeRoofOcclusionFilter } from './render/NativeRoofOcclusion'
+import type { NativeRoofOcclusionGeometry, NativeRoofOcclusionInput } from './render/NativeRoofOcclusion'
 
 const kSpriteMeta = Symbol('spriteMeta')
 const kSpriteData = Symbol('spriteData')
@@ -100,20 +121,28 @@ export default class Sprite {
   [kRenderHook]: (() => void) | null = null
   private ensureRenderHook(): void {
     if (this[kSpriteIso].destroyed) return
-    this[kRenderHook] ??= () => { this.refreshTerrainPresentation(); this.refreshWallOcclusionPresentation(); this.refreshRoofOcclusionPresentation() }
+    this[kRenderHook] ??= () => {
+      this.refreshTerrainPresentation()
+      this.refreshWallOcclusionPresentation()
+      this.refreshRoofOcclusionPresentation()
+    }
     if (this[kSpriteIso].onRender === null) {
       this[kSpriteIso].onRender = this[kRenderHook]
       if (this.placement === 'original-ground') IsoSprite._bumpGroundCullingEpoch()
     }
   }
-  get meta(): VisualClass { return this[kSpriteMeta] }
+  get meta(): VisualClass {
+    return this[kSpriteMeta]
+  }
   set meta(value: VisualClass) {
     this[kSpriteMeta] = value
     const t = value && typeof value === 'object' ? Object.getOwnPropertyDescriptor(value, 'type')?.value : undefined
     this[kCullMetaRef] = t === 'Tile' || t === 'Facade' ? value : null
     if (this.placement === 'original-ground') IsoSprite._bumpGroundCullingEpoch()
   }
-  get data(): unknown { return this[kSpriteData] }
+  get data(): unknown {
+    return this[kSpriteData]
+  }
   set data(value: unknown) {
     this[kSpriteData] = value
     let valid = false
@@ -123,15 +152,22 @@ export default class Sprite {
         valid = true
         let level = 0
         for (let cur: object | null = value; cur; cur = Object.getPrototypeOf(cur)) {
-          if (++level > 64 || Object.hasOwn(cur, 'base') || Object.hasOwn(cur, 'visual')) { valid = false; break }
+          if (++level > 64 || Object.hasOwn(cur, 'base') || Object.hasOwn(cur, 'visual')) {
+            valid = false
+            break
+          }
         }
       }
     }
     this[kCullDataRef] = valid ? (value as object) : null
     if (this.placement === 'original-ground') IsoSprite._bumpGroundCullingEpoch()
   }
-  get iso(): IsoSprite & { data: Sprite } { return this[kSpriteIso] }
-  set iso(value: IsoSprite & { data: Sprite }) { this[kSpriteIso] = value }
+  get iso(): IsoSprite & { data: Sprite } {
+    return this[kSpriteIso]
+  }
+  set iso(value: IsoSprite & { data: Sprite }) {
+    this[kSpriteIso] = value
+  }
   declare portalStateFrame: number | undefined
 
   declare scene: Scene
@@ -172,13 +208,25 @@ export default class Sprite {
   #loadedClip: PreparedSpriteClip | null = null
   #preparedClips = new Map<string, PreparedSpriteClip>()
   /** Bounded presentation diagnostic; unsupported modes retain baseline art. */
-  get terrainPresentation(): NativeWadingGeometry | null { return this.terrainPlan }
-  get wallOcclusionPresentation(): NativeWallOcclusionGeometry | null { return this.wallPlan }
-  get roofOcclusionPresentation(): NativeRoofOcclusionGeometry | null {return this.roofPlan}
+  get terrainPresentation(): NativeWadingGeometry | null {
+    return this.terrainPlan
+  }
+  get wallOcclusionPresentation(): NativeWallOcclusionGeometry | null {
+    return this.wallPlan
+  }
+  get roofOcclusionPresentation(): NativeRoofOcclusionGeometry | null {
+    return this.roofPlan
+  }
 
   setRoofOcclusion(presentation: NativeRoofOcclusionInput | null): void {
-    if (presentation !== null) { nativeRoofOcclusionGeometry(presentation); this.ensureRenderHook() }
-    this.roofInput = presentation === null ? null : Object.freeze({aid: presentation.aid, corners: Object.freeze([...presentation.corners])})
+    if (presentation !== null) {
+      nativeRoofOcclusionGeometry(presentation)
+      this.ensureRenderHook()
+    }
+    this.roofInput =
+      presentation === null
+        ? null
+        : Object.freeze({ aid: presentation.aid, corners: Object.freeze([...presentation.corners]) })
     this.refreshRoofOcclusionPresentation()
   }
   refreshRoofOcclusionPresentation(): void {
@@ -187,13 +235,26 @@ export default class Sprite {
     // Floor tiles and ordinary objects have no roof input. Resolve ancestry
     // only for an active effect; still remove a previously installed filter.
     if (this.roofInput) {
-      let blendMode = 'normal', found = false, axisAligned = true
+      let blendMode = 'normal',
+        found = false,
+        axisAligned = true
       for (let target: Container | null = this.iso; target; target = target.parent) {
-        if (!found && target.blendMode !== 'inherit') {blendMode = target.blendMode; found = true}
-        if (![target.rotation, target.scale.x, target.scale.y, target.skew.x, target.skew.y].every(Number.isFinite) ||
-            globalThis.Math.abs(globalThis.Math.sin(target.rotation)) > 1e-8 || globalThis.Math.cos(target.rotation) < 0 || target.skew.x !== 0 || target.skew.y !== 0 || target.scale.x === 0 || target.scale.y <= 0) axisAligned = false
+        if (!found && target.blendMode !== 'inherit') {
+          blendMode = target.blendMode
+          found = true
+        }
+        if (
+          ![target.rotation, target.scale.x, target.scale.y, target.skew.x, target.skew.y].every(Number.isFinite) ||
+          globalThis.Math.abs(globalThis.Math.sin(target.rotation)) > 1e-8 ||
+          globalThis.Math.cos(target.rotation) < 0 ||
+          target.skew.x !== 0 ||
+          target.skew.y !== 0 ||
+          target.scale.x === 0 ||
+          target.scale.y <= 0
+        )
+          axisAligned = false
       }
-      this.roofPlan = nativeRoofOcclusionGeometry({...this.roofInput, blendMode, alpha: this.iso.alpha, axisAligned})
+      this.roofPlan = nativeRoofOcclusionGeometry({ ...this.roofInput, blendMode, alpha: this.iso.alpha, axisAligned })
     }
     if (this.roofPlan?.supported && this.roofPlan.fade && !this.roofPlan.fill) {
       this.roofFilter ??= new NativeRoofOcclusionFilter(this.iso)
@@ -217,21 +278,50 @@ export default class Sprite {
 
   refreshWallOcclusionPresentation(): void {
     if (this.iso.destroyed) return
-    const entity = this.data as {base?: {type?: string; flags?: {has(flag: string): boolean}};
-      visual?: {render?: {flags?: {has(flag: string): boolean}}}} | null
+    const entity = this.data as {
+      base?: { type?: string; flags?: { has(flag: string): boolean } }
+      visual?: { render?: { flags?: { has(flag: string): boolean } } }
+    } | null
     this.wallPlan = null
     if (this.wallSideFlags !== null && entity?.base?.type === 'Wall') {
-      let blendMode = 'normal', blendFound = false, axisAligned = true
+      let blendMode = 'normal',
+        blendFound = false,
+        axisAligned = true
       for (let target: Container | null = this.iso; target; target = target.parent) {
-        if (!blendFound && target.blendMode !== 'inherit') {blendMode = target.blendMode; blendFound = true}
-        if (![target.rotation, target.scale.x, target.scale.y, target.skew.x, target.skew.y].every(Number.isFinite) ||
-            globalThis.Math.abs(globalThis.Math.sin(target.rotation)) > 1e-8 || target.skew.x !== 0 || target.skew.y !== 0 || target.scale.x === 0 || target.scale.y === 0) axisAligned = false
+        if (!blendFound && target.blendMode !== 'inherit') {
+          blendMode = target.blendMode
+          blendFound = true
+        }
+        if (
+          ![target.rotation, target.scale.x, target.scale.y, target.skew.x, target.skew.y].every(Number.isFinite) ||
+          globalThis.Math.abs(globalThis.Math.sin(target.rotation)) > 1e-8 ||
+          target.skew.x !== 0 ||
+          target.skew.y !== 0 ||
+          target.scale.x === 0 ||
+          target.scale.y === 0
+        )
+          axisAligned = false
       }
-      const flags = entity.base.flags, renderFlags = entity.visual?.render?.flags
-      this.wallPlan = nativeWallOcclusionGeometry({sideFlags: this.wallSideFlags, blendMode, alpha: this.iso.alpha, axisAligned,
-        specialColor: ['Frozen', 'AnimatedDead', 'Stoned', 'Invisible', 'Translucent'].some(flag => flags?.has(flag)) ||
-          ['BlendAlphaAverage', 'BlendAlphaConstant', 'BlendAlphaSource', 'BlendAlphaLerpX', 'BlendAlphaLerpY',
-            'BlendAlphaLerpBoth', 'BlendAlphaStippleS', 'BlendAlphaStippleD'].some(flag => renderFlags?.has(flag))})
+      const flags = entity.base.flags,
+        renderFlags = entity.visual?.render?.flags
+      this.wallPlan = nativeWallOcclusionGeometry({
+        sideFlags: this.wallSideFlags,
+        blendMode,
+        alpha: this.iso.alpha,
+        axisAligned,
+        specialColor:
+          ['Frozen', 'AnimatedDead', 'Stoned', 'Invisible', 'Translucent'].some(flag => flags?.has(flag)) ||
+          [
+            'BlendAlphaAverage',
+            'BlendAlphaConstant',
+            'BlendAlphaSource',
+            'BlendAlphaLerpX',
+            'BlendAlphaLerpY',
+            'BlendAlphaLerpBoth',
+            'BlendAlphaStippleS',
+            'BlendAlphaStippleD',
+          ].some(flag => renderFlags?.has(flag)),
+      })
     }
     if (this.wallPlan?.supported && this.wallSideFlags) {
       this.wallFilter ??= new NativeWallOcclusionFilter(this.iso)
@@ -253,23 +343,47 @@ export default class Sprite {
   static bumpGroundCullingEpoch(): void {
     IsoSprite._bumpGroundCullingEpoch()
   }
-  static isOriginalGroundCullingSprite(iso:IsoSprite):boolean {
-    const owner=IsoSprite._getGroundCullingOwner(iso) as Sprite|null
-    if(!owner||owner.placement!=='original-ground'||iso.destroyed||owner[kSpriteIso]!==iso||
-      (iso as unknown as {_onRender:unknown})._onRender!==null||!IsoSprite._isZeroPresentationOffset(iso)||
-      iso.setPresentationOffsetY!==groundCullingSetOffset||owner.refreshTerrainPresentation!==groundCullingTerrain||
-      owner.refreshWallOcclusionPresentation!==groundCullingWall||owner.refreshRoofOcclusionPresentation!==groundCullingRoof||
-      owner.wallSideFlags!==null||owner.roofInput!==null||owner.wadingFilter!==null||owner.wallFilter!==null||owner.roofFilter!==null)return false
-    const metadata=owner[kSpriteMeta],data=owner[kSpriteData]
-    if(!metadata||owner[kCullMetaRef]!==metadata||(metadata.type!=='Tile'&&metadata.type!=='Facade')||
-      !data||typeof data!=='object'||owner[kCullDataRef]!==data)return false
-    const dataType=(data as {type?:unknown}).type
-    if((dataType!=='Tile'&&dataType!=='Facade')||'base' in data||'visual' in data)return false
+  static isOriginalGroundCullingSprite(iso: IsoSprite): boolean {
+    const owner = IsoSprite._getGroundCullingOwner(iso) as Sprite | null
+    if (
+      !owner ||
+      owner.placement !== 'original-ground' ||
+      iso.destroyed ||
+      owner[kSpriteIso] !== iso ||
+      (iso as unknown as { _onRender: unknown })._onRender !== null ||
+      !IsoSprite._isZeroPresentationOffset(iso) ||
+      iso.setPresentationOffsetY !== groundCullingSetOffset ||
+      owner.refreshTerrainPresentation !== groundCullingTerrain ||
+      owner.refreshWallOcclusionPresentation !== groundCullingWall ||
+      owner.refreshRoofOcclusionPresentation !== groundCullingRoof ||
+      owner.wallSideFlags !== null ||
+      owner.roofInput !== null ||
+      owner.wadingFilter !== null ||
+      owner.wallFilter !== null ||
+      owner.roofFilter !== null
+    )
+      return false
+    const metadata = owner[kSpriteMeta],
+      data = owner[kSpriteData]
+    if (
+      !metadata ||
+      owner[kCullMetaRef] !== metadata ||
+      (metadata.type !== 'Tile' && metadata.type !== 'Facade') ||
+      !data ||
+      typeof data !== 'object' ||
+      owner[kCullDataRef] !== data
+    )
+      return false
+    const dataType = (data as { type?: unknown }).type
+    if ((dataType !== 'Tile' && dataType !== 'Facade') || 'base' in data || 'visual' in data) return false
     return true
   }
   refreshTerrainPresentation(): void {
     if (this.iso.destroyed) return
-    const entity = this.data as { terrainWading?: boolean; base?: { type?: string; flags?: {has(flag: string): boolean} } } | null
+    const entity = this.data as {
+      terrainWading?: boolean
+      base?: { type?: string; flags?: { has(flag: string): boolean } }
+    } | null
     const base = entity?.base
     const critter = base?.type === 'Pc' || base?.type === 'Npc'
     let geometry: NativeWadingGeometry | null = null
@@ -278,11 +392,20 @@ export default class Sprite {
       // when wading geometry is needed, including while authority is paused.
       let blendMode = 'normal'
       for (let target: Container | null = this.iso; target; target = target.parent) {
-        if (target.blendMode !== 'inherit') { blendMode = target.blendMode; break }
+        if (target.blendMode !== 'inherit') {
+          blendMode = target.blendMode
+          break
+        }
       }
-      geometry = nativeWadingGeometry({ height: this.iso.texture.orig.height, artScaleY: this.iso.scale.y,
-        wading: effectiveWading({ terrainWading: entity!.terrainWading, base: {flags: base.flags} }), waterWalking: base.flags.has('WaterWalking'),
-        flat: base.flags.has('Flat'), blendMode, alpha: this.iso.alpha })
+      geometry = nativeWadingGeometry({
+        height: this.iso.texture.orig.height,
+        artScaleY: this.iso.scale.y,
+        wading: effectiveWading({ terrainWading: entity!.terrainWading, base: { flags: base.flags } }),
+        waterWalking: base.flags.has('WaterWalking'),
+        flat: base.flags.has('Flat'),
+        blendMode,
+        alpha: this.iso.alpha,
+      })
     }
     this.terrainPlan = geometry
     this.iso.setPresentationOffsetY(geometry?.offsetY ?? 0)
@@ -290,21 +413,29 @@ export default class Sprite {
       this.wadingFilter ??= new NativeWadingFilter(this.iso)
       this.wadingFilter.setGeometry(geometry)
       const filters = this.iso.filters || []
-      if (filters[0] !== this.wadingFilter) this.iso.filters = [this.wadingFilter, ...filters.filter(filter => filter !== this.wadingFilter)]
+      if (filters[0] !== this.wadingFilter)
+        this.iso.filters = [this.wadingFilter, ...filters.filter(filter => filter !== this.wadingFilter)]
     } else if (this.wadingFilter && this.iso.filters?.includes(this.wadingFilter)) {
       this.iso.filters = this.iso.filters.filter(filter => filter !== this.wadingFilter)
     }
   }
 
-  private get originalResource(): boolean { return this.meta?.artIdentityVersion === 1 && this.meta.resourcePath !== undefined }
+  private get originalResource(): boolean {
+    return this.meta?.artIdentityVersion === 1 && this.meta.resourcePath !== undefined
+  }
   private get originalGround(): boolean {
-    return this.placement === 'original-ground' && this.originalResource && (this.type === Gfx.Types.Tile || this.type === Gfx.Types.Facade)
+    return (
+      this.placement === 'original-ground' &&
+      this.originalResource &&
+      (this.type === Gfx.Types.Tile || this.type === Gfx.Types.Facade)
+    )
   }
   private setTexture(texture: Texture | string): void {
     if (
-      this.originalGround
-      && typeof texture !== 'string'
-      && (texture.orig.width !== 78 || (texture.orig.height !== 40 && !(this.type === Gfx.Types.Facade && texture.orig.height === 39)))
+      this.originalGround &&
+      typeof texture !== 'string' &&
+      (texture.orig.width !== 78 ||
+        (texture.orig.height !== 40 && !(this.type === Gfx.Types.Facade && texture.orig.height === 39)))
     ) {
       throw new Error('Original ground placement requires the source78x40 frame rectangle')
     }
@@ -323,11 +454,12 @@ export default class Sprite {
   private get atlasStage(): string {
     if (this.singleSourceRotation) return 'North'
     if (this.originalResource) return String(this.stage)
-    return this.type === Gfx.Types.Tile || this.type === Gfx.Types.Wall || this.type === Gfx.Types.Portal ? 'North' : String(this.stage)
+    return this.type === Gfx.Types.Tile || this.type === Gfx.Types.Wall || this.type === Gfx.Types.Portal
+      ? 'North'
+      : String(this.stage)
   }
 
-
-                   // stage key
+  // stage key
 
   //meta: Meta
 
@@ -357,11 +489,15 @@ export default class Sprite {
       this.ensureRenderHook()
     }
     sprite.on('destroyed', () => {
-      this.#loadedClip = null; this.#preparedClips.clear()
+      this.#loadedClip = null
+      this.#preparedClips.clear()
       IsoSprite._bindGroundCullingOwner(sprite, null)
-      this.wadingFilter?.destroy(); this.wadingFilter = null
-      this.wallFilter?.destroy(); this.wallFilter = null
-      this.roofFilter?.destroy(); this.roofFilter = null
+      this.wadingFilter?.destroy()
+      this.wadingFilter = null
+      this.wallFilter?.destroy()
+      this.wallFilter = null
+      this.roofFilter?.destroy()
+      this.roofFilter = null
     })
 
     this.variants = []
@@ -435,10 +571,10 @@ export default class Sprite {
       return spritesheet
     }
 
-    let descriptor = await this.scene.loadAsset(key, `atlas`, options) as AtlasDescriptor | null | undefined
+    let descriptor = (await this.scene.loadAsset(key, `atlas`, options)) as AtlasDescriptor | null | undefined
     // Parallel sprite instances must share the canonical descriptor, including
     // the spritesheet assigned after the image promise resolves.
-    descriptor = this.assetLoader.getCachedAsset(key) as AtlasDescriptor | undefined || descriptor
+    descriptor = (this.assetLoader.getCachedAsset(key) as AtlasDescriptor | undefined) || descriptor
 
     if (!descriptor) throw new Error(`Missing atlas: ${key}`)
     if (descriptor.spritesheet) {
@@ -458,7 +594,7 @@ export default class Sprite {
     let spritesheet = Spritesheet.newSpritesheet(
       descriptor.key,
       descriptor.image as HTMLImageElement | ImageBitmap,
-      descriptor.meta as SpritesheetData
+      descriptor.meta as SpritesheetData,
     )
 
     descriptor.spritesheet = spritesheet
@@ -516,16 +652,29 @@ export default class Sprite {
     // Publish the current task BEFORE invoking a provider. loadFrames still
     // captures its source and starts acquisition synchronously, as before.
     let resolve!: () => void, reject!: (error: unknown) => void
-    const task = new Promise<void>((yes, no) => {resolve = yes; reject = no})
+    const task = new Promise<void>((yes, no) => {
+      resolve = yes
+      reject = no
+    })
     this.loadTask = task
     this.loadVersion(source, revision, initialFrame, acquisitionCurrent).then(resolve, reject)
     return task
   }
 
-  private async loadVersion(source: Record<string, unknown>, revision: number, initialFrame?: number, acquisitionCurrent?: () => boolean): Promise<void> {
+  private async loadVersion(
+    source: Record<string, unknown>,
+    revision: number,
+    initialFrame?: number,
+    acquisitionCurrent?: () => boolean,
+  ): Promise<void> {
     try {
       await this.loadFrames(source, revision, initialFrame, acquisitionCurrent)
-      if (revision === this.loadRevision && !this.iso.destroyed && (acquisitionCurrent === undefined || acquisitionCurrent() === true)) this.loadedRevision = revision
+      if (
+        revision === this.loadRevision &&
+        !this.iso.destroyed &&
+        (acquisitionCurrent === undefined || acquisitionCurrent() === true)
+      )
+        this.loadedRevision = revision
     } catch (error) {
       if (revision === this.loadRevision) {
         // A replacement observer belongs to that attempted playback, never to
@@ -542,16 +691,23 @@ export default class Sprite {
    * A previously completed texture may remain visible during change(), but it
    * cannot authorize a new Scene attachment until the current load completes. */
   get artworkReady(): boolean {
-    return !this.iso.destroyed && !this.loading && this.meta !== undefined &&
+    return (
+      !this.iso.destroyed &&
+      !this.loading &&
+      this.meta !== undefined &&
       (this.loadTask === null || this.loadedRevision === this.loadRevision)
+    )
   }
 
   async whenReady(): Promise<boolean> {
     for (;;) {
       if (this.iso.destroyed) return false
-      const task = this.loadTask, revision = this.loadRevision
+      const task = this.loadTask,
+        revision = this.loadRevision
       if (!task) return this.artworkReady
-      try {await task} catch (error) {
+      try {
+        await task
+      } catch (error) {
         if (this.iso.destroyed) return false
         if (task === this.loadTask && revision === this.loadRevision) throw error
       }
@@ -564,8 +720,13 @@ export default class Sprite {
     if (this.scene !== clip.scene || this.assetLoader !== clip.loader) return false
     for (const [name, stage] of Object.entries(clip.stages)) {
       const sheet = stage.spritesheet
-      if (!sheet || this.getSpritesheetByKey(`${clip.path}/${clip.variant}/${name}`) !== sheet || sheet.baseTexture.destroyed ||
-          Object.values(sheet.textures).some(texture => texture.destroyed)) return false
+      if (
+        !sheet ||
+        this.getSpritesheetByKey(`${clip.path}/${clip.variant}/${name}`) !== sheet ||
+        sheet.baseTexture.destroyed ||
+        Object.values(sheet.textures).some(texture => texture.destroyed)
+      )
+        return false
     }
     return true
   }
@@ -580,30 +741,48 @@ export default class Sprite {
   }
 
   hasPreparedClip(source: Record<string, unknown>, contentIdentity: string): boolean {
-    const visual = snapshotVisual(source), key = `${contentIdentity}|${GfxPathBuilder.build(visual)}`, clip = this.#preparedClips.get(key)
+    const visual = snapshotVisual(source),
+      key = `${contentIdentity}|${GfxPathBuilder.build(visual)}`,
+      clip = this.#preparedClips.get(key)
     if (!clip) return false
     if (!this.preparedClipCurrent(clip) || selectPalette(visual, clip.metadata) !== clip.variant) {
-      this.#preparedClips.delete(key); return false
+      this.#preparedClips.delete(key)
+      return false
     }
     return true
   }
 
-  async loadFrames(source: Record<string, unknown>, revision = this.loadRevision, initialFrame?: number, acquisitionCurrent?: () => boolean): Promise<void> {
+  async loadFrames(
+    source: Record<string, unknown>,
+    revision = this.loadRevision,
+    initialFrame?: number,
+    acquisitionCurrent?: () => boolean,
+  ): Promise<void> {
     if (!Utils.isObject(source) || source.type === undefined) throw new Error('Sprite descriptor requires a type')
     // Preserve the caller's live direction field through stage's setter while
     // keeping the loaded asset's identity independent of later source changes.
-    const visual = snapshotVisual(source), type = Gfx.Types.get(visual.type as string)
+    const visual = snapshotVisual(source),
+      type = Gfx.Types.get(visual.type as string)
     if (!type) throw new Error(`Unsupported sprite type: ${String(visual.type)}`)
     const path = GfxPathBuilder.build(visual)
     const originalResource = visual.artIdentityVersion === 1 && visual.resourcePath !== undefined
     if (originalResource && (type === Gfx.Types.Wall || type === Gfx.Types.Portal)) {
       const rawId = visual.rawId
-      if (typeof rawId !== 'number' || !Number.isSafeInteger(rawId) || rawId < 0 || rawId > 0xffffffff ||
-          rawId >>> 28 !== (type === Gfx.Types.Wall ? 1 : 3)) throw new Error('Resolved original Wall/Portal requires its matching rawId')
+      if (
+        typeof rawId !== 'number' ||
+        !Number.isSafeInteger(rawId) ||
+        rawId < 0 ||
+        rawId > 0xffffffff ||
+        rawId >>> 28 !== (type === Gfx.Types.Wall ? 1 : 3)
+      )
+        throw new Error('Resolved original Wall/Portal requires its matching rawId')
     }
     let singleSourceRotation = false
     let variant = 0
-    const current = () => revision === this.loadRevision && !this.iso.destroyed && (acquisitionCurrent === undefined || acquisitionCurrent() === true)
+    const current = () =>
+      revision === this.loadRevision &&
+      !this.iso.destroyed &&
+      (acquisitionCurrent === undefined || acquisitionCurrent() === true)
     let selectedFrame = initialFrame ?? visual.frame ?? 0
     if (type === Gfx.Types.Portal && this.portalStateFrame !== undefined) selectedFrame = this.portalStateFrame
     const stages: Record<string, Stage> = {}
@@ -617,80 +796,136 @@ export default class Sprite {
       if (!texture) throw new Error(`Missing tile atlas frame: ${frameKey}`)
     } else {
       const spritePath = `${AGate.getDataPath('Gfx/2D')}/${path}`
-      const preparedKey = typeof visual.authoritativeBodyContentIdentity === 'string' ? `${visual.authoritativeBodyContentIdentity}|${path}` : null,
+      const preparedKey =
+          typeof visual.authoritativeBodyContentIdentity === 'string'
+            ? `${visual.authoritativeBodyContentIdentity}|${path}`
+            : null,
         prepared = preparedKey === null ? undefined : this.#preparedClips.get(preparedKey)
       if (prepared && !this.preparedClipCurrent(prepared)) {
-        this.#preparedClips.delete(preparedKey!); throw new Error('Prepared Sprite clip was invalidated before binding')
+        this.#preparedClips.delete(preparedKey!)
+        throw new Error('Prepared Sprite clip was invalidated before binding')
       }
-      const raw = prepared ? prepared.metadata : await this.assetLoader.loadJsonFile(`${spritePath}/Meta.json`) as SpriteMeta | null
+      const raw = prepared
+        ? prepared.metadata
+        : ((await this.assetLoader.loadJsonFile(`${spritePath}/Meta.json`)) as SpriteMeta | null)
       if (!current()) return
       if (!raw) throw new Error(`Missing converted sprite: ${spritePath}/Meta.json`)
-      if (raw.stageCount !== undefined && raw.stageCount !== 1 && raw.stageCount !== 8) throw new Error('Invalid sprite stageCount declaration')
-      if (raw.sourceFlags !== undefined && (!Number.isInteger(raw.sourceFlags) || raw.sourceFlags < 0 || raw.sourceFlags > 0x3f)) throw new Error('Invalid sprite sourceFlags declaration')
-      if (raw.stageCount !== undefined && raw.sourceFlags !== undefined && raw.stageCount !== ((raw.sourceFlags & 1) ? 1 : 8)) throw new Error('Sprite stageCount disagrees with sourceFlags')
+      if (raw.stageCount !== undefined && raw.stageCount !== 1 && raw.stageCount !== 8)
+        throw new Error('Invalid sprite stageCount declaration')
+      if (
+        raw.sourceFlags !== undefined &&
+        (!Number.isInteger(raw.sourceFlags) || raw.sourceFlags < 0 || raw.sourceFlags > 0x3f)
+      )
+        throw new Error('Invalid sprite sourceFlags declaration')
+      if (
+        raw.stageCount !== undefined &&
+        raw.sourceFlags !== undefined &&
+        raw.stageCount !== (raw.sourceFlags & 1 ? 1 : 8)
+      )
+        throw new Error('Sprite stageCount disagrees with sourceFlags')
       if (originalResource) {
         if (raw.sourceFlags === undefined) throw new Error('Resolved original artwork requires valid sourceFlags')
         if (raw.paletteSlots === undefined) throw new Error('Resolved original artwork requires declared paletteSlots')
       }
       // The original loader aliases absent directions to rotation0. Preserve
       // requested actor direction so a later eight-direction animation uses it.
-      singleSourceRotation = raw.stageCount === 1 || (raw.stageCount === undefined && raw.sourceFlags !== undefined && (raw.sourceFlags & 1) !== 0)
+      singleSourceRotation =
+        raw.stageCount === 1 ||
+        (raw.stageCount === undefined && raw.sourceFlags !== undefined && (raw.sourceFlags & 1) !== 0)
       // Validate extension before any image load, including malformed metadata.
-      const imageExtension = raw.imageExtension ?? (AGate.Const as { Sprite?: { DefaultExt?: string } })?.Sprite?.DefaultExt ?? 'gif'
-      if (!['gif', 'png'].includes(imageExtension)) throw new Error(`Unsupported sprite image extension: ${imageExtension}`)
+      const imageExtension =
+        raw.imageExtension ?? (AGate.Const as { Sprite?: { DefaultExt?: string } })?.Sprite?.DefaultExt ?? 'gif'
+      if (!['gif', 'png'].includes(imageExtension))
+        throw new Error(`Unsupported sprite image extension: ${imageExtension}`)
       // Original source resolvers record a proved palette alias in the final
       // descriptor. Do not invent another alias while loading the atlas.
       variant = selectPalette(visual, raw, type === Gfx.Types.Roof && !originalResource, !originalResource)
-      const variantPath = `${spritePath}/${variant}`, keyPrefix = `${path}/${variant}`
+      const variantPath = `${spritePath}/${variant}`,
+        keyPrefix = `${path}/${variant}`
       if (prepared && variant !== prepared.variant) {
-        this.#preparedClips.delete(preparedKey!); throw new Error('Prepared Sprite palette changed before binding')
+        this.#preparedClips.delete(preparedKey!)
+        throw new Error('Prepared Sprite palette changed before binding')
       }
-      const stageDirs = prepared ? Object.keys(prepared.stages).map(name => `${variantPath}/${name}`) : await this.assetLoader.findDirs(variantPath)
+      const stageDirs = prepared
+        ? Object.keys(prepared.stages).map(name => `${variantPath}/${name}`)
+        : await this.assetLoader.findDirs(variantPath)
       if (!current()) return
       // ZIP listings are maps; loose exported atlases return directory paths.
       const stageNames = Array.isArray(stageDirs)
         ? stageDirs.map(directory => directory.replace(/\\/g, '/').replace(/\/+$/, '').split('/').at(-1)!)
         : [...stageDirs.keys()]
       for (const stageName of stageNames) {
-        const name = String(stageName), assetKey = `${keyPrefix}/${name}`
-        const spritesheet = prepared?.stages[name]?.spritesheet ?? this.getSpritesheetByKey(assetKey) ?? await this.loadSpritesheet(assetKey, {
-          texture: `${variantPath}/${name}/Sprite.${imageExtension}`, data: `${variantPath}/${name}/Stage.json`, stageName: name,
-        })
+        const name = String(stageName),
+          assetKey = `${keyPrefix}/${name}`
+        const spritesheet =
+          prepared?.stages[name]?.spritesheet ??
+          this.getSpritesheetByKey(assetKey) ??
+          (await this.loadSpritesheet(assetKey, {
+            texture: `${variantPath}/${name}/Sprite.${imageExtension}`,
+            data: `${variantPath}/${name}/Stage.json`,
+            stageName: name,
+          }))
         if (!current()) return
         stages[name] = { name, spritesheet }
       }
       // A live direction change during this same object's load remains visible;
       // identity/animation still use the captured descriptor and loaded path.
       if (this.pendingDirection !== null) visual.stage = this.pendingDirection
-      else if (source === this.visualSource && source.stage !== undefined) visual.stage = source.stage as string | number
-      const direction = singleSourceRotation ? 'North' : originalResource ? String(visual.stage) :
-        type === Gfx.Types.Portal || type === Gfx.Types.Wall ? 'North' : String(visual.stage)
+      else if (source === this.visualSource && source.stage !== undefined)
+        visual.stage = source.stage as string | number
+      const direction = singleSourceRotation
+        ? 'North'
+        : originalResource
+          ? String(visual.stage)
+          : type === Gfx.Types.Portal || type === Gfx.Types.Wall
+            ? 'North'
+            : String(visual.stage)
       const sheet = stages[direction]?.spritesheet
       if (!sheet) throw new Error(`Missing sprite direction: ${path}/${direction}`)
       timing = spriteAnimationMetadata(raw, sheet.totalFrames)
       // Door state may advance while metadata or atlases are pending. Commit
       // the latest authoritative pose rather than the load's earlier capture.
       if (type === Gfx.Types.Portal && this.portalStateFrame !== undefined) selectedFrame = this.portalStateFrame
-      if (!Number.isInteger(selectedFrame) || selectedFrame < 0 || selectedFrame >= sheet.totalFrames) throw new Error(`Invalid sprite frame: ${selectedFrame}`)
+      if (!Number.isInteger(selectedFrame) || selectedFrame < 0 || selectedFrame >= sheet.totalFrames)
+        throw new Error(`Invalid sprite frame: ${selectedFrame}`)
       // Every direction may be selected later without another metadata load.
       for (const stage of Object.values(stages)) spriteAnimationMetadata(raw, stage.spritesheet!.totalFrames)
       texture = sheet.getTextureByIndex(selectedFrame)
       if (!texture) throw new Error(`Missing sprite atlas frame: ${path}/${direction}/${selectedFrame}`)
-      const metadata = Object.freeze({...raw, ...(raw.paletteSlots ? {paletteSlots: Object.freeze([...raw.paletteSlots])} : {})}),
-        capturedStages = Object.freeze(Object.fromEntries(Object.entries(stages).map(([name, stage]) => [name, Object.freeze({...stage})])))
-      materialized = prepared ?? Object.freeze({scene: this.scene, loader: this.assetLoader, path, variant, metadata, stages: capturedStages})
+      const metadata = Object.freeze({
+          ...raw,
+          ...(raw.paletteSlots ? { paletteSlots: Object.freeze([...raw.paletteSlots]) } : {}),
+        }),
+        capturedStages = Object.freeze(
+          Object.fromEntries(Object.entries(stages).map(([name, stage]) => [name, Object.freeze({ ...stage })])),
+        )
+      materialized =
+        prepared ??
+        Object.freeze({ scene: this.scene, loader: this.assetLoader, path, variant, metadata, stages: capturedStages })
     }
     if (!current()) return
     this.#loadedClip = materialized
-    this.meta = visual; this.visualSource = source
+    this.meta = visual
+    this.visualSource = source
     this.singleSourceRotation = singleSourceRotation
     if (this.pendingDirection !== null) this.visualSource.stage = this.pendingDirection
-    this.path = path; this.variant = variant; this.stages = stages; this.variants = []; this.variants[variant] = stages
-    this.frameRate = timing.frameRate; this.triggerFrame = timing.triggerFrame; this.animated = timing.animated
+    this.path = path
+    this.variant = variant
+    this.stages = stages
+    this.variants = []
+    this.variants[variant] = stages
+    this.frameRate = timing.frameRate
+    this.triggerFrame = timing.triggerFrame
+    this.animated = timing.animated
     if (type !== Gfx.Types.Portal) this.portalStateFrame = undefined
-    this.frame = selectedFrame; this.animationPosition = selectedFrame; this.totalElapsed = 0; this.firstAnimationAdvance = true
+    this.frame = selectedFrame
+    this.animationPosition = selectedFrame
+    this.totalElapsed = 0
+    this.firstAnimationAdvance = true
     this.setTexture(texture!)
-    const keys = this.generateKeys(); this.stageKey = keys.stageKey; this.frameKey = keys.frameKey
+    const keys = this.generateKeys()
+    this.stageKey = keys.stageKey
+    this.frameKey = keys.frameKey
   }
 
   /**
@@ -746,15 +981,22 @@ export default class Sprite {
   setFrame(index: number) {
     const spritesheet = this.spritesheet
     if (!spritesheet) return
-    if (!Number.isInteger(index) || index < 0 || index >= spritesheet.totalFrames) throw new Error(`Invalid sprite frame: ${index}`)
+    if (!Number.isInteger(index) || index < 0 || index >= spritesheet.totalFrames)
+      throw new Error(`Invalid sprite frame: ${index}`)
     const texture = spritesheet.getTextureByIndex(index)
     if (!texture) throw new Error(`Missing sprite frame texture: ${index}`)
     // Authority presentation refreshes the same frame when direction changes.
     // Repainting it must not repeatedly reset the animation's fractional clock.
-    if (index !== this.frame) { this.animationPosition = index; this.totalElapsed = 0; this.firstAnimationAdvance = false }
+    if (index !== this.frame) {
+      this.animationPosition = index
+      this.totalElapsed = 0
+      this.firstAnimationAdvance = false
+    }
     this.frame = index
     if (this.iso.texture !== texture) this.setTexture(texture)
-    const keys = this.generateKeys(); this.stageKey = keys.stageKey; this.frameKey = keys.frameKey
+    const keys = this.generateKeys()
+    this.stageKey = keys.stageKey
+    this.frameKey = keys.frameKey
   }
 
   // Door poses are committed server state, not a looping decoration animation.
@@ -841,17 +1083,25 @@ export default class Sprite {
     const spritesheet = this.spritesheet
     if (!spritesheet) return
     const animated = loopOverride ?? this.animated
-    const next = advanceSpriteAnimation({ position: this.animationPosition, firstAdvance: this.firstAnimationAdvance },
-      { frameRate: this.frameRate, animated, triggerFrame: this.triggerFrame }, spritesheet.totalFrames, elapsed, speed)
+    const next = advanceSpriteAnimation(
+      { position: this.animationPosition, firstAdvance: this.firstAnimationAdvance },
+      { frameRate: this.frameRate, animated, triggerFrame: this.triggerFrame },
+      spritesheet.totalFrames,
+      elapsed,
+      speed,
+    )
     const texture = spritesheet.getTextureByIndex(next.frame)
     if (!texture) throw new Error(`Missing sprite frame texture: ${next.frame}`)
-    this.animationPosition = next.position; this.firstAnimationAdvance = next.firstAdvance
+    this.animationPosition = next.position
+    this.firstAnimationAdvance = next.firstAdvance
     this.totalElapsed = Math.min(Number.MAX_SAFE_INTEGER, this.totalElapsed + elapsed * speed)
     const frameChanged = next.frame !== this.frame
     this.frame = next.frame
     if (this.iso.texture !== texture) this.setTexture(texture)
     if (frameChanged || !this.stageKey) {
-      const keys = this.generateKeys(); this.stageKey = keys.stageKey; this.frameKey = keys.frameKey
+      const keys = this.generateKeys()
+      this.stageKey = keys.stageKey
+      this.frameKey = keys.frameKey
     }
     // Commit presentation before invoking a callback that may seek/change/load.
     if (next.triggered) this.onTriggerFrame?.()
@@ -927,11 +1177,16 @@ export default class Sprite {
    * @param spritesheet
    */
   setFilter(...args: PixiFilter[]) {
-    this.iso.filters = [...new Set([
-      ...(this.wadingFilter && this.iso.presentationOffsetY ? [this.wadingFilter] : []),
-      ...(this.wallFilter && this.wallPlan?.supported && this.wallSideFlags ? [this.wallFilter] : []),
-      ...(this.roofFilter && this.roofPlan?.supported && this.roofPlan.fade && !this.roofPlan.fill ? [this.roofFilter] : []), ...args
-    ])]
+    this.iso.filters = [
+      ...new Set([
+        ...(this.wadingFilter && this.iso.presentationOffsetY ? [this.wadingFilter] : []),
+        ...(this.wallFilter && this.wallPlan?.supported && this.wallSideFlags ? [this.wallFilter] : []),
+        ...(this.roofFilter && this.roofPlan?.supported && this.roofPlan.fade && !this.roofPlan.fill
+          ? [this.roofFilter]
+          : []),
+        ...args,
+      ]),
+    ]
   }
 
   /**
@@ -942,27 +1197,32 @@ export default class Sprite {
    * @param z
    * @param offset
    */
-  addToScene(
-    target: Container,
-    x: number,
-    y: number,
-    z: number = 0,
-    offset: Point2Like | null = null
-  ) {
-    let hotspotShiftX = 0, hotspotShiftY = 0
+  addToScene(target: Container, x: number, y: number, z: number = 0, offset: Point2Like | null = null) {
+    let hotspotShiftX = 0,
+      hotspotShiftY = 0
     if (this.originalResource && (this.type === Gfx.Types.Wall || this.type === Gfx.Types.Portal)) {
       // Frame_data0x5032B8..0x5032D1 adjusts the requested Wall/Portal
       // rotation's hotspot before mirroring, even when its ART stores North only.
-      const requestedRotation = (this.meta.rawId as number) >>> 11 & 7
-      if (requestedRotation < 2 || requestedRotation > 5) { hotspotShiftX = -40; hotspotShiftY = 20 }
+      const requestedRotation = ((this.meta.rawId as number) >>> 11) & 7
+      if (requestedRotation < 2 || requestedRotation > 5) {
+        hotspotShiftX = -40
+        hotspotShiftY = 20
+      }
     }
-    const sourceMirror = this.originalResource && this.meta.flipped && this.type !== Gfx.Types.Tile && this.type !== Gfx.Types.Roof && this.type !== Gfx.Types.Facade
+    const sourceMirror =
+      this.originalResource &&
+      this.meta.flipped &&
+      this.type !== Gfx.Types.Tile &&
+      this.type !== Gfx.Types.Roof &&
+      this.type !== Gfx.Types.Facade
     // Rendered objects use frame_data's width-hotX-2 flag mirror. Tile_draw
     // instead blits a fixed78x40 rectangle at location_xy+(1,0), independently
     // of frame_data hotspots; its symmetric source anchor needs no flip offset.
     // Shifted Wall/Portal use +40/-38 X and -20 Y. Roof has its own anchor rule.
-    this.offset = new Vec2((offset ? offset.x : 0) + (sourceMirror ? hotspotShiftX + 2 : -hotspotShiftX),
-      (offset ? offset.y : 0) - hotspotShiftY)
+    this.offset = new Vec2(
+      (offset ? offset.x : 0) + (sourceMirror ? hotspotShiftX + 2 : -hotspotShiftX),
+      (offset ? offset.y : 0) - hotspotShiftY,
+    )
 
     //if (this.type === Gfx.Types.Tile)
     //  console.log(x, y, z, offset)
@@ -1020,8 +1280,12 @@ export default class Sprite {
   }
 }
 
-const groundCullingTerrain=Sprite.prototype.refreshTerrainPresentation,groundCullingWall=Sprite.prototype.refreshWallOcclusionPresentation,
-  groundCullingRoof=Sprite.prototype.refreshRoofOcclusionPresentation,groundCullingSetOffset=IsoSprite.prototype.setPresentationOffsetY,
-  groundCullingRead=Sprite.isOriginalGroundCullingSprite
+const groundCullingTerrain = Sprite.prototype.refreshTerrainPresentation,
+  groundCullingWall = Sprite.prototype.refreshWallOcclusionPresentation,
+  groundCullingRoof = Sprite.prototype.refreshRoofOcclusionPresentation,
+  groundCullingSetOffset = IsoSprite.prototype.setPresentationOffsetY,
+  groundCullingRead = Sprite.isOriginalGroundCullingSprite
 /** Exact known floor callback only. Unknown hooks/data remain uncullable. */
-export function canCullOriginalGroundSprite(iso:IsoSprite):boolean {return groundCullingRead(iso)}
+export function canCullOriginalGroundSprite(iso: IsoSprite): boolean {
+  return groundCullingRead(iso)
+}

@@ -1,6 +1,14 @@
 import type { BendingOptions, BendingOverrides, BendingStep } from '../serialize/types'
 import type GameObject from '../serialize/GameObject'
-interface PhysicalProps { playerId?: number; position?: TwoVector; velocity?: TwoVector; width?: number; height?: number; isStatic?: number; angle?: number }
+interface PhysicalProps {
+  playerId?: number
+  position?: TwoVector
+  velocity?: TwoVector
+  width?: number
+  height?: number
+  isStatic?: number
+  angle?: number
+}
 import BaseTypes from '../serialize/BaseTypes'
 import TwoVector from '../serialize/TwoVector'
 import MathUtils from '../misc/MathUtils'
@@ -46,7 +54,11 @@ export default class DynamicEntity extends Entity {
    * @param {Number} props.height - object height
    * @param {Number} props.width - object width
    */
-  constructor(gameEngine: ConstructorParameters<typeof GameObject>[0], options: ConstructorParameters<typeof GameObject>[1], props: PhysicalProps) {
+  constructor(
+    gameEngine: ConstructorParameters<typeof GameObject>[0],
+    options: ConstructorParameters<typeof GameObject>[1],
+    props: PhysicalProps,
+  ) {
     super(gameEngine, options || {})
 
     /**
@@ -150,13 +162,13 @@ export default class DynamicEntity extends Entity {
    *
    * @param gameEngine
    */
-  onAddToWorld(gameEngine: import("../GameWorld").default) {}
+  onAddToWorld(gameEngine: import('../GameWorld').default) {}
 
   /**
    *
    * @param gameEngine
    */
-  onRemoveFromWorld(gameEngine: import("../GameWorld").default) {}
+  onRemoveFromWorld(gameEngine: import('../GameWorld').default) {}
 
   /**
    *
@@ -199,9 +211,9 @@ export default class DynamicEntity extends Entity {
         height: { type: `int16` },
         isStatic: { type: `uint8` },
         velocity: { type: `class` },
-        angle: { type: `float` }
+        angle: { type: `float` },
       },
-      super.netScheme
+      super.netScheme,
     )
   }
 
@@ -321,7 +333,13 @@ export default class DynamicEntity extends Entity {
     this.deceleration = other.deceleration
   }
 
-  bendToCurrent(original: DynamicEntity, percent: number, worldSettings: unknown, isLocal: boolean, increments: number) {
+  bendToCurrent(
+    original: DynamicEntity,
+    percent: number,
+    worldSettings: unknown,
+    isLocal: boolean,
+    increments: number,
+  ) {
     let bending = { increments, percent }
     // if the object has defined a bending multiples for this object, use them
     let positionBending = Object.assign({}, bending, this.bending.position)
@@ -336,22 +354,10 @@ export default class DynamicEntity extends Entity {
 
     // get the incremental delta position & velocity
     this.incrementScale = percent / increments
-    this.bendingPositionDelta = original.position.getBendingDelta(
-      this.position,
-      positionBending
-    )
-    this.bendingVelocityDelta = original.velocity.getBendingDelta(
-      this.velocity,
-      velocityBending
-    )
+    this.bendingPositionDelta = original.position.getBendingDelta(this.position, positionBending)
+    this.bendingVelocityDelta = original.velocity.getBendingDelta(this.velocity, velocityBending)
     this.bendingAngleDelta =
-      MathUtils.interpolateDeltaWithWrapping(
-        original.angle,
-        this.angle,
-        angleBending.percent,
-        0,
-        360
-      ) / increments
+      MathUtils.interpolateDeltaWithWrapping(original.angle, this.angle, angleBending.percent, 0, 360) / increments
 
     this.bendingTarget = Reflect.construct(this.constructor, []) as DynamicEntity
     this.bendingTarget.syncTo(this)
@@ -372,12 +378,8 @@ export default class DynamicEntity extends Entity {
     let timeFactor = 1
     if (stepDesc && stepDesc.dt) timeFactor = stepDesc.dt / (1000 / 60)
 
-    const posDelta = this.bendingPositionDelta
-      .clone()
-      .multiplyScalar(timeFactor)
-    const velDelta = this.bendingVelocityDelta
-      .clone()
-      .multiplyScalar(timeFactor)
+    const posDelta = this.bendingPositionDelta.clone().multiplyScalar(timeFactor)
+    const velDelta = this.bendingVelocityDelta.clone().multiplyScalar(timeFactor)
     this.position.add(posDelta)
     this.velocity.add(velDelta)
     this.angle += this.bendingAngleDelta * timeFactor

@@ -3,7 +3,6 @@ import Component from './Component'
 export default class Trap extends Component {
   declare difficulty: number
 
-
   /**
    *
    */
@@ -11,7 +10,7 @@ export default class Trap extends Component {
     super()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
   }
 }

@@ -247,10 +247,10 @@ metadata. The town supplies a development preset from original PC prototype
 Stand, Walk and Run atlases. `conversion-manifest.json` binds the output files to
 the staged source manifest.
 
-| Region | Sectors | Decoded mobiles | ART resources | Output files |
-| --- | ---: | ---: | ---: | ---: |
-| Shrouded Hills | 12 | 7,417 | 758 | 8,443 |
-| Panarii Temple interior | 1 | 22 | 240 | 1,308 |
+| Region                  | Sectors | Decoded mobiles | ART resources | Output files |
+| ----------------------- | ------: | --------------: | ------------: | -----------: |
+| Shrouded Hills          |      12 |           7,417 |           758 |        8,443 |
+| Panarii Temple interior |       1 |              22 |           240 |        1,308 |
 
 Both regions use native aggregates and the existing native inheritance path.
 Three town Food instances retain their type and their Generic prototype 15095.

@@ -23,8 +23,8 @@ belong to `AuthorityResources` and its actual world instance.
 Server scripts can use the existing SDK:
 
 ```ts
-ctx.game.addEffect(ctx.triggerer, 318, 6);
-ctx.game.removeEffect(ctx.triggerer, 318);
+ctx.game.addEffect(ctx.triggerer, 318, 6)
+ctx.game.removeEffect(ctx.triggerer, 318)
 ```
 
 Each addition is one ordered ID/cause pair. Invigorator's Count25 consequently

@@ -1,6 +1,14 @@
 import type Trace from '../../shared/misc/Trace'
 import type StepState from '../../shared/StepState'
-export interface SyncOptions { sync?: string; reflect?: boolean; verbose?: boolean; localObjBending?: number; remoteObjBending?: number; bendingIncrements?: number; maxReEnactSteps?: number }
+export interface SyncOptions {
+  sync?: string
+  reflect?: boolean
+  verbose?: boolean
+  localObjBending?: number
+  remoteObjBending?: number
+  bendingIncrements?: number
+  maxReEnactSteps?: number
+}
 /** The historical snapshot synchronizers predate the local intention protocol.
  * Their object-world contract remains isolated from the active authority. */
 export interface SyncObject {
@@ -14,13 +22,39 @@ export interface SyncObject {
   refreshToPhysics(): void
   refreshRenderObject?(): void
 }
-export interface SyncEvent { eventName: string; stepCount: number; objectInstance?: SyncObject }
-export interface ObjectSyncEvent extends SyncEvent { objectInstance: SyncObject }
-export interface SyncBatch { stepCount: number; fullUpdate: boolean; required?: boolean; syncObjects: Record<string, ObjectSyncEvent[]>; syncSteps: Record<number, Record<string, SyncEvent[]>> }
-export interface SyncReceived { stepCount: number; fullUpdate: boolean; syncEvents: SyncEvent[] }
-export interface LegacySyncWorld { stepCount: number; objects: Record<string, SyncObject>; getDynamicEntity(id: string): SyncObject | undefined; getDynamicEntities(): Map<string, SyncObject> }
+export interface SyncEvent {
+  eventName: string
+  stepCount: number
+  objectInstance?: SyncObject
+}
+export interface ObjectSyncEvent extends SyncEvent {
+  objectInstance: SyncObject
+}
+export interface SyncBatch {
+  stepCount: number
+  fullUpdate: boolean
+  required?: boolean
+  syncObjects: Record<string, ObjectSyncEvent[]>
+  syncSteps: Record<number, Record<string, SyncEvent[]>>
+}
+export interface SyncReceived {
+  stepCount: number
+  fullUpdate: boolean
+  syncEvents: SyncEvent[]
+}
+export interface LegacySyncWorld {
+  stepCount: number
+  objects: Record<string, SyncObject>
+  getDynamicEntity(id: string): SyncObject | undefined
+  getDynamicEntities(): Map<string, SyncObject>
+}
 export interface LegacySyncEngine {
-  trace: { debug(message: () => string): void; info(message: () => string): void; trace(message: () => string): void; warn(message: () => string): void }
+  trace: {
+    debug(message: () => string): void
+    info(message: () => string): void
+    trace(message: () => string): void
+    warn(message: () => string): void
+  }
   events: { on<T extends unknown[]>(name: string, listener: (...args: T) => unknown): unknown }
   world: LegacySyncWorld
   options: { clientIDSpace: number }
@@ -35,5 +69,14 @@ export interface LegacySyncEngine {
   processCommand(input: LegacyInput, playerId: number | string): void
   step(reenact: boolean): void
 }
-export interface LegacySyncClient { gameEngine: unknown; world: LegacySyncWorld; options: { verbose?: boolean } }
-export interface LegacyInput { step: number; messageIndex: number; input?: unknown; options?: { movement?: boolean } }
+export interface LegacySyncClient {
+  gameEngine: unknown
+  world: LegacySyncWorld
+  options: { verbose?: boolean }
+}
+export interface LegacyInput {
+  step: number
+  messageIndex: number
+  input?: unknown
+  options?: { movement?: boolean }
+}

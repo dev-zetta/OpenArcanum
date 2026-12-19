@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {types} from 'node:util'
+import { types } from 'node:util'
 
-export const ORIGINAL_MES_LIMITS = Object.freeze({sourceBytes: 4 * 1024 * 1024, rows: 100000, fieldBytes: 1999})
+export const ORIGINAL_MES_LIMITS = Object.freeze({ sourceBytes: 4 * 1024 * 1024, rows: 100000, fieldBytes: 1999 })
 const typedArray = Object.getPrototypeOf(Uint8Array.prototype) as object
 const byteLength = Object.getOwnPropertyDescriptor(typedArray, 'byteLength')!.get!
 const set = Uint8Array.prototype.set
 const decoder = new TextDecoder('windows-1252')
 
 function fail(detail: string): never {
-  throw Object.assign(new Error(`Original MES: ${detail}`), {code: 'UNSUPPORTED_ORIGINAL_MES'})
+  throw Object.assign(new Error(`Original MES: ${detail}`), { code: 'UNSUPPORTED_ORIGINAL_MES' })
 }
 
 /** Bounded intake of the well-formed subset of the original MES field lexer.

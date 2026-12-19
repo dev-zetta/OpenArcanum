@@ -9,7 +9,11 @@ import type {
 } from '../shared/AuthorityProtocol'
 import { ALL_COLLEGE_SPELLS, MAGICK_COLLEGES, type MagickCollegeId } from '../shared/magic/MagickCollegesMatrix'
 import { ALL_SCHEMATICS, TECH_DISCIPLINES } from '../shared/magic/TechDisciplinesAndCrafting'
-import { CHARACTER_BACKGROUNDS, CHARACTER_PRESETS, STARTING_SHOP_CATALOG } from '../shared/character/CharacterBackgrounds'
+import {
+  CHARACTER_BACKGROUNDS,
+  CHARACTER_PRESETS,
+  STARTING_SHOP_CATALOG,
+} from '../shared/character/CharacterBackgrounds'
 import { AUTO_LEVEL_SCHEMES } from '../shared/character/SkillTrainingAndSchemes'
 import type { AudioCategory, AudioMixerSettings } from '../shared/audio/AudioMixerPolicy'
 import MultiplayerClientSession from './MultiplayerClientSession'
@@ -84,12 +88,15 @@ export interface ArcanumHudViewModel {
   readonly statusMessage: string
 }
 
-export function validateLobbyConfig(input: Partial<LobbyConfig>): { readonly ok: true; readonly config: LobbyConfig } | { readonly ok: false; readonly message: string } {
+export function validateLobbyConfig(
+  input: Partial<LobbyConfig>,
+): { readonly ok: true; readonly config: LobbyConfig } | { readonly ok: false; readonly message: string } {
   const mode: LobbyMode = input.mode === 'host' || input.mode === 'join' ? input.mode : 'singleplayer'
   const displayName = (input.displayName ?? 'Living One').trim().slice(0, 32) || 'Living One'
   const bindHost = (input.bindHost ?? '0.0.0.0').trim() || '127.0.0.1'
   const port = typeof input.port === 'number' && Number.isSafeInteger(input.port) ? input.port : 7777
-  const maxPlayers = typeof input.maxPlayers === 'number' && Number.isSafeInteger(input.maxPlayers) ? input.maxPlayers : 4
+  const maxPlayers =
+    typeof input.maxPlayers === 'number' && Number.isSafeInteger(input.maxPlayers) ? input.maxPlayers : 4
   const serverName = (input.serverName ?? 'OpenArcanum Co-op').trim().slice(0, 48) || 'OpenArcanum Co-op'
   const password = (input.password ?? '').slice(0, 64)
   const serverUrl = (input.serverUrl ?? 'http://127.0.0.1:7777').trim()
@@ -106,7 +113,17 @@ export function validateLobbyConfig(input: Partial<LobbyConfig>): { readonly ok:
   }
   return {
     ok: true,
-    config: Object.freeze({ mode, displayName, serverUrl, bindHost, port, maxPlayers, serverName, password, asObserver }),
+    config: Object.freeze({
+      mode,
+      displayName,
+      serverUrl,
+      bindHost,
+      port,
+      maxPlayers,
+      serverName,
+      password,
+      asObserver,
+    }),
   }
 }
 
@@ -121,7 +138,12 @@ export type HudHotkeyAction =
 
 export function resolveHotkeyAction(
   key: string,
-  options: { readonly ctrlKey?: boolean; readonly altKey?: boolean; readonly metaKey?: boolean; readonly inTurnBasedCombat?: boolean } = {},
+  options: {
+    readonly ctrlKey?: boolean
+    readonly altKey?: boolean
+    readonly metaKey?: boolean
+    readonly inTurnBasedCombat?: boolean
+  } = {},
 ): HudHotkeyAction | null {
   if (options.ctrlKey || options.altKey || options.metaKey) return null
   if (key >= '1' && key <= '9') return { kind: 'hotbar', slotIndex: Number(key) - 1 }
@@ -132,17 +154,27 @@ export function resolveHotkeyAction(
   if (key === 'F8') return { kind: 'quickload' }
   if (key === 'Escape') return { kind: 'close-window' }
   switch (key.toLowerCase()) {
-    case 'i': return { kind: 'toggle-window', windowId: 'inventory' }
-    case 'c': return { kind: 'toggle-window', windowId: 'character' }
-    case 's': return { kind: 'toggle-window', windowId: 'spells' }
-    case 't': return { kind: 'toggle-window', windowId: 'schematics' }
+    case 'i':
+      return { kind: 'toggle-window', windowId: 'inventory' }
+    case 'c':
+      return { kind: 'toggle-window', windowId: 'character' }
+    case 's':
+      return { kind: 'toggle-window', windowId: 'spells' }
+    case 't':
+      return { kind: 'toggle-window', windowId: 'schematics' }
     case 'w':
-    case 'm': return { kind: 'toggle-window', windowId: 'overland' }
-    case 'r': return { kind: 'toggle-window', windowId: 'rest' }
-    case 'l': return { kind: 'toggle-window', windowId: 'records' }
-    case 'p': return { kind: 'toggle-window', windowId: 'party' }
-    case 'o': return { kind: 'toggle-window', windowId: 'saves' }
-    default: return null
+    case 'm':
+      return { kind: 'toggle-window', windowId: 'overland' }
+    case 'r':
+      return { kind: 'toggle-window', windowId: 'rest' }
+    case 'l':
+      return { kind: 'toggle-window', windowId: 'records' }
+    case 'p':
+      return { kind: 'toggle-window', windowId: 'party' }
+    case 'o':
+      return { kind: 'toggle-window', windowId: 'saves' }
+    default:
+      return null
   }
 }
 
@@ -220,7 +252,12 @@ export default class ArcanumHudController {
 
   clearHotbarSlot(slotIndex: number): void {
     if (!Number.isSafeInteger(slotIndex) || slotIndex < 0 || slotIndex > 9) return
-    this.#hotbar[slotIndex] = Object.freeze({ slotIndex, kind: 'empty', targetId: null, label: `${(slotIndex + 1) % 10}` })
+    this.#hotbar[slotIndex] = Object.freeze({
+      slotIndex,
+      kind: 'empty',
+      targetId: null,
+      label: `${(slotIndex + 1) % 10}`,
+    })
   }
 
   applySnapshot(snapshot: BetaGameplaySnapshot, statusMessage?: string): void {
@@ -246,7 +283,11 @@ export default class ArcanumHudController {
     return this.audio.handleCue(cue)
   }
 
-  updateAudioMixer(patch: Omit<Partial<AudioMixerSettings>, 'categories'> & { readonly categories?: Partial<Record<AudioCategory, number>> }): AudioMixerSettings {
+  updateAudioMixer(
+    patch: Omit<Partial<AudioMixerSettings>, 'categories'> & {
+      readonly categories?: Partial<Record<AudioCategory, number>>
+    },
+  ): AudioMixerSettings {
     const next = this.audio.updateMixer(patch)
     this.session.updateAudio(next)
     return next
@@ -265,7 +306,8 @@ export default class ArcanumHudController {
     const maxFatigue = Math.max(1, actor?.maxFatigue ?? 40)
     const aptitude = actor?.aptitude ?? 0
     const aptitudeDialPercent = Math.round(((aptitude + 100) / 200) * 100)
-    const aptitudeLabel = aptitude >= 10 ? `Magick +${aptitude}` : aptitude <= -10 ? `Tech ${Math.abs(aptitude)}` : 'Neutral 0'
+    const aptitudeLabel =
+      aptitude >= 10 ? `Magick +${aptitude}` : aptitude <= -10 ? `Tech ${Math.abs(aptitude)}` : 'Neutral 0'
 
     const combat = snap?.combat
     const remainingAp = combat?.remainingAp ?? 0
@@ -282,8 +324,16 @@ export default class ArcanumHudController {
     return Object.freeze({
       activeWindow: this.#activeWindow,
       selectedTarget: this.#selectedTarget,
-      healthVial: Object.freeze({ current: hp, max: maxHp, fillPercent: Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100))) }),
-      fatigueVial: Object.freeze({ current: fatigue, max: maxFatigue, fillPercent: Math.max(0, Math.min(100, Math.round((fatigue / maxFatigue) * 100))) }),
+      healthVial: Object.freeze({
+        current: hp,
+        max: maxHp,
+        fillPercent: Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100))),
+      }),
+      fatigueVial: Object.freeze({
+        current: fatigue,
+        max: maxFatigue,
+        fillPercent: Math.max(0, Math.min(100, Math.round((fatigue / maxFatigue) * 100))),
+      }),
       aptitude,
       aptitudeDialPercent,
       aptitudeLabel,

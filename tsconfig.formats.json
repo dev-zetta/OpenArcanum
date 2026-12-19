@@ -3,9 +3,7 @@
   "compilerOptions": {
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "types": [
-      "node"
-    ],
+    "types": ["node"],
     "rootDir": "@openarcanum/original-formats/src",
     "outDir": "@openarcanum/original-formats/dist",
     "esModuleInterop": true,
@@ -13,7 +11,5 @@
     "declaration": true,
     "declarationMap": true
   },
-  "include": [
-    "@openarcanum/original-formats/src/**/*.cts"
-  ]
+  "include": ["@openarcanum/original-formats/src/**/*.cts"]
 }

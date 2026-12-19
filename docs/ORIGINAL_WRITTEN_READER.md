@@ -10,15 +10,15 @@ and bitmap coverage; their actual world attachments remain separate gates.
 
 ## Native modes and source content
 
-| Subtype | Mode | Source | Selection |
-| --- | --- | --- | --- |
-| 0 | Book | `mes/gamebook.mes` | Start through start+9; formatted paragraphs, two page columns |
-| 1 | Note | `mes/gamenote.mes` | Ten consecutive literal rows, appending LF after every row |
-| 2 | Newspaper | `mes/gamenewspaper.mes` | Separate existing headline/body/filler reader |
-| 3 | Telegram | `mes/gametelegram.mes` | Ten literal rows, appending row1012 after every row |
-| 4 | Image | No text lookup | Start line selects an interface image; separate operation |
-| 5 | Schematic | Learning path | Separate operation, not a text reader |
-| 6 | Plaque | `mes/gameplaque.mes` | Formatted consecutive rows in one white-tinted text region |
+| Subtype | Mode      | Source                  | Selection                                                     |
+| ------- | --------- | ----------------------- | ------------------------------------------------------------- |
+| 0       | Book      | `mes/gamebook.mes`      | Start through start+9; formatted paragraphs, two page columns |
+| 1       | Note      | `mes/gamenote.mes`      | Ten consecutive literal rows, appending LF after every row    |
+| 2       | Newspaper | `mes/gamenewspaper.mes` | Separate existing headline/body/filler reader                 |
+| 3       | Telegram  | `mes/gametelegram.mes`  | Ten literal rows, appending row1012 after every row           |
+| 4       | Image     | No text lookup          | Start line selects an interface image; separate operation     |
+| 5       | Schematic | Learning path           | Separate operation, not a text reader                         |
+| 6       | Plaque    | `mes/gameplaque.mes`    | Formatted consecutive rows in one white-tinted text region    |
 
 A missing row stops selection. A present empty row remains present. Books and
 plaques retain the native signed start+10 bound, including overflow behavior.
@@ -35,8 +35,8 @@ rows. Retail text and assets are not embedded in public code.
 
 ```ts
 // Internal read-only operations; these grant no item, Use or UI authority.
-const document = content.read('book', 1010);
-const pages = layoutOriginalWritten(document, id => fonts.get(id)!);
+const document = content.read('book', 1010)
+const pages = layoutOriginalWritten(document, id => fonts.get(id)!)
 ```
 
 ## Text-stream correction

@@ -61,9 +61,11 @@ export default class MultiSlotCheckpointStore {
     const normalized = normalizeCheckpointSlot(slot)
     if (normalized === DEFAULT_CHECKPOINT_SLOT) return this.defaultStore
     const basename =
-      normalized === QUICKSAVE_SLOT ? 'quicksave.json'
-      : normalized === AUTOSAVE_SLOT ? 'autosave.json'
-      : `slot-${normalized}.json`
+      normalized === QUICKSAVE_SLOT
+        ? 'quicksave.json'
+        : normalized === AUTOSAVE_SLOT
+          ? 'autosave.json'
+          : `slot-${normalized}.json`
     const resolved = path.resolve(this.savesDir, basename)
     if (path.dirname(resolved) !== this.savesDir) throw invalidSlotError(slot)
     return new CheckpointStore(resolved, { filesystem: this.fs })
@@ -87,10 +89,9 @@ export default class MultiSlotCheckpointStore {
       const alreadyExists = existing.some(entry => entry.slot === normalized)
       const namedCount = existing.filter(entry => !RESERVED_SLOTS.has(entry.slot)).length
       if (!alreadyExists && namedCount >= MAX_NAMED_CHECKPOINT_SLOTS) {
-        throw Object.assign(
-          new Error(`Checkpoint slot limit (${MAX_NAMED_CHECKPOINT_SLOTS}) reached`),
-          { code: 'CHECKPOINT_SLOT_LIMIT' },
-        )
+        throw Object.assign(new Error(`Checkpoint slot limit (${MAX_NAMED_CHECKPOINT_SLOTS}) reached`), {
+          code: 'CHECKPOINT_SLOT_LIMIT',
+        })
       }
     }
     const store = this.storeForSlot(normalized)
@@ -106,7 +107,9 @@ export default class MultiSlotCheckpointStore {
   async deleteSlot(slot: string): Promise<boolean> {
     const normalized = normalizeCheckpointSlot(slot)
     if (normalized === DEFAULT_CHECKPOINT_SLOT) {
-      throw Object.assign(new Error('The default checkpoint slot cannot be deleted'), { code: 'INVALID_CHECKPOINT_SLOT' })
+      throw Object.assign(new Error('The default checkpoint slot cannot be deleted'), {
+        code: 'INVALID_CHECKPOINT_SLOT',
+      })
     }
     const store = this.storeForSlot(normalized)
     try {
@@ -121,7 +124,8 @@ export default class MultiSlotCheckpointStore {
       await this.fs.unlink(store.filename)
       return true
     } catch (error) {
-      const code = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
+      const code =
+        error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
       if (code === 'ENOENT') return false
       throw error
     }
@@ -141,8 +145,12 @@ export default class MultiSlotCheckpointStore {
         }
       }
     } catch (error) {
-      const code = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
-      if (code !== 'ENOENT') throw Object.assign(new Error('Unable to inspect checkpoint directory', { cause: error }), { code: 'CHECKPOINT_IO_ERROR' })
+      const code =
+        error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
+      if (code !== 'ENOENT')
+        throw Object.assign(new Error('Unable to inspect checkpoint directory', { cause: error }), {
+          code: 'CHECKPOINT_IO_ERROR',
+        })
     }
 
     const summaries: CheckpointSlotSummary[] = []
@@ -154,7 +162,10 @@ export default class MultiSlotCheckpointStore {
         let version: number | null = null
         let mapId: string | null = null
         try {
-          const parsed = await new CheckpointStore(filename, { filesystem: this.fs }).read() as Record<string, unknown>
+          const parsed = (await new CheckpointStore(filename, { filesystem: this.fs }).read()) as Record<
+            string,
+            unknown
+          >
           if (parsed && typeof parsed === 'object') {
             if (typeof parsed.savedAt === 'string') savedAt = parsed.savedAt
             if (typeof parsed.version === 'number' && Number.isSafeInteger(parsed.version)) version = parsed.version
@@ -164,14 +175,16 @@ export default class MultiSlotCheckpointStore {
           // Keep slot visible in listings even if schema/body fails full read;
           // loading it will surface the strict validation error.
         }
-        summaries.push(Object.freeze({
-          slot,
-          bytes: stat.size,
-          savedAt,
-          modifiedMs: Math.trunc(stat.mtimeMs),
-          version,
-          mapId,
-        }))
+        summaries.push(
+          Object.freeze({
+            slot,
+            bytes: stat.size,
+            savedAt,
+            modifiedMs: Math.trunc(stat.mtimeMs),
+            version,
+            mapId,
+          }),
+        )
       } catch {
         // Missing default slot or concurrently deleted file: skip cleanly.
       }

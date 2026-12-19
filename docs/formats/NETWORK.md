@@ -22,25 +22,25 @@ position must remain present in any numeric catalog.
 
 Selected exact IDs useful for comparing responsibilities:
 
-| ID | Original packet | Declared purpose/direction |
-| ---: | --- | --- |
-| 1 / 2 | `GameRequestPlayerList` / `GamePlayerList` | Client request / host player list |
-| 3 | `GameTime` | Host time update |
-| 4 | `AnimGoalRequest` | Client movement request |
-| 5 / 7 / 8 / 9 | `AnimGoal` / `AnimSubGoal` / `AnimGoalModify` / `AnimGoalInterrupt` | Client/host animation coordination |
-| 14 / 15 / 16 / 17 | `AnimGoalFinished` / `AnimGoalReap` / `AnimGoalPath` / `AnimGoalUpdate` | Animation completion, retirement and path progress |
-| 19 / 20 / 21 | `SetCombatMode` / `CombatDmg` / `CombatHeal` | Combat mode and host damage/healing |
-| 24 / 26 / 28 | `ItemInsert` / `RequestItemDrop` / `RequestItemGet` | Inventory operations and client requests |
-| 39 / 40 / 41 / 44 | `QuestStateSet` / `QuestUnbotch` / `QuestGlobalStateSet` / `Dialog` | Quest and dialogue replication |
-| 45 / 46 / 47 | `PlayerJoined` / `PlayerQuit` / `UpdatePlayerInfo` | Player/session control |
-| 50 / 51 | `SetStat` / `SetHPorFatigue` | Host/client stat changes |
-| 63 / 64 / 65 / 66 / 67 | `UpdateGameInfo` / `UpdateMap` / `UpdateMapCompleted` / `MapIsValid` / `UpdateEnd` | Game/map update handshake |
-| 70 / 71 / 72 | `ObjCreate` / `PartyUpdate` / `ObjDestroy` | Object and party replication |
-| 80 / 81 / 83 | `ObjLock` / `InvenItemTransfer` / `PrivateMessage` | Object locking, inventory transfer, player messaging |
-| 84 / 85 / 93 / 99 / 100 | `UIMessage` / `TextFloater` / `TurnOffObj` / `ObjectMove` / `UICall` | UI/object effects |
-| 103 / 107 | `ObjectLockedSet` / `PortalToggleOpen` | Host lock/open state operations |
-| 124 / 127 | `ScriptGlobalSet` / `ChareditRequest` | Script globals and character editing |
-| 128 / 129 / 130 | `LowLevelItemGet` / `LowLevelObjSet` / `LowLevelObjClear` | Low-level host replication |
+|                      ID | Original packet                                                                    | Declared purpose/direction                           |
+| ----------------------: | ---------------------------------------------------------------------------------- | ---------------------------------------------------- |
+|                   1 / 2 | `GameRequestPlayerList` / `GamePlayerList`                                         | Client request / host player list                    |
+|                       3 | `GameTime`                                                                         | Host time update                                     |
+|                       4 | `AnimGoalRequest`                                                                  | Client movement request                              |
+|           5 / 7 / 8 / 9 | `AnimGoal` / `AnimSubGoal` / `AnimGoalModify` / `AnimGoalInterrupt`                | Client/host animation coordination                   |
+|       14 / 15 / 16 / 17 | `AnimGoalFinished` / `AnimGoalReap` / `AnimGoalPath` / `AnimGoalUpdate`            | Animation completion, retirement and path progress   |
+|            19 / 20 / 21 | `SetCombatMode` / `CombatDmg` / `CombatHeal`                                       | Combat mode and host damage/healing                  |
+|            24 / 26 / 28 | `ItemInsert` / `RequestItemDrop` / `RequestItemGet`                                | Inventory operations and client requests             |
+|       39 / 40 / 41 / 44 | `QuestStateSet` / `QuestUnbotch` / `QuestGlobalStateSet` / `Dialog`                | Quest and dialogue replication                       |
+|            45 / 46 / 47 | `PlayerJoined` / `PlayerQuit` / `UpdatePlayerInfo`                                 | Player/session control                               |
+|                 50 / 51 | `SetStat` / `SetHPorFatigue`                                                       | Host/client stat changes                             |
+|  63 / 64 / 65 / 66 / 67 | `UpdateGameInfo` / `UpdateMap` / `UpdateMapCompleted` / `MapIsValid` / `UpdateEnd` | Game/map update handshake                            |
+|            70 / 71 / 72 | `ObjCreate` / `PartyUpdate` / `ObjDestroy`                                         | Object and party replication                         |
+|            80 / 81 / 83 | `ObjLock` / `InvenItemTransfer` / `PrivateMessage`                                 | Object locking, inventory transfer, player messaging |
+| 84 / 85 / 93 / 99 / 100 | `UIMessage` / `TextFloater` / `TurnOffObj` / `ObjectMove` / `UICall`               | UI/object effects                                    |
+|               103 / 107 | `ObjectLockedSet` / `PortalToggleOpen`                                             | Host lock/open state operations                      |
+|               124 / 127 | `ScriptGlobalSet` / `ChareditRequest`                                              | Script globals and character editing                 |
+|         128 / 129 / 130 | `LowLevelItemGet` / `LowLevelObjSet` / `LowLevelObjClear`                          | Low-level host replication                           |
 
 The direction column describes header comments, not a verified authentication
 or dispatch rule. The full numeric source catalog should be used for entries
@@ -69,16 +69,16 @@ the supplied headers do not establish that framing.
 Most packets then contain C integers/enums, object identities, locations and
 embedded engine structures. Representative dependencies are:
 
-| Declaration | Embedded dependency that still needs its original ABI/serialization rules |
-| --- | --- |
+| Declaration                                                                  | Embedded dependency that still needs its original ABI/serialization rules           |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `AnimGoal`, `AnimSubGoal`, `AnimGoalModify`, `AnimGoalInterrupt` (`232–308`) | `Time_Stamp`, `AnimID`, goal registration/modification, complete object-handle data |
-| `CombatDmg`, `CombatHeal` (`445–467`) | `combatPacketData` plus five object IDs |
-| `SkillApply` (`548–551`) | `skill_apply_info_type` |
-| Spell requests/results (`869–901`) | `MTActivateData`, `mp_MTProcessActionData` |
-| `ObjCreate` (`983–1037`) | `Basic_Prototype`, `player_create_data`, `Ammo_Type`, tagged union arms |
-| `Summon`, `MTComponent`, component-object flags (`1062–1106`) | Summon, trait, recharge and object-flag structures |
-| `UIMessage` (`1202–1208`) | `Iso_Message_Data` and appended data |
-| `LowLevelObjSet` (`1917–1956`) | `Obj_Field`, `Script_Data`, IDs, art IDs and a tagged union |
+| `CombatDmg`, `CombatHeal` (`445–467`)                                        | `combatPacketData` plus five object IDs                                             |
+| `SkillApply` (`548–551`)                                                     | `skill_apply_info_type`                                                             |
+| Spell requests/results (`869–901`)                                           | `MTActivateData`, `mp_MTProcessActionData`                                          |
+| `ObjCreate` (`983–1037`)                                                     | `Basic_Prototype`, `player_create_data`, `Ammo_Type`, tagged union arms             |
+| `Summon`, `MTComponent`, component-object flags (`1062–1106`)                | Summon, trait, recharge and object-flag structures                                  |
+| `UIMessage` (`1202–1208`)                                                    | `Iso_Message_Data` and appended data                                                |
+| `LowLevelObjSet` (`1917–1956`)                                               | `Obj_Field`, `Script_Data`, IDs, art IDs and a tagged union                         |
 
 `Obj_ID` and `Obj_Handle` are distinct concepts. The packets mostly use IDs;
 `mpPlayerInfoType` at `mp_packets.h:762–767` contains an `Obj_Handle`.
@@ -114,16 +114,16 @@ original wire layout**. A Windows/x86 size estimate alone is insufficient too.
 
 These are source-level capacities, not a proven global maximum packet size:
 
-| Field/constant | Established bound | Remaining uncertainty |
-| --- | --- | --- |
-| `MP_MAX_NUM_PLAYERS` (`mp_packets.h:910`) | Literal **8** | It is not the extent used by the active player/party arrays below; the old `UpdateGameInfo` player array is commented out. |
-| `GamePlayerList.playerInfoData` (`196–199`) and `PartyUpdate.party_list` (`1044–1048`) | `TIG_NET_MAX_NUM_CLIENTS` entries | TIG definition is absent. Do not silently substitute 8, or infer whether a host is included. |
-| `PrivateMessage.message` (`1182–1188`) | `MP_MAX_PMSG_SIZE` = **128** char elements (`MultiPlayer.h:78`) | Encoding and whether a terminator consumes one element require sender/receiver evidence. |
-| `MP_SMALL_BUF_LEN` (`MultiPlayer.h:71`) | **128** | A runtime buffer constant, not a general packet-size guarantee. |
-| Dialogue float message (`mp_packets.h:738`) | `DIALOG_MAX_LINE_LEN` through `MP_MAX_FLOAT_MSG_SIZE` (`651`) | Numeric dependency and encoding are absent. |
-| Condensed dialogue response arrays (`656–681`) | `DIALOG_MAX_PC_RESPONSES` | Numeric extent, offset bases and response-length/terminator semantics are absent. |
-| Map/file strings (`684–688`, `921–942`) | `_MAX_PATH` char elements | Numeric target-environment definition and encoding are not supplied. |
-| Player name (`762–767`) | `TIG_NET_NAME_SIZE` char elements | TIG definition and encoding are absent. |
+| Field/constant                                                                         | Established bound                                               | Remaining uncertainty                                                                                                      |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `MP_MAX_NUM_PLAYERS` (`mp_packets.h:910`)                                              | Literal **8**                                                   | It is not the extent used by the active player/party arrays below; the old `UpdateGameInfo` player array is commented out. |
+| `GamePlayerList.playerInfoData` (`196–199`) and `PartyUpdate.party_list` (`1044–1048`) | `TIG_NET_MAX_NUM_CLIENTS` entries                               | TIG definition is absent. Do not silently substitute 8, or infer whether a host is included.                               |
+| `PrivateMessage.message` (`1182–1188`)                                                 | `MP_MAX_PMSG_SIZE` = **128** char elements (`MultiPlayer.h:78`) | Encoding and whether a terminator consumes one element require sender/receiver evidence.                                   |
+| `MP_SMALL_BUF_LEN` (`MultiPlayer.h:71`)                                                | **128**                                                         | A runtime buffer constant, not a general packet-size guarantee.                                                            |
+| Dialogue float message (`mp_packets.h:738`)                                            | `DIALOG_MAX_LINE_LEN` through `MP_MAX_FLOAT_MSG_SIZE` (`651`)   | Numeric dependency and encoding are absent.                                                                                |
+| Condensed dialogue response arrays (`656–681`)                                         | `DIALOG_MAX_PC_RESPONSES`                                       | Numeric extent, offset bases and response-length/terminator semantics are absent.                                          |
+| Map/file strings (`684–688`, `921–942`)                                                | `_MAX_PATH` char elements                                       | Numeric target-environment definition and encoding are not supplied.                                                       |
+| Player name (`762–767`)                                                                | `TIG_NET_NAME_SIZE` char elements                               | TIG definition and encoding are absent.                                                                                    |
 
 Variable-size structures need more than a fixed-structure read:
 
@@ -170,12 +170,12 @@ binds `127.0.0.1`, authenticates distinct owner/observer tokens, and uses
 Socket.IO events
 ([AuthorityServer.ts](../../@openarcanum/agate/src/server/authority/AuthorityServer.ts#L339)):
 
-| Event | Contract |
-| --- | --- |
-| `authority:join` | Protocol version; ACK supplies role, actor ID, next command ID and snapshot. |
-| `authority:command` | Owner intention with protocol version, positive monotonic command ID, actor ID, string action and exact action-specific fields; ACK or explicit rejection. |
-| `authority:snapshot` | Ordered public state: map, actor movement, supported interactions, script Off projections, opted-in NPC poses and canonical resource readings for visible admitted actors. |
-| `authority:presentation` | Owner-private text projection with epoch, sequence and revision; object `targetId` is an anchor, not a recipient credential. |
+| Event                    | Contract                                                                                                                                                                   |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `authority:join`         | Protocol version; ACK supplies role, actor ID, next command ID and snapshot.                                                                                               |
+| `authority:command`      | Owner intention with protocol version, positive monotonic command ID, actor ID, string action and exact action-specific fields; ACK or explicit rejection.                 |
+| `authority:snapshot`     | Ordered public state: map, actor movement, supported interactions, script Off projections, opted-in NPC poses and canonical resource readings for visible admitted actors. |
+| `authority:presentation` | Owner-private text projection with epoch, sequence and revision; object `targetId` is an anchor, not a recipient credential.                                               |
 
 The server currently admits only actor **`0`** for owner commands. It rejects
 observer mutation, wrong actor IDs, replayed commands and extra command fields
@@ -208,14 +208,14 @@ cannot disappear. Old hand-authored fixtures may omit it before admission.
 Current private checkpoints use schema47/rules-v65 and intentionally reject
 older schemas.
 
-| Original responsibility | Current replacement coverage | Remaining engine work |
-| --- | --- | --- |
-| Movement/animation paths | Server movement and public poses; client interpolates visuals. Opted-in original patrols and owned followers/door traversal reuse this path. | Full original animation-goal lifecycle, priorities, interrupts and rendering acknowledgements are not reproduced. |
-| Object/door/Off replication | Supported instance door state, NPC Off state and authored ground items. | General object creation/destruction, arbitrary field replication and the full original object lifecycle. |
-| Inventory transfers/locks | Server-validated bounded ownership, supported key access and private inventory responses. | General commerce, equipment, original looting/locking sessions and the entire transfer family. |
-| Dialogue/quests/stats | Owned authoritative dialogue/quest/progression slice and private reviewed neutral derived previews. | Original campaign dialogue coverage, all stat effects, current combat vitals and arbitrary stat-setting packets. |
-| Combat, spells, effects, skills | No packet-for-packet implementation. | Authoritative combat/actions, spell/skill effects and their presentation contracts. |
-| Player/session/map management | One locally controlled actor plus read-only observers and checkpoint restoration. | Distinct co-op actors, parties, joining/loading/resync, travel, reconnect recovery, matchmaking and an Internet/MMORPG session design. |
+| Original responsibility         | Current replacement coverage                                                                                                                 | Remaining engine work                                                                                                                  |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Movement/animation paths        | Server movement and public poses; client interpolates visuals. Opted-in original patrols and owned followers/door traversal reuse this path. | Full original animation-goal lifecycle, priorities, interrupts and rendering acknowledgements are not reproduced.                      |
+| Object/door/Off replication     | Supported instance door state, NPC Off state and authored ground items.                                                                      | General object creation/destruction, arbitrary field replication and the full original object lifecycle.                               |
+| Inventory transfers/locks       | Server-validated bounded ownership, supported key access and private inventory responses.                                                    | General commerce, equipment, original looting/locking sessions and the entire transfer family.                                         |
+| Dialogue/quests/stats           | Owned authoritative dialogue/quest/progression slice and private reviewed neutral derived previews.                                          | Original campaign dialogue coverage, all stat effects, current combat vitals and arbitrary stat-setting packets.                       |
+| Combat, spells, effects, skills | No packet-for-packet implementation.                                                                                                         | Authoritative combat/actions, spell/skill effects and their presentation contracts.                                                    |
+| Player/session/map management   | One locally controlled actor plus read-only observers and checkpoint restoration.                                                            | Distinct co-op actors, parties, joining/loading/resync, travel, reconnect recovery, matchmaking and an Internet/MMORPG session design. |
 
 Existing evidence includes actual loopback owner/observer tests, replay and
 malformed-intention checks, movement/door/checkpoint convergence, private

@@ -193,7 +193,11 @@ export default class MultiplayerSessionRegistry {
         return { ok: false, code: 'BANNED', message: 'This player is banned from the server' }
       }
       if (resumedByToken.connected && resumedByToken.socketId && resumedByToken.socketId !== options.socketId) {
-        return { ok: false, code: 'ALREADY_CONNECTED', message: 'This character is already connected on another socket' }
+        return {
+          ok: false,
+          code: 'ALREADY_CONNECTED',
+          message: 'This character is already connected on another socket',
+        }
       }
       resumedByToken.connected = true
       resumedByToken.socketId = options.socketId
@@ -269,7 +273,9 @@ export default class MultiplayerSessionRegistry {
     return player
   }
 
-  kickPlayer(playerId: string): { ok: true; socketId: string | null; player: PlayerSessionRecord } | { ok: false; code: string; message: string } {
+  kickPlayer(
+    playerId: string,
+  ): { ok: true; socketId: string | null; player: PlayerSessionRecord } | { ok: false; code: string; message: string } {
     if (playerId === 'owner') return { ok: false, code: 'FORBIDDEN', message: 'Cannot kick the server host' }
     const player = this.#players.get(playerId)
     if (!player) return { ok: false, code: 'UNKNOWN_PLAYER', message: 'No player matches that playerId' }
@@ -282,7 +288,9 @@ export default class MultiplayerSessionRegistry {
     return { ok: true, socketId, player }
   }
 
-  banPlayer(playerId: string): { ok: true; socketId: string | null; player: PlayerSessionRecord } | { ok: false; code: string; message: string } {
+  banPlayer(
+    playerId: string,
+  ): { ok: true; socketId: string | null; player: PlayerSessionRecord } | { ok: false; code: string; message: string } {
     const kicked = this.kickPlayer(playerId)
     if (!kicked.ok) return kicked
     kicked.player.banned = true
@@ -316,29 +324,38 @@ export default class MultiplayerSessionRegistry {
     const rows: PublicPlayerSummary[] = []
     for (const player of this.#players.values()) {
       if (player.banned) continue
-      rows.push(Object.freeze({
-        playerId: player.playerId,
-        actorId: player.actorId,
-        displayName: player.displayName,
-        role: player.role,
-        mapId: player.mapId,
-        location: Object.freeze([player.location[0], player.location[1]] as const),
-        connected: player.connected,
-      }))
+      rows.push(
+        Object.freeze({
+          playerId: player.playerId,
+          actorId: player.actorId,
+          displayName: player.displayName,
+          role: player.role,
+          mapId: player.mapId,
+          location: Object.freeze([player.location[0], player.location[1]] as const),
+          connected: player.connected,
+        }),
+      )
     }
     return Object.freeze(rows)
   }
 
-  interestPoses(): readonly { readonly actorId: string; readonly mapId: string; readonly location: readonly [number, number] }[] {
-    const poses: { readonly actorId: string; readonly mapId: string; readonly location: readonly [number, number] }[] = []
+  interestPoses(): readonly {
+    readonly actorId: string
+    readonly mapId: string
+    readonly location: readonly [number, number]
+  }[] {
+    const poses: { readonly actorId: string; readonly mapId: string; readonly location: readonly [number, number] }[] =
+      []
     for (const player of this.#players.values()) {
       if (player.banned) continue
       if (player.role !== 'owner' && !player.connected) continue
-      poses.push(Object.freeze({
-        actorId: player.actorId,
-        mapId: player.mapId,
-        location: Object.freeze([player.location[0], player.location[1]] as const),
-      }))
+      poses.push(
+        Object.freeze({
+          actorId: player.actorId,
+          mapId: player.mapId,
+          location: Object.freeze([player.location[0], player.location[1]] as const),
+        }),
+      )
     }
     return Object.freeze(poses)
   }
@@ -361,26 +378,30 @@ export default class MultiplayerSessionRegistry {
     }[] = []
     for (const player of this.#players.values()) {
       if (player.role !== 'player' || player.banned) continue
-      guests.push(Object.freeze({
-        playerId: player.playerId,
-        actorId: player.actorId,
-        displayName: player.displayName,
-        mapId: player.mapId,
-        location: Object.freeze([player.location[0], player.location[1]] as const),
-        resumeToken: player.resumeToken,
-      }))
+      guests.push(
+        Object.freeze({
+          playerId: player.playerId,
+          actorId: player.actorId,
+          displayName: player.displayName,
+          mapId: player.mapId,
+          location: Object.freeze([player.location[0], player.location[1]] as const),
+          resumeToken: player.resumeToken,
+        }),
+      )
     }
     return Object.freeze(guests)
   }
 
-  restoreGuests(guests: readonly {
-    readonly playerId: string
-    readonly actorId: string
-    readonly displayName: string
-    readonly mapId: string
-    readonly location: readonly [number, number]
-    readonly resumeToken: string
-  }[]): void {
+  restoreGuests(
+    guests: readonly {
+      readonly playerId: string
+      readonly actorId: string
+      readonly displayName: string
+      readonly mapId: string
+      readonly location: readonly [number, number]
+      readonly resumeToken: string
+    }[],
+  ): void {
     // Preserve active socket bindings for matching players while restoring saved poses.
     const activeByPlayerId = new Map<string, string>()
     for (const [socketId, player] of this.#bySocketId) {

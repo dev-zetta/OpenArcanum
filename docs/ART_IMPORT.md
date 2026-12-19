@@ -68,13 +68,13 @@ opaque [trailing-data preservation](ART_TRAILERS.md) retains them separately
 without changing declared-frame validation. No pointer-like
 header word is dereferenced.
 
-| Bound | Maximum |
-| --- | ---: |
-| Encoded file | 64 MiB |
-| Frames per rotation / total | 4,096 / 32,768 |
-| Width or height | 16,384 |
-| Pixels per frame | 16 Mi |
-| Total decoded index bytes per file | 64 MiB |
+| Bound                              |        Maximum |
+| ---------------------------------- | -------------: |
+| Encoded file                       |         64 MiB |
+| Frames per rotation / total        | 4,096 / 32,768 |
+| Width or height                    |         16,384 |
+| Pixels per frame                   |          16 Mi |
+| Total decoded index bytes per file |         64 MiB |
 
 Descriptor dimensions, counts, aggregate stored/decoded lengths and the final
 record boundary are checked before output-frame allocation. These are input

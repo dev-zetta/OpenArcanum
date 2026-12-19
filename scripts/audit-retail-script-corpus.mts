@@ -28,7 +28,8 @@ try {
   const mapList = parseOriginalMapList(await vfs.readBytes('rules/maplist.mes'), 'rules/MapList.mes')
   const maps = mapList.maps.map(entry => {
     const mapPrefix = `maps/${entry.name.toLowerCase()}/`
-    const sectorFiles = vfs.list(mapPrefix)
+    const sectorFiles = vfs
+      .list(mapPrefix)
       .filter(e => e.normalizedPath.endsWith('.sec'))
       .map(e => e.displayPath)
     return { name: entry.name, sectorFiles }

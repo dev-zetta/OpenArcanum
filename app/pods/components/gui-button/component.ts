@@ -21,7 +21,11 @@ class GuiButton extends GuiWidget {
     this.baseSpriteKey = this.getSpriteKey()
     const opts = this.getOptions()
     const mgr = (() => {
-      try { return this.getManager() } catch { return null }
+      try {
+        return this.getManager()
+      } catch {
+        return null
+      }
     })()
     if (mgr) {
       if (this.baseSpriteKey) void preloadImageUrl(mgr.getSprite(this.baseSpriteKey)?.url, true)
@@ -126,8 +130,12 @@ class GuiButton extends GuiWidget {
       if (isPromiseLike(promise) && !this.get('isDestroyed')) {
         this.set('textState', 'pending')
         promise.then(
-          () => { if (!this.get('isDestroyed')) this.set('textState', 'resolved') },
-          () => { if (!this.get('isDestroyed')) this.set('textState', 'rejected') },
+          () => {
+            if (!this.get('isDestroyed')) this.set('textState', 'resolved')
+          },
+          () => {
+            if (!this.get('isDestroyed')) this.set('textState', 'rejected')
+          },
         )
       }
       return this.get('bubble')

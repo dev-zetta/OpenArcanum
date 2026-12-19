@@ -16,12 +16,12 @@ and times two complete250ms production async frames. Load, restore, checkpoint
 capture and teardown remain outside timing; original input, RNG and saved state
 are unchanged.
 
-| Unprofiled run | Two-frame wall time | Two-frame CPU time | Peak child RSS |
-| --- | ---: | ---: | ---: |
-| Baseline6631 | 8.842s | 12.724s | 685128KiB |
-| Candidate6636 | 8.574s | 12.964s | 683284KiB |
-| Baseline repeat6637 | 9.141s | 13.558s | 685264KiB |
-| Candidate repeat6638 | 8.890s | 13.993s | 700504KiB |
+| Unprofiled run       | Two-frame wall time | Two-frame CPU time | Peak child RSS |
+| -------------------- | ------------------: | -----------------: | -------------: |
+| Baseline6631         |              8.842s |            12.724s |      685128KiB |
+| Candidate6636        |              8.574s |            12.964s |      683284KiB |
+| Baseline repeat6637  |              9.141s |            13.558s |      685264KiB |
+| Candidate repeat6638 |              8.890s |            13.993s |      700504KiB |
 
 Mean wall time falls from8.991s to8.732s, about2.9%, while CPU rises about2.6%.
 Both paired wall measurements improve slightly, but the ranges overlap and the
@@ -72,11 +72,11 @@ scenery and blocker for directions0,1,3,5. Applied rollback and full checkpoint
 comparison run outside timing.
 
 | Direct eight-query run | Wall time | CPU time | Peak child RSS |
-| --- | ---: | ---: | ---: |
-| Baseline6617 | 10.571s | 19.293s | 694524KiB |
-| Candidate6618 | 8.735s | 15.926s | 682096KiB |
-| Baseline repeat6619 | 9.188s | 13.271s | 707940KiB |
-| Candidate repeat6620 | 9.961s | 21.238s | 709964KiB |
+| ---------------------- | --------: | -------: | -------------: |
+| Baseline6617           |   10.571s |  19.293s |      694524KiB |
+| Candidate6618          |    8.735s |  15.926s |      682096KiB |
+| Baseline repeat6619    |    9.188s |  13.271s |      707940KiB |
+| Candidate repeat6620   |    9.961s |  21.238s |      709964KiB |
 
 Mean wall time is9.879s baseline versus9.348s candidate, but the ranges overlap
 and the repeat reverses the apparent gain. Mean CPU rises14.1%. The candidate
@@ -136,12 +136,12 @@ captured native functions. It preserves fresh reads, descriptors, values,
 collection order, lifetimes and validation boundaries; it caches no verdict.
 Its13 focused raw-data/execution checks and strict TS7 checks pass.
 
-| Unprofiled run | Two-frame wall time | Two-frame CPU time | Peak child RSS |
-| --- | ---: | ---: | ---: |
-| Frozen baseline6594 | 9.082s | 13.504s | 695720KiB |
-| Candidate6600 | 9.879s | 16.124s | 700072KiB |
-| Frozen baseline repeat6601 | 9.140s | 13.291s | 674364KiB |
-| Candidate repeat6603 | 8.963s | 13.121s | 687532KiB |
+| Unprofiled run             | Two-frame wall time | Two-frame CPU time | Peak child RSS |
+| -------------------------- | ------------------: | -----------------: | -------------: |
+| Frozen baseline6594        |              9.082s |            13.504s |      695720KiB |
+| Candidate6600              |              9.879s |            16.124s |      700072KiB |
+| Frozen baseline repeat6601 |              9.140s |            13.291s |      674364KiB |
+| Candidate repeat6603       |              8.963s |            13.121s |      687532KiB |
 
 The candidate averages9.421s against9.111s for the baseline:3.4% slower wall
 time and9.1% higher CPU time. Its results vary substantially and establish no
@@ -273,11 +273,11 @@ owners, 20 assertions per sample, six paired forward/reverse passes. It uses
 real opaque recipes and native Sets; it grants no Source or gameplay authority.
 The repeat loads hash-checked frozen bundles of all three implementations.
 
-| Case | Baseline median | Retained median | Repeated gain |
-| --- | ---: | ---: | ---: |
-| Empty flags | 8.80–9.15 ms | 2.38–2.44 ms | 3.7× |
-| Sparse low bits | 9.58–10.01 ms | 3.45–3.55 ms | 2.8× |
-| Bit 31 | 9.33–9.76 ms | 8.44–8.85 ms | 1.1× |
+| Case            | Baseline median | Retained median | Repeated gain |
+| --------------- | --------------: | --------------: | ------------: |
+| Empty flags     |    8.80–9.15 ms |    2.38–2.44 ms |          3.7× |
+| Sparse low bits |   9.58–10.01 ms |    3.45–3.55 ms |          2.8× |
+| Bit 31          |    9.33–9.76 ms |    8.44–8.85 ms |          1.1× |
 
 The retained whole-scene runs take 43.05 s and 43.57 s. Their difference from
 baseline is within observed variation. The local flag-validation benefit is
@@ -334,12 +334,12 @@ Ground validation also have large inclusive costs. Inclusive sample percentages
 overlap and must not be added. This profile includes the failing frame and
 identifies likely costs rather than certifying a completed workload.
 
-| Run | Hypothesis | Measured wall time | Peak RSS | Decision |
-| --- | --- | ---: | ---: | --- |
-| Baseline575 | Current gameplay implementation | 68.741 s | 681464 KiB | Retained |
-| Variant576 | Bind captured raw-validation intrinsics once to avoid transient call arrays | 68.815 s | 676652 KiB | Reverted; no useful gain |
-| Baseline577 | Repeat unchanged implementation | 67.833 s | 680000 KiB | Retained |
-| Variant578 | Extend an existing immutable recipe-identity borrow through one synchronous native transaction | 68.134 s | 691032 KiB | Reverted; no useful gain |
+| Run         | Hypothesis                                                                                     | Measured wall time |   Peak RSS | Decision                 |
+| ----------- | ---------------------------------------------------------------------------------------------- | -----------------: | ---------: | ------------------------ |
+| Baseline575 | Current gameplay implementation                                                                |           68.741 s | 681464 KiB | Retained                 |
+| Variant576  | Bind captured raw-validation intrinsics once to avoid transient call arrays                    |           68.815 s | 676652 KiB | Reverted; no useful gain |
+| Baseline577 | Repeat unchanged implementation                                                                |           67.833 s | 680000 KiB | Retained                 |
+| Variant578  | Extend an existing immutable recipe-identity borrow through one synchronous native transaction |           68.134 s | 691032 KiB | Reverted; no useful gain |
 
 The search budget was two single-hypothesis variants, at most 120 seconds per
 scene, with no original-data writes. All four complete runs preserve the
@@ -383,13 +383,13 @@ including its acquired-query count check. Preflight and apply still rerun the
 complete review, and all Source, allocation and mutable-state checks remain.
 No validation result is cached between calls.
 
-| Unprofiled run | Wall time | Peak RSS |
-| --- | ---: | ---: |
-| Prior baseline575 | 68.741 s | 681464 KiB |
-| Prior baseline577 | 67.833 s | 680000 KiB |
-| Independent-close candidate580 | 65.718 s | 679912 KiB |
-| Candidate repeat581 | 66.355 s | 679160 KiB |
-| Frozen baseline repeat582 | 69.096 s | 681164 KiB |
+| Unprofiled run                 | Wall time |   Peak RSS |
+| ------------------------------ | --------: | ---------: |
+| Prior baseline575              |  68.741 s | 681464 KiB |
+| Prior baseline577              |  67.833 s | 680000 KiB |
+| Independent-close candidate580 |  65.718 s | 679912 KiB |
+| Candidate repeat581            |  66.355 s | 679160 KiB |
+| Frozen baseline repeat582      |  69.096 s | 681164 KiB |
 
 The three unprofiled baseline runs average 68.557 s; the two candidate runs
 average 66.037 s, a measured improvement of about 3.7% in this scene. Both
@@ -487,12 +487,12 @@ read current transforms and flags while paused; disabling an effect still
 removes only its owned filter. No effect result is cached, and the viewport
 culling admission checks remain unchanged.
 
-| Native run | Mean draw time | Complete button sequence | Peak child RSS |
-| --- | ---: | ---: | ---: |
-| Baseline6031 | 258.3ms | 213.829s | 806640KiB |
-| Baseline6034, detailed observer | 254.7ms | 209.835s | 683476KiB |
-| Inactive-geometry variant6052 | 137.2ms | 156.999s | 680456KiB |
-| Variant repeat6054 | 130.0ms | 148.989s | 736868KiB |
+| Native run                      | Mean draw time | Complete button sequence | Peak child RSS |
+| ------------------------------- | -------------: | -----------------------: | -------------: |
+| Baseline6031                    |        258.3ms |                 213.829s |      806640KiB |
+| Baseline6034, detailed observer |        254.7ms |                 209.835s |      683476KiB |
+| Inactive-geometry variant6052   |        137.2ms |                 156.999s |      680456KiB |
+| Variant repeat6054              |        130.0ms |                 148.989s |      736868KiB |
 
 The two-run means improve by about 48% for draw time and 28% for the complete
 sequence. Startup, checkpoints and simulation are included only in the latter.
@@ -569,13 +569,13 @@ profile only: ordinary private views are refreshed after startup and still
 authorize every attack. No additional loading concurrency or simulation pause
 is introduced.
 
-| Complete native run | Mean culling | Mean draw | Button sequence | Peak child RSS |
-| --- | ---: | ---: | ---: | ---: |
-| Prior baseline6052 | 103.9ms | 137.2ms | 156.999s | 680456KiB |
-| Prior baseline6054 | 98.4ms | 130.0ms | 148.989s | 736868KiB |
-| Culling-only6088 | 83.2ms | 116.8ms | 139.871s | 682904KiB |
-| Culling + artwork6100 | 83.9ms | 115.8ms | 121.937s | 736876KiB |
-| Final repeat6101 | 84.7ms | 117.2ms | 119.570s | 677936KiB |
+| Complete native run   | Mean culling | Mean draw | Button sequence | Peak child RSS |
+| --------------------- | -----------: | --------: | --------------: | -------------: |
+| Prior baseline6052    |      103.9ms |   137.2ms |        156.999s |      680456KiB |
+| Prior baseline6054    |       98.4ms |   130.0ms |        148.989s |      736868KiB |
+| Culling-only6088      |       83.2ms |   116.8ms |        139.871s |      682904KiB |
+| Culling + artwork6100 |       83.9ms |   115.8ms |        121.937s |      736876KiB |
+| Final repeat6101      |       84.7ms |   117.2ms |        119.570s |      677936KiB |
 
 The two final runs average about 17% less culling time, 13% less draw time and
 21% less complete-sequence time than the two prior baselines. The latter
@@ -638,12 +638,12 @@ all strong scratch references clear before return or an async yield. No world
 state, validation verdict or gameplay permission is cached. Commit checks still
 run after callback return. No save or protocol fields change; rules125 remains.
 
-| Unprofiled run | Wall time | CPU time | Peak child RSS |
-| --- | ---: | ---: | ---: |
-| Frozen baseline 6296 | 104.139 s | 152.933 s | 693180 KiB |
-| Scoped callback 6297 | 89.859 s | 130.114 s | 683364 KiB |
-| Frozen baseline repeat 6298 | 99.440 s | 136.640 s | 697988 KiB |
-| Scoped callback repeat 6299 | 94.089 s | 143.255 s | 705608 KiB |
+| Unprofiled run              | Wall time |  CPU time | Peak child RSS |
+| --------------------------- | --------: | --------: | -------------: |
+| Frozen baseline 6296        | 104.139 s | 152.933 s |     693180 KiB |
+| Scoped callback 6297        |  89.859 s | 130.114 s |     683364 KiB |
+| Frozen baseline repeat 6298 |  99.440 s | 136.640 s |     697988 KiB |
+| Scoped callback repeat 6299 |  94.089 s | 143.255 s |     705608 KiB |
 
 Mean wall time falls from 101.790 s to 91.974 s, a 9.6% reduction. Both candidate
 runs are below both baselines. CPU and RSS ranges overlap; a consistent CPU
@@ -716,13 +716,13 @@ active-map and installed-Off checks. It grants no movement, mutation, restore
 or validation-cache permission. Separate invocations and commit boundaries
 retain their complete reviews.
 
-| Unprofiled run | Wall time | CPU time | Peak child RSS |
-| --- | ---: | ---: | ---: |
-| Frozen baseline 6321 | 95.245 s | 152.795 s | 692224 KiB |
-| Deferred projection 6323 | 92.733 s | 150.025 s | 656476 KiB |
-| Deferred and paired 6325 | 85.810 s | 126.417 s | 673204 KiB |
-| Frozen baseline repeat 6326 | 91.605 s | 134.543 s | 654300 KiB |
-| Deferred and paired repeat 6327 | 87.580 s | 125.993 s | 668352 KiB |
+| Unprofiled run                  | Wall time |  CPU time | Peak child RSS |
+| ------------------------------- | --------: | --------: | -------------: |
+| Frozen baseline 6321            |  95.245 s | 152.795 s |     692224 KiB |
+| Deferred projection 6323        |  92.733 s | 150.025 s |     656476 KiB |
+| Deferred and paired 6325        |  85.810 s | 126.417 s |     673204 KiB |
+| Frozen baseline repeat 6326     |  91.605 s | 134.543 s |     654300 KiB |
+| Deferred and paired repeat 6327 |  87.580 s | 125.993 s |     668352 KiB |
 
 The first variant's single 2.6% result is within baseline variation; no separate
 speedup is accepted for it. The retained combined variant reduces mean wall
@@ -787,12 +787,12 @@ when present. It retains fresh descriptor, value, collection, ownership and
 lifetime checks. No validation result is cached. The earlier profile motivated
 this experiment; it does not establish that the wider scope improves runtime.
 
-| Unprofiled run | Frame wall time | Frame CPU time | Peak child RSS |
-| --- | ---: | ---: | ---: |
-| Frozen baseline 6511 | 9.088 s | 13.414 s | 649512 KiB |
-| Candidate 6512 | 9.507 s | 14.191 s | 656956 KiB |
-| Frozen baseline repeat 6513 | 9.715 s | 15.556 s | 701836 KiB |
-| Candidate repeat 6514 | 9.556 s | 15.212 s | 701084 KiB |
+| Unprofiled run              | Frame wall time | Frame CPU time | Peak child RSS |
+| --------------------------- | --------------: | -------------: | -------------: |
+| Frozen baseline 6511        |         9.088 s |       13.414 s |     649512 KiB |
+| Candidate 6512              |         9.507 s |       14.191 s |     656956 KiB |
+| Frozen baseline repeat 6513 |         9.715 s |       15.556 s |     701836 KiB |
+| Candidate repeat 6514       |         9.556 s |       15.212 s |     701084 KiB |
 
 The candidate averages 9.532 s against the baseline's 9.402 s: 1.4% slower wall
 time and 1.5% slower CPU time. Variation overlaps. There is no repeatable gain,
@@ -843,10 +843,10 @@ in Ground and runtime references. It shares native descriptor, key and
 prototype observations only until the batch returns or throws, retaining the
 individual comparisons and excluding typed-array observations.
 
-| Unprofiled run | Movement wall time | Movement CPU time | Peak process RSS |
-| --- | ---: | ---: | ---: |
-| Frozen baseline | 85.545 s | 126.871 s | 782520 KiB |
-| Raw-batch candidate | 85.957 s | 125.438 s | 773704 KiB |
+| Unprofiled run      | Movement wall time | Movement CPU time | Peak process RSS |
+| ------------------- | -----------------: | ----------------: | ---------------: |
+| Frozen baseline     |           85.545 s |         126.871 s |       782520 KiB |
+| Raw-batch candidate |           85.957 s |         125.438 s |       773704 KiB |
 
 This single pair shows no meaningful speedup. The candidate is rejected before
 repeat or holdout qualification; the three engine files are restored byte for

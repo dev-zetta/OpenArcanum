@@ -30,7 +30,6 @@ The world pickup counter is transient world-owned state. This insertion seam add
 
 Native basis:00466510 carrying/incoming/capacity and inventory-grid order;00461810 ->00466640;00466640 calls0045F790 before linking,0045F820 at0046693F, NPCflag0x40 write at00466964, then00466D60/Insert21.0045F820 returns without effects only for an unchanged fresh tier. Full pickup construction/effect additionally require the separate current counter, combat/control checks, live target and actual common Queue/ART owners.
 
-
 ## Read-only eligibility and same-draft request foundations
 
 The captured probeAuthorityOriginalNpcEquipmentInsertion entry now exposes
@@ -172,7 +171,6 @@ birth/rebind, full outer undo/retry or subsequent pickup is claimed by that
 run. Production automatic pickup remains gated. Subsequent diagnostics retain
 the same memory and native simulation budgets.
 
-
 ## Targeted allocating reads (experimental)
 
 Registered NPC spatial planning now reads the actual objects in every private
@@ -216,7 +214,6 @@ replace complete Ground membership with only the operation actors.
 Production build19 passes on runtime212 in 89.559 seconds, with all
 4,078 monitored inputs unchanged. This documentation records that completed
 build; it does not change the runtime or turn the diagnostic into acceptance.
-
 
 ## Native Map reads (experimental)
 
@@ -269,7 +266,6 @@ history-only grouping is therefore not a material optimization for this run.
 Further callback-free grouping needs fresh, exact private provider/lease
 provenance. Complete population or binding validation must not be replaced by
 a caller-selected purity flag or cached mutable verdict.
-
 
 ## Prepared-before fixed binding groups (experimental)
 
@@ -330,7 +326,6 @@ identify the exact unfinished tail. Source and unstructured provider checks
 still require investigation. These checks and the completed build do not
 establish untraced original-data acceptance. Production automatic pickup
 remains disabled.
-
 
 ## Fixed current binding checks (experimental)
 
@@ -401,7 +396,6 @@ gain. Common apply, full outer undo/retry and subsequent pickup remain
 unwitnessed. These focused checks and the completed build do not establish
 original-data end-state acceptance. Production automatic pickup remains
 disabled.
-
 
 ## Named full population reads
 
@@ -640,13 +634,13 @@ its runtime inputs match the tested engine.
 Source248 completes the same two native 3,428-row censuses and natural cleanup.
 Observed instrumented phase spans are:
 
-| Phase | Source247 | Source248 |
-| --- | ---: | ---: |
-| Population factory | 24.604 s | 8.022 s |
-| First population read | 21.318 s | 2.589 s |
-| Spatial plan | 24.125 s | 2.428 s |
-| Second population read | 21.092 s | 2.617 s |
-| Registered preparation to intentional boundary and cleanup | 126.215 s | 51.172 s |
+| Phase                                                      | Source247 | Source248 |
+| ---------------------------------------------------------- | --------: | --------: |
+| Population factory                                         |  24.604 s |   8.022 s |
+| First population read                                      |  21.318 s |   2.589 s |
+| Spatial plan                                               |  24.125 s |   2.428 s |
+| Second population read                                     |  21.092 s |   2.617 s |
+| Registered preparation to intentional boundary and cleanup | 126.215 s |  51.172 s |
 
 Source248 finishes in **133.139 seconds**, with peak RSS **1,067,397,120 bytes**,
 no watchdog stop and **1,277 unchanged inputs**. These are single instrumented
@@ -692,13 +686,13 @@ spatial finalization and cleanup/retry. Production build31 passes in
 Source252 passes the same common-after diagnostic and natural cleanup with both
 native reads completing the unchanged 3,428-row census:
 
-| Phase | Source251, runtime263 | Source252, runtime271 |
-| --- | ---: | ---: |
-| Reference preparation | 36.832 s | 38.528 s |
-| Spatial plan | 2.329 s | 2.301 s |
-| Spatial-link preparation | 56.490 s | 32.449 s |
-| Common preparation | 107.415 s | 108.663 s |
-| Registered preparation through boundary/cleanup | 211.174 s | 190.328 s |
+| Phase                                           | Source251, runtime263 | Source252, runtime271 |
+| ----------------------------------------------- | --------------------: | --------------------: |
+| Reference preparation                           |              36.832 s |              38.528 s |
+| Spatial plan                                    |               2.329 s |               2.301 s |
+| Spatial-link preparation                        |              56.490 s |              32.449 s |
+| Common preparation                              |             107.415 s |             108.663 s |
+| Registered preparation through boundary/cleanup |             211.174 s |             190.328 s |
 
 The complete diagnostic takes **273.997 seconds**, peak RSS
 **1,094,811,648 bytes**, with no watchdog stop and **1,281 unchanged inputs**.
@@ -709,7 +703,6 @@ overlap and must not be added together. Common preparation still spends about
 separate operation respecting before/after Candidate state. No complete
 transaction pass or autonomous pickup acceptance is claimed. Production
 automatic pickup remains disabled.
-
 
 ## Candidate-selected allocation and cold classifier acquisition
 
@@ -748,13 +741,13 @@ build32 passes in **88.531 seconds**, with **4,085 unchanged inputs**.
 Source256 passes common acquisition and natural teardown, retaining both native
 3,428-row censuses and both actual acquired receipts:
 
-| Phase | Source252, runtime271 | Source256, runtime277 |
-| --- | ---: | ---: |
-| Reference preparation | 38.528 s | 36.397 s |
-| Spatial plan | 2.301 s | 2.365 s |
-| Spatial-link preparation | 32.449 s | 32.623 s |
-| Common preparation | 108.663 s | 71.489 s |
-| Registered preparation through boundary/cleanup | 190.328 s | 150.724 s |
+| Phase                                           | Source252, runtime271 | Source256, runtime277 |
+| ----------------------------------------------- | --------------------: | --------------------: |
+| Reference preparation                           |              38.528 s |              36.397 s |
+| Spatial plan                                    |               2.301 s |               2.365 s |
+| Spatial-link preparation                        |              32.449 s |              32.623 s |
+| Common preparation                              |             108.663 s |              71.489 s |
+| Registered preparation through boundary/cleanup |             190.328 s |             150.724 s |
 
 The diagnostic completes in **235.522 seconds**, peak RSS
 **1082314752 bytes**, no watchdog stop and **1281 unchanged inputs**.
@@ -764,7 +757,6 @@ scale quadratically; this does not certify frame-time performance.
 Full untraced Source257 remains **incomplete** after **430.111 seconds**, with peak RSS **1066393600 bytes** and **1278 unchanged inputs**. Recorded registration markers are `late-undo-enter`. No complete outer-transaction or pickup-tail acceptance is claimed. The untraced log does not establish an exact inner phase beyond those markers; an unchanged rerun or a higher cap is not warranted.
 
 Production automatic pickup remains disabled pending its separate acceptance.
-
 
 ## Finalized-world preflight before physical application
 
@@ -801,7 +793,6 @@ tail. Full Source257 remains incomplete. The next diagnostic uses the exact
 original late-common-apply fault and outer undo oracle, returning before retry,
 with scalar apply/rollback step markers. Production automatic pickup stays gated.
 
-
 ## Opaque allocation-revision reads
 
 Runtime282 adds a prepared-registration operation beginning before the current
@@ -826,12 +817,12 @@ as a successful admission rejection. Production build33 passes in
 
 The same original-game late-undo diagnostic compares runtime277 with runtime282:
 
-| Observed boundary | Source259, runtime277 | Source260, runtime282 |
-| --- | ---: | ---: |
-| Common preparation returned | 70.436 s | 51.362 s |
-| Finalized preflight returned | 70.195 s | 60.187 s |
-| Final common step dispatch, trace time | 294.260 s | 261.506 s |
-| Birth rollback entered, trace time | 385.463 s | 342.951 s |
+| Observed boundary                      | Source259, runtime277 | Source260, runtime282 |
+| -------------------------------------- | --------------------: | --------------------: |
+| Common preparation returned            |              70.436 s |              51.362 s |
+| Finalized preflight returned           |              70.195 s |              60.187 s |
+| Final common step dispatch, trace time |             294.260 s |             261.506 s |
+| Birth rollback entered, trace time     |             385.463 s |             342.951 s |
 
 These are single instrumented observations. Apply steps0–6 returned in both
 runs. The final step was dispatched and rollback of that step started; neither
@@ -1051,7 +1042,6 @@ and production automatic pickup was disabled. Its then-proposed normal Server
 producer test was not installed or executed by that verification. The following
 activation record carries the newer, separately qualified scope.
 
-
 ## Latest bounded loose-item Host activation
 
 The opt-in `source-critter-recurring-agenda-v1` Host uses the exact51176-byte
@@ -1205,12 +1195,12 @@ observer, single original seed, driver and assertions as Source272. The 12 norma
 frames still accept 600 real milliseconds and finish movement, insertion,
 Standing, cleanup and actual equipment maintenance.
 
-| Measurement | Source272 | Source273 |
-| --- | ---: | ---: |
-| RawPlanningData sampled SELF | 270.528 s | 249.153 s |
+| Measurement                                        | Source272 | Source273 |
+| -------------------------------------------------- | --------: | --------: |
+| RawPlanningData sampled SELF                       | 270.528 s | 249.153 s |
 | Replaced callback family plus residual helper SELF | 139.186 s | 124.585 s |
-| Whole job wall time | 670.248 s | 666.878 s |
-| Normal-frame phase wall time | 185.420 s | 186.662 s |
+| Whole job wall time                                | 670.248 s | 666.878 s |
+| Normal-frame phase wall time                       | 185.420 s | 186.662 s |
 
 The module and callback-family rows overlap. They cannot be added to each other
 or to wall-time phases. The unchanged Lookup validator provides a control;
@@ -1263,13 +1253,13 @@ regression.
 Source280 then passes the same original-data scenario and read-only observer,
 with only References and Manager changed in its 48-file runtime basis:
 
-| Measurement | Source279 | Source280 |
-| --- | ---: | ---: |
-| Reference module sampled SELF | 122.773 s | 115.065 s |
-| Environment validator sampled SELF | 84.611 s | 77.622 s |
-| Normal producer phase wall time | 246.819 s | 235.245 s |
-| Normal-frame phase wall time | 192.648 s | 194.013 s |
-| Whole job wall time | 510.506 s | 501.170 s |
+| Measurement                        | Source279 | Source280 |
+| ---------------------------------- | --------: | --------: |
+| Reference module sampled SELF      | 122.773 s | 115.065 s |
+| Environment validator sampled SELF |  84.611 s |  77.622 s |
+| Normal producer phase wall time    | 246.819 s | 235.245 s |
+| Normal-frame phase wall time       | 192.648 s | 194.013 s |
+| Whole job wall time                | 510.506 s | 501.170 s |
 
 Function SELF is included in module SELF; these rows overlap and cannot be
 added. This one sequential pair supports a modest local reduction, about 6.3%
@@ -1323,14 +1313,14 @@ Two observations outside timed Server/frame calls record 5,761 successful shared
 reads across three routes, zero fallback and zero faults during the normal loop.
 The observations confer no Source, query, draft or execution permission.
 
-| Measurement | Current baseline | Candidate | Change |
-| --- | ---: | ---: | ---: |
-| Twelve normal frames, harness inclusive | 189.687 s | 175.961 s | 7.24% lower |
-| NPC Agenda, invocation inclusive | 123.601 s | 108.747 s | 12.02% lower |
-| Native movement, invocation inclusive | 52.929 s | 53.790 s | 1.63% higher |
-| Final frame with completion/equipment | 62.786 s | 59.235 s | 5.66% lower |
-| Producer Server invocation | 230.426 s | 221.431 s | 3.90% lower |
-| Whole guarded job | 495.107 s | 473.725 s | 4.32% lower |
+| Measurement                             | Current baseline | Candidate |       Change |
+| --------------------------------------- | ---------------: | --------: | -----------: |
+| Twelve normal frames, harness inclusive |        189.687 s | 175.961 s |  7.24% lower |
+| NPC Agenda, invocation inclusive        |        123.601 s | 108.747 s | 12.02% lower |
+| Native movement, invocation inclusive   |         52.929 s |  53.790 s | 1.63% higher |
+| Final frame with completion/equipment   |         62.786 s |  59.235 s |  5.66% lower |
+| Producer Server invocation              |        230.426 s | 221.431 s |  3.90% lower |
+| Whole guarded job                       |        495.107 s | 473.725 s |  4.32% lower |
 
 These are one sequential matched pair, not a statistical performance guarantee.
 Method timings are nested and cannot be added; the normal harness also includes
@@ -1376,7 +1366,6 @@ Local controlling evidence:
 - [Native production supervision](../local-data/test-results/2026-10-26-npc-healing/native-owner-healing12-supervision.json).
 - [Independent native acceptance](../local-data/test-results/2026-10-27-engine-reimplementation/native12-acceptance528.json).
 
-
 ## Synchronous route identity reuse
 
 A fresh actual529 baseline and matched actual530 run retain the full original
@@ -1397,14 +1386,14 @@ tables; return, throw and disposal clear them before another job or frame. Full
 Raw planning recipes keep their original path. This does not cache a successful
 validation, pose or Source permission.
 
-| Measurement | Fresh baseline529 | Identity reuse530 | Change |
-| --- | ---: | ---: | ---: |
-| Twelve normal frames, harness inclusive | 172.490 s | 153.450 s | 11.04% lower |
-| NPC Agenda, invocation inclusive | 106.037 s | 88.590 s | 16.45% lower |
-| Native movement, invocation inclusive | 53.258 s | 51.931 s | 2.49% lower |
-| Final frame with completion/equipment | 57.394 s | 50.894 s | 11.32% lower |
-| Producer Server invocation | 230.539 s | 225.585 s | 2.15% lower |
-| Whole guarded job | 479.257 s | 454.208 s | 5.23% lower |
+| Measurement                             | Fresh baseline529 | Identity reuse530 |       Change |
+| --------------------------------------- | ----------------: | ----------------: | -----------: |
+| Twelve normal frames, harness inclusive |         172.490 s |         153.450 s | 11.04% lower |
+| NPC Agenda, invocation inclusive        |         106.037 s |          88.590 s | 16.45% lower |
+| Native movement, invocation inclusive   |          53.258 s |          51.931 s |  2.49% lower |
+| Final frame with completion/equipment   |          57.394 s |          50.894 s | 11.32% lower |
+| Producer Server invocation              |         230.539 s |         225.585 s |  2.15% lower |
+| Whole guarded job                       |         479.257 s |         454.208 s |  5.23% lower |
 
 The normal loop accepts the same twelve 50 ms inputs and advances game/native
 time from 6000 to 10800. Same-Food insertion, Standing at the 166 ms interval,

@@ -4,14 +4,9 @@ import { createHash } from 'node:crypto'
 export const MODULE_MANIFEST_FORMAT = 'openarcanum-module' as const
 export const MODULE_MANIFEST_VERSION = 1 as const
 
-export type ModuleContentProfile =
-  | 'owned'
-  | 'shrouded-hills-reference-1074-v1'
-  | 'arcanum-1074-full-v1'
+export type ModuleContentProfile = 'owned' | 'shrouded-hills-reference-1074-v1' | 'arcanum-1074-full-v1'
 
-export type ModuleRulesProfile =
-  | 'owned-workshop-v1'
-  | 'source-native-unified-v1'
+export type ModuleRulesProfile = 'owned-workshop-v1' | 'source-native-unified-v1'
 
 export interface ModuleDependency {
   readonly id: string
@@ -54,10 +49,22 @@ const CONTENT_PROFILES = new Set<string>(['owned', 'shrouded-hills-reference-107
 const RULES_PROFILES = new Set<string>(['owned-workshop-v1', 'source-native-unified-v1'])
 
 const ALLOWED_KEYS = new Set([
-  'format', 'version', 'id', 'name', 'semver', 'engineProtocol',
-  'contentProfile', 'rulesProfile', 'entryMapId', 'maps',
-  'dependencies', 'conflicts', 'loadOrder', 'scriptManifest',
-  'assetsRoot', 'retailCatalog',
+  'format',
+  'version',
+  'id',
+  'name',
+  'semver',
+  'engineProtocol',
+  'contentProfile',
+  'rulesProfile',
+  'entryMapId',
+  'maps',
+  'dependencies',
+  'conflicts',
+  'loadOrder',
+  'scriptManifest',
+  'assetsRoot',
+  'retailCatalog',
 ])
 
 function fail(code: string, message: string): never {
@@ -70,7 +77,10 @@ export function parseSemver(version: string): readonly [number, number, number, 
   return [Number(match[1]), Number(match[2]), Number(match[3]), match[4] ?? '']
 }
 
-function compareSemver(a: readonly [number, number, number, string], b: readonly [number, number, number, string]): number {
+function compareSemver(
+  a: readonly [number, number, number, string],
+  b: readonly [number, number, number, string],
+): number {
   if (a[0] !== b[0]) return a[0] - b[0]
   if (a[1] !== b[1]) return a[1] - b[1]
   if (a[2] !== b[2]) return a[2] - b[2]
@@ -85,7 +95,12 @@ export function satisfiesSemverRange(version: string, range: string): boolean {
   const match = RANGE_RE.exec(range)
   if (!match) fail('INVALID_MODULE_MANIFEST', `invalid semverRange "${range}"`)
   const op = match[1] ?? '='
-  const target: readonly [number, number, number, string] = [Number(match[2]), Number(match[3]), Number(match[4]), match[5] ?? '']
+  const target: readonly [number, number, number, string] = [
+    Number(match[2]),
+    Number(match[3]),
+    Number(match[4]),
+    match[5] ?? '',
+  ]
   const cmp = compareSemver(parsed, target)
   if (op === '=') return cmp === 0
   if (op === '>=') return cmp >= 0
@@ -113,7 +128,12 @@ export function parseModuleManifest(raw: unknown): ModuleManifest {
   if (typeof obj.id !== 'string' || !MODULE_ID_RE.test(obj.id)) {
     fail('INVALID_MODULE_MANIFEST', 'invalid module id')
   }
-  if (typeof obj.name !== 'string' || obj.name.trim().length < 1 || obj.name.length > 100 || CONTROL_CHARS.test(obj.name)) {
+  if (
+    typeof obj.name !== 'string' ||
+    obj.name.trim().length < 1 ||
+    obj.name.length > 100 ||
+    CONTROL_CHARS.test(obj.name)
+  ) {
     fail('INVALID_MODULE_MANIFEST', 'invalid module name')
   }
   if (typeof obj.semver !== 'string') fail('INVALID_MODULE_MANIFEST', 'semver must be a string')
@@ -123,7 +143,8 @@ export function parseModuleManifest(raw: unknown): ModuleManifest {
   if (typeof obj.engineProtocol === 'number' && Number.isSafeInteger(obj.engineProtocol) && obj.engineProtocol >= 1) {
     engineProtocol = Object.freeze([obj.engineProtocol, obj.engineProtocol] as const)
   } else if (
-    Array.isArray(obj.engineProtocol) && obj.engineProtocol.length === 2 &&
+    Array.isArray(obj.engineProtocol) &&
+    obj.engineProtocol.length === 2 &&
     obj.engineProtocol.every(v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1) &&
     (obj.engineProtocol[0] as number) <= (obj.engineProtocol[1] as number)
   ) {
@@ -138,7 +159,12 @@ export function parseModuleManifest(raw: unknown): ModuleManifest {
   if (typeof obj.rulesProfile !== 'string' || !RULES_PROFILES.has(obj.rulesProfile)) {
     fail('INVALID_MODULE_MANIFEST', 'unsupported rulesProfile')
   }
-  if (typeof obj.entryMapId !== 'string' || obj.entryMapId.trim().length < 1 || obj.entryMapId.length > 128 || CONTROL_CHARS.test(obj.entryMapId)) {
+  if (
+    typeof obj.entryMapId !== 'string' ||
+    obj.entryMapId.trim().length < 1 ||
+    obj.entryMapId.length > 128 ||
+    CONTROL_CHARS.test(obj.entryMapId)
+  ) {
     fail('INVALID_MODULE_MANIFEST', 'invalid entryMapId')
   }
   if (!Array.isArray(obj.maps) || obj.maps.length < 1 || obj.maps.length > 512) {
@@ -147,7 +173,13 @@ export function parseModuleManifest(raw: unknown): ModuleManifest {
   const mapSet = new Set<string>()
   const maps: string[] = []
   for (const mapName of obj.maps) {
-    if (typeof mapName !== 'string' || mapName.trim().length < 1 || mapName.length > 128 || CONTROL_CHARS.test(mapName) || mapSet.has(mapName)) {
+    if (
+      typeof mapName !== 'string' ||
+      mapName.trim().length < 1 ||
+      mapName.length > 128 ||
+      CONTROL_CHARS.test(mapName) ||
+      mapSet.has(mapName)
+    ) {
       fail('INVALID_MODULE_MANIFEST', `invalid or duplicate map "${String(mapName)}"`)
     }
     mapSet.add(mapName)
@@ -164,9 +196,15 @@ export function parseModuleManifest(raw: unknown): ModuleManifest {
       fail('INVALID_MODULE_MANIFEST', 'dependencies must be an array of at most 64 entries')
     }
     for (const dep of obj.dependencies) {
-      if (!dep || typeof dep !== 'object' || Array.isArray(dep)) fail('INVALID_MODULE_MANIFEST', 'invalid dependency entry')
+      if (!dep || typeof dep !== 'object' || Array.isArray(dep))
+        fail('INVALID_MODULE_MANIFEST', 'invalid dependency entry')
       const depObj = dep as Record<string, unknown>
-      if (typeof depObj.id !== 'string' || !MODULE_ID_RE.test(depObj.id) || depObj.id === obj.id || depSeen.has(depObj.id)) {
+      if (
+        typeof depObj.id !== 'string' ||
+        !MODULE_ID_RE.test(depObj.id) ||
+        depObj.id === obj.id ||
+        depSeen.has(depObj.id)
+      ) {
         fail('INVALID_MODULE_MANIFEST', `invalid or duplicate dependency id "${String(depObj.id)}"`)
       }
       if (typeof depObj.semverRange !== 'string' || !RANGE_RE.test(depObj.semverRange)) {
@@ -261,7 +299,10 @@ export function resolveModuleLoadOrder(
   for (const m of manifests) {
     if (byId.has(m.id)) fail('DUPLICATE_MODULE', `duplicate module id "${m.id}"`)
     if (protocolVersion < m.engineProtocol[0] || protocolVersion > m.engineProtocol[1]) {
-      fail('INCOMPATIBLE_ENGINE_PROTOCOL', `module "${m.id}" requires protocol ${m.engineProtocol[0]}..${m.engineProtocol[1]} (current ${protocolVersion})`)
+      fail(
+        'INCOMPATIBLE_ENGINE_PROTOCOL',
+        `module "${m.id}" requires protocol ${m.engineProtocol[0]}..${m.engineProtocol[1]} (current ${protocolVersion})`,
+      )
     }
     byId.set(m.id, m)
   }
@@ -274,9 +315,13 @@ export function resolveModuleLoadOrder(
     }
     for (const dep of m.dependencies) {
       const target = byId.get(dep.id)
-      if (!target) fail('MISSING_DEPENDENCY', `module "${m.id}" requires missing dependency "${dep.id}" (${dep.semverRange})`)
+      if (!target)
+        fail('MISSING_DEPENDENCY', `module "${m.id}" requires missing dependency "${dep.id}" (${dep.semverRange})`)
       if (!satisfiesSemverRange(target.semver, dep.semverRange)) {
-        fail('DEPENDENCY_VERSION_MISMATCH', `module "${m.id}" requires "${dep.id}" ${dep.semverRange}, found ${target.semver}`)
+        fail(
+          'DEPENDENCY_VERSION_MISMATCH',
+          `module "${m.id}" requires "${dep.id}" ${dep.semverRange}, found ${target.semver}`,
+        )
       }
     }
   }

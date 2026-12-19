@@ -58,11 +58,13 @@ export default class TurnBasedCombatScheduler {
   #turnStartedAtMs = 0
   #combatants: TurnCombatant[] = []
 
-  constructor(options: {
-    readonly initialMode?: CombatMode
-    readonly allowTurnBased?: boolean
-    readonly turnTimeoutMs?: number | null
-  } = {}) {
+  constructor(
+    options: {
+      readonly initialMode?: CombatMode
+      readonly allowTurnBased?: boolean
+      readonly turnTimeoutMs?: number | null
+    } = {},
+  ) {
     this.#allowTurnBased = options.allowTurnBased ?? true
     this.#mode = options.initialMode ?? 'real-time'
     if (this.#mode !== 'real-time' && !this.#allowTurnBased) {
@@ -71,9 +73,15 @@ export default class TurnBasedCombatScheduler {
     this.#turnTimeoutMs = options.turnTimeoutMs ?? null
   }
 
-  get mode(): CombatMode { return this.#mode }
-  get active(): boolean { return this.#active }
-  get round(): number { return this.#round }
+  get mode(): CombatMode {
+    return this.#mode
+  }
+  get active(): boolean {
+    return this.#active
+  }
+  get round(): number {
+    return this.#round
+  }
 
   setMode(mode: CombatMode): void {
     if (mode !== 'real-time' && !this.#allowTurnBased) {
@@ -97,7 +105,9 @@ export default class TurnBasedCombatScheduler {
     nowMs = Date.now(),
   ): void {
     if (this.#mode === 'real-time') {
-      throw Object.assign(new Error('Cannot start a turn-based encounter while in real-time mode'), { code: 'NOT_TURN_BASED' })
+      throw Object.assign(new Error('Cannot start a turn-based encounter while in real-time mode'), {
+        code: 'NOT_TURN_BASED',
+      })
     }
     if (!participants.length) {
       throw Object.assign(new Error('At least one combatant is required'), { code: 'EMPTY_ENCOUNTER' })
@@ -143,8 +153,10 @@ export default class TurnBasedCombatScheduler {
    * (up to available fatigue). Reaching 0 fatigue collapses the actor unconscious.
    */
   spendAction(actorId: string, apCost: number, allowOverreach = true): TurnActionCostResult {
-    if (!this.#active) throw Object.assign(new Error('No turn-based encounter is active'), { code: 'NO_ACTIVE_ENCOUNTER' })
-    if (!Number.isSafeInteger(apCost) || apCost < 1) throw Object.assign(new Error('Action AP cost must be >= 1'), { code: 'INVALID_AP_COST' })
+    if (!this.#active)
+      throw Object.assign(new Error('No turn-based encounter is active'), { code: 'NO_ACTIVE_ENCOUNTER' })
+    if (!Number.isSafeInteger(apCost) || apCost < 1)
+      throw Object.assign(new Error('Action AP cost must be >= 1'), { code: 'INVALID_AP_COST' })
     const current = this.activeActor()
     if (!current || current.actorId !== actorId) {
       throw Object.assign(new Error(`It is not ${actorId}'s turn`), { code: 'NOT_YOUR_TURN' })
@@ -165,7 +177,10 @@ export default class TurnBasedCombatScheduler {
     }
     const shortfall = apCost - current.ap
     if (!allowOverreach || current.fatigue < shortfall) {
-      throw Object.assign(new Error(`Insufficient AP (${current.ap}) and fatigue (${current.fatigue}) for ${apCost} AP action`), { code: 'INSUFFICIENT_AP' })
+      throw Object.assign(
+        new Error(`Insufficient AP (${current.ap}) and fatigue (${current.fatigue}) for ${apCost} AP action`),
+        { code: 'INSUFFICIENT_AP' },
+      )
     }
     const apSpent = current.ap
     current.ap = 0
@@ -183,7 +198,8 @@ export default class TurnBasedCombatScheduler {
   }
 
   endTurn(actorId: string, nowMs = Date.now()): string | null {
-    if (!this.#active) throw Object.assign(new Error('No turn-based encounter is active'), { code: 'NO_ACTIVE_ENCOUNTER' })
+    if (!this.#active)
+      throw Object.assign(new Error('No turn-based encounter is active'), { code: 'NO_ACTIVE_ENCOUNTER' })
     const current = this.activeActor()
     if (!current || current.actorId !== actorId) {
       throw Object.assign(new Error(`It is not ${actorId}'s turn`), { code: 'NOT_YOUR_TURN' })
@@ -247,14 +263,18 @@ export default class TurnBasedCombatScheduler {
       activeActorId: this.activeActor()?.actorId ?? null,
       turnStartedAtMs: this.#turnStartedAtMs,
       turnTimeoutMs: this.#turnTimeoutMs,
-      order: Object.freeze(this.#combatants.map(c => Object.freeze({
-        actorId: c.actorId,
-        ap: c.ap,
-        maxAp: c.maxAp,
-        fatigue: c.fatigue,
-        conscious: c.conscious,
-        alive: c.alive,
-      }))),
+      order: Object.freeze(
+        this.#combatants.map(c =>
+          Object.freeze({
+            actorId: c.actorId,
+            ap: c.ap,
+            maxAp: c.maxAp,
+            fatigue: c.fatigue,
+            conscious: c.conscious,
+            alive: c.alive,
+          }),
+        ),
+      ),
     })
   }
 }

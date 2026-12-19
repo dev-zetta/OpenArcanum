@@ -3,6 +3,4 @@ export default class StepState {
   declare elapsed: number
   declare isReenact: boolean
   declare physicsOnly: boolean
-
-
 }

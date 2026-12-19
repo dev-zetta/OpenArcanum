@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { createHash } from 'node:crypto'
 import { types } from 'node:util'
-import { OriginalObjectReader, readOriginalObject, type OriginalObject, type OriginalSourceSpan } from './OriginalObject.cjs'
+import {
+  OriginalObjectReader,
+  readOriginalObject,
+  type OriginalObject,
+  type OriginalSourceSpan,
+} from './OriginalObject.cjs'
 
 /** Reader admission limits, not recovered native allocation limits. */
 export const ORIGINAL_MOBILE_AGGREGATE_LIMITS = Object.freeze({
@@ -28,7 +33,11 @@ export interface OriginalMobileAggregate {
 }
 
 export class OriginalMobileAggregateError extends Error {
-  constructor(readonly sourceEntry: string, readonly offset: number, message: string) {
+  constructor(
+    readonly sourceEntry: string,
+    readonly offset: number,
+    message: string,
+  ) {
     super(`Original mobile aggregate ${sourceEntry}@${offset}: ${message}`)
     this.name = 'OriginalMobileAggregateError'
   }
@@ -52,8 +61,15 @@ function immutable<T>(value: T): T {
  * Private proof: original-ground-queries-2026-10-17/primary-attempt2/00411830.
  */
 export function originalMobileAggregateBasename(name: string): string {
-  if (typeof name !== 'string' || name.length < 1 || name.length > ORIGINAL_MOBILE_AGGREGATE_LIMITS.maxMapNameBytes ||
-    !/^[\x20-\x7e]+$/.test(name) || /[\\/]/.test(name) || name === '.' || name === '..') {
+  if (
+    typeof name !== 'string' ||
+    name.length < 1 ||
+    name.length > ORIGINAL_MOBILE_AGGREGATE_LIMITS.maxMapNameBytes ||
+    !/^[\x20-\x7e]+$/.test(name) ||
+    /[\\/]/.test(name) ||
+    name === '.' ||
+    name === '..'
+  ) {
     throw new OriginalMobileAggregateError('<map-name>', 0, 'Expected a bounded printable ASCII map basename')
   }
   const transformed: string[] = []
@@ -77,7 +93,12 @@ export function originalMobileAggregateBasename(name: string): string {
  * aggregate, apply native save overlays or establish an installed VFS winner.
  */
 export function parseOriginalMobileAggregate(input: Uint8Array, sourceEntry = '<memory>'): OriginalMobileAggregate {
-  if (typeof sourceEntry !== 'string' || sourceEntry.length < 1 || sourceEntry.length > 1024 || sourceEntry.includes('\0')) {
+  if (
+    typeof sourceEntry !== 'string' ||
+    sourceEntry.length < 1 ||
+    sourceEntry.length > 1024 ||
+    sourceEntry.includes('\0')
+  ) {
     throw new OriginalMobileAggregateError('<source-entry>', 0, 'Expected a nonempty bounded source entry without NUL')
   }
   if (types.isProxy(input) || !(input instanceof Uint8Array)) {
@@ -86,7 +107,8 @@ export function parseOriginalMobileAggregate(input: Uint8Array, sourceEntry = '<
   if (input.byteLength > ORIGINAL_MOBILE_AGGREGATE_LIMITS.maxBytes) {
     throw new OriginalMobileAggregateError(sourceEntry, 0, 'Aggregate exceeds byte limit')
   }
-  if (input.byteLength < 16) throw new OriginalMobileAggregateError(sourceEntry, 0, 'Truncated 16-byte aggregate header')
+  if (input.byteLength < 16)
+    throw new OriginalMobileAggregateError(sourceEntry, 0, 'Truncated 16-byte aggregate header')
   const bytes = Buffer.from(input)
   const reader = new OriginalObjectReader(bytes, sourceEntry, 16)
   const objects: OriginalMobileAggregateObject[] = []
@@ -98,8 +120,11 @@ export function parseOriginalMobileAggregate(input: Uint8Array, sourceEntry = '<
     objects.push(immutable({ ...record, ordinal: objects.length }))
   }
   return Object.freeze({
-    format: 'openarcanum-original-mobile-aggregate', version: 1, sourceEntry,
-    sourceSha256: createHash('sha256').update(bytes).digest('hex'), source: span(0, bytes.length),
+    format: 'openarcanum-original-mobile-aggregate',
+    version: 1,
+    sourceEntry,
+    sourceSha256: createHash('sha256').update(bytes).digest('hex'),
+    source: span(0, bytes.length),
     header: Object.freeze({ bytes: bytes.subarray(0, 16).toString('hex'), source: span(0, 16) }),
     objects: Object.freeze(objects),
   })

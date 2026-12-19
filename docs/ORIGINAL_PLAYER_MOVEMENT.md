@@ -75,12 +75,12 @@ Existing private Ghidra exports of that exact executable corroborate the
 recovered C at the addresses below. These are observations about the original
 algorithm, not permissions to skip the authoritative transaction checks here.
 
-| Original operation | Verified shortcut | Relevant identity or flag |
-| --- | --- | --- |
-| `45F820` encumbrance update | Recompute carried weight after an inventory mutation, then return if the encumbrance *tier* has not changed. A tier change updates effect `0x9e` and notifies animation speed. | Critter inventory count/list fields in `Obj.h`; weight walks that critter's inventory, not the loaded map. |
-| `436F30` and `4305D0` animation update | Set `AnimRunInfo.flags` bit `0x80` when speed changes. A movement update recalculates ART frame interval and effective speed only while that bit is set, then clears it. | `0x80` is an animation-slot dirty bit, separate from critter flags. `42EE90` reads effective Speed when invoked. |
-| `4407C0` object lookup | For a loaded location, read `sector->objects.heads[tile_id]` and filter with `OBJ_TM_*` type mask and object flags. Rectangular queries use bounded sectors and tiles. | The type mask narrows query results; `OF_INVENTORY` excludes carried objects in the unloaded-sector fallback. |
-| `4DD320`, `4F7250`, `4DF310` moving light | Update the light's sector list entry (or just its offset), mark the light modified and invalidate the union of its previous and new screen rectangles. | `LF_MODIFIED` is the light's own `0x80` bit; `SectorLightList.modified` tracks sector persistence. Neither is the animation-slot bit. |
+| Original operation                        | Verified shortcut                                                                                                                                                              | Relevant identity or flag                                                                                                             |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `45F820` encumbrance update               | Recompute carried weight after an inventory mutation, then return if the encumbrance _tier_ has not changed. A tier change updates effect `0x9e` and notifies animation speed. | Critter inventory count/list fields in `Obj.h`; weight walks that critter's inventory, not the loaded map.                            |
+| `436F30` and `4305D0` animation update    | Set `AnimRunInfo.flags` bit `0x80` when speed changes. A movement update recalculates ART frame interval and effective speed only while that bit is set, then clears it.       | `0x80` is an animation-slot dirty bit, separate from critter flags. `42EE90` reads effective Speed when invoked.                      |
+| `4407C0` object lookup                    | For a loaded location, read `sector->objects.heads[tile_id]` and filter with `OBJ_TM_*` type mask and object flags. Rectangular queries use bounded sectors and tiles.         | The type mask narrows query results; `OF_INVENTORY` excludes carried objects in the unloaded-sector fallback.                         |
+| `4DD320`, `4F7250`, `4DF310` moving light | Update the light's sector list entry (or just its offset), mark the light modified and invalidate the union of its previous and new screen rectangles.                         | `LF_MODIFIED` is the light's own `0x80` bit; `SectorLightList.modified` tracks sector persistence. Neither is the animation-slot bit. |
 
 The original also checks encumbrance when admitting a Run goal (`anim.c`,
 `13339` in the recovered source), so the dirty animation flag is not a global
@@ -477,12 +477,12 @@ The closed profile7 comparison preserves profile4's accepted poses, command,
 route and two-frame observations, with empty runtime/transport fault lists and
 unchanged Source, script and protected checkpoint inputs.
 
-| Observed phase | Earlier v5 (ms) | Measured v6 (ms) | Reduction |
-| --- | ---: | ---: | ---: |
-| Public Use planning and first publications | 1,159.076 | 1,060.698 | 8.49% |
-| First frame advance and publications | 925.602 | 860.523 | 7.03% |
-| Second frame advance and publications | 912.117 | 831.292 | 8.86% |
-| Trusted route interruption commit | 618.655 | 560.889 | 9.34% |
+| Observed phase                             | Earlier v5 (ms) | Measured v6 (ms) | Reduction |
+| ------------------------------------------ | --------------: | ---------------: | --------: |
+| Public Use planning and first publications |       1,159.076 |        1,060.698 |     8.49% |
+| First frame advance and publications       |         925.602 |          860.523 |     7.03% |
+| Second frame advance and publications      |         912.117 |          831.292 |     8.86% |
+| Trusted route interruption commit          |         618.655 |          560.889 |     9.34% |
 
 These single-run diagnostics do not establish a statistical benchmark or realtime
 cadence: roughly 0.85 seconds remains far above the selected 58 ms ART interval.
@@ -550,12 +550,12 @@ profile4 run has empty runtime/transport lists, clean teardown and unchanged
 checkpoint/receipt files. Actual game collection retains old-space 512 MiB,
 semi-space 8 MiB, DATA 1.5 GiB and core 0.
 
-| Observed phase | Before (ms) | v5 (ms) | Reduction |
-| --- | ---: | ---: | ---: |
-| Public Use planning and first publications | 1,360.333 | 1,159.076 | 14.79% |
-| First frame advance and publications | 1,200.087 | 925.602 | 22.87% |
-| Second frame advance and publications | 1,177.655 | 912.117 | 22.55% |
-| Trusted route interruption commit | 904.522 | 618.655 | 31.60% |
+| Observed phase                             | Before (ms) |   v5 (ms) | Reduction |
+| ------------------------------------------ | ----------: | --------: | --------: |
+| Public Use planning and first publications |   1,360.333 | 1,159.076 |    14.79% |
+| First frame advance and publications       |   1,200.087 |   925.602 |    22.87% |
+| Second frame advance and publications      |   1,177.655 |   912.117 |    22.55% |
+| Trusted route interruption commit          |     904.522 |   618.655 |    31.60% |
 
 These are two single-run diagnostics, not a statistical benchmark, full-route
 rerun or realtime performance acceptance. Roughly 0.9 seconds per frame remains

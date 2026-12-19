@@ -13,15 +13,15 @@ executable. Eight explicitly selected callbacks were exported from an
 independent Ghidra project copy; the original executable and project were
 preserved. Existing position/frame exports resolve the called movement helpers.
 
-| Operation | Original callback | Implementation |
-| --- | --- | --- |
-| Biped and optional Portal permission | 4288A0 | `originalVaultInteractionAllowed` |
-| Select Vault13 or Walk1 | 42BD40 | `selectOriginalVaultAnimation` |
-| Face the accepted path byte | 42C780 | `faceOriginalVaultPath` |
-| Begin the jump | 42D7D0 | `beginOriginalVault` |
-| Advance frames and trigger bit4 | 42D910 | `updateOriginalVault` |
-| Cross the adjacent cell at the trigger | 42F000 | `crossOriginalVault` |
-| Consume the path byte and resume movement | 42F140 | `finishOriginalVault` |
+| Operation                                 | Original callback | Implementation                    |
+| ----------------------------------------- | ----------------- | --------------------------------- |
+| Biped and optional Portal permission      | 4288A0            | `originalVaultInteractionAllowed` |
+| Select Vault13 or Walk1                   | 42BD40            | `selectOriginalVaultAnimation`    |
+| Face the accepted path byte               | 42C780            | `faceOriginalVaultPath`           |
+| Begin the jump                            | 42D7D0            | `beginOriginalVault`              |
+| Advance frames and trigger bit4           | 42D910            | `updateOriginalVault`             |
+| Cross the adjacent cell at the trigger    | 42F000            | `crossOriginalVault`              |
+| Consume the path byte and resume movement | 42F140            | `finishOriginalVault`             |
 
 Movement61 can push14 after the biped/permission query. Goal14 selects Vault,
 faces the current path direction and, when necessary, pushes Portal11 with its

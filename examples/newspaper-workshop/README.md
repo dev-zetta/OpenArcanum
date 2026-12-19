@@ -4,12 +4,12 @@ These owned GPL3 examples demonstrate original newspaper construction, the
 physical Use slot, RunDefault/SkipDefault and transactional rollback. They ship
 no retail scripts, text, fonts or game assets.
 
-| Spawner entry | Result |
-| --- | --- |
-| 0 | Article1030; normal reading, including its original illustration |
-| 1 | Article1080; explicitly attach original `arcanum:1530` Use code |
-| 2 | Article5000; attach the owned SkipDefault example |
-| 3 | Article5000; attach the owned fault/rollback example |
+| Spawner entry | Result                                                           |
+| ------------- | ---------------------------------------------------------------- |
+| 0             | Article1030; normal reading, including its original illustration |
+| 1             | Article1080; explicitly attach original `arcanum:1530` Use code  |
+| 2             | Article5000; attach the owned SkipDefault example                |
+| 3             | Article5000; attach the owned fault/rollback example             |
 
 Run the spawner on the authoritative server with the current player/attachee
 context. It creates the real item at that object's existing map/tile. The player

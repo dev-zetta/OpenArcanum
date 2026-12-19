@@ -9,12 +9,12 @@ correct, and it is not an Oracle database or Java product.
 
 The October 12, 2026 workstation setup uses these private installations:
 
-| Tool | Installed version | Verification |
-| --- | --- | --- |
-| Wine | 11.0 Staging, Fedora `11.0-3.fc44`, WoW64 | Official Fedora packages; all 57 downloaded RPM signatures passed. PE32 command prompt and Notepad executed. |
-| Xvfb / xdotool | 21.1.24 / 3.20211022.1 | Private authenticated X display, input and screenshot smoke passed. |
-| Ghidra | 12.1.4 | Official release ZIP size and SHA-256 matched GitHub release metadata. Supplied PE import, analysis and entry-point decompilation passed. |
-| JDK | Eclipse Temurin 21.0.12.1+1 | Official release archive size and SHA-256 verified. Used by this Ghidra installation only. |
+| Tool           | Installed version                         | Verification                                                                                                                              |
+| -------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Wine           | 11.0 Staging, Fedora `11.0-3.fc44`, WoW64 | Official Fedora packages; all 57 downloaded RPM signatures passed. PE32 command prompt and Notepad executed.                              |
+| Xvfb / xdotool | 21.1.24 / 3.20211022.1                    | Private authenticated X display, input and screenshot smoke passed.                                                                       |
+| Ghidra         | 12.1.4                                    | Official release ZIP size and SHA-256 matched GitHub release metadata. Supplied PE import, analysis and entry-point decompilation passed. |
+| JDK            | Eclipse Temurin 21.0.12.1+1               | Official release archive size and SHA-256 verified. Used by this Ghidra installation only.                                                |
 
 Sources: [Fedora Wine](https://packages.fedoraproject.org/pkgs/wine/wine-core/fedora-44.html),
 [Ghidra release](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.1.4_build),

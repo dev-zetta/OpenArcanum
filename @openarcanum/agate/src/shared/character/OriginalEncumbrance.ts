@@ -11,7 +11,9 @@ const signed32 = (value: number): boolean => Number.isInteger(value) && value >=
  * Physical bounds and source/stat/ownership authentication belong to the host. */
 export function originalEncumbranceLevel(weight: number, capacity: number): OriginalEncumbranceLevel {
   if (!signed32(weight) || !signed32(capacity)) {
-    throw Object.assign(new Error('Original encumbrance: signed32 carrying inputs required'), {code: 'UNSUPPORTED_ORIGINAL_ENCUMBRANCE'})
+    throw Object.assign(new Error('Original encumbrance: signed32 carrying inputs required'), {
+      code: 'UNSUPPORTED_ORIGINAL_ENCUMBRANCE',
+    })
   }
   for (let index = 0; index < PERCENTAGES.length; index++) {
     const threshold = Math.trunc(Math.imul(capacity, PERCENTAGES[index]!) / 100)

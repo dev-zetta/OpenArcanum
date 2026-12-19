@@ -5,7 +5,6 @@ original movement cleanup, fall unconscious, remain prone and recover while
 idle. This extends [running fatigue](ORIGINAL_PC_RUNNING_FATIGUE.md). It is a
 bounded server integration using the original map, scripts and player artwork.
 
-
 ## Standalone Source running and fatigue, 2026-11-18
 
 The selected Source player now owns combat Run4, its nested turn53 and movement5,
@@ -56,7 +55,6 @@ Standalone active movement/fallen-body saves, HP death/corpse integration,
 nonempty worn/spell effects and turn-based accounting remain open. This
 correctness slice does not qualify general campaign gameplay, responsiveness,
 rendered pixels or audio.
-
 
 ## Original lifecycle
 

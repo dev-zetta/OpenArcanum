@@ -16,7 +16,6 @@ export default class Actor {
   scheme: AiScheme = { actions: {} }
   declare actions: Map<string, Action>
 
-
   /**
    *
    * @param system
@@ -81,7 +80,7 @@ export default class Actor {
    */
   updateEntity(entity: AiEntity, elapsed: number) {
     let context = {
-      entity
+      entity,
     }
 
     let { aiState } = entity.critter
@@ -220,7 +219,9 @@ export default class Actor {
    */
   decideBestAction(scheme: AiScheme, context: AiContext) {
     let actions = []
-    for (let [actionName, action] of scheme.actions instanceof Map ? scheme.actions : Object.entries(scheme.actions || {})) {
+    for (let [actionName, action] of scheme.actions instanceof Map
+      ? scheme.actions
+      : Object.entries(scheme.actions || {})) {
       let score = this.evaluateScheme(action, context)
 
       if (score !== Action.Impossible) {
@@ -232,7 +233,7 @@ export default class Actor {
           score,
           action,
           context,
-          name: actionName
+          name: actionName,
         })
       }
     }

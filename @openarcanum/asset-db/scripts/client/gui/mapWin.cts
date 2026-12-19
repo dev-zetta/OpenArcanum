@@ -6,7 +6,7 @@ const definition = {
   position: `center`,
   visible: false,
   options: {
-    title: `World & Town Map`
+    title: `World & Town Map`,
   },
 
   components: {
@@ -14,14 +14,14 @@ const definition = {
       type: `image`,
       position: [25, 24],
       sprite: `pcwincvr`,
-      style: { pointerEvents: `none` }
+      style: { pointerEvents: `none` },
     },
 
     compassRose: {
       type: `image`,
       position: [688, 22],
       sprite: `CompassN`,
-      style: { pointerEvents: `none` }
+      style: { pointerEvents: `none` },
     },
 
     travelBtn: {
@@ -32,8 +32,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:mapTravel`)
-        }
-      }
+        },
+      },
     },
 
     zoomBtn: {
@@ -44,8 +44,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:mapSetZoomMode`, `zoomed`)
-        }
-      }
+        },
+      },
     },
 
     wholeBtn: {
@@ -56,8 +56,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:mapSetZoomMode`, `whole`)
-        }
-      }
+        },
+      },
     },
 
     navBtn: {
@@ -69,8 +69,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:mapToggleLocal`)
-        }
-      }
+        },
+      },
     },
 
     doneBtn: {
@@ -81,17 +81,17 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:closeWindows`)
-        }
-      }
+        },
+      },
     },
 
     mapView: {
       type: `group`,
       position: [150, 11],
       size: [501, 365],
-      style: { overflow: `hidden` }
-    }
-  }
+      style: { overflow: `hidden` },
+    },
+  },
 } satisfies WidgetDefinition
 
 export = definition

@@ -31,9 +31,7 @@ export default class AttackNearby extends Action {
           return false
         }
 
-        context.distanceToTarget = base.location.distanceTo(
-          targetEntity.base.location
-        )
+        context.distanceToTarget = base.location.distanceTo(targetEntity.base.location)
 
         let minDistance = 1
         if (!critter.hasRangedWeapon()) {
@@ -48,8 +46,7 @@ export default class AttackNearby extends Action {
 
       onChildStarted(action: Action) {
         aiState.remove([State.Flags.PreparingToAttack])
-      }
+      },
     }
   }
-
 }

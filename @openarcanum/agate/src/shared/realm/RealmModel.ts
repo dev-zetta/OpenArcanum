@@ -1,4 +1,4 @@
-import type {RealmSchema, RealmStore, RealmRecord, RealmResults} from '../../libs/Realm'
+import type { RealmSchema, RealmStore, RealmRecord, RealmResults } from '../../libs/Realm'
 import Realm from '../../libs/Realm'
 import Utils from '../misc/Utils'
 
@@ -32,7 +32,7 @@ class RealmModel {
   makeRealm(dbPath: string, schema: RealmSchema) {
     this.realm = new Realm({
       path: dbPath,
-      schema: [schema]
+      schema: [schema],
     })
   }
 
@@ -83,21 +83,11 @@ class RealmModel {
       if (Array.isArray(input)) {
         let result = []
         for (let entry of input) {
-          result.push(
-            this.realm.create(
-              this.schema.name,
-              this.linkProperties(entry),
-              updateFlag
-            )
-          )
+          result.push(this.realm.create(this.schema.name, this.linkProperties(entry), updateFlag))
         }
         return result
       } else {
-        let result = this.realm.create(
-          this.schema.name,
-          this.linkProperties(input),
-          updateFlag
-        )
+        let result = this.realm.create(this.schema.name, this.linkProperties(input), updateFlag)
         return result
       }
     })

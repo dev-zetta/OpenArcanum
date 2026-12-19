@@ -1,1 +1,1 @@
-export {default} from '../shared/misc/Utils'
+export { default } from '../shared/misc/Utils'

@@ -1,7 +1,7 @@
 import type { AiContext, ActionCallbacks } from '../../AiTypes'
 import Action from '../../Action'
 import State from '../../State'
-import {Interval} from '../../Utils';
+import { Interval } from '../../Utils'
 
 export default class AttackTarget extends Action {
   build(context: AiContext): ActionCallbacks {
@@ -25,7 +25,11 @@ export default class AttackTarget extends Action {
       },
 
       onUpdate(elapsed: number) {
-        if (typeof context.distanceToTarget === 'number' && typeof context.minDistance === 'number' && context.distanceToTarget > context.minDistance) {
+        if (
+          typeof context.distanceToTarget === 'number' &&
+          typeof context.minDistance === 'number' &&
+          context.distanceToTarget > context.minDistance
+        ) {
           return false
         }
 
@@ -42,7 +46,7 @@ export default class AttackTarget extends Action {
         }
 
         return true
-      }
+      },
     }
   }
 }

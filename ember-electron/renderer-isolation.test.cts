@@ -7,7 +7,9 @@ const path = require('node:path') as typeof import('node:path')
 const crypto = require('node:crypto') as typeof import('node:crypto')
 
 const root = path.resolve(__dirname, '..')
-const { MainAssetHost, ClientScriptHost } = require(path.join(root, '@openarcanum/agate/dist/host-services.cjs')) as typeof import('@openarcanum/agate/host-services')
+const { MainAssetHost, ClientScriptHost } = require(
+  path.join(root, '@openarcanum/agate/dist/host-services.cjs'),
+) as typeof import('@openarcanum/agate/host-services')
 
 function makeTempDir(t: { after(fn: () => void): void }, prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -36,7 +38,7 @@ test('MainAssetHost reads confined loose files and blocks traversal, external pa
   const viaAbsoluteInside = await host.readFile(path.join(dataDir, 'sub', 'nested.json'))
   assert.equal(Buffer.from(viaAbsoluteInside!).toString('utf8'), '{"ok":true}')
 
-  assert.equal(await host.readFile(['missing.txt', 'hello.txt']) !== null, true)
+  assert.equal((await host.readFile(['missing.txt', 'hello.txt'])) !== null, true)
   assert.equal(await host.exists('sub/nested.json'), true)
   assert.equal(await host.exists('missing.txt'), false)
 
@@ -48,7 +50,7 @@ test('MainAssetHost reads confined loose files and blocks traversal, external pa
     'escape-link.txt',
     'escape-dir/secret.txt',
     'C:secret.txt',
-    'hello.txt\0.png'
+    'hello.txt\0.png',
   ]) {
     assert.equal(await host.readFile(blocked), null, `readFile must refuse ${blocked}`)
     assert.equal(await host.exists(blocked), false, `exists must refuse ${blocked}`)
@@ -70,7 +72,10 @@ test('MainAssetHost reads real workshop ZIP archives and merges loose overlays w
 
   const listing = await host.listEntries('Gfx/2D')
   assert.ok(listing.dirs.includes('Gfx/2D/Tile'))
-  assert.ok(listing.dirs.every((entry: string) => !path.isAbsolute(entry)), 'virtual paths must never leak host paths')
+  assert.ok(
+    listing.dirs.every((entry: string) => !path.isAbsolute(entry)),
+    'virtual paths must never leak host paths',
+  )
 })
 
 test('ClientScriptHost runs default presentation, enforces epoch matching, and disposes cleanly', () => {
@@ -109,12 +114,12 @@ test('browser crypto and buffer shims match Node crypto SHA-256 and TypedArray c
         export { types as browserUtilTypes } from ${JSON.stringify(path.join(shimsDir, 'util.ts'))};
       `,
       resolveDir: root,
-      loader: 'ts'
+      loader: 'ts',
     },
     bundle: true,
     platform: 'browser',
     format: 'cjs',
-    write: false
+    write: false,
   })
   const mod = { exports: {} as Record<string, any> }
   new Function('exports', 'module', compiled.outputFiles[0]!.text)(mod.exports, mod)
@@ -131,24 +136,37 @@ test('browser crypto and buffer shims match Node crypto SHA-256 and TypedArray c
     'a'.repeat(65),
     'a'.repeat(128),
     'OpenArcanum Shrouded Hills — 1.0.7.4 ⚡',
-    Uint8Array.from({ length: 513 }, (_, i) => (i * 37 + 13) & 0xff)
+    Uint8Array.from({ length: 513 }, (_, i) => (i * 37 + 13) & 0xff),
   ]
   for (const input of vectors) {
     const expected = crypto.createHash('sha256').update(input).digest('hex')
     const actual = createHash('sha256').update(input).digest('hex')
     assert.equal(actual, expected)
   }
-  const incrementalExpected = crypto.createHash('sha256').update('part-1-').update(Buffer.from([1, 2, 3, 4])).update('part-3').digest('hex')
-  const incrementalActual = createHash('sha256').update('part-1-').update(new Uint8Array([1, 2, 3, 4])).update('part-3').digest('hex')
+  const incrementalExpected = crypto
+    .createHash('sha256')
+    .update('part-1-')
+    .update(Buffer.from([1, 2, 3, 4]))
+    .update('part-3')
+    .digest('hex')
+  const incrementalActual = createHash('sha256')
+    .update('part-1-')
+    .update(new Uint8Array([1, 2, 3, 4]))
+    .update('part-3')
+    .digest('hex')
   assert.equal(incrementalActual, incrementalExpected)
 
   // Verify BrowserBuffer preserves genuine Uint8Array toStringTag (checked by WallOcclusion).
   const buf = BrowserBuffer.from('deadbeef', 'hex')
-  const tagGetter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)!.get!
+  const tagGetter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)!
+    .get!
   assert.equal(tagGetter.call(buf), 'Uint8Array')
   assert.equal(buf.toString('hex'), 'deadbeef')
   assert.equal(BrowserBuffer.from('hello world').toString('base64'), Buffer.from('hello world').toString('base64'))
-  assert.equal(BrowserBuffer.from(Buffer.from('hello world').toString('base64'), 'base64').toString('utf8'), 'hello world')
+  assert.equal(
+    BrowserBuffer.from(Buffer.from('hello world').toString('base64'), 'base64').toString('utf8'),
+    'hello world',
+  )
 
   const scratch = BrowserBuffer.alloc(16)
   scratch.writeInt32LE(-123456, 0)
@@ -171,14 +189,24 @@ test('browser crypto and buffer shims match Node crypto SHA-256 and TypedArray c
   assert.equal(browserUtilTypes.isSet(new Set()), true)
   assert.equal(browserUtilTypes.isWeakMap(new WeakMap()), true)
   assert.equal(browserUtilTypes.isPromise(Promise.resolve()), true)
-  assert.equal(browserUtilTypes.isAsyncFunction(async () => {}), true)
-  assert.equal(browserUtilTypes.isGeneratorFunction(function* () {}), true)
+  assert.equal(
+    browserUtilTypes.isAsyncFunction(async () => {}),
+    true,
+  )
+  assert.equal(
+    browserUtilTypes.isGeneratorFunction(function* () {}),
+    true,
+  )
 })
 
 test('built preload and browser bundle obey Electron sandbox and isolation invariants', () => {
   const preload = fs.readFileSync(path.join(root, 'dist-electron/preload.cjs'), 'utf8')
   const requires = [...preload.matchAll(/require\((['"])([^'"]+)\1\)/g)].map(match => match[2])
-  assert.deepEqual(requires, ['electron'], `Sandboxed preload must only require electron, found: ${requires.join(', ')}`)
+  assert.deepEqual(
+    requires,
+    ['electron'],
+    `Sandboxed preload must only require electron, found: ${requires.join(', ')}`,
+  )
   assert.equal(preload.includes('contextBridge.exposeInMainWorld'), true)
   assert.equal(preload.includes('requireNode'), false)
 

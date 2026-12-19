@@ -52,9 +52,11 @@ export class LocalSessionController {
 
     const previous = this.current
     const request: SessionRequest = {
-      id: requestId, generation: this.generation,
+      id: requestId,
+      generation: this.generation,
       // Assigned below before any asynchronous consumer can observe this lease.
-      promise: undefined!, pending: true
+      promise: undefined!,
+      pending: true,
     }
     // Publish the replacement before any await, so late cleanup from the former
     // renderer cannot invalidate or stop this request's eventual child process.
@@ -63,7 +65,11 @@ export class LocalSessionController {
     return request.promise
   }
 
-  async startRequest(request: SessionRequest, previous: SessionRequest | null, listenHost?: ListenHostOptions): Promise<LocalSessionDescriptor> {
+  async startRequest(
+    request: SessionRequest,
+    previous: SessionRequest | null,
+    listenHost?: ListenHostOptions,
+  ): Promise<LocalSessionDescriptor> {
     try {
       if (previous || this.host.getState().state === 'stopping') await this.host.stop()
       this.assertCurrent(request)
@@ -98,4 +104,3 @@ export class LocalSessionController {
     return this.getState()
   }
 }
-

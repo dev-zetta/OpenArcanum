@@ -29,19 +29,27 @@ before(async () => {
       loader: { '.glsl': 'text' },
       target: 'node24',
     })
-    const mod = new Module(`${__filename}.${tag}`, module) as NodeModule & { _compile(code: string, filename: string): void }
+    const mod = new Module(`${__filename}.${tag}`, module) as NodeModule & {
+      _compile(code: string, filename: string): void
+    }
     mod.filename = `${__filename}.${tag}`
     mod.paths = (Module as unknown as { _nodeModulePaths(from: string): string[] })._nodeModulePaths(root)
     mod._compile(result.outputFiles[0]!.text, mod.filename)
     return mod.exports
   }
-  const serverMod = await compileBundle(`
+  const serverMod = await compileBundle(
+    `
     export { AUTHORITY_PROTOCOL_VERSION as PROTOCOL } from './shared/AuthorityProtocol';
     export { createAuthorityServer } from './server/authority/AuthorityServer.ts';
-  `, 'server')
-  const clientMod = await compileBundle(`
+  `,
+    'server',
+  )
+  const clientMod = await compileBundle(
+    `
     export { default as AuthorityClient } from './client/network/AuthorityClient.ts';
-  `, 'client')
+  `,
+    'client',
+  )
   PROTOCOL = serverMod.PROTOCOL
   createAuthorityServer = serverMod.createAuthorityServer
   AuthorityClientCtor = clientMod.AuthorityClient
@@ -114,17 +122,23 @@ test('Phase D1: Protocol v52 AuthorityClient + Server live beta-snapshot push, p
     await new Promise(resolve => setTimeout(resolve, 60))
 
     // Owner spots traps -> per-recipient beta-snapshot push reveals traps to owner ONLY, never leaks to guest
-    const spotReply = await ownerClient.command(ownerJoin.actorId, 'spot-traps', {}) as unknown as {
+    const spotReply = (await ownerClient.command(ownerJoin.actorId, 'spot-traps', {})) as unknown as {
       ok: boolean
       result: { snapshot: { visibleTraps: unknown[]; partyActors: { actorId: string; displayName: string }[] } }
     }
     assert.equal(spotReply.ok, true)
     assert.equal(spotReply.result.snapshot.partyActors.length, 2)
-    assert.ok(spotReply.result.snapshot.partyActors.some(p => p.actorId === guestJoin.actorId && p.displayName === 'Virgil'))
+    assert.ok(
+      spotReply.result.snapshot.partyActors.some(p => p.actorId === guestJoin.actorId && p.displayName === 'Virgil'),
+    )
 
     await new Promise(resolve => setTimeout(resolve, 60))
-    const latestOwnerPush = ownerPushes.at(-1) as { version: number; actorId: string; snapshot: { visibleTraps: unknown[]; partyActors: unknown[] } } | undefined
-    const latestGuestPush = guestPushes.at(-1) as { version: number; actorId: string; snapshot: { visibleTraps: unknown[]; partyActors: unknown[] } } | undefined
+    const latestOwnerPush = ownerPushes.at(-1) as
+      | { version: number; actorId: string; snapshot: { visibleTraps: unknown[]; partyActors: unknown[] } }
+      | undefined
+    const latestGuestPush = guestPushes.at(-1) as
+      | { version: number; actorId: string; snapshot: { visibleTraps: unknown[]; partyActors: unknown[] } }
+      | undefined
     assert.ok(latestOwnerPush, 'Owner AuthorityClient should receive authority:beta-snapshot')
     assert.ok(latestGuestPush, 'Guest AuthorityClient should receive authority:beta-snapshot')
     assert.equal(latestOwnerPush.version, PROTOCOL)
@@ -135,7 +149,9 @@ test('Phase D1: Protocol v52 AuthorityClient + Server live beta-snapshot push, p
     // Guest sends party chat -> owner AuthorityClient receives authority:chat
     await guestClient.command(guestJoin.actorId, 'chat', { channel: 'party', text: 'Ready for Shrouded Hills!' })
     await new Promise(resolve => setTimeout(resolve, 60))
-    assert.ok(ownerChats.some(c => ((c as { message?: { text?: string } }).message?.text) === 'Ready for Shrouded Hills!'))
+    assert.ok(
+      ownerChats.some(c => (c as { message?: { text?: string } }).message?.text === 'Ready for Shrouded Hills!'),
+    )
 
     // Owner triggers campaign ending -> guest AuthorityClient receives authority:ending + authority:audio
     await ownerClient.command(ownerJoin.actorId, 'trigger-ending', {
@@ -145,7 +161,10 @@ test('Phase D1: Protocol v52 AuthorityClient + Server live beta-snapshot push, p
     })
     await new Promise(resolve => setTimeout(resolve, 60))
     assert.ok(guestEndings.length >= 1, 'Guest AuthorityClient should receive authority:ending')
-    assert.ok(guestAudio.some(c => (c as { soundId?: string }).soundId === 'music:epilogue'), 'Guest AuthorityClient should receive authority:audio')
+    assert.ok(
+      guestAudio.some(c => (c as { soundId?: string }).soundId === 'music:epilogue'),
+      'Guest AuthorityClient should receive authority:audio',
+    )
 
     const guestSocket: Socket | undefined = guestClient.socket as unknown as Socket | undefined
     assert.ok(guestSocket)
@@ -183,9 +202,16 @@ test('Phase D3: Live arbitrary-NPC combat/corpse-loot, fast-travel, and Overland
     const gJoin = await guest.start()
 
     // 1. Arbitrary-NPC attack kills Bridge Bandit (36 HP) and splits proximity XP
-    const killAck = await owner.command(oJoin.actorId, 'npc-attack', { targetNpcId: 'npc:bridge-bandit', damage: 50 }) as unknown as {
+    const killAck = (await owner.command(oJoin.actorId, 'npc-attack', {
+      targetNpcId: 'npc:bridge-bandit',
+      damage: 50,
+    })) as unknown as {
       ok: boolean
-      result: { killedNow: boolean; xpAwards: Record<string, number>; snapshot: { worldNpcs: { id: string; alive: boolean; lootableCorpseId: string | null }[] } }
+      result: {
+        killedNow: boolean
+        xpAwards: Record<string, number>
+        snapshot: { worldNpcs: { id: string; alive: boolean; lootableCorpseId: string | null }[] }
+      }
     }
     assert.equal(killAck.ok, true)
     assert.equal(killAck.result.killedNow, true)
@@ -196,7 +222,10 @@ test('Phase D3: Live arbitrary-NPC combat/corpse-loot, fast-travel, and Overland
     assert.equal(banditSnap?.lootableCorpseId, 'npc:bridge-bandit')
 
     // 2. Atomic once-only co-op corpse loot (guest wins bandit-dagger, owner rejected on duplicate)
-    const lootWin = await guest.command(gJoin.actorId, 'loot-corpse', { corpseId: 'npc:bridge-bandit', itemId: 'bandit-dagger' }) as unknown as { ok: boolean }
+    const lootWin = (await guest.command(gJoin.actorId, 'loot-corpse', {
+      corpseId: 'npc:bridge-bandit',
+      itemId: 'bandit-dagger',
+    })) as unknown as { ok: boolean }
     assert.equal(lootWin.ok, true)
     await assert.rejects(
       () => owner.command(oJoin.actorId, 'loot-corpse', { corpseId: 'npc:bridge-bandit', itemId: 'bandit-dagger' }),
@@ -204,22 +233,31 @@ test('Phase D3: Live arbitrary-NPC combat/corpse-loot, fast-travel, and Overland
     )
 
     // 3. Train/Ship fast travel deducts fare and advances clock
-    const travelAck = await owner.command(oJoin.actorId, 'fast-travel', { routeId: 'train:tarant-black-root' }) as unknown as {
+    const travelAck = (await owner.command(oJoin.actorId, 'fast-travel', {
+      routeId: 'train:tarant-black-root',
+    })) as unknown as {
       ok: boolean
-      result: { remainingGold: number; snapshot: { overland: { currentLocationId: string }; fastTravel: { routes: unknown[] } } }
+      result: {
+        remainingGold: number
+        snapshot: { overland: { currentLocationId: string }; fastTravel: { routes: unknown[] } }
+      }
     }
     assert.equal(travelAck.ok, true)
     assert.equal(travelAck.result.snapshot.overland.currentLocationId, 'loc:black-root')
     assert.equal(travelAck.result.snapshot.fastTravel.routes.length, 8)
 
     // 4. Overland random encounter trigger & resolution
-    const encAck = await owner.command(oJoin.actorId, 'overland-travel', { destinationId: 'loc:tarant', discoverFirst: true, triggerEncounter: true }) as unknown as {
+    const encAck = (await owner.command(oJoin.actorId, 'overland-travel', {
+      destinationId: 'loc:tarant',
+      discoverFirst: true,
+      triggerEncounter: true,
+    })) as unknown as {
       ok: boolean
       result: { activeEncounter: { id: string; enemies: unknown[] } | null }
     }
     assert.equal(encAck.ok, true)
     assert.ok(encAck.result.activeEncounter && encAck.result.activeEncounter.enemies.length > 0)
-    const resolveAck = await owner.command(oJoin.actorId, 'resolve-encounter', { action: 'fight' }) as unknown as {
+    const resolveAck = (await owner.command(oJoin.actorId, 'resolve-encounter', { action: 'fight' })) as unknown as {
       ok: boolean
       result: { awardedXp: number; snapshot: { fastTravel: { activeEncounter: unknown } } }
     }
@@ -262,7 +300,7 @@ test('Phase 4 Reconciliation: Non-workshop maps do not leak Inventory workshop s
   )
   try {
     const oJoin = await owner.start()
-    const spotAck = await owner.command(oJoin.actorId, 'spot-traps', { roll: 99 }) as unknown as {
+    const spotAck = (await owner.command(oJoin.actorId, 'spot-traps', { roll: 99 })) as unknown as {
       ok: boolean
       result: { snapshot: { visibleTraps: unknown[]; worldNpcs: { id: string }[] } }
     }
@@ -290,7 +328,7 @@ test('Phase 4 Reconciliation: Non-workshop maps do not leak Inventory workshop s
     await owner.command(oJoin.actorId, 'npc-attack', { targetNpcId: 'npc:camp-scout', damage: 50 })
     await owner.command(oJoin.actorId, 'load', { slot: 'camp-slot' })
 
-    const reloaded = await owner.command(oJoin.actorId, 'spot-traps', { roll: 10 }) as unknown as {
+    const reloaded = (await owner.command(oJoin.actorId, 'spot-traps', { roll: 10 })) as unknown as {
       result: { snapshot: { worldNpcs: { id: string; hp: number; alive: boolean }[] } }
     }
     const scout = reloaded.result.snapshot.worldNpcs.find(n => n.id === 'npc:camp-scout')

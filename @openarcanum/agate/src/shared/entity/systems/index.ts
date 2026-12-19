@@ -5,7 +5,7 @@ import Combat from './Combat'
 const Systems = {
   Npc,
   Combat,
-  Render
+  Render,
 }
 
 export default Systems

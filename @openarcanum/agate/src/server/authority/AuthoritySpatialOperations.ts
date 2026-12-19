@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type {AuthorityEntity, AuthorityMap} from './AuthorityTypes'
-import type {OriginalGroundOrderObject} from './OriginalGroundObjectOrder'
+import type { AuthorityEntity, AuthorityMap } from './AuthorityTypes'
+import type { OriginalGroundOrderObject } from './OriginalGroundObjectOrder'
 
 type Point = readonly [number, number]
 
@@ -21,10 +21,25 @@ export interface AuthoritySpatialObjectState extends AuthoritySpatialPose {
  * original copy path the requested loaded destination is distinct from the
  * object's LOCATION until its following movement operation completes. */
 export type AuthoritySpatialLifecycleOperation =
-  | {readonly kind: 'admit'; readonly actor: AuthorityEntity; readonly from: null; readonly to: AuthoritySpatialObjectState}
-  | {readonly kind: 'find-attach' | 'facts' | 'flat' | 'offset'; readonly actor: AuthorityEntity; readonly from: AuthoritySpatialObjectState; readonly to: AuthoritySpatialObjectState}
-  | {readonly kind: 'world-entry'; readonly actor: AuthorityEntity; readonly from: AuthoritySpatialObjectState; readonly to: AuthoritySpatialObjectState;
-    readonly loadedAt: {readonly map: AuthorityMap; readonly location: Point}}
+  | {
+      readonly kind: 'admit'
+      readonly actor: AuthorityEntity
+      readonly from: null
+      readonly to: AuthoritySpatialObjectState
+    }
+  | {
+      readonly kind: 'find-attach' | 'facts' | 'flat' | 'offset'
+      readonly actor: AuthorityEntity
+      readonly from: AuthoritySpatialObjectState
+      readonly to: AuthoritySpatialObjectState
+    }
+  | {
+      readonly kind: 'world-entry'
+      readonly actor: AuthorityEntity
+      readonly from: AuthoritySpatialObjectState
+      readonly to: AuthoritySpatialObjectState
+      readonly loadedAt: { readonly map: AuthorityMap; readonly location: Point }
+    }
 export interface AuthoritySpatialMove {
   readonly actor: AuthorityEntity
   readonly from: AuthoritySpatialPose
@@ -39,10 +54,16 @@ export interface PreparedAuthoritySpatialMoves {
   publish(): void
   discard(): void
 }
-export type PrepareAuthoritySpatialMoves = (operations: readonly AuthoritySpatialMove[]) => PreparedAuthoritySpatialMoves
+export type PrepareAuthoritySpatialMoves = (
+  operations: readonly AuthoritySpatialMove[],
+) => PreparedAuthoritySpatialMoves
 
 function point(input: Point): Point {
-  if (!Array.isArray(input) || input.length !== 2 || !input.every(value => Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff)) {
+  if (
+    !Array.isArray(input) ||
+    input.length !== 2 ||
+    !input.every(value => Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff)
+  ) {
     throw new Error('Spatial operation requires signed32 coordinates')
   }
   return Object.freeze([input[0], input[1]])
@@ -50,10 +71,16 @@ function point(input: Point): Point {
 /** Freeze only detached plan data. The eventual consumer must authenticate
  * actor/map allocations and operation continuity before changing any state. */
 export function copyAuthoritySpatialMove(input: AuthoritySpatialMove): AuthoritySpatialMove {
-  if (!input || !input.actor || !input.from?.map || !input.to?.map ||
-    !['pc-step', 'npc-step', 'original-frame', 'original-center', 'party-travel'].includes(input.reason)) {
+  if (
+    !input ||
+    !input.actor ||
+    !input.from?.map ||
+    !input.to?.map ||
+    !['pc-step', 'npc-step', 'original-frame', 'original-center', 'party-travel'].includes(input.reason)
+  ) {
     throw new Error('Invalid spatial movement operation')
   }
-  const pose = (value: AuthoritySpatialPose): AuthoritySpatialPose => Object.freeze({map: value.map, location: point(value.location), offset: point(value.offset)})
-  return Object.freeze({actor: input.actor, from: pose(input.from), to: pose(input.to), reason: input.reason})
+  const pose = (value: AuthoritySpatialPose): AuthoritySpatialPose =>
+    Object.freeze({ map: value.map, location: point(value.location), offset: point(value.offset) })
+  return Object.freeze({ actor: input.actor, from: pose(input.from), to: pose(input.to), reason: input.reason })
 }

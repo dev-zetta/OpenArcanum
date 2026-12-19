@@ -46,13 +46,13 @@ const Components = {
   Base,
   Critter,
   Visual,
-  Item
+  Item,
 }
 
 // Component identities come from the converted-data schema. Bundlers may
 // rename JavaScript classes (Wall -> Wall2), so constructor.name is not a
 // stable key for ECS properties or prototype inheritance.
-for (const name of (Object.keys(Components) as (keyof typeof Components)[])) {
+for (const name of Object.keys(Components) as (keyof typeof Components)[]) {
   Components[name].componentName = name
 }
 

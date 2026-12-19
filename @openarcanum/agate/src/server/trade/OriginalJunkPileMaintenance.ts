@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type {OriginalDialogueItemLocation} from './OriginalDialogueItemTransfer'
+import type { OriginalDialogueItemLocation } from './OriginalDialogueItemTransfer'
 
 /** The caller's Container-type/editor/process-count gate belongs to467860.
  * This host implements only the reached463540 maintenance body. Its latch is
@@ -31,26 +31,34 @@ export interface OriginalJunkPileMaintenanceHost {
 }
 export const ORIGINAL_JUNK_PILE_BASIC = 3023
 function invalid(detail: string): never {
-  throw Object.assign(new Error(`Original junk-pile maintenance: ${detail}`), {code: 'UNSUPPORTED_OPERATION'})
+  throw Object.assign(new Error(`Original junk-pile maintenance: ${detail}`), { code: 'UNSUPPORTED_OPERATION' })
 }
 function sync<T>(value: T): T {
-  if (value && (typeof value === 'object' || typeof value === 'function') && typeof Reflect.get(value, 'then') === 'function') {
-    void Promise.resolve(value).catch(() => {});invalid('capabilities must complete synchronously')
+  if (
+    value &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof Reflect.get(value, 'then') === 'function'
+  ) {
+    void Promise.resolve(value).catch(() => {})
+    invalid('capabilities must complete synchronously')
   }
   return value
 }
 function id(value: unknown): asserts value is string {
   sync(value)
-  if (typeof value !== 'string' || !value || value.length > 2048 || /[\x00-\x1f\x7f]/.test(value)) invalid('invalid retained object identity')
+  if (typeof value !== 'string' || !value || value.length > 2048 || /[\x00-\x1f\x7f]/.test(value))
+    invalid('invalid retained object identity')
 }
 function signed(value: unknown): number {
   sync(value)
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff) invalid('native result must be signed32')
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff)
+    invalid('native result must be signed32')
   return value
 }
 function flags(value: unknown): number {
   sync(value)
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0xffffffff) invalid('execution flags must be a DWORD')
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0xffffffff)
+    invalid('execution flags must be a DWORD')
   return value >>> 0
 }
 function mutation(value: unknown): void {
@@ -59,13 +67,16 @@ function mutation(value: unknown): void {
 }
 function location(value: OriginalDialogueItemLocation): OriginalDialogueItemLocation {
   sync(value)
-  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype || Reflect.ownKeys(value).length !== 3) invalid('LOCATION must be a plain two-DWORD array')
+  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype || Reflect.ownKeys(value).length !== 3)
+    invalid('LOCATION must be a plain two-DWORD array')
   const length = Object.getOwnPropertyDescriptor(value, 'length')
   if (!length || !('value' in length) || length.value !== 2) invalid('LOCATION requires two data entries')
   const result: number[] = []
   for (const key of ['0', '1']) {
-    const field = Object.getOwnPropertyDescriptor(value, key), coordinate = field && 'value' in field ? field.value : undefined
-    if (typeof coordinate !== 'number' || !Number.isInteger(coordinate) || coordinate < 0 || coordinate > 0xffffffff) invalid('LOCATION coordinate must be an unsigned DWORD')
+    const field = Object.getOwnPropertyDescriptor(value, key),
+      coordinate = field && 'value' in field ? field.value : undefined
+    if (typeof coordinate !== 'number' || !Number.isInteger(coordinate) || coordinate < 0 || coordinate > 0xffffffff)
+      invalid('LOCATION coordinate must be an unsigned DWORD')
     result.push(coordinate)
   }
   return Object.freeze([result[0]!, result[1]!] as const)
@@ -87,14 +98,20 @@ export function maintainOriginalJunkPile(host: OriginalJunkPileMaintenanceHost, 
       mutation(host.setMaintenanceActive(true))
       if (signed(host.basicPrototype(pileId)) !== ORIGINAL_JUNK_PILE_BASIC) return 0
       const count = signed(host.storedInventoryCount(pileId))
-      if (count === 0) {sync(host.destroy(pileId));return 1}
+      if (count === 0) {
+        sync(host.destroy(pileId))
+        return 1
+      }
       if (count !== 1) return 0
-      const survivor = sync(host.orderedInventoryItem(pileId, 0));id(survivor)
+      const survivor = sync(host.orderedInventoryItem(pileId, 0))
+      id(survivor)
       sync(host.forceRemove(survivor))
       const target = location(host.currentLocation(pileId))
       sync(host.destroy(pileId))
       sync(host.fullRedrop(survivor, target))
       return 1
-    } finally {mutation(host.setMaintenanceActive(false))}
+    } finally {
+      mutation(host.setMaintenanceActive(false))
+    }
   })
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {PartyAdmissionCode} from './PartyMembership'
-import type {OriginalFollowerWarning} from './OriginalFollowerLeader'
+import { PartyAdmissionCode } from './PartyMembership'
+import type { OriginalFollowerWarning } from './OriginalFollowerLeader'
 
 /** The follower branch of original004AC380. The enclosing native AI owns
  * context selection, event10/Heartbeat/default-AI gates and the idle-item tail.
@@ -24,30 +24,40 @@ export interface OriginalFollowerNoncombatHost {
   }
 }
 export type OriginalFollowerNoncombatResult =
-  Readonly<{kind:'waiting'|'main-goal'}> |
-  Readonly<{kind:'departed';reason:PartyAdmissionCode}> |
-  Readonly<{kind:'following';admission:PartyAdmissionCode;warning:OriginalFollowerWarning|null}>
-function invalid(): never {throw new Error('Invalid original follower noncombat port')}
-function bool(value: boolean): boolean {if (typeof value !== 'boolean') invalid(); return value}
-function flags(value: number): number {if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) invalid(); return value}
+  | Readonly<{ kind: 'waiting' | 'main-goal' }>
+  | Readonly<{ kind: 'departed'; reason: PartyAdmissionCode }>
+  | Readonly<{ kind: 'following'; admission: PartyAdmissionCode; warning: OriginalFollowerWarning | null }>
+function invalid(): never {
+  throw new Error('Invalid original follower noncombat port')
+}
+function bool(value: boolean): boolean {
+  if (typeof value !== 'boolean') invalid()
+  return value
+}
+function flags(value: number): number {
+  if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) invalid()
+  return value
+}
 function code(value: number, maximum = 7): PartyAdmissionCode {
   if (!Number.isInteger(value) || value < 0 || value > maximum) invalid()
   return value
 }
-function run(action: () => void): void {if (action() !== undefined) invalid()}
+function run(action: () => void): void {
+  if (action() !== undefined) invalid()
+}
 export function runOriginalFollowerNoncombat(host: OriginalFollowerNoncombatHost): OriginalFollowerNoncombatResult {
   return host.guard(() => {
     run(() => host.deactivateCombat())
     const beforeFollow = flags(host.npcFlags())
-    if (beforeFollow & 8) return Object.freeze({kind:'waiting'})
+    if (beforeFollow & 8) return Object.freeze({ kind: 'waiting' })
     run(() => host.requestFollow())
-    if (bool(host.hasMainGoal())) return Object.freeze({kind:'main-goal'})
+    if (bool(host.hasMainGoal())) return Object.freeze({ kind: 'main-goal' })
     const admission = code(host.checkFollowIgnoringCapacity())
     if (admission !== PartyAdmissionCode.Allowed && bool(host.tryDisband())) {
       const current = flags(host.npcFlags())
       run(() => host.setNpcFlags(current, (current | 32) >>> 0))
       if (host.presentation && bool(host.presentation.active())) run(() => host.presentation!.departure(admission))
-      return Object.freeze({kind:'departed',reason:admission})
+      return Object.freeze({ kind: 'departed', reason: admission })
     }
     let warning: OriginalFollowerWarning | null = null
     // Native uses the flags captured before Follow here, even when a refused
@@ -56,8 +66,9 @@ export function runOriginalFollowerNoncombat(host: OriginalFollowerNoncombatHost
       const current = flags(host.npcFlags())
       run(() => host.setNpcFlags(current, (current & ~0x10000) >>> 0))
       warning = code(host.checkLeader(), 3) as OriginalFollowerWarning
-      if (warning !== PartyAdmissionCode.Allowed && host.presentation && bool(host.presentation.active())) run(() => host.presentation!.warning(warning!))
+      if (warning !== PartyAdmissionCode.Allowed && host.presentation && bool(host.presentation.active()))
+        run(() => host.presentation!.warning(warning!))
     }
-    return Object.freeze({kind:'following',admission,warning})
+    return Object.freeze({ kind: 'following', admission, warning })
   })
 }

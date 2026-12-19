@@ -18,7 +18,9 @@ class StopMovement extends Action {
 
   onStop() {}
 
-  onUpdate(_elapsed: number): boolean { return false }
+  onUpdate(_elapsed: number): boolean {
+    return false
+  }
 }
 
 export default StopMovement

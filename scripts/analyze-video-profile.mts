@@ -5,11 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import {
-  analyzeProfileTrace,
-  formatTraceAnalysisText,
-  type ChromeTraceDocument,
-} from '@zetta-app/microprofiler'
+import { analyzeProfileTrace, formatTraceAnalysisText, type ChromeTraceDocument } from '@zetta-app/microprofiler'
 
 const execFileAsync = promisify(execFile)
 
@@ -54,7 +50,10 @@ export async function analyzeVideoProfileBundle(options: {
 }): Promise<RecordingAnalysisResult> {
   let target = path.resolve(options.recordingOrDirPath)
   if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
-    const entries = fs.readdirSync(target).filter(f => f.endsWith('.recording.json')).sort()
+    const entries = fs
+      .readdirSync(target)
+      .filter(f => f.endsWith('.recording.json'))
+      .sort()
     if (entries.length === 0) {
       throw new Error(`No *.recording.json manifest found in ${target}`)
     }
@@ -130,9 +129,23 @@ export async function analyzeVideoProfileBundle(options: {
     if (options.extractSpikes && sp.rank <= maxSpikes && fs.existsSync(videoMp4)) {
       const spikesDir = path.join(path.dirname(target), `${raw.name}-spikes`)
       fs.mkdirSync(spikesDir, { recursive: true })
-      const outPng = path.join(spikesDir, `spike-${String(sp.rank).padStart(2, '0')}-frame-${sp.nearestVideoFrame}-${Math.round(sp.durationMs)}ms.png`)
+      const outPng = path.join(
+        spikesDir,
+        `spike-${String(sp.rank).padStart(2, '0')}-frame-${sp.nearestVideoFrame}-${Math.round(sp.durationMs)}ms.png`,
+      )
       const seekSec = Math.max(0, sp.videoTimeMs / 1000).toFixed(3)
-      await execFileAsync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', seekSec, '-i', videoMp4, '-frames:v', '1', outPng])
+      await execFileAsync('ffmpeg', [
+        '-y',
+        '-loglevel',
+        'error',
+        '-ss',
+        seekSec,
+        '-i',
+        videoMp4,
+        '-frames:v',
+        '1',
+        outPng,
+      ])
       if (fs.existsSync(outPng)) extractedKeyframePng = outPng
     }
     enrichedSpikes.push({
@@ -174,7 +187,9 @@ async function cliMain() {
   const extractSpikes = args.includes('--extract-spikes')
   const target = args.find(a => !a.startsWith('--'))
   if (!target) {
-    throw new Error('Usage: node scripts/with-local-tmp.mts node scripts/analyze-video-profile.mts <path/to/name.recording.json|dir> [--extract-spikes] [--json]')
+    throw new Error(
+      'Usage: node scripts/with-local-tmp.mts node scripts/analyze-video-profile.mts <path/to/name.recording.json|dir> [--extract-spikes] [--json]',
+    )
   }
   const result = await analyzeVideoProfileBundle({
     recordingOrDirPath: target,

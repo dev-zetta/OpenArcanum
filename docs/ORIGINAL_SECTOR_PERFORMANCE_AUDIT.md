@@ -37,13 +37,13 @@ unprofiled before/after runs separately, with the same world and limits.
 
 ## What the original engine does
 
-| Retail address | Observed operation | Consequence |
-| --- | --- | --- |
-| `004D2CA0` | Binary search of a loaded-sector index ordered by sector **Y, then X**, returning a hit or insertion position. | Sector lookup does not scan all loaded sectors. |
-| `004D0540` | Try the last-used sector index first, then the binary search. On a miss, load into a bounded cache; eviction selects an unlocked older entry. | A locality shortcut plus bounded cache, not sector-wide resorting per query. |
-| `004D7090` | Compute a 64×64 sector tile slot as `((y & 63) << 6) | (x & 63)`. | Constant-time access to a tile head. |
-| `004F20A0` | Splice an object into that tile's linked list, respecting `UnderAll`, wall/portal and screen-offset rules. | Ordering work is local to the destination tile and retains tie insertion behavior. |
-| `004407C0` | On the loaded-sector path, follow that tile head and filter by object flags and type mask. | Tile queries do not sort the loaded sector. An unloaded-sector fallback has a separate path. |
+| Retail address | Observed operation                                                                                                                            | Consequence                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `004D2CA0`     | Binary search of a loaded-sector index ordered by sector **Y, then X**, returning a hit or insertion position.                                | Sector lookup does not scan all loaded sectors.                                              |
+| `004D0540`     | Try the last-used sector index first, then the binary search. On a miss, load into a bounded cache; eviction selects an unlocked older entry. | A locality shortcut plus bounded cache, not sector-wide resorting per query.                 |
+| `004D7090`     | Compute a 64×64 sector tile slot as `((y & 63) << 6)                                                                                          | (x & 63)`.                                                                                   | Constant-time access to a tile head. |
+| `004F20A0`     | Splice an object into that tile's linked list, respecting `UnderAll`, wall/portal and screen-offset rules.                                    | Ordering work is local to the destination tile and retains tie insertion behavior.           |
+| `004407C0`     | On the loaded-sector path, follow that tile head and filter by object flags and type mask.                                                    | Tile queries do not sort the loaded sector. An unloaded-sector fallback has a separate path. |
 
 These findings extend the [earlier original movement source audit](ORIGINAL_PLAYER_MOVEMENT.md#original-engine-invalidation-and-spatial-indexing-audit).
 They support event-driven invalidation and spatially local queries. They do
@@ -78,17 +78,17 @@ The four V8 profiles contain about 136 seconds of sampled authority CPU time.
 Inclusive samples below overlap along call stacks and must **not** be added.
 They identify the next work, not a precise per-tick cost decomposition.
 
-| Stack or function | Approximate sampled time | Interpretation |
-| --- | ---: | --- |
-| `#snapshotForAudience` | 24.7 s inclusive | Rebuilds native item/container and other public projections at each publish. |
-| `#sourceFramePopulation` | 22.8 s inclusive | About 20.4 s is called from the Light `#live` path, outside the selected narrow Walk frame. |
-| `#assertPopulationReview` | 21.3 s inclusive | Repeated Reference population review, including broad registry work. |
-| `readAuthorityOriginalPcMotionInputs` | 19.5 s inclusive | Repeated motion input/source checks. |
-| `#validateCurrentAndInventory` | 17.4 s inclusive | Builds an ownership census that traverses the map registry. |
-| GC | 18.9 s self | Allocation and cloning are a material second-order cost. |
-| `#assertCacheCoverage` | 4.6 s inclusive | Checks permanent **object-ID** cache coverage; this is not sector caching. |
-| Named `getSectorFromLocation`, `getSector`, `sectorContains` | about 0.03 s each inclusive | Sector lookup is too small to explain the observed gap. |
-| Named Ground tile insert/unlink | under 0.01 s each inclusive | Incremental order maintenance is not the main cost. |
+| Stack or function                                            |    Approximate sampled time | Interpretation                                                                              |
+| ------------------------------------------------------------ | --------------------------: | ------------------------------------------------------------------------------------------- |
+| `#snapshotForAudience`                                       |            24.7 s inclusive | Rebuilds native item/container and other public projections at each publish.                |
+| `#sourceFramePopulation`                                     |            22.8 s inclusive | About 20.4 s is called from the Light `#live` path, outside the selected narrow Walk frame. |
+| `#assertPopulationReview`                                    |            21.3 s inclusive | Repeated Reference population review, including broad registry work.                        |
+| `readAuthorityOriginalPcMotionInputs`                        |            19.5 s inclusive | Repeated motion input/source checks.                                                        |
+| `#validateCurrentAndInventory`                               |            17.4 s inclusive | Builds an ownership census that traverses the map registry.                                 |
+| GC                                                           |                 18.9 s self | Allocation and cloning are a material second-order cost.                                    |
+| `#assertCacheCoverage`                                       |             4.6 s inclusive | Checks permanent **object-ID** cache coverage; this is not sector caching.                  |
+| Named `getSectorFromLocation`, `getSector`, `sectorContains` | about 0.03 s each inclusive | Sector lookup is too small to explain the observed gap.                                     |
+| Named Ground tile insert/unlink                              | under 0.01 s each inclusive | Incremental order maintenance is not the main cost.                                         |
 
 The profile contains no sampled `loadSector` work. Sample counts can miss
 short functions and native internals, so this is not proof that sector work is
@@ -212,13 +212,13 @@ recorded errors. The world hash remained
 The replay used 512 MiB old-space, 8 MiB semi-space, and the launcher's 8 GiB
 per-process data cap.
 
-| Unprofiled Electron route | Previous build | Initial clock path | Final guarded clock path |
-| --- | ---: | ---: | ---: |
-| Native Walk p95 (193 ticks) | 853 ms | 615 ms | 1,666 ms |
-| Same-sector Walk p95 (82 ticks) | not separately recorded | 600 ms | 1,621 ms |
-| Renderer interval p95 | not separately recorded | 450 ms | 1,317 ms |
-| Active ticks above 50 ms | 202 of 202 | 202 of 202 | 202 of 202 |
-| Native motion drafts | 912 | 912 | 912 |
+| Unprofiled Electron route       |          Previous build | Initial clock path | Final guarded clock path |
+| ------------------------------- | ----------------------: | -----------------: | -----------------------: |
+| Native Walk p95 (193 ticks)     |                  853 ms |             615 ms |                 1,666 ms |
+| Same-sector Walk p95 (82 ticks) | not separately recorded |             600 ms |                 1,621 ms |
+| Renderer interval p95           | not separately recorded |             450 ms |                 1,317 ms |
+| Active ticks above 50 ms        |              202 of 202 |         202 of 202 |               202 of 202 |
+| Native motion drafts            |                     912 |                912 |                      912 |
 
 The two candidate replays both passed but vary widely. The final replay had
 slower renderer intervals as well as authority ticks, so these data do not
@@ -245,12 +245,12 @@ All 21 ownership-census tests pass, including late type, component, source
 identity, registry, descriptor and observer mutations. Engine type checking
 and the Electron engine build pass.
 
-| Profiled full Electron route | Before | Lean census |
-| --- | ---: | ---: |
-| Native Walk p95 (193 ticks) | 777 ms | 724 ms |
-| `readOwnershipCensusValues` inclusive samples | 2.81 s | 2.22 s |
-| GC self samples | 19.19 s | 18.18 s |
-| Active ticks above 50 ms | 202 of 202 | 202 of 202 |
+| Profiled full Electron route                  |     Before | Lean census |
+| --------------------------------------------- | ---------: | ----------: |
+| Native Walk p95 (193 ticks)                   |     777 ms |      724 ms |
+| `readOwnershipCensusValues` inclusive samples |     2.81 s |      2.22 s |
+| GC self samples                               |    19.19 s |     18.18 s |
+| Active ticks above 50 ms                      | 202 of 202 |  202 of 202 |
 
 Both runs used the same Shrouded Hills world hash, 912 motion drafts, local
 game data, 512 MiB old-space, 8 MiB semi-space, and the 8 GiB per-process
@@ -284,18 +284,18 @@ publication. Motion-input reads took 418 ms within those drafts. Across the
 capture, 424 drafts made 2,282 motion-input reads. These measurements are
 inclusive wall time and can include runtime pauses.
 
-| Live Electron measurement | `1c4749e` with matching spans | Optimized |
-| --- | ---: | ---: |
-| Native Walk tick median | 385.2 ms | 363.7 ms |
-| Native Walk tick p95 | 660.3 ms | 692.1 ms |
-| Same-sector Walk tick p95 | 612.2 ms | 598.1 ms |
-| Active tick p95 | 758.0 ms | 722.4 ms |
-| Active ticks above 50 ms | 203 of 203 | 202 of 202 |
-| PC Walk draft p95 | 126.0 ms | 117.4 ms |
-| Motion-input read p95 | 4.1 ms | 4.0 ms |
-| Ownership census capture p95 | 9.3 ms | 9.2 ms |
-| Ownership census recheck p95 | 3.9 ms | 3.2 ms |
-| Ownership validation p95 | 46.8 ms | 36.1 ms |
+| Live Electron measurement    | `1c4749e` with matching spans |  Optimized |
+| ---------------------------- | ----------------------------: | ---------: |
+| Native Walk tick median      |                      385.2 ms |   363.7 ms |
+| Native Walk tick p95         |                      660.3 ms |   692.1 ms |
+| Same-sector Walk tick p95    |                      612.2 ms |   598.1 ms |
+| Active tick p95              |                      758.0 ms |   722.4 ms |
+| Active ticks above 50 ms     |                    203 of 203 | 202 of 202 |
+| PC Walk draft p95            |                      126.0 ms |   117.4 ms |
+| Motion-input read p95        |                        4.1 ms |     4.0 ms |
+| Ownership census capture p95 |                        9.3 ms |     9.2 ms |
+| Ownership census recheck p95 |                        3.9 ms |     3.2 ms |
+| Ownership validation p95     |                       46.8 ms |    36.1 ms |
 
 Both runs used the same UI and desktop build, world hash, melee seed 92,
 512 MiB old-space, 8 MiB semi-space and 8 GiB process data ceiling. Both
@@ -334,12 +334,12 @@ motion-input span p95 moved from 3.96 ms to 3.80 ms, and the draft span p95
 moved from 117.45 ms to 117.08 ms. These are rolling capture windows, so the
 span counts depend on how many steps fit in each window.
 
-| Live Electron measurement | `eb4d6a5` | Progression view reuse |
-| --- | ---: | ---: |
-| Native Walk tick p95 | 692.1 ms | 676.1 ms |
-| Same-sector Walk tick p95 | 598.1 ms | 578.3 ms |
-| Active tick p95 | 722.4 ms | 751.5 ms |
-| Active ticks above 50 ms | 202 of 202 | 203 of 203 |
+| Live Electron measurement |  `eb4d6a5` | Progression view reuse |
+| ------------------------- | ---------: | ---------------------: |
+| Native Walk tick p95      |   692.1 ms |               676.1 ms |
+| Same-sector Walk tick p95 |   598.1 ms |               578.3 ms |
+| Active tick p95           |   722.4 ms |               751.5 ms |
+| Active ticks above 50 ms  | 202 of 202 |             203 of 203 |
 
 Both runs used the same imported world, Electron and UI build, melee seed
 92, 512 MiB old-space, 8 MiB semi-space and 8 GiB per-process data ceiling.
@@ -373,12 +373,12 @@ container-record span p95 fell from 35.9 ms to 32.0 ms. The complete audience
 snapshot p95 rose from 138.1 ms to 146.9 ms, while publication p95 moved
 from 163.8 ms to 162.5 ms. These are rolling capture windows.
 
-| Live Electron measurement | `df40ed9` | Shared census |
-| --- | ---: | ---: |
-| Native Walk tick p95 | 676.1 ms | 668.8 ms |
-| Same-sector Walk tick p95 | 578.3 ms | 617.0 ms |
-| Active tick p95 | 751.5 ms | 725.1 ms |
-| Active ticks above 50 ms | 203 of 203 | 202 of 202 |
+| Live Electron measurement |  `df40ed9` | Shared census |
+| ------------------------- | ---------: | ------------: |
+| Native Walk tick p95      |   676.1 ms |      668.8 ms |
+| Same-sector Walk tick p95 |   578.3 ms |      617.0 ms |
+| Active tick p95           |   751.5 ms |      725.1 ms |
+| Active ticks above 50 ms  | 203 of 203 |    202 of 202 |
 
 Both replays used the same world, UI and desktop build, melee seed 92,
 512 MiB old-space, 8 MiB semi-space and 8 GiB process data ceiling. Both
@@ -412,14 +412,14 @@ In a focused eight-object graph fixture, the median Source review took
 processes. Each warmed 3,000 reviews and measured nine batches of 1,500
 reviews. This measures the changed code path in isolation.
 
-| Live Electron p95 | Previous completed route | Candidate first run | Candidate repeat |
-| --- | ---: | ---: | ---: |
-| Light projection | 49.5 ms | 71.4 ms | 49.9 ms |
-| RuntimeReferences inside the audience snapshot | 42.5 ms | 65.2 ms | 45.0 ms |
-| Audience snapshot | 146.9 ms | 182.2 ms | 142.6 ms |
-| Native Walk tick (193 ticks) | 668.8 ms | 971.3 ms | 688.4 ms |
-| Same-sector Walk tick (82 ticks) | 617.0 ms | 776.6 ms | 626.1 ms |
-| Active tick (202 ticks) | 725.1 ms | 1,064.5 ms | 741.9 ms |
+| Live Electron p95                              | Previous completed route | Candidate first run | Candidate repeat |
+| ---------------------------------------------- | -----------------------: | ------------------: | ---------------: |
+| Light projection                               |                  49.5 ms |             71.4 ms |          49.9 ms |
+| RuntimeReferences inside the audience snapshot |                  42.5 ms |             65.2 ms |          45.0 ms |
+| Audience snapshot                              |                 146.9 ms |            182.2 ms |         142.6 ms |
+| Native Walk tick (193 ticks)                   |                 668.8 ms |            971.3 ms |         688.4 ms |
+| Same-sector Walk tick (82 ticks)               |                 617.0 ms |            776.6 ms |         626.1 ms |
+| Active tick (202 ticks)                        |                 725.1 ms |          1,064.5 ms |         741.9 ms |
 
 A same-session control rebuilt the exact previous authority bundle. Its
 Walk capture recorded 50.3 ms Light projection p95 and 142.3 ms audience
@@ -459,13 +459,13 @@ Universe roster, 4.3 ms for late roster checks, 7.3 ms for current-ID
 cache coverage and 14.5 ms for active allocation joins. These percentiles
 describe separate spans within the population review.
 
-| Live Electron p95 | `4384a65` repeat | Compact late review |
-| --- | ---: | ---: |
-| RuntimeReferences inside the audience snapshot | 45.0 ms | 41.8 ms |
-| Audience snapshot | 142.6 ms | 134.3 ms |
-| Native Walk tick (193 ticks) | 688.4 ms | 682.4 ms |
-| Same-sector Walk tick (82 ticks) | 626.1 ms | 617.9 ms |
-| Active tick (202 ticks) | 741.9 ms | 771.4 ms |
+| Live Electron p95                              | `4384a65` repeat | Compact late review |
+| ---------------------------------------------- | ---------------: | ------------------: |
+| RuntimeReferences inside the audience snapshot |          45.0 ms |             41.8 ms |
+| Audience snapshot                              |         142.6 ms |            134.3 ms |
+| Native Walk tick (193 ticks)                   |         688.4 ms |            682.4 ms |
+| Same-sector Walk tick (82 ticks)               |         626.1 ms |            617.9 ms |
+| Active tick (202 ticks)                        |         741.9 ms |            771.4 ms |
 
 Both runs used the same Shrouded Hills import, Electron 44.7.0, UI and
 desktop build, melee seed 92, 512 MiB old-space, 8 MiB semi-space and
@@ -502,14 +502,14 @@ with the final reader recorded 18.9 ms roster p95 before the desktop
 driver timed out waiting for a dialogue reply. The retry used the same
 build and completed the route.
 
-| Live Electron p95 | `42321aa` | Fixed membership reuse |
-| --- | ---: | ---: |
-| Universe roster within the audience snapshot | 19.1 ms | 18.8 ms |
-| RuntimeReferences population review | 41.8 ms | 40.9 ms |
-| Audience snapshot | 134.3 ms | 138.8 ms |
-| Native Walk tick | 682.4 ms | 692.1 ms |
-| Same-sector Walk tick | 617.9 ms | 617.0 ms |
-| All active ticks | 771.4 ms | 745.7 ms |
+| Live Electron p95                            | `42321aa` | Fixed membership reuse |
+| -------------------------------------------- | --------: | ---------------------: |
+| Universe roster within the audience snapshot |   19.1 ms |                18.8 ms |
+| RuntimeReferences population review          |   41.8 ms |                40.9 ms |
+| Audience snapshot                            |  134.3 ms |               138.8 ms |
+| Native Walk tick                             |  682.4 ms |               692.1 ms |
+| Same-sector Walk tick                        |  617.9 ms |               617.0 ms |
+| All active ticks                             |  771.4 ms |               745.7 ms |
 
 Both completed runs used the same imported world, UI and desktop build,
 Electron 44.7.0, melee seed 92, 512 MiB old-space, 8 MiB semi-space and
@@ -546,13 +546,13 @@ The Walk capture recorded 3,336 fixed rows per snapshot using the frozen
 facts and State-owned registration witnesses. Across 75 snapshots that
 was 250,200 rows. The active join recorded 13.5 ms p95.
 
-| Live Electron p95 | `2098d42` | Fixed active join reuse |
-| --- | ---: | ---: |
-| Active allocation joins within the audience snapshot | 13.8 ms | 13.5 ms |
-| Audience snapshot | 138.8 ms | 131.8 ms |
-| Native Walk tick (194 ticks) | 692.1 ms | 688.1 ms |
-| Same-sector Walk tick (82 ticks) | 617.0 ms | 627.3 ms |
-| All active ticks (203 ticks) | 745.7 ms | 742.9 ms |
+| Live Electron p95                                    | `2098d42` | Fixed active join reuse |
+| ---------------------------------------------------- | --------: | ----------------------: |
+| Active allocation joins within the audience snapshot |   13.8 ms |                 13.5 ms |
+| Audience snapshot                                    |  138.8 ms |                131.8 ms |
+| Native Walk tick (194 ticks)                         |  692.1 ms |                688.1 ms |
+| Same-sector Walk tick (82 ticks)                     |  617.0 ms |                627.3 ms |
+| All active ticks (203 ticks)                         |  745.7 ms |                742.9 ms |
 
 Both runs used the same Shrouded Hills import, UI and desktop build,
 Electron 44.7.0, melee seed 92, 512 MiB old-space, 8 MiB semi-space and
@@ -593,13 +593,13 @@ capture reused 8,160 exact mappings per snapshot, or 603,840 across 74
 snapshots, and measured 7.6 ms cache p95. A nested review uses its own
 live traversal.
 
-| Live Electron p95 | `32043f1` | Preallocated cache memo |
-| --- | ---: | ---: |
-| Current-ID cache validation | 7.1 ms | 7.6 ms |
-| Audience snapshot | 131.8 ms | 132.1 ms |
-| Native Walk tick (194 ticks) | 688.1 ms | 675.4 ms |
-| Same-sector Walk tick (82 ticks) | 627.3 ms | 638.8 ms |
-| All active ticks (203 ticks) | 742.9 ms | 730.7 ms |
+| Live Electron p95                | `32043f1` | Preallocated cache memo |
+| -------------------------------- | --------: | ----------------------: |
+| Current-ID cache validation      |    7.1 ms |                  7.6 ms |
+| Audience snapshot                |  131.8 ms |                132.1 ms |
+| Native Walk tick (194 ticks)     |  688.1 ms |                675.4 ms |
+| Same-sector Walk tick (82 ticks) |  627.3 ms |                638.8 ms |
+| All active ticks (203 ticks)     |  742.9 ms |                730.7 ms |
 
 Both runs used the same imported world, UI and desktop build, Electron
 44.7.0, melee seed 92, 512 MiB old-space, 8 MiB semi-space and 8 GiB process
@@ -637,14 +637,14 @@ or 260,052 across 78 snapshots. Late roster p95 fell from 4.264 ms to
 3.806 ms. The full RuntimeReferences population review fell from
 40.790 ms to 38.496 ms p95.
 
-| Live Electron p95 | `8bfb232` | Bound Source owner |
-| --- | ---: | ---: |
-| Late roster pass | 4.264 ms | 3.806 ms |
-| RuntimeReferences population review | 40.790 ms | 38.496 ms |
-| Audience snapshot | 132.058 ms | 132.721 ms |
-| Native Walk tick (194 ticks) | 675.351 ms | 728.180 ms |
-| Same-sector Walk tick (82 ticks) | 638.783 ms | 664.810 ms |
-| All active ticks (203 ticks) | 730.693 ms | 757.146 ms |
+| Live Electron p95                   |  `8bfb232` | Bound Source owner |
+| ----------------------------------- | ---------: | -----------------: |
+| Late roster pass                    |   4.264 ms |           3.806 ms |
+| RuntimeReferences population review |  40.790 ms |          38.496 ms |
+| Audience snapshot                   | 132.058 ms |         132.721 ms |
+| Native Walk tick (194 ticks)        | 675.351 ms |         728.180 ms |
+| Same-sector Walk tick (82 ticks)    | 638.783 ms |         664.810 ms |
+| All active ticks (203 ticks)        | 730.693 ms |         757.146 ms |
 
 Both measured runs used the same Shrouded Hills import, UI and desktop
 build, Electron 44.7.0, melee seed 92, 512 MiB old-space, 8 MiB semi-space
@@ -687,12 +687,12 @@ authority bundle hash, desktop entry, UI, imported world, memory limits
 and melee seed as the original `d509a02` run. Both processed 912 motion
 drafts, including 759 offset, 70 word and 83 tile drafts.
 
-| Standard Electron replay | `d509a02` | Background GC with one V8 helper |
-| --- | ---: | ---: |
-| Native Walk tick p95 | 728.180 ms | 483.991 ms |
-| Same-sector Walk tick p95 | 664.810 ms | 456.856 ms |
-| All active ticks p95 | 757.146 ms | 584.350 ms |
-| Active ticks above 50 ms | 203 of 203 | 203 of 203 |
+| Standard Electron replay  |  `d509a02` | Background GC with one V8 helper |
+| ------------------------- | ---------: | -------------------------------: |
+| Native Walk tick p95      | 728.180 ms |                       483.991 ms |
+| Same-sector Walk tick p95 | 664.810 ms |                       456.856 ms |
+| All active ticks p95      | 757.146 ms |                       584.350 ms |
+| Active ticks above 50 ms  | 203 of 203 |                       203 of 203 |
 
 The final run verified dagger pickup and equipment, dialogue, the seeded
 melee strike, temple travel, and checkpoint reload and exit in fresh
@@ -727,12 +727,12 @@ reused 3,424 Source-index entries in each of 2,364 reads, for 8,094,336
 reused entries. Within its rolling Walk window, motion-input p95 was
 3.735 ms compared with 3.835 ms in the control window.
 
-| Live Electron p95 | `7d79415` control | First candidate | Repeated candidate |
-| --- | ---: | ---: | ---: |
-| Native Walk tick | 486.123 ms | 654.597 ms | 504.563 ms |
-| Same-sector Walk tick | 470.124 ms | 599.422 ms | 493.528 ms |
-| All active ticks | 605.243 ms | 721.264 ms | 556.785 ms |
-| Active ticks above 50 ms | 203 of 203 | 202 of 202 | 203 of 203 |
+| Live Electron p95        | `7d79415` control | First candidate | Repeated candidate |
+| ------------------------ | ----------------: | --------------: | -----------------: |
+| Native Walk tick         |        486.123 ms |      654.597 ms |         504.563 ms |
+| Same-sector Walk tick    |        470.124 ms |      599.422 ms |         493.528 ms |
+| All active ticks         |        605.243 ms |      721.264 ms |         556.785 ms |
+| Active ticks above 50 ms |        203 of 203 |      202 of 202 |         203 of 203 |
 
 The captures verify fewer roster and index allocations. Both candidate
 runs recorded higher native Walk p95 than the control. The repeated run's
@@ -761,23 +761,23 @@ still reads the current carrying and other motion inputs during commit and
 publication. The regression covers all three route controls, rejects a live
 inventory change between preparation and commit, and verifies a clean retry.
 
-| Instrumented rolling Walk window | `36d6965` | Route controls |
-| --- | ---: | ---: |
-| Walk drafts captured | 471 | 567 |
-| Full ownership validations inside those drafts | 35 | 0 |
-| Draft preparation p95 | 71.762 ms | 17.132 ms |
-| Whole draft p95 | 118.637 ms | 42.370 ms |
+| Instrumented rolling Walk window               |  `36d6965` | Route controls |
+| ---------------------------------------------- | ---------: | -------------: |
+| Walk drafts captured                           |        471 |            567 |
+| Full ownership validations inside those drafts |         35 |              0 |
+| Draft preparation p95                          |  71.762 ms |      17.132 ms |
+| Whole draft p95                                | 118.637 ms |      42.370 ms |
 
 Snapshot publication still took 160.61 ms p95 across the candidate's 101
 captured ticks with Walk drafts. Each published snapshot performed one
 full ownership validation for item records and another for container records.
 
-| Full Electron route with matching instrumentation | `36d6965` | Route controls |
-| --- | ---: | ---: |
-| Native Walk tick p95 | 483.978 ms | 387.054 ms |
-| Same-sector Walk tick p95 | 478.541 ms | 377.841 ms |
-| All active ticks p95 | 603.472 ms | 591.009 ms |
-| Active ticks above 50 ms | 203 of 203 | 207 of 207 |
+| Full Electron route with matching instrumentation |  `36d6965` | Route controls |
+| ------------------------------------------------- | ---------: | -------------: |
+| Native Walk tick p95                              | 483.978 ms |     387.054 ms |
+| Same-sector Walk tick p95                         | 478.541 ms |     377.841 ms |
+| All active ticks p95                              | 603.472 ms |     591.009 ms |
+| Active ticks above 50 ms                          | 203 of 203 |     207 of 207 |
 
 Both runs used the same imported world, desktop and UI bundles, melee
 seed 92, Electron 44.7.0, 512 MiB old-space, 8 MiB semi-space, 8 GiB per-process
@@ -808,15 +808,15 @@ Both grid validators still run in each ownership pass with fresh inputs.
 The focused checks cover detached pose coordinates, mixed inventory restore,
 a real merchant purchase and late ownership changes during publication.
 
-| Matched instrumented Electron replay | `1485bf5` | Reduced allocations |
-| --- | ---: | ---: |
-| Gold and item-grid validation time per captured Walk snapshot, mean | 28.346 ms | 27.571 ms |
-| Gold and item-grid validation time per captured Walk snapshot, p95 | 34.574 ms | 34.806 ms |
-| Audience snapshot p95 | 126.057 ms | 128.796 ms |
-| Native Walk tick p95 | 392.067 ms | 361.472 ms |
-| Same-sector Walk tick p95 | 392.067 ms | 359.923 ms |
-| All active ticks p95 | 547.043 ms | 578.606 ms |
-| Active ticks above 50 ms | 206 of 206 | 207 of 207 |
+| Matched instrumented Electron replay                                |  `1485bf5` | Reduced allocations |
+| ------------------------------------------------------------------- | ---------: | ------------------: |
+| Gold and item-grid validation time per captured Walk snapshot, mean |  28.346 ms |           27.571 ms |
+| Gold and item-grid validation time per captured Walk snapshot, p95  |  34.574 ms |           34.806 ms |
+| Audience snapshot p95                                               | 126.057 ms |          128.796 ms |
+| Native Walk tick p95                                                | 392.067 ms |          361.472 ms |
+| Same-sector Walk tick p95                                           | 392.067 ms |          359.923 ms |
+| All active ticks p95                                                | 547.043 ms |          578.606 ms |
+| Active ticks above 50 ms                                            | 206 of 206 |          207 of 207 |
 
 This pair recorded lower Walk tick p95, nearly equal grid p95 and higher
 all-active p95. Each run processed 912 native motion drafts and completed
@@ -847,16 +847,16 @@ during the second pass before a grid callback can repair it, and an inherited
 claim from an unadmitted NPC. All 25 census cases and eight publication cases
 passed, along with the engine typecheck and build.
 
-| Matched instrumented Electron replay | `b6acc7d` | Shared owner roster |
-| --- | ---: | ---: |
-| Owner candidates per item or container pass | 3,424 | 106 |
-| Claims check in item publication p95 | 1.416 ms | 1.220 ms |
-| Claims check in container publication p95 | 1.258 ms | 1.091 ms |
-| Audience snapshot p95 | 121.729 ms | 126.300 ms |
-| Native Walk tick p95 | 377.852 ms | 373.787 ms |
-| Same-sector Walk tick p95 | 371.070 ms | 374.818 ms |
-| All active ticks p95 | 583.679 ms | 558.592 ms |
-| Active ticks above 50 ms | 208 of 208 | 209 of 209 |
+| Matched instrumented Electron replay        |  `b6acc7d` | Shared owner roster |
+| ------------------------------------------- | ---------: | ------------------: |
+| Owner candidates per item or container pass |      3,424 |                 106 |
+| Claims check in item publication p95        |   1.416 ms |            1.220 ms |
+| Claims check in container publication p95   |   1.258 ms |            1.091 ms |
+| Audience snapshot p95                       | 121.729 ms |          126.300 ms |
+| Native Walk tick p95                        | 377.852 ms |          373.787 ms |
+| Same-sector Walk tick p95                   | 371.070 ms |          374.818 ms |
+| All active ticks p95                        | 583.679 ms |          558.592 ms |
+| Active ticks above 50 ms                    | 208 of 208 |          209 of 209 |
 
 The roster counts held across 103 control and 105 candidate snapshots with
 Walk drafts. The claims checks were faster in both publication paths. The
@@ -884,16 +884,16 @@ The focused regressions exercise reuse across both publication passes, a
 late footprint change, a shortened layout, worn entries and a provider
 that changes an inherited array setter while the proof is being captured.
 
-| Matched instrumented Electron replay | `a397b79` | Shared layouts |
-| --- | ---: | ---: |
-| Layouts reused per item publication pass | 0 | 2 |
-| Layouts reused per container publication pass | 0 | 4 |
-| Gold and item-grid validation p95 per sampled Walk snapshot | 33.886 ms | 40.891 ms |
-| Audience snapshot p95 | 131.000 ms | 152.317 ms |
-| Native Walk tick p95 | 365.323 ms | 410.232 ms |
-| Same-sector Walk tick p95 | 366.931 ms | 406.177 ms |
-| All active ticks p95 | 561.311 ms | 592.603 ms |
-| Active ticks above 50 ms | 207 of 207 | 204 of 204 |
+| Matched instrumented Electron replay                        |  `a397b79` | Shared layouts |
+| ----------------------------------------------------------- | ---------: | -------------: |
+| Layouts reused per item publication pass                    |          0 |              2 |
+| Layouts reused per container publication pass               |          0 |              4 |
+| Gold and item-grid validation p95 per sampled Walk snapshot |  33.886 ms |      40.891 ms |
+| Audience snapshot p95                                       | 131.000 ms |     152.317 ms |
+| Native Walk tick p95                                        | 365.323 ms |     410.232 ms |
+| Same-sector Walk tick p95                                   | 366.931 ms |     406.177 ms |
+| All active ticks p95                                        | 561.311 ms |     592.603 ms |
+| Active ticks above 50 ms                                    | 207 of 207 |     204 of 204 |
 
 The final capture reused 564 layouts across 94 Walk snapshots, including
 376 in the container pass. The measured grid and whole-tick p95 values
@@ -929,16 +929,16 @@ overlays. Live ownership, source lineage, exact component comparisons and
 footprint providers still run. Gold, Ammo, newspaper articles, copied items
 and custom clone providers keep their existing document copy path.
 
-| Matched detailed Electron replay | `b12429b` | Reduced allocations |
-| --- | ---: | ---: |
-| Gold and item-grid validation p95 per sampled Walk tick | 42.046 ms | 34.861 ms |
-| Footprint providers p95 per sampled Walk tick | 17.051 ms | 14.116 ms |
-| Rectangle bookkeeping p95 per sampled Walk tick | 0.266 ms | 0.165 ms |
-| Audience snapshot p95 per sampled Walk tick | 145.029 ms | 137.603 ms |
-| Native Walk tick p95 | 492.599 ms | 402.021 ms |
-| Same-sector Walk tick p95 | 479.923 ms | 414.904 ms |
-| All active ticks p95 | 643.349 ms | 537.512 ms |
-| Active ticks above the 50 ms target | 202 of 202 | 204 of 204 |
+| Matched detailed Electron replay                        |  `b12429b` | Reduced allocations |
+| ------------------------------------------------------- | ---------: | ------------------: |
+| Gold and item-grid validation p95 per sampled Walk tick |  42.046 ms |           34.861 ms |
+| Footprint providers p95 per sampled Walk tick           |  17.051 ms |           14.116 ms |
+| Rectangle bookkeeping p95 per sampled Walk tick         |   0.266 ms |            0.165 ms |
+| Audience snapshot p95 per sampled Walk tick             | 145.029 ms |          137.603 ms |
+| Native Walk tick p95                                    | 492.599 ms |          402.021 ms |
+| Same-sector Walk tick p95                               | 479.923 ms |          414.904 ms |
+| All active ticks p95                                    | 643.349 ms |          537.512 ms |
+| Active ticks above the 50 ms target                     | 202 of 202 |          204 of 204 |
 
 Each of the 97 sampled candidate Walk snapshots reused six layouts and
 avoided 108 deep source copies. The whole-tick difference also includes
@@ -946,14 +946,14 @@ changes in draft timing. The fresh control had higher Walk p95 than the
 original grid-sharing replay, so the detailed pair gives a bounded
 comparison under its profiling settings.
 
-| Electron replay with the earlier profiling settings | Before sharing | Shared layouts | Reduced allocations |
-| --- | ---: | ---: | ---: |
-| Gold and item-grid validation p95 per sampled Walk tick | 33.886 ms | 40.891 ms | 32.338 ms |
-| Audience snapshot p95 per sampled Walk tick | 131.000 ms | 152.317 ms | 132.727 ms |
-| Native Walk tick p95 | 365.323 ms | 410.232 ms | 395.257 ms |
-| Same-sector Walk tick p95 | 366.931 ms | 406.177 ms | 412.526 ms |
-| All active ticks p95 | 561.311 ms | 592.603 ms | 537.393 ms |
-| Active ticks above the 50 ms target | 207 of 207 | 204 of 204 | 205 of 205 |
+| Electron replay with the earlier profiling settings     | Before sharing | Shared layouts | Reduced allocations |
+| ------------------------------------------------------- | -------------: | -------------: | ------------------: |
+| Gold and item-grid validation p95 per sampled Walk tick |      33.886 ms |      40.891 ms |           32.338 ms |
+| Audience snapshot p95 per sampled Walk tick             |     131.000 ms |     152.317 ms |          132.727 ms |
+| Native Walk tick p95                                    |     365.323 ms |     410.232 ms |          395.257 ms |
+| Same-sector Walk tick p95                               |     366.931 ms |     406.177 ms |          412.526 ms |
+| All active ticks p95                                    |     561.311 ms |     592.603 ms |          537.393 ms |
+| Active ticks above the 50 ms target                     |     207 of 207 |     204 of 204 |          205 of 205 |
 
 The confirmation recovered the measured grid p95 increase. Full-route Walk
 p95 was 14.975 ms below the earlier shared-layout run and 29.934 ms above
@@ -1007,15 +1007,15 @@ in the control and zero in the candidate. This measures the ledger operation
 in isolation. Live authority tick timing includes all other draft work and
 snapshot publication.
 
-| Matched Electron replay | `c2b24ce` | Carrying only | Carrying and progression |
-| --- | ---: | ---: | ---: |
-| Carrying reads summed per sampled tick with five or more Walk spans, p95 | 60.213 ms | 54.495 ms | 52.123 ms |
-| Motion-input reads summed per sampled tick with five or more Walk spans, p95 | 98.026 ms | 87.845 ms | 83.845 ms |
-| Walk drafts summed per sampled tick with five or more Walk spans, p95 | 179.809 ms | 172.726 ms | 169.216 ms |
-| Live ticks with five or more native motion drafts, p95 | 359.122 ms | 389.639 ms | 375.026 ms |
-| Live native Walk tick p95 | 371.626 ms | 389.639 ms | 376.447 ms |
-| Live same-sector Walk tick p95 | 369.245 ms | 395.128 ms | 366.658 ms |
-| All active ticks above the 50 ms target | 205 of 205 | 206 of 206 | 206 of 206 |
+| Matched Electron replay                                                      |  `c2b24ce` | Carrying only | Carrying and progression |
+| ---------------------------------------------------------------------------- | ---------: | ------------: | -----------------------: |
+| Carrying reads summed per sampled tick with five or more Walk spans, p95     |  60.213 ms |     54.495 ms |                52.123 ms |
+| Motion-input reads summed per sampled tick with five or more Walk spans, p95 |  98.026 ms |     87.845 ms |                83.845 ms |
+| Walk drafts summed per sampled tick with five or more Walk spans, p95        | 179.809 ms |    172.726 ms |               169.216 ms |
+| Live ticks with five or more native motion drafts, p95                       | 359.122 ms |    389.639 ms |               375.026 ms |
+| Live native Walk tick p95                                                    | 371.626 ms |    389.639 ms |               376.447 ms |
+| Live same-sector Walk tick p95                                               | 369.245 ms |    395.128 ms |               366.658 ms |
+| All active ticks above the 50 ms target                                      | 205 of 205 |    206 of 206 |               206 of 206 |
 
 The carrying and progression changes reduced work inside the sampled Walk
 drafts. Full-route p95 remained above both the control and the 50 ms target.
@@ -1083,22 +1083,22 @@ dropped from 3,124.0 ms to 2,227.4 ms (-28.7%), `publish` dropped from
 1,034.4 ms to 720.7 ms (-30.3%), and steady-state idle 25 ms ticks dropped
 from 32.1 ms p50 to ~18–22 ms.
 
-| Full Electron Shrouded Hills campaign (`--melee --melee-seed 92 --travel-restart --campaign --xvfb`) | Baseline (`36e607f`, Dec 8) | Optimized (Dec 9) | Change |
-| --- | ---: | ---: | ---: |
-| All ticks p50 | 210.637 ms | 75.294 ms | -64.3% |
-| All ticks p95 | 363.753 ms | 246.375 ms | -32.3% |
-| Active ticks p50 | 278.473 ms | 181.099 ms | -35.0% |
-| Active ticks p95 | 396.942 ms | 272.406 ms | -31.4% |
-| Native Walk ticks p50 | 277.138 ms | 180.620 ms | -34.8% |
-| Native Walk ticks p95 | 383.690 ms | 259.353 ms | -32.4% |
-| Versioned offset ticks p50 | 268.432 ms | 172.073 ms | -35.9% |
-| Versioned offset ticks p95 | 360.701 ms | 238.411 ms | -33.9% |
-| Same-sector Walk ticks p50 | 285.962 ms | 203.177 ms | -29.0% |
-| Same-sector Walk ticks p95 | 381.658 ms | 270.420 ms | -29.1% |
-| Sector-crossing ticks p95 | 926.133 ms | 738.966 ms | -20.2% |
-| Command acknowledgement p50 / p95 | 217.4 / 269.8 ms | 163.8 / 227.9 ms | -24.7% / -15.5% |
-| Estimated missed start slots | 6,481 | 5,339 | -17.6% |
-| Active ticks above 50 ms target | 489 of 489 | 635 of 635 | Open |
+| Full Electron Shrouded Hills campaign (`--melee --melee-seed 92 --travel-restart --campaign --xvfb`) | Baseline (`36e607f`, Dec 8) | Optimized (Dec 9) |          Change |
+| ---------------------------------------------------------------------------------------------------- | --------------------------: | ----------------: | --------------: |
+| All ticks p50                                                                                        |                  210.637 ms |         75.294 ms |          -64.3% |
+| All ticks p95                                                                                        |                  363.753 ms |        246.375 ms |          -32.3% |
+| Active ticks p50                                                                                     |                  278.473 ms |        181.099 ms |          -35.0% |
+| Active ticks p95                                                                                     |                  396.942 ms |        272.406 ms |          -31.4% |
+| Native Walk ticks p50                                                                                |                  277.138 ms |        180.620 ms |          -34.8% |
+| Native Walk ticks p95                                                                                |                  383.690 ms |        259.353 ms |          -32.4% |
+| Versioned offset ticks p50                                                                           |                  268.432 ms |        172.073 ms |          -35.9% |
+| Versioned offset ticks p95                                                                           |                  360.701 ms |        238.411 ms |          -33.9% |
+| Same-sector Walk ticks p50                                                                           |                  285.962 ms |        203.177 ms |          -29.0% |
+| Same-sector Walk ticks p95                                                                           |                  381.658 ms |        270.420 ms |          -29.1% |
+| Sector-crossing ticks p95                                                                            |                  926.133 ms |        738.966 ms |          -20.2% |
+| Command acknowledgement p50 / p95                                                                    |            217.4 / 269.8 ms |  163.8 / 227.9 ms | -24.7% / -15.5% |
+| Estimated missed start slots                                                                         |                       6,481 |             5,339 |          -17.6% |
+| Active ticks above 50 ms target                                                                      |                  489 of 489 |        635 of 635 |            Open |
 
 Both runs used the same imported Shrouded Hills campaign world (manifest SHA-256
 `f309af1ef31b8231a63277204e5ec733a8c6ffb20cd2901443a8bb347f512fd4`), melee seed
@@ -1184,23 +1184,23 @@ On the 25-tick headless Shrouded Hills Walk V8 CPU profile, total
 **20.2 ms**, idle 25 ms ticks dropped to **10.53 / 12.25 ms** (p50/p95), and
 Walk 25 ms ticks dropped to **16.30 / 52.78 ms** (p50/p95).
 
-| Full Electron Shrouded Hills campaign (`--melee --melee-seed 92 --travel-restart --campaign --xvfb`) | Baseline (`36e607f`, Dec 8) | Wave 1 (`47f5e8a`, Dec 9) | Wave 2+3 (Dec 9) | Change vs Baseline |
-| --- | ---: | ---: | ---: | ---: |
-| All ticks p50 | 210.637 ms | 75.294 ms | **22.845 ms** | -89.2% |
-| All ticks p95 | 363.753 ms | 246.375 ms | **71.929 ms** | -80.2% |
-| Active ticks p50 | 278.473 ms | 181.099 ms | **28.616 ms** | -89.7% |
-| Active ticks p95 | 396.942 ms | 272.406 ms | **75.986 ms** | -80.9% |
-| Native Walk ticks p50 | 277.138 ms | 180.620 ms | **28.596 ms** | -89.7% |
-| Native Walk ticks p95 | 383.690 ms | 259.353 ms | **73.794 ms** | -80.8% |
-| Versioned offset ticks p50 | 268.432 ms | 172.073 ms | **32.589 ms** | -87.9% |
-| Versioned offset ticks p95 | 360.701 ms | 238.411 ms | **80.996 ms** | -77.5% |
-| Same-sector Walk ticks p50 | 285.962 ms | 203.177 ms | **50.488 ms** | -82.3% |
-| Same-sector Walk ticks p95 | 381.658 ms | 270.420 ms | **97.561 ms** | -74.4% |
-| Sector-crossing ticks p95 | 926.133 ms | 738.966 ms | **593.308 ms** | -35.9% |
-| Tick start interval p50 (delay p50) | — | — | **26.590 ms (+1.590 ms)** | On 25 ms cadence |
-| Command acknowledgement p50 / p95 | 217.4 / 269.8 ms | 163.8 / 227.9 ms | **144.6 / 212.8 ms** | -33.5% / -21.1% |
-| Estimated missed start slots | 6,481 | 5,339 | **1,912** | -70.5% |
-| Active ticks above 50 ms target | 489 of 489 (100%) | 635 of 635 (100%) | **329 of 3,362 (9.8%)** | 90.2% `<= 50 ms` |
+| Full Electron Shrouded Hills campaign (`--melee --melee-seed 92 --travel-restart --campaign --xvfb`) | Baseline (`36e607f`, Dec 8) | Wave 1 (`47f5e8a`, Dec 9) |          Wave 2+3 (Dec 9) | Change vs Baseline |
+| ---------------------------------------------------------------------------------------------------- | --------------------------: | ------------------------: | ------------------------: | -----------------: |
+| All ticks p50                                                                                        |                  210.637 ms |                 75.294 ms |             **22.845 ms** |             -89.2% |
+| All ticks p95                                                                                        |                  363.753 ms |                246.375 ms |             **71.929 ms** |             -80.2% |
+| Active ticks p50                                                                                     |                  278.473 ms |                181.099 ms |             **28.616 ms** |             -89.7% |
+| Active ticks p95                                                                                     |                  396.942 ms |                272.406 ms |             **75.986 ms** |             -80.9% |
+| Native Walk ticks p50                                                                                |                  277.138 ms |                180.620 ms |             **28.596 ms** |             -89.7% |
+| Native Walk ticks p95                                                                                |                  383.690 ms |                259.353 ms |             **73.794 ms** |             -80.8% |
+| Versioned offset ticks p50                                                                           |                  268.432 ms |                172.073 ms |             **32.589 ms** |             -87.9% |
+| Versioned offset ticks p95                                                                           |                  360.701 ms |                238.411 ms |             **80.996 ms** |             -77.5% |
+| Same-sector Walk ticks p50                                                                           |                  285.962 ms |                203.177 ms |             **50.488 ms** |             -82.3% |
+| Same-sector Walk ticks p95                                                                           |                  381.658 ms |                270.420 ms |             **97.561 ms** |             -74.4% |
+| Sector-crossing ticks p95                                                                            |                  926.133 ms |                738.966 ms |            **593.308 ms** |             -35.9% |
+| Tick start interval p50 (delay p50)                                                                  |                           — |                         — | **26.590 ms (+1.590 ms)** |   On 25 ms cadence |
+| Command acknowledgement p50 / p95                                                                    |            217.4 / 269.8 ms |          163.8 / 227.9 ms |      **144.6 / 212.8 ms** |    -33.5% / -21.1% |
+| Estimated missed start slots                                                                         |                       6,481 |                     5,339 |                 **1,912** |             -70.5% |
+| Active ticks above 50 ms target                                                                      |           489 of 489 (100%) |         635 of 635 (100%) |   **329 of 3,362 (9.8%)** |   90.2% `<= 50 ms` |
 
 The matched run used the same Shrouded Hills campaign world (manifest SHA-256
 `f309af1ef31b8231a63277204e5ec733a8c6ffb20cd2901443a8bb347f512fd4`), melee seed
@@ -1262,17 +1262,17 @@ On the 25-tick headless Shrouded Hills Walk V8 CPU profile, `#advanceSimulationS
 JS dropped to **543.1 ms** (-82.6% vs baseline `3,124.0 ms`), idle 25 ms ticks
 hit **7.62 / 8.80 ms** (p50/p95), and Walk ticks hit **10.73 / 46.51 ms**.
 
-| Full Electron Shrouded Hills campaign (`--melee --melee-seed 92 --travel-restart --campaign --xvfb`) | Baseline (`36e607f`, Dec 8) | Run 1 | Run 2 | Run 3 |
-| --- | ---: | ---: | ---: | ---: |
-| All ticks p50 / p95 | `210.64 / 363.75 ms` | **`10.21 / 46.31 ms`** | **`10.02 / 45.94 ms`** | **`10.19 / 47.29 ms`** |
-| Active ticks p50 / p95 | `278.47 / 396.94 ms` | **`24.38 / 49.25 ms`** | **`23.64 / 48.84 ms`** | **`24.68 / 49.97 ms`** |
-| Native Walk ticks p50 / p95 | `277.14 / 383.69 ms` | **`24.37 / 48.10 ms`** | **`23.58 / 46.99 ms`** | **`24.65 / 49.06 ms`** |
-| Versioned offset ticks p50 / p95 | `268.43 / 360.70 ms` | **`29.30 / 49.30 ms`** | **`28.59 / 47.11 ms`** | **`29.28 / 52.87 ms`** |
-| Same-sector Walk ticks p50 / p95 | `285.96 / 381.66 ms` | **`44.82 / 81.29 ms`** | **`43.87 / 91.06 ms`** | **`45.25 / 83.44 ms`** |
-| Tick start interval p50 (delay p50 / p95) | — | **`25.51 ms (+0.51 / +28.20 ms)`** | **`25.47 ms (+0.47 / +29.18 ms)`** | **`25.53 ms (+0.53 / +29.56 ms)`** |
-| Active ticks `<= 50 ms` | `0%` (`489/489` over) | **`95.2%`** (`186/3,857` over) | **`95.2%`** (`186/3,898` over) | **`95.0%`** (`190/3,838` over) |
-| Command ack p50 / p95 (Xvfb SW renderer) | `217.4 / 269.8 ms` | `123.1 / 201.8 ms` | `131.0 / 221.8 ms` | `144.0 / 212.7 ms` |
-| Renderer frame interval p50 / p95 (Xvfb SW) | — | `233.4 / 450.0 ms` | `233.4 / 450.0 ms` | `233.4 / 450.0 ms` |
+| Full Electron Shrouded Hills campaign (`--melee --melee-seed 92 --travel-restart --campaign --xvfb`) | Baseline (`36e607f`, Dec 8) |                              Run 1 |                              Run 2 |                              Run 3 |
+| ---------------------------------------------------------------------------------------------------- | --------------------------: | ---------------------------------: | ---------------------------------: | ---------------------------------: |
+| All ticks p50 / p95                                                                                  |        `210.64 / 363.75 ms` |             **`10.21 / 46.31 ms`** |             **`10.02 / 45.94 ms`** |             **`10.19 / 47.29 ms`** |
+| Active ticks p50 / p95                                                                               |        `278.47 / 396.94 ms` |             **`24.38 / 49.25 ms`** |             **`23.64 / 48.84 ms`** |             **`24.68 / 49.97 ms`** |
+| Native Walk ticks p50 / p95                                                                          |        `277.14 / 383.69 ms` |             **`24.37 / 48.10 ms`** |             **`23.58 / 46.99 ms`** |             **`24.65 / 49.06 ms`** |
+| Versioned offset ticks p50 / p95                                                                     |        `268.43 / 360.70 ms` |             **`29.30 / 49.30 ms`** |             **`28.59 / 47.11 ms`** |             **`29.28 / 52.87 ms`** |
+| Same-sector Walk ticks p50 / p95                                                                     |        `285.96 / 381.66 ms` |             **`44.82 / 81.29 ms`** |             **`43.87 / 91.06 ms`** |             **`45.25 / 83.44 ms`** |
+| Tick start interval p50 (delay p50 / p95)                                                            |                           — | **`25.51 ms (+0.51 / +28.20 ms)`** | **`25.47 ms (+0.47 / +29.18 ms)`** | **`25.53 ms (+0.53 / +29.56 ms)`** |
+| Active ticks `<= 50 ms`                                                                              |       `0%` (`489/489` over) |     **`95.2%`** (`186/3,857` over) |     **`95.2%`** (`186/3,898` over) |     **`95.0%`** (`190/3,838` over) |
+| Command ack p50 / p95 (Xvfb SW renderer)                                                             |          `217.4 / 269.8 ms` |                 `123.1 / 201.8 ms` |                 `131.0 / 221.8 ms` |                 `144.0 / 212.7 ms` |
+| Renderer frame interval p50 / p95 (Xvfb SW)                                                          |                           — |                 `233.4 / 450.0 ms` |                 `233.4 / 450.0 ms` |                 `233.4 / 450.0 ms` |
 
 All three runs used the same imported Shrouded Hills campaign world (manifest
 SHA-256 `f309af1ef31b8231a63277204e5ec733a8c6ffb20cd2901443a8bb347f512fd4`),

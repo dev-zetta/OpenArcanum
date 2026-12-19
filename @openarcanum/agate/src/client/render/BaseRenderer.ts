@@ -79,15 +79,11 @@ class BaseRenderer {
    * @param {Number} dt - time elapsed since last draw
    */
   runClientStep(t: number) {
-
     let p = this.clientEngine.options.stepPeriod
     let dt = 0
 
     // reset step time if we passed a threshold
-    if (
-      this.doReset ||
-      t > this.clientEngine.lastStepTime + TIME_RESET_THRESHOLD
-    ) {
+    if (this.doReset || t > this.clientEngine.lastStepTime + TIME_RESET_THRESHOLD) {
       this.doReset = false
       this.clientEngine.lastStepTime = t - p / 2
       this.clientEngine.correction = p / 2
@@ -95,10 +91,7 @@ class BaseRenderer {
 
     // catch-up missed steps
     while (t > this.clientEngine.lastStepTime + p) {
-      this.clientEngine.step(
-        this.clientEngine.lastStepTime + p,
-        p + this.clientEngine.correction
-      )
+      this.clientEngine.step(this.clientEngine.lastStepTime + p, p + this.clientEngine.correction)
       this.clientEngine.lastStepTime += p
       this.clientEngine.correction = 0
     }
@@ -136,9 +129,7 @@ class BaseRenderer {
    *
    * @returns {Promise<void>}
    */
-  async start() {
-
-  }
+  async start() {}
 
   /**
    * Called when clientEngine has stopped, time to clean up

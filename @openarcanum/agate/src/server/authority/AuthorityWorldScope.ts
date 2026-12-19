@@ -2,15 +2,25 @@ import type { AuthorityEntity, AuthorityMap, AuthorityWorldScope } from './Autho
 
 /** Loaded maps share one entity universe and retain their instances on return.
  * The active geometry changes; the world and actor ledgers do not. */
-export function bindAuthorityWorld(maps: ReadonlyMap<string, AuthorityMap>, activeMap: AuthorityMap): AuthorityWorldScope {
+export function bindAuthorityWorld(
+  maps: ReadonlyMap<string, AuthorityMap>,
+  activeMap: AuthorityMap,
+): AuthorityWorldScope {
   const entries = [...maps]
-  if (!entries.length || entries.length > 64 || !entries.some(([, map]) => map === activeMap) ||
-    entries.some(([id, map]) => map.id !== id || map.entityManager !== activeMap.entityManager || map.authorityWorld !== undefined)) {
+  if (
+    !entries.length ||
+    entries.length > 64 ||
+    !entries.some(([, map]) => map === activeMap) ||
+    entries.some(
+      ([id, map]) => map.id !== id || map.entityManager !== activeMap.entityManager || map.authorityWorld !== undefined,
+    )
+  ) {
     throw new Error('Invalid authoritative world map registry')
   }
   const registry = new Map(entries)
   const scope: AuthorityWorldScope = { maps: registry, activeMap }
-  for (const [, map] of entries) Object.defineProperty(map, 'authorityWorld', { value: scope, enumerable: false, configurable: true })
+  for (const [, map] of entries)
+    Object.defineProperty(map, 'authorityWorld', { value: scope, enumerable: false, configurable: true })
   return scope
 }
 

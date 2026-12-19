@@ -21,11 +21,18 @@ function percentile(values: readonly number[], p: number): number {
   return Number((sorted[idx] ?? 0).toFixed(2))
 }
 
-async function emitAck<T = Record<string, unknown>>(socket: ReturnType<typeof io>, event: string, payload: Record<string, unknown>): Promise<{ reply: T; ms: number }> {
+async function emitAck<T = Record<string, unknown>>(
+  socket: ReturnType<typeof io>,
+  event: string,
+  payload: Record<string, unknown>,
+): Promise<{ reply: T; ms: number }> {
   const t0 = performance.now()
   const reply = await new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Timed out on ${event}`)), 5000)
-    socket.emit(event, payload, (res: T) => { clearTimeout(timer); resolve(res) })
+    socket.emit(event, payload, (res: T) => {
+      clearTimeout(timer)
+      resolve(res)
+    })
   })
   return { reply, ms: performance.now() - t0 }
 }
@@ -109,11 +116,24 @@ try {
     const targetY = 4 + (round % 3)
     const batch = await Promise.all([
       emitAck<{ ok: boolean }>(owner, 'authority:command', {
-        version: PROTOCOL, id: cmdIds[0]++, actorId: '0', mapEpoch: 1, type: 'chat', channel: 'party', text: `Round ${round}`,
+        version: PROTOCOL,
+        id: cmdIds[0]++,
+        actorId: '0',
+        mapEpoch: 1,
+        type: 'chat',
+        channel: 'party',
+        text: `Round ${round}`,
       }),
-      ...guests.map((g, idx) => emitAck<{ ok: boolean }>(g, 'authority:command', {
-        version: PROTOCOL, id: cmdIds[idx + 1]++, actorId: guestIds[idx]!, mapEpoch: 1, type: 'move', target: [targetX, targetY],
-      })),
+      ...guests.map((g, idx) =>
+        emitAck<{ ok: boolean }>(g, 'authority:command', {
+          version: PROTOCOL,
+          id: cmdIds[idx + 1]++,
+          actorId: guestIds[idx]!,
+          mapEpoch: 1,
+          type: 'move',
+          target: [targetX, targetY],
+        }),
+      ),
     ])
     for (const { reply, ms } of batch) {
       assert.equal(reply.ok, true)
@@ -121,14 +141,26 @@ try {
     }
     if (round === 5) {
       const { reply, ms } = await emitAck<{ ok: boolean }>(guests[0]!, 'authority:command', {
-        version: PROTOCOL, id: cmdIds[1]++, actorId: guestIds[0]!, mapEpoch: 1, type: 'travel', targetId: CAMP_EXIT_ID, expectedRevision: server.revision,
+        version: PROTOCOL,
+        id: cmdIds[1]++,
+        actorId: guestIds[0]!,
+        mapEpoch: 1,
+        type: 'travel',
+        targetId: CAMP_EXIT_ID,
+        expectedRevision: server.revision,
       })
       assert.equal(reply.ok, true)
       latenciesMs.push(ms)
     }
     if (round === 10) {
       const { reply, ms } = await emitAck<{ ok: boolean }>(guests[0]!, 'authority:command', {
-        version: PROTOCOL, id: cmdIds[1]++, actorId: guestIds[0]!, mapEpoch: 1, type: 'travel', targetId: RETURN_EXIT_ID, expectedRevision: server.revision,
+        version: PROTOCOL,
+        id: cmdIds[1]++,
+        actorId: guestIds[0]!,
+        mapEpoch: 1,
+        type: 'travel',
+        targetId: RETURN_EXIT_ID,
+        expectedRevision: server.revision,
       })
       assert.equal(reply.ok, true)
       latenciesMs.push(ms)
@@ -136,7 +168,12 @@ try {
   }
 
   const saveRes = await emitAck<{ ok: boolean }>(owner, 'authority:command', {
-    version: PROTOCOL, id: cmdIds[0]++, actorId: '0', mapEpoch: 1, type: 'save', slot: 'coop-4p-bench',
+    version: PROTOCOL,
+    id: cmdIds[0]++,
+    actorId: '0',
+    mapEpoch: 1,
+    type: 'save',
+    slot: 'coop-4p-bench',
   })
   assert.equal(saveRes.reply.ok, true)
 

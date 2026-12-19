@@ -3,7 +3,9 @@
  * own resources, animations, References or saved timers. A live adapter must
  * supply every reached operation from the same authoritative transaction. */
 type ObjectId = string | null
-interface Guard {guard<T>(body: () => T): T}
+interface Guard {
+  guard<T>(body: () => T): T
+}
 
 export interface OriginalCritterDeathHost extends Guard {
   trimPendingEffects(victim: string): void // 4D5620, BEFORE Dying12
@@ -50,12 +52,15 @@ export interface OriginalCorpseDecayHost extends Guard {
   gameSeconds(): number // actual45A7F0 at this point
   /** Full45A950/45B800 using the same candidate clock. The event's param1
    * retains the signed game-seconds DWORD; delay is in native milliseconds. */
-  schedule(event: Readonly<{nativeType: 24; victim: string; scheduledAtSeconds: number}>, delayMs: 86400000 | 172800000): number
+  schedule(
+    event: Readonly<{ nativeType: 24; victim: string; scheduledAtSeconds: number }>,
+    delayMs: 86400000 | 172800000,
+  ): number
 }
 export interface OriginalCombatFocusWipeHost extends Guard {
   isPrototype(victim: string): number
   gameSeconds(): number
-  schedule(event: Readonly<{nativeType:26;victim:string;scheduledAtSeconds:number}>, delayMs: 600000): number
+  schedule(event: Readonly<{ nativeType: 26; victim: string; scheduledAtSeconds: number }>, delayMs: 600000): number
 }
 export interface OriginalCombatFocusExpiryHost extends Guard {
   isDead(victim: string): number
@@ -66,46 +71,66 @@ export interface OriginalCombatFocusExpiryHost extends Guard {
   setCombatFocus(victim: string, focus: null): void
 }
 export type OriginalCritterDeathResult = 'null-target' | 'vetoed' | 'destroyed' | 'completed'
-export type OriginalCritterDyingHost = Pick<OriginalCritterDeathHost, 'guard' | 'trimPendingEffects' | 'objectEvent' | 'intField'>
+export type OriginalCritterDyingHost = Pick<
+  OriginalCritterDeathHost,
+  'guard' | 'trimPendingEffects' | 'objectEvent' | 'intField'
+>
 export type OriginalCritterDyingResult = 'null-target' | 'vetoed' | 'destroyed' | 'run-default'
 
 function fail(detail: string): never {
-  throw Object.assign(new Error(`Original critter death: ${detail}`), {code: 'UNSUPPORTED_ORIGINAL_CRITTER_DEATH'})
+  throw Object.assign(new Error(`Original critter death: ${detail}`), { code: 'UNSUPPORTED_ORIGINAL_CRITTER_DEATH' })
 }
 function sync<T>(value: T): T {
-  if (value && (typeof value === 'object' || typeof value === 'function') && typeof Reflect.get(value, 'then') === 'function') {
-    void Promise.resolve(value).catch(() => {});fail('host operations must complete synchronously')
+  if (
+    value &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof Reflect.get(value, 'then') === 'function'
+  ) {
+    void Promise.resolve(value).catch(() => {})
+    fail('host operations must complete synchronously')
   }
   return value
 }
 function signed(value: unknown): number {
   sync(value)
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff) fail('signed32 result required')
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff)
+    fail('signed32 result required')
   return value
 }
 function word(value: unknown): number {
   sync(value)
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0xffffffff) fail('DWORD result required')
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0xffffffff)
+    fail('DWORD result required')
   return value >>> 0
 }
 function object(value: ObjectId): ObjectId {
-  if (value !== null && (typeof value !== 'string' || !value || value.length > 2048 || /[\x00-\x1f\x7f]/.test(value))) fail('bounded object identity required')
+  if (value !== null && (typeof value !== 'string' || !value || value.length > 2048 || /[\x00-\x1f\x7f]/.test(value)))
+    fail('bounded object identity required')
   return value
 }
 function guarded<T>(host: Guard, body: () => T): T {
-  let entered = false, finished = false
-  const result = sync(host.guard(() => {
-    if (entered) fail('transaction guard replay')
-    entered = true
-    const result = body();finished = true;return result
-  }))
+  let entered = false,
+    finished = false
+  const result = sync(
+    host.guard(() => {
+      if (entered) fail('transaction guard replay')
+      entered = true
+      const result = body()
+      finished = true
+      return result
+    }),
+  )
   if (!entered || !finished) fail('actual synchronous transaction guard required')
   return result
 }
 
 /**435080 does NOT run a separate priority-interrupt preamble.44D4E0 and
  *44D520 retain their complete own behavior. Failed registration is returned. */
-export function requestOriginalDeathAnimation(host: OriginalDeathAnimationRequestHost, victim: ObjectId, animation: number): 0 | 1 {
+export function requestOriginalDeathAnimation(
+  host: OriginalDeathAnimationRequestHost,
+  victim: ObjectId,
+  animation: number,
+): 0 | 1 {
   return guarded(host, () => {
     if (object(victim) === null) return 0
     const selected = word(animation)
@@ -120,8 +145,9 @@ export function requestOriginalDeathAnimation(host: OriginalDeathAnimationReques
 export function scheduleOriginalCorpseDecay(host: OriginalCorpseDecayHost, victim: ObjectId): number {
   return guarded(host, () => {
     if (object(victim) === null || signed(host.isPrototype(victim!)) !== 0) return 0
-    const type = signed(host.objectType(victim!)), seconds = signed(host.gameSeconds())
-    const event = Object.freeze({nativeType: 24 as const, victim: victim!, scheduledAtSeconds: seconds})
+    const type = signed(host.objectType(victim!)),
+      seconds = signed(host.gameSeconds())
+    const event = Object.freeze({ nativeType: 24 as const, victim: victim!, scheduledAtSeconds: seconds })
     return signed(host.schedule(event, type === 15 || type === 16 ? 86400000 : 172800000))
   })
 }
@@ -130,7 +156,12 @@ export function scheduleOriginalCorpseDecay(host: OriginalCorpseDecayHost, victi
 export function scheduleOriginalCombatFocusWipe(host: OriginalCombatFocusWipeHost, victim: ObjectId): number {
   return guarded(host, () => {
     if (object(victim) === null || signed(host.isPrototype(victim!)) !== 0) return 0
-    return signed(host.schedule(Object.freeze({nativeType:26 as const,victim:victim!,scheduledAtSeconds:signed(host.gameSeconds())}),600000))
+    return signed(
+      host.schedule(
+        Object.freeze({ nativeType: 26 as const, victim: victim!, scheduledAtSeconds: signed(host.gameSeconds()) }),
+        600000,
+      ),
+    )
   })
 }
 /**45ECE0. The timestamp payload is not read. Every native path returns1;
@@ -141,14 +172,19 @@ export function expireOriginalCombatFocus(host: OriginalCombatFocusExpiryHost, v
     const focus = object(host.combatFocus(victim!))
     if (focus === null) return 1
     const distance = sync(host.distance(victim!, focus))
-    if (typeof distance !== 'bigint' || distance < -0x8000000000000000n || distance > 0x7fffffffffffffffn) fail('signed64 focus distance required')
+    if (typeof distance !== 'bigint' || distance < -0x8000000000000000n || distance > 0x7fffffffffffffffn)
+      fail('signed64 focus distance required')
     if (distance < 30n) signed(host.reschedule(victim!))
     else sync(host.setCombatFocus(victim!, null))
     return 1
   })
 }
 
-function dyingPrefix(host: OriginalCritterDyingHost, victim: string, killer: ObjectId): Exclude<OriginalCritterDyingResult, 'null-target'> {
+function dyingPrefix(
+  host: OriginalCritterDyingHost,
+  victim: string,
+  killer: ObjectId,
+): Exclude<OriginalCritterDyingResult, 'null-target'> {
   sync(host.trimPendingEffects(victim))
   if (signed(host.objectEvent(killer, victim, null, 12, 0)) === 0) return 'vetoed'
   return word(host.intField(victim, 0x13)) & 1 ? 'destroyed' : 'run-default'
@@ -158,7 +194,11 @@ function dyingPrefix(host: OriginalCritterDyingHost, victim: string, killer: Obj
  * both the prior HP setter and the trim/hook effects. It does not restore HP.
  * RunDefault is a handoff to the remaining death operations, never permission
  * to publish an unfinished death. */
-export function runOriginalCritterDying(host: OriginalCritterDyingHost, victim: ObjectId, killer: ObjectId): OriginalCritterDyingResult {
+export function runOriginalCritterDying(
+  host: OriginalCritterDyingHost,
+  victim: ObjectId,
+  killer: ObjectId,
+): OriginalCritterDyingResult {
   return guarded(host, () => {
     if (object(victim) === null) return 'null-target'
     object(killer)
@@ -170,37 +210,54 @@ export function runOriginalCritterDying(host: OriginalCritterDyingHost, victim: 
  * goal or timer insertion does NOT suppress the absolute HP tail. Hosts must
  * implement their full capabilities or fault the shared transaction; a return
  * value here never grants live death/animation/resource ownership. */
-export function processOriginalCritterDeath(host: OriginalCritterDeathHost, victim: ObjectId, killer: ObjectId, animation: number): OriginalCritterDeathResult {
+export function processOriginalCritterDeath(
+  host: OriginalCritterDeathHost,
+  victim: ObjectId,
+  killer: ObjectId,
+  animation: number,
+): OriginalCritterDeathResult {
   return guarded(host, () => {
     if (object(victim) === null) return 'null-target'
-    object(killer);const selectedAnimation = word(animation), target = victim!
+    object(killer)
+    const selectedAnimation = word(animation),
+      target = victim!
     const dying = dyingPrefix(host, target, killer)
     if (dying !== 'run-default') return dying
     sync(host.leaveCombatMode(target))
     const second = signed(host.secondWithinMinute())
     if (second < 0 || second >= 60) fail('native second within minute required')
     sync(host.setIntField(target, 0xf4, second))
-    sync(host.stopSpells(target));sync(host.refreshTurnBasedActor(target))
+    sync(host.stopSpells(target))
+    sync(host.refreshTurnBasedActor(target))
     if (signed(host.intField(target, 0x14f)) === 16) {
-      sync(host.scheduleCombatFocusWipe(target));sync(host.setCombatFocus(target, killer));sync(host.notifyNpcKilled(target, killer))
+      sync(host.scheduleCombatFocusWipe(target))
+      sync(host.setCombatFocus(target, killer))
+      sync(host.notifyNpcKilled(target, killer))
       if (killer !== null) {
         const recipient = signed(host.intField(killer, 0x14f)) === 15 ? killer : object(host.pcLeader(killer))
         if (recipient !== null) {
           const experience = signed(host.intField(target, 0x11d))
           sync(host.awardExperience(recipient, Math.trunc(Math.imul(experience, 20) / 100) | 0))
-          sync(host.setIntField(target, 0x11d, 0));sync(host.recordKill(recipient, target, 1));sync(host.adjustKillReputation(recipient, target))
+          sync(host.setIntField(target, 0x11d, 0))
+          sync(host.recordKill(recipient, target, 1))
+          sync(host.adjustKillReputation(recipient, target))
           let followersOpen = true
           try {
-            sync(host.withFollowers(recipient, follower => {
-              if (!followersOpen || object(follower) === null) fail('synchronous follower identity required')
-              signed(host.objectEvent(target, follower, recipient, 20, 0))
-            }))
-          } finally {followersOpen = false}
+            sync(
+              host.withFollowers(recipient, follower => {
+                if (!followersOpen || object(follower) === null) fail('synchronous follower identity required')
+                signed(host.objectEvent(target, follower, recipient, 20, 0))
+              }),
+            )
+          } finally {
+            followersOpen = false
+          }
         }
       }
       const previousLeader = object(host.leader(target))
       if (previousLeader !== null) sync(host.removeFollower(target, 1))
-      sync(host.updateNpcLeader(target, previousLeader));sync(host.refreshNpcAi(target))
+      sync(host.updateNpcLeader(target, previousLeader))
+      sync(host.refreshNpcAi(target))
     } else sync(host.pcDeath(target))
     const aid = word(host.currentAid(target))
     if (signed(host.artWeapon(aid)) !== 0) sync(host.setCurrentAid(target, word(host.setArtWeapon(aid, 0))))
@@ -215,7 +272,13 @@ export function processOriginalCritterDeath(host: OriginalCritterDeathHost, vict
 /**4B4390's lethal branch uses the post-resistance/multiplier HP amount,
  * its captured effect word and hit-location40h, not the damage channel/type.
  * Exactly20 damage still uses FallDown; field40h=1/3 selects17/19. */
-export function selectOriginalDamageDeathAnimation(effectFlags:number,totalDamage:number,hitLocation:number):7|17|18|19 {
-  const flags=word(effectFlags),amount=signed(totalDamage),location=word(hitLocation)
-  return (flags&4)!==0||amount<=20?7:location===1?17:location===3?19:18
+export function selectOriginalDamageDeathAnimation(
+  effectFlags: number,
+  totalDamage: number,
+  hitLocation: number,
+): 7 | 17 | 18 | 19 {
+  const flags = word(effectFlags),
+    amount = signed(totalDamage),
+    location = word(hitLocation)
+  return (flags & 4) !== 0 || amount <= 20 ? 7 : location === 1 ? 17 : location === 3 ? 19 : 18
 }

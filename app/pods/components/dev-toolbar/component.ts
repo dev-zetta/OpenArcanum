@@ -111,11 +111,22 @@ class DevToolbar extends Component {
     }))
   }
 
-  @computed('openMenu') get isEngineMenuOpen(): boolean { return this.openMenu === 'engine' }
-  @computed('openMenu') get isPanelsMenuOpen(): boolean { return this.openMenu === 'panels' }
-  @computed('openMenu') get isOverlaysMenuOpen(): boolean { return this.openMenu === 'overlays' }
+  @computed('openMenu') get isEngineMenuOpen(): boolean {
+    return this.openMenu === 'engine'
+  }
+  @computed('openMenu') get isPanelsMenuOpen(): boolean {
+    return this.openMenu === 'panels'
+  }
+  @computed('openMenu') get isOverlaysMenuOpen(): boolean {
+    return this.openMenu === 'overlays'
+  }
 
-  @computed('context.running', 'context.dataStatus.oamodModule', 'context.dataStatus.ownedModule', 'context.dataStatus.mapId')
+  @computed(
+    'context.running',
+    'context.dataStatus.oamodModule',
+    'context.dataStatus.ownedModule',
+    'context.dataStatus.mapId',
+  )
   get statusLabel(): string {
     const ctx = this.context
     if (!ctx) return 'OpenArcanum'

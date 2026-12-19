@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type {WebContents} from 'electron'
+import type { WebContents } from 'electron'
 
 /** Optional, bounded presentation diagnostics for the native smoke harness.
  * Wrappers preserve receiver, arguments, return values and Promise identity.
  * They never inspect or mutate authoritative game state. */
-export async function installRendererTiming(contents:WebContents):Promise<boolean> {
+export async function installRendererTiming(contents: WebContents): Promise<boolean> {
   return contents.executeJavaScript(`(()=>{
     const key='__openArcanumRendererTiming',c=globalThis.AGate?._engine?.client;
     if(!c?.ready||globalThis[key])throw Error('Renderer timing requires one ready client');
@@ -54,9 +54,9 @@ export async function installRendererTiming(contents:WebContents):Promise<boolea
     return true;
   })()`)
 }
-export function rendererTimingMarkScript(phase:string):string {
+export function rendererTimingMarkScript(phase: string): string {
   return `globalThis.__openArcanumRendererTiming?.mark(${JSON.stringify(phase)})`
 }
-export async function finishRendererTiming(contents:WebContents):Promise<unknown> {
+export async function finishRendererTiming(contents: WebContents): Promise<unknown> {
   return contents.executeJavaScript('globalThis.__openArcanumRendererTiming?.finish()??null')
 }

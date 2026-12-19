@@ -52,7 +52,12 @@ export function createDedicatedHostPolicy(input: DedicatedHostPolicyInput = {}):
   if (typeof allowObservers !== 'boolean') throw new Error('allowObservers must be a boolean')
 
   const serverName = input.serverName ?? 'OpenArcanum Server'
-  if (typeof serverName !== 'string' || serverName.trim().length < 1 || serverName.length > 80 || CONTROL_CHARS.test(serverName)) {
+  if (
+    typeof serverName !== 'string' ||
+    serverName.trim().length < 1 ||
+    serverName.length > 80 ||
+    CONTROL_CHARS.test(serverName)
+  ) {
     throw new Error('serverName must be a printable string between 1 and 80 characters')
   }
 

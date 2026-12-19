@@ -15,13 +15,12 @@ export default class Item extends Component {
   declare spellManaStore: number
   declare aiAction: number
 
+  // Canonical converted source path recovered from the original MOB.
 
-                 // Canonical converted source path recovered from the original MOB.
+  // id
+  // id
 
-                             // id
-                             // id
-
-                   // ?
+  // ?
 
   /**
    *
@@ -30,7 +29,7 @@ export default class Item extends Component {
     super()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
   }
 }

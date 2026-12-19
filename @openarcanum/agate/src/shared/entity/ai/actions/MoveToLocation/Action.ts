@@ -3,7 +3,6 @@ import Action from '../../Action'
 import State from '../../State'
 
 export default class MoveToLocation extends Action {
-
   build(context: AiContext): ActionCallbacks {
     let { entity, target } = context
     if (!target) return {}
@@ -83,7 +82,7 @@ export default class MoveToLocation extends Action {
           return false
         }
         return true
-      }
+      },
     }
   }
 

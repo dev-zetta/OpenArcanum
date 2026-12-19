@@ -8,7 +8,7 @@ Current implementation includes [server-owned character creation](CHARACTER_CREA
 
 Build a character, choose a way through the world, and live with what follows. Become a persuasive diplomat, a burglar, a gunsmith, a battle mage, or an awkward combination of all four. A conversation, a stolen key, a handmade device and a sword should be different, consequential answers to the same problem.
 
-OpenArcanum aims to preserve the distinctive roleplaying systems of *Arcanum: Of Steamworks and Magick Obscura* in an independent, inspectable engine. Its world is changing under industrialization: established magick and new technology interfere with one another, and those tensions reach into equipment, professions, travel and social life. Character identity matters beyond combat; intelligence, reputation, training and relationships should open and close possibilities. These are original design pillars, documented in the manual's [introduction](../local-data/reference/manual/manual.html#page-003), [character systems](../local-data/reference/manual/manual.html#page-008) and [gameplay rules](../local-data/reference/manual/manual.html#page-039).
+OpenArcanum aims to preserve the distinctive roleplaying systems of _Arcanum: Of Steamworks and Magick Obscura_ in an independent, inspectable engine. Its world is changing under industrialization: established magick and new technology interfere with one another, and those tensions reach into equipment, professions, travel and social life. Character identity matters beyond combat; intelligence, reputation, training and relationships should open and close possibilities. These are original design pillars, documented in the manual's [introduction](../local-data/reference/manual/manual.html#page-003), [character systems](../local-data/reference/manual/manual.html#page-008) and [gameplay rules](../local-data/reference/manual/manual.html#page-039).
 
 The new opportunity is to make that world playable alone, with friends, and eventually through community-hosted persistent worlds, using one authoritative simulation. Mods should be able to add a workshop, a quest, a profession or an entire campaign without replacing the engine.
 
@@ -20,11 +20,11 @@ The first complete experience is deliberately small: create a character, enter a
 
 ## One engine, three ways to inhabit it
 
-| Mode | Intended experience | Authority and persistence |
-| --- | --- | --- |
-| Singleplayer | A private campaign with original roleplaying depth, pause and save slots. No internet account required. | The desktop application starts a local authoritative server and connects its client through the same versioned protocol used online. The server owns the save. |
-| Co-op | A small party sharing a campaign, discoveries and difficult decisions. Proposed first target: 2–4 players. | A listen host or dedicated server owns the world. Players reconnect to their characters; quest choices, loot, travel and dialogue have explicit shared-world rules. |
-| Persistent community world | A module that stays alive between sessions, with server-defined progression, economy and social rules. | A headless dedicated server owns long-lived state and chooses its module and policies. Higher population targets follow measurement and operational work. |
+| Mode                       | Intended experience                                                                                        | Authority and persistence                                                                                                                                           |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Singleplayer               | A private campaign with original roleplaying depth, pause and save slots. No internet account required.    | The desktop application starts a local authoritative server and connects its client through the same versioned protocol used online. The server owns the save.      |
+| Co-op                      | A small party sharing a campaign, discoveries and difficult decisions. Proposed first target: 2–4 players. | A listen host or dedicated server owns the world. Players reconnect to their characters; quest choices, loot, travel and dialogue have explicit shared-world rules. |
+| Persistent community world | A module that stays alive between sessions, with server-defined progression, economy and social rules.     | A headless dedicated server owns long-lived state and chooses its module and policies. Higher population targets follow measurement and operational work.           |
 
 The architecture is **MMORPG-oriented**: authoritative entities, persistent state, module-defined worlds, player sessions and eventual interest-based replication. That is a direction for the engine, not a claim that today's prototype supports MMO populations. We will first prove the same rules in local singleplayer and a small co-op session.
 
@@ -81,7 +81,6 @@ guard heartbeat; an owned scripted door proves shared state, default-action
 vetoes, idle timers and private client-script messages. Original dialogue and
 complete campaign execution remain unfinished. Script globals, RNG, attachment
 state and timed calls now participate in checkpoints.
-
 
 The current TypeScript 7 engine builds in a modern Electron/Ember/PixiJS shell. With compatible local converted assets it renders nine Bates Mansion sectors, animates a controlled actor, rejects blocked movement, handles recovered roofs, and applies original static light masks with ground-sampled object colors. The desktop starts an owned headless Node child on a private loopback port. That host loads its own map geometry and prototypes, validates versioned movement and door-use commands, rejects unauthorized or replayed actions, and advances movement on its own clock. Supported doors can be approached, opened and closed, with collision and committed original art poses replicated to the client. The client interpolates movement snapshots for presentation. Server-controlled local pause freezes movement and world animation without interrupting pending actions; idle checkpoints remain available.
 

@@ -4,11 +4,14 @@ interface RTTSocket {
   on(event: 'RTTResponse' | 'RTTQuery', listener: (queryId: number) => void): unknown
   emit(event: 'RTTQuery' | 'RTTResponse', queryId: number): unknown
 }
-interface MonitoredClient {options: {healthCheckRTTSample: number; healthCheckInterval: number}; socket: RTTSocket}
+interface MonitoredClient {
+  options: { healthCheckRTTSample: number; healthCheckInterval: number }
+  socket: RTTSocket
+}
 export default class NetworkMonitor {
-  declare server: {gameEngine: object} | undefined
+  declare server: { gameEngine: object } | undefined
   declare gameName: string | undefined
-  readonly events = new EventEmitter<{RTTUpdate: [{RTT: number; RTTAverage: number}]}>()
+  readonly events = new EventEmitter<{ RTTUpdate: [{ RTT: number; RTTAverage: number }] }>()
   declare queryIdCounter: number
   declare RTTQueries: Record<number, number>
   declare movingRTTAverage: number
@@ -16,7 +19,7 @@ export default class NetworkMonitor {
   declare movingFPSAverageSize: number
   declare clientEngine: MonitoredClient
   declare private interval: ReturnType<typeof setInterval> | undefined
-  constructor(server?: {gameEngine: object}) {
+  constructor(server?: { gameEngine: object }) {
     this.server = server
     if (server) this.gameName = Object.getPrototypeOf(server.gameEngine).constructor.name as string
   }
@@ -42,9 +45,16 @@ export default class NetworkMonitor {
     this.movingRTTAverageFrame.push(RTT)
     if (this.movingRTTAverageFrame.length > this.movingFPSAverageSize) this.movingRTTAverageFrame.shift()
     this.movingRTTAverage = this.movingRTTAverageFrame.reduce((a, b) => a + b, 0) / this.movingRTTAverageFrame.length
-    this.events.emit('RTTUpdate', {RTT, RTTAverage: this.movingRTTAverage})
+    this.events.emit('RTTUpdate', { RTT, RTTAverage: this.movingRTTAverage })
   }
-  registerPlayerOnServer(socket: RTTSocket): void { socket.on('RTTQuery', this.respondToRTTQuery.bind(this, socket)) }
-  respondToRTTQuery(socket: RTTSocket, queryId: number): void { socket.emit('RTTResponse', queryId) }
-  close(): void { if (this.interval) clearInterval(this.interval); this.interval = undefined }
+  registerPlayerOnServer(socket: RTTSocket): void {
+    socket.on('RTTQuery', this.respondToRTTQuery.bind(this, socket))
+  }
+  respondToRTTQuery(socket: RTTSocket, queryId: number): void {
+    socket.emit('RTTResponse', queryId)
+  }
+  close(): void {
+    if (this.interval) clearInterval(this.interval)
+    this.interval = undefined
+  }
 }

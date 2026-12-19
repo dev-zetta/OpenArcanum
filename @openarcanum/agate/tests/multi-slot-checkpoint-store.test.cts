@@ -67,10 +67,10 @@ test('MultiSlotCheckpointStore manages default, quicksave, autosave and named sl
   await store.writeSlot('autosave', { version: 91, mapId: 'MapC', savedAt: savedAtB, marker: 'auto' })
   await store.writeSlot('before-boss', { version: 91, mapId: 'MapD', savedAt: savedAtB, marker: 'named' })
 
-  assert.deepEqual((await store.readSlot('default') as Record<string, unknown>).marker, 'default')
-  assert.deepEqual((await store.readSlot('quicksave') as Record<string, unknown>).marker, 'quick')
-  assert.deepEqual((await store.readSlot('autosave') as Record<string, unknown>).marker, 'auto')
-  assert.deepEqual((await store.readSlot('before-boss') as Record<string, unknown>).marker, 'named')
+  assert.deepEqual(((await store.readSlot('default')) as Record<string, unknown>).marker, 'default')
+  assert.deepEqual(((await store.readSlot('quicksave')) as Record<string, unknown>).marker, 'quick')
+  assert.deepEqual(((await store.readSlot('autosave')) as Record<string, unknown>).marker, 'auto')
+  assert.deepEqual(((await store.readSlot('before-boss')) as Record<string, unknown>).marker, 'named')
 
   const slots = await store.listSlots()
   assert.deepEqual(new Set(slots.map(s => s.slot)), new Set(['default', 'quicksave', 'autosave', 'before-boss']))
@@ -122,14 +122,24 @@ test('MultiplayerSessionRegistry enforces capacity, resume tokens, moderation ba
   const registry = new MultiplayerSessionRegistry(2, 'Camp', [4, 4])
   registry.bindOwner('sock-owner', 'HostPlayer')
 
-  const g1 = registry.admitOrResumeGuest({ socketId: 'sock-2', displayName: 'Virgil', defaultMapId: 'Camp', spawnLocation: [4, 4] })
+  const g1 = registry.admitOrResumeGuest({
+    socketId: 'sock-2',
+    displayName: 'Virgil',
+    defaultMapId: 'Camp',
+    spawnLocation: [4, 4],
+  })
   assert.equal(g1.ok, true)
   if (!g1.ok) return
   assert.equal(g1.resumed, false)
   assert.equal(g1.player.actorId, 'pc-2')
 
   // Server capacity reached (owner + 1 guest = 2).
-  const full = registry.admitOrResumeGuest({ socketId: 'sock-3', displayName: 'Sogg', defaultMapId: 'Camp', spawnLocation: [4, 4] })
+  const full = registry.admitOrResumeGuest({
+    socketId: 'sock-3',
+    displayName: 'Sogg',
+    defaultMapId: 'Camp',
+    spawnLocation: [4, 4],
+  })
   assert.equal(full.ok, false)
   if (!full.ok) assert.equal(full.code, 'SERVER_FULL')
 

@@ -217,28 +217,28 @@ are complete at all nine requested entries against EXE SHA256
 `a07f9ac1bb5aa9df4904a53cbe81ff4cdb217fb1751b9a40b8a9d0232bbf9e99`.
 The following C/assembly evidence establishes the relevant lookup:
 
-| Entry | Primary evidence |
-| --- | --- |
-| `00409AA0` | Reads the instance TYPE into object offset 0 at `00409B0F`, separately from the prototype ObjectID at offset `0x20`; that TYPE chooses its override bitmap layout. |
-| `00406CA0` | Checks the requested field against the instance TYPE at `00406CBD`; TYPE itself returns the instance value at `00406CE9`. |
-| `0040C260`, `0040C880` | Validate and enumerate the instance's own Base, Item and subtype field groups. Food and Generic retain different field IDs. |
-| `00408A20` | Uses an own-field slot when present. Otherwise `00408AE3` obtains the prototype, `00408AF7` gets the requested field's global flat slot, and `00408AFF` addresses that slot in the prototype's data array. It does not revalidate the requested field against the prototype TYPE in this branch. |
-| `0040D630` | Resolves and caches the prototype handle from the stored prototype ObjectID at `0040D650`. |
-| `0040CB40` | Returns the field metadata's flat slot at `0040CB53`; its object argument does not choose another slot map. |
-| `0040A400` | Saves the common Item slot count at `0040A507`–`0040A50B`, resets subtype groups to that count at `0040A58A`–`0040A58E`, and assigns successive flat slots at `0040A49A`–`0040A49F`. |
-| `004E4180` | Reads the addressed value according to the requested field's storage metadata; integer, pointer and null representations remain explicit. |
+| Entry                  | Primary evidence                                                                                                                                                                                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `00409AA0`             | Reads the instance TYPE into object offset 0 at `00409B0F`, separately from the prototype ObjectID at offset `0x20`; that TYPE chooses its override bitmap layout.                                                                                                                               |
+| `00406CA0`             | Checks the requested field against the instance TYPE at `00406CBD`; TYPE itself returns the instance value at `00406CE9`.                                                                                                                                                                        |
+| `0040C260`, `0040C880` | Validate and enumerate the instance's own Base, Item and subtype field groups. Food and Generic retain different field IDs.                                                                                                                                                                      |
+| `00408A20`             | Uses an own-field slot when present. Otherwise `00408AE3` obtains the prototype, `00408AF7` gets the requested field's global flat slot, and `00408AFF` addresses that slot in the prototype's data array. It does not revalidate the requested field against the prototype TYPE in this branch. |
+| `0040D630`             | Resolves and caches the prototype handle from the stored prototype ObjectID at `0040D650`.                                                                                                                                                                                                       |
+| `0040CB40`             | Returns the field metadata's flat slot at `0040CB53`; its object argument does not choose another slot map.                                                                                                                                                                                      |
+| `0040A400`             | Saves the common Item slot count at `0040A507`–`0040A50B`, resets subtype groups to that count at `0040A58A`–`0040A58E`, and assigns successive flat slots at `0040A49A`–`0040A49F`.                                                                                                             |
+| `004E4180`             | Reads the addressed value according to the requested field's storage metadata; integer, pointer and null representations remain explicit.                                                                                                                                                        |
 
 Combining that slot initialization with the supplied header's field order gives
 36 Base slots, 23 common Item slots, then the following zero-based slots. This
 is a static derivation of the lookup, not a new native runtime observation.
 
-| Food field requested by the instance | Generic field occupying the prototype slot | Flat slot | Storage |
-| --- | --- | --- | --- |
-| `FOOD_FLAGS` | `GENERIC_FLAGS` | 59 | INT32 |
-| `FOOD_PAD_I_1` | `GENERIC_USAGE_BONUS` | 60 | INT32 |
-| `FOOD_PAD_I_2` | `GENERIC_USAGE_COUNT_REMAINING` | 61 | INT32 |
-| `FOOD_PAD_IAS_1` | `GENERIC_PAD_IAS_1` | 62 | sparse INT32 array pointer |
-| `FOOD_PAD_I64AS_1` | `GENERIC_PAD_I64AS_1` | 63 | sparse INT64 array pointer |
+| Food field requested by the instance | Generic field occupying the prototype slot | Flat slot | Storage                    |
+| ------------------------------------ | ------------------------------------------ | --------- | -------------------------- |
+| `FOOD_FLAGS`                         | `GENERIC_FLAGS`                            | 59        | INT32                      |
+| `FOOD_PAD_I_1`                       | `GENERIC_USAGE_BONUS`                      | 60        | INT32                      |
+| `FOOD_PAD_I_2`                       | `GENERIC_USAGE_COUNT_REMAINING`            | 61        | INT32                      |
+| `FOOD_PAD_IAS_1`                     | `GENERIC_PAD_IAS_1`                        | 62        | sparse INT32 array pointer |
+| `FOOD_PAD_I64AS_1`                   | `GENERIC_PAD_I64AS_1`                      | 63        | sparse INT64 array pointer |
 
 A native projection can therefore preserve the Food instance TYPE and its own
 overrides while resolving absent Food fields through these proven prototype
@@ -298,19 +298,23 @@ and its binary suppliers to logical paths inside the module:
 {
   "format": "openarcanum-original-ground-sources",
   "version": 1,
-  "maps": [{
-    "mapId": "Example map",
-    "sourceDirectory": "source/ground/Example map",
-    "census": {
-      "path": "Example map/OriginalGroundCensus.json",
-      "sha256": "<descriptor SHA256>"
-    },
-    "sources": [{
-      "path": "source/ground/Example map/EXAMPLE.mob",
-      "sourceEntry": "Arcanum/maps/Example map/EXAMPLE.mob",
-      "sha256": "<original supplier SHA256>"
-    }]
-  }]
+  "maps": [
+    {
+      "mapId": "Example map",
+      "sourceDirectory": "source/ground/Example map",
+      "census": {
+        "path": "Example map/OriginalGroundCensus.json",
+        "sha256": "<descriptor SHA256>"
+      },
+      "sources": [
+        {
+          "path": "source/ground/Example map/EXAMPLE.mob",
+          "sourceEntry": "Arcanum/maps/Example map/EXAMPLE.mob",
+          "sha256": "<original supplier SHA256>"
+        }
+      ]
+    }
+  ]
 }
 ```
 

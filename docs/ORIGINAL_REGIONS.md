@@ -6,10 +6,10 @@ retains their original names, full dimensions and absolute coordinates. The
 retail data, converted payloads, source name tables and executable research stay
 in ignored local directories.
 
-| Source map | Loaded runtime sector | Static objects | MOB closure |
-| --- | --- | ---: | ---: |
-| `Arcanum1-024-fixed` | `(1315, 1409)` | 401 | 34, including four held items outside loaded terrain |
-| `Shrouded Hills-Panarii Temple Lev 1` | `(1, 1)` | 200 | 22 |
+| Source map                            | Loaded runtime sector | Static objects |                                          MOB closure |
+| ------------------------------------- | --------------------- | -------------: | ---------------------------------------------------: |
+| `Arcanum1-024-fixed`                  | `(1315, 1409)`        |            401 | 34, including four held items outside loaded terrain |
+| `Shrouded Hills-Panarii Temple Lev 1` | `(1, 1)`              |            200 |                                                   22 |
 
 Both source sectors contain 4,096 ground cells. The outdoor sector includes
 782 Facade cells; the temple contains ordinary Tile cells. Conversion preserves

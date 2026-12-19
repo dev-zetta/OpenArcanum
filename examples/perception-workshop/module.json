@@ -6,10 +6,7 @@
   "mapId": "Perception workshop",
   "license": "GPL-3.0-or-later",
   "data": "data",
-  "spawn": [
-    4,
-    5
-  ],
+  "spawn": [4, 5],
   "files": [
     "16086.json",
     "Gfx/2D/Critter/PerceptionSentinel/Male/Coat/None/Unarmed/Stand/0/East/Sprite.png",

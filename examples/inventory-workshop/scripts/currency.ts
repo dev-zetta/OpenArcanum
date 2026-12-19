@@ -33,4 +33,9 @@ function useCashier(ctx: ServerScriptContext) {
   return flow.skipDefault()
 }
 
-export default defineScript({ id: 'currency:cashier', name: 'Owned currency workshop cashier', realm: 'server', entryPoints: { 0: useCashier } })
+export default defineScript({
+  id: 'currency:cashier',
+  name: 'Owned currency workshop cashier',
+  realm: 'server',
+  entryPoints: { 0: useCashier },
+})

@@ -14,11 +14,11 @@ exports `convertOriginalObjectReference(bytes24, lookup)`. It snapshots the
 input before invoking a synchronous lookup callback and returns frozen input
 and output IDs, a status and a `written` flag.
 
-| Input / lookup result | Effect |
-| --- | --- |
-| Initial kind 0 | Skip lookup; preserve every byte; `unchanged-null`, no write |
+| Input / lookup result                      | Effect                                                                      |
+| ------------------------------------------ | --------------------------------------------------------------------------- |
+| Initial kind 0                             | Skip lookup; preserve every byte; `unchanged-null`, no write                |
 | Non-null ID, valid nonzero handle returned | Set kind to -2 and write low/high handle DWORDs at offsets 8/12; `resolved` |
-| Non-null ID, null or zero handle returned | Set only the signed 16-bit kind to 0; `unresolved` |
+| Non-null ID, null or zero handle returned  | Set only the signed 16-bit kind to 0; `unresolved`                          |
 
 Padding and all untouched union bytes survive. Failure does **not** zero the
 union: both scalar `0040BDB0` and sparse callback `0040BFC0` preserve the other
@@ -43,12 +43,12 @@ validity filters; the positional fallback has separate query filtering.
 
 The comparator first orders the **signed** 16-bit kind. Equal kinds compare:
 
-| Kind | Payload ordering |
-| --- | --- |
-| Prototype | Unsigned DWORD at offset 8 |
-| GUID | Unsigned DWORD at 8, WORDs at 12/14, then bytes 16 through 23 |
-| Position | Unsigned Y at 12, unsigned X at 8, signed TEMP_ID at 16, signed map at 20 |
-| Other admitted kinds | Equivalent without comparing payload |
+| Kind                 | Payload ordering                                                          |
+| -------------------- | ------------------------------------------------------------------------- |
+| Prototype            | Unsigned DWORD at offset 8                                                |
+| GUID                 | Unsigned DWORD at 8, WORDs at 12/14, then bytes 16 through 23             |
+| Position             | Unsigned Y at 12, unsigned X at 8, signed TEMP_ID at 16, signed map at 20 |
+| Other admitted kinds | Equivalent without comparing payload                                      |
 
 All six padding bytes are ignored. This is permanent-ID table ordering,
 **not general equality of live handles**: the native comparator has no handle
@@ -189,11 +189,11 @@ registry of live handles.
 Fresh read-only censuses rebuild the previously verified source states and
 keep owned, effective and prototype references separate:
 
-| Supplied state | Owned non-null references | Other relevant facts |
-| --- | --- | --- |
-| ShopMap: 41 active mobiles | 79 GUID references join active mobile allocations | No positional references |
-| Arcanum: 7,423 active mobiles | 10,485 GUID references join active mobile allocations | No positional references; six Teleported objects, all supplied by MDY |
-| Twelve retained raw SECs: 2,773 records | No owned reference fields | All records classify static; no Teleported objects |
+| Supplied state                          | Owned non-null references                             | Other relevant facts                                                  |
+| --------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------- |
+| ShopMap: 41 active mobiles              | 79 GUID references join active mobile allocations     | No positional references                                              |
+| Arcanum: 7,423 active mobiles           | 10,485 GUID references join active mobile allocations | No positional references; six Teleported objects, all supplied by MDY |
+| Twelve retained raw SECs: 2,773 records | No owned reference fields                             | All records classify static; no Teleported objects                    |
 
 The SEC phase freshly hashes the retained raw copies and 685 PRO suppliers
 against the earlier source-plan/payload census. It does not select installed

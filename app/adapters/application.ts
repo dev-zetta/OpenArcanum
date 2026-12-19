@@ -3,9 +3,13 @@ import { getAGate } from 'open-arcanum/lib/runtime'
 import type { WidgetDefinition } from '../types/widgets'
 
 export interface GuiRecord {
-  type: 'gui-widget'; id: string
+  type: 'gui-widget'
+  id: string
   attributes: Omit<WidgetDefinition, 'parent' | 'components'> & { name: string }
-  relationships: { parent: { data: { type: 'gui-widget'; id: string } | null }; components: { data: { type: 'gui-widget'; id: string }[] } }
+  relationships: {
+    parent: { data: { type: 'gui-widget'; id: string } | null }
+    components: { data: { type: 'gui-widget'; id: string }[] }
+  }
 }
 
 // GUI definitions are authored local scripts, rather than a mock HTTP API.
@@ -31,15 +35,18 @@ export default class ApplicationAdapter extends Adapter {
       // Local authored arrows are revived with widget this; generated callbacks
       // keep their lexical closures and are never serialized here a second time.
       for (const key of ['events', 'listeners', 'methods'] as const) {
-        if (attributes[key] && typeof attributes[key] !== 'string') attributes[key] = runtime.Utils.objectToJson(attributes[key])
+        if (attributes[key] && typeof attributes[key] !== 'string')
+          attributes[key] = runtime.Utils.objectToJson(attributes[key])
       }
       const children = Object.entries(components)
       records.set(id, {
-        type: 'gui-widget', id, attributes: { ...attributes, name },
+        type: 'gui-widget',
+        id,
+        attributes: { ...attributes, name },
         relationships: {
           parent: { data: parent ? { type: 'gui-widget', id: parent } : null },
-          components: { data: children.map(([childId]) => ({ type: 'gui-widget', id: `${id}.${childId}` })) }
-        }
+          components: { data: children.map(([childId]) => ({ type: 'gui-widget', id: `${id}.${childId}` })) },
+        },
       })
       for (const [childId, child] of children) visit(`${id}.${childId}`, child, id, childId)
     }
@@ -49,7 +56,9 @@ export default class ApplicationAdapter extends Adapter {
   }
   async query(_store: unknown, _type: unknown, query: { filter?: Record<string, unknown> }) {
     const records = [...this.loadRecords().values()]
-    const data = records.filter(record => Object.entries(query.filter || {}).every(([key, value]) => Reflect.get(record.attributes, key) === value))
+    const data = records.filter(record =>
+      Object.entries(query.filter || {}).every(([key, value]) => Reflect.get(record.attributes, key) === value),
+    )
     return { data, included: records.filter(record => !data.includes(record)) }
   }
   async findRecord(_store: unknown, _type: unknown, id: string) {

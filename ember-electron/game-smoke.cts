@@ -1,8 +1,9 @@
-import type {WebContents} from 'electron'
-'use strict'
+import type { WebContents } from 'electron'
+;('use strict')
 
 const { setTimeout: delay } = require('node:timers/promises') as typeof import('node:timers/promises')
-const { LOCAL_AUTHORITY_PROTOCOL_VERSION } = require('../dist-electron/local-server.cjs') as typeof import('./local-server.cjs')
+const { LOCAL_AUTHORITY_PROTOCOL_VERSION } =
+  require('../dist-electron/local-server.cjs') as typeof import('./local-server.cjs')
 
 async function readState(contents) {
   return contents.executeJavaScript(`(() => {
@@ -23,14 +24,21 @@ async function readState(contents) {
 
 async function runGameSmoke(contents, { timeout = 119000, testInput = false } = {}) {
   const started = Date.now()
-  const clicked = await contents.executeJavaScript(`(() => {
+  const clicked = await contents.executeJavaScript(
+    `(() => {
     const button = document.querySelector('[data-action="start-game"]') ||
       Array.from(document.querySelectorAll('button')).find(button => /Start development runtime/.test(button.textContent));
     if (!button || button.disabled) return false;
     button.click();
     return true;
-  })()`, true)
-  if (!clicked) return { error: 'The game start button is unavailable. Compatible local assets are required.', ...(await readState(contents)) }
+  })()`,
+    true,
+  )
+  if (!clicked)
+    return {
+      error: 'The game start button is unavailable. Compatible local assets are required.',
+      ...(await readState(contents)),
+    }
   let state
   while (Date.now() - started < timeout) {
     state = await readState(contents)
@@ -44,22 +52,35 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
         const raf=await Promise.race([new Promise(resolve=>requestAnimationFrame(timestamp=>resolve({delivered:true,timestamp}))),new Promise(resolve=>setTimeout(()=>resolve({delivered:false}),500))]);
         return {visibility:document.visibilityState,focused:document.hasFocus(),stopped:scene.stopped,frames:scene.frameCount,stats:scene.stats,raf};
       })()`)
-      return {...state, frameDiagnostic, error: 'The ready scene did not produce its first rendered frame.'}
+      return { ...state, frameDiagnostic, error: 'The ready scene did not produce its first rendered frame.' }
     }
     await delay(200)
   }
   if (state?.status !== 'running') return { ...state, error: 'Timed out waiting for the local game scene to start.' }
   if (!state.game) return { ...state, error: 'The running scene did not expose its development state.' }
-  if (!state.game.ready || !state.game.running || !state.game.map || !state.game.sectors ||
-      !state.game.renderedTiles || !state.game.prototypes || !state.game.player?.rendered) {
+  if (
+    !state.game.ready ||
+    !state.game.running ||
+    !state.game.map ||
+    !state.game.sectors ||
+    !state.game.renderedTiles ||
+    !state.game.prototypes ||
+    !state.game.player?.rendered
+  ) {
     return { ...state, error: 'The local map, textures and controlled actor are not ready.' }
   }
   const authority = state.game.authority
-  if (authority?.mode !== 'local-server' || authority.protocolVersion !== LOCAL_AUTHORITY_PROTOCOL_VERSION || !authority.connected ||
-      !Number.isInteger(authority.serverPid) || authority.serverPid <= 0 ||
-      !Number.isInteger(authority.revision) || !Number.isFinite(authority.serverTime) ||
-      authority.actor?.id !== state.game.player.id ||
-      JSON.stringify(authority.actor.location) !== JSON.stringify(state.game.player.location)) {
+  if (
+    authority?.mode !== 'local-server' ||
+    authority.protocolVersion !== LOCAL_AUTHORITY_PROTOCOL_VERSION ||
+    !authority.connected ||
+    !Number.isInteger(authority.serverPid) ||
+    authority.serverPid <= 0 ||
+    !Number.isInteger(authority.revision) ||
+    !Number.isFinite(authority.serverTime) ||
+    authority.actor?.id !== state.game.player.id ||
+    JSON.stringify(authority.actor.location) !== JSON.stringify(state.game.player.location)
+  ) {
     return { ...state, error: 'The rendered actor is not connected to its local authoritative server.' }
   }
   if (state.game.renderedTiles !== state.game.tiles) {
@@ -68,8 +89,10 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
   if (state.game.renderedRoofs !== state.game.roofs) {
     return { ...state, error: 'Recovered roof artwork was omitted from the scene.' }
   }
-  if (state.game.lightingAvailable && (!state.game.lighting || state.game.lighting.skipped ||
-      state.game.lighting.rendered !== state.game.lights)) {
+  if (
+    state.game.lightingAvailable &&
+    (!state.game.lighting || state.game.lighting.skipped || state.game.lighting.rendered !== state.game.lights)
+  ) {
     return { ...state, error: 'Recovered static light masks were not all installed.' }
   }
   if (!state.canvas || state.canvas.hidden || !state.canvas.width || !state.canvas.height) {
@@ -95,7 +118,7 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
   }
   state.guiImages = guiImages
   const initial = state.game
-  let roofs: Awaited<ReturnType<WebContents['executeJavaScript']>> = {tested: false}
+  let roofs: Awaited<ReturnType<WebContents['executeJavaScript']>> = { tested: false }
   if (initial.roofs && initial.map.id === 'Bates Mansion Lev 2') {
     roofs = await contents.executeJavaScript(`(() => {
       const client = globalThis.AGate._engine.client;
@@ -122,7 +145,11 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
         scope: 'Explicit captured-location presentation diagnostic; ordinary movement is checked separately.' };
     })()`)
     if (roofs.interior !== 0 || roofs.exteriorEdge !== initial.roofs || roofs.restored !== 0) {
-      return { ...state, roofs, error: 'Recovered roof visibility did not follow the original interior/edge footprints.' }
+      return {
+        ...state,
+        roofs,
+        error: 'Recovered roof visibility did not follow the original interior/edge footprints.',
+      }
     }
   }
   let movement
@@ -138,36 +165,68 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
     const socketModule = require('socket.io-client')
     const observer = socketModule.io(context.url, {
       auth: { version: LOCAL_AUTHORITY_PROTOCOL_VERSION, token: context.observerToken },
-      transports: ['websocket'], autoConnect: false, reconnection: false, forceNew: true, timeout: 5000
+      transports: ['websocket'],
+      autoConnect: false,
+      reconnection: false,
+      forceNew: true,
+      timeout: 5000,
     })
     const snapshots: Array<Record<string, any>> = []
     observer.on('authority:snapshot', (snapshot: Record<string, any>) => snapshots.push(snapshot))
-    const completedActor = (snapshot: Record<string, any>) => snapshot?.actors?.find((actor: { id: string }) => actor.id === context.playerId)
+    const completedActor = (snapshot: Record<string, any>) =>
+      snapshot?.actors?.find((actor: { id: string }) => actor.id === context.playerId)
     const observeCompletion = (commandId: string, revision: number) => {
-      const matches = (snapshot: Record<string, any>) => snapshot.version === LOCAL_AUTHORITY_PROTOCOL_VERSION && snapshot.mapId === context.mapId &&
-        snapshot.revision === revision && completedActor(snapshot)?.lastCommand?.id === commandId &&
+      const matches = (snapshot: Record<string, any>) =>
+        snapshot.version === LOCAL_AUTHORITY_PROTOCOL_VERSION &&
+        snapshot.mapId === context.mapId &&
+        snapshot.revision === revision &&
+        completedActor(snapshot)?.lastCommand?.id === commandId &&
         completedActor(snapshot)?.lastCommand?.status === 'completed'
       const existing = snapshots.find(matches)
       if (existing) return Promise.resolve(existing)
       return new Promise<Record<string, any>>((resolve, reject) => {
-        const timer = setTimeout(() => { cleanup(); reject(new Error('Observer missed the completed movement snapshot.')) }, 5000)
-        function cleanup() { clearTimeout(timer); observer.off('authority:snapshot', receive) }
-        function receive(snapshot: Record<string, any>) { if (matches(snapshot)) { cleanup(); resolve(snapshot) } }
+        const timer = setTimeout(() => {
+          cleanup()
+          reject(new Error('Observer missed the completed movement snapshot.'))
+        }, 5000)
+        function cleanup() {
+          clearTimeout(timer)
+          observer.off('authority:snapshot', receive)
+        }
+        function receive(snapshot: Record<string, any>) {
+          if (matches(snapshot)) {
+            cleanup()
+            resolve(snapshot)
+          }
+        }
         observer.on('authority:snapshot', receive)
       })
     }
     try {
       await new Promise<void>((resolve, reject) => {
-        const connected = () => { observer.off('connect_error', failed); resolve() }
-        const failed = (error: unknown) => { observer.off('connect', connected); reject(error) }
+        const connected = () => {
+          observer.off('connect_error', failed)
+          resolve()
+        }
+        const failed = (error: unknown) => {
+          observer.off('connect', connected)
+          reject(error)
+        }
         observer.once('connect', connected)
         observer.once('connect_error', failed)
         observer.connect()
       })
-      const joined = await observer.timeout(5000).emitWithAck('authority:join', { version: LOCAL_AUTHORITY_PROTOCOL_VERSION })
-      if (!joined.ok || joined.version !== LOCAL_AUTHORITY_PROTOCOL_VERSION || joined.role !== 'observer' ||
-          joined.mapId !== context.mapId || joined.actorId !== context.playerId ||
-          JSON.stringify(completedActor(joined.snapshot)?.location) !== '[92,99]') {
+      const joined = await observer
+        .timeout(5000)
+        .emitWithAck('authority:join', { version: LOCAL_AUTHORITY_PROTOCOL_VERSION })
+      if (
+        !joined.ok ||
+        joined.version !== LOCAL_AUTHORITY_PROTOCOL_VERSION ||
+        joined.role !== 'observer' ||
+        joined.mapId !== context.mapId ||
+        joined.actorId !== context.playerId ||
+        JSON.stringify(completedActor(joined.snapshot)?.location) !== '[92,99]'
+      ) {
         throw new Error('The second socket did not join the same authoritative world as an observer.')
       }
       const step = await contents.executeJavaScript(`(async () => {
@@ -187,10 +246,17 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
       })()`)
       const observed = await observeCompletion(step.accepted.commandId, step.after.authority.revision)
       const observedActor = completedActor(observed)
-      const observerResult = { role: joined.role, protocolVersion: joined.version,
-        joinedRevision: joined.snapshot.revision, completedRevision: observed.revision,
-        serverTime: observed.serverTime, actor: observedActor,
-        progressSnapshots: snapshots.filter(snapshot => completedActor(snapshot)?.movement?.commandId === step.accepted.commandId).length }
+      const observerResult = {
+        role: joined.role,
+        protocolVersion: joined.version,
+        joinedRevision: joined.snapshot.revision,
+        completedRevision: observed.revision,
+        serverTime: observed.serverTime,
+        actor: observedActor,
+        progressSnapshots: snapshots.filter(
+          snapshot => completedActor(snapshot)?.movement?.commandId === step.accepted.commandId,
+        ).length,
+      }
       const tail = await contents.executeJavaScript(`(async () => {
         const client = globalThis.AGate._engine.client;
         const rejected = [];
@@ -210,27 +276,43 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
       observer.disconnect()
     }
   } catch (error) {
-    return { ...(await readState(contents)), initial, error: `Movement check failed: ${error instanceof Error ? error.message : String(error)}` }
+    return {
+      ...(await readState(contents)),
+      initial,
+      error: `Movement check failed: ${error instanceof Error ? error.message : String(error)}`,
+    }
   }
   const path = movement.accepted.path
-  if (!Array.isArray(path) || JSON.stringify(path[0]) !== JSON.stringify(initial.player.location) ||
-      JSON.stringify(path[path.length - 1]) !== '[94,99]' ||
-      JSON.stringify(movement.after.player.location) !== '[94,99]' ||
-      JSON.stringify(movement.after.player.spritePosition) === JSON.stringify(initial.player.spritePosition) ||
-      movement.paused.framesBefore !== movement.paused.framesAfter || !movement.paused.sceneStoppedAtCompletion ||
-      movement.after.authority?.actor?.lastCommand?.id !== movement.accepted.commandId ||
-      movement.after.authority.actor.lastCommand.status !== 'completed' || movement.after.authority.actor.movement !== null ||
-      JSON.stringify(movement.after.authority.actor.location) !== '[94,99]' ||
-      !movement.after.authority.actor.location.every(Number.isInteger) ||
-      movement.observer.role !== 'observer' || movement.observer.protocolVersion !== LOCAL_AUTHORITY_PROTOCOL_VERSION ||
-      movement.observer.completedRevision !== movement.after.authority.revision ||
-      movement.observer.serverTime !== movement.after.authority.serverTime || !movement.observer.progressSnapshots ||
-      JSON.stringify(movement.observer.actor) !== JSON.stringify(movement.after.authority.actor) ||
-      movement.rejected.some(result => !result.rejected) ||
-      JSON.stringify(movement.final.player.location) !== '[94,99]') {
-    return { ...(await readState(contents)), initial, movement, error: 'Player movement or blocked/void target checks failed.' }
+  if (
+    !Array.isArray(path) ||
+    JSON.stringify(path[0]) !== JSON.stringify(initial.player.location) ||
+    JSON.stringify(path[path.length - 1]) !== '[94,99]' ||
+    JSON.stringify(movement.after.player.location) !== '[94,99]' ||
+    JSON.stringify(movement.after.player.spritePosition) === JSON.stringify(initial.player.spritePosition) ||
+    movement.paused.framesBefore !== movement.paused.framesAfter ||
+    !movement.paused.sceneStoppedAtCompletion ||
+    movement.after.authority?.actor?.lastCommand?.id !== movement.accepted.commandId ||
+    movement.after.authority.actor.lastCommand.status !== 'completed' ||
+    movement.after.authority.actor.movement !== null ||
+    JSON.stringify(movement.after.authority.actor.location) !== '[94,99]' ||
+    !movement.after.authority.actor.location.every(Number.isInteger) ||
+    movement.observer.role !== 'observer' ||
+    movement.observer.protocolVersion !== LOCAL_AUTHORITY_PROTOCOL_VERSION ||
+    movement.observer.completedRevision !== movement.after.authority.revision ||
+    movement.observer.serverTime !== movement.after.authority.serverTime ||
+    !movement.observer.progressSnapshots ||
+    JSON.stringify(movement.observer.actor) !== JSON.stringify(movement.after.authority.actor) ||
+    movement.rejected.some(result => !result.rejected) ||
+    JSON.stringify(movement.final.player.location) !== '[94,99]'
+  ) {
+    return {
+      ...(await readState(contents)),
+      initial,
+      movement,
+      error: 'Player movement or blocked/void target checks failed.',
+    }
   }
-  const input: Awaited<ReturnType<WebContents['executeJavaScript']>> = {tested: testInput, target: [93, 99] }
+  const input: Awaited<ReturnType<WebContents['executeJavaScript']>> = { tested: testInput, target: [93, 99] }
   if (testInput) {
     const point = await contents.executeJavaScript(`(() => {
       const client = globalThis.AGate._engine.client;
@@ -261,14 +343,21 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
     }
     input.after = state.game.player
     if (state.error || JSON.stringify(input.after.location) !== '[93,99]') {
-      return { ...state, initial, movement, input, error: state.error || 'Clicking a real floor tile did not move the actor.' }
+      return {
+        ...state,
+        initial,
+        movement,
+        input,
+        error: state.error || 'Clicking a real floor tile did not move the actor.',
+      }
     }
   }
   // Allow active frame updates and delayed asset work to surface genuine errors.
   for (let i = 0; i < 24; i++) {
     await delay(250)
     state = await readState(contents)
-    if (state.error || state.status !== 'running' || !state.game?.running) return { ...state, initial, movement, input, error: state.error || 'The game stopped during its frame checks.' }
+    if (state.error || state.status !== 'running' || !state.game?.running)
+      return { ...state, initial, movement, input, error: state.error || 'The game stopped during its frame checks.' }
   }
   if (state.game.frameCount <= initial.frameCount) {
     return { ...state, initial, movement, input, error: 'The game did not advance any rendered frames.' }
@@ -289,11 +378,22 @@ async function runGameSmoke(contents, { timeout = 119000, testInput = false } = 
     return { tested: true, sampledPlayer: true, point, rgb, tint: sprite.tint, expected,
       floorFilter: (sprite.filters || []).includes(layer.filter), ...layer.diagnostics };
   })()`)
-  if (objectLighting.tested && (!objectLighting.sampledPlayer || objectLighting.floorFilter ||
-      objectLighting.tint !== objectLighting.expected || !objectLighting.sampledTargets ||
-      !objectLighting.filteredTargets)) {
-    return { ...state, initial, movement, input, objectLighting,
-      error: 'The animated player did not retain ground-sampled object illumination.' }
+  if (
+    objectLighting.tested &&
+    (!objectLighting.sampledPlayer ||
+      objectLighting.floorFilter ||
+      objectLighting.tint !== objectLighting.expected ||
+      !objectLighting.sampledTargets ||
+      !objectLighting.filteredTargets)
+  ) {
+    return {
+      ...state,
+      initial,
+      movement,
+      input,
+      objectLighting,
+      error: 'The animated player did not retain ground-sampled object illumination.',
+    }
   }
   return { ...state, guiImages, initial, roofs, movement, input, objectLighting, elapsedMs: Date.now() - started }
 }

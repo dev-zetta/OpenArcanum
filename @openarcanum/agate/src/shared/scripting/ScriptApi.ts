@@ -1,6 +1,6 @@
 import type { ActionName, ConditionName } from './OperationCatalog'
 import type { ScriptRandomProfile } from './OriginalRandom'
-import type {WrittenPresentationDocument} from '../written/WrittenImage'
+import type { WrittenPresentationDocument } from '../written/WrittenImage'
 export { defineDataKeys, schemaFromDataKeys, bindDataStore } from './TypedData'
 export type { DataKeyDeclaration, DataKeyDefinitions, DeclaredData, TypedDataStore } from './TypedData'
 
@@ -8,48 +8,116 @@ export const API_VERSION = 1 as const
 /** Original ammunition identities; these values also select the four critter
  * cache fields. Mods should use the names rather than repeat numeric IDs. */
 export const ammunitionTypes = Object.freeze({ arrows: 0, bullets: 1, powerCells: 2, fuel: 3 } as const)
-export type AmmunitionType = typeof ammunitionTypes[keyof typeof ammunitionTypes]
+export type AmmunitionType = (typeof ammunitionTypes)[keyof typeof ammunitionTypes]
 export type { ScriptRandomProfile } from './OriginalRandom'
 /** Trusted saved native events, separate from executable SCR invocations. */
-export interface ScriptStockRefreshEvent {readonly kind: 'original-stock-refresh'; readonly nativeType: 22; readonly holderId: string | null}
+export interface ScriptStockRefreshEvent {
+  readonly kind: 'original-stock-refresh'
+  readonly nativeType: 22
+  readonly holderId: string | null
+}
 /** Lock21 relocks, clears jam and closes the target. Duplicate events are
  * intentional; unlocking and jamming use identical native payloads. */
-export interface ScriptObjectLockEvent {readonly kind: 'original-object-lock'; readonly nativeType: 21; readonly holderId: string | null}
+export interface ScriptObjectLockEvent {
+  readonly kind: 'original-object-lock'
+  readonly nativeType: 21
+  readonly holderId: string | null
+}
 /**45EB50, TimeEvent24. Source World owns the real object and destruction.
  * The signed param1 is retained even though this callback does not read it. */
-export interface ScriptCorpseDecayEvent {readonly kind:'original-corpse-decay';readonly nativeType:24;readonly holderId:string|null;readonly scheduledAtSeconds:number}
+export interface ScriptCorpseDecayEvent {
+  readonly kind: 'original-corpse-decay'
+  readonly nativeType: 24
+  readonly holderId: string | null
+  readonly scheduledAtSeconds: number
+}
 /**45ECE0/45ED70. A dead NPC retains combat focus while that object remains
  * within30 tiles, rescheduling type26 rather than clearing unconditionally. */
-export interface ScriptCombatFocusEvent {readonly kind:'original-combat-focus';readonly nativeType:26;readonly holderId:string|null;readonly scheduledAtSeconds:number}
-export interface ScriptItemDecayEvent {readonly kind: 'original-item-decay'; readonly nativeType: 25; readonly holderId: string | null
+export interface ScriptCombatFocusEvent {
+  readonly kind: 'original-combat-focus'
+  readonly nativeType: 26
+  readonly holderId: string | null
+  readonly scheduledAtSeconds: number
+}
+export interface ScriptItemDecayEvent {
+  readonly kind: 'original-item-decay'
+  readonly nativeType: 25
+  readonly holderId: string | null
   /** Native event param1 is a signed view of the saved DWORD game seconds. */
-  readonly scheduledAtSeconds: number}
+  readonly scheduledAtSeconds: number
+}
 /** Resting7: PCs consume the event; eligible NPCs regenerate HP and fatigue. */
-export interface ScriptRestingEvent {readonly kind: 'original-resting'; readonly nativeType: 7; readonly holderId: string
-  readonly scheduledAtSeconds: number}
+export interface ScriptRestingEvent {
+  readonly kind: 'original-resting'
+  readonly nativeType: 7
+  readonly holderId: string
+  readonly scheduledAtSeconds: number
+}
 /**45E820 first native subtype: fatigue recovery on the controlled Source PC.
  * Encumbrance damage subtype1 needs its own stat/weight and scheduling owner. */
-export interface ScriptFatigueEvent {readonly kind:'original-fatigue';readonly nativeType:8;readonly holderId:string;readonly subtype:0;readonly scheduledAtSeconds:number}
+export interface ScriptFatigueEvent {
+  readonly kind: 'original-fatigue'
+  readonly nativeType: 8
+  readonly holderId: string
+  readonly subtype: 0
+  readonly scheduledAtSeconds: number
+}
 /** Global TimeEvent27 has no native operands or object holder. */
-export interface ScriptNewspaperEvent {readonly kind:'original-newspaper';readonly nativeType:27;readonly holderId:null}
+export interface ScriptNewspaperEvent {
+  readonly kind: 'original-newspaper'
+  readonly nativeType: 27
+  readonly holderId: null
+}
 /**459430, TimeEvent5. The native operands address a spell RUN, never its
  * consumed source object.1 dispatches the current action (Begin -> Maintain),
  *2 interrupts,3 dispatches directly. The actual run owner validates lifetime. */
-export interface ScriptSpellEvent {readonly kind:'original-spell';readonly nativeType:5;readonly holderId:null;readonly runId:number;readonly mode:1|2|3}
-export interface ScheduledScriptSpellEvent {readonly id:string;readonly dueMs:number;readonly event:Readonly<ScriptSpellEvent>}
-export type ScriptHostEvent = ScriptStockRefreshEvent | ScriptObjectLockEvent | ScriptItemDecayEvent | ScriptCorpseDecayEvent | ScriptCombatFocusEvent | ScriptRestingEvent | ScriptFatigueEvent | ScriptNewspaperEvent | ScriptSpellEvent
+export interface ScriptSpellEvent {
+  readonly kind: 'original-spell'
+  readonly nativeType: 5
+  readonly holderId: null
+  readonly runId: number
+  readonly mode: 1 | 2 | 3
+}
+export interface ScheduledScriptSpellEvent {
+  readonly id: string
+  readonly dueMs: number
+  readonly event: Readonly<ScriptSpellEvent>
+}
+export type ScriptHostEvent =
+  | ScriptStockRefreshEvent
+  | ScriptObjectLockEvent
+  | ScriptItemDecayEvent
+  | ScriptCorpseDecayEvent
+  | ScriptCombatFocusEvent
+  | ScriptRestingEvent
+  | ScriptFatigueEvent
+  | ScriptNewspaperEvent
+  | ScriptSpellEvent
 export type ScriptHostEventKind = ScriptHostEvent['kind']
 export type ScriptRealm = 'server' | 'client'
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
-export interface JsonObject { [key: string]: JsonValue }
+export interface JsonObject {
+  [key: string]: JsonValue
+}
 export interface DataSchema<Data extends JsonObject = JsonObject> {
   version: number
   defaults: Data
   validate(value: unknown): value is Data
 }
-export interface SourceLocation { scriptId: string; line: number; operation?: string; opcode?: number }
-export interface NumberReference { readonly kind: 'number-reference'; value: number }
-export interface ObjectReference { readonly kind: 'object-reference'; value: ScriptObject | null }
+export interface SourceLocation {
+  scriptId: string
+  line: number
+  operation?: string
+  opcode?: number
+}
+export interface NumberReference {
+  readonly kind: 'number-reference'
+  value: number
+}
+export interface ObjectReference {
+  readonly kind: 'object-reference'
+  value: ScriptObject | null
+}
 /** An immutable identity view. All mutation goes through transactional game APIs. */
 export interface ScriptObject {
   readonly id: string
@@ -61,10 +129,20 @@ export interface ScriptObject {
 }
 /** Trusted, detached values from the sealed transaction candidate. Finalizing
  * hosts may retain these scalars; the executable draft remains revoked. */
-export interface ScriptFinalizationContext {readonly gameClockMs: number}
-export interface ScriptObjectConsequenceContext extends ScriptFinalizationContext {readonly restoring: boolean}
-export interface ObjectSelection { readonly kind: 'selection'; readonly selector: number; readonly objects: readonly ScriptObject[]; readonly any: boolean }
-export type ScriptOperand = number | boolean | string | null | ScriptObject | NumberReference | ObjectReference | ObjectSelection
+export interface ScriptFinalizationContext {
+  readonly gameClockMs: number
+}
+export interface ScriptObjectConsequenceContext extends ScriptFinalizationContext {
+  readonly restoring: boolean
+}
+export interface ObjectSelection {
+  readonly kind: 'selection'
+  readonly selector: number
+  readonly objects: readonly ScriptObject[]
+  readonly any: boolean
+}
+export type ScriptOperand =
+  number | boolean | string | null | ScriptObject | NumberReference | ObjectReference | ObjectSelection
 /** Only SCR23 accepts lazy operands. Ordinary JavaScript arguments remain eager. */
 export type ScriptFloatingSpeechOperand = ScriptOperand | (() => ScriptOperand)
 export interface StateNamespace {
@@ -88,7 +166,7 @@ export interface PresentationApi {
 }
 export interface ServerGameApi {
   /** SCR133: immediate original facing change; this does not queue goal53. */
-  setRotation(target:ScriptObject|null,direction:number):void
+  setRotation(target: ScriptObject | null, direction: number): void
   readonly actions: { readonly [Name in ActionName]: (...args: ScriptOperand[]) => void } & {
     readonly floatLine: (line: ScriptFloatingSpeechOperand, targets: ScriptFloatingSpeechOperand) => void
   }
@@ -109,7 +187,7 @@ export interface ServerGameApi {
   isDestroyed(target: ScriptObject | null): boolean
   /** Native NAME lookup in the holder's current dense inventory, including
    * transfers staged earlier in this transaction. Null/nonholders find none. */
-  hasItemNamed(holder:ScriptObject|null,nameId:number):boolean
+  hasItemNamed(holder: ScriptObject | null, nameId: number): boolean
   /** Gold is an inventory object. Reads and changes observe the current draft;
    * no independent wallet balance is maintained. */
   goldAmount(target: ScriptObject): number
@@ -163,18 +241,18 @@ export interface ServerGameApi {
   queueNewspaper(articleId: number, priority?: boolean): void
   /** Create the original newspaper instance with its own article identity.
    * This requires an admitted source template and stages all writes atomically. */
-  createNewspaper(articleId:number,mapId:string,location:readonly [number,number]):ScriptObject
+  createNewspaper(articleId: number, mapId: string, location: readonly [number, number]): ScriptObject
   /** Direct original presentation: no held item and no item Use hook. The
    * host routes only to the selected controlled player after commit. */
-  showBook(recipient:ScriptObject|null,startLine:number):void
+  showBook(recipient: ScriptObject | null, startLine: number): void
   /** Native Written field203. Other registered native types are no-ops. */
-  setWrittenStart(target:ScriptObject|null,startLine:number):void
-  writtenStart(target:ScriptObject|null):number|null
-  showImage(recipient:ScriptObject|null,imageId:number):void
-  showPlaque(recipient:ScriptObject|null,startLine:number):void
+  setWrittenStart(target: ScriptObject | null, startLine: number): void
+  writtenStart(target: ScriptObject | null): number | null
+  showImage(recipient: ScriptObject | null, imageId: number): void
+  showPlaque(recipient: ScriptObject | null, startLine: number): void
   /** Native SCR49 map discovery. The host owns null/non-PC/control guards,
    * the per-character area ledger and notification after commit. */
-  markMapLocation(target:ScriptObject|null,areaId:number):void
+  markMapLocation(target: ScriptObject | null, areaId: number): void
   /** Original SCR91 adjustment, retaining native signed32 rounding/overflow. */
   adjustItemPower(value: number, item: ScriptObject | null, target: ScriptObject | null): number
   /** Play an admitted source effect after this transaction commits. The host
@@ -241,7 +319,12 @@ export interface ServerGameApi {
   changeScript(target: ScriptObject, point: number, scriptId: string | null): void
   teleport(target: ScriptObject, mapId: string, location: readonly [number, number]): void
 }
-export interface InvocationTargets { triggererId?: string | null; attacheeId?: string | null; extraId?: string | null; playerId?: string | null }
+export interface InvocationTargets {
+  triggererId?: string | null
+  attacheeId?: string | null
+  extraId?: string | null
+  playerId?: string | null
+}
 export interface ServerScriptContext<Data extends JsonObject = JsonObject> {
   readonly realm: 'server'
   readonly source: SourceLocation
@@ -275,7 +358,8 @@ export interface ClientScriptContext<Data extends JsonObject = JsonObject> {
 export type ServerHandler = (context: ServerScriptContext) => ScriptFlow | void
 export type ClientHandler = (context: ClientScriptContext) => ScriptFlow | void
 export type ScriptHandler = ServerHandler | ClientHandler
-export type ScriptFlow = { readonly kind: 'next' | 'run-default' | 'skip-default' }
+export type ScriptFlow =
+  | { readonly kind: 'next' | 'run-default' | 'skip-default' }
   | { readonly kind: 'jump'; readonly handler: ScriptHandler }
   | { readonly kind: 'jump-line'; readonly line: number }
 export const flow = Object.freeze({
@@ -288,8 +372,15 @@ export const flow = Object.freeze({
 /** Editable source metadata for44BC60: the scanner stops only at a row with
  * condition0 and true action19. It ignores false actions and nesting. No raw
  * operands or executable instruction stream are retained by this metadata. */
-export interface OriginalScriptLoopRow { readonly condition: number; readonly action: number; readonly otherwise: number }
-export interface OriginalScriptLoopFlow { readonly version: 1; readonly rows: readonly OriginalScriptLoopRow[] }
+export interface OriginalScriptLoopRow {
+  readonly condition: number
+  readonly action: number
+  readonly otherwise: number
+}
+export interface OriginalScriptLoopFlow {
+  readonly version: 1
+  readonly rows: readonly OriginalScriptLoopRow[]
+}
 interface DefinitionBase {
   apiVersion?: typeof API_VERSION
   id: string
@@ -304,13 +395,22 @@ interface DefinitionBase {
   scriptFlags?: number
   loopFlow?: OriginalScriptLoopFlow
 }
-export interface ServerScriptDefinition extends DefinitionBase { realm: 'server'; entryPoints: Readonly<Record<number, ServerHandler>> }
-export interface ClientScriptDefinition extends DefinitionBase { realm: 'client'; entryPoints: Readonly<Record<number, ClientHandler>> }
+export interface ServerScriptDefinition extends DefinitionBase {
+  realm: 'server'
+  entryPoints: Readonly<Record<number, ServerHandler>>
+}
+export interface ClientScriptDefinition extends DefinitionBase {
+  realm: 'client'
+  entryPoints: Readonly<Record<number, ClientHandler>>
+}
 export type ScriptDefinition = ServerScriptDefinition | ClientScriptDefinition
 export function defineScript<Definition extends ScriptDefinition>(definition: Definition): Definition {
   return definition
 }
-export interface ScriptSymbols { variables?: Readonly<Record<string, number>>; flags?: Readonly<Record<string, number>> }
+export interface ScriptSymbols {
+  variables?: Readonly<Record<string, number>>
+  flags?: Readonly<Record<string, number>>
+}
 export interface ScriptInvocation extends InvocationTargets {
   scriptId: string
   entryLine?: number
@@ -326,16 +426,27 @@ export interface ScriptCopiedHeader {
   /** Exactly four native byte counters; checked again at the host boundary. */
   readonly counters: readonly number[]
 }
-export type ScriptWrittenKind='book'|'image'|'plaque'
+export type ScriptWrittenKind = 'book' | 'image' | 'plaque'
 export interface ScriptWrittenPresentation {
-  readonly type:'written'
-  readonly targetId:string
-  readonly document:WrittenPresentationDocument
-  readonly assetsIdentity:string
+  readonly type: 'written'
+  readonly targetId: string
+  readonly document: WrittenPresentationDocument
+  readonly assetsIdentity: string
 }
-export type ScriptPresentation = { type:'message';text:string;targetId?:string } | {type:'sound-scheme';music:number;ambient:number;catalogId:string;targetId:string;mapId:string} | ScriptWrittenPresentation
-export interface ScriptObjectWrite { targetId: string; off: boolean }
-export interface ScriptTravelWrite { targetId: string; mapId: string | number; location: readonly [number, number]; coordinates: 'runtime' | 'original' }
+export type ScriptPresentation =
+  | { type: 'message'; text: string; targetId?: string }
+  | { type: 'sound-scheme'; music: number; ambient: number; catalogId: string; targetId: string; mapId: string }
+  | ScriptWrittenPresentation
+export interface ScriptObjectWrite {
+  targetId: string
+  off: boolean
+}
+export interface ScriptTravelWrite {
+  targetId: string
+  mapId: string | number
+  location: readonly [number, number]
+  coordinates: 'runtime' | 'original'
+}
 /** A private conversation request from a committed original Dialog attachment.
  * Code identity and SCR instruction identity remain separate from the DLG line. */
 export interface ScriptDialogueRequest {
@@ -348,7 +459,10 @@ export interface ScriptDialogueRequest {
   attachmentPoint?: number
 }
 /** Host checks that writes remain possible before returning an apply/rollback pair. */
-export interface PreparedHostWrites { apply(): void; rollback(): void }
+export interface PreparedHostWrites {
+  apply(): void
+  rollback(): void
+}
 /** Authority-side participants prepare without side effects and publish only
  * after the entire script/host transaction has committed. */
 export interface PreparedScriptParticipant extends PreparedHostWrites {
@@ -366,7 +480,10 @@ export interface PreparedScriptParticipant extends PreparedHostWrites {
    * Idempotent; never mutate committed gameplay or publish notifications. */
   discard?(): void
 }
-export interface ScriptAttachmentReference { readonly id: string; readonly scriptId: string }
+export interface ScriptAttachmentReference {
+  readonly id: string
+  readonly scriptId: string
+}
 export interface ScriptAttachmentSlot {
   readonly id: string
   readonly initial: { readonly scriptId: string | null; readonly flags: number; readonly counters: readonly number[] }
@@ -389,15 +506,15 @@ export interface ScriptTransactionDraft {
    * event, preserving its ID, timestamp and deadline without a new sequence. */
   enqueueHostEvent(event: ScriptHostEvent, delayGameMs: number): string
   /** Remove all matching typed events, preserving every other holder/kind. */
-  cancelHostEvents(kind: Exclude<ScriptHostEventKind,'original-spell'>, holderId: string | null): number
+  cancelHostEvents(kind: Exclude<ScriptHostEventKind, 'original-spell'>, holderId: string | null): number
   /** Detached current type5 queue rows, including earlier same-draft changes.
    * Duration's native duplicate search considers ALL modes for this run.
    * Reading rows grants neither a run nor permission to dispatch its action. */
-  originalSpellEvents(runId:number):readonly ScheduledScriptSpellEvent[]
+  originalSpellEvents(runId: number): readonly ScheduledScriptSpellEvent[]
   /** Native457110 removes every type5 for the run;456FA0 removes mode1 only.
    * Ordinary enqueue does not coalesce. The actual lifetime owner chooses the
    * native duplicate check before requesting a duration event. */
-  cancelOriginalSpellEvents(runId:number,mode?:1|2|3):number
+  cancelOriginalSpellEvents(runId: number, mode?: 1 | 2 | 3): number
   /** Current staged binding, including a removal/replacement made by an earlier
    * nested hook. Never consult a live-only binding to choose the next hook. */
   attachmentBinding(id: string): Readonly<ScriptAttachmentReference> | null
@@ -435,44 +552,81 @@ export interface ScriptTransactionDraft {
   /** Run a captured header with fresh attachment data and locals. Requires no
    * attachmentId; normal world/player/module state remains transactional. The
    * copied flags/counters/script number are discarded on every return path. */
-  invokeWithHeader(invocation: ScriptInvocation, header: ScriptCopiedHeader,
-    onReturn?: (header: Readonly<ScriptCopiedHeader>) => void): boolean
+  invokeWithHeader(
+    invocation: ScriptInvocation,
+    header: ScriptCopiedHeader,
+    onReturn?: (header: Readonly<ScriptCopiedHeader>) => void,
+  ): boolean
   enlist(participant: PreparedScriptParticipant): void
 }
 export interface ScriptItemLifecycle {
-  hasNamed?(ownerId:string|null,nameId:number,draft:ScriptTransactionDraft):boolean
+  hasNamed?(ownerId: string | null, nameId: number, draft: ScriptTransactionDraft): boolean
   destroy(targetId: string | null, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
-  destroyNamed(nameId: number, ownerId: string | null, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
+  destroyNamed(
+    nameId: number,
+    ownerId: string | null,
+    draft: ScriptTransactionDraft,
+    invocation: Readonly<ScriptInvocation>,
+  ): void
   isDestroyed(id: string, draft?: ScriptTransactionDraft): boolean
 }
 export interface ScriptCurrency {
   amount(targetId: string, draft?: ScriptTransactionDraft): number
   adjust(targetId: string, delta: number, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
-  transfer(fromId: string, toId: string, amount: number, draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
+  transfer(
+    fromId: string,
+    toId: string,
+    amount: number,
+    draft: ScriptTransactionDraft,
+    invocation: Readonly<ScriptInvocation>,
+  ): void
 }
 /** Authoritative ammunition owner. Every call observes and changes the same
  * draft as nested scripts, inventory, object lifecycle and saved world state. */
 export interface ScriptAmmunition {
   amount(targetId: string, type: AmmunitionType, draft: ScriptTransactionDraft): number
-  consume(weaponId: string | null, actorId: string, count: number, discardAll: boolean,
-    draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): boolean
-  transfer(fromId: string | null, toId: string | null, amount: number, type: AmmunitionType,
-    draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): boolean
+  consume(
+    weaponId: string | null,
+    actorId: string,
+    count: number,
+    discardAll: boolean,
+    draft: ScriptTransactionDraft,
+    invocation: Readonly<ScriptInvocation>,
+  ): boolean
+  transfer(
+    fromId: string | null,
+    toId: string | null,
+    amount: number,
+    type: AmmunitionType,
+    draft: ScriptTransactionDraft,
+    invocation: Readonly<ScriptInvocation>,
+  ): boolean
 }
 /** Trusted source resource service. Reads observe earlier writes in the exact
  * draft; null means unsupported, never an implicit all-zero resource record.
  * Mutations are synchronous and enlist reversible host participants. */
 export type ScriptDamageType = 0 | 1 | 2 | 3 | 4
 export interface ScriptResourceHost {
-  read(targetId: string | null, draft: ScriptTransactionDraft): Readonly<{
-    hitPoints: number; maxHitPoints: number; fatiguePoints: number; maxFatigue: number
+  read(
+    targetId: string | null,
+    draft: ScriptTransactionDraft,
+  ): Readonly<{
+    hitPoints: number
+    maxHitPoints: number
+    fatiguePoints: number
+    maxFatigue: number
   }> | null
   healHp(targetId: string | null, amount: number, draft: ScriptTransactionDraft): void
   healFatigue(targetId: string | null, amount: number, draft: ScriptTransactionDraft): void
   /** Optional native SCR60 backend. Invocation is frozen provenance, not an
    * attacker grant; native damage initializes its attacker to null. */
-  damage?(targetId: string | null, amount: number, damageType: ScriptDamageType,
-    draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
+  damage?(
+    targetId: string | null,
+    amount: number,
+    damageType: ScriptDamageType,
+    draft: ScriptTransactionDraft,
+    invocation: Readonly<ScriptInvocation>,
+  ): void
 }
 export interface ScriptStatHost {
   read(targetId: string | null, statId: number, draft: ScriptTransactionDraft): number | null
@@ -503,31 +657,52 @@ export interface ScriptEyeCandyHost {
 /** Separate from destruction: a transfer requires the reviewed removal,
  * insertion, maintenance and decay capabilities in the same transaction. */
 export interface ScriptItemTransfers {
-  transferNamed(nameId: number, fromId: string | null, toId: string | null,
-    draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
+  transferNamed(
+    nameId: number,
+    fromId: string | null,
+    toId: string | null,
+    draft: ScriptTransactionDraft,
+    invocation: Readonly<ScriptInvocation>,
+  ): void
 }
 /** Trusted container creation. Returning an ID grants no prototype permission:
  * the host owns source admission and exposes that exact staged Container through
  * getObject(id, draft). No live mutation or asynchronous result is permitted. */
 export interface ScriptContainers {
-  create(basicPrototypeId: number, mapId: string, location: readonly [number, number],
-    draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): string
+  create(
+    basicPrototypeId: number,
+    mapId: string,
+    location: readonly [number, number],
+    draft: ScriptTransactionDraft,
+    invocation: Readonly<ScriptInvocation>,
+  ): string
 }
 export interface ScriptNewspapers {
-  create(articleId:number,mapId:string,location:readonly [number,number],draft:ScriptTransactionDraft,invocation:Readonly<ScriptInvocation>):string
+  create(
+    articleId: number,
+    mapId: string,
+    location: readonly [number, number],
+    draft: ScriptTransactionDraft,
+    invocation: Readonly<ScriptInvocation>,
+  ): string
 }
 /** Trusted source campaign adapter. Reads must observe earlier writes in the
  * supplied draft; it owns persistence, native prerequisites and side effects.
  * No global quest setter or implicit quest giver is exposed by this SDK. */
 export interface ScriptCampaign {
-  markMapLocation?(targetId:string|null,areaId:number,draft:ScriptTransactionDraft):void
+  markMapLocation?(targetId: string | null, areaId: number, draft: ScriptTransactionDraft): void
   queueNewspaper?(articleId: number, priority: boolean, draft: ScriptTransactionDraft): void
   storyState(draft?: ScriptTransactionDraft): number
   advanceStory(value: number, draft: ScriptTransactionDraft): void
   questState(playerId: string | null, questId: number, draft?: ScriptTransactionDraft): number
   advanceQuest(playerId: string, questId: number, state: number, draft: ScriptTransactionDraft): void
-  setQuestState?(targetId: string | null, questId: number, state: number,
-    draft: ScriptTransactionDraft, invocation: Readonly<ScriptInvocation>): void
+  setQuestState?(
+    targetId: string | null,
+    questId: number,
+    state: number,
+    draft: ScriptTransactionDraft,
+    invocation: Readonly<ScriptInvocation>,
+  ): void
   grantFatePoint?(playerId: string, draft: ScriptTransactionDraft): void
   knowsRumor(playerId: string, rumorId: number, draft?: ScriptTransactionDraft): boolean
   learnRumor(playerId: string, rumorId: number, draft: ScriptTransactionDraft): void
@@ -564,13 +739,18 @@ export interface ScriptHost {
   }
   /**64/65/114: synchronous document/asset and recipient admission in this
    * transaction. Null/noncontrolled recipients return null, never broadcast. */
-  written?:{
-    prepare(kind:ScriptWrittenKind,startLine:number,recipientId:string|null,draft:ScriptTransactionDraft):ScriptWrittenPresentation|null
-    setStart?(objectId:string,startLine:number,draft:ScriptTransactionDraft):void
-    readStart?(objectId:string,draft:ScriptTransactionDraft):number
+  written?: {
+    prepare(
+      kind: ScriptWrittenKind,
+      startLine: number,
+      recipientId: string | null,
+      draft: ScriptTransactionDraft,
+    ): ScriptWrittenPresentation | null
+    setStart?(objectId: string, startLine: number, draft: ScriptTransactionDraft): void
+    readStart?(objectId: string, draft: ScriptTransactionDraft): number
   }
   /** Original SCR90 read from the actual controlled-object/stat owners. */
-  scrollDistance?: {read(draft:ScriptTransactionDraft):number}
+  scrollDistance?: { read(draft: ScriptTransactionDraft): number }
   /** Original condition26 has separate NPC and application callbacks. These
    * synchronous reads observe the actual world/session candidate, including a
    * close before a nested SCR continuation. No callback is inferred as false. */
@@ -581,13 +761,22 @@ export interface ScriptHost {
   /** SCR79 queues native item-use40 with three FIRST identities and signed
    * skill/adjustment operands. The defining host owns interruption, common
    * registration and reached skill effects; normal refusal has no result. */
-  queuedItemUse?: {useItem(actorId:string|null,itemId:string|null,targetId:string,skill:number,adjustment:number,draft:ScriptTransactionDraft):void}
+  queuedItemUse?: {
+    useItem(
+      actorId: string | null,
+      itemId: string | null,
+      targetId: string,
+      skill: number,
+      adjustment: number,
+      draft: ScriptTransactionDraft,
+    ): void
+  }
   /** SCR88 completes the original Portal frame toggle synchronously in this
    * draft. This is not an actor Use request and must not run a Use hook. */
-  portalFrames?: {togglePortal(targetId:string,draft:ScriptTransactionDraft):void}
-  objectRotation?: {set(targetId:string,direction:number,draft:ScriptTransactionDraft):void}
+  portalFrames?: { togglePortal(targetId: string, draft: ScriptTransactionDraft): void }
+  objectRotation?: { set(targetId: string, direction: number, draft: ScriptTransactionDraft): void }
   /** Validates actual world sound content in the current transaction. Playback is client presentation. */
-  soundSchemes?: {select(music:number,ambient:number,draft:ScriptTransactionDraft):string}
+  soundSchemes?: { select(music: number, ambient: number, draft: ScriptTransactionDraft): string }
   /** Identity remains registered after destruction; draft reads expose staged
    * pose/lifecycle changes to nested hooks without mutating the live world. */
   getObject(id: string, draft?: ScriptTransactionDraft): ScriptObject | null
@@ -599,7 +788,7 @@ export interface ScriptHost {
   items?: ScriptItemLifecycle
   itemTransfers?: ScriptItemTransfers
   containers?: ScriptContainers
-  newspapers?:ScriptNewspapers
+  newspapers?: ScriptNewspapers
   currency?: ScriptCurrency
   ammunition?: ScriptAmmunition
   resources?: ScriptResourceHost
@@ -632,13 +821,20 @@ export interface ScriptHost {
    * operations. This only stages derived data; physical writes still commit
    * after the complete script succeeds. */
   stageObjectOff?(write: Readonly<ScriptObjectWrite>, draft: ScriptTransactionDraft): void
-  prepareTeleports?(writes: readonly ScriptTravelWrite[], objectWrites: readonly ScriptObjectWrite[],
-    draft: ScriptTransactionDraft | undefined, context: ScriptFinalizationContext): PreparedHostWrites
+  prepareTeleports?(
+    writes: readonly ScriptTravelWrite[],
+    objectWrites: readonly ScriptObjectWrite[],
+    draft: ScriptTransactionDraft | undefined,
+    context: ScriptFinalizationContext,
+  ): PreparedHostWrites
   /** Aggregate derived object services after physical writes/travel have been
    * prepared. Applied after those physical participants in the same rollback
    * boundary. The revoked draft is only a trusted host identity here. */
-  prepareObjectConsequences?(writes: readonly ScriptObjectWrite[], draft: ScriptTransactionDraft,
-    context: ScriptObjectConsequenceContext): PreparedScriptParticipant | undefined
+  prepareObjectConsequences?(
+    writes: readonly ScriptObjectWrite[],
+    draft: ScriptTransactionDraft,
+    context: ScriptObjectConsequenceContext,
+  ): PreparedScriptParticipant | undefined
   /** Seal host participants after pending social effects and travel have been
    * prepared. The revoked draft is only an identity at this point. */
   finalizeDraft?(draft: ScriptTransactionDraft, context: ScriptFinalizationContext): void
@@ -646,9 +842,15 @@ export interface ScriptHost {
    * sealed. Appended after registration/ownership participants already enlisted
    * by the script. Its preflight runs before any writes; apply and rollback
    * therefore bracket those physical lifecycles. The draft stays revoked. */
-  prepareFinalizedWorld?(draft: ScriptTransactionDraft, context: ScriptObjectConsequenceContext): PreparedScriptParticipant | undefined
+  prepareFinalizedWorld?(
+    draft: ScriptTransactionDraft,
+    context: ScriptObjectConsequenceContext,
+  ): PreparedScriptParticipant | undefined
   /** Validate and stage session changes; no client event may escape apply(). */
-  prepareDialogues?(requests: readonly ScriptDialogueRequest[], draft?: ScriptTransactionDraft): PreparedScriptParticipant
+  prepareDialogues?(
+    requests: readonly ScriptDialogueRequest[],
+    draft?: ScriptTransactionDraft,
+  ): PreparedScriptParticipant
   emitPresentation?(effect: ScriptPresentation, recipientId?: string | null): void
   /** Publication cannot undo committed gameplay. Report delivery failures
    * separately so the owner must not retry a successfully consumed choice. */

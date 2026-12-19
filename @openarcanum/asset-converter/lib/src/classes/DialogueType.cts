@@ -1,4 +1,4 @@
-import RecordRange = require('./RecordRange.cjs');
+import RecordRange = require('./RecordRange.cjs')
 
 // --- DIALOGUE TYPE ---
 /*
@@ -47,30 +47,39 @@ Examples:
 */
 
 export = class DialogueType {
-  declare type: string | undefined;
-  declare description: string;
-  declare recordRanges: RecordRange[];
+  declare type: string | undefined
+  declare description: string
+  declare recordRanges: RecordRange[]
 
-  constructor(type: string | undefined, description: string, recordRanges: {min: string | number; max: string | number; context?: string; records?: {key: number; value: string}[]}[] = []) {
-    this.type = type;
-    this.description = description;
-    this.recordRanges = [];
-    recordRanges.forEach((recordRange) => {
-      this.recordRanges.push(new RecordRange(recordRange.min, recordRange.max, recordRange.context, recordRange.records));
+  constructor(
+    type: string | undefined,
+    description: string,
+    recordRanges: {
+      min: string | number
+      max: string | number
+      context?: string
+      records?: { key: number; value: string }[]
+    }[] = [],
+  ) {
+    this.type = type
+    this.description = description
+    this.recordRanges = []
+    recordRanges.forEach(recordRange => {
+      this.recordRanges.push(
+        new RecordRange(recordRange.min, recordRange.max, recordRange.context, recordRange.records),
+      )
     })
   }
 
-  addRecord(record: import("./Record.cjs")) {
+  addRecord(record: import('./Record.cjs')) {
     for (let i = 0; i < this.recordRanges.length; ++i) {
       if (this.recordRanges[i].addRecordIfInRange(record)) {
-        return true;
+        return true
       }
     }
   }
 
   addRange(obj: RecordRange) {
-    this.recordRanges.push(obj);
-  };
-
+    this.recordRanges.push(obj)
+  }
 }
-;

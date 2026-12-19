@@ -3,9 +3,7 @@
   "compilerOptions": {
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "types": [
-      "node"
-    ],
+    "types": ["node"],
     "rootDir": "@openarcanum/asset-converter/lib",
     "outDir": "@openarcanum/asset-converter/dist",
     "esModuleInterop": true,
@@ -13,10 +11,6 @@
     "declaration": true,
     "declarationMap": true
   },
-  "include": [
-    "@openarcanum/asset-converter/lib/**/*.cts"
-  ],
-  "exclude": [
-    "@openarcanum/asset-converter/lib/__tests__"
-  ]
+  "include": ["@openarcanum/asset-converter/lib/**/*.cts"],
+  "exclude": ["@openarcanum/asset-converter/lib/__tests__"]
 }

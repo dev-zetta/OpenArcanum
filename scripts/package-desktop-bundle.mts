@@ -22,13 +22,20 @@ async function run(command: string, args: string[], cwd: string): Promise<void> 
   await new Promise<void>((resolve, reject) => {
     const child = spawn(command, args, { cwd, stdio: 'inherit' })
     child.once('error', reject)
-    child.once('close', (code, signal) => code === 0 ? resolve() : reject(new Error(`${command} failed (${signal ?? code})`)))
+    child.once('close', (code, signal) =>
+      code === 0 ? resolve() : reject(new Error(`${command} failed (${signal ?? code})`)),
+    )
   })
 }
 
 async function copyTree(from: string, to: string): Promise<void> {
   await mkdir(path.dirname(to), { recursive: true })
-  await cp(from, to, { recursive: true, dereference: true, mode: constants.COPYFILE_FICLONE, filter: source => !source.endsWith('.map') })
+  await cp(from, to, {
+    recursive: true,
+    dereference: true,
+    mode: constants.COPYFILE_FICLONE,
+    filter: source => !source.endsWith('.map'),
+  })
 }
 
 const { values } = parseArgs({ options: { out: { type: 'string' }, help: { type: 'boolean' } } })
@@ -90,13 +97,16 @@ try {
   ]) {
     await copyTree(path.join(root, rel), path.join(appDir, rel))
   }
-  await writeFile(path.join(appDir, 'package.json'), json({
-    name: 'openarcanum',
-    productName: 'OpenArcanum',
-    version: project.version,
-    license: 'GPL-3.0-or-later',
-    main: 'dist-electron/main.cjs',
-  }))
+  await writeFile(
+    path.join(appDir, 'package.json'),
+    json({
+      name: 'openarcanum',
+      productName: 'OpenArcanum',
+      version: project.version,
+      license: 'GPL-3.0-or-later',
+      main: 'dist-electron/main.cjs',
+    }),
+  )
 
   const mainSha = await hashFile(path.join(appDir, 'dist-electron/main.cjs'))
   const preloadSha = await hashFile(path.join(appDir, 'dist-electron/preload.cjs'))
@@ -109,10 +119,11 @@ try {
   if (process.platform === 'win32') {
     archiveName = `${bundleName}.zip`
     archivePath = path.join(outDir, archiveName)
-    await run('powershell', [
-      '-NoProfile', '-Command',
-      `Compress-Archive -Path '${stage}' -DestinationPath '${archivePath}' -Force`,
-    ], work)
+    await run(
+      'powershell',
+      ['-NoProfile', '-Command', `Compress-Archive -Path '${stage}' -DestinationPath '${archivePath}' -Force`],
+      work,
+    )
   } else {
     archiveName = `${bundleName}.tar.gz`
     archivePath = path.join(outDir, archiveName)
@@ -122,23 +133,26 @@ try {
   const archiveSha = await hashFile(archivePath)
   assert.match(archiveSha, /^[a-f0-9]{64}$/)
   await writeFile(path.join(outDir, 'SHA256SUMS'), `${archiveSha}  ${archiveName}\n`)
-  await writeFile(path.join(outDir, 'build.json'), json({
-    format: 'openarcanum-desktop-rc',
-    version: 1,
-    releaseVersion: `${project.version}-rc.1`,
-    platform: process.platform,
-    arch: process.arch,
-    electron: project.devDependencies.electron,
-    archive: archiveName,
-    packageLockSha256: lockSha,
-    hashes: {
-      archive: archiveSha,
-      main: mainSha,
-      preload: preloadSha,
-      ui: uiSha,
-      authority: authoritySha,
-    },
-  }))
+  await writeFile(
+    path.join(outDir, 'build.json'),
+    json({
+      format: 'openarcanum-desktop-rc',
+      version: 1,
+      releaseVersion: `${project.version}-rc.1`,
+      platform: process.platform,
+      arch: process.arch,
+      electron: project.devDependencies.electron,
+      archive: archiveName,
+      packageLockSha256: lockSha,
+      hashes: {
+        archive: archiveSha,
+        main: mainSha,
+        preload: preloadSha,
+        ui: uiSha,
+        authority: authoritySha,
+      },
+    }),
+  )
   console.info(JSON.stringify({ archive: archiveName, sha256: archiveSha }, null, 2))
 } finally {
   await rm(work, { recursive: true, force: true })

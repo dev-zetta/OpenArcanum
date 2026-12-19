@@ -6,7 +6,7 @@ import type {
   AssetDirectoryListing,
   ClientScriptInitReply,
   ClientScriptRunReply,
-  DataStatus
+  DataStatus,
 } from '@openarcanum/agate/host-services'
 
 /** Resolved configuration from config/project.js, shared with the renderer. */
@@ -16,7 +16,14 @@ export interface ProjectConfig {
   appProtocol: string
   client: { serverURL: string }
   server: { listenPort: number }
-  moduleId?: 'inventory-workshop' | 'perception-workshop' | 'combat-workshop' | 'travel-workshop' | 'creation-workshop' | 'economy-workshop' | 'potion-expedition'
+  moduleId?:
+    | 'inventory-workshop'
+    | 'perception-workshop'
+    | 'combat-workshop'
+    | 'travel-workshop'
+    | 'creation-workshop'
+    | 'economy-workshop'
+    | 'potion-expedition'
   authoredGui?: boolean
   developmentMap?: string
   moduleManifestPath?: string
@@ -95,15 +102,30 @@ export interface DesktopBridge {
   readonly saveProfile: (snapshot: ProfilerSnapshot) => Promise<ProfileExportReply>
   readonly videoProfileControl?: (
     action: 'status' | 'start' | 'stop',
-    options?: { readonly outDir?: string; readonly name?: string; readonly fps?: number; readonly maxDurationSec?: number },
-  ) => Promise<VideoProfileStatus | { ok: true; sessionId: string; name: string; outDir: string; videoMp4: string; fps: number; maxDurationSec: number } | VideoProfileRecordingManifest>
+    options?: {
+      readonly outDir?: string
+      readonly name?: string
+      readonly fps?: number
+      readonly maxDurationSec?: number
+    },
+  ) => Promise<
+    | VideoProfileStatus
+    | {
+        ok: true
+        sessionId: string
+        name: string
+        outDir: string
+        videoMp4: string
+        fps: number
+        maxDurationSec: number
+      }
+    | VideoProfileRecordingManifest
+  >
   readonly platform: NodeJS.Platform
   readonly versions: Readonly<{ electron: string | undefined; node: string }>
 }
 
-export type LocalSessionReply =
-  | { ok: true; session: LocalSessionDescriptor }
-  | { ok: false; message: string }
+export type LocalSessionReply = { ok: true; session: LocalSessionDescriptor } | { ok: false; message: string }
 
 export function errorMessage(error: unknown): string {
   return error && typeof error === 'object' && 'message' in error ? String(error.message) : String(error)

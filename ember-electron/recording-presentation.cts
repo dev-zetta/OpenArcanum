@@ -1,12 +1,56 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Opt-in recording layout of existing DOM controls. No game object, state or camera access.
-import type {WebContents} from 'electron'
-const {BrowserWindow,screen,app}=require('electron')as typeof import('electron')
-const {createHash}=require('node:crypto')as typeof import('node:crypto')
-export type PresentationView='world'|'conversation'|'ground'|'inventory'|'inventory-details'|'attributes'|'disciplines'|'recipe'|'checkpoint'|'companions'|'pause'|'doors'
-export interface PresentationMeasurement {width:number;height:number;devicePixelRatio:number;view:string;styleSha256?:string;zoomFactor?:number;canvas?:{width:number;height:number;cssWidth:number;cssHeight:number};panel:null|{x:number;y:number;width:number;height:number;clientWidth:number;clientHeight:number;scrollWidth:number;scrollHeight:number};overflow:{tag:string;label:string;horizontal:number;vertical:number}[]}
-const selectors:Record<PresentationView,string>={world:'',conversation:'[data-conversation-panel]',ground:'[data-ground-panel]',inventory:'[data-inventory-panel]','inventory-details':'[data-inventory-panel]',attributes:'[data-character-panel]',disciplines:'[data-character-panel]',recipe:'[data-schematics-panel]',checkpoint:'[data-checkpoint-panel]',companions:'[data-companion-panel]',pause:'.pause-panel',doors:'[data-interaction-panel]'}
-const css=String.raw`
+import type { WebContents } from 'electron'
+const { BrowserWindow, screen, app } = require('electron') as typeof import('electron')
+const { createHash } = require('node:crypto') as typeof import('node:crypto')
+export type PresentationView =
+  | 'world'
+  | 'conversation'
+  | 'ground'
+  | 'inventory'
+  | 'inventory-details'
+  | 'attributes'
+  | 'disciplines'
+  | 'recipe'
+  | 'checkpoint'
+  | 'companions'
+  | 'pause'
+  | 'doors'
+export interface PresentationMeasurement {
+  width: number
+  height: number
+  devicePixelRatio: number
+  view: string
+  styleSha256?: string
+  zoomFactor?: number
+  canvas?: { width: number; height: number; cssWidth: number; cssHeight: number }
+  panel: null | {
+    x: number
+    y: number
+    width: number
+    height: number
+    clientWidth: number
+    clientHeight: number
+    scrollWidth: number
+    scrollHeight: number
+  }
+  overflow: { tag: string; label: string; horizontal: number; vertical: number }[]
+}
+const selectors: Record<PresentationView, string> = {
+  world: '',
+  conversation: '[data-conversation-panel]',
+  ground: '[data-ground-panel]',
+  inventory: '[data-inventory-panel]',
+  'inventory-details': '[data-inventory-panel]',
+  attributes: '[data-character-panel]',
+  disciplines: '[data-character-panel]',
+  recipe: '[data-schematics-panel]',
+  checkpoint: '[data-checkpoint-panel]',
+  companions: '[data-companion-panel]',
+  pause: '.pause-panel',
+  doors: '[data-interaction-panel]',
+}
+const css = String.raw`
 html[data-devlog-presentation] .game-render .interaction-stack,
 html[data-devlog-presentation] .game-render .inventory-panel {position:static;inset:auto;width:auto;max-height:none;overflow:visible;margin:0;padding:0;border:0;display:contents;pointer-events:none}
 html[data-devlog-presentation] .game-render :where(.interaction-stack>section,.inventory-panel>*,.checkpoint-panel,.pause-panel) {display:none}
@@ -79,31 +123,60 @@ html[data-devlog-presentation] .game-render [data-devlog-active-panel] summary {
 #devlog-presentation-views button[aria-pressed=true] {background:#78603a}
 #devlog-presentation-views select {max-width:290px}
 `
-export const PRESENTATION_STYLE_SHA256=createHash('sha256').update(css).digest('hex')
-const viewportConfigurations=new WeakMap<WebContents,{screenPosition:'desktop';viewSize:{width:number;height:number};deviceScaleFactor:number;scale:number}>()
-export function assertPresentationMeasurement(value:PresentationMeasurement):void {
-  if(value.width!==1920||value.height!==1080||value.devicePixelRatio!==1)throw Error(`Recording requires actual 1920x1080 CSS/DPR 1; observed ${value.width}x${value.height}/DPR ${value.devicePixelRatio}`)
-  const panel=value.panel
-  if(value.view!=='world'&&!panel)throw Error('The actual selected recording panel is absent')
-  if(panel&&(panel.x<1215||panel.x+panel.width>1857||panel.y<95||panel.y+panel.height>842||panel.scrollWidth>panel.clientWidth+2||panel.scrollHeight>panel.clientHeight+2))throw Error(`Active recording panel does not fully fit640x744: ${JSON.stringify(panel)}`)
-  if(value.overflow.length)throw Error(`Actual recording content overflows: ${JSON.stringify(value.overflow.slice(0,5))}`)
+export const PRESENTATION_STYLE_SHA256 = createHash('sha256').update(css).digest('hex')
+const viewportConfigurations = new WeakMap<
+  WebContents,
+  { screenPosition: 'desktop'; viewSize: { width: number; height: number }; deviceScaleFactor: number; scale: number }
+>()
+export function assertPresentationMeasurement(value: PresentationMeasurement): void {
+  if (value.width !== 1920 || value.height !== 1080 || value.devicePixelRatio !== 1)
+    throw Error(
+      `Recording requires actual 1920x1080 CSS/DPR 1; observed ${value.width}x${value.height}/DPR ${value.devicePixelRatio}`,
+    )
+  const panel = value.panel
+  if (value.view !== 'world' && !panel) throw Error('The actual selected recording panel is absent')
+  if (
+    panel &&
+    (panel.x < 1215 ||
+      panel.x + panel.width > 1857 ||
+      panel.y < 95 ||
+      panel.y + panel.height > 842 ||
+      panel.scrollWidth > panel.clientWidth + 2 ||
+      panel.scrollHeight > panel.clientHeight + 2)
+  )
+    throw Error(`Active recording panel does not fully fit640x744: ${JSON.stringify(panel)}`)
+  if (value.overflow.length)
+    throw Error(`Actual recording content overflows: ${JSON.stringify(value.overflow.slice(0, 5))}`)
 }
-export async function installRecordingPresentation(contents:WebContents):Promise<PresentationMeasurement> {
-  const window=BrowserWindow.fromWebContents(contents)
-  if(!window||window.isDestroyed())throw Error('Recording window is unavailable')
-  if(window.isMaximized())window.unmaximize();if(window.isMinimized())window.restore()
-  contents.setZoomFactor(1);window.setContentSize(1920,1080)
-  const area=screen.getDisplayMatching(window.getBounds()).workArea
-  if(window.getBounds().width>area.width||window.getBounds().height>area.height)throw Error('Actual display cannot contain the required full1920x1080 recording window')
-  window.setPosition(area.x,area.y);window.show();window.focus()
+export async function installRecordingPresentation(contents: WebContents): Promise<PresentationMeasurement> {
+  const window = BrowserWindow.fromWebContents(contents)
+  if (!window || window.isDestroyed()) throw Error('Recording window is unavailable')
+  if (window.isMaximized()) window.unmaximize()
+  if (window.isMinimized()) window.restore()
+  contents.setZoomFactor(1)
+  window.setContentSize(1920, 1080)
+  const area = screen.getDisplayMatching(window.getBounds()).workArea
+  if (window.getBounds().width > area.width || window.getBounds().height > area.height)
+    throw Error('Actual display cannot contain the required full1920x1080 recording window')
+  window.setPosition(area.x, area.y)
+  window.show()
+  window.focus()
   // Settle the backend's real display notification before game initialization.
-  await new Promise(resolve=>setTimeout(resolve,350))
-  if(await contents.executeJavaScript('devicePixelRatio')!==1){
-    const configuration={screenPosition:'desktop' as const,screenSize:{width:1920,height:1080},viewPosition:{x:0,y:0},viewSize:{width:1920,height:1080},deviceScaleFactor:1,scale:1}
-    contents.enableDeviceEmulation(configuration);viewportConfigurations.set(contents,configuration)
-    await new Promise(resolve=>setTimeout(resolve,250))
+  await new Promise(resolve => setTimeout(resolve, 350))
+  if ((await contents.executeJavaScript('devicePixelRatio')) !== 1) {
+    const configuration = {
+      screenPosition: 'desktop' as const,
+      screenSize: { width: 1920, height: 1080 },
+      viewPosition: { x: 0, y: 0 },
+      viewSize: { width: 1920, height: 1080 },
+      deviceScaleFactor: 1,
+      scale: 1,
+    }
+    contents.enableDeviceEmulation(configuration)
+    viewportConfigurations.set(contents, configuration)
+    await new Promise(resolve => setTimeout(resolve, 250))
   }
-  if(!await contents.executeJavaScript(`!!document.getElementById('devlog-presentation-views')`)){
+  if (!(await contents.executeJavaScript(`!!document.getElementById('devlog-presentation-views')`))) {
     await contents.insertCSS(css)
     await contents.executeJavaScript(`(()=>{
       const selectors=${JSON.stringify(selectors)},labels={world:'World',conversation:'Dialogue',ground:'Pickups',inventory:'Items','inventory-details':'Item details',attributes:'Attributes',disciplines:'Disciplines',recipe:'Recipes',checkpoint:'Saves',companions:'Party',pause:'Game',doors:'Doors'},nav=document.createElement('nav');
@@ -124,16 +197,36 @@ export async function installRecordingPresentation(contents:WebContents):Promise
       return true
     })()`)
   }
-  return selectRecordingPresentation(contents,'world')
+  return selectRecordingPresentation(contents, 'world')
 }
-export async function selectRecordingPresentation(contents:WebContents,view:PresentationView):Promise<PresentationMeasurement> {
-  await contents.executeJavaScript(`(()=>{const button=document.querySelector('#devlog-presentation-views button[data-view="${view}"]');if(!button)throw Error('Recording presentation was not installed');button.click()})()`)
+export async function selectRecordingPresentation(
+  contents: WebContents,
+  view: PresentationView,
+): Promise<PresentationMeasurement> {
+  await contents.executeJavaScript(
+    `(()=>{const button=document.querySelector('#devlog-presentation-views button[data-view="${view}"]');if(!button)throw Error('Recording presentation was not installed');button.click()})()`,
+  )
   await contents.executeJavaScript(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`)
-  const value=await contents.executeJavaScript(`(()=>{const p=document.querySelector('[data-devlog-active-panel]'),r=p?.getBoundingClientRect(),canvas=document.querySelector('#render2d'),rect=canvas?.getBoundingClientRect(),visible=e=>!!e.getClientRects().length&&getComputedStyle(e).display!=='none'&&getComputedStyle(e).visibility!=='hidden';return{width:innerWidth,height:innerHeight,devicePixelRatio,view:document.documentElement.dataset.devlogView,canvas:canvas?{width:canvas.width,height:canvas.height,cssWidth:rect.width,cssHeight:rect.height}:null,panel:p?{x:r.x,y:r.y,width:r.width,height:r.height,clientWidth:p.clientWidth,clientHeight:p.clientHeight,scrollWidth:p.scrollWidth,scrollHeight:p.scrollHeight}:null,overflow:p?[...p.querySelectorAll('*')].filter(e=>visible(e)&&e.clientWidth>0&&e.clientHeight>0&&(e.scrollWidth>e.clientWidth+2||e.scrollHeight>e.clientHeight+2)).map(e=>({tag:e.tagName,label:e.textContent.trim().slice(0,80),horizontal:e.scrollWidth-e.clientWidth,vertical:e.scrollHeight-e.clientHeight})):[]}})()`)
-  value.styleSha256=PRESENTATION_STYLE_SHA256;value.zoomFactor=contents.getZoomFactor()
-  value.viewportConfiguration=viewportConfigurations.get(contents)??null
-  const window=BrowserWindow.fromWebContents(contents)
-  if(window)value.window={bounds:window.getBounds(),contentBounds:window.getContentBounds(),displayScaleFactor:screen.getDisplayMatching(window.getBounds()).scaleFactor,ozonePlatform:app.commandLine.getSwitchValue('ozone-platform'),forcedDeviceScaleFactor:app.commandLine.getSwitchValue('force-device-scale-factor')}
-  if(value.zoomFactor!==1)throw Error('Recording zoom must remain100%')
-  try{assertPresentationMeasurement(value)}catch(error){throw Error(`${error instanceof Error?error.message:String(error)}; actual metrics: ${JSON.stringify(value)}`)}return value
+  const value = await contents.executeJavaScript(
+    `(()=>{const p=document.querySelector('[data-devlog-active-panel]'),r=p?.getBoundingClientRect(),canvas=document.querySelector('#render2d'),rect=canvas?.getBoundingClientRect(),visible=e=>!!e.getClientRects().length&&getComputedStyle(e).display!=='none'&&getComputedStyle(e).visibility!=='hidden';return{width:innerWidth,height:innerHeight,devicePixelRatio,view:document.documentElement.dataset.devlogView,canvas:canvas?{width:canvas.width,height:canvas.height,cssWidth:rect.width,cssHeight:rect.height}:null,panel:p?{x:r.x,y:r.y,width:r.width,height:r.height,clientWidth:p.clientWidth,clientHeight:p.clientHeight,scrollWidth:p.scrollWidth,scrollHeight:p.scrollHeight}:null,overflow:p?[...p.querySelectorAll('*')].filter(e=>visible(e)&&e.clientWidth>0&&e.clientHeight>0&&(e.scrollWidth>e.clientWidth+2||e.scrollHeight>e.clientHeight+2)).map(e=>({tag:e.tagName,label:e.textContent.trim().slice(0,80),horizontal:e.scrollWidth-e.clientWidth,vertical:e.scrollHeight-e.clientHeight})):[]}})()`,
+  )
+  value.styleSha256 = PRESENTATION_STYLE_SHA256
+  value.zoomFactor = contents.getZoomFactor()
+  value.viewportConfiguration = viewportConfigurations.get(contents) ?? null
+  const window = BrowserWindow.fromWebContents(contents)
+  if (window)
+    value.window = {
+      bounds: window.getBounds(),
+      contentBounds: window.getContentBounds(),
+      displayScaleFactor: screen.getDisplayMatching(window.getBounds()).scaleFactor,
+      ozonePlatform: app.commandLine.getSwitchValue('ozone-platform'),
+      forcedDeviceScaleFactor: app.commandLine.getSwitchValue('force-device-scale-factor'),
+    }
+  if (value.zoomFactor !== 1) throw Error('Recording zoom must remain100%')
+  try {
+    assertPresentationMeasurement(value)
+  } catch (error) {
+    throw Error(`${error instanceof Error ? error.message : String(error)}; actual metrics: ${JSON.stringify(value)}`)
+  }
+  return value
 }

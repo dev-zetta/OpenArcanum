@@ -4,7 +4,6 @@ This describes the supplied protected executable, not a complete interchangeable
 native memory image. Runtime ownership and immutable Source identities remain
 separate from numeric slot/record data. Original exports stay private.
 
-
 ## Defender ray, range and attack transition
 
 The declared defender executes original continuation4294A0/4294F0 and range
@@ -25,17 +24,17 @@ selected fields of a 376-byte (94 DWORD) record. Unwritten stack words remain
 unknown. Current movement7 and Attack18 semantic frames derive from that actual
 initialized DATA through createOriginalAttackRequestFrame.
 
-| Byte offset | Known meaning | Initial value |
-| --- | --- | --- |
-| +0x00 | Goal type | Requested type |
-| +0x08 / +0x0C | Self handle | Actual actor Reference |
-| +0x10 / +0x14 | Target handle | Zero; assigned by the request |
-| +0x18 through +0x2C | Remaining three object operands | Zero |
-| +0x40 | Range/value operand | -1 |
-| +0x50 | Previous artwork operand | -1 |
-| +0x70 | Word used by the exclusion predicate | Zero |
-| +0x90 | Frame90 word | Zero |
-| +0x98 | Sound operand | Zero; request may write signed -1 |
+| Byte offset         | Known meaning                        | Initial value                     |
+| ------------------- | ------------------------------------ | --------------------------------- |
+| +0x00               | Goal type                            | Requested type                    |
+| +0x08 / +0x0C       | Self handle                          | Actual actor Reference            |
+| +0x10 / +0x14       | Target handle                        | Zero; assigned by the request     |
+| +0x18 through +0x2C | Remaining three object operands      | Zero                              |
+| +0x40               | Range/value operand                  | -1                                |
+| +0x50               | Previous artwork operand             | -1                                |
+| +0x70               | Word used by the exclusion predicate | Zero                              |
+| +0x90               | Frame90 word                         | Zero                              |
+| +0x98               | Sound operand                        | Zero; request may write signed -1 |
 
 The old semantic request frame used -1 at +0x90. The corrected initializer
 preserves native zero while keeping +0x40/+0x50 at -1. Mutable semantic frames

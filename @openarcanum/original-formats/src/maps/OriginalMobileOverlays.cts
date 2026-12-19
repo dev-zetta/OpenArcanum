@@ -2,8 +2,12 @@
 import { createHash } from 'node:crypto'
 import { types } from 'node:util'
 import {
-  OriginalObjectReader, decodeOriginalObjectId, readOriginalObject,
-  type OriginalObject, type OriginalObjectId, type OriginalSourceSpan,
+  OriginalObjectReader,
+  decodeOriginalObjectId,
+  readOriginalObject,
+  type OriginalObject,
+  type OriginalObjectId,
+  type OriginalSourceSpan,
 } from './OriginalObject.cjs'
 
 /** Bounded reader admission, not recovered native allocation limits. */
@@ -47,7 +51,11 @@ export interface OriginalMobileDeletions {
 }
 
 export class OriginalMobileOverlayError extends Error {
-  constructor(readonly sourceEntry: string, readonly offset: number, message: string) {
+  constructor(
+    readonly sourceEntry: string,
+    readonly offset: number,
+    message: string,
+  ) {
     super(`Original mobile overlay ${sourceEntry}@${offset}: ${message}`)
     this.name = 'OriginalMobileOverlayError'
   }
@@ -62,8 +70,12 @@ const buffer = Object.getOwnPropertyDescriptor(typedArray, 'buffer')!.get!
 
 /** Read intrinsic slots, so an owned subclass cannot bypass bounds with getters. */
 function copyInput(input: Uint8Array, sourceEntry: string): Buffer {
-  if (typeof sourceEntry !== 'string' || sourceEntry.length < 1 ||
-    sourceEntry.length > ORIGINAL_MOBILE_OVERLAY_LIMITS.maxSourceEntryLength || sourceEntry.includes('\0')) {
+  if (
+    typeof sourceEntry !== 'string' ||
+    sourceEntry.length < 1 ||
+    sourceEntry.length > ORIGINAL_MOBILE_OVERLAY_LIMITS.maxSourceEntryLength ||
+    sourceEntry.includes('\0')
+  ) {
     throw new OriginalMobileOverlayError('<source-entry>', 0, 'Expected a nonempty bounded source entry without NUL')
   }
   if (types.isProxy(input) || !(input instanceof Uint8Array)) {
@@ -97,8 +109,12 @@ export function parseOriginalDynamicMobiles(input: Uint8Array, sourceEntry = '<m
     objects.push(Object.freeze({ ...record, ordinal: objects.length }))
   }
   return Object.freeze({
-    format: 'openarcanum-original-dynamic-mobiles', version: 1, sourceEntry,
-    sourceSha256: sha256(bytes), source: span(0, bytes.length), objects: Object.freeze(objects),
+    format: 'openarcanum-original-dynamic-mobiles',
+    version: 1,
+    sourceEntry,
+    sourceSha256: sha256(bytes),
+    source: span(0, bytes.length),
+    objects: Object.freeze(objects),
   })
 }
 
@@ -112,24 +128,42 @@ export function parseOriginalDynamicMobiles(input: Uint8Array, sourceEntry = '<m
 export function parseOriginalMobileDeletions(input: Uint8Array, sourceEntry = '<memory>'): OriginalMobileDeletions {
   const bytes = copyInput(input, sourceEntry)
   if (bytes.length % 24 !== 0) {
-    throw new OriginalMobileOverlayError(sourceEntry, bytes.length - bytes.length % 24, 'Truncated 24-byte deletion ObjectID')
+    throw new OriginalMobileOverlayError(
+      sourceEntry,
+      bytes.length - (bytes.length % 24),
+      'Truncated 24-byte deletion ObjectID',
+    )
   }
   if (bytes.length / 24 > ORIGINAL_MOBILE_OVERLAY_LIMITS.maxRecords) {
-    throw new OriginalMobileOverlayError(sourceEntry, ORIGINAL_MOBILE_OVERLAY_LIMITS.maxRecords * 24, 'Mobile deletions exceed record limit')
+    throw new OriginalMobileOverlayError(
+      sourceEntry,
+      ORIGINAL_MOBILE_OVERLAY_LIMITS.maxRecords * 24,
+      'Mobile deletions exceed record limit',
+    )
   }
   const reader = new OriginalObjectReader(bytes, sourceEntry)
   const records: OriginalMobileDeletion[] = []
   while (reader.offset < reader.end) {
-    const offset = reader.offset, raw = reader.take(24)
+    const offset = reader.offset,
+      raw = reader.take(24)
     let id: OriginalObjectId
-    try { id = decodeOriginalObjectId(raw) }
-    catch (error) {
-      throw new OriginalMobileOverlayError(sourceEntry, offset, error instanceof Error ? error.message : 'Invalid deletion ObjectID')
+    try {
+      id = decodeOriginalObjectId(raw)
+    } catch (error) {
+      throw new OriginalMobileOverlayError(
+        sourceEntry,
+        offset,
+        error instanceof Error ? error.message : 'Invalid deletion ObjectID',
+      )
     }
     records.push(Object.freeze({ ordinal: records.length, sourceSha256: sha256(raw), source: span(offset, 24), id }))
   }
   return Object.freeze({
-    format: 'openarcanum-original-mobile-deletions', version: 1, sourceEntry,
-    sourceSha256: sha256(bytes), source: span(0, bytes.length), records: Object.freeze(records),
+    format: 'openarcanum-original-mobile-deletions',
+    version: 1,
+    sourceEntry,
+    sourceSha256: sha256(bytes),
+    source: span(0, bytes.length),
+    records: Object.freeze(records),
   })
 }

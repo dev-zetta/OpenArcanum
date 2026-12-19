@@ -30,8 +30,7 @@ class MicroProfiler extends Component {
           profileRemote,
           saveProfile,
           profileRefreshTiming:
-            current?.profileRefreshTiming ??
-            (ms => rendererProfile.counter('profiler.ui', 'Refresh work', ms, 'ms')),
+            current?.profileRefreshTiming ?? (ms => rendererProfile.counter('profiler.ui', 'Refresh work', ms, 'ms')),
         }
       },
     })

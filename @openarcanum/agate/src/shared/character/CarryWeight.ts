@@ -1,13 +1,21 @@
 export const ENCUMBRANCE_LEVELS = Object.freeze([
-  'none', 'light', 'moderate', 'medium', 'significant', 'heavy', 'severe'
+  'none',
+  'light',
+  'moderate',
+  'medium',
+  'significant',
+  'heavy',
+  'severe',
 ] as const)
-export type Encumbrance = typeof ENCUMBRANCE_LEVELS[number]
-export type CarryingState = { supported: false } | {
-  supported: true
-  weight: number
-  capacity: number
-  encumbrance: Encumbrance
-}
+export type Encumbrance = (typeof ENCUMBRANCE_LEVELS)[number]
+export type CarryingState =
+  | { supported: false }
+  | {
+      supported: true
+      weight: number
+      capacity: number
+      encumbrance: Encumbrance
+    }
 
 const RATIOS = [15, 30, 45, 60, 75, 90, 100] as const
 
@@ -20,7 +28,7 @@ export function calculateEncumbrance(weight: number, capacity: number): Encumbra
   }
   for (let index = 0; index < RATIOS.length; index++) {
     // Avoid an intermediate floating-point rounding error for safe integers.
-    const threshold = Number(BigInt(capacity) * BigInt(RATIOS[index]) / 100n)
+    const threshold = Number((BigInt(capacity) * BigInt(RATIOS[index])) / 100n)
     if (weight < threshold) return ENCUMBRANCE_LEVELS[index]
   }
   return 'severe'

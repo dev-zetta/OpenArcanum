@@ -3,6 +3,5 @@ import GfxTypes from './Gfx'
 
 export default {
   //Entity,
-  GfxTypes
+  GfxTypes,
 }
-

@@ -24,12 +24,35 @@ export default class Octree<T extends Bounds3Like = Bounds3Like> {
   declare maxObjects: number
   declare maxLevels: number
   declare level: number
-  declare bounds: { x: number; y: number; z: number; widthX: number; widthY: number; height: number; subWidthX: number; subWidthY: number; subHeight: number; frontX: number; frontY: number; top: number }
+  declare bounds: {
+    x: number
+    y: number
+    z: number
+    widthX: number
+    widthY: number
+    height: number
+    subWidthX: number
+    subWidthY: number
+    subHeight: number
+    frontX: number
+    frontY: number
+    top: number
+  }
   declare objects: T[]
   declare nodes: Octree<T>[]
   declare _empty: T[]
 
-  constructor(x: number, y: number, z: number, widthX: number, widthY: number, height: number, maxObjects = 10, maxLevels = 4, level = 0) {
+  constructor(
+    x: number,
+    y: number,
+    z: number,
+    widthX: number,
+    widthY: number,
+    height: number,
+    maxObjects = 10,
+    maxLevels = 4,
+    level = 0,
+  ) {
     /**
      * @property {number} maxObjects - The maximum number of objects per node.
      * @default
@@ -84,7 +107,17 @@ export default class Octree<T extends Bounds3Like = Bounds3Like> {
    * @param {number} [maxLevels=4] - The maximum number of levels to iterate to.
    * @param {number} [level=0] - Which level is this?
    */
-  reset(x: number, y: number, z: number, widthX: number, widthY: number, height: number, maxObjects = 10, maxLevels = 4, level = 0) {
+  reset(
+    x: number,
+    y: number,
+    z: number,
+    widthX: number,
+    widthY: number,
+    height: number,
+    maxObjects = 10,
+    maxLevels = 4,
+    level = 0,
+  ) {
     this.maxObjects = maxObjects || 10
     this.maxLevels = maxLevels || 4
     this.level = level || 0
@@ -101,7 +134,7 @@ export default class Octree<T extends Bounds3Like = Bounds3Like> {
       subHeight: Math.floor(height * 0.5),
       frontX: Math.round(x) + Math.floor(widthX * 0.5),
       frontY: Math.round(y) + Math.floor(widthY * 0.5),
-      top: Math.round(z) + Math.floor(height * 0.5)
+      top: Math.round(z) + Math.floor(height * 0.5),
     }
 
     this.objects.length = 0
@@ -146,7 +179,7 @@ export default class Octree<T extends Bounds3Like = Bounds3Like> {
       this.bounds.subWidthY,
       this.bounds.subHeight,
       this.maxLevels,
-      this.level + 1
+      this.level + 1,
     )
     //  +x-y-z
     this.nodes[1] = new Octree<T>(
@@ -157,7 +190,7 @@ export default class Octree<T extends Bounds3Like = Bounds3Like> {
       this.bounds.subWidthY,
       this.bounds.subHeight,
       this.maxLevels,
-      this.level + 1
+      this.level + 1,
     )
     //  -x+y-z
     this.nodes[2] = new Octree<T>(
@@ -168,7 +201,7 @@ export default class Octree<T extends Bounds3Like = Bounds3Like> {
       this.bounds.subWidthY,
       this.bounds.subHeight,
       this.maxLevels,
-      this.level + 1
+      this.level + 1,
     )
     //  +x+y-z
     this.nodes[3] = new Octree<T>(
@@ -179,7 +212,7 @@ export default class Octree<T extends Bounds3Like = Bounds3Like> {
       this.bounds.subWidthY,
       this.bounds.subHeight,
       this.maxLevels,
-      this.level + 1
+      this.level + 1,
     )
 
     //  top four octants
@@ -192,7 +225,7 @@ export default class Octree<T extends Bounds3Like = Bounds3Like> {
       this.bounds.subWidthY,
       this.bounds.subHeight,
       this.maxLevels,
-      this.level + 1
+      this.level + 1,
     )
     //  +x-y+z
     this.nodes[5] = new Octree<T>(
@@ -203,7 +236,7 @@ export default class Octree<T extends Bounds3Like = Bounds3Like> {
       this.bounds.subWidthY,
       this.bounds.subHeight,
       this.maxLevels,
-      this.level + 1
+      this.level + 1,
     )
     //  -x+y+z
     this.nodes[6] = new Octree<T>(
@@ -214,7 +247,7 @@ export default class Octree<T extends Bounds3Like = Bounds3Like> {
       this.bounds.subWidthY,
       this.bounds.subHeight,
       this.maxLevels,
-      this.level + 1
+      this.level + 1,
     )
     //  +x+y+z
     this.nodes[7] = new Octree<T>(
@@ -225,7 +258,7 @@ export default class Octree<T extends Bounds3Like = Bounds3Like> {
       this.bounds.subWidthY,
       this.bounds.subHeight,
       this.maxLevels,
-      this.level + 1
+      this.level + 1,
     )
   }
 

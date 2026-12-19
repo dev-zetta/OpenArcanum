@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {types} from 'node:util'
-import {foldOriginalResourceEffects, type OriginalResourceEffect} from './OriginalCritterResources'
+import { types } from 'node:util'
+import { foldOriginalResourceEffects, type OriginalResourceEffect } from './OriginalCritterResources'
 
 /** Detached arithmetic only. Callers must authenticate every actual actor,
  * native read, worn item, source field and effect before supplying these data.
@@ -33,11 +33,17 @@ export interface OriginalEffectiveResistanceInput {
 }
 export class OriginalCritterDamageError extends Error {
   readonly code = 'UNSUPPORTED_ORIGINAL_CRITTER_DAMAGE'
-  constructor(detail: string) {super(`Original critter damage: ${detail}`); this.name = 'OriginalCritterDamageError'}
+  constructor(detail: string) {
+    super(`Original critter damage: ${detail}`)
+    this.name = 'OriginalCritterDamageError'
+  }
 }
-function fail(detail: string): never {throw new OriginalCritterDamageError(detail)}
+function fail(detail: string): never {
+  throw new OriginalCritterDamageError(detail)
+}
 function word(value: unknown): number {
-  if (!Number.isInteger(value) || (value as number) < -0x80000000 || (value as number) > 0x7fffffff) fail('signed32 word required')
+  if (!Number.isInteger(value) || (value as number) < -0x80000000 || (value as number) > 0x7fffffff)
+    fail('signed32 word required')
   return (value as number) | 0
 }
 function kind(value: unknown): OriginalDamageType {
@@ -46,9 +52,19 @@ function kind(value: unknown): OriginalDamageType {
   return result as OriginalDamageType
 }
 function data(value: unknown, keys: readonly string[], optional: readonly string[] = []): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || types.isProxy(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) fail('ordinary own-data record required')
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    types.isProxy(value) ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(value))
+  )
+    fail('ordinary own-data record required')
   const names = Reflect.ownKeys(value)
-  if (names.some(key => typeof key !== 'string' || ![...keys, ...optional].includes(key)) || keys.some(key => !Object.hasOwn(value, key))) fail('unexpected or missing record field')
+  if (
+    names.some(key => typeof key !== 'string' || ![...keys, ...optional].includes(key)) ||
+    keys.some(key => !Object.hasOwn(value, key))
+  )
+    fail('unexpected or missing record field')
   const result: Record<string, unknown> = Object.create(null)
   for (const key of names as string[]) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key)
@@ -58,9 +74,17 @@ function data(value: unknown, keys: readonly string[], optional: readonly string
   return result
 }
 function list(value: unknown, maximum: number): readonly unknown[] {
-  if (types.isProxy(value) || !Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) fail('ordinary dense array required')
+  if (types.isProxy(value) || !Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype)
+    fail('ordinary dense array required')
   const length: unknown = Object.getOwnPropertyDescriptor(value, 'length')?.value
-  if (typeof length !== 'number' || !Number.isInteger(length) || length < 0 || length > maximum || Reflect.ownKeys(value).length !== length + 1) fail('array limit, hole or extra field')
+  if (
+    typeof length !== 'number' ||
+    !Number.isInteger(length) ||
+    length < 0 ||
+    length > maximum ||
+    Reflect.ownKeys(value).length !== length + 1
+  )
+    fail('array limit, hole or extra field')
   const result: unknown[] = []
   for (let index = 0; index < length; index++) {
     const descriptor = Object.getOwnPropertyDescriptor(value, String(index))
@@ -79,7 +103,9 @@ const add = (left: number, right: number): number => (left + right) | 0
  * Negative and extreme signed words are data, not an injury permission.
  * Malformed channel IDs reject instead of emulating native memory corruption. */
 export function originalScriptDamageChannels(amount: number, damageType: OriginalDamageType): OriginalDamageChannels {
-  const value = word(amount), type = kind(damageType), channels: [number, number, number, number, number] = [0, 0, 0, 0, 0]
+  const value = word(amount),
+    type = kind(damageType),
+    channels: [number, number, number, number, number] = [0, 0, 0, 0, 0]
   channels[type] = value
   return Object.freeze(channels)
 }
@@ -91,12 +117,17 @@ export function originalDamageResistanceType(damageType: OriginalDamageType): Or
  * order. Each read is already clamped0..95 by0043D6D0. Fatigue scales that
  * final read by3/4. IMUL wraps before IDIV100; subtraction wraps afterwards.
  * This does not skip reads or implement the native host/ignore-resistance gates. */
-export function applyOriginalDamageResistance(input: OriginalDamageChannels, resistanceReads: OriginalDamageResistanceReads): OriginalDamageChannels {
-  const channels = five(input), reads = five(resistanceReads)
+export function applyOriginalDamageResistance(
+  input: OriginalDamageChannels,
+  resistanceReads: OriginalDamageResistanceReads,
+): OriginalDamageChannels {
+  const channels = five(input),
+    reads = five(resistanceReads)
   for (const value of reads) if (value < 0 || value > 95) fail('reviewed effective resistance must be0..95')
   for (let index = 0; index < 5; index++) {
     const resistance = index === 4 ? Math.trunc(Math.imul(reads[index]!, 3) / 4) : reads[index]!
-    if (resistance > 0) channels[index] = add(channels[index]!, -Math.trunc(Math.imul(channels[index]!, resistance) / 100))
+    if (resistance > 0)
+      channels[index] = add(channels[index]!, -Math.trunc(Math.imul(channels[index]!, resistance) / 100))
   }
   return Object.freeze(channels)
 }
@@ -105,7 +136,8 @@ export function applyOriginalDamageResistance(input: OriginalDamageChannels, res
  * then clamp0..95. No other racial/actor branch is inferred from these inputs.
  * Existing effect admission/IDIV faults remain OriginalCritterResources errors. */
 export function effectiveOriginalDamageResistance(input: OriginalEffectiveResistanceInput): number {
-  const row = data(input, ['resistanceType', 'base', 'armor', 'effects'], ['constitution']), type = kind(row.resistanceType)
+  const row = data(input, ['resistanceType', 'base', 'armor', 'effects'], ['constitution']),
+    type = kind(row.resistanceType)
   let value = word(row.base)
   for (const inputArmor of list(row.armor, 9)) {
     const armor = data(inputArmor, ['adjustment', 'magicAdjustment'])
@@ -125,9 +157,13 @@ export function effectiveOriginalDamageResistance(input: OriginalEffectiveResist
  * reads one. SCRIPT60 hit_loc0 follows the default torso/body-armor slot1006. */
 export function originalFireDamageWornSlot(hitLocation: number): 1000 | 1006 | 1007 | 1008 {
   switch (word(hitLocation)) {
-    case 1: return 1000
-    case 2: return 1007
-    case 3: return 1008
-    default: return 1006
+    case 1:
+      return 1000
+    case 2:
+      return 1007
+    case 3:
+      return 1008
+    default:
+      return 1006
   }
 }

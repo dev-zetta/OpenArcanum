@@ -23,9 +23,7 @@ export default class Sprite {
   constructor(key: string, json?: readonly GuiSpriteFrame[] | unknown[], assetUrl?: string) {
     this.key = key
     const parsedFrames: GuiSpriteFrame[] = Array.isArray(json)
-      ? json.filter((f): f is GuiSpriteFrame =>
-          Boolean(f && typeof f === 'object' && 'width' in f && 'height' in f),
-        )
+      ? json.filter((f): f is GuiSpriteFrame => Boolean(f && typeof f === 'object' && 'width' in f && 'height' in f))
       : []
 
     if (assetUrl) {
@@ -103,4 +101,3 @@ export default class Sprite {
     }
   }
 }
-

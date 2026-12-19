@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type {OriginalResourceEffectChange} from './OriginalCritterResources'
+import type { OriginalResourceEffectChange } from './OriginalCritterResources'
 
 /** Detached effect.mes row data from 004E9C20. Array position within each
  * native symbol table supplies the change ID; categories are not interchangeable.
@@ -14,20 +14,32 @@ export interface OriginalEffectRule {
 }
 export class OriginalEffectRulesError extends Error {
   readonly code = 'UNSUPPORTED_ORIGINAL_EFFECT_RULE'
-  constructor(detail: string) {super(`Original effect rule: ${detail}`); this.name = 'OriginalEffectRulesError'}
+  constructor(detail: string) {
+    super(`Original effect rule: ${detail}`)
+    this.name = 'OriginalEffectRulesError'
+  }
 }
-const fail = (detail: string): never => {throw new OriginalEffectRulesError(detail)}
+const fail = (detail: string): never => {
+  throw new OriginalEffectRulesError(detail)
+}
 // Original PE tables 005B9BA8/9C18/9C48/9C58/9C6C/9C8C, in native
 // category order 0..5. Names ending UNUSED still retain their native IDs.
 const symbols: readonly (readonly string[])[] = [
-  'st dx cn be in pe wp ch carry damage ac speed healrate poisonrate beautyreaction maxfollowers aptitude level xpsunused alignment fateunused unspentunused magicpts techpts poisonlevel age gender race'.split(' '),
+  'st dx cn be in pe wp ch carry damage ac speed healrate poisonrate beautyreaction maxfollowers aptitude level xpsunused alignment fateunused unspentunused magicpts techpts poisonlevel age gender race'.split(
+    ' ',
+  ),
   'bow dodge melee throwing backstab pickpocket prowling spottrap gambling haggle heal persuasion'.split(' '),
   'repair firearms picklock armtrap'.split(' '),
   'resistdamage resistfire resistelectrical resistpoison resistmagic'.split(' '),
-  'expertiseanatomical expertisechemistry expertiseelectric expertiseexplosives expertisegun_smithy expertisemechanical expertisesmithy expertisetherapeutics'.split(' '),
-  'maxhps maxfatigue reaction crithitchance crithiteffect critfailchance critfaileffect badreactionadj goodreactionadj xpgain'.split(' '),
+  'expertiseanatomical expertisechemistry expertiseelectric expertiseexplosives expertisegun_smithy expertisemechanical expertisesmithy expertisetherapeutics'.split(
+    ' ',
+  ),
+  'maxhps maxfatigue reaction crithitchance crithiteffect critfailchance critfaileffect badreactionadj goodreactionadj xpgain'.split(
+    ' ',
+  ),
 ]
-const asciiLower = (value: string): string => value.replace(/[A-Z]/g, letter => String.fromCharCode(letter.charCodeAt(0) + 32))
+const asciiLower = (value: string): string =>
+  value.replace(/[A-Z]/g, letter => String.fromCharCode(letter.charCodeAt(0) + 32))
 function integer(value: string): number {
   let at = value[0] === '+' || value[0] === '-' ? 1 : 0
   if (at === value.length) fail('complete signed decimal integer required')
@@ -57,8 +69,9 @@ export function parseOriginalEffectRule(text: string): OriginalEffectRule {
   if (typeof text !== 'string' || text.length > 4096) fail('bounded string row required')
   const tokens = text.split(/[ ,]+/).filter(token => token.length !== 0)
   const categories: OriginalResourceEffectChange[][] = [[], [], [], [], [], []]
-  for (let at = 0; at < tokens.length;) {
-    const symbol = asciiLower(tokens[at++]!), family = symbols.findIndex(names => names.includes(symbol))
+  for (let at = 0; at < tokens.length; ) {
+    const symbol = asciiLower(tokens[at++]!),
+      family = symbols.findIndex(names => names.includes(symbol))
     if (family < 0) fail('unknown effect symbol')
     const changes = categories[family]!
     if (changes.length >= 7) fail('more than seven changes in one category')
@@ -79,9 +92,14 @@ export function parseOriginalEffectRule(text: string): OriginalEffectRule {
       operator = operand[0] === '*' ? 1 : 2
       value = integer(operand.slice(1))
     } else return fail('unknown effect operator')
-    changes.push(Object.freeze({id: symbols[family]!.indexOf(symbol), operator, value}))
+    changes.push(Object.freeze({ id: symbols[family]!.indexOf(symbol), operator, value }))
   }
-  return Object.freeze({stats: Object.freeze(categories[0]!), basicSkills: Object.freeze(categories[1]!),
-    techSkills: Object.freeze(categories[2]!), resistances: Object.freeze(categories[3]!),
-    expertise: Object.freeze(categories[4]!), special: Object.freeze(categories[5]!)})
+  return Object.freeze({
+    stats: Object.freeze(categories[0]!),
+    basicSkills: Object.freeze(categories[1]!),
+    techSkills: Object.freeze(categories[2]!),
+    resistances: Object.freeze(categories[3]!),
+    expertise: Object.freeze(categories[4]!),
+    special: Object.freeze(categories[5]!),
+  })
 }

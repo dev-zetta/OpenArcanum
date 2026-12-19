@@ -9,10 +9,10 @@ OpenArcanum cleanly separates **legacy Troika format decoding** from **runtime g
 
 ## 1. Two-Tier Architecture
 
-| Tier | Format | Purpose | Mutability |
-| :--- | :--- | :--- | :--- |
-| **1. Authoring & Distribution** | `.oamod` archives + loose folder overrides | Modder-friendly JSON documents, indexed PNG8 sprite/tile atlases, standard WAV/MP3/OGG audio, and TypeScript 7 scripts (`scripts/src/*.ts`). Opens in any standard ZIP tool (7-Zip, WinRAR, macOS Finder, `unzip`, VS Code). | **Canonical Source of Truth** (distributed by modders & base converter) |
-| **2. Runtime Binary Cache** | Local FlatBuffers (`.fbcache/*.fb`) | Compiled automatically at runtime on first read or SHA-256 change. Provides zero-`JSON.parse` `DataView` struct reads (`O(1)`) and sorted vector binary search (`O(log N)`). | **Strictly Disposable** (content-addressed by `(schemaVersion, sourceSha256)`, never shipped by modders) |
+| Tier                            | Format                                     | Purpose                                                                                                                                                                                                                      | Mutability                                                                                               |
+| :------------------------------ | :----------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| **1. Authoring & Distribution** | `.oamod` archives + loose folder overrides | Modder-friendly JSON documents, indexed PNG8 sprite/tile atlases, standard WAV/MP3/OGG audio, and TypeScript 7 scripts (`scripts/src/*.ts`). Opens in any standard ZIP tool (7-Zip, WinRAR, macOS Finder, `unzip`, VS Code). | **Canonical Source of Truth** (distributed by modders & base converter)                                  |
+| **2. Runtime Binary Cache**     | Local FlatBuffers (`.fbcache/*.fb`)        | Compiled automatically at runtime on first read or SHA-256 change. Provides zero-`JSON.parse` `DataView` struct reads (`O(1)`) and sorted vector binary search (`O(log N)`).                                                 | **Strictly Disposable** (content-addressed by `(schemaVersion, sourceSha256)`, never shipped by modders) |
 
 ---
 

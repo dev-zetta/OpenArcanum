@@ -1,5 +1,12 @@
 import type { Sprite as PixiSprite } from 'pixi.js'
-interface RenderOptions { assetName?: string; spriteURL?: string; width?: number; height?: number; onRenderableCreated?: (sprite: PixiSprite | undefined, component: PixiRenderableComponent) => PixiSprite; onRender?: () => void }
+interface RenderOptions {
+  assetName?: string
+  spriteURL?: string
+  width?: number
+  height?: number
+  onRenderableCreated?: (sprite: PixiSprite | undefined, component: PixiRenderableComponent) => PixiSprite
+  onRender?: () => void
+}
 import GameComponent from '../../../shared/serialize/GameComponent'
 import PIXI from '../../libs/PIXI'
 

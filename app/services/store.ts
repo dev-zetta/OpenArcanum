@@ -6,5 +6,5 @@ import { JSONAPICache } from '@warp-drive/json-api'
 export default useLegacyStore({
   linksMode: false,
   legacyRequests: true,
-  cache: JSONAPICache
+  cache: JSONAPICache,
 })

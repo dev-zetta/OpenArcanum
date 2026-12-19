@@ -15,7 +15,10 @@ class GuiWebview extends GuiWidget {
   onLoadingStart?: (event: Event) => void
   onLoadingStop?: (event: Event) => void
   onDidNavigate?: (event: Event) => void
-  didReceiveAttrs(): void { super.didReceiveAttrs(); this.set('src', this.authUrl || this.url || 'about:blank') }
+  didReceiveAttrs(): void {
+    super.didReceiveAttrs()
+    this.set('src', this.authUrl || this.url || 'about:blank')
+  }
   didInsertElement(): this {
     super.didInsertElement()
     const webview = this.element as WebviewTag
@@ -26,10 +29,18 @@ class GuiWebview extends GuiWidget {
     webview.addEventListener('close', () => this.onClose())
     return this
   }
-  isLoading(): boolean { return (this.element as WebviewTag).isLoading() }
-  loadURL(url: string, options?: LoadURLOptions): Promise<void> { return (this.element as WebviewTag).loadURL(url, options) }
-  onClose(): void { (this.element as WebviewTag).src = 'about:blank' }
-  click(): boolean { return false }
+  isLoading(): boolean {
+    return (this.element as WebviewTag).isLoading()
+  }
+  loadURL(url: string, options?: LoadURLOptions): Promise<void> {
+    return (this.element as WebviewTag).loadURL(url, options)
+  }
+  onClose(): void {
+    ;(this.element as WebviewTag).src = 'about:blank'
+  }
+  click(): boolean {
+    return false
+  }
 }
 setComponentTemplate(template, GuiWebview)
 export default GuiWebview

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {defineScript, flow} from '@openarcanum/script-api'
+import { defineScript, flow } from '@openarcanum/script-api'
 
 const campMap = 'Travel camp'
 const wetWaystoneId = `${campMap}/Sector/0/0/Scenery/owned-relocation-wet.json`
@@ -32,6 +32,6 @@ export default defineScript({
       }
 
       throw new Error('Unknown relocation waystone')
-    }
-  }
+    },
+  },
 })

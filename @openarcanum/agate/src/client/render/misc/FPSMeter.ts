@@ -1,4 +1,10 @@
-interface FpsInfo { fps: number; jitter: number; elapsed: number; frames: number; trigger: number }
+interface FpsInfo {
+  fps: number
+  jitter: number
+  elapsed: number
+  frames: number
+  trigger: number
+}
 /**
  * @typedef {function(FpsInfo)} fpsCallback
  * @callback fpsCallback
@@ -22,14 +28,8 @@ interface FpsInfo { fps: number; jitter: number; elapsed: number; frames: number
  * @author Victor B - www.vitim.us - github.com/victornpb/fpsMeter
  */
 export default function MicroFps(callback: (info: FpsInfo) => void, refreshRate = 1) {
-  if (typeof callback !== `function`)
-    throw new Error(`Callback is not a function`)
-  if (
-    typeof refreshRate !== `number` ||
-    isNaN(refreshRate) ||
-    refreshRate < 0 ||
-    refreshRate === Infinity
-  )
+  if (typeof callback !== `function`) throw new Error(`Callback is not a function`)
+  if (typeof refreshRate !== `number` || isNaN(refreshRate) || refreshRate < 0 || refreshRate === Infinity)
     throw new Error(`refreshRate should be a positive number! e.g. 2 (fps)`)
 
   /** number of frames since last computation */
@@ -71,7 +71,7 @@ export default function MicroFps(callback: (info: FpsInfo) => void, refreshRate 
           jitter: jitter,
           elapsed: elapsed,
           frames: frames,
-          trigger: trigger
+          trigger: trigger,
         }
 
         // reset variables for the next measurement

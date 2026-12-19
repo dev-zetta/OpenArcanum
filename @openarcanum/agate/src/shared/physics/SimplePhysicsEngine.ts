@@ -18,7 +18,9 @@ let dx = new TwoVector()
  */
 class SimplePhysicsEngine extends PhysicsEngine {
   declare gameEngine: PhysicsGameEngine
-  declare collisionDetection: InstanceType<typeof HSHGCollisionDetection> | InstanceType<typeof BruteForceCollisionDetection>
+  declare collisionDetection:
+    | InstanceType<typeof HSHGCollisionDetection>
+    | InstanceType<typeof BruteForceCollisionDetection>
   declare gravity: InstanceType<typeof TwoVector>
 
   /**
@@ -37,9 +39,7 @@ class SimplePhysicsEngine extends PhysicsEngine {
     if (options.collisions && options.collisions.type === `HSHG`) {
       this.collisionDetection = new HSHGCollisionDetection(options.collisions)
     } else {
-      this.collisionDetection = new BruteForceCollisionDetection(
-        options.collisions
-      )
+      this.collisionDetection = new BruteForceCollisionDetection(options.collisions)
     }
 
     /**
@@ -51,10 +51,7 @@ class SimplePhysicsEngine extends PhysicsEngine {
 
     if (options.gravity) this.gravity.copy(options.gravity)
 
-    let collisionOptions = Object.assign(
-      {gameEngine: this.gameEngine},
-      options.collisionOptions
-    )
+    let collisionOptions = Object.assign({ gameEngine: this.gameEngine }, options.collisionOptions)
     this.collisionDetection.init(collisionOptions)
   }
 
@@ -94,9 +91,7 @@ class SimplePhysicsEngine extends PhysicsEngine {
     // TODO: remove this code in version 4: these attributes are deprecated
     if (o.isAccelerating) {
       let rad = o.angle * (Math.PI / 180)
-      dv.set(Math.cos(rad), Math.sin(rad))
-        .multiplyScalar(o.acceleration)
-        .multiplyScalar(dt)
+      dv.set(Math.cos(rad), Math.sin(rad)).multiplyScalar(o.acceleration).multiplyScalar(dt)
       o.velocity.add(dv)
     }
 

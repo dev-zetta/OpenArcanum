@@ -28,7 +28,14 @@ before(async () => {
     write: false,
   })
   const ModCtor = Module as unknown as {
-    new (id: string): { filename: string; paths: string[]; _compile(code: string, filename: string): void; exports: Record<string, unknown> }
+    new (
+      id: string,
+    ): {
+      filename: string
+      paths: string[]
+      _compile(code: string, filename: string): void
+      exports: Record<string, unknown>
+    }
     _nodeModulePaths(from: string): string[]
   }
   const mod = new ModCtor(path.join(root, 'local-tmp/general-npc-ai-campaign-c5.cjs'))
@@ -79,13 +86,17 @@ test('GeneralNpcAiAndTravelCoordinator handles arbitrary NPC agendas, stealth ag
   })
 
   // Nighttime moves shopkeeper to night standpoint & closes shop
-  const nightTick = ai.tickAgenda(22, [{ actorId: '0', mapId: 'Arcanum1-024-fixed', location: [1412, 1317], alive: true }])
+  const nightTick = ai.tickAgenda(22, [
+    { actorId: '0', mapId: 'Arcanum1-024-fixed', location: [1412, 1317], alive: true },
+  ])
   const smithAction = nightTick.find(a => a.npcId === 'shrouded-blacksmith')
   assert.equal(smithAction?.kind, 'standpoint')
   assert.equal(smithAction?.shopOpen, false)
 
   // Prowling player avoids hostile Void aggro; visible player triggers ranged combat decision
-  const stealthVoid = ai.tickAgenda(12, [{ actorId: '0', mapId: 'Void', location: [108, 100], alive: true, prowling: true }])
+  const stealthVoid = ai.tickAgenda(12, [
+    { actorId: '0', mapId: 'Void', location: [108, 100], alive: true, prowling: true },
+  ])
   assert.equal(stealthVoid.find(a => a.npcId === 'void-kerghan')?.kind, 'idle')
 
   const visibleVoid = ai.tickAgenda(12, [

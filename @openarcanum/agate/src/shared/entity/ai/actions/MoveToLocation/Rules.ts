@@ -8,10 +8,7 @@ export default {
     let { entity } = context
     let { aiState } = entity.critter
 
-    let moving = aiState.hasAny([
-      State.Flags.Moving,
-      State.Flags.PlanningToMove
-    ])
+    let moving = aiState.hasAny([State.Flags.Moving, State.Flags.PlanningToMove])
 
     if (!moving) {
       return Action.Score100
@@ -29,5 +26,5 @@ export default {
     }
 
     return Action.NoScore
-  }
+  },
 }

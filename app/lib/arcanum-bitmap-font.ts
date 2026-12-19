@@ -90,7 +90,9 @@ function upgradeDomBitmapNodes(cacheKey: string, dataUrl: string): void {
     node.style.setProperty('--oa-bmp-url', `url("${dataUrl}")`)
     node.classList.add('is-ready')
   }
-  const hoverNodes = document.querySelectorAll<HTMLElement>(`.oa-bmp-text[data-bmp-hover-key="${CSS.escape(cacheKey)}"]`)
+  const hoverNodes = document.querySelectorAll<HTMLElement>(
+    `.oa-bmp-text[data-bmp-hover-key="${CSS.escape(cacheKey)}"]`,
+  )
   for (const node of hoverNodes) {
     node.style.setProperty('--oa-bmp-hover-url', `url("${dataUrl}")`)
   }
@@ -134,7 +136,15 @@ function extractMaskFromImage(img: HTMLImageElement): FontLuminanceMask | null {
   return { width, height, lum, tightAdvance: new Map() }
 }
 
-function measureGlyphAdvance(mask: FontLuminanceMask | null, frameIndex: number, left: number, top: number, width: number, height: number, code: number): number {
+function measureGlyphAdvance(
+  mask: FontLuminanceMask | null,
+  frameIndex: number,
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  code: number,
+): number {
   if (!mask || code === 32 || width <= 3) return width
   const cached = mask.tightAdvance.get(frameIndex)
   if (cached !== undefined) return cached
@@ -179,7 +189,11 @@ function synthesizeStripSync(mask: FontLuminanceMask, cacheKey: string, normaliz
   return url
 }
 
-export function ensureBitmapFontStrip(mgr: GuiManager | null | undefined, fontKey: string, color = '#ffffff'): string | null {
+export function ensureBitmapFontStrip(
+  mgr: GuiManager | null | undefined,
+  fontKey: string,
+  color = '#ffffff',
+): string | null {
   const sprite = mgr?.getSprite(fontKey)
   if (!sprite || sprite.getFrameCount() < 96) return null
   const normalizedFont = fontKey.toLowerCase()

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 export interface TerrainEntity {
   readonly terrainWading?: boolean
-  readonly base: {readonly flags: {has(flag: string): boolean}}
+  readonly base: { readonly flags: { has(flag: string): boolean } }
 }
 
 /** Mutable terrain state has the same effective Wading bit as native FLAGS,

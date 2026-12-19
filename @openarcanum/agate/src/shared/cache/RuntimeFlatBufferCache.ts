@@ -26,7 +26,7 @@ import path from 'node:path'
 
 export const FB_CACHE_SCHEMA_VERSION = 1 as const
 export const FB_SECTOR_IDENTIFIER = 'OASC' // OpenArcanum Sector Cache
-export const FB_STAGE_IDENTIFIER = 'OAST'  // OpenArcanum Atlas Stage Cache
+export const FB_STAGE_IDENTIFIER = 'OAST' // OpenArcanum Atlas Stage Cache
 export const FB_KV_BANK_IDENTIFIER = 'OAKV' // OpenArcanum Sorted Key-Value Table (Prototypes / Entities / Rules)
 
 const textEncoder = new TextEncoder()
@@ -48,12 +48,7 @@ export class FlatBufferReader {
   }
 
   fileIdentifier(): string {
-    return String.fromCharCode(
-      this.bytes[4]!,
-      this.bytes[5]!,
-      this.bytes[6]!,
-      this.bytes[7]!,
-    )
+    return String.fromCharCode(this.bytes[4]!, this.bytes[5]!, this.bytes[6]!, this.bytes[7]!)
   }
 
   rootTableOffset(): number {
@@ -176,7 +171,11 @@ class FlatBufferArena {
     return vecPos
   }
 
-  writeStructVector(count: number, structSize: number, writer: (view: DataView, byteOffset: number, index: number) => void): number {
+  writeStructVector(
+    count: number,
+    structSize: number,
+    writer: (view: DataView, byteOffset: number, index: number) => void,
+  ): number {
     const vecPos = this.reserve(4 + count * structSize, 4)
     this.#view.setUint32(vecPos, count, true)
     const start = vecPos + 4
@@ -208,7 +207,11 @@ class FlatBufferArena {
   }
 
   /** Writes a vtable immediately followed by its table body and returns `tablePos`. */
-  writeTable(fieldSizes: readonly number[]): { readonly tablePos: number; readonly fieldOffsets: readonly number[]; readonly view: DataView } {
+  writeTable(fieldSizes: readonly number[]): {
+    readonly tablePos: number
+    readonly fieldOffsets: readonly number[]
+    readonly view: DataView
+  } {
     const vtableBytes = 4 + fieldSizes.length * 2
     let bodyBytes = 4 // leading int32 soffset to vtable
     const relOffsets: number[] = []
@@ -336,7 +339,10 @@ export class SectorFlatBufferView {
   }
 
   /** O(1) 8-byte struct seek into the 16x16 transposed roof grid. */
-  readRoof(rx: number, ry: number): { readonly rawId: number; readonly piece: number; readonly fill: boolean; readonly fade: boolean } | null {
+  readRoof(
+    rx: number,
+    ry: number,
+  ): { readonly rawId: number; readonly piece: number; readonly fill: boolean; readonly fade: boolean } | null {
     if (rx < 0 || rx >= 16 || ry < 0 || ry >= 16) return null
     const idx = ry * 16 + rx
     if (idx >= this.#roofCount) return null
@@ -395,8 +401,9 @@ export function compileSectorFlatBuffer(
       const outdoor = Boolean(cell.outdoor)
       if (blocked) blockMask[idx >>> 3]! |= 1 << (idx & 7)
       const flags = 0x80 | (blocked ? 1 : 0) | (outdoor ? 2 : 0)
-      const resource = typeof cell.resource === 'string' ? cell.resource : typeof cell.type === 'string' ? cell.type : ''
-      const artId = typeof cell.originalArtId === 'number' ? (cell.originalArtId >>> 0) : 0
+      const resource =
+        typeof cell.resource === 'string' ? cell.resource : typeof cell.type === 'string' ? cell.type : ''
+      const artId = typeof cell.originalArtId === 'number' ? cell.originalArtId >>> 0 : 0
       tileStructs[idx] = { flags, strIdx: intern(resource), artId }
     }
   }
@@ -407,15 +414,15 @@ export function compileSectorFlatBuffer(
   for (let ry = 0; ry < 16; ry++) {
     for (let rx = 0; rx < 16; rx++) {
       const idx = ry * 16 + rx
-      const cell = hasRoofGrid ? ((srcRoofs[rx] as readonly Record<string, unknown>[] | null | undefined)?.[ry]) : null
+      const cell = hasRoofGrid ? (srcRoofs[rx] as readonly Record<string, unknown>[] | null | undefined)?.[ry] : null
       if (!cell) {
         roofStructs[idx] = { flags: 0, piece: 0, rawId: 0xffffffff }
         continue
       }
       const fill = Boolean(cell.fill)
       const fade = Boolean(cell.fade)
-      const piece = typeof cell.piece === 'number' ? (cell.piece & 0xff) : 0
-      const rawId = typeof cell.rawId === 'number' ? (cell.rawId >>> 0) : 0
+      const piece = typeof cell.piece === 'number' ? cell.piece & 0xff : 0
+      const rawId = typeof cell.rawId === 'number' ? cell.rawId >>> 0 : 0
       roofStructs[idx] = { flags: 0x80 | (fill ? 1 : 0) | (fade ? 2 : 0), piece, rawId }
     }
   }
@@ -530,11 +537,16 @@ export class AtlasStageFlatBufferView {
 
 export function compileAtlasStageFlatBuffer(
   stageJson: {
-    readonly frames: Readonly<Record<string, {
-      readonly frame: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
-      readonly center?: { readonly x: number; readonly y: number }
-      readonly delta?: { readonly x: number; readonly y: number }
-    }>>
+    readonly frames: Readonly<
+      Record<
+        string,
+        {
+          readonly frame: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+          readonly center?: { readonly x: number; readonly y: number }
+          readonly delta?: { readonly x: number; readonly y: number }
+        }
+      >
+    >
     readonly meta?: { readonly size?: { readonly w: number; readonly h: number } }
   },
   sourceSha256Hex: string,
@@ -690,7 +702,12 @@ export class RuntimeFlatBufferCache {
     this.#maxDiskBytes = Math.max(4 * 1024 * 1024, options.maxDiskBytes ?? DEFAULT_MAX_DISK_BYTES)
   }
 
-  get stats(): { readonly hits: number; readonly misses: number; readonly memoryBytes: number; readonly entriesInMemory: number } {
+  get stats(): {
+    readonly hits: number
+    readonly misses: number
+    readonly memoryBytes: number
+    readonly entriesInMemory: number
+  } {
     return Object.freeze({
       hits: this.#hits,
       misses: this.#misses,
@@ -737,9 +754,10 @@ export class RuntimeFlatBufferCache {
     knownSha256Hex: string | undefined,
     compiler: (sha256Hex: string) => Uint8Array,
   ): Uint8Array {
-    const sha = knownSha256Hex && /^[a-f0-9]{64}$/.test(knownSha256Hex)
-      ? knownSha256Hex
-      : RuntimeFlatBufferCache.sha256Hex(sourceBytes)
+    const sha =
+      knownSha256Hex && /^[a-f0-9]{64}$/.test(knownSha256Hex)
+        ? knownSha256Hex
+        : RuntimeFlatBufferCache.sha256Hex(sourceBytes)
     const key = this.#cacheKey(kind, sha)
 
     const inMem = this.#mem.get(key)
@@ -756,7 +774,10 @@ export class RuntimeFlatBufferCache {
         const diskBytes = fs.readFileSync(diskFile)
         const view = new Uint8Array(diskBytes.buffer, diskBytes.byteOffset, diskBytes.byteLength)
         const reader = new FlatBufferReader(view)
-        if (reader.fileIdentifier() === expectedIdentifier && reader.readUint16Field(reader.rootTableOffset(), 0) === FB_CACHE_SCHEMA_VERSION) {
+        if (
+          reader.fileIdentifier() === expectedIdentifier &&
+          reader.readUint16Field(reader.rootTableOffset(), 0) === FB_CACHE_SCHEMA_VERSION
+        ) {
           this.#rememberMemory(key, view)
           this.#hits++
           return view
@@ -786,7 +807,8 @@ export class RuntimeFlatBufferCache {
   }
 
   #evictDiskIfNeeded(incomingBytes: number): void {
-    const entries = fs.readdirSync(this.cacheDirectory, { withFileTypes: true })
+    const entries = fs
+      .readdirSync(this.cacheDirectory, { withFileTypes: true })
       .filter(e => e.isFile() && e.name.endsWith('.fb'))
     let total = 0
     const stats: { file: string; size: number; mtimeMs: number }[] = []
@@ -796,7 +818,9 @@ export class RuntimeFlatBufferCache {
         const st = fs.statSync(full)
         total += st.size
         stats.push({ file: full, size: st.size, mtimeMs: st.mtimeMs })
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
     if (total + incomingBytes <= this.#maxDiskBytes) return
     stats.sort((a, b) => a.mtimeMs - b.mtimeMs)
@@ -805,13 +829,17 @@ export class RuntimeFlatBufferCache {
       try {
         fs.unlinkSync(item.file)
         total -= item.size
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
   }
 
   loadSector(sourceJsonBytes: Uint8Array, knownSha256Hex?: string): SectorFlatBufferView {
     const buf = this.#readOrCompile('sector', FB_SECTOR_IDENTIFIER, sourceJsonBytes, knownSha256Hex, sha => {
-      const parsed = JSON.parse(Buffer.from(sourceJsonBytes).toString('utf8')) as Parameters<typeof compileSectorFlatBuffer>[0]
+      const parsed = JSON.parse(Buffer.from(sourceJsonBytes).toString('utf8')) as Parameters<
+        typeof compileSectorFlatBuffer
+      >[0]
       return compileSectorFlatBuffer(parsed, sha)
     })
     return new SectorFlatBufferView(buf)
@@ -819,7 +847,9 @@ export class RuntimeFlatBufferCache {
 
   loadAtlasStage(sourceJsonBytes: Uint8Array, knownSha256Hex?: string): AtlasStageFlatBufferView {
     const buf = this.#readOrCompile('stage', FB_STAGE_IDENTIFIER, sourceJsonBytes, knownSha256Hex, sha => {
-      const parsed = JSON.parse(Buffer.from(sourceJsonBytes).toString('utf8')) as Parameters<typeof compileAtlasStageFlatBuffer>[0]
+      const parsed = JSON.parse(Buffer.from(sourceJsonBytes).toString('utf8')) as Parameters<
+        typeof compileAtlasStageFlatBuffer
+      >[0]
       return compileAtlasStageFlatBuffer(parsed, sha)
     })
     return new AtlasStageFlatBufferView(buf)

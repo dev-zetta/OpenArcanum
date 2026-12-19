@@ -21,15 +21,15 @@ remaining bytes. The supplemental TIG `art.c:sub_51B710` agrees. Supplied
 The private source archive contains 13,977 ART members. Of these, 13,540 have an
 exact record boundary and 437 contain opaque trailing bytes:
 
-| Family | Files |
-| --- | ---: |
-| Interface | 326 |
-| Eye candy | 35 |
-| Wall | 33 |
-| Item | 18 |
-| Scenery | 16 |
-| Portal | 8 |
-| Monster | 1 |
+| Family    | Files |
+| --------- | ----: |
+| Interface |   326 |
+| Eye candy |    35 |
+| Wall      |    33 |
+| Item      |    18 |
+| Scenery   |    16 |
+| Portal    |     8 |
+| Monster   |     1 |
 
 Their trailers total 663,348 bytes, range from 1 to 14,332 bytes, and include
 18 all-zero trailers. Every declared prefix independently decodes and its
@@ -49,10 +49,10 @@ These results measure this local archive, not every historical ART variant.
 ## API and command-line use
 
 ```ts
-const decoded = parseArt(bytes, sourceEntry, { trailingData: 'preserve' });
+const decoded = parseArt(bytes, sourceEntry, { trailingData: 'preserve' })
 const exported = buildArtAtlases(bytes, sourceEntry, resourcePath, {
   trailingData: 'preserve',
-});
+})
 ```
 
 Both results expose `trailer`, either `null` or

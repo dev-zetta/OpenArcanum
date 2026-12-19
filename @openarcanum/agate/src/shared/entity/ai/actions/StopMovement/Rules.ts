@@ -18,12 +18,16 @@ export default {
       entity,
       entity: {
         critter: { aiState, movementPath },
-        world
-      }
+        world,
+      },
     } = context
 
-    if (movementPath.nextTo && movementPath.nextWaypoint && entity.map.isTileBlocked(movementPath.nextWaypoint.x, movementPath.nextWaypoint.y)) {
+    if (
+      movementPath.nextTo &&
+      movementPath.nextWaypoint &&
+      entity.map.isTileBlocked(movementPath.nextWaypoint.x, movementPath.nextWaypoint.y)
+    ) {
       return Action.Score100
     }
-  }
+  },
 }

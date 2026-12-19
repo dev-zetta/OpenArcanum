@@ -12,7 +12,9 @@ export default class P2PhysicsEngine extends PhysicsEngine {
     this.options.dt ||= 1 / 60
     this.world = new this.p2.World({ gravity: [0, 0] })
   }
-  step(dt: number, _objectFilter?: ObjectFilter): void { this.world.step(dt || this.options.dt!) }
+  step(dt: number, _objectFilter?: ObjectFilter): void {
+    this.world.step(dt || this.options.dt!)
+  }
   addCircle(radius: number, mass: number): P2Body {
     const body = new this.p2.Body({ mass, position: [0, 0] })
     body.addShape(new this.p2.Circle({ radius }))
@@ -25,5 +27,7 @@ export default class P2PhysicsEngine extends PhysicsEngine {
     this.world.addBody(body)
     return body
   }
-  removeObject(body: P2Body): void { this.world.removeBody(body) }
+  removeObject(body: P2Body): void {
+    this.world.removeBody(body)
+  }
 }

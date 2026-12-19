@@ -14,12 +14,12 @@ insertion, active native movement integration and ranged combat remain in progre
 
 ## Identities and source data
 
-| Type | Script name | Native cache field | Basic prototype | Serialized PRO identity |
-| --- | --- | --- | --- | --- |
-| 0 | `arrows` | 233 | 7038 | 7058 |
-| 1 | `bullets` | 234 | 7039 | 7059 |
-| 2 | `powerCells` | 235 | 7040 | 7060 |
-| 3 | `fuel` | 236 | 7041 | 7061 |
+| Type | Script name  | Native cache field | Basic prototype | Serialized PRO identity |
+| ---- | ------------ | ------------------ | --------------- | ----------------------- |
+| 0    | `arrows`     | 233                | 7038            | 7058                    |
+| 1    | `bullets`    | 234                | 7039            | 7059                    |
+| 2    | `powerCells` | 235                | 7040            | 7060                    |
+| 3    | `fuel`       | 236                | 7041            | 7061                    |
 
 These pairs are verified against the supplied executable's literal tables and
 the four complete original PRO records. The serialized identities are not
@@ -42,8 +42,8 @@ Server scripts can use `ammunitionTypes.arrows`, `.bullets`, `.powerCells` and
 `.fuel`, together with:
 
 ```ts
-const available = ctx.game.ammunitionAmount(ctx.triggerer!, ammunitionTypes.arrows);
-const consumed = ctx.game.consumeAmmunition(weapon, ctx.triggerer!, 1);
+const available = ctx.game.ammunitionAmount(ctx.triggerer!, ammunitionTypes.arrows)
+const consumed = ctx.game.consumeAmmunition(weapon, ctx.triggerer!, 1)
 ```
 
 `consumeAmmunition` defaults to one use. `discardAmmunition(weapon, actor)` asks

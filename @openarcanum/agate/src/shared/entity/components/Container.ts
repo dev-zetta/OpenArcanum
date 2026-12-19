@@ -11,11 +11,10 @@ export default class Container extends Component {
   declare inventorySource: number
   declare inventory: Array<{ id: string; slot: number }>
 
-
-                    // id
-                         // Original inventory count, despite the legacy name.
-                          // id
-                                                 // Recovered instance ownership; absent means unknown.
+  // id
+  // Original inventory count, despite the legacy name.
+  // id
+  // Recovered instance ownership; absent means unknown.
 
   /**
    *
@@ -26,6 +25,7 @@ export default class Container extends Component {
     this.flags = new Flags()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
-  } }
+  }
+}

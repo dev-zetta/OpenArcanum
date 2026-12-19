@@ -56,12 +56,12 @@ UI's sound/RNG stream or a new Wine behavior comparison.
 All original placements and solver limits remain intact. The original-data
 scenes use the actual imported attacker and William Radcliffe target:
 
-| Witness | What it establishes |
-| --- | --- |
-| Source656/657 | Genuine original movement brings the attacker from its earlier centered checkpoint to a reachable native-search separation, without editing saved poses. |
-| Source669 | Actual walk7/5 becomes Attack18; slot0 changes generation2 to3 and allocation serial1 to2. Preparation-fault/RNG rollback, installed undo/retry, centered pose and immediate public save/load pass. |
-| Source662/663/670 | Genuine NPC-target graph18/79/80 plans and moves across tiles, restores in fresh servers and retains William Radcliffe as target. Source670 continues to `[84137,90218]` with an active pursuit. |
-| Source668 | Normal production server frames autonomously replace a real local movement with an attack on the controlled player. No test-issued attack is used. Public active save/load and the next frame's retained combat allocation pass. |
+| Witness           | What it establishes                                                                                                                                                                                                              |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Source656/657     | Genuine original movement brings the attacker from its earlier centered checkpoint to a reachable native-search separation, without editing saved poses.                                                                         |
+| Source669         | Actual walk7/5 becomes Attack18; slot0 changes generation2 to3 and allocation serial1 to2. Preparation-fault/RNG rollback, installed undo/retry, centered pose and immediate public save/load pass.                              |
+| Source662/663/670 | Genuine NPC-target graph18/79/80 plans and moves across tiles, restores in fresh servers and retains William Radcliffe as target. Source670 continues to `[84137,90218]` with an active pursuit.                                 |
+| Source668         | Normal production server frames autonomously replace a real local movement with an attack on the controlled player. No test-issued attack is used. Public active save/load and the next frame's retained combat allocation pass. |
 
 Nine complete cached Ghidra bodies and the complete512-byte tables5/7/53 match
 the protected executable. The primary receipt is
@@ -96,7 +96,6 @@ from an installed-and-undone World. The former verifies the actual prepared
 common receipt, unchanged roster identities and original Native/Payload state;
 it does not weaken the latter's required undo proofs. Distant Use still reaches
 unimplemented original MoveNear8 and faults explicitly.
-
 
 ## MoveNear implementation,2026-11-07 (Rules94)
 

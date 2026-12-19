@@ -18,12 +18,12 @@ The supplied executable was inspected with Ghidra. Relevant entries are
 `00441CF0` (lockable), `00441D40` (locked), `00441DD0` (set locked),
 `00441F10` (set jammed) and `00441E90` (Lock21 callback).
 
-| Operation | Recovered behavior |
-| --- | --- |
-| Read locked | Reject nonlockable objects. Busted and NeverLocked return unlocked before reading the clock. Otherwise read the hour even when Locked is absent. LockedDay applies at hours 7 through 21 inclusive; LockedNight applies outside that interval. Both timed bits together always yield unlocked. |
-| Set locked | Read the current flags. Clearing a previously set Locked bit with argument 0 queues Lock21 after 3,600,000 game milliseconds, before writing. Argument 1 sets Locked; other signed values clear it. Reread lock state afterward, including its clock query when reached. |
-| Set jammed | A previously clear Jammed bit set with any nonzero signed argument queues Lock21 after 86,400,000 game milliseconds, before writing. Argument 0 clears Jammed. |
-| Process Lock21 | Set Locked, clear Jammed, then close. Toggle a Portal only when currently open. For the non-Portal branch, decrement CURRENT_AID only when its current frame is 1. Return success. |
+| Operation      | Recovered behavior                                                                                                                                                                                                                                                                             |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read locked    | Reject nonlockable objects. Busted and NeverLocked return unlocked before reading the clock. Otherwise read the hour even when Locked is absent. LockedDay applies at hours 7 through 21 inclusive; LockedNight applies outside that interval. Both timed bits together always yield unlocked. |
+| Set locked     | Read the current flags. Clearing a previously set Locked bit with argument 0 queues Lock21 after 3,600,000 game milliseconds, before writing. Argument 1 sets Locked; other signed values clear it. Reread lock state afterward, including its clock query when reached.                       |
+| Set jammed     | A previously clear Jammed bit set with any nonzero signed argument queues Lock21 after 86,400,000 game milliseconds, before writing. Argument 0 clears Jammed.                                                                                                                                 |
+| Process Lock21 | Set Locked, clear Jammed, then close. Toggle a Portal only when currently open. For the non-Portal branch, decrement CURRENT_AID only when its current frame is 1. Return success.                                                                                                             |
 
 The callback has no timer-origin parameter. The one-hour callback also clears a
 jam; the one-day callback also locks an unlocked object. It does not run an

@@ -25,17 +25,17 @@ well as its source; it does not identify a unique allocation by itself.
 
 The flag mapping used by the original projection and local CE reference is:
 
-| Flag | Native mask |
-| --- | ---: |
-| Locked | `0x01` |
-| Jammed | `0x02` |
-| MagicallyHeld | `0x04` |
-| NeverLocked | `0x08` |
-| AlwaysLocked | `0x10` |
-| LockedDay | `0x20` |
-| LockedNight | `0x40` |
-| Busted | `0x80` |
-| Sticky | `0x100` |
+| Flag          | Native mask |
+| ------------- | ----------: |
+| Locked        |      `0x01` |
+| Jammed        |      `0x02` |
+| MagicallyHeld |      `0x04` |
+| NeverLocked   |      `0x08` |
+| AlwaysLocked  |      `0x10` |
+| LockedDay     |      `0x20` |
+| LockedNight   |      `0x40` |
+| Busted        |      `0x80` |
+| Sticky        |     `0x100` |
 
 Primary `0043F630`, also called by native script condition42, proves that
 Portal/Container Busted uses `0x80`. Primary `00441D40` returns unlocked for

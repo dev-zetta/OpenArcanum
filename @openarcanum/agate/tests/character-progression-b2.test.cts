@@ -57,9 +57,15 @@ test('CharacterBackgrounds, presets, and starting shop enforce eligibility, budg
   assert.equal(purchase.totalWeightStone, 45 + 40 + 30)
 
   // Overspending, non-stackable > 1, and overweight rejected atomically.
-  assert.throws(() => bgMod.resolveStartingShopPurchase(100, 4000, [{ itemId: 'start:rusty-revolver', quantity: 1 }]), { code: 'INSUFFICIENT_GOLD' })
-  assert.throws(() => bgMod.resolveStartingShopPurchase(800, 4000, [{ itemId: 'start:rusty-dagger', quantity: 2 }]), { code: 'NON_STACKABLE_ITEM' })
-  assert.throws(() => bgMod.resolveStartingShopPurchase(800, 100, [{ itemId: 'start:leather-armor', quantity: 1 }]), { code: 'OVERWEIGHT' })
+  assert.throws(() => bgMod.resolveStartingShopPurchase(100, 4000, [{ itemId: 'start:rusty-revolver', quantity: 1 }]), {
+    code: 'INSUFFICIENT_GOLD',
+  })
+  assert.throws(() => bgMod.resolveStartingShopPurchase(800, 4000, [{ itemId: 'start:rusty-dagger', quantity: 2 }]), {
+    code: 'NON_STACKABLE_ITEM',
+  })
+  assert.throws(() => bgMod.resolveStartingShopPurchase(800, 100, [{ itemId: 'start:leather-armor', quantity: 1 }]), {
+    code: 'OVERWEIGHT',
+  })
 
   assert.ok(bgMod.CHARACTER_PRESETS.length >= 4)
 })
@@ -68,47 +74,115 @@ test('SkillTraining enforces Apprentice->Expert->Master progression and AutoLeve
   let training = trainMod.createEmptyTrainingState()
 
   // Cannot skip directly to Expert.
-  assert.throws(() => trainMod.applySkillTraining({
-    state: training, skillId: 'melee', targetTier: 2, investedSkillPoints: 3, availableGold: 1000, masteryQuestCompleted: false,
-  }), { code: 'TRAINING_ORDER_VIOLATION' })
+  assert.throws(
+    () =>
+      trainMod.applySkillTraining({
+        state: training,
+        skillId: 'melee',
+        targetTier: 2,
+        investedSkillPoints: 3,
+        availableGold: 1000,
+        masteryQuestCompleted: false,
+      }),
+    { code: 'TRAINING_ORDER_VIOLATION' },
+  )
 
   // Apprentice requires >=1 point and 100 Gold.
   const app = trainMod.applySkillTraining({
-    state: training, skillId: 'melee', targetTier: 1, investedSkillPoints: 1, availableGold: 200, masteryQuestCompleted: false,
+    state: training,
+    skillId: 'melee',
+    targetTier: 1,
+    investedSkillPoints: 1,
+    availableGold: 200,
+    masteryQuestCompleted: false,
   })
   assert.equal(app.goldSpent, 100)
   assert.match(app.perk, /speed/i)
   training = app.state
 
   // Expert requires >=3 points and 500 Gold.
-  assert.throws(() => trainMod.applySkillTraining({
-    state: training, skillId: 'melee', targetTier: 2, investedSkillPoints: 2, availableGold: 600, masteryQuestCompleted: false,
-  }), { code: 'INSUFFICIENT_SKILL_RANK' })
+  assert.throws(
+    () =>
+      trainMod.applySkillTraining({
+        state: training,
+        skillId: 'melee',
+        targetTier: 2,
+        investedSkillPoints: 2,
+        availableGold: 600,
+        masteryQuestCompleted: false,
+      }),
+    { code: 'INSUFFICIENT_SKILL_RANK' },
+  )
   const exp = trainMod.applySkillTraining({
-    state: training, skillId: 'melee', targetTier: 2, investedSkillPoints: 3, availableGold: 600, masteryQuestCompleted: false,
+    state: training,
+    skillId: 'melee',
+    targetTier: 2,
+    investedSkillPoints: 3,
+    availableGold: 600,
+    masteryQuestCompleted: false,
   })
   assert.equal(exp.goldSpent, 500)
   training = exp.state
 
   // Master requires 5 points and mastery quest.
-  assert.throws(() => trainMod.applySkillTraining({
-    state: training, skillId: 'melee', targetTier: 3, investedSkillPoints: 5, availableGold: 0, masteryQuestCompleted: false,
-  }), { code: 'MASTERY_QUEST_REQUIRED' })
+  assert.throws(
+    () =>
+      trainMod.applySkillTraining({
+        state: training,
+        skillId: 'melee',
+        targetTier: 3,
+        investedSkillPoints: 5,
+        availableGold: 0,
+        masteryQuestCompleted: false,
+      }),
+    { code: 'MASTERY_QUEST_REQUIRED' },
+  )
   const master = trainMod.applySkillTraining({
-    state: training, skillId: 'melee', targetTier: 3, investedSkillPoints: 5, availableGold: 0, masteryQuestCompleted: true,
+    state: training,
+    skillId: 'melee',
+    targetTier: 3,
+    investedSkillPoints: 5,
+    availableGold: 0,
+    masteryQuestCompleted: true,
   })
   assert.equal(master.state.tiers.melee, 3)
 
   // Auto-level scheme spends points across attributes & skills respecting governing stat thresholds.
   const scheme = trainMod.getAutoLevelScheme('melee-dodge')
   const baseSkills = Object.fromEntries(
-    ['bow','dodge','melee','throwing','backstab','pick-pocket','prowling','spot-trap','gambling','haggle','heal','persuasion','repair','firearms','pick-locks','disarm-traps'].map(k => [k, 0]),
+    [
+      'bow',
+      'dodge',
+      'melee',
+      'throwing',
+      'backstab',
+      'pick-pocket',
+      'prowling',
+      'spot-trap',
+      'gambling',
+      'haggle',
+      'heal',
+      'persuasion',
+      'repair',
+      'firearms',
+      'pick-locks',
+      'disarm-traps',
+    ].map(k => [k, 0]),
   ) as Record<import('../dist-types/shared/character/CharacterSkills').CharacterSkillId, number>
   const plan = trainMod.applyAutoLevelScheme({
     scheme,
     startIndex: 0,
     unspentPoints: 4,
-    attributes: { strength: 8, constitution: 8, dexterity: 8, beauty: 8, intelligence: 8, willpower: 8, perception: 8, charisma: 8 },
+    attributes: {
+      strength: 8,
+      constitution: 8,
+      dexterity: 8,
+      beauty: 8,
+      intelligence: 8,
+      willpower: 8,
+      perception: 8,
+      charisma: 8,
+    },
     skillPoints: baseSkills,
   })
   assert.equal(plan.applied.length, 4)
@@ -134,8 +208,12 @@ test('FateAndRecords isolates per-actor Fate Points, blessings, reputations, kil
   assert.equal(ledger.snapshotActor('0').queuedFateAction, null)
 
   ledger.grantBlessingOrCurse('0', {
-    id: 'blessing:terel', name: "Ter'el's Blessing", kind: 'blessing',
-    bypassesResistance: true, attributeDeltas: { perception: 1 }, skillDeltas: { bow: 1 },
+    id: 'blessing:terel',
+    name: "Ter'el's Blessing",
+    kind: 'blessing',
+    bypassesResistance: true,
+    attributeDeltas: { perception: 1 },
+    skillDeltas: { bow: 1 },
   })
   ledger.inflictInjury('0', 'inj-1', 'scar', { beauty: -2 })
   assert.deepEqual(ledger.effectiveAttributeModifiers('0'), { perception: 1, beauty: -2 })
@@ -146,7 +224,12 @@ test('FateAndRecords isolates per-actor Fate Points, blessings, reputations, kil
   assert.equal(ledger.snapshotActor('0').injuries.length, 1)
   assert.equal(ledger.snapshotActor('0').injuries[0]!.active, false)
 
-  ledger.addReputation('0', { id: 'rep:hero-of-shrouded-hills', title: 'Hero of Shrouded Hills', reactionDelta: 15, alignmentDelta: 10 })
+  ledger.addReputation('0', {
+    id: 'rep:hero-of-shrouded-hills',
+    title: 'Hero of Shrouded Hills',
+    reactionDelta: 15,
+    alignmentDelta: 10,
+  })
   ledger.recordKill('0', 'proto:wolf')
   ledger.recordKill('0', 'proto:wolf')
 

@@ -23,21 +23,23 @@ export class Filter extends PIXI.Filter {
     fragShader = fragShader.replace(`#include default`, default_fragment)
 
     super({
-      ...(wgslShader ? {
-        gpuProgram: PIXI.GpuProgram.from({
-          vertex: { source: wgslShader, entryPoint: 'mainVertex' },
-          fragment: { source: wgslShader, entryPoint: 'mainFragment' }
-        })
-      } : {}),
+      ...(wgslShader
+        ? {
+            gpuProgram: PIXI.GpuProgram.from({
+              vertex: { source: wgslShader, entryPoint: 'mainVertex' },
+              fragment: { source: wgslShader, entryPoint: 'mainFragment' },
+            }),
+          }
+        : {}),
       glProgram: PIXI.GlProgram.from({ vertex: vertShader, fragment: fragShader }),
       resources: {
         engineUniforms: {
           iTime: { value: 0, type: 'f32' },
           iResolution: { value: [0, 0], type: 'vec2<f32>' },
           iMouse: { value: [0, 0], type: 'vec2<f32>' },
-          iWorldPosition: { value: [0, 0], type: 'vec2<f32>' }
-        }
-      }
+          iWorldPosition: { value: [0, 0], type: 'vec2<f32>' },
+        },
+      },
     })
 
     this.uniforms = this.resources.engineUniforms.uniforms

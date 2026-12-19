@@ -45,7 +45,6 @@ original Sogg spawn needs an eight-step detour: a bounded diagnostic advanced
 three tiles and survived generator registration, but did not reach a strike.
 That route is not a completed replay; no time or memory limit was raised.
 
-
 ## World-owned Source NPC experience pools (2026-11-18)
 
 Enrolled Source NPCs now have actual per-world experience pools, initialized once

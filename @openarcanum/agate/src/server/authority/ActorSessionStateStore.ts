@@ -97,15 +97,33 @@ const DEFAULT_ATTRIBUTES: Readonly<Record<string, number>> = Object.freeze({
 })
 
 const ALL_SKILL_IDS = [
-  'bow', 'dodge', 'melee', 'throwing',
-  'backstab', 'pickpocket', 'prowling', 'spot_trap',
-  'gambling', 'haggle', 'heal', 'persuasion',
-  'repair', 'firearms', 'pick_locks', 'disarm_traps',
+  'bow',
+  'dodge',
+  'melee',
+  'throwing',
+  'backstab',
+  'pickpocket',
+  'prowling',
+  'spot_trap',
+  'gambling',
+  'haggle',
+  'heal',
+  'persuasion',
+  'repair',
+  'firearms',
+  'pick_locks',
+  'disarm_traps',
 ] as const
 
 const ALL_DISCIPLINE_IDS = [
-  'herbology', 'chemistry', 'electric', 'explosives',
-  'gun_smithy', 'mechanical', 'smithy', 'therapeutics',
+  'herbology',
+  'chemistry',
+  'electric',
+  'explosives',
+  'gun_smithy',
+  'mechanical',
+  'smithy',
+  'therapeutics',
 ] as const
 
 function cloneItem(item: ActorInventoryItemRecord): ActorInventoryItemRecord {
@@ -144,7 +162,12 @@ export function createDefaultActorSessionRecord(actorId: string, name?: string):
   for (const id of ALL_DISCIPLINE_IDS) disciplines[id] = 0
   return {
     actorId,
-    name: name && name.trim().length > 0 ? name.trim().slice(0, 40) : actorId === '0' ? 'Living One' : `Traveler ${actorId}`,
+    name:
+      name && name.trim().length > 0
+        ? name.trim().slice(0, 40)
+        : actorId === '0'
+          ? 'Living One'
+          : `Traveler ${actorId}`,
     race: 'human',
     gender: 'male',
     portraitId: 'HUM_M_01',
@@ -220,7 +243,11 @@ export class ActorSessionStateStore {
     if (!existing) {
       existing = createDefaultActorSessionRecord(actorId, name)
       this.#actors.set(actorId, existing)
-    } else if (name && name.trim().length > 0 && (existing.name === 'Living One' || existing.name.startsWith('Traveler '))) {
+    } else if (
+      name &&
+      name.trim().length > 0 &&
+      (existing.name === 'Living One' || existing.name.startsWith('Traveler '))
+    ) {
       existing.name = name.trim().slice(0, 40)
     }
     return existing
@@ -294,9 +321,7 @@ export class ActorSessionStateStore {
   }
 
   toCheckpoint(): ActorSessionStoreCheckpoint {
-    const actors = [...this.#actors.values()]
-      .sort((a, b) => a.actorId.localeCompare(b.actorId))
-      .map(cloneActor)
+    const actors = [...this.#actors.values()].sort((a, b) => a.actorId.localeCompare(b.actorId)).map(cloneActor)
     return {
       format: 'openarcanum-actor-session-store',
       version: 1,
@@ -319,19 +344,32 @@ export class ActorSessionStateStore {
       if (!entry || typeof entry !== 'object' || typeof entry.actorId !== 'string' || !entry.actorId) {
         throw new Error('Invalid actor record in checkpoint')
       }
-      const base = createDefaultActorSessionRecord(entry.actorId, typeof entry.name === 'string' ? entry.name : undefined)
+      const base = createDefaultActorSessionRecord(
+        entry.actorId,
+        typeof entry.name === 'string' ? entry.name : undefined,
+      )
       // Hero identity fields are optional so checkpoints written before hero
       // carry-over (no age/heroSelected/heroAttributeModifiers) still load.
       const optional = entry as Partial<ActorSessionRecord>
-      if (optional.age !== undefined && (!Number.isSafeInteger(optional.age) || optional.age < 1 || optional.age > 1000)) {
+      if (
+        optional.age !== undefined &&
+        (!Number.isSafeInteger(optional.age) || optional.age < 1 || optional.age > 1000)
+      ) {
         throw new Error('Invalid actor age in checkpoint')
       }
       if (optional.heroSelected !== undefined && typeof optional.heroSelected !== 'boolean') {
         throw new Error('Invalid actor hero selection in checkpoint')
       }
       const modifiers = optional.heroAttributeModifiers
-      if (modifiers !== undefined && (!modifiers || typeof modifiers !== 'object' || Array.isArray(modifiers) ||
-          Object.entries(modifiers).some(([key, value]) => !(key in DEFAULT_ATTRIBUTES) || !Number.isSafeInteger(value) || Math.abs(value) > 30))) {
+      if (
+        modifiers !== undefined &&
+        (!modifiers ||
+          typeof modifiers !== 'object' ||
+          Array.isArray(modifiers) ||
+          Object.entries(modifiers).some(
+            ([key, value]) => !(key in DEFAULT_ATTRIBUTES) || !Number.isSafeInteger(value) || Math.abs(value) > 30,
+          ))
+      ) {
         throw new Error('Invalid actor hero attribute modifiers in checkpoint')
       }
       const merged: ActorSessionRecord = {

@@ -5,19 +5,26 @@ import ThreeVector from './ThreeVector'
 import Quaternion from './Quaternion'
 
 interface PhysicalProps {
-  playerId?: number; position?: ThreeVector; velocity?: ThreeVector;
-  angle?: number; mass?: number; angularVelocity?: ThreeVector;
-  quaternion?: Quaternion; width?: number; height?: number; isStatic?: number
+  playerId?: number
+  position?: ThreeVector
+  velocity?: ThreeVector
+  angle?: number
+  mass?: number
+  angularVelocity?: ThreeVector
+  quaternion?: Quaternion
+  width?: number
+  height?: number
+  isStatic?: number
 }
 
 /**
  * The PhysicalObject3D is the base class for physical game objects
  */
 interface PhysicsBody3D {
-  position: Pick<ThreeVector, 'x' | 'y' | 'z'> & {copy(value: ThreeVector): unknown}
-  velocity: Pick<ThreeVector, 'x' | 'y' | 'z'> & {copy(value: ThreeVector): unknown}
-  angularVelocity: Pick<ThreeVector, 'x' | 'y' | 'z'> & {copy(value: ThreeVector): unknown}
-  quaternion: Pick<Quaternion, 'w' | 'x' | 'y' | 'z'> & {copy(value: Quaternion): unknown}
+  position: Pick<ThreeVector, 'x' | 'y' | 'z'> & { copy(value: ThreeVector): unknown }
+  velocity: Pick<ThreeVector, 'x' | 'y' | 'z'> & { copy(value: ThreeVector): unknown }
+  angularVelocity: Pick<ThreeVector, 'x' | 'y' | 'z'> & { copy(value: ThreeVector): unknown }
+  quaternion: Pick<Quaternion, 'w' | 'x' | 'y' | 'z'> & { copy(value: Quaternion): unknown }
 }
 class PhysicalObject3D extends GameObject {
   declare physicsObj: PhysicsBody3D
@@ -65,9 +72,9 @@ class PhysicalObject3D extends GameObject {
         position: { type: 'class' },
         quaternion: { type: 'class' },
         velocity: { type: 'class' },
-        angularVelocity: { type: 'class' }
+        angularVelocity: { type: 'class' },
       },
-      super.netScheme
+      super.netScheme,
     )
   }
 
@@ -85,7 +92,11 @@ class PhysicalObject3D extends GameObject {
    * @param {Quaternion} props.quaternion - orientation quaternion
    * @param {ThreeVector} props.angularVelocity - 3-vector representation of angular velocity
    */
-  constructor(gameEngine: ConstructorParameters<typeof GameObject>[0], options?: ConstructorParameters<typeof GameObject>[1], props?: PhysicalProps) {
+  constructor(
+    gameEngine: ConstructorParameters<typeof GameObject>[0],
+    options?: ConstructorParameters<typeof GameObject>[1],
+    props?: PhysicalProps,
+  ) {
     super(gameEngine, options)
     this.playerId = 0
     this.bendingIncrements = 0
@@ -135,8 +146,14 @@ class PhysicalObject3D extends GameObject {
   // - bendingQuaternionDelta
   // these can later be used to "bend" incrementally from the state described
   // by "original" to the state described by "self"
-  bendToCurrent(original: PhysicalObject3D, percent: number, worldSettings: unknown, isLocal: boolean, increments: number) {
-    let bending = {increments, percent}
+  bendToCurrent(
+    original: PhysicalObject3D,
+    percent: number,
+    worldSettings: unknown,
+    isLocal: boolean,
+    increments: number,
+  ) {
+    let bending = { increments, percent }
     // if the object has defined a bending multiples for this object, use them
     let positionBending = Object.assign({}, bending, this.bending.position)
     let velocityBending = Object.assign({}, bending, this.bending.velocity)
@@ -149,28 +166,17 @@ class PhysicalObject3D extends GameObject {
 
     // get the incremental delta position & velocity
     this.incrementScale = percent / increments
-    this.bendingPositionDelta = original.position.getBendingDelta(
-      this.position,
-      positionBending
-    )
-    this.bendingVelocityDelta = original.velocity.getBendingDelta(
-      this.velocity,
-      velocityBending
-    )
+    this.bendingPositionDelta = original.position.getBendingDelta(this.position, positionBending)
+    this.bendingVelocityDelta = original.velocity.getBendingDelta(this.velocity, velocityBending)
     this.bendingAVDelta = new ThreeVector(0, 0, 0)
 
     // get the incremental quaternion rotation
-    this.bendingQuaternionDelta = new Quaternion()
-      .copy(original.quaternion)
-      .conjugate()
+    this.bendingQuaternionDelta = new Quaternion().copy(original.quaternion).conjugate()
     this.bendingQuaternionDelta.multiply(this.quaternion)
 
     let axisAngle = this.bendingQuaternionDelta.toAxisAngle()
     axisAngle.angle *= this.incrementScale
-    this.bendingQuaternionDelta.setFromAxisAngle(
-      axisAngle.axis,
-      axisAngle.angle
-    )
+    this.bendingQuaternionDelta.setFromAxisAngle(axisAngle.axis, axisAngle.angle)
 
     this.bendingTarget = Reflect.construct(this.constructor, []) as PhysicalObject3D
     this.bendingTarget.syncTo(this)
@@ -185,7 +191,7 @@ class PhysicalObject3D extends GameObject {
     this.refreshToPhysics()
   }
 
-  syncTo(other: PhysicalObject3D, options?: {keepVelocity?: boolean}) {
+  syncTo(other: PhysicalObject3D, options?: { keepVelocity?: boolean }) {
     super.syncTo(other)
 
     this.position.copy(other.position)
@@ -222,20 +228,13 @@ class PhysicalObject3D extends GameObject {
     if (stepDesc && stepDesc.dt) {
       const timeFactor = stepDesc.dt / (1000 / 60)
       // TODO: use clone() below.  it's cleaner
-      const posDelta = new ThreeVector()
-        .copy(this.bendingPositionDelta)
-        .multiplyScalar(timeFactor)
-      const avDelta = new ThreeVector()
-        .copy(this.bendingAVDelta)
-        .multiplyScalar(timeFactor)
+      const posDelta = new ThreeVector().copy(this.bendingPositionDelta).multiplyScalar(timeFactor)
+      const avDelta = new ThreeVector().copy(this.bendingAVDelta).multiplyScalar(timeFactor)
       this.position.add(posDelta)
       this.angularVelocity.add(avDelta)
 
       // one approach to orientation bending is slerp:
-      this.quaternion.slerp(
-        this.bendingTarget.quaternion,
-        this.incrementScale * timeFactor * 0.8
-      )
+      this.quaternion.slerp(this.bendingTarget.quaternion, this.incrementScale * timeFactor * 0.8)
     } else {
       this.position.add(this.bendingPositionDelta)
       this.angularVelocity.add(this.bendingAVDelta)

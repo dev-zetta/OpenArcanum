@@ -7,7 +7,7 @@ const definition = {
   style: { marginLeft: `calc(50% - 400px)`, marginRight: `auto` },
   visible: false,
   options: {
-    title: `Merchant Barter`
+    title: `Merchant Barter`,
   },
 
   components: {
@@ -15,15 +15,15 @@ const definition = {
       type: `icon`,
       visible: false,
       position: [183, 33],
-      sprite: `CoinsIcon`
+      sprite: `CoinsIcon`,
     },
     lens: {
       type: `image`,
       position: [16, 17],
       sprite: `LnsBart`,
-      style: { pointerEvents: `none` }
-    }
-  }
+      style: { pointerEvents: `none` },
+    },
+  },
 } satisfies WidgetDefinition
 
 export = definition

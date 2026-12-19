@@ -42,11 +42,11 @@ acknowledgement behavior described in [Object Examine](OBJECT_EXAMINE.md).
 Reached delegates are synchronous and mandatory. Earlier completed operations
 survive a later failure; there is no synthetic display rollback or retry.
 
-| Target | Reached order |
-| --- | --- |
-| Portal | Clear, icon, name, status, current HP, maximum HP, HP text. HP is always read. |
-| Container | Clear, icon, name, status, then current Base Invulnerable check. HP is omitted when Invulnerable is set. |
-| Scenery | Empty description performs no detail operation. Otherwise clear, icon, name, optional HP after the Invulnerable check, then current MarksTownmap check. |
+| Target    | Reached order                                                                                                                                           |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Portal    | Clear, icon, name, status, current HP, maximum HP, HP text. HP is always read.                                                                          |
+| Container | Clear, icon, name, status, then current Base Invulnerable check. HP is omitted when Invulnerable is set.                                                |
+| Scenery   | Empty description performs no detail operation. Otherwise clear, icon, name, optional HP after the Invulnerable check, then current MarksTownmap check. |
 
 The pure text alternative sends feedback type `6` when a feedback callback is
 registered. Otherwise it draws centered text only when the UI exists. The live

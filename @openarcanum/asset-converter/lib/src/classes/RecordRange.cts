@@ -1,4 +1,4 @@
-import Record = require('./Record.cjs');
+import Record = require('./Record.cjs')
 
 // --- RECORD RANGE ---
 /*
@@ -45,26 +45,30 @@ Examples:
 */
 
 export = class RecordRange {
-  declare min: number;
-  declare max: number;
-  declare context: string;
-  declare records: Record[];
+  declare min: number
+  declare max: number
+  declare context: string
+  declare records: Record[]
 
-  constructor(min: string | number, max: string | number, context = "default", records: {key: number; value: string}[] = []) {
-    this.min = parseInt(String(min));
-    this.max = parseInt(String(max));
-    this.context = context;
-    this.records = [];
-    records.forEach((record) => {
-        this.records.push(new Record(record.key, record.value))
-      }
-    )
+  constructor(
+    min: string | number,
+    max: string | number,
+    context = 'default',
+    records: { key: number; value: string }[] = [],
+  ) {
+    this.min = parseInt(String(min))
+    this.max = parseInt(String(max))
+    this.context = context
+    this.records = []
+    records.forEach(record => {
+      this.records.push(new Record(record.key, record.value))
+    })
   }
 
   addRecordIfInRange(record: Record) {
     if (record.key >= this.min && record.key <= this.max) {
-      this.records.push(record);
-      return true;
+      this.records.push(record)
+      return true
     }
   }
-};
+}

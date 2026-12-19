@@ -4,13 +4,12 @@ import SyncStrategy from './SyncStrategy'
 
 const defaults = {
   worldBufferLength: 60,
-  clientStepLag: 0
+  clientStepLag: 0,
 }
 
 export default class FrameSyncStrategy extends SyncStrategy {
   declare gameEngine: LegacySyncEngine
   declare needFirstSync: boolean
-
 
   constructor(clientEngine: ClientNetwork, inputOptions: SyncOptions) {
     const options = Object.assign({}, defaults, inputOptions)
@@ -42,21 +41,18 @@ export default class FrameSyncStrategy extends SyncStrategy {
 
       // if this was a full sync, and we did not get a corresponding object,
       // remove the local object
-      if (
-        sync.fullUpdate &&
-        !objEvents &&
-        Number(id) < this.gameEngine.options.clientIDSpace
-      ) {
+      if (sync.fullUpdate && !objEvents && Number(id) < this.gameEngine.options.clientIDSpace) {
         this.gameEngine.removeDynamicEntityFromWorld(id)
         continue
       }
 
-      if (!objEvents || Number(id) >= this.gameEngine.options.clientIDSpace) {continue}
+      if (!objEvents || Number(id) >= this.gameEngine.options.clientIDSpace) {
+        continue
+      }
 
       // if we got an objectDestroy event, destroy the object
-      objEvents.forEach((e) => {
-        if (e.eventName === `objectDestroy`)
-          this.gameEngine.removeDynamicEntityFromWorld(id)
+      objEvents.forEach(e => {
+        if (e.eventName === `objectDestroy`) this.gameEngine.removeDynamicEntityFromWorld(id)
       })
     }
 

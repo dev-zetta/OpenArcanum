@@ -3,8 +3,8 @@ import { isDeepStrictEqual } from 'node:util'
 import type Entity from '../../shared/entity/Entity'
 import type { RawEntityDocument } from '../../shared/entity/EntityData'
 import type { AuthorityEntity } from './AuthorityTypes'
-import {matchesOriginalSourceDocumentWithSuppliers,type OriginalNpcCopySupplierReview} from './OriginalNpcCopyEcs'
-import {compareOriginalFlagNames} from './OriginalFlagNames'
+import { matchesOriginalSourceDocumentWithSuppliers, type OriginalNpcCopySupplierReview } from './OriginalNpcCopyEcs'
+import { compareOriginalFlagNames } from './OriginalFlagNames'
 
 const capabilityFields = [
   ['Critter', 'critter', ['progressionSupported', 'equipmentSupported', 'combatSupported']],
@@ -35,7 +35,13 @@ function matches(actual: unknown, expected: unknown, flagNames = false): boolean
           return true
         }
         projected = [...set]
-      } else if (expected.length === 2 && typeof expected[0] === 'number' && typeof expected[1] === 'number' && 'x' in projected && 'y' in projected) {
+      } else if (
+        expected.length === 2 &&
+        typeof expected[0] === 'number' &&
+        typeof expected[1] === 'number' &&
+        'x' in projected &&
+        'y' in projected
+      ) {
         return Reflect.get(projected, 'x') === expected[0] && Reflect.get(projected, 'y') === expected[1]
       }
     }
@@ -55,7 +61,10 @@ function matches(actual: unknown, expected: unknown, flagNames = false): boolean
   if (!actual || typeof actual !== 'object') return false
   const entries = Object.entries(expected)
   for (let index = 0; index < entries.length; index++) {
-    const entry = entries[index]!, key = entry[0], value = entry[1], current = Reflect.get(actual, key)
+    const entry = entries[index]!,
+      key = entry[0],
+      value = entry[1],
+      current = Reflect.get(actual, key)
     if (current === value && (current === null || typeof current !== 'object')) continue
     if (!matches(current, value, key === 'flags')) return false
   }
@@ -65,15 +74,20 @@ function matches(actual: unknown, expected: unknown, flagNames = false): boolean
 /** Compare source-facing aliases at initial admission. ECS methods, renderer
  * state and private services are never serialized. Mutable runtime state must
  * subsequently be checked by the service that owns it, not against this seed. */
-export function matchesOriginalSourceEntity(entity: AuthorityEntity, raw: RawEntityDocument,review?:OriginalNpcCopySupplierReview): boolean {
-  if(review)return matchesOriginalSourceDocumentWithSuppliers(entity,raw,review)
+export function matchesOriginalSourceEntity(
+  entity: AuthorityEntity,
+  raw: RawEntityDocument,
+  review?: OriginalNpcCopySupplierReview,
+): boolean {
+  if (review) return matchesOriginalSourceDocumentWithSuppliers(entity, raw, review)
   const components = (entity as unknown as Entity).components
   if (!Array.isArray(components)) return false
   const rawKeys = Object.keys(raw)
   if (components.length !== rawKeys.length) return false
   if (components.length <= 8) {
     for (let i = 0; i < components.length; i++) {
-      const token = components[i]!, name = token.componentName || token.name
+      const token = components[i]!,
+        name = token.componentName || token.name
       if (!Object.hasOwn(raw, name)) return false
       for (let j = 0; j < i; j++) {
         const prev = components[j]!
@@ -85,7 +99,8 @@ export function matchesOriginalSourceEntity(entity: AuthorityEntity, raw: RawEnt
   }
   for (let i = 0; i < capabilityFields.length; i++) {
     const [name, property, keys] = capabilityFields[i]!
-    const actual = Reflect.get(entity, property), expected = raw[name]
+    const actual = Reflect.get(entity, property),
+      expected = raw[name]
     if (actual) {
       const expectedIsRecord = record(expected)
       for (let j = 0; j < keys.length; j++) {
@@ -95,7 +110,8 @@ export function matchesOriginalSourceEntity(entity: AuthorityEntity, raw: RawEnt
     }
   }
   for (let i = 0; i < rawKeys.length; i++) {
-    const name = rawKeys[i]!, prop = name[0]!.toLowerCase() + name.slice(1)
+    const name = rawKeys[i]!,
+      prop = name[0]!.toLowerCase() + name.slice(1)
     if (!matches(Reflect.get(entity, prop), (raw as Record<string, unknown>)[name])) return false
   }
   return true

@@ -16,7 +16,12 @@ export interface AptitudeInputs {
 export function computeAptitude(inputs: AptitudeInputs): number {
   const magickPoints = Math.max(0, inputs.learnedSpellsCount) * 5
   const techPoints = Math.max(0, inputs.learnedTechDegreesCount) * 7 + Math.max(0, inputs.techSkillPoints) * 3
-  const raw = magickPoints - techPoints + inputs.racialAptitudeDelta + inputs.backgroundAptitudeDelta + (inputs.bonusAptitudeDelta ?? 0)
+  const raw =
+    magickPoints -
+    techPoints +
+    inputs.racialAptitudeDelta +
+    inputs.backgroundAptitudeDelta +
+    (inputs.bonusAptitudeDelta ?? 0)
   return Math.max(-100, Math.min(100, Math.trunc(raw)))
 }
 

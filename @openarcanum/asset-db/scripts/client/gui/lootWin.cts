@@ -7,7 +7,7 @@ const definition = {
   style: { marginLeft: `calc(50% - 400px)`, marginRight: `auto` },
   visible: false,
   options: {
-    title: `Container Loot`
+    title: `Container Loot`,
   },
 
   components: {
@@ -15,13 +15,13 @@ const definition = {
       type: `icon`,
       visible: false,
       position: [183, 33],
-      sprite: `ContainerIcon`
+      sprite: `ContainerIcon`,
     },
     lens: {
       type: `image`,
       position: [16, 17],
       sprite: `LnsLoot`,
-      style: { pointerEvents: `none` }
+      style: { pointerEvents: `none` },
     },
     takeAllBtn: {
       type: `button`,
@@ -31,10 +31,10 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:lootTakeAll`)
-        }
-      }
-    }
-  }
+        },
+      },
+    },
+  },
 } satisfies WidgetDefinition
 
 export = definition

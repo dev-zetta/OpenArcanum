@@ -84,14 +84,31 @@ test('TurnBasedCombatScheduler enforces initiative, AP spend, fatigue overreach,
   assert.equal(tb.activeActor()?.actorId, 'npc-1')
 
   // Host policy can disable turn-based mode in co-op.
-  assert.throws(() => new TurnScheduler({ initialMode: 'turn-based', allowTurnBased: false }), { code: 'TURN_BASED_DISABLED' })
+  assert.throws(() => new TurnScheduler({ initialMode: 'turn-based', allowTurnBased: false }), {
+    code: 'TURN_BASED_DISABLED',
+  })
 })
 
 test('Ranged combat evaluates bow/firearm/thrown perks, ammo, breakage and Master Repair zero-loss', () => {
-  const bow = { itemId: 'bow-1', kind: 'bow' as const, maxRangeTiles: 12, ammoPerShot: 1, ammoType: 'arrows' as const, minDamage: 4, maxDamage: 12, apCost: 4 }
+  const bow = {
+    itemId: 'bow-1',
+    kind: 'bow' as const,
+    maxRangeTiles: 12,
+    ammoPerShot: 1,
+    ammoType: 'arrows' as const,
+    minDamage: 4,
+    maxDamage: 12,
+    apCost: 4,
+  }
   // Expert bow fires 2 arrows/shot and needs 2 arrows.
   const expertBow = rangedMod.evaluateRangedAttack(bow, {
-    baseHitChance: 70, distanceTiles: 8, lightLevel: 100, targetInCover: false, trainingTier: 2, ammoAvailable: 10, weaponBroken: false,
+    baseHitChance: 70,
+    distanceTiles: 8,
+    lightLevel: 100,
+    targetInCover: false,
+    trainingTier: 2,
+    ammoAvailable: 10,
+    weaponBroken: false,
   })
   assert.equal(expertBow.allowed, true)
   assert.equal(expertBow.projectilesFired, 2)
@@ -99,7 +116,13 @@ test('Ranged combat evaluates bow/firearm/thrown perks, ammo, breakage and Maste
 
   // Master bow eliminates range penalty.
   const masterBow = rangedMod.evaluateRangedAttack(bow, {
-    baseHitChance: 70, distanceTiles: 12, lightLevel: 100, targetInCover: false, trainingTier: 3, ammoAvailable: 10, weaponBroken: false,
+    baseHitChance: 70,
+    distanceTiles: 12,
+    lightLevel: 100,
+    targetInCover: false,
+    trainingTier: 3,
+    ammoAvailable: 10,
+    weaponBroken: false,
   })
   assert.equal(masterBow.effectiveHitChance, 70)
 
@@ -107,9 +130,18 @@ test('Ranged combat evaluates bow/firearm/thrown perks, ammo, breakage and Maste
   let dur = { itemId: 'bow-1', condition: 50, maxCondition: 50, broken: false }
   dur = rangedMod.applyItemWear(dur, 50)
   assert.equal(dur.broken, true)
-  assert.equal(rangedMod.evaluateRangedAttack(bow, {
-    baseHitChance: 70, distanceTiles: 4, lightLevel: 100, targetInCover: false, trainingTier: 0, ammoAvailable: 10, weaponBroken: dur.broken,
-  }).code, 'WEAPON_BROKEN')
+  assert.equal(
+    rangedMod.evaluateRangedAttack(bow, {
+      baseHitChance: 70,
+      distanceTiles: 4,
+      lightLevel: 100,
+      targetInCover: false,
+      trainingTier: 0,
+      ammoAvailable: 10,
+      weaponBroken: dur.broken,
+    }).code,
+    'WEAPON_BROKEN',
+  )
 
   const untrainedRepair = rangedMod.repairItemDurability(dur, 0, 0)
   assert.ok(untrainedRepair.maxCondition < 50 && !untrainedRepair.broken)
@@ -125,7 +157,16 @@ test('Called shots, criticals, poison, medical healing and multiplayer resurrect
   assert.equal(critMod.resolveCriticalFailure(90, false).effect, 'weapon-break')
   assert.equal(critMod.resolveCriticalFailure(90, true).effect, 'none')
 
-  let vitals = { actorId: 'pc-2', hp: 5, maxHp: 40, fatigue: 20, maxFatigue: 40, poisonLevel: 30, alive: true, conscious: true }
+  let vitals = {
+    actorId: 'pc-2',
+    hp: 5,
+    maxHp: 40,
+    fatigue: 20,
+    maxFatigue: 40,
+    poisonLevel: 30,
+    alive: true,
+    conscious: true,
+  }
   vitals = critMod.tickPoison(vitals) // 3 damage -> hp 2
   assert.equal(vitals.hp, 2)
   const healed = critMod.applyMedicalHeal(vitals, 12, 2)
@@ -140,17 +181,27 @@ test('Called shots, criticals, poison, medical healing and multiplayer resurrect
 })
 
 test('Multi-player proximity XP, follower orders/delegation/skill substitution and NPC combat AI work across actors', () => {
-  const xp = partyMod.distributeCombatXp(100, 'Town', [10, 10], [
-    { actorId: '0', mapId: 'Town', location: [12, 12], alive: true },
-    { actorId: 'pc-2', mapId: 'Town', location: [25, 10], alive: true }, // within 20 tiles
-    { actorId: 'pc-3', mapId: 'Town', location: [80, 80], alive: true }, // too far
-    { actorId: 'pc-4', mapId: 'Temple', location: [10, 10], alive: true }, // different map
-  ])
+  const xp = partyMod.distributeCombatXp(
+    100,
+    'Town',
+    [10, 10],
+    [
+      { actorId: '0', mapId: 'Town', location: [12, 12], alive: true },
+      { actorId: 'pc-2', mapId: 'Town', location: [25, 10], alive: true }, // within 20 tiles
+      { actorId: 'pc-3', mapId: 'Town', location: [80, 80], alive: true }, // too far
+      { actorId: 'pc-4', mapId: 'Temple', location: [10, 10], alive: true }, // different map
+    ],
+  )
   assert.deepEqual(xp, { '0': 50, 'pc-2': 50 })
 
   const sogg = {
-    followerId: 'npc:sogg', ownerActorId: '0', delegatedToActorId: null as string | null,
-    skills: { 'pick-locks': 14 }, order: 'follow' as const, orderTargetId: null, orderLocation: null,
+    followerId: 'npc:sogg',
+    ownerActorId: '0',
+    delegatedToActorId: null as string | null,
+    skills: { 'pick-locks': 14 },
+    order: 'follow' as const,
+    orderTargetId: null,
+    orderLocation: null,
   }
   assert.throws(() => partyMod.issueFollowerOrder(sogg, 'pc-2', 'wait'), { code: 'FORBIDDEN_FOLLOWER_ORDER' })
   const ordered = partyMod.issueFollowerOrder(sogg, '0', 'attack', { targetId: 'npc:lukan' })
@@ -163,12 +214,26 @@ test('Multi-player proximity XP, follower orders/delegation/skill substitution a
   assert.equal(sub.effectiveRank, 14)
 
   // NPC AI flees when below threshold, shoots ranged when in range, approaches otherwise.
-  assert.equal(partyMod.decideNpcCombatAction({
-    hp: 4, maxHp: 40, fleeHealthPercent: 15, preferredRangeTiles: 8, hasAmmo: true,
-    visibleHostiles: [{ actorId: '0', distanceTiles: 5, alive: true }],
-  }).action, 'flee')
-  assert.equal(partyMod.decideNpcCombatAction({
-    hp: 30, maxHp: 40, fleeHealthPercent: 15, preferredRangeTiles: 8, hasAmmo: true,
-    visibleHostiles: [{ actorId: '0', distanceTiles: 6, alive: true }],
-  }).action, 'attack-ranged')
+  assert.equal(
+    partyMod.decideNpcCombatAction({
+      hp: 4,
+      maxHp: 40,
+      fleeHealthPercent: 15,
+      preferredRangeTiles: 8,
+      hasAmmo: true,
+      visibleHostiles: [{ actorId: '0', distanceTiles: 5, alive: true }],
+    }).action,
+    'flee',
+  )
+  assert.equal(
+    partyMod.decideNpcCombatAction({
+      hp: 30,
+      maxHp: 40,
+      fleeHealthPercent: 15,
+      preferredRangeTiles: 8,
+      hasAmmo: true,
+      visibleHostiles: [{ actorId: '0', distanceTiles: 6, alive: true }],
+    }).action,
+    'attack-ranged',
+  )
 })

@@ -17,7 +17,11 @@ export function attemptLockpick(options: {
   readonly keyringKeyIds?: readonly number[]
   readonly viaUnlockingCantrip?: boolean
   readonly roll0to99: number
-}): { readonly unlocked: boolean; readonly jammedNow: boolean; readonly method: 'key' | 'spell' | 'lockpick' | 'failed' } {
+}): {
+  readonly unlocked: boolean
+  readonly jammedNow: boolean
+  readonly method: 'key' | 'spell' | 'lockpick' | 'failed'
+} {
   if (!options.lock.locked) return Object.freeze({ unlocked: true, jammedNow: false, method: 'key' })
   if (options.lock.keyId !== null && options.keyringKeyIds?.includes(options.lock.keyId)) {
     options.lock.locked = false
@@ -35,9 +39,16 @@ export function attemptLockpick(options: {
   if (!options.hasLockpicks) {
     throw Object.assign(new Error('Lockpicks are required to pick this lock'), { code: 'LOCKPICKS_REQUIRED' })
   }
-  const chance = options.pickLocksTrainingTier >= 3
-    ? 95
-    : Math.max(5, Math.min(95, 25 + options.pickLocksSkillRank * 4 + options.pickLocksTrainingTier * 10 - options.lock.difficulty))
+  const chance =
+    options.pickLocksTrainingTier >= 3
+      ? 95
+      : Math.max(
+          5,
+          Math.min(
+            95,
+            25 + options.pickLocksSkillRank * 4 + options.pickLocksTrainingTier * 10 - options.lock.difficulty,
+          ),
+        )
   if (options.roll0to99 < chance) {
     options.lock.locked = false
     return Object.freeze({ unlocked: true, jammedNow: false, method: 'lockpick' })
@@ -62,7 +73,19 @@ export function evaluateProwlingDetection(options: {
   }
   const lightPenalty = options.prowlingTrainingTier >= 1 ? 0 : Math.floor(options.lightLevel / 3)
   const movePenalty = options.moving && options.prowlingTrainingTier < 2 ? 15 : 0
-  const hideChance = Math.max(5, Math.min(95, 30 + options.prowlingSkillRank * 4 + options.prowlingTrainingTier * 8 - lightPenalty - movePenalty - options.armorNoisePenalty - options.observerPerception * 2))
+  const hideChance = Math.max(
+    5,
+    Math.min(
+      95,
+      30 +
+        options.prowlingSkillRank * 4 +
+        options.prowlingTrainingTier * 8 -
+        lightPenalty -
+        movePenalty -
+        options.armorNoisePenalty -
+        options.observerPerception * 2,
+    ),
+  )
   return Object.freeze({ hidden: options.roll0to99 < hideChance, exposedByFollower: false })
 }
 
@@ -73,7 +96,9 @@ export function evaluateBackstab(options: {
   readonly backstabTrainingTier: CharacterBasicTrainingTier
 }): { readonly eligible: boolean; readonly damageMultiplier: number } {
   if (!options.attackerHiddenOrFlanking) return Object.freeze({ eligible: false, damageMultiplier: 1 })
-  const weaponAllowed = options.weaponClass === 'dagger' || (options.backstabTrainingTier >= 2 && (options.weaponClass === 'sword' || options.weaponClass === 'axe'))
+  const weaponAllowed =
+    options.weaponClass === 'dagger' ||
+    (options.backstabTrainingTier >= 2 && (options.weaponClass === 'sword' || options.weaponClass === 'axe'))
   if (!weaponAllowed) return Object.freeze({ eligible: false, damageMultiplier: 1 })
   const mult = 1.5 + options.backstabSkillRank * 0.05 + options.backstabTrainingTier * 0.25
   return Object.freeze({ eligible: true, damageMultiplier: Number(mult.toFixed(2)) })
@@ -96,7 +121,18 @@ export function attemptPickpocketOrPlant(options: {
   }
   const weightPenalty = options.pickPocketTrainingTier >= 1 ? 0 : Math.floor(options.itemWeightStone / 10)
   const equippedPenalty = options.itemEquipped ? 25 : 0
-  const chance = Math.max(5, Math.min(95, 25 + options.pickPocketSkillRank * 4 + options.pickPocketTrainingTier * 10 - weightPenalty - equippedPenalty - options.targetPerception * 2))
+  const chance = Math.max(
+    5,
+    Math.min(
+      95,
+      25 +
+        options.pickPocketSkillRank * 4 +
+        options.pickPocketTrainingTier * 10 -
+        weightPenalty -
+        equippedPenalty -
+        options.targetPerception * 2,
+    ),
+  )
   if (options.roll0to99 < chance) {
     return Object.freeze({ succeeded: true, caught: false, reactionDelta: 0 })
   }
@@ -127,8 +163,21 @@ export default class TrapRegistry {
   }
 
   /** Strictly filters visible traps for a given client actorId (zero unspotted leaks). */
-  visibleTrapsForActor(actorId: string, mapId: string): readonly { readonly trapId: string; readonly location: readonly [number, number]; readonly kind: 'mechanical' | 'magickal'; readonly armed: boolean }[] {
-    const visible: { readonly trapId: string; readonly location: readonly [number, number]; readonly kind: 'mechanical' | 'magickal'; readonly armed: boolean }[] = []
+  visibleTrapsForActor(
+    actorId: string,
+    mapId: string,
+  ): readonly {
+    readonly trapId: string
+    readonly location: readonly [number, number]
+    readonly kind: 'mechanical' | 'magickal'
+    readonly armed: boolean
+  }[] {
+    const visible: {
+      readonly trapId: string
+      readonly location: readonly [number, number]
+      readonly kind: 'mechanical' | 'magickal'
+      readonly armed: boolean
+    }[] = []
     for (const trap of this.#traps.values()) {
       if (trap.mapId !== mapId || !trap.spottedByActors.has(actorId)) continue
       visible.push(Object.freeze({ trapId: trap.trapId, location: trap.location, kind: trap.kind, armed: trap.armed }))
@@ -136,11 +185,20 @@ export default class TrapRegistry {
     return Object.freeze(visible)
   }
 
-  attemptSpotTrap(actorId: string, trapId: string, spotTrapSkillRank: number, spotTrapTrainingTier: CharacterBasicTrainingTier, roll0to99: number): boolean {
+  attemptSpotTrap(
+    actorId: string,
+    trapId: string,
+    spotTrapSkillRank: number,
+    spotTrapTrainingTier: CharacterBasicTrainingTier,
+    roll0to99: number,
+  ): boolean {
     const trap = this.#traps.get(trapId)
     if (!trap || !trap.armed) return false
     if (trap.kind === 'magickal' && spotTrapTrainingTier < 2) return false
-    const chance = spotTrapTrainingTier >= 3 ? 100 : Math.max(5, Math.min(95, 25 + spotTrapSkillRank * 4 + spotTrapTrainingTier * 10 - trap.difficulty))
+    const chance =
+      spotTrapTrainingTier >= 3
+        ? 100
+        : Math.max(5, Math.min(95, 25 + spotTrapSkillRank * 4 + spotTrapTrainingTier * 10 - trap.difficulty))
     if (roll0to99 < chance) {
       trap.spottedByActors.add(actorId)
       return true
@@ -155,23 +213,38 @@ export default class TrapRegistry {
     readonly disarmTrainingTier: CharacterBasicTrainingTier
     readonly viaDispelMagick?: boolean
     readonly roll0to99: number
-  }): { readonly disarmed: boolean; readonly triggered: boolean; readonly damageDealt: number; readonly salvagedComponents: boolean } {
+  }): {
+    readonly disarmed: boolean
+    readonly triggered: boolean
+    readonly damageDealt: number
+    readonly salvagedComponents: boolean
+  } {
     const trap = this.#traps.get(options.trapId)
     if (!trap || !trap.armed) throw Object.assign(new Error('Trap is not armed'), { code: 'TRAP_NOT_ARMED' })
     if (!trap.spottedByActors.has(options.actorId) && !options.viaDispelMagick) {
       throw Object.assign(new Error('Cannot disarm an undetected trap'), { code: 'TRAP_UNDETECTED' })
     }
     if (trap.kind === 'magickal' && !options.viaDispelMagick && options.disarmTrainingTier < 3) {
-      throw Object.assign(new Error('Magickal traps require Disperse Magick or Master Disarm Traps'), { code: 'MAGICKAL_TRAP_REQUIRES_DISPEL' })
+      throw Object.assign(new Error('Magickal traps require Disperse Magick or Master Disarm Traps'), {
+        code: 'MAGICKAL_TRAP_REQUIRES_DISPEL',
+      })
     }
     if (options.viaDispelMagick) {
       trap.armed = false
       return Object.freeze({ disarmed: true, triggered: false, damageDealt: 0, salvagedComponents: false })
     }
-    const chance = Math.max(5, Math.min(95, 25 + options.disarmSkillRank * 4 + options.disarmTrainingTier * 10 - trap.difficulty))
+    const chance = Math.max(
+      5,
+      Math.min(95, 25 + options.disarmSkillRank * 4 + options.disarmTrainingTier * 10 - trap.difficulty),
+    )
     if (options.roll0to99 < chance) {
       trap.armed = false
-      return Object.freeze({ disarmed: true, triggered: false, damageDealt: 0, salvagedComponents: options.disarmTrainingTier >= 1 })
+      return Object.freeze({
+        disarmed: true,
+        triggered: false,
+        damageDealt: 0,
+        salvagedComponents: options.disarmTrainingTier >= 1,
+      })
     }
     if (options.disarmTrainingTier >= 2) {
       return Object.freeze({ disarmed: false, triggered: false, damageDealt: 0, salvagedComponents: false })

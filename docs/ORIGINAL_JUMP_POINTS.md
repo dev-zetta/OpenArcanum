@@ -12,14 +12,14 @@ The converter reexports that reader, so conversion and runtime intake use one
 MapList/JMP interpretation. Each JMP starts with a signed 32-bit record count
 and has 32 bytes per record:
 
-| Record offset | Field |
-| --- | --- |
-| `0` | Raw flags, unsigned DWORD |
-| `4` | Opaque padding DWORD |
-| `8`, `12` | Source original LOCATION X, Y |
-| `16` | Signed destination runtime map ID |
-| `20` | Opaque padding DWORD |
-| `24`, `28` | Destination original LOCATION X, Y |
+| Record offset | Field                              |
+| ------------- | ---------------------------------- |
+| `0`           | Raw flags, unsigned DWORD          |
+| `4`           | Opaque padding DWORD               |
+| `8`, `12`     | Source original LOCATION X, Y      |
+| `16`          | Signed destination runtime map ID  |
+| `20`          | Opaque padding DWORD               |
+| `24`, `28`    | Destination original LOCATION X, Y |
 
 Original coordinates transpose once to runtime `[originalY, originalX]`.
 Converted regions retain their global coordinates; no selected-region offset
@@ -111,13 +111,13 @@ Retained executable evidence is under
 It belongs to executable SHA-256
 `a07f9ac1bb5aa9df4904a53cbe81ff4cdb217fb1751b9a40b8a9d0232bbf9e99`.
 
-| Entry | Established behavior |
-| --- | --- |
-| `004E3800` | Reads a count and 32-byte rows; zero count is a valid table. |
-| `004E3450` | Chooses the first exact two-word source LOCATION match and copies all eight DWORDs. |
-| `004101D0` | Reserves a PC teleport request with request flags zero, copying the destination map and LOCATION without interpreting JMP flags. |
-| `004D3380` | Retains a pending local-PC request instead of replacing it with a later request. |
-| `004D3460` | Normalizes destination `0xFFFFFFFF` to the current runtime map before processing travel. |
+| Entry      | Established behavior                                                                                                                               |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `004E3800` | Reads a count and 32-byte rows; zero count is a valid table.                                                                                       |
+| `004E3450` | Chooses the first exact two-word source LOCATION match and copies all eight DWORDs.                                                                |
+| `004101D0` | Reserves a PC teleport request with request flags zero, copying the destination map and LOCATION without interpreting JMP flags.                   |
+| `004D3380` | Retains a pending local-PC request instead of replacing it with a later request.                                                                   |
+| `004D3460` | Normalizes destination `0xFFFFFFFF` to the current runtime map before processing travel.                                                           |
 | `00444270` | Performs the ordinary PC jump stage after terrain/local-PC display work and before critter tile Use; mode-2 sector/follower work follows tile Use. |
 
 The inspected loaded original profiles contain no positive JMP pair whose

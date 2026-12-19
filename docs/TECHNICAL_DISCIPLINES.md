@@ -47,14 +47,14 @@ remain construction evidence; runtime progression supplies their current overlay
 Targeted local Ghidra exports of the supplied executable established these rules:
 
 | Degree | Intelligence required | Base Expertise | CP cost / Technology Points added |
-| ---: | ---: | ---: | ---: |
-| 1 | 5 | 10 | 1 / 1 |
-| 2 | 8 | 20 | 1 / 1 |
-| 3 | 11 | 35 | 1 / 1 |
-| 4 | 13 | 50 | 1 / 1 |
-| 5 | 15 | 65 | 1 / 1 |
-| 6 | 17 | 80 | 1 / 1 |
-| 7 | 19 | 100 | 1 / 1 |
+| -----: | --------------------: | -------------: | --------------------------------: |
+|      1 |                     5 |             10 |                             1 / 1 |
+|      2 |                     8 |             20 |                             1 / 1 |
+|      3 |                    11 |             35 |                             1 / 1 |
+|      4 |                    13 |             50 |                             1 / 1 |
+|      5 |                    15 |             65 |                             1 / 1 |
+|      6 |                    17 |             80 |                             1 / 1 |
+|      7 |                    19 |            100 |                             1 / 1 |
 
 `004AFEC0` increments a degree; `004AFF90` writes its cell; `004B00A0` and
 `004B0110` read cost and Intelligence tables. The actual UI purchase at `00589A20`

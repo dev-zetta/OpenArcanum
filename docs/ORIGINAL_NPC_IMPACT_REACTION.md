@@ -40,7 +40,6 @@ providers, general combat, client visual parity and real-time performance remain
 unfinished. The existing protected-executable exports remain the semantic basis;
 this increment adds no Wine or Ghidra acceptance.
 
-
 ## Defender ray, range and attack transition
 
 The declared defender executes original continuation4294A0/4294F0 and range
@@ -61,15 +60,15 @@ contains readable, synchronous functions translated against the protected
 executable. Hosts supply actual world state and transactions; calling a kernel
 grants no actor or mutation capability.
 
-| Native routine | Implemented policy | Runtime integration |
-| --- | --- | --- |
-| `4A9650` NPC tail | Facing request, last attacker, reciprocal hostility, PC reaction/injury branches, threat dispatch in original order | Native projectile invokes the tail; unavailable mutations stop explicitly |
-| `4AA620` | Idle, fighting, fleeing and surrendered focus decisions; dead gate; final turn-based enrollment | Selected defender focus/flags and a projectile-triggered fight transition commit and survive Native7 save/load |
-| `4AF8C0` / `4AF930` | Select PC-leader group, copy original order, avoid duplicate hostility entries and same-PC-party entries, refresh after append | Selected Native actors retain ordered hostility through the committed Native7 hit and save/load |
-| `4AB0B0` | Incapacity, twenty-tile cutoff, faction preference, one RNG draw for level/distance scoring, retain current target on ties | Kernel tested; original general target acquisition remains open |
-| `4AB2F0` | NoFlee/spell gates, target/own health thresholds and signed group strength/level differences | Kernel tested; health/group-stat suppliers remain separate |
-| `45D110` | PC ancestry, direct/shared NPC leaders and faction membership | Tail binds genuine Party/Source reads; PC faction-membership provider remains explicit unsupported work |
-| `4AB030` | Spell override, inclusive pursuit radius, original distance | Kernel tested; general persistent focus remains open |
+| Native routine      | Implemented policy                                                                                                             | Runtime integration                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `4A9650` NPC tail   | Facing request, last attacker, reciprocal hostility, PC reaction/injury branches, threat dispatch in original order            | Native projectile invokes the tail; unavailable mutations stop explicitly                                      |
+| `4AA620`            | Idle, fighting, fleeing and surrendered focus decisions; dead gate; final turn-based enrollment                                | Selected defender focus/flags and a projectile-triggered fight transition commit and survive Native7 save/load |
+| `4AF8C0` / `4AF930` | Select PC-leader group, copy original order, avoid duplicate hostility entries and same-PC-party entries, refresh after append | Selected Native actors retain ordered hostility through the committed Native7 hit and save/load                |
+| `4AB0B0`            | Incapacity, twenty-tile cutoff, faction preference, one RNG draw for level/distance scoring, retain current target on ties     | Kernel tested; original general target acquisition remains open                                                |
+| `4AB2F0`            | NoFlee/spell gates, target/own health thresholds and signed group strength/level differences                                   | Kernel tested; health/group-stat suppliers remain separate                                                     |
+| `45D110`            | PC ancestry, direct/shared NPC leaders and faction membership                                                                  | Tail binds genuine Party/Source reads; PC faction-membership provider remains explicit unsupported work        |
+| `4AB030`            | Spell override, inclusive pursuit radius, original distance                                                                    | Kernel tested; general persistent focus remains open                                                           |
 
 `45D110` is broader than equality of PC leaders. Two PCs return false; NPCs
 can be allied through a direct/shared NPC leader or a nonzero faction. The tail
@@ -967,7 +966,6 @@ scripted damage/healing pass. Two bounded Ghidra runs export nine original
 bodies; one existing constructor body is rechecked too: ten bodies and 662
 instructions match the unchanged protected executable. No new Wine, committed
 NPC hit, retaliation, visual or performance acceptance is claimed.
-
 
 ## Defender preparing registration and own carrying (state 339)
 

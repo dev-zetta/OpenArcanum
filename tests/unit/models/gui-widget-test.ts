@@ -3,10 +3,10 @@ import type { AGateRuntime } from '../../../app/types/runtime'
 import { module, test } from 'qunit'
 import { setupTest } from 'ember-qunit'
 
-module('Unit | Model | gui-widget', function(hooks) {
+module('Unit | Model | gui-widget', function (hooks) {
   setupTest(hooks)
 
-  test('GUI records retain values and synchronous child relationships', function(assert) {
+  test('GUI records retain values and synchronous child relationships', function (assert) {
     const store = guiStore(this.owner)
     const parent = store.createRecord('gui-widget', { id: 'window', type: 'window' })
     const child = store.createRecord('gui-widget', { id: 'window.label', type: 'text', value: 'Inventory', parent })

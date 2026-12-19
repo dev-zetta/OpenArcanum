@@ -8,13 +8,9 @@ const root = path.resolve(__dirname, '../../..')
 const scratchRoot = path.join(root, 'local-tmp')
 fs.mkdirSync(scratchRoot, { recursive: true })
 
-const {
-  MainAssetHost,
-  OamodArchiveReader,
-  RuntimeFlatBufferCache,
-  writeOamodArchive,
-  OAMOD_ALIGNMENT,
-} = require(path.join(root, '@openarcanum/agate/dist/host-services.cjs')) as typeof import('@openarcanum/agate/host-services')
+const { MainAssetHost, OamodArchiveReader, RuntimeFlatBufferCache, writeOamodArchive, OAMOD_ALIGNMENT } = require(
+  path.join(root, '@openarcanum/agate/dist/host-services.cjs'),
+) as typeof import('@openarcanum/agate/host-services')
 
 test('.oamod archive supports 64-byte aligned STORE seeking, Zstd/Deflate compression, O(1) hash lookup, and O(log N) binary-search prefix queries', async () => {
   const dir = fs.mkdtempSync(path.join(scratchRoot, 'oamod-seek-search-'))
@@ -29,10 +25,22 @@ test('.oamod archive supports 64-byte aligned STORE seeking, Zstd/Deflate compre
       { path: 'Gfx/2D/Critter/Human/0/NorthWest/Sprite.png', data: pngPayload },
       { path: 'Gfx/2D/Critter/Human/Sprite.png', data: pngPayload },
       { path: 'Sound/Music/ShroudedHills.wav', data: wavPayload },
-      { path: 'Prototypes/Weapon/2001.json', data: Buffer.from(JSON.stringify({ Base: { id: '2001', type: 'Weapon' }, damage: [4, 10] })) },
-      { path: 'Prototypes/Weapon/2002.json', data: Buffer.from(JSON.stringify({ Base: { id: '2002', type: 'Weapon' }, damage: [6, 14] })) },
-      { path: 'Prototypes/Armor/3001.json', data: Buffer.from(JSON.stringify({ Base: { id: '3001', type: 'Armor' }, ac: 12 })) },
-      { path: 'Maps/Tarant/Sector/10/12/Sector.json', data: Buffer.from(JSON.stringify({ tiles: [], roofs: [], lights: [] })) },
+      {
+        path: 'Prototypes/Weapon/2001.json',
+        data: Buffer.from(JSON.stringify({ Base: { id: '2001', type: 'Weapon' }, damage: [4, 10] })),
+      },
+      {
+        path: 'Prototypes/Weapon/2002.json',
+        data: Buffer.from(JSON.stringify({ Base: { id: '2002', type: 'Weapon' }, damage: [6, 14] })),
+      },
+      {
+        path: 'Prototypes/Armor/3001.json',
+        data: Buffer.from(JSON.stringify({ Base: { id: '3001', type: 'Armor' }, ac: 12 })),
+      },
+      {
+        path: 'Maps/Tarant/Sector/10/12/Sector.json',
+        data: Buffer.from(JSON.stringify({ tiles: [], roofs: [], lights: [] })),
+      },
     ]
 
     const built = await writeOamodArchive(archivePath, entries, { defaultTextCompression: 'zstd' })
@@ -68,7 +76,10 @@ test('.oamod archive supports 64-byte aligned STORE seeking, Zstd/Deflate compre
       // 4. O(log N + K) binary-search prefix & extension queries
       const weapons = reader.searchPrefix('Prototypes/Weapon', { extension: '.json' })
       assert.equal(weapons.length, 2)
-      assert.deepEqual(weapons.map(w => w.path), ['Prototypes/Weapon/2001.json', 'Prototypes/Weapon/2002.json'])
+      assert.deepEqual(
+        weapons.map(w => w.path),
+        ['Prototypes/Weapon/2001.json', 'Prototypes/Weapon/2002.json'],
+      )
 
       const protoListing = reader.listDirectory('Prototypes')
       assert.deepEqual(protoListing.dirs, ['Prototypes/Armor', 'Prototypes/Weapon'])
@@ -105,13 +116,23 @@ test('RuntimeFlatBufferCache compiles Sector, AtlasStage, and KeyValueBank JSON 
       })),
     )
     const roofs = Array.from({ length: 16 }, (_, rx) =>
-      Array.from({ length: 16 }, (_, ry) => (rx === 2 && ry === 3 ? { rawId: 0xa0003000, piece: 7, fill: true, fade: false } : null)),
+      Array.from({ length: 16 }, (_, ry) =>
+        rx === 2 && ry === 3 ? { rawId: 0xa0003000, piece: 7, fill: true, fade: false } : null,
+      ),
     )
     const stageJson = {
       meta: { image: 'Sprite.png', size: { w: 512, h: 256 }, scale: '1' },
       frames: {
-        'Critter/0/North/0': { frame: { x: 10, y: 20, w: 48, h: 96 }, center: { x: 24, y: 88 }, delta: { x: -2, y: 4 } },
-        'Critter/0/North/1': { frame: { x: 60, y: 20, w: 50, h: 96 }, center: { x: 25, y: 88 }, delta: { x: 3, y: -1 } },
+        'Critter/0/North/0': {
+          frame: { x: 10, y: 20, w: 48, h: 96 },
+          center: { x: 24, y: 88 },
+          delta: { x: -2, y: 4 },
+        },
+        'Critter/0/North/1': {
+          frame: { x: 60, y: 20, w: 50, h: 96 },
+          center: { x: 25, y: 88 },
+          delta: { x: 3, y: -1 },
+        },
       },
     }
     const protoBank = {
@@ -179,10 +200,13 @@ test('RuntimeFlatBufferCache compiles Sector, AtlasStage, and KeyValueBank JSON 
       // Loose modder override automatically invalidates by SHA-256 and compiles new FlatBuffer
       const looseOverrideDir = path.join(dataRoot, 'Prototypes')
       fs.mkdirSync(looseOverrideDir, { recursive: true })
-      fs.writeFileSync(path.join(looseOverrideDir, 'Bank.json'), JSON.stringify({
-        ...protoBank,
-        '02001': { Base: { id: '2001', type: 'Weapon', prototype: 2001 }, name: 'Modded Masterwork Rapier' },
-      }))
+      fs.writeFileSync(
+        path.join(looseOverrideDir, 'Bank.json'),
+        JSON.stringify({
+          ...protoBank,
+          '02001': { Base: { id: '2001', type: 'Weapon', prototype: 2001 }, name: 'Modded Masterwork Rapier' },
+        }),
+      )
       const moddedKv = await host.loadCachedKeyValueBankFlatBuffer('Prototypes/Bank.json')
       assert.equal(moddedKv?.find<{ name: string }>('02001')?.name, 'Modded Masterwork Rapier')
       assert.ok(RuntimeFlatBufferCache.sha256Hex('test').length === 64)
@@ -230,7 +254,11 @@ test('Offline importFullRetailWorld converter emits seekable .oamod archives wit
     assert.equal(summary.dialogueCount, 1)
     assert.ok(summary.archives.some(a => a.name === 'arcanum-core.oamod'))
     assert.ok(summary.archives.some(a => a.name === 'arcanum-dialogue.oamod'))
-    assert.equal(fs.existsSync(path.join(outModule, 'retail-catalog.json')), false, 'Legacy raw .dat offset catalog must not be emitted')
+    assert.equal(
+      fs.existsSync(path.join(outModule, 'retail-catalog.json')),
+      false,
+      'Legacy raw .dat offset catalog must not be emitted',
+    )
 
     const manifest = JSON.parse(fs.readFileSync(path.join(outModule, 'module.json'), 'utf8'))
     assert.equal(manifest.retailCatalog, null)

@@ -11,7 +11,6 @@ export default class World extends GameWorld {
   declare requestImmediateSync: boolean
   declare requestFullSync: boolean
 
-
   /**
    *
    * @param gameEngine

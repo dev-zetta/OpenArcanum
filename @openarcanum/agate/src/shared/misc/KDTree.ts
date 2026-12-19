@@ -1,4 +1,4 @@
-import Math  from './Math'
+import Math from './Math'
 
 //optimized kdbush
 export default class KDTree {
@@ -64,8 +64,7 @@ export default class KDTree {
         for (let i = left; i <= right; i++) {
           x = coords[2 * i]
           y = coords[2 * i + 1]
-          if (x >= minX && x <= maxX && y >= minY && y <= maxY)
-            result.push(ids[i])
+          if (x >= minX && x <= maxX && y >= minY && y <= maxY) result.push(ids[i])
         }
         continue
       }
@@ -109,8 +108,7 @@ export default class KDTree {
 
       if (right - left <= nodeSize) {
         for (let i = left; i <= right; i++) {
-          if (sqDist(coords[2 * i], coords[2 * i + 1], qx, qy) <= r2)
-            result.push(ids[i])
+          if (sqDist(coords[2 * i], coords[2 * i + 1], qx, qy) <= r2) result.push(ids[i])
         }
         continue
       }
@@ -164,8 +162,7 @@ function select(ids: number[], coords: number[], k: number, left: number, right:
       const m = k - left + 1
       const z = Math.log(n)
       const s = 0.5 * Math.exp((2 * z) / 3)
-      const sd =
-        0.5 * Math.sqrt((z * s * (n - s)) / n) * (m - n / 2 < 0 ? -1 : 1)
+      const sd = 0.5 * Math.sqrt((z * s * (n - s)) / n) * (m - n / 2 < 0 ? -1 : 1)
       const newLeft = Math.max(left, Math.floor(k - (m * s) / n + sd))
       const newRight = Math.min(right, Math.floor(k + ((n - m) * s) / n + sd))
       select(ids, coords, k, newLeft, newRight, inc)

@@ -4,13 +4,13 @@
 matching and `4AE3A0` protection using synchronous ports supplied by the
 current authoritative invocation. A result is a native category:
 
-| Protection | Meaning |
-| --- | --- |
-| 4 | Same object |
-| 3 | Subject is the observer's nonnull direct leader |
-| 1 | Party, leader, faction or PC-reputation alliance |
-| 2 | Observer is social class 5 and both NPC origins match a nonzero value |
-| 0 | None of the preceding cases |
+| Protection | Meaning                                                               |
+| ---------- | --------------------------------------------------------------------- |
+| 4          | Same object                                                           |
+| 3          | Subject is the observer's nonnull direct leader                       |
+| 1          | Party, leader, faction or PC-reputation alliance                      |
+| 2          | Observer is social class 5 and both NPC origins match a nonzero value |
+| 0          | None of the preceding cases                                           |
 
 The self and leader cases precede the observer's MindControlled spell flag.
 That flag excludes the later alliance and guard-origin cases. Alliance

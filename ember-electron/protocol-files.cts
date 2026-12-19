@@ -15,7 +15,11 @@ export function containedPath(root: string, candidate: string): boolean {
 
 // The asset URL's host is the first directory: asset://gfx/2D/Interface/...
 // Resolve only inside the selected root, including when it contains symlinks.
-export function resolveProtocolFile(root: string, rawUrl: string, { scheme, host, index = false, caseInsensitive = false }: ProtocolFileOptions = {}): string | null {
+export function resolveProtocolFile(
+  root: string,
+  rawUrl: string,
+  { scheme, host, index = false, caseInsensitive = false }: ProtocolFileOptions = {},
+): string | null {
   const url = new URL(rawUrl)
   if (url.protocol !== `${scheme}:` || url.username || url.password || url.port) {
     throw new Error('Invalid local protocol URL')
@@ -84,23 +88,34 @@ export function resolveProtocolVirtualPath(rawUrl: string, { scheme, host }: Pro
 export function protocolMimeType(virtualPath: string): string {
   const ext = path.posix.extname(virtualPath).toLowerCase()
   switch (ext) {
-    case '.png': return 'image/png'
-    case '.gif': return 'image/gif'
+    case '.png':
+      return 'image/png'
+    case '.gif':
+      return 'image/gif'
     case '.jpg':
-    case '.jpeg': return 'image/jpeg'
-    case '.bmp': return 'image/bmp'
-    case '.webp': return 'image/webp'
-    case '.svg': return 'image/svg+xml'
-    case '.json': return 'application/json; charset=utf-8'
-    case '.css': return 'text/css; charset=utf-8'
-    case '.wav': return 'audio/wav'
-    case '.mp3': return 'audio/mpeg'
-    case '.ogg': return 'audio/ogg'
+    case '.jpeg':
+      return 'image/jpeg'
+    case '.bmp':
+      return 'image/bmp'
+    case '.webp':
+      return 'image/webp'
+    case '.svg':
+      return 'image/svg+xml'
+    case '.json':
+      return 'application/json; charset=utf-8'
+    case '.css':
+      return 'text/css; charset=utf-8'
+    case '.wav':
+      return 'audio/wav'
+    case '.mp3':
+      return 'audio/mpeg'
+    case '.ogg':
+      return 'audio/ogg'
     case '.txt':
     case '.mes':
-    case '.ts': return 'text/plain; charset=utf-8'
-    default: return 'application/octet-stream'
+    case '.ts':
+      return 'text/plain; charset=utf-8'
+    default:
+      return 'application/octet-stream'
   }
 }
-
-

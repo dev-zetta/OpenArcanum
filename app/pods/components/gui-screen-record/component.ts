@@ -5,8 +5,6 @@ import { setComponentTemplate } from '@ember/component'
 import template from './layout.hbs'
 import GuiWidget from '../gui-widget'
 
-
-
 import { action, computed } from '@ember/object'
 import { service } from '@ember/service'
 
@@ -20,7 +18,6 @@ class GuiScreenRecord extends GuiWidget {
   mediaStream?: MediaStream
   intervalObj?: ReturnType<typeof setInterval>
   chunks: Blob[] = []
-
 
   @service
   declare google: GoogleService
@@ -40,52 +37,56 @@ class GuiScreenRecord extends GuiWidget {
   }
 
   default: WidgetDefinition = {
-    size: [`100%`, `100%`]
+    size: [`100%`, `100%`],
   }
 
-
-
-  didInsertElement() : this {
+  didInsertElement(): this {
     super.didInsertElement()
 
     let google = this.get(`google`).api
     if (google) {
       this.youTube = google.getService(`youtube`)
 
-      google.getAuthUrl(this.youTube).then((authUrl) => {
-        this.set(`authUrl`, authUrl)
-      }).catch((e) => {
-        console.log(e)
-      })
+      google
+        .getAuthUrl(this.youTube)
+        .then(authUrl => {
+          this.set(`authUrl`, authUrl)
+        })
+        .catch(e => {
+          console.log(e)
+        })
     }
-  
+
     return this
   }
 
   async initRecorder() {
     const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: 15 }, audio: false
+      video: { frameRate: 15 },
+      audio: false,
     })
     this.handleStream(stream)
     return stream
   }
 
   start() {
-    this.initRecorder().then((stream) => {
-      this.set(`recording`, true)
-      this.set(`recordTime`, 0)
+    this.initRecorder()
+      .then(stream => {
+        this.set(`recording`, true)
+        this.set(`recordTime`, 0)
 
-      this.mediaRecorder?.start()
+        this.mediaRecorder?.start()
 
-      const startDate = new Date()
-      this.intervalObj = setInterval(() => {
-        let endDate = new Date()
-        let seconds = (endDate.getTime() - startDate.getTime()) / 1000
-        this.set(`recordTime`, Number(seconds.toFixed(2)))
-      }, 500)
+        const startDate = new Date()
+        this.intervalObj = setInterval(() => {
+          let endDate = new Date()
+          let seconds = (endDate.getTime() - startDate.getTime()) / 1000
+          this.set(`recordTime`, Number(seconds.toFixed(2)))
+        }, 500)
 
-      console.log(this.mediaRecorder?.state)
-    }).catch(error => this.handleError(error))
+        console.log(this.mediaRecorder?.state)
+      })
+      .catch(error => this.handleError(error))
   }
 
   stop() {
@@ -120,13 +121,13 @@ class GuiScreenRecord extends GuiWidget {
     }
   }
 
-  willDestroyElement() : this {
+  willDestroyElement(): this {
     clearInterval(this.intervalObj)
     if (this.mediaRecorder?.state === 'recording') this.mediaRecorder?.stop()
     this.mediaStream?.getTracks().forEach(track => track.stop())
     if (this.downloadUrl) URL.revokeObjectURL(this.downloadUrl)
     super.willDestroyElement()
-  
+
     return this
   }
 
@@ -159,7 +160,7 @@ class GuiScreenRecord extends GuiWidget {
     this.set(`uploading`, true)
     this.youTube?.upload(
       {
-        params: {part: `snippet,status` },
+        params: { part: `snippet,status` },
         properties: {
           'snippet.categoryId': `22`,
           'snippet.defaultLanguage': ``,
@@ -169,18 +170,18 @@ class GuiScreenRecord extends GuiWidget {
           'status.embeddable': ``,
           'status.license': ``,
           'status.privacyStatus': `private`,
-          'status.publicStatsViewable': ``
+          'status.publicStatsViewable': ``,
         },
-        mediaFilename: this.get(`localVideoPath`)
+        mediaFilename: this.get(`localVideoPath`),
       },
-      (stats) => {
+      stats => {
         if (stats.percentComplete === 100) {
           this.set(`uploading`, false)
         } else {
         }
 
         this.set(`uploadProgress`, stats.percentComplete)
-      }
+      },
     )
   }
 }

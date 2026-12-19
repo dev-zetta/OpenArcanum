@@ -125,13 +125,13 @@ Each uses a canonical owned-scenario Fate reward, without editing RNG, health,
 positions or immutable identities. These are test rewards, not verified retail
 quest awards. All five select damage multiplier0x08; none is a knockdown witness.
 
-| Receipt | NPC HP before/after player hit | Player XP before/after |
-| --- | --- | --- |
-| critical6815 | 43 / 37 | 32 / 48 |
-| critical6817 | 37 / 33 | 48 / 57 |
-| critical6819 | 33 / 30 | 57 / 65 |
-| critical6823 | 30 / 27 | 65 / 73 |
-| critical6826 | 25 / 22 | 73 / 81 |
+| Receipt      | NPC HP before/after player hit | Player XP before/after |
+| ------------ | ------------------------------ | ---------------------- |
+| critical6815 | 43 / 37                        | 32 / 48                |
+| critical6817 | 37 / 33                        | 48 / 57                |
+| critical6819 | 33 / 30                        | 57 / 65                |
+| critical6823 | 30 / 27                        | 65 / 73                |
+| critical6826 | 25 / 22                        | 73 / 81                |
 
 Each actual hit passes applied undo and late-participant rollback against all50
 gameplay checkpoint sections, then commits with once-only Fate consumption.

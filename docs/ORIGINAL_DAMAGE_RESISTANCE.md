@@ -9,13 +9,13 @@ it does not yet enable an NPC hit-point damage writer.
 
 Resistance identities retain the original numeric values:
 
-| ID | Resistance |
-| --- | --- |
-| 0 | Normal |
-| 1 | Fire |
-| 2 | Electrical |
-| 3 | Poison |
-| 4 | Magic |
+| ID  | Resistance |
+| --- | ---------- |
+| 0   | Normal     |
+| 1   | Fire       |
+| 2   | Electrical |
+| 3   | Poison     |
+| 4   | Magic      |
 
 The query reads the target's base `RESISTANCE_IDX` cell first. For a PC or NPC,
 it then queries every native worn slot from **1000 through 1008**, retaining the

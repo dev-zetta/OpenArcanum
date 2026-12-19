@@ -17,7 +17,6 @@
  *     }
  */
 
-
 /**
  * @type {object}
  * @property {string} FLOAT32 Seriablizable float
@@ -84,7 +83,7 @@ const TYPES = {
    * @alias TYPES.LIST
    * @memberof! BaseTypes#
    */
-  LIST: `list`
+  LIST: `list`,
 }
 
 export default TYPES

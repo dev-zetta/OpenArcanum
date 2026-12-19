@@ -13,7 +13,7 @@ class TwoVector extends Serializable {
   static get netScheme() {
     return {
       x: { type: 'float' },
-      y: { type: 'float' }
+      y: { type: 'float' },
     }
   }
 

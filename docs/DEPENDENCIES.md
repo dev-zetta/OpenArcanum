@@ -5,20 +5,20 @@ lockfile. Runtime/build dependency versions were checked against npm's stable
 release metadata and upstream Ember/Electron releases during the October 11
 upgrade. The October 13 migration added TypeScript 7 across owned source.
 
-| Area | Current version |
-| --- | --- |
-| Development runtime | Node 24 LTS, >=24.11.0; npm >=11 |
-| TypeScript native compiler | 7.0.2 |
-| Electron | 44.7.0 |
-| Ember / Ember CLI | 7.3.0 |
-| Ember Data legacy model/store packages / WarpDrive | 5.9.1 |
-| Vite | 8.3.4 |
-| Embroider core / compat / Vite plugin | 4.6.9 / 4.1.27 / 1.7.15 |
-| PixiJS / Viewport / filters | 8.22.0 / 6.0.3 / 6.1.5 |
-| Socket.IO / client / MessagePack parser | 4.8.4 / 4.8.4 / 3.0.2 |
-| esbuild / Sass | 0.28.2 / 1.105.1 |
-| Babel core / TypeScript syntax transform | 7.29.7 / 7.29.9 |
-| Converter iconv-lite | 0.7.3 |
+| Area                                               | Current version                  |
+| -------------------------------------------------- | -------------------------------- |
+| Development runtime                                | Node 24 LTS, >=24.11.0; npm >=11 |
+| TypeScript native compiler                         | 7.0.2                            |
+| Electron                                           | 44.7.0                           |
+| Ember / Ember CLI                                  | 7.3.0                            |
+| Ember Data legacy model/store packages / WarpDrive | 5.9.1                            |
+| Vite                                               | 8.3.4                            |
+| Embroider core / compat / Vite plugin              | 4.6.9 / 4.1.27 / 1.7.15          |
+| PixiJS / Viewport / filters                        | 8.22.0 / 6.0.3 / 6.1.5           |
+| Socket.IO / client / MessagePack parser            | 4.8.4 / 4.8.4 / 3.0.2            |
+| esbuild / Sass                                     | 0.28.2 / 1.105.1                 |
+| Babel core / TypeScript syntax transform           | 7.29.7 / 7.29.9                  |
+| Converter iconv-lite                               | 0.7.3                            |
 
 Exact direct versions and transitive integrity hashes are committed in the root
 manifest and lockfile. Do not use `--legacy-peer-deps` or `--force` to bypass peer

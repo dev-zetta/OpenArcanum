@@ -27,7 +27,16 @@ export default class Quadtree<T extends Bounds2Like = Bounds2Like> {
   declare maxObjects: number
   declare maxLevels: number
   declare level: number
-  declare bounds: { x: number; y: number; width: number; height: number; subWidth: number; subHeight: number; right: number; bottom: number }
+  declare bounds: {
+    x: number
+    y: number
+    width: number
+    height: number
+    subWidth: number
+    subHeight: number
+    right: number
+    bottom: number
+  }
   declare objects: T[]
   declare nodes: Quadtree<T>[]
   declare _empty: T[]
@@ -98,7 +107,7 @@ export default class Quadtree<T extends Bounds2Like = Bounds2Like> {
       subWidth: Math.floor(width / 2),
       subHeight: Math.floor(height / 2),
       right: Math.round(x) + Math.floor(width / 2),
-      bottom: Math.round(y) + Math.floor(height / 2)
+      bottom: Math.round(y) + Math.floor(height / 2),
     }
 
     this.objects.length = 0
@@ -141,7 +150,7 @@ export default class Quadtree<T extends Bounds2Like = Bounds2Like> {
       this.bounds.subHeight,
       this.maxObjects,
       this.maxLevels,
-      this.level + 1
+      this.level + 1,
     )
 
     //  top left node
@@ -152,7 +161,7 @@ export default class Quadtree<T extends Bounds2Like = Bounds2Like> {
       this.bounds.subHeight,
       this.maxObjects,
       this.maxLevels,
-      this.level + 1
+      this.level + 1,
     )
 
     //  bottom left node
@@ -163,7 +172,7 @@ export default class Quadtree<T extends Bounds2Like = Bounds2Like> {
       this.bounds.subHeight,
       this.maxObjects,
       this.maxLevels,
-      this.level + 1
+      this.level + 1,
     )
 
     //  bottom right node
@@ -174,7 +183,7 @@ export default class Quadtree<T extends Bounds2Like = Bounds2Like> {
       this.bounds.subHeight,
       this.maxObjects,
       this.maxLevels,
-      this.level + 1
+      this.level + 1,
     )
   }
 

@@ -1,6 +1,12 @@
 import PhysicsEngine from './PhysicsEngine'
 import type { PhysicsOptions, ObjectFilter } from './PhysicsTypes'
-import { loadOptionalProvider, type CannonProvider, type CannonWorld, type CannonBody, type CannonBodyOptions } from './OptionalProviders'
+import {
+  loadOptionalProvider,
+  type CannonProvider,
+  type CannonWorld,
+  type CannonBody,
+  type CannonBodyOptions,
+} from './OptionalProviders'
 
 /** Optional three dimensional physics adapter. */
 export default class CannonPhysicsEngine extends PhysicsEngine {
@@ -8,15 +14,28 @@ export default class CannonPhysicsEngine extends PhysicsEngine {
   CANNON: CannonProvider
   constructor(options: PhysicsOptions = {}, provider?: CannonProvider) {
     super(options)
-    this.CANNON = provider || loadOptionalProvider<CannonProvider>('cannon', ['World', 'NaiveBroadphase', 'Sphere', 'Box', 'Vec3', 'Body', 'Material', 'Cylinder'])
+    this.CANNON =
+      provider ||
+      loadOptionalProvider<CannonProvider>('cannon', [
+        'World',
+        'NaiveBroadphase',
+        'Sphere',
+        'Box',
+        'Vec3',
+        'Body',
+        'Material',
+        'Cylinder',
+      ])
     this.options.dt ||= 1 / 60
-    const world = this.world = new this.CANNON.World()
+    const world = (this.world = new this.CANNON.World())
     world.quatNormalizeSkip = 0
     world.quatNormalizeFast = false
     world.gravity.set(0, -10, 0)
     world.broadphase = new this.CANNON.NaiveBroadphase()
   }
-  step(dt: number, _objectFilter?: ObjectFilter): void { this.world.step(dt || this.options.dt!) }
+  step(dt: number, _objectFilter?: ObjectFilter): void {
+    this.world.step(dt || this.options.dt!)
+  }
   addSphere(radius: number, mass: number): CannonBody {
     const shape = new this.CANNON.Sphere(radius)
     const body = new this.CANNON.Body({ mass, shape })
@@ -39,5 +58,7 @@ export default class CannonPhysicsEngine extends PhysicsEngine {
     this.world.addBody(body)
     return body
   }
-  removeObject(body: CannonBody): void { this.world.removeBody(body) }
+  removeObject(body: CannonBody): void {
+    this.world.removeBody(body)
+  }
 }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type {WebContents} from 'electron'
-const {randomBytes}=require('node:crypto') as typeof import('node:crypto')
-type Value=Awaited<ReturnType<WebContents['executeJavaScript']>>
-const INSTALL=String.raw`function(key,expected){
+import type { WebContents } from 'electron'
+const { randomBytes } = require('node:crypto') as typeof import('node:crypto')
+type Value = Awaited<ReturnType<WebContents['executeJavaScript']>>
+const INSTALL = String.raw`function(key,expected){
  const c=globalThis.AGate?._engine?.client,map=c?.map,manager=map?.entityManager,pixi=c?.scene?.pixi,renderer=pixi?.renderer,stage=pixi?.stage,target=renderer?.view?.renderTarget,runner=renderer?.runners?.postrender,socket=c?.authority?.socket;
  const check=(v,m)=>{if(!v)throw Error(m)},frames=[],errors=[];let closed=false,attached=false,last='',passes=0,speaker=null,count=0;
  check(!Object.hasOwn(globalThis,key)&&c?.ready&&socket?.connected&&runner&&target,'Actual H renderer/socket required');
@@ -21,12 +21,39 @@ const INSTALL=String.raw`function(key,expected){
 }`
 /** Observes the actual stage postrender only. Never renders, updates a Sprite,
  * sets a frame, sends gameplay, or drives simulation time. */
-async function attachSourceNpcHealingObserver(contents:WebContents,context:object,deadline:number){
- const key='__openarcanumHealingDraw_'+randomBytes(16).toString('hex')
- const evaluate=async(source:string):Promise<Value>=>{let timer:ReturnType<typeof setTimeout>|undefined;try{return await Promise.race([contents.executeJavaScript(source),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('H draw observer read timeout')),Math.max(1,deadline-Date.now()))})])}finally{clearTimeout(timer)}}
- const access=(op:string)=>'(()=>{const o=globalThis['+JSON.stringify(key)+'];if(!o)throw Error("H observer missing");return o.'+op+'()})()'
- const installed=await evaluate('('+INSTALL+')('+JSON.stringify(key)+','+JSON.stringify(context)+')');if(!installed?.installed)throw Error('H draw observer install failed')
- let disposed=false;return{read:()=>evaluate(access('read')),async dispose(){if(disposed)return{detached:true};const value=await evaluate(access('dispose'));disposed=true;return value}}
+async function attachSourceNpcHealingObserver(contents: WebContents, context: object, deadline: number) {
+  const key = '__openarcanumHealingDraw_' + randomBytes(16).toString('hex')
+  const evaluate = async (source: string): Promise<Value> => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        contents.executeJavaScript(source),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(Error('H draw observer read timeout')), Math.max(1, deadline - Date.now()))
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  const access = (op: string) =>
+    '(()=>{const o=globalThis[' +
+    JSON.stringify(key) +
+    '];if(!o)throw Error("H observer missing");return o.' +
+    op +
+    '()})()'
+  const installed = await evaluate('(' + INSTALL + ')(' + JSON.stringify(key) + ',' + JSON.stringify(context) + ')')
+  if (!installed?.installed) throw Error('H draw observer install failed')
+  let disposed = false
+  return {
+    read: () => evaluate(access('read')),
+    async dispose() {
+      if (disposed) return { detached: true }
+      const value = await evaluate(access('dispose'))
+      disposed = true
+      return value
+    },
+  }
 }
-module.exports={attachSourceNpcHealingObserver}
+module.exports = { attachSourceNpcHealingObserver }
 export type {}

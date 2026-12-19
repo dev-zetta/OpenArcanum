@@ -9,7 +9,13 @@ import GuiWidget from '../gui-widget'
 const Utils = runtimeUtils
 
 class GuiText extends GuiWidget {
-  @computed('widget.value', 'widget.options.bitmapFont', 'widget.options.bitmapColor', 'widget.options.bitmapAlign', 'widget.options.zeroPad')
+  @computed(
+    'widget.value',
+    'widget.options.bitmapFont',
+    'widget.options.bitmapColor',
+    'widget.options.bitmapAlign',
+    'widget.options.zeroPad',
+  )
   get renderedBitmap(): SafeString | null {
     const fontKey = this.widget?.options?.bitmapFont
     if (!fontKey) return null
@@ -31,7 +37,11 @@ class GuiText extends GuiWidget {
       value = value.join(`\n`)
     }
     const pad = this.widget?.options?.zeroPad
-    if (typeof pad === 'number' && pad > 0 && ((typeof value === 'number' && value >= 0) || (typeof value === 'string' && /^\d+$/.test(value.trim())))) {
+    if (
+      typeof pad === 'number' &&
+      pad > 0 &&
+      ((typeof value === 'number' && value >= 0) || (typeof value === 'string' && /^\d+$/.test(value.trim())))
+    ) {
       value = String(Math.round(Number(value))).padStart(pad, '0')
     }
     this.set(`widget.value`, value)

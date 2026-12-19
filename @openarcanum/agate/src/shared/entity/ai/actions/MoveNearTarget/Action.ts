@@ -16,7 +16,7 @@ export default class MoveNearTarget extends Action {
       onStart() {
         context.target = {
           location: targetEntity.base.location,
-          nextTo: true
+          nextTo: true,
         }
       },
 
@@ -29,7 +29,7 @@ export default class MoveNearTarget extends Action {
         //   return false
         // }
         return true
-      }
+      },
     }
   }
 }

@@ -22,9 +22,9 @@ From this workspace, `npm start` builds and opens the older converter. Its
 entry point also remains available to workspace callers.
 
 ```js
-const executor = require('@openarcanum/asset-converter').executor;
+const executor = require('@openarcanum/asset-converter').executor
 
-executor.start(arcanumPath, outputPath);
+executor.start(arcanumPath, outputPath)
 ```
 ## License
 

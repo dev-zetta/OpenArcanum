@@ -21,11 +21,11 @@ as completed work on an invented historical day.
 
 Three first-party repositories were imported into this source-only monorepo:
 
-| History | Imported commits | Historical branch references |
-| --- | --- | --- |
-| Electron / AGate application | 26 | Main descends from the former `pixi` branch; `archive/electron-master` preserves the older master reference. |
-| Asset database | 12 | `archive/asset-db/master`; retail-derived payloads are excluded. |
-| Asset converter | 39 | `archive/asset-converter/master`, `archive/asset-converter/dev`, `archive/asset-converter/GlobalConverter`. |
+| History                      | Imported commits | Historical branch references                                                                                 |
+| ---------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| Electron / AGate application | 26               | Main descends from the former `pixi` branch; `archive/electron-master` preserves the older master reference. |
+| Asset database               | 12               | `archive/asset-db/master`; retail-derived payloads are excluded.                                             |
+| Asset converter              | 39               | `archive/asset-converter/master`, `archive/asset-converter/dev`, `archive/asset-converter/GlobalConverter`.  |
 
 All 77 historical commits are retained, including commits whose asset-only
 changes become empty after filtering. The GlobalConverter branch contains six

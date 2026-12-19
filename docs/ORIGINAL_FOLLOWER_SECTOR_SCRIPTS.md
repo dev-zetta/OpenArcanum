@@ -79,10 +79,10 @@ The sector export is documented in [sector scripts](ORIGINAL_SECTOR_SCRIPTS.md).
 The additional private primary exports are under
 `local-data/research/original-ground-queries-2026-10-17/`:
 
-| Export | Report SHA-256 | Postexit finalizer SHA-256 |
-| --- | --- | --- |
-| `original-trap-script-gate-primary-attempt1` | `a195ca71d2188d03dabd9fef67e314d4a97e45fac65ec9089426052394b56b58` | `f199739122b01cf646364220db3fe3c405b910cf35847be840a4446b89e73ef6` |
-| `original-trap-script-metadata-primary-attempt1` | `ccb4a6c8e010c4dfceeb9c344e9400cf172e1ddade9d55363df9fc630d0a1a88` | `383b5f95ec8f911a093e6e6fc20b8af9a633853649dadea99282285f871ac86c` |
+| Export                                              | Report SHA-256                                                     | Postexit finalizer SHA-256                                         |
+| --------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `original-trap-script-gate-primary-attempt1`        | `a195ca71d2188d03dabd9fef67e314d4a97e45fac65ec9089426052394b56b58` | `f199739122b01cf646364220db3fe3c405b910cf35847be840a4446b89e73ef6` |
+| `original-trap-script-metadata-primary-attempt1`    | `ccb4a6c8e010c4dfceeb9c344e9400cf172e1ddade9d55363df9fc630d0a1a88` | `383b5f95ec8f911a093e6e6fc20b8af9a633853649dadea99282285f871ac86c` |
 | `original-script-metadata-loading-primary-attempt1` | `a2cc6b469239af1d4a06549c37e6d957bdb97dca9aa58e27b0f3c13a8b8751e1` | `fc59cdba1277f7501c7a2b729e4af4e93c28e678c33e00621567d98231713f99` |
 
 All seven additional bodies and raw windows match the supplied executable.

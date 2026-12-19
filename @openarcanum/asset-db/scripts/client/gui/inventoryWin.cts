@@ -7,7 +7,7 @@ const definition = {
   style: { marginLeft: `calc(50% - 42px)`, marginRight: `auto` },
   visible: false,
   options: {
-    title: `Backpack Inventory`
+    title: `Backpack Inventory`,
   },
 
   components: {
@@ -19,8 +19,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:inventorySort`)
-        }
-      }
+        },
+      },
     },
     takeBtn: {
       type: `button`,
@@ -29,13 +29,13 @@ const definition = {
       options: {
         tooltip: `Use Item`,
         hoverSprite: `UseBoxON`,
-        activeSprite: `UseBoxON`
+        activeSprite: `UseBoxON`,
       },
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:inventoryUse`)
-        }
-      }
+        },
+      },
     },
     dropBtn: {
       type: `button`,
@@ -44,15 +44,15 @@ const definition = {
       options: {
         tooltip: `Drop Item`,
         hoverSprite: `DropON`,
-        activeSprite: `DropON`
+        activeSprite: `DropON`,
       },
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:inventoryDrop`)
-        }
-      }
-    }
-  }
+        },
+      },
+    },
+  },
 } satisfies WidgetDefinition
 
 export = definition

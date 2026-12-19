@@ -10,8 +10,8 @@ const Credentials = {
     auth_provider_x509_cert_url: `https://www.googleapis.com/oauth2/v1/certs`,
     client_secret: process.env.OPENARCANUM_GOOGLE_CLIENT_SECRET || ``,
     redirect_uris: [`http://localhost/oauth`],
-    javascript_origins: [`http://localhost`]
-  }
+    javascript_origins: [`http://localhost`],
+  },
 }
 
 export default class GoogleApis {

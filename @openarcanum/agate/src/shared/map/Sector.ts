@@ -4,10 +4,19 @@ export interface Tile {
   location?: Location
   [key: string]: unknown
 }
-export interface SectorDocument { tiles: (Tile | null | undefined)[][]; lights?: Record<string, unknown>[]; roofs?: unknown[]; roof?: unknown[] }
+export interface SectorDocument {
+  tiles: (Tile | null | undefined)[][]
+  lights?: Record<string, unknown>[]
+  roofs?: unknown[]
+  roof?: unknown[]
+}
 import type GameMap from './GameMap'
 import type Entity from '../entity/Entity'
-import type {EntityAllocationLease, InitialSpatialAcquisition, InitialSpatialAcquisitionRecorder} from '../entity/Manager'
+import type {
+  EntityAllocationLease,
+  InitialSpatialAcquisition,
+  InitialSpatialAcquisitionRecorder,
+} from '../entity/Manager'
 import type GameEngine from '../GameEngine'
 import type AssetLoader from '../assets/AssetLoader'
 import type { SectorFlatBufferView } from '../cache/RuntimeFlatBufferCache'
@@ -16,8 +25,11 @@ import type EventEmitter from '../misc/EventEmitter'
 import Location from '../Location'
 
 export interface InitialSectorAcquisition {
-  readonly actor: WeakRef<Entity>; readonly lease: EntityAllocationLease
-  readonly id: string; readonly sourcePath: string; readonly mapId: string
+  readonly actor: WeakRef<Entity>
+  readonly lease: EntityAllocationLease
+  readonly id: string
+  readonly sourcePath: string
+  readonly mapId: string
   readonly location: readonly [number, number]
 }
 export default class Sector {
@@ -69,7 +81,10 @@ export default class Sector {
     // Manager -> Npc -> Waypoint -> Location runtime chain. The server boundary
     // authenticates this recorder through captured genuine Manager intrinsics.
     const manager = map.entityManager
-    this.#initialRecorder = typeof manager?.initialSpatialAcquisitionRecorder === 'function' ? manager.initialSpatialAcquisitionRecorder() : null
+    this.#initialRecorder =
+      typeof manager?.initialSpatialAcquisitionRecorder === 'function'
+        ? manager.initialSpatialAcquisitionRecorder()
+        : null
     if (!this.#initialRecorder) this.#initialAcquisitions = null
 
     //this.onEntityLoad = null
@@ -164,26 +179,47 @@ export default class Sector {
 
     this.entities.set(entity.id, entity)
     const recorder = this.#initialRecorder
-    if (recorder && this.#initialAcquisitions && this.map.entityManager.initialSpatialAcquisitionRecorder() === recorder) {
+    if (
+      recorder &&
+      this.#initialAcquisitions &&
+      this.map.entityManager.initialSpatialAcquisitionRecorder() === recorder
+    ) {
       const point = entity.base.location
-      if (location !== point || entity.map !== this.map || !Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y) ||
-          point.sectorX !== this.x || point.sectorY !== this.y || this.map.entityManager.entities.get(entity.id) !== entity)
+      if (
+        location !== point ||
+        entity.map !== this.map ||
+        !Number.isSafeInteger(point.x) ||
+        !Number.isSafeInteger(point.y) ||
+        point.sectorX !== this.x ||
+        point.sectorY !== this.y ||
+        this.map.entityManager.entities.get(entity.id) !== entity
+      )
         throw new Error('Initial spatial acquisition requires its actual registered native pose')
-      this.#initialAcquisitions.push(Object.freeze({actor: new WeakRef(entity), lease: recorder.capture(entity), id: entity.id,
-        sourcePath: entity.sourcePath, mapId: this.map.id, location: Object.freeze([point.x, point.y]) as readonly [number, number]}))
+      this.#initialAcquisitions.push(
+        Object.freeze({
+          actor: new WeakRef(entity),
+          lease: recorder.capture(entity),
+          id: entity.id,
+          sourcePath: entity.sourcePath,
+          mapId: this.map.id,
+          location: Object.freeze([point.x, point.y]) as readonly [number, number],
+        }),
+      )
     }
   }
 
   /** One read after the Manager interval closes. A caller supplies no rows or
    * insertion indices; successful addEntity calls are the only private writer. */
   takeInitialSpatialAcquisitions(acquisition: InitialSpatialAcquisition): Readonly<{
-    recorder: InitialSpatialAcquisitionRecorder; rows: readonly InitialSectorAcquisition[]
+    recorder: InitialSpatialAcquisitionRecorder
+    rows: readonly InitialSectorAcquisition[]
   }> {
     if (!this.#initialRecorder || this.#initialRecorder.acquisition !== acquisition || !this.#initialAcquisitions)
       throw new Error('Initial Sector acquisitions are foreign, unavailable or consumed')
     this.map.entityManager.assertInitialSpatialAcquisition(acquisition, this.#initialRecorder)
-    const rows = Object.freeze(this.#initialAcquisitions);this.#initialAcquisitions = null
-    return Object.freeze({recorder: this.#initialRecorder, rows})
+    const rows = Object.freeze(this.#initialAcquisitions)
+    this.#initialAcquisitions = null
+    return Object.freeze({ recorder: this.#initialRecorder, rows })
   }
 
   /**
@@ -192,7 +228,7 @@ export default class Sector {
    * @param types
    * @returns {*}
    */
-  getTileEntities(tile: Tile, types: (string | import("../misc/Enum").EnumItem)[]): Record<string, Entity> {
+  getTileEntities(tile: Tile, types: (string | import('../misc/Enum').EnumItem)[]): Record<string, Entity> {
     let result: Record<string, Entity> = {}
     for (const type of types) {
       const list = tile[String(type)] as Record<string, Entity> | undefined
@@ -222,7 +258,7 @@ export default class Sector {
       //lll(`Replacing entity: ${name}`)
     }
 
-    (tile[name] as Record<string, Entity>)[entity.id] = entity
+    ;(tile[name] as Record<string, Entity>)[entity.id] = entity
     //tile[name].count++
   }
 
@@ -252,7 +288,7 @@ export default class Sector {
   async load(path: string, x: number, y: number) {
     lll(`Loading sector: ${path}`)
 
-    let data = await this.assetLoader.loadJsonFile(`${path}/Sector.json`) as SectorDocument | null
+    let data = (await this.assetLoader.loadJsonFile(`${path}/Sector.json`)) as SectorDocument | null
     ///lll(`...Loaded`)
 
     if (!data || !Array.isArray(data.tiles)) {
@@ -267,7 +303,7 @@ export default class Sector {
     // sector instance and must never be attached to the cached source objects.
     const sourceTiles = structuredClone(data.tiles)
     this.tiles = Array.from({ length: Sector.Height }, (_, ty) =>
-      Array.from({ length: Sector.Width }, (_, tx) => sourceTiles[tx]?.[ty])
+      Array.from({ length: Sector.Width }, (_, tx) => sourceTiles[tx]?.[ty]),
     )
     this.x = x
     this.y = y
@@ -281,7 +317,7 @@ export default class Sector {
     // roof graphics or enabling the unfinished roof renderer.
     this.roofs = sourceRoofs.some(Array.isArray)
       ? Array.from({ length: sourceRoofs.length }, (_, ry) =>
-          Array.from({ length: sourceRoofs.length }, (_, rx) => (sourceRoofs[rx] as unknown[] | null)?.[ry])
+          Array.from({ length: sourceRoofs.length }, (_, rx) => (sourceRoofs[rx] as unknown[] | null)?.[ry]),
         )
       : sourceRoofs
 

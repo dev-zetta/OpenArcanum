@@ -13,12 +13,12 @@ class GuiDraggable extends GuiWidget {
 
     this.getElement().css({
       left: `${x}px`,
-      top: `${y}px`
+      top: `${y}px`,
     })
 
     this.set(`widget.position`, {
       left: `${x}`,
-      top: `${y}`
+      top: `${y}`,
     })
   }
 
@@ -55,14 +55,14 @@ class GuiDraggable extends GuiWidget {
     e.preventDefault()
   }
 
-  didInsertElement() : this {
+  didInsertElement(): this {
     super.didInsertElement()
-  
+
     return this
   }
 
   // Remember to unbind the document event handlers
-  didDestroyElement() : this {
+  didDestroyElement(): this {
     return this
   }
 }

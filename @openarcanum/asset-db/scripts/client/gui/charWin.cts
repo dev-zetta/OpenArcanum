@@ -7,7 +7,7 @@ const definition = {
   style: { marginLeft: `calc(50% - 400px)`, marginRight: `auto` },
   visible: false,
   options: {
-    title: `Character Paperdoll`
+    title: `Character Paperdoll`,
   },
 
   components: {
@@ -15,74 +15,74 @@ const definition = {
       type: `image`,
       position: [11, 9],
       sprite: `lnspapr`,
-      style: { pointerEvents: `none` }
+      style: { pointerEvents: `none` },
     },
     attackIcon: {
       type: `icon`,
       position: [27, 320],
-      sprite: `TotalAttack`
+      sprite: `TotalAttack`,
     },
     defenseIcon: {
       type: `icon`,
       position: [255, 320],
-      sprite: `TotalDefens`
+      sprite: `TotalDefens`,
     },
 
     gauntletSlot: {
       type: `inventory-slot`,
       visible: false,
       position: [55, 107],
-      sprite: `CVRGauntlet`
+      sprite: `CVRGauntlet`,
     },
     helmetSlot: {
       type: `inventory-slot`,
       visible: false,
       position: [152, 107],
-      sprite: `CVRHelmet`
+      sprite: `CVRHelmet`,
     },
     rintSlot: {
       type: `inventory-slot`,
       visible: false,
       position: [247, 107],
-      sprite: `CVRRing1`
+      sprite: `CVRRing1`,
     },
     ringSlot2: {
       type: `inventory-slot`,
       visible: false,
       position: [279, 107],
-      sprite: `CVRRing2`
+      sprite: `CVRRing2`,
     },
     medalionSlot: {
       type: `inventory-slot`,
       visible: false,
       position: [247, 139],
-      sprite: `CVRMedalion`
+      sprite: `CVRMedalion`,
     },
     weaponSlot: {
       type: `inventory-slot`,
       visible: false,
       position: [23, 170],
-      sprite: `CVRWeapon`
+      sprite: `CVRWeapon`,
     },
     armorSlot: {
       type: `inventory-slot`,
       visible: false,
       position: [119, 171],
-      sprite: `CVRArmor`
+      sprite: `CVRArmor`,
     },
     shieldSlot: {
       type: `inventory-slot`,
       visible: false,
       position: [247, 171],
-      sprite: `CVRShield`
+      sprite: `CVRShield`,
     },
     bootSlot: {
       type: `inventory-slot`,
       visible: false,
       position: [150, 331],
-      sprite: `CVRBoot`
-    }
-  }
+      sprite: `CVRBoot`,
+    },
+  },
 } satisfies WidgetDefinition
 
 export = definition

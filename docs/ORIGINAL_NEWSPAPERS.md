@@ -8,9 +8,9 @@ Clients cannot mutate this campaign state.
 
 ```ts
 // Server script; a nonpriority story follows existing pending editions.
-ctx.game.queueNewspaper(articleId);
+ctx.game.queueNewspaper(articleId)
 // Priority inserts immediately after the current edition.
-ctx.game.queueNewspaper(urgentArticleId, true);
+ctx.game.queueNewspaper(urgentArticleId, true)
 ```
 
 Article IDs remain signed32 original identities. The typed SDK requires a
@@ -22,11 +22,11 @@ inside a script does not make its transaction committable.
 
 ## Native storage and ordering
 
-| Cells | Meaning |
-| --- | --- |
-| 0–3 | Historical editions, initially −1 |
-| 4 | Current edition, initially generic5000 |
-| 5–24 | Pending editions and significant unused tail storage |
+| Cells | Meaning                                              |
+| ----- | ---------------------------------------------------- |
+| 0–3   | Historical editions, initially −1                    |
+| 4     | Current edition, initially generic5000               |
+| 5–24  | Pending editions and significant unused tail storage |
 
 Fresh allocation has count5 and zeroes in cells5–24. Duplicate detection for
 article IDs below5000 scans **all cells4–24**, including cells beyond the count;
@@ -134,8 +134,8 @@ preserved as original font content rather than interpreted as an image URL.
 
 ```ts
 // Internal read-only content API; this grants no held-item Use permission.
-const document = newspaperContent.read(articleId, 'tarantian');
-const paragraphs = document.paragraphs;
+const document = newspaperContent.read(articleId, 'tarantian')
+const paragraphs = document.paragraphs
 ```
 
 Executable0056C050 reads the headline independently, then rows `articleId + 1`
@@ -243,7 +243,6 @@ Private evidence is in `local-data/research/2026-11-13-native-newspapers/`,
 `local-data/research/2026-11-13-native-newspaper-use/` and matching
 `local-data/test-results/2026-11-13-native-newspaper*` receipts. Retail scripts, symbols
 and research exports remain private. SDK, runtime and owned tests are GPL3 source.
-
 
 ## Native archive text-mode correction
 

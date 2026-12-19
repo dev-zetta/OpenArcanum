@@ -41,18 +41,18 @@ The following calculations use the owned effective attributes, which equal its
 base attributes in this neutral profile. Integer division truncates toward zero;
 positive divisions below are equivalent to floor. Final stat bounds still apply.
 
-| Private field | Neutral calculation | All attributes 8, level 1 |
-| --- | --- | ---: |
-| `maxHealth` | `WP + 2 × (ST + level) + 4` | 30 |
-| `maxFatigue` | `WP + 2 × (CN + level) + 4` | 30 |
-| `carryWeight` | `500 × ST`, bounded to 300–10,000 stone | 4,000 stone |
-| `damageBonus` | `ST − 10`; divide negative results by 2; double at ST 20 | −1 |
-| `armorClassAdjustment` | `DX − 10`, bounded to −9–95 | −2 |
-| `speed` | `DX`, plus 5 at DX 20, bounded to 1–100 | 8 |
-| `healRate` | `(CN + 1) / 3`, bounded to 1–6 | 3 |
-| `poisonRecovery` | `CN`, bounded to 1–20 | 8 |
-| `reactionModifier` | Beauty lookup; BE 20 gives 100; bounded to −65–200 | −7 |
-| `maxFollowers` | `CH / 4`, bounded to 1–7 | 2 |
+| Private field          | Neutral calculation                                      | All attributes 8, level 1 |
+| ---------------------- | -------------------------------------------------------- | ------------------------: |
+| `maxHealth`            | `WP + 2 × (ST + level) + 4`                              |                        30 |
+| `maxFatigue`           | `WP + 2 × (CN + level) + 4`                              |                        30 |
+| `carryWeight`          | `500 × ST`, bounded to 300–10,000 stone                  |               4,000 stone |
+| `damageBonus`          | `ST − 10`; divide negative results by 2; double at ST 20 |                        −1 |
+| `armorClassAdjustment` | `DX − 10`, bounded to −9–95                              |                        −2 |
+| `speed`                | `DX`, plus 5 at DX 20, bounded to 1–100                  |                         8 |
+| `healRate`             | `(CN + 1) / 3`, bounded to 1–6                           |                         3 |
+| `poisonRecovery`       | `CN`, bounded to 1–20                                    |                         8 |
+| `reactionModifier`     | Beauty lookup; BE 20 gives 100; bounded to −65–200       |                        −7 |
+| `maxFollowers`         | `CH / 4`, bounded to 1–7                                 |                         2 |
 
 Important boundaries include ST 9 damage **0**, rather than −1; CN 20 heal rate
 **6**, rather than 7; DX 20 speed **25**; and BE 20 reaction **100**, rather

@@ -48,8 +48,13 @@ export interface OriginalInventorySourceBuyList {
 export const ORIGINAL_INVENTORY_SOURCE_LIMITS = Object.freeze({ rowBytes: 1999, nameBytes: 69, entries: 300 })
 export class OriginalInventorySourceError extends Error {
   readonly code = 'ORIGINAL_INVENTORY_SOURCE_INVALID'
-  constructor(detail: string, readonly context: Readonly<{ sourceEntry: string; rowId?: number; entryIndex?: number }>) {
-    super(`Original inventory source ${context.sourceEntry}${context.rowId === undefined ? '' : ` row${context.rowId}`}: ${detail}`)
+  constructor(
+    detail: string,
+    readonly context: Readonly<{ sourceEntry: string; rowId?: number; entryIndex?: number }>,
+  ) {
+    super(
+      `Original inventory source ${context.sourceEntry}${context.rowId === undefined ? '' : ` row${context.rowId}`}: ${detail}`,
+    )
     this.name = 'OriginalInventorySourceError'
   }
 }
@@ -58,16 +63,34 @@ function fail(detail: string, options: Pick<Options, 'sourceEntry'>, rowId?: num
   throw new OriginalInventorySourceError(detail, Object.freeze({ sourceEntry: options.sourceEntry, rowId, entryIndex }))
 }
 function optionsSnapshot(options: Options): Options {
-  if (!options || typeof options !== 'object' || typeof options.sourceEntry !== 'string' || !options.sourceEntry ||
-    options.sourceEntry.length > 1024 || /[\x00-\x1f\x7f]/.test(options.sourceEntry) ||
-    typeof options.validateBasicPrototype !== 'function' || typeof options.validateResolvedPrototype !== 'function') {
+  if (
+    !options ||
+    typeof options !== 'object' ||
+    typeof options.sourceEntry !== 'string' ||
+    !options.sourceEntry ||
+    options.sourceEntry.length > 1024 ||
+    /[\x00-\x1f\x7f]/.test(options.sourceEntry) ||
+    typeof options.validateBasicPrototype !== 'function' ||
+    typeof options.validateResolvedPrototype !== 'function'
+  ) {
     return fail('A source entry and both synchronous prototype validators are required', { sourceEntry: '<unknown>' })
   }
-  return { sourceEntry: options.sourceEntry, validateBasicPrototype: options.validateBasicPrototype,
-    validateResolvedPrototype: options.validateResolvedPrototype }
+  return {
+    sourceEntry: options.sourceEntry,
+    validateBasicPrototype: options.validateBasicPrototype,
+    validateResolvedPrototype: options.validateResolvedPrototype,
+  }
 }
 function rowSnapshot(row: OriginalInventorySourceMesRow, options: Options): OriginalInventorySourceMesRow {
-  if (!row || typeof row !== 'object' || Array.isArray(row) || !Number.isSafeInteger(row.id) || row.id < 1 || row.id > 2147483647 || typeof row.text !== 'string') {
+  if (
+    !row ||
+    typeof row !== 'object' ||
+    Array.isArray(row) ||
+    !Number.isSafeInteger(row.id) ||
+    row.id < 1 ||
+    row.id > 2147483647 ||
+    typeof row.text !== 'string'
+  ) {
     return fail('Expected a positive INT32 MES identity and exact row text', options)
   }
   const { id, text } = row
@@ -90,7 +113,8 @@ function tokenizer(text: string): (delimiter: string) => string | null {
   }
 }
 function originalAtoi(text: string): number {
-  let cursor = 0, value = 0
+  let cursor = 0,
+    value = 0
   while (cursor < text.length && /[\t\n\v\f\r ]/.test(text[cursor])) cursor++
   const negative = text[cursor] === '-'
   if (negative || text[cursor] === '+') cursor++
@@ -99,68 +123,106 @@ function originalAtoi(text: string): number {
     if (digit < 0 || digit > 9) break
     value = (Math.imul(value, 10) + digit) | 0
   }
-  return negative ? (-value) | 0 : value
+  return negative ? -value | 0 : value
 }
 function synchronousTrue(value: unknown): value is true {
   // Invalid asynchronous validators still reject synchronously below. Observe
   // their eventual rejection so it cannot escape as an unrelated later fault.
   if (value !== null && (typeof value === 'object' || typeof value === 'function')) {
-    void Promise.resolve().then(() => value).catch(() => {})
+    void Promise.resolve()
+      .then(() => value)
+      .catch(() => {})
   }
   return value === true
 }
 function validatePrototype(prototype: number, options: Options, rowId: number, entryIndex: number): void {
-  if (!synchronousTrue(options.validateBasicPrototype(prototype))) fail(`Invalid basic prototype${prototype}`, options, rowId, entryIndex)
-  if (!synchronousTrue(options.validateResolvedPrototype(prototype))) fail(`Cannot resolve a valid prototype handle for${prototype}`, options, rowId, entryIndex)
+  if (!synchronousTrue(options.validateBasicPrototype(prototype)))
+    fail(`Invalid basic prototype${prototype}`, options, rowId, entryIndex)
+  if (!synchronousTrue(options.validateResolvedPrototype(prototype)))
+    fail(`Cannot resolve a valid prototype handle for${prototype}`, options, rowId, entryIndex)
 }
 function parseRecipe(row: OriginalInventorySourceMesRow, options: Options): OriginalInventorySourceRecipe {
-  const next = tokenizer(row.text), name = next(':')
+  const next = tokenizer(row.text),
+    name = next(':')
   if (name === null) fail('Row has no name token', options, row.id)
   if (name.length > ORIGINAL_INVENTORY_SOURCE_LIMITS.nameBytes) fail('Name exceeds69 bytes', options, row.id)
-  let token = next(','), minimum = 0, maximum = 0, firstPair = true
+  let token = next(','),
+    minimum = 0,
+    maximum = 0,
+    firstPair = true
   const entries: { index: number; chance: number; prototype: number }[] = []
   while (token !== null) {
-    if (entries.length >= ORIGINAL_INVENTORY_SOURCE_LIMITS.entries) fail('Row exceeds300 item entries', options, row.id, entries.length)
-    const first = originalAtoi(token), secondToken = next(' ')
+    if (entries.length >= ORIGINAL_INVENTORY_SOURCE_LIMITS.entries)
+      fail('Row exceeds300 item entries', options, row.id, entries.length)
+    const first = originalAtoi(token),
+      secondToken = next(' ')
     if (secondToken === null) fail('Incomplete numeric pair', options, row.id, entries.length)
     const second = originalAtoi(secondToken)
-    if (firstPair) { minimum = first; maximum = second; firstPair = false }
-    else {
+    if (firstPair) {
+      minimum = first
+      maximum = second
+      firstPair = false
+    } else {
       validatePrototype(second, options, row.id, entries.length)
       entries.push(Object.freeze({ index: entries.length, chance: first, prototype: second }))
     }
     token = next(',')
   }
-  return Object.freeze({ id: row.id, sourceEntry: options.sourceEntry, name,
-    gold: Object.freeze({ minimum, maximum }), entries: Object.freeze(entries) })
+  return Object.freeze({
+    id: row.id,
+    sourceEntry: options.sourceEntry,
+    name,
+    gold: Object.freeze({ minimum, maximum }),
+    entries: Object.freeze(entries),
+  })
 }
 /** No chance/range normalization or prototype deduplication is performed. */
-export function parseOriginalInventorySourceRow(row: OriginalInventorySourceMesRow, options: Options): OriginalInventorySourceRecipe {
+export function parseOriginalInventorySourceRow(
+  row: OriginalInventorySourceMesRow,
+  options: Options,
+): OriginalInventorySourceRecipe {
   const capturedOptions = optionsSnapshot(options)
   return parseRecipe(rowSnapshot(row, capturedOptions), capturedOptions)
 }
 /** 004BF390 requires at least one set; 004BF640 requires identities1..N in MES
  * iteration order. The caller supplies that order; this reader never sorts. */
-export function parseOriginalInventorySourceRows(rows: readonly OriginalInventorySourceMesRow[], options: Options): readonly OriginalInventorySourceRecipe[] {
+export function parseOriginalInventorySourceRows(
+  rows: readonly OriginalInventorySourceMesRow[],
+  options: Options,
+): readonly OriginalInventorySourceRecipe[] {
   const capturedOptions = optionsSnapshot(options)
   if (!Array.isArray(rows) || rows.length === 0) fail('Expected at least one source set', capturedOptions)
   const capturedRows = Array.from(rows, row => rowSnapshot(row, capturedOptions))
-  for (const [index, row] of capturedRows.entries()) if (row.id !== index + 1) fail('Source set identities must be continuous from1 in MES order', capturedOptions, row.id)
+  for (const [index, row] of capturedRows.entries())
+    if (row.id !== index + 1)
+      fail('Source set identities must be continuous from1 in MES order', capturedOptions, row.id)
   return Object.freeze(capturedRows.map(row => parseRecipe(row, capturedOptions)))
 }
 /** Buy eligibility is separate from recipe generation. ALL as the first token
  * ends parsing immediately; otherwise every ordered prototype is validated. */
-export function parseOriginalInventorySourceBuyRow(row: OriginalInventorySourceMesRow, options: Options): OriginalInventorySourceBuyList {
-  const capturedOptions = optionsSnapshot(options), capturedRow = rowSnapshot(row, capturedOptions), next = tokenizer(capturedRow.text)
+export function parseOriginalInventorySourceBuyRow(
+  row: OriginalInventorySourceMesRow,
+  options: Options,
+): OriginalInventorySourceBuyList {
+  const capturedOptions = optionsSnapshot(options),
+    capturedRow = rowSnapshot(row, capturedOptions),
+    next = tokenizer(capturedRow.text)
   let token = next(' ')
   const all = token !== null && token.replace(/[a-z]/g, character => character.toUpperCase()) === 'ALL'
   const prototypes: number[] = []
-  if (!all) while (token !== null) {
-    if (prototypes.length >= ORIGINAL_INVENTORY_SOURCE_LIMITS.entries) fail('Buy row exceeds300 prototype entries', capturedOptions, capturedRow.id, prototypes.length)
-    const prototype = originalAtoi(token)
-    validatePrototype(prototype, capturedOptions, capturedRow.id, prototypes.length)
-    prototypes.push(prototype)
-    token = next(' ')
-  }
-  return Object.freeze({ id: capturedRow.id, sourceEntry: capturedOptions.sourceEntry, all, prototypes: Object.freeze(prototypes) })
+  if (!all)
+    while (token !== null) {
+      if (prototypes.length >= ORIGINAL_INVENTORY_SOURCE_LIMITS.entries)
+        fail('Buy row exceeds300 prototype entries', capturedOptions, capturedRow.id, prototypes.length)
+      const prototype = originalAtoi(token)
+      validatePrototype(prototype, capturedOptions, capturedRow.id, prototypes.length)
+      prototypes.push(prototype)
+      token = next(' ')
+    }
+  return Object.freeze({
+    id: capturedRow.id,
+    sourceEntry: capturedOptions.sourceEntry,
+    all,
+    prototypes: Object.freeze(prototypes),
+  })
 }

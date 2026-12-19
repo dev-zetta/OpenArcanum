@@ -38,7 +38,14 @@ before(async () => {
     loader: { '.glsl': 'text' },
   })
   const ModCtor = Module as unknown as {
-    new (id: string): { filename: string; paths: string[]; _compile(code: string, filename: string): void; exports: Record<string, unknown> }
+    new (
+      id: string,
+    ): {
+      filename: string
+      paths: string[]
+      _compile(code: string, filename: string): void
+      exports: Record<string, unknown>
+    }
     _nodeModulePaths(from: string): string[]
   }
   const mod = new ModCtor(path.join(root, 'local-tmp/actor-session-store-c1.cjs'))
@@ -50,15 +57,24 @@ before(async () => {
   ActorSessionStateStore = mod.exports.ActorSessionStateStore as typeof ActorSessionStateStore
 })
 
-async function emitAck<T = Record<string, unknown>>(socket: ReturnType<typeof io>, event: string, payload: Record<string, unknown>): Promise<T> {
+async function emitAck<T = Record<string, unknown>>(
+  socket: ReturnType<typeof io>,
+  event: string,
+  payload: Record<string, unknown>,
+): Promise<T> {
   return await new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${event}`)), 5000)
-    socket.emit(event, payload, (reply: T) => { clearTimeout(timer); resolve(reply) })
+    socket.emit(event, payload, (reply: T) => {
+      clearTimeout(timer)
+      resolve(reply)
+    })
   })
 }
 
 test('Protocol v51 matches desktop contract and ActorSessionStateStore isolates actors and migrates pre-v51 saves', () => {
-  const { LOCAL_AUTHORITY_PROTOCOL_VERSION } = require('../../../dist-electron/local-server.cjs') as { LOCAL_AUTHORITY_PROTOCOL_VERSION: number }
+  const { LOCAL_AUTHORITY_PROTOCOL_VERSION } = require('../../../dist-electron/local-server.cjs') as {
+    LOCAL_AUTHORITY_PROTOCOL_VERSION: number
+  }
   assert.equal(PROTOCOL, 52)
   assert.equal(LOCAL_AUTHORITY_PROTOCOL_VERSION, 52)
 
@@ -124,48 +140,83 @@ test('AuthorityServer Protocol v51 serves isolated per-actor beta-state across o
     assert.equal(guestJoin.ok, true)
     assert.equal(obsJoin.role, 'observer')
 
-    const ownerState = await emitAck<{ ok: boolean; result: { actor: { actorId: string; name: string } } }>(owner, 'authority:command', {
-      version: PROTOCOL, id: 1, actorId: ownerJoin.actorId, type: 'beta-state',
-    })
+    const ownerState = await emitAck<{ ok: boolean; result: { actor: { actorId: string; name: string } } }>(
+      owner,
+      'authority:command',
+      {
+        version: PROTOCOL,
+        id: 1,
+        actorId: ownerJoin.actorId,
+        type: 'beta-state',
+      },
+    )
     assert.equal(ownerState.ok, true)
     assert.equal(ownerState.result.actor.actorId, '0')
     assert.equal(ownerState.result.actor.name, 'HostOne')
 
-    const guestState = await emitAck<{ ok: boolean; result: { actor: { actorId: string; name: string } } }>(guest, 'authority:command', {
-      version: PROTOCOL, id: 1, actorId: guestJoin.actorId, type: 'beta-state',
-    })
+    const guestState = await emitAck<{ ok: boolean; result: { actor: { actorId: string; name: string } } }>(
+      guest,
+      'authority:command',
+      {
+        version: PROTOCOL,
+        id: 1,
+        actorId: guestJoin.actorId,
+        type: 'beta-state',
+      },
+    )
     assert.equal(guestState.ok, true)
     assert.equal(guestState.result.actor.actorId, guestJoin.actorId)
     assert.equal(guestState.result.actor.name, 'GuestTwo')
 
     // Guest cannot spoof owner actorId
     const spoofed = await emitAck<{ ok: boolean; code: string }>(guest, 'authority:command', {
-      version: PROTOCOL, id: 2, actorId: '0', type: 'beta-state',
+      version: PROTOCOL,
+      id: 2,
+      actorId: '0',
+      type: 'beta-state',
     })
     assert.equal(spoofed.ok, false)
     assert.equal(spoofed.code, 'FORBIDDEN')
 
     // Per-session replay protection
     const replayed = await emitAck<{ ok: boolean; code: string }>(guest, 'authority:command', {
-      version: PROTOCOL, id: 1, actorId: guestJoin.actorId, type: 'beta-state',
+      version: PROTOCOL,
+      id: 1,
+      actorId: guestJoin.actorId,
+      type: 'beta-state',
     })
     assert.equal(replayed.ok, false)
     assert.equal(replayed.code, 'REPLAYED_COMMAND')
 
     // Named save/load preserves both owner and guest actorStates
     const saveRes = await emitAck<{ ok: boolean }>(owner, 'authority:command', {
-      version: PROTOCOL, id: 2, actorId: '0', type: 'save', slot: 'c1-slot',
+      version: PROTOCOL,
+      id: 2,
+      actorId: '0',
+      type: 'save',
+      slot: 'c1-slot',
     })
     assert.equal(saveRes.ok, true)
 
-    const guestList = await emitAck<{ ok: boolean; result: { slots: { slot: string }[] } }>(guest, 'authority:command', {
-      version: PROTOCOL, id: 2, actorId: guestJoin.actorId, type: 'list-saves',
-    })
+    const guestList = await emitAck<{ ok: boolean; result: { slots: { slot: string }[] } }>(
+      guest,
+      'authority:command',
+      {
+        version: PROTOCOL,
+        id: 2,
+        actorId: guestJoin.actorId,
+        type: 'list-saves',
+      },
+    )
     assert.equal(guestList.ok, true)
     assert.ok(guestList.result.slots.some(s => s.slot === 'c1-slot'))
 
     const loadRes = await emitAck<{ ok: boolean }>(owner, 'authority:command', {
-      version: PROTOCOL, id: 3, actorId: '0', type: 'load', slot: 'c1-slot',
+      version: PROTOCOL,
+      id: 3,
+      actorId: '0',
+      type: 'load',
+      slot: 'c1-slot',
     })
     assert.equal(loadRes.ok, true)
   } finally {

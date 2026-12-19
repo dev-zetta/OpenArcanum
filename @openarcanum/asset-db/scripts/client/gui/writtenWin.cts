@@ -9,19 +9,19 @@ const definition = {
   style: { marginLeft: `calc(50% - 268px)`, marginRight: `auto` },
   visible: false,
   options: {
-    title: `Written Document`
+    title: `Written Document`,
   },
   components: {
     sidebar: {
       type: `image`,
       sprite: `writensidebar`,
-      position: [-132, 0]
+      position: [-132, 0],
     },
     pcLens: {
       type: `image`,
       sprite: `pcwincvr`,
       position: [-107, 24],
-      style: { pointerEvents: `none` }
+      style: { pointerEvents: `none` },
     },
     bookmarkBtn: {
       type: `button`,
@@ -31,8 +31,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:writtenBookmark`)
-        }
-      }
+        },
+      },
     },
     prevPageBtn: {
       type: `button`,
@@ -42,8 +42,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:writtenPage`, -1)
-        }
-      }
+        },
+      },
     },
     nextPageBtn: {
       type: `button`,
@@ -53,8 +53,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:writtenPage`, 1)
-        }
-      }
+        },
+      },
     },
     doneBtn: {
       type: `button`,
@@ -64,10 +64,10 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:closeWindows`)
-        }
-      }
-    }
-  }
+        },
+      },
+    },
+  },
 } satisfies WidgetDefinition
 
 export = definition

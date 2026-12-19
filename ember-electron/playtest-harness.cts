@@ -387,18 +387,25 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         if (!alreadyInGame) {
           await waitForSelector('[data-arcanum-mainmenu]', 20000)
           const mode = body.mode === 'custom' ? 'custom' : 'pregen'
-          const pregenSteps = typeof body.pregenIndex === 'number' ? Math.max(0, Math.min(20, Math.trunc(body.pregenIndex))) : 0
+          const pregenSteps =
+            typeof body.pregenIndex === 'number' ? Math.max(0, Math.min(20, Math.trunc(body.pregenIndex))) : 0
 
           await contents.executeJavaScript(`(() => {
             const stage = document.querySelector('[data-arcanum-mainmenu]')?.getAttribute('data-arcanum-mainmenu');
             if (stage === 'home') document.querySelector('[data-menu-cmd="single-player"]')?.click();
           })()`)
-          await waitForSelector('[data-arcanum-mainmenu="single"], [data-arcanum-mainmenu="newgame"], [data-arcanum-mainmenu="pregen"], [data-arcanum-mainmenu="chargen"]', 10000)
+          await waitForSelector(
+            '[data-arcanum-mainmenu="single"], [data-arcanum-mainmenu="newgame"], [data-arcanum-mainmenu="pregen"], [data-arcanum-mainmenu="chargen"]',
+            10000,
+          )
           await contents.executeJavaScript(`(() => {
             const stage = document.querySelector('[data-arcanum-mainmenu]')?.getAttribute('data-arcanum-mainmenu');
             if (stage === 'single') document.querySelector('[data-menu-cmd="new-game"]')?.click();
           })()`)
-          await waitForSelector('[data-arcanum-mainmenu="newgame"], [data-arcanum-mainmenu="pregen"], [data-arcanum-mainmenu="chargen"]', 10000)
+          await waitForSelector(
+            '[data-arcanum-mainmenu="newgame"], [data-arcanum-mainmenu="pregen"], [data-arcanum-mainmenu="chargen"]',
+            10000,
+          )
           if (mode === 'custom') {
             const curStage = (await contents.executeJavaScript(
               `document.querySelector('[data-arcanum-mainmenu]')?.getAttribute('data-arcanum-mainmenu') ?? ''`,
@@ -467,7 +474,12 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             }
             const rawShopItems = Array.isArray(body.shopItems)
               ? body.shopItems.map(String)
-              : (typeof body.shopItems === 'string' && body.shopItems.trim() ? body.shopItems.split(',').map((s: string) => s.trim()).filter(Boolean) : [])
+              : typeof body.shopItems === 'string' && body.shopItems.trim()
+                ? body.shopItems
+                    .split(',')
+                    .map((s: string) => s.trim())
+                    .filter(Boolean)
+                : []
             if (rawShopItems.length > 0 || body.openShop === true) {
               await contents.executeJavaScript(`(() => {
                 if (!document.querySelector('[data-arcanum-chargen-shop]')) {
@@ -630,13 +642,19 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
       if (route === 'POST /attack') {
         const body = await readJsonBody(req)
         const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : ''
-        const combatMode = body.combatMode === 'realtime' || body.combatMode === 'turn-based' || body.combatMode === 'fast-turn-based'
-          ? body.combatMode
-          : null
-        const calledShot = body.calledShot === 'none' || body.calledShot === 'head' || body.calledShot === 'arms' || body.calledShot === 'legs'
-          ? body.calledShot
-          : null
-        const forceCritical = typeof body.forceCritical === 'string' && body.forceCritical.trim() ? body.forceCritical.trim() : null
+        const combatMode =
+          body.combatMode === 'realtime' || body.combatMode === 'turn-based' || body.combatMode === 'fast-turn-based'
+            ? body.combatMode
+            : null
+        const calledShot =
+          body.calledShot === 'none' ||
+          body.calledShot === 'head' ||
+          body.calledShot === 'arms' ||
+          body.calledShot === 'legs'
+            ? body.calledShot
+            : null
+        const forceCritical =
+          typeof body.forceCritical === 'string' && body.forceCritical.trim() ? body.forceCritical.trim() : null
         const endTurn = body.endTurn === true
         const { contents } = requireContents()
         const attackOpts: Record<string, unknown> = {}
@@ -773,16 +791,21 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         const destination = typeof body.destination === 'string' ? body.destination.trim() : ''
         const fastTravel = typeof body.fastTravel === 'string' ? body.fastTravel.trim() : ''
         const transitKind = body.transitKind === 'train' || body.transitKind === 'ship' ? body.transitKind : undefined
-        const resolveStrategy = body.resolveEncounter === 'fight' || body.resolveEncounter === 'evade' || body.resolveEncounter === 'bribe'
-          ? body.resolveEncounter
-          : null
+        const resolveStrategy =
+          body.resolveEncounter === 'fight' || body.resolveEncounter === 'evade' || body.resolveEncounter === 'bribe'
+            ? body.resolveEncounter
+            : null
         const plotOnly = Boolean(body.plotOnly)
         const triggerEncounter = Boolean(body.triggerEncounter)
-        const encounterKind = body.encounterKind === 'molochean' || body.encounterKind === 'wolves' || body.encounterKind === 'orcs'
-          ? body.encounterKind
-          : undefined
+        const encounterKind =
+          body.encounterKind === 'molochean' || body.encounterKind === 'wolves' || body.encounterKind === 'orcs'
+            ? body.encounterKind
+            : undefined
         if (!destination && !fastTravel && !resolveStrategy) {
-          sendJson(res, 400, { ok: false, error: 'Expected destination, fastTravel route/city, or resolveEncounter strategy' })
+          sendJson(res, 400, {
+            ok: false,
+            error: 'Expected destination, fastTravel route/city, or resolveEncounter strategy',
+          })
           return
         }
         const { contents } = requireContents()
@@ -941,7 +964,8 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
 
       if (route === 'POST /spell') {
         const body = await readJsonBody(req)
-        const action = body.action === 'learn' ? 'learn' : body.action === 'cancel-maintained' ? 'cancel-maintained' : 'cast'
+        const action =
+          body.action === 'learn' ? 'learn' : body.action === 'cancel-maintained' ? 'cancel-maintained' : 'cast'
         const spell = typeof body.spell === 'number' || typeof body.spell === 'string' ? body.spell : ''
         const targetId = typeof body.targetId === 'string' ? body.targetId.trim() : ''
         const destination = typeof body.destination === 'string' ? body.destination.trim() : ''
@@ -1111,9 +1135,7 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           )
         }
         if (typeof body.clickSelector === 'string' && body.clickSelector.length > 0) {
-          await contents.executeJavaScript(
-            `document.querySelector(${JSON.stringify(body.clickSelector)})?.click()`,
-          )
+          await contents.executeJavaScript(`document.querySelector(${JSON.stringify(body.clickSelector)})?.click()`)
         }
         if (Array.isArray(body.clickXY) && body.clickXY.length === 2) {
           const x = Math.round(Number(body.clickXY[0]))
@@ -1133,7 +1155,8 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
       if (route === 'POST /screenshot') {
         const body = await readJsonBody(req)
         const subDir = typeof body.outDir === 'string' && body.outDir.trim() ? body.outDir.trim() : 'playtest-captures'
-        const filename = typeof body.filename === 'string' && body.filename.trim() ? body.filename.trim() : `shot-${Date.now()}.png`
+        const filename =
+          typeof body.filename === 'string' && body.filename.trim() ? body.filename.trim() : `shot-${Date.now()}.png`
         if (!/^[A-Za-z0-9._-]+$/.test(filename)) {
           sendJson(res, 400, { ok: false, error: 'Invalid screenshot filename' })
           return
@@ -1179,7 +1202,8 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           return
         }
         const subDir = typeof body.outDir === 'string' && body.outDir.trim() ? body.outDir.trim() : 'perfetto-traces'
-        const stem = typeof body.name === 'string' && /^[A-Za-z0-9._-]+$/.test(body.name) ? body.name : `openarcanum-${Date.now()}`
+        const stem =
+          typeof body.name === 'string' && /^[A-Za-z0-9._-]+$/.test(body.name) ? body.name : `openarcanum-${Date.now()}`
         const dirPath = sanitizePathInside(researchRoot, subDir)
         fs.mkdirSync(dirPath, { recursive: true })
         const outFile = path.join(dirPath, `${stem}.pftrace.json`)
@@ -1230,7 +1254,10 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         const screenId = typeof body.screen === 'string' && body.screen.trim() ? body.screen.trim() : 'character'
         const subDir = typeof body.outDir === 'string' && body.outDir.trim() ? body.outDir.trim() : 'oracle-parity'
         const explicitRef = typeof body.reference === 'string' && body.reference.trim() ? body.reference.trim() : ''
-        const threshold = typeof body.threshold === 'number' && Number.isFinite(body.threshold) ? Math.max(0, Math.min(255, Math.trunc(body.threshold))) : 16
+        const threshold =
+          typeof body.threshold === 'number' && Number.isFinite(body.threshold)
+            ? Math.max(0, Math.min(255, Math.trunc(body.threshold)))
+            : 16
         const runOracleCompare = body.runOracleCompare !== false
         const dirPath = sanitizePathInside(researchRoot, subDir)
         fs.mkdirSync(dirPath, { recursive: true })
@@ -1300,12 +1327,18 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const image = await contents.capturePage({ x: 0, y: 0, width: 800, height: 600 })
           fs.writeFileSync(implFile, image.toPNG())
         } finally {
-          try { contents.disableDeviceEmulation() } catch {}
-          try { win.setContentSize(prevContentBounds.width || 1280, prevContentBounds.height || 900) } catch {}
-          await contents.executeJavaScript(`(() => {
+          try {
+            contents.disableDeviceEmulation()
+          } catch {}
+          try {
+            win.setContentSize(prevContentBounds.width || 1280, prevContentBounds.height || 900)
+          } catch {}
+          await contents
+            .executeJavaScript(`(() => {
             document.documentElement.removeAttribute('data-oa-parity-800x600');
             globalThis.__oaGuiBridge?.scheduleSync?.(0);
-          })()`).catch(() => {})
+          })()`)
+            .catch(() => {})
           await new Promise(resolve => setTimeout(resolve, 120))
         }
 
@@ -1331,7 +1364,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
 
       if (route === 'POST /stop') {
         if (tracingActive) {
-          try { await contentTracing.stopRecording() } catch {}
+          try {
+            await contentTracing.stopRecording()
+          } catch {}
           tracingActive = false
         }
         sendJson(res, 200, { ok: true, stopping: true })
@@ -1384,7 +1419,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
     async stop(): Promise<void> {
       if (idleTimer) clearTimeout(idleTimer)
       if (tracingActive) {
-        try { await contentTracing.stopRecording() } catch {}
+        try {
+          await contentTracing.stopRecording()
+        } catch {}
         tracingActive = false
       }
       cleanupSessionFile()

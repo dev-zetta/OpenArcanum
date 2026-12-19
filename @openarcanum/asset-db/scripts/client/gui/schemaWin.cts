@@ -6,7 +6,7 @@ const definition = {
   position: `center`,
   visible: false,
   options: {
-    title: `Schematics`
+    title: `Schematics`,
   },
 
   events: {
@@ -19,7 +19,7 @@ const definition = {
         GunSmithy: { button: `GunSmithyTab`, label: `Gun Smithy` },
         Mechanical: { button: `MechanicalTab`, label: `Mechanical` },
         Smithy: { button: `SmithyTab`, label: `Smithy` },
-        Therapeutics: { button: `TheraputicsTab`, label: `Therapeutics` }
+        Therapeutics: { button: `TheraputicsTab`, label: `Therapeutics` },
       }
 
       const x = 707
@@ -36,8 +36,8 @@ const definition = {
           events: {
             click(this: WidgetInstance) {
               windowWidget.showTab(name)
-            }
-          }
+            },
+          },
         })
         y += 45
         i += 1
@@ -47,7 +47,7 @@ const definition = {
       this.schematicType = `learned`
       this.schematics = []
       this.pageIndex = 0
-    }
+    },
   },
 
   methods: {
@@ -69,7 +69,7 @@ const definition = {
     switchToType(this: SchemaWidget, _caller: WidgetInstance, type: string) {
       this.schematicType = type
       this.emitEvent(`oa:ui:schemaDiscipline`, this.currentDiscipline, type)
-    }
+    },
   },
 
   components: {
@@ -77,7 +77,7 @@ const definition = {
       type: `image`,
       position: [50, 26],
       sprite: `schmpclens`,
-      style: { pointerEvents: `none` }
+      style: { pointerEvents: `none` },
     },
     nextBtn: {
       type: `button`,
@@ -87,8 +87,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.callComponent(`schemaWin`, `nextPage`)
-        }
-      }
+        },
+      },
     },
 
     prevBtn: {
@@ -99,8 +99,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.callComponent(`schemaWin`, `previousPage`)
-        }
-      }
+        },
+      },
     },
 
     switchToLearnedBtn: {
@@ -111,8 +111,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.callComponent(`schemaWin`, `switchToType`, `learned`)
-        }
-      }
+        },
+      },
     },
 
     switchToFoundBtn: {
@@ -123,8 +123,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.callComponent(`schemaWin`, `switchToType`, `found`)
-        }
-      }
+        },
+      },
     },
 
     combineBtn: {
@@ -135,8 +135,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:schemaCraft`)
-        }
-      }
+        },
+      },
     },
 
     combinePrevBtn: {
@@ -147,8 +147,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.callComponent(`schemaWin`, `previousPage`)
-        }
-      }
+        },
+      },
     },
 
     combineNextBtn: {
@@ -159,34 +159,34 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.callComponent(`schemaWin`, `nextPage`)
-        }
-      }
+        },
+      },
     },
 
     schemeBlank: {
       type: `image`,
       position: [240, 146],
-      sprite: `Blankscheme`
+      sprite: `Blankscheme`,
     },
 
     schemeImage: {
       type: `image`,
       position: [240, 146],
-      sprite: `SInvigorator`
+      sprite: `SInvigorator`,
     },
 
     schemeItem1: {
       type: `image`,
       position: [579, 181],
-      sprite: `SchemHaveItem`
+      sprite: `SchemHaveItem`,
     },
 
     schemeItem2: {
       type: `image`,
       position: [579, 277],
-      sprite: `SchemHaveItem`
-    }
-  }
+      sprite: `SchemHaveItem`,
+    },
+  },
 } satisfies WidgetDefinition
 
 export = definition

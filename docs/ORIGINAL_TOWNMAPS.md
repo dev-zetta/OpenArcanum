@@ -24,18 +24,18 @@ Addresses below refer to the locally supplied executable SHA-256
 The accepted C, ASM and byte comparisons remain private under
 `local-data/research/original-ground-queries-2026-10-17/`.
 
-| Function | Verified behavior |
-| --- | --- |
+| Function   | Verified behavior                                                                                                                                                                                                                                                                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `004BE1C0` | Loads `rules/townmap.mes`. Searches each name for the first lowercase `[w:` marker, or uppercase `[W:` if no lowercase marker exists. Removes the marker and preceding whitespace from the name; the first non-whitespace character after the colon sets waitability when it is `1`. The content profile admits the observed ASCII whitespace behavior. |
-| `004BE420` | Retrieves the resulting MES name by ID. |
-| `004BE4E0` | Rejects ID zero, checks the cached ID at TMI offset `0x08`, otherwise opens `townmap\name\name.tmi`, checks version 2, seeks back and reads 48 bytes. Copies all twelve words unchanged. Cell pixel dimensions use signed integer division before multiplication by the stored float scale and conversion to integer. |
-| `004BE8F0` | Reads the current loaded SEC's townmap ID. For a nonzero ID and available TMI, projects the TMI center and captured LOCATION, checks bounds and marks one row-major cell. Unlocks the sector on the examined paths. |
-| `004B8680` | Supplies the native isometric mode-0 projection used by `004BE8F0`; the origin terms cancel when the current position is translated relative to the TMI center. |
-| `004BED90` | Loads the selected known-cell buffer and sets `buffer[index >> 3] |= 1 << (index & 7)`, then marks it modified. The native function supplies no cell bounds check. |
-| `004BED30` | Fills the loaded known-cell bytes with zero or `0xff`, then marks them modified. |
-| `004BEDD0` | Tests the known bit before checking for `townmap\name\name%06d.bmp`. A known bit alone does not establish that its bitmap exists. |
-| `004BEE60` | Selects the map's known-cell buffer and attempts to read `Save\Current\name.tmf`. When that file is absent, calls `004BED30(id, false)` to initialize unknown bits. |
-| `004BEF40` | Uses TMI columns × rows to allocate the known-cell buffer. For the admitted positive dimensions, its size is `ceil(cellCount / 8)`. |
+| `004BE420` | Retrieves the resulting MES name by ID.                                                                                                                                                                                                                                                                                                                 |
+| `004BE4E0` | Rejects ID zero, checks the cached ID at TMI offset `0x08`, otherwise opens `townmap\name\name.tmi`, checks version 2, seeks back and reads 48 bytes. Copies all twelve words unchanged. Cell pixel dimensions use signed integer division before multiplication by the stored float scale and conversion to integer.                                   |
+| `004BE8F0` | Reads the current loaded SEC's townmap ID. For a nonzero ID and available TMI, projects the TMI center and captured LOCATION, checks bounds and marks one row-major cell. Unlocks the sector on the examined paths.                                                                                                                                     |
+| `004B8680` | Supplies the native isometric mode-0 projection used by `004BE8F0`; the origin terms cancel when the current position is translated relative to the TMI center.                                                                                                                                                                                         |
+| `004BED90` | Loads the selected known-cell buffer and sets `buffer[index >> 3]                                                                                                                                                                                                                                                                                       | = 1 << (index & 7)`, then marks it modified. The native function supplies no cell bounds check. |
+| `004BED30` | Fills the loaded known-cell bytes with zero or `0xff`, then marks them modified.                                                                                                                                                                                                                                                                        |
+| `004BEDD0` | Tests the known bit before checking for `townmap\name\name%06d.bmp`. A known bit alone does not establish that its bitmap exists.                                                                                                                                                                                                                       |
+| `004BEE60` | Selects the map's known-cell buffer and attempts to read `Save\Current\name.tmf`. When that file is absent, calls `004BED30(id, false)` to initialize unknown bits.                                                                                                                                                                                     |
+| `004BEF40` | Uses TMI columns × rows to allocate the known-cell buffer. For the admitted positive dimensions, its size is `ceil(cellCount / 8)`.                                                                                                                                                                                                                     |
 
 The two-function exploration batch is
 `original-townmap-exploration-primary-attempt1/report.json`, SHA-256
@@ -55,17 +55,17 @@ These are source findings; they are not a native UI or pixel comparison.
 `parseOriginalTownmapInfo` preserves the complete 48-byte version-2 record,
 its SHA-256, source entry and span. Opaque words are retained as data.
 
-| Offset | Field |
-| --- | --- |
-| `0x00` | Signed version, required to be 2 |
-| `0x04` | Opaque DWORD |
-| `0x08` | Native cached map ID |
-| `0x0c`, `0x10` | Signed raw width and height |
-| `0x14`, `0x18` | Signed column and row counts |
-| `0x1c` | Opaque DWORD |
-| `0x20`, `0x24` | Original LOCATION x and y DWORDs |
-| `0x28` | Float32 scale, including its exact raw bits |
-| `0x2c` | Opaque DWORD |
+| Offset         | Field                                       |
+| -------------- | ------------------------------------------- |
+| `0x00`         | Signed version, required to be 2            |
+| `0x04`         | Opaque DWORD                                |
+| `0x08`         | Native cached map ID                        |
+| `0x0c`, `0x10` | Signed raw width and height                 |
+| `0x14`, `0x18` | Signed column and row counts                |
+| `0x1c`         | Opaque DWORD                                |
+| `0x20`, `0x24` | Original LOCATION x and y DWORDs            |
+| `0x28`         | Float32 scale, including its exact raw bits |
+| `0x2c`         | Opaque DWORD                                |
 
 The initial `native-isometric-townmap-v1` admission requires positive dimensions
 and counts, at most 65,536 cells, raw width and height no greater than 1,000,000,
@@ -101,13 +101,15 @@ IDIV-then-quarter-scale `tileWidth`/`tileHeight` used for raster placement.
   "format": "openarcanum-original-townmaps",
   "version": 1,
   "profile": "native-isometric-townmap-v1",
-  "townmapMes": {"path": "...", "sourceEntry": "rules/townmap.mes", "sha256": "..."},
-  "townmaps": [{
-    "townmapId": 38,
-    "tmi": {"path": "...", "sourceEntry": "...", "sha256": "..."},
-    "tiles": [{"index": 0, "bitmap": {"path": "...", "sourceEntry": "...", "sha256": "..."}}]
-  }],
-  "sectors": [{"mapId": "...", "sector": {"path": "...", "sourceEntry": "...", "sha256": "..."}}]
+  "townmapMes": { "path": "...", "sourceEntry": "rules/townmap.mes", "sha256": "..." },
+  "townmaps": [
+    {
+      "townmapId": 38,
+      "tmi": { "path": "...", "sourceEntry": "...", "sha256": "..." },
+      "tiles": [{ "index": 0, "bitmap": { "path": "...", "sourceEntry": "...", "sha256": "..." } }]
+    }
+  ],
+  "sectors": [{ "mapId": "...", "sector": { "path": "...", "sourceEntry": "...", "sha256": "..." } }]
 }
 ```
 

@@ -18,17 +18,23 @@ export interface OriginalFatigueDamageHost {
 }
 
 function fail(detail: string): never {
-  throw Object.assign(new Error('Original fatigue setter: ' + detail), {code: 'UNSUPPORTED_ORIGINAL_FATIGUE_SETTER'})
+  throw Object.assign(new Error('Original fatigue setter: ' + detail), { code: 'UNSUPPORTED_ORIGINAL_FATIGUE_SETTER' })
 }
 function sync<T>(value: T): T {
-  if (value && (typeof value === 'object' || typeof value === 'function') && typeof Reflect.get(value, 'then') === 'function') {
-    void Promise.resolve(value).catch(() => {}); fail('host operations must complete synchronously')
+  if (
+    value &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof Reflect.get(value, 'then') === 'function'
+  ) {
+    void Promise.resolve(value).catch(() => {})
+    fail('host operations must complete synchronously')
   }
   return value
 }
 function signed(value: unknown): number {
   sync(value)
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff) fail('signed32 value required')
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff)
+    fail('signed32 value required')
   return value
 }
 
@@ -36,30 +42,46 @@ function signed(value: unknown): number {
  * or knockdown request does not suppress the remaining native operations.
  * Recovery of an already unconscious actor does not repeat the fall request;
  * the separate goal62/63 and explicit healing/wake callers own getting up. */
-export function setOriginalCritterFatigueDamage(host: OriginalFatigueDamageHost, actor: ActorId, requestedDamage: number): number {
-  let entered = false, finished = false
-  const result = sync(host.guard(() => {
-    if (entered) fail('transaction guard replay')
-    entered = true
-    if (actor !== null && (typeof actor !== 'string' || !actor || actor.length > 2048 || /[\x00-\x1f\x7f]/.test(actor))) fail('bounded actor identity required')
-    const requested = signed(requestedDamage)
-    const run = () => {
-      // Native code queries type again when the first result is not PC15.
-      if (signed(host.objectType(actor)) !== 15 && signed(host.objectType(actor)) !== 16) return 0
-      const wasUnconscious = signed(host.unconscious(actor)), damage = Math.max(0, requested)
-      sync(host.setDamage(actor, damage)); sync(host.notify(actor))
-      if (damage !== 0 && signed(host.isPrototype(actor)) === 0) {
-        signed(host.scheduleRecovery(actor, 0, 80000))
-        if (wasUnconscious === 0 && signed(host.unconscious(actor)) !== 0) {
-          sync(host.stopUnconsciousSpells(actor))
-          sync(host.triggerWornUnconsciousEffects(null, actor))
-          signed(host.requestKnockdown(actor)); sync(host.endTurn(actor))
+export function setOriginalCritterFatigueDamage(
+  host: OriginalFatigueDamageHost,
+  actor: ActorId,
+  requestedDamage: number,
+): number {
+  let entered = false,
+    finished = false
+  const result = sync(
+    host.guard(() => {
+      if (entered) fail('transaction guard replay')
+      entered = true
+      if (
+        actor !== null &&
+        (typeof actor !== 'string' || !actor || actor.length > 2048 || /[\x00-\x1f\x7f]/.test(actor))
+      )
+        fail('bounded actor identity required')
+      const requested = signed(requestedDamage)
+      const run = () => {
+        // Native code queries type again when the first result is not PC15.
+        if (signed(host.objectType(actor)) !== 15 && signed(host.objectType(actor)) !== 16) return 0
+        const wasUnconscious = signed(host.unconscious(actor)),
+          damage = Math.max(0, requested)
+        sync(host.setDamage(actor, damage))
+        sync(host.notify(actor))
+        if (damage !== 0 && signed(host.isPrototype(actor)) === 0) {
+          signed(host.scheduleRecovery(actor, 0, 80000))
+          if (wasUnconscious === 0 && signed(host.unconscious(actor)) !== 0) {
+            sync(host.stopUnconsciousSpells(actor))
+            sync(host.triggerWornUnconsciousEffects(null, actor))
+            signed(host.requestKnockdown(actor))
+            sync(host.endTurn(actor))
+          }
         }
+        return damage
       }
-      return damage
-    }
-    const value = run(); finished = true; return value
-  }))
+      const value = run()
+      finished = true
+      return value
+    }),
+  )
   if (!entered || !finished) fail('actual synchronous transaction guard required')
   return signed(result)
 }

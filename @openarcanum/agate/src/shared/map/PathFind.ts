@@ -1,12 +1,24 @@
-import type GameMap from "./GameMap"
+import type GameMap from './GameMap'
 import Sector from './Sector'
 import Location from '../Location'
 import Math from '../misc/Math'
 
 // https://github.com/qiao/PathFinding.js
-interface PathGrid { setWalkableAt(x: number, y: number, walkable: boolean): void }
-interface Pathfinder { findPath(x: number, y: number, targetX: number, targetY: number, grid: PathGrid): [number, number][] }
-const PF = require('pathfinding') as { Grid: new(width: number, height: number) => PathGrid; AStarFinder: new(options: { allowDiagonal: boolean; dontCrossCorners: boolean; heuristic: (dx: number, dy: number) => number }) => Pathfinder; Heuristic: { chebyshev(dx: number, dy: number): number } }
+interface PathGrid {
+  setWalkableAt(x: number, y: number, walkable: boolean): void
+}
+interface Pathfinder {
+  findPath(x: number, y: number, targetX: number, targetY: number, grid: PathGrid): [number, number][]
+}
+const PF = require('pathfinding') as {
+  Grid: new (width: number, height: number) => PathGrid
+  AStarFinder: new (options: {
+    allowDiagonal: boolean
+    dontCrossCorners: boolean
+    heuristic: (dx: number, dy: number) => number
+  }) => Pathfinder
+  Heuristic: { chebyshev(dx: number, dy: number): number }
+}
 export const MAX_PATHFINDING_TILES = 262144
 type PathMap = Pick<GameMap, 'width' | 'height' | 'isTileBlocked'> & Partial<Pick<GameMap, 'getTileBounds' | 'getTile'>>
 
@@ -25,7 +37,7 @@ export default class PathFind {
     this.finder = new PF.AStarFinder({
       allowDiagonal: true,
       dontCrossCorners: true,
-      heuristic: PF.Heuristic.chebyshev
+      heuristic: PF.Heuristic.chebyshev,
     })
   }
 
@@ -40,11 +52,24 @@ export default class PathFind {
    */
   findPath(start: Location, end: Location) {
     const map = this.map
-    const bounds = map.getTileBounds?.() || { minX: 0, minY: 0,
-      maxX: map.width * Sector.Width - 1, maxY: map.height * Sector.Height - 1 }
-    if (![start.x, start.y, end.x, end.y, ...Object.values(bounds)].every(Number.isSafeInteger) ||
-        start.x < bounds.minX || start.y < bounds.minY || end.x < bounds.minX || end.y < bounds.minY ||
-        start.x > bounds.maxX || end.x > bounds.maxX || start.y > bounds.maxY || end.y > bounds.maxY) return []
+    const bounds = map.getTileBounds?.() || {
+      minX: 0,
+      minY: 0,
+      maxX: map.width * Sector.Width - 1,
+      maxY: map.height * Sector.Height - 1,
+    }
+    if (
+      ![start.x, start.y, end.x, end.y, ...Object.values(bounds)].every(Number.isSafeInteger) ||
+      start.x < bounds.minX ||
+      start.y < bounds.minY ||
+      end.x < bounds.minX ||
+      end.y < bounds.minY ||
+      start.x > bounds.maxX ||
+      end.x > bounds.maxX ||
+      start.y > bounds.maxY ||
+      end.y > bounds.maxY
+    )
+      return []
 
     // Cover both directions and every boundary cell. Empty/unloaded tiles remain
     // blocked; an object click must never force a wall or void to be walkable.

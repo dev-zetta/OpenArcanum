@@ -1,12 +1,16 @@
 import type GameWorld from '../GameWorld'
 import type GameMap from '../map/GameMap'
-import type Manager from '../entity/Manager';
+import type Manager from '../entity/Manager'
 
 import Serializable from './Serializable'
 import type { NetScheme } from './Serializable'
 import type { BendingOverrides } from './types'
-export interface GameObjectOptions { id?: string | null }
-export interface GameObjectParameters { options?: GameObjectOptions }
+export interface GameObjectOptions {
+  id?: string | null
+}
+export interface GameObjectParameters {
+  options?: GameObjectOptions
+}
 import BaseTypes from './BaseTypes'
 
 /**
@@ -23,10 +27,9 @@ export default class GameObject extends Serializable {
   declare map: GameMap
   declare id: string | null
 
-
   static get netScheme(): NetScheme {
     return {
-      id: { type: 'string' }
+      id: { type: 'string' },
     }
   }
 
@@ -51,11 +54,9 @@ export default class GameObject extends Serializable {
      */
     this.manager = manager
 
-      if (options && `id` in options) {
-        this.id = options.id ?? null
-
+    if (options && `id` in options) {
+      this.id = options.id ?? null
     }
-
   }
 
   get world(): GameWorld {
@@ -93,9 +94,7 @@ export default class GameObject extends Serializable {
    * and any other resources that should be created
    * @param {GameWorld} world
    */
-  onAddToWorld(world: GameWorld) {
-
-  }
+  onAddToWorld(world: GameWorld) {}
 
   /**
    * Called after the object is removed from game-world.
@@ -103,7 +102,7 @@ export default class GameObject extends Serializable {
    * @param {GameWorld} world
    */
   onRemoveFromWorld(world: GameWorld) {
-   // this.world = null
+    // this.world = null
   }
 
   /**
@@ -123,7 +122,7 @@ export default class GameObject extends Serializable {
   }
 
   saveState(other?: this) {
-    const Constructor = this.constructor as new(manager: Manager, options: GameObjectOptions) => this
+    const Constructor = this.constructor as new (manager: Manager, options: GameObjectOptions) => this
     this.savedCopy = new Constructor(this.manager, { id: null })
     this.savedCopy.syncTo(other ? other : this)
   }
@@ -159,7 +158,7 @@ export default class GameObject extends Serializable {
       position: { percent: 1.0, min: 0.0 },
       velocity: { percent: 0.0, min: 0.0 },
       angularVelocity: { percent: 0.0 },
-      angleLocal: { percent: 1.0 }
+      angleLocal: { percent: 1.0 },
     }
   }
 
@@ -168,18 +167,18 @@ export default class GameObject extends Serializable {
   // be passed in on the constructor just once.
   bendToCurrentState(bending: number, worldSettings: unknown, isLocal: boolean, bendingIncrements: number) {
     if (this.savedCopy) {
-      this.bendToCurrent(
-        this.savedCopy,
-        bending,
-        worldSettings,
-        isLocal,
-        bendingIncrements
-      )
+      this.bendToCurrent(this.savedCopy, bending, worldSettings, isLocal, bendingIncrements)
     }
     this.savedCopy = null
   }
 
-  bendToCurrent(original: GameObject, bending: number, worldSettings: unknown, isLocal: boolean, bendingIncrements: number) {}
+  bendToCurrent(
+    original: GameObject,
+    bending: number,
+    worldSettings: unknown,
+    isLocal: boolean,
+    bendingIncrements: number,
+  ) {}
 
   /**
    * synchronize this object to the state of an other object, by copying all the netscheme variables.

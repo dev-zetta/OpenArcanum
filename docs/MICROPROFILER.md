@@ -47,11 +47,11 @@ The full Electron replay on 2026-11-28 completed dagger pickup and equipment, di
 
 Both runs used the same imported world and build, a 512 MiB old generation, an 8 MiB semi-space setting, and the existing 8 GiB process data ceiling. Both processed 912 motion drafts, landed the same seeded hit, and completed the route with zero recorded errors.
 
-| Authority measurement | Panel closed | Panel live |
-| --- | ---: | ---: |
-| Native Walk p95 | 601 ms | 670 ms |
-| Active tick p95 | 674 ms | 703 ms |
-| Active ticks above 50 ms | 203 of 203 | 202 of 202 |
+| Authority measurement    | Panel closed | Panel live |
+| ------------------------ | -----------: | ---------: |
+| Native Walk p95          |       601 ms |     670 ms |
+| Active tick p95          |       674 ms |     703 ms |
+| Active ticks above 50 ms |   203 of 203 | 202 of 202 |
 
 This pair records observed wall time. Additional runs are needed to isolate the profiler's effect on the full route. Six focused cases passed, including the real worker, late authority replies, and capture clears during an open span. The virtual 30-minute recorder test measured under 0.001 ms p95 with recording off and 0.007 ms p95 with 30 recorded scopes per step. On the live route, panel refresh p95 ranged from 1.8 to 4.5 ms across four windows, above the 0.75 ms target. The final exports produced no observed renderer long tasks.
 

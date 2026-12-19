@@ -1,7 +1,14 @@
 import type { Filter as PixiFilter, Container } from 'pixi.js'
 import type { AssetDescriptor } from '../shared/assets/AssetLoader'
-interface ShaderDescriptor { key?: string; shader?: PixiFilter; vertex?: string; fragment?: string }
-interface EngineShader extends PixiFilter { uniforms?: { iTime: number; iResolution: number[]; iMouse: number[]; iWorldPosition: number[] } }
+interface ShaderDescriptor {
+  key?: string
+  shader?: PixiFilter
+  vertex?: string
+  fragment?: string
+}
+interface EngineShader extends PixiFilter {
+  uniforms?: { iTime: number; iResolution: number[]; iMouse: number[]; iWorldPosition: number[] }
+}
 import type ClientEngine from './ClientEngine'
 
 import PixiRenderer from './render/pixi/PixiRenderer'
@@ -10,10 +17,9 @@ import Utils from '../shared/misc/Utils'
 import { Filter } from './render/Filter'
 
 export default class Renderer extends PixiRenderer {
-  declare gameEngine: (ClientEngine)["gameEngine"]
+  declare gameEngine: ClientEngine['gameEngine']
 
   declare shaders: Record<string, ShaderDescriptor>
-
 
   /**
    *
@@ -59,7 +65,7 @@ export default class Renderer extends PixiRenderer {
     this.gameEngine.events.emit(`Object:Click`, sprite)
   }
 
-  onDisplayObjectHover(object: (Container & {data?: unknown}) | null) {
+  onDisplayObjectHover(object: (Container & { data?: unknown }) | null) {
     this.gameEngine.events.emit('Object:Hover', object?.data ?? null)
   }
 
@@ -74,7 +80,7 @@ export default class Renderer extends PixiRenderer {
     if (!descriptor) {
       let shader = this.newFilter(name)
       descriptor = { shader }
-        this.shaders[name] = descriptor
+      this.shaders[name] = descriptor
       return shader
     }
 
@@ -94,7 +100,7 @@ export default class Renderer extends PixiRenderer {
       this.stage.filters = []
     }
 
-    (this.stage.filters as PixiFilter[]).push(shader)
+    ;(this.stage.filters as PixiFilter[]).push(shader)
   }
 
   updateShader(shader: EngineShader) {
@@ -121,20 +127,18 @@ export default class Renderer extends PixiRenderer {
     let dataUrl = AGate.getAppPath(`shader`)
     return this.clientEngine.loadAsset(name, `shader`, {
       fragment: `${dataUrl}/${name}.fragment.glsl`,
-      vertex: `${dataUrl}/${name}.vertex.glsl`
+      vertex: `${dataUrl}/${name}.vertex.glsl`,
     })
   }
 
   async loadShaders() {
     let dataUrl = AGate.getAppPath(`shader`)
-    const exists = typeof this.gameEngine.assetLoader.fileExists === 'function'
-      ? await this.gameEngine.assetLoader.fileExists(dataUrl)
-      : this.gameEngine.assetLoader.isFileExists(dataUrl)
+    const exists =
+      typeof this.gameEngine.assetLoader.fileExists === 'function'
+        ? await this.gameEngine.assetLoader.fileExists(dataUrl)
+        : this.gameEngine.assetLoader.isFileExists(dataUrl)
     if (!exists) return []
-    let files = await this.gameEngine.assetLoader.findFiles(
-      dataUrl,
-      `.fragment.glsl`
-    ) as string[]
+    let files = (await this.gameEngine.assetLoader.findFiles(dataUrl, `.fragment.glsl`)) as string[]
 
     let promises = []
     for (let file of files) {
@@ -144,8 +148,8 @@ export default class Renderer extends PixiRenderer {
       promises.push(
         this.clientEngine.loadAsset(name, `shader`, {
           fragment: file,
-          vertex: path + `.vertex.glsl`
-        })
+          vertex: path + `.vertex.glsl`,
+        }),
       )
     }
 

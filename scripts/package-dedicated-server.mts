@@ -20,7 +20,9 @@ async function run(command: string, args: string[], cwd: string): Promise<void> 
   await new Promise<void>((resolve, reject) => {
     const child = spawn(command, args, { cwd, stdio: 'inherit' })
     child.once('error', reject)
-    child.once('close', (code, signal) => code === 0 ? resolve() : reject(new Error(`${command} failed (${signal ?? code})`)))
+    child.once('close', (code, signal) =>
+      code === 0 ? resolve() : reject(new Error(`${command} failed (${signal ?? code})`)),
+    )
   })
 }
 
@@ -56,13 +58,16 @@ try {
   }
 
   const launcher = path.join(stage, 'openarcanum-server.sh')
-  await writeFile(launcher, [
-    '#!/usr/bin/env bash',
-    'set -euo pipefail',
-    'DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"',
-    'exec node --max-old-space-size=512 --max-semi-space-size=8 "$DIR/@openarcanum/agate/dist/authority.cjs" "$@"',
-    '',
-  ].join('\n'))
+  await writeFile(
+    launcher,
+    [
+      '#!/usr/bin/env bash',
+      'set -euo pipefail',
+      'DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"',
+      'exec node --max-old-space-size=512 --max-semi-space-size=8 "$DIR/@openarcanum/agate/dist/authority.cjs" "$@"',
+      '',
+    ].join('\n'),
+  )
   await chmod(launcher, 0o755)
 
   const authorityHash = await hashFile(path.join(stage, '@openarcanum/agate/dist/authority.cjs'))
@@ -70,35 +75,41 @@ try {
   const archiveName = `${bundleName}.tar.gz`
   const archivePath = path.join(outDir, archiveName)
 
-  await writeFile(path.join(stage, 'server-build.json'), json({
-    format: 'openarcanum-dedicated-server',
-    version: 1,
-    releaseVersion: `${project.version}-rc.1`,
-    platform: process.platform,
-    arch: process.arch,
-    nodeVersion: process.version,
-    electronRequired: false,
-    displayRequired: false,
-    packageLockSha256: lockHash,
-    hashes: { authority: authorityHash },
-  }))
+  await writeFile(
+    path.join(stage, 'server-build.json'),
+    json({
+      format: 'openarcanum-dedicated-server',
+      version: 1,
+      releaseVersion: `${project.version}-rc.1`,
+      platform: process.platform,
+      arch: process.arch,
+      nodeVersion: process.version,
+      electronRequired: false,
+      displayRequired: false,
+      packageLockSha256: lockHash,
+      hashes: { authority: authorityHash },
+    }),
+  )
 
   await run('tar', ['-czf', archivePath, bundleName], work)
   const archiveSha = await hashFile(archivePath)
   await writeFile(path.join(outDir, 'SHA256SUMS'), `${archiveSha}  ${archiveName}\n`)
-  await writeFile(path.join(outDir, 'server-build.json'), json({
-    format: 'openarcanum-dedicated-server',
-    version: 1,
-    releaseVersion: `${project.version}-rc.1`,
-    archive: archiveName,
-    platform: process.platform,
-    arch: process.arch,
-    nodeVersion: process.version,
-    electronRequired: false,
-    displayRequired: false,
-    packageLockSha256: lockHash,
-    hashes: { archive: archiveSha, authority: authorityHash },
-  }))
+  await writeFile(
+    path.join(outDir, 'server-build.json'),
+    json({
+      format: 'openarcanum-dedicated-server',
+      version: 1,
+      releaseVersion: `${project.version}-rc.1`,
+      archive: archiveName,
+      platform: process.platform,
+      arch: process.arch,
+      nodeVersion: process.version,
+      electronRequired: false,
+      displayRequired: false,
+      packageLockSha256: lockHash,
+      hashes: { archive: archiveSha, authority: authorityHash },
+    }),
+  )
   assert.match(archiveSha, /^[a-f0-9]{64}$/)
   console.info(JSON.stringify({ archive: archiveName, sha256: archiveSha, authoritySha256: authorityHash }, null, 2))
 } finally {

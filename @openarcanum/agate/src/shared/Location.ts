@@ -15,7 +15,7 @@ let Directions = [
   Direction.NorthWest,
   Direction.North,
   Direction.NorthEast,
-  Direction.East
+  Direction.East,
 ]
 
 export default class Location extends Vec2 {
@@ -84,10 +84,7 @@ export default class Location extends Vec2 {
    * @param y
    * @returns {*}
    */
-  static transformToRaw(
-    x: number | readonly number[] | { x: number; y: number },
-    y?: number | null
-  ): LocationRaw {
+  static transformToRaw(x: number | readonly number[] | { x: number; y: number }, y?: number | null): LocationRaw {
     // A supplied raw coordinate buffer keeps its original identity.
     if (Array.isArray(x)) return x as LocationRaw
     if (typeof x === 'number') return [x, y as number]
@@ -103,12 +100,7 @@ export default class Location extends Vec2 {
    * @param tileY
    * @returns {*[]}
    */
-  static makeRaw(
-    sectorX: number,
-    sectorY: number,
-    tileX: number,
-    tileY: number
-  ): LocationRaw {
+  static makeRaw(sectorX: number, sectorY: number, tileX: number, tileY: number): LocationRaw {
     return [sectorX * Sector.Width + tileX, sectorY * Sector.Height + tileY]
   }
 
@@ -125,16 +117,8 @@ export default class Location extends Vec2 {
    * @param tileY
    * @returns {*[]}
    */
-  static make(
-    sectorX: number,
-    sectorY: number,
-    tileX: number,
-    tileY: number
-  ): Location {
-    return new Location(
-      sectorX * Sector.Width + tileX,
-      sectorY * Sector.Height + tileY
-    )
+  static make(sectorX: number, sectorY: number, tileX: number, tileY: number): Location {
+    return new Location(sectorX * Sector.Width + tileX, sectorY * Sector.Height + tileY)
   }
 
   /**
@@ -159,10 +143,7 @@ export default class Location extends Vec2 {
    * @returns {*}
    */
   getDistance(location: Location): number {
-    return Math.max(
-      Math.abs(this.x - location.x),
-      Math.abs(this.y - location.y)
-    )
+    return Math.max(Math.abs(this.x - location.x), Math.abs(this.y - location.y))
   }
 
   /**
@@ -256,11 +237,7 @@ export default class Location extends Vec2 {
    * @param y
    * @returns {number[]}
    */
-  static calculateMultiplyRaw(
-    location: Array<number>,
-    x: number,
-    y: number | null = null
-  ): Array<number> {
+  static calculateMultiplyRaw(location: Array<number>, x: number, y: number | null = null): Array<number> {
     if (y == null) {
       y = x
     }
@@ -275,11 +252,7 @@ export default class Location extends Vec2 {
    * @param y
    * @returns {number[]}
    */
-  static calculateMultiply(
-    location: { x: number; y: number },
-    x: number,
-    y: number | null = null
-  ): Array<number> {
+  static calculateMultiply(location: { x: number; y: number }, x: number, y: number | null = null): Array<number> {
     if (y == null) {
       y = x
     }
@@ -292,9 +265,9 @@ export default class Location extends Vec2 {
    * @param velocity
    * @returns {*}
    */
-  static velocityToDirection(velocity: { x: number; y: number }): import("./misc/Enum").EnumItem {
+  static velocityToDirection(velocity: { x: number; y: number }): import('./misc/Enum').EnumItem {
     let angle = Math.atan2(velocity.y, velocity.x) //current.angleTo(next);
-    let octant = Math.round((8 * angle) /( 2 * Math.PI) + 8) % 8
+    let octant = Math.round((8 * angle) / (2 * Math.PI) + 8) % 8
     let direction = Directions[octant]
     if (!direction) {
       debugger
@@ -303,6 +276,6 @@ export default class Location extends Vec2 {
   }
 
   getEntityDepth(): number {
-    return 10000 -( this.y * 64 + this.x)
+    return 10000 - (this.y * 64 + this.x)
   }
 }

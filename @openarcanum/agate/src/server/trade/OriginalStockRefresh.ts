@@ -3,24 +3,38 @@ import type { OriginalInventorySourceRecipe } from '@openarcanum/original-format
 import type { ScriptHostEvent, ScriptTransactionDraft } from '../../shared/scripting/ScriptApi'
 
 export type OriginalStockHolderType = 'Container' | 'Npc' | 'Pc' | 'Other' | null
-export interface OriginalStockRectangle { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
-export interface OriginalStockLocation { readonly mapId: string; readonly x: number; readonly y: number }
-export interface OriginalStockItem { readonly id: string; readonly persistent: boolean }
-export type OriginalStockVisibility = Readonly<{
-  readonly profile: 'original-item-viewport-v1'
-  /** Native RECT8 includes current ART/frame/offset/scale, anchor clipping and
-   * current-target union. It is not a modern client camera AABB. */
-  objectRect8(id: string, draft: ScriptTransactionDraft): OriginalStockRectangle
-  itemViewport(draft: ScriptTransactionDraft): OriginalStockRectangle
-}> | Readonly<{
-  readonly profile: 'approved-interest-regions-v1'
-  /** Source-backed object bounds in the authority's common projection space.
-   * This policy does not claim native window/hover/RECT8 viewport fidelity. */
-  objectRectangle(id: string, draft: ScriptTransactionDraft): OriginalStockRectangle
-  /** Only server-controlled actors grant regions. Exact map scoping and actor
-   * admission belong to the authority adapter; observers grant no regions. */
-  interestRegions(id: string, draft: ScriptTransactionDraft): readonly OriginalStockRectangle[]
-}>
+export interface OriginalStockRectangle {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+export interface OriginalStockLocation {
+  readonly mapId: string
+  readonly x: number
+  readonly y: number
+}
+export interface OriginalStockItem {
+  readonly id: string
+  readonly persistent: boolean
+}
+export type OriginalStockVisibility =
+  | Readonly<{
+      readonly profile: 'original-item-viewport-v1'
+      /** Native RECT8 includes current ART/frame/offset/scale, anchor clipping and
+       * current-target union. It is not a modern client camera AABB. */
+      objectRect8(id: string, draft: ScriptTransactionDraft): OriginalStockRectangle
+      itemViewport(draft: ScriptTransactionDraft): OriginalStockRectangle
+    }>
+  | Readonly<{
+      readonly profile: 'approved-interest-regions-v1'
+      /** Source-backed object bounds in the authority's common projection space.
+       * This policy does not claim native window/hover/RECT8 viewport fidelity. */
+      objectRectangle(id: string, draft: ScriptTransactionDraft): OriginalStockRectangle
+      /** Only server-controlled actors grant regions. Exact map scoping and actor
+       * admission belong to the authority adapter; observers grant no regions. */
+      interestRegions(id: string, draft: ScriptTransactionDraft): readonly OriginalStockRectangle[]
+    }>
 
 /** Every capability observes this same draft. Writes stage real authoritative
  * objects, attachments, lists, cached handles and publication participants;
@@ -77,72 +91,138 @@ export interface OriginalStockRefreshHost extends OriginalStockDueHost {
 function fail(detail: string): never {
   throw Object.assign(new Error(`Original stock refresh: ${detail}`), { code: 'UNSUPPORTED_OPERATION' })
 }
-function check(value: unknown, detail: string): asserts value { if (!value) fail(detail) }
-const signed32 = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= -0x80000000 && (value as number) <= 0x7fffffff
-const identity = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 1024 && !/[\x00-\x1f\x7f]/.test(value)
+function check(value: unknown, detail: string): asserts value {
+  if (!value) fail(detail)
+}
+const signed32 = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= -0x80000000 && (value as number) <= 0x7fffffff
+const identity = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= 1024 && !/[\x00-\x1f\x7f]/.test(value)
 function sync<T>(value: T): T {
-  if (value !== null && (typeof value === 'object' || typeof value === 'function') && typeof Reflect.get(value, 'then') === 'function') {
+  if (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof Reflect.get(value, 'then') === 'function'
+  ) {
     void Promise.resolve(value).catch(() => {})
     fail('host capabilities must complete synchronously')
   }
   return value
 }
-function effect(value: void): void { check(sync(value) === undefined, 'host mutation returned a value') }
-function boolean(value: boolean): boolean { check(typeof sync(value) === 'boolean', 'invalid native boolean'); return value }
-function reference(value: string | null): string | null { check(sync(value) === null || identity(value), 'invalid object identity'); return value }
+function effect(value: void): void {
+  check(sync(value) === undefined, 'host mutation returned a value')
+}
+function boolean(value: boolean): boolean {
+  check(typeof sync(value) === 'boolean', 'invalid native boolean')
+  return value
+}
+function reference(value: string | null): string | null {
+  check(sync(value) === null || identity(value), 'invalid object identity')
+  return value
+}
 
 /** Four strict signed32 native comparisons. Touching edges do not intersect;
  * the source does not add a positive-width/height prerequisite. */
 export function originalStockRectanglesOverlap(first: OriginalStockRectangle, second: OriginalStockRectangle): boolean {
-  for (const rect of [first, second]) check(rect && [rect.x, rect.y, rect.width, rect.height].every(signed32), 'invalid native rectangle')
-  return first.x < ((second.x + second.width) | 0) && first.y < ((second.y + second.height) | 0) &&
-    second.x < ((first.x + first.width) | 0) && second.y < ((first.y + first.height) | 0)
+  for (const rect of [first, second])
+    check(rect && [rect.x, rect.y, rect.width, rect.height].every(signed32), 'invalid native rectangle')
+  return (
+    first.x < ((second.x + second.width) | 0) &&
+    first.y < ((second.y + second.height) | 0) &&
+    second.x < ((first.x + first.width) | 0) &&
+    second.y < ((first.y + first.height) | 0)
+  )
 }
 function visibility(value: OriginalStockVisibility): OriginalStockVisibility {
   const capability = sync(value)
-  check(capability && typeof capability === 'object' && !Array.isArray(capability), 'invalid stock visibility capability')
+  check(
+    capability && typeof capability === 'object' && !Array.isArray(capability),
+    'invalid stock visibility capability',
+  )
   if (capability.profile === 'original-item-viewport-v1') {
-    check(typeof capability.objectRect8 === 'function' && typeof capability.itemViewport === 'function', 'invalid original stock visibility capability')
+    check(
+      typeof capability.objectRect8 === 'function' && typeof capability.itemViewport === 'function',
+      'invalid original stock visibility capability',
+    )
   } else {
-    check(capability.profile === 'approved-interest-regions-v1' && typeof capability.objectRectangle === 'function' &&
-      typeof capability.interestRegions === 'function', 'invalid approved stock visibility capability')
+    check(
+      capability.profile === 'approved-interest-regions-v1' &&
+        typeof capability.objectRectangle === 'function' &&
+        typeof capability.interestRegions === 'function',
+      'invalid approved stock visibility capability',
+    )
   }
   return capability
 }
 function positiveRectangle(value: OriginalStockRectangle): OriginalStockRectangle {
-  check(value && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value)), 'invalid approved interest rectangle')
+  check(
+    value && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value)),
+    'invalid approved interest rectangle',
+  )
   const keys = ['x', 'y', 'width', 'height'] as const
-  check(Reflect.ownKeys(value).length === keys.length && keys.every(key => {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key)
-    return descriptor && Object.hasOwn(descriptor, 'value')
-  }), 'invalid approved interest rectangle data fields')
-  const field = (key: typeof keys[number]) => Object.getOwnPropertyDescriptor(value, key)!.value as number
-  const x = field('x'), y = field('y'), width = field('width'), height = field('height')
-  check([x, y, width, height].every(number => typeof number === 'number' && Number.isFinite(number) && Math.abs(number) <= Number.MAX_SAFE_INTEGER) &&
-    width > 0 && height > 0, 'invalid approved interest rectangle')
-  check([x + width, y + height].every(number => Number.isFinite(number) && Math.abs(number) <= Number.MAX_SAFE_INTEGER), 'invalid approved interest rectangle extent')
+  check(
+    Reflect.ownKeys(value).length === keys.length &&
+      keys.every(key => {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key)
+        return descriptor && Object.hasOwn(descriptor, 'value')
+      }),
+    'invalid approved interest rectangle data fields',
+  )
+  const field = (key: (typeof keys)[number]) => Object.getOwnPropertyDescriptor(value, key)!.value as number
+  const x = field('x'),
+    y = field('y'),
+    width = field('width'),
+    height = field('height')
+  check(
+    [x, y, width, height].every(
+      number => typeof number === 'number' && Number.isFinite(number) && Math.abs(number) <= Number.MAX_SAFE_INTEGER,
+    ) &&
+      width > 0 &&
+      height > 0,
+    'invalid approved interest rectangle',
+  )
+  check(
+    [x + width, y + height].every(number => Number.isFinite(number) && Math.abs(number) <= Number.MAX_SAFE_INTEGER),
+    'invalid approved interest rectangle extent',
+  )
   return Object.freeze({ x, y, width, height })
 }
-const positiveOverlap = (first: OriginalStockRectangle, second: OriginalStockRectangle): boolean => first.x < second.x + second.width &&
-  first.y < second.y + second.height && second.x < first.x + first.width && second.y < first.y + first.height
+const positiveOverlap = (first: OriginalStockRectangle, second: OriginalStockRectangle): boolean =>
+  first.x < second.x + second.width &&
+  first.y < second.y + second.height &&
+  second.x < first.x + first.width &&
+  second.y < first.y + first.height
 
 /** Original641A0/640C0/64180/63C60/63E20/63B30 orchestration. Real-world admission
  * remains the authority adapter's responsibility; having recipe IDs or a saved
  * timer does not authorize a fabricated generation, viewport or lifecycle. */
 export class OriginalStockRefreshDue {
   private readonly active = new WeakMap<ScriptTransactionDraft, { depth: number; steps: number }>()
-  constructor(private readonly host: OriginalStockDueHost, private readonly generateStock: (id: string, draft: ScriptTransactionDraft) => void) {
-    check(['singleplayer', 'host', 'client'].includes(host.multiplayer) && typeof generateStock === 'function', 'invalid execution mode')
+  constructor(
+    private readonly host: OriginalStockDueHost,
+    private readonly generateStock: (id: string, draft: ScriptTransactionDraft) => void,
+  ) {
+    check(
+      ['singleplayer', 'host', 'client'].includes(host.multiplayer) && typeof generateStock === 'function',
+      'invalid execution mode',
+    )
     visibility(host.visibility)
   }
   protected within<T>(draft: ScriptTransactionDraft, action: () => T): T {
     return draft.guard(() => {
       check(draft.randomProfile() === 'original-lcg15-v1', 'native services require the original saved RNG')
-      const previous = this.active.get(draft), current = previous ?? { depth: 0, steps: 0 }
+      const previous = this.active.get(draft),
+        current = previous ?? { depth: 0, steps: 0 }
       if (!previous) this.active.set(draft, current)
       current.depth++
-      try { this.step(draft); check(current.depth <= 128, 'recursive inventory generation limit'); return action() }
-      finally { current.depth--; if (!previous) this.active.delete(draft) }
+      try {
+        this.step(draft)
+        check(current.depth <= 128, 'recursive inventory generation limit')
+        return action()
+      } finally {
+        current.depth--
+        if (!previous) this.active.delete(draft)
+      }
     })
   }
   protected step(draft: ScriptTransactionDraft): void {
@@ -152,22 +232,33 @@ export class OriginalStockRefreshDue {
   protected type(id: string, draft: ScriptTransactionDraft): OriginalStockHolderType {
     check(identity(id), 'invalid holder identity')
     const type = sync(this.host.holderType(id, draft))
-    check([null, 'Container', 'Npc', 'Pc', 'Other'].includes(type), 'invalid holder type'); return type
+    check([null, 'Container', 'Npc', 'Pc', 'Other'].includes(type), 'invalid holder type')
+    return type
   }
   protected source(id: string, draft: ScriptTransactionDraft): number {
-    const value = sync(this.host.inventorySource(id, draft)); check(signed32(value), 'invalid inventory source'); return value
+    const value = sync(this.host.inventorySource(id, draft))
+    check(signed32(value), 'invalid inventory source')
+    return value
   }
   protected flags(id: string, draft: ScriptTransactionDraft): number {
     const value = sync(this.host.containerFlags(id, draft))
-    check(Number.isSafeInteger(value) && value >= -0x80000000 && value <= 0xffffffff, 'invalid container flags'); return value >>> 0
+    check(Number.isSafeInteger(value) && value >= -0x80000000 && value <= 0xffffffff, 'invalid container flags')
+    return value >>> 0
   }
   private isVisible(id: string, draft: ScriptTransactionDraft): boolean {
     const capability = visibility(this.host.visibility)
     if (capability.profile === 'original-item-viewport-v1') {
-      return originalStockRectanglesOverlap(sync(capability.objectRect8(id, draft)), sync(capability.itemViewport(draft)))
+      return originalStockRectanglesOverlap(
+        sync(capability.objectRect8(id, draft)),
+        sync(capability.itemViewport(draft)),
+      )
     }
-    const object = positiveRectangle(sync(capability.objectRectangle(id, draft))), source = sync(capability.interestRegions(id, draft))
-    check(Array.isArray(source) && Object.getPrototypeOf(source) === Array.prototype && source.length <= 4096, 'invalid approved interest regions')
+    const object = positiveRectangle(sync(capability.objectRectangle(id, draft))),
+      source = sync(capability.interestRegions(id, draft))
+    check(
+      Array.isArray(source) && Object.getPrototypeOf(source) === Array.prototype && source.length <= 4096,
+      'invalid approved interest regions',
+    )
     const length = source.length
     check(Reflect.ownKeys(source).length === length + 1, 'invalid approved interest regions')
     // Validate and snapshot EVERY region before testing visibility. An invalid
@@ -186,7 +277,7 @@ export class OriginalStockRefreshDue {
     return this.within(draft, () => {
       if (id === null) return null
       const type = this.type(id, draft)
-      if (type !== 'Container' && type !== 'Npc' || this.source(id, draft) === 0) return null
+      if ((type !== 'Container' && type !== 'Npc') || this.source(id, draft) === 0) return null
       draft.cancelHostEvents('original-stock-refresh', id)
       const drawn = draft.random(43200000, 86400000)
       const delay = this.host.multiplayer === 'singleplayer' ? drawn : drawn >> 2
@@ -203,12 +294,13 @@ export class OriginalStockRefreshDue {
     this.within(draft, () => {
       if (id === null) return
       const type = this.type(id, draft)
-      if (type !== 'Container' && type !== 'Npc' || this.source(id, draft) === 0) return
+      if ((type !== 'Container' && type !== 'Npc') || this.source(id, draft) === 0) return
       if (type === 'Npc') {
         if (boolean(this.host.isDead(id, draft)) || reference(this.host.pcAncestor(id, draft)) !== null) return
       } else if ((this.flags(id, draft) & 0x400) === 0) {
         if (this.isVisible(id, draft)) {
-          this.schedule(id, draft); return
+          this.schedule(id, draft)
+          return
         }
         const nearby = sync(this.host.nearbyNpcsOrdered(id, draft))
         check(Array.isArray(nearby) && nearby.length <= 4096 && nearby.every(identity), 'invalid native vicinity list')
@@ -253,11 +345,19 @@ export default class OriginalStockRefresh extends OriginalStockRefreshDue {
       while (true) {
         this.step(draft)
         const items = sync(this.generationHost.inventory(id, draft))
-        check(Array.isArray(items) && items.length <= 4096 && items.every(item => item && identity(item.id) && typeof item.persistent === 'boolean') &&
-          new Set(items.map(item => item.id)).size === items.length, 'invalid current inventory list')
+        check(
+          Array.isArray(items) &&
+            items.length <= 4096 &&
+            items.every(item => item && identity(item.id) && typeof item.persistent === 'boolean') &&
+            new Set(items.map(item => item.id)).size === items.length,
+          'invalid current inventory list',
+        )
         const item = items[index]
         if (!item) return
-        if (preservePersistent && item.persistent) { index++; continue }
+        if (preservePersistent && item.persistent) {
+          index++
+          continue
+        }
         const itemId = item.id
         effect(this.generationHost.forceRemove(itemId, id, draft))
         effect(this.generationHost.drop(itemId, location, draft))
@@ -269,7 +369,10 @@ export default class OriginalStockRefresh extends OriginalStockRefreshDue {
   }
   generate(id: string, draft: ScriptTransactionDraft): void {
     this.within(draft, () => {
-      if (this.generationHost.multiplayer === 'client') { effect(this.generationHost.requestHostRefresh(id, draft)); return }
+      if (this.generationHost.multiplayer === 'client') {
+        effect(this.generationHost.requestHostRefresh(id, draft))
+        return
+      }
       const type = this.type(id, draft)
       if (type !== 'Container' && type !== 'Npc' && type !== 'Pc') return
       const spawnOnce = type === 'Container' && (this.flags(id, draft) & 0x200) !== 0
@@ -279,12 +382,24 @@ export default class OriginalStockRefresh extends OriginalStockRefreshDue {
       if (sourceId === 0) return // Direct generation still reset the inventory.
       const location = this.pose(id, draft) // Generation uses the post-reset location.
       const recipe = sync(this.generationHost.recipe(sourceId, draft))
-      check(recipe && recipe.id === sourceId && signed32(recipe.gold?.minimum) && signed32(recipe.gold.maximum) &&
-        Array.isArray(recipe.entries) && recipe.entries.length <= 300 && recipe.entries.every((entry, index) =>
-          entry.index === index && signed32(entry.chance) && signed32(entry.prototype) && entry.prototype > 0), 'invalid admitted inventory recipe')
-      const gold = { ...recipe.gold }, entries = recipe.entries.map(entry => ({ ...entry }))
+      check(
+        recipe &&
+          recipe.id === sourceId &&
+          signed32(recipe.gold?.minimum) &&
+          signed32(recipe.gold.maximum) &&
+          Array.isArray(recipe.entries) &&
+          recipe.entries.length <= 300 &&
+          recipe.entries.every(
+            (entry, index) =>
+              entry.index === index && signed32(entry.chance) && signed32(entry.prototype) && entry.prototype > 0,
+          ),
+        'invalid admitted inventory recipe',
+      )
+      const gold = { ...recipe.gold },
+        entries = recipe.entries.map(entry => ({ ...entry }))
       if (spawnOnce) {
-        const seed = sync(this.generationHost.spawnOnceSeed(id, location, draft)); check(signed32(seed), 'invalid native SpawnOnce seed')
+        const seed = sync(this.generationHost.spawnOnceSeed(id, location, draft))
+        check(signed32(seed), 'invalid native SpawnOnce seed')
         draft.seedOriginalRandom(seed >>> 0)
       }
       const amount = draft.random(gold.minimum, gold.maximum)
@@ -293,7 +408,8 @@ export default class OriginalStockRefresh extends OriginalStockRefreshDue {
         this.step(draft)
         if (draft.random(1, 100) > entry.chance) continue
         const itemId = reference(this.generationHost.createBasicPrototype(entry.prototype, location, draft))
-        if (itemId !== null && !boolean(this.generationHost.transfer(itemId, id, draft))) effect(this.generationHost.destroy(itemId, draft))
+        if (itemId !== null && !boolean(this.generationHost.transfer(itemId, id, draft)))
+          effect(this.generationHost.destroy(itemId, draft))
       }
       if (type === 'Npc') effect(this.generationHost.bestEquipment(id, draft))
       if (spawnOnce) {

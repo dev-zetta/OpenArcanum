@@ -3,6 +3,4 @@ export default class Camera {
   declare y: number
   declare width: number
   declare height: number
-
-
 }

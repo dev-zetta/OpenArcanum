@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Actual bundled module evaluation only: no fabricated Source/Ownership roles.
-const assert:typeof import('node:assert/strict')=require('node:assert/strict')
-const {test}=require('node:test') as typeof import('node:test')
-const path=require('node:path') as typeof import('node:path')
-const Module=require('node:module') as typeof import('node:module')&{_nodeModulePaths(root:string):string[]}
-const root=path.resolve(__dirname,'../../..')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const { test } = require('node:test') as typeof import('node:test')
+const path = require('node:path') as typeof import('node:path')
+const Module = require('node:module') as typeof import('node:module') & { _nodeModulePaths(root: string): string[] }
+const root = path.resolve(__dirname, '../../..')
 // Exact export-root order from the content fixture whose before-hook exposed
 // Inventory -> Births -> References -> Lights -> Resources -> PcDamage -> Inventory.
-const contentRoots=[
+const contentRoots = [
   "export * from './server/authority/OriginalNpcEquipmentContent'",
   "export * from './server/authority/OriginalNpcMotionContent'",
   "export {default as NpcMotion,readOriginalNpcMotionIdleCheckpoint,selectOriginalNpcOrdinaryRun} from './server/authority/AuthorityOriginalNpcMotion'",
@@ -65,24 +65,64 @@ const contentRoots=[
   "export * as objects from '../../asset-converter/lib/src/maps/OriginalObject.cts'",
   "export * as converter from '../../asset-converter/lib/src/maps/OriginalSocialCatalog.cts'",
   "export * as writer from '../../asset-converter/lib/src/maps/OriginalRegionWriter.cts'",
-  "export * as social from './server/dialogue/OriginalSocialCatalog'"
+  "export * as social from './server/dialogue/OriginalSocialCatalog'",
 ]
-const ownershipRoot="export {default as EntryOwnership} from './server/authority/InventoryOwnership'",
-  birthsRoot="export {default as EntryBirths,isAuthorityNpcBirthsEquipmentInputCurrent as producerInputCurrent} from './server/authority/AuthorityNpcBirths'",
-  damageRoot="export {default as EntryDamage} from './server/authority/AuthoritySourcePcScriptDamage'"
-for(const entry of ['content','ownership','births'] as const)test('native equipment module entry '+entry+' initializes genuine ownership captures before lazy producer reads',async()=>{
-  const {build}=await import('esbuild'),prefix=entry==='ownership'?[ownershipRoot]:entry==='births'?[birthsRoot]:[],
-    built=await build({stdin:{contents:[...prefix,...contentRoots,...(entry==='ownership'?[]:[ownershipRoot]),...(entry==='births'?[]:[birthsRoot]),damageRoot].join('\n'),resolveDir:path.join(root,'@openarcanum/agate/src'),sourcefile:'equipment-entry-'+entry+'.ts',loader:'ts'},bundle:true,platform:'node',format:'cjs',target:'node24',write:false,external:['electron','workerpool'],loader:{'.glsl':'text'}}),
-    loaded=new Module(__filename+'.'+entry+'.bundle.cjs',module) as InstanceType<typeof Module>&{_compile(source:string,file:string):void}
-  loaded.filename=__filename+'.'+entry+'.bundle.cjs';loaded.paths=Module._nodeModulePaths(root)
-  // Reaches the actual native top-level captures, including PcDamage's
-  // InventoryOwnership.prototype.validateCurrent, in each independent bundle.
-  loaded._compile(built.outputFiles[0]!.text,loaded.filename)
-  const api=loaded.exports as {Ownership:{prototype:{validateCurrent:unknown;inventoryOwnerView:unknown;itemView:unknown}};EntryOwnership:unknown;EntryBirths:unknown;EntryDamage:{prototype:{assertBinding:unknown}};producerInputCurrent(input:unknown,owner:unknown,published?:boolean):boolean}
-  assert.equal(api.EntryOwnership,api.Ownership)
-  assert.equal(typeof api.Ownership.prototype.validateCurrent,'function')
-  assert.equal(typeof api.Ownership.prototype.inventoryOwnerView,'function')
-  assert.equal(typeof api.Ownership.prototype.itemView,'function')
-  assert.equal(typeof api.EntryBirths,'function');assert.equal(typeof api.EntryDamage.prototype.assertBinding,'function')
-  assert.equal(api.producerInputCurrent({},null),false,'module evaluation does not mint an unowned generated input')
-})
+const ownershipRoot = "export {default as EntryOwnership} from './server/authority/InventoryOwnership'",
+  birthsRoot =
+    "export {default as EntryBirths,isAuthorityNpcBirthsEquipmentInputCurrent as producerInputCurrent} from './server/authority/AuthorityNpcBirths'",
+  damageRoot = "export {default as EntryDamage} from './server/authority/AuthoritySourcePcScriptDamage'"
+for (const entry of ['content', 'ownership', 'births'] as const)
+  test(
+    'native equipment module entry ' + entry + ' initializes genuine ownership captures before lazy producer reads',
+    async () => {
+      const { build } = await import('esbuild'),
+        prefix = entry === 'ownership' ? [ownershipRoot] : entry === 'births' ? [birthsRoot] : [],
+        built = await build({
+          stdin: {
+            contents: [
+              ...prefix,
+              ...contentRoots,
+              ...(entry === 'ownership' ? [] : [ownershipRoot]),
+              ...(entry === 'births' ? [] : [birthsRoot]),
+              damageRoot,
+            ].join('\n'),
+            resolveDir: path.join(root, '@openarcanum/agate/src'),
+            sourcefile: 'equipment-entry-' + entry + '.ts',
+            loader: 'ts',
+          },
+          bundle: true,
+          platform: 'node',
+          format: 'cjs',
+          target: 'node24',
+          write: false,
+          external: ['electron', 'workerpool'],
+          loader: { '.glsl': 'text' },
+        }),
+        loaded = new Module(__filename + '.' + entry + '.bundle.cjs', module) as InstanceType<typeof Module> & {
+          _compile(source: string, file: string): void
+        }
+      loaded.filename = __filename + '.' + entry + '.bundle.cjs'
+      loaded.paths = Module._nodeModulePaths(root)
+      // Reaches the actual native top-level captures, including PcDamage's
+      // InventoryOwnership.prototype.validateCurrent, in each independent bundle.
+      loaded._compile(built.outputFiles[0]!.text, loaded.filename)
+      const api = loaded.exports as {
+        Ownership: { prototype: { validateCurrent: unknown; inventoryOwnerView: unknown; itemView: unknown } }
+        EntryOwnership: unknown
+        EntryBirths: unknown
+        EntryDamage: { prototype: { assertBinding: unknown } }
+        producerInputCurrent(input: unknown, owner: unknown, published?: boolean): boolean
+      }
+      assert.equal(api.EntryOwnership, api.Ownership)
+      assert.equal(typeof api.Ownership.prototype.validateCurrent, 'function')
+      assert.equal(typeof api.Ownership.prototype.inventoryOwnerView, 'function')
+      assert.equal(typeof api.Ownership.prototype.itemView, 'function')
+      assert.equal(typeof api.EntryBirths, 'function')
+      assert.equal(typeof api.EntryDamage.prototype.assertBinding, 'function')
+      assert.equal(
+        api.producerInputCurrent({}, null),
+        false,
+        'module evaluation does not mint an unowned generated input',
+      )
+    },
+  )

@@ -133,7 +133,12 @@ export class RetailDatVirtualFs {
     let bytes: Buffer
     if (entry.source === 'loose' && entry.diskPath) {
       bytes = await readFile(entry.diskPath)
-    } else if (entry.source === 'dat' && entry.archiveName && entry.offset !== undefined && entry.compressedSize !== undefined) {
+    } else if (
+      entry.source === 'dat' &&
+      entry.archiveName &&
+      entry.offset !== undefined &&
+      entry.compressedSize !== undefined
+    ) {
       const handle = await this.#openArchiveHandle(entry.archiveName)
       const raw = Buffer.allocUnsafe(entry.compressedSize)
       const readRes = await handle.read(raw, 0, entry.compressedSize, entry.offset)
@@ -186,7 +191,11 @@ export class RetailDatVirtualFs {
     let current = this.sourceRoot
     for (const segment of relPath.split('/')) {
       let entries
-      try { entries = await readdir(current) } catch { return null }
+      try {
+        entries = await readdir(current)
+      } catch {
+        return null
+      }
       const match = entries.find(e => e.toLowerCase() === segment.toLowerCase())
       if (!match) return null
       current = path.join(current, match)
@@ -200,7 +209,11 @@ export class RetailDatVirtualFs {
       const fullPath = await this.#resolveCaseInsensitive(relArchive)
       if (!fullPath) continue
       let fileStat
-      try { fileStat = await stat(fullPath) } catch { continue }
+      try {
+        fileStat = await stat(fullPath)
+      } catch {
+        continue
+      }
       if (!fileStat.isFile()) continue
       const displayArchive = path.relative(this.sourceRoot, fullPath).replace(/\\/g, '/')
       this.#archivePaths.set(displayArchive, fullPath)
@@ -219,7 +232,11 @@ export class RetailDatVirtualFs {
         for (const member of members) {
           const displayPath = originalDatPath(member.path)
           let norm: string
-          try { norm = normalizeRetailVirtualPath(displayPath) } catch { continue }
+          try {
+            norm = normalizeRetailVirtualPath(displayPath)
+          } catch {
+            continue
+          }
           this.#entries.set(norm, {
             normalizedPath: norm,
             displayPath,
@@ -242,7 +259,9 @@ export class RetailDatVirtualFs {
       try {
         const st = await stat(looseRoot)
         if (!st.isDirectory()) continue
-      } catch { continue }
+      } catch {
+        continue
+      }
       await this.#walkLoose(looseRoot, '')
     }
   }
@@ -257,7 +276,11 @@ export class RetailDatVirtualFs {
       } else if (item.isFile()) {
         const st = await stat(full)
         let norm: string
-        try { norm = normalizeRetailVirtualPath(rel) } catch { continue }
+        try {
+          norm = normalizeRetailVirtualPath(rel)
+        } catch {
+          continue
+        }
         this.#entries.set(norm, {
           normalizedPath: norm,
           displayPath: rel,

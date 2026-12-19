@@ -34,14 +34,22 @@ export interface WidgetInstance {
   callComponent(id: string, method: string, ...args: unknown[]): void
   addSlots(slots: Record<string, WidgetDefinition>): void
 }
-export interface TabbedWidget extends WidgetInstance { currentTab?: WidgetInstance }
-export interface BookTab { name: string; button: string }
+export interface TabbedWidget extends WidgetInstance {
+  currentTab?: WidgetInstance
+}
+export interface BookTab {
+  name: string
+  button: string
+}
 export interface BookWidget extends WidgetInstance {
   currentTab: BookTab
   switchTo(index: number): void
   onTabClick(index: number): void
 }
-export interface Discipline { sprite: string; button: string }
+export interface Discipline {
+  sprite: string
+  button: string
+}
 export interface DisciplineWidget extends WidgetInstance {
   currentDiscipline: Discipline
   switchTo(name: string): void
@@ -52,8 +60,13 @@ export interface CollegeWidget extends WidgetInstance {
   switchTo(name: string): void
   onSpellClick(index: number): void
 }
-export interface Schematic { description: { name: string; description: string }; sprite: string }
-export interface SchematicModel { filtered(expression: string): Schematic[] }
+export interface Schematic {
+  description: { name: string; description: string }
+  sprite: string
+}
+export interface SchematicModel {
+  filtered(expression: string): Schematic[]
+}
 export interface SchemaWidget extends WidgetInstance {
   getDatabase(): { getModel(name: 'Schematic'): SchematicModel }
   schematicModel: SchematicModel

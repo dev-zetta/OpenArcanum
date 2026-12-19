@@ -34,5 +34,7 @@ export class EntityIndex {
     return this._processIndices(indices)
   }
 
-  _processIndices(indices: number[]): Entity[] { return indices.map(index => this.cached[index]) }
+  _processIndices(indices: number[]): Entity[] {
+    return indices.map(index => this.cached[index])
+  }
 }

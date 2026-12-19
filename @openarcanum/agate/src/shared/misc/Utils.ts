@@ -1,7 +1,7 @@
 import Math from '../../client/isometric/Math'
 
-import fs from "node:fs"
-const find = require("find") as { fileSync(pattern: RegExp, directory: string): string[] }
+import fs from 'node:fs'
+const find = require('find') as { fileSync(pattern: RegExp, directory: string): string[] }
 
 const myConsole = console
 const staticScriptRegistries = new Map<string, ReadonlyArray<readonly [string, unknown]>>()
@@ -10,7 +10,7 @@ const staticScriptRegistries = new Map<string, ReadonlyArray<readonly [string, u
 
 import { v5 as uuidv5 } from 'uuid'
 import lodash, { type LoDashStatic } from 'lodash'
-const LodashBase = lodash as unknown as LoDashStatic & (new() => object)
+const LodashBase = lodash as unknown as LoDashStatic & (new () => object)
 
 export default class Utils extends LodashBase {
   declare static performance: Performance
@@ -142,11 +142,7 @@ export default class Utils extends LodashBase {
         //if (key === 'topWin:created')
         //console.error(`aaaaa ${key}`, value)
 
-        value = lodash.replace(
-          value.toString(),
-          new RegExp(`(void 0)`, `g`),
-          `this`
-        )
+        value = lodash.replace(value.toString(), new RegExp(`(void 0)`, `g`), `this`)
         return `@${value}`
       }
       return value
@@ -172,7 +168,11 @@ export default class Utils extends LodashBase {
     })
   }
 
-  static fastBind<This, Args extends unknown[], Result>(thisArg: This, methodFunc: (this: This, ...args: Args) => Result, ...args: Args) {
+  static fastBind<This, Args extends unknown[], Result>(
+    thisArg: This,
+    methodFunc: (this: This, ...args: Args) => Result,
+    ...args: Args
+  ) {
     methodFunc.apply(thisArg, args)
   }
 
@@ -184,8 +184,7 @@ export default class Utils extends LodashBase {
       return
     }
 
-    removeCount =
-      startIndex + removeCount > len ? len - startIndex : removeCount
+    removeCount = startIndex + removeCount > len ? len - startIndex : removeCount
     removeLen = len - removeCount
 
     for (let i = startIndex; i < len; i += 1) {

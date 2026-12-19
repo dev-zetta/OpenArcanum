@@ -142,14 +142,14 @@ actual damage, equipment and animation owners.
 
 Paths below are relative to `@openarcanum/agate/src`.
 
-| Code | Original behavior |
-| --- | --- |
+| Code                                                                      | Original behavior                                                                                                                     |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `server/combat/OriginalCriticalEffects.ts`: `resolveOriginalCriticalMiss` | `4B6410`: weapon miss chart and adjusted magic effect, Special6 fold, retargeting, ordered effect rolls and conditional `4B5F40` call |
-| `resolveOriginalCriticalHitEffects` | `4B5F40`: network/type gates, weapon/target charts, Special4 fold, severity, stat saves and current equipment queries |
-| `originalConstitutionSavingThrow` | Stat2 branch of `45F060`: current stat, maximum, minimum, random draw and signed comparison |
-| `server/authority/AuthorityOriginalAttackNative.ts` | Actual release context, saved ScriptDraft RNG, current Source fields, canonical equipment and Resource readers |
-| `AuthorityOriginalAttackPayload.ts` / `AuthorityOriginalSpellWorld.ts` | Exact Native-issued recipient, retained References, projectile recovery and retired-body restoration |
-| `server/authority/OriginalResourceSources.ts` / `AuthorityResources.ts` | Source-owned Special4/6 folds and initial-NPC Constitution with independent allocation, DATA, Source and transaction checks |
+| `resolveOriginalCriticalHitEffects`                                       | `4B5F40`: network/type gates, weapon/target charts, Special4 fold, severity, stat saves and current equipment queries                 |
+| `originalConstitutionSavingThrow`                                         | Stat2 branch of `45F060`: current stat, maximum, minimum, random draw and signed comparison                                           |
+| `server/authority/AuthorityOriginalAttackNative.ts`                       | Actual release context, saved ScriptDraft RNG, current Source fields, canonical equipment and Resource readers                        |
+| `AuthorityOriginalAttackPayload.ts` / `AuthorityOriginalSpellWorld.ts`    | Exact Native-issued recipient, retained References, projectile recovery and retired-body restoration                                  |
+| `server/authority/OriginalResourceSources.ts` / `AuthorityResources.ts`   | Source-owned Special4/6 folds and initial-NPC Constitution with independent allocation, DATA, Source and transaction checks           |
 
 `4B6410` clears context bits1 and4, sets bits2 and8, replaces the current target
 with the attacker, and reads that attacker's location. It preserves the original

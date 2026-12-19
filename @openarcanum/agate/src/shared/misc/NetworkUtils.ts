@@ -31,8 +31,7 @@ export default class Utils {
       let req = new XMLHttpRequest()
       req.open(`GET`, url, true)
       req.onload = () => {
-        if (req.status >= 200 && req.status < 400)
-          resolve(JSON.parse(req.responseText))
+        if (req.status >= 200 && req.status < 400) resolve(JSON.parse(req.responseText))
         else reject()
       }
       req.onerror = () => {}

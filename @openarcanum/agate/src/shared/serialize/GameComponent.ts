@@ -3,7 +3,6 @@ import Serializable from '../serialize/Serializable'
 export default class GameComponent extends Serializable {
   constructor() {
     super()
-
   }
 
   static get name() {

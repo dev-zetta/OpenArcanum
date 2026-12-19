@@ -116,7 +116,10 @@ function formatVideoTimecode(ms: number): string {
 }
 
 function sanitizeSlug(raw: string): string {
-  const cleaned = raw.trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
+  const cleaned = raw
+    .trim()
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
   return cleaned || `gameplay-${Date.now()}`
 }
 
@@ -175,7 +178,12 @@ export class VideoProfilerRecorder {
 
   private async requestRendererProfile(contents: WebContents, request: ProfileRequest): Promise<ProfileResponse> {
     if (contents.isDestroyed()) {
-      return { version: PROFILE_IPC_VERSION, session: request.session, requestId: request.requestId, status: 'unavailable' }
+      return {
+        version: PROFILE_IPC_VERSION,
+        session: request.session,
+        requestId: request.requestId,
+        status: 'unavailable',
+      }
     }
     try {
       const res = (await contents.executeJavaScript(
@@ -185,9 +193,21 @@ export class VideoProfilerRecorder {
           return lane.request(${JSON.stringify(request)});
         })()`,
       )) as ProfileResponse | null
-      return res ?? { version: PROFILE_IPC_VERSION, session: request.session, requestId: request.requestId, status: 'unavailable' }
+      return (
+        res ?? {
+          version: PROFILE_IPC_VERSION,
+          session: request.session,
+          requestId: request.requestId,
+          status: 'unavailable',
+        }
+      )
     } catch {
-      return { version: PROFILE_IPC_VERSION, session: request.session, requestId: request.requestId, status: 'unavailable' }
+      return {
+        version: PROFILE_IPC_VERSION,
+        session: request.session,
+        requestId: request.requestId,
+        status: 'unavailable',
+      }
     }
   }
 
@@ -196,7 +216,15 @@ export class VideoProfilerRecorder {
     readonly name?: string
     readonly fps?: number
     readonly maxDurationSec?: number
-  }): Promise<{ ok: true; sessionId: string; name: string; outDir: string; videoMp4: string; fps: number; maxDurationSec: number }> {
+  }): Promise<{
+    ok: true
+    sessionId: string
+    name: string
+    outDir: string
+    videoMp4: string
+    fps: number
+    maxDurationSec: number
+  }> {
     if (this.#active) {
       throw new Error(`Video+MicroProfiler recording "${this.#active.name}" is already active`)
     }
@@ -269,7 +297,12 @@ export class VideoProfilerRecorder {
     // Synchronize renderer & authority clocks against host profileNowUs()
     const alignRemote = async (askClock: (r: ProfileRequest) => Promise<ProfileResponse>) => {
       const clientSendUs = profileNowUs()
-      const reply = await askClock({ version: PROFILE_IPC_VERSION, session: sessionId, requestId: nextReq(), action: 'clock' })
+      const reply = await askClock({
+        version: PROFILE_IPC_VERSION,
+        session: sessionId,
+        requestId: nextReq(),
+        action: 'clock',
+      })
       const clientReceiveUs = profileNowUs()
       if (reply.status !== 'ok' || typeof reply.nowUs !== 'number') {
         return { offsetUs: 0, uncertaintyUs: 0 }
@@ -479,7 +512,12 @@ export class VideoProfilerRecorder {
               action: 'snapshot',
               fromUs: state.startHostUs,
             })
-          : Promise.resolve({ version: PROFILE_IPC_VERSION, session: state.sessionId, requestId: nextReq(), status: 'unavailable' as const }),
+          : Promise.resolve({
+              version: PROFILE_IPC_VERSION,
+              session: state.sessionId,
+              requestId: nextReq(),
+              status: 'unavailable' as const,
+            }),
         this.#deps.requestAuthorityProfile({
           version: PROFILE_IPC_VERSION,
           session: state.sessionId,
@@ -491,9 +529,28 @@ export class VideoProfilerRecorder {
 
       // Stop all 3 lanes so ring buffers go back to zero-overhead idle state
       await Promise.all([
-        Promise.resolve(this.#deps.hostProfiler.request({ version: PROFILE_IPC_VERSION, session: state.sessionId, requestId: nextReq(), action: 'stop' })),
-        contents ? this.requestRendererProfile(contents, { version: PROFILE_IPC_VERSION, session: state.sessionId, requestId: nextReq(), action: 'stop' }) : Promise.resolve(null),
-        this.#deps.requestAuthorityProfile({ version: PROFILE_IPC_VERSION, session: state.sessionId, requestId: nextReq(), action: 'stop' }),
+        Promise.resolve(
+          this.#deps.hostProfiler.request({
+            version: PROFILE_IPC_VERSION,
+            session: state.sessionId,
+            requestId: nextReq(),
+            action: 'stop',
+          }),
+        ),
+        contents
+          ? this.requestRendererProfile(contents, {
+              version: PROFILE_IPC_VERSION,
+              session: state.sessionId,
+              requestId: nextReq(),
+              action: 'stop',
+            })
+          : Promise.resolve(null),
+        this.#deps.requestAuthorityProfile({
+          version: PROFILE_IPC_VERSION,
+          session: state.sessionId,
+          requestId: nextReq(),
+          action: 'stop',
+        }),
       ]).catch(() => {})
 
       try {

@@ -56,12 +56,17 @@ export function buyFromMerchant(options: {
     throw Object.assign(new Error('Merchant does not have sufficient stock for that item'), { code: 'OUT_OF_STOCK' })
   }
   const unitPrice = evaluateMerchantPrice({
-    basePriceGold: item.basePriceGold, mode: 'buy',
-    haggleSkillRank: options.haggleSkillRank, haggleTrainingTier: options.haggleTrainingTier, reaction: options.reaction,
+    basePriceGold: item.basePriceGold,
+    mode: 'buy',
+    haggleSkillRank: options.haggleSkillRank,
+    haggleTrainingTier: options.haggleTrainingTier,
+    reaction: options.reaction,
   })
   const totalCost = unitPrice * options.quantity
   if (options.buyerGold < totalCost) {
-    throw Object.assign(new Error(`Insufficient gold (${options.buyerGold} < ${totalCost})`), { code: 'INSUFFICIENT_GOLD' })
+    throw Object.assign(new Error(`Insufficient gold (${options.buyerGold} < ${totalCost})`), {
+      code: 'INSUFFICIENT_GOLD',
+    })
   }
   item.quantity -= options.quantity
   if (item.quantity <= 0) options.merchant.stock.delete(options.itemId)
@@ -75,20 +80,33 @@ export function buyFromMerchant(options: {
 
 export function sellToMerchant(options: {
   readonly merchant: MerchantState
-  readonly item: { readonly itemId: string; readonly name: string; readonly category: MerchantItemCategory; readonly basePriceGold: number; readonly unique: boolean }
+  readonly item: {
+    readonly itemId: string
+    readonly name: string
+    readonly category: MerchantItemCategory
+    readonly basePriceGold: number
+    readonly unique: boolean
+  }
   readonly haggleSkillRank: number
   readonly haggleTrainingTier: CharacterBasicTrainingTier
   readonly reaction: number
 }): { readonly payoutGold: number; readonly merchantRemainingGold: number } {
   if (options.haggleTrainingTier < 2 && !options.merchant.acceptedCategories.includes(options.item.category)) {
-    throw Object.assign(new Error(`${options.merchant.name} does not trade in ${options.item.category} items`), { code: 'FORBIDDEN_GOODS' })
+    throw Object.assign(new Error(`${options.merchant.name} does not trade in ${options.item.category} items`), {
+      code: 'FORBIDDEN_GOODS',
+    })
   }
   const payoutGold = evaluateMerchantPrice({
-    basePriceGold: options.item.basePriceGold, mode: 'sell',
-    haggleSkillRank: options.haggleSkillRank, haggleTrainingTier: options.haggleTrainingTier, reaction: options.reaction,
+    basePriceGold: options.item.basePriceGold,
+    mode: 'sell',
+    haggleSkillRank: options.haggleSkillRank,
+    haggleTrainingTier: options.haggleTrainingTier,
+    reaction: options.reaction,
   })
   if (options.merchant.gold < payoutGold) {
-    throw Object.assign(new Error(`${options.merchant.name} cannot afford ${payoutGold} Gold`), { code: 'MERCHANT_INSUFFICIENT_GOLD' })
+    throw Object.assign(new Error(`${options.merchant.name} cannot afford ${payoutGold} Gold`), {
+      code: 'MERCHANT_INSUFFICIENT_GOLD',
+    })
   }
   options.merchant.gold -= payoutGold
   const existing = options.merchant.stock.get(options.item.itemId)
@@ -139,14 +157,18 @@ export function resolveGamblingWager(options: {
   let targetItem: MerchantStockItem | undefined
   if (options.targetItemId !== undefined) {
     if (options.gamblingTrainingTier < 2) {
-      throw Object.assign(new Error('Expert Gambling is required to wager for merchant inventory items'), { code: 'TRAINING_REQUIRED' })
+      throw Object.assign(new Error('Expert Gambling is required to wager for merchant inventory items'), {
+        code: 'TRAINING_REQUIRED',
+      })
     }
     targetItem = options.merchant.stock.get(options.targetItemId)
     if (!targetItem || targetItem.quantity < 1) {
       throw Object.assign(new Error('Target gambling item is unavailable'), { code: 'OUT_OF_STOCK' })
     }
     if (targetItem.unique && options.gamblingTrainingTier < 3) {
-      throw Object.assign(new Error('Master Gambling is required to wager for unique items'), { code: 'TRAINING_REQUIRED' })
+      throw Object.assign(new Error('Master Gambling is required to wager for unique items'), {
+        code: 'TRAINING_REQUIRED',
+      })
     }
   }
 

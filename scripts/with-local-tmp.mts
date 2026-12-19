@@ -10,7 +10,8 @@ const logsDir = path.join(temporaryRoot, 'logs')
 for (const directory of [temporaryRoot, scratch, logsDir]) {
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
   const stat = fs.lstatSync(directory)
-  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`Expected a local temporary directory: ${directory}`)
+  if (!stat.isDirectory() || stat.isSymbolicLink())
+    throw new Error(`Expected a local temporary directory: ${directory}`)
 }
 
 function purgeDirectoryChildren(directory: string, maxAgeMs = 0, deadlineMs = Infinity): number {
@@ -57,8 +58,14 @@ function maybeSweepStaleScratch(): void {
   } catch {}
 }
 
-const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: scratch, TMP: scratch, TEMP: scratch,
-  OPENARCANUM_LOCAL_TMP_ROOT: temporaryRoot, OPENARCANUM_LOCAL_TMP_ACTIVE: '1' }
+const env: NodeJS.ProcessEnv = {
+  ...process.env,
+  TMPDIR: scratch,
+  TMP: scratch,
+  TEMP: scratch,
+  OPENARCANUM_LOCAL_TMP_ROOT: temporaryRoot,
+  OPENARCANUM_LOCAL_TMP_ACTIVE: '1',
+}
 // Scratch routing does not constrain anonymous process memory. A command
 // child exhausted host RAM on 2026-10-16; cap JS heaps as well as Linux data
 // allocations below. Descendants inherit both limits, including test workers.
@@ -70,21 +77,31 @@ const retainedOptions: string[] = []
 const heaps = { old: 2048, semi: 8 }
 let semiSelected = false
 for (let index = 0; index < optionTokens.length; index++) {
-  const token = optionTokens[index]!, numeric = /^--max[-_](old|semi)[-_]space[-_]size(?:=(\d+))?$/.exec(token.replaceAll('"', ''))
+  const token = optionTokens[index]!,
+    numeric = /^--max[-_](old|semi)[-_]space[-_]size(?:=(\d+))?$/.exec(token.replaceAll('"', ''))
   let value = numeric?.[2]
-  if (numeric && value === undefined && /^\d+$/.test(optionTokens[index + 1]?.replaceAll('"', '') || '')) value = optionTokens[++index]!.replaceAll('"', '')
-  if (!numeric || value === undefined) { retainedOptions.push(token); continue }
-  const generation = numeric[1] as 'old' | 'semi', selected = Number(value)
+  if (numeric && value === undefined && /^\d+$/.test(optionTokens[index + 1]?.replaceAll('"', '') || ''))
+    value = optionTokens[++index]!.replaceAll('"', '')
+  if (!numeric || value === undefined) {
+    retainedOptions.push(token)
+    continue
+  }
+  const generation = numeric[1] as 'old' | 'semi',
+    selected = Number(value)
   if (generation === 'semi') semiSelected = true
   // Zero asks Node to choose its default; it is not a smaller memory ceiling.
   if (Number.isSafeInteger(selected) && selected > 0) heaps[generation] = Math.min(heaps[generation], selected)
 }
-env.NODE_OPTIONS = [...retainedOptions, `--max-old-space-size=${heaps.old}`,
-  ...(semiSelected ? [`--max-semi-space-size=${heaps.semi}`] : [])].join(' ')
+env.NODE_OPTIONS = [
+  ...retainedOptions,
+  `--max-old-space-size=${heaps.old}`,
+  ...(semiSelected ? [`--max-semi-space-size=${heaps.semi}`] : []),
+].join(' ')
 // Java does not use TMPDIR for java.io.tmpdir. Quote the complete JVM option
 // so checkouts with spaces work too; preserve other user-supplied options.
 const javaOption = `"-Djava.io.tmpdir=${scratch.replaceAll('\\', '/').replaceAll('"', '\\"')}"`
-if (!env.JAVA_TOOL_OPTIONS?.includes(javaOption)) env.JAVA_TOOL_OPTIONS = [env.JAVA_TOOL_OPTIONS, javaOption].filter(Boolean).join(' ')
+if (!env.JAVA_TOOL_OPTIONS?.includes(javaOption))
+  env.JAVA_TOOL_OPTIONS = [env.JAVA_TOOL_OPTIONS, javaOption].filter(Boolean).join(' ')
 
 let [command, ...args] = process.argv.slice(2)
 if (command === '--clean') {
@@ -106,11 +123,14 @@ else if (command === 'npm') {
   // npm run local supplies the CLI path on every platform, avoiding .cmd
   // shell quoting on Windows and preserving literal child arguments.
   const npmCli = process.env.npm_execpath
-  if (npmCli && fs.existsSync(npmCli)) { args.unshift(npmCli); command = process.execPath }
-  else if (process.platform === 'win32') {
+  if (npmCli && fs.existsSync(npmCli)) {
+    args.unshift(npmCli)
+    command = process.execPath
+  } else if (process.platform === 'win32') {
     const bundledCli = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')
     if (!fs.existsSync(bundledCli)) throw new Error('Use npm run local -- npm ... to resolve the npm CLI on Windows')
-    args.unshift(bundledCli); command = process.execPath
+    args.unshift(bundledCli)
+    command = process.execPath
   }
 } else if (process.platform === 'win32') {
   const directBins: Record<string, string> = {
@@ -136,16 +156,30 @@ if (process.platform === 'linux') {
   // RLIMIT_DATA includes writable anonymous mmap, unlike V8's JS heap limit.
   // Do not use RLIMIT_AS: Node and Java reserve large uncommitted address spaces.
   // Disable core dumps so an allocation failure cannot dump gigabytes to disk.
-  const inheritedData = /^Max data size\s+(\d+|unlimited)\s+(\d+|unlimited)\s+bytes\s*$/m.exec(fs.readFileSync('/proc/self/limits', 'utf8'))
+  const inheritedData = /^Max data size\s+(\d+|unlimited)\s+(\d+|unlimited)\s+bytes\s*$/m.exec(
+    fs.readFileSync('/proc/self/limits', 'utf8'),
+  )
   if (!inheritedData) throw new Error('Cannot determine inherited Linux data limits')
-  const dataCeiling = inheritedData.slice(1).reduce((ceiling, value) => value === 'unlimited' ? ceiling :
-    (BigInt(value) < ceiling ? BigInt(value) : ceiling), 8589934592n)
+  const dataCeiling = inheritedData
+    .slice(1)
+    .reduce(
+      (ceiling, value) => (value === 'unlimited' ? ceiling : BigInt(value) < ceiling ? BigInt(value) : ceiling),
+      8589934592n,
+    )
   // A nested launcher must never raise either inherited bound. Tighten both to
   // the smallest inherited limit and the project ceiling, including zero.
   args = [`--data=${dataCeiling}:${dataCeiling}`, '--core=0:0', '--', command, ...args]
   command = limiter
 }
 const child = spawn(command, args, { env, stdio: 'inherit' })
-child.once('error', error => { process.stderr.write(`${error.message}\n`); process.exitCode = 1 })
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { if (child.exitCode === null) child.kill(signal) })
-child.once('exit', (code, signal) => { process.exitCode = code ?? (signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : 1) })
+child.once('error', error => {
+  process.stderr.write(`${error.message}\n`)
+  process.exitCode = 1
+})
+for (const signal of ['SIGINT', 'SIGTERM'] as const)
+  process.on(signal, () => {
+    if (child.exitCode === null) child.kill(signal)
+  })
+child.once('exit', (code, signal) => {
+  process.exitCode = code ?? (signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : 1)
+})

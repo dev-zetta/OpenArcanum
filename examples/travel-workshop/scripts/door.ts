@@ -2,9 +2,13 @@
 import { defineScript, flow, defineDataKeys, schemaFromDataKeys, bindDataStore } from '@openarcanum/script-api'
 
 const guideId = 'Travel camp/Sector/0/0/Npc/owned-travel-guide.mob.json'
-const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+const count = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 const scriptKeys = defineDataKeys({ uses: { default: 0, validate: count } })
-const moduleKeys = defineDataKeys({ doorUses: { default: 0, validate: count }, delayedMessages: { default: 0, validate: count } })
+const moduleKeys = defineDataKeys({
+  doorUses: { default: 0, validate: count },
+  delayedMessages: { default: 0, validate: count },
+})
 const playerKeys = defineDataKeys({ doorUses: { default: 0, validate: count } })
 const attachmentKeys = defineDataKeys({ uses: { default: 0, validate: count } })
 
@@ -33,10 +37,14 @@ export default defineScript({
       ctx.shared.variable(0).value = ctx.number(ctx.shared.variable(0)) + 1
       if (firstUse) {
         ctx.game.toggleOff({ id: guideId }, true)
-        ctx.ui.message('The scripted door refuses the first use. The guide is hidden until you use it again.', ctx.attachee?.id)
+        ctx.ui.message(
+          'The scripted door refuses the first use. The guide is hidden until you use it again.',
+          ctx.attachee?.id,
+        )
         ctx.game.schedule('travel:door', 32, 10, {
-          triggererId: ctx.triggerer?.id ?? null, attacheeId: ctx.attachee?.id ?? null,
-          playerId: ctx.playerObject?.id ?? null
+          triggererId: ctx.triggerer?.id ?? null,
+          attacheeId: ctx.attachee?.id ?? null,
+          playerId: ctx.playerObject?.id ?? null,
         })
         return flow.skipDefault()
       }
@@ -50,6 +58,6 @@ export default defineScript({
       shared.set('delayedMessages', shared.get('delayedMessages') + 1)
       ctx.ui.message('The camp timer followed the shared world clock while you were away.', ctx.attachee?.id)
       return flow.skipDefault()
-    }
-  }
+    },
+  },
 })

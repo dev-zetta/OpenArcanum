@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { OriginalWholeItemTransferResult } from './OriginalWholeItemTransfer'
 
-export interface OriginalPurchaseQuote { readonly price: number; readonly worth: number }
+export interface OriginalPurchaseQuote {
+  readonly price: number
+  readonly worth: number
+}
 export interface OriginalMerchantPurchaseHost {
   guard<T>(action: () => T): T
   /** Exact owner/session/offer and current source identity. No hook runs here. */
@@ -21,31 +24,51 @@ export interface OriginalMerchantPurchaseHost {
   assertDelivery(): void
 }
 export type OriginalMerchantPurchaseResult =
-  Readonly<{ ok: true; initialPrice: number; paid: number; worth: number }> |
-  Readonly<{ ok: false; reason: 'insufficient-funds'; hooksRan: false }> |
-  Readonly<{ ok: false; reason: 'script-veto' | 'cannot-remove' | 'cannot-insert'; hooksRan: true; code?: number }>
+  | Readonly<{ ok: true; initialPrice: number; paid: number; worth: number }>
+  | Readonly<{ ok: false; reason: 'insufficient-funds'; hooksRan: false }>
+  | Readonly<{ ok: false; reason: 'script-veto' | 'cannot-remove' | 'cannot-insert'; hooksRan: true; code?: number }>
 
 function fault(detail: string): never {
   throw Object.assign(new Error(`Original merchant purchase: ${detail}`), { code: 'ORIGINAL_MERCHANT_FAULT' })
 }
 function synchronous(value: unknown): void {
-  if (value && (typeof value === 'object' || typeof value === 'function') && typeof Reflect.get(value, 'then') === 'function') {
+  if (
+    value &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof Reflect.get(value, 'then') === 'function'
+  ) {
     void Promise.resolve(value).catch(() => {})
     fault('host capabilities must finish synchronously')
   }
 }
-function mutation(value: unknown): void { synchronous(value); if (value !== undefined) fault('mutation returned a value') }
+function mutation(value: unknown): void {
+  synchronous(value)
+  if (value !== undefined) fault('mutation returned a value')
+}
 function integer(value: unknown, minimum: number): asserts value is number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < minimum || value > 0x7fffffff) fault('invalid signed native amount')
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < minimum || value > 0x7fffffff)
+    fault('invalid signed native amount')
 }
 function quote(host: OriginalMerchantPurchaseHost): OriginalPurchaseQuote {
-  const value = host.quote(); synchronous(value)
+  const value = host.quote()
+  synchronous(value)
   if (!value || typeof value !== 'object') fault('missing current quote')
-  integer(value.price, 1); integer(value.worth, 2)
+  integer(value.price, 1)
+  integer(value.worth, 2)
   return Object.freeze({ price: value.price, worth: value.worth })
 }
-function funds(host: OriginalMerchantPurchaseHost): number { const value = host.funds(); synchronous(value); integer(value, 0); return value }
-function worth(host: OriginalMerchantPurchaseHost): number { const value = host.worth(); synchronous(value); integer(value, 2); return value }
+function funds(host: OriginalMerchantPurchaseHost): number {
+  const value = host.funds()
+  synchronous(value)
+  integer(value, 0)
+  return value
+}
+function worth(host: OriginalMerchantPurchaseHost): number {
+  const value = host.worth()
+  synchronous(value)
+  integer(value, 2)
+  return value
+}
 
 /** Source00578EA0 ordinary NPC-sells/PC-buys sequence. Offer validation/funds
  * precede goods; the captured price survives item hooks, while worth is reread
@@ -60,7 +83,8 @@ export function stageOriginalMerchantPurchase(host: OriginalMerchantPurchaseHost
     mutation(host.validateOffer())
     const initial = quote(host)
     if (funds(host) < initial.price) return { ok: false, reason: 'insufficient-funds', hooksRan: false }
-    const moved = host.transferGoods(); synchronous(moved)
+    const moved = host.transferGoods()
+    synchronous(moved)
     if (!moved || typeof moved !== 'object' || typeof moved.ok !== 'boolean') fault('invalid goods result')
     if (!moved.ok) {
       if (!['script-veto', 'cannot-remove', 'cannot-insert'].includes(moved.reason)) fault('unknown goods rejection')

@@ -20,7 +20,7 @@ export function setDesktopBridgeForTesting(bridge: DesktopBridge | null | undefi
 }
 
 export function createBrowserAGate(configuration: RuntimeConfig = getRuntimeConfig()): AGateRuntime {
-  const BrowserConstructor = AGateBrowser as unknown as new(cfg: RuntimeConfig) => AGateRuntime
+  const BrowserConstructor = AGateBrowser as unknown as new (cfg: RuntimeConfig) => AGateRuntime
   return new BrowserConstructor(configuration)
 }
 
@@ -48,15 +48,25 @@ export const utils = new Proxy<AGateRuntime['Utils']>({} as AGateRuntime['Utils'
     if (!runtime) throw new Error('AGate requires the OpenArcanum desktop runtime.')
     const value = runtime.Utils[property]
     return typeof value === 'function' ? value.bind(runtime.Utils) : value
-  }
+  },
 })
 
-export function getDataStatus(configuration: RuntimeConfig = getRuntimeConfig(), requireNode?: DesktopRequire | null): DataStatus {
+export function getDataStatus(
+  configuration: RuntimeConfig = getRuntimeConfig(),
+  requireNode?: DesktopRequire | null,
+): DataStatus {
   const explicitRequire = arguments.length >= 2 ? requireNode : globalThis.requireNode
   if (typeof explicitRequire === 'function') {
     const dataPath = configuration.dataPath || './local-data'
     const moduleId = configuration.moduleId
-    const ownedModule = moduleId === 'inventory-workshop' || moduleId === 'perception-workshop' || moduleId === 'combat-workshop' || moduleId === 'travel-workshop' || moduleId === 'creation-workshop' || moduleId === 'economy-workshop' || moduleId === 'potion-expedition'
+    const ownedModule =
+      moduleId === 'inventory-workshop' ||
+      moduleId === 'perception-workshop' ||
+      moduleId === 'combat-workshop' ||
+      moduleId === 'travel-workshop' ||
+      moduleId === 'creation-workshop' ||
+      moduleId === 'economy-workshop' ||
+      moduleId === 'potion-expedition'
     if (moduleId && !ownedModule) {
       return { ready: false, dataPath, moduleId, ownedModule: false, message: `Unknown bundled module: ${moduleId}.` }
     }
@@ -83,10 +93,14 @@ export function loadGuiStylesheet(url: string, document: Document = globalThis.d
   link.dataset.arcanumGuiAssets = 'true'
   link.ready = new Promise((resolve, reject) => {
     link.addEventListener('load', () => resolve(link), { once: true })
-    link.addEventListener('error', () => {
-      link.remove()
-      reject(new Error('The converted GUI image stylesheet could not be loaded.'))
-    }, { once: true })
+    link.addEventListener(
+      'error',
+      () => {
+        link.remove()
+        reject(new Error('The converted GUI image stylesheet could not be loaded.'))
+      },
+      { once: true },
+    )
   })
   document.head.append(link)
   return link.ready

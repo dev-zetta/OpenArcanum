@@ -25,10 +25,14 @@ export interface OriginalEffectMutationHost {
   notifyInventorySpeed(): void
 }
 function fail(detail: string): never {
-  throw Object.assign(new Error('Original effect mutation: ' + detail), {code: 'UNSUPPORTED_OPERATION'})
+  throw Object.assign(new Error('Original effect mutation: ' + detail), { code: 'UNSUPPORTED_OPERATION' })
 }
 function rejectAsync(value: unknown): void {
-  if (value && (typeof value === 'object' || typeof value === 'function') && typeof Reflect.get(value, 'then') === 'function')
+  if (
+    value &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof Reflect.get(value, 'then') === 'function'
+  )
     void Promise.resolve(value).catch(() => {})
 }
 function word(value: unknown): number {
@@ -39,15 +43,20 @@ function word(value: unknown): number {
   return value
 }
 function completed(value: unknown): void {
-  if (value !== undefined) {rejectAsync(value); fail('synchronous void mutation required')}
+  if (value !== undefined) {
+    rejectAsync(value)
+    fail('synchronous void mutation required')
+  }
 }
 function critter(host: OriginalEffectMutationHost): boolean {
   // Preserve the second TYPE read for NPCs and noncritters.
   return word(host.objectType()) === 15 || word(host.objectType()) === 16
 }
 function mutate(host: OriginalEffectMutationHost, write: () => void): void {
-  const strength = word(host.strength()), carry = word(host.carryState()),
-    hitPoints = word(host.maximumHitPoints()), fatigue = word(host.maximumFatigue())
+  const strength = word(host.strength()),
+    carry = word(host.carryState()),
+    hitPoints = word(host.maximumHitPoints()),
+    fatigue = word(host.maximumFatigue())
   write()
   if (word(host.strength()) !== strength) completed(host.refreshCarry(carry))
   const hitPointDelta = (word(host.maximumHitPoints()) - hitPoints) | 0
@@ -57,7 +66,8 @@ function mutate(host: OriginalEffectMutationHost, write: () => void): void {
 }
 /** Duplicates and causes survive unchanged. No stacking/deduplication policy. */
 export function addOriginalEffect(host: OriginalEffectMutationHost, effectId: number, cause: number): void {
-  word(effectId); word(cause)
+  word(effectId)
+  word(cause)
   if (!critter(host)) return
   mutate(host, () => completed(host.appendEffect(effectId, cause)))
   completed(host.notifyInventorySpeed())
@@ -70,8 +80,7 @@ export function removeOriginalEffect(host: OriginalEffectMutationHost, effectId:
   const count = host.effectCount()
   // The original count is signed. A corrupt/unbounded supplier is not an
   // invitation for an unbounded JS loop; authoritative adapters bound intake.
-  if (!Number.isInteger(count) || count < 0 || count > 4096)
-    fail('effect list exceeds the supported bound')
+  if (!Number.isInteger(count) || count < 0 || count > 4096) fail('effect list exceeds the supported bound')
   for (let index = 0; index < count; index++) {
     if (word(host.effectId(index)) === effectId) {
       //4EA520 repeats the TYPE guard after4EA100 found the index.

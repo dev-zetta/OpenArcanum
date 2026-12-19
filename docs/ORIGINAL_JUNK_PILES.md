@@ -39,11 +39,11 @@ NPC inventory permission. Pending owners are visible only to the current
 draft. Container, ordinary item and Gold allocations share one registration
 and one reciprocal inventory commit.
 
-| State | Ownership | Allocation and spatial collections |
-| --- | --- | --- |
-| Pending | Draft only | Unpublished staged allocation |
-| Active | Private owner and saved lifecycle row | Registered in its birth tile and sector |
-| Destroyed | Saved owner tombstone; initially empty only | Retained allocation with Destroyed flag |
+| State               | Ownership                                            | Allocation and spatial collections                                    |
+| ------------------- | ---------------------------------------------------- | --------------------------------------------------------------------- |
+| Pending             | Draft only                                           | Unpublished staged allocation                                         |
+| Active              | Private owner and saved lifecycle row                | Registered in its birth tile and sector                               |
+| Destroyed           | Saved owner tombstone; initially empty only          | Retained allocation with Destroyed flag                               |
 | Future after rewind | Outside active owner map; physical inventory emptied | Allocation retained for matching replay; removed from tile and sector |
 
 Birth declarations preserve source identity, map, location and terrain

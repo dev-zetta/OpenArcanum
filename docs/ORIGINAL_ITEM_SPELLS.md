@@ -1546,13 +1546,13 @@ Ghidra batches and corrected interpretation of the target-reference helper.
 
 The preceding startup/client increment passed:
 
-| Check | Result |
-| --- | --- |
-| Focused engine, client and converter tests | 118 cases across 10 files |
-| UI tests | All 153 cases, 1,320 assertions, exactly once across four fresh processes |
-| TS7 production build | Complete, including 2,399 retail and 12 owned script modules |
-| Actual merchant-world load | 27 stock metadata facets, including two Salves; clean teardown |
-| Native potion/storage regression | Existing script potions, mixed Food/equipment storage, pause and checkpoints pass |
+| Check                                      | Result                                                                            |
+| ------------------------------------------ | --------------------------------------------------------------------------------- |
+| Focused engine, client and converter tests | 118 cases across 10 files                                                         |
+| UI tests                                   | All 153 cases, 1,320 assertions, exactly once across four fresh processes         |
+| TS7 production build                       | Complete, including 2,399 retail and 12 owned script modules                      |
+| Actual merchant-world load                 | 27 stock metadata facets, including two Salves; clean teardown                    |
+| Native potion/storage regression           | Existing script potions, mixed Food/equipment storage, pause and checkpoints pass |
 
 The new startup tests use actual server loading with native-null prototype
 omissions. They verify canonical component aliases from the first allocation,

@@ -13,15 +13,16 @@ const mapId = 'Synthetic authority map'
 const start = [92, 99]
 let createAuthorityServer
 let checkpointSchemaVersion: number
-let protocolVersion:number
-let rulesVersion:string
+let protocolVersion: number
+let rulesVersion: string
 
 before(async () => {
   const { build } = await import('esbuild')
   const result = await build({
     absWorkingDir: root,
     stdin: {
-      contents: "export { createAuthorityServer, CHECKPOINT_SCHEMA_VERSION } from './server/authority/AuthorityServer.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
+      contents:
+        "export { createAuthorityServer, CHECKPOINT_SCHEMA_VERSION } from './server/authority/AuthorityServer.ts'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol'; export {CHECKPOINT_RULES_VERSION} from './server/authority/ContentIdentity';",
       resolveDir: source,
       sourcefile: 'authority-network-test-entry.js',
     },
@@ -39,8 +40,8 @@ before(async () => {
   compiled._compile(result.outputFiles[0].text, compiled.filename)
   createAuthorityServer = compiled.exports.createAuthorityServer
   checkpointSchemaVersion = compiled.exports.CHECKPOINT_SCHEMA_VERSION
-  protocolVersion=compiled.exports.AUTHORITY_PROTOCOL_VERSION
-  rulesVersion=compiled.exports.CHECKPOINT_RULES_VERSION
+  protocolVersion = compiled.exports.AUTHORITY_PROTOCOL_VERSION
+  rulesVersion = compiled.exports.CHECKPOINT_RULES_VERSION
 })
 
 // Small stored ZIP writer keeps these fixtures independent of external tools,
@@ -49,13 +50,14 @@ function crc32(buffer) {
   let crc = 0xffffffff
   for (const byte of buffer) {
     crc ^= byte
-    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0)
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0)
   }
   return (crc ^ 0xffffffff) >>> 0
 }
 
 function storedZip(entries) {
-  const bodies = [], directory = []
+  const bodies = [],
+    directory = []
   let offset = 0
   for (const [filename, value] of entries) {
     const name = Buffer.from(filename)
@@ -89,7 +91,10 @@ function storedZip(entries) {
   end.writeUInt32LE(0x06054b50)
   end.writeUInt16LE(entries.length, 8)
   end.writeUInt16LE(entries.length, 10)
-  end.writeUInt32LE(directory.reduce((size, part) => size + part.length, 0), 12)
+  end.writeUInt32LE(
+    directory.reduce((size, part) => size + part.length, 0),
+    12,
+  )
   end.writeUInt32LE(offset, 16)
   return Buffer.concat([...bodies, ...directory, end])
 }
@@ -107,7 +112,13 @@ function removeFixtureEntity(entity) {
   entity.manager.removeEntity(entity)
 }
 
-async function fixture({ doors = [], containers = [], items = [], npcInventories = [], ownedEmptyPlayerInventory = false } = {}) {
+async function fixture({
+  doors = [],
+  containers = [],
+  items = [],
+  npcInventories = [],
+  ownedEmptyPlayerInventory = false,
+} = {}) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'agate-authority-network-'))
   await fs.mkdir(path.join(directory, 'archives'))
   const entries: [string, unknown][] = [[`${mapId}/Map.json`, { width: 3, height: 2 }]]
@@ -122,8 +133,11 @@ async function fixture({ doors = [], containers = [], items = [], npcInventories
     }
   }
   const tile = (x, y, properties = {}) => {
-    sectors.get(`${Math.floor(x / 64)}/${Math.floor(y / 64)}`).tiles[x % 64][y % 64] =
-      { type: 'Tile', resource: 'synthetic-floor', ...properties }
+    sectors.get(`${Math.floor(x / 64)}/${Math.floor(y / 64)}`).tiles[x % 64][y % 64] = {
+      type: 'Tile',
+      resource: 'synthetic-floor',
+      ...properties,
+    }
   }
   for (let x = 92; x <= 96; x++) tile(x, 99)
   tile(93, 100, { blocked: true })
@@ -131,71 +145,137 @@ async function fixture({ doors = [], containers = [], items = [], npcInventories
   tile(97, 99, { blocked: true })
   tile(98, 99) // Walkable destination with no route across the blocked corridor.
   tile(92, 191) // In bounds only if source sector dimensions were transposed.
-  entries.push([`${mapId}/Sector/1/1/Wall/solid-wall.json`, {
-    Base: { prototype: 2200, location: [92, 100] },
-  }])
+  entries.push([
+    `${mapId}/Sector/1/1/Wall/solid-wall.json`,
+    {
+      Base: { prototype: 2200, location: [92, 100] },
+    },
+  ])
   for (const door of doors) {
     tile(door.location[0], door.location[1])
-    entries.push([doorId(door.name), {
-      Base: { prototype: 2028, location: door.location, ...(door.baseFlags ? { flags: door.baseFlags } : {}) },
-      ...(door.flags ? { Portal: { flags: door.flags } } : {}),
-      ...(door.visual ? { Visual: { classes: { current: door.visual } } } : {}),
-    }])
+    entries.push([
+      doorId(door.name),
+      {
+        Base: { prototype: 2028, location: door.location, ...(door.baseFlags ? { flags: door.baseFlags } : {}) },
+        ...(door.flags ? { Portal: { flags: door.flags } } : {}),
+        ...(door.visual ? { Visual: { classes: { current: door.visual } } } : {}),
+      },
+    ])
   }
   for (const container of containers) {
     tile(container.location[0], container.location[1])
     const inventory = container.inventory || []
-    entries.push([containerId(container.name), {
-      Base: { prototype: 3044, location: container.location, ...(container.baseFlags ? { flags: container.baseFlags } : {}) },
-      Container: { ...(!container.missing ? { inventory, inventoryIndex: inventory.length } : {}),
-        ...(container.flags ? { flags: container.flags } : {}), ...container.data },
-    }])
+    entries.push([
+      containerId(container.name),
+      {
+        Base: {
+          prototype: 3044,
+          location: container.location,
+          ...(container.baseFlags ? { flags: container.baseFlags } : {}),
+        },
+        Container: {
+          ...(!container.missing ? { inventory, inventoryIndex: inventory.length } : {}),
+          ...(container.flags ? { flags: container.flags } : {}),
+          ...container.data,
+        },
+      },
+    ])
   }
   for (const item of items) {
-    entries.push([itemId(item.name), {
-      Base: { prototype: 9076, location: [90, 99], flags: ['Inventory', 'NoBlock'], ...item.base },
-      ...(item.base?.type === 'Scenery' ? {} : {
-        Item: { parent: item.parent, invLocation: item.slot ?? 0, ...item.data },
-        Gold: { quantity: item.quantity ?? 62 },
-      }),
-    }])
+    entries.push([
+      itemId(item.name),
+      {
+        Base: { prototype: 9076, location: [90, 99], flags: ['Inventory', 'NoBlock'], ...item.base },
+        ...(item.base?.type === 'Scenery'
+          ? {}
+          : {
+              Item: { parent: item.parent, invLocation: item.slot ?? 0, ...item.data },
+              Gold: { quantity: item.quantity ?? 62 },
+            }),
+      },
+    ])
   }
-  for (const npc of npcInventories) entries.push([`${mapId}/Sector/1/1/Npc/${npc.name}.json`, {
-    Base: { prototype: 16087, location: [90, 95] }, Critter: { inventory: npc.inventory },
-  }])
+  for (const npc of npcInventories)
+    entries.push([
+      `${mapId}/Sector/1/1/Npc/${npc.name}.json`,
+      {
+        Base: { prototype: 16087, location: [90, 95] },
+        Critter: { inventory: npc.inventory },
+      },
+    ])
   await fs.writeFile(path.join(directory, 'archives', `${mapId}.zip`), storedZip(entries))
-  await fs.writeFile(path.join(directory, 'archives', 'Prototypes.zip'), storedZip([
-    ['Prototypes/Npc/16086.json', { Base: { type: 'Pc', prototype: 16086, location: start, flags: [] },
-      ...(ownedEmptyPlayerInventory ? {Critter: {inventory: [], inventoryIndex: 0, inventorySource: 0}} : {}) }],
-    ['Prototypes/Wall/2200.json', { Base: { type: 'Wall', prototype: 2200, location: [0, 0], flags: [] } }],
-    ['Prototypes/Portal/2028.json', {
-      Base: { type: 'Portal', prototype: 2028, location: [0, 0], flags: [] },
-      Portal: { flags: ['Locked', 'NeverLocked'], keyID: 0, lockDifficulty: 0 },
-      Visual: { classes: { current: { type: 'Portal', category: 'Door', side: 6 } } },
-    }],
-    ['Prototypes/Container/3044.json', {
-      Base: { type: 'Container', prototype: 3044, location: [0, 0], flags: [] },
-      Container: { flags: ['Locked', 'NeverLocked'], inventoryIndex: 0, inventorySource: 0 },
-    }],
-    ['Prototypes/Gold/9076.json', {
-      Base: { type: 'Gold', prototype: 9076, location: [0, 0], flags: ['NoBlock'] },
-      Item: { invLocation: 0 }, Gold: { quantity: 1 },
-    }],
-    ['Prototypes/Scenery/4000.json', {
-      Base: { type: 'Scenery', prototype: 4000, location: [0, 0], flags: ['NoBlock'] },
-    }],
-    ['Prototypes/Npc/16087.json', {
-      Base: { type: 'Npc', prototype: 16087, location: [0, 0], flags: ['NoBlock'] },
-      Critter: { inventoryIndex: 0, inventorySource: 0 },
-    }],
-  ]))
-  await fs.writeFile(path.join(directory, '16086.json'), JSON.stringify({ Base: { prototype: 16086, location: start },
-    // Explicit authored fixture policy; default tests still omit PC inventory.
-    ...(ownedEmptyPlayerInventory ? {Critter: {inventory: [], inventoryIndex: 0, inventorySource: 0}} : {}) }))
+  await fs.writeFile(
+    path.join(directory, 'archives', 'Prototypes.zip'),
+    storedZip([
+      [
+        'Prototypes/Npc/16086.json',
+        {
+          Base: { type: 'Pc', prototype: 16086, location: start, flags: [] },
+          ...(ownedEmptyPlayerInventory ? { Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0 } } : {}),
+        },
+      ],
+      ['Prototypes/Wall/2200.json', { Base: { type: 'Wall', prototype: 2200, location: [0, 0], flags: [] } }],
+      [
+        'Prototypes/Portal/2028.json',
+        {
+          Base: { type: 'Portal', prototype: 2028, location: [0, 0], flags: [] },
+          Portal: { flags: ['Locked', 'NeverLocked'], keyID: 0, lockDifficulty: 0 },
+          Visual: { classes: { current: { type: 'Portal', category: 'Door', side: 6 } } },
+        },
+      ],
+      [
+        'Prototypes/Container/3044.json',
+        {
+          Base: { type: 'Container', prototype: 3044, location: [0, 0], flags: [] },
+          Container: { flags: ['Locked', 'NeverLocked'], inventoryIndex: 0, inventorySource: 0 },
+        },
+      ],
+      [
+        'Prototypes/Gold/9076.json',
+        {
+          Base: { type: 'Gold', prototype: 9076, location: [0, 0], flags: ['NoBlock'] },
+          Item: { invLocation: 0 },
+          Gold: { quantity: 1 },
+        },
+      ],
+      [
+        'Prototypes/Scenery/4000.json',
+        {
+          Base: { type: 'Scenery', prototype: 4000, location: [0, 0], flags: ['NoBlock'] },
+        },
+      ],
+      [
+        'Prototypes/Npc/16087.json',
+        {
+          Base: { type: 'Npc', prototype: 16087, location: [0, 0], flags: ['NoBlock'] },
+          Critter: { inventoryIndex: 0, inventorySource: 0 },
+        },
+      ],
+    ]),
+  )
+  await fs.writeFile(
+    path.join(directory, '16086.json'),
+    JSON.stringify({
+      Base: { prototype: 16086, location: start },
+      // Explicit authored fixture policy; default tests still omit PC inventory.
+      ...(ownedEmptyPlayerInventory ? { Critter: { inventory: [], inventoryIndex: 0, inventorySource: 0 } } : {}),
+    }),
+  )
   return directory
 }
 
-async function setup(t: import("node:test").TestContext, options: {serverOptions?: object; doors?: object[]; containers?: object[]; items?: object[]; npcInventories?: object[]; ownedEmptyPlayerInventory?: boolean; stepDurationMs?: number} = {}) {
+async function setup(
+  t: import('node:test').TestContext,
+  options: {
+    serverOptions?: object
+    doors?: object[]
+    containers?: object[]
+    items?: object[]
+    npcInventories?: object[]
+    ownedEmptyPlayerInventory?: boolean
+    stepDurationMs?: number
+  } = {},
+) {
   const dataPath = await fixture(options)
   const sockets = []
   const server = createAuthorityServer({ dataPath, mapId, tickMs: 20, ...options.serverOptions })
@@ -205,10 +285,15 @@ async function setup(t: import("node:test").TestContext, options: {serverOptions
     await fs.rm(dataPath, { recursive: true, force: true })
   })
   if (options.stepDurationMs !== undefined) {
-    await fs.mkdir(path.join(dataPath, 'rules'), {recursive:true})
-    await fs.writeFile(path.join(dataPath, 'rules', 'Movement.json'), JSON.stringify({
-      format:'openarcanum-movement',version:1,stepDurationMs:options.stepDurationMs
-    }))
+    await fs.mkdir(path.join(dataPath, 'rules'), { recursive: true })
+    await fs.writeFile(
+      path.join(dataPath, 'rules', 'Movement.json'),
+      JSON.stringify({
+        format: 'openarcanum-movement',
+        version: 1,
+        stepDurationMs: options.stepDurationMs,
+      }),
+    )
   }
   const connection = await server.start()
   assert.equal(connection.host, '127.0.0.1')
@@ -218,8 +303,12 @@ async function setup(t: import("node:test").TestContext, options: {serverOptions
   assert.notEqual(connection.ownerToken, connection.observerToken)
   async function connect(auth, url = connection.url) {
     const socket = io(url, {
-      auth, autoConnect: false, reconnection: false, forceNew: true,
-      transports: ['websocket'], timeout: 2000,
+      auth,
+      autoConnect: false,
+      reconnection: false,
+      forceNew: true,
+      transports: ['websocket'],
+      timeout: 2000,
     })
     const client = { socket, snapshots: [] }
     sockets.push(client)
@@ -240,19 +329,33 @@ function join(client, version = protocolVersion) {
 
 function command(client, id, target, changes = {}) {
   return client.socket.timeout(2000).emitWithAck('authority:command', {
-    version: protocolVersion, id, actorId: '0', type: 'move', target, ...changes,
+    version: protocolVersion,
+    id,
+    actorId: '0',
+    type: 'move',
+    target,
+    ...changes,
   })
 }
 
 function use(client, id, name, changes = {}) {
   return client.socket.timeout(2000).emitWithAck('authority:command', {
-    version: protocolVersion, id, actorId: '0', type: 'use', targetId: doorId(name), ...changes,
+    version: protocolVersion,
+    id,
+    actorId: '0',
+    type: 'use',
+    targetId: doorId(name),
+    ...changes,
   })
 }
 
 function checkpoint(client, id, type, changes = {}) {
   return client.socket.timeout(2000).emitWithAck('authority:command', {
-    version: protocolVersion, id, actorId: '0', type, ...changes,
+    version: protocolVersion,
+    id,
+    actorId: '0',
+    type,
+    ...changes,
   })
 }
 
@@ -282,7 +385,9 @@ async function snapshotWhere(client, predicate, timeout = 4500) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       cleanup()
-      reject(new Error(`No matching authority snapshot in ${timeout}ms; last=${JSON.stringify(client.snapshots.at(-1))}`))
+      reject(
+        new Error(`No matching authority snapshot in ${timeout}ms; last=${JSON.stringify(client.snapshots.at(-1))}`),
+      )
     }, timeout)
     function cleanup() {
       clearTimeout(timer)
@@ -310,15 +415,21 @@ function rejection(response, code: string, id?: number) {
 test('authority handshake rejects unknown tokens and incompatible protocol versions', { timeout: 10000 }, async t => {
   assert.equal(typeof globalThis.window, 'undefined')
   const context = await setup(t)
-  await assert.rejects(context.connect({ version: protocolVersion, token: 'not-a-session-token' }), (error: import("./fixture-types.cjs").FixtureError) => {
-    assert.equal(error.data.code, 'UNAUTHORIZED')
-    return true
-  })
-  for (const previousProtocol of [7, 14, 15, 19, 20, 21, 22, 25, 27, 45, protocolVersion+1]) {
-    await assert.rejects(context.connect({ version: previousProtocol, token: context.connection.ownerToken }), (error: import("./fixture-types.cjs").FixtureError) => {
-      assert.equal(error.data.code, 'VERSION_MISMATCH')
+  await assert.rejects(
+    context.connect({ version: protocolVersion, token: 'not-a-session-token' }),
+    (error: import('./fixture-types.cjs').FixtureError) => {
+      assert.equal(error.data.code, 'UNAUTHORIZED')
       return true
-    })
+    },
+  )
+  for (const previousProtocol of [7, 14, 15, 19, 20, 21, 22, 25, 27, 45, protocolVersion + 1]) {
+    await assert.rejects(
+      context.connect({ version: previousProtocol, token: context.connection.ownerToken }),
+      (error: import('./fixture-types.cjs').FixtureError) => {
+        assert.equal(error.data.code, 'VERSION_MISMATCH')
+        return true
+      },
+    )
   }
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   rejection(await command(owner, 1, [93, 99]), 'NOT_JOINED', 1)
@@ -335,18 +446,24 @@ test('authority handshake rejects unknown tokens and incompatible protocol versi
   assert.deepEqual(actor(joined.snapshot).location, start)
 })
 
-test('real sockets observe autonomous movement and identical revisioned state without any renderer', { timeout: 10000 }, async t => {
+test('real sockets observe autonomous movement and identical revisioned state without any renderer', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t)
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const observer = await context.connect({ version: protocolVersion, token: context.connection.observerToken })
-  const ownerJoin = await join(owner), observerJoin = await join(observer)
+  const ownerJoin = await join(owner),
+    observerJoin = await join(observer)
   assert.equal(observerJoin.role, 'observer')
   assert.deepEqual(actor(ownerJoin.snapshot).location, start)
   assert.deepEqual(actor(observerJoin.snapshot).location, start)
   const accepted = await command(owner, 1, [93, 99])
   assert.equal(accepted.ok, true)
   assert.equal(accepted.status, 'accepted')
-  assert.deepEqual(accepted.path, [[92, 99], [93, 99]])
+  assert.deepEqual(accepted.path, [
+    [92, 99],
+    [93, 99],
+  ])
   const progressing = await snapshotWhere(observer, snapshot => {
     const state = actor(snapshot)
     return state.movement?.commandId === 1 && state.movement.progress > 0 && state.movement.progress < 1
@@ -358,7 +475,8 @@ test('real sockets observe autonomous movement and identical revisioned state wi
   assert.ok(walking.movement.elapsedMs > 0 && walking.movement.elapsedMs < 1000)
   const sameRevision = await snapshotWhere(owner, snapshot => snapshot.revision === progressing.revision)
   assert.deepEqual(sameRevision, progressing)
-  const complete = snapshot => actor(snapshot).lastCommand?.id === 1 && actor(snapshot).lastCommand.status === 'completed'
+  const complete = snapshot =>
+    actor(snapshot).lastCommand?.id === 1 && actor(snapshot).lastCommand.status === 'completed'
   const ownerComplete = await snapshotWhere(owner, complete)
   const observerComplete = await snapshotWhere(observer, complete)
   assert.deepEqual(observerComplete, ownerComplete)
@@ -369,32 +487,38 @@ test('real sockets observe autonomous movement and identical revisioned state wi
   assert.equal(typeof globalThis.window, 'undefined')
 })
 
-test('declared movement pace drives both walk and door approach at the exact crossing', {timeout:10000}, async t=>{
+test('declared movement pace drives both walk and door approach at the exact crossing', { timeout: 10000 }, async t => {
   const stepDurationMs = 588
-  const context = await setup(t,{stepDurationMs,serverOptions:{tickMs:1000},doors:[{name:'front',location:[94,99]}]})
-  const owner = await context.connect({version:protocolVersion,token:context.connection.ownerToken})
+  const context = await setup(t, {
+    stepDurationMs,
+    serverOptions: { tickMs: 1000 },
+    doors: [{ name: 'front', location: [94, 99] }],
+  })
+  const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   await join(owner)
-  const cross = (origin:number[],destination:number[])=>{
+  const cross = (origin: number[], destination: number[]) => {
     // Give the manual clock an integer origin so the boundary is exact.
     const startedAt = Math.ceil(context.server.movement.startedAt)
     context.server.movement.startedAt = startedAt
-    assert.equal(actor(context.server.getSnapshot()).movement.durationMs,stepDurationMs)
-    context.server.advanceMovement(startedAt+stepDurationMs-1)
-    assert.deepEqual(actor(context.server.getSnapshot()).location,origin)
-    context.server.advanceMovement(startedAt+stepDurationMs)
-    assert.deepEqual(actor(context.server.getSnapshot()).location,destination)
+    assert.equal(actor(context.server.getSnapshot()).movement.durationMs, stepDurationMs)
+    context.server.advanceMovement(startedAt + stepDurationMs - 1)
+    assert.deepEqual(actor(context.server.getSnapshot()).location, origin)
+    context.server.advanceMovement(startedAt + stepDurationMs)
+    assert.deepEqual(actor(context.server.getSnapshot()).location, destination)
   }
-  assert.equal((await command(owner,1,[93,99])).status,'accepted')
-  cross(start,[93,99])
-  assert.equal((await command(owner,2,start)).status,'accepted')
-  cross([93,99],start)
-  assert.equal((await use(owner,3,'front')).status,'accepted')
-  assert.equal(context.server.getSnapshot().doors[0].open,false)
-  cross(start,[93,99])
-  assert.equal(context.server.getSnapshot().doors[0].open,true)
+  assert.equal((await command(owner, 1, [93, 99])).status, 'accepted')
+  cross(start, [93, 99])
+  assert.equal((await command(owner, 2, start)).status, 'accepted')
+  cross([93, 99], start)
+  assert.equal((await use(owner, 3, 'front')).status, 'accepted')
+  assert.equal(context.server.getSnapshot().doors[0].open, false)
+  cross(start, [93, 99])
+  assert.equal(context.server.getSnapshot().doors[0].open, true)
 })
 
-test('authority rejects malformed, blocked, void, unreachable and unauthorized movement without mutating actors', { timeout: 10000 }, async t => {
+test('authority rejects malformed, blocked, void, unreachable and unauthorized movement without mutating actors', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t)
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const observer = await context.connect({ version: protocolVersion, token: context.connection.observerToken })
@@ -405,11 +529,20 @@ test('authority rejects malformed, blocked, void, unreachable and unauthorized m
   rejection(await command(owner, 100, [93, 99], { actorId: 'someone-else' }), 'FORBIDDEN', 100)
   rejection(await command(owner, 100, [93, 99], { version: 3 }), 'VERSION_MISMATCH', 100)
   const malformed = [
-    { id: 0 }, { id: -1 }, { id: 1.5 }, { id: '1' },
+    { id: 0 },
+    { id: -1 },
+    { id: 1.5 },
+    { id: '1' },
     { id: Number.MAX_SAFE_INTEGER + 1 },
-    { type: 'teleport' }, { target: [93.5, 99] }, { target: [93, 99.5] },
-    { target: ['93', 99] }, { target: [93] }, { target: [93, 99, 0] }, { target: null },
-    { target: [Number.MAX_SAFE_INTEGER + 1, 99] }, { target: { x: 93, y: 99 } },
+    { type: 'teleport' },
+    { target: [93.5, 99] },
+    { target: [93, 99.5] },
+    { target: ['93', 99] },
+    { target: [93] },
+    { target: [93, 99, 0] },
+    { target: null },
+    { target: [Number.MAX_SAFE_INTEGER + 1, 99] },
+    { target: { x: 93, y: 99 } },
     { location: [93, 99] },
   ]
   for (const changes of malformed) {
@@ -417,9 +550,14 @@ test('authority rejects malformed, blocked, void, unreachable and unauthorized m
   }
   let id = 1
   const destinations = [
-    [[-1, 99], 'OUT_OF_BOUNDS'], [[128, 99], 'OUT_OF_BOUNDS'], [[92, 192], 'OUT_OF_BOUNDS'],
-    [[93, 100], 'BLOCKED'], [[92, 100], 'BLOCKED'], [[94, 100], 'BLOCKED'],
-    [[98, 99], 'NO_PATH'], [[92, 191], 'NO_PATH'],
+    [[-1, 99], 'OUT_OF_BOUNDS'],
+    [[128, 99], 'OUT_OF_BOUNDS'],
+    [[92, 192], 'OUT_OF_BOUNDS'],
+    [[93, 100], 'BLOCKED'],
+    [[92, 100], 'BLOCKED'],
+    [[94, 100], 'BLOCKED'],
+    [[98, 99], 'NO_PATH'],
+    [[92, 191], 'NO_PATH'],
   ] as const
   for (const [target, code] of destinations) {
     rejection(await command(owner, id, target), code, id)
@@ -433,7 +571,9 @@ test('authority rejects malformed, blocked, void, unreachable and unauthorized m
   assert.deepEqual(actor(context.server.getSnapshot()).location, start)
 })
 
-test('command IDs cannot execute again while moving, after completion, or after owner reconnect', { timeout: 10000 }, async t => {
+test('command IDs cannot execute again while moving, after completion, or after owner reconnect', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t)
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   await join(owner)
@@ -451,11 +591,16 @@ test('command IDs cannot execute again while moving, after completion, or after 
   rejection(await command(reconnected, 2, [94, 99]), 'REPLAYED_COMMAND', 2)
   assert.deepEqual(actor(context.server.getSnapshot()), completed)
   assert.equal((await command(reconnected, 3, [94, 99])).ok, true)
-  await snapshotWhere(reconnected, snapshot => actor(snapshot).lastCommand?.id === 3 && actor(snapshot).lastCommand.status === 'completed')
+  await snapshotWhere(
+    reconnected,
+    snapshot => actor(snapshot).lastCommand?.id === 3 && actor(snapshot).lastCommand.status === 'completed',
+  )
   assert.deepEqual(actor(context.server.getSnapshot()).location, [94, 99])
 })
 
-test('owner disconnect does not stop server movement observed by another authenticated client', { timeout: 10000 }, async t => {
+test('owner disconnect does not stop server movement observed by another authenticated client', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t)
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const observer = await context.connect({ version: protocolVersion, token: context.connection.observerToken })
@@ -474,13 +619,21 @@ test('owner disconnect does not stop server movement observed by another authent
 async function openFixtureArchives(directory) {
   if (process.platform !== 'linux') return []
   const descriptors = await fs.readdir('/proc/self/fd')
-  const links = await Promise.all(descriptors.map(async fd => {
-    try { return await fs.readlink(`/proc/self/fd/${fd}`) } catch { return '' }
-  }))
+  const links = await Promise.all(
+    descriptors.map(async fd => {
+      try {
+        return await fs.readlink(`/proc/self/fd/${fd}`)
+      } catch {
+        return ''
+      }
+    }),
+  )
   return links.filter(filename => filename.startsWith(directory + path.sep) && filename.endsWith('.zip'))
 }
 
-test('stop disconnects sockets, releases the loopback listener and ZIP handles, and cancels the movement clock', { timeout: 10000 }, async t => {
+test('stop disconnects sockets, releases the loopback listener and ZIP handles, and cancels the movement clock', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t)
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const observer = await context.connect({ version: protocolVersion, token: context.connection.observerToken })
@@ -488,7 +641,9 @@ test('stop disconnects sockets, releases the loopback listener and ZIP handles, 
   await join(observer)
   assert.equal((await command(owner, 1, [96, 99])).ok, true)
   await snapshotWhere(observer, snapshot => actor(snapshot).movement?.progress > 0)
-  const disconnected = [owner, observer].map(client => new Promise(resolve => client.socket.once('disconnect', resolve)))
+  const disconnected = [owner, observer].map(
+    client => new Promise(resolve => client.socket.once('disconnect', resolve)),
+  )
   await context.server.stop()
   await Promise.all(disconnected)
   assert.equal(context.server.stopped, true)
@@ -507,7 +662,7 @@ test('stop disconnects sockets, releases the loopback listener and ZIP handles, 
     probe.once('error', reject)
     probe.listen(context.connection.port, '127.0.0.1', resolve)
   })
-  await new Promise<void>((resolve, reject) => probe.close(error => error ? reject(error) : resolve()))
+  await new Promise<void>((resolve, reject) => probe.close(error => (error ? reject(error) : resolve())))
   await context.server.stop() // Shutdown remains safe when called by teardown again.
 })
 
@@ -523,7 +678,10 @@ test('failed startup closes opened archives and restores process-global path ada
         await server.stop()
         await fs.rm(dataPath, { recursive: true, force: true })
       })
-      await assert.rejects(server.start(), failure === 'missing actor' ? /Missing converted actor: 16086/ : /zip|archive|header/i)
+      await assert.rejects(
+        server.start(),
+        failure === 'missing actor' ? /Missing converted actor: 16086/ : /zip|archive|header/i,
+      )
       assert.equal(server.stopped, true)
       assert.equal(server.timer, null)
       assert.deepEqual(await openFixtureArchives(dataPath), [])
@@ -534,43 +692,72 @@ test('failed startup closes opened archives and restores process-global path ada
   }
 })
 
-test('owner approaches a door on the server clock, observers agree, and prototype flags remain untouched', { timeout: 12000 }, async t => {
-  const context = await setup(t, { doors: [
-    { name: 'front', location: [94, 99] }, { name: 'other', location: [96, 99] },
-  ] })
+test('owner approaches a door on the server clock, observers agree, and prototype flags remain untouched', {
+  timeout: 12000,
+}, async t => {
+  const context = await setup(t, {
+    doors: [
+      { name: 'front', location: [94, 99] },
+      { name: 'other', location: [96, 99] },
+    ],
+  })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const observer = await context.connect({ version: protocolVersion, token: context.connection.observerToken })
   const initial = (await join(owner)).snapshot
   await join(observer)
   const initialDoor = initial.doors.find(door => door.id === doorId('front'))
-  assert.deepEqual(initialDoor, { id: doorId('front'), kind: 'door', label: 'Door', location: [94, 99],
-    open: false, locked: false, usable: true, closedFrame: 0, openFrame: 6 })
+  assert.deepEqual(initialDoor, {
+    id: doorId('front'),
+    kind: 'door',
+    label: 'Door',
+    location: [94, 99],
+    open: false,
+    locked: false,
+    usable: true,
+    closedFrame: 0,
+    openFrame: 6,
+  })
   assert.equal(context.server.map.isTileBlocked(94, 99), true)
   const states = context.server.doors.states
-  const front = states.get(doorId('front')).entity, other = states.get(doorId('other')).entity
+  const front = states.get(doorId('front')).entity,
+    other = states.get(doorId('other')).entity
   // Normal ECS components now isolate inherited mutable values. Deliberately
   // alias the prototype flags here to retain the adversarial collision fixture.
   const inheritedFlags = Reflect.get(front.portal, '_prototype').flags
-  for (const portal of [front.portal, other.portal]) Object.defineProperty(portal, 'flags', {
-    value: inheritedFlags, configurable: true, writable: true, enumerable: true
-  })
+  for (const portal of [front.portal, other.portal])
+    Object.defineProperty(portal, 'flags', {
+      value: inheritedFlags,
+      configurable: true,
+      writable: true,
+      enumerable: true,
+    })
   assert.equal(front.portal.flags === other.portal.flags, true, 'fixture really shares inherited flags')
   const originalFlags = front.portal.flags.toPlainObject()
   const accepted = await use(owner, 1, 'front')
   assert.equal(accepted.status, 'accepted')
-  assert.deepEqual(accepted.path, [[92, 99], [93, 99]])
+  assert.deepEqual(accepted.path, [
+    [92, 99],
+    [93, 99],
+  ])
   assert.equal(accepted.targetId, doorId('front'))
   rejection(await use(owner, 1, 'front'), 'REPLAYED_COMMAND', 1)
   rejection(await use(owner, 2, 'other'), 'BUSY', 2)
   rejection(await use(observer, 100, 'front'), 'FORBIDDEN', 100)
   const walking = await snapshotWhere(observer, snapshot => actor(snapshot).movement?.progress > 0)
   assert.equal(walking.doors.find(door => door.id === doorId('front')).open, false)
-  const completed = await snapshotWhere(observer, snapshot => actor(snapshot).lastCommand?.id === 1 &&
-    actor(snapshot).lastCommand.status === 'completed')
+  const completed = await snapshotWhere(
+    observer,
+    snapshot => actor(snapshot).lastCommand?.id === 1 && actor(snapshot).lastCommand.status === 'completed',
+  )
   assert.deepEqual(await snapshotWhere(owner, snapshot => snapshot.revision === completed.revision), completed)
   assert.deepEqual(actor(completed).location, [93, 99])
-  assert.deepEqual(actor(completed).lastCommand, { id: 1, type: 'use', targetId: doorId('front'),
-    status: 'completed', result: { targetId: doorId('front'), open: true } })
+  assert.deepEqual(actor(completed).lastCommand, {
+    id: 1,
+    type: 'use',
+    targetId: doorId('front'),
+    status: 'completed',
+    result: { targetId: doorId('front'), open: true },
+  })
   assert.equal(context.server.map.isTileBlocked(94, 99), false)
   assert.equal(other.portalOpen, false)
   assert.deepEqual(front.portal.flags.toPlainObject(), originalFlags)
@@ -578,11 +765,17 @@ test('owner approaches a door on the server clock, observers agree, and prototyp
   rejection(await use(owner, 1, 'front'), 'REPLAYED_COMMAND', 1)
   assert.equal(front.portalOpen, true, 'replay did not toggle twice')
   assert.equal((await command(owner, 3, [94, 99])).status, 'accepted')
-  await snapshotWhere(owner, snapshot => actor(snapshot).lastCommand?.id === 3 && actor(snapshot).lastCommand.status === 'completed')
+  await snapshotWhere(
+    owner,
+    snapshot => actor(snapshot).lastCommand?.id === 3 && actor(snapshot).lastCommand.status === 'completed',
+  )
   rejection(await use(owner, 4, 'front'), 'OCCUPIED', 4)
   assert.equal(front.portalOpen, true)
   assert.equal((await command(owner, 5, [93, 99])).status, 'accepted')
-  await snapshotWhere(owner, snapshot => actor(snapshot).lastCommand?.id === 5 && actor(snapshot).lastCommand.status === 'completed')
+  await snapshotWhere(
+    owner,
+    snapshot => actor(snapshot).lastCommand?.id === 5 && actor(snapshot).lastCommand.status === 'completed',
+  )
   const closed = await use(owner, 6, 'front')
   assert.equal(closed.status, 'completed')
   assert.deepEqual(closed.path, [[93, 99]])
@@ -591,18 +784,22 @@ test('owner approaches a door on the server clock, observers agree, and prototyp
   assert.deepEqual(front.portal.flags.toPlainObject(), originalFlags)
 })
 
-test('use validates exact object identity, shape and unsupported lock policies before walking', { timeout: 10000 }, async t => {
-  const context = await setup(t, { doors: [
-    { name: 'locked', location: [92, 102], flags: ['Locked'] },
-    { name: 'always-locked', location: [100, 102], flags: ['Locked', 'AlwaysLocked'] },
-    { name: 'jammed', location: [93, 102], flags: ['Jammed'] },
-    { name: 'magic', location: [94, 102], flags: ['MagicallyHeld'] },
-    { name: 'timed', location: [95, 102], flags: ['Locked', 'LockedDay'] },
-    { name: 'window', location: [96, 102], visual: { category: 'Window' } },
-    { name: 'hidden', location: [97, 102], baseFlags: ['DontDraw'] },
-    { name: 'unknown-art', location: [98, 102], visual: { side: -1 } },
-    { name: 'never-timed', location: [99, 102], flags: ['Locked', 'NeverLocked', 'LockedNight'] },
-  ] })
+test('use validates exact object identity, shape and unsupported lock policies before walking', {
+  timeout: 10000,
+}, async t => {
+  const context = await setup(t, {
+    doors: [
+      { name: 'locked', location: [92, 102], flags: ['Locked'] },
+      { name: 'always-locked', location: [100, 102], flags: ['Locked', 'AlwaysLocked'] },
+      { name: 'jammed', location: [93, 102], flags: ['Jammed'] },
+      { name: 'magic', location: [94, 102], flags: ['MagicallyHeld'] },
+      { name: 'timed', location: [95, 102], flags: ['Locked', 'LockedDay'] },
+      { name: 'window', location: [96, 102], visual: { category: 'Window' } },
+      { name: 'hidden', location: [97, 102], baseFlags: ['DontDraw'] },
+      { name: 'unknown-art', location: [98, 102], visual: { side: -1 } },
+      { name: 'never-timed', location: [99, 102], flags: ['Locked', 'NeverLocked', 'LockedNight'] },
+    ],
+  })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const joined = await join(owner)
   assert.equal(joined.snapshot.doors.length, 7)
@@ -613,13 +810,28 @@ test('use validates exact object identity, shape and unsupported lock policies b
   assert.equal(badArt.usable, false)
   assert.equal(badArt.openFrame, undefined)
   assert.equal(badArt.closedFrame, undefined)
-  const malformed = [{ targetId: null }, { targetId: '' }, { targetId: 5 }, { targetId: 'x'.repeat(1025) },
-    { target: [93, 99] }, { location: [93, 99] }, { id: 1.5 }]
+  const malformed = [
+    { targetId: null },
+    { targetId: '' },
+    { targetId: 5 },
+    { targetId: 'x'.repeat(1025) },
+    { target: [93, 99] },
+    { location: [93, 99] },
+    { id: 1.5 },
+  ]
   for (const changes of malformed) rejection(await use(owner, 1, 'locked', changes), 'INVALID_COMMAND')
   rejection(await use(owner, 1, 'locked', { actorId: 'another' }), 'FORBIDDEN', 1)
-  const cases = [['locked', 'LOCKED'], ['always-locked', 'UNSUPPORTED_DOOR'], ['jammed', 'UNSUPPORTED_DOOR'], ['magic', 'UNSUPPORTED_DOOR'],
-    ['timed', 'UNSUPPORTED_DOOR'], ['window', 'UNKNOWN_TARGET'], ['hidden', 'UNKNOWN_TARGET'],
-    ['missing', 'UNKNOWN_TARGET'], ['unknown-art', 'UNSUPPORTED_DOOR']] as const
+  const cases = [
+    ['locked', 'LOCKED'],
+    ['always-locked', 'UNSUPPORTED_DOOR'],
+    ['jammed', 'UNSUPPORTED_DOOR'],
+    ['magic', 'UNSUPPORTED_DOOR'],
+    ['timed', 'UNSUPPORTED_DOOR'],
+    ['window', 'UNKNOWN_TARGET'],
+    ['hidden', 'UNKNOWN_TARGET'],
+    ['missing', 'UNKNOWN_TARGET'],
+    ['unknown-art', 'UNSUPPORTED_DOOR'],
+  ] as const
   for (let index = 0; index < cases.length; index++) {
     rejection(await use(owner, index + 1, cases[index][0]), cases[index][1], index + 1)
     assert.deepEqual(actor(context.server.getSnapshot()).location, start)
@@ -628,23 +840,35 @@ test('use validates exact object identity, shape and unsupported lock policies b
 })
 
 test('unreachable door cannot make the destination or diagonal adjacency walkable', { timeout: 10000 }, async t => {
-  const context = await setup(t, { doors: [
-    { name: 'isolated', location: [98, 99] }, { name: 'diagonal', location: [93, 100] },
-  ] })
+  const context = await setup(t, {
+    doors: [
+      { name: 'isolated', location: [98, 99] },
+      { name: 'diagonal', location: [93, 100] },
+    ],
+  })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   await join(owner)
   const approach = await use(owner, 1, 'diagonal')
   assert.equal(approach.status, 'accepted', 'diagonal proximity is not an immediate interaction')
-  assert.deepEqual(approach.path, [[92, 99], [93, 99]])
-  await snapshotWhere(owner, snapshot => actor(snapshot).lastCommand?.id === 1 && actor(snapshot).lastCommand.status === 'completed')
+  assert.deepEqual(approach.path, [
+    [92, 99],
+    [93, 99],
+  ])
+  await snapshotWhere(
+    owner,
+    snapshot => actor(snapshot).lastCommand?.id === 1 && actor(snapshot).lastCommand.status === 'completed',
+  )
   rejection(await use(owner, 2, 'isolated'), 'NO_PATH', 2)
   assert.equal(context.server.doors.states.get(doorId('isolated')).entity.portalOpen, false)
   assert.deepEqual(actor(context.server.getSnapshot()).location, [93, 99])
 })
 
-test('initial nonzero converted frame opens collision before spawn and orientation selects terminal frame', { timeout: 10000 }, async t => {
-  const context = await setup(t, { doors: [{ name: 'initial-open', location: start,
-    baseFlags: ['NoBlock'], visual: { side: 3, stage: 'SouthEast' } }] })
+test('initial nonzero converted frame opens collision before spawn and orientation selects terminal frame', {
+  timeout: 10000,
+}, async t => {
+  const context = await setup(t, {
+    doors: [{ name: 'initial-open', location: start, baseFlags: ['NoBlock'], visual: { side: 3, stage: 'SouthEast' } }],
+  })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const descriptor = (await join(owner)).snapshot.doors[0]
   assert.equal(descriptor.open, true)
@@ -655,16 +879,25 @@ test('initial nonzero converted frame opens collision before spawn and orientati
   assert.deepEqual(originalFlags, ['NoBlock'])
   rejection(await use(owner, 1, 'initial-open'), 'OCCUPIED', 1)
   assert.equal((await command(owner, 2, [93, 99])).status, 'accepted')
-  await snapshotWhere(owner, snapshot => actor(snapshot).lastCommand?.id === 2 && actor(snapshot).lastCommand.status === 'completed')
+  await snapshotWhere(
+    owner,
+    snapshot => actor(snapshot).lastCommand?.id === 2 && actor(snapshot).lastCommand.status === 'completed',
+  )
   const closed = await use(owner, 3, 'initial-open')
   assert.equal(closed.status, 'completed')
   assert.deepEqual(closed.result, { targetId: doorId('initial-open'), open: false })
   assert.equal(door.portalOpen, false)
-  assert.equal(context.server.map.isTileBlocked(...start), true, 'authoritative closed state overrides converted NoBlock')
+  assert.equal(
+    context.server.map.isTileBlocked(...start),
+    true,
+    'authoritative closed state overrides converted NoBlock',
+  )
   assert.deepEqual(door.base.flags.toPlainObject(), originalFlags, 'closing does not mutate converted/prototype flags')
 })
 
-test('approach revalidates changed targets, locks and newly blocked routes without applying a second toggle', { timeout: 12000 }, async t => {
+test('approach revalidates changed targets, locks and newly blocked routes without applying a second toggle', {
+  timeout: 12000,
+}, async t => {
   for (const scenario of ['removed', 'moved', 'locked', 'blocked', 'state changed'] as const) {
     await t.test(scenario, async t => {
       const context = await setup(t, { doors: [{ name: 'front', location: [94, 99] }] })
@@ -682,12 +915,18 @@ test('approach revalidates changed targets, locks and newly blocked routes witho
         Object.defineProperty(state.entity.portal, 'flags', { value: replacement, configurable: true, writable: true })
       }
       if (scenario === 'blocked') context.server.map.getTile(93, 99).blocked = true
-      if (scenario === 'state changed') { state.open = true; state.entity.portalOpen = true }
+      if (scenario === 'state changed') {
+        state.open = true
+        state.entity.portalOpen = true
+      }
       const interrupted = await snapshotWhere(owner, snapshot => actor(snapshot).lastCommand?.status === 'interrupted')
       const result = actor(interrupted).lastCommand
       assert.equal(result.type, 'use')
       assert.equal(result.targetId, doorId('front'))
-      assert.equal(result.code, scenario === 'blocked' ? 'BLOCKED' : scenario === 'locked' ? 'LOCKED' : 'TARGET_CHANGED')
+      assert.equal(
+        result.code,
+        scenario === 'blocked' ? 'BLOCKED' : scenario === 'locked' ? 'LOCKED' : 'TARGET_CHANGED',
+      )
       assert.equal(typeof result.message, 'string')
       assert.equal(actor(interrupted).movement, null)
       assert.equal(state.open, scenario === 'state changed')
@@ -697,7 +936,9 @@ test('approach revalidates changed targets, locks and newly blocked routes witho
   }
 })
 
-test('owner saves and restores actor occupancy and open door collision while observers receive the same committed state', { timeout: 14000 }, async t => {
+test('owner saves and restores actor occupancy and open door collision while observers receive the same committed state', {
+  timeout: 14000,
+}, async t => {
   const context = await setup(t, { doors: [{ name: 'front', location: [94, 99] }] })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const observer = await context.connect({ version: protocolVersion, token: context.connection.observerToken })
@@ -722,13 +963,40 @@ test('owner saves and restores actor occupancy and open door collision while obs
   assert.equal(document.originalOverlayWords, null, 'default worlds have a mandatory null source-overlay image')
   assert.equal(Object.hasOwn(document, 'originalNpcHealing'), true)
   assert.equal(document.originalNpcHealing, null, 'default worlds retain a mandatory null native healing image')
-  assert.deepEqual([document.originalNpcMotion,document.originalNpcRun,document.originalNpcMovement,document.originalActorAnimation,document.originalAnimationScheduler],[null,null,null,null,null],'default saves retain mandatory null native movement/goal groups')
-  const revisionBeforeSchemaRefusal=context.server.revision,pointBeforeSchemaRefusal=[context.server.player.base.location.x,context.server.player.base.location.y]
-  assert.throws(()=>context.server.validateCheckpoint({...document,version:57}),(error:unknown)=>error instanceof Error&&Reflect.get(error,'code')==='CHECKPOINT_INCOMPATIBLE')
-  assert.throws(()=>context.server.validateCheckpoint({...document,version:64}),(error:unknown)=>error instanceof Error&&Reflect.get(error,'code')==='CHECKPOINT_INCOMPATIBLE')
-  assert.throws(()=>context.server.validateCheckpoint({...document,originalNativeCombat:{}}),(error:unknown)=>error instanceof Error&&Reflect.get(error,'code')==='CHECKPOINT_INCOMPATIBLE')
-  assert.throws(()=>context.server.validateCheckpoint({...document,originalNpcMovement:{}}),(error:unknown)=>error instanceof Error&&Reflect.get(error,'code')==='CHECKPOINT_INVALID')
-  assert.equal(context.server.revision,revisionBeforeSchemaRefusal);assert.deepEqual([context.server.player.base.location.x,context.server.player.base.location.y],pointBeforeSchemaRefusal)
+  assert.deepEqual(
+    [
+      document.originalNpcMotion,
+      document.originalNpcRun,
+      document.originalNpcMovement,
+      document.originalActorAnimation,
+      document.originalAnimationScheduler,
+    ],
+    [null, null, null, null, null],
+    'default saves retain mandatory null native movement/goal groups',
+  )
+  const revisionBeforeSchemaRefusal = context.server.revision,
+    pointBeforeSchemaRefusal = [context.server.player.base.location.x, context.server.player.base.location.y]
+  assert.throws(
+    () => context.server.validateCheckpoint({ ...document, version: 57 }),
+    (error: unknown) => error instanceof Error && Reflect.get(error, 'code') === 'CHECKPOINT_INCOMPATIBLE',
+  )
+  assert.throws(
+    () => context.server.validateCheckpoint({ ...document, version: 64 }),
+    (error: unknown) => error instanceof Error && Reflect.get(error, 'code') === 'CHECKPOINT_INCOMPATIBLE',
+  )
+  assert.throws(
+    () => context.server.validateCheckpoint({ ...document, originalNativeCombat: {} }),
+    (error: unknown) => error instanceof Error && Reflect.get(error, 'code') === 'CHECKPOINT_INCOMPATIBLE',
+  )
+  assert.throws(
+    () => context.server.validateCheckpoint({ ...document, originalNpcMovement: {} }),
+    (error: unknown) => error instanceof Error && Reflect.get(error, 'code') === 'CHECKPOINT_INVALID',
+  )
+  assert.equal(context.server.revision, revisionBeforeSchemaRefusal)
+  assert.deepEqual(
+    [context.server.player.base.location.x, context.server.player.base.location.y],
+    pointBeforeSchemaRefusal,
+  )
   assert.equal(document.originalSpellRuns, null)
   assert.equal(document.originalSpellCasting, null)
   assert.equal(document.ownedSpellLights, null)
@@ -762,13 +1030,20 @@ test('owner saves and restores actor occupancy and open door collision while obs
   assert.equal(context.server.map.getTile(93, 99).Pc?.['0'], undefined, 'old occupancy was removed')
   assert.equal(context.server.map.getTile(94, 99).Pc?.['0'], context.server.player)
   assert.deepEqual(openDoor.entity.portal.flags.toPlainObject(), ['Locked', 'NeverLocked'])
-  assert.deepEqual(restored.checkpoint, { supported: true, busy: false, lastAction: 'load', savedAt: saved.result.savedAt })
+  assert.deepEqual(restored.checkpoint, {
+    supported: true,
+    busy: false,
+    lastAction: 'load',
+    savedAt: saved.result.savedAt,
+  })
   rejection(await checkpoint(owner, 3, 'save'), 'REPLAYED_COMMAND', 3)
   rejection(await checkpoint(owner, 6, 'load'), 'REPLAYED_COMMAND', 6)
   assert.equal((await join(owner)).nextCommandId, 7, 'loading an older save never rewinds live command IDs')
 })
 
-test('explicit load restores a checkpoint after server restart without auto-loading or reusing old credentials', { timeout: 12000 }, async t => {
+test('explicit load restores a checkpoint after server restart without auto-loading or reusing old credentials', {
+  timeout: 12000,
+}, async t => {
   const context = await setup(t)
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   await join(owner)
@@ -789,7 +1064,9 @@ test('explicit load restores a checkpoint after server restart without auto-load
   assert.equal((await join(newOwner)).nextCommandId, 2)
 })
 
-test('save/load uses strict owner command schemas and cannot interrupt movement or a pending door approach', { timeout: 10000 }, async t => {
+test('save/load uses strict owner command schemas and cannot interrupt movement or a pending door approach', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t, { doors: [{ name: 'front', location: [94, 99] }] })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const observer = await context.connect({ version: protocolVersion, token: context.connection.observerToken })
@@ -798,8 +1075,14 @@ test('save/load uses strict owner command schemas and cannot interrupt movement 
   rejection(await checkpoint(observer, 100, 'save'), 'FORBIDDEN', 100)
   rejection(await checkpoint(observer, 101, 'load'), 'FORBIDDEN', 101)
   rejection(await checkpoint(owner, 1, 'save', { actorId: 'another' }), 'FORBIDDEN', 1)
-  for (const changes of [{ target: start }, { targetId: doorId('front') }, { slot: '../../escape' },
-    { document: {} }, { id: 0 }, { id: '1' }] as const) {
+  for (const changes of [
+    { target: start },
+    { targetId: doorId('front') },
+    { slot: '../../escape' },
+    { document: {} },
+    { id: 0 },
+    { id: '1' },
+  ] as const) {
     rejection(await checkpoint(owner, 1, 'save', changes), 'INVALID_COMMAND')
   }
   assert.equal((await use(owner, 1, 'front')).status, 'accepted')
@@ -813,12 +1096,16 @@ test('save/load uses strict owner command schemas and cannot interrupt movement 
   assert.equal((await join(owner)).nextCommandId, 6)
 })
 
-test('checkpoint load rejects malformed, incomplete, incompatible and blocked candidate worlds without partial restoration', { timeout: 14000 }, async t => {
-  const context = await setup(t, { doors: [
-    { name: 'front', location: [94, 99] },
-    { name: 'unsupported', location: [96, 102], visual: { side: -1 } },
-    { name: 'locked', location: [97, 102], flags: ['Locked'] },
-  ] })
+test('checkpoint load rejects malformed, incomplete, incompatible and blocked candidate worlds without partial restoration', {
+  timeout: 14000,
+}, async t => {
+  const context = await setup(t, {
+    doors: [
+      { name: 'front', location: [94, 99] },
+      { name: 'unsupported', location: [96, 102], visual: { side: -1 } },
+      { name: 'locked', location: [97, 102], flags: ['Locked'] },
+    ],
+  })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   await join(owner)
   rejection(await checkpoint(owner, 1, 'load'), 'CHECKPOINT_NOT_FOUND', 1)
@@ -826,46 +1113,262 @@ test('checkpoint load rejects malformed, incomplete, incompatible and blocked ca
   const filename = path.join(context.dataPath, 'saves', 'local-checkpoint.json')
   const saved = JSON.parse(await fs.readFile(filename, 'utf8'))
   const cases = [
-    ['extra document field', value => { value.token = 'untrusted' }],
-    ['missing actor field', value => { delete value.actor.id }],
-    ['extra actor field', value => { value.actor.hp = 500 }],
-    ['fractional position', value => { value.actor.location = [92.5, 99] }],
-    ['out of bounds', value => { value.actor.location = [-1, 99] }],
-    ['void position', value => { value.actor.location = [94, 100] }],
-    ['blocked terrain', value => { value.actor.location = [93, 100] }],
-    ['solid wall', value => { value.actor.location = [92, 100] }],
-    ['closed door', value => { value.actor.location = [94, 99] }],
-    ['invalid timestamp', value => { value.savedAt = 'yesterday' }],
-    ['missing door', value => { value.doors.pop() }],
-    ['unknown door', value => { value.doors[0].id = 'unknown' }],
-    ['duplicate door', value => { value.doors[1] = { ...value.doors[0] } }],
-    ['string state', value => { value.doors[0].open = 'true' }],
-    ['extra door field', value => { value.doors[0].locked = false }],
-    ['unsupported pose', value => { value.doors.find(door => door.id === doorId('unsupported')).open = true }],
-    ['locked pose bypass', value => { value.doors.find(door => door.id === doorId('locked')).open = true }],
-    ['content mismatch', value => { value.contentIdentity = 'a'.repeat(64) }, 'CHECKPOINT_INCOMPATIBLE'],
-    ['map mismatch', value => { value.mapId = 'Another map' }, 'CHECKPOINT_INCOMPATIBLE'],
-    ['rules mismatch', value => { value.rulesVersion = 'future-rules' }, 'CHECKPOINT_INCOMPATIBLE'],
-    ['version mismatch', value => { value.version = saved.version + 1 }, 'CHECKPOINT_INCOMPATIBLE'],
-    ['previous AI schema', value => { value.version = 12 }, 'CHECKPOINT_INCOMPATIBLE'],
-    ['previous currency schema', value => { value.version = 20 }, 'CHECKPOINT_INCOMPATIBLE'],
-    ['previous native grid schema', value => { value.version = 21 }, 'CHECKPOINT_INCOMPATIBLE'],
-    ['previous original startup schema', value => { value.version = 22 }, 'CHECKPOINT_INCOMPATIBLE'],
-    ['previous item birth terrain schema', value => { value.version = 29 }, 'CHECKPOINT_INCOMPATIBLE'],
-    ['previous container schema', value => { value.version = 32 }, 'CHECKPOINT_INCOMPATIBLE'],
-    ['previous schema49 without source overlay words', value => { value.version = 49; delete value.originalOverlayWords }, 'CHECKPOINT_INCOMPATIBLE'],
-    ['previous schema61 without healing image', value => { value.version = 61; delete value.originalNpcHealing }, 'CHECKPOINT_INCOMPATIBLE'],
-    ['previous schema63 without ammunition image', value => { value.version = 63; delete value.ammunition }, 'CHECKPOINT_INCOMPATIBLE'],
-    ['missing healing image', value => { delete value.originalNpcHealing }],
-    ['unexpected healing image in a default world', value => { value.originalNpcHealing = {} }],
-    ['missing source overlay words', value => { delete value.originalOverlayWords }],
-    ['unexpected source overlay words in a default world', value => { value.originalOverlayWords = {} }],
-    ['missing ground order', value => { delete value.groundOrder }],
-    ['unexpected ground order', value => { value.groundOrder = {} }],
-    ['missing original startup marker', value => { delete value.originalStartup }],
-    ['unexpected original startup marker', value => { value.originalStartup = { phase: 'complete' } }],
-    ['missing original generators', value => { delete value.originalGenerators }],
-    ['unexpected original generators', value => { value.originalGenerators = { version: 1, objects: [] } }],
+    [
+      'extra document field',
+      value => {
+        value.token = 'untrusted'
+      },
+    ],
+    [
+      'missing actor field',
+      value => {
+        delete value.actor.id
+      },
+    ],
+    [
+      'extra actor field',
+      value => {
+        value.actor.hp = 500
+      },
+    ],
+    [
+      'fractional position',
+      value => {
+        value.actor.location = [92.5, 99]
+      },
+    ],
+    [
+      'out of bounds',
+      value => {
+        value.actor.location = [-1, 99]
+      },
+    ],
+    [
+      'void position',
+      value => {
+        value.actor.location = [94, 100]
+      },
+    ],
+    [
+      'blocked terrain',
+      value => {
+        value.actor.location = [93, 100]
+      },
+    ],
+    [
+      'solid wall',
+      value => {
+        value.actor.location = [92, 100]
+      },
+    ],
+    [
+      'closed door',
+      value => {
+        value.actor.location = [94, 99]
+      },
+    ],
+    [
+      'invalid timestamp',
+      value => {
+        value.savedAt = 'yesterday'
+      },
+    ],
+    [
+      'missing door',
+      value => {
+        value.doors.pop()
+      },
+    ],
+    [
+      'unknown door',
+      value => {
+        value.doors[0].id = 'unknown'
+      },
+    ],
+    [
+      'duplicate door',
+      value => {
+        value.doors[1] = { ...value.doors[0] }
+      },
+    ],
+    [
+      'string state',
+      value => {
+        value.doors[0].open = 'true'
+      },
+    ],
+    [
+      'extra door field',
+      value => {
+        value.doors[0].locked = false
+      },
+    ],
+    [
+      'unsupported pose',
+      value => {
+        value.doors.find(door => door.id === doorId('unsupported')).open = true
+      },
+    ],
+    [
+      'locked pose bypass',
+      value => {
+        value.doors.find(door => door.id === doorId('locked')).open = true
+      },
+    ],
+    [
+      'content mismatch',
+      value => {
+        value.contentIdentity = 'a'.repeat(64)
+      },
+      'CHECKPOINT_INCOMPATIBLE',
+    ],
+    [
+      'map mismatch',
+      value => {
+        value.mapId = 'Another map'
+      },
+      'CHECKPOINT_INCOMPATIBLE',
+    ],
+    [
+      'rules mismatch',
+      value => {
+        value.rulesVersion = 'future-rules'
+      },
+      'CHECKPOINT_INCOMPATIBLE',
+    ],
+    [
+      'version mismatch',
+      value => {
+        value.version = saved.version + 1
+      },
+      'CHECKPOINT_INCOMPATIBLE',
+    ],
+    [
+      'previous AI schema',
+      value => {
+        value.version = 12
+      },
+      'CHECKPOINT_INCOMPATIBLE',
+    ],
+    [
+      'previous currency schema',
+      value => {
+        value.version = 20
+      },
+      'CHECKPOINT_INCOMPATIBLE',
+    ],
+    [
+      'previous native grid schema',
+      value => {
+        value.version = 21
+      },
+      'CHECKPOINT_INCOMPATIBLE',
+    ],
+    [
+      'previous original startup schema',
+      value => {
+        value.version = 22
+      },
+      'CHECKPOINT_INCOMPATIBLE',
+    ],
+    [
+      'previous item birth terrain schema',
+      value => {
+        value.version = 29
+      },
+      'CHECKPOINT_INCOMPATIBLE',
+    ],
+    [
+      'previous container schema',
+      value => {
+        value.version = 32
+      },
+      'CHECKPOINT_INCOMPATIBLE',
+    ],
+    [
+      'previous schema49 without source overlay words',
+      value => {
+        value.version = 49
+        delete value.originalOverlayWords
+      },
+      'CHECKPOINT_INCOMPATIBLE',
+    ],
+    [
+      'previous schema61 without healing image',
+      value => {
+        value.version = 61
+        delete value.originalNpcHealing
+      },
+      'CHECKPOINT_INCOMPATIBLE',
+    ],
+    [
+      'previous schema63 without ammunition image',
+      value => {
+        value.version = 63
+        delete value.ammunition
+      },
+      'CHECKPOINT_INCOMPATIBLE',
+    ],
+    [
+      'missing healing image',
+      value => {
+        delete value.originalNpcHealing
+      },
+    ],
+    [
+      'unexpected healing image in a default world',
+      value => {
+        value.originalNpcHealing = {}
+      },
+    ],
+    [
+      'missing source overlay words',
+      value => {
+        delete value.originalOverlayWords
+      },
+    ],
+    [
+      'unexpected source overlay words in a default world',
+      value => {
+        value.originalOverlayWords = {}
+      },
+    ],
+    [
+      'missing ground order',
+      value => {
+        delete value.groundOrder
+      },
+    ],
+    [
+      'unexpected ground order',
+      value => {
+        value.groundOrder = {}
+      },
+    ],
+    [
+      'missing original startup marker',
+      value => {
+        delete value.originalStartup
+      },
+    ],
+    [
+      'unexpected original startup marker',
+      value => {
+        value.originalStartup = { phase: 'complete' }
+      },
+    ],
+    [
+      'missing original generators',
+      value => {
+        delete value.originalGenerators
+      },
+    ],
+    [
+      'unexpected original generators',
+      value => {
+        value.originalGenerators = { version: 1, objects: [] }
+      },
+    ],
   ] as const
   let id = 3
   for (const [name, change, code = 'CHECKPOINT_INVALID'] of cases) {
@@ -890,7 +1393,9 @@ test('checkpoint load rejects malformed, incomplete, incompatible and blocked ca
   rejection(await checkpoint(owner, id, 'load'), 'CHECKPOINT_INVALID', id)
 })
 
-test('checkpoint IO serializes all mutations, publishes coherent busy state, and preserves the previous save on write failure', { timeout: 10000 }, async t => {
+test('checkpoint IO serializes all mutations, publishes coherent busy state, and preserves the previous save on write failure', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t, { doors: [{ name: 'front', location: [94, 99] }] })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const observer = await context.connect({ version: protocolVersion, token: context.connection.observerToken })
@@ -901,10 +1406,18 @@ test('checkpoint IO serializes all mutations, publishes coherent busy state, and
   const original = await fs.readFile(filename, 'utf8')
   const write = context.server.checkpointStore.write.bind(context.server.checkpointStore)
   let release
-  const gate = new Promise(resolve => { release = resolve })
-  context.server.checkpointStore.write = async document => { await gate; return write(document) }
+  const gate = new Promise(resolve => {
+    release = resolve
+  })
+  context.server.checkpointStore.write = async document => {
+    await gate
+    return write(document)
+  }
   const pending = checkpoint(owner, 2, 'save')
-  const busy = await snapshotWhere(observer, snapshot => snapshot.checkpoint.busy && snapshot.checkpoint.lastAction === 'save')
+  const busy = await snapshotWhere(
+    observer,
+    snapshot => snapshot.checkpoint.busy && snapshot.checkpoint.lastAction === 'save',
+  )
   assert.deepEqual(await snapshotWhere(owner, snapshot => snapshot.revision === busy.revision), busy)
   rejection(await command(owner, 3, [93, 99]), 'BUSY', 3)
   rejection(await use(owner, 4, 'front'), 'BUSY', 4)
@@ -928,7 +1441,9 @@ test('checkpoint IO serializes all mutations, publishes coherent busy state, and
   assert.equal((await checkpoint(owner, 7, 'load')).ok, true, 'normal errors leave the authority usable')
 })
 
-test('load refuses symlink checkpoints and late IO completion cannot mutate a stopped authority', { timeout: 10000 }, async t => {
+test('load refuses symlink checkpoints and late IO completion cannot mutate a stopped authority', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t)
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   await join(owner)
@@ -945,12 +1460,19 @@ test('load refuses symlink checkpoints and late IO completion cannot mutate a st
   await fs.unlink(filename)
   await fs.writeFile(filename, bytes)
   let release
-  const gate = new Promise(resolve => { release = resolve })
+  const gate = new Promise(resolve => {
+    release = resolve
+  })
   const candidate = JSON.parse(bytes)
   candidate.actor.location = [93, 99]
-  context.server.checkpointStore.read = async () => { await gate; return candidate }
-  const pending = context.server.command({ data: { joined: true, role: 'owner' } },
-    { version: protocolVersion, id: 4, actorId: '0', type: 'load' })
+  context.server.checkpointStore.read = async () => {
+    await gate
+    return candidate
+  }
+  const pending = context.server.command(
+    { data: { joined: true, role: 'owner' } },
+    { version: protocolVersion, id: 4, actorId: '0', type: 'load' },
+  )
   assert.equal(context.server.checkpointBusy, true)
   await context.server.stop()
   const revision = context.server.revision
@@ -963,7 +1485,9 @@ test('load refuses symlink checkpoints and late IO completion cannot mutate a st
   assert.equal(context.server.revision, revision)
 })
 
-test('checkpoint placement preflight preserves state and committed loads avoid legacy movement hooks', { timeout: 10000 }, async t => {
+test('checkpoint placement preflight preserves state and committed loads avoid legacy movement hooks', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t, { doors: [{ name: 'front', location: [94, 99] }] })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   await join(owner)
@@ -983,7 +1507,10 @@ test('checkpoint placement preflight preserves state and committed loads avoid l
   assert.equal(target.Pc?.['0'], undefined)
   source.Pc['0'] = context.server.player
   let hooks = 0
-  context.server.map.moveEntity = () => { hooks++; throw new Error('Checkpoint placement must not call legacy movement hooks') }
+  context.server.map.moveEntity = () => {
+    hooks++
+    throw new Error('Checkpoint placement must not call legacy movement hooks')
+  }
   assert.equal((await checkpoint(owner, 3, 'load')).ok, true)
   assert.equal(hooks, 0)
   assert.equal(source.Pc['0'], undefined)
@@ -991,35 +1518,53 @@ test('checkpoint placement preflight preserves state and committed loads avoid l
   assert.equal(context.server.doors.states.get(doorId('front')).open, true)
 })
 
-test('container use approaches on the server clock and private inspection never broadcasts item records', { timeout: 10000 }, async t => {
+test('container use approaches on the server clock and private inspection never broadcasts item records', {
+  timeout: 10000,
+}, async t => {
   const entry = { id: itemId('private-gold'), slot: 0 }
-  const context = await setup(t, { containers: [{ name: 'box', location: [94, 99], inventory: [entry] }],
-    items: [{ name: 'private-gold', parent: containerId('box'), quantity: 62 }] })
+  const context = await setup(t, {
+    containers: [{ name: 'box', location: [94, 99], inventory: [entry] }],
+    items: [{ name: 'private-gold', parent: containerId('box'), quantity: 62 }],
+  })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const observer = await context.connect({ version: protocolVersion, token: context.connection.observerToken })
   const initial = (await join(owner)).snapshot
   await join(observer)
-  assert.deepEqual(initial.containers, [{ id: containerId('box'), kind: 'container', label: 'Container',
-    location: [94, 99], locked: false, usable: true }])
+  assert.deepEqual(initial.containers, [
+    { id: containerId('box'), kind: 'container', label: 'Container', location: [94, 99], locked: false, usable: true },
+  ])
   const state = context.server.containers.states.get(containerId('box'))
   const originalFlags = state.entity.container.flags.toPlainObject()
   rejection(await inspect(owner, 1, 'box'), 'OUT_OF_RANGE', 1)
   const accepted = await useContainer(owner, 2, 'box')
   assert.equal(accepted.status, 'accepted')
-  assert.deepEqual(accepted.path, [[92, 99], [93, 99]])
+  assert.deepEqual(accepted.path, [
+    [92, 99],
+    [93, 99],
+  ])
   rejection(await inspect(owner, 3, 'box'), 'BUSY', 3)
-  const completed = await snapshotWhere(owner, snapshot => actor(snapshot).lastCommand?.id === 2 && !actor(snapshot).movement)
+  const completed = await snapshotWhere(
+    owner,
+    snapshot => actor(snapshot).lastCommand?.id === 2 && !actor(snapshot).movement,
+  )
   assert.deepEqual(actor(completed).lastCommand.result, { kind: 'container', targetId: containerId('box') })
   assert.deepEqual(await snapshotWhere(observer, snapshot => snapshot.revision === completed.revision), completed)
   const inspected = await inspect(owner, 4, 'box')
   assert.equal(inspected.status, 'completed')
   assert.equal(inspected.targetId, containerId('box'))
-  assert.deepEqual(inspected.result, { kind: 'container', targetId: containerId('box'), items: [
-    { id: entry.id, slot: 0, label: 'Gold', type: 'Gold', prototypeId: 9076, quantity: 62 },
-  ] })
+  assert.deepEqual(inspected.result, {
+    kind: 'container',
+    targetId: containerId('box'),
+    items: [{ id: entry.id, slot: 0, label: 'Gold', type: 'Gold', prototypeId: 9076, quantity: 62 }],
+  })
   const summary = await snapshotWhere(observer, snapshot => actor(snapshot).lastCommand?.id === 4)
-  assert.deepEqual(actor(summary).lastCommand, { id: 4, type: 'inspect', targetId: containerId('box'), status: 'completed',
-    result: { kind: 'container', targetId: containerId('box') } })
+  assert.deepEqual(actor(summary).lastCommand, {
+    id: 4,
+    type: 'inspect',
+    targetId: containerId('box'),
+    status: 'completed',
+    result: { kind: 'container', targetId: containerId('box') },
+  })
   for (const snapshot of [...owner.snapshots, ...observer.snapshots, (await join(observer)).snapshot] as const) {
     const serialized = JSON.stringify(snapshot)
     assert.equal(serialized.includes(entry.id), false, 'private item identity was not broadcast')
@@ -1037,24 +1582,40 @@ test('container use approaches on the server clock and private inspection never 
   assert.equal(context.server.map.isTileBlocked(94, 99), true, 'inspection never opens container collision')
 })
 
-test('verified empty container returns an empty private view while missing metadata and locked contents remain inaccessible', { timeout: 10000 }, async t => {
-  const context = await setup(t, { containers: [
-    { name: 'empty', location: [93, 99] }, { name: 'missing', location: [94, 99], missing: true },
-    { name: 'locked', location: [95, 99], flags: ['Locked'], inventory: [{ id: itemId('locked-gold'), slot: 0 }] },
-    { name: 'hidden', location: [96, 99], baseFlags: ['DontDraw'] },
-    { name: 'jammed', location: [92, 102], flags: ['Jammed'] },
-    { name: 'timed', location: [93, 102], flags: ['Locked', 'LockedDay'] },
-    { name: 'spawned', location: [94, 102], data: { inventorySource: 3 } },
-  ], items: [{ name: 'locked-gold', parent: containerId('locked') }] })
+test('verified empty container returns an empty private view while missing metadata and locked contents remain inaccessible', {
+  timeout: 10000,
+}, async t => {
+  const context = await setup(t, {
+    containers: [
+      { name: 'empty', location: [93, 99] },
+      { name: 'missing', location: [94, 99], missing: true },
+      { name: 'locked', location: [95, 99], flags: ['Locked'], inventory: [{ id: itemId('locked-gold'), slot: 0 }] },
+      { name: 'hidden', location: [96, 99], baseFlags: ['DontDraw'] },
+      { name: 'jammed', location: [92, 102], flags: ['Jammed'] },
+      { name: 'timed', location: [93, 102], flags: ['Locked', 'LockedDay'] },
+      { name: 'spawned', location: [94, 102], data: { inventorySource: 3 } },
+    ],
+    items: [{ name: 'locked-gold', parent: containerId('locked') }],
+  })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const initial = (await join(owner)).snapshot
   assert.equal(initial.containers.length, 6)
   assert.equal(initial.containers.find(container => container.id === containerId('empty')).usable, true)
   assert.equal((await useContainer(owner, 1, 'empty')).status, 'completed')
-  assert.deepEqual((await inspect(owner, 2, 'empty')).result, { kind: 'container', targetId: containerId('empty'), items: [] })
+  assert.deepEqual((await inspect(owner, 2, 'empty')).result, {
+    kind: 'container',
+    targetId: containerId('empty'),
+    items: [],
+  })
   let id = 3
-  for (const [name, code] of [['missing', 'UNSUPPORTED_CONTAINER'], ['locked', 'LOCKED'], ['hidden', 'UNKNOWN_TARGET'],
-    ['jammed', 'UNSUPPORTED_CONTAINER'], ['timed', 'UNSUPPORTED_CONTAINER'], ['spawned', 'UNSUPPORTED_CONTAINER']] as const) {
+  for (const [name, code] of [
+    ['missing', 'UNSUPPORTED_CONTAINER'],
+    ['locked', 'LOCKED'],
+    ['hidden', 'UNKNOWN_TARGET'],
+    ['jammed', 'UNSUPPORTED_CONTAINER'],
+    ['timed', 'UNSUPPORTED_CONTAINER'],
+    ['spawned', 'UNSUPPORTED_CONTAINER'],
+  ] as const) {
     const before = actor(context.server.getSnapshot())
     rejection(await useContainer(owner, id++, name), code)
     rejection(await inspect(owner, id++, name), code)
@@ -1063,12 +1624,23 @@ test('verified empty container returns an empty private view while missing metad
   assert.deepEqual(actor(context.server.getSnapshot()).location, start)
 })
 
-test('private inspection validates schema, actor ownership and range without choosing a route', { timeout: 10000 }, async t => {
+test('private inspection validates schema, actor ownership and range without choosing a route', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t, { containers: [{ name: 'box', location: [94, 99] }] })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   await join(owner)
-  for (const changes of [{ targetId: null }, { targetId: '' }, { targetId: 4 }, { targetId: 'x'.repeat(1025) },
-    { target: [93, 99] }, { items: [] }, { slot: 0 }, { id: 0 }, { id: '1' }] as const) {
+  for (const changes of [
+    { targetId: null },
+    { targetId: '' },
+    { targetId: 4 },
+    { targetId: 'x'.repeat(1025) },
+    { target: [93, 99] },
+    { items: [] },
+    { slot: 0 },
+    { id: 0 },
+    { id: '1' },
+  ] as const) {
     rejection(await inspect(owner, 1, 'box', changes), 'INVALID_COMMAND')
   }
   rejection(await inspect(owner, 1, 'box', { actorId: 'another' }), 'FORBIDDEN', 1)
@@ -1079,92 +1651,191 @@ test('private inspection validates schema, actor ownership and range without cho
   assert.equal(actor(context.server.getSnapshot()).movement, null)
 })
 
-test('container ownership requires complete reciprocal parents, unique slots, inventory flags and live item types', { timeout: 15000 }, async t => {
+test('container ownership requires complete reciprocal parents, unique slots, inventory flags and live item types', {
+  timeout: 15000,
+}, async t => {
   const cases = [
-    ['missing parent', value => { delete value.items[0].parent }],
-    ['wrong parent', value => { value.items[0].parent = containerId('elsewhere') }],
-    ['not inventory', value => { value.items[0].base = { flags: ['NoBlock'] } }],
+    [
+      'missing parent',
+      value => {
+        delete value.items[0].parent
+      },
+    ],
+    [
+      'wrong parent',
+      value => {
+        value.items[0].parent = containerId('elsewhere')
+      },
+    ],
+    [
+      'not inventory',
+      value => {
+        value.items[0].base = { flags: ['NoBlock'] }
+      },
+    ],
     // A real non-item allocation must reach the ownership check. A mismatched
     // Gold prototype is rejected earlier by the loader's type-family guard.
-    ['wrong type', value => { value.items[0].base = { type: 'Scenery', prototype: 4000 } }],
-    ['destroyed item', value => { value.items[0].base = { flags: ['Inventory', 'Destroyed'] } }],
-    ['duplicate item', value => { value.containers[0].inventory.push({ id: itemId('gold'), slot: 1 }) }],
-    ['duplicate slot', value => {
-      value.containers[0].inventory.push({ id: itemId('other'), slot: 0 })
-      value.items.push({ name: 'other', parent: containerId('box'), slot: 0 })
-    }],
-    ['missing entry', value => { value.containers[0].inventory = [] }],
-    ['missing item', value => { value.items = [] }],
-    ['bad entry field', value => { value.containers[0].inventory[0].quantity = 100 }],
-    ['bad slot', value => { value.containers[0].inventory[0].slot = -1 }],
-    ['bad count', value => { value.containers[0].data = { inventoryIndex: 2 } }],
-    ['bad quantity', value => { value.items[0].quantity = 0 }],
-    ['other container claim', value => {
-      value.containers.push({ name: 'other-owner', location: [96, 99], inventory: [{ id: itemId('gold'), slot: 0 }] })
-    }],
-    ['NPC claim', value => { value.npcInventories = [{ name: 'other-owner', inventory: [{ id: itemId('gold'), slot: 0 }] }] }],
+    [
+      'wrong type',
+      value => {
+        value.items[0].base = { type: 'Scenery', prototype: 4000 }
+      },
+    ],
+    [
+      'destroyed item',
+      value => {
+        value.items[0].base = { flags: ['Inventory', 'Destroyed'] }
+      },
+    ],
+    [
+      'duplicate item',
+      value => {
+        value.containers[0].inventory.push({ id: itemId('gold'), slot: 1 })
+      },
+    ],
+    [
+      'duplicate slot',
+      value => {
+        value.containers[0].inventory.push({ id: itemId('other'), slot: 0 })
+        value.items.push({ name: 'other', parent: containerId('box'), slot: 0 })
+      },
+    ],
+    [
+      'missing entry',
+      value => {
+        value.containers[0].inventory = []
+      },
+    ],
+    [
+      'missing item',
+      value => {
+        value.items = []
+      },
+    ],
+    [
+      'bad entry field',
+      value => {
+        value.containers[0].inventory[0].quantity = 100
+      },
+    ],
+    [
+      'bad slot',
+      value => {
+        value.containers[0].inventory[0].slot = -1
+      },
+    ],
+    [
+      'bad count',
+      value => {
+        value.containers[0].data = { inventoryIndex: 2 }
+      },
+    ],
+    [
+      'bad quantity',
+      value => {
+        value.items[0].quantity = 0
+      },
+    ],
+    [
+      'other container claim',
+      value => {
+        value.containers.push({ name: 'other-owner', location: [96, 99], inventory: [{ id: itemId('gold'), slot: 0 }] })
+      },
+    ],
+    [
+      'NPC claim',
+      value => {
+        value.npcInventories = [{ name: 'other-owner', inventory: [{ id: itemId('gold'), slot: 0 }] }]
+      },
+    ],
   ] as const
-  for (const [name, change] of cases) await t.test(name, async t => {
-    const value = { containers: [{ name: 'box', location: [93, 99], inventory: [{ id: itemId('gold'), slot: 0 }] }],
-      items: [{ name: 'gold', parent: containerId('box'), slot: 0 }] }
-    change(value)
-    const context = await setup(t, value)
-    const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
-    const initial = (await join(owner)).snapshot
-    assert.equal(initial.containers.find(container => container.id === containerId('box')).usable, false)
-    rejection(await useContainer(owner, 1, 'box'), 'UNSUPPORTED_CONTAINER', 1)
-    rejection(await inspect(owner, 2, 'box'), 'UNSUPPORTED_CONTAINER', 2)
-    assert.deepEqual(actor(context.server.getSnapshot()).location, start)
-  })
+  for (const [name, change] of cases)
+    await t.test(name, async t => {
+      const value = {
+        containers: [{ name: 'box', location: [93, 99], inventory: [{ id: itemId('gold'), slot: 0 }] }],
+        items: [{ name: 'gold', parent: containerId('box'), slot: 0 }],
+      }
+      change(value)
+      const context = await setup(t, value)
+      const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
+      const initial = (await join(owner)).snapshot
+      assert.equal(initial.containers.find(container => container.id === containerId('box')).usable, false)
+      rejection(await useContainer(owner, 1, 'box'), 'UNSUPPORTED_CONTAINER', 1)
+      rejection(await inspect(owner, 2, 'box'), 'UNSUPPORTED_CONTAINER', 2)
+      assert.deepEqual(actor(context.server.getSnapshot()).location, start)
+    })
 })
 
-test('recovered owner array slots are independent of an item inventory or equipment location', { timeout: 10000 }, async t => {
-  const context = await setup(t, { containers: [{ name: 'box', location: [93, 99], inventory: [{ id: itemId('gold'), slot: 1 }] }],
-    items: [{ name: 'gold', parent: containerId('box'), slot: 2 }] })
+test('recovered owner array slots are independent of an item inventory or equipment location', {
+  timeout: 10000,
+}, async t => {
+  const context = await setup(t, {
+    containers: [{ name: 'box', location: [93, 99], inventory: [{ id: itemId('gold'), slot: 1 }] }],
+    items: [{ name: 'gold', parent: containerId('box'), slot: 2 }],
+  })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   await join(owner)
   const result = await inspect(owner, 1, 'box')
   assert.equal(result.ok, true)
   assert.equal(result.result.items[0].slot, 1, 'view retains the sparse owner array index')
-  const item = [...context.server.map.entityManager.entities.values()].find(entity => entity.sourcePath === itemId('gold'))
+  const item = [...context.server.map.entityManager.entities.values()].find(
+    entity => entity.sourcePath === itemId('gold'),
+  )
   assert.equal(item.item.invLocation, 2, 'original inventory placement remains independent and untouched')
 })
 
-test('container approaches reject stale location, lock and recovered content changes before inspection', { timeout: 15000 }, async t => {
-  for (const scenario of ['removed', 'moved', 'locked', 'contents changed', 'route blocked'] as const) await t.test(scenario, async t => {
-    const context = await setup(t, { containers: [{ name: 'box', location: [94, 99], inventory: [{ id: itemId('gold'), slot: 0 }] }],
-      items: [{ name: 'gold', parent: containerId('box') }] })
-    const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
-    await join(owner)
-    assert.equal((await useContainer(owner, 1, 'box')).status, 'accepted')
-    const state = context.server.containers.states.get(containerId('box'))
-    if (scenario === 'removed') removeFixtureEntity(state.entity)
-    if (scenario === 'moved') state.entity.base.location.set([94, 98])
-    if (scenario === 'locked') {
-      const flags = new state.entity.container.flags.constructor()
-      flags.set(['Locked'])
-      Object.defineProperty(state.entity.container, 'flags', { value: flags, configurable: true, writable: true })
-    }
-    if (scenario === 'contents changed') {
-      const item = [...context.server.map.entityManager.entities.values()].find(entity => entity.sourcePath === itemId('gold'))
-      Object.defineProperty(item.gold, 'quantity', { value: 63, configurable: true, writable: true })
-    }
-    if (scenario === 'route blocked') context.server.map.getTile(93, 99).blocked = true
-    const interrupted = await snapshotWhere(owner, snapshot => actor(snapshot).lastCommand?.status === 'interrupted')
-    assert.equal(actor(interrupted).lastCommand.code, scenario === 'locked' ? 'LOCKED' : scenario === 'route blocked' ? 'BLOCKED' : 'TARGET_CHANGED')
-    assert.equal(actor(interrupted).lastCommand.result, undefined)
-    assert.equal(JSON.stringify(interrupted).includes('"items"'), false)
-  })
+test('container approaches reject stale location, lock and recovered content changes before inspection', {
+  timeout: 15000,
+}, async t => {
+  for (const scenario of ['removed', 'moved', 'locked', 'contents changed', 'route blocked'] as const)
+    await t.test(scenario, async t => {
+      const context = await setup(t, {
+        containers: [{ name: 'box', location: [94, 99], inventory: [{ id: itemId('gold'), slot: 0 }] }],
+        items: [{ name: 'gold', parent: containerId('box') }],
+      })
+      const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
+      await join(owner)
+      assert.equal((await useContainer(owner, 1, 'box')).status, 'accepted')
+      const state = context.server.containers.states.get(containerId('box'))
+      if (scenario === 'removed') removeFixtureEntity(state.entity)
+      if (scenario === 'moved') state.entity.base.location.set([94, 98])
+      if (scenario === 'locked') {
+        const flags = new state.entity.container.flags.constructor()
+        flags.set(['Locked'])
+        Object.defineProperty(state.entity.container, 'flags', { value: flags, configurable: true, writable: true })
+      }
+      if (scenario === 'contents changed') {
+        const item = [...context.server.map.entityManager.entities.values()].find(
+          entity => entity.sourcePath === itemId('gold'),
+        )
+        Object.defineProperty(item.gold, 'quantity', { value: 63, configurable: true, writable: true })
+      }
+      if (scenario === 'route blocked') context.server.map.getTile(93, 99).blocked = true
+      const interrupted = await snapshotWhere(owner, snapshot => actor(snapshot).lastCommand?.status === 'interrupted')
+      assert.equal(
+        actor(interrupted).lastCommand.code,
+        scenario === 'locked' ? 'LOCKED' : scenario === 'route blocked' ? 'BLOCKED' : 'TARGET_CHANGED',
+      )
+      assert.equal(actor(interrupted).lastCommand.result, undefined)
+      assert.equal(JSON.stringify(interrupted).includes('"items"'), false)
+    })
 })
 
-test('container use and inspection remain busy throughout checkpoint IO while verified ownership is saved privately', { timeout: 10000 }, async t => {
+test('container use and inspection remain busy throughout checkpoint IO while verified ownership is saved privately', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t, { containers: [{ name: 'box', location: [93, 99], inventory: [] }] })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   await join(owner)
   let release
-  const gate = new Promise(resolve => { release = resolve })
+  const gate = new Promise(resolve => {
+    release = resolve
+  })
   const write = context.server.checkpointStore.write.bind(context.server.checkpointStore)
-  context.server.checkpointStore.write = async document => { await gate; return write(document) }
+  context.server.checkpointStore.write = async document => {
+    await gate
+    return write(document)
+  }
   const pending = checkpoint(owner, 1, 'save')
   await snapshotWhere(owner, snapshot => snapshot.checkpoint.busy)
   rejection(await useContainer(owner, 2, 'box'), 'BUSY', 2)
@@ -1174,11 +1845,17 @@ test('container use and inspection remain busy throughout checkpoint IO while ve
   assert.equal((await inspect(owner, 4, 'box')).ok, true)
   const document = JSON.parse(await fs.readFile(path.join(context.dataPath, 'saves', 'local-checkpoint.json'), 'utf8'))
   assert.equal(Object.hasOwn(document, 'containers'), false)
-  assert.deepEqual(document.ownership, { destroyed: [], owners: [{ id: containerId('box'), inventoryIndex: 0, items: [] }], items: [] })
+  assert.deepEqual(document.ownership, {
+    destroyed: [],
+    owners: [{ id: containerId('box'), inventoryIndex: 0, items: [] }],
+    items: [],
+  })
   assert.equal(JSON.stringify(context.server.getSnapshot()).includes('"items"'), false)
 })
 
-test('local pause freezes autonomous movement mid-step, preserves its command and resumes without catching up', { timeout: 10000 }, async t => {
+test('local pause freezes autonomous movement mid-step, preserves its command and resumes without catching up', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t)
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const observer = await context.connect({ version: protocolVersion, token: context.connection.observerToken })
@@ -1220,16 +1897,25 @@ test('local pause freezes autonomous movement mid-step, preserves its command an
   await new Promise(resolve => setTimeout(resolve, 100))
   const continuing = actor(context.server.getSnapshot())
   assert.deepEqual(continuing.location, start, 'paused wall time cannot complete the route')
-  assert.ok(continuing.movement.elapsedMs - actor(frozen).movement.elapsedMs < 300,
-    'only resumed wall time advances the fractional step')
-  const complete = await snapshotWhere(observer, snapshot => actor(snapshot).lastCommand?.id === 1 && !actor(snapshot).movement)
+  assert.ok(
+    continuing.movement.elapsedMs - actor(frozen).movement.elapsedMs < 300,
+    'only resumed wall time advances the fractional step',
+  )
+  const complete = await snapshotWhere(
+    observer,
+    snapshot => actor(snapshot).lastCommand?.id === 1 && !actor(snapshot).movement,
+  )
   assert.deepEqual(actor(complete).location, [93, 99])
   assert.deepEqual(actor(complete).lastCommand, { id: 1, status: 'completed' })
 })
 
-test('pause intentions enforce owner, strict shape and consumed IDs while rejecting gameplay in the frozen world', { timeout: 10000 }, async t => {
-  const context = await setup(t, { doors: [{ name: 'front', location: [94, 99] }],
-    containers: [{ name: 'box', location: [92, 102] }] })
+test('pause intentions enforce owner, strict shape and consumed IDs while rejecting gameplay in the frozen world', {
+  timeout: 10000,
+}, async t => {
+  const context = await setup(t, {
+    doors: [{ name: 'front', location: [94, 99] }],
+    containers: [{ name: 'box', location: [92, 102] }],
+  })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const observer = await context.connect({ version: protocolVersion, token: context.connection.observerToken })
   rejection(await checkpoint(owner, 1, 'pause'), 'NOT_JOINED', 1)
@@ -1240,8 +1926,15 @@ test('pause intentions enforce owner, strict shape and consumed IDs while reject
   rejection(await checkpoint(owner, 1, 'pause', { actorId: 'another' }), 'FORBIDDEN', 1)
   rejection(await checkpoint(owner, 1, 'pause', { version: 3 }), 'VERSION_MISMATCH', 1)
   for (const type of ['pause', 'resume'] as const) {
-    for (const changes of [{ target: start }, { targetId: doorId('front') }, { paused: true },
-      { duration: 1 }, { id: 0 }, { id: '1' }, { id: 1.5 }] as const) {
+    for (const changes of [
+      { target: start },
+      { targetId: doorId('front') },
+      { paused: true },
+      { duration: 1 },
+      { id: 0 },
+      { id: '1' },
+      { id: 1.5 },
+    ] as const) {
       rejection(await checkpoint(owner, 1, type, changes), 'INVALID_COMMAND')
     }
   }
@@ -1260,12 +1953,22 @@ test('pause intentions enforce owner, strict shape and consumed IDs while reject
   const revision = context.server.revision
   assert.equal((await checkpoint(owner, 7, 'resume')).ok, true, 'the desired resumed state is idempotent')
   assert.equal(context.server.revision, revision)
-  assert.deepEqual(actor(context.server.getSnapshot()), actor(frozen), 'pause controls do not replace the gameplay record')
+  assert.deepEqual(
+    actor(context.server.getSnapshot()),
+    actor(frozen),
+    'pause controls do not replace the gameplay record',
+  )
   rejection(await checkpoint(owner, 6, 'resume'), 'REPLAYED_COMMAND', 6)
   assert.equal((await join(owner)).nextCommandId, 8)
   await context.server.stop()
-  rejection(context.server.command({ data: { joined: true, role: 'owner' } },
-    { version: protocolVersion, id: 8, actorId: '0', type: 'pause' }), 'SERVER_STOPPED', 8)
+  rejection(
+    context.server.command(
+      { data: { joined: true, role: 'owner' } },
+      { version: protocolVersion, id: 8, actorId: '0', type: 'pause' },
+    ),
+    'SERVER_STOPPED',
+    8,
+  )
 })
 
 test('hosts can disable local pause explicitly and reject invalid pause policies', { timeout: 10000 }, async t => {
@@ -1279,12 +1982,17 @@ test('hosts can disable local pause explicitly and reject invalid pause policies
   rejection(await checkpoint(owner, 2, 'resume'), 'PAUSE_UNAVAILABLE', 2)
   rejection(await checkpoint(owner, 2, 'resume'), 'REPLAYED_COMMAND', 2)
   assert.equal((await command(owner, 3, [93, 99])).status, 'accepted')
-  const complete = await snapshotWhere(owner, snapshot => actor(snapshot).lastCommand?.id === 3 && !actor(snapshot).movement)
+  const complete = await snapshotWhere(
+    owner,
+    snapshot => actor(snapshot).lastCommand?.id === 3 && !actor(snapshot).movement,
+  )
   assert.deepEqual(actor(complete).location, [93, 99])
   assert.deepEqual(complete.pause, { supported: false, paused: false })
 })
 
-test('pausing a pending door approach preserves its deferred interaction and exact-boundary completion', { timeout: 10000 }, async t => {
+test('pausing a pending door approach preserves its deferred interaction and exact-boundary completion', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t, { doors: [{ name: 'front', location: [94, 99] }] })
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   await join(owner)
@@ -1302,10 +2010,18 @@ test('pausing a pending door approach preserves its deferred interaction and exa
   assert.equal(context.server.getSnapshot().doors[0].open, false)
   assert.deepEqual(actor(context.server.getSnapshot()), actor(frozen))
   assert.equal((await checkpoint(owner, 5, 'resume')).ok, true)
-  const complete = await snapshotWhere(owner, snapshot => actor(snapshot).lastCommand?.id === 1 && !actor(snapshot).movement)
+  const complete = await snapshotWhere(
+    owner,
+    snapshot => actor(snapshot).lastCommand?.id === 1 && !actor(snapshot).movement,
+  )
   assert.equal(complete.doors[0].open, true)
-  assert.deepEqual(actor(complete).lastCommand, { id: 1, type: 'use', targetId: doorId('front'), status: 'completed',
-    result: { targetId: doorId('front'), open: true } })
+  assert.deepEqual(actor(complete).lastCommand, {
+    id: 1,
+    type: 'use',
+    targetId: doorId('front'),
+    status: 'completed',
+    result: { targetId: doorId('front'), open: true },
+  })
   assert.equal((await command(owner, 6, start)).status, 'accepted')
   // Hold automatic ticks, then put the accepted route exactly at its next tile
   // boundary. The pause handler must commit that due step before freezing.
@@ -1319,7 +2035,9 @@ test('pausing a pending door approach preserves its deferred interaction and exa
   assert.deepEqual(boundary.pause, { supported: true, paused: true })
 })
 
-test('idle checkpoints remain available while paused and neither loading nor restarting saves pause state', { timeout: 10000 }, async t => {
+test('idle checkpoints remain available while paused and neither loading nor restarting saves pause state', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t)
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   await join(owner)
@@ -1349,14 +2067,21 @@ test('idle checkpoints remain available while paused and neither loading nor res
   assert.deepEqual(restarted.getSnapshot().pause, { supported: true, paused: false })
 })
 
-test('checkpoint IO blocks pause and resume without changing either current pause state', { timeout: 10000 }, async t => {
+test('checkpoint IO blocks pause and resume without changing either current pause state', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t)
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   await join(owner)
   const write = context.server.checkpointStore.write.bind(context.server.checkpointStore)
   let release
-  let gate = new Promise(resolve => { release = resolve })
-  context.server.checkpointStore.write = async document => { await gate; return write(document) }
+  let gate = new Promise(resolve => {
+    release = resolve
+  })
+  context.server.checkpointStore.write = async document => {
+    await gate
+    return write(document)
+  }
   const saving = checkpoint(owner, 1, 'save')
   await snapshotWhere(owner, snapshot => snapshot.checkpoint.busy)
   rejection(await checkpoint(owner, 2, 'pause'), 'BUSY', 2)
@@ -1366,8 +2091,13 @@ test('checkpoint IO blocks pause and resume without changing either current paus
   assert.equal((await saving).ok, true)
   assert.equal((await checkpoint(owner, 4, 'pause')).ok, true)
   const read = context.server.checkpointStore.read.bind(context.server.checkpointStore)
-  gate = new Promise(resolve => { release = resolve })
-  context.server.checkpointStore.read = async () => { await gate; return read() }
+  gate = new Promise(resolve => {
+    release = resolve
+  })
+  context.server.checkpointStore.read = async () => {
+    await gate
+    return read()
+  }
   const loading = checkpoint(owner, 5, 'load')
   await snapshotWhere(owner, snapshot => snapshot.checkpoint.busy && snapshot.checkpoint.lastAction === 'load')
   rejection(await checkpoint(owner, 6, 'pause'), 'BUSY', 6)
@@ -1379,25 +2109,49 @@ test('checkpoint IO blocks pause and resume without changing either current paus
   assert.equal((await checkpoint(owner, 8, 'resume')).ok, true)
 })
 
-
-test('real movement rejects inventory reads until arrival without replacing its public command or disclosing to observers', {timeout:10000}, async t => {
-  const context=await setup(t,{ownedEmptyPlayerInventory:true}),owner=await context.connect({version:protocolVersion,token:context.connection.ownerToken}),observer=await context.connect({version:protocolVersion,token:context.connection.observerToken})
-  await join(owner);await join(observer)
-  const accepted=await command(owner,1,[93,99]);assert.equal(accepted.status,'accepted')
-  const walking=await snapshotWhere(owner,snapshot=>actor(snapshot).movement?.commandId===1)
-  const busy=await checkpoint(owner,2,'inventory');rejection(busy,'BUSY',2);assert.match(busy.reason,/already moving/)
-  assert.equal(actor(context.server.getSnapshot()).movement?.commandId,1,'a refused private read cannot replace the active movement')
-  const complete=await snapshotWhere(owner,snapshot=>actor(snapshot).lastCommand?.id===1&&actor(snapshot).lastCommand.status==='completed')
-  assert.equal(actor(complete).movement,null);assert.ok(complete.revision>=walking.revision)
-  const ready=await checkpoint(owner,3,'inventory')
-  assert.equal(ready.ok,true);assert.equal(ready.result.kind,'inventory');assert.equal(ready.result.ownerId,'16086.json');assert.deepEqual(ready.result.items,[])
-  assert.equal(actor(context.server.getSnapshot()).lastCommand.id,1,'the successful private read preserves the movement completion')
-  const forbidden=await checkpoint(observer,1,'inventory');rejection(forbidden,'FORBIDDEN',1)
-  assert.equal(Object.hasOwn(forbidden,'result'),false)
+test('real movement rejects inventory reads until arrival without replacing its public command or disclosing to observers', {
+  timeout: 10000,
+}, async t => {
+  const context = await setup(t, { ownedEmptyPlayerInventory: true }),
+    owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken }),
+    observer = await context.connect({ version: protocolVersion, token: context.connection.observerToken })
+  await join(owner)
+  await join(observer)
+  const accepted = await command(owner, 1, [93, 99])
+  assert.equal(accepted.status, 'accepted')
+  const walking = await snapshotWhere(owner, snapshot => actor(snapshot).movement?.commandId === 1)
+  const busy = await checkpoint(owner, 2, 'inventory')
+  rejection(busy, 'BUSY', 2)
+  assert.match(busy.reason, /already moving/)
+  assert.equal(
+    actor(context.server.getSnapshot()).movement?.commandId,
+    1,
+    'a refused private read cannot replace the active movement',
+  )
+  const complete = await snapshotWhere(
+    owner,
+    snapshot => actor(snapshot).lastCommand?.id === 1 && actor(snapshot).lastCommand.status === 'completed',
+  )
+  assert.equal(actor(complete).movement, null)
+  assert.ok(complete.revision >= walking.revision)
+  const ready = await checkpoint(owner, 3, 'inventory')
+  assert.equal(ready.ok, true)
+  assert.equal(ready.result.kind, 'inventory')
+  assert.equal(ready.result.ownerId, '16086.json')
+  assert.deepEqual(ready.result.items, [])
+  assert.equal(
+    actor(context.server.getSnapshot()).lastCommand.id,
+    1,
+    'the successful private read preserves the movement completion',
+  )
+  const forbidden = await checkpoint(observer, 1, 'inventory')
+  rejection(forbidden, 'FORBIDDEN', 1)
+  assert.equal(Object.hasOwn(forbidden, 'result'), false)
 })
 
-
-test('default authority refuses both explicit Run booleans without movement or native capability while consuming their valid command IDs', { timeout: 10000 }, async t => {
+test('default authority refuses both explicit Run booleans without movement or native capability while consuming their valid command IDs', {
+  timeout: 10000,
+}, async t => {
   const context = await setup(t)
   const owner = await context.connect({ version: protocolVersion, token: context.connection.ownerToken })
   const joined = await join(owner)
@@ -1406,8 +2160,13 @@ test('default authority refuses both explicit Run booleans without movement or n
   // an equality diagnostic, and clock/revision ticks are not actor movement.
   const projection = snapshot => {
     const state = actor(snapshot)
-    return { location: [...state.location], movement: state.movement, lastCommand: state.lastCommand,
-      movementModesPresent: Object.hasOwn(snapshot, 'movementModes'), sourcePosePresent: Object.hasOwn(state, 'sourcePose') }
+    return {
+      location: [...state.location],
+      movement: state.movement,
+      lastCommand: state.lastCommand,
+      movementModesPresent: Object.hasOwn(snapshot, 'movementModes'),
+      sourcePosePresent: Object.hasOwn(state, 'sourcePose'),
+    }
   }
   const initial = projection(joined.snapshot)
   assert.deepEqual(initial.location, start)
@@ -1417,7 +2176,11 @@ test('default authority refuses both explicit Run booleans without movement or n
   let id = 1
   for (const runRequested of [true, false]) {
     rejection(await command(owner, id, [93, 99], { runRequested }), 'UNSUPPORTED_PC_MOTION_ACTION', id)
-    assert.deepEqual(projection(context.server.getSnapshot()), initial, 'an explicit Run field cannot move or enroll the default actor')
+    assert.deepEqual(
+      projection(context.server.getSnapshot()),
+      initial,
+      'an explicit Run field cannot move or enroll the default actor',
+    )
     assert.equal(context.server.movement, null)
     // These booleans pass the exact wire schema. The normal command sequence
     // consumes their IDs before the unavailable-world policy rejects them.

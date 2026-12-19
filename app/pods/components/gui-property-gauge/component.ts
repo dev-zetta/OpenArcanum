@@ -5,7 +5,7 @@ import GuiWidget from '../gui-widget'
 
 class GuiPropertyGauge extends GuiWidget {
   default: WidgetDefinition = {
-    value: 0
+    value: 0,
   }
 
   declare label: import('../../../models/gui-widget').default
@@ -63,9 +63,9 @@ class GuiPropertyGauge extends GuiWidget {
         options: {
           bitmapFont: `morph15font`,
           bitmapColor: `#ffffff`,
-          bitmapAlign: `left`
+          bitmapAlign: `left`,
         },
-        style: { fontSize: `12px`, color: `#ffffff`, overflow: `visible` }
+        style: { fontSize: `12px`, color: `#ffffff`, overflow: `visible` },
       },
 
       counter: {
@@ -77,8 +77,8 @@ class GuiPropertyGauge extends GuiWidget {
           zIndex: 2,
           textAlign: `center`,
           fontSize: `11px`,
-          color: `#fff2cc`
-        }
+          color: `#fff2cc`,
+        },
       },
 
       left: {
@@ -89,8 +89,8 @@ class GuiPropertyGauge extends GuiWidget {
         events: {
           click(_event) {
             self.adjustValue(-1)
-          }
-        }
+          },
+        },
       },
 
       gauge: {
@@ -103,8 +103,8 @@ class GuiPropertyGauge extends GuiWidget {
         options: {
           min: 0,
           max: 100,
-          orientation: `horizontal`
-        }
+          orientation: `horizontal`,
+        },
       },
 
       right: {
@@ -114,9 +114,9 @@ class GuiPropertyGauge extends GuiWidget {
         events: {
           click(_event) {
             self.adjustValue(+1)
-          }
-        }
-      }
+          },
+        },
+      },
     })
   }
 }

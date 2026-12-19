@@ -132,24 +132,30 @@ export async function callPlaytestApi(
     parsed = JSON.parse(text)
   } catch {}
   if (!res.ok) {
-    throw new Error(`Playtest API ${method} ${endpoint} failed (${res.status}): ${typeof parsed === 'string' ? parsed : JSON.stringify(parsed)}`)
+    throw new Error(
+      `Playtest API ${method} ${endpoint} failed (${res.status}): ${typeof parsed === 'string' ? parsed : JSON.stringify(parsed)}`,
+    )
   }
   return parsed
 }
 
-export async function launchPlaytestSession(options: {
-  readonly show?: boolean
-  readonly sessionFile?: string
-  readonly timeoutMs?: number
-} = {}): Promise<unknown> {
+export async function launchPlaytestSession(
+  options: { readonly show?: boolean; readonly sessionFile?: string; readonly timeoutMs?: number } = {},
+): Promise<unknown> {
   const sessionFile = options.sessionFile ?? DEFAULT_SESSION_FILE
   const existing = readSessionFile(sessionFile)
   if (existing) {
     try {
       const live = await callPlaytestApi('GET', '/status', undefined, sessionFile)
-      return { reusedExistingSession: true, session: { pid: existing.pid, port: existing.port, startedAt: existing.startedAt }, status: live }
+      return {
+        reusedExistingSession: true,
+        session: { pid: existing.pid, port: existing.port, startedAt: existing.startedAt },
+        status: live,
+      }
     } catch {
-      try { fs.unlinkSync(sessionFile) } catch {}
+      try {
+        fs.unlinkSync(sessionFile)
+      } catch {}
     }
   }
 
@@ -220,17 +226,19 @@ export async function runPerfettoQuery(options: {
   }
   const query = options.sql?.trim()
     ? options.sql.trim()
-    : (options.preset && PERFETTO_SQL_PRESETS[options.preset] ? PERFETTO_SQL_PRESETS[options.preset]! : PERFETTO_SQL_PRESETS.top_slices!)
+    : options.preset && PERFETTO_SQL_PRESETS[options.preset]
+      ? PERFETTO_SQL_PRESETS[options.preset]!
+      : PERFETTO_SQL_PRESETS.top_slices!
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'perfetto-sql-'))
   const sqlFile = path.join(tmpDir, 'query.sql')
   try {
     fs.writeFileSync(sqlFile, query.endsWith(';') ? `${query}\n` : `${query};\n`, 'utf8')
-    const { stdout, stderr } = await execFileAsync(
-      binary,
-      ['--query-file', sqlFile, resolvedTrace],
-      { cwd: REPO_ROOT, timeout: 60000, maxBuffer: 16 * 1024 * 1024 },
-    )
+    const { stdout, stderr } = await execFileAsync(binary, ['--query-file', sqlFile, resolvedTrace], {
+      cwd: REPO_ROOT,
+      timeout: 60000,
+      maxBuffer: 16 * 1024 * 1024,
+    })
     return {
       ok: true,
       tracePath: resolvedTrace,
@@ -455,7 +463,11 @@ async function cliMain(): Promise<void> {
     case 'follower':
       result = await callPlaytestApi('POST', '/follower', {
         action: typeof values.action === 'string' && values.action !== 'take-all' ? values.action : 'inspect-inventory',
-        ...(typeof values.follower === 'string' ? { follower: values.follower } : typeof values.name === 'string' ? { follower: values.name } : {}),
+        ...(typeof values.follower === 'string'
+          ? { follower: values.follower }
+          : typeof values.name === 'string'
+            ? { follower: values.name }
+            : {}),
         ...(typeof values.item === 'string' ? { item: values.item } : {}),
         ...(typeof values.order === 'string' ? { order: values.order } : {}),
       })
@@ -468,7 +480,8 @@ async function cliMain(): Promise<void> {
       break
     case 'spell':
       result = await callPlaytestApi('POST', '/spell', {
-        action: values.action === 'learn' ? 'learn' : values.action === 'cancel-maintained' ? 'cancel-maintained' : 'cast',
+        action:
+          values.action === 'learn' ? 'learn' : values.action === 'cancel-maintained' ? 'cancel-maintained' : 'cast',
         spell: String(values.spell ?? values.name ?? ''),
         ...(values.target ? { targetId: String(values.target) } : {}),
         ...(values.destination ? { destination: String(values.destination) } : {}),
@@ -542,7 +555,9 @@ async function cliMain(): Promise<void> {
       break
     case 'record-analyze':
       result = await analyzeVideoProfileBundle({
-        recordingOrDirPath: String(values.recording ?? values['out-dir'] ?? path.join(REPO_ROOT, 'local-data/research/recordings')),
+        recordingOrDirPath: String(
+          values.recording ?? values['out-dir'] ?? path.join(REPO_ROOT, 'local-data/research/recordings'),
+        ),
         extractSpikes: Boolean(values['extract-spikes']),
       })
       break

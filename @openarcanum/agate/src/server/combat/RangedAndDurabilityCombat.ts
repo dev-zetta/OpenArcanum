@@ -35,22 +35,46 @@ export interface RangedAttackEvaluation {
 
 export function evaluateRangedAttack(weapon: RangedWeaponSpec, mod: RangedAttackModifiers): RangedAttackEvaluation {
   if (mod.weaponBroken) {
-    return Object.freeze({ allowed: false, code: 'WEAPON_BROKEN', effectiveHitChance: 0, projectilesFired: 0, ammoConsumed: 0, weaponReturnsToHand: false })
+    return Object.freeze({
+      allowed: false,
+      code: 'WEAPON_BROKEN',
+      effectiveHitChance: 0,
+      projectilesFired: 0,
+      ammoConsumed: 0,
+      weaponReturnsToHand: false,
+    })
   }
-  const effectiveMaxRange = weapon.kind === 'thrown' && mod.trainingTier >= 1 ? weapon.maxRangeTiles + 4 : weapon.maxRangeTiles
+  const effectiveMaxRange =
+    weapon.kind === 'thrown' && mod.trainingTier >= 1 ? weapon.maxRangeTiles + 4 : weapon.maxRangeTiles
   if (mod.distanceTiles > effectiveMaxRange) {
-    return Object.freeze({ allowed: false, code: 'OUT_OF_RANGE', effectiveHitChance: 0, projectilesFired: 0, ammoConsumed: 0, weaponReturnsToHand: false })
+    return Object.freeze({
+      allowed: false,
+      code: 'OUT_OF_RANGE',
+      effectiveHitChance: 0,
+      projectilesFired: 0,
+      ammoConsumed: 0,
+      weaponReturnsToHand: false,
+    })
   }
   const projectilesFired = weapon.kind === 'bow' && mod.trainingTier >= 2 ? 2 : 1
   const ammoConsumed = weapon.ammoType === 'none' ? 0 : weapon.ammoPerShot * projectilesFired
   if (ammoConsumed > mod.ammoAvailable) {
-    return Object.freeze({ allowed: false, code: 'OUT_OF_AMMO', effectiveHitChance: 0, projectilesFired: 0, ammoConsumed: 0, weaponReturnsToHand: false })
+    return Object.freeze({
+      allowed: false,
+      code: 'OUT_OF_AMMO',
+      effectiveHitChance: 0,
+      projectilesFired: 0,
+      ammoConsumed: 0,
+      weaponReturnsToHand: false,
+    })
   }
 
   let rangePenalty = Math.max(0, Math.floor((mod.distanceTiles - 2) * 2))
-  if ((weapon.kind === 'bow' && mod.trainingTier >= 3) ||
-      (weapon.kind === 'firearm' && mod.trainingTier >= 3) ||
-      (weapon.kind === 'thrown' && mod.trainingTier >= 2)) {
+  if (
+    (weapon.kind === 'bow' && mod.trainingTier >= 3) ||
+    (weapon.kind === 'firearm' && mod.trainingTier >= 3) ||
+    (weapon.kind === 'thrown' && mod.trainingTier >= 2)
+  ) {
     rangePenalty = 0
   } else if (weapon.kind === 'firearm' && mod.trainingTier >= 1) {
     rangePenalty = Math.floor(rangePenalty / 2)
@@ -103,10 +127,13 @@ export function repairItemDurability(
   const missing = state.maxCondition - state.condition
   if (missing <= 0) return state
   const penaltyRate =
-    repairTrainingTier >= 3 ? 0
-    : repairTrainingTier === 2 ? 0.05
-    : repairTrainingTier === 1 ? 0.12
-    : Math.max(0.15, 0.35 - repairSkillRank * 0.01)
+    repairTrainingTier >= 3
+      ? 0
+      : repairTrainingTier === 2
+        ? 0.05
+        : repairTrainingTier === 1
+          ? 0.12
+          : Math.max(0.15, 0.35 - repairSkillRank * 0.01)
   const maxLoss = Math.floor(missing * penaltyRate)
   const nextMax = Math.max(1, state.maxCondition - maxLoss)
   return Object.freeze({

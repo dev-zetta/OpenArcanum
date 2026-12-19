@@ -12,8 +12,8 @@ import { Filter } from '../src/client/render/Filter'
 import RoofLayer from '../src/client/RoofLayer'
 import { createAlphaHitArea } from '../src/client/AlphaHitArea'
 import { lightingFixture } from './lighting-smoke-fixture'
-import {floatingSpeechFixture} from './renderer-floating-speech-fixture'
-import {viewportCullingFixture} from './renderer-viewport-culling-fixture'
+import { floatingSpeechFixture } from './renderer-floating-speech-fixture'
+import { viewportCullingFixture } from './renderer-viewport-culling-fixture'
 
 function check(condition: unknown, message: string) {
   if (!condition) throw new Error(message)
@@ -21,16 +21,23 @@ function check(condition: unknown, message: string) {
 
 async function roofFixture(scene: Scene, bitmap: ImageBitmap) {
   const renderer = scene.pixi.renderer
-  const sheet = Spritesheet.newSpritesheet('roof-smoke', bitmap, { frames: {
-    'roof-smoke/0': { frame: { x: 0, y: 0, w: 4, h: 8 }, center: { x: -2, y: 1 } },
-    'roof-smoke/1': { frame: { x: 4, y: 0, w: 4, h: 8 }, center: { x: -2, y: 1 } }
-  } })
+  const sheet = Spritesheet.newSpritesheet('roof-smoke', bitmap, {
+    frames: {
+      'roof-smoke/0': { frame: { x: 0, y: 0, w: 4, h: 8 }, center: { x: -2, y: 1 } },
+      'roof-smoke/1': { frame: { x: 4, y: 0, w: 4, h: 8 }, center: { x: -2, y: 1 } },
+    },
+  })
   const originalLoad = Sprite.prototype.load
-  const layers: { layer: RoofLayer; map: { height: number; rootGroup: Container }; backdrop: PixiSprite; flipped: boolean }[] = []
+  const layers: {
+    layer: RoofLayer
+    map: { height: number; rootGroup: Container }
+    backdrop: PixiSprite
+    flipped: boolean
+  }[] = []
   try {
     // Stub only decoded atlas acquisition. Placement, anchors, mirroring,
     // connected visibility and display objects use the production roof path.
-    Sprite.prototype.load = async function(source) {
+    Sprite.prototype.load = async function (source) {
       this.meta = source
       if (typeof source.frame !== 'number') throw new Error('Roof smoke frame is missing')
       this.frame = source.frame
@@ -49,10 +56,19 @@ async function roofFixture(scene: Scene, bitmap: ImageBitmap) {
       objects.addChild(backdrop)
       const layer = new RoofLayer(scene, map as unknown as ConstructorParameters<typeof RoofLayer>[1])
       layers.push({ layer, map, backdrop, flipped })
-      await layer.addSector({ id: '0x0', x: 0, y: 0, roofs: [[{
-        piece: flipped ? 9 : 0,
-        resource: { type: 'Roof', name: 'synthetic', frame: 0, flipped }
-      }]] })
+      await layer.addSector({
+        id: '0x0',
+        x: 0,
+        y: 0,
+        roofs: [
+          [
+            {
+              piece: flipped ? 9 : 0,
+              resource: { type: 'Roof', name: 'synthetic', frame: 0, flipped },
+            },
+          ],
+        ],
+      })
     }
   } finally {
     Sprite.prototype.load = originalLoad
@@ -66,12 +82,15 @@ async function roofFixture(scene: Scene, bitmap: ImageBitmap) {
   // CE: normalized center(2,2), entity origin(0,80), roof origin(-160,-140).
   // The fixture camera shifts that origin to(20,10)/(40,10). ART hot(-2,1)
   // then puts ordinary raster at(22,9); mirrored roof hotX=0 gives(40,9).
-  check(normalSprite.x === -160 && normalSprite.y === -140,
-    `Roof reference point is incorrect: ${normalSprite.x},${normalSprite.y}`)
-  check(normalSprite.anchor.x === -0.5 && normalSprite.anchor.y === 0.125,
-    'Normal roof lost its original ART hotspot')
-  check(mirroredSprite.scale.x === -1 && mirroredSprite.anchor.x === 1 && mirroredSprite.anchor.y === 0.125,
-    'Mirrored roof did not apply original hotX=0 placement')
+  check(
+    normalSprite.x === -160 && normalSprite.y === -140,
+    `Roof reference point is incorrect: ${normalSprite.x},${normalSprite.y}`,
+  )
+  check(normalSprite.anchor.x === -0.5 && normalSprite.anchor.y === 0.125, 'Normal roof lost its original ART hotspot')
+  check(
+    mirroredSprite.scale.x === -1 && mirroredSprite.anchor.x === 1 && mirroredSprite.anchor.y === 0.125,
+    'Mirrored roof did not apply original hotX=0 placement',
+  )
   // Require production to install the alpha-aware hit area; calling the helper
   // separately also checks that anchor/flip transforms do not move its holes.
   check(normalSprite.hitArea && mirroredSprite.hitArea, 'Roof sprites have no alpha-aware hit area')
@@ -82,42 +101,63 @@ async function roofFixture(scene: Scene, bitmap: ImageBitmap) {
   const snapshot = () => {
     scene.renderer.draw(1032, 16)
     const result = renderer.extract.pixels({
-      target: scene.pixi.stage, frame: new PIXI.Rectangle(0, 0, 64, 64), resolution: 1
+      target: scene.pixi.stage,
+      frame: new PIXI.Rectangle(0, 0, 64, 64),
+      resolution: 1,
     })
-    const at = (x: number, y: number) => Array.from(result.pixels.slice((y * result.width + x) * 4,
-      (y * result.width + x) * 4 + 4))
+    const at = (x: number, y: number) =>
+      Array.from(result.pixels.slice((y * result.width + x) * 4, (y * result.width + x) * 4 + 4))
     return { normal: at(22, 9), normalHole: at(23, 10), mirrored: at(40, 9), mirroredHole: at(42, 10) }
   }
   const initial = snapshot()
-  const equal = (actual: readonly number[], expected: readonly number[]) => actual.every((value, i) => Math.abs(value - expected[i]) <= 1)
-  check(equal(initial.normal, [255, 0, 0, 255]) && equal(initial.mirrored, [0, 255, 0, 255]),
-    `Visible roofs did not draw after objects: ${JSON.stringify(initial)}`)
-  check(equal(initial.normalHole, [0, 0, 255, 255]) && equal(initial.mirroredHole, [0, 0, 255, 255]),
-    `Roof transparent pixels did not reveal objects: ${JSON.stringify(initial)}`)
-  check(localHit(normalSprite, 22.5, 9.5) && !localHit(normalSprite, 23.5, 10.5) &&
-    localHit(mirroredSprite, 40.5, 9.5) && !localHit(mirroredSprite, 42.5, 10.5),
-    'Roof alpha hit area does not agree with normal/mirrored rendered pixels')
+  const equal = (actual: readonly number[], expected: readonly number[]) =>
+    actual.every((value, i) => Math.abs(value - expected[i]) <= 1)
+  check(
+    equal(initial.normal, [255, 0, 0, 255]) && equal(initial.mirrored, [0, 255, 0, 255]),
+    `Visible roofs did not draw after objects: ${JSON.stringify(initial)}`,
+  )
+  check(
+    equal(initial.normalHole, [0, 0, 255, 255]) && equal(initial.mirroredHole, [0, 0, 255, 255]),
+    `Roof transparent pixels did not reveal objects: ${JSON.stringify(initial)}`,
+  )
+  check(
+    localHit(normalSprite, 22.5, 9.5) &&
+      !localHit(normalSprite, 23.5, 10.5) &&
+      localHit(mirroredSprite, 40.5, 9.5) &&
+      !localHit(mirroredSprite, 42.5, 10.5),
+    'Roof alpha hit area does not agree with normal/mirrored rendered pixels',
+  )
   // EventSystem assigns its root lazily on the first native event. This
   // headless fixture exercises the same boundary against the rendered stage.
   const boundary = new PIXI.EventBoundary(scene.pixi.stage)
-  check(boundary.hitTest(22.5, 9.5) === normalSprite && boundary.hitTest(23.5, 10.5) === normal.backdrop &&
-    boundary.hitTest(40.5, 9.5) === mirroredSprite && boundary.hitTest(42.5, 10.5) === mirrored.backdrop,
-    'Pixi roof hit testing swallowed a transparent pixel or missed an opaque pixel')
+  check(
+    boundary.hitTest(22.5, 9.5) === normalSprite &&
+      boundary.hitTest(23.5, 10.5) === normal.backdrop &&
+      boundary.hitTest(40.5, 9.5) === mirroredSprite &&
+      boundary.hitTest(42.5, 10.5) === mirrored.backdrop,
+    'Pixi roof hit testing swallowed a transparent pixel or missed an opaque pixel',
+  )
   normal.layer.updateVisibility(new Location(2, 1)) // Original x1/y2 is covered by NW outside.
   mirrored.layer.updateVisibility(new Location(1, 2)) // Original x2/y1 is covered by SE outside.
   const hidden = snapshot()
-  check(equal(hidden.normal, [0, 0, 255, 255]) && equal(hidden.mirrored, [0, 0, 255, 255]),
-    `Indoor player did not uncover objects below roofs: ${JSON.stringify(hidden)}`)
-  check(boundary.hitTest(22.5, 9.5) === normal.backdrop && boundary.hitTest(40.5, 9.5) === mirrored.backdrop,
-    'Hidden roof still intercepted gameplay input')
+  check(
+    equal(hidden.normal, [0, 0, 255, 255]) && equal(hidden.mirrored, [0, 0, 255, 255]),
+    `Indoor player did not uncover objects below roofs: ${JSON.stringify(hidden)}`,
+  )
+  check(
+    boundary.hitTest(22.5, 9.5) === normal.backdrop && boundary.hitTest(40.5, 9.5) === mirrored.backdrop,
+    'Hidden roof still intercepted gameplay input',
+  )
   normal.layer.updateVisibility(new Location(1, 2)) // Outside the NW coverage edge, same cell.
   mirrored.layer.updateVisibility(new Location(3, 2)) // Outside the SE coverage edge, same cell.
   const restored = snapshot()
-  check(equal(restored.normal, initial.normal) && equal(restored.mirrored, initial.mirrored),
-    `Leaving the building did not restore roof artwork: ${JSON.stringify(restored)}`)
+  check(
+    equal(restored.normal, initial.normal) && equal(restored.mirrored, initial.mirrored),
+    `Leaving the building did not restore roof artwork: ${JSON.stringify(restored)}`,
+  )
   for (const { map } of layers) map.rootGroup.destroy({ children: true })
   for (const key of [...Object.keys(sheet.textures), 'agate:source:roof-smoke']) PIXI.Cache.remove(key)
-  for (const texture of (Object.values(sheet.textures) as {destroy(): void}[])) texture.destroy()
+  for (const texture of Object.values(sheet.textures) as { destroy(): void }[]) texture.destroy()
   sheet.baseTexture.destroy()
   return { initial, hidden, restored, opaqueAndTransparentClicks: true }
 }
@@ -126,14 +166,19 @@ export async function runSmoke() {
   globalThis.lll = console.warn
   globalThis.lle = console.error
   globalThis.AGate = { getAppPath: (name: string) => `/unused-smoke-data/${name}` } as typeof globalThis.AGate
-  const client: {options: {scheduler: string}; gameEngine: {events: EventEmitter; assetLoader: {isFileExists(): boolean}; world: {objects: object}}; getWindowRect(): {width: number; height: number}; scene?: Scene} = {
+  const client: {
+    options: { scheduler: string }
+    gameEngine: { events: EventEmitter; assetLoader: { isFileExists(): boolean }; world: { objects: object } }
+    getWindowRect(): { width: number; height: number }
+    scene?: Scene
+  } = {
     options: { scheduler: 'synthetic-smoke' },
     gameEngine: {
       events: new EventEmitter(),
       assetLoader: { isFileExists: () => false },
-      world: { objects: {} }
+      world: { objects: {} },
     },
-    getWindowRect: () => ({ width: 64, height: 64 })
+    getWindowRect: () => ({ width: 64, height: 64 }),
   }
   const scene = new Scene(client as unknown as ClientEngine)
   client.scene = scene
@@ -162,38 +207,43 @@ export async function runSmoke() {
   context.clearRect(1, 1, 1, 1)
   context.clearRect(5, 1, 1, 1)
   const bitmap = await createImageBitmap(image)
-  const sheet = Spritesheet.newSpritesheet('renderer-smoke', bitmap, { frames: {
-    'renderer-smoke/0': {
-      frame: { x: 0, y: 0, w: 4, h: 8 },
-      sourceSize: { w: 8, h: 8 },
-      spriteSourceSize: { x: 2, y: 0 },
-      anchor: { x: 0.25, y: 0.5 }
+  const sheet = Spritesheet.newSpritesheet('renderer-smoke', bitmap, {
+    frames: {
+      'renderer-smoke/0': {
+        frame: { x: 0, y: 0, w: 4, h: 8 },
+        sourceSize: { w: 8, h: 8 },
+        spriteSourceSize: { x: 2, y: 0 },
+        anchor: { x: 0.25, y: 0.5 },
+      },
+      'renderer-smoke/1': {
+        frame: { x: 4, y: 0, w: 4, h: 8 },
+        trimmed: false,
+      },
+      'renderer-smoke/2': {
+        frame: { x: 0, y: 0, w: 4, h: 8 },
+        trimmed: false,
+      },
+      'renderer-smoke/3': {
+        frame: { x: 8, y: 0, w: 4, h: 8 },
+        trimmed: false,
+      },
     },
-    'renderer-smoke/1': {
-      frame: { x: 4, y: 0, w: 4, h: 8 },
-      trimmed: false
-    },
-    'renderer-smoke/2': {
-      frame: { x: 0, y: 0, w: 4, h: 8 },
-      trimmed: false
-    },
-    'renderer-smoke/3': {
-      frame: { x: 8, y: 0, w: 4, h: 8 },
-      trimmed: false
-    }
-  } })
+  })
 
   const blue = new IsoSprite(scene.isometric)
   blue.setTexture('renderer-smoke/0')
   blue.position.set(20, 24)
   blue.scale.set(2)
   check(blue.anchor.x === 0.25 && blue.anchor.y === 0.5, 'Atlas anchor was lost')
-  const filter = new Filter('#include default', `#include header
+  const filter = new Filter(
+    '#include default',
+    `#include header
     void main(void) {
       vec4 sampleColor = texture(uSampler, vTextureCoord);
       outFragColor = vec4(0.0, 0.0, sampleColor.r * iTime, sampleColor.a);
     }
-  `, `
+  `,
+    `
     struct GlobalFilterUniforms {
       uInputSize: vec4<f32>,
       uInputPixel: vec4<f32>,
@@ -231,12 +281,16 @@ export async function runSmoke() {
       let sampleColor = textureSample(uTexture, uSampler, vTextureCoord);
       return vec4<f32>(0.0, 0.0, sampleColor.r * engineUniforms.iTime, sampleColor.a);
     }
-  `)
+  `,
+  )
   if (gl) {
     const program = gl.createProgram()
     if (!program) throw new Error('Could not create shader program')
     const shaders: WebGLShader[] = []
-    for (const [name, type] of [['vertex', gl.VERTEX_SHADER], ['fragment', gl.FRAGMENT_SHADER]] as const) {
+    for (const [name, type] of [
+      ['vertex', gl.VERTEX_SHADER],
+      ['fragment', gl.FRAGMENT_SHADER],
+    ] as const) {
       const shader = gl.createShader(type)
       if (!shader) throw new Error(`Could not create ${name} shader`)
       const shaderSource = filter.glProgram[name]
@@ -271,7 +325,7 @@ export async function runSmoke() {
   scene.renderer.layers.base.addChild(backdrop)
   for (const [type, texture, x] of [
     ['Wall', 'renderer-smoke/2', 10],
-    ['Portal', 'renderer-smoke/1', 12]
+    ['Portal', 'renderer-smoke/1', 12],
   ] as const) {
     const sprite = new Sprite(scene)
     sprite.meta = { type, stage: 'North' }
@@ -302,41 +356,61 @@ export async function runSmoke() {
   const extracted = renderer.extract.pixels({
     target: scene.pixi.stage,
     frame: new PIXI.Rectangle(0, 0, 64, 64),
-    resolution: 1
+    resolution: 1,
   })
   const { pixels, width, height } = extracted
   const pixel = (x: number, y: number) => Array.from<number>(pixels.slice((y * width + x) * 4, (y * width + x) * 4 + 4))
-  const samples: {[name: string]: number[]} = { blue: pixel(22, 20), green: pixel(42, 16), transparent: pixel(1, 1),
-    wall: pixel(10, 42), portalOverWall: pixel(12, 42),
-    wallHole: pixel(11, 43), portalHole: pixel(13, 43),
-    foregroundDecoration: pixel(36, 46) }
+  const samples: { [name: string]: number[] } = {
+    blue: pixel(22, 20),
+    green: pixel(42, 16),
+    transparent: pixel(1, 1),
+    wall: pixel(10, 42),
+    portalOverWall: pixel(12, 42),
+    wallHole: pixel(11, 43),
+    portalHole: pixel(13, 43),
+    foregroundDecoration: pixel(36, 46),
+  }
   check(width === 64 && height === 64, `Unexpected extraction size: ${width}x${height}`)
-  check(samples.blue.every((value, i) => Math.abs(value - [0, 0, 255, 255][i]) <= 1), `Custom filter pixel is wrong: ${JSON.stringify({ samples, blue: blue.getBounds(), green: green.getBounds(), source: [sheet.baseTexture.width, sheet.baseTexture.height], viewport: [scene.renderer.viewport.x, scene.renderer.viewport.y, scene.renderer.viewport.scale.x] })}`)
-  check(samples.green.every((value, i) => Math.abs(value - [0, 255, 0, 255][i]) <= 1), `Atlas pixel is wrong: ${samples.green}`)
+  check(
+    samples.blue.every((value, i) => Math.abs(value - [0, 0, 255, 255][i]) <= 1),
+    `Custom filter pixel is wrong: ${JSON.stringify({ samples, blue: blue.getBounds(), green: green.getBounds(), source: [sheet.baseTexture.width, sheet.baseTexture.height], viewport: [scene.renderer.viewport.x, scene.renderer.viewport.y, scene.renderer.viewport.scale.x] })}`,
+  )
+  check(
+    samples.green.every((value, i) => Math.abs(value - [0, 255, 0, 255][i]) <= 1),
+    `Atlas pixel is wrong: ${samples.green}`,
+  )
   check(samples.transparent[3] === 0, `Background is not transparent: ${samples.transparent}`)
   for (const [name, expected] of Object.entries({
-    wall: [255, 0, 0, 255], portalOverWall: [0, 255, 0, 255],
-    wallHole: [0, 0, 255, 255], portalHole: [255, 0, 0, 255],
-    foregroundDecoration: [0, 255, 0, 255]
+    wall: [255, 0, 0, 255],
+    portalOverWall: [0, 255, 0, 255],
+    wallHole: [0, 0, 255, 255],
+    portalHole: [255, 0, 0, 255],
+    foregroundDecoration: [0, 255, 0, 255],
   })) {
-    check(samples[name].every((value, i) => Math.abs(value - expected[i]) <= 1),
-      `${name} did not preserve solid/transparent artwork: ${samples[name]}`)
+    check(
+      samples[name].every((value, i) => Math.abs(value - expected[i]) <= 1),
+      `${name} did not preserve solid/transparent artwork: ${samples[name]}`,
+    )
   }
 
   const groundDepth = decoration.iso.zIndex
-  ;(decoration.iso.offset as {x: number; y: number}).x += 120
+  ;(decoration.iso.offset as { x: number; y: number }).x += 120
   decoration.iso.updateDepth()
   check(decoration.iso.zIndex === groundDepth, 'Horizontal art offset changed ground depth')
-  ;(decoration.iso.offset as {x: number; y: number}).x -= 120
+  ;(decoration.iso.offset as { x: number; y: number }).x -= 120
   decoration.iso.updateDepth()
   const contactPoint = [decoration.iso.x, decoration.iso.y]
   decoration.iso.texture = sheet.textures['renderer-smoke/0']
   decoration.iso.postUpdate()
-  check(decoration.iso.anchor.x === 0.25 && decoration.iso.anchor.y === 0.5,
-    'Changed frame did not apply its atlas anchor')
-  check(decoration.iso.zIndex === groundDepth &&
-    contactPoint.every((value, i) => value === [decoration.iso.x, decoration.iso.y][i]),
-    'Changing frame dimensions/anchor changed the ground contact point or depth')
+  check(
+    decoration.iso.anchor.x === 0.25 && decoration.iso.anchor.y === 0.5,
+    'Changed frame did not apply its atlas anchor',
+  )
+  check(
+    decoration.iso.zIndex === groundDepth &&
+      contactPoint.every((value, i) => value === [decoration.iso.x, decoration.iso.y][i]),
+    'Changing frame dimensions/anchor changed the ground contact point or depth',
+  )
   decoration.iso.texture = sheet.textures['renderer-smoke/1']
 
   // Move the same decoration behind the wall and explicitly exercise Pixi's
@@ -344,16 +418,23 @@ export async function runSmoke() {
   const movement = scene.isometric.projector.unprojectAbsolute(new Point2(0, -4), undefined, undefined)
   decoration.setPosition(movement.x, movement.y)
   depthGroup.sortChildren()
-  check(depthGroup.children[0] === decoration.iso && depthGroup.children[1] === depthWall.iso,
-    'Moving decoration did not reorder the existing container children')
+  check(
+    depthGroup.children[0] === decoration.iso && depthGroup.children[1] === depthWall.iso,
+    'Moving decoration did not reorder the existing container children',
+  )
   scene.renderer.draw(1016, 16)
   const moved = renderer.extract.pixels({
-    target: scene.pixi.stage, frame: new PIXI.Rectangle(0, 0, 64, 64), resolution: 1
+    target: scene.pixi.stage,
+    frame: new PIXI.Rectangle(0, 0, 64, 64),
+    resolution: 1,
   })
-  samples.movedBehindWall = Array.from<number>(moved.pixels.slice((46 * moved.width + 36) * 4,
-    (46 * moved.width + 36) * 4 + 4))
-  check(samples.movedBehindWall.every((value, i) => Math.abs(value - [255, 0, 0, 255][i]) <= 1),
-    `Moving decoration remained above the wall: ${samples.movedBehindWall}`)
+  samples.movedBehindWall = Array.from<number>(
+    moved.pixels.slice((46 * moved.width + 36) * 4, (46 * moved.width + 36) * 4 + 4),
+  )
+  check(
+    samples.movedBehindWall.every((value, i) => Math.abs(value - [255, 0, 0, 255][i]) <= 1),
+    `Moving decoration remained above the wall: ${samples.movedBehindWall}`,
+  )
   const roofs = await roofFixture(scene, bitmap)
   const lighting = lightingFixture(renderer)
   const floatingSpeech = floatingSpeechFixture(scene)
@@ -361,10 +442,25 @@ export async function runSmoke() {
   const glError = gl ? gl.getError() : 0
   if (gl) check(glError === gl.NO_ERROR, `WebGL draw/extraction error: ${glError}`)
   const debugInfo = gl ? gl.getExtension('WEBGL_debug_renderer_info') : null
-  const gpuAdapterInfo = 'gpu' in renderer ? (renderer as { gpu?: { adapter?: { info?: { vendor?: string; architecture?: string; device?: string; description?: string } } } }).gpu?.adapter?.info : undefined
+  const gpuAdapterInfo =
+    'gpu' in renderer
+      ? (
+          renderer as {
+            gpu?: {
+              adapter?: { info?: { vendor?: string; architecture?: string; device?: string; description?: string } }
+            }
+          }
+        ).gpu?.adapter?.info
+      : undefined
   const gpuName = gpuAdapterInfo
-    ? [gpuAdapterInfo.vendor, gpuAdapterInfo.architecture, gpuAdapterInfo.device, gpuAdapterInfo.description].filter(Boolean).join(' ') || 'webgpu'
-    : (gl ? (debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : 'unknown')
+    ? [gpuAdapterInfo.vendor, gpuAdapterInfo.architecture, gpuAdapterInfo.device, gpuAdapterInfo.description]
+        .filter(Boolean)
+        .join(' ') || 'webgpu'
+    : gl
+      ? debugInfo
+        ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)
+        : gl.getParameter(gl.RENDERER)
+      : 'unknown'
   const report = {
     pixi: PIXI.VERSION,
     backend: renderer.name,
@@ -377,11 +473,11 @@ export async function runSmoke() {
     floatingSpeech,
     viewportCulling,
     glError,
-    viewport: scene.renderer.viewport.constructor.name
+    viewport: scene.renderer.viewport.constructor.name,
   }
   scene.pixi.destroy(true, { children: true })
   for (const key of [...Object.keys(sheet.textures), 'agate:source:renderer-smoke']) PIXI.Cache.remove(key)
-  for (const texture of (Object.values(sheet.textures) as {destroy(): void}[])) texture.destroy()
+  for (const texture of Object.values(sheet.textures) as { destroy(): void }[]) texture.destroy()
   sheet.baseTexture.destroy()
   bitmap.close()
   return report

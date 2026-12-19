@@ -3,7 +3,6 @@ import Utils from './misc/Utils'
 export default class Flags {
   declare _set: Set<string>
 
-
   /**
    *
    * @param list

@@ -6,9 +6,9 @@ normal builds compile those modules without rewriting their source.
 
 ```ts
 function giveHerb(ctx: ServerScriptContext): ScriptFlow {
-  const herbName = 3608; // The module's item NAME identity.
-  ctx.game.transferItemNamed(herbName, ctx.attachee, ctx.triggerer);
-  return flow.runDefault();
+  const herbName = 3608 // The module's item NAME identity.
+  ctx.game.transferItemNamed(herbName, ctx.attachee, ctx.triggerer)
+  return flow.runDefault()
 }
 ```
 

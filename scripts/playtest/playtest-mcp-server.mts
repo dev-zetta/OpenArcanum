@@ -55,25 +55,44 @@ const TOOLS = [
   },
   {
     name: 'playtest_status',
-    description: 'Inspect live OpenArcanum game state (screen phase, hero vitals/tile, nearby NPCs/corpses/chests/ground items, active dialogue, open loot, quests, inventory, WebGPU adapter, errors, and Perfetto status).',
+    description:
+      'Inspect live OpenArcanum game state (screen phase, hero vitals/tile, nearby NPCs/corpses/chests/ground items, active dialogue, open loot, quests, inventory, WebGPU adapter, errors, and Perfetto status).',
     inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'playtest_start_game',
-    description: 'Navigate Main Menu -> Single Player -> New Game -> Pregen or Custom Hero (with custom name, race, gender, background, portrait, and Starting Equipment Shop items) and enter Crash Site.',
+    description:
+      'Navigate Main Menu -> Single Player -> New Game -> Pregen or Custom Hero (with custom name, race, gender, background, portrait, and Starting Equipment Shop items) and enter Crash Site.',
     inputSchema: {
       type: 'object',
       properties: {
         mode: { type: 'string', enum: ['pregen', 'custom'], description: 'Character creation mode (default pregen).' },
         pregenIndex: { type: 'number', description: 'Pregen hero index (0 = Merwin Tumblebrook).' },
         heroName: { type: 'string', description: 'Custom hero name when mode is custom.' },
-        race: { type: 'string', description: 'Custom hero race (Human, Dwarf, Elf, Half-Elf, Gnome, Halfling, Half-Orc, Half-Ogre).' },
-        gender: { type: 'string', enum: ['Male', 'Female'], description: 'Custom hero gender (Female available for Human, Elf, Half-Elf, Half-Orc).' },
-        background: { type: 'string', description: 'Background name or ID (e.g. "Bandit", "Sold Your Soul", "Wealthy Merchant").' },
+        race: {
+          type: 'string',
+          description: 'Custom hero race (Human, Dwarf, Elf, Half-Elf, Gnome, Halfling, Half-Orc, Half-Ogre).',
+        },
+        gender: {
+          type: 'string',
+          enum: ['Male', 'Female'],
+          description: 'Custom hero gender (Female available for Human, Elf, Half-Elf, Half-Orc).',
+        },
+        background: {
+          type: 'string',
+          description: 'Background name or ID (e.g. "Bandit", "Sold Your Soul", "Wealthy Merchant").',
+        },
         portrait: { type: 'string', description: 'Optional portrait stem (e.g. hum1, huf1, elf1, dwm1).' },
-        shopItems: { type: 'array', items: { type: 'string' }, description: 'Items to buy in the Starting Equipment Shop (e.g. ["Revolver", "Bullets (20)", "Lockpicks"]).' },
+        shopItems: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Items to buy in the Starting Equipment Shop (e.g. ["Revolver", "Bullets (20)", "Lockpicks"]).',
+        },
         openShop: { type: 'boolean', description: 'Open the Starting Equipment Shop panel on chargen.' },
-        pauseAtChargen: { type: 'boolean', description: 'Configure chargen/shop and stop before entering Crash Site (for visual inspection).' },
+        pauseAtChargen: {
+          type: 'boolean',
+          description: 'Configure chargen/shop and stop before entering Crash Site (for visual inspection).',
+        },
       },
     },
   },
@@ -91,7 +110,8 @@ const TOOLS = [
   },
   {
     name: 'playtest_interact',
-    description: 'Walk adjacent to a world entity (by ID or GUID substring) and interact: talk to living NPCs, open corpses/containers for looting, pick up ground items, or use doors.',
+    description:
+      'Walk adjacent to a world entity (by ID or GUID substring) and interact: talk to living NPCs, open corpses/containers for looting, pick up ground items, or use doors.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -102,7 +122,8 @@ const TOOLS = [
   },
   {
     name: 'playtest_dialogue',
-    description: 'Click a dialogue reply option by index or substring text (evaluating retail .dlg effects, quests, flags, reaction, and follower recruitment), or close dialogue.',
+    description:
+      'Click a dialogue reply option by index or substring text (evaluating retail .dlg effects, quests, flags, reaction, and follower recruitment), or close dialogue.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -125,24 +146,38 @@ const TOOLS = [
   },
   {
     name: 'playtest_attack',
-    description: 'Attack a hostile monster or NPC with melee or ranged weapons (consuming Bullets/Arrows), switch combat mode (realtime, turn-based, fast-turn-based), set Called Shot zone (none, head, arms, legs), or end the current Turn-Based round.',
+    description:
+      'Attack a hostile monster or NPC with melee or ranged weapons (consuming Bullets/Arrows), switch combat mode (realtime, turn-based, fast-turn-based), set Called Shot zone (none, head, arms, legs), or end the current Turn-Based round.',
     inputSchema: {
       type: 'object',
       properties: {
         targetId: { type: 'string', description: 'Target entity ID, GUID substring, or display name.' },
-        combatMode: { type: 'string', enum: ['realtime', 'turn-based', 'fast-turn-based'], description: 'Optional combat mode switch.' },
-        calledShot: { type: 'string', enum: ['none', 'head', 'arms', 'legs'], description: 'Optional Called Shot body zone.' },
+        combatMode: {
+          type: 'string',
+          enum: ['realtime', 'turn-based', 'fast-turn-based'],
+          description: 'Optional combat mode switch.',
+        },
+        calledShot: {
+          type: 'string',
+          enum: ['none', 'head', 'arms', 'legs'],
+          description: 'Optional Called Shot body zone.',
+        },
         endTurn: { type: 'boolean', description: 'End the active Turn-Based round and refill Action Points.' },
       },
     },
   },
   {
     name: 'playtest_thievery',
-    description: 'Execute stealth & thievery skills on live .oamod world entities: toggle Prowl stealth, pick locks on doors/chests, pickpocket NPCs, or spot and disarm traps.',
+    description:
+      'Execute stealth & thievery skills on live .oamod world entities: toggle Prowl stealth, pick locks on doors/chests, pickpocket NPCs, or spot and disarm traps.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['prowl', 'lockpick', 'pickpocket', 'spot-traps', 'disarm-trap'], description: 'Thievery skill action.' },
+        action: {
+          type: 'string',
+          enum: ['prowl', 'lockpick', 'pickpocket', 'spot-traps', 'disarm-trap'],
+          description: 'Thievery skill action.',
+        },
         targetId: { type: 'string', description: 'Optional door, chest, trap, or NPC target ID/name.' },
         enabled: { type: 'boolean', description: 'Explicit prowl state when action is prowl.' },
       },
@@ -151,11 +186,16 @@ const TOOLS = [
   },
   {
     name: 'playtest_fate',
-    description: 'Award a deed-based Fate Point, queue one of the 12 Fate Point powers (critical-hit, heal-full, lockpick, pickpocket, disarm-trap, prowl, identify, good-reaction, max-damage, backstab), or cancel a queued Fate power.',
+    description:
+      'Award a deed-based Fate Point, queue one of the 12 Fate Point powers (critical-hit, heal-full, lockpick, pickpocket, disarm-trap, prowl, identify, good-reaction, max-damage, backstab), or cancel a queued Fate power.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['queue', 'award', 'cancel'], description: 'Fate Point action (default queue).' },
+        action: {
+          type: 'string',
+          enum: ['queue', 'award', 'cancel'],
+          description: 'Fate Point action (default queue).',
+        },
         power: { type: 'string', description: 'Fate Power ID when action is queue.' },
         deedId: { type: 'string', description: 'Deed ID when awarding a Fate Point.' },
       },
@@ -163,17 +203,23 @@ const TOOLS = [
   },
   {
     name: 'playtest_rest',
-    description: 'Rest / make camp (1-hour, 2-hours, 4-hours, 8-hours, until-morning, until-evening, until-healed), checking for nearby hostiles, advancing the world clock, and restoring Health & Fatigue.',
+    description:
+      'Rest / make camp (1-hour, 2-hours, 4-hours, 8-hours, until-morning, until-evening, until-healed), checking for nearby hostiles, advancing the world clock, and restoring Health & Fatigue.',
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['1-hour', '2-hours', '4-hours', '8-hours', 'until-morning', 'until-evening', 'until-healed'], description: 'Rest duration.' },
+        kind: {
+          type: 'string',
+          enum: ['1-hour', '2-hours', '4-hours', '8-hours', 'until-morning', 'until-evening', 'until-healed'],
+          description: 'Rest duration.',
+        },
       },
     },
   },
   {
     name: 'playtest_item',
-    description: 'Equip/unequip a weapon, armor, shield, or ring onto the Paperdoll, examine quest documents/notes (Passport, Matchbook, letters), or consume healing items from inventory.',
+    description:
+      'Equip/unequip a weapon, armor, shield, or ring onto the Paperdoll, examine quest documents/notes (Passport, Matchbook, letters), or consume healing items from inventory.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -184,23 +230,50 @@ const TOOLS = [
   },
   {
     name: 'playtest_travel',
-    description: 'Plot a dotted overland trail, travel overland across Arcanum (optionally triggering a random road/wilderness ambush), resolve an active overland random encounter (fight, evade, bribe), or book a Steam Rail / Commercial Passenger Ship fast-travel ticket (enforcing the +45 Magick-Aptitude Steam Train ban).',
+    description:
+      'Plot a dotted overland trail, travel overland across Arcanum (optionally triggering a random road/wilderness ambush), resolve an active overland random encounter (fight, evade, bribe), or book a Steam Rail / Commercial Passenger Ship fast-travel ticket (enforcing the +45 Magick-Aptitude Steam Train ban).',
     inputSchema: {
       type: 'object',
       properties: {
-        destination: { type: 'string', description: 'Destination area name (e.g. "Shrouded Hills", "Tarant") or numeric area ID.' },
-        fastTravel: { type: 'string', description: 'Steam Rail or Passenger Ship routeId (e.g. "train:tarant-ashbury", "ship:tarant-caladon") or destination city name.' },
-        transitKind: { type: 'string', enum: ['train', 'ship'], description: 'Preferred chartered transit mode when booking by destination city.' },
-        plotOnly: { type: 'boolean', description: 'Select destination on mapWin to plot the dotted trail without moving yet.' },
-        triggerEncounter: { type: 'boolean', description: 'Trigger an interactive overland random encounter midway along the trail.' },
-        encounterKind: { type: 'string', enum: ['molochean', 'wolves', 'orcs'], description: 'Optional encounter type.' },
-        resolveEncounter: { type: 'string', enum: ['fight', 'evade', 'bribe'], description: 'Resolve an active overland random encounter and arrive at destination.' },
+        destination: {
+          type: 'string',
+          description: 'Destination area name (e.g. "Shrouded Hills", "Tarant") or numeric area ID.',
+        },
+        fastTravel: {
+          type: 'string',
+          description:
+            'Steam Rail or Passenger Ship routeId (e.g. "train:tarant-ashbury", "ship:tarant-caladon") or destination city name.',
+        },
+        transitKind: {
+          type: 'string',
+          enum: ['train', 'ship'],
+          description: 'Preferred chartered transit mode when booking by destination city.',
+        },
+        plotOnly: {
+          type: 'boolean',
+          description: 'Select destination on mapWin to plot the dotted trail without moving yet.',
+        },
+        triggerEncounter: {
+          type: 'boolean',
+          description: 'Trigger an interactive overland random encounter midway along the trail.',
+        },
+        encounterKind: {
+          type: 'string',
+          enum: ['molochean', 'wolves', 'orcs'],
+          description: 'Optional encounter type.',
+        },
+        resolveEncounter: {
+          type: 'string',
+          enum: ['fight', 'evade', 'bribe'],
+          description: 'Resolve an active overland random encounter and arrive at destination.',
+        },
       },
     },
   },
   {
     name: 'playtest_map',
-    description: 'Switch mapWin between World Map and Local Town Map (fog-of-war sector chart with landmarks), or pin/delete custom player Map Notes synced to the Logbook Note tab.',
+    description:
+      'Switch mapWin between World Map and Local Town Map (fog-of-war sector chart with landmarks), or pin/delete custom player Map Notes synced to the Logbook Note tab.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -213,18 +286,38 @@ const TOOLS = [
   },
   {
     name: 'playtest_service',
-    description: 'Use the Repair or Medical Heal skills, inflict/treat crippling injuries & venom, deploy/fold technological Automatons & Arachnids, pay for NPC services (Blacksmith repair, Wise Woman identify, Healer heal, Innkeeper room), or gamble gold/items at dice.',
+    description:
+      'Use the Repair or Medical Heal skills, inflict/treat crippling injuries & venom, deploy/fold technological Automatons & Arachnids, pay for NPC services (Blacksmith repair, Wise Woman identify, Healer heal, Innkeeper room), or gamble gold/items at dice.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['repair-skill', 'medical-heal', 'inflict-injury', 'deploy-construct', 'dismiss-ally', 'merchant-repair', 'identify', 'heal', 'inn-bed', 'gamble'], description: 'Service, medical, construct, or gambling action.' },
+        action: {
+          type: 'string',
+          enum: [
+            'repair-skill',
+            'medical-heal',
+            'inflict-injury',
+            'deploy-construct',
+            'dismiss-ally',
+            'merchant-repair',
+            'identify',
+            'heal',
+            'inn-bed',
+            'gamble',
+          ],
+          description: 'Service, medical, construct, or gambling action.',
+        },
         item: { type: 'string', description: 'Optional target item/construct ID or name substring.' },
         npcName: { type: 'string', description: 'Optional NPC name providing the service.' },
         wager: { type: 'number', description: 'Gold wager amount when action is gamble (default 50).' },
         forItem: { type: 'boolean', description: 'Wager for an enchanted item prize when action is gamble.' },
         preWear: { type: 'number', description: 'Optional durability wear to apply before testing repair-skill.' },
         roll: { type: 'number', description: 'Optional deterministic d100 roll override for gamble.' },
-        injury: { type: 'string', enum: ['crippled-arm', 'eye-injury', 'head-trauma', 'crippled-leg', 'scar', 'poison'], description: 'Condition kind when action is inflict-injury.' },
+        injury: {
+          type: 'string',
+          enum: ['crippled-arm', 'eye-injury', 'head-trauma', 'crippled-leg', 'scar', 'poison'],
+          description: 'Condition kind when action is inflict-injury.',
+        },
         poison: { type: 'number', description: 'Venom severity delta when action is inflict-injury.' },
       },
       required: ['action'],
@@ -232,12 +325,20 @@ const TOOLS = [
   },
   {
     name: 'playtest_follower',
-    description: 'Inspect a recruited companion Paperdoll inventory or Character Sheet, transfer/equip weapons & armor onto followers, take items back, or issue follow/wait orders.',
+    description:
+      'Inspect a recruited companion Paperdoll inventory or Character Sheet, transfer/equip weapons & armor onto followers, take items back, or issue follow/wait orders.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['inspect-inventory', 'inspect-sheet', 'hero', 'give', 'take', 'equip', 'unequip', 'order'], description: 'Follower management action.' },
-        follower: { type: 'string', description: 'Recruited companion name (e.g. "Virgil", "Sogg Mead Mug", "Magnus").' },
+        action: {
+          type: 'string',
+          enum: ['inspect-inventory', 'inspect-sheet', 'hero', 'give', 'take', 'equip', 'unequip', 'order'],
+          description: 'Follower management action.',
+        },
+        follower: {
+          type: 'string',
+          description: 'Recruited companion name (e.g. "Virgil", "Sogg Mead Mug", "Magnus").',
+        },
         item: { type: 'string', description: 'Item ID, name substring, or equipment slot.' },
         order: { type: 'string', enum: ['follow', 'wait'], description: 'Companion order when action is order.' },
       },
@@ -257,12 +358,21 @@ const TOOLS = [
   },
   {
     name: 'playtest_spell',
-    description: 'Learn a spell in one of the 16 Magick Colleges, cast a learned spell (including summoning spells like Orcish Champion, Guardian Ogre, Hellgate, Elementals) on a live world target, or cancel an active maintained spell.',
+    description:
+      'Learn a spell in one of the 16 Magick Colleges, cast a learned spell (including summoning spells like Orcish Champion, Guardian Ogre, Hellgate, Elementals) on a live world target, or cancel an active maintained spell.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['learn', 'cast', 'cancel-maintained'], description: 'Spell action (learn, cast, or cancel-maintained).' },
-        spell: { type: 'string', description: 'Spell name (e.g. "Harm", "Orcish Champion", "Unlocking Cantrip", "Teleport"), maintained instanceId, or numeric spellId (0..79).' },
+        action: {
+          type: 'string',
+          enum: ['learn', 'cast', 'cancel-maintained'],
+          description: 'Spell action (learn, cast, or cancel-maintained).',
+        },
+        spell: {
+          type: 'string',
+          description:
+            'Spell name (e.g. "Harm", "Orcish Champion", "Unlocking Cantrip", "Teleport"), maintained instanceId, or numeric spellId (0..79).',
+        },
         targetId: { type: 'string', description: 'Optional world entity ID, GUID substring, or NPC/door/chest name.' },
         destination: { type: 'string', description: 'Optional overland destination when casting Teleport.' },
       },
@@ -270,19 +380,29 @@ const TOOLS = [
   },
   {
     name: 'playtest_craft',
-    description: 'Learn a Technological Discipline degree (herbology, chemistry, electric, explosives, gun-smithy, mechanical, smithy, therapeutics), study a Found Schematic, or assemble a schematic from real inventory ingredients.',
+    description:
+      'Learn a Technological Discipline degree (herbology, chemistry, electric, explosives, gun-smithy, mechanical, smithy, therapeutics), study a Found Schematic, or assemble a schematic from real inventory ingredients.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['learn-degree', 'learn-schematic', 'craft'], description: 'Tech/crafting action (default craft).' },
+        action: {
+          type: 'string',
+          enum: ['learn-degree', 'learn-schematic', 'craft'],
+          description: 'Tech/crafting action (default craft).',
+        },
         discipline: { type: 'string', description: 'Tech discipline ID when action is learn-degree.' },
-        schematic: { type: 'string', description: 'Schematic ID or display name (e.g. "Healing Salve", "Balanced Sword", "Pyrotechnic Axe") when action is craft or learn-schematic.' },
+        schematic: {
+          type: 'string',
+          description:
+            'Schematic ID or display name (e.g. "Healing Salve", "Balanced Sword", "Pyrotechnic Axe") when action is craft or learn-schematic.',
+        },
       },
     },
   },
   {
     name: 'playtest_ui',
-    description: 'Open/close an Arcanum HUD modal window (character, inventory, records, overland, spells, schematics, saves, options, rest, fate, none), switch bottom drums or tabs, allocate attributes/skills, save/load/delete a full campaign save slot, press a key, or click a selector / [x, y] coordinate.',
+    description:
+      'Open/close an Arcanum HUD modal window (character, inventory, records, overland, spells, schematics, saves, options, rest, fate, none), switch bottom drums or tabs, allocate attributes/skills, save/load/delete a full campaign save slot, press a key, or click a selector / [x, y] coordinate.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -291,13 +411,30 @@ const TOOLS = [
         loadSlot: { type: 'string', description: 'Restore full campaign state from named slot.' },
         deleteSlot: { type: 'string', description: 'Delete named campaign save slot.' },
         allocateAttribute: { type: 'string', description: 'Spend 1 unspent Character Point on an attribute.' },
-        allocateSkill: { type: 'string', description: 'Spend 1 unspent Character Point on one of the 16 skills (e.g. firearms, melee, persuasion, pick-locks).' },
-        autoLevel: { type: 'string', description: 'Select and apply an Auto-Level Scheme (e.g. melee-dodge, gunslinger, elemental-mage, tech-smith, thief-prowler, diplomat-charlatan).' },
+        allocateSkill: {
+          type: 'string',
+          description:
+            'Spend 1 unspent Character Point on one of the 16 skills (e.g. firearms, melee, persuasion, pick-locks).',
+        },
+        autoLevel: {
+          type: 'string',
+          description:
+            'Select and apply an Auto-Level Scheme (e.g. melee-dodge, gunslinger, elemental-mage, tech-smith, thief-prowler, diplomat-charlatan).',
+        },
         grantXp: { type: 'number', description: 'Optional XP delta to grant before applying an Auto-Level Scheme.' },
-        openBarter: { type: 'string', description: 'Open retail merchant barter by NPC name (tests Day/Night 07:00-20:00 shopkeeper hours).' },
+        openBarter: {
+          type: 'string',
+          description: 'Open retail merchant barter by NPC name (tests Day/Night 07:00-20:00 shopkeeper hours).',
+        },
         skillCategory: { type: 'string', description: 'Select skill category tab (combat, thieving, social, tech).' },
-        drum: { type: 'string', description: 'Switch bottom HUD drum (dialogPanel, skillsPanel, spellsPanel, schematicsPanel).' },
-        bookTab: { type: 'string', description: 'Select Logbook tab (Note, Quest, Rep, BlessCurse, EgoInjure, BackGrnd, Keys).' },
+        drum: {
+          type: 'string',
+          description: 'Switch bottom HUD drum (dialogPanel, skillsPanel, spellsPanel, schematicsPanel).',
+        },
+        bookTab: {
+          type: 'string',
+          description: 'Select Logbook tab (Note, Quest, Rep, BlessCurse, EgoInjure, BackGrnd, Keys).',
+        },
         college: { type: 'string', description: 'Select Magick College on spellsTab / spellsPanel.' },
         discipline: { type: 'string', description: 'Select Technological Discipline on disciplinesTab / schemaWin.' },
         key: { type: 'string', description: 'Keyboard key to dispatch.' },
@@ -308,7 +445,8 @@ const TOOLS = [
   },
   {
     name: 'playtest_screenshot',
-    description: 'Capture an instant live WebGPU PNG screenshot from the active playtest session into local-data/research/.',
+    description:
+      'Capture an instant live WebGPU PNG screenshot from the active playtest session into local-data/research/.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -319,7 +457,8 @@ const TOOLS = [
   },
   {
     name: 'perfetto_start',
-    description: 'Start recording a live Chromium + WebGPU + V8 + Vulkan Perfetto trace on the active playtest session.',
+    description:
+      'Start recording a live Chromium + WebGPU + V8 + Vulkan Perfetto trace on the active playtest session.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -340,12 +479,17 @@ const TOOLS = [
   },
   {
     name: 'perfetto_query',
-    description: 'Run a PerfettoSQL query (or preset: top_slices, long_slices, webgpu_gpu, v8_js, process_threads) on any Perfetto .pftrace.json or MicroProfiler .trace.json file via local trace_processor_shell.',
+    description:
+      'Run a PerfettoSQL query (or preset: top_slices, long_slices, webgpu_gpu, v8_js, process_threads) on any Perfetto .pftrace.json or MicroProfiler .trace.json file via local trace_processor_shell.',
     inputSchema: {
       type: 'object',
       properties: {
         tracePath: { type: 'string', description: 'Path to trace file.' },
-        preset: { type: 'string', enum: Object.keys(PERFETTO_SQL_PRESETS), description: 'Built-in PerfettoSQL preset.' },
+        preset: {
+          type: 'string',
+          enum: Object.keys(PERFETTO_SQL_PRESETS),
+          description: 'Built-in PerfettoSQL preset.',
+        },
         sql: { type: 'string', description: 'Custom PerfettoSQL query string.' },
       },
       required: ['tracePath'],
@@ -353,7 +497,8 @@ const TOOLS = [
   },
   {
     name: 'video_profile_start',
-    description: 'Start synchronized in-engine Gameplay Video (.mp4) + 3-lane MicroProfiler (renderer, authority, host) recording.',
+    description:
+      'Start synchronized in-engine Gameplay Video (.mp4) + 3-lane MicroProfiler (renderer, authority, host) recording.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -366,29 +511,53 @@ const TOOLS = [
   },
   {
     name: 'video_profile_stop',
-    description: 'Stop synchronized Gameplay Video + 3-lane MicroProfiler recording, writing .mp4, .trace.json, .profile.html, .summary.txt, and frame-correlated .recording.json.',
+    description:
+      'Stop synchronized Gameplay Video + 3-lane MicroProfiler recording, writing .mp4, .trace.json, .profile.html, .summary.txt, and frame-correlated .recording.json.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'video_profile_analyze',
-    description: 'Analyze a synchronized Video + MicroProfiler .recording.json bundle, correlating worst renderer/authority spikes to exact .mp4 video timestamps and optionally extracting keyframe PNGs.',
+    description:
+      'Analyze a synchronized Video + MicroProfiler .recording.json bundle, correlating worst renderer/authority spikes to exact .mp4 video timestamps and optionally extracting keyframe PNGs.',
     inputSchema: {
       type: 'object',
       properties: {
         recordingPath: { type: 'string', description: 'Path to <name>.recording.json or its containing directory.' },
-        extractSpikes: { type: 'boolean', description: 'Extract PNG keyframes from the .mp4 at top MicroProfiler spike timestamps.' },
+        extractSpikes: {
+          type: 'boolean',
+          description: 'Extract PNG keyframes from the .mp4 at top MicroProfiler spike timestamps.',
+        },
       },
       required: ['recordingPath'],
     },
   },
   {
     name: 'oracle_visual_compare',
-    description: 'Capture OpenArcanum at exact 800x600 original-engine parity layout and generate a 3-panel side-by-side comparison sheet + UI chrome match report against original Wine Arcanum.exe 1.0.7.4.',
+    description:
+      'Capture OpenArcanum at exact 800x600 original-engine parity layout and generate a 3-panel side-by-side comparison sheet + UI chrome match report against original Wine Arcanum.exe 1.0.7.4.',
     inputSchema: {
       type: 'object',
       properties: {
-        screen: { type: 'string', enum: ['hud', 'inventory', 'character', 'tech', 'spells', 'sleep', 'saves', 'skills-drum', 'spells-drum', 'schematics-drum'], description: 'Canonical screen to capture and compare at 800x600.' },
-        outDir: { type: 'string', description: 'Output subdirectory under local-data/research/ (default oracle-parity).' },
+        screen: {
+          type: 'string',
+          enum: [
+            'hud',
+            'inventory',
+            'character',
+            'tech',
+            'spells',
+            'sleep',
+            'saves',
+            'skills-drum',
+            'spells-drum',
+            'schematics-drum',
+          ],
+          description: 'Canonical screen to capture and compare at 800x600.',
+        },
+        outDir: {
+          type: 'string',
+          description: 'Output subdirectory under local-data/research/ (default oracle-parity).',
+        },
         reference: { type: 'string', description: 'Optional explicit 800x600 Wine Arcanum.exe PNG path.' },
         threshold: { type: 'number', description: 'Per-channel RGB delta threshold (default 16).' },
       },
@@ -514,7 +683,10 @@ rl.on('line', line => {
   }
   if (method === 'tools/call') {
     const toolName = typeof params?.name === 'string' ? params.name : ''
-    const toolArgs = (params?.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<string, unknown>
+    const toolArgs = (params?.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<
+      string,
+      unknown
+    >
     void dispatchTool(toolName, toolArgs)
       .then(res => sendResponse(id, res))
       .catch(err => sendResponse(id, textResult(err instanceof Error ? err.message : String(err), true)))

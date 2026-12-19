@@ -19,7 +19,8 @@ export default class ItemDisplayCatalog {
   #labels: Map<number, string>
 
   constructor(data?: unknown) {
-    const labels = new Map<number, string>(), seen = new Set<number>()
+    const labels = new Map<number, string>(),
+      seen = new Set<number>()
     try {
       const table = record(data) ? data.Description : undefined
       let rows: unknown[] | undefined
@@ -37,14 +38,24 @@ export default class ItemDisplayCatalog {
           if (id === null) continue
           // Even a malformed duplicate makes this ID ambiguous. Never let
           // ordinal order select a different name for the same content key.
-          if (seen.has(id)) { labels.delete(id); continue }
+          if (seen.has(id)) {
+            labels.delete(id)
+            continue
+          }
           seen.add(id)
-          if (typeof row.text !== 'string' || row.text.length > MAX_ITEM_LABEL_LENGTH ||
-              !row.text.trim() || /[\x00-\x1f\x7f]/.test(row.text)) continue
+          if (
+            typeof row.text !== 'string' ||
+            row.text.length > MAX_ITEM_LABEL_LENGTH ||
+            !row.text.trim() ||
+            /[\x00-\x1f\x7f]/.test(row.text)
+          )
+            continue
           labels.set(id, row.text.trim())
         }
       }
-    } catch { labels.clear() }
+    } catch {
+      labels.clear()
+    }
     this.#labels = labels
     Object.freeze(this)
   }
@@ -59,12 +70,14 @@ export default class ItemDisplayCatalog {
       // arcanum-ce item_is_identified (0x464370): nonmagical/technological
       // complexity <= 0, or the explicit Identified flag. Missing converted
       // complexity is unknown here, rather than an invented zero default.
-      const identified = (integer(item.magicTechComplexity) && item.magicTechComplexity <= 0) ||
-        item.flags?.has?.('Identified') === true
+      const identified =
+        (integer(item.magicTechComplexity) && item.magicTechComplexity <= 0) || item.flags?.has?.('Identified') === true
       const id = descriptionId(identified ? entity?.base?.descIndex : item.descriptionUnknown)
       // Never use a known name as a fallback for a missing unknown name.
       return id === null ? fallback : this.#labels.get(id) || fallback
-    } catch { return fallback }
+    } catch {
+      return fallback
+    }
   }
 }
 
@@ -86,6 +99,9 @@ export async function loadItemDisplayCatalog(dataPath: string) {
     if (length > MAX_ITEM_DISPLAY_BYTES) return new ItemDisplayCatalog()
     const data = JSON.parse(bytes.toString('utf8', 0, length).replace(/^\uFEFF/, ''))
     return new ItemDisplayCatalog(data)
-  } catch { return new ItemDisplayCatalog() }
-  finally { await handle?.close().catch(() => {}) }
+  } catch {
+    return new ItemDisplayCatalog()
+  } finally {
+    await handle?.close().catch(() => {})
+  }
 }

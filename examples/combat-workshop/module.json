@@ -6,10 +6,7 @@
   "mapId": "Combat workshop",
   "license": "GPL-3.0-or-later",
   "data": "data",
-  "spawn": [
-    3,
-    5
-  ],
+  "spawn": [3, 5],
   "files": [
     "16086.json",
     "Combat workshop/Map.json",

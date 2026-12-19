@@ -5,14 +5,14 @@ import type {
   DesktopBridge,
   DesktopRendererRuntimeInfo,
   LocalSessionReply,
-  QUnitDoneReport
+  QUnitDoneReport,
 } from './desktop-contracts.cjs'
 import type { ListenHostOptions, LocalServerState } from './local-server.cjs'
 import type {
   AssetDirectoryListing,
   ClientScriptInitReply,
   ClientScriptRunReply,
-  DataStatus
+  DataStatus,
 } from '@openarcanum/agate/host-services'
 import type { ProfileRequest, ProfileResponse, ProfilerSnapshot } from '@openarcanum/agate/microprofiler'
 import type { ProfileExportReply } from './microprofiler.cjs'
@@ -35,42 +35,54 @@ let uiTestsReported = false
 
 const assets = Object.freeze({
   initialize: () => ipcRenderer.invoke('openarcanum:asset-initialize') as Promise<void>,
-  readFile: (paths: string | readonly string[]) => ipcRenderer.invoke('openarcanum:asset-read', paths) as Promise<Uint8Array | null>,
+  readFile: (paths: string | readonly string[]) =>
+    ipcRenderer.invoke('openarcanum:asset-read', paths) as Promise<Uint8Array | null>,
   exists: (target: string) => ipcRenderer.invoke('openarcanum:asset-exists', target) as Promise<boolean>,
-  listEntries: (dir: string) => ipcRenderer.invoke('openarcanum:asset-list-entries', dir) as Promise<AssetDirectoryListing>
+  listEntries: (dir: string) =>
+    ipcRenderer.invoke('openarcanum:asset-list-entries', dir) as Promise<AssetDirectoryListing>,
 })
 
 const clientScripts = Object.freeze({
-  initSession: (epoch: number) => ipcRenderer.sendSync('openarcanum:client-script-init', epoch) as ClientScriptInitReply,
+  initSession: (epoch: number) =>
+    ipcRenderer.sendSync('openarcanum:client-script-init', epoch) as ClientScriptInitReply,
   dispatch: (epoch: number, event: Record<string, unknown>) =>
     ipcRenderer.sendSync('openarcanum:client-script-run', epoch, event) as ClientScriptRunReply,
-  dispose: () => { ipcRenderer.sendSync('openarcanum:client-script-dispose') }
+  dispose: () => {
+    ipcRenderer.sendSync('openarcanum:client-script-dispose')
+  },
 })
 
 const bridge: DesktopBridge = Object.freeze({
   config: Object.freeze({
     ...bootstrap.config,
     client: Object.freeze({ ...bootstrap.config.client }),
-    server: Object.freeze({ ...bootstrap.config.server })
+    server: Object.freeze({ ...bootstrap.config.server }),
   }),
   compatibilityMode: false as const,
   getDataStatus: () => ipcRenderer.sendSync('openarcanum:data-status') as DataStatus,
   getRendererRuntime: () => ipcRenderer.invoke('openarcanum:renderer-runtime') as Promise<DesktopRendererRuntimeInfo>,
   assets,
   clientScripts,
-  ...(bootstrap.uiTest ? {
-    reportUiTestsDone: (report: QUnitDoneReport) => {
-      if (uiTestsReported) return
-      uiTestsReported = true
-      ipcRenderer.send('openarcanum:ui-tests-done', report)
-    }
-  } : {}),
+  ...(bootstrap.uiTest
+    ? {
+        reportUiTestsDone: (report: QUnitDoneReport) => {
+          if (uiTestsReported) return
+          uiTestsReported = true
+          ipcRenderer.send('openarcanum:ui-tests-done', report)
+        },
+      }
+    : {}),
   startLocalServer: async (requestId: string, hostOptions?: ListenHostOptions) => {
-    const result = await ipcRenderer.invoke('openarcanum:local-server-start', requestId, hostOptions) as LocalSessionReply
+    const result = (await ipcRenderer.invoke(
+      'openarcanum:local-server-start',
+      requestId,
+      hostOptions,
+    )) as LocalSessionReply
     if (!result.ok) throw new Error(result.message)
     return result.session
   },
-  stopLocalServer: (requestId: string) => ipcRenderer.invoke('openarcanum:local-server-stop', requestId) as Promise<LocalServerState>,
+  stopLocalServer: (requestId: string) =>
+    ipcRenderer.invoke('openarcanum:local-server-stop', requestId) as Promise<LocalServerState>,
   getLocalServerState: () => ipcRenderer.invoke('openarcanum:local-server-state') as Promise<LocalServerState>,
   profileRemote: (target: 'host' | 'authority', request: ProfileRequest) =>
     ipcRenderer.invoke('openarcanum:microprofiler-control', target, request) as Promise<ProfileResponse>,
@@ -78,10 +90,15 @@ const bridge: DesktopBridge = Object.freeze({
     ipcRenderer.invoke('openarcanum:microprofiler-save', snapshot) as Promise<ProfileExportReply>,
   videoProfileControl: (
     action: 'status' | 'start' | 'stop',
-    options?: { readonly outDir?: string; readonly name?: string; readonly fps?: number; readonly maxDurationSec?: number },
+    options?: {
+      readonly outDir?: string
+      readonly name?: string
+      readonly fps?: number
+      readonly maxDurationSec?: number
+    },
   ) => ipcRenderer.invoke('openarcanum:video-profile-control', action, options),
   platform: process.platform,
-  versions: Object.freeze({ electron: process.versions.electron, node: process.versions.node })
+  versions: Object.freeze({ electron: process.versions.electron, node: process.versions.node }),
 })
 
 contextBridge.exposeInMainWorld('openArcanumDesktop', bridge)
@@ -90,7 +107,7 @@ function reportError(kind: string, value: unknown): void {
   ipcRenderer.send('openarcanum:renderer-error', {
     kind,
     message: formatMessage(value),
-    stack: formatStack(value) || null
+    stack: formatStack(value) || null,
   })
 }
 
@@ -100,20 +117,24 @@ window.addEventListener('error', event => {
 window.addEventListener('unhandledrejection', event => reportError('unhandledrejection', event.reason))
 
 if (bootstrap.smoke && !bootstrap.uiTest) {
-  window.addEventListener('DOMContentLoaded', () => {
-    const timer = setInterval(() => {
-      const marker = document.querySelector('[data-app-ready]')
-      if (!marker || marker.getAttribute('data-app-ready') === 'false') return
-      const assetsMarker = document.querySelector('[data-assets-state]')
-      ipcRenderer.send('openarcanum:renderer-ready', {
-        marker: marker.getAttribute('data-app-ready'),
-        assetsState: assetsMarker ? assetsMarker.getAttribute('data-assets-state') : null,
-        emberViewCount: document.querySelectorAll('.ember-view').length,
-        hasAGate: false,
-        title: document.title,
-        location: window.location.href
-      })
-      clearInterval(timer)
-    }, 100)
-  }, { once: true })
+  window.addEventListener(
+    'DOMContentLoaded',
+    () => {
+      const timer = setInterval(() => {
+        const marker = document.querySelector('[data-app-ready]')
+        if (!marker || marker.getAttribute('data-app-ready') === 'false') return
+        const assetsMarker = document.querySelector('[data-assets-state]')
+        ipcRenderer.send('openarcanum:renderer-ready', {
+          marker: marker.getAttribute('data-app-ready'),
+          assetsState: assetsMarker ? assetsMarker.getAttribute('data-assets-state') : null,
+          emberViewCount: document.querySelectorAll('.ember-view').length,
+          hasAGate: false,
+          title: document.title,
+          location: window.location.href,
+        })
+        clearInterval(timer)
+      }, 100)
+    },
+    { once: true },
+  )
 }

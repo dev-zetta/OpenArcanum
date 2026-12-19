@@ -40,15 +40,33 @@ before(async () => {
 })
 
 test('AptitudeAndInterference diverges neutral, magickal and technological builds consistently', () => {
-  const neutral = aptMod.evaluateAptitudeInterference(aptMod.computeAptitude({
-    learnedSpellsCount: 0, learnedTechDegreesCount: 0, techSkillPoints: 0, racialAptitudeDelta: 0, backgroundAptitudeDelta: 0,
-  }))
-  const mage = aptMod.evaluateAptitudeInterference(aptMod.computeAptitude({
-    learnedSpellsCount: 15, learnedTechDegreesCount: 0, techSkillPoints: 0, racialAptitudeDelta: 15, backgroundAptitudeDelta: 10,
-  }))
-  const tech = aptMod.evaluateAptitudeInterference(aptMod.computeAptitude({
-    learnedSpellsCount: 0, learnedTechDegreesCount: 10, techSkillPoints: 6, racialAptitudeDelta: -15, backgroundAptitudeDelta: -10,
-  }))
+  const neutral = aptMod.evaluateAptitudeInterference(
+    aptMod.computeAptitude({
+      learnedSpellsCount: 0,
+      learnedTechDegreesCount: 0,
+      techSkillPoints: 0,
+      racialAptitudeDelta: 0,
+      backgroundAptitudeDelta: 0,
+    }),
+  )
+  const mage = aptMod.evaluateAptitudeInterference(
+    aptMod.computeAptitude({
+      learnedSpellsCount: 15,
+      learnedTechDegreesCount: 0,
+      techSkillPoints: 0,
+      racialAptitudeDelta: 15,
+      backgroundAptitudeDelta: 10,
+    }),
+  )
+  const tech = aptMod.evaluateAptitudeInterference(
+    aptMod.computeAptitude({
+      learnedSpellsCount: 0,
+      learnedTechDegreesCount: 10,
+      techSkillPoints: 6,
+      racialAptitudeDelta: -15,
+      backgroundAptitudeDelta: -10,
+    }),
+  )
 
   assert.equal(neutral.alignment, 'neutral')
   assert.equal(mage.alignment, 'magick')
@@ -74,15 +92,33 @@ test('MagickCollegesMatrix covers all 16 colleges (80 spells), casting, maintain
   engine.learnSpell('0', 35, 18) // Charm (Mental 1)
 
   // Multiplayer rule guard: Charm cannot target another human player.
-  assert.throws(() => engine.castSpell({
-    casterActorId: '0', spellId: 35, casterWillpower: 18, casterIntelligence: 12,
-    casterFatigue: 50, casterAptitude: 50, targetId: 'pc-2', targetIsHumanPlayer: true, roll0to99: 99,
-  }), { code: 'PLAYER_TARGET_FORBIDDEN' })
+  assert.throws(
+    () =>
+      engine.castSpell({
+        casterActorId: '0',
+        spellId: 35,
+        casterWillpower: 18,
+        casterIntelligence: 12,
+        casterFatigue: 50,
+        casterAptitude: 50,
+        targetId: 'pc-2',
+        targetIsHumanPlayer: true,
+        roll0to99: 99,
+      }),
+    { code: 'PLAYER_TARGET_FORBIDDEN' },
+  )
 
   // Charm succeeds on NPC and occupies 1 maintained slot; drops on exhaustion/unconsciousness.
   const cast = engine.castSpell({
-    casterActorId: '0', spellId: 35, casterWillpower: 18, casterIntelligence: 8,
-    casterFatigue: 50, casterAptitude: 50, targetId: 'npc-1', targetIsHumanPlayer: false, roll0to99: 99,
+    casterActorId: '0',
+    spellId: 35,
+    casterWillpower: 18,
+    casterIntelligence: 8,
+    casterFatigue: 50,
+    casterAptitude: 50,
+    targetId: 'npc-1',
+    targetIsHumanPlayer: false,
+    roll0to99: 99,
   })
   assert.equal(cast.succeeded, true)
   assert.ok(cast.maintainedInstanceId)
@@ -94,8 +130,16 @@ test('MagickCollegesMatrix covers all 16 colleges (80 spells), casting, maintain
 
   // Scroll casts unknown spell without fatigue cost; failed tech-caster cast still consumes scroll.
   const scrollFail = engine.castSpell({
-    casterActorId: 'pc-2', spellId: 30, casterWillpower: 8, casterIntelligence: 8,
-    casterFatigue: 20, casterAptitude: -90, targetId: 'npc-1', targetIsHumanPlayer: false, viaScroll: true, roll0to99: 5,
+    casterActorId: 'pc-2',
+    spellId: 30,
+    casterWillpower: 8,
+    casterIntelligence: 8,
+    casterFatigue: 20,
+    casterAptitude: -90,
+    targetId: 'npc-1',
+    targetIsHumanPlayer: false,
+    viaScroll: true,
+    roll0to99: 5,
   })
   assert.equal(scrollFail.succeeded, false)
   assert.equal(scrollFail.reason, 'TECH_INTERFERENCE_FIZZLE')
@@ -134,9 +178,13 @@ test('TechDisciplinesAndCrafting covers all 8 disciplines (56 learned + found sc
   assert.deepEqual(crafted.remainingInventory, ['extra-item', 'crafted:pyrotechnic-axe'])
 
   // Missing ingredient rejects atomically without output.
-  assert.throws(() => techMod.craftSchematicAtomically({
-    techState: state,
-    schematicId: 'found:pyrotechnic-axe',
-    inventoryItemIds: ['crafted:feather-weight-axe'],
-  }), { code: 'MISSING_INGREDIENT' })
+  assert.throws(
+    () =>
+      techMod.craftSchematicAtomically({
+        techState: state,
+        schematicId: 'found:pyrotechnic-axe',
+        inventoryItemIds: ['crafted:feather-weight-axe'],
+      }),
+    { code: 'MISSING_INGREDIENT' },
+  )
 })

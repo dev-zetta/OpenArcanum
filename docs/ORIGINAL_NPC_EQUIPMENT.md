@@ -79,7 +79,6 @@ valid retry can run.
 Current checkpoints use schema 65 and rules v90; the network uses protocol 23. The Native combat image remains 6. Saved equipment, dense inventory order and chronological NPC flags are
 restored through the actual Source generation without rerunning equipment hooks.
 
-
 ## Detached merchant Source document copies at runtime 547
 
 The default merchant host now reuses serialization work for its private immutable
@@ -154,13 +153,13 @@ counters remain zero. Two passive reads outside timed frame/Server calls observe
 (**121,939 within the observed normal-case interval**), and zero observed fallback calls.
 These counters establish actual helper use, not permission or performance.
 
-| Scope, seconds | Accepted 530 | Default 544 | Runtime 547 |
-| --- | ---: | ---: | ---: |
-| Twelve frame-call aggregate | 153.450 | 159.052 | 158.130 |
-| Separate continuous case phase | 156.356 | 162.314 | 161.246 |
-| Agenda calls, nested | 88.590 | 92.345 | 91.588 |
-| Movement calls, nested | 51.931 | 53.181 | 53.396 |
-| Frame 12 alone | 50.894 | 54.249 | 53.660 |
+| Scope, seconds                 | Accepted 530 | Default 544 | Runtime 547 |
+| ------------------------------ | -----------: | ----------: | ----------: |
+| Twelve frame-call aggregate    |      153.450 |     159.052 |     158.130 |
+| Separate continuous case phase |      156.356 |     162.314 |     161.246 |
+| Agenda calls, nested           |       88.590 |      92.345 |      91.588 |
+| Movement calls, nested         |       51.931 |      53.181 |      53.396 |
+| Frame 12 alone                 |       50.894 |      54.249 |      53.660 |
 
 The frame-call aggregate is **0.58% below default 544** and **3.05% above accepted
 530**. The separate continuous phase is 0.66% below 544 and 3.13% above 530.
@@ -291,13 +290,13 @@ that executable; decompiler output alone is not treated as behavioral proof.
 
 These original object fields have separate meanings:
 
-| Field | Meaning |
-| --- | --- |
-| `0x13` | Base `FLAGS`, preserved as the actor's object flags |
+| Field  | Meaning                                                      |
+| ------ | ------------------------------------------------------------ |
+| `0x13` | Base `FLAGS`, preserved as the actor's object flags          |
 | `0x14` | `SPELL_FLAGS`, read by the native equipment eligibility gate |
-| `0x5D` | `ITEM_INV_AID`, used by the armor subtype/slot classifier |
-| `0x5E` | `ITEM_INV_LOCATION`, including equipment slots |
-| `0x5F` | `ITEM_USE_AID_FRAGMENT`, used by actor artwork composition |
+| `0x5D` | `ITEM_INV_AID`, used by the armor subtype/slot classifier    |
+| `0x5E` | `ITEM_INV_LOCATION`, including equipment slots               |
+| `0x5F` | `ITEM_USE_AID_FRAGMENT`, used by actor artwork composition   |
 
 The actor's current artwork and an item's paper-doll fields cannot substitute
 for `ITEM_INV_AID` when finding its native slot. The original race-size table
@@ -469,13 +468,13 @@ the newborn has no AI callback before its genuine due time of 11,000.
 The unchanged seeded workload, explicit PC/drop setup, normal services, driver,
 Host, original profilers, limits and CPU sampling give these matching scopes:
 
-| Scope | Accepted 530 | Default 544 | Increase |
-| --- | ---: | ---: | ---: |
-| Twelve normal frame calls, harness-inclusive | 153.450s | 159.052s | 3.65% |
-| Continuous phase, including between-frame oracle work | 156.356s | 162.314s | 3.81% |
-| Agenda invocations within those frames | 88.590s | 92.345s | 4.24% |
-| Movement invocations within those frames | 51.931s | 53.181s | 2.41% |
-| Frame 12 | 50.894s | 54.249s | 6.59% |
+| Scope                                                 | Accepted 530 | Default 544 | Increase |
+| ----------------------------------------------------- | -----------: | ----------: | -------: |
+| Twelve normal frame calls, harness-inclusive          |     153.450s |    159.052s |    3.65% |
+| Continuous phase, including between-frame oracle work |     156.356s |    162.314s |    3.81% |
+| Agenda invocations within those frames                |      88.590s |     92.345s |    4.24% |
+| Movement invocations within those frames              |      51.931s |     53.181s |    2.41% |
+| Frame 12                                              |      50.894s |     54.249s |    6.59% |
 
 Exact frame-call totals are 159,051.685970 versus 153,450.402468 milliseconds;
 continuous-phase totals are 162,313.890548 versus 156,356.354229 milliseconds.
@@ -555,12 +554,12 @@ full Source world. They retain the original canonical undo, exact descriptor and
 weight repair, zero-capture fallback and nine-capture retry checks. Current
 terminal status is:
 
-| Food branch | Current evidence |
-| --- | --- |
-| Native item Source provider | PASS, 278.611 seconds |
-| Private Ownership validator | PASS, 289.001 seconds |
+| Food branch                  | Current evidence      |
+| ---------------------------- | --------------------- |
+| Native item Source provider  | PASS, 278.611 seconds |
+| Private Ownership validator  | PASS, 289.001 seconds |
 | Consumed tile-index accessor | PASS, 295.869 seconds |
-| WeakMap lookup provider | PASS, 295.279 seconds |
+| WeakMap lookup provider      | PASS, 295.279 seconds |
 
 The passed branches each have one TAP pass, no failures/skips, unchanged watched
 inputs and no RSS watchdog. The historical monolithic Food run failed because
@@ -606,13 +605,13 @@ positive facts establish functional use; they do not make it a performance pass.
 The unchanged seeded workload, setup, driver, observers, services and limits give
 these matching wall-time scopes:
 
-| Scope | Accepted 530 | Projection 539 |
-| --- | ---: | ---: |
-| Twelve normal frame calls, harness-inclusive | 153.450s | 278.632s |
-| Continuous phase, including between-frame oracle work | 156.356s | 281.415s |
-| Agenda invocations within those frames | 88.590s | 210.770s |
-| Movement invocations within those frames | 51.931s | 53.439s |
-| Frame 12 | 50.894s | 172.394s |
+| Scope                                                 | Accepted 530 | Projection 539 |
+| ----------------------------------------------------- | -----------: | -------------: |
+| Twelve normal frame calls, harness-inclusive          |     153.450s |       278.632s |
+| Continuous phase, including between-frame oracle work |     156.356s |       281.415s |
+| Agenda invocations within those frames                |      88.590s |       210.770s |
+| Movement invocations within those frames              |      51.931s |        53.439s |
+| Frame 12                                              |      50.894s |       172.394s |
 
 The frame-call aggregate is **81.58% slower**; the whole continuous phase is
 **79.98% slower**. These are different scopes: comparing 281.415 phase seconds
@@ -727,22 +726,21 @@ data cap. A temporary CJS form of the same test harness therefore ran with
 the actual Source server. That verified interpreter behavior only. It does not
 establish default-JIT acceptance, responsiveness or a performance improvement.
 
-
 The preceding verified baseline passed 239 tests across fourteen files in
 nineteen sequential processes. Its six owned transaction cases each ran in a
 fresh process. That delivery's actual Source scenario and focused checks were
 separate from these historical counts:
 
-| Area | Passing tests |
-| --- | ---: |
-| Original AI kernel and flag chronology | 29 |
-| Numeric equipment selector | 15 |
-| Authority AI integration | 20 |
-| Owned AI activity | 17 |
-| Network AI | 3 |
-| NPC birth/checkpoint behavior | 27 |
-| Owned native equipment transaction | 6 |
-| Inventory, lifecycle, transfer and coordinator regressions | 122 |
+| Area                                                       | Passing tests |
+| ---------------------------------------------------------- | ------------: |
+| Original AI kernel and flag chronology                     |            29 |
+| Numeric equipment selector                                 |            15 |
+| Authority AI integration                                   |            20 |
+| Owned AI activity                                          |            17 |
+| Network AI                                                 |             3 |
+| NPC birth/checkpoint behavior                              |            27 |
+| Owned native equipment transaction                         |             6 |
+| Inventory, lifecycle, transfer and coordinator regressions |           122 |
 
 The selector tests include changing choices and list order, fresh location
 reads, target forwarding, overflow, ties, synchronous rollback and asynchronous

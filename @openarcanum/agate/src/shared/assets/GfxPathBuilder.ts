@@ -1,6 +1,9 @@
 import type { EnumItem } from '../misc/Enum'
 import type { VisualClass } from '../entity/components/Visual'
-export interface TileTransition { category: string; version: number }
+export interface TileTransition {
+  category: string
+  version: number
+}
 /** Converted ART metadata has category-specific fields; the builder preserves
  * their original spelling and optional omission semantics. */
 export interface GfxDefinition extends Omit<VisualClass, 'type'> {
@@ -27,13 +30,11 @@ import Gfx from '../enums/Gfx'
 import Utils from '../misc/Utils'
 
 export default class GfxPathBuilder {
-
   /**
    *
    * @param data
    */
   static build(data: GfxDefinition): string {
-
     let type = data.type!
     if (typeof type === 'string') {
       type = Gfx.Types.get(type)
@@ -41,9 +42,14 @@ export default class GfxPathBuilder {
 
     if (data.resourcePath !== undefined) {
       const value = data.resourcePath
-      if (data.artIdentityVersion !== 1 || typeof value !== 'string' || value.length > 1024 ||
-          !value.startsWith('Original/') || /[\\:\x00-\x1f\x7f]/.test(value) ||
-          value.split('/').some(part => !part || part === '.' || part === '..' || part !== part.trim())) {
+      if (
+        data.artIdentityVersion !== 1 ||
+        typeof value !== 'string' ||
+        value.length > 1024 ||
+        !value.startsWith('Original/') ||
+        /[\\:\x00-\x1f\x7f]/.test(value) ||
+        value.split('/').some(part => !part || part === '.' || part === '..' || part !== part.trim())
+      ) {
         throw new Error('Invalid resolved original artwork resource path')
       }
       return value
@@ -79,7 +85,8 @@ export default class GfxPathBuilder {
         base += `${data.name}` // ok
         break
       case Gfx.Types.Critter: {
-        if (data.artIdentityVersion !== undefined && data.artIdentityVersion !== 1) throw new Error('Unsupported resolved art identity version')
+        if (data.artIdentityVersion !== undefined && data.artIdentityVersion !== 1)
+          throw new Error('Unsupported resolved art identity version')
         // Newly imported identities carry canonical filename gender, including
         // shared Both art. Legacy nonhuman Female metadata is known lossy.
         const gender = data.artIdentityVersion === 1 || data.race === `Human` ? data.gender : `Male`
@@ -93,8 +100,15 @@ export default class GfxPathBuilder {
         base += `${data.name}/${data.shield}/${data.weapon}/${data.animation}`
         break
       case Gfx.Types.EyeCandy:
-        if (!(typeof data.name === 'string' && data.name.trim().length > 0 && !/[\\/\x00-\x1f]/.test(data.name) && !['.', '..'].includes(data.name)) &&
-          !(typeof data.name === 'number' && Number.isSafeInteger(data.name) && data.name >= 0)) {
+        if (
+          !(
+            typeof data.name === 'string' &&
+            data.name.trim().length > 0 &&
+            !/[\\/\x00-\x1f]/.test(data.name) &&
+            !['.', '..'].includes(data.name)
+          ) &&
+          !(typeof data.name === 'number' && Number.isSafeInteger(data.name) && data.name >= 0)
+        ) {
           throw new Error('Eye-candy artwork requires a valid effect name')
         }
         if (!['Foreground', 'Background', 'Underlay'].includes(String(data.layer))) {

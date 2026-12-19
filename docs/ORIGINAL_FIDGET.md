@@ -14,14 +14,14 @@ cell and schedules the first event five native time units later.
 Both accept explicit host operations. Neither grants an actor, animation word,
 scheduler allocation or Source mutation permission.
 
-| State | Original callback | Behavior |
-| --- | --- | --- |
-| 0 | 42CA90 | Read animation-active bit 0x10; choose begin or update |
-| 1 | 42CF40 | Advance a frame, or test continuation at the end |
-| 2 | 42CDF0 | Begin animation; schedule its frame interval on success |
-| 3 | 433270 | Debit literal action cost 1 and terminate |
-| 4 | 4298D0 | Continue while in combat, or while flag DB.2 and close to the party anchor |
-| Cleanup 14 | 42B090 | Original root cleanup with argument 1 |
+| State      | Original callback | Behavior                                                                   |
+| ---------- | ----------------- | -------------------------------------------------------------------------- |
+| 0          | 42CA90            | Read animation-active bit 0x10; choose begin or update                     |
+| 1          | 42CF40            | Advance a frame, or test continuation at the end                           |
+| 2          | 42CDF0            | Begin animation; schedule its frame interval on success                    |
+| 3          | 433270            | Debit literal action cost 1 and terminate                                  |
+| 4          | 4298D0            | Continue while in combat, or while flag DB.2 and close to the party anchor |
+| Cleanup 14 | 42B090            | Original root cleanup with argument 1                                      |
 
 The complete 512-byte executable table is at 005A5DD0, with header
 `[5, 1, 0, 0, 0, -1, -1, -1]`. Inactive rows are preserved. Parameter selector 8

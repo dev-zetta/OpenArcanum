@@ -2,7 +2,8 @@
 // Exact arithmetic from the verified a07f9ac1 executable: stat16 (004B0740 /
 // 004B0490), item power (004614A0 / 00461540), SCR91 (004496F8).
 const i32 = (value: number): number => {
-  if (!Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff) throw new Error('Expected a signed 32-bit magick/technology value')
+  if (!Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff)
+    throw new Error('Expected a signed 32-bit magick/technology value')
   return value
 }
 const trunc = (value: number): number => Math.trunc(value) || 0
@@ -10,9 +11,20 @@ const clamp = (value: number, minimum: number, maximum: number): number => Math.
 
 /** Supply EFFECTIVE stat22/23, after their own effects/clamps. This function
  * does not guess missing spell/race/sector state or apply arbitrary effects. */
-export function originalMagicTechAptitude(magicPoints: number, technologyPoints: number, sectorAdjustment: number): number {
-  if (!Number.isInteger(magicPoints) || magicPoints < 0 || magicPoints > 210 ||
-      !Number.isInteger(technologyPoints) || technologyPoints < 0 || technologyPoints > 210) throw new Error('Expected effective original magick/technology points')
+export function originalMagicTechAptitude(
+  magicPoints: number,
+  technologyPoints: number,
+  sectorAdjustment: number,
+): number {
+  if (
+    !Number.isInteger(magicPoints) ||
+    magicPoints < 0 ||
+    magicPoints > 210 ||
+    !Number.isInteger(technologyPoints) ||
+    technologyPoints < 0 ||
+    technologyPoints > 210
+  )
+    throw new Error('Expected effective original magick/technology points')
   return clamp((trunc((magicPoints * 50 - technologyPoints * 55) / 10) + i32(sectorAdjustment)) | 0, -100, 100)
 }
 

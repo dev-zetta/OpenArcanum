@@ -3,9 +3,18 @@ import type { SpatialObject } from './SimplePhysics/HSHG'
 
 export interface PhysicsObject extends SpatialObject {
   id: string | number
-  position: TwoVector; velocity: TwoVector; friction: TwoVector
-  width: number; height: number; angle: number; rotationSpeed: number; acceleration: number
-  isStatic: boolean | number; isRotatingRight: boolean; isRotatingLeft: boolean; isAccelerating: boolean
+  position: TwoVector
+  velocity: TwoVector
+  friction: TwoVector
+  width: number
+  height: number
+  angle: number
+  rotationSpeed: number
+  acceleration: number
+  isStatic: boolean | number
+  isRotatingRight: boolean
+  isRotatingLeft: boolean
+  isAccelerating: boolean
   maxSpeed: number | null
   collidesWith?(other: PhysicsObject): boolean
 }
@@ -17,9 +26,17 @@ export interface PhysicsGameEngine {
     emit(name: 'collisionStart' | 'collisionStop', pair: { o1: PhysicsObject; o2: PhysicsObject }): unknown
   }
 }
-export interface CollisionOptions { type?: 'HSHG' | 'bruteForce'; collisionDistance?: number; autoResolve?: boolean; COLLISION_DISTANCE?: number }
+export interface CollisionOptions {
+  type?: 'HSHG' | 'bruteForce'
+  collisionDistance?: number
+  autoResolve?: boolean
+  COLLISION_DISTANCE?: number
+}
 export interface PhysicsOptions {
   gameEngine?: PhysicsGameEngine
-  dt?: number; gravity?: TwoVector; collisions?: CollisionOptions; collisionOptions?: { gameEngine?: PhysicsGameEngine }
+  dt?: number
+  gravity?: TwoVector
+  collisions?: CollisionOptions
+  collisionOptions?: { gameEngine?: PhysicsGameEngine }
 }
 export type ObjectFilter = (object: PhysicsObject) => boolean

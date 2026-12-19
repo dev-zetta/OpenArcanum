@@ -182,12 +182,7 @@ export default class Action {
     let updated = this.onUpdate(elapsed)
     if (updated === true) {
       if (this.scheme.totalActions) {
-        updated = this.actor.updateScheme(
-          this.scheme,
-          this,
-          this.context,
-          elapsed
-        )
+        updated = this.actor.updateScheme(this.scheme, this, this.context, elapsed)
       }
     } else {
       lle(`not updated`, this.name)
@@ -216,11 +211,17 @@ export default class Action {
    *
    * @param action
    */
-  build(_context: AiContext): ActionCallbacks { return {} }
-  findPath(): boolean { return false }
+  build(_context: AiContext): ActionCallbacks {
+    return {}
+  }
+  findPath(): boolean {
+    return false
+  }
   onStart(): void {}
   onStop(): void {}
-  onUpdate(_elapsed: number): boolean | void { return true }
+  onUpdate(_elapsed: number): boolean | void {
+    return true
+  }
   onChildStarted(action: Action) {}
 
   /**

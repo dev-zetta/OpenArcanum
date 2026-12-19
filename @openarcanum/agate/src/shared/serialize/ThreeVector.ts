@@ -15,7 +15,7 @@ class ThreeVector extends Serializable {
     return {
       x: { type: 'float' },
       y: { type: 'float' },
-      z: { type: 'float' }
+      z: { type: 'float' },
     }
   }
 
@@ -172,10 +172,7 @@ class ThreeVector extends Serializable {
     increment.multiplyScalar(options.percent)
 
     // check for max case
-    if (
-      (options.max && increment.length() > options.max) ||
-      (options.max && increment.length() < options.min!)
-    ) {
+    if ((options.max && increment.length() > options.max) || (options.max && increment.length() < options.min!)) {
       return new ThreeVector(0, 0, 0)
     }
 

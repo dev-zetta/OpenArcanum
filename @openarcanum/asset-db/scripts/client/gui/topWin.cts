@@ -16,8 +16,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:toggleWindow`, `character`)
-        }
-      }
+        },
+      },
     },
     logbookBtn: {
       type: `button`,
@@ -27,8 +27,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:toggleWindow`, `records`)
-        }
-      }
+        },
+      },
     },
     mapBtn: {
       type: `button`,
@@ -38,8 +38,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:toggleWindow`, `overland`)
-        }
-      }
+        },
+      },
     },
     inventoryBtn: {
       type: `button`,
@@ -49,8 +49,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:toggleWindow`, `inventory`)
-        }
-      }
+        },
+      },
     },
     fateBtn: {
       type: `button`,
@@ -60,8 +60,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:toggleWindow`, `fate`)
-        }
-      }
+        },
+      },
     },
     fatePoints: {
       type: `text`,
@@ -71,15 +71,15 @@ const definition = {
       options: {
         bitmapFont: `cloister18font`,
         zeroPad: 2,
-        bitmapAlign: `center`
+        bitmapAlign: `center`,
       },
-      style: { textAlign: `center`, fontSize: `13px`, color: `#ffffff`, zIndex: 12, overflow: `visible` }
+      style: { textAlign: `center`, fontSize: `13px`, color: `#ffffff`, zIndex: 12, overflow: `visible` },
     },
 
     plugSlots: {
       type: `group`,
       position: [281, 3],
-      size: [215, 35]
+      size: [215, 35],
     },
 
     sleepBtn: {
@@ -90,8 +90,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:toggleWindow`, `rest`)
-        }
-      }
+        },
+      },
     },
     timeGauge: {
       type: `gauge`,
@@ -106,21 +106,21 @@ const definition = {
         orientation: `horizontal`,
         scrollStrip: true,
         max: 100,
-        min: 0
+        min: 0,
       },
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:toggleWindow`, `saves`)
-        }
-      }
+        },
+      },
     },
     timeNeedle: {
       type: `image`,
       position: [710, 4],
       sprite: `TimePnts`,
-      style: { pointerEvents: `none` }
-    }
-  }
+      style: { pointerEvents: `none` },
+    },
+  },
 } satisfies WidgetDefinition
 
 export = definition

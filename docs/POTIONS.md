@@ -36,11 +36,11 @@ and `original-mes-lexer-primary-attempt1/report.json` in that same directory.
 The four source Use headers have flags0 and these byte counters:
 
 | Food prototype | Resource | Amount | Initial FX | Mode | Complexity threshold |
-| --- | --- | --- | --- | --- | --- |
-| 10094 | HP | 20 | 35 | 0 | 50 |
-| 10154 | HP | 80 | 37 | 0 | 80 |
-| 10155 | Fatigue | 30 | 39 | 1 | 50 |
-| 10156 | Fatigue | 70 | 41 | 1 | 80 |
+| -------------- | -------- | ------ | ---------- | ---- | -------------------- |
+| 10094          | HP       | 20     | 35         | 0    | 50                   |
+| 10154          | HP       | 80     | 37         | 0    | 80                   |
+| 10155          | Fatigue  | 30     | 39         | 1    | 50                   |
+| 10156          | Fatigue  | 70     | 41         | 1    | 80                   |
 
 These are source facts, not replacement healing recipes. The editable private
 `30282_genericmagicpotion.ts` executes the imported control flow. A full selected
@@ -192,11 +192,11 @@ A separate real AuthorityServer/socket pilot passed six checks after buying
 technical ranks through normal owner commands. It used the same source 10094
 potion, whose base amount is 20 and complexity is 50:
 
-| Purchased raw technology points | Injured recipient | HP restored | Consumed | FX |
-| --- | --- | --- | --- | --- |
-| 1 | User | 9 | Yes | 36 |
-| 9 | User | 0 | Yes | 36 |
-| 10 | Neutral NPC | 0 | Yes | 47 |
+| Purchased raw technology points | Injured recipient | HP restored | Consumed | FX  |
+| ------------------------------- | ----------------- | ----------- | -------- | --- |
+| 1                               | User              | 9           | Yes      | 36  |
+| 9                               | User              | 0           | Yes      | 36  |
+| 10                              | Neutral NPC       | 0           | Yes      | 47  |
 
 The normal branches save FX counter 36; threshold failure leaves it 35 because
 that branch runs before the increment and item-effectiveness calculation. The

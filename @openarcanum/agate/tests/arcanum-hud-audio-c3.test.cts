@@ -33,7 +33,14 @@ before(async () => {
     write: false,
   })
   const ModCtor = Module as unknown as {
-    new (id: string): { filename: string; paths: string[]; _compile(code: string, filename: string): void; exports: Record<string, unknown> }
+    new (
+      id: string,
+    ): {
+      filename: string
+      paths: string[]
+      _compile(code: string, filename: string): void
+      exports: Record<string, unknown>
+    }
     _nodeModulePaths(from: string): string[]
   }
   const mod = new ModCtor(path.join(root, 'local-tmp/arcanum-hud-audio-c3.cjs'))
@@ -53,11 +60,16 @@ test('ClientAudioEngine applies category mixer gains, positional stereo panning,
   const audio = new ClientAudioEngine({
     backend: {
       unlock: async () => {},
-      setCategoryGain: (cat, g) => { busGains.set(cat, g) },
-      playToneOrBuffer: async opts => { played.push({ category: opts.category, soundId: opts.soundId, gain: opts.gain, pan: opts.pan }); return true },
+      setCategoryGain: (cat, g) => {
+        busGains.set(cat, g)
+      },
+      playToneOrBuffer: async opts => {
+        played.push({ category: opts.category, soundId: opts.soundId, gain: opts.gain, pan: opts.pan })
+        return true
+      },
       dispose: () => {},
     },
-    resolveSoundUrl: id => id.includes('missing') ? undefined : `http://127.0.0.1/sound/${id}.wav`,
+    resolveSoundUrl: id => (id.includes('missing') ? undefined : `http://127.0.0.1/sound/${id}.wav`),
   })
 
   await audio.unlock()
@@ -65,16 +77,31 @@ test('ClientAudioEngine applies category mixer gains, positional stereo panning,
   audio.updateMixer({ masterVolume: 0.5, categories: { sfx: 0.8 } })
   assert.equal(busGains.get('sfx'), 0.4)
 
-  const nearRight = await audio.handleCue({ version: PROTOCOL as 52, category: 'sfx', soundId: 'sfx:sword', sourceTile: [16, 10] })
+  const nearRight = await audio.handleCue({
+    version: PROTOCOL as 52,
+    category: 'sfx',
+    soundId: 'sfx:sword',
+    sourceTile: [16, 10],
+  })
   assert.equal(nearRight.played, true)
   assert.ok(nearRight.pan > 0.4 && nearRight.pan <= 1)
   assert.ok(nearRight.effectiveGain > 0 && nearRight.effectiveGain < 0.4)
 
-  const voice1 = await audio.handleCue({ version: PROTOCOL as 52, category: 'voice', soundId: 'voice:virgil:1', interruptVoice: true })
+  const voice1 = await audio.handleCue({
+    version: PROTOCOL as 52,
+    category: 'voice',
+    soundId: 'voice:virgil:1',
+    interruptVoice: true,
+  })
   assert.equal(voice1.played, true)
   assert.equal(audio.activeVoiceLine?.lineId, 'voice:virgil:1')
 
-  const missingVoice = await audio.handleCue({ version: PROTOCOL as 52, category: 'voice', soundId: 'voice:missing:2', interruptVoice: true })
+  const missingVoice = await audio.handleCue({
+    version: PROTOCOL as 52,
+    category: 'voice',
+    soundId: 'voice:missing:2',
+    interruptVoice: true,
+  })
   assert.equal(missingVoice.played, false)
   assert.equal(missingVoice.fallbackUsed, true)
 
@@ -89,12 +116,21 @@ test('ArcanumHudController drives original Arcanum vials, aptitude dial, AP pips
   const { validateListenHostOptions } = require('../../../dist-electron/local-server.cjs') as {
     validateListenHostOptions: (v: unknown) => { maxPlayers?: number; port?: number; serverName?: string } | undefined
   }
-  const host = validateListenHostOptions({ bindHost: '0.0.0.0', port: 7777, maxPlayers: 4, serverName: 'Shrouded Co-op', password: 'secret' })
+  const host = validateListenHostOptions({
+    bindHost: '0.0.0.0',
+    port: 7777,
+    maxPlayers: 4,
+    serverName: 'Shrouded Co-op',
+    password: 'secret',
+  })
   assert.equal(host?.maxPlayers, 4)
   assert.equal(host?.port, 7777)
   assert.throws(() => validateListenHostOptions({ maxPlayers: 99 }))
 
-  assert.equal(validateLobbyConfig({ mode: 'join', serverUrl: 'http://192.168.1.50:7777', displayName: 'Virgil' }).ok, true)
+  assert.equal(
+    validateLobbyConfig({ mode: 'join', serverUrl: 'http://192.168.1.50:7777', displayName: 'Virgil' }).ok,
+    true,
+  )
   assert.equal(validateLobbyConfig({ mode: 'join', serverUrl: 'javascript:alert(1)' }).ok, false)
   assert.equal(validateLobbyConfig({ mode: 'host', port: 80, maxPlayers: 4 }).ok, false)
 
@@ -111,7 +147,11 @@ test('ArcanumHudController drives original Arcanum vials, aptitude dial, AP pips
   hud.setCalledShot('head')
   assert.equal(hud.viewModel.calledShot, 'head')
 
-  hud.applyEpilogue({ endingId: 'void-win', title: 'End of the Void', slides: [{ id: 's1', heading: 'Slide 1', text: 'Arcanum endured.' }] })
+  hud.applyEpilogue({
+    endingId: 'void-win',
+    title: 'End of the Void',
+    slides: [{ id: 's1', heading: 'Slide 1', text: 'Arcanum endured.' }],
+  })
   assert.equal(hud.viewModel.activeWindow, 'epilogue')
   assert.equal(hud.viewModel.epilogue?.slides.length, 1)
 })

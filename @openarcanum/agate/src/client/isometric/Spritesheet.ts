@@ -13,7 +13,6 @@ export default class Spritesheet {
   declare _frameKeys: Array<string>
   declare resolution: number
 
-
   /**
    *
    * @param baseTexture
@@ -89,7 +88,6 @@ export default class Spritesheet {
   }
 
   _processFrames() {
-
     if (this.resolution !== 1) {
       this.baseTexture.resolution = this.resolution
     }
@@ -104,16 +102,13 @@ export default class Spritesheet {
       if (rect) {
         let frame = null
         let trim: Pixi.Rectangle | undefined
-        const sourceSize =
-          data.trimmed !== false && data.sourceSize
-            ? data.sourceSize
-            : data.frame
+        const sourceSize = data.trimmed !== false && data.sourceSize ? data.sourceSize : data.frame
 
         const orig = new PIXI.Rectangle(
           0,
           0,
           Math.floor(sourceSize.w) / this.resolution,
-          Math.floor(sourceSize.h) / this.resolution
+          Math.floor(sourceSize.h) / this.resolution,
         )
 
         if (data.rotated) {
@@ -121,14 +116,14 @@ export default class Spritesheet {
             Math.floor(rect.x) / this.resolution,
             Math.floor(rect.y) / this.resolution,
             Math.floor(rect.h) / this.resolution,
-            Math.floor(rect.w) / this.resolution
+            Math.floor(rect.w) / this.resolution,
           )
         } else {
           frame = new PIXI.Rectangle(
             Math.floor(rect.x) / this.resolution,
             Math.floor(rect.y) / this.resolution,
             Math.floor(rect.w) / this.resolution,
-            Math.floor(rect.h) / this.resolution
+            Math.floor(rect.h) / this.resolution,
           )
         }
 
@@ -138,7 +133,7 @@ export default class Spritesheet {
             Math.floor(data.spriteSourceSize.x) / this.resolution,
             Math.floor(data.spriteSourceSize.y) / this.resolution,
             Math.floor(rect.w) / this.resolution,
-            Math.floor(rect.h) / this.resolution
+            Math.floor(rect.h) / this.resolution,
           )
         }
 
@@ -146,7 +141,7 @@ export default class Spritesheet {
         if (!anchor && data.center) {
           anchor = {
             x: data.center.x / rect.w,
-            y: data.center.y / rect.h
+            y: data.center.y / rect.h,
           }
         }
 
@@ -156,7 +151,7 @@ export default class Spritesheet {
           orig,
           trim,
           rotate: data.rotated ? 2 : 0,
-          defaultAnchor: anchor
+          defaultAnchor: anchor,
         })
 
         // lets also add the frame to pixi's global cache for 'from' and 'fromLoader' functions
@@ -192,12 +187,7 @@ export default class Spritesheet {
    * @param meta
    * @returns {Spritesheet}
    */
-  static newSpritesheet(
-    key: string,
-    image: HTMLImageElement | ImageBitmap,
-    meta: SpritesheetData
-  ): Spritesheet {
-
+  static newSpritesheet(key: string, image: HTMLImageElement | ImageBitmap, meta: SpritesheetData): Spritesheet {
     const sourceKey = `agate:source:${key}`
     let baseTexture = PIXI.Cache.has(sourceKey) ? PIXI.Cache.get(sourceKey) : null
     if (!baseTexture) {

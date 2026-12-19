@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {types} from 'node:util'
+import { types } from 'node:util'
 
 /** Executable ordering of the ordinary NPC Heal10 branch of004C7160.
  * The real host must authenticate NPC16, a living PC64 target, the SAME
@@ -13,7 +13,10 @@ export interface OriginalHealSkillContext {
   readonly flags: 0 | 2
   readonly difficulty: 0
 }
-export interface OriginalHealSkillLocation {readonly x: number; readonly y: number}
+export interface OriginalHealSkillLocation {
+  readonly x: number
+  readonly y: number
+}
 export interface OriginalHealSkillPorts {
   /** Native004C62E0 CHANCE (reviewed17102=95), not004C5EB0 skill LEVEL20.
    * Called twice, independently, before the first RNG draw. */
@@ -54,8 +57,8 @@ export interface OriginalHealSkillPorts {
   destroySelectedKit(): 'destroyed' | 'retained'
 }
 export type OriginalHealSkillKitResult =
-  | {readonly kind: 'uses-written'; readonly before: number; readonly after: number}
-  | {readonly kind: 'destroyed' | 'retained'; readonly before: number}
+  | { readonly kind: 'uses-written'; readonly before: number; readonly after: number }
+  | { readonly kind: 'destroyed' | 'retained'; readonly before: number }
 export interface OriginalHealSkillResult {
   readonly processed: true
   readonly success: boolean
@@ -68,15 +71,27 @@ export interface OriginalHealSkillResult {
 }
 export class OriginalHealSkillError extends Error {
   readonly code = 'UNSUPPORTED_ORIGINAL_HEAL_SKILL'
-  constructor(detail: string) {super(`Original Heal skill: ${detail}`); this.name = 'OriginalHealSkillError'}
+  constructor(detail: string) {
+    super(`Original Heal skill: ${detail}`)
+    this.name = 'OriginalHealSkillError'
+  }
 }
-const apply = Reflect.apply, freeze = Object.freeze
-function fail(detail: string): never {throw new OriginalHealSkillError(detail)}
+const apply = Reflect.apply,
+  freeze = Object.freeze
+function fail(detail: string): never {
+  throw new OriginalHealSkillError(detail)
+}
 function record(value: unknown, keys: readonly string[]): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || types.isProxy(value)
-      || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) fail('ordinary own-data record required')
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    types.isProxy(value) ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(value))
+  )
+    fail('ordinary own-data record required')
   const names = Reflect.ownKeys(value)
-  if (names.length !== keys.length || names.some(key => typeof key !== 'string' || !keys.includes(key))) fail('unexpected or missing record field')
+  if (names.length !== keys.length || names.some(key => typeof key !== 'string' || !keys.includes(key)))
+    fail('unexpected or missing record field')
   const result: Record<string, unknown> = Object.create(null)
   for (const key of keys) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key)
@@ -86,64 +101,104 @@ function record(value: unknown, keys: readonly string[]): Record<string, unknown
   return result
 }
 function word(value: unknown): number {
-  if (!Number.isInteger(value) || (value as number) < -0x80000000 || (value as number) > 0x7fffffff) fail('signed32 result required')
+  if (!Number.isInteger(value) || (value as number) < -0x80000000 || (value as number) > 0x7fffffff)
+    fail('signed32 result required')
   return (value as number) | 0
 }
 function flags(value: unknown): number {
-  if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 0xffffffff) fail('unsigned32 flags required')
+  if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 0xffffffff)
+    fail('unsigned32 flags required')
   return (value as number) >>> 0
 }
 function divided(numerator: number, denominator: number): number {
   if (denominator === 0 || (numerator === -0x80000000 && denominator === -1)) fail('native IDIV fault')
   return Math.trunc(numerator / denominator) | 0
 }
-const portNames = freeze(['readEffectiveSkill', 'readTraining', 'readTargetLocation', 'readTargetType', 'readHealerType', 'readHealerCritterFlags',
-  'readKitType', 'readKitGenericFlags', 'readKitUsageBonus', 'roll', 'foldSpecial',
-  'readKitCurrentHitPoints', 'readKitMaximumHitPoints', 'initializeDamageInfo', 'readBaseHealingAmount',
-  'removeFirstCauseSeven', 'readTargetCritterFlags', 'writeTargetCritterFlags', 'healHitPoints',
-  'readKitUses', 'writeKitUses', 'destroySelectedKit'] as const)
+const portNames = freeze([
+  'readEffectiveSkill',
+  'readTraining',
+  'readTargetLocation',
+  'readTargetType',
+  'readHealerType',
+  'readHealerCritterFlags',
+  'readKitType',
+  'readKitGenericFlags',
+  'readKitUsageBonus',
+  'roll',
+  'foldSpecial',
+  'readKitCurrentHitPoints',
+  'readKitMaximumHitPoints',
+  'initializeDamageInfo',
+  'readBaseHealingAmount',
+  'removeFirstCauseSeven',
+  'readTargetCritterFlags',
+  'writeTargetCritterFlags',
+  'healHitPoints',
+  'readKitUses',
+  'writeKitUses',
+  'destroySelectedKit',
+] as const)
 
 /** No port is cached across operations. Within this invocation only the
  * function identities are captured; every native query/result remains fresh.
  * Throws, including undefined, propagate immediately without later writes.
  * Failure rollback and sticky faults belong to the enclosing real draft. */
-export function performOriginalHealSkill(input: OriginalHealSkillContext, ports: OriginalHealSkillPorts): OriginalHealSkillResult {
+export function performOriginalHealSkill(
+  input: OriginalHealSkillContext,
+  ports: OriginalHealSkillPorts,
+): OriginalHealSkillResult {
   const context = record(input, ['flags', 'difficulty'])
-  if ((context.flags !== 0 && context.flags !== 2) || context.difficulty !== 0) fail('initialized ordinary Heal10 context required')
+  if ((context.flags !== 0 && context.flags !== 2) || context.difficulty !== 0)
+    fail('initialized ordinary Heal10 context required')
   const functions = record(ports, portNames)
   for (const name of portNames) {
     const fn = functions[name]
-    if (typeof fn !== 'function' || types.isProxy(fn) || types.isAsyncFunction(fn)) fail('explicit synchronous ports required')
+    if (typeof fn !== 'function' || types.isProxy(fn) || types.isAsyncFunction(fn))
+      fail('explicit synchronous ports required')
   }
-  const call = (name: typeof portNames[number], ...args: unknown[]): unknown => apply(functions[name] as Function, undefined, args)
-  const integer = (name: typeof portNames[number], ...args: unknown[]): number => word(call(name, ...args))
-  const nothing = (name: typeof portNames[number], ...args: unknown[]): void => {if (call(name, ...args) !== undefined) fail('void port returned a value')}
+  const call = (name: (typeof portNames)[number], ...args: unknown[]): unknown =>
+    apply(functions[name] as Function, undefined, args)
+  const integer = (name: (typeof portNames)[number], ...args: unknown[]): number => word(call(name, ...args))
+  const nothing = (name: (typeof portNames)[number], ...args: unknown[]): void => {
+    if (call(name, ...args) !== undefined) fail('void port returned a value')
+  }
   const roll = (minimum: number, maximum: number): number => {
     const value = integer('roll', minimum, maximum)
     if (value < minimum || value > maximum) fail('RNG result outside requested inclusive range')
     return value
   }
   const genericKit = (): void => {
-    if (integer('readKitType') !== 14 || (flags(call('readKitGenericFlags')) & 8) === 0) fail('same selected Generic healing kit required')
+    if (integer('readKitType') !== 14 || (flags(call('readKitGenericFlags')) & 8) === 0)
+      fail('same selected Generic healing kit required')
   }
-  const skill = integer('readEffectiveSkill'), training = integer('readTraining')
+  const skill = integer('readEffectiveSkill'),
+    training = integer('readTraining')
   if (training < 0 || training > 3) fail('native training tier0..3 required')
   //004C8430 repeats these calls BEFORE reading target location/healer flags.
   integer('readEffectiveSkill')
   const modifierTraining = integer('readTraining')
   if (modifierTraining < 0 || modifierTraining > 3) fail('native training tier0..3 required')
   const location = record(call('readTargetLocation'), ['x', 'y'])
-  const targetLocation = freeze({x: word(location.x), y: word(location.y)})
+  const targetLocation = freeze({ x: word(location.x), y: word(location.y) })
   //The early supplementary check in004C8430 precedes its target-type read.
   if (integer('readKitType') !== 14) fail('same selected Generic healing kit required')
   if (integer('readTargetType') !== 15) fail('reviewed Source PC target required')
   const healerFlags = flags(call('readHealerCritterFlags'))
-  let resultFlags: number = context.flags, difficulty = 0
+  let resultFlags: number = context.flags,
+    difficulty = 0
   // Actual skill10 table word005B6F8C=0x980. It does NOT enable the DA400
   // penalty, distance, light, weapon or contested-target branches.
-  if (healerFlags & 0x80) {difficulty = (difficulty + 30) | 0; resultFlags |= 0x800}
-  if (healerFlags & 0x200) {difficulty = (difficulty + 50) | 0; resultFlags |= 0x800}
-  else if (healerFlags & 0x100) {difficulty = (difficulty + 20) | 0; resultFlags |= 0x800}
+  if (healerFlags & 0x80) {
+    difficulty = (difficulty + 30) | 0
+    resultFlags |= 0x800
+  }
+  if (healerFlags & 0x200) {
+    difficulty = (difficulty + 50) | 0
+    resultFlags |= 0x800
+  } else if (healerFlags & 0x100) {
+    difficulty = (difficulty + 20) | 0
+    resultFlags |= 0x800
+  }
   genericKit()
   difficulty = (difficulty - integer('readKitUsageBonus')) | 0
   const success = ((roll(1, 100) + difficulty) | 0) <= skill
@@ -155,8 +210,10 @@ export function performOriginalHealSkill(input: OriginalHealSkillContext, ports:
     secondary = secondaryRoll <= integer('foldSpecial', 3, divided(skill, 2))
   } else {
     let threshold = divided((100 - skill) | 0, 2)
-    const current = integer('readKitCurrentHitPoints'), maximum = integer('readKitMaximumHitPoints')
-    if (current < maximum) threshold = (threshold + divided(Math.imul((maximum - current) | 0, 100), Math.imul(maximum, 2))) | 0
+    const current = integer('readKitCurrentHitPoints'),
+      maximum = integer('readKitMaximumHitPoints')
+    if (current < maximum)
+      threshold = (threshold + divided(Math.imul((maximum - current) | 0, 100), Math.imul(maximum, 2))) | 0
     integer('readKitType') === 14 || fail('same selected Generic healing kit required')
     threshold = integer('foldSpecial', 5, threshold)
     secondary = secondaryRoll <= Math.max(2, threshold)
@@ -165,7 +222,8 @@ export function performOriginalHealSkill(input: OriginalHealSkillContext, ports:
   if (integer('readHealerType') !== 16) fail('reviewed NPC healer required')
   //004B2210 is reached even on failure.
   nothing('initializeDamageInfo')
-  let healingAmount: number | null = null, removedCauseSeven: boolean | null = null
+  let healingAmount: number | null = null,
+    removedCauseSeven: boolean | null = null
   if (!success) {
     if (secondary && training > 1) secondary = false
   } else {
@@ -185,17 +243,27 @@ export function performOriginalHealSkill(input: OriginalHealSkillContext, ports:
   }
   //Fresh reads of the SAME selected kit occur AFTER the HP/failure branch.
   genericKit()
-  const before = integer('readKitUses'), after = (before - (!success && secondary ? 5 : 1)) | 0
+  const before = integer('readKitUses'),
+    after = (before - (!success && secondary ? 5 : 1)) | 0
   let kit: OriginalHealSkillKitResult
   if (after < 1) {
     const outcome = call('destroySelectedKit')
     if (outcome !== 'destroyed' && outcome !== 'retained') fail('actual selected-kit destruction outcome required')
-    kit = freeze({kind: outcome, before})
+    kit = freeze({ kind: outcome, before })
   } else {
     nothing('writeKitUses', after)
-    kit = freeze({kind: 'uses-written', before, after})
+    kit = freeze({ kind: 'uses-written', before, after })
   }
   resultFlags = (success ? resultFlags | 1 : resultFlags & ~1) >>> 0
   resultFlags = (secondary ? resultFlags | 0x10 : resultFlags & ~0x10) >>> 0
-  return freeze({processed: true, success, secondary, flags: resultFlags, targetLocation, healingAmount, removedCauseSeven, kit})
+  return freeze({
+    processed: true,
+    success,
+    secondary,
+    flags: resultFlags,
+    targetLocation,
+    healingAmount,
+    removedCauseSeven,
+    kit,
+  })
 }

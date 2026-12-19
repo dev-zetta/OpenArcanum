@@ -8,8 +8,14 @@ const recovery = require('../tools/recover-sector-roofs.cts')
 const roofNames = new Map([[11, 'SyntheticRoof']])
 const lightNames = new Map([[3, 'SyntheticLight']])
 const roofId = ({ frame = 0, flipped = false, palette = 0, fill = false, fade = false } = {}) =>
-  ((10 << 28) | (11 << 19) | (frame << 14) | (Number(fill) << 13) |
-    (Number(fade) << 12) | (palette << 4) | Number(flipped)) >>> 0
+  ((10 << 28) |
+    (11 << 19) |
+    (frame << 14) |
+    (Number(fill) << 13) |
+    (Number(fade) << 12) |
+    (palette << 4) |
+    Number(flipped)) >>>
+  0
 
 function makeSector({ hasRoof = true, lights = true } = {}) {
   const count = lights ? 1 : 0
@@ -57,14 +63,22 @@ test('SEC recovery preserves original roof cells, sentinel gaps, piece flags and
   assert.deepEqual(result.roof[2][7], {
     resource: { type: 'Roof', name: 'SyntheticRoof', frame: 1, variant: 1, flipped: true },
     rawId: roofId({ frame: 1, flipped: true, palette: 1, fade: true }),
-    piece: 10, fill: false, fade: true
+    piece: 10,
+    fill: false,
+    fade: true,
   })
   assert.equal(result.roof[9][3].fill, true)
   assert.deepEqual(result.lights[0], {
     resource: { type: 'Light', name: 'SyntheticLight', frame: 7, stage: 'West', index: 12, shadow: true },
     rawId: ((9 << 28) | (3 << 19) | (7 << 12) | (6 << 9) | (12 << 4) | 1) >>> 0,
-    location: [137, 66], offset: [-3, 17], flags: 5, rgb: [14, 250, 82],
-    color: 'rgba(14, 250, 82, 1)', tintColor: 0x112233, palette: 27, objectId: '123'
+    location: [137, 66],
+    offset: [-3, 17],
+    flags: 5,
+    rgb: [14, 250, 82],
+    color: 'rgba(14, 250, 82, 1)',
+    tintColor: 0x112233,
+    palette: 27,
+    objectId: '123',
   })
   assert.deepEqual(buffer, before)
 })
@@ -110,28 +124,47 @@ test('roof ART metadata reads real palette availability and signed hotspots inde
     art.writeInt32LE(-85 + frame, offset + 12)
     art.writeInt32LE(-1, offset + 16)
   }
-  assert.deepEqual(recovery.inspectRoofArt(art), { flags: 1, frameCount: 2, paletteSlots: [0],
-    frames: [{ width: 234, height: 140, hotspot: { x: -85, y: -1 } },
-      { width: 235, height: 141, hotspot: { x: -84, y: -1 } }] })
+  assert.deepEqual(recovery.inspectRoofArt(art), {
+    flags: 1,
+    frameCount: 2,
+    paletteSlots: [0],
+    frames: [
+      { width: 234, height: 140, hotspot: { x: -85, y: -1 } },
+      { width: 235, height: 141, hotspot: { x: -84, y: -1 } },
+    ],
+  })
   assert.throws(() => recovery.inspectRoofArt(art.subarray(0, art.length - 1)), /Truncated/)
 })
 
 test('constant ambient recovery requires explicit source scheme and all24 source hours', () => {
   const names = recovery.parseMesNames('// names\n{0}{<map default>}\n{2}{Synthetic Dungeon}')
-  const colors = Array.from({ length: 24 }, (_, hour) =>
-    `{${hour}}{${hour === 0 || hour === 23 ? '0, 0, 0, 74, 80, 98' : ''}}`).join('\n')
+  const colors = Array.from(
+    { length: 24 },
+    (_, hour) => `{${hour}}{${hour === 0 || hour === 23 ? '0, 0, 0, 74, 80, 98' : ''}}`,
+  ).join('\n')
   assert.deepEqual(recovery.parseConstantLighting('LightScheme:2\r\nSoundScheme:1,1', names, colors), {
-    schemeName: 'Synthetic Dungeon', lighting: { scheme: 2, hour: 12, constant: true,
-      indoor: [74, 80, 98], outdoor: [0, 0, 0] } })
+    schemeName: 'Synthetic Dungeon',
+    lighting: { scheme: 2, hour: 12, constant: true, indoor: [74, 80, 98], outdoor: [0, 0, 0] },
+  })
   assert.throws(() => recovery.parseConstantLighting('', names, colors), /explicit LightScheme/)
-  assert.throws(() => recovery.parseConstantLighting('LightScheme:2', names, colors.replace('{12}{}', '{12}{1, 0, 0, 74, 80, 98}')), /Variable ambient/)
-  assert.throws(() => recovery.parseConstantLighting('LightScheme:2', names, colors.replace('{0}{0, 0, 0, 74, 80, 98}', '{0}{}')), /explicit endpoints/)
+  assert.throws(
+    () => recovery.parseConstantLighting('LightScheme:2', names, colors.replace('{12}{}', '{12}{1, 0, 0, 74, 80, 98}')),
+    /Variable ambient/,
+  )
+  assert.throws(
+    () => recovery.parseConstantLighting('LightScheme:2', names, colors.replace('{0}{0, 0, 0, 74, 80, 98}', '{0}{}')),
+    /explicit endpoints/,
+  )
   assert.throws(() => recovery.parseMesNames('{1}{first}\n{1}{second}'), /Duplicate/)
 })
 
 test('SEC filenames and exact archive casing keep asymmetric sectors distinct', () => {
-  assert.deepEqual(recovery.decodeSectorId('map/67108866.sec'),
-    { originalX: 2, originalY: 1, runtimeX: 1, runtimeY: 2 })
+  assert.deepEqual(recovery.decodeSectorId('map/67108866.sec'), {
+    originalX: 2,
+    originalY: 1,
+    runtimeX: 1,
+    runtimeY: 2,
+  })
   const entries = { 'Roof/BR3/Stage.json': {}, 'Roof/Br3/Stage.json': {} }
   assert.equal(recovery.uniqueEntry(entries, 'Roof/Br3/Stage.json'), 'Roof/Br3/Stage.json')
   assert.throws(() => recovery.uniqueEntry(entries, 'Roof/br3/Stage.json'), /Ambiguous/)

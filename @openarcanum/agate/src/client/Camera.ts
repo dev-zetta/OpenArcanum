@@ -2,7 +2,6 @@ import type { Viewport } from 'pixi-viewport'
 export default class Camera {
   declare viewport: Viewport
 
-
   constructor(viewport: Viewport) {
     this.viewport = viewport
   }
@@ -17,11 +16,9 @@ export default class Camera {
 
   get width() {
     return this.viewport.worldScreenWidth
-
   }
 
   get height() {
     return this.viewport.worldScreenHeight
   }
-
 }

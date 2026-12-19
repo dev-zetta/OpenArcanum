@@ -9,12 +9,12 @@ reverse-cleanup and logical-free transitions. Its post-interrupt call reaches
 the required `435BD0` NPC fidget backend, which remains unsupported. Its Source
 visibility state, resources and actor allocation remain unchanged.
 
-| Boundary | Retained frames | Active | Flags | Next phase |
-|---|---:|---|---|---|
-| Pop | 0 | true | `0x43` | cancel-events |
-| Cancel animation events | 0 | true | `0x43` | reverse-cleanup |
-| Finish reverse cleanup | 0 | true | `0x43` | finish |
-| Logical free | 0 | false | `0` | post-interrupt |
+| Boundary                | Retained frames | Active | Flags  | Next phase      |
+| ----------------------- | --------------: | ------ | ------ | --------------- |
+| Pop                     |               0 | true   | `0x43` | cancel-events   |
+| Cancel animation events |               0 | true   | `0x43` | reverse-cleanup |
+| Finish reverse cleanup  |               0 | true   | `0x43` | finish          |
+| Logical free            |               0 | false  | `0`    | post-interrupt  |
 
 The original Run bit survives cancellation. Empty stacks are accepted only for
 the VM's precise last-pop cancellation state. An inactive retained payload must

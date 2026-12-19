@@ -31,7 +31,6 @@ class AGateEngine {
   declare gameOptions: Record<string, unknown>
   declare _engine: GameEngine
 
-
   //Math: Math
 
   /**
@@ -40,12 +39,12 @@ class AGateEngine {
    */
   constructor(config: AGateConfig) {
     this.Utils = Utils
-   // this.Math = Math
+    // this.Math = Math
 
     this.Const = {
       Sprite: {
-        DefaultExt: `gif`
-      }
+        DefaultExt: `gif`,
+      },
     }
 
     this.config = config
@@ -63,8 +62,8 @@ class AGateEngine {
       syncOptions: {
         sync: `frameSync`, // extrapolate
         localObjBending: 0.2,
-        remoteObjBending: 0.5
-      }
+        remoteObjBending: 0.5,
+      },
     }
   }
 
@@ -141,7 +140,6 @@ class AGateEngine {
     this._engine = new GameEngine(this, this.gameOptions)
     return this._engine
   }
-
 }
 
 export default AGateEngine

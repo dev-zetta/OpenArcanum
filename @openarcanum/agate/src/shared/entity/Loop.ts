@@ -97,7 +97,9 @@ export default class Loop {
    * @param {Function} fn
    */
   onTick(fn: (dt: number, time: number) => void) {
-    return this.messenger.listenTo(Loop.TICK, (dt, time) => { if (typeof dt === 'number' && typeof time === 'number') fn(dt, time) })
+    return this.messenger.listenTo(Loop.TICK, (dt, time) => {
+      if (typeof dt === 'number' && typeof time === 'number') fn(dt, time)
+    })
   }
 
   /**
@@ -105,7 +107,9 @@ export default class Loop {
    * @param {Function} fn
    */
   onFixedTick(fn: (dt: number, time: number) => void) {
-    return this.messenger.listenTo(Loop.FIXED_TICK, (dt, time) => { if (typeof dt === 'number' && typeof time === 'number') fn(dt, time) })
+    return this.messenger.listenTo(Loop.FIXED_TICK, (dt, time) => {
+      if (typeof dt === 'number' && typeof time === 'number') fn(dt, time)
+    })
   }
 }
 
@@ -114,9 +118,7 @@ export default class Loop {
  * @event
  */
 
-
 /**
  * Happens at a fixed length (simulation loop)
  * @event
  */
-

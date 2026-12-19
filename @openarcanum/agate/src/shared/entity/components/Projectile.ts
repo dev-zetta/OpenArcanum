@@ -7,7 +7,7 @@ export default class Projectile extends Component {
   /** Resolved source path; native PROJECTILE_PARENT_WEAPON is not Item.parent. */
   declare parentWeaponId: string | null
 
-                      // int 32
+  // int 32
 
   /**
    *
@@ -16,7 +16,7 @@ export default class Projectile extends Component {
     super()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
   }
 }

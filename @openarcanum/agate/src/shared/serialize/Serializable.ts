@@ -1,10 +1,20 @@
 import Utils from '../misc/NetworkUtils'
 import type Serializer from './Serializer'
 
-export interface NetProperty { type: string; itemType?: string }
+export interface NetProperty {
+  type: string
+  itemType?: string
+}
 export type NetScheme = Record<string, NetProperty>
-export interface SerializeOptions { dataBuffer?: ArrayBufferLike; bufferOffset?: number; dry?: boolean }
-export interface SerializeResult { dataBuffer: ArrayBufferLike | undefined; bufferOffset: number }
+export interface SerializeOptions {
+  dataBuffer?: ArrayBufferLike
+  bufferOffset?: number
+  dry?: boolean
+}
+export interface SerializeResult {
+  dataBuffer: ArrayBufferLike | undefined
+  bufferOffset: number
+}
 export interface SerializableConstructor {
   new (...args: never[]): Serializable
   readonly name: string
@@ -20,12 +30,13 @@ class Serializable {
   /** Schema-based reflection stays at this wire-format boundary. */
   serialize(serializer: Serializer, options: SerializeOptions = {}): SerializeResult {
     const settings = { bufferOffset: 0, ...options }
-    const netScheme = this.netScheme || Reflect.get(this.constructor, 'netScheme') as NetScheme | null | undefined
+    const netScheme = this.netScheme || (Reflect.get(this.constructor, 'netScheme') as NetScheme | null | undefined)
     const classId = this.classId || Utils.hashStr(this.constructor.name, 8)
     const bufferOffset = settings.bufferOffset
     let localBufferOffset = 0
     let dataBuffer = settings.dataBuffer
-    if (dataBuffer == null && !settings.dry) dataBuffer = new ArrayBuffer(this.serialize(serializer, { dry: true }).bufferOffset)
+    if (dataBuffer == null && !settings.dry)
+      dataBuffer = new ArrayBuffer(this.serialize(serializer, { dry: true }).bufferOffset)
     const dataView = settings.dry ? undefined : new DataView(dataBuffer!)
     if (dataView) dataView.setUint8(bufferOffset + localBufferOffset, classId)
     localBufferOffset += Uint8Array.BYTES_PER_ELEMENT
@@ -36,14 +47,17 @@ class Serializable {
       if (dataView) serializer.writeDataView(dataView, value, bufferOffset + localBufferOffset, scheme)
       if (scheme.type === 'string') {
         localBufferOffset += Uint16Array.BYTES_PER_ELEMENT
-        if (value !== null && value !== undefined) localBufferOffset += (value as string).length * Uint16Array.BYTES_PER_ELEMENT
+        if (value !== null && value !== undefined)
+          localBufferOffset += (value as string).length * Uint16Array.BYTES_PER_ELEMENT
       } else if (scheme.type === 'class') {
         localBufferOffset += (value as Serializable).serialize(serializer, { dry: true }).bufferOffset
       } else if (scheme.type === 'list') {
         localBufferOffset += Uint16Array.BYTES_PER_ELEMENT
         for (const item of value as unknown[]) {
-          if (scheme.itemType === 'class') localBufferOffset += (item as Serializable).serialize(serializer, { dry: true }).bufferOffset
-          else if (scheme.itemType === 'string') localBufferOffset += Uint16Array.BYTES_PER_ELEMENT * (1 + (item as string).length)
+          if (scheme.itemType === 'class')
+            localBufferOffset += (item as Serializable).serialize(serializer, { dry: true }).bufferOffset
+          else if (scheme.itemType === 'string')
+            localBufferOffset += Uint16Array.BYTES_PER_ELEMENT * (1 + (item as string).length)
           else localBufferOffset += serializer.getTypeByteSize(scheme.itemType!)
         }
       } else localBufferOffset += serializer.getTypeByteSize(scheme.type)

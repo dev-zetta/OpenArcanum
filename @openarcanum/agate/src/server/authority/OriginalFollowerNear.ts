@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { originalFollowerRotation, type OriginalNearTraversal } from './OriginalFollowerPolicy'
 import type { Position } from './AuthorityTypes'
-import { orderOriginalGroundObjects, queryOriginalLoadedGroundObjects, OriginalGroundObjectOrderError } from './OriginalGroundObjectOrder'
+import {
+  orderOriginalGroundObjects,
+  queryOriginalLoadedGroundObjects,
+  OriginalGroundObjectOrderError,
+} from './OriginalGroundObjectOrder'
 
 /** Raw original identities are needed here: a converted rendering layer or a
  * combined tile collision mask loses the distinction made by the Near test. */
@@ -43,19 +47,38 @@ export interface OriginalNearServices {
 }
 export class OriginalNearUnsupportedError extends Error {
   readonly code = 'ORIGINAL_NEAR_UNSUPPORTED'
-  constructor(readonly objectId: string | null, detail: string) {
+  constructor(
+    readonly objectId: string | null,
+    detail: string,
+  ) {
     super(`Original follower Near${objectId === null ? '' : ` (${objectId})`}: ${detail}`)
     this.name = 'OriginalNearUnsupportedError'
   }
 }
 
-const WALL = 0, PORTAL = 1, SCENERY = 3, PC = 15, NPC = 16
-const DESTROYED_OR_OFF = 3, FLAT = 4, NO_BLOCK = 0x400
-const POLYMORPHED = 0x20000, PASS_WALLED = 0x100000
+const WALL = 0,
+  PORTAL = 1,
+  SCENERY = 3,
+  PC = 15,
+  NPC = 16
+const DESTROYED_OR_OFF = 3,
+  FLAT = 4,
+  NO_BLOCK = 0x400
+const POLYMORPHED = 0x20000,
+  PASS_WALLED = 0x100000
 const DESTINATION_TYPES = new Set([WALL, PORTAL, 2, SCENERY, 4, PC, NPC, 17])
 const PANES = new Set([10, 13, 14, 17, 18, 19])
 const OPENINGS = new Set([22, 25, 26, 29, 30, 31, 32])
-const DIRECTIONS: readonly Position[] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]
+const DIRECTIONS: readonly Position[] = [
+  [-1, -1],
+  [0, -1],
+  [1, -1],
+  [1, 0],
+  [1, 1],
+  [0, 1],
+  [-1, 1],
+  [-1, 0],
+]
 const clear = (): OriginalNearTraversal => ({ targetBlocked: false, cost: 0, blockerPresent: false, blockerType: -1 })
 
 export interface OriginalNearPortalBypass {
@@ -69,7 +92,8 @@ export interface OriginalNearPortalBypass {
   readonly adjacentOutdoor: boolean
 }
 function checkedRotation(value: number): number {
-  if (!Number.isInteger(value) || value < 0 || value > 7) throw new OriginalNearUnsupportedError(null, 'invalid portal traversal rotation')
+  if (!Number.isInteger(value) || value < 0 || value > 7)
+    throw new OriginalNearUnsupportedError(null, 'invalid portal traversal rotation')
   return value
 }
 /** The directional permission query uses the raw portal ART rotation, without
@@ -84,13 +108,17 @@ export function originalNearPortalAdjacent(location: Position, rotation: number)
  * approaches, then permits an indoor-to-outdoor crossing. */
 export function originalNearPortalLockBypass(value: OriginalNearPortalBypass): boolean {
   if (value.alwaysLocked) return false
-  if (value.actorType !== 'pc' && value.actorType !== 'npc') throw new OriginalNearUnsupportedError(null, 'unreviewed portal actor type')
+  if (value.actorType !== 'pc' && value.actorType !== 'npc')
+    throw new OriginalNearUnsupportedError(null, 'unreviewed portal actor type')
   if (value.actorType === 'npc') {
-    if (typeof value.hasPcLeader !== 'boolean') throw new OriginalNearUnsupportedError(null, 'missing original ultimate PC leader state')
+    if (typeof value.hasPcLeader !== 'boolean')
+      throw new OriginalNearUnsupportedError(null, 'missing original ultimate PC leader state')
     if (!value.hasPcLeader) return true
   }
-  const portalRotation = checkedRotation(value.portalRotation), traversalRotation = checkedRotation(value.traversalRotation)
-  if (typeof value.portalOutdoor !== 'boolean' || typeof value.adjacentOutdoor !== 'boolean') throw new OriginalNearUnsupportedError(null, 'missing original portal floor type')
+  const portalRotation = checkedRotation(value.portalRotation),
+    traversalRotation = checkedRotation(value.traversalRotation)
+  if (typeof value.portalOutdoor !== 'boolean' || typeof value.adjacentOutdoor !== 'boolean')
+    throw new OriginalNearUnsupportedError(null, 'missing original portal floor type')
   const opposite = [3, 4, 5].some(offset => (traversalRotation + offset) % 8 === portalRotation)
   const firstOutdoor = opposite ? value.adjacentOutdoor : value.portalOutdoor
   const secondOutdoor = opposite ? value.portalOutdoor : value.adjacentOutdoor
@@ -99,13 +127,20 @@ export function originalNearPortalLockBypass(value: OriginalNearPortalBypass): b
 
 function rawArt(object: OriginalNearObject): number {
   const raw = object.currentArtId
-  if (raw === null || !Number.isSafeInteger(raw) || raw < 0 || raw > 0xffffffff ||
-    (object.type === WALL ? raw >>> 28 !== 1 : raw >>> 28 !== 3)) {
+  if (
+    raw === null ||
+    !Number.isSafeInteger(raw) ||
+    raw < 0 ||
+    raw > 0xffffffff ||
+    (object.type === WALL ? raw >>> 28 !== 1 : raw >>> 28 !== 3)
+  ) {
     throw new OriginalNearUnsupportedError(object.id, 'missing original wall/portal artwork identity')
   }
   return raw
 }
-function artRotation(object: OriginalNearObject): number { return rawArt(object) >>> 11 & 7 }
+function artRotation(object: OriginalNearObject): number {
+  return (rawArt(object) >>> 11) & 7
+}
 function edgeRotation(object: OriginalNearObject): number {
   const rotation = artRotation(object)
   return rotation % 2 === 0 ? rotation + 1 : rotation
@@ -118,18 +153,21 @@ export function orderOriginalNearObjects(sequence: readonly OriginalNearObject[]
     const ordered = orderOriginalGroundObjects(sequence)
     // Preserve Near's existing admission contract even when the insertion
     // happens to encounter no previous Flat row and would not read the field.
-    for (const object of ordered) if ((object.baseFlags & FLAT) !== 0 && object.type === SCENERY && !Number.isSafeInteger(object.sceneryFlags)) {
-      throw new OriginalNearUnsupportedError(object.id, 'missing original flat scenery ordering flags')
-    }
+    for (const object of ordered)
+      if ((object.baseFlags & FLAT) !== 0 && object.type === SCENERY && !Number.isSafeInteger(object.sceneryFlags)) {
+        throw new OriginalNearUnsupportedError(object.id, 'missing original flat scenery ordering flags')
+      }
     return ordered
   } catch (error) {
-    if (error instanceof OriginalGroundObjectOrderError) throw new OriginalNearUnsupportedError(error.objectId, error.detail)
+    if (error instanceof OriginalGroundObjectOrderError)
+      throw new OriginalNearUnsupportedError(error.objectId, error.detail)
     throw error
   }
 }
 
 function step(location: Position, rotation: number, services: OriginalNearServices): Position {
-  const delta = DIRECTIONS[rotation]!, next: Position = [location[0] + delta[0], location[1] + delta[1]]
+  const delta = DIRECTIONS[rotation]!,
+    next: Position = [location[0] + delta[0], location[1] + delta[1]]
   if (!services.inBounds(next)) {
     // The original edge-failure branch does not establish a blocker type for
     // the subsequent Near predicate. Keep this outside the reviewed slice.
@@ -145,8 +183,10 @@ function blocker(object: OriginalNearObject): OriginalNearTraversal {
  * a full path to the leader. Diagonals inspect four ordered cardinal subedges;
  * the first blocker of ANY type ends traversal and may mask a later wall. */
 export function probeOriginalFollowerNear(
-  actor: OriginalNearActor, leader: { readonly id: string; readonly location: Position },
-  direction: Position, services: OriginalNearServices,
+  actor: OriginalNearActor,
+  leader: { readonly id: string; readonly location: Position },
+  direction: Position,
+  services: OriginalNearServices,
 ): OriginalNearTraversal {
   if (!services.inBounds(actor.location) || !services.inBounds(leader.location)) {
     throw new OriginalNearUnsupportedError(null, 'actor or leader is outside the reviewed map bounds')
@@ -157,31 +197,36 @@ export function probeOriginalFollowerNear(
   const cannotJump = !actor.canJump || (actor.spellFlags & POLYMORPHED) !== 0
   const objectsAt = (location: Position): OriginalNearObject[] => {
     try {
-      const ordered = services.loadedObjectsAt ? services.loadedObjectsAt(location) : orderOriginalNearObjects(services.objectsAt(location))
+      const ordered = services.loadedObjectsAt
+        ? services.loadedObjectsAt(location)
+        : orderOriginalNearObjects(services.objectsAt(location))
       // Materialize the entire current bucket before a permission hook runs.
       // Later hook edits to the service's sequence cannot change these links.
       const ids = queryOriginalLoadedGroundObjects(ordered, 0x3ffff, DESTROYED_OR_OFF)
       const byId = new Map(ordered.map(object => [object.id, object]))
       return ids.map(id => byId.get(id)!)
     } catch (error) {
-      if (error instanceof OriginalGroundObjectOrderError) throw new OriginalNearUnsupportedError(error.objectId, error.detail)
+      if (error instanceof OriginalGroundObjectOrderError)
+        throw new OriginalNearUnsupportedError(error.objectId, error.detail)
       throw error
     }
   }
 
   function wallOrPortal(object: OriginalNearObject, rotation: number): OriginalNearTraversal | null {
     if (object.type === WALL) {
-      const piece = rawArt(object) >>> 14 & 63
+      const piece = (rawArt(object) >>> 14) & 63
       if (PANES.has(piece)) return cannotJump || requested % 2 === 0 ? blocker(object) : null
       if (OPENINGS.has(piece)) return null
       return (object.spellFlags & PASS_WALLED) !== 0 ? null : blocker(object)
     }
     const raw = rawArt(object)
     if ((raw & 0x200) !== 0 || object.portalOpen === true) return null
-    if (object.portalOpen !== false) throw new OriginalNearUnsupportedError(object.id, 'missing authoritative portal open state')
+    if (object.portalOpen !== false)
+      throw new OriginalNearUnsupportedError(object.id, 'missing authoritative portal open state')
     if (cannotOpen) return blocker(object)
     const permission = services.portalPermission(actor, object, rotation)
-    if (permission !== 'allow' && permission !== 'deny') throw new OriginalNearUnsupportedError(object.id, 'portal Unlock/flags/key permission is not implemented')
+    if (permission !== 'allow' && permission !== 'deny')
+      throw new OriginalNearUnsupportedError(object.id, 'portal Unlock/flags/key permission is not implemented')
     return permission === 'deny' ? blocker(object) : null
   }
   function cardinal(location: Position, rotation: number): OriginalNearTraversal {
@@ -199,15 +244,18 @@ export function probeOriginalFollowerNear(
         const result = wallOrPortal(object, rotation)
         if (result) return result
       } else if (object.type === PC || object.type === NPC) {
-        if (typeof object.dead !== 'boolean') throw new OriginalNearUnsupportedError(object.id, 'missing authoritative critter life state')
+        if (typeof object.dead !== 'boolean')
+          throw new OriginalNearUnsupportedError(object.id, 'missing authoritative critter life state')
         // Native critter collision does not use Base.NoBlock here.
         if (!object.dead) return blocker(object)
-      } else if (((object.baseFlags | (object.id === leader.id ? NO_BLOCK : 0)) & NO_BLOCK) === 0) return blocker(object)
+      } else if (((object.baseFlags | (object.id === leader.id ? NO_BLOCK : 0)) & NO_BLOCK) === 0)
+        return blocker(object)
     }
     return clear()
   }
   if (requested % 2 !== 0) return cardinal(actor.location, requested)
-  const ccw = (requested + 7) % 8, cw = requested + 1
+  const ccw = (requested + 7) % 8,
+    cw = requested + 1
   let result = cardinal(actor.location, ccw)
   if (result.blockerPresent) return result
   result = cardinal(step(actor.location, ccw, services), cw)

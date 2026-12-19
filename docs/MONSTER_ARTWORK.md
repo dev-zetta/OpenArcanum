@@ -14,17 +14,17 @@ combat and prototype state are separate concerns.
 exports `decodeMonsterArtId`, `parseMonsterArtNames` and
 `parseMonsterMissingArtMask` through the converter's `art` API.
 
-| Bits | Original selector |
-| --- | --- |
+| Bits  | Original selector        |
+| ----- | ------------------------ |
 | 28–31 | Type: Monster ordinal 12 |
-| 23–27 | Species, 0–31 |
-| 20–22 | Armor, 0–7 |
-| 19 | Shield |
-| 14–18 | Frame |
-| 11–13 | Rotation |
-| 6–10 | Animation |
-| 4–5 | Palette |
-| 0–3 | Weapon |
+| 23–27 | Species, 0–31            |
+| 20–22 | Armor, 0–7               |
+| 19    | Shield                   |
+| 14–18 | Frame                    |
+| 11–13 | Rotation                 |
+| 6–10  | Animation                |
+| 4–5   | Palette                  |
+| 0–3   | Weapon                   |
 
 Monster species uses five bits and armor uses three. Critter body/gender fields
 must not be applied to this family. Plate does not remap Monster species.

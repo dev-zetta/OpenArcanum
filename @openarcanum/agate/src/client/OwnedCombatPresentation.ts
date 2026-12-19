@@ -12,8 +12,13 @@ import { snapshotVisual } from './SpriteVisual'
  */
 export const OWNED_COMBAT_PRESENTATION_PROFILE = 'owned-source-combat-presentation-v1'
 export function ownedCombatSpriteVisual(visual: VisualClass, ownedCombat: boolean): VisualClass {
-  if (!ownedCombat || visual.artIdentityVersion !== 1 || visual.resourcePath !== undefined ||
-      !['Critter', 'Monster', 'UniqueNpc'].includes(visual.type || '')) return visual
+  if (
+    !ownedCombat ||
+    visual.artIdentityVersion !== 1 ||
+    visual.resourcePath !== undefined ||
+    !['Critter', 'Monster', 'UniqueNpc'].includes(visual.type || '')
+  )
+    return visual
   if (visual.animation === 'Attack' && visual.weapon === 'Unarmed')
     return { ...snapshotVisual(visual), weapon: 'Default' }
   if (visual.animation === 'Hit')

@@ -1,6 +1,3 @@
 import Socket from './Socket'
 
-
-export default class SocketFactory {
-
-}
+export default class SocketFactory {}

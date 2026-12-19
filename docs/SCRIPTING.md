@@ -230,12 +230,12 @@ queued movement dispatcher and immutable SEC terrain reader are now available
 for the remaining host integration. Their tests do not grant scripts a new
 movement operation or authorize a caller-supplied world provider.
 
-| Coverage | Current evidence |
-| --- | --- |
-| Conversion | All 2,399 SCR modules strictly compile with TS7; 709 DLG files are indexed. |
-| Runtime operations | Numeric/control-flow/state operations, source-attested attachment changes and opt-in host dialogue/party/currency capabilities. The complete catalog describes 142 actions and 53 conditions. |
-| Static operation subset | The private coverage report lists operation-name membership. Required host services, operand selectors, dependencies and original semantic fidelity require separate validation; its subset count is not a playable-script count. |
-| Witnessed behavior | Original 02894 guard heartbeats in the native Bates client, original 01162 through its recovered Caladon door attachment headlessly, actual 01267/01266 Bates stair attachments in a headless two-map world, and the owned scripted-door/client-message scenario. |
+| Coverage                | Current evidence                                                                                                                                                                                                                                                  |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Conversion              | All 2,399 SCR modules strictly compile with TS7; 709 DLG files are indexed.                                                                                                                                                                                       |
+| Runtime operations      | Numeric/control-flow/state operations, source-attested attachment changes and opt-in host dialogue/party/currency capabilities. The complete catalog describes 142 actions and 53 conditions.                                                                     |
+| Static operation subset | The private coverage report lists operation-name membership. Required host services, operand selectors, dependencies and original semantic fidelity require separate validation; its subset count is not a playable-script count.                                 |
+| Witnessed behavior      | Original 02894 guard heartbeats in the native Bates client, original 01162 through its recovered Caladon door attachment headlessly, actual 01267/01266 Bates stair attachments in a headless two-map world, and the owned scripted-door/client-message scenario. |
 
 Run `npm run verify:scripts` for the private operation coverage and original 01162
 reports. It also executes converted SCR1644 through Sogg's actual recovered MOB
@@ -312,8 +312,8 @@ import { defineScript, flow, defineDataKeys, schemaFromDataKeys, bindDataStore }
 const sharedKeys = defineDataKeys({
   lastDoorUser: {
     default: null,
-    validate: (value: unknown): value is string | null => value === null || typeof value === 'string'
-  }
+    validate: (value: unknown): value is string | null => value === null || typeof value === 'string',
+  },
 })
 
 export default defineScript({
@@ -329,8 +329,8 @@ export default defineScript({
       shared.set('lastDoorUser', ctx.playerObject?.id ?? null)
       ctx.ui.message('Welcome back.', ctx.attachee?.id)
       return flow.runDefault()
-    }
-  }
+    },
+  },
 })
 ```
 
@@ -373,14 +373,14 @@ remain visible calls and fail with script/row/operation diagnostics.
 
 ## Context and persistence
 
-| API | Scope and lifetime |
-| --- | --- |
-| `ctx.shared.flags`, `.variables`, `.data` | Saved module/world state shared across its scripts. Original numeric cells are module-qualified. |
-| `ctx.player`, `ctx.playerState(selector)` | Saved state of the selected actual player character. |
-| `ctx.attachment.flag()`, `.counter()`, `.data` | Saved state of one object's attachment slot. Four counters are bytes; flags are 32 bits. |
-| `ctx.locals`, `ctx.localNumber()`, `ctx.localObject()` | Fresh ten numeric and ten object scratch cells per invocation. |
-| `ctx.data` | Saved custom state for the server script definition; session-local custom state for a client definition. |
-| `ctx.triggerer`, `.attachee`, `.extra`, `.playerObject` | Immutable object identity views. Mutations use the game APIs. |
+| API                                                     | Scope and lifetime                                                                                       |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `ctx.shared.flags`, `.variables`, `.data`               | Saved module/world state shared across its scripts. Original numeric cells are module-qualified.         |
+| `ctx.player`, `ctx.playerState(selector)`               | Saved state of the selected actual player character.                                                     |
+| `ctx.attachment.flag()`, `.counter()`, `.data`          | Saved state of one object's attachment slot. Four counters are bytes; flags are 32 bits.                 |
+| `ctx.locals`, `ctx.localNumber()`, `ctx.localObject()`  | Fresh ten numeric and ten object scratch cells per invocation.                                           |
+| `ctx.data`                                              | Saved custom state for the server script definition; session-local custom state for a client definition. |
+| `ctx.triggerer`, `.attachee`, `.extra`, `.playerObject` | Immutable object identity views. Mutations use the game APIs.                                            |
 
 The attachment row describes object slots. Original [tile scripts](ORIGINAL_TILE_SCRIPTS.md)
 receive a copied header and fresh attachment data. Their flags, counters,
@@ -473,7 +473,10 @@ same draft; the SDK emits no speech presentation itself.
 Only this action accepts optional lazy operands:
 
 ```ts
-ctx.game.actions.floatLine(() => 400, () => ctx.game.select(1))
+ctx.game.actions.floatLine(
+  () => 400,
+  () => ctx.game.select(1),
+)
 ```
 
 Ordinary JavaScript arguments remain eager. The function form defers numeric
@@ -512,19 +515,22 @@ finishes; a caught failing draft operation still rejects the candidate.
 
 ```ts
 const dialogAttachment = { id: `${npcSourcePath}#9`, scriptId: dialogueScriptId }
-const transaction = engine.prepareDraft(draft => {
-  draft.setAttachmentFlag(dialogAttachment, 31, 1)
-  draft.enlist(preparedReactionChange)
-  draft.invoke({
-    scriptId: dialogueScriptId,
-    attachmentId: dialogAttachment.id,
-    attachmentPoint: 9,
-    entryLine: originalScriptEntry,
-    attacheeId: npcSourcePath,
-    triggererId: playerId,
-    playerId,
-  })
-}, { scriptId: dialogueScriptId, line: originalDialogueLine })
+const transaction = engine.prepareDraft(
+  draft => {
+    draft.setAttachmentFlag(dialogAttachment, 31, 1)
+    draft.enlist(preparedReactionChange)
+    draft.invoke({
+      scriptId: dialogueScriptId,
+      attachmentId: dialogAttachment.id,
+      attachmentPoint: 9,
+      entryLine: originalScriptEntry,
+      attacheeId: npcSourcePath,
+      triggererId: playerId,
+      playerId,
+    })
+  },
+  { scriptId: dialogueScriptId, line: originalDialogueLine },
+)
 transaction.commit()
 transaction.flushEffects()
 ```
@@ -746,7 +752,6 @@ Schema 11 / rules v16 checkpoints retain those overrides, attachment removal,
 script stores and pending calls, validating restored collision against candidate
 state. Protocol 7 carries the public object changes and private presentation.
 
-
 ## World travel capability
 
 `ctx.game.teleport(target, mapId, [x, y])` stages controlled-player travel inside
@@ -796,8 +801,8 @@ frame change within the current server transaction. For example:
 
 ```ts
 function toggleDoor(ctx: ServerScriptContext): ScriptFlow {
-  ctx.game.actions.toggleOpenClosed(ctx.attachee);
-  return flow.skipDefault();
+  ctx.game.actions.toggleOpenClosed(ctx.attachee)
+  return flow.skipDefault()
 }
 ```
 

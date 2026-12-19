@@ -44,9 +44,7 @@ class Serializer {
    * @return {Boolean} True if type can be assigned
    */
   static typeCanAssign(type: string) {
-    return (
-      type !== 'class' && type !== 'list'
-    )
+    return type !== 'class' && type !== 'list'
   }
 
   /**
@@ -58,16 +56,13 @@ class Serializer {
     // if no classId is specified, hash one from the class name
     classId = classId ? classId : Utils.hashStr(classObj.name, 8)
     if (this.registeredClasses[classId]) {
-      console.error(
-        `Serializer: accidental override of classId ${classId} when registering class`,
-        classObj
-      )
+      console.error(`Serializer: accidental override of classId ${classId} when registering class`, classObj)
     }
 
     this.registeredClasses[classId] = classObj
   }
 
-  deserialize(dataBuffer: ArrayBufferLike, byteOffset = 0): {obj: Serializable; byteOffset: number} {
+  deserialize(dataBuffer: ArrayBufferLike, byteOffset = 0): { obj: Serializable; byteOffset: number } {
     byteOffset = byteOffset ? byteOffset : 0
     let localByteOffset = 0
 
@@ -79,25 +74,21 @@ class Serializer {
     let objectClass = this.registeredClasses[objectClassId]
     if (objectClass == null) {
       console.error(
-        `Serializer: Found a class which was not registered.  Please use serializer.registerClass() to register all serialized classes.`
+        `Serializer: Found a class which was not registered.  Please use serializer.registerClass() to register all serialized classes.`,
       )
     }
 
     localByteOffset += Uint8Array.BYTES_PER_ELEMENT // advance the byteOffset after the classId
 
     // create de-referenced instance of the class. gameEngine and id will be 'tacked on' later at the sync strategies
-    let obj = Reflect.construct(objectClass, [null, {id: null}]) as Serializable
+    let obj = Reflect.construct(objectClass, [null, { id: null }]) as Serializable
     for (let property of Object.keys(objectClass.netScheme || {}).sort()) {
-      let read = this.readDataView(
-        dataView,
-        byteOffset + localByteOffset,
-        objectClass.netScheme![property]
-      )
+      let read = this.readDataView(dataView, byteOffset + localByteOffset, objectClass.netScheme![property])
       Reflect.set(obj, property, read.data)
       localByteOffset += read.bufferSize
     }
 
-    return {obj, byteOffset: localByteOffset}
+    return { obj, byteOffset: localByteOffset }
   }
 
   writeDataView(dataView: DataView, value: unknown, bufferOffset: number, netSchemProp: NetProperty): void {
@@ -120,15 +111,12 @@ class Serializer {
         dataView.setUint16(bufferOffset, strLen)
         let localBufferOffset = 2
         for (let i = 0; i < strLen; i++)
-          dataView.setUint16(
-            bufferOffset + localBufferOffset + i * 2,
-            (value as string).charCodeAt(i)
-          )
+          dataView.setUint16(bufferOffset + localBufferOffset + i * 2, (value as string).charCodeAt(i))
       }
     } else if (netSchemProp.type === 'class') {
-      (value as Serializable).serialize(this, {
+      ;(value as Serializable).serialize(this, {
         dataBuffer: dataView.buffer,
-        bufferOffset: bufferOffset
+        bufferOffset: bufferOffset,
       })
     } else if (netSchemProp.type === 'list') {
       let localBufferOffset = 0
@@ -142,7 +130,7 @@ class Serializer {
         if (netSchemProp.itemType === 'class') {
           let serializedObj = (item as Serializable).serialize(this, {
             dataBuffer: dataView.buffer,
-            bufferOffset: bufferOffset + localBufferOffset
+            bufferOffset: bufferOffset + localBufferOffset,
           })
           localBufferOffset += serializedObj.bufferOffset
         } else if (netSchemProp.itemType === 'string') {
@@ -155,33 +143,31 @@ class Serializer {
             dataView.setUint16(bufferOffset + localBufferOffset, strLen)
             localBufferOffset += Uint16Array.BYTES_PER_ELEMENT
             for (let i = 0; i < strLen; i++)
-              dataView.setUint16(
-                bufferOffset + localBufferOffset + i * 2,
-                (item as string).charCodeAt(i)
-              )
+              dataView.setUint16(bufferOffset + localBufferOffset + i * 2, (item as string).charCodeAt(i))
             localBufferOffset += Uint16Array.BYTES_PER_ELEMENT * strLen
           }
         } else {
           this.writeDataView(dataView, item, bufferOffset + localBufferOffset, {
-            type: netSchemProp.itemType!
+            type: netSchemProp.itemType!,
           })
           localBufferOffset += this.getTypeByteSize(netSchemProp.itemType!)
         }
       }
     } else if (this.customTypes[netSchemProp.type]) {
       // this is a custom data property which needs to define its own write method
-      this.customTypes[netSchemProp.type].writeDataView(
-        dataView,
-        value,
-        bufferOffset
-      )
+      this.customTypes[netSchemProp.type].writeDataView(dataView, value, bufferOffset)
     } else {
       console.error(`No custom property ${netSchemProp.type} found!`)
     }
   }
 
-  readDataView(dataView: DataView, bufferOffset: number, netSchemProp: NetProperty): {data: unknown; bufferSize: number} {
-    let data: unknown, bufferSize = 0
+  readDataView(
+    dataView: DataView,
+    bufferOffset: number,
+    netSchemProp: NetProperty,
+  ): { data: unknown; bufferSize: number } {
+    let data: unknown,
+      bufferSize = 0
 
     if (netSchemProp.type === 'float') {
       data = dataView.getFloat32(bufferOffset)
@@ -206,8 +192,7 @@ class Serializer {
         data = null
       } else {
         let a = []
-        for (let i = 0; i < length; i++)
-          a[i] = dataView.getUint16(bufferOffset + localBufferOffset + i * 2)
+        for (let i = 0; i < length; i++) a[i] = dataView.getUint16(bufferOffset + localBufferOffset + i * 2)
         data = String.fromCharCode.apply(null, a)
         bufferSize += length * Uint16Array.BYTES_PER_ELEMENT
       }
@@ -223,11 +208,7 @@ class Serializer {
       localBufferOffset += Uint16Array.BYTES_PER_ELEMENT
 
       for (let x = 0; x < itemCount; x++) {
-        let read = this.readDataView(
-          dataView,
-          bufferOffset + localBufferOffset,
-          {type: netSchemProp.itemType!}
-        )
+        let read = this.readDataView(dataView, bufferOffset + localBufferOffset, { type: netSchemProp.itemType! })
         items.push(read.data)
         localBufferOffset += read.bufferSize
       }
@@ -236,16 +217,13 @@ class Serializer {
       bufferSize = localBufferOffset
     } else if (this.customTypes[netSchemProp.type] != null) {
       // this is a custom data property which needs to define its own read method
-      data = this.customTypes[netSchemProp.type].readDataView(
-        dataView,
-        bufferOffset
-      )
+      data = this.customTypes[netSchemProp.type].readDataView(dataView, bufferOffset)
       bufferSize = this.getTypeByteSize(netSchemProp.type)
     } else {
       console.error(`No custom property ${netSchemProp.type} found!`)
     }
 
-    return {data: data, bufferSize: bufferSize}
+    return { data: data, bufferSize: bufferSize }
   }
 
   getTypeByteSize(type: string): number {

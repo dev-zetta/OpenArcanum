@@ -14,17 +14,19 @@ export default {
     //   return
     // }
 
-
     // if (targetEntity.critter.aiState.hasAny([State.Flags.IsDead])) {
     //   return
     // }
 
-
-    if (typeof context.distanceToTarget === 'number' && typeof context.minDistance === 'number' && context.distanceToTarget <= context.minDistance) {
+    if (
+      typeof context.distanceToTarget === 'number' &&
+      typeof context.minDistance === 'number' &&
+      context.distanceToTarget <= context.minDistance
+    ) {
       return Action.Score100
     }
 
     // lle('too far', context.distanceToTarget, context.minDistance)
     return Action.NoScore
-  }
+  },
 }

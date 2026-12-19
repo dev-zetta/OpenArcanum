@@ -64,11 +64,11 @@ while waiting for the next authoritative frame.
 
 The private original-data check for William Radcliffe (prototype 17190) verified:
 
-| Requested role | Original file | Frames | FPS | Action frame |
-| --- | --- | ---: | ---: | ---: |
-| Default Stand | `ghmvgxba.ART` | 5 | 5 | 4 |
-| Default Throw | `ghmvgxao.ART` | 11 | 12 | 4 |
-| Default Attack | `ghmvgxbu.ART` | 9 | 15 | 6 |
+| Requested role | Original file  | Frames | FPS | Action frame |
+| -------------- | -------------- | -----: | --: | -----------: |
+| Default Stand  | `ghmvgxba.ART` |      5 |   5 |            4 |
+| Default Throw  | `ghmvgxao.ART` |     11 |  12 |            4 |
+| Default Attack | `ghmvgxbu.ART` |      9 |  15 |            6 |
 
 Fresh server startup, queries in all eight directions, invalid-frame/role
 rejection, public save/load, and teardown were checked with these original
@@ -91,10 +91,10 @@ and shows only committed frames; a final FallDown frame is not proof of death.
 
 The private William Radcliffe capture verifies these original clips:
 
-| Requested role | Original file | Frames per direction | FPS | Action frame |
-| --- | --- | ---: | ---: | ---: |
-| Unarmed FallDown7 | `ghmvgxah.ART` | 11 | 11 | 10 |
-| Unarmed GetUp8 | `ghmvgxai.ART` | 19 | 14 | 18 |
+| Requested role    | Original file  | Frames per direction | FPS | Action frame |
+| ----------------- | -------------- | -------------------: | --: | -----------: |
+| Unarmed FallDown7 | `ghmvgxah.ART` |                   11 |  11 |           10 |
+| Unarmed GetUp8    | `ghmvgxai.ART` |                   19 |  14 |           18 |
 
 All88 FallDown and152 GetUp frames have zero movement deltas. The fresh Source
 server loads the actual actor's private content brand and verifies native ART,

@@ -6,7 +6,7 @@ const definition = {
   position: `center`,
   visible: false,
   options: {
-    title: `Character Sheet`
+    title: `Character Sheet`,
   },
 
   listeners: {
@@ -24,7 +24,7 @@ const definition = {
         }
       }
       this.emitEvent(`oa:ui:charMainTabChanged`, id)
-    }
+    },
   },
 
   components: {
@@ -32,7 +32,7 @@ const definition = {
       type: `image`,
       sprite: `align`,
       position: [54, 145],
-      style: { backgroundRepeat: `no-repeat`, pointerEvents: `none` }
+      style: { backgroundRepeat: `no-repeat`, pointerEvents: `none` },
     },
 
     alignmentValue: {
@@ -42,9 +42,9 @@ const definition = {
       value: `0`,
       options: {
         bitmapFont: `cloister18font`,
-        bitmapAlign: `center`
+        bitmapAlign: `center`,
       },
-      style: { textAlign: `center`, fontSize: `11px`, color: `#ffffff`, zIndex: 12, overflow: `visible` }
+      style: { textAlign: `center`, fontSize: `11px`, color: `#ffffff`, zIndex: 12, overflow: `visible` },
     },
 
     skillsTabBtn: {
@@ -55,8 +55,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`characterEditor:switchTab`, `skillsTab`)
-        }
-      }
+        },
+      },
     },
 
     disciplinesTabBtn: {
@@ -67,8 +67,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`characterEditor:switchTab`, `disciplinesTab`)
-        }
-      }
+        },
+      },
     },
 
     spellsTabBtn: {
@@ -79,8 +79,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`characterEditor:switchTab`, `spellsTab`)
-        }
-      }
+        },
+      },
     },
 
     schemaSkillsTabBtn: {
@@ -91,8 +91,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:autoLevelScheme`)
-        }
-      }
+        },
+      },
     },
 
     skillsTab: {
@@ -106,7 +106,7 @@ const definition = {
             { id: `combat`, label: `Combat Skills`, button: `CombatBut` },
             { id: `thieving`, label: `Thieving Skills`, button: `ThievingBut` },
             { id: `social`, label: `Social Skills`, button: `SocialBut` },
-            { id: `tech`, label: `Technological Skills`, button: `TechnologicalBut` }
+            { id: `tech`, label: `Technological Skills`, button: `TechnologicalBut` },
           ]
           let x = 21
           for (let i = 0; i < categories.length; i++) {
@@ -120,8 +120,8 @@ const definition = {
               events: {
                 click(this: WidgetInstance) {
                   this.emitEvent(`oa:ui:skillCategory`, cat.id)
-                }
-              }
+                },
+              },
             })
             x += 54
           }
@@ -130,7 +130,7 @@ const definition = {
             [`bow`, `Bow`],
             [`dodge`, `Dodge`],
             [`melee`, `Melee`],
-            [`throwing`, `Throwing`]
+            [`throwing`, `Throwing`],
           ]
           let y = 85
           for (let i = 0; i < 4; i++) {
@@ -143,13 +143,13 @@ const definition = {
               value: 0,
               options: {
                 title,
-                skillId
-              }
+                skillId,
+              },
             })
             y += 66
           }
-        }
-      }
+        },
+      },
     },
 
     disciplinesTab: {
@@ -167,7 +167,7 @@ const definition = {
             { id: `chemistry`, label: `Chemistry`, sprite: `ChemistryBut` },
             { id: `explosives`, label: `Explosives`, sprite: `ExplosivesBut` },
             { id: `mechanical`, label: `Mechanical`, sprite: `MechanicalBut` },
-            { id: `therapeutics`, label: `Therapeutics`, sprite: `TherapeuticsBut` }
+            { id: `therapeutics`, label: `Therapeutics`, sprite: `TherapeuticsBut` },
           ]
           let x = 8
           let y = 8
@@ -186,13 +186,13 @@ const definition = {
               events: {
                 click(this: WidgetInstance) {
                   this.emitEvent(`oa:ui:charSelectDiscipline`, d.id)
-                }
-              }
+                },
+              },
             })
             x += 53
           }
-        }
-      }
+        },
+      },
     },
 
     spellsTab: {
@@ -222,7 +222,7 @@ const definition = {
                 EvilNecro: { button: `SEvilNecro`, runePrefix: `SEvilNecro` },
                 Phantasm: { button: `sphantasm`, runePrefix: `SPhantasm` },
                 Summoning: { button: `SSummoning`, runePrefix: `SSummoning` },
-                Temporal: { button: `STemporal`, runePrefix: `STemporal` }
+                Temporal: { button: `STemporal`, runePrefix: `STemporal` },
               }
 
               const self = this
@@ -254,16 +254,16 @@ const definition = {
                   events: {
                     click(this: WidgetInstance) {
                       self.switchTo(name)
-                    }
-                  }
+                    },
+                  },
                 })
                 x += 25
                 idx++
               }
-            }
-          }
-        }
-      }
+            },
+          },
+        },
+      },
     },
 
     magicApt: {
@@ -273,15 +273,15 @@ const definition = {
       value: `0`,
       options: {
         bitmapFont: `cloister18font`,
-        bitmapAlign: `center`
+        bitmapAlign: `center`,
       },
-      style: { textAlign: `center`, fontSize: `11px`, color: `#ffffff`, zIndex: 12, overflow: `visible` }
+      style: { textAlign: `center`, fontSize: `11px`, color: `#ffffff`, zIndex: 12, overflow: `visible` },
     },
     aptNeedle: {
       type: `image`,
       position: [775, 220],
       sprite: `MTApt`,
-      style: { pointerEvents: `none`, zIndex: 12 }
+      style: { pointerEvents: `none`, zIndex: 12 },
     },
     techApt: {
       type: `text`,
@@ -290,72 +290,72 @@ const definition = {
       value: `0`,
       options: {
         bitmapFont: `cloister18font`,
-        bitmapAlign: `center`
+        bitmapAlign: `center`,
       },
-      style: { textAlign: `center`, fontSize: `11px`, color: `#ffffff`, zIndex: 12, overflow: `visible` }
+      style: { textAlign: `center`, fontSize: `11px`, color: `#ffffff`, zIndex: 12, overflow: `visible` },
     },
 
     strengthSpinner: {
       type: `number-spinner`,
       position: [170, 117],
       size: [75, 20],
-      options: { statId: `strength` }
+      options: { statId: `strength` },
     },
     constitutionSpinner: {
       type: `number-spinner`,
       position: [170, 157],
       size: [75, 20],
-      options: { statId: `constitution` }
+      options: { statId: `constitution` },
     },
     dexteritySpinner: {
       type: `number-spinner`,
       position: [170, 197],
       size: [75, 20],
-      options: { statId: `dexterity` }
+      options: { statId: `dexterity` },
     },
     beautySpinner: {
       type: `number-spinner`,
       position: [170, 237],
       size: [75, 20],
-      options: { statId: `beauty` }
+      options: { statId: `beauty` },
     },
     intelligenceSpinner: {
       type: `number-spinner`,
       position: [314, 117],
       size: [75, 20],
-      options: { statId: `intelligence` }
+      options: { statId: `intelligence` },
     },
     willpowerSpinner: {
       type: `number-spinner`,
       position: [314, 157],
       size: [75, 20],
-      options: { statId: `willpower` }
+      options: { statId: `willpower` },
     },
     perceptionSpinner: {
       type: `number-spinner`,
       position: [314, 197],
       size: [75, 20],
-      options: { statId: `perception` }
+      options: { statId: `perception` },
     },
     characterSpinner: {
       type: `number-spinner`,
       position: [314, 237],
       size: [75, 20],
-      options: { statId: `charisma` }
+      options: { statId: `charisma` },
     },
     healthSpinner: {
       type: `number-spinner`,
       position: [410, 144],
       size: [75, 20],
-      options: { statId: `hitPoints`, variant: `htft` }
+      options: { statId: `hitPoints`, variant: `htft` },
     },
     fatigueSpinner: {
       type: `number-spinner`,
       position: [410, 215],
       size: [75, 20],
-      options: { statId: `fatigue`, variant: `htft` }
-    }
-  }
+      options: { statId: `fatigue`, variant: `htft` },
+    },
+  },
 } satisfies WidgetDefinition
 
 export = definition

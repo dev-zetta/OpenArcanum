@@ -1,6 +1,11 @@
-export interface SchedulerOptions { tick: () => unknown; period?: number; delay?: number; stepPeriod?: number }
+export interface SchedulerOptions {
+  tick: () => unknown
+  period?: number
+  delay?: number
+  stepPeriod?: number
+}
 import EventEmitter from 'eventemitter3'
-import Utils from './Utils';
+import Utils from './Utils'
 
 const SIXTY_PER_SEC = 1000 / 60
 const LOOP_SLOW_THRESH = 0.3
@@ -11,7 +16,7 @@ const LOOP_SLOW_COUNT = 10
  *
  */
 export default class Scheduler {
-  declare options: Required<Pick<SchedulerOptions, "tick" | "period" | "delay">> & Pick<SchedulerOptions, "stepPeriod">
+  declare options: Required<Pick<SchedulerOptions, 'tick' | 'period' | 'delay'>> & Pick<SchedulerOptions, 'stepPeriod'>
   declare nextExecTime: number | null
   declare requestedDelay: number
   declare delayCounter: number
@@ -30,9 +35,9 @@ export default class Scheduler {
       {
         tick: () => {},
         period: SIXTY_PER_SEC,
-        delay: SIXTY_PER_SEC / 3
+        delay: SIXTY_PER_SEC / 3,
       },
-      options
+      options,
     )
     this.nextExecTime = null
     this.requestedDelay = 0
@@ -57,21 +62,14 @@ export default class Scheduler {
 
   nextTick() {
     let stepStartTime = Utils.getCurrentTimestamp()
-    if (
-      stepStartTime >
-      (this.nextExecTime ?? 0) + this.options.period * LOOP_SLOW_THRESH
-    ) {
+    if (stepStartTime > (this.nextExecTime ?? 0) + this.options.period * LOOP_SLOW_THRESH) {
       this.delayCounter++
     } else this.delayCounter = 0
 
     this.callTick()
-    this.nextExecTime =
-      stepStartTime + this.options.period + this.requestedDelay
+    this.nextExecTime = stepStartTime + this.options.period + this.requestedDelay
     this.requestedDelay = 0
-    setTimeout(
-      this.nextTick.bind(this),
-      this.nextExecTime - Utils.getCurrentTimestamp()
-    )
+    setTimeout(this.nextTick.bind(this), this.nextExecTime - Utils.getCurrentTimestamp())
   }
 
   callTick() {

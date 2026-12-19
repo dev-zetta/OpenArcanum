@@ -63,7 +63,11 @@ function sanitizeOutputSubdir(raw: unknown, fallback: string): string {
   return path.join(RESEARCH_ROOT, candidate)
 }
 
-async function runWrapped(command: string, args: readonly string[], timeoutMs = 180000): Promise<{ stdout: string; stderr: string }> {
+async function runWrapped(
+  command: string,
+  args: readonly string[],
+  timeoutMs = 180000,
+): Promise<{ stdout: string; stderr: string }> {
   const res = await execFileAsync(process.execPath, [LAUNCHER, command, ...args], {
     cwd: REPO_ROOT,
     timeout: timeoutMs,
@@ -88,8 +92,12 @@ async function handleOracleStatus(): Promise<ToolResult> {
 
   let ghidraInstalled = false
   try {
-    const prov = JSON.parse(fs.readFileSync(path.join(toolsDir, 'ghidra/provenance.json'), 'utf8')) as { directory?: string }
-    ghidraInstalled = Boolean(prov.directory && fs.existsSync(path.join(toolsDir, 'ghidra', prov.directory, 'support/analyzeHeadless')))
+    const prov = JSON.parse(fs.readFileSync(path.join(toolsDir, 'ghidra/provenance.json'), 'utf8')) as {
+      directory?: string
+    }
+    ghidraInstalled = Boolean(
+      prov.directory && fs.existsSync(path.join(toolsDir, 'ghidra', prov.directory, 'support/analyzeHeadless')),
+    )
   } catch {
     ghidraInstalled = false
   }
@@ -183,9 +191,7 @@ async function handleOracleWineCommand(args: Record<string, unknown>): Promise<T
   if (!ALLOWED_ORACLE_ACTIONS.has(action)) {
     return textResult(`Unsupported action "${action}". Allowed: ${[...ALLOWED_ORACLE_ACTIONS].join(', ')}`, true)
   }
-  const extra = Array.isArray(args.args)
-    ? args.args.filter((v): v is string => typeof v === 'string')
-    : []
+  const extra = Array.isArray(args.args) ? args.args.filter((v): v is string => typeof v === 'string') : []
   const res = await runWrapped('python3', [ORACLE_PY, action, ...extra], 180000)
   return textResult({
     ok: true,
@@ -198,27 +204,37 @@ async function handleOracleWineCommand(args: Record<string, unknown>): Promise<T
 const TOOLS = [
   {
     name: 'oracle_status',
-    description: 'Check local Ghidra 12.1.4, JDK 21, Wine 11.0, pre-analyzed Arcanum.exe Ghidra project, and Wine capture count.',
+    description:
+      'Check local Ghidra 12.1.4, JDK 21, Wine 11.0, pre-analyzed Arcanum.exe Ghidra project, and Wine capture count.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'ghidra_ui_audit',
-    description: 'Run headless Ghidra UI string/XREF/function extraction on Arcanum.exe (-noanalysis) into local-data/research/<outputDirName>.',
+    description:
+      'Run headless Ghidra UI string/XREF/function extraction on Arcanum.exe (-noanalysis) into local-data/research/<outputDirName>.',
     inputSchema: {
       type: 'object',
       properties: {
-        outputDirName: { type: 'string', description: 'Subdirectory name under local-data/research/ (alphanumeric, -, _, .).' },
+        outputDirName: {
+          type: 'string',
+          description: 'Subdirectory name under local-data/research/ (alphanumeric, -, _, .).',
+        },
         filter: { type: 'string', description: 'Optional substring filter or "all".' },
       },
     },
   },
   {
     name: 'ghidra_decompile',
-    description: 'Decompile 1 to 20 functions by hex address from the pre-analyzed Arcanum.exe Ghidra project into local-data/research/<outputDirName>.',
+    description:
+      'Decompile 1 to 20 functions by hex address from the pre-analyzed Arcanum.exe Ghidra project into local-data/research/<outputDirName>.',
     inputSchema: {
       type: 'object',
       properties: {
-        addresses: { type: 'array', items: { type: 'string' }, description: 'Hex addresses to decompile, e.g. ["0x0044b120"].' },
+        addresses: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Hex addresses to decompile, e.g. ["0x0044b120"].',
+        },
         outputDirName: { type: 'string', description: 'Subdirectory name under local-data/research/.' },
       },
       required: ['addresses'],
@@ -226,12 +242,17 @@ const TOOLS = [
   },
   {
     name: 'oracle_wine_command',
-    description: 'Run a bounded Wine oracle.py action (launch, capture, input, compare, stop, verify-source) on the isolated 800x600 Xvfb Arcanum.exe desktop.',
+    description:
+      'Run a bounded Wine oracle.py action (launch, capture, input, compare, stop, verify-source) on the isolated 800x600 Xvfb Arcanum.exe desktop.',
     inputSchema: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['launch', 'capture', 'input', 'compare', 'stop', 'verify-source'] },
-        args: { type: 'array', items: { type: 'string' }, description: 'Arguments passed after the action to oracle.py.' },
+        args: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Arguments passed after the action to oracle.py.',
+        },
       },
       required: ['action'],
     },
@@ -257,7 +278,10 @@ async function handleRequest(req: JsonRpcRequest): Promise<void> {
     }
     if (method === 'tools/call') {
       const name = typeof params?.name === 'string' ? params.name : ''
-      const toolArgs = (params?.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<string, unknown>
+      const toolArgs = (params?.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<
+        string,
+        unknown
+      >
       let result: ToolResult
       switch (name) {
         case 'oracle_status':

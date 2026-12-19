@@ -20,12 +20,12 @@ import type Database from './realm/Database'
 
 import Entity from './entity/Entity'
 import Utils from '../shared/misc/Utils'
-import GameWorld from './GameWorld';
+import GameWorld from './GameWorld'
 
-import Trace from './misc/Trace';
-import StepState from './StepState';
-import ClientEngine from '../client/ClientEngine';
-import ServerEngine from '../server/ServerEngine';
+import Trace from './misc/Trace'
+import StepState from './StepState'
+import ClientEngine from '../client/ClientEngine'
+import ServerEngine from '../server/ServerEngine'
 
 /**
  * EVENTS
@@ -265,20 +265,18 @@ export default class GameEngine {
   declare physicsEngine: Record<string, unknown> | null | undefined
   declare trace: Trace
 
-
   /**
    *
    */
   constructor(core: AGateEngine, options: EngineOptions) {
-    const defaultOpts = {traceLevel: Trace.TRACE_ERROR}
+    const defaultOpts = { traceLevel: Trace.TRACE_ERROR }
     this.options = Object.assign(defaultOpts, options)
-    this.trace = new Trace({traceLevel: this.options.traceLevel})
+    this.trace = new Trace({ traceLevel: this.options.traceLevel })
     this.core = core
 
     this.assetLoader = core.assetLoader
     this.events = core.eventEmitter
     this.database = core.database
-
   }
 
   /**
@@ -293,9 +291,7 @@ export default class GameEngine {
   /**
    *
    */
-  async load() {
-
-  }
+  async load() {}
 
   /**
    *
@@ -342,7 +338,7 @@ export default class GameEngine {
     //await this.engine.init()
 
     //if (this.options.server) {
-      if (this.options.standaloneMode !== true) await this.createServer()
+    if (this.options.standaloneMode !== true) await this.createServer()
     //}
   }
 
@@ -374,7 +370,9 @@ export default class GameEngine {
     } catch (error) {
       this.client.stop()
       throw error
-    } finally { options.signal?.removeEventListener('abort', cancel) }
+    } finally {
+      options.signal?.removeEventListener('abort', cancel)
+    }
   }
 
   /**
@@ -387,7 +385,7 @@ export default class GameEngine {
       listenPort: config.listenPort,
       debug: {},
       updateRate: 6,
-      timeoutInterval: 0 // no timeout
+      timeoutInterval: 0, // no timeout
     })
 
     await this.server.start()
@@ -395,8 +393,5 @@ export default class GameEngine {
     return this.server
   }
 
-  onClientCreated() {
-
-  }
-
+  onClientCreated() {}
 }

@@ -499,12 +499,12 @@ in these slow runs. The compared checkpoints include that pause boundary, for an
 observed total8000 native clock units, while the table times only the three
 explicit frames. Profiler timing is excluded from this table.
 
-| Run | Frame wall seconds | Process CPU seconds |
-| --- | ---: | ---: |
-| Baseline7134 | 11.831 | 17.825 |
-| Candidate7138 | 11.515 | 16.985 |
-| Baseline7139 | 11.871 | 18.333 |
-| Candidate7140 | 11.489 | 16.958 |
+| Run           | Frame wall seconds | Process CPU seconds |
+| ------------- | -----------------: | ------------------: |
+| Baseline7134  |             11.831 |              17.825 |
+| Candidate7138 |             11.515 |              16.985 |
+| Baseline7139  |             11.871 |              18.333 |
+| Candidate7140 |             11.489 |              16.958 |
 
 The candidate uses2.7–3.2% less wall time and4.7–7.5% less CPU in this bounded
 replay. It retains the existing512MiB Node heap,8MiB semi-space, Source data
@@ -865,12 +865,12 @@ is cached. Two alternating baseline/candidate pairs use the same checkpoint and
 six explicit250ms production frames per fresh process. Only the wall-clock
 interval driver is replaced; committed frame and animation-lane order stay intact.
 
-| Run | Six-frame wall time | Process CPU time |
-| --- | ---: | ---: |
-| Baseline1 |35.660s |56.160s |
-| Candidate1 |35.016s |53.226s |
-| Baseline2 |35.195s |53.571s |
-| Candidate2 |34.128s |50.295s |
+| Run        | Six-frame wall time | Process CPU time |
+| ---------- | ------------------: | ---------------: |
+| Baseline1  |             35.660s |          56.160s |
+| Candidate1 |             35.016s |          53.226s |
+| Baseline2  |             35.195s |          53.571s |
+| Candidate2 |             34.128s |          50.295s |
 
 All50 canonical output sections, excluding `savedAt`, are identical across the
 four runs. CPU time drops5.2% and6.1%; wall time drops1.8% and3.0%. These are small,
@@ -1238,13 +1238,13 @@ checkpoint sections and emits no page, with zero diagnostics and clean teardown.
 
 Fresh exact-executable Ghidra exports identify the remaining native obligations:
 
-| Native function | Required behavior |
-| --- | --- |
-| `4AD800` | Speaker object/critter restrictions, death/unconsciousness, AI disposition, priority2 admission and an existing interlocutor check |
-| `5680A0` | Offline application callback and its network handoff; this is separate from directly rendering a page |
-| `424070` | Genuine priority3 animation interruption before dialogue |
-| `441B20` / `433440` | Source location-derived facing and the original turn request, including its existing-goal checks |
-| `45EE30` | Combat-mode changes for the requested actor **and its followers** |
+| Native function     | Required behavior                                                                                                                  |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `4AD800`            | Speaker object/critter restrictions, death/unconsciousness, AI disposition, priority2 admission and an existing interlocutor check |
+| `5680A0`            | Offline application callback and its network handoff; this is separate from directly rendering a page                              |
+| `424070`            | Genuine priority3 animation interruption before dialogue                                                                           |
+| `441B20` / `433440` | Source location-derived facing and the original turn request, including its existing-goal checks                                   |
+| `45EE30`            | Combat-mode changes for the requested actor **and its followers**                                                                  |
 
 That delivery's Native PC-motion profile explicitly rejected automatic dialogue.
 It cannot gain acceptance by sending a page, changing a raw pose or omitting a

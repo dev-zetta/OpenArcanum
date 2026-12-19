@@ -16,18 +16,18 @@ named enums. The result retains requested fields, separately resolved fields,
 normalization reasons, original source entry, runtime resource path and an
 editable visual descriptor.
 
-| Bits | Original selector |
-| --- | --- |
-| 28–31 | Type, requiring Critter ordinal 2 |
-| 27 | Gender: Female 0 / Male 1 |
+| Bits  | Original selector                                 |
+| ----- | ------------------------------------------------- |
+| 28–31 | Type, requiring Critter ordinal 2                 |
+| 27    | Gender: Female 0 / Male 1                         |
 | 24–26 | Body: Human, Dwarf, Gnome/Halfling, HalfOgre, Elf |
-| 20–23 | Armor |
-| 19 | Shield |
-| 14–18 | Frame |
-| 11–13 | Rotation |
-| 6–10 | Animation |
-| 4–5 | Palette |
-| 0–3 | Weapon |
+| 20–23 | Armor                                             |
+| 19    | Shield                                            |
+| 14–18 | Frame                                             |
+| 11–13 | Rotation                                          |
+| 6–10  | Animation                                         |
+| 4–5   | Palette                                           |
+| 0–3   | Weapon                                            |
 
 Art body is separate from character race. `0x2c002000` retains body 4, Male,
 Underwear, no shield/weapon, Stand, South, frame/palette 0. It resolves to

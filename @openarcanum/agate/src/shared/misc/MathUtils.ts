@@ -20,17 +20,13 @@ export default class MathUtils {
     if (start - end > wrapTest / 2) end += wrapTest
     else if (end - start > wrapTest / 2) start += wrapTest
     if (Math.abs(start - end) > wrapTest / 3) {
-      console.log(
-        `wrap interpolation is close to limit.  Not sure which edge to wrap to.`
-      )
+      console.log(`wrap interpolation is close to limit.  Not sure which edge to wrap to.`)
     }
     return (end - start) * percent
   }
 
   static interpolateWithWrapping(start: number, end: number, percent: number, wrapMin: number, wrapMax: number) {
-    let interpolatedVal =
-      start +
-      this.interpolateDeltaWithWrapping(start, end, percent, wrapMin, wrapMax)
+    let interpolatedVal = start + this.interpolateDeltaWithWrapping(start, end, percent, wrapMin, wrapMax)
     let wrapLength = wrapMax - wrapMin
     if (interpolatedVal >= wrapLength) interpolatedVal -= wrapLength
     if (interpolatedVal < 0) interpolatedVal += wrapLength

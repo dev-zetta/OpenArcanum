@@ -8,8 +8,6 @@ import GuiWindow from '../gui-window'
 import { action } from '@ember/object'
 import { service } from '@ember/service'
 
-
-
 class GuiGoogleAuth extends GuiWindow {
   @service
   declare google: import('../../google/service').default
@@ -19,20 +17,19 @@ class GuiGoogleAuth extends GuiWindow {
 
   default: WidgetDefinition = {
     type: `google-auth`,
-    size: [300, 200]
+    size: [300, 200],
   }
 
   /**
    *
    */
 
-
   /**
    *
    */
-  didInsertElement() : this {
+  didInsertElement(): this {
     super.didInsertElement()
-  
+
     return this
   }
 

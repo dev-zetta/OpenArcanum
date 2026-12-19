@@ -11,14 +11,14 @@ item-spell2/FX2 content; general targets and combat integration remain open.
 The checked `OriginalItemSpell189` reader retains the complete SpellList and
 MagicTech supplier hashes, action masks, source rows and six ordered components:
 
-|Row|Action|Operation|
-|---|---|---|
-|12455|Begin|Add25 separate copies of effect318, cause6|
-|12456|Begin|Heal25 HP, native damage type0|
-|12457|Begin|Heal25 fatigue, native damage type4|
-|12458|Begin|Play EyeCandy component2 forward|
-|12459|End|Remove25 first-matching copies of effect318|
-|12460|End|Play EyeCandy component2 in reverse|
+| Row   | Action | Operation                                   |
+| ----- | ------ | ------------------------------------------- |
+| 12455 | Begin  | Add25 separate copies of effect318, cause6  |
+| 12456 | Begin  | Heal25 HP, native damage type0              |
+| 12457 | Begin  | Heal25 fatigue, native damage type4         |
+| 12458 | Begin  | Play EyeCandy component2 forward            |
+| 12459 | End    | Remove25 first-matching copies of effect318 |
+| 12460 | End    | Play EyeCandy component2 in reverse         |
 
 The separate original `effect.mes` row318 is `maxhps +1, maxfatigue +1`.
 Native `00451F20` invokes the ordinary effect installation/removal operation

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type {OriginalNewspaperElement, OriginalWrittenParagraph, OriginalWrittenRect} from './NewspaperDocument'
+import type { OriginalNewspaperElement, OriginalWrittenParagraph, OriginalWrittenRect } from './NewspaperDocument'
 
 export type OriginalWrittenTextKind = 'book' | 'note' | 'telegram' | 'plaque'
 export type OriginalWrittenTextSubtype = 0 | 1 | 3 | 6
@@ -14,7 +14,8 @@ export interface OriginalWrittenDocument {
   readonly separator: string
   readonly columns: readonly OriginalWrittenRect[]
   readonly elements: readonly OriginalNewspaperElement[]
-  readonly footer: Readonly<{paragraph: OriginalWrittenParagraph; rect: OriginalWrittenRect}> | null
+  readonly footer: Readonly<{ paragraph: OriginalWrittenParagraph; rect: OriginalWrittenRect }> | null
 }
 
-export const ORIGINAL_WRITTEN_SUBTYPES: Readonly<Record<OriginalWrittenTextKind, OriginalWrittenTextSubtype>> = Object.freeze({book: 0, note: 1, telegram: 3, plaque: 6})
+export const ORIGINAL_WRITTEN_SUBTYPES: Readonly<Record<OriginalWrittenTextKind, OriginalWrittenTextSubtype>> =
+  Object.freeze({ book: 0, note: 1, telegram: 3, plaque: 6 })

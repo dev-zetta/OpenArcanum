@@ -65,15 +65,18 @@ export interface ActorCharacterRecordsSnapshot {
  * isolated record partition keyed by actorId.
  */
 export default class CharacterRecordsLedger {
-  readonly #actors = new Map<string, {
-    fateAvailable: number
-    fateEarnedDeeds: Set<string>
-    queuedFateAction: FateActionKind | null
-    blessingsAndCurses: Map<string, BlessingOrCurseRecord>
-    reputations: Map<string, ReputationRecord>
-    killsByPrototype: Map<string, number>
-    injuries: Map<string, InjuryRecord>
-  }>()
+  readonly #actors = new Map<
+    string,
+    {
+      fateAvailable: number
+      fateEarnedDeeds: Set<string>
+      queuedFateAction: FateActionKind | null
+      blessingsAndCurses: Map<string, BlessingOrCurseRecord>
+      reputations: Map<string, ReputationRecord>
+      killsByPrototype: Map<string, number>
+      injuries: Map<string, InjuryRecord>
+    }
+  >()
 
   private ensure(actorId: string) {
     let row = this.#actors.get(actorId)
@@ -130,7 +133,11 @@ export default class CharacterRecordsLedger {
     return true
   }
 
-  grantBlessingOrCurse(actorId: string, record: Omit<BlessingOrCurseRecord, 'grantedAt'>, now = new Date().toISOString()): void {
+  grantBlessingOrCurse(
+    actorId: string,
+    record: Omit<BlessingOrCurseRecord, 'grantedAt'>,
+    now = new Date().toISOString(),
+  ): void {
     const row = this.ensure(actorId)
     row.blessingsAndCurses.set(record.id, Object.freeze({ ...record, grantedAt: now }))
   }
@@ -161,7 +168,17 @@ export default class CharacterRecordsLedger {
     now = new Date().toISOString(),
   ): void {
     const row = this.ensure(actorId)
-    row.injuries.set(id, Object.freeze({ id, kind, penalty: Object.freeze({ ...penalty }), active: true, inflictedAt: now, healedAt: null }))
+    row.injuries.set(
+      id,
+      Object.freeze({
+        id,
+        kind,
+        penalty: Object.freeze({ ...penalty }),
+        active: true,
+        inflictedAt: now,
+        healedAt: null,
+      }),
+    )
   }
 
   /** Healing clears active penalty while permanently retaining the injury history entry. */

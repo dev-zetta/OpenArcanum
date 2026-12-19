@@ -1,13 +1,23 @@
 import type { Type } from '@warp-drive/core/types/symbols'
 import Model, { attr, hasMany, belongsTo } from '@ember-data/model'
 import { computed } from '@ember/object'
-import type { WidgetDefinition, WidgetOptions, WidgetHooks, WidgetStyle, WidgetPosition, WidgetSize, WidgetAnimation } from '../types/widgets'
+import type {
+  WidgetDefinition,
+  WidgetOptions,
+  WidgetHooks,
+  WidgetStyle,
+  WidgetPosition,
+  WidgetSize,
+  WidgetAnimation,
+} from '../types/widgets'
 
 export default class GuiWidgetModel extends Model {
   declare [Type]: 'gui-widget'
   @attr('string') declare name: string
   @attr('string') declare type: string
-  @computed('type') get componentName(): string { return `gui-${this.type || 'widget'}` }
+  @computed('type') get componentName(): string {
+    return `gui-${this.type || 'widget'}`
+  }
   @attr('string') declare sprite: string | null
   @attr() declare position: WidgetPosition | [string | number, string | number] | string | null
   @attr() declare size: WidgetSize | [string | number, string | number] | null
@@ -23,6 +33,5 @@ export default class GuiWidgetModel extends Model {
   @belongsTo('gui-widget', { async: false, inverse: 'components' }) declare parent: GuiWidgetModel | null
   @hasMany('gui-widget', { async: false, inverse: 'parent' }) declare components: GuiWidgetModel[]
 }
-
 
 export type { WidgetDefinition }

@@ -22,8 +22,20 @@ function listGuiScripts(directory: string): string[] {
 function browserShimsPlugin(): Plugin {
   const guiFiles = listGuiScripts(guiScriptsRoot)
   const serverOnlyNames = new Set([
-    'node:fs', 'fs', 'node:module', 'module', 'node:console', 'console',
-    'node:process', 'process', 'node:zlib', 'zlib', 'node-stream-zip', 'workerpool', 'find', 'socket.io'
+    'node:fs',
+    'fs',
+    'node:module',
+    'module',
+    'node:console',
+    'console',
+    'node:process',
+    'process',
+    'node:zlib',
+    'zlib',
+    'node-stream-zip',
+    'workerpool',
+    'find',
+    'socket.io',
   ])
   return {
     name: 'openarcanum-browser-shims',
@@ -31,10 +43,13 @@ function browserShimsPlugin(): Plugin {
       pluginBuild.onResolve({ filter: /^(?:node:)?crypto$/ }, () => ({ path: path.join(shims, 'crypto.ts') }))
       pluginBuild.onResolve({ filter: /^(?:node:)?util$/ }, () => ({ path: path.join(shims, 'util.ts') }))
       pluginBuild.onResolve({ filter: /^(?:node:)?path$/ }, () => ({ path: path.join(shims, 'path.ts') }))
-      pluginBuild.onResolve({ filter: /^(?:node:)?(?:fs|module|console|process|zlib)$|^(?:node-stream-zip|workerpool|find|socket\.io)$/ }, args => {
-        if (serverOnlyNames.has(args.path)) return { path: path.join(shims, 'server-only.ts') }
-        return null
-      })
+      pluginBuild.onResolve(
+        { filter: /^(?:node:)?(?:fs|module|console|process|zlib)$|^(?:node-stream-zip|workerpool|find|socket\.io)$/ },
+        args => {
+          if (serverOnlyNames.has(args.path)) return { path: path.join(shims, 'server-only.ts') }
+          return null
+        },
+      )
       pluginBuild.onResolve({ filter: /(?:^|\/)ServerEngine(?:\.ts)?$/ }, args => {
         if (args.importer.includes(`${path.sep}@openarcanum${path.sep}agate${path.sep}src${path.sep}`)) {
           return { path: path.join(shims, 'server-only.ts') }
@@ -49,7 +64,7 @@ function browserShimsPlugin(): Plugin {
       })
       pluginBuild.onResolve({ filter: /browser-shims\/gui-scripts(?:\.ts)?$/ }, () => ({
         path: 'openarcanum-static-gui-scripts',
-        namespace: 'openarcanum-virtual'
+        namespace: 'openarcanum-virtual',
       }))
       pluginBuild.onLoad({ filter: /^openarcanum-static-gui-scripts$/, namespace: 'openarcanum-virtual' }, () => {
         const lines: string[] = []
@@ -63,7 +78,7 @@ function browserShimsPlugin(): Plugin {
         lines.push(`export const staticGuiScripts = [${entries.join(', ')}]`)
         return { contents: lines.join('\n'), loader: 'ts', resolveDir: root }
       })
-    }
+    },
   }
 }
 

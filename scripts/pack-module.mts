@@ -29,8 +29,9 @@ async function streamLooseEntriesToWriter(rootDir: string, writer: OamodArchiveW
 
   async function walk(relPosix: string): Promise<void> {
     const absDir = relPosix ? path.join(realRoot, ...relPosix.split('/')) : realRoot
-    const children = (await fs.promises.readdir(absDir, { withFileTypes: true }))
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    const children = (await fs.promises.readdir(absDir, { withFileTypes: true })).sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    )
 
     for (const child of children) {
       if (child.name === '.fbcache' || child.name === '.DS_Store') continue
@@ -116,21 +117,27 @@ async function main(): Promise<void> {
         extension: values.extension,
         limit: 50,
       })
-      console.log(JSON.stringify({
-        file: path.resolve(values.inspect),
-        entryCount: reader.entryCount,
-        prefix: values.prefix ?? '',
-        shownMatches: matches.length,
-        entries: matches.map(m => ({
-          path: m.path,
-          compression: m.compression === 'store' ? 'store-aligned64' : m.compression,
-          packedBytes: m.packedBytes,
-          unpackedBytes: m.unpackedBytes,
-          dataOffset: m.dataOffset,
-          aligned64: m.compression === 'store' ? m.dataOffset % 64 === 0 : null,
-          sha256: m.sha256,
-        })),
-      }, null, 2))
+      console.log(
+        JSON.stringify(
+          {
+            file: path.resolve(values.inspect),
+            entryCount: reader.entryCount,
+            prefix: values.prefix ?? '',
+            shownMatches: matches.length,
+            entries: matches.map(m => ({
+              path: m.path,
+              compression: m.compression === 'store' ? 'store-aligned64' : m.compression,
+              packedBytes: m.packedBytes,
+              unpackedBytes: m.unpackedBytes,
+              dataOffset: m.dataOffset,
+              aligned64: m.compression === 'store' ? m.dataOffset % 64 === 0 : null,
+              sha256: m.sha256,
+            })),
+          },
+          null,
+          2,
+        ),
+      )
     } finally {
       reader.close()
     }
@@ -152,12 +159,18 @@ async function main(): Promise<void> {
     throw new Error(`Unsupported --compression "${String(compression)}" (expected zstd, deflate, or store)`)
   }
   const result = await packModuleDirectory(values.in, values.out, { textCompression: compression })
-  console.log(JSON.stringify({
-    inDir: path.resolve(values.in),
-    outArchive: path.resolve(values.out),
-    compression,
-    ...result,
-  }, null, 2))
+  console.log(
+    JSON.stringify(
+      {
+        inDir: path.resolve(values.in),
+        outArchive: path.resolve(values.out),
+        compression,
+        ...result,
+      },
+      null,
+      2,
+    ),
+  )
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

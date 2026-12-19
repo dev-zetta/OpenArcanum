@@ -3,7 +3,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import StreamZip from 'node-stream-zip'
 import { OamodArchiveReader, type OamodIndexedRecord } from '../modules/OamodArchive'
-import { RuntimeFlatBufferCache, type AtlasStageFlatBufferView, type KeyValueBankFlatBufferView, type SectorFlatBufferView } from '../cache/RuntimeFlatBufferCache'
+import {
+  RuntimeFlatBufferCache,
+  type AtlasStageFlatBufferView,
+  type KeyValueBankFlatBufferView,
+  type SectorFlatBufferView,
+} from '../cache/RuntimeFlatBufferCache'
 
 const MAX_PATH_LENGTH = 2048
 const MAX_CANDIDATES = 16
@@ -48,7 +53,15 @@ export class MainAssetHost {
   private archiveByteCacheBytes = 0
   private readonly maxArchiveByteCacheBytes: number
 
-  constructor(dataPath: string, options?: { readonly cacheDirectory?: string; readonly maxCacheMemoryBytes?: number; readonly maxCacheDiskBytes?: number; readonly maxArchiveByteCacheBytes?: number }) {
+  constructor(
+    dataPath: string,
+    options?: {
+      readonly cacheDirectory?: string
+      readonly maxCacheMemoryBytes?: number
+      readonly maxCacheDiskBytes?: number
+      readonly maxArchiveByteCacheBytes?: number
+    },
+  ) {
     this.configuredRoot = path.resolve(dataPath)
     this.maxArchiveByteCacheBytes = options?.maxArchiveByteCacheBytes ?? DEFAULT_ARCHIVE_BYTE_CACHE_LIMIT
     const cacheDir = options?.cacheDirectory ?? path.join(this.configuredRoot, '.fbcache')
@@ -180,10 +193,18 @@ export class MainAssetHost {
     const candidate = virtual ? path.resolve(rootReal, ...virtual.split('/')) : rootReal
     if (!isContained(rootReal, candidate)) return null
     let realCandidate: string
-    try { realCandidate = fs.realpathSync(candidate) } catch { return null }
+    try {
+      realCandidate = fs.realpathSync(candidate)
+    } catch {
+      return null
+    }
     if (!isContained(rootReal, realCandidate)) return null
     let stat: fs.Stats
-    try { stat = fs.statSync(realCandidate) } catch { return null }
+    try {
+      stat = fs.statSync(realCandidate)
+    } catch {
+      return null
+    }
     if (expectedKind === 'file' && !stat.isFile()) return null
     if (expectedKind === 'dir' && !stat.isDirectory()) return null
     return realCandidate
@@ -208,7 +229,9 @@ export class MainAssetHost {
     if (this.disposed) throw new Error('Asset host has been disposed')
     if (this.archiveEntries) return
     if (this.initPromise) return this.initPromise
-    this.initPromise = this.openArchives().finally(() => { this.initPromise = null })
+    this.initPromise = this.openArchives().finally(() => {
+      this.initPromise = null
+    })
     return this.initPromise
   }
 
@@ -264,8 +287,20 @@ export class MainAssetHost {
       this.archives = openedZips
       this.archiveEntries = entries
     } catch (error) {
-      for (const oamod of openedOamods) { try { oamod.close() } catch { /* ignore */ } }
-      for (const zip of openedZips) { try { zip.close() } catch { /* ignore */ } }
+      for (const oamod of openedOamods) {
+        try {
+          oamod.close()
+        } catch {
+          /* ignore */
+        }
+      }
+      for (const zip of openedZips) {
+        try {
+          zip.close()
+        } catch {
+          /* ignore */
+        }
+      }
       throw error
     }
   }
@@ -366,7 +401,13 @@ export class MainAssetHost {
   /** Direct O(1) sub-range byte seek for streaming STORE entries in .oamod or loose disk files. */
   async readFileRange(rawPath: unknown, offset: number, length: number): Promise<Uint8Array | null> {
     if (this.disposed) return null
-    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 0 || length > MAX_READ_BYTES) {
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      !Number.isSafeInteger(length) ||
+      length < 0 ||
+      length > MAX_READ_BYTES
+    ) {
       throw new RangeError('Invalid byte seek range')
     }
     const virtual = this.resolveVirtualPath(rawPath)
@@ -397,7 +438,10 @@ export class MainAssetHost {
   }
 
   /** Fast O(log N + K) prefix & extension search across mounted .oamod archives + loose overrides. */
-  async searchAssets(prefix = '', options?: { readonly extension?: string; readonly limit?: number }): Promise<readonly string[]> {
+  async searchAssets(
+    prefix = '',
+    options?: { readonly extension?: string; readonly limit?: number },
+  ): Promise<readonly string[]> {
     if (this.disposed) return []
     const virtual = this.resolveVirtualPath(prefix)
     if (virtual === null) return []
@@ -407,7 +451,10 @@ export class MainAssetHost {
     const found = new Map<string, string>()
 
     for (const oamod of this.oamodArchives) {
-      const matches: readonly OamodIndexedRecord[] = oamod.searchPrefix(virtual, { extension: ext || undefined, limit: maxOut })
+      const matches: readonly OamodIndexedRecord[] = oamod.searchPrefix(virtual, {
+        extension: ext || undefined,
+        limit: maxOut,
+      })
       for (const m of matches) found.set(m.lowerPath, m.path)
     }
     return [...found.values()].sort().slice(0, maxOut)
@@ -505,8 +552,11 @@ export class MainAssetHost {
     const diskDir = this.resolveConfinedDiskPath(virtual, 'dir')
     if (diskDir) {
       let diskEntries: fs.Dirent[]
-      try { diskEntries = await fs.promises.readdir(diskDir, { withFileTypes: true }) }
-      catch { diskEntries = [] }
+      try {
+        diskEntries = await fs.promises.readdir(diskDir, { withFileTypes: true })
+      } catch {
+        diskEntries = []
+      }
       for (const entry of diskEntries) {
         if (entry.name === '.' || entry.name === '..') continue
         const childVirtual = `${prefix}${entry.name}`
@@ -528,10 +578,18 @@ export class MainAssetHost {
   dispose(): void {
     this.disposed = true
     for (const oamod of this.oamodArchives) {
-      try { oamod.close() } catch { /* ignore */ }
+      try {
+        oamod.close()
+      } catch {
+        /* ignore */
+      }
     }
     for (const zip of this.archives) {
-      try { zip.close() } catch { /* ignore */ }
+      try {
+        zip.close()
+      } catch {
+        /* ignore */
+      }
     }
     this.oamodArchives = []
     this.archives = []

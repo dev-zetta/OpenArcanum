@@ -31,7 +31,9 @@ export interface BetaActorSnapshot {
   readonly unconscious: boolean
   readonly aptitude: number
   readonly attributes: Readonly<Record<string, number>>
-  readonly skills: Readonly<Record<string, { readonly ranks: number; readonly training: 'none' | 'apprentice' | 'expert' | 'master' }>>
+  readonly skills: Readonly<
+    Record<string, { readonly ranks: number; readonly training: 'none' | 'apprentice' | 'expert' | 'master' }>
+  >
   readonly autoLevelSchemeId: string | null
   readonly fatePoints: number
   readonly queuedFateAction: string | null
@@ -41,7 +43,12 @@ export interface BetaActorSnapshot {
   readonly kills: number
   readonly healedInjuries: readonly string[]
   readonly knownSpells: readonly string[]
-  readonly maintainedSpells: readonly { readonly instanceId?: string; readonly spellId: string; readonly targetId: string | null; readonly fatiguePerTick: number }[]
+  readonly maintainedSpells: readonly {
+    readonly instanceId?: string
+    readonly spellId: string
+    readonly targetId: string | null
+    readonly fatiguePerTick: number
+  }[]
   readonly identifiedItems: readonly string[]
   readonly disciplines: Readonly<Record<string, number>>
   readonly knownSchematics: readonly string[]
@@ -49,7 +56,17 @@ export interface BetaActorSnapshot {
   readonly spottedTrapIds: readonly string[]
   readonly discoveredLocations: readonly string[]
   readonly rumors: readonly string[]
-  readonly inventory: readonly { readonly id: string; readonly name: string; readonly category: string; readonly quantity: number; readonly condition: number; readonly maxCondition: number; readonly weight: number; readonly baseValue: number; readonly identified: boolean }[]
+  readonly inventory: readonly {
+    readonly id: string
+    readonly name: string
+    readonly category: string
+    readonly quantity: number
+    readonly condition: number
+    readonly maxCondition: number
+    readonly weight: number
+    readonly baseValue: number
+    readonly identified: boolean
+  }[]
 }
 
 export interface BetaTurnBasedSnapshot {
@@ -78,7 +95,14 @@ export interface BetaWorldClockSnapshot {
 export interface BetaOverlandSnapshot {
   readonly currentLocationId: string
   readonly discoveredLocationIds: readonly string[]
-  readonly availableLocations: readonly { readonly id: string; readonly name: string; readonly x: number; readonly y: number; readonly terrain: string; readonly discovered: boolean }[]
+  readonly availableLocations: readonly {
+    readonly id: string
+    readonly name: string
+    readonly x: number
+    readonly y: number
+    readonly terrain: string
+    readonly discovered: boolean
+  }[]
 }
 
 export interface BetaCoopDialogueSnapshot {
@@ -146,7 +170,12 @@ export interface BetaOverlandEncounterSnapshot {
   readonly id: string
   readonly terrain: string
   readonly title: string
-  readonly enemies: readonly { readonly id: string; readonly name: string; readonly hp: number; readonly maxHp: number }[]
+  readonly enemies: readonly {
+    readonly id: string
+    readonly name: string
+    readonly hp: number
+    readonly maxHp: number
+  }[]
 }
 
 export interface BetaFastTravelSnapshot {
@@ -209,7 +238,12 @@ export interface BetaGameplaySnapshot {
   readonly overland: BetaOverlandSnapshot
   readonly visibleTraps: readonly BetaVisibleTrapSnapshot[]
   readonly activeDialogue: BetaCoopDialogueSnapshot | null
-  readonly sharedQuests: readonly { readonly id: string; readonly title: string; readonly status: 'active' | 'completed' | 'failed'; readonly rewardClaimed: boolean }[]
+  readonly sharedQuests: readonly {
+    readonly id: string
+    readonly title: string
+    readonly status: 'active' | 'completed' | 'failed'
+    readonly rewardClaimed: boolean
+  }[]
   readonly epilogue: BetaEpilogueSnapshot | null
   readonly partyActors?: readonly BetaRemoteActorPresence[]
   readonly fastTravel?: BetaFastTravelSnapshot

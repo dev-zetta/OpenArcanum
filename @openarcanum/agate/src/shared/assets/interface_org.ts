@@ -854,5 +854,5 @@ export default {
   843: `MP_KICK`,
   844: `MP_BAN`,
   845: `BlockedShot`,
-  846: `Magic-Tech-Penalty`
+  846: `Magic-Tech-Penalty`,
 }

@@ -9,9 +9,9 @@ const definition = {
   visible: false,
   style: { zIndex: 1060 },
   options: {
-    title: `Save & Load Game`
+    title: `Save & Load Game`,
   },
-  components: {}
+  components: {},
 } satisfies WidgetDefinition
 
 export = definition

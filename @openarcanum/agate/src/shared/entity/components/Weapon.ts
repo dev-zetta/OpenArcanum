@@ -1,5 +1,13 @@
-
-export type Magic = { hitAdjustment: number; speedAdjustment: number; rangeAdjustment: number; minStrengthAdjustment: number; criticalHitChance: number; criticalHitEffect: number; criticalMissChance: number; criticalMissEffect: number }
+export type Magic = {
+  hitAdjustment: number
+  speedAdjustment: number
+  rangeAdjustment: number
+  minStrengthAdjustment: number
+  criticalHitChance: number
+  criticalHitEffect: number
+  criticalMissChance: number
+  criticalMissEffect: number
+}
 import Component from './Component'
 
 export default class Weapon extends Component {
@@ -16,10 +24,9 @@ export default class Weapon extends Component {
   declare criticalHitChart: number
   declare criticalMissChart: number
 
-
-                    // art
-                  // art
-                       // art
+  // art
+  // art
+  // art
 
   /**
    *
@@ -28,7 +35,7 @@ export default class Weapon extends Component {
     super()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
   }
 }

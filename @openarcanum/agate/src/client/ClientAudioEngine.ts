@@ -119,7 +119,12 @@ export class WebAudioBusBackend implements AudioBusBackend {
       const ctx = this.#context
       const now = ctx.currentTime
       const sid = options.soundId.toLowerCase()
-      const spec: { readonly freqs: readonly number[]; readonly type: OscillatorType; readonly durSec: number; readonly amp: number } =
+      const spec: {
+        readonly freqs: readonly number[]
+        readonly type: OscillatorType
+        readonly durSec: number
+        readonly amp: number
+      } =
         sid.includes('levelup') || sid.includes('victory')
           ? { freqs: [392, 493.88, 587.33], type: 'triangle', durSec: 0.34, amp: 0.16 }
           : sid.includes('fate')
@@ -220,7 +225,11 @@ export default class ClientAudioEngine {
     this.#applyMixerGains()
   }
 
-  updateMixer(patch: Omit<Partial<AudioMixerSettings>, 'categories'> & { readonly categories?: Partial<Record<AudioCategory, number>> }): AudioMixerSettings {
+  updateMixer(
+    patch: Omit<Partial<AudioMixerSettings>, 'categories'> & {
+      readonly categories?: Partial<Record<AudioCategory, number>>
+    },
+  ): AudioMixerSettings {
     this.#mixer = normalizeAudioMixer({
       ...this.#mixer,
       ...patch,
@@ -253,7 +262,13 @@ export default class ClientAudioEngine {
       const voiceRes = this.#voice.playLine(cue.soundId, Boolean(url))
       let played = false
       if (effectiveGain > 0 && voiceRes.playing && url && this.#unlocked) {
-        played = await this.#backend.playToneOrBuffer({ category: 'voice', soundId: cue.soundId, gain: effectiveGain, pan, url })
+        played = await this.#backend.playToneOrBuffer({
+          category: 'voice',
+          soundId: cue.soundId,
+          gain: effectiveGain,
+          pan,
+          url,
+        })
       }
       const record: PlayedAudioRecord = {
         category: 'voice',

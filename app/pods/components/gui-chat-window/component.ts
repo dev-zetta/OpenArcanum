@@ -11,12 +11,10 @@ import GuiWidget from '../gui-widget'
 class GuiChatWindow extends GuiWidget {
   default: WidgetDefinition = {
     type: `chat-window`,
-    size: [`100%`, `100%`]
+    size: [`100%`, `100%`],
   }
 
-
-
-  didInsertElement() : this {
+  didInsertElement(): this {
     super.didInsertElement()
     /*var bw = requireNode('electron').remote.BrowserWindow;
     var ei = bw.getDevToolsExtensions()['Ember Inspector'];
@@ -60,7 +58,7 @@ class GuiChatWindow extends GuiWidget {
         ]
       })*/
     //})
-  
+
     return this
   }
 }

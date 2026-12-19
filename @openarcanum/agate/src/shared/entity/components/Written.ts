@@ -5,7 +5,6 @@ export default class Written extends Component {
   declare textStartLine: number
   declare textEndLine: number
 
-
   /**
    *
    */
@@ -13,7 +12,7 @@ export default class Written extends Component {
     super()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
   }
 }

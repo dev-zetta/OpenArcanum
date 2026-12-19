@@ -68,10 +68,35 @@ export default class Body {
   declare overlapZ: number
   declare embedded: boolean
   declare collideWorldBounds: boolean
-  declare checkCollision: { "none": boolean; "any": boolean; "up": boolean; "down": boolean; "frontX": boolean; "frontY": boolean; "backX": boolean; "backY": boolean }
-  declare touching: { "none": boolean; "up": boolean; "down": boolean; "frontX": boolean; "frontY": boolean; "backX": boolean; "backY": boolean }
-  declare wasTouching: { "none": boolean; "up": boolean; "down": boolean; "frontX": boolean; "frontY": boolean; "backX": boolean; "backY": boolean }
-  declare blocked: { "up": boolean; "down": boolean; "frontX": boolean; "frontY": boolean; "backX": boolean; "backY": boolean }
+  declare checkCollision: {
+    none: boolean
+    any: boolean
+    up: boolean
+    down: boolean
+    frontX: boolean
+    frontY: boolean
+    backX: boolean
+    backY: boolean
+  }
+  declare touching: {
+    none: boolean
+    up: boolean
+    down: boolean
+    frontX: boolean
+    frontY: boolean
+    backX: boolean
+    backY: boolean
+  }
+  declare wasTouching: {
+    none: boolean
+    up: boolean
+    down: boolean
+    frontX: boolean
+    frontY: boolean
+    backX: boolean
+    backY: boolean
+  }
+  declare blocked: { up: boolean; down: boolean; frontX: boolean; frontY: boolean; backX: boolean; backY: boolean }
   declare dirty: boolean
   declare skipTree: boolean
   declare _reset: boolean
@@ -80,7 +105,7 @@ export default class Body {
   declare _dx: number
   declare _dy: number
   declare _dz: number
-  declare _corners: (InstanceType<typeof Point3>)[]
+  declare _corners: InstanceType<typeof Point3>[]
 
   constructor(world: World, sprite: PhysicsSprite) {
     this.world = world
@@ -195,7 +220,7 @@ export default class Body {
     this.center = new Point3(
       sprite.isoX + this.halfWidthX,
       sprite.isoY + this.halfWidthY,
-      sprite.isoZ + this.halfHeight
+      sprite.isoZ + this.halfHeight,
     )
 
     /**
@@ -376,7 +401,7 @@ export default class Body {
       frontX: true,
       frontY: true,
       backX: true,
-      backY: true
+      backY: true,
     }
 
     /**
@@ -391,7 +416,7 @@ export default class Body {
       frontX: false,
       frontY: false,
       backX: false,
-      backY: false
+      backY: false,
     }
 
     /**
@@ -405,7 +430,7 @@ export default class Body {
       frontX: false,
       frontY: false,
       backX: false,
-      backY: false
+      backY: false,
     }
 
     /**
@@ -419,7 +444,7 @@ export default class Body {
       frontX: false,
       frontY: false,
       backX: false,
-      backY: false
+      backY: false,
     }
 
     /**
@@ -480,11 +505,7 @@ export default class Body {
       new Point3(this.x + this.widthX, this.y, this.z),
       new Point3(this.x + this.widthX, this.y, this.z + this.height),
       new Point3(this.x + this.widthX, this.y + this.widthY, this.z),
-      new Point3(
-        this.x + this.widthX,
-        this.y + this.widthY,
-        this.z + this.height
-      )
+      new Point3(this.x + this.widthX, this.y + this.widthY, this.z + this.height),
     ]
   }
 
@@ -510,7 +531,7 @@ export default class Body {
       this.center.setTo(
         this.position.x + this.halfWidthX,
         this.position.y + this.halfWidthY,
-        this.position.z + this.halfHeight
+        this.position.z + this.halfHeight,
       )
 
       this._reset = true
@@ -559,14 +580,8 @@ export default class Body {
     this.updateBounds()
 
     //  Working out how to incorporate anchors into this was... fun.
-    this.position.x =
-      this.sprite!.isoX +
-      (this.widthX * -this.sprite!.originX + this.widthX * 0.5) +
-      this.offset.x
-    this.position.y =
-      this.sprite!.isoY +
-      (this.widthY * this.sprite!.originX - this.widthY * 0.5) +
-      this.offset.y
+    this.position.x = this.sprite!.isoX + (this.widthX * -this.sprite!.originX + this.widthX * 0.5) + this.offset.x
+    this.position.y = this.sprite!.isoY + (this.widthY * this.sprite!.originX - this.widthY * 0.5) + this.offset.y
     this.position.z =
       this.sprite!.isoZ -
       Math.abs(this.sprite!.height) * (1 - this.sprite!.originY) +
@@ -586,25 +601,15 @@ export default class Body {
     if (this.moves) {
       this.scene.physics.world.updateMotion(this)
 
-      this.newVelocity.set(
-        this.velocity.x * delta,
-        this.velocity.y * delta,
-        this.velocity.z * delta
-      )
+      this.newVelocity.set(this.velocity.x * delta, this.velocity.y * delta, this.velocity.z * delta)
 
       this.position.x += this.newVelocity.x
       this.position.y += this.newVelocity.y
       this.position.z += this.newVelocity.z
 
-      if (
-        this.position.x !== this.prev.x ||
-        this.position.y !== this.prev.y ||
-        this.position.z !== this.prev.z
-      ) {
+      if (this.position.x !== this.prev.x || this.position.y !== this.prev.y || this.position.z !== this.prev.z) {
         this.speed = Math.sqrt(
-          this.velocity.x * this.velocity.x +
-            this.velocity.y * this.velocity.y +
-            this.velocity.z * this.velocity.z
+          this.velocity.x * this.velocity.x + this.velocity.y * this.velocity.y + this.velocity.z * this.velocity.z,
         )
         this.angle = Math.atan2(this.velocity.y, this.velocity.x)
       }
@@ -616,10 +621,7 @@ export default class Body {
         this.checkWorldBounds()
       }
 
-      if (
-        this.sprite!.outOfBoundsKill &&
-        !this.scene.physics.world.bounds.intersects(this.sprite!.isoBounds)
-      ) {
+      if (this.sprite!.outOfBoundsKill && !this.scene.physics.world.bounds.intersects(this.sprite!.isoBounds)) {
         alert(`ddd`)
         this.sprite!.kill()
       }
@@ -652,19 +654,13 @@ export default class Body {
       this.prev.z = this.position.z
     }
 
-    if (
-      this.deltaAbsX() >= this.deltaAbsY() &&
-      this.deltaAbsX() >= this.deltaAbsZ()
-    ) {
+    if (this.deltaAbsX() >= this.deltaAbsY() && this.deltaAbsX() >= this.deltaAbsZ()) {
       if (this.deltaX() < 0) {
         this.facing = Isometric.BACKWARDX
       } else if (this.deltaX() > 0) {
         this.facing = Isometric.FORWARDX
       }
-    } else if (
-      this.deltaAbsY() >= this.deltaAbsX() &&
-      this.deltaAbsY() >= this.deltaAbsZ()
-    ) {
+    } else if (this.deltaAbsY() >= this.deltaAbsX() && this.deltaAbsY() >= this.deltaAbsZ()) {
       if (this.deltaY() < 0) {
         this.facing = Isometric.BACKWARDY
       } else if (this.deltaY() > 0) {
@@ -715,7 +711,7 @@ export default class Body {
     this.center.setTo(
       this.position.x + this.halfWidthX,
       this.position.y + this.halfWidthY,
-      this.position.z + this.halfHeight
+      this.position.z + this.halfHeight,
     )
 
     if (this.allowRotation) {
@@ -745,49 +741,31 @@ export default class Body {
    * @protected
    */
   checkWorldBounds() {
-    if (
-      this.position.x < this.scene.physics.world.bounds.x &&
-      this.scene.physics.world.checkCollision.backX
-    ) {
+    if (this.position.x < this.scene.physics.world.bounds.x && this.scene.physics.world.checkCollision.backX) {
       this.position.x = this.scene.physics.world.bounds.x
       this.velocity.x *= -this.bounce.x
       this.blocked.backX = true
-    } else if (
-      this.frontX > this.scene.physics.world.bounds.frontX &&
-      this.scene.physics.world.checkCollision.frontX
-    ) {
+    } else if (this.frontX > this.scene.physics.world.bounds.frontX && this.scene.physics.world.checkCollision.frontX) {
       this.position.x = this.scene.physics.world.bounds.frontX - this.widthX
       this.velocity.x *= -this.bounce.x
       this.blocked.frontX = true
     }
 
-    if (
-      this.position.y < this.scene.physics.world.bounds.y &&
-      this.scene.physics.world.checkCollision.backY
-    ) {
+    if (this.position.y < this.scene.physics.world.bounds.y && this.scene.physics.world.checkCollision.backY) {
       this.position.y = this.scene.physics.world.bounds.y
       this.velocity.y *= -this.bounce.y
       this.blocked.backY = true
-    } else if (
-      this.frontY > this.scene.physics.world.bounds.frontY &&
-      this.scene.physics.world.checkCollision.frontY
-    ) {
+    } else if (this.frontY > this.scene.physics.world.bounds.frontY && this.scene.physics.world.checkCollision.frontY) {
       this.position.y = this.scene.physics.world.bounds.frontY - this.widthY
       this.velocity.y *= -this.bounce.y
       this.blocked.frontY = true
     }
 
-    if (
-      this.position.z < this.scene.physics.world.bounds.z &&
-      this.scene.physics.world.checkCollision.down
-    ) {
+    if (this.position.z < this.scene.physics.world.bounds.z && this.scene.physics.world.checkCollision.down) {
       this.position.z = this.scene.physics.world.bounds.z
       this.velocity.z *= -this.bounce.z
       this.blocked.down = true
-    } else if (
-      this.top > this.scene.physics.world.bounds.top &&
-      this.scene.physics.world.checkCollision.up
-    ) {
+    } else if (this.top > this.scene.physics.world.bounds.top && this.scene.physics.world.checkCollision.up) {
       this.position.z = this.scene.physics.world.bounds.top - this.height
       this.velocity.z *= -this.bounce.z
       this.blocked.up = true
@@ -832,7 +810,7 @@ export default class Body {
     this.center.setTo(
       this.position.x + this.halfWidthX,
       this.position.y + this.halfWidthY,
-      this.position.z + this.halfHeight
+      this.position.z + this.halfHeight,
     )
   }
 
@@ -851,14 +829,8 @@ export default class Body {
     this.angularVelocity = 0
     this.angularAcceleration = 0
 
-    this.position.x =
-      x +
-      (this.widthX * -this.sprite!.originX + this.widthX * 0.5) +
-      this.offset.x
-    this.position.y =
-      y +
-      (this.widthY * this.sprite!.originX - this.widthY * 0.5) +
-      this.offset.y
+    this.position.x = x + (this.widthX * -this.sprite!.originX + this.widthX * 0.5) + this.offset.x
+    this.position.y = y + (this.widthY * this.sprite!.originX - this.widthY * 0.5) + this.offset.y
     this.position.z =
       z -
       Math.abs(this.sprite!.height) * (1 - this.sprite!.originY) +
@@ -878,7 +850,7 @@ export default class Body {
     this.center.setTo(
       this.position.x + this.halfWidthX,
       this.position.y + this.halfWidthY,
-      this.position.z + this.halfHeight
+      this.position.z + this.halfHeight,
     )
 
     this.sprite!._isoPositionChanged = true
@@ -914,12 +886,7 @@ export default class Body {
    * @return {boolean} True if in contact with world bounds.
    */
   onWall() {
-    return (
-      this.blocked.frontX ||
-      this.blocked.frontY ||
-      this.blocked.backX ||
-      this.blocked.backY
-    )
+    return this.blocked.frontX || this.blocked.frontY || this.blocked.backX || this.blocked.backY
   }
 
   /**
@@ -1006,11 +973,7 @@ export default class Body {
     this._corners[4].setTo(this.x + this.widthX, this.y, this.z)
     this._corners[5].setTo(this.x + this.widthX, this.y, this.z + this.height)
     this._corners[6].setTo(this.x + this.widthX, this.y + this.widthY, this.z)
-    this._corners[7].setTo(
-      this.x + this.widthX,
-      this.y + this.widthY,
-      this.z + this.height
-    )
+    this._corners[7].setTo(this.x + this.widthX, this.y + this.widthY, this.z + this.height)
 
     return this._corners
   }
@@ -1119,15 +1082,7 @@ export default class Body {
     const posY = -body.sprite!.game.camera.y
 
     if (filled) {
-      points = [
-        corners[1],
-        corners[3],
-        corners[2],
-        corners[6],
-        corners[4],
-        corners[5],
-        corners[1]
-      ]
+      points = [corners[1], corners[3], corners[2], corners[6], corners[4], corners[5], corners[1]]
 
       points = corners.map(p => {
         const newPos = body.sprite!.game.iso.project(p)
@@ -1193,7 +1148,7 @@ export default class Body {
       `z: ${body.z.toFixed(2)}`,
       `widthX: ${body.widthX}`,
       `widthY: ${body.widthY}`,
-      `height: ${body.height}`
+      `height: ${body.height}`,
     )
     debug.line(
       `velocity x: ${body.velocity.x.toFixed(2)}`,
@@ -1201,24 +1156,20 @@ export default class Body {
       `z: ${body.velocity.z.toFixed(2)}`,
       `deltaX: ${body._dx.toFixed(2)}`,
       `deltaY: ${body._dy.toFixed(2)}`,
-      `deltaZ: ${body._dz.toFixed(2)}`
+      `deltaZ: ${body._dz.toFixed(2)}`,
     )
     debug.line(
       `acceleration x: ${body.acceleration.x.toFixed(2)}`,
       `y: ${body.acceleration.y.toFixed(2)}`,
       `z: ${body.acceleration.z.toFixed(2)}`,
       `speed: ${body.speed.toFixed(2)}`,
-      `angle: ${body.angle.toFixed(2)}`
+      `angle: ${body.angle.toFixed(2)}`,
     )
-    debug.line(
-      `gravity x: ${body.gravity.x}`,
-      `y: ${body.gravity.y}`,
-      `z: ${body.gravity.z}`
-    )
+    debug.line(`gravity x: ${body.gravity.x}`, `y: ${body.gravity.y}`, `z: ${body.gravity.z}`)
     debug.line(
       `bounce x: ${body.bounce.x.toFixed(2)}`,
       `y: ${body.bounce.y.toFixed(2)}`,
-      `z: ${body.bounce.z.toFixed(2)}`
+      `z: ${body.bounce.z.toFixed(2)}`,
     )
     debug.line(
       `touching: `,
@@ -1226,7 +1177,7 @@ export default class Body {
         body.touching.frontY ? 1 : 0
       } backX: ${body.touching.backX ? 1 : 0} backY: ${
         body.touching.backY ? 1 : 0
-      } up: ${body.touching.up ? 1 : 0} down: ${body.touching.down ? 1 : 0}`
+      } up: ${body.touching.up ? 1 : 0} down: ${body.touching.down ? 1 : 0}`,
     )
     debug.line(
       `blocked: `,
@@ -1234,7 +1185,7 @@ export default class Body {
         body.blocked.frontY ? 1 : 0
       } backX: ${body.blocked.backX ? 1 : 0} backY: ${
         body.blocked.backY ? 1 : 0
-      } up: ${body.blocked.up ? 1 : 0} down: ${body.blocked.down ? 1 : 0}`
+      } up: ${body.blocked.up ? 1 : 0} down: ${body.blocked.down ? 1 : 0}`,
     )
   }
 }

@@ -6,7 +6,7 @@ export interface OriginalNumberRange {
   readonly cursor: number | null
 }
 function fail(detail: string): never {
-  throw Object.assign(new Error(`Original number range: ${detail}`), {code: 'UNSUPPORTED_ORIGINAL_NUMBER_RANGE'})
+  throw Object.assign(new Error(`Original number range: ${detail}`), { code: 'UNSUPPORTED_ORIGINAL_NUMBER_RANGE' })
 }
 const whitespace = /[ \t\n\r\v\f]/
 function decimalPrefix(text: string): number {
@@ -29,14 +29,17 @@ function decimalPrefix(text: string): number {
  * non-ASCII input are unsupported. This function does not sample or reorder
  * ranges; exact004CEF00 returns equal endpoints without entering its RNG. */
 export function parseOriginalNumberRange(text: string, cursor = 0, delimiter = ','): OriginalNumberRange {
-  if (typeof text !== 'string' || text.length > 1999 || /[^\x09-\x0d\x20-\x7e]/.test(text)) fail('bounded reviewed ASCII text required')
+  if (typeof text !== 'string' || text.length > 1999 || /[^\x09-\x0d\x20-\x7e]/.test(text))
+    fail('bounded reviewed ASCII text required')
   if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > text.length) fail('cursor outside text')
-  if (typeof delimiter !== 'string' || delimiter.length !== 1 || /[^\x09-\x0d\x20-\x7e]/.test(delimiter)) fail('one reviewed ASCII delimiter required')
+  if (typeof delimiter !== 'string' || delimiter.length !== 1 || /[^\x09-\x0d\x20-\x7e]/.test(delimiter))
+    fail('one reviewed ASCII delimiter required')
   let start = cursor
   while (start < text.length && whitespace.test(text[start])) start++
-  const end = text.indexOf(delimiter, start), token = text.slice(start, end === -1 ? text.length : end)
+  const end = text.indexOf(delimiter, start),
+    token = text.slice(start, end === -1 ? text.length : end)
   const hyphen = token.indexOf('-')
   const minimum = decimalPrefix(hyphen === -1 ? token : token.slice(0, hyphen))
   const maximum = hyphen === -1 ? minimum : decimalPrefix(token.slice(hyphen + 1))
-  return Object.freeze({minimum, maximum, cursor: end === -1 ? null : end + 1})
+  return Object.freeze({ minimum, maximum, cursor: end === -1 ? null : end + 1 })
 }

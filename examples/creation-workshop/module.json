@@ -6,10 +6,7 @@
   "mapId": "Travel camp",
   "license": "GPL-3.0-or-later",
   "data": "data",
-  "spawn": [
-    3,
-    5
-  ],
+  "spawn": [3, 5],
   "files": [
     "16086.json",
     "Gfx/2D/Container/Workshop/Box/0/North/Sprite.png",

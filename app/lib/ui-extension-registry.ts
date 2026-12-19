@@ -47,15 +47,13 @@ export interface CustomMenuItem {
 }
 
 function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 }
 
 function isolatePanelEvents(element: HTMLElement): void {
-  const stopMouse = (e: Event) => { e.stopPropagation() }
+  const stopMouse = (e: Event) => {
+    e.stopPropagation()
+  }
   for (const evt of ['mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel', 'pointerdown', 'pointerup']) {
     element.addEventListener(evt, stopMouse)
   }
@@ -166,7 +164,11 @@ export class UiExtensionRegistry {
         const entry = this.openPanels.get(id)
         if (entry) {
           this.openPanels.delete(id)
-          try { entry.cleanup?.() } catch { /* ignore */ }
+          try {
+            entry.cleanup?.()
+          } catch {
+            /* ignore */
+          }
           this.notify()
         }
         return true
@@ -187,8 +189,16 @@ export class UiExtensionRegistry {
     const entry = this.openPanels.get(id)
     if (!entry) return
     this.openPanels.delete(id)
-    try { entry.cleanup?.() } catch { /* ignore */ }
-    try { entry.panel.close() } catch { entry.panel.remove() }
+    try {
+      entry.cleanup?.()
+    } catch {
+      /* ignore */
+    }
+    try {
+      entry.panel.close()
+    } catch {
+      entry.panel.remove()
+    }
     this.notify()
   }
 
@@ -208,7 +218,9 @@ export class UiExtensionRegistry {
       id: 'engine-start-stop',
       menu: 'engine',
       label: 'Start / Stop Session',
-      onSelect: ctx => { void ctx.startOrStopGame() },
+      onSelect: ctx => {
+        void ctx.startOrStopGame()
+      },
     })
     this.registerMenuItem({
       id: 'engine-pause',
@@ -227,14 +239,18 @@ export class UiExtensionRegistry {
       menu: 'engine',
       label: 'Save Dev Checkpoint',
       requiresRunning: true,
-      onSelect: ctx => { void ctx.client?.saveCheckpoint() },
+      onSelect: ctx => {
+        void ctx.client?.saveCheckpoint()
+      },
     })
     this.registerMenuItem({
       id: 'engine-ckpt-load',
       menu: 'engine',
       label: 'Load Dev Checkpoint',
       requiresRunning: true,
-      onSelect: ctx => { void ctx.client?.loadCheckpoint() },
+      onSelect: ctx => {
+        void ctx.client?.loadCheckpoint()
+      },
     })
     this.registerMenuItem({
       id: 'engine-close-panels',
@@ -247,7 +263,9 @@ export class UiExtensionRegistry {
       menu: 'engine',
       label: 'Start / Stop Video + MicroProfiler Capture',
       requiresRunning: true,
-      onSelect: () => { void this.toggleVideoProfileCapture() },
+      onSelect: () => {
+        void this.toggleVideoProfileCapture()
+      },
     })
 
     this.registerToggle({
@@ -255,7 +273,9 @@ export class UiExtensionRegistry {
       label: '● REC',
       tooltip: 'Record Synchronized Gameplay Video (.mp4) + 3-Lane MicroProfiler (.trace.json)',
       isActive: () => this.videoRecordingActive,
-      onToggle: () => { void this.toggleVideoProfileCapture() },
+      onToggle: () => {
+        void this.toggleVideoProfileCapture()
+      },
     })
     this.registerToggle({
       id: 'toggle-grid',
@@ -285,8 +305,14 @@ export class UiExtensionRegistry {
   }
 
   private async toggleVideoProfileCapture(): Promise<void> {
-    const ctl = (globalThis as { openArcanumDesktop?: { videoProfileControl?: (action: 'status' | 'start' | 'stop') => Promise<unknown> } }).openArcanumDesktop?.videoProfileControl
-    const bridge = (globalThis as { __oaGuiBridge?: { pushLog?: (msg: string) => void; scheduleSync?: (ms: number) => void } }).__oaGuiBridge
+    const ctl = (
+      globalThis as {
+        openArcanumDesktop?: { videoProfileControl?: (action: 'status' | 'start' | 'stop') => Promise<unknown> }
+      }
+    ).openArcanumDesktop?.videoProfileControl
+    const bridge = (
+      globalThis as { __oaGuiBridge?: { pushLog?: (msg: string) => void; scheduleSync?: (ms: number) => void } }
+    ).__oaGuiBridge
     if (typeof ctl !== 'function') {
       bridge?.pushLog?.('Video+MicroProfiler recorder requires the OpenArcanum Electron desktop host.')
       bridge?.scheduleSync?.(0)
@@ -295,16 +321,23 @@ export class UiExtensionRegistry {
     try {
       const status = (await ctl('status')) as { active?: boolean } | null
       if (status?.active) {
-        const res = (await ctl('stop')) as { capturedFrames?: number; files?: { videoMp4?: string; traceJson?: string } } | null
+        const res = (await ctl('stop')) as {
+          capturedFrames?: number
+          files?: { videoMp4?: string; traceJson?: string }
+        } | null
         this.videoRecordingActive = false
         this.notify()
-        bridge?.pushLog?.(`Saved Video+MicroProfiler capture (${res?.capturedFrames ?? 0} frames): ${res?.files?.videoMp4 ?? 'recordings/'}`)
+        bridge?.pushLog?.(
+          `Saved Video+MicroProfiler capture (${res?.capturedFrames ?? 0} frames): ${res?.files?.videoMp4 ?? 'recordings/'}`,
+        )
         bridge?.scheduleSync?.(0)
       } else {
         const res = (await ctl('start')) as { name?: string; fps?: number } | null
         this.videoRecordingActive = true
         this.notify()
-        bridge?.pushLog?.(`Recording Gameplay Video + 3-Lane MicroProfiler (${res?.name ?? 'capture'} @ ${res?.fps ?? 10} fps)...`)
+        bridge?.pushLog?.(
+          `Recording Gameplay Video + 3-Lane MicroProfiler (${res?.name ?? 'capture'} @ ${res?.fps ?? 10} fps)...`,
+        )
         bridge?.scheduleSync?.(0)
       }
     } catch (err) {
@@ -394,16 +427,24 @@ export class UiExtensionRegistry {
           const playerId = ctx.client?.player?.id ?? '—'
           const actor = ctx.client?.authorityState?.actors?.find(a => a.id === playerId)
           const loc = (actor as { location?: readonly [number, number] } | undefined)?.location
-          const tileStr = loc ? `[${loc[0]}, ${loc[1]}] (Sector [${Math.floor(loc[0] / 64)}, ${Math.floor(loc[1] / 64)}])` : '—'
+          const tileStr = loc
+            ? `[${loc[0]}, ${loc[1]}] (Sector [${Math.floor(loc[0] / 64)}, ${Math.floor(loc[1] / 64)}])`
+            : '—'
 
           fieldSession.textContent = ctx.running ? 'In-Game (Authoritative)' : 'Main Launcher'
           fieldFps.textContent = `${fps} fps`
-          fieldFormat.textContent = ds.oamodModule ? '.oamod + .fbcache (FlatBuffers)' : ds.ownedModule ? 'Clean-Room Workshop' : 'Local Data'
+          fieldFormat.textContent = ds.oamodModule
+            ? '.oamod + .fbcache (FlatBuffers)'
+            : ds.ownedModule
+              ? 'Clean-Room Workshop'
+              : 'Local Data'
           fieldPath.textContent = ds.dataPath
           fieldMap.textContent = ctx.client?.authorityState?.mapId ?? ds.mapId ?? '—'
           fieldActor.textContent = playerId
           fieldTile.textContent = tileStr
-          fieldClock.textContent = snap ? `${snap.combat.mode} · Day ${snap.worldClock.day} ${String(snap.worldClock.hour).padStart(2, '0')}:${String(snap.worldClock.minute).padStart(2, '0')}` : '—'
+          fieldClock.textContent = snap
+            ? `${snap.combat.mode} · Day ${snap.worldClock.day} ${String(snap.worldClock.hour).padStart(2, '0')}:${String(snap.worldClock.minute).padStart(2, '0')}`
+            : '—'
           btnPause.textContent = ctx.client?.pauseState?.paused ? 'Resume Server' : 'Pause Server'
           btnPause.disabled = !ctx.running
           btnSave.disabled = !ctx.running
@@ -447,10 +488,12 @@ export class UiExtensionRegistry {
           body.innerHTML = `
             <div class="oa-tool-section">
               <h5 class="oa-tool-h5">Selected Target</h5>
-              ${target
-                ? `<div class="oa-tool-kv"><span>${escapeHtml(target.name)} (${escapeHtml(target.kind)})</span><code>${escapeHtml(target.id)}</code></div>
+              ${
+                target
+                  ? `<div class="oa-tool-kv"><span>${escapeHtml(target.name)} (${escapeHtml(target.kind)})</span><code>${escapeHtml(target.id)}</code></div>
                    <div class="oa-tool-kv"><span>HP / Hostile</span><span>${target.hp ?? '—'}/${target.maxHp ?? '—'} · ${target.hostile ? 'Hostile' : 'Neutral'}</span></div>`
-                : `<div class="oa-tool-muted">Click any NPC, door, corpse, or object in the world to inspect it.</div>`}
+                  : `<div class="oa-tool-muted">Click any NPC, door, corpse, or object in the world to inspect it.</div>`
+              }
             </div>
             <div class="oa-tool-section">
               <h5 class="oa-tool-h5">Player Quick-Edit Cheats / Testing</h5>
@@ -464,23 +507,44 @@ export class UiExtensionRegistry {
             <div class="oa-tool-section">
               <h5 class="oa-tool-h5">Map Entities (NPCs: ${npcs.length} · Doors: ${doors.length} · Containers: ${containers.length})</h5>
               <div class="oa-tool-scroll-list">
-                ${npcs.slice(0, 16).map(n => `<div class="oa-tool-row">
+                ${npcs
+                  .slice(0, 16)
+                  .map(
+                    n => `<div class="oa-tool-row">
                   <span>[NPC] <strong>${escapeHtml(n.name)}</strong> (${n.hp}/${n.maxHp} HP) @ [${n.location[0]},${n.location[1]}]</span>
-                </div>`).join('')}
-                ${doors.slice(0, 12).map(d => `<div class="oa-tool-row">
+                </div>`,
+                  )
+                  .join('')}
+                ${doors
+                  .slice(0, 12)
+                  .map(
+                    d => `<div class="oa-tool-row">
                   <span>[Door] ${escapeHtml(d.label ?? d.id)} (${d.open ? 'Open' : 'Closed'}${d.locked ? ', Locked' : ''})</span>
                   <button type="button" class="oa-tool-mini-btn" data-ed-door="${escapeHtml(d.id)}">Toggle</button>
-                </div>`).join('')}
-                ${containers.slice(0, 12).map(c => `<div class="oa-tool-row">
+                </div>`,
+                  )
+                  .join('')}
+                ${containers
+                  .slice(0, 12)
+                  .map(
+                    c => `<div class="oa-tool-row">
                   <span>[Container] ${escapeHtml(c.label ?? c.id)}</span>
                   <button type="button" class="oa-tool-mini-btn" data-ed-cont="${escapeHtml(c.id)}">Inspect</button>
-                </div>`).join('')}
+                </div>`,
+                  )
+                  .join('')}
               </div>
             </div>
             <div class="oa-tool-section">
               <h5 class="oa-tool-h5">Fast Travel / Map Teleport (${routes.length})</h5>
               <div class="oa-tool-actions">
-                ${routes.slice(0, 6).map(r => `<button type="button" class="oa-tool-mini-btn" data-ed-route="${escapeHtml(r.id)}">${escapeHtml(r.label)}</button>`).join('')}
+                ${routes
+                  .slice(0, 6)
+                  .map(
+                    r =>
+                      `<button type="button" class="oa-tool-mini-btn" data-ed-route="${escapeHtml(r.id)}">${escapeHtml(r.label)}</button>`,
+                  )
+                  .join('')}
               </div>
             </div>`
 
@@ -534,7 +598,8 @@ export class UiExtensionRegistry {
       position: 'left-bottom 14 -42',
       availableInLauncher: true,
       render: (body, getContext) => {
-        let lastOutput = 'Ready. Dispatch any authoritative command (e.g. "beta-state", "list-saves", "rest", "spot-traps").'
+        let lastOutput =
+          'Ready. Dispatch any authoritative command (e.g. "beta-state", "list-saves", "rest", "spot-traps").'
         let cmdName = 'beta-state'
         let cmdPayload = '{}'
 
@@ -554,16 +619,27 @@ export class UiExtensionRegistry {
             <div class="oa-tool-section">
               <h5 class="oa-tool-h5">Shared Quests (${quests.length}) &amp; Script Epoch (${ctx.client?.authorityState?.scriptEpoch ?? 0})</h5>
               <div class="oa-tool-scroll-list">
-                ${quests.length === 0
-                  ? '<div class="oa-tool-muted">No active shared quests in current snapshot.</div>'
-                  : quests.map(q => `<div class="oa-tool-row"><span>${escapeHtml(q.title)}</span><code>${escapeHtml(q.status)}</code></div>`).join('')}
+                ${
+                  quests.length === 0
+                    ? '<div class="oa-tool-muted">No active shared quests in current snapshot.</div>'
+                    : quests
+                        .map(
+                          q =>
+                            `<div class="oa-tool-row"><span>${escapeHtml(q.title)}</span><code>${escapeHtml(q.status)}</code></div>`,
+                        )
+                        .join('')
+                }
               </div>
             </div>`
 
           const cmdInput = body.querySelector<HTMLInputElement>('[data-con-cmd]')
           const jsonInput = body.querySelector<HTMLTextAreaElement>('[data-con-json]')
-          cmdInput?.addEventListener('input', () => { cmdName = cmdInput.value })
-          jsonInput?.addEventListener('input', () => { cmdPayload = jsonInput.value })
+          cmdInput?.addEventListener('input', () => {
+            cmdName = cmdInput.value
+          })
+          jsonInput?.addEventListener('input', () => {
+            cmdPayload = jsonInput.value
+          })
           body.querySelector<HTMLButtonElement>('[data-con-run]')?.addEventListener('click', async () => {
             try {
               const parsed = cmdPayload.trim() ? (JSON.parse(cmdPayload) as Record<string, unknown>) : {}
@@ -597,38 +673,63 @@ export class UiExtensionRegistry {
           const mgr = ctx.client?.guiManager
           const sprites = mgr?.listSprites?.() ?? []
           const filtered = sprites.filter(k => !query || k.includes(query.toLowerCase())).slice(0, 40)
-          const windowIds = ['topWin', 'bottomWin', 'charWin', 'inventoryWin', 'characterEditor', 'bookWin', 'schemaWin', 'mapWin', 'saveLoadWin', 'restWin']
+          const windowIds = [
+            'topWin',
+            'bottomWin',
+            'charWin',
+            'inventoryWin',
+            'characterEditor',
+            'bookWin',
+            'schemaWin',
+            'mapWin',
+            'saveLoadWin',
+            'restWin',
+          ]
 
           body.innerHTML = `
             <div class="oa-tool-section">
               <h5 class="oa-tool-h5">Live #gui Sprite Windows</h5>
-              ${ctx.running && mgr
-                ? `<div class="oa-tool-actions">
-                    ${windowIds.map(wid => {
-                      const w = mgr.findWidget(wid)
-                      const vis = w && !w.isHidden()
-                      return `<button type="button" class="oa-tool-mini-btn${vis ? ' is-active' : ''}" data-ui-win="${wid}">${wid}</button>`
-                    }).join('')}
+              ${
+                ctx.running && mgr
+                  ? `<div class="oa-tool-actions">
+                    ${windowIds
+                      .map(wid => {
+                        const w = mgr.findWidget(wid)
+                        const vis = w && !w.isHidden()
+                        return `<button type="button" class="oa-tool-mini-btn${vis ? ' is-active' : ''}" data-ui-win="${wid}">${wid}</button>`
+                      })
+                      .join('')}
                   </div>`
-                : `<div class="oa-tool-muted">Start a session to toggle live #gui widget instances.</div>`}
+                  : `<div class="oa-tool-muted">Start a session to toggle live #gui widget instances.</div>`
+              }
             </div>
             <div class="oa-tool-section">
               <h5 class="oa-tool-h5">arcanum-gui.oamod Sprite Catalog (${sprites.length} loaded)</h5>
               <input type="search" class="oa-tool-input" data-ui-search="1" value="${escapeHtml(query)}" placeholder="Filter sprite keys (e.g. vial, char, map, book)..." />
               <div class="oa-tool-sprite-grid">
-                ${filtered.length === 0
-                  ? `<div class="oa-tool-muted">${ctx.running ? 'No matching sprites.' : 'Start the .oamod module to preview loaded GUI sprites.'}</div>`
-                  : filtered.map(key => {
-                      const sp = mgr?.getSprite(key) as { getFrame(i?: number): { width: number; height: number }; getFrameCount(): number; url?: string | null } | undefined
-                      const frame = sp?.getFrame(0)
-                      const count = sp?.getFrameCount() ?? 0
-                      const thumbUrl = sp?.url ?? `asset://gui/sprites/${key}.png`
-                      return `<div class="oa-tool-sprite-card" title="${escapeHtml(key)} (${count} frames, ${frame?.width ?? 0}x${frame?.height ?? 0})">
+                ${
+                  filtered.length === 0
+                    ? `<div class="oa-tool-muted">${ctx.running ? 'No matching sprites.' : 'Start the .oamod module to preview loaded GUI sprites.'}</div>`
+                    : filtered
+                        .map(key => {
+                          const sp = mgr?.getSprite(key) as
+                            | {
+                                getFrame(i?: number): { width: number; height: number }
+                                getFrameCount(): number
+                                url?: string | null
+                              }
+                            | undefined
+                          const frame = sp?.getFrame(0)
+                          const count = sp?.getFrameCount() ?? 0
+                          const thumbUrl = sp?.url ?? `asset://gui/sprites/${key}.png`
+                          return `<div class="oa-tool-sprite-card" title="${escapeHtml(key)} (${count} frames, ${frame?.width ?? 0}x${frame?.height ?? 0})">
                         <div class="oa-tool-sprite-thumb" style="background-image:url('${escapeHtml(thumbUrl)}')"></div>
                         <code>${escapeHtml(key)}</code>
                         <small>${count}f · ${frame?.width ?? 0}×${frame?.height ?? 0}</small>
                       </div>`
-                    }).join('')}
+                        })
+                        .join('')
+                }
               </div>
             </div>`
 

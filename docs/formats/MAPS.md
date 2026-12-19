@@ -26,11 +26,11 @@ optional `Type`, `WorldMap` and `Area` metadata. Original loader `0x4125C0`
 starts at MES key **5000**, reads consecutive keys until a gap, and caps the
 registry at 200 entries. Runtime map IDs start at **1**:
 
-| Identity | Relationship | Bates examples |
-|---|---|---|
-| MES/script map key | Original registry key | Lev1: 5011; Lev2: 5012 |
-| Runtime/JMP destination map ID | MES key minus **4999** | Lev1: 12; Lev2: 13 |
-| Converted map identity | Declared content name | `Bates Mansion Lev 1`, `Bates Mansion Lev 2` |
+| Identity                       | Relationship           | Bates examples                               |
+| ------------------------------ | ---------------------- | -------------------------------------------- |
+| MES/script map key             | Original registry key  | Lev1: 5011; Lev2: 5012                       |
+| Runtime/JMP destination map ID | MES key minus **4999** | Lev1: 12; Lev2: 13                           |
+| Converted map identity         | Declared content name  | `Bates Mansion Lev 1`, `Bates Mansion Lev 2` |
 
 Names have a 256-byte original storage field. Default metadata is `NONE`,
 `WorldMap: -1`, `Area: 0`; known types are `NONE`, `START_MAP`, `SHOPPING_MAP`.
@@ -44,12 +44,12 @@ The original loader `0x40F4E0` reads a 24-byte structure. Supplemental map
 creation writes dimensions in tiles, calculated from sector dimensions shifted
 left by six.
 
-| Offset | Size | Field |
-|---|---:|---|
-| 0 | 4 | Signed base terrain type |
-| 4 | 4 | Opaque padding word; actual files can contain nonzero data |
-| 8 | 8 | Signed original width in tiles |
-| 16 | 8 | Signed original height in tiles |
+| Offset | Size | Field                                                      |
+| ------ | ---: | ---------------------------------------------------------- |
+| 0      |    4 | Signed base terrain type                                   |
+| 4      |    4 | Opaque padding word; actual files can contain nonzero data |
+| 8      |    8 | Signed original width in tiles                             |
+| 16     |    8 | Signed original height in tiles                            |
 
 The current converter supports positive dimensions divisible by 64, within the
 unsigned 32-bit location domain. Its runtime `width` is original height / 64,
@@ -64,14 +64,14 @@ bytes. Original reader `0x4E3800` allocates count shifted left by five and reads
 32 bytes for each record. The converter bounds count at 65,536 and requires
 exact end of file.
 
-| Record offset | Size | Field |
-|---|---:|---|
-| 0 | 4 | Raw flags |
-| 4 | 4 | Opaque padding word |
-| 8 | 8 | Source location: original X low32, original Y high32 |
-| 16 | 4 | Signed destination **runtime map ID** |
-| 20 | 4 | Opaque padding word |
-| 24 | 8 | Destination location: original X low32, original Y high32 |
+| Record offset | Size | Field                                                     |
+| ------------- | ---: | --------------------------------------------------------- |
+| 0             |    4 | Raw flags                                                 |
+| 4             |    4 | Opaque padding word                                       |
+| 8             |    8 | Source location: original X low32, original Y high32      |
+| 16            |    4 | Signed destination **runtime map ID**                     |
+| 20            |    4 | Opaque padding word                                       |
+| 24            |    8 | Destination location: original X low32, original Y high32 |
 
 `parseOriginalJumpPoints` retains both source and runtime coordinate pairs,
 every flag and opaque word. `encodeOriginalJumpPoints` reconstructs the original

@@ -354,10 +354,10 @@ registries and descriptor checks. All 46 focused script/dynamic regressions and
 strict engine/test TS7 checks pass. Private `profile-attempt3.json` matches all
 341 current source inputs and leaves all 18,380 fixture files unchanged:
 
-| Restore of the same source checkpoint | Before | After | After validation / apply |
-| --- | --- | --- | --- |
-| Fresh host | 10,551.7 ms | 1,727.0 ms | 1,683.8 / 43.2 ms |
-| Warm host | 10,600.6 ms | 1,720.7 ms | 1,682.7 / 37.9 ms |
+| Restore of the same source checkpoint | Before      | After      | After validation / apply |
+| ------------------------------------- | ----------- | ---------- | ------------------------ |
+| Fresh host                            | 10,551.7 ms | 1,727.0 ms | 1,683.8 / 43.2 ms        |
+| Warm host                             | 10,600.6 ms | 1,720.7 ms | 1,682.7 / 37.9 ms        |
 
 These are headless measurements without network or rendering overhead. Client
 timeouts, retries, acknowledgements and engine behavior are unchanged. The

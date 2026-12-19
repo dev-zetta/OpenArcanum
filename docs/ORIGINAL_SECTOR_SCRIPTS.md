@@ -106,13 +106,13 @@ possibly changed actor pose. NPC arrivals still receive tile Use only.
 The accepted five-function export is retained privately at
 `local-data/research/original-ground-queries-2026-10-17/original-sector-scripts-primary-attempt2/`:
 
-| Address | Native behavior |
-| --- | --- |
+| Address    | Native behavior                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------------------ |
 | `004F2330` | Notification order, copied invocation, three-word comparison and modified-header setter argument |
-| `004C0440` | Locked sector-header getter |
-| `004C0490` | Locked sector-header setter |
-| `004F61C0` | Full three-word copy and modified flag |
-| `004F61F0` | Three-word output copy followed by nonzero script-number test |
+| `004C0440` | Locked sector-header getter                                                                      |
+| `004C0490` | Locked sector-header setter                                                                      |
+| `004F61C0` | Full three-word copy and modified flag                                                           |
+| `004F61F0` | Three-word output copy followed by nonzero script-number test                                    |
 
 All five exact existing function bodies, assembly and bounded raw windows match
 the supplied executable bytes. The export uses a fresh copy of all nine

@@ -3,7 +3,6 @@ import Component from './Component'
 export default class Scenery extends Component {
   declare respawnDelay: number
 
-
   /**
    *
    */
@@ -11,7 +10,7 @@ export default class Scenery extends Component {
     super()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
   }
 }

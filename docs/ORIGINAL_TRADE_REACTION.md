@@ -5,13 +5,13 @@ original executable's `004C11D0`, using `004C0FC0` reaction categories. It reque
 an adjustment after a source purchase; it does not validate offers or payments.
 Profit means **paid amount minus item worth**, supplied as a signed 32-bit integer.
 
-| Profit | Requested reaction delta |
-| --- | --- |
-| Negative | Divide by 100 toward zero; replace a zero quotient with -2; clamp at -30 |
-| 0–50 | 0 |
-| 51–199 | Divide by 40 toward zero, when effective reaction is at least 101 |
-| 200–999 | Divide profit minus 200 by 100 toward zero, then add 5, when reaction is at least 101 |
-| 1000 or more | 15, when reaction is at least 101 |
+| Profit       | Requested reaction delta                                                              |
+| ------------ | ------------------------------------------------------------------------------------- |
+| Negative     | Divide by 100 toward zero; replace a zero quotient with -2; clamp at -30              |
+| 0–50         | 0                                                                                     |
+| 51–199       | Divide by 40 toward zero, when effective reaction is at least 101                     |
+| 200–999      | Divide profit minus 200 by 100 toward zero, then add 5, when reaction is at least 101 |
+| 1000 or more | 15, when reaction is at least 101                                                     |
 
 For positive profit of at least 51, effective reaction below 101 requests no
 change. Other branches never read reaction. The original discontinuities are

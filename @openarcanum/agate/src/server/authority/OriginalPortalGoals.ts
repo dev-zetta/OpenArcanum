@@ -2,8 +2,8 @@
 
 /** Distinct calls to native004AEB70. Feedback deliberately ignores its result;
  * it can still execute Unlock3 and must share the caller's script draft. */
-export type OriginalPortalPermissionStage = 'outer-probe' | 'outer-feedback' |
-  'attempt-actor' | 'attempt-probe' | 'attempt-feedback' | 'post-use'
+export type OriginalPortalPermissionStage =
+  'outer-probe' | 'outer-feedback' | 'attempt-actor' | 'attempt-probe' | 'attempt-feedback' | 'post-use'
 
 export interface OriginalPortalGoalHost {
   /** Native004284A0: prove Portal type before callbacks that assume it. */
@@ -25,10 +25,22 @@ export interface OriginalPortalGoalHost {
   queueAnimation(open: boolean): void
 }
 
-export type OriginalPortalGoalStop = 'queued' | 'outer-not-portal' | 'outer-not-closed' |
-  'outer-closed' | 'outer-denied' | 'attempt-not-portal' | 'attempt-not-closed' |
-  'attempt-closed' | 'actor-denied' | 'attempt-permission-denied' |
-  'attempt-probe-denied' | 'use-veto' | 'post-unavailable' | 'post-denied' | 'close-denied'
+export type OriginalPortalGoalStop =
+  | 'queued'
+  | 'outer-not-portal'
+  | 'outer-not-closed'
+  | 'outer-closed'
+  | 'outer-denied'
+  | 'attempt-not-portal'
+  | 'attempt-not-closed'
+  | 'attempt-closed'
+  | 'actor-denied'
+  | 'attempt-permission-denied'
+  | 'attempt-probe-denied'
+  | 'use-veto'
+  | 'post-unavailable'
+  | 'post-denied'
+  | 'close-denied'
 export interface OriginalPortalGoalResult {
   readonly goal: 'open' | 'close'
   readonly outcome: 'queued' | 'blocked'
@@ -37,9 +49,18 @@ export interface OriginalPortalGoalResult {
   readonly useCalls: number
 }
 
-const methods = ['isPortal', 'isClosedIdle', 'isAvailable', 'actorCanOpen', 'permission', 'use', 'canClose', 'queueAnimation'] as const
+const methods = [
+  'isPortal',
+  'isClosedIdle',
+  'isAvailable',
+  'actorCanOpen',
+  'permission',
+  'use',
+  'canClose',
+  'queueAnimation',
+] as const
 function capture(host: OriginalPortalGoalHost): OriginalPortalGoalHost {
-  const callbacks: Partial<Record<typeof methods[number], (...args: never[]) => unknown>> = {}
+  const callbacks: Partial<Record<(typeof methods)[number], (...args: never[]) => unknown>> = {}
   for (const name of methods) {
     const callback = host?.[name]
     if (typeof callback !== 'function') throw new TypeError(`Original portal goal requires ${name}`)
@@ -49,7 +70,11 @@ function capture(host: OriginalPortalGoalHost): OriginalPortalGoalHost {
 }
 function synchronous(name: string, operation: () => unknown): unknown {
   const value = operation()
-  if (value && (typeof value === 'object' || typeof value === 'function') && typeof Reflect.get(value, 'then') === 'function') {
+  if (
+    value &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof Reflect.get(value, 'then') === 'function'
+  ) {
     void Promise.resolve(value).catch(() => {})
     throw new TypeError(`Original portal goal ${name} must finish synchronously`)
   }
@@ -69,9 +94,10 @@ function boolean(name: string, operation: () => boolean): boolean {
  * neither commits nor publishes, and does not implement animation duration. */
 export function runOriginalPortalOpenGoal(input: OriginalPortalGoalHost): OriginalPortalGoalResult {
   const host = capture(input)
-  let permissionCalls = 0, useCalls = 0
-  const finish = (stop: OriginalPortalGoalStop): OriginalPortalGoalResult => Object.freeze({ goal: 'open',
-    outcome: stop === 'queued' ? 'queued' : 'blocked', stop, permissionCalls, useCalls })
+  let permissionCalls = 0,
+    useCalls = 0
+  const finish = (stop: OriginalPortalGoalStop): OriginalPortalGoalResult =>
+    Object.freeze({ goal: 'open', outcome: stop === 'queued' ? 'queued' : 'blocked', stop, permissionCalls, useCalls })
   const permission = (stage: OriginalPortalPermissionStage) => {
     permissionCalls++
     return boolean(`permission:${stage}`, () => host.permission(stage))
@@ -87,7 +113,10 @@ export function runOriginalPortalOpenGoal(input: OriginalPortalGoalHost): Origin
   }
   if (!boolean('isPortal', () => host.isPortal())) return finish('outer-not-portal')
   if (!boolean('isClosedIdle', () => host.isClosedIdle())) return finish('outer-not-closed')
-  if (deniedProbe('outer-probe')) { feedback('outer-feedback'); return finish('outer-denied') }
+  if (deniedProbe('outer-probe')) {
+    feedback('outer-feedback')
+    return finish('outer-denied')
+  }
 
   if (!boolean('isPortal', () => host.isPortal())) return finish('attempt-not-portal')
   if (!boolean('isClosedIdle', () => host.isClosedIdle())) return finish('attempt-not-closed')
@@ -95,7 +124,10 @@ export function runOriginalPortalOpenGoal(input: OriginalPortalGoalHost): Origin
   // Unlike the inverted probes, 00428690 does not guard this call with Off.
   // Its false branch kills the attempt directly, without feedback004287E0.
   if (!permission('attempt-actor')) return finish('attempt-permission-denied')
-  if (deniedProbe('attempt-probe')) { feedback('attempt-feedback'); return finish('attempt-probe-denied') }
+  if (deniedProbe('attempt-probe')) {
+    feedback('attempt-feedback')
+    return finish('attempt-probe-denied')
+  }
   useCalls++
   if (!boolean('use', () => host.use())) return finish('use-veto')
   // Native00428550 guards availability after Use, before its final permission.
@@ -111,8 +143,14 @@ export function runOriginalPortalOpenGoal(input: OriginalPortalGoalHost): Origin
  * Unlock3 or Use1; its availability/held predicate is native00428620. */
 export function runOriginalPortalCloseGoal(input: OriginalPortalGoalHost): OriginalPortalGoalResult {
   const host = capture(input)
-  const finish = (stop: OriginalPortalGoalStop): OriginalPortalGoalResult => Object.freeze({ goal: 'close',
-    outcome: stop === 'queued' ? 'queued' : 'blocked', stop, permissionCalls: 0, useCalls: 0 })
+  const finish = (stop: OriginalPortalGoalStop): OriginalPortalGoalResult =>
+    Object.freeze({
+      goal: 'close',
+      outcome: stop === 'queued' ? 'queued' : 'blocked',
+      stop,
+      permissionCalls: 0,
+      useCalls: 0,
+    })
   if (!boolean('isPortal', () => host.isPortal())) return finish('outer-not-portal')
   if (boolean('isClosedIdle', () => host.isClosedIdle())) return finish('outer-closed')
   if (!boolean('isPortal', () => host.isPortal())) return finish('attempt-not-portal')

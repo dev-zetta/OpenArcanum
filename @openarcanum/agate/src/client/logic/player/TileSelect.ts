@@ -13,16 +13,13 @@ export default class extends Evaluator {
     let tile = command.tile as { location: unknown }
 
     if (this.checkMapLocation(tile)) {
-
     }
 
     return this.result('MoveToLocation', tile.location)
-
   }
 
   checkMapLocation(tile: unknown): boolean | undefined {
     this.gameEngine.world
     return undefined
-
   }
 }

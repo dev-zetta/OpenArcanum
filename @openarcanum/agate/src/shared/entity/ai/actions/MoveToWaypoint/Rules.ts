@@ -33,16 +33,10 @@ export default {
   IsMoving(context: AiContext) {
     let { entity } = context
     let { aiState } = entity.critter
-    if (
-      aiState.hasAny([
-        State.Flags.Moving,
-        State.Flags.MovingToWaypoint,
-        State.Flags.PlanningToMove
-      ])
-    ) {
+    if (aiState.hasAny([State.Flags.Moving, State.Flags.MovingToWaypoint, State.Flags.PlanningToMove])) {
       return
     }
 
     return Action.Score100
-  }
+  },
 }

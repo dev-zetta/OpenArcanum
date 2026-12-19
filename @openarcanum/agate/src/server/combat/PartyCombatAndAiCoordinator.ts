@@ -3,14 +3,7 @@ import type { CharacterSkillId } from '../../shared/character/CharacterSkills'
 
 export const PARTY_XP_PROXIMITY_TILES = 20 as const
 
-export type FollowerOrderKind =
-  | 'follow'
-  | 'wait'
-  | 'walk-to'
-  | 'attack'
-  | 'back-off'
-  | 'spread-out'
-  | 'stay-close'
+export type FollowerOrderKind = 'follow' | 'wait' | 'walk-to' | 'attack' | 'back-off' | 'spread-out' | 'stay-close'
 
 export interface PartyMemberPose {
   readonly actorId: string
@@ -30,10 +23,12 @@ export function distributeCombatXp(
   partyPlayers: readonly PartyMemberPose[],
 ): Readonly<Record<string, number>> {
   if (!Number.isSafeInteger(totalXp) || totalXp <= 0) return Object.freeze({})
-  const eligible = partyPlayers.filter(p =>
-    p.alive &&
-    p.mapId === eventMapId &&
-    Math.max(Math.abs(p.location[0] - eventLocation[0]), Math.abs(p.location[1] - eventLocation[1])) <= PARTY_XP_PROXIMITY_TILES,
+  const eligible = partyPlayers.filter(
+    p =>
+      p.alive &&
+      p.mapId === eventMapId &&
+      Math.max(Math.abs(p.location[0] - eventLocation[0]), Math.abs(p.location[1] - eventLocation[1])) <=
+        PARTY_XP_PROXIMITY_TILES,
   )
   if (!eligible.length) return Object.freeze({})
   const share = Math.max(1, Math.floor(totalXp / eligible.length))
@@ -61,7 +56,9 @@ export function issueFollowerOrder(
   target?: { readonly targetId?: string; readonly location?: readonly [number, number] },
 ): OwnedFollowerRecord {
   if (requestingActorId !== follower.ownerActorId && requestingActorId !== follower.delegatedToActorId) {
-    throw Object.assign(new Error('Only the follower owner or explicit delegate may issue orders'), { code: 'FORBIDDEN_FOLLOWER_ORDER' })
+    throw Object.assign(new Error('Only the follower owner or explicit delegate may issue orders'), {
+      code: 'FORBIDDEN_FOLLOWER_ORDER',
+    })
   }
   if (order === 'walk-to' && !target?.location) {
     throw Object.assign(new Error('walk-to order requires a target location'), { code: 'MISSING_ORDER_TARGET' })
@@ -119,9 +116,15 @@ export function decideNpcCombatAction(options: {
   readonly fleeHealthPercent: number
   readonly preferredRangeTiles: number
   readonly hasAmmo: boolean
-  readonly visibleHostiles: readonly { readonly actorId: string; readonly distanceTiles: number; readonly alive: boolean }[]
+  readonly visibleHostiles: readonly {
+    readonly actorId: string
+    readonly distanceTiles: number
+    readonly alive: boolean
+  }[]
 }): NpcCombatAiDecision {
-  const living = options.visibleHostiles.filter(h => h.alive).sort((a, b) => a.distanceTiles - b.distanceTiles || a.actorId.localeCompare(b.actorId))
+  const living = options.visibleHostiles
+    .filter(h => h.alive)
+    .sort((a, b) => a.distanceTiles - b.distanceTiles || a.actorId.localeCompare(b.actorId))
   if (!living.length) return Object.freeze({ action: 'idle' })
   const nearest = living[0]!
   const hpPct = options.maxHp > 0 ? (options.hp / options.maxHp) * 100 : 0

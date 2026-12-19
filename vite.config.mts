@@ -15,15 +15,15 @@ export default defineConfig({
       'node:path': path.join(browserShims, 'path.ts'),
     },
   },
-  plugins: [
-    classicEmberSupport(),
-    ember(),
-    babel({ babelHelpers: 'runtime', extensions }),
-  ],
-  css: { preprocessorOptions: { scss: {
-    loadPaths: ['node_modules'],
-    // Bootstrap 5 still ships its supported legacy Sass imports.
-    quietDeps: true,
-    silenceDeprecations: ['import'],
-  } } },
+  plugins: [classicEmberSupport(), ember(), babel({ babelHelpers: 'runtime', extensions })],
+  css: {
+    preprocessorOptions: {
+      scss: {
+        loadPaths: ['node_modules'],
+        // Bootstrap 5 still ships its supported legacy Sass imports.
+        quietDeps: true,
+        silenceDeprecations: ['import'],
+      },
+    },
+  },
 })

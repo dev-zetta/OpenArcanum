@@ -1,4 +1,13 @@
-import type { PhysicsScene, PhysicsSprite, PhysicsGroup, CollisionObject, CollisionCallback, MovingObject, DebugGraphics, ColliderAdapter } from './Types'
+import type {
+  PhysicsScene,
+  PhysicsSprite,
+  PhysicsGroup,
+  CollisionObject,
+  CollisionCallback,
+  MovingObject,
+  DebugGraphics,
+  ColliderAdapter,
+} from './Types'
 import { isGroup } from './Types'
 import type { Point2Like, Point3Like } from '../GeometryTypes'
 import Isometric from '../Isometric'
@@ -23,7 +32,14 @@ export default class World {
   declare scene: PhysicsScene
   declare gravity: InstanceType<typeof Point3>
   declare bounds: InstanceType<typeof Cube>
-  declare checkCollision: { "up": boolean; "down": boolean; "frontX": boolean; "frontY": boolean; "backX": boolean; "backY": boolean }
+  declare checkCollision: {
+    up: boolean
+    down: boolean
+    frontX: boolean
+    frontY: boolean
+    backX: boolean
+    backY: boolean
+  }
   declare maxObjects: number
   declare maxLevels: number
   declare OVERLAP_BIAS: number
@@ -75,7 +91,7 @@ export default class World {
       0,
       this.scene.cameras.main.width * 0.5,
       this.scene.cameras.main.width * 0.5,
-      this.scene.cameras.main.height
+      this.scene.cameras.main.height,
     )
 
     /**
@@ -89,7 +105,7 @@ export default class World {
       frontX: true,
       frontY: true,
       backX: true,
-      backY: true
+      backY: true,
     }
 
     /**
@@ -131,7 +147,7 @@ export default class World {
       this.bounds.widthX,
       this.bounds.widthY,
       this.maxObjects,
-      this.maxLevels
+      this.maxLevels,
     )
 
     /**
@@ -145,7 +161,7 @@ export default class World {
       this.bounds.widthY,
       this.bounds.height,
       this.maxObjects,
-      this.maxLevels
+      this.maxLevels,
     )
 
     //  Avoid gc spikes by caching these values for re-use
@@ -272,7 +288,7 @@ export default class World {
       0,
       this.scene.cameras.main.width * 0.5,
       this.scene.cameras.main.width * 0.5,
-      this.scene.cameras.main.height
+      this.scene.cameras.main.height,
     )
   }
 
@@ -353,7 +369,7 @@ export default class World {
           body.angularVelocity,
           body.angularAcceleration,
           body.angularDrag,
-          body.maxAngular
+          body.maxAngular,
         ) - body.angularVelocity
 
       body.angularVelocity += velocityDelta
@@ -366,7 +382,7 @@ export default class World {
       body.velocity.x,
       body.acceleration.x,
       body.drag.x,
-      body.maxVelocity.x
+      body.maxVelocity.x,
     )
     body.velocity.y = this.computeVelocity(
       2,
@@ -374,7 +390,7 @@ export default class World {
       body.velocity.y,
       body.acceleration.y,
       body.drag.y,
-      body.maxVelocity.y
+      body.maxVelocity.y,
     )
     body.velocity.z = this.computeVelocity(
       3,
@@ -382,7 +398,7 @@ export default class World {
       body.velocity.z,
       body.acceleration.z,
       body.drag.z,
-      body.maxVelocity.z
+      body.maxVelocity.z,
     )
   }
 
@@ -401,14 +417,11 @@ export default class World {
    */
   computeVelocity(axis: number, body: Body, velocity: number, acceleration: number, drag: number, max: number = 10000) {
     if (axis === 1 && body.allowGravity) {
-      velocity +=
-        (this.gravity.x + body.gravity.x) * this.scene.time.physicsElapsed
+      velocity += (this.gravity.x + body.gravity.x) * this.scene.time.physicsElapsed
     } else if (axis === 2 && body.allowGravity) {
-      velocity +=
-        (this.gravity.y + body.gravity.y) * this.scene.time.physicsElapsed
+      velocity += (this.gravity.y + body.gravity.y) * this.scene.time.physicsElapsed
     } else if (axis === 3 && body.allowGravity) {
-      velocity +=
-        (this.gravity.z + body.gravity.z) * this.scene.time.physicsElapsed
+      velocity += (this.gravity.z + body.gravity.z) * this.scene.time.physicsElapsed
     }
 
     if (acceleration) {
@@ -454,31 +467,17 @@ export default class World {
     object2: CollisionObject | CollisionObject[] | null,
     overlapCallback: CollisionCallback = null,
     processCallback: CollisionCallback = null,
-    callbackContext: unknown = overlapCallback
+    callbackContext: unknown = overlapCallback,
   ) {
     this._result = false
     this._total = 0
 
     if (Array.isArray(object2)) {
       for (let i = 0, len = object2.length; i < len; i++) {
-        this.collideHandler(
-          object1,
-          object2[i],
-          overlapCallback,
-          processCallback,
-          callbackContext,
-          true
-        )
+        this.collideHandler(object1, object2[i], overlapCallback, processCallback, callbackContext, true)
       }
     } else {
-      this.collideHandler(
-        object1,
-        object2,
-        overlapCallback,
-        processCallback,
-        callbackContext,
-        true
-      )
+      this.collideHandler(object1, object2, overlapCallback, processCallback, callbackContext, true)
     }
 
     return this._total > 0
@@ -506,31 +505,17 @@ export default class World {
     object2: CollisionObject | CollisionObject[] | null,
     collideCallback: CollisionCallback = null,
     processCallback: CollisionCallback = null,
-    callbackContext: unknown = collideCallback
+    callbackContext: unknown = collideCallback,
   ) {
     this._result = false
     this._total = 0
 
     if (Array.isArray(object2)) {
       for (let i = 0, len = object2.length; i < len; i++) {
-        this.collideHandler(
-          object1,
-          object2[i],
-          collideCallback,
-          processCallback,
-          callbackContext,
-          false
-        )
+        this.collideHandler(object1, object2[i], collideCallback, processCallback, callbackContext, false)
       }
     } else {
-      this.collideHandler(
-        object1,
-        object2,
-        collideCallback,
-        processCallback,
-        callbackContext,
-        false
-      )
+      this.collideHandler(object1, object2, collideCallback, processCallback, callbackContext, false)
     }
 
     return this._total > 0
@@ -554,17 +539,11 @@ export default class World {
     collideCallback: CollisionCallback,
     processCallback: CollisionCallback,
     callbackContext: unknown,
-    overlapOnly: boolean
+    overlapOnly: boolean,
   ) {
     //  Only collide valid objects
     if (!object2 && object1.type === 'group') {
-      this.collideGroupVsSelf(
-        object1,
-        collideCallback,
-        processCallback,
-        callbackContext,
-        overlapOnly
-      )
+      this.collideGroupVsSelf(object1, collideCallback, processCallback, callbackContext, overlapOnly)
       return
     }
 
@@ -572,45 +551,17 @@ export default class World {
       //  ISOSPRITES
       if (object1.type === Isometric.ISOSPRITE) {
         if (object2.type === Isometric.ISOSPRITE) {
-          this.collideSpriteVsSprite(
-            object1,
-            object2,
-            collideCallback,
-            processCallback,
-            callbackContext,
-            overlapOnly
-          )
+          this.collideSpriteVsSprite(object1, object2, collideCallback, processCallback, callbackContext, overlapOnly)
         } else if (object2.type === 'group') {
-          this.collideSpriteVsGroup(
-            object1,
-            object2,
-            collideCallback,
-            processCallback,
-            callbackContext,
-            overlapOnly
-          )
+          this.collideSpriteVsGroup(object1, object2, collideCallback, processCallback, callbackContext, overlapOnly)
         }
       }
       //  GROUPS
       else if (object1.type === 'group') {
         if (object2.type === Isometric.ISOSPRITE) {
-          this.collideSpriteVsGroup(
-            object2,
-            object1,
-            collideCallback,
-            processCallback,
-            callbackContext,
-            overlapOnly
-          )
+          this.collideSpriteVsGroup(object2, object1, collideCallback, processCallback, callbackContext, overlapOnly)
         } else if (object2.type === 'group') {
-          this.collideGroupVsGroup(
-            object1,
-            object2,
-            collideCallback,
-            processCallback,
-            callbackContext,
-            overlapOnly
-          )
+          this.collideGroupVsGroup(object1, object2, collideCallback, processCallback, callbackContext, overlapOnly)
         }
       }
     }
@@ -635,21 +586,13 @@ export default class World {
     collideCallback: CollisionCallback,
     processCallback: CollisionCallback,
     callbackContext: unknown,
-    overlapOnly: boolean
+    overlapOnly: boolean,
   ) {
     if (!sprite1.body || !sprite2.body) {
       return false
     }
 
-    if (
-      this.separate(
-        sprite1.body,
-        sprite2.body,
-        processCallback,
-        callbackContext,
-        overlapOnly
-      )
-    ) {
+    if (this.separate(sprite1.body, sprite2.body, processCallback, callbackContext, overlapOnly)) {
       if (collideCallback) {
         collideCallback.call(callbackContext, sprite1, sprite2)
       }
@@ -678,7 +621,7 @@ export default class World {
     collideCallback: CollisionCallback,
     processCallback: CollisionCallback,
     callbackContext: unknown,
-    overlapOnly: boolean
+    overlapOnly: boolean,
   ) {
     let i
     let len
@@ -696,7 +639,7 @@ export default class World {
             collideCallback,
             processCallback,
             callbackContext,
-            overlapOnly
+            overlapOnly,
           )
         }
       }
@@ -711,7 +654,7 @@ export default class World {
           this.bounds.widthX,
           this.bounds.widthY,
           this.maxObjects,
-          this.maxLevels
+          this.maxLevels,
         )
 
         this.quadTree.populate(group)
@@ -729,7 +672,7 @@ export default class World {
           this.bounds.widthY,
           this.bounds.height,
           this.maxObjects,
-          this.maxLevels
+          this.maxLevels,
         )
 
         this.octree.populate(group)
@@ -739,21 +682,9 @@ export default class World {
 
       for (i = 0, len = this._potentials.length; i < len; i++) {
         //  We have our potential suspects, are they in this group?
-        if (
-          this.separate(
-            sprite.body,
-            this._potentials[i],
-            processCallback,
-            callbackContext,
-            overlapOnly
-          )
-        ) {
+        if (this.separate(sprite.body, this._potentials[i], processCallback, callbackContext, overlapOnly)) {
           if (collideCallback) {
-            collideCallback.call(
-              callbackContext,
-              sprite,
-              this._potentials[i].sprite!
-            )
+            collideCallback.call(callbackContext, sprite, this._potentials[i].sprite!)
           }
 
           this._total++
@@ -779,7 +710,7 @@ export default class World {
     collideCallback: CollisionCallback,
     processCallback: CollisionCallback,
     callbackContext: unknown,
-    overlapOnly: boolean
+    overlapOnly: boolean,
   ) {
     if (group.length === 0) {
       return
@@ -789,19 +720,14 @@ export default class World {
 
     for (let i = 0; i < len; i++) {
       for (let j = i + 1; j <= len; j++) {
-        if (
-          group.children[i] &&
-          group.children[j] &&
-          group.children[i].exists &&
-          group.children[j].exists
-        ) {
+        if (group.children[i] && group.children[j] && group.children[i].exists && group.children[j].exists) {
           this.collideSpriteVsSprite(
             group.children[i],
             group.children[j],
             collideCallback,
             processCallback,
             callbackContext,
-            overlapOnly
+            overlapOnly,
           )
         }
       }
@@ -826,7 +752,7 @@ export default class World {
     collideCallback: CollisionCallback,
     processCallback: CollisionCallback,
     callbackContext: unknown,
-    overlapOnly: boolean
+    overlapOnly: boolean,
   ) {
     if (group1.length === 0 || group2.length === 0) {
       return
@@ -840,7 +766,7 @@ export default class World {
           collideCallback,
           processCallback,
           callbackContext,
-          overlapOnly
+          overlapOnly,
         )
       }
     }
@@ -858,17 +784,19 @@ export default class World {
    * @param {boolean} overlapOnly - Just run an overlap or a full collision.
    * @return {boolean} Returns true if the bodies collided, otherwise false.
    */
-  separate(body1: Body, body2: Body, processCallback: CollisionCallback, callbackContext: unknown, overlapOnly: boolean) {
+  separate(
+    body1: Body,
+    body2: Body,
+    processCallback: CollisionCallback,
+    callbackContext: unknown,
+    overlapOnly: boolean,
+  ) {
     if (!body1.enable || !body2.enable || !this.intersects(body1, body2)) {
       return false
     }
 
     //  They overlap. Is there a custom process callback? If it returns true then we can carry on, otherwise we should abort.
-    if (
-      processCallback &&
-      processCallback.call(callbackContext, body1.sprite!, body2.sprite!) ===
-        false
-    ) {
+    if (processCallback && processCallback.call(callbackContext, body1.sprite!, body2.sprite!) === false) {
       return false
     }
 
@@ -881,10 +809,8 @@ export default class World {
     //  If we weren't having to carry around so much legacy baggage with us, we could do this properly. But alas ...
     if (
       this.forceXY ||
-      Math.abs(this.gravity.z + body1.gravity.z) <
-        Math.abs(this.gravity.x + body1.gravity.x) ||
-      Math.abs(this.gravity.z + body1.gravity.z) <
-        Math.abs(this.gravity.y + body1.gravity.y)
+      Math.abs(this.gravity.z + body1.gravity.z) < Math.abs(this.gravity.x + body1.gravity.x) ||
+      Math.abs(this.gravity.z + body1.gravity.z) < Math.abs(this.gravity.y + body1.gravity.y)
     ) {
       this._result =
         this.separateX(body1, body2, overlapOnly) ||
@@ -956,8 +882,7 @@ export default class World {
 
     //  Check if the hulls actually overlap
     if (this.intersects(body1, body2)) {
-      this._maxOverlap =
-        body1.deltaAbsX() + body2.deltaAbsX() + this.OVERLAP_BIAS
+      this._maxOverlap = body1.deltaAbsX() + body2.deltaAbsX() + this.OVERLAP_BIAS
 
       if (body1.deltaX() === 0 && body2.deltaX() === 0) {
         //  They overlap but neither of them are moving
@@ -1016,13 +941,9 @@ export default class World {
           body2.x += this._overlap
 
           this._newVelocity1 =
-            Math.sqrt(
-              (this._velocity2 * this._velocity2 * body2.mass) / body1.mass
-            ) * (this._velocity2 > 0 ? 1 : -1)
+            Math.sqrt((this._velocity2 * this._velocity2 * body2.mass) / body1.mass) * (this._velocity2 > 0 ? 1 : -1)
           this._newVelocity2 =
-            Math.sqrt(
-              (this._velocity1 * this._velocity1 * body1.mass) / body2.mass
-            ) * (this._velocity1 > 0 ? 1 : -1)
+            Math.sqrt((this._velocity1 * this._velocity1 * body1.mass) / body2.mass) * (this._velocity1 > 0 ? 1 : -1)
           this._average = (this._newVelocity1 + this._newVelocity2) * 0.5
           this._newVelocity1 -= this._average
           this._newVelocity2 -= this._average
@@ -1064,8 +985,7 @@ export default class World {
 
     //  Check if the hulls actually overlap
     if (this.intersects(body1, body2)) {
-      this._maxOverlap =
-        body1.deltaAbsY() + body2.deltaAbsY() + this.OVERLAP_BIAS
+      this._maxOverlap = body1.deltaAbsY() + body2.deltaAbsY() + this.OVERLAP_BIAS
 
       if (body1.deltaY() === 0 && body2.deltaY() === 0) {
         //  They overlap but neither of them are moving
@@ -1124,13 +1044,9 @@ export default class World {
           body2.y += this._overlap
 
           this._newVelocity1 =
-            Math.sqrt(
-              (this._velocity2 * this._velocity2 * body2.mass) / body1.mass
-            ) * (this._velocity2 > 0 ? 1 : -1)
+            Math.sqrt((this._velocity2 * this._velocity2 * body2.mass) / body1.mass) * (this._velocity2 > 0 ? 1 : -1)
           this._newVelocity2 =
-            Math.sqrt(
-              (this._velocity1 * this._velocity1 * body1.mass) / body2.mass
-            ) * (this._velocity1 > 0 ? 1 : -1)
+            Math.sqrt((this._velocity1 * this._velocity1 * body1.mass) / body2.mass) * (this._velocity1 > 0 ? 1 : -1)
           this._average = (this._newVelocity1 + this._newVelocity2) * 0.5
           this._newVelocity1 -= this._average
           this._newVelocity2 -= this._average
@@ -1172,8 +1088,7 @@ export default class World {
 
     //  Check if the hulls actually overlap
     if (this.intersects(body1, body2)) {
-      this._maxOverlap =
-        body1.deltaAbsZ() + body2.deltaAbsZ() + this.OVERLAP_BIAS
+      this._maxOverlap = body1.deltaAbsZ() + body2.deltaAbsZ() + this.OVERLAP_BIAS
 
       if (body1.deltaZ() === 0 && body2.deltaZ() === 0) {
         //  They overlap but neither of them are moving
@@ -1232,13 +1147,9 @@ export default class World {
           body2.z += this._overlap
 
           this._newVelocity1 =
-            Math.sqrt(
-              (this._velocity2 * this._velocity2 * body2.mass) / body1.mass
-            ) * (this._velocity2 > 0 ? 1 : -1)
+            Math.sqrt((this._velocity2 * this._velocity2 * body2.mass) / body1.mass) * (this._velocity2 > 0 ? 1 : -1)
           this._newVelocity2 =
-            Math.sqrt(
-              (this._velocity1 * this._velocity1 * body1.mass) / body2.mass
-            ) * (this._velocity1 > 0 ? 1 : -1)
+            Math.sqrt((this._velocity1 * this._velocity1 * body1.mass) / body2.mass) * (this._velocity1 > 0 ? 1 : -1)
           this._average = (this._newVelocity1 + this._newVelocity2) * 0.5
           this._newVelocity1 -= this._average
           this._newVelocity2 -= this._average
@@ -1285,9 +1196,7 @@ export default class World {
     this._dy = source.y - target.y
     this._dz = source.z - target.z
 
-    return Math.sqrt(
-      this._dx * this._dx + this._dy * this._dy + this._dz * this._dz
-    )
+    return Math.sqrt(this._dx * this._dx + this._dy * this._dy + this._dz * this._dz)
   }
 
   /**
@@ -1325,9 +1234,7 @@ export default class World {
     this._dy = displayObjectBody.y - y
     this._dz = displayObjectBody.z - z
 
-    return Math.sqrt(
-      this._dx * this._dx + this._dy * this._dy + this._dz * this._dz
-    )
+    return Math.sqrt(this._dx * this._dx + this._dy * this._dy + this._dz * this._dz)
   }
 
   /**
@@ -1341,22 +1248,10 @@ export default class World {
    * @param {Phaser.Pointer} [pointer] - The Phaser.Pointer to test to. If none is given then Input.activePointer is used.
    * @return {number} The distance between the object and the Pointer.
    */
-  distanceToPointer(
-    displayObjectBody: Point3Like,
-    pointer = this.scene.input.activePointer
-  ) {
-    const isoPointer = this.scene.iso.unproject(
-      pointer.position,
-      undefined,
-      displayObjectBody.z
-    )
+  distanceToPointer(displayObjectBody: Point3Like, pointer = this.scene.input.activePointer) {
+    const isoPointer = this.scene.iso.unproject(pointer.position, undefined, displayObjectBody.z)
     isoPointer.z = displayObjectBody.z
-    const a = this.anglesToXYZ(
-      displayObjectBody,
-      isoPointer.x,
-      isoPointer.y,
-      isoPointer.z
-    )
+    const a = this.anglesToXYZ(displayObjectBody, isoPointer.x, isoPointer.y, isoPointer.z)
 
     return a.r
   }
@@ -1390,18 +1285,9 @@ export default class World {
    * @return {number} The (isometric) angle in radians between displayObjectBody.x/y to Pointer.x/y.
    */
   angleToPointer(displayObjectBody: Point3Like, pointer = this.scene.input.activePointer) {
-    const isoPointer = this.scene.iso.unproject(
-      pointer.position,
-      undefined,
-      displayObjectBody.z
-    )
+    const isoPointer = this.scene.iso.unproject(pointer.position, undefined, displayObjectBody.z)
     isoPointer.z = displayObjectBody.z
-    const a = this.anglesToXYZ(
-      displayObjectBody,
-      isoPointer.x,
-      isoPointer.y,
-      isoPointer.z
-    )
+    const a = this.anglesToXYZ(displayObjectBody, isoPointer.x, isoPointer.y, isoPointer.z)
 
     return a.theta
   }
@@ -1429,7 +1315,7 @@ export default class World {
     return new Point3(
       Math.cos(theta) * Math.sin(phi) * speed,
       Math.sin(theta) * Math.sin(phi) * speed,
-      Math.cos(phi) * speed
+      Math.cos(phi) * speed,
     )
   }
 
@@ -1458,7 +1344,7 @@ export default class World {
     speed: number,
     xSpeedMax: number,
     ySpeedMax: number,
-    zSpeedMax: number
+    zSpeedMax: number,
   ) {
     if (speed === undefined) {
       speed = 60
@@ -1535,14 +1421,7 @@ export default class World {
    * @return {number} The angle (in radians).
    */
   moveToObject(displayObject: MovingObject, destination: Point3Like, speed: number, maxTime: number) {
-    return this.moveToXYZ(
-      displayObject,
-      destination.x,
-      destination.y,
-      destination.z,
-      speed,
-      maxTime
-    )
+    return this.moveToXYZ(displayObject, destination.x, destination.y, destination.z, speed, maxTime)
   }
 
   /**
@@ -1559,17 +1438,8 @@ export default class World {
    * @param {number} [maxTime=0] - Time given in milliseconds (1000 = 1 sec). If set the speed is adjusted so the object will arrive at destination in the given number of ms.
    * @return {number} The angle (in radians).
    */
-  moveToPointer(
-    displayObject: MovingObject,
-    speed: number,
-    pointer = this.scene.input.activePointer,
-    maxTime: number
-  ) {
-    const isoPointer = this.scene.iso.unproject(
-      pointer.position,
-      undefined,
-      displayObject.body.z
-    )
+  moveToPointer(displayObject: MovingObject, speed: number, pointer = this.scene.input.activePointer, maxTime: number) {
+    const isoPointer = this.scene.iso.unproject(pointer.position, undefined, displayObject.body.z)
     isoPointer.z = displayObject.body.z
 
     if (typeof speed === `undefined`) {
@@ -1581,21 +1451,9 @@ export default class World {
 
     if (maxTime > 0) {
       //  We know how many pixels we need to move, but how fast?
-      speed =
-        this.distanceToXYZ(
-          displayObject.body,
-          isoPointer.x,
-          isoPointer.y,
-          isoPointer.z
-        ) /
-        (maxTime / 1000)
+      speed = this.distanceToXYZ(displayObject.body, isoPointer.x, isoPointer.y, isoPointer.z) / (maxTime / 1000)
     }
-    const a = this.anglesToXYZ(
-      displayObject.body,
-      isoPointer.x,
-      isoPointer.y,
-      isoPointer.z
-    )
+    const a = this.anglesToXYZ(displayObject.body, isoPointer.x, isoPointer.y, isoPointer.z)
     const v = this.velocityFromAngles(a.theta, a.phi, speed)
 
     displayObject.body.velocity.x = v.x

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const privateReadAssert: typeof import('node:assert/strict') = require('node:assert/strict')
 
-async function expectDispatchPublications<T>(server: {revision: number}, type: string, expected: readonly number[], run: () => Promise<T>): Promise<T> {
+async function expectDispatchPublications<T>(
+  server: { revision: number },
+  type: string,
+  expected: readonly number[],
+  run: () => Promise<T>,
+): Promise<T> {
   const key = 'dispatchCommand'
   const own = Object.getOwnPropertyDescriptor(server, key)
   const original = Reflect.get(server, key) as (socket: unknown, command: unknown) => unknown
@@ -18,7 +23,11 @@ async function expectDispatchPublications<T>(server: {revision: number}, type: s
   })
   try {
     const reply = await run()
-    privateReadAssert.deepEqual(publications.sort((a, b) => a - b), [...expected].sort((a, b) => a - b), `${type} snapshot publications per dispatch`)
+    privateReadAssert.deepEqual(
+      publications.sort((a, b) => a - b),
+      [...expected].sort((a, b) => a - b),
+      `${type} snapshot publications per dispatch`,
+    )
     return reply
   } finally {
     if (own) Object.defineProperty(server, key, own)
@@ -26,11 +35,11 @@ async function expectDispatchPublications<T>(server: {revision: number}, type: s
   }
 }
 
-function withoutReadPublication<T>(server: {revision: number}, type: string, read: () => Promise<T>): Promise<T> {
+function withoutReadPublication<T>(server: { revision: number }, type: string, read: () => Promise<T>): Promise<T> {
   return expectDispatchPublications(server, type, [0], read)
 }
 
-module.exports = {expectDispatchPublications, withoutReadPublication}
+module.exports = { expectDispatchPublications, withoutReadPublication }
 
 export type AuthorityPrivateReadFixtures = {
   expectDispatchPublications: typeof expectDispatchPublications

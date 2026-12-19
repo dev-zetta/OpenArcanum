@@ -866,7 +866,6 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   preserving the next critical encounter for the runtime increment above.
   See [scope](docs/ORIGINAL_NPC_STUN.md).
 
-
 - Implement an experimental original NPC critical-knockdown action with
   separate request/word owners, native62/63 scheduling and Native19/World74
   checkpoints. Preserve weapon bits while explicitly capturing Default
@@ -1790,7 +1789,6 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   companion, scripting, Workshop/Bates, desktop lifecycle and renderer checks
   pass with zero application errors or failed requests.
   See [original patrols](docs/AI.md#reviewed-original-waypoint-patrols).
-
 
 - Added bounded NPC traversal of ordinary unlocked doors, using an explicit
   original-packet D17 capability and shared server actions. Unlock then Use

@@ -1,4 +1,3 @@
-
 export interface VisualClass {
   type?: string
   sprite?: import('../../../client/Sprite').default | null
@@ -33,8 +32,18 @@ export interface VisualClass {
   resourcePath?: string
   [key: string]: unknown
 }
-export interface VisualRender { alpha?: number; color?: string | number; scale?: string | number; flags: Flags }
-export interface VisualLight { color?: string | number; flags?: string[]; radius?: number; [key: string]: unknown }
+export interface VisualRender {
+  alpha?: number
+  color?: string | number
+  scale?: string | number
+  flags: Flags
+}
+export interface VisualLight {
+  color?: string | number
+  flags?: string[]
+  radius?: number
+  [key: string]: unknown
+}
 import Component from './Component'
 import Flags from '../../Flags'
 
@@ -42,7 +51,6 @@ export default class Visual extends Component {
   declare classes: Record<string, VisualClass> & { current: VisualClass }
   declare render: VisualRender
   declare light: VisualLight
-
 
   constructor() {
     super()
@@ -63,7 +71,7 @@ export default class Visual extends Component {
     return this.classes.current
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
   }
 }

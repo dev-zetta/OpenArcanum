@@ -15,11 +15,11 @@ execution and queued native type-32 position refresh remain separate work.
 
 A tile list node contains a tile ID, node flags and a three-DWORD Script header:
 
-| Header offset | Value |
-| --- | --- |
-| `0` | Unsigned flags |
-| `4` | Four byte counters packed into one little-endian DWORD |
-| `8` | Script number |
+| Header offset | Value                                                  |
+| ------------- | ------------------------------------------------------ |
+| `0`           | Unsigned flags                                         |
+| `4`           | Four byte counters packed into one little-endian DWORD |
+| `8`           | Script number                                          |
 
 `004F6570` traverses the list for the requested tile ID. On a match it copies
 all three DWORDs into the caller's output. It returns failure on a miss; the
@@ -118,13 +118,13 @@ persists the modified header; it must not inherit the tile writeback quirk.
 The five-function primary export is retained privately under
 `local-data/research/original-ground-queries-2026-10-17/original-tile-scripts-primary-attempt1/`:
 
-| Address | Retained evidence |
-| --- | --- |
+| Address    | Retained evidence                                                            |
+| ---------- | ---------------------------------------------------------------------------- |
 | `004C0980` | Tile execution, copied-header comparison and original-record setter argument |
-| `004C07B0` | Sector/tile lookup and header-copy output |
-| `004C0830` | Editor/game setter branch, source header and invalidation call |
-| `004F6470` | Existing/new list-node copying and node/list modified flags |
-| `004F6570` | List lookup and three-DWORD copy; the entry is not `004F65A0` |
+| `004C07B0` | Sector/tile lookup and header-copy output                                    |
+| `004C0830` | Editor/game setter branch, source header and invalidation call               |
+| `004F6470` | Existing/new list-node copying and node/list modified flags                  |
+| `004F6570` | List lookup and three-DWORD copy; the entry is not `004F65A0`                |
 
 All five reuse exact existing function metadata in a fresh byte-for-byte copy
 of the original nine-file Ghidra project. Complete C, assembly, function bytes

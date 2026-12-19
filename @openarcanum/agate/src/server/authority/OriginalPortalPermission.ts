@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {originalObjectLockedFlags} from './OriginalObjectLocks'
+import { originalObjectLockedFlags } from './OriginalObjectLocks'
 
 /** Native004AEB70 permission results. These do not open or animate a portal. */
 export type OriginalPortalPermissionCode = 0 | 1 | 2 | 3 | 4 | 5
@@ -34,9 +34,15 @@ export class OriginalPortalPermissionUnsupportedError extends Error {
   }
 }
 
-function unsupported(detail: string): never { throw new OriginalPortalPermissionUnsupportedError(detail) }
+function unsupported(detail: string): never {
+  throw new OriginalPortalPermissionUnsupportedError(detail)
+}
 function synchronous<T>(value: T): T {
-  if (value && (typeof value === 'object' || typeof value === 'function') && typeof Reflect.get(value, 'then') === 'function') {
+  if (
+    value &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof Reflect.get(value, 'then') === 'function'
+  ) {
     void Promise.resolve(value).catch(() => {})
     unsupported('capabilities must finish synchronously')
   }
@@ -76,7 +82,10 @@ function keyID(value: unknown): number {
   }
   return value
 }
-function read<K extends Exclude<keyof OriginalPortalPermissionHost, 'hasKey'>>(host: OriginalPortalPermissionHost, key: K): ReturnType<OriginalPortalPermissionHost[K]> {
+function read<K extends Exclude<keyof OriginalPortalPermissionHost, 'hasKey'>>(
+  host: OriginalPortalPermissionHost,
+  key: K,
+): ReturnType<OriginalPortalPermissionHost[K]> {
   const callback = host[key]
   if (typeof callback !== 'function') unsupported(`missing ${key} capability`)
   return (callback as () => ReturnType<OriginalPortalPermissionHost[K]>).call(host)

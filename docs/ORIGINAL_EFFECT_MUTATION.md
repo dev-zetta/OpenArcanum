@@ -107,10 +107,10 @@ implements native `004B00B0` and its category4 fold. It reads learned degree
 first (`004AFE60`: fieldDF, index17+discipline), then current effective
 Intelligence. Degree is reduced until its Intelligence requirement is met.
 
-| Learned degree |0|1|2|3|4|5|6|7|
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Base expertise,005B5144 |0|10|20|35|50|65|80|100|
-| Required Intelligence,005B5164 |0|5|8|11|13|15|17|19|
+| Learned degree                 |   0 |   1 |   2 |   3 |   4 |   5 |   6 |   7 |
+| ------------------------------ | --: | --: | --: | --: | --: | --: | --: | --: |
+| Base expertise,005B5144        |   0 |  10 |  20 |  35 |  50 |  65 |  80 | 100 |
+| Required Intelligence,005B5164 |   0 |   5 |   8 |  11 |  13 |  15 |  17 |  19 |
 
 The ordered category4 effect fold runs with `ignoreInnate=false`, preserving
 the existing native arithmetic. It has no additional0..100 result clamp.
@@ -127,16 +127,16 @@ that many copies of its expertise effect with cause5. Remove30018 calls the
 same item's Insert21 at entry6 and uses its saved counter0. Changing current
 Intelligence after insertion must not change how many copies are removed.
 
-| Serialized prototype | Basic prototype | Effect | Discipline | Use script |
-|---:|---:|---:|---|---:|
-|15208|15188|169|Chemistry|2914|
-|15209|15189|171|Explosives|2916|
-|15210|15190|168|Anatomical|2913|
-|15211|15191|170|Electrical|2915|
-|15212|15192|175|Therapeutics|2920|
-|15213|15193|173|Mechanical|2918|
-|15214|15194|174|Smithing|2919|
-|15215|15195|172|Gunsmithing|2917|
+| Serialized prototype | Basic prototype | Effect | Discipline   | Use script |
+| -------------------: | --------------: | -----: | ------------ | ---------: |
+|                15208 |           15188 |    169 | Chemistry    |       2914 |
+|                15209 |           15189 |    171 | Explosives   |       2916 |
+|                15210 |           15190 |    168 | Anatomical   |       2913 |
+|                15211 |           15191 |    170 | Electrical   |       2915 |
+|                15212 |           15192 |    175 | Therapeutics |       2920 |
+|                15213 |           15193 |    173 | Mechanical   |       2918 |
+|                15214 |           15194 |    174 | Smithing     |       2919 |
+|                15215 |           15195 |    172 | Gunsmithing  |       2917 |
 
 The manual effects are +1 expertise only. This does not justify skipping native
 maintenance or treating arbitrary stat/skill/resistance/special effects as

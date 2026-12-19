@@ -77,25 +77,32 @@ test('ModuleManifest resolves topological load order deterministically, checks s
   assert.equal(satisfiesSemverRange('1.5.0', '>=1.2.0'), true)
 
   const base = parseModuleManifest(baseManifest())
-  const modA = parseModuleManifest(baseManifest({
-    id: 'mod:quest-pack',
-    name: 'Quest Pack',
-    semver: '0.5.0',
-    dependencies: [{ id: 'openarcanum:base', semverRange: '^1.0.0' }],
-    loadOrder: 10,
-  }))
-  const modB = parseModuleManifest(baseManifest({
-    id: 'mod:balance-patch',
-    name: 'Balance Patch',
-    semver: '0.1.0',
-    dependencies: [{ id: 'mod:quest-pack', semverRange: '>=0.5.0' }],
-    loadOrder: 20,
-  }))
+  const modA = parseModuleManifest(
+    baseManifest({
+      id: 'mod:quest-pack',
+      name: 'Quest Pack',
+      semver: '0.5.0',
+      dependencies: [{ id: 'openarcanum:base', semverRange: '^1.0.0' }],
+      loadOrder: 10,
+    }),
+  )
+  const modB = parseModuleManifest(
+    baseManifest({
+      id: 'mod:balance-patch',
+      name: 'Balance Patch',
+      semver: '0.1.0',
+      dependencies: [{ id: 'mod:quest-pack', semverRange: '>=0.5.0' }],
+      loadOrder: 20,
+    }),
+  )
 
   // Input order does not change resolved load order or composite manifestHash.
   const order1 = resolveModuleLoadOrder([modB, base, modA], PROTOCOL)
   const order2 = resolveModuleLoadOrder([base, modA, modB], PROTOCOL)
-  assert.deepEqual(order1.ordered.map(m => m.id), ['openarcanum:base', 'mod:quest-pack', 'mod:balance-patch'])
+  assert.deepEqual(
+    order1.ordered.map(m => m.id),
+    ['openarcanum:base', 'mod:quest-pack', 'mod:balance-patch'],
+  )
   assert.equal(order1.manifestHash, order2.manifestHash)
   assert.match(order1.manifestHash, /^[a-f0-9]{64}$/)
 
@@ -112,14 +119,22 @@ test('ModuleManifest resolves topological load order deterministically, checks s
   const conflicting = parseModuleManifest(baseManifest({ id: 'mod:conflict', conflicts: ['openarcanum:base'] }))
   assert.throws(() => resolveModuleLoadOrder([base, conflicting], PROTOCOL), { code: 'MODULE_CONFLICT' })
   // Cycle rejected.
-  const cycA = parseModuleManifest(baseManifest({ id: 'mod:cyc-a', dependencies: [{ id: 'mod:cyc-b', semverRange: '^1.0.0' }] }))
-  const cycB = parseModuleManifest(baseManifest({ id: 'mod:cyc-b', dependencies: [{ id: 'mod:cyc-a', semverRange: '^1.0.0' }] }))
+  const cycA = parseModuleManifest(
+    baseManifest({ id: 'mod:cyc-a', dependencies: [{ id: 'mod:cyc-b', semverRange: '^1.0.0' }] }),
+  )
+  const cycB = parseModuleManifest(
+    baseManifest({ id: 'mod:cyc-b', dependencies: [{ id: 'mod:cyc-a', semverRange: '^1.0.0' }] }),
+  )
   assert.throws(() => resolveModuleLoadOrder([cycA, cycB], PROTOCOL), { code: 'DEPENDENCY_CYCLE' })
   // Path traversal rejected.
-  assert.throws(() => parseModuleManifest(baseManifest({ scriptManifest: '../escape.json' })), { code: 'INVALID_MODULE_MANIFEST' })
+  assert.throws(() => parseModuleManifest(baseManifest({ scriptManifest: '../escape.json' })), {
+    code: 'INVALID_MODULE_MANIFEST',
+  })
 })
 
-test('AuthorityServer automatically loads, validates, and hashes module.json from dataPath', { timeout: 15000 }, async t => {
+test('AuthorityServer automatically loads, validates, and hashes module.json from dataPath', {
+  timeout: 15000,
+}, async t => {
   await fs.mkdir(scratchRoot, { recursive: true })
   const dataPath = await fs.mkdtemp(path.join(scratchRoot, 'agate-b1-module-'))
   await fs.cp(workshopData, dataPath, { recursive: true })
@@ -140,7 +155,10 @@ test('AuthorityServer automatically loads, validates, and hashes module.json fro
   t.after(() => server.stop())
   await server.start()
   assert.equal(server.moduleManifest?.id, 'openarcanum:inventory-workshop')
-  assert.equal(server.moduleManifestHash, resolveModuleLoadOrder([parseModuleManifest(manifest)], PROTOCOL).manifestHash)
+  assert.equal(
+    server.moduleManifestHash,
+    resolveModuleLoadOrder([parseModuleManifest(manifest)], PROTOCOL).manifestHash,
+  )
   assert.equal(server.unifiedRules.profile, 'owned-workshop-v1')
   assert.equal(server.unifiedRules.multiplayerCapable, true)
 })

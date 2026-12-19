@@ -60,13 +60,13 @@ exactly its file length and matched the header's overridden-field count. The too
 also parses all 19 referenced original prototypes to exact EOF before resolving
 inherited ownership defaults:
 
-| Record | Count |
-| --- | ---: |
-| Containers | 15 |
-| Items | 32 |
-| NPCs | 6 |
-| Items whose parent is a container | 13 |
-| Items whose parent is an NPC | 19 |
+| Record                            | Count |
+| --------------------------------- | ----: |
+| Containers                        |    15 |
+| Items                             |    32 |
+| NPCs                              |     6 |
+| Items whose parent is a container |    13 |
+| Items whose parent is an NPC      |    19 |
 
 All 32 item parent IDs resolve to another MOB record. Each container's inventory
 list length matches its inventory count, and all 13 container memberships have
@@ -77,14 +77,14 @@ for these standalone map records, without assigning items by proximity.
 
 The original instance header is little-endian:
 
-| Offset | Type | Meaning |
-| --- | --- | --- |
-| 0 | `u32` | File version `0x77` |
-| 4 | 24-byte ObjectID | Prototype ID |
-| 28 | 24-byte ObjectID | Instance ID |
-| 52 | `u32` | Object type |
-| 56 | `u16` | Number of overridden fields |
-| 58 | `u32[]` | Overridden-field bitsets |
+| Offset | Type             | Meaning                     |
+| ------ | ---------------- | --------------------------- |
+| 0      | `u32`            | File version `0x77`         |
+| 4      | 24-byte ObjectID | Prototype ID                |
+| 28     | 24-byte ObjectID | Instance ID                 |
+| 52     | `u32`            | Object type                 |
+| 56     | `u16`            | Number of overridden fields |
+| 58     | `u32[]`          | Overridden-field bitsets    |
 
 Fields are serialized in base, parent-class and subtype order. Each section has
 its own bitset rounded up to 32 bits: base uses two words; containers add one;

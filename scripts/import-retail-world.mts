@@ -86,7 +86,10 @@ import {
 } from '../@openarcanum/asset-converter/dist/src/scripts/SharedSymbolCatalog.cjs'
 import { emitScript } from '../@openarcanum/asset-converter/dist/src/scripts/TypeScriptGenerator.cjs'
 import { AUTHORITY_PROTOCOL_VERSION } from '../@openarcanum/agate/src/shared/AuthorityProtocol.ts'
-import { computeModuleManifestHash, parseModuleManifest } from '../@openarcanum/agate/src/shared/modules/ModuleManifest.ts'
+import {
+  computeModuleManifestHash,
+  parseModuleManifest,
+} from '../@openarcanum/agate/src/shared/modules/ModuleManifest.ts'
 import {
   OamodArchiveReader,
   OamodArchiveWriter,
@@ -109,9 +112,19 @@ const MODULE_ARCHIVES = [
 ] as const
 
 const ART_MES_TABLES = [
-  'wall/structure', 'wall/wallname', 'portal/portal', 'scenery/scenery', 'container/container',
-  'item/item_ground', 'item/item_inven', 'item/item_paper', 'item/item_schematic',
-  'light/light', 'roof/roofname', 'monster/monster', 'unique_npc/unique_npc',
+  'wall/structure',
+  'wall/wallname',
+  'portal/portal',
+  'scenery/scenery',
+  'container/container',
+  'item/item_ground',
+  'item/item_inven',
+  'item/item_paper',
+  'item/item_schematic',
+  'light/light',
+  'roof/roofname',
+  'monster/monster',
+  'unique_npc/unique_npc',
 ] as const
 
 type Archive = { handle: FileHandle; source: string; sha256: string; stat: Stats }
@@ -175,7 +188,12 @@ const PNG_IEND = writePngChunk('IEND', Buffer.alloc(0))
 function encodeHorizontalArtStripPng8(
   artBytes: Uint8Array,
   sourceEntry: string,
-): { readonly png: Buffer; readonly frames: readonly GuiSpriteFrameEntry[]; readonly width: number; readonly height: number } | null {
+): {
+  readonly png: Buffer
+  readonly frames: readonly GuiSpriteFrameEntry[]
+  readonly width: number
+  readonly height: number
+} | null {
   const decoded = parseArt(artBytes, sourceEntry, { trailingData: 'preserve' })
   const palette = decoded.palettes.find(p => p.slot === 0) ?? decoded.palettes[0]
   if (!palette || decoded.frames.length === 0) return null
@@ -431,7 +449,16 @@ async function writeGuiOamodArchive(
     }
 
     // PC & NPC Portraits (`portrait/*.bmp`)
-    const portraits: Record<string, { readonly id: string; readonly url: string; readonly width: number; readonly height: number; readonly big: boolean }> = {}
+    const portraits: Record<
+      string,
+      {
+        readonly id: string
+        readonly url: string
+        readonly width: number
+        readonly height: number
+        readonly big: boolean
+      }
+    > = {}
     for (const key of [...resources.keys()].sort()) {
       const lower = key.toLowerCase()
       if (!lower.startsWith('portrait/') || !lower.endsWith('.bmp')) continue
@@ -477,7 +504,11 @@ async function writeGuiOamodArchive(
       if (!table) {
         const sup = resources.get(`art/${tableName}.mes`)
         if (sup) {
-          try { table = parseOriginalMes(await readSupplierBytes(game, sup)) } catch { table = undefined }
+          try {
+            table = parseOriginalMes(await readSupplierBytes(game, sup))
+          } catch {
+            table = undefined
+          }
         }
       }
       if (!table) continue
@@ -523,7 +554,10 @@ async function writeGuiOamodArchive(
     }
 
     guiWriter.addEntry({ path: 'gui/gui-images.json', data: jsonBytes(guiImages) })
-    guiWriter.addEntry({ path: 'gui/item-icons.json', data: jsonBytes({ inventory: itemIcons, schematics: schematicIcons }) })
+    guiWriter.addEntry({
+      path: 'gui/item-icons.json',
+      data: jsonBytes({ inventory: itemIcons, schematics: schematicIcons }),
+    })
     guiWriter.addEntry({ path: 'gui/portraits.json', data: jsonBytes(portraits) })
     return await guiWriter.finalize()
   } catch (err) {
@@ -547,11 +581,15 @@ async function readSlice(handle: FileHandle, offset: number, length: number): Pr
 
 async function openInput(root: string, rel: string): Promise<FileHandle> {
   const filename = path.join(root, rel)
-  if (await realpath(filename) !== filename) throw new Error(`Symlink input rejected: ${rel}`)
+  if ((await realpath(filename)) !== filename) throw new Error(`Symlink input rejected: ${rel}`)
   return open(filename, constants.O_RDONLY | constants.O_NOFOLLOW)
 }
 
-async function verifyFileHash(handle: FileHandle, source: string, expected: string | null): Promise<{ stat: Stats; sha256: string }> {
+async function verifyFileHash(
+  handle: FileHandle,
+  source: string,
+  expected: string | null,
+): Promise<{ stat: Stats; sha256: string }> {
   const before = await handle.stat()
   if (!before.isFile()) throw new Error(`Expected regular file at ${source}`)
   const hash = createHash('sha256')
@@ -643,8 +681,17 @@ async function indexLoose(game: string, root: string, resources: Map<string, Sup
 function fallbackVisualForRawArtId(rawId: number): Readonly<Record<string, unknown>> {
   const kind = rawId >>> 28
   const names: Record<number, string> = {
-    0: 'Tile', 1: 'Critter', 2: 'Critter', 3: 'Interface', 4: 'Item',
-    5: 'Scenery', 6: 'Wall', 7: 'Facade', 8: 'Portal', 9: 'Light', 10: 'Roof',
+    0: 'Tile',
+    1: 'Critter',
+    2: 'Critter',
+    3: 'Interface',
+    4: 'Item',
+    5: 'Scenery',
+    6: 'Wall',
+    7: 'Facade',
+    8: 'Portal',
+    9: 'Light',
+    10: 'Roof',
   }
   return Object.freeze({
     type: names[kind] ?? 'Scenery',
@@ -671,22 +718,30 @@ export const HERO_BODY_ANIMATIONS = Object.freeze([0, 1, 6] as const)
  */
 export function originalHeroBodySelectors(): readonly { readonly body: number; readonly gender: 0 | 1 }[] {
   const femaleRaces = new Set([0, 2, 3, 6])
-  const seen = new Set<string>(), out: { body: number; gender: 0 | 1 }[] = []
+  const seen = new Set<string>(),
+    out: { body: number; gender: 0 | 1 }[] = []
   for (let race = 0; race < ORIGINAL_CREATION_BODY_TABLE.length; race++) {
     for (const gender of [1, 0] as const) {
       if (gender === 0 && !femaleRaces.has(race)) continue
       const table = ORIGINAL_CREATION_BODY_TABLE[race]!
       const body = table === 4 && gender === 0 ? 0 : table
       const key = `${body}:${gender}`
-      if (!seen.has(key)) { seen.add(key); out.push({ body, gender }) }
+      if (!seen.has(key)) {
+        seen.add(key)
+        out.push({ body, gender })
+      }
     }
   }
   return out
 }
 
 /** Packed AIDs of the PC's current outfit for each hero body and animation. */
-export function originalHeroBodyAnimationAids(currentAid: number, animations: readonly number[] = HERO_BODY_ANIMATIONS): readonly number[] {
-  if (!Number.isSafeInteger(currentAid) || (currentAid >>> 28) !== 2) throw new Error('Hero body art requires a Critter PC AID')
+export function originalHeroBodyAnimationAids(
+  currentAid: number,
+  animations: readonly number[] = HERO_BODY_ANIMATIONS,
+): readonly number[] {
+  if (!Number.isSafeInteger(currentAid) || currentAid >>> 28 !== 2)
+    throw new Error('Hero body art requires a Critter PC AID')
   const out: number[] = []
   for (const { body, gender } of originalHeroBodySelectors()) {
     const base = ((currentAid & ~((7 << 24) | (1 << 27))) | (body << 24) | (gender << 27)) >>> 0
@@ -714,7 +769,12 @@ export async function importFullRetailWorld(
   readonly spellCount: number
   readonly schematicCount: number
   readonly backgroundCount: number
-  readonly archives: readonly { readonly name: string; readonly entryCount: number; readonly byteLength: number; readonly sha256: string }[]
+  readonly archives: readonly {
+    readonly name: string
+    readonly entryCount: number
+    readonly byteLength: number
+    readonly sha256: string
+  }[]
   readonly manifestHash: string
 }> {
   const verifyHashes = options?.verifyRetailHashes ?? true
@@ -734,7 +794,11 @@ export async function importFullRetailWorld(
 
   if (verifyHashes) {
     const exe = await openInput(game, EXECUTABLE[0])
-    try { await verifyFileHash(exe, EXECUTABLE[0], EXECUTABLE[1]) } finally { await exe.close() }
+    try {
+      await verifyFileHash(exe, EXECUTABLE[0], EXECUTABLE[1])
+    } finally {
+      await exe.close()
+    }
   }
 
   const archives: Archive[] = []
@@ -801,7 +865,10 @@ export async function importFullRetailWorld(
     const missingArtBytes = missingArtSup ? await readSupplierBytes(game, missingArtSup) : null
     const canResolveVisualArt = hasAllArtMes && missingArtBytes !== null
 
-    const resolvedArtCache = new Map<number, { sourceEntry: string; resourcePath: string; visual: Readonly<Record<string, unknown>> }>()
+    const resolvedArtCache = new Map<
+      number,
+      { sourceEntry: string; resourcePath: string; visual: Readonly<Record<string, unknown>> }
+    >()
     const referencedArtSources = new Map<string, string>() // resourcePath -> sourceEntry (only arts needed by PC + converted maps)
 
     const resolveArt = async (
@@ -856,9 +923,9 @@ export async function importFullRetailWorld(
     // Pre-warm art cache helper for synchronous projectOriginalEntity callback
     const prewarmRecordArt = async (record: OriginalObjectRecord, markForAtlasExport = false): Promise<void> => {
       for (const [key, val] of Object.entries(record.fields)) {
-        if (typeof val === 'number' && val !== 0 && (key.includes('AID') || (val > 0 && (val >>> 28) <= 10))) {
+        if (typeof val === 'number' && val !== 0 && (key.includes('AID') || (val > 0 && val >>> 28 <= 10))) {
           const u32 = val >>> 0
-          if ((u32 >>> 28) <= 14) {
+          if (u32 >>> 28 <= 14) {
             await resolveArt(u32, markForAtlasExport)
           }
         }
@@ -902,14 +969,16 @@ export async function importFullRetailWorld(
           protoDoc = projected.document
         } catch (err) {
           relProtoPath = `Prototypes/${record.type}/${record.prototype}.json`
-          const currentAid = typeof record.fields.CURRENT_AID === 'number' ? (record.fields.CURRENT_AID >>> 0) : 0
+          const currentAid = typeof record.fields.CURRENT_AID === 'number' ? record.fields.CURRENT_AID >>> 0 : 0
           protoDoc = {
             Base: {
               id: String(record.prototype),
               type: record.type,
               prototype: record.prototype,
               ...(typeof record.fields.NAME === 'number' ? { nameIndex: record.fields.NAME } : {}),
-              ...(currentAid > 0 ? { resource: resolvedArtCache.get(currentAid)?.visual ?? fallbackVisualForRawArtId(currentAid) } : {}),
+              ...(currentAid > 0
+                ? { resource: resolvedArtCache.get(currentAid)?.visual ?? fallbackVisualForRawArtId(currentAid) }
+                : {}),
             },
             ...(record.type === 'Generic' ? { Generic: {} } : {}),
           }
@@ -924,8 +993,8 @@ export async function importFullRetailWorld(
         convertedPrototypeCount++
 
         if (record.prototype === 16086 && record.type === 'Pc') {
-          const currentAid = typeof record.fields.CURRENT_AID === 'number' ? (record.fields.CURRENT_AID >>> 0) : 0
-          if (currentAid > 0 && (currentAid >>> 28) === 2) {
+          const currentAid = typeof record.fields.CURRENT_AID === 'number' ? record.fields.CURRENT_AID >>> 0 : 0
+          if (currentAid > 0 && currentAid >>> 28 === 2) {
             // Ensure Stand (0), Walk (1), and Run (6) animations for PC 16086 are exported to arcanum-gfx.oamod,
             // for its own body and for every body a chosen original hero can wear.
             for (const animAid of originalHeroBodyAnimationAids(currentAid)) {
@@ -957,7 +1026,10 @@ export async function importFullRetailWorld(
         let properties: ReturnType<typeof parseOriginalMapProperties> | null = null
         if (prpSupplier) {
           try {
-            properties = parseOriginalMapProperties(await readSupplierBytes(game, prpSupplier), `maps/${mapKey}/map.prp`)
+            properties = parseOriginalMapProperties(
+              await readSupplierBytes(game, prpSupplier),
+              `maps/${mapKey}/map.prp`,
+            )
             mapPropertiesByKey.set(mapKey, properties)
           } catch {
             properties = null
@@ -973,7 +1045,9 @@ export async function importFullRetailWorld(
               runtimeMapId: mapDef.runtimeMapId,
               points: jp.points,
             })
-          } catch { /* retain valid maps */ }
+          } catch {
+            /* retain valid maps */
+          }
         }
         parsedMaps.push({
           registryKey: mapDef.registryKey,
@@ -984,7 +1058,9 @@ export async function importFullRetailWorld(
           worldMap: mapDef.worldMap,
           area: mapDef.area,
           sectorCount: mapSectors.length,
-          properties: properties ? { width: properties.width, height: properties.height, terrain: properties.terrain } : null,
+          properties: properties
+            ? { width: properties.width, height: properties.height, terrain: properties.terrain }
+            : null,
         })
       }
 
@@ -992,7 +1068,9 @@ export async function importFullRetailWorld(
       const spells = spellSupplier ? parseOriginalSpellList(await readSupplierBytes(game, spellSupplier)) : null
 
       const schematicSupplier = resources.get('rules/schematic.mes')
-      const schematics = schematicSupplier ? parseOriginalSchematics(await readSupplierBytes(game, schematicSupplier)) : null
+      const schematics = schematicSupplier
+        ? parseOriginalSchematics(await readSupplierBytes(game, schematicSupplier))
+        : null
 
       const bgSupplier = resources.get('rules/backgrnd.mes')
       const backgroundsMap = bgSupplier ? parseOriginalMes(await readSupplierBytes(game, bgSupplier)) : null
@@ -1008,13 +1086,24 @@ export async function importFullRetailWorld(
 
       const invenSourceSup = resources.get('rules/invensource.mes')
       const invenSourceMap = invenSourceSup ? parseOriginalMes(await readSupplierBytes(game, invenSourceSup)) : null
-      const invenSources: Record<string, { readonly name: string; readonly gold: readonly [number, number]; readonly items: readonly { readonly chance: number; readonly prototype: number }[] }> = {}
+      const invenSources: Record<
+        string,
+        {
+          readonly name: string
+          readonly gold: readonly [number, number]
+          readonly items: readonly { readonly chance: number; readonly prototype: number }[]
+        }
+      > = {}
       if (invenSourceMap) {
         for (const [id, rawLine] of invenSourceMap.entries()) {
           const colonIdx = rawLine.indexOf(':')
           if (colonIdx < 0) continue
           const name = rawLine.slice(0, colonIdx).trim()
-          const tokens = rawLine.slice(colonIdx + 1).trim().split(/\s+/).filter(Boolean)
+          const tokens = rawLine
+            .slice(colonIdx + 1)
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean)
           let gold: readonly [number, number] = [0, 0]
           const items: { readonly chance: number; readonly prototype: number }[] = []
           for (let ti = 0; ti < tokens.length; ti++) {
@@ -1042,7 +1131,16 @@ export async function importFullRetailWorld(
 
       const areaSup = resources.get('mes/gamearea.mes')
       const areaMap = areaSup ? parseOriginalMes(await readSupplierBytes(game, areaSup)) : null
-      const gameAreas: Record<string, { readonly id: number; readonly name: string; readonly description: string; readonly tile: readonly [number, number]; readonly labelOffset: readonly [number, number] }> = {}
+      const gameAreas: Record<
+        string,
+        {
+          readonly id: number
+          readonly name: string
+          readonly description: string
+          readonly tile: readonly [number, number]
+          readonly labelOffset: readonly [number, number]
+        }
+      > = {}
       if (areaMap) {
         for (const [id, rawLine] of areaMap.entries()) {
           if (id <= 0) continue
@@ -1086,7 +1184,8 @@ export async function importFullRetailWorld(
           if (!clean) continue
           rumorsByCode[String(id)] = clean
           if (id % 10 === 0) rumorsByCode[String(Math.trunc(id / 10))] = clean
-          if (id % 10 === 1 && !rumorsByCode[String(Math.trunc(id / 10))]) rumorsByCode[String(Math.trunc(id / 10))] = clean
+          if (id % 10 === 1 && !rumorsByCode[String(Math.trunc(id / 10))])
+            rumorsByCode[String(Math.trunc(id / 10))] = clean
         }
       }
 
@@ -1110,11 +1209,22 @@ export async function importFullRetailWorld(
 
       coreWriter.addEntry({
         path: 'rules/RetailMaps.json',
-        data: jsonBytes({ format: 'openarcanum-retail-maps', version: 1, profile: RETAIL_FULL_PROFILE, mapListSha256: mapList.sha256, maps: parsedMaps }),
+        data: jsonBytes({
+          format: 'openarcanum-retail-maps',
+          version: 1,
+          profile: RETAIL_FULL_PROFILE,
+          mapListSha256: mapList.sha256,
+          maps: parsedMaps,
+        }),
       })
       coreWriter.addEntry({
         path: 'rules/RetailJumpPoints.json',
-        data: jsonBytes({ format: 'openarcanum-retail-jump-points', version: 1, totalPoints: totalJumpPoints, maps: parsedJumpPoints }),
+        data: jsonBytes({
+          format: 'openarcanum-retail-jump-points',
+          version: 1,
+          totalPoints: totalJumpPoints,
+          maps: parsedJumpPoints,
+        }),
       })
       coreWriter.addEntry({
         path: 'rules/RetailSpells.json',
@@ -1122,11 +1232,21 @@ export async function importFullRetailWorld(
       })
       coreWriter.addEntry({
         path: 'rules/RetailSchematics.json',
-        data: jsonBytes({ format: 'openarcanum-retail-schematics', version: 1, count: schematics?.length ?? 0, schematics: schematics ?? [] }),
+        data: jsonBytes({
+          format: 'openarcanum-retail-schematics',
+          version: 1,
+          count: schematics?.length ?? 0,
+          schematics: schematics ?? [],
+        }),
       })
       coreWriter.addEntry({
         path: 'rules/RetailBackgrounds.json',
-        data: jsonBytes({ format: 'openarcanum-retail-backgrounds', version: 1, count: backgrounds.length, records: backgrounds }),
+        data: jsonBytes({
+          format: 'openarcanum-retail-backgrounds',
+          version: 1,
+          count: backgrounds.length,
+          records: backgrounds,
+        }),
       })
       coreWriter.addEntry({
         path: 'rules/Description.json',
@@ -1203,12 +1323,27 @@ export async function importFullRetailWorld(
               })
               dlgWriter.addEntry({ path: outPath, data: jsonBytes(parsed) })
               dialoguePathById.set(parsed.id, outPath)
-              dialogueIndex.push({ id: parsed.id, path: outPath, sourceEntry: dlgKey, lineCount: parsed.records.length, strict: true })
+              dialogueIndex.push({
+                id: parsed.id,
+                path: outPath,
+                sourceEntry: dlgKey,
+                lineCount: parsed.records.length,
+                strict: true,
+              })
             } catch {
               const indexed = indexDialogue(bytes, dlgKey)
-              dlgWriter.addEntry({ path: outPath, data: jsonBytes({ format: 'openarcanum-dialogue-indexed', version: 1, ...indexed }) })
+              dlgWriter.addEntry({
+                path: outPath,
+                data: jsonBytes({ format: 'openarcanum-dialogue-indexed', version: 1, ...indexed }),
+              })
               if (indexed.id !== null) dialoguePathById.set(indexed.id, outPath)
-              dialogueIndex.push({ id: indexed.id, path: outPath, sourceEntry: dlgKey, lineCount: indexed.rows, strict: false })
+              dialogueIndex.push({
+                id: indexed.id,
+                path: outPath,
+                sourceEntry: dlgKey,
+                lineCount: indexed.rows,
+                strict: false,
+              })
             }
             convertedDialogueCount++
           }
@@ -1294,19 +1429,22 @@ export async function importFullRetailWorld(
       let convertedMapCount = 0
       let convertedSectorCount = 0
       let convertedMobileCount = 0
-      const targetMaps = mapSelection === 'none'
-        ? []
-        : mapSelection === 'all'
-          ? mapList.maps
-          : mapSelection === 'entry'
-            ? mapList.maps.filter(m => m.name === startMap)
-            : mapList.maps.filter(m => mapSelection.some(sel => sel.toLowerCase() === m.name.toLowerCase()))
+      const targetMaps =
+        mapSelection === 'none'
+          ? []
+          : mapSelection === 'all'
+            ? mapList.maps
+            : mapSelection === 'entry'
+              ? mapList.maps.filter(m => m.name === startMap)
+              : mapList.maps.filter(m => mapSelection.some(sel => sel.toLowerCase() === m.name.toLowerCase()))
 
       if (targetMaps.length > 0) {
         const tileNamesSup = resources.get('art/tile/tilename.mes')
         const facadeNamesSup = resources.get('art/facade/facadename.mes')
         const tileNames = tileNamesSup ? parseOriginalTileNames(await readSupplierBytes(game, tileNamesSup)) : null
-        const facadeNames = facadeNamesSup ? parseOriginalFacadeNames(await readSupplierBytes(game, facadeNamesSup)) : null
+        const facadeNames = facadeNamesSup
+          ? parseOriginalFacadeNames(await readSupplierBytes(game, facadeNamesSup))
+          : null
 
         const mapsWriter = await OamodArchiveWriter.open(path.join(archivesOutDir, 'arcanum-maps.oamod'), {
           defaultTextCompression: compression,
@@ -1341,13 +1479,17 @@ export async function importFullRetailWorld(
                 Array.from({ length: 64 }, (_, x) => {
                   const ordinal = y * 64 + x
                   const rawId = sector.groundAids[ordinal]!
-                  const sectorBlocked = !!(sector.blockMask && (sector.blockMask[ordinal >>> 5]! & (1 << (ordinal & 31))))
+                  const sectorBlocked = !!(sector.blockMask && sector.blockMask[ordinal >>> 5]! & (1 << (ordinal & 31)))
                   if (tileNames && facadeNames) {
                     const cell = resolveOriginalGroundArt(rawId, {
                       tileNames,
                       facadeNames,
                       sectorBlocked,
-                      source: { entry: sector.sourceEntry, offset: (sector.spans.ground?.offset ?? 0) + ordinal * 4, ordinal },
+                      source: {
+                        entry: sector.sourceEntry,
+                        offset: (sector.spans.ground?.offset ?? 0) + ordinal * 4,
+                        ordinal,
+                      },
                     })
                     referencedArtSources.set(cell.resourcePath, originalDatPath(cell.sourceEntry))
                     if (isStartSector && !cell.blocking.grounded) {
@@ -1432,8 +1574,15 @@ export async function importFullRetailWorld(
                   })
                   if (isStartSector) {
                     const loc = projected.document.Base?.location
-                    const flags = Array.isArray(projected.document.Base?.flags) ? (projected.document.Base?.flags as string[]) : []
-                    if (Array.isArray(loc) && loc.length === 2 && !flags.includes('NoBlock') && !flags.includes('Off')) {
+                    const flags = Array.isArray(projected.document.Base?.flags)
+                      ? (projected.document.Base?.flags as string[])
+                      : []
+                    if (
+                      Array.isArray(loc) &&
+                      loc.length === 2 &&
+                      !flags.includes('NoBlock') &&
+                      !flags.includes('Off')
+                    ) {
                       blockedByObjectInStartSector.add(`${String(loc[0])},${String(loc[1])}`)
                     }
                   }
@@ -1485,7 +1634,18 @@ export async function importFullRetailWorld(
                 }
               >()
               const writtenMobilePaths = new Set<string>()
-              const ITEM_TYPES = new Set(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Written', 'Generic'])
+              const ITEM_TYPES = new Set([
+                'Weapon',
+                'Ammo',
+                'Armor',
+                'Gold',
+                'Food',
+                'Scroll',
+                'Key',
+                'KeyRing',
+                'Written',
+                'Generic',
+              ])
 
               for (const mob of mobileRecords) {
                 const proto = prototypesById.get(mob.prototype)
@@ -1531,13 +1691,16 @@ export async function importFullRetailWorld(
                 const n = Number(m[1])
                 return Number.isFinite(n) && n > 0 ? n : null
               }
-              const entityDialogueBindings: Record<string, {
-                readonly dialogId: number | null
-                readonly dialoguePath: string | null
-                readonly firstHeartbeatId: number | null
-                readonly nameIndex: number | null
-                readonly descIndex: number | null
-              }> = {}
+              const entityDialogueBindings: Record<
+                string,
+                {
+                  readonly dialogId: number | null
+                  readonly dialoguePath: string | null
+                  readonly firstHeartbeatId: number | null
+                  readonly nameIndex: number | null
+                  readonly descIndex: number | null
+                }
+              > = {}
               for (const { record, proto, projected } of projectedMobilesByGuid.values()) {
                 const slots = projected.scriptSlots
                 const dialogId = parseSlotScriptId(slots['9'])
@@ -1567,14 +1730,11 @@ export async function importFullRetailWorld(
                 }
                 const effective = { ...proto.fields, ...record.fields }
                 if (record.type === 'Npc' || record.type === 'Pc' || record.type === 'Container') {
-                  const listField = record.type === 'Container' ? 'CONTAINER_INVENTORY_LIST_IDX' : 'CRITTER_INVENTORY_LIST_IDX'
+                  const listField =
+                    record.type === 'Container' ? 'CONTAINER_INVENTORY_LIST_IDX' : 'CRITTER_INVENTORY_LIST_IDX'
                   const rawVal = effective[listField]
                   const maybeEntries = (rawVal as unknown as { entries?: unknown } | null | undefined)?.entries
-                  const rawList = Array.isArray(rawVal)
-                    ? rawVal
-                    : Array.isArray(maybeEntries)
-                      ? maybeEntries
-                      : null
+                  const rawList = Array.isArray(rawVal) ? rawVal : Array.isArray(maybeEntries) ? maybeEntries : null
                   if (rawList) {
                     const invEntries: { id: string; slot: number }[] = []
                     for (const row of rawList) {
@@ -1591,7 +1751,12 @@ export async function importFullRetailWorld(
                 }
                 if (record.type === 'Npc' || record.type === 'Pc') {
                   const goldRef = effective.CRITTER_GOLD as { kind?: string; id?: string } | null | undefined
-                  if (goldRef && typeof goldRef === 'object' && goldRef.kind === 'guid' && typeof goldRef.id === 'string') {
+                  if (
+                    goldRef &&
+                    typeof goldRef === 'object' &&
+                    goldRef.kind === 'guid' &&
+                    typeof goldRef.id === 'string'
+                  ) {
                     const target = projectedMobilesByGuid.get(goldRef.id)
                     if (target) {
                       const comp = (projected.document.Critter ??= {}) as Record<string, unknown>
@@ -1601,7 +1766,12 @@ export async function importFullRetailWorld(
                 }
                 if (ITEM_TYPES.has(record.type)) {
                   const parentRef = effective.ITEM_PARENT as { kind?: string; id?: string } | null | undefined
-                  if (parentRef && typeof parentRef === 'object' && parentRef.kind === 'guid' && typeof parentRef.id === 'string') {
+                  if (
+                    parentRef &&
+                    typeof parentRef === 'object' &&
+                    parentRef.kind === 'guid' &&
+                    typeof parentRef.id === 'string'
+                  ) {
                     const target = projectedMobilesByGuid.get(parentRef.id)
                     if (target) {
                       const comp = (projected.document.Item ??= {}) as Record<string, unknown>
@@ -1659,10 +1829,22 @@ export async function importFullRetailWorld(
               let grew = true
               while (grew) {
                 grew = false
-                if (rx0 > 0 && hasRect(rx0 - 1, ry0, rx1, ry1)) { rx0--; grew = true }
-                if (rx1 + 1 < props.height && hasRect(rx0, ry0, rx1 + 1, ry1)) { rx1++; grew = true }
-                if (ry0 > 0 && hasRect(rx0, ry0 - 1, rx1, ry1)) { ry0--; grew = true }
-                if (ry1 + 1 < props.width && hasRect(rx0, ry0, rx1, ry1 + 1)) { ry1++; grew = true }
+                if (rx0 > 0 && hasRect(rx0 - 1, ry0, rx1, ry1)) {
+                  rx0--
+                  grew = true
+                }
+                if (rx1 + 1 < props.height && hasRect(rx0, ry0, rx1 + 1, ry1)) {
+                  rx1++
+                  grew = true
+                }
+                if (ry0 > 0 && hasRect(rx0, ry0 - 1, rx1, ry1)) {
+                  ry0--
+                  grew = true
+                }
+                if (ry1 + 1 < props.width && hasRect(rx0, ry0, rx1, ry1 + 1)) {
+                  ry1++
+                  grew = true
+                }
               }
 
               // Ensure startLocation lands on an unblocked walkable tile inside the dense loadedSectorRegion
@@ -1729,7 +1911,9 @@ export async function importFullRetailWorld(
           defaultTextCompression: compression,
         })
         try {
-          for (const [resourcePath, sourceEntry] of [...referencedArtSources.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+          for (const [resourcePath, sourceEntry] of [...referencedArtSources.entries()].sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          )) {
             if (!sourceEntry) continue
             const sup = resources.get(sourceEntry)
             if (!sup) continue
@@ -1827,7 +2011,14 @@ export async function importRetailGuiOnly(
   gameDir: string,
   outDir: string,
   options?: { readonly compression?: OamodTextCompression; readonly verifyRetailHashes?: boolean },
-): Promise<{ readonly archive: { readonly name: string; readonly entryCount: number; readonly byteLength: number; readonly sha256: string } }> {
+): Promise<{
+  readonly archive: {
+    readonly name: string
+    readonly entryCount: number
+    readonly byteLength: number
+    readonly sha256: string
+  }
+}> {
   const verifyHashes = options?.verifyRetailHashes ?? true
   const compression: OamodTextCompression = options?.compression ?? 'zstd'
   const game = await realpath(gameDir)
@@ -1835,7 +2026,11 @@ export async function importRetailGuiOnly(
   const archivesOutDir = path.join(await realpath(path.resolve(outDir)), 'archives')
   if (verifyHashes) {
     const exe = await openInput(game, EXECUTABLE[0])
-    try { await verifyFileHash(exe, EXECUTABLE[0], EXECUTABLE[1]) } finally { await exe.close() }
+    try {
+      await verifyFileHash(exe, EXECUTABLE[0], EXECUTABLE[1])
+    } finally {
+      await exe.close()
+    }
   }
   const archives: Archive[] = []
   const resources = new Map<string, Supplier>()
@@ -1890,17 +2085,26 @@ export interface HeroBodyArtReceipt {
 export async function importRetailHeroBodiesOnly(
   gameDir: string,
   outDir: string,
-  options?: { readonly compression?: OamodTextCompression; readonly verifyRetailHashes?: boolean; readonly dryRun?: boolean },
+  options?: {
+    readonly compression?: OamodTextCompression
+    readonly verifyRetailHashes?: boolean
+    readonly dryRun?: boolean
+  },
 ): Promise<HeroBodyArtReceipt> {
   const verifyHashes = options?.verifyRetailHashes ?? true
   const compression: OamodTextCompression = options?.compression ?? 'zstd'
   const game = await realpath(gameDir)
   const gfxPath = path.join(await realpath(path.resolve(outDir)), 'archives', 'arcanum-gfx.oamod')
   const relOut = path.relative(game, gfxPath)
-  if (!relOut.startsWith(`..${path.sep}`) && !path.isAbsolute(relOut)) throw new Error('Output module must be outside the original Arcanum installation')
+  if (!relOut.startsWith(`..${path.sep}`) && !path.isAbsolute(relOut))
+    throw new Error('Output module must be outside the original Arcanum installation')
   if (verifyHashes) {
     const exe = await openInput(game, EXECUTABLE[0])
-    try { await verifyFileHash(exe, EXECUTABLE[0], EXECUTABLE[1]) } finally { await exe.close() }
+    try {
+      await verifyFileHash(exe, EXECUTABLE[0], EXECUTABLE[1])
+    } finally {
+      await exe.close()
+    }
   }
   const archives: Archive[] = []
   const resources = new Map<string, Supplier>()
@@ -1932,9 +2136,11 @@ export async function importRetailHeroBodiesOnly(
           currentAid = typeof record.fields.CURRENT_AID === 'number' ? record.fields.CURRENT_AID >>> 0 : 0
           break
         }
-      } catch { /* not a parseable prototype; keep scanning */ }
+      } catch {
+        /* not a parseable prototype; keep scanning */
+      }
     }
-    if ((currentAid >>> 28) !== 2) throw new Error('Original PC prototype 16086 with a Critter CURRENT_AID was not found')
+    if (currentAid >>> 28 !== 2) throw new Error('Original PC prototype 16086 with a Critter CURRENT_AID was not found')
     const additions = new Map<string, { data: Buffer; compression?: 'store' }>()
     const clips: HeroBodyArtReceipt['clips'][number][] = []
     const animationNames = ['Stand', 'Walk', '', '', '', '', 'Run'] as const
@@ -1947,11 +2153,18 @@ export async function importRetailHeroBodiesOnly(
       const artBytes = await readSupplierBytes(game, sup)
       const parsed = parseArt(artBytes, identity.sourceEntry, { trailingData: 'preserve' })
       const presented = applyOriginalVisualArtPresentation(identity, {
-        sourceFlags: parsed.header.flags, storedRotations: parsed.storedRotations, framesPerRotation: parsed.header.framesPerRotation,
-        paletteSlots: parsed.palettes.map(p => p.slot), sourceSha256: parsed.sha256,
+        sourceFlags: parsed.header.flags,
+        storedRotations: parsed.storedRotations,
+        framesPerRotation: parsed.header.framesPerRotation,
+        paletteSlots: parsed.palettes.map(p => p.slot),
+        sourceSha256: parsed.sha256,
       })
-      const atlas = buildArtAtlases(artBytes, presented.sourceEntry, presented.resourcePath, { trailingData: 'preserve', missingPalette: 'fallback-zero' })
-      const body = (aid >>> 24) & 7, gender = (aid >>> 27) & 1
+      const atlas = buildArtAtlases(artBytes, presented.sourceEntry, presented.resourcePath, {
+        trailingData: 'preserve',
+        missingPalette: 'fallback-zero',
+      })
+      const body = (aid >>> 24) & 7,
+        gender = (aid >>> 27) & 1
       const expectedResourcePath = `Critter/${bodyNames[body]}/${gender ? 'Male' : 'Female'}/Underwear/None/Unarmed/${animationNames[(aid >>> 6) & 31]}`
       const prefix = `Gfx/2D/${presented.resourcePath}`
       let entries = 1
@@ -1962,11 +2175,19 @@ export async function importRetailHeroBodiesOnly(
         additions.set(`${stem}/Sprite.png`, { data: Buffer.from(sheet.png), compression: 'store' })
         entries += 2
       }
-      clips.push({ requestedAid: `0x${aid.toString(16).padStart(8, '0')}`, sourceEntry: presented.sourceEntry, resourcePath: presented.resourcePath,
-        expectedResourcePath, fallback: presented.resourcePath !== expectedResourcePath, sourceSha256: parsed.sha256, entries })
+      clips.push({
+        requestedAid: `0x${aid.toString(16).padStart(8, '0')}`,
+        sourceEntry: presented.sourceEntry,
+        resourcePath: presented.resourcePath,
+        expectedResourcePath,
+        fallback: presented.resourcePath !== expectedResourcePath,
+        sourceSha256: parsed.sha256,
+        entries,
+      })
     }
     const reader = await OamodArchiveReader.open(gfxPath)
-    let added = 0, replaced = 0
+    let added = 0,
+      replaced = 0
     const records = reader.searchPrefix('')
     try {
       for (const [entryPath, value] of additions) {
@@ -1976,22 +2197,54 @@ export async function importRetailHeroBodiesOnly(
       }
       // Idempotent: never rewrite a multi-MB archive whose entries already match.
       if (added === 0 && replaced === 0) {
-        return { archive: gfxPath, status: 'unchanged', addedEntries: 0, replacedEntries: 0, totalEntries: records.length, sha256: null, clips }
+        return {
+          archive: gfxPath,
+          status: 'unchanged',
+          addedEntries: 0,
+          replacedEntries: 0,
+          totalEntries: records.length,
+          sha256: null,
+          clips,
+        }
       }
       if (options?.dryRun) {
-        return { archive: gfxPath, status: 'dry-run', addedEntries: added, replacedEntries: replaced, totalEntries: records.length + added, sha256: null, clips }
+        return {
+          archive: gfxPath,
+          status: 'dry-run',
+          addedEntries: added,
+          replacedEntries: replaced,
+          totalEntries: records.length + added,
+          sha256: null,
+          clips,
+        }
       }
       const writer = await OamodArchiveWriter.open(gfxPath, { defaultTextCompression: compression })
       try {
         for (const record of records) {
           if (additions.has(record.path)) continue
-          writer.addEntry({ path: record.path, data: reader.readRecordBytesSync(record.index), compression: record.compression })
+          writer.addEntry({
+            path: record.path,
+            data: reader.readRecordBytesSync(record.index),
+            compression: record.compression,
+          })
         }
         for (const [entryPath, value] of [...additions].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-          writer.addEntry({ path: entryPath, data: value.data, ...(value.compression ? { compression: value.compression } : {}) })
+          writer.addEntry({
+            path: entryPath,
+            data: value.data,
+            ...(value.compression ? { compression: value.compression } : {}),
+          })
         }
         const receipt = await writer.finalize()
-        return { archive: gfxPath, status: 'updated', addedEntries: added, replacedEntries: replaced, totalEntries: receipt.entryCount, sha256: receipt.sha256, clips }
+        return {
+          archive: gfxPath,
+          status: 'updated',
+          addedEntries: added,
+          replacedEntries: replaced,
+          totalEntries: receipt.entryCount,
+          sha256: receipt.sha256,
+          clips,
+        }
       } catch (error) {
         await writer.abort()
         throw error
@@ -2030,7 +2283,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     importRetailHeroBodiesOnly(values.game, values.out, { compression: comp, dryRun: Boolean(values['dry-run']) })
       .then(summary => console.info(JSON.stringify(summary, null, 2)))
       .catch(error => {
-        console.error(`Retail hero body .oamod conversion failed: ${error instanceof Error ? error.message : String(error)}`)
+        console.error(
+          `Retail hero body .oamod conversion failed: ${error instanceof Error ? error.message : String(error)}`,
+        )
         process.exitCode = 1
       })
   } else if (values['gui-only']) {
@@ -2045,7 +2300,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const mapsOpt: ImportRetailOptions['maps'] =
       rawMaps === 'entry' || rawMaps === 'all' || rawMaps === 'none'
         ? rawMaps
-        : rawMaps.split(',').map(s => s.trim()).filter(Boolean)
+        : rawMaps
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean)
 
     importFullRetailWorld(values.game, values.out, {
       maps: mapsOpt,

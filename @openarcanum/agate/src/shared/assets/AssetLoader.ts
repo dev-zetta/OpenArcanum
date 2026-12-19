@@ -24,12 +24,17 @@ export interface AssetDescriptor {
   fragment?: string
   vertex?: string
 }
-export interface AssetTarget { onResourceLoaded(descriptor: AssetDescriptor, firstTime?: boolean): unknown }
-interface QueueItem { descriptor: AssetDescriptor; target?: AssetTarget | null }
+export interface AssetTarget {
+  onResourceLoaded(descriptor: AssetDescriptor, firstTime?: boolean): unknown
+}
+interface QueueItem {
+  descriptor: AssetDescriptor
+  target?: AssetTarget | null
+}
 export type ArchiveEntry = StreamZip.ZipEntry & { zipId: number }
 export interface ArchiveDirectory extends Map<string, ArchiveEntry | ArchiveDirectory> {}
 
-import Utils from '../misc/Utils';
+import Utils from '../misc/Utils'
 
 interface DesktopAssetBridge {
   initialize(): Promise<void>
@@ -46,7 +51,8 @@ function getDesktopAssetBridge(): DesktopAssetBridge | null {
 const constructedAssetLoaders = new WeakSet<object>()
 /** Constructor identity only; this grants no file/content permission. */
 export function assertConstructedAssetLoader(value: unknown): asserts value is AssetLoader {
-  if (!value || typeof value !== 'object' || !constructedAssetLoaders.has(value)) throw new Error('Genuine constructed AssetLoader required')
+  if (!value || typeof value !== 'object' || !constructedAssetLoaders.has(value))
+    throw new Error('Genuine constructed AssetLoader required')
 }
 
 export default class AssetLoader {
@@ -60,7 +66,6 @@ export default class AssetLoader {
   declare archiveEntries: ArchiveDirectory
   declare fbCache: RuntimeFlatBufferCache | null
   declare queueRunning: boolean
-
 
   constructor() {
     //this.engine = engine
@@ -118,25 +123,24 @@ export default class AssetLoader {
   /**
    *
    */
-   startQueue() {
-
+  startQueue() {
     if (this.queueRunning || this.preloadAssets.length === 0) {
       return
     }
 
-     this.queueRunning = true
+    this.queueRunning = true
 
     let length = this.preloadAssets.length
-     //if (length > 1000) {
-     //  length = 1000
-     //}
+    //if (length > 1000) {
+    //  length = 1000
+    //}
 
-     let queue = this.preloadAssets.splice(0, length)
+    let queue = this.preloadAssets.splice(0, length)
 
-     lll(`Starting queue`, length)
+    lll(`Starting queue`, length)
 
-     let loadedAssets: Record<string, QueueItem[]> = {}
-     let loadPromises: Promise<AssetDescriptor | null>[] = []
+    let loadedAssets: Record<string, QueueItem[]> = {}
+    let loadPromises: Promise<AssetDescriptor | null>[] = []
     for (let item of queue) {
       let { descriptor, target } = item
 
@@ -157,7 +161,7 @@ export default class AssetLoader {
       loadedAssets[key].push(item)
     }
 
-    Promise.all(loadPromises).then((assetsList) => {
+    Promise.all(loadPromises).then(assetsList => {
       //lll(`assets, `, assetsList)
       let total = 0
       for (let asset of assetsList) {
@@ -181,9 +185,7 @@ export default class AssetLoader {
         this.queueRunning = false
         this.startQueue()
       }, 100)
-
     })
-
   }
 
   /**
@@ -199,11 +201,13 @@ export default class AssetLoader {
       let zip = new StreamZip({
         file: file,
         storeEntries: false,
-        skipEntryNameValidation: true
+        skipEntryNameValidation: true,
       })
 
-      zip.on(`entry`, (entry) => {
-        if (entry.isDirectory) {return}
+      zip.on(`entry`, entry => {
+        if (entry.isDirectory) {
+          return
+        }
 
         //console.log(`Read entry ${entry.name}`);
 
@@ -231,7 +235,7 @@ export default class AssetLoader {
         }
       })
 
-      zip.on(`error`, (err) => {
+      zip.on(`error`, err => {
         reject(err)
       })
 
@@ -256,7 +260,7 @@ export default class AssetLoader {
     const appRoot = path.resolve(AGate.getAppPath(''))
     this.fbCache = new RuntimeFlatBufferCache({ cacheDirectory: path.join(appRoot, '.fbcache') })
 
-    let oamodFiles = await this.findFiles(archivesDir, `.oamod`) as string[]
+    let oamodFiles = (await this.findFiles(archivesDir, `.oamod`)) as string[]
     for (const oamodFile of oamodFiles) {
       try {
         this.oamodArchives.push(OamodArchiveReader.openSync(oamodFile))
@@ -265,7 +269,7 @@ export default class AssetLoader {
       }
     }
 
-    let files = await this.findFiles(archivesDir, `.zip`) as string[]
+    let files = (await this.findFiles(archivesDir, `.zip`)) as string[]
 
     this.archiveEntries = new Map()
 
@@ -466,7 +470,9 @@ export default class AssetLoader {
   async loadFileToBlob(src: string): Promise<Blob> {
     const data = await this.loadFile(src)
     if (!data) throw new Error(`Missing image: ${src}`)
-    return new Blob([new Uint8Array(typeof data === 'string' ? Buffer.from(data) : data)], { type: mime.lookup(src) || 'application/octet-stream' })
+    return new Blob([new Uint8Array(typeof data === 'string' ? Buffer.from(data) : data)], {
+      type: mime.lookup(src) || 'application/octet-stream',
+    })
   }
 
   /**
@@ -499,7 +505,10 @@ export default class AssetLoader {
    * @param callback
    * @returns {Promise<*>}
    */
-  async createAndLoadImage(src: string, callback: ((error: false, image: HTMLImageElement | ImageBitmap) => unknown) | null = null) {
+  async createAndLoadImage(
+    src: string,
+    callback: ((error: false, image: HTMLImageElement | ImageBitmap) => unknown) | null = null,
+  ) {
     let image: HTMLImageElement | ImageBitmap
     if (typeof createImageBitmap === 'function') {
       image = await createImageBitmap(await this.loadFileToBlob(src))
@@ -533,7 +542,7 @@ export default class AssetLoader {
       const data = await this.loadFile(filePath, 'utf8')
       return typeof data === 'string' ? data : data ? data.toString('utf8') : ''
     }
-    return new Promise((resolve) => {
+    return new Promise(resolve => {
       fs.readFile(filePath, `utf8`, (err, data) => {
         resolve(data)
       })
@@ -550,7 +559,7 @@ export default class AssetLoader {
     if (getDesktopAssetBridge()) {
       throw new Error('AssetLoader write operations are disabled in the isolated renderer')
     }
-    return new Promise((resolve) => {
+    return new Promise(resolve => {
       fs.writeFile(filePath, data, `utf8`, () => {
         resolve(undefined)
       })
@@ -576,7 +585,9 @@ export default class AssetLoader {
       profiler.log('warn', 'Asset JSON load failed')
       lle(filePath, err)
       return null
-    } finally { profiler.endElapsed(load, 'assets', 'Load JSON asset') }
+    } finally {
+      profiler.endElapsed(load, 'assets', 'Load JSON asset')
+    }
   }
 
   /** Compiles/reads a Sector.json into the runtime FlatBuffers binary cache for O(1) tile walkability & struct seeks. */
@@ -635,7 +646,6 @@ export default class AssetLoader {
     if (target) {
       target.onResourceLoaded(descriptor, firstTime)
     }
-
   }
 
   /**
@@ -656,11 +666,13 @@ export default class AssetLoader {
 
     let pending = this.pendingAssets.get(descriptor.key)
     if (!pending) {
-      pending = this.loadAssetDirect(descriptor).then(loaded => {
-        if (!loaded) throw new Error(`Unable to load asset: ${descriptor.key}`)
-        this.loadedAssets.set(descriptor.key, loaded)
-        return loaded
-      }).finally(() => this.pendingAssets.delete(descriptor.key))
+      pending = this.loadAssetDirect(descriptor)
+        .then(loaded => {
+          if (!loaded) throw new Error(`Unable to load asset: ${descriptor.key}`)
+          this.loadedAssets.set(descriptor.key, loaded)
+          return loaded
+        })
+        .finally(() => this.pendingAssets.delete(descriptor.key))
       this.pendingAssets.set(descriptor.key, pending)
     }
     const loaded = await pending
@@ -675,7 +687,6 @@ export default class AssetLoader {
    * @returns {Promise<*>}
    */
   async loadAssetDirect(descriptor: AssetDescriptor): Promise<AssetDescriptor | null> {
-
     switch (descriptor.type) {
       case `atlas`:
         switch (descriptor.output) {
@@ -730,10 +741,17 @@ export default class AssetLoader {
    * loadFile already gives loose content precedence for an identical path. */
   async findDirs(dir: string, pattern: RegExp | null = null): Promise<string[] | ArchiveDirectory> {
     const filter = pattern ?? /^[^.]+$/i
-    return this.listAssetPaths(dir, true, name => { filter.lastIndex = 0; return filter.test(name) })
+    return this.listAssetPaths(dir, true, name => {
+      filter.lastIndex = 0
+      return filter.test(name)
+    })
   }
 
-  private async listAssetPaths(dir: string, directories: boolean, matches: (name: string) => boolean): Promise<string[]> {
+  private async listAssetPaths(
+    dir: string,
+    directories: boolean,
+    matches: (name: string) => boolean,
+  ): Promise<string[]> {
     const bridge = getDesktopAssetBridge()
     if (bridge) {
       const listing = await bridge.listEntries(dir)
@@ -743,18 +761,23 @@ export default class AssetLoader {
         return matches(name)
       })
     }
-    const diskRoot = path.resolve(AGate.getAppPath(dir)), appRoot = path.resolve(AGate.getAppPath(''))
+    const diskRoot = path.resolve(AGate.getAppPath(dir)),
+      appRoot = path.resolve(AGate.getAppPath(''))
     const relative = path.relative(appRoot, diskRoot)
-    const virtual = path.isAbsolute(dir) ? relative.replaceAll(path.sep, '/') : dir.replaceAll('\\', '/').replace(/\/+$/, '')
-    const archiveRoot = virtual === '..' || virtual.startsWith('../') || path.isAbsolute(virtual) ? null : this.findInArchives(virtual)
+    const virtual = path.isAbsolute(dir)
+      ? relative.replaceAll(path.sep, '/')
+      : dir.replaceAll('\\', '/').replace(/\/+$/, '')
+    const archiveRoot =
+      virtual === '..' || virtual.startsWith('../') || path.isAbsolute(virtual) ? null : this.findInArchives(virtual)
     const output = new Map<string, string>()
     if (archiveRoot instanceof Map) {
       // Archive discovery historically exposes immediate children. Recursive
       // callers enumerate each directory explicitly, as with loose content.
-      for (const [name, entry] of archiveRoot) if ((entry instanceof Map) === directories && matches(name)) {
-        const logical = `${virtual}/${name}`
-        output.set(name, logical)
-      }
+      for (const [name, entry] of archiveRoot)
+        if (entry instanceof Map === directories && matches(name)) {
+          const logical = `${virtual}/${name}`
+          output.set(name, logical)
+        }
     }
     for (const oamod of this.oamodArchives) {
       const listed = oamod.listDirectory(virtual)
@@ -765,13 +788,16 @@ export default class AssetLoader {
       }
     }
     let disk: fs.Dirent[]
-    try { disk = await fs.promises.readdir(diskRoot, { withFileTypes: true }) }
-    catch (error) {
+    try {
+      disk = await fs.promises.readdir(diskRoot, { withFileTypes: true })
+    } catch (error) {
       if (!['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
       disk = []
     }
-    for (const entry of disk) if ((directories ? entry.isDirectory() : entry.isFile()) && matches(entry.name)) output.set(entry.name, path.join(diskRoot, entry.name))
-    return [...output].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, value]) => value)
+    for (const entry of disk)
+      if ((directories ? entry.isDirectory() : entry.isFile()) && matches(entry.name))
+        output.set(entry.name, path.join(diskRoot, entry.name))
+    return [...output].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, value]) => value)
   }
 
   /**

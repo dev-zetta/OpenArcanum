@@ -5,22 +5,10 @@
     "moduleResolution": "bundler",
     "allowJs": false,
     "noEmit": true,
-    "lib": [
-      "ES2023",
-      "DOM"
-    ],
-    "types": [
-      "node"
-    ],
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
     "moduleDetection": "force"
   },
-  "include": [
-    "@openarcanum/agate/src/**/*.ts",
-    "@openarcanum/agate/src/**/*.cts"
-  ],
-  "exclude": [
-    "**/libs/PSON/**",
-    "node_modules",
-    "**/dist/**"
-  ]
+  "include": ["@openarcanum/agate/src/**/*.ts", "@openarcanum/agate/src/**/*.cts"],
+  "exclude": ["**/libs/PSON/**", "node_modules", "**/dist/**"]
 }

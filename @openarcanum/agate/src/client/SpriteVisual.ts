@@ -6,8 +6,34 @@ import type { VisualClass } from '../shared/entity/components/Visual'
 // Capture the render contract by reading properties, without circular engine refs.
 export function snapshotVisual(source: Record<string, unknown>): VisualClass {
   const visual: VisualClass = {}
-  for (const key of ['type', 'name', 'category', 'subcat', 'number', 'race', 'gender', 'armor', 'shield', 'weapon',
-    'animation', 'version', 'side', 'stage', 'frame', 'rotation', 'part', 'display', 'layer', 'flipped', 'variant', 'palette', 'artIdentityVersion', 'resourcePath', 'rawId', 'authoritativeBodyContentIdentity']) {
+  for (const key of [
+    'type',
+    'name',
+    'category',
+    'subcat',
+    'number',
+    'race',
+    'gender',
+    'armor',
+    'shield',
+    'weapon',
+    'animation',
+    'version',
+    'side',
+    'stage',
+    'frame',
+    'rotation',
+    'part',
+    'display',
+    'layer',
+    'flipped',
+    'variant',
+    'palette',
+    'artIdentityVersion',
+    'resourcePath',
+    'rawId',
+    'authoritativeBodyContentIdentity',
+  ]) {
     const value = source[key]
     if (value !== undefined) visual[key] = value
   }

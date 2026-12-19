@@ -212,10 +212,10 @@ being rewritten.
 Private original-data receipt root:
 `local-data/research/original-merchant-sale-2026-10-17/current-source/runs/run1/`.
 
-| Receipt | SHA-256 |
-| --- | --- |
-| `manifest.json` | `af2b095420c0b49a56ed5660ab3db79adba8cc47f41b254a73cc313087e7f775` |
-| `sale/run1/report.json` | `833984aeab80df1086d23ca817cabaec1c1459c763f8d7413c46ff9bfb5ab316` |
+| Receipt                    | SHA-256                                                            |
+| -------------------------- | ------------------------------------------------------------------ |
+| `manifest.json`            | `af2b095420c0b49a56ed5660ab3db79adba8cc47f41b254a73cc313087e7f775` |
+| `sale/run1/report.json`    | `833984aeab80df1086d23ca817cabaec1c1459c763f8d7413c46ff9bfb5ab316` |
 | `restore/run1/report.json` | `2c4afab6b234b939e8bc1dcced94ebcb8a1412ab843611a7490d8437983f252f` |
 
 Each phase loads exactly one world and stops it before rechecking all 377 runtime
@@ -877,15 +877,15 @@ authored GUI, recovery tools, build/launch tooling and tests has been migrated t
 `npm run typecheck` for the source inventory and compiler checks. CI and
 `npm run build` run these checks before bundling; an error stops the build.
 
-| Configuration | Checked source and output |
-| --- | --- |
-| `tsconfig.engine.json` | Complete AGate client, authority, ECS, physics, serialization and legacy adapters; esbuild produces the client and headless authority bundles. |
-| `tsconfig.app.json` | Ember application, components, routes, helpers, services and UI tests; Babel retains Ember's legacy decorator semantics while removing TypeScript syntax for Vite. |
-| `tsconfig.electron.json` | Desktop host, preload, local child/session lifecycle and protocol handling; emits `.cjs` files and source maps into ignored `dist-electron/`. |
-| `tsconfig.converter.json` | Asset converter; emits `.cjs` files into its ignored `dist/` directory. |
-| `tsconfig.gui.json` | Authored GUI definitions and callback contracts; emits `.cjs` files and maps into ignored `@openarcanum/asset-db/compiled-scripts/`. |
-| `tsconfig.config.json`, `tsconfig.tooling.json` | Configuration sources, root build entry and native Node 24 build/launch scripts. |
-| `tsconfig.research.json`, `tsconfig.fixture-tools.json` | Original-data recovery tools and deterministic owned Workshop generators. |
+| Configuration                                           | Checked source and output                                                                                                                                          |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tsconfig.engine.json`                                  | Complete AGate client, authority, ECS, physics, serialization and legacy adapters; esbuild produces the client and headless authority bundles.                     |
+| `tsconfig.app.json`                                     | Ember application, components, routes, helpers, services and UI tests; Babel retains Ember's legacy decorator semantics while removing TypeScript syntax for Vite. |
+| `tsconfig.electron.json`                                | Desktop host, preload, local child/session lifecycle and protocol handling; emits `.cjs` files and source maps into ignored `dist-electron/`.                      |
+| `tsconfig.converter.json`                               | Asset converter; emits `.cjs` files into its ignored `dist/` directory.                                                                                            |
+| `tsconfig.gui.json`                                     | Authored GUI definitions and callback contracts; emits `.cjs` files and maps into ignored `@openarcanum/asset-db/compiled-scripts/`.                               |
+| `tsconfig.config.json`, `tsconfig.tooling.json`         | Configuration sources, root build entry and native Node 24 build/launch scripts.                                                                                   |
+| `tsconfig.research.json`, `tsconfig.fixture-tools.json` | Original-data recovery tools and deterministic owned Workshop generators.                                                                                          |
 
 Production configurations use `strict: true`. JSON, IPC and wire input is
 represented as `unknown` until the relevant runtime boundary validates it;
@@ -2368,7 +2368,6 @@ networking, persistence and operating budgets. See the roadmap's M0–M6 gates.
   A dormant invalid export and missing dormant imports remain in the recovered
   source. No complete campaign or performance benchmark was performed.
 
-
 ## Original header and format audit
 
 [ORIGINAL_FORMATS](ORIGINAL_FORMATS.md) links the object, prototype, ART,
@@ -2377,7 +2376,6 @@ confirmed converter/runtime issues. `npm run audit:original-headers` reads the
 five private headers from `../original_source` by default. Pass explicit
 `--source`, `--json` and `--markdown` options to generate local evidence or
 refresh the reference. Normal builds do not read or redistribute those headers.
-
 
 ## ART inspection and presentation checks
 
@@ -2430,7 +2428,6 @@ AirElemental weapon corrections with full NPC validation. Sixteen inherited
 prototype variants and Stand/Walk/restoration are covered by the current
 `smoke:monster-art` fixture. See [ELEMENTAL_ARTWORK](ELEMENTAL_ARTWORK.md) for
 reproducible commands, the required Air Walk alias, installation and rollback.
-
 
 ## World travel validation on October 14, 2026
 

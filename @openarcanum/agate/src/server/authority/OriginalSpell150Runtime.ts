@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {types} from 'node:util'
-import {assertOriginalItemSpellContent, type OriginalItemSpellContent} from './OriginalItemSpellContent'
-import type {OriginalItemSpell150} from '@openarcanum/original-formats/mes/OriginalItemSpell150'
-import type {OriginalObjectHandle} from '@openarcanum/original-formats/maps/OriginalObjectPool'
+import { types } from 'node:util'
+import { assertOriginalItemSpellContent, type OriginalItemSpellContent } from './OriginalItemSpellContent'
+import type { OriginalItemSpell150 } from '@openarcanum/original-formats/mes/OriginalItemSpell150'
+import type { OriginalObjectHandle } from '@openarcanum/original-formats/maps/OriginalObjectPool'
 
 /** Detached adapters of a genuine invocation/run. The opaque token is reviewed
  * by the world host; none of these data fields grants object or cast authority. */
@@ -51,7 +51,14 @@ export interface OriginalSpell150Host<Actor extends object = object> {
   /** Stage the actual4B2210/4B58C0 context.4521A0 uses the retained PARENT
    * at native+58 as its context actor, even after SOURCE+10 becameNULL.
    * Fixed equal range20/flags0 uses no RNG or component aptitude scaling. */
-  heal(run: OriginalSpell150Run<Actor>, target: Actor, amount: number, contextActor: Actor, flags: 0, damageType: 0): void
+  heal(
+    run: OriginalSpell150Run<Actor>,
+    target: Actor,
+    amount: number,
+    contextActor: Actor,
+    flags: 0,
+    damageType: 0,
+  ): void
   /** Distinct genuine SpellEyeCandy content:150/2 ->902/row1502. */
   playSpellEyeCandy(run: OriginalSpell150Run<Actor>, target: Actor, spellId: 150, componentIndex: 2): void
   /** Stage the actual empty End pass(action2), retirement and reached parent/
@@ -66,13 +73,33 @@ export interface OriginalSpell150BeginResult {
 }
 export class OriginalSpell150RuntimeError extends Error {
   readonly code = 'UNSUPPORTED_ORIGINAL_SPELL_150_RUNTIME'
-  constructor(detail: string) {super(`Original spell150 runtime: ${detail}`); this.name = 'OriginalSpell150RuntimeError'}
+  constructor(detail: string) {
+    super(`Original spell150 runtime: ${detail}`)
+    this.name = 'OriginalSpell150RuntimeError'
+  }
 }
-function fail(detail: string): never {throw new OriginalSpell150RuntimeError(detail)}
-const invocationKeys = ['token', 'definitionId', 'sourceType', 'source', 'parent', 'target', 'attacker', 'itemTriggerMask'] as const
+function fail(detail: string): never {
+  throw new OriginalSpell150RuntimeError(detail)
+}
+const invocationKeys = [
+  'token',
+  'definitionId',
+  'sourceType',
+  'source',
+  'parent',
+  'target',
+  'attacker',
+  'itemTriggerMask',
+] as const
 function data(value: unknown, keys: readonly string[]): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || types.isProxy(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
-      Reflect.ownKeys(value).length !== keys.length) return fail('exact own-data invocation/run required')
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    types.isProxy(value) ||
+    ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
+    Reflect.ownKeys(value).length !== keys.length
+  )
+    return fail('exact own-data invocation/run required')
   const row: Record<string, unknown> = Object.create(null)
   for (const key of keys) {
     const field = Object.getOwnPropertyDescriptor(value, key)
@@ -81,48 +108,113 @@ function data(value: unknown, keys: readonly string[]): Record<string, unknown> 
   }
   return row
 }
-const uint = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff
-const sint = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff
-const actor = (value: unknown): value is object | null => value === null || typeof value === 'object' && value !== null
-function read<Actor extends object>(value: unknown, run: boolean): OriginalSpell150Invocation<Actor> | OriginalSpell150Run<Actor> {
+const uint = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff
+const sint = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff
+const actor = (value: unknown): value is object | null =>
+  value === null || (typeof value === 'object' && value !== null)
+function read<Actor extends object>(
+  value: unknown,
+  run: boolean,
+): OriginalSpell150Invocation<Actor> | OriginalSpell150Run<Actor> {
   const row = data(value, run ? [...invocationKeys, 'runId', 'action', 'flags'] : invocationKeys)
-  if (!row.token || typeof row.token !== 'object' || types.isProxy(row.token) || row.definitionId !== 150 || !sint(row.sourceType) || !uint(row.itemTriggerMask) ||
-      !actor(row.source) || !actor(row.parent) || !actor(row.target) || !actor(row.attacker)) return fail('selected spell and native fields required')
-  if (run && (!sint(row.runId) || row.runId < 0 || row.runId >= 512 || row.action !== 0 || !uint(row.flags) || (row.flags !== 1 && row.flags !== 5))) return fail('selected active Begin run required')
+  if (
+    !row.token ||
+    typeof row.token !== 'object' ||
+    types.isProxy(row.token) ||
+    row.definitionId !== 150 ||
+    !sint(row.sourceType) ||
+    !uint(row.itemTriggerMask) ||
+    !actor(row.source) ||
+    !actor(row.parent) ||
+    !actor(row.target) ||
+    !actor(row.attacker)
+  )
+    return fail('selected spell and native fields required')
+  if (
+    run &&
+    (!sint(row.runId) ||
+      row.runId < 0 ||
+      row.runId >= 512 ||
+      row.action !== 0 ||
+      !uint(row.flags) ||
+      (row.flags !== 1 && row.flags !== 5))
+  )
+    return fail('selected active Begin run required')
   return Object.freeze(row) as unknown as OriginalSpell150Invocation<Actor> | OriginalSpell150Run<Actor>
 }
-function boolean(value: unknown): boolean {if (typeof value !== 'boolean') return fail('synchronous boolean host result required'); return value}
-function word(value: unknown): number {if (!uint(value)) return fail('unsigned native flag word required'); return value}
-function signed(value: unknown): number {if (!sint(value)) return fail('signed native field required'); return value}
-function empty(value: unknown): void {if (value !== undefined) return fail('synchronous void host result required')}
-function location(value: unknown): void {const row = data(value, ['low', 'high']); if (!uint(row.low) || !uint(row.high)) return fail('native LOCATION words required')}
+function boolean(value: unknown): boolean {
+  if (typeof value !== 'boolean') return fail('synchronous boolean host result required')
+  return value
+}
+function word(value: unknown): number {
+  if (!uint(value)) return fail('unsigned native flag word required')
+  return value
+}
+function signed(value: unknown): number {
+  if (!sint(value)) return fail('signed native field required')
+  return value
+}
+function empty(value: unknown): void {
+  if (value !== undefined) return fail('synchronous void host result required')
+}
+function location(value: unknown): void {
+  const row = data(value, ['low', 'high'])
+  if (!uint(row.low) || !uint(row.high)) return fail('native LOCATION words required')
+}
 const critter = (type: number) => type === 15 || type === 16
-const noEffects = Object.freeze({applied: false, healed: false, played: false})
-type ItemSpellTargetFacts<Actor extends object> = Pick<OriginalSpell150Host<Actor>,'objectType'|'objectFlags'|'critterFlags2'|'isSleeping'|'spellFlags'|'isDead'|'critterFlags'|'hitPointDamage'>
-function itemSpellObjectTargetType<Actor extends object>(target:Actor|null,host:ItemSpellTargetFacts<Actor>):number|null {
-  if(target===null)return null
-  const type=signed(host.objectType(target)),flags=word(host.objectFlags(target))
-  if((flags&3)&&(!critter(type)||!(word(host.critterFlags2(target))&0x800000)))return null
-  if(flags&0x100){if(!critter(type)||!boolean(host.isSleeping(target)))return null}
-  word(host.spellFlags(target));return type
+const noEffects = Object.freeze({ applied: false, healed: false, played: false })
+type ItemSpellTargetFacts<Actor extends object> = Pick<
+  OriginalSpell150Host<Actor>,
+  | 'objectType'
+  | 'objectFlags'
+  | 'critterFlags2'
+  | 'isSleeping'
+  | 'spellFlags'
+  | 'isDead'
+  | 'critterFlags'
+  | 'hitPointDamage'
+>
+function itemSpellObjectTargetType<Actor extends object>(
+  target: Actor | null,
+  host: ItemSpellTargetFacts<Actor>,
+): number | null {
+  if (target === null) return null
+  const type = signed(host.objectType(target)),
+    flags = word(host.objectFlags(target))
+  if (flags & 3 && (!critter(type) || !(word(host.critterFlags2(target)) & 0x800000))) return null
+  if (flags & 0x100) {
+    if (!critter(type) || !boolean(host.isSleeping(target))) return null
+  }
+  word(host.spellFlags(target))
+  return type
 }
 /** The189 non-Begin actions retain generic Object/no-invulnerable masks.
  * Dead critters remain eligible; type/life constraints belong to Begin. */
-export function testOriginalItemSpellObjectTarget<Actor extends object>(target:Actor|null,host:ItemSpellTargetFacts<Actor>):boolean {
-  return itemSpellObjectTargetType(target,host)!==null&&!(word(host.objectFlags(target!))&0x400000)
+export function testOriginalItemSpellObjectTarget<Actor extends object>(
+  target: Actor | null,
+  host: ItemSpellTargetFacts<Actor>,
+): boolean {
+  return itemSpellObjectTargetType(target, host) !== null && !(word(host.objectFlags(target!)) & 0x400000)
 }
 
 /** Data/predicate helper only. The runtime authenticates the actual invocation
  * and content before calling this.150 requires the injury selector;189 does
  * not. Neither branch grants range, ray, actor, run or mutation authority. */
-export function testOriginalItemSpellCritterTarget<Actor extends object>(target:Actor|null,host:ItemSpellTargetFacts<Actor>,requireDamaged:boolean):boolean {
-  const type=itemSpellObjectTargetType(target,host)
-  if(type===null||target===null)return false
-  if(!critter(type)||boolean(host.isDead(target)))return false
-  const critterFlags=word(host.critterFlags(target))
-  if(critterFlags&0x20000000)return false
-  if(requireDamaged&&signed(host.hitPointDamage(target))<=0&&!(word(host.critterFlags(target))&0x780))return false
-  return!(word(host.objectFlags(target))&0x400000)
+export function testOriginalItemSpellCritterTarget<Actor extends object>(
+  target: Actor | null,
+  host: ItemSpellTargetFacts<Actor>,
+  requireDamaged: boolean,
+): boolean {
+  const type = itemSpellObjectTargetType(target, host)
+  if (type === null || target === null) return false
+  if (!critter(type) || boolean(host.isDead(target))) return false
+  const critterFlags = word(host.critterFlags(target))
+  if (critterFlags & 0x20000000) return false
+  if (requireDamaged && signed(host.hitPointDamage(target)) <= 0 && !(word(host.critterFlags(target)) & 0x780))
+    return false
+  return !(word(host.objectFlags(target)) & 0x400000)
 }
 
 /** Selected150 executable component coordinator. Accepted4564E0/456A90 and
@@ -140,7 +232,10 @@ export function testOriginalItemSpellCritterTarget<Actor extends object>(target:
 export default class OriginalSpell150Runtime<Actor extends object = object> {
   #content: OriginalItemSpellContent | null
   #busy = false
-  constructor(content: OriginalItemSpellContent) {assertOriginalItemSpellContent(content); this.#content = content}
+  constructor(content: OriginalItemSpellContent) {
+    assertOriginalItemSpellContent(content)
+    this.#content = content
+  }
   #definition(): OriginalItemSpell150 {
     const content = this.#content
     assertOriginalItemSpellContent(content)
@@ -150,8 +245,13 @@ export default class OriginalSpell150Runtime<Actor extends object = object> {
   }
   #call<T>(operation: () => T): T {
     if (this.#busy) return fail('reentrant runtime call')
-    this.#definition(); this.#busy = true
-    try {return operation()} finally {this.#busy = false}
+    this.#definition()
+    this.#busy = true
+    try {
+      return operation()
+    } finally {
+      this.#busy = false
+    }
   }
   #forbidden(input: OriginalSpell150Invocation<Actor>, host: OriginalSpell150Host<Actor>): void {
     // Selected forbidden/cancelling masks are zero, but456430 still performs
@@ -169,20 +269,29 @@ export default class OriginalSpell150Runtime<Actor extends object = object> {
     // Exact selected4F2D20 low80100044/high2004. Its object-selector branch
     // rejectsNULL when high&80008000==0. Zero COMPONENT masks are a separate
     // immediate-success path and must not be confused with this action mask.
-    return testOriginalItemSpellCritterTarget(target,host,true)
+    return testOriginalItemSpellCritterTarget(target, host, true)
   }
   admit(value: OriginalSpell150Invocation<Actor>, host: OriginalSpell150Host<Actor>): boolean {
     return this.#call(() => {
-      const input = read<Actor>(value, false), definition = this.#definition()
+      const input = read<Actor>(value, false),
+        definition = this.#definition()
       empty(host.validate(input, 'admit'))
-      if (input.source === null || input.parent === null || input.sourceType !== 9 || input.source === input.parent || input.attacker !== null) return fail('selected held Food invocation required')
+      if (
+        input.source === null ||
+        input.parent === null ||
+        input.sourceType !== 9 ||
+        input.source === input.parent ||
+        input.attacker !== null
+      )
+        return fail('selected held Food invocation required')
       if (!boolean(host.initialTurnAllows(input))) return false
       if (!boolean(host.initialRangeAllows(input, definition.range))) return false
       if (!boolean(host.initialRayAllows(input))) return false
       this.#forbidden(input, host)
       const parentFlags = word(host.spellFlags(input.parent))
-      if ((parentFlags & 0x1000) && input.parent === input.source) return false
-      if (!boolean(host.bypassesInitialTargetPredicate(input.parent)) && !this.#predicate(input.target, host)) return false
+      if (parentFlags & 0x1000 && input.parent === input.source) return false
+      if (!boolean(host.bypassesInitialTargetPredicate(input.parent)) && !this.#predicate(input.target, host))
+        return false
       // Selected definition.flags13 has technology bit4: all magical aptitude,
       // item interference and random failure branches are genuinely skipped.
       return true
@@ -219,35 +328,45 @@ export default class OriginalSpell150Runtime<Actor extends object = object> {
   }
   begin(value: OriginalSpell150Run<Actor>, host: OriginalSpell150Host<Actor>): OriginalSpell150BeginResult {
     return this.#call(() => {
-      const run = read<Actor>(value, true) as OriginalSpell150Run<Actor>, definition = this.#definition()
+      const run = read<Actor>(value, true) as OriginalSpell150Run<Actor>,
+        definition = this.#definition()
       empty(host.validate(run, 'begin'))
-      if (run.source !== null || run.sourceType !== -1 || run.parent === null || run.attacker !== null) return fail('selected consumed Food/null-attacker lifetime required')
+      if (run.source !== null || run.sourceType !== -1 || run.parent === null || run.attacker !== null)
+        return fail('selected consumed Food/null-attacker lifetime required')
       empty(host.beginProcessing(run))
       this.#forbidden(run, host)
       //452F20: consumed source type-1, technology4, noStack0 and zero masks
       // skip the source death/stat/cost, stacking and cancellation delegates.
       //453710 also skips: it checks SOURCE+10, not retained PARENT+58.
       if (run.target === null || word(host.objectFlags(run.target)) & 1) {
-        empty(host.completeRun(run)); return noEffects
+        empty(host.completeRun(run))
+        return noEffects
       }
       signed(host.objectType(run.target)) //4510F0 current per-target type read.
       //455550 bypasses its shell/reflection reads for target==PARENT. Its
       // comparison is native+58, not the separate modeled attacker reference.
-      if (run.target !== run.parent && (word(host.spellFlags(run.target)) & 0x2800)) return fail('target shell/reflection requires a different admitted host profile')
-      let healed = false, played = false
+      if (run.target !== run.parent && word(host.spellFlags(run.target)) & 0x2800)
+        return fail('target shell/reflection requires a different admitted host profile')
+      let healed = false,
+        played = false
       for (const effect of definition.effects) {
         if ((effect.itemTriggers & run.itemTriggerMask) === 0) continue
         // Both component target/apply masks are zero.4537B0 returns success
         // for technology4. Equal4CEF00(20,20) does not draw random state.
         if (effect.kind === 'heal') {
-          empty(host.heal(run, run.target, effect.minimum, run.parent, effect.flags, effect.damageType)); healed = true
+          empty(host.heal(run, run.target, effect.minimum, run.parent, effect.flags, effect.damageType))
+          healed = true
         } else {
-          empty(host.playSpellEyeCandy(run, run.target, definition.id, effect.componentIndex)); played = true
+          empty(host.playSpellEyeCandy(run, run.target, definition.id, effect.componentIndex))
+          played = true
         }
       }
       empty(host.completeRun(run))
-      return Object.freeze({applied: healed || played, healed, played})
+      return Object.freeze({ applied: healed || played, healed, played })
     })
   }
-  dispose(): void {if (this.#busy) return fail('cannot dispose a running coordinator'); this.#content = null}
+  dispose(): void {
+    if (this.#busy) return fail('cannot dispose a running coordinator')
+    this.#content = null
+  }
 }

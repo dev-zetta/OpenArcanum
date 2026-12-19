@@ -13,7 +13,12 @@ export interface OriginalNewspaperElement {
   readonly y: number
   readonly text: string
 }
-export interface OriginalWrittenRect {readonly x: number; readonly y: number; readonly width: number; readonly height: number}
+export interface OriginalWrittenRect {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
 export type OriginalNewspaperEdition = 'tarantian' | 'vendigroth'
 export interface OriginalNewspaperDocument {
   readonly profile: 'original-newspaper-reading-v1'
@@ -27,5 +32,10 @@ export interface OriginalNewspaperDocument {
   /** One traversal, starting at the native selected row. repeatFrom identifies
    * its cycle, or null when a missing row terminates filler. Actual
    * font measurement and remaining column space decide how much gets drawn. */
-  readonly filler: Readonly<{count: number; startRowId: number; repeatFrom: number | null; rows: readonly OriginalWrittenParagraph[]}>
+  readonly filler: Readonly<{
+    count: number
+    startRowId: number
+    repeatFrom: number | null
+    rows: readonly OriginalWrittenParagraph[]
+  }>
 }

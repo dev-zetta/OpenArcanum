@@ -42,19 +42,21 @@ The optional rule is `rules/OriginalPositionTerrain.json`:
   "format": "openarcanum-original-position-terrain",
   "version": 1,
   "profile": "original-sec-tile-metadata-v1",
-  "sectors": [{
-    "mapId": "Your map",
-    "sector": {
-      "path": "OriginalPositionTerrain/0.sec",
-      "sha256": "<SEC SHA-256>",
-      "sourceEntry": "maps/Your map/0.sec"
-    },
-    "tileNames": {
-      "path": "OriginalPositionTerrain/tilename.mes",
-      "sha256": "<MES SHA-256>",
-      "sourceEntry": "art/tile/tilename.mes"
+  "sectors": [
+    {
+      "mapId": "Your map",
+      "sector": {
+        "path": "OriginalPositionTerrain/0.sec",
+        "sha256": "<SEC SHA-256>",
+        "sourceEntry": "maps/Your map/0.sec"
+      },
+      "tileNames": {
+        "path": "OriginalPositionTerrain/tilename.mes",
+        "sha256": "<MES SHA-256>",
+        "sourceEntry": "art/tile/tilename.mes"
+      }
     }
-  }]
+  ]
 }
 ```
 
@@ -195,12 +197,12 @@ All addresses below refer to the supplied executable SHA-256
 Private exports remain local; no executable bodies or retail assets are
 redistributed in this document.
 
-| Retained evidence | Supported substage |
-| --- | --- |
-| `local-data/research/original-merchant-runtime-2026-10-15/copy-initialization/00444270.{c,asm}` | Nonzero refresh ordering, captured LOCATION and DisallowWading gate |
-| `local-data/research/original-merchant-runtime-2026-10-15/generator-birth-world/004d71a0.{c,asm}` and `local-data/research/original-merchant-runtime-2026-10-15/generator-birth-world-detail/004ebb30.{c,asm}` | Tile lookup and metadata mask `0x2` |
-| `local-data/research/original-ground-queries-2026-10-17/original-position-refresh-prerequisites-primary-attempt1/` | Exact setter `0043D0E0`, tile lookup leaf `004D70B0`, flags reader `00443F80` |
-| `local-data/research/original-ground-queries-2026-10-17/original-wading-render-primary-attempt1/` | Exact `0043D280`, `0043B390`, `00443170`, `00443620` C/ASM and PE-matched bounded raw windows |
+| Retained evidence                                                                                                                                                                                              | Supported substage                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `local-data/research/original-merchant-runtime-2026-10-15/copy-initialization/00444270.{c,asm}`                                                                                                                | Nonzero refresh ordering, captured LOCATION and DisallowWading gate                           |
+| `local-data/research/original-merchant-runtime-2026-10-15/generator-birth-world/004d71a0.{c,asm}` and `local-data/research/original-merchant-runtime-2026-10-15/generator-birth-world-detail/004ebb30.{c,asm}` | Tile lookup and metadata mask `0x2`                                                           |
+| `local-data/research/original-ground-queries-2026-10-17/original-position-refresh-prerequisites-primary-attempt1/`                                                                                             | Exact setter `0043D0E0`, tile lookup leaf `004D70B0`, flags reader `00443F80`                 |
+| `local-data/research/original-ground-queries-2026-10-17/original-wading-render-primary-attempt1/`                                                                                                              | Exact `0043D280`, `0043B390`, `00443170`, `00443620` C/ASM and PE-matched bounded raw windows |
 
 The accepted four-function Wading/render report SHA-256 is
 `1f478d9cbb3d28fb2e62b1bb05a0485515d31513baac1c0726818c47fb3d2638`;

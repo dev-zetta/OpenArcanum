@@ -27,7 +27,11 @@ import type {
   ResourcesSnapshot,
   TravelState,
 } from '../types/runtime'
-import { creationRaceIndex, creationRaceLabel, deriveCreatedStats } from '../../@openarcanum/agate/src/shared/character/CharacterCreation'
+import {
+  creationRaceIndex,
+  creationRaceLabel,
+  deriveCreatedStats,
+} from '../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import type GuiWidget from '../pods/components/gui-widget/component'
 import type GuiButton from '../pods/components/gui-button/component'
 import type GuiPropertyGauge from '../pods/components/gui-property-gauge/component'
@@ -98,7 +102,9 @@ export function guiPortraitBase(portraitId: unknown, fallback = DEFAULT_HERO_IDE
 
 /** Renders hero identity strictly from the authoritative Beta actor snapshot,
  * falling back to the neutral defaults before a snapshot arrives. */
-export function heroIdentityFromSnapshot(actor: BetaGameplaySnapshot['actor'] | null | undefined): SelectedHeroIdentity {
+export function heroIdentityFromSnapshot(
+  actor: BetaGameplaySnapshot['actor'] | null | undefined,
+): SelectedHeroIdentity {
   if (!actor) return DEFAULT_HERO_IDENTITY
   const race = creationRaceIndex(actor.race)
   const gender = typeof actor.gender === 'string' && actor.gender.toLowerCase() === 'female' ? 'Female' : 'Male'
@@ -106,7 +112,10 @@ export function heroIdentityFromSnapshot(actor: BetaGameplaySnapshot['actor'] | 
     name: typeof actor.name === 'string' && actor.name ? actor.name : DEFAULT_HERO_IDENTITY.name,
     race: race === null ? DEFAULT_HERO_IDENTITY.race : creationRaceLabel(race),
     gender,
-    age: typeof actor.age === 'number' && Number.isSafeInteger(actor.age) && actor.age > 0 ? actor.age : DEFAULT_HERO_IDENTITY.age,
+    age:
+      typeof actor.age === 'number' && Number.isSafeInteger(actor.age) && actor.age > 0
+        ? actor.age
+        : DEFAULT_HERO_IDENTITY.age,
     portraitBase: guiPortraitBase(actor.portraitId),
     backgroundId: actor.backgroundId ?? 'none',
   })
@@ -140,12 +149,7 @@ const ALL_MODAL_WINDOWS = [
   'writtenWin',
 ] as const
 
-const ALL_BOTTOM_DRUMS: readonly BottomDrumId[] = [
-  'dialogPanel',
-  'skillsPanel',
-  'spellsPanel',
-  'schematicsPanel',
-]
+const ALL_BOTTOM_DRUMS: readonly BottomDrumId[] = ['dialogPanel', 'skillsPanel', 'spellsPanel', 'schematicsPanel']
 
 const DISCIPLINE_ORDER = [
   'herbology',
@@ -436,7 +440,12 @@ const PAGAN_GOD_ALTARS: readonly PaganGodAltarSpec[] = [
     gv1065Mask: 0,
     attributeDeltas: { constitution: 1 },
     skillDeltas: {},
-    matchOffering: it => it.prototypeId === 5684 || it.prototypeId === 15151 || it.prototypeId === 15221 || it.prototypeId === 15224 || /\bruby\b/i.test(it.label),
+    matchOffering: it =>
+      it.prototypeId === 5684 ||
+      it.prototypeId === 15151 ||
+      it.prototypeId === 15221 ||
+      it.prototypeId === 15224 ||
+      /\bruby\b/i.test(it.label),
   },
   {
     key: 'bolo',
@@ -478,7 +487,9 @@ const PAGAN_GOD_ALTARS: readonly PaganGodAltarSpec[] = [
     gv1065Mask: 0,
     attributeDeltas: {},
     skillDeltas: { melee: 1, dodge: 1 },
-    matchOffering: it => !it.equippedSlot && (it.prototypeId === 2027 || /bone|dagger|sword|axe|mace/i.test(it.label) || it.type === 'Weapon'),
+    matchOffering: it =>
+      !it.equippedSlot &&
+      (it.prototypeId === 2027 || /bone|dagger|sword|axe|mace/i.test(it.label) || it.type === 'Weapon'),
   },
   {
     key: 'moorindal',
@@ -512,13 +523,23 @@ const PAGAN_GOD_ALTARS: readonly PaganGodAltarSpec[] = [
     key: 'velorien',
     altarLabel: 'Altar of Velorien',
     blessingId: 'god:velorien',
-    blessingName: "Velorien's Blessing (+100 HP, +100 FT, +4 DX, +30% DR/MR, +3 Melee/Firearms/Dodge/Persuasion/Pick-Pocket)",
+    blessingName:
+      "Velorien's Blessing (+100 HP, +100 FT, +4 DX, +30% DR/MR, +3 Melee/Firearms/Dodge/Persuasion/Pick-Pocket)",
     uuids: ['7787ec313459', '9164ba35d255', 'e191f5a62d6e'],
     requiredOfferingLabel: null,
     prerequisiteGods: ['halcyon', 'moorindal', 'kaitan'],
     supersedes: [
-      'god:terel', 'god:makaal', 'god:alberich', 'god:geshtianna', 'god:halcyon',
-      'god:torg', 'god:bolo', 'god:kerlin', 'god:shakar', 'god:moorindal', 'god:kaitan',
+      'god:terel',
+      'god:makaal',
+      'god:alberich',
+      'god:geshtianna',
+      'god:halcyon',
+      'god:torg',
+      'god:bolo',
+      'god:kerlin',
+      'god:shakar',
+      'god:moorindal',
+      'god:kaitan',
     ],
     gv1065Mask: 16,
     attributeDeltas: { dexterity: 4 },
@@ -537,12 +558,12 @@ const SCHEMATIC_BLUEPRINT_BY_NAME: Readonly<Record<string, string>> = {
   'wonder drug': 'wonderdrugscheme',
   'cure all': 'cureallscheme',
   'strong poison': 'poisonscheme',
-  'charges': 'Chargesscheme',
+  charges: 'Chargesscheme',
   'animal scent': 'animalscentscheme',
   'corrosive acid': 'acidscheme',
-  'hallucinite': 'hallicinitescheme',
-  'paralyzer': 'SPotionofParalysis',
-  'anaesthisizer': 'SKnockOutGas',
+  hallucinite: 'hallicinitescheme',
+  paralyzer: 'SPotionofParalysis',
+  anaesthisizer: 'SKnockOutGas',
   'electric light': 'electriclightscheme',
   'charged ring': 'Schargedring',
   'flow spektrometer': 'magicdetectorscheme',
@@ -556,7 +577,7 @@ const SCHEMATIC_BLUEPRINT_BY_NAME: Readonly<Record<string, string>> = {
   'stun grenade': 'stungrenadescheme',
   'explosive grenade': 'explosivegrenadescheme',
   'fire obstruction': 'fireobstructionscheme',
-  'dynamite': 'Sdynamite',
+  dynamite: 'Sdynamite',
   'hand crafted flintlock': 'CrudeFlintlockschem',
   'fine revolver': 'revolverschem',
   'repeater rifle': 'repeaterriflescheme',
@@ -583,10 +604,10 @@ const SCHEMATIC_BLUEPRINT_BY_NAME: Readonly<Record<string, string>> = {
   'liquid of awareness': 'perceptionboosterscheme',
   'tonic of increased reflexes': 'Sdexbooster',
   'mind marvel': 'intelligenceboosterscheme',
-  'energizer': 'energizerscheme',
-  'revitalizer': 'svivifier',
+  energizer: 'energizerscheme',
+  revitalizer: 'svivifier',
   'pyrotechnic axe': 'ultraliteaxescheme',
-  'automaton': 'AutomatonSchem',
+  automaton: 'AutomatonSchem',
   "droch's warbringer": 'shandcannon',
 }
 
@@ -793,7 +814,10 @@ function escapeHtml(text: string): string {
     .replaceAll("'", '&#39;')
 }
 
-function isSpellKnownInSet(known: ReadonlySet<string>, sp: { readonly spellId: number; readonly name: string }): boolean {
+function isSpellKnownInSet(
+  known: ReadonlySet<string>,
+  sp: { readonly spellId: number; readonly name: string },
+): boolean {
   return known.has(sp.name) || known.has(String(sp.spellId))
 }
 
@@ -929,7 +953,19 @@ export class AuthoritativeGuiBridge {
   private lastCriticalCallout: string | null = null
   private hoveredDrumCaption = ''
   private openingVirgilTriggered = false
-  private readonly mapDialogueBindings = new Map<string, Record<string, { readonly dialogId: number | null; readonly dialoguePath: string | null; readonly firstHeartbeatId: number | null; readonly nameIndex?: number | null; readonly descIndex?: number | null }>>()
+  private readonly mapDialogueBindings = new Map<
+    string,
+    Record<
+      string,
+      {
+        readonly dialogId: number | null
+        readonly dialoguePath: string | null
+        readonly firstHeartbeatId: number | null
+        readonly nameIndex?: number | null
+        readonly descIndex?: number | null
+      }
+    >
+  >()
   private readonly mapDialogueBindingsLoading = new Set<string>()
   private readonly dialogueGlobalFlags = new Map<number, number>()
   private readonly dialogueGlobalVariables = new Map<number, number>()
@@ -947,9 +983,25 @@ export class AuthoritativeGuiBridge {
   } | null = null
   private readonly recruitedNpcNames = new Set<string>()
   private retailDescriptions: Record<string, string> = {}
-  private retailInvenSources: Record<string, { readonly name: string; readonly gold: readonly [number, number]; readonly items: readonly { readonly chance: number; readonly prototype: number }[] }> = {}
+  private retailInvenSources: Record<
+    string,
+    {
+      readonly name: string
+      readonly gold: readonly [number, number]
+      readonly items: readonly { readonly chance: number; readonly prototype: number }[]
+    }
+  > = {}
   private retailGameNotes: Record<string, string> = {}
-  private retailGameAreas: Record<string, { readonly id: number; readonly name: string; readonly description: string; readonly tile: readonly [number, number]; readonly labelOffset: readonly [number, number] }> = {}
+  private retailGameAreas: Record<
+    string,
+    {
+      readonly id: number
+      readonly name: string
+      readonly description: string
+      readonly tile: readonly [number, number]
+      readonly labelOffset: readonly [number, number]
+    }
+  > = {}
   private retailQuestLog: {
     quests: Record<string, string>
     rumors: Record<string, string>
@@ -1018,7 +1070,8 @@ export class AuthoritativeGuiBridge {
     nodeId: number
   } | null = null
   private unsubscribePostRender?: () => void
-  private activePortholeSpec: { readonly left: number; readonly top: number; readonly bezelSprite: string } | null = null
+  private activePortholeSpec: { readonly left: number; readonly top: number; readonly bezelSprite: string } | null =
+    null
   private portholeCanvas: HTMLCanvasElement | null = null
   private portholeCtx: CanvasRenderingContext2D | null = null
 
@@ -1048,24 +1101,50 @@ export class AuthoritativeGuiBridge {
     if (this.retailRulesLoaded || typeof fetch !== 'function') return
     this.retailRulesLoaded = true
     void Promise.all([
-      fetch('asset://rules/Description.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('asset://rules/InvenSource.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('asset://rules/GameNotes.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('asset://rules/GameAreas.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('asset://rules/GameQuestLog.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('asset://rules/Description.json')
+        .then(r => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetch('asset://rules/InvenSource.json')
+        .then(r => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetch('asset://rules/GameNotes.json')
+        .then(r => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetch('asset://rules/GameAreas.json')
+        .then(r => (r.ok ? r.json() : null))
+        .catch(() => null),
+      fetch('asset://rules/GameQuestLog.json')
+        .then(r => (r.ok ? r.json() : null))
+        .catch(() => null),
     ]).then(([descRaw, invRaw, notesRaw, areasRaw, qlogRaw]) => {
       if (this.disposed) return
       if (descRaw && typeof descRaw === 'object' && !Array.isArray(descRaw)) {
         this.retailDescriptions = descRaw as Record<string, string>
       }
       if (invRaw && typeof invRaw === 'object' && !Array.isArray(invRaw)) {
-        this.retailInvenSources = invRaw as Record<string, { readonly name: string; readonly gold: readonly [number, number]; readonly items: readonly { readonly chance: number; readonly prototype: number }[] }>
+        this.retailInvenSources = invRaw as Record<
+          string,
+          {
+            readonly name: string
+            readonly gold: readonly [number, number]
+            readonly items: readonly { readonly chance: number; readonly prototype: number }[]
+          }
+        >
       }
       if (notesRaw && typeof notesRaw === 'object' && !Array.isArray(notesRaw)) {
         this.retailGameNotes = notesRaw as Record<string, string>
       }
       if (areasRaw && typeof areasRaw === 'object' && !Array.isArray(areasRaw)) {
-        this.retailGameAreas = areasRaw as Record<string, { readonly id: number; readonly name: string; readonly description: string; readonly tile: readonly [number, number]; readonly labelOffset: readonly [number, number] }>
+        this.retailGameAreas = areasRaw as Record<
+          string,
+          {
+            readonly id: number
+            readonly name: string
+            readonly description: string
+            readonly tile: readonly [number, number]
+            readonly labelOffset: readonly [number, number]
+          }
+        >
       }
       if (qlogRaw && typeof qlogRaw === 'object' && !Array.isArray(qlogRaw)) {
         const q = qlogRaw as Partial<typeof this.retailQuestLog>
@@ -1093,9 +1172,15 @@ export class AuthoritativeGuiBridge {
     return fallback
   }
 
-  private lookupEntityDialogueBinding(sourcePath?: string): { readonly dialogId: number | null; readonly dialoguePath: string | null; readonly firstHeartbeatId: number | null; readonly nameIndex?: number | null; readonly descIndex?: number | null } | null {
+  private lookupEntityDialogueBinding(sourcePath?: string): {
+    readonly dialogId: number | null
+    readonly dialoguePath: string | null
+    readonly firstHeartbeatId: number | null
+    readonly nameIndex?: number | null
+    readonly descIndex?: number | null
+  } | null {
     if (!sourcePath) return null
-    const snap = this.controller.viewModel.snapshot as ({ mapId?: string } | null | undefined)
+    const snap = this.controller.viewModel.snapshot as { mapId?: string } | null | undefined
     const clientMap = (this.client as unknown as { map?: { id?: string; name?: string } }).map
     const mapName = snap?.mapId || clientMap?.id || clientMap?.name || ''
     if (mapName && !this.mapDialogueBindings.has(mapName)) this.ensureMapDialogueBindings(mapName)
@@ -1159,13 +1244,31 @@ export class AuthoritativeGuiBridge {
     for (const altar of PAGAN_GOD_ALTARS) {
       if (altar.uuids.some(u => spLower.includes(u))) return altar.altarLabel
     }
-    if (spLower.includes('92f034ea') || rec.base?.prototype === 15202 || rec.base?.nameIndex === 5683) return 'Heartstone'
-    if (spLower.includes('446a5060') || rec.base?.prototype === 15204 || rec.base?.nameIndex === 5685) return 'Lava Rock'
-    if (spLower.includes('1210de31') || rec.base?.prototype === 10145 || rec.base?.nameIndex === 3609) return 'Passion Root'
-    if (spLower.includes('26ac1c90') || rec.base?.prototype === 15205 || rec.base?.nameIndex === 5686) return 'Olive Branch'
-    if (spLower.includes('44f862b4') || rec.base?.prototype === 15151 || rec.base?.prototype === 15221 || rec.base?.prototype === 15224 || rec.base?.nameIndex === 5684) return 'Ruby'
-    if (spLower.includes('9ab405ca') || rec.base?.prototype === 15207 || rec.base?.nameIndex === 5687) return 'Black Diamond'
-    if (spLower.includes('0432a08a') || spLower.includes('1d0a69df') || rec.base?.prototype === 15206 || rec.base?.nameIndex === 5688) return 'Geode'
+    if (spLower.includes('92f034ea') || rec.base?.prototype === 15202 || rec.base?.nameIndex === 5683)
+      return 'Heartstone'
+    if (spLower.includes('446a5060') || rec.base?.prototype === 15204 || rec.base?.nameIndex === 5685)
+      return 'Lava Rock'
+    if (spLower.includes('1210de31') || rec.base?.prototype === 10145 || rec.base?.nameIndex === 3609)
+      return 'Passion Root'
+    if (spLower.includes('26ac1c90') || rec.base?.prototype === 15205 || rec.base?.nameIndex === 5686)
+      return 'Olive Branch'
+    if (
+      spLower.includes('44f862b4') ||
+      rec.base?.prototype === 15151 ||
+      rec.base?.prototype === 15221 ||
+      rec.base?.prototype === 15224 ||
+      rec.base?.nameIndex === 5684
+    )
+      return 'Ruby'
+    if (spLower.includes('9ab405ca') || rec.base?.prototype === 15207 || rec.base?.nameIndex === 5687)
+      return 'Black Diamond'
+    if (
+      spLower.includes('0432a08a') ||
+      spLower.includes('1d0a69df') ||
+      rec.base?.prototype === 15206 ||
+      rec.base?.nameIndex === 5688
+    )
+      return 'Geode'
     if (rec.base?.prototype === 15201 || rec.base?.nameIndex === 5682) return "Li'tani"
     if (rec.base?.prototype === 15210 || rec.base?.nameIndex === 5691) return 'Mnura Coin'
     if (spLower.includes('63cd9da0')) return 'Virgil'
@@ -1200,7 +1303,11 @@ export class AuthoritativeGuiBridge {
     if (byCritter) return byCritter
     const byNameIdx = this.resolveRetailDescription(base?.nameIndex ?? null, null, '')
     const isPlaceholderDesc = (s: string) => /^Generic Item\b|^Written Item\b|^Item$/i.test(s.trim())
-    const byItem = this.resolveRetailDescription(rec.item?.descriptionUnknown ?? rec.item?.descriptionEffects ?? null, null, '')
+    const byItem = this.resolveRetailDescription(
+      rec.item?.descriptionUnknown ?? rec.item?.descriptionEffects ?? null,
+      null,
+      '',
+    )
     if (byItem && !(isPlaceholderDesc(byItem) && byNameIdx)) return byItem
     const byBase = this.resolveRetailDescription(base?.descIndex ?? null, base?.prototype ?? null, '')
     if (byBase && !(isPlaceholderDesc(byBase) && byNameIdx)) return byBase
@@ -1227,12 +1334,28 @@ export class AuthoritativeGuiBridge {
       if (idLower.includes('0432a08a') || idLower.includes('1d0a69df')) return 'Geode'
     }
     if (clean.startsWith('crafted:')) {
-      return clean.slice(8).replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+      return clean
+        .slice(8)
+        .replace(/[-_]+/g, ' ')
+        .replace(/\b\w/g, c => c.toUpperCase())
     }
-    const genericNames = new Set(['', 'Item', 'Generic', 'Food', 'Weapon', 'Armor', 'Written', 'Written item', 'Scroll', 'Key', 'Ammo'])
+    const genericNames = new Set([
+      '',
+      'Item',
+      'Generic',
+      'Food',
+      'Weapon',
+      'Armor',
+      'Written',
+      'Written item',
+      'Scroll',
+      'Key',
+      'Ammo',
+    ])
     if (clean && !genericNames.has(clean)) return clean
     if (entityId) {
-      const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world?.entityManager?.entities
+      const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } })
+        .world?.entityManager?.entities
       if (entities && typeof entities.values === 'function') {
         for (const ent of entities.values()) {
           const e = ent as { id?: string; sourcePath?: string }
@@ -1251,7 +1374,12 @@ export class AuthoritativeGuiBridge {
     return clean || 'Item'
   }
 
-  private mapStartingShopSnapItem(it: { readonly id: string; readonly name: string; readonly quantity: number; readonly category: string }): ItemRow | null {
+  private mapStartingShopSnapItem(it: {
+    readonly id: string
+    readonly name: string
+    readonly quantity: number
+    readonly category: string
+  }): ItemRow | null {
     const consumed = this.consumedShopQuantities.get(it.id) ?? 0
     const lower = it.name.toLowerCase()
     if (lower.startsWith('arrows')) {
@@ -1266,14 +1394,22 @@ export class AuthoritativeGuiBridge {
     }
     const rem = it.quantity - consumed
     if (rem <= 0) return null
-    if (lower.includes('revolver')) return { id: it.id, label: 'Revolver', quantity: rem, type: 'Weapon', prototypeId: 6041 }
-    if (lower.includes('short bow')) return { id: it.id, label: 'Short Bow', quantity: rem, type: 'Weapon', prototypeId: 6014 }
-    if (lower.includes('rapier')) return { id: it.id, label: 'Rapier', quantity: rem, type: 'Weapon', prototypeId: 6011 }
-    if (lower.includes('dagger')) return { id: it.id, label: 'Dagger', quantity: rem, type: 'Weapon', prototypeId: 6001 }
-    if (lower.includes('leather armor')) return { id: it.id, label: 'Leather Armor', quantity: rem, type: 'Armor', prototypeId: 8005 }
-    if (lower.includes('cloak') || lower.includes('jacket')) return { id: it.id, label: it.name, quantity: rem, type: 'Armor', prototypeId: 8001 }
-    if (lower.includes('lockpick')) return { id: it.id, label: 'Lockpicks', quantity: rem, type: 'Generic', prototypeId: 12004 }
-    if (lower.includes('schematic')) return { id: it.id, label: it.name, quantity: rem, type: 'Generic', prototypeId: 15180 }
+    if (lower.includes('revolver'))
+      return { id: it.id, label: 'Revolver', quantity: rem, type: 'Weapon', prototypeId: 6041 }
+    if (lower.includes('short bow'))
+      return { id: it.id, label: 'Short Bow', quantity: rem, type: 'Weapon', prototypeId: 6014 }
+    if (lower.includes('rapier'))
+      return { id: it.id, label: 'Rapier', quantity: rem, type: 'Weapon', prototypeId: 6011 }
+    if (lower.includes('dagger'))
+      return { id: it.id, label: 'Dagger', quantity: rem, type: 'Weapon', prototypeId: 6001 }
+    if (lower.includes('leather armor'))
+      return { id: it.id, label: 'Leather Armor', quantity: rem, type: 'Armor', prototypeId: 8005 }
+    if (lower.includes('cloak') || lower.includes('jacket'))
+      return { id: it.id, label: it.name, quantity: rem, type: 'Armor', prototypeId: 8001 }
+    if (lower.includes('lockpick'))
+      return { id: it.id, label: 'Lockpicks', quantity: rem, type: 'Generic', prototypeId: 12004 }
+    if (lower.includes('schematic'))
+      return { id: it.id, label: it.name, quantity: rem, type: 'Generic', prototypeId: 15180 }
     return { id: it.id, label: it.name, quantity: rem, type: 'Food', prototypeId: 10040 }
   }
 
@@ -1304,24 +1440,25 @@ export class AuthoritativeGuiBridge {
     const snap = this.controller.viewModel.snapshot
     const snapItems = snap?.actor.inventory ?? []
     const shopDone = snap?.actor.startingShopCompleted === true
-    const baseRows: ItemRow[] = native.length > 0
-      ? native.map(it => ({
-          ...it,
-          label: this.enrichItemLabel(it.label, it.prototypeId, it.id),
-        }))
-      : snapItems
-          .filter(it => !it.id.startsWith('crafted-crafted:') && !it.id.startsWith('shop-start:'))
-          .filter(it => !(shopDone && (it.id === 'starter-dagger-0' || it.id === 'starter-salve-0')))
-          .map(it => {
-            const rem = it.quantity - (this.consumedShopQuantities.get(it.id) ?? 0)
-            return {
-              id: it.id,
-              label: this.enrichItemLabel(it.name, undefined, it.id),
-              quantity: rem,
-              type: it.category,
-            }
-          })
-          .filter(it => (it.quantity ?? 1) > 0)
+    const baseRows: ItemRow[] =
+      native.length > 0
+        ? native.map(it => ({
+            ...it,
+            label: this.enrichItemLabel(it.label, it.prototypeId, it.id),
+          }))
+        : snapItems
+            .filter(it => !it.id.startsWith('crafted-crafted:') && !it.id.startsWith('shop-start:'))
+            .filter(it => !(shopDone && (it.id === 'starter-dagger-0' || it.id === 'starter-salve-0')))
+            .map(it => {
+              const rem = it.quantity - (this.consumedShopQuantities.get(it.id) ?? 0)
+              return {
+                id: it.id,
+                label: this.enrichItemLabel(it.name, undefined, it.id),
+                quantity: rem,
+                type: it.category,
+              }
+            })
+            .filter(it => (it.quantity ?? 1) > 0)
     const seen = new Set(baseRows.map(r => r.id))
     for (const it of snapItems) {
       if (it.id.startsWith('shop-start:') && !seen.has(it.id)) {
@@ -1351,41 +1488,52 @@ export class AuthoritativeGuiBridge {
   private inferEquipmentSlot(item: { label: string; type?: string }): EquipmentSlot | null {
     const l = item.label.toLowerCase()
     const t = (item.type ?? '').toLowerCase()
-    if (t === 'weapon' || /dagger|sword|axe|mace|hammer|staff|bow|rifle|pistol|gun|revolver|flintlock|rapier|blade|falchion/.test(l)) return 'weapon'
+    if (
+      t === 'weapon' ||
+      /dagger|sword|axe|mace|hammer|staff|bow|rifle|pistol|gun|revolver|flintlock|rapier|blade|falchion/.test(l)
+    )
+      return 'weapon'
     if (l.includes('shield')) return 'shield'
     if (
-      l.includes('helmet')
-      || l.includes('helm')
-      || l.includes('hat')
-      || /\bcap\b/.test(l)
-      || l.includes('chapeau')
-      || l.includes('spectacle')
-      || l.includes('glasses')
-      || l.includes('goggle')
-      || l.includes('eye gear')
-    ) return 'helmet'
+      l.includes('helmet') ||
+      l.includes('helm') ||
+      l.includes('hat') ||
+      /\bcap\b/.test(l) ||
+      l.includes('chapeau') ||
+      l.includes('spectacle') ||
+      l.includes('glasses') ||
+      l.includes('goggle') ||
+      l.includes('eye gear')
+    )
+      return 'helmet'
     if (l.includes('glove') || l.includes('gauntlet')) return 'gauntlets'
     if (l.includes('boot') || l.includes('shoe')) return 'boots'
     if (l.includes('amulet') || l.includes('medallion') || l.includes('necklace')) return 'medallion'
-    if (l.includes('ring')) return this.localEquippedSlots.has('ring1') && !this.localEquippedSlots.has('ring2') ? 'ring2' : 'ring1'
+    if (l.includes('ring'))
+      return this.localEquippedSlots.has('ring1') && !this.localEquippedSlots.has('ring2') ? 'ring2' : 'ring1'
     if (t === 'armor' || /jacket|suit|coat|robe|armor|leather|mail|\bplate\b|dress/.test(l)) return 'torso'
     return null
   }
 
-  async useOrEquipInventoryItem(queryOrId: string): Promise<{ ok: boolean; action?: string; item?: string; slot?: string; documentTitle?: string; error?: string }> {
+  async useOrEquipInventoryItem(
+    queryOrId: string,
+  ): Promise<{ ok: boolean; action?: string; item?: string; slot?: string; documentTitle?: string; error?: string }> {
     const q = queryOrId.trim()
     if (!q) return { ok: false, error: 'Expected item id or name' }
     const qLower = q.toLowerCase()
     const allItems = this.getUnifiedInventoryItems()
-    const found = allItems.find(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
+    const found = allItems.find(
+      i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower),
+    )
     if (!found) return { ok: false, error: `No inventory item matched "${q}"` }
 
     const lower = found.label.toLowerCase()
     if (lower.includes('passport')) {
       this.dialogueGlobalFlags.set(2130, 1)
-      const rumor = 'Preston Radcliffe\'s passport identifies him as an elderly passenger from Tarant aboard the doomed IFS Zephyr.'
+      const rumor =
+        "Preston Radcliffe's passport identifies him as an elderly passenger from Tarant aboard the doomed IFS Zephyr."
       if (!this.recordedRumors.includes(rumor)) this.recordedRumors.push(rumor)
-      this.pushLog('Examined Preston Radcliffe\'s Passport — recorded clue in Logbook.')
+      this.pushLog("Examined Preston Radcliffe's Passport — recorded clue in Logbook.")
       this.openWrittenDocument({
         title: 'Preston Radcliffe — Passport',
         kind: 'note',
@@ -1396,7 +1544,8 @@ export class AuthoritativeGuiBridge {
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Preston Radcliffe — Passport' }
     }
     if (lower.includes('matchbook')) {
-      const rumor = 'A matchbook from The Roseborough Inn was found on Preston Radcliffe\'s body. Someone in Shrouded Hills may recognize his effects.'
+      const rumor =
+        "A matchbook from The Roseborough Inn was found on Preston Radcliffe's body. Someone in Shrouded Hills may recognize his effects."
       if (!this.recordedRumors.includes(rumor)) this.recordedRumors.push(rumor)
       this.pushLog('Examined Matchbook from The Roseborough Inn — recorded clue in Logbook.')
       this.openWrittenDocument({
@@ -1406,7 +1555,12 @@ export class AuthoritativeGuiBridge {
           'THE ROSEBOROUGH INN\n"Finest Lodging on the Southern Coast"\n\n[Inside the matchbook cover, several matches have been struck. Preston Radcliffe stayed at the Roseborough Inn shortly before boarding the I.F.S. Zephyr.]',
         ],
       })
-      return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Matchbook — The Roseborough Inn' }
+      return {
+        ok: true,
+        action: 'examine-document',
+        item: found.label,
+        documentTitle: 'Matchbook — The Roseborough Inn',
+      }
     }
     if (lower.includes('purchase order') || lower.includes('telegram') || found.id.includes('AE1C189D')) {
       this.dialogueGlobalFlags.set(1022, 1)
@@ -1421,11 +1575,14 @@ export class AuthoritativeGuiBridge {
         this.retailQuestStates.set(1012, 2)
         void this.dispatchBeta('update-shared-quest', { questId: 'quest-1012', status: 'accepted' })
       }
-      const rText = this.retailQuestLog.rumors['2038'] ?? 'P. Schuyler & Sons sold the silver signet ring ("G.B.") to the Tarant industrialist Gilbert Bates.'
+      const rText =
+        this.retailQuestLog.rumors['2038'] ??
+        'P. Schuyler & Sons sold the silver signet ring ("G.B.") to the Tarant industrialist Gilbert Bates.'
       this.knownRumorIds.add(2038)
       if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
-      const noteText = 'P. SCHUYLER & SONS — CUSTOM SIGNET ORDER\n\nItem: Sterling Silver Signet Ring, engraved "G.B."\nPurchaser: Gilbert Bates, Bates Estate, Tarant\nStatus: Delivered & Paid in Full'
-      this.pushLog('Examined Signet Ring Purchase Order — Gilbert Bates is the ring\'s original owner!')
+      const noteText =
+        'P. SCHUYLER & SONS — CUSTOM SIGNET ORDER\n\nItem: Sterling Silver Signet Ring, engraved "G.B."\nPurchaser: Gilbert Bates, Bates Estate, Tarant\nStatus: Delivered & Paid in Full'
+      this.pushLog("Examined Signet Ring Purchase Order — Gilbert Bates is the ring's original owner!")
       this.openWrittenDocument({
         title: found.label,
         kind: 'note',
@@ -1434,10 +1591,10 @@ export class AuthoritativeGuiBridge {
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: found.label }
     }
     if (
-      found.id.includes('FECE330C')
-      || found.prototypeId === 14086
-      || lower.includes("gorad's note")
-      || lower.includes("k'an hua")
+      found.id.includes('FECE330C') ||
+      found.prototypeId === 14086 ||
+      lower.includes("gorad's note") ||
+      lower.includes("k'an hua")
     ) {
       this.dialogueGlobalFlags.set(1099, 1)
       this.dialogueGlobalFlags.set(2744, 1)
@@ -1447,12 +1604,15 @@ export class AuthoritativeGuiBridge {
         void this.dispatchBeta('update-shared-quest', { questId: 'quest-1016', status: 'completed' })
       }
       this.discoveredAreaIds.add(4)
-      const rText = this.retailQuestLog.rumors['2104']
-        ?? "K'an Hua's note in M'in Gorad's chamber reveals that the Black Mountain Clan is being worked in the Void to hasten Arronax's return, and orders the destruction of the Vendigroth Device."
+      const rText =
+        this.retailQuestLog.rumors['2104'] ??
+        "K'an Hua's note in M'in Gorad's chamber reveals that the Black Mountain Clan is being worked in the Void to hasten Arronax's return, and orders the destruction of the Vendigroth Device."
       this.knownRumorIds.add(2104)
       if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
-      const noteText = (this.retailGameNotes['1030']
-        ?? "Stennar's escape from the Void using the unfinished gate pushed our timetable back a fair amount. The dwarves are now being worked twice as hard to facilitate the imminent return of Arronax. Please report on your progress in regards to the Vendigroth matter. We must destroy the device in order to ensure the success of our plan.\n\n— K'an Hua").replaceAll('\r\n', '\n')
+      const noteText = (
+        this.retailGameNotes['1030'] ??
+        "Stennar's escape from the Void using the unfinished gate pushed our timetable back a fair amount. The dwarves are now being worked twice as hard to facilitate the imminent return of Arronax. Please report on your progress in regards to the Vendigroth matter. We must destroy the device in order to ensure the success of our plan.\n\n— K'an Hua"
+      ).replaceAll('\r\n', '\n')
       this.pushLog("Examined K'an Hua's Note to M'in Gorad — Arronax's return & the Vendigroth plot revealed!")
       this.openWrittenDocument({
         title: "K'an Hua's Note to M'in Gorad",
@@ -1461,24 +1621,23 @@ export class AuthoritativeGuiBridge {
       })
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: "K'an Hua's Note to M'in Gorad" }
     }
-    if (
-      found.id.includes('A7A20E8D')
-      || lower.includes('horror among')
-      || lower.includes('dark elves')
-    ) {
+    if (found.id.includes('A7A20E8D') || lower.includes('horror among') || lower.includes('dark elves')) {
       if (this.retailStoryState < 14) this.retailStoryState = 14
       this.knownRumorIds.add(2005)
       this.knownRumorIds.add(2001)
-      const rText = this.retailQuestLog.rumors['2005']
-        ?? "Renford A. Terwilliger's forbidden volume 'Horror Among the Dark Elves' pins the hidden dark-elf city of T'sen-Ang deep within the northern Glimmering Forest."
+      const rText =
+        this.retailQuestLog.rumors['2005'] ??
+        "Renford A. Terwilliger's forbidden volume 'Horror Among the Dark Elves' pins the hidden dark-elf city of T'sen-Ang deep within the northern Glimmering Forest."
       if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
       for (const qDone of [1020, 1022]) {
         this.retailQuestStates.set(qDone, 4)
         void this.dispatchBeta('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
       }
       this.discoveredAreaIds.add(16)
-      const noteText = (this.retailGameNotes['1230']
-        ?? "HORROR AMONG THE DARK ELVES\nBy Renford A. Terwilliger\n\nDedicated to dearest Raven of Qintarra.\n\nBeyond the misty canopies west of Qintarra, at the northern edge of the Glimmering Forest, stand the blood-soaked treetops of T'sen-Ang — stronghold of M'in Gorad and the Dark Elves who broke from the Silver Lady's rule in the Age of Legends.").replaceAll('\r\n', '\n')
+      const noteText = (
+        this.retailGameNotes['1230'] ??
+        "HORROR AMONG THE DARK ELVES\nBy Renford A. Terwilliger\n\nDedicated to dearest Raven of Qintarra.\n\nBeyond the misty canopies west of Qintarra, at the northern edge of the Glimmering Forest, stand the blood-soaked treetops of T'sen-Ang — stronghold of M'in Gorad and the Dark Elves who broke from the Silver Lady's rule in the Age of Legends."
+      ).replaceAll('\r\n', '\n')
       this.pushLog("Read 'Horror Among the Dark Elves' — T'sen-Ang (#16) marked on World Map!")
       this.openWrittenDocument({
         title: 'Horror Among the Dark Elves — Renford A. Terwilliger',
@@ -1487,15 +1646,12 @@ export class AuthoritativeGuiBridge {
       })
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Horror Among the Dark Elves' }
     }
-    if (
-      found.id.includes('1C7A4BAC')
-      || lower.includes('curse of t')
-      || lower.includes("t'sen-ang")
-    ) {
+    if (found.id.includes('1C7A4BAC') || lower.includes('curse of t') || lower.includes("t'sen-ang")) {
       if (this.retailStoryState < 12) this.retailStoryState = 12
       this.knownRumorIds.add(2099)
-      const rText = this.retailQuestLog.rumors['2099']
-        ?? "'The Curse of T'sen-Ang' notes that the last surviving copy of Terwilliger's 'Horror Among the Dark Elves' passed into the estate of Victor Misk in Caladon."
+      const rText =
+        this.retailQuestLog.rumors['2099'] ??
+        "'The Curse of T'sen-Ang' notes that the last surviving copy of Terwilliger's 'Horror Among the Dark Elves' passed into the estate of Victor Misk in Caladon."
       if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
       this.discoveredAreaIds.add(4)
       for (const qAcc of [1022, 1048]) {
@@ -1530,18 +1686,24 @@ export class AuthoritativeGuiBridge {
           "OBITUARY — RENFORD A. TERWILLIGER (1804)\n\nNoted Tarant historian and explorer Renford A. Terwilliger passed away yesterday. Best known for his controversial anthropological monograph 'Horror Among the Dark Elves', Terwilliger maintained until his final days that a hidden dark-elf enclave endures in the Glimmering Forest.",
         ],
       })
-      return { ok: true, action: 'examine-document', item: found.label, documentTitle: "Renford A. Terwilliger's Obituary" }
+      return {
+        ok: true,
+        action: 'examine-document',
+        item: found.label,
+        documentTitle: "Renford A. Terwilliger's Obituary",
+      }
     }
     if (
-      found.id.includes('A4CE79E3')
-      || found.prototypeId === 5214
-      || lower.includes('saint mannox')
-      || lower.includes('mannox')
+      found.id.includes('A4CE79E3') ||
+      found.prototypeId === 5214 ||
+      lower.includes('saint mannox') ||
+      lower.includes('mannox')
     ) {
       this.dialogueGlobalFlags.set(2020, 1)
       this.knownRumorIds.add(2004)
-      const rText = this.retailQuestLog.rumors['2004']
-        ?? "Saint Mannox's hidden journal reveals that K'an Hua betrayed Nasrudin, murdered Mannox by entombing him beneath Roseborough, and forged the Panarii relic cult while Nasrudin sailed across the waters to the Isle of Thanatos."
+      const rText =
+        this.retailQuestLog.rumors['2004'] ??
+        "Saint Mannox's hidden journal reveals that K'an Hua betrayed Nasrudin, murdered Mannox by entombing him beneath Roseborough, and forged the Panarii relic cult while Nasrudin sailed across the waters to the Isle of Thanatos."
       if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
       this.pushLog("Read the Journal of Saint Mannox — K'an Hua's betrayal & Nasrudin's voyage to Thanatos uncovered!")
       this.openWrittenDocument({
@@ -1554,19 +1716,21 @@ export class AuthoritativeGuiBridge {
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Journal of Saint Mannox' }
     }
     if (
-      found.id.includes('8744B48D')
-      || found.id === 'dlg-item-5207'
-      || found.prototypeId === 5207
-      || lower.includes('discrepancy')
-      || lower.includes('archaeon')
+      found.id.includes('8744B48D') ||
+      found.id === 'dlg-item-5207' ||
+      found.prototypeId === 5207 ||
+      lower.includes('discrepancy') ||
+      lower.includes('archaeon')
     ) {
       this.dialogueGlobalFlags.set(2037, 1)
       this.dialogueGlobalFlags.set(2040, 1)
       if (this.retailStoryState < 17) this.retailStoryState = 17
       this.discoveredAreaIds.add(3)
       this.knownRumorIds.add(2073)
-      const noteText = (this.retailGameNotes['1020']
-        ?? 'I\'ve found a discrepancy in the translations of the Archaeon. We assumed that "southernmost tip of the land" meant the MAINLAND. Not true. This older translation says Nasrudin "crossed the waters" and then laid himself down to rest.\nPerhaps his remains are not here, but on the Isle of Thanatos. The island is southernmost of ANY land in Arcanum.').replaceAll('\r\n', '\n')
+      const noteText = (
+        this.retailGameNotes['1020'] ??
+        'I\'ve found a discrepancy in the translations of the Archaeon. We assumed that "southernmost tip of the land" meant the MAINLAND. Not true. This older translation says Nasrudin "crossed the waters" and then laid himself down to rest.\nPerhaps his remains are not here, but on the Isle of Thanatos. The island is southernmost of ANY land in Arcanum.'
+      ).replaceAll('\r\n', '\n')
       this.pushLog("Examined Gunther's Archaeon Translation Note — Nasrudin crossed the waters to Thanatos!")
       this.openWrittenDocument({
         title: "Gunther's Archaeon Note",
@@ -1575,32 +1739,43 @@ export class AuthoritativeGuiBridge {
       })
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: "Gunther's Archaeon Note" }
     }
-    if (
-      found.id.includes('5A27E4A1')
-      || lower.includes('thanatos')
-      || lower.includes('ashlag')
-    ) {
+    if (found.id.includes('5A27E4A1') || lower.includes('thanatos') || lower.includes('ashlag')) {
       this.discoveredAreaIds.add(51)
       this.discoveredAreaIds.add(54)
       this.discoveredAreaIds.add(23)
-      this.pushLog("Read Explorer's Journal on Thanatos — Ashlag Village (#51), Land Bridge (#54) & Nasrudin's Sanctuary (#23) marked!")
+      this.pushLog(
+        "Read Explorer's Journal on Thanatos — Ashlag Village (#51), Land Bridge (#54) & Nasrudin's Sanctuary (#23) marked!",
+      )
       this.openWrittenDocument({
         title: 'Expedition Journal — Isle of Thanatos',
         kind: 'book',
         pages: [
-          "EXPEDITION TO THE ISLE OF THANATOS\n\nThree weeks ashore upon this mist-choked jungle island. Far to the northeast lies the ruined Village of the Ashlag Tribe, slaughtered by a dreadful beast in the swamps.\n\nBeyond the eastern ridge spans a narrow Land Bridge leading to a secluded headland where the natives whispered an ancient elven sage still walks among the banyan trees.",
+          'EXPEDITION TO THE ISLE OF THANATOS\n\nThree weeks ashore upon this mist-choked jungle island. Far to the northeast lies the ruined Village of the Ashlag Tribe, slaughtered by a dreadful beast in the swamps.\n\nBeyond the eastern ridge spans a narrow Land Bridge leading to a secluded headland where the natives whispered an ancient elven sage still walks among the banyan trees.',
         ],
       })
-      return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Expedition Journal — Isle of Thanatos' }
+      return {
+        ok: true,
+        action: 'examine-document',
+        item: found.label,
+        documentTitle: 'Expedition Journal — Isle of Thanatos',
+      }
     }
-    if (lower.includes("m'in gorad") || lower.includes('gorad') || found.prototypeId === 5203 || found.prototypeId === 14083) {
-      const rText = this.retailQuestLog.rumors['2046']
-        ?? "M'in Gorad's letter proves that dark elves operating through Stillwater arranged the banishment of the Black Mountain Clan."
+    if (
+      lower.includes("m'in gorad") ||
+      lower.includes('gorad') ||
+      found.prototypeId === 5203 ||
+      found.prototypeId === 14083
+    ) {
+      const rText =
+        this.retailQuestLog.rumors['2046'] ??
+        "M'in Gorad's letter proves that dark elves operating through Stillwater arranged the banishment of the Black Mountain Clan."
       this.knownRumorIds.add(2046)
       if (!this.recordedRumors.includes(rText)) this.recordedRumors.push(rText)
-      const noteText = (this.retailGameNotes['1180']
-        ?? this.retailGameNotes['1024']
-        ?? "Loghaire,\n\nThe judgement on the Black Mountain Clan has been passed. Make certain they are at the appointed meeting place at the agreed upon time. I speak with the authority of the Silver Lady, Queen of the Elves. If all conditions are not met, we will next meet upon the field of battle.\n\n— M'in Gorad").replaceAll('\r\n', '\n')
+      const noteText = (
+        this.retailGameNotes['1180'] ??
+        this.retailGameNotes['1024'] ??
+        "Loghaire,\n\nThe judgement on the Black Mountain Clan has been passed. Make certain they are at the appointed meeting place at the agreed upon time. I speak with the authority of the Silver Lady, Queen of the Elves. If all conditions are not met, we will next meet upon the field of battle.\n\n— M'in Gorad"
+      ).replaceAll('\r\n', '\n')
       this.pushLog("Examined M'in Gorad's Letter — dark elves traced to Stillwater & Qintarra!")
       this.openWrittenDocument({
         title: found.label,
@@ -1609,11 +1784,7 @@ export class AuthoritativeGuiBridge {
       })
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: found.label }
     }
-    if (
-      found.id.includes('CFD5ED68')
-      || found.prototypeId === 5616
-      || lower.includes('vendigroth device')
-    ) {
+    if (found.id.includes('CFD5ED68') || found.prototypeId === 5616 || lower.includes('vendigroth device')) {
       if (this.retailStoryState < 19) this.retailStoryState = 19
       if ((this.retailQuestStates.get(1028) ?? 0) < 2) {
         this.retailQuestStates.set(1028, 2)
@@ -1627,22 +1798,22 @@ export class AuthoritativeGuiBridge {
         title: 'The Vendigroth Device',
         kind: 'book',
         pages: [
-          'VENDIGROTHIAN SOUL-SEVERANCE APPARATUS\n\nForged in the deepest subterranean vault of Vendigroth on the eve of Arronax\'s wrath, this intricate brass-and-quartz resonator generates a harmonic anti-necromantic field capable of severing an immortal Void-bound spirit from the mortal plane forever.\n\nReturn immediately to Nasrudin at the Ring of Brodgar outside Roseborough to undergo the Banishment into the Void.',
+          "VENDIGROTHIAN SOUL-SEVERANCE APPARATUS\n\nForged in the deepest subterranean vault of Vendigroth on the eve of Arronax's wrath, this intricate brass-and-quartz resonator generates a harmonic anti-necromantic field capable of severing an immortal Void-bound spirit from the mortal plane forever.\n\nReturn immediately to Nasrudin at the Ring of Brodgar outside Roseborough to undergo the Banishment into the Void.",
         ],
       })
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'The Vendigroth Device' }
     }
     if (
-      found.id.includes('94A676E1')
-      || found.id.includes('A3B8B500')
-      || found.id.includes('06901CF2')
-      || found.id.includes('E890A9B2')
-      || lower.includes('wanderer')
-      || lower.includes('canto')
+      found.id.includes('94A676E1') ||
+      found.id.includes('A3B8B500') ||
+      found.id.includes('06901CF2') ||
+      found.id.includes('E890A9B2') ||
+      lower.includes('wanderer') ||
+      lower.includes('canto')
     ) {
       this.dialogueGlobalFlags.set(2552, 1)
       this.syncStoryDrivenWorldEntities()
-      this.pushLog('Read Pelojian\'s Verses of the Wanderer — the four school symbols align around Pelojian\'s Pool!')
+      this.pushLog("Read Pelojian's Verses of the Wanderer — the four school symbols align around Pelojian's Pool!")
       this.openWrittenDocument({
         title: 'Verses of the Wanderer — Pelojian of Tulla',
         kind: 'note',
@@ -1653,10 +1824,10 @@ export class AuthoritativeGuiBridge {
       return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Verses of the Wanderer' }
     }
     if (
-      found.prototypeId === 3619
-      || found.prototypeId === 10124
-      || lower.includes("dragon's blood")
-      || lower.includes('dragon blood')
+      found.prototypeId === 3619 ||
+      found.prototypeId === 10124 ||
+      lower.includes("dragon's blood") ||
+      lower.includes('dragon blood')
     ) {
       const mapId = (this.client as unknown as { map?: { id?: string } }).map?.id ?? ''
       if (mapId === 'Temple of the Derian Ka') {
@@ -1664,7 +1835,9 @@ export class AuthoritativeGuiBridge {
         const bloodIdx = this.lootedRetailItems.findIndex(i => i.id === found.id)
         if (bloodIdx >= 0) this.lootedRetailItems.splice(bloodIdx, 1)
         this.syncStoryDrivenWorldEntities()
-        this.pushLog("Poured the Dragon's Blood over the ancient skeleton — flesh knits upon bone and Torian Kel rises!")
+        this.pushLog(
+          "Poured the Dragon's Blood over the ancient skeleton — flesh knits upon bone and Torian Kel rises!",
+        )
         await this.openRetailDialogue('dialogue/01661torian_kel.json', 'Torian Kel', 68, 1, '6657C4AD', 6616)
         return { ok: true, action: 'revive-torian-kel', item: found.label }
       }
@@ -1673,15 +1846,23 @@ export class AuthoritativeGuiBridge {
       return { ok: true, action: 'examine-item', item: found.label }
     }
     if (
-      lower.includes('schematic')
-      || lower.includes('pyrotechnic axe')
-      || lower.includes('automaton')
-      || lower.includes("droch's warbringer")
-      || lower.includes('warbringer')
+      lower.includes('schematic') ||
+      lower.includes('pyrotechnic axe') ||
+      lower.includes('automaton') ||
+      lower.includes("droch's warbringer") ||
+      lower.includes('warbringer')
     ) {
-      if (lower.includes('schematic') || found.type === 'Written' || found.type === 'Scroll' || found.type === 'Generic') {
+      if (
+        lower.includes('schematic') ||
+        found.type === 'Written' ||
+        found.type === 'Scroll' ||
+        found.type === 'Generic'
+      ) {
         const foundCat = ArcanumHudController.catalogs.schematics.find(
-          s => s.source === 'found' && (lower.includes(s.name.toLowerCase()) || s.name.toLowerCase().includes(lower.replace(/\s*schematic\s*/g, '').trim())),
+          s =>
+            s.source === 'found' &&
+            (lower.includes(s.name.toLowerCase()) ||
+              s.name.toLowerCase().includes(lower.replace(/\s*schematic\s*/g, '').trim())),
         )
         if (foundCat) {
           const learned = await this.learnFoundSchematic(foundCat.id)
@@ -1696,8 +1877,15 @@ export class AuthoritativeGuiBridge {
         }
       }
     }
-    if (lower.includes('note') || lower.includes('letter') || lower.includes('journal') || lower.includes('wilhemina')) {
-      const noteText = this.retailGameNotes['1063'] ?? 'My dearest Jared,\n\nI board the I.F.S. Zephyr this morning bound for Tarant. Every newspaper hails this marvel of steam and hydrogen, yet I cannot shake an uneasy chill. Watch for my telegram upon arrival.\n\nForever yours,\nWilhemina'
+    if (
+      lower.includes('note') ||
+      lower.includes('letter') ||
+      lower.includes('journal') ||
+      lower.includes('wilhemina')
+    ) {
+      const noteText =
+        this.retailGameNotes['1063'] ??
+        'My dearest Jared,\n\nI board the I.F.S. Zephyr this morning bound for Tarant. Every newspaper hails this marvel of steam and hydrogen, yet I cannot shake an uneasy chill. Watch for my telegram upon arrival.\n\nForever yours,\nWilhemina'
       this.openWrittenDocument({
         title: found.label,
         kind: 'note',
@@ -1706,9 +1894,18 @@ export class AuthoritativeGuiBridge {
       return { ok: true, action: 'read-note', item: found.label, documentTitle: found.label }
     }
 
-    const isWheelClanSpectacles = found.prototypeId === 2806 || found.prototypeId === 8227 || lower.includes('spectacle')
-    const isPelojiansAmulet = found.id.includes('3DE88D4C') || found.prototypeId === 8181 || found.prototypeId === 2848 || lower.includes('pelojian')
-    const isKryggirdsFalchion = found.id.includes('6B6F22E4') || found.prototypeId === 2008 || lower.includes('kryggird') || lower.includes('falchion')
+    const isWheelClanSpectacles =
+      found.prototypeId === 2806 || found.prototypeId === 8227 || lower.includes('spectacle')
+    const isPelojiansAmulet =
+      found.id.includes('3DE88D4C') ||
+      found.prototypeId === 8181 ||
+      found.prototypeId === 2848 ||
+      lower.includes('pelojian')
+    const isKryggirdsFalchion =
+      found.id.includes('6B6F22E4') ||
+      found.prototypeId === 2008 ||
+      lower.includes('kryggird') ||
+      lower.includes('falchion')
     if (found.equippedSlot) {
       if (this.localEquippedSlots.get(found.equippedSlot)?.id === found.id) {
         this.localEquippedSlots.delete(found.equippedSlot)
@@ -1758,8 +1955,15 @@ export class AuthoritativeGuiBridge {
       }
     }
 
-    if (lower.includes('bandage') || lower.includes('medical') || lower.includes('antidote') || lower.includes('cure')) {
-      const med = await this.useMedicalHealSkill({ neutralizePoison: lower.includes('antidote') || lower.includes('cure') || true })
+    if (
+      lower.includes('bandage') ||
+      lower.includes('medical') ||
+      lower.includes('antidote') ||
+      lower.includes('cure')
+    ) {
+      const med = await this.useMedicalHealSkill({
+        neutralizePoison: lower.includes('antidote') || lower.includes('cure') || true,
+      })
       return { ok: med.ok, action: 'medical-heal', item: found.label }
     }
 
@@ -1780,7 +1984,12 @@ export class AuthoritativeGuiBridge {
     if (this.recruitedFollowerEntities.has(name)) return
     const clientAny = this.client as unknown as {
       world?: { entityManager?: { entities?: Map<string, unknown> } }
-      map?: { getSectorFromLocation?: (loc: unknown) => { getTileFromLocation?: (loc: unknown) => unknown; removeEntityFromTile?: (tile: unknown, ent: unknown) => void } | null }
+      map?: {
+        getSectorFromLocation?: (loc: unknown) => {
+          getTileFromLocation?: (loc: unknown) => unknown
+          removeEntityFromTile?: (tile: unknown, ent: unknown) => void
+        } | null
+      }
       player?: unknown
     }
     const entities = clientAny.world?.entityManager?.entities
@@ -1791,25 +2000,26 @@ export class AuthoritativeGuiBridge {
       const sp = String(rec.sourcePath ?? '')
       const disp = this.resolveEntityDisplayName(rec)
       if (
-        (name === 'Virgil' && sp.includes('63CD9DA0'))
-        || (name.toLowerCase().includes('sogg') && sp.includes('AFD80937'))
-        || (name.toLowerCase().includes('magnus') && sp.includes('FC519F79'))
-        || (name.toLowerCase().includes('raven') && sp.includes('EC9330E4'))
-        || (name.toLowerCase().includes('loghaire') && sp.includes('5539E886'))
-        || (name.toLowerCase().includes('arronax') && sp.includes('E90E8753'))
-        || (name.toLowerCase().includes('jayna') && sp.includes('CB2AD2C9'))
-        || (name.toLowerCase().includes('dante') && sp.includes('3E7F79B1'))
-        || (name.toLowerCase().includes('geoffrey') && sp.includes('E07079E8'))
-        || ((name.toLowerCase().includes('mutt') || name.toLowerCase().includes('dog')) && sp.includes('4815E655'))
-        || (name.toLowerCase().includes('torian') && sp.includes('6657C4AD'))
-        || (name.toLowerCase().includes('vollinger') && (sp.includes('6D349471') || sp.includes('4B467A53')))
-        || (name.toLowerCase().includes('sebastian') && sp.includes('32D4BD4E'))
-        || ((name.toLowerCase().includes('franklin') || name.toLowerCase().includes('payne')) && sp.includes('98F7DAE0'))
-        || ((name.toLowerCase().includes("z'an") || name.toLowerCase().includes('zan')) && sp.includes('7ECFBFC3'))
-        || (name.toLowerCase().includes('bane') && sp.includes('88EBC896'))
-        || (name.toLowerCase().includes('gorgoth') && sp.includes('5CE10335'))
-        || (name.toLowerCase().includes('kraka') && sp.includes('7681B1D3'))
-        || disp.toLowerCase() === name.toLowerCase()
+        (name === 'Virgil' && sp.includes('63CD9DA0')) ||
+        (name.toLowerCase().includes('sogg') && sp.includes('AFD80937')) ||
+        (name.toLowerCase().includes('magnus') && sp.includes('FC519F79')) ||
+        (name.toLowerCase().includes('raven') && sp.includes('EC9330E4')) ||
+        (name.toLowerCase().includes('loghaire') && sp.includes('5539E886')) ||
+        (name.toLowerCase().includes('arronax') && sp.includes('E90E8753')) ||
+        (name.toLowerCase().includes('jayna') && sp.includes('CB2AD2C9')) ||
+        (name.toLowerCase().includes('dante') && sp.includes('3E7F79B1')) ||
+        (name.toLowerCase().includes('geoffrey') && sp.includes('E07079E8')) ||
+        ((name.toLowerCase().includes('mutt') || name.toLowerCase().includes('dog')) && sp.includes('4815E655')) ||
+        (name.toLowerCase().includes('torian') && sp.includes('6657C4AD')) ||
+        (name.toLowerCase().includes('vollinger') && (sp.includes('6D349471') || sp.includes('4B467A53'))) ||
+        (name.toLowerCase().includes('sebastian') && sp.includes('32D4BD4E')) ||
+        ((name.toLowerCase().includes('franklin') || name.toLowerCase().includes('payne')) &&
+          sp.includes('98F7DAE0')) ||
+        ((name.toLowerCase().includes("z'an") || name.toLowerCase().includes('zan')) && sp.includes('7ECFBFC3')) ||
+        (name.toLowerCase().includes('bane') && sp.includes('88EBC896')) ||
+        (name.toLowerCase().includes('gorgoth') && sp.includes('5CE10335')) ||
+        (name.toLowerCase().includes('kraka') && sp.includes('7681B1D3')) ||
+        disp.toLowerCase() === name.toLowerCase()
       ) {
         const loc = (rec.base as { location?: unknown; flags?: { add?: (f: string) => void } } | undefined)?.location
         const flags = (rec.base as { flags?: { add?: (f: string) => void } } | undefined)?.flags
@@ -1830,22 +2040,37 @@ export class AuthoritativeGuiBridge {
     if (this.recruitedNpcNames.size === 0) return
     const clientAny = this.client as unknown as {
       player?: { base?: { location?: { x: number; y: number } } }
-      map?: { objectGroup?: unknown; isTileBlocked?: (x: number, y: number) => boolean; moveEntity?: (ent: unknown, prev: unknown, next: unknown) => void }
+      map?: {
+        objectGroup?: unknown
+        isTileBlocked?: (x: number, y: number) => boolean
+        moveEntity?: (ent: unknown, prev: unknown, next: unknown) => void
+      }
       scene?: { sortGroup?: (group: unknown) => void }
     }
-    const pLoc = forceSnapNear ?? (clientAny.player?.base?.location
-      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
-      : null)
+    const pLoc =
+      forceSnapNear ??
+      (clientAny.player?.base?.location
+        ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
+        : null)
     if (!pLoc || !clientAny.map) return
 
     let idx = 0
-    const followOffsets: readonly (readonly [number, number])[] = [[1, 1], [-1, 1], [2, 0], [0, 2], [-2, 0], [1, -1]]
+    const followOffsets: readonly (readonly [number, number])[] = [
+      [1, 1],
+      [-1, 1],
+      [2, 0],
+      [0, 2],
+      [-2, 0],
+      [1, -1],
+    ]
     for (const name of this.recruitedNpcNames) {
       this.bindRecruitedFollowerEntity(name)
       if (this.recruitedFollowerOrders.get(name) === 'wait' && !forceSnapNear) continue
       const ent = this.recruitedFollowerEntities.get(name)
       if (!ent) continue
-      const base = ent.base as { location?: { x: number; y: number; set?: (xy: [number, number]) => void }; offset?: unknown } | undefined
+      const base = ent.base as
+        | { location?: { x: number; y: number; set?: (xy: [number, number]) => void }; offset?: unknown }
+        | undefined
       if (!base?.location) continue
       const curX = Math.round(base.location.x)
       const curY = Math.round(base.location.y)
@@ -1873,7 +2098,20 @@ export class AuthoritativeGuiBridge {
         base.location.x = chosen[0]
         base.location.y = chosen[1]
       }
-      const sprite = (ent.visual as { classes?: { current?: { sprite?: { addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void; iso?: { visible?: boolean } } } } } | undefined)?.classes?.current?.sprite
+      const sprite = (
+        ent.visual as
+          | {
+              classes?: {
+                current?: {
+                  sprite?: {
+                    addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void
+                    iso?: { visible?: boolean }
+                  }
+                }
+              }
+            }
+          | undefined
+      )?.classes?.current?.sprite
       if (sprite?.addToScene && clientAny.map.objectGroup) {
         sprite.addToScene(clientAny.map.objectGroup, chosen[0] * 40, chosen[1] * 40, 0, base.offset ?? null)
         if (sprite.iso) sprite.iso.visible = true
@@ -1883,16 +2121,26 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  async setCombatMode(mode: CombatModeKind): Promise<{ ok: boolean; mode: CombatModeKind; inTurnBasedCombat: boolean; ap: number; maxAp: number }> {
+  async setCombatMode(
+    mode: CombatModeKind,
+  ): Promise<{ ok: boolean; mode: CombatModeKind; inTurnBasedCombat: boolean; ap: number; maxAp: number }> {
     await this.dispatchBeta('set-combat-mode', { mode })
     if (mode === 'realtime' && this.controller.viewModel.snapshot?.combat.active) {
       await this.dispatchBeta('end-encounter')
     }
     this.syncCursorSprite()
-    this.pushLog(`Combat mode set to ${mode === 'turn-based' ? 'Turn-Based' : mode === 'fast-turn-based' ? 'Fast Turn-Based' : 'Real-Time'}.`)
+    this.pushLog(
+      `Combat mode set to ${mode === 'turn-based' ? 'Turn-Based' : mode === 'fast-turn-based' ? 'Fast Turn-Based' : 'Real-Time'}.`,
+    )
     this.scheduleSync(0)
     const vm = this.controller.viewModel
-    return { ok: true, mode: vm.combatMode, inTurnBasedCombat: vm.inTurnBasedCombat, ap: vm.remainingAp, maxAp: vm.maxAp }
+    return {
+      ok: true,
+      mode: vm.combatMode,
+      inTurnBasedCombat: vm.inTurnBasedCombat,
+      ap: vm.remainingAp,
+      maxAp: vm.maxAp,
+    }
   }
 
   setCalledShotZone(zone: CalledShotZoneKind): { ok: boolean; calledShot: CalledShotZoneKind } {
@@ -1903,10 +2151,24 @@ export class AuthoritativeGuiBridge {
     return { ok: true, calledShot: this.controller.viewModel.calledShot }
   }
 
-  async endTurnBasedRound(): Promise<{ ok: boolean; round: number; ap: number; maxAp: number; enemyCounterDamage: number; error?: string }> {
+  async endTurnBasedRound(): Promise<{
+    ok: boolean
+    round: number
+    ap: number
+    maxAp: number
+    enemyCounterDamage: number
+    error?: string
+  }> {
     const snap = this.controller.viewModel.snapshot
     if (!snap?.combat.active) {
-      return { ok: false, round: 0, ap: 0, maxAp: 0, enemyCounterDamage: 0, error: 'No active turn-based combat encounter' }
+      return {
+        ok: false,
+        round: 0,
+        ap: 0,
+        maxAp: 0,
+        enemyCounterDamage: 0,
+        error: 'No active turn-based combat encounter',
+      }
     }
     await this.dispatchBeta('end-turn', { resolveAiTurns: true })
     let enemyCounterDamage = 0
@@ -1935,7 +2197,11 @@ export class AuthoritativeGuiBridge {
     return t === 'weapon' || t === 'armor' || this.inferEquipmentSlot(item) !== null
   }
 
-  getItemDurability(item: { readonly id: string; readonly label: string; readonly type?: string }): { condition: number; maxCondition: number } | null {
+  getItemDurability(item: {
+    readonly id: string
+    readonly label: string
+    readonly type?: string
+  }): { condition: number; maxCondition: number } | null {
     if (!this.isDurableGearItem(item)) return null
     const local = this.itemDurability.get(item.id)
     if (local) return local
@@ -1950,7 +2216,10 @@ export class AuthoritativeGuiBridge {
     return seeded
   }
 
-  private degradeItemDurability(item: { readonly id: string; readonly label: string; readonly type?: string } | undefined, wearAmount = 2): { condition: number; maxCondition: number; brokeNow: boolean } | null {
+  private degradeItemDurability(
+    item: { readonly id: string; readonly label: string; readonly type?: string } | undefined,
+    wearAmount = 2,
+  ): { condition: number; maxCondition: number; brokeNow: boolean } | null {
     if (!item) return null
     const cur = this.getItemDurability(item)
     if (!cur) return null
@@ -1983,13 +2252,22 @@ export class AuthoritativeGuiBridge {
     const q = (itemQuery ?? this.selectedInventoryItemId ?? '').trim().toLowerCase()
     const equippedCandidates = [...this.localEquippedSlots.values()]
     const invCandidates = this.getUnifiedInventoryItems()
-    const allDurable = [...equippedCandidates, ...invCandidates.filter(i => !equippedCandidates.some(e => e.id === i.id))]
-      .filter(i => this.isDurableGearItem(i))
+    const allDurable = [
+      ...equippedCandidates,
+      ...invCandidates.filter(i => !equippedCandidates.some(e => e.id === i.id)),
+    ].filter(i => this.isDurableGearItem(i))
     let target = q
-      ? allDurable.find(i => i.id.toLowerCase() === q || i.id.toLowerCase().includes(q) || i.label.toLowerCase().includes(q))
-      : allDurable.find(i => (this.getItemDurability(i)?.condition ?? 100) < (this.getItemDurability(i)?.maxCondition ?? 100)) ?? allDurable[0]
+      ? allDurable.find(
+          i => i.id.toLowerCase() === q || i.id.toLowerCase().includes(q) || i.label.toLowerCase().includes(q),
+        )
+      : (allDurable.find(
+          i => (this.getItemDurability(i)?.condition ?? 100) < (this.getItemDurability(i)?.maxCondition ?? 100),
+        ) ?? allDurable[0])
     if (!target) {
-      return { ok: false, error: q ? `No repairable weapon or armor matched "${itemQuery}"` : 'No repairable weapon or armor carried' }
+      return {
+        ok: false,
+        error: q ? `No repairable weapon or armor matched "${itemQuery}"` : 'No repairable weapon or armor carried',
+      }
     }
     if (typeof options?.preWear === 'number' && options.preWear > 0) {
       this.degradeItemDurability(target, options.preWear)
@@ -2100,8 +2378,9 @@ export class AuthoritativeGuiBridge {
 
     if (service === 'identify') {
       const q = (options?.itemQuery ?? '').trim().toLowerCase()
-      const hasUnid = this.lootedRetailItems.some(it => /^unidentified\b/i.test(it.label))
-        || (snapBefore?.actor.inventory ?? []).some(it => !it.identified)
+      const hasUnid =
+        this.lootedRetailItems.some(it => /^unidentified\b/i.test(it.label)) ||
+        (snapBefore?.actor.inventory ?? []).some(it => !it.identified)
       if (!hasUnid && options?.spawnUnidentifiedIfNone) {
         this.lootedRetailItems.push({
           id: `mystery-artifact-${Date.now()}`,
@@ -2111,7 +2390,10 @@ export class AuthoritativeGuiBridge {
           prototypeId: 2804,
         })
       }
-      const res = (await this.dispatchBeta('merchant-service', { service: 'identify' })) as { feePaid?: number; remainingGold?: number } | null
+      const res = (await this.dispatchBeta('merchant-service', { service: 'identify' })) as {
+        feePaid?: number
+        remainingGold?: number
+      } | null
       if (!res) return { ok: false, service, npcName, error: 'Merchant identify command failed' }
       const identifiedItems: string[] = []
       const revealTitle = (rawLabel: string): string => {
@@ -2148,7 +2430,10 @@ export class AuthoritativeGuiBridge {
     }
 
     if (service === 'repair') {
-      const res = (await this.dispatchBeta('merchant-service', { service: 'repair' })) as { feePaid?: number; remainingGold?: number } | null
+      const res = (await this.dispatchBeta('merchant-service', { service: 'repair' })) as {
+        feePaid?: number
+        remainingGold?: number
+      } | null
       if (!res) return { ok: false, service, npcName, error: 'Merchant repair command failed' }
       const q = (options?.itemQuery ?? '').trim().toLowerCase()
       const repairedItems: string[] = []
@@ -2175,13 +2460,18 @@ export class AuthoritativeGuiBridge {
     }
 
     // service === 'heal'
-    const res = (await this.dispatchBeta('merchant-service', { service: 'heal' })) as { feePaid?: number; remainingGold?: number } | null
+    const res = (await this.dispatchBeta('merchant-service', { service: 'heal' })) as {
+      feePaid?: number
+      remainingGold?: number
+    } | null
     if (!res) return { ok: false, service, npcName, error: 'Healer service command failed' }
     this.activeInjuries.splice(0, this.activeInjuries.length)
     this.poisonLevel = 0
     const vm = this.controller.viewModel
     const remGold = vm.snapshot?.actor.gold ?? Math.max(0, goldBefore - fee)
-    this.pushLog(`${npcName} tended the party's wounds, purged venom & mended injuries — full Health restored (-${res.feePaid ?? fee} gold)!`)
+    this.pushLog(
+      `${npcName} tended the party's wounds, purged venom & mended injuries — full Health restored (-${res.feePaid ?? fee} gold)!`,
+    )
     this.scheduleSync(0)
     return {
       ok: true,
@@ -2248,7 +2538,7 @@ export class AuthoritativeGuiBridge {
     }
     const won = Boolean(res.outcome.won)
     const goldDelta = res.outcome.goldDelta ?? (won ? amount : -amount)
-    const remainingGold = res.remainingGold ?? (this.controller.viewModel.snapshot?.actor.gold ?? curGold + goldDelta)
+    const remainingGold = res.remainingGold ?? this.controller.viewModel.snapshot?.actor.gold ?? curGold + goldDelta
     let wonItem: string | undefined
     if (won && (options?.forItem || amount >= 100 || res.outcome.wonItemId)) {
       const prizeLabel = amount >= 150 ? 'Unidentified Enchanted Dagger' : 'Unidentified Magick Ring'
@@ -2281,7 +2571,9 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  private findNearbyLivingHostile(maxDistTiles = 18): { readonly id: string; readonly name: string; readonly distance: number } | null {
+  private findNearbyLivingHostile(
+    maxDistTiles = 18,
+  ): { readonly id: string; readonly name: string; readonly distance: number } | null {
     const clientAny = this.client as unknown as {
       player?: { base?: { location?: { x: number; y: number } } }
       map?: unknown
@@ -2297,16 +2589,32 @@ export class AuthoritativeGuiBridge {
       if (!ent || ent === clientAny.player) continue
       const rec = ent as Record<string, unknown>
       if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-      const base = rec.base as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+      const base = rec.base as
+        | {
+            type?: string
+            location?: { x?: number; y?: number }
+            health?: { damage?: number }
+            flags?: { has?: (f: string) => boolean }
+          }
+        | undefined
       if (!base || base.type !== 'Npc') continue
       if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
-      const critter = rec.critter as { deathTime?: number; flags?: { has?: (f: string) => boolean } | string[] } | undefined
-      const anim = (rec.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
+      const critter = rec.critter as
+        | { deathTime?: number; flags?: { has?: (f: string) => boolean } | string[] }
+        | undefined
+      const anim =
+        (rec.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
       if (anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0) continue
       if ([...this.recruitedFollowerEntities.values()].includes(rec)) continue
       const disp = this.resolveEntityDisplayName(rec)
-      const isAnimal = Array.isArray(critter?.flags) ? critter!.flags.includes('Animal') : Boolean(critter?.flags?.has?.('Animal'))
-      const isHostileMonster = isAnimal || /wolf|kite|rat|zombie|skeleton|ghoul|spider|bear|boar|molochean|assassin|stalker|warven|beast|demon|elemental/i.test(disp)
+      const isAnimal = Array.isArray(critter?.flags)
+        ? critter!.flags.includes('Animal')
+        : Boolean(critter?.flags?.has?.('Animal'))
+      const isHostileMonster =
+        isAnimal ||
+        /wolf|kite|rat|zombie|skeleton|ghoul|spider|bear|boar|molochean|assassin|stalker|warven|beast|demon|elemental/i.test(
+          disp,
+        )
       if (!isHostileMonster) continue
       const d = Math.hypot((base.location?.x ?? 0) - px, (base.location?.y ?? 0) - py)
       if (d <= maxDistTiles && (!best || d < best.distance)) {
@@ -2345,7 +2653,15 @@ export class AuthoritativeGuiBridge {
     return { ok: true, prowling, fateUsed }
   }
 
-  async pickLockWorldTarget(targetQuery?: string): Promise<{ ok: boolean; targetId?: string; name?: string; unlocked?: boolean; jammed?: boolean; fateUsed?: boolean; error?: string }> {
+  async pickLockWorldTarget(targetQuery?: string): Promise<{
+    ok: boolean
+    targetId?: string
+    name?: string
+    unlocked?: boolean
+    jammed?: boolean
+    fateUsed?: boolean
+    error?: string
+  }> {
     const clientAny = this.client as unknown as {
       player?: { base?: { location?: { x: number; y: number } } }
       map?: unknown
@@ -2354,8 +2670,8 @@ export class AuthoritativeGuiBridge {
     }
     const entities = clientAny.world?.entityManager?.entities
     const pLoc = clientAny.player?.base?.location
-      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
-      : [0, 0] as const
+      ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
+      : ([0, 0] as const)
     const q = (targetQuery ?? this.controller.viewModel.selectedTarget?.id ?? '').trim().toLowerCase()
     let targetEnt: Record<string, unknown> | null = null
     let bestDist = Infinity
@@ -2363,21 +2679,29 @@ export class AuthoritativeGuiBridge {
       for (const ent of entities.values()) {
         const rec = ent as Record<string, unknown>
         if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-        const base = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        const base = rec.base as
+          | { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } }
+          | undefined
         if (!base || (base.type !== 'Portal' && base.type !== 'Container')) continue
         if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
         const sp = String(rec.sourcePath ?? rec.id ?? '')
         const disp = this.resolveEntityDisplayName(rec)
         if (/non opening window|stained glass/i.test(disp)) continue
         const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
-        const matches = q ? (sp.toLowerCase() === q || sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q)) : (d <= 14 && rec.portalOpen !== true && !this.unlockedWorldLockIds.has(sp))
+        const matches = q
+          ? sp.toLowerCase() === q || sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q)
+          : d <= 14 && rec.portalOpen !== true && !this.unlockedWorldLockIds.has(sp)
         if (matches && d < bestDist) {
           bestDist = d
           targetEnt = rec
         }
       }
     }
-    if (!targetEnt) return { ok: false, error: q ? `No lockable door or container matched "${targetQuery}"` : 'No locked door or container nearby' }
+    if (!targetEnt)
+      return {
+        ok: false,
+        error: q ? `No lockable door or container matched "${targetQuery}"` : 'No locked door or container nearby',
+      }
     const sourceId = String(targetEnt.sourcePath ?? targetEnt.id ?? '')
     const disp = this.resolveEntityDisplayName(targetEnt)
     if (this.jammedWorldLockIds.has(sourceId)) {
@@ -2386,11 +2710,20 @@ export class AuthoritativeGuiBridge {
       this.scheduleSync(0)
       return { ok: false, targetId: sourceId, name: disp, unlocked: false, jammed: true, error: msg }
     }
-    const base = targetEnt.base as { type?: string; location?: { x?: number; y?: number }; flags?: { add?: (f: string) => void } }
+    const base = targetEnt.base as {
+      type?: string
+      location?: { x?: number; y?: number }
+      flags?: { add?: (f: string) => void }
+    }
     const tx = Math.round(base.location?.x ?? pLoc[0])
     const ty = Math.round(base.location?.y ?? pLoc[1])
     if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
-      for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
+      for (const [dx, dy] of [
+        [0, 1],
+        [1, 0],
+        [0, -1],
+        [-1, 0],
+      ] as const) {
         try {
           await Promise.race([clientAny.movePlayerTo([tx + dx, ty + dy]), new Promise(r => setTimeout(r, 5000))])
           break
@@ -2405,7 +2738,15 @@ export class AuthoritativeGuiBridge {
       if (/skeleton key/i.test(kl)) return false
       if (kl.includes('safe') && dl.includes('safe')) return true
       if (kl.includes('chest') && dl.includes('chest')) return true
-      if (kl.includes('door') || kl.includes('bridge') || kl.includes('vault') || kl.includes('schuyler') || kl.includes('ogdin') || kl.includes('iron key') || kl.includes('brass key')) {
+      if (
+        kl.includes('door') ||
+        kl.includes('bridge') ||
+        kl.includes('vault') ||
+        kl.includes('schuyler') ||
+        kl.includes('ogdin') ||
+        kl.includes('iron key') ||
+        kl.includes('brass key')
+      ) {
         return base.type === 'Portal' || dl.includes('chest') || dl.includes('safe')
       }
       return true
@@ -2460,10 +2801,27 @@ export class AuthoritativeGuiBridge {
       this.pushLog(`Failed to pick the lock on ${disp}.`)
     }
     this.scheduleSync(0)
-    return { ok: unlocked, targetId: sourceId, name: disp, unlocked, jammed, fateUsed, ...(!unlocked ? { error: jammed ? 'Lock jammed' : 'Lockpick attempt failed' } : {}) }
+    return {
+      ok: unlocked,
+      targetId: sourceId,
+      name: disp,
+      unlocked,
+      jammed,
+      fateUsed,
+      ...(!unlocked ? { error: jammed ? 'Lock jammed' : 'Lockpick attempt failed' } : {}),
+    }
   }
 
-  async pickPocketWorldNpc(targetQuery?: string): Promise<{ ok: boolean; targetId?: string; npcName?: string; stolenItem?: string; stolenGold?: number; caught?: boolean; fateUsed?: boolean; error?: string }> {
+  async pickPocketWorldNpc(targetQuery?: string): Promise<{
+    ok: boolean
+    targetId?: string
+    npcName?: string
+    stolenItem?: string
+    stolenGold?: number
+    caught?: boolean
+    fateUsed?: boolean
+    error?: string
+  }> {
     const clientAny = this.client as unknown as {
       player?: { base?: { location?: { x: number; y: number } } }
       map?: unknown
@@ -2472,8 +2830,8 @@ export class AuthoritativeGuiBridge {
     }
     const entities = clientAny.world?.entityManager?.entities
     const pLoc = clientAny.player?.base?.location
-      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
-      : [0, 0] as const
+      ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
+      : ([0, 0] as const)
     const q = (targetQuery ?? this.controller.viewModel.selectedTarget?.id ?? '').trim().toLowerCase()
     if (!q) return { ok: false, error: 'Expected NPC target name or sourcePath to Pick Pocket' }
     let npcEnt: Record<string, unknown> | null = null
@@ -2483,7 +2841,14 @@ export class AuthoritativeGuiBridge {
         if (!ent || ent === clientAny.player) continue
         const rec = ent as Record<string, unknown>
         if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-        const base = rec.base as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        const base = rec.base as
+          | {
+              type?: string
+              location?: { x?: number; y?: number }
+              health?: { damage?: number }
+              flags?: { has?: (f: string) => boolean }
+            }
+          | undefined
         if (!base || base.type !== 'Npc') continue
         if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
         const critter = rec.critter as { deathTime?: number } | undefined
@@ -2506,7 +2871,12 @@ export class AuthoritativeGuiBridge {
     const tx = Math.round(base.location?.x ?? pLoc[0])
     const ty = Math.round(base.location?.y ?? pLoc[1])
     if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
-      for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
+      for (const [dx, dy] of [
+        [0, 1],
+        [1, 0],
+        [0, -1],
+        [-1, 0],
+      ] as const) {
         try {
           await Promise.race([clientAny.movePlayerTo([tx + dx, ty + dy]), new Promise(r => setTimeout(r, 5000))])
           break
@@ -2548,7 +2918,15 @@ export class AuthoritativeGuiBridge {
         `Pickpocketed ${stolenItem ? stolenItem : `${stolenGold} gold coins`} from ${npcName}${fateUsed ? ' (Fate Point: Force Pick Pocket!)' : ''}!`,
       )
       this.scheduleSync(0)
-      return { ok: true, targetId: sourceId, npcName, ...(stolenItem ? { stolenItem } : {}), stolenGold, caught: false, fateUsed }
+      return {
+        ok: true,
+        targetId: sourceId,
+        npcName,
+        ...(stolenItem ? { stolenItem } : {}),
+        stolenGold,
+        caught: false,
+        fateUsed,
+      }
     }
     if (caught) {
       if (this.activeRetailDialogue && this.activeRetailDialogue.npcName === npcName) {
@@ -2559,13 +2937,28 @@ export class AuthoritativeGuiBridge {
       this.pushLog(`Pickpocket attempt on ${npcName} came up empty.`)
     }
     this.scheduleSync(0)
-    return { ok: false, targetId: sourceId, npcName, caught, fateUsed, error: caught ? `Caught pickpocketing ${npcName}` : 'Pickpocket failed' }
+    return {
+      ok: false,
+      targetId: sourceId,
+      npcName,
+      caught,
+      fateUsed,
+      error: caught ? `Caught pickpocketing ${npcName}` : 'Pickpocket failed',
+    }
   }
 
   async spotAndDisarmWorldTraps(
     action: 'spot' | 'disarm' = 'spot',
     targetQuery?: string,
-  ): Promise<{ ok: boolean; action: 'spot' | 'disarm'; spotted: readonly string[]; disarmedTarget?: string; triggered?: boolean; fateUsed?: boolean; error?: string }> {
+  ): Promise<{
+    ok: boolean
+    action: 'spot' | 'disarm'
+    spotted: readonly string[]
+    disarmedTarget?: string
+    triggered?: boolean
+    fateUsed?: boolean
+    error?: string
+  }> {
     const clientAny = this.client as unknown as {
       player?: { base?: { location?: { x: number; y: number } } }
       map?: unknown
@@ -2574,16 +2967,27 @@ export class AuthoritativeGuiBridge {
     }
     const entities = clientAny.world?.entityManager?.entities
     const pLoc = clientAny.player?.base?.location
-      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
-      : [0, 0] as const
+      ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
+      : ([0, 0] as const)
     const q = (targetQuery ?? '').trim().toLowerCase()
-    const candidates: { readonly id: string; readonly name: string; readonly rec: Record<string, unknown>; readonly dist: number }[] = []
+    const candidates: {
+      readonly id: string
+      readonly name: string
+      readonly rec: Record<string, unknown>
+      readonly dist: number
+    }[] = []
     if (entities && typeof entities.values === 'function') {
       for (const ent of entities.values()) {
         const rec = ent as Record<string, unknown>
         if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-        const base = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
-        if (!base || (base.type !== 'Container' && base.type !== 'Portal' && base.type !== 'Trap' && base.type !== 'Scenery')) continue
+        const base = rec.base as
+          | { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } }
+          | undefined
+        if (
+          !base ||
+          (base.type !== 'Container' && base.type !== 'Portal' && base.type !== 'Trap' && base.type !== 'Scenery')
+        )
+          continue
         if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
         const sp = String(rec.sourcePath ?? rec.id ?? '')
         if (this.disarmedWorldTrapIds.has(sp)) continue
@@ -2595,7 +2999,7 @@ export class AuthoritativeGuiBridge {
           Boolean((rec.scripts as unknown[] | undefined)?.length)
         if (!isTrapCandidate && !q) continue
         const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
-        if (q ? (sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q)) : d <= 14) {
+        if (q ? sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q) : d <= 14) {
           candidates.push({ id: sp, name: disp, rec, dist: d })
         }
       }
@@ -2620,7 +3024,12 @@ export class AuthoritativeGuiBridge {
     const tx = Math.round(base.location?.x ?? pLoc[0])
     const ty = Math.round(base.location?.y ?? pLoc[1])
     if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
-      for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
+      for (const [dx, dy] of [
+        [0, 1],
+        [1, 0],
+        [0, -1],
+        [-1, 0],
+      ] as const) {
         try {
           await Promise.race([clientAny.movePlayerTo([tx + dx, ty + dy]), new Promise(r => setTimeout(r, 5000))])
           break
@@ -2644,17 +3053,33 @@ export class AuthoritativeGuiBridge {
       this.retailXpEarned += 35
       this.pushLog(`Disarmed trap on ${target.name}${fateUsed ? ' (Fate Point: Force Disarm Trap!)' : ''}! (+35 XP)`)
       this.scheduleSync(0)
-      return { ok: true, action: 'disarm', spotted: [target.name], disarmedTarget: target.name, triggered: false, fateUsed }
+      return {
+        ok: true,
+        action: 'disarm',
+        spotted: [target.name],
+        disarmedTarget: target.name,
+        triggered: false,
+        fateUsed,
+      }
     }
     if (triggered) {
       this.disarmedWorldTrapIds.add(target.id)
       this.inflictCharacterCondition('crippled-arm', 12)
-      this.pushLog(`Trap on ${target.name} detonated for ${res?.outcome?.damageDealt ?? 8} dmg — shrapnel inflicted Crippled Arm & venom!`)
+      this.pushLog(
+        `Trap on ${target.name} detonated for ${res?.outcome?.damageDealt ?? 8} dmg — shrapnel inflicted Crippled Arm & venom!`,
+      )
     } else {
       this.pushLog(`Failed to disarm trap on ${target.name}.`)
     }
     this.scheduleSync(0)
-    return { ok: false, action: 'disarm', spotted: [target.name], triggered, fateUsed, error: triggered ? 'Trap triggered' : 'Disarm failed' }
+    return {
+      ok: false,
+      action: 'disarm',
+      spotted: [target.name],
+      triggered,
+      fateUsed,
+      error: triggered ? 'Trap triggered' : 'Disarm failed',
+    }
   }
 
   getKeyringItems(): ItemRow[] {
@@ -2705,9 +3130,7 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  async useMedicalHealSkill(
-    options?: { readonly neutralizePoison?: boolean },
-  ): Promise<{
+  async useMedicalHealSkill(options?: { readonly neutralizePoison?: boolean }): Promise<{
     ok: boolean
     healedHp: number
     curesScars: boolean
@@ -2757,7 +3180,9 @@ export class AuthoritativeGuiBridge {
     }
     const summaryParts = [`+${healedHp} HP`]
     if (injuriesTreated.length > 0) {
-      summaryParts.push(`mended ${injuriesTreated.join(', ')}${curesScars ? ' (scarless Expert/Master surgery!)' : ' (left battle scar)'}`)
+      summaryParts.push(
+        `mended ${injuriesTreated.join(', ')}${curesScars ? ' (scarless Expert/Master surgery!)' : ' (left battle scar)'}`,
+      )
     }
     if (scarsRemoved > 0) summaryParts.push(`erased ${scarsRemoved} old scar(s)`)
     if (poisonCleared) summaryParts.push('purged venom')
@@ -2787,7 +3212,17 @@ export class AuthoritativeGuiBridge {
     return { ok: true, deedId, awarded, fatePoints }
   }
 
-  async queueFatePower(action: string, grantDeedId?: string): Promise<{ ok: boolean; action: string; fatePoints: number; queuedFateAction: string | null; immediateEffect?: string; error?: string }> {
+  async queueFatePower(
+    action: string,
+    grantDeedId?: string,
+  ): Promise<{
+    ok: boolean
+    action: string
+    fatePoints: number
+    queuedFateAction: string | null
+    immediateEffect?: string
+    error?: string
+  }> {
     if (action === 'cancel') {
       await this.dispatchBeta('fate-cancel')
       const pts = this.controller.viewModel.snapshot?.actor.fatePoints ?? 0
@@ -2800,7 +3235,14 @@ export class AuthoritativeGuiBridge {
         action: 'identify',
         ...(grantDeedId ? { grantDeedId } : {}),
       })
-      if (!res) return { ok: false, action, fatePoints: this.controller.viewModel.snapshot?.actor.fatePoints ?? 0, queuedFateAction: null, error: 'No Fate Points available' }
+      if (!res)
+        return {
+          ok: false,
+          action,
+          fatePoints: this.controller.viewModel.snapshot?.actor.fatePoints ?? 0,
+          queuedFateAction: null,
+          error: 'No Fate Points available',
+        }
       let identifiedCount = 0
       for (let idx = 0; idx < this.lootedRetailItems.length; idx++) {
         const it = this.lootedRetailItems[idx]!
@@ -2814,20 +3256,38 @@ export class AuthoritativeGuiBridge {
       await this.dispatchBeta('fate-queue', { action: 'heal-full', deferConsume: false })
       this.pushLog(`Fate Point spent — divined ${identifiedCount || 1} enchanted item(s) in inventory!`)
       this.scheduleSync(0)
-      return { ok: true, action, fatePoints: this.controller.viewModel.snapshot?.actor.fatePoints ?? 0, queuedFateAction: null, immediateEffect: `identified-${identifiedCount || 1}` }
+      return {
+        ok: true,
+        action,
+        fatePoints: this.controller.viewModel.snapshot?.actor.fatePoints ?? 0,
+        queuedFateAction: null,
+        immediateEffect: `identified-${identifiedCount || 1}`,
+      }
     }
     if (action === 'good-reaction') {
       const res = await this.dispatchBeta('fate-queue', {
         action: 'good-reaction',
         ...(grantDeedId ? { grantDeedId } : {}),
       })
-      if (!res) return { ok: false, action, fatePoints: this.controller.viewModel.snapshot?.actor.fatePoints ?? 0, queuedFateAction: null, error: 'No Fate Points available' }
+      if (!res)
+        return {
+          ok: false,
+          action,
+          fatePoints: this.controller.viewModel.snapshot?.actor.fatePoints ?? 0,
+          queuedFateAction: null,
+          error: 'No Fate Points available',
+        }
       if (this.activeRetailDialogue) {
         this.activeRetailDialogue.reaction = Math.min(100, Math.max(85, this.activeRetailDialogue.reaction + 35))
       }
       this.pushLog('Fate Point queued — Force Good Reaction (+35 NPC Reaction)!')
       this.scheduleSync(0)
-      return { ok: true, action, fatePoints: this.controller.viewModel.snapshot?.actor.fatePoints ?? 0, queuedFateAction: this.controller.viewModel.snapshot?.actor.queuedFateAction ?? action }
+      return {
+        ok: true,
+        action,
+        fatePoints: this.controller.viewModel.snapshot?.actor.fatePoints ?? 0,
+        queuedFateAction: this.controller.viewModel.snapshot?.actor.queuedFateAction ?? action,
+      }
     }
     const res = (await this.dispatchBeta('fate-queue', {
       action,
@@ -2836,7 +3296,13 @@ export class AuthoritativeGuiBridge {
     const snap = this.controller.viewModel.snapshot
     const pts = res?.fatePoints ?? snap?.actor.fatePoints ?? 0
     if (!res) {
-      return { ok: false, action, fatePoints: pts, queuedFateAction: snap?.actor.queuedFateAction ?? null, error: 'No Fate Points available' }
+      return {
+        ok: false,
+        action,
+        fatePoints: pts,
+        queuedFateAction: snap?.actor.queuedFateAction ?? null,
+        error: 'No Fate Points available',
+      }
     }
     if (res.healedImmediate) {
       this.pushLog('Fate Point spent — Miraculous Heal restores full Health and Fatigue!')
@@ -2848,7 +3314,25 @@ export class AuthoritativeGuiBridge {
     return { ok: true, action, fatePoints: pts, queuedFateAction: snap?.actor.queuedFateAction ?? action }
   }
 
-  async restParty(kind: '1-hour' | '2-hours' | '4-hours' | '8-hours' | 'until-morning' | 'until-evening' | 'until-healed' = 'until-healed'): Promise<{ ok: boolean; kind: string; hoursAdvanced: number; calendar: { day: number; hour: number; minute: number }; hp: readonly [number, number]; fatigue: readonly [number, number]; blockedBy?: string; error?: string }> {
+  async restParty(
+    kind:
+      | '1-hour'
+      | '2-hours'
+      | '4-hours'
+      | '8-hours'
+      | 'until-morning'
+      | 'until-evening'
+      | 'until-healed' = 'until-healed',
+  ): Promise<{
+    ok: boolean
+    kind: string
+    hoursAdvanced: number
+    calendar: { day: number; hour: number; minute: number }
+    hp: readonly [number, number]
+    fatigue: readonly [number, number]
+    blockedBy?: string
+    error?: string
+  }> {
     const nearbyHostile = this.findNearbyLivingHostile(18)
     const vm = this.controller.viewModel
     const curCal = vm.snapshot?.worldClock ?? { day: 1, hour: 10, minute: 0 }
@@ -2871,11 +3355,15 @@ export class AuthoritativeGuiBridge {
     if (kind === '2-hours' || kind === '4-hours' || kind === '8-hours') {
       const n = Number.parseInt(kind, 10)
       for (let i = 0; i < n; i++) {
-        const r = (await this.dispatchBeta('rest', { kind: '1-hour', hostileWithinRange: false })) as { hoursAdvanced?: number } | null
+        const r = (await this.dispatchBeta('rest', { kind: '1-hour', hostileWithinRange: false })) as {
+          hoursAdvanced?: number
+        } | null
         totalHours += r?.hoursAdvanced ?? 1
       }
     } else {
-      const r = (await this.dispatchBeta('rest', { kind, hostileWithinRange: false })) as { hoursAdvanced?: number } | null
+      const r = (await this.dispatchBeta('rest', { kind, hostileWithinRange: false })) as {
+        hoursAdvanced?: number
+      } | null
       totalHours = r?.hoursAdvanced ?? 1
     }
     const nextVm = this.controller.viewModel
@@ -2896,12 +3384,19 @@ export class AuthoritativeGuiBridge {
 
   setMovementGait(gait: 'walk' | 'run'): { readonly ok: true; readonly gait: 'walk' | 'run' } {
     this.movementGait = gait
-    this.pushLog(`Movement gait set to ${gait === 'run' ? 'RUN (faster, drains fatigue in combat)' : 'WALK (steady, conserves fatigue)'}.`)
+    this.pushLog(
+      `Movement gait set to ${gait === 'run' ? 'RUN (faster, drains fatigue in combat)' : 'WALK (steady, conserves fatigue)'}.`,
+    )
     this.scheduleSync(0)
     return { ok: true, gait: this.movementGait }
   }
 
-  async drainRunningFatigue(options?: { readonly amount?: number; readonly tiles?: number; readonly reason?: string; readonly recover?: boolean }): Promise<{
+  async drainRunningFatigue(options?: {
+    readonly amount?: number
+    readonly tiles?: number
+    readonly reason?: string
+    readonly recover?: boolean
+  }): Promise<{
     readonly ok: boolean
     readonly gait: 'walk' | 'run'
     readonly fatigue: readonly [number, number]
@@ -2909,16 +3404,26 @@ export class AuthoritativeGuiBridge {
     readonly cancelledSpells: number
   }> {
     const recover = options?.recover === true
-    const amt = typeof options?.amount === 'number' && Number.isFinite(options.amount)
-      ? Math.max(0, Math.trunc(options.amount))
-      : typeof options?.tiles === 'number' && Number.isFinite(options.tiles)
-        ? (this.movementGait === 'run' ? Math.max(1, Math.floor(options.tiles / 5)) : 0)
-        : 4
+    const amt =
+      typeof options?.amount === 'number' && Number.isFinite(options.amount)
+        ? Math.max(0, Math.trunc(options.amount))
+        : typeof options?.tiles === 'number' && Number.isFinite(options.tiles)
+          ? this.movementGait === 'run'
+            ? Math.max(1, Math.floor(options.tiles / 5))
+            : 0
+          : 4
     const res = (await this.dispatchBeta('drain-fatigue', {
       amount: amt,
       reason: options?.reason ?? (this.movementGait === 'run' ? 'run' : 'exhaustion'),
       recover,
-    })) as { fatiguePoints?: number; maxFatigue?: number; unconscious?: boolean; newlyUnconscious?: boolean; wokeUp?: boolean; cancelledSpells?: number } | null
+    })) as {
+      fatiguePoints?: number
+      maxFatigue?: number
+      unconscious?: boolean
+      newlyUnconscious?: boolean
+      wokeUp?: boolean
+      cancelledSpells?: number
+    } | null
     const vm = this.controller.viewModel
     const ftNow = res?.fatiguePoints ?? vm.fatigueVial.current
     const ftMax = res?.maxFatigue ?? vm.fatigueVial.max
@@ -2933,14 +3438,28 @@ export class AuthoritativeGuiBridge {
       this.pushLog(`Running drained ${amt} Fatigue (${ftNow}/${ftMax} FT remaining).`)
     }
     this.scheduleSync(0)
-    return { ok: true, gait: this.movementGait, fatigue: [ftNow, ftMax], unconscious: unc, cancelledSpells: res?.cancelledSpells ?? 0 }
+    return {
+      ok: true,
+      gait: this.movementGait,
+      fatigue: [ftNow, ftMax],
+      unconscious: unc,
+      cancelledSpells: res?.cancelledSpells ?? 0,
+    }
   }
 
   async attackWorldEntity(
     query: string,
     options?: {
       readonly calledShot?: CalledShotZoneKind
-      readonly forceCritical?: 'hit' | 'miss' | 'knockdown' | 'stun' | 'weapon-break' | 'self-hit' | 'fumble-knockdown' | 'cripple'
+      readonly forceCritical?:
+        | 'hit'
+        | 'miss'
+        | 'knockdown'
+        | 'stun'
+        | 'weapon-break'
+        | 'self-hit'
+        | 'fumble-knockdown'
+        | 'cripple'
     },
   ): Promise<{
     ok: boolean
@@ -2991,19 +3510,27 @@ export class AuthoritativeGuiBridge {
     let found: Record<string, unknown> | null = null
     let bestDist = Infinity
     const pStart = clientAny.player?.base?.location
-      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
-      : [0, 0] as const
+      ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
+      : ([0, 0] as const)
 
     if (entities && typeof entities.values === 'function') {
       for (const ent of entities.values()) {
         if (!ent || ent === clientAny.player) continue
         const rec = ent as Record<string, unknown>
         if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-        const base = rec.base as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        const base = rec.base as
+          | {
+              type?: string
+              location?: { x?: number; y?: number }
+              health?: { damage?: number }
+              flags?: { has?: (f: string) => boolean }
+            }
+          | undefined
         if (!base || base.type !== 'Npc') continue
         if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
         const critter = rec.critter as { deathTime?: number } | undefined
-        const anim = (rec.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
+        const anim =
+          (rec.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
         const dead = anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0
         if (dead) continue
         if ([...this.recruitedFollowerEntities.values()].includes(rec)) continue
@@ -3022,10 +3549,16 @@ export class AuthoritativeGuiBridge {
 
     const sourceId = String(found.sourcePath ?? found.id ?? q)
     const displayName = this.resolveEntityDisplayName(found)
-    const base = found.base as { location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { add?: (f: string) => void } }
+    const base = found.base as {
+      location?: { x?: number; y?: number }
+      health?: { damage?: number }
+      flags?: { add?: (f: string) => void }
+    }
     const tx = Math.round(base.location?.x ?? 0)
     const ty = Math.round(base.location?.y ?? 0)
-    const equippedWeapon = this.localEquippedSlots.get('weapon') ?? (this.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
+    const equippedWeapon =
+      this.localEquippedSlots.get('weapon') ??
+      (this.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
     const weaponName = equippedWeapon?.label ?? 'Fists'
     const wLower = weaponName.toLowerCase()
     const rangedKind: 'firearm' | 'bow' | 'thrown' | null =
@@ -3075,7 +3608,16 @@ export class AuthoritativeGuiBridge {
         } catch {}
       }
     } else if (clientAny.movePlayerTo && distToTarget > 1.8) {
-      const offsets: readonly (readonly [number, number])[] = [[0, -1], [-1, 0], [0, 1], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]
+      const offsets: readonly (readonly [number, number])[] = [
+        [0, -1],
+        [-1, 0],
+        [0, 1],
+        [1, 0],
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ]
       for (const [dx, dy] of offsets) {
         try {
           await Promise.race([
@@ -3091,13 +3633,27 @@ export class AuthoritativeGuiBridge {
     }
     this.syncFollowerPositions()
 
-    const critter = (found.critter ?? {}) as { flags?: { has?: (f: string) => boolean } | string[]; deathTime?: number; stats?: { level?: number } }
-    const isAnimal = Array.isArray(critter.flags) ? critter.flags.includes('Animal') : Boolean(critter.flags?.has?.('Animal'))
+    const critter = (found.critter ?? {}) as {
+      flags?: { has?: (f: string) => boolean } | string[]
+      deathTime?: number
+      stats?: { level?: number }
+    }
+    const isAnimal = Array.isArray(critter.flags)
+      ? critter.flags.includes('Animal')
+      : Boolean(critter.flags?.has?.('Animal'))
     let stats = this.retailCombatStats.get(sourceId)
     if (!stats) {
       const isKerghan = sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)
       const isWarven = sourceId.includes('9B69841C') || /warven/i.test(displayName)
-      const defaultMax = isKerghan ? 120 : isWarven ? 36 : isAnimal ? 14 : /kite|wolf|bear|rat|zombie|bandit/i.test(displayName) ? 18 : 24
+      const defaultMax = isKerghan
+        ? 120
+        : isWarven
+          ? 36
+          : isAnimal
+            ? 14
+            : /kite|wolf|bear|rat|zombie|bandit/i.test(displayName)
+              ? 18
+              : 24
       stats = { hp: defaultMax, maxHp: defaultMax }
       this.retailCombatStats.set(sourceId, stats)
     }
@@ -3107,7 +3663,15 @@ export class AuthoritativeGuiBridge {
     )
     const preWeaponDur = equippedWeapon ? this.getItemDurability(equippedWeapon) : null
     const weaponBrokenBefore = Boolean(preWeaponDur && preWeaponDur.condition <= 0)
-    let heroDamage = wieldingFalchion ? 28 : /rapier/i.test(wLower) ? 11 : /sword|katana|axe|mace|hammer/i.test(wLower) ? 12 : equippedWeapon ? 8 : 4
+    let heroDamage = wieldingFalchion
+      ? 28
+      : /rapier/i.test(wLower)
+        ? 11
+        : /sword|katana|axe|mace|hammer/i.test(wLower)
+          ? 12
+          : equippedWeapon
+            ? 8
+            : 4
     if (weaponBrokenBefore) {
       heroDamage = Math.max(2, Math.round(heroDamage * 0.5))
     }
@@ -3134,10 +3698,19 @@ export class AuthoritativeGuiBridge {
           const msg = `Out of ${ammoLabel}s for ${weaponName}!`
           this.pushLog(msg)
           this.scheduleSync(0)
-          return { ok: false, code: 'OUT_OF_AMMO', targetId: sourceId, name: displayName, weapon: weaponName, ranged: true, ammoRemaining: 0, error: msg }
+          return {
+            ok: false,
+            code: 'OUT_OF_AMMO',
+            targetId: sourceId,
+            name: displayName,
+            weapon: weaponName,
+            ranged: true,
+            ammoRemaining: 0,
+            error: msg,
+          }
         }
         const pNow = clientAny.player?.base?.location
-          ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
+          ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
           : pStart
         const liveDist = Math.max(1, Math.round(Math.hypot(tx - pNow[0], ty - pNow[1])))
         const rangedRes = (await this.dispatchBeta('ranged-attack', {
@@ -3200,7 +3773,10 @@ export class AuthoritativeGuiBridge {
 
     // Critical Miss (Fumble) — attacker misses target, takes self-hit / knockdown / weapon wear, 0 XP
     if (criticalTier === 'critical-miss') {
-      const wearExtra = equippedWeapon && weaponDamagePenalty > 0 ? this.degradeItemDurability(equippedWeapon, weaponDamagePenalty) : null
+      const wearExtra =
+        equippedWeapon && weaponDamagePenalty > 0
+          ? this.degradeItemDurability(equippedWeapon, weaponDamagePenalty)
+          : null
       const fumbleMsg =
         criticalEffect === 'weapon-break'
           ? `CRITICAL MISS! ${weaponName} struck hard stone and suffered -${weaponDamagePenalty} durability!${wearExtra ? ` (${wearExtra.condition}/${wearExtra.maxCondition})` : ''}`
@@ -3240,7 +3816,9 @@ export class AuthoritativeGuiBridge {
     }
     const weaponWear = equippedWeapon ? this.degradeItemDurability(equippedWeapon, 2) : null
     const activePartyOrder = (kw: string) =>
-      [...this.recruitedNpcNames].some(n => n.toLowerCase().includes(kw) && this.recruitedFollowerOrders.get(n) !== 'wait')
+      [...this.recruitedNpcNames].some(
+        n => n.toLowerCase().includes(kw) && this.recruitedFollowerOrders.get(n) !== 'wait',
+      )
     const hasVirgil = this.recruitedNpcNames.has('Virgil') && this.recruitedFollowerOrders.get('Virgil') !== 'wait'
     const hasSogg = activePartyOrder('sogg')
     const hasMagnus = activePartyOrder('magnus')
@@ -3271,12 +3849,20 @@ export class AuthoritativeGuiBridge {
     const extraCompanions: readonly [boolean, string, number][] = [
       [hasJayna, 'Jayna Stiles', 7 + (hasJayna ? this.computeCompanionWeaponBonus('Jayna Stiles').bonus : 0)],
       [hasDante, 'Dante', 9 + (hasDante ? this.computeCompanionWeaponBonus('Dante').bonus : 0)],
-      [hasGeoffrey, 'Geoffrey Tarrelond-Ashe', 11 + (hasGeoffrey ? this.computeCompanionWeaponBonus('Geoffrey Tarrelond-Ashe').bonus : 0)],
+      [
+        hasGeoffrey,
+        'Geoffrey Tarrelond-Ashe',
+        11 + (hasGeoffrey ? this.computeCompanionWeaponBonus('Geoffrey Tarrelond-Ashe').bonus : 0),
+      ],
       [hasDog, 'Worthless Mutt', 14],
       [hasTorian, 'Torian Kel', 13 + (hasTorian ? this.computeCompanionWeaponBonus('Torian Kel').bonus : 0)],
       [hasVollinger, 'Vollinger', 10 + (hasVollinger ? this.computeCompanionWeaponBonus('Vollinger').bonus : 0)],
       [hasSebastian, 'Sebastian', 12 + (hasSebastian ? this.computeCompanionWeaponBonus('Sebastian').bonus : 0)],
-      [hasFranklin, 'Franklin Payne', 12 + (hasFranklin ? this.computeCompanionWeaponBonus('Franklin Payne').bonus : 0)],
+      [
+        hasFranklin,
+        'Franklin Payne',
+        12 + (hasFranklin ? this.computeCompanionWeaponBonus('Franklin Payne').bonus : 0),
+      ],
       [hasZan, "Z'an Al'urin", 11 + (hasZan ? this.computeCompanionWeaponBonus("Z'an Al'urin").bonus : 0)],
       [hasBane, 'The Bane of Kree', 17 + (hasBane ? this.computeCompanionWeaponBonus('The Bane of Kree').bonus : 0)],
       [hasGorgoth, 'Gorgoth', 19 + (hasGorgoth ? this.computeCompanionWeaponBonus('Gorgoth').bonus : 0)],
@@ -3307,13 +3893,19 @@ export class AuthoritativeGuiBridge {
       `${attackDescParts.join(' ')} → ${displayName} takes ${heroDamage} dmg!${typeof ammoRemaining === 'number' ? ` (${ammoRemaining} ammo left)` : ''}`,
     )
     if (virgilDmg > 0) {
-      this.pushLog(`Virgil strikes ${displayName}${virgilBonus.weaponLabel ? ` with ${virgilBonus.weaponLabel}` : ''} for ${virgilDmg} dmg!`)
+      this.pushLog(
+        `Virgil strikes ${displayName}${virgilBonus.weaponLabel ? ` with ${virgilBonus.weaponLabel}` : ''} for ${virgilDmg} dmg!`,
+      )
     }
     if (soggDmg > 0) {
-      this.pushLog(`Sogg Mead Mug smashes ${displayName}${soggBonus.weaponLabel ? ` with ${soggBonus.weaponLabel}` : ''} for ${soggDmg} dmg!`)
+      this.pushLog(
+        `Sogg Mead Mug smashes ${displayName}${soggBonus.weaponLabel ? ` with ${soggBonus.weaponLabel}` : ''} for ${soggDmg} dmg!`,
+      )
     }
     if (magnusDmg > 0) {
-      this.pushLog(`Magnus cleaves ${displayName}${magnusBonus.weaponLabel ? ` with ${magnusBonus.weaponLabel}` : ''} for ${magnusDmg} dmg!`)
+      this.pushLog(
+        `Magnus cleaves ${displayName}${magnusBonus.weaponLabel ? ` with ${magnusBonus.weaponLabel}` : ''} for ${magnusDmg} dmg!`,
+      )
     }
     if (chukkaDmg > 0) {
       this.pushLog(`Chukka crushes ${displayName} for ${chukkaDmg} dmg!`)
@@ -3348,27 +3940,47 @@ export class AuthoritativeGuiBridge {
       if (base.health) base.health.damage = 32000
       base.flags?.add?.('Flat')
       base.flags?.add?.('NoBlock')
-      const iso = (found.visual as { classes?: { current?: { sprite?: { iso?: { alpha?: number; angle?: number } } } } } | undefined)?.classes?.current?.sprite?.iso
+      const iso = (
+        found.visual as
+          | { classes?: { current?: { sprite?: { iso?: { alpha?: number; angle?: number } } } } }
+          | undefined
+      )?.classes?.current?.sprite?.iso
       if (iso) {
         iso.alpha = 0.72
         iso.angle = -78
       }
       const curMapId = (clientAny.map as { id?: string } | undefined)?.id ?? ''
       const entProto = (base as { prototype?: number }).prototype ?? 0
-      const isVoidBeast = curMapId === 'Void' && ((entProto >= 28456 && entProto <= 28459) || /lizard|beast|stalker/i.test(displayName))
+      const isVoidBeast =
+        curMapId === 'Void' && ((entProto >= 28456 && entProto <= 28459) || /lizard|beast|stalker/i.test(displayName))
       if (!this.retailLootInventories.has(sourceId)) {
         const builtLoot = this.buildRetailEntityLoot(found, sourceId)
         if (isVoidBeast && !builtLoot.some(i => i.prototypeId === 5620 || i.prototypeId === 15198)) {
           this.retailLootInventories.set(sourceId, [
             ...builtLoot,
-            { id: `${sourceId}#carcass-5620`, label: 'Animal Carcass', quantity: 1, type: 'Generic', prototypeId: 5620 },
+            {
+              id: `${sourceId}#carcass-5620`,
+              label: 'Animal Carcass',
+              quantity: 1,
+              type: 'Generic',
+              prototypeId: 5620,
+            },
           ])
         } else if (builtLoot.length === 0) {
-          this.retailLootInventories.set(sourceId, isAnimal ? [
-            { id: `${sourceId}#pelt`, label: `${displayName} Pelt`, quantity: 1, type: 'Generic', prototypeId: 15100 },
-          ] : [
-            { id: `${sourceId}#coins`, label: 'Gold Coins', quantity: 12, type: 'Gold', prototypeId: 9076 },
-          ])
+          this.retailLootInventories.set(
+            sourceId,
+            isAnimal
+              ? [
+                  {
+                    id: `${sourceId}#pelt`,
+                    label: `${displayName} Pelt`,
+                    quantity: 1,
+                    type: 'Generic',
+                    prototypeId: 15100,
+                  },
+                ]
+              : [{ id: `${sourceId}#coins`, label: 'Gold Coins', quantity: 12, type: 'Gold', prototypeId: 9076 }],
+          )
         }
       }
       this.pushLog(`Defeated ${displayName}! (+${xpAwarded} XP)`)
@@ -3458,11 +4070,26 @@ export class AuthoritativeGuiBridge {
     const q = queryOrId.trim().replace(/^area:/i, '')
     if (!q) return { ok: false, error: 'Expected overland destination name or area id' }
     const qLower = q.toLowerCase().replace(/^loc:/, '').replace(/-/g, ' ')
-    let targetArea: { readonly id: number; readonly name: string; readonly description: string; readonly tile: readonly [number, number] } | null = null
+    let targetArea: {
+      readonly id: number
+      readonly name: string
+      readonly description: string
+      readonly tile: readonly [number, number]
+    } | null = null
     if (qLower.includes('ring of brodgar') || qLower === 'brodgar') {
-      targetArea = { id: 14, name: 'Ring of Brodgar', description: 'Ancient circle of standing stones northwest of Roseborough.', tile: [96793, 111985] }
+      targetArea = {
+        id: 14,
+        name: 'Ring of Brodgar',
+        description: 'Ancient circle of standing stones northwest of Roseborough.',
+        tile: [96793, 111985],
+      }
     } else if (qLower.includes("kai'tan") || qLower.includes('kaitan')) {
-      targetArea = { id: 18, name: 'Gorgoth Pass', description: "Treacherous mountain pass housing the Altar of Kai'tan.", tile: [92252, 95842] }
+      targetArea = {
+        id: 18,
+        name: 'Gorgoth Pass',
+        description: "Treacherous mountain pass housing the Altar of Kai'tan.",
+        tile: [92252, 95842],
+      }
     } else if (/^\d+$/.test(q) && this.retailGameAreas[q]) {
       targetArea = this.retailGameAreas[q]!
     } else {
@@ -3474,44 +4101,207 @@ export class AuthoritativeGuiBridge {
       }
     }
     if (!targetArea) {
-      if (qLower.includes('shrouded')) targetArea = { id: 1, name: 'Shrouded Hills', description: 'A small mining town.', tile: [84176, 90226] }
-      else if (qLower.includes('crash')) targetArea = { id: 2, name: 'Crash Site', description: 'The remains of the crashed blimp.', tile: [82592, 92960] }
-      else if (qLower.includes('black root') || qLower.includes('blackroot')) targetArea = { id: 3, name: 'Black Root', description: 'A border town.', tile: [92096, 70218] }
-      else if (qLower.includes('caladon')) targetArea = { id: 4, name: 'Caladon', description: 'A thriving feudal kingdom.', tile: [116894, 102768] }
-      else if (qLower.includes('dernholm')) targetArea = { id: 5, name: 'Dernholm, capital of Cumbria', description: 'A dying feudal kingdom.', tile: [105618, 79163] }
-      else if (qLower.includes('qintarra') || qLower.includes('quintarra')) targetArea = { id: 6, name: 'Qintarra', description: 'A large elven community.', tile: [42009, 98922] }
-      else if (qLower.includes('black mountain') || qLower === 'bmc') targetArea = { id: 7, name: 'The Black Mountain Mines', description: 'Ancient Dwarven mines high in the Stonewall Range.', tile: [48174, 83690] }
-      else if (qLower.includes('ashbury')) targetArea = { id: 8, name: 'Ashbury', description: 'A city on the eastern seaboard.', tile: [62472, 32320] }
-      else if (qLower.includes('wheel clan')) targetArea = { id: 9, name: 'Wheel Clan', description: 'Hidden Dwarven stronghold beneath the Stonewall Range.', tile: [42562, 61050] }
-      else if (qLower.includes('stillwater')) targetArea = { id: 10, name: 'Stillwater', description: 'A quiet mountain village near Hardin\'s Pass.', tile: [48162, 76113] }
-      else if (qLower.includes('tulla')) targetArea = { id: 11, name: 'Tulla', description: 'A mysterious city of mages deep in the Vendigroth Wastes.', tile: [31171, 28455] }
-      else if (qLower.includes('falcon')) targetArea = { id: 12, name: "Falcon's Ache", description: 'Elven holy ground, at the edge of the Glimmering Forest.', tile: [35969, 104172] }
-      else if (qLower.includes('roseborough')) targetArea = { id: 13, name: 'Roseborough', description: 'A small town near the Ring of Brodgar.', tile: [96883, 112027] }
-      else if (qLower.includes('ancient ruins')) targetArea = { id: 14, name: 'Ancient Ruins', description: 'Ancient Ruins.', tile: [94639, 112279] }
-      else if (qLower.includes('dark elf camp')) targetArea = { id: 15, name: 'Dark Elf Camp', description: "The dark elves' base camp near the ruins of Vendigroth.", tile: [41521, 22184] }
-      else if (qLower.includes("t'sen") || qLower.includes('tsen')) targetArea = { id: 16, name: "T'sen-Ang", description: 'Home of the Dark Elves.', tile: [18911, 96416] }
-      else if (qLower.includes('hardin')) targetArea = { id: 17, name: "Hardin's Pass", description: 'A treacherous snowy pass leading to the Glimmering Forest.', tile: [45629, 82492] }
-      else if (qLower.includes('gateway') || qLower.includes('wastes')) targetArea = { id: 20, name: 'Gateway to the Wastes', description: 'A bridge leading into the Vendigroth Wastes.', tile: [47350, 29874] }
-      else if (qLower.includes('tarant')) targetArea = { id: 21, name: 'Tarant', description: 'The industrial capital of Arcanum.', tile: [65663, 62178] }
-      else if (qLower.includes('vendigroth')) targetArea = { id: 22, name: 'Vendigroth Ruins', description: 'The remnants of an ancient city.', tile: [37452, 19704] }
-      else if (qLower.includes('nasrudin')) targetArea = { id: 23, name: "Nasrudin's Resting Place", description: 'Reputed to be the location of the remains of Nasrudin.', tile: [120881, 46198] }
-      else if (qLower.includes('stringy pete')) targetArea = { id: 24, name: 'Stringy Petes Cove', description: 'A haunted cove.', tile: [85717, 43669] }
-      else if (qLower.includes('boat landing') || qLower.includes('thanatos')) targetArea = { id: 50, name: 'Boat Landing on Thanatos', description: 'Landing for the Isle of Death.', tile: [101945, 40223] }
-      else if (qLower.includes('ashlag')) targetArea = { id: 51, name: 'Village of the Ashlag Tribe', description: 'The home of a primitive tribe.', tile: [108786, 47628] }
-      else if (qLower.includes('bogaroth')) targetArea = { id: 52, name: 'The Lair of the Bogaroth', description: 'The reputed lair of the Bogaroth.', tile: [112926, 41056] }
-      else if (qLower.includes('land bridge')) targetArea = { id: 54, name: 'Land Bridge', description: 'Beginning of the trail leading to the god of Thanatos.', tile: [120624, 46112] }
-      else if (qLower.includes('dragon pool')) targetArea = { id: 55, name: 'Dungeon of the Dragon Pool', description: 'Ancient mountain cavern rumoured to hold a pool of Dragon\'s Blood.', tile: [50488, 63608] }
-      else if (qLower.includes('ancient temple') || qLower.includes('derian')) targetArea = { id: 56, name: 'Ancient Temple', description: 'Ruined temple of the Derian-Ka.', tile: [58743, 49718] }
-      else if (qLower.includes('vollinger')) targetArea = { id: 47, name: "Vollinger's Meeting Place", description: 'Secluded cabin rendezvous.', tile: [62751, 78754] }
-      else if (qLower.includes('thieves cave')) targetArea = { id: 62, name: 'Thieves Cave', description: 'Hidden bandit cavern.', tile: [98206, 99225] }
-      else if (qLower.includes('gorgoth pass')) targetArea = { id: 18, name: 'Gorgoth Pass', description: 'A long forgotten pass joining the kingdoms of Dernholm and Caladon.', tile: [92287, 96014] }
-      else if (qLower.includes('kree')) targetArea = { id: 43, name: 'Kree', description: 'Ruined barbarian city.', tile: [76973, 40699] }
-      else if (qLower.includes('vooriden')) targetArea = { id: 26, name: 'Vooriden', description: 'Shrine village of Halcyon.', tile: [76127, 55779] }
-      else if (qLower.includes('bedokaan')) targetArea = { id: 34, name: 'The Bedokaan Village', description: 'Hidden marshland village of the Bedokaan.', tile: [20051, 75497] }
-      else if (qLower.includes('torg')) targetArea = { id: 69, name: "Torg's Altar", description: 'Ancient stone altar of Torg.', tile: [72805, 77797] }
-      else if (qLower.includes('kerlin')) targetArea = { id: 70, name: "Kerlin's Altar", description: 'Ancient altar of Kerlin, God of Coin.', tile: [26977, 56490] }
-      else if (qLower.includes('bolo')) targetArea = { id: 71, name: "Bolo's Altar", description: 'Secluded woodland altar of Bolo.', tile: [104610, 104104] }
-      else if (qLower.includes('ancient maze') || qLower === 'maze') targetArea = { id: 78, name: 'Ancient Maze', description: 'Overgrown labyrinth of weathered stone.', tile: [101345, 87527] }
+      if (qLower.includes('shrouded'))
+        targetArea = { id: 1, name: 'Shrouded Hills', description: 'A small mining town.', tile: [84176, 90226] }
+      else if (qLower.includes('crash'))
+        targetArea = {
+          id: 2,
+          name: 'Crash Site',
+          description: 'The remains of the crashed blimp.',
+          tile: [82592, 92960],
+        }
+      else if (qLower.includes('black root') || qLower.includes('blackroot'))
+        targetArea = { id: 3, name: 'Black Root', description: 'A border town.', tile: [92096, 70218] }
+      else if (qLower.includes('caladon'))
+        targetArea = { id: 4, name: 'Caladon', description: 'A thriving feudal kingdom.', tile: [116894, 102768] }
+      else if (qLower.includes('dernholm'))
+        targetArea = {
+          id: 5,
+          name: 'Dernholm, capital of Cumbria',
+          description: 'A dying feudal kingdom.',
+          tile: [105618, 79163],
+        }
+      else if (qLower.includes('qintarra') || qLower.includes('quintarra'))
+        targetArea = { id: 6, name: 'Qintarra', description: 'A large elven community.', tile: [42009, 98922] }
+      else if (qLower.includes('black mountain') || qLower === 'bmc')
+        targetArea = {
+          id: 7,
+          name: 'The Black Mountain Mines',
+          description: 'Ancient Dwarven mines high in the Stonewall Range.',
+          tile: [48174, 83690],
+        }
+      else if (qLower.includes('ashbury'))
+        targetArea = { id: 8, name: 'Ashbury', description: 'A city on the eastern seaboard.', tile: [62472, 32320] }
+      else if (qLower.includes('wheel clan'))
+        targetArea = {
+          id: 9,
+          name: 'Wheel Clan',
+          description: 'Hidden Dwarven stronghold beneath the Stonewall Range.',
+          tile: [42562, 61050],
+        }
+      else if (qLower.includes('stillwater'))
+        targetArea = {
+          id: 10,
+          name: 'Stillwater',
+          description: "A quiet mountain village near Hardin's Pass.",
+          tile: [48162, 76113],
+        }
+      else if (qLower.includes('tulla'))
+        targetArea = {
+          id: 11,
+          name: 'Tulla',
+          description: 'A mysterious city of mages deep in the Vendigroth Wastes.',
+          tile: [31171, 28455],
+        }
+      else if (qLower.includes('falcon'))
+        targetArea = {
+          id: 12,
+          name: "Falcon's Ache",
+          description: 'Elven holy ground, at the edge of the Glimmering Forest.',
+          tile: [35969, 104172],
+        }
+      else if (qLower.includes('roseborough'))
+        targetArea = {
+          id: 13,
+          name: 'Roseborough',
+          description: 'A small town near the Ring of Brodgar.',
+          tile: [96883, 112027],
+        }
+      else if (qLower.includes('ancient ruins'))
+        targetArea = { id: 14, name: 'Ancient Ruins', description: 'Ancient Ruins.', tile: [94639, 112279] }
+      else if (qLower.includes('dark elf camp'))
+        targetArea = {
+          id: 15,
+          name: 'Dark Elf Camp',
+          description: "The dark elves' base camp near the ruins of Vendigroth.",
+          tile: [41521, 22184],
+        }
+      else if (qLower.includes("t'sen") || qLower.includes('tsen'))
+        targetArea = { id: 16, name: "T'sen-Ang", description: 'Home of the Dark Elves.', tile: [18911, 96416] }
+      else if (qLower.includes('hardin'))
+        targetArea = {
+          id: 17,
+          name: "Hardin's Pass",
+          description: 'A treacherous snowy pass leading to the Glimmering Forest.',
+          tile: [45629, 82492],
+        }
+      else if (qLower.includes('gateway') || qLower.includes('wastes'))
+        targetArea = {
+          id: 20,
+          name: 'Gateway to the Wastes',
+          description: 'A bridge leading into the Vendigroth Wastes.',
+          tile: [47350, 29874],
+        }
+      else if (qLower.includes('tarant'))
+        targetArea = { id: 21, name: 'Tarant', description: 'The industrial capital of Arcanum.', tile: [65663, 62178] }
+      else if (qLower.includes('vendigroth'))
+        targetArea = {
+          id: 22,
+          name: 'Vendigroth Ruins',
+          description: 'The remnants of an ancient city.',
+          tile: [37452, 19704],
+        }
+      else if (qLower.includes('nasrudin'))
+        targetArea = {
+          id: 23,
+          name: "Nasrudin's Resting Place",
+          description: 'Reputed to be the location of the remains of Nasrudin.',
+          tile: [120881, 46198],
+        }
+      else if (qLower.includes('stringy pete'))
+        targetArea = { id: 24, name: 'Stringy Petes Cove', description: 'A haunted cove.', tile: [85717, 43669] }
+      else if (qLower.includes('boat landing') || qLower.includes('thanatos'))
+        targetArea = {
+          id: 50,
+          name: 'Boat Landing on Thanatos',
+          description: 'Landing for the Isle of Death.',
+          tile: [101945, 40223],
+        }
+      else if (qLower.includes('ashlag'))
+        targetArea = {
+          id: 51,
+          name: 'Village of the Ashlag Tribe',
+          description: 'The home of a primitive tribe.',
+          tile: [108786, 47628],
+        }
+      else if (qLower.includes('bogaroth'))
+        targetArea = {
+          id: 52,
+          name: 'The Lair of the Bogaroth',
+          description: 'The reputed lair of the Bogaroth.',
+          tile: [112926, 41056],
+        }
+      else if (qLower.includes('land bridge'))
+        targetArea = {
+          id: 54,
+          name: 'Land Bridge',
+          description: 'Beginning of the trail leading to the god of Thanatos.',
+          tile: [120624, 46112],
+        }
+      else if (qLower.includes('dragon pool'))
+        targetArea = {
+          id: 55,
+          name: 'Dungeon of the Dragon Pool',
+          description: "Ancient mountain cavern rumoured to hold a pool of Dragon's Blood.",
+          tile: [50488, 63608],
+        }
+      else if (qLower.includes('ancient temple') || qLower.includes('derian'))
+        targetArea = {
+          id: 56,
+          name: 'Ancient Temple',
+          description: 'Ruined temple of the Derian-Ka.',
+          tile: [58743, 49718],
+        }
+      else if (qLower.includes('vollinger'))
+        targetArea = {
+          id: 47,
+          name: "Vollinger's Meeting Place",
+          description: 'Secluded cabin rendezvous.',
+          tile: [62751, 78754],
+        }
+      else if (qLower.includes('thieves cave'))
+        targetArea = { id: 62, name: 'Thieves Cave', description: 'Hidden bandit cavern.', tile: [98206, 99225] }
+      else if (qLower.includes('gorgoth pass'))
+        targetArea = {
+          id: 18,
+          name: 'Gorgoth Pass',
+          description: 'A long forgotten pass joining the kingdoms of Dernholm and Caladon.',
+          tile: [92287, 96014],
+        }
+      else if (qLower.includes('kree'))
+        targetArea = { id: 43, name: 'Kree', description: 'Ruined barbarian city.', tile: [76973, 40699] }
+      else if (qLower.includes('vooriden'))
+        targetArea = { id: 26, name: 'Vooriden', description: 'Shrine village of Halcyon.', tile: [76127, 55779] }
+      else if (qLower.includes('bedokaan'))
+        targetArea = {
+          id: 34,
+          name: 'The Bedokaan Village',
+          description: 'Hidden marshland village of the Bedokaan.',
+          tile: [20051, 75497],
+        }
+      else if (qLower.includes('torg'))
+        targetArea = { id: 69, name: "Torg's Altar", description: 'Ancient stone altar of Torg.', tile: [72805, 77797] }
+      else if (qLower.includes('kerlin'))
+        targetArea = {
+          id: 70,
+          name: "Kerlin's Altar",
+          description: 'Ancient altar of Kerlin, God of Coin.',
+          tile: [26977, 56490],
+        }
+      else if (qLower.includes('bolo'))
+        targetArea = {
+          id: 71,
+          name: "Bolo's Altar",
+          description: 'Secluded woodland altar of Bolo.',
+          tile: [104610, 104104],
+        }
+      else if (qLower.includes('ancient maze') || qLower === 'maze')
+        targetArea = {
+          id: 78,
+          name: 'Ancient Maze',
+          description: 'Overgrown labyrinth of weathered stone.',
+          tile: [101345, 87527],
+        }
       else return { ok: false, error: `Unknown overland destination "${q}"` }
     }
 
@@ -3599,7 +4389,9 @@ export class AuthoritativeGuiBridge {
       this.activeOverlandEncounter = encounterSpec
       this.mapViewMode = 'world'
       this.openWindow('overland')
-      this.pushLog(`Overland ambush en route to ${targetArea.name}: ${encounterSpec.title} at (${midpointW} W, ${midpointS} S)!`)
+      this.pushLog(
+        `Overland ambush en route to ${targetArea.name}: ${encounterSpec.title} at (${midpointW} W, ${midpointS} S)!`,
+      )
       this.scheduleSync(0)
       return {
         ok: true,
@@ -3645,8 +4437,26 @@ export class AuthoritativeGuiBridge {
     const clientAny = this.client as unknown as {
       authorityLastPath?: unknown
       player?: {
-        base?: { location?: { x: number; y: number; constructor?: new (xy: readonly [number, number]) => unknown; set?: (xy: [number, number]) => void }; offset?: unknown }
-        visual?: { classes?: { current?: { sprite?: { addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void; setPosition?: (x: number, y: number) => void; iso?: { visible?: boolean } } } } }
+        base?: {
+          location?: {
+            x: number
+            y: number
+            constructor?: new (xy: readonly [number, number]) => unknown
+            set?: (xy: [number, number]) => void
+          }
+          offset?: unknown
+        }
+        visual?: {
+          classes?: {
+            current?: {
+              sprite?: {
+                addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void
+                setPosition?: (x: number, y: number) => void
+                iso?: { visible?: boolean }
+              }
+            }
+          }
+        }
       }
       map?: {
         objectGroup?: unknown
@@ -3665,7 +4475,12 @@ export class AuthoritativeGuiBridge {
     }
     const currentMapId = (this.client as unknown as { map?: { id?: string } }).map?.id
     if (currentMapId && currentMapId !== 'Arcanum1-024-fixed') {
-      const switched = await this.transitionToSubMap('Arcanum1-024-fixed', targetArea.tile[0], targetArea.tile[1], targetArea.name)
+      const switched = await this.transitionToSubMap(
+        'Arcanum1-024-fixed',
+        targetArea.tile[0],
+        targetArea.tile[1],
+        targetArea.name,
+      )
       this.currentOverlandAreaId = targetArea.id
       this.closeAllModalWindows()
       return {
@@ -3692,9 +4507,8 @@ export class AuthoritativeGuiBridge {
     }
 
     const curBetaLoc = this.controller.viewModel.snapshot?.overland?.currentLocationId
-    const effectiveBetaDestId = curBetaLoc === betaDestId
-      ? (betaDestId === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant')
-      : betaDestId
+    const effectiveBetaDestId =
+      curBetaLoc === betaDestId ? (betaDestId === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant') : betaDestId
     const res = (await this.dispatchBeta('overland-travel', {
       destinationId: effectiveBetaDestId,
       discoverFirst: true,
@@ -3729,7 +4543,13 @@ export class AuthoritativeGuiBridge {
       const pSprite = clientAny.player?.visual?.classes?.current?.sprite
       if (pSprite && clientAny.map.objectGroup) {
         if (typeof pSprite.addToScene === 'function') {
-          pSprite.addToScene(clientAny.map.objectGroup, destTile[0] * 40, destTile[1] * 40, 0, clientAny.player?.base?.offset ?? null)
+          pSprite.addToScene(
+            clientAny.map.objectGroup,
+            destTile[0] * 40,
+            destTile[1] * 40,
+            0,
+            clientAny.player?.base?.offset ?? null,
+          )
         } else {
           pSprite.setPosition?.(destTile[0] * 40, destTile[1] * 40)
         }
@@ -3749,7 +4569,9 @@ export class AuthoritativeGuiBridge {
     this.recordCurrentLocalSector()
     this.syncStoryDrivenWorldEntities()
     this.syncFollowerPositions(destTile)
-    this.pushLog(`Traveled overland to ${targetArea.name} (+${travelHours}h)${targetArea.description ? ` — ${targetArea.description}` : ''}`)
+    this.pushLog(
+      `Traveled overland to ${targetArea.name} (+${travelHours}h)${targetArea.description ? ` — ${targetArea.description}` : ''}`,
+    )
     this.scheduleSync(0)
     await new Promise(resolve => setTimeout(resolve, 350))
     return {
@@ -3783,12 +4605,27 @@ export class AuthoritativeGuiBridge {
       4: 'loc:caladon',
       19: 'loc:isle-of-despair',
     }
-    const DEST_META: Readonly<Record<string, { readonly areaId: number; readonly name: string; readonly stationTile: readonly [number, number]; readonly harborTile: readonly [number, number] }>> = {
+    const DEST_META: Readonly<
+      Record<
+        string,
+        {
+          readonly areaId: number
+          readonly name: string
+          readonly stationTile: readonly [number, number]
+          readonly harborTile: readonly [number, number]
+        }
+      >
+    > = {
       'loc:tarant': { areaId: 21, name: 'Tarant', stationTile: [65663, 62178], harborTile: [65760, 62310] },
       'loc:black-root': { areaId: 3, name: 'Black Root', stationTile: [92096, 70218], harborTile: [92166, 70276] },
       'loc:ashbury': { areaId: 8, name: 'Ashbury', stationTile: [62472, 32320], harborTile: [62497, 32199] },
       'loc:caladon': { areaId: 4, name: 'Caladon', stationTile: [116894, 102768], harborTile: [116894, 102768] },
-      'loc:isle-of-despair': { areaId: 19, name: 'Isle of Despair', stationTile: [56027, 20691], harborTile: [56027, 20691] },
+      'loc:isle-of-despair': {
+        areaId: 19,
+        name: 'Isle of Despair',
+        stationTile: [56027, 20691],
+        harborTile: [56027, 20691],
+      },
     }
     const snap = this.controller.viewModel.snapshot
     const aptitude = snap?.actor.aptitude ?? 0
@@ -3849,12 +4686,27 @@ export class AuthoritativeGuiBridge {
   }> {
     const q = routeOrDest.trim().toLowerCase()
     if (!q) return { ok: false, error: 'Expected fast-travel routeId or destination city' }
-    const DEST_META: Readonly<Record<string, { readonly areaId: number; readonly name: string; readonly stationTile: readonly [number, number]; readonly harborTile: readonly [number, number] }>> = {
+    const DEST_META: Readonly<
+      Record<
+        string,
+        {
+          readonly areaId: number
+          readonly name: string
+          readonly stationTile: readonly [number, number]
+          readonly harborTile: readonly [number, number]
+        }
+      >
+    > = {
       'loc:tarant': { areaId: 21, name: 'Tarant', stationTile: [65663, 62178], harborTile: [65760, 62310] },
       'loc:black-root': { areaId: 3, name: 'Black Root', stationTile: [92096, 70218], harborTile: [92166, 70276] },
       'loc:ashbury': { areaId: 8, name: 'Ashbury', stationTile: [62472, 32320], harborTile: [62497, 32199] },
       'loc:caladon': { areaId: 4, name: 'Caladon', stationTile: [116894, 102768], harborTile: [116894, 102768] },
-      'loc:isle-of-despair': { areaId: 19, name: 'Isle of Despair', stationTile: [56027, 20691], harborTile: [56027, 20691] },
+      'loc:isle-of-despair': {
+        areaId: 19,
+        name: 'Isle of Despair',
+        stationTile: [56027, 20691],
+        harborTile: [56027, 20691],
+      },
     }
     const HUB_BY_AREA: Readonly<Record<number, string>> = {
       21: 'loc:tarant',
@@ -3882,7 +4734,12 @@ export class AuthoritativeGuiBridge {
       return { ok: false, error: `No Steam Rail or Passenger Ship route matched "${routeOrDest}" from current hub` }
     }
     const aptitude = snap?.actor.aptitude ?? 0
-    const meta = DEST_META[matched.toLocationId] ?? { areaId: 21, name: 'Tarant', stationTile: [65663, 62178] as const, harborTile: [65760, 62310] as const }
+    const meta = DEST_META[matched.toLocationId] ?? {
+      areaId: 21,
+      name: 'Tarant',
+      stationTile: [65663, 62178] as const,
+      harborTile: [65760, 62310] as const,
+    }
     if (matched.kind === 'train' && aptitude >= 45) {
       await this.dispatchBeta('fast-travel', { routeId: matched.id })
       const msg = `Train Conductor refuses boarding on ${matched.id}: your Magickal Aptitude (+${aptitude}) threatens the steam locomotive boiler! Travel by passenger ship or overland instead.`
@@ -3903,7 +4760,15 @@ export class AuthoritativeGuiBridge {
       const msg = `Need ${matched.fareGold} gold coins for ${matched.kind === 'train' ? 'Steam Rail' : 'Passenger Ship'} ticket to ${meta.name} (have ${curGold}g).`
       this.pushLog(msg)
       this.scheduleSync(0)
-      return { ok: false, routeId: matched.id, kind: matched.kind, destination: meta.name, fareGold: matched.fareGold, code: 'INSUFFICIENT_GOLD', error: msg }
+      return {
+        ok: false,
+        routeId: matched.id,
+        kind: matched.kind,
+        destination: meta.name,
+        fareGold: matched.fareGold,
+        code: 'INSUFFICIENT_GOLD',
+        error: msg,
+      }
     }
 
     const targetTile = matched.kind === 'train' ? meta.stationTile : meta.harborTile
@@ -3914,8 +4779,26 @@ export class AuthoritativeGuiBridge {
     const clientAny = this.client as unknown as {
       authorityLastPath?: unknown
       player?: {
-        base?: { location?: { x: number; y: number; constructor?: new (xy: readonly [number, number]) => unknown; set?: (xy: [number, number]) => void }; offset?: unknown }
-        visual?: { classes?: { current?: { sprite?: { addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void; setPosition?: (x: number, y: number) => void; iso?: { visible?: boolean } } } } }
+        base?: {
+          location?: {
+            x: number
+            y: number
+            constructor?: new (xy: readonly [number, number]) => unknown
+            set?: (xy: [number, number]) => void
+          }
+          offset?: unknown
+        }
+        visual?: {
+          classes?: {
+            current?: {
+              sprite?: {
+                addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void
+                setPosition?: (x: number, y: number) => void
+                iso?: { visible?: boolean }
+              }
+            }
+          }
+        }
       }
       map?: {
         objectGroup?: unknown
@@ -3949,7 +4832,13 @@ export class AuthoritativeGuiBridge {
       tileY: targetTile[1],
     })) as { remainingGold?: number; mapTransition?: { destinationTile?: readonly [number, number] } } | null
     if (!res) {
-      return { ok: false, routeId: matched.id, kind: matched.kind, destination: meta.name, error: this.actionLog[this.actionLog.length - 1] ?? 'Fast-travel booking failed' }
+      return {
+        ok: false,
+        routeId: matched.id,
+        kind: matched.kind,
+        destination: meta.name,
+        error: this.actionLog[this.actionLog.length - 1] ?? 'Fast-travel booking failed',
+      }
     }
 
     const destTile: readonly [number, number] = res.mapTransition?.destinationTile ?? targetTile
@@ -3970,7 +4859,13 @@ export class AuthoritativeGuiBridge {
       const pSprite = clientAny.player?.visual?.classes?.current?.sprite
       if (pSprite && clientAny.map.objectGroup) {
         if (typeof pSprite.addToScene === 'function') {
-          pSprite.addToScene(clientAny.map.objectGroup, destTile[0] * 40, destTile[1] * 40, 0, clientAny.player?.base?.offset ?? null)
+          pSprite.addToScene(
+            clientAny.map.objectGroup,
+            destTile[0] * 40,
+            destTile[1] * 40,
+            0,
+            clientAny.player?.base?.offset ?? null,
+          )
         } else {
           pSprite.setPosition?.(destTile[0] * 40, destTile[1] * 40)
         }
@@ -3991,7 +4886,7 @@ export class AuthoritativeGuiBridge {
     this.recordCurrentLocalSector()
     this.syncStoryDrivenWorldEntities()
     this.syncFollowerPositions(destTile)
-    const remainingGold = this.controller.viewModel.snapshot?.actor.gold ?? (curGold - matched.fareGold)
+    const remainingGold = this.controller.viewModel.snapshot?.actor.gold ?? curGold - matched.fareGold
     this.pushLog(
       matched.kind === 'train'
         ? `Boarded Steam Train → ${meta.name} Station (-${matched.fareGold}g, +${matched.travelHours}h)!`
@@ -4012,9 +4907,7 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  async resolveOverlandEncounter(
-    strategy: 'fight' | 'evade' | 'bribe' = 'fight',
-  ): Promise<{
+  async resolveOverlandEncounter(strategy: 'fight' | 'evade' | 'bribe' = 'fight'): Promise<{
     ok: boolean
     strategy: 'fight' | 'evade' | 'bribe'
     encounterTitle?: string
@@ -4034,8 +4927,10 @@ export class AuthoritativeGuiBridge {
       goldDelta?: number
       fateUsed?: boolean
     } | null
-    const awardedXp = betaRes?.awardedXp ?? (strategy === 'fight' ? enc.enemies.length * 60 : strategy === 'bribe' ? 45 : 35)
-    const goldDelta = betaRes?.goldDelta ?? (strategy === 'fight' ? enc.enemies.length * 25 : strategy === 'bribe' ? -50 : 0)
+    const awardedXp =
+      betaRes?.awardedXp ?? (strategy === 'fight' ? enc.enemies.length * 60 : strategy === 'bribe' ? 45 : 35)
+    const goldDelta =
+      betaRes?.goldDelta ?? (strategy === 'fight' ? enc.enemies.length * 25 : strategy === 'bribe' ? -50 : 0)
     const lootDropped: string[] = []
     if (strategy === 'fight') {
       this.retailKills += enc.enemies.length
@@ -4107,7 +5002,12 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  setMapViewMode(mode: 'world' | 'local'): { ok: boolean; mode: 'world' | 'local'; noteCount: number; visitedSectors: number } {
+  setMapViewMode(mode: 'world' | 'local'): {
+    ok: boolean
+    mode: 'world' | 'local'
+    noteCount: number
+    visitedSectors: number
+  } {
     this.mapViewMode = mode
     this.recordCurrentLocalSector()
     if (this.activeWindow !== 'overland') {
@@ -4160,8 +5060,11 @@ export class AuthoritativeGuiBridge {
   deleteMapNote(idOrTitle: string): { ok: boolean; deletedId?: string; totalNotes: number; error?: string } {
     const q = idOrTitle.trim().toLowerCase()
     if (!q) return { ok: false, totalNotes: this.customMapNotes.length, error: 'Expected note id or title' }
-    const idx = this.customMapNotes.findIndex(n => n.id.toLowerCase() === q || n.title.toLowerCase() === q || n.title.toLowerCase().includes(q))
-    if (idx < 0) return { ok: false, totalNotes: this.customMapNotes.length, error: `No map note matched "${idOrTitle}"` }
+    const idx = this.customMapNotes.findIndex(
+      n => n.id.toLowerCase() === q || n.title.toLowerCase() === q || n.title.toLowerCase().includes(q),
+    )
+    if (idx < 0)
+      return { ok: false, totalNotes: this.customMapNotes.length, error: `No map note matched "${idOrTitle}"` }
     const [removed] = this.customMapNotes.splice(idx, 1)
     this.pushLog(`Removed Map Note "${removed!.title}".`)
     this.scheduleSync(0)
@@ -4174,10 +5077,7 @@ export class AuthoritativeGuiBridge {
 
   private resolveCanonicalCompanionName(rawQuery?: string): string | null {
     const q = (rawQuery ?? this.inspectedCompanionName ?? '').trim()
-    const allNames = [
-      ...this.recruitedNpcNames,
-      ...(this.latestCompanions?.companions.map(c => c.label) ?? []),
-    ]
+    const allNames = [...this.recruitedNpcNames, ...(this.latestCompanions?.companions.map(c => c.label) ?? [])]
     const unique = [...new Set(allNames)]
     if (!q) return unique[0] ?? null
     const qLower = q.toLowerCase()
@@ -4197,8 +5097,15 @@ export class AuthoritativeGuiBridge {
     readonly baseLevel: number
     readonly aptitude: number
     readonly schemeTitle: string
-    readonly attributes: Readonly<Record<'strength' | 'constitution' | 'dexterity' | 'beauty' | 'intelligence' | 'willpower' | 'perception' | 'charisma', number>>
-    readonly skills: Readonly<Record<string, { readonly ranks: number; readonly training: 'none' | 'apprentice' | 'expert' | 'master' }>>
+    readonly attributes: Readonly<
+      Record<
+        'strength' | 'constitution' | 'dexterity' | 'beauty' | 'intelligence' | 'willpower' | 'perception' | 'charisma',
+        number
+      >
+    >
+    readonly skills: Readonly<
+      Record<string, { readonly ranks: number; readonly training: 'none' | 'apprentice' | 'expert' | 'master' }>
+    >
     readonly knownSpellNames: readonly string[]
     readonly disciplines: Readonly<Record<string, number>>
     readonly starterEquipped: readonly { readonly slot: EquipmentSlot; readonly item: ItemRow }[]
@@ -4216,7 +5123,16 @@ export class AuthoritativeGuiBridge {
         baseLevel: 1,
         aptitude: 18,
         schemeTitle: 'White Necromancer & Healer',
-        attributes: { strength: 9, constitution: 9, dexterity: 10, beauty: 10, intelligence: 9, willpower: 12, perception: 9, charisma: 10 },
+        attributes: {
+          strength: 9,
+          constitution: 9,
+          dexterity: 10,
+          beauty: 10,
+          intelligence: 9,
+          willpower: 12,
+          perception: 9,
+          charisma: 10,
+        },
         skills: {
           melee: { ranks: 1, training: 'apprentice' },
           dodge: { ranks: 1, training: 'none' },
@@ -4226,8 +5142,20 @@ export class AuthoritativeGuiBridge {
         knownSpellNames: ['Minor Healing', 'Halt Poison', 'Major Healing', 'Resurrect'],
         disciplines: {},
         starterEquipped: [
-          { slot: 'weapon', item: { id: 'comp-virgil-staff', label: 'Walking Staff', quantity: 1, type: 'Weapon', prototypeId: 6008 } },
-          { slot: 'torso', item: { id: 'comp-virgil-robes', label: "Panarii Acolyte's Robes", quantity: 1, type: 'Armor', prototypeId: 8001 } },
+          {
+            slot: 'weapon',
+            item: { id: 'comp-virgil-staff', label: 'Walking Staff', quantity: 1, type: 'Weapon', prototypeId: 6008 },
+          },
+          {
+            slot: 'torso',
+            item: {
+              id: 'comp-virgil-robes',
+              label: "Panarii Acolyte's Robes",
+              quantity: 1,
+              type: 'Armor',
+              prototypeId: 8001,
+            },
+          },
         ],
         starterPack: [
           { id: 'comp-virgil-lockpicks', label: 'Crude Lockpicks', quantity: 1, type: 'Generic', prototypeId: 12004 },
@@ -4244,7 +5172,16 @@ export class AuthoritativeGuiBridge {
         baseLevel: 2,
         aptitude: 0,
         schemeTitle: 'Melee Bodyguard',
-        attributes: { strength: 15, constitution: 12, dexterity: 9, beauty: 6, intelligence: 5, willpower: 8, perception: 8, charisma: 7 },
+        attributes: {
+          strength: 15,
+          constitution: 12,
+          dexterity: 9,
+          beauty: 6,
+          intelligence: 5,
+          willpower: 8,
+          perception: 8,
+          charisma: 7,
+        },
         skills: {
           melee: { ranks: 2, training: 'apprentice' },
           dodge: { ranks: 2, training: 'apprentice' },
@@ -4252,12 +5189,22 @@ export class AuthoritativeGuiBridge {
         knownSpellNames: [],
         disciplines: {},
         starterEquipped: [
-          { slot: 'weapon', item: { id: 'comp-sogg-sword', label: 'Heavy Broadsword', quantity: 1, type: 'Weapon', prototypeId: 6011 } },
-          { slot: 'torso', item: { id: 'comp-sogg-leather', label: 'Stout Leather Armor', quantity: 1, type: 'Armor', prototypeId: 8005 } },
+          {
+            slot: 'weapon',
+            item: { id: 'comp-sogg-sword', label: 'Heavy Broadsword', quantity: 1, type: 'Weapon', prototypeId: 6011 },
+          },
+          {
+            slot: 'torso',
+            item: {
+              id: 'comp-sogg-leather',
+              label: 'Stout Leather Armor',
+              quantity: 1,
+              type: 'Armor',
+              prototypeId: 8005,
+            },
+          },
         ],
-        starterPack: [
-          { id: 'comp-sogg-wine', label: 'Dwarven Ale', quantity: 1, type: 'Food', prototypeId: 10040 },
-        ],
+        starterPack: [{ id: 'comp-sogg-wine', label: 'Dwarven Ale', quantity: 1, type: 'Food', prototypeId: 10040 }],
       }
     }
     if (low.includes('magnus')) {
@@ -4270,7 +5217,16 @@ export class AuthoritativeGuiBridge {
         baseLevel: 8,
         aptitude: -38,
         schemeTitle: 'Dwarven Smith & Mechanician',
-        attributes: { strength: 11, constitution: 12, dexterity: 10, beauty: 8, intelligence: 12, willpower: 10, perception: 10, charisma: 8 },
+        attributes: {
+          strength: 11,
+          constitution: 12,
+          dexterity: 10,
+          beauty: 8,
+          intelligence: 12,
+          willpower: 10,
+          perception: 10,
+          charisma: 8,
+        },
         skills: {
           melee: { ranks: 3, training: 'expert' },
           dodge: { ranks: 2, training: 'apprentice' },
@@ -4279,9 +5235,30 @@ export class AuthoritativeGuiBridge {
         knownSpellNames: [],
         disciplines: { mechanical: 3, smithy: 3 },
         starterEquipped: [
-          { slot: 'weapon', item: { id: 'comp-magnus-axe', label: 'Dwarven War Axe', quantity: 1, type: 'Weapon', prototypeId: 6011 } },
-          { slot: 'torso', item: { id: 'comp-magnus-chain', label: 'Dwarven Clan Chainmail', quantity: 1, type: 'Armor', prototypeId: 8005 } },
-          { slot: 'gauntlets', item: { id: 'comp-magnus-gauntlets', label: 'Dwarven Iron Clan Gauntlets', quantity: 1, type: 'Armor', prototypeId: 8020 } },
+          {
+            slot: 'weapon',
+            item: { id: 'comp-magnus-axe', label: 'Dwarven War Axe', quantity: 1, type: 'Weapon', prototypeId: 6011 },
+          },
+          {
+            slot: 'torso',
+            item: {
+              id: 'comp-magnus-chain',
+              label: 'Dwarven Clan Chainmail',
+              quantity: 1,
+              type: 'Armor',
+              prototypeId: 8005,
+            },
+          },
+          {
+            slot: 'gauntlets',
+            item: {
+              id: 'comp-magnus-gauntlets',
+              label: 'Dwarven Iron Clan Gauntlets',
+              quantity: 1,
+              type: 'Armor',
+              prototypeId: 8020,
+            },
+          },
         ],
         starterPack: [],
       }
@@ -4296,7 +5273,16 @@ export class AuthoritativeGuiBridge {
         baseLevel: 4,
         aptitude: -28,
         schemeTitle: 'Herbologist & Physician',
-        attributes: { strength: 8, constitution: 9, dexterity: 11, beauty: 12, intelligence: 13, willpower: 9, perception: 10, charisma: 10 },
+        attributes: {
+          strength: 8,
+          constitution: 9,
+          dexterity: 11,
+          beauty: 12,
+          intelligence: 13,
+          willpower: 9,
+          perception: 10,
+          charisma: 10,
+        },
         skills: {
           melee: { ranks: 1, training: 'apprentice' },
           dodge: { ranks: 1, training: 'none' },
@@ -4305,8 +5291,26 @@ export class AuthoritativeGuiBridge {
         knownSpellNames: [],
         disciplines: { herbology: 3, therapeutics: 2 },
         starterEquipped: [
-          { slot: 'weapon', item: { id: 'comp-jayna-dagger', label: 'Fine Steel Dagger', quantity: 1, type: 'Weapon', prototypeId: 6001 } },
-          { slot: 'torso', item: { id: 'comp-jayna-dress', label: "Physician's Travelling Coat", quantity: 1, type: 'Armor', prototypeId: 8001 } },
+          {
+            slot: 'weapon',
+            item: {
+              id: 'comp-jayna-dagger',
+              label: 'Fine Steel Dagger',
+              quantity: 1,
+              type: 'Weapon',
+              prototypeId: 6001,
+            },
+          },
+          {
+            slot: 'torso',
+            item: {
+              id: 'comp-jayna-dress',
+              label: "Physician's Travelling Coat",
+              quantity: 1,
+              type: 'Armor',
+              prototypeId: 8001,
+            },
+          },
         ],
         starterPack: [
           { id: 'comp-jayna-salve', label: 'Healing Salve', quantity: 2, type: 'Food', prototypeId: 10040 },
@@ -4323,7 +5327,16 @@ export class AuthoritativeGuiBridge {
         baseLevel: 16,
         aptitude: 62,
         schemeTitle: 'Royal Elven Ranger-Mage',
-        attributes: { strength: 10, constitution: 10, dexterity: 16, beauty: 15, intelligence: 13, willpower: 16, perception: 15, charisma: 13 },
+        attributes: {
+          strength: 10,
+          constitution: 10,
+          dexterity: 16,
+          beauty: 15,
+          intelligence: 13,
+          willpower: 16,
+          perception: 15,
+          charisma: 13,
+        },
         skills: {
           bow: { ranks: 4, training: 'expert' },
           dodge: { ranks: 4, training: 'expert' },
@@ -4331,12 +5344,22 @@ export class AuthoritativeGuiBridge {
         knownSpellNames: ['Call Winds', 'Body of Water', 'Charm Beast', 'Minor Healing'],
         disciplines: {},
         starterEquipped: [
-          { slot: 'weapon', item: { id: 'comp-raven-bow', label: 'Elven Hunter Bow', quantity: 1, type: 'Weapon', prototypeId: 6014 } },
-          { slot: 'torso', item: { id: 'comp-raven-mail', label: 'Qintarran Chain Tunic', quantity: 1, type: 'Armor', prototypeId: 8005 } },
+          {
+            slot: 'weapon',
+            item: { id: 'comp-raven-bow', label: 'Elven Hunter Bow', quantity: 1, type: 'Weapon', prototypeId: 6014 },
+          },
+          {
+            slot: 'torso',
+            item: {
+              id: 'comp-raven-mail',
+              label: 'Qintarran Chain Tunic',
+              quantity: 1,
+              type: 'Armor',
+              prototypeId: 8005,
+            },
+          },
         ],
-        starterPack: [
-          { id: 'comp-raven-arrows', label: 'Arrow', quantity: 40, type: 'Ammo', prototypeId: 7001 },
-        ],
+        starterPack: [{ id: 'comp-raven-arrows', label: 'Arrow', quantity: 40, type: 'Ammo', prototypeId: 7001 }],
       }
     }
     if (low.includes('arronax')) {
@@ -4349,7 +5372,16 @@ export class AuthoritativeGuiBridge {
         baseLevel: 35,
         aptitude: 95,
         schemeTitle: 'Archmage of the Council',
-        attributes: { strength: 11, constitution: 12, dexterity: 14, beauty: 13, intelligence: 19, willpower: 20, perception: 15, charisma: 14 },
+        attributes: {
+          strength: 11,
+          constitution: 12,
+          dexterity: 14,
+          beauty: 13,
+          intelligence: 19,
+          willpower: 20,
+          perception: 15,
+          charisma: 14,
+        },
         skills: {
           melee: { ranks: 3, training: 'expert' },
           dodge: { ranks: 4, training: 'expert' },
@@ -4357,8 +5389,26 @@ export class AuthoritativeGuiBridge {
         knownSpellNames: ['Disintegrate', 'Fireflash', 'Harm', 'Quench Life', 'Teleport'],
         disciplines: {},
         starterEquipped: [
-          { slot: 'weapon', item: { id: 'comp-arronax-staff', label: 'Arcane Archmage Staff', quantity: 1, type: 'Weapon', prototypeId: 6008 } },
-          { slot: 'torso', item: { id: 'comp-arronax-robes', label: 'Arcane Robes of Renewal', quantity: 1, type: 'Armor', prototypeId: 8001 } },
+          {
+            slot: 'weapon',
+            item: {
+              id: 'comp-arronax-staff',
+              label: 'Arcane Archmage Staff',
+              quantity: 1,
+              type: 'Weapon',
+              prototypeId: 6008,
+            },
+          },
+          {
+            slot: 'torso',
+            item: {
+              id: 'comp-arronax-robes',
+              label: 'Arcane Robes of Renewal',
+              quantity: 1,
+              type: 'Armor',
+              prototypeId: 8001,
+            },
+          },
         ],
         starterPack: [],
       }
@@ -4372,7 +5422,16 @@ export class AuthoritativeGuiBridge {
       baseLevel: 8,
       aptitude: low.includes('vollinger') || low.includes('sebastian') || low.includes('franklin') ? -45 : 15,
       schemeTitle: low.includes('vollinger') || low.includes('sebastian') ? 'Technologist Marksman' : 'Sworn Companion',
-      attributes: { strength: 12, constitution: 11, dexterity: 12, beauty: 10, intelligence: 11, willpower: 11, perception: 11, charisma: 10 },
+      attributes: {
+        strength: 12,
+        constitution: 11,
+        dexterity: 12,
+        beauty: 10,
+        intelligence: 11,
+        willpower: 11,
+        perception: 11,
+        charisma: 10,
+      },
       skills: {
         melee: { ranks: 3, training: 'expert' },
         dodge: { ranks: 3, training: 'expert' },
@@ -4382,12 +5441,31 @@ export class AuthoritativeGuiBridge {
       },
       knownSpellNames: [],
       disciplines: {},
-      starterEquipped: low.includes('mutt') || low.includes('dog')
-        ? []
-        : [
-            { slot: 'weapon', item: { id: `comp-${low.replace(/\W+/g, '-')}-wpn`, label: low.includes('vollinger') || low.includes('sebastian') ? 'Fine Revolver' : 'Fine Broadsword', quantity: 1, type: 'Weapon', prototypeId: 6011 } },
-            { slot: 'torso', item: { id: `comp-${low.replace(/\W+/g, '-')}-arm`, label: 'Adventurer Leather Coat', quantity: 1, type: 'Armor', prototypeId: 8005 } },
-          ],
+      starterEquipped:
+        low.includes('mutt') || low.includes('dog')
+          ? []
+          : [
+              {
+                slot: 'weapon',
+                item: {
+                  id: `comp-${low.replace(/\W+/g, '-')}-wpn`,
+                  label: low.includes('vollinger') || low.includes('sebastian') ? 'Fine Revolver' : 'Fine Broadsword',
+                  quantity: 1,
+                  type: 'Weapon',
+                  prototypeId: 6011,
+                },
+              },
+              {
+                slot: 'torso',
+                item: {
+                  id: `comp-${low.replace(/\W+/g, '-')}-arm`,
+                  label: 'Adventurer Leather Coat',
+                  quantity: 1,
+                  type: 'Armor',
+                  prototypeId: 8005,
+                },
+              },
+            ],
       starterPack: [],
     }
   }
@@ -4415,23 +5493,30 @@ export class AuthoritativeGuiBridge {
     return { equipped, pack }
   }
 
-  private computeCompanionWeaponBonus(companionName: string): { readonly bonus: number; readonly weaponLabel: string | null } {
+  private computeCompanionWeaponBonus(companionName: string): {
+    readonly bonus: number
+    readonly weaponLabel: string | null
+  } {
     const canon = this.resolveCanonicalCompanionName(companionName) ?? companionName
     const eqMap = this.companionEquippedSlots.get(canon)
     const wpn = eqMap?.get('weapon')
     if (!wpn) return { bonus: 0, weaponLabel: null }
     const l = wpn.label.toLowerCase()
-    if (/walking staff|fine steel dagger|heavy broadsword|dwarven war axe|elven hunter bow|arcane archmage staff/.test(l) && wpn.id.startsWith('comp-')) {
+    if (
+      /walking staff|fine steel dagger|heavy broadsword|dwarven war axe|elven hunter bow|arcane archmage staff/.test(
+        l,
+      ) &&
+      wpn.id.startsWith('comp-')
+    ) {
       return { bonus: 0, weaponLabel: wpn.label }
     }
-    const bonus =
-      /falchion|kryggird|warbringer|pyrotechnic|arcane/i.test(l)
-        ? 14
-        : /balanced|enchanted|revolver|rifle|katana|great|charmed/i.test(l)
-          ? 8
-          : /sword|axe|mace|hammer|rapier|bow|pistol/i.test(l)
-            ? 5
-            : 3
+    const bonus = /falchion|kryggird|warbringer|pyrotechnic|arcane/i.test(l)
+      ? 14
+      : /balanced|enchanted|revolver|rifle|katana|great|charmed/i.test(l)
+        ? 8
+        : /sword|axe|mace|hammer|rapier|bow|pistol/i.test(l)
+          ? 5
+          : 3
     return { bonus, weaponLabel: wpn.label }
   }
 
@@ -4445,10 +5530,7 @@ export class AuthoritativeGuiBridge {
   }[] {
     const heroLv = this.controller.viewModel.snapshot?.actor.level ?? 1
     const allNames = [
-      ...new Set([
-        ...this.recruitedNpcNames,
-        ...(this.latestCompanions?.companions.map(c => c.label) ?? []),
-      ]),
+      ...new Set([...this.recruitedNpcNames, ...(this.latestCompanions?.companions.map(c => c.label) ?? [])]),
     ]
     return allNames.map(name => {
       const prof = this.resolveCompanionProfile(name)
@@ -4488,7 +5570,11 @@ export class AuthoritativeGuiBridge {
     }
     const followerName = this.resolveCanonicalCompanionName(followerQuery)
     if (!followerName) {
-      return { ok: false, action, error: followerQuery ? `No recruited follower matched "${followerQuery}"` : 'No followers currently in party' }
+      return {
+        ok: false,
+        action,
+        error: followerQuery ? `No recruited follower matched "${followerQuery}"` : 'No followers currently in party',
+      }
     }
     const { equipped, pack } = this.ensureCompanionGearInitialized(followerName)
     const summarize = () => ({
@@ -4523,16 +5609,21 @@ export class AuthoritativeGuiBridge {
     if (action === 'give' || action === 'equip') {
       const heroItems = this.getUnifiedInventoryItems().filter(i => !i.equippedSlot && i.id !== '__pc_gold__')
       const target = q
-        ? heroItems.find(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
+        ? heroItems.find(
+            i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower),
+          )
         : heroItems[0]
       if (!target) {
         // Also check if the item is already in the follower's pack when action === 'equip'
         if (action === 'equip' && q) {
-          const inPackIdx = pack.findIndex(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
+          const inPackIdx = pack.findIndex(
+            i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower),
+          )
           if (inPackIdx >= 0) {
             const fromPack = pack[inPackIdx]!
             const slot = this.inferEquipmentSlot(fromPack)
-            if (!slot) return { ok: false, action, follower: followerName, error: `${fromPack.label} cannot be equipped` }
+            if (!slot)
+              return { ok: false, action, follower: followerName, error: `${fromPack.label} cannot be equipped` }
             pack.splice(inPackIdx, 1)
             const prevEq = equipped.get(slot)
             if (prevEq) pack.push({ ...prevEq, equippedSlot: undefined })
@@ -4540,10 +5631,23 @@ export class AuthoritativeGuiBridge {
             this.inspectedCompanionName = followerName
             this.pushLog(`${followerName} equipped ${fromPack.label} (${slot}).`)
             this.scheduleSync(0)
-            return { ok: true, action, follower: followerName, inspectedCompanion: followerName, item: fromPack.label, slot, ...summarize() }
+            return {
+              ok: true,
+              action,
+              follower: followerName,
+              inspectedCompanion: followerName,
+              item: fromPack.label,
+              slot,
+              ...summarize(),
+            }
           }
         }
-        return { ok: false, action, follower: followerName, error: q ? `No unequipped hero item matched "${q}"` : 'No unequipped hero item to transfer' }
+        return {
+          ok: false,
+          action,
+          follower: followerName,
+          error: q ? `No unequipped hero item matched "${q}"` : 'No unequipped hero item to transfer',
+        }
       }
 
       // Remove 1 unit from hero inventory
@@ -4568,43 +5672,88 @@ export class AuthoritativeGuiBridge {
         this.inspectedCompanionName = followerName
         this.pushLog(`Gave & equipped ${transferred.label} on ${followerName} (${slot})!`)
         this.scheduleSync(0)
-        return { ok: true, action, follower: followerName, inspectedCompanion: followerName, item: transferred.label, slot, ...summarize() }
+        return {
+          ok: true,
+          action,
+          follower: followerName,
+          inspectedCompanion: followerName,
+          item: transferred.label,
+          slot,
+          ...summarize(),
+        }
       }
       pack.push(transferred)
       this.inspectedCompanionName = followerName
       this.pushLog(`Transferred ${transferred.label} to ${followerName}'s pack.`)
       this.scheduleSync(0)
-      return { ok: true, action, follower: followerName, inspectedCompanion: followerName, item: transferred.label, ...summarize() }
+      return {
+        ok: true,
+        action,
+        follower: followerName,
+        inspectedCompanion: followerName,
+        item: transferred.label,
+        ...summarize(),
+      }
     }
 
     if (action === 'unequip') {
       const matchEntry = [...equipped.entries()].find(
-        ([slot, it]) => !q || slot.toLowerCase() === qLower || it.id.toLowerCase().includes(qLower) || it.label.toLowerCase().includes(qLower),
+        ([slot, it]) =>
+          !q ||
+          slot.toLowerCase() === qLower ||
+          it.id.toLowerCase().includes(qLower) ||
+          it.label.toLowerCase().includes(qLower),
       )
       if (!matchEntry) {
-        return { ok: false, action, follower: followerName, error: q ? `No equipped item on ${followerName} matched "${q}"` : `${followerName} has no equipped items` }
+        return {
+          ok: false,
+          action,
+          follower: followerName,
+          error: q ? `No equipped item on ${followerName} matched "${q}"` : `${followerName} has no equipped items`,
+        }
       }
       const [slot, removed] = matchEntry
       equipped.delete(slot)
       pack.push({ ...removed, equippedSlot: undefined })
       this.pushLog(`Unequipped ${removed.label} from ${followerName}.`)
       this.scheduleSync(0)
-      return { ok: true, action, follower: followerName, inspectedCompanion: this.inspectedCompanionName, item: removed.label, slot, ...summarize() }
+      return {
+        ok: true,
+        action,
+        follower: followerName,
+        inspectedCompanion: this.inspectedCompanionName,
+        item: removed.label,
+        slot,
+        ...summarize(),
+      }
     }
 
     // action === 'take' (return item from follower pack or equipped slot to hero backpack)
     const packIdx = q
       ? pack.findIndex(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
-      : (pack.length > 0 ? 0 : -1)
+      : pack.length > 0
+        ? 0
+        : -1
     if (packIdx >= 0) {
       const [taken] = pack.splice(packIdx, 1)
       this.lootedRetailItems.push({ ...taken!, equippedSlot: undefined })
       this.pushLog(`Took ${taken!.label} from ${followerName}'s pack.`)
       this.scheduleSync(0)
-      return { ok: true, action, follower: followerName, inspectedCompanion: this.inspectedCompanionName, item: taken!.label, ...summarize() }
+      return {
+        ok: true,
+        action,
+        follower: followerName,
+        inspectedCompanion: this.inspectedCompanionName,
+        item: taken!.label,
+        ...summarize(),
+      }
     }
     const eqEntry = [...equipped.entries()].find(
-      ([slot, it]) => !q || slot.toLowerCase() === qLower || it.id.toLowerCase().includes(qLower) || it.label.toLowerCase().includes(qLower),
+      ([slot, it]) =>
+        !q ||
+        slot.toLowerCase() === qLower ||
+        it.id.toLowerCase().includes(qLower) ||
+        it.label.toLowerCase().includes(qLower),
     )
     if (eqEntry) {
       const [slot, taken] = eqEntry
@@ -4612,7 +5761,15 @@ export class AuthoritativeGuiBridge {
       this.lootedRetailItems.push({ ...taken, equippedSlot: undefined })
       this.pushLog(`Took ${taken.label} from ${followerName} (${slot}).`)
       this.scheduleSync(0)
-      return { ok: true, action, follower: followerName, inspectedCompanion: this.inspectedCompanionName, item: taken.label, slot, ...summarize() }
+      return {
+        ok: true,
+        action,
+        follower: followerName,
+        inspectedCompanion: this.inspectedCompanionName,
+        item: taken.label,
+        slot,
+        ...summarize(),
+      }
     }
     return { ok: false, action, follower: followerName, error: `No item on ${followerName} matched "${q}"` }
   }
@@ -4626,7 +5783,8 @@ export class AuthoritativeGuiBridge {
       container?: { inventory?: readonly { id: string; slot?: number }[]; inventorySource?: number }
     }
     const items: ItemRow[] = []
-    const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world?.entityManager?.entities
+    const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } })
+      .world?.entityManager?.entities
     const byPath = new Map<string, unknown>()
     if (entities && typeof entities.values === 'function') {
       for (const e of entities.values()) {
@@ -4637,11 +5795,13 @@ export class AuthoritativeGuiBridge {
     }
     const listed = rec.critter?.inventory ?? rec.container?.inventory ?? []
     for (const entry of listed) {
-      const child = byPath.get(entry.id) as {
-        base?: { type?: string; prototype?: number }
-        gold?: { quantity?: number }
-        ammo?: { quantity?: number }
-      } | undefined
+      const child = byPath.get(entry.id) as
+        | {
+            base?: { type?: string; prototype?: number }
+            gold?: { quantity?: number }
+            ammo?: { quantity?: number }
+          }
+        | undefined
       const proto = child?.base?.prototype
       const idLower = entry.id.toLowerCase()
       const type = child?.base?.type ?? (idLower.includes('6b6f22e4') ? 'Weapon' : 'Generic')
@@ -4699,7 +5859,10 @@ export class AuthoritativeGuiBridge {
     return items
   }
 
-  async lootCurrentContainer(action: 'take-all' | 'take' | 'close', itemId?: string): Promise<{ ok: boolean; looted?: string[]; targetId?: string; error?: string }> {
+  async lootCurrentContainer(
+    action: 'take-all' | 'take' | 'close',
+    itemId?: string,
+  ): Promise<{ ok: boolean; looted?: string[]; targetId?: string; error?: string }> {
     if (action === 'close') {
       this.activeRetailLootSourceId = null
       this.closeAllModalWindows()
@@ -4725,7 +5888,7 @@ export class AuthoritativeGuiBridge {
         }
         if (item.id.includes('A4CE79E3') || item.label.toLowerCase().includes('saint mannox')) {
           this.knownRumorIds.add(2004)
-          this.pushLog("Recovered the Journal of Saint Mannox from his hidden vault!")
+          this.pushLog('Recovered the Journal of Saint Mannox from his hidden vault!')
         }
         if (item.id.includes('A7A20E8D') || item.label.toLowerCase().includes('horror among')) {
           if (this.retailStoryState < 14) this.retailStoryState = 14
@@ -4749,7 +5912,11 @@ export class AuthoritativeGuiBridge {
           this.syncStoryDrivenWorldEntities()
           this.pushLog('Recovered The Vendigroth Device — travel to Nasrudin at the Ring of Brodgar!')
         }
-        if (item.id.includes('6B6F22E4') || item.label.toLowerCase().includes('falchion') || item.label.toLowerCase().includes('kryggird')) {
+        if (
+          item.id.includes('6B6F22E4') ||
+          item.label.toLowerCase().includes('falchion') ||
+          item.label.toLowerCase().includes('kryggird')
+        ) {
           if (this.retailStoryState < 23) this.retailStoryState = 23
           this.dialogueGlobalFlags.set(2675, 1)
           this.syncStoryDrivenWorldEntities()
@@ -4783,465 +5950,1370 @@ export class AuthoritativeGuiBridge {
     readonly label: string
   } | null {
     if (!ent || typeof ent !== 'object') return null
-    const rec = ent as { sourcePath?: string; id?: string; map?: { id?: string }; base?: { type?: string; location?: { x?: number; y?: number } } }
+    const rec = ent as {
+      sourcePath?: string
+      id?: string
+      map?: { id?: string }
+      base?: { type?: string; location?: { x?: number; y?: number } }
+    }
     const sp = String(rec.sourcePath ?? rec.id ?? '').toLowerCase()
     const mapId = rec.map?.id ?? (this.client as unknown as { map?: { id?: string } }).map?.id ?? ''
     const tx = Math.round(rec.base?.location?.x ?? -1)
     const ty = Math.round(rec.base?.location?.y ?? -1)
 
     if (sp.includes('c0d77f6cacdf') || (mapId === 'Arcanum1-024-fixed' && tx === 65626 && ty === 62102)) {
-      return { objectName: 'Trap Door', targetMapId: 'PSchuylers Lev 1-fixed', tileX: 79, tileY: 88, label: 'P. Schuyler & Sons — Basement Level 1' }
+      return {
+        objectName: 'Trap Door',
+        targetMapId: 'PSchuylers Lev 1-fixed',
+        tileX: 79,
+        tileY: 88,
+        label: 'P. Schuyler & Sons — Basement Level 1',
+      }
     }
     if (sp.includes('736689aef739') || (mapId === 'PSchuylers Lev 1-fixed' && tx === 78 && ty === 86)) {
-      return { objectName: 'Ladder', targetMapId: 'Arcanum1-024-fixed', tileX: 65629, tileY: 62105, label: 'P. Schuyler & Sons Jewelers — Tarant' }
+      return {
+        objectName: 'Ladder',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 65629,
+        tileY: 62105,
+        label: 'P. Schuyler & Sons Jewelers — Tarant',
+      }
     }
     if (sp.includes('f56fb327cefd') || (mapId === 'PSchuylers Lev 1-fixed' && tx === 95 && ty === 102)) {
-      return { objectName: 'Trap Door', targetMapId: 'PSchuylers Lev 2-fixed', tileX: 94, tileY: 83, label: 'P. Schuyler & Sons — Catacombs Level 2' }
+      return {
+        objectName: 'Trap Door',
+        targetMapId: 'PSchuylers Lev 2-fixed',
+        tileX: 94,
+        tileY: 83,
+        label: 'P. Schuyler & Sons — Catacombs Level 2',
+      }
     }
     if (sp.includes('299b73adc8ca') || (mapId === 'PSchuylers Lev 2-fixed' && tx === 95 && ty === 82)) {
-      return { objectName: 'Ladder', targetMapId: 'PSchuylers Lev 1-fixed', tileX: 93, tileY: 101, label: 'P. Schuyler & Sons — Basement Level 1' }
+      return {
+        objectName: 'Ladder',
+        targetMapId: 'PSchuylers Lev 1-fixed',
+        tileX: 93,
+        tileY: 101,
+        label: 'P. Schuyler & Sons — Basement Level 1',
+      }
     }
     if (sp.includes('870d22cd9f8a') || (mapId === 'PSchuylers Lev 2-fixed' && tx === 111 && ty === 95)) {
-      return { objectName: 'Trap Door', targetMapId: 'PSchuylers Lev 3-fixed', tileX: 121, tileY: 95, label: "P. Schuyler & Sons — Necromancers' Sanctum (Level 3)" }
+      return {
+        objectName: 'Trap Door',
+        targetMapId: 'PSchuylers Lev 3-fixed',
+        tileX: 121,
+        tileY: 95,
+        label: "P. Schuyler & Sons — Necromancers' Sanctum (Level 3)",
+      }
     }
     if (sp.includes('635d6ba7947a') || (mapId === 'PSchuylers Lev 3-fixed' && tx === 123 && ty === 94)) {
-      return { objectName: 'Ladder', targetMapId: 'PSchuylers Lev 2-fixed', tileX: 112, tileY: 96, label: 'P. Schuyler & Sons — Catacombs Level 2' }
+      return {
+        objectName: 'Ladder',
+        targetMapId: 'PSchuylers Lev 2-fixed',
+        tileX: 112,
+        tileY: 96,
+        label: 'P. Schuyler & Sons — Catacombs Level 2',
+      }
     }
     if (
-      sp.includes('f4b64302491a')
-      || sp.includes('878a1fd09de2')
-      || (mapId === 'Arcanum1-024-fixed' && (tx === 65664 || tx === 65662) && ty === 61974)
+      sp.includes('f4b64302491a') ||
+      sp.includes('878a1fd09de2') ||
+      (mapId === 'Arcanum1-024-fixed' && (tx === 65664 || tx === 65662) && ty === 61974)
     ) {
-      return { objectName: 'Bates Mansion Front Door', targetMapId: 'Bates Mansion Lev 1', tileX: 93, tileY: 107, label: "Gilbert Bates' Mansion — Ground Floor" }
+      return {
+        objectName: 'Bates Mansion Front Door',
+        targetMapId: 'Bates Mansion Lev 1',
+        tileX: 93,
+        tileY: 107,
+        label: "Gilbert Bates' Mansion — Ground Floor",
+      }
     }
     if (
-      sp.includes('972c27b76622')
-      || sp.includes('729322735597')
-      || (mapId === 'Bates Mansion Lev 1' && tx >= 92 && tx <= 94 && ty >= 109 && ty <= 110 && rec.base?.type === 'Portal')
+      sp.includes('972c27b76622') ||
+      sp.includes('729322735597') ||
+      (mapId === 'Bates Mansion Lev 1' && tx >= 92 && tx <= 94 && ty >= 109 && ty <= 110 && rec.base?.type === 'Portal')
     ) {
-      return { objectName: 'Mansion Exit Door', targetMapId: 'Arcanum1-024-fixed', tileX: 65663, tileY: 61977, label: "Gilbert Bates' Estate — Tarant" }
+      return {
+        objectName: 'Mansion Exit Door',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 65663,
+        tileY: 61977,
+        label: "Gilbert Bates' Estate — Tarant",
+      }
     }
     if (sp.includes('1ee452ff7e59') || (mapId === 'Bates Mansion Lev 1' && tx === 97 && ty === 101)) {
-      return { objectName: 'Grand Stairs', targetMapId: 'Bates Mansion Lev 2', tileX: 93, tileY: 98, label: "Gilbert Bates' Mansion — Upper Floor" }
+      return {
+        objectName: 'Grand Stairs',
+        targetMapId: 'Bates Mansion Lev 2',
+        tileX: 93,
+        tileY: 98,
+        label: "Gilbert Bates' Mansion — Upper Floor",
+      }
     }
-    if (sp.includes('33c5e79e7b42') || sp.includes('c32118eabd7a') || (mapId === 'Bates Mansion Lev 2' && (tx === 92 || tx === 96) && ty === 100)) {
-      return { objectName: 'Grand Stairs', targetMapId: 'Bates Mansion Lev 1', tileX: 92, tileY: 104, label: "Gilbert Bates' Mansion — Ground Floor" }
+    if (
+      sp.includes('33c5e79e7b42') ||
+      sp.includes('c32118eabd7a') ||
+      (mapId === 'Bates Mansion Lev 2' && (tx === 92 || tx === 96) && ty === 100)
+    ) {
+      return {
+        objectName: 'Grand Stairs',
+        targetMapId: 'Bates Mansion Lev 1',
+        tileX: 92,
+        tileY: 104,
+        label: "Gilbert Bates' Mansion — Ground Floor",
+      }
     }
     if (sp.includes('d87a83022af8') || (mapId === 'Arcanum1-024-fixed' && tx === 48173 && ty === 83686)) {
-      return { objectName: 'Mine Entrance', targetMapId: 'BMC', tileX: 124, tileY: 672, label: 'The Black Mountain Mines — Level 1' }
+      return {
+        objectName: 'Mine Entrance',
+        targetMapId: 'BMC',
+        tileX: 124,
+        tileY: 672,
+        label: 'The Black Mountain Mines — Level 1',
+      }
     }
     if (sp.includes('29195b42b2c4') || (mapId === 'BMC' && tx === 125 && ty === 678)) {
-      return { objectName: 'Mine Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 48174, tileY: 83690, label: 'The Black Mountain Mines — Exterior' }
+      return {
+        objectName: 'Mine Exit',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 48174,
+        tileY: 83690,
+        label: 'The Black Mountain Mines — Exterior',
+      }
     }
     if (sp.includes('ad8ac993fce2') || (mapId === 'BMC' && tx === 86 && ty === 694)) {
-      return { objectName: 'Dwarven Stairs Down', targetMapId: 'BMC', tileX: 68, tileY: 440, label: 'Black Mountain Mines — Level 2 Tunnels' }
+      return {
+        objectName: 'Dwarven Stairs Down',
+        targetMapId: 'BMC',
+        tileX: 68,
+        tileY: 440,
+        label: 'Black Mountain Mines — Level 2 Tunnels',
+      }
     }
     if (sp.includes('7353d877') || (mapId === 'BMC' && tx === 66 && ty === 440)) {
-      return { objectName: 'Dwarven Stairs Up', targetMapId: 'BMC', tileX: 88, tileY: 694, label: 'Black Mountain Mines — Level 1 Cavern' }
+      return {
+        objectName: 'Dwarven Stairs Up',
+        targetMapId: 'BMC',
+        tileX: 88,
+        tileY: 694,
+        label: 'Black Mountain Mines — Level 1 Cavern',
+      }
     }
     if (sp.includes('e6554cee94a0') || (mapId === 'BMC' && tx === 70 && ty === 677)) {
-      return { objectName: 'Dwarven Stairs Down', targetMapId: 'BMC', tileX: 68, tileY: 358, label: 'Black Mountain Mines — Level 2 North' }
+      return {
+        objectName: 'Dwarven Stairs Down',
+        targetMapId: 'BMC',
+        tileX: 68,
+        tileY: 358,
+        label: 'Black Mountain Mines — Level 2 North',
+      }
     }
     if (sp.includes('b42533cda001') || (mapId === 'BMC' && tx === 66 && ty === 359)) {
-      return { objectName: 'Dwarven Stairs Up', targetMapId: 'BMC', tileX: 71, tileY: 677, label: 'Black Mountain Mines — Three-Archway Hub' }
+      return {
+        objectName: 'Dwarven Stairs Up',
+        targetMapId: 'BMC',
+        tileX: 71,
+        tileY: 677,
+        label: 'Black Mountain Mines — Three-Archway Hub',
+      }
     }
     if (sp.includes('55c2ddb9e517') || (mapId === 'BMC' && tx === 70 && ty === 671)) {
-      return { objectName: 'Dwarven Stairs Down', targetMapId: 'BMC', tileX: 158, tileY: 157, label: 'Black Mountain Mines — Deep Dwarven Halls' }
+      return {
+        objectName: 'Dwarven Stairs Down',
+        targetMapId: 'BMC',
+        tileX: 158,
+        tileY: 157,
+        label: 'Black Mountain Mines — Deep Dwarven Halls',
+      }
     }
     if (sp.includes('7debda20472a') || (mapId === 'BMC' && tx === 162 && ty === 159)) {
-      return { objectName: 'Dwarven Passage Up', targetMapId: 'BMC', tileX: 71, tileY: 670, label: 'Black Mountain Mines — Three-Archway Hub' }
+      return {
+        objectName: 'Dwarven Passage Up',
+        targetMapId: 'BMC',
+        tileX: 71,
+        tileY: 670,
+        label: 'Black Mountain Mines — Three-Archway Hub',
+      }
     }
     if (sp.includes('c0ca923d6cd0') || (mapId === 'BMC' && tx === 70 && ty === 665)) {
-      return { objectName: 'Dwarven Stairs Down', targetMapId: 'BMC', tileX: 79, tileY: 577, label: 'Black Mountain Mines — Dwarven Quarters' }
+      return {
+        objectName: 'Dwarven Stairs Down',
+        targetMapId: 'BMC',
+        tileX: 79,
+        tileY: 577,
+        label: 'Black Mountain Mines — Dwarven Quarters',
+      }
     }
     if (sp.includes('daf1df671f96') || (mapId === 'BMC' && tx === 78 && ty === 578)) {
-      return { objectName: 'Dwarven Stairs Up', targetMapId: 'BMC', tileX: 71, tileY: 665, label: 'Black Mountain Mines — Three-Archway Hub' }
+      return {
+        objectName: 'Dwarven Stairs Up',
+        targetMapId: 'BMC',
+        tileX: 71,
+        tileY: 665,
+        label: 'Black Mountain Mines — Three-Archway Hub',
+      }
     }
     if (sp.includes('550e9584bde8') || (mapId === 'BMC' && tx === 86 && ty === 650)) {
-      return { objectName: 'Dwarven Stairs Down', targetMapId: 'BMC', tileX: 67, tileY: 529, label: 'Black Mountain Mines — Great Vaults' }
+      return {
+        objectName: 'Dwarven Stairs Down',
+        targetMapId: 'BMC',
+        tileX: 67,
+        tileY: 529,
+        label: 'Black Mountain Mines — Great Vaults',
+      }
     }
     if (sp.includes('1e971d5ce147') || (mapId === 'BMC' && tx === 66 && ty === 530)) {
-      return { objectName: 'Dwarven Stairs Up', targetMapId: 'BMC', tileX: 87, tileY: 649, label: 'Black Mountain Mines — Level 1 North' }
+      return {
+        objectName: 'Dwarven Stairs Up',
+        targetMapId: 'BMC',
+        tileX: 87,
+        tileY: 649,
+        label: 'Black Mountain Mines — Level 1 North',
+      }
     }
     if (sp.includes('10528b16e724') || (mapId === 'Arcanum1-024-fixed' && tx === 42557 && ty === 61039)) {
-      return { objectName: 'Wheel Clan Hidden Entrance', targetMapId: 'Wheel Clan', tileX: 96, tileY: 696, label: 'The Wheel Clan — Entrance Hall' }
+      return {
+        objectName: 'Wheel Clan Hidden Entrance',
+        targetMapId: 'Wheel Clan',
+        tileX: 96,
+        tileY: 696,
+        label: 'The Wheel Clan — Entrance Hall',
+      }
     }
     if (sp.includes('8aa5aed36b0e') || (mapId === 'Wheel Clan' && tx === 96 && ty === 699)) {
-      return { objectName: 'Wheel Clan Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 42562, tileY: 61050, label: 'The Wheel Clan — Mountain Exterior' }
+      return {
+        objectName: 'Wheel Clan Exit',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 42562,
+        tileY: 61050,
+        label: 'The Wheel Clan — Mountain Exterior',
+      }
     }
     if (sp.includes('13124d2559ba') || (mapId === 'Wheel Clan' && tx === 79 && ty === 646)) {
-      return { objectName: 'Dwarven Stairs', targetMapId: 'Wheel Clan', tileX: 75, tileY: 479, label: 'The Wheel Clan — Residential Plaza' }
+      return {
+        objectName: 'Dwarven Stairs',
+        targetMapId: 'Wheel Clan',
+        tileX: 75,
+        tileY: 479,
+        label: 'The Wheel Clan — Residential Plaza',
+      }
     }
     if (sp.includes('bb4e6421a615') || (mapId === 'Wheel Clan' && tx === 74 && ty === 478)) {
-      return { objectName: 'Dwarven Stairs', targetMapId: 'Wheel Clan', tileX: 80, tileY: 647, label: 'The Wheel Clan — Entrance Hall' }
+      return {
+        objectName: 'Dwarven Stairs',
+        targetMapId: 'Wheel Clan',
+        tileX: 80,
+        tileY: 647,
+        label: 'The Wheel Clan — Entrance Hall',
+      }
     }
     if (sp.includes('58abf8f1b90b') || (mapId === 'Wheel Clan' && tx === 111 && ty === 646)) {
-      return { objectName: 'Dwarven Stairs', targetMapId: 'Wheel Clan', tileX: 121, tileY: 475, label: 'The Wheel Clan — Market Tier' }
+      return {
+        objectName: 'Dwarven Stairs',
+        targetMapId: 'Wheel Clan',
+        tileX: 121,
+        tileY: 475,
+        label: 'The Wheel Clan — Market Tier',
+      }
     }
     if (sp.includes('48e563f393c7') || (mapId === 'Wheel Clan' && tx === 121 && ty === 474)) {
-      return { objectName: 'Dwarven Stairs', targetMapId: 'Wheel Clan', tileX: 111, tileY: 648, label: 'The Wheel Clan — Entrance Hall' }
+      return {
+        objectName: 'Dwarven Stairs',
+        targetMapId: 'Wheel Clan',
+        tileX: 111,
+        tileY: 648,
+        label: 'The Wheel Clan — Entrance Hall',
+      }
     }
     if (sp.includes('11b492c4') || (mapId === 'Wheel Clan' && tx === 98 && ty === 450)) {
-      return { objectName: 'Dwarven Passage', targetMapId: 'Wheel Clan', tileX: 224, tileY: 634, label: 'The Wheel Clan — Upper Halls' }
+      return {
+        objectName: 'Dwarven Passage',
+        targetMapId: 'Wheel Clan',
+        tileX: 224,
+        tileY: 634,
+        label: 'The Wheel Clan — Upper Halls',
+      }
     }
     if (sp.includes('9b16768e') || (mapId === 'Wheel Clan' && tx === 223 && ty === 638)) {
-      return { objectName: 'Dwarven Passage', targetMapId: 'Wheel Clan', tileX: 98, tileY: 452, label: 'The Wheel Clan — Residential Plaza' }
+      return {
+        objectName: 'Dwarven Passage',
+        targetMapId: 'Wheel Clan',
+        tileX: 98,
+        tileY: 452,
+        label: 'The Wheel Clan — Residential Plaza',
+      }
     }
     if (sp.includes('3da66a8d2d46') || (mapId === 'Wheel Clan' && tx === 68 && ty === 464)) {
-      return { objectName: 'Dwarven Stairs', targetMapId: 'Wheel Clan', tileX: 30, tileY: 465, label: 'The Wheel Clan — Western Quarters' }
+      return {
+        objectName: 'Dwarven Stairs',
+        targetMapId: 'Wheel Clan',
+        tileX: 30,
+        tileY: 465,
+        label: 'The Wheel Clan — Western Quarters',
+      }
     }
     if (sp.includes('0a5424b913d5') || (mapId === 'Wheel Clan' && tx === 29 && ty === 464)) {
-      return { objectName: 'Dwarven Stairs', targetMapId: 'Wheel Clan', tileX: 69, tileY: 465, label: 'The Wheel Clan — Residential Plaza' }
+      return {
+        objectName: 'Dwarven Stairs',
+        targetMapId: 'Wheel Clan',
+        tileX: 69,
+        tileY: 465,
+        label: 'The Wheel Clan — Residential Plaza',
+      }
     }
     if (sp.includes('f5a6daec3c8d') || (mapId === 'Wheel Clan' && tx === 194 && ty === 602)) {
-      return { objectName: 'Royal Corridor Stairs', targetMapId: 'Wheel Clan', tileX: 194, tileY: 548, label: 'The Wheel Clan — Royal Antechamber' }
+      return {
+        objectName: 'Royal Corridor Stairs',
+        targetMapId: 'Wheel Clan',
+        tileX: 194,
+        tileY: 548,
+        label: 'The Wheel Clan — Royal Antechamber',
+      }
     }
     if (sp.includes('04800408b25c') || (mapId === 'Wheel Clan' && tx === 193 && ty === 546)) {
-      return { objectName: 'Royal Corridor Stairs', targetMapId: 'Wheel Clan', tileX: 193, tileY: 605, label: 'The Wheel Clan — Upper Halls' }
+      return {
+        objectName: 'Royal Corridor Stairs',
+        targetMapId: 'Wheel Clan',
+        tileX: 193,
+        tileY: 605,
+        label: 'The Wheel Clan — Upper Halls',
+      }
     }
     if (sp.includes('3bb5e3a2d7e8') || (mapId === 'Wheel Clan' && tx === 255 && ty === 602)) {
-      return { objectName: 'East Gallery Stairs', targetMapId: 'Wheel Clan', tileX: 254, tileY: 548, label: 'The Wheel Clan — East Royal Gallery' }
+      return {
+        objectName: 'East Gallery Stairs',
+        targetMapId: 'Wheel Clan',
+        tileX: 254,
+        tileY: 548,
+        label: 'The Wheel Clan — East Royal Gallery',
+      }
     }
     if (sp.includes('8facafd100ab') || (mapId === 'Wheel Clan' && tx === 253 && ty === 546)) {
-      return { objectName: 'East Gallery Stairs', targetMapId: 'Wheel Clan', tileX: 254, tileY: 605, label: 'The Wheel Clan — Upper Halls' }
+      return {
+        objectName: 'East Gallery Stairs',
+        targetMapId: 'Wheel Clan',
+        tileX: 254,
+        tileY: 605,
+        label: 'The Wheel Clan — Upper Halls',
+      }
     }
     if (sp.includes('7085e6903168') || (mapId === 'Wheel Clan' && tx === 224 && ty === 524)) {
-      return { objectName: 'Throne Room Entry', targetMapId: 'Wheel Clan', tileX: 224, tileY: 486, label: "The Wheel Clan — Randver's Throne Room" }
+      return {
+        objectName: 'Throne Room Entry',
+        targetMapId: 'Wheel Clan',
+        tileX: 224,
+        tileY: 486,
+        label: "The Wheel Clan — Randver's Throne Room",
+      }
     }
     if (sp.includes('01060277cd06') || (mapId === 'Wheel Clan' && tx === 224 && ty === 487)) {
-      return { objectName: 'Throne Room Exit', targetMapId: 'Wheel Clan', tileX: 223, tileY: 525, label: 'The Wheel Clan — Royal Antechamber' }
+      return {
+        objectName: 'Throne Room Exit',
+        targetMapId: 'Wheel Clan',
+        tileX: 223,
+        tileY: 525,
+        label: 'The Wheel Clan — Royal Antechamber',
+      }
     }
     if (
-      sp.includes('995b2fd2caa6')
-      || sp.includes('16a264986042')
-      || (mapId === 'Wheel Clan' && (tx === 224 || tx === 220) && ty === 478)
+      sp.includes('995b2fd2caa6') ||
+      sp.includes('16a264986042') ||
+      (mapId === 'Wheel Clan' && (tx === 224 || tx === 220) && ty === 478)
     ) {
-      return { objectName: 'Secret Stone Passage', targetMapId: 'Wheel Clan', tileX: 372, tileY: 79, label: "The Wheel Clan — King Loghaire's Exile Chamber" }
+      return {
+        objectName: 'Secret Stone Passage',
+        targetMapId: 'Wheel Clan',
+        tileX: 372,
+        tileY: 79,
+        label: "The Wheel Clan — King Loghaire's Exile Chamber",
+      }
     }
     if (sp.includes('57d74d52b2d4') || (mapId === 'Wheel Clan' && tx === 377 && ty === 86)) {
-      return { objectName: 'Secret Stone Stairs', targetMapId: 'Wheel Clan', tileX: 224, tileY: 481, label: "The Wheel Clan — Randver's Throne Room" }
+      return {
+        objectName: 'Secret Stone Stairs',
+        targetMapId: 'Wheel Clan',
+        tileX: 224,
+        tileY: 481,
+        label: "The Wheel Clan — Randver's Throne Room",
+      }
     }
     if (sp.includes('42e560fa03b2') || (mapId === 'Wheel Clan' && tx === 197 && ty === 535)) {
-      return { objectName: 'Dredge Descent', targetMapId: 'Wheel Clan', tileX: 263, tileY: 162, label: 'The Wheel Clan — The Dredge' }
+      return {
+        objectName: 'Dredge Descent',
+        targetMapId: 'Wheel Clan',
+        tileX: 263,
+        tileY: 162,
+        label: 'The Wheel Clan — The Dredge',
+      }
     }
     if (sp.includes('1506a1212a07') || (mapId === 'Wheel Clan' && tx === 262 && ty === 160)) {
-      return { objectName: 'Dredge Ascent', targetMapId: 'Wheel Clan', tileX: 198, tileY: 536, label: 'The Wheel Clan — Royal Antechamber' }
+      return {
+        objectName: 'Dredge Ascent',
+        targetMapId: 'Wheel Clan',
+        tileX: 198,
+        tileY: 536,
+        label: 'The Wheel Clan — Royal Antechamber',
+      }
     }
     if (mapId === 'Arcanum1-024-fixed' && Math.abs(tx - 48133) <= 3 && Math.abs(ty - 75983) <= 3) {
-      return { objectName: 'Stillwater Cave Entrance', targetMapId: 'Stillwater Giants Cave', tileX: 2095, tileY: 2083, label: 'Stillwater Giant\'s Cave' }
+      return {
+        objectName: 'Stillwater Cave Entrance',
+        targetMapId: 'Stillwater Giants Cave',
+        tileX: 2095,
+        tileY: 2083,
+        label: "Stillwater Giant's Cave",
+      }
     }
     if (mapId === 'Stillwater Giants Cave' && Math.abs(tx - 2095) <= 4 && Math.abs(ty - 2085) <= 4) {
-      return { objectName: 'Cave Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 48133, tileY: 75986, label: 'Stillwater — North Hills' }
+      return {
+        objectName: 'Cave Exit',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 48133,
+        tileY: 75986,
+        label: 'Stillwater — North Hills',
+      }
     }
     if (sp.includes('82b7a6ddd445') || (mapId === 'Qintarra' && tx === 2032 && ty === 2006)) {
-      return { objectName: 'Qintarra Exit Passage', targetMapId: 'Arcanum1-024-fixed', tileX: 42009, tileY: 98910, label: 'Glimmering Forest — Qintarra Gate' }
+      return {
+        objectName: 'Qintarra Exit Passage',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 42009,
+        tileY: 98910,
+        label: 'Glimmering Forest — Qintarra Gate',
+      }
     }
     if (sp.includes('4f4cbc942e7f') || (mapId === 'Qintarra' && tx === 2063 && ty === 1974)) {
-      return { objectName: "Queen's Chambers Door", targetMapId: 'Qintarra-Queens Chambers', tileX: 99, tileY: 100, label: "Qintarra — The Silver Lady's Sanctuary" }
+      return {
+        objectName: "Queen's Chambers Door",
+        targetMapId: 'Qintarra-Queens Chambers',
+        tileX: 99,
+        tileY: 100,
+        label: "Qintarra — The Silver Lady's Sanctuary",
+      }
     }
     if (sp.includes('3a3ec634dd2f') || (mapId === 'Qintarra-Queens Chambers' && tx === 99 && ty === 102)) {
-      return { objectName: "Sanctuary Exit", targetMapId: 'Qintarra', tileX: 2064, tileY: 1975, label: 'Qintarra — Royal Platform' }
+      return {
+        objectName: 'Sanctuary Exit',
+        targetMapId: 'Qintarra',
+        tileX: 2064,
+        tileY: 1975,
+        label: 'Qintarra — Royal Platform',
+      }
     }
     if (sp.includes('ae43f9d2ed8a') || (mapId === 'Arcanum1-024-fixed' && tx === 18912 && ty === 96387)) {
-      return { objectName: "T'sen-Ang Tree Lift", targetMapId: "T'sen-Ang", tileX: 2038, tileY: 2040, label: "T'sen-Ang — Dark Elf Treetop Walkways" }
+      return {
+        objectName: "T'sen-Ang Tree Lift",
+        targetMapId: "T'sen-Ang",
+        tileX: 2038,
+        tileY: 2040,
+        label: "T'sen-Ang — Dark Elf Treetop Walkways",
+      }
     }
     if (
-      sp.includes('2f8155e0c467')
-      || sp.includes('fcb2930c3f9b')
-      || (mapId === "T'sen-Ang" && ((tx === 2038 && ty === 2037) || (tx === 2035 && ty === 2033)))
+      sp.includes('2f8155e0c467') ||
+      sp.includes('fcb2930c3f9b') ||
+      (mapId === "T'sen-Ang" && ((tx === 2038 && ty === 2037) || (tx === 2035 && ty === 2033)))
     ) {
-      return { objectName: "T'sen-Ang Forest Descent", targetMapId: 'Arcanum1-024-fixed', tileX: 18909, tileY: 96390, label: "Glimmering Forest — Beneath T'sen-Ang" }
+      return {
+        objectName: "T'sen-Ang Forest Descent",
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 18909,
+        tileY: 96390,
+        label: "Glimmering Forest — Beneath T'sen-Ang",
+      }
     }
     if (sp.includes('96cd69a77646') || (mapId === "T'sen-Ang" && tx === 2008 && ty === 2006)) {
-      return { objectName: "M'in Gorad's Chamber Door", targetMapId: "T'sen-Ang", tileX: 1955, tileY: 1939, label: "T'sen-Ang — M'in Gorad's Sanctum" }
+      return {
+        objectName: "M'in Gorad's Chamber Door",
+        targetMapId: "T'sen-Ang",
+        tileX: 1955,
+        tileY: 1939,
+        label: "T'sen-Ang — M'in Gorad's Sanctum",
+      }
     }
     if (sp.includes('90438db47cb7') || (mapId === "T'sen-Ang" && tx === 1955 && ty === 1942)) {
-      return { objectName: 'Sanctum Exit', targetMapId: "T'sen-Ang", tileX: 2008, tileY: 2007, label: "T'sen-Ang — Upper Canopy" }
+      return {
+        objectName: 'Sanctum Exit',
+        targetMapId: "T'sen-Ang",
+        tileX: 2008,
+        tileY: 2007,
+        label: "T'sen-Ang — Upper Canopy",
+      }
     }
     if (sp.includes('9fc9ed9364da') || (mapId === 'Arcanum1-024-fixed' && tx === 116817 && ty === 102645)) {
-      return { objectName: 'First Panarii Temple Entrance', targetMapId: 'Caladon-Panarrii Temple', tileX: 96, tileY: 124, label: 'Caladon — First Panarii Temple' }
+      return {
+        objectName: 'First Panarii Temple Entrance',
+        targetMapId: 'Caladon-Panarrii Temple',
+        tileX: 96,
+        tileY: 124,
+        label: 'Caladon — First Panarii Temple',
+      }
     }
     if (sp.includes('eb047445768f') || (mapId === 'Caladon-Panarrii Temple' && tx === 96 && ty === 127)) {
-      return { objectName: 'Temple Courtyard Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 116816, tileY: 102647, label: 'Caladon — Panarii Temple Courtyard' }
+      return {
+        objectName: 'Temple Courtyard Exit',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 116816,
+        tileY: 102647,
+        label: 'Caladon — Panarii Temple Courtyard',
+      }
     }
     if (sp.includes('ed6e98d2d5e4') || (mapId === 'Caladon-Panarrii Temple' && tx === 94 && ty === 46)) {
-      return { objectName: 'Catacomb Stairs Down', targetMapId: 'Caladon-Panarrii Temple', tileX: 36, tileY: 129, label: "First Panarii Temple — Nasrudin's Crypt" }
+      return {
+        objectName: 'Catacomb Stairs Down',
+        targetMapId: 'Caladon-Panarrii Temple',
+        tileX: 36,
+        tileY: 129,
+        label: "First Panarii Temple — Nasrudin's Crypt",
+      }
     }
     if (sp.includes('2b5438854d98') || (mapId === 'Caladon-Panarrii Temple' && tx === 34 && ty === 130)) {
-      return { objectName: 'Catacomb Stairs Up', targetMapId: 'Caladon-Panarrii Temple', tileX: 93, tileY: 47, label: 'First Panarii Temple — Inner Hall' }
+      return {
+        objectName: 'Catacomb Stairs Up',
+        targetMapId: 'Caladon-Panarrii Temple',
+        tileX: 93,
+        tileY: 47,
+        label: 'First Panarii Temple — Inner Hall',
+      }
     }
     if (sp.includes('a02455a874f8') || (mapId === 'Caladon-Panarrii Temple' && tx === 78 && ty === 62)) {
-      return { objectName: 'High Priesthood Stairs', targetMapId: 'Caladon-Panarrii Temple', tileX: 149, tileY: 117, label: "First Panarii Temple — K'an Hua's Sanctum" }
+      return {
+        objectName: 'High Priesthood Stairs',
+        targetMapId: 'Caladon-Panarrii Temple',
+        tileX: 149,
+        tileY: 117,
+        label: "First Panarii Temple — K'an Hua's Sanctum",
+      }
     }
     if (sp.includes('1691dd896c32') || (mapId === 'Caladon-Panarrii Temple' && tx === 146 && ty === 118)) {
-      return { objectName: 'High Priesthood Exit', targetMapId: 'Caladon-Panarrii Temple', tileX: 79, tileY: 61, label: 'First Panarii Temple — Inner Hall' }
+      return {
+        objectName: 'High Priesthood Exit',
+        targetMapId: 'Caladon-Panarrii Temple',
+        tileX: 79,
+        tileY: 61,
+        label: 'First Panarii Temple — Inner Hall',
+      }
     }
     if (sp.includes('c2f688ff825b') || (mapId === 'Arcanum1-024-fixed' && tx === 96651 && ty === 112027)) {
-      return { objectName: "Mannox's Stone Vault", targetMapId: "Mannox's Hole", tileX: 89, tileY: 163, label: 'Roseborough — Hidden Tomb of Saint Mannox' }
+      return {
+        objectName: "Mannox's Stone Vault",
+        targetMapId: "Mannox's Hole",
+        tileX: 89,
+        tileY: 163,
+        label: 'Roseborough — Hidden Tomb of Saint Mannox',
+      }
     }
     if (sp.includes('afc1b06ea7b1') || (mapId === "Mannox's Hole" && tx === 90 && ty === 162)) {
-      return { objectName: 'Vault Ladder Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 96650, tileY: 112028, label: 'Roseborough — Coastal Cliffs' }
+      return {
+        objectName: 'Vault Ladder Exit',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 96650,
+        tileY: 112028,
+        label: 'Roseborough — Coastal Cliffs',
+      }
     }
     if (sp.includes('13c1320e') || (mapId === 'Arcanum1-024-fixed' && tx === 31171 && ty === 28376)) {
-      return { objectName: 'Tulla Sanctum Entrance', targetMapId: 'Tulla Interior', tileX: 221, tileY: 507, label: 'Tulla — Great Hall of the Mage-Masters' }
+      return {
+        objectName: 'Tulla Sanctum Entrance',
+        targetMapId: 'Tulla Interior',
+        tileX: 221,
+        tileY: 507,
+        label: 'Tulla — Great Hall of the Mage-Masters',
+      }
     }
     if (sp.includes('5d2d4e13e787') || (mapId === 'Tulla Interior' && tx === 221 && ty === 510)) {
-      return { objectName: 'Tulla Courtyard Door', targetMapId: 'Arcanum1-024-fixed', tileX: 31171, tileY: 28378, label: "Tulla — Pelojian's Courtyard" }
+      return {
+        objectName: 'Tulla Courtyard Door',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 31171,
+        tileY: 28378,
+        label: "Tulla — Pelojian's Courtyard",
+      }
     }
     if (sp.includes('be855ea13e72') || (mapId === 'Tulla Interior' && tx === 218 && ty === 282)) {
-      return { objectName: "Simeon Tor's Sanctum Door", targetMapId: 'Tulla Interior', tileX: 218, tileY: 165, label: "Tulla — Master Simeon Tor's Sanctum" }
+      return {
+        objectName: "Simeon Tor's Sanctum Door",
+        targetMapId: 'Tulla Interior',
+        tileX: 218,
+        tileY: 165,
+        label: "Tulla — Master Simeon Tor's Sanctum",
+      }
     }
     if (sp.includes('5225440e1abf') || (mapId === 'Tulla Interior' && tx === 219 && ty === 169)) {
-      return { objectName: 'Sanctum Descent Door', targetMapId: 'Tulla Interior', tileX: 217, tileY: 284, label: 'Tulla — Hall of Divination' }
+      return {
+        objectName: 'Sanctum Descent Door',
+        targetMapId: 'Tulla Interior',
+        tileX: 217,
+        tileY: 284,
+        label: 'Tulla — Hall of Divination',
+      }
     }
     if (sp.includes('2fad5cf17e0d') || (mapId === 'Tulla Interior' && tx === 217 && ty === 156)) {
-      return { objectName: 'Ring of Brodgar Teleporter', targetMapId: 'Arcanum1-024-fixed', tileX: 96793, tileY: 111985, label: 'Ring of Brodgar — Standing Stones' }
+      return {
+        objectName: 'Ring of Brodgar Teleporter',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 96793,
+        tileY: 111985,
+        label: 'Ring of Brodgar — Standing Stones',
+      }
     }
     if (sp.includes('90f1db7c2aeb') || (mapId === 'Arcanum1-024-fixed' && tx === 37486 && ty === 19689)) {
-      return { objectName: 'Vendigroth Subterranean Entrance', targetMapId: 'Vendigroth Underground', tileX: 2038, tileY: 2051, label: 'Vendigroth Ruins — Underground Level 1' }
+      return {
+        objectName: 'Vendigroth Subterranean Entrance',
+        targetMapId: 'Vendigroth Underground',
+        tileX: 2038,
+        tileY: 2051,
+        label: 'Vendigroth Ruins — Underground Level 1',
+      }
     }
     if (sp.includes('f2832b8292a1') || (mapId === 'Vendigroth Underground' && tx === 2038 && ty === 2050)) {
-      return { objectName: 'Vendigroth Surface Stairs', targetMapId: 'Arcanum1-024-fixed', tileX: 37487, tileY: 19689, label: 'Vendigroth Wastes — Surface Ruins' }
+      return {
+        objectName: 'Vendigroth Surface Stairs',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 37487,
+        tileY: 19689,
+        label: 'Vendigroth Wastes — Surface Ruins',
+      }
     }
     if (sp.includes('621771e8b4b9') || (mapId === 'Vendigroth Underground' && tx === 1982 && ty === 2094)) {
-      return { objectName: 'Vendigroth Shaft Down (L2)', targetMapId: 'Vendigroth Underground', tileX: 2033, tileY: 1951, label: 'Vendigroth Underground — Level 2' }
+      return {
+        objectName: 'Vendigroth Shaft Down (L2)',
+        targetMapId: 'Vendigroth Underground',
+        tileX: 2033,
+        tileY: 1951,
+        label: 'Vendigroth Underground — Level 2',
+      }
     }
     if (sp.includes('845bf4588d9c') || (mapId === 'Vendigroth Underground' && tx === 2034 && ty === 1950)) {
-      return { objectName: 'Vendigroth Shaft Up (L1)', targetMapId: 'Vendigroth Underground', tileX: 1982, tileY: 2094, label: 'Vendigroth Underground — Level 1' }
+      return {
+        objectName: 'Vendigroth Shaft Up (L1)',
+        targetMapId: 'Vendigroth Underground',
+        tileX: 1982,
+        tileY: 2094,
+        label: 'Vendigroth Underground — Level 1',
+      }
     }
     if (sp.includes('04ff3cfe1c12') || (mapId === 'Vendigroth Underground' && tx === 1998 && ty === 1964)) {
-      return { objectName: 'Vendigroth Shaft Down (L3)', targetMapId: 'Vendigroth Underground', tileX: 2032, tileY: 1803, label: 'Vendigroth Underground — Level 3' }
+      return {
+        objectName: 'Vendigroth Shaft Down (L3)',
+        targetMapId: 'Vendigroth Underground',
+        tileX: 2032,
+        tileY: 1803,
+        label: 'Vendigroth Underground — Level 3',
+      }
     }
     if (sp.includes('a18b3b4d6c8b') || (mapId === 'Vendigroth Underground' && tx === 2032 && ty === 1802)) {
-      return { objectName: 'Vendigroth Shaft Up (L2)', targetMapId: 'Vendigroth Underground', tileX: 1998, tileY: 1963, label: 'Vendigroth Underground — Level 2' }
+      return {
+        objectName: 'Vendigroth Shaft Up (L2)',
+        targetMapId: 'Vendigroth Underground',
+        tileX: 1998,
+        tileY: 1963,
+        label: 'Vendigroth Underground — Level 2',
+      }
     }
     if (sp.includes('3140188c8623') || (mapId === 'Vendigroth Underground' && tx === 1999 && ty === 1878)) {
-      return { objectName: 'Vendigroth Shaft Down (L4)', targetMapId: 'Vendigroth Underground', tileX: 1994, tileY: 1708, label: 'Vendigroth Underground — Sunken City Plaza (Level 4)' }
+      return {
+        objectName: 'Vendigroth Shaft Down (L4)',
+        targetMapId: 'Vendigroth Underground',
+        tileX: 1994,
+        tileY: 1708,
+        label: 'Vendigroth Underground — Sunken City Plaza (Level 4)',
+      }
     }
     if (sp.includes('78d7fe14c550') || (mapId === 'Vendigroth Underground' && tx === 1998 && ty === 1708)) {
-      return { objectName: 'Vendigroth Shaft Up (L3)', targetMapId: 'Vendigroth Underground', tileX: 1998, tileY: 1882, label: 'Vendigroth Underground — Level 3' }
+      return {
+        objectName: 'Vendigroth Shaft Up (L3)',
+        targetMapId: 'Vendigroth Underground',
+        tileX: 1998,
+        tileY: 1882,
+        label: 'Vendigroth Underground — Level 3',
+      }
     }
     if (sp.includes('7a2dd63b4d6f') || (mapId === 'Vendigroth Underground' && tx === 2019 && ty === 1697)) {
-      return { objectName: 'Vendigroth Great Laboratory Archway', targetMapId: 'Vendigroth Underground', tileX: 2008, tileY: 1594, label: 'Vendigroth Underground — Great Laboratory' }
-    }
-    if (sp.includes('b43230fbc42f') || sp.includes('1f9506436bf4') || (mapId === 'Vendigroth Underground' && ((tx === 2009 && ty === 1598) || (tx === 2011 && ty === 1602)))) {
-      return { objectName: 'Vendigroth Plaza Exit', targetMapId: 'Vendigroth Underground', tileX: 2020, tileY: 1700, label: 'Vendigroth Underground — Sunken City Plaza' }
-    }
-    if (sp.includes('5050fc67f27d') || (mapId === 'Vendigroth Underground' && tx === 2007 && ty === 1527)) {
-      return { objectName: 'Vendigroth Deep Vault Stairs', targetMapId: 'Vendigroth Underground', tileX: 2042, tileY: 1444, label: 'Vendigroth Underground — Bottom Vault (Level 5)' }
-    }
-    if (sp.includes('9f5769d1d66a') || (mapId === 'Vendigroth Underground' && tx === 2041 && ty === 1446)) {
-      return { objectName: 'Vendigroth Laboratory Stairs Up', targetMapId: 'Vendigroth Underground', tileX: 2008, tileY: 1530, label: 'Vendigroth Underground — Great Laboratory' }
-    }
-    if (sp.includes('707ba1a90444') || sp.includes('9c428924b8af') || (mapId === 'Void' && tx === 1185 && ty === 1050)) {
-      return { objectName: 'Void Arrival Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
-    }
-    if (sp.includes('70d8e714f470') || (mapId === 'Void' && tx === 1046 && ty === 1037)) {
-      return { objectName: "Void Teleporter (Arronax's Prison)", targetMapId: 'Void', tileX: 1126, tileY: 932, label: "The Void — Arronax's Prison Island" }
-    }
-    if (sp.includes('de10518c6144') || (mapId === 'Void' && tx === 1037 && ty === 1047)) {
-      return { objectName: "Void Teleporter (Kryggird's Cave)", targetMapId: 'Void', tileX: 996, tileY: 957, label: "The Void — Island of Kryggird's Falchion" }
-    }
-    if (sp.includes('8707d9c1006e') || (mapId === 'Void' && tx === 1039 && ty === 1055)) {
-      return { objectName: "Void Teleporter (Kerghan's Castle)", targetMapId: 'Void', tileX: 871, tileY: 1052, label: "The Void — Kerghan's Fortress Approach" }
-    }
-    if (sp.includes('b7e46c4b570a') || (mapId === 'Void' && tx === 1050 && ty === 1049)) {
-      return { objectName: 'Void Return Teleporter', targetMapId: 'Void', tileX: 1180, tileY: 1055, label: 'The Void — Arrival Island' }
-    }
-    if (sp.includes('8574bf7489ac') || sp.includes('dcb47089d72b') || (mapId === 'Void' && ((tx === 1125 && ty === 937) || (tx === 1124 && ty === 933)))) {
-      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
-    }
-    if (sp.includes('91c80a19c553') || (mapId === 'Void' && tx === 982 && ty === 937)) {
-      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
-    }
-    if (sp.includes('647eaa4c5efd') || (mapId === 'Void' && tx === 875 && ty === 1053)) {
-      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
-    }
-    if (sp.includes('9e4198b75dcb') || (mapId === 'Void' && tx === 1127 && ty === 934)) {
-      return { objectName: "Arronax's Prison Entrance", targetMapId: "VOID - Arronax's Interior", tileX: 349, tileY: 361, label: "The Void — Arronax's Prison" }
-    }
-    if (sp.includes('505914775b8c') || sp.includes('947596ab0932') || (mapId === "VOID - Arronax's Interior" && tx === 346 && ty === 364)) {
-      return { objectName: 'Prison Exit Teleporter', targetMapId: 'Void', tileX: 1126, tileY: 932, label: "The Void — Arronax's Prison Island" }
-    }
-    if (sp.includes('06cd41f7577c') || (mapId === 'Void' && tx === 997 && ty === 957)) {
-      return { objectName: "Cave of Kryggird's Falchion Entrance", targetMapId: "Void - Cave Of Kriggyrd's Falchion", tileX: 379, tileY: 435, label: "The Void — Cave of Kryggird's Falchion" }
-    }
-    if (sp.includes('3e3f162654e2') || (mapId === "Void - Cave Of Kriggyrd's Falchion" && tx === 379 && ty === 441)) {
-      return { objectName: 'Cave Exit Passage', targetMapId: 'Void', tileX: 996, tileY: 957, label: "The Void — Island of Kryggird's Falchion" }
-    }
-    if (sp.includes('4f54b2b27fe4') || (mapId === 'Void' && tx === 871 && ty === 1051)) {
-      return { objectName: "Kerghan's Castle Gate", targetMapId: 'VOID-Kerghans Castle', tileX: 93, tileY: 696, label: "The Void — Kerghan's Castle" }
-    }
-    if (sp.includes('41870d626309') || (mapId === 'VOID-Kerghans Castle' && tx === 94 && ty === 703)) {
-      return { objectName: 'Castle Exterior Gate', targetMapId: 'Void', tileX: 871, tileY: 1052, label: "The Void — Kerghan's Fortress Approach" }
-    }
-    if (sp.includes('f56f44fcbe35') || (mapId === 'VOID-Kerghans Castle' && tx === 93 && ty === 653)) {
-      return { objectName: 'Stargate Chamber Teleporter', targetMapId: 'VOID-Kerghans Castle', tileX: 96, tileY: 563, label: "Kerghan's Castle — Black Mountain Clan Stargate Chamber" }
-    }
-    if (sp.includes('6dd0d65fa66c') || (mapId === 'VOID-Kerghans Castle' && tx === 96 && ty === 565)) {
-      return { objectName: 'Castle Entrance Teleporter', targetMapId: 'VOID-Kerghans Castle', tileX: 93, tileY: 656, label: "Kerghan's Castle — Entrance Hall" }
-    }
-    if (sp.includes('5c3bdcbe36f4') || (mapId === 'VOID-Kerghans Castle' && tx === 106 && ty === 553)) {
-      return { objectName: 'Upper Sanctum Teleporter', targetMapId: 'VOID-Kerghans Castle', tileX: 73, tileY: 439, label: "Kerghan's Castle — Upper Sanctum Halls" }
-    }
-    if (sp.includes('5b52365f7f09') || (mapId === 'VOID-Kerghans Castle' && tx === 71 && ty === 439)) {
-      return { objectName: 'Stargate Chamber Teleporter', targetMapId: 'VOID-Kerghans Castle', tileX: 104, tileY: 553, label: "Kerghan's Castle — Black Mountain Clan Stargate Chamber" }
+      return {
+        objectName: 'Vendigroth Great Laboratory Archway',
+        targetMapId: 'Vendigroth Underground',
+        tileX: 2008,
+        tileY: 1594,
+        label: 'Vendigroth Underground — Great Laboratory',
+      }
     }
     if (
-      sp.includes('6498c7045b44')
-      || sp.includes('0dc2c0e377af')
-      || sp.includes('9f2d7e537e06')
-      || (mapId === 'VOID-Kerghans Castle' && (tx === 112 || tx === 122) && ty === 428)
+      sp.includes('b43230fbc42f') ||
+      sp.includes('1f9506436bf4') ||
+      (mapId === 'Vendigroth Underground' && ((tx === 2009 && ty === 1598) || (tx === 2011 && ty === 1602)))
     ) {
-      return { objectName: "Kerghan's Sanctum Teleporter", targetMapId: 'VOID-Kerghans Castle', tileX: 667, tileY: 96, label: "Kerghan's Castle — Inner Throne Sanctum" }
+      return {
+        objectName: 'Vendigroth Plaza Exit',
+        targetMapId: 'Vendigroth Underground',
+        tileX: 2020,
+        tileY: 1700,
+        label: 'Vendigroth Underground — Sunken City Plaza',
+      }
+    }
+    if (sp.includes('5050fc67f27d') || (mapId === 'Vendigroth Underground' && tx === 2007 && ty === 1527)) {
+      return {
+        objectName: 'Vendigroth Deep Vault Stairs',
+        targetMapId: 'Vendigroth Underground',
+        tileX: 2042,
+        tileY: 1444,
+        label: 'Vendigroth Underground — Bottom Vault (Level 5)',
+      }
+    }
+    if (sp.includes('9f5769d1d66a') || (mapId === 'Vendigroth Underground' && tx === 2041 && ty === 1446)) {
+      return {
+        objectName: 'Vendigroth Laboratory Stairs Up',
+        targetMapId: 'Vendigroth Underground',
+        tileX: 2008,
+        tileY: 1530,
+        label: 'Vendigroth Underground — Great Laboratory',
+      }
+    }
+    if (
+      sp.includes('707ba1a90444') ||
+      sp.includes('9c428924b8af') ||
+      (mapId === 'Void' && tx === 1185 && ty === 1050)
+    ) {
+      return {
+        objectName: 'Void Arrival Teleporter',
+        targetMapId: 'Void',
+        tileX: 1049,
+        tileY: 1049,
+        label: 'The Void — Central Nexus Island',
+      }
+    }
+    if (sp.includes('70d8e714f470') || (mapId === 'Void' && tx === 1046 && ty === 1037)) {
+      return {
+        objectName: "Void Teleporter (Arronax's Prison)",
+        targetMapId: 'Void',
+        tileX: 1126,
+        tileY: 932,
+        label: "The Void — Arronax's Prison Island",
+      }
+    }
+    if (sp.includes('de10518c6144') || (mapId === 'Void' && tx === 1037 && ty === 1047)) {
+      return {
+        objectName: "Void Teleporter (Kryggird's Cave)",
+        targetMapId: 'Void',
+        tileX: 996,
+        tileY: 957,
+        label: "The Void — Island of Kryggird's Falchion",
+      }
+    }
+    if (sp.includes('8707d9c1006e') || (mapId === 'Void' && tx === 1039 && ty === 1055)) {
+      return {
+        objectName: "Void Teleporter (Kerghan's Castle)",
+        targetMapId: 'Void',
+        tileX: 871,
+        tileY: 1052,
+        label: "The Void — Kerghan's Fortress Approach",
+      }
+    }
+    if (sp.includes('b7e46c4b570a') || (mapId === 'Void' && tx === 1050 && ty === 1049)) {
+      return {
+        objectName: 'Void Return Teleporter',
+        targetMapId: 'Void',
+        tileX: 1180,
+        tileY: 1055,
+        label: 'The Void — Arrival Island',
+      }
+    }
+    if (
+      sp.includes('8574bf7489ac') ||
+      sp.includes('dcb47089d72b') ||
+      (mapId === 'Void' && ((tx === 1125 && ty === 937) || (tx === 1124 && ty === 933)))
+    ) {
+      return {
+        objectName: 'Void Hub Return Teleporter',
+        targetMapId: 'Void',
+        tileX: 1049,
+        tileY: 1049,
+        label: 'The Void — Central Nexus Island',
+      }
+    }
+    if (sp.includes('91c80a19c553') || (mapId === 'Void' && tx === 982 && ty === 937)) {
+      return {
+        objectName: 'Void Hub Return Teleporter',
+        targetMapId: 'Void',
+        tileX: 1049,
+        tileY: 1049,
+        label: 'The Void — Central Nexus Island',
+      }
+    }
+    if (sp.includes('647eaa4c5efd') || (mapId === 'Void' && tx === 875 && ty === 1053)) {
+      return {
+        objectName: 'Void Hub Return Teleporter',
+        targetMapId: 'Void',
+        tileX: 1049,
+        tileY: 1049,
+        label: 'The Void — Central Nexus Island',
+      }
+    }
+    if (sp.includes('9e4198b75dcb') || (mapId === 'Void' && tx === 1127 && ty === 934)) {
+      return {
+        objectName: "Arronax's Prison Entrance",
+        targetMapId: "VOID - Arronax's Interior",
+        tileX: 349,
+        tileY: 361,
+        label: "The Void — Arronax's Prison",
+      }
+    }
+    if (
+      sp.includes('505914775b8c') ||
+      sp.includes('947596ab0932') ||
+      (mapId === "VOID - Arronax's Interior" && tx === 346 && ty === 364)
+    ) {
+      return {
+        objectName: 'Prison Exit Teleporter',
+        targetMapId: 'Void',
+        tileX: 1126,
+        tileY: 932,
+        label: "The Void — Arronax's Prison Island",
+      }
+    }
+    if (sp.includes('06cd41f7577c') || (mapId === 'Void' && tx === 997 && ty === 957)) {
+      return {
+        objectName: "Cave of Kryggird's Falchion Entrance",
+        targetMapId: "Void - Cave Of Kriggyrd's Falchion",
+        tileX: 379,
+        tileY: 435,
+        label: "The Void — Cave of Kryggird's Falchion",
+      }
+    }
+    if (sp.includes('3e3f162654e2') || (mapId === "Void - Cave Of Kriggyrd's Falchion" && tx === 379 && ty === 441)) {
+      return {
+        objectName: 'Cave Exit Passage',
+        targetMapId: 'Void',
+        tileX: 996,
+        tileY: 957,
+        label: "The Void — Island of Kryggird's Falchion",
+      }
+    }
+    if (sp.includes('4f54b2b27fe4') || (mapId === 'Void' && tx === 871 && ty === 1051)) {
+      return {
+        objectName: "Kerghan's Castle Gate",
+        targetMapId: 'VOID-Kerghans Castle',
+        tileX: 93,
+        tileY: 696,
+        label: "The Void — Kerghan's Castle",
+      }
+    }
+    if (sp.includes('41870d626309') || (mapId === 'VOID-Kerghans Castle' && tx === 94 && ty === 703)) {
+      return {
+        objectName: 'Castle Exterior Gate',
+        targetMapId: 'Void',
+        tileX: 871,
+        tileY: 1052,
+        label: "The Void — Kerghan's Fortress Approach",
+      }
+    }
+    if (sp.includes('f56f44fcbe35') || (mapId === 'VOID-Kerghans Castle' && tx === 93 && ty === 653)) {
+      return {
+        objectName: 'Stargate Chamber Teleporter',
+        targetMapId: 'VOID-Kerghans Castle',
+        tileX: 96,
+        tileY: 563,
+        label: "Kerghan's Castle — Black Mountain Clan Stargate Chamber",
+      }
+    }
+    if (sp.includes('6dd0d65fa66c') || (mapId === 'VOID-Kerghans Castle' && tx === 96 && ty === 565)) {
+      return {
+        objectName: 'Castle Entrance Teleporter',
+        targetMapId: 'VOID-Kerghans Castle',
+        tileX: 93,
+        tileY: 656,
+        label: "Kerghan's Castle — Entrance Hall",
+      }
+    }
+    if (sp.includes('5c3bdcbe36f4') || (mapId === 'VOID-Kerghans Castle' && tx === 106 && ty === 553)) {
+      return {
+        objectName: 'Upper Sanctum Teleporter',
+        targetMapId: 'VOID-Kerghans Castle',
+        tileX: 73,
+        tileY: 439,
+        label: "Kerghan's Castle — Upper Sanctum Halls",
+      }
+    }
+    if (sp.includes('5b52365f7f09') || (mapId === 'VOID-Kerghans Castle' && tx === 71 && ty === 439)) {
+      return {
+        objectName: 'Stargate Chamber Teleporter',
+        targetMapId: 'VOID-Kerghans Castle',
+        tileX: 104,
+        tileY: 553,
+        label: "Kerghan's Castle — Black Mountain Clan Stargate Chamber",
+      }
+    }
+    if (
+      sp.includes('6498c7045b44') ||
+      sp.includes('0dc2c0e377af') ||
+      sp.includes('9f2d7e537e06') ||
+      (mapId === 'VOID-Kerghans Castle' && (tx === 112 || tx === 122) && ty === 428)
+    ) {
+      return {
+        objectName: "Kerghan's Sanctum Teleporter",
+        targetMapId: 'VOID-Kerghans Castle',
+        tileX: 667,
+        tileY: 96,
+        label: "Kerghan's Castle — Inner Throne Sanctum",
+      }
     }
     if (sp.includes('32ca989c68b1') || (mapId === 'VOID-Kerghans Castle' && tx === 667 && ty === 105)) {
-      return { objectName: 'Castle Halls Teleporter', targetMapId: 'VOID-Kerghans Castle', tileX: 109, tileY: 426, label: "Kerghan's Castle — Upper Sanctum Halls" }
+      return {
+        objectName: 'Castle Halls Teleporter',
+        targetMapId: 'VOID-Kerghans Castle',
+        tileX: 109,
+        tileY: 426,
+        label: "Kerghan's Castle — Upper Sanctum Halls",
+      }
     }
     // Void Floating Exile Islands (Gorgoth, Kraka-tur, Bane of Kree, and outer ring)
     if (sp.includes('fc50a52750aa') || (mapId === 'Void' && tx === 1039 && ty === 1039)) {
-      return { objectName: "Void Teleporter (Gorgoth's Island)", targetMapId: 'Void', tileX: 843, tileY: 942, label: "The Void — Gorgoth's Island" }
+      return {
+        objectName: "Void Teleporter (Gorgoth's Island)",
+        targetMapId: 'Void',
+        tileX: 843,
+        tileY: 942,
+        label: "The Void — Gorgoth's Island",
+      }
     }
-    if (sp.includes('4a5619a642de') || sp.includes('7a55f814ab14') || (mapId === 'Void' && ((tx === 843 && ty === 942) || (tx === 876 && ty === 940)))) {
-      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    if (
+      sp.includes('4a5619a642de') ||
+      sp.includes('7a55f814ab14') ||
+      (mapId === 'Void' && ((tx === 843 && ty === 942) || (tx === 876 && ty === 940)))
+    ) {
+      return {
+        objectName: 'Void Hub Return Teleporter',
+        targetMapId: 'Void',
+        tileX: 1049,
+        tileY: 1049,
+        label: 'The Void — Central Nexus Island',
+      }
     }
     if (sp.includes('70569ebd203a') || (mapId === 'Void' && tx === 1056 && ty === 1060)) {
-      return { objectName: "Void Teleporter (Kraka-tur's Island)", targetMapId: 'Void', tileX: 1060, tileY: 1173, label: "The Void — Kraka-tur's Island" }
+      return {
+        objectName: "Void Teleporter (Kraka-tur's Island)",
+        targetMapId: 'Void',
+        tileX: 1060,
+        tileY: 1173,
+        label: "The Void — Kraka-tur's Island",
+      }
     }
-    if (sp.includes('4efb181dcd30') || sp.includes('8ad5f3e0808e') || (mapId === 'Void' && ((tx === 1060 && ty === 1173) || (tx === 1048 && ty === 1176)))) {
-      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    if (
+      sp.includes('4efb181dcd30') ||
+      sp.includes('8ad5f3e0808e') ||
+      (mapId === 'Void' && ((tx === 1060 && ty === 1173) || (tx === 1048 && ty === 1176)))
+    ) {
+      return {
+        objectName: 'Void Hub Return Teleporter',
+        targetMapId: 'Void',
+        tileX: 1049,
+        tileY: 1049,
+        label: 'The Void — Central Nexus Island',
+      }
     }
     if (sp.includes('79041b21ae1c') || (mapId === 'Void' && tx === 1047 && ty === 1061)) {
-      return { objectName: 'Void Teleporter (Bane of Kree)', targetMapId: 'Void', tileX: 865, tileY: 1167, label: 'The Void — Island of the Bane of Kree' }
+      return {
+        objectName: 'Void Teleporter (Bane of Kree)',
+        targetMapId: 'Void',
+        tileX: 865,
+        tileY: 1167,
+        label: 'The Void — Island of the Bane of Kree',
+      }
     }
-    if (sp.includes('93add493689a') || sp.includes('40303339c138') || (mapId === 'Void' && ((tx === 865 && ty === 1167) || (tx === 853 && ty === 1167)))) {
-      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    if (
+      sp.includes('93add493689a') ||
+      sp.includes('40303339c138') ||
+      (mapId === 'Void' && ((tx === 865 && ty === 1167) || (tx === 853 && ty === 1167)))
+    ) {
+      return {
+        objectName: 'Void Hub Return Teleporter',
+        targetMapId: 'Void',
+        tileX: 1049,
+        tileY: 1049,
+        label: 'The Void — Central Nexus Island',
+      }
     }
     if (sp.includes('c9b3e995eb74') || (mapId === 'Void' && tx === 1055 && ty === 1038)) {
-      return { objectName: 'Void Teleporter (North Ridge)', targetMapId: 'Void', tileX: 1100, tileY: 947, label: 'The Void — North Ridge Island' }
+      return {
+        objectName: 'Void Teleporter (North Ridge)',
+        targetMapId: 'Void',
+        tileX: 1100,
+        tileY: 947,
+        label: 'The Void — North Ridge Island',
+      }
     }
-    if (sp.includes('409ca0796e9e') || sp.includes('2a39c19e4b84') || (mapId === 'Void' && tx === 1100 && (ty === 947 || ty === 938))) {
-      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    if (
+      sp.includes('409ca0796e9e') ||
+      sp.includes('2a39c19e4b84') ||
+      (mapId === 'Void' && tx === 1100 && (ty === 947 || ty === 938))
+    ) {
+      return {
+        objectName: 'Void Hub Return Teleporter',
+        targetMapId: 'Void',
+        tileX: 1049,
+        tileY: 1049,
+        label: 'The Void — Central Nexus Island',
+      }
     }
     if (sp.includes('4e8210564e86') || (mapId === 'Void' && tx === 1062 && ty === 1046)) {
-      return { objectName: 'Void Teleporter (Beast Hunting Grounds)', targetMapId: 'Void', tileX: 1166, tileY: 1068, label: 'The Void — Beast Hunting Grounds' }
+      return {
+        objectName: 'Void Teleporter (Beast Hunting Grounds)',
+        targetMapId: 'Void',
+        tileX: 1166,
+        tileY: 1068,
+        label: 'The Void — Beast Hunting Grounds',
+      }
     }
     if (sp.includes('83ddd1482778') || (mapId === 'Void' && tx === 1166 && ty === 1068)) {
-      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+      return {
+        objectName: 'Void Hub Return Teleporter',
+        targetMapId: 'Void',
+        tileX: 1049,
+        tileY: 1049,
+        label: 'The Void — Central Nexus Island',
+      }
     }
     if (sp.includes('6776aef253a6') || (mapId === 'Void' && tx === 1062 && ty === 1055)) {
-      return { objectName: 'Void Teleporter (Eastern Ruins)', targetMapId: 'Void', tileX: 1178, tileY: 1159, label: 'The Void — Eastern Ruins Island' }
+      return {
+        objectName: 'Void Teleporter (Eastern Ruins)',
+        targetMapId: 'Void',
+        tileX: 1178,
+        tileY: 1159,
+        label: 'The Void — Eastern Ruins Island',
+      }
     }
-    if (sp.includes('4f47fb707c8d') || sp.includes('67e839997853') || (mapId === 'Void' && ((tx === 1178 && ty === 1159) || (tx === 1165 && ty === 1181)))) {
-      return { objectName: 'Void Hub Return Teleporter', targetMapId: 'Void', tileX: 1049, tileY: 1049, label: 'The Void — Central Nexus Island' }
+    if (
+      sp.includes('4f47fb707c8d') ||
+      sp.includes('67e839997853') ||
+      (mapId === 'Void' && ((tx === 1178 && ty === 1159) || (tx === 1165 && ty === 1181)))
+    ) {
+      return {
+        objectName: 'Void Hub Return Teleporter',
+        targetMapId: 'Void',
+        tileX: 1049,
+        tileY: 1049,
+        label: 'The Void — Central Nexus Island',
+      }
     }
     // Dernholm Castle (5070) & Dernholm Pits (5068)
     if (
-      sp.includes('03fc5a269941')
-      || sp.includes('685c7d9d4980')
-      || sp.includes('6bb874b64d1d')
-      || sp.includes('abe4b5abef9c')
-      || (mapId === 'Arcanum1-024-fixed' && tx >= 105618 && tx <= 105621 && ty === 79071 && rec.base?.type === 'Scenery')
+      sp.includes('03fc5a269941') ||
+      sp.includes('685c7d9d4980') ||
+      sp.includes('6bb874b64d1d') ||
+      sp.includes('abe4b5abef9c') ||
+      (mapId === 'Arcanum1-024-fixed' && tx >= 105618 && tx <= 105621 && ty === 79071 && rec.base?.type === 'Scenery')
     ) {
-      return { objectName: 'Dernholm Castle Entrance', targetMapId: 'Dernholm-Castle', tileX: 225, tileY: 246, label: 'Dernholm Castle — Royal Hall of King Praetor' }
+      return {
+        objectName: 'Dernholm Castle Entrance',
+        targetMapId: 'Dernholm-Castle',
+        tileX: 225,
+        tileY: 246,
+        label: 'Dernholm Castle — Royal Hall of King Praetor',
+      }
     }
     if (sp.includes('cb579df3a120') || (mapId === 'Dernholm-Castle' && tx === 226 && ty === 250)) {
-      return { objectName: 'Dernholm Castle Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 105620, tileY: 79072, label: 'Dernholm — Castle Courtyard' }
+      return {
+        objectName: 'Dernholm Castle Exit',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 105620,
+        tileY: 79072,
+        label: 'Dernholm — Castle Courtyard',
+      }
     }
     if (sp.includes('2361a2562721') || (mapId === 'Arcanum1-024-fixed' && tx === 105609 && ty === 79027)) {
-      return { objectName: 'The Pits of Dernholm', targetMapId: 'Dernholm Pits', tileX: 360, tileY: 414, label: 'The Pits of Dernholm — Prison Cavern' }
+      return {
+        objectName: 'The Pits of Dernholm',
+        targetMapId: 'Dernholm Pits',
+        tileX: 360,
+        tileY: 414,
+        label: 'The Pits of Dernholm — Prison Cavern',
+      }
     }
-    if (sp.includes('672a8386d97d') || sp.includes('ff9639ba1b66') || (mapId === 'Arcanum1-024-fixed' && tx === 105433 && (ty === 79133 || ty === 79134))) {
-      return { objectName: 'Dernholm Cliff Tunnel', targetMapId: 'Dernholm Pits', tileX: 279, tileY: 435, label: 'The Pits of Dernholm — Escape Tunnel' }
+    if (
+      sp.includes('672a8386d97d') ||
+      sp.includes('ff9639ba1b66') ||
+      (mapId === 'Arcanum1-024-fixed' && tx === 105433 && (ty === 79133 || ty === 79134))
+    ) {
+      return {
+        objectName: 'Dernholm Cliff Tunnel',
+        targetMapId: 'Dernholm Pits',
+        tileX: 279,
+        tileY: 435,
+        label: 'The Pits of Dernholm — Escape Tunnel',
+      }
     }
-    if (sp.includes('435146b3e5a1') || sp.includes('506f0d55a9fa') || (mapId === 'Dernholm Pits' && tx === 358 && ty === 414)) {
-      return { objectName: 'Pit Rope Ladder', targetMapId: 'Arcanum1-024-fixed', tileX: 105611, tileY: 79029, label: 'Dernholm — Pit Rim' }
+    if (
+      sp.includes('435146b3e5a1') ||
+      sp.includes('506f0d55a9fa') ||
+      (mapId === 'Dernholm Pits' && tx === 358 && ty === 414)
+    ) {
+      return {
+        objectName: 'Pit Rope Ladder',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 105611,
+        tileY: 79029,
+        label: 'Dernholm — Pit Rim',
+      }
     }
-    if (sp.includes('a0ecdd8819cb') || sp.includes('c6450e03d0c3') || (mapId === 'Dernholm Pits' && tx === 279 && ty === 433)) {
-      return { objectName: 'Pit Escape Passage', targetMapId: 'Arcanum1-024-fixed', tileX: 105437, tileY: 79134, label: 'Dernholm — Western Cliffs' }
+    if (
+      sp.includes('a0ecdd8819cb') ||
+      sp.includes('c6450e03d0c3') ||
+      (mapId === 'Dernholm Pits' && tx === 279 && ty === 433)
+    ) {
+      return {
+        objectName: 'Pit Escape Passage',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 105437,
+        tileY: 79134,
+        label: 'Dernholm — Western Cliffs',
+      }
     }
     // Castle Caladon (5024)
     if (
-      sp.includes('3e9554c7-6bb1')
-      || sp.includes('6a9d8ef5-6899')
-      || sp.includes('e3d916f1-a8f4')
-      || sp.includes('f4b0454e-004a')
-      || (mapId === 'Arcanum1-024-fixed' && tx >= 116893 && tx <= 116896 && ty === 102612 && rec.base?.type === 'Scenery')
+      sp.includes('3e9554c7-6bb1') ||
+      sp.includes('6a9d8ef5-6899') ||
+      sp.includes('e3d916f1-a8f4') ||
+      sp.includes('f4b0454e-004a') ||
+      (mapId === 'Arcanum1-024-fixed' && tx >= 116893 && tx <= 116896 && ty === 102612 && rec.base?.type === 'Scenery')
     ) {
-      return { objectName: 'Castle Caladon Entrance', targetMapId: 'Caladon-Castle Main Floor', tileX: 93, tileY: 502, label: 'Castle Caladon — Royal Palace Hall' }
+      return {
+        objectName: 'Castle Caladon Entrance',
+        targetMapId: 'Caladon-Castle Main Floor',
+        tileX: 93,
+        tileY: 502,
+        label: 'Castle Caladon — Royal Palace Hall',
+      }
     }
     if (
-      sp.includes('106d3628a197')
-      || sp.includes('36d7e1ea5e53')
-      || sp.includes('5992953ca46b')
-      || sp.includes('6cf92c522997')
-      || sp.includes('d64786eab8eb')
-      || (mapId === 'Caladon-Castle Main Floor' && tx >= 93 && tx <= 96 && (ty === 506 || ty === 507))
+      sp.includes('106d3628a197') ||
+      sp.includes('36d7e1ea5e53') ||
+      sp.includes('5992953ca46b') ||
+      sp.includes('6cf92c522997') ||
+      sp.includes('d64786eab8eb') ||
+      (mapId === 'Caladon-Castle Main Floor' && tx >= 93 && tx <= 96 && (ty === 506 || ty === 507))
     ) {
-      return { objectName: 'Castle Caladon Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 116894, tileY: 102613, label: 'Caladon — Royal Palace Steps' }
+      return {
+        objectName: 'Castle Caladon Exit',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 116894,
+        tileY: 102613,
+        label: 'Caladon — Royal Palace Steps',
+      }
     }
     // Ashbury Haunted Castle (5039)
     if (
-      sp.includes('04e7c7d35660')
-      || sp.includes('31b5b1ecd93a')
-      || sp.includes('88889bce3215')
-      || sp.includes('bb263ea84853')
-      || (mapId === 'Arcanum1-024-fixed' && tx >= 62366 && tx <= 62369 && ty === 32231 && rec.base?.type === 'Scenery')
+      sp.includes('04e7c7d35660') ||
+      sp.includes('31b5b1ecd93a') ||
+      sp.includes('88889bce3215') ||
+      sp.includes('bb263ea84853') ||
+      (mapId === 'Arcanum1-024-fixed' && tx >= 62366 && tx <= 62369 && ty === 32231 && rec.base?.type === 'Scenery')
     ) {
-      return { objectName: 'Haunted Castle Entrance', targetMapId: 'Ashbury Haunted Castle', tileX: 92, tileY: 376, label: 'Ashbury Haunted Castle — Entrance Hall' }
+      return {
+        objectName: 'Haunted Castle Entrance',
+        targetMapId: 'Ashbury Haunted Castle',
+        tileX: 92,
+        tileY: 376,
+        label: 'Ashbury Haunted Castle — Entrance Hall',
+      }
     }
     if (
-      sp.includes('3674793623d7')
-      || sp.includes('3846fb9be4a2')
-      || sp.includes('82276f1b1e28')
-      || sp.includes('dbfea28d932f')
-      || (mapId === 'Ashbury Haunted Castle' && tx >= 92 && tx <= 95 && ty === 382)
+      sp.includes('3674793623d7') ||
+      sp.includes('3846fb9be4a2') ||
+      sp.includes('82276f1b1e28') ||
+      sp.includes('dbfea28d932f') ||
+      (mapId === 'Ashbury Haunted Castle' && tx >= 92 && tx <= 95 && ty === 382)
     ) {
-      return { objectName: 'Haunted Castle Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 62368, tileY: 32233, label: 'Ashbury — Castle Courtyard' }
+      return {
+        objectName: 'Haunted Castle Exit',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 62368,
+        tileY: 32233,
+        label: 'Ashbury — Castle Courtyard',
+      }
     }
-    if (mapId === 'Ashbury Haunted Castle' && tx >= 66 && tx <= 70 && ty >= 373 && ty <= 378 && rec.base?.type === 'Scenery') {
-      return { objectName: 'Castle Stairs Up', targetMapId: 'Ashbury Haunted Castle', tileX: 68, tileY: 120, label: 'Ashbury Haunted Castle — Upper Gallery' }
+    if (
+      mapId === 'Ashbury Haunted Castle' &&
+      tx >= 66 &&
+      tx <= 70 &&
+      ty >= 373 &&
+      ty <= 378 &&
+      rec.base?.type === 'Scenery'
+    ) {
+      return {
+        objectName: 'Castle Stairs Up',
+        targetMapId: 'Ashbury Haunted Castle',
+        tileX: 68,
+        tileY: 120,
+        label: 'Ashbury Haunted Castle — Upper Gallery',
+      }
     }
-    if (mapId === 'Ashbury Haunted Castle' && tx >= 66 && tx <= 70 && ty >= 118 && ty <= 123 && rec.base?.type === 'Scenery') {
-      return { objectName: 'Castle Stairs Down', targetMapId: 'Ashbury Haunted Castle', tileX: 68, tileY: 376, label: 'Ashbury Haunted Castle — Entrance Hall' }
+    if (
+      mapId === 'Ashbury Haunted Castle' &&
+      tx >= 66 &&
+      tx <= 70 &&
+      ty >= 118 &&
+      ty <= 123 &&
+      rec.base?.type === 'Scenery'
+    ) {
+      return {
+        objectName: 'Castle Stairs Down',
+        targetMapId: 'Ashbury Haunted Castle',
+        tileX: 68,
+        tileY: 376,
+        label: 'Ashbury Haunted Castle — Entrance Hall',
+      }
     }
-    if (mapId === 'Ashbury Haunted Castle' && tx >= 114 && tx <= 118 && ty >= 321 && ty <= 327 && rec.base?.type === 'Scenery') {
-      return { objectName: 'Castle Crypt Stairs Down', targetMapId: 'Ashbury Haunted Castle', tileX: 121, tileY: 196, label: "Ashbury Haunted Castle — Lorderdam's Crypt" }
+    if (
+      mapId === 'Ashbury Haunted Castle' &&
+      tx >= 114 &&
+      tx <= 118 &&
+      ty >= 321 &&
+      ty <= 327 &&
+      rec.base?.type === 'Scenery'
+    ) {
+      return {
+        objectName: 'Castle Crypt Stairs Down',
+        targetMapId: 'Ashbury Haunted Castle',
+        tileX: 121,
+        tileY: 196,
+        label: "Ashbury Haunted Castle — Lorderdam's Crypt",
+      }
     }
-    if (mapId === 'Ashbury Haunted Castle' && tx >= 119 && tx <= 124 && ty >= 193 && ty <= 199 && rec.base?.type === 'Scenery') {
-      return { objectName: 'Castle Crypt Stairs Up', targetMapId: 'Ashbury Haunted Castle', tileX: 116, tileY: 324, label: 'Ashbury Haunted Castle — East Wing' }
+    if (
+      mapId === 'Ashbury Haunted Castle' &&
+      tx >= 119 &&
+      tx <= 124 &&
+      ty >= 193 &&
+      ty <= 199 &&
+      rec.base?.type === 'Scenery'
+    ) {
+      return {
+        objectName: 'Castle Crypt Stairs Up',
+        targetMapId: 'Ashbury Haunted Castle',
+        tileX: 116,
+        tileY: 324,
+        label: 'Ashbury Haunted Castle — East Wing',
+      }
     }
     // Ancient Temple / Temple of the Derian Ka (5065) & Dungeon of the Dragon Pool (5066)
-    if (sp.includes('62fa33662a94') || (mapId === 'Arcanum1-024-fixed' && Math.abs(tx - 58734) <= 3 && Math.abs(ty - 49713) <= 3 && rec.base?.type === 'Scenery')) {
-      return { objectName: 'Ancient Temple Entrance', targetMapId: 'Temple of the Derian Ka', tileX: 340, tileY: 323, label: 'Ancient Temple — Hall of the Derian-Ka' }
+    if (
+      sp.includes('62fa33662a94') ||
+      (mapId === 'Arcanum1-024-fixed' &&
+        Math.abs(tx - 58734) <= 3 &&
+        Math.abs(ty - 49713) <= 3 &&
+        rec.base?.type === 'Scenery')
+    ) {
+      return {
+        objectName: 'Ancient Temple Entrance',
+        targetMapId: 'Temple of the Derian Ka',
+        tileX: 340,
+        tileY: 323,
+        label: 'Ancient Temple — Hall of the Derian-Ka',
+      }
     }
-    if (sp.includes('68982e5eda0a') || sp.includes('d5c538efc82e') || (mapId === 'Temple of the Derian Ka' && ((tx === 342 && ty === 322) || (tx === 338 && ty === 325)))) {
-      return { objectName: 'Ancient Temple Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 58716, tileY: 49689, label: 'Ancient Temple — Ruined Courtyard' }
+    if (
+      sp.includes('68982e5eda0a') ||
+      sp.includes('d5c538efc82e') ||
+      (mapId === 'Temple of the Derian Ka' && ((tx === 342 && ty === 322) || (tx === 338 && ty === 325)))
+    ) {
+      return {
+        objectName: 'Ancient Temple Exit',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 58716,
+        tileY: 49689,
+        label: 'Ancient Temple — Ruined Courtyard',
+      }
     }
-    if (sp.includes('546aa826126f') || sp.includes('e20cba6ce581') || (mapId === 'Arcanum1-024-fixed' && tx === 50449 && (ty === 63570 || ty === 63571))) {
-      return { objectName: 'Dragon Pool Cavern Entrance', targetMapId: 'Dungeon of the Dragon Pool', tileX: 327, tileY: 416, label: 'Dungeon of the Dragon Pool — Upper Cavern' }
+    if (
+      sp.includes('546aa826126f') ||
+      sp.includes('e20cba6ce581') ||
+      (mapId === 'Arcanum1-024-fixed' && tx === 50449 && (ty === 63570 || ty === 63571))
+    ) {
+      return {
+        objectName: 'Dragon Pool Cavern Entrance',
+        targetMapId: 'Dungeon of the Dragon Pool',
+        tileX: 327,
+        tileY: 416,
+        label: 'Dungeon of the Dragon Pool — Upper Cavern',
+      }
     }
     if (sp.includes('2ac9e9afcd2e') || (mapId === 'Dungeon of the Dragon Pool' && tx === 326 && ty === 416)) {
-      return { objectName: 'Cavern Surface Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 50452, tileY: 63571, label: 'Grey Mountains — Dragon Pool Cavern Mouth' }
+      return {
+        objectName: 'Cavern Surface Exit',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 50452,
+        tileY: 63571,
+        label: 'Grey Mountains — Dragon Pool Cavern Mouth',
+      }
     }
     if (sp.includes('91b4231f8160') || (mapId === 'Dungeon of the Dragon Pool' && tx === 347 && ty === 334)) {
-      return { objectName: 'Dragon Pool Descent', targetMapId: 'Dungeon of the Dragon Pool', tileX: 331, tileY: 267, label: 'Dungeon of the Dragon Pool — Sanctum of the Pool' }
+      return {
+        objectName: 'Dragon Pool Descent',
+        targetMapId: 'Dungeon of the Dragon Pool',
+        tileX: 331,
+        tileY: 267,
+        label: 'Dungeon of the Dragon Pool — Sanctum of the Pool',
+      }
     }
     if (sp.includes('4cec1998412c') || (mapId === 'Dungeon of the Dragon Pool' && tx === 331 && ty === 266)) {
-      return { objectName: 'Dragon Pool Ascent', targetMapId: 'Dungeon of the Dragon Pool', tileX: 347, tileY: 335, label: 'Dungeon of the Dragon Pool — Upper Cavern' }
+      return {
+        objectName: 'Dragon Pool Ascent',
+        targetMapId: 'Dungeon of the Dragon Pool',
+        tileX: 347,
+        tileY: 335,
+        label: 'Dungeon of the Dragon Pool — Upper Cavern',
+      }
     }
     // Vollinger's Basement (5073) & Bessie Toone's Mine (5001)
     if (sp.includes('89f7b20967b2') || (mapId === 'Arcanum1-024-fixed' && tx === 62743 && ty === 78741)) {
-      return { objectName: "Vollinger's Trap Door", targetMapId: 'Vollingers Basement', tileX: 155, tileY: 163, label: "Vollinger's Basement" }
+      return {
+        objectName: "Vollinger's Trap Door",
+        targetMapId: 'Vollingers Basement',
+        tileX: 155,
+        tileY: 163,
+        label: "Vollinger's Basement",
+      }
     }
-    if (sp.includes('2c9a9500664f') || sp.includes('eca96aec00ed') || (mapId === 'Vollingers Basement' && tx >= 154 && tx <= 155 && ty >= 158 && ty <= 160)) {
-      return { objectName: 'Basement Ladder', targetMapId: 'Arcanum1-024-fixed', tileX: 62744, tileY: 78738, label: "Vollinger's Meeting Place" }
+    if (
+      sp.includes('2c9a9500664f') ||
+      sp.includes('eca96aec00ed') ||
+      (mapId === 'Vollingers Basement' && tx >= 154 && tx <= 155 && ty >= 158 && ty <= 160)
+    ) {
+      return {
+        objectName: 'Basement Ladder',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 62744,
+        tileY: 78738,
+        label: "Vollinger's Meeting Place",
+      }
     }
-    if (mapId === 'Arcanum1-024-fixed' && Math.abs(tx - 84096) <= 3 && Math.abs(ty - 90318) <= 3 && rec.base?.type === 'Scenery') {
-      return { objectName: "Bessie Toone's Mine Entrance", targetMapId: 'BessieToonesMine-fixed', tileX: 124, tileY: 95, label: "Bessie Toone's Mine" }
+    if (
+      mapId === 'Arcanum1-024-fixed' &&
+      Math.abs(tx - 84096) <= 3 &&
+      Math.abs(ty - 90318) <= 3 &&
+      rec.base?.type === 'Scenery'
+    ) {
+      return {
+        objectName: "Bessie Toone's Mine Entrance",
+        targetMapId: 'BessieToonesMine-fixed',
+        tileX: 124,
+        tileY: 95,
+        label: "Bessie Toone's Mine",
+      }
     }
-    if (mapId === 'BessieToonesMine-fixed' && Math.abs(tx - 124) <= 4 && Math.abs(ty - 95) <= 4 && rec.base?.type === 'Scenery') {
-      return { objectName: 'Mine Exit', targetMapId: 'Arcanum1-024-fixed', tileX: 84096, tileY: 90318, label: 'Shrouded Hills — Mine Entrance' }
+    if (
+      mapId === 'BessieToonesMine-fixed' &&
+      Math.abs(tx - 124) <= 4 &&
+      Math.abs(ty - 95) <= 4 &&
+      rec.base?.type === 'Scenery'
+    ) {
+      return {
+        objectName: 'Mine Exit',
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: 84096,
+        tileY: 90318,
+        label: 'Shrouded Hills — Mine Entrance',
+      }
     }
     return null
   }
@@ -5259,66 +7331,76 @@ export class AuthoritativeGuiBridge {
       if (mapId === 'BMC' && this.retailStoryState >= 4 && sp.includes('4187123A')) return true
       if (mapId === 'Arcanum1-024-fixed' && this.retailStoryState >= 8 && sp.includes('31F152A3')) return true
       if ((mapId === 'Qintarra' || this.recruitedNpcNames.has('Raven')) && sp.includes('EC9330E4')) return true
-      if (mapId === "T'sen-Ang" && (sp.includes('8E633C20') || sp.includes('EA78902F') || sp.includes('ECB7776C'))) return true
+      if (mapId === "T'sen-Ang" && (sp.includes('8E633C20') || sp.includes('EA78902F') || sp.includes('ECB7776C')))
+        return true
       if (
-        mapId === 'Caladon-Panarrii Temple'
-        && (
-          sp.includes('BC3A4281')
-          || sp.includes('9504A4F2')
-          || sp.includes('BC3A4285')
-          || ((this.retailStoryState >= 15 || (this.retailQuestStates.get(1026) ?? 0) >= 2) && sp.includes('12081D55'))
-        )
+        mapId === 'Caladon-Panarrii Temple' &&
+        (sp.includes('BC3A4281') ||
+          sp.includes('9504A4F2') ||
+          sp.includes('BC3A4285') ||
+          ((this.retailStoryState >= 15 || (this.retailQuestStates.get(1026) ?? 0) >= 2) && sp.includes('12081D55')))
       ) {
         return true
       }
       if (
-        mapId === 'Arcanum1-024-fixed'
-        && this.retailStoryState >= 17
-        && (sp.includes('67F14C77') || sp.includes('52CB9E16') || sp.includes('97877195'))
+        mapId === 'Arcanum1-024-fixed' &&
+        this.retailStoryState >= 17 &&
+        (sp.includes('67F14C77') || sp.includes('52CB9E16') || sp.includes('97877195'))
       ) {
         return true
       }
       if (
-        mapId === 'Arcanum1-024-fixed'
-        && (this.retailStoryState >= 19 || this.hasDialogueItem(5616) || (this.retailQuestStates.get(1028) ?? 0) >= 2)
-        && sp.includes('EECA6E6F')
+        mapId === 'Arcanum1-024-fixed' &&
+        (this.retailStoryState >= 19 || this.hasDialogueItem(5616) || (this.retailQuestStates.get(1028) ?? 0) >= 2) &&
+        sp.includes('EECA6E6F')
       ) {
         return true
       }
       if (
-        mapId === 'Arcanum1-024-fixed'
-        && (this.retailQuestStates.get(1027) ?? 0) >= 2
-        && (this.dialogueGlobalFlags.get(2035) ?? 0) !== 1
-        && sp.includes('BA544F06')
+        mapId === 'Arcanum1-024-fixed' &&
+        (this.retailQuestStates.get(1027) ?? 0) >= 2 &&
+        (this.dialogueGlobalFlags.get(2035) ?? 0) !== 1 &&
+        sp.includes('BA544F06')
       ) {
         return true
       }
       if (
-        mapId === 'Arcanum1-024-fixed'
-        && ((this.retailQuestStates.get(1139) ?? 0) >= 2 || (this.dialogueGlobalFlags.get(2552) ?? 0) === 1 || this.hasDialogueItem(2848))
-        && (this.dialogueGlobalFlags.get(2553) ?? 0) !== 1
-        && sp.includes('8630A5FE')
+        mapId === 'Arcanum1-024-fixed' &&
+        ((this.retailQuestStates.get(1139) ?? 0) >= 2 ||
+          (this.dialogueGlobalFlags.get(2552) ?? 0) === 1 ||
+          this.hasDialogueItem(2848)) &&
+        (this.dialogueGlobalFlags.get(2553) ?? 0) !== 1 &&
+        sp.includes('8630A5FE')
       ) {
         return true
       }
       if (
-        (mapId === 'Temple of the Derian Ka' || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian')))
-        && ((this.dialogueGlobalFlags.get(2680) ?? 0) === 1 || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian')))
-        && sp.includes('6657C4AD')
+        (mapId === 'Temple of the Derian Ka' ||
+          [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian'))) &&
+        ((this.dialogueGlobalFlags.get(2680) ?? 0) === 1 ||
+          [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian'))) &&
+        sp.includes('6657C4AD')
       ) {
         return true
       }
       if (
-        (mapId === 'Arcanum1-024-fixed' || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sebastian')))
-        && (this.knownRumorIds.has(2139) || this.retailStoryState >= 5 || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sebastian')))
-        && sp.includes('32D4BD4E')
+        (mapId === 'Arcanum1-024-fixed' ||
+          [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sebastian'))) &&
+        (this.knownRumorIds.has(2139) ||
+          this.retailStoryState >= 5 ||
+          [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sebastian'))) &&
+        sp.includes('32D4BD4E')
       ) {
         return true
       }
       if (
-        (mapId === 'Arcanum1-024-fixed' || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('franklin')))
-        && (this.retailStoryState >= 16 || this.discoveredAreaIds.has(3) || (this.retailQuestStates.get(1053) ?? 0) >= 1 || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('franklin')))
-        && sp.includes('98F7DAE0')
+        (mapId === 'Arcanum1-024-fixed' ||
+          [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('franklin'))) &&
+        (this.retailStoryState >= 16 ||
+          this.discoveredAreaIds.has(3) ||
+          (this.retailQuestStates.get(1053) ?? 0) >= 1 ||
+          [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('franklin'))) &&
+        sp.includes('98F7DAE0')
       ) {
         return true
       }
@@ -5327,30 +7409,34 @@ export class AuthoritativeGuiBridge {
     const shouldHide = (sp: string): boolean => {
       const spLow = sp.toLowerCase()
       if (
-        mapId === 'Temple of the Derian Ka'
-        && ((this.dialogueGlobalFlags.get(2680) ?? 0) === 1 || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian')))
-        && spLow.includes('400eb7ca')
+        mapId === 'Temple of the Derian Ka' &&
+        ((this.dialogueGlobalFlags.get(2680) ?? 0) === 1 ||
+          [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian'))) &&
+        spLow.includes('400eb7ca')
       ) {
         return true
       }
       if (
-        mapId === 'Arcanum1-024-fixed'
-        && ((this.dialogueGlobalFlags.get(2368) ?? 0) === 1 || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('mutt') || n.toLowerCase().includes('dog')))
-        && spLow.includes('3c502fbe')
+        mapId === 'Arcanum1-024-fixed' &&
+        ((this.dialogueGlobalFlags.get(2368) ?? 0) === 1 ||
+          [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('mutt') || n.toLowerCase().includes('dog'))) &&
+        spLow.includes('3c502fbe')
       ) {
         return true
       }
       if (
-        mapId === "VOID - Arronax's Interior"
-        && ((this.dialogueGlobalFlags.get(2091) ?? 0) === 1 || (this.dialogueGlobalFlags.get(2068) ?? 0) === 1 || this.recruitedNpcNames.has('Arronax'))
-        && spLow.includes('79cb6bb1')
+        mapId === "VOID - Arronax's Interior" &&
+        ((this.dialogueGlobalFlags.get(2091) ?? 0) === 1 ||
+          (this.dialogueGlobalFlags.get(2068) ?? 0) === 1 ||
+          this.recruitedNpcNames.has('Arronax')) &&
+        spLow.includes('79cb6bb1')
       ) {
         return true
       }
       if (
-        mapId === "Void - Cave Of Kriggyrd's Falchion"
-        && ((this.dialogueGlobalFlags.get(2675) ?? 0) === 1 || this.hasDialogueItem(2008))
-        && spLow.includes('e86dd72a')
+        mapId === "Void - Cave Of Kriggyrd's Falchion" &&
+        ((this.dialogueGlobalFlags.get(2675) ?? 0) === 1 || this.hasDialogueItem(2008)) &&
+        spLow.includes('e86dd72a')
       ) {
         return true
       }
@@ -5364,7 +7450,11 @@ export class AuthoritativeGuiBridge {
         const base = rec.base as { flags?: { add?: (f: string) => void } } | undefined
         rec.scriptOff = true
         base?.flags?.add?.('Off')
-        const sprite = (rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } } | undefined)?.classes?.current?.sprite
+        const sprite = (
+          rec.visual as
+            | { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } }
+            | undefined
+        )?.classes?.current?.sprite
         if (sprite?.iso) {
           sprite.iso.visible = false
           sprite.iso.renderable = false
@@ -5372,40 +7462,59 @@ export class AuthoritativeGuiBridge {
         continue
       }
       if (!shouldUnhide(sp)) continue
-      const base = rec.base as { flags?: { has?: (f: string) => boolean; remove?: (f: string) => void; delete?: (f: string) => void } } | undefined
+      const base = rec.base as
+        | { flags?: { has?: (f: string) => boolean; remove?: (f: string) => void; delete?: (f: string) => void } }
+        | undefined
       if (rec.scriptOff === true || base?.flags?.has?.('Off')) {
         rec.scriptOff = false
         base?.flags?.remove?.('Off')
         base?.flags?.delete?.('Off')
-        const sprite = (rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } } | undefined)?.classes?.current?.sprite
+        const sprite = (
+          rec.visual as
+            | { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } }
+            | undefined
+        )?.classes?.current?.sprite
         if (sprite?.iso) {
           sprite.iso.visible = true
           sprite.iso.renderable = true
         } else if (clientAny.scene?.addEntity && clientAny.map?.objectGroup) {
-          void clientAny.scene.addEntity(rec, clientAny.map.objectGroup).then(() => {
-            const loaded = (rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } } | undefined)?.classes?.current?.sprite
-            if (loaded?.iso) {
-              loaded.iso.visible = true
-              loaded.iso.renderable = true
-            }
-            clientAny.scene?.sortGroup?.(clientAny.map?.objectGroup)
-          }).catch(() => {})
+          void clientAny.scene
+            .addEntity(rec, clientAny.map.objectGroup)
+            .then(() => {
+              const loaded = (
+                rec.visual as
+                  | { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } }
+                  | undefined
+              )?.classes?.current?.sprite
+              if (loaded?.iso) {
+                loaded.iso.visible = true
+                loaded.iso.renderable = true
+              }
+              clientAny.scene?.sortGroup?.(clientAny.map?.objectGroup)
+            })
+            .catch(() => {})
         }
       }
     }
     if (
-      (this.dialogueGlobalFlags.get(1036) === 1 || this.hasDialogueItem(4419))
-      && clientAny.map?.id === 'Arcanum1-024-fixed'
+      (this.dialogueGlobalFlags.get(1036) === 1 || this.hasDialogueItem(4419)) &&
+      clientAny.map?.id === 'Arcanum1-024-fixed'
     ) {
       for (const ent of entities.values()) {
         const rec = ent as Record<string, unknown>
         if (rec.map && rec.map !== clientAny.map) continue
         const sp = String(rec.sourcePath ?? rec.id ?? '').toLowerCase()
         if (
-          (sp.includes('a86a1b45197a') || sp.includes('e77b24f15e7e') || sp.includes('6409b585d706') || sp.includes('463a7426f2ff'))
-          && rec.portalOpen !== true
+          (sp.includes('a86a1b45197a') ||
+            sp.includes('e77b24f15e7e') ||
+            sp.includes('6409b585d706') ||
+            sp.includes('463a7426f2ff')) &&
+          rec.portalOpen !== true
         ) {
-          void this.toggleWorldPortal(sp.includes('6409') || sp.includes('463a') ? '6409b585d706' : 'a86a1b45197a', true)
+          void this.toggleWorldPortal(
+            sp.includes('6409') || sp.includes('463a') ? '6409b585d706' : 'a86a1b45197a',
+            true,
+          )
         }
       }
     }
@@ -5416,17 +7525,39 @@ export class AuthoritativeGuiBridge {
     tileX: number,
     tileY: number,
     label: string,
-  ): Promise<{ ok: boolean; targetMapId: string; destinationTile: readonly [number, number]; label: string; error?: string }> {
+  ): Promise<{
+    ok: boolean
+    targetMapId: string
+    destinationTile: readonly [number, number]
+    label: string
+    error?: string
+  }> {
     const clientAny = this.client as unknown as {
       authorityLastPath?: unknown
       mapVisualReady?: Promise<void>
       player?: {
-        base?: { location?: { x: number; y: number; set?: (xy: [number, number]) => void; constructor?: new (xy: readonly [number, number]) => unknown } }
+        base?: {
+          location?: {
+            x: number
+            y: number
+            set?: (xy: [number, number]) => void
+            constructor?: new (xy: readonly [number, number]) => unknown
+          }
+        }
         visual?: { classes?: { current?: { sprite?: { setPosition?: (x: number, y: number) => void } } } }
       }
-      map?: { id?: string; objectGroup?: unknown; moveEntity?: (ent: unknown, prev: unknown, next: unknown) => void; relocateEntityToStreamedTile?: (ent: unknown, origin: unknown, target: unknown) => void; isOverlandStreamed?: () => boolean }
+      map?: {
+        id?: string
+        objectGroup?: unknown
+        moveEntity?: (ent: unknown, prev: unknown, next: unknown) => void
+        relocateEntityToStreamedTile?: (ent: unknown, origin: unknown, target: unknown) => void
+        isOverlandStreamed?: () => boolean
+      }
       world?: {
-        loadMap?: (id: string, landing?: unknown) => Promise<{
+        loadMap?: (
+          id: string,
+          landing?: unknown,
+        ) => Promise<{
           id?: string
           width?: number
           height?: number
@@ -5479,7 +7610,8 @@ export class AuthoritativeGuiBridge {
           await clientAny.scene.addMap(preMap)
         }
       } else {
-        const coords = typeof preMap.getLoadableSectorCoordinates === 'function' ? preMap.getLoadableSectorCoordinates() : []
+        const coords =
+          typeof preMap.getLoadableSectorCoordinates === 'function' ? preMap.getLoadableSectorCoordinates() : []
         if (coords.length > 0 && coords.length <= 9 && typeof preMap.loadSector === 'function') {
           for (const [sx, sy] of coords) {
             await preMap.loadSector(sx, sy).catch(() => {})
@@ -5509,7 +7641,10 @@ export class AuthoritativeGuiBridge {
       if (clientAny.mapVisualReady) {
         await clientAny.mapVisualReady.catch(() => {})
       }
-      const loading = Boolean((clientAny as { mapLoading?: boolean; mapActivationPending?: boolean }).mapLoading || (clientAny as { mapActivationPending?: boolean }).mapActivationPending)
+      const loading = Boolean(
+        (clientAny as { mapLoading?: boolean; mapActivationPending?: boolean }).mapLoading ||
+          (clientAny as { mapActivationPending?: boolean }).mapActivationPending,
+      )
       if (clientAny.map?.id === targetMapId && !loading) break
       await new Promise(resolve => setTimeout(resolve, 60))
     }
@@ -5541,7 +7676,16 @@ export class AuthoritativeGuiBridge {
     return { ok: true, targetMapId, destinationTile: destTile, label }
   }
 
-  async interactWithWorldEntity(query: string): Promise<{ ok: boolean; action?: string; targetId?: string; name?: string; targetMapId?: string; items?: string[]; dialoguePath?: string; error?: string }> {
+  async interactWithWorldEntity(query: string): Promise<{
+    ok: boolean
+    action?: string
+    targetId?: string
+    name?: string
+    targetMapId?: string
+    items?: string[]
+    dialoguePath?: string
+    error?: string
+  }> {
     const q = query.trim()
     if (!q) return { ok: false, error: 'Expected target query or entity sourcePath' }
     const qLower = q.toLowerCase()
@@ -5557,20 +7701,29 @@ export class AuthoritativeGuiBridge {
     let found: Record<string, unknown> | null = null
     let bestDist = Infinity
     const pSearch = clientAny.player?.base?.location
-      ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const
-      : [0, 0] as const
+      ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
+      : ([0, 0] as const)
     if (entities && typeof entities.values === 'function') {
       for (const ent of entities.values()) {
         if (!ent || ent === clientAny.player) continue
         const rec = ent as Record<string, unknown>
         if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-        const base = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        const base = rec.base as
+          | { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } }
+          | undefined
         const subTrans = this.lookupSubMapTransition(rec)
         const sp = String(rec.sourcePath ?? rec.id ?? '')
         const spLow = sp.toLowerCase()
         const isPaganScenery = PAGAN_GOD_ALTARS.some(a => a.uuids.some(u => spLow.includes(u)))
-        const isInteractiveScenery = spLow.includes('99e92c8cb0e9') || spLow.includes('fa006f32') || spLow.includes('b5b59aa0') || isPaganScenery
-        if (!base || (base.type === 'Scenery' && !subTrans && !isInteractiveScenery) || base.type === 'Wall' || base.type === 'Tile') continue
+        const isInteractiveScenery =
+          spLow.includes('99e92c8cb0e9') || spLow.includes('fa006f32') || spLow.includes('b5b59aa0') || isPaganScenery
+        if (
+          !base ||
+          (base.type === 'Scenery' && !subTrans && !isInteractiveScenery) ||
+          base.type === 'Wall' ||
+          base.type === 'Tile'
+        )
+          continue
         if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
         const disp = subTrans?.objectName ?? this.resolveEntityDisplayName(rec)
         if (sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) {
@@ -5586,17 +7739,34 @@ export class AuthoritativeGuiBridge {
       return { ok: false, error: `No nearby world entity matched "${q}"` }
     }
     const sourceId = String(found.sourcePath ?? found.id ?? q)
-    const base = (found.base ?? {}) as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } }
+    const base = (found.base ?? {}) as {
+      type?: string
+      location?: { x?: number; y?: number }
+      health?: { damage?: number }
+      flags?: { has?: (f: string) => boolean }
+    }
     const displayName = this.resolveEntityDisplayName(found)
     const tx = Math.round(base.location?.x ?? 0)
     const ty = Math.round(base.location?.y ?? 0)
-    const snapLoc = (this.controller.viewModel.snapshot?.actor as { location?: readonly [number, number] } | undefined)?.location
+    const snapLoc = (this.controller.viewModel.snapshot?.actor as { location?: readonly [number, number] } | undefined)
+      ?.location
     const pLoc: readonly [number, number] = clientAny.player?.base?.location
       ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)]
-      : (snapLoc ? [snapLoc[0], snapLoc[1]] : [0, 0])
+      : snapLoc
+        ? [snapLoc[0], snapLoc[1]]
+        : [0, 0]
 
     if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
-      const offsets: readonly (readonly [number, number])[] = [[0, 1], [1, 0], [0, -1], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]
+      const offsets: readonly (readonly [number, number])[] = [
+        [0, 1],
+        [1, 0],
+        [0, -1],
+        [-1, 0],
+        [1, 1],
+        [-1, 1],
+        [1, -1],
+        [-1, -1],
+      ]
       for (const [dx, dy] of offsets) {
         try {
           await Promise.race([
@@ -5615,21 +7785,39 @@ export class AuthoritativeGuiBridge {
     if (subTransition) {
       const spCheck = sourceId.toLowerCase()
       if (spCheck.includes('10528b16e724')) {
-        const wearingSpectacles = [...this.localEquippedSlots.values()].some(
-          it => it.prototypeId === 2806 || it.prototypeId === 8227 || it.prototypeId === 8203 || it.prototypeId === 8204 || /spectacle|glasses|eye gear|goggle/i.test(it.label),
-        ) || this.dialogueGlobalFlags.get(2095) === 1 || this.hasDialogueItem(2806)
+        const wearingSpectacles =
+          [...this.localEquippedSlots.values()].some(
+            it =>
+              it.prototypeId === 2806 ||
+              it.prototypeId === 8227 ||
+              it.prototypeId === 8203 ||
+              it.prototypeId === 8204 ||
+              /spectacle|glasses|eye gear|goggle/i.test(it.label),
+          ) ||
+          this.dialogueGlobalFlags.get(2095) === 1 ||
+          this.hasDialogueItem(2806)
         if (!wearingSpectacles) {
-          this.pushLog('Solid mountain rock blocks the cliffside. Only Wheel Clan crystal lenses can pierce the illusion.')
+          this.pushLog(
+            'Solid mountain rock blocks the cliffside. Only Wheel Clan crystal lenses can pierce the illusion.',
+          )
           this.scheduleSync(0)
           return { ok: false, error: 'Wheel Clan entrance illusion unrevealed — equip Wheel Clan Spectacles first' }
         }
         this.dialogueGlobalFlags.set(2095, 1)
-        this.pushLog('Through the crystal lenses of the Wheel Clan Spectacles, an ancient dwarven archway shimmers into view!')
+        this.pushLog(
+          'Through the crystal lenses of the Wheel Clan Spectacles, an ancient dwarven archway shimmers into view!',
+        )
       }
-      if ((spCheck.includes('995b2fd2caa6') || spCheck.includes('16a264986042')) && (this.dialogueGlobalFlags.get(1056) ?? 0) !== 1) {
+      if (
+        (spCheck.includes('995b2fd2caa6') || spCheck.includes('16a264986042')) &&
+        (this.dialogueGlobalFlags.get(1056) ?? 0) !== 1
+      ) {
         this.pushLog('The carved dwarven stone wall behind the throne shows no visible handle.')
         this.scheduleSync(0)
-        return { ok: false, error: 'The carved dwarven stone wall is sealed shut — persuade Randver Thunder Stone first' }
+        return {
+          ok: false,
+          error: 'The carved dwarven stone wall is sealed shut — persuade Randver Thunder Stone first',
+        }
       }
       if (spCheck.includes('4f4cbc942e7f')) {
         const gf1098 = this.dialogueGlobalFlags.get(1098) ?? 0
@@ -5640,20 +7828,27 @@ export class AuthoritativeGuiBridge {
         if (!allowedFirstVisit && !allowedReturnVisit) {
           this.pushLog("Princess Raven guards the threshold to the Silver Lady's sanctuary.")
           this.scheduleSync(0)
-          return { ok: false, error: "Speak with Raven first to earn an audience with the Silver Lady" }
+          return { ok: false, error: 'Speak with Raven first to earn an audience with the Silver Lady' }
         }
       }
       if (spCheck.includes('ae43f9d2ed8a') && (this.dialogueGlobalFlags.get(2541) ?? 0) !== 1) {
-        this.pushLog('Dark Elf sentries bar the rope lift into T\'sen-Ang.')
+        this.pushLog("Dark Elf sentries bar the rope lift into T'sen-Ang.")
         this.scheduleSync(0)
-        return { ok: false, error: "Convince the Dark Elf Guard (present the Molochean Hand Amulet) before ascending into T'sen-Ang" }
+        return {
+          ok: false,
+          error: "Convince the Dark Elf Guard (present the Molochean Hand Amulet) before ascending into T'sen-Ang",
+        }
       }
       if (spCheck.includes('c2f688ff825b')) {
-        const knowsMannoxClue = this.knownRumorIds.has(2072) || (this.dialogueGlobalFlags.get(2016) ?? 0) === 1 || this.hasDialogueItem(5618)
+        const knowsMannoxClue =
+          this.knownRumorIds.has(2072) || (this.dialogueGlobalFlags.get(2016) ?? 0) === 1 || this.hasDialogueItem(5618)
         if (!knowsMannoxClue) {
           this.pushLog('The weathered stone vault near Roseborough reveals no seam or keyhole.')
           this.scheduleSync(0)
-          return { ok: false, error: 'Uncover the Panarii catacomb & Gunther Willhelm clue before opening Mannox\'s Stone Vault' }
+          return {
+            ok: false,
+            error: "Uncover the Panarii catacomb & Gunther Willhelm clue before opening Mannox's Stone Vault",
+          }
         }
         this.dialogueGlobalFlags.set(2671, 1)
         this.pushLog("Using the Glass Key and the Panarii clue, Saint Mannox's hidden vault grinds open!")
@@ -5684,9 +7879,22 @@ export class AuthoritativeGuiBridge {
 
     const entType = base.type ?? 'Object'
     const critter = found.critter as { deathTime?: number } | undefined
-    const anim = (found.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
+    const anim =
+      (found.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
     const dead = anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0
-    const itemTypes = new Set(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Keyring', 'Written', 'Generic'])
+    const itemTypes = new Set([
+      'Weapon',
+      'Ammo',
+      'Armor',
+      'Gold',
+      'Food',
+      'Scroll',
+      'Key',
+      'KeyRing',
+      'Keyring',
+      'Written',
+      'Generic',
+    ])
     const inInventoryFlag = Boolean(base.flags?.has?.('Inventory'))
 
     if (itemTypes.has(entType) && !inInventoryFlag) {
@@ -5697,7 +7905,9 @@ export class AuthoritativeGuiBridge {
         found.scriptOff = true
         ;(base.flags as { add?: (f: string) => void } | undefined)?.add?.('Off')
         ;(base.flags as { add?: (f: string) => void } | undefined)?.add?.('Inventory')
-        const iso = (found.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined)?.classes?.current?.sprite?.iso
+        const iso = (
+          found.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined
+        )?.classes?.current?.sprite?.iso
         if (iso) iso.visible = false
         const proto = (base as { prototype?: number }).prototype
         if (entType === 'Gold' || /^gold(\s+coins?)?$/i.test(displayName)) {
@@ -5767,18 +7977,26 @@ export class AuthoritativeGuiBridge {
 
     if (sourceId.toLowerCase().includes('99e92c8cb0e9') && this.retailStoryState >= 4) {
       await this.openRetailDialogue('dialogue/01168pillaroftruthstory.json', 'Pillar of Truth', 63, 1, sourceId, null)
-      return { ok: true, action: 'talk-retail-dlg', targetId: sourceId, name: 'Pillar of Truth', dialoguePath: 'dialogue/01168pillaroftruthstory.json' }
+      return {
+        ok: true,
+        action: 'talk-retail-dlg',
+        targetId: sourceId,
+        name: 'Pillar of Truth',
+        dialoguePath: 'dialogue/01168pillaroftruthstory.json',
+      }
     }
 
     if (sourceId.toLowerCase().includes('fa006f32')) {
       this.dialogueGlobalFlags.set(2528, 1)
       this.knownRumorIds.add(2200)
-      this.pushLog('Studied Pelojian\'s Mural of Enlightenment — the four outer arcane sigils converge upon the Wanderer!')
+      this.pushLog(
+        "Studied Pelojian's Mural of Enlightenment — the four outer arcane sigils converge upon the Wanderer!",
+      )
       this.openWrittenDocument({
         title: 'The Mural of Enlightenment — Tulla',
         kind: 'book',
         pages: [
-          'THE MURAL OF ENLIGHTENMENT\n\nPainted by Pelojian, founder of Tulla, across the marble wall of the Great Hall. Four luminous arcane seals — Phantasm, Divination, Nature, and Temporal — spiral inward toward a solitary silver chalice above Pelojian\'s Pool.\n\nThose who wear Pelojian\'s Amulet and trace his four canti in the courtyard may commune with his waiting spirit.',
+          "THE MURAL OF ENLIGHTENMENT\n\nPainted by Pelojian, founder of Tulla, across the marble wall of the Great Hall. Four luminous arcane seals — Phantasm, Divination, Nature, and Temporal — spiral inward toward a solitary silver chalice above Pelojian's Pool.\n\nThose who wear Pelojian's Amulet and trace his four canti in the courtyard may commune with his waiting spirit.",
         ],
       })
       return { ok: true, action: 'inspect-mural', targetId: sourceId, name: 'Mural of Enlightenment' }
@@ -5798,7 +8016,13 @@ export class AuthoritativeGuiBridge {
         this.pushLog("You already carry a flask of Dragon's Blood from the pool.")
       }
       this.scheduleSync(0)
-      return { ok: true, action: 'collect-dragons-blood', targetId: sourceId, name: 'The Dragon Pool', items: ["Dragon's Blood"] }
+      return {
+        ok: true,
+        action: 'collect-dragons-blood',
+        targetId: sourceId,
+        name: 'The Dragon Pool',
+        items: ["Dragon's Blood"],
+      }
     }
 
     const matchedAltar = PAGAN_GOD_ALTARS.find(a => a.uuids.some(u => sourceId.toLowerCase().includes(u)))
@@ -5807,7 +8031,10 @@ export class AuthoritativeGuiBridge {
     }
 
     const isPelojianSpirit = sourceId.includes('F5B47B99') || sourceId.includes('8630A5FE')
-    if (entType === 'Npc' && (!dead || isPelojianSpirit || (sourceId.includes('EA78AF98') && this.dialogueGlobalFlags.get(2345) === 1))) {
+    if (
+      entType === 'Npc' &&
+      (!dead || isPelojianSpirit || (sourceId.includes('EA78AF98') && this.dialogueGlobalFlags.get(2345) === 1))
+    ) {
       this.controller.setSelectedTarget({
         id: sourceId,
         name: displayName,
@@ -5817,7 +8044,7 @@ export class AuthoritativeGuiBridge {
         hostile: false,
         corpseId: null,
       })
-      const snap = this.controller.viewModel.snapshot as ({ mapId?: string } | null | undefined)
+      const snap = this.controller.viewModel.snapshot as { mapId?: string } | null | undefined
       const mapName = snap?.mapId || clientAny.map?.id || clientAny.map?.name || ''
       const binding = this.lookupEntityDialogueBinding(sourceId)
       let dlgPath = binding?.dialoguePath ?? this.resolveNpcDialoguePath(mapName, sourceId, displayName)
@@ -5825,8 +8052,10 @@ export class AuthoritativeGuiBridge {
         dlgPath = 'dialogue/01921pelojian.json'
       }
       if (
-        (sourceId.includes('E505FDAE') || dlgPath === 'dialogue/01937batesbeforess2.json')
-        && (this.retailStoryState >= 2 || this.dialogueGlobalFlags.get(1022) === 1 || this.dialogueGlobalFlags.get(1024) === 1)
+        (sourceId.includes('E505FDAE') || dlgPath === 'dialogue/01937batesbeforess2.json') &&
+        (this.retailStoryState >= 2 ||
+          this.dialogueGlobalFlags.get(1022) === 1 ||
+          this.dialogueGlobalFlags.get(1024) === 1)
       ) {
         dlgPath = 'dialogue/01047gilbertbatesdialogue.json'
       }
@@ -5848,7 +8077,9 @@ export class AuthoritativeGuiBridge {
         this.dialogueGlobalFlags.set(2016, 1)
         this.dialogueGlobalFlags.set(2096, 1)
         this.knownRumorIds.add(2003)
-        this.pushLog('Inside the lid of the sarcophagus, a broken ring and the word "Roseborough" are scrawled in dried blood — and the skeleton is missing a finger!')
+        this.pushLog(
+          'Inside the lid of the sarcophagus, a broken ring and the word "Roseborough" are scrawled in dried blood — and the skeleton is missing a finger!',
+        )
       } else if (sourceId.includes('BC3A4280')) {
         this.dialogueGlobalFlags.set(2017, 1)
       } else if (sourceId.includes('BC3A427E')) {
@@ -5900,12 +8131,25 @@ export class AuthoritativeGuiBridge {
         await this.client.pickupGroundItem(sourceId)
         return { ok: true, action: 'pickup-ground-item', targetId: sourceId, name: displayName }
       }
-      const fBase = found.base as { flags?: { add?: (f: string) => void }; prototype?: number; location?: unknown } | undefined
+      const fBase = found.base as
+        | { flags?: { add?: (f: string) => void }; prototype?: number; location?: unknown }
+        | undefined
       fBase?.flags?.add?.('Inventory')
       fBase?.flags?.add?.('Off')
-      const fSprite = (found.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined)?.classes?.current?.sprite
+      const fSprite = (
+        found.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined
+      )?.classes?.current?.sprite
       if (fSprite?.iso) fSprite.iso.visible = false
-      const cMap = (this.client as unknown as { map?: { getSectorFromLocation?: (loc: unknown) => { getTileFromLocation?: (loc: unknown) => unknown; removeEntityFromTile?: (tile: unknown, ent: unknown) => void } | null } }).map
+      const cMap = (
+        this.client as unknown as {
+          map?: {
+            getSectorFromLocation?: (loc: unknown) => {
+              getTileFromLocation?: (loc: unknown) => unknown
+              removeEntityFromTile?: (tile: unknown, ent: unknown) => void
+            } | null
+          }
+        }
+      ).map
       if (fBase?.location && cMap?.getSectorFromLocation) {
         const sec = cMap.getSectorFromLocation(fBase.location)
         const tile = sec?.getTileFromLocation?.(fBase.location)
@@ -5937,7 +8181,8 @@ export class AuthoritativeGuiBridge {
     const subTrans = this.lookupSubMapTransition(data)
     const spClick = typeof data.sourcePath === 'string' ? data.sourcePath.toLowerCase() : ''
     const isAltarScenery = PAGAN_GOD_ALTARS.some(a => a.uuids.some(u => spClick.includes(u)))
-    if (!t || t === 'Tile' || t === 'Facade' || (t === 'Scenery' && !subTrans && !isAltarScenery) || t === 'Wall') return
+    if (!t || t === 'Tile' || t === 'Facade' || (t === 'Scenery' && !subTrans && !isAltarScenery) || t === 'Wall')
+      return
     const sourcePath = typeof data.sourcePath === 'string' ? data.sourcePath : ''
     if (!sourcePath) return
     if (!subTrans && t !== 'Container') {
@@ -5958,7 +8203,13 @@ export class AuthoritativeGuiBridge {
   }
 
   private ensureMapDialogueBindings(mapName: string): void {
-    if (!mapName || this.mapDialogueBindings.has(mapName) || this.mapDialogueBindingsLoading.has(mapName) || typeof fetch !== 'function') return
+    if (
+      !mapName ||
+      this.mapDialogueBindings.has(mapName) ||
+      this.mapDialogueBindingsLoading.has(mapName) ||
+      typeof fetch !== 'function'
+    )
+      return
     this.mapDialogueBindingsLoading.add(mapName)
     void fetch(`asset://${encodeURIComponent(mapName)}/entity-dialogue-bindings.json`)
       .then(res => (res.ok ? res.json() : null))
@@ -5966,7 +8217,16 @@ export class AuthoritativeGuiBridge {
         if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
           this.mapDialogueBindings.set(
             mapName,
-            raw as Record<string, { readonly dialogId: number | null; readonly dialoguePath: string | null; readonly firstHeartbeatId: number | null; readonly nameIndex?: number | null; readonly descIndex?: number | null }>,
+            raw as Record<
+              string,
+              {
+                readonly dialogId: number | null
+                readonly dialoguePath: string | null
+                readonly firstHeartbeatId: number | null
+                readonly nameIndex?: number | null
+                readonly descIndex?: number | null
+              }
+            >,
           )
           this.scheduleSync(0)
         }
@@ -5984,7 +8244,12 @@ export class AuthoritativeGuiBridge {
       if (exact?.dialoguePath) return exact.dialoguePath
       const lowerId = targetId.toLowerCase()
       for (const [relPath, entry] of Object.entries(bindings)) {
-        if (entry.dialoguePath && (relPath.toLowerCase() === lowerId || relPath.toLowerCase().endsWith(lowerId) || lowerId.endsWith(relPath.toLowerCase()))) {
+        if (
+          entry.dialoguePath &&
+          (relPath.toLowerCase() === lowerId ||
+            relPath.toLowerCase().endsWith(lowerId) ||
+            lowerId.endsWith(relPath.toLowerCase()))
+        ) {
           return entry.dialoguePath
         }
       }
@@ -6023,7 +8288,10 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  async allocateSkill(rawSkillId: string, delta = 1): Promise<{ ok: boolean; skillId: string; ranks?: number; training?: string; error?: string }> {
+  async allocateSkill(
+    rawSkillId: string,
+    delta = 1,
+  ): Promise<{ ok: boolean; skillId: string; ranks?: number; training?: string; error?: string }> {
     const state = this.getEffectiveSkillState(rawSkillId)
     const cp = this.controller.viewModel.snapshot?.actor.unspentPoints ?? 0
     if (delta > 0 && cp <= 0) {
@@ -6046,12 +8314,19 @@ export class AuthoritativeGuiBridge {
     }
     this.pushLog(`Trained ${state.label} (Rank ${nextRanks}/5).`)
     this.scheduleSync(0)
-    return { ok: Boolean(lastOutcome), skillId: state.skillId, ranks: nextRanks, training: updatedSnap?.training ?? state.training }
+    return {
+      ok: Boolean(lastOutcome),
+      skillId: state.skillId,
+      ranks: nextRanks,
+      training: updatedSnap?.training ?? state.training,
+    }
   }
 
   async allocateAttribute(statId: string, delta = 1): Promise<{ ok: boolean; statId: string; delta: number }> {
     const norm = statId.trim().toLowerCase()
-    const maybeSkill = TROIKA_SKILL_BY_INDEX.find(s => s.id === norm.replaceAll('_', '-') || s.label.toLowerCase() === norm)
+    const maybeSkill = TROIKA_SKILL_BY_INDEX.find(
+      s => s.id === norm.replaceAll('_', '-') || s.label.toLowerCase() === norm,
+    )
     if (maybeSkill) {
       const sk = await this.allocateSkill(maybeSkill.id, delta)
       return { ok: sk.ok, statId: maybeSkill.id, delta }
@@ -6074,12 +8349,16 @@ export class AuthoritativeGuiBridge {
       return catalog.find(s => s.spellId === idNum) ?? null
     }
     const qLower = q.toLowerCase()
-    return catalog.find(s => s.name.toLowerCase() === qLower)
-      ?? catalog.find(s => s.name.toLowerCase().includes(qLower))
-      ?? null
+    return (
+      catalog.find(s => s.name.toLowerCase() === qLower) ??
+      catalog.find(s => s.name.toLowerCase().includes(qLower)) ??
+      null
+    )
   }
 
-  async learnSpell(spellIdOrQuery: number | string): Promise<{ ok: boolean; spellId?: number; spellName?: string; college?: string; tier?: number; error?: string }> {
+  async learnSpell(
+    spellIdOrQuery: number | string,
+  ): Promise<{ ok: boolean; spellId?: number; spellName?: string; college?: string; tier?: number; error?: string }> {
     const def = this.resolveSpellCatalogEntry(spellIdOrQuery)
     if (!def) return { ok: false, error: `Unknown spell "${String(spellIdOrQuery)}"` }
     const known = new Set(this.controller.viewModel.snapshot?.actor.knownSpells ?? [])
@@ -6088,7 +8367,12 @@ export class AuthoritativeGuiBridge {
     }
     const res = await this.dispatchBeta('learn-spell', { spellId: def.spellId })
     if (!res) {
-      return { ok: false, spellId: def.spellId, spellName: def.name, error: this.actionLog[this.actionLog.length - 1] ?? `Could not learn ${def.name}` }
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: this.actionLog[this.actionLog.length - 1] ?? `Could not learn ${def.name}`,
+      }
     }
     this.learnedSpellIds.add(def.spellId)
     this.selectedCollege = def.college
@@ -6101,7 +8385,20 @@ export class AuthoritativeGuiBridge {
     spellIdOrQuery: number | string,
     targetQuery?: string,
     destinationQuery?: string,
-  ): Promise<{ ok: boolean; spellId?: number; spellName?: string; effectCategory?: string; targetId?: string; targetName?: string; damage?: number; healedHp?: number; killed?: boolean; xpAwarded?: number; destination?: string; error?: string }> {
+  ): Promise<{
+    ok: boolean
+    spellId?: number
+    spellName?: string
+    effectCategory?: string
+    targetId?: string
+    targetName?: string
+    damage?: number
+    healedHp?: number
+    killed?: boolean
+    xpAwarded?: number
+    destination?: string
+    error?: string
+  }> {
     const def = this.resolveSpellCatalogEntry(spellIdOrQuery)
     if (!def) return { ok: false, error: `Unknown spell "${String(spellIdOrQuery)}"` }
 
@@ -6118,16 +8415,32 @@ export class AuthoritativeGuiBridge {
     if (def.name === 'Teleport' || def.effectCategory === 'teleport') {
       const betaRes = await this.dispatchBeta('cast-spell', { spellId: def.spellId })
       if (!betaRes) {
-        return { ok: false, spellId: def.spellId, spellName: def.name, error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed' }
+        return {
+          ok: false,
+          spellId: def.spellId,
+          spellName: def.name,
+          error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed',
+        }
       }
       if (destinationQuery && destinationQuery.trim()) {
         const traveled = await this.travelToOverlandArea(destinationQuery.trim())
         if (traveled.ok) {
           this.pushLog(`Cast ${def.name} — materialized instantaneously at ${traveled.name}!`)
           this.scheduleSync(0)
-          return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory, destination: traveled.name }
+          return {
+            ok: true,
+            spellId: def.spellId,
+            spellName: def.name,
+            effectCategory: def.effectCategory,
+            destination: traveled.name,
+          }
         }
-        return { ok: false, spellId: def.spellId, spellName: def.name, error: traveled.error ?? 'Teleport destination failed' }
+        return {
+          ok: false,
+          spellId: def.spellId,
+          spellName: def.name,
+          error: traveled.error ?? 'Teleport destination failed',
+        }
       }
       this.openWindow('overland')
       this.pushLog(`Cast ${def.name} — choose a destination on the World Map to materialize there!`)
@@ -6143,23 +8456,32 @@ export class AuthoritativeGuiBridge {
         for (const ent of entities.values()) {
           const rec = ent as Record<string, unknown>
           if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-          const base = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+          const base = rec.base as
+            | { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } }
+            | undefined
           if (!base || (base.type !== 'Portal' && base.type !== 'Container')) continue
           if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
           const sp = String(rec.sourcePath ?? rec.id ?? '')
           const disp = this.resolveEntityDisplayName(rec)
           const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
-          const matchesQuery = q ? (sp.toLowerCase() === q || sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q)) : (d <= 14 && rec.portalOpen !== true)
+          const matchesQuery = q
+            ? sp.toLowerCase() === q || sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q)
+            : d <= 14 && rec.portalOpen !== true
           if (matchesQuery && d < bestDist) {
             bestDist = d
             lockEnt = rec
           }
         }
       }
-      const lockTargetId = lockEnt ? String(lockEnt.sourcePath ?? lockEnt.id ?? '') : (targetQuery || 'nearest-lock')
+      const lockTargetId = lockEnt ? String(lockEnt.sourcePath ?? lockEnt.id ?? '') : targetQuery || 'nearest-lock'
       const betaRes = await this.dispatchBeta('cast-spell', { spellId: def.spellId, targetId: lockTargetId })
       if (!betaRes) {
-        return { ok: false, spellId: def.spellId, spellName: def.name, error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed' }
+        return {
+          ok: false,
+          spellId: def.spellId,
+          spellName: def.name,
+          error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed',
+        }
       }
       let targetName = 'Lock'
       if (lockEnt) {
@@ -6173,13 +8495,25 @@ export class AuthoritativeGuiBridge {
       }
       this.pushLog(`Cast Unlocking Cantrip — arcane tumblers snap open on ${targetName}!`)
       this.scheduleSync(0)
-      return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory, targetId: lockTargetId, targetName }
+      return {
+        ok: true,
+        spellId: def.spellId,
+        spellName: def.name,
+        effectCategory: def.effectCategory,
+        targetId: lockTargetId,
+        targetName,
+      }
     }
 
     if (def.name === 'Divine Magic') {
       const betaRes = await this.dispatchBeta('cast-spell', { spellId: def.spellId })
       if (!betaRes) {
-        return { ok: false, spellId: def.spellId, spellName: def.name, error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed' }
+        return {
+          ok: false,
+          spellId: def.spellId,
+          spellName: def.name,
+          error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed',
+        }
       }
       const snapItems = this.controller.viewModel.snapshot?.actor.inventory ?? []
       for (const it of snapItems) {
@@ -6201,11 +8535,21 @@ export class AuthoritativeGuiBridge {
           if (!ent || ent === (this.client as unknown as { player?: unknown }).player) continue
           const rec = ent as Record<string, unknown>
           if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-          const base = rec.base as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+          const base = rec.base as
+            | {
+                type?: string
+                location?: { x?: number; y?: number }
+                health?: { damage?: number }
+                flags?: { has?: (f: string) => boolean }
+              }
+            | undefined
           if (!base || base.type !== 'Npc') continue
           if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
-          const critter = rec.critter as { deathTime?: number; flags?: { has?: (f: string) => boolean } | string[] } | undefined
-          const anim = (rec.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
+          const critter = rec.critter as
+            | { deathTime?: number; flags?: { has?: (f: string) => boolean } | string[] }
+            | undefined
+          const anim =
+            (rec.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
           const dead = anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0
           if (dead) continue
           if ([...this.recruitedFollowerEntities.values()].includes(rec)) continue
@@ -6213,13 +8557,22 @@ export class AuthoritativeGuiBridge {
           const disp = this.resolveEntityDisplayName(rec)
           const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
           if (q) {
-            if ((sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) && d < bestDist) {
+            if (
+              (sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) &&
+              d < bestDist
+            ) {
               bestDist = d
               found = rec
             }
           } else {
-            const isAnimal = Array.isArray(critter?.flags) ? critter.flags.includes('Animal') : Boolean(critter?.flags?.has?.('Animal'))
-            const looksHostile = isAnimal || /wolf|kite|rat|bear|spider|zombie|skeleton|ghoul|bandit|thief|rogue|guard|beast|stalker|demon|kerghan|warven/i.test(disp)
+            const isAnimal = Array.isArray(critter?.flags)
+              ? critter.flags.includes('Animal')
+              : Boolean(critter?.flags?.has?.('Animal'))
+            const looksHostile =
+              isAnimal ||
+              /wolf|kite|rat|bear|spider|zombie|skeleton|ghoul|bandit|thief|rogue|guard|beast|stalker|demon|kerghan|warven/i.test(
+                disp,
+              )
             if (looksHostile && d <= 22 && d < bestDist) {
               bestDist = d
               found = rec
@@ -6228,23 +8581,53 @@ export class AuthoritativeGuiBridge {
         }
       }
       if (!found) {
-        return { ok: false, spellId: def.spellId, spellName: def.name, error: q ? `No living target matched "${q}"` : 'No hostile target within spell range' }
+        return {
+          ok: false,
+          spellId: def.spellId,
+          spellName: def.name,
+          error: q ? `No living target matched "${q}"` : 'No hostile target within spell range',
+        }
       }
       const sourceId = String(found.sourcePath ?? found.id ?? '')
       const displayName = this.resolveEntityDisplayName(found)
       const betaRes = await this.dispatchBeta('cast-spell', { spellId: def.spellId, targetId: sourceId })
       if (!betaRes) {
-        return { ok: false, spellId: def.spellId, spellName: def.name, error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed' }
+        return {
+          ok: false,
+          spellId: def.spellId,
+          spellName: def.name,
+          error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed',
+        }
       }
-      const spellDamage = typeof betaRes.spellDamage === 'number' && betaRes.spellDamage > 0 ? betaRes.spellDamage : Math.max(12, def.tier * 16)
-      const base = found.base as { prototype?: number; health?: { damage?: number }; flags?: { add?: (f: string) => void } }
-      const critter = (found.critter ?? {}) as { flags?: { has?: (f: string) => boolean } | string[]; deathTime?: number }
-      const isAnimal = Array.isArray(critter.flags) ? critter.flags.includes('Animal') : Boolean(critter.flags?.has?.('Animal'))
+      const spellDamage =
+        typeof betaRes.spellDamage === 'number' && betaRes.spellDamage > 0
+          ? betaRes.spellDamage
+          : Math.max(12, def.tier * 16)
+      const base = found.base as {
+        prototype?: number
+        health?: { damage?: number }
+        flags?: { add?: (f: string) => void }
+      }
+      const critter = (found.critter ?? {}) as {
+        flags?: { has?: (f: string) => boolean } | string[]
+        deathTime?: number
+      }
+      const isAnimal = Array.isArray(critter.flags)
+        ? critter.flags.includes('Animal')
+        : Boolean(critter.flags?.has?.('Animal'))
       let stats = this.retailCombatStats.get(sourceId)
       if (!stats) {
         const isKerghan = sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)
         const isWarven = sourceId.includes('9B69841C') || /warven/i.test(displayName)
-        const defaultMax = isKerghan ? 120 : isWarven ? 36 : isAnimal ? 14 : /kite|wolf|bear|rat|zombie|bandit/i.test(displayName) ? 18 : 24
+        const defaultMax = isKerghan
+          ? 120
+          : isWarven
+            ? 36
+            : isAnimal
+              ? 14
+              : /kite|wolf|bear|rat|zombie|bandit/i.test(displayName)
+                ? 18
+                : 24
         stats = { hp: defaultMax, maxHp: defaultMax }
         this.retailCombatStats.set(sourceId, stats)
       }
@@ -6262,27 +8645,47 @@ export class AuthoritativeGuiBridge {
         if (base.health) base.health.damage = 32000
         base.flags?.add?.('Flat')
         base.flags?.add?.('NoBlock')
-        const iso = (found.visual as { classes?: { current?: { sprite?: { iso?: { alpha?: number; angle?: number } } } } } | undefined)?.classes?.current?.sprite?.iso
+        const iso = (
+          found.visual as
+            | { classes?: { current?: { sprite?: { iso?: { alpha?: number; angle?: number } } } } }
+            | undefined
+        )?.classes?.current?.sprite?.iso
         if (iso) {
           iso.alpha = 0.72
           iso.angle = -78
         }
         const curMapId = clientAny.map?.id ?? ''
         const entProto = base.prototype ?? 0
-        const isVoidBeast = curMapId === 'Void' && ((entProto >= 28456 && entProto <= 28459) || /lizard|beast|stalker/i.test(displayName))
+        const isVoidBeast =
+          curMapId === 'Void' && ((entProto >= 28456 && entProto <= 28459) || /lizard|beast|stalker/i.test(displayName))
         if (!this.retailLootInventories.has(sourceId)) {
           const builtLoot = this.buildRetailEntityLoot(found, sourceId)
           if (isVoidBeast && !builtLoot.some(i => i.prototypeId === 5620 || i.prototypeId === 15198)) {
             this.retailLootInventories.set(sourceId, [
               ...builtLoot,
-              { id: `${sourceId}#carcass-5620`, label: 'Animal Carcass', quantity: 1, type: 'Generic', prototypeId: 5620 },
+              {
+                id: `${sourceId}#carcass-5620`,
+                label: 'Animal Carcass',
+                quantity: 1,
+                type: 'Generic',
+                prototypeId: 5620,
+              },
             ])
           } else if (builtLoot.length === 0) {
-            this.retailLootInventories.set(sourceId, isAnimal ? [
-              { id: `${sourceId}#pelt`, label: `${displayName} Pelt`, quantity: 1, type: 'Generic', prototypeId: 15100 },
-            ] : [
-              { id: `${sourceId}#coins`, label: 'Gold Coins', quantity: 12, type: 'Gold', prototypeId: 9076 },
-            ])
+            this.retailLootInventories.set(
+              sourceId,
+              isAnimal
+                ? [
+                    {
+                      id: `${sourceId}#pelt`,
+                      label: `${displayName} Pelt`,
+                      quantity: 1,
+                      type: 'Generic',
+                      prototypeId: 15100,
+                    },
+                  ]
+                : [{ id: `${sourceId}#coins`, label: 'Gold Coins', quantity: 12, type: 'Gold', prototypeId: 9076 }],
+            )
           }
         }
         this.pushLog(`Defeated ${displayName} with ${def.name}! (+${xpAwarded} XP)`)
@@ -6336,13 +8739,24 @@ export class AuthoritativeGuiBridge {
       ...(targetQuery ? { targetId: targetQuery } : {}),
     })
     if (!betaRes) {
-      return { ok: false, spellId: def.spellId, spellName: def.name, error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed' }
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: this.actionLog[this.actionLog.length - 1] ?? 'Spell cast failed',
+      }
     }
     const healedHp = typeof betaRes.healedHp === 'number' ? betaRes.healedHp : 0
     if (def.effectCategory === 'summon') {
       const maintainedList = this.controller.viewModel.snapshot?.actor.maintainedSpells ?? []
       const matchedMaint = [...maintainedList].reverse().find(m => Number(m.spellId) === def.spellId)
-      const summonSpec: { readonly name: string; readonly kind: SummonedConstructAlly['kind']; readonly maxHp: number; readonly dmg: number; readonly port: string } =
+      const summonSpec: {
+        readonly name: string
+        readonly kind: SummonedConstructAlly['kind']
+        readonly maxHp: number
+        readonly dmg: number
+        readonly port: string
+      } =
         def.name === 'Orcish Champion'
           ? { name: 'Orcish Champion', kind: 'nature', maxHp: 68, dmg: 16, port: 'npcchukk' }
           : def.name === 'Guardian Ogre'
@@ -6352,12 +8766,24 @@ export class AuthoritativeGuiBridge {
               : def.name === 'Familiar'
                 ? { name: 'Arcane Familiar', kind: 'nature', maxHp: 38, dmg: 9, port: 'npcdog' }
                 : def.name === 'Create Undead' || def.name === 'Summon Undead'
-                  ? { name: def.name === 'Create Undead' ? 'Reanimated Zombie' : 'Undead Guardian', kind: 'undead', maxHp: 52, dmg: 13, port: 'npctor' }
+                  ? {
+                      name: def.name === 'Create Undead' ? 'Reanimated Zombie' : 'Undead Guardian',
+                      kind: 'undead',
+                      maxHp: 52,
+                      dmg: 13,
+                      port: 'npctor',
+                    }
                   : def.name === 'Phantasmal Fiend'
                     ? { name: 'Phantasmal Fiend', kind: 'demon', maxHp: 60, dmg: 15, port: 'npcbane' }
                     : def.name === 'Succour Beast'
                       ? { name: 'Vorpal Forest Beast', kind: 'nature', maxHp: 58, dmg: 14, port: 'npcdog' }
-                      : { name: def.name.replace(/^Call\s+/i, ''), kind: 'elemental', maxHp: 82, dmg: 19, port: 'npcarr' }
+                      : {
+                          name: def.name.replace(/^Call\s+/i, ''),
+                          kind: 'elemental',
+                          maxHp: 82,
+                          dmg: 19,
+                          port: 'npcarr',
+                        }
       const allyId = `summon:${def.spellId}:${matchedMaint?.instanceId ?? Date.now()}`
       this.summonedAllies.push({
         id: allyId,
@@ -6371,7 +8797,9 @@ export class AuthoritativeGuiBridge {
         maxHp: summonSpec.maxHp,
         order: 'follow',
       })
-      this.pushLog(`Summoned ${summonSpec.name} (${summonSpec.maxHp} HP, +${summonSpec.dmg} dmg) — maintained in top bar!`)
+      this.pushLog(
+        `Summoned ${summonSpec.name} (${summonSpec.maxHp} HP, +${summonSpec.dmg} dmg) — maintained in top bar!`,
+      )
     } else if (def.effectCategory === 'heal' || def.effectCategory === 'resurrect') {
       if (def.name === 'Halt Poison' || def.name === 'Major Healing') {
         this.poisonLevel = 0
@@ -6393,9 +8821,14 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  async cancelMaintainedSpell(
-    instanceIdOrQuery?: string,
-  ): Promise<{ ok: boolean; cancelledInstanceId?: string; spellName?: string; dismissedAllies?: readonly string[]; remainingMaintained?: number; error?: string }> {
+  async cancelMaintainedSpell(instanceIdOrQuery?: string): Promise<{
+    ok: boolean
+    cancelledInstanceId?: string
+    spellName?: string
+    dismissedAllies?: readonly string[]
+    remainingMaintained?: number
+    error?: string
+  }> {
     const maintained = this.controller.viewModel.snapshot?.actor.maintainedSpells ?? []
     if (maintained.length === 0) {
       return { ok: false, error: 'No maintained spells are currently active' }
@@ -6421,7 +8854,10 @@ export class AuthoritativeGuiBridge {
     const dismissedAllies: string[] = []
     for (let i = this.summonedAllies.length - 1; i >= 0; i--) {
       const ally = this.summonedAllies[i]!
-      if ((target.instanceId && ally.spellInstanceId === target.instanceId) || (ally.spellId !== undefined && String(ally.spellId) === String(target.spellId))) {
+      if (
+        (target.instanceId && ally.spellInstanceId === target.instanceId) ||
+        (ally.spellId !== undefined && String(ally.spellId) === String(target.spellId))
+      ) {
         dismissedAllies.push(ally.name)
         this.summonedAllies.splice(i, 1)
       }
@@ -6442,7 +8878,16 @@ export class AuthoritativeGuiBridge {
   deployMechanicalConstruct(
     queryOrKind = 'Automaton',
     sourceItem?: ItemRow,
-  ): { ok: boolean; allyId?: string; name?: string; kind?: SummonedConstructAlly['kind']; hp?: number; attackDamage?: number; fromInventory?: boolean; error?: string } {
+  ): {
+    ok: boolean
+    allyId?: string
+    name?: string
+    kind?: SummonedConstructAlly['kind']
+    hp?: number
+    attackDamage?: number
+    fromInventory?: boolean
+    error?: string
+  } {
     const q = queryOrKind.trim().toLowerCase()
     const inv = this.getUnifiedInventoryItems()
     const foundItem =
@@ -6465,7 +8910,13 @@ export class AuthoritativeGuiBridge {
     }
     const labelSrc = (foundItem?.label ?? queryOrKind).trim()
     const lower = labelSrc.toLowerCase()
-    const spec: { readonly name: string; readonly kind: SummonedConstructAlly['kind']; readonly hp: number; readonly dmg: number; readonly port: string } =
+    const spec: {
+      readonly name: string
+      readonly kind: SummonedConstructAlly['kind']
+      readonly hp: number
+      readonly dmg: number
+      readonly port: string
+    } =
       lower.includes('medical') || lower.includes('physician')
         ? { name: 'Medical Arachnid', kind: 'arachnid', hp: 58, dmg: 11, port: 'npcmag' }
         : lower.includes('poison') || lower.includes('venom')
@@ -6480,15 +8931,17 @@ export class AuthoritativeGuiBridge {
       kind: spec.kind,
       attackDamage: spec.dmg,
       portraitSprite: spec.port,
-      ...(returnItem ? { returnItem } : {
-        returnItem: {
-          id: `folded:${allyId}`,
-          label: spec.name,
-          quantity: 1,
-          type: 'Generic',
-          prototypeId: spec.kind === 'automaton' ? 15210 : 15208,
-        },
-      }),
+      ...(returnItem
+        ? { returnItem }
+        : {
+            returnItem: {
+              id: `folded:${allyId}`,
+              label: spec.name,
+              quantity: 1,
+              type: 'Generic',
+              prototypeId: spec.kind === 'automaton' ? 15210 : 15208,
+            },
+          }),
       hp: spec.hp,
       maxHp: spec.hp,
       order: 'follow',
@@ -6510,16 +8963,22 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  async dismissSummonedAlly(
-    idOrQuery?: string,
-  ): Promise<{ ok: boolean; dismissedName?: string; foldedToInventory?: boolean; remainingAllies?: number; error?: string }> {
+  async dismissSummonedAlly(idOrQuery?: string): Promise<{
+    ok: boolean
+    dismissedName?: string
+    foldedToInventory?: boolean
+    remainingAllies?: number
+    error?: string
+  }> {
     if (this.summonedAllies.length === 0) {
       return { ok: false, error: 'No summoned creatures or deployed constructs are active' }
     }
     const q = (idOrQuery ?? '').trim().toLowerCase()
     const idx = !q
       ? this.summonedAllies.length - 1
-      : this.summonedAllies.findIndex(a => a.id.toLowerCase() === q || a.name.toLowerCase().includes(q) || a.kind.toLowerCase() === q)
+      : this.summonedAllies.findIndex(
+          a => a.id.toLowerCase() === q || a.name.toLowerCase().includes(q) || a.kind.toLowerCase() === q,
+        )
     if (idx < 0) {
       return { ok: false, error: `No active summon or construct matched "${idOrQuery}"` }
     }
@@ -6558,12 +9017,13 @@ export class AuthoritativeGuiBridge {
       return CANONICAL_FOUND_SCHEMATIC_PARTS[sc.id]!
     }
     const discPairs = CANONICAL_RETAIL_DEGREE_PARTS[sc.primaryDiscipline]
-    const degIdx = typeof sc.degree === 'number' && sc.degree >= 1
-      ? sc.degree - 1
-      : (() => {
-          const tail = Number(sc.id.split(':').pop())
-          return Number.isFinite(tail) && tail >= 1 ? tail - 1 : 0
-        })()
+    const degIdx =
+      typeof sc.degree === 'number' && sc.degree >= 1
+        ? sc.degree - 1
+        : (() => {
+            const tail = Number(sc.id.split(':').pop())
+            return Number.isFinite(tail) && tail >= 1 ? tail - 1 : 0
+          })()
     if (discPairs && discPairs[degIdx]) {
       return discPairs[degIdx]!
     }
@@ -6574,7 +9034,9 @@ export class AuthoritativeGuiBridge {
     return [humanize(sc.ingredientA), humanize(sc.ingredientB)]
   }
 
-  async learnTechDiscipline(disciplineOrQuery?: string): Promise<{ ok: boolean; discipline?: string; degree?: number; error?: string }> {
+  async learnTechDiscipline(
+    disciplineOrQuery?: string,
+  ): Promise<{ ok: boolean; discipline?: string; degree?: number; error?: string }> {
     const raw = (disciplineOrQuery ?? this.selectedDiscipline).trim()
     const mapped = DISCIPLINE_ID_MAP[raw] ?? raw.toLowerCase().replace(/\s+/g, '-')
     if (!(DISCIPLINE_ORDER as readonly string[]).includes(mapped)) {
@@ -6583,9 +9045,14 @@ export class AuthoritativeGuiBridge {
     this.selectedDiscipline = mapped
     const res = await this.dispatchBeta('learn-tech-degree', { discipline: mapped })
     if (!res) {
-      return { ok: false, discipline: mapped, error: this.actionLog[this.actionLog.length - 1] ?? `Could not learn ${mapped}` }
+      return {
+        ok: false,
+        discipline: mapped,
+        error: this.actionLog[this.actionLog.length - 1] ?? `Could not learn ${mapped}`,
+      }
     }
-    const deg = typeof res.degree === 'number' ? res.degree : (this.controller.viewModel.snapshot?.actor.disciplines[mapped] ?? 1)
+    const deg =
+      typeof res.degree === 'number' ? res.degree : (this.controller.viewModel.snapshot?.actor.disciplines[mapped] ?? 1)
     const learnedSchem = ArcanumHudController.catalogs.schematics.find(
       s => s.primaryDiscipline === mapped && s.source === 'learned' && s.degree === deg,
     )
@@ -6594,15 +9061,26 @@ export class AuthoritativeGuiBridge {
     return { ok: true, discipline: mapped, degree: deg }
   }
 
-  async learnFoundSchematic(schematicIdOrQuery: string): Promise<{ ok: boolean; schematicId?: string; name?: string; error?: string }> {
+  async learnFoundSchematic(
+    schematicIdOrQuery: string,
+  ): Promise<{ ok: boolean; schematicId?: string; name?: string; error?: string }> {
     const q = schematicIdOrQuery.trim().toLowerCase()
     const found = ArcanumHudController.catalogs.schematics.find(
-      s => s.source === 'found' && (s.id.toLowerCase() === q || s.name.toLowerCase() === q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q)),
+      s =>
+        s.source === 'found' &&
+        (s.id.toLowerCase() === q ||
+          s.name.toLowerCase() === q ||
+          s.name.toLowerCase().includes(q) ||
+          s.id.toLowerCase().includes(q)),
     )
     if (!found) return { ok: false, error: `Unknown found schematic "${schematicIdOrQuery}"` }
     const res = await this.dispatchBeta('learn-found-schematic', { schematicId: found.id })
     if (!res) {
-      return { ok: false, schematicId: found.id, error: this.actionLog[this.actionLog.length - 1] ?? `Could not learn ${found.name}` }
+      return {
+        ok: false,
+        schematicId: found.id,
+        error: this.actionLog[this.actionLog.length - 1] ?? `Could not learn ${found.name}`,
+      }
     }
     this.learnedFoundSchematicIds.add(found.id)
     this.selectedDiscipline = found.primaryDiscipline
@@ -6612,15 +9090,22 @@ export class AuthoritativeGuiBridge {
     return { ok: true, schematicId: found.id, name: found.name }
   }
 
-  async craftRetailOrBetaSchematic(schematicIdOrQuery?: string): Promise<{ ok: boolean; schematicId?: string; outputItem?: string; consumed?: readonly [string, string]; quantity?: number; error?: string }> {
+  async craftRetailOrBetaSchematic(schematicIdOrQuery?: string): Promise<{
+    ok: boolean
+    schematicId?: string
+    outputItem?: string
+    consumed?: readonly [string, string]
+    quantity?: number
+    error?: string
+  }> {
     const catalog = ArcanumHudController.catalogs.schematics
     const list = this.currentDisciplineSchematics()
     const currentFallback = list[this.schematicPageIndex] ?? list[0]
     const q = (schematicIdOrQuery ?? '').trim().toLowerCase()
     const schematic = q
-      ? (catalog.find(s => s.id.toLowerCase() === q || s.name.toLowerCase() === q)
-        ?? catalog.find(s => s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q))
-        ?? null)
+      ? (catalog.find(s => s.id.toLowerCase() === q || s.name.toLowerCase() === q) ??
+        catalog.find(s => s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q)) ??
+        null)
       : (currentFallback ?? null)
     if (!schematic) return { ok: false, error: `Unknown schematic "${schematicIdOrQuery ?? ''}"` }
 
@@ -6639,7 +9124,9 @@ export class AuthoritativeGuiBridge {
       this.scheduleSync(0)
       return { ok: false, schematicId: schematic.id, error: msg }
     }
-    const itemB = inv.find(row => (row.id !== itemA.id || (row.quantity ?? 1) >= 2) && matchesIng(row, ingBLabel, schematic.ingredientB))
+    const itemB = inv.find(
+      row => (row.id !== itemA.id || (row.quantity ?? 1) >= 2) && matchesIng(row, ingBLabel, schematic.ingredientB),
+    )
     if (!itemB) {
       const msg = `Missing ingredient: ${ingBLabel} (for ${schematic.name})`
       this.pushLog(msg)
@@ -6677,14 +9164,17 @@ export class AuthoritativeGuiBridge {
     consumeOne(itemB.id)
 
     const lowerOut = schematic.name.toLowerCase()
-    const outType =
-      /flintlock|revolver|rifle|cannon|gun|warbringer|sword|axe|staff|rod|grenade|cocktail|dynamite/.test(lowerOut)
-        ? 'Weapon'
-        : /ring|chapeau|jacket|gauntlet|helmet|chainmail|platemail|eye gear/.test(lowerOut)
-          ? 'Armor'
-          : /salve|restorer|cure|limiter|healing|drug|elixir|prowess|awareness|reflexes|marvel|energizer|revitalizer/.test(lowerOut)
-            ? 'Food'
-            : 'Generic'
+    const outType = /flintlock|revolver|rifle|cannon|gun|warbringer|sword|axe|staff|rod|grenade|cocktail|dynamite/.test(
+      lowerOut,
+    )
+      ? 'Weapon'
+      : /ring|chapeau|jacket|gauntlet|helmet|chainmail|platemail|eye gear/.test(lowerOut)
+        ? 'Armor'
+        : /salve|restorer|cure|limiter|healing|drug|elixir|prowess|awareness|reflexes|marvel|energizer|revitalizer/.test(
+              lowerOut,
+            )
+          ? 'Food'
+          : 'Generic'
     const outId = `crafted:${schematic.id}`
     const existingOut = this.lootedRetailItems.find(i => i.id === outId || i.label.toLowerCase() === lowerOut)
     if (existingOut) {
@@ -6715,15 +9205,26 @@ export class AuthoritativeGuiBridge {
   async offerAtPaganAltar(
     altarOrQuery: PaganGodAltarSpec | string,
     sourceId = '',
-  ): Promise<{ ok: boolean; action: string; targetId?: string; name: string; blessing?: string; items?: string[]; error?: string }> {
-    const spec = typeof altarOrQuery === 'string'
-      ? PAGAN_GOD_ALTARS.find(
-          a => a.key === altarOrQuery.toLowerCase()
-            || a.altarLabel.toLowerCase().includes(altarOrQuery.toLowerCase())
-            || a.uuids.some(u => altarOrQuery.toLowerCase().includes(u)),
-        )
-      : altarOrQuery
-    if (!spec) return { ok: false, action: 'pagan-altar', name: 'Altar', error: `Unknown Pagan Altar "${String(altarOrQuery)}"` }
+  ): Promise<{
+    ok: boolean
+    action: string
+    targetId?: string
+    name: string
+    blessing?: string
+    items?: string[]
+    error?: string
+  }> {
+    const spec =
+      typeof altarOrQuery === 'string'
+        ? PAGAN_GOD_ALTARS.find(
+            a =>
+              a.key === altarOrQuery.toLowerCase() ||
+              a.altarLabel.toLowerCase().includes(altarOrQuery.toLowerCase()) ||
+              a.uuids.some(u => altarOrQuery.toLowerCase().includes(u)),
+          )
+        : altarOrQuery
+    if (!spec)
+      return { ok: false, action: 'pagan-altar', name: 'Altar', error: `Unknown Pagan Altar "${String(altarOrQuery)}"` }
 
     const missingPrereqs = spec.prerequisiteGods.filter(reqKey => !this.completedPaganAltars.has(reqKey))
     if (missingPrereqs.length > 0) {
@@ -6742,20 +9243,34 @@ export class AuthoritativeGuiBridge {
         })
       }
       this.scheduleSync(0)
-      return { ok: false, action: 'pagan-altar-locked', targetId: sourceId || spec.key, name: spec.altarLabel, error: msg }
+      return {
+        ok: false,
+        action: 'pagan-altar-locked',
+        targetId: sourceId || spec.key,
+        name: spec.altarLabel,
+        error: msg,
+      }
     }
 
     let consumedLabel: string | null = null
     if (spec.requiredOfferingLabel && spec.matchOffering) {
       const inv = this.getUnifiedInventoryItems()
-      const nonQuestRingFirst = spec.key === 'bolo'
-        ? (inv.find(it => spec.matchOffering!(it) && it.prototypeId !== 2804 && !/strange silver/i.test(it.label)) ?? inv.find(it => spec.matchOffering!(it)))
-        : inv.find(it => spec.matchOffering!(it))
+      const nonQuestRingFirst =
+        spec.key === 'bolo'
+          ? (inv.find(it => spec.matchOffering!(it) && it.prototypeId !== 2804 && !/strange silver/i.test(it.label)) ??
+            inv.find(it => spec.matchOffering!(it)))
+          : inv.find(it => spec.matchOffering!(it))
       if (!nonQuestRingFirst) {
         const msg = `${spec.altarLabel} awaits its sacred offering: ${spec.requiredOfferingLabel}.`
         this.pushLog(msg)
         this.scheduleSync(0)
-        return { ok: false, action: 'pagan-altar-needs-offering', targetId: sourceId || spec.key, name: spec.altarLabel, error: msg }
+        return {
+          ok: false,
+          action: 'pagan-altar-needs-offering',
+          targetId: sourceId || spec.key,
+          name: spec.altarLabel,
+          error: msg,
+        }
       }
       consumedLabel = nonQuestRingFirst.label
       const idx = this.lootedRetailItems.findIndex(i => i.id === nonQuestRingFirst.id)
@@ -6807,7 +9322,9 @@ export class AuthoritativeGuiBridge {
     if (spec.key === 'velorien') {
       this.retailXpEarned += 2500
       await this.dispatchBeta('adjust-gold', { delta: 0, xpDelta: 2500, fateDelta: 1 })
-      this.pushLog("Velorien the All-Father bestows His Supreme Blessing upon you! (+100 HP, +100 FT, +4 DX, +30% DR/MR, +2500 XP, +1 Fate Point)")
+      this.pushLog(
+        'Velorien the All-Father bestows His Supreme Blessing upon you! (+100 HP, +100 FT, +4 DX, +30% DR/MR, +2500 XP, +1 Fate Point)',
+      )
       this.openWrittenDocument({
         title: "Velorien's Supreme Blessing",
         kind: 'book',
@@ -6833,7 +9350,10 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  async toggleWorldPortal(queryOrId: string, forceOpen?: boolean): Promise<{ ok: boolean; portalId?: string; open?: boolean; pairedIds?: string[]; error?: string }> {
+  async toggleWorldPortal(
+    queryOrId: string,
+    forceOpen?: boolean,
+  ): Promise<{ ok: boolean; portalId?: string; open?: boolean; pairedIds?: string[]; error?: string }> {
     const q = queryOrId.trim()
     if (!q) return { ok: false, error: 'Expected portal id or query' }
     const qLower = q.toLowerCase()
@@ -6859,7 +9379,10 @@ export class AuthoritativeGuiBridge {
       }
     }
     if (!primary) return { ok: false, error: `No door portal matched "${q}"` }
-    const pBase = primary.base as { location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean; add?: (f: string) => void; delete?: (f: string) => void } }
+    const pBase = primary.base as {
+      location?: { x?: number; y?: number }
+      flags?: { has?: (f: string) => boolean; add?: (f: string) => void; delete?: (f: string) => void }
+    }
     const currentlyOpen = primary.portalOpen === true || Boolean(pBase.flags?.has?.('NoBlock'))
     const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !currentlyOpen
     const portalId = String(primary.sourcePath ?? primary.id ?? q)
@@ -6875,7 +9398,17 @@ export class AuthoritativeGuiBridge {
       if (!base || base.type !== 'Portal') continue
       if (rec === primary || Math.hypot((base.location?.x ?? 0) - px, (base.location?.y ?? 0) - py) <= 1.6) {
         rec.portalOpen = nextOpen
-        const sprite = (rec.visual as { classes?: { current?: { sprite?: { totalFrames?: number; setFrame?: (f: number) => void; iso?: { alpha?: number } } } } } | undefined)?.classes?.current?.sprite
+        const sprite = (
+          rec.visual as
+            | {
+                classes?: {
+                  current?: {
+                    sprite?: { totalFrames?: number; setFrame?: (f: number) => void; iso?: { alpha?: number } }
+                  }
+                }
+              }
+            | undefined
+        )?.classes?.current?.sprite
         if (sprite) {
           const total = sprite.totalFrames ?? 0
           if (typeof sprite.setFrame === 'function' && total > 1) {
@@ -6913,7 +9446,15 @@ export class AuthoritativeGuiBridge {
     npcSourceId = '',
     npcNameIndex?: number | null,
     options?: { readonly allowAfterHours?: boolean },
-  ): { ok: boolean; merchant: string; itemCount: number; merchantGold: number; closedForNight?: boolean; hour?: number; error?: string } {
+  ): {
+    ok: boolean
+    merchant: string
+    itemCount: number
+    merchantGold: number
+    closedForNight?: boolean
+    hour?: number
+    error?: string
+  } {
     const hour = this.controller.viewModel.snapshot?.worldClock.hour ?? 10
     const is24HourVenue = /inn|bartender|tavern|fence|razzia|madame|lil|doc|healer|herbalist|wise woman/i.test(npcName)
     if (!options?.allowAfterHours && !is24HourVenue && (hour < 7 || hour >= 20)) {
@@ -6922,7 +9463,10 @@ export class AuthoritativeGuiBridge {
       this.scheduleSync(0)
       return { ok: false, merchant: npcName, itemCount: 0, merchantGold: 0, closedForNight: true, hour, error: msg }
     }
-    const clientAny = this.client as unknown as { map?: unknown; world?: { entityManager?: { entities?: Map<string, unknown> } } }
+    const clientAny = this.client as unknown as {
+      map?: unknown
+      world?: { entityManager?: { entities?: Map<string, unknown> } }
+    }
     const entities = clientAny.world?.entityManager?.entities
     let shopContainer: Record<string, unknown> | null = null
     let npcLoc: readonly [number, number] | null = null
@@ -6942,7 +9486,9 @@ export class AuthoritativeGuiBridge {
         const rec = ent as Record<string, unknown>
         if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
         const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
-        const cont = rec.container as { notifyNpc?: number; inventorySource?: number; inventory?: readonly unknown[] } | undefined
+        const cont = rec.container as
+          | { notifyNpc?: number; inventorySource?: number; inventory?: readonly unknown[] }
+          | undefined
         if (!base || base.type !== 'Container' || !cont) continue
         if (typeof npcNameIndex === 'number' && npcNameIndex > 0 && cont.notifyNpc === npcNameIndex) {
           const score = ((cont.inventorySource ?? 0) > 0 ? 1000 : 0) + (cont.inventory?.length ?? 0)
@@ -6970,11 +9516,19 @@ export class AuthoritativeGuiBridge {
       const built = this.buildRetailEntityLoot(shopContainer, containerSourceId)
       const goldRows = built.filter(i => i.type === 'Gold' || /gold coin/i.test(i.label))
       if (goldRows.length > 0) {
-        merchantGold = Math.max(250, goldRows.reduce((s, r) => s + (r.quantity ?? 1), 0))
+        merchantGold = Math.max(
+          250,
+          goldRows.reduce((s, r) => s + (r.quantity ?? 1), 0),
+        )
       }
       stockItems = built.filter(i => i.type !== 'Gold' && !/gold coin/i.test(i.label))
     }
-    if ((npcSourceId.includes('73A3B338') || /razzia|fence|magick|shop|merchant/i.test(npcName)) && this.getUnifiedInventoryItems().some(i => i.id.includes('37CE6D7B') || i.label.toLowerCase().includes('eye of kraka'))) {
+    if (
+      (npcSourceId.includes('73A3B338') || /razzia|fence|magick|shop|merchant/i.test(npcName)) &&
+      this.getUnifiedInventoryItems().some(
+        i => i.id.includes('37CE6D7B') || i.label.toLowerCase().includes('eye of kraka'),
+      )
+    ) {
       merchantGold = Math.max(merchantGold, 65000)
     }
     if (stockItems.length === 0) {
@@ -7032,7 +9586,18 @@ export class AuthoritativeGuiBridge {
     } as unknown as MerchantState
   }
 
-  async barterRetailMerchant(action: 'buy' | 'sell' | 'close', queryOrId = ''): Promise<{ ok: boolean; action: string; item?: string; goldDelta?: number; remainingGold?: number; merchantGold?: number; error?: string }> {
+  async barterRetailMerchant(
+    action: 'buy' | 'sell' | 'close',
+    queryOrId = '',
+  ): Promise<{
+    ok: boolean
+    action: string
+    item?: string
+    goldDelta?: number
+    remainingGold?: number
+    merchantGold?: number
+    error?: string
+  }> {
     if (action === 'close') {
       this.activeRetailMerchant = null
       this.latestMerchant = null
@@ -7048,7 +9613,9 @@ export class AuthoritativeGuiBridge {
 
     if (action === 'buy') {
       const target = q
-        ? rm.items.find(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
+        ? rm.items.find(
+            i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower),
+          )
         : rm.items[0]
       if (!target) return { ok: false, action: 'buy', error: `No merchant item matched "${queryOrId}"` }
       const offer = (this.latestMerchant?.offers ?? []).find(o => o.itemId === target.id)
@@ -7090,7 +9657,10 @@ export class AuthoritativeGuiBridge {
       : inv[0]
     if (!sellItem) return { ok: false, action: 'sell', error: `No unequipped inventory item matched "${queryOrId}"` }
     const sellOffer = (this.latestMerchant?.sellOffers ?? []).find(o => o.itemId === sellItem.id)
-    const price = Math.min(rm.merchantGold, sellOffer?.price ?? Math.max(2, Math.round(this.estimateRetailItemBasePrice(sellItem) * 0.5)))
+    const price = Math.min(
+      rm.merchantGold,
+      sellOffer?.price ?? Math.max(2, Math.round(this.estimateRetailItemBasePrice(sellItem) * 0.5)),
+    )
     if (price <= 0) return { ok: false, action: 'sell', error: `${rm.npcName} has no gold left` }
     await this.dispatchBeta('adjust-gold', { delta: price })
     rm.merchantGold = Math.max(0, rm.merchantGold - price)
@@ -7117,22 +9687,51 @@ export class AuthoritativeGuiBridge {
   private hasDialogueItem(protoOrNameId: number): boolean {
     const items = this.getUnifiedInventoryItems()
     for (const it of items) {
-      if (it.prototypeId === protoOrNameId || it.prototypeId === protoOrNameId + 20 || it.prototypeId === protoOrNameId - 20) return true
+      if (
+        it.prototypeId === protoOrNameId ||
+        it.prototypeId === protoOrNameId + 20 ||
+        it.prototypeId === protoOrNameId - 20
+      )
+        return true
       const l = it.label.toLowerCase()
       if (protoOrNameId === 2804 && (l.includes('ring') || it.id.includes('2804'))) return true
       if (protoOrNameId === 2806 && (l.includes('spectacle') || it.id.includes('2806'))) return true
-      if (protoOrNameId === 2807 && (it.prototypeId === 8179 || (l.includes('amulet') && l.includes('molochean')) || l.includes('molochean') || it.id.includes('2807'))) return true
-      if (protoOrNameId === 5612 && (it.prototypeId === 15085 || it.prototypeId === 15199 || l.includes('pelt') || it.id.includes('5612') || it.id.includes('9D736C3A'))) return true
-      if (protoOrNameId === 5615 && (it.id.includes('9973A72F') || it.id.includes('1E7AA4E7') || l.includes('skull'))) return true
-      if (protoOrNameId === 5618 && (it.id.includes('319B5D9B') || (l.includes('glass') && l.includes('key')))) return true
+      if (
+        protoOrNameId === 2807 &&
+        (it.prototypeId === 8179 ||
+          (l.includes('amulet') && l.includes('molochean')) ||
+          l.includes('molochean') ||
+          it.id.includes('2807'))
+      )
+        return true
+      if (
+        protoOrNameId === 5612 &&
+        (it.prototypeId === 15085 ||
+          it.prototypeId === 15199 ||
+          l.includes('pelt') ||
+          it.id.includes('5612') ||
+          it.id.includes('9D736C3A'))
+      )
+        return true
+      if (protoOrNameId === 5615 && (it.id.includes('9973A72F') || it.id.includes('1E7AA4E7') || l.includes('skull')))
+        return true
+      if (protoOrNameId === 5618 && (it.id.includes('319B5D9B') || (l.includes('glass') && l.includes('key'))))
+        return true
       if (protoOrNameId === 5619 && (it.id.includes('37CE6D7B') || l.includes('kraka-tur'))) return true
-      if (protoOrNameId === 2005 && (it.prototypeId === 6077 || it.id.includes('00696D0B') || l.includes('sword of mannox'))) return true
-      if (protoOrNameId === 2008 && (it.id.includes('6B6F22E4') || l.includes('falchion') || l.includes('kryggird'))) return true
+      if (
+        protoOrNameId === 2005 &&
+        (it.prototypeId === 6077 || it.id.includes('00696D0B') || l.includes('sword of mannox'))
+      )
+        return true
+      if (protoOrNameId === 2008 && (it.id.includes('6B6F22E4') || l.includes('falchion') || l.includes('kryggird')))
+        return true
       if (protoOrNameId === 2808 && (it.id.includes('99609A59') || l.includes('warven'))) return true
-      if (protoOrNameId === 2848 && (it.id.includes('3DE88D4C') || it.prototypeId === 8181 || l.includes('pelojian'))) return true
+      if (protoOrNameId === 2848 && (it.id.includes('3DE88D4C') || it.prototypeId === 8181 || l.includes('pelojian')))
+        return true
       if (protoOrNameId === 5616 && (it.id.includes('CFD5ED68') || l.includes('vendigroth device'))) return true
       if (protoOrNameId === 8278 && (l.includes('void ring') || it.id.includes('8278'))) return true
-      if (protoOrNameId === 5207 && (it.id.includes('8744B48D') || l.includes('archaeon') || l.includes('gunther'))) return true
+      if (protoOrNameId === 5207 && (it.id.includes('8744B48D') || l.includes('archaeon') || l.includes('gunther')))
+        return true
       if (protoOrNameId === 5214 && (it.id.includes('A4CE79E3') || l.includes('saint mannox'))) return true
       if (protoOrNameId === 5607 && l.includes('camera')) return true
       if (protoOrNameId === 5606 && l.includes('boot') && l.includes('bessie')) return true
@@ -7141,12 +9740,36 @@ export class AuthoritativeGuiBridge {
       if (protoOrNameId === 4402 && l.includes('bridge') && l.includes('key')) return true
       if (protoOrNameId === 4403 && l.includes('key')) return true
       if (protoOrNameId === 4419 && l.includes('key')) return true
-      if (protoOrNameId === 2002 && (it.id.toUpperCase().includes('87ACE252') || (l.includes('ceremonial') && l.includes('dagger')) || l.includes('silver dagger'))) return true
-      if ((protoOrNameId === 2008 || protoOrNameId === 2031) && (it.id.toUpperCase().includes('08EC7BF7') || l.includes('ancestral sword') || (l.includes('torian') && l.includes('sword')))) return true
-      if (protoOrNameId === 2857 && (it.prototypeId === 8278 || it.id.toLowerCase().includes('fd3227ac') || l.includes('void ring'))) return true
-      if (protoOrNameId === 3619 && (it.prototypeId === 10124 || l.includes("dragon's blood") || l.includes('dragons blood'))) return true
+      if (
+        protoOrNameId === 2002 &&
+        (it.id.toUpperCase().includes('87ACE252') ||
+          (l.includes('ceremonial') && l.includes('dagger')) ||
+          l.includes('silver dagger'))
+      )
+        return true
+      if (
+        (protoOrNameId === 2008 || protoOrNameId === 2031) &&
+        (it.id.toUpperCase().includes('08EC7BF7') ||
+          l.includes('ancestral sword') ||
+          (l.includes('torian') && l.includes('sword')))
+      )
+        return true
+      if (
+        protoOrNameId === 2857 &&
+        (it.prototypeId === 8278 || it.id.toLowerCase().includes('fd3227ac') || l.includes('void ring'))
+      )
+        return true
+      if (
+        protoOrNameId === 3619 &&
+        (it.prototypeId === 10124 || l.includes("dragon's blood") || l.includes('dragons blood'))
+      )
+        return true
       if (protoOrNameId === 5601 && l.includes('black root') && l.includes('tax')) return true
-      if (protoOrNameId === 5620 && (it.prototypeId === 15198 || l.includes('animal carcass') || it.id.includes('carcass-5620'))) return true
+      if (
+        protoOrNameId === 5620 &&
+        (it.prototypeId === 15198 || l.includes('animal carcass') || it.id.includes('carcass-5620'))
+      )
+        return true
     }
     return false
   }
@@ -7154,7 +9777,10 @@ export class AuthoritativeGuiBridge {
   private applyRetailDialogueEffects(effects: string | undefined): void {
     const dlg = this.activeRetailDialogue
     if (!dlg || !effects || !effects.trim()) return
-    const tokens = effects.split(',').map(t => t.trim()).filter(Boolean)
+    const tokens = effects
+      .split(',')
+      .map(t => t.trim())
+      .filter(Boolean)
     for (const token of tokens) {
       const gf = /^gf\s*(\d+)\s+(\d+)$/i.exec(token)
       if (gf) {
@@ -7323,19 +9949,21 @@ export class AuthoritativeGuiBridge {
             5620: 'Animal Carcass',
             5681: 'Ship Deed',
           }
-          const itemLabel = fallbackLabels[absId] ?? this.resolveRetailDescription(absId, absId + 20, `Quest Item #${absId}`)
+          const itemLabel =
+            fallbackLabels[absId] ?? this.resolveRetailDescription(absId, absId + 20, `Quest Item #${absId}`)
           const syntheticId = `dlg-item-${absId}`
-          const itemType = absId === 4402 || absId === 4403 || absId === 4417 || absId === 4419
-            ? 'Key'
-            : absId === 2806
-              ? 'Armor'
-              : absId === 2002 || absId === 2004 || absId === 2008 || absId === 2031
-                ? 'Weapon'
-                : absId === 5203
-                  ? 'Written'
-                  : absId === 3619
-                    ? 'Food'
-                    : 'Generic'
+          const itemType =
+            absId === 4402 || absId === 4403 || absId === 4417 || absId === 4419
+              ? 'Key'
+              : absId === 2806
+                ? 'Armor'
+                : absId === 2002 || absId === 2004 || absId === 2008 || absId === 2031
+                  ? 'Weapon'
+                  : absId === 5203
+                    ? 'Written'
+                    : absId === 3619
+                      ? 'Food'
+                      : 'Generic'
           if (!this.lootedRetailItems.some(i => i.id === syntheticId)) {
             this.lootedRetailItems.push({
               id: syntheticId,
@@ -7360,11 +9988,25 @@ export class AuthoritativeGuiBridge {
           const idx = this.lootedRetailItems.findIndex(i => {
             if (i.prototypeId === absId || i.prototypeId === absId + 20) return true
             const l = i.label.toLowerCase()
-            if (absId === 2002 && (i.id.toUpperCase().includes('87ACE252') || (l.includes('ceremonial') && l.includes('dagger')) || l.includes('silver dagger'))) return true
-            if ((absId === 2008 || absId === 2031) && (i.id.toUpperCase().includes('08EC7BF7') || l.includes('ancestral sword'))) return true
+            if (
+              absId === 2002 &&
+              (i.id.toUpperCase().includes('87ACE252') ||
+                (l.includes('ceremonial') && l.includes('dagger')) ||
+                l.includes('silver dagger'))
+            )
+              return true
+            if (
+              (absId === 2008 || absId === 2031) &&
+              (i.id.toUpperCase().includes('08EC7BF7') || l.includes('ancestral sword'))
+            )
+              return true
             if (absId === 3619 && (i.prototypeId === 10124 || l.includes("dragon's blood"))) return true
             if (absId === 5601 && l.includes('black root') && l.includes('tax')) return true
-            if (absId === 5620 && (i.prototypeId === 15198 || l.includes('animal carcass') || i.id.includes('carcass-5620'))) return true
+            if (
+              absId === 5620 &&
+              (i.prototypeId === 15198 || l.includes('animal carcass') || i.id.includes('carcass-5620'))
+            )
+              return true
             if (absId === 5607 && l.includes('camera')) return true
             if (absId === 5606 && l.includes('boot') && l.includes('bessie')) return true
             if (absId === 5615 && (i.id.includes('9973A72F') || l.includes('skull'))) return true
@@ -7425,7 +10067,10 @@ export class AuthoritativeGuiBridge {
       }
       if (/^lv\b/i.test(token)) {
         for (const n of [...this.recruitedNpcNames]) {
-          if (dlg.npcName.toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(dlg.npcName.toLowerCase())) {
+          if (
+            dlg.npcName.toLowerCase().includes(n.toLowerCase()) ||
+            n.toLowerCase().includes(dlg.npcName.toLowerCase())
+          ) {
             this.recruitedNpcNames.delete(n)
             this.recruitedFollowerOrders.delete(n)
             this.pushLog(`${n} has left your party.`)
@@ -7435,7 +10080,10 @@ export class AuthoritativeGuiBridge {
       }
       if (/^wa\b/i.test(token)) {
         for (const n of this.recruitedNpcNames) {
-          if (dlg.npcName.toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(dlg.npcName.toLowerCase())) {
+          if (
+            dlg.npcName.toLowerCase().includes(n.toLowerCase()) ||
+            n.toLowerCase().includes(dlg.npcName.toLowerCase())
+          ) {
             this.recruitedFollowerOrders.set(n, 'wait')
           }
         }
@@ -7443,7 +10091,10 @@ export class AuthoritativeGuiBridge {
       }
       if (/^uw\b/i.test(token)) {
         for (const n of this.recruitedNpcNames) {
-          if (dlg.npcName.toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(dlg.npcName.toLowerCase())) {
+          if (
+            dlg.npcName.toLowerCase().includes(n.toLowerCase()) ||
+            n.toLowerCase().includes(dlg.npcName.toLowerCase())
+          ) {
             this.recruitedFollowerOrders.set(n, 'follow')
           }
         }
@@ -7466,7 +10117,9 @@ export class AuthoritativeGuiBridge {
           const cur = this.getEffectiveSkillState(skMeta.id)
           const goldNow = this.controller.viewModel.snapshot?.actor.gold ?? 0
           if (cur.ranks < 1) {
-            this.pushLog(`${dlg.npcName}: "You lack the basic aptitude in ${skMeta.label} — invest at least 1 rank first."`)
+            this.pushLog(
+              `${dlg.npcName}: "You lack the basic aptitude in ${skMeta.label} — invest at least 1 rank first."`,
+            )
           } else if (goldNow < 100) {
             this.pushLog(`${dlg.npcName}: "Apprentice training in ${skMeta.label} costs 100 gold coins."`)
           } else {
@@ -7571,18 +10224,22 @@ export class AuthoritativeGuiBridge {
         destTile[1],
         toIsle ? 'Isle of Despair — Ship Landing' : 'Ashbury Docks',
       )
-      const entities = (this.client as unknown as {
-        map?: { objectGroup?: unknown }
-        scene?: { sortGroup?: (g: unknown) => void }
-        world?: { entityManager?: { entities?: Map<string, unknown> } }
-      }).world?.entityManager?.entities
+      const entities = (
+        this.client as unknown as {
+          map?: { objectGroup?: unknown }
+          scene?: { sortGroup?: (g: unknown) => void }
+          world?: { entityManager?: { entities?: Map<string, unknown> } }
+        }
+      ).world?.entityManager?.entities
       if (entities) {
         for (const ent of entities.values()) {
           const rec = ent as Record<string, unknown>
           const sp = String(rec.sourcePath ?? rec.id ?? '')
           if (!sp.includes('1E7AA4DE')) continue
           const teachTile: [number, number] = toIsle ? [56024, 20680] : [62497, 32197]
-          const base = rec.base as { location?: { x: number; y: number; set?: (xy: [number, number]) => void }; offset?: unknown } | undefined
+          const base = rec.base as
+            | { location?: { x: number; y: number; set?: (xy: [number, number]) => void }; offset?: unknown }
+            | undefined
           if (base?.location) {
             if (typeof base.location.set === 'function') base.location.set(teachTile)
             else {
@@ -7592,7 +10249,20 @@ export class AuthoritativeGuiBridge {
           }
           const cMap = (this.client as unknown as { map?: { objectGroup?: unknown } }).map
           if (cMap) rec.map = cMap
-          const sprite = (rec.visual as { classes?: { current?: { sprite?: { addToScene?: (g: unknown, x: number, y: number, z: number, o: unknown) => void; setPosition?: (x: number, y: number) => void } } } } | undefined)?.classes?.current?.sprite
+          const sprite = (
+            rec.visual as
+              | {
+                  classes?: {
+                    current?: {
+                      sprite?: {
+                        addToScene?: (g: unknown, x: number, y: number, z: number, o: unknown) => void
+                        setPosition?: (x: number, y: number) => void
+                      }
+                    }
+                  }
+                }
+              | undefined
+          )?.classes?.current?.sprite
           if (sprite?.addToScene && cMap?.objectGroup) {
             sprite.addToScene(cMap.objectGroup, teachTile[0] * 40, teachTile[1] * 40, 0, base?.offset ?? null)
           } else {
@@ -7652,7 +10322,8 @@ export class AuthoritativeGuiBridge {
     }
     if (scriptId === 1074 && entryLine === 31 && this.activeRetailDialogue) {
       const actor = this.controller.viewModel.snapshot?.actor
-      const isMaleElfOrHuman = actor?.gender !== 'Female' && /^(human|elf|half-elf|half elf)$/i.test(actor?.race ?? 'Human')
+      const isMaleElfOrHuman =
+        actor?.gender !== 'Female' && /^(human|elf|half-elf|half elf)$/i.test(actor?.race ?? 'Human')
       this.activeRetailDialogue.nodeId = isMaleElfOrHuman ? 498 : 493
       this.scheduleSync(0)
       return
@@ -7663,21 +10334,22 @@ export class AuthoritativeGuiBridge {
       return
     }
     if (scriptId === 2873 || scriptId === 2511 || scriptId === 2510) {
-      const destinations: Record<number, { tile: readonly [number, number]; areaId: number; label: string }> = scriptId === 2510
-        ? {
-            5: { tile: [101945, 40223], areaId: 50, label: 'Isle of Thanatos — Boat Landing' },
-            7: { tile: [116952, 102689], areaId: 4, label: 'Caladon Docks' },
-            9: { tile: [65740, 62168], areaId: 21, label: 'Tarant Docks' },
-            11: { tile: [62480, 32190], areaId: 8, label: 'Ashbury Docks' },
-            13: { tile: [92075, 70089], areaId: 3, label: 'Black Root Docks' },
-          }
-        : {
-            5: { tile: [101945, 40223], areaId: 50, label: 'Isle of Thanatos — Boat Landing' },
-            7: { tile: [62499, 32206], areaId: 8, label: 'Ashbury Docks' },
-            9: { tile: [65756, 62183], areaId: 21, label: 'Tarant Docks' },
-            11: { tile: [116968, 102703], areaId: 4, label: 'Caladon Docks' },
-            13: { tile: [92094, 70104], areaId: 3, label: 'Black Root Docks' },
-          }
+      const destinations: Record<number, { tile: readonly [number, number]; areaId: number; label: string }> =
+        scriptId === 2510
+          ? {
+              5: { tile: [101945, 40223], areaId: 50, label: 'Isle of Thanatos — Boat Landing' },
+              7: { tile: [116952, 102689], areaId: 4, label: 'Caladon Docks' },
+              9: { tile: [65740, 62168], areaId: 21, label: 'Tarant Docks' },
+              11: { tile: [62480, 32190], areaId: 8, label: 'Ashbury Docks' },
+              13: { tile: [92075, 70089], areaId: 3, label: 'Black Root Docks' },
+            }
+          : {
+              5: { tile: [101945, 40223], areaId: 50, label: 'Isle of Thanatos — Boat Landing' },
+              7: { tile: [62499, 32206], areaId: 8, label: 'Ashbury Docks' },
+              9: { tile: [65756, 62183], areaId: 21, label: 'Tarant Docks' },
+              11: { tile: [116968, 102703], areaId: 4, label: 'Caladon Docks' },
+              13: { tile: [92094, 70104], areaId: 3, label: 'Black Root Docks' },
+            }
       const dest = destinations[entryLine]
       if (dest) {
         this.activeRetailDialogue = null
@@ -7782,7 +10454,9 @@ export class AuthoritativeGuiBridge {
         void this.dispatchBeta('update-shared-quest', { questId: 'quest-1029', status: 'accepted' })
       }
       await this.transitionToSubMap('Void', 1180, 1055, 'The Void — Arrival Island')
-      this.pushLog('At the Ring of Brodgar, Nasrudin invokes the Banishment ritual — reality tears open and hurls your party into the Void!')
+      this.pushLog(
+        'At the Ring of Brodgar, Nasrudin invokes the Banishment ritual — reality tears open and hurls your party into the Void!',
+      )
       this.scheduleSync(0)
       return
     }
@@ -7793,7 +10467,8 @@ export class AuthoritativeGuiBridge {
       this.dialogueGlobalFlags.set(2068, 1)
       this.dialogueGlobalFlags.set(2060, 1)
       this.retailQuestStates.set(1057, 4)
-      const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world?.entityManager?.entities
+      const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } })
+        .world?.entityManager?.entities
       if (entities) {
         for (const ent of entities.values()) {
           const rec = ent as Record<string, unknown>
@@ -7802,13 +10477,17 @@ export class AuthoritativeGuiBridge {
             rec.scriptOff = true
             ;(rec.base as { flags?: { add?: (f: string) => void } } | undefined)?.flags?.add?.('Off')
             ;(rec.base as { flags?: { add?: (f: string) => void } } | undefined)?.flags?.add?.('NoBlock')
-            const iso = (rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined)?.classes?.current?.sprite?.iso
+            const iso = (
+              rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined
+            )?.classes?.current?.sprite?.iso
             if (iso) iso.visible = false
           }
         }
       }
       this.syncStoryDrivenWorldEntities()
-      this.pushLog("Released from its crystalline bond, the Warven fades from the Void — and Arronax's magickal prison shell shatters!")
+      this.pushLog(
+        "Released from its crystalline bond, the Warven fades from the Void — and Arronax's magickal prison shell shatters!",
+      )
       this.scheduleSync(0)
       return
     }
@@ -7897,7 +10576,8 @@ export class AuthoritativeGuiBridge {
         this.retailStoryState = 24
         this.retailXpEarned += 5000
         void this.dispatchBeta('adjust-gold', { delta: 0, xpDelta: 5000, fateDelta: 1 })
-        const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world?.entityManager?.entities
+        const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } })
+          .world?.entityManager?.entities
         if (entities) {
           for (const ent of entities.values()) {
             const rec = ent as Record<string, unknown>
@@ -7905,11 +10585,17 @@ export class AuthoritativeGuiBridge {
             if ((kerghanId && sp === kerghanId) || sp.includes('36A0BF2E')) {
               const critter = rec.critter as { deathTime?: number } | undefined
               if (critter) critter.deathTime = 1
-              const base = rec.base as { health?: { damage?: number }; flags?: { add?: (f: string) => void } } | undefined
+              const base = rec.base as
+                | { health?: { damage?: number }; flags?: { add?: (f: string) => void } }
+                | undefined
               if (base?.health) base.health.damage = 32000
               base?.flags?.add?.('Flat')
               base?.flags?.add?.('NoBlock')
-              const iso = (rec.visual as { classes?: { current?: { sprite?: { iso?: { alpha?: number; angle?: number } } } } } | undefined)?.classes?.current?.sprite?.iso
+              const iso = (
+                rec.visual as
+                  | { classes?: { current?: { sprite?: { iso?: { alpha?: number; angle?: number } } } } }
+                  | undefined
+              )?.classes?.current?.sprite?.iso
               if (iso) {
                 iso.alpha = 0.45
                 iso.angle = -78
@@ -7999,24 +10685,32 @@ export class AuthoritativeGuiBridge {
     }
     if (scriptId === 1115 && this.activeRetailDialogue && entryLine === 10) {
       const hasTorian = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian'))
-      const nextNode = hasTorian && this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 131)
-        ? 131
-        : (this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 125) ? 125 : 50)
+      const nextNode =
+        hasTorian && this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 131)
+          ? 131
+          : this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 125)
+            ? 125
+            : 50
       this.activeRetailDialogue.nodeId = nextNode
       this.scheduleSync(0)
       return
     }
     if (scriptId === 1650 && this.activeRetailDialogue && entryLine === 11) {
       const hasVirgil = this.recruitedNpcNames.has('Virgil')
-      const nextNode = hasVirgil && this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 121)
-        ? 121
-        : (this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 103) ? 103 : 143)
+      const nextNode =
+        hasVirgil && this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 121)
+          ? 121
+          : this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 103)
+            ? 103
+            : 143
       this.activeRetailDialogue.nodeId = nextNode
       this.scheduleSync(0)
       return
     }
     if (scriptId === 2834 && this.activeRetailDialogue && entryLine === 11) {
-      this.activeRetailDialogue.nodeId = this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 127) ? 127 : 36
+      this.activeRetailDialogue.nodeId = this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 127)
+        ? 127
+        : 36
       this.scheduleSync(0)
       return
     }
@@ -8028,7 +10722,9 @@ export class AuthoritativeGuiBridge {
         this.syncFollowerPositions()
         this.pushLog("Z'an Al'urin has joined your party!")
       }
-      this.activeRetailDialogue.nodeId = this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 198) ? 198 : 202
+      this.activeRetailDialogue.nodeId = this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 198)
+        ? 198
+        : 202
       this.scheduleSync(0)
       return
     }
@@ -8040,7 +10736,9 @@ export class AuthoritativeGuiBridge {
         this.syncFollowerPositions()
         this.pushLog('Torian Kel, Champion of the Derian-Ka, has joined your party!')
       }
-      this.activeRetailDialogue.nodeId = this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 186) ? 186 : 264
+      this.activeRetailDialogue.nodeId = this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 186)
+        ? 186
+        : 264
       this.scheduleSync(0)
       return
     }
@@ -8052,7 +10750,9 @@ export class AuthoritativeGuiBridge {
         this.syncFollowerPositions()
         this.pushLog('Geoffrey Tarrelond-Ashe has joined your party!')
       }
-      this.activeRetailDialogue.nodeId = this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 81) ? 81 : 85
+      this.activeRetailDialogue.nodeId = this.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === 81)
+        ? 81
+        : 85
       this.scheduleSync(0)
       return
     }
@@ -8132,13 +10832,35 @@ export class AuthoritativeGuiBridge {
         curFn = entryMap.get(blk.line + 1)
       }
       if (sawRunAway && this.activeRetailDialogue?.npcSourceId) {
-        const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } }; map?: { getSectorFromLocation?: (loc: unknown) => { getTileFromLocation?: (loc: unknown) => unknown; removeEntityFromTile?: (tile: unknown, ent: unknown) => void } | null } }).world?.entityManager?.entities
-        const cMap = (this.client as unknown as { map?: { getSectorFromLocation?: (loc: unknown) => { getTileFromLocation?: (loc: unknown) => unknown; removeEntityFromTile?: (tile: unknown, ent: unknown) => void } | null } }).map
+        const entities = (
+          this.client as unknown as {
+            world?: { entityManager?: { entities?: Map<string, unknown> } }
+            map?: {
+              getSectorFromLocation?: (loc: unknown) => {
+                getTileFromLocation?: (loc: unknown) => unknown
+                removeEntityFromTile?: (tile: unknown, ent: unknown) => void
+              } | null
+            }
+          }
+        ).world?.entityManager?.entities
+        const cMap = (
+          this.client as unknown as {
+            map?: {
+              getSectorFromLocation?: (loc: unknown) => {
+                getTileFromLocation?: (loc: unknown) => unknown
+                removeEntityFromTile?: (tile: unknown, ent: unknown) => void
+              } | null
+            }
+          }
+        ).map
         if (entities) {
           for (const ent of entities.values()) {
             const rec = ent as Record<string, unknown>
             const sp = String(rec.sourcePath ?? '')
-            if (sp === this.activeRetailDialogue.npcSourceId || (scriptId === 1041 && (sp.includes('326EEB5C') || sp.includes('326EEB53') || sp.includes('326EEB59')))) {
+            if (
+              sp === this.activeRetailDialogue.npcSourceId ||
+              (scriptId === 1041 && (sp.includes('326EEB5C') || sp.includes('326EEB53') || sp.includes('326EEB59')))
+            ) {
               const b = rec.base as { location?: unknown; flags?: { add?: (f: string) => void } } | undefined
               b?.flags?.add?.('Off')
               b?.flags?.add?.('NoBlock')
@@ -8147,7 +10869,9 @@ export class AuthoritativeGuiBridge {
                 const tile = sec?.getTileFromLocation?.(b.location)
                 if (tile) sec?.removeEntityFromTile?.(tile, rec)
               }
-              const spr = (rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined)?.classes?.current?.sprite
+              const spr = (
+                rec.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined
+              )?.classes?.current?.sprite
               if (spr?.iso) spr.iso.visible = false
             }
           }
@@ -8164,25 +10888,49 @@ export class AuthoritativeGuiBridge {
     this.scheduleSync(0)
   }
 
-  private openRetailDialogue(dlgPath: string, npcName: string, reaction = 63, level = 1, npcSourceId?: string, npcNameIndex?: number | null): Promise<boolean> {
+  private openRetailDialogue(
+    dlgPath: string,
+    npcName: string,
+    reaction = 63,
+    level = 1,
+    npcSourceId?: string,
+    npcNameIndex?: number | null,
+  ): Promise<boolean> {
     if (typeof fetch !== 'function') return Promise.resolve(false)
     return fetch(`asset://${dlgPath}`)
       .then(res => (res.ok ? res.json() : null))
       .then((raw: unknown) => {
         const doc = raw as { records?: unknown[] } | null
         if (this.disposed || !doc || !Array.isArray(doc.records)) return false
-        const records = doc.records
-          .filter((r): r is { id: number; kind: 'npc' | 'pc'; text: string; femaleText?: string; iq: number; target: number; conditions?: string; effects?: string } => {
+        const records = doc.records.filter(
+          (
+            r,
+          ): r is {
+            id: number
+            kind: 'npc' | 'pc'
+            text: string
+            femaleText?: string
+            iq: number
+            target: number
+            conditions?: string
+            effects?: string
+          } => {
             if (!r || typeof r !== 'object') return false
             const rec = r as Record<string, unknown>
-            return typeof rec.id === 'number' && (rec.kind === 'npc' || rec.kind === 'pc') && typeof rec.text === 'string'
-          })
+            return (
+              typeof rec.id === 'number' && (rec.kind === 'npc' || rec.kind === 'pc') && typeof rec.text === 'string'
+            )
+          },
+        )
         const firstNpc = records.find(r => r.kind === 'npc')
         if (!firstNpc) return false
         const metBefore = this.metDialoguePaths.has(dlgPath)
         this.metDialoguePaths.add(dlgPath)
         let entryNode = firstNpc
-        if (dlgPath.includes('01046magnus') && [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('magnus'))) {
+        if (
+          dlgPath.includes('01046magnus') &&
+          [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('magnus'))
+        ) {
           entryNode = records.find(r => r.kind === 'npc' && r.id === 400) ?? firstNpc
         } else if (dlgPath.includes('01060captbatesguard')) {
           if (this.retailStoryState <= 1 && (this.dialogueGlobalFlags.get(1024) ?? 0) === 0) {
@@ -8200,13 +10948,14 @@ export class AuthoritativeGuiBridge {
                 : 250
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('01061edward_teach')) {
-          const targetId = (this.dialogueGlobalFlags.get(1030) ?? 0) === 1
-            ? 504
-            : (this.dialogueGlobalFlags.get(1031) ?? 0) === 1
-              ? 483
-              : (this.dialogueGlobalFlags.get(1029) ?? 0) === 1
-                ? 475
-                : 1
+          const targetId =
+            (this.dialogueGlobalFlags.get(1030) ?? 0) === 1
+              ? 504
+              : (this.dialogueGlobalFlags.get(1031) ?? 0) === 1
+                ? 483
+                : (this.dialogueGlobalFlags.get(1029) ?? 0) === 1
+                  ? 475
+                  : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('01076myrthdialogue')) {
           const targetId = metBefore ? 24 : 1
@@ -8218,9 +10967,10 @@ export class AuthoritativeGuiBridge {
           const targetId = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('raven')) ? 1040 : 50
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('02873pcboatdialog')) {
-          const ownsBoat = (this.dialogueGlobalFlags.get(2473) ?? 0) === 1
-            || (this.dialogueGlobalFlags.get(2670) ?? 0) === 1
-            || (this.dialogueGlobalFlags.get(2550) ?? 0) === 1
+          const ownsBoat =
+            (this.dialogueGlobalFlags.get(2473) ?? 0) === 1 ||
+            (this.dialogueGlobalFlags.get(2670) ?? 0) === 1 ||
+            (this.dialogueGlobalFlags.get(2550) ?? 0) === 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === (ownsBoat ? 5 : 1)) ?? firstNpc
         } else if (dlgPath.includes('02511thanatos_ship_wheel_teleports')) {
           entryNode = records.find(r => r.kind === 'npc' && r.id === 5) ?? firstNpc
@@ -8237,16 +10987,22 @@ export class AuthoritativeGuiBridge {
           const targetId = (this.dialogueGlobalFlags.get(2039) ?? 0) === 1 ? 323 : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('01108nasrudin')) {
-          const targetId = (this.dialogueGlobalFlags.get(2039) ?? 0) === 1
-            ? 690
-            : (this.retailQuestStates.get(1051) ?? 0) === 2
-              ? ((this.dialogueGlobalFlags.get(2027) ?? 0) === 1 ? 565 : 559)
-              : (this.retailQuestStates.get(1053) ?? 0) === 2
-                ? 540
-                : 1
+          const targetId =
+            (this.dialogueGlobalFlags.get(2039) ?? 0) === 1
+              ? 690
+              : (this.retailQuestStates.get(1051) ?? 0) === 2
+                ? (this.dialogueGlobalFlags.get(2027) ?? 0) === 1
+                  ? 565
+                  : 559
+                : (this.retailQuestStates.get(1053) ?? 0) === 2
+                  ? 540
+                  : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('01921pelojian')) {
-          const awakened = ((this.retailQuestStates.get(1139) ?? 0) >= 2 || (this.dialogueGlobalFlags.get(2552) ?? 0) === 1 || this.hasDialogueItem(2848))
+          const awakened =
+            (this.retailQuestStates.get(1139) ?? 0) >= 2 ||
+            (this.dialogueGlobalFlags.get(2552) ?? 0) === 1 ||
+            this.hasDialogueItem(2848)
           const targetId = (this.dialogueGlobalFlags.get(2553) ?? 0) === 1 ? 52 : awakened ? 1 : 52
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('02630warven')) {
@@ -8254,26 +11010,30 @@ export class AuthoritativeGuiBridge {
           const targetId = lf1 === 1 ? 50 : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('01116arronax')) {
-          const freed = (this.dialogueGlobalFlags.get(2068) ?? 0) === 1 || (this.dialogueGlobalFlags.get(2091) ?? 0) === 1
+          const freed =
+            (this.dialogueGlobalFlags.get(2068) ?? 0) === 1 || (this.dialogueGlobalFlags.get(2091) ?? 0) === 1
           const lf19 = this.dialogueLocalFlags.get(dlgPath)?.get(19) ?? 0
           const targetId = this.recruitedNpcNames.has('Arronax')
             ? 760
             : freed
-              ? (lf19 === 1 ? 671 : metBefore ? 750 : 600)
+              ? lf19 === 1
+                ? 671
+                : metBefore
+                  ? 750
+                  : 600
               : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('01105kerghan')) {
-          const targetId = (this.retailQuestStates.get(1031) ?? 0) >= 2
-            ? 395
-            : metBefore
-              ? 495
-              : 1
+          const targetId = (this.retailQuestStates.get(1031) ?? 0) >= 2 ? 395 : metBefore ? 495 : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('01000praetor')) {
           const targetId = metBefore ? 93 : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('01009mayor_blackroot')) {
-          const targetId = metBefore && (this.retailQuestStates.get(1005) ?? 0) === 0 && (this.retailQuestStates.get(1000) ?? 0) === 2 ? 30 : 1
+          const targetId =
+            metBefore && (this.retailQuestStates.get(1005) ?? 0) === 0 && (this.retailQuestStates.get(1000) ?? 0) === 2
+              ? 30
+              : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('01653torian_kel_skeleton')) {
           const targetId = this.hasDialogueItem(3619) ? 24 : 1
@@ -8283,7 +11043,9 @@ export class AuthoritativeGuiBridge {
           const targetId = inParty ? 264 : metBefore ? 21 : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('02911dog')) {
-          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('mutt') || n.toLowerCase().includes('dog'))
+          const inParty = [...this.recruitedNpcNames].some(
+            n => n.toLowerCase().includes('mutt') || n.toLowerCase().includes('dog'),
+          )
           const targetId = inParty ? 20 : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('02886jayna')) {
@@ -8307,11 +11069,15 @@ export class AuthoritativeGuiBridge {
           const targetId = inParty ? 36 : metBefore ? 371 : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('01677franklin')) {
-          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('franklin') || n.toLowerCase().includes('payne'))
+          const inParty = [...this.recruitedNpcNames].some(
+            n => n.toLowerCase().includes('franklin') || n.toLowerCase().includes('payne'),
+          )
           const targetId = inParty ? 409 : metBefore ? 404 : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('01649zan')) {
-          const inParty = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('zan') || n.toLowerCase().includes("z'an"))
+          const inParty = [...this.recruitedNpcNames].some(
+            n => n.toLowerCase().includes('zan') || n.toLowerCase().includes("z'an"),
+          )
           const targetId = inParty ? 202 : 1
           entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
         } else if (dlgPath.includes('01113gorgoth')) {
@@ -8356,14 +11122,18 @@ export class AuthoritativeGuiBridge {
   }
 
   private maybeTriggerCrashSiteOpeningDialogue(): void {
-    const snap = this.controller.viewModel.snapshot as ({ mapId?: string; actor?: { location?: readonly [number, number] } } | null | undefined)
+    const snap = this.controller.viewModel.snapshot as
+      | { mapId?: string; actor?: { location?: readonly [number, number] } }
+      | null
+      | undefined
     const clientMap = (this.client as unknown as { map?: { id?: string; name?: string } }).map
     const mapName = snap?.mapId || clientMap?.id || clientMap?.name || ''
     if (mapName) this.ensureMapDialogueBindings(mapName)
     if (this.openingVirgilTriggered || this.disposed || this.activeWindow !== 'none') return
     if (mapName !== 'Arcanum1-024-fixed') return
     const snapLoc = snap?.actor?.location
-    if (snapLoc && (snapLoc[0] !== 0 || snapLoc[1] !== 0) && Math.hypot(snapLoc[0] - 82590, snapLoc[1] - 92956) > 40) return
+    if (snapLoc && (snapLoc[0] !== 0 || snapLoc[1] !== 0) && Math.hypot(snapLoc[0] - 82590, snapLoc[1] - 92956) > 40)
+      return
     this.hideCrashSitePregenTemplates()
     if (!this.lootedRetailItems.some(i => i.prototypeId === 2804)) {
       this.lootedRetailItems.push({
@@ -8379,7 +11149,9 @@ export class AuthoritativeGuiBridge {
   }
 
   private hideCrashSitePregenTemplates(): void {
-    const entities = (this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } }; player?: unknown }).world?.entityManager?.entities
+    const entities = (
+      this.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } }; player?: unknown }
+    ).world?.entityManager?.entities
     if (!entities || typeof entities.values !== 'function') return
     for (const ent of entities.values()) {
       if (!ent || ent === this.client.player) continue
@@ -8395,22 +11167,29 @@ export class AuthoritativeGuiBridge {
       if (rec.base?.type === 'Npc' && descId >= 30294 && descId <= 30306 && (rec.critter?.deathTime ?? 0) === 0) {
         rec.scriptOff = true
         rec.base.flags?.add?.('Off')
-        const iso = (rec as { visual?: { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } }).visual?.classes?.current?.sprite?.iso
+        const iso = (rec as { visual?: { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } })
+          .visual?.classes?.current?.sprite?.iso
         if (iso) iso.visible = false
       }
     }
   }
 
-  private evaluateRetailDialogueConditions(condStr: string | undefined, dlg: NonNullable<AuthoritativeGuiBridge['activeRetailDialogue']>): boolean {
+  private evaluateRetailDialogueConditions(
+    condStr: string | undefined,
+    dlg: NonNullable<AuthoritativeGuiBridge['activeRetailDialogue']>,
+  ): boolean {
     if (!condStr || !condStr.trim()) return true
     const actor = this.controller.viewModel.snapshot?.actor
     const attrVal = (key: string, fallback = 8) =>
-      ((actor?.attributes as Record<string, number | undefined> | undefined)?.[key] ?? fallback)
-      + (this.allocatedAttributeBonuses.get(key) ?? 0)
+      ((actor?.attributes as Record<string, number | undefined> | undefined)?.[key] ?? fallback) +
+      (this.allocatedAttributeBonuses.get(key) ?? 0)
     const charisma = attrVal('charisma', 8) + (dlg.reaction >= 70 ? 2 : 0)
     const gold = actor?.gold ?? 0
     const localMap = this.dialogueLocalFlags.get(dlg.dlgPath)
-    const clauses = condStr.split(',').map(c => c.trim()).filter(Boolean)
+    const clauses = condStr
+      .split(',')
+      .map(c => c.trim())
+      .filter(Boolean)
     for (const clause of clauses) {
       const meM = /^me\s+(\d+)$/i.exec(clause)
       if (meM) {
@@ -8468,45 +11247,70 @@ export class AuthoritativeGuiBridge {
         const rawCode = Number(paM[1])
         const absCode = Math.abs(rawCode)
         const comps = this.latestCompanions?.companions ?? []
-        const inParty = absCode === 6409
-          ? (this.recruitedNpcNames.has('Virgil') || comps.some(c => c.label.toLowerCase().includes('virgil')))
-          : absCode === 6612
-            ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sogg')) || comps.some(c => c.label.toLowerCase().includes('sogg')))
-            : absCode === 6411
-              ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('magnus')) || comps.some(c => c.label.toLowerCase().includes('magnus')))
-              : absCode === 6410
-                ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('thorvald')) || comps.some(c => c.label.toLowerCase().includes('thorvald')))
-                : absCode === 6616
-                  ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian') || n.toLowerCase().includes('chukka')) || comps.some(c => c.label.toLowerCase().includes('torian') || c.label.toLowerCase().includes('chukka')))
-                  : absCode === 6426
-                    ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('raven')) || comps.some(c => c.label.toLowerCase().includes('raven')))
-                    : absCode === 6412 || absCode === 6557
-                      ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('loghaire')) || comps.some(c => c.label.toLowerCase().includes('loghaire')))
-                      : absCode === 6436
-                        ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('arronax')) || comps.some(c => c.label.toLowerCase().includes('arronax')))
-                        : absCode === 6577
-                          ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('geoffrey')) || comps.some(c => c.label.toLowerCase().includes('geoffrey')))
-                          : absCode === 6613
-                            ? ([...this.recruitedNpcNames].some(n => n.toLowerCase().includes('zan') || n.toLowerCase().includes("z'an")) || comps.some(c => c.label.toLowerCase().includes('zan')))
-                            : absCode === 6449
-                              ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('bane'))
-                              : absCode === 6550
-                                ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('gorgoth'))
-                                : absCode === 6551
-                                  ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('kraka'))
-                                  : absCode === 6708
-                                    ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('jayna'))
-                                    : absCode === 6408
-                                      ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('dante'))
-                                      : absCode === 6636
-                                        ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('mutt') || n.toLowerCase().includes('dog'))
-                                        : absCode === 6614
-                                          ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('vollinger'))
-                                          : absCode === 6650
-                                            ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sebastian'))
-                                            : absCode === 6617
-                                              ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('franklin') || n.toLowerCase().includes('payne'))
-                                              : false
+        const inParty =
+          absCode === 6409
+            ? this.recruitedNpcNames.has('Virgil') || comps.some(c => c.label.toLowerCase().includes('virgil'))
+            : absCode === 6612
+              ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('sogg')) ||
+                comps.some(c => c.label.toLowerCase().includes('sogg'))
+              : absCode === 6411
+                ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('magnus')) ||
+                  comps.some(c => c.label.toLowerCase().includes('magnus'))
+                : absCode === 6410
+                  ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('thorvald')) ||
+                    comps.some(c => c.label.toLowerCase().includes('thorvald'))
+                  : absCode === 6616
+                    ? [...this.recruitedNpcNames].some(
+                        n => n.toLowerCase().includes('torian') || n.toLowerCase().includes('chukka'),
+                      ) ||
+                      comps.some(
+                        c => c.label.toLowerCase().includes('torian') || c.label.toLowerCase().includes('chukka'),
+                      )
+                    : absCode === 6426
+                      ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('raven')) ||
+                        comps.some(c => c.label.toLowerCase().includes('raven'))
+                      : absCode === 6412 || absCode === 6557
+                        ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('loghaire')) ||
+                          comps.some(c => c.label.toLowerCase().includes('loghaire'))
+                        : absCode === 6436
+                          ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('arronax')) ||
+                            comps.some(c => c.label.toLowerCase().includes('arronax'))
+                          : absCode === 6577
+                            ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('geoffrey')) ||
+                              comps.some(c => c.label.toLowerCase().includes('geoffrey'))
+                            : absCode === 6613
+                              ? [...this.recruitedNpcNames].some(
+                                  n => n.toLowerCase().includes('zan') || n.toLowerCase().includes("z'an"),
+                                ) || comps.some(c => c.label.toLowerCase().includes('zan'))
+                              : absCode === 6449
+                                ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('bane'))
+                                : absCode === 6550
+                                  ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('gorgoth'))
+                                  : absCode === 6551
+                                    ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('kraka'))
+                                    : absCode === 6708
+                                      ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('jayna'))
+                                      : absCode === 6408
+                                        ? [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('dante'))
+                                        : absCode === 6636
+                                          ? [...this.recruitedNpcNames].some(
+                                              n => n.toLowerCase().includes('mutt') || n.toLowerCase().includes('dog'),
+                                            )
+                                          : absCode === 6614
+                                            ? [...this.recruitedNpcNames].some(n =>
+                                                n.toLowerCase().includes('vollinger'),
+                                              )
+                                            : absCode === 6650
+                                              ? [...this.recruitedNpcNames].some(n =>
+                                                  n.toLowerCase().includes('sebastian'),
+                                                )
+                                              : absCode === 6617
+                                                ? [...this.recruitedNpcNames].some(
+                                                    n =>
+                                                      n.toLowerCase().includes('franklin') ||
+                                                      n.toLowerCase().includes('payne'),
+                                                  )
+                                                : false
         if (rawCode > 0 && !inParty) return false
         if (rawCode < 0 && inParty) return false
         continue
@@ -8522,8 +11326,9 @@ export class AuthoritativeGuiBridge {
       const taM = /^ta\s*(-?\d+)$/i.exec(clause)
       if (taM) {
         const thr = Number(taM[1])
-        const techApt = ((actor as { techAptitude?: number; magickAptitude?: number } | undefined)?.techAptitude ?? 0)
-          - ((actor as { magickAptitude?: number } | undefined)?.magickAptitude ?? 0)
+        const techApt =
+          ((actor as { techAptitude?: number; magickAptitude?: number } | undefined)?.techAptitude ?? 0) -
+          ((actor as { magickAptitude?: number } | undefined)?.magickAptitude ?? 0)
         if (thr > 0 && techApt < thr) return false
         if (thr < 0 && techApt > -thr) return false
         continue
@@ -8531,8 +11336,9 @@ export class AuthoritativeGuiBridge {
       const maM = /^ma\s*(-?\d+)$/i.exec(clause)
       if (maM) {
         const thr = Number(maM[1])
-        const magApt = ((actor as { magickAptitude?: number; techAptitude?: number } | undefined)?.magickAptitude ?? 0)
-          - ((actor as { techAptitude?: number } | undefined)?.techAptitude ?? 0)
+        const magApt =
+          ((actor as { magickAptitude?: number; techAptitude?: number } | undefined)?.magickAptitude ?? 0) -
+          ((actor as { techAptitude?: number } | undefined)?.techAptitude ?? 0)
         if (thr > 0 && magApt < thr) return false
         if (thr < 0 && magApt > -thr) return false
         continue
@@ -8574,7 +11380,8 @@ export class AuthoritativeGuiBridge {
       if (psM) {
         const thr = Number(psM[1])
         const snapRanks = (actor?.skills as Record<string, { ranks?: number }> | undefined)?.persuasion?.ranks ?? 0
-        const effPs = Math.max(this.persuasionQuarterRanks, snapRanks * 4) + Math.max(0, Math.floor((charisma - 8) / 2)) * 2
+        const effPs =
+          Math.max(this.persuasionQuarterRanks, snapRanks * 4) + Math.max(0, Math.floor((charisma - 8) / 2)) * 2
         if (thr > 0 && effPs < thr) return false
         if (thr < 0 && effPs > -thr) return false
         continue
@@ -8670,7 +11477,9 @@ export class AuthoritativeGuiBridge {
         const skMeta = TROIKA_SKILL_BY_INDEX[skillIdx]
         const curTier = skMeta
           ? this.getEffectiveSkillState(skMeta.id).tierNum
-          : ((skillIdx === 8 || skillIdx === 9 || skillIdx === 11) && this.persuasionQuarterRanks >= 12 ? 3 : 0)
+          : (skillIdx === 8 || skillIdx === 9 || skillIdx === 11) && this.persuasionQuarterRanks >= 12
+            ? 3
+            : 0
         if (wantTier > 0 && curTier < wantTier) return false
         if (wantTier < 0 && curTier > -wantTier) return false
         continue
@@ -8684,7 +11493,13 @@ export class AuthoritativeGuiBridge {
     readonly reaction: number
     readonly level: number
     readonly npcText: string
-    readonly options: readonly { readonly id: number; readonly text: string; readonly target: number; readonly effects?: string; readonly barter?: boolean }[]
+    readonly options: readonly {
+      readonly id: number
+      readonly text: string
+      readonly target: number
+      readonly effects?: string
+      readonly barter?: boolean
+    }[]
   } | null {
     const dlg = this.activeRetailDialogue
     if (!dlg) return null
@@ -8702,10 +11517,13 @@ export class AuthoritativeGuiBridge {
     const rawNpcText = (isFemale && npcRec.femaleText ? npcRec.femaleText : npcRec.text).trim()
     const greetDispatch = /^G:\s*(.+)$/i.exec(rawNpcText)
     if (greetDispatch && /\d+\s+(?:fl\s+)?\d+/i.test(greetDispatch[1]!)) {
-      const pairs = greetDispatch[1]!.split(',').map(part => {
-        const m = /^(\d+)\s+(?:(fl)\s+)?(\d+)$/i.exec(part.trim())
-        return { key: m ? Number(m[1]) : 0, isFloat: Boolean(m?.[2]), target: m ? Number(m[3]) : 0 }
-      }).filter(p => p.key > 0 && p.target > 0)
+      const pairs = greetDispatch[1]!
+        .split(',')
+        .map(part => {
+          const m = /^(\d+)\s+(?:(fl)\s+)?(\d+)$/i.exec(part.trim())
+          return { key: m ? Number(m[1]) : 0, isFloat: Boolean(m?.[2]), target: m ? Number(m[3]) : 0 }
+        })
+        .filter(p => p.key > 0 && p.target > 0)
       if (pairs.length > 0) {
         const raceLower = (actor?.race ?? 'Human').toLowerCase()
         const raceCode = raceLower.includes('dwarf')
@@ -8724,24 +11542,36 @@ export class AuthoritativeGuiBridge {
                       ? 8
                       : 1
         const wearingMolocheanAmulet = [...this.localEquippedSlots.values()].some(
-          it => it.prototypeId === 8179 || it.prototypeId === 2807 || it.label.toLowerCase().includes('molochean') || it.id.includes('78AC971E') || it.id.includes('3869B340'),
+          it =>
+            it.prototypeId === 8179 ||
+            it.prototypeId === 2807 ||
+            it.label.toLowerCase().includes('molochean') ||
+            it.id.includes('78AC971E') ||
+            it.id.includes('3869B340'),
         )
         const preferKey = dlg.dlgPath.includes('01087mingorad') && wearingMolocheanAmulet ? 9 : raceCode
         const nonFloatPairs = pairs.filter(p => !p.isFloat)
-        const chosen = nonFloatPairs.find(p => p.key === preferKey)
-          ?? nonFloatPairs.find(p => p.key === raceCode)
-          ?? nonFloatPairs.find(p => p.key === 9)
-          ?? nonFloatPairs.find(p => p.key === 1)
-          ?? pairs[0]!
+        const chosen =
+          nonFloatPairs.find(p => p.key === preferKey) ??
+          nonFloatPairs.find(p => p.key === raceCode) ??
+          nonFloatPairs.find(p => p.key === 9) ??
+          nonFloatPairs.find(p => p.key === 1) ??
+          pairs[0]!
         if (chosen.target !== dlg.nodeId && dlg.records.some(r => r.kind === 'npc' && r.id === chosen.target)) {
           dlg.nodeId = chosen.target
           return this.resolveRetailDialogueNode()
         }
       }
     }
-    const npcText = (/^G:?$/i.test(rawNpcText)
-      ? (dlg.reaction >= 60 ? 'Good day to you, traveler. What can I do for you?' : dlg.reaction < 40 ? 'What do you want?' : 'Greetings. Can I help you with something?')
-      : rawNpcText).replace(/@pcname@/gi, this.heroIdentity.name)
+    const npcText = (
+      /^G:?$/i.test(rawNpcText)
+        ? dlg.reaction >= 60
+          ? 'Good day to you, traveler. What can I do for you?'
+          : dlg.reaction < 40
+            ? 'What do you want?'
+            : 'Greetings. Can I help you with something?'
+        : rawNpcText
+    ).replace(/@pcname@/gi, this.heroIdentity.name)
     const resolveDynamicQuestRecord = (
       startRec: { id: number; text: string; target: number; effects?: string },
       depth = 0,
@@ -8755,19 +11585,27 @@ export class AuthoritativeGuiBridge {
         qState = 3
         this.retailQuestStates.set(1000, 3)
       }
-      const baseId = startRec.id >= 301 && startRec.id <= 396 && ((startRec.id - 300) % 8 === 0)
-        ? startRec.id
-        : 300 + (Math.max(1, startRec.target || 1) - 1) * 8
+      const baseId =
+        startRec.id >= 301 && startRec.id <= 396 && (startRec.id - 300) % 8 === 0
+          ? startRec.id
+          : 300 + (Math.max(1, startRec.target || 1) - 1) * 8
       const lowIq = intel < 5
-      const slotOffset = qState <= 0
-        ? (lowIq ? 2 : 1)
-        : qState === 1
-          ? (lowIq ? 4 : 3)
-          : qState === 2
-            ? 5
-            : qState === 3
-              ? (lowIq ? 7 : 6)
-              : 8
+      const slotOffset =
+        qState <= 0
+          ? lowIq
+            ? 2
+            : 1
+          : qState === 1
+            ? lowIq
+              ? 4
+              : 3
+            : qState === 2
+              ? 5
+              : qState === 3
+                ? lowIq
+                  ? 7
+                  : 6
+                : 8
       const cand = dlg.records.find(r => r.kind === 'pc' && r.id === baseId + slotOffset)
       if (!cand) return null
       if (!this.evaluateRetailDialogueConditions(cand.conditions, dlg)) return null
@@ -8784,9 +11622,7 @@ export class AuthoritativeGuiBridge {
       if (baseRec.iq > 0 && intel < baseRec.iq) continue
       if (baseRec.iq < 0 && intel >= -baseRec.iq) continue
       if (!this.evaluateRetailDialogueConditions(baseRec.conditions, dlg)) continue
-      const rec = /^Q:\s*\d+$/i.test(baseRec.text.trim())
-        ? resolveDynamicQuestRecord(baseRec)
-        : baseRec
+      const rec = /^Q:\s*\d+$/i.test(baseRec.text.trim()) ? resolveDynamicQuestRecord(baseRec) : baseRec
       if (!rec) continue
       const rawOptText = rec.text.trim().replace(/@pcname@/gi, this.heroIdentity.name)
       const trainerMacro = /^T:\s*([\d,\s]+)$/i.exec(rawOptText)
@@ -8799,9 +11635,10 @@ export class AuthoritativeGuiBridge {
           const skMeta = TROIKA_SKILL_BY_INDEX[skIdx]!
           const skState = this.getEffectiveSkillState(skMeta.id)
           if (skState.tierNum >= 1) continue
-          const trainLine = intel < 5
-            ? `Me learn ${skMeta.label}? (100 gold)`
-            : `Can you train me as an Apprentice in ${skMeta.label}? (100 gold)`
+          const trainLine =
+            intel < 5
+              ? `Me learn ${skMeta.label}? (100 gold)`
+              : `Can you train me as an Apprentice in ${skMeta.label}? (100 gold)`
           if (seenText.has(trainLine)) continue
           seenText.add(trainLine)
           const combinedEffects = [rec.effects, `at${skIdx}`].filter(Boolean).join(', ')
@@ -8910,7 +11747,9 @@ export class AuthoritativeGuiBridge {
     if (target) {
       this.showMessageLogInDrum = false
       this.switchBottomDrum('dialogPanel')
-      this.pushLog(`Targeted ${target.name}${target.hp !== undefined ? ` (${target.hp}/${target.maxHp ?? target.hp} HP)` : ''}.`)
+      this.pushLog(
+        `Targeted ${target.name}${target.hp !== undefined ? ` (${target.hp}/${target.maxHp ?? target.hp} HP)` : ''}.`,
+      )
     }
     this.scheduleSync(0)
   }
@@ -8926,7 +11765,9 @@ export class AuthoritativeGuiBridge {
     this.scheduleSync(0)
   }
 
-  private triggerRetailEndgameEpilogue(endingKind: 'vendigroth-device' | 'kryggirds-falchion' | 'combat' | 'dark-alliance'): void {
+  private triggerRetailEndgameEpilogue(
+    endingKind: 'vendigroth-device' | 'kryggirds-falchion' | 'combat' | 'dark-alliance',
+  ): void {
     this.epilogueCompleted = true
     this.epilogueEndingId = endingKind
     const heroName = this.heroIdentity.name
@@ -8935,38 +11776,41 @@ export class AuthoritativeGuiBridge {
     const hasVirgil = this.recruitedNpcNames.has('Virgil')
     const hasTorian = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian'))
     const hasVoidExiles = [...this.recruitedNpcNames].some(n => /gorgoth|kraka|bane/i.test(n))
-    const restoredLoghaire = (this.retailQuestStates.get(1058) ?? 0) >= 4 || [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('loghaire'))
+    const restoredLoghaire =
+      (this.retailQuestStates.get(1058) ?? 0) >= 4 ||
+      [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('loghaire'))
 
-    const slides: BetaEpilogueSnapshot['slides'] = endingKind === 'dark-alliance'
-      ? [
-          {
-            id: 'dark-void-silence',
-            heading: 'The Silence of Kerghan',
-            text: `Standing beside Kerghan the Terrible, ${heroName} shattered the veil between the Void and Arcanum. Across mountain and sea, steam engines cooled and arcane towers fell forever silent beneath an eternal twilight.`,
-          },
-        ]
-      : [
-          {
-            id: 'arcanum-restored',
-            heading: 'The Fate of Arcanum',
-            text:
-              endingKind === 'vendigroth-device'
-                ? `In the heart of the Void, ${heroName} answered Kerghan's two-thousand-year despair with wisdom rather than hatred — activating the Vendigroth Device to sever the First Necromancer peacefully from the wheel of life and seal the rift to Arcanum forever.`
-                : endingKind === 'kryggirds-falchion'
-                  ? `Wielding Kryggird's Falchion in the heart of Kerghan's Castle, ${heroName} severed the First Necromancer's immortal tether and sealed the rift between the Void and Arcanum.`
-                  : `Upon the obsidian dais of Kerghan's Castle, ${heroName} struck down Kerghan the Terrible in mortal combat, shattering his necrotic dominion and sealing the rift between the Void and Arcanum.`,
-          },
-          {
-            id: 'kingdoms-and-clans',
-            heading: 'Tarant, Caladon & The Dwarven Clans',
-            text: `${restoredLoghaire ? 'King Loghaire Thunder Stone returned to his throne in the Wheel Clan, welcoming home the liberated dwarves of the Black Mountain Clan and forging an enduring treaty with Gilbert Bates in Tarant.' : 'Freed from their enslavement in the Void, the survivors of the Black Mountain Clan returned to the Stonewall Range as Tarant and Caladon entered a new age of steam and commerce.'} In Caladon, Saint Mannox's recovered journal exposed K'an Hua's centuries-old betrayal and reformed the Panarii faith in truth.`,
-          },
-          {
-            id: 'companions-of-the-living-one',
-            heading: 'Companions of the Living One',
-            text: `${hasArronax ? 'Redeemed at last, Arronax returned from his two-millennia exile to rebuild the scarred wastes of Vendigroth in quiet penance. ' : ''}${hasTorian ? 'Restored to mortal flesh, Torian Kel reclaimed his ancestral blade and founded a vigilant watch over the ancient temples of the Derian-Ka. ' : ''}${hasVoidExiles ? 'Released from the Void alongside the Living One, the ancient exiles carved new legends across the wild frontiers of Arcanum. ' : ''}${hasRaven ? 'Princess Raven ascended beside the Silver Lady in Qintarra, healing the rift between forest and city. ' : ''}${hasVirgil ? 'And faithful Virgil walked once more under open skies beside the friend whose journey had begun in the burning wreckage of the I.F.S. Zephyr.' : ''}`,
-          },
-        ]
+    const slides: BetaEpilogueSnapshot['slides'] =
+      endingKind === 'dark-alliance'
+        ? [
+            {
+              id: 'dark-void-silence',
+              heading: 'The Silence of Kerghan',
+              text: `Standing beside Kerghan the Terrible, ${heroName} shattered the veil between the Void and Arcanum. Across mountain and sea, steam engines cooled and arcane towers fell forever silent beneath an eternal twilight.`,
+            },
+          ]
+        : [
+            {
+              id: 'arcanum-restored',
+              heading: 'The Fate of Arcanum',
+              text:
+                endingKind === 'vendigroth-device'
+                  ? `In the heart of the Void, ${heroName} answered Kerghan's two-thousand-year despair with wisdom rather than hatred — activating the Vendigroth Device to sever the First Necromancer peacefully from the wheel of life and seal the rift to Arcanum forever.`
+                  : endingKind === 'kryggirds-falchion'
+                    ? `Wielding Kryggird's Falchion in the heart of Kerghan's Castle, ${heroName} severed the First Necromancer's immortal tether and sealed the rift between the Void and Arcanum.`
+                    : `Upon the obsidian dais of Kerghan's Castle, ${heroName} struck down Kerghan the Terrible in mortal combat, shattering his necrotic dominion and sealing the rift between the Void and Arcanum.`,
+            },
+            {
+              id: 'kingdoms-and-clans',
+              heading: 'Tarant, Caladon & The Dwarven Clans',
+              text: `${restoredLoghaire ? 'King Loghaire Thunder Stone returned to his throne in the Wheel Clan, welcoming home the liberated dwarves of the Black Mountain Clan and forging an enduring treaty with Gilbert Bates in Tarant.' : 'Freed from their enslavement in the Void, the survivors of the Black Mountain Clan returned to the Stonewall Range as Tarant and Caladon entered a new age of steam and commerce.'} In Caladon, Saint Mannox's recovered journal exposed K'an Hua's centuries-old betrayal and reformed the Panarii faith in truth.`,
+            },
+            {
+              id: 'companions-of-the-living-one',
+              heading: 'Companions of the Living One',
+              text: `${hasArronax ? 'Redeemed at last, Arronax returned from his two-millennia exile to rebuild the scarred wastes of Vendigroth in quiet penance. ' : ''}${hasTorian ? 'Restored to mortal flesh, Torian Kel reclaimed his ancestral blade and founded a vigilant watch over the ancient temples of the Derian-Ka. ' : ''}${hasVoidExiles ? 'Released from the Void alongside the Living One, the ancient exiles carved new legends across the wild frontiers of Arcanum. ' : ''}${hasRaven ? 'Princess Raven ascended beside the Silver Lady in Qintarra, healing the rift between forest and city. ' : ''}${hasVirgil ? 'And faithful Virgil walked once more under open skies beside the friend whose journey had begun in the burning wreckage of the I.F.S. Zephyr.' : ''}`,
+            },
+          ]
 
     const epilogueSnapshot: BetaEpilogueSnapshot = {
       endingId: endingKind,
@@ -9025,7 +11869,13 @@ export class AuthoritativeGuiBridge {
     if (windowId !== 'dialogue') this.activeRetailDialogue = null
     this.hideAllModalWidgets()
     this.activeWindow = windowId
-    if (windowId !== 'fate' && windowId !== 'loot' && windowId !== 'pause' && windowId !== 'options' && windowId !== 'written') {
+    if (
+      windowId !== 'fate' &&
+      windowId !== 'loot' &&
+      windowId !== 'pause' &&
+      windowId !== 'options' &&
+      windowId !== 'written'
+    ) {
       this.controller.toggleWindow(windowId)
     }
 
@@ -9111,8 +11961,7 @@ export class AuthoritativeGuiBridge {
   }
 
   private switchBottomDrum(drumId: BottomDrumId): void {
-    const nextDrum: BottomDrumId =
-      drumId !== 'dialogPanel' && this.activeBottomDrum === drumId ? 'dialogPanel' : drumId
+    const nextDrum: BottomDrumId = drumId !== 'dialogPanel' && this.activeBottomDrum === drumId ? 'dialogPanel' : drumId
     this.activeBottomDrum = nextDrum
     const mgr = this.client.guiManager
     for (const id of ALL_BOTTOM_DRUMS) {
@@ -9169,11 +12018,16 @@ export class AuthoritativeGuiBridge {
     }, delayMs)
   }
 
-  private async dispatchBeta(type: string, payload: Record<string, unknown> = {}): Promise<Record<string, unknown> | null> {
+  private async dispatchBeta(
+    type: string,
+    payload: Record<string, unknown> = {},
+  ): Promise<Record<string, unknown> | null> {
     let outcome: Record<string, unknown> | null = null
     try {
       await this.controller.audio.unlock()
-      const res = (await this.callbacks.sendBetaCommand(type, payload)) as { result?: { snapshot?: BetaGameplaySnapshot; message?: string } & Record<string, unknown> } | undefined
+      const res = (await this.callbacks.sendBetaCommand(type, payload)) as
+        | { result?: { snapshot?: BetaGameplaySnapshot; message?: string } & Record<string, unknown> }
+        | undefined
       if (res?.result?.snapshot) {
         this.controller.applySnapshot(res.result.snapshot, `Completed ${type}.`)
       }
@@ -9274,9 +12128,15 @@ export class AuthoritativeGuiBridge {
     this.client.listenUI('oa:ui:switchBottomDrum', (drumId: unknown) => {
       if (typeof drumId === 'string') this.switchBottomDrum(drumId as BottomDrumId)
     })
-    this.client.listenUI('oa:ui:cycleCombatMode', () => { void this.cycleCombatMode() })
-    this.client.listenUI('oa:ui:endTurn', () => { void this.endTurnBasedRound() })
-    this.client.listenUI('oa:ui:toggleProwl', () => { void this.toggleProwl() })
+    this.client.listenUI('oa:ui:cycleCombatMode', () => {
+      void this.cycleCombatMode()
+    })
+    this.client.listenUI('oa:ui:endTurn', () => {
+      void this.endTurnBasedRound()
+    })
+    this.client.listenUI('oa:ui:toggleProwl', () => {
+      void this.toggleProwl()
+    })
     this.client.listenUI('oa:ui:cycleCalledShot', () => {
       const zones: readonly CalledShotZoneKind[] = ['none', 'head', 'arms', 'legs']
       const cur = this.controller.viewModel.calledShot
@@ -9326,17 +12186,19 @@ export class AuthoritativeGuiBridge {
       }
     })
     this.client.listenUI('oa:ui:autoLevelScheme', () => {
-      void this.applyHeroAutoLevelScheme(undefined, { cycleNext: (this.controller.viewModel.snapshot?.actor.unspentPoints ?? 0) === 0 })
+      void this.applyHeroAutoLevelScheme(undefined, {
+        cycleNext: (this.controller.viewModel.snapshot?.actor.unspentPoints ?? 0) === 0,
+      })
     })
     this.client.listenUI('oa:ui:cycleSpellCollege', (step: unknown) => {
       const delta = typeof step === 'number' ? step : 1
-      const idx = Math.max(0, COLLEGE_ORDER.indexOf(this.selectedCollege as typeof COLLEGE_ORDER[number]))
+      const idx = Math.max(0, COLLEGE_ORDER.indexOf(this.selectedCollege as (typeof COLLEGE_ORDER)[number]))
       this.selectedCollege = COLLEGE_ORDER[(idx + delta + COLLEGE_ORDER.length) % COLLEGE_ORDER.length]!
       this.scheduleSync(0)
     })
     this.client.listenUI('oa:ui:cycleTechDiscipline', (step: unknown) => {
       const delta = typeof step === 'number' ? step : 1
-      const idx = Math.max(0, DISCIPLINE_ORDER.indexOf(this.selectedDiscipline as typeof DISCIPLINE_ORDER[number]))
+      const idx = Math.max(0, DISCIPLINE_ORDER.indexOf(this.selectedDiscipline as (typeof DISCIPLINE_ORDER)[number]))
       this.selectedDiscipline = DISCIPLINE_ORDER[(idx + delta + DISCIPLINE_ORDER.length) % DISCIPLINE_ORDER.length]!
       this.schematicPageIndex = 0
       this.scheduleSync(0)
@@ -9359,13 +12221,16 @@ export class AuthoritativeGuiBridge {
           this.scheduleSync(0)
           return
         }
-        void this.client.spendCharacterPoint(statId).then(() => {
-          this.pushLog(`Allocated Character Point to ${statId}.`)
-          this.scheduleSync(0)
-        }).catch(err => {
-          this.pushLog(`Stat allocation refused: ${err instanceof Error ? err.message : String(err)}`)
-          this.scheduleSync(0)
-        })
+        void this.client
+          .spendCharacterPoint(statId)
+          .then(() => {
+            this.pushLog(`Allocated Character Point to ${statId}.`)
+            this.scheduleSync(0)
+          })
+          .catch(err => {
+            this.pushLog(`Stat allocation refused: ${err instanceof Error ? err.message : String(err)}`)
+            this.scheduleSync(0)
+          })
       } else {
         void this.allocateAttribute(statId, amount)
       }
@@ -9386,13 +12251,16 @@ export class AuthoritativeGuiBridge {
           this.scheduleSync(0)
           return
         }
-        void this.client.spendSkillPoint(skillId).then(() => {
-          this.pushLog(`Trained skill: ${skillId}.`)
-          this.scheduleSync(0)
-        }).catch(err => {
-          this.pushLog(`Skill training refused: ${err instanceof Error ? err.message : String(err)}`)
-          this.scheduleSync(0)
-        })
+        void this.client
+          .spendSkillPoint(skillId)
+          .then(() => {
+            this.pushLog(`Trained skill: ${skillId}.`)
+            this.scheduleSync(0)
+          })
+          .catch(err => {
+            this.pushLog(`Skill training refused: ${err instanceof Error ? err.message : String(err)}`)
+            this.scheduleSync(0)
+          })
       } else {
         void this.allocateSkill(skillId, amount)
       }
@@ -9446,7 +12314,10 @@ export class AuthoritativeGuiBridge {
       }
     })
     this.client.listenUI('oa:ui:spellClick', (collegeName: unknown, rankIndex: unknown) => {
-      const collegeId = typeof collegeName === 'string' ? (COLLEGE_ID_MAP[collegeName] ?? collegeName.toLowerCase()) : this.selectedCollege
+      const collegeId =
+        typeof collegeName === 'string'
+          ? (COLLEGE_ID_MAP[collegeName] ?? collegeName.toLowerCase())
+          : this.selectedCollege
       const rank = typeof rankIndex === 'number' ? rankIndex : 1
       const spells = ArcanumHudController.catalogs.spells.filter(s => s.college === collegeId)
       const spell = spells[rank - 1]
@@ -9510,15 +12381,21 @@ export class AuthoritativeGuiBridge {
     })
     this.client.listenUI('oa:ui:writtenBookmark', () => {
       this.writtenBookmarked = !this.writtenBookmarked
-      this.client.guiManager.findWidget('writtenWin.bookmarkBtn')?.setSprite(
-        this.writtenBookmarked ? 'unbookmarkbutt' : 'bookmarkbutt',
-      )
+      this.client.guiManager
+        .findWidget('writtenWin.bookmarkBtn')
+        ?.setSprite(this.writtenBookmarked ? 'unbookmarkbutt' : 'bookmarkbutt')
       this.scheduleSync(0)
     })
   }
 
-  private readonly onInventory = (state: InventoryState | null) => { this.latestInventory = state; this.scheduleSync(0) }
-  private readonly onCharacter = (state: CharacterState | null) => { this.latestCharacter = state; this.scheduleSync(0) }
+  private readonly onInventory = (state: InventoryState | null) => {
+    this.latestInventory = state
+    this.scheduleSync(0)
+  }
+  private readonly onCharacter = (state: CharacterState | null) => {
+    this.latestCharacter = state
+    this.scheduleSync(0)
+  }
   private readonly onConversation = (state: ConversationState | null) => {
     this.latestConversation = state
     if (state?.status === 'ready') this.switchBottomDrum('dialogPanel')
@@ -9530,15 +12407,27 @@ export class AuthoritativeGuiBridge {
     else if (this.activeWindow === 'merchant') this.closeAllModalWindows()
     else this.scheduleSync(0)
   }
-  private readonly onCompanions = (state: CompanionState | null) => { this.latestCompanions = state; this.scheduleSync(0) }
+  private readonly onCompanions = (state: CompanionState | null) => {
+    this.latestCompanions = state
+    this.scheduleSync(0)
+  }
   private readonly onExamine = (state: ExamineState | null) => {
     this.latestExamine = state
     if (state?.text) this.pushLog(state.text)
     this.scheduleSync(0)
   }
-  private readonly onJournal = (state: JournalState | null) => { this.latestJournal = state; this.scheduleSync(0) }
-  private readonly onTravel = (state: TravelState | null) => { this.latestTravel = state; this.scheduleSync(0) }
-  private readonly onResources = (state: ResourcesSnapshot | null) => { this.latestResources = state; this.scheduleSync(0) }
+  private readonly onJournal = (state: JournalState | null) => {
+    this.latestJournal = state
+    this.scheduleSync(0)
+  }
+  private readonly onTravel = (state: TravelState | null) => {
+    this.latestTravel = state
+    this.scheduleSync(0)
+  }
+  private readonly onResources = (state: ResourcesSnapshot | null) => {
+    this.latestResources = state
+    this.scheduleSync(0)
+  }
 
   private bindClientEvents(): void {
     this.client.events.on('Player:InventoryUpdated', this.onInventory)
@@ -9550,7 +12439,10 @@ export class AuthoritativeGuiBridge {
     this.client.events.on('Player:JournalUpdated', this.onJournal)
     this.client.events.on('World:TravelUpdated', this.onTravel)
     this.client.events.on('Player:ResourcesUpdated', this.onResources)
-    ;(this.client.events as unknown as { on(event: string, fn: (arg: unknown) => void): void }).on('Object:Click', this.onWorldObjectClick)
+    ;(this.client.events as unknown as { on(event: string, fn: (arg: unknown) => void): void }).on(
+      'Object:Click',
+      this.onWorldObjectClick,
+    )
 
     this.latestInventory = this.client.inventoryState ?? null
     this.latestCharacter = this.client.characterState ?? null
@@ -9573,7 +12465,10 @@ export class AuthoritativeGuiBridge {
     this.client.events.off('Player:JournalUpdated', this.onJournal)
     this.client.events.off('World:TravelUpdated', this.onTravel)
     this.client.events.off('Player:ResourcesUpdated', this.onResources)
-    ;(this.client.events as unknown as { off(event: string, fn: (arg: unknown) => void): void }).off('Object:Click', this.onWorldObjectClick)
+    ;(this.client.events as unknown as { off(event: string, fn: (arg: unknown) => void): void }).off(
+      'Object:Click',
+      this.onWorldObjectClick,
+    )
   }
 
   private async cycleCombatMode(): Promise<void> {
@@ -9619,7 +12514,10 @@ export class AuthoritativeGuiBridge {
     const mgr = this.client.guiManager
     const id = big ? `${this.selectedPortraitBase}_b` : this.selectedPortraitBase
     const meta = mgr.getPortrait?.(id)
-    const url = meta?.assetUrl ?? mgr.getSprite(big ? `portrait${this.selectedPortraitBase}b` : `portrait${this.selectedPortraitBase}`)?.url ?? null
+    const url =
+      meta?.assetUrl ??
+      mgr.getSprite(big ? `portrait${this.selectedPortraitBase}b` : `portrait${this.selectedPortraitBase}`)?.url ??
+      null
     if (url) preloadDynamicIconUrls([url])
     return url
   }
@@ -9680,11 +12578,16 @@ export class AuthoritativeGuiBridge {
     const schemes = ArcanumHudController.catalogs.autoLevelSchemes
     let chosen = schemes.find(s => s.id === this.selectedSchemeId) ?? schemes[0]!
     if (options?.cycleNext) {
-      const curIdx = Math.max(0, schemes.findIndex(s => s.id === this.selectedSchemeId))
+      const curIdx = Math.max(
+        0,
+        schemes.findIndex(s => s.id === this.selectedSchemeId),
+      )
       chosen = schemes[(curIdx + 1) % schemes.length]!
     } else if (schemeIdOrQuery && schemeIdOrQuery.trim()) {
       const q = schemeIdOrQuery.trim().toLowerCase()
-      const hit = schemes.find(s => s.id.toLowerCase() === q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q))
+      const hit = schemes.find(
+        s => s.id.toLowerCase() === q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q),
+      )
       if (!hit) {
         return {
           ok: false,
@@ -9828,7 +12731,9 @@ export class AuthoritativeGuiBridge {
     } else if (win === 'inventory') {
       sizeMode = '400'
       portholeSpec = { left: 11, top: 9, bezelSprite: 'lnspapr' }
-      title = this.inspectedCompanionName ? `${this.inspectedCompanionName} — Inventory & Gear` : 'Inventory & Equipment'
+      title = this.inspectedCompanionName
+        ? `${this.inspectedCompanionName} — Inventory & Gear`
+        : 'Inventory & Equipment'
     } else if (win === 'loot') {
       sizeMode = '400'
       portholeSpec = { left: 16, top: 17, bezelSprite: 'lnsloot' }
@@ -10015,11 +12920,18 @@ export class AuthoritativeGuiBridge {
     ctx.drawImage(srcCanvas, clampLeft, clampTop, clampW, clampH, dstX, dstY, dstW, dstH)
   }
 
-  private syncTopBar(mgr: GameClient['guiManager'], vm: ReturnType<ArcanumHudController['viewModel']['valueOf']> extends never ? never : ArcanumHudController['viewModel'], snap: BetaGameplaySnapshot | null): void {
+  private syncTopBar(
+    mgr: GameClient['guiManager'],
+    vm: ReturnType<ArcanumHudController['viewModel']['valueOf']> extends never
+      ? never
+      : ArcanumHudController['viewModel'],
+    snap: BetaGameplaySnapshot | null,
+  ): void {
     const topWin = mgr.findWidget('topWin')
     if (!(topWin?.element instanceof HTMLElement)) return
     topWin.element.setAttribute('data-arcanum-top-bar', 'true')
-    const isFullScreenMenu = this.activeWindow === 'pause' || this.activeWindow === 'options' || this.activeWindow === 'saves'
+    const isFullScreenMenu =
+      this.activeWindow === 'pause' || this.activeWindow === 'options' || this.activeWindow === 'saves'
     topWin.element.style.visibility = isFullScreenMenu ? 'hidden' : ''
     this.syncTopBarActiveButtons()
 
@@ -10037,7 +12949,12 @@ export class AuthoritativeGuiBridge {
     // Middle 5 Maintained-Spell Sockets (`[280, 2]`, 235x35, 50px pitch):
     // Retail Arcanum.exe renders `splslt1..5` (32x32 at [281+i*50, 3]) for open slots (i < floor(IN / 4))
     // and `spplugged1..5` (35x35 at [280+i*50, 2]) for plugged wood covers (i >= floor(IN / 4)).
-    const plugHost = ensureOverlayHost(topWin, 'followers-and-maintained', { left: 280, top: 2, width: 235, height: 35 })
+    const plugHost = ensureOverlayHost(topWin, 'followers-and-maintained', {
+      left: 280,
+      top: 2,
+      width: 235,
+      height: 35,
+    })
     if (plugHost) {
       const maintained = snap?.actor.maintainedSpells ?? []
       const intel = snap?.actor.attributes.intelligence ?? 8
@@ -10048,7 +12965,9 @@ export class AuthoritativeGuiBridge {
         if (idx < openSlots) {
           const openBg = mgr.getSprite(`splslt${idx + 1}`)?.url ?? null
           const m = maintained[idx]
-          const sp = m ? ArcanumHudController.catalogs.spells.find(s => String(s.spellId) === String(m.spellId)) : undefined
+          const sp = m
+            ? ArcanumHudController.catalogs.spells.find(s => String(s.spellId) === String(m.spellId))
+            : undefined
           const collegeSpells = sp ? ArcanumHudController.catalogs.spells.filter(s => s.college === sp.college) : []
           const rank = sp ? Math.max(1, collegeSpells.findIndex(s => s.spellId === sp.spellId) + 1) : 1
           const spellIcon = sp ? this.resolveSpellIconUrl(sp.college, rank) : null
@@ -10061,11 +12980,15 @@ export class AuthoritativeGuiBridge {
               <span class="oa-top-maint-cancel-x" aria-hidden="true">×</span>
             </button>`)
           } else {
-            slotNodes.push(`<div class="oa-top-plug-slot oa-top-plug-slot--open" style="left:${1 + idx * 50}px;top:1px;${openBg ? `background-image:url('${escapeHtml(openBg)}')` : ''}" title="${escapeHtml(title)}"></div>`)
+            slotNodes.push(
+              `<div class="oa-top-plug-slot oa-top-plug-slot--open" style="left:${1 + idx * 50}px;top:1px;${openBg ? `background-image:url('${escapeHtml(openBg)}')` : ''}" title="${escapeHtml(title)}"></div>`,
+            )
           }
         } else {
           const plugBg = mgr.getSprite(`spplugged${idx + 1}`)?.url ?? null
-          slotNodes.push(`<div class="oa-top-plug-slot oa-top-plug-slot--plugged" style="left:${idx * 50}px;top:0px;${plugBg ? `background-image:url('${escapeHtml(plugBg)}')` : ''}"></div>`)
+          slotNodes.push(
+            `<div class="oa-top-plug-slot oa-top-plug-slot--plugged" style="left:${idx * 50}px;top:0px;${plugBg ? `background-image:url('${escapeHtml(plugBg)}')` : ''}"></div>`,
+          )
         }
       }
       setOverlayHtml(plugHost, `<div class="oa-top-plug-strip">${slotNodes.join('')}</div>`, () => {
@@ -10097,8 +13020,14 @@ export class AuthoritativeGuiBridge {
       const cards: string[] = []
       for (const comp of companions.slice(0, 5)) {
         const res = this.latestResources?.actors.find(a => a.id === comp.id)
-        const hpPct = res && res.maxHitPoints > 0 ? Math.min(100, Math.max(0, Math.round((res.hitPoints / res.maxHitPoints) * 100))) : 100
-        const ftPct = res && res.maxFatigue > 0 ? Math.min(100, Math.max(0, Math.round((res.fatiguePoints / res.maxFatigue) * 100))) : 100
+        const hpPct =
+          res && res.maxHitPoints > 0
+            ? Math.min(100, Math.max(0, Math.round((res.hitPoints / res.maxHitPoints) * 100)))
+            : 100
+        const ftPct =
+          res && res.maxFatigue > 0
+            ? Math.min(100, Math.max(0, Math.round((res.fatiguePoints / res.maxFatigue) * 100)))
+            : 100
         const portUrl = this.resolveNpcPortraitUrl(comp.label, 'npcvirg')
         const menuOpen = this.selectedFollowerMenuId === comp.id
         cards.push(`<div class="oa-follower-slot">
@@ -10109,22 +13038,28 @@ export class AuthoritativeGuiBridge {
             <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:${hpPct}%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
             <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:${ftPct}%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
           </button>
-          ${menuOpen ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(comp.id)}">
+          ${
+            menuOpen
+              ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(comp.id)}">
             <button type="button" data-fcmd="follow" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Follow</button>
             <button type="button" data-fcmd="wait" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Wait</button>
             <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Back Off</button>
             <button type="button" data-fcmd="attack" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Attack</button>
             <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Inventory</button>
             <button type="button" data-fcmd="character" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Character</button>
-          </div>` : ''}
+          </div>`
+              : ''
+          }
         </div>`)
       }
       for (const peer of partyPeers.slice(0, Math.max(0, 5 - cards.length))) {
         const hpPctPeer = peer.maxHp > 0 ? Math.min(100, Math.round((peer.hp / peer.maxHp) * 100)) : 100
         // The local player's card shows the authoritative hero portrait;
         // other party members show their own authoritative portrait ids.
-        const peerPortrait = peer.actorId === snap?.actor.actorId ? this.selectedPortraitBase : guiPortraitBase(peer.portraitId)
-        const portUrl = mgr.getPortrait?.(peerPortrait)?.assetUrl ?? mgr.getSprite(`portrait${peerPortrait}`)?.url ?? null
+        const peerPortrait =
+          peer.actorId === snap?.actor.actorId ? this.selectedPortraitBase : guiPortraitBase(peer.portraitId)
+        const portUrl =
+          mgr.getPortrait?.(peerPortrait)?.assetUrl ?? mgr.getSprite(`portrait${peerPortrait}`)?.url ?? null
         const menuOpen = this.selectedFollowerMenuId === peer.actorId
         cards.push(`<div class="oa-follower-slot">
           <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(peer.actorId)}" data-party-portrait="${escapeHtml(peerPortrait)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(peer.displayName)} (${peer.hp}/${peer.maxHp} HP)">
@@ -10134,13 +13069,17 @@ export class AuthoritativeGuiBridge {
             <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:${hpPctPeer}%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
             <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:100%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
           </button>
-          ${menuOpen ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(peer.actorId)}">
+          ${
+            menuOpen
+              ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(peer.actorId)}">
             <button type="button" data-fcmd="follow" data-fid="${escapeHtml(peer.actorId)}">Follow</button>
             <button type="button" data-fcmd="wait" data-fid="${escapeHtml(peer.actorId)}">Wait</button>
             <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(peer.actorId)}">Back Off</button>
             <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(peer.actorId)}">Inventory</button>
             <button type="button" data-fcmd="character" data-fid="${escapeHtml(peer.actorId)}">Character</button>
-          </div>` : ''}
+          </div>`
+              : ''
+          }
         </div>`)
       }
       for (const recName of this.recruitedNpcNames) {
@@ -10167,19 +13106,26 @@ export class AuthoritativeGuiBridge {
             <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:100%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
             <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:100%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
           </button>
-          ${menuOpen ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(fid)}">
+          ${
+            menuOpen
+              ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(fid)}">
             <button type="button" data-fcmd="follow" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Follow</button>
             <button type="button" data-fcmd="wait" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Wait</button>
             <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Back Off</button>
             <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Inventory</button>
             <button type="button" data-fcmd="character" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Character</button>
-          </div>` : ''}
+          </div>`
+              : ''
+          }
         </div>`)
       }
       for (const ally of this.summonedAllies) {
         if (cards.length >= 6) break
         const hpPct = ally.maxHp > 0 ? Math.min(100, Math.max(0, Math.round((ally.hp / ally.maxHp) * 100))) : 100
-        const portUrl = mgr.getPortrait?.(ally.portraitSprite)?.assetUrl ?? mgr.getSprite(`portrait${ally.portraitSprite}`)?.url ?? null
+        const portUrl =
+          mgr.getPortrait?.(ally.portraitSprite)?.assetUrl ??
+          mgr.getSprite(`portrait${ally.portraitSprite}`)?.url ??
+          null
         const menuOpen = this.selectedFollowerMenuId === ally.id
         const isTech = ally.kind === 'automaton' || ally.kind === 'arachnid'
         cards.push(`<div class="oa-follower-slot">
@@ -10191,11 +13137,15 @@ export class AuthoritativeGuiBridge {
             <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:${hpPct}%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
             <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:100%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
           </button>
-          ${menuOpen ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(ally.id)}">
+          ${
+            menuOpen
+              ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(ally.id)}">
             <button type="button" data-fcmd="summon-follow" data-fid="${escapeHtml(ally.id)}">Follow</button>
             <button type="button" data-fcmd="summon-wait" data-fid="${escapeHtml(ally.id)}">Stand Guard</button>
             <button type="button" data-fcmd="summon-dismiss" data-fid="${escapeHtml(ally.id)}">${isTech ? 'Fold to Pack' : 'Banish'}</button>
-          </div>` : ''}
+          </div>`
+              : ''
+          }
         </div>`)
       }
       folHost.style.display = cards.length > 0 && this.activeWindow === 'none' ? 'flex' : 'none'
@@ -10213,7 +13163,8 @@ export class AuthoritativeGuiBridge {
             e.stopPropagation()
             const cmd = btn.getAttribute('data-fcmd')
             const fid = btn.getAttribute('data-fid')
-            const fname = btn.getAttribute('data-fname') ?? (fid?.startsWith('recruited:') ? fid.slice('recruited:'.length) : null)
+            const fname =
+              btn.getAttribute('data-fname') ?? (fid?.startsWith('recruited:') ? fid.slice('recruited:'.length) : null)
             this.selectedFollowerMenuId = null
             if (cmd === 'summon-dismiss' && fid) {
               void this.dismissSummonedAlly(fid)
@@ -10246,22 +13197,25 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  private syncBottomBar(mgr: GameClient['guiManager'], vm: ArcanumHudController['viewModel'], snap: BetaGameplaySnapshot | null): void {
+  private syncBottomBar(
+    mgr: GameClient['guiManager'],
+    vm: ArcanumHudController['viewModel'],
+    snap: BetaGameplaySnapshot | null,
+  ): void {
     const bottomWin = mgr.findWidget('bottomWin')
     if (!(bottomWin?.element instanceof HTMLElement)) return
     bottomWin.element.setAttribute('data-arcanum-bottom-bar', 'true')
 
     const resActor = this.latestResources?.actors.find(a => a.id === this.client.player?.id)
     const preferBetaVitals = Boolean(
-      snap && (
-        snap.actor.heroSelected
-        || snap.actor.unconscious
-        || snap.actor.level > 1
-        || (snap.actor.autoLevelSchemeId && snap.actor.autoLevelSchemeId !== 'none')
-        || vm.healthVial.max !== (resActor?.maxHitPoints ?? vm.healthVial.max)
-        || vm.fatigueVial.current !== (resActor?.fatiguePoints ?? vm.fatigueVial.current)
-        || vm.healthVial.current !== (resActor?.hitPoints ?? vm.healthVial.current)
-      ),
+      snap &&
+        (snap.actor.heroSelected ||
+          snap.actor.unconscious ||
+          snap.actor.level > 1 ||
+          (snap.actor.autoLevelSchemeId && snap.actor.autoLevelSchemeId !== 'none') ||
+          vm.healthVial.max !== (resActor?.maxHitPoints ?? vm.healthVial.max) ||
+          vm.fatigueVial.current !== (resActor?.fatiguePoints ?? vm.fatigueVial.current) ||
+          vm.healthVial.current !== (resActor?.hitPoints ?? vm.healthVial.current)),
     )
     const hp = preferBetaVitals ? vm.healthVial.current : (resActor?.hitPoints ?? vm.healthVial.current)
     const maxHp = preferBetaVitals ? vm.healthVial.max : (resActor?.maxHitPoints ?? vm.healthVial.max)
@@ -10316,7 +13270,6 @@ export class AuthoritativeGuiBridge {
       if (i < litXpPips) pip?.show()
       else pip?.hide()
     }
-
     // Combat Button active glow & AP Bar strict turn-based visibility
     ;(mgr.findWidget('bottomWin.combatBtn') as GuiButton | undefined)?.setActiveState(vm.combatMode !== 'realtime')
     this.syncRecentSkillButtons()
@@ -10343,17 +13296,19 @@ export class AuthoritativeGuiBridge {
     const hotSlotOffsets = [0, 39, 77, 117, 155, 219, 257, 297, 335, 375]
     const hotbarHost = ensureOverlayHost(bottomWin, 'hotbar', { left: 197, top: 4, width: 406, height: 32 })
     if (hotbarHost) {
-      const hotbarHtml = hotSlotOffsets.map((left, idx) => {
-        const entry = vm.hotbar[idx]
-        const keyNum = idx === 9 ? '0' : String(idx + 1)
-        const label = entry && entry.kind !== 'empty' ? entry.label : ''
-        const iconUrl = entry && entry.kind !== 'empty' ? this.resolveHotbarIconUrl(entry) : null
-        const scaleToFit = entry?.kind === 'item' || entry?.kind === 'schematic'
-        return `<button type="button" class="oa-hotslot-btn${iconUrl ? ' has-icon' : ''}" data-hotbar-slot="${idx}" style="left:${left}px" title="Quickslot ${keyNum}${label ? `: ${escapeHtml(label)} (Right-click to clear)` : ''}">
+      const hotbarHtml = hotSlotOffsets
+        .map((left, idx) => {
+          const entry = vm.hotbar[idx]
+          const keyNum = idx === 9 ? '0' : String(idx + 1)
+          const label = entry && entry.kind !== 'empty' ? entry.label : ''
+          const iconUrl = entry && entry.kind !== 'empty' ? this.resolveHotbarIconUrl(entry) : null
+          const scaleToFit = entry?.kind === 'item' || entry?.kind === 'schematic'
+          return `<button type="button" class="oa-hotslot-btn${iconUrl ? ' has-icon' : ''}" data-hotbar-slot="${idx}" style="left:${left}px" title="Quickslot ${keyNum}${label ? `: ${escapeHtml(label)} (Right-click to clear)` : ''}">
           ${iconUrl ? `<span class="oa-hotslot-sprite${scaleToFit ? ' is-scaled' : ''}" style="background-image:url('${escapeHtml(iconUrl)}')"></span>` : ''}
           ${label ? `<span class="${iconUrl ? 'oa-sr-only' : 'oa-hotslot-label'}">${escapeHtml(label)}</span>` : ''}
         </button>`
-      }).join('')
+        })
+        .join('')
       setOverlayHtml(hotbarHost, hotbarHtml, () => {
         hotbarHost.querySelectorAll<HTMLButtonElement>('[data-hotbar-slot]').forEach(btn => {
           const slotIdx = Number(btn.getAttribute('data-hotbar-slot') ?? '0')
@@ -10391,9 +13346,22 @@ export class AuthoritativeGuiBridge {
     const npcConv = this.latestConversation?.status === 'ready' ? this.latestConversation : null
     const target = vm.selectedTarget
 
-    const isNonLivingTarget = Boolean(target && !npcConv && !coopDlg?.pendingVote && (target.kind === 'container' || target.kind === 'corpse' || target.kind === 'door' || target.kind === 'object'))
+    const isNonLivingTarget = Boolean(
+      target &&
+        !npcConv &&
+        !coopDlg?.pendingVote &&
+        (target.kind === 'container' || target.kind === 'corpse' || target.kind === 'door' || target.kind === 'object'),
+    )
     const showTargetBars = Boolean((target && !isNonLivingTarget) || npcConv || coopDlg?.pendingVote)
-    for (const barId of ['healthBarBg2', 'healthBarFill2', 'fatigueBarBg2', 'fatigueBarFill2', 'level', 'healthPoints2', 'fatiguePoints2']) {
+    for (const barId of [
+      'healthBarBg2',
+      'healthBarFill2',
+      'fatigueBarBg2',
+      'fatigueBarFill2',
+      'level',
+      'healthPoints2',
+      'fatiguePoints2',
+    ]) {
       const w = mgr.findWidget(`dialogPanel.${barId}`)
       if (showTargetBars) w?.show()
       else w?.hide()
@@ -10403,7 +13371,7 @@ export class AuthoritativeGuiBridge {
       const speakerName = npcConv?.speaker || coopDlg?.npcId || target?.name || 'Stranger'
       const targetRes = target?.id ? this.latestResources?.actors.find(a => a.id === target.id) : undefined
       const dispHp = targetRes?.hitPoints ?? target?.hp ?? pcHp
-      const dispMaxHp = targetRes?.maxHitPoints ?? target?.maxHp ?? (target?.hp ?? pcMaxHp)
+      const dispMaxHp = targetRes?.maxHitPoints ?? target?.maxHp ?? target?.hp ?? pcMaxHp
       const dispFt = targetRes?.fatiguePoints ?? pcFt
       const dispMaxFt = targetRes?.maxFatigue ?? pcMaxFt
       const hpPctNum = dispMaxHp > 0 ? Math.round((Math.min(dispMaxHp, Math.max(0, dispHp)) / dispMaxHp) * 100) : 100
@@ -10413,11 +13381,19 @@ export class AuthoritativeGuiBridge {
 
       const nameWidget = mgr.findWidget('dialogPanel.name')
       nameWidget?.setValue(speakerName)
-      mgr.findWidget('dialogPanel.reaction')?.setValue(
-        isNonLivingTarget
-          ? (target?.kind === 'corpse' ? 'Corpse (Dead)' : target?.kind === 'container' ? 'Container' : '')
-          : (target?.hostile ? 'Reaction: 15 (Hostile)' : 'Reaction: 53 (Neutral)'),
-      )
+      mgr
+        .findWidget('dialogPanel.reaction')
+        ?.setValue(
+          isNonLivingTarget
+            ? target?.kind === 'corpse'
+              ? 'Corpse (Dead)'
+              : target?.kind === 'container'
+                ? 'Container'
+                : ''
+            : target?.hostile
+              ? 'Reaction: 15 (Hostile)'
+              : 'Reaction: 53 (Neutral)',
+        )
       mgr.findWidget('dialogPanel.level')?.setValue(isNonLivingTarget ? '' : 'Level: 1')
       mgr.findWidget('dialogPanel.healthPoints2')?.setValue(`${dispHp}/${dispMaxHp}`)
       mgr.findWidget('dialogPanel.fatiguePoints2')?.setValue(`${dispFt}/${dispMaxFt}`)
@@ -10440,11 +13416,13 @@ export class AuthoritativeGuiBridge {
       const latestMsg = this.latestExamine?.text || this.actionLog[this.actionLog.length - 1] || ''
       const nameWidget = mgr.findWidget('dialogPanel.name')
       nameWidget?.setValue(coopDlg?.npcId || latestMsg)
-      mgr.findWidget('dialogPanel.reaction')?.setValue(
-        vm.combatMode !== 'realtime' || vm.prowling || vm.calledShot !== 'none'
-          ? `Mode: ${vm.combatMode}${vm.prowling ? ' · Prowling' : ''}${vm.calledShot !== 'none' ? ` · Aim: ${vm.calledShot}` : ''}`
-          : '',
-      )
+      mgr
+        .findWidget('dialogPanel.reaction')
+        ?.setValue(
+          vm.combatMode !== 'realtime' || vm.prowling || vm.calledShot !== 'none'
+            ? `Mode: ${vm.combatMode}${vm.prowling ? ' · Prowling' : ''}${vm.calledShot !== 'none' ? ` · Aim: ${vm.calledShot}` : ''}`
+            : '',
+        )
       const iconWidget = mgr.findWidget('dialogPanel.currentIcon')
       if (iconWidget) {
         if (!iconWidget.setSprite('ExclaimationIcon')) {
@@ -10460,17 +13438,32 @@ export class AuthoritativeGuiBridge {
     const drumHost = ensureOverlayHost(
       drumPanel,
       'drum-dialogue',
-      drumPanel === bottomWin ? { left: 196, top: 52, width: 410, height: 105 } : { left: 0, top: 0, width: 410, height: 105 },
+      drumPanel === bottomWin
+        ? { left: 196, top: 52, width: 410, height: 105 }
+        : { left: 0, top: 0, width: 410, height: 105 },
     )
     if (!drumHost) return
 
-    const floatDlgHost = ensureOverlayHost(bottomWin, 'world-dialogue-responses', { left: 196, top: -136, width: 410, height: 128 })
+    const floatDlgHost = ensureOverlayHost(bottomWin, 'world-dialogue-responses', {
+      left: 196,
+      top: -136,
+      width: 410,
+      height: 128,
+    })
     this.maybeTriggerCrashSiteOpeningDialogue()
-    const retailDlg = this.activeWindow === 'none' && !this.showMessageLogInDrum && this.activeBottomDrum === 'dialogPanel'
-      ? this.resolveRetailDialogueNode()
-      : null
+    const retailDlg =
+      this.activeWindow === 'none' && !this.showMessageLogInDrum && this.activeBottomDrum === 'dialogPanel'
+        ? this.resolveRetailDialogueNode()
+        : null
     if (retailDlg && floatDlgHost) {
-      const reactLabel = retailDlg.reaction >= 80 ? 'Friendly' : retailDlg.reaction >= 60 ? 'Courteous' : retailDlg.reaction >= 40 ? 'Neutral' : 'Suspicious'
+      const reactLabel =
+        retailDlg.reaction >= 80
+          ? 'Friendly'
+          : retailDlg.reaction >= 60
+            ? 'Courteous'
+            : retailDlg.reaction >= 40
+              ? 'Neutral'
+              : 'Suspicious'
       drumHost.innerHTML = `
         <div class="oa-drum-npc-status" data-arcanum-dialogue-target="true">
           <div class="oa-drum-npc-title">${renderBitmapTextHtml(this.client.guiManager, 'morph15font', retailDlg.npcName, { color: '#ffffff' })}</div>
@@ -10489,9 +13482,12 @@ export class AuthoritativeGuiBridge {
         <div class="oa-world-dialogue-box oa-world-dialogue-box--retail">
           <div class="oa-world-dialogue-npc" data-retail-dialogue-npc="true">${escapeHtml(retailDlg.npcText)}</div>
           <div class="oa-world-dialogue-opts">
-            ${retailDlg.options.map(opt =>
-              `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}" data-retail-dlg-barter="${opt.barter ? '1' : '0'}" data-retail-dlg-effects="${escapeHtml(opt.effects ?? '')}">${escapeHtml(opt.text)}</button>`,
-            ).join('')}
+            ${retailDlg.options
+              .map(
+                opt =>
+                  `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}" data-retail-dlg-barter="${opt.barter ? '1' : '0'}" data-retail-dlg-effects="${escapeHtml(opt.effects ?? '')}">${escapeHtml(opt.text)}</button>`,
+              )
+              .join('')}
             ${retailDlg.options.length === 0 ? `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="0" data-retail-dlg-barter="0" data-retail-dlg-effects="">Farewell.</button>` : ''}
           </div>
         </div>`
@@ -10566,9 +13562,12 @@ export class AuthoritativeGuiBridge {
         <div class="oa-world-dialogue-box">
           <div class="oa-world-dialogue-npc" data-coop-dialogue-prompt="true">${escapeHtml(coopDlg.pendingVote.prompt)}</div>
           <div class="oa-world-dialogue-opts">
-            ${coopDlg.pendingVote.options.map((opt, idx) =>
-              `<button type="button" class="oa-world-dialogue-opt" data-coop-vote="${escapeHtml(opt)}">${idx + 1}. ${escapeHtml(opt)}</button>`,
-            ).join('')}
+            ${coopDlg.pendingVote.options
+              .map(
+                (opt, idx) =>
+                  `<button type="button" class="oa-world-dialogue-opt" data-coop-vote="${escapeHtml(opt)}">${idx + 1}. ${escapeHtml(opt)}</button>`,
+              )
+              .join('')}
             <button type="button" class="oa-world-dialogue-opt" data-action="arcanum-end-dialogue">Farewell.</button>
           </div>
         </div>`
@@ -10579,11 +13578,13 @@ export class AuthoritativeGuiBridge {
           if (choice) void this.dispatchBeta('coop-dialogue-vote', { npcId: coopDlg.npcId, choiceId: choice })
         }
       })
-      floatDlgHost.querySelector<HTMLButtonElement>('[data-action="arcanum-end-dialogue"]')?.addEventListener('click', e => {
-        e.stopPropagation()
-        void this.dispatchBeta('coop-dialogue-close', { npcId: coopDlg.npcId })
-        if (this.activeWindow === 'dialogue') this.activeWindow = 'none'
-      })
+      floatDlgHost
+        .querySelector<HTMLButtonElement>('[data-action="arcanum-end-dialogue"]')
+        ?.addEventListener('click', e => {
+          e.stopPropagation()
+          void this.dispatchBeta('coop-dialogue-close', { npcId: coopDlg.npcId })
+          if (this.activeWindow === 'dialogue') this.activeWindow = 'none'
+        })
       return
     }
 
@@ -10597,9 +13598,12 @@ export class AuthoritativeGuiBridge {
         <div class="oa-world-dialogue-box">
           <div class="oa-world-dialogue-npc">${escapeHtml(lines)}</div>
           <div class="oa-world-dialogue-opts">
-            ${opts.map((opt, idx) =>
-              `<button type="button" class="oa-world-dialogue-opt" data-conv-opt="${escapeHtml(opt.id)}">${idx + 1}. ${escapeHtml(opt.text)}</button>`,
-            ).join('')}
+            ${opts
+              .map(
+                (opt, idx) =>
+                  `<button type="button" class="oa-world-dialogue-opt" data-conv-opt="${escapeHtml(opt.id)}">${idx + 1}. ${escapeHtml(opt.text)}</button>`,
+              )
+              .join('')}
             <button type="button" class="oa-world-dialogue-opt" data-action="arcanum-end-dialogue">Farewell.</button>
           </div>
         </div>`
@@ -10610,10 +13614,12 @@ export class AuthoritativeGuiBridge {
           if (id) void this.client.replyConversation(id)
         }
       })
-      floatDlgHost.querySelector<HTMLButtonElement>('[data-action="arcanum-end-dialogue"]')?.addEventListener('click', e => {
-        e.stopPropagation()
-        void this.client.closeConversation()
-      })
+      floatDlgHost
+        .querySelector<HTMLButtonElement>('[data-action="arcanum-end-dialogue"]')
+        ?.addEventListener('click', e => {
+          e.stopPropagation()
+          void this.client.closeConversation()
+        })
       return
     }
 
@@ -10627,13 +13633,17 @@ export class AuthoritativeGuiBridge {
     if (this.showMessageLogInDrum) {
       drumHost.innerHTML = `
         <div class="oa-drum-dialogue oa-drum-log">
-          ${this.actionLog.slice(-6).map(line => `<div class="oa-log-line">• ${escapeHtml(line)}</div>`).join('')}
+          ${this.actionLog
+            .slice(-6)
+            .map(line => `<div class="oa-log-line">• ${escapeHtml(line)}</div>`)
+            .join('')}
         </div>`
       return
     }
 
     if (target) {
-      const livingTarget = target.kind !== 'container' && target.kind !== 'corpse' && target.kind !== 'door' && target.kind !== 'object'
+      const livingTarget =
+        target.kind !== 'container' && target.kind !== 'corpse' && target.kind !== 'door' && target.kind !== 'object'
       drumHost.innerHTML = `
         <div class="oa-drum-target" data-arcanum-target-bar="true">
           <div class="oa-drum-target-actions">
@@ -10645,7 +13655,7 @@ export class AuthoritativeGuiBridge {
         </div>`
       drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-talk-coop"]')?.addEventListener('click', e => {
         e.stopPropagation()
-        const snapObj = this.controller.viewModel.snapshot as ({ mapId?: string } | null | undefined)
+        const snapObj = this.controller.viewModel.snapshot as { mapId?: string } | null | undefined
         const clientMap = (this.client as unknown as { map?: { id?: string; name?: string } }).map
         const mapName = snapObj?.mapId || clientMap?.id || clientMap?.name || ''
         const dlgPath = this.resolveNpcDialoguePath(mapName, target.id, target.name || '')
@@ -10659,16 +13669,18 @@ export class AuthoritativeGuiBridge {
           options: ['Inquire about rumours', 'Offer assistance', 'Take my leave'],
         })
       })
-      drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-attack-target"]')?.addEventListener('click', e => {
-        e.stopPropagation()
-        if (target.id.includes('/Sector/')) {
-          void this.attackWorldEntity(target.id)
-        } else if (vm.calledShot !== 'none') {
-          void this.dispatchBeta('called-shot', { targetId: target.id, zone: vm.calledShot })
-        } else {
-          void this.dispatchBeta('npc-attack', { targetNpcId: target.id })
-        }
-      })
+      drumHost
+        .querySelector<HTMLButtonElement>('[data-action="arcanum-attack-target"]')
+        ?.addEventListener('click', e => {
+          e.stopPropagation()
+          if (target.id.includes('/Sector/')) {
+            void this.attackWorldEntity(target.id)
+          } else if (vm.calledShot !== 'none') {
+            void this.dispatchBeta('called-shot', { targetId: target.id, zone: vm.calledShot })
+          } else {
+            void this.dispatchBeta('npc-attack', { targetNpcId: target.id })
+          }
+        })
       drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-loot-target"]')?.addEventListener('click', e => {
         e.stopPropagation()
         if (target.id.includes('/Sector/')) {
@@ -10677,11 +13689,13 @@ export class AuthoritativeGuiBridge {
           void this.dispatchBeta('loot-corpse', { corpseId: target.corpseId || target.id })
         }
       })
-      drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-clear-target"]')?.addEventListener('click', e => {
-        e.stopPropagation()
-        this.controller.setSelectedTarget(null)
-        this.scheduleSync(0)
-      })
+      drumHost
+        .querySelector<HTMLButtonElement>('[data-action="arcanum-clear-target"]')
+        ?.addEventListener('click', e => {
+          e.stopPropagation()
+          this.controller.setSelectedTarget(null)
+          this.scheduleSync(0)
+        })
     } else {
       drumHost.innerHTML = ''
     }
@@ -10760,7 +13774,10 @@ export class AuthoritativeGuiBridge {
     }
     if (entry.kind === 'schematic') {
       const sc = ArcanumHudController.catalogs.schematics.find(s => s.id === entry.targetId)
-      return this.resolveItemIconUrl({ label: sc?.name ?? entry.label }) ?? this.resolveSchematicThumbUrl(sc?.name ?? entry.label)
+      return (
+        this.resolveItemIconUrl({ label: sc?.name ?? entry.label }) ??
+        this.resolveSchematicThumbUrl(sc?.name ?? entry.label)
+      )
     }
     if (entry.kind === 'item') {
       return this.resolveItemIconUrl({ label: entry.label })
@@ -10796,19 +13813,26 @@ export class AuthoritativeGuiBridge {
     }).join('')
 
     const spells = ArcanumHudController.catalogs.spells.filter(s => s.college === this.selectedCollege)
-    const slotsHtml = spells.slice(0, 5).map((sp, i) => {
-      const isKnown = isSpellKnownInSet(known, sp)
-      const iconUrl = this.resolveSpellIconUrl(sp.college, i + 1)
-      return `<button type="button" class="oa-spellro-slot${isKnown ? ' is-known' : ''}" data-qspell="${sp.spellId}" data-qspell-name="${escapeHtml(sp.name)}" data-qspell-known="${isKnown ? '1' : '0'}" data-drum-cap="${escapeHtml(`${sp.name} (${sp.fatigueCost} FT)`)}" style="left:${88 + i * 50}px;top:36px;${iconUrl && isKnown ? `background-image:url('${escapeHtml(iconUrl)}')` : ''}" title="${escapeHtml(sp.name)} (${sp.fatigueCost} FT)">
+    const slotsHtml = spells
+      .slice(0, 5)
+      .map((sp, i) => {
+        const isKnown = isSpellKnownInSet(known, sp)
+        const iconUrl = this.resolveSpellIconUrl(sp.college, i + 1)
+        return `<button type="button" class="oa-spellro-slot${isKnown ? ' is-known' : ''}" data-qspell="${sp.spellId}" data-qspell-name="${escapeHtml(sp.name)}" data-qspell-known="${isKnown ? '1' : '0'}" data-drum-cap="${escapeHtml(`${sp.name} (${sp.fatigueCost} FT)`)}" style="left:${88 + i * 50}px;top:36px;${iconUrl && isKnown ? `background-image:url('${escapeHtml(iconUrl)}')` : ''}" title="${escapeHtml(sp.name)} (${sp.fatigueCost} FT)">
       </button>`
-    }).join('')
+      })
+      .join('')
 
     host.innerHTML = `${collegesHtml}${slotsHtml}<div class="oa-drum-caption-box oa-drum-caption-box--spellro"></div>`
 
     const capEl = host.querySelector<HTMLElement>('.oa-drum-caption-box--spellro')
     host.querySelectorAll<HTMLElement>('[data-drum-cap]').forEach(el => {
-      el.onmouseenter = () => { if (capEl) capEl.textContent = el.getAttribute('data-drum-cap') ?? '' }
-      el.onmouseleave = () => { if (capEl) capEl.textContent = '' }
+      el.onmouseenter = () => {
+        if (capEl) capEl.textContent = el.getAttribute('data-drum-cap') ?? ''
+      }
+      el.onmouseleave = () => {
+        if (capEl) capEl.textContent = ''
+      }
     })
     host.querySelectorAll<HTMLButtonElement>('[data-drum-col]').forEach(btn => {
       btn.onclick = e => {
@@ -10844,12 +13868,14 @@ export class AuthoritativeGuiBridge {
     host.innerHTML = `
       <div class="oa-drum-quick-title">${escapeHtml(this.selectedDiscipline.replace('-', ' ').toUpperCase())}</div>
       <div class="oa-drum-quick-row">
-        ${list.map(sc => {
-          const iconUrl = this.resolveSchematicThumbUrl(sc.name)
-          return `<button type="button" class="oa-drum-quick-card oa-drum-quick-card--icon" data-qschem="${escapeHtml(sc.id)}" data-qschem-name="${escapeHtml(sc.name)}" title="${escapeHtml(sc.name)} — Left-click: Assemble · Right-click: Bind to Quickslot">
+        ${list
+          .map(sc => {
+            const iconUrl = this.resolveSchematicThumbUrl(sc.name)
+            return `<button type="button" class="oa-drum-quick-card oa-drum-quick-card--icon" data-qschem="${escapeHtml(sc.id)}" data-qschem-name="${escapeHtml(sc.name)}" title="${escapeHtml(sc.name)} — Left-click: Assemble · Right-click: Bind to Quickslot">
             ${iconUrl ? `<img src="${escapeHtml(iconUrl)}" alt="${escapeHtml(sc.name)}" />` : ''}
           </button>`
-        }).join('')}
+          })
+          .join('')}
       </div>`
     host.querySelectorAll<HTMLButtonElement>('[data-qschem]').forEach(btn => {
       const id = btn.getAttribute('data-qschem') ?? ''
@@ -10868,73 +13894,245 @@ export class AuthoritativeGuiBridge {
 
   private resolveItemVisual(item: { label: string; prototypeId?: number }): ResolvedItemVisual {
     const mgr = this.client.guiManager
-    const directMeta = item.prototypeId !== undefined && item.prototypeId < 6000 ? mgr.getItemIcon?.(item.prototypeId) : undefined
+    const directMeta =
+      item.prototypeId !== undefined && item.prototypeId < 6000 ? mgr.getItemIcon?.(item.prototypeId) : undefined
     const lower = item.label.toLowerCase()
     const fallbackIdx =
-      lower.includes('gold') || lower.includes('coin') ? 3000 :
-      lower.includes('lockpick') ? 9010 :
-      lower.includes('passport') || lower.includes('matchbook') || lower.includes('note') || lower.includes('letter') || lower.includes('book') || lower.includes('schematic') || lower.includes('journal') ? 8008 :
-      lower.includes('newspaper') || lower.includes('tarantian') ? 8006 :
-      lower.includes('camera') ? 9052 :
-      lower.includes('large capacitor') ? 9035 :
-      lower.includes('capacitor') ? 9029 :
-      lower.includes('filament') ? 9032 :
-      lower.includes('metal plate') ? 9028 :
-      lower.includes('metal shaving') ? 9054 :
-      lower.includes('metal casing') ? 9109 :
-      lower.includes('metal can') ? 9106 :
-      lower.includes('sheet metal') ? 9064 :
-      lower.includes('dwarven steel') ? 4100 :
-      lower.includes('steel') ? 9065 :
-      lower.includes('hilt') || lower.includes('guard') ? 9027 :
-      lower.includes('wine') || lower.includes('whiskey') || lower.includes('brandy') || lower.includes('ale') || lower.includes('rum') ? 4009 :
-      lower.includes('ring') ? 2700 :
-      lower.includes('amulet') || lower.includes('medallion') || lower.includes('necklace') ? 2802 :
-      lower.includes('dagger') || lower.includes('knife') ? 40 :
-      lower.includes('2h') || lower.includes('greatsword') ? 60 :
-      lower.includes('sword') || lower.includes('blade') || lower.includes('rapier') || lower.includes('axe') ? 49 :
-      lower.includes('rifle') || lower.includes('carbine') ? 201 :
-      lower.includes('gun') || lower.includes('pistol') || lower.includes('revolver') || lower.includes('flintlock') ? 120 :
-      lower.includes('bullet') ? 1020 :
-      lower.includes('arrow') ? 1000 :
-      lower.includes('jacket') || lower.includes('suit') || lower.includes('coat') ? 2020 :
-      lower.includes('armor') || lower.includes('leather') || lower.includes('mail') || /\bplate\b/.test(lower) ? 2040 :
-      lower.includes('helmet') || lower.includes('helm') ? 2400 :
-      lower.includes('hat') || /\bcap\b/.test(lower) || lower.includes('chapeau') ? 2406 :
-      lower.includes('glove') || lower.includes('gauntlet') ? 2503 :
-      lower.includes('shoe') ? 2603 :
-      lower.includes('boot') ? 2600 :
-      lower.includes('shield') ? 2300 :
-      lower.includes('key') ? 6000 :
-      lower.includes('pure ore') ? 9063 :
-      lower.includes('dwarven ore') ? 9057 :
-      lower.includes('iron ore') || lower.includes('ore') ? 9061 :
-      lower.includes('charcoal') ? 9111 :
-      lower.includes('coal') ? 9093 :
-      lower.includes('lantern') ? 9052 :
-      lower.includes('wire') ? 9060 :
-      lower.includes('black powder') ? 9041 :
-      lower.includes('saltpeter') ? 9101 :
-      lower.includes('chassis') ? 9045 :
-      lower.includes('barrel') ? 9117 :
-      lower.includes('large spring') ? 9009 :
-      lower.includes('spring') ? 9013 :
-      lower.includes('large gear') ? 9008 :
-      lower.includes('gear') ? 9027 :
-      lower.includes('ginka') ? 4012 :
-      lower.includes('kadura') ? 4013 :
-      lower.includes('coca') ? 4005 :
-      lower.includes('tobacco') ? 4017 :
-      lower.includes('fatigue restorer') ? 4009 :
-      lower.includes('venom') ? 4018 :
-      lower.includes('carbolic') ? 4024 :
-      lower.includes('bromide') ? 9098 :
-      lower.includes('stearic') ? 9115 :
-      lower.includes('pill') || lower.includes('sulfur') ? 4036 :
-      lower.includes('catalyst') ? 4077 :
-      lower.includes('root') || lower.includes('stem') || lower.includes('herb') || lower.includes('leaf') || lower.includes('flower') || lower.includes('witchbane') ? 4014 :
-      lower.includes('salve') || lower.includes('potion') || lower.includes('heal') || lower.includes('elixir') || lower.includes('tonic') || lower.includes('liquid') || lower.includes('acid') || lower.includes('poison') ? 4000 :
-      4001
+      lower.includes('gold') || lower.includes('coin')
+        ? 3000
+        : lower.includes('lockpick')
+          ? 9010
+          : lower.includes('passport') ||
+              lower.includes('matchbook') ||
+              lower.includes('note') ||
+              lower.includes('letter') ||
+              lower.includes('book') ||
+              lower.includes('schematic') ||
+              lower.includes('journal')
+            ? 8008
+            : lower.includes('newspaper') || lower.includes('tarantian')
+              ? 8006
+              : lower.includes('camera')
+                ? 9052
+                : lower.includes('large capacitor')
+                  ? 9035
+                  : lower.includes('capacitor')
+                    ? 9029
+                    : lower.includes('filament')
+                      ? 9032
+                      : lower.includes('metal plate')
+                        ? 9028
+                        : lower.includes('metal shaving')
+                          ? 9054
+                          : lower.includes('metal casing')
+                            ? 9109
+                            : lower.includes('metal can')
+                              ? 9106
+                              : lower.includes('sheet metal')
+                                ? 9064
+                                : lower.includes('dwarven steel')
+                                  ? 4100
+                                  : lower.includes('steel')
+                                    ? 9065
+                                    : lower.includes('hilt') || lower.includes('guard')
+                                      ? 9027
+                                      : lower.includes('wine') ||
+                                          lower.includes('whiskey') ||
+                                          lower.includes('brandy') ||
+                                          lower.includes('ale') ||
+                                          lower.includes('rum')
+                                        ? 4009
+                                        : lower.includes('ring')
+                                          ? 2700
+                                          : lower.includes('amulet') ||
+                                              lower.includes('medallion') ||
+                                              lower.includes('necklace')
+                                            ? 2802
+                                            : lower.includes('dagger') || lower.includes('knife')
+                                              ? 40
+                                              : lower.includes('2h') || lower.includes('greatsword')
+                                                ? 60
+                                                : lower.includes('sword') ||
+                                                    lower.includes('blade') ||
+                                                    lower.includes('rapier') ||
+                                                    lower.includes('axe')
+                                                  ? 49
+                                                  : lower.includes('rifle') || lower.includes('carbine')
+                                                    ? 201
+                                                    : lower.includes('gun') ||
+                                                        lower.includes('pistol') ||
+                                                        lower.includes('revolver') ||
+                                                        lower.includes('flintlock')
+                                                      ? 120
+                                                      : lower.includes('bullet')
+                                                        ? 1020
+                                                        : lower.includes('arrow')
+                                                          ? 1000
+                                                          : lower.includes('jacket') ||
+                                                              lower.includes('suit') ||
+                                                              lower.includes('coat')
+                                                            ? 2020
+                                                            : lower.includes('armor') ||
+                                                                lower.includes('leather') ||
+                                                                lower.includes('mail') ||
+                                                                /\bplate\b/.test(lower)
+                                                              ? 2040
+                                                              : lower.includes('helmet') || lower.includes('helm')
+                                                                ? 2400
+                                                                : lower.includes('hat') ||
+                                                                    /\bcap\b/.test(lower) ||
+                                                                    lower.includes('chapeau')
+                                                                  ? 2406
+                                                                  : lower.includes('glove') ||
+                                                                      lower.includes('gauntlet')
+                                                                    ? 2503
+                                                                    : lower.includes('shoe')
+                                                                      ? 2603
+                                                                      : lower.includes('boot')
+                                                                        ? 2600
+                                                                        : lower.includes('shield')
+                                                                          ? 2300
+                                                                          : lower.includes('key')
+                                                                            ? 6000
+                                                                            : lower.includes('pure ore')
+                                                                              ? 9063
+                                                                              : lower.includes('dwarven ore')
+                                                                                ? 9057
+                                                                                : lower.includes('iron ore') ||
+                                                                                    lower.includes('ore')
+                                                                                  ? 9061
+                                                                                  : lower.includes('charcoal')
+                                                                                    ? 9111
+                                                                                    : lower.includes('coal')
+                                                                                      ? 9093
+                                                                                      : lower.includes('lantern')
+                                                                                        ? 9052
+                                                                                        : lower.includes('wire')
+                                                                                          ? 9060
+                                                                                          : lower.includes(
+                                                                                                'black powder',
+                                                                                              )
+                                                                                            ? 9041
+                                                                                            : lower.includes(
+                                                                                                  'saltpeter',
+                                                                                                )
+                                                                                              ? 9101
+                                                                                              : lower.includes(
+                                                                                                    'chassis',
+                                                                                                  )
+                                                                                                ? 9045
+                                                                                                : lower.includes(
+                                                                                                      'barrel',
+                                                                                                    )
+                                                                                                  ? 9117
+                                                                                                  : lower.includes(
+                                                                                                        'large spring',
+                                                                                                      )
+                                                                                                    ? 9009
+                                                                                                    : lower.includes(
+                                                                                                          'spring',
+                                                                                                        )
+                                                                                                      ? 9013
+                                                                                                      : lower.includes(
+                                                                                                            'large gear',
+                                                                                                          )
+                                                                                                        ? 9008
+                                                                                                        : lower.includes(
+                                                                                                              'gear',
+                                                                                                            )
+                                                                                                          ? 9027
+                                                                                                          : lower.includes(
+                                                                                                                'ginka',
+                                                                                                              )
+                                                                                                            ? 4012
+                                                                                                            : lower.includes(
+                                                                                                                  'kadura',
+                                                                                                                )
+                                                                                                              ? 4013
+                                                                                                              : lower.includes(
+                                                                                                                    'coca',
+                                                                                                                  )
+                                                                                                                ? 4005
+                                                                                                                : lower.includes(
+                                                                                                                      'tobacco',
+                                                                                                                    )
+                                                                                                                  ? 4017
+                                                                                                                  : lower.includes(
+                                                                                                                        'fatigue restorer',
+                                                                                                                      )
+                                                                                                                    ? 4009
+                                                                                                                    : lower.includes(
+                                                                                                                          'venom',
+                                                                                                                        )
+                                                                                                                      ? 4018
+                                                                                                                      : lower.includes(
+                                                                                                                            'carbolic',
+                                                                                                                          )
+                                                                                                                        ? 4024
+                                                                                                                        : lower.includes(
+                                                                                                                              'bromide',
+                                                                                                                            )
+                                                                                                                          ? 9098
+                                                                                                                          : lower.includes(
+                                                                                                                                'stearic',
+                                                                                                                              )
+                                                                                                                            ? 9115
+                                                                                                                            : lower.includes(
+                                                                                                                                  'pill',
+                                                                                                                                ) ||
+                                                                                                                                lower.includes(
+                                                                                                                                  'sulfur',
+                                                                                                                                )
+                                                                                                                              ? 4036
+                                                                                                                              : lower.includes(
+                                                                                                                                    'catalyst',
+                                                                                                                                  )
+                                                                                                                                ? 4077
+                                                                                                                                : lower.includes(
+                                                                                                                                      'root',
+                                                                                                                                    ) ||
+                                                                                                                                    lower.includes(
+                                                                                                                                      'stem',
+                                                                                                                                    ) ||
+                                                                                                                                    lower.includes(
+                                                                                                                                      'herb',
+                                                                                                                                    ) ||
+                                                                                                                                    lower.includes(
+                                                                                                                                      'leaf',
+                                                                                                                                    ) ||
+                                                                                                                                    lower.includes(
+                                                                                                                                      'flower',
+                                                                                                                                    ) ||
+                                                                                                                                    lower.includes(
+                                                                                                                                      'witchbane',
+                                                                                                                                    )
+                                                                                                                                  ? 4014
+                                                                                                                                  : lower.includes(
+                                                                                                                                        'salve',
+                                                                                                                                      ) ||
+                                                                                                                                      lower.includes(
+                                                                                                                                        'potion',
+                                                                                                                                      ) ||
+                                                                                                                                      lower.includes(
+                                                                                                                                        'heal',
+                                                                                                                                      ) ||
+                                                                                                                                      lower.includes(
+                                                                                                                                        'elixir',
+                                                                                                                                      ) ||
+                                                                                                                                      lower.includes(
+                                                                                                                                        'tonic',
+                                                                                                                                      ) ||
+                                                                                                                                      lower.includes(
+                                                                                                                                        'liquid',
+                                                                                                                                      ) ||
+                                                                                                                                      lower.includes(
+                                                                                                                                        'acid',
+                                                                                                                                      ) ||
+                                                                                                                                      lower.includes(
+                                                                                                                                        'poison',
+                                                                                                                                      )
+                                                                                                                                    ? 4000
+                                                                                                                                    : 4001
     const meta = directMeta ?? mgr.getItemIcon?.(fallbackIdx) ?? mgr.getItemIcon?.(4000) ?? mgr.getItemIcon?.(20)
     const width = meta?.width ?? 28
     const height = meta?.height ?? 28
@@ -10970,18 +14168,19 @@ export class AuthoritativeGuiBridge {
 
   private renderPartyMemberSwitcherHtml(): string {
     const names = [
-      ...new Set([
-        ...this.recruitedNpcNames,
-        ...(this.latestCompanions?.companions.map(c => c.label) ?? []),
-      ]),
+      ...new Set([...this.recruitedNpcNames, ...(this.latestCompanions?.companions.map(c => c.label) ?? [])]),
     ]
     if (names.length === 0) return ''
     return `
       <div class="oa-party-switcher" data-oa-party-switcher="true">
         <button type="button" class="oa-party-switch-pill${this.inspectedCompanionName === null ? ' is-active' : ''}" data-party-inspect="__hero__">${escapeHtml(this.heroIdentity.name.split(' ')[0] ?? 'Hero')}</button>
-        ${names.slice(0, 4).map(n =>
-          `<button type="button" class="oa-party-switch-pill${this.inspectedCompanionName === n ? ' is-active' : ''}" data-party-inspect="${escapeHtml(n)}">${escapeHtml(n.split(' ')[0] ?? n)}</button>`,
-        ).join('')}
+        ${names
+          .slice(0, 4)
+          .map(
+            n =>
+              `<button type="button" class="oa-party-switch-pill${this.inspectedCompanionName === n ? ' is-active' : ''}" data-party-inspect="${escapeHtml(n)}">${escapeHtml(n.split(' ')[0] ?? n)}</button>`,
+          )
+          .join('')}
       </div>`
   }
 
@@ -11003,7 +14202,9 @@ export class AuthoritativeGuiBridge {
     charWin.element?.setAttribute('data-arcanum-window', 'inventory')
     if (!charWin.getSprite?.()) charWin.setSprite('PDoll')
 
-    const compName = this.inspectedCompanionName ? this.resolveCanonicalCompanionName(this.inspectedCompanionName) : null
+    const compName = this.inspectedCompanionName
+      ? this.resolveCanonicalCompanionName(this.inspectedCompanionName)
+      : null
     if (this.inspectedCompanionName && !compName) {
       this.inspectedCompanionName = null
     }
@@ -11055,7 +14256,8 @@ export class AuthoritativeGuiBridge {
         const weight = Math.round(compAll.reduce((sum, it) => sum + 12 * Math.max(1, it.quantity ?? 1), 0))
         const capacity = st * 500
         const ratio = capacity > 0 ? weight / capacity : 0
-        const encLabel = ratio > 1 ? 'overloaded' : ratio > 0.75 ? 'heavy' : ratio > 0.5 ? 'medium' : ratio > 0.25 ? 'light' : 'none'
+        const encLabel =
+          ratio > 1 ? 'overloaded' : ratio > 0.75 ? 'heavy' : ratio > 0.5 ? 'medium' : ratio > 0.25 ? 'light' : 'none'
         setOverlayHtml(
           dollHost,
           `
@@ -11068,24 +14270,33 @@ export class AuthoritativeGuiBridge {
       } else {
         const carry = this.latestInventory?.carrying
         const snapItems = snap?.actor.inventory ?? []
-        const estimatedItemsWeight = items.length > 0
-          ? items.reduce((sum, item) => {
-              const rawWeight = Number((item as { weight?: number }).weight)
-              const perUnit = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : (/gold|coin/i.test(item.label) ? 0 : 10)
-              return sum + perUnit * Math.max(1, item.quantity ?? 1)
-            }, 0)
-          : snapItems.reduce((sum, item) => {
-              const rawWeight = Number((item as { weight?: number }).weight)
-              const perUnit = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : (item.category === 'gold' || /gold|coin/i.test(item.name) ? 0 : 10)
-              return sum + perUnit * Math.max(1, item.quantity ?? 1)
-            }, 0)
+        const estimatedItemsWeight =
+          items.length > 0
+            ? items.reduce((sum, item) => {
+                const rawWeight = Number((item as { weight?: number }).weight)
+                const perUnit =
+                  Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : /gold|coin/i.test(item.label) ? 0 : 10
+                return sum + perUnit * Math.max(1, item.quantity ?? 1)
+              }, 0)
+            : snapItems.reduce((sum, item) => {
+                const rawWeight = Number((item as { weight?: number }).weight)
+                const perUnit =
+                  Number.isFinite(rawWeight) && rawWeight > 0
+                    ? rawWeight
+                    : item.category === 'gold' || /gold|coin/i.test(item.name)
+                      ? 0
+                      : 10
+                return sum + perUnit * Math.max(1, item.quantity ?? 1)
+              }, 0)
         const totalItemCount = items.length > 0 ? items.length : snapItems.length
-        const weight = carry && carry.supported && (carry.weight > 0 || totalItemCount === 0)
-          ? Math.round(carry.weight)
-          : Math.round(estimatedItemsWeight)
+        const weight =
+          carry && carry.supported && (carry.weight > 0 || totalItemCount === 0)
+            ? Math.round(carry.weight)
+            : Math.round(estimatedItemsWeight)
         const capacity = carry && carry.supported && carry.capacity > 0 ? Math.round(carry.capacity) : st * 500
         const ratio = capacity > 0 ? weight / capacity : 0
-        const encLabel = ratio > 1 ? 'overloaded' : ratio > 0.75 ? 'heavy' : ratio > 0.5 ? 'medium' : ratio > 0.25 ? 'light' : 'none'
+        const encLabel =
+          ratio > 1 ? 'overloaded' : ratio > 0.75 ? 'heavy' : ratio > 0.5 ? 'medium' : ratio > 0.25 ? 'light' : 'none'
         setOverlayHtml(
           dollHost,
           `
@@ -11105,26 +14316,42 @@ export class AuthoritativeGuiBridge {
       const compWpnBonus = compName ? this.computeCompanionWeaponBonus(compName).bonus : 0
       const atkBonus = Math.max(0, dx - 5) + (equippedBySlot.has('weapon') ? 4 + compWpnBonus : 0)
       const defBonus = Math.max(0, dx - 6) + equippedBySlot.size * 2
-      const atkBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(atkBonus), { color: '#ffffff', align: 'right', shadow: false })
-      const defBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(defBonus), { color: '#ffffff', align: 'left', shadow: false })
+      const atkBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(atkBonus), {
+        color: '#ffffff',
+        align: 'right',
+        shadow: false,
+      })
+      const defBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(defBonus), {
+        color: '#ffffff',
+        align: 'left',
+        shadow: false,
+      })
 
-      const compPackStripHtml = compName && compPack.length > 0
-        ? `<div class="oa-comp-pack-strip" style="pointer-events:auto">
-            ${compPack.slice(0, 4).map(pi =>
-              `<button type="button" class="oa-comp-pack-chip" data-comp-take="${escapeHtml(pi.id)}" title="Click to return ${escapeHtml(pi.label)} to Hero backpack">↩ ${escapeHtml(pi.label)}${(pi.quantity ?? 1) > 1 ? ` ×${pi.quantity}` : ''}</button>`,
-            ).join('')}
+      const compPackStripHtml =
+        compName && compPack.length > 0
+          ? `<div class="oa-comp-pack-strip" style="pointer-events:auto">
+            ${compPack
+              .slice(0, 4)
+              .map(
+                pi =>
+                  `<button type="button" class="oa-comp-pack-chip" data-comp-take="${escapeHtml(pi.id)}" title="Click to return ${escapeHtml(pi.label)} to Hero backpack">↩ ${escapeHtml(pi.label)}${(pi.quantity ?? 1) > 1 ? ` ×${pi.quantity}` : ''}</button>`,
+              )
+              .join('')}
           </div>`
-        : ''
+          : ''
 
       const slotsHtml =
         PAPERDOLL_SLOT_RECTS.map(def => {
           const eq = equippedBySlot.get(def.slot)
           const vis = eq ? this.resolveItemVisual(eq) : null
           const dur = eq ? this.getItemDurability(eq) : null
-          const durLabel = dur ? ` · Cond ${dur.condition}/${dur.maxCondition}${dur.condition <= 0 ? ' [BROKEN]' : ''}` : ''
-          const condBadge = dur && dur.condition < dur.maxCondition
-            ? `<span class="oa-pdoll-cond${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}/${dur.maxCondition}</span>`
+          const durLabel = dur
+            ? ` · Cond ${dur.condition}/${dur.maxCondition}${dur.condition <= 0 ? ' [BROKEN]' : ''}`
             : ''
+          const condBadge =
+            dur && dur.condition < dur.maxCondition
+              ? `<span class="oa-pdoll-cond${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}/${dur.maxCondition}</span>`
+              : ''
           return `<button type="button" class="oa-pdoll-slot${eq ? ' is-filled' : ''}" data-pdoll-slot="${def.slot}" data-item-title="${escapeHtml(eq ? `${eq.label}${durLabel}` : def.label)}" style="left:${def.left}px;top:${def.top}px;width:${def.width}px;height:${def.height}px;pointer-events:auto" title="${escapeHtml(eq ? `${def.label}: ${eq.label}${durLabel} (Click to ${compName ? 'Take / Unequip' : 'Unequip'})` : `${def.label}${compName && this.selectedInventoryItemId ? ' — Click to Equip Selected Item on Follower' : ''}`)}">
             ${eq && vis?.url ? `<img src="${escapeHtml(vis.url)}" alt="${escapeHtml(eq.label)}" style="width:${Math.min(def.width - 2, vis.width)}px;height:${Math.min(def.height - 2, vis.height)}px" />` : ''}
             ${condBadge}
@@ -11192,9 +14419,12 @@ export class AuthoritativeGuiBridge {
       ...ci,
       label: this.enrichItemLabel(ci.label, ci.prototypeId, ci.id),
     }))
-    const containerTitle = this.latestContainer?.message && !this.latestContainer.message.includes('…')
-      ? this.latestContainer.message
-      : (this.latestContainer?.kind === 'corpse' ? 'Corpse' : 'Container')
+    const containerTitle =
+      this.latestContainer?.message && !this.latestContainer.message.includes('…')
+        ? this.latestContainer.message
+        : this.latestContainer?.kind === 'corpse'
+          ? 'Corpse'
+          : 'Container'
     if (hdrHost) {
       hdrHost.innerHTML = `
         <div class="oa-pdoll-summary">
@@ -11213,14 +14443,16 @@ export class AuthoritativeGuiBridge {
       )
       gridHost.innerHTML = `
         <div class="oa-spatial-grid" style="width:320px;height:256px">
-          ${placed.map(({ item: ci, visual, col, row }) => {
-            const cellW = visual.cols * 32 - 1
-            const cellH = visual.rows * 32 - 1
-            return `<button type="button" class="oa-spatial-item" data-loot-take="${escapeHtml(ci.id)}" data-item-title="${escapeHtml(ci.label)}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(ci.label)}${ci.quantity > 1 ? ` (${ci.quantity})` : ''}">
+          ${placed
+            .map(({ item: ci, visual, col, row }) => {
+              const cellW = visual.cols * 32 - 1
+              const cellH = visual.rows * 32 - 1
+              return `<button type="button" class="oa-spatial-item" data-loot-take="${escapeHtml(ci.id)}" data-item-title="${escapeHtml(ci.label)}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(ci.label)}${ci.quantity > 1 ? ` (${ci.quantity})` : ''}">
               ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(ci.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(ci.label.slice(0, 3))}</span>`}
               ${ci.quantity > 1 ? `<span class="oa-spatial-qty">${ci.quantity}</span>` : ''}
             </button>`
-          }).join('')}
+            })
+            .join('')}
         </div>`
       gridHost.querySelectorAll<HTMLButtonElement>('[data-loot-take]').forEach(btn => {
         btn.onmouseenter = () => {
@@ -11284,15 +14516,17 @@ export class AuthoritativeGuiBridge {
       )
       stockHost.innerHTML = `
         <div class="oa-spatial-grid" style="width:320px;height:256px">
-          ${placed.map(({ item: it, visual, col, row }) => {
-            const offer = offers.find(o => o.itemId === it.id)
-            const cellW = visual.cols * 32 - 1
-            const cellH = visual.rows * 32 - 1
-            return `<button type="button" class="oa-spatial-item" data-merch-buy="${escapeHtml(offer?.offerId ?? '')}" data-item-title="${escapeHtml(it.label)}" data-item-price="${offer ? `${offer.price} gold` : ''}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${offer ? ` (${offer.price} gold)` : ''}">
+          ${placed
+            .map(({ item: it, visual, col, row }) => {
+              const offer = offers.find(o => o.itemId === it.id)
+              const cellW = visual.cols * 32 - 1
+              const cellH = visual.rows * 32 - 1
+              return `<button type="button" class="oa-spatial-item" data-merch-buy="${escapeHtml(offer?.offerId ?? '')}" data-item-title="${escapeHtml(it.label)}" data-item-price="${offer ? `${offer.price} gold` : ''}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${offer ? ` (${offer.price} gold)` : ''}">
               ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.label.slice(0, 3))}</span>`}
               ${offer ? `<span class="oa-spatial-qty">${offer.price}g</span>` : ''}
             </button>`
-          }).join('')}
+            })
+            .join('')}
         </div>`
       stockHost.querySelectorAll<HTMLButtonElement>('[data-merch-buy]').forEach(btn => {
         btn.onmouseenter = () => {
@@ -11335,20 +14569,24 @@ export class AuthoritativeGuiBridge {
 
     // Only unequipped items occupy the 10x12 backpack grid; equipped items live on PDoll (matching Arcanum.exe)
     const unequipped = merged.filter(it => !it.equippedSlot)
-    const hasGoldRow = unequipped.some(it => it.label.toLowerCase().includes('gold') || it.label.toLowerCase().includes('coin'))
+    const hasGoldRow = unequipped.some(
+      it => it.label.toLowerCase().includes('gold') || it.label.toLowerCase().includes('coin'),
+    )
     const backpackEntries = [
       ...(gold > 0 && !hasGoldRow
-        ? [{
-            id: '__pc_gold__',
-            label: `${gold} Gold Coins`,
-            qty: gold,
-            type: 'Gold',
-            equippedSlot: undefined as EquipmentSlot | undefined,
-            equipSlots: undefined as EquipmentSlot[] | undefined,
-            prototypeId: 3000 as number | undefined,
-            ammunition: undefined,
-            virtualGold: true,
-          }]
+        ? [
+            {
+              id: '__pc_gold__',
+              label: `${gold} Gold Coins`,
+              qty: gold,
+              type: 'Gold',
+              equippedSlot: undefined as EquipmentSlot | undefined,
+              equipSlots: undefined as EquipmentSlot[] | undefined,
+              prototypeId: 3000 as number | undefined,
+              ammunition: undefined,
+              virtualGold: true,
+            },
+          ]
         : []),
       ...unequipped,
     ]
@@ -11364,20 +14602,25 @@ export class AuthoritativeGuiBridge {
       )
       const invHtml = `
         <div class="oa-spatial-grid" style="width:320px;height:384px">
-          ${placed.map(({ item: it, visual, col, row }) => {
-            const selected = this.selectedInventoryItemId === it.id
-            const cellW = visual.cols * 32 - 1
-            const cellH = visual.rows * 32 - 1
-            const dur = !it.virtualGold ? this.getItemDurability(it) : null
-            const isUnid = /^unidentified\b/i.test(it.label)
-            const durSuffix = dur ? ` · Cond ${dur.condition}/${dur.maxCondition}` : ''
-            const transferHint = this.inspectedCompanionName && !it.virtualGold ? ` (Double-click to give/equip on ${this.inspectedCompanionName})` : ''
-            return `<button type="button" class="oa-spatial-item${selected ? ' is-selected' : ''}${isUnid ? ' is-unidentified' : ''}" data-inv-id="${escapeHtml(it.id)}" data-inv-name="${escapeHtml(`${it.label}${durSuffix}`)}" data-inv-gold="${it.virtualGold ? '1' : '0'}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${!it.virtualGold && it.qty > 1 ? ` (×${it.qty})` : ''}${escapeHtml(durSuffix)}${escapeHtml(transferHint)}">
+          ${placed
+            .map(({ item: it, visual, col, row }) => {
+              const selected = this.selectedInventoryItemId === it.id
+              const cellW = visual.cols * 32 - 1
+              const cellH = visual.rows * 32 - 1
+              const dur = !it.virtualGold ? this.getItemDurability(it) : null
+              const isUnid = /^unidentified\b/i.test(it.label)
+              const durSuffix = dur ? ` · Cond ${dur.condition}/${dur.maxCondition}` : ''
+              const transferHint =
+                this.inspectedCompanionName && !it.virtualGold
+                  ? ` (Double-click to give/equip on ${this.inspectedCompanionName})`
+                  : ''
+              return `<button type="button" class="oa-spatial-item${selected ? ' is-selected' : ''}${isUnid ? ' is-unidentified' : ''}" data-inv-id="${escapeHtml(it.id)}" data-inv-name="${escapeHtml(`${it.label}${durSuffix}`)}" data-inv-gold="${it.virtualGold ? '1' : '0'}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${!it.virtualGold && it.qty > 1 ? ` (×${it.qty})` : ''}${escapeHtml(durSuffix)}${escapeHtml(transferHint)}">
               ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.label.slice(0, 3))}</span>`}
               ${!it.virtualGold && it.qty > 1 ? `<span class="oa-spatial-qty">${it.qty}</span>` : ''}
               ${isUnid ? `<span class="oa-spatial-badge oa-spatial-badge--unid">?</span>` : dur && dur.condition < dur.maxCondition ? `<span class="oa-spatial-badge${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}</span>` : ''}
             </button>`
-          }).join('')}
+            })
+            .join('')}
         </div>`
 
       setOverlayHtml(invHost, invHtml, () => {
@@ -11443,9 +14686,7 @@ export class AuthoritativeGuiBridge {
       const rows = [gold, arrows, bullets, fuel, charges]
       setOverlayHtml(
         ammoHost,
-        rows
-          .map((val, i) => `<div class="oa-inv-ammo-val" style="top:${i * 24}px">${val}</div>`)
-          .join(''),
+        rows.map((val, i) => `<div class="oa-inv-ammo-val" style="top:${i * 24}px">${val}</div>`).join(''),
       )
     }
   }
@@ -11457,7 +14698,9 @@ export class AuthoritativeGuiBridge {
     const vm = this.controller.viewModel
     const snap = vm.snapshot
 
-    const compName = this.inspectedCompanionName ? this.resolveCanonicalCompanionName(this.inspectedCompanionName) : null
+    const compName = this.inspectedCompanionName
+      ? this.resolveCanonicalCompanionName(this.inspectedCompanionName)
+      : null
     if (this.inspectedCompanionName && !compName) {
       this.inspectedCompanionName = null
     }
@@ -11553,7 +14796,10 @@ export class AuthoritativeGuiBridge {
           idHost.querySelector<HTMLButtonElement>('[data-cycle-scheme]')?.addEventListener('click', e => {
             e.stopPropagation()
             const list = ArcanumHudController.catalogs.autoLevelSchemes
-            const idx = Math.max(0, list.findIndex(s => s.id === this.selectedSchemeId))
+            const idx = Math.max(
+              0,
+              list.findIndex(s => s.id === this.selectedSchemeId),
+            )
             this.selectedSchemeId = list[(idx + 1) % list.length]!.id
             this.scheduleSync(0)
           })
@@ -11637,7 +14883,16 @@ export class AuthoritativeGuiBridge {
       const pe = Math.max(1, Math.min(20, Math.trunc(attrs.perception ?? 8)))
       const ch = Math.max(1, Math.min(20, Math.trunc(attrs.charisma ?? 8)))
       const derived = deriveCreatedStats(
-        { strength: st, constitution: cn, dexterity: dx, beauty: be, intelligence: intel, willpower: wp, perception: pe, charisma: ch },
+        {
+          strength: st,
+          constitution: cn,
+          dexterity: dx,
+          beauty: be,
+          intelligence: intel,
+          willpower: wp,
+          perception: pe,
+          charisma: ch,
+        },
         Math.max(1, Math.min(50, Math.trunc(effLevel || 1))),
       )
       const compArmorBonus = compGear ? compGear.equipped.size * 4 : 0
@@ -11649,10 +14904,15 @@ export class AuthoritativeGuiBridge {
       const poisRec = derived.poisonRecovery
       const reactMod = derived.reactionModifier
       const maxFol = derived.maxFollowers
-      const hasVelorien = !compProf && (this.completedPaganAltars.has('velorien') || (snap?.actor.blessings ?? []).some(b => b.includes('Velorien')))
-      const dmgRes = compGear ? Math.min(45, compGear.equipped.size * 6) : (hasVelorien ? 30 : 0)
+      const hasVelorien =
+        !compProf &&
+        (this.completedPaganAltars.has('velorien') || (snap?.actor.blessings ?? []).some(b => b.includes('Velorien')))
+      const dmgRes = compGear ? Math.min(45, compGear.equipped.size * 6) : hasVelorien ? 30 : 0
       const mr = Math.min(95, Math.max(0, Math.round(effAptitude / 2)) + (hasVelorien ? 30 : 0))
-      const derivedHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Derived Stats', { color: '#ffffff', align: 'center' })
+      const derivedHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Derived Stats', {
+        color: '#ffffff',
+        align: 'center',
+      })
       const resistHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Resistance', { color: '#ffffff', align: 'center' })
       derivedHost.innerHTML = `
         <div class="oa-char-derived-3col">
@@ -11694,25 +14954,45 @@ export class AuthoritativeGuiBridge {
         else tabGroup.hide()
       }
     }
-    ;(mgr.findWidget('characterEditor.skillsTabBtn') as GuiButton | undefined)?.setActiveState(this.selectedCharMainTab === 'skillsTab')
-    ;(mgr.findWidget('characterEditor.disciplinesTabBtn') as GuiButton | undefined)?.setActiveState(this.selectedCharMainTab === 'disciplinesTab')
-    ;(mgr.findWidget('characterEditor.spellsTabBtn') as GuiButton | undefined)?.setActiveState(this.selectedCharMainTab === 'spellsTab')
+    ;(mgr.findWidget('characterEditor.skillsTabBtn') as GuiButton | undefined)?.setActiveState(
+      this.selectedCharMainTab === 'skillsTab',
+    )
+    ;(mgr.findWidget('characterEditor.disciplinesTabBtn') as GuiButton | undefined)?.setActiveState(
+      this.selectedCharMainTab === 'disciplinesTab',
+    )
+    ;(mgr.findWidget('characterEditor.spellsTabBtn') as GuiButton | undefined)?.setActiveState(
+      this.selectedCharMainTab === 'spellsTab',
+    )
 
     const skillCatOrder = ['combat', 'thieving', 'social', 'tech'] as const
     skillCatOrder.forEach((catId, idx) => {
-      ;(mgr.findWidget(`skillCatBtn${idx}`) as GuiButton | undefined)?.setActiveState(this.selectedSkillCategory === catId)
+      ;(mgr.findWidget(`skillCatBtn${idx}`) as GuiButton | undefined)?.setActiveState(
+        this.selectedSkillCategory === catId,
+      )
     })
-    const discUiOrder = ['herbology', 'electric', 'gun-smithy', 'smithy', 'chemistry', 'explosives', 'mechanical', 'therapeutics'] as const
+    const discUiOrder = [
+      'herbology',
+      'electric',
+      'gun-smithy',
+      'smithy',
+      'chemistry',
+      'explosives',
+      'mechanical',
+      'therapeutics',
+    ] as const
     discUiOrder.forEach((dId, idx) => {
       ;(mgr.findWidget(`discSwitch${idx}`) as GuiButton | undefined)?.setActiveState(this.selectedDiscipline === dId)
     })
     for (const [colWidgetName, colId] of Object.entries(COLLEGE_ID_MAP)) {
-      ;(mgr.findWidget(`${colWidgetName}Switch`) as GuiButton | undefined)?.setActiveState(this.selectedCollege === colId)
+      ;(mgr.findWidget(`${colWidgetName}Switch`) as GuiButton | undefined)?.setActiveState(
+        this.selectedCollege === colId,
+      )
     }
 
     // Populate the 4 `GuiPropertyGauge` bars on `skillsTab` from effective skill state + live CharacterSkillsView
     const catDefs = SKILL_CATEGORIES[this.selectedSkillCategory] ?? SKILL_CATEGORIES.combat!
-    const liveSkillRows = (!compProf && !heroSelected && this.latestCharacter?.supported) ? (this.latestCharacter.skills?.rows ?? []) : []
+    const liveSkillRows =
+      !compProf && !heroSelected && this.latestCharacter?.supported ? (this.latestCharacter.skills?.rows ?? []) : []
     for (let i = 0; i < 4; i++) {
       const def = catDefs[i]
       const gauge = mgr.findWidget(`skillTabGauge${i}`) as GuiPropertyGauge | undefined
@@ -11738,7 +15018,12 @@ export class AuthoritativeGuiBridge {
     }
 
     // Populate Right Overlay for `disciplinesTab` (CharSkillTech) OR `spellsTab` (CharSpells)
-    const rightOverlay = ensureOverlayHost(charEd, 'char-right-overlay', { left: 511, top: 128, width: 220, height: 252 })
+    const rightOverlay = ensureOverlayHost(charEd, 'char-right-overlay', {
+      left: 511,
+      top: 128,
+      width: 220,
+      height: 252,
+    })
     if (!rightOverlay) return
 
     const addPlusUrl = mgr.getSprite('spelltechadd')?.url ?? null
@@ -11756,15 +15041,17 @@ export class AuthoritativeGuiBridge {
       const minLevels = [1, 1, 5, 10, 15] as const
       rightOverlay.innerHTML = `
         <div class="oa-char-spells-tree">
-          ${spells.slice(0, 5).map((sp, idx) => {
-            const isKnown = isSpellKnownInSet(known, sp)
-            const isNext = !isKnown && (idx === firstUnknownIdx || (firstUnknownIdx === -1 && idx === 0))
-            const minLv = minLevels[idx] ?? 15
-            const spellIconUrl = this.resolveSpellIconUrl(sp.college, idx + 1)
-            const slotBgUrl = isNext ? addPlusUrl : spellIconUrl
-            const titleColor = isKnown ? '#ffffff' : isNext ? '#f4d258' : '#8a8680'
-            const titleBmp = renderBitmapTextHtml(mgr, 'morph15font', sp.name, { color: titleColor })
-            return `<div class="oa-spell-row oa-char-spell-tree-row${isKnown ? ' is-known' : isNext ? ' is-next' : ' is-locked'}">
+          ${spells
+            .slice(0, 5)
+            .map((sp, idx) => {
+              const isKnown = isSpellKnownInSet(known, sp)
+              const isNext = !isKnown && (idx === firstUnknownIdx || (firstUnknownIdx === -1 && idx === 0))
+              const minLv = minLevels[idx] ?? 15
+              const spellIconUrl = this.resolveSpellIconUrl(sp.college, idx + 1)
+              const slotBgUrl = isNext ? addPlusUrl : spellIconUrl
+              const titleColor = isKnown ? '#ffffff' : isNext ? '#f4d258' : '#8a8680'
+              const titleBmp = renderBitmapTextHtml(mgr, 'morph15font', sp.name, { color: titleColor })
+              return `<div class="oa-spell-row oa-char-spell-tree-row${isKnown ? ' is-known' : isNext ? ' is-next' : ' is-locked'}">
               <button type="button" class="oa-char-tree-icon-btn" data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}" style="${slotBgUrl ? `background-image:url('${escapeHtml(slotBgUrl)}')` : ''}" title="${escapeHtml(sp.name)} (${sp.fatigueCost} FT) — Click to ${isKnown ? 'Cast' : 'Learn'}"></button>
               <button type="button" class="oa-char-tree-text-btn" data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}">
                 <span class="oa-char-tree-title">${titleBmp}</span>
@@ -11772,7 +15059,8 @@ export class AuthoritativeGuiBridge {
               </button>
               <button type="button" class="oa-char-tree-bind" data-action="arcanum-bind-spell" data-bind-id="${sp.spellId}" data-bind-name="${escapeHtml(sp.name)}" title="Bind ${escapeHtml(sp.name)} to Quickslot">+</button>
             </div>`
-          }).join('')}
+            })
+            .join('')}
         </div>`
       rightOverlay.querySelectorAll<HTMLButtonElement>('[data-spell-act]').forEach(btn => {
         btn.onclick = e => {
@@ -11801,11 +15089,21 @@ export class AuthoritativeGuiBridge {
       const discSchems = ArcanumHudController.catalogs.schematics.filter(
         s => s.primaryDiscipline === this.selectedDiscipline && s.source === 'learned',
       )
-      const degreeTitles = ['Layman', 'Apprentice', 'Associate', 'Journeyman', 'Technologist', 'Engineer', 'Master', 'Doctorate'] as const
+      const degreeTitles = [
+        'Layman',
+        'Apprentice',
+        'Associate',
+        'Journeyman',
+        'Technologist',
+        'Engineer',
+        'Master',
+        'Doctorate',
+      ] as const
       const degreeTitle = degreeTitles[Math.min(degreeTitles.length - 1, learnedDegrees)] ?? 'Layman'
       const discPretty = this.selectedDiscipline.replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
       const expertise = Math.min(100, learnedDegrees * 14 + Math.max(0, -Math.round(vm.aptitude / 2)))
-      const fallbackList = CANONICAL_RETAIL_DEGREE_PARTS[this.selectedDiscipline] ?? CANONICAL_RETAIL_DEGREE_PARTS.herbology!
+      const fallbackList =
+        CANONICAL_RETAIL_DEGREE_PARTS[this.selectedDiscipline] ?? CANONICAL_RETAIL_DEGREE_PARTS.herbology!
       const humanPart = (raw: string, fallback: string): string => {
         const leaf = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw
         if (/^\d+$/.test(leaf)) return fallback
@@ -11818,20 +15116,23 @@ export class AuthoritativeGuiBridge {
             <span class="oa-char-tech-hdr-score">${expertise}</span>
           </div>
           <div class="oa-char-tech-rows">
-            ${discSchems.slice(0, 7).map((sc, idx) => {
-              const unlocked = idx < learnedDegrees
-              const canLearnNext = idx === learnedDegrees
-              const [fbA, fbB] = fallbackList[idx] ?? ['Component A', 'Component B']
-              const partA = humanPart(sc.ingredientA, fbA)
-              const partB = humanPart(sc.ingredientB, fbB)
-              return `<div class="oa-char-tech-row${unlocked ? ' is-known' : canLearnNext ? ' is-next' : ' is-locked'}">
+            ${discSchems
+              .slice(0, 7)
+              .map((sc, idx) => {
+                const unlocked = idx < learnedDegrees
+                const canLearnNext = idx === learnedDegrees
+                const [fbA, fbB] = fallbackList[idx] ?? ['Component A', 'Component B']
+                const partA = humanPart(sc.ingredientA, fbA)
+                const partB = humanPart(sc.ingredientB, fbB)
+                return `<div class="oa-char-tech-row${unlocked ? ' is-known' : canLearnNext ? ' is-next' : ' is-locked'}">
                 <button type="button" class="oa-char-tech-box" ${canLearnNext ? 'data-learn-disc="1"' : ''} style="${canLearnNext && addPlusUrl ? `background-image:url('${escapeHtml(addPlusUrl)}')` : ''}" title="${escapeHtml(sc.name)} (Req. IN ${DEGREE_INT_REQUIREMENTS[idx] ?? 19})">${unlocked ? '✓' : ''}</button>
                 <div class="oa-char-tech-meta">
                   <div class="oa-char-tech-name">${escapeHtml(sc.name)}</div>
                   <div class="oa-char-tech-parts">[${escapeHtml(partA)}]+[${escapeHtml(partB)}]</div>
                 </div>
               </div>`
-            }).join('')}
+              })
+              .join('')}
           </div>
         </div>`
       rightOverlay.querySelector<HTMLButtonElement>('[data-learn-disc]')?.addEventListener('click', e => {
@@ -11851,7 +15152,9 @@ export class AuthoritativeGuiBridge {
     if (!bookWin) return
     bookWin.element?.setAttribute('data-arcanum-window', 'records')
     for (const tabName of ['Note', 'Quest', 'Rep', 'BlessCurse', 'EgoInjure', 'BackGrnd', 'Keys'] as const) {
-      const tabBtn = (mgr.findWidget(`bookWin.${tabName}Switch`) ?? mgr.findWidget(`${tabName}Switch`)) as GuiButton | undefined
+      const tabBtn = (mgr.findWidget(`bookWin.${tabName}Switch`) ?? mgr.findWidget(`${tabName}Switch`)) as
+        | GuiButton
+        | undefined
       tabBtn?.setActiveState(tabName === this.selectedBookTab)
     }
     const host = ensureOverlayHost(bookWin, 'book-pages', { left: 48, top: 38, width: 458, height: 304 })
@@ -11875,26 +15178,45 @@ export class AuthoritativeGuiBridge {
           }
           return { title: rawTitle, text: '' }
         }
-        const allQuests = journalQuests.length > 0
-          ? journalQuests.map(q => ({ title: q.title, status: q.status, text: q.text }))
-          : betaQuests.map(q => {
-              const resolved = resolveQuestTitle(q.title)
-              return { title: resolved.title, status: q.status, text: resolved.text }
-            })
+        const allQuests =
+          journalQuests.length > 0
+            ? journalQuests.map(q => ({ title: q.title, status: q.status, text: q.text }))
+            : betaQuests.map(q => {
+                const resolved = resolveQuestTitle(q.title)
+                return { title: resolved.title, status: q.status, text: resolved.text }
+              })
         const activeQuests = allQuests.filter(q => q.status !== 'completed')
         const doneQuests = allQuests.filter(q => q.status === 'completed')
         leftPageHtml =
-          (activeQuests.length === 0
+          activeQuests.length === 0
             ? '<p class="oa-book-muted">No active quests recorded yet.</p>'
-            : activeQuests.slice(0, 6).map(q => `<div class="oa-book-entry"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`).join(''))
-        const storyState = this.retailQuestLog.storyStates[String(this.retailStoryState)] ?? this.retailQuestLog.storyStates['0'] ?? 'Having been given the strange ring by Preston Radcliffe, you are currently attempting to find its owner.'
+            : activeQuests
+                .slice(0, 6)
+                .map(
+                  q =>
+                    `<div class="oa-book-entry"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`,
+                )
+                .join('')
+        const storyState =
+          this.retailQuestLog.storyStates[String(this.retailStoryState)] ??
+          this.retailQuestLog.storyStates['0'] ??
+          'Having been given the strange ring by Preston Radcliffe, you are currently attempting to find its owner.'
         rightPageHtml =
-          (doneQuests.length > 0
-            ? doneQuests.slice(0, 6).map(q => `<div class="oa-book-entry oa-book-entry--completed"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`).join('')
+          doneQuests.length > 0
+            ? doneQuests
+                .slice(0, 6)
+                .map(
+                  q =>
+                    `<div class="oa-book-entry oa-book-entry--completed"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`,
+                )
+                .join('')
             : `<div class="oa-book-entry"><strong>Current Story State</strong><p>${escapeHtml(storyState)}</p></div>` +
               (this.recordedRumors.length > 0
-                ? `<div class="oa-book-entry"><strong>Discovered Clues</strong>${this.recordedRumors.slice(-3).map(r => `<p>• ${escapeHtml(r)}</p>`).join('')}</div>`
-                : ''))
+                ? `<div class="oa-book-entry"><strong>Discovered Clues</strong>${this.recordedRumors
+                    .slice(-3)
+                    .map(r => `<p>• ${escapeHtml(r)}</p>`)
+                    .join('')}</div>`
+                : '')
         break
       }
       case 'Note': {
@@ -11909,12 +15231,19 @@ export class AuthoritativeGuiBridge {
             text: 'After I dragged myself from the wreckage of the zeppelin crash, I was approached by a monk of the Panarii religion. He seems to believe that I am the "Living One", the reincarnation of some deity of theirs.',
           },
         ]
-        leftPageHtml = rumors.length > 0
-          ? rumors.map(r => `<div class="oa-book-entry">${escapeHtml(r)}</div>`).join('')
-          : defaultChronicles.map(c => `<div class="oa-book-entry"><strong>${c.date}</strong><p>${c.text}</p></div>`).join('')
-        const customNotesHtml = this.customMapNotes.length > 0
-          ? `<h5 class="oa-book-subhdr">Field &amp; Town Map Notes (${this.customMapNotes.length})</h5>` +
-            this.customMapNotes.slice(-4).map(n => `
+        leftPageHtml =
+          rumors.length > 0
+            ? rumors.map(r => `<div class="oa-book-entry">${escapeHtml(r)}</div>`).join('')
+            : defaultChronicles
+                .map(c => `<div class="oa-book-entry"><strong>${c.date}</strong><p>${c.text}</p></div>`)
+                .join('')
+        const customNotesHtml =
+          this.customMapNotes.length > 0
+            ? `<h5 class="oa-book-subhdr">Field &amp; Town Map Notes (${this.customMapNotes.length})</h5>` +
+              this.customMapNotes
+                .slice(-4)
+                .map(
+                  n => `
               <div class="oa-book-entry oa-book-map-note">
                 <div class="oa-book-note-hdr">
                   <strong>📌 ${escapeHtml(n.title)}</strong>
@@ -11922,8 +15251,10 @@ export class AuthoritativeGuiBridge {
                 </div>
                 <div class="oa-book-muted">${escapeHtml(n.areaName)} [${n.tile[0]}, ${n.tile[1]}]</div>
                 <p>${escapeHtml(n.text)}</p>
-              </div>`).join('')
-          : `
+              </div>`,
+                )
+                .join('')
+            : `
           <div class="oa-book-entry">
             <strong>Jan 1, 1885  6:33pm</strong>
             <p>The "Living One" is meant to be the reincarnation of an Elf named Nasrudin, a powerful elf wizard. Shrouded Hills lies down the mountain pass to the south.</p>
@@ -11946,10 +15277,15 @@ export class AuthoritativeGuiBridge {
         }
         const reps = [...new Set([...(snap?.actor.reputations ?? []), ...retailReps])]
         const totalKills = (snap?.actor.kills ?? 0) + this.retailKills
-        leftPageHtml = `<div class="oa-book-entry"><strong>Total Kills Recorded:</strong> ${totalKills}</div>` +
-          (this.retailXpEarned > 0 ? `<div class="oa-book-entry"><strong>Combat XP Earned:</strong> +${this.retailXpEarned}</div>` : '') +
+        leftPageHtml =
+          `<div class="oa-book-entry"><strong>Total Kills Recorded:</strong> ${totalKills}</div>` +
+          (this.retailXpEarned > 0
+            ? `<div class="oa-book-entry"><strong>Combat XP Earned:</strong> +${this.retailXpEarned}</div>`
+            : '') +
           `<h5 class="oa-book-subhdr" style="margin-top:6px">Earned Reputations (${reps.length})</h5>` +
-          (reps.length > 0 ? reps.map(r => `<div class="oa-book-entry">★ ${escapeHtml(r)}</div>`).join('') : '<p class="oa-book-muted">No town reputations earned yet.</p>')
+          (reps.length > 0
+            ? reps.map(r => `<div class="oa-book-entry">★ ${escapeHtml(r)}</div>`).join('')
+            : '<p class="oa-book-muted">No town reputations earned yet.</p>')
         rightPageHtml = `<h5 class="oa-book-subhdr">Alignment &amp; Aptitude</h5>
           <div class="oa-book-entry">Aptitude: <strong>${escapeHtml(this.controller.viewModel.aptitudeLabel)}</strong></div>
           <div class="oa-book-entry">Fate Points: <strong>${snap?.actor.fatePoints ?? 0}</strong></div>`
@@ -11965,25 +15301,41 @@ export class AuthoritativeGuiBridge {
         if (circleBits & 2) circleSummary.push('Evil Circle (Moorindal)')
         if ((circleBits & 12) === 12) circleSummary.push("Neutral Circle (Kai'tan)")
         if (circleBits & 16) circleSummary.push('All-Father (Velorien)')
-        leftPageHtml = `<h5 class="oa-book-subhdr">Divine Blessings</h5>` +
-          (b.length > 0 ? b.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('') : '<p class="oa-book-muted">No active blessings.</p>') +
-          (circleSummary.length > 0 ? `<div class="oa-book-entry" style="margin-top:8px"><strong>Circles Completed:</strong> ${escapeHtml(circleSummary.join(' · '))}</div>` : '')
-        rightPageHtml = `<h5 class="oa-book-subhdr">Curses</h5>` +
-          (c.length > 0 ? c.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('') : '<p class="oa-book-muted">No curses upon you.</p>')
+        leftPageHtml =
+          `<h5 class="oa-book-subhdr">Divine Blessings</h5>` +
+          (b.length > 0
+            ? b.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('')
+            : '<p class="oa-book-muted">No active blessings.</p>') +
+          (circleSummary.length > 0
+            ? `<div class="oa-book-entry" style="margin-top:8px"><strong>Circles Completed:</strong> ${escapeHtml(circleSummary.join(' · '))}</div>`
+            : '')
+        rightPageHtml =
+          `<h5 class="oa-book-subhdr">Curses</h5>` +
+          (c.length > 0
+            ? c.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('')
+            : '<p class="oa-book-muted">No curses upon you.</p>')
         break
       }
       case 'EgoInjure': {
         const scars = [...new Set([...(snap?.actor.healedInjuries ?? []), ...this.recordedScars])]
-        const activeHtml = this.activeInjuries.length > 0
-          ? this.activeInjuries.map(inj => `<div class="oa-book-entry oa-book-injury-active"><strong>🩸 ${escapeHtml(inj.label)}</strong> <span>(${escapeHtml(inj.penaltyText)})</span></div>`).join('')
-          : '<p class="oa-book-muted">No active crippling wounds.</p>'
-        const poisonHtml = this.poisonLevel > 0
-          ? `<div class="oa-book-entry oa-book-injury-poison"><strong>☠ Venom Affliction:</strong> Severity ${this.poisonLevel}</div>`
-          : ''
-        const scarsHtml = scars.length > 0
-          ? `<h5 class="oa-book-subhdr" style="margin-top:8px">Battle Scars (${scars.length})</h5>` +
-            scars.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('')
-          : ''
+        const activeHtml =
+          this.activeInjuries.length > 0
+            ? this.activeInjuries
+                .map(
+                  inj =>
+                    `<div class="oa-book-entry oa-book-injury-active"><strong>🩸 ${escapeHtml(inj.label)}</strong> <span>(${escapeHtml(inj.penaltyText)})</span></div>`,
+                )
+                .join('')
+            : '<p class="oa-book-muted">No active crippling wounds.</p>'
+        const poisonHtml =
+          this.poisonLevel > 0
+            ? `<div class="oa-book-entry oa-book-injury-poison"><strong>☠ Venom Affliction:</strong> Severity ${this.poisonLevel}</div>`
+            : ''
+        const scarsHtml =
+          scars.length > 0
+            ? `<h5 class="oa-book-subhdr" style="margin-top:8px">Battle Scars (${scars.length})</h5>` +
+              scars.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('')
+            : ''
         leftPageHtml = `<h5 class="oa-book-subhdr">Active Wounds &amp; Afflictions</h5>${poisonHtml}${activeHtml}${scarsHtml}`
         const effHeal = this.getEffectiveSkillState('heal')
         rightPageHtml = `<h5 class="oa-book-subhdr">Physical Condition</h5>
@@ -12004,21 +15356,35 @@ export class AuthoritativeGuiBridge {
           <p class="oa-book-muted">${escapeHtml(bg?.description ?? 'Sole survivor of the IFS Zephyr crash in the mountains above Shrouded Hills.')}</p>`
         rightPageHtml = `<h5 class="oa-book-subhdr">Choose / Apply Background</h5>
           <div class="oa-book-scroll" style="max-height:220px">
-            ${ArcanumHudController.catalogs.backgrounds.slice(0, 8).map(b =>
-              `<button type="button" class="oa-book-pill" style="display:block;width:100%;text-align:left;margin-bottom:3px" data-apply-bg="${escapeHtml(b.id)}">${escapeHtml(b.name)}</button>`,
-            ).join('')}
+            ${ArcanumHudController.catalogs.backgrounds
+              .slice(0, 8)
+              .map(
+                b =>
+                  `<button type="button" class="oa-book-pill" style="display:block;width:100%;text-align:left;margin-bottom:3px" data-apply-bg="${escapeHtml(b.id)}">${escapeHtml(b.name)}</button>`,
+              )
+              .join('')}
           </div>`
         break
       }
       case 'Keys':
       default: {
         const keys = this.getKeyringItems()
-        leftPageHtml = `<h5 class="oa-book-subhdr">Keyring (${keys.length})</h5>` +
+        leftPageHtml =
+          `<h5 class="oa-book-subhdr">Keyring (${keys.length})</h5>` +
           (keys.length > 0
-            ? keys.map(k => `<div class="oa-book-entry">🗝 <strong>${escapeHtml(k.label)}</strong> <span class="oa-book-muted">(Auto-Unlocks Doors/Chests)</span></div>`).join('')
+            ? keys
+                .map(
+                  k =>
+                    `<div class="oa-book-entry">🗝 <strong>${escapeHtml(k.label)}</strong> <span class="oa-book-muted">(Auto-Unlocks Doors/Chests)</span></div>`,
+                )
+                .join('')
             : '<p class="oa-book-muted">No keys on keyring.</p>')
-        rightPageHtml = `<h5 class="oa-book-subhdr">Recent Chronicles</h5>` +
-          this.actionLog.slice(-6).map(l => `<div class="oa-book-entry">${escapeHtml(l)}</div>`).join('')
+        rightPageHtml =
+          `<h5 class="oa-book-subhdr">Recent Chronicles</h5>` +
+          this.actionLog
+            .slice(-6)
+            .map(l => `<div class="oa-book-entry">${escapeHtml(l)}</div>`)
+            .join('')
         break
       }
     }
@@ -12127,9 +15493,20 @@ export class AuthoritativeGuiBridge {
     const schemaWin = mgr.findWidget('schemaWin')
     if (!schemaWin) return
     schemaWin.element?.setAttribute('data-arcanum-window', 'schematics')
-    const discIds = ['herbology', 'chemistry', 'electric', 'explosives', 'gun-smithy', 'mechanical', 'smithy', 'therapeutics'] as const
+    const discIds = [
+      'herbology',
+      'chemistry',
+      'electric',
+      'explosives',
+      'gun-smithy',
+      'mechanical',
+      'smithy',
+      'therapeutics',
+    ] as const
     for (let i = 0; i < discIds.length; i++) {
-      const tabBtn = (mgr.findWidget(`schemaWin.disciplineTabBtn${i}`) ?? mgr.findWidget(`disciplineTabBtn${i}`)) as GuiButton | undefined
+      const tabBtn = (mgr.findWidget(`schemaWin.disciplineTabBtn${i}`) ?? mgr.findWidget(`disciplineTabBtn${i}`)) as
+        | GuiButton
+        | undefined
       tabBtn?.setActiveState(discIds[i] === this.selectedDiscipline)
     }
 
@@ -12137,8 +15514,12 @@ export class AuthoritativeGuiBridge {
     const current = list[this.schematicPageIndex] ?? list[0]
     if (!current) return
 
-    ;(mgr.findWidget('schemaWin.switchToLearnedBtn') as GuiButton | undefined)?.setActiveState(this.selectedSchematicType === 'learned')
-    ;(mgr.findWidget('schemaWin.switchToFoundBtn') as GuiButton | undefined)?.setActiveState(this.selectedSchematicType === 'found')
+    ;(mgr.findWidget('schemaWin.switchToLearnedBtn') as GuiButton | undefined)?.setActiveState(
+      this.selectedSchematicType === 'learned',
+    )
+    ;(mgr.findWidget('schemaWin.switchToFoundBtn') as GuiButton | undefined)?.setActiveState(
+      this.selectedSchematicType === 'found',
+    )
 
     const blueprintSprite =
       SCHEMATIC_BLUEPRINT_BY_NAME[current.name.toLowerCase()] ??
@@ -12149,9 +15530,7 @@ export class AuthoritativeGuiBridge {
     const humanizeId = (raw: string, slotFallback?: string): string => {
       const leaf = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw
       if (/^\d+$/.test(leaf) && slotFallback) return slotFallback
-      return leaf
-        .replace(/[-_]+/g, ' ')
-        .replace(/\b\w/g, ch => ch.toUpperCase())
+      return leaf.replace(/[-_]+/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase())
     }
     const [ingALabel, ingBLabel] = this.resolveSchematicIngredients(current)
     const outputLabel = humanizeId(current.outputItemId, current.name)
@@ -12159,15 +15538,26 @@ export class AuthoritativeGuiBridge {
     const unifiedTokens = this.getUnifiedInventoryItems()
       .filter(i => !i.equippedSlot)
       .map(i => i.label.toLowerCase())
-    const hasA = unifiedTokens.some(n => n === current.ingredientA.toLowerCase() || n.includes(ingALabel.toLowerCase()) || ingALabel.toLowerCase().includes(n))
-    const hasB = unifiedTokens.some(n => n === current.ingredientB.toLowerCase() || n.includes(ingBLabel.toLowerCase()) || ingBLabel.toLowerCase().includes(n))
+    const hasA = unifiedTokens.some(
+      n =>
+        n === current.ingredientA.toLowerCase() ||
+        n.includes(ingALabel.toLowerCase()) ||
+        ingALabel.toLowerCase().includes(n),
+    )
+    const hasB = unifiedTokens.some(
+      n =>
+        n === current.ingredientB.toLowerCase() ||
+        n.includes(ingBLabel.toLowerCase()) ||
+        ingBLabel.toLowerCase().includes(n),
+    )
     mgr.findWidget('schemaWin.schemeItem1')?.setSprite(hasA ? 'SchemHaveItem' : 'SchemNOItem')
     mgr.findWidget('schemaWin.schemeItem2')?.setSprite(hasB ? 'SchemHaveItem' : 'SchemNOItem')
     const clampedPageIndex = Math.min(list.length - 1, Math.max(0, this.schematicPageIndex))
     const snap = this.controller.viewModel.snapshot
-    const isLearned = current.source === 'learned'
-      ? (snap?.actor.disciplines[current.primaryDiscipline] ?? 0) >= (current.degree ?? 1)
-      : (this.learnedFoundSchematicIds.has(current.id) || (snap?.actor.knownSchematics ?? []).includes(current.id))
+    const isLearned =
+      current.source === 'learned'
+        ? (snap?.actor.disciplines[current.primaryDiscipline] ?? 0) >= (current.degree ?? 1)
+        : this.learnedFoundSchematicIds.has(current.id) || (snap?.actor.knownSchematics ?? []).includes(current.id)
 
     // Clean parchment header & dual component labels (`[230, 16]`, 448x122 + `[579, 166]` & `[579, 258]`)
     const hdrHost = ensureOverlayHost(schemaWin, 'schema-header', { left: 230, top: 16, width: 448, height: 122 })
@@ -12250,9 +15640,15 @@ export class AuthoritativeGuiBridge {
         s: Math.round(a.tile[0] / 64),
       }))
     const hasRetailAreas = Object.keys(this.retailGameAreas).length > 0
-    const locations = hasRetailAreas && discoveredRetailPins.length > 0
-      ? discoveredRetailPins
-      : baseLocations.map(bl => ({ id: bl.id, name: bl.name, w: undefined as number | undefined, s: undefined as number | undefined }))
+    const locations =
+      hasRetailAreas && discoveredRetailPins.length > 0
+        ? discoveredRetailPins
+        : baseLocations.map(bl => ({
+            id: bl.id,
+            name: bl.name,
+            w: undefined as number | undefined,
+            s: undefined as number | undefined,
+          }))
     const hubFastTravelRoutes = this.getAvailableFastTravelRoutesForCurrentHub()
     const routes = hasRetailAreas ? [] : (snap?.fastTravel?.routes ?? [])
     const exits = this.latestTravel?.targets ?? []
@@ -12274,7 +15670,11 @@ export class AuthoritativeGuiBridge {
       'the-void': [1000, 1000],
       void: [1000, 1000],
     }
-    const resolveWorldCoord = (id: string, explicitW?: number, explicitS?: number): readonly [number, number] | undefined => {
+    const resolveWorldCoord = (
+      id: string,
+      explicitW?: number,
+      explicitS?: number,
+    ): readonly [number, number] | undefined => {
       if (typeof explicitW === 'number' && typeof explicitS === 'number') return [explicitW, explicitS]
       if (id.startsWith('area:')) {
         const a = this.retailGameAreas[id.slice(5)]
@@ -12315,7 +15715,9 @@ export class AuthoritativeGuiBridge {
     let trailSvgHtml = ''
     if (hasRouteSelection) {
       const enc = this.activeOverlandEncounter
-      const [ambPx, ambPy] = enc ? toStagePx(enc.midpointW, enc.midpointS) : [Math.round((curPx + destPx) * 0.5), Math.round((curPy + destPy) * 0.5)]
+      const [ambPx, ambPy] = enc
+        ? toStagePx(enc.midpointW, enc.midpointS)
+        : [Math.round((curPx + destPx) * 0.5), Math.round((curPy + destPy) * 0.5)]
       const dx = destPx - curPx
       const dy = destPy - curPy
       const distPx = Math.max(1, Math.hypot(dx, dy))
@@ -12340,16 +15742,21 @@ export class AuthoritativeGuiBridge {
         ${enc ? `<div class="oa-map-ambush-pin" style="left:${ambPx}px;top:${ambPy}px" title="${escapeHtml(enc.title)}">⚔</div>` : ''}`
     }
 
-    const pinsHtml = locations.map((loc, idx) => {
-      const [w, s] = resolveWorldCoord(loc.id, loc.w, loc.s) ?? [900 + (idx % 5) * 140, 700 + Math.floor(idx / 5) * 180]
-      const [px, py] = toStagePx(w, s)
-      const active = activeLocId === loc.id
-      const isCurrent = curLocId === loc.id
-      return `<button type="button" class="oa-map-dot${active ? ' is-selected' : ''}${isCurrent ? ' is-current' : ''}" data-map-dest="${escapeHtml(loc.id)}" data-coord-w="${w}" data-coord-s="${s}" style="left:${px}px;top:${py}px" title="${escapeHtml(loc.name)} (${w} W, ${s} S)${isCurrent ? ' — Current Location' : ' — Click to Plot Trail, Double-click to Travel'}">
+    const pinsHtml = locations
+      .map((loc, idx) => {
+        const [w, s] = resolveWorldCoord(loc.id, loc.w, loc.s) ?? [
+          900 + (idx % 5) * 140,
+          700 + Math.floor(idx / 5) * 180,
+        ]
+        const [px, py] = toStagePx(w, s)
+        const active = activeLocId === loc.id
+        const isCurrent = curLocId === loc.id
+        return `<button type="button" class="oa-map-dot${active ? ' is-selected' : ''}${isCurrent ? ' is-current' : ''}" data-map-dest="${escapeHtml(loc.id)}" data-coord-w="${w}" data-coord-s="${s}" style="left:${px}px;top:${py}px" title="${escapeHtml(loc.name)} (${w} W, ${s} S)${isCurrent ? ' — Current Location' : ' — Click to Plot Trail, Double-click to Travel'}">
         <span class="oa-map-dot-pip"></span>
         <span class="oa-map-dot-label">${escapeHtml(loc.name)}</span>
       </button>`
-    }).join('')
+      })
+      .join('')
 
     const curLocMeta = locations.find(l => l.id === curLocId)
     const destLocMeta = locations.find(l => l.id === activeLocId)
@@ -12404,25 +15811,36 @@ export class AuthoritativeGuiBridge {
           <button type="button" class="oa-map-mode-chip is-active" data-map-switch-mode="world">World Map</button>
           <button type="button" class="oa-map-mode-chip" data-map-switch-mode="local">Local Town Map</button>
         </div>
-        ${hubFastTravelRoutes.length > 0 && !this.activeOverlandEncounter
-          ? `<div class="oa-map-transit-plaque" data-arcanum-hub-transit="true">
+        ${
+          hubFastTravelRoutes.length > 0 && !this.activeOverlandEncounter
+            ? `<div class="oa-map-transit-plaque" data-arcanum-hub-transit="true">
               <span class="oa-map-transit-hdr">Chartered Transit:</span>
               <div class="oa-map-transit-chips">
-                ${hubFastTravelRoutes.map(rt =>
-                  `<button type="button" class="oa-map-transit-chip${rt.bannedByMagick ? ' is-banned' : ''}" data-fast-travel-route="${escapeHtml(rt.id)}" title="${escapeHtml(rt.bannedByMagick ? `Refused by Steam Rail Conductor: Magickal Aptitude (+${snap?.actor.aptitude ?? 0}) >= +45` : `${rt.fareGold}g · ${rt.travelHours}h`)}">${escapeHtml(rt.label)}</button>`,
-                ).join('')}
+                ${hubFastTravelRoutes
+                  .map(
+                    rt =>
+                      `<button type="button" class="oa-map-transit-chip${rt.bannedByMagick ? ' is-banned' : ''}" data-fast-travel-route="${escapeHtml(rt.id)}" title="${escapeHtml(rt.bannedByMagick ? `Refused by Steam Rail Conductor: Magickal Aptitude (+${snap?.actor.aptitude ?? 0}) >= +45` : `${rt.fareGold}g · ${rt.travelHours}h`)}">${escapeHtml(rt.label)}</button>`,
+                  )
+                  .join('')}
               </div>
             </div>`
-          : ''}
+            : ''
+        }
         ${routeBannerHtml}
         ${encounterModalHtml}
         <div class="oa-map-routes-strip" data-arcanum-fast-travel-routes="true">
-          ${exits.map(ex =>
-            `<button type="button" class="oa-map-waypoint-chip" data-map-exit="${escapeHtml(ex.id)}">${escapeHtml(ex.label ?? ex.id)}</button>`,
-          ).join('')}
-          ${routes.map(rt =>
-            `<button type="button" class="oa-map-waypoint-chip" data-fast-travel-route="${escapeHtml(rt.id)}" title="${rt.fareGold}g · ${rt.travelHours}h">${escapeHtml(rt.label)}</button>`,
-          ).join('')}
+          ${exits
+            .map(
+              ex =>
+                `<button type="button" class="oa-map-waypoint-chip" data-map-exit="${escapeHtml(ex.id)}">${escapeHtml(ex.label ?? ex.id)}</button>`,
+            )
+            .join('')}
+          ${routes
+            .map(
+              rt =>
+                `<button type="button" class="oa-map-waypoint-chip" data-fast-travel-route="${escapeHtml(rt.id)}" title="${rt.fareGold}g · ${rt.travelHours}h">${escapeHtml(rt.label)}</button>`,
+            )
+            .join('')}
         </div>
       </div>`
 
@@ -12441,8 +15859,12 @@ export class AuthoritativeGuiBridge {
         panLayer.style.left = `${this.mapPanX}px`
         panLayer.style.top = `${this.mapPanY}px`
       }
-      canvasEl.onmouseup = () => { this.isDraggingMap = false }
-      canvasEl.onmouseleave = () => { this.isDraggingMap = false }
+      canvasEl.onmouseup = () => {
+        this.isDraggingMap = false
+      }
+      canvasEl.onmouseleave = () => {
+        this.isDraggingMap = false
+      }
     }
 
     host.querySelectorAll<HTMLButtonElement>('[data-map-switch-mode]').forEach(btn => {
@@ -12561,7 +15983,14 @@ export class AuthoritativeGuiBridge {
         if (!ent || ent === clientAny.player) continue
         const rec = ent as Record<string, unknown>
         if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-        const base = rec.base as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        const base = rec.base as
+          | {
+              type?: string
+              location?: { x?: number; y?: number }
+              health?: { damage?: number }
+              flags?: { has?: (f: string) => boolean }
+            }
+          | undefined
         if (!base?.location) continue
         if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed') || base.flags?.has?.('Inventory')) continue
         const tx = Math.round(base.location.x ?? 0)
@@ -12577,7 +16006,14 @@ export class AuthoritativeGuiBridge {
           continue
         }
         if (followerSet.has(rec)) {
-          landmarks.push({ id: sp, label: this.resolveEntityDisplayName(rec), kind: 'follower', sx, sy, tile: [tx, ty] })
+          landmarks.push({
+            id: sp,
+            label: this.resolveEntityDisplayName(rec),
+            kind: 'follower',
+            sx,
+            sy,
+            tile: [tx, ty],
+          })
           continue
         }
         if (t === 'Npc') {
@@ -12598,7 +16034,12 @@ export class AuthoritativeGuiBridge {
     }
 
     // De-clutter labels so named landmarks stay crisp and legible
-    const namedLandmarks = landmarks.filter(l => l.kind === 'follower' || l.kind === 'exit' || (l.kind === 'npc' && !/guard|villager|citizen|peasant/i.test(l.label)))
+    const namedLandmarks = landmarks.filter(
+      l =>
+        l.kind === 'follower' ||
+        l.kind === 'exit' ||
+        (l.kind === 'npc' && !/guard|villager|citizen|peasant/i.test(l.label)),
+    )
     const placedLabelBoxes: { x: number; y: number }[] = []
     const shouldShowLabel = (sx: number, sy: number, important: boolean): boolean => {
       if (!important) return false
@@ -12624,33 +16065,38 @@ export class AuthoritativeGuiBridge {
           </div>
         </div>
 
-        ${landmarks.slice(0, 38).map(lm => {
-          const showLbl = shouldShowLabel(
-            lm.sx,
-            lm.sy,
-            lm.kind === 'follower' || lm.kind === 'exit' || (lm.kind === 'npc' && namedLandmarks.includes(lm)),
-          )
-          return `<button type="button" class="oa-local-pin oa-local-pin--${lm.kind}" data-local-ent="${escapeHtml(lm.id)}" style="left:${lm.sx}px;top:${lm.sy}px" title="${escapeHtml(lm.label)} [${lm.tile[0]}, ${lm.tile[1]}]">
+        ${landmarks
+          .slice(0, 38)
+          .map(lm => {
+            const showLbl = shouldShowLabel(
+              lm.sx,
+              lm.sy,
+              lm.kind === 'follower' || lm.kind === 'exit' || (lm.kind === 'npc' && namedLandmarks.includes(lm)),
+            )
+            return `<button type="button" class="oa-local-pin oa-local-pin--${lm.kind}" data-local-ent="${escapeHtml(lm.id)}" style="left:${lm.sx}px;top:${lm.sy}px" title="${escapeHtml(lm.label)} [${lm.tile[0]}, ${lm.tile[1]}]">
             <span class="oa-local-pin-dot"></span>
             ${showLbl ? `<span class="oa-local-pin-lbl">${escapeHtml(lm.label)}</span>` : ''}
           </button>`
-        }).join('')}
+          })
+          .join('')}
 
         <div class="oa-local-pin oa-local-pin--hero" style="left:${cx}px;top:${cy}px" title="${escapeHtml(this.heroIdentity.name)} [${px}, ${py}]">
           <span class="oa-local-pin-dot">★</span>
           <span class="oa-local-pin-lbl">${escapeHtml(this.heroIdentity.name)}</span>
         </div>
 
-        ${mapNotesOnThisMap.map(note => {
-          const [nx, ny] = projectTile(note.tile[0], note.tile[1])
-          const clampedX = Math.max(24, Math.min(viewW - 24, nx))
-          const clampedY = Math.max(42, Math.min(viewH - 44, ny))
-          return `<div class="oa-local-note-pin" style="left:${clampedX}px;top:${clampedY}px" title="${escapeHtml(note.title)}: ${escapeHtml(note.text)}">
+        ${mapNotesOnThisMap
+          .map(note => {
+            const [nx, ny] = projectTile(note.tile[0], note.tile[1])
+            const clampedX = Math.max(24, Math.min(viewW - 24, nx))
+            const clampedY = Math.max(42, Math.min(viewH - 44, ny))
+            return `<div class="oa-local-note-pin" style="left:${clampedX}px;top:${clampedY}px" title="${escapeHtml(note.title)}: ${escapeHtml(note.text)}">
             <span class="oa-local-note-seal">📌</span>
             <span class="oa-local-note-tag">${escapeHtml(note.title)}</span>
             <button type="button" class="oa-local-note-del" data-del-local-note="${escapeHtml(note.id)}" title="Remove note">×</button>
           </div>`
-        }).join('')}
+          })
+          .join('')}
 
         <div class="oa-localmap-footer">
           <div class="oa-localmap-legend">
@@ -12748,9 +16194,12 @@ export class AuthoritativeGuiBridge {
     ]
     host.innerHTML = `
       <div class="oa-oracle-menu-list" title="Fate Points: ${pts}${queued ? ` (Queued: ${escapeHtml(String(queued))})` : ''}">
-        ${powers.map(([act, label]) =>
-          `<button type="button" class="oa-oracle-menu-row${queued === act ? ' is-active' : ''}" data-fate-act="${act}">${escapeHtml(label)}</button>`,
-        ).join('')}
+        ${powers
+          .map(
+            ([act, label]) =>
+              `<button type="button" class="oa-oracle-menu-row${queued === act ? ' is-active' : ''}" data-fate-act="${act}">${escapeHtml(label)}</button>`,
+          )
+          .join('')}
       </div>`
     host.querySelectorAll<HTMLButtonElement>('[data-fate-act]').forEach(btn => {
       btn.onclick = e => {
@@ -12782,16 +16231,21 @@ export class AuthoritativeGuiBridge {
     ]
     host.innerHTML = `
       <div class="oa-oracle-menu-list">
-        ${options.map(([kind, label]) =>
-          `<button type="button" class="oa-oracle-menu-row" data-rest-kind="${kind}">${escapeHtml(label)}</button>`,
-        ).join('')}
+        ${options
+          .map(
+            ([kind, label]) =>
+              `<button type="button" class="oa-oracle-menu-row" data-rest-kind="${kind}">${escapeHtml(label)}</button>`,
+          )
+          .join('')}
       </div>`
     host.querySelectorAll<HTMLButtonElement>('[data-rest-kind]').forEach(btn => {
       btn.onclick = e => {
         e.stopPropagation()
         const kind = btn.getAttribute('data-rest-kind') ?? 'cancel'
         if (kind !== 'cancel') {
-          void this.restParty(kind as '1-hour' | '2-hours' | '4-hours' | '8-hours' | 'until-morning' | 'until-evening' | 'until-healed')
+          void this.restParty(
+            kind as '1-hour' | '2-hours' | '4-hours' | '8-hours' | 'until-morning' | 'until-evening' | 'until-healed',
+          )
         }
         this.closeAllModalWindows()
       }
@@ -12885,11 +16339,12 @@ export class AuthoritativeGuiBridge {
     const navBtn = (tab: string, label: string, active: boolean) =>
       `<button type="button" class="oa-troika-menu-btn${active ? ' is-active' : ''}" data-opt-tab="${tab}">${renderBitmapTextHtml(mgr, 'casablancaantique30font', label, { color: active ? '#f2321b' : '#a41d14', hoverColor: '#f2321b', align: 'center' })}</button>`
 
-    const defaultTabHelp = this.optionsTab === 'game'
-      ? 'Configure gameplay difficulty, combat pacing, and follower behavior.'
-      : this.optionsTab === 'video'
-        ? 'Adjust brightness, dynamic object lighting, shadows, and FPS display.'
-        : 'Adjust master, music, sound effect, and voice volume levels.'
+    const defaultTabHelp =
+      this.optionsTab === 'game'
+        ? 'Configure gameplay difficulty, combat pacing, and follower behavior.'
+        : this.optionsTab === 'video'
+          ? 'Adjust brightness, dynamic object lighting, shadows, and FPS display.'
+          : 'Adjust master, music, sound effect, and voice volume levels.'
 
     host.innerHTML = `
       <div class="oa-opt-nav">
@@ -12925,10 +16380,13 @@ export class AuthoritativeGuiBridge {
         else if (id === 'violenceFilter') g.violenceFilter = g.violenceFilter === 'Off' ? 'On' : 'Off'
         else if (id === 'defaultCombatMode') {
           g.defaultCombatMode = cycleList(g.defaultCombatMode, ['Real Time', 'Turn-Based', 'Fast Turn-Based'], dir)
-          const modeMap: Record<string, CombatModeKind> = { 'Real Time': 'realtime', 'Turn-Based': 'turn-based', 'Fast Turn-Based': 'fast-turn-based' }
+          const modeMap: Record<string, CombatModeKind> = {
+            'Real Time': 'realtime',
+            'Turn-Based': 'turn-based',
+            'Fast Turn-Based': 'fast-turn-based',
+          }
           void this.dispatchBeta('set-combat-mode', { mode: modeMap[g.defaultCombatMode] ?? 'realtime' })
-        }
-        else if (id === 'autoAttack') g.autoAttack = g.autoAttack === 'On' ? 'Off' : 'On'
+        } else if (id === 'autoAttack') g.autoAttack = g.autoAttack === 'On' ? 'Off' : 'On'
         else if (id === 'autoSwitchWeapons') g.autoSwitchWeapons = g.autoSwitchWeapons === 'On' ? 'Off' : 'On'
         else if (id === 'alwaysRun') g.alwaysRun = g.alwaysRun === 'On' ? 'Off' : 'On'
         else if (id === 'followerSkills') g.followerSkills = g.followerSkills === 'On' ? 'Off' : 'On'
@@ -12936,10 +16394,22 @@ export class AuthoritativeGuiBridge {
         else if (id === 'objectLighting') g.objectLighting = g.objectLighting === 'On' ? 'Off' : 'On'
         else if (id === 'shadows') g.shadows = g.shadows === 'On' ? 'Off' : 'On'
         else if (id === 'showFps') g.showFps = g.showFps === 'On' ? 'Off' : 'On'
-        else if (id === 'masterVol') this.controller.updateAudioMixer({ masterVolume: Math.min(1, Math.max(0, Math.round((mixer.masterVolume + dir * 0.1) * 10) / 10)) })
-        else if (id === 'musicVol') this.controller.updateAudioMixer({ categories: { music: Math.min(1, Math.max(0, Math.round((mixer.categories.music + dir * 0.1) * 10) / 10)) } })
-        else if (id === 'sfxVol') this.controller.updateAudioMixer({ categories: { sfx: Math.min(1, Math.max(0, Math.round((mixer.categories.sfx + dir * 0.1) * 10) / 10)) } })
-        else if (id === 'voiceVol') this.controller.updateAudioMixer({ categories: { voice: Math.min(1, Math.max(0, Math.round((mixer.categories.voice + dir * 0.1) * 10) / 10)) } })
+        else if (id === 'masterVol')
+          this.controller.updateAudioMixer({
+            masterVolume: Math.min(1, Math.max(0, Math.round((mixer.masterVolume + dir * 0.1) * 10) / 10)),
+          })
+        else if (id === 'musicVol')
+          this.controller.updateAudioMixer({
+            categories: { music: Math.min(1, Math.max(0, Math.round((mixer.categories.music + dir * 0.1) * 10) / 10)) },
+          })
+        else if (id === 'sfxVol')
+          this.controller.updateAudioMixer({
+            categories: { sfx: Math.min(1, Math.max(0, Math.round((mixer.categories.sfx + dir * 0.1) * 10) / 10)) },
+          })
+        else if (id === 'voiceVol')
+          this.controller.updateAudioMixer({
+            categories: { voice: Math.min(1, Math.max(0, Math.round((mixer.categories.voice + dir * 0.1) * 10) / 10)) },
+          })
         else if (id === 'muted') this.controller.updateAudioMixer({ muted: !mixer.muted })
         this.scheduleSync(0)
       }
@@ -12976,7 +16446,9 @@ export class AuthoritativeGuiBridge {
     host.style.width = `${bounds.width}px`
     host.style.height = `${bounds.height}px`
     const pageText = this.activeWrittenDoc.pages[this.writtenPageIndex] ?? ''
-    const headerStyle = isNote ? ' style="padding:0 10px 4px;margin-bottom:8px;justify-content:center;text-align:center"' : ''
+    const headerStyle = isNote
+      ? ' style="padding:0 10px 4px;margin-bottom:8px;justify-content:center;text-align:center"'
+      : ''
     const h4Style = isNote ? ' style="font-size:13.5px;line-height:1.25"' : ''
     const bodyStyle = isNote
       ? ' style="scrollbar-width:none;font-size:12px;line-height:1.4;padding:2px 8px 0"'
@@ -13007,12 +16479,18 @@ export class AuthoritativeGuiBridge {
   private describeStoryStateSummary(storyState: number, mapId: string): string {
     const fromTable = this.retailQuestLog.storyStates[String(storyState)]
     if (fromTable && fromTable.trim()) return fromTable.trim()
-    if (storyState >= 24) return 'Kerghan the Terrible has been defeated in the Void, and the fate of Arcanum is sealed in legend.'
-    if (storyState >= 20 || mapId === 'Void') return 'Banished beyond the Ring of Brodgar into the Void, you seek Arronax and confront Kerghan the Terrible.'
-    if (storyState >= 18) return 'Armed with Nasrudin\'s counsel on Thanatos, you cross the Vendigroth Wastes toward Tulla and the Void.'
-    if (storyState >= 13) return 'Uncovering the Dark Elf conspiracy in T\'sen-Ang and Caladon, you pursue the truth of Nasrudin and Arronax.'
-    if (storyState >= 9) return 'Guided by the Elves of Qintarra and the Dwarves of the Stonewall Range, you trace the fate of the Black Mountain Clan.'
-    if (storyState >= 5) return 'Serving Gilbert Bates in Tarant, you investigate the disappearance of the Black Mountain Clan.'
+    if (storyState >= 24)
+      return 'Kerghan the Terrible has been defeated in the Void, and the fate of Arcanum is sealed in legend.'
+    if (storyState >= 20 || mapId === 'Void')
+      return 'Banished beyond the Ring of Brodgar into the Void, you seek Arronax and confront Kerghan the Terrible.'
+    if (storyState >= 18)
+      return "Armed with Nasrudin's counsel on Thanatos, you cross the Vendigroth Wastes toward Tulla and the Void."
+    if (storyState >= 13)
+      return "Uncovering the Dark Elf conspiracy in T'sen-Ang and Caladon, you pursue the truth of Nasrudin and Arronax."
+    if (storyState >= 9)
+      return 'Guided by the Elves of Qintarra and the Dwarves of the Stonewall Range, you trace the fate of the Black Mountain Clan.'
+    if (storyState >= 5)
+      return 'Serving Gilbert Bates in Tarant, you investigate the disappearance of the Black Mountain Clan.'
     return 'Having been given the strange ring by Preston Radcliffe at the Zephyr crash site, you seek its owner across Arcanum.'
   }
 
@@ -13025,15 +16503,18 @@ export class AuthoritativeGuiBridge {
     readonly level?: number
     readonly heroName?: string
   }[] {
-    const merged = new Map<string, {
-      slot: string
-      savedAt: string
-      mapId?: string
-      locationLabel?: string
-      storyState?: number
-      level?: number
-      heroName?: string
-    }>()
+    const merged = new Map<
+      string,
+      {
+        slot: string
+        savedAt: string
+        mapId?: string
+        locationLabel?: string
+        storyState?: number
+        level?: number
+        heroName?: string
+      }
+    >()
     for (const s of this.callbacks.getSaveSlots()) {
       merged.set(s.slot, { slot: s.slot, savedAt: s.savedAt })
     }
@@ -13058,7 +16539,8 @@ export class AuthoritativeGuiBridge {
     for (const [slot, rec] of this.campaignSlotMemory.entries()) {
       merged.set(slot, {
         slot,
-        savedAt: typeof rec.savedAt === 'string' ? rec.savedAt : (merged.get(slot)?.savedAt ?? new Date().toISOString()),
+        savedAt:
+          typeof rec.savedAt === 'string' ? rec.savedAt : (merged.get(slot)?.savedAt ?? new Date().toISOString()),
         ...(typeof rec.mapId === 'string' ? { mapId: rec.mapId } : {}),
         ...(typeof rec.locationLabel === 'string' ? { locationLabel: rec.locationLabel } : {}),
         ...(typeof rec.retailStoryState === 'number' ? { storyState: rec.retailStoryState } : {}),
@@ -13069,7 +16551,15 @@ export class AuthoritativeGuiBridge {
     return [...merged.values()].sort((a, b) => b.savedAt.localeCompare(a.savedAt))
   }
 
-  async saveCampaignSlot(rawSlot: string): Promise<{ ok: boolean; slot: string; savedAt: string; mapId: string; tile: readonly [number, number]; storyState: number; companions: readonly string[] }> {
+  async saveCampaignSlot(rawSlot: string): Promise<{
+    ok: boolean
+    slot: string
+    savedAt: string
+    mapId: string
+    tile: readonly [number, number]
+    storyState: number
+    companions: readonly string[]
+  }> {
     const slot = (rawSlot || this.saveSlotName || 'campaign-1').trim() || 'campaign-1'
     this.saveSlotName = slot
     const clientAny = this.client as unknown as {
@@ -13082,9 +16572,10 @@ export class AuthoritativeGuiBridge {
     const px = Math.round(clientAny.player?.base?.location?.x ?? snapActorLoc?.[0] ?? 82592)
     const py = Math.round(clientAny.player?.base?.location?.y ?? snapActorLoc?.[1] ?? 92960)
     const areaMeta = this.retailGameAreas[String(this.currentOverlandAreaId)]
-    const locationLabel = mapId === 'Arcanum1-024-fixed'
-      ? (areaMeta?.name ?? (snap?.overland.currentLocationId ?? 'Crash Site').replace(/^loc:/, '').replace(/-/g, ' '))
-      : mapId
+    const locationLabel =
+      mapId === 'Arcanum1-024-fixed'
+        ? (areaMeta?.name ?? (snap?.overland.currentLocationId ?? 'Crash Site').replace(/^loc:/, '').replace(/-/g, ' '))
+        : mapId
     const savedAt = new Date().toISOString()
     const localFlagsObj: Record<string, [number, number][]> = {}
     for (const [dlgPath, fmap] of this.dialogueLocalFlags.entries()) {
@@ -13131,7 +16622,10 @@ export class AuthoritativeGuiBridge {
       visitedLocalSectors: [...this.visitedLocalSectors],
       customMapNotes: this.customMapNotes.map(n => ({ ...n, tile: [n.tile[0], n.tile[1]] })),
       itemDurability: [...this.itemDurability.entries()].map(([id, d]) => [id, { ...d }]),
-      companionInventories: [...this.companionInventories.entries()].map(([name, rows]) => [name, rows.map(r => ({ ...r }))]),
+      companionInventories: [...this.companionInventories.entries()].map(([name, rows]) => [
+        name,
+        rows.map(r => ({ ...r })),
+      ]),
       companionEquippedSlots: [...this.companionEquippedSlots.entries()].map(([name, eqMap]) => [
         name,
         [...eqMap.entries()].map(([slot, r]) => [slot, { ...r }]),
@@ -13168,7 +16662,15 @@ export class AuthoritativeGuiBridge {
     }
   }
 
-  async loadCampaignSlot(rawSlot: string): Promise<{ ok: boolean; slot: string; mapId?: string; tile?: readonly [number, number]; storyState?: number; companions?: readonly string[]; error?: string }> {
+  async loadCampaignSlot(rawSlot: string): Promise<{
+    ok: boolean
+    slot: string
+    mapId?: string
+    tile?: readonly [number, number]
+    storyState?: number
+    companions?: readonly string[]
+    error?: string
+  }> {
     const slot = (rawSlot || this.saveSlotName || 'campaign-1').trim() || 'campaign-1'
     let payload = this.campaignSlotMemory.get(slot) ?? null
     if (!payload && typeof localStorage !== 'undefined') {
@@ -13226,7 +16728,8 @@ export class AuthoritativeGuiBridge {
         if (Array.isArray(entries)) {
           const m = new Map<number, number>()
           for (const pair of entries) {
-            if (Array.isArray(pair) && typeof pair[0] === 'number' && typeof pair[1] === 'number') m.set(pair[0], pair[1])
+            if (Array.isArray(pair) && typeof pair[0] === 'number' && typeof pair[1] === 'number')
+              m.set(pair[0], pair[1])
           }
           this.dialogueLocalFlags.set(k, m)
         }
@@ -13250,7 +16753,11 @@ export class AuthoritativeGuiBridge {
       }
     }
     if (Array.isArray(payload.lootedRetailItems)) {
-      this.lootedRetailItems.splice(0, this.lootedRetailItems.length, ...(payload.lootedRetailItems as ItemRow[]).map(it => ({ ...it })))
+      this.lootedRetailItems.splice(
+        0,
+        this.lootedRetailItems.length,
+        ...(payload.lootedRetailItems as ItemRow[]).map(it => ({ ...it })),
+      )
     }
     if (Array.isArray(payload.localEquippedSlots)) {
       this.localEquippedSlots.clear()
@@ -13265,7 +16772,11 @@ export class AuthoritativeGuiBridge {
       for (const rId of payload.knownRumorIds) if (typeof rId === 'number') this.knownRumorIds.add(rId)
     }
     if (Array.isArray(payload.recordedRumors)) {
-      this.recordedRumors.splice(0, this.recordedRumors.length, ...(payload.recordedRumors.filter((x): x is string => typeof x === 'string')))
+      this.recordedRumors.splice(
+        0,
+        this.recordedRumors.length,
+        ...payload.recordedRumors.filter((x): x is string => typeof x === 'string'),
+      )
     }
     if (typeof payload.persuasionQuarterRanks === 'number') this.persuasionQuarterRanks = payload.persuasionQuarterRanks
     if (Array.isArray(payload.allocatedAttributeBonuses)) {
@@ -13287,7 +16798,11 @@ export class AuthoritativeGuiBridge {
     if (Array.isArray(payload.localSkillTraining)) {
       this.localSkillTraining.clear()
       for (const pair of payload.localSkillTraining) {
-        if (Array.isArray(pair) && typeof pair[0] === 'string' && (pair[1] === 'none' || pair[1] === 'apprentice' || pair[1] === 'expert' || pair[1] === 'master')) {
+        if (
+          Array.isArray(pair) &&
+          typeof pair[0] === 'string' &&
+          (pair[1] === 'none' || pair[1] === 'apprentice' || pair[1] === 'expert' || pair[1] === 'master')
+        ) {
           this.localSkillTraining.set(pair[0], pair[1])
         }
       }
@@ -13328,7 +16843,8 @@ export class AuthoritativeGuiBridge {
     }
     if (Array.isArray(payload.learnedFoundSchematicIds)) {
       this.learnedFoundSchematicIds.clear()
-      for (const id of payload.learnedFoundSchematicIds) if (typeof id === 'string') this.learnedFoundSchematicIds.add(id)
+      for (const id of payload.learnedFoundSchematicIds)
+        if (typeof id === 'string') this.learnedFoundSchematicIds.add(id)
     }
     if (Array.isArray(payload.consumedShopQuantities)) {
       this.consumedShopQuantities.clear()
@@ -13397,7 +16913,10 @@ export class AuthoritativeGuiBridge {
       this.companionInventories.clear()
       for (const pair of payload.companionInventories) {
         if (Array.isArray(pair) && typeof pair[0] === 'string' && Array.isArray(pair[1])) {
-          this.companionInventories.set(pair[0], (pair[1] as ItemRow[]).map(r => ({ ...r })))
+          this.companionInventories.set(
+            pair[0],
+            (pair[1] as ItemRow[]).map(r => ({ ...r })),
+          )
         }
       }
     }
@@ -13407,7 +16926,12 @@ export class AuthoritativeGuiBridge {
         if (Array.isArray(pair) && typeof pair[0] === 'string' && Array.isArray(pair[1])) {
           const m = new Map<EquipmentSlot, ItemRow>()
           for (const slotPair of pair[1]) {
-            if (Array.isArray(slotPair) && typeof slotPair[0] === 'string' && slotPair[1] && typeof slotPair[1] === 'object') {
+            if (
+              Array.isArray(slotPair) &&
+              typeof slotPair[0] === 'string' &&
+              slotPair[1] &&
+              typeof slotPair[1] === 'object'
+            ) {
               m.set(slotPair[0] as EquipmentSlot, { ...(slotPair[1] as ItemRow) })
             }
           }
@@ -13415,17 +16939,27 @@ export class AuthoritativeGuiBridge {
         }
       }
     }
-    if (payload.combatMode === 'realtime' || payload.combatMode === 'turn-based' || payload.combatMode === 'fast-turn-based') {
+    if (
+      payload.combatMode === 'realtime' ||
+      payload.combatMode === 'turn-based' ||
+      payload.combatMode === 'fast-turn-based'
+    ) {
       await this.dispatchBeta('set-combat-mode', { mode: payload.combatMode })
     }
-    if (payload.calledShot === 'none' || payload.calledShot === 'head' || payload.calledShot === 'arms' || payload.calledShot === 'legs') {
+    if (
+      payload.calledShot === 'none' ||
+      payload.calledShot === 'head' ||
+      payload.calledShot === 'arms' ||
+      payload.calledShot === 'legs'
+    ) {
       this.controller.setCalledShot(payload.calledShot)
     }
     if (typeof payload.retailKills === 'number') this.retailKills = payload.retailKills
     if (typeof payload.retailXpEarned === 'number') this.retailXpEarned = payload.retailXpEarned
     if (typeof payload.epilogueCompleted === 'boolean') this.epilogueCompleted = payload.epilogueCompleted
     this.epilogueEndingId = typeof payload.epilogueEndingId === 'string' ? payload.epilogueEndingId : null
-    if (typeof payload.openingVirgilTriggered === 'boolean') this.openingVirgilTriggered = payload.openingVirgilTriggered
+    if (typeof payload.openingVirgilTriggered === 'boolean')
+      this.openingVirgilTriggered = payload.openingVirgilTriggered
 
     const targetMapId = typeof payload.mapId === 'string' ? payload.mapId : 'Arcanum1-024-fixed'
     const rawTile = Array.isArray(payload.tile) ? payload.tile : [82592, 92960]
@@ -13502,11 +17036,15 @@ export class AuthoritativeGuiBridge {
 
     const peersHtml =
       peers.length > 0
-        ? peers.map(p => `
+        ? peers
+            .map(
+              p => `
             <div class="oa-coop-member-card">
               <div><strong>${escapeHtml(p.displayName)}</strong> <span class="oa-coop-badge">${p.actorId === snap?.actor.actorId ? 'Host / You' : 'Co-op Peer'}</span></div>
               <div class="oa-coop-meta">HP ${p.hp}/${p.maxHp} · Map ${escapeHtml(p.mapId)} · Tile [${p.location[0]}, ${p.location[1]}]</div>
-            </div>`).join('')
+            </div>`,
+            )
+            .join('')
         : `<div class="oa-coop-member-card">
             <div><strong>${escapeHtml(this.heroIdentity.name)}</strong> <span class="oa-coop-badge">Host / Lv ${snap?.actor.level ?? 1}</span></div>
             <div class="oa-coop-meta">${escapeHtml(this.heroIdentity.race)} · Aptitude ${snap?.actor.aptitude ?? 0} · Gold ${snap?.actor.gold ?? 0}g</div>
@@ -13516,18 +17054,26 @@ export class AuthoritativeGuiBridge {
       companions.length === 0 && summons.length === 0
         ? '<div class="oa-coop-muted">No NPC companions or constructs currently following.</div>'
         : [
-            ...companions.map(c => `<div class="oa-coop-member-card"><strong>${escapeHtml(c)}</strong> <span class="oa-coop-badge">Companion (${escapeHtml((this.recruitedFollowerOrders.get(c) ?? 'follow').toUpperCase())})</span></div>`),
-            ...summons.map(s => `<div class="oa-coop-member-card"><strong>${escapeHtml(s.name)}</strong> <span class="oa-coop-badge">${s.kind === 'automaton' || s.kind === 'arachnid' ? '⚙ Construct' : '✦ Summon'} (${s.hp}/${s.maxHp} HP)</span></div>`),
+            ...companions.map(
+              c =>
+                `<div class="oa-coop-member-card"><strong>${escapeHtml(c)}</strong> <span class="oa-coop-badge">Companion (${escapeHtml((this.recruitedFollowerOrders.get(c) ?? 'follow').toUpperCase())})</span></div>`,
+            ),
+            ...summons.map(
+              s =>
+                `<div class="oa-coop-member-card"><strong>${escapeHtml(s.name)}</strong> <span class="oa-coop-badge">${s.kind === 'automaton' || s.kind === 'arachnid' ? '⚙ Construct' : '✦ Summon'} (${s.hp}/${s.maxHp} HP)</span></div>`,
+            ),
           ].join('')
 
     const voteHtml = activeDlg?.pendingVote
       ? `<div class="oa-coop-vote-box" data-coop-active-vote="true">
           <div class="oa-coop-vote-prompt"><strong>Active Party Branch Vote (${escapeHtml(activeDlg.npcId)}):</strong> ${escapeHtml(activeDlg.pendingVote.prompt)}</div>
           <div class="oa-coop-vote-opts">
-            ${activeDlg.pendingVote.options.map(opt => {
-              const count = Object.values(activeDlg.pendingVote?.votes ?? {}).filter(v => v === opt).length
-              return `<button type="button" class="oa-coop-btn" data-cast-coop-vote="${escapeHtml(opt)}" data-vote-npc="${escapeHtml(activeDlg.npcId)}">🗳 ${escapeHtml(opt)} (${count})</button>`
-            }).join('')}
+            ${activeDlg.pendingVote.options
+              .map(opt => {
+                const count = Object.values(activeDlg.pendingVote?.votes ?? {}).filter(v => v === opt).length
+                return `<button type="button" class="oa-coop-btn" data-cast-coop-vote="${escapeHtml(opt)}" data-vote-npc="${escapeHtml(activeDlg.npcId)}">🗳 ${escapeHtml(opt)} (${count})</button>`
+              })
+              .join('')}
           </div>
         </div>`
       : `<div class="oa-coop-vote-box">
@@ -13558,9 +17104,17 @@ export class AuthoritativeGuiBridge {
             <div style="margin-top:8px">${restHtml}</div>
             <h4 style="margin-top:10px">Shared Party Quests (${sharedQuests.length})</h4>
             <div class="oa-coop-quest-list">
-              ${sharedQuests.length === 0
-                ? '<div class="oa-coop-muted">No shared party quests logged yet.</div>'
-                : sharedQuests.slice(0, 5).map(q => `<div class="oa-coop-quest-row"><span>${escapeHtml(q.title)}</span><strong>${escapeHtml(q.status.toUpperCase())}</strong></div>`).join('')}
+              ${
+                sharedQuests.length === 0
+                  ? '<div class="oa-coop-muted">No shared party quests logged yet.</div>'
+                  : sharedQuests
+                      .slice(0, 5)
+                      .map(
+                        q =>
+                          `<div class="oa-coop-quest-row"><span>${escapeHtml(q.title)}</span><strong>${escapeHtml(q.status.toUpperCase())}</strong></div>`,
+                      )
+                      .join('')
+              }
             </div>
           </div>
         </div>
@@ -13579,8 +17133,12 @@ export class AuthoritativeGuiBridge {
     host.querySelectorAll<HTMLButtonElement>('[data-coop-close]').forEach(btn => {
       btn.onclick = () => this.closeAllModalWindows()
     })
-    host.querySelector<HTMLButtonElement>('[data-open-audio-modal]')?.addEventListener('click', () => this.openWindow('audio'))
-    host.querySelector<HTMLButtonElement>('[data-open-saves-modal]')?.addEventListener('click', () => this.openWindow('saves'))
+    host
+      .querySelector<HTMLButtonElement>('[data-open-audio-modal]')
+      ?.addEventListener('click', () => this.openWindow('audio'))
+    host
+      .querySelector<HTMLButtonElement>('[data-open-saves-modal]')
+      ?.addEventListener('click', () => this.openWindow('saves'))
     host.querySelector<HTMLButtonElement>('[data-start-coop-vote]')?.addEventListener('click', () => {
       void this.startCoopDialogueVote()
     })
@@ -13636,9 +17194,16 @@ export class AuthoritativeGuiBridge {
           <div class="oa-coop-panel">
             <h4>Recent Positional Audio Cues (${recent.length})</h4>
             <div class="oa-coop-quest-list">
-              ${recent.length === 0
-                ? '<div class="oa-coop-muted">No audio cues triggered yet.</div>'
-                : recent.map(c => `<div class="oa-coop-quest-row"><span>[${escapeHtml(c.category.toUpperCase())}] ${escapeHtml(c.soundId)}</span><strong>Gain ${Math.round(c.effectiveGain * 100)}% · Pan ${c.pan.toFixed(2)}</strong></div>`).join('')}
+              ${
+                recent.length === 0
+                  ? '<div class="oa-coop-muted">No audio cues triggered yet.</div>'
+                  : recent
+                      .map(
+                        c =>
+                          `<div class="oa-coop-quest-row"><span>[${escapeHtml(c.category.toUpperCase())}] ${escapeHtml(c.soundId)}</span><strong>Gain ${Math.round(c.effectiveGain * 100)}% · Pan ${c.pan.toFixed(2)}</strong></div>`,
+                      )
+                      .join('')
+              }
             </div>
           </div>
         </div>
@@ -13657,8 +17222,12 @@ export class AuthoritativeGuiBridge {
     host.querySelectorAll<HTMLButtonElement>('[data-audio-close]').forEach(btn => {
       btn.onclick = () => this.closeAllModalWindows()
     })
-    host.querySelector<HTMLButtonElement>('[data-open-party-modal]')?.addEventListener('click', () => this.openWindow('party'))
-    host.querySelector<HTMLButtonElement>('[data-open-options-modal]')?.addEventListener('click', () => this.openWindow('options'))
+    host
+      .querySelector<HTMLButtonElement>('[data-open-party-modal]')
+      ?.addEventListener('click', () => this.openWindow('party'))
+    host
+      .querySelector<HTMLButtonElement>('[data-open-options-modal]')
+      ?.addEventListener('click', () => this.openWindow('options'))
     host.querySelector<HTMLButtonElement>('[data-audio-mute]')?.addEventListener('click', () => {
       this.controller.audio.updateMixer({ muted: !mixer.muted })
       this.scheduleSync(0)
@@ -13668,10 +17237,14 @@ export class AuthoritativeGuiBridge {
         const bus = btn.getAttribute('data-audio-step')
         const delta = Number(btn.getAttribute('data-delta') ?? '0')
         if (bus === 'master') {
-          this.controller.audio.updateMixer({ masterVolume: Math.max(0, Math.min(1, Number((mixer.masterVolume + delta).toFixed(2)))) })
+          this.controller.audio.updateMixer({
+            masterVolume: Math.max(0, Math.min(1, Number((mixer.masterVolume + delta).toFixed(2)))),
+          })
         } else if (bus === 'music' || bus === 'ambient' || bus === 'sfx' || bus === 'voice') {
           const cur = mixer.categories[bus]
-          this.controller.audio.updateMixer({ categories: { [bus]: Math.max(0, Math.min(1, Number((cur + delta).toFixed(2)))) } })
+          this.controller.audio.updateMixer({
+            categories: { [bus]: Math.max(0, Math.min(1, Number((cur + delta).toFixed(2)))) },
+          })
         }
         this.scheduleSync(0)
       }
@@ -13680,9 +17253,10 @@ export class AuthoritativeGuiBridge {
       btn.onclick = () => {
         const sid = btn.getAttribute('data-audio-test') ?? 'ui:fate'
         const cat = sid.startsWith('ambient:') ? 'ambient' : 'ui'
-        void this.controller.audio.unlock().then(() =>
-          this.controller.receiveAudioCue({ version: 52, category: cat, soundId: sid }),
-        ).then(() => this.scheduleSync(0))
+        void this.controller.audio
+          .unlock()
+          .then(() => this.controller.receiveAudioCue({ version: 52, category: cat, soundId: sid }))
+          .then(() => this.scheduleSync(0))
       }
     })
   }
@@ -13706,21 +17280,33 @@ export class AuthoritativeGuiBridge {
     const lv = activeSlot?.level ?? snap?.actor.level ?? 1
     const portUrl = this.getPortraitAssetUrl(false)
     const clientMapId = String((this.client as unknown as { map?: { id?: string } }).map?.id ?? 'Arcanum1-024-fixed')
-    const liveLocLabel = clientMapId === 'Arcanum1-024-fixed'
-      ? (this.retailGameAreas[String(this.currentOverlandAreaId)]?.name
-        ?? (snap?.overland.currentLocationId ?? 'shrouded-hills').replace(/^loc:/, '').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()))
-      : clientMapId
+    const liveLocLabel =
+      clientMapId === 'Arcanum1-024-fixed'
+        ? (this.retailGameAreas[String(this.currentOverlandAreaId)]?.name ??
+          (snap?.overland.currentLocationId ?? 'shrouded-hills')
+            .replace(/^loc:/, '')
+            .replace(/-/g, ' ')
+            .replace(/\b\w/g, c => c.toUpperCase()))
+        : clientMapId
     const locLabel = activeSlot?.locationLabel ?? liveLocLabel
     const displaySlotName = activeSlot?.slot ?? (this.saveSlotName || 'Auto-Save')
     const displayHeroName = activeSlot?.heroName ?? this.heroIdentity.name
-    const displayStory = this.describeStoryStateSummary(activeSlot?.storyState ?? this.retailStoryState, activeSlot?.mapId ?? clientMapId)
+    const displayStory = this.describeStoryStateSummary(
+      activeSlot?.storyState ?? this.retailStoryState,
+      activeSlot?.mapId ?? clientMapId,
+    )
     const displayDate = activeSlot?.savedAt ? activeSlot.savedAt.slice(0, 10) : '1/3/1885'
-    const displayTime = activeSlot?.savedAt && activeSlot.savedAt.length > 11 ? activeSlot.savedAt.slice(11, 19) : '16:25:02'
+    const displayTime =
+      activeSlot?.savedAt && activeSlot.savedAt.length > 11 ? activeSlot.savedAt.slice(11, 19) : '16:25:02'
 
     // Full 800x600 Save/Load stage matching retail Wine capture 20261212T234005736761Z-parity-loadgame.png
     const host = ensureOverlayHost(saveWin, 'save-system', { left: 0, top: 0, width: 800, height: 600 })
     if (!host) return
-    if (typeof document !== 'undefined' && host.contains(document.activeElement) && document.activeElement?.classList.contains('oa-save-input')) {
+    if (
+      typeof document !== 'undefined' &&
+      host.contains(document.activeElement) &&
+      document.activeElement?.classList.contains('oa-save-input')
+    ) {
       return
     }
 
@@ -13730,11 +17316,16 @@ export class AuthoritativeGuiBridge {
         <div class="oa-saveload-mid">
           <div class="oa-saveload-list" role="listbox" aria-label="Saved Games">
             <button type="button" class="oa-saveload-row${!activeSlot ? ' is-selected' : ''}" data-select-slot="__new__">&lt;New Save Game&gt;</button>
-            ${slots.length === 0
-              ? `<button type="button" class="oa-saveload-row" data-select-slot="Auto-Save">Auto-Save</button>`
-              : slots.map(s =>
-                  `<button type="button" class="oa-saveload-row${activeSlot?.slot === s.slot ? ' is-selected' : ''}" data-select-slot="${escapeHtml(s.slot)}" data-load-slot="${escapeHtml(s.slot)}">${escapeHtml(s.slot)}</button>`,
-                ).join('')}
+            ${
+              slots.length === 0
+                ? `<button type="button" class="oa-saveload-row" data-select-slot="Auto-Save">Auto-Save</button>`
+                : slots
+                    .map(
+                      s =>
+                        `<button type="button" class="oa-saveload-row${activeSlot?.slot === s.slot ? ' is-selected' : ''}" data-select-slot="${escapeHtml(s.slot)}" data-load-slot="${escapeHtml(s.slot)}">${escapeHtml(s.slot)}</button>`,
+                    )
+                    .join('')
+            }
           </div>
           <button type="button" class="oa-saveload-del-btn" data-del-slot="${activeSlot ? escapeHtml(activeSlot.slot) : ''}" ${activeSlot ? '' : 'disabled'} title="Delete Selected Save"></button>
 
@@ -13771,15 +17362,25 @@ export class AuthoritativeGuiBridge {
       </div>`
 
     const input = host.querySelector<HTMLInputElement>('.oa-save-input')
-    input?.addEventListener('input', () => { this.saveSlotName = input.value.trim() || 'campaign-1' })
-    host.querySelector<HTMLButtonElement>('[data-save-new]')?.addEventListener('click', () => { void this.saveCampaignSlot(this.saveSlotName) })
+    input?.addEventListener('input', () => {
+      this.saveSlotName = input.value.trim() || 'campaign-1'
+    })
+    host.querySelector<HTMLButtonElement>('[data-save-new]')?.addEventListener('click', () => {
+      void this.saveCampaignSlot(this.saveSlotName)
+    })
     host.querySelector<HTMLButtonElement>('[data-save-accept]')?.addEventListener('click', () => {
       if (activeSlot) void this.loadCampaignSlot(activeSlot.slot)
       else void this.saveCampaignSlot(this.saveSlotName)
     })
-    host.querySelector<HTMLButtonElement>('[data-save-back]')?.addEventListener('click', () => { this.closeAllModalWindows() })
-    host.querySelector<HTMLButtonElement>('[data-quicksave]')?.addEventListener('click', () => { void this.saveCampaignSlot('quicksave') })
-    host.querySelector<HTMLButtonElement>('[data-quickload]')?.addEventListener('click', () => { void this.loadCampaignSlot('quicksave') })
+    host.querySelector<HTMLButtonElement>('[data-save-back]')?.addEventListener('click', () => {
+      this.closeAllModalWindows()
+    })
+    host.querySelector<HTMLButtonElement>('[data-quicksave]')?.addEventListener('click', () => {
+      void this.saveCampaignSlot('quicksave')
+    })
+    host.querySelector<HTMLButtonElement>('[data-quickload]')?.addEventListener('click', () => {
+      void this.loadCampaignSlot('quicksave')
+    })
     host.querySelectorAll<HTMLButtonElement>('[data-select-slot]').forEach(btn => {
       btn.onclick = () => {
         const s = btn.getAttribute('data-select-slot')
@@ -13800,6 +17401,8 @@ export class AuthoritativeGuiBridge {
       const s = (e.currentTarget as HTMLElement).getAttribute('data-del-slot')
       if (s) void this.deleteCampaignSlot(s)
     })
-    host.querySelector<HTMLButtonElement>('[data-ckpt-save]')?.addEventListener('click', () => { void this.client.saveCheckpoint() })
+    host.querySelector<HTMLButtonElement>('[data-ckpt-save]')?.addEventListener('click', () => {
+      void this.client.saveCheckpoint()
+    })
   }
 }

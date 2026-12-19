@@ -46,11 +46,11 @@ tail.
 
 The animation callbacks preserve their differing order and failure behavior:
 
-| Callback | Behavior |
-| --- | --- |
-| `42E4B0` | Set current AID and frame `+48` before clip lookup. A missing clip logs, uses 100 ms, sets running and returns success. |
-| `42E460` | Test unconsciousness; it does not substitute a death or AID query. |
-| `42E590` | Apply can-act/turn/AP gates, look up the clip, then write current/frame AID. Missing art uses 100 ms, asserts and resumes the original branch. |
+| Callback | Behavior                                                                                                                                                                               |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `42E4B0` | Set current AID and frame `+48` before clip lookup. A missing clip logs, uses 100 ms, sets running and returns success.                                                                |
+| `42E460` | Test unconsciousness; it does not substitute a death or AID query.                                                                                                                     |
+| `42E590` | Apply can-act/turn/AP gates, look up the clip, then write current/frame AID. Missing art uses 100 ms, asserts and resumes the original branch.                                         |
 | `42CC80` | Keep the original Stoned/status gates, FallDown/Kneel/death exceptions and Throw/Flags2 gate. Mark action frames before advancement; clear running at the missing/last frame branches. |
 
 These kernels live in `OriginalKnockdown.ts`. The shared numeric goal runner

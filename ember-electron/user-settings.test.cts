@@ -9,11 +9,12 @@ const root = path.resolve(__dirname, '..')
 const scratchRoot = path.join(root, 'local-tmp')
 fs.mkdirSync(scratchRoot, { recursive: true })
 
-const {
-  readUserSettings,
-  writeUserSettings,
-} = require(path.join(root, 'dist-electron/user-settings.cjs')) as typeof import('./user-settings.cjs')
-const { MainAssetHost } = require(path.join(root, '@openarcanum/agate/dist/host-services.cjs')) as typeof import('@openarcanum/agate/host-services')
+const { readUserSettings, writeUserSettings } = require(
+  path.join(root, 'dist-electron/user-settings.cjs'),
+) as typeof import('./user-settings.cjs')
+const { MainAssetHost } = require(
+  path.join(root, '@openarcanum/agate/dist/host-services.cjs'),
+) as typeof import('@openarcanum/agate/host-services')
 
 function writeMinimalZip(filePath: string, entries: readonly { name: string; content: Buffer }[]): void {
   const localChunks: Buffer[] = []
@@ -113,4 +114,3 @@ test('MainAssetHost mounts .oamod module archives and enforces loose disk overri
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
-

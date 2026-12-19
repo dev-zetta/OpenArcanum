@@ -5,12 +5,8 @@
     "moduleResolution": "NodeNext",
     "moduleDetection": "force",
     "noEmit": true,
-    "types": [
-      "node"
-    ],
+    "types": ["node"],
     "esModuleInterop": true
   },
-  "include": [
-    "@openarcanum/agate/tools/recover-*.cts"
-  ]
+  "include": ["@openarcanum/agate/tools/recover-*.cts"]
 }

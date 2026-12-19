@@ -366,6 +366,7 @@ including through a genuine active draft. It still reports `executable=false`
 and `persisted=false`. Native motion and the skill14/tool/Fate/witness adapters,
 normal terminal cleanup and pending-action checkpoints remain incomplete. No
 client command or normal script service is opened by this milestone.
+
 ## Initial callback verification (state397)
 
 Strict TS7 checks pass for the formats, engine and changed tests; all156
@@ -628,7 +629,6 @@ unfinished. Pending item-use saves and normal SCR79/client targeted dispatch
 remain unavailable; status is executable=false/persisted=false. Rendered and
 Wine parity for this new native pose remain unverified.
 
-
 ## Native PC next-tile observation (state401)
 
 Goal61 row1 now executes `4270B0`/`427110` in the actual PC common callback.
@@ -684,7 +684,6 @@ actual publication checks. All scratch/logs remain project-local. Heap and
 semi-space caps remain512/8MiB, focused data1GiB and original scenes8GiB;
 maximum final scene child RSS was725776KiB. The protected retail-script
 builder, executable, Git index and HEAD remain unchanged.
-
 
 ## Native PC movement frames (state402)
 
@@ -767,7 +766,6 @@ All scratch and logs remain project-local. Caps remain512/8MiB heap/semi-space,
 focused data1GiB and original scenes8GiB; peak final scene child RSS was
 728284KiB. Protected builder, reference PE, Git index and HEAD are unchanged.
 
-
 ## Native PC tile crossing (state403)
 
 The selected Goal61 row2 now connects `43E770` to the PC's genuine Motion,
@@ -838,7 +836,6 @@ transaction-proof bug, which was fixed and retested. No acceptance assertions
 were removed. All scratch/logs remain project-local; existing caps are unchanged.
 Peak final scene child RSS was 737368KiB. Protected builder, reference PE,
 Git index and HEAD are unchanged.
-
 
 ## Native center checks and complete Door approach (state404)
 
@@ -930,7 +927,6 @@ unchanged; peak final scene child RSS was 688492KiB. Rendered/Wine parity,
 real-time performance, other actor targets, nonempty Trap effects, wet/slip/fall,
 Wading changes, nonempty jump requests, sector crossings and full item-use
 remain separate unfinished requirements of the active game-engine goal.
-
 
 ## Correct tool operand, ownership and completed task lifetime (state405)
 
@@ -1206,7 +1202,6 @@ Generic tools, other skills/actors, automatic pursuit/attacks, active-PC40
 restore and normal player/SCR79 dispatch remain open. The engine goal remains
 active; this milestone supersedes state407's missing4A9650 boundary for the
 verified guard.
-
 
 ## Shared PC action movement service (2026-11-10)
 

@@ -10,7 +10,7 @@ import Utils from '../../misc/Utils'
 // 'E505FDB5-0E4E-11D4-8F1D-00E02920220C'
 
 export default class Npc extends System {
-  declare limitTo: (string)[]
+  declare limitTo: string[]
 
   /**
    *
@@ -27,10 +27,7 @@ export default class Npc extends System {
    * @param elapsed
    */
   update(entity: Entity, elapsed: number) {
-    this.limitTo = [
-      `E505FDB4-0E4E-11D4-8F1D-00E02920220C`,
-      "E505FDB5-0E4E-11D4-8F1D-00E02920220C"
-    ]
+    this.limitTo = [`E505FDB4-0E4E-11D4-8F1D-00E02920220C`, 'E505FDB5-0E4E-11D4-8F1D-00E02920220C']
 
     super.update(entity, elapsed)
 
@@ -57,7 +54,7 @@ export default class Npc extends System {
         types: [Enums.Entity.Npc, Enums.Entity.Pc],
         center: base.location,
         range: critter.getViewRange(),
-        ignore: [entity]
+        ignore: [entity],
       })
     }
 

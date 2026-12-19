@@ -11,9 +11,9 @@ export default class BruteForceCollisionDetection {
   constructor(options: CollisionOptions = {}) {
     this.options = Object.assign(
       {
-        autoResolve: true
+        autoResolve: true,
       },
-      options
+      options,
     )
     this.collisionPairs = {}
   }
@@ -40,12 +40,7 @@ export default class BruteForceCollisionDetection {
     // check for no-collision first
     let o1Box = getBox(o1)
     let o2Box = getBox(o2)
-    if (
-      o1Box.xMin > o2Box.xMax ||
-      o1Box.yMin > o2Box.yMax ||
-      o2Box.xMin > o1Box.xMax ||
-      o2Box.yMin > o1Box.yMax
-    )
+    if (o1Box.xMin > o2Box.xMax || o1Box.yMin > o2Box.yMax || o2Box.xMin > o1Box.xMax || o2Box.yMin > o1Box.yMax)
       return false
 
     if (!this.options.autoResolve) return true
@@ -113,10 +108,10 @@ export default class BruteForceCollisionDetection {
     if (this.findCollision(o1, o2)) {
       if (!(pairId in this.collisionPairs)) {
         this.collisionPairs[pairId] = true
-        this.gameEngine.events.emit(`collisionStart`, {o1, o2})
+        this.gameEngine.events.emit(`collisionStart`, { o1, o2 })
       }
     } else if (pairId in this.collisionPairs) {
-      this.gameEngine.events.emit(`collisionStop`, {o1, o2})
+      this.gameEngine.events.emit(`collisionStop`, { o1, o2 })
       delete this.collisionPairs[pairId]
     }
   }
@@ -129,15 +124,11 @@ export default class BruteForceCollisionDetection {
     // delete non existant object pairs
     for (let pairId in this.collisionPairs)
       if (this.collisionPairs.hasOwnProperty(pairId))
-        if (
-          keys.indexOf(pairId.split(`,`)[0]) === -1 ||
-          keys.indexOf(pairId.split(`,`)[1]) === -1
-        )
+        if (keys.indexOf(pairId.split(`,`)[0]) === -1 || keys.indexOf(pairId.split(`,`)[1]) === -1)
           delete this.collisionPairs[pairId]
 
     // check all pairs
-    for (let k1 of keys)
-      for (let k2 of keys) if (k2 > k1) this.checkPair(k1, k2)
+    for (let k1 of keys) for (let k2 of keys) if (k2 > k1) this.checkPair(k1, k2)
   }
 }
 
@@ -147,6 +138,6 @@ function getBox(o: PhysicsObject) {
     xMin: o.position.x,
     xMax: o.position.x + o.width,
     yMin: o.position.y,
-    yMax: o.position.y + o.height
+    yMax: o.position.y + o.height,
   }
 }

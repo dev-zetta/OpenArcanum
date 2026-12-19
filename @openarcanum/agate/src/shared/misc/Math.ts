@@ -7,7 +7,6 @@
 
 //Math.random = stdlib.math.base.random.randu;
 
-
 const xorshift = require('xorshift') as { random(): number }
 
 Math.random = () => xorshift.random()

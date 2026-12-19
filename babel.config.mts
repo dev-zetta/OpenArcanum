@@ -4,19 +4,28 @@ import { babelCompatSupport, templateCompatSupport } from '@embroider/compat/bab
 
 export default {
   plugins: [
-    ['babel-plugin-ember-template-compilation', {
-      enableLegacyModules: ['ember-cli-htmlbars', 'htmlbars-inline-precompile'],
-      transforms: [...templateCompatSupport()],
-    }],
-    ['module:decorator-transforms', {
-      runtime: { import: fileURLToPath(import.meta.resolve('decorator-transforms/runtime-esm')) },
-    }],
+    [
+      'babel-plugin-ember-template-compilation',
+      {
+        enableLegacyModules: ['ember-cli-htmlbars', 'htmlbars-inline-precompile'],
+        transforms: [...templateCompatSupport()],
+      },
+    ],
+    [
+      'module:decorator-transforms',
+      {
+        runtime: { import: fileURLToPath(import.meta.resolve('decorator-transforms/runtime-esm')) },
+      },
+    ],
     ['@babel/plugin-transform-typescript', { allowDeclareFields: true }],
-    ['@babel/plugin-transform-runtime', {
-      absoluteRuntime: dirname(fileURLToPath(import.meta.url)),
-      useESModules: true,
-      regenerator: false,
-    }],
+    [
+      '@babel/plugin-transform-runtime',
+      {
+        absoluteRuntime: dirname(fileURLToPath(import.meta.url)),
+        useESModules: true,
+        regenerator: false,
+      },
+    ],
     ...babelCompatSupport(),
   ],
   generatorOpts: { compact: false },

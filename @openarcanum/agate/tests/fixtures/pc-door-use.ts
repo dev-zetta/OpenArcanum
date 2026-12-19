@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Owned runtime fixture. No retail script code or Source-owner capabilities.
 import {
-  bindDataStore, defineDataKeys, defineScript, flow, schemaFromDataKeys,
-  type ScriptFlow, type ServerScriptContext,
+  bindDataStore,
+  defineDataKeys,
+  defineScript,
+  flow,
+  schemaFromDataKeys,
+  type ScriptFlow,
+  type ServerScriptContext,
 } from '@openarcanum/script-api'
 
 type UseOutcome = 0 | 1 | 2

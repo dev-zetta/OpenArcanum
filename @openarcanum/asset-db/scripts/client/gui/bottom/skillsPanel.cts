@@ -17,8 +17,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:useActiveSkill`, `prowl`)
-        }
-      }
+        },
+      },
     },
     pickPocketSkillBtn: {
       type: `button`,
@@ -29,8 +29,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:useActiveSkill`, `pickpocket`)
-        }
-      }
+        },
+      },
     },
     trapsSkillBtn: {
       type: `button`,
@@ -41,8 +41,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:useActiveSkill`, `spot-traps`)
-        }
-      }
+        },
+      },
     },
     repairSkillBtn: {
       type: `button`,
@@ -53,10 +53,10 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:useActiveSkill`, `repair`)
-        }
-      }
-    }
-  }
+        },
+      },
+    },
+  },
 } satisfies WidgetDefinition
 
 export = definition

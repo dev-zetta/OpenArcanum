@@ -5,7 +5,10 @@ import { defineScript, flow } from '@openarcanum/script-api'
  * retail Food/30282: it grants free recovery at a station and consumes no item.
  * All reads and both heals share one authoritative transaction. */
 export default defineScript({
-  apiVersion: 1, id: 'combat:recovery-station', name: 'Workshop recovery station', realm: 'server',
+  apiVersion: 1,
+  id: 'combat:recovery-station',
+  name: 'Workshop recovery station',
+  realm: 'server',
   entryPoints: {
     0(ctx) {
       const adventurer = ctx.triggerer

@@ -54,8 +54,8 @@ class GuiNumberSpinner extends GuiWidget {
         events: {
           click(_event) {
             self.adjustValue(-1)
-          }
-        }
+          },
+        },
       },
 
       text: {
@@ -65,8 +65,8 @@ class GuiNumberSpinner extends GuiWidget {
         value: options ? options.value || 0 : 0,
         style: {
           textAlign: `center`,
-          lineHeight: `21px`
-        }
+          lineHeight: `21px`,
+        },
       },
 
       right: {
@@ -76,9 +76,9 @@ class GuiNumberSpinner extends GuiWidget {
         events: {
           click(_event) {
             self.adjustValue(+1)
-          }
-        }
-      }
+          },
+        },
+      },
     })
   }
 }

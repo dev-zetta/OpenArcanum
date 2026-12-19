@@ -26,22 +26,102 @@ export interface SkillTrainingPerks {
 }
 
 export const SKILL_TRAINING_PERKS: Readonly<Record<CharacterSkillId, SkillTrainingPerks>> = Object.freeze({
-  bow: { skillId: 'bow', apprentice: 'Faster bow draw (+speed)', expert: 'Fires two arrows per attack', master: 'No range penalty with bows' },
-  dodge: { skillId: 'dodge', apprentice: 'Reduced critical miss penalty', expert: 'No critical miss penalty on dodge', master: 'Reduced chance to be critically hit' },
-  melee: { skillId: 'melee', apprentice: 'Faster melee swing (+speed)', expert: 'No critical miss penalty in melee', master: 'No penalty to called shots in melee' },
-  throwing: { skillId: 'throwing', apprentice: 'Extended throwing range', expert: 'No range penalty on thrown attacks', master: 'Thrown weapons return to hand' },
-  backstab: { skillId: 'backstab', apprentice: 'Increased backstab multiplier', expert: 'Backstab works with swords and axes', master: 'Higher critical chance on backstab' },
-  'pick-pocket': { skillId: 'pick-pocket', apprentice: 'Ignore item size penalty', expert: 'Steal equipped items except armor', master: 'Cannot be caught on failed attempts' },
-  prowling: { skillId: 'prowling', apprentice: 'No lighting penalty while prowling', expert: 'Move at full walk speed while prowling', master: 'Remain hidden even while attacking' },
-  'spot-trap': { skillId: 'spot-trap', apprentice: 'Increased trap detection radius', expert: 'Detect magickal traps', master: 'Automatic trap detection on sight' },
-  gambling: { skillId: 'gambling', apprentice: 'Higher stakes unlocked', expert: 'Gamble for merchant inventory items', master: 'Gamble for unique/equipped items' },
-  haggle: { skillId: 'haggle', apprentice: 'Improved buy/sell prices', expert: 'Sell any item type to any merchant', master: 'Merchants pay full base value' },
-  heal: { skillId: 'heal', apprentice: 'Increased bandage healing amount', expert: 'Heal scars and minor injuries', master: 'Heal all scars and restore full health' },
-  persuasion: { skillId: 'persuasion', apprentice: 'One extra follower slot', expert: 'Followers ignore alignment conflicts', master: 'Any willing follower joins regardless of alignment' },
-  repair: { skillId: 'repair', apprentice: 'Reduced max-condition loss on repair', expert: 'Repair damaged items to near-full', master: 'Zero max-condition loss on repair' },
-  firearms: { skillId: 'firearms', apprentice: 'Reduced range penalty', expert: 'Reduced lighting and cover penalties', master: 'No range penalty with firearms' },
-  'pick-locks': { skillId: 'pick-locks', apprentice: 'Faster lockpicking', expert: 'Never jam locks on failure', master: 'Unlock all mechanical locks reliably' },
-  'disarm-traps': { skillId: 'disarm-traps', apprentice: 'Salvage trap components', expert: 'Never trigger traps on failed disarm', master: 'Disarm mechanical and magickal traps' },
+  bow: {
+    skillId: 'bow',
+    apprentice: 'Faster bow draw (+speed)',
+    expert: 'Fires two arrows per attack',
+    master: 'No range penalty with bows',
+  },
+  dodge: {
+    skillId: 'dodge',
+    apprentice: 'Reduced critical miss penalty',
+    expert: 'No critical miss penalty on dodge',
+    master: 'Reduced chance to be critically hit',
+  },
+  melee: {
+    skillId: 'melee',
+    apprentice: 'Faster melee swing (+speed)',
+    expert: 'No critical miss penalty in melee',
+    master: 'No penalty to called shots in melee',
+  },
+  throwing: {
+    skillId: 'throwing',
+    apprentice: 'Extended throwing range',
+    expert: 'No range penalty on thrown attacks',
+    master: 'Thrown weapons return to hand',
+  },
+  backstab: {
+    skillId: 'backstab',
+    apprentice: 'Increased backstab multiplier',
+    expert: 'Backstab works with swords and axes',
+    master: 'Higher critical chance on backstab',
+  },
+  'pick-pocket': {
+    skillId: 'pick-pocket',
+    apprentice: 'Ignore item size penalty',
+    expert: 'Steal equipped items except armor',
+    master: 'Cannot be caught on failed attempts',
+  },
+  prowling: {
+    skillId: 'prowling',
+    apprentice: 'No lighting penalty while prowling',
+    expert: 'Move at full walk speed while prowling',
+    master: 'Remain hidden even while attacking',
+  },
+  'spot-trap': {
+    skillId: 'spot-trap',
+    apprentice: 'Increased trap detection radius',
+    expert: 'Detect magickal traps',
+    master: 'Automatic trap detection on sight',
+  },
+  gambling: {
+    skillId: 'gambling',
+    apprentice: 'Higher stakes unlocked',
+    expert: 'Gamble for merchant inventory items',
+    master: 'Gamble for unique/equipped items',
+  },
+  haggle: {
+    skillId: 'haggle',
+    apprentice: 'Improved buy/sell prices',
+    expert: 'Sell any item type to any merchant',
+    master: 'Merchants pay full base value',
+  },
+  heal: {
+    skillId: 'heal',
+    apprentice: 'Increased bandage healing amount',
+    expert: 'Heal scars and minor injuries',
+    master: 'Heal all scars and restore full health',
+  },
+  persuasion: {
+    skillId: 'persuasion',
+    apprentice: 'One extra follower slot',
+    expert: 'Followers ignore alignment conflicts',
+    master: 'Any willing follower joins regardless of alignment',
+  },
+  repair: {
+    skillId: 'repair',
+    apprentice: 'Reduced max-condition loss on repair',
+    expert: 'Repair damaged items to near-full',
+    master: 'Zero max-condition loss on repair',
+  },
+  firearms: {
+    skillId: 'firearms',
+    apprentice: 'Reduced range penalty',
+    expert: 'Reduced lighting and cover penalties',
+    master: 'No range penalty with firearms',
+  },
+  'pick-locks': {
+    skillId: 'pick-locks',
+    apprentice: 'Faster lockpicking',
+    expert: 'Never jam locks on failure',
+    master: 'Unlock all mechanical locks reliably',
+  },
+  'disarm-traps': {
+    skillId: 'disarm-traps',
+    apprentice: 'Salvage trap components',
+    expert: 'Never trigger traps on failed disarm',
+    master: 'Disarm mechanical and magickal traps',
+  },
 })
 
 export interface ActorTrainingState {
@@ -77,16 +157,14 @@ export function applySkillTraining(options: {
     )
   }
   if (req.requiresMasteryQuest && !options.masteryQuestCompleted) {
-    throw Object.assign(
-      new Error(`${options.skillId} master training requires completing the mastery quest`),
-      { code: 'MASTERY_QUEST_REQUIRED' },
-    )
+    throw Object.assign(new Error(`${options.skillId} master training requires completing the mastery quest`), {
+      code: 'MASTERY_QUEST_REQUIRED',
+    })
   }
   if (options.availableGold < req.goldCost) {
-    throw Object.assign(
-      new Error(`${options.skillId} ${req.name} training costs ${req.goldCost} Gold`),
-      { code: 'INSUFFICIENT_GOLD' },
-    )
+    throw Object.assign(new Error(`${options.skillId} ${req.name} training costs ${req.goldCost} Gold`), {
+      code: 'INSUFFICIENT_GOLD',
+    })
   }
   const nextTiers = { ...options.state.tiers, [options.skillId]: options.targetTier }
   const perks = SKILL_TRAINING_PERKS[options.skillId]
@@ -194,7 +272,9 @@ export function getAutoLevelScheme(id: string): AutoLevelScheme {
 
 export function validateAutoLevelScheme(scheme: AutoLevelScheme): void {
   if (!scheme.id || !scheme.steps.length) {
-    throw Object.assign(new Error('Auto-level scheme must have an id and at least one step'), { code: 'INVALID_SCHEME' })
+    throw Object.assign(new Error('Auto-level scheme must have an id and at least one step'), {
+      code: 'INVALID_SCHEME',
+    })
   }
   for (let i = 0; i < scheme.steps.length; i++) {
     const step = scheme.steps[i]!
@@ -216,10 +296,22 @@ export interface AutoLevelPlanResult {
 }
 
 const SKILL_KEY_STAT: Readonly<Record<CharacterSkillId, AttributeId>> = Object.freeze({
-  bow: 'dexterity', dodge: 'dexterity', melee: 'dexterity', throwing: 'dexterity',
-  backstab: 'dexterity', 'pick-pocket': 'dexterity', prowling: 'perception', 'spot-trap': 'perception',
-  gambling: 'intelligence', haggle: 'willpower', heal: 'intelligence', persuasion: 'charisma',
-  repair: 'intelligence', firearms: 'perception', 'pick-locks': 'dexterity', 'disarm-traps': 'perception',
+  bow: 'dexterity',
+  dodge: 'dexterity',
+  melee: 'dexterity',
+  throwing: 'dexterity',
+  backstab: 'dexterity',
+  'pick-pocket': 'dexterity',
+  prowling: 'perception',
+  'spot-trap': 'perception',
+  gambling: 'intelligence',
+  haggle: 'willpower',
+  heal: 'intelligence',
+  persuasion: 'charisma',
+  repair: 'intelligence',
+  firearms: 'perception',
+  'pick-locks': 'dexterity',
+  'disarm-traps': 'perception',
 })
 
 /**

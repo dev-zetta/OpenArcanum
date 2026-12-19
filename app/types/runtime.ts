@@ -1,27 +1,33 @@
-import type {SchematicState} from '../../@openarcanum/agate/src/client/ClientSchematicTypes'
-import type {PrivateExpertise} from '../../@openarcanum/agate/src/client/PrivateInventoryTypes'
-import type {MovementMode,MovementModeState} from '../../@openarcanum/agate/src/shared/MovementModes'
-export type {MovementMode,MovementModeState}
+import type { SchematicState } from '../../@openarcanum/agate/src/client/ClientSchematicTypes'
+import type { PrivateExpertise } from '../../@openarcanum/agate/src/client/PrivateInventoryTypes'
+import type { MovementMode, MovementModeState } from '../../@openarcanum/agate/src/shared/MovementModes'
+export type { MovementMode, MovementModeState }
 import type { CreationState, CreationBuild } from '../../@openarcanum/agate/src/client/ClientCreationTypes'
 export type { CreationState, CreationBuild }
 import type { ScriptMessageState } from '../../@openarcanum/agate/src/client/ClientScriptTypes'
-import type {NewspaperReading} from '../../@openarcanum/agate/src/client/NewspaperReading'
-import type {WrittenReading} from '../../@openarcanum/agate/src/client/WrittenReading'
+import type { NewspaperReading } from '../../@openarcanum/agate/src/client/NewspaperReading'
+import type { WrittenReading } from '../../@openarcanum/agate/src/client/WrittenReading'
 import type { CompanionState, CompanionOrder } from '../../@openarcanum/agate/src/client/ClientCompanionTypes'
 export type { CompanionState, CompanionOrder }
 import type { CarryingState } from '../../@openarcanum/agate/src/shared/character/CarryWeight'
-import type { EquipmentSlot, EquipmentView, PrivateItemUse, PrivateItemTransfer, PrivateAmmunition } from '../../@openarcanum/agate/src/client/PrivateInventoryTypes'
+import type {
+  EquipmentSlot,
+  EquipmentView,
+  PrivateItemUse,
+  PrivateItemTransfer,
+  PrivateAmmunition,
+} from '../../@openarcanum/agate/src/client/PrivateInventoryTypes'
 import type { NativeCombatMode } from '../../@openarcanum/agate/src/shared/equipment/Equipment'
 export type { EquipmentSlot, EquipmentView }
 import type { CombatState, CombatSnapshot } from '../../@openarcanum/agate/src/client/ClientCombatTypes'
-import type {ResourcesSnapshot} from '../../@openarcanum/agate/src/client/ClientResourcesTypes'
-export type {ResourcesSnapshot}
+import type { ResourcesSnapshot } from '../../@openarcanum/agate/src/client/ClientResourcesTypes'
+export type { ResourcesSnapshot }
 export type { CombatState }
 import type { TravelState, TravelSnapshot } from '../../@openarcanum/agate/src/client/ClientTravelTypes'
-import type {TownmapState} from '../../@openarcanum/agate/src/client/ClientTownmapTypes'
-import type {ExamineState} from '../../@openarcanum/agate/src/client/ClientExamineTypes'
-export type {ExamineState}
-export type {TownmapState}
+import type { TownmapState } from '../../@openarcanum/agate/src/client/ClientTownmapTypes'
+import type { ExamineState } from '../../@openarcanum/agate/src/client/ClientExamineTypes'
+export type { ExamineState }
+export type { TownmapState }
 export type { TravelState }
 import type {
   BetaAudioCueEvent,
@@ -31,7 +37,14 @@ import type {
   BetaKickedEvent,
   BetaWorldTargetInfo,
 } from '../../@openarcanum/agate/src/shared/AuthorityProtocol'
-import type { CharacterAttribute, CharacterState, ConversationState, MerchantState, JournalState, SessionActor } from '../../@openarcanum/agate/src/client/SessionTypes'
+import type {
+  CharacterAttribute,
+  CharacterState,
+  ConversationState,
+  MerchantState,
+  JournalState,
+  SessionActor,
+} from '../../@openarcanum/agate/src/client/SessionTypes'
 import type { DesktopBridge as FullDesktopBridge } from '../../ember-electron/desktop-contracts.cjs'
 export type { CharacterAttribute as AttributeRow, CharacterState, ConversationState, MerchantState, JournalState }
 
@@ -63,7 +76,9 @@ export interface DataFileSystem {
   readFileSync(path: string, encoding: 'utf8'): string
 }
 
-export interface DataPaths { join(...parts: string[]): string }
+export interface DataPaths {
+  join(...parts: string[]): string
+}
 
 export interface DesktopRequire {
   (name: 'node:fs'): DataFileSystem
@@ -76,7 +91,21 @@ export type MicroProfilerBridge = Pick<Required<FullDesktopBridge>, 'profileLoca
   Pick<FullDesktopBridge, 'profileRemote' | 'saveProfile'> &
   Partial<Pick<FullDesktopBridge, 'profileRefreshTiming'>>
 export type DesktopBridge = Pick<FullDesktopBridge, 'config' | 'startLocalServer' | 'stopLocalServer'> &
-  Partial<Pick<FullDesktopBridge, 'getDataStatus' | 'getRendererRuntime' | 'assets' | 'clientScripts' | 'compatibilityMode' | 'reportUiTestsDone' | 'getLocalServerState' | 'videoProfileControl' | 'platform' | 'versions'>> &
+  Partial<
+    Pick<
+      FullDesktopBridge,
+      | 'getDataStatus'
+      | 'getRendererRuntime'
+      | 'assets'
+      | 'clientScripts'
+      | 'compatibilityMode'
+      | 'reportUiTestsDone'
+      | 'getLocalServerState'
+      | 'videoProfileControl'
+      | 'platform'
+      | 'versions'
+    >
+  > &
   Partial<MicroProfilerBridge>
 export type LocalAuthoritySession = Awaited<ReturnType<DesktopBridge['startLocalServer']>>
 export interface RemoteAuthoritySession {
@@ -88,12 +117,36 @@ export interface RemoteAuthoritySession {
   remote: true
 }
 
-export interface DisplayTarget { id: string; label?: string; reason?: string }
-export interface DoorTarget extends DisplayTarget { open: boolean; locked?: boolean }
-export interface ContainerTarget extends DisplayTarget { locked?: boolean }
-export interface ItemRow extends DisplayTarget { label: string; quantity: number; type: string; prototypeId?: number; ammunition?: PrivateAmmunition; canDrop?: boolean; weight?: number; equipSlots?: EquipmentSlot[]; equippedSlot?: EquipmentSlot; use?: PrivateItemUse; transfer?: PrivateItemTransfer }
+export interface DisplayTarget {
+  id: string
+  label?: string
+  reason?: string
+}
+export interface DoorTarget extends DisplayTarget {
+  open: boolean
+  locked?: boolean
+}
+export interface ContainerTarget extends DisplayTarget {
+  locked?: boolean
+}
+export interface ItemRow extends DisplayTarget {
+  label: string
+  quantity: number
+  type: string
+  prototypeId?: number
+  ammunition?: PrivateAmmunition
+  canDrop?: boolean
+  weight?: number
+  equipSlots?: EquipmentSlot[]
+  equippedSlot?: EquipmentSlot
+  use?: PrivateItemUse
+  transfer?: PrivateItemTransfer
+}
 
-export interface OperationState { status: string; message: string }
+export interface OperationState {
+  status: string
+  message: string
+}
 export interface InteractionState extends OperationState {
   kind?: 'door' | 'corpse' | 'container' | 'ground' | 'conversation' | 'script'
   targetId: string
@@ -103,10 +156,29 @@ export interface InteractionState extends OperationState {
   canPut?: boolean
   items?: ItemRow[]
 }
-export interface InventoryState extends OperationState { expertise?:PrivateExpertise; known: boolean; items: ItemRow[]; ownerId?: string; carrying?: CarryingState; equipment?: EquipmentView; nativeCombatMode?: NativeCombatMode; useTargets?: readonly {readonly id:string;readonly label:string}[] }
-export interface GroundState extends OperationState { action?: 'drop' | 'pickup'; targetId?: string }
-export interface PauseState extends OperationState { paused?: boolean; supported?: boolean; moving?: boolean }
-export interface CheckpointState extends OperationState { action?: 'save' | 'load'; savedAt?: string }
+export interface InventoryState extends OperationState {
+  expertise?: PrivateExpertise
+  known: boolean
+  items: ItemRow[]
+  ownerId?: string
+  carrying?: CarryingState
+  equipment?: EquipmentView
+  nativeCombatMode?: NativeCombatMode
+  useTargets?: readonly { readonly id: string; readonly label: string }[]
+}
+export interface GroundState extends OperationState {
+  action?: 'drop' | 'pickup'
+  targetId?: string
+}
+export interface PauseState extends OperationState {
+  paused?: boolean
+  supported?: boolean
+  moving?: boolean
+}
+export interface CheckpointState extends OperationState {
+  action?: 'save' | 'load'
+  savedAt?: string
+}
 
 export interface ClientEvents {
   'Game:Error': Error
@@ -116,12 +188,12 @@ export interface ClientEvents {
   'World:ConversationTargetsUpdated': DisplayTarget[]
   'Player:InteractionUpdated': InteractionState | null
   'Player:ScriptMessage': ScriptMessageState | null
-  'Player:NewspaperUpdated':NewspaperReading|null
-  'Player:WrittenUpdated':WrittenReading|null
+  'Player:NewspaperUpdated': NewspaperReading | null
+  'Player:WrittenUpdated': WrittenReading | null
   'Player:CheckpointUpdated': CheckpointState | null
   'Player:PauseUpdated': PauseState | null
   'Player:MovementModeUpdated': MovementModeState | null
-  'Player:SchematicsUpdated':SchematicState|null
+  'Player:SchematicsUpdated': SchematicState | null
   'Player:InventoryUpdated': InventoryState | null
   'Player:GroundUpdated': GroundState | null
   'Player:ConversationUpdated': ConversationState | null
@@ -162,11 +234,11 @@ export interface PortholeFrameInfo {
 export interface GameClient {
   examineState?: ExamineState | null
   scriptMessage?: ScriptMessageState | null
-  newspaperReading?:NewspaperReading|null
-  closeNewspaper?():void
-  writtenReading?:WrittenReading|null
-  closeWritten?():void
-  turnWrittenPage?(direction:-1|1):void
+  newspaperReading?: NewspaperReading | null
+  closeNewspaper?(): void
+  writtenReading?: WrittenReading | null
+  closeWritten?(): void
+  turnWrittenPage?(direction: -1 | 1): void
   events: ClientEventBus
   guiManager: import('./widgets').GuiManager
   player?: { id: string }
@@ -190,9 +262,9 @@ export interface GameClient {
   pauseState?: PauseState
   movementModeState?: MovementModeState | null
   setMovementMode?(mode: MovementMode): void
-  schematicState?:SchematicState|null
-  refreshSchematics?():Promise<unknown>
-  craftSchematic?(id:number):Promise<unknown>
+  schematicState?: SchematicState | null
+  refreshSchematics?(): Promise<unknown>
+  craftSchematic?(id: number): Promise<unknown>
   inventoryState?: InventoryState
   resourceState?: ResourcesSnapshot | null
   groundState?: GroundState
@@ -237,7 +309,7 @@ export interface GameClient {
   refreshCharacter(): Promise<unknown>
   spendCharacterPoint(statId: string): Promise<unknown>
   spendSkillPoint(skillId: string): Promise<unknown>
-  learnDiscipline?(disciplineId:string):Promise<unknown>
+  learnDiscipline?(disciplineId: string): Promise<unknown>
   saveCheckpoint(): Promise<{ savedAt: string }>
   loadCheckpoint(): Promise<{ savedAt: string }>
   setPaused(paused: boolean): Promise<unknown>
@@ -253,16 +325,25 @@ export interface GameClient {
 export interface GameEngine {
   client?: GameClient
   database?: unknown
-  createClient(canvas: HTMLCanvasElement, options: {
-    standaloneMode: true
-    moduleId?: 'inventory-workshop' | 'perception-workshop' | 'combat-workshop' | 'travel-workshop' | 'creation-workshop' | 'potion-expedition'
-    authoredGui?: false
-    regionalGroundAtlases?: true
-    mapId?: string
-    authoritySession: LocalAuthoritySession | RemoteAuthoritySession
-    scriptManifestPath?: string
-    signal: AbortSignal
-  }): Promise<GameClient>
+  createClient(
+    canvas: HTMLCanvasElement,
+    options: {
+      standaloneMode: true
+      moduleId?:
+        | 'inventory-workshop'
+        | 'perception-workshop'
+        | 'combat-workshop'
+        | 'travel-workshop'
+        | 'creation-workshop'
+        | 'potion-expedition'
+      authoredGui?: false
+      regionalGroundAtlases?: true
+      mapId?: string
+      authoritySession: LocalAuthoritySession | RemoteAuthoritySession
+      scriptManifestPath?: string
+      signal: AbortSignal
+    },
+  ): Promise<GameClient>
 }
 
 export interface RuntimeUtils {
@@ -286,7 +367,9 @@ export interface AGateRuntime {
   getAppUrl(path: string): string
   createEngine(): GameEngine
 }
-export interface RuntimeConstructor { new(configuration: RuntimeConfig): AGateRuntime }
+export interface RuntimeConstructor {
+  new (configuration: RuntimeConfig): AGateRuntime
+}
 
 declare global {
   var requireNode: DesktopRequire | undefined

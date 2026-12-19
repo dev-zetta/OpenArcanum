@@ -135,11 +135,11 @@ preserved separately and are not included in the passing claim.
 Private receipt root:
 `local-data/research/original-merchant-purchase-2026-10-16/runs/run4/`.
 
-| Receipt | SHA-256 |
-| --- | --- |
-| `manifest.json` | `03f722d766d1d5639e3f957becf1ce85a9eaedbcc49391fefc4dca2dd0bf6a14` |
+| Receipt                     | SHA-256                                                            |
+| --------------------------- | ------------------------------------------------------------------ |
+| `manifest.json`             | `03f722d766d1d5639e3f957becf1ce85a9eaedbcc49391fefc4dca2dd0bf6a14` |
 | `purchase/run1/report.json` | `3ae9ad57c2c0484d9c1cad835f7db5414bf65ecb42b49c0728935e360a36cedd` |
-| `restore/run1/report.json` | `483f64522ef0ad24af9d58a0c51fccd74b1a7c03aef1b546d9b33976def74ae8` |
+| `restore/run1/report.json`  | `483f64522ef0ad24af9d58a0c51fccd74b1a7c03aef1b546d9b33976def74ae8` |
 
 Final combined receipt:
 `local-data/test-results/2026-10-16-merchant-purchase/verification.json`,

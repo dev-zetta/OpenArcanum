@@ -6,10 +6,7 @@
   "mapId": "Inventory workshop",
   "license": "GPL-3.0-or-later",
   "data": "data",
-  "spawn": [
-    4,
-    4
-  ],
+  "spawn": [4, 4],
   "files": [
     "16086.json",
     "Gfx/2D/Container/Workshop/Box/0/North/Sprite.png",

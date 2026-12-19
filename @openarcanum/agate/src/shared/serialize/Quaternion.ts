@@ -21,7 +21,7 @@ class Quaternion extends Serializable {
       w: { type: 'float' },
       x: { type: 'float' },
       y: { type: 'float' },
-      z: { type: 'float' }
+      z: { type: 'float' },
     }
   }
 
@@ -55,9 +55,7 @@ class Quaternion extends Serializable {
       let axisAngle = this.toAxisAngle()
       return `[${round3(axisAngle.angle)},${axisAngle.axis.toString()}]`
     }
-    return `[${round3(this.w)}, ${round3(this.x)}, ${round3(this.y)}, ${round3(
-      this.z
-    )}]`
+    return `[${round3(this.w)}, ${round3(this.x)}, ${round3(this.y)}, ${round3(this.z)}]`
   }
 
   /**
@@ -109,13 +107,11 @@ class Quaternion extends Serializable {
     if (s > Math.PI) {
       s -= 2 * Math.PI
     }
-    return {axis, angle}
+    return { axis, angle }
   }
 
   normalize() {
-    let l = Math.sqrt(
-      this.x * this.x + this.y * this.y + this.z * this.z + this.w * this.w
-    )
+    let l = Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z + this.w * this.w)
     if (l === 0) {
       this.x = 0
       this.y = 0
@@ -164,76 +160,93 @@ class Quaternion extends Serializable {
   }
 
   /* eslint-disable */
-    /**
-     * multiply this quaternion by another, in-place
-     *
-     * @param {Quaternion} other The other quaternion
-     * @return {Quaternion} returns self
-     */
-    multiply(other: Quaternion) {
-        let aw = this.w, ax = this.x, ay = this.y, az = this.z;
-        let bw = other.w, bx = other.x, by = other.y, bz = other.z;
+  /**
+   * multiply this quaternion by another, in-place
+   *
+   * @param {Quaternion} other The other quaternion
+   * @return {Quaternion} returns self
+   */
+  multiply(other: Quaternion) {
+    let aw = this.w,
+      ax = this.x,
+      ay = this.y,
+      az = this.z
+    let bw = other.w,
+      bx = other.x,
+      by = other.y,
+      bz = other.z
 
-        this.x = ax * bw + aw * bx + ay * bz - az * by;
-        this.y = ay * bw + aw * by + az * bx - ax * bz;
-        this.z = az * bw + aw * bz + ax * by - ay * bx;
-        this.w = aw * bw - ax * bx - ay * by - az * bz;
+    this.x = ax * bw + aw * bx + ay * bz - az * by
+    this.y = ay * bw + aw * by + az * bx - ax * bz
+    this.z = az * bw + aw * bz + ax * by - ay * bx
+    this.w = aw * bw - ax * bx - ay * by - az * bz
 
-        return this;
-    }
-    /* eslint-enable */
+    return this
+  }
+  /* eslint-enable */
 
   /* eslint-disable */
-    /**
-     * Apply in-place slerp (spherical linear interpolation) to this quaternion,
-     * towards another quaternion.
-     *
-     * @param {Quaternion} target The target quaternion
-     * @param {Number} bending The percentage to interpolate
-     * @return {Quaternion} returns self
-     */
-    slerp(target: Quaternion, bending: number) {
+  /**
+   * Apply in-place slerp (spherical linear interpolation) to this quaternion,
+   * towards another quaternion.
+   *
+   * @param {Quaternion} target The target quaternion
+   * @param {Number} bending The percentage to interpolate
+   * @return {Quaternion} returns self
+   */
+  slerp(target: Quaternion, bending: number) {
+    if (bending <= 0) return this
+    if (bending >= 1) return this.copy(target)
 
-        if (bending <= 0) return this;
-        if (bending >= 1) return this.copy(target);
+    let aw = this.w,
+      ax = this.x,
+      ay = this.y,
+      az = this.z
+    let bw = target.w,
+      bx = target.x,
+      by = target.y,
+      bz = target.z
 
-        let aw = this.w, ax = this.x, ay = this.y, az = this.z;
-        let bw = target.w, bx = target.x, by = target.y, bz = target.z;
-
-        let cosHalfTheta = aw*bw + ax*bx + ay*by + az*bz;
-        if (cosHalfTheta < 0) {
-            this.set(-bw, -bx, -by, -bz);
-            cosHalfTheta = -cosHalfTheta;
-        } else {
-            this.copy(target);
-        }
-
-        if (cosHalfTheta >= 1.0) {
-            this.set(aw, ax, ay, az);
-            return this;
-        }
-
-        let sqrSinHalfTheta = 1.0 - cosHalfTheta*cosHalfTheta;
-        if (sqrSinHalfTheta < Number.EPSILON) {
-            let s = 1 - bending;
-            this.set(s*aw + bending*this.w, s*ax + bending*this.x, s*ay + bending*this.y, s*az + bending*this.z);
-            return this.normalize();
-        }
-
-        let sinHalfTheta = Math.sqrt(sqrSinHalfTheta);
-        let halfTheta = Math.atan2(sinHalfTheta, cosHalfTheta);
-        let delTheta = bending * halfTheta;
-        if (Math.abs(delTheta) > MAX_DEL_THETA)
-            delTheta = MAX_DEL_THETA * Math.sign(delTheta);
-        let ratioA = Math.sin(halfTheta - delTheta)/sinHalfTheta;
-        let ratioB = Math.sin(delTheta)/sinHalfTheta;
-        this.set(aw*ratioA + this.w*ratioB,
-            ax*ratioA + this.x*ratioB,
-            ay*ratioA + this.y*ratioB,
-            az*ratioA + this.z*ratioB);
-        return this;
+    let cosHalfTheta = aw * bw + ax * bx + ay * by + az * bz
+    if (cosHalfTheta < 0) {
+      this.set(-bw, -bx, -by, -bz)
+      cosHalfTheta = -cosHalfTheta
+    } else {
+      this.copy(target)
     }
-    /* eslint-enable */
+
+    if (cosHalfTheta >= 1.0) {
+      this.set(aw, ax, ay, az)
+      return this
+    }
+
+    let sqrSinHalfTheta = 1.0 - cosHalfTheta * cosHalfTheta
+    if (sqrSinHalfTheta < Number.EPSILON) {
+      let s = 1 - bending
+      this.set(
+        s * aw + bending * this.w,
+        s * ax + bending * this.x,
+        s * ay + bending * this.y,
+        s * az + bending * this.z,
+      )
+      return this.normalize()
+    }
+
+    let sinHalfTheta = Math.sqrt(sqrSinHalfTheta)
+    let halfTheta = Math.atan2(sinHalfTheta, cosHalfTheta)
+    let delTheta = bending * halfTheta
+    if (Math.abs(delTheta) > MAX_DEL_THETA) delTheta = MAX_DEL_THETA * Math.sign(delTheta)
+    let ratioA = Math.sin(halfTheta - delTheta) / sinHalfTheta
+    let ratioB = Math.sin(delTheta) / sinHalfTheta
+    this.set(
+      aw * ratioA + this.w * ratioB,
+      ax * ratioA + this.x * ratioB,
+      ay * ratioA + this.y * ratioB,
+      az * ratioA + this.z * ratioB,
+    )
+    return this
+  }
+  /* eslint-enable */
 }
 
 export default Quaternion

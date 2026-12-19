@@ -68,14 +68,14 @@ stored in the difference frame.
 
 All numeric framing values use little-endian storage:
 
-| Part | Size / interpretation |
-| --- | --- |
-| Version | DWORD, 119 |
-| Start marker | DWORD, `0x12344321` |
-| Inner serialized identity | 24-byte ObjectID |
-| Changed-field masks | TYPE-dependent DWORDs in native field-section order |
-| Selected field payloads | Native field order, using the shared field codec |
-| End marker | DWORD, `0x23455432` |
+| Part                      | Size / interpretation                               |
+| ------------------------- | --------------------------------------------------- |
+| Version                   | DWORD, 119                                          |
+| Start marker              | DWORD, `0x12344321`                                 |
+| Inner serialized identity | 24-byte ObjectID                                    |
+| Changed-field masks       | TYPE-dependent DWORDs in native field-section order |
+| Selected field payloads   | Native field order, using the shared field codec    |
+| End marker                | DWORD, `0x23455432`                                 |
 
 There is no prototype ID, TYPE, overridden-field count or frame-length field.
 The reader retains section masks and spans, selected `fields`, per-field spans
@@ -116,14 +116,14 @@ are frozen. Hashes cover the exact supplied bytes rather than reencoded or
 normalized records. Input changes can therefore change source identity even
 when decoded values are equal.
 
-| Admission | Limit |
-| --- | --- |
-| Each whole mobile overlay stream | 64 MiB |
+| Admission                             | Limit   |
+| ------------------------------------- | ------- |
+| Each whole mobile overlay stream      | 64 MiB  |
 | Records in each mobile overlay stream | 100,000 |
-| Full mobile or difference record | 4 MiB |
-| Sparse-array elements | 65,536 |
-| Sparse bitset DWORDs | 4,096 |
-| String bytes | 1 MiB |
+| Full mobile or difference record      | 4 MiB   |
+| Sparse-array elements                 | 65,536  |
+| Sparse bitset DWORDs                  | 4,096   |
+| String bytes                          | 1 MiB   |
 
 These are converter safety limits, not recovered native allocation limits.
 The standalone difference parser applies the 4 MiB record bound to its input.
@@ -266,10 +266,10 @@ items remain outside transfer capabilities unless separately permitted.
 Both actual-byte application phases pass with unchanged supplied files and
 directly observed loose directories:
 
-| Phase | Supplied original state | Applied result |
-| --- | --- | --- |
-| ShopMap | 41 base records, 40 MD records, 35 PROs | 41 active allocations, 81 events; all forty `ITEM_PARENT` writes already equal their base values, with forty new field origins |
-| Arcanum | 7,417 base records, six MDY records, 662 PROs | 7,423 active allocations/events, retaining every original creation span/hash |
+| Phase   | Supplied original state                       | Applied result                                                                                                                 |
+| ------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| ShopMap | 41 base records, 40 MD records, 35 PROs       | 41 active allocations, 81 events; all forty `ITEM_PARENT` writes already equal their base values, with forty new field origins |
+| Arcanum | 7,417 base records, six MDY records, 662 PROs | 7,423 active allocations/events, retaining every original creation span/hash                                                   |
 
 Their reports are under
 `local-data/research/original-ground-queries-2026-10-17/native-mobile-state-pilot-attempt1/`:

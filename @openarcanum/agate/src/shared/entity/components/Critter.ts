@@ -1,5 +1,32 @@
 import type { LocationRaw } from '../Types'
-export type Stats = { strength: number; dexterity: number; constitution: number; beauty: number; intelligence: number; perception: number; willpower: number; charisma: number; carryWeight: number; damageBonus: number; armorClassAdjustment: number; speed: number; healRate: number; poisonRecovery: number; reactionModifier: number; maxFollowers: number; magicTechAptitude: number; level: number; experiencePoints: number; alignment: number; fatePoints: number; unspentPoints: number; magicPoints: number; techPoints: number; poisonLevel: number; age: number }
+export type Stats = {
+  strength: number
+  dexterity: number
+  constitution: number
+  beauty: number
+  intelligence: number
+  perception: number
+  willpower: number
+  charisma: number
+  carryWeight: number
+  damageBonus: number
+  armorClassAdjustment: number
+  speed: number
+  healRate: number
+  poisonRecovery: number
+  reactionModifier: number
+  maxFollowers: number
+  magicTechAptitude: number
+  level: number
+  experiencePoints: number
+  alignment: number
+  fatePoints: number
+  unspentPoints: number
+  magicPoints: number
+  techPoints: number
+  poisonLevel: number
+  age: number
+}
 export type Fatigue = { points: number; adjustment: number; damage: number }
 import Component from './Component'
 
@@ -36,8 +63,7 @@ export default class Critter extends Component {
   declare movementPath: MovementPath
   declare aiState: AiState
 
-
-                                                 // Recovered instance ownership, not inferred from coordinates.
+  // Recovered instance ownership, not inferred from coordinates.
 
   constructor() {
     super()
@@ -46,7 +72,7 @@ export default class Critter extends Component {
     this.aiState = new AiState()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
     delete this.arrowsId
     delete this.bulletsId
@@ -106,4 +132,5 @@ export default class Critter extends Component {
   currentHealth() {
     let { base } = this.entity
     return this.maxHealth() - base.health.damage
-  } }
+  }
+}

@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict'
-import {setTimeout as delay} from 'node:timers/promises'
+import { setTimeout as delay } from 'node:timers/promises'
 
-type Point = {x: number; y: number}
+type Point = { x: number; y: number }
 export interface AlphaDesktopPage {
   executeJavaScript(code: string): Promise<unknown>
-  sendInputEvent(event: Point & ({type: 'mouseMove'} | {type: 'mouseDown' | 'mouseUp'; button: 'left'; clickCount: 1})): void | Promise<void>
+  sendInputEvent(
+    event: Point & ({ type: 'mouseMove' } | { type: 'mouseDown' | 'mouseUp'; button: 'left'; clickCount: 1 }),
+  ): void | Promise<void>
 }
 
 export interface AlphaDesktopState {
-  click: {x: number; y: number} | null
+  click: { x: number; y: number } | null
   error: string | null
   ready: boolean
   frame: number
@@ -23,33 +25,81 @@ export interface AlphaDesktopState {
   targets: string[]
   paused: boolean
   overlays: {
-    mapId: string; mapEpoch: number; epoch: number; spellActors: string[]; laneActors: string[]
-    playback: {mapId: string; mapEpoch: number; epoch: number; disposed: boolean; error: string | null} | null
+    mapId: string
+    mapEpoch: number
+    epoch: number
+    spellActors: string[]
+    laneActors: string[]
+    playback: { mapId: string; mapEpoch: number; epoch: number; disposed: boolean; error: string | null } | null
   } | null
-  checkpoint: {action?: string; status?: string; message?: string; savedAt?: string} | null
-  lastCommand?: {type: string; targetId?: string; status: string; message?: string}
-  interaction?: {targetId?: string; status: string; message?: string}
+  checkpoint: { action?: string; status?: string; message?: string; savedAt?: string } | null
+  lastCommand?: { type: string; targetId?: string; status: string; message?: string }
+  interaction?: { targetId?: string; status: string; message?: string }
   commandReady: boolean
   commandBlock?: string
-  equipment: {weapon: string | null; drawn: boolean; owned: boolean; ground: boolean; inventoryStatus?: string; inventoryMessage?: string;
-    groundStatus?: string; groundMessage?: string} | null
-  dialogue?: {status: string; targetId?: string; nodeId?: string; speaker?: string; message?: string; revision?: number; options: string[]}
+  equipment: {
+    weapon: string | null
+    drawn: boolean
+    owned: boolean
+    ground: boolean
+    inventoryStatus?: string
+    inventoryMessage?: string
+    groundStatus?: string
+    groundMessage?: string
+  } | null
+  dialogue?: {
+    status: string
+    targetId?: string
+    nodeId?: string
+    speaker?: string
+    message?: string
+    revision?: number
+    options: string[]
+  }
   party?: {
-    charisma: number | null; points: number | null; characterStatus: string | null
-    follower: {id: string; ownerId: string; order: string} | null; companionStatus: string | null
-    placement: {mapId: string; location: number[]} | null
+    charisma: number | null
+    points: number | null
+    characterStatus: string | null
+    follower: { id: string; ownerId: string; order: string } | null
+    companionStatus: string | null
+    placement: { mapId: string; location: number[] } | null
   }
   pickupReceipt?: unknown
 }
 
 export type CombatReading = {
-  phase: string; backend: string; status: string; target: {id: string; attackable: boolean; reason?: string;
-    vitals: {life: string; health: number; maxHealth: number; fatigue: number; maxFatigue: number}};
-  canReady: boolean; canAttack: boolean; poses: number; acknowledgements: number; command?: string; commandId?: number; connected: boolean;
-  clock?: number; revision?: number; mutationRevision?: number; viewRevision?: number; message?: string;
+  phase: string
+  backend: string
+  status: string
+  target: {
+    id: string
+    attackable: boolean
+    reason?: string
+    vitals: { life: string; health: number; maxHealth: number; fatigue: number; maxFatigue: number }
+  }
+  canReady: boolean
+  canAttack: boolean
+  poses: number
+  acknowledgements: number
+  command?: string
+  commandId?: number
+  connected: boolean
+  clock?: number
+  revision?: number
+  mutationRevision?: number
+  viewRevision?: number
+  message?: string
 }
 
-export function createAlphaDesktopRoute({dagger, opponent, sogg}: {dagger?: string; opponent: string; sogg?: string}) {
+export function createAlphaDesktopRoute({
+  dagger,
+  opponent,
+  sogg,
+}: {
+  dagger?: string
+  opponent: string
+  sogg?: string
+}) {
   async function state(contents: AlphaDesktopPage): Promise<AlphaDesktopState> {
     return contents.executeJavaScript(`(() => {
       const client = globalThis.AGate?._engine?.client, snapshot = client?.authorityState;
@@ -102,7 +152,11 @@ export function createAlphaDesktopRoute({dagger, opponent, sogg}: {dagger?: stri
     })()`) as Promise<AlphaDesktopState>
   }
 
-  async function waitFor(contents: AlphaDesktopPage, predicate: (value: AlphaDesktopState) => boolean, timeout: number) {
+  async function waitFor(
+    contents: AlphaDesktopPage,
+    predicate: (value: AlphaDesktopState) => boolean,
+    timeout: number,
+  ) {
     let value
     for (const deadline = Date.now() + timeout; Date.now() < deadline; await delay(200)) {
       value = await state(contents)
@@ -128,7 +182,11 @@ export function createAlphaDesktopRoute({dagger, opponent, sogg}: {dagger?: stri
     })()`) as Promise<CombatReading>
   }
 
-  async function waitForCombat(contents: AlphaDesktopPage, predicate: (reading: CombatReading) => boolean, timeout = 90_000) {
+  async function waitForCombat(
+    contents: AlphaDesktopPage,
+    predicate: (reading: CombatReading) => boolean,
+    timeout = 90_000,
+  ) {
     let last: CombatReading | undefined
     for (const deadline = Date.now() + timeout; Date.now() < deadline; await delay(100)) {
       last = await readCombat(contents)
@@ -138,17 +196,21 @@ export function createAlphaDesktopRoute({dagger, opponent, sogg}: {dagger?: stri
     throw new Error('Timed out waiting for desktop combat ' + JSON.stringify(last))
   }
 
-  async function click(contents: AlphaDesktopPage, point: {x: number; y: number}) {
-    await contents.sendInputEvent({type: 'mouseMove', ...point})
-    await contents.sendInputEvent({type: 'mouseDown', button: 'left', clickCount: 1, ...point})
-    await contents.sendInputEvent({type: 'mouseUp', button: 'left', clickCount: 1, ...point})
+  async function click(contents: AlphaDesktopPage, point: { x: number; y: number }) {
+    await contents.sendInputEvent({ type: 'mouseMove', ...point })
+    await contents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point })
+    await contents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point })
   }
 
-  async function clickButton(contents: AlphaDesktopPage, action: string, attribute?: {name: 'item-id' | 'option-id' | 'stat-id'; value: string}) {
+  async function clickButton(
+    contents: AlphaDesktopPage,
+    action: string,
+    attribute?: { name: 'item-id' | 'option-id' | 'stat-id'; value: string },
+  ) {
     const selector = `[data-action="${action}"]${attribute ? `[data-${attribute.name}=${JSON.stringify(attribute.value)}]` : ''}`
     let reason = 'unavailable'
     for (const deadline = Date.now() + 30_000; Date.now() < deadline; await delay(100)) {
-      const button = await contents.executeJavaScript(`(async () => {
+      const button = (await contents.executeJavaScript(`(async () => {
         const error = document.querySelector('[role="alert"]')?.textContent;
         if (error) return {error};
         const button = document.querySelector(${JSON.stringify(selector)});
@@ -163,7 +225,7 @@ export function createAlphaDesktopRoute({dagger, opponent, sogg}: {dagger?: stri
         if (button.disabled) return {reason: 'disabled'};
         const rect = button.getBoundingClientRect(), x = Math.round(rect.left + rect.width / 2), y = Math.round(rect.top + rect.height / 2);
         return button.contains(document.elementFromPoint(x, y)) ? {point: {x, y}} : {reason: 'obscured'};
-      })()`) as {point: {x: number; y: number}} | {reason: string} | {error: string}
+      })()`)) as { point: { x: number; y: number } } | { reason: string } | { error: string }
       if ('error' in button) throw new Error(button.error)
       if ('point' in button) {
         await click(contents, button.point)
@@ -195,15 +257,28 @@ export function createAlphaDesktopRoute({dagger, opponent, sogg}: {dagger?: stri
   }
 
   function equipped(reading: AlphaDesktopState, item: string, drawn = false) {
-    return reading.equipment?.weapon === item && reading.equipment.owned && !reading.equipment.ground && reading.equipment.drawn === drawn
+    return (
+      reading.equipment?.weapon === item &&
+      reading.equipment.owned &&
+      !reading.equipment.ground &&
+      reading.equipment.drawn === drawn
+    )
   }
 
   function waitForDialogue(contents: AlphaDesktopPage, targetId: string, node?: string, timeout = 45_000) {
-    return waitFor(contents, row => {
-      if (row.dialogue?.status === 'rejected') throw new Error('Dialogue rejected: ' + JSON.stringify(row))
-      return row.commandReady && (node ? row.dialogue?.status === 'ready' && row.dialogue.targetId === targetId && row.dialogue.nodeId === node :
-        row.dialogue?.status === 'closed')
-    }, timeout)
+    return waitFor(
+      contents,
+      row => {
+        if (row.dialogue?.status === 'rejected') throw new Error('Dialogue rejected: ' + JSON.stringify(row))
+        return (
+          row.commandReady &&
+          (node
+            ? row.dialogue?.status === 'ready' && row.dialogue.targetId === targetId && row.dialogue.nodeId === node
+            : row.dialogue?.status === 'closed')
+        )
+      },
+      timeout,
+    )
   }
 
   async function recruitSogg(contents: AlphaDesktopPage, id: string, facingRevision: () => Promise<number>) {
@@ -219,24 +294,48 @@ export function createAlphaDesktopRoute({dagger, opponent, sogg}: {dagger?: stri
         // Wait for the ordinary Talk facing turns to finish. The private page
         // can arrive before the renderer has seen those authority revisions.
         const revision = await facingRevision()
-        await waitFor(contents, row => {
-          if (row.dialogue?.status === 'rejected') throw new Error(row.dialogue.message)
-          return row.revision >= revision && row.commandReady && row.dialogue?.status === 'ready' &&
-            row.dialogue.targetId === id && row.dialogue.options.includes(option)
-        }, 20_000)
-        await clickButton(contents, 'reply-conversation', {name: 'option-id', value: option})
+        await waitFor(
+          contents,
+          row => {
+            if (row.dialogue?.status === 'rejected') throw new Error(row.dialogue.message)
+            return (
+              row.revision >= revision &&
+              row.commandReady &&
+              row.dialogue?.status === 'ready' &&
+              row.dialogue.targetId === id &&
+              row.dialogue.options.includes(option)
+            )
+          },
+          20_000,
+        )
+        await clickButton(contents, 'reply-conversation', { name: 'option-id', value: option })
         return await waitForDialogue(contents, id, node)
       } catch (error) {
-        throw new Error(`Sogg reply ${option} failed`, {cause: error})
+        throw new Error(`Sogg reply ${option} failed`, { cause: error })
       }
     }
 
     await talk('1')
-    for (const [option, node] of [['2', '27'], ['29', '41'], ['43', '60'], ['62', '76'], ['78', undefined]] as const) await reply(option, node)
+    for (const [option, node] of [
+      ['2', '27'],
+      ['29', '41'],
+      ['43', '60'],
+      ['62', '76'],
+      ['78', undefined],
+    ] as const)
+      await reply(option, node)
     await clickButton(contents, 'refresh-character')
-    const initial = await waitFor(contents, row => row.party?.characterStatus === 'ready' && row.party.charisma === 8 && row.party.points === 5, 45_000)
-    await clickButton(contents, 'increase-attribute', {name: 'stat-id', value: 'charisma'})
-    const purchased = await waitFor(contents, row => row.party?.characterStatus === 'ready' && row.party.charisma === 9 && row.party.points === 4, 45_000)
+    const initial = await waitFor(
+      contents,
+      row => row.party?.characterStatus === 'ready' && row.party.charisma === 8 && row.party.points === 5,
+      45_000,
+    )
+    await clickButton(contents, 'increase-attribute', { name: 'stat-id', value: 'charisma' })
+    const purchased = await waitFor(
+      contents,
+      row => row.party?.characterStatus === 'ready' && row.party.charisma === 9 && row.party.points === 4,
+      45_000,
+    )
     console.info('Alpha party route verified the refusal and the Charisma purchase')
 
     await talk('1')
@@ -244,31 +343,58 @@ export function createAlphaDesktopRoute({dagger, opponent, sogg}: {dagger?: stri
     await reply('44', '73')
     await reply('74')
     await clickButton(contents, 'refresh-companions')
-    const joined = await waitFor(contents, row => row.party?.companionStatus === 'ready' && row.party.follower?.order === 'follow', 45_000)
-    assert.deepEqual(joined.party?.follower, {id, ownerId: '0', order: 'follow'})
+    const joined = await waitFor(
+      contents,
+      row => row.party?.companionStatus === 'ready' && row.party.follower?.order === 'follow',
+      45_000,
+    )
+    assert.deepEqual(joined.party?.follower, { id, ownerId: '0', order: 'follow' })
 
     await talk('79')
     await reply('82', '190')
     await reply('195', '211')
     await reply('212')
     console.info('Alpha party route recruited Sogg and asked him to wait in Shrouded Hills')
-    return {id, initialCharisma: initial.party!.charisma, purchasedCharisma: purchased.party!.charisma,
-      points: purchased.party!.points, joined: joined.party!.follower}
+    return {
+      id,
+      initialCharisma: initial.party!.charisma,
+      purchasedCharisma: purchased.party!.charisma,
+      points: purchased.party!.points,
+      joined: joined.party!.follower,
+    }
   }
 
-  async function prepareCampaign(contents: AlphaDesktopPage, item: string, origin: AlphaDesktopState, onWilliamArrived?: () => Promise<void>) {
-    assert.ok(origin.equipment?.ground && !origin.equipment.owned && !origin.equipment.weapon, 'Expected the original dagger on the ground')
+  async function prepareCampaign(
+    contents: AlphaDesktopPage,
+    item: string,
+    origin: AlphaDesktopState,
+    onWilliamArrived?: () => Promise<void>,
+  ) {
+    assert.ok(
+      origin.equipment?.ground && !origin.equipment.owned && !origin.equipment.weapon,
+      'Expected the original dagger on the ground',
+    )
     await selectOption(contents, '#ground-target', item)
     await clickButton(contents, 'pickup-ground-item')
-    const picked = await waitFor(contents, row => {
-      if (row.equipment?.groundStatus === 'rejected') throw new Error('Dagger pickup rejected: ' + JSON.stringify(row))
-      return !!row.equipment?.owned && !row.equipment.ground && row.commandReady
-    }, 45_000)
-    await clickButton(contents, 'equip-item', {name: 'item-id', value: item})
-    const armed = await waitFor(contents, row => {
-      if (row.equipment?.inventoryStatus === 'rejected') throw new Error('Dagger equip rejected: ' + JSON.stringify(row))
-      return equipped(row, item) && row.commandReady
-    }, 45_000)
+    const picked = await waitFor(
+      contents,
+      row => {
+        if (row.equipment?.groundStatus === 'rejected')
+          throw new Error('Dagger pickup rejected: ' + JSON.stringify(row))
+        return !!row.equipment?.owned && !row.equipment.ground && row.commandReady
+      },
+      45_000,
+    )
+    await clickButton(contents, 'equip-item', { name: 'item-id', value: item })
+    const armed = await waitFor(
+      contents,
+      row => {
+        if (row.equipment?.inventoryStatus === 'rejected')
+          throw new Error('Dagger equip rejected: ' + JSON.stringify(row))
+        return equipped(row, item) && row.commandReady
+      },
+      45_000,
+    )
     console.info('Alpha route picked up and equipped the original dagger')
 
     await selectOption(contents, '#conversation-target', opponent)
@@ -279,13 +405,25 @@ export function createAlphaDesktopRoute({dagger, opponent, sogg}: {dagger?: stri
     assert.deepEqual(opening.dialogue?.options, ['2', '3', '4'])
     assert.ok(equipped(opening, item))
     const nodes = [opening.dialogue!.nodeId]
-    for (const [reply, node] of [['2', '13'], ['14', '17'], ['18', '38'], ['39', undefined]] as const) {
-      await clickButton(contents, 'reply-conversation', {name: 'option-id', value: reply})
+    for (const [reply, node] of [
+      ['2', '13'],
+      ['14', '17'],
+      ['18', '38'],
+      ['39', undefined],
+    ] as const) {
+      await clickButton(contents, 'reply-conversation', { name: 'option-id', value: reply })
       nodes.push((await waitForDialogue(contents, opponent, node)).dialogue!.nodeId)
     }
     console.info('Alpha route completed the original William Radcliffe dialogue')
-    return {item, pickup: picked.location, equipped: armed.equipment, speaker: opening.dialogue?.speaker,
-      conversationAt: opening.location, nodes: nodes.slice(0, -1), closed: true}
+    return {
+      item,
+      pickup: picked.location,
+      equipped: armed.equipment,
+      speaker: opening.dialogue?.speaker,
+      conversationAt: opening.location,
+      nodes: nodes.slice(0, -1),
+      closed: true,
+    }
   }
 
   async function clickTravelTarget(contents: AlphaDesktopPage, id: string) {
@@ -297,7 +435,7 @@ export function createAlphaDesktopRoute({dagger, opponent, sogg}: {dagger?: stri
       if (!entity) throw new Error('Travel sprite is absent');
       client.scene.setCameraLocation(entity.base.location);
     })()`)
-    const point = await contents.executeJavaScript(`(async () => {
+    const point = (await contents.executeJavaScript(`(async () => {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const client = globalThis.AGate._engine.client, entity = ${target};
       const sprite = entity?.visual?.classes?.current?.sprite?.iso, canvas = client.scene.pixi.canvas;
@@ -313,11 +451,22 @@ export function createAlphaDesktopRoute({dagger, opponent, sogg}: {dagger?: stri
         for (let node = boundary.hitTest(px, py); node; node = node.parent) if (node === sprite) return point;
       }
       return null;
-    })()`) as {x: number; y: number} | null
+    })()`)) as { x: number; y: number } | null
     assert.ok(point, `No clickable point for the rendered travel target ${id}`)
     await waitFor(contents, value => value.ready && value.commandReady, 30_000)
     await click(contents, point)
   }
 
-  return {state, waitFor, click, clickButton, selectOption, equipped, recruitSogg, prepareCampaign, clickTravelTarget, waitForCombat}
+  return {
+    state,
+    waitFor,
+    click,
+    clickButton,
+    selectOption,
+    equipped,
+    recruitSogg,
+    prepareCampaign,
+    clickTravelTarget,
+    waitForCombat,
+  }
 }

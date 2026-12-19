@@ -11,10 +11,10 @@ interface Rc1HudSmokeOptions {
 async function waitForSelector(contents: WebContents, selector: string, timeoutMs = 15000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    const state = await contents.executeJavaScript(`({
+    const state = (await contents.executeJavaScript(`({
       found: Boolean(document.querySelector(${JSON.stringify(selector)})),
       alert: document.querySelector('[role="alert"]')?.textContent?.trim() ?? ''
-    })`) as { found: boolean; alert: string }
+    })`)) as { found: boolean; alert: string }
     if (state.found) return
     if (state.alert) throw new Error(`App reported error while waiting for ${selector}: ${state.alert}`)
     await new Promise(resolve => setTimeout(resolve, 120))
@@ -33,12 +33,12 @@ async function saveShot(contents: WebContents, outDir: string | null, filename: 
 }
 
 async function clickWidget(contents: WebContents, scopedId: string, shortId: string): Promise<boolean> {
-  return await contents.executeJavaScript(`(() => {
+  return (await contents.executeJavaScript(`(() => {
     const el = document.querySelector(${JSON.stringify(`#gui [data-id="${scopedId}"], #gui [data-id="${shortId}"]`)});
     if (!(el instanceof HTMLElement)) return false;
     el.click();
     return true;
-  })()`) as boolean
+  })()`)) as boolean
 }
 
 async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions = {}) {
@@ -51,20 +51,23 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   await waitForSelector(contents, '[data-coop-join]')
   await waitForSelector(contents, '[data-oa-dev-toolbar]')
   await waitForSelector(contents, '[data-dev-bar-expanded="true"]')
-  const hasRetailPanel = await contents.executeJavaScript(`Boolean(document.querySelector('[data-retail-streaming-panel]'))`) as boolean
+  const hasRetailPanel = (await contents.executeJavaScript(
+    `Boolean(document.querySelector('[data-retail-streaming-panel]'))`,
+  )) as boolean
   if (hasRetailPanel) throw new Error('Direct retail .dat streaming panel must not be present in runtime launcher')
   screenshots.launcher = await saveShot(contents, outDir, 'sprite-ui-launcher.png')
 
   // 1-hit. Real pointer input must reach the out-of-game menu buttons (the
   // .game-render host is pointer-transparent; the menu backdrop must opt back in).
-  const menuHitTest = await contents.executeJavaScript(`(() => {
+  const menuHitTest = (await contents.executeJavaScript(`(() => {
     const el = document.querySelector('[data-menu-cmd="single-player"]');
     if (!(el instanceof HTMLElement)) return { found: false, hits: false };
     const r = el.getBoundingClientRect();
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return { found: true, hits: Boolean(top && (top === el || el.contains(top))), top: top ? top.tagName + '.' + [...top.classList].join('.') : null };
-  })()`) as { found: boolean; hits: boolean; top?: string | null }
-  if (!menuHitTest.found || !menuHitTest.hits) throw new Error(`Main menu buttons must receive real pointer input, got ${JSON.stringify(menuHitTest)}`)
+  })()`)) as { found: boolean; hits: boolean; top?: string | null }
+  if (!menuHitTest.found || !menuHitTest.hits)
+    throw new Error(`Main menu buttons must receive real pointer input, got ${JSON.stringify(menuHitTest)}`)
 
   // 1a. Verify Main Menu Options (`optionsmenuback` + 8 cyclic controls) -> Done
   await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="options"]')?.click()`)
@@ -102,7 +105,7 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   await waitForSelector(contents, '#gui [data-arcanum-clock]', 10000)
   await new Promise(resolve => setTimeout(resolve, 800))
 
-  const hudAudit = await contents.executeJavaScript(`({
+  const hudAudit = (await contents.executeJavaScript(`({
     hasLegacyCssHud: Boolean(document.querySelector('[data-arcanum-hud]')),
     hasBrownCheckpointCard: Boolean(document.querySelector('[data-checkpoint-panel]')),
     hasBrownPauseCard: Boolean(document.querySelector('[data-pause-panel]')),
@@ -113,7 +116,7 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
       const el = document.querySelector('#gui [data-id="bottomWin.apBar"], #gui [data-id="apBar"]');
       return el ? getComputedStyle(el).display : 'missing';
     })()
-  })`) as {
+  })`)) as {
     hasLegacyCssHud: boolean
     hasBrownCheckpointCard: boolean
     hasBrownPauseCard: boolean
@@ -126,8 +129,13 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   if (hudAudit.hasBrownCheckpointCard || hudAudit.hasBrownPauseCard || hudAudit.hasBrownInteractionStack) {
     throw new Error('Floating brown HTML debug cards must not appear over authored sprite GUI')
   }
-  if (!hudAudit.bottomBarBg.includes('asset://gui/sprites/intbotom.png') || !hudAudit.topBarBg.includes('asset://gui/sprites/inttop.png')) {
-    throw new Error(`Expected authentic .oamod sprite backgrounds on topWin/bottomWin, got: ${JSON.stringify(hudAudit)}`)
+  if (
+    !hudAudit.bottomBarBg.includes('asset://gui/sprites/intbotom.png') ||
+    !hudAudit.topBarBg.includes('asset://gui/sprites/inttop.png')
+  ) {
+    throw new Error(
+      `Expected authentic .oamod sprite backgrounds on topWin/bottomWin, got: ${JSON.stringify(hudAudit)}`,
+    )
   }
   if (hudAudit.apBarRealtimeDisplay !== 'none') {
     throw new Error(`Expected APBar to be hidden in realtime combat mode, got display=${hudAudit.apBarRealtimeDisplay}`)
@@ -136,7 +144,7 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
 
   // 2b. Verify live world animation (CampFire loops, NoAutoAnimate blood stays static),
   // Flat plank depth band (PlanksLR-Fasade_Fix renders below standing player), and obstacle collision
-  const worldParityAudit = await contents.executeJavaScript(`(async () => {
+  const worldParityAudit = (await contents.executeJavaScript(`(async () => {
     const readyDeadline = performance.now() + 20000;
     while (performance.now() < readyDeadline) {
       const cl = globalThis.AGate?._engine?.client;
@@ -211,7 +219,7 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
       wreckageBlocked,
       heroBodyAudit,
     };
-  })()`) as {
+  })()`)) as {
     observedFireFrameCount: number
     observedFireFrames: number[]
     wrappedAround: boolean
@@ -230,21 +238,38 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
       partyPortrait: string | null
     }
   }
-  if (worldParityAudit.heroBodyAudit.race !== 'Gnome' || worldParityAudit.heroBodyAudit.gender !== 'Male' ||
-      worldParityAudit.heroBodyAudit.artIdentityVersion !== 1 || worldParityAudit.heroBodyAudit.authorityBody !== 'Gnome' ||
-      worldParityAudit.heroBodyAudit.authorityGender !== 'Male') {
-    throw new Error(`Expected Merwin Halfling/Gnome Male player body, got: ${JSON.stringify(worldParityAudit.heroBodyAudit)}`)
+  if (
+    worldParityAudit.heroBodyAudit.race !== 'Gnome' ||
+    worldParityAudit.heroBodyAudit.gender !== 'Male' ||
+    worldParityAudit.heroBodyAudit.artIdentityVersion !== 1 ||
+    worldParityAudit.heroBodyAudit.authorityBody !== 'Gnome' ||
+    worldParityAudit.heroBodyAudit.authorityGender !== 'Male'
+  ) {
+    throw new Error(
+      `Expected Merwin Halfling/Gnome Male player body, got: ${JSON.stringify(worldParityAudit.heroBodyAudit)}`,
+    )
   }
   if (worldParityAudit.heroBodyAudit.partyPortrait !== 'ham1') {
-    throw new Error(`Expected top-left party/PC portrait to be ham1, got: ${JSON.stringify(worldParityAudit.heroBodyAudit)}`)
+    throw new Error(
+      `Expected top-left party/PC portrait to be ham1, got: ${JSON.stringify(worldParityAudit.heroBodyAudit)}`,
+    )
   }
   if (worldParityAudit.observedFireFrameCount < 15 || !worldParityAudit.wrappedAround) {
-    throw new Error(`Expected CampFire to animate across >=15 frames and loop back to 0, got: ${JSON.stringify(worldParityAudit)}`)
+    throw new Error(
+      `Expected CampFire to animate across >=15 frames and loop back to 0, got: ${JSON.stringify(worldParityAudit)}`,
+    )
   }
   if (worldParityAudit.initialBloodFrame !== worldParityAudit.finalBloodFrame) {
-    throw new Error(`Expected NoAutoAnimate blood to remain on frame ${worldParityAudit.initialBloodFrame}, got ${worldParityAudit.finalBloodFrame}`)
+    throw new Error(
+      `Expected NoAutoAnimate blood to remain on frame ${worldParityAudit.initialBloodFrame}, got ${worldParityAudit.finalBloodFrame}`,
+    )
   }
-  if (!(worldParityAudit.bloodZIndex < worldParityAudit.plankZIndex && worldParityAudit.plankZIndex < worldParityAudit.playerZIndex)) {
+  if (
+    !(
+      worldParityAudit.bloodZIndex < worldParityAudit.plankZIndex &&
+      worldParityAudit.plankZIndex < worldParityAudit.playerZIndex
+    )
+  ) {
     throw new Error(`Expected bloodZIndex < plankZIndex < playerZIndex, got: ${JSON.stringify(worldParityAudit)}`)
   }
   if (!worldParityAudit.wreckageBlocked) {
@@ -402,7 +427,9 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   }
 
   // 2b. Verify clicking follower portrait opens authentic Follower Command Menu popup
-  const hasFollower = await contents.executeJavaScript(`Boolean(document.querySelector('[data-comp-menu]'))`) as boolean
+  const hasFollower = (await contents.executeJavaScript(
+    `Boolean(document.querySelector('[data-comp-menu]'))`,
+  )) as boolean
   if (hasFollower) {
     await contents.executeJavaScript(`document.querySelector('[data-comp-menu]')?.click()`)
     await waitForSelector(contents, '[data-oa-follower-menu]')
@@ -412,7 +439,7 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   }
 
   // 2c. Verify GuiButton hover never strips .gui-button or sprite background, and Clktimestrip pans without clip-path chopping
-  const coreParityAudit = await contents.executeJavaScript(`(() => {
+  const coreParityAudit = (await contents.executeJavaScript(`(() => {
     const charBtn = document.querySelector('#gui [data-id="topWin.characterBtn"], #gui [data-id="characterBtn"]');
     if (charBtn instanceof HTMLElement) {
       charBtn.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
@@ -426,15 +453,25 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
       return { hasClassOnHover, bgOnHover, clockClip, bmpReadyCount, keyBadgeCount };
     }
     return null;
-  })()`) as { hasClassOnHover: boolean; bgOnHover: string; clockClip: string; bmpReadyCount: number; keyBadgeCount: number } | null
+  })()`)) as {
+    hasClassOnHover: boolean
+    bgOnHover: string
+    clockClip: string
+    bmpReadyCount: number
+    keyBadgeCount: number
+  } | null
   if (!coreParityAudit || !coreParityAudit.hasClassOnHover || coreParityAudit.bgOnHover === 'none') {
     throw new Error(`GuiButton lost class or sprite on hover: ${JSON.stringify(coreParityAudit)}`)
   }
   if (coreParityAudit.clockClip !== 'none') {
-    throw new Error(`Expected Clktimestrip timeGauge to pan horizontally without clipPath chopping, got: ${coreParityAudit.clockClip}`)
+    throw new Error(
+      `Expected Clktimestrip timeGauge to pan horizontally without clipPath chopping, got: ${coreParityAudit.clockClip}`,
+    )
   }
   if (coreParityAudit.keyBadgeCount !== 0) {
-    throw new Error(`Quickslots must not render non-retail 1..9,0 number badges, found: ${coreParityAudit.keyBadgeCount}`)
+    throw new Error(
+      `Quickslots must not render non-retail 1..9,0 number badges, found: ${coreParityAudit.keyBadgeCount}`,
+    )
   }
 
   // 3. Verify rotating 410x107 bottom mechanical drums (Skills -> Spells), Schematics button modal action, + Turn-Based APBar
@@ -443,20 +480,26 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   await clickWidget(contents, 'bottomWin.spellBtn', 'spellBtn')
   await waitForSelector(contents, '[data-oa-gui-overlay="spells-drum-slots"]')
   // Enter turn-based combat via Space to verify APBar + EndTurnBut appear
-  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))`)
+  await contents.executeJavaScript(
+    `window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))`,
+  )
   await new Promise(resolve => setTimeout(resolve, 350))
-  const apBarCombatDisplay = await contents.executeJavaScript(`(() => {
+  const apBarCombatDisplay = (await contents.executeJavaScript(`(() => {
     const el = document.querySelector('#gui [data-id="bottomWin.apBar"], #gui [data-id="apBar"]');
     return el ? getComputedStyle(el).display : 'missing';
-  })()`) as string
+  })()`)) as string
   if (apBarCombatDisplay === 'none') {
     throw new Error('Expected APBar to become visible during turn-based combat mode')
   }
   screenshots.drumsCombat = await saveShot(contents, outDir, 'sprite-ui-drums-combat.png')
   // Cycle back to realtime (turn-based -> fast-turn-based -> realtime) and restore dialogPanel
-  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))`)
+  await contents.executeJavaScript(
+    `window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))`,
+  )
   await new Promise(resolve => setTimeout(resolve, 200))
-  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))`)
+  await contents.executeJavaScript(
+    `window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))`,
+  )
   await new Promise(resolve => setTimeout(resolve, 200))
   await clickWidget(contents, 'bottomWin.spellBtn', 'spellBtn')
 
@@ -464,7 +507,7 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true }))`)
   await waitForSelector(contents, '#gui [data-arcanum-window="character"]')
   await waitForSelector(contents, '.oa-char-id-plaque')
-  const heroSheetAudit = await contents.executeJavaScript(`(() => {
+  const heroSheetAudit = (await contents.executeJavaScript(`(() => {
     const plaque = document.querySelector('.oa-char-id-plaque');
     const spinnerVal = (scoped, shortId) => {
       const el = document.querySelector('#gui [data-id="' + scoped + '"], #gui [data-id="' + shortId + '"]');
@@ -479,7 +522,7 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
       strength: spinnerVal('characterEditor.strengthSpinner', 'strengthSpinner'),
       dexterity: spinnerVal('characterEditor.dexteritySpinner', 'dexteritySpinner'),
     };
-  })()`) as {
+  })()`)) as {
     name: string | null
     race: string | null
     gender: string | null
@@ -488,16 +531,26 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
     strength: string | null
     dexterity: string | null
   }
-  if (heroSheetAudit.name !== 'Merwin Tumblebrook' || heroSheetAudit.race !== 'Halfling' ||
-      heroSheetAudit.gender !== 'Male' || heroSheetAudit.age !== '50' || heroSheetAudit.portrait !== 'ham1' ||
-      heroSheetAudit.strength !== '5' || heroSheetAudit.dexterity !== '10') {
-    throw new Error(`Expected Character Sheet to carry over Merwin Tumblebrook (Halfling Male, age 50, ham1, ST 5, DX 10), got: ${JSON.stringify(heroSheetAudit)}`)
+  if (
+    heroSheetAudit.name !== 'Merwin Tumblebrook' ||
+    heroSheetAudit.race !== 'Halfling' ||
+    heroSheetAudit.gender !== 'Male' ||
+    heroSheetAudit.age !== '50' ||
+    heroSheetAudit.portrait !== 'ham1' ||
+    heroSheetAudit.strength !== '5' ||
+    heroSheetAudit.dexterity !== '10'
+  ) {
+    throw new Error(
+      `Expected Character Sheet to carry over Merwin Tumblebrook (Halfling Male, age 50, ham1, ST 5, DX 10), got: ${JSON.stringify(heroSheetAudit)}`,
+    )
   }
   await clickWidget(contents, 'characterEditor.disciplinesTabBtn', 'disciplinesTabBtn')
   await new Promise(resolve => setTimeout(resolve, 250))
   screenshots.disciplines = await saveShot(contents, outDir, 'sprite-ui-disciplines.png')
   await clickWidget(contents, 'characterEditor.skillsTabBtn', 'skillsTabBtn')
-  await contents.executeJavaScript(`document.querySelector('#gui [data-id="skillTabGauge0"] .gui-button:last-of-type')?.click()`)
+  await contents.executeJavaScript(
+    `document.querySelector('#gui [data-id="skillTabGauge0"] .gui-button:last-of-type')?.click()`,
+  )
   await new Promise(resolve => setTimeout(resolve, 250))
   screenshots.character = await saveShot(contents, outDir, 'sprite-ui-character.png')
 
@@ -507,7 +560,9 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   await waitForSelector(contents, '.oa-spell-row')
   await contents.executeJavaScript(`document.querySelector('[data-action="arcanum-bind-spell"]')?.click()`)
   await new Promise(resolve => setTimeout(resolve, 250))
-  const slot0Label = await contents.executeJavaScript(`document.querySelector('[data-hotbar-slot="0"]')?.textContent?.trim() ?? ''`) as string
+  const slot0Label = (await contents.executeJavaScript(
+    `document.querySelector('[data-hotbar-slot="0"]')?.textContent?.trim() ?? ''`,
+  )) as string
   screenshots.spells = await saveShot(contents, outDir, 'sprite-ui-spells.png')
 
   // 6. Hotkey 'i' -> Authentic side-by-side PDoll (358x400) + Inventor (442x400, 10x12 32px spatial grid) sprite windows
@@ -527,14 +582,16 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }))`)
   await waitForSelector(contents, '#gui [data-arcanum-window="overland"]')
   await waitForSelector(contents, '[data-arcanum-fast-travel-routes]')
-  const fastTravelCount = await contents.executeJavaScript(`document.querySelectorAll('[data-fast-travel-route]').length`) as number
+  const fastTravelCount = (await contents.executeJavaScript(
+    `document.querySelectorAll('[data-fast-travel-route]').length`,
+  )) as number
   await clickWidget(contents, 'mapWin.zoomBtn', 'zoomBtn')
   const mapDeadline = Date.now() + 10000
   while (Date.now() < mapDeadline) {
-    const mapLoaded = await contents.executeJavaScript(`(() => {
+    const mapLoaded = (await contents.executeJavaScript(`(() => {
       const img = document.querySelector('.oa-map-img--zoomed');
       return Boolean(img && img.complete && img.naturalWidth === 2000);
-    })()`) as boolean
+    })()`)) as boolean
     if (mapLoaded) break
     await new Promise(resolve => setTimeout(resolve, 120))
   }
@@ -551,7 +608,7 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   screenshots.written = await saveShot(contents, outDir, 'sprite-ui-written.png')
 
   // Close Written Reader via the new widescreen window close button (`[data-oa-window-close="true"]`), then press Escape to open Pause Menu -> Options
-  const portholeAudit = await contents.executeJavaScript(`(() => {
+  const portholeAudit = (await contents.executeJavaScript(`(() => {
     const wrap = document.querySelector('#gui [data-oa-window-chrome="true"] [data-oa-porthole="true"]')
     const canvas = wrap ? wrap.querySelector('.oa-porthole-canvas') : null
     if (!wrap || !canvas || getComputedStyle(wrap).display === 'none') {
@@ -566,24 +623,42 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
       if (data[i] + data[i + 1] + data[i + 2] > 18) nonBlackPixels++
     }
     return { visible: true, nonBlackPixels, width: w, height: h }
-  })()`) as { visible: boolean; nonBlackPixels: number; width: number; height: number }
+  })()`)) as { visible: boolean; nonBlackPixels: number; width: number; height: number }
   if (!portholeAudit.visible || portholeAudit.nonBlackPixels < 100) {
-    throw new Error(`Expected live porthole viewport canvas to render active world pixels, got ${JSON.stringify(portholeAudit)}`)
+    throw new Error(
+      `Expected live porthole viewport canvas to render active world pixels, got ${JSON.stringify(portholeAudit)}`,
+    )
   }
-  const spriteCacheStats = await contents.executeJavaScript(`(() => {
+  const spriteCacheStats = (await contents.executeJavaScript(`(() => {
     const fn = globalThis.__oaGetUiSpriteCacheStats
     return typeof fn === 'function' ? fn() : null
-  })()`) as { pinnedCount: number; iconLruCount: number; inFlightCount: number; queuedCount: number; failedCount: number } | null
+  })()`)) as {
+    pinnedCount: number
+    iconLruCount: number
+    inFlightCount: number
+    queuedCount: number
+    failedCount: number
+  } | null
   if (!spriteCacheStats || spriteCacheStats.pinnedCount < 80) {
-    throw new Error(`Expected UI sprite preloader to pin critical interface sprites in memory, got ${JSON.stringify(spriteCacheStats)}`)
+    throw new Error(
+      `Expected UI sprite preloader to pin critical interface sprites in memory, got ${JSON.stringify(spriteCacheStats)}`,
+    )
   }
-  const hasWindowCloseBtn = await contents.executeJavaScript(`Boolean(document.querySelector('#gui [data-oa-window-chrome="true"] [data-oa-window-close="true"]'))`) as boolean
+  const hasWindowCloseBtn = (await contents.executeJavaScript(
+    `Boolean(document.querySelector('#gui [data-oa-window-chrome="true"] [data-oa-window-close="true"]'))`,
+  )) as boolean
   if (!hasWindowCloseBtn) {
-    throw new Error('Expected widescreen window frame and close button ([data-oa-window-close="true"]) to be rendered on open modal windows')
+    throw new Error(
+      'Expected widescreen window frame and close button ([data-oa-window-close="true"]) to be rendered on open modal windows',
+    )
   }
-  await contents.executeJavaScript(`document.querySelector('#gui [data-oa-window-chrome="true"] [data-oa-window-close="true"]')?.click()`)
+  await contents.executeJavaScript(
+    `document.querySelector('#gui [data-oa-window-chrome="true"] [data-oa-window-close="true"]')?.click()`,
+  )
   await new Promise(resolve => setTimeout(resolve, 200))
-  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  await contents.executeJavaScript(
+    `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`,
+  )
   await waitForSelector(contents, '#gui [data-arcanum-window="pause"]')
   screenshots.pause = await saveShot(contents, outDir, 'sprite-ui-pause.png')
 
@@ -592,12 +667,16 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   screenshots.options = await saveShot(contents, outDir, 'sprite-ui-options.png')
 
   // Return from Options -> Pause -> Save/Load -> close via window close button cleanly
-  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  await contents.executeJavaScript(
+    `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`,
+  )
   await waitForSelector(contents, '#gui [data-arcanum-window="pause"]')
   await contents.executeJavaScript(`document.querySelector('[data-pause-act="save"]')?.click()`)
   await waitForSelector(contents, '#gui [data-arcanum-window="saves"]')
   screenshots.saves = await saveShot(contents, outDir, 'sprite-ui-saves.png')
-  await contents.executeJavaScript(`document.querySelector('#gui [data-oa-window-chrome="true"] [data-oa-window-close="true"]')?.click()`)
+  await contents.executeJavaScript(
+    `document.querySelector('#gui [data-oa-window-chrome="true"] [data-oa-window-close="true"]')?.click()`,
+  )
   await new Promise(resolve => setTimeout(resolve, 250))
 
   // 9b. Capture Fate Points dropdown (`fateWin` at (0, 41)) & Rest/Sleep dropdown (`restWin` at (573, 41))
@@ -607,7 +686,9 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   await clickWidget(contents, 'topWin.sleepBtn', 'sleepBtn')
   await waitForSelector(contents, '#gui [data-arcanum-window="rest"]')
   screenshots.rest = await saveShot(contents, outDir, 'sprite-ui-rest.png')
-  await contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+  await contents.executeJavaScript(
+    `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`,
+  )
   await new Promise(resolve => setTimeout(resolve, 200))
 
   // 10. Toggle custom Developer / Editor floating jsPanel windows from the Bottom Developer Toolbar

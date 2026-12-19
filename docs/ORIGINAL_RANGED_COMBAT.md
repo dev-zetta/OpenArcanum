@@ -81,41 +81,41 @@ transaction across flight or turn this into an adjacent melee strike.
 
 ## Code and context
 
-| Source | Implemented native control flow |
-| --- | --- |
-| `server/combat/OriginalAttackAnimation.ts` | `429960`, `432700`, `432990`, `432CF0`, `4B2210`, `4B2810`, `4B2650` |
-| `server/combat/OriginalCombatMode.ts` | `4B3D50`, `4B3F50`, `4B3F80`, `465020`, `41C4D0`: combat-mode gates, equipment artwork and music ordering |
-| `server/combat/OriginalAttackContinuation.ts` | `4294F0`: lazy active/target checks, ordered obstruction query and conditional path probe |
-| `server/combat/OriginalAttackCallbacks.ts` | `434B00`, `429450`, `4294A0`, `42B9C0`, `429760`, `42A930`, `432D50` |
-| `server/combat/OriginalAttackRelease.ts` | `42A630`, `4B3BB0`: captured frame operands, target suppression, `50000h` flags and caller hit location |
-| `server/authority/OriginalAttackGoalRun.ts` | Literal Attack18, AttemptAttack19, Approach79 and movement61/80 tables, native controls, cleanup and scheduling boundaries |
-| `server/combat/OriginalAttackApproach.ts` | `425130`, `4296D0`, `429AD0`: near-target, sound and ranged-child selection |
-| `server/combat/OriginalAttackPath.ts` | `4280D0`, `425590`: approach planning, retries, path trimming and target refresh |
-| `server/combat/OriginalAttackMoveUpdate.ts` | `4305D0`, `43F7F0`, `430FC0`: per-frame movement, direct artwork motion and crossing effort/fatigue control |
-| `server/combat/OriginalAttackMoveTiming.ts` | `42EDC0`, `437990`, `42EE90`: Sneak/Walk/Run selection, native FPS tables and frame interval |
-| `shared/character/OriginalCritterSpeed.ts` | `4B0490` Speed11 branch, `4B0740`, `4B0EE0`: fresh Dexterity, current flags, effects and bounds |
-| `server/combat/OriginalAttackResolution.ts` | `4B3170`: target redirection, RNG/debit ordering, skill/Dodge, Fate and dispatch |
-| `server/combat/OriginalRangedAttack.ts` | `4B39B0`, `4B24F0`, `4B2870`, `4B2F60`, `4B65A0`, `4B6680` |
-| `server/combat/OriginalWeaponCondition.ts` | Weapon branch of `43D690`, `43D5A0`, `43D600`: current and maximum weapon hit points used by failed skill rolls |
-| `server/combat/OriginalCriticalEffects.ts` | `4B6410`, `4B5F40` context transformations and stat2 `45F060` saving throws; physical effects require their later owners |
+| Source                                        | Implemented native control flow                                                                                            |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `server/combat/OriginalAttackAnimation.ts`    | `429960`, `432700`, `432990`, `432CF0`, `4B2210`, `4B2810`, `4B2650`                                                       |
+| `server/combat/OriginalCombatMode.ts`         | `4B3D50`, `4B3F50`, `4B3F80`, `465020`, `41C4D0`: combat-mode gates, equipment artwork and music ordering                  |
+| `server/combat/OriginalAttackContinuation.ts` | `4294F0`: lazy active/target checks, ordered obstruction query and conditional path probe                                  |
+| `server/combat/OriginalAttackCallbacks.ts`    | `434B00`, `429450`, `4294A0`, `42B9C0`, `429760`, `42A930`, `432D50`                                                       |
+| `server/combat/OriginalAttackRelease.ts`      | `42A630`, `4B3BB0`: captured frame operands, target suppression, `50000h` flags and caller hit location                    |
+| `server/authority/OriginalAttackGoalRun.ts`   | Literal Attack18, AttemptAttack19, Approach79 and movement61/80 tables, native controls, cleanup and scheduling boundaries |
+| `server/combat/OriginalAttackApproach.ts`     | `425130`, `4296D0`, `429AD0`: near-target, sound and ranged-child selection                                                |
+| `server/combat/OriginalAttackPath.ts`         | `4280D0`, `425590`: approach planning, retries, path trimming and target refresh                                           |
+| `server/combat/OriginalAttackMoveUpdate.ts`   | `4305D0`, `43F7F0`, `430FC0`: per-frame movement, direct artwork motion and crossing effort/fatigue control                |
+| `server/combat/OriginalAttackMoveTiming.ts`   | `42EDC0`, `437990`, `42EE90`: Sneak/Walk/Run selection, native FPS tables and frame interval                               |
+| `shared/character/OriginalCritterSpeed.ts`    | `4B0490` Speed11 branch, `4B0740`, `4B0EE0`: fresh Dexterity, current flags, effects and bounds                            |
+| `server/combat/OriginalAttackResolution.ts`   | `4B3170`: target redirection, RNG/debit ordering, skill/Dodge, Fate and dispatch                                           |
+| `server/combat/OriginalRangedAttack.ts`       | `4B39B0`, `4B24F0`, `4B2870`, `4B2F60`, `4B65A0`, `4B6680`                                                                 |
+| `server/combat/OriginalWeaponCondition.ts`    | Weapon branch of `43D690`, `43D5A0`, `43D600`: current and maximum weapon hit points used by failed skill rolls            |
+| `server/combat/OriginalCriticalEffects.ts`    | `4B6410`, `4B5F40` context transformations and stat2 `45F060` saving throws; physical effects require their later owners   |
 
 Paths in that table are relative to `@openarcanum/agate/src`.
 `OriginalCombatContext.ts` describes an internal semantic projection of the
 native 68h-byte context, not a modern network packet:
 
-| Offset | Meaning |
-| --- | --- |
-| `00h` | Attack flags |
-| `08h`, `10h` | Attacker and weapon object identities |
-| `18h` | Native skill index |
-| `20h`, `28h` | Current and original target identities |
-| `30h` | `field30Id`, initially copied from the attacker; broader semantics remain unnamed |
-| `38h` | Target location, with two native DWORD halves |
-| `40h` | Hit-location index |
-| `44h`–`54h` | Normal, poison, electrical, fire and fatigue damage |
-| `58h`, `5Ch` | Damage flags and total damage |
-| `60h` | Difficulty; native2210 does not initialize it |
-| `04h`, `1Ch`, `64h` | Retained uninterpreted fields |
+| Offset              | Meaning                                                                           |
+| ------------------- | --------------------------------------------------------------------------------- |
+| `00h`               | Attack flags                                                                      |
+| `08h`, `10h`        | Attacker and weapon object identities                                             |
+| `18h`               | Native skill index                                                                |
+| `20h`, `28h`        | Current and original target identities                                            |
+| `30h`               | `field30Id`, initially copied from the attacker; broader semantics remain unnamed |
+| `38h`               | Target location, with two native DWORD halves                                     |
+| `40h`               | Hit-location index                                                                |
+| `44h`–`54h`         | Normal, poison, electrical, fire and fatigue damage                               |
+| `58h`, `5Ch`        | Damage flags and total damage                                                     |
+| `60h`               | Difficulty; native2210 does not initialize it                                     |
+| `04h`, `1Ch`, `64h` | Retained uninterpreted fields                                                     |
 
 An unwritten location/difficulty stays unavailable. The initializer preserves
 its actual before-image instead of inventing a zero value. Object identities
@@ -318,14 +318,14 @@ against the native bytes. Rehashing an incorrect atlas does not make it valid.
 Generated retail content stays in the ignored local dataset; the focused
 fixtures independently author their own native records and artwork.
 
-| Requested role | Actual clip | Raw FPS | Frames per direction | Action marker |
-| --- | --- | ---: | ---: | ---: |
-| Unarmed Stand | Unarmed Stand | 6 | 1 | 0 |
-| Unarmed Walk | Unarmed Walk | 17 | 10 | 9 |
-| Unarmed Run | Unarmed Run | 20 | 10 | 9 |
-| Bow Stand | Bow Stand | 5 | 5 | 4 |
-| Bow Walk | Bow Walk | 17 | 10 | 9 |
-| Bow Run | Unarmed Run | 20 | 10 | 9 |
+| Requested role | Actual clip   | Raw FPS | Frames per direction | Action marker |
+| -------------- | ------------- | ------: | -------------------: | ------------: |
+| Unarmed Stand  | Unarmed Stand |       6 |                    1 |             0 |
+| Unarmed Walk   | Unarmed Walk  |      17 |                   10 |             9 |
+| Unarmed Run    | Unarmed Run   |      20 |                   10 |             9 |
+| Bow Stand      | Bow Stand     |       5 |                    5 |             4 |
+| Bow Walk       | Bow Walk      |      17 |                   10 |             9 |
+| Bow Run        | Unarmed Run   |      20 |                   10 |             9 |
 
 The sealed content survives the end of initial capture. A later one-time bind
 checks the genuine World and Source Input identities without reopening an
@@ -702,7 +702,6 @@ Primary extraction uses the supplied executable fingerprint documented in
 decompilation, raw bodies, prototype bytes and extraction receipts remain in
 ignored local data. The implementation and owned tests remain redistributable.
 
-
 ### Local continuation probe and a genuinely near player
 
 The player now completes the 51 remaining steps of the obstacle detour using
@@ -880,6 +879,7 @@ active frames' sound indices. The protected-executable C/assembly exports are
 already available. The sound operation and subsequent Native motion need their
 genuine owners before public ranged movement/combat can be enabled. Schema64,
 rules `authoritative-ammunition-v90` and protocol23 remain unchanged.
+
 ## Native approach sound and target refresh
 
 Original `4296D0` now executes through the genuine Native Goal79 body. It reads
@@ -977,7 +977,6 @@ Audible presentation, projectile integration, public original ranged combat
 and active/changed-Native saves remain unfinished. No save or wire fields were
 added: schema64, rules `authoritative-ammunition-v90` and protocol23 are unchanged.
 
-
 ## Native blocker classification and local worker policy
 
 Original `4272E0` now executes in the actual Goal80/61 frame. It reads current
@@ -1038,7 +1037,6 @@ archer remains stationary with the same eight-direction common path. Audible
 presentation, projectile integration, public original ranged combat and
 active/changed-Native saves remain unfinished. No save or wire fields changed:
 schema64, rules `authoritative-ammunition-v90` and protocol23 remain current.
-
 
 ## Native movement start and shared pause timing
 
@@ -1102,7 +1100,6 @@ owns a real Run animation word and timing, but per-frame movement, tile-entry
 interruption, terrain/hooks/footsteps, public original ranged combat, audible
 presentation and active/changed-Native saves remain unfinished. Schema64,
 rules `authoritative-ammunition-v90` and protocol23 are unchanged.
-
 
 ## Native next-tile membership and retained query cleanup
 
@@ -1168,7 +1165,6 @@ terrain/interruption/hooks and sound operations. Public original ranged combat,
 audible presentation and active/changed-Native save acceptance remain unfinished.
 Schema64, rules `authoritative-ammunition-v90` and protocol23 are unchanged.
 
-
 ## Per-frame control and the native rectangle dependency
 
 Readable `OriginalAttackMoveUpdate.ts` now implements the original `4305D0`
@@ -1227,7 +1223,6 @@ witnessed. Public original ranged combat and active/changed-Native checkpoint
 acceptance remain unfinished. Schema64, rules `authoritative-ammunition-v90`
 and protocol23 are unchanged.
 
-
 ## Authoritative motion frames and client presentation
 
 The server now commits the original archer's first real movement frame. Its
@@ -1284,7 +1279,6 @@ Trap and footstep operations remain subsequent work. Public attack actions, proj
 audible presentation and active/changed-Native saves remain unfinished.
 The existing pose contract is reused: schema64, rules
 `authoritative-ammunition-v90` and protocol23 remain unchanged.
-
 
 ## First original tile crossing
 
@@ -1355,7 +1349,6 @@ original ranged actions, projectile integration and active/changed-Native
 saves remain unfinished. Schema64, rules `authoritative-ammunition-v90` and
 protocol23 remain unchanged.
 
-
 ## Original NPC route centers, turn and stop
 
 The selected Source archer now completes the original eight-step path through
@@ -1414,7 +1407,6 @@ projectile release/flight/impact/damage, changed-Native saves and audible
 presentation remain subsequent work. Schema 64, rules
 `authoritative-ammunition-v90` and protocol 23 stay unchanged.
 
-
 ## Movement cleanup returns to pursuit
 
 The actual Native flow now continues after the first route. `430F20` marks
@@ -1458,7 +1450,6 @@ animation and projectile release/flight/impact/damage remain unfinished.
 Active/changed-Native saves, broader movement hooks, audible playback and
 playable-rate performance remain open. No save or protocol format changes
 are introduced by this callback.
-
 
 ### Near-target collision after pursuit
 
@@ -1509,7 +1500,6 @@ These semantics have owned Engine tests; the original SoundSchemePlayer's
 remaining sound-scheme operation still requires separate implementation and
 presentation verification.
 
-
 The next live attempt passed SCR34 and reached `30286` row2, exposing an
 independent stat-routing error: alignment19 was forwarded to the absent
 magick/technology16 service. The controlled Source PC now reads alignment
@@ -1518,7 +1508,6 @@ campaign character. This validates the real script draft, progression and
 reviewed neutral identity/effect profile, with the original -1000..1000 bounds.
 Other objects and unreviewed effective stats remain unsupported. This does
 not initialize magick/technology or invent an alignment for an NPC.
-
 
 ## 2026-10-30: genuine close-range PC checkpoint and goal19 boundary
 
@@ -1548,7 +1537,6 @@ seconds per tile, so playable-rate movement remains unaccepted. Next integrate
 `faceTarget` using verified native semantics, genuine facing/current-AID and
 allocation owners, then continue goal19 and obtain actual attack clips/action
 frames. Do not use a direct Base-direction or pose substitution.
-
 
 ## 2026-10-30: native faceTarget publication and undo
 
@@ -1583,7 +1571,6 @@ still need integration. Original combat and playable-rate movement remain
 unaccepted. Private primary exports are batches19..21 under
 `local-data/research/2026-10-30-native-near/attempt1`; the current Source receipt
 is `local-data/test-results/2026-10-30-native-close214.json`.
-
 
 ## 2026-10-30: current-resource action guards
 
@@ -1623,7 +1610,6 @@ changes. These require explicit world/presentation owners before binding
 `selectAttack`; PC combat-word ownership and the reached fidget path also
 remain unfinished. No playable original-combat claim is made.
 
-
 ## 2026-10-30: measured cost of the genuine Source attack path
 
 A CPU profile of the unchanged close-range Source sequence216 found that Raw
@@ -1654,7 +1640,6 @@ All301 selected combat, scripting, Source-boundary and Raw/Lookup controls pass.
 Combat activation, player combat-word ownership, attack clips and the other
 original-combat gaps above remain unfinished. No checkpoint/protocol change is
 needed for the transient identity scope.
-
 
 ## 2026-10-30: canonical combat words and the actual activation prefix
 
@@ -1858,7 +1843,6 @@ unchanged facing publication/undo/retry. General PC/NPC goal2 construction,
 committed combat/save support, attack clips/releases/projectiles, client combat
 rendering/audio and playable-rate execution remain subsequent work.
 
-
 ### PC fidget queries and initialized goal DATA (2026-10-30)
 
 The selected Source attack callback now asks about the actual selected PC's
@@ -1896,7 +1880,6 @@ changes remain staged: full failed-operation rollback, facing publication,
 undo/retry and clean teardown pass. Successful combat publication, fidget
 registration/execution, combat save/restore, attack release/projectiles and
 client combat rendering/audio are still unverified or unfinished.
-
 
 ### Staged PC fidget registration (2026-10-30)
 
@@ -1937,7 +1920,6 @@ checkpoints are refused until they have a versioned payload. Registration
 alone does not make idle animation or combat playable; attack selection,
 release/projectiles, combat persistence and client combat presentation remain
 unfinished.
-
 
 ### Attack selection and common combat publication (2026-10-30)
 
@@ -1985,7 +1967,6 @@ release/projectiles/damage, active combat saves and client combat presentation
 remain unfinished. Successful word/slot publication does not certify playable
 combat or a successful public snapshot during attacks.
 
-
 ### Exact native attack body projection (2026-10-30)
 
 The public snapshot now carries the committed Source17208 attack body through
@@ -2020,7 +2001,6 @@ This establishes the public projection and bounded renderer behavior. It does
 not establish retail pixels/GPU parity or playable combat. Actual beginAttack
 execution, PC combat appearance, goal2 execution, projectiles/damage and active
 combat checkpoint payloads remain unfinished.
-
 
 ### Original attack-start callback integration (2026-10-30)
 
@@ -2062,7 +2042,6 @@ separate default initialization. Runtime content must authenticate this catalog
 and its loaded prefix before treating a weapon effect as empty. Populated
 records require their actual ART/sound/effect owner. Source assets and catalog
 content remain private.
-
 
 ### Authenticated weapon effects and completed attack start (2026-10-30)
 
@@ -2413,7 +2392,6 @@ PE-matched instructions. The extracted grayscale-table builder also retains its
 literal76.5/150.45/28.05 channel weights for the following cache/brightness work.
 Attack rolls, PC Dodge, criticals, projectiles and damage remain incomplete.
 
-
 ### Canonical object color and RGB24 brightness (2026-10-30)
 
 `AuthorityRenderState` owns native color145 and render147 together. Unknown
@@ -2458,7 +2436,6 @@ inverted-vision boundary. Full attacks, hit rolls, damage and ammunition debit
 remain unaccepted. Full-scene verification uses a120-second time ceiling after
 profiling normal roster-validation/GC cost; heap512MiB, semispace8MiB and
 DATA8GiB stay unchanged. Focused tests retain their60-second / DATA1GiB limits.
-
 
 ### Original vision and critical effect reads (2026-11-02)
 
@@ -2990,7 +2967,6 @@ Source CurrentAid operation, render147 invalidation, constructor placement and
 client presentation still require their genuine shared owners. Flight and
 impact/damage remain subsequent work.
 
-
 ## Projectile constructor world admission (2026-11-03)
 
 The birth owner now captures an ordered, operation-time constructor plan for a
@@ -3040,7 +3016,6 @@ not substitute for `43DFD0` viewport rectangles. Goal36 submission/notifications
 flight, impact/damage, complete ammunition accounting, replication and versioned
 active-projectile persistence remain separate unaccepted work.
 
-
 ## Pending projectile presentation on the authoritative server (2026-11-03)
 
 The firing adapter now reserves a collecting-draft render147 allocation in the
@@ -3078,7 +3053,6 @@ This is verified pending headless presentation, not a committed projectile goal,
 flight, impact/damage or client visual acceptance. The quiescent constructor
 registration path remains distinct from the still-required Native/common world
 registration and goal36 submission path.
-
 
 ## Projectile goal operands and weapon speed (2026-11-03)
 
@@ -3122,7 +3096,6 @@ submission, saved notifications, flight, impact/damage or active-flight Save is
 accepted yet. Submission must join the common scheduler and the outstanding
 Native/Reference/Ground/light/render/Source transaction; it cannot reuse an
 unrelated quiescent registration.
-
 
 ### Native projectile submission to the common scheduler (2026-11-03)
 
@@ -3171,7 +3144,6 @@ impact damage, client projectile images and a complete ranged attack remain
 unsupported. Client-owned pixel clipping/redraw remains the intended server
 presentation policy.
 
-
 ### Completed Native firing callback and release effects (2026-11-03)
 
 Actual42A630/4B3BB0/4B3170 now finishes its supported ranged firing callback.
@@ -3218,7 +3190,6 @@ projectile allocations, retained planning lifetimes, Source bindings, references
 ground, shared light/render state and pending animation cells. Flight, collision,
 impact damage, client projectile images and active-flight persistence remain
 unimplemented.
-
 
 ### Native projectile world commit (2026-11-03)
 
@@ -3285,13 +3256,13 @@ original-data scenarios before their live integration can be called verified.
 The 2026-11-03 change follows the same World/draft through these downstream owners.
 The verification ledger distinguishes actual scene behavior from kernel coverage.
 
-| Changed owner | Dependent behavior | Verification |
-| --- | --- | --- |
-| ItemTransactions and Server composition | Ordinary contributors, rollback and publication | Seven isolated coordinator cases; actual Native scene 436 |
-| Native/World projectile and retained allocation bindings | Common pool, pending notifications and lifetime renewal | Scheduler, attack, fidget, projectile and forged-owner cases; scene 436 |
-| CurrentAid, Backend and PC motion registration | Current words, standing/motion overlays, spell and save projections | Isolated CurrentAid, PC motion, overlay/persistence and spell-world cases |
-| NpcPlanningImage rewind | Real Reference/Ground rollback, raw checks and stale capabilities | Isolated Ground planning cases; exact Native scene 436 undo/retry |
-| ProjectileBirths ART journal | Constructor and Source canonical presentation | Projectile unit cases, quiescent constructor scene, Native scene 436 |
+| Changed owner                                            | Dependent behavior                                                  | Verification                                                              |
+| -------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| ItemTransactions and Server composition                  | Ordinary contributors, rollback and publication                     | Seven isolated coordinator cases; actual Native scene 436                 |
+| Native/World projectile and retained allocation bindings | Common pool, pending notifications and lifetime renewal             | Scheduler, attack, fidget, projectile and forged-owner cases; scene 436   |
+| CurrentAid, Backend and PC motion registration           | Current words, standing/motion overlays, spell and save projections | Isolated CurrentAid, PC motion, overlay/persistence and spell-world cases |
+| NpcPlanningImage rewind                                  | Real Reference/Ground rollback, raw checks and stale capabilities   | Isolated Ground planning cases; exact Native scene 436 undo/retry         |
+| ProjectileBirths ART journal                             | Constructor and Source canonical presentation                       | Projectile unit cases, quiescent constructor scene, Native scene 436      |
 
 All 442 selected named cases passed in 26 files (354.5 seconds total).
 The runner verified 742 unchanged source inputs. Each case runs in a fresh
@@ -3316,7 +3287,6 @@ node scripts/with-local-tmp.mts timeout --kill-after=5s 60s \
 Do not combine the Ground planning, Source/CurrentAid or PC motion fixture cases
 into a shared process; see `AGENTS.md`. Production builds remain serial with
 scene tests and use the launcher's normal 2 GiB heap / 8 GiB data ceiling.
-
 
 ### Goal 36 runtime initialization (2026-11-03)
 
@@ -3701,7 +3671,6 @@ hostility/reaction changes, effectful followers and nearby witnesses, broader
 collision, throw/return behavior, client projectile images and persistence also
 remain incomplete. Public original ranged combat remains disabled.
 
-
 ## Weapon damage and impact effects (2026-11-03)
 
 `OriginalWeaponDamage` implements native `465F70` and `462330` as readable
@@ -3761,7 +3730,6 @@ queue predicate, **not** its dispatch callback. The next integration must bind
 that timer/recovery and conscious/unconscious transitions to canonical Resources
 and saved game time. It must not reuse the owned-combat recovery interval.
 
-
 ## Source fatigue and the next hit boundary (2026-11-03)
 
 The earlier positive-Fatigue restriction above has been replaced by the genuine
@@ -3795,7 +3763,6 @@ apply/undo/retry/publication. The existing spell150/2 effect profile is not an
 alias for arbitrary damage effects. Unconsciousness/GetUp, positive Poison,
 death, broader equipment damage, client hit playback, active-flight persistence
 and the public original ranged action remain incomplete.
-
 
 ## Native damage-effect selection and resources (2026-11-03)
 
@@ -3842,7 +3809,6 @@ client presentation. It must share actual overlay storage with other effects
 without borrowing the salve-only grant. The separate`459A30` status-effect tail
 follows allocation. Complete hit publication/undo/retry, native damage pixels,
 public ranged actions and active-flight persistence remain unaccepted.
-
 
 The wider effect-consumer checks also exposed a pre-existing module-load cycle:
 CurrentAid → ActorAnimation → World → item-spell backend → effect facade. The
@@ -3924,7 +3890,6 @@ Private evidence: `local-data/test-results/2026-11-03-native-damage482.json` and
 its run receipt; `local-data/research/2026-11-03-native-damage-animation/attempt2`.
 The complete 512-byte Goal 45 table and every exported instruction are matched
 against the protected executable. Failed diagnostic runs remain preserved.
-
 
 ## Declared archer ammunition and repeated release (2026-11-04)
 

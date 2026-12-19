@@ -11,11 +11,11 @@ work.
 
 The cached Ghidra exports are checked against the protected executable bytes:
 
-| Original function | Reimplemented behavior |
-| --- | --- |
-| `4B3D50` | PC15/NPC16 use running fatigue when Critter flags contain40000, the combat-mode bit. |
-| `430FC0` | A running child frame with positive fatigue increments its own signed frame90 counter. |
-| `45D5A0` | Write absolute, clamped fatigue damage; notify and request the original recovery event. |
+| Original function | Reimplemented behavior                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| `4B3D50`          | PC15/NPC16 use running fatigue when Critter flags contain40000, the combat-mode bit.    |
+| `430FC0`          | A running child frame with positive fatigue increments its own signed frame90 counter.  |
+| `45D5A0`          | Write absolute, clamped fatigue damage; notify and request the original recovery event. |
 
 The ordinary counter threshold is5. The high Critter flag selects20; Critter
 flags2 bit8 quarters the threshold with a minimum of1. These are the original

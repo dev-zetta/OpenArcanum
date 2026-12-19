@@ -1,12 +1,20 @@
 // Reviewed neutral human profile: no effects, racial/gender adjustments,
 // equipment, purchased HP/fatigue points or scripted stat modifiers.
-export const ATTRIBUTES = Object.freeze(([
-  { id: 'strength', label: 'Strength' }, { id: 'dexterity', label: 'Dexterity' },
-  { id: 'constitution', label: 'Constitution' }, { id: 'beauty', label: 'Beauty' },
-  { id: 'intelligence', label: 'Intelligence' }, { id: 'perception', label: 'Perception' },
-  { id: 'willpower', label: 'Willpower' }, { id: 'charisma', label: 'Charisma' },
-] as const).map(attribute => Object.freeze(attribute)))
-export type AttributeId = typeof ATTRIBUTES[number]['id']
+export const ATTRIBUTES = Object.freeze(
+  (
+    [
+      { id: 'strength', label: 'Strength' },
+      { id: 'dexterity', label: 'Dexterity' },
+      { id: 'constitution', label: 'Constitution' },
+      { id: 'beauty', label: 'Beauty' },
+      { id: 'intelligence', label: 'Intelligence' },
+      { id: 'perception', label: 'Perception' },
+      { id: 'willpower', label: 'Willpower' },
+      { id: 'charisma', label: 'Charisma' },
+    ] as const
+  ).map(attribute => Object.freeze(attribute)),
+)
+export type AttributeId = (typeof ATTRIBUTES)[number]['id']
 export type Attributes = Record<AttributeId, number>
 export const ATTRIBUTE_IDS: ReadonlyArray<AttributeId> = Object.freeze(ATTRIBUTES.map(attribute => attribute.id))
 export interface DerivedNeutralStats {
@@ -26,16 +34,31 @@ const clamp = (value: number, minimum: number, maximum: number): number => Math.
 const trunc = (value: number): number => Math.trunc(value) || 0 // C integer division has no negative zero.
 
 export function validAttributes(value: unknown): value is Attributes {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== ATTRIBUTE_IDS.length) return false
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== ATTRIBUTE_IDS.length)
+    return false
   const attributes = value as Record<string, unknown>
-  return ATTRIBUTE_IDS.every(id => Object.hasOwn(attributes, id) && typeof attributes[id] === 'number' &&
-    Number.isSafeInteger(attributes[id]) && attributes[id] >= 1 && attributes[id] <= 20)
+  return ATTRIBUTE_IDS.every(
+    id =>
+      Object.hasOwn(attributes, id) &&
+      typeof attributes[id] === 'number' &&
+      Number.isSafeInteger(attributes[id]) &&
+      attributes[id] >= 1 &&
+      attributes[id] <= 20,
+  )
 }
 
 export function copyAttributes(value: unknown): Attributes {
   if (!validAttributes(value)) throw new Error('Invalid neutral human attributes')
-  return { strength: value.strength, dexterity: value.dexterity, constitution: value.constitution, beauty: value.beauty,
-    intelligence: value.intelligence, perception: value.perception, willpower: value.willpower, charisma: value.charisma }
+  return {
+    strength: value.strength,
+    dexterity: value.dexterity,
+    constitution: value.constitution,
+    beauty: value.beauty,
+    intelligence: value.intelligence,
+    perception: value.perception,
+    willpower: value.willpower,
+    charisma: value.charisma,
+  }
 }
 
 /** Pure previews of the reviewed original formulas and effective clamps.

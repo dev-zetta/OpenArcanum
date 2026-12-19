@@ -7,11 +7,11 @@ includes all explicit members, aliases and sentinels.
 
 ## Three identities that must stay distinct
 
-| Identity | Purpose | Example |
-| --- | --- | --- |
-| `Basic_Prototype` | Named basic definition selected by original prototype APIs | `bp_ammo_arrow = 7038` |
-| Serialized prototype ObjectID | Permanent identity referenced by normal objects and used in prototype filenames | The corresponding arrow prototype is ID `7058` |
-| `obj_f_description` / converted `Base.descIndex` | Description-text identity; it can be shared by distinct prototypes | The arrow uses description `7038`; several unique NPCs share generic NPC descriptions |
+| Identity                                         | Purpose                                                                         | Example                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `Basic_Prototype`                                | Named basic definition selected by original prototype APIs                      | `bp_ammo_arrow = 7038`                                                                |
+| Serialized prototype ObjectID                    | Permanent identity referenced by normal objects and used in prototype filenames | The corresponding arrow prototype is ID `7058`                                        |
+| `obj_f_description` / converted `Base.descIndex` | Description-text identity; it can be shared by distinct prototypes              | The arrow uses description `7038`; several unique NPCs share generic NPC descriptions |
 
 The supplied header declares `proto_basic_prototype`, `proto_basic_to_type`,
 `proto_type_to_basic`, validity lookup and a generic-prototype accessor. It does
@@ -46,28 +46,28 @@ members are aliases for the first definition where declared. End markers and
 `bp_max = 28473` are not definitions. Use the full catalog for names within a
 bank; do not manufacture a contiguous global range across the gaps.
 
-| Bank | Start | End exclusive | Definition count | Serialized object type |
-| --- | ---: | ---: | ---: | --- |
-| wall | 1000 | 1008 | 8 | Wall |
-| portal | 2008 | 2023 | 15 | Portal |
-| container | 3023 | 3061 | 38 | Container |
-| scenery | 4006 | 4051 | 45 | Scenery |
-| projectile | 5028 | 5029 | 1 | Projectile |
-| weapon | 6029 | 6179 | 150 | Weapon |
-| ammo | 7038 | 7042 | 4 | Ammo |
-| armor | 8042 | 8293 | 251 | Armor |
-| gold | 9056 | 9057 | 1 | Gold |
-| food | 10057 | 10145 | 88 | Food |
-| scroll | 11059 | 11143 | 84 | Scroll |
-| key | 12060 | 12063 | 3 | Key |
-| key_ring | 13061 | 13062 | 1 | Keyring |
-| written | 14062 | 14130 | 68 | Written |
-| generic | 15065 | 15213 | 148 | Generic |
-| pc | 16066 | 16079 | 13 | Pc |
-| npc | 17067 | 17317 | 250 | Npc |
-| trap | 26000 | 26008 | 8 | Trap |
-| other_critters | 27309 | 27394 | 85 | Npc |
-| monsters | 28310 | 28472 | 162 | Npc |
+| Bank           | Start | End exclusive | Definition count | Serialized object type |
+| -------------- | ----: | ------------: | ---------------: | ---------------------- |
+| wall           |  1000 |          1008 |                8 | Wall                   |
+| portal         |  2008 |          2023 |               15 | Portal                 |
+| container      |  3023 |          3061 |               38 | Container              |
+| scenery        |  4006 |          4051 |               45 | Scenery                |
+| projectile     |  5028 |          5029 |                1 | Projectile             |
+| weapon         |  6029 |          6179 |              150 | Weapon                 |
+| ammo           |  7038 |          7042 |                4 | Ammo                   |
+| armor          |  8042 |          8293 |              251 | Armor                  |
+| gold           |  9056 |          9057 |                1 | Gold                   |
+| food           | 10057 |         10145 |               88 | Food                   |
+| scroll         | 11059 |         11143 |               84 | Scroll                 |
+| key            | 12060 |         12063 |                3 | Key                    |
+| key_ring       | 13061 |         13062 |                1 | Keyring                |
+| written        | 14062 |         14130 |               68 | Written                |
+| generic        | 15065 |         15213 |              148 | Generic                |
+| pc             | 16066 |         16079 |               13 | Pc                     |
+| npc            | 17067 |         17317 |              250 | Npc                    |
+| trap           | 26000 |         26008 |                8 | Trap                   |
+| other_critters | 27309 |         27394 |               85 | Npc                    |
+| monsters       | 28310 |         28472 |              162 | Npc                    |
 
 The NPC bank contains 242 race/class/gender combinations followed by eight
 named NPC definitions. `bp_npc_proto(race,class,gender)` computes

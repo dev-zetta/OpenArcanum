@@ -4,10 +4,9 @@ import config from './config/environment'
 class Router extends EmberRouter {
   location = config.locationType
   rootURL = config.rootURL
-
 }
 
-Router.map(function() {
+Router.map(function () {
   // this.route('index', { path: '/' });
   this.route(`ingame`)
 })

@@ -588,9 +588,9 @@ Source variant can contain:
   "mapId": "Arcanum1-024-fixed",
   "scriptManifestPath": "./local-data/your-reviewed-source-variant/scripts/arcanum/manifest.json",
   "checkpointPath": "./local-data/saves/source-lukan-scripted-run.json",
-  "pcMotion": {"profile": "selected-source-pc16086-private-walk-v1"},
-  "npcMotion": {"profile": "selected-source-npc17106-private-walk-run-v1"},
-  "npcRun": {"profile": "selected-source-lukan-scripted-run-v1"}
+  "pcMotion": { "profile": "selected-source-pc16086-private-walk-v1" },
+  "npcMotion": { "profile": "selected-source-npc17106-private-walk-run-v1" },
+  "npcRun": { "profile": "selected-source-lukan-scripted-run-v1" }
 }
 ```
 
@@ -901,11 +901,11 @@ canonical-source fault that must still poison its real draft. These and the
 The unchanged diagnostic then passes again with the same source census,
 registry size, state checks and limits. Three-sample median facade times are:
 
-| Read | Before (ms) | After (ms) |
-| --- | ---: | ---: |
-| Inputs | 31.59 | 32.53 |
-| Planner | 127.91 | 90.89 |
-| Route adjacent coordinate | 153.95 | 122.04 |
+| Read                      | Before (ms) | After (ms) |
+| ------------------------- | ----------: | ---------: |
+| Inputs                    |       31.59 |      32.53 |
+| Planner                   |      127.91 |      90.89 |
+| Route adjacent coordinate |      153.95 |     122.04 |
 
 Planner and Route medians fall about 29% and 21% in these samples. This is a
 read-cost result; the six-tile end-to-end case above precedes the optimization,

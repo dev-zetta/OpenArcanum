@@ -48,12 +48,12 @@ actual goal16 execution; Source174 now joins it to the real queued approach.
 
 The historical **70 selected focused cases** passed on production cohort164:
 
-| Cases | Recorded cohort | Count |
-| --- | --- | ---: |
-| Queue, priority, capture and target restore | 164 | 21 |
-| Native Route owners | 164 | 29 |
-| Motion | 164 | 19 |
-| Unminted Route permit refusal | 164 | 1 |
+| Cases                                       | Recorded cohort | Count |
+| ------------------------------------------- | --------------- | ----: |
+| Queue, priority, capture and target restore | 164             |    21 |
+| Native Route owners                         | 164             |    29 |
+| Motion                                      | 164             |    19 |
+| Unminted Route permit refusal               | 164             |     1 |
 
 These are fresh closed passing invocations with unchanged inputs, alongside
 passing strict engine typechecking and test typechecking for cohort164. The Source165 fixture
@@ -221,17 +221,17 @@ campaign coverage, playable UI, renderer or Wine parity, or a performance claim.
 
 The exported `OriginalNpcAgendaLoosePickupHost<Handle, Query>` keeps original object identity separate from artwork/AIDs. Handles and query caps are opaque object references; the kernel never reads their properties. The owning adapter must establish canonical nonzero original object identities, query ownership and stable identity before providing them. It must not use an AID, name or description index as a handle.
 
-| Port | Meaning |
-| --- | --- |
-| `actor` | The caller's admitted original actor handle. |
-| `openLooseItems()` | Acquire the first loose-item query after the caller's original guard, radius and mask decisions. |
-| `nextLooseItem(query)` | Return each item in original linked-query order; `null` ends the query. The owner supplies a finite synchronous stream. |
-| `itemFlags(item)` | Raw DWORD `ITEM_FLAGS` (`0x57`). Bits `0x80010` exclude the row before worth is read. |
-| `itemWorth(item)` | Raw signed32 `ITEM_WORTH` (`0x5B`). Exactly zero is worthless; negative worth survives. The existing preliminary helper is reused unchanged. |
+| Port                             | Meaning                                                                                                                                                                                                                                          |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `actor`                          | The caller's admitted original actor handle.                                                                                                                                                                                                     |
+| `openLooseItems()`               | Acquire the first loose-item query after the caller's original guard, radius and mask decisions.                                                                                                                                                 |
+| `nextLooseItem(query)`           | Return each item in original linked-query order; `null` ends the query. The owner supplies a finite synchronous stream.                                                                                                                          |
+| `itemFlags(item)`                | Raw DWORD `ITEM_FLAGS` (`0x57`). Bits `0x80010` exclude the row before worth is read.                                                                                                                                                            |
+| `itemWorth(item)`                | Raw signed32 `ITEM_WORTH` (`0x5B`). Exactly zero is worthless; negative worth survives. The existing preliminary helper is reused unchanged.                                                                                                     |
 | `checkInsertion(item, actor, 0)` | Original `00466510`, with item first, actor second and optional inventory-location output pointer fixed to NULL (`0`). Only a zero return DWORD permits the row to reach distance. No location is returned, reserved or persisted by this check. |
-| `distance(actor, item)` | `00441AE0`'s `EDX:EAX` result as a lossless signed64 `bigint`. Every eligible row reads it, including the first. |
-| `queuePickup(actor, item)` | One call corresponding to `004356C0`. A nonzero DWORD reports request success; it does not report that the item was transferred. |
-| `releaseLooseItems(query)` | Release the actual acquired query once; the synchronous return must be `undefined`. |
+| `distance(actor, item)`          | `00441AE0`'s `EDX:EAX` result as a lossless signed64 `bigint`. Every eligible row reads it, including the first.                                                                                                                                 |
+| `queuePickup(actor, item)`       | One call corresponding to `004356C0`. A nonzero DWORD reports request success; it does not report that the item was transferred.                                                                                                                 |
+| `releaseLooseItems(query)`       | Release the actual acquired query once; the synchronous return must be `undefined`.                                                                                                                                                              |
 
 All numeric ports reject malformed values without coercing them or consulting a thenable's properties. No inventory weight, custom rank, reach test or default-action rule is invented. The kernel neither substitutes another candidate after a queue refusal nor recomputes a selected row's prior reads.
 
@@ -262,16 +262,16 @@ The preserved clone-only export at `local-data/research/2026-10-24-source-npc-po
 
 Exact private basis pins:
 
-| File | Bytes | SHA-256 |
-| --- | ---: | --- |
-| `004A8F90.c` | 3252 | `3e381808cd2c4297f1dbb7c696b5f78476a34e46ea12dbac595d6d9e9eccd9f8` |
-| `004A8F90.asm` | 9296 | `ba97836b8367248bbc6d160554c4668cfa0c70c468d097e7c9b834c1dd189ad9` |
-| `004A8F90.raw.bin` | 831 | `0dc981a9f5e71abb9cd016d58b82707e79a92c69a842daf19ef9622b3145bd58` |
-| `004356C0.c` | 756 | `4d0fc30b8c6faa323d4b76555bbd8df909195feda1c837c713dd193c0f66ff78` |
-| `004356C0.asm` | 2417 | `b5df7ed20f4dae321f4d01429ec86ce83e738700d8f5504b0361b7dec9950190` |
-| `004356C0.raw.bin` | 225 | `08c4a50f63f05d79980cb7bcd6704ccbf82b43156588ada6205c2427fa2bd442` |
-| `00466510.c` (equipment batch4) | 1216 | `eaa9a73933105925d31d5b522e043627d2b32ed860c18753bfb0686f74c3e5d4` |
-| `00466510.asm` (equipment batch4) | 3689 | `caaa5209603b03e36ea39f91061ea9a7410db103b2203f1387a8149763a430e3` |
+| File                              | Bytes | SHA-256                                                            |
+| --------------------------------- | ----: | ------------------------------------------------------------------ |
+| `004A8F90.c`                      |  3252 | `3e381808cd2c4297f1dbb7c696b5f78476a34e46ea12dbac595d6d9e9eccd9f8` |
+| `004A8F90.asm`                    |  9296 | `ba97836b8367248bbc6d160554c4668cfa0c70c468d097e7c9b834c1dd189ad9` |
+| `004A8F90.raw.bin`                |   831 | `0dc981a9f5e71abb9cd016d58b82707e79a92c69a842daf19ef9622b3145bd58` |
+| `004356C0.c`                      |   756 | `4d0fc30b8c6faa323d4b76555bbd8df909195feda1c837c713dd193c0f66ff78` |
+| `004356C0.asm`                    |  2417 | `b5df7ed20f4dae321f4d01429ec86ce83e738700d8f5504b0361b7dec9950190` |
+| `004356C0.raw.bin`                |   225 | `08c4a50f63f05d79980cb7bcd6704ccbf82b43156588ada6205c2427fa2bd442` |
+| `00466510.c` (equipment batch4)   |  1216 | `eaa9a73933105925d31d5b522e043627d2b32ed860c18753bfb0686f74c3e5d4` |
+| `00466510.asm` (equipment batch4) |  3689 | `caaa5209603b03e36ea39f91061ea9a7410db103b2203f1387a8149763a430e3` |
 
 The additional equipment batch4 basis declares `int *param_5`; `00466627–0046662F` loads the fifth argument, tests it for NULL and writes the computed location only when nonzero. A8F90 pushes the known zero EAX at `004A902E`, so this branch requests no location output and reserves no slot. The later real transfer owner must establish its actual destination.
 

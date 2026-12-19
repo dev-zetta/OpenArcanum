@@ -14,17 +14,17 @@ implementation before retail equipment can be enabled.
 
 ## Slots and ownership
 
-| Named slot | Original inventory location |
-| --- | ---: |
-| `helmet` | 1000 |
-| `ring1` | 1001 |
-| `ring2` | 1002 |
-| `medallion` | 1003 |
-| `weapon` | 1004 |
-| `shield` | 1005 |
-| `torso` | 1006 |
-| `gauntlets` | 1007 |
-| `boots` | 1008 |
+| Named slot  | Original inventory location |
+| ----------- | --------------------------: |
+| `helmet`    |                        1000 |
+| `ring1`     |                        1001 |
+| `ring2`     |                        1002 |
+| `medallion` |                        1003 |
+| `weapon`    |                        1004 |
+| `shield`    |                        1005 |
+| `torso`     |                        1006 |
+| `gauntlets` |                        1007 |
+| `boots`     |                        1008 |
 
 All nine slots are supported by the ledger. A ring declaration can permit both
 ring slots; one instance occupies one slot at a time. Equipping another item

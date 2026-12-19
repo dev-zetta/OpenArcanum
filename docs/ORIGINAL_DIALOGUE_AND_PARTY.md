@@ -16,15 +16,15 @@ the source entry, declared compatibility profile, SHA-256, raw fields, byte
 offset and physical line/column. The returned records are sorted by original
 numeric ID and deeply frozen. Conversion never evaluates expressions or effects.
 
-| Field | NPC row, empty IQ | PC reply, nonzero signed IQ |
-| --- | --- | --- |
-| 1 | Original line ID | Original line ID |
-| 2 | Speech text | Reply text or macro |
-| 3 | Alternate speech for a female PC | Female `0`, Male `1`, or either |
-| 4 | Empty | Positive minimum IQ or negative maximum IQ |
-| 5 | Speech metadata | Condition expression |
-| 6 | Original signed continuation | Original signed continuation |
-| 7 | Effect expression | Effect expression |
+| Field | NPC row, empty IQ                | PC reply, nonzero signed IQ                |
+| ----- | -------------------------------- | ------------------------------------------ |
+| 1     | Original line ID                 | Original line ID                           |
+| 2     | Speech text                      | Reply text or macro                        |
+| 3     | Alternate speech for a female PC | Female `0`, Male `1`, or either            |
+| 4     | Empty                            | Positive minimum IQ or negative maximum IQ |
+| 5     | Speech metadata                  | Condition expression                       |
+| 6     | Original signed continuation     | Original signed continuation               |
+| 7     | Effect expression                | Effect expression                          |
 
 Positive continuations select a DLG line; zero closes; negative continuations
 select the absolute SCR entry line. Effects such as `JO` and `UW` may choose a
@@ -243,15 +243,15 @@ SCR action23 and the DLG expression `FL` remain separate execution paths.
 Seven foundation copied-project native batches retain the exact caller,
 helpers, callback registrations and immediate speech suppliers:
 
-| Batch | Original entry points |
-| --- | --- |
-| FloatLine | `0044B1F0` |
-| Filename/resource/scalar helpers | `004CEE60`, `00412E10`, `0044BA70`, `00412F40` |
-| Callback setters and DLG lookup | `004446E0`, `00444990`, `0045FD40`, `004CEDC0`, `00416AB0` |
-| Speech callback | `00568430` |
-| Speech and Talk callbacks | `00568540`, `0057CC70` |
-| Immediate speech suppliers | `004D62B0`, `004D5FE0`, `004D6160`, `005688D0`, `00423300`, `00433440` |
-| Text-bubble core | `004D5B80`, `004D67F0`, `004D6350`, `004D63B0`, `004D6410`, `004D5EB0`, `004D5F10`, `004D6210` |
+| Batch                            | Original entry points                                                                          |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| FloatLine                        | `0044B1F0`                                                                                     |
+| Filename/resource/scalar helpers | `004CEE60`, `00412E10`, `0044BA70`, `00412F40`                                                 |
+| Callback setters and DLG lookup  | `004446E0`, `00444990`, `0045FD40`, `004CEDC0`, `00416AB0`                                     |
+| Speech callback                  | `00568430`                                                                                     |
+| Speech and Talk callbacks        | `00568540`, `0057CC70`                                                                         |
+| Immediate speech suppliers       | `004D62B0`, `004D5FE0`, `004D6160`, `005688D0`, `00423300`, `00433440`                         |
+| Text-bubble core                 | `004D5B80`, `004D67F0`, `004D6350`, `004D63B0`, `004D6410`, `004D5EB0`, `004D5F10`, `004D6210` |
 
 The private reports are under
 `local-data/research/lukan-encounter-2026-10-21/` in the corresponding
@@ -541,7 +541,6 @@ records 372 cases across 28 files and the complete production build. This uses a
 Source variant without the owned Float declaration; combining the two NPC word
 writers remains unsupported. No matched original pixel oracle, real-time
 responsiveness or complete Lukan encounter is claimed here.
-
 
 ## Shared original turn requests, 2026-11-17
 

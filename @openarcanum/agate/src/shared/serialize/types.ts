@@ -1,4 +1,9 @@
-export interface BendingOptions { increments: number; percent: number; min?: number; max?: number }
+export interface BendingOptions {
+  increments: number
+  percent: number
+  min?: number
+  max?: number
+}
 export type BendingOverride = Partial<BendingOptions>
 export interface BendingOverrides {
   position?: BendingOverride
@@ -10,4 +15,6 @@ export interface BendingOverrides {
   angleLocal?: BendingOverride
   angularVelocityLocal?: BendingOverride
 }
-export interface BendingStep { dt?: number }
+export interface BendingStep {
+  dt?: number
+}

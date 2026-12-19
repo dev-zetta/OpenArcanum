@@ -121,14 +121,18 @@ export class BrowserBuffer extends Uint8Array {
   static override from(
     input: string | ArrayBuffer | ArrayBufferView | ArrayLike<unknown> | Iterable<unknown>,
     encodingOrOffset?: string | number | ((v: never, k: number) => number),
-    lengthOrThisArg?: number | unknown
+    lengthOrThisArg?: number | unknown,
   ): BrowserBuffer {
     if (typeof input === 'string') {
       const enc = normalizeEncoding(typeof encodingOrOffset === 'string' ? encodingOrOffset : 'utf8')
-      const bytes = enc === 'utf8' ? utf8Encoder.encode(input)
-        : enc === 'hex' ? decodeHex(input)
-        : enc === 'base64' ? decodeBase64(input)
-        : decodeLatin1(input)
+      const bytes =
+        enc === 'utf8'
+          ? utf8Encoder.encode(input)
+          : enc === 'hex'
+            ? decodeHex(input)
+            : enc === 'base64'
+              ? decodeBase64(input)
+              : decodeLatin1(input)
       const out = new BrowserBuffer(bytes.byteLength)
       out.set(bytes)
       return out
@@ -143,9 +147,10 @@ export class BrowserBuffer extends Uint8Array {
       out.set(new Uint8Array(input.buffer, input.byteOffset, input.byteLength))
       return out
     }
-    const items = typeof encodingOrOffset === 'function'
-      ? Array.from(input as Iterable<never>, encodingOrOffset, lengthOrThisArg)
-      : Array.from(input as Iterable<number>)
+    const items =
+      typeof encodingOrOffset === 'function'
+        ? Array.from(input as Iterable<never>, encodingOrOffset, lengthOrThisArg)
+        : Array.from(input as Iterable<number>)
     const out = new BrowserBuffer(items.length)
     for (let i = 0; i < items.length; i++) out[i] = Number(items[i]) & 0xff
     return out
@@ -170,7 +175,10 @@ export class BrowserBuffer extends Uint8Array {
   }
 
   copy(target: Uint8Array, targetStart = 0, sourceStart = 0, sourceEnd = this.byteLength): number {
-    const slice = super.subarray(sourceStart, Math.min(sourceEnd, sourceStart + Math.max(0, target.byteLength - targetStart)))
+    const slice = super.subarray(
+      sourceStart,
+      Math.min(sourceEnd, sourceStart + Math.max(0, target.byteLength - targetStart)),
+    )
     target.set(slice, targetStart)
     return slice.byteLength
   }
@@ -181,29 +189,76 @@ export class BrowserBuffer extends Uint8Array {
     return true
   }
 
-  readInt8(offset = 0): number { return this.view().getInt8(offset) }
-  readUInt8(offset = 0): number { return this.view().getUint8(offset) }
-  readInt16LE(offset = 0): number { return this.view().getInt16(offset, true) }
-  readUInt16LE(offset = 0): number { return this.view().getUint16(offset, true) }
-  readInt32LE(offset = 0): number { return this.view().getInt32(offset, true) }
-  readUInt32LE(offset = 0): number { return this.view().getUint32(offset, true) }
-  readBigInt64LE(offset = 0): bigint { return this.view().getBigInt64(offset, true) }
-  readBigUInt64LE(offset = 0): bigint { return this.view().getBigUint64(offset, true) }
-  readFloatLE(offset = 0): number { return this.view().getFloat32(offset, true) }
-  readDoubleLE(offset = 0): number { return this.view().getFloat64(offset, true) }
+  readInt8(offset = 0): number {
+    return this.view().getInt8(offset)
+  }
+  readUInt8(offset = 0): number {
+    return this.view().getUint8(offset)
+  }
+  readInt16LE(offset = 0): number {
+    return this.view().getInt16(offset, true)
+  }
+  readUInt16LE(offset = 0): number {
+    return this.view().getUint16(offset, true)
+  }
+  readInt32LE(offset = 0): number {
+    return this.view().getInt32(offset, true)
+  }
+  readUInt32LE(offset = 0): number {
+    return this.view().getUint32(offset, true)
+  }
+  readBigInt64LE(offset = 0): bigint {
+    return this.view().getBigInt64(offset, true)
+  }
+  readBigUInt64LE(offset = 0): bigint {
+    return this.view().getBigUint64(offset, true)
+  }
+  readFloatLE(offset = 0): number {
+    return this.view().getFloat32(offset, true)
+  }
+  readDoubleLE(offset = 0): number {
+    return this.view().getFloat64(offset, true)
+  }
 
-  writeInt8(value: number, offset = 0): number { this.view().setInt8(offset, value); return offset + 1 }
-  writeUInt8(value: number, offset = 0): number { this.view().setUint8(offset, value); return offset + 1 }
-  writeInt16LE(value: number, offset = 0): number { this.view().setInt16(offset, value, true); return offset + 2 }
-  writeUInt16LE(value: number, offset = 0): number { this.view().setUint16(offset, value, true); return offset + 2 }
-  writeInt32LE(value: number, offset = 0): number { this.view().setInt32(offset, value, true); return offset + 4 }
-  writeUInt32LE(value: number, offset = 0): number { this.view().setUint32(offset, value, true); return offset + 4 }
-  writeBigInt64LE(value: bigint, offset = 0): number { this.view().setBigInt64(offset, value, true); return offset + 8 }
-  writeFloatLE(value: number, offset = 0): number { this.view().setFloat32(offset, value, true); return offset + 4 }
-  writeDoubleLE(value: number, offset = 0): number { this.view().setFloat64(offset, value, true); return offset + 8 }
+  writeInt8(value: number, offset = 0): number {
+    this.view().setInt8(offset, value)
+    return offset + 1
+  }
+  writeUInt8(value: number, offset = 0): number {
+    this.view().setUint8(offset, value)
+    return offset + 1
+  }
+  writeInt16LE(value: number, offset = 0): number {
+    this.view().setInt16(offset, value, true)
+    return offset + 2
+  }
+  writeUInt16LE(value: number, offset = 0): number {
+    this.view().setUint16(offset, value, true)
+    return offset + 2
+  }
+  writeInt32LE(value: number, offset = 0): number {
+    this.view().setInt32(offset, value, true)
+    return offset + 4
+  }
+  writeUInt32LE(value: number, offset = 0): number {
+    this.view().setUint32(offset, value, true)
+    return offset + 4
+  }
+  writeBigInt64LE(value: bigint, offset = 0): number {
+    this.view().setBigInt64(offset, value, true)
+    return offset + 8
+  }
+  writeFloatLE(value: number, offset = 0): number {
+    this.view().setFloat32(offset, value, true)
+    return offset + 4
+  }
+  writeDoubleLE(value: number, offset = 0): number {
+    this.view().setFloat64(offset, value, true)
+    return offset + 8
+  }
 }
 
 export const Buffer = BrowserBuffer
 if (typeof (globalThis as Record<string, unknown>).Buffer === 'undefined') {
-  (globalThis as Record<string, unknown>).Buffer = BrowserBuffer
+  ;(globalThis as Record<string, unknown>).Buffer = BrowserBuffer
 }

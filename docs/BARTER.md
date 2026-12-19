@@ -89,10 +89,10 @@ items at the original default inventory location. Its host supplies current
 candidate ownership, original hooks, removal checks, capacity/grid selection,
 reciprocal insertion and maintenance.
 
-| Source state | Original sequence |
-| --- | --- |
-| Held item | Transfer32 on the recipient, with old holder as triggerer and item as extra; removal check; insertion check; remove; insert; cancel decay; request two-day decay if currently eligible |
-| Ground/new item | Get4 on the item, with recipient as triggerer; insertion check; pickup; insert; cancel decay |
+| Source state    | Original sequence                                                                                                                                                                      |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Held item       | Transfer32 on the recipient, with old holder as triggerer and item as extra; removal check; insertion check; remove; insert; cancel decay; request two-day decay if currently eligible |
+| Ground/new item | Get4 on the item, with recipient as triggerer; insertion check; pickup; insert; cancel decay                                                                                           |
 
 Permission hooks run before subsequent checks. A veto or rejection can retain
 permitted hook effects in the caller's draft. Removal resolves the current

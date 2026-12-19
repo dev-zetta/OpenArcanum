@@ -1,8 +1,25 @@
 /** Absolute runtime sector axes, matching converted Sector/<runtimeX>/<runtimeY>. */
-export interface LoadedSectorRegion { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
-export interface MapTileBounds { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number }
+export interface LoadedSectorRegion {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+export interface MapTileBounds {
+  readonly minX: number
+  readonly minY: number
+  readonly maxX: number
+  readonly maxY: number
+}
 export const MAX_LOADED_SECTORS = 4096
-export interface MapDocument { width: number; height: number; startLocation?: unknown; lighting?: unknown; loadedSectorRegion?: unknown; nonSpatialEntities?: unknown }
+export interface MapDocument {
+  width: number
+  height: number
+  startLocation?: unknown
+  lighting?: unknown
+  loadedSectorRegion?: unknown
+  nonSpatialEntities?: unknown
+}
 import { isAbsolute, relative } from 'node:path'
 import type GameEngine from '../GameEngine'
 import type AssetLoader from '../assets/AssetLoader'
@@ -44,7 +61,6 @@ export default class GameMap {
   private missingStreamedSectors = new Set<string>()
   /** Held items retain their original coordinates without requiring terrain there. */
   private nonSpatialEntities: readonly string[] = []
-
 
   /**
    *
@@ -124,14 +140,22 @@ export default class GameMap {
   }
 
   isSectorInLoadedRegion(x: number, y: number): boolean {
-    if (![x, y, this.width, this.height].every(Number.isSafeInteger) || this.width < 1 || this.height < 1 ||
-        x < 0 || y < 0 || x >= this.width || y >= this.height) return false
+    if (
+      ![x, y, this.width, this.height].every(Number.isSafeInteger) ||
+      this.width < 1 ||
+      this.height < 1 ||
+      x < 0 ||
+      y < 0 ||
+      x >= this.width ||
+      y >= this.height
+    )
+      return false
     if (this.streamedSectorIds.size > 0) {
       const id = Sector.makeId(x, y)
       if (this.streamedSectorIds.has(id) || this.loadedSectors?.has(id)) return true
     }
     const region = this.loadedSectorRegion
-    return !region || x >= region.x && y >= region.y && x < region.x + region.width && y < region.y + region.height
+    return !region || (x >= region.x && y >= region.y && x < region.x + region.width && y < region.y + region.height)
   }
 
   /** Eager hosts and replicas enumerate this finite declaration, never world area. */
@@ -158,8 +182,12 @@ export default class GameMap {
       return { minX: 0, minY: 0, maxX: this.width * Sector.Width - 1, maxY: this.height * Sector.Height - 1 }
     }
     const region = this.loadedSectorRegion || { x: 0, y: 0, width: this.width, height: this.height }
-    return { minX: region.x * Sector.Width, minY: region.y * Sector.Height,
-      maxX: (region.x + region.width) * Sector.Width - 1, maxY: (region.y + region.height) * Sector.Height - 1 }
+    return {
+      minX: region.x * Sector.Width,
+      minY: region.y * Sector.Height,
+      maxX: (region.x + region.width) * Sector.Width - 1,
+      maxY: (region.y + region.height) * Sector.Height - 1,
+    }
   }
 
   /**
@@ -180,10 +208,17 @@ export default class GameMap {
     this.events.emit(`Map:Loading`, this)
 
     console.info(`Loading map: ${path}`)
-    let data = await this.assetLoader.loadJsonFile(`${path}/Map.json`) as MapDocument | null
+    let data = (await this.assetLoader.loadJsonFile(`${path}/Map.json`)) as MapDocument | null
 
-    if (!data || !Number.isSafeInteger(data.width) || !Number.isSafeInteger(data.height) || data.width < 1 || data.height < 1 ||
-        !Number.isSafeInteger(data.width * Sector.Width) || !Number.isSafeInteger(data.height * Sector.Height)) {
+    if (
+      !data ||
+      !Number.isSafeInteger(data.width) ||
+      !Number.isSafeInteger(data.height) ||
+      data.width < 1 ||
+      data.height < 1 ||
+      !Number.isSafeInteger(data.width * Sector.Width) ||
+      !Number.isSafeInteger(data.height * Sector.Height)
+    ) {
       throw new Error(`Invalid or missing converted map: ${path}/Map.json`)
     }
     this.width = data.height
@@ -191,26 +226,44 @@ export default class GameMap {
     this.loadedSectorRegion = null
     if (Object.hasOwn(data, 'loadedSectorRegion')) {
       const value = data.loadedSectorRegion
-      if (!value || typeof value !== 'object' || Array.isArray(value) ||
-          Object.keys(value).length !== 4 || !['x', 'y', 'width', 'height'].every(key => Object.hasOwn(value, key))) {
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        Array.isArray(value) ||
+        Object.keys(value).length !== 4 ||
+        !['x', 'y', 'width', 'height'].every(key => Object.hasOwn(value, key))
+      ) {
         throw new Error(`Invalid converted map loaded sector region: ${path}/Map.json`)
       }
       const region = value as LoadedSectorRegion
-      if (![region.x, region.y, region.width, region.height].every(Number.isSafeInteger) ||
-          region.x < 0 || region.y < 0 || region.width < 1 || region.height < 1 ||
-          region.x + region.width > this.width || region.y + region.height > this.height ||
-          region.width * region.height > MAX_LOADED_SECTORS) {
+      if (
+        ![region.x, region.y, region.width, region.height].every(Number.isSafeInteger) ||
+        region.x < 0 ||
+        region.y < 0 ||
+        region.width < 1 ||
+        region.height < 1 ||
+        region.x + region.width > this.width ||
+        region.y + region.height > this.height ||
+        region.width * region.height > MAX_LOADED_SECTORS
+      ) {
         throw new Error(`Invalid converted map loaded sector region: ${path}/Map.json`)
       }
       this.loadedSectorRegion = Object.freeze({ x: region.x, y: region.y, width: region.width, height: region.height })
-      if (!Object.hasOwn(data, 'startLocation')) throw new Error(`A loaded sector region requires an explicit map start location: ${path}/Map.json`)
+      if (!Object.hasOwn(data, 'startLocation'))
+        throw new Error(`A loaded sector region requires an explicit map start location: ${path}/Map.json`)
     }
     if (Object.hasOwn(data, 'startLocation')) {
       const location = data.startLocation
-      if (!Array.isArray(location) || location.length !== 2 || !location.every(Number.isSafeInteger) ||
-          location[0] < 0 || location[1] < 0 || location[0] >= this.width * Sector.Width ||
-          location[1] >= this.height * Sector.Height ||
-          !this.isSectorInLoadedRegion(Math.floor(location[0] / Sector.Width), Math.floor(location[1] / Sector.Height))) {
+      if (
+        !Array.isArray(location) ||
+        location.length !== 2 ||
+        !location.every(Number.isSafeInteger) ||
+        location[0] < 0 ||
+        location[1] < 0 ||
+        location[0] >= this.width * Sector.Width ||
+        location[1] >= this.height * Sector.Height ||
+        !this.isSectorInLoadedRegion(Math.floor(location[0] / Sector.Width), Math.floor(location[1] / Sector.Height))
+      ) {
         throw new Error(`Invalid converted map start location: ${path}/Map.json`)
       }
       this.startLocation = [...location] as [number, number]
@@ -252,33 +305,55 @@ export default class GameMap {
    */
   async loadSector(x: number, y: number): Promise<Sector> {
     if (!this.isSectorInLoadedRegion(x, y)) throw new Error('Sector is outside the declared loaded map region')
-    this.loadedSectors ||= new Map(); this.sectorLoads ||= new Map()
-    const key = Sector.makeId(x, y), existing = this.loadedSectors.get(key)
+    this.loadedSectors ||= new Map()
+    this.sectorLoads ||= new Map()
+    const key = Sector.makeId(x, y),
+      existing = this.loadedSectors.get(key)
     if (existing) return existing
     if (this.streamedSectorIds.size > 0 && this.missingStreamedSectors.has(key)) {
       return null as unknown as Sector
     }
     const pending = this.sectorLoads.get(key)
     if (pending) return pending
-    const sector = new Sector(this), loading = sector.load(this.getSectorPath(x, y), x, y).then(() => {
-      this.loadedSectors.set(key, sector)
-      return sector
-    }).catch(error => {
-      if (this.streamedSectorIds.size > 0 && error instanceof Error && error.message.includes('Invalid or missing converted sector:')) {
-        this.missingStreamedSectors.add(key)
-        this.streamedSectorIds.delete(key)
-        return null as unknown as Sector
-      }
-      throw error
-    })
+    const sector = new Sector(this),
+      loading = sector
+        .load(this.getSectorPath(x, y), x, y)
+        .then(() => {
+          this.loadedSectors.set(key, sector)
+          return sector
+        })
+        .catch(error => {
+          if (
+            this.streamedSectorIds.size > 0 &&
+            error instanceof Error &&
+            error.message.includes('Invalid or missing converted sector:')
+          ) {
+            this.missingStreamedSectors.add(key)
+            this.streamedSectorIds.delete(key)
+            return null as unknown as Sector
+          }
+          throw error
+        })
     this.sectorLoads.set(key, loading)
-    try { return await loading } finally { if (this.sectorLoads.get(key) === loading) this.sectorLoads.delete(key) }
+    try {
+      return await loading
+    } finally {
+      if (this.sectorLoads.get(key) === loading) this.sectorLoads.delete(key)
+    }
   }
 
   private validateLocation(location: Location): void {
-    if (!Number.isSafeInteger(location.x) || !Number.isSafeInteger(location.y) || location.x < 0 || location.y < 0 ||
-        location.x >= this.width * Sector.Width || location.y >= this.height * Sector.Height) throw new Error('Map landing is outside its bounds')
-    if (!this.isSectorInLoadedRegion(location.sectorX, location.sectorY)) throw new Error('Map landing is outside the declared loaded region')
+    if (
+      !Number.isSafeInteger(location.x) ||
+      !Number.isSafeInteger(location.y) ||
+      location.x < 0 ||
+      location.y < 0 ||
+      location.x >= this.width * Sector.Width ||
+      location.y >= this.height * Sector.Height
+    )
+      throw new Error('Map landing is outside its bounds')
+    if (!this.isSectorInLoadedRegion(location.sectorX, location.sectorY))
+      throw new Error('Map landing is outside the declared loaded region')
   }
 
   async ensureLocationLoaded(location: Location): Promise<void> {
@@ -294,8 +369,14 @@ export default class GameMap {
   }
 
   async streamToLocation(location: Location): Promise<void> {
-    if (!Number.isSafeInteger(location.x) || !Number.isSafeInteger(location.y) || location.x < 0 || location.y < 0 ||
-        location.x >= this.width * Sector.Width || location.y >= this.height * Sector.Height) {
+    if (
+      !Number.isSafeInteger(location.x) ||
+      !Number.isSafeInteger(location.y) ||
+      location.x < 0 ||
+      location.y < 0 ||
+      location.x >= this.width * Sector.Width ||
+      location.y >= this.height * Sector.Height
+    ) {
       throw new Error('Map landing is outside its bounds')
     }
     if (this.loadedSectorRegion) {
@@ -332,7 +413,9 @@ export default class GameMap {
     let entityTypes = await this.assetLoader.findDirs(`${path}/`)
 
     let dirFiles = []
-    for (const key of entityTypes instanceof Map ? entityTypes.keys() : entityTypes.map(name => Utils.getFileName(name))) {
+    for (const key of entityTypes instanceof Map
+      ? entityTypes.keys()
+      : entityTypes.map(name => Utils.getFileName(name))) {
       dirFiles.push(this.assetLoader.findFiles(`${path}/${key}`, `.json`))
     }
 
@@ -340,7 +423,11 @@ export default class GameMap {
 
     let entityList = []
     for (let entityFiles of dirFiles) {
-      for (const filename of entityFiles instanceof Map ? [...entityFiles.values()].filter(value => !(value instanceof Map)).map(value => (value as import("../assets/AssetLoader").ArchiveEntry).name) : entityFiles) {
+      for (const filename of entityFiles instanceof Map
+        ? [...entityFiles.values()]
+            .filter(value => !(value instanceof Map))
+            .map(value => (value as import('../assets/AssetLoader').ArchiveEntry).name)
+        : entityFiles) {
         entityList.push(this.loadEntity(filename))
       }
     }
@@ -369,8 +456,14 @@ export default class GameMap {
 
   /** Loose files and archive entries must identify the same converted object. */
   private entitySourcePath(filename: string): string {
-    const name = (isAbsolute(filename) ? relative(AGate.getAppPath(), filename) : filename).replaceAll('\\', '/').replace(/^\.\//, '')
-    if (!name || /[\\:\x00-\x1f\x7f]/.test(name) || name.split('/').some(part => !part || part === '.' || part === '..')) {
+    const name = (isAbsolute(filename) ? relative(AGate.getAppPath(), filename) : filename)
+      .replaceAll('\\', '/')
+      .replace(/^\.\//, '')
+    if (
+      !name ||
+      /[\\:\x00-\x1f\x7f]/.test(name) ||
+      name.split('/').some(part => !part || part === '.' || part === '..')
+    ) {
       throw new Error('Converted entity resolved outside its data root')
     }
     return name
@@ -380,7 +473,7 @@ export default class GameMap {
     //AGate.Utils.logError(`Loading entity: ${path}`)
 
     const sourcePath = this.entitySourcePath(path)
-    let data = await this.assetLoader.loadJsonFile(`${path}`) as import("../GameWorld").RawEntityDocument
+    let data = (await this.assetLoader.loadJsonFile(`${path}`)) as import('../GameWorld').RawEntityDocument
 
     let id = Utils.getFileBase(path)
     let entity = await this.entityManager.newEntity(id, data)
@@ -393,21 +486,51 @@ export default class GameMap {
 
   private inventoryPath(path: string): { x: number; y: number } | null {
     const parts = path.split('/')
-    if (parts.length !== 6 || parts[0] !== this.id || parts[1] !== 'Sector' || !/^(0|[1-9]\d*)$/.test(parts[2]) ||
-        !/^(0|[1-9]\d*)$/.test(parts[3]) || !parts[5].endsWith('.json') || parts.some(part => !part || part.trim() !== part || part === '.' || part === '..') ||
-        /[\\:\x00-\x1f\x7f]/.test(path)) return null
-    const x = Number(parts[2]), y = Number(parts[3])
+    if (
+      parts.length !== 6 ||
+      parts[0] !== this.id ||
+      parts[1] !== 'Sector' ||
+      !/^(0|[1-9]\d*)$/.test(parts[2]) ||
+      !/^(0|[1-9]\d*)$/.test(parts[3]) ||
+      !parts[5].endsWith('.json') ||
+      parts.some(part => !part || part.trim() !== part || part === '.' || part === '..') ||
+      /[\\:\x00-\x1f\x7f]/.test(path)
+    )
+      return null
+    const x = Number(parts[2]),
+      y = Number(parts[3])
     return Number.isSafeInteger(x) && Number.isSafeInteger(y) && x < this.width && y < this.height ? { x, y } : null
   }
 
   private validateNonSpatialDeclaration(value: unknown): readonly string[] {
     if (value === undefined) return []
-    const itemTypes = new Set(['Weapon', 'Ammo', 'Armor', 'Gold', 'Food', 'Scroll', 'Key', 'KeyRing', 'Written', 'Generic'])
-    if (!Array.isArray(value) || value.length > 1024 || new Set(value).size !== value.length || value.some(entry => {
-      if (typeof entry !== 'string' || entry.length > 1024) return true
-      const coordinates = this.inventoryPath(entry)
-      return !coordinates || !itemTypes.has(entry.split('/')[4]) || this.isSectorInLoadedRegion(coordinates.x, coordinates.y)
-    })) throw new Error('Invalid converted map nonspatial inventory declaration')
+    const itemTypes = new Set([
+      'Weapon',
+      'Ammo',
+      'Armor',
+      'Gold',
+      'Food',
+      'Scroll',
+      'Key',
+      'KeyRing',
+      'Written',
+      'Generic',
+    ])
+    if (
+      !Array.isArray(value) ||
+      value.length > 1024 ||
+      new Set(value).size !== value.length ||
+      value.some(entry => {
+        if (typeof entry !== 'string' || entry.length > 1024) return true
+        const coordinates = this.inventoryPath(entry)
+        return (
+          !coordinates ||
+          !itemTypes.has(entry.split('/')[4]) ||
+          this.isSectorInLoadedRegion(coordinates.x, coordinates.y)
+        )
+      })
+    )
+      throw new Error('Invalid converted map nonspatial inventory declaration')
     return Object.freeze([...value] as string[])
   }
 
@@ -416,36 +539,72 @@ export default class GameMap {
   private async loadNonSpatialInventory(): Promise<void> {
     if (!this.nonSpatialEntities.length) return
     const added: Entity[] = []
-    const invalid = (): never => { throw new Error('Invalid converted map nonspatial inventory ownership') }
+    const invalid = (): never => {
+      throw new Error('Invalid converted map nonspatial inventory ownership')
+    }
     try {
       for (const sourcePath of this.nonSpatialEntities) {
         if ([...this.entityManager.entities.values()].some(entity => entity.sourcePath === sourcePath)) invalid()
         const entity = await this.createEntity(sourcePath)
         added.push(entity)
-        const coordinates = this.inventoryPath(sourcePath)!, location = entity.base?.location, parent = entity.item?.parent
-        if (entity.sourceId || !entity.item || entity.base.type !== sourcePath.split('/')[4] || !entity.base.flags.has('Inventory') ||
-            !location || !Number.isSafeInteger(location.x) || !Number.isSafeInteger(location.y) || location.sectorX !== coordinates.x || location.sectorY !== coordinates.y ||
-            typeof parent !== 'string') invalid()
+        const coordinates = this.inventoryPath(sourcePath)!,
+          location = entity.base?.location,
+          parent = entity.item?.parent
+        if (
+          entity.sourceId ||
+          !entity.item ||
+          entity.base.type !== sourcePath.split('/')[4] ||
+          !entity.base.flags.has('Inventory') ||
+          !location ||
+          !Number.isSafeInteger(location.x) ||
+          !Number.isSafeInteger(location.y) ||
+          location.sectorX !== coordinates.x ||
+          location.sectorY !== coordinates.y ||
+          typeof parent !== 'string'
+        )
+          invalid()
         const ownerCoordinates = this.inventoryPath(parent!)
-        if (!ownerCoordinates || !['Pc', 'Npc', 'Container'].includes(parent!.split('/')[4]) ||
-            !this.isSectorInLoadedRegion(ownerCoordinates.x, ownerCoordinates.y)) invalid()
+        if (
+          !ownerCoordinates ||
+          !['Pc', 'Npc', 'Container'].includes(parent!.split('/')[4]) ||
+          !this.isSectorInLoadedRegion(ownerCoordinates.x, ownerCoordinates.y)
+        )
+          invalid()
         await this.loadSector(ownerCoordinates!.x, ownerCoordinates!.y)
       }
       const entities = [...this.entityManager.entities.values()].filter(entity => entity.map === this)
       for (const entity of added) {
         const owners = entities.filter(candidate => candidate.sourcePath === entity.item!.parent)
         if (owners.length !== 1) invalid()
-        const owner = owners[0], component = owner.base.type === 'Container' ? owner.container : owner.critter
-        if (!component || !Object.hasOwn(component, 'inventory') || component.inventorySource !== 0 ||
-            !Array.isArray(component.inventory) || component.inventoryIndex !== component.inventory.length || component.inventory.length > 1024 ||
-            !owner.base.location || !this.isSectorInLoadedRegion(owner.base.location.sectorX, owner.base.location.sectorY)) invalid()
+        const owner = owners[0],
+          component = owner.base.type === 'Container' ? owner.container : owner.critter
+        if (
+          !component ||
+          !Object.hasOwn(component, 'inventory') ||
+          component.inventorySource !== 0 ||
+          !Array.isArray(component.inventory) ||
+          component.inventoryIndex !== component.inventory.length ||
+          component.inventory.length > 1024 ||
+          !owner.base.location ||
+          !this.isSectorInLoadedRegion(owner.base.location.sectorX, owner.base.location.sectorY)
+        )
+          invalid()
         const entries = component!.inventory
-        if (entries.some(entry => !entry || typeof entry.id !== 'string' || !Number.isSafeInteger(entry.slot) || entry.slot < 0) ||
-            new Set(entries.map(entry => entry.id)).size !== entries.length || new Set(entries.map(entry => entry.slot)).size !== entries.length ||
-            entries.filter(entry => entry.id === entity.sourcePath).length !== 1) invalid()
+        if (
+          entries.some(
+            entry => !entry || typeof entry.id !== 'string' || !Number.isSafeInteger(entry.slot) || entry.slot < 0,
+          ) ||
+          new Set(entries.map(entry => entry.id)).size !== entries.length ||
+          new Set(entries.map(entry => entry.slot)).size !== entries.length ||
+          entries.filter(entry => entry.id === entity.sourcePath).length !== 1
+        )
+          invalid()
         const references = entities.flatMap(candidate => {
-          const inventory = candidate.base.type === 'Container' ? candidate.container?.inventory : candidate.critter?.inventory
-          return Array.isArray(inventory) ? inventory.filter(entry => entry?.id === entity.sourcePath).map(() => candidate) : []
+          const inventory =
+            candidate.base.type === 'Container' ? candidate.container?.inventory : candidate.critter?.inventory
+          return Array.isArray(inventory)
+            ? inventory.filter(entry => entry?.id === entity.sourcePath).map(() => candidate)
+            : []
         })
         if (references.length !== 1 || references[0] !== owner) invalid()
       }
@@ -463,11 +622,11 @@ export default class GameMap {
    * @returns {boolean}
    */
   isTileBlocked(location: Location | number, y?: number): boolean {
-
     if (!(location instanceof Location)) {
       location = new Location(location, y)
     }
-    if (!Number.isSafeInteger(location.x) || !Number.isSafeInteger(location.y) || location.x < 0 || location.y < 0) return true
+    if (!Number.isSafeInteger(location.x) || !Number.isSafeInteger(location.y) || location.x < 0 || location.y < 0)
+      return true
 
     let sector = this.getSectorFromLocation(location)
     if (!sector) {
@@ -484,14 +643,24 @@ export default class GameMap {
       return true
     }
 
-    const entities = sector.getTileEntities(tile, [Enums.Entity.Wall, Enums.Entity.Portal,
-      Enums.Entity.Npc, Enums.Entity.Pc, Enums.Entity.Scenery, Enums.Entity.Container])
+    const entities = sector.getTileEntities(tile, [
+      Enums.Entity.Wall,
+      Enums.Entity.Portal,
+      Enums.Entity.Npc,
+      Enums.Entity.Pc,
+      Enums.Entity.Scenery,
+      Enums.Entity.Container,
+    ])
     for (const entity of Object.values(entities)) {
       // Legacy combat removes collision on death. Original NPC replicas wait
       // for the server's default corpse action to install NoBlock; Dying may
       // suppress that action, and the fall animation can still be running.
-      if ((entity.scriptOff ?? entity.base.flags.has('Off')) || entity.base.flags.hasAny(['Inventory', 'Destroyed']) ||
-          entity.combatLife === 'dead' && entity.originalNpcLifecycle === undefined) continue
+      if (
+        (entity.scriptOff ?? entity.base.flags.has('Off')) ||
+        entity.base.flags.hasAny(['Inventory', 'Destroyed']) ||
+        (entity.combatLife === 'dead' && entity.originalNpcLifecycle === undefined)
+      )
+        continue
       if (entity.base.type === 'Portal' && typeof entity.portalOpen === 'boolean') {
         // A converted open door can inherit NoBlock. Its committed instance
         // state overrides that saved flag when it is subsequently closed.
@@ -504,10 +673,19 @@ export default class GameMap {
         // block walking even when Base.flags includes NoBlock; only doorway
         // arch pieces (22,25,26,29,30,31,32) or Passwalled walls allow passage.
         const rawId = entity.visual?.classes?.current?.rawId ?? entity.visual?.classes?.normal?.rawId
-        if (typeof rawId === 'number' && Number.isInteger(rawId) && (rawId >>> 28) === 1) {
+        if (typeof rawId === 'number' && Number.isInteger(rawId) && rawId >>> 28 === 1) {
           const piece = (rawId >>> 14) & 63
-          if (piece === 22 || piece === 25 || piece === 26 || piece === 29 || piece === 30 || piece === 31 || piece === 32 ||
-              entity.spell?.flags?.has?.('Passwalled') === true) continue
+          if (
+            piece === 22 ||
+            piece === 25 ||
+            piece === 26 ||
+            piece === 29 ||
+            piece === 30 ||
+            piece === 31 ||
+            piece === 32 ||
+            entity.spell?.flags?.has?.('Passwalled') === true
+          )
+            continue
           return true
         }
       }
@@ -545,7 +723,7 @@ export default class GameMap {
    * @param y
    * @returns {*}
    */
-  getTile(x: number, y: number): import("./Sector").Tile | null | undefined {
+  getTile(x: number, y: number): import('./Sector').Tile | null | undefined {
     if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 0 || y < 0) return null
     let location = new Location(x, y)
 
@@ -569,7 +747,13 @@ export default class GameMap {
    * @param options
    * @returns {Array}
    */
-  getEntitiesInRange(options: { types?: (string | import("../misc/Enum").EnumItem)[]; center: Location; range: number; ignore?: Entity[]; filter?: (entity: Entity) => boolean }): Array<Entity> {
+  getEntitiesInRange(options: {
+    types?: (string | import('../misc/Enum').EnumItem)[]
+    center: Location
+    range: number
+    ignore?: Entity[]
+    filter?: (entity: Entity) => boolean
+  }): Array<Entity> {
     let { types, center, range, ignore, filter } = options
 
     let names = []
@@ -624,39 +808,38 @@ export default class GameMap {
         }
 
         if (types) {
-            // Has tile the entity of given type
-            let entityList = sector.getTileEntities(tile, names)
-            if (!entityList) {
-              continue
-            }
-            for (let id in entityList) {
-              let entity = entityList[id]
+          // Has tile the entity of given type
+          let entityList = sector.getTileEntities(tile, names)
+          if (!entityList) {
+            continue
+          }
+          for (let id in entityList) {
+            let entity = entityList[id]
 
-              // Is entity being ignored?
-              if (ignore) {
-                let ignored = false
-                for (let other of ignore) {
-                  if (other.id == entity.id) {
-                    ignored = true
-                    break
-                  }
-                }
-
-                if (ignored) {
-                  continue
+            // Is entity being ignored?
+            if (ignore) {
+              let ignored = false
+              for (let other of ignore) {
+                if (other.id == entity.id) {
+                  ignored = true
+                  break
                 }
               }
 
-              if (filter && !filter(entity)) {
+              if (ignored) {
                 continue
               }
-
-              // Put entity into list
-              (entity as Entity & { _distanceToCenter: number })._distanceToCenter = center.distanceTo(
-                entity.base.location
-              )
-              result.push(entity)
             }
+
+            if (filter && !filter(entity)) {
+              continue
+            }
+            // Put entity into list
+            ;(entity as Entity & { _distanceToCenter: number })._distanceToCenter = center.distanceTo(
+              entity.base.location,
+            )
+            result.push(entity)
+          }
         } else {
           //tile
           debugger
@@ -664,7 +847,11 @@ export default class GameMap {
       }
     }
 
-    result.sort((a, b) => (a as Entity & { _distanceToCenter: number })._distanceToCenter - (b as Entity & { _distanceToCenter: number })._distanceToCenter) // sort, from shorter distance to longer
+    result.sort(
+      (a, b) =>
+        (a as Entity & { _distanceToCenter: number })._distanceToCenter -
+        (b as Entity & { _distanceToCenter: number })._distanceToCenter,
+    ) // sort, from shorter distance to longer
 
     return result
   }
@@ -710,8 +897,8 @@ export default class GameMap {
   queryEntity(query: Record<string, unknown>): Entity | null | undefined {
     const result = this.queryEntities(
       Object.assign(query, {
-        returnSingle: true
-      })
+        returnSingle: true,
+      }),
     )
 
     return result.length ? result[0] : null
@@ -738,7 +925,7 @@ export default class GameMap {
       this.events.emit(`Entity:MoveToSector`, {
         entity,
         originSector,
-        targetSector
+        targetSector,
       })
       /*entity.onSectorLeave(originSector)
       entity.onSectorEnter(targetSector)
@@ -782,5 +969,4 @@ export default class GameMap {
       this.events.emit('Entity:MoveToSector', { entity, originSector, targetSector })
     }
   }
-
 }

@@ -13,14 +13,14 @@ retail row 66 contains seven stat changes.
 The parser returns named arrays. Each change retains the original category's
 numeric attribute ID; IDs from different categories are separate namespaces.
 
-| Array | Attributes | Original symbol-pointer table | Runtime table pointer |
-| --- | ---: | --- | --- |
-| `stats` | 28 | `005B9BA8` | `00603AC8` |
-| `basicSkills` | 12 | `005B9C18` | `00603AD4` |
-| `techSkills` | 4 | `005B9C48` | `00603AD0` |
-| `resistances` | 5 | `005B9C58` | `00603AC4` |
-| `expertise` | 8 | `005B9C6C` | `00603ACC` |
-| `special` | 10 | `005B9C8C` | `00603AD8` |
+| Array         | Attributes | Original symbol-pointer table | Runtime table pointer |
+| ------------- | ---------: | ----------------------------- | --------------------- |
+| `stats`       |         28 | `005B9BA8`                    | `00603AC8`            |
+| `basicSkills` |         12 | `005B9C18`                    | `00603AD4`            |
+| `techSkills`  |          4 | `005B9C48`                    | `00603AD0`            |
+| `resistances` |          5 | `005B9C58`                    | `00603AC4`            |
+| `expertise`   |          8 | `005B9C6C`                    | `00603ACC`            |
+| `special`     |         10 | `005B9C8C`                    | `00603AD8`            |
 
 For example, `heal` is basic skill 10. `crithitchance` and `critfailchance`
 are special attributes 3 and 5. The latter table is initialized from this
@@ -33,14 +33,14 @@ Native parser `004E9C20` separates tokens using only ASCII space and comma.
 Symbols compare without ASCII case. Tabs and newlines are not delimiters.
 An owned example is `st +3, heal +2, crithitchance +10%`.
 
-| Text | Operator word | Meaning |
-| --- | ---: | --- |
-| `+n`, `-n` | 0 | Addition |
-| `*n` | 1 | Multiplication |
-| `/n` | 2 | Division |
-| `min n` | 3 | Lower bound |
-| `max n` | 4 | Upper bound |
-| `+n%`, `-n%` | 5 | Percentage adjustment |
+| Text         | Operator word | Meaning               |
+| ------------ | ------------: | --------------------- |
+| `+n`, `-n`   |             0 | Addition              |
+| `*n`         |             1 | Multiplication        |
+| `/n`         |             2 | Division              |
+| `min n`      |             3 | Lower bound           |
+| `max n`      |             4 | Upper bound           |
+| `+n%`, `-n%` |             5 | Percentage adjustment |
 
 The native bound-token comparison ignores case, but its subsequent selector
 checks for a lowercase second character `i`: `min` and `MiN` mean a lower
@@ -87,7 +87,6 @@ the actual-parser audit is in
 `local-data/test-results/2026-10-26-effect-rules/attempt1/retail-parser-audit1.json`.
 Retail rule text stays outside the public repository. Owned parser tests are
 in [original-effect-rules.test.cts](../../@openarcanum/agate/tests/original-effect-rules.test.cts).
-
 
 ## Native damage effects: AnimEyeCandy
 

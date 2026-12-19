@@ -10,9 +10,9 @@ experimental engine slice, not campaign or visual parity.
 ## Requests and body ownership
 
 | Request | Original constructor | Root | Physical movement | Path turn |
-| --- | --- | --- | --- | --- |
-| Walk | 4341C0 | 7 | 5 | 53 |
-| RunTo | 433C80 | 4 | 5 | 53 |
+| ------- | -------------------- | ---- | ----------------- | --------- |
+| Walk    | 4341C0               | 7    | 5                 | 53        |
+| RunTo   | 433C80               | 4    | 5                 | 53        |
 
 The World authenticates the actual PC, Native pair, inputs, CurrentAid and
 transaction. Initialized request DATA and numeric goal IDs grant no actor or
@@ -136,7 +136,6 @@ ignored. This server replay establishes no additional rendered pixel result.
   coverage. Numeric handlers or stack support alone do not qualify those cases.
 - Verify client pixels against Wine and qualify native rendering/performance.
   These server checks establish no new GPU, audio, camera or FPS result.
-
 
 ## Standalone combat walking, 2026-11-18
 

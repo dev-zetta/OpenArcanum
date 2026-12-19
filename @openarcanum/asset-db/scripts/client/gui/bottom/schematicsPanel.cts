@@ -16,8 +16,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:cycleTechDiscipline`, -1)
-        }
-      }
+        },
+      },
     },
     nextDiscBtn: {
       type: `button`,
@@ -27,8 +27,8 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:cycleTechDiscipline`, 1)
-        }
-      }
+        },
+      },
     },
     openFullSchematicsBtn: {
       type: `button`,
@@ -38,10 +38,10 @@ const definition = {
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:toggleWindow`, `schematics`)
-        }
-      }
-    }
-  }
+        },
+      },
+    },
+  },
 } satisfies WidgetDefinition
 
 export = definition

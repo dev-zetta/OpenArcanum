@@ -7,7 +7,10 @@ const { LocalSessionController } = require('../dist-electron/local-session.cjs')
 
 function deferred() {
   let resolve, reject
-  const promise = new Promise((yes, no) => { resolve = yes; reject = no })
+  const promise = new Promise((yes, no) => {
+    resolve = yes
+    reject = no
+  })
   return { promise, resolve, reject }
 }
 
@@ -23,7 +26,9 @@ class DeferredHost {
     this.pid = null
   }
 
-  getState() { return { state: this.state, pid: this.pid, mapId: 'Synthetic map' } }
+  getState() {
+    return { state: this.state, pid: this.pid, mapId: 'Synthetic map' }
+  }
 
   start() {
     assert.notEqual(this.state, 'stopping', 'Controller must await exit before calling host.start')
@@ -36,8 +41,14 @@ class DeferredHost {
 
   ready(index = this.starts.length - 1) {
     this.state = 'running'
-    this.starts[index].resolve({ url: 'http://127.0.0.1:12345', token: 'private-test-token',
-      observerToken: 'private-observer-token', protocolVersion: LOCAL_AUTHORITY_PROTOCOL_VERSION, pid: this.pid, mapId: 'Synthetic map' })
+    this.starts[index].resolve({
+      url: 'http://127.0.0.1:12345',
+      token: 'private-test-token',
+      observerToken: 'private-observer-token',
+      protocolVersion: LOCAL_AUTHORITY_PROTOCOL_VERSION,
+      pid: this.pid,
+      mapId: 'Synthetic map',
+    })
   }
 
   fail(index = this.starts.length - 1) {

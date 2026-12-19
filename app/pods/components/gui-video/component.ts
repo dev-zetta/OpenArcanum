@@ -22,13 +22,13 @@ class GuiVideo extends GuiWidget {
   declare volume: number
   default: WidgetDefinition = {
     type: `video`,
-    size: [300, 200]
+    size: [300, 200],
   }
 
   setup = {
     autoplay: false,
     controls: true,
-    fluid: true
+    fluid: true,
   }
 
   preload = `auto`
@@ -50,7 +50,7 @@ class GuiVideo extends GuiWidget {
     `playbackRate`,
     `poster`,
     `src`,
-    `volume`
+    `volume`,
   ]
 
   /**
@@ -60,7 +60,7 @@ class GuiVideo extends GuiWidget {
    * @method setupPlayerAttributeBindings
    */
   setupPlayerAttributeBindings() {
-    this.get(`playerAttributeBindings`).forEach((property) => {
+    this.get(`playerAttributeBindings`).forEach(property => {
       this.bindPropertyToPlayer(property)
     })
   }
@@ -115,7 +115,7 @@ class GuiVideo extends GuiWidget {
     useractive: `useractive`,
     userinactive: `userinactive`,
     volumechange: `volumechange`,
-    waiting: `waiting`
+    waiting: `waiting`,
   }
 
   /*constructor() {
@@ -140,11 +140,11 @@ class GuiVideo extends GuiWidget {
    * @see {#setPlayerProperty}
    */
   bindPropertyToPlayer(property: keyof GuiVideo & string, playerProperty = property) {
-    const observer = function(this: GuiVideo) {
+    const observer = function (this: GuiVideo) {
       this.setPlayerProperty(playerProperty, this.get(property))
     }
 
-    const scheduledObserver = function(this: GuiVideo) {
+    const scheduledObserver = function (this: GuiVideo) {
       scheduleOnce(`render`, this, observer)
     }
 
@@ -160,7 +160,7 @@ class GuiVideo extends GuiWidget {
    *
    * @method didInsertElement
    */
-  didInsertElement() : this {
+  didInsertElement(): this {
     super.didInsertElement()
 
     const element = this.get(`element`)
@@ -180,7 +180,7 @@ class GuiVideo extends GuiWidget {
     if (playerEvents) {
       for (const key of Object.keys(playerEvents)) {
         const eventName = playerEvents[key]!
-        const handler: EventListener = (event) => {
+        const handler: EventListener = event => {
           const callback: unknown = Reflect.get(this, key)
           if (typeof callback === 'function') Reflect.apply(callback, this, [event])
         }
@@ -242,12 +242,14 @@ class GuiVideo extends GuiWidget {
 
     this.addObserver(property, target, observer)
 
-    this.one(`willDestroyElement`, this, function(this: GuiVideo) {
+    this.one(`willDestroyElement`, this, function (this: GuiVideo) {
       this.removeObserver(property, target, observer)
     })
   }
 
-  click() { return false }
+  click() {
+    return false
+  }
 
   @action
   ready(...args: unknown[]) {

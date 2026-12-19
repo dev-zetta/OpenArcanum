@@ -83,7 +83,6 @@ PC/drop setup; responsive gameplay, unseeded and normal-from-boot coverage
 remain unfinished. This status is separate from the authored Utility/BT
 workshop behavior below.
 
-
 The [operation-local equipment projection](ORIGINAL_NPC_EQUIPMENT.md#operation-local-selection-projection)
 is now a default-off experiment. Runtime 544 retains the fully validated legacy
 selector unless `OPENARCANUM_EXPERIMENTAL_NPC_EQUIPMENT_PROJECTION=1` is captured
@@ -215,7 +214,6 @@ adds an explicit AI packet capability and shared transactional NPC opening;
 automated tests and native Linux checks pass. [Architecture research](AI_RESEARCH.md) records the source comparison
 and rationale. This document describes the current code contract, rather than
 claiming original-game fidelity or a measured server population.
-
 
 ## Defender ray, range and attack transition
 
@@ -435,15 +433,15 @@ The reusable source API is in
 [`shared/ai`](../@openarcanum/agate/src/shared/ai/index.ts). These are internal
 typed engine APIs, not a complete external-mod loading contract.
 
-| API | Contract |
-| --- | --- |
-| `evaluateUtility(candidates, facts)` | Evaluates named eligibility gates before scoring. Eligible consideration scores lie in `[0, 1]`; positive weights produce a normalized weighted arithmetic mean. Invalid IDs, weights or scores reject. Callbacks must remain pure. |
-| `selectUtility(evaluations, previous, nowMs, policy)` | Selects the highest eligible score, using candidate input order for stable ties. It retains a still-eligible selection during minimum commitment or until a challenger exceeds the switching margin. Losing eligibility bypasses retention. |
-| `compileBehaviorTree(root)` | Validates stable unique node IDs and bounded tree structure. Supports sequence, selector, condition, wait and action nodes. |
-| `createTreeMemory()` | Creates versioned execution memory without definition callbacks. Each NPC owns its own memory. |
-| `tickBehaviorTree(tree, memory, context, options)` | Executes against explicit `nowMs`, facts and a host. Actions return `running`, `success` or `failure`. Sequences/selectors remember their active child rather than restarting earlier children on each update. A node budget yields `running` and reports exhaustion. |
-| `abortBehaviorTree(tree, memory, context, reason)` | Clears active execution memory and calls active action abort hooks for cleanup. |
-| `validateTreeMemory` / `validateUtilitySelection` | Validate detached saved progress against current node/intent identities and simulation time. Action state must be bounded plain JSON, without closures, object instances or ECS references. |
+| API                                                   | Contract                                                                                                                                                                                                                                                              |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `evaluateUtility(candidates, facts)`                  | Evaluates named eligibility gates before scoring. Eligible consideration scores lie in `[0, 1]`; positive weights produce a normalized weighted arithmetic mean. Invalid IDs, weights or scores reject. Callbacks must remain pure.                                   |
+| `selectUtility(evaluations, previous, nowMs, policy)` | Selects the highest eligible score, using candidate input order for stable ties. It retains a still-eligible selection during minimum commitment or until a challenger exceeds the switching margin. Losing eligibility bypasses retention.                           |
+| `compileBehaviorTree(root)`                           | Validates stable unique node IDs and bounded tree structure. Supports sequence, selector, condition, wait and action nodes.                                                                                                                                           |
+| `createTreeMemory()`                                  | Creates versioned execution memory without definition callbacks. Each NPC owns its own memory.                                                                                                                                                                        |
+| `tickBehaviorTree(tree, memory, context, options)`    | Executes against explicit `nowMs`, facts and a host. Actions return `running`, `success` or `failure`. Sequences/selectors remember their active child rather than restarting earlier children on each update. A node budget yields `running` and reports exhaustion. |
+| `abortBehaviorTree(tree, memory, context, reason)`    | Clears active execution memory and calls active action abort hooks for cleanup.                                                                                                                                                                                       |
+| `validateTreeMemory` / `validateUtilitySelection`     | Validate detached saved progress against current node/intent identities and simulation time. Action state must be bounded plain JSON, without closures, object instances or ECS references.                                                                           |
 
 Current NPC trees are deliberately small. Return-to-post is one movement action.
 Patrol tries a remembered sequence of move then wait, with a retry wait as the
@@ -465,39 +463,41 @@ The workshop's owned profile is:
 {
   "format": "openarcanum-ai-profiles",
   "version": 1,
-  "profiles": [{
-    "id": "workshop:patroller",
-    "objectId": "Inventory workshop/Sector/0/0/Npc/owned-workshop-patroller.json",
-    "home": [12, 10],
-    "waypoints": [[11, 10], [11, 9], [12, 9], [12, 10]],
-    "stepGameMs": 4000,
-    "waypointWaitGameMs": 8000,
-    "thinkGameMs": 2000,
-    "leash": 3,
-    "switchMargin": 0.15,
-    "minCommitGameMs": 2000,
-    "companion": {
-      "ownerId": "0",
-      "label": "Workshop patroller",
-      "followDistance": 2,
-      "commandRange": 32
+  "profiles": [
+    {
+      "id": "workshop:patroller",
+      "objectId": "Inventory workshop/Sector/0/0/Npc/owned-workshop-patroller.json",
+      "home": [12, 10],
+      "waypoints": [[11, 10], [11, 9], [12, 9], [12, 10]],
+      "stepGameMs": 4000,
+      "waypointWaitGameMs": 8000,
+      "thinkGameMs": 2000,
+      "leash": 3,
+      "switchMargin": 0.15,
+      "minCommitGameMs": 2000,
+      "companion": {
+        "ownerId": "0",
+        "label": "Workshop patroller",
+        "followDistance": 2,
+        "commandRange": 32
+      }
     }
-  }]
+  ]
 }
 ```
 
-| Field | Validation / meaning |
-| --- | --- |
-| `id`, `objectId` | Unique profile ID and unique known NPC source path; the instance opt-in must match. IDs use `module:name` with lowercase names. |
-| `home`, `waypoints` | Integer tile pairs on present, nonblocked terrain. There are 1–64 waypoints, each within the home leash. Dynamic occupants can still block a valid destination at runtime. |
-| `waypointArrivalRadius`, `initialWaypointIndex` | Optional integer radius in `[0, 3]` (Chebyshev), default 0, and initial route index, default 0. Exact authored routes keep their prior behavior. Nonzero-radius routes may have a blocked exact goal but require a present reachable approach tile within the home leash. |
-| `stepGameMs` | Integer game milliseconds per tile, 80–600,000, divisible by 8. |
-| `waypointWaitGameMs`, `minCommitGameMs` | Integer game milliseconds in `[0, 600000]`. |
-| `thinkGameMs` | Integer game milliseconds in `[80, 600000]` between ordinary reconsiderations/retries. |
-| `leash` | Manhattan tile distance in `[1, 32]`. Initial placement may be outside the leash but must be within 32 tiles of home. |
-| `switchMargin` | Finite score difference in `[0, 1]` required to replace a still-eligible intention after its commitment period. |
-| `perception` | Optional owned sensing declaration with exact keys `targetIds`, `range`, `senseGameMs`, `lastSeenGameMs` and `investigateWaitGameMs`; see the policy below. |
-| `companion` | Optional authored ownership/control declaration with exact keys `ownerId`, `label`, `followDistance` and `commandRange`. The owner must be a registered server actor; labels are nonempty and at most 80 characters; spacing is an integer in `[1, 3]` and command range in `[1, 32]`. The workshop binds actor `0`, spacing 2 and command range 32. Ordinary patrol-only profiles omit it. |
+| Field                                           | Validation / meaning                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`, `objectId`                                | Unique profile ID and unique known NPC source path; the instance opt-in must match. IDs use `module:name` with lowercase names.                                                                                                                                                                                                                                                             |
+| `home`, `waypoints`                             | Integer tile pairs on present, nonblocked terrain. There are 1–64 waypoints, each within the home leash. Dynamic occupants can still block a valid destination at runtime.                                                                                                                                                                                                                  |
+| `waypointArrivalRadius`, `initialWaypointIndex` | Optional integer radius in `[0, 3]` (Chebyshev), default 0, and initial route index, default 0. Exact authored routes keep their prior behavior. Nonzero-radius routes may have a blocked exact goal but require a present reachable approach tile within the home leash.                                                                                                                   |
+| `stepGameMs`                                    | Integer game milliseconds per tile, 80–600,000, divisible by 8.                                                                                                                                                                                                                                                                                                                             |
+| `waypointWaitGameMs`, `minCommitGameMs`         | Integer game milliseconds in `[0, 600000]`.                                                                                                                                                                                                                                                                                                                                                 |
+| `thinkGameMs`                                   | Integer game milliseconds in `[80, 600000]` between ordinary reconsiderations/retries.                                                                                                                                                                                                                                                                                                      |
+| `leash`                                         | Manhattan tile distance in `[1, 32]`. Initial placement may be outside the leash but must be within 32 tiles of home.                                                                                                                                                                                                                                                                       |
+| `switchMargin`                                  | Finite score difference in `[0, 1]` required to replace a still-eligible intention after its commitment period.                                                                                                                                                                                                                                                                             |
+| `perception`                                    | Optional owned sensing declaration with exact keys `targetIds`, `range`, `senseGameMs`, `lastSeenGameMs` and `investigateWaitGameMs`; see the policy below.                                                                                                                                                                                                                                 |
+| `companion`                                     | Optional authored ownership/control declaration with exact keys `ownerId`, `label`, `followDistance` and `commandRange`. The owner must be a registered server actor; labels are nonempty and at most 80 characters; spacing is an integer in `[1, 3]` and command range in `[1, 32]`. The workshop binds actor `0`, spacing 2 and command range 32. Ordinary patrol-only profiles omit it. |
 
 The catalog currently permits at most 128 profiles. This is an input bound,
 not a tested concurrent-NPC capacity. Profile JSON participates in authoritative
@@ -830,6 +830,7 @@ node scripts/workshop-launch.cts --smoke-game --smoke-ai --show --game-lifecycle
 
 These checks establish the owned behavior and tested Linux desktop boundary;
 they do not establish original campaign AI, other platforms or an MMO population.
+
 ## Companion verification
 
 The companion delivery passes **712 Node tests**, **90 native UI tests / 773
@@ -852,7 +853,6 @@ node scripts/workshop-launch.cts --smoke-game --smoke-follow --show --game-lifec
 ```
 
 For normal play, run `npm run start:workshop` and use the **Companions** panel.
-
 
 ## Perception verification
 
@@ -878,7 +878,6 @@ application errors and failed requests; the renderer pixel check reports
 `glError: 0`. Private reports, screenshot and `verification-summary.json` are
 under `local-data/test-results/2026-10-14-perception/`. These checks establish the
 owned policy and listed slices, not original stealth, combat or campaign fidelity.
-
 
 ## NPC door verification
 
@@ -913,7 +912,6 @@ screenshot and `verification-summary.json` are private under
 supports the reviewed permission and hook branches; original lock exceptions,
 party keys, full animations and campaign parity still need reference witnesses.
 
-
 ## Reviewed original waypoint patrols
 
 `rules/OriginalWaypointProfiles.json` is an optional private opt-in catalog.
@@ -926,13 +924,15 @@ with modern engine pacing and a bounded home leash:
 {
   "format": "openarcanum-original-waypoint-profiles",
   "version": 1,
-  "bindings": [{
-    "id": "example:guard-route",
-    "objectId": "Example map/Sector/0/0/Npc/example-guard.json",
-    "stepGameMs": 1600,
-    "thinkGameMs": 800,
-    "leash": 32
-  }]
+  "bindings": [
+    {
+      "id": "example:guard-route",
+      "objectId": "Example map/Sector/0/0/Npc/example-guard.json",
+      "stepGameMs": 1600,
+      "thinkGameMs": 800,
+      "leash": 32
+    }
+  ]
 }
 ```
 
@@ -1092,11 +1092,11 @@ they do not measure rendered frame rate or the default authored AI path.
 Two allocation-focused trials used the same checkpoint, eight async frames,
 process limits and nineteen-view save/load gate:
 
-| Implementation | Measured frame time | Checked state | Decision |
-| --- | ---: | --- | --- |
-| Accepted literal API3198 baseline | 19,318 ms | Baseline | Retained |
-| Bound native validation calls instead of argument arrays | 20,026 ms | All nineteen final views identical | Rejected |
-| Reused validated frozen flag-name declarations | 19,886 ms | All nineteen final views identical | Rejected |
+| Implementation                                           | Measured frame time | Checked state                      | Decision |
+| -------------------------------------------------------- | ------------------: | ---------------------------------- | -------- |
+| Accepted literal API3198 baseline                        |           19,318 ms | Baseline                           | Retained |
+| Bound native validation calls instead of argument arrays |           20,026 ms | All nineteen final views identical | Rejected |
+| Reused validated frozen flag-name declarations           |           19,886 ms | All nineteen final views identical | Rejected |
 
 Each trial has one unprofiled measurement; neither demonstrates an improvement.
 Both runtime edits were removed, and all 720 accepted literal runtime input
@@ -1140,10 +1140,10 @@ a genuine birth and tests these joins, rather than substituting a DTO.
 
 The fixed eight-frame design comparison was repeated:
 
-| Run | Literal baseline | Membership-snapshot candidate |
-| --- | ---: | ---: |
-| First pair | 19,501 ms | 18,951 ms |
-| Repeat pair | 19,816 ms | 19,586 ms |
+| Run         | Literal baseline | Membership-snapshot candidate |
+| ----------- | ---------------: | ----------------------------: |
+| First pair  |        19,501 ms |                     18,951 ms |
+| Repeat pair |        19,816 ms |                     19,586 ms |
 
 The paired means are 19,659 and 19,268 ms, about 2% apart. The final code also
 preserves the entry-count and strict-equality edge cases found in review; its

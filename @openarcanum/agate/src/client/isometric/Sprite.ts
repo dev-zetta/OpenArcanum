@@ -55,7 +55,7 @@ export default class IsoSprite extends PIXI.Sprite {
   declare _depthChanged: boolean
   declare _isoPositionChanged: boolean
   declare _isoBoundsChanged: boolean
-  declare _isoBounds: Cube
+  declare _isoBounds: Cube;
   [kPresentationOffsetY] = 0;
   [kGroundCullingOwner]: unknown = null;
   [kCullSaved]: unknown = null;
@@ -93,7 +93,9 @@ export default class IsoSprite extends PIXI.Sprite {
 
   /** Artwork displacement only. Ground contact, source offsets and depth keep
    * their logical values (native Wading's 43DFD0 rectangle adjustment). */
-  get presentationOffsetY(): number { return this[kPresentationOffsetY] }
+  get presentationOffsetY(): number {
+    return this[kPresentationOffsetY]
+  }
   setPresentationOffsetY(value: number): void {
     if (!Number.isFinite(value)) throw new Error('Invalid sprite presentation offset')
     if (value === this[kPresentationOffsetY]) return
@@ -285,10 +287,7 @@ export default class IsoSprite extends PIXI.Sprite {
     let pos = this.projector.project(this._isoPosition, this.offset)
 
     if (this.snap > 0) {
-      this._setPosition(
-        Utils.snapTo(pos.x, this.snap, 0, false),
-        Utils.snapTo(pos.y, this.snap, 0, false)
-      )
+      this._setPosition(Utils.snapTo(pos.x, this.snap, 0, false), Utils.snapTo(pos.y, this.snap, 0, false))
     } else {
       this._setPosition(pos.x, pos.y)
     }
@@ -327,37 +326,22 @@ export default class IsoSprite extends PIXI.Sprite {
     if (false) {
       bounds.widthX = Math.round(Math.abs(this.width) * 0.5) * asx
       bounds.widthY = Math.round(Math.abs(this.width) * 0.5) * asx
-      bounds.height =
-        Math.round(Math.abs(this.height) - Math.abs(this.width) * 0.5) * asy
+      bounds.height = Math.round(Math.abs(this.height) - Math.abs(this.width) * 0.5) * asy
 
       bounds.x = this.isoX + bounds.widthX * -anchor.x + bounds.widthX * 0.5
       bounds.y = this.isoY + bounds.widthY * anchor.x - bounds.widthY * 0.5
-      bounds.z =
-        this.isoZ -
-        Math.abs(this.height) *( 1 - anchor.y) +
-        Math.abs(this.width * 0.5)
+      bounds.z = this.isoZ - Math.abs(this.height) * (1 - anchor.y) + Math.abs(this.width * 0.5)
     } else {
       let tileWidth = Math.abs(this.width) * this.projector._transform[0]
       let tileHeight = Math.abs(this.width) * this.projector._transform[1] //* Math.tan(this.scene.iso.projectionAngle);
 
-      bounds.widthX =
-        Math.round(
-          Math.sqrt(Math.pow(tileWidth, 2) + Math.pow(tileHeight, 2)) * 0.5
-        ) * asx
+      bounds.widthX = Math.round(Math.sqrt(Math.pow(tileWidth, 2) + Math.pow(tileHeight, 2)) * 0.5) * asx
       bounds.widthY = bounds.widthX //Math.round(Math.sqrt(Math.pow(tileWidth, 2) + Math.pow(tileHeight, 2)) * 0.5) * asx;
       bounds.height = Math.round(Math.abs(this.height) - tileHeight) * asy
 
-      bounds.x =
-        this.isoX +
-        bounds.widthX * -anchor.x +
-        bounds.widthX * 0.5 -
-        bounds.widthX * anchor.y
-      bounds.y =
-        this.isoY +
-        bounds.widthY * anchor.x -
-        bounds.widthY * 0.5 -
-        bounds.widthY * anchor.y
-      bounds.z = this.isoZ - bounds.height *( 1 - anchor.y)
+      bounds.x = this.isoX + bounds.widthX * -anchor.x + bounds.widthX * 0.5 - bounds.widthX * anchor.y
+      bounds.y = this.isoY + bounds.widthY * anchor.x - bounds.widthY * 0.5 - bounds.widthY * anchor.y
+      bounds.z = this.isoZ - bounds.height * (1 - anchor.y)
     }
 
     return bounds
@@ -491,14 +475,16 @@ export default class IsoSprite extends PIXI.Sprite {
     // places Flat Scenery.UnderAll below ordinary Flat objects.
     const ground = this.projector.projectXY(this._isoPosition)
     let depth = ground.y + (this.offset ? this.offset.y : 0)
-    const entity = (this as IsoSprite & {
-      data?: {
+    const entity = (
+      this as IsoSprite & {
         data?: {
-          base?: { type?: string; flags?: { has?(flag: string): boolean } }
-          scenery?: { flags?: { has?(flag: string): boolean } }
+          data?: {
+            base?: { type?: string; flags?: { has?(flag: string): boolean } }
+            scenery?: { flags?: { has?(flag: string): boolean } }
+          }
         }
       }
-    }).data?.data
+    ).data?.data
     if (entity?.base?.flags?.has?.('Flat') === true) {
       const underAll = entity.base.type === 'Scenery' && entity.scenery?.flags?.has?.('UnderAll') === true
       depth -= underAll ? 2_000_000_000 : 1_000_000_000

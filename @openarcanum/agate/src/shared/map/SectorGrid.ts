@@ -1,6 +1,10 @@
 import SectorCache from './SectorCache'
 
-export interface GridSector { id: string; x: number; y: number }
+export interface GridSector {
+  id: string
+  x: number
+  y: number
+}
 export interface GridMap<Value extends GridSector = GridSector> {
   width: number
   height: number
@@ -23,8 +27,12 @@ export class SectorGrid<Value extends GridSector = GridSector> {
   declare rangeSubX: number
   declare rangeSubY: number
 
-  static get GridWidth(): number { return 3 }
-  static get GridHeight(): number { return 3 }
+  static get GridWidth(): number {
+    return 3
+  }
+  static get GridHeight(): number {
+    return 3
+  }
 
   constructor(map: GridMap<Value>) {
     // The LRU cache stores the sectors loaded by this map.
@@ -38,8 +46,9 @@ export class SectorGrid<Value extends GridSector = GridSector> {
   get(x: number, y: number): Value | null | undefined {
     const xi = x - this.rangeTopLeft[0]
     const yi = y - this.rangeTopLeft[1]
-    return xi >= 0 && yi >= 0 && xi < SectorGrid.GridWidth && yi < SectorGrid.GridHeight ?
-      this.sectors[yi]![xi] : this.cache.get(x, y)
+    return xi >= 0 && yi >= 0 && xi < SectorGrid.GridWidth && yi < SectorGrid.GridHeight
+      ? this.sectors[yi]![xi]
+      : this.cache.get(x, y)
   }
 
   create(width: number, height: number): void {
@@ -49,12 +58,15 @@ export class SectorGrid<Value extends GridSector = GridSector> {
 
   add(sector: Value): void {
     const { x, y } = sector
-    const xi = x - this.rangeTopLeft[0], yi = y - this.rangeTopLeft[1]
+    const xi = x - this.rangeTopLeft[0],
+      yi = y - this.rangeTopLeft[1]
     if (xi >= 0 && yi >= 0 && xi < SectorGrid.GridWidth && yi < SectorGrid.GridHeight) this.sectors[yi]![xi] = sector
     this.cache.add(sector)
   }
 
-  getAll(): Value[] { return this.sectorsInGrid }
+  getAll(): Value[] {
+    return this.sectorsInGrid
+  }
 
   async load(x: number, y: number): Promise<void> {
     x -= this.rangeSubX
@@ -68,7 +80,12 @@ export class SectorGrid<Value extends GridSector = GridSector> {
     lll('Grid: Loading sectors', x, xc, y, yc)
     for (let col = y; col < yc; col++) {
       for (let row = x; row < xc; row++) {
-        const isOutside = col < 0 || row < 0 || row >= map.width || col >= map.height || map.isSectorInLoadedRegion?.(row, col) === false
+        const isOutside =
+          col < 0 ||
+          row < 0 ||
+          row >= map.width ||
+          col >= map.height ||
+          map.isSectorInLoadedRegion?.(row, col) === false
         let sector: Value | null | undefined = null
         if (!isOutside) {
           sector = this.cache.get(row, col)

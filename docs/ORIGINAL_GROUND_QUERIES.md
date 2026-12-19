@@ -76,34 +76,34 @@ regions have ASM and bytes without a C or function-boundary claim. Assembly
 controls where decompiled temporary variables obscure the order. No retail
 code or assets are reproduced here.
 
-| Rule | Entries | Evidence directory |
-| --- | --- | --- |
-| Same-LOCATION query and result-list construction | `004407c0` | `follower-orders-2026-10-15/ordering/` |
-| Query filter initialization | `0043a330` | `original-key-gifts-2026-10-17/primary-attempt10/` |
-| Insertion admission and mobile-type classification | `004F2020`, `0043D940` | `original-key-gifts-2026-10-17/primary-attempt5/` |
-| Loaded tile insertion walk | `004F20A0` | `original-key-gifts-2026-10-17/primary-attempt7/` |
-| Ordering keys and integer projection | `004f2230`, `004b93f0` | `follower-orders-2026-10-15/ordering/` |
-| Tile unlink, removal wrapper and move | `004F22B0`, `004F1260`, `004F12C0` | `original-ground-queries-2026-10-17/primary-attempt1/` |
-| Base and difference loading | `004F1350`, `004F1590` | `original-ground-queries-2026-10-17/primary-attempt1/` |
-| Find-list attachment and detachment | `004E3D30`, `004E3D60` | `original-ground-queries-2026-10-17/primary-attempt1/` |
-| Game-sector object loading before mobile fold | `004D1A30` | `original-ground-queries-2026-10-17/primary-attempt2/` |
-| Aggregate filename and dynamic mobile stream | `00411830`, `00411450` | `original-ground-queries-2026-10-17/primary-attempt2/` |
-| Positional reference lookup and array conversion callback | `004E50E0`, `0040BFC0` | `original-ground-queries-2026-10-17/primary-attempt2/` |
-| Per-object mobile-fold callback gates | `00441FC0`, `00438530` | `original-ground-queries-2026-10-17/primary-attempt2/` |
-| Map-open phase order | `0040f4e0` | `travel-2026-10-14/ghidra/` |
-| Runtime/editor mobile loading branches | `00410d10` | `original-merchant-runtime-2026-10-15/generator-native-mobile-load/` |
-| Instance read and reference postprocessing | `00406600`, `00406520`, `00410c50`; `00409aa0`, `0040bdb0`, `0040be70` | `follower-travel-2026-10-15/teleport-primary/`; its `details/` directory |
-| Find registration and mobile fold | `004e3980`; `004f1cd0` | `original-merchant-runtime-2026-10-15/generator-birth-cache-copy/`; `generator-native-wield-idle/` |
-| Unloaded Find-list traversal | `004E3B30`, `004E3BA0` | `original-key-gifts-2026-10-17/primary-attempt5/` |
-| Pickup and ground placement callers | `004417a0`; `004415c0` | `source-barter-settlement-2026-10-15/transfer-details/`; `follower-item-destruction-2026-10-15/ghidra/` |
-| Junk-pile collection caller | `00466ef0` | `original-key-gifts-2026-10-17/primary-attempt3/` |
-| Fold-event delay arithmetic and type-10 clock/handler table | `0045AA50`, `0045A950`; `005B2340`–`005B236B` | `original-ground-queries-2026-10-17/native-bootstrap-clock-primary-attempt1/` |
-| Aggregate retention and module preprocessing | `004102F0`, `00402A50` | `original-ground-queries-2026-10-17/native-bootstrap-order-primary-attempt2/` |
-| Instance-pool traversal | `004E53C0`, `004E5420` | `original-ground-queries-2026-10-17/native-bootstrap-order-primary-attempt2/` |
-| Current-map accessor and sector-lock gates | `0040FF40`, `004D0540` | `original-ground-queries-2026-10-17/native-bootstrap-order-primary-attempt2/` |
-| Difference record, mask count and field-range dispatch | `00406930`, `0040C030`, `0040CEF0` | `original-ground-queries-2026-10-17/native-bootstrap-order-primary-attempt2/` |
-| Difference callback and payload bridge, raw regions only | `0040A370`–`0040A400`, `0040A290`–`0040A2D0` (exclusive ends) | `original-ground-queries-2026-10-17/native-bootstrap-order-primary-attempt2/` |
-| Map-patch dispatch and ObjectID string dispatch | `00411940`, `004E66B0` | `original-ground-queries-2026-10-17/native-bootstrap-order-primary-attempt2/` |
+| Rule                                                        | Entries                                                                | Evidence directory                                                                                      |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Same-LOCATION query and result-list construction            | `004407c0`                                                             | `follower-orders-2026-10-15/ordering/`                                                                  |
+| Query filter initialization                                 | `0043a330`                                                             | `original-key-gifts-2026-10-17/primary-attempt10/`                                                      |
+| Insertion admission and mobile-type classification          | `004F2020`, `0043D940`                                                 | `original-key-gifts-2026-10-17/primary-attempt5/`                                                       |
+| Loaded tile insertion walk                                  | `004F20A0`                                                             | `original-key-gifts-2026-10-17/primary-attempt7/`                                                       |
+| Ordering keys and integer projection                        | `004f2230`, `004b93f0`                                                 | `follower-orders-2026-10-15/ordering/`                                                                  |
+| Tile unlink, removal wrapper and move                       | `004F22B0`, `004F1260`, `004F12C0`                                     | `original-ground-queries-2026-10-17/primary-attempt1/`                                                  |
+| Base and difference loading                                 | `004F1350`, `004F1590`                                                 | `original-ground-queries-2026-10-17/primary-attempt1/`                                                  |
+| Find-list attachment and detachment                         | `004E3D30`, `004E3D60`                                                 | `original-ground-queries-2026-10-17/primary-attempt1/`                                                  |
+| Game-sector object loading before mobile fold               | `004D1A30`                                                             | `original-ground-queries-2026-10-17/primary-attempt2/`                                                  |
+| Aggregate filename and dynamic mobile stream                | `00411830`, `00411450`                                                 | `original-ground-queries-2026-10-17/primary-attempt2/`                                                  |
+| Positional reference lookup and array conversion callback   | `004E50E0`, `0040BFC0`                                                 | `original-ground-queries-2026-10-17/primary-attempt2/`                                                  |
+| Per-object mobile-fold callback gates                       | `00441FC0`, `00438530`                                                 | `original-ground-queries-2026-10-17/primary-attempt2/`                                                  |
+| Map-open phase order                                        | `0040f4e0`                                                             | `travel-2026-10-14/ghidra/`                                                                             |
+| Runtime/editor mobile loading branches                      | `00410d10`                                                             | `original-merchant-runtime-2026-10-15/generator-native-mobile-load/`                                    |
+| Instance read and reference postprocessing                  | `00406600`, `00406520`, `00410c50`; `00409aa0`, `0040bdb0`, `0040be70` | `follower-travel-2026-10-15/teleport-primary/`; its `details/` directory                                |
+| Find registration and mobile fold                           | `004e3980`; `004f1cd0`                                                 | `original-merchant-runtime-2026-10-15/generator-birth-cache-copy/`; `generator-native-wield-idle/`      |
+| Unloaded Find-list traversal                                | `004E3B30`, `004E3BA0`                                                 | `original-key-gifts-2026-10-17/primary-attempt5/`                                                       |
+| Pickup and ground placement callers                         | `004417a0`; `004415c0`                                                 | `source-barter-settlement-2026-10-15/transfer-details/`; `follower-item-destruction-2026-10-15/ghidra/` |
+| Junk-pile collection caller                                 | `00466ef0`                                                             | `original-key-gifts-2026-10-17/primary-attempt3/`                                                       |
+| Fold-event delay arithmetic and type-10 clock/handler table | `0045AA50`, `0045A950`; `005B2340`–`005B236B`                          | `original-ground-queries-2026-10-17/native-bootstrap-clock-primary-attempt1/`                           |
+| Aggregate retention and module preprocessing                | `004102F0`, `00402A50`                                                 | `original-ground-queries-2026-10-17/native-bootstrap-order-primary-attempt2/`                           |
+| Instance-pool traversal                                     | `004E53C0`, `004E5420`                                                 | `original-ground-queries-2026-10-17/native-bootstrap-order-primary-attempt2/`                           |
+| Current-map accessor and sector-lock gates                  | `0040FF40`, `004D0540`                                                 | `original-ground-queries-2026-10-17/native-bootstrap-order-primary-attempt2/`                           |
+| Difference record, mask count and field-range dispatch      | `00406930`, `0040C030`, `0040CEF0`                                     | `original-ground-queries-2026-10-17/native-bootstrap-order-primary-attempt2/`                           |
+| Difference callback and payload bridge, raw regions only    | `0040A370`–`0040A400`, `0040A290`–`0040A2D0` (exclusive ends)          | `original-ground-queries-2026-10-17/native-bootstrap-order-primary-attempt2/`                           |
+| Map-patch dispatch and ObjectID string dispatch             | `00411940`, `004E66B0`                                                 | `original-ground-queries-2026-10-17/native-bootstrap-order-primary-attempt2/`                           |
 
 The `primary-attempt1/report.json` records all seven requested functions
 at their exact entries, completed against the same EXE hash. Their complete
@@ -148,10 +148,10 @@ current map's sector bounds produces an empty result and a diagnostic.
 
 The query has two storage paths:
 
-| Path | Enumeration | Membership checks |
-| --- | --- | --- |
-| Loaded sector, or a request containing Wall/Portal/Scenery/Trap types | Existing linked list for the LOCATION's tile, head to tail | TYPE mask and global FLAGS exclusion mask |
-| Unloaded sector for the remaining requested types | Sector Find list, head to tail | Mobile-type predicate, Inventory clear, exact LOCATION, TYPE mask and global FLAGS exclusion mask |
+| Path                                                                  | Enumeration                                                | Membership checks                                                                                 |
+| --------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Loaded sector, or a request containing Wall/Portal/Scenery/Trap types | Existing linked list for the LOCATION's tile, head to tail | TYPE mask and global FLAGS exclusion mask                                                         |
+| Unloaded sector for the remaining requested types                     | Sector Find list, head to tail                             | Mobile-type predicate, Inventory clear, exact LOCATION, TYPE mask and global FLAGS exclusion mask |
 
 The static-type request mask is `0x2000B`. A request containing any of those
 bits takes the sector-lock/tile-list path; otherwise sector-loaded state
@@ -239,10 +239,11 @@ offsets, Inventory or parent itself.
 `004F12C0` also begins with exact unlink. Only after success does it write
 LOCATION, offset X and offset Y, then reinsert the **same node** through
 `004F20A0`. It applies the same conditional modified-field update and returns
+
 1. Failure leaves pose untouched. Even a move to the same pose can move an
-object behind equal-key neighbours because removal precedes reinsertion.
-This body alone does not establish every caller's cross-sector or Find-index
-maintenance.
+   object behind equal-key neighbours because removal precedes reinsertion.
+   This body alone does not establish every caller's cross-sector or Find-index
+   maintenance.
 
 Pickup `004417A0` calls the loaded-list removal wrapper before setting
 Inventory and parent. It preserves LOCATION and offsets. Ground placement
@@ -261,13 +262,13 @@ establish serialized stream order, not converted directory or filename order.
 
 The call ordering differs and is confirmed in the assembly:
 
-| Base loader `004F1350` | Difference loader `004F1590` |
-| --- | --- |
-| Read base record with `00406600` | Read base record with `00406600` |
-| Rebase LOCATION and call `00406B80`, if applicable | Rebase LOCATION and call `00406B80`, if applicable |
-| Call postprocessing helper `00406520` | Apply `00406930` when the current difference run requests it |
-| Write current TEMP_ID | Decrement the run count, write TEMP_ID and increment the next-ID counter |
-| Insert through `004F2020` | Test Extinct flag `0x800000` |
+| Base loader `004F1350`                                             | Difference loader `004F1590`                                                                                 |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Read base record with `00406600`                                   | Read base record with `00406600`                                                                             |
+| Rebase LOCATION and call `00406B80`, if applicable                 | Rebase LOCATION and call `00406B80`, if applicable                                                           |
+| Call postprocessing helper `00406520`                              | Apply `00406930` when the current difference run requests it                                                 |
+| Write current TEMP_ID                                              | Decrement the run count, write TEMP_ID and increment the next-ID counter                                     |
+| Insert through `004F2020`                                          | Test Extinct flag `0x800000`                                                                                 |
 | After successful insertion, increment next-ID and processed counts | If not Extinct, insert through `004F2020`, then call `00406520`; otherwise call `00405BF0` and do not insert |
 
 Thus base loading postprocesses **before** insertion, while difference loading
@@ -629,15 +630,15 @@ contains complete C and assembly at all seven requested entries against the
 same EXE SHA256 recorded above. These exports close the following local call
 behavior; they are not a native gameplay run or an installed ledger.
 
-| Entry | Verified behavior |
-| --- | --- |
-| `00406E10` | Validates the field, writes it, unlocks the object, then calls `004E3A70` when the field is LOCATION (`2`). |
+| Entry      | Verified behavior                                                                                                                                               |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `00406E10` | Validates the field, writes it, unlocks the object, then calls `004E3A70` when the field is LOCATION (`2`).                                                     |
 | `004E3A70` | Reads the new LOCATION's sector and Find-node field `0x14D`. A null node returns. A valid node is detached and prepended only when its recorded sector differs. |
-| `004E39F0` | For an active Find node assigned to the exact two-DWORD object handle, detaches it, releases it through `004E3D10`, then clears field `0x14D`. |
-| `0043E770` | Rejects Destroyed objects, distinguishes equal LOCATION, same-sector movement and cross-sector movement, and calls the corresponding loaded-list operations. |
-| `004423E0` | Performs offset-only relocation through the loaded-list move when the object is static or its sector is loaded; otherwise writes offsets directly. |
-| `004AD790` | Calls `004AD7D0`, prepares a type-10 event containing the NPC handle and its third argument, then calls `0045B820`. |
-| `004AD7D0` | Stores the two-DWORD target handle in `005F84A0/005F84A4` and calls `0045BFF0(10, 004AD6B0)`. |
+| `004E39F0` | For an active Find node assigned to the exact two-DWORD object handle, detaches it, releases it through `004E3D10`, then clears field `0x14D`.                  |
+| `0043E770` | Rejects Destroyed objects, distinguishes equal LOCATION, same-sector movement and cross-sector movement, and calls the corresponding loaded-list operations.    |
+| `004423E0` | Performs offset-only relocation through the loaded-list move when the object is static or its sector is loaded; otherwise writes offsets directly.              |
+| `004AD790` | Calls `004AD7D0`, prepares a type-10 event containing the NPC handle and its third argument, then calls `0045B820`.                                             |
+| `004AD7D0` | Stores the two-DWORD target handle in `005F84A0/005F84A4` and calls `0045BFF0(10, 004AD6B0)`.                                                                   |
 
 The LOCATION setter's store precedes Find relocation (`00406E56`,
 `00406E6C`). Find relocation checks the node's active bit and exact assigned
@@ -843,7 +844,6 @@ SEC insertion, Find prepend, fold and clock rules support a bounded bootstrap
 adapter. If those conditions fail, preserve the finding and implement the
 reached branch; sorting the final source census is not a fallback.
 
-
 ## Current-tile movement reads and noncentered probes
 
 The Native movement callback's `4407C0` Trap read has a separate private read
@@ -866,7 +866,6 @@ The original eight-step Source route, center rollback and later actual retail
 script Off conflict are recorded in [the Native route witness](ORIGINAL_RANGED_COMBAT.md#original-npc-route-centers-turn-and-stop).
 This is a witnessed dry, already-loaded same-sector route with empty tile/Trap
 hooks; it does not certify general sector loading or nested Trap execution.
-
 
 ## Flat flag changes and loaded-list reinsertion (2026-11-08)
 

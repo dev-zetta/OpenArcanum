@@ -11,5 +11,5 @@ export default {
   MoveToLocation,
   AttackNearby,
   AttackTarget,
-  StopMovement
+  StopMovement,
 }

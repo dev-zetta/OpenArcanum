@@ -13,13 +13,13 @@ player lockpicking still need their remaining defining owners.
 
 ## Native fields and inheritance
 
-| Content field | Portal source | Container source |
-| --- | --- | --- |
-| flags | PORTAL_FLAGS | CONTAINER_FLAGS |
-| difficulty | PORTAL_LOCK_DIFFICULTY | CONTAINER_LOCK_DIFFICULTY |
-| keyId | PORTAL_KEY_ID | CONTAINER_KEY_ID |
-| notifyNpc | PORTAL_NOTIFY_NPC | CONTAINER_NOTIFY_NPC |
-| currentAid | CURRENT_AID | CURRENT_AID |
+| Content field | Portal source          | Container source          |
+| ------------- | ---------------------- | ------------------------- |
+| flags         | PORTAL_FLAGS           | CONTAINER_FLAGS           |
+| difficulty    | PORTAL_LOCK_DIFFICULTY | CONTAINER_LOCK_DIFFICULTY |
+| keyId         | PORTAL_KEY_ID          | CONTAINER_KEY_ID          |
+| notifyNpc     | PORTAL_NOTIFY_NPC      | CONTAINER_NOTIFY_NPC      |
+| currentAid    | CURRENT_AID            | CURRENT_AID               |
 
 Each value retains its signed serialized DWORD, instance/prototype origin,
 record entry and hash, and exact original byte span. The whole field-presence

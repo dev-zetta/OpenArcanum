@@ -10,8 +10,12 @@
  * explicit modern policy; supported arithmetic retains native operation order
  * and division toward zero. No operation here changes world state. */
 export class OriginalBarterRulesError extends Error {
-  constructor(readonly code: 'INVALID_BARTER_FACTS' | 'UNSUPPORTED_BARTER_ARITHMETIC', detail: string) {
-    super(detail); this.name = 'OriginalBarterRulesError'
+  constructor(
+    readonly code: 'INVALID_BARTER_FACTS' | 'UNSUPPORTED_BARTER_ARITHMETIC',
+    detail: string,
+  ) {
+    super(detail)
+    this.name = 'OriginalBarterRulesError'
   }
 }
 
@@ -52,8 +56,11 @@ export interface OriginalPcSellQuoteFacts {
   readonly maxHp: number
 }
 
-const MIN_I32 = -2147483648, MAX_I32 = 2147483647
-function invalid(detail: string): never { throw new OriginalBarterRulesError('INVALID_BARTER_FACTS', `Invalid original barter ${detail}`) }
+const MIN_I32 = -2147483648,
+  MAX_I32 = 2147483647
+function invalid(detail: string): never {
+  throw new OriginalBarterRulesError('INVALID_BARTER_FACTS', `Invalid original barter ${detail}`)
+}
 function signed(value: number, field: string): number {
   if (!Number.isInteger(value) || value < MIN_I32 || value > MAX_I32) invalid(field)
   return value
@@ -69,14 +76,20 @@ function bounded(value: number, minimum: number, maximum: number, field: string)
 }
 function arithmetic(value: number, operation: string): number {
   if (!Number.isSafeInteger(value) || value < MIN_I32 || value > MAX_I32) {
-    throw new OriginalBarterRulesError('UNSUPPORTED_BARTER_ARITHMETIC', `Original barter ${operation} exceeds signed DWORD arithmetic`)
+    throw new OriginalBarterRulesError(
+      'UNSUPPORTED_BARTER_ARITHMETIC',
+      `Original barter ${operation} exceeds signed DWORD arithmetic`,
+    )
   }
   return value
 }
 function item(value: OriginalBarterItemFacts): void {
   if (!value || typeof value !== 'object') invalid('item facts')
-  signed(value.type, 'item type'); signed(value.magicTechComplexity, 'item complexity')
-  flagWord(value.itemFlags, 'item flags'); signed(value.worth, 'item worth'); signed(value.inventoryLocation, 'inventory location')
+  signed(value.type, 'item type')
+  signed(value.magicTechComplexity, 'item complexity')
+  flagWord(value.itemFlags, 'item flags')
+  signed(value.worth, 'item worth')
+  signed(value.inventoryLocation, 'inventory location')
 }
 
 /** Original 00464370: nonpositive complexity is identified automatically;
@@ -100,7 +113,7 @@ export function originalHaggleBase(rawSkillWord: number): number {
 
 /** Original 004C60C0 ordinary Haggle branch: bits 6 and 7 encode training. */
 export function originalHaggleTraining(rawSkillWord: number): number {
-  return signed(rawSkillWord, 'Haggle skill word') >> 6 & 3
+  return (signed(rawSkillWord, 'Haggle skill word') >> 6) & 3
 }
 
 // Original 005B6FA4, indexed after clamping effective Willpower to 1..20.
@@ -110,7 +123,8 @@ const SKILL_CAP = Object.freeze([3, 3, 3, 3, 3, 7, 7, 7, 11, 11, 11, 15, 15, 15,
  * effect service (004EA960); passing the raw base is valid only after proving
  * that service is the identity for this object. No neutral effect is assumed. */
 export function originalHaggleLevel(effectAdjustedBaseLevel: number, effectiveWillpower: number): number {
-  signed(effectAdjustedBaseLevel, 'effect-adjusted Haggle level'); signed(effectiveWillpower, 'effective Willpower')
+  signed(effectAdjustedBaseLevel, 'effect-adjusted Haggle level')
+  signed(effectiveWillpower, 'effective Willpower')
   const statIndex = Math.min(20, Math.max(1, effectiveWillpower)) - 1
   return Math.min(Math.max(0, Math.min(20, effectAdjustedBaseLevel)), SKILL_CAP[statIndex]!)
 }
@@ -121,7 +135,8 @@ export function originalHaggleEffectiveness(facts: OriginalHaggleEffectivenessFa
   if (!facts || typeof facts !== 'object') invalid('Haggle effectiveness facts')
   const level = bounded(facts.effectiveSkillLevel, 0, 20, 'effective Haggle level')
   signed(facts.effectiveIntelligence, 'effective Intelligence')
-  if (typeof facts.isLocalPc !== 'boolean' || ![0, 1, 2].includes(facts.difficulty)) invalid('explicit local-PC difficulty facts')
+  if (typeof facts.isLocalPc !== 'boolean' || ![0, 1, 2].includes(facts.difficulty))
+    invalid('explicit local-PC difficulty facts')
   let value = 4 * level + 10
   if (facts.effectiveIntelligence >= 20) value += 10
   if (facts.isLocalPc) {
@@ -134,18 +149,23 @@ export function originalHaggleEffectiveness(facts: OriginalHaggleEffectivenessFa
 /** Original 004C1150, after the complete reaction service has run. Native
  * reaction clamping precedes the piecewise factor; each division truncates. */
 export function originalReactionPrice(price: number, effectiveReaction: number): number {
-  signed(price, 'reaction input price'); signed(effectiveReaction, 'effective reaction')
+  signed(price, 'reaction input price')
+  signed(effectiveReaction, 'effective reaction')
   const reaction = Math.max(0, Math.min(100, effectiveReaction))
-  const factor = reaction < 50 ? 2 * (100 - reaction) : 120 - Math.trunc(2 * reaction / 5)
+  const factor = reaction < 50 ? 2 * (100 - reaction) : 120 - Math.trunc((2 * reaction) / 5)
   return Math.trunc(arithmetic(price * factor, 'reaction price multiplication') / 100) || 0
 }
 
 /** Original 00462230. Master Haggle bypasses WontSell and worn-slot checks.
  * This is the source eligibility filter, not ownership/transfer authorization. */
 export function originalPcCanBuyFromNpc(value: OriginalBarterItemFacts, haggleTraining: number): boolean {
-  item(value); bounded(haggleTraining, 0, 3, 'Haggle training')
+  item(value)
+  bounded(haggleTraining, 0, 3, 'Haggle training')
   if (value.type < 5 || value.type > 14) invalid('nonitem NPC stock')
-  return haggleTraining >= 3 || ((value.itemFlags & 2) === 0 && (value.inventoryLocation < 1000 || value.inventoryLocation > 1008))
+  return (
+    haggleTraining >= 3 ||
+    ((value.itemFlags & 2) === 0 && (value.inventoryLocation < 1000 || value.inventoryLocation > 1008))
+  )
 }
 
 /** Original 00461F80, ordinary NPC seller -> PC buyer with bypass disabled.
@@ -153,7 +173,8 @@ export function originalPcCanBuyFromNpc(value: OriginalBarterItemFacts, haggleTr
  * only a quote; currency and retained-object transfer require one transaction. */
 export function originalPcBuyQuote(facts: OriginalPcBuyQuoteFacts): number {
   if (!facts || typeof facts !== 'object') invalid('quote facts')
-  item(facts.item); bounded(facts.buyerHaggleTraining, 0, 3, 'Haggle training')
+  item(facts.item)
+  bounded(facts.buyerHaggleTraining, 0, 3, 'Haggle training')
   const haggle = bounded(facts.buyerHaggleEffectiveness, 0, 95, 'Haggle effectiveness')
   const retail = signed(facts.retailPriceMultiplier, 'retail price multiplier')
   signed(facts.effectiveReaction, 'effective reaction')
@@ -178,12 +199,15 @@ export function originalPcSellQuote(facts: OriginalPcSellQuoteFacts): number {
   if (!facts || typeof facts !== 'object') invalid('sell quote facts')
   item(facts.item)
   const haggle = bounded(facts.sellerHaggleEffectiveness, 0, 95, 'seller Haggle effectiveness'),
-    retail = signed(facts.retailPriceMultiplier, 'retail price multiplier'), currentHp = signed(facts.currentHp, 'current item HP'), maxHp = signed(facts.maxHp, 'maximum item HP')
+    retail = signed(facts.retailPriceMultiplier, 'retail price multiplier'),
+    currentHp = signed(facts.currentHp, 'current item HP'),
+    maxHp = signed(facts.maxHp, 'maximum item HP')
   if (facts.item.type < 5 || facts.item.type > 14) invalid('nonitem PC sale')
   if (facts.item.type === 8) return 0
   let worth = originalItemWorth(facts.item)
   if (retail > 100) {
-    const difference = arithmetic(100 - retail, 'sale retail subtraction'), reduction = Math.trunc(arithmetic(difference * 3, 'sale retail reduction multiplication') / 8),
+    const difference = arithmetic(100 - retail, 'sale retail subtraction'),
+      reduction = Math.trunc(arithmetic(difference * 3, 'sale retail reduction multiplication') / 8),
       factor = arithmetic(reduction + 100, 'sale retail reduction addition')
     worth = Math.trunc(arithmetic(factor * worth, 'sale retail worth multiplication') / 100)
   }
@@ -192,8 +216,12 @@ export function originalPcSellQuote(facts: OriginalPcSellQuoteFacts): number {
   if (currentHp < maxHp) {
     // Native IDIV traps on zero or an unrepresentable quotient. The modern
     // overflow policy rejects that path instead of crashing the authority.
-    if (maxHp === 0) throw new OriginalBarterRulesError('UNSUPPORTED_BARTER_ARITHMETIC', 'Original barter sale HP division by zero')
-    price = arithmetic(Math.trunc(arithmetic(currentHp * price, 'sale damaged HP multiplication') / maxHp), 'sale damaged HP division')
+    if (maxHp === 0)
+      throw new OriginalBarterRulesError('UNSUPPORTED_BARTER_ARITHMETIC', 'Original barter sale HP division by zero')
+    price = arithmetic(
+      Math.trunc(arithmetic(currentHp * price, 'sale damaged HP multiplication') / maxHp),
+      'sale damaged HP division',
+    )
   }
   if (price < 0) return 0
   return price === 1 ? 2 : price || 0

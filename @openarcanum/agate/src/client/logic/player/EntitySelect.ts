@@ -4,7 +4,6 @@ import type ClientEngine from '../../ClientEngine'
 import Evaluator from './Evaluator'
 
 export default class extends Evaluator {
-
   constructor(options: { engine: ClientEngine }) {
     super(options)
   }
@@ -15,18 +14,23 @@ export default class extends Evaluator {
     let entity = command.entity as Entity
 
     lll(`handle${entity.base.type}`, entity)
-    let result = this[`handle${entity.base.type}` as 'handlePc' | 'handleNpc' | 'handleWall' | 'handlePortal' | 'handleScenery' | 'handleContainer'](entity)
+    let result =
+      this[
+        `handle${entity.base.type}` as
+          | 'handlePc'
+          | 'handleNpc'
+          | 'handleWall'
+          | 'handlePortal'
+          | 'handleScenery'
+          | 'handleContainer'
+      ](entity)
 
     return this.result('test', {})
   }
 
-  handlePc(entity: Entity) {
+  handlePc(entity: Entity) {}
 
-  }
-
-  handleNpc(entity: Entity) {
-
-  }
+  handleNpc(entity: Entity) {}
 
   handleWall(entity: Entity) {
     lll(entity)

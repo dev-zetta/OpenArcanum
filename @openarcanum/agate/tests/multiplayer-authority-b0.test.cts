@@ -49,7 +49,10 @@ before(async () => {
 interface TestClient {
   socket: ReturnType<typeof io>
   snapshots: Record<string, unknown>[]
-  chats: { version: number; message: { id: number; senderId: string; senderName: string; channel: string; text: string } }[]
+  chats: {
+    version: number
+    message: { id: number; senderId: string; senderName: string; channel: string; text: string }
+  }[]
   kicked: { reason: string }[]
 }
 
@@ -87,14 +90,23 @@ async function expectConnectError(url: string, auth: Record<string, unknown>, ex
   }
 }
 
-function emitAck<T = Record<string, unknown>>(socket: ReturnType<typeof io>, event: string, payload: Record<string, unknown>): Promise<T> {
+function emitAck<T = Record<string, unknown>>(
+  socket: ReturnType<typeof io>,
+  event: string,
+  payload: Record<string, unknown>,
+): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${event} ack`)), 6000)
-    socket.emit(event, payload, (reply: T) => { clearTimeout(timer); resolve(reply) })
+    socket.emit(event, payload, (reply: T) => {
+      clearTimeout(timer)
+      resolve(reply)
+    })
   })
 }
 
-test('multiplayer handshake enforces manifestHash, password, observer policy, capacity, chat, racing pickup, reconnect and kick/ban', { timeout: 25000 }, async t => {
+test('multiplayer handshake enforces manifestHash, password, observer policy, capacity, chat, racing pickup, reconnect and kick/ban', {
+  timeout: 25000,
+}, async t => {
   const dataPath = await fs.mkdtemp(path.join(os.tmpdir(), 'agate-b0-coop-'))
   await fs.cp(workshopData, dataPath, { recursive: true })
   const savesDir = path.join(dataPath, 'multi-saves')
@@ -127,22 +139,51 @@ test('multiplayer handshake enforces manifestHash, password, observer policy, ca
   assert.equal(ready.manifestHash, manifestHash)
 
   // Handshake rejections: manifest mismatch and wrong password.
-  await expectConnectError(ready.url, { version: PROTOCOL, role: 'player', password: 'arcanum-beta-secret', manifestHash: 'c'.repeat(64) }, 'MANIFEST_MISMATCH')
-  await expectConnectError(ready.url, { version: PROTOCOL, role: 'player', password: 'wrong', manifestHash }, 'INVALID_PASSWORD')
+  await expectConnectError(
+    ready.url,
+    { version: PROTOCOL, role: 'player', password: 'arcanum-beta-secret', manifestHash: 'c'.repeat(64) },
+    'MANIFEST_MISMATCH',
+  )
+  await expectConnectError(
+    ready.url,
+    { version: PROTOCOL, role: 'player', password: 'wrong', manifestHash },
+    'INVALID_PASSWORD',
+  )
 
   // Owner, guest, and observer connect cleanly.
-  const owner = await connectSocket(ready.url, { version: PROTOCOL, token: ready.ownerToken, manifestHash, displayName: 'HostOne' })
-  const guest = await connectSocket(ready.url, { version: PROTOCOL, role: 'player', password: 'arcanum-beta-secret', manifestHash, displayName: 'Virgil' })
+  const owner = await connectSocket(ready.url, {
+    version: PROTOCOL,
+    token: ready.ownerToken,
+    manifestHash,
+    displayName: 'HostOne',
+  })
+  const guest = await connectSocket(ready.url, {
+    version: PROTOCOL,
+    role: 'player',
+    password: 'arcanum-beta-secret',
+    manifestHash,
+    displayName: 'Virgil',
+  })
   const observer = await connectSocket(ready.url, { version: PROTOCOL, token: ready.observerToken, manifestHash })
   sockets.push(owner.socket, guest.socket, observer.socket)
 
-  const ownerJoin = await emitAck<{ ok: boolean; actorId: string; snapshot: { players: unknown[]; interestRegions: unknown[] } }>(
-    owner.socket, 'authority:join', { version: PROTOCOL, manifestHash })
+  const ownerJoin = await emitAck<{
+    ok: boolean
+    actorId: string
+    snapshot: { players: unknown[]; interestRegions: unknown[] }
+  }>(owner.socket, 'authority:join', { version: PROTOCOL, manifestHash })
   assert.equal(ownerJoin.ok, true)
   assert.equal(ownerJoin.actorId, '0')
 
-  const guestJoin = await emitAck<{ ok: boolean; role: string; playerId: string; actorId: string; resumeToken: string; resumed: boolean; snapshot: { actors: { id: string }[]; interestRegions: unknown[] } }>(
-    guest.socket, 'authority:join', { version: PROTOCOL, manifestHash })
+  const guestJoin = await emitAck<{
+    ok: boolean
+    role: string
+    playerId: string
+    actorId: string
+    resumeToken: string
+    resumed: boolean
+    snapshot: { actors: { id: string }[]; interestRegions: unknown[] }
+  }>(guest.socket, 'authority:join', { version: PROTOCOL, manifestHash })
   assert.equal(guestJoin.ok, true)
   assert.equal(guestJoin.role, 'player')
   assert.equal(guestJoin.actorId, 'pc-2')
@@ -152,46 +193,85 @@ test('multiplayer handshake enforces manifestHash, password, observer policy, ca
   assert.ok(guestJoin.snapshot.actors.some(a => a.id === 'pc-2'))
   assert.ok(guestJoin.snapshot.interestRegions.length >= 1)
 
-  const observerJoin = await emitAck<{ ok: boolean; role: string }>(observer.socket, 'authority:join', { version: PROTOCOL, manifestHash })
+  const observerJoin = await emitAck<{ ok: boolean; role: string }>(observer.socket, 'authority:join', {
+    version: PROTOCOL,
+    manifestHash,
+  })
   assert.equal(observerJoin.ok, true)
   assert.equal(observerJoin.role, 'observer')
 
   // Third player rejected with SERVER_FULL (maxPlayers = 2: owner + 1 guest).
-  const third = await connectSocket(ready.url, { version: PROTOCOL, role: 'player', password: 'arcanum-beta-secret', manifestHash, displayName: 'Extra' })
+  const third = await connectSocket(ready.url, {
+    version: PROTOCOL,
+    role: 'player',
+    password: 'arcanum-beta-secret',
+    manifestHash,
+    displayName: 'Extra',
+  })
   sockets.push(third.socket)
-  const thirdJoin = await emitAck<{ ok: boolean; code: string }>(third.socket, 'authority:join', { version: PROTOCOL, manifestHash })
+  const thirdJoin = await emitAck<{ ok: boolean; code: string }>(third.socket, 'authority:join', {
+    version: PROTOCOL,
+    manifestHash,
+  })
   assert.equal(thirdJoin.ok, false)
   assert.equal(thirdJoin.code, 'SERVER_FULL')
   third.socket.disconnect()
 
   // Observer cannot send commands.
-  const obsMove = await emitAck<{ ok: boolean; code: string }>(observer.socket, 'authority:command',
-    { version: PROTOCOL, id: 1, actorId: '0', type: 'move', target: [5, 4] })
+  const obsMove = await emitAck<{ ok: boolean; code: string }>(observer.socket, 'authority:command', {
+    version: PROTOCOL,
+    id: 1,
+    actorId: '0',
+    type: 'move',
+    target: [5, 4],
+  })
   assert.equal(obsMove.ok, false)
   assert.equal(obsMove.code, 'FORBIDDEN')
 
   // Guest cannot control owner's actorId.
-  const wrongActor = await emitAck<{ ok: boolean; code: string }>(guest.socket, 'authority:command',
-    { version: PROTOCOL, id: 1, actorId: '0', type: 'move', target: [5, 4] })
+  const wrongActor = await emitAck<{ ok: boolean; code: string }>(guest.socket, 'authority:command', {
+    version: PROTOCOL,
+    id: 1,
+    actorId: '0',
+    type: 'move',
+    target: [5, 4],
+  })
   assert.equal(wrongActor.ok, false)
   assert.equal(wrongActor.code, 'FORBIDDEN')
 
   // Guest moves on a valid tile and is rejected on a blocked tile.
-  const guestMove = await emitAck<{ ok: boolean; status: string; revision: number }>(guest.socket, 'authority:command',
-    { version: PROTOCOL, id: 1, actorId: guestJoin.actorId, type: 'move', target: [5, 5] })
+  const guestMove = await emitAck<{ ok: boolean; status: string; revision: number }>(
+    guest.socket,
+    'authority:command',
+    { version: PROTOCOL, id: 1, actorId: guestJoin.actorId, type: 'move', target: [5, 5] },
+  )
   assert.equal(guestMove.ok, true)
-  const guestBlocked = await emitAck<{ ok: boolean; code: string }>(guest.socket, 'authority:command',
-    { version: PROTOCOL, id: 2, actorId: guestJoin.actorId, type: 'move', target: [999, 999] })
+  const guestBlocked = await emitAck<{ ok: boolean; code: string }>(guest.socket, 'authority:command', {
+    version: PROTOCOL,
+    id: 2,
+    actorId: guestJoin.actorId,
+    type: 'move',
+    target: [999, 999],
+  })
   assert.equal(guestBlocked.ok, false)
   assert.equal(guestBlocked.code, 'BLOCKED')
 
   // Server-relayed chat between owner and guest, received by observer too.
   const chat1 = await emitAck<{ ok: boolean; result: { kind: string; message: { text: string; senderName: string } } }>(
-    owner.socket, 'authority:command', { version: PROTOCOL, id: 1, actorId: '0', type: 'chat', channel: 'party', text: 'Meet at the bridge!' })
+    owner.socket,
+    'authority:command',
+    { version: PROTOCOL, id: 1, actorId: '0', type: 'chat', channel: 'party', text: 'Meet at the bridge!' },
+  )
   assert.equal(chat1.ok, true)
   assert.equal(chat1.result.message.text, 'Meet at the bridge!')
-  const chat2 = await emitAck<{ ok: boolean }>(
-    guest.socket, 'authority:command', { version: PROTOCOL, id: 3, actorId: guestJoin.actorId, type: 'chat', channel: 'global', text: 'On my way.' })
+  const chat2 = await emitAck<{ ok: boolean }>(guest.socket, 'authority:command', {
+    version: PROTOCOL,
+    id: 3,
+    actorId: guestJoin.actorId,
+    type: 'chat',
+    channel: 'global',
+    text: 'On my way.',
+  })
   assert.equal(chat2.ok, true)
   await new Promise(resolve => setTimeout(resolve, 60))
   assert.ok(observer.chats.some(entry => entry.message.text === 'Meet at the bridge!'))
@@ -200,10 +280,22 @@ test('multiplayer handshake enforces manifestHash, password, observer policy, ca
   // Atomic race for the ground pebble: owner and guest submit on the exact same revision.
   const currentRev = server.revision
   const [raceOwner, raceGuest] = await Promise.all([
-    emitAck<{ ok: boolean; code?: string }>(owner.socket, 'authority:command',
-      { version: PROTOCOL, id: 2, actorId: '0', type: 'pickup', targetId: GROUND_ITEM_ID, expectedRevision: currentRev }),
-    emitAck<{ ok: boolean; code?: string }>(guest.socket, 'authority:command',
-      { version: PROTOCOL, id: 4, actorId: guestJoin.actorId, type: 'pickup', targetId: GROUND_ITEM_ID, expectedRevision: currentRev }),
+    emitAck<{ ok: boolean; code?: string }>(owner.socket, 'authority:command', {
+      version: PROTOCOL,
+      id: 2,
+      actorId: '0',
+      type: 'pickup',
+      targetId: GROUND_ITEM_ID,
+      expectedRevision: currentRev,
+    }),
+    emitAck<{ ok: boolean; code?: string }>(guest.socket, 'authority:command', {
+      version: PROTOCOL,
+      id: 4,
+      actorId: guestJoin.actorId,
+      type: 'pickup',
+      targetId: GROUND_ITEM_ID,
+      expectedRevision: currentRev,
+    }),
   ])
   const winners = [raceOwner, raceGuest].filter(r => r.ok)
   const losers = [raceOwner, raceGuest].filter(r => !r.ok)
@@ -215,11 +307,21 @@ test('multiplayer handshake enforces manifestHash, password, observer policy, ca
   guest.socket.disconnect()
   await new Promise(resolve => setTimeout(resolve, 60))
   const guestReconnected = await connectSocket(ready.url, {
-    version: PROTOCOL, role: 'player', password: 'arcanum-beta-secret', manifestHash, resumeToken: guestJoin.resumeToken,
+    version: PROTOCOL,
+    role: 'player',
+    password: 'arcanum-beta-secret',
+    manifestHash,
+    resumeToken: guestJoin.resumeToken,
   })
   sockets.push(guestReconnected.socket)
-  const resumeJoin = await emitAck<{ ok: boolean; resumed: boolean; actorId: string; nextCommandId: number; chatHistory: unknown[]; snapshot: { actors: { id: string; location: number[] }[] } }>(
-    guestReconnected.socket, 'authority:join', { version: PROTOCOL, manifestHash, resumeToken: guestJoin.resumeToken })
+  const resumeJoin = await emitAck<{
+    ok: boolean
+    resumed: boolean
+    actorId: string
+    nextCommandId: number
+    chatHistory: unknown[]
+    snapshot: { actors: { id: string; location: number[] }[] }
+  }>(guestReconnected.socket, 'authority:join', { version: PROTOCOL, manifestHash, resumeToken: guestJoin.resumeToken })
   assert.equal(resumeJoin.ok, true)
   assert.equal(resumeJoin.resumed, true)
   assert.equal(resumeJoin.actorId, guestJoin.actorId)
@@ -229,45 +331,101 @@ test('multiplayer handshake enforces manifestHash, password, observer policy, ca
   assert.deepEqual(restoredActor.location, [5, 5])
 
   // Multi-slot save, list, delete, and named-slot restore of both players.
-  const saveNamed = await emitAck<{ ok: boolean; result: { slot: string } }>(owner.socket, 'authority:command',
-    { version: PROTOCOL, id: 3, actorId: '0', type: 'save', slot: 'co-op-checkpoint' })
+  const saveNamed = await emitAck<{ ok: boolean; result: { slot: string } }>(owner.socket, 'authority:command', {
+    version: PROTOCOL,
+    id: 3,
+    actorId: '0',
+    type: 'save',
+    slot: 'co-op-checkpoint',
+  })
   assert.equal(saveNamed.ok, true)
   assert.equal(saveNamed.result.slot, 'co-op-checkpoint')
 
-  const saveQuick = await emitAck<{ ok: boolean }>(owner.socket, 'authority:command',
-    { version: PROTOCOL, id: 4, actorId: '0', type: 'save', slot: 'quicksave' })
+  const saveQuick = await emitAck<{ ok: boolean }>(owner.socket, 'authority:command', {
+    version: PROTOCOL,
+    id: 4,
+    actorId: '0',
+    type: 'save',
+    slot: 'quicksave',
+  })
   assert.equal(saveQuick.ok, true)
 
-  const listed = await emitAck<{ ok: boolean; result: { slots: { slot: string }[] } }>(owner.socket, 'authority:command',
-    { version: PROTOCOL, id: 5, actorId: '0', type: 'list-saves' })
+  const listed = await emitAck<{ ok: boolean; result: { slots: { slot: string }[] } }>(
+    owner.socket,
+    'authority:command',
+    { version: PROTOCOL, id: 5, actorId: '0', type: 'list-saves' },
+  )
   assert.equal(listed.ok, true)
   assert.ok(listed.result.slots.some(s => s.slot === 'co-op-checkpoint'))
   assert.ok(listed.result.slots.some(s => s.slot === 'quicksave'))
 
-  const deleted = await emitAck<{ ok: boolean }>(owner.socket, 'authority:command',
-    { version: PROTOCOL, id: 6, actorId: '0', type: 'delete-save', slot: 'quicksave' })
+  const deleted = await emitAck<{ ok: boolean }>(owner.socket, 'authority:command', {
+    version: PROTOCOL,
+    id: 6,
+    actorId: '0',
+    type: 'delete-save',
+    slot: 'quicksave',
+  })
   assert.equal(deleted.ok, true)
 
   // Move guest away, then load named slot to restore [5, 5].
-  assert.equal((await emitAck<{ ok: boolean }>(guestReconnected.socket, 'authority:command',
-    { version: PROTOCOL, id: 5, actorId: guestJoin.actorId, type: 'move', target: [6, 5] })).ok, true)
-  assert.equal((await emitAck<{ ok: boolean }>(owner.socket, 'authority:command',
-    { version: PROTOCOL, id: 7, actorId: '0', type: 'load', slot: 'co-op-checkpoint' })).ok, true)
+  assert.equal(
+    (
+      await emitAck<{ ok: boolean }>(guestReconnected.socket, 'authority:command', {
+        version: PROTOCOL,
+        id: 5,
+        actorId: guestJoin.actorId,
+        type: 'move',
+        target: [6, 5],
+      })
+    ).ok,
+    true,
+  )
+  assert.equal(
+    (
+      await emitAck<{ ok: boolean }>(owner.socket, 'authority:command', {
+        version: PROTOCOL,
+        id: 7,
+        actorId: '0',
+        type: 'load',
+        slot: 'co-op-checkpoint',
+      })
+    ).ok,
+    true,
+  )
   assert.deepEqual(server.sessions.getByActorId(guestJoin.actorId)?.location, [5, 5])
 
   // Host kicks then bans guest.
-  const kickRes = await emitAck<{ ok: boolean }>(owner.socket, 'authority:command',
-    { version: PROTOCOL, id: 8, actorId: '0', type: 'kick-player', playerId: guestJoin.playerId })
+  const kickRes = await emitAck<{ ok: boolean }>(owner.socket, 'authority:command', {
+    version: PROTOCOL,
+    id: 8,
+    actorId: '0',
+    type: 'kick-player',
+    playerId: guestJoin.playerId,
+  })
   assert.equal(kickRes.ok, true)
   await new Promise(resolve => setTimeout(resolve, 60))
   assert.equal(guestReconnected.socket.connected, false)
 
-  const banRes = await emitAck<{ ok: boolean }>(owner.socket, 'authority:command',
-    { version: PROTOCOL, id: 9, actorId: '0', type: 'ban-player', playerId: guestJoin.playerId })
+  const banRes = await emitAck<{ ok: boolean }>(owner.socket, 'authority:command', {
+    version: PROTOCOL,
+    id: 9,
+    actorId: '0',
+    type: 'ban-player',
+    playerId: guestJoin.playerId,
+  })
   assert.equal(banRes.ok, true)
-  await expectConnectError(ready.url, {
-    version: PROTOCOL, role: 'player', password: 'arcanum-beta-secret', manifestHash, resumeToken: guestJoin.resumeToken,
-  }, 'BANNED')
+  await expectConnectError(
+    ready.url,
+    {
+      version: PROTOCOL,
+      role: 'player',
+      password: 'arcanum-beta-secret',
+      manifestHash,
+      resumeToken: guestJoin.resumeToken,
+    },
+    'BANNED',
+  )
 
   // Graceful shutdown autosave creates autosave.json and restores cleanly in a fresh server.
   owner.socket.disconnect()
@@ -288,13 +446,20 @@ test('multiplayer handshake enforces manifestHash, password, observer policy, ca
   const owner2 = await connectSocket(restartedReady.url, { version: PROTOCOL, token: restartedReady.ownerToken })
   sockets.push(owner2.socket)
   assert.equal((await emitAck<{ ok: boolean }>(owner2.socket, 'authority:join', { version: PROTOCOL })).ok, true)
-  const loadAuto = await emitAck<{ ok: boolean; result: { slot: string } }>(owner2.socket, 'authority:command',
-    { version: PROTOCOL, id: 1, actorId: '0', type: 'load', slot: 'autosave' })
+  const loadAuto = await emitAck<{ ok: boolean; result: { slot: string } }>(owner2.socket, 'authority:command', {
+    version: PROTOCOL,
+    id: 1,
+    actorId: '0',
+    type: 'load',
+    slot: 'autosave',
+  })
   assert.equal(loadAuto.ok, true)
   assert.equal(loadAuto.result.slot, 'autosave')
 })
 
-test('multi-map concurrency lets players occupy different maps with scoped snapshots and interest regions', { timeout: 20000 }, async t => {
+test('multi-map concurrency lets players occupy different maps with scoped snapshots and interest regions', {
+  timeout: 20000,
+}, async t => {
   const dataPath = await fs.mkdtemp(path.join(os.tmpdir(), 'agate-b0-multimap-'))
   await fs.cp(travelData, dataPath, { recursive: true })
   const server = createAuthorityServer({
@@ -316,27 +481,54 @@ test('multi-map concurrency lets players occupy different maps with scoped snaps
   sockets.push(owner.socket, guest.socket)
 
   assert.equal((await emitAck<{ ok: boolean }>(owner.socket, 'authority:join', { version: PROTOCOL })).ok, true)
-  const guestJoin = await emitAck<{ ok: boolean; actorId: string }>(guest.socket, 'authority:join', { version: PROTOCOL })
+  const guestJoin = await emitAck<{ ok: boolean; actorId: string }>(guest.socket, 'authority:join', {
+    version: PROTOCOL,
+  })
   assert.equal(guestJoin.ok, true)
 
   const travelRes = await emitAck<{ ok: boolean; result: { mapId: string } }>(guest.socket, 'authority:command', {
-    version: PROTOCOL, id: 1, actorId: guestJoin.actorId, mapEpoch: 1, type: 'travel', targetId: CAMP_EXIT_ID, expectedRevision: server.revision,
+    version: PROTOCOL,
+    id: 1,
+    actorId: guestJoin.actorId,
+    mapEpoch: 1,
+    type: 'travel',
+    targetId: CAMP_EXIT_ID,
+    expectedRevision: server.revision,
   })
   assert.equal(travelRes.ok, true)
   assert.equal(travelRes.result.mapId, EXPEDITION_MAP)
 
   await new Promise(resolve => setTimeout(resolve, 60))
-  const latestOwner = owner.snapshots.at(-1) as { mapId: string; actors: { id: string }[]; players: { actorId: string; mapId: string }[]; interestRegions: unknown[] }
-  const latestGuest = guest.snapshots.at(-1) as { mapId: string; actors: { id: string }[]; players: { actorId: string; mapId: string }[]; interestRegions: unknown[] }
+  const latestOwner = owner.snapshots.at(-1) as {
+    mapId: string
+    actors: { id: string }[]
+    players: { actorId: string; mapId: string }[]
+    interestRegions: unknown[]
+  }
+  const latestGuest = guest.snapshots.at(-1) as {
+    mapId: string
+    actors: { id: string }[]
+    players: { actorId: string; mapId: string }[]
+    interestRegions: unknown[]
+  }
   assert.equal(latestOwner.mapId, CAMP_MAP)
   assert.equal(latestGuest.mapId, EXPEDITION_MAP)
-  assert.equal(latestOwner.actors.some(a => a.id === guestJoin.actorId), false, 'Guest on Expedition map should not appear in Camp actor list')
-  assert.equal(latestGuest.actors.some(a => a.id === guestJoin.actorId), true)
+  assert.equal(
+    latestOwner.actors.some(a => a.id === guestJoin.actorId),
+    false,
+    'Guest on Expedition map should not appear in Camp actor list',
+  )
+  assert.equal(
+    latestGuest.actors.some(a => a.id === guestJoin.actorId),
+    true,
+  )
   assert.equal(latestOwner.players.find(p => p.actorId === guestJoin.actorId)?.mapId, EXPEDITION_MAP)
   assert.equal(latestGuest.interestRegions.length, 1)
 })
 
-test('display-free dedicated server CLI boots without Electron, serves co-op clients and writes shutdown autosave', { timeout: 25000 }, async t => {
+test('display-free dedicated server CLI boots without Electron, serves co-op clients and writes shutdown autosave', {
+  timeout: 25000,
+}, async t => {
   const work = await fs.mkdtemp(path.join(os.tmpdir(), 'agate-b0-dedicated-cli-'))
   const dataPath = path.join(work, 'data')
   const savesDir = path.join(work, 'saves')
@@ -344,24 +536,40 @@ test('display-free dedicated server CLI boots without Electron, serves co-op cli
   await fs.cp(workshopData, dataPath, { recursive: true })
   const authorityEntry = path.join(root, '@openarcanum/agate/dist/authority.cjs')
 
-  const child = spawn(process.execPath, [
-    '--max-old-space-size=512',
-    '--max-semi-space-size=8',
-    authorityEntry,
-    '--data-path', dataPath,
-    '--map-id', MAP_ID,
-    '--host', '127.0.0.1',
-    '--port', '0',
-    '--max-players', '4',
-    '--server-name', 'Headless Dedicated CLI',
-    '--saves-dir', savesDir,
-    '--save-on-shutdown',
-    '--session-file', sessionFile,
-  ], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(
+    process.execPath,
+    [
+      '--max-old-space-size=512',
+      '--max-semi-space-size=8',
+      authorityEntry,
+      '--data-path',
+      dataPath,
+      '--map-id',
+      MAP_ID,
+      '--host',
+      '127.0.0.1',
+      '--port',
+      '0',
+      '--max-players',
+      '4',
+      '--server-name',
+      'Headless Dedicated CLI',
+      '--saves-dir',
+      savesDir,
+      '--save-on-shutdown',
+      '--session-file',
+      sessionFile,
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  )
 
   let output = ''
-  child.stdout.on('data', chunk => { output += chunk.toString() })
-  child.stderr.on('data', chunk => { output += chunk.toString() })
+  child.stdout.on('data', chunk => {
+    output += chunk.toString()
+  })
+  child.stderr.on('data', chunk => {
+    output += chunk.toString()
+  })
 
   t.after(async () => {
     if (child.exitCode === null) child.kill('SIGKILL')
@@ -388,10 +596,17 @@ test('display-free dedicated server CLI boots without Electron, serves co-op cli
   // Connect a co-op guest client and send a chat message.
   const guest = await connectSocket(session.url, { version: PROTOCOL, role: 'player', displayName: 'DedicatedGuest' })
   try {
-    const joined = await emitAck<{ ok: boolean; actorId: string }>(guest.socket, 'authority:join', { version: PROTOCOL })
+    const joined = await emitAck<{ ok: boolean; actorId: string }>(guest.socket, 'authority:join', {
+      version: PROTOCOL,
+    })
     assert.equal(joined.ok, true)
     const chat = await emitAck<{ ok: boolean }>(guest.socket, 'authority:command', {
-      version: PROTOCOL, id: 1, actorId: joined.actorId, type: 'chat', channel: 'global', text: 'Hello dedicated server!',
+      version: PROTOCOL,
+      id: 1,
+      actorId: joined.actorId,
+      type: 'chat',
+      channel: 'global',
+      text: 'Hello dedicated server!',
     })
     assert.equal(chat.ok, true)
   } finally {
@@ -399,7 +614,9 @@ test('display-free dedicated server CLI boots without Electron, serves co-op cli
   }
 
   // Graceful SIGTERM writes autosave.json and exits cleanly.
-  const exited = new Promise<[number | null, NodeJS.Signals | null]>(resolve => child.once('exit', (code, signal) => resolve([code, signal])))
+  const exited = new Promise<[number | null, NodeJS.Signals | null]>(resolve =>
+    child.once('exit', (code, signal) => resolve([code, signal])),
+  )
   child.kill('SIGTERM')
   const [code] = await exited
   assert.equal(code, 0, `Dedicated server did not exit cleanly:\n${output}`)

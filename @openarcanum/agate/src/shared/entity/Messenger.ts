@@ -13,5 +13,7 @@ export default class Messenger {
     this.fired++
     for (const event of this._events[name] || []) if (event.fire(name, entity, option)) this.handled++
   }
-  resetCounters(): void { this.fired = this.handled = 0 }
+  resetCounters(): void {
+    this.fired = this.handled = 0
+  }
 }

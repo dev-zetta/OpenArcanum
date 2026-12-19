@@ -2,7 +2,7 @@ import { setComponentTemplate } from '@ember/component'
 import template from './layout.hbs'
 import { utils as runtimeUtils } from 'open-arcanum/lib/runtime'
 import GuiWidget from '../gui-widget'
-import {  action, computed } from '@ember/object'
+import { action, computed } from '@ember/object'
 
 import { jsPanel, type Panel } from 'jspanel4'
 
@@ -13,7 +13,6 @@ class GuiWindow extends GuiWidget {
   clickedOnToolbar = false
   classNameBindings = ['hasToolbar:has-toolbar']
   attributeBindings = ['dataId:data-id', 'tooltip:title', 'isDraggable:draggable']
-
 
   @computed
   get hasToolbar() {
@@ -42,7 +41,7 @@ class GuiWindow extends GuiWidget {
   /**
    *
    */
-  didInsertElement() : this {
+  didInsertElement(): this {
     super.didInsertElement()
 
     /*let options = this.get('widget.options')
@@ -66,12 +65,12 @@ class GuiWindow extends GuiWidget {
         contentSize: size,
         content: element,
         dragit: {
-          snap: true
+          snap: true,
         },
         //container: this.getParent(),
         resizeit: this.getOption(`resizable`),
         contentOverflow: `hidden`,
-        callback: (panel) => {
+        callback: panel => {
           panel.style.display = !this.isHidden() ? `flex` : `none`
 
           panel.titlebar.addEventListener(`dblclick`, () => {
@@ -85,10 +84,10 @@ class GuiWindow extends GuiWidget {
         onbeforeclose: () => {
           this.toggle()
           return false
-        }
+        },
       })
     }
-  
+
     return this
   }
 
@@ -153,7 +152,11 @@ class GuiWindow extends GuiWidget {
     if (this.jsPanel) {
       const panel = this.jsPanel
       this.jsPanel = undefined
-      try { panel.close() } catch { panel.remove() }
+      try {
+        panel.close()
+      } catch {
+        panel.remove()
+      }
     }
     return super.willDestroyElement()
   }

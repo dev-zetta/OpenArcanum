@@ -37,11 +37,20 @@ export interface OriginalSelectedTextHost {
 }
 export class OriginalSelectedDetailsError extends Error {
   readonly code = 'UNSUPPORTED_ORIGINAL_SELECTED_DETAILS'
-  constructor(message: string) {super(`Original selected details: ${message}`); this.name = 'OriginalSelectedDetailsError'}
+  constructor(message: string) {
+    super(`Original selected details: ${message}`)
+    this.name = 'OriginalSelectedDetailsError'
+  }
 }
-const fail = (message: string): never => {throw new OriginalSelectedDetailsError(message)}
+const fail = (message: string): never => {
+  throw new OriginalSelectedDetailsError(message)
+}
 function synchronous(value: unknown): unknown {
-  if (value && (typeof value === 'object' || typeof value === 'function') && typeof Reflect.get(value, 'then') === 'function') {
+  if (
+    value &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof Reflect.get(value, 'then') === 'function'
+  ) {
     void Promise.resolve(value).catch(() => {})
     fail('synchronous service required')
   }
@@ -49,17 +58,20 @@ function synchronous(value: unknown): unknown {
 }
 function text(value: unknown): string {
   synchronous(value)
-  if (typeof value !== 'string' || value.length > 1999 || value.includes('\0')) return fail('bounded current text required')
+  if (typeof value !== 'string' || value.length > 1999 || value.includes('\0'))
+    return fail('bounded current text required')
   return value
 }
 function word(value: unknown): number {
   synchronous(value)
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0xffffffff) return fail('current flag DWORD required')
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0xffffffff)
+    return fail('current flag DWORD required')
   return value >>> 0
 }
 function signed(value: unknown): number {
   synchronous(value)
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff) return fail('current signed HP required')
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < -0x80000000 || value > 0x7fffffff)
+    return fail('current signed HP required')
   return value
 }
 function boolean(value: unknown): boolean {
@@ -70,10 +82,17 @@ function effect(value: unknown): void {
   if (synchronous(value) !== undefined) fail('synchronous void effect required')
 }
 function method<Host, Key extends keyof Host>(host: Host, key: Key): Host[Key] {
-  if (!host || typeof host !== 'object' || typeof host[key] !== 'function') return fail(`missing ${String(key)} service`)
+  if (!host || typeof host !== 'object' || typeof host[key] !== 'function')
+    return fail(`missing ${String(key)} service`)
   return host[key]
 }
-function begin<Object>(source: Object, target: Object, value: string, layout: 'ordinary' | 'scenery', host: OriginalSelectedDetailsHost<Object>): void {
+function begin<Object>(
+  source: Object,
+  target: Object,
+  value: string,
+  layout: 'ordinary' | 'scenery',
+  host: OriginalSelectedDetailsHost<Object>,
+): void {
   effect(method(host, 'clear').call(host))
   effect(method(host, 'icon').call(host, source, target))
   effect(method(host, 'name').call(host, value, layout))
@@ -83,17 +102,23 @@ function health<Object>(target: Object, host: OriginalSelectedDetailsHost<Object
   // prior maximum across callbacks or clamp negative/zero current values.
   const current = signed(method(host, 'currentHp').call(host, target))
   const maximum = signed(method(host, 'maximumHp').call(host, target))
-  effect(method(host, 'health').call(host, Object.freeze({current, maximum, text: `${current}/${maximum}`})))
+  effect(method(host, 'health').call(host, Object.freeze({ current, maximum, text: `${current}/${maximum}` })))
 }
 function status<Object>(target: Object, field: 0x2e | 0x38, host: OriginalSelectedDetailsHost<Object>): void {
   const flags = word(method(host, 'readFlags').call(host, target, field))
-  const id: OriginalSelectedStatusMessage = flags & 2 ? 26 : flags & 4 ? 27 : boolean(method(host, 'locked').call(host, target)) ? 9 : 10
+  const id: OriginalSelectedStatusMessage =
+    flags & 2 ? 26 : flags & 4 ? 27 : boolean(method(host, 'locked').call(host, target)) ? 9 : 10
   const value = text(method(host, 'message').call(host, id))
   effect(method(host, 'status').call(host, value))
 }
 /** Exact555EC0 ordering: Portal always reaches both HP getters. Earlier
  * completed effects survive any later getter/presentation fault. */
-export function displayOriginalPortalDetails<Object>(source: Object, target: Object, value: string, host: OriginalSelectedDetailsHost<Object>): void {
+export function displayOriginalPortalDetails<Object>(
+  source: Object,
+  target: Object,
+  value: string,
+  host: OriginalSelectedDetailsHost<Object>,
+): void {
   value = text(value)
   begin(source, target, value, 'ordinary', host)
   status(target, 0x2e, host)
@@ -101,7 +126,12 @@ export function displayOriginalPortalDetails<Object>(source: Object, target: Obj
 }
 /** Exact556040: Invulnerable is read AFTER status presentation and suppresses
  * HP only. It does not suppress clear/icon/name/status. */
-export function displayOriginalContainerDetails<Object>(source: Object, target: Object, value: string, host: OriginalSelectedDetailsHost<Object>): void {
+export function displayOriginalContainerDetails<Object>(
+  source: Object,
+  target: Object,
+  value: string,
+  host: OriginalSelectedDetailsHost<Object>,
+): void {
   value = text(value)
   begin(source, target, value, 'ordinary', host)
   status(target, 0x38, host)
@@ -110,12 +140,18 @@ export function displayOriginalContainerDetails<Object>(source: Object, target: 
 /** Exact555D80: empty description leaves the entire previous display intact.
  * Marker flags are read only after the optional HP stage has completed. The
  * same source/target references survive earlier callbacks moving either one. */
-export function displayOriginalSceneryDetails<Object>(source: Object, target: Object, value: string, host: OriginalSelectedDetailsHost<Object>): void {
+export function displayOriginalSceneryDetails<Object>(
+  source: Object,
+  target: Object,
+  value: string,
+  host: OriginalSelectedDetailsHost<Object>,
+): void {
   value = text(value)
   if (!value) return
   begin(source, target, value, 'scenery', host)
   if (!(word(method(host, 'readFlags').call(host, target, 0x13)) & 0x400000)) health(target, host)
-  if (word(method(host, 'readFlags').call(host, target, 0x45)) & 8) effect(method(host, 'markTownmap').call(host, target))
+  if (word(method(host, 'readFlags').call(host, target, 0x45)) & 8)
+    effect(method(host, 'markTownmap').call(host, target))
 }
 /** Exact550770 callback/created-window alternatives. A registered feedback
  * callback prevents even the uiCreated query; an absent UI performs no draw. */

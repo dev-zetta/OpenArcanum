@@ -9,9 +9,9 @@ const definition = {
   style: { left: `calc(50% + 173px)` },
   visible: false,
   options: {
-    title: `Rest & Pass Time`
+    title: `Rest & Pass Time`,
   },
-  components: {}
+  components: {},
 } satisfies WidgetDefinition
 
 export = definition

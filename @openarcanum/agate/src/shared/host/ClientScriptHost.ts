@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { defineScript, type ClientScriptDefinition, type JsonObject, type ScriptPresentation } from '../scripting/ScriptApi'
+import {
+  defineScript,
+  type ClientScriptDefinition,
+  type JsonObject,
+  type ScriptPresentation,
+} from '../scripting/ScriptApi'
 import ClientScriptEngine from '../scripting/ClientScriptEngine'
 import NodeScriptLoader from '../scripting/NodeScriptLoader'
 
@@ -11,10 +16,13 @@ const defaultPresentation = defineScript({
   entryPoints: {
     0(context) {
       if (context.event.type === 'message' && typeof context.event.text === 'string') {
-        context.ui.message(context.event.text, typeof context.event.targetId === 'string' ? context.event.targetId : undefined)
+        context.ui.message(
+          context.event.text,
+          typeof context.event.targetId === 'string' ? context.event.targetId : undefined,
+        )
       }
-    }
-  }
+    },
+  },
 })
 
 export type ClientScriptInitReply =
@@ -26,7 +34,9 @@ export type ClientScriptRunReply =
   | { ok: false; message: string }
 
 function errorCode(error: unknown): string | undefined {
-  return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : undefined
+  return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : undefined
 }
 
 function errorMessage(error: unknown): string {
@@ -83,7 +93,7 @@ export class ClientScriptHost {
       emitPresentation: effect => {
         if (effect.type !== 'message') throw new Error('Client scripts cannot emit authoritative sound requests')
         this.pendingEffects.push(effect)
-      }
+      },
     })
     return { ok: true, scriptIds: [...this.programIds], state: this.runtime.snapshot() }
   }

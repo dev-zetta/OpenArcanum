@@ -59,8 +59,11 @@ function identity(value: unknown): asserts value is string {
 }
 
 function synchronous(value: unknown): void {
-  if (value && (typeof value === 'object' || typeof value === 'function') &&
-    typeof (value as { then?: unknown }).then === 'function') {
+  if (
+    value &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as { then?: unknown }).then === 'function'
+  ) {
     // Reject the callback now and consume a later rejection. No awaited
     // callback may continue an authoritative purchase preparation.
     void Promise.resolve(value).catch(() => {})
@@ -72,22 +75,29 @@ function synchronous(value: unknown): void {
  * The returned delta is a request, not proof of a changed reaction or payment.
  * Callback/validation faults poison the enclosing draft even if caught by an
  * editable driver. No live state, ledger, commit or publication lives here. */
-export function stageOriginalTradeReaction(host: OriginalTradeReactionHost,
-  request: OriginalTradeReactionRequest): Readonly<{ delta: number }> {
+export function stageOriginalTradeReaction(
+  host: OriginalTradeReactionHost,
+  request: OriginalTradeReactionRequest,
+): Readonly<{ delta: number }> {
   if (!host || typeof host.guard !== 'function') throw new OriginalTradeReactionError('a draft fault guard is required')
   return host.guard(() => {
-    if (!request || typeof request !== 'object' || Array.isArray(request)) throw new OriginalTradeReactionError('invalid request')
+    if (!request || typeof request !== 'object' || Array.isArray(request))
+      throw new OriginalTradeReactionError('invalid request')
     const { npcId, pcId, profit } = request
-    identity(npcId); identity(pcId); signed(profit, 'profit')
+    identity(npcId)
+    identity(pcId)
+    signed(profit, 'profit')
     let reaction: number | undefined
     if (profit >= 51) {
-      if (typeof host.effectiveReaction !== 'function') throw new OriginalTradeReactionError('a current reaction capability is required')
+      if (typeof host.effectiveReaction !== 'function')
+        throw new OriginalTradeReactionError('a current reaction capability is required')
       reaction = host.effectiveReaction(npcId, pcId)
       synchronous(reaction)
     }
     const delta = originalTradeReactionDelta(profit, reaction)
     if (delta !== 0) {
-      if (typeof host.adjust !== 'function') throw new OriginalTradeReactionError('a staged adjustment capability is required')
+      if (typeof host.adjust !== 'function')
+        throw new OriginalTradeReactionError('a staged adjustment capability is required')
       const adjusted: unknown = host.adjust(npcId, pcId, delta)
       synchronous(adjusted)
       if (adjusted !== undefined) {

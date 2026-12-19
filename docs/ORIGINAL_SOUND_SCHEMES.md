@@ -25,13 +25,13 @@ retain matching schemes and tracks instead of restarting them.
 
 The installed executable was checked through independent Ghidra project clones:
 
-| Address | Implemented boundary |
-| --- | --- |
-| `004EEE00` | SCR87 operands and scheme request |
-| `0041BD50`, `0041BD10` | Two active slots; matching schemes survive; equal requested IDs normalize the ambient operand to zero |
-| `0041BAF0` | Inclusive hour checks; first winning ambient per slot; frequency draw followed by volume and balance draws |
-| `0041BF70`, `0041C290` | Entry defaults, range parsing, scatter overrides and raw0..127 conversion |
-| `0041B2E0` | Ambient playback boundary |
+| Address                | Implemented boundary                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `004EEE00`             | SCR87 operands and scheme request                                                                          |
+| `0041BD50`, `0041BD10` | Two active slots; matching schemes survive; equal requested IDs normalize the ambient operand to zero      |
+| `0041BAF0`             | Inclusive hour checks; first winning ambient per slot; frequency draw followed by volume and balance draws |
+| `0041BF70`, `0041C290` | Entry defaults, range parsing, scatter overrides and raw0..127 conversion                                  |
+| `0041B2E0`             | Ambient playback boundary                                                                                  |
 
 A scheme has at most25 entries, selected from its100-row MES range. Native
 `/time:19-0` stays an impossible19..0 window; the importer does not reinterpret

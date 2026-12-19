@@ -3,12 +3,8 @@ import template from './layout.hbs'
 import GuiWidget from '../gui-widget'
 import { isPromiseLike } from 'open-arcanum/lib/promise-like'
 
-
 class GuiGroup extends GuiWidget {
   classNameBindings = ['active', 'disabled']
-
-
-
 
   bubble = false
 
@@ -27,10 +23,7 @@ class GuiGroup extends GuiWidget {
     let action = this.get(`onClick`)
     if (action !== null) {
       let promise = action(this.get(`value`))
-      if (
-        isPromiseLike(promise) &&
-        !this.get(`isDestroyed`)
-      ) {
+      if (isPromiseLike(promise) && !this.get(`isDestroyed`)) {
         this.set(`textState`, `pending`)
         promise.then(
           () => {
@@ -42,7 +35,7 @@ class GuiGroup extends GuiWidget {
             if (!this.get(`isDestroyed`)) {
               this.set(`textState`, `rejected`)
             }
-          }
+          },
         )
       }
       return this.get(`bubble`)

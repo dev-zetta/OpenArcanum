@@ -8,7 +8,7 @@ export default class Armor extends Component {
   declare magicSilentMoveAdjustment: number
   declare unarmedBonusDamage: number
 
-                    // art id
+  // art id
 
   /**
    *
@@ -17,7 +17,7 @@ export default class Armor extends Component {
     super()
   }
 
-  init(params: { entity: import("../Entity").default }) {
+  init(params: { entity: import('../Entity').default }) {
     super.init(params)
   }
 }

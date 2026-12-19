@@ -33,21 +33,126 @@ export interface FastTravelRoute {
 }
 
 export const ARCANUM_FAST_TRAVEL_ROUTES: readonly FastTravelRoute[] = Object.freeze([
-  { routeId: 'train:tarant-ashbury', kind: 'train', fromLocationId: 'loc:tarant', toLocationId: 'loc:ashbury', fareGold: 50, travelHours: 4 },
-  { routeId: 'train:ashbury-tarant', kind: 'train', fromLocationId: 'loc:ashbury', toLocationId: 'loc:tarant', fareGold: 50, travelHours: 4 },
-  { routeId: 'train:tarant-black-root', kind: 'train', fromLocationId: 'loc:tarant', toLocationId: 'loc:black-root', fareGold: 50, travelHours: 4 },
-  { routeId: 'train:black-root-tarant', kind: 'train', fromLocationId: 'loc:black-root', toLocationId: 'loc:tarant', fareGold: 50, travelHours: 4 },
-  { routeId: 'ship:tarant-ashbury', kind: 'ship', fromLocationId: 'loc:tarant', toLocationId: 'loc:ashbury', fareGold: 100, travelHours: 9 },
-  { routeId: 'ship:ashbury-tarant', kind: 'ship', fromLocationId: 'loc:ashbury', toLocationId: 'loc:tarant', fareGold: 100, travelHours: 9 },
-  { routeId: 'ship:tarant-black-root', kind: 'ship', fromLocationId: 'loc:tarant', toLocationId: 'loc:black-root', fareGold: 100, travelHours: 10 },
-  { routeId: 'ship:black-root-tarant', kind: 'ship', fromLocationId: 'loc:black-root', toLocationId: 'loc:tarant', fareGold: 100, travelHours: 10 },
-  { routeId: 'ship:tarant-caladon', kind: 'ship', fromLocationId: 'loc:tarant', toLocationId: 'loc:caladon', fareGold: 100, travelHours: 16 },
-  { routeId: 'ship:caladon-tarant', kind: 'ship', fromLocationId: 'loc:caladon', toLocationId: 'loc:tarant', fareGold: 100, travelHours: 16 },
-  { routeId: 'ship:black-root-caladon', kind: 'ship', fromLocationId: 'loc:black-root', toLocationId: 'loc:caladon', fareGold: 100, travelHours: 12 },
-  { routeId: 'ship:caladon-black-root', kind: 'ship', fromLocationId: 'loc:caladon', toLocationId: 'loc:black-root', fareGold: 100, travelHours: 12 },
-  { routeId: 'ship:ashbury-caladon', kind: 'ship', fromLocationId: 'loc:ashbury', toLocationId: 'loc:caladon', fareGold: 100, travelHours: 10 },
-  { routeId: 'ship:caladon-ashbury', kind: 'ship', fromLocationId: 'loc:caladon', toLocationId: 'loc:ashbury', fareGold: 100, travelHours: 10 },
-  { routeId: 'ship:black-root-isle-of-despair', kind: 'ship', fromLocationId: 'loc:black-root', toLocationId: 'loc:isle-of-despair', fareGold: 150, travelHours: 18 },
+  {
+    routeId: 'train:tarant-ashbury',
+    kind: 'train',
+    fromLocationId: 'loc:tarant',
+    toLocationId: 'loc:ashbury',
+    fareGold: 50,
+    travelHours: 4,
+  },
+  {
+    routeId: 'train:ashbury-tarant',
+    kind: 'train',
+    fromLocationId: 'loc:ashbury',
+    toLocationId: 'loc:tarant',
+    fareGold: 50,
+    travelHours: 4,
+  },
+  {
+    routeId: 'train:tarant-black-root',
+    kind: 'train',
+    fromLocationId: 'loc:tarant',
+    toLocationId: 'loc:black-root',
+    fareGold: 50,
+    travelHours: 4,
+  },
+  {
+    routeId: 'train:black-root-tarant',
+    kind: 'train',
+    fromLocationId: 'loc:black-root',
+    toLocationId: 'loc:tarant',
+    fareGold: 50,
+    travelHours: 4,
+  },
+  {
+    routeId: 'ship:tarant-ashbury',
+    kind: 'ship',
+    fromLocationId: 'loc:tarant',
+    toLocationId: 'loc:ashbury',
+    fareGold: 100,
+    travelHours: 9,
+  },
+  {
+    routeId: 'ship:ashbury-tarant',
+    kind: 'ship',
+    fromLocationId: 'loc:ashbury',
+    toLocationId: 'loc:tarant',
+    fareGold: 100,
+    travelHours: 9,
+  },
+  {
+    routeId: 'ship:tarant-black-root',
+    kind: 'ship',
+    fromLocationId: 'loc:tarant',
+    toLocationId: 'loc:black-root',
+    fareGold: 100,
+    travelHours: 10,
+  },
+  {
+    routeId: 'ship:black-root-tarant',
+    kind: 'ship',
+    fromLocationId: 'loc:black-root',
+    toLocationId: 'loc:tarant',
+    fareGold: 100,
+    travelHours: 10,
+  },
+  {
+    routeId: 'ship:tarant-caladon',
+    kind: 'ship',
+    fromLocationId: 'loc:tarant',
+    toLocationId: 'loc:caladon',
+    fareGold: 100,
+    travelHours: 16,
+  },
+  {
+    routeId: 'ship:caladon-tarant',
+    kind: 'ship',
+    fromLocationId: 'loc:caladon',
+    toLocationId: 'loc:tarant',
+    fareGold: 100,
+    travelHours: 16,
+  },
+  {
+    routeId: 'ship:black-root-caladon',
+    kind: 'ship',
+    fromLocationId: 'loc:black-root',
+    toLocationId: 'loc:caladon',
+    fareGold: 100,
+    travelHours: 12,
+  },
+  {
+    routeId: 'ship:caladon-black-root',
+    kind: 'ship',
+    fromLocationId: 'loc:caladon',
+    toLocationId: 'loc:black-root',
+    fareGold: 100,
+    travelHours: 12,
+  },
+  {
+    routeId: 'ship:ashbury-caladon',
+    kind: 'ship',
+    fromLocationId: 'loc:ashbury',
+    toLocationId: 'loc:caladon',
+    fareGold: 100,
+    travelHours: 10,
+  },
+  {
+    routeId: 'ship:caladon-ashbury',
+    kind: 'ship',
+    fromLocationId: 'loc:caladon',
+    toLocationId: 'loc:ashbury',
+    fareGold: 100,
+    travelHours: 10,
+  },
+  {
+    routeId: 'ship:black-root-isle-of-despair',
+    kind: 'ship',
+    fromLocationId: 'loc:black-root',
+    toLocationId: 'loc:isle-of-despair',
+    fareGold: 150,
+    travelHours: 18,
+  },
 ])
 
 export interface RandomEncounterTemplate {
@@ -58,10 +163,33 @@ export interface RandomEncounterTemplate {
 }
 
 export const OVERLAND_RANDOM_ENCOUNTERS: readonly RandomEncounterTemplate[] = Object.freeze([
-  { id: 'enc:wolves', name: 'Pack of Wolves', terrain: 'plains', enemies: [{ name: 'Timber Wolf', maxHp: 22, xpReward: 35 }, { name: 'Alpha Wolf', maxHp: 30, xpReward: 50 }] },
-  { id: 'enc:bandits', name: 'Roadside Bandits', terrain: 'road', enemies: [{ name: 'Highwayman', maxHp: 35, xpReward: 65 }] },
-  { id: 'enc:molochean', name: 'Molochean Hand Assassins', terrain: 'forest', enemies: [{ name: 'Molochean Agent', maxHp: 55, xpReward: 140 }] },
-  { id: 'enc:automaton', name: 'Rogue Vendigroth Automaton', terrain: 'mountains', enemies: [{ name: 'Vendigroth Scout', maxHp: 90, xpReward: 260 }] },
+  {
+    id: 'enc:wolves',
+    name: 'Pack of Wolves',
+    terrain: 'plains',
+    enemies: [
+      { name: 'Timber Wolf', maxHp: 22, xpReward: 35 },
+      { name: 'Alpha Wolf', maxHp: 30, xpReward: 50 },
+    ],
+  },
+  {
+    id: 'enc:bandits',
+    name: 'Roadside Bandits',
+    terrain: 'road',
+    enemies: [{ name: 'Highwayman', maxHp: 35, xpReward: 65 }],
+  },
+  {
+    id: 'enc:molochean',
+    name: 'Molochean Hand Assassins',
+    terrain: 'forest',
+    enemies: [{ name: 'Molochean Agent', maxHp: 55, xpReward: 140 }],
+  },
+  {
+    id: 'enc:automaton',
+    name: 'Rogue Vendigroth Automaton',
+    terrain: 'mountains',
+    enemies: [{ name: 'Vendigroth Scout', maxHp: 90, xpReward: 260 }],
+  },
 ])
 
 export interface NpcAgendaTickAction {
@@ -189,7 +317,8 @@ export default class GeneralNpcAiAndTravelCoordinator {
   lootCorpse(npcId: string, itemId: string): { readonly itemId: string; readonly name: string } {
     const npc = this.#npcs.get(npcId)
     if (!npc) throw Object.assign(new Error(`Unknown NPC "${npcId}"`), { code: 'UNKNOWN_NPC' })
-    if (npc.alive) throw Object.assign(new Error('Cannot loot a living NPC; use Pickpocket instead'), { code: 'TARGET_ALIVE' })
+    if (npc.alive)
+      throw Object.assign(new Error('Cannot loot a living NPC; use Pickpocket instead'), { code: 'TARGET_ALIVE' })
     const idx = npc.loot.findIndex(item => item.itemId === itemId)
     if (idx < 0) throw Object.assign(new Error('Corpse item already looted or missing'), { code: 'ITEM_UNAVAILABLE' })
     const [removed] = npc.loot.splice(idx, 1)
@@ -197,10 +326,16 @@ export default class GeneralNpcAiAndTravelCoordinator {
   }
 
   /** Resolves train/ship fast-travel fare and transit hours. */
-  bookFastTravel(routeId: string, actorGold: number): { readonly route: FastTravelRoute; readonly remainingGold: number } {
+  bookFastTravel(
+    routeId: string,
+    actorGold: number,
+  ): { readonly route: FastTravelRoute; readonly remainingGold: number } {
     const route = ARCANUM_FAST_TRAVEL_ROUTES.find(r => r.routeId === routeId)
     if (!route) throw Object.assign(new Error(`Unknown fast-travel route "${routeId}"`), { code: 'UNKNOWN_ROUTE' })
-    if (actorGold < route.fareGold) throw Object.assign(new Error(`Need ${route.fareGold} Gold for ${route.kind} ticket`), { code: 'INSUFFICIENT_GOLD' })
+    if (actorGold < route.fareGold)
+      throw Object.assign(new Error(`Need ${route.fareGold} Gold for ${route.kind} ticket`), {
+        code: 'INSUFFICIENT_GOLD',
+      })
     return Object.freeze({ route, remainingGold: actorGold - route.fareGold })
   }
 

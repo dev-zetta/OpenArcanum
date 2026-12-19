@@ -18,16 +18,10 @@ export const Entity = new Enum([
   `Generic`,
   `Pc`,
   `Npc`,
-  `Trap`
+  `Trap`,
 ])
 
-export const SpriteState = new Enum([
-  `Current`,
-  `Normal`,
-  `Destroyed`,
-  `Light`,
-  `Shadow`
-])
+export const SpriteState = new Enum([`Current`, `Normal`, `Destroyed`, `Light`, `Shadow`])
 
 export const Direction = new Enum([
   `North`,
@@ -37,7 +31,7 @@ export const Direction = new Enum([
   `South`,
   `SouthWest`,
   `West`,
-  `NorthWest`
+  `NorthWest`,
 ])
 
 export const Wall = new Enum([
@@ -84,7 +78,7 @@ export const Wall = new Enum([
   `Ruins`,
   `Prison`,
   `Void`,
-  `JungleTrees`
+  `JungleTrees`,
 ])
 
 export const WallType = new Enum([
@@ -145,7 +139,7 @@ export const WallType = new Enum([
   `Kitchen5A`,
   `Kitchen5B`,
   `Kitchen5C`,
-  `Kitchen5Right`
+  `Kitchen5Right`,
 ])
 
 export const WallSide = new Enum([`Universal`, `Left`, `Right`])
@@ -210,17 +204,12 @@ export const TileName = new Enum([
   `DungeonFloors`,
   `VoidFloors`,
   `JungleDirtInside`,
-  `Base`
+  `Base`,
 ])
 
 export const EyeCandyLayer = new Enum([`Foreground`, `Background`, `Underlay`])
 
-export const ItemDisplay = new Enum([
-  `Ground`,
-  `Inventory`,
-  `Paper`,
-  `Schematic`
-])
+export const ItemDisplay = new Enum([`Ground`, `Inventory`, `Paper`, `Schematic`])
 
 export const PortalType = new Enum([
   // Doors
@@ -281,7 +270,7 @@ export const PortalType = new Enum([
   `DwarvenDwelling`,
   `TullaExterior`,
   `TullaInterior`,
-  `Prison`
+  `Prison`,
 ])
 
 export const MonsterSpecie = new Enum([
@@ -316,7 +305,7 @@ export const MonsterSpecie = new Enum([
   `AirElemental`,
   `DeathKnight`,
   `SpiderQueen`,
-  `Werewolf`
+  `Werewolf`,
 ])
 
 export const UniqueNpc = new Enum([
@@ -359,7 +348,7 @@ export const UniqueNpc = new Enum([
   `PhantomKnight3`,
   `StillwaterGiant`,
   `NakedHalfling`,
-  `VoormanMonster`
+  `VoormanMonster`,
 ])
 
 export const Armor = new Enum([
@@ -372,7 +361,7 @@ export const Armor = new Enum([
   `PlateClassic`,
   `Barbarian`,
   `CityDweller`,
-  `NoArmor`
+  `NoArmor`,
 ])
 
 export const Weapon = new Enum([
@@ -390,15 +379,10 @@ export const Weapon = new Enum([
   `Unknown2`,
   `Unknown3`,
   `Staff`,
-  `Unknown4`
+  `Unknown4`,
 ])
 
-export const EntitySource = new Enum([
-  `Mobile`,
-  `Prototype`,
-  `Savegame`,
-  `Character`
-])
+export const EntitySource = new Enum([`Mobile`, `Prototype`, `Savegame`, `Character`])
 
 export const SpellCollege = new Enum([
   `Conveyance`,
@@ -416,7 +400,7 @@ export const SpellCollege = new Enum([
   `NecroGood`,
   `Phantasm`,
   `Summoning`,
-  `Temporal`
+  `Temporal`,
 ])
 
 export const Spell = new Enum([
@@ -499,7 +483,7 @@ export const Spell = new Enum([
   `CongealTime`,
   `Hasten`,
   `Stasis`,
-  `TempusFugit`
+  `TempusFugit`,
 ])
 
 export const Skill = new Enum([
@@ -518,26 +502,12 @@ export const Skill = new Enum([
   `Repair`,
   `Firearms`,
   `Picklock`,
-  `DisarmTrap`
+  `DisarmTrap`,
 ])
 
-export const Damage = new Enum([
-  `Normal`,
-  `Poison`,
-  `Electrical`,
-  `Fire`,
-  `Fatigue`
-])
+export const Damage = new Enum([`Normal`, `Poison`, `Electrical`, `Fire`, `Fatigue`])
 
-export const QuestState = new Enum([
-  `Unknown`,
-  `Mentioned`,
-  `Accepted`,
-  `Achieved`,
-  `Completed`,
-  `Other`,
-  `Botched`
-])
+export const QuestState = new Enum([`Unknown`, `Mentioned`, `Accepted`, `Achieved`, `Completed`, `Other`, `Botched`])
 
 export const SocialClass = new Enum([
   `Noble`,
@@ -550,7 +520,7 @@ export const SocialClass = new Enum([
   `Villager`,
   `Beggar`,
   `Thief`,
-  `Bandit`
+  `Bandit`,
 ])
 
 export const EffectCause = new Enum([
@@ -563,35 +533,14 @@ export const EffectCause = new Enum([
   `Spell`,
   `Injury`,
   `Tech`,
-  `Gender`
+  `Gender`,
 ])
 
-export const ArmorCoverage = new Enum([
-  `Torso`,
-  `Shield`,
-  `Helmet`,
-  `Gauntlets`,
-  `Boots`,
-  `Ring`,
-  `Medallion`
-])
+export const ArmorCoverage = new Enum([`Torso`, `Shield`, `Helmet`, `Gauntlets`, `Boots`, `Ring`, `Medallion`])
 
-export const Container = new Enum([
-  `JunkPile`,
-  `Chest`,
-  `Barrel`,
-  `Bag`,
-  `Box`,
-  `Furniture`,
-  `Bookstand`,
-  `Misc`
-])
+export const Container = new Enum([`JunkPile`, `Chest`, `Barrel`, `Bag`, `Box`, `Furniture`, `Bookstand`, `Misc`])
 
-export const ContainerState = new Enum([
-  `Unlocked`,
-  `Locked`,
-  `UnlockedPermanently`
-])
+export const ContainerState = new Enum([`Unlocked`, `Locked`, `UnlockedPermanently`])
 
 export const Item = new Enum([
   `Weapon`,
@@ -603,7 +552,7 @@ export const Item = new Enum([
   `Key`,
   `KeyRing`,
   `Written`,
-  `Generic`
+  `Generic`,
 ])
 
 export const Gender = new Enum([`Male`, `Female`])
@@ -625,7 +574,7 @@ export const Race = new Enum([
 
   `Undead`,
   `Animal`,
-  `Monster`
+  `Monster`,
 ])
 
 export const Animation = new Enum([
@@ -654,16 +603,10 @@ export const Animation = new Enum([
   `Unknown6`,
   `Stunned`,
   `Explode`,
-  `Special`
+  `Special`,
 ])
 
-export const HitChart = new Enum([
-  `Cutting`,
-  `Crushing`,
-  `Impaling`,
-  `Electrical`,
-  `Fire`
-])
+export const HitChart = new Enum([`Cutting`, `Crushing`, `Impaling`, `Electrical`, `Fire`])
 
 export const MissChart = new Enum([
   `Bladed`,
@@ -674,27 +617,12 @@ export const MissChart = new Enum([
   `Hands`,
   `Explosive`,
   `Fire`,
-  `Electrical`
+  `Electrical`,
 ])
 
-export const BodyType = new Enum([
-  `Biped`,
-  `Quadruped`,
-  `Amorphous`,
-  `Insect`,
-  `Snake`,
-  `Avian`
-])
+export const BodyType = new Enum([`Biped`, `Quadruped`, `Amorphous`, `Insect`, `Snake`, `Avian`])
 
-export const Reaction = new Enum([
-  `Love`,
-  `Amiable`,
-  `Courteous`,
-  `Neutral`,
-  `Suspicious`,
-  `Dislike`,
-  `Hatred`
-])
+export const Reaction = new Enum([`Love`, `Amiable`, `Courteous`, `Neutral`, `Suspicious`, `Dislike`, `Hatred`])
 
 export const Stat = new Enum([
   `Strength`,
@@ -724,7 +652,7 @@ export const Stat = new Enum([
   `PoisonLevel`,
   `Age`,
   `Gender`,
-  `Race`
+  `Race`,
 ])
 
 export const Monster = new Enum([
@@ -759,7 +687,7 @@ export const Monster = new Enum([
   `AirElemental`,
   `DeathKnight`,
   `SpiderQueen`,
-  `Werewolf`
+  `Werewolf`,
 ])
 
 export const Scenery = new Enum([
@@ -785,17 +713,9 @@ export const Scenery = new Enum([
   `MachineMedium`,
   `TeleportFacade`,
   `LightSource`,
-  `Bed`
+  `Bed`,
 ])
 
-export const Written = new Enum([
-  `Book`,
-  `Note`,
-  `Newspaper`,
-  `Telegram`,
-  `Image`,
-  `Schematic`,
-  `Plague`
-])
+export const Written = new Enum([`Book`, `Note`, `Newspaper`, `Telegram`, `Image`, `Schematic`, `Plague`])
 
 export const Ammo = new Enum([`Arrows`, `Bullets`, `Charges`, `Fuel`])

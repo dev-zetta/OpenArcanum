@@ -20,16 +20,26 @@ async function main() {
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE
   const smokeArgs = softwareRendering ? ['--software-rendering'] : []
-  const child = spawn(require('electron'), [path.join(__dirname, 'renderer-smoke-electron.cts'), fixture, ...smokeArgs], {
-    cwd: root,
-    env,
-    stdio: 'inherit'
+  const child = spawn(
+    require('electron'),
+    [path.join(__dirname, 'renderer-smoke-electron.cts'), fixture, ...smokeArgs],
+    {
+      cwd: root,
+      env,
+      stdio: 'inherit',
+    },
+  )
+  child.on('error', (error: NodeJS.ErrnoException) => {
+    console.error(error)
+    process.exitCode = 1
   })
-  child.on('error', (error: NodeJS.ErrnoException) => { console.error(error); process.exitCode = 1 })
   child.on('exit', (code, signal) => {
     if (signal) console.error(`Renderer smoke exited with ${signal}`)
     process.exitCode = code === null ? 1 : code
   })
 }
 
-main().catch((error: NodeJS.ErrnoException) => { console.error(error); process.exitCode = 1 })
+main().catch((error: NodeJS.ErrnoException) => {
+  console.error(error)
+  process.exitCode = 1
+})

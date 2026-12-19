@@ -2,14 +2,38 @@ import type { SerializeResult } from '../../shared/serialize/Serializable'
 import type Entity from '../../shared/entity/Entity'
 import type Location from '../../shared/Location'
 import type { SyncOptions, LegacyInput, SyncEvent } from '../synchronize/LegacySyncTypes'
-export interface ClientOptions extends Record<string, unknown> { delayInputCount?: number; syncOptions?: SyncOptions; matchmaker?: string; serverURL?: string | null; scheduler?: string; stepPeriod?: number; authoredGui?: boolean; regionalGroundAtlases?: boolean; authoritySession?: import('../ClientTypes').AuthoritySession }
-interface ResolvedOptions extends ClientOptions { stepPeriod: number }
-interface InputMessage { command: string; data: LegacyInput & { action: string; payload: unknown } }
-interface LegacyEngineHooks { ignoreInputs?: boolean; playerId: string; step(state: StepState | number): void }
-export interface ClientNetwork { player: Entity; onObjectAdded(entity: Entity): void; addPlayer(location: Location): Promise<void>; processCommand(data: InputMessage['data'], player: Entity): void }
-import type GameEngine from '../../shared/GameEngine';
-import type StepState from '../../shared/StepState';
-import type EventEmitter from '../../shared/misc/EventEmitter';
+export interface ClientOptions extends Record<string, unknown> {
+  delayInputCount?: number
+  syncOptions?: SyncOptions
+  matchmaker?: string
+  serverURL?: string | null
+  scheduler?: string
+  stepPeriod?: number
+  authoredGui?: boolean
+  regionalGroundAtlases?: boolean
+  authoritySession?: import('../ClientTypes').AuthoritySession
+}
+interface ResolvedOptions extends ClientOptions {
+  stepPeriod: number
+}
+interface InputMessage {
+  command: string
+  data: LegacyInput & { action: string; payload: unknown }
+}
+interface LegacyEngineHooks {
+  ignoreInputs?: boolean
+  playerId: string
+  step(state: StepState | number): void
+}
+export interface ClientNetwork {
+  player: Entity
+  onObjectAdded(entity: Entity): void
+  addPlayer(location: Location): Promise<void>
+  processCommand(data: InputMessage['data'], player: Entity): void
+}
+import type GameEngine from '../../shared/GameEngine'
+import type StepState from '../../shared/StepState'
+import type EventEmitter from '../../shared/misc/EventEmitter'
 
 import Socket from './Socket'
 import NetworkUtils from '../../shared/misc/NetworkUtils'
@@ -59,8 +83,7 @@ export class ClientNetwork {
   declare skipOneStep: boolean
   declare stopped: boolean
 
-
-                 // IO socket from lance
+  // IO socket from lance
 
   /**
    * Create a client engine instance.
@@ -82,7 +105,6 @@ export class ClientNetwork {
    * @param {Renderer} Renderer - the Renderer class constructor
    */
   constructor(gameEngine: GameEngine, options: ClientOptions) {
-
     this.skipOneStep = false
     this.world = null!
     this.options = Object.assign(
@@ -92,9 +114,9 @@ export class ClientNetwork {
         healthCheckRTTSample: 10,
         stepPeriod: 1000 / GAME_UPS,
         scheduler: `render-schedule`,
-        serverURL: null
+        serverURL: null,
       },
-      options
+      options,
     )
 
     /**
@@ -127,8 +149,7 @@ export class ClientNetwork {
     // create a buffer of delayed inputs (fifo)
     if (this.options.delayInputCount) {
       this.delayedInputs = []
-      for (let i = 0; i < this.options.delayInputCount; i++)
-        this.delayedInputs[i] = []
+      for (let i = 0; i < this.options.delayInputCount; i++) this.delayedInputs[i] = []
     }
 
     this.events.emit(`client__init`)
@@ -175,9 +196,7 @@ export class ClientNetwork {
   async connect(options: Record<string, unknown> = {}) {
     let connectSocket = (matchMakerAnswer: { status: string; serverURL: string | null | undefined }) =>
       new Promise<void>((resolve, reject) => {
-
-        if (matchMakerAnswer.status !== `ok`)
-          reject(`matchMaker failed status: ` + matchMakerAnswer.status)
+        if (matchMakerAnswer.status !== `ok`) reject(`matchMaker failed status: ` + matchMakerAnswer.status)
 
         lll(`connecting to game server ${matchMakerAnswer.serverURL}`)
         this.socket = new Socket(matchMakerAnswer.serverURL!, options)
@@ -207,11 +226,14 @@ export class ClientNetwork {
 
     let matchmaker = null
     if (this.options.matchmaker) {
-      matchmaker = NetworkUtils.httpGetPromise(this.options.matchmaker) as Promise<{ status: string; serverURL: string }>
+      matchmaker = NetworkUtils.httpGetPromise(this.options.matchmaker) as Promise<{
+        status: string
+        serverURL: string
+      }>
     } else {
       matchmaker = Promise.resolve({
         serverURL: this.options.serverURL,
-        status: `ok`
+        status: `ok`,
       })
     }
 
@@ -278,7 +300,6 @@ export class ClientNetwork {
     let location = map.getStartLocation()
 
     this.addPlayer(location)
-
   }
 
   /**
@@ -306,7 +327,7 @@ export class ClientNetwork {
       this.scheduler = new Scheduler({
         period: this.options.stepPeriod,
         tick: () => this.step(undefined!),
-        delay: STEP_DELAY_MSEC
+        delay: STEP_DELAY_MSEC,
       })
       this.scheduler.start()
     }
@@ -332,7 +353,9 @@ export class ClientNetwork {
   // check if client step is too far ahead (leading) or too far
   // behing (lagging) the server step
   checkDrift(checkType: 'onServerSync' | 'onEveryStep') {
-    if (!this.highestServerStep) { return }
+    if (!this.highestServerStep) {
+      return
+    }
 
     let thresholds = this.synchronizer.syncStrategy.STEP_DRIFT_THRESHOLDS
     let maxLead = thresholds[checkType].MAX_LEAD
@@ -342,17 +365,21 @@ export class ClientNetwork {
     if (clientStep > serverStep + maxLead) {
       this.gameEngine.trace.warn(
         () =>
-          `step drift ${checkType}. [${clientStep} > ${serverStep} + ${maxLead}] Client is ahead of server.  Delaying next step.`
+          `step drift ${checkType}. [${clientStep} > ${serverStep} + ${maxLead}] Client is ahead of server.  Delaying next step.`,
       )
-      if (this.scheduler) {this.scheduler.delayTick()}
+      if (this.scheduler) {
+        this.scheduler.delayTick()
+      }
       this.lastStepTime += STEP_DELAY_MSEC
       this.correction += STEP_DELAY_MSEC
     } else if (serverStep > clientStep + maxLag) {
       this.gameEngine.trace.warn(
         () =>
-          `step drift ${checkType}. [${serverStep} > ${clientStep} + ${maxLag}] Client is behind server.  Hurrying next step.`
+          `step drift ${checkType}. [${serverStep} > ${clientStep} + ${maxLag}] Client is behind server.  Hurrying next step.`,
       )
-      if (this.scheduler) {this.scheduler.hurryTick()}
+      if (this.scheduler) {
+        this.scheduler.hurryTick()
+      }
       this.lastStepTime -= STEP_HURRY_MSEC
       this.correction -= STEP_HURRY_MSEC
     }
@@ -365,7 +392,7 @@ export class ClientNetwork {
   step(state: StepState | number) {
     // physics only case
     if (typeof state !== 'number' && state.physicsOnly) {
-     // this.gameEngine.step(state)
+      // this.gameEngine.step(state)
       return
     }
 
@@ -395,11 +422,7 @@ export class ClientNetwork {
     this.gameEngine.step(state)
     this.events.emit(`client__postStep`, state)
 
-    if (
-      this.options.standaloneMode !== true &&
-      this.gameEngine.trace.length &&
-      this.socket
-    ) {
+    if (this.options.standaloneMode !== true && this.gameEngine.trace.length && this.socket) {
       // socket might not have been initialized at this point
       this.socket.emit(`trace`, JSON.stringify(this.gameEngine.trace.rotate()))
     }
@@ -414,7 +437,7 @@ export class ClientNetwork {
 
     const inputEvent = {
       input: message.data,
-      playerId: this.gameEngine.playerId
+      playerId: this.gameEngine.playerId,
     }
 
     this.events.emit(`client__processInput`, inputEvent)
@@ -455,15 +478,12 @@ export class ClientNetwork {
         messageIndex: this.messageIndex,
         step: this.world.stepCount,
         action: name,
-        payload
-      }
+        payload,
+      },
     }
 
     this.gameEngine.trace.info(
-      () =>
-        `USER INPUT[${this.messageIndex}]: ${name} ${
-          payload ? JSON.stringify(payload) : `{}`
-        }`
+      () => `USER INPUT[${this.messageIndex}]: ${name} ${payload ? JSON.stringify(payload) : `{}`}`,
     )
 
     // if we delay input application on client, then queue it
@@ -483,38 +503,35 @@ export class ClientNetwork {
 
   // handle a message that has been received from the server
   handleInboundMessage(syncData: Record<string, unknown>) {
-    let syncEvents = (this.networkTransmitter.deserializePayload(syncData as unknown as SerializeResult) as unknown as { events: (SyncEvent & { fullUpdate?: boolean })[] }).events
-    let syncHeader = syncEvents.find((e) => e.eventName === `syncHeader`)!
+    let syncEvents = (
+      this.networkTransmitter.deserializePayload(syncData as unknown as SerializeResult) as unknown as {
+        events: (SyncEvent & { fullUpdate?: boolean })[]
+      }
+    ).events
+    let syncHeader = syncEvents.find(e => e.eventName === `syncHeader`)!
 
     // emit that a snapshot has been received
-    if (
-      !this.highestServerStep ||
-      syncHeader.stepCount > this.highestServerStep
-    )
+    if (!this.highestServerStep || syncHeader.stepCount > this.highestServerStep)
       this.highestServerStep = syncHeader.stepCount
     this.events.emit(`client__syncReceived`, {
       syncEvents: syncEvents,
       stepCount: syncHeader.stepCount,
-      fullUpdate: syncHeader.fullUpdate
+      fullUpdate: syncHeader.fullUpdate,
     })
 
-    this.gameEngine.trace.info(
-      () => `========== inbound world update ${syncHeader.stepCount} ==========`
-    )
+    this.gameEngine.trace.info(() => `========== inbound world update ${syncHeader.stepCount} ==========`)
 
     // finally update the stepCount
     if (
       syncHeader.stepCount >
-      this.world.stepCount +
-        this.synchronizer.syncStrategy.STEP_DRIFT_THRESHOLDS.clientReset
+      this.world.stepCount + this.synchronizer.syncStrategy.STEP_DRIFT_THRESHOLDS.clientReset
     ) {
       this.gameEngine.trace.info(
-        () =>
-          `========== world step count updated from ${this.world.stepCount} to  ${syncHeader.stepCount} ==========`
+        () => `========== world step count updated from ${this.world.stepCount} to  ${syncHeader.stepCount} ==========`,
       )
       this.events.emit(`client__stepReset`, {
         oldStep: this.world.stepCount,
-        newStep: syncHeader.stepCount
+        newStep: syncHeader.stepCount,
       })
       this.world.stepCount = syncHeader.stepCount
     }
@@ -523,10 +540,7 @@ export class ClientNetwork {
   // emit an input to the authoritative server
   handleOutboundInput() {
     for (let x = 0; x < this.outboundMessages.length; x++) {
-      this.socket.emit(
-        this.outboundMessages[x].command,
-        this.outboundMessages[x].data
-      )
+      this.socket.emit(this.outboundMessages[x].command, this.outboundMessages[x].data)
     }
     this.outboundMessages = []
   }

@@ -27,11 +27,11 @@ census and this owned membership profile cannot be combined.
 
 The workshop's declaration contains:
 
-| Item | Initial ownership | Initial location |
-| --- | --- | --- |
-| A: `owned-workshop-pebble.json` | Loose | `(4, 7)` |
-| B: `owned-workshop-second-pebble.json` | Loose | `(5, 7)` |
-| `owned-workshop-ballast.json` | Ballast box | `(11, 2)` |
+| Item                                   | Initial ownership | Initial location |
+| -------------------------------------- | ----------------- | ---------------- |
+| A: `owned-workshop-pebble.json`        | Loose             | `(4, 7)`         |
+| B: `owned-workshop-second-pebble.json` | Loose             | `(5, 7)`         |
+| `owned-workshop-ballast.json`          | Ballast box       | `(11, 2)`        |
 
 A and B use the same prototype, ordering flags and zero offsets. Ballast is
 declared while held; inclusion grants no free pickup, weight exemption or

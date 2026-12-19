@@ -21,17 +21,17 @@ The runtime PC identity is `0`; its source prototype remains `16086.json`.
 
 ## State and transactions
 
-| State | Original behavior retained |
-| --- | --- |
-| Story | Starts at 0. A setter only increases it; signed negative requests are no-ops. |
-| Module quests | Every slot starts at 2. Terminal overrides are shared by the world. |
-| Personal quests | Missing sparse records read as 0. Each saved record retains DateTime, state and the fourth DWORD. |
-| Rewards | Requested state 4 awards XP before module state can coerce the personal result to 5 or 6. A separate receipt prevents repeated or forged awards. |
-| Quest giver | Accepted state 2 raises reaction to at least 41; a personal state-4 completion requests +10 reaction. |
-| Rumors | Personal knowledge is a nonzero native timestamp. Relearning a known rumor preserves its timestamp. |
-| Areas | Revealing an area sets bit 0 and preserves the remaining source bits. |
-| Training | Basic skills 0–11 retain their packed words; only bits 6–7 change. Promotions are sequential and require effective skill 1, 9 or 18. Lower/equal writes still check the corresponding threshold. |
-| Newspapers | SCR85 shares a 25-cell queue with editable TS. Priority insertion, full-capacity replacement and duplicate scans across unused tail cells follow the executable. All cells persist; a saved world event publishes daily with native story history and source-derived generic editions. |
+| State           | Original behavior retained                                                                                                                                                                                                                                                             |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Story           | Starts at 0. A setter only increases it; signed negative requests are no-ops.                                                                                                                                                                                                          |
+| Module quests   | Every slot starts at 2. Terminal overrides are shared by the world.                                                                                                                                                                                                                    |
+| Personal quests | Missing sparse records read as 0. Each saved record retains DateTime, state and the fourth DWORD.                                                                                                                                                                                      |
+| Rewards         | Requested state 4 awards XP before module state can coerce the personal result to 5 or 6. A separate receipt prevents repeated or forged awards.                                                                                                                                       |
+| Quest giver     | Accepted state 2 raises reaction to at least 41; a personal state-4 completion requests +10 reaction.                                                                                                                                                                                  |
+| Rumors          | Personal knowledge is a nonzero native timestamp. Relearning a known rumor preserves its timestamp.                                                                                                                                                                                    |
+| Areas           | Revealing an area sets bit 0 and preserves the remaining source bits.                                                                                                                                                                                                                  |
+| Training        | Basic skills 0–11 retain their packed words; only bits 6–7 change. Promotions are sequential and require effective skill 1, 9 or 18. Lower/equal writes still check the corresponding threshold.                                                                                       |
+| Newspapers      | SCR85 shares a 25-cell queue with editable TS. Priority insertion, full-capacity replacement and duplicate scans across unused tail cells follow the executable. All cells persist; a saved world event publishes daily with native story history and source-derived generic editions. |
 
 XP, progression history, reaction, campaign records, script RNG and private
 notifications commit together. A later unsupported operation or host failure

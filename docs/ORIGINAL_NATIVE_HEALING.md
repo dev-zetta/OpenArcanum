@@ -3,8 +3,8 @@
 Server scripts can heal admitted original-game actors through the existing SDK:
 
 ```ts
-ctx.game.healHp(ctx.triggerer, 25);
-ctx.game.healFatigue(ctx.triggerer, 25);
+ctx.game.healHp(ctx.triggerer, 25)
+ctx.game.healFatigue(ctx.triggerer, 25)
 ```
 
 These operations stage into the actual world's canonical resource transaction.

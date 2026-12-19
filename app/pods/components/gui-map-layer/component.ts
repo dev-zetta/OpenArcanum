@@ -15,20 +15,20 @@ class GuiMapLayer extends Component {
   declare url: string
   declare options?: L.TileLayerOptions
   layer?: ArcanumTileLayer
-  didInsertElement() : this {
+  didInsertElement(): this {
     super.didInsertElement()
     if (this.map) {
       this.layer = new ArcanumTileLayer(this.url, this.options || {})
       this.layer.addTo(this.map)
     }
-  
+
     return this
   }
 
-  willDestroyElement() : this {
+  willDestroyElement(): this {
     this.layer?.remove()
     super.willDestroyElement()
-  
+
     return this
   }
 }

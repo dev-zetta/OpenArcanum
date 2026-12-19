@@ -22,11 +22,18 @@ export interface OriginalMerchantSaleEligibilityHost {
   readItemFlags(itemId: string): number
 }
 function fault(detail: string): never {
-  throw Object.assign(new Error(`Original merchant sale eligibility: ${detail}`), { code: 'UNSUPPORTED_ORIGINAL_MERCHANT_SALE' })
+  throw Object.assign(new Error(`Original merchant sale eligibility: ${detail}`), {
+    code: 'UNSUPPORTED_ORIGINAL_MERCHANT_SALE',
+  })
 }
 function sync<T>(value: T): T {
-  if (value && (typeof value === 'object' || typeof value === 'function') && typeof Reflect.get(value, 'then') === 'function') {
-    void Promise.resolve(value).catch(() => {}); fault('capabilities must finish synchronously')
+  if (
+    value &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof Reflect.get(value, 'then') === 'function'
+  ) {
+    void Promise.resolve(value).catch(() => {})
+    fault('capabilities must finish synchronously')
   }
   return value
 }
@@ -41,7 +48,8 @@ function word(value: unknown, detail: string): number {
   return value >>> 0
 }
 function id(value: unknown): asserts value is string {
-  if (typeof value !== 'string' || !value || value.length > 2048 || /[\x00-\x1f\x7f]/.test(value)) fault('retained object identity')
+  if (typeof value !== 'string' || !value || value.length > 2048 || /[\x00-\x1f\x7f]/.test(value))
+    fault('retained object identity')
 }
 
 /** Primary00462170, without bypass: raw worth and current destroyed ART are
@@ -49,18 +57,30 @@ function id(value: unknown): asserts value is string {
  * Fence/Stolen are read AFTER any hook/list work. This is acceptance only:
  * native UI00578330's additional BuyObject17 call and00575360's positive quote
  * gate/cash clamp are intentionally separate, not fictional per-row hooks. */
-export function acceptOriginalMerchantSale(host: OriginalMerchantSaleEligibilityHost, request: OriginalMerchantSaleEligibilityRequest): boolean {
+export function acceptOriginalMerchantSale(
+  host: OriginalMerchantSaleEligibilityHost,
+  request: OriginalMerchantSaleEligibilityRequest,
+): boolean {
   if (!host || typeof host.guard !== 'function') fault('a shared script draft guard is required')
   return host.guard(() => {
     if (!request || typeof request !== 'object') fault('missing retained identities')
-    id(request.itemId); id(request.merchantId); id(request.sellerId)
+    id(request.itemId)
+    id(request.merchantId)
+    id(request.sellerId)
     if (signed(host.readRawWorth(request.itemId), 'raw item worth must be signed int32') === 0) return false
     const currentAid = word(host.readCurrentAid(request.itemId), 'current ART must be a DWORD')
-    if ((currentAid >>> 28) === 6 && (currentAid & 0x400) !== 0) return false
+    if (currentAid >>> 28 === 6 && (currentAid & 0x400) !== 0) return false
     const training = signed(host.readSellerHaggleTraining(request.sellerId), 'Haggle training must be an ordinary tier')
     if (training < 0 || training > 3) fault('Haggle training must be an ordinary tier')
     if (training < 2) {
-      const allowed = signed(host.invokeBuyObject({ attacheeId: request.merchantId, triggererId: request.sellerId, extraObjectId: request.itemId }), 'BuyObject17 must return a signed native decision')
+      const allowed = signed(
+        host.invokeBuyObject({
+          attacheeId: request.merchantId,
+          triggererId: request.sellerId,
+          extraObjectId: request.itemId,
+        }),
+        'BuyObject17 must return a signed native decision',
+      )
       if (allowed !== 1) return false
       const accepted = sync(host.acceptsInventorySource(request.itemId, request.merchantId))
       if (typeof accepted !== 'boolean') fault('source buyer list must return a boolean')

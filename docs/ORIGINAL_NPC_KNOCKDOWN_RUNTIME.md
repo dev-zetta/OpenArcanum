@@ -28,13 +28,13 @@ The normal `4B4390` critical physical-effect branch requests knockdown before
 its final HP/fatigue setters. The coordinator preserves that order. A later
 fault must roll back the complete request and resource changes together.
 
-| Original behavior | Implementation |
-| --- | --- |
-| `435A90` | Prone/dead gates and ordered request/constructor arbitration |
-| Goal 62 / `42E4B0` | FallDown7, frame0, native clip timing and frame updates |
-| Goal 63 / `42E590` | Conscious/can-act gates, GetUp8 and native timing |
-| `42CC80` | Original status gates, action-frame flag and final-frame exit |
-| GetUp cleanup | Standing-word transformation and separately owned centered offset |
+| Original behavior  | Implementation                                                    |
+| ------------------ | ----------------------------------------------------------------- |
+| `435A90`           | Prone/dead gates and ordered request/constructor arbitration      |
+| Goal 62 / `42E4B0` | FallDown7, frame0, native clip timing and frame updates           |
+| Goal 63 / `42E590` | Conscious/can-act gates, GetUp8 and native timing                 |
+| `42CC80`           | Original status gates, action-frame flag and final-frame exit     |
+| GetUp cleanup      | Standing-word transformation and separately owned centered offset |
 
 The realtime path is implemented. Turn-based accounting, non-10000 worn spells,
 external interruption of an active NPC knockdown and other reached-but-unowned

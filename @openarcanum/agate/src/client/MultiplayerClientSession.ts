@@ -52,12 +52,24 @@ export default class MultiplayerClientSession {
   #resumeToken: string | null = null
   #localActorId: string | null = null
 
-  get players(): readonly ClientPlayerRosterRow[] { return this.#players }
-  get chatLog(): readonly ClientChatEntry[] { return Object.freeze([...this.#chatLog]) }
-  get saveSlots(): readonly ClientSaveSlotRow[] { return this.#saveSlots }
-  get audio(): AudioMixerSettings { return this.#audio }
-  get resumeToken(): string | null { return this.#resumeToken }
-  get localActorId(): string | null { return this.#localActorId }
+  get players(): readonly ClientPlayerRosterRow[] {
+    return this.#players
+  }
+  get chatLog(): readonly ClientChatEntry[] {
+    return Object.freeze([...this.#chatLog])
+  }
+  get saveSlots(): readonly ClientSaveSlotRow[] {
+    return this.#saveSlots
+  }
+  get audio(): AudioMixerSettings {
+    return this.#audio
+  }
+  get resumeToken(): string | null {
+    return this.#resumeToken
+  }
+  get localActorId(): string | null {
+    return this.#localActorId
+  }
 
   applyJoinAck(ack: {
     readonly actorId: string

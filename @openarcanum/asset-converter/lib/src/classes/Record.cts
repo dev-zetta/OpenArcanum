@@ -22,17 +22,17 @@ toString method produces single line easy to read record representation in forma
 */
 
 export = class Record {
-  declare key: number;
-  declare value: string;
-  declare comment: string | undefined;
+  declare key: number
+  declare value: string
+  declare comment: string | undefined
 
   constructor(key: string | number, value: string, comment?: string) {
-    this.key = parseInt(String(key));
-    this.value = value;
-    this.comment = comment;
+    this.key = parseInt(String(key))
+    this.value = value
+    this.comment = comment
   }
 
   toString() {
-    return '{"' + this.key + '": "' + this.value + '"}' + (this.comment ? ' // ' + this.comment : '');
+    return '{"' + this.key + '": "' + this.value + '"}' + (this.comment ? ' // ' + this.comment : '')
   }
-};
+}

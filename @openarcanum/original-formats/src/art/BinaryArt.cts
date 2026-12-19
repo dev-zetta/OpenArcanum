@@ -117,13 +117,22 @@ interface Descriptor extends Omit<ArtFrame, 'sourcePayloadOffset' | 'encoding' |
  * Output owns a bounded copy of the input. Modifying the caller's input later
  * cannot mutate decoded data. Unknown format flags/bpp fail explicitly. */
 export function parseArt(input: Uint8Array, sourceEntry: string, options: ArtDecodeOptions = {}): DecodedArt {
-  const fail = (code: ArtDecodeErrorCode, detail: string, offset: number, operation: string,
-    extra: Partial<ArtErrorContext> = {}): never => {
+  const fail = (
+    code: ArtDecodeErrorCode,
+    detail: string,
+    offset: number,
+    operation: string,
+    extra: Partial<ArtErrorContext> = {},
+  ): never => {
     throw new ArtDecodeError(code, detail, { sourceEntry, offset, operation, ...extra })
   }
-  if (options === null || typeof options !== 'object' || Array.isArray(options) ||
+  if (
+    options === null ||
+    typeof options !== 'object' ||
+    Array.isArray(options) ||
     ![Object.prototype, null].includes(Object.getPrototypeOf(options)) ||
-    Reflect.ownKeys(options).some(key => key !== 'trailingData')) {
+    Reflect.ownKeys(options).some(key => key !== 'trailingData')
+  ) {
     fail('ART_INVALID', 'Expected ART decode options with only a trailingData policy', 0, 'decode options')
   }
   const trailingData = options.trailingData
@@ -136,11 +145,14 @@ export function parseArt(input: Uint8Array, sourceEntry: string, options: ArtDec
   // Validate length before copying or constructing output allocations.
   const bytes = Buffer.from(input)
   const rawWords = Array.from({ length: 33 }, (_, index) => bytes.readUInt32LE(index * 4))
-  const flags = rawWords[0], bitsPerPixel = rawWords[2]
-  if ((flags & ~KNOWN_ANIMATION_FLAGS) !== 0) fail('ART_UNSUPPORTED', 'Unknown animation format flags', 0, 'header flags', { flags })
+  const flags = rawWords[0],
+    bitsPerPixel = rawWords[2]
+  if ((flags & ~KNOWN_ANIMATION_FLAGS) !== 0)
+    fail('ART_UNSUPPORTED', 'Unknown animation format flags', 0, 'header flags', { flags })
   if (bitsPerPixel !== 8) fail('ART_UNSUPPORTED', `Unsupported ${bitsPerPixel}-bpp ART`, 8, 'header bpp', { flags })
   const storedRotations = (flags & SINGLE_ROTATION) !== 0 ? 1 : 8
-  const framesPerRotation = bytes.readInt32LE(32), frameCount = framesPerRotation * storedRotations
+  const framesPerRotation = bytes.readInt32LE(32),
+    frameCount = framesPerRotation * storedRotations
   if (framesPerRotation <= 0) fail('ART_INVALID', 'Frame count must be positive', 32, 'frame count')
   if (framesPerRotation > ART_DECODE_LIMITS.maxFramesPerRotation || frameCount > ART_DECODE_LIMITS.maxTotalFrames) {
     fail('ART_LIMIT', 'Frame count exceeds decode limit', 32, 'frame count')
@@ -152,28 +164,50 @@ export function parseArt(input: Uint8Array, sourceEntry: string, options: ArtDec
   if (frameTableOffset > bytes.length) fail('ART_TRUNCATED', 'Truncated ART palettes', bytes.length, 'palette table')
   if (payloadOffset > bytes.length) fail('ART_TRUNCATED', 'Truncated ART frame table', bytes.length, 'frame table')
 
-  let decodedBytes = 0, storedBytes = 0
+  let decodedBytes = 0,
+    storedBytes = 0
   const descriptors: Descriptor[] = []
   for (let index = 0; index < frameCount; index++) {
     const sourceHeaderOffset = frameTableOffset + index * ART_FRAME_HEADER_BYTES
-    const rotation = Math.floor(index / framesPerRotation), frame = index % framesPerRotation
+    const rotation = Math.floor(index / framesPerRotation),
+      frame = index % framesPerRotation
     const context = { rotation, frame }
     const words = Array.from({ length: 7 }, (_, word) => bytes.readUInt32LE(sourceHeaderOffset + word * 4))
     const [width, height, storedSize] = words
-    if (!width || !height) fail('ART_INVALID', 'Frame dimensions must be positive', sourceHeaderOffset, 'frame dimensions', context)
+    if (!width || !height)
+      fail('ART_INVALID', 'Frame dimensions must be positive', sourceHeaderOffset, 'frame dimensions', context)
     if (width > ART_DECODE_LIMITS.maxDimension || height > ART_DECODE_LIMITS.maxDimension) {
       fail('ART_LIMIT', 'Frame dimension exceeds decode limit', sourceHeaderOffset, 'frame dimensions', context)
     }
     const pixelCount = width * height
-    if (pixelCount > ART_DECODE_LIMITS.maxFramePixels) fail('ART_LIMIT', 'Frame pixel count exceeds decode limit', sourceHeaderOffset, 'frame dimensions', context)
+    if (pixelCount > ART_DECODE_LIMITS.maxFramePixels)
+      fail('ART_LIMIT', 'Frame pixel count exceeds decode limit', sourceHeaderOffset, 'frame dimensions', context)
     decodedBytes += pixelCount
-    if (decodedBytes > ART_DECODE_LIMITS.maxDecodedBytes) fail('ART_LIMIT', 'Aggregate decoded bytes exceed decode limit', sourceHeaderOffset, 'frame dimensions', context)
-    if (!storedSize) fail('ART_INVALID', 'Positive frame has no encoded pixels', sourceHeaderOffset + 8, 'frame stored size', context)
+    if (decodedBytes > ART_DECODE_LIMITS.maxDecodedBytes)
+      fail('ART_LIMIT', 'Aggregate decoded bytes exceed decode limit', sourceHeaderOffset, 'frame dimensions', context)
+    if (!storedSize)
+      fail('ART_INVALID', 'Positive frame has no encoded pixels', sourceHeaderOffset + 8, 'frame stored size', context)
     storedBytes += storedSize
-    if (storedBytes > bytes.length - payloadOffset) fail('ART_TRUNCATED', 'Truncated ART frame payload', payloadOffset + storedBytes - storedSize, 'frame stored size', context)
-    descriptors.push({ rotation, frame, sourceHeaderOffset, rawHeaderWords: words, width, height, storedSize,
+    if (storedBytes > bytes.length - payloadOffset)
+      fail(
+        'ART_TRUNCATED',
+        'Truncated ART frame payload',
+        payloadOffset + storedBytes - storedSize,
+        'frame stored size',
+        context,
+      )
+    descriptors.push({
+      rotation,
+      frame,
+      sourceHeaderOffset,
+      rawHeaderWords: words,
+      width,
+      height,
+      storedSize,
       hotspot: { x: bytes.readInt32LE(sourceHeaderOffset + 12), y: bytes.readInt32LE(sourceHeaderOffset + 16) },
-      motion: { x: bytes.readInt32LE(sourceHeaderOffset + 20), y: bytes.readInt32LE(sourceHeaderOffset + 24) }, pixelCount })
+      motion: { x: bytes.readInt32LE(sourceHeaderOffset + 20), y: bytes.readInt32LE(sourceHeaderOffset + 24) },
+      pixelCount,
+    })
   }
   const trailerOffset = payloadOffset + storedBytes
   if (trailerOffset !== bytes.length && trailingData !== 'preserve') {
@@ -182,21 +216,30 @@ export function parseArt(input: Uint8Array, sourceEntry: string, options: ArtDec
 
   const palettes = slots.map((slot, ordinal): ArtPalette => {
     const sourceOffset = ART_HEADER_BYTES + ordinal * ART_PALETTE_BYTES
-    return { slot, sourceOffset, words: Uint32Array.from({ length: 256 }, (_, index) => bytes.readUInt32LE(sourceOffset + index * 4)),
-      bytes: bytes.subarray(sourceOffset, sourceOffset + ART_PALETTE_BYTES) }
+    return {
+      slot,
+      sourceOffset,
+      words: Uint32Array.from({ length: 256 }, (_, index) => bytes.readUInt32LE(sourceOffset + index * 4)),
+      bytes: bytes.subarray(sourceOffset, sourceOffset + ART_PALETTE_BYTES),
+    }
   })
   let position = payloadOffset
   const frames = descriptors.map(({ pixelCount, ...descriptor }): ArtFrame => {
     const { rotation, frame, storedSize } = descriptor
-    const sourcePayloadOffset = position, encodedPixels = bytes.subarray(position, position + storedSize)
+    const sourcePayloadOffset = position,
+      encodedPixels = bytes.subarray(position, position + storedSize)
     position += storedSize
-    if (storedSize === pixelCount) return { ...descriptor, sourcePayloadOffset, encoding: 'raw', encodedPixels, indices: encodedPixels }
+    if (storedSize === pixelCount)
+      return { ...descriptor, sourcePayloadOffset, encoding: 'raw', encodedPixels, indices: encodedPixels }
     const indices = new Uint8Array(pixelCount)
-    let cursor = 0, written = 0
-    const error = (code: ArtDecodeErrorCode, detail: string, at: number) => fail(code, detail,
-      sourcePayloadOffset + at, 'RLE pixels', { rotation, frame })
+    let cursor = 0,
+      written = 0
+    const error = (code: ArtDecodeErrorCode, detail: string, at: number) =>
+      fail(code, detail, sourcePayloadOffset + at, 'RLE pixels', { rotation, frame })
     while (cursor < encodedPixels.length) {
-      const controlOffset = cursor, control = encodedPixels[cursor++], count = control & 0x7f
+      const controlOffset = cursor,
+        control = encodedPixels[cursor++],
+        count = control & 0x7f
       if (count === 0) error('ART_INVALID', 'Zero-length RLE run', controlOffset)
       if (count > pixelCount - written) error('ART_INVALID', 'RLE output exceeds frame pixel count', controlOffset)
       if (control & 0x80) {
@@ -216,10 +259,35 @@ export function parseArt(input: Uint8Array, sourceEntry: string, options: ArtDec
   // the normal decoder. It does not recognize a new ART extension or relax
   // header, size, pixel, or RLE validation.
   const trailerBytes = trailerOffset < bytes.length ? Buffer.from(bytes.subarray(trailerOffset)) : null
-  const trailer = trailerBytes === null ? null : { sourceOffset: trailerOffset, byteLength: trailerBytes.length,
-    sha256: createHash('sha256').update(trailerBytes).digest('hex'), bytes: trailerBytes }
-  return { sourceEntry, sha256: createHash('sha256').update(bytes).digest('hex'), byteLength: bytes.length, storedRotations, palettes, frames, decodedBytes, trailer,
-    header: { rawWords, flags, fps: bytes.readInt32LE(4), bitsPerPixel: 8, palettePresenceWords: rawWords.slice(3, 7),
-      actionFrame: bytes.readInt32LE(28), framesPerRotation, frameInfoWords: rawWords.slice(9, 17),
-      rotationSizeWords: rawWords.slice(17, 25), frameDataWords: rawWords.slice(25, 33) } }
+  const trailer =
+    trailerBytes === null
+      ? null
+      : {
+          sourceOffset: trailerOffset,
+          byteLength: trailerBytes.length,
+          sha256: createHash('sha256').update(trailerBytes).digest('hex'),
+          bytes: trailerBytes,
+        }
+  return {
+    sourceEntry,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    byteLength: bytes.length,
+    storedRotations,
+    palettes,
+    frames,
+    decodedBytes,
+    trailer,
+    header: {
+      rawWords,
+      flags,
+      fps: bytes.readInt32LE(4),
+      bitsPerPixel: 8,
+      palettePresenceWords: rawWords.slice(3, 7),
+      actionFrame: bytes.readInt32LE(28),
+      framesPerRotation,
+      frameInfoWords: rawWords.slice(9, 17),
+      rotationSizeWords: rawWords.slice(17, 25),
+      frameDataWords: rawWords.slice(25, 33),
+    },
+  }
 }

@@ -3,8 +3,17 @@
 // Runtime paths are resolved in Electron's preload, not baked into UI artifacts.
 const config = require('../config.json') as import('../ember-electron/desktop-contracts.cjs').ProjectConfig
 
-module.exports = function(environment: string) {
-  let ENV: { modulePrefix: string; podModulePrefix: string; environment: string; rootURL: string; locationType: string; EmberENV: { FEATURES: Record<string, boolean>; EXTEND_PROTOTYPES: boolean }; APP: Record<string, unknown>; AGate?: unknown } = {
+module.exports = function (environment: string) {
+  let ENV: {
+    modulePrefix: string
+    podModulePrefix: string
+    environment: string
+    rootURL: string
+    locationType: string
+    EmberENV: { FEATURES: Record<string, boolean>; EXTEND_PROTOTYPES: boolean }
+    APP: Record<string, unknown>
+    AGate?: unknown
+  } = {
     modulePrefix: `open-arcanum`,
     podModulePrefix: `open-arcanum/pods`,
     environment,
@@ -16,13 +25,13 @@ module.exports = function(environment: string) {
         // Here you can enable experimental features on an ember canary build
         // e.g. 'with-controller': true
       },
-      EXTEND_PROTOTYPES: false
+      EXTEND_PROTOTYPES: false,
     },
 
     APP: {
       // Here you can pass flags/options to your application instance
       // when it is created
-    }
+    },
   }
 
   if (environment === `development`) {

@@ -7,10 +7,10 @@ export default class NpcActor extends Actor {
         priority: 0.5,
         actions: {
           MoveToLocation: {
-            actions: {}
+            actions: {},
           },
           //StopMovement: {}
-        }
+        },
       },
 
       AttackNearby: {
@@ -20,16 +20,16 @@ export default class NpcActor extends Actor {
             priority: 1,
             actions: {
               MoveToLocation: {
-                actions: {}
+                actions: {},
               },
               //StopMovement: {}
-            }
+            },
           },
           AttackTarget: {
             priority: 2,
-          }
-        }
-      }
-    }
+          },
+        },
+      },
+    },
   }
 }

@@ -43,8 +43,17 @@ export interface CampaignEndingState {
 export default class CoopDialogueAndQuestCoordinator {
   readonly #activeByNpc = new Map<string, ActiveNpcConversation>()
   readonly #quests = new Map<string, QuestRecord>()
-  readonly #rumorsByActor = new Map<string, Map<string, { readonly id: string; readonly text: string; readonly learnedDay: number }>>()
-  #ending: CampaignEndingState = Object.freeze({ ended: false, endingId: null, outcome: null, epilogueSlides: Object.freeze([]), triggeredAt: null })
+  readonly #rumorsByActor = new Map<
+    string,
+    Map<string, { readonly id: string; readonly text: string; readonly learnedDay: number }>
+  >()
+  #ending: CampaignEndingState = Object.freeze({
+    ended: false,
+    endingId: null,
+    outcome: null,
+    epilogueSlides: Object.freeze([]),
+    triggeredAt: null,
+  })
   #nextConvId = 1
 
   openConversation(options: {
@@ -56,12 +65,13 @@ export default class CoopDialogueAndQuestCoordinator {
   }): ActiveNpcConversation {
     const existing = this.#activeByNpc.get(options.npcId)
     if (existing) {
-      throw Object.assign(
-        new Error(`NPC ${options.npcId} is currently conversing with ${existing.speakerActorId}`),
-        { code: 'NPC_BUSY' },
-      )
+      throw Object.assign(new Error(`NPC ${options.npcId} is currently conversing with ${existing.speakerActorId}`), {
+        code: 'NPC_BUSY',
+      })
     }
-    const observers = new Set<string>((options.nearbyObserverActorIds ?? []).filter(id => id !== options.speakerActorId))
+    const observers = new Set<string>(
+      (options.nearbyObserverActorIds ?? []).filter(id => id !== options.speakerActorId),
+    )
     const conv: ActiveNpcConversation = {
       conversationId: `conv-${this.#nextConvId++}`,
       npcId: options.npcId,
@@ -85,7 +95,9 @@ export default class CoopDialogueAndQuestCoordinator {
     const conv = this.#activeByNpc.get(npcId)
     if (!conv) throw Object.assign(new Error('No active conversation with that NPC'), { code: 'NO_CONVERSATION' })
     if (conv.speakerActorId !== actorId) {
-      throw Object.assign(new Error('Only the active speaker may select dialogue replies'), { code: 'OBSERVER_CANNOT_REPLY' })
+      throw Object.assign(new Error('Only the active speaker may select dialogue replies'), {
+        code: 'OBSERVER_CANNOT_REPLY',
+      })
     }
     return conv
   }
@@ -122,7 +134,8 @@ export default class CoopDialogueAndQuestCoordinator {
     readonly nowMs?: number
   }): void {
     const conv = this.assertCanReply(options.npcId, options.speakerActorId)
-    if (options.choices.length < 2) throw Object.assign(new Error('Branch vote requires at least 2 choices'), { code: 'INVALID_VOTE' })
+    if (options.choices.length < 2)
+      throw Object.assign(new Error('Branch vote requires at least 2 choices'), { code: 'INVALID_VOTE' })
     const eligible = [conv.speakerActorId, ...conv.observers]
     conv.pendingVote = {
       branchId: options.branchId,
@@ -133,12 +146,19 @@ export default class CoopDialogueAndQuestCoordinator {
     }
   }
 
-  castBranchVote(npcId: string, actorId: string, choiceId: string, nowMs = Date.now()): { readonly resolved: boolean; readonly winningChoice: string | null } {
+  castBranchVote(
+    npcId: string,
+    actorId: string,
+    choiceId: string,
+    nowMs = Date.now(),
+  ): { readonly resolved: boolean; readonly winningChoice: string | null } {
     const conv = this.#activeByNpc.get(npcId)
     if (!conv?.pendingVote) throw Object.assign(new Error('No active branch vote'), { code: 'NO_ACTIVE_VOTE' })
     const vote = conv.pendingVote
-    if (!vote.eligibleVoters.includes(actorId)) throw Object.assign(new Error('Actor is not eligible to vote'), { code: 'FORBIDDEN' })
-    if (!vote.options.includes(choiceId)) throw Object.assign(new Error('Invalid branch vote choice'), { code: 'INVALID_VOTE' })
+    if (!vote.eligibleVoters.includes(actorId))
+      throw Object.assign(new Error('Actor is not eligible to vote'), { code: 'FORBIDDEN' })
+    if (!vote.options.includes(choiceId))
+      throw Object.assign(new Error('Invalid branch vote choice'), { code: 'INVALID_VOTE' })
     vote.votes.set(actorId, choiceId)
 
     const allVoted = vote.eligibleVoters.every(id => vote.votes.has(id))
@@ -150,7 +170,10 @@ export default class CoopDialogueAndQuestCoordinator {
     let winner = vote.votes.get(conv.speakerActorId) ?? vote.options[0]!
     let bestCount = tally.get(winner) ?? 0
     for (const [choice, count] of tally.entries()) {
-      if (count > bestCount) { winner = choice; bestCount = count }
+      if (count > bestCount) {
+        winner = choice
+        bestCount = count
+      }
     }
     conv.pendingVote = null
     return Object.freeze({ resolved: true, winningChoice: winner })
@@ -180,7 +203,10 @@ export default class CoopDialogueAndQuestCoordinator {
       rewardClaimed: alreadyRewarded || grantRewardNow,
       updatedDay: options.day,
       updatedHour: options.hour,
-      completedByActorId: options.status === 'completed' ? (existing?.completedByActorId ?? options.actorId) : (existing?.completedByActorId ?? null),
+      completedByActorId:
+        options.status === 'completed'
+          ? (existing?.completedByActorId ?? options.actorId)
+          : (existing?.completedByActorId ?? null),
     })
     this.#quests.set(options.questId, next)
     return Object.freeze({ record: next, grantRewardNow })
@@ -198,11 +224,18 @@ export default class CoopDialogueAndQuestCoordinator {
     return true
   }
 
-  rumorsForActor(actorId: string): readonly { readonly id: string; readonly text: string; readonly learnedDay: number }[] {
+  rumorsForActor(
+    actorId: string,
+  ): readonly { readonly id: string; readonly text: string; readonly learnedDay: number }[] {
     return Object.freeze([...(this.#rumorsByActor.get(actorId)?.values() ?? [])])
   }
 
-  triggerCampaignEnding(endingId: string, outcome: 'victory' | 'defeat' | 'alternate', epilogueSlides: readonly string[], now = new Date().toISOString()): CampaignEndingState {
+  triggerCampaignEnding(
+    endingId: string,
+    outcome: 'victory' | 'defeat' | 'alternate',
+    epilogueSlides: readonly string[],
+    now = new Date().toISOString(),
+  ): CampaignEndingState {
     if (this.#ending.ended) return this.#ending
     this.#ending = Object.freeze({
       ended: true,
@@ -214,5 +247,7 @@ export default class CoopDialogueAndQuestCoordinator {
     return this.#ending
   }
 
-  get endingState(): CampaignEndingState { return this.#ending }
+  get endingState(): CampaignEndingState {
+    return this.#ending
+  }
 }

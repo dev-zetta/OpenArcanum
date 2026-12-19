@@ -27,10 +27,16 @@ function bindings(data: JsonObject): DataKeyDefinitions[] {
   Object.defineProperty(data, bindingKey, { value: values, enumerable: false, configurable: false, writable: false })
   return values
 }
-const invalid = (message: string): never => { throw new ScriptError('INVALID_DATA_KEY', message) }
-const validName = (name: string): boolean => !!name && name.length <= 256 && !['__proto__', 'constructor', 'prototype'].includes(name) && !/[\x00-\x1f]/.test(name)
+const invalid = (message: string): never => {
+  throw new ScriptError('INVALID_DATA_KEY', message)
+}
+const validName = (name: string): boolean =>
+  !!name && name.length <= 256 && !['__proto__', 'constructor', 'prototype'].includes(name) && !/[\x00-\x1f]/.test(name)
 const freezeJson = <Value extends JsonValue>(value: Value): Value => {
-  if (value && typeof value === 'object') { for (const child of Object.values(value)) freezeJson(child); Object.freeze(value) }
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) freezeJson(child)
+    Object.freeze(value)
+  }
   return value
 }
 function validateValue(declaration: DataKeyDeclaration, name: string, value: unknown): void {
@@ -41,38 +47,59 @@ function validateValue(declaration: DataKeyDeclaration, name: string, value: unk
 /** Declares exact typed names, immutable independent defaults and runtime guards.
  * These declarations are module code, never client-supplied save metadata. */
 export function defineDataKeys<Keys extends DataKeyDefinitions>(definitions: Keys): Readonly<Keys> {
-  if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions) ||
-    Object.getPrototypeOf(definitions) !== Object.prototype) invalid('Expected plain custom data key declarations')
+  if (
+    !definitions ||
+    typeof definitions !== 'object' ||
+    Array.isArray(definitions) ||
+    Object.getPrototypeOf(definitions) !== Object.prototype
+  )
+    invalid('Expected plain custom data key declarations')
   const copy: Record<string, DataKeyDeclaration> = {}
   for (const name of Object.keys(definitions)) {
     const descriptor = Object.getOwnPropertyDescriptor(definitions, name)
     if (!validName(name) || !descriptor || !('value' in descriptor)) invalid('Invalid custom data key declaration')
     const declaration = definitions[name]
-    if (!declaration || typeof declaration.validate !== 'function') invalid(`Custom data key ${name} requires a runtime guard`)
+    if (!declaration || typeof declaration.validate !== 'function')
+      invalid(`Custom data key ${name} requires a runtime guard`)
     validateValue(declaration, name, declaration.default)
-    copy[name] = Object.freeze({ default: freezeJson(structuredClone(declaration.default)), validate: declaration.validate })
+    copy[name] = Object.freeze({
+      default: freezeJson(structuredClone(declaration.default)),
+      validate: declaration.validate,
+    })
   }
   return Object.freeze(copy) as Readonly<Keys>
 }
 
 /** Builds a complete versioned schema, so declared keys/defaults are also
  * enforced during checkpoint restore, before any module executes. */
-export function schemaFromDataKeys<Keys extends DataKeyDefinitions>(keys: Keys, version = 1): DataSchema<DeclaredData<Keys>> {
+export function schemaFromDataKeys<Keys extends DataKeyDefinitions>(
+  keys: Keys,
+  version = 1,
+): DataSchema<DeclaredData<Keys>> {
   if (!Number.isSafeInteger(version) || version < 1) invalid('Invalid custom data schema version')
   const defaults: JsonObject = {}
   for (const [name, declaration] of Object.entries(keys)) defaults[name] = structuredClone(declaration.default)
   return {
-    version, defaults: defaults as DeclaredData<Keys>,
+    version,
+    defaults: defaults as DeclaredData<Keys>,
     validate(value: unknown): value is DeclaredData<Keys> {
       try {
         validateJson(value)
-        if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== Object.keys(keys).length) return false
+        if (
+          !value ||
+          typeof value !== 'object' ||
+          Array.isArray(value) ||
+          Object.keys(value).length !== Object.keys(keys).length
+        )
+          return false
         for (const [name, declaration] of Object.entries(keys)) {
           if (!Object.hasOwn(value, name)) return false
           validateValue(declaration, name, (value as JsonObject)[name])
         }
         return true
-      } catch (_) { return false }
+      } catch (_) {
+        return false
+      }
     },
   }
 }
@@ -91,7 +118,8 @@ export function bindDataStore<Keys extends DataKeyDefinitions>(data: JsonObject,
     if (Object.hasOwn(data, name)) validateValue(declaration, name, data[name])
     else validateValue(declaration, name, declaration.default)
   }
-  for (const [name, declaration] of Object.entries(keys)) if (!Object.hasOwn(data, name)) data[name] = structuredClone(declaration.default)
+  for (const [name, declaration] of Object.entries(keys))
+    if (!Object.hasOwn(data, name)) data[name] = structuredClone(declaration.default)
   const validators = bindings(data)
   if (!validators.includes(keys)) validators.push(keys)
   return {
@@ -113,8 +141,9 @@ export function bindDataStore<Keys extends DataKeyDefinitions>(data: JsonObject,
 export function validateBoundData(data: JsonObject): void {
   const descriptor = Object.getOwnPropertyDescriptor(data, bindingKey)
   if (!descriptor) return
-  for (const keys of bindings(data)) for (const [name, declaration] of Object.entries(keys)) {
-    if (!Object.hasOwn(data, name)) invalid(`Declared custom data key ${name} disappeared`)
-    validateValue(declaration, name, data[name])
-  }
+  for (const keys of bindings(data))
+    for (const [name, declaration] of Object.entries(keys)) {
+      if (!Object.hasOwn(data, name)) invalid(`Declared custom data key ${name} disappeared`)
+      validateValue(declaration, name, data[name])
+    }
 }

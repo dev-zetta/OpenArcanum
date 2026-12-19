@@ -8,15 +8,16 @@ import { randomUUID } from 'node:crypto'
 export const MAX_CHECKPOINT_BYTES = 40 * 1024 * 1024
 
 type CheckpointErrorCode = 'CHECKPOINT_NOT_FOUND' | 'CHECKPOINT_INVALID' | 'CHECKPOINT_IO_ERROR'
-const errorCode = (error: unknown): unknown => error && typeof error === 'object' && 'code' in error ? error.code : undefined
+const errorCode = (error: unknown): unknown =>
+  error && typeof error === 'object' && 'code' in error ? error.code : undefined
 
 function failure(code: CheckpointErrorCode, cause?: unknown) {
   const messages = {
     CHECKPOINT_NOT_FOUND: 'No local checkpoint has been saved yet.',
     CHECKPOINT_INVALID: 'The checkpoint file is invalid or too large.',
-    CHECKPOINT_IO_ERROR: 'The local checkpoint could not be read or written.'
+    CHECKPOINT_IO_ERROR: 'The local checkpoint could not be read or written.',
   }
-  return Object.assign(new Error(messages[code], cause === undefined ? undefined : {cause}), { code })
+  return Object.assign(new Error(messages[code], cause === undefined ? undefined : { cause }), { code })
 }
 
 // Storage owns only a configured slot, never a client-supplied path. World and
@@ -48,9 +49,12 @@ export default class CheckpointStore {
       // indentation so repeated rows use the available bytes for state.
       const text = `${JSON.stringify(document)}\n`
       const size = Buffer.byteLength(text, 'utf8')
-      if (size > MAX_CHECKPOINT_BYTES) throw new Error(`Checkpoint uses ${size} bytes, over the ${MAX_CHECKPOINT_BYTES}-byte limit`)
+      if (size > MAX_CHECKPOINT_BYTES)
+        throw new Error(`Checkpoint uses ${size} bytes, over the ${MAX_CHECKPOINT_BYTES}-byte limit`)
       bytes = Buffer.from(text, 'utf8')
-    } catch (error) { throw failure('CHECKPOINT_INVALID', error) }
+    } catch (error) {
+      throw failure('CHECKPOINT_INVALID', error)
+    }
     const directory = path.dirname(this.filename)
     const temporary = path.join(directory, `.${path.basename(this.filename)}.${randomUUID()}.tmp`)
     let handle: FileHandle | null | undefined
@@ -69,11 +73,17 @@ export default class CheckpointStore {
       // Rename is the commit point. Directory fsync is best effort on platforms
       // that cannot open directories; never report failure after committing.
       let parent: FileHandle | undefined
-      try { parent = await this.fs.open(directory, 'r'); await parent.sync() }
-      catch (_) { /* Atomic replacement and file fsync already succeeded. */ }
-      finally { await parent?.close().catch(() => {}) }
-    } catch (_) { throw failure('CHECKPOINT_IO_ERROR') }
-    finally {
+      try {
+        parent = await this.fs.open(directory, 'r')
+        await parent.sync()
+      } catch (_) {
+        /* Atomic replacement and file fsync already succeeded. */
+      } finally {
+        await parent?.close().catch(() => {})
+      }
+    } catch (_) {
+      throw failure('CHECKPOINT_IO_ERROR')
+    } finally {
       await handle?.close().catch(() => {})
       await this.fs.unlink(temporary).catch(() => {})
     }
@@ -88,7 +98,8 @@ export default class CheckpointStore {
       handle = await this.fs.open(this.filename, constants.O_RDONLY | (constants.O_NOFOLLOW || 0))
       const stat = await handle.stat()
       if (!stat.isFile()) throw failure('CHECKPOINT_IO_ERROR')
-      if (!Number.isSafeInteger(stat.size) || stat.size < 0 || stat.size > MAX_CHECKPOINT_BYTES) throw failure('CHECKPOINT_INVALID')
+      if (!Number.isSafeInteger(stat.size) || stat.size < 0 || stat.size > MAX_CHECKPOINT_BYTES)
+        throw failure('CHECKPOINT_INVALID')
       // One sentinel byte detects growth without reserving the entire maximum
       // for every tiny checkpoint. Validate the allocation bound first.
       const bytes = Buffer.alloc(stat.size + 1)
@@ -99,13 +110,26 @@ export default class CheckpointStore {
         length += result.bytesRead
       }
       const after = await handle.stat()
-      if (length !== stat.size || !after.isFile() || after.size !== stat.size || after.dev !== stat.dev || after.ino !== stat.ino ||
-        after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw failure('CHECKPOINT_INVALID')
-      try { return JSON.parse(bytes.toString('utf8', 0, length)) }
-      catch (_) { throw failure('CHECKPOINT_INVALID') }
+      if (
+        length !== stat.size ||
+        !after.isFile() ||
+        after.size !== stat.size ||
+        after.dev !== stat.dev ||
+        after.ino !== stat.ino ||
+        after.mtimeMs !== stat.mtimeMs ||
+        after.ctimeMs !== stat.ctimeMs
+      )
+        throw failure('CHECKPOINT_INVALID')
+      try {
+        return JSON.parse(bytes.toString('utf8', 0, length))
+      } catch (_) {
+        throw failure('CHECKPOINT_INVALID')
+      }
     } catch (error) {
       if (['CHECKPOINT_INVALID', 'CHECKPOINT_IO_ERROR'].includes(String(errorCode(error)))) throw error
       throw failure(errorCode(error) === 'ENOENT' ? 'CHECKPOINT_NOT_FOUND' : 'CHECKPOINT_IO_ERROR')
-    } finally { await handle?.close().catch(() => {}) }
+    } finally {
+      await handle?.close().catch(() => {})
+    }
   }
 }

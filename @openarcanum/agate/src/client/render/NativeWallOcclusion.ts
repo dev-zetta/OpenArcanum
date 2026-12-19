@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type {FilterSystem, Sprite} from 'pixi.js'
+import type { FilterSystem, Sprite } from 'pixi.js'
 import PIXI from '../libs/PIXI'
 
 export type WallOcclusionSides = 0 | 2 | 4 | 6
@@ -16,17 +16,34 @@ export interface NativeWallOcclusionGeometry {
  * Other blend/constant-alpha and special-color profiles keep their baseline;
  * this is not an implementation of the complete native render cache. */
 export function nativeWallOcclusionGeometry(input: {
-  sideFlags: WallOcclusionSides; blendMode?: string; alpha?: number
-  specialColor?: boolean; axisAligned?: boolean
+  sideFlags: WallOcclusionSides
+  blendMode?: string
+  alpha?: number
+  specialColor?: boolean
+  axisAligned?: boolean
 }): NativeWallOcclusionGeometry {
   if (![0, 2, 4, 6].includes(input.sideFlags)) throw new Error('Invalid wall occlusion sides')
-  const baseline = {alphaLeft: 1, alphaRight: 1}
-  const reason = input.blendMode !== undefined && input.blendMode !== 'normal' ? 'blend-mode' :
-    input.alpha !== undefined && input.alpha !== 1 ? 'constant-alpha' : input.specialColor ? 'special-color' : input.axisAligned === false ? 'transform' : null
-  if (reason) return Object.freeze({supported: false, reason, ...baseline})
-  const values = input.sideFlags === 6 ? [64, 64] : input.sideFlags === 2 ? [128, 255] :
-    input.sideFlags === 4 ? [255, 128] : [255, 255]
-  return Object.freeze({supported: true, alphaLeft: values[0]! / 255, alphaRight: values[1]! / 255})
+  const baseline = { alphaLeft: 1, alphaRight: 1 }
+  const reason =
+    input.blendMode !== undefined && input.blendMode !== 'normal'
+      ? 'blend-mode'
+      : input.alpha !== undefined && input.alpha !== 1
+        ? 'constant-alpha'
+        : input.specialColor
+          ? 'special-color'
+          : input.axisAligned === false
+            ? 'transform'
+            : null
+  if (reason) return Object.freeze({ supported: false, reason, ...baseline })
+  const values =
+    input.sideFlags === 6
+      ? [64, 64]
+      : input.sideFlags === 2
+        ? [128, 255]
+        : input.sideFlags === 4
+          ? [255, 128]
+          : [255, 255]
+  return Object.freeze({ supported: true, alphaLeft: values[0]! / 255, alphaRight: values[1]! / 255 })
 }
 
 /** 526530 remaps alpha to the clipped source rectangle before 521000 emits
@@ -39,18 +56,39 @@ export function nativeWallOcclusionGeometry(input: {
  * or D3D/WebGL raster parity. Fractional intervals use double arithmetic as a
  * modern camera-scale extension; software/bilinear paths remain separate. */
 export function nativeWallOcclusionEndpoints(input: {
-  width: number; clipX?: number; clipWidth?: number; alphaLeft: number; alphaRight: number
+  width: number
+  clipX?: number
+  clipWidth?: number
+  alphaLeft: number
+  alphaRight: number
 }) {
-  const x = input.clipX ?? 0, width = input.clipWidth ?? input.width
-  if (!Number.isSafeInteger(input.width) || input.width < 1 || !Number.isFinite(x) || !Number.isFinite(width) ||
-      x < 0 || width <= 0 || x + width > input.width + 1e-6 ||
-      ![input.alphaLeft, input.alphaRight].every(value => Number.isInteger(value) && value >= 0 && value <= 255)) throw new Error('Invalid wall alpha source rectangle')
+  const x = input.clipX ?? 0,
+    width = input.clipWidth ?? input.width
+  if (
+    !Number.isSafeInteger(input.width) ||
+    input.width < 1 ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(width) ||
+    x < 0 ||
+    width <= 0 ||
+    x + width > input.width + 1e-6 ||
+    ![input.alphaLeft, input.alphaRight].every(value => Number.isInteger(value) && value >= 0 && value <= 255)
+  )
+    throw new Error('Invalid wall alpha source rectangle')
   const delta = input.alphaRight - input.alphaLeft
-  const endpoint = (position: number): number => Number.isSafeInteger(position)
-    ? Number((BigInt(input.alphaLeft) * BigInt(input.width) + BigInt(delta) * BigInt(position)) / BigInt(input.width) & 255n) / 255
-    : (Math.trunc(input.alphaLeft + position * delta / input.width) & 255) / 255
-  return Object.freeze({alphaLeft: endpoint(x), alphaRight: endpoint(x + width - 1),
-    start: x / input.width, span: width / input.width})
+  const endpoint = (position: number): number =>
+    Number.isSafeInteger(position)
+      ? Number(
+          ((BigInt(input.alphaLeft) * BigInt(input.width) + BigInt(delta) * BigInt(position)) / BigInt(input.width)) &
+            255n,
+        ) / 255
+      : (Math.trunc(input.alphaLeft + (position * delta) / input.width) & 255) / 255
+  return Object.freeze({
+    alphaLeft: endpoint(x),
+    alphaRight: endpoint(x + width - 1),
+    start: x / input.width,
+    span: width / input.width,
+  })
 }
 
 const vertex = `
@@ -138,36 +176,56 @@ export class NativeWallOcclusionFilter extends PIXI.Filter {
   constructor(private readonly sprite: Sprite) {
     super({
       gpuProgram: PIXI.GpuProgram.from({
-        vertex: {source: wgsl, entryPoint: 'mainVertex'},
-        fragment: {source: wgsl, entryPoint: 'mainFragment'},
+        vertex: { source: wgsl, entryPoint: 'mainVertex' },
+        fragment: { source: wgsl, entryPoint: 'mainFragment' },
         name: 'arcanum-native-wall-occlusion',
       }),
-      glProgram: PIXI.GlProgram.from({vertex, fragment, name: 'arcanum-native-wall-occlusion'}),
-      resources: {wallOcclusionUniforms: {
-        uArtMatrix: {value: new PIXI.Matrix(), type: 'mat3x3<f32>'},
-        uAlpha: {value: new Float32Array([1, 1]), type: 'vec2<f32>'},
-        uClip: {value: new Float32Array([0, 1]), type: 'vec2<f32>'},
-        uMirror: {value: 0, type: 'f32'},
-      }}})
+      glProgram: PIXI.GlProgram.from({ vertex, fragment, name: 'arcanum-native-wall-occlusion' }),
+      resources: {
+        wallOcclusionUniforms: {
+          uArtMatrix: { value: new PIXI.Matrix(), type: 'mat3x3<f32>' },
+          uAlpha: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
+          uClip: { value: new Float32Array([0, 1]), type: 'vec2<f32>' },
+          uMirror: { value: 0, type: 'f32' },
+        },
+      },
+    })
   }
   setGeometry(geometry: NativeWallOcclusionGeometry): void {
-    this.alphaLeft = Math.round(geometry.alphaLeft * 255); this.alphaRight = Math.round(geometry.alphaRight * 255)
+    this.alphaLeft = Math.round(geometry.alphaLeft * 255)
+    this.alphaRight = Math.round(geometry.alphaRight * 255)
   }
-  apply(manager: FilterSystem, input: Parameters<FilterSystem['applyFilter']>[1], output: Parameters<FilterSystem['applyFilter']>[2], clear: Parameters<FilterSystem['applyFilter']>[3]): void {
+  apply(
+    manager: FilterSystem,
+    input: Parameters<FilterSystem['applyFilter']>[1],
+    output: Parameters<FilterSystem['applyFilter']>[2],
+    clear: Parameters<FilterSystem['applyFilter']>[3],
+  ): void {
     manager.calculateSpriteMatrix(this.resources.wallOcclusionUniforms.uniforms.uArtMatrix, this.sprite)
-    const transform = this.sprite.worldTransform, width = this.sprite.texture.orig.width, scale = Math.abs(transform.a)
-    const left = transform.tx + (transform.a < 0 ? (1 - this.sprite.anchor.x) * width * transform.a : -this.sprite.anchor.x * width * transform.a)
+    const transform = this.sprite.worldTransform,
+      width = this.sprite.texture.orig.width,
+      scale = Math.abs(transform.a)
+    const left =
+      transform.tx +
+      (transform.a < 0 ? (1 - this.sprite.anchor.x) * width * transform.a : -this.sprite.anchor.x * width * transform.a)
     const screen = manager.renderer.screen
     // Use the complete original frame, including transparent atlas trim. Trim
     // is a modern storage optimization and cannot move the native gradient.
     const clipX = Math.max(0, Math.min(width, (screen.x - left) / scale))
     const clipEnd = Math.max(clipX, Math.min(width, (screen.x + screen.width - left) / scale))
-    const endpoints = nativeWallOcclusionEndpoints({width, clipX: clipX < width ? clipX : 0,
-      clipWidth: clipEnd > clipX ? clipEnd - clipX : width, alphaLeft: this.alphaLeft, alphaRight: this.alphaRight})
+    const endpoints = nativeWallOcclusionEndpoints({
+      width,
+      clipX: clipX < width ? clipX : 0,
+      clipWidth: clipEnd > clipX ? clipEnd - clipX : width,
+      alphaLeft: this.alphaLeft,
+      alphaRight: this.alphaRight,
+    })
     const values = this.resources.wallOcclusionUniforms.uniforms.uAlpha as Float32Array
-    values[0] = endpoints.alphaLeft; values[1] = endpoints.alphaRight
+    values[0] = endpoints.alphaLeft
+    values[1] = endpoints.alphaRight
     const clip = this.resources.wallOcclusionUniforms.uniforms.uClip as Float32Array
-    clip[0] = endpoints.start; clip[1] = endpoints.span
+    clip[0] = endpoints.start
+    clip[1] = endpoints.span
     this.resources.wallOcclusionUniforms.uniforms.uMirror = transform.a < 0 ? 1 : 0
     manager.applyFilter(this, input, output, clear)
   }

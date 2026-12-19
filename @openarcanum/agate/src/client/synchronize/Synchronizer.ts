@@ -7,7 +7,7 @@ import FrameSyncStrategy from './syncStrategies/FrameSyncStrategy'
 const strategies = {
   extrapolate: ExtrapolateStrategy,
   interpolate: InterpolateStrategy,
-  frameSync: FrameSyncStrategy
+  frameSync: FrameSyncStrategy,
 }
 
 export default class Synchronizer {
@@ -20,13 +20,8 @@ export default class Synchronizer {
     this.clientEngine = clientEngine
     this.options = options || {}
     if (!strategies.hasOwnProperty(this.options.sync!)) {
-      throw new Error(
-        `ERROR: unknown synchronzation strategy ${this.options.sync}`
-      )
+      throw new Error(`ERROR: unknown synchronzation strategy ${this.options.sync}`)
     }
-    this.syncStrategy = new strategies[this.options.sync as keyof typeof strategies](
-      this.clientEngine,
-      this.options
-    )
+    this.syncStrategy = new strategies[this.options.sync as keyof typeof strategies](this.clientEngine, this.options)
   }
 }

@@ -14,7 +14,7 @@ const WithAnimation = [
   Enums.Entity.Container,
   Enums.Entity.Projectile,
   Enums.Entity.Pc,
-  Enums.Entity.Npc
+  Enums.Entity.Npc,
 ]
 
 export default class Render extends System {
@@ -24,10 +24,7 @@ export default class Render extends System {
    * @returns {boolean}
    */
   test(entity: Entity) {
-    return(
-      !!entity.visual &&
-      WithAnimation.some(value => value === Enums.Entity.get(entity.base.type)))
-
+    return !!entity.visual && WithAnimation.some(value => value === Enums.Entity.get(entity.base.type))
   }
 
   /**
@@ -83,7 +80,7 @@ export default class Render extends System {
     let {
       base,
       critter: { aiState, movementPath },
-      state: { targetEntity }
+      state: { targetEntity },
     } = entity
 
     let update: VisualClass = {}
@@ -92,7 +89,7 @@ export default class Render extends System {
 
       update = {
         weapon: `Unarmed`,
-        shield: `None`
+        shield: `None`,
         //frame: 0
       }
 
@@ -100,7 +97,6 @@ export default class Render extends System {
       if (aiState.hasAny([AiState.Flags.IsDead])) {
         update.animation = `FallDown`
       } else {
-
         if (aiState.hasAny([AiState.Flags.Moving])) {
           update.animation = `Walk`
 
@@ -119,10 +115,7 @@ export default class Render extends System {
           update.animation = `Attack`
           update.weapon = `Default`
 
-          let velocity = Location.calculateVelocity(
-            base.location,
-            targetEntity.base.location
-          )
+          let velocity = Location.calculateVelocity(base.location, targetEntity.base.location)
 
           let direction = Location.velocityToDirection(velocity)
           update.stage = String(direction)
@@ -195,7 +188,7 @@ export default class Render extends System {
     if (!entity.visual) return
     let {
       base,
-      visual: { classes }
+      visual: { classes },
     } = entity
     if ((entity.scriptOff ?? base.flags?.has?.('Off')) || base.flags?.has?.('Destroyed')) return
     if (base.type === 'Scenery' && entity.scenery?.flags?.has?.('NoAutoAnimate')) return
@@ -218,10 +211,7 @@ export default class Render extends System {
 
         const { location, offset } = base
         //lll('aaa', sprite.iso.isoPosition, dx, dy, offset)
-        sprite.setPosition(
-          location.x * 40 + offset.x,
-          location.y * 40 + offset.y
-        )
+        sprite.setPosition(location.x * 40 + offset.x, location.y * 40 + offset.y)
 
         if (!update.stage && critter?.movementPath.valid() && critter.movementPath.directionName) {
           update.stage = critter.movementPath.directionName

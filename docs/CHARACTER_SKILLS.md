@@ -55,24 +55,24 @@ converted skill array, a weapon or a UI window does not automatically enroll a
 retail actor. A source campaign binding additionally checks that its twelve
 initial basic point counts match the declared progression baseline.
 
-| Index | Skill | Group | Governing attribute |
-| ---: | --- | --- | --- |
-| 0 | Bow | Basic | Dexterity |
-| 1 | Dodge | Basic | Dexterity |
-| 2 | Melee | Basic | Dexterity |
-| 3 | Throwing | Basic | Dexterity |
-| 4 | Backstab | Basic | Dexterity |
-| 5 | Pick Pocket | Basic | Dexterity |
-| 6 | Prowling | Basic | Perception |
-| 7 | Spot Trap | Basic | Perception |
-| 8 | Gambling | Basic | Intelligence |
-| 9 | Haggle | Basic | Willpower |
-| 10 | Heal | Basic | Intelligence |
-| 11 | Persuasion | Basic | Charisma |
-| 12 | Repair | Tech | Intelligence |
-| 13 | Firearms | Tech | Perception |
-| 14 | Pick Locks | Tech | Dexterity |
-| 15 | Disarm Traps | Tech | Perception |
+| Index | Skill        | Group | Governing attribute |
+| ----: | ------------ | ----- | ------------------- |
+|     0 | Bow          | Basic | Dexterity           |
+|     1 | Dodge        | Basic | Dexterity           |
+|     2 | Melee        | Basic | Dexterity           |
+|     3 | Throwing     | Basic | Dexterity           |
+|     4 | Backstab     | Basic | Dexterity           |
+|     5 | Pick Pocket  | Basic | Dexterity           |
+|     6 | Prowling     | Basic | Perception          |
+|     7 | Spot Trap    | Basic | Perception          |
+|     8 | Gambling     | Basic | Intelligence        |
+|     9 | Haggle       | Basic | Willpower           |
+|    10 | Heal         | Basic | Intelligence        |
+|    11 | Persuasion   | Basic | Charisma            |
+|    12 | Repair       | Tech  | Intelligence        |
+|    13 | Firearms     | Tech  | Perception          |
+|    14 | Pick Locks   | Tech  | Dexterity           |
+|    15 | Disarm Traps | Tech  | Perception          |
 
 ## Purchase and effective-value rules
 
@@ -83,13 +83,13 @@ the base level required to buy the next rank. A rejected purchase changes
 neither ranks nor the point bank. There is no refund or decrement command.
 
 | Governing attribute, clamped to 1–20 | Maximum effective skill |
-| --- | ---: |
-| 1–5 | 3 |
-| 6–8 | 7 |
-| 9–11 | 11 |
-| 12–14 | 15 |
-| 15–17 | 19 |
-| 18–20 | 20 |
+| ------------------------------------ | ----------------------: |
+| 1–5                                  |                       3 |
+| 6–8                                  |                       7 |
+| 9–11                                 |                      11 |
+| 12–14                                |                      15 |
+| 15–17                                |                      19 |
+| 18–20                                |                      20 |
 
 The five rank thresholds therefore require governing attributes of at least
 6, 9, 12, 15 and 18. For example, Dexterity 8 permits one Melee rank with base
@@ -156,16 +156,16 @@ executable. It independently matches a 240-byte initialized table window to
 the PE and copied program. The original nine-file analysis project remains
 unchanged. No retail code or asset data is distributed with this document.
 
-| Source address | Verified role |
-| --- | --- |
+| Source address          | Verified role                                                                |
+| ----------------------- | ---------------------------------------------------------------------------- |
 | `004C5FA0` / `004C6000` | Basic invested-point getter/setter; preserve packed bits outside the low six |
-| `004C6680` / `004C66E0` | Tech invested-point getter/setter, including the raw technology-point delta |
-| `004C5E50` / `004C5EB0` | Basic base/effective skill calculation and cap order |
-| `004C6580` / `004C65E0` | Tech base/effective skill calculation and cap order |
-| `004C5F70` | Governing-stat clamp and maximum-skill lookup |
-| `004C64D0` / `004C6B10` | Basic/tech governing-attribute lookup |
-| `004C64B0` / `004C6AF0` | One-point increment costs |
-| `0057ACD0` | Purchase dispatch; debit CP only after the setter returns exact success |
+| `004C6680` / `004C66E0` | Tech invested-point getter/setter, including the raw technology-point delta  |
+| `004C5E50` / `004C5EB0` | Basic base/effective skill calculation and cap order                         |
+| `004C6580` / `004C65E0` | Tech base/effective skill calculation and cap order                          |
+| `004C5F70`              | Governing-stat clamp and maximum-skill lookup                                |
+| `004C64D0` / `004C6B10` | Basic/tech governing-attribute lookup                                        |
+| `004C64B0` / `004C6AF0` | One-point increment costs                                                    |
+| `0057ACD0`              | Purchase dispatch; debit CP only after the setter returns exact success      |
 
 The immutable data facts used here are the twelve governing-stat words at
 `005B6F04`, four at `005B6F34`, and twenty maximum-skill words at `005B6FA4`.

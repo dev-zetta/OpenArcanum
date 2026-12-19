@@ -38,9 +38,19 @@ const COMP_CODE_DEFLATE = 8
 const COMP_CODE_ZSTD = 93
 
 const STORE_EXTENSIONS = new Set([
-  '.png', '.jpg', '.jpeg', '.webp', '.gif',
-  '.mp3', '.ogg', '.flac', '.wav', '.mp4', '.webm',
-  '.fb', '.bin',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+  '.mp3',
+  '.ogg',
+  '.flac',
+  '.wav',
+  '.mp4',
+  '.webm',
+  '.fb',
+  '.bin',
 ])
 
 export interface OamodWriteEntry {
@@ -102,7 +112,12 @@ export function hashOamodPath64(normalizedPath: string): bigint {
   return hash
 }
 
-function chooseCompression(entryPath: string, size: number, explicit: OamodCompression | undefined, defaultText: OamodCompression): OamodCompression {
+function chooseCompression(
+  entryPath: string,
+  size: number,
+  explicit: OamodCompression | undefined,
+  defaultText: OamodCompression,
+): OamodCompression {
   if (explicit) return explicit
   if (size < 96) return 'store'
   const ext = path.posix.extname(entryPath).toLowerCase()
@@ -112,18 +127,25 @@ function chooseCompression(entryPath: string, size: number, explicit: OamodCompr
 
 function compressionToZipMethod(comp: OamodCompression): number {
   switch (comp) {
-    case 'store': return COMP_CODE_STORE
-    case 'deflate': return COMP_CODE_DEFLATE
-    case 'zstd': return COMP_CODE_ZSTD
+    case 'store':
+      return COMP_CODE_STORE
+    case 'deflate':
+      return COMP_CODE_DEFLATE
+    case 'zstd':
+      return COMP_CODE_ZSTD
   }
 }
 
 function zipMethodToCompression(method: number): OamodCompression {
   switch (method) {
-    case COMP_CODE_STORE: return 'store'
-    case COMP_CODE_DEFLATE: return 'deflate'
-    case COMP_CODE_ZSTD: return 'zstd'
-    default: throw new Error(`Unsupported .oamod compression method code: ${method}`)
+    case COMP_CODE_STORE:
+      return 'store'
+    case COMP_CODE_DEFLATE:
+      return 'deflate'
+    case COMP_CODE_ZSTD:
+      return 'zstd'
+    default:
+      throw new Error(`Unsupported .oamod compression method code: ${method}`)
   }
 }
 
@@ -165,17 +187,19 @@ function nextPowerOfTwo(n: number): number {
  *   StringPool:
  *     UTF-8 displayPath bytes (lowerPath is derived ASCII/UTF-8 lowercase)
  */
-function encodeBinaryIndex(records: readonly {
-  path: string
-  lowerPath: string
-  hash64: bigint
-  dataOffset: number
-  packedBytes: number
-  unpackedBytes: number
-  crc: number
-  method: number
-  sha256Buf: Buffer
-}[]): Buffer {
+function encodeBinaryIndex(
+  records: readonly {
+    path: string
+    lowerPath: string
+    hash64: bigint
+    dataOffset: number
+    packedBytes: number
+    unpackedBytes: number
+    crc: number
+    method: number
+    sha256Buf: Buffer
+  }[],
+): Buffer {
   const count = records.length
   const slotCount = nextPowerOfTwo(Math.max(16, count * 2))
   const slotMask = slotCount - 1
@@ -453,7 +477,11 @@ export class OamodArchiveWriter {
   async abort(): Promise<void> {
     this.#closed = true
     if (this.#fd !== null) {
-      try { fs.closeSync(this.#fd) } catch { /* ignore */ }
+      try {
+        fs.closeSync(this.#fd)
+      } catch {
+        /* ignore */
+      }
       this.#fd = null
     }
     await fs.promises.rm(this.#tmpPath, { force: true }).catch(() => {})
@@ -479,7 +507,9 @@ export async function writeOamodArchive(
     }
     prepared.set(lowerPath, { ...item, path: normPath, lowerPath })
   }
-  const sorted = [...prepared.values()].sort((a, b) => (a.lowerPath < b.lowerPath ? -1 : a.lowerPath > b.lowerPath ? 1 : 0))
+  const sorted = [...prepared.values()].sort((a, b) =>
+    a.lowerPath < b.lowerPath ? -1 : a.lowerPath > b.lowerPath ? 1 : 0,
+  )
   const writer = await OamodArchiveWriter.open(outputPath, options)
   try {
     for (const entry of sorted) writer.addEntry(entry)
@@ -550,7 +580,11 @@ export class OamodArchiveReader {
       // Locate EOCD with 16-byte 'OAMD' comment trailer
       let eocdPos = -1
       for (let i = tailLen - 38; i >= 0; i--) {
-        if (tail.readUInt32LE(i) === 0x06054b50 && tail.readUInt16LE(i + 20) === 16 && tail.readUInt32LE(i + 22) === OAMOD_INDEX_MAGIC) {
+        if (
+          tail.readUInt32LE(i) === 0x06054b50 &&
+          tail.readUInt16LE(i + 20) === 16 &&
+          tail.readUInt32LE(i + 22) === OAMOD_INDEX_MAGIC
+        ) {
           eocdPos = i
           break
         }
@@ -568,7 +602,11 @@ export class OamodArchiveReader {
       if (bytesRead !== indexBytes) throw new Error(`Short index read on ${filePath}`)
       return new OamodArchiveReader(resolved, fd, stat.size, indexBuf)
     } catch (err) {
-      try { fs.closeSync(fd) } catch { /* ignore */ }
+      try {
+        fs.closeSync(fd)
+      } catch {
+        /* ignore */
+      }
       throw err
     }
   }
@@ -619,7 +657,11 @@ export class OamodArchiveReader {
   /** O(1) exact lookup by virtual path (case-insensitive). Returns record index or -1. */
   findRecordIndex(virtualPath: string): number {
     let norm: string
-    try { norm = normalizeOamodPath(virtualPath).toLowerCase() } catch { return -1 }
+    try {
+      norm = normalizeOamodPath(virtualPath).toLowerCase()
+    } catch {
+      return -1
+    }
     const targetHash = hashOamodPath64(norm)
     const mask = this.#hashSlotCount - 1
     let slot = Number(targetHash & BigInt(mask))
@@ -655,7 +697,10 @@ export class OamodArchiveReader {
    * O(log N + K) binary-search prefix scan over the sorted binary record table.
    * Ideal for fast directory enumeration and extension/category queries.
    */
-  searchPrefix(prefix = '', options?: { readonly extension?: string; readonly limit?: number }): readonly OamodIndexedRecord[] {
+  searchPrefix(
+    prefix = '',
+    options?: { readonly extension?: string; readonly limit?: number },
+  ): readonly OamodIndexedRecord[] {
     const clean = prefix.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '')
     const lowerPrefix = clean ? `${normalizeOamodPath(clean).toLowerCase()}/` : ''
     const extFilter = options?.extension ? options.extension.toLowerCase() : ''
@@ -765,8 +810,10 @@ export class OamodArchiveReader {
 
     if (range) {
       if (
-        !Number.isSafeInteger(range.offset) || range.offset < 0 ||
-        !Number.isSafeInteger(range.length) || range.length < 0 ||
+        !Number.isSafeInteger(range.offset) ||
+        range.offset < 0 ||
+        !Number.isSafeInteger(range.length) ||
+        range.length < 0 ||
         range.offset + range.length > unpackedBytes
       ) {
         throw new RangeError('Requested byte seek range exceeds entry size')
@@ -808,6 +855,10 @@ export class OamodArchiveReader {
   close(): void {
     if (this.#closed) return
     this.#closed = true
-    try { fs.closeSync(this.#fd) } catch { /* ignore */ }
+    try {
+      fs.closeSync(this.#fd)
+    } catch {
+      /* ignore */
+    }
   }
 }

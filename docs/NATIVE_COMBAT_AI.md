@@ -91,11 +91,11 @@ still needs an attack/movement owner before it can use this combat policy.
 shared AI entry point. Existing movement AI continues to use the same Utility
 and BT library; this adapter delegates execution to the native graph.
 
-| Intent | Gate | Result |
-| --- | --- | --- |
-| `continue-native` | Pending work, committed combat, or movement without an eligible visible enemy | Preserve its continuation; issue no duplicate request |
-| `attack` | Conscious enabled actor/target, same map, permitted Heartbeat, visible within the module range; native idle or admitted local movement7 | Run the small permission/recheck/request tree; native priority3 can interrupt movement2 |
-| `wait` | Otherwise | No action or mutation |
+| Intent            | Gate                                                                                                                                    | Result                                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `continue-native` | Pending work, committed combat, or movement without an eligible visible enemy                                                           | Preserve its continuation; issue no duplicate request                                   |
+| `attack`          | Conscious enabled actor/target, same map, permitted Heartbeat, visible within the module range; native idle or admitted local movement7 | Run the small permission/recheck/request tree; native priority3 can interrupt movement2 |
+| `wait`            | Otherwise                                                                                                                               | No action or mutation                                                                   |
 
 Visibility uses the existing conservative tile ray and current door opacity,
 including corner-side checks. This is a modern module policy, not a claim of
@@ -254,13 +254,13 @@ position setter or substitute route. The private World/Server/Native invocation
 owns the NPC flag writes; Source observations and copied claim data grant no
 mutation permission.
 
-| Reached original branch | Behavior |
-| --- | --- |
-| Closer than the combat separation entry (D16, index 15), original 1-in-20 draw succeeds | Set `0x50000000`, then run the retreat action |
-| Backing off and still too close | Use the original `0x800` solver and queue goal 4 to its rewritten destination |
-| Adequate separation or failed search | Clear only `0x10000000` |
-| Ordinary queued-move refusal | Retain the retreat flag |
-| Fighting resumes | Preserve the separate tactical-throw check and its `0x40000000` clear |
+| Reached original branch                                                                 | Behavior                                                                      |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Closer than the combat separation entry (D16, index 15), original 1-in-20 draw succeeds | Set `0x50000000`, then run the retreat action                                 |
+| Backing off and still too close                                                         | Use the original `0x800` solver and queue goal 4 to its rewritten destination |
+| Adequate separation or failed search                                                    | Clear only `0x10000000`                                                       |
+| Ordinary queued-move refusal                                                            | Retain the retreat flag                                                       |
+| Fighting resumes                                                                        | Preserve the separate tactical-throw check and its `0x40000000` clear         |
 
 The controller retains a running retreat. After arrival it can reassess the
 saved fight focus, clear the retreat bit and attack again. Source idle 2 and
@@ -319,11 +319,11 @@ tables and all six referenced inventory identities. It checks real Manager,
 ScriptEngine and Resource allocations, resource snapshot restore and cleanup.
 The source GUID suffixes and observed values are:
 
-| Source GUID | HP | Fatigue | Effective ST | Effective DX |
-|---|---:|---:|---:|---:|
-| `6A6A451B-0704-11D4-8F1D-00E02920220C` | 39/39 | 111/115 | 5 | 7 |
-| `6A6A451C-0704-11D4-8F1D-00E02920220C` | 25/25 | 43/47 | 5 | 7 |
-| `6A6A451D-0704-11D4-8F1D-00E02920220C` | 25/25 | 43/47 | 5 | 7 |
+| Source GUID                            |    HP | Fatigue | Effective ST | Effective DX |
+| -------------------------------------- | ----: | ------: | -----------: | -----------: |
+| `6A6A451B-0704-11D4-8F1D-00E02920220C` | 39/39 | 111/115 |            5 |            7 |
+| `6A6A451C-0704-11D4-8F1D-00E02920220C` | 25/25 |   43/47 |            5 |            7 |
+| `6A6A451D-0704-11D4-8F1D-00E02920220C` | 25/25 |   43/47 |            5 |            7 |
 
 The two ranged NPC17092 MOBs in the main overworld have `NoFlee` and are explicitly
 refused by this narrower resource profile. The intake harness does not admit
@@ -347,15 +347,15 @@ initial loading window, rejects an actor from another prototype family and rejec
 simultaneous 17208/17092 manifest declarations. Existing 17208 manifests and their
 content-identity prefix retain their previous behavior.
 
-| Role | Original FPS | Frames per direction | Action frame | Source flags |
-|---|---:|---:|---:|---:|
-| Unarmed stand | 6 | 1 | 0 | 0 |
-| Unarmed walk | 17 | 10 | 9 | 2 |
-| Unarmed run | 20 | 10 | 9 | 2 |
-| Default stand | 5 | 5 | 4 | 0 |
-| Default throw | 11 | 11 | 4 | 0 |
-| Default attack | 10 | 9 | 6 | 0 |
-| Default low attack | 10 | 7 | 5 | 0 |
+| Role               | Original FPS | Frames per direction | Action frame | Source flags |
+| ------------------ | -----------: | -------------------: | -----------: | -----------: |
+| Unarmed stand      |            6 |                    1 |            0 |            0 |
+| Unarmed walk       |           17 |                   10 |            9 |            2 |
+| Unarmed run        |           20 |                   10 |            9 |            2 |
+| Default stand      |            5 |                    5 |            4 |            0 |
+| Default throw      |           11 |                   11 |            4 |            0 |
+| Default attack     |           10 |                    9 |            6 |            0 |
+| Default low attack |           10 |                    7 |            5 |            0 |
 
 The private `retail3871.json` content witness uses the unchanged original Schuyler
 sector and complete 30-MOB census, with 251 real Manager allocations. It seals the
@@ -517,12 +517,12 @@ original Unarmed suppliers. The complete manifest has nineteen roles and fifteen
 distinct ART suppliers, with all four palettes, eight directions, pixels and
 signed deltas checked during capture.
 
-| New clip | FPS | Frames per direction | Action frame | Source flags |
-|---|---:|---:|---:|---:|
-| Dagger Stand | 5 | 4 | 3 | 0 |
-| Dagger Walk | 17 | 10 | 9 | 2 |
-| Dagger Attack | 10 | 5 | 3 | 0 |
-| Dagger AttackLow | 10 | 5 | 3 | 0 |
+| New clip         | FPS | Frames per direction | Action frame | Source flags |
+| ---------------- | --: | -------------------: | -----------: | -----------: |
+| Dagger Stand     |   5 |                    4 |            3 |            0 |
+| Dagger Walk      |  17 |                   10 |            9 |            2 |
+| Dagger Attack    |  10 |                    5 |            3 |            0 |
+| Dagger AttackLow |  10 |                    5 |            3 |            0 |
 
 The shared body validator and client sprite selection now accept these Dagger
 roles for the reviewed17208 body. The Human17092 profile keeps its existing
@@ -628,12 +628,12 @@ the original identities and ordering.
 
 Runtime acceptance is bounded:
 
-| Scenario | Current-code evidence |
-| --- | --- |
-| Owned dagger |4026/4029/4033/4034 continue110 normal frames, preserve the public RNG/checkpoints, and witness HP30 to28; no successful self-hit yet |
-| Armed-hit restore |4037 restores exact resource, Script/RNG and Native hashes plus pose/body profile, advances two frames at HP28 and saves again |
-| Owned Human unarmed |4035 restores the previous genuine world, witnesses HP30 to27 and saves; the genuine Native owner rejects out-of-callback field/critical access before foreign suppliers |
-| Existing retail |4036 restores24 captured views, advances HP16 to13 and saves |
+| Scenario            | Current-code evidence                                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Owned dagger        | 4026/4029/4033/4034 continue110 normal frames, preserve the public RNG/checkpoints, and witness HP30 to28; no successful self-hit yet                                    |
+| Armed-hit restore   | 4037 restores exact resource, Script/RNG and Native hashes plus pose/body profile, advances two frames at HP28 and saves again                                           |
+| Owned Human unarmed | 4035 restores the previous genuine world, witnesses HP30 to27 and saves; the genuine Native owner rejects out-of-callback field/critical access before foreign suppliers |
+| Existing retail     | 4036 restores24 captured views, advances HP16 to13 and saves                                                                                                             |
 
 All seven successful scene processes teardown with zero diagnostics and
 unchanged pinned inputs; the owned fixtures also check query and planning
@@ -698,13 +698,13 @@ status/equipment flags still require their own original owners.
 The final API is the frozen 4084 bundle. Verification artifacts are local under
 `local-data/test-results/`:
 
-| Scenario | Evidence |
-| --- | --- |
-| Actual self-hit | `2026-11-08-chunk4077.json`: unchanged 4034 checkpoint/RNG, actor 52 to 51, PC 28 unchanged, FT damage 6, Hit7/Attacked26 self counters and saved 63-percent foreground play |
+| Scenario                                         | Evidence                                                                                                                                                                                                               |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Actual self-hit                                  | `2026-11-08-chunk4077.json`: unchanged 4034 checkpoint/RNG, actor 52 to 51, PC 28 unchanged, FT damage 6, Hit7/Attacked26 self counters and saved 63-percent foreground play                                           |
 | Active-effect fresh restore and continued combat | `2026-11-08-self-cleanup4081.json`: exact resource, Script/RNG, Native and overlay restore; negative flag controls; 12 normal frames; PC critical damage 28 to 24; own effect and Goal 45 retire; public save succeeds |
-| Completed-effect fresh restore | `2026-11-08-self-restore4082.json`: restores the completed state and exact hashes, verifies the cleared physical overlay flag, advances two frames and saves again |
-| Existing retail | `2026-11-08-self-melee-retail4085.json`: the 3420-entity scene restores all 24 checked views, advances PC HP 16 to 13 and saves with the original projectile cleanup policy |
-| Independent Human regression | `2026-11-08-self-melee-human4074.json`: prior 4068 API restores the unchanged 17092 original-npc77-64 fixture and witnesses unarmed HP 30 to 27; its inherited Dagger log labels are historical |
+| Completed-effect fresh restore                   | `2026-11-08-self-restore4082.json`: restores the completed state and exact hashes, verifies the cleared physical overlay flag, advances two frames and saves again                                                     |
+| Existing retail                                  | `2026-11-08-self-melee-retail4085.json`: the 3420-entity scene restores all 24 checked views, advances PC HP 16 to 13 and saves with the original projectile cleanup policy                                            |
+| Independent Human regression                     | `2026-11-08-self-melee-human4074.json`: prior 4068 API restores the unchanged 17092 original-npc77-64 fixture and witnesses unarmed HP 30 to 27; its inherited Dagger log labels are historical                        |
 
 These accepted scenes finish with zero diagnostics, clean teardown, unchanged
 pinned inputs and no remaining query/planning reservations. Existing public
@@ -771,14 +771,14 @@ reject stun damage until its complete runtime binding is implemented.
 
 Local evidence under `local-data/test-results/`:
 
-| Evidence | Scope |
-| --- | --- |
-| `2026-11-08-self-combat4090.json` | Prior 4084 API continues 20 frames from the state417 save, HP 24 to 22 and saves |
-| `2026-11-08-self-combat4095.json` | Updated 4096 API restores exact state, advances 20 frames and saves at HP 22 without diagnostics |
-| `2026-11-08-self-combat4098.json` | Natural critical hit reaches the new PC save path, then stops at unsupported stun flag 64; this is diagnostic evidence, not a successful scene |
-| `2026-11-08-self-prestun4107.json` | Saves an actual earlier pause boundary with the same upcoming critical roll pending |
-| `2026-11-08-self-restore4111.json` | Fresh paused process restores resource, Script/RNG, Native, pose and overlay hashes and saves again |
-| `2026-11-08-self-melee-retail4112.json` | Current-code 3420-entity regression restores all 24 checked views, continues HP 16 to 13 and saves |
+| Evidence                                | Scope                                                                                                                                          |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `2026-11-08-self-combat4090.json`       | Prior 4084 API continues 20 frames from the state417 save, HP 24 to 22 and saves                                                               |
+| `2026-11-08-self-combat4095.json`       | Updated 4096 API restores exact state, advances 20 frames and saves at HP 22 without diagnostics                                               |
+| `2026-11-08-self-combat4098.json`       | Natural critical hit reaches the new PC save path, then stops at unsupported stun flag 64; this is diagnostic evidence, not a successful scene |
+| `2026-11-08-self-prestun4107.json`      | Saves an actual earlier pause boundary with the same upcoming critical roll pending                                                            |
+| `2026-11-08-self-restore4111.json`      | Fresh paused process restores resource, Script/RNG, Native, pose and overlay hashes and saves again                                            |
+| `2026-11-08-self-melee-retail4112.json` | Current-code 3420-entity regression restores all 24 checked views, continues HP 16 to 13 and saves                                             |
 
 All accepted scene processes teardown cleanly with unchanged pinned inputs.
 Verification passes 479 focused cases in 26 fresh capped processes, TS7 strict
@@ -839,7 +839,6 @@ transaction, common-cell dispatch and active-goal checkpoint ownership. The
 natural critical hit from the prior content set still stops at the unsupported
 stun guard. It has not been replayed successfully with this new content, and
 no rendered stun playback is claimed.
-
 
 ## PC stun runtime binding in progress (2026-11-08)
 
@@ -1122,7 +1121,6 @@ same restore comparisons with zero diagnostics, clean teardown and unchanged
 pinned inputs. No stun or death occurred, so neither active runtime path is
 certified by these combat replays.
 
-
 ## Selected PC combat exit and death handoff (2026-11-08)
 
 The trusted-host `leaveAuthorityOriginalPcCombatMode` now executes the original
@@ -1168,7 +1166,6 @@ retail PC, ClientEngine, Scene, Sprite and AssetLoader select the correct atlas
 at each transition. All 13 South-facing palette0 samples match original ART
 pixels exactly on hardware WebGL, with no runtime errors or local advancement.
 This is an isolated viewport witness, not a complete combat/client session.
-
 
 ## Blood content, pooled allocation and references (2026-11-08)
 
@@ -1290,7 +1287,6 @@ Client blood presentation, goal 0, decay/destruction, checkpoint lifecycle and
 the combined death/Dying transaction are still missing. The fatal guard remains
 active. Actual rendered and combat acceptance must follow those integrations.
 
-
 ### Blood presentation through the actual client
 
 Blood has its own optional `nativeBlood` snapshot namespace (version 2).
@@ -1336,7 +1332,6 @@ and per-object frame replication are implemented below. Decay/destruction and
 versioned body persistence are still required. Blood is not yet called by the
 combined fatal-damage/death transaction. This presentation milestone does not
 relax that guard or claim death/corpse gameplay is complete.
-
 
 ### Blood goal0 on the shared authoritative clock
 
@@ -1386,7 +1381,6 @@ The fatal-damage/Dying transaction still does not invoke this path. The next
 section adds blood timer24 and destruction. Versioned body/timer restoration,
 Critter corpse cleanup and the complete death-origin transaction remain absent,
 so the fatal guard stays active.
-
 
 ### Native decay24 and blood destruction
 
@@ -1445,7 +1439,6 @@ Fatal PC/NPC damage, the complete death31 request/interrupt/body ownership,
 Critter corpse inventory, focus-wipe26 runtime and versioned body/timer restore
 still need integration. Public and direct Native checkpoints continue refusing
 blood state; the new typed queue codec alone is not blood save-game support.
-
 
 ## Attacker and PC death-transition frame composition (2026-11-08)
 
@@ -1647,7 +1640,6 @@ fix. Starting clothing is now supported as described below. Full corpse24
 expiration, worn-equipment removal, Critter Destroy2/AI/spell cleanup, general
 NPC death and visual parity remain engine work.
 
-
 ### Genuine starting-clothing placement (Rules101, 2026-11-09)
 
 The actual accepted clothing allocation created by
@@ -1677,7 +1669,6 @@ World schema70, Native image12 and protocol26 keep their existing layouts.
 This supplies the missing starting-inventory placement prerequisite; it does
 not authorize Critter destruction or dispatch the PC corpse24 expiry callback.
 
-
 Verification includes 295 focused/network tests across ten isolated test files,
 strict TS7 checking for the engine and the functional merchant-host test, and a
 production build. Final Rules101 original-data receipts are
@@ -1691,7 +1682,6 @@ the original 3,420-entity map and the existing owned combat fixture; they do not
 establish retail campaign placement or native GPU/Wine visual parity. The wider
 legacy-test strict-typing attempt still reports diagnostics; these results do
 not claim that all repository tests or test type checks pass.
-
 
 ### Critter destruction orchestration and protected inventory (2026-11-09)
 
@@ -1735,7 +1725,6 @@ Binding the PC corpse24 event still requires complete physical Destroyed state,
 Resource/timer bookkeeping, Source observation and restore, and AI/spell/
 animation/presentation cleanup. Full corpse expiration and general NPC death
 remain unimplemented; the new inventory operation is a completed prerequisite.
-
 
 Verification:204 focused tests across eight isolated files, strict TS7 engine
 and new-test checks, declarations and the production engine build pass. Five

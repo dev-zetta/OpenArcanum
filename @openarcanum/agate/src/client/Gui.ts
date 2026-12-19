@@ -2,7 +2,11 @@ import type GameEngine from '../shared/GameEngine'
 import type Entity from '../shared/entity/Entity'
 import type { AssetDescriptor } from '../shared/assets/AssetLoader'
 import type { SpritesheetData } from './isometric/GeometryTypes'
-interface DebugGui { destroy(): void; addFolder(name: string): DebugGui; add(object: object, key: string): unknown }
+interface DebugGui {
+  destroy(): void
+  addFolder(name: string): DebugGui
+  add(object: object, key: string): unknown
+}
 interface GuiWidget {
   hide(): void
   show(): void
@@ -18,7 +22,12 @@ interface GuiWidget {
   getChild(id: string): GuiWidget | undefined
   update(entity: Entity): void
 }
-interface GuiFrame { left: number; top: number; width: number; height: number }
+interface GuiFrame {
+  left: number
+  top: number
+  width: number
+  height: number
+}
 /* global AGate */
 
 import Utils from '../shared/misc/Utils'
@@ -48,8 +57,8 @@ function normalizeGuiKey(raw: string): string {
 
 let DatConfig = {
   Entity: {
-    exclude: [`systems`, `ecs`, `map`]
-  }
+    exclude: [`systems`, `ecs`, `map`],
+  },
 }
 
 class Manager {
@@ -85,13 +94,18 @@ class Manager {
     const assetPath = AGate.getAppPath('gui')
     const assetLoader = this.gameEngine.assetLoader
 
-    const guiMeta = await assetLoader.loadJsonFile(`${assetPath}/gui-images.json`) as Record<string, unknown>
+    const guiMeta = (await assetLoader.loadJsonFile(`${assetPath}/gui-images.json`)) as Record<string, unknown>
 
     for (const [key, entry] of Object.entries(guiMeta)) {
       let sprite: Sprite
       if (Array.isArray(entry)) {
         sprite = new Sprite(key, entry as GuiSpriteFrame[])
-      } else if (entry && typeof entry === 'object' && 'url' in entry && typeof (entry as { url: unknown }).url === 'string') {
+      } else if (
+        entry &&
+        typeof entry === 'object' &&
+        'url' in entry &&
+        typeof (entry as { url: unknown }).url === 'string'
+      ) {
         const typed = entry as { url: string; frames?: GuiSpriteFrame[] }
         const fullUrl = typed.url.includes('://') ? typed.url : AGate.getAppUrl(typed.url)
         sprite = new Sprite(key, typed.frames ?? [], fullUrl)
@@ -104,7 +118,7 @@ class Manager {
 
     try {
       const iconsPath = `${assetPath}/item-icons.json`
-      const iconCatalog = await assetLoader.loadJsonFile(iconsPath) as {
+      const iconCatalog = (await assetLoader.loadJsonFile(iconsPath)) as {
         inventory?: Record<string, { index: number; source: string; url: string; width: number; height: number }>
         schematics?: Record<string, { index: number; source: string; url: string; width: number; height: number }>
       }
@@ -134,7 +148,7 @@ class Manager {
 
     try {
       const portraitsPath = `${assetPath}/portraits.json`
-      const rawPortraits = await assetLoader.loadJsonFile(portraitsPath) as Record<
+      const rawPortraits = (await assetLoader.loadJsonFile(portraitsPath)) as Record<
         string,
         { id: string; url: string; width: number; height: number; big: boolean }
       >
@@ -170,7 +184,7 @@ class Manager {
     let assetLoader = this.gameEngine.assetLoader
     let guiPath = AGate.getAppPath(`Interface`)
 
-    let files = await assetLoader.findFiles(guiPath, `.json`) as string[]
+    let files = (await assetLoader.findFiles(guiPath, `.json`)) as string[]
 
     const descriptors: AssetDescriptor[] = []
     for (let i = 0; i < files.length; i++) {
@@ -187,7 +201,7 @@ class Manager {
         type: `atlas`,
         texture: Utils.isFileExist(`${imageFile}.gif`) ? `${imageFile}.gif` : `${imageFile}.png`,
         data: jsonFile,
-        output: `base64`
+        output: `base64`,
       })
     }
 
@@ -211,7 +225,7 @@ class Manager {
           left: jsonFrame.x,
           top: jsonFrame.y,
           width: jsonFrame.w,
-          height: jsonFrame.h
+          height: jsonFrame.h,
         }
       }
 
@@ -291,7 +305,11 @@ class Manager {
    * @param widget
    */
   addWidget(widget: GuiWidget) {
-    const id = (typeof widget.getId === 'function' ? widget.getId() : '') || widget.widget?.name || widget.widget?.id || widget.get('widget.id')
+    const id =
+      (typeof widget.getId === 'function' ? widget.getId() : '') ||
+      widget.widget?.name ||
+      widget.widget?.id ||
+      widget.get('widget.id')
     if (!id) return
     console.debug(`Adding widget ${id}`)
     this.widgets.set(id, widget)
@@ -395,8 +413,6 @@ class Manager {
     document.body.style.cursor = `url("${sprite.url}") 0 0, auto`
   }
 
-
-
   /**
    *
    * @param object
@@ -463,15 +479,12 @@ class Manager {
 
     let position = sprite.getGlobalPosition()
 
-
     dialogWin.createChild({
       id: entity.id,
       type: `dialog-bubble`,
       position: [position.x, position.y],
       value: `${entity.id}`,
-      options: {
-
-      }
+      options: {},
     })
   }
 
@@ -500,9 +513,6 @@ class Manager {
 
     widget.update(entity)
   }
-
-
-
 }
 
 export default Manager
