@@ -117,6 +117,7 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'end-turn',
   'called-shot',
   'drain-fatigue',
+  'use-consumable',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -1553,6 +1554,87 @@ export default class BetaGameplayRuntime {
                     },
                   ]
                 : [],
+          }
+        }
+
+        case 'use-consumable': {
+          const rawName = typeof raw.itemName === 'string' && raw.itemName.trim() ? raw.itemName.trim() : 'Healing Salve'
+          const lower = rawName.toLowerCase()
+          let hpDelta = 0
+          let fatigueDelta = 0
+          let curedPoison = false
+          let wokeUp = false
+          let buff: {
+            readonly id: string
+            readonly label: string
+            readonly speedBonus: number
+            readonly fatigueReductionPct: number
+            readonly durationMinutes: number
+          } | null = null
+
+          if (/fatigue\s*limiter|energizer/i.test(lower)) {
+            fatigueDelta = 24
+            buff = {
+              id: 'fatigue-limiter',
+              label: 'Fatigue Limiter (-50% FT drain)',
+              speedBonus: 0,
+              fatigueReductionPct: 50,
+              durationMinutes: 30,
+            }
+          } else if (/fatigue\s*restor|stamina/i.test(lower)) {
+            fatigueDelta = 20
+          } else if (/poison\s*cure|antidote|cure\s*all/i.test(lower)) {
+            curedPoison = true
+            hpDelta = /cure\s*all/i.test(lower) ? 25 : 6
+          } else if (/haste|vivifier|awareness|elixir|tonic/i.test(lower)) {
+            hpDelta = /vivifier|elixir/i.test(lower) ? 18 : 0
+            fatigueDelta = /vivifier/i.test(lower) ? 15 : 8
+            buff = {
+              id: /haste/i.test(lower) ? 'haste' : /vivifier/i.test(lower) ? 'vivifier' : 'tonic',
+              label: /haste/i.test(lower)
+                ? 'Potion of Haste (+4 Speed)'
+                : /vivifier/i.test(lower)
+                  ? 'Vivifier (+1 All Stats)'
+                  : `${rawName} (+2 Speed)`,
+              speedBonus: /haste/i.test(lower) ? 4 : 2,
+              fatigueReductionPct: 0,
+              durationMinutes: 20,
+            }
+          } else {
+            hpDelta = /greater|wonder\s*drug/i.test(lower) ? 35 : 18
+          }
+
+          const beforeHp = actor.hitPoints
+          const beforeFt = actor.fatiguePoints
+          const wasUnc = actor.unconscious
+          if (hpDelta > 0) actor.hitPoints = Math.min(actor.maxHitPoints, actor.hitPoints + hpDelta)
+          if (fatigueDelta > 0) {
+            actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + fatigueDelta)
+            if (wasUnc && actor.fatiguePoints > 0) {
+              actor.unconscious = false
+              wokeUp = true
+            }
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'use-consumable',
+              itemName: rawName,
+              hpRestored: actor.hitPoints - beforeHp,
+              fatigueRestored: actor.fatiguePoints - beforeFt,
+              curedPoison,
+              wokeUp,
+              buff,
+              hitPoints: actor.hitPoints,
+              maxHitPoints: actor.maxHitPoints,
+              fatiguePoints: actor.fatiguePoints,
+              maxFatigue: actor.maxFatigue,
+              unconscious: actor.unconscious,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:potion', sourceTile: ctx.location }],
           }
         }
 

@@ -273,6 +273,7 @@ async function cliMain(): Promise<void> {
       critical: { type: 'string' },
       gait: { type: 'string' },
       amount: { type: 'string' },
+      stone: { type: 'string' },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -404,6 +405,12 @@ async function cliMain(): Promise<void> {
         ...(typeof values.gait === 'string' ? { gait: values.gait } : {}),
         ...(typeof values.amount === 'string' ? { amount: Number(values.amount) } : {}),
         ...(values.recover ? { recover: true } : {}),
+      })
+      break
+    case 'consumable':
+      result = await callPlaytestApi('POST', '/consumable', {
+        ...(typeof values.item === 'string' ? { itemName: values.item } : typeof values.name === 'string' ? { itemName: values.name } : {}),
+        ...(typeof values.stone === 'string' ? { extraStone: Number(values.stone) } : {}),
       })
       break
     case 'thievery':

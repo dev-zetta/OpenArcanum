@@ -951,6 +951,14 @@ export class AuthoritativeGuiBridge {
   private recentActiveSkills: [string, string] = ['prowl', 'pickpocket']
   private movementGait: 'walk' | 'run' = 'run'
   private lastCriticalCallout: string | null = null
+  private activeTonicBuffs: Array<{
+    readonly id: string
+    readonly label: string
+    readonly speedBonus: number
+    readonly fatigueReductionPct: number
+    readonly durationMinutes: number
+  }> = []
+  private extraCarriedStone = 0
   private hoveredDrumCaption = ''
   private openingVirgilTriggered = false
   private readonly mapDialogueBindings = new Map<
@@ -3379,6 +3387,81 @@ export class AuthoritativeGuiBridge {
       calendar: { day: cal.day, hour: cal.hour, minute: cal.minute },
       hp: [nextVm.healthVial.current, nextVm.healthVial.max],
       fatigue: [nextVm.fatigueVial.current, nextVm.fatigueVial.max],
+    }
+  }
+
+  private computeEncumbranceStatus(weight: number, capacity: number): {
+    readonly band: 'none' | 'light' | 'moderate' | 'medium' | 'significant' | 'heavy' | 'severe' | 'overloaded'
+    readonly speedPenalty: number
+    readonly fatigueMult: number
+    readonly cannotRun: boolean
+  } {
+    const ratio = capacity > 0 ? weight / capacity : 0
+    if (ratio > 1) return { band: 'overloaded', speedPenalty: 6, fatigueMult: 3, cannotRun: true }
+    if (ratio >= 0.9) return { band: 'severe', speedPenalty: 4, fatigueMult: 2.5, cannotRun: false }
+    if (ratio >= 0.75) return { band: 'heavy', speedPenalty: 3, fatigueMult: 2, cannotRun: false }
+    if (ratio >= 0.6) return { band: 'significant', speedPenalty: 2, fatigueMult: 1.5, cannotRun: false }
+    if (ratio >= 0.45) return { band: 'medium', speedPenalty: 1, fatigueMult: 1.25, cannotRun: false }
+    if (ratio >= 0.3) return { band: 'moderate', speedPenalty: 1, fatigueMult: 1, cannotRun: false }
+    if (ratio >= 0.15) return { band: 'light', speedPenalty: 0, fatigueMult: 1, cannotRun: false }
+    return { band: 'none', speedPenalty: 0, fatigueMult: 1, cannotRun: false }
+  }
+
+  setExtraCarriedStone(stone: number): { readonly ok: true; readonly extraStone: number } {
+    this.extraCarriedStone = Math.max(0, Math.min(20000, Math.trunc(stone)))
+    this.scheduleSync(0)
+    return { ok: true, extraStone: this.extraCarriedStone }
+  }
+
+  async useConsumableItem(itemName: string): Promise<{
+    readonly ok: boolean
+    readonly itemName: string
+    readonly hpRestored: number
+    readonly fatigueRestored: number
+    readonly curedPoison: boolean
+    readonly wokeUp: boolean
+    readonly buff: { readonly id: string; readonly label: string; readonly speedBonus: number; readonly fatigueReductionPct: number; readonly durationMinutes: number } | null
+    readonly hp: readonly [number, number]
+    readonly fatigue: readonly [number, number]
+    readonly activeBuffs: readonly string[]
+  }> {
+    const cleanName = itemName.trim() || 'Healing Salve'
+    const res = (await this.dispatchBeta('use-consumable', { itemName: cleanName })) as {
+      itemName?: string
+      hpRestored?: number
+      fatigueRestored?: number
+      curedPoison?: boolean
+      wokeUp?: boolean
+      buff?: { readonly id: string; readonly label: string; readonly speedBonus: number; readonly fatigueReductionPct: number; readonly durationMinutes: number } | null
+      hitPoints?: number
+      maxHitPoints?: number
+      fatiguePoints?: number
+      maxFatigue?: number
+    } | null
+    if (res?.curedPoison) this.poisonLevel = 0
+    if (res?.buff) {
+      this.activeTonicBuffs = [...this.activeTonicBuffs.filter(b => b.id !== res.buff!.id), res.buff]
+    }
+    const parts: string[] = []
+    if ((res?.hpRestored ?? 0) > 0) parts.push(`+${res!.hpRestored} HP`)
+    if ((res?.fatigueRestored ?? 0) > 0) parts.push(`+${res!.fatigueRestored} FT`)
+    if (res?.curedPoison) parts.push('Poison cured')
+    if (res?.wokeUp) parts.push('Regained consciousness')
+    if (res?.buff) parts.push(res.buff.label)
+    this.pushLog(`Used ${cleanName}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}.`)
+    this.scheduleSync(0)
+    const vm = this.controller.viewModel
+    return {
+      ok: true,
+      itemName: res?.itemName ?? cleanName,
+      hpRestored: res?.hpRestored ?? 0,
+      fatigueRestored: res?.fatigueRestored ?? 0,
+      curedPoison: Boolean(res?.curedPoison),
+      wokeUp: Boolean(res?.wokeUp),
+      buff: res?.buff ?? null,
+      hp: [res?.hitPoints ?? vm.healthVial.current, res?.maxHitPoints ?? vm.healthVial.max],
+      fatigue: [res?.fatiguePoints ?? vm.fatigueVial.current, res?.maxFatigue ?? vm.fatigueVial.max],
+      activeBuffs: this.activeTonicBuffs.map(b => b.label),
     }
   }
 
@@ -14289,21 +14372,31 @@ export class AuthoritativeGuiBridge {
                 return sum + perUnit * Math.max(1, item.quantity ?? 1)
               }, 0)
         const totalItemCount = items.length > 0 ? items.length : snapItems.length
-        const weight =
+        const baseWeight =
           carry && carry.supported && (carry.weight > 0 || totalItemCount === 0)
             ? Math.round(carry.weight)
             : Math.round(estimatedItemsWeight)
-        const capacity = carry && carry.supported && carry.capacity > 0 ? Math.round(carry.capacity) : st * 500
-        const ratio = capacity > 0 ? weight / capacity : 0
-        const encLabel =
-          ratio > 1 ? 'overloaded' : ratio > 0.75 ? 'heavy' : ratio > 0.5 ? 'medium' : ratio > 0.25 ? 'light' : 'none'
+        const weight = baseWeight + this.extraCarriedStone
+        const capacity = carry && carry.supported && carry.capacity > 0 ? Math.round(carry.capacity) : Math.max(300, Math.min(10000, st * 500))
+        const enc = this.computeEncumbranceStatus(weight, capacity)
+        const tonicSpeedBonus = this.activeTonicBuffs.reduce((s, b) => s + b.speedBonus, 0)
+        const effSpeed = Math.max(1, dx - enc.speedPenalty + tonicSpeedBonus)
+        const encColor =
+          enc.band === 'overloaded'
+            ? '#ff6b6b'
+            : enc.band === 'severe' || enc.band === 'heavy'
+              ? '#f4a246'
+              : enc.band === 'significant' || enc.band === 'medium'
+                ? '#f4d258'
+                : '#d8cfb8'
+        const speedSuffix = tonicSpeedBonus > 0 ? ` (+${tonicSpeedBonus})` : enc.speedPenalty > 0 ? ` (-${enc.speedPenalty})` : ''
         setOverlayHtml(
           dollHost,
           `
-          <div class="oa-pdoll-summary">
+          <div class="oa-pdoll-summary" data-encumbrance-band="${enc.band}" data-carried-weight="${weight}" data-carry-capacity="${capacity}">
             <div>Total weight: ${weight} stone</div>
-            <div>Encumbrance: ${encLabel} (${capacity})</div>
-            <div>Speed: ${dx}</div>
+            <div style="color:${encColor}">Encumbrance: ${enc.band} (${capacity})</div>
+            <div>Speed: ${effSpeed}${speedSuffix}</div>
           </div>`,
         )
       }

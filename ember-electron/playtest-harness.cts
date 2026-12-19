@@ -703,6 +703,24 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /consumable') {
+        const body = await readJsonBody(req)
+        const itemName = typeof body.itemName === 'string' && body.itemName.trim() ? body.itemName.trim() : ''
+        const extraStone = typeof body.extraStone === 'number' && Number.isFinite(body.extraStone) ? body.extraStone : undefined
+        const { contents } = requireContents()
+        const consumableResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(extraStone !== undefined)}) {
+            const wRes = bridge.setExtraCarriedStone(${JSON.stringify(extraStone ?? 0)});
+            if (!${JSON.stringify(itemName)}) return wRes;
+          }
+          return await bridge.useConsumableItem(${JSON.stringify(itemName || 'Healing Salve')});
+        })()`)
+        sendJson(res, 200, { consumableResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'
@@ -1307,9 +1325,11 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             } else if (s === 'sleep' || s === 'rest') {
               bridge.openWindow?.('rest');
             } else if (s === 'saves' || s === 'loadgame') {
-              bridge.openWindow?.('saves');
+              bridge?.openWindow?.('saves');
+            } else if (s === 'mainmenu' || s === 'newchar') {
+              // Pre-game screens are already mounted before start-game; no in-game bridge window needed
             }
-            bridge.scheduleSync?.(0);
+            bridge?.scheduleSync?.(0);
           })()`)
 
           win.setContentSize(800, 600)

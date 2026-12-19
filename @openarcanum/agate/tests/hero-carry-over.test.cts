@@ -610,3 +610,45 @@ test('running fatigue exhaustion knocks actor unconscious, blocks attacks, and c
   assert.equal(awakeActor.unconscious, false)
   assert.equal(awakeActor.fatiguePoints, 12)
 })
+
+test('use-consumable applies Healing Salve, Fatigue Restorer wake-up, Poison Cure, and Potion of Haste buffs', () => {
+  const runtime = makeRuntime()
+  // Self-hit + exhaust actor to test Healing Salve & Fatigue Restorer wake-up
+  runtime.executeCommand('called-shot', { targetId: 'npc:wolf', zone: 'none', baseDamage: 12, forceCritical: 'self-hit' }, ctxFor())
+  runtime.executeCommand('drain-fatigue', { amount: 200, reason: 'run' }, ctxFor())
+  const before = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor
+  assert.equal(before.unconscious, true)
+  assert.equal(before.fatiguePoints, 0)
+
+  const ftRes = runtime.executeCommand('use-consumable', { itemName: 'Fatigue Restorer' }, ctxFor())
+  assert.equal(ftRes.ok, true)
+  if (ftRes.ok) {
+    const r = ftRes.result as Record<string, unknown>
+    assert.equal(r.wokeUp, true)
+    assert.equal(r.unconscious, false)
+    assert.equal((r.fatigueRestored as number) > 0, true)
+  }
+
+  const healRes = runtime.executeCommand('use-consumable', { itemName: 'Healing Salve' }, ctxFor())
+  assert.equal(healRes.ok, true)
+  if (healRes.ok) {
+    const r = healRes.result as Record<string, unknown>
+    assert.equal((r.hpRestored as number) > 0, true)
+  }
+
+  const cureRes = runtime.executeCommand('use-consumable', { itemName: 'Poison Cure' }, ctxFor())
+  assert.equal(cureRes.ok, true)
+  if (cureRes.ok) {
+    const r = cureRes.result as Record<string, unknown>
+    assert.equal(r.curedPoison, true)
+  }
+
+  const hasteRes = runtime.executeCommand('use-consumable', { itemName: 'Potion of Haste' }, ctxFor())
+  assert.equal(hasteRes.ok, true)
+  if (hasteRes.ok) {
+    const r = hasteRes.result as Record<string, unknown>
+    const buff = r.buff as { id: string; speedBonus: number } | null
+    assert.equal(buff?.id, 'haste')
+    assert.equal(buff?.speedBonus, 4)
+  }
+})
