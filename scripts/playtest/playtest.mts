@@ -278,6 +278,10 @@ async function cliMain(): Promise<void> {
       'reaction-delta': { type: 'string' },
       'fine-attire': { type: 'boolean', default: false },
       weight: { type: 'string' },
+      damage: { type: 'string' },
+      material: { type: 'string' },
+      ticks: { type: 'string' },
+      cure: { type: 'boolean', default: false },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -430,6 +434,20 @@ async function cliMain(): Promise<void> {
         action: values.action === 'pickup' ? 'pickup' : 'drop',
         ...(typeof values.item === 'string' ? { itemName: values.item } : typeof values.name === 'string' ? { itemName: values.name } : {}),
         ...(typeof values.weight === 'string' ? { weight: Number(values.weight) } : {}),
+      })
+      break
+    case 'bash':
+      result = await callPlaytestApi('POST', '/bash', {
+        ...(typeof values.target === 'string' ? { objectId: values.target } : {}),
+        ...(typeof values.damage === 'string' ? { damage: Number(values.damage) } : {}),
+        ...(typeof values.material === 'string' ? { material: values.material } : {}),
+      })
+      break
+    case 'poison':
+      result = await callPlaytestApi('POST', '/poison', {
+        ...(typeof values.poison === 'string' ? { applyPoison: Number(values.poison) } : {}),
+        ...(typeof values.ticks === 'string' ? { ticks: Number(values.ticks) } : {}),
+        ...(values.cure ? { cure: true } : {}),
       })
       break
     case 'thievery':

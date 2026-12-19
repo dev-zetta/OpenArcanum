@@ -757,6 +757,39 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /bash') {
+        const body = await readJsonBody(req)
+        const objectId = typeof body.objectId === 'string' && body.objectId.trim() ? body.objectId.trim() : 'chest:locked-oak'
+        const { contents } = requireContents()
+        const bashResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.bashWorldObject(${JSON.stringify(objectId)}, ${JSON.stringify({
+            ...(typeof body.damage === 'number' ? { damage: body.damage } : {}),
+            ...(typeof body.material === 'string' ? { material: body.material } : {}),
+            ...(typeof body.maxHp === 'number' ? { maxHp: body.maxHp } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { bashResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /poison') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const poisonResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.tickPoisonStatus(${JSON.stringify({
+            ...(typeof body.applyPoison === 'number' ? { applyPoison: body.applyPoison } : {}),
+            ...(typeof body.ticks === 'number' ? { ticks: body.ticks } : {}),
+            ...(body.cure === true ? { cure: true } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { poisonResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'

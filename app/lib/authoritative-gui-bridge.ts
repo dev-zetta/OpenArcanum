@@ -3485,6 +3485,59 @@ export class AuthoritativeGuiBridge {
     return { ok: true, ...res, extraCarriedStone: this.extraCarriedStone }
   }
 
+  async bashWorldObject(
+    objectId: string,
+    options?: { readonly damage?: number; readonly material?: string; readonly maxHp?: number },
+  ): Promise<Record<string, unknown>> {
+    const equippedWeapon = this.getUnifiedInventoryItems().find(i => i.equippedSlot === 'weapon')
+    const unarmed = !equippedWeapon
+    const res = (await this.dispatchBeta('bash-object', {
+      objectId: objectId.trim() || 'door:locked',
+      ...(typeof options?.damage === 'number' ? { damage: options.damage } : {}),
+      ...(options?.material ? { material: options.material } : {}),
+      ...(typeof options?.maxHp === 'number' ? { maxHp: options.maxHp } : {}),
+      unarmed,
+    })) as {
+      objectId?: string
+      damageDealt?: number
+      remainingHp?: number
+      maxHp?: number
+      broken?: boolean
+      weaponWear?: number
+      selfHandDamage?: number
+    } | null
+    if (equippedWeapon && (res?.weaponWear ?? 0) > 0) {
+      this.degradeItemDurability(equippedWeapon, res!.weaponWear!)
+    }
+    if (res?.broken) {
+      this.pushLog(`Smashed ${res.objectId} open! (${res.damageDealt} dmg — lock shattered, nearby NPCs alerted)`)
+    } else {
+      this.pushLog(
+        `Bashed ${res?.objectId ?? objectId} for ${res?.damageDealt ?? 0} dmg (${res?.remainingHp ?? 0}/${res?.maxHp ?? 30} HP left)${(res?.selfHandDamage ?? 0) > 0 ? ` — bruised hands (-${res!.selfHandDamage} HP)` : ''}.`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: true, ...(res ?? {}) }
+  }
+
+  async tickPoisonStatus(options?: { readonly applyPoison?: number; readonly ticks?: number; readonly cure?: boolean }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('poison-tick', {
+      ...(typeof options?.applyPoison === 'number' ? { applyPoison: options.applyPoison } : {}),
+      ...(typeof options?.ticks === 'number' ? { ticks: options.ticks } : {}),
+      ...(options?.cure === true ? { cure: true } : {}),
+    })) as { poisonLevel?: number; damageTaken?: number; cured?: boolean; hitPoints?: number; maxHitPoints?: number } | null
+    if (res && typeof res.poisonLevel === 'number') {
+      this.poisonLevel = res.poisonLevel
+    }
+    if (res?.cured) {
+      this.pushLog('Poison purged cleanly from your bloodstream!')
+    } else if ((res?.damageTaken ?? 0) > 0) {
+      this.pushLog(`Venom courses through your veins: -${res!.damageTaken} HP (Poison ${res!.poisonLevel ?? 0} remaining).`)
+    }
+    this.scheduleSync(0)
+    return { ok: true, ...(res ?? {}) }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string

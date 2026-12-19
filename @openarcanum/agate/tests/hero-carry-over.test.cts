@@ -684,3 +684,37 @@ test('adjust-social computes reaction/haggle pricing and follower loyalty, and g
   const okPickup = runtime.executeCommand('pickup-ground-item', { itemName: 'Iron Anvil', carriedWeight: 500 }, ctxFor())
   assert.equal(okPickup.ok, true)
 })
+
+test('bash-object smashes locked containers/doors and poison-tick applies DoT until cured', () => {
+  const runtime = makeRuntime()
+  const bash1 = runtime.executeCommand('bash-object', { objectId: 'chest:oak-1', maxHp: 25, damage: 15, material: 'wood' }, ctxFor())
+  assert.equal(bash1.ok, true)
+  if (bash1.ok) {
+    const r = bash1.result as Record<string, unknown>
+    assert.equal(r.broken, false)
+    assert.equal(r.remainingHp, 10)
+  }
+  const bash2 = runtime.executeCommand('bash-object', { objectId: 'chest:oak-1', maxHp: 25, damage: 15, material: 'wood' }, ctxFor())
+  assert.equal(bash2.ok, true)
+  if (bash2.ok) {
+    const r = bash2.result as Record<string, unknown>
+    assert.equal(r.broken, true)
+    assert.equal(r.unlocked, true)
+  }
+
+  const startHp = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor.hitPoints
+  const pTick = runtime.executeCommand('poison-tick', { applyPoison: 24, ticks: 2 }, ctxFor())
+  assert.equal(pTick.ok, true)
+  if (pTick.ok) {
+    const r = pTick.result as Record<string, unknown>
+    assert.equal((r.damageTaken as number) >= 3, true)
+    assert.equal((r.hitPoints as number) < startHp, true)
+  }
+  const pCure = runtime.executeCommand('poison-tick', { cure: true }, ctxFor())
+  assert.equal(pCure.ok, true)
+  if (pCure.ok) {
+    const r = pCure.result as Record<string, unknown>
+    assert.equal(r.cured, true)
+    assert.equal(r.poisonLevel, 0)
+  }
+})

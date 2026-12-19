@@ -121,6 +121,8 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'adjust-social',
   'drop-ground-item',
   'pickup-ground-item',
+  'bash-object',
+  'poison-tick',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -346,6 +348,8 @@ export default class BetaGameplayRuntime {
     string,
     { id: string; name: string; weight: number; mapId: string; tile: readonly [number, number] }
   >()
+  readonly #objectDurability = new Map<string, { hp: number; maxHp: number; broken: boolean }>()
+  readonly #actorPoison = new Map<string, number>()
   #activeEncounter: BetaOverlandEncounterSnapshot | null = null
   readonly #dialogueSessions = new Map<
     string,
@@ -1617,6 +1621,7 @@ export default class BetaGameplayRuntime {
           const beforeFt = actor.fatiguePoints
           const wasUnc = actor.unconscious
           if (hpDelta > 0) actor.hitPoints = Math.min(actor.maxHitPoints, actor.hitPoints + hpDelta)
+          if (curedPoison) this.#actorPoison.set(ctx.actorId, 0)
           if (fatigueDelta > 0) {
             actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + fatigueDelta)
             if (wasUnc && actor.fatiguePoints > 0) {
@@ -1774,6 +1779,113 @@ export default class BetaGameplayRuntime {
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:pickup-item', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'bash-object': {
+          if (actor.unconscious) {
+            return { ok: false, code: 'UNCONSCIOUS', message: 'Cannot bash objects while unconscious.' }
+          }
+          const objectId = typeof raw.objectId === 'string' && raw.objectId.trim() ? raw.objectId.trim() : 'door:locked'
+          const maxHp = typeof raw.maxHp === 'number' && Number.isFinite(raw.maxHp) ? Math.max(10, Math.trunc(raw.maxHp)) : 30
+          const st = Math.max(1, actor.attributes.strength ?? 8)
+          const rawDmg = typeof raw.damage === 'number' && Number.isFinite(raw.damage) ? Math.max(1, Math.trunc(raw.damage)) : Math.max(6, Math.round(st * 1.5))
+          const material = typeof raw.material === 'string' ? raw.material.trim().toLowerCase() : 'wood'
+          const unarmed = raw.unarmed === true
+          const cur = this.#objectDurability.get(objectId) ?? { hp: maxHp, maxHp, broken: false }
+          const nextHp = Math.max(0, cur.hp - rawDmg)
+          const broken = nextHp <= 0
+          this.#objectDurability.set(objectId, { hp: nextHp, maxHp: cur.maxHp, broken })
+          const weaponWear = unarmed ? 0 : material === 'iron' || material === 'stone' ? 6 : 2
+          const selfHandDamage = unarmed ? (material === 'iron' || material === 'stone' ? 3 : 1) : 0
+          if (selfHandDamage > 0) {
+            actor.hitPoints = Math.max(1, actor.hitPoints - selfHandDamage)
+          }
+          actor.fatiguePoints = Math.max(0, actor.fatiguePoints - 2)
+          if (broken) {
+            const lock = this.#locks.get(objectId)
+            if (lock) lock.locked = false
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'bash-object',
+              objectId,
+              damageDealt: rawDmg,
+              remainingHp: nextHp,
+              maxHp: cur.maxHp,
+              broken,
+              unlocked: broken,
+              weaponWear,
+              selfHandDamage,
+              noiseAlertedNearby: true,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: broken ? 'sfx:bash-break' : 'sfx:bash-hit',
+                sourceTile: ctx.location,
+              },
+            ],
+          }
+        }
+
+        case 'poison-tick': {
+          const cure = raw.cure === true
+          const applyPoison = typeof raw.applyPoison === 'number' && Number.isFinite(raw.applyPoison) ? Math.max(0, Math.trunc(raw.applyPoison)) : 0
+          const ticks = typeof raw.ticks === 'number' && Number.isFinite(raw.ticks) ? Math.max(0, Math.min(20, Math.trunc(raw.ticks))) : 1
+          let poison = this.#actorPoison.get(ctx.actorId) ?? 0
+          if (cure) {
+            poison = 0
+            this.#actorPoison.set(ctx.actorId, 0)
+            this.#touched = true
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'poison-tick',
+                cured: true,
+                poisonLevel: 0,
+                damageTaken: 0,
+                hitPoints: actor.hitPoints,
+                maxHitPoints: actor.maxHitPoints,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+              audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:potion', sourceTile: ctx.location }],
+            }
+          }
+          if (applyPoison > 0) poison = Math.min(100, poison + applyPoison)
+          const cn = Math.max(1, actor.attributes.constitution ?? 8)
+          const decayPerTick = Math.max(2, Math.floor(cn / 2))
+          let totalDamage = 0
+          for (let i = 0; i < ticks && poison > 0; i++) {
+            const dmg = Math.max(1, Math.ceil(poison / 12))
+            totalDamage += dmg
+            actor.hitPoints = Math.max(1, actor.hitPoints - dmg)
+            poison = Math.max(0, poison - decayPerTick)
+          }
+          this.#actorPoison.set(ctx.actorId, poison)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'poison-tick',
+              cured: false,
+              poisonLevel: poison,
+              damageTaken: totalDamage,
+              hitPoints: actor.hitPoints,
+              maxHitPoints: actor.maxHitPoints,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues:
+              totalDamage > 0
+                ? [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:poison-tick', sourceTile: ctx.location }]
+                : [],
           }
         }
 
