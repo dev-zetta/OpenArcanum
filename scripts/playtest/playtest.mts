@@ -274,6 +274,10 @@ async function cliMain(): Promise<void> {
       gait: { type: 'string' },
       amount: { type: 'string' },
       stone: { type: 'string' },
+      'alignment-delta': { type: 'string' },
+      'reaction-delta': { type: 'string' },
+      'fine-attire': { type: 'boolean', default: false },
+      weight: { type: 'string' },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -411,6 +415,21 @@ async function cliMain(): Promise<void> {
       result = await callPlaytestApi('POST', '/consumable', {
         ...(typeof values.item === 'string' ? { itemName: values.item } : typeof values.name === 'string' ? { itemName: values.name } : {}),
         ...(typeof values.stone === 'string' ? { extraStone: Number(values.stone) } : {}),
+      })
+      break
+    case 'social':
+      result = await callPlaytestApi('POST', '/social', {
+        ...(typeof values['alignment-delta'] === 'string' ? { alignmentDelta: Number(values['alignment-delta']) } : {}),
+        ...(typeof values['reaction-delta'] === 'string' ? { reactionDelta: Number(values['reaction-delta']) } : {}),
+        ...(typeof values.npc === 'string' ? { npcId: values.npc } : {}),
+        ...(values['fine-attire'] ? { wearingFineAttire: true } : {}),
+      })
+      break
+    case 'ground-item':
+      result = await callPlaytestApi('POST', '/ground-item', {
+        action: values.action === 'pickup' ? 'pickup' : 'drop',
+        ...(typeof values.item === 'string' ? { itemName: values.item } : typeof values.name === 'string' ? { itemName: values.name } : {}),
+        ...(typeof values.weight === 'string' ? { weight: Number(values.weight) } : {}),
       })
       break
     case 'thievery':
@@ -576,6 +595,30 @@ async function cliMain(): Promise<void> {
         ...(typeof values.threshold === 'string' ? { threshold: Number(values.threshold) } : {}),
       })
       break
+    case 'parity-suite': {
+      const outDir = typeof values['out-dir'] === 'string' && values['out-dir'].trim() ? values['out-dir'].trim() : 'oracle-parity-suite'
+      const screens = ['hud', 'inventory', 'character', 'tech', 'spells', 'logbook', 'schematics', 'pause', 'saves', 'spells-drum']
+      const rows: Array<{ screen: string; uiChromeMatchPct: number; meanAbsRgbError: number; triptych: string }> = []
+      for (const s of screens) {
+        const res = (await callPlaytestApi('POST', '/parity-compare', { screen: s, outDir })) as {
+          chromeMetrics?: { matchPercent?: number; meanAbsRgbError?: number }
+          triptychPath?: string
+        }
+        rows.push({
+          screen: s,
+          uiChromeMatchPct: res.chromeMetrics?.matchPercent ?? 0,
+          meanAbsRgbError: res.chromeMetrics?.meanAbsRgbError ?? 0,
+          triptych: res.triptychPath ?? '',
+        })
+      }
+      const avgMatch = Number((rows.reduce((sum, r) => sum + r.uiChromeMatchPct, 0) / Math.max(1, rows.length)).toFixed(2))
+      const resolvedOut = path.resolve(REPO_ROOT, 'local-data/research', outDir.replace(/^(?:\.\/)?local-data\/research\/+/, ''))
+      fs.mkdirSync(resolvedOut, { recursive: true })
+      const scorecardPath = path.join(resolvedOut, 'oracle-parity-scorecard.json')
+      result = { generatedAt: new Date().toISOString(), screensTested: rows.length, averageUiChromeMatchPct: avgMatch, scorecardPath, screens: rows }
+      fs.writeFileSync(scorecardPath, JSON.stringify(result, null, 2) + '\n', 'utf8')
+      break
+    }
     case 'stop':
       result = await stopPlaytestSession()
       break

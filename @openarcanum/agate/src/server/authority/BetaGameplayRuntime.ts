@@ -118,6 +118,9 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'called-shot',
   'drain-fatigue',
   'use-consumable',
+  'adjust-social',
+  'drop-ground-item',
+  'pickup-ground-item',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -337,6 +340,12 @@ export default class BetaGameplayRuntime {
   readonly #npcAi = new GeneralNpcAiAndTravelCoordinator()
   readonly #npcActivities = new Map<string, string>()
   readonly #techStates = new Map<string, ActorTechState>()
+  readonly #actorAlignments = new Map<string, number>()
+  readonly #npcReactions = new Map<string, number>()
+  readonly #groundItems = new Map<
+    string,
+    { id: string; name: string; weight: number; mapId: string; tile: readonly [number, number] }
+  >()
   #activeEncounter: BetaOverlandEncounterSnapshot | null = null
   readonly #dialogueSessions = new Map<
     string,
@@ -1635,6 +1644,136 @@ export default class BetaGameplayRuntime {
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:potion', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'adjust-social': {
+          const prevAlign = this.#actorAlignments.get(ctx.actorId) ?? 0
+          const alignDelta = typeof raw.alignmentDelta === 'number' && Number.isFinite(raw.alignmentDelta) ? Math.trunc(raw.alignmentDelta) : 0
+          const alignment = clampInt(prevAlign + alignDelta, -100, 100)
+          this.#actorAlignments.set(ctx.actorId, alignment)
+
+          const npcId = typeof raw.npcId === 'string' && raw.npcId.trim() ? raw.npcId.trim() : 'npc:virgil'
+          const reactionDelta = typeof raw.reactionDelta === 'number' && Number.isFinite(raw.reactionDelta) ? Math.trunc(raw.reactionDelta) : 0
+          const beauty = actor.attributes.beauty ?? 8
+          const derived = this.#heroDerivedStats(actor)
+          const beautyMod = derived?.reactionModifier ?? Math.round((beauty - 10) * 3.5)
+          const raceMod = /half-?orc|half-?ogre/i.test(actor.race) ? -10 : 0
+          const attireMod = raw.wearingFineAttire === true ? 20 : 0
+          const baseDefault = clampInt(50 + beautyMod + raceMod + attireMod, 0, 100)
+          const prevReaction = this.#npcReactions.get(npcId) ?? baseDefault
+          const reaction = clampInt(prevReaction + reactionDelta, 0, 100)
+          this.#npcReactions.set(npcId, reaction)
+
+          const reactionBand =
+            reaction <= 15
+              ? 'Hate'
+              : reaction <= 30
+                ? 'Hostile'
+                : reaction <= 44
+                  ? 'Suspicious'
+                  : reaction <= 55
+                    ? 'Neutral'
+                    : reaction <= 74
+                      ? 'Courteous'
+                      : reaction <= 89
+                        ? 'Warm'
+                        : 'Love'
+
+          const haggleRanks = actor.skills.haggle?.ranks ?? 0
+          const buyMultiplier = Number(Math.max(0.65, Math.min(1.4, 1 - haggleRanks * 0.06 + (50 - reaction) * 0.004)).toFixed(3))
+          const sellMultiplier = Number(Math.max(0.3, Math.min(0.85, 0.5 + haggleRanks * 0.06 + (reaction - 50) * 0.004)).toFixed(3))
+
+          // Authentic Arcanum 004ADB50 follower loyalty check (Persuasion Master bypasses)
+          const persuasionMaster = actor.skills.persuasion?.training === 'master'
+          const followerAlignment = typeof raw.followerAlignment === 'number' && Number.isFinite(raw.followerAlignment) ? Math.trunc(raw.followerAlignment) : 20
+          let loyaltyStatus: 'allowed' | 'too-good' | 'too-bad' | 'reaction-warning' = 'allowed'
+          if (!persuasionMaster) {
+            if (reaction <= 20) loyaltyStatus = 'reaction-warning'
+            else if (followerAlignment >= 15 && alignment <= -30) loyaltyStatus = 'too-bad'
+            else if (followerAlignment <= -15 && alignment >= 30) loyaltyStatus = 'too-good'
+          }
+
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'adjust-social',
+              alignment,
+              npcId,
+              reaction,
+              reactionBand,
+              beautyMod,
+              raceMod,
+              attireMod,
+              buyMultiplier,
+              sellMultiplier,
+              loyaltyStatus,
+              persuasionMasterBypass: persuasionMaster,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:button' }],
+          }
+        }
+
+        case 'drop-ground-item': {
+          const itemName = typeof raw.itemName === 'string' && raw.itemName.trim() ? raw.itemName.trim() : 'Heavy Iron Ballast'
+          const weight = typeof raw.weight === 'number' && Number.isFinite(raw.weight) ? Math.max(0, Math.trunc(raw.weight)) : 100
+          const id = `ground:${Date.now().toString(36)}:${this.#groundItems.size + 1}`
+          const entry = { id, name: itemName, weight, mapId: ctx.mapId, tile: ctx.location }
+          this.#groundItems.set(id, entry)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'drop-ground-item',
+              dropped: entry,
+              groundItemCount: this.#groundItems.size,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:drop-item', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'pickup-ground-item': {
+          const query = typeof raw.itemId === 'string' && raw.itemId.trim() ? raw.itemId.trim() : typeof raw.itemName === 'string' ? raw.itemName.trim() : ''
+          const qLow = query.toLowerCase()
+          let hit: { id: string; name: string; weight: number; mapId: string; tile: readonly [number, number] } | null = null
+          for (const g of this.#groundItems.values()) {
+            if (!qLow || g.id === query || g.name.toLowerCase().includes(qLow)) {
+              hit = g
+              break
+            }
+          }
+          if (!hit) {
+            return { ok: false, code: 'NOT_FOUND', message: `Ground item "${query}" not found.` }
+          }
+          const st = Math.max(1, actor.attributes.strength ?? 8)
+          const capacity = Math.max(300, Math.min(10000, st * 500))
+          const carriedWeight = typeof raw.carriedWeight === 'number' && Number.isFinite(raw.carriedWeight) ? Math.max(0, Math.trunc(raw.carriedWeight)) : 0
+          if (carriedWeight + hit.weight > capacity) {
+            return {
+              ok: false,
+              code: 'TOO_HEAVY',
+              message: `Cannot pick up ${hit.name} (${hit.weight} st): exceeds carrying capacity (${carriedWeight + hit.weight} / ${capacity} st).`,
+            }
+          }
+          this.#groundItems.delete(hit.id)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'pickup-ground-item',
+              pickedUp: hit,
+              carriedWeightAfter: carriedWeight + hit.weight,
+              capacity,
+              groundItemCount: this.#groundItems.size,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:pickup-item', sourceTile: ctx.location }],
           }
         }
 

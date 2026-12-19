@@ -959,6 +959,8 @@ export class AuthoritativeGuiBridge {
     readonly durationMinutes: number
   }> = []
   private extraCarriedStone = 0
+  private pcAlignment = 0
+  private readonly groundDroppedItems = new Map<string, { readonly id: string; readonly name: string; readonly weight: number }>()
   private hoveredDrumCaption = ''
   private openingVirgilTriggered = false
   private readonly mapDialogueBindings = new Map<
@@ -3411,6 +3413,76 @@ export class AuthoritativeGuiBridge {
     this.extraCarriedStone = Math.max(0, Math.min(20000, Math.trunc(stone)))
     this.scheduleSync(0)
     return { ok: true, extraStone: this.extraCarriedStone }
+  }
+
+  async adjustSocialState(options: {
+    readonly alignmentDelta?: number
+    readonly npcId?: string
+    readonly reactionDelta?: number
+    readonly wearingFineAttire?: boolean
+    readonly followerAlignment?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('adjust-social', {
+      ...(typeof options.alignmentDelta === 'number' ? { alignmentDelta: options.alignmentDelta } : {}),
+      ...(options.npcId ? { npcId: options.npcId } : {}),
+      ...(typeof options.reactionDelta === 'number' ? { reactionDelta: options.reactionDelta } : {}),
+      ...(options.wearingFineAttire ? { wearingFineAttire: true } : {}),
+      ...(typeof options.followerAlignment === 'number' ? { followerAlignment: options.followerAlignment } : {}),
+    })) as Record<string, unknown> | null
+    if (res && typeof res.alignment === 'number') {
+      this.pcAlignment = res.alignment
+    }
+    const loyalty = typeof res?.loyaltyStatus === 'string' ? res.loyaltyStatus : 'allowed'
+    const npcLabel = typeof res?.npcId === 'string' ? res.npcId : 'Follower'
+    if (loyalty === 'too-bad') {
+      this.pushLog(`${npcLabel} warns: "Your dark deeds disgust me! Mend your ways or I shall leave!" (Alignment ${this.pcAlignment})`)
+    } else if (loyalty === 'too-good') {
+      this.pushLog(`${npcLabel} sneers: "All this charity makes me ill — do not push my patience!" (Alignment ${this.pcAlignment})`)
+    } else if (loyalty === 'reaction-warning') {
+      this.pushLog(`${npcLabel} glares coldly (Reaction ${String(res?.reaction ?? 0)} — ${String(res?.reactionBand ?? 'Hostile')}): loyalty strained!`)
+    } else {
+      this.pushLog(
+        `Social update: ${npcLabel} Reaction ${String(res?.reaction ?? 50)} (${String(res?.reactionBand ?? 'Neutral')}), Buy ×${String(res?.buyMultiplier ?? 1)} / Sell ×${String(res?.sellMultiplier ?? 0.5)}, Alignment ${this.pcAlignment}.`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: true, ...(res ?? {}) }
+  }
+
+  async dropGroundItem(itemName: string, weight: number): Promise<Record<string, unknown>> {
+    const cleanWeight = Math.max(0, Math.trunc(weight))
+    const res = (await this.dispatchBeta('drop-ground-item', { itemName, weight: cleanWeight })) as {
+      dropped?: { id: string; name: string; weight: number }
+      groundItemCount?: number
+    } | null
+    if (res?.dropped) {
+      this.groundDroppedItems.set(res.dropped.id, res.dropped)
+      this.extraCarriedStone = Math.max(0, this.extraCarriedStone - res.dropped.weight)
+      this.pushLog(`Dropped ${res.dropped.name} (${res.dropped.weight} stone) onto the ground.`)
+    }
+    this.scheduleSync(0)
+    return { ok: true, ...(res ?? {}), extraCarriedStone: this.extraCarriedStone }
+  }
+
+  async pickupGroundItem(itemQuery: string): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('pickup-ground-item', {
+      itemName: itemQuery,
+      carriedWeight: this.extraCarriedStone,
+    })) as {
+      pickedUp?: { id: string; name: string; weight: number }
+      carriedWeightAfter?: number
+      capacity?: number
+    } | null
+    if (!res?.pickedUp) {
+      this.pushLog(`Cannot pick up ${itemQuery}: too heavy or not on the ground!`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'TOO_HEAVY', error: `Cannot pick up ${itemQuery} (exceeds carry capacity or missing)` }
+    }
+    this.groundDroppedItems.delete(res.pickedUp.id)
+    this.extraCarriedStone += res.pickedUp.weight
+    this.pushLog(`Picked up ${res.pickedUp.name} (+${res.pickedUp.weight} stone).`)
+    this.scheduleSync(0)
+    return { ok: true, ...res, extraCarriedStone: this.extraCarriedStone }
   }
 
   async useConsumableItem(itemName: string): Promise<{

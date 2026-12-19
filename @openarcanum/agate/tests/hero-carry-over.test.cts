@@ -652,3 +652,35 @@ test('use-consumable applies Healing Salve, Fatigue Restorer wake-up, Poison Cur
     assert.equal(buff?.speedBonus, 4)
   }
 })
+
+test('adjust-social computes reaction/haggle pricing and follower loyalty, and ground drop/pickup enforces carry capacity', () => {
+  const runtime = makeRuntime()
+  // Fine attire boosts reaction & improves barter pricing
+  const polite = runtime.executeCommand('adjust-social', { npcId: 'npc:ristezze', wearingFineAttire: true }, ctxFor())
+  assert.equal(polite.ok, true)
+  if (polite.ok) {
+    const r = polite.result as Record<string, unknown>
+    assert.equal((r.reaction as number) >= 60, true)
+    assert.equal((r.buyMultiplier as number) < 1, true)
+    assert.equal(r.loyaltyStatus, 'allowed')
+  }
+
+  // Evil alignment shift triggers good follower loyalty warning (004ADB50)
+  const evil = runtime.executeCommand('adjust-social', { npcId: 'npc:virgil', alignmentDelta: -45, followerAlignment: 25 }, ctxFor())
+  assert.equal(evil.ok, true)
+  if (evil.ok) {
+    const r = evil.result as Record<string, unknown>
+    assert.equal(r.alignment, -45)
+    assert.equal(r.loyaltyStatus, 'too-bad')
+  }
+
+  // Drop 3000-stone ballast and verify pickup rejects when overloaded (> 4000 cap at ST 8) and succeeds when room exists
+  const drop = runtime.executeCommand('drop-ground-item', { itemName: 'Iron Anvil', weight: 3000 }, ctxFor())
+  assert.equal(drop.ok, true)
+  const tooHeavy = runtime.executeCommand('pickup-ground-item', { itemName: 'Iron Anvil', carriedWeight: 2000 }, ctxFor())
+  assert.equal(tooHeavy.ok, false)
+  if (!tooHeavy.ok) assert.equal(tooHeavy.code, 'TOO_HEAVY')
+
+  const okPickup = runtime.executeCommand('pickup-ground-item', { itemName: 'Iron Anvil', carriedWeight: 500 }, ctxFor())
+  assert.equal(okPickup.ok, true)
+})

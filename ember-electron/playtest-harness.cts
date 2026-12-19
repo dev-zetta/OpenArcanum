@@ -721,6 +721,42 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /social') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const socialResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.adjustSocialState(${JSON.stringify({
+            ...(typeof body.alignmentDelta === 'number' ? { alignmentDelta: body.alignmentDelta } : {}),
+            ...(typeof body.npcId === 'string' ? { npcId: body.npcId } : {}),
+            ...(typeof body.reactionDelta === 'number' ? { reactionDelta: body.reactionDelta } : {}),
+            ...(body.wearingFineAttire === true ? { wearingFineAttire: true } : {}),
+            ...(typeof body.followerAlignment === 'number' ? { followerAlignment: body.followerAlignment } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { socialResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /ground-item') {
+        const body = await readJsonBody(req)
+        const action = body.action === 'pickup' ? 'pickup' : 'drop'
+        const itemName = typeof body.itemName === 'string' && body.itemName.trim() ? body.itemName.trim() : 'Heavy Iron Ballast'
+        const weight = typeof body.weight === 'number' && Number.isFinite(body.weight) ? body.weight : 100
+        const { contents } = requireContents()
+        const groundResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(action)} === 'pickup') {
+            return await bridge.pickupGroundItem(${JSON.stringify(itemName)});
+          }
+          return await bridge.dropGroundItem(${JSON.stringify(itemName)}, ${JSON.stringify(weight)});
+        })()`)
+        sendJson(res, 200, { groundResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'
