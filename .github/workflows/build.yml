@@ -9,15 +9,15 @@ jobs:
       matrix:
         include:
           - name: Build and desktop smoke
-            shard: ''
+            shard: ""
           - name: Unit tests 1/4
-            shard: '1/4'
+            shard: "1/4"
           - name: Unit tests 2/4
-            shard: '2/4'
+            shard: "2/4"
           - name: Unit tests 3/4
-            shard: '3/4'
+            shard: "3/4"
           - name: Unit tests 4/4
-            shard: '4/4'
+            shard: "4/4"
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
@@ -47,6 +47,8 @@ jobs:
             sudo install -o root -g root -m 0644 "$profile_file" /etc/apparmor.d/openarcanum-electron
             sudo apparmor_parser -r /etc/apparmor.d/openarcanum-electron
           fi
+      - run: npm run check:code
+        if: matrix.shard == ''
       - run: npm run typecheck
         if: matrix.shard == ''
       - run: npm test

@@ -1,0 +1,97 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "maxSize": 4194304,
+    "includes": [
+      "**",
+      "!!**/dist",
+      "!!**/dist-electron",
+      "!!**/dist-config",
+      "!!**/compiled-scripts",
+      "!!**/tmp",
+      "!!**/local-data",
+      "!!**/local-tmp",
+      "!!**/vendor",
+      "!!**/skills",
+      "!!**/tools",
+      "!!**/node_modules",
+      "!!@openarcanum/agate/src/libs/PSON",
+      "!!@openarcanum/agate/src/shared/entity/schemas/entity_generated.js",
+      "!!@openarcanum/asset-db/assets",
+      "!!@openarcanum/asset-db/data",
+      "!!examples/**/data",
+      "!!translations",
+      "!!config/environment.js",
+      "!!config/targets.js",
+      "!!config/project.js",
+      "!!config/flexi.js",
+      "!!config/ember-intl.js",
+      "!!ember-cli-build.mjs",
+      "!!ember-cli-build.mjs.map",
+      "!!package-lock.json",
+      "!!**/*.scss",
+      "!!**/*.html"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineEnding": "lf",
+    "lineWidth": 120
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        "noConstantCondition": "warn",
+        "noConstructorReturn": "warn",
+        "noInnerDeclarations": "warn",
+        "noUnreachable": "warn",
+        "noUnsafeFinally": "warn",
+        "noVoidTypeReturn": "warn",
+        "useYield": "warn"
+      },
+      "suspicious": {
+        "noAssignInExpressions": "warn",
+        "noControlCharactersInRegex": "off",
+        "noDebugger": "warn",
+        "noDoubleEquals": "warn",
+        "noExplicitAny": "warn",
+        "noImplicitAnyLet": "warn",
+        "noRedeclare": "warn",
+        "noSelfCompare": "warn",
+        "noShadowRestrictedNames": "warn",
+        "noSparseArray": "warn",
+        "noThenProperty": "off",
+        "noUnsafeDeclarationMerging": "warn",
+        "useIterableCallbackReturn": "warn"
+      },
+      "style": {
+        "noNonNullAssertion": "warn"
+      }
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "asNeeded",
+      "arrowParentheses": "asNeeded",
+      "trailingCommas": "all"
+    }
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "off"
+      }
+    }
+  }
+}
