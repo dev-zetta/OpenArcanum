@@ -790,6 +790,41 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /reload') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const reloadResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.reloadEquippedWeapon(${JSON.stringify({
+            ...(typeof body.weaponId === 'string' ? { weaponId: body.weaponId } : {}),
+            ...(typeof body.ammoKind === 'string' ? { ammoKind: body.ammoKind } : {}),
+            ...(typeof body.capacity === 'number' ? { capacity: body.capacity } : {}),
+            ...(typeof body.reserve === 'number' ? { reserve: body.reserve } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { reloadResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /headline') {
+        const body = await readJsonBody(req)
+        const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : 'HERO OF SHROUDED HILLS FREES THE BRIDGE!'
+        const { contents } = requireContents()
+        const headlineResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.publishTarantianHeadline(${JSON.stringify({
+            title,
+            ...(typeof body.body === 'string' ? { body: body.body } : {}),
+            ...(typeof body.reputation === 'string' ? { reputation: body.reputation } : {}),
+            openReader: body.openReader !== false,
+          })});
+        })()`)
+        sendJson(res, 200, { headlineResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'

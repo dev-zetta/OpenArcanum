@@ -4241,11 +4241,17 @@ html[data-oa-parity-800x600="true"] {
   }
 
   #gui [data-id="inventoryWin"] {
-    left: 352px !important;
+    left: 358px !important;
     right: auto !important;
     top: 41px !important;
     bottom: auto !important;
     margin: 0 !important;
+  }
+
+  #gui [data-id="characterEditor"] [data-id="skillsTab"],
+  #gui [data-id="characterEditor"] [data-id="disciplinesTab"],
+  #gui [data-id="characterEditor"] [data-id="spellsTab"] {
+    top: 63px !important;
   }
 
   .oa-modal-window-chrome--400 {

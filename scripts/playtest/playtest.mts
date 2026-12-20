@@ -282,6 +282,13 @@ async function cliMain(): Promise<void> {
       material: { type: 'string' },
       ticks: { type: 'string' },
       cure: { type: 'boolean', default: false },
+      weapon: { type: 'string' },
+      'ammo-kind': { type: 'string' },
+      capacity: { type: 'string' },
+      reserve: { type: 'string' },
+      title: { type: 'string' },
+      body: { type: 'string' },
+      reputation: { type: 'string' },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -448,6 +455,21 @@ async function cliMain(): Promise<void> {
         ...(typeof values.poison === 'string' ? { applyPoison: Number(values.poison) } : {}),
         ...(typeof values.ticks === 'string' ? { ticks: Number(values.ticks) } : {}),
         ...(values.cure ? { cure: true } : {}),
+      })
+      break
+    case 'reload':
+      result = await callPlaytestApi('POST', '/reload', {
+        ...(typeof values.weapon === 'string' ? { weaponId: values.weapon } : {}),
+        ...(typeof values['ammo-kind'] === 'string' ? { ammoKind: values['ammo-kind'] } : {}),
+        ...(typeof values.capacity === 'string' ? { capacity: Number(values.capacity) } : {}),
+        ...(typeof values.reserve === 'string' ? { reserve: Number(values.reserve) } : {}),
+      })
+      break
+    case 'headline':
+      result = await callPlaytestApi('POST', '/headline', {
+        ...(typeof values.title === 'string' ? { title: values.title } : {}),
+        ...(typeof values.body === 'string' ? { body: values.body } : {}),
+        ...(typeof values.reputation === 'string' ? { reputation: values.reputation } : {}),
       })
       break
     case 'thievery':

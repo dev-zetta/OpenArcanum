@@ -123,6 +123,8 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'pickup-ground-item',
   'bash-object',
   'poison-tick',
+  'reload-weapon',
+  'publish-headline',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -350,6 +352,19 @@ export default class BetaGameplayRuntime {
   >()
   readonly #objectDurability = new Map<string, { hp: number; maxHp: number; broken: boolean }>()
   readonly #actorPoison = new Map<string, number>()
+  readonly #weaponMagazines = new Map<
+    string,
+    { weaponId: string; ammoKind: 'bullets' | 'arrows' | 'fuel' | 'charges'; loaded: number; capacity: number; reserve: number }
+  >()
+  readonly #tarantianHeadlines: Array<{ id: string; issue: number; title: string; body: string; reputation?: string; publishedDay: number }> = [
+    {
+      id: 'issue-1-zephyr',
+      issue: 1,
+      title: 'IFS ZEPHYR DESTROYED IN FLAMES NEAR SHROUDED HILLS!',
+      body: 'Witnesses report unknown flying machines attacking the luxury zephyr en route to Tarant. Authorities seek any lone survivor.',
+      publishedDay: 1,
+    },
+  ]
   #activeEncounter: BetaOverlandEncounterSnapshot | null = null
   readonly #dialogueSessions = new Map<
     string,
@@ -1886,6 +1901,85 @@ export default class BetaGameplayRuntime {
               totalDamage > 0
                 ? [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:poison-tick', sourceTile: ctx.location }]
                 : [],
+          }
+        }
+
+        case 'reload-weapon': {
+          const weaponId = typeof raw.weaponId === 'string' && raw.weaponId.trim() ? raw.weaponId.trim() : 'fine-revolver'
+          const ammoKind: 'bullets' | 'arrows' | 'fuel' | 'charges' =
+            raw.ammoKind === 'arrows' || raw.ammoKind === 'fuel' || raw.ammoKind === 'charges' ? raw.ammoKind : 'bullets'
+          const capacity = typeof raw.capacity === 'number' && Number.isFinite(raw.capacity) ? Math.max(1, Math.min(60, Math.trunc(raw.capacity))) : 6
+          const existing = this.#weaponMagazines.get(ctx.actorId) ?? {
+            weaponId,
+            ammoKind,
+            loaded: 0,
+            capacity,
+            reserve: typeof raw.reserve === 'number' && Number.isFinite(raw.reserve) ? Math.max(0, Math.trunc(raw.reserve)) : 24,
+          }
+          const reserve = typeof raw.reserve === 'number' && Number.isFinite(raw.reserve) ? Math.max(0, Math.trunc(raw.reserve)) : existing.reserve
+          const currentLoaded = typeof raw.loaded === 'number' && Number.isFinite(raw.loaded) ? Math.max(0, Math.min(capacity, Math.trunc(raw.loaded))) : existing.loaded
+          const needed = Math.max(0, capacity - currentLoaded)
+          if (reserve <= 0 && needed > 0) {
+            return { ok: false, code: 'OUT_OF_AMMO', message: `Out of ${ammoKind} — cannot reload ${weaponId}.` }
+          }
+          const transfer = Math.min(needed, reserve)
+          const next = { weaponId, ammoKind, loaded: currentLoaded + transfer, capacity, reserve: reserve - transfer }
+          this.#weaponMagazines.set(ctx.actorId, next)
+          if (this.#combatScheduler.snapshot().active) {
+            const spent = this.#combatScheduler.spendAction(ctx.actorId, 2, true)
+            actor.fatiguePoints = spent.remainingFatigue
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'reload-weapon',
+              weaponId: next.weaponId,
+              ammoKind: next.ammoKind,
+              reloadedCount: transfer,
+              loaded: next.loaded,
+              capacity: next.capacity,
+              reserve: next.reserve,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:reload', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'publish-headline': {
+          const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : 'HERO OF SHROUDED HILLS FREES THE BRIDGE!'
+          const body =
+            typeof raw.body === 'string' && raw.body.trim()
+              ? raw.body.trim()
+              : 'Constable Owens credits a resourceful traveler with breaking Lukan the Witless and reopening commerce toward Tarant.'
+          const reputation = typeof raw.reputation === 'string' && raw.reputation.trim() ? raw.reputation.trim() : undefined
+          const cal = this.#worldClock.now()
+          const entry = {
+            id: `issue-${this.#tarantianHeadlines.length + 1}`,
+            issue: this.#tarantianHeadlines.length + 1,
+            title,
+            body,
+            ...(reputation ? { reputation } : {}),
+            publishedDay: cal.day,
+          }
+          this.#tarantianHeadlines.push(entry)
+          if (reputation && !actor.reputations.includes(reputation)) {
+            actor.reputations = [...actor.reputations, reputation]
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'publish-headline',
+              published: entry,
+              totalIssues: this.#tarantianHeadlines.length,
+              headlines: [...this.#tarantianHeadlines],
+              reputations: [...actor.reputations],
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:paper' }],
           }
         }
 

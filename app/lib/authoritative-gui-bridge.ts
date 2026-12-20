@@ -3538,6 +3538,68 @@ export class AuthoritativeGuiBridge {
     return { ok: true, ...(res ?? {}) }
   }
 
+  async reloadEquippedWeapon(options?: {
+    readonly weaponId?: string
+    readonly ammoKind?: 'bullets' | 'arrows' | 'fuel' | 'charges'
+    readonly capacity?: number
+    readonly reserve?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('reload-weapon', {
+      ...(options?.weaponId ? { weaponId: options.weaponId } : {}),
+      ...(options?.ammoKind ? { ammoKind: options.ammoKind } : {}),
+      ...(typeof options?.capacity === 'number' ? { capacity: options.capacity } : {}),
+      ...(typeof options?.reserve === 'number' ? { reserve: options.reserve } : {}),
+    })) as { weaponId?: string; ammoKind?: string; reloadedCount?: number; loaded?: number; capacity?: number; reserve?: number } | null
+    if (!res) {
+      this.pushLog('Reload failed: out of ammunition!')
+      this.scheduleSync(0)
+      return { ok: false, code: 'OUT_OF_AMMO', error: 'Out of ammunition' }
+    }
+    this.pushLog(
+      `Reloaded ${res.weaponId ?? 'Firearm'}: +${res.reloadedCount ?? 0} ${res.ammoKind ?? 'bullets'} (${res.loaded ?? 0}/${res.capacity ?? 6} loaded, ${res.reserve ?? 0} reserve).`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async publishTarantianHeadline(options: {
+    readonly title: string
+    readonly body?: string
+    readonly reputation?: string
+    readonly openReader?: boolean
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('publish-headline', {
+      title: options.title,
+      ...(options.body ? { body: options.body } : {}),
+      ...(options.reputation ? { reputation: options.reputation } : {}),
+    })) as {
+      published?: { issue: number; title: string; body: string; reputation?: string; publishedDay: number }
+      totalIssues?: number
+      headlines?: readonly { issue: number; title: string; body: string; publishedDay: number }[]
+    } | null
+    if (res?.published) {
+      this.recordedRumors.push(`The Tarantian #${res.published.issue}: ${res.published.title}`)
+      this.pushLog(
+        `Extra! The Tarantian Issue #${res.published.issue}: "${res.published.title}"${res.published.reputation ? ` [Reputation Earned: ${res.published.reputation}]` : ''}`,
+      )
+      if (options.openReader !== false) {
+        const pages = (res.headlines ?? [res.published])
+          .slice()
+          .reverse()
+          .map(h => `ISSUE #${h.issue} (Day ${h.publishedDay})\n\n${h.title}\n\n${h.body}`)
+        this.activeWrittenDoc = {
+          title: 'The Tarantian — Special Edition',
+          kind: 'newspaper',
+          pages,
+        }
+        this.writtenPageIndex = 0
+        this.openWindow('written')
+      }
+    }
+    this.scheduleSync(0)
+    return { ok: true, ...(res ?? {}) }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string

@@ -718,3 +718,29 @@ test('bash-object smashes locked containers/doors and poison-tick applies DoT un
     assert.equal(r.poisonLevel, 0)
   }
 })
+
+test('reload-weapon loads firearm magazines from reserve and publish-headline adds Tarantian issues & reputations', () => {
+  const runtime = makeRuntime()
+  const emptyReload = runtime.executeCommand('reload-weapon', { weaponId: 'fine-revolver', capacity: 6, reserve: 0 }, ctxFor())
+  assert.equal(emptyReload.ok, false)
+  if (!emptyReload.ok) assert.equal(emptyReload.code, 'OUT_OF_AMMO')
+
+  const okReload = runtime.executeCommand('reload-weapon', { weaponId: 'fine-revolver', capacity: 6, reserve: 18 }, ctxFor())
+  assert.equal(okReload.ok, true)
+  if (okReload.ok) {
+    const r = okReload.result as Record<string, unknown>
+    assert.equal(r.loaded, 6)
+    assert.equal(r.reserve, 12)
+  }
+
+  const news = runtime.executeCommand('publish-headline', {
+    title: 'HERO OF SHROUDED HILLS FREES THE BRIDGE!',
+    reputation: 'Hero of Shrouded Hills',
+  }, ctxFor())
+  assert.equal(news.ok, true)
+  if (news.ok) {
+    const r = news.result as Record<string, unknown>
+    assert.equal(r.totalIssues, 2)
+    assert.equal((r.reputations as string[]).includes('Hero of Shrouded Hills'), true)
+  }
+})
