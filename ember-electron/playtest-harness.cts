@@ -1084,6 +1084,64 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /backstab') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const backstabResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.performBackstab(${JSON.stringify({
+            ...(typeof body.targetName === 'string' ? { targetName: body.targetName } : {}),
+            ...(body.weaponKind === 'dagger' || body.weaponKind === 'sword' || body.weaponKind === 'axe' || body.weaponKind === 'firearm'
+              ? { weaponKind: body.weaponKind }
+              : {}),
+            ...(typeof body.behindTarget === 'boolean' ? { behindTarget: body.behindTarget } : {}),
+            ...(typeof body.prowling === 'boolean' ? { prowling: body.prowling } : {}),
+            ...(typeof body.baseDamage === 'number' ? { baseDamage: body.baseDamage } : {}),
+            ...(typeof body.ranksOverride === 'number' ? { ranksOverride: body.ranksOverride } : {}),
+            ...(body.trainingOverride === 'none' || body.trainingOverride === 'apprentice' || body.trainingOverride === 'expert' || body.trainingOverride === 'master'
+              ? { trainingOverride: body.trainingOverride }
+              : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { backstabResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /rumors') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const rumorResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.evaluateRumors(${JSON.stringify({
+            ...(typeof body.town === 'string' ? { town: body.town } : {}),
+            ...(typeof body.reaction === 'number' ? { reaction: body.reaction } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { rumorResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /damage-resistance') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const resistanceResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.resolveDamageResistance(${JSON.stringify({
+            ...(body.channel === 'normal' || body.channel === 'fire' || body.channel === 'electrical' || body.channel === 'poison' || body.channel === 'magick'
+              ? { channel: body.channel }
+              : {}),
+            ...(typeof body.rawDamage === 'number' ? { rawDamage: body.rawDamage } : {}),
+            ...(typeof body.resistance === 'number' ? { resistance: body.resistance } : {}),
+            ...(typeof body.armorClass === 'number' ? { armorClass: body.armorClass } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { resistanceResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'

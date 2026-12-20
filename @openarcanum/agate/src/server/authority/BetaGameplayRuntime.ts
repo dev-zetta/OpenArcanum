@@ -142,6 +142,9 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'degrade-equipment',
   'evaluate-lighting',
   'grant-party-xp',
+  'perform-backstab',
+  'evaluate-rumors',
+  'resolve-damage-resistance',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -388,6 +391,7 @@ export default class BetaGameplayRuntime {
   readonly #activeMaintainedSlots = new Map<string, Array<{ spellName: string; upkeepPerTick: number }>>()
   readonly #equipmentCondition = new Map<string, { itemName: string; condition: number; maxCondition: number; broken: boolean; unbreakable: boolean }>()
   readonly #followerProgression = new Map<string, { name: string; scheme: string; level: number; xp: number; maxHp: number; upgrades: string[] }>()
+  readonly #recordedRumors = new Map<string, Array<{ id: string; town: string; text: string; unlockedLocation?: string }>>()
   readonly #tarantianHeadlines: Array<{ id: string; issue: number; title: string; body: string; reputation?: string; publishedDay: number }> = [
     {
       id: 'issue-1-zephyr',
@@ -3124,6 +3128,157 @@ export default class BetaGameplayRuntime {
               heroLevelsGained > 0 || followerUpdates.some(f => f.levelsGained > 0)
                 ? [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:level-up', sourceTile: ctx.location }]
                 : [],
+          }
+        }
+
+        case 'perform-backstab': {
+          const targetName = typeof raw.targetName === 'string' && raw.targetName.trim() ? raw.targetName.trim() : 'Bandit'
+          const weaponKind: 'dagger' | 'sword' | 'axe' | 'firearm' =
+            raw.weaponKind === 'sword' || raw.weaponKind === 'axe' || raw.weaponKind === 'firearm'
+              ? raw.weaponKind
+              : 'dagger'
+          const behindTarget = raw.behindTarget !== false
+          const prowling = raw.prowling === true
+          const baseDamage = typeof raw.baseDamage === 'number' && Number.isFinite(raw.baseDamage) ? Math.max(1, Math.round(raw.baseDamage)) : 12
+          const backstabRanks =
+            typeof raw.ranksOverride === 'number' && Number.isFinite(raw.ranksOverride)
+              ? clampInt(raw.ranksOverride, 0, 5)
+              : (actor.skills.backstab?.ranks ?? 0)
+          const training: 'none' | 'apprentice' | 'expert' | 'master' =
+            raw.trainingOverride === 'apprentice' || raw.trainingOverride === 'expert' || raw.trainingOverride === 'master'
+              ? raw.trainingOverride
+              : (actor.skills.backstab?.training ?? 'none')
+          if (weaponKind === 'firearm') {
+            return { ok: false, code: 'INVALID_BACKSTAB_WEAPON', message: 'Cannot perform Backstab with a firearm.' }
+          }
+          if (weaponKind === 'axe' && training !== 'expert' && training !== 'master') {
+            return { ok: false, code: 'NEEDS_EXPERT_BACKSTAB', message: 'Axes require Expert or Master Backstab training.' }
+          }
+          const qualified = behindTarget && (prowling || backstabRanks > 0)
+          const multiplier = qualified
+            ? Number((1.5 + backstabRanks * 0.25 + (training === 'master' ? 0.5 : training === 'expert' ? 0.25 : 0)).toFixed(2))
+            : 1
+          const finalDamage = Math.round(baseDamage * multiplier)
+          const remainedProwling = prowling && training === 'master'
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'perform-backstab',
+              targetName,
+              weaponKind,
+              behindTarget,
+              prowling,
+              backstabRanks,
+              training,
+              qualified,
+              multiplier,
+              baseDamage,
+              finalDamage,
+              remainedProwling,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: qualified ? 'sfx:critical-hit' : 'sfx:melee-hit',
+                sourceTile: ctx.location,
+              },
+            ],
+          }
+        }
+
+        case 'evaluate-rumors': {
+          const town = typeof raw.town === 'string' && raw.town.trim() ? raw.town.trim() : 'Shrouded Hills'
+          const reaction = typeof raw.reaction === 'number' && Number.isFinite(raw.reaction) ? clampInt(raw.reaction, 0, 100) : 55
+          if (reaction < 35) {
+            return {
+              ok: false,
+              code: 'LOW_REACTION',
+              message: `Locals in ${town} refuse to share rumors at reaction ${reaction} (needs >= 35).`,
+            }
+          }
+          const rumorCatalog: Record<string, { id: string; text: string; unlockedLocation: string }> = {
+            'shrouded hills': {
+              id: 'rumor:bessie-toone-mine',
+              text: 'Old Bessie Toone’s ghost still haunts the abandoned silver mine east of Shrouded Hills.',
+              unlockedLocation: 'Bessie Toone Mine',
+            },
+            tarant: {
+              id: 'rumor:schuyler-sons',
+              text: 'Strange noises echo beneath Schuyler & Sons Jewellers at 44 Devonshire Way.',
+              unlockedLocation: 'Schuyler & Sons',
+            },
+            'black root': {
+              id: 'rumor:liams-workshop',
+              text: 'Liam Cameron’s workshop in the woods south of Black Root has been overrun by strange beasts.',
+              unlockedLocation: "Liam's Workshop",
+            },
+            caladon: {
+              id: 'rumor:roseborough-inn',
+              text: 'Panarii pilgrims whisper of an ancient tomb buried beneath the cliffs of Roseborough.',
+              unlockedLocation: 'Roseborough',
+            },
+          }
+          const picked = rumorCatalog[town.toLowerCase()] ?? {
+            id: `rumor:${town.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+            text: `Travelers in ${town} speak of forgotten ruins beyond the ridge.`,
+            unlockedLocation: `${town} Outskirts`,
+          }
+          const list = this.#recordedRumors.get(ctx.actorId) ?? []
+          const alreadyKnown = list.some(r => r.id === picked.id)
+          if (!alreadyKnown) {
+            list.push({ id: picked.id, town, text: picked.text, unlockedLocation: picked.unlockedLocation })
+            this.#recordedRumors.set(ctx.actorId, list)
+            this.#touched = true
+          }
+          return {
+            ok: true,
+            mutated: !alreadyKnown,
+            result: {
+              kind: 'evaluate-rumors',
+              town,
+              reaction,
+              rumorId: picked.id,
+              text: picked.text,
+              unlockedLocation: picked.unlockedLocation,
+              alreadyKnown,
+              totalRumors: list.length,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: !alreadyKnown ? [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:journal' }] : [],
+          }
+        }
+
+        case 'resolve-damage-resistance': {
+          const channel: 'normal' | 'fire' | 'electrical' | 'poison' | 'magick' =
+            raw.channel === 'fire' || raw.channel === 'electrical' || raw.channel === 'poison' || raw.channel === 'magick'
+              ? raw.channel
+              : 'normal'
+          const rawDamage = typeof raw.rawDamage === 'number' && Number.isFinite(raw.rawDamage) ? Math.max(1, Math.round(raw.rawDamage)) : 40
+          const resistanceInput = typeof raw.resistance === 'number' && Number.isFinite(raw.resistance) ? Math.round(raw.resistance) : 0
+          const effectiveResistance = clampInt(resistanceInput, -100, 95)
+          const armorClass = typeof raw.armorClass === 'number' && Number.isFinite(raw.armorClass) ? clampInt(raw.armorClass, 0, 100) : 0
+          const mitigated = Math.max(1, Math.round(rawDamage * (1 - effectiveResistance / 100)))
+          const acBlocked = channel === 'normal' ? Math.min(Math.floor(mitigated * 0.25), Math.floor(armorClass / 5)) : 0
+          const finalDamage = Math.max(1, mitigated - acBlocked)
+          return {
+            ok: true,
+            mutated: false,
+            result: {
+              kind: 'resolve-damage-resistance',
+              channel,
+              rawDamage,
+              resistanceInput,
+              effectiveResistance,
+              cappedAt95: resistanceInput > 95,
+              armorClass,
+              acBlocked,
+              finalDamage,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
           }
         }
 

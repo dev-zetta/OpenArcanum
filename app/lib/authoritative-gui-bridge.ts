@@ -4038,6 +4038,90 @@ export class AuthoritativeGuiBridge {
     return { ok: Boolean(res), ...(res ?? {}) }
   }
 
+  async performBackstab(options?: {
+    readonly targetName?: string
+    readonly weaponKind?: 'dagger' | 'sword' | 'axe' | 'firearm'
+    readonly behindTarget?: boolean
+    readonly prowling?: boolean
+    readonly baseDamage?: number
+    readonly ranksOverride?: number
+    readonly trainingOverride?: 'none' | 'apprentice' | 'expert' | 'master'
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('perform-backstab', {
+      ...(options?.targetName ? { targetName: options.targetName } : {}),
+      ...(options?.weaponKind ? { weaponKind: options.weaponKind } : {}),
+      ...(typeof options?.behindTarget === 'boolean' ? { behindTarget: options.behindTarget } : {}),
+      ...(typeof options?.prowling === 'boolean' ? { prowling: options.prowling } : {}),
+      ...(typeof options?.baseDamage === 'number' ? { baseDamage: options.baseDamage } : {}),
+      ...(typeof options?.ranksOverride === 'number' ? { ranksOverride: options.ranksOverride } : {}),
+      ...(options?.trainingOverride ? { trainingOverride: options.trainingOverride } : {}),
+    })) as {
+      targetName?: string
+      qualified?: boolean
+      multiplier?: number
+      finalDamage?: number
+      remainedProwling?: boolean
+    } | null
+    if (!res) {
+      this.pushLog(`Backstab rejected: incompatible weapon or training tier.`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'BACKSTAB_REJECTED', error: 'Incompatible weapon or training tier' }
+    }
+    this.pushLog(
+      res.qualified
+        ? `BACKSTAB on ${res.targetName ?? 'target'}! ${res.multiplier}x damage (${res.finalDamage} HP)${res.remainedProwling ? ' — stayed hidden!' : '.'}`
+        : `Standard strike on ${res.targetName ?? 'target'} (${res.finalDamage} HP; not positioned for Backstab).`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async evaluateRumors(options?: { readonly town?: string; readonly reaction?: number }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('evaluate-rumors', {
+      ...(options?.town ? { town: options.town } : {}),
+      ...(typeof options?.reaction === 'number' ? { reaction: options.reaction } : {}),
+    })) as {
+      town?: string
+      text?: string
+      unlockedLocation?: string
+      totalRumors?: number
+    } | null
+    if (!res) {
+      this.pushLog(`Locals in ${options?.town ?? 'Shrouded Hills'} refuse to share rumors (reaction too low).`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'LOW_REACTION', error: 'Reaction too low' }
+    }
+    this.pushLog(`New Rumor (${res.town}): ${res.text} [Marked: ${res.unlockedLocation}]`)
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async resolveDamageResistance(options?: {
+    readonly channel?: 'normal' | 'fire' | 'electrical' | 'poison' | 'magick'
+    readonly rawDamage?: number
+    readonly resistance?: number
+    readonly armorClass?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('resolve-damage-resistance', {
+      ...(options?.channel ? { channel: options.channel } : {}),
+      ...(typeof options?.rawDamage === 'number' ? { rawDamage: options.rawDamage } : {}),
+      ...(typeof options?.resistance === 'number' ? { resistance: options.resistance } : {}),
+      ...(typeof options?.armorClass === 'number' ? { armorClass: options.armorClass } : {}),
+    })) as {
+      channel?: string
+      rawDamage?: number
+      effectiveResistance?: number
+      finalDamage?: number
+    } | null
+    if (res) {
+      this.pushLog(
+        `${res.channel ?? 'normal'} hit: ${res.rawDamage ?? 0} raw → ${res.finalDamage ?? 0} final (${res.effectiveResistance ?? 0}% resist).`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string

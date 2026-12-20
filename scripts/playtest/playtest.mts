@@ -319,6 +319,13 @@ async function cliMain(): Promise<void> {
       prowling: { type: 'boolean', default: false },
       xp: { type: 'string' },
       source: { type: 'string' },
+      'weapon-kind': { type: 'string' },
+      ranks: { type: 'string' },
+      training: { type: 'string' },
+      reaction: { type: 'string' },
+      channel: { type: 'string' },
+      resistance: { type: 'string' },
+      ac: { type: 'string' },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -608,6 +615,30 @@ async function cliMain(): Promise<void> {
         ...(typeof values.source === 'string' ? { source: values.source } : {}),
       })
       break
+    case 'backstab':
+      result = await callPlaytestApi('POST', '/backstab', {
+        ...(typeof values.target === 'string' ? { targetName: values.target } : {}),
+        ...(typeof values['weapon-kind'] === 'string' ? { weaponKind: values['weapon-kind'] } : {}),
+        ...(values.prowling ? { prowling: true } : {}),
+        ...(typeof values.damage === 'string' ? { baseDamage: Number(values.damage) } : {}),
+        ...(typeof values.ranks === 'string' ? { ranksOverride: Number(values.ranks) } : {}),
+        ...(typeof values.training === 'string' ? { trainingOverride: values.training } : {}),
+      })
+      break
+    case 'rumors':
+      result = await callPlaytestApi('POST', '/rumors', {
+        ...(typeof values.town === 'string' ? { town: values.town } : {}),
+        ...(typeof values.reaction === 'string' ? { reaction: Number(values.reaction) } : {}),
+      })
+      break
+    case 'damage-resistance':
+      result = await callPlaytestApi('POST', '/damage-resistance', {
+        ...(typeof values.channel === 'string' ? { channel: values.channel } : {}),
+        ...(typeof values.damage === 'string' ? { rawDamage: Number(values.damage) } : {}),
+        ...(typeof values.resistance === 'string' ? { resistance: Number(values.resistance) } : {}),
+        ...(typeof values.ac === 'string' ? { armorClass: Number(values.ac) } : {}),
+      })
+      break
     case 'thievery':
       result = await callPlaytestApi('POST', '/thievery', {
         action: typeof values.action === 'string' && values.action !== 'take-all' ? values.action : 'prowl',
@@ -861,6 +892,9 @@ Gameplay & World Systems:
   equipment-wear      Degrade weapon/armor durability vs flesh/wood/stone/metal or repair [--item ... --material ... --wear <n> | --repair <n>]
   lighting            Evaluate darkness hit penalty, Torch/Lantern/Illuminate radius & Prowl reveal [--ambient ... --light-source ... --prowling]
   party-xp            Grant shared XP and auto-level hero + recruited followers via schemes [--xp <n> --source ...]
+  backstab            Perform Prowl/Backstab melee sneak attacks with rank & Master scaling [--target ... --weapon-kind ... --ranks <n> --training ... --prowling]
+  rumors              Gather reaction-gated town rumors & unlock overland locations [--town ... --reaction <n>]
+  damage-resistance   Evaluate 5-channel elemental/normal resistance (95% cap) & AC mitigation [--channel ... --damage <n> --resistance <n> --ac <n>]
 
 Profiling, Synchronized Video & Oracle Parity:
   record-start        Start synchronized Gameplay Video (.mp4) + 3-lane MicroProfiler capture [--out-dir ... --name ... --fps <n> --max-duration <sec>]

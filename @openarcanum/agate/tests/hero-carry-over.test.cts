@@ -1036,3 +1036,62 @@ test('Milestone P: equipment durability/breakage vs stone, darkness/torch lighti
     assert.equal(followers[0]?.levelsGained, 1)
   }
 })
+
+test('Milestone Q: Backstab multiplier & Master stealth retention, reaction-gated town rumors, and 95%-capped 5-channel damage resistance', () => {
+  const runtime = makeRuntime()
+
+  // 1. Backstab rejects firearms & untrained axes; Master dagger backstab deals 3.25x and stays prowling
+  const gun = runtime.executeCommand('perform-backstab', { weaponKind: 'firearm' }, ctxFor())
+  assert.equal(gun.ok, false)
+  if (!gun.ok) assert.equal(gun.code, 'INVALID_BACKSTAB_WEAPON')
+
+  const axeFail = runtime.executeCommand('perform-backstab', { weaponKind: 'axe', trainingOverride: 'apprentice' }, ctxFor())
+  assert.equal(axeFail.ok, false)
+  if (!axeFail.ok) assert.equal(axeFail.code, 'NEEDS_EXPERT_BACKSTAB')
+
+  const master = runtime.executeCommand('perform-backstab', {
+    targetName: 'Lukan the Witless',
+    weaponKind: 'dagger',
+    prowling: true,
+    baseDamage: 16,
+    ranksOverride: 5,
+    trainingOverride: 'master',
+  }, ctxFor())
+  assert.equal(master.ok, true)
+  if (master.ok) {
+    const r = master.result as Record<string, unknown>
+    assert.equal(r.qualified, true)
+    assert.equal(r.multiplier, 3.25)
+    assert.equal(r.finalDamage, 52)
+    assert.equal(r.remainedProwling, true)
+  }
+
+  // 2. Town rumors reject low reaction (< 35), unlock Bessie Toone Mine at >= 35
+  const low = runtime.executeCommand('evaluate-rumors', { town: 'Shrouded Hills', reaction: 20 }, ctxFor())
+  assert.equal(low.ok, false)
+  if (!low.ok) assert.equal(low.code, 'LOW_REACTION')
+
+  const rum = runtime.executeCommand('evaluate-rumors', { town: 'Shrouded Hills', reaction: 60 }, ctxFor())
+  assert.equal(rum.ok, true)
+  if (rum.ok) {
+    const r = rum.result as Record<string, unknown>
+    assert.equal(r.unlockedLocation, 'Bessie Toone Mine')
+    assert.equal(r.totalRumors, 1)
+  }
+
+  // 3. 5-channel damage resistance caps at 95% and amplifies negative resistance
+  const capped = runtime.executeCommand('resolve-damage-resistance', { channel: 'fire', rawDamage: 100, resistance: 120 }, ctxFor())
+  assert.equal(capped.ok, true)
+  if (capped.ok) {
+    const r = capped.result as Record<string, unknown>
+    assert.equal(r.effectiveResistance, 95)
+    assert.equal(r.cappedAt95, true)
+    assert.equal(r.finalDamage, 5)
+  }
+  const vuln = runtime.executeCommand('resolve-damage-resistance', { channel: 'fire', rawDamage: 40, resistance: -50 }, ctxFor())
+  assert.equal(vuln.ok, true)
+  if (vuln.ok) {
+    const r = vuln.result as Record<string, unknown>
+    assert.equal(r.finalDamage, 60)
+  }
+})
