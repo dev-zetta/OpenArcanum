@@ -1298,6 +1298,53 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /telekinesis') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const tkResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.castTelekinesis(${JSON.stringify({
+            ...(typeof body.targetName === 'string' ? { targetName: body.targetName } : {}),
+            ...(body.targetKind === 'item' || body.targetKind === 'lever' || body.targetKind === 'door' ? { targetKind: body.targetKind } : {}),
+            ...(typeof body.distanceTiles === 'number' ? { distanceTiles: body.distanceTiles } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { tkResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /illusion-defense') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const illusionResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.evaluateIllusionDefense(${JSON.stringify({
+            ...(body.defenseKind === 'invisibility' || body.defenseKind === 'mirror-image' || body.defenseKind === 'reflection-shield'
+              ? { defenseKind: body.defenseKind }
+              : {}),
+            ...(typeof body.attackerPerception === 'number' ? { attackerPerception: body.attackerPerception } : {}),
+            ...(body.attackerSeeInvisible === true ? { attackerSeeInvisible: true } : {}),
+            ...(body.incomingSpell === true ? { incomingSpell: true } : {}),
+            ...(typeof body.decoys === 'number' ? { decoys: body.decoys } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { illusionResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'GET /extended-summary') {
+        const { contents } = requireContents()
+        const summary = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.snapshotExtendedSummary();
+        })()`)
+        sendJson(res, 200, summary)
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'

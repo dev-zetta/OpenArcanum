@@ -154,6 +154,9 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'conjure-spirit',
   'craft-upgrade',
   'evaluate-schedule',
+  'cast-telekinesis',
+  'evaluate-illusion-defense',
+  'snapshot-extended-summary',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -3795,6 +3798,126 @@ export default class BetaGameplayRuntime {
               sleeping,
               trespassingIfInside,
               statusLabel: sleeping ? 'Asleep (Shop Locked)' : shopOpen ? 'Open for Business' : 'Closing / Off-Duty',
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+          }
+        }
+
+        case 'cast-telekinesis': {
+          const targetName = typeof raw.targetName === 'string' && raw.targetName.trim() ? raw.targetName.trim() : 'Rusty Key'
+          const targetKind: 'item' | 'lever' | 'door' =
+            raw.targetKind === 'lever' || raw.targetKind === 'door' ? raw.targetKind : 'item'
+          const distanceTiles = typeof raw.distanceTiles === 'number' && Number.isFinite(raw.distanceTiles) ? Math.max(1, Math.round(raw.distanceTiles)) : 8
+          if (distanceTiles > 12) {
+            return {
+              ok: false,
+              code: 'OUT_OF_TELEKINESIS_RANGE',
+              message: `${targetName} at ${distanceTiles} tiles exceeds Telekinesis max range (12 tiles).`,
+            }
+          }
+          const fatigueCost = 8
+          actor.fatiguePoints = Math.max(0, actor.fatiguePoints - fatigueCost)
+          if (targetKind === 'item') {
+            actor.inventory.push({
+              id: `tk-${targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${this.#rollCounter++}`,
+              name: targetName,
+              category: 'supply',
+              quantity: 1,
+              condition: 100,
+              maxCondition: 100,
+              weight: 10,
+              baseValue: 25,
+              identified: true,
+            })
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'cast-telekinesis',
+              targetName,
+              targetKind,
+              distanceTiles,
+              bypassedFloorTraps: true,
+              fatigueCost,
+              fatigue: actor.fatiguePoints,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:spell-conveyance', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'evaluate-illusion-defense': {
+          const defenseKind: 'invisibility' | 'mirror-image' | 'reflection-shield' =
+            raw.defenseKind === 'mirror-image' || raw.defenseKind === 'reflection-shield' ? raw.defenseKind : 'invisibility'
+          const attackerPerception = typeof raw.attackerPerception === 'number' && Number.isFinite(raw.attackerPerception) ? clampInt(raw.attackerPerception, 1, 20) : 8
+          const attackerSeeInvisible = raw.attackerSeeInvisible === true
+          const incomingSpell = raw.incomingSpell === true
+          if (defenseKind === 'invisibility') {
+            const negated = attackerSeeInvisible || attackerPerception >= 18
+            return {
+              ok: true,
+              mutated: false,
+              result: {
+                kind: 'evaluate-illusion-defense',
+                defenseKind,
+                attackerHitPenaltyPct: negated ? 0 : -60,
+                negated,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+            }
+          }
+          if (defenseKind === 'mirror-image') {
+            const decoys = typeof raw.decoys === 'number' && Number.isFinite(raw.decoys) ? clampInt(raw.decoys, 0, 5) : 3
+            const absorbed = decoys > 0
+            return {
+              ok: true,
+              mutated: false,
+              result: {
+                kind: 'evaluate-illusion-defense',
+                defenseKind,
+                absorbedByDecoy: absorbed,
+                remainingDecoys: absorbed ? decoys - 1 : 0,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+            }
+          }
+          return {
+            ok: true,
+            mutated: false,
+            result: {
+              kind: 'evaluate-illusion-defense',
+              defenseKind,
+              reflectedToCaster: incomingSpell,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+          }
+        }
+
+        case 'snapshot-extended-summary': {
+          const bounties = [...this.#townBounties.entries()]
+            .filter(([k]) => k.startsWith(`${ctx.actorId}:`))
+            .map(([, v]) => ({ ...v }))
+          const blessing = this.#paganBlessings.get(ctx.actorId) ?? null
+          const rumors = this.#recordedRumors.get(ctx.actorId) ?? []
+          const maintained = this.#activeMaintainedSlots.get(ctx.actorId) ?? []
+          const hexed = [...this.#hexedItems.entries()]
+            .filter(([k, v]) => k.startsWith(`${ctx.actorId}:`) && v.cursed)
+            .map(([, v]) => ({ ...v }))
+          const armedTraps = [...this.#deployedTraps.values()].filter(t => t.armed)
+          return {
+            ok: true,
+            mutated: false,
+            result: {
+              kind: 'snapshot-extended-summary',
+              bounties,
+              blessing,
+              rumorCount: rumors.length,
+              maintainedCount: maintained.length,
+              cursedItemCount: hexed.length,
+              armedTrapCount: armedTraps.length,
+              headlineCount: this.#tarantianHeadlines.length,
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
           }

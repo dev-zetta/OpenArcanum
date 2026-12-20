@@ -4389,6 +4389,71 @@ export class AuthoritativeGuiBridge {
     return { ok: Boolean(res), ...(res ?? {}) }
   }
 
+  async castTelekinesis(options?: {
+    readonly targetName?: string
+    readonly targetKind?: 'item' | 'lever' | 'door'
+    readonly distanceTiles?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('cast-telekinesis', {
+      ...(options?.targetName ? { targetName: options.targetName } : {}),
+      ...(options?.targetKind ? { targetKind: options.targetKind } : {}),
+      ...(typeof options?.distanceTiles === 'number' ? { distanceTiles: options.distanceTiles } : {}),
+    })) as {
+      targetName?: string
+      targetKind?: string
+      distanceTiles?: number
+      fatigue?: number
+    } | null
+    if (!res) {
+      this.pushLog(`Telekinesis failed: ${options?.targetName ?? 'target'} out of 12-tile range.`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'OUT_OF_TELEKINESIS_RANGE', error: 'Out of range' }
+    }
+    this.pushLog(
+      `Telekinesis pulled ${res.targetName} (${res.targetKind}) from ${res.distanceTiles} tiles away (bypassed traps; ${res.fatigue} FT left).`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async evaluateIllusionDefense(options?: {
+    readonly defenseKind?: 'invisibility' | 'mirror-image' | 'reflection-shield'
+    readonly attackerPerception?: number
+    readonly attackerSeeInvisible?: boolean
+    readonly incomingSpell?: boolean
+    readonly decoys?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('evaluate-illusion-defense', {
+      ...(options?.defenseKind ? { defenseKind: options.defenseKind } : {}),
+      ...(typeof options?.attackerPerception === 'number' ? { attackerPerception: options.attackerPerception } : {}),
+      ...(options?.attackerSeeInvisible ? { attackerSeeInvisible: true } : {}),
+      ...(options?.incomingSpell ? { incomingSpell: true } : {}),
+      ...(typeof options?.decoys === 'number' ? { decoys: options.decoys } : {}),
+    })) as {
+      defenseKind?: string
+      attackerHitPenaltyPct?: number
+      absorbedByDecoy?: boolean
+      remainingDecoys?: number
+      reflectedToCaster?: boolean
+    } | null
+    if (res) {
+      this.pushLog(
+        res.defenseKind === 'invisibility'
+          ? `Invisibility active: attacker hit modifier ${res.attackerHitPenaltyPct ?? 0}%.`
+          : res.defenseKind === 'mirror-image'
+            ? `Mirror Image ${res.absorbedByDecoy ? `absorbed blow (${res.remainingDecoys} decoys left)` : 'exhausted'}.`
+            : `Reflection Shield ${res.reflectedToCaster ? 'REFLECTED hostile spell back at caster!' : 'standing by.'}`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
+  async snapshotExtendedSummary(): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('snapshot-extended-summary', {})) as Record<string, unknown> | null
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string

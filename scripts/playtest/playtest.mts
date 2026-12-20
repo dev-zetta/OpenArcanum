@@ -340,6 +340,9 @@ async function cliMain(): Promise<void> {
       disintegrated: { type: 'boolean', default: false },
       expertise: { type: 'string' },
       hour: { type: 'string' },
+      defense: { type: 'string' },
+      decoys: { type: 'string' },
+      'incoming-spell': { type: 'boolean', default: false },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -720,6 +723,24 @@ async function cliMain(): Promise<void> {
         ...(typeof values.hour === 'string' ? { hour: Number(values.hour) } : {}),
       })
       break
+    case 'telekinesis':
+      result = await callPlaytestApi('POST', '/telekinesis', {
+        ...(typeof values.target === 'string' ? { targetName: values.target } : {}),
+        ...(typeof values.kind === 'string' ? { targetKind: values.kind } : {}),
+        ...(typeof values.distance === 'string' ? { distanceTiles: Number(values.distance) } : {}),
+      })
+      break
+    case 'illusion-defense':
+      result = await callPlaytestApi('POST', '/illusion-defense', {
+        ...(typeof values.defense === 'string' ? { defenseKind: values.defense } : {}),
+        ...(typeof values.perception === 'string' ? { attackerPerception: Number(values.perception) } : {}),
+        ...(typeof values.decoys === 'string' ? { decoys: Number(values.decoys) } : {}),
+        ...(values['incoming-spell'] ? { incomingSpell: true } : {}),
+      })
+      break
+    case 'extended-summary':
+      result = await callPlaytestApi('GET', '/extended-summary')
+      break
     case 'thievery':
       result = await callPlaytestApi('POST', '/thievery', {
         action: typeof values.action === 'string' && values.action !== 'take-all' ? values.action : 'prowl',
@@ -985,6 +1006,9 @@ Gameplay & World Systems:
   conjure-spirit      Question corpses via Black Necromancy Conjure Spirit [--corpse ... --disintegrated --aptitude <n>]
   craft-upgrade       Assemble dual-component tech schematic upgrades [--schematic ... --expertise <n>]
   schedule            Evaluate 24-hour NPC sleep, shop hours (07:00-20:00) & nighttime trespassing [--npc ... --hour <0..23>]
+  telekinesis         Pull distant items or trigger levers/doors up to 12 tiles away [--target ... --kind item|lever|door --distance <n>]
+  illusion-defense    Evaluate Invisibility (-60% hit), Mirror Image decoys, or Reflection Shield [--defense ... --decoys <n> --incoming-spell]
+  extended-summary    Inspect consolidated extended campaign state (bounties, blessings, rumors, traps, hexed gear)
 
 Profiling, Synchronized Video & Oracle Parity:
   record-start        Start synchronized Gameplay Video (.mp4) + 3-lane MicroProfiler capture [--out-dir ... --name ... --fps <n> --max-duration <sec>]

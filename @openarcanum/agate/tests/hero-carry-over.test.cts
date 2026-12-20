@@ -1243,3 +1243,46 @@ test('Milestone T: Conjure Spirit corpse questioning, tech schematic upgrade cra
     assert.equal(r.trespassingIfInside, true)
   }
 })
+
+test('Milestone U: Telekinesis remote pull, Invisibility/Mirror Image/Reflection Shield defenses, and extended campaign summary', () => {
+  const runtime = makeRuntime()
+
+  // 1. Telekinesis pulls item at 9 tiles, rejects > 12 tiles
+  const tk = runtime.executeCommand('cast-telekinesis', { targetName: 'Silver Key', targetKind: 'item', distanceTiles: 9 }, ctxFor())
+  assert.equal(tk.ok, true)
+  if (tk.ok) {
+    const r = tk.result as Record<string, unknown>
+    assert.equal(r.bypassedFloorTraps, true)
+    assert.equal(r.fatigueCost, 8)
+  }
+  const tooFar = runtime.executeCommand('cast-telekinesis', { targetName: 'Silver Key', distanceTiles: 18 }, ctxFor())
+  assert.equal(tooFar.ok, false)
+  if (!tooFar.ok) assert.equal(tooFar.code, 'OUT_OF_TELEKINESIS_RANGE')
+
+  // 2. Illusion defenses: Invisibility -60% hit, Mirror Image decoy absorb, Reflection Shield reflect
+  const inv = runtime.executeCommand('evaluate-illusion-defense', { defenseKind: 'invisibility', attackerPerception: 10 }, ctxFor())
+  assert.equal(inv.ok, true)
+  if (inv.ok) assert.equal((inv.result as Record<string, unknown>).attackerHitPenaltyPct, -60)
+
+  const mir = runtime.executeCommand('evaluate-illusion-defense', { defenseKind: 'mirror-image', decoys: 3 }, ctxFor())
+  assert.equal(mir.ok, true)
+  if (mir.ok) {
+    const r = mir.result as Record<string, unknown>
+    assert.equal(r.absorbedByDecoy, true)
+    assert.equal(r.remainingDecoys, 2)
+  }
+
+  const ref = runtime.executeCommand('evaluate-illusion-defense', { defenseKind: 'reflection-shield', incomingSpell: true }, ctxFor())
+  assert.equal(ref.ok, true)
+  if (ref.ok) assert.equal((ref.result as Record<string, unknown>).reflectedToCaster, true)
+
+  // 3. Extended campaign summary consolidates bounties/headlines cleanly
+  runtime.executeCommand('commit-crime', { town: 'Tarant', crimeKind: 'trespass', witnessed: true }, ctxFor())
+  const sum = runtime.executeCommand('snapshot-extended-summary', {}, ctxFor())
+  assert.equal(sum.ok, true)
+  if (sum.ok) {
+    const r = sum.result as Record<string, unknown>
+    assert.equal((r.bounties as unknown[]).length, 1)
+    assert.equal(r.headlineCount, 1)
+  }
+})
