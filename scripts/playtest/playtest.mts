@@ -732,14 +732,74 @@ async function cliMain(): Promise<void> {
     case 'stop':
       result = await stopPlaytestSession()
       break
+    case 'help':
+    case '--help':
+    case '-h':
+      console.info(PLAYTEST_USAGE)
+      return
     default:
-      console.info(
-        'Usage: node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts <launch|status|start-game|walk|interact|attack|thievery|fate|rest|dialogue|loot|barter|item|spell|craft|travel|map|service|follower|ui|screenshot|perfetto-start|perfetto-stop|perfetto-query|stop> [options]',
-      )
+      console.error(`Unknown playtest subcommand: ${subcommand}\n`)
+      console.info(PLAYTEST_USAGE)
+      process.exitCode = 1
       return
   }
   console.info(JSON.stringify(result, null, 2))
 }
+
+const PLAYTEST_USAGE = `Usage: node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts <subcommand> [options]
+
+Session & Inspection:
+  launch              Start or reuse a persistent WebGPU Electron playtest session [--show]
+  status              Inspect live hero, map, dialogue, quests, nearby entities & diagnostics
+  start-game          Start a pregen or custom hero campaign [--mode pregen|custom --hero-name ... --race ... --background ...]
+  ui                  Drive HUD modals, tabs, skill/stat allocation, saves, keys & clicks [--window ... --allocate ... --save-slot ...]
+  screenshot          Capture a live WebGPU + HUD PNG [--out-dir <dir> --name <file.png>]
+  stop                Stop the active playtest session cleanly
+
+Gameplay & World Systems:
+  walk                Walk hero to tile coordinates [--x <tx> --y <ty>]
+  interact            Interact with an NPC, door, container, altar, or sub-map portal [--target <id|name>]
+  dialogue            Advance or close active dialogue [--index <n> | --text <substr> | --close]
+  dialogue-check      Test Persuasion/Intimidate/Bribe & Dumb (IN <= 4) speech checks [--check ... --difficulty <n> --intel <n>]
+  loot                Take items from or close an open container/corpse [--action take-all|take|close --item <id>]
+  barter              Buy, sell, or close an active merchant barter window [--action buy|sell|close --item <id>]
+  item                Equip, use, or examine an inventory item [--item <id|name>]
+  item-aptitude       Evaluate Magick/Tech item aptitude scaling & interference [--item ... --affinity ... --aptitude <n>]
+  identify-gear       Identify unknown gear via Wise Woman, Divine Magic, or scroll [--item ... --method ...]
+  attack              Real-time / turn-based combat, Called Shots & Criticals [--target ... --combat-mode ... --called-shot ... --critical ... --end-turn]
+  explosive           Throw an AoE explosive at a target [--grenade ... --target ...]
+  reload              Reload firearm magazine from reserve ammo [--weapon ... --ammo-kind ... --capacity <n> --reserve <n>]
+  bash                Bash a locked door or chest [--target ... --damage <n> --material wood|metal|stone]
+  poison              Apply, tick, or cure live poison DoT [--poison <n> --ticks <n> | --cure]
+  stamina             Test running fatigue drain, knockout, and recovery [--gait walk|run --amount <n> | --recover]
+  consumable          Use potions/tonics or test 7-band encumbrance [--item ... | --stone <n>]
+  tech-charge         Consume or recharge technological device battery/fuel [--device ... --charge-kind ... --cost <n> --recharge <n>]
+  thievery            Prowl, lockpick, pickpocket, spot-traps, or disarm-trap [--action ... --target ... --enabled true|false]
+  fate                Award, queue, or cancel Fate Point powers [--action award|queue|cancel --power ... --deed ...]
+  rest                Rest or camp with time-of-day & danger checks [--kind until-healed|until-morning|until-evening|1-hour|8-hours]
+  spell               Learn, cast, or cancel maintained spells [--action learn|cast|cancel-maintained --spell ... --target ... --destination ...]
+  craft               Learn tech degrees/schematics or assemble crafted gear [--action learn-degree|learn-schematic|craft --discipline ... --schematic ...]
+  travel              Overland trails, encounters, and Steam Rail/Ship fast-travel [--destination ... --fast-travel ... --plot-only --trigger-encounter]
+  map                 Inspect local/world map and manage custom Map Notes [--mode local|world --add-note ... --note-text ... --delete-note ...]
+  service             NPC services, repair skill, gambling, constructs & medical heal [--action ... --npc ... --item ... --wager <n>]
+  follower            Inspect follower PDoll/sheet, equip gear, or issue orders [--action ... --follower ... --item ... --order ...]
+  party-follower      Recruit or dismiss party companions with CH/4 cap enforcement [--action recruit|dismiss --name ...]
+  social              Adjust NPC reaction, alignment, fine attire & follower loyalty [--npc ... --alignment-delta <n> --reaction-delta <n> --fine-attire]
+  ground-item         Drop or pick up ground items with carry-capacity enforcement [--action drop|pickup --item ... --weight <n>]
+  restock             Advance time and refresh merchant stock [--merchant ... --advance-hours <n>]
+  headline            Publish a dynamic Tarantian newspaper headline & reputation [--title ... --body ... --reputation ...]
+  epilogue            Evaluate and render reactive multi-region Campaign Ending Epilogue slides [--outcome ... --alignment <n> --aptitude <n>]
+
+Profiling, Synchronized Video & Oracle Parity:
+  record-start        Start synchronized Gameplay Video (.mp4) + 3-lane MicroProfiler capture [--out-dir ... --name ... --fps <n> --max-duration <sec>]
+  record-stop         Stop active video + MicroProfiler capture and write paired manifest
+  record-status       Check active video + MicroProfiler recording status
+  record-analyze      Correlate MicroProfiler spikes to .mp4 timecodes [--recording <path> --extract-spikes]
+  parity-compare      Compare a live 800x600 screen side-by-side against Wine Arcanum.exe [--screen <name> --out-dir <dir>]
+  parity-suite        Run the full 10-screen 800x600 Oracle parity scorecard [--out-dir <dir>]
+  perfetto-start      Start Chromium/Electron contentTracing (WebGPU/Dawn/V8/Blink/Viz)
+  perfetto-stop       Stop Perfetto trace capture and write .pftrace.json [--out-dir ... --name ...]
+  perfetto-query      Query a .pftrace.json or .trace.json via PerfettoSQL [--trace <path> --preset <name> | --sql <query>]`
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   cliMain().catch(error => {
