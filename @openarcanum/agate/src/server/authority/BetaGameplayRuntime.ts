@@ -145,6 +145,9 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'perform-backstab',
   'evaluate-rumors',
   'resolve-damage-resistance',
+  'evaluate-pickpocket-risk',
+  'evaluate-pagan-altar',
+  'evaluate-throwing-range',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -392,6 +395,7 @@ export default class BetaGameplayRuntime {
   readonly #equipmentCondition = new Map<string, { itemName: string; condition: number; maxCondition: number; broken: boolean; unbreakable: boolean }>()
   readonly #followerProgression = new Map<string, { name: string; scheme: string; level: number; xp: number; maxHp: number; upgrades: string[] }>()
   readonly #recordedRumors = new Map<string, Array<{ id: string; town: string; text: string; unlockedLocation?: string }>>()
+  readonly #paganBlessings = new Map<string, { activeGod: string; circle: 'good' | 'evil' | 'neutral' | 'all-father'; completedAltars: string[] }>()
   readonly #tarantianHeadlines: Array<{ id: string; issue: number; title: string; body: string; reputation?: string; publishedDay: number }> = [
     {
       id: 'issue-1-zephyr',
@@ -3277,6 +3281,177 @@ export default class BetaGameplayRuntime {
               armorClass,
               acBlocked,
               finalDamage,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+          }
+        }
+
+        case 'evaluate-pickpocket-risk': {
+          const targetName = typeof raw.targetName === 'string' && raw.targetName.trim() ? raw.targetName.trim() : 'Ristezze'
+          const itemWeight = typeof raw.itemWeight === 'number' && Number.isFinite(raw.itemWeight) ? Math.max(1, Math.round(raw.itemWeight)) : 20
+          const targetPerception =
+            typeof raw.targetPerception === 'number' && Number.isFinite(raw.targetPerception)
+              ? clampInt(raw.targetPerception, 1, 20)
+              : 8
+          const behindTarget = raw.behindTarget !== false
+          const darkAmbient = raw.darkAmbient === true
+          const pickRanks =
+            typeof raw.ranksOverride === 'number' && Number.isFinite(raw.ranksOverride)
+              ? clampInt(raw.ranksOverride, 0, 5)
+              : (actor.skills.pick_pocket?.ranks ?? 0)
+          const training: 'none' | 'apprentice' | 'expert' | 'master' =
+            raw.trainingOverride === 'apprentice' || raw.trainingOverride === 'expert' || raw.trainingOverride === 'master'
+              ? raw.trainingOverride
+              : (actor.skills.pick_pocket?.training ?? 'none')
+          const dex = actor.attributes.dexterity ?? 8
+          const successChancePct = clampInt(
+            35 + pickRanks * 12 + (dex - 8) * 3 - targetPerception * 2 - Math.floor(itemWeight / 20) * 5 + (behindTarget ? 15 : -20) + (darkAmbient ? 10 : 0) + (training === 'master' ? 20 : training === 'expert' ? 10 : 0),
+            5,
+            95,
+          )
+          const roll = typeof raw.roll === 'number' && Number.isFinite(raw.roll) ? clampInt(raw.roll, 1, 100) : 50
+          const succeeded = roll <= successChancePct
+          const detected = !succeeded && training !== 'master'
+          const reactionDelta = detected ? -30 : 0
+          if (detected) {
+            const reactKey = `${ctx.actorId}:${targetName.toLowerCase()}`
+            this.#npcReactions.set(reactKey, clampInt((this.#npcReactions.get(reactKey) ?? 50) + reactionDelta, 0, 100))
+            this.#touched = true
+          }
+          return {
+            ok: true,
+            mutated: detected,
+            result: {
+              kind: 'evaluate-pickpocket-risk',
+              targetName,
+              itemWeight,
+              targetPerception,
+              behindTarget,
+              darkAmbient,
+              pickRanks,
+              training,
+              successChancePct,
+              roll,
+              succeeded,
+              detected,
+              reactionDelta,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: succeeded ? 'sfx:pickpocket-ok' : detected ? 'sfx:guard-alert' : 'sfx:pickpocket-miss',
+                sourceTile: ctx.location,
+              },
+            ],
+          }
+        }
+
+        case 'evaluate-pagan-altar': {
+          const god = typeof raw.god === 'string' && raw.god.trim() ? raw.god.trim() : "Ter'el"
+          const offering = typeof raw.offering === 'string' && raw.offering.trim() ? raw.offering.trim() : "Li'tani"
+          const altarSpec: Record<string, { circle: 'good' | 'evil' | 'neutral' | 'all-father'; requiredOffering: string; bonus: string }> = {
+            "ter'el": { circle: 'good', requiredOffering: "Li'tani", bonus: '+1 PE, +4 Bow' },
+            makaal: { circle: 'good', requiredOffering: 'Heartstone', bonus: '+1 DX, +4 Prowl' },
+            alberich: { circle: 'good', requiredOffering: 'Lava Rock', bonus: '+1 ST' },
+            geshtianna: { circle: 'good', requiredOffering: 'Passion Root', bonus: '+1 BE' },
+            halcyon: { circle: 'good', requiredOffering: 'Olive Branch', bonus: '+2 WP, +2 PE, +4 Heal' },
+            torg: { circle: 'evil', requiredOffering: 'Ruby', bonus: '+1 CN, +4 Melee' },
+            bolo: { circle: 'evil', requiredOffering: 'Ring', bonus: '+4 Pick Locks, +4 Pick Pocket' },
+            kerlin: { circle: 'evil', requiredOffering: '100 Gold', bonus: '+4 Haggle, +4 Persuasion' },
+            shakar: { circle: 'evil', requiredOffering: 'Bone Dagger', bonus: '+4 Melee, +4 Dodge' },
+            moorindal: { circle: 'evil', requiredOffering: 'Black Diamond', bonus: '+8 Backstab, +8 Prowl' },
+            "kai'tan": { circle: 'neutral', requiredOffering: 'Geode', bonus: '+1 BE, +4 Bow, +4 Persuasion' },
+            velorien: { circle: 'all-father', requiredOffering: 'Final Sacrifice', bonus: '+100 HP, +100 FT, +4 DX, +30% DR/MR' },
+          }
+          const spec = altarSpec[god.toLowerCase()]
+          if (!spec) {
+            return { ok: false, code: 'UNKNOWN_ALTAR', message: `Unknown Ancient Pagan God altar: ${god}.` }
+          }
+          if (spec.requiredOffering.toLowerCase() !== offering.toLowerCase()) {
+            return {
+              ok: false,
+              code: 'WRONG_OFFERING',
+              message: `Altar of ${god} requires '${spec.requiredOffering}', not '${offering}'.`,
+            }
+          }
+          const state = this.#paganBlessings.get(ctx.actorId) ?? { activeGod: '', circle: 'neutral' as const, completedAltars: [] }
+          const replacedConflictingCircle =
+            state.activeGod !== '' &&
+            ((state.circle === 'good' && spec.circle === 'evil') || (state.circle === 'evil' && spec.circle === 'good'))
+          if (spec.circle === 'all-father' && state.completedAltars.length < 3 && raw.forceChain !== true) {
+            return {
+              ok: false,
+              code: 'ALTAR_CHAIN_INCOMPLETE',
+              message: `Altar of Velorien requires completing the prior pagan circles first (${state.completedAltars.length}/3 completed).`,
+            }
+          }
+          const previousGod = state.activeGod || null
+          state.activeGod = god
+          state.circle = spec.circle
+          if (!state.completedAltars.includes(god)) state.completedAltars.push(god)
+          this.#paganBlessings.set(ctx.actorId, state)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'evaluate-pagan-altar',
+              god,
+              circle: spec.circle,
+              offering,
+              bonus: spec.bonus,
+              previousGod,
+              replacedConflictingCircle,
+              completedCount: state.completedAltars.length,
+              completedAltars: [...state.completedAltars],
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:blessing', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'evaluate-throwing-range': {
+          const weaponName = typeof raw.weaponName === 'string' && raw.weaponName.trim() ? raw.weaponName.trim() : 'Balanced Boomerang'
+          const distanceTiles = typeof raw.distanceTiles === 'number' && Number.isFinite(raw.distanceTiles) ? Math.max(1, Math.round(raw.distanceTiles)) : 8
+          const strength =
+            typeof raw.strengthOverride === 'number' && Number.isFinite(raw.strengthOverride)
+              ? clampInt(raw.strengthOverride, 1, 20)
+              : (actor.attributes.strength ?? 8)
+          const throwingRanks =
+            typeof raw.ranksOverride === 'number' && Number.isFinite(raw.ranksOverride)
+              ? clampInt(raw.ranksOverride, 0, 5)
+              : (actor.skills.throwing?.ranks ?? 0)
+          const training: 'none' | 'apprentice' | 'expert' | 'master' =
+            raw.trainingOverride === 'apprentice' || raw.trainingOverride === 'expert' || raw.trainingOverride === 'master'
+              ? raw.trainingOverride
+              : (actor.skills.throwing?.training ?? 'none')
+          const returnsToHand = /boomerang|chakram|aerial decapitator/i.test(weaponName)
+          const maxRangeTiles = Math.max(6, Math.round(6 + strength * 0.75 + throwingRanks * 1.5))
+          if (distanceTiles > maxRangeTiles) {
+            return {
+              ok: false,
+              code: 'OUT_OF_THROW_RANGE',
+              message: `${weaponName} target at ${distanceTiles} tiles exceeds max throw range (${maxRangeTiles} tiles for ST ${strength}).`,
+            }
+          }
+          const rangePenaltyPct = training === 'master' ? 0 : Math.max(0, (distanceTiles - 6) * 4)
+          const hitChancePct = clampInt(55 + throwingRanks * 8 + (training === 'expert' ? 10 : training === 'master' ? 20 : 0) - rangePenaltyPct, 10, 95)
+          return {
+            ok: true,
+            mutated: false,
+            result: {
+              kind: 'evaluate-throwing-range',
+              weaponName,
+              distanceTiles,
+              maxRangeTiles,
+              strength,
+              throwingRanks,
+              training,
+              returnsToHand,
+              rangePenaltyPct,
+              hitChancePct,
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
           }

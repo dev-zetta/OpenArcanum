@@ -1142,6 +1142,65 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /pickpocket-risk') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const pickpocketResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.evaluatePickpocketRisk(${JSON.stringify({
+            ...(typeof body.targetName === 'string' ? { targetName: body.targetName } : {}),
+            ...(typeof body.itemWeight === 'number' ? { itemWeight: body.itemWeight } : {}),
+            ...(typeof body.targetPerception === 'number' ? { targetPerception: body.targetPerception } : {}),
+            ...(typeof body.behindTarget === 'boolean' ? { behindTarget: body.behindTarget } : {}),
+            ...(typeof body.darkAmbient === 'boolean' ? { darkAmbient: body.darkAmbient } : {}),
+            ...(typeof body.ranksOverride === 'number' ? { ranksOverride: body.ranksOverride } : {}),
+            ...(body.trainingOverride === 'none' || body.trainingOverride === 'apprentice' || body.trainingOverride === 'expert' || body.trainingOverride === 'master'
+              ? { trainingOverride: body.trainingOverride }
+              : {}),
+            ...(typeof body.roll === 'number' ? { roll: body.roll } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { pickpocketResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /pagan-altar') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const altarResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.evaluatePaganAltar(${JSON.stringify({
+            ...(typeof body.god === 'string' ? { god: body.god } : {}),
+            ...(typeof body.offering === 'string' ? { offering: body.offering } : {}),
+            ...(body.forceChain === true ? { forceChain: true } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { altarResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /throwing-range') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const throwingResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.evaluateThrowingRange(${JSON.stringify({
+            ...(typeof body.weaponName === 'string' ? { weaponName: body.weaponName } : {}),
+            ...(typeof body.distanceTiles === 'number' ? { distanceTiles: body.distanceTiles } : {}),
+            ...(typeof body.strengthOverride === 'number' ? { strengthOverride: body.strengthOverride } : {}),
+            ...(typeof body.ranksOverride === 'number' ? { ranksOverride: body.ranksOverride } : {}),
+            ...(body.trainingOverride === 'none' || body.trainingOverride === 'apprentice' || body.trainingOverride === 'expert' || body.trainingOverride === 'master'
+              ? { trainingOverride: body.trainingOverride }
+              : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { throwingResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'

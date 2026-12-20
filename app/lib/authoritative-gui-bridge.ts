@@ -4122,6 +4122,104 @@ export class AuthoritativeGuiBridge {
     return { ok: Boolean(res), ...(res ?? {}) }
   }
 
+  async evaluatePickpocketRisk(options?: {
+    readonly targetName?: string
+    readonly itemWeight?: number
+    readonly targetPerception?: number
+    readonly behindTarget?: boolean
+    readonly darkAmbient?: boolean
+    readonly ranksOverride?: number
+    readonly trainingOverride?: 'none' | 'apprentice' | 'expert' | 'master'
+    readonly roll?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('evaluate-pickpocket-risk', {
+      ...(options?.targetName ? { targetName: options.targetName } : {}),
+      ...(typeof options?.itemWeight === 'number' ? { itemWeight: options.itemWeight } : {}),
+      ...(typeof options?.targetPerception === 'number' ? { targetPerception: options.targetPerception } : {}),
+      ...(typeof options?.behindTarget === 'boolean' ? { behindTarget: options.behindTarget } : {}),
+      ...(typeof options?.darkAmbient === 'boolean' ? { darkAmbient: options.darkAmbient } : {}),
+      ...(typeof options?.ranksOverride === 'number' ? { ranksOverride: options.ranksOverride } : {}),
+      ...(options?.trainingOverride ? { trainingOverride: options.trainingOverride } : {}),
+      ...(typeof options?.roll === 'number' ? { roll: options.roll } : {}),
+    })) as {
+      targetName?: string
+      succeeded?: boolean
+      detected?: boolean
+      successChancePct?: number
+    } | null
+    if (res) {
+      this.pushLog(
+        res.succeeded
+          ? `Pick Pocket succeeded on ${res.targetName ?? 'target'} (${res.successChancePct ?? 0}% chance) — unseen!`
+          : res.detected
+            ? `CAUGHT pickpocketing ${res.targetName ?? 'target'}! Reaction dropped -30.`
+            : `Pick Pocket missed on ${res.targetName ?? 'target'}, but Master finesse avoided detection.`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
+  async evaluatePaganAltar(options?: {
+    readonly god?: string
+    readonly offering?: string
+    readonly forceChain?: boolean
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('evaluate-pagan-altar', {
+      ...(options?.god ? { god: options.god } : {}),
+      ...(options?.offering ? { offering: options.offering } : {}),
+      ...(options?.forceChain ? { forceChain: true } : {}),
+    })) as {
+      god?: string
+      circle?: string
+      bonus?: string
+      replacedConflictingCircle?: boolean
+      previousGod?: string | null
+    } | null
+    if (!res) {
+      this.pushLog(`Altar of ${options?.god ?? 'the Gods'} rejected offering '${options?.offering ?? ''}'.`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'ALTAR_REJECTED', error: 'Offering or circle prerequisite rejected' }
+    }
+    this.pushLog(
+      `Blessed by ${res.god} (${res.circle}): ${res.bonus}${res.replacedConflictingCircle ? ` [Replaced rival ${res.previousGod}]` : ''}.`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async evaluateThrowingRange(options?: {
+    readonly weaponName?: string
+    readonly distanceTiles?: number
+    readonly strengthOverride?: number
+    readonly ranksOverride?: number
+    readonly trainingOverride?: 'none' | 'apprentice' | 'expert' | 'master'
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('evaluate-throwing-range', {
+      ...(options?.weaponName ? { weaponName: options.weaponName } : {}),
+      ...(typeof options?.distanceTiles === 'number' ? { distanceTiles: options.distanceTiles } : {}),
+      ...(typeof options?.strengthOverride === 'number' ? { strengthOverride: options.strengthOverride } : {}),
+      ...(typeof options?.ranksOverride === 'number' ? { ranksOverride: options.ranksOverride } : {}),
+      ...(options?.trainingOverride ? { trainingOverride: options.trainingOverride } : {}),
+    })) as {
+      weaponName?: string
+      distanceTiles?: number
+      maxRangeTiles?: number
+      returnsToHand?: boolean
+      hitChancePct?: number
+    } | null
+    if (!res) {
+      this.pushLog(`${options?.weaponName ?? 'Thrown weapon'} out of range!`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'OUT_OF_THROW_RANGE', error: 'Out of throw range' }
+    }
+    this.pushLog(
+      `Threw ${res.weaponName} (${res.distanceTiles}/${res.maxRangeTiles} tiles, ${res.hitChancePct}% hit${res.returnsToHand ? ', returns to hand' : ''}).`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string

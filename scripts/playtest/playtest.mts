@@ -326,6 +326,12 @@ async function cliMain(): Promise<void> {
       channel: { type: 'string' },
       resistance: { type: 'string' },
       ac: { type: 'string' },
+      god: { type: 'string' },
+      offering: { type: 'string' },
+      distance: { type: 'string' },
+      strength: { type: 'string' },
+      perception: { type: 'string' },
+      dark: { type: 'boolean', default: false },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -639,6 +645,32 @@ async function cliMain(): Promise<void> {
         ...(typeof values.ac === 'string' ? { armorClass: Number(values.ac) } : {}),
       })
       break
+    case 'pickpocket-risk':
+      result = await callPlaytestApi('POST', '/pickpocket-risk', {
+        ...(typeof values.target === 'string' ? { targetName: values.target } : {}),
+        ...(typeof values.weight === 'string' ? { itemWeight: Number(values.weight) } : {}),
+        ...(typeof values.perception === 'string' ? { targetPerception: Number(values.perception) } : {}),
+        ...(values.dark ? { darkAmbient: true } : {}),
+        ...(typeof values.ranks === 'string' ? { ranksOverride: Number(values.ranks) } : {}),
+        ...(typeof values.training === 'string' ? { trainingOverride: values.training } : {}),
+        ...(typeof values.roll === 'string' ? { roll: Number(values.roll) } : {}),
+      })
+      break
+    case 'pagan-altar':
+      result = await callPlaytestApi('POST', '/pagan-altar', {
+        ...(typeof values.god === 'string' ? { god: values.god } : {}),
+        ...(typeof values.offering === 'string' ? { offering: values.offering } : {}),
+      })
+      break
+    case 'throwing-range':
+      result = await callPlaytestApi('POST', '/throwing-range', {
+        ...(typeof values.weapon === 'string' ? { weaponName: values.weapon } : {}),
+        ...(typeof values.distance === 'string' ? { distanceTiles: Number(values.distance) } : {}),
+        ...(typeof values.strength === 'string' ? { strengthOverride: Number(values.strength) } : {}),
+        ...(typeof values.ranks === 'string' ? { ranksOverride: Number(values.ranks) } : {}),
+        ...(typeof values.training === 'string' ? { trainingOverride: values.training } : {}),
+      })
+      break
     case 'thievery':
       result = await callPlaytestApi('POST', '/thievery', {
         action: typeof values.action === 'string' && values.action !== 'take-all' ? values.action : 'prowl',
@@ -895,6 +927,9 @@ Gameplay & World Systems:
   backstab            Perform Prowl/Backstab melee sneak attacks with rank & Master scaling [--target ... --weapon-kind ... --ranks <n> --training ... --prowling]
   rumors              Gather reaction-gated town rumors & unlock overland locations [--town ... --reaction <n>]
   damage-resistance   Evaluate 5-channel elemental/normal resistance (95% cap) & AC mitigation [--channel ... --damage <n> --resistance <n> --ac <n>]
+  pickpocket-risk     Evaluate Pick Pocket success chance, witness detection & Master immunity [--target ... --weight <n> --ranks <n> --training ... --roll <n>]
+  pagan-altar         Validate Ancient Pagan God altar offerings, rival circle replacement & Velorien chain [--god ... --offering ...]
+  throwing-range      Evaluate ST/rank max throw distance, boomerang/chakram return & Master zero-penalty [--weapon ... --distance <n> --strength <n> --training ...]
 
 Profiling, Synchronized Video & Oracle Parity:
   record-start        Start synchronized Gameplay Video (.mp4) + 3-lane MicroProfiler capture [--out-dir ... --name ... --fps <n> --max-duration <sec>]

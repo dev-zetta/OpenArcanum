@@ -1095,3 +1095,61 @@ test('Milestone Q: Backstab multiplier & Master stealth retention, reaction-gate
     assert.equal(r.finalDamage, 60)
   }
 })
+
+test('Milestone R: Pick Pocket risk & Master stealth, Ancient Pagan God altar circle conflicts, and Throwing boomerang/range scaling', () => {
+  const runtime = makeRuntime()
+
+  // 1. Pick Pocket failure triggers detection (-30 reaction), Master avoids detection even on failed roll
+  const caught = runtime.executeCommand('evaluate-pickpocket-risk', { targetName: 'Ristezze', ranksOverride: 0, roll: 99 }, ctxFor())
+  assert.equal(caught.ok, true)
+  if (caught.ok) {
+    const r = caught.result as Record<string, unknown>
+    assert.equal(r.succeeded, false)
+    assert.equal(r.detected, true)
+    assert.equal(r.reactionDelta, -30)
+  }
+  const masterMiss = runtime.executeCommand('evaluate-pickpocket-risk', { targetName: 'Ristezze', ranksOverride: 5, trainingOverride: 'master', roll: 99 }, ctxFor())
+  assert.equal(masterMiss.ok, true)
+  if (masterMiss.ok) {
+    const r = masterMiss.result as Record<string, unknown>
+    assert.equal(r.detected, false)
+    assert.equal(r.reactionDelta, 0)
+  }
+
+  // 2. Pagan Altar offering validation, Good->Evil conflict replacement, and Velorien chain prerequisite
+  const wrong = runtime.executeCommand('evaluate-pagan-altar', { god: "Ter'el", offering: 'Ruby' }, ctxFor())
+  assert.equal(wrong.ok, false)
+  if (!wrong.ok) assert.equal(wrong.code, 'WRONG_OFFERING')
+
+  const good = runtime.executeCommand('evaluate-pagan-altar', { god: "Ter'el", offering: "Li'tani" }, ctxFor())
+  assert.equal(good.ok, true)
+  const evil = runtime.executeCommand('evaluate-pagan-altar', { god: 'Torg', offering: 'Ruby' }, ctxFor())
+  assert.equal(evil.ok, true)
+  if (evil.ok) {
+    const r = evil.result as Record<string, unknown>
+    assert.equal(r.replacedConflictingCircle, true)
+    assert.equal(r.previousGod, "Ter'el")
+  }
+  const velBlocked = runtime.executeCommand('evaluate-pagan-altar', { god: 'Velorien', offering: 'Final Sacrifice' }, ctxFor())
+  assert.equal(velBlocked.ok, false)
+  if (!velBlocked.ok) assert.equal(velBlocked.code, 'ALTAR_CHAIN_INCOMPLETE')
+
+  // 3. Throwing boomerang return, Master zero range penalty, and OUT_OF_THROW_RANGE enforcement
+  const boom = runtime.executeCommand('evaluate-throwing-range', {
+    weaponName: 'Aerial Decapitator',
+    distanceTiles: 16,
+    strengthOverride: 14,
+    ranksOverride: 5,
+    trainingOverride: 'master',
+  }, ctxFor())
+  assert.equal(boom.ok, true)
+  if (boom.ok) {
+    const r = boom.result as Record<string, unknown>
+    assert.equal(r.returnsToHand, true)
+    assert.equal(r.rangePenaltyPct, 0)
+    assert.equal(r.hitChancePct, 95)
+  }
+  const tooFar = runtime.executeCommand('evaluate-throwing-range', { weaponName: 'Balanced Boomerang', distanceTiles: 40, strengthOverride: 8 }, ctxFor())
+  assert.equal(tooFar.ok, false)
+  if (!tooFar.ok) assert.equal(tooFar.code, 'OUT_OF_THROW_RANGE')
+})
