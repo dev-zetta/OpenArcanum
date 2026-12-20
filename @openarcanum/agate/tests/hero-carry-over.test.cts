@@ -781,3 +781,39 @@ test('throw-explosive resolves AoE splash grenades and refresh-merchant-stock en
   assert.equal(restockNextDay.ok, true)
   if (restockNextDay.ok) assert.equal((restockNextDay.result as Record<string, unknown>).refreshed, true)
 })
+
+test('follower recruitment enforces CH/4 cap (with Worthless Mutt exempt) and item aptitude evaluates magick/tech interference', () => {
+  const runtime = makeRuntime()
+  // CH 8 -> max 2 followers
+  assert.equal(runtime.executeCommand('recruit-follower', { name: 'Virgil' }, ctxFor()).ok, true)
+  assert.equal(runtime.executeCommand('recruit-follower', { name: 'Sogg Mead Mug' }, ctxFor()).ok, true)
+  const third = runtime.executeCommand('recruit-follower', { name: 'Magnus' }, ctxFor())
+  assert.equal(third.ok, false)
+  if (!third.ok) assert.equal(third.code, 'PARTY_FULL')
+
+  // Worthless Mutt is exempt from CH follower cap
+  assert.equal(runtime.executeCommand('recruit-follower', { name: 'Worthless Mutt' }, ctxFor()).ok, true)
+  assert.equal(runtime.executeCommand('set-follower-order', { name: 'Virgil', order: 'wait' }, ctxFor()).ok, true)
+  assert.equal(runtime.executeCommand('dismiss-follower', { name: 'Sogg Mead Mug' }, ctxFor()).ok, true)
+  assert.equal(runtime.executeCommand('recruit-follower', { name: 'Magnus' }, ctxFor()).ok, true)
+
+  // Mage (+70) wielding a Tech Fine Revolver suffers critical mismatch interference
+  const mageGun = runtime.executeCommand('evaluate-item-aptitude', { itemName: 'Fine Revolver', aptitudeOverride: 70 }, ctxFor())
+  assert.equal(mageGun.ok, true)
+  if (mageGun.ok) {
+    const r = mageGun.result as Record<string, unknown>
+    assert.equal(r.itemAffinity, 'tech')
+    assert.equal(r.status, 'critical-mismatch')
+    assert.equal((r.critFailPenaltyPct as number) >= 35, true)
+  }
+
+  // Mage (+80) wielding Arcane Sword gets optimal Magick Power Available
+  const mageSword = runtime.executeCommand('evaluate-item-aptitude', { itemName: 'Arcane Sword', aptitudeOverride: 80 }, ctxFor())
+  assert.equal(mageSword.ok, true)
+  if (mageSword.ok) {
+    const r = mageSword.result as Record<string, unknown>
+    assert.equal(r.itemAffinity, 'magick')
+    assert.equal(r.status, 'optimal')
+    assert.equal(r.magickPowerAvailablePct, 90)
+  }
+})

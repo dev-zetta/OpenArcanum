@@ -127,6 +127,10 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'publish-headline',
   'throw-explosive',
   'refresh-merchant-stock',
+  'recruit-follower',
+  'dismiss-follower',
+  'set-follower-order',
+  'evaluate-item-aptitude',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -359,6 +363,10 @@ export default class BetaGameplayRuntime {
     { weaponId: string; ammoKind: 'bullets' | 'arrows' | 'fuel' | 'charges'; loaded: number; capacity: number; reserve: number }
   >()
   readonly #merchantRestockDays = new Map<string, number>()
+  readonly #partyFollowers = new Map<
+    string,
+    Array<{ id: string; name: string; alignment: number; order: 'follow' | 'wait' | 'backoff' | 'attack'; exemptFromCap: boolean }>
+  >()
   readonly #tarantianHeadlines: Array<{ id: string; issue: number; title: string; body: string; reputation?: string; publishedDay: number }> = [
     {
       id: 'issue-1-zephyr',
@@ -2082,6 +2090,170 @@ export default class BetaGameplayRuntime {
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:coins' }],
+          }
+        }
+
+        case 'recruit-follower': {
+          const followerName = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Virgil'
+          const followerId = typeof raw.followerId === 'string' && raw.followerId.trim()
+            ? raw.followerId.trim()
+            : `follower:${followerName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+          const exemptFromCap = raw.exemptFromCap === true || /dog|mutt|automaton|arachnid/i.test(followerName)
+          const followerAlignment = typeof raw.alignment === 'number' && Number.isFinite(raw.alignment) ? clampInt(raw.alignment, -100, 100) : 15
+          const list = this.#partyFollowers.get(ctx.actorId) ?? []
+          if (list.some(f => f.id === followerId || f.name.toLowerCase() === followerName.toLowerCase())) {
+            return {
+              ok: true,
+              mutated: false,
+              result: {
+                kind: 'recruit-follower',
+                alreadyRecruited: true,
+                followerName,
+                followers: [...list],
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+              audioCues: [],
+            }
+          }
+          const ch = Math.max(1, actor.attributes.charisma ?? 8)
+          const persuasionBonus = actor.skills.persuasion?.training === 'expert' || actor.skills.persuasion?.training === 'master' ? 1 : 0
+          const maxFollowers = Math.max(1, Math.floor(ch / 4)) + persuasionBonus
+          const counted = list.filter(f => !f.exemptFromCap).length
+          if (!exemptFromCap && counted >= maxFollowers) {
+            return {
+              ok: false,
+              code: 'PARTY_FULL',
+              message: `Cannot recruit ${followerName}: party full (${counted}/${maxFollowers} followers at CH ${ch}).`,
+            }
+          }
+          const entry = { id: followerId, name: followerName, alignment: followerAlignment, order: 'follow' as const, exemptFromCap }
+          const next = [...list, entry]
+          this.#partyFollowers.set(ctx.actorId, next)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'recruit-follower',
+              recruited: entry,
+              countedFollowers: next.filter(f => !f.exemptFromCap).length,
+              maxFollowers,
+              followers: next,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:quest' }],
+          }
+        }
+
+        case 'dismiss-follower': {
+          const query = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().toLowerCase() : typeof raw.followerId === 'string' ? raw.followerId.trim().toLowerCase() : ''
+          const list = this.#partyFollowers.get(ctx.actorId) ?? []
+          const idx = list.findIndex(f => f.id.toLowerCase() === query || f.name.toLowerCase().includes(query))
+          if (idx < 0) {
+            return { ok: false, code: 'NOT_FOUND', message: `Follower "${query}" is not in your party.` }
+          }
+          const [removed] = list.splice(idx, 1)
+          this.#partyFollowers.set(ctx.actorId, [...list])
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'dismiss-follower',
+              dismissed: removed,
+              followers: [...list],
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:button' }],
+          }
+        }
+
+        case 'set-follower-order': {
+          const query = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().toLowerCase() : ''
+          const order: 'follow' | 'wait' | 'backoff' | 'attack' =
+            raw.order === 'wait' || raw.order === 'backoff' || raw.order === 'attack' ? raw.order : 'follow'
+          const list = this.#partyFollowers.get(ctx.actorId) ?? []
+          const hit = list.find(f => !query || f.id.toLowerCase() === query || f.name.toLowerCase().includes(query))
+          if (!hit) {
+            return { ok: false, code: 'NOT_FOUND', message: `Follower "${query}" is not in your party.` }
+          }
+          hit.order = order
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'set-follower-order',
+              follower: { ...hit },
+              order,
+              followers: [...list],
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:button' }],
+          }
+        }
+
+        case 'evaluate-item-aptitude': {
+          const itemName = typeof raw.itemName === 'string' && raw.itemName.trim() ? raw.itemName.trim() : 'Arcane Sword'
+          const itemAffinity: 'magick' | 'tech' | 'neutral' =
+            raw.affinity === 'tech' || raw.affinity === 'neutral'
+              ? raw.affinity
+              : /revolver|rifle|pistol|gun|capacitor|pyrotechnic|tesla|mechanized/i.test(itemName)
+                ? 'tech'
+                : /arcane|magick|mystic|enchanted|staff|robe/i.test(itemName)
+                  ? 'magick'
+                  : 'neutral'
+          const aptitude = typeof raw.aptitudeOverride === 'number' && Number.isFinite(raw.aptitudeOverride)
+            ? clampInt(raw.aptitudeOverride, -100, 100)
+            : actor.aptitude
+          let magickPowerAvailablePct = 0
+          let critFailPenaltyPct = 0
+          let effectiveBonusPct = 100
+          let status: 'optimal' | 'attuned' | 'neutral' | 'interference-risk' | 'critical-mismatch' = 'neutral'
+
+          if (itemAffinity === 'magick') {
+            magickPowerAvailablePct = Math.max(0, Math.min(100, Math.round(50 + aptitude * 0.5)))
+            effectiveBonusPct = magickPowerAvailablePct
+            if (aptitude <= -40) {
+              critFailPenaltyPct = Math.min(60, Math.round(Math.abs(aptitude) * 0.5))
+              status = 'critical-mismatch'
+            } else if (aptitude < -15) {
+              critFailPenaltyPct = 15
+              status = 'interference-risk'
+            } else if (aptitude >= 50) {
+              status = 'optimal'
+            } else {
+              status = 'attuned'
+            }
+          } else if (itemAffinity === 'tech') {
+            effectiveBonusPct = Math.max(25, Math.min(100, Math.round(50 - aptitude * 0.5)))
+            if (aptitude >= 40) {
+              critFailPenaltyPct = Math.min(65, Math.round(aptitude * 0.55))
+              status = 'critical-mismatch'
+            } else if (aptitude > 15) {
+              critFailPenaltyPct = 18
+              status = 'interference-risk'
+            } else if (aptitude <= -50) {
+              status = 'optimal'
+            } else {
+              status = 'attuned'
+            }
+          }
+          return {
+            ok: true,
+            mutated: false,
+            result: {
+              kind: 'evaluate-item-aptitude',
+              itemName,
+              itemAffinity,
+              actorAptitude: aptitude,
+              magickPowerAvailablePct,
+              effectiveBonusPct,
+              critFailPenaltyPct,
+              status,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [],
           }
         }
 

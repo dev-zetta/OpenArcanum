@@ -3646,6 +3646,67 @@ export class AuthoritativeGuiBridge {
     return { ok: true, ...(res ?? {}) }
   }
 
+  async recruitAuthoritativeFollower(name: string, options?: { readonly alignment?: number; readonly exemptFromCap?: boolean }): Promise<Record<string, unknown>> {
+    const cleanName = name.trim() || 'Virgil'
+    const res = (await this.dispatchBeta('recruit-follower', {
+      name: cleanName,
+      ...(typeof options?.alignment === 'number' ? { alignment: options.alignment } : {}),
+      ...(options?.exemptFromCap === true ? { exemptFromCap: true } : {}),
+    })) as {
+      recruited?: { name: string; exemptFromCap: boolean }
+      countedFollowers?: number
+      maxFollowers?: number
+      alreadyRecruited?: boolean
+    } | null
+    if (!res) {
+      this.pushLog(`Cannot recruit ${cleanName}: party follower limit reached!`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'PARTY_FULL', error: `Cannot recruit ${cleanName}: party is full` }
+    }
+    this.recruitedNpcNames.add(cleanName)
+    if (!this.recruitedFollowerOrders.has(cleanName)) this.recruitedFollowerOrders.set(cleanName, 'follow')
+    this.pushLog(
+      `${cleanName} joined your party${res.recruited?.exemptFromCap ? ' (free companion slot)' : ` (${res.countedFollowers ?? 1}/${res.maxFollowers ?? 2} followers)`}!`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async dismissAuthoritativeFollower(name: string): Promise<Record<string, unknown>> {
+    const cleanName = name.trim()
+    const res = (await this.dispatchBeta('dismiss-follower', { name: cleanName })) as { dismissed?: { name: string } } | null
+    if (res?.dismissed) {
+      this.recruitedNpcNames.delete(res.dismissed.name)
+      this.recruitedFollowerOrders.delete(res.dismissed.name)
+      this.pushLog(`${res.dismissed.name} parted ways with your party.`)
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res?.dismissed), ...(res ?? {}) }
+  }
+
+  async evaluateItemAptitude(itemName: string, options?: { readonly affinity?: 'magick' | 'tech' | 'neutral'; readonly aptitudeOverride?: number }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('evaluate-item-aptitude', {
+      itemName: itemName.trim() || 'Arcane Sword',
+      ...(options?.affinity ? { affinity: options.affinity } : {}),
+      ...(typeof options?.aptitudeOverride === 'number' ? { aptitudeOverride: options.aptitudeOverride } : {}),
+    })) as {
+      itemName?: string
+      itemAffinity?: string
+      actorAptitude?: number
+      magickPowerAvailablePct?: number
+      effectiveBonusPct?: number
+      critFailPenaltyPct?: number
+      status?: string
+    } | null
+    if (res) {
+      this.pushLog(
+        `Aptitude Check (${res.itemName} [${res.itemAffinity}] at Apt ${res.actorAptitude}): ${res.effectiveBonusPct}% efficiency, ${res.critFailPenaltyPct}% crit-fail risk (${res.status}).`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string

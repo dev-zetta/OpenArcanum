@@ -292,6 +292,8 @@ async function cliMain(): Promise<void> {
       grenade: { type: 'string' },
       merchant: { type: 'string' },
       'advance-hours': { type: 'string' },
+      affinity: { type: 'string' },
+      aptitude: { type: 'string' },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -485,6 +487,19 @@ async function cliMain(): Promise<void> {
       result = await callPlaytestApi('POST', '/restock', {
         ...(typeof values.merchant === 'string' ? { merchantId: values.merchant } : {}),
         ...(typeof values['advance-hours'] === 'string' ? { advanceHours: Number(values['advance-hours']) } : {}),
+      })
+      break
+    case 'party-follower':
+      result = await callPlaytestApi('POST', '/party-follower', {
+        action: values.action === 'dismiss' ? 'dismiss' : 'recruit',
+        ...(typeof values.name === 'string' ? { name: values.name } : typeof values.follower === 'string' ? { name: values.follower } : {}),
+      })
+      break
+    case 'item-aptitude':
+      result = await callPlaytestApi('POST', '/item-aptitude', {
+        ...(typeof values.item === 'string' ? { itemName: values.item } : typeof values.name === 'string' ? { itemName: values.name } : {}),
+        ...(typeof values.affinity === 'string' ? { affinity: values.affinity } : {}),
+        ...(typeof values.aptitude === 'string' ? { aptitudeOverride: Number(values.aptitude) } : {}),
       })
       break
     case 'thievery':

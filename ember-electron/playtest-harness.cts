@@ -857,6 +857,42 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /party-follower') {
+        const body = await readJsonBody(req)
+        const action = body.action === 'dismiss' ? 'dismiss' : 'recruit'
+        const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : 'Virgil'
+        const { contents } = requireContents()
+        const partyResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(action)} === 'dismiss') {
+            return await bridge.dismissAuthoritativeFollower(${JSON.stringify(name)});
+          }
+          return await bridge.recruitAuthoritativeFollower(${JSON.stringify(name)}, ${JSON.stringify({
+            ...(typeof body.alignment === 'number' ? { alignment: body.alignment } : {}),
+            ...(body.exemptFromCap === true ? { exemptFromCap: true } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { partyResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /item-aptitude') {
+        const body = await readJsonBody(req)
+        const itemName = typeof body.itemName === 'string' && body.itemName.trim() ? body.itemName.trim() : 'Arcane Sword'
+        const { contents } = requireContents()
+        const aptitudeResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.evaluateItemAptitude(${JSON.stringify(itemName)}, ${JSON.stringify({
+            ...(body.affinity === 'magick' || body.affinity === 'tech' || body.affinity === 'neutral' ? { affinity: body.affinity } : {}),
+            ...(typeof body.aptitudeOverride === 'number' ? { aptitudeOverride: body.aptitudeOverride } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { aptitudeResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'
