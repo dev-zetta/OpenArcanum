@@ -857,3 +857,26 @@ test('evaluate-dialogue-check handles persuasion/bribe/dumb-speech, identify-gea
   const recharged = runtime.executeCommand('consume-tech-charge', { deviceName: 'Tesla Rod', chargeKind: 'battery', recharge: 15 }, ctxFor())
   assert.equal(recharged.ok, true)
 })
+
+test('evaluate-ending-epilogue synthesizes reactive multi-region slides from alignment, aptitude, reputations, and Kerghan outcome', () => {
+  const runtime = makeRuntime()
+  runtime.executeCommand('publish-headline', {
+    title: 'HERO OF SHROUDED HILLS FREES THE BRIDGE!',
+    reputation: 'Hero of Shrouded Hills',
+  }, ctxFor())
+  const ep = runtime.executeCommand('evaluate-ending-epilogue', {
+    kerghanOutcome: 'persuaded',
+    alignmentOverride: 65,
+    aptitudeOverride: -60,
+  }, ctxFor())
+  assert.equal(ep.ok, true)
+  if (ep.ok) {
+    const r = ep.result as Record<string, unknown>
+    assert.equal(r.slideCount, 4)
+    const slides = r.slides as Array<{ region: string; headline: string }>
+    assert.equal(slides[0]?.headline.includes('Reason'), true)
+    assert.equal(slides[1]?.headline.includes('Prospers'), true)
+    assert.equal(slides[2]?.headline.includes('Steam'), true)
+    assert.equal(slides[3]?.headline.includes('Savior'), true)
+  }
+})

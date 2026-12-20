@@ -943,6 +943,25 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /epilogue') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const epilogueResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.evaluateEndingEpilogue(${JSON.stringify({
+            ...(body.kerghanOutcome === 'persuaded' || body.kerghanOutcome === 'defeated' || body.kerghanOutcome === 'joined'
+              ? { kerghanOutcome: body.kerghanOutcome }
+              : {}),
+            ...(typeof body.alignmentOverride === 'number' ? { alignmentOverride: body.alignmentOverride } : {}),
+            ...(typeof body.aptitudeOverride === 'number' ? { aptitudeOverride: body.aptitudeOverride } : {}),
+            openViewer: body.openViewer !== false,
+          })});
+        })()`)
+        sendJson(res, 200, { epilogueResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'

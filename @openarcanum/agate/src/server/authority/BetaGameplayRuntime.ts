@@ -134,6 +134,7 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'evaluate-dialogue-check',
   'identify-gear',
   'consume-tech-charge',
+  'evaluate-ending-epilogue',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -2408,6 +2409,86 @@ export default class BetaGameplayRuntime {
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:electric', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'evaluate-ending-epilogue': {
+          const kerghanOutcome: 'persuaded' | 'defeated' | 'joined' =
+            raw.kerghanOutcome === 'persuaded' || raw.kerghanOutcome === 'joined' ? raw.kerghanOutcome : 'defeated'
+          const alignment = typeof raw.alignmentOverride === 'number' && Number.isFinite(raw.alignmentOverride)
+            ? clampInt(raw.alignmentOverride, -100, 100)
+            : (this.#actorAlignments.get(ctx.actorId) ?? 0)
+          const aptitude = typeof raw.aptitudeOverride === 'number' && Number.isFinite(raw.aptitudeOverride)
+            ? clampInt(raw.aptitudeOverride, -100, 100)
+            : actor.aptitude
+          const reps = new Set([
+            ...actor.reputations.map(r => r.toLowerCase()),
+            ...this.#tarantianHeadlines.flatMap(h => (h.reputation ? [h.reputation.toLowerCase()] : [])),
+          ])
+          const slides: Array<{ readonly region: string; readonly headline: string; readonly narration: string }> = [
+            {
+              region: 'The Void & Kerghan',
+              headline:
+                kerghanOutcome === 'persuaded'
+                  ? 'Kerghan Laid to Rest by Reason'
+                  : kerghanOutcome === 'joined'
+                    ? 'The Age of Endless Stillness'
+                    : 'Kerghan Vanquished in the Void',
+              narration:
+                kerghanOutcome === 'persuaded'
+                  ? 'Through unwavering persuasion, the Living One convinced Kerghan that life — for all its sorrow — is worth living. The first necromancer surrendered his dark crusade and passed into quiet peace.'
+                  : kerghanOutcome === 'joined'
+                    ? 'Uniting with Kerghan inside the Void, the Living One swept across Arcanum and brought an eternal, silent stillness to every mortal realm.'
+                    : 'With Vendigrothian craft and arcane resolve, the Living One struck down Kerghan inside his obsidian citadel, sealing the Void against his return forever.',
+            },
+            {
+              region: 'Shrouded Hills',
+              headline: reps.has('hero of shrouded hills') ? 'Shrouded Hills Prospers' : 'A Quiet Mining Town Endures',
+              narration: reps.has('hero of shrouded hills')
+                ? 'Freed from Lukan the Witless and the bandits at the bridge, Shrouded Hills flourished as a bustling gateway along the road to Tarant.'
+                : 'Shrouded Hills slowly rebuilt its silver trade, remembering the lone survivor who walked down from the burning wreckage of the IFS Zephyr.',
+            },
+            {
+              region: 'Tarant & The Industrial Age',
+              headline: aptitude <= -30 ? 'Golden Age of Steam & Invention' : aptitude >= 30 ? 'Resurgence of the Arcane Colleges' : 'Balance of Magick and Steam',
+              narration:
+                aptitude <= -30
+                  ? 'Inspired by a legendary Technologist, Tarant’s factories and steam railways expanded across the continent, ushering in an unmatched era of precision engineering.'
+                  : aptitude >= 30
+                    ? 'Guided by a master of the Sixteen Colleges, the mages of Tulla and Tarant restored the ancient ley lines and tempered the smoke of the industrial mills.'
+                    : 'Neither steam nor sorcery claimed total dominion; instead, Arcanum entered a hard-won equilibrium between the Industrial Council and the Arcane Colleges.',
+            },
+            {
+              region: 'The Living One',
+              headline: alignment >= 30 ? 'Legend of the Benevolent Savior' : alignment <= -30 ? 'Shadow of the Dark Sovereign' : 'The Pragmatic Wanderer',
+              narration:
+                alignment >= 30
+                  ? 'Statues of the Living One were raised from Caladon to Ashbury, celebrated for generations as the selfless champion who delivered Arcanum from ruin.'
+                  : alignment <= -30
+                    ? 'Whispered of in taverns across Cumbria and Tarant, the Living One’s ruthless deeds cast a long, formidable shadow over the new century.'
+                    : 'Having reshaped the fate of kingdoms without bowing to dogma, the Living One vanished into legend — remembered wherever travelers gather by lamplight.',
+            },
+          ]
+          this.#epilogue = {
+            endingId: `ending:${kerghanOutcome}`,
+            title: slides[0]!.headline,
+            slides: slides.map((s, idx) => ({ id: `slide-${idx + 1}`, heading: `${s.region} — ${s.headline}`, text: s.narration })),
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'evaluate-ending-epilogue',
+              kerghanOutcome,
+              alignment,
+              aptitude,
+              slideCount: slides.length,
+              slides,
+              epilogue: this.#epilogue,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'music', soundId: 'music:epilogue' }],
           }
         }
 

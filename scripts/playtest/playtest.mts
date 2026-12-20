@@ -303,6 +303,8 @@ async function cliMain(): Promise<void> {
       'charge-kind': { type: 'string' },
       cost: { type: 'string' },
       recharge: { type: 'string' },
+      outcome: { type: 'string' },
+      alignment: { type: 'string' },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -531,6 +533,13 @@ async function cliMain(): Promise<void> {
         ...(typeof values['charge-kind'] === 'string' ? { chargeKind: values['charge-kind'] } : {}),
         ...(typeof values.cost === 'string' ? { cost: Number(values.cost) } : {}),
         ...(typeof values.recharge === 'string' ? { recharge: Number(values.recharge) } : {}),
+      })
+      break
+    case 'epilogue':
+      result = await callPlaytestApi('POST', '/epilogue', {
+        ...(typeof values.outcome === 'string' ? { kerghanOutcome: values.outcome } : {}),
+        ...(typeof values.alignment === 'string' ? { alignmentOverride: Number(values.alignment) } : {}),
+        ...(typeof values.aptitude === 'string' ? { aptitudeOverride: Number(values.aptitude) } : {}),
       })
       break
     case 'thievery':

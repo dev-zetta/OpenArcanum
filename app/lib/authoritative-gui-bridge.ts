@@ -3774,6 +3774,37 @@ export class AuthoritativeGuiBridge {
     return { ok: true, ...res }
   }
 
+  async evaluateEndingEpilogue(options?: {
+    readonly kerghanOutcome?: 'persuaded' | 'defeated' | 'joined'
+    readonly alignmentOverride?: number
+    readonly aptitudeOverride?: number
+    readonly openViewer?: boolean
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('evaluate-ending-epilogue', {
+      ...(options?.kerghanOutcome ? { kerghanOutcome: options.kerghanOutcome } : {}),
+      ...(typeof options?.alignmentOverride === 'number' ? { alignmentOverride: options.alignmentOverride } : {}),
+      ...(typeof options?.aptitudeOverride === 'number' ? { aptitudeOverride: options.aptitudeOverride } : {}),
+    })) as {
+      kerghanOutcome?: string
+      slideCount?: number
+      slides?: readonly { region: string; headline: string; narration: string }[]
+    } | null
+    if (res?.slides && res.slides.length > 0) {
+      this.pushLog(`Campaign Epilogue unlocked (${res.kerghanOutcome ?? 'defeated'}): ${res.slideCount ?? res.slides.length} narrated slides.`)
+      if (options?.openViewer !== false) {
+        this.activeWrittenDoc = {
+          title: 'Arcanum — Campaign Ending Epilogue',
+          kind: 'book',
+          pages: res.slides.map((s, idx) => `SLIDE ${idx + 1} — ${s.region.toUpperCase()}\n\n${s.headline}\n\n${s.narration}`),
+        }
+        this.writtenPageIndex = 0
+        this.openWindow('written')
+      }
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string

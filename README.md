@@ -78,6 +78,13 @@ node scripts/with-local-tmp.mts node scripts/retail-oamod-launch.cts \
 
 ---
 
+## Visual Parity & Synchronized Video + MicroProfiler Tooling
+
+- **`800×600` Original-Engine (`Arcanum.exe` 1.0.7.4) Parity Suite:** Run `node scripts/with-local-tmp.mts node scripts/playtest/playtest.mts parity-suite --out-dir oracle-scorecard` to capture matched `800×600` WebGPU screens and generate 3-panel pixel-diff triptychs against verified Wine Oracle captures (**`87.64%`** average UI chrome match across 10 live in-game screens: `pause` `97.23%`, `inventory` `91.30%`, `character` `88.67%`, `hud` `87.35%`, `spells-drum` `86.53%`, `logbook` `86.47%`, `spells` `86.29%`, `schematics` `85.77%`, `saves` `85.57%`, `tech` `81.38%`, plus pre-game `mainmenu` `97.63%`).
+- **Synchronized Gameplay Video (`.mp4`) + 3-Lane MicroProfiler:** Toggle **`● REC`** on the bottom Dev Toolbar (or use `playtest.mts record-start` / `record-stop` / `record-analyze --extract-spikes`) to stream live composited WebGPU + `#gui` frames directly into `ffmpeg` alongside clock-aligned `renderer`, `authority`, and `host` MicroProfiler traces, mapping every frame/tick spike to its exact video timestamp and extractable keyframe PNG.
+
+---
+
 ## Documentation Structure
 
 Browse the full **[Documentation Index](docs/README.md)** or jump straight to key guides:
