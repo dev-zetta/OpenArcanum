@@ -1029,6 +1029,61 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /equipment-wear') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const wearResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.degradeEquipment(${JSON.stringify({
+            ...(typeof body.itemName === 'string' ? { itemName: body.itemName } : {}),
+            ...(body.targetMaterial === 'flesh' || body.targetMaterial === 'wood' || body.targetMaterial === 'stone' || body.targetMaterial === 'metal'
+              ? { targetMaterial: body.targetMaterial }
+              : {}),
+            ...(typeof body.wear === 'number' ? { wear: body.wear } : {}),
+            ...(typeof body.repair === 'number' ? { repair: body.repair } : {}),
+            ...(typeof body.unbreakable === 'boolean' ? { unbreakable: body.unbreakable } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { wearResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /lighting') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const lightingResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.evaluateLighting(${JSON.stringify({
+            ...(body.ambientLight === 'daylight' || body.ambientLight === 'dusk' || body.ambientLight === 'night' || body.ambientLight === 'dungeon'
+              ? { ambientLight: body.ambientLight }
+              : {}),
+            ...(body.lightSource === 'none' || body.lightSource === 'torch' || body.lightSource === 'lantern' || body.lightSource === 'illuminate' || body.lightSource === 'helm-of-light'
+              ? { lightSource: body.lightSource }
+              : {}),
+            ...(typeof body.prowling === 'boolean' ? { prowling: body.prowling } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { lightingResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /party-xp') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const partyXpResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.grantPartyXp(${JSON.stringify({
+            ...(typeof body.xp === 'number' ? { xp: body.xp } : {}),
+            ...(typeof body.source === 'string' ? { source: body.source } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { partyXpResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'

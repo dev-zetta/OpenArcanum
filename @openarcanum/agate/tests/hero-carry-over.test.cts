@@ -969,3 +969,70 @@ test('Milestone O: witnessed crime & bounty resolution, arcane scroll/staff mana
     assert.deepEqual(r.activeSlots, [])
   }
 })
+
+test('Milestone P: equipment durability/breakage vs stone, darkness/torch lighting penalties, and party follower auto-level XP', () => {
+  const runtime = makeRuntime()
+
+  // 1. Stone Golem 3x weapon wear -> breakage at 0 condition -> repair restoration
+  const hit1 = runtime.executeCommand('degrade-equipment', { itemName: 'Balanced Sword', targetMaterial: 'stone', wear: 20 }, ctxFor())
+  assert.equal(hit1.ok, true)
+  if (hit1.ok) {
+    const r = hit1.result as Record<string, unknown>
+    assert.equal(r.wearApplied, 60)
+    assert.equal(r.condition, 40)
+    assert.equal(r.broken, false)
+  }
+  const shatter = runtime.executeCommand('degrade-equipment', { itemName: 'Balanced Sword', targetMaterial: 'stone', wear: 20 }, ctxFor())
+  assert.equal(shatter.ok, true)
+  if (shatter.ok) {
+    const r = shatter.result as Record<string, unknown>
+    assert.equal(r.condition, 0)
+    assert.equal(r.broken, true)
+    assert.equal(r.damageMultiplier, 0.25)
+  }
+  const rep = runtime.executeCommand('degrade-equipment', { itemName: 'Balanced Sword', repair: 75 }, ctxFor())
+  assert.equal(rep.ok, true)
+  if (rep.ok) {
+    const r = rep.result as Record<string, unknown>
+    assert.equal(r.condition, 75)
+    assert.equal(r.broken, false)
+  }
+  const arcane = runtime.executeCommand('degrade-equipment', { itemName: 'Arcane Great Sword', targetMaterial: 'stone', wear: 30 }, ctxFor())
+  assert.equal(arcane.ok, true)
+  if (arcane.ok) {
+    const r = arcane.result as Record<string, unknown>
+    assert.equal(r.unbreakable, true)
+    assert.equal(r.wearApplied, 0)
+    assert.equal(r.condition, 100)
+  }
+
+  // 2. Darkness hit penalty (-40% in dungeon) eliminated by Lantern, which reveals Prowling
+  const dark = runtime.executeCommand('evaluate-lighting', { ambientLight: 'dungeon', lightSource: 'none' }, ctxFor())
+  assert.equal(dark.ok, true)
+  if (dark.ok) {
+    const r = dark.result as Record<string, unknown>
+    assert.equal(r.toHitPenaltyPct, -40)
+  }
+  const lit = runtime.executeCommand('evaluate-lighting', { ambientLight: 'dungeon', lightSource: 'lantern', prowling: true }, ctxFor())
+  assert.equal(lit.ok, true)
+  if (lit.ok) {
+    const r = lit.result as Record<string, unknown>
+    assert.equal(r.toHitPenaltyPct, 0)
+    assert.equal(r.lightRadiusTiles, 12)
+    assert.equal(r.revealedByLight, true)
+    assert.equal(r.stealthPenaltyPct, -50)
+  }
+
+  // 3. Shared Party XP auto-levels hero + Virgil via Cleric/Melee scheme
+  const xp = runtime.executeCommand('grant-party-xp', { xp: 2400, source: 'Shrouded Hills Bridge' }, ctxFor())
+  assert.equal(xp.ok, true)
+  if (xp.ok) {
+    const r = xp.result as Record<string, unknown>
+    assert.equal(r.heroLevel, 2)
+    assert.equal(r.heroLevelsGained, 1)
+    const followers = r.followerUpdates as Array<{ name: string; level: number; levelsGained: number; scheme: string }>
+    assert.equal(followers[0]?.name, 'Virgil')
+    assert.equal(followers[0]?.level, 2)
+    assert.equal(followers[0]?.levelsGained, 1)
+  }
+})

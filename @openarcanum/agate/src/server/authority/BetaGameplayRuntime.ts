@@ -139,6 +139,9 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'resolve-bounty',
   'use-arcane-item',
   'tick-maintained-spells',
+  'degrade-equipment',
+  'evaluate-lighting',
+  'grant-party-xp',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -383,6 +386,8 @@ export default class BetaGameplayRuntime {
   >()
   readonly #arcaneStaffCharges = new Map<string, { itemName: string; charges: number; maxCharges: number }>()
   readonly #activeMaintainedSlots = new Map<string, Array<{ spellName: string; upkeepPerTick: number }>>()
+  readonly #equipmentCondition = new Map<string, { itemName: string; condition: number; maxCondition: number; broken: boolean; unbreakable: boolean }>()
+  readonly #followerProgression = new Map<string, { name: string; scheme: string; level: number; xp: number; maxHp: number; upgrades: string[] }>()
   readonly #tarantianHeadlines: Array<{ id: string; issue: number; title: string; body: string; reputation?: string; publishedDay: number }> = [
     {
       id: 'issue-1-zephyr',
@@ -2912,6 +2917,213 @@ export default class BetaGameplayRuntime {
               totalUpkeepPerTick: slots.reduce((sum, s) => sum + s.upkeepPerTick, 0),
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
+          }
+        }
+
+        case 'degrade-equipment': {
+          const itemName = typeof raw.itemName === 'string' && raw.itemName.trim() ? raw.itemName.trim() : 'Rusty Dagger'
+          const targetMaterial: 'flesh' | 'wood' | 'stone' | 'metal' =
+            raw.targetMaterial === 'wood' || raw.targetMaterial === 'stone' || raw.targetMaterial === 'metal'
+              ? raw.targetMaterial
+              : 'flesh'
+          const baseWear = typeof raw.wear === 'number' && Number.isFinite(raw.wear) ? Math.max(0, Math.round(raw.wear)) : 8
+          const repairAmount = typeof raw.repair === 'number' && Number.isFinite(raw.repair) ? Math.max(0, Math.round(raw.repair)) : 0
+          const unbreakable = raw.unbreakable === true || /^arcane\s+/i.test(itemName) || /kryggird/i.test(itemName)
+          const key = `${ctx.actorId}:${itemName.toLowerCase()}`
+          const rec = this.#equipmentCondition.get(key) ?? {
+            itemName,
+            condition: 100,
+            maxCondition: 100,
+            broken: false,
+            unbreakable,
+          }
+          if (repairAmount > 0) {
+            rec.condition = Math.min(rec.maxCondition, rec.condition + repairAmount)
+            rec.broken = rec.condition <= 0
+            this.#equipmentCondition.set(key, rec)
+            this.#touched = true
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'degrade-equipment',
+                itemName,
+                repaired: repairAmount,
+                condition: rec.condition,
+                maxCondition: rec.maxCondition,
+                broken: rec.broken,
+                damageMultiplier: rec.broken ? 0.25 : 1,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+              audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:repair', sourceTile: ctx.location }],
+            }
+          }
+          const materialMult = targetMaterial === 'stone' ? 3 : targetMaterial === 'metal' ? 2 : targetMaterial === 'wood' ? 1.5 : 1
+          const effectiveWear = rec.unbreakable ? 0 : Math.round(baseWear * materialMult)
+          rec.condition = Math.max(0, rec.condition - effectiveWear)
+          rec.broken = rec.condition <= 0
+          this.#equipmentCondition.set(key, rec)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'degrade-equipment',
+              itemName,
+              targetMaterial,
+              materialMultiplier: materialMult,
+              wearApplied: effectiveWear,
+              unbreakable: rec.unbreakable,
+              condition: rec.condition,
+              maxCondition: rec.maxCondition,
+              broken: rec.broken,
+              damageMultiplier: rec.broken ? 0.25 : rec.condition < 30 ? 0.75 : 1,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [
+              {
+                version: AUTHORITY_PROTOCOL_VERSION,
+                category: 'sfx',
+                soundId: rec.broken ? 'sfx:weapon-break' : 'sfx:hit-stone',
+                sourceTile: ctx.location,
+              },
+            ],
+          }
+        }
+
+        case 'evaluate-lighting': {
+          const ambientLight: 'daylight' | 'dusk' | 'night' | 'dungeon' =
+            raw.ambientLight === 'dusk' || raw.ambientLight === 'night' || raw.ambientLight === 'dungeon'
+              ? raw.ambientLight
+              : 'daylight'
+          const lightSource: 'none' | 'torch' | 'lantern' | 'illuminate' | 'helm-of-light' =
+            raw.lightSource === 'torch' ||
+            raw.lightSource === 'lantern' ||
+            raw.lightSource === 'illuminate' ||
+            raw.lightSource === 'helm-of-light'
+              ? raw.lightSource
+              : 'none'
+          const prowling = raw.prowling === true
+          const basePenaltyByAmbient: Record<typeof ambientLight, number> = {
+            daylight: 0,
+            dusk: -15,
+            night: -30,
+            dungeon: -40,
+          }
+          const radiusBySource: Record<typeof lightSource, number> = {
+            none: 0,
+            torch: 8,
+            lantern: 12,
+            illuminate: 14,
+            'helm-of-light': 10,
+          }
+          const lightRadiusTiles = radiusBySource[lightSource]
+          const toHitPenaltyPct = lightSource !== 'none' ? 0 : basePenaltyByAmbient[ambientLight]
+          const stealthPenaltyPct = prowling && lightSource !== 'none' ? -50 : 0
+          const revealedByLight = prowling && lightSource !== 'none'
+          return {
+            ok: true,
+            mutated: false,
+            result: {
+              kind: 'evaluate-lighting',
+              ambientLight,
+              lightSource,
+              lightRadiusTiles,
+              toHitPenaltyPct,
+              prowling,
+              stealthPenaltyPct,
+              revealedByLight,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+          }
+        }
+
+        case 'grant-party-xp': {
+          const xp = typeof raw.xp === 'number' && Number.isFinite(raw.xp) ? Math.max(1, Math.round(raw.xp)) : 1200
+          const source = typeof raw.source === 'string' && raw.source.trim() ? raw.source.trim() : 'Quest Completion'
+          const prevHeroLevel = actor.level
+          actor.experiencePoints += xp
+          const heroLevelsGained = Math.max(0, Math.floor(actor.experiencePoints / 2100) + 1 - actor.level)
+          if (heroLevelsGained > 0) {
+            actor.level += heroLevelsGained
+            actor.unspentPoints += heroLevelsGained
+            actor.maxHitPoints += heroLevelsGained * 4
+            actor.hitPoints = actor.maxHitPoints
+          }
+          const party = this.#partyFollowers.get(ctx.actorId) ?? []
+          const activeFollowers =
+            party.length > 0
+              ? party
+              : [{ id: 'follower:virgil', name: 'Virgil', alignment: 20, order: 'follow' as const, exemptFromCap: false }]
+          const schemeFor = (name: string): { scheme: string; upgrade: string } => {
+            const lower = name.toLowerCase()
+            if (lower.includes('virgil')) return { scheme: 'Cleric / Melee', upgrade: 'Minor Healing + Melee' }
+            if (lower.includes('magnus')) return { scheme: 'Dwarven Smith / Melee', upgrade: 'Smithy + Strength' }
+            if (lower.includes('sogg')) return { scheme: 'Half-Ogre Fighter', upgrade: 'Strength + Melee + Dodge' }
+            if (lower.includes('mutt') || lower.includes('dog')) return { scheme: 'Worthless Mutt Brawler', upgrade: 'Melee + Dodge + Dexterity' }
+            return { scheme: 'Balanced Adventurer', upgrade: 'Melee + Constitution' }
+          }
+          const followerUpdates: Array<{
+            name: string
+            scheme: string
+            prevLevel: number
+            level: number
+            levelsGained: number
+            xp: number
+            maxHp: number
+            upgrades: string[]
+          }> = []
+          for (const f of activeFollowers) {
+            const fKey = `${ctx.actorId}:${f.name.toLowerCase()}`
+            const info = schemeFor(f.name)
+            const prog = this.#followerProgression.get(fKey) ?? {
+              name: f.name,
+              scheme: info.scheme,
+              level: 1,
+              xp: 0,
+              maxHp: 32,
+              upgrades: [],
+            }
+            const prevLevel = prog.level
+            prog.xp += xp
+            const targetLevel = Math.floor(prog.xp / 2100) + 1
+            const gained = Math.max(0, targetLevel - prog.level)
+            if (gained > 0) {
+              prog.level += gained
+              prog.maxHp += gained * 5
+              for (let i = 0; i < gained; i++) prog.upgrades.push(`Lv ${prevLevel + i + 1}: ${info.upgrade}`)
+            }
+            this.#followerProgression.set(fKey, prog)
+            followerUpdates.push({
+              name: prog.name,
+              scheme: prog.scheme,
+              prevLevel,
+              level: prog.level,
+              levelsGained: gained,
+              xp: prog.xp,
+              maxHp: prog.maxHp,
+              upgrades: [...prog.upgrades],
+            })
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'grant-party-xp',
+              source,
+              xpGranted: xp,
+              heroPrevLevel: prevHeroLevel,
+              heroLevel: actor.level,
+              heroLevelsGained,
+              heroXp: actor.experiencePoints,
+              followerUpdates,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues:
+              heroLevelsGained > 0 || followerUpdates.some(f => f.levelsGained > 0)
+                ? [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:level-up', sourceTile: ctx.location }]
+                : [],
           }
         }
 

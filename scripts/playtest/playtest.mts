@@ -312,6 +312,13 @@ async function cliMain(): Promise<void> {
       persuasion: { type: 'string' },
       upkeep: { type: 'string' },
       'max-charges': { type: 'string' },
+      wear: { type: 'string' },
+      repair: { type: 'string' },
+      ambient: { type: 'string' },
+      'light-source': { type: 'string' },
+      prowling: { type: 'boolean', default: false },
+      xp: { type: 'string' },
+      source: { type: 'string' },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -580,6 +587,27 @@ async function cliMain(): Promise<void> {
         ...(typeof values.intel === 'string' ? { intelligenceOverride: Number(values.intel) } : {}),
       })
       break
+    case 'equipment-wear':
+      result = await callPlaytestApi('POST', '/equipment-wear', {
+        ...(typeof values.item === 'string' ? { itemName: values.item } : typeof values.name === 'string' ? { itemName: values.name } : {}),
+        ...(typeof values.material === 'string' ? { targetMaterial: values.material } : {}),
+        ...(typeof values.wear === 'string' ? { wear: Number(values.wear) } : {}),
+        ...(typeof values.repair === 'string' ? { repair: Number(values.repair) } : {}),
+      })
+      break
+    case 'lighting':
+      result = await callPlaytestApi('POST', '/lighting', {
+        ...(typeof values.ambient === 'string' ? { ambientLight: values.ambient } : {}),
+        ...(typeof values['light-source'] === 'string' ? { lightSource: values['light-source'] } : {}),
+        ...(values.prowling ? { prowling: true } : {}),
+      })
+      break
+    case 'party-xp':
+      result = await callPlaytestApi('POST', '/party-xp', {
+        ...(typeof values.xp === 'string' ? { xp: Number(values.xp) } : {}),
+        ...(typeof values.source === 'string' ? { source: values.source } : {}),
+      })
+      break
     case 'thievery':
       result = await callPlaytestApi('POST', '/thievery', {
         action: typeof values.action === 'string' && values.action !== 'take-all' ? values.action : 'prowl',
@@ -830,6 +858,9 @@ Gameplay & World Systems:
   crime               Commit a witnessed/unwitnessed crime or resolve a town bounty [--action commit|resolve --town ... --crime ... --method pay-fine|bribe|persuade]
   arcane-item         Cast via single-use Arcane Scroll or charged Staff/Wand [--item ... --kind scroll|staff --spell ... --cost <n> --recharge <n>]
   maintained-spells   Enforce IN/4 maintained spell slot cap, non-stacking & Fatigue upkeep [--action cast|tick|list --spell ... --upkeep <n> --ticks <n>]
+  equipment-wear      Degrade weapon/armor durability vs flesh/wood/stone/metal or repair [--item ... --material ... --wear <n> | --repair <n>]
+  lighting            Evaluate darkness hit penalty, Torch/Lantern/Illuminate radius & Prowl reveal [--ambient ... --light-source ... --prowling]
+  party-xp            Grant shared XP and auto-level hero + recruited followers via schemes [--xp <n> --source ...]
 
 Profiling, Synchronized Video & Oracle Parity:
   record-start        Start synchronized Gameplay Video (.mp4) + 3-lane MicroProfiler capture [--out-dir ... --name ... --fps <n> --max-duration <sec>]

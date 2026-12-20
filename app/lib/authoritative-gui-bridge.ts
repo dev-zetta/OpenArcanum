@@ -3953,6 +3953,91 @@ export class AuthoritativeGuiBridge {
     return { ok: true, ...res }
   }
 
+  async degradeEquipment(options?: {
+    readonly itemName?: string
+    readonly targetMaterial?: 'flesh' | 'wood' | 'stone' | 'metal'
+    readonly wear?: number
+    readonly repair?: number
+    readonly unbreakable?: boolean
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('degrade-equipment', {
+      ...(options?.itemName ? { itemName: options.itemName } : {}),
+      ...(options?.targetMaterial ? { targetMaterial: options.targetMaterial } : {}),
+      ...(typeof options?.wear === 'number' ? { wear: options.wear } : {}),
+      ...(typeof options?.repair === 'number' ? { repair: options.repair } : {}),
+      ...(typeof options?.unbreakable === 'boolean' ? { unbreakable: options.unbreakable } : {}),
+    })) as {
+      itemName?: string
+      targetMaterial?: string
+      wearApplied?: number
+      repaired?: number
+      condition?: number
+      maxCondition?: number
+      broken?: boolean
+    } | null
+    if (res) {
+      this.pushLog(
+        res.repaired
+          ? `Repaired ${res.itemName} (+${res.repaired}, condition ${res.condition}/${res.maxCondition}).`
+          : res.broken
+            ? `${res.itemName} SHATTERED against ${res.targetMaterial ?? 'stone'} (0/${res.maxCondition} — needs Repair)!`
+            : `${res.itemName} took ${res.wearApplied ?? 0} wear vs ${res.targetMaterial ?? 'flesh'} (${res.condition}/${res.maxCondition}).`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
+  async evaluateLighting(options?: {
+    readonly ambientLight?: 'daylight' | 'dusk' | 'night' | 'dungeon'
+    readonly lightSource?: 'none' | 'torch' | 'lantern' | 'illuminate' | 'helm-of-light'
+    readonly prowling?: boolean
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('evaluate-lighting', {
+      ...(options?.ambientLight ? { ambientLight: options.ambientLight } : {}),
+      ...(options?.lightSource ? { lightSource: options.lightSource } : {}),
+      ...(typeof options?.prowling === 'boolean' ? { prowling: options.prowling } : {}),
+    })) as {
+      ambientLight?: string
+      lightSource?: string
+      lightRadiusTiles?: number
+      toHitPenaltyPct?: number
+      revealedByLight?: boolean
+    } | null
+    if (res) {
+      this.pushLog(
+        res.revealedByLight
+          ? `Lighting (${res.ambientLight}, ${res.lightSource}): 0% hit penalty, but Prowl REVEALED (-50% stealth).`
+          : `Lighting (${res.ambientLight}, ${res.lightSource}): radius ${res.lightRadiusTiles ?? 0} tiles, to-hit ${res.toHitPenaltyPct ?? 0}%.`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
+  async grantPartyXp(options?: { readonly xp?: number; readonly source?: string }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('grant-party-xp', {
+      ...(typeof options?.xp === 'number' ? { xp: options.xp } : {}),
+      ...(options?.source ? { source: options.source } : {}),
+    })) as {
+      source?: string
+      xpGranted?: number
+      heroLevel?: number
+      heroLevelsGained?: number
+      followerUpdates?: readonly { name: string; level: number; levelsGained: number; scheme: string }[]
+    } | null
+    if (res) {
+      const leveledFollowers = (res.followerUpdates ?? []).filter(f => f.levelsGained > 0).map(f => `${f.name} Lv ${f.level}`)
+      this.pushLog(
+        leveledFollowers.length > 0 || (res.heroLevelsGained ?? 0) > 0
+          ? `Party gained +${res.xpGranted ?? 0} XP (${res.source ?? 'Quest'})! Hero Lv ${res.heroLevel ?? 1}${leveledFollowers.length > 0 ? ` · ${leveledFollowers.join(', ')}` : ''}.`
+          : `Party gained +${res.xpGranted ?? 0} XP (${res.source ?? 'Quest'}).`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string
