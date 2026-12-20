@@ -880,3 +880,92 @@ test('evaluate-ending-epilogue synthesizes reactive multi-region slides from ali
     assert.equal(slides[3]?.headline.includes('Savior'), true)
   }
 })
+
+test('Milestone O: witnessed crime & bounty resolution, arcane scroll/staff mana charges, and IN/4 maintained spell upkeep', () => {
+  const runtime = makeRuntime()
+
+  // 1. Unwitnessed theft incurs no bounty; witnessed theft alerts guards & adds 150g bounty
+  const unwit = runtime.executeCommand('commit-crime', { town: 'Shrouded Hills', crimeKind: 'theft', witnessed: false }, ctxFor())
+  assert.equal(unwit.ok, true)
+  if (unwit.ok) {
+    const r = unwit.result as Record<string, unknown>
+    assert.equal(r.guardsAlerted, false)
+    assert.equal(r.bountyGold, 0)
+  }
+
+  const wit = runtime.executeCommand('commit-crime', { town: 'Shrouded Hills', crimeKind: 'theft', witnessed: true, witnessName: 'Constable Owens' }, ctxFor())
+  assert.equal(wit.ok, true)
+  if (wit.ok) {
+    const r = wit.result as Record<string, unknown>
+    assert.equal(r.guardsHostile, true)
+    assert.equal(r.bountyGold, 150)
+  }
+
+  // Persuade fail with 0 persuasion, then clear via pay-fine
+  const persFail = runtime.executeCommand('resolve-bounty', { town: 'Shrouded Hills', method: 'persuade', persuasionOverride: 0 }, ctxFor())
+  assert.equal(persFail.ok, true)
+  if (persFail.ok) {
+    const r = persFail.result as Record<string, unknown>
+    assert.equal(r.cleared, false)
+    assert.equal(r.guardsHostile, true)
+  }
+
+  const fine = runtime.executeCommand('resolve-bounty', { town: 'Shrouded Hills', method: 'pay-fine' }, ctxFor())
+  assert.equal(fine.ok, true)
+  if (fine.ok) {
+    const r = fine.result as Record<string, unknown>
+    assert.equal(r.cleared, true)
+    assert.equal(r.paidGold, 150)
+    assert.equal(r.guardsHostile, false)
+  }
+
+  // 2. Arcane Scroll (0 Fatigue) & Staff mana charges + high tech interference
+  const startFatigue = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor.fatiguePoints
+  const scroll = runtime.executeCommand('use-arcane-item', { itemName: 'Scroll of Harm', kind: 'scroll' }, ctxFor())
+  assert.equal(scroll.ok, true)
+  if (scroll.ok) {
+    const r = scroll.result as Record<string, unknown>
+    assert.equal(r.consumedScroll, true)
+    assert.equal(r.fatigueCost, 0)
+    assert.equal(r.heroFatigue, startFatigue)
+  }
+
+  const staff1 = runtime.executeCommand('use-arcane-item', { itemName: 'Arcane Staff', kind: 'staff', spellName: 'Fireflash', chargeCost: 50, maxCharges: 80 }, ctxFor())
+  assert.equal(staff1.ok, true)
+  if (staff1.ok) {
+    const r = staff1.result as Record<string, unknown>
+    assert.equal(r.chargesRemaining, 30)
+  }
+  const staffEmpty = runtime.executeCommand('use-arcane-item', { itemName: 'Arcane Staff', kind: 'staff', chargeCost: 50, maxCharges: 80 }, ctxFor())
+  assert.equal(staffEmpty.ok, false)
+  if (!staffEmpty.ok) assert.equal(staffEmpty.code, 'OUT_OF_MANA')
+
+  const fizzle = runtime.executeCommand('use-arcane-item', { itemName: 'Scroll of Harm', aptitudeOverride: -60 }, ctxFor())
+  assert.equal(fizzle.ok, false)
+  if (!fizzle.ok) assert.equal(fizzle.code, 'MAGICK_INTERFERENCE')
+
+  // 3. Maintained spell IN/4 slot cap (IN 8 -> 2 slots), non-stacking, and Fatigue auto-cancel at 0
+  const m1 = runtime.executeCommand('tick-maintained-spells', { action: 'cast', spellName: 'Shield of Protection', upkeepPerTick: 6, intelligenceOverride: 8 }, ctxFor())
+  assert.equal(m1.ok, true)
+  const dup = runtime.executeCommand('tick-maintained-spells', { action: 'cast', spellName: 'Shield of Protection', upkeepPerTick: 6, intelligenceOverride: 8 }, ctxFor())
+  assert.equal(dup.ok, true)
+  if (dup.ok) {
+    const r = dup.result as Record<string, unknown>
+    assert.equal(r.alreadyActive, true)
+    assert.equal(r.stacked, false)
+  }
+  const m2 = runtime.executeCommand('tick-maintained-spells', { action: 'cast', spellName: 'Agility of Fire', upkeepPerTick: 6, intelligenceOverride: 8 }, ctxFor())
+  assert.equal(m2.ok, true)
+  const m3 = runtime.executeCommand('tick-maintained-spells', { action: 'cast', spellName: 'Hasten', upkeepPerTick: 6, intelligenceOverride: 8 }, ctxFor())
+  assert.equal(m3.ok, false)
+  if (!m3.ok) assert.equal(m3.code, 'MAINTAINED_SLOT_CAP')
+
+  const exhaust = runtime.executeCommand('tick-maintained-spells', { action: 'tick', ticks: 10 }, ctxFor())
+  assert.equal(exhaust.ok, true)
+  if (exhaust.ok) {
+    const r = exhaust.result as Record<string, unknown>
+    assert.equal(r.fatigue, 0)
+    assert.deepEqual(r.autoCancelled, ['Shield of Protection', 'Agility of Fire'])
+    assert.deepEqual(r.activeSlots, [])
+  }
+})

@@ -305,6 +305,13 @@ async function cliMain(): Promise<void> {
       recharge: { type: 'string' },
       outcome: { type: 'string' },
       alignment: { type: 'string' },
+      town: { type: 'string' },
+      crime: { type: 'string' },
+      witnessed: { type: 'string' },
+      witness: { type: 'string' },
+      persuasion: { type: 'string' },
+      upkeep: { type: 'string' },
+      'max-charges': { type: 'string' },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -540,6 +547,37 @@ async function cliMain(): Promise<void> {
         ...(typeof values.outcome === 'string' ? { kerghanOutcome: values.outcome } : {}),
         ...(typeof values.alignment === 'string' ? { alignmentOverride: Number(values.alignment) } : {}),
         ...(typeof values.aptitude === 'string' ? { aptitudeOverride: Number(values.aptitude) } : {}),
+      })
+      break
+    case 'crime':
+      result = await callPlaytestApi('POST', '/crime', {
+        action: values.action === 'resolve' ? 'resolve' : 'commit',
+        ...(typeof values.town === 'string' ? { town: values.town } : {}),
+        ...(typeof values.crime === 'string' ? { crimeKind: values.crime } : {}),
+        ...(values.witnessed === 'false' ? { witnessed: false } : values.witnessed === 'true' ? { witnessed: true } : {}),
+        ...(typeof values.witness === 'string' ? { witnessName: values.witness } : {}),
+        ...(typeof values.method === 'string' ? { method: values.method } : {}),
+        ...(typeof values.persuasion === 'string' ? { persuasionOverride: Number(values.persuasion) } : {}),
+      })
+      break
+    case 'arcane-item':
+      result = await callPlaytestApi('POST', '/arcane-item', {
+        ...(typeof values.item === 'string' ? { itemName: values.item } : typeof values.name === 'string' ? { itemName: values.name } : {}),
+        ...(typeof values.kind === 'string' ? { kind: values.kind } : {}),
+        ...(typeof values.spell === 'string' ? { spellName: values.spell } : {}),
+        ...(typeof values.cost === 'string' ? { chargeCost: Number(values.cost) } : {}),
+        ...(typeof values['max-charges'] === 'string' ? { maxCharges: Number(values['max-charges']) } : {}),
+        ...(typeof values.recharge === 'string' ? { recharge: Number(values.recharge) } : {}),
+        ...(typeof values.aptitude === 'string' ? { aptitudeOverride: Number(values.aptitude) } : {}),
+      })
+      break
+    case 'maintained-spells':
+      result = await callPlaytestApi('POST', '/maintained-spells', {
+        action: values.action === 'cast' || values.action === 'list' ? values.action : 'tick',
+        ...(typeof values.spell === 'string' ? { spellName: values.spell } : {}),
+        ...(typeof values.upkeep === 'string' ? { upkeepPerTick: Number(values.upkeep) } : {}),
+        ...(typeof values.ticks === 'string' ? { ticks: Number(values.ticks) } : {}),
+        ...(typeof values.intel === 'string' ? { intelligenceOverride: Number(values.intel) } : {}),
       })
       break
     case 'thievery':
@@ -789,6 +827,9 @@ Gameplay & World Systems:
   restock             Advance time and refresh merchant stock [--merchant ... --advance-hours <n>]
   headline            Publish a dynamic Tarantian newspaper headline & reputation [--title ... --body ... --reputation ...]
   epilogue            Evaluate and render reactive multi-region Campaign Ending Epilogue slides [--outcome ... --alignment <n> --aptitude <n>]
+  crime               Commit a witnessed/unwitnessed crime or resolve a town bounty [--action commit|resolve --town ... --crime ... --method pay-fine|bribe|persuade]
+  arcane-item         Cast via single-use Arcane Scroll or charged Staff/Wand [--item ... --kind scroll|staff --spell ... --cost <n> --recharge <n>]
+  maintained-spells   Enforce IN/4 maintained spell slot cap, non-stacking & Fatigue upkeep [--action cast|tick|list --spell ... --upkeep <n> --ticks <n>]
 
 Profiling, Synchronized Video & Oracle Parity:
   record-start        Start synchronized Gameplay Video (.mp4) + 3-lane MicroProfiler capture [--out-dir ... --name ... --fps <n> --max-duration <sec>]

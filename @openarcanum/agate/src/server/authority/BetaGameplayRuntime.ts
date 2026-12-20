@@ -135,6 +135,10 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'identify-gear',
   'consume-tech-charge',
   'evaluate-ending-epilogue',
+  'commit-crime',
+  'resolve-bounty',
+  'use-arcane-item',
+  'tick-maintained-spells',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -373,6 +377,12 @@ export default class BetaGameplayRuntime {
   >()
   readonly #identifiedGear = new Set<string>()
   readonly #techCharges = new Map<string, number>()
+  readonly #townBounties = new Map<
+    string,
+    { town: string; bountyGold: number; crimes: string[]; guardsHostile: boolean; witnessCount: number }
+  >()
+  readonly #arcaneStaffCharges = new Map<string, { itemName: string; charges: number; maxCharges: number }>()
+  readonly #activeMaintainedSlots = new Map<string, Array<{ spellName: string; upkeepPerTick: number }>>()
   readonly #tarantianHeadlines: Array<{ id: string; issue: number; title: string; body: string; reputation?: string; publishedDay: number }> = [
     {
       id: 'issue-1-zephyr',
@@ -2489,6 +2499,419 @@ export default class BetaGameplayRuntime {
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'music', soundId: 'music:epilogue' }],
+          }
+        }
+
+        case 'commit-crime': {
+          const town = typeof raw.town === 'string' && raw.town.trim() ? raw.town.trim() : 'Shrouded Hills'
+          const crimeKind: 'theft' | 'assault' | 'trespass' | 'murder' =
+            raw.crimeKind === 'assault' || raw.crimeKind === 'trespass' || raw.crimeKind === 'murder'
+              ? raw.crimeKind
+              : 'theft'
+          const witnessed = raw.witnessed !== false
+          const witnessName = typeof raw.witnessName === 'string' && raw.witnessName.trim() ? raw.witnessName.trim() : 'Town Guard'
+          const key = `${ctx.actorId}:${town.toLowerCase()}`
+          const record = this.#townBounties.get(key) ?? {
+            town,
+            bountyGold: 0,
+            crimes: [],
+            guardsHostile: false,
+            witnessCount: 0,
+          }
+          if (!witnessed) {
+            return {
+              ok: true,
+              mutated: false,
+              result: {
+                kind: 'commit-crime',
+                town,
+                crimeKind,
+                witnessed: false,
+                witnessName,
+                bountyGold: record.bountyGold,
+                guardsHostile: record.guardsHostile,
+                guardsAlerted: false,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+            }
+          }
+          const bountyByCrime: Record<typeof crimeKind, number> = {
+            trespass: 100,
+            theft: 150,
+            assault: 300,
+            murder: 1000,
+          }
+          const alignPenaltyByCrime: Record<typeof crimeKind, number> = {
+            trespass: -2,
+            theft: -5,
+            assault: -10,
+            murder: -25,
+          }
+          record.bountyGold += bountyByCrime[crimeKind]
+          record.crimes.push(crimeKind)
+          record.guardsHostile = true
+          record.witnessCount += 1
+          this.#townBounties.set(key, record)
+          const prevAlign = this.#actorAlignments.get(ctx.actorId) ?? 0
+          const alignment = clampInt(prevAlign + alignPenaltyByCrime[crimeKind], -100, 100)
+          this.#actorAlignments.set(ctx.actorId, alignment)
+          const reactKey = `${ctx.actorId}:${witnessName.toLowerCase()}`
+          const reaction = clampInt((this.#npcReactions.get(reactKey) ?? 50) - 25, 0, 100)
+          this.#npcReactions.set(reactKey, reaction)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'commit-crime',
+              town,
+              crimeKind,
+              witnessed: true,
+              witnessName,
+              bountyGold: record.bountyGold,
+              guardsHostile: record.guardsHostile,
+              guardsAlerted: true,
+              witnessCount: record.witnessCount,
+              alignment,
+              reaction,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:guard-alert', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'resolve-bounty': {
+          const town = typeof raw.town === 'string' && raw.town.trim() ? raw.town.trim() : 'Shrouded Hills'
+          const method: 'pay-fine' | 'bribe' | 'persuade' =
+            raw.method === 'bribe' || raw.method === 'persuade' ? raw.method : 'pay-fine'
+          const key = `${ctx.actorId}:${town.toLowerCase()}`
+          const record = this.#townBounties.get(key) ?? {
+            town,
+            bountyGold: 0,
+            crimes: [],
+            guardsHostile: false,
+            witnessCount: 0,
+          }
+          if (record.bountyGold <= 0 && !record.guardsHostile) {
+            return {
+              ok: true,
+              mutated: false,
+              result: {
+                kind: 'resolve-bounty',
+                town,
+                method,
+                cleared: true,
+                paidGold: 0,
+                bountyGold: 0,
+                guardsHostile: false,
+                gold: actor.gold,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+            }
+          }
+          if (method === 'pay-fine') {
+            if (actor.gold < record.bountyGold) {
+              return { ok: false, code: 'INSUFFICIENT_GOLD', message: `Need ${record.bountyGold} gold to pay fine in ${town}.` }
+            }
+            const paidGold = record.bountyGold
+            actor.gold -= paidGold
+            record.bountyGold = 0
+            record.guardsHostile = false
+            this.#townBounties.set(key, record)
+            this.#touched = true
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'resolve-bounty',
+                town,
+                method,
+                cleared: true,
+                paidGold,
+                bountyGold: 0,
+                guardsHostile: false,
+                gold: actor.gold,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+              audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
+            }
+          }
+          if (method === 'bribe') {
+            const bribeGold = Math.max(50, Math.round(record.bountyGold * 0.5))
+            if (actor.gold < bribeGold) {
+              return { ok: false, code: 'INSUFFICIENT_GOLD', message: `Need ${bribeGold} gold to bribe guards in ${town}.` }
+            }
+            actor.gold -= bribeGold
+            record.bountyGold = 0
+            record.guardsHostile = false
+            this.#townBounties.set(key, record)
+            const alignment = clampInt((this.#actorAlignments.get(ctx.actorId) ?? 0) - 3, -100, 100)
+            this.#actorAlignments.set(ctx.actorId, alignment)
+            this.#touched = true
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'resolve-bounty',
+                town,
+                method,
+                cleared: true,
+                paidGold: bribeGold,
+                bountyGold: 0,
+                guardsHostile: false,
+                alignment,
+                gold: actor.gold,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+              audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
+            }
+          }
+          const persuasionRanks =
+            typeof raw.persuasionOverride === 'number' && Number.isFinite(raw.persuasionOverride)
+              ? Math.max(0, Math.round(raw.persuasionOverride))
+              : (actor.skills.persuasion?.ranks ?? 0)
+          const charisma = actor.attributes.charisma ?? 8
+          const score = persuasionRanks * 2 + Math.floor((charisma - 8) / 2)
+          const dc = Math.max(1, Math.ceil(record.bountyGold / 150))
+          const cleared = score >= dc
+          if (cleared) {
+            record.bountyGold = 0
+            record.guardsHostile = false
+            this.#townBounties.set(key, record)
+            this.#touched = true
+          }
+          return {
+            ok: true,
+            mutated: cleared,
+            result: {
+              kind: 'resolve-bounty',
+              town,
+              method,
+              cleared,
+              paidGold: 0,
+              score,
+              dc,
+              bountyGold: record.bountyGold,
+              guardsHostile: record.guardsHostile,
+              gold: actor.gold,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+          }
+        }
+
+        case 'use-arcane-item': {
+          const itemName = typeof raw.itemName === 'string' && raw.itemName.trim() ? raw.itemName.trim() : 'Scroll of Harm'
+          const itemKind: 'scroll' | 'staff' =
+            raw.kind === 'scroll' || raw.kind === 'staff'
+              ? raw.kind
+              : itemName.toLowerCase().includes('scroll')
+                ? 'scroll'
+                : 'staff'
+          const spellName =
+            typeof raw.spellName === 'string' && raw.spellName.trim()
+              ? raw.spellName.trim()
+              : itemName.replace(/^scroll of\s+/i, '').replace(/^staff of\s+/i, '').replace(/^arcane staff$/i, 'Harm')
+          const aptitude =
+            typeof raw.aptitudeOverride === 'number' && Number.isFinite(raw.aptitudeOverride)
+              ? clampInt(raw.aptitudeOverride, -100, 100)
+              : actor.aptitude
+          const recharge = typeof raw.recharge === 'number' && Number.isFinite(raw.recharge) ? Math.max(0, Math.round(raw.recharge)) : 0
+          const maxCharges = typeof raw.maxCharges === 'number' && Number.isFinite(raw.maxCharges) ? Math.max(10, Math.round(raw.maxCharges)) : 80
+          const chargeCost = typeof raw.chargeCost === 'number' && Number.isFinite(raw.chargeCost) ? Math.max(1, Math.round(raw.chargeCost)) : 15
+          const key = `${ctx.actorId}:${itemName.toLowerCase()}`
+
+          if (itemKind === 'staff' && recharge > 0) {
+            const cur = this.#arcaneStaffCharges.get(key) ?? { itemName, charges: maxCharges, maxCharges }
+            cur.charges = Math.min(cur.maxCharges, cur.charges + recharge)
+            this.#arcaneStaffCharges.set(key, cur)
+            this.#touched = true
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'use-arcane-item',
+                itemKind,
+                itemName,
+                spellName,
+                recharged: recharge,
+                chargesRemaining: cur.charges,
+                maxCharges: cur.maxCharges,
+                fatigueCost: 0,
+                heroFatigue: actor.fatiguePoints,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+            }
+          }
+
+          if (aptitude <= -50) {
+            return {
+              ok: false,
+              code: 'MAGICK_INTERFERENCE',
+              message: `${itemName} fizzled due to high Technological Aptitude (${aptitude}).`,
+            }
+          }
+
+          if (itemKind === 'scroll') {
+            const effectAmount = Math.max(12, Math.round(24 * (1 + Math.max(0, aptitude) / 100)))
+            this.#touched = true
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'use-arcane-item',
+                itemKind: 'scroll',
+                itemName,
+                spellName,
+                consumedScroll: true,
+                fatigueCost: 0,
+                heroFatigue: actor.fatiguePoints,
+                effectAmount,
+                aptitude,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+              audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:spell-scroll', sourceTile: ctx.location }],
+            }
+          }
+
+          const staff = this.#arcaneStaffCharges.get(key) ?? { itemName, charges: maxCharges, maxCharges }
+          if (staff.charges < chargeCost) {
+            return {
+              ok: false,
+              code: 'OUT_OF_MANA',
+              message: `${itemName} has only ${staff.charges}/${staff.maxCharges} mana (needs ${chargeCost}).`,
+            }
+          }
+          staff.charges -= chargeCost
+          this.#arcaneStaffCharges.set(key, staff)
+          const effectAmount = Math.max(15, Math.round(28 * (1 + Math.max(0, aptitude) / 100)))
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'use-arcane-item',
+              itemKind: 'staff',
+              itemName,
+              spellName,
+              chargeCost,
+              chargesRemaining: staff.charges,
+              maxCharges: staff.maxCharges,
+              fatigueCost: 0,
+              heroFatigue: actor.fatiguePoints,
+              effectAmount,
+              aptitude,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:spell-staff', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'tick-maintained-spells': {
+          const action: 'cast' | 'tick' | 'list' =
+            raw.action === 'cast' || raw.action === 'list' ? raw.action : 'tick'
+          const intelligence =
+            typeof raw.intelligenceOverride === 'number' && Number.isFinite(raw.intelligenceOverride)
+              ? clampInt(raw.intelligenceOverride, 1, 20)
+              : (actor.attributes.intelligence ?? 8)
+          const maxSlots = Math.max(1, Math.min(5, Math.floor(intelligence / 4)))
+          const slots = this.#activeMaintainedSlots.get(ctx.actorId) ?? []
+          this.#activeMaintainedSlots.set(ctx.actorId, slots)
+
+          if (action === 'cast') {
+            const spellName =
+              typeof raw.spellName === 'string' && raw.spellName.trim() ? raw.spellName.trim() : 'Shield of Protection'
+            const upkeepPerTick =
+              typeof raw.upkeepPerTick === 'number' && Number.isFinite(raw.upkeepPerTick)
+                ? Math.max(1, Math.round(raw.upkeepPerTick))
+                : 4
+            const existing = slots.find(s => s.spellName.toLowerCase() === spellName.toLowerCase())
+            if (existing) {
+              return {
+                ok: true,
+                mutated: false,
+                result: {
+                  kind: 'tick-maintained-spells',
+                  action: 'cast',
+                  spellName,
+                  alreadyActive: true,
+                  stacked: false,
+                  activeSlots: slots.map(s => ({ ...s })),
+                  maxSlots,
+                  totalUpkeepPerTick: slots.reduce((sum, s) => sum + s.upkeepPerTick, 0),
+                  fatigue: actor.fatiguePoints,
+                  snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+                },
+              }
+            }
+            if (slots.length >= maxSlots) {
+              return {
+                ok: false,
+                code: 'MAINTAINED_SLOT_CAP',
+                message: `Cannot maintain ${spellName}: at IN/4 slot cap (${slots.length}/${maxSlots} for IN ${intelligence}).`,
+              }
+            }
+            slots.push({ spellName, upkeepPerTick })
+            this.#touched = true
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'tick-maintained-spells',
+                action: 'cast',
+                spellName,
+                alreadyActive: false,
+                stacked: false,
+                activeSlots: slots.map(s => ({ ...s })),
+                maxSlots,
+                totalUpkeepPerTick: slots.reduce((sum, s) => sum + s.upkeepPerTick, 0),
+                fatigue: actor.fatiguePoints,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+            }
+          }
+
+          if (action === 'list') {
+            return {
+              ok: true,
+              mutated: false,
+              result: {
+                kind: 'tick-maintained-spells',
+                action: 'list',
+                activeSlots: slots.map(s => ({ ...s })),
+                maxSlots,
+                totalUpkeepPerTick: slots.reduce((sum, s) => sum + s.upkeepPerTick, 0),
+                fatigue: actor.fatiguePoints,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+            }
+          }
+
+          const ticks = typeof raw.ticks === 'number' && Number.isFinite(raw.ticks) ? Math.max(1, Math.round(raw.ticks)) : 1
+          const totalUpkeepPerTick = slots.reduce((sum, s) => sum + s.upkeepPerTick, 0)
+          const drained = totalUpkeepPerTick * ticks
+          actor.fatiguePoints = Math.max(0, actor.fatiguePoints - drained)
+          let autoCancelled: string[] = []
+          if (actor.fatiguePoints <= 0 && slots.length > 0) {
+            autoCancelled = slots.map(s => s.spellName)
+            slots.length = 0
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'tick-maintained-spells',
+              action: 'tick',
+              ticks,
+              drainedFatigue: drained,
+              fatigue: actor.fatiguePoints,
+              maxFatigue: actor.maxFatigue,
+              autoCancelled,
+              activeSlots: slots.map(s => ({ ...s })),
+              maxSlots,
+              totalUpkeepPerTick: slots.reduce((sum, s) => sum + s.upkeepPerTick, 0),
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
           }
         }
 

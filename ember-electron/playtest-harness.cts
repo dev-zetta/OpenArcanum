@@ -962,6 +962,73 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /crime') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const action = body.action === 'resolve' ? 'resolve' : 'commit'
+        const crimeResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          if (${JSON.stringify(action)} === 'resolve') {
+            return await bridge.resolveBounty(${JSON.stringify({
+              ...(typeof body.town === 'string' ? { town: body.town } : {}),
+              ...(body.method === 'pay-fine' || body.method === 'bribe' || body.method === 'persuade'
+                ? { method: body.method }
+                : {}),
+              ...(typeof body.persuasionOverride === 'number' ? { persuasionOverride: body.persuasionOverride } : {}),
+            })});
+          }
+          return await bridge.commitCrime(${JSON.stringify({
+            ...(typeof body.town === 'string' ? { town: body.town } : {}),
+            ...(body.crimeKind === 'theft' || body.crimeKind === 'assault' || body.crimeKind === 'trespass' || body.crimeKind === 'murder'
+              ? { crimeKind: body.crimeKind }
+              : {}),
+            ...(typeof body.witnessed === 'boolean' ? { witnessed: body.witnessed } : {}),
+            ...(typeof body.witnessName === 'string' ? { witnessName: body.witnessName } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { crimeResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /arcane-item') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const arcaneResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.useArcaneItem(${JSON.stringify({
+            ...(typeof body.itemName === 'string' ? { itemName: body.itemName } : {}),
+            ...(body.kind === 'scroll' || body.kind === 'staff' ? { kind: body.kind } : {}),
+            ...(typeof body.spellName === 'string' ? { spellName: body.spellName } : {}),
+            ...(typeof body.chargeCost === 'number' ? { chargeCost: body.chargeCost } : {}),
+            ...(typeof body.maxCharges === 'number' ? { maxCharges: body.maxCharges } : {}),
+            ...(typeof body.recharge === 'number' ? { recharge: body.recharge } : {}),
+            ...(typeof body.aptitudeOverride === 'number' ? { aptitudeOverride: body.aptitudeOverride } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { arcaneResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /maintained-spells') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const maintainedResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.tickMaintainedSpells(${JSON.stringify({
+            ...(body.action === 'cast' || body.action === 'tick' || body.action === 'list' ? { action: body.action } : {}),
+            ...(typeof body.spellName === 'string' ? { spellName: body.spellName } : {}),
+            ...(typeof body.upkeepPerTick === 'number' ? { upkeepPerTick: body.upkeepPerTick } : {}),
+            ...(typeof body.ticks === 'number' ? { ticks: body.ticks } : {}),
+            ...(typeof body.intelligenceOverride === 'number' ? { intelligenceOverride: body.intelligenceOverride } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { maintainedResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'

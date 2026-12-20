@@ -3805,6 +3805,154 @@ export class AuthoritativeGuiBridge {
     return { ok: Boolean(res), ...(res ?? {}) }
   }
 
+  async commitCrime(options?: {
+    readonly town?: string
+    readonly crimeKind?: 'theft' | 'assault' | 'trespass' | 'murder'
+    readonly witnessed?: boolean
+    readonly witnessName?: string
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('commit-crime', {
+      ...(options?.town ? { town: options.town } : {}),
+      ...(options?.crimeKind ? { crimeKind: options.crimeKind } : {}),
+      ...(typeof options?.witnessed === 'boolean' ? { witnessed: options.witnessed } : {}),
+      ...(options?.witnessName ? { witnessName: options.witnessName } : {}),
+    })) as {
+      town?: string
+      crimeKind?: string
+      witnessed?: boolean
+      witnessName?: string
+      bountyGold?: number
+      guardsHostile?: boolean
+    } | null
+    if (res) {
+      this.pushLog(
+        res.witnessed
+          ? `${res.witnessName ?? 'Town Guard'} witnessed ${res.crimeKind ?? 'theft'} in ${res.town ?? 'Shrouded Hills'}! Bounty: ${res.bountyGold ?? 0}g (Guards hostile).`
+          : `Committed unwitnessed ${res.crimeKind ?? 'theft'} in ${res.town ?? 'Shrouded Hills'} — guards unaware.`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
+  async resolveBounty(options?: {
+    readonly town?: string
+    readonly method?: 'pay-fine' | 'bribe' | 'persuade'
+    readonly persuasionOverride?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('resolve-bounty', {
+      ...(options?.town ? { town: options.town } : {}),
+      ...(options?.method ? { method: options.method } : {}),
+      ...(typeof options?.persuasionOverride === 'number' ? { persuasionOverride: options.persuasionOverride } : {}),
+    })) as {
+      town?: string
+      method?: string
+      cleared?: boolean
+      paidGold?: number
+      bountyGold?: number
+      guardsHostile?: boolean
+    } | null
+    if (!res) {
+      this.pushLog(`Could not resolve bounty in ${options?.town ?? 'Shrouded Hills'} (insufficient gold).`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'INSUFFICIENT_GOLD', error: 'Insufficient gold' }
+    }
+    this.pushLog(
+      res.cleared
+        ? `Bounty cleared in ${res.town ?? 'Shrouded Hills'} via ${res.method ?? 'pay-fine'} (${res.paidGold ?? 0}g paid). Guards stand down.`
+        : `Failed to ${res.method ?? 'persuade'} guards in ${res.town ?? 'Shrouded Hills'} — bounty remains ${res.bountyGold ?? 0}g.`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async useArcaneItem(options?: {
+    readonly itemName?: string
+    readonly kind?: 'scroll' | 'staff'
+    readonly spellName?: string
+    readonly chargeCost?: number
+    readonly maxCharges?: number
+    readonly recharge?: number
+    readonly aptitudeOverride?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('use-arcane-item', {
+      ...(options?.itemName ? { itemName: options.itemName } : {}),
+      ...(options?.kind ? { kind: options.kind } : {}),
+      ...(options?.spellName ? { spellName: options.spellName } : {}),
+      ...(typeof options?.chargeCost === 'number' ? { chargeCost: options.chargeCost } : {}),
+      ...(typeof options?.maxCharges === 'number' ? { maxCharges: options.maxCharges } : {}),
+      ...(typeof options?.recharge === 'number' ? { recharge: options.recharge } : {}),
+      ...(typeof options?.aptitudeOverride === 'number' ? { aptitudeOverride: options.aptitudeOverride } : {}),
+    })) as {
+      itemKind?: string
+      itemName?: string
+      spellName?: string
+      chargesRemaining?: number
+      maxCharges?: number
+      recharged?: number
+      effectAmount?: number
+    } | null
+    if (!res) {
+      this.pushLog(`${options?.itemName ?? 'Arcane item'} failed (out of mana or technological interference).`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'ARCANE_ITEM_FAILED', error: 'Out of mana or technological interference' }
+    }
+    this.pushLog(
+      res.recharged
+        ? `Recharged ${res.itemName} (+${res.recharged} mana, ${res.chargesRemaining}/${res.maxCharges}).`
+        : res.itemKind === 'scroll'
+          ? `Read ${res.itemName}: cast ${res.spellName} (power ${res.effectAmount}, 0 Fatigue, scroll consumed).`
+          : `Channeled ${res.itemName}: cast ${res.spellName} (power ${res.effectAmount}, ${res.chargesRemaining}/${res.maxCharges} mana, 0 Fatigue).`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async tickMaintainedSpells(options?: {
+    readonly action?: 'cast' | 'tick' | 'list'
+    readonly spellName?: string
+    readonly upkeepPerTick?: number
+    readonly ticks?: number
+    readonly intelligenceOverride?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('tick-maintained-spells', {
+      ...(options?.action ? { action: options.action } : {}),
+      ...(options?.spellName ? { spellName: options.spellName } : {}),
+      ...(typeof options?.upkeepPerTick === 'number' ? { upkeepPerTick: options.upkeepPerTick } : {}),
+      ...(typeof options?.ticks === 'number' ? { ticks: options.ticks } : {}),
+      ...(typeof options?.intelligenceOverride === 'number' ? { intelligenceOverride: options.intelligenceOverride } : {}),
+    })) as {
+      action?: string
+      spellName?: string
+      alreadyActive?: boolean
+      activeSlots?: readonly { spellName: string; upkeepPerTick: number }[]
+      maxSlots?: number
+      drainedFatigue?: number
+      fatigue?: number
+      autoCancelled?: readonly string[]
+    } | null
+    if (!res) {
+      this.pushLog(`Cannot maintain ${options?.spellName ?? 'spell'}: at IN/4 maintained spell slot cap.`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'MAINTAINED_SLOT_CAP', error: 'Maintained spell slot cap reached' }
+    }
+    if (res.action === 'cast') {
+      this.pushLog(
+        res.alreadyActive
+          ? `${res.spellName} is already maintained (non-stacking; ${res.activeSlots?.length ?? 0}/${res.maxSlots ?? 1} slots).`
+          : `Maintaining ${res.spellName} (${res.activeSlots?.length ?? 0}/${res.maxSlots ?? 1} IN/4 slots).`,
+      )
+    } else if (res.action === 'tick') {
+      this.pushLog(
+        res.autoCancelled && res.autoCancelled.length > 0
+          ? `Fatigue exhausted (0 FT) — auto-cancelled maintained spells: ${res.autoCancelled.join(', ')}.`
+          : `Maintained spell upkeep drained ${res.drainedFatigue ?? 0} FT (${res.fatigue ?? 0} FT remaining).`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string
