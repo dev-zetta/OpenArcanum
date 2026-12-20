@@ -1251,6 +1251,53 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /conjure-spirit') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const spiritResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.conjureSpirit(${JSON.stringify({
+            ...(typeof body.corpseName === 'string' ? { corpseName: body.corpseName } : {}),
+            ...(body.disintegrated === true ? { disintegrated: true } : {}),
+            ...(typeof body.targetAptitude === 'number' ? { targetAptitude: body.targetAptitude } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { spiritResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /craft-upgrade') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const upgradeResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.craftUpgrade(${JSON.stringify({
+            ...(typeof body.schematic === 'string' ? { schematic: body.schematic } : {}),
+            ...(typeof body.expertise === 'number' ? { expertise: body.expertise } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { upgradeResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /schedule') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const scheduleResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.evaluateSchedule(${JSON.stringify({
+            ...(typeof body.npcName === 'string' ? { npcName: body.npcName } : {}),
+            ...(typeof body.hour === 'number' ? { hour: body.hour } : {}),
+            ...(typeof body.isShopkeeper === 'boolean' ? { isShopkeeper: body.isShopkeeper } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { scheduleResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'

@@ -1199,3 +1199,47 @@ test('Milestone S: Hexed item curse lock & Remove Curse, deployed mechanical tra
     assert.equal((rr2.result as Record<string, unknown>).recipient, 'Virgil')
   }
 })
+
+test('Milestone T: Conjure Spirit corpse questioning, tech schematic upgrade crafting, and 24-hour NPC shop/sleep schedules', () => {
+  const runtime = makeRuntime()
+
+  // 1. Conjure Spirit extracts Preston Radcliffe clue, rejects disintegrated & deep-tech corpses
+  const spirit = runtime.executeCommand('conjure-spirit', { corpseName: 'Preston Radcliffe' }, ctxFor())
+  assert.equal(spirit.ok, true)
+  if (spirit.ok) {
+    const r = spirit.result as Record<string, unknown>
+    assert.equal(r.questHook, 'Schuyler & Sons Ring Investigation')
+  }
+  const ash = runtime.executeCommand('conjure-spirit', { corpseName: 'Preston Radcliffe', disintegrated: true }, ctxFor())
+  assert.equal(ash.ok, false)
+  if (!ash.ok) assert.equal(ash.code, 'CORPSE_DESTROYED')
+
+  // 2. Tech schematic upgrade enforces expertise and appends Pyrotechnic Axe to inventory
+  const lowExp = runtime.executeCommand('craft-upgrade', { schematic: 'Pyrotechnic Axe', expertise: 30 }, ctxFor())
+  assert.equal(lowExp.ok, false)
+  if (!lowExp.ok) assert.equal(lowExp.code, 'INSUFFICIENT_EXPERTISE')
+
+  const axe = runtime.executeCommand('craft-upgrade', { schematic: 'Pyrotechnic Axe', expertise: 70 }, ctxFor())
+  assert.equal(axe.ok, true)
+  if (axe.ok) {
+    const r = axe.result as Record<string, unknown>
+    assert.equal(r.resultValue, 1800)
+  }
+
+  // 3. 24-hour shopkeeper schedule: open at 10:00, sleeping & trespassing at 23:00
+  const day = runtime.executeCommand('evaluate-schedule', { npcName: 'Ristezze', hour: 10 }, ctxFor())
+  assert.equal(day.ok, true)
+  if (day.ok) {
+    const r = day.result as Record<string, unknown>
+    assert.equal(r.shopOpen, true)
+    assert.equal(r.trespassingIfInside, false)
+  }
+  const night = runtime.executeCommand('evaluate-schedule', { npcName: 'Ristezze', hour: 23 }, ctxFor())
+  assert.equal(night.ok, true)
+  if (night.ok) {
+    const r = night.result as Record<string, unknown>
+    assert.equal(r.shopOpen, false)
+    assert.equal(r.sleeping, true)
+    assert.equal(r.trespassingIfInside, true)
+  }
+})

@@ -151,6 +151,9 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'evaluate-hex-curse',
   'deploy-mechanical-trap',
   'distribute-coop-loot',
+  'conjure-spirit',
+  'craft-upgrade',
+  'evaluate-schedule',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -3667,6 +3670,131 @@ export default class BetaGameplayRuntime {
               winner: needBidder,
               winningBid: 'need',
               members,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+          }
+        }
+
+        case 'conjure-spirit': {
+          const corpseName = typeof raw.corpseName === 'string' && raw.corpseName.trim() ? raw.corpseName.trim() : 'Preston Radcliffe'
+          const disintegrated = raw.disintegrated === true
+          const targetAptitude = typeof raw.targetAptitude === 'number' && Number.isFinite(raw.targetAptitude) ? clampInt(raw.targetAptitude, -100, 100) : 0
+          if (disintegrated) {
+            return { ok: false, code: 'CORPSE_DESTROYED', message: `Cannot cast Conjure Spirit: ${corpseName}'s remains are disintegrated.` }
+          }
+          if (targetAptitude <= -70) {
+            return { ok: false, code: 'MAGICK_INTERFERENCE', message: `${corpseName}'s strong Technological Aptitude (${targetAptitude}) resisted Conjure Spirit.` }
+          }
+          const spiritLore: Record<string, { revelation: string; questHook: string }> = {
+            'preston radcliffe': {
+              revelation: 'Find the boy... take the ring to P. Schuyler and Sons in Tarant... the Molochean Hand is coming.',
+              questHook: 'Schuyler & Sons Ring Investigation',
+            },
+            'bessie toone': {
+              revelation: 'Sarah took the deed to Tarant... do not let Percival sell my mine to the industrialists.',
+              questHook: "Bessie Toone's Mine Deed",
+            },
+            mannox: {
+              revelation: 'The Panarii twisted my journals. Nasrudin lives still upon Thanatos.',
+              questHook: 'Truth of the Panarii',
+            },
+          }
+          const entry = spiritLore[corpseName.toLowerCase()] ?? {
+            revelation: `The pale shade of ${corpseName} whispers its final memory before fading into the ether.`,
+            questHook: `${corpseName} Spirit Clue`,
+          }
+          const fatigueCost = 10
+          actor.fatiguePoints = Math.max(0, actor.fatiguePoints - fatigueCost)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'conjure-spirit',
+              corpseName,
+              revelation: entry.revelation,
+              questHook: entry.questHook,
+              fatigueCost,
+              fatigue: actor.fatiguePoints,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:spell-necromancy', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'craft-upgrade': {
+          const schematic = typeof raw.schematic === 'string' && raw.schematic.trim() ? raw.schematic.trim() : 'Pyrotechnic Axe'
+          const expertise = typeof raw.expertise === 'number' && Number.isFinite(raw.expertise) ? clampInt(raw.expertise, 0, 100) : 70
+          const recipes: Record<string, { discipline: string; reqExpertise: number; ingredients: readonly [string, string]; resultValue: number }> = {
+            'pyrotechnic axe': { discipline: 'smithy', reqExpertise: 60, ingredients: ['Feather-Weight Axe', 'Fuel'], resultValue: 1800 },
+            'hand cannon': { discipline: 'gun_smithy', reqExpertise: 55, ingredients: ['Clarington Rifle', 'Large Bore Barrel'], resultValue: 1450 },
+            'mechanized platemail': { discipline: 'mechanical', reqExpertise: 75, ingredients: ['Elite Plate', 'Clockwork Parts'], resultValue: 3200 },
+            'wonder drug': { discipline: 'herbology', reqExpertise: 65, ingredients: ['Accelerate Healing', 'Poppy Flowers'], resultValue: 450 },
+          }
+          const rec = recipes[schematic.toLowerCase()] ?? {
+            discipline: 'smithy',
+            reqExpertise: 40,
+            ingredients: ['Base Component', 'Catalyst'] as const,
+            resultValue: 600,
+          }
+          if (expertise < rec.reqExpertise) {
+            return {
+              ok: false,
+              code: 'INSUFFICIENT_EXPERTISE',
+              message: `${schematic} requires ${rec.reqExpertise} ${rec.discipline} expertise (current: ${expertise}).`,
+            }
+          }
+          const craftedId = `crafted-${schematic.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${this.#rollCounter++}`
+          actor.inventory.push({
+            id: craftedId,
+            name: schematic,
+            category: 'tech',
+            quantity: 1,
+            condition: 100,
+            maxCondition: 100,
+            weight: 60,
+            baseValue: rec.resultValue,
+            identified: true,
+          })
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'craft-upgrade',
+              schematic,
+              discipline: rec.discipline,
+              reqExpertise: rec.reqExpertise,
+              expertise,
+              ingredientsConsumed: rec.ingredients,
+              craftedId,
+              resultValue: rec.resultValue,
+              inventoryCount: actor.inventory.length,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:craft', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'evaluate-schedule': {
+          const npcName = typeof raw.npcName === 'string' && raw.npcName.trim() ? raw.npcName.trim() : 'Ristezze'
+          const hour = typeof raw.hour === 'number' && Number.isFinite(raw.hour) ? clampInt(raw.hour, 0, 23) : 22
+          const isShopkeeper = raw.isShopkeeper !== false
+          const shopOpen = isShopkeeper ? hour >= 7 && hour < 20 : true
+          const sleeping = hour >= 22 || hour < 6
+          const trespassingIfInside = isShopkeeper && !shopOpen
+          return {
+            ok: true,
+            mutated: false,
+            result: {
+              kind: 'evaluate-schedule',
+              npcName,
+              hour,
+              isShopkeeper,
+              shopOpen,
+              sleeping,
+              trespassingIfInside,
+              statusLabel: sleeping ? 'Asleep (Shop Locked)' : shopOpen ? 'Open for Business' : 'Closing / Off-Duty',
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
           }

@@ -4319,6 +4319,76 @@ export class AuthoritativeGuiBridge {
     return { ok: Boolean(res), ...(res ?? {}) }
   }
 
+  async conjureSpirit(options?: {
+    readonly corpseName?: string
+    readonly disintegrated?: boolean
+    readonly targetAptitude?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('conjure-spirit', {
+      ...(options?.corpseName ? { corpseName: options.corpseName } : {}),
+      ...(options?.disintegrated ? { disintegrated: true } : {}),
+      ...(typeof options?.targetAptitude === 'number' ? { targetAptitude: options.targetAptitude } : {}),
+    })) as {
+      corpseName?: string
+      revelation?: string
+      questHook?: string
+    } | null
+    if (!res) {
+      this.pushLog(`Conjure Spirit failed on ${options?.corpseName ?? 'corpse'} (destroyed or resisted).`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'CONJURE_SPIRIT_FAILED', error: 'Corpse destroyed or resisted' }
+    }
+    this.pushLog(`Spirit of ${res.corpseName}: "${res.revelation}" [Clue: ${res.questHook}]`)
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async craftUpgrade(options?: { readonly schematic?: string; readonly expertise?: number }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('craft-upgrade', {
+      ...(options?.schematic ? { schematic: options.schematic } : {}),
+      ...(typeof options?.expertise === 'number' ? { expertise: options.expertise } : {}),
+    })) as {
+      schematic?: string
+      discipline?: string
+      ingredientsConsumed?: readonly string[]
+      resultValue?: number
+    } | null
+    if (!res) {
+      this.pushLog(`Cannot assemble ${options?.schematic ?? 'schematic'}: insufficient discipline expertise.`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'INSUFFICIENT_EXPERTISE', error: 'Insufficient expertise' }
+    }
+    this.pushLog(
+      `Crafted ${res.schematic} (${res.discipline}) from ${(res.ingredientsConsumed ?? []).join(' + ')} (value ${res.resultValue}g).`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async evaluateSchedule(options?: {
+    readonly npcName?: string
+    readonly hour?: number
+    readonly isShopkeeper?: boolean
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('evaluate-schedule', {
+      ...(options?.npcName ? { npcName: options.npcName } : {}),
+      ...(typeof options?.hour === 'number' ? { hour: options.hour } : {}),
+      ...(typeof options?.isShopkeeper === 'boolean' ? { isShopkeeper: options.isShopkeeper } : {}),
+    })) as {
+      npcName?: string
+      hour?: number
+      statusLabel?: string
+      trespassingIfInside?: boolean
+    } | null
+    if (res) {
+      this.pushLog(
+        `Schedule (${res.npcName} @ ${String(res.hour ?? 0).padStart(2, '0')}:00): ${res.statusLabel}${res.trespassingIfInside ? ' — Trespassing!' : ''}.`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string

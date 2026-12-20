@@ -336,6 +336,10 @@ async function cliMain(): Promise<void> {
       trap: { type: 'string' },
       gold: { type: 'string' },
       bidder: { type: 'string' },
+      corpse: { type: 'string' },
+      disintegrated: { type: 'boolean', default: false },
+      expertise: { type: 'string' },
+      hour: { type: 'string' },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -697,6 +701,25 @@ async function cliMain(): Promise<void> {
         ...(typeof values.bidder === 'string' ? { needBidder: values.bidder } : {}),
       })
       break
+    case 'conjure-spirit':
+      result = await callPlaytestApi('POST', '/conjure-spirit', {
+        ...(typeof values.corpse === 'string' ? { corpseName: values.corpse } : {}),
+        ...(values.disintegrated ? { disintegrated: true } : {}),
+        ...(typeof values.aptitude === 'string' ? { targetAptitude: Number(values.aptitude) } : {}),
+      })
+      break
+    case 'craft-upgrade':
+      result = await callPlaytestApi('POST', '/craft-upgrade', {
+        ...(typeof values.schematic === 'string' ? { schematic: values.schematic } : {}),
+        ...(typeof values.expertise === 'string' ? { expertise: Number(values.expertise) } : {}),
+      })
+      break
+    case 'schedule':
+      result = await callPlaytestApi('POST', '/schedule', {
+        ...(typeof values.npc === 'string' ? { npcName: values.npc } : {}),
+        ...(typeof values.hour === 'string' ? { hour: Number(values.hour) } : {}),
+      })
+      break
     case 'thievery':
       result = await callPlaytestApi('POST', '/thievery', {
         action: typeof values.action === 'string' && values.action !== 'take-all' ? values.action : 'prowl',
@@ -959,6 +982,9 @@ Gameplay & World Systems:
   hex-curse           Equip Hexed gear (locked until Remove Curse) or cleanse curses [--action equip|unequip|remove-curse --item ...]
   deploy-trap         Arm, trigger, or disarm ground mechanical/explosive traps [--action deploy|trigger|disarm --trap ... --target ...]
   coop-loot           Distribute co-op party gold or items (equal-gold-split, round-robin, need-greed) [--mode ... --gold <n> --item ...]
+  conjure-spirit      Question corpses via Black Necromancy Conjure Spirit [--corpse ... --disintegrated --aptitude <n>]
+  craft-upgrade       Assemble dual-component tech schematic upgrades [--schematic ... --expertise <n>]
+  schedule            Evaluate 24-hour NPC sleep, shop hours (07:00-20:00) & nighttime trespassing [--npc ... --hour <0..23>]
 
 Profiling, Synchronized Video & Oracle Parity:
   record-start        Start synchronized Gameplay Video (.mp4) + 3-lane MicroProfiler capture [--out-dir ... --name ... --fps <n> --max-duration <sec>]
