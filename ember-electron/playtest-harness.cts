@@ -1345,6 +1345,22 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /weather') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const weatherResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.evaluateWeather(${JSON.stringify({
+            ...(body.weather === 'clear' || body.weather === 'overcast' || body.weather === 'rain' || body.weather === 'storm' || body.weather === 'fog'
+              ? { weather: body.weather }
+              : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { weatherResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'

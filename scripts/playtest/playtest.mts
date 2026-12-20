@@ -343,6 +343,7 @@ async function cliMain(): Promise<void> {
       defense: { type: 'string' },
       decoys: { type: 'string' },
       'incoming-spell': { type: 'boolean', default: false },
+      weather: { type: 'string' },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -741,6 +742,11 @@ async function cliMain(): Promise<void> {
     case 'extended-summary':
       result = await callPlaytestApi('GET', '/extended-summary')
       break
+    case 'weather':
+      result = await callPlaytestApi('POST', '/weather', {
+        ...(typeof values.weather === 'string' ? { weather: values.weather } : {}),
+      })
+      break
     case 'thievery':
       result = await callPlaytestApi('POST', '/thievery', {
         action: typeof values.action === 'string' && values.action !== 'take-all' ? values.action : 'prowl',
@@ -1009,6 +1015,7 @@ Gameplay & World Systems:
   telekinesis         Pull distant items or trigger levers/doors up to 12 tiles away [--target ... --kind item|lever|door --distance <n>]
   illusion-defense    Evaluate Invisibility (-60% hit), Mirror Image decoys, or Reflection Shield [--defense ... --decoys <n> --incoming-spell]
   extended-summary    Inspect consolidated extended campaign state (bounties, blessings, rumors, traps, hexed gear)
+  weather             Set overland/town weather & evaluate ranged/elemental modifiers [--weather clear|overcast|rain|storm|fog]
 
 Profiling, Synchronized Video & Oracle Parity:
   record-start        Start synchronized Gameplay Video (.mp4) + 3-lane MicroProfiler capture [--out-dir ... --name ... --fps <n> --max-duration <sec>]

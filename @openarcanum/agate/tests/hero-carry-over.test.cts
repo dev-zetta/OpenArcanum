@@ -1286,3 +1286,37 @@ test('Milestone U: Telekinesis remote pull, Invisibility/Mirror Image/Reflection
     assert.equal(r.headlineCount, 1)
   }
 })
+
+test('Milestone V: weather elemental/ranged modifiers and full extended campaign checkpoint round-trip', () => {
+  const runtime = makeRuntime()
+  const storm = runtime.executeCommand('evaluate-weather', { weather: 'storm' }, ctxFor())
+  assert.equal(storm.ok, true)
+  if (storm.ok) {
+    const r = storm.result as Record<string, unknown>
+    assert.equal(r.rangedPenaltyPct, -20)
+    assert.equal(r.electricalDamageModPct, 20)
+    assert.equal(r.fireDamageModPct, -15)
+  }
+  runtime.executeCommand('commit-crime', { town: 'Shrouded Hills', crimeKind: 'theft', witnessed: true }, ctxFor())
+  runtime.executeCommand('evaluate-pagan-altar', { god: "Ter'el", offering: "Li'tani" }, ctxFor())
+  runtime.executeCommand('evaluate-rumors', { town: 'Tarant', reaction: 60 }, ctxFor())
+  runtime.executeCommand('evaluate-hex-curse', { action: 'equip', itemName: 'Dark Helm' }, ctxFor())
+  runtime.executeCommand('deploy-mechanical-trap', { action: 'deploy', trapName: 'Spike Trap' }, ctxFor())
+  runtime.executeCommand('publish-headline', { title: 'STORM HITS SHROUDED HILLS!' }, ctxFor())
+
+  const cp = runtime.toCheckpoint()
+  const restored = makeRuntime()
+  restored.fromCheckpoint(cp)
+  const summary = restored.executeCommand('snapshot-extended-summary', {}, ctxFor())
+  assert.equal(summary.ok, true)
+  if (summary.ok) {
+    const r = summary.result as Record<string, unknown>
+    assert.equal(r.weather, 'storm')
+    assert.equal((r.bounties as unknown[]).length, 1)
+    assert.equal((r.blessing as { activeGod: string }).activeGod, "Ter'el")
+    assert.equal(r.rumorCount, 1)
+    assert.equal(r.cursedItemCount, 1)
+    assert.equal(r.armedTrapCount, 1)
+    assert.equal(r.headlineCount, 2)
+  }
+})

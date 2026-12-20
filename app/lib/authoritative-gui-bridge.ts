@@ -4454,6 +4454,26 @@ export class AuthoritativeGuiBridge {
     return { ok: Boolean(res), ...(res ?? {}) }
   }
 
+  async evaluateWeather(options?: {
+    readonly weather?: 'clear' | 'overcast' | 'rain' | 'storm' | 'fog'
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('evaluate-weather', {
+      ...(options?.weather ? { weather: options.weather } : {}),
+    })) as {
+      weather?: string
+      rangedPenaltyPct?: number
+      electricalDamageModPct?: number
+      fireDamageModPct?: number
+    } | null
+    if (res) {
+      this.pushLog(
+        `Weather shifted to ${res.weather ?? 'clear'} (ranged ${res.rangedPenaltyPct ?? 0}%, electrical +${res.electricalDamageModPct ?? 0}%, fire ${res.fireDamageModPct ?? 0}%).`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string
