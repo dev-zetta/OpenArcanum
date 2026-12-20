@@ -294,6 +294,15 @@ async function cliMain(): Promise<void> {
       'advance-hours': { type: 'string' },
       affinity: { type: 'string' },
       aptitude: { type: 'string' },
+      check: { type: 'string' },
+      difficulty: { type: 'string' },
+      'bribe-cost': { type: 'string' },
+      intel: { type: 'string' },
+      method: { type: 'string' },
+      device: { type: 'string' },
+      'charge-kind': { type: 'string' },
+      cost: { type: 'string' },
+      recharge: { type: 'string' },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -500,6 +509,28 @@ async function cliMain(): Promise<void> {
         ...(typeof values.item === 'string' ? { itemName: values.item } : typeof values.name === 'string' ? { itemName: values.name } : {}),
         ...(typeof values.affinity === 'string' ? { affinity: values.affinity } : {}),
         ...(typeof values.aptitude === 'string' ? { aptitudeOverride: Number(values.aptitude) } : {}),
+      })
+      break
+    case 'dialogue-check':
+      result = await callPlaytestApi('POST', '/dialogue-check', {
+        ...(typeof values.check === 'string' ? { checkKind: values.check } : {}),
+        ...(typeof values.difficulty === 'string' ? { difficulty: Number(values.difficulty) } : {}),
+        ...(typeof values['bribe-cost'] === 'string' ? { bribeCost: Number(values['bribe-cost']) } : {}),
+        ...(typeof values.intel === 'string' ? { intelligenceOverride: Number(values.intel) } : {}),
+      })
+      break
+    case 'identify-gear':
+      result = await callPlaytestApi('POST', '/identify-gear', {
+        ...(typeof values.item === 'string' ? { itemName: values.item } : {}),
+        ...(typeof values.method === 'string' ? { method: values.method } : {}),
+      })
+      break
+    case 'tech-charge':
+      result = await callPlaytestApi('POST', '/tech-charge', {
+        ...(typeof values.device === 'string' ? { deviceName: values.device } : {}),
+        ...(typeof values['charge-kind'] === 'string' ? { chargeKind: values['charge-kind'] } : {}),
+        ...(typeof values.cost === 'string' ? { cost: Number(values.cost) } : {}),
+        ...(typeof values.recharge === 'string' ? { recharge: Number(values.recharge) } : {}),
       })
       break
     case 'thievery':

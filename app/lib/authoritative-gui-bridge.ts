@@ -3707,6 +3707,73 @@ export class AuthoritativeGuiBridge {
     return { ok: Boolean(res), ...(res ?? {}) }
   }
 
+  async evaluateDialogueCheck(options: {
+    readonly checkKind?: 'persuasion' | 'intimidate' | 'bribe' | 'intelligence'
+    readonly difficulty?: number
+    readonly bribeCost?: number
+    readonly intelligenceOverride?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('evaluate-dialogue-check', {
+      ...(options.checkKind ? { checkKind: options.checkKind } : {}),
+      ...(typeof options.difficulty === 'number' ? { difficulty: options.difficulty } : {}),
+      ...(typeof options.bribeCost === 'number' ? { bribeCost: options.bribeCost } : {}),
+      ...(typeof options.intelligenceOverride === 'number' ? { intelligenceOverride: options.intelligenceOverride } : {}),
+    })) as { reason?: string; passed?: boolean; dumbDialogue?: boolean } | null
+    if (res?.reason) {
+      this.pushLog(`Dialogue Check: ${res.reason}`)
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
+  async identifyEnchantedGear(options: {
+    readonly itemId?: string
+    readonly itemName?: string
+    readonly method?: 'wise-woman' | 'divine-magic' | 'scroll'
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('identify-gear', {
+      ...(options.itemId ? { itemId: options.itemId } : {}),
+      ...(options.itemName ? { itemName: options.itemName } : {}),
+      ...(options.method ? { method: options.method } : {}),
+    })) as { identifiedName?: string; method?: string; feePaid?: number; revealedBonus?: string } | null
+    if (!res) {
+      this.pushLog('Identification failed: insufficient gold (100g required).')
+      this.scheduleSync(0)
+      return { ok: false, code: 'INSUFFICIENT_GOLD', error: 'Insufficient gold' }
+    }
+    this.pushLog(
+      `Identified ${res.identifiedName} via ${res.method}${res.feePaid ? ` (-${res.feePaid}g)` : ''}: ${res.revealedBonus}!`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async consumeTechCharge(options: {
+    readonly deviceName?: string
+    readonly chargeKind?: 'battery' | 'fuel'
+    readonly cost?: number
+    readonly recharge?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('consume-tech-charge', {
+      ...(options.deviceName ? { deviceName: options.deviceName } : {}),
+      ...(options.chargeKind ? { chargeKind: options.chargeKind } : {}),
+      ...(typeof options.cost === 'number' ? { cost: options.cost } : {}),
+      ...(typeof options.recharge === 'number' ? { recharge: options.recharge } : {}),
+    })) as { deviceName?: string; chargeKind?: string; consumed?: number; recharged?: number; chargesRemaining?: number } | null
+    if (!res) {
+      this.pushLog(`${options.deviceName ?? 'Tech Device'} out of ${options.chargeKind ?? 'battery'} charges!`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'OUT_OF_CHARGES', error: 'Out of charges' }
+    }
+    this.pushLog(
+      res.recharged
+        ? `Recharged ${res.deviceName} (+${res.recharged} ${res.chargeKind}, ${res.chargesRemaining} total).`
+        : `${res.deviceName} fired (-${res.consumed} ${res.chargeKind}, ${res.chargesRemaining} left).`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string

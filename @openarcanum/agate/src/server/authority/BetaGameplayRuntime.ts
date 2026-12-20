@@ -131,6 +131,9 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'dismiss-follower',
   'set-follower-order',
   'evaluate-item-aptitude',
+  'evaluate-dialogue-check',
+  'identify-gear',
+  'consume-tech-charge',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -367,6 +370,8 @@ export default class BetaGameplayRuntime {
     string,
     Array<{ id: string; name: string; alignment: number; order: 'follow' | 'wait' | 'backoff' | 'attack'; exemptFromCap: boolean }>
   >()
+  readonly #identifiedGear = new Set<string>()
+  readonly #techCharges = new Map<string, number>()
   readonly #tarantianHeadlines: Array<{ id: string; issue: number; title: string; body: string; reputation?: string; publishedDay: number }> = [
     {
       id: 'issue-1-zephyr',
@@ -2254,6 +2259,155 @@ export default class BetaGameplayRuntime {
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
             audioCues: [],
+          }
+        }
+
+        case 'evaluate-dialogue-check': {
+          const checkKind: 'persuasion' | 'intimidate' | 'bribe' | 'intelligence' =
+            raw.checkKind === 'intimidate' || raw.checkKind === 'bribe' || raw.checkKind === 'intelligence' ? raw.checkKind : 'persuasion'
+          const difficulty = typeof raw.difficulty === 'number' && Number.isFinite(raw.difficulty) ? Math.max(1, Math.min(20, Math.trunc(raw.difficulty))) : 8
+          const bribeCost = typeof raw.bribeCost === 'number' && Number.isFinite(raw.bribeCost) ? Math.max(10, Math.trunc(raw.bribeCost)) : 100
+          const intel = typeof raw.intelligenceOverride === 'number' && Number.isFinite(raw.intelligenceOverride)
+            ? clampInt(raw.intelligenceOverride, 1, 20)
+            : (actor.attributes.intelligence ?? 8)
+          const dumbDialogue = intel <= 4
+          const persuasionRanks = actor.skills.persuasion?.ranks ?? 0
+          const persuasionTierBonus = trainingTierToNumber(actor.skills.persuasion?.training ?? 'none') * 2
+          const ch = actor.attributes.charisma ?? 8
+          const st = actor.attributes.strength ?? 8
+
+          let passed = false
+          let score = 0
+          let reason = ''
+          let xpAwarded = 0
+
+          if (checkKind === 'bribe') {
+            score = actor.gold
+            if (actor.gold >= bribeCost) {
+              actor.gold -= bribeCost
+              passed = true
+              reason = `Bribe accepted (-${bribeCost}g)`
+            } else {
+              passed = false
+              reason = `Insufficient gold (${actor.gold}g / ${bribeCost}g needed)`
+            }
+          } else if (checkKind === 'intimidate') {
+            score = st + Math.floor(ch / 3)
+            passed = score >= difficulty
+            reason = passed ? `Intimidation succeeded (${score} >= ${difficulty})` : `Intimidation failed (${score} < ${difficulty})`
+          } else if (checkKind === 'intelligence') {
+            score = intel
+            passed = !dumbDialogue && score >= difficulty
+            reason = dumbDialogue ? 'Low-Intelligence dumb speech triggered (IN <= 4)' : passed ? `Intellect check passed (${score} >= ${difficulty})` : `Intellect check failed (${score} < ${difficulty})`
+          } else {
+            score = Math.floor(ch / 2) + persuasionRanks * 2 + persuasionTierBonus
+            passed = !dumbDialogue && score >= difficulty
+            if (passed) {
+              xpAwarded = 150
+              actor.experiencePoints += xpAwarded
+            }
+            reason = dumbDialogue
+              ? 'Dumb dialogue path (IN <= 4) overrides persuasion'
+              : passed
+                ? `Persuasion succeeded (${score} >= ${difficulty}, +${xpAwarded} XP)`
+                : `Persuasion failed (${score} < ${difficulty})`
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: passed || checkKind === 'bribe',
+            result: {
+              kind: 'evaluate-dialogue-check',
+              checkKind,
+              difficulty,
+              score,
+              passed,
+              dumbDialogue,
+              xpAwarded,
+              goldRemaining: actor.gold,
+              reason,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: passed ? 'ui:quest' : 'ui:button' }],
+          }
+        }
+
+        case 'identify-gear': {
+          const itemId = typeof raw.itemId === 'string' && raw.itemId.trim() ? raw.itemId.trim() : 'item:unidentified-ring'
+          const itemName = typeof raw.itemName === 'string' && raw.itemName.trim() ? raw.itemName.trim() : 'Mystic Ring of Protection'
+          const method: 'wise-woman' | 'divine-magic' | 'scroll' =
+            raw.method === 'divine-magic' || raw.method === 'scroll' ? raw.method : 'wise-woman'
+          const key = `${ctx.actorId}:${itemId}`
+          const alreadyIdentified = this.#identifiedGear.has(key)
+          const fee = method === 'wise-woman' ? 100 : 0
+          if (!alreadyIdentified && fee > 0 && actor.gold < fee) {
+            return { ok: false, code: 'INSUFFICIENT_GOLD', message: `Wise Woman identification requires ${fee}g (have ${actor.gold}g).` }
+          }
+          if (!alreadyIdentified && fee > 0) actor.gold -= fee
+          this.#identifiedGear.add(key)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: !alreadyIdentified,
+            result: {
+              kind: 'identify-gear',
+              itemId,
+              identifiedName: itemName,
+              method,
+              feePaid: alreadyIdentified ? 0 : fee,
+              alreadyIdentified,
+              revealedBonus: '+10% Damage Resistance & +2 AC',
+              valueMultiplier: 3,
+              goldRemaining: actor.gold,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:identify', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'consume-tech-charge': {
+          const deviceName = typeof raw.deviceName === 'string' && raw.deviceName.trim() ? raw.deviceName.trim() : 'Tesla Rod'
+          const chargeKind: 'battery' | 'fuel' = raw.chargeKind === 'fuel' ? 'fuel' : 'battery'
+          const key = `${ctx.actorId}:${chargeKind}`
+          const recharge = typeof raw.recharge === 'number' && Number.isFinite(raw.recharge) ? Math.max(0, Math.trunc(raw.recharge)) : 0
+          const cost = typeof raw.cost === 'number' && Number.isFinite(raw.cost) ? Math.max(0, Math.trunc(raw.cost)) : 1
+          let current = this.#techCharges.get(key) ?? 10
+          if (recharge > 0) {
+            current = Math.min(200, current + recharge)
+            this.#techCharges.set(key, current)
+            this.#touched = true
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'consume-tech-charge',
+                deviceName,
+                chargeKind,
+                recharged: recharge,
+                chargesRemaining: current,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+              audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:reload', sourceTile: ctx.location }],
+            }
+          }
+          if (current < cost) {
+            return { ok: false, code: 'OUT_OF_CHARGES', message: `${deviceName} out of ${chargeKind} charges (${current}/${cost} needed).` }
+          }
+          current -= cost
+          this.#techCharges.set(key, current)
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'consume-tech-charge',
+              deviceName,
+              chargeKind,
+              consumed: cost,
+              chargesRemaining: current,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:electric', sourceTile: ctx.location }],
           }
         }
 

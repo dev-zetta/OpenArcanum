@@ -817,3 +817,43 @@ test('follower recruitment enforces CH/4 cap (with Worthless Mutt exempt) and it
     assert.equal(r.magickPowerAvailablePct, 90)
   }
 })
+
+test('evaluate-dialogue-check handles persuasion/bribe/dumb-speech, identify-gear charges Wise Woman fee, and consume-tech-charge enforces batteries', () => {
+  const runtime = makeRuntime()
+  // Dumb speech (IN <= 4) overrides persuasion
+  const dumb = runtime.executeCommand('evaluate-dialogue-check', { checkKind: 'persuasion', difficulty: 4, intelligenceOverride: 3 }, ctxFor())
+  assert.equal(dumb.ok, true)
+  if (dumb.ok) {
+    const r = dumb.result as Record<string, unknown>
+    assert.equal(r.dumbDialogue, true)
+    assert.equal(r.passed, false)
+  }
+
+  // Bribe deducts gold cleanly
+  const startGold = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor.gold
+  const bribe = runtime.executeCommand('evaluate-dialogue-check', { checkKind: 'bribe', bribeCost: 50 }, ctxFor())
+  assert.equal(bribe.ok, true)
+  if (bribe.ok) {
+    const r = bribe.result as Record<string, unknown>
+    assert.equal(r.passed, true)
+    assert.equal(r.goldRemaining, startGold - 50)
+  }
+
+  // Wise Woman identification deducts 100g & reveals bonus
+  const idRes = runtime.executeCommand('identify-gear', { itemId: 'ring:1', itemName: 'Arcane Ring', method: 'wise-woman' }, ctxFor())
+  assert.equal(idRes.ok, true)
+  if (idRes.ok) {
+    const r = idRes.result as Record<string, unknown>
+    assert.equal(r.feePaid, 100)
+    assert.equal(r.valueMultiplier, 3)
+  }
+
+  // Tesla Rod battery drain & OUT_OF_CHARGES enforcement + recharge
+  const fire1 = runtime.executeCommand('consume-tech-charge', { deviceName: 'Tesla Rod', chargeKind: 'battery', cost: 10 }, ctxFor())
+  assert.equal(fire1.ok, true)
+  const empty = runtime.executeCommand('consume-tech-charge', { deviceName: 'Tesla Rod', chargeKind: 'battery', cost: 2 }, ctxFor())
+  assert.equal(empty.ok, false)
+  if (!empty.ok) assert.equal(empty.code, 'OUT_OF_CHARGES')
+  const recharged = runtime.executeCommand('consume-tech-charge', { deviceName: 'Tesla Rod', chargeKind: 'battery', recharge: 15 }, ctxFor())
+  assert.equal(recharged.ok, true)
+})

@@ -893,6 +893,56 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /dialogue-check') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const checkResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.evaluateDialogueCheck(${JSON.stringify({
+            ...(typeof body.checkKind === 'string' ? { checkKind: body.checkKind } : {}),
+            ...(typeof body.difficulty === 'number' ? { difficulty: body.difficulty } : {}),
+            ...(typeof body.bribeCost === 'number' ? { bribeCost: body.bribeCost } : {}),
+            ...(typeof body.intelligenceOverride === 'number' ? { intelligenceOverride: body.intelligenceOverride } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { checkResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /identify-gear') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const identifyResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.identifyEnchantedGear(${JSON.stringify({
+            ...(typeof body.itemId === 'string' ? { itemId: body.itemId } : {}),
+            ...(typeof body.itemName === 'string' ? { itemName: body.itemName } : {}),
+            ...(typeof body.method === 'string' ? { method: body.method } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { identifyResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /tech-charge') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const chargeResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.consumeTechCharge(${JSON.stringify({
+            ...(typeof body.deviceName === 'string' ? { deviceName: body.deviceName } : {}),
+            ...(typeof body.chargeKind === 'string' ? { chargeKind: body.chargeKind } : {}),
+            ...(typeof body.cost === 'number' ? { cost: body.cost } : {}),
+            ...(typeof body.recharge === 'number' ? { recharge: body.recharge } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { chargeResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'
