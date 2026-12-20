@@ -4220,6 +4220,105 @@ export class AuthoritativeGuiBridge {
     return { ok: true, ...res }
   }
 
+  async evaluateHexCurse(options?: {
+    readonly action?: 'equip' | 'unequip' | 'remove-curse'
+    readonly itemName?: string
+    readonly slot?: string
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('evaluate-hex-curse', {
+      ...(options?.action ? { action: options.action } : {}),
+      ...(options?.itemName ? { itemName: options.itemName } : {}),
+      ...(options?.slot ? { slot: options.slot } : {}),
+    })) as {
+      action?: string
+      itemName?: string
+      alignmentPenalty?: number
+      cleansed?: boolean
+    } | null
+    if (!res) {
+      this.pushLog(`${options?.itemName ?? 'Item'} is HEXED and locked — cast Remove Curse first!`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'CURSED_ITEM_LOCKED', error: 'Cursed item locked' }
+    }
+    this.pushLog(
+      res.action === 'equip'
+        ? `Equipped HEXED ${res.itemName}! Bound to hand (${res.alignmentPenalty} alignment).`
+        : res.cleansed
+          ? `Remove Curse cleansed ${res.itemName} — safe to unequip.`
+          : `Unequipped ${res.itemName}.`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async deployMechanicalTrap(options?: {
+    readonly action?: 'deploy' | 'trigger' | 'disarm'
+    readonly trapName?: string
+    readonly trapId?: string
+    readonly targetName?: string
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('deploy-mechanical-trap', {
+      ...(options?.action ? { action: options.action } : {}),
+      ...(options?.trapName ? { trapName: options.trapName } : {}),
+      ...(options?.trapId ? { trapId: options.trapId } : {}),
+      ...(options?.targetName ? { targetName: options.targetName } : {}),
+    })) as {
+      action?: string
+      trapName?: string
+      targetName?: string
+      damage?: number
+      damageDealt?: number
+      immobilizeRounds?: number
+    } | null
+    if (!res) {
+      this.pushLog(`No armed trap available to ${options?.action ?? 'trigger'}.`)
+      this.scheduleSync(0)
+      return { ok: false, code: 'NO_ARMED_TRAP', error: 'No armed trap' }
+    }
+    this.pushLog(
+      res.action === 'deploy'
+        ? `Armed ${res.trapName} on ground (${res.damage} dmg${(res.immobilizeRounds ?? 0) > 0 ? `, roots ${res.immobilizeRounds}r` : ''}).`
+        : res.action === 'trigger'
+          ? `${res.trapName} SNAPPED on ${res.targetName}! ${res.damageDealt} dmg${(res.immobilizeRounds ?? 0) > 0 ? ` + rooted ${res.immobilizeRounds} rounds` : ''}.`
+          : `Disarmed ${res.trapName}.`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async distributeCoopLoot(options?: {
+    readonly mode?: 'equal-gold-split' | 'round-robin' | 'need-greed'
+    readonly goldAmount?: number
+    readonly itemName?: string
+    readonly members?: readonly string[]
+    readonly needBidder?: string
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('distribute-coop-loot', {
+      ...(options?.mode ? { mode: options.mode } : {}),
+      ...(typeof options?.goldAmount === 'number' ? { goldAmount: options.goldAmount } : {}),
+      ...(options?.itemName ? { itemName: options.itemName } : {}),
+      ...(options?.members ? { members: options.members } : {}),
+      ...(options?.needBidder ? { needBidder: options.needBidder } : {}),
+    })) as {
+      mode?: string
+      totalGold?: number
+      perMemberGold?: number
+      memberCount?: number
+      itemName?: string
+      recipient?: string
+      winner?: string
+    } | null
+    if (res) {
+      this.pushLog(
+        res.mode === 'equal-gold-split'
+          ? `Co-op Loot: split ${res.totalGold}g equally across ${res.memberCount} party members (${res.perMemberGold}g each).`
+          : `Co-op Loot (${res.mode}): awarded ${res.itemName} to ${res.recipient ?? res.winner}.`,
+      )
+    }
+    this.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string

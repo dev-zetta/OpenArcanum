@@ -1201,6 +1201,56 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /hex-curse') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const hexResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.evaluateHexCurse(${JSON.stringify({
+            ...(body.action === 'equip' || body.action === 'unequip' || body.action === 'remove-curse' ? { action: body.action } : {}),
+            ...(typeof body.itemName === 'string' ? { itemName: body.itemName } : {}),
+            ...(typeof body.slot === 'string' ? { slot: body.slot } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { hexResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /deploy-trap') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const trapResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.deployMechanicalTrap(${JSON.stringify({
+            ...(body.action === 'deploy' || body.action === 'trigger' || body.action === 'disarm' ? { action: body.action } : {}),
+            ...(typeof body.trapName === 'string' ? { trapName: body.trapName } : {}),
+            ...(typeof body.trapId === 'string' ? { trapId: body.trapId } : {}),
+            ...(typeof body.targetName === 'string' ? { targetName: body.targetName } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { trapResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /coop-loot') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const coopLootResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.distributeCoopLoot(${JSON.stringify({
+            ...(body.mode === 'equal-gold-split' || body.mode === 'round-robin' || body.mode === 'need-greed' ? { mode: body.mode } : {}),
+            ...(typeof body.goldAmount === 'number' ? { goldAmount: body.goldAmount } : {}),
+            ...(typeof body.itemName === 'string' ? { itemName: body.itemName } : {}),
+            ...(typeof body.needBidder === 'string' ? { needBidder: body.needBidder } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { coopLootResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'

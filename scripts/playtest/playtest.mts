@@ -332,6 +332,10 @@ async function cliMain(): Promise<void> {
       strength: { type: 'string' },
       perception: { type: 'string' },
       dark: { type: 'boolean', default: false },
+      slot: { type: 'string' },
+      trap: { type: 'string' },
+      gold: { type: 'string' },
+      bidder: { type: 'string' },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -671,6 +675,28 @@ async function cliMain(): Promise<void> {
         ...(typeof values.training === 'string' ? { trainingOverride: values.training } : {}),
       })
       break
+    case 'hex-curse':
+      result = await callPlaytestApi('POST', '/hex-curse', {
+        action: values.action === 'unequip' || values.action === 'remove-curse' ? values.action : 'equip',
+        ...(typeof values.item === 'string' ? { itemName: values.item } : {}),
+        ...(typeof values.slot === 'string' ? { slot: values.slot } : {}),
+      })
+      break
+    case 'deploy-trap':
+      result = await callPlaytestApi('POST', '/deploy-trap', {
+        action: values.action === 'trigger' || values.action === 'disarm' ? values.action : 'deploy',
+        ...(typeof values.trap === 'string' ? { trapName: values.trap } : {}),
+        ...(typeof values.target === 'string' ? { targetName: values.target } : {}),
+      })
+      break
+    case 'coop-loot':
+      result = await callPlaytestApi('POST', '/coop-loot', {
+        mode: values.mode === 'round-robin' || values.mode === 'need-greed' ? values.mode : 'equal-gold-split',
+        ...(typeof values.gold === 'string' ? { goldAmount: Number(values.gold) } : {}),
+        ...(typeof values.item === 'string' ? { itemName: values.item } : {}),
+        ...(typeof values.bidder === 'string' ? { needBidder: values.bidder } : {}),
+      })
+      break
     case 'thievery':
       result = await callPlaytestApi('POST', '/thievery', {
         action: typeof values.action === 'string' && values.action !== 'take-all' ? values.action : 'prowl',
@@ -930,6 +956,9 @@ Gameplay & World Systems:
   pickpocket-risk     Evaluate Pick Pocket success chance, witness detection & Master immunity [--target ... --weight <n> --ranks <n> --training ... --roll <n>]
   pagan-altar         Validate Ancient Pagan God altar offerings, rival circle replacement & Velorien chain [--god ... --offering ...]
   throwing-range      Evaluate ST/rank max throw distance, boomerang/chakram return & Master zero-penalty [--weapon ... --distance <n> --strength <n> --training ...]
+  hex-curse           Equip Hexed gear (locked until Remove Curse) or cleanse curses [--action equip|unequip|remove-curse --item ...]
+  deploy-trap         Arm, trigger, or disarm ground mechanical/explosive traps [--action deploy|trigger|disarm --trap ... --target ...]
+  coop-loot           Distribute co-op party gold or items (equal-gold-split, round-robin, need-greed) [--mode ... --gold <n> --item ...]
 
 Profiling, Synchronized Video & Oracle Parity:
   record-start        Start synchronized Gameplay Video (.mp4) + 3-lane MicroProfiler capture [--out-dir ... --name ... --fps <n> --max-duration <sec>]

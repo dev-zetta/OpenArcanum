@@ -148,6 +148,9 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'evaluate-pickpocket-risk',
   'evaluate-pagan-altar',
   'evaluate-throwing-range',
+  'evaluate-hex-curse',
+  'deploy-mechanical-trap',
+  'distribute-coop-loot',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -396,6 +399,9 @@ export default class BetaGameplayRuntime {
   readonly #followerProgression = new Map<string, { name: string; scheme: string; level: number; xp: number; maxHp: number; upgrades: string[] }>()
   readonly #recordedRumors = new Map<string, Array<{ id: string; town: string; text: string; unlockedLocation?: string }>>()
   readonly #paganBlessings = new Map<string, { activeGod: string; circle: 'good' | 'evil' | 'neutral' | 'all-father'; completedAltars: string[] }>()
+  readonly #hexedItems = new Map<string, { itemName: string; slot: string; alignmentPenalty: number; cursed: boolean }>()
+  readonly #deployedTraps = new Map<string, { trapId: string; trapName: string; mapId: string; tile: readonly [number, number]; damage: number; immobilizeRounds: number; armed: boolean }>()
+  #coopLootTurnIndex = 0
   readonly #tarantianHeadlines: Array<{ id: string; issue: number; title: string; body: string; reputation?: string; publishedDay: number }> = [
     {
       id: 'issue-1-zephyr',
@@ -3452,6 +3458,215 @@ export default class BetaGameplayRuntime {
               returnsToHand,
               rangePenaltyPct,
               hitChancePct,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+          }
+        }
+
+        case 'evaluate-hex-curse': {
+          const action: 'equip' | 'unequip' | 'remove-curse' =
+            raw.action === 'unequip' || raw.action === 'remove-curse' ? raw.action : 'equip'
+          const itemName = typeof raw.itemName === 'string' && raw.itemName.trim() ? raw.itemName.trim() : 'Bangellian Scourge'
+          const slot = typeof raw.slot === 'string' && raw.slot.trim() ? raw.slot.trim() : 'weapon'
+          const key = `${ctx.actorId}:${itemName.toLowerCase()}`
+          if (action === 'equip') {
+            const alignmentPenalty = /bangellian|dark helm/i.test(itemName) ? -20 : -10
+            this.#hexedItems.set(key, { itemName, slot, alignmentPenalty, cursed: true })
+            const alignment = clampInt((this.#actorAlignments.get(ctx.actorId) ?? 0) + alignmentPenalty, -100, 100)
+            this.#actorAlignments.set(ctx.actorId, alignment)
+            this.#touched = true
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'evaluate-hex-curse',
+                action: 'equip',
+                itemName,
+                slot,
+                cursed: true,
+                lockedEquipped: true,
+                alignmentPenalty,
+                alignment,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+              audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:curse', sourceTile: ctx.location }],
+            }
+          }
+          if (action === 'unequip') {
+            const rec = this.#hexedItems.get(key)
+            if (rec?.cursed) {
+              return {
+                ok: false,
+                code: 'CURSED_ITEM_LOCKED',
+                message: `${itemName} is Hexed and cannot be unequipped until cleansed with Remove Curse.`,
+              }
+            }
+            return {
+              ok: true,
+              mutated: false,
+              result: {
+                kind: 'evaluate-hex-curse',
+                action: 'unequip',
+                itemName,
+                unequipped: true,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+            }
+          }
+          const rec = this.#hexedItems.get(key)
+          if (rec) {
+            rec.cursed = false
+            this.#hexedItems.set(key, rec)
+          }
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'evaluate-hex-curse',
+              action: 'remove-curse',
+              itemName,
+              cursed: false,
+              lockedEquipped: false,
+              cleansed: true,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:blessing', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'deploy-mechanical-trap': {
+          const action: 'deploy' | 'trigger' | 'disarm' =
+            raw.action === 'trigger' || raw.action === 'disarm' ? raw.action : 'deploy'
+          const trapName = typeof raw.trapName === 'string' && raw.trapName.trim() ? raw.trapName.trim() : 'Bear Trap'
+          const trapId = typeof raw.trapId === 'string' && raw.trapId.trim() ? raw.trapId.trim() : `trap:${trapName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+          const targetName = typeof raw.targetName === 'string' && raw.targetName.trim() ? raw.targetName.trim() : 'Ailing Wolf'
+          if (action === 'deploy') {
+            const damage = /explosive|electrocution/i.test(trapName) ? 45 : /spike/i.test(trapName) ? 30 : 22
+            const immobilizeRounds = /bear/i.test(trapName) ? 2 : 0
+            const rec = {
+              trapId,
+              trapName,
+              mapId: ctx.mapId,
+              tile: ctx.location,
+              damage,
+              immobilizeRounds,
+              armed: true,
+            }
+            this.#deployedTraps.set(trapId, rec)
+            this.#touched = true
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'deploy-mechanical-trap',
+                action: 'deploy',
+                ...rec,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+              audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:trap-arm', sourceTile: ctx.location }],
+            }
+          }
+          const trap = this.#deployedTraps.get(trapId)
+          if (!trap || !trap.armed) {
+            return { ok: false, code: 'NO_ARMED_TRAP', message: `No armed trap found for '${trapId}'.` }
+          }
+          trap.armed = false
+          this.#deployedTraps.set(trapId, trap)
+          this.#touched = true
+          if (action === 'disarm') {
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'deploy-mechanical-trap',
+                action: 'disarm',
+                trapId,
+                trapName: trap.trapName,
+                disarmed: true,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+            }
+          }
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'deploy-mechanical-trap',
+              action: 'trigger',
+              trapId,
+              trapName: trap.trapName,
+              targetName,
+              damageDealt: trap.damage,
+              immobilizeRounds: trap.immobilizeRounds,
+              armed: false,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:trap-snap', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'distribute-coop-loot': {
+          const mode: 'equal-gold-split' | 'round-robin' | 'need-greed' =
+            raw.mode === 'round-robin' || raw.mode === 'need-greed' ? raw.mode : 'equal-gold-split'
+          const members =
+            Array.isArray(raw.members) && raw.members.length > 0
+              ? raw.members.filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+              : [actor.name || 'Living One', 'Virgil', 'Magnus']
+          const goldAmount = typeof raw.goldAmount === 'number' && Number.isFinite(raw.goldAmount) ? Math.max(0, Math.round(raw.goldAmount)) : 300
+          const itemName = typeof raw.itemName === 'string' && raw.itemName.trim() ? raw.itemName.trim() : 'Fine Steel Dagger'
+          if (mode === 'equal-gold-split') {
+            const perMember = Math.floor(goldAmount / members.length)
+            const remainder = goldAmount - perMember * members.length
+            actor.gold += perMember + remainder
+            this.#touched = true
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'distribute-coop-loot',
+                mode,
+                totalGold: goldAmount,
+                memberCount: members.length,
+                perMemberGold: perMember,
+                leaderRemainderGold: remainder,
+                members,
+                heroGold: actor.gold,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+              audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
+            }
+          }
+          if (mode === 'round-robin') {
+            const recipient = members[this.#coopLootTurnIndex % members.length]!
+            this.#coopLootTurnIndex += 1
+            this.#touched = true
+            return {
+              ok: true,
+              mutated: true,
+              result: {
+                kind: 'distribute-coop-loot',
+                mode,
+                itemName,
+                recipient,
+                turnIndex: this.#coopLootTurnIndex,
+                members,
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+            }
+          }
+          const needBidder = typeof raw.needBidder === 'string' && raw.needBidder.trim() ? raw.needBidder.trim() : members[0]!
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'distribute-coop-loot',
+              mode,
+              itemName,
+              winner: needBidder,
+              winningBid: 'need',
+              members,
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
           }

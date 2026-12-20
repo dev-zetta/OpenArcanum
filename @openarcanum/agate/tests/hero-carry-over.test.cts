@@ -1153,3 +1153,49 @@ test('Milestone R: Pick Pocket risk & Master stealth, Ancient Pagan God altar ci
   assert.equal(tooFar.ok, false)
   if (!tooFar.ok) assert.equal(tooFar.code, 'OUT_OF_THROW_RANGE')
 })
+
+test('Milestone S: Hexed item curse lock & Remove Curse, deployed mechanical traps, and co-op loot distribution', () => {
+  const runtime = makeRuntime()
+
+  // 1. Bangellian Scourge hex locks item until Remove Curse
+  const eq = runtime.executeCommand('evaluate-hex-curse', { action: 'equip', itemName: 'Bangellian Scourge' }, ctxFor())
+  assert.equal(eq.ok, true)
+  const blocked = runtime.executeCommand('evaluate-hex-curse', { action: 'unequip', itemName: 'Bangellian Scourge' }, ctxFor())
+  assert.equal(blocked.ok, false)
+  if (!blocked.ok) assert.equal(blocked.code, 'CURSED_ITEM_LOCKED')
+  const clean = runtime.executeCommand('evaluate-hex-curse', { action: 'remove-curse', itemName: 'Bangellian Scourge' }, ctxFor())
+  assert.equal(clean.ok, true)
+  const unEq = runtime.executeCommand('evaluate-hex-curse', { action: 'unequip', itemName: 'Bangellian Scourge' }, ctxFor())
+  assert.equal(unEq.ok, true)
+
+  // 2. Bear Trap deploy -> trigger deals 22 dmg + 2 rounds root -> second trigger fails
+  const arm = runtime.executeCommand('deploy-mechanical-trap', { action: 'deploy', trapName: 'Bear Trap' }, ctxFor())
+  assert.equal(arm.ok, true)
+  const snap = runtime.executeCommand('deploy-mechanical-trap', { action: 'trigger', trapName: 'Bear Trap', targetName: 'Ailing Wolf' }, ctxFor())
+  assert.equal(snap.ok, true)
+  if (snap.ok) {
+    const r = snap.result as Record<string, unknown>
+    assert.equal(r.damageDealt, 22)
+    assert.equal(r.immobilizeRounds, 2)
+  }
+  const spent = runtime.executeCommand('deploy-mechanical-trap', { action: 'trigger', trapName: 'Bear Trap' }, ctxFor())
+  assert.equal(spent.ok, false)
+  if (!spent.ok) assert.equal(spent.code, 'NO_ARMED_TRAP')
+
+  // 3. Co-op equal-gold-split & round-robin loot distribution
+  const startGold = runtime.snapshotFor('0', 'Arcanum1-024-fixed').actor.gold
+  const split = runtime.executeCommand('distribute-coop-loot', { mode: 'equal-gold-split', goldAmount: 300, members: ['Hero', 'Virgil', 'Magnus'] }, ctxFor())
+  assert.equal(split.ok, true)
+  if (split.ok) {
+    const r = split.result as Record<string, unknown>
+    assert.equal(r.perMemberGold, 100)
+    assert.equal(r.heroGold, startGold + 100)
+  }
+  const rr1 = runtime.executeCommand('distribute-coop-loot', { mode: 'round-robin', itemName: 'Fine Steel Dagger', members: ['Hero', 'Virgil'] }, ctxFor())
+  const rr2 = runtime.executeCommand('distribute-coop-loot', { mode: 'round-robin', itemName: 'Arcane Ring', members: ['Hero', 'Virgil'] }, ctxFor())
+  assert.equal(rr1.ok && rr2.ok, true)
+  if (rr1.ok && rr2.ok) {
+    assert.equal((rr1.result as Record<string, unknown>).recipient, 'Hero')
+    assert.equal((rr2.result as Record<string, unknown>).recipient, 'Virgil')
+  }
+})
