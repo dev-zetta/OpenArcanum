@@ -3600,6 +3600,52 @@ export class AuthoritativeGuiBridge {
     return { ok: true, ...(res ?? {}) }
   }
 
+  async throwExplosiveGrenade(options: {
+    readonly grenadeName?: string
+    readonly targetId?: string
+    readonly targets?: readonly string[]
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('throw-explosive', {
+      ...(options.grenadeName ? { grenadeName: options.grenadeName } : {}),
+      ...(options.targetId ? { targetId: options.targetId } : {}),
+      ...(options.targets ? { targets: options.targets } : {}),
+    })) as {
+      grenadeName?: string
+      radiusTiles?: number
+      damagePerTarget?: number
+      fatigueDamagePerTarget?: number
+      statusEffect?: string
+      affectedTargets?: readonly string[]
+    } | null
+    if (!res) {
+      this.pushLog('Cannot throw explosive right now!')
+      this.scheduleSync(0)
+      return { ok: false, error: 'Throw explosive failed' }
+    }
+    this.pushLog(
+      `Threw ${res.grenadeName ?? 'Grenade'} (${res.radiusTiles ?? 3}-tile AoE): hit ${(res.affectedTargets ?? []).join(', ')} for ${res.damagePerTarget ?? 0} HP / ${res.fatigueDamagePerTarget ?? 0} FT [${(res.statusEffect ?? 'blast').toUpperCase()}]!`,
+    )
+    this.scheduleSync(0)
+    return { ok: true, ...res }
+  }
+
+  async refreshMerchantStock(options?: { readonly merchantId?: string; readonly advanceHours?: number; readonly force?: boolean }): Promise<Record<string, unknown>> {
+    const res = (await this.dispatchBeta('refresh-merchant-stock', {
+      ...(options?.merchantId ? { merchantId: options.merchantId } : {}),
+      ...(typeof options?.advanceHours === 'number' ? { advanceHours: options.advanceHours } : {}),
+      ...(options?.force === true ? { force: true } : {}),
+    })) as { merchantId?: string; refreshed?: boolean; day?: number; merchantGold?: number; stock?: readonly { name: string; qty: number }[] } | null
+    if (res?.refreshed) {
+      this.pushLog(
+        `${res.merchantId ?? 'Merchant'} restocked on Day ${res.day ?? 1} (${res.merchantGold ?? 1200}g, ${(res.stock ?? []).length} wares refreshed).`,
+      )
+    } else {
+      this.pushLog(`${res?.merchantId ?? 'Merchant'} already restocked today (Day ${res?.day ?? 1}).`)
+    }
+    this.scheduleSync(0)
+    return { ok: true, ...(res ?? {}) }
+  }
+
   async useConsumableItem(itemName: string): Promise<{
     readonly ok: boolean
     readonly itemName: string

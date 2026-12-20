@@ -289,6 +289,9 @@ async function cliMain(): Promise<void> {
       title: { type: 'string' },
       body: { type: 'string' },
       reputation: { type: 'string' },
+      grenade: { type: 'string' },
+      merchant: { type: 'string' },
+      'advance-hours': { type: 'string' },
       recover: { type: 'boolean', default: false },
       'end-turn': { type: 'boolean', default: false },
       enabled: { type: 'string' },
@@ -470,6 +473,18 @@ async function cliMain(): Promise<void> {
         ...(typeof values.title === 'string' ? { title: values.title } : {}),
         ...(typeof values.body === 'string' ? { body: values.body } : {}),
         ...(typeof values.reputation === 'string' ? { reputation: values.reputation } : {}),
+      })
+      break
+    case 'explosive':
+      result = await callPlaytestApi('POST', '/explosive', {
+        ...(typeof values.grenade === 'string' ? { grenadeName: values.grenade } : typeof values.item === 'string' ? { grenadeName: values.item } : {}),
+        ...(typeof values.target === 'string' ? { targetId: values.target } : {}),
+      })
+      break
+    case 'restock':
+      result = await callPlaytestApi('POST', '/restock', {
+        ...(typeof values.merchant === 'string' ? { merchantId: values.merchant } : {}),
+        ...(typeof values['advance-hours'] === 'string' ? { advanceHours: Number(values['advance-hours']) } : {}),
       })
       break
     case 'thievery':

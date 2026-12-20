@@ -825,6 +825,38 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /explosive') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const explosiveResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.throwExplosiveGrenade(${JSON.stringify({
+            ...(typeof body.grenadeName === 'string' ? { grenadeName: body.grenadeName } : {}),
+            ...(typeof body.targetId === 'string' ? { targetId: body.targetId } : {}),
+            ...(Array.isArray(body.targets) ? { targets: body.targets } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { explosiveResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /restock') {
+        const body = await readJsonBody(req)
+        const { contents } = requireContents()
+        const restockResult = await contents.executeJavaScript(`(async () => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          return await bridge.refreshMerchantStock(${JSON.stringify({
+            ...(typeof body.merchantId === 'string' ? { merchantId: body.merchantId } : {}),
+            ...(typeof body.advanceHours === 'number' ? { advanceHours: body.advanceHours } : {}),
+            ...(body.force === true ? { force: true } : {}),
+          })});
+        })()`)
+        sendJson(res, 200, { restockResult, status: await queryLiveStatus() })
+        return
+      }
+
       if (route === 'POST /thievery') {
         const body = await readJsonBody(req)
         const action = typeof body.action === 'string' ? body.action.trim() : 'prowl'

@@ -125,6 +125,8 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'poison-tick',
   'reload-weapon',
   'publish-headline',
+  'throw-explosive',
+  'refresh-merchant-stock',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -356,6 +358,7 @@ export default class BetaGameplayRuntime {
     string,
     { weaponId: string; ammoKind: 'bullets' | 'arrows' | 'fuel' | 'charges'; loaded: number; capacity: number; reserve: number }
   >()
+  readonly #merchantRestockDays = new Map<string, number>()
   readonly #tarantianHeadlines: Array<{ id: string; issue: number; title: string; body: string; reputation?: string; publishedDay: number }> = [
     {
       id: 'issue-1-zephyr',
@@ -1980,6 +1983,105 @@ export default class BetaGameplayRuntime {
               snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
             },
             audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:paper' }],
+          }
+        }
+
+        case 'throw-explosive': {
+          if (actor.unconscious) {
+            return { ok: false, code: 'UNCONSCIOUS', message: 'Cannot throw explosives while unconscious.' }
+          }
+          const grenadeName = typeof raw.grenadeName === 'string' && raw.grenadeName.trim() ? raw.grenadeName.trim() : 'Molotov Cocktail'
+          const lower = grenadeName.toLowerCase()
+          const throwingRanks = actor.skills.throwing?.ranks ?? 0
+          const spec = /stun/i.test(lower)
+            ? { damage: 4, fatigueDamage: 30, radius: 4, status: 'stunned' }
+            : /flash/i.test(lower)
+              ? { damage: 2, fatigueDamage: 12, radius: 4, status: 'blinded' }
+              : /smoke/i.test(lower)
+                ? { damage: 0, fatigueDamage: 0, radius: 4, status: 'obscured' }
+                : /paralys/i.test(lower)
+                  ? { damage: 6, fatigueDamage: 20, radius: 3, status: 'paralyzed' }
+                  : /explosive|dynamite/i.test(lower)
+                    ? { damage: 38 + throwingRanks * 3, fatigueDamage: 14, radius: 4, status: 'knockdown' }
+                    : { damage: 24 + throwingRanks * 2, fatigueDamage: 8, radius: 3, status: 'burning' }
+
+          const targets = Array.isArray(raw.targets)
+            ? raw.targets.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+            : typeof raw.targetId === 'string' && raw.targetId.trim()
+              ? [raw.targetId.trim()]
+              : ['target']
+          if (this.#combatScheduler.snapshot().active) {
+            const spent = this.#combatScheduler.spendAction(ctx.actorId, 4, true)
+            actor.fatiguePoints = spent.remainingFatigue
+          }
+          actor.prowling = false
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'throw-explosive',
+              grenadeName,
+              radiusTiles: spec.radius,
+              damagePerTarget: spec.damage,
+              fatigueDamagePerTarget: spec.fatigueDamage,
+              statusEffect: spec.status,
+              affectedTargets: targets,
+              affectedCount: targets.length,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:explosion', sourceTile: ctx.location }],
+          }
+        }
+
+        case 'refresh-merchant-stock': {
+          const merchantId = typeof raw.merchantId === 'string' && raw.merchantId.trim() ? raw.merchantId.trim() : 'merchant:ristezze'
+          const advanceHours = typeof raw.advanceHours === 'number' && Number.isFinite(raw.advanceHours) ? Math.max(0, Math.min(168, Math.trunc(raw.advanceHours))) : 0
+          if (advanceHours > 0) {
+            this.#worldClock.advanceMinutes(advanceHours * 60)
+          }
+          const cal = this.#worldClock.now()
+          const lastDay = this.#merchantRestockDays.get(merchantId) ?? 0
+          const force = raw.force === true
+          if (!force && lastDay === cal.day && cal.day > 0) {
+            return {
+              ok: true,
+              mutated: advanceHours > 0,
+              result: {
+                kind: 'refresh-merchant-stock',
+                merchantId,
+                refreshed: false,
+                day: cal.day,
+                reason: 'ALREADY_RESTOCKED_TODAY',
+                snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+              },
+              audioCues: [],
+            }
+          }
+          this.#merchantRestockDays.set(merchantId, cal.day)
+          const merchantGold = 1200 + (cal.day % 5) * 250
+          const stock = [
+            { name: 'Healing Salve', qty: 3 + (cal.day % 3), price: 45 },
+            { name: 'Fatigue Restorer', qty: 2 + (cal.day % 2), price: 55 },
+            { name: 'Bullets', qty: 30, price: 2 },
+            { name: 'Ginka Root', qty: 4, price: 12 },
+            { name: 'Kadura Stem', qty: 4, price: 14 },
+            { name: cal.day % 2 === 0 ? 'Molotov Cocktail' : 'Stun Grenade', qty: 2, price: 95 },
+          ]
+          this.#touched = true
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'refresh-merchant-stock',
+              merchantId,
+              refreshed: true,
+              day: cal.day,
+              merchantGold,
+              stock,
+              snapshot: this.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:coins' }],
           }
         }
 

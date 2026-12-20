@@ -744,3 +744,40 @@ test('reload-weapon loads firearm magazines from reserve and publish-headline ad
     assert.equal((r.reputations as string[]).includes('Hero of Shrouded Hills'), true)
   }
 })
+
+test('throw-explosive resolves AoE splash grenades and refresh-merchant-stock enforces 24-hour restock cycle', () => {
+  const runtime = makeRuntime()
+  const blast = runtime.executeCommand('throw-explosive', {
+    grenadeName: 'Explosive Grenade',
+    targets: ['npc:wolf-1', 'npc:wolf-2'],
+  }, ctxFor())
+  assert.equal(blast.ok, true)
+  if (blast.ok) {
+    const r = blast.result as Record<string, unknown>
+    assert.equal(r.affectedCount, 2)
+    assert.equal(r.statusEffect, 'knockdown')
+    assert.equal((r.damagePerTarget as number) >= 38, true)
+  }
+
+  const stun = runtime.executeCommand('throw-explosive', { grenadeName: 'Stun Grenade', targetId: 'npc:lukan' }, ctxFor())
+  assert.equal(stun.ok, true)
+  if (stun.ok) {
+    const r = stun.result as Record<string, unknown>
+    assert.equal(r.statusEffect, 'stunned')
+    assert.equal(r.fatigueDamagePerTarget, 30)
+  }
+
+  const restock1 = runtime.executeCommand('refresh-merchant-stock', { merchantId: 'merchant:ristezze' }, ctxFor())
+  assert.equal(restock1.ok, true)
+  if (restock1.ok) assert.equal((restock1.result as Record<string, unknown>).refreshed, true)
+
+  // Same calendar day skips duplicate restock
+  const restockSameDay = runtime.executeCommand('refresh-merchant-stock', { merchantId: 'merchant:ristezze' }, ctxFor())
+  assert.equal(restockSameDay.ok, true)
+  if (restockSameDay.ok) assert.equal((restockSameDay.result as Record<string, unknown>).refreshed, false)
+
+  // Advancing 24 hours triggers fresh stock rotation
+  const restockNextDay = runtime.executeCommand('refresh-merchant-stock', { merchantId: 'merchant:ristezze', advanceHours: 24 }, ctxFor())
+  assert.equal(restockNextDay.ok, true)
+  if (restockNextDay.ok) assert.equal((restockNextDay.result as Record<string, unknown>).refreshed, true)
+})

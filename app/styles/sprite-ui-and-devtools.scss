@@ -4249,9 +4249,14 @@ html[data-oa-parity-800x600="true"] {
   }
 
   #gui [data-id="characterEditor"] [data-id="skillsTab"],
-  #gui [data-id="characterEditor"] [data-id="disciplinesTab"],
   #gui [data-id="characterEditor"] [data-id="spellsTab"] {
     top: 63px !important;
+  }
+
+  #gui [data-id="characterEditor"] .oa-char-tech-hdr {
+    background: #09090b;
+    border: 1px solid #6b6b70;
+    padding: 2px 6px;
   }
 
   .oa-modal-window-chrome--400 {
