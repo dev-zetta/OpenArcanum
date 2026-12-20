@@ -5,6 +5,11 @@ import { staticGuiScripts } from './client/browser-shims/gui-scripts'
 import ArcanumHudController, { resolveHotkeyAction, validateLobbyConfig } from './client/ArcanumHudController'
 import ClientAudioEngine from './client/ClientAudioEngine'
 import MultiplayerClientSession from './client/MultiplayerClientSession'
+import {
+  MasterServerClient,
+  MasterServerClientError,
+  normalizeMasterClientBaseUrl,
+} from './client/network/MasterServerClient'
 import { AUTHORITY_PROTOCOL_VERSION } from './shared/AuthorityProtocol'
 
 if (staticGuiScripts.length > 0) {
@@ -19,8 +24,20 @@ export {
   validateLobbyConfig,
   ClientAudioEngine,
   MultiplayerClientSession,
+  MasterServerClient,
+  MasterServerClientError,
+  normalizeMasterClientBaseUrl,
   AUTHORITY_PROTOCOL_VERSION,
 }
+export type {
+  MasterAccountSummary,
+  MasterAuthSession,
+  MasterDirectoryFilter,
+  MasterJoinTicket,
+  MasterServerClientOptions,
+  OpenArcanumDirectoryServer,
+  OpenArcanumDirectorySnapshot,
+} from './client/network/MasterServerClient'
 export { rendererProfile } from './shared/profiler/runtime'
 export type {
   ArcanumHudViewModel,

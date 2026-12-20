@@ -1,10 +1,44 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { normalizeMasterServerUrl } from './MasterDirectoryPublisher'
 
 export const MAX_DEDICATED_PLAYERS = 16 as const
 const SHA256_HEX = /^[a-f0-9]{64}$/
-const BIND_HOST_PATTERN = /^[A-Za-z0-9.:\[\]-]{1,253}$/
+const BIND_HOST_PATTERN = /^[A-Za-z0-9.:[\]-]{1,253}$/
+const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/
 const CONTROL_CHARS = /[\x00-\x1f\x7f]/
+
+export interface DedicatedMasterServerInput {
+  readonly masterUrl?: string
+  readonly serverToken?: string
+  readonly publicEndpoint?: string
+  readonly serverId?: string
+  readonly arenaId?: string
+  readonly arenaName?: string
+  readonly region?: string
+  readonly moduleName?: string
+  readonly gameVersion?: string
+  readonly heartbeatIntervalMs?: number
+  readonly ticketsRequired?: boolean
+  readonly ticketIssuer?: string
+  readonly tags?: readonly string[]
+}
+
+export interface DedicatedMasterServerPolicy {
+  readonly masterUrl: string
+  readonly serverToken: string | null
+  readonly publicEndpoint: string | null
+  readonly serverId: string
+  readonly arenaId: string
+  readonly arenaName: string
+  readonly region: string
+  readonly moduleName: string
+  readonly gameVersion: string
+  readonly heartbeatIntervalMs: number
+  readonly ticketsRequired: boolean
+  readonly ticketIssuer: string | null
+  readonly tags: readonly string[]
+}
 
 export interface DedicatedHostPolicyInput {
   readonly bindHost?: string
@@ -17,6 +51,7 @@ export interface DedicatedHostPolicyInput {
   readonly saveOnShutdown?: boolean
   readonly manifestHash?: string
   readonly playerTokens?: Readonly<Record<string, string>>
+  readonly masterServer?: DedicatedMasterServerInput
 }
 
 export interface DedicatedHostPolicy {
@@ -30,6 +65,7 @@ export interface DedicatedHostPolicy {
   readonly saveOnShutdown: boolean
   readonly manifestHash: string | null
   readonly playerTokens: ReadonlyMap<string, string>
+  readonly masterServer: DedicatedMasterServerPolicy | null
   verifyPassword(candidate: unknown): boolean
 }
 
@@ -118,6 +154,110 @@ export function createDedicatedHostPolicy(input: DedicatedHostPolicyInput = {}):
     return check.length === derived!.length && timingSafeEqual(check, derived!)
   }
 
+  let masterServer: DedicatedMasterServerPolicy | null = null
+  if (input.masterServer !== undefined) {
+    if (!input.masterServer || typeof input.masterServer !== 'object' || Array.isArray(input.masterServer)) {
+      throw new Error('masterServer must be an object')
+    }
+    const raw = input.masterServer
+    if (typeof raw.masterUrl !== 'string' || raw.masterUrl.trim().length === 0) {
+      throw new Error('masterServer.masterUrl must be a non-empty URL')
+    }
+    const normalizedMasterUrl = normalizeMasterServerUrl(raw.masterUrl.trim()).toString().replace(/\/$/, '')
+
+    let serverToken: string | null = null
+    if (raw.serverToken !== undefined && raw.serverToken !== '') {
+      if (typeof raw.serverToken !== 'string' || raw.serverToken.trim().length < 8 || raw.serverToken.length > 512) {
+        throw new Error('masterServer.serverToken must be a string between 8 and 512 characters')
+      }
+      serverToken = raw.serverToken.trim()
+    }
+
+    let publicEndpoint: string | null = null
+    if (raw.publicEndpoint !== undefined && raw.publicEndpoint !== '') {
+      if (typeof raw.publicEndpoint !== 'string') throw new Error('masterServer.publicEndpoint must be a URL string')
+      const parsedPublic = new URL(raw.publicEndpoint.trim())
+      if (!['http:', 'https:', 'ws:', 'wss:'].includes(parsedPublic.protocol)) {
+        throw new Error('masterServer.publicEndpoint must use http://, https://, ws://, or wss://')
+      }
+      if (parsedPublic.username || parsedPublic.password) {
+        throw new Error('masterServer.publicEndpoint cannot contain embedded credentials')
+      }
+      publicEndpoint = parsedPublic.toString().replace(/\/$/, '')
+    }
+
+    const serverId =
+      raw.serverId !== undefined && raw.serverId !== ''
+        ? String(raw.serverId).trim()
+        : `oa-${randomBytes(8).toString('hex')}`
+    if (serverId.length < 1 || serverId.length > 80 || CONTROL_CHARS.test(serverId)) {
+      throw new Error('masterServer.serverId must be 1 to 80 printable characters')
+    }
+
+    const arenaId = (raw.arenaId ?? 'arcanum-coop').trim()
+    if (!SLUG_PATTERN.test(arenaId)) {
+      throw new Error('masterServer.arenaId must be a lowercase slug (1-40 chars)')
+    }
+
+    const arenaName = (raw.arenaName ?? 'Arcanum Co-op').trim()
+    if (arenaName.length < 1 || arenaName.length > 64 || CONTROL_CHARS.test(arenaName)) {
+      throw new Error('masterServer.arenaName must be 1 to 64 printable characters')
+    }
+
+    const region = (raw.region ?? 'global').trim()
+    if (region.length < 1 || region.length > 32 || CONTROL_CHARS.test(region)) {
+      throw new Error('masterServer.region must be 1 to 32 printable characters')
+    }
+
+    const moduleName = (raw.moduleName ?? 'Arcanum').trim()
+    if (moduleName.length < 1 || moduleName.length > 80 || CONTROL_CHARS.test(moduleName)) {
+      throw new Error('masterServer.moduleName must be 1 to 80 printable characters')
+    }
+
+    const gameVersion = (raw.gameVersion ?? '1.0.0').trim()
+    if (gameVersion.length < 1 || gameVersion.length > 32 || CONTROL_CHARS.test(gameVersion)) {
+      throw new Error('masterServer.gameVersion must be 1 to 32 printable characters')
+    }
+
+    const heartbeatIntervalMs = raw.heartbeatIntervalMs ?? 10_000
+    if (!Number.isSafeInteger(heartbeatIntervalMs) || heartbeatIntervalMs < 1_000 || heartbeatIntervalMs > 60_000) {
+      throw new Error('masterServer.heartbeatIntervalMs must be an integer between 1000 and 60000')
+    }
+
+    const ticketsRequired = raw.ticketsRequired === true
+    const ticketIssuer =
+      typeof raw.ticketIssuer === 'string' && raw.ticketIssuer.trim().length > 0 ? raw.ticketIssuer.trim() : null
+
+    const tags: string[] = []
+    if (raw.tags !== undefined) {
+      if (!Array.isArray(raw.tags) || raw.tags.length > 16) {
+        throw new Error('masterServer.tags must be an array of up to 16 strings')
+      }
+      for (const tag of raw.tags) {
+        if (typeof tag !== 'string' || tag.trim().length < 1 || tag.trim().length > 32 || CONTROL_CHARS.test(tag)) {
+          throw new Error('Each masterServer.tags entry must be 1 to 32 printable characters')
+        }
+        tags.push(tag.trim())
+      }
+    }
+
+    masterServer = Object.freeze({
+      masterUrl: normalizedMasterUrl,
+      serverToken,
+      publicEndpoint,
+      serverId,
+      arenaId,
+      arenaName,
+      region,
+      moduleName,
+      gameVersion,
+      heartbeatIntervalMs,
+      ticketsRequired,
+      ticketIssuer,
+      tags: Object.freeze(tags),
+    })
+  }
+
   return Object.freeze({
     bindHost,
     maxPlayers,
@@ -129,6 +269,7 @@ export function createDedicatedHostPolicy(input: DedicatedHostPolicyInput = {}):
     saveOnShutdown,
     manifestHash,
     playerTokens,
+    masterServer,
     verifyPassword,
   })
 }

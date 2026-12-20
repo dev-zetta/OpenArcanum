@@ -403,7 +403,7 @@ import type { AuthorityItemSpatialOperation, AuthorityItemSpatialPlan } from './
 import { callbackFreeMetadataOwn as npcGeneratorSourceOwn } from './AuthorityCallbackFreeMetadata'
 import {
   callAuthorityReferenceSupplier,
-  captureAuthorityRegisteredReferenceUniverse,
+  type captureAuthorityRegisteredReferenceUniverse,
   captureAuthorityRegisteredReferenceUniverseNative,
   captureAuthorityReferenceInitialWorld,
   captureAuthorityReferenceUniverse,
@@ -737,7 +737,7 @@ import AuthorityOriginalNpcHealingAnimation, {
   type OriginalNpcHealingCheckpointRestoreContext,
 } from './AuthorityOriginalNpcHealingAnimation'
 import AuthorityRenderState from './AuthorityRenderState'
-import { type OriginalHealingGoalContext } from './OriginalNpcHealingGoalRun'
+import type { OriginalHealingGoalContext } from './OriginalNpcHealingGoalRun'
 import { originalSpellRotationBetween } from './OriginalSpellGeometry'
 import { originalTalkApproachInRange } from '../dialogue/OriginalDialogueRange'
 import { originalSocialActor, originalSocialInt } from '../dialogue/OriginalSocialCatalog'
@@ -833,7 +833,7 @@ import {
   type OriginalObjectDescriptionContent,
 } from './OriginalObjectDescription'
 import { readConvertedDescriptionField, readConvertedPlayerName } from './ConvertedObjectDescription'
-import CheckpointStore from './CheckpointStore'
+import type CheckpointStore from './CheckpointStore'
 import MultiSlotCheckpointStore, {
   AUTOSAVE_SLOT,
   DEFAULT_CHECKPOINT_SLOT,
@@ -845,6 +845,8 @@ import {
   type DedicatedHostPolicy,
   type DedicatedHostPolicyInput,
 } from './DedicatedHostPolicy'
+import { MasterDirectoryPublisher } from './MasterDirectoryPublisher'
+import { MasterTicketVerifier } from './MasterTicketVerifier'
 import MultiplayerSessionRegistry, {
   validateChatText,
   type ChatChannel,
@@ -2478,6 +2480,8 @@ export class AuthorityServer {
   moduleManifestHash: string | null = null
   unifiedRules: UnifiedRulesProfile = resolveUnifiedRulesProfile(null)
   readonly #guestLastCommand = new Map<string, LastCommand>()
+  #masterPublisher: MasterDirectoryPublisher | null = null
+  #masterTicketVerifier: MasterTicketVerifier | null = null
   #shutdownSaveDoc: unknown = null
   declare checkpointStore: CheckpointStore
   declare engine: HeadlessEngine
@@ -18023,6 +18027,12 @@ export class AuthorityServer {
         pingTimeout: AUTHORITY_HEARTBEAT_TIMEOUT_MS,
         transports: ['websocket', 'polling'],
       })
+      if (this.hostPolicy.masterServer) {
+        this.#masterTicketVerifier = new MasterTicketVerifier({
+          jwksEndpoint: this.hostPolicy.masterServer.masterUrl,
+          ...(this.hostPolicy.masterServer.ticketIssuer ? { issuer: this.hostPolicy.masterServer.ticketIssuer } : {}),
+        })
+      }
       this.io.use((socket, next) => {
         let code: string | undefined
         let message = 'Invalid local session token'
@@ -18068,12 +18078,44 @@ export class AuthorityServer {
             }
           } else if (this.hostPolicy.maxPlayers > 1 && auth?.role === 'player') {
             const resumeToken = typeof auth.resumeToken === 'string' ? auth.resumeToken : undefined
+            const masterPolicy = this.hostPolicy.masterServer
+            const rawMasterTicket = typeof auth.masterTicket === 'string' ? auth.masterTicket.trim() : ''
             if (this.sessions.isBanned(undefined, resumeToken)) {
               code = 'BANNED'
               message = 'This player is banned from the server'
             } else if (this.hostPolicy.passwordProtected && !this.hostPolicy.verifyPassword(auth.password)) {
               code = 'INVALID_PASSWORD'
               message = 'Invalid server password'
+            } else if (this.#masterTicketVerifier && (masterPolicy?.ticketsRequired || rawMasterTicket.length > 0)) {
+              if (!rawMasterTicket) {
+                code = 'INVALID_TICKET'
+                message = 'A valid master server join ticket is required'
+              } else {
+                const verifier = this.#masterTicketVerifier
+                void verifier
+                  .verifyTicket(rawMasterTicket, masterPolicy?.serverId)
+                  .then(verified => {
+                    if (!verified) {
+                      const error = Object.assign(new Error('Master server join ticket is invalid or expired'), {
+                        data: { code: 'INVALID_TICKET' },
+                      })
+                      next(error)
+                      return
+                    }
+                    socket.data.role = 'player'
+                    socket.data.resumeToken = resumeToken
+                    socket.data.masterAccountId = verified.accountId
+                    socket.data.displayName = auth.displayName || verified.displayName
+                    next()
+                  })
+                  .catch(() => {
+                    const error = Object.assign(new Error('Master server join ticket verification failed'), {
+                      data: { code: 'INVALID_TICKET' },
+                    })
+                    next(error)
+                  })
+                return
+              }
             } else {
               socket.data.role = 'player'
               socket.data.resumeToken = resumeToken
@@ -18135,10 +18177,50 @@ export class AuthorityServer {
           : this.hostPolicy.bindHost === '::'
             ? '[::1]'
             : this.hostPolicy.bindHost
+      const listenUrl = `http://${connectHost}:${port}`
+      const masterPolicy = this.hostPolicy.masterServer
+      if (masterPolicy?.serverToken) {
+        this.#masterPublisher = new MasterDirectoryPublisher({
+          masterUrl: masterPolicy.masterUrl,
+          serverToken: masterPolicy.serverToken,
+          intervalMs: masterPolicy.heartbeatIntervalMs,
+          heartbeat: () => {
+            const players = this.sessions?.activePlayerCount() ?? 0
+            return {
+              id: masterPolicy.serverId,
+              arenaId: masterPolicy.arenaId,
+              arenaName: masterPolicy.arenaName,
+              name: this.hostPolicy.serverName,
+              region: masterPolicy.region,
+              endpoint: masterPolicy.publicEndpoint ?? listenUrl,
+              transport: 'socketio',
+              gameVersion: masterPolicy.gameVersion,
+              protocolVersion: PROTOCOL_VERSION,
+              players,
+              bots: 0,
+              capacity: this.hostPolicy.maxPlayers,
+              state: players > 0 ? 'running' : 'waiting',
+              privateSession: this.hostPolicy.passwordProtected,
+              ticketsRequired: masterPolicy.ticketsRequired,
+              tags: masterPolicy.tags,
+              metadata: {
+                mapId: this.mapId,
+                moduleName: this.moduleManifest?.name ?? masterPolicy.moduleName,
+                manifestHash: this.hostPolicy.manifestHash ?? this.moduleManifestHash,
+                allowObservers: this.hostPolicy.allowObservers,
+                pvpEnabled: this.hostPolicy.pvpEnabled,
+                friendlyFire: this.hostPolicy.friendlyFire,
+                combatMode: 'realtime',
+              },
+            }
+          },
+        })
+        this.#masterPublisher.start()
+      }
       return {
         host: this.hostPolicy.bindHost,
         port,
-        url: `http://${connectHost}:${port}`,
+        url: listenUrl,
         version: PROTOCOL_VERSION,
         mapId: this.mapId,
         ownerToken: this.ownerToken,
@@ -18149,6 +18231,7 @@ export class AuthorityServer {
               serverName: this.hostPolicy.serverName,
               passwordProtected: this.hostPolicy.passwordProtected,
               ...(this.hostPolicy.manifestHash ? { manifestHash: this.hostPolicy.manifestHash } : {}),
+              ...(masterPolicy ? { masterServerId: masterPolicy.serverId } : {}),
             }
           : {}),
       }
@@ -29051,6 +29134,9 @@ export class AuthorityServer {
         startupError = error
       }
       this.startingInventoryPending = null
+      await this.#masterPublisher?.stop().catch(() => {})
+      this.#masterPublisher = null
+      this.#masterTicketVerifier = null
       if (this.io) await new Promise<void>(resolve => this.io.close(() => resolve()))
       else if (this.httpServer?.listening) await new Promise<void>(resolve => this.httpServer.close(() => resolve()))
       if (this.assetLoader) {

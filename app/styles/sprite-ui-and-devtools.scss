@@ -2082,6 +2082,54 @@ body.oa-sprite-hud-hidden #gui {
   }
 }
 
+.oa-master-browser {
+  .oa-master-status {
+    margin-top: 4px;
+    font-size: 10px;
+    color: #d7c08e;
+  }
+
+  .oa-master-account {
+    color: #9fe29f;
+    font-weight: 600;
+  }
+
+  .oa-master-server-list {
+    margin-top: 4px;
+    max-height: 92px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    border-top: 1px solid rgba(163, 134, 66, 0.45);
+    padding-top: 4px;
+  }
+
+  .oa-master-server-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 2px 4px;
+    background: rgba(34, 24, 15, 0.72);
+    border: 1px solid rgba(138, 110, 52, 0.55);
+  }
+
+  .oa-master-srv-name {
+    font-weight: 600;
+    color: #f3e2b7;
+  }
+
+  .oa-master-srv-meta {
+    flex: 1;
+    color: #cbb68a;
+    font-size: 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 .oa-save-authentic {
   display: grid;
   grid-template-columns: 214px 1fr;

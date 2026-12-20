@@ -168,6 +168,14 @@ async function main() {
         'server-name': { type: 'string' },
         'password-file': { type: 'string' },
         'manifest-hash': { type: 'string' },
+        'master-url': { type: 'string' },
+        'master-token-file': { type: 'string' },
+        'public-endpoint': { type: 'string' },
+        'server-id': { type: 'string' },
+        'arena-id': { type: 'string' },
+        'arena-name': { type: 'string' },
+        region: { type: 'string' },
+        'require-master-tickets': { type: 'boolean' },
         'save-on-shutdown': { type: 'boolean' },
         'no-pause': { type: 'boolean' },
         'no-observers': { type: 'boolean' },
@@ -183,7 +191,7 @@ async function main() {
     })
     if (values.help) {
       console.info(
-        'Usage: node authority.cjs --data-path PATH [--map-id NAME] [--host 127.0.0.1] [--port 0] [--max-players 1..16] [--server-name NAME] [--password-file PATH] [--manifest-hash SHA256] [--saves-dir DIR] [--save-on-shutdown] [--no-pause] [--no-observers] [--pvp] [--friendly-fire] [--session-file PRIVATE_PATH] [--checkpoint-path PATH] [--config JSON_PATH] [--source-pc-walk] [--source-native-combat SOURCE_ACTOR_ID] [--source-native-ai] [--profile-output DIRECTORY [--profile-delay SECONDS] [--profile-duration SECONDS]]',
+        'Usage: node authority.cjs --data-path PATH [--map-id NAME] [--host 127.0.0.1] [--port 0] [--max-players 1..16] [--server-name NAME] [--password-file PATH] [--manifest-hash SHA256] [--master-url URL] [--master-token-file PATH] [--public-endpoint URL] [--server-id ID] [--arena-id SLUG] [--arena-name NAME] [--region REGION] [--require-master-tickets] [--saves-dir DIR] [--save-on-shutdown] [--no-pause] [--no-observers] [--pvp] [--friendly-fire] [--session-file PRIVATE_PATH] [--checkpoint-path PATH] [--config JSON_PATH] [--source-pc-walk] [--source-native-combat SOURCE_ACTOR_ID] [--source-native-ai] [--profile-output DIRECTORY [--profile-delay SECONDS] [--profile-duration SECONDS]]',
       )
     } else {
       const input: unknown = values.config ? JSON.parse(await fs.readFile(values.config, 'utf8')) : {}
@@ -197,6 +205,31 @@ async function main() {
       } else if (process.env.OPENARCANUM_SERVER_PASSWORD) {
         password = process.env.OPENARCANUM_SERVER_PASSWORD
       }
+      const existingMaster = record(existingDedicated.masterServer) ? existingDedicated.masterServer : {}
+      const masterUrl =
+        values['master-url'] ??
+        process.env.OPENARCANUM_MASTER_URL?.trim() ??
+        (typeof existingMaster.masterUrl === 'string' ? existingMaster.masterUrl : undefined)
+      let masterToken: string | undefined =
+        typeof existingMaster.serverToken === 'string' ? existingMaster.serverToken : undefined
+      if (values['master-token-file']) {
+        masterToken = (await fs.readFile(values['master-token-file'], 'utf8')).replace(/\r?\n$/, '')
+      } else if (process.env.OPENARCANUM_MASTER_TOKEN) {
+        masterToken = process.env.OPENARCANUM_MASTER_TOKEN.trim()
+      }
+      const masterServer = masterUrl
+        ? {
+            ...existingMaster,
+            masterUrl,
+            ...(masterToken !== undefined ? { serverToken: masterToken } : {}),
+            ...(values['public-endpoint'] !== undefined ? { publicEndpoint: values['public-endpoint'] } : {}),
+            ...(values['server-id'] !== undefined ? { serverId: values['server-id'] } : {}),
+            ...(values['arena-id'] !== undefined ? { arenaId: values['arena-id'] } : {}),
+            ...(values['arena-name'] !== undefined ? { arenaName: values['arena-name'] } : {}),
+            ...(values.region !== undefined ? { region: values.region } : {}),
+            ...(values['require-master-tickets'] ? { ticketsRequired: true } : {}),
+          }
+        : undefined
       const maxPlayers =
         values['max-players'] !== undefined ? Number(values['max-players']) : existingDedicated.maxPlayers
       const dedicated = {
@@ -206,6 +239,7 @@ async function main() {
         ...(values['server-name'] !== undefined ? { serverName: values['server-name'] } : {}),
         ...(password !== undefined ? { password } : {}),
         ...(values['manifest-hash'] !== undefined ? { manifestHash: values['manifest-hash'] } : {}),
+        ...(masterServer ? { masterServer } : {}),
         ...(values['save-on-shutdown'] ? { saveOnShutdown: true } : {}),
         ...(values['no-observers'] ? { allowObservers: false } : {}),
         ...(values.pvp ? { pvpEnabled: true } : {}),

@@ -239,6 +239,40 @@
                 <button type="button" class="oa-sprite-mini-btn" data-action="join-remote-coop" disabled={{this.starting}} {{on "click" this.joinRemoteCoop}}>Join Co-op</button>
               </div>
             </details>
+            <details class="arcanum-coop-lobby oa-master-browser" data-master-browser open={{this.isMainMenuMultiplayer}}>
+              <summary>Master Server Browser</summary>
+              <div class="arcanum-row">
+                <label>Master URL <input type="text" value={{this.masterServerUrl}} data-master-url {{on "input" this.editMasterServerUrl}}></label>
+                <button type="button" class="oa-sprite-mini-btn" data-action="refresh-master-directory" disabled={{this.masterLoading}} {{on "click" this.refreshMasterDirectory}}>Refresh</button>
+                {{#if this.masterAccount}}
+                  <span class="oa-master-account" data-master-account>{{this.masterAccount.displayName}}</span>
+                  <button type="button" class="oa-sprite-mini-btn" data-action="master-signout" {{on "click" this.signOutMasterServer}}>Sign Out</button>
+                {{else}}
+                  <label>User <input type="text" maxlength="32" value={{this.masterUsername}} data-master-user {{on "input" this.editMasterUsername}}></label>
+                  <label>Pass <input type="password" value={{this.masterPassword}} data-master-pass {{on "input" this.editMasterPassword}}></label>
+                  <button type="button" class="oa-sprite-mini-btn" data-action="master-signin" disabled={{this.masterLoading}} {{on "click" this.signInMasterServer}}>Sign In</button>
+                  <button type="button" class="oa-sprite-mini-btn" data-action="master-register" disabled={{this.masterLoading}} {{on "click" this.registerMasterServer}}>Register</button>
+                {{/if}}
+              </div>
+              {{#if this.masterStatus}}
+                <div class="oa-master-status" data-master-status>{{this.masterStatus}}</div>
+              {{/if}}
+              {{#if this.masterServers.length}}
+                <div class="oa-master-server-list" data-master-server-list>
+                  {{#each this.masterServers as |srv|}}
+                    <div class="oa-master-server-row" data-master-server-id={{srv.id}}>
+                      <span class="oa-master-srv-name">{{srv.name}}</span>
+                      <span class="oa-master-srv-meta">{{srv.moduleName}} · {{srv.mapId}} · {{srv.players}}/{{srv.capacity}}{{#if srv.privateSession}} · PW{{/if}}{{#if srv.ticketsRequired}} · Ticket{{/if}}{{#if srv.pvpEnabled}} · PvP{{/if}}</span>
+                      {{#if srv.compatible}}
+                        <button type="button" class="oa-sprite-mini-btn" data-action="join-master-server" disabled={{this.starting}} {{on "click" (fn this.joinMasterServer srv)}}>Join</button>
+                      {{else}}
+                        <button type="button" class="oa-sprite-mini-btn" data-action="join-master-server" disabled>v{{srv.protocolVersion}}</button>
+                      {{/if}}
+                    </div>
+                  {{/each}}
+                </div>
+              {{/if}}
+            </details>
           </div>
           {{#if this.error}}<p class="oa-mainmenu-alert" role="alert">Startup failed: {{this.error}}</p>{{/if}}
         </div>

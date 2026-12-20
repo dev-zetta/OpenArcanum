@@ -208,6 +208,7 @@ export default class AuthorityClient {
         ...(this.session.password ? { password: this.session.password } : {}),
         ...(this.session.playerId ? { playerId: this.session.playerId } : {}),
         ...(this.session.resumeToken ? { resumeToken: this.session.resumeToken } : {}),
+        ...(this.session.masterTicket ? { masterTicket: this.session.masterTicket } : {}),
       },
       transports: ['websocket'],
       autoConnect: false,

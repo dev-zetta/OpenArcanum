@@ -10,6 +10,17 @@ import { errorMessage } from './desktop-contracts.cjs'
 // this scalar aligned with the canonical shared AuthorityProtocol source.
 export const LOCAL_AUTHORITY_PROTOCOL_VERSION = 52 as const
 
+export interface ListenHostMasterServerOptions {
+  readonly masterUrl: string
+  readonly serverToken?: string
+  readonly publicEndpoint?: string
+  readonly serverId?: string
+  readonly arenaId?: string
+  readonly arenaName?: string
+  readonly region?: string
+  readonly ticketsRequired?: boolean
+}
+
 export interface ListenHostOptions {
   readonly bindHost?: string
   readonly port?: number
@@ -19,6 +30,7 @@ export interface ListenHostOptions {
   readonly allowObservers?: boolean
   readonly pvpEnabled?: boolean
   readonly friendlyFire?: boolean
+  readonly masterServer?: ListenHostMasterServerOptions
 }
 
 export function validateListenHostOptions(input: unknown): Readonly<ListenHostOptions> | undefined {
@@ -67,6 +79,62 @@ export function validateListenHostOptions(input: unknown): Readonly<ListenHostOp
         ? raw.password
         : null
   if (password === null) throw new Error('Invalid listen host password')
+  let masterServer: ListenHostMasterServerOptions | undefined
+  if (raw.masterServer !== undefined && raw.masterServer !== null) {
+    if (typeof raw.masterServer !== 'object' || Array.isArray(raw.masterServer) || types.isProxy(raw.masterServer)) {
+      throw new Error('Invalid listen host masterServer options')
+    }
+    const rawMaster = raw.masterServer as Record<string, unknown>
+    if (typeof rawMaster.masterUrl !== 'string' || !rawMaster.masterUrl.trim()) {
+      throw new Error('Invalid listen host masterUrl')
+    }
+    const parsedMaster = new URL(rawMaster.masterUrl.trim())
+    const masterHost = parsedMaster.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+    const loopback = masterHost === 'localhost' || masterHost === '127.0.0.1' || masterHost === '::1'
+    if (
+      parsedMaster.username ||
+      parsedMaster.password ||
+      (parsedMaster.protocol !== 'https:' && !(parsedMaster.protocol === 'http:' && loopback))
+    ) {
+      throw new Error('Listen host masterUrl must be HTTPS or loopback HTTP without credentials')
+    }
+    const serverToken =
+      rawMaster.serverToken === undefined || rawMaster.serverToken === ''
+        ? undefined
+        : typeof rawMaster.serverToken === 'string' &&
+            rawMaster.serverToken.trim().length >= 8 &&
+            rawMaster.serverToken.length <= 512
+          ? rawMaster.serverToken.trim()
+          : null
+    if (serverToken === null) throw new Error('Invalid listen host master server token')
+    const publicEndpoint =
+      rawMaster.publicEndpoint === undefined || rawMaster.publicEndpoint === ''
+        ? undefined
+        : typeof rawMaster.publicEndpoint === 'string' &&
+            /^https?:\/\//i.test(rawMaster.publicEndpoint.trim()) &&
+            rawMaster.publicEndpoint.length <= 256
+          ? rawMaster.publicEndpoint.trim()
+          : null
+    if (publicEndpoint === null) throw new Error('Invalid listen host publicEndpoint')
+    masterServer = Object.freeze({
+      masterUrl: parsedMaster.toString().replace(/\/$/, ''),
+      ...(serverToken ? { serverToken } : {}),
+      ...(publicEndpoint ? { publicEndpoint } : {}),
+      ...(typeof rawMaster.serverId === 'string' && rawMaster.serverId.trim()
+        ? { serverId: rawMaster.serverId.trim().slice(0, 80) }
+        : {}),
+      ...(typeof rawMaster.arenaId === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(rawMaster.arenaId)
+        ? { arenaId: rawMaster.arenaId }
+        : {}),
+      ...(typeof rawMaster.arenaName === 'string' && rawMaster.arenaName.trim()
+        ? { arenaName: rawMaster.arenaName.trim().slice(0, 64) }
+        : {}),
+      ...(typeof rawMaster.region === 'string' && rawMaster.region.trim()
+        ? { region: rawMaster.region.trim().slice(0, 32) }
+        : {}),
+      ticketsRequired: rawMaster.ticketsRequired === true,
+    })
+  }
   return Object.freeze({
     bindHost,
     port,
@@ -76,6 +144,7 @@ export function validateListenHostOptions(input: unknown): Readonly<ListenHostOp
     allowObservers: raw.allowObservers !== false,
     pvpEnabled: raw.pvpEnabled === true,
     friendlyFire: raw.friendlyFire === true,
+    ...(masterServer ? { masterServer } : {}),
   })
 }
 
@@ -631,7 +700,12 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
     const ownerToken = randomBytes(32).toString('hex')
     const observerToken = randomBytes(32).toString('hex')
     this._diagnostics = ''
-    this._secrets = [ownerToken, observerToken, ...(validatedHost?.password ? [validatedHost.password] : [])]
+    this._secrets = [
+      ownerToken,
+      observerToken,
+      ...(validatedHost?.password ? [validatedHost.password] : []),
+      ...(validatedHost?.masterServer?.serverToken ? [validatedHost.masterServer.serverToken] : []),
+    ]
     const lifecycle: LocalServerLifecycle = {
       startedAtMs: performance.now(),
       spawnedAtMs: null,
@@ -784,6 +858,7 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
                     pvpEnabled: validatedHost.pvpEnabled,
                     friendlyFire: validatedHost.friendlyFire,
                     saveOnShutdown: true,
+                    ...(validatedHost.masterServer ? { masterServer: validatedHost.masterServer } : {}),
                   },
                 }
               : {}),

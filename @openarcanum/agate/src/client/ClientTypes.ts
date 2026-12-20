@@ -182,6 +182,7 @@ export interface AuthoritySession {
   password?: string
   playerId?: string
   resumeToken?: string
+  masterTicket?: string
   remote?: boolean
 }
 export interface InteractionState {

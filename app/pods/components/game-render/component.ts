@@ -42,11 +42,14 @@ import { scheduleOnce } from '@ember/runloop'
 import { getAGate, getDataStatus, getDesktopBridge, loadGuiStylesheet } from 'open-arcanum/lib/runtime'
 import {
   AUTHORITY_PROTOCOL_VERSION,
+  MasterServerClient,
   validateLobbyConfig,
   type BetaAudioCueEvent,
   type BetaEpilogueSnapshot,
   type BetaGameplaySnapshot,
   type BetaWorldTargetInfo,
+  type MasterAccountSummary,
+  type OpenArcanumDirectoryServer,
 } from '@openarcanum/agate/browser'
 import { AuthoritativeGuiBridge, type SelectedHeroIdentity } from '../../../lib/authoritative-gui-bridge'
 import { preloadLauncherUiSprites } from '../../../lib/ui-sprite-cache'
@@ -3505,6 +3508,14 @@ class GameRender extends Component {
   remoteDisplayName = 'Traveler'
   remotePassword = ''
   remoteAsObserver = false
+  masterServerUrl = 'http://127.0.0.1:8788'
+  masterServers: readonly OpenArcanumDirectoryServer[] = []
+  masterLoading = false
+  masterStatus = ''
+  masterUsername = ''
+  masterPassword = ''
+  masterAccount: MasterAccountSummary | null = null
+  masterAccessToken: string | null = null
   pendingRemoteSession:
     | {
         protocolVersion: number
@@ -3512,9 +3523,149 @@ class GameRender extends Component {
         role: 'player' | 'observer'
         displayName: string
         password?: string
+        masterTicket?: string
         remote: true
       }
     | undefined = undefined
+
+  @action editMasterServerUrl(event: Event) {
+    this.set('masterServerUrl', (event.target as HTMLInputElement).value)
+  }
+
+  @action editMasterUsername(event: Event) {
+    this.set('masterUsername', (event.target as HTMLInputElement).value)
+  }
+
+  @action editMasterPassword(event: Event) {
+    this.set('masterPassword', (event.target as HTMLInputElement).value)
+  }
+
+  @action async refreshMasterDirectory() {
+    this.set('masterLoading', true)
+    this.set('masterStatus', 'Querying master server...')
+    try {
+      const client = new MasterServerClient(this.masterServerUrl, {
+        accessToken: () => this.masterAccessToken,
+      })
+      const snapshot = await client.directory()
+      this.set('masterServers', snapshot.servers)
+      this.set(
+        'masterStatus',
+        snapshot.servers.length === 0
+          ? 'No active OpenArcanum servers listed.'
+          : `Found ${snapshot.servers.length} server${snapshot.servers.length === 1 ? '' : 's'}.`,
+      )
+    } catch (error) {
+      this.set('masterServers', [])
+      this.set('masterStatus', error instanceof Error ? error.message : String(error))
+    } finally {
+      this.set('masterLoading', false)
+    }
+  }
+
+  @action async signInMasterServer() {
+    this.set('masterLoading', true)
+    this.set('masterStatus', 'Signing in...')
+    try {
+      const client = new MasterServerClient(this.masterServerUrl)
+      const session = await client.login({
+        username: this.masterUsername.trim(),
+        password: this.masterPassword,
+      })
+      this.set('masterAccessToken', session.accessToken)
+      this.set('masterAccount', session.account)
+      this.set('remoteDisplayName', session.account.displayName)
+      this.set('masterPassword', '')
+      this.set('masterStatus', `Signed in as ${session.account.displayName}.`)
+    } catch (error) {
+      this.set('masterStatus', error instanceof Error ? error.message : String(error))
+    } finally {
+      this.set('masterLoading', false)
+    }
+  }
+
+  @action async registerMasterServer() {
+    this.set('masterLoading', true)
+    this.set('masterStatus', 'Creating account...')
+    try {
+      const client = new MasterServerClient(this.masterServerUrl)
+      const username = this.masterUsername.trim()
+      const displayName = this.remoteDisplayName.trim() || username
+      const session = await client.register({
+        username,
+        password: this.masterPassword,
+        displayName,
+      })
+      this.set('masterAccessToken', session.accessToken)
+      this.set('masterAccount', session.account)
+      this.set('remoteDisplayName', session.account.displayName)
+      this.set('masterPassword', '')
+      this.set('masterStatus', `Registered and signed in as ${session.account.displayName}.`)
+    } catch (error) {
+      this.set('masterStatus', error instanceof Error ? error.message : String(error))
+    } finally {
+      this.set('masterLoading', false)
+    }
+  }
+
+  @action signOutMasterServer() {
+    this.set('masterAccessToken', null)
+    this.set('masterAccount', null)
+    this.set('masterStatus', 'Signed out.')
+  }
+
+  @action async joinMasterServer(server: OpenArcanumDirectoryServer) {
+    if (!server.compatible) {
+      this.set(
+        'error',
+        `Server "${server.name}" uses protocol v${server.protocolVersion} (client expects v${AUTHORITY_PROTOCOL_VERSION}).`,
+      )
+      return
+    }
+    let masterTicket: string | undefined
+    if (server.ticketsRequired || this.masterAccessToken) {
+      if (!this.masterAccessToken) {
+        this.set('masterStatus', `Server "${server.name}" requires signing in to the master server first.`)
+        return
+      }
+      try {
+        const client = new MasterServerClient(this.masterServerUrl, {
+          accessToken: () => this.masterAccessToken,
+        })
+        const minted = await client.mintTicket({ serverId: server.id })
+        masterTicket = minted.ticket
+      } catch (error) {
+        this.set('masterStatus', error instanceof Error ? error.message : String(error))
+        return
+      }
+    }
+    this.set('remoteServerUrl', server.endpoint)
+    const validated = validateLobbyConfig({
+      mode: 'join',
+      serverUrl: server.endpoint,
+      displayName: this.remoteDisplayName,
+      password: this.remotePassword,
+      asObserver: this.remoteAsObserver,
+    })
+    if (!validated.ok) {
+      this.set('error', validated.message)
+      return
+    }
+    this.pendingRemoteSession = {
+      protocolVersion: AUTHORITY_PROTOCOL_VERSION,
+      url: validated.config.serverUrl,
+      role: validated.config.asObserver ? 'observer' : 'player',
+      displayName: validated.config.displayName,
+      ...(validated.config.password ? { password: validated.config.password } : {}),
+      ...(masterTicket ? { masterTicket } : {}),
+      remote: true,
+    }
+    try {
+      return await this.startGame()
+    } finally {
+      this.pendingRemoteSession = undefined
+    }
+  }
 
   @action editRemoteServerUrl(event: Event) {
     this.set('remoteServerUrl', (event.target as HTMLInputElement).value)
