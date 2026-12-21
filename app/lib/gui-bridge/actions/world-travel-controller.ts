@@ -6,6 +6,11 @@ import type { ActiveOverlandEncounter, CustomMapNote } from '../types'
 import { PAGAN_GOD_ALTARS } from '../data/hud-constants'
 import { lookupSubMapTransition as lookupSubMapTransitionFromCatalog, type SubMapTransition } from '../data/submap-transitions'
 import { resolveCompanionProfile as resolveCompanionProfileFromCatalog } from '../data/companion-profiles'
+import {
+  hideTravelLoadingOverlay,
+  showTravelLoadingOverlay,
+  updateTravelLoadingOverlay,
+} from './travel-loading-overlay'
 
 export async function travelToOverlandArea(b: AuthoritativeGuiBridge, 
   queryOrId: string,
@@ -482,96 +487,115 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
     }
   }
 
-  const LocCtor = clientAny.player?.base?.location?.constructor
-  // Pre-stream the destination sector on the client BEFORE dispatching the server command
-  // so ClientEngine.prepareAuthorityNpcProjection already has the destination sector loaded when the snapshot arrives.
-  if (LocCtor && clientAny.map && clientAny.scene) {
-    const preLoc = new LocCtor(targetArea.tile)
-    if (typeof clientAny.map.streamToLocation === 'function') {
-      await clientAny.map.streamToLocation(preLoc)
-    } else {
-      await clientAny.map.ensureLocationLoaded?.(preLoc)
-    }
-    await clientAny.scene.addMap?.(clientAny.map)
-  }
-
-  const curBetaLoc = b.controller.viewModel.snapshot?.overland?.currentLocationId
-  const effectiveBetaDestId =
-    curBetaLoc === betaDestId ? (betaDestId === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant') : betaDestId
-  const res = (await b.dispatchBeta('overland-travel', {
-    destinationId: effectiveBetaDestId,
-    discoverFirst: true,
-    targetMapId: 'Arcanum1-024-fixed',
-    tileX: targetArea.tile[0],
-    tileY: targetArea.tile[1],
-  })) as { mapTransition?: { destinationTile?: readonly [number, number] } } | null
-
-  const destTile: readonly [number, number] = res?.mapTransition?.destinationTile ?? targetArea.tile
-  void b.controller.audio.setMusicTheme(`music:${targetArea.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`)
-  if (LocCtor && clientAny.map && clientAny.scene) {
-    clientAny.authorityLastPath = null
-    const destLoc = new LocCtor(destTile)
-    if (destTile[0] !== targetArea.tile[0] || destTile[1] !== targetArea.tile[1]) {
+  const originAreaForOverlay = b.retailGameAreas[String(b.currentOverlandAreaId)]
+  const destWorldW = Math.round(targetArea.tile[1] / 64)
+  const destWorldS = Math.round(targetArea.tile[0] / 64)
+  await showTravelLoadingOverlay({
+    mode: 'overland',
+    originName: originAreaForOverlay?.name,
+    destName: targetArea.name,
+    subtitle: targetArea.description,
+    coordsLabel: `${destWorldW} W, ${destWorldS} S`,
+    statusText: `Streaming overland sectors for ${targetArea.name}...`,
+    progressPct: 18,
+  })
+  try {
+    const LocCtor = clientAny.player?.base?.location?.constructor
+    // Pre-stream the destination sector on the client BEFORE dispatching the server command
+    // so ClientEngine.prepareAuthorityNpcProjection already has the destination sector loaded when the snapshot arrives.
+    if (LocCtor && clientAny.map && clientAny.scene) {
+      const preLoc = new LocCtor(targetArea.tile)
       if (typeof clientAny.map.streamToLocation === 'function') {
-        await clientAny.map.streamToLocation(destLoc)
+        await clientAny.map.streamToLocation(preLoc)
       } else {
-        await clientAny.map.ensureLocationLoaded?.(destLoc)
+        await clientAny.map.ensureLocationLoaded?.(preLoc)
       }
+      updateTravelLoadingOverlay(`Hydrating ${targetArea.name} scenery & NPCs...`, 52)
       await clientAny.scene.addMap?.(clientAny.map)
     }
-    const pBaseLoc = clientAny.player?.base?.location
-    const prevLoc = pBaseLoc ? new LocCtor([Math.round(pBaseLoc.x), Math.round(pBaseLoc.y)]) : destLoc
-    if (typeof clientAny.map.relocateEntityToStreamedTile === 'function' && clientAny.player) {
-      clientAny.map.relocateEntityToStreamedTile(clientAny.player, prevLoc, destLoc)
-    } else if (pBaseLoc) {
-      if (typeof pBaseLoc.set === 'function') pBaseLoc.set([destTile[0], destTile[1]])
-      else {
-        pBaseLoc.x = destTile[0]
-        pBaseLoc.y = destTile[1]
-      }
-    }
-    const pSprite = clientAny.player?.visual?.classes?.current?.sprite
-    if (pSprite && clientAny.map.objectGroup) {
-      if (typeof pSprite.addToScene === 'function') {
-        pSprite.addToScene(
-          clientAny.map.objectGroup,
-          destTile[0] * 40,
-          destTile[1] * 40,
-          0,
-          clientAny.player?.base?.offset ?? null,
-        )
-      } else {
-        pSprite.setPosition?.(destTile[0] * 40, destTile[1] * 40)
-      }
-      if (pSprite.iso) pSprite.iso.visible = true
-    }
-    clientAny.scene.renderer?.clearViewportCulling?.()
-    clientAny.updateAuthorityPresentation?.()
-    if (clientAny.map.objectGroup) clientAny.scene.sortGroup?.(clientAny.map.objectGroup)
-    clientAny.scene.setCameraLocation?.(destLoc)
-  }
 
-  b.currentOverlandAreaId = targetArea.id
-  b.selectedDestinationId = `area:${targetArea.id}`
-  b.activeOverlandEncounter = null
-  b.activeRetailDialogue = null
-  b.closeAllModalWindows()
-  b.recordCurrentLocalSector()
-  b.syncStoryDrivenWorldEntities()
-  b.syncFollowerPositions(destTile)
-  b.pushLog(
-    `Traveled overland to ${targetArea.name} (+${travelHours}h)${targetArea.description ? ` — ${targetArea.description}` : ''}`,
-  )
-  b.scheduleSync(0)
-  await new Promise(resolve => setTimeout(resolve, 350))
-  return {
-    ok: true,
-    areaId: targetArea.id,
-    name: targetArea.name,
-    description: targetArea.description,
-    destinationTile: destTile,
-    travelHours,
-    encounterTriggered: false,
+    updateTravelLoadingOverlay(`Synchronizing authority state for ${targetArea.name}...`, 78)
+    const curBetaLoc = b.controller.viewModel.snapshot?.overland?.currentLocationId
+    const effectiveBetaDestId =
+      curBetaLoc === betaDestId ? (betaDestId === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant') : betaDestId
+    const res = (await b.dispatchBeta('overland-travel', {
+      destinationId: effectiveBetaDestId,
+      discoverFirst: true,
+      targetMapId: 'Arcanum1-024-fixed',
+      tileX: targetArea.tile[0],
+      tileY: targetArea.tile[1],
+    })) as { mapTransition?: { destinationTile?: readonly [number, number] } } | null
+
+    const destTile: readonly [number, number] = res?.mapTransition?.destinationTile ?? targetArea.tile
+    void b.controller.audio.setMusicTheme(`music:${targetArea.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`)
+    if (LocCtor && clientAny.map && clientAny.scene) {
+      clientAny.authorityLastPath = null
+      const destLoc = new LocCtor(destTile)
+      if (destTile[0] !== targetArea.tile[0] || destTile[1] !== targetArea.tile[1]) {
+        if (typeof clientAny.map.streamToLocation === 'function') {
+          await clientAny.map.streamToLocation(destLoc)
+        } else {
+          await clientAny.map.ensureLocationLoaded?.(destLoc)
+        }
+        await clientAny.scene.addMap?.(clientAny.map)
+      }
+      const pBaseLoc = clientAny.player?.base?.location
+      const prevLoc = pBaseLoc ? new LocCtor([Math.round(pBaseLoc.x), Math.round(pBaseLoc.y)]) : destLoc
+      if (typeof clientAny.map.relocateEntityToStreamedTile === 'function' && clientAny.player) {
+        clientAny.map.relocateEntityToStreamedTile(clientAny.player, prevLoc, destLoc)
+      } else if (pBaseLoc) {
+        if (typeof pBaseLoc.set === 'function') pBaseLoc.set([destTile[0], destTile[1]])
+        else {
+          pBaseLoc.x = destTile[0]
+          pBaseLoc.y = destTile[1]
+        }
+      }
+      const pSprite = clientAny.player?.visual?.classes?.current?.sprite
+      if (pSprite && clientAny.map.objectGroup) {
+        if (typeof pSprite.addToScene === 'function') {
+          pSprite.addToScene(
+            clientAny.map.objectGroup,
+            destTile[0] * 40,
+            destTile[1] * 40,
+            0,
+            clientAny.player?.base?.offset ?? null,
+          )
+        } else {
+          pSprite.setPosition?.(destTile[0] * 40, destTile[1] * 40)
+        }
+        if (pSprite.iso) pSprite.iso.visible = true
+      }
+      clientAny.scene.renderer?.clearViewportCulling?.()
+      clientAny.updateAuthorityPresentation?.()
+      if (clientAny.map.objectGroup) clientAny.scene.sortGroup?.(clientAny.map.objectGroup)
+      clientAny.scene.setCameraLocation?.(destLoc)
+    }
+
+    b.currentOverlandAreaId = targetArea.id
+    b.selectedDestinationId = `area:${targetArea.id}`
+    b.activeOverlandEncounter = null
+    b.activeRetailDialogue = null
+    b.closeAllModalWindows()
+    b.recordCurrentLocalSector()
+    b.syncStoryDrivenWorldEntities()
+    b.syncFollowerPositions(destTile)
+    b.pushLog(
+      `Traveled overland to ${targetArea.name} (+${travelHours}h)${targetArea.description ? ` — ${targetArea.description}` : ''}`,
+    )
+    b.scheduleSync(0)
+    updateTravelLoadingOverlay(`Arriving at ${targetArea.name}...`, 100)
+    await new Promise(resolve => setTimeout(resolve, 350))
+    return {
+      ok: true,
+      areaId: targetArea.id,
+      name: targetArea.name,
+      description: targetArea.description,
+      destinationTile: destTile,
+      travelHours,
+      encounterTriggered: false,
+    }
+  } finally {
+    hideTravelLoadingOverlay()
   }
 }
 
@@ -1737,7 +1761,14 @@ export async function transitionToSubMap(b: AuthoritativeGuiBridge,
   b.activeRetailDialogue = null
   const LocCtor = clientAny.player?.base?.location?.constructor
   const landingLoc = LocCtor ? new LocCtor([tileX, tileY]) : undefined
-  b.ensureMapDialogueBindings(targetMapId)
+  await showTravelLoadingOverlay({
+    mode: 'submap',
+    destName: label,
+    statusText: `Loading ${label}...`,
+    progressPct: 22,
+  })
+  try {
+    b.ensureMapDialogueBindings(targetMapId)
   for (let bWait = 0; bWait < 20 && b.mapDialogueBindingsLoading.has(targetMapId); bWait++) {
     await new Promise(resolve => setTimeout(resolve, 25))
   }
@@ -1831,8 +1862,12 @@ export async function transitionToSubMap(b: AuthoritativeGuiBridge,
   }
   b.pushLog(`Entered ${label}.`)
   b.scheduleSync(0)
+  updateTravelLoadingOverlay(`Entering ${label}...`, 100)
   await new Promise(resolve => setTimeout(resolve, 250))
   return { ok: true, targetMapId, destinationTile: destTile, label }
+  } finally {
+    hideTravelLoadingOverlay()
+  }
 }
 
 export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: string): Promise<{

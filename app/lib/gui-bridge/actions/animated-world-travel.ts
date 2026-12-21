@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import type { ActiveOverlandEncounter, ActiveOverlandJourney, WorldMapWaypoint } from '../types'
+import { hideTravelLoadingOverlay, showTravelLoadingOverlay, updateTravelLoadingOverlay } from './travel-loading-overlay'
 
 const activeJourneyTimers = new WeakMap<AuthoritativeGuiBridge, number>()
 
@@ -86,6 +87,15 @@ export async function dropPartyAtWorldCoords(
   const destTile: readonly [number, number] = [tileX, tileY]
   revealWorldCell(b, w, s)
 
+  await showTravelLoadingOverlay({
+    mode: 'overland',
+    destName: label,
+    coordsLabel: `${Math.round(w)} W, ${Math.round(s)} S`,
+    statusText: 'Streaming wilderness sector...',
+    progressPct: 30,
+  })
+  try {
+
   const clientAny = b.client as unknown as {
     map?: {
       id?: string
@@ -119,6 +129,7 @@ export async function dropPartyAtWorldCoords(
       } else {
         await clientAny.map.ensureLocationLoaded?.(destLoc)
       }
+      updateTravelLoadingOverlay('Hydrating wilderness terrain...', 70)
       await clientAny.scene.addMap?.(clientAny.map)
       clientAny.authorityLastPath = null
       const pBaseLoc = clientAny.player?.base?.location
@@ -157,6 +168,9 @@ export async function dropPartyAtWorldCoords(
   b.pushLog(`Stopped in the wilderness at ${label} (${Math.round(w)} W, ${Math.round(s)} S, +${Math.round(travelHours)}h).`)
   b.scheduleSync(0)
   return { ok: true, destinationTile: destTile, name: label }
+  } finally {
+    hideTravelLoadingOverlay()
+  }
 }
 
 /** Starts an authentic animated World Map journey across the plotted waypoints. */
