@@ -112,6 +112,57 @@ const kCullMetaRef = Symbol('cullMetaRef')
 const kCullDataRef = Symbol('cullDataRef')
 const kRenderHook = Symbol('renderHook')
 
+import type AssetLoader from '../shared/assets/AssetLoader'
+
+const spriteMetaCache = new WeakMap<AssetLoader, Map<string, Promise<SpriteMeta | null>>>()
+const spriteStageDirsCache = new WeakMap<AssetLoader, Map<string, Promise<readonly string[]>>>()
+
+function loadCachedSpriteMeta(loader: AssetLoader, metaPath: string): Promise<SpriteMeta | null> {
+  let map = spriteMetaCache.get(loader)
+  if (!map) {
+    map = new Map()
+    spriteMetaCache.set(loader, map)
+  }
+  let pending = map.get(metaPath)
+  if (!pending) {
+    pending = (loader.loadJsonFile(metaPath) as Promise<SpriteMeta | null>).then(
+      res => {
+        if (!res) map!.delete(metaPath)
+        return res
+      },
+      err => {
+        map!.delete(metaPath)
+        throw err
+      },
+    )
+    map.set(metaPath, pending)
+  }
+  return pending
+}
+
+function loadCachedStageNames(loader: AssetLoader, variantPath: string): Promise<readonly string[]> {
+  let map = spriteStageDirsCache.get(loader)
+  if (!map) {
+    map = new Map()
+    spriteStageDirsCache.set(loader, map)
+  }
+  let pending = map.get(variantPath)
+  if (!pending) {
+    pending = loader.findDirs(variantPath).then(
+      stageDirs =>
+        Array.isArray(stageDirs)
+          ? stageDirs.map(directory => directory.replace(/\\/g, '/').replace(/\/+$/, '').split('/').at(-1)!)
+          : [...stageDirs.keys()],
+      err => {
+        map!.delete(variantPath)
+        throw err
+      },
+    )
+    map.set(variantPath, pending)
+  }
+  return pending
+}
+
 export default class Sprite {
   [kSpriteMeta]!: VisualClass;
   [kSpriteData]: unknown = undefined;
@@ -807,7 +858,7 @@ export default class Sprite {
       }
       const raw = prepared
         ? prepared.metadata
-        : ((await this.assetLoader.loadJsonFile(`${spritePath}/Meta.json`)) as SpriteMeta | null)
+        : await loadCachedSpriteMeta(this.assetLoader, `${spritePath}/Meta.json`)
       if (!current()) return
       if (!raw) throw new Error(`Missing converted sprite: ${spritePath}/Meta.json`)
       if (raw.stageCount !== undefined && raw.stageCount !== 1 && raw.stageCount !== 8)
@@ -846,27 +897,28 @@ export default class Sprite {
         this.#preparedClips.delete(preparedKey!)
         throw new Error('Prepared Sprite palette changed before binding')
       }
-      const stageDirs = prepared
-        ? Object.keys(prepared.stages).map(name => `${variantPath}/${name}`)
-        : await this.assetLoader.findDirs(variantPath)
+      const stageNames = prepared
+        ? Object.keys(prepared.stages)
+        : await loadCachedStageNames(this.assetLoader, variantPath)
       if (!current()) return
-      // ZIP listings are maps; loose exported atlases return directory paths.
-      const stageNames = Array.isArray(stageDirs)
-        ? stageDirs.map(directory => directory.replace(/\\/g, '/').replace(/\/+$/, '').split('/').at(-1)!)
-        : [...stageDirs.keys()]
-      for (const stageName of stageNames) {
-        const name = String(stageName),
-          assetKey = `${keyPrefix}/${name}`
-        const spritesheet =
-          prepared?.stages[name]?.spritesheet ??
-          this.getSpritesheetByKey(assetKey) ??
-          (await this.loadSpritesheet(assetKey, {
-            texture: `${variantPath}/${name}/Sprite.${imageExtension}`,
-            data: `${variantPath}/${name}/Stage.json`,
-            stageName: name,
-          }))
-        if (!current()) return
-        stages[name] = { name, spritesheet }
+      const loadedStages = await Promise.all(
+        stageNames.map(async stageName => {
+          const name = String(stageName),
+            assetKey = `${keyPrefix}/${name}`
+          const spritesheet =
+            prepared?.stages[name]?.spritesheet ??
+            this.getSpritesheetByKey(assetKey) ??
+            (await this.loadSpritesheet(assetKey, {
+              texture: `${variantPath}/${name}/Sprite.${imageExtension}`,
+              data: `${variantPath}/${name}/Stage.json`,
+              stageName: name,
+            }))
+          return { name, spritesheet }
+        }),
+      )
+      if (!current()) return
+      for (const entry of loadedStages) {
+        stages[entry.name] = entry
       }
       // A live direction change during this same object's load remains visible;
       // identity/animation still use the captured descriptor and loaded path.

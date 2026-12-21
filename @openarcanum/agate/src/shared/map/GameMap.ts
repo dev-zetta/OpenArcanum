@@ -421,18 +421,30 @@ export default class GameMap {
 
     dirFiles = await Promise.all(dirFiles)
 
-    let entityList = []
+    const filenames: string[] = []
     for (let entityFiles of dirFiles) {
       for (const filename of entityFiles instanceof Map
         ? [...entityFiles.values()]
             .filter(value => !(value instanceof Map))
             .map(value => (value as import('../assets/AssetLoader').ArchiveEntry).name)
         : entityFiles) {
-        entityList.push(this.loadEntity(filename))
+        filenames.push(filename)
       }
     }
 
-    entityList = await Promise.all(entityList)
+    const docs = await this.assetLoader.loadJsonFiles(filenames)
+    const entityList = await Promise.all(
+      filenames.map(async (filename, idx) => {
+        const sourcePath = this.entitySourcePath(filename)
+        const data = docs[idx] as import('../GameWorld').RawEntityDocument
+        const id = Utils.getFileBase(filename)
+        const entity = await this.entityManager.newEntity(id, data)
+        entity.map = this
+        entity.sourcePath = sourcePath
+        this.events.emit('Map:NewEntity', this, entity)
+        return entity
+      }),
+    )
 
     for (let entity of entityList) {
       if (typeof target === `function`) {

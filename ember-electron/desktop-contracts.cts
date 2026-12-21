@@ -65,6 +65,7 @@ export interface QUnitDoneReport {
 export interface DesktopAssetBridge {
   readonly initialize: () => Promise<void>
   readonly readFile: (paths: string | readonly string[]) => Promise<Uint8Array | null>
+  readonly readFiles?: (paths: readonly string[]) => Promise<readonly (Uint8Array | null)[]>
   readonly exists: (path: string) => Promise<boolean>
   readonly listEntries: (dir: string) => Promise<AssetDirectoryListing>
 }

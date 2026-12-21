@@ -1092,22 +1092,46 @@ export default class Scene {
     if (!sector.tiles) return
     const tileGroup = this.newGroup(target)
     const offset = new Vec2(0, Sector.TileHeightHalf - 1)
+    const entries: Array<{ tile: RenderedTile; sprite: Sprite; key: string }> = []
+    const uniqueReps: Array<{ tile: RenderedTile; sprite: Sprite }> = []
+    const seenKeys = new Set<string>()
     for (let y = 0; y < Sector.Height; y++) {
       for (let x = 0; x < Sector.Width; x++) {
         const tile = sector.getTile(x, y) as unknown as RenderedTile | undefined
         if (!tile || !tile.type) continue
-        tile.sprite = new Sprite(this, 'original-ground')
-        await tile.sprite.load(tile as unknown as Record<string, unknown>)
-        this.addSprite(
-          tile.sprite,
-          tileGroup,
-          tile.location.x * Sector.TileWidthHalf,
-          tile.location.y * Sector.TileWidthHalf,
-          0,
-          offset,
-        )
-        tile.sprite.setData(tile)
+        const sprite = new Sprite(this, 'original-ground')
+        tile.sprite = sprite
+        const tileRec = tile as unknown as Record<string, unknown>
+        const key =
+          typeof tileRec.resource === 'string'
+            ? tileRec.resource
+            : `${String(tileRec.type)}:${JSON.stringify(tileRec.start)}:${JSON.stringify(tileRec.end)}`
+        entries.push({ tile, sprite, key })
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key)
+          uniqueReps.push({ tile, sprite })
+        }
       }
+    }
+    // Warm each unique floor tile atlas ONCE concurrently so Sprite.createSpritesheet
+    // builds exactly one GPU texture per unique tile art, then bind all 4,096 tiles from cache.
+    await Promise.all(uniqueReps.map(({ tile, sprite }) => sprite.load(tile as unknown as Record<string, unknown>)))
+    const repSet = new Set(uniqueReps.map(r => r.sprite))
+    await Promise.all(
+      entries
+        .filter(e => !repSet.has(e.sprite))
+        .map(({ tile, sprite }) => sprite.load(tile as unknown as Record<string, unknown>)),
+    )
+    for (const { tile, sprite } of entries) {
+      this.addSprite(
+        sprite,
+        tileGroup,
+        tile.location.x * Sector.TileWidthHalf,
+        tile.location.y * Sector.TileWidthHalf,
+        0,
+        offset,
+      )
+      sprite.setData(tile)
     }
     Sprite.markStaticSectorFloorGroup(tileGroup)
     this.sectorFloorGroups ||= new WeakMap()
@@ -1244,16 +1268,25 @@ export default class Scene {
 
     // A replacement can start in a microtask between onNewEntity's resolution
     // and this continuation. Rejoin it before reading type or inserting pixels.
-    for (;;) {
-      if (!(await sprite.whenReady())) return
-      if (
-        !current() ||
-        excluded() ||
-        (visualComponent.classes.current !== visualClass && visualComponent.classes.normal !== visualClass) ||
-        visualClass.sprite !== sprite
-      )
-        return
-      if (sprite.artworkReady) break
+    if (!sprite.artworkReady || sprite.loading) {
+      for (;;) {
+        if (!(await sprite.whenReady())) return
+        if (
+          !current() ||
+          excluded() ||
+          (visualComponent.classes.current !== visualClass && visualComponent.classes.normal !== visualClass) ||
+          visualClass.sprite !== sprite
+        )
+          return
+        if (sprite.artworkReady) break
+      }
+    } else if (
+      !current() ||
+      excluded() ||
+      (visualComponent.classes.current !== visualClass && visualComponent.classes.normal !== visualClass) ||
+      visualClass.sprite !== sprite
+    ) {
+      return
     }
     if (sprite.iso.destroyed) return
     let offset = baseComponent.offset

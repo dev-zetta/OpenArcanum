@@ -884,6 +884,13 @@ ipcMain.handle('openarcanum:asset-read', (event, paths: unknown) => {
   authorizeLocalServer(event)
   return assetHost.readFile(paths)
 })
+ipcMain.handle('openarcanum:asset-read-batch', async (event, paths: unknown) => {
+  authorizeLocalServer(event)
+  if (!Array.isArray(paths) || paths.length > 512) {
+    throw new Error('Asset batch read expects an array of at most 512 paths')
+  }
+  return await Promise.all(paths.map(p => assetHost.readFile(p)))
+})
 ipcMain.handle('openarcanum:asset-exists', (event, target: unknown) => {
   authorizeLocalServer(event)
   return assetHost.exists(target)

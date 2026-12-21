@@ -37,6 +37,8 @@ const assets = Object.freeze({
   initialize: () => ipcRenderer.invoke('openarcanum:asset-initialize') as Promise<void>,
   readFile: (paths: string | readonly string[]) =>
     ipcRenderer.invoke('openarcanum:asset-read', paths) as Promise<Uint8Array | null>,
+  readFiles: (paths: readonly string[]) =>
+    ipcRenderer.invoke('openarcanum:asset-read-batch', paths) as Promise<readonly (Uint8Array | null)[]>,
   exists: (target: string) => ipcRenderer.invoke('openarcanum:asset-exists', target) as Promise<boolean>,
   listEntries: (dir: string) =>
     ipcRenderer.invoke('openarcanum:asset-list-entries', dir) as Promise<AssetDirectoryListing>,

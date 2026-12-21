@@ -39,6 +39,7 @@ import Utils from '../misc/Utils'
 interface DesktopAssetBridge {
   initialize(): Promise<void>
   readFile(paths: string | readonly string[]): Promise<Uint8Array | null>
+  readFiles?(paths: readonly string[]): Promise<readonly (Uint8Array | null)[]>
   exists(path: string): Promise<boolean>
   listEntries(dir: string): Promise<{ readonly files: readonly string[]; readonly dirs: readonly string[] }>
 }
@@ -590,6 +591,31 @@ export default class AssetLoader {
     }
   }
 
+  /** Batched JSON loader that collapses hundreds of Electron IPC round-trips into chunked reads. */
+  async loadJsonFiles(filePaths: readonly string[]): Promise<(unknown | null)[]> {
+    if (filePaths.length === 0) return []
+    const bridge = getDesktopAssetBridge()
+    if (!bridge || typeof bridge.readFiles !== 'function') {
+      return await Promise.all(filePaths.map(filePath => this.loadJsonFile(filePath)))
+    }
+    const results: (unknown | null)[] = new Array(filePaths.length).fill(null)
+    const CHUNK = 256
+    for (let start = 0; start < filePaths.length; start += CHUNK) {
+      const slice = filePaths.slice(start, start + CHUNK)
+      const raws = await bridge.readFiles(slice)
+      for (let i = 0; i < slice.length; i++) {
+        const raw = raws[i]
+        if (!raw) continue
+        try {
+          results[start + i] = JSON.parse(Buffer.from(raw).toString('utf8').replace(/^\uFEFF/, ''))
+        } catch (err) {
+          lle(slice[i], err)
+        }
+      }
+    }
+    return results
+  }
+
   /** Compiles/reads a Sector.json into the runtime FlatBuffers binary cache for O(1) tile walkability & struct seeks. */
   async loadSectorFlatBuffer(sectorJsonPath: string): Promise<SectorFlatBufferView | null> {
     if (!this.fbCache || getDesktopAssetBridge()) return null
@@ -657,15 +683,16 @@ export default class AssetLoader {
   async loadAsset(descriptor: AssetDescriptor, target?: AssetTarget | null): Promise<AssetDescriptor> {
     let cached = this.getCachedAsset(descriptor.key)
     if (cached != null) {
-      console.log(`Already loaded: ${descriptor.key}`)
       Object.assign(descriptor, cached)
 
       this.notityTarget(descriptor, target)
       return descriptor
     }
 
+    let isFirst = false
     let pending = this.pendingAssets.get(descriptor.key)
     if (!pending) {
+      isFirst = true
       pending = this.loadAssetDirect(descriptor)
         .then(loaded => {
           if (!loaded) throw new Error(`Unable to load asset: ${descriptor.key}`)
@@ -677,7 +704,7 @@ export default class AssetLoader {
     }
     const loaded = await pending
     Object.assign(descriptor, loaded)
-    this.notityTarget(descriptor, target, true)
+    this.notityTarget(descriptor, target, isFirst)
     return descriptor
   }
 
@@ -688,29 +715,26 @@ export default class AssetLoader {
    */
   async loadAssetDirect(descriptor: AssetDescriptor): Promise<AssetDescriptor | null> {
     switch (descriptor.type) {
-      case `atlas`:
-        switch (descriptor.output) {
-          case `base64`:
-            descriptor.image = await this.loadFileToDataUrl(descriptor.texture!)
-            break
-          default:
-            descriptor.image = await this.createAndLoadImage(descriptor.texture!)
-            break
-        }
-
+      case `atlas`: {
+        const imagePromise =
+          descriptor.output === `base64`
+            ? this.loadFileToDataUrl(descriptor.texture!)
+            : this.createAndLoadImage(descriptor.texture!)
+        const [image, meta] = await Promise.all([imagePromise, this.loadJsonFile(descriptor.data!)])
+        descriptor.image = image
         if (!descriptor.image) {
           Utils.logError(`Unable to load file: ${descriptor.texture}`)
           return null
         }
 
-        descriptor.meta = await this.loadJsonFile(descriptor.data!)
-
+        descriptor.meta = meta
         if (!descriptor.meta) {
           Utils.logError(`Unable to load file: ${descriptor.data}`)
           return null
         }
 
         break
+      }
       case `json`:
         descriptor.meta = await this.loadJsonFile(descriptor.data!)
         break

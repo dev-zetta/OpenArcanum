@@ -78,6 +78,7 @@ export class SectorGrid<Value extends GridSector = GridSector> {
     this.rangeBottomRight = [xc, yc]
     this.sectorsInGrid = []
     lll('Grid: Loading sectors', x, xc, y, yc)
+    const slots: Array<{ col: number; row: number; promise: Promise<Value | null | undefined> }> = []
     for (let col = y; col < yc; col++) {
       for (let row = x; row < xc; row++) {
         const isOutside =
@@ -86,26 +87,38 @@ export class SectorGrid<Value extends GridSector = GridSector> {
           row >= map.width ||
           col >= map.height ||
           map.isSectorInLoadedRegion?.(row, col) === false
-        let sector: Value | null | undefined = null
-        if (!isOutside) {
-          sector = this.cache.get(row, col)
-          if (!sector) {
-            sector = await map.loadSector(row, col)
-            if (sector) {
-              this.cache.add(sector)
-              lll('Adding sector to cache')
-            } else {
-              lll('Unable to load sector', row, col)
-            }
-          } else {
-            lll('Using cached sector')
-          }
-        } else {
+        if (isOutside) {
           lll('Grid: Is outside', row, col)
+          slots.push({ col, row, promise: Promise.resolve(null) })
+          continue
         }
-        if (sector) this.sectorsInGrid.push(sector)
-        this.sectors[col - y]![row - x] = sector
+        const cached = this.cache.get(row, col)
+        if (cached) {
+          lll('Using cached sector')
+          slots.push({ col, row, promise: Promise.resolve(cached) })
+        } else {
+          slots.push({
+            col,
+            row,
+            promise: map.loadSector(row, col).then(loaded => {
+              if (loaded) {
+                this.cache.add(loaded)
+                lll('Adding sector to cache')
+              } else {
+                lll('Unable to load sector', row, col)
+              }
+              return loaded
+            }),
+          })
+        }
       }
+    }
+    const resolved = await Promise.all(slots.map(s => s.promise))
+    for (let i = 0; i < slots.length; i++) {
+      const { col, row } = slots[i]!
+      const sector = resolved[i] ?? null
+      if (sector) this.sectorsInGrid.push(sector)
+      this.sectors[col - y]![row - x] = sector
     }
     lll('sectorsInGrid', this.sectorsInGrid)
   }
