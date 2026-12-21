@@ -10,6 +10,7 @@ export interface SystemModalsRendererState {
   writtenPageIndex: number
   writtenBookmarked: boolean
   optionsTab: 'game' | 'sound' | 'video'
+  saveLoadMode: 'save' | 'load'
 }
 
 export interface SystemModalsRendererHost {
@@ -154,8 +155,10 @@ export function renderPauseMenu(ctx: SystemModalsRendererHost): void {
     btn.onclick = e => {
       e.stopPropagation()
       const act = btn.getAttribute('data-pause-act')
-      if (act === 'save' || act === 'load') ctx.openWindow('saves')
-      else if (act === 'party') ctx.openWindow('party')
+      if (act === 'save' || act === 'load') {
+        ctx.state.saveLoadMode = act
+        ctx.openWindow('saves')
+      } else if (act === 'party') ctx.openWindow('party')
       else if (act === 'options') ctx.openWindow('options')
       else if (act === 'quit') {
         ctx.closeAllModalWindows()

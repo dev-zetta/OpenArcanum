@@ -293,6 +293,7 @@ export class AuthoritativeGuiBridge {
 
   assignSlotIndex = 0
   saveSlotName = 'campaign-1'
+  saveLoadMode: 'save' | 'load' = 'save'
   /** Local character-sheet portrait cycling override; null follows the authority. */
   portraitOverride: string | null = null
   get heroIdentity(): SelectedHeroIdentity {
@@ -2624,6 +2625,12 @@ export class AuthoritativeGuiBridge {
         set optionsTab(v: 'game' | 'sound' | 'video') {
           self.optionsTab = v
         },
+        get saveLoadMode() {
+          return self.saveLoadMode
+        },
+        set saveLoadMode(v: 'save' | 'load') {
+          self.saveLoadMode = v
+        },
       },
       closeAllModalWindows: () => this.closeAllModalWindows(),
       openWindow: win => this.openWindow(win),
@@ -2690,6 +2697,12 @@ export class AuthoritativeGuiBridge {
         },
         set saveSlotName(v: string) {
           self.saveSlotName = v
+        },
+        get saveLoadMode() {
+          return self.saveLoadMode
+        },
+        set saveLoadMode(v: 'save' | 'load') {
+          self.saveLoadMode = v
         },
       },
       closeAllModalWindows: () => this.closeAllModalWindows(),

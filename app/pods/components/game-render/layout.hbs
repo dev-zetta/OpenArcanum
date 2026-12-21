@@ -168,6 +168,64 @@
             </button>
           </div>
         </div>
+      {{else if this.isMainMenuLoadGame}}
+        <div class="oa-saveload-stage" data-arcanum-mainmenu="loadgame">
+          <div class="oa-saveload-topbar"></div>
+          <div class="oa-saveload-mid">
+            <div class="oa-saveload-list" role="listbox" aria-label="Load Saved Game">
+              {{#if this.menuSavedGameRows.length}}
+                {{#each this.menuSavedGameRows as |row|}}
+                  <button
+                    type="button"
+                    class={{if row.selected "oa-saveload-row is-selected" "oa-saveload-row"}}
+                    data-menu-load-slot={{row.slot}}
+                    {{on "click" (fn this.selectMenuLoadSlot row.slot)}}
+                    {{on "dblclick" this.loadSelectedMenuSave}}
+                  >{{row.slot}}</button>
+                {{/each}}
+              {{else}}
+                <div class="oa-save-empty">No saved games found.</div>
+              {{/if}}
+            </div>
+            <button
+              type="button"
+              class="oa-saveload-del-btn"
+              disabled={{unless this.activeMenuSaveSlot true}}
+              title="Delete Selected Save"
+              data-menu-load-delete="1"
+              {{on "click" (fn this.deleteMenuLoadSlot (if this.activeMenuSaveSlot this.activeMenuSaveSlot.slot ""))}}
+            ></button>
+
+            <div class="oa-saveload-oval">
+              <div class="oa-saveload-oval-inner">
+                {{#if this.activeMenuSaveSlot}}
+                  <div class="oa-saveload-oval-top">
+                    <div class="oa-saveload-date">{{this.activeMenuSaveSlot.date}}<br />{{this.activeMenuSaveSlot.time}}</div>
+                    <div class="oa-saveload-port"><img src={{this.activeMenuSaveSlot.portraitUrl}} alt={{this.activeMenuSaveSlot.heroName}} /></div>
+                    <div class="oa-saveload-level">Level {{this.activeMenuSaveSlot.level}}</div>
+                  </div>
+                  <div class="oa-saveload-meta-lines">
+                    <div>{{this.activeMenuSaveSlot.slot}}</div>
+                    <div>{{this.activeMenuSaveSlot.heroName}}</div>
+                    <div>{{this.activeMenuSaveSlot.locationLabel}}</div>
+                    <p class="oa-saveload-story">{{this.activeMenuSaveSlot.storySummary}}</p>
+                  </div>
+                {{else}}
+                  <div class="oa-saveload-meta-lines">
+                    <div>No Saved Games</div>
+                    <p class="oa-saveload-story">Start a new game and save from the Pause Menu (Esc → Save Game) or press F7 for Quick Save.</p>
+                  </div>
+                {{/if}}
+              </div>
+              <div class="oa-saveload-oval-frame"></div>
+            </div>
+          </div>
+          <div class="oa-saveload-bottombar">
+            <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" title="Back to Single Player Menu" data-menu-load-back="1" {{on "click" (fn this.setMainMenuView "single")}}></button>
+            <div class="oa-saveload-msgbox"></div>
+            <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" title="Load Selected Game" disabled={{if this.starting true (unless this.activeMenuSaveSlot true)}} data-menu-load-accept="1" {{on "click" this.loadSelectedMenuSave}}></button>
+          </div>
+        </div>
       {{else if this.isMainMenuOptions}}
         <div class="oa-mainmenu-options-stage" data-arcanum-mainmenu="options">
           <div class="oa-opt-nav">
@@ -205,8 +263,8 @@
           <div class="oa-troika-plaque oa-troika-plaque--mainmenu">
             {{#if this.isMainMenuSingle}}
               <button type="button" class="oa-troika-menu-btn" data-menu-cmd="new-game" disabled={{this.starting}} {{on "click" (fn this.setMainMenuView "newgame")}}>New Game</button>
-              <button type="button" class="oa-troika-menu-btn" data-menu-cmd="load-game" disabled={{this.starting}} {{on "click" this.startGame}}>Load Game</button>
-              <button type="button" class="oa-troika-menu-btn" data-action="start-game" disabled={{this.starting}} {{on "click" this.startGame}}>{{if this.starting "Loading…" "Last Save"}}</button>
+              <button type="button" class="oa-troika-menu-btn" data-menu-cmd="load-game" disabled={{this.starting}} {{on "click" this.openMainMenuLoadGame}}>Load Game</button>
+              <button type="button" class="oa-troika-menu-btn" data-action="start-game" disabled={{this.starting}} {{on "click" this.continueLastSave}}>{{if this.starting "Loading…" "Last Save"}}</button>
               <button type="button" class="oa-troika-menu-btn" disabled={{this.starting}} {{on "click" this.startGame}}>View Intro</button>
               <button type="button" class="oa-troika-menu-btn" data-menu-cmd="cancel" {{on "click" (fn this.setMainMenuView "main")}}>Cancel</button>
             {{else if this.isMainMenuNewGame}}

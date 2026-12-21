@@ -16,7 +16,7 @@ export interface SaveCoopAudioRendererHost {
   readonly summonedAllies: readonly SummonedConstructAlly[]
   readonly retailGameAreas: Record<string, { readonly name: string }>
   readonly retailStoryState: number
-  readonly state: { saveSlotName: string }
+  readonly state: { saveSlotName: string; saveLoadMode: 'save' | 'load' }
   readonly closeAllModalWindows: () => void
   readonly openWindow: (win: ExtendedWindowId) => void
   readonly dispatchBeta: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
@@ -291,9 +291,15 @@ export function renderSaveAndSystemModal(ctx: SaveCoopAudioRendererHost): void {
     return
   }
   saveWin.element?.setAttribute('data-arcanum-window', 'saves')
+  const mode = ctx.state.saveLoadMode
+  saveWin.element?.setAttribute('data-save-load-mode', mode)
   const slots = ctx.getSavedCampaignSlots()
   const snap = ctx.controller.viewModel.snapshot
-  const activeSlot = slots.find(s => s.slot === ctx.state.saveSlotName) ?? null
+  const activeSlot =
+    slots.find(s => s.slot === ctx.state.saveSlotName) ?? (mode === 'load' ? (slots[0] ?? null) : null)
+  if (mode === 'load' && activeSlot && ctx.state.saveSlotName !== activeSlot.slot) {
+    ctx.state.saveSlotName = activeSlot.slot
+  }
   const lv = activeSlot?.level ?? snap?.actor.level ?? 1
   const portUrl = ctx.getPortraitAssetUrl(false)
   const clientMapId = String((ctx.client as unknown as { map?: { id?: string } }).map?.id ?? 'Arcanum1-024-fixed')
@@ -306,12 +312,13 @@ export function renderSaveAndSystemModal(ctx: SaveCoopAudioRendererHost): void {
           .replace(/\b\w/g, c => c.toUpperCase()))
       : clientMapId
   const locLabel = activeSlot?.locationLabel ?? liveLocLabel
-  const displaySlotName = activeSlot?.slot ?? (ctx.state.saveSlotName || 'Auto-Save')
+  const displaySlotName = activeSlot?.slot ?? (mode === 'load' ? 'No Saved Games' : ctx.state.saveSlotName || 'New Save')
   const displayHeroName = activeSlot?.heroName ?? ctx.heroIdentity.name
-  const displayStory = ctx.describeStoryStateSummary(
-    activeSlot?.storyState ?? ctx.retailStoryState,
-    activeSlot?.mapId ?? clientMapId,
-  )
+  const displayStory = activeSlot
+    ? ctx.describeStoryStateSummary(activeSlot.storyState ?? ctx.retailStoryState, activeSlot.mapId ?? clientMapId)
+    : mode === 'load'
+      ? 'No saved games were found. Save your progress from the Pause Menu or press F7 for Quick Save.'
+      : ctx.describeStoryStateSummary(ctx.retailStoryState, clientMapId)
   const displayDate = activeSlot?.savedAt ? activeSlot.savedAt.slice(0, 10) : '1/3/1885'
   const displayTime =
     activeSlot?.savedAt && activeSlot.savedAt.length > 11 ? activeSlot.savedAt.slice(11, 19) : '16:25:02'
@@ -327,22 +334,42 @@ export function renderSaveAndSystemModal(ctx: SaveCoopAudioRendererHost): void {
     return
   }
 
+  const listRowsHtml =
+    mode === 'save'
+      ? `<button type="button" class="oa-saveload-row${!activeSlot ? ' is-selected' : ''}" data-select-slot="__new__">&lt;New Save Game&gt;</button>` +
+        slots
+          .map(
+            s =>
+              `<button type="button" class="oa-saveload-row${activeSlot?.slot === s.slot ? ' is-selected' : ''}" data-select-slot="${escapeHtml(s.slot)}">${escapeHtml(s.slot)}</button>`,
+          )
+          .join('')
+      : slots.length === 0
+        ? `<div class="oa-save-empty">No saved games found.</div>`
+        : slots
+            .map(
+              s =>
+                `<button type="button" class="oa-saveload-row${activeSlot?.slot === s.slot ? ' is-selected' : ''}" data-select-slot="${escapeHtml(s.slot)}" data-load-slot="${escapeHtml(s.slot)}">${escapeHtml(s.slot)}</button>`,
+            )
+            .join('')
+
+  // Original Arcanum.exe Load Game has a clean black message box; Save Game shows the save-name entry field.
+  const msgBoxHtml =
+    mode === 'save'
+      ? `<div class="oa-save-new-row">
+          <input type="text" class="oa-save-input" value="${escapeHtml(ctx.state.saveSlotName)}" placeholder="Enter save name..." aria-label="Save slot name" />
+          <button type="button" class="oa-sprite-mini-btn" data-save-new="1">Save</button>
+          <button type="button" class="oa-sprite-mini-btn" data-quicksave="1">F7 Quick</button>
+        </div>`
+      : slots.length === 0
+        ? `<div class="oa-save-empty">Select a saved game to load.</div>`
+        : ''
+
   host.innerHTML = `
-    <div class="oa-saveload-stage">
+    <div class="oa-saveload-stage" data-save-load-mode="${mode}">
       <div class="oa-saveload-topbar"></div>
       <div class="oa-saveload-mid">
-        <div class="oa-saveload-list" role="listbox" aria-label="Saved Games">
-          <button type="button" class="oa-saveload-row${!activeSlot ? ' is-selected' : ''}" data-select-slot="__new__">&lt;New Save Game&gt;</button>
-          ${
-            slots.length === 0
-              ? `<button type="button" class="oa-saveload-row" data-select-slot="Auto-Save">Auto-Save</button>`
-              : slots
-                  .map(
-                    s =>
-                      `<button type="button" class="oa-saveload-row${activeSlot?.slot === s.slot ? ' is-selected' : ''}" data-select-slot="${escapeHtml(s.slot)}" data-load-slot="${escapeHtml(s.slot)}">${escapeHtml(s.slot)}</button>`,
-                  )
-                  .join('')
-          }
+        <div class="oa-saveload-list" role="listbox" aria-label="${mode === 'load' ? 'Load Saved Game' : 'Save Game'}">
+          ${listRowsHtml}
         </div>
         <button type="button" class="oa-saveload-del-btn" data-del-slot="${activeSlot ? escapeHtml(activeSlot.slot) : ''}" ${activeSlot ? '' : 'disabled'} title="Delete Selected Save"></button>
 
@@ -366,15 +393,9 @@ export function renderSaveAndSystemModal(ctx: SaveCoopAudioRendererHost): void {
       <div class="oa-saveload-bottombar">
         <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" data-save-back="1" title="Cancel / Back (Esc)"></button>
         <div class="oa-saveload-msgbox">
-          <div class="oa-save-new-row">
-            <input type="text" class="oa-save-input" value="${escapeHtml(ctx.state.saveSlotName)}" aria-label="Save slot name" />
-            <button type="button" class="oa-sprite-mini-btn" data-save-new="1">Save</button>
-            <button type="button" class="oa-sprite-mini-btn" data-quicksave="1">F7 Save</button>
-            <button type="button" class="oa-sprite-mini-btn" data-quickload="1">F8 Load</button>
-            <button type="button" class="oa-sprite-mini-btn" data-ckpt-save="1">Checkpoint</button>
-          </div>
+          ${msgBoxHtml}
         </div>
-        <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" data-save-accept="1" title="Save / Load Selected Slot"></button>
+        <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" data-save-accept="1" ${mode === 'load' && !activeSlot ? 'disabled' : ''} title="${mode === 'load' ? 'Load Selected Save' : 'Save Game'}"></button>
       </div>
     </div>`
 
@@ -382,21 +403,27 @@ export function renderSaveAndSystemModal(ctx: SaveCoopAudioRendererHost): void {
   input?.addEventListener('input', () => {
     ctx.state.saveSlotName = input.value.trim() || 'campaign-1'
   })
+  input?.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && mode === 'save') {
+      e.preventDefault()
+      void ctx.saveCampaignSlot(ctx.state.saveSlotName)
+    }
+  })
   host.querySelector<HTMLButtonElement>('[data-save-new]')?.addEventListener('click', () => {
     void ctx.saveCampaignSlot(ctx.state.saveSlotName)
   })
   host.querySelector<HTMLButtonElement>('[data-save-accept]')?.addEventListener('click', () => {
-    if (activeSlot) void ctx.loadCampaignSlot(activeSlot.slot)
-    else void ctx.saveCampaignSlot(ctx.state.saveSlotName)
+    if (mode === 'load') {
+      if (activeSlot) void ctx.loadCampaignSlot(activeSlot.slot)
+    } else {
+      void ctx.saveCampaignSlot(ctx.state.saveSlotName)
+    }
   })
   host.querySelector<HTMLButtonElement>('[data-save-back]')?.addEventListener('click', () => {
     ctx.closeAllModalWindows()
   })
   host.querySelector<HTMLButtonElement>('[data-quicksave]')?.addEventListener('click', () => {
     void ctx.saveCampaignSlot('quicksave')
-  })
-  host.querySelector<HTMLButtonElement>('[data-quickload]')?.addEventListener('click', () => {
-    void ctx.loadCampaignSlot('quicksave')
   })
   host.querySelectorAll<HTMLButtonElement>('[data-select-slot]').forEach(btn => {
     btn.onclick = () => {
@@ -411,14 +438,11 @@ export function renderSaveAndSystemModal(ctx: SaveCoopAudioRendererHost): void {
     }
     btn.ondblclick = () => {
       const s = btn.getAttribute('data-load-slot')
-      if (s) void ctx.loadCampaignSlot(s)
+      if (s && mode === 'load') void ctx.loadCampaignSlot(s)
     }
   })
   host.querySelector<HTMLButtonElement>('[data-del-slot]')?.addEventListener('click', e => {
     const s = (e.currentTarget as HTMLElement).getAttribute('data-del-slot')
     if (s) void ctx.deleteCampaignSlot(s)
-  })
-  host.querySelector<HTMLButtonElement>('[data-ckpt-save]')?.addEventListener('click', () => {
-    void ctx.client.saveCheckpoint()
   })
 }

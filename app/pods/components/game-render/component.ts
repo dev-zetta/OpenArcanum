@@ -199,7 +199,19 @@ class GameRender extends Component {
   get authenticMainMenu() {
     return Boolean(this.dataStatus.oamodModule) && !this.dataStatus.ownedModule && Boolean(this.dataStatus.ready)
   }
-  mainMenuView: 'main' | 'single' | 'newgame' | 'chargen' | 'pregen' | 'multiplayer' | 'options' | 'credits' = 'main'
+  mainMenuView: 'main' | 'single' | 'newgame' | 'chargen' | 'pregen' | 'loadgame' | 'multiplayer' | 'options' | 'credits' = 'main'
+  menuSavedGames: readonly {
+    readonly slot: string
+    readonly savedAt: string
+    readonly date: string
+    readonly time: string
+    readonly heroName: string
+    readonly level: number
+    readonly locationLabel: string
+    readonly storySummary: string
+    readonly portraitUrl: string
+  }[] = []
+  selectedMenuLoadSlot = ''
   menuOptionsTab: 'game' | 'video' | 'sound' = 'game'
   availableResolutions: readonly string[] = ['800x600', '1024x768', '1280x720', '1280x900', '1600x900', '1920x1080']
   menuOptions = {
@@ -378,6 +390,66 @@ class GameRender extends Component {
   @computed('mainMenuView') get isMainMenuPregen() {
     return this.mainMenuView === 'pregen'
   }
+  @computed('mainMenuView') get isMainMenuLoadGame() {
+    return this.mainMenuView === 'loadgame'
+  }
+  @computed('menuSavedGames', 'selectedMenuLoadSlot') get activeMenuSaveSlot() {
+    return this.menuSavedGames.find(s => s.slot === this.selectedMenuLoadSlot) ?? this.menuSavedGames[0] ?? null
+  }
+  @computed('menuSavedGames', 'selectedMenuLoadSlot') get menuSavedGameRows() {
+    const active = this.activeMenuSaveSlot?.slot ?? ''
+    return this.menuSavedGames.map(s => ({ ...s, selected: s.slot === active }))
+  }
+  refreshMenuSavedGames() {
+    const list: {
+      slot: string
+      savedAt: string
+      date: string
+      time: string
+      heroName: string
+      level: number
+      locationLabel: string
+      storySummary: string
+      portraitUrl: string
+    }[] = []
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const rawIdx = localStorage.getItem('oa:campaign-saves:index')
+        const names = rawIdx ? (JSON.parse(rawIdx) as unknown) : []
+        if (Array.isArray(names)) {
+          for (const rawName of names) {
+            if (typeof rawName !== 'string' || !rawName) continue
+            const raw = localStorage.getItem(`oa:campaign-save:${rawName}`)
+            if (!raw) continue
+            const parsed = JSON.parse(raw) as Record<string, unknown>
+            const savedAt = typeof parsed.savedAt === 'string' ? parsed.savedAt : new Date().toISOString()
+            const portraitBase = typeof parsed.portraitBase === 'string' && parsed.portraitBase ? parsed.portraitBase : 'hum1'
+            list.push({
+              slot: rawName,
+              savedAt,
+              date: savedAt.slice(0, 10),
+              time: savedAt.length > 11 ? savedAt.slice(11, 19) : '12:00:00',
+              heroName: typeof parsed.heroName === 'string' && parsed.heroName ? parsed.heroName : 'Living One',
+              level: typeof parsed.level === 'number' && Number.isFinite(parsed.level) ? parsed.level : 1,
+              locationLabel: typeof parsed.locationLabel === 'string' && parsed.locationLabel ? parsed.locationLabel : 'Crash Site',
+              storySummary:
+                typeof parsed.storySummary === 'string' && parsed.storySummary
+                  ? parsed.storySummary
+                  : 'Having been given the strange ring by Preston Radcliffe at the Zephyr crash site, you seek its owner across Arcanum.',
+              portraitUrl: `asset://gui/portraits/${portraitBase}.png`,
+            })
+          }
+        }
+      } catch {
+        // ignore storage parse errors
+      }
+    }
+    list.sort((a, b) => b.savedAt.localeCompare(a.savedAt))
+    this.set('menuSavedGames', list)
+    if (!list.some(s => s.slot === this.selectedMenuLoadSlot)) {
+      this.set('selectedMenuLoadSlot', list[0]?.slot ?? '')
+    }
+  }
   @computed('mainMenuView') get isMainMenuMultiplayer() {
     return this.mainMenuView === 'multiplayer'
   }
@@ -469,9 +541,50 @@ class GameRender extends Component {
   }
 
   @action setMainMenuView(
-    view: 'main' | 'single' | 'newgame' | 'chargen' | 'pregen' | 'multiplayer' | 'options' | 'credits',
+    view: 'main' | 'single' | 'newgame' | 'chargen' | 'pregen' | 'loadgame' | 'multiplayer' | 'options' | 'credits',
   ) {
+    if (view === 'loadgame') this.refreshMenuSavedGames()
     this.set('mainMenuView', view)
+  }
+  @action openMainMenuLoadGame() {
+    this.refreshMenuSavedGames()
+    this.set('mainMenuView', 'loadgame')
+  }
+  @action selectMenuLoadSlot(slot: string) {
+    this.set('selectedMenuLoadSlot', slot)
+  }
+  @action deleteMenuLoadSlot(slot: string) {
+    if (!slot || typeof localStorage === 'undefined') return
+    try {
+      localStorage.removeItem(`oa:campaign-save:${slot}`)
+      const rawIdx = localStorage.getItem('oa:campaign-saves:index')
+      const names = rawIdx ? (JSON.parse(rawIdx) as unknown) : []
+      if (Array.isArray(names)) {
+        localStorage.setItem(
+          'oa:campaign-saves:index',
+          JSON.stringify(names.filter(n => typeof n === 'string' && n !== slot)),
+        )
+      }
+    } catch {
+      // ignore storage errors
+    }
+    this.refreshMenuSavedGames()
+  }
+  @action async loadSelectedMenuSave() {
+    const slot = this.activeMenuSaveSlot?.slot
+    if (!slot) return
+    await this.startGame()
+    if (this.guiBridge) {
+      await this.guiBridge.loadCampaignSlot(slot)
+    }
+  }
+  @action async continueLastSave() {
+    this.refreshMenuSavedGames()
+    const latest = this.menuSavedGames[0]?.slot
+    await this.startGame()
+    if (latest && this.guiBridge) {
+      await this.guiBridge.loadCampaignSlot(latest)
+    }
   }
   @action toggleChargenShop() {
     this.set('chargenFocusTopic', this.chargenFocusTopic === 'shop' ? 'race' : 'shop')
