@@ -24,6 +24,23 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
   const q = queryOrId.trim().replace(/^area:/i, '')
   if (!q) return { ok: false, error: 'Expected overland destination name or area id' }
   const qLower = q.toLowerCase().replace(/^loc:/, '').replace(/-/g, ' ')
+  if (qLower === 'void' || qLower === 'the void' || qLower === 'loc:the void') {
+    const switched = await b.transitionToSubMap('Void', 1049, 1049, 'The Void — Central Nexus Island')
+    if (!switched.ok) {
+      return { ok: false, error: switched.error ?? 'Failed to transition to Void map' }
+    }
+    b.currentOverlandAreaId = 99
+    b.pushLog('Crossed the Ring of Brodgar portal into The Void — Central Nexus Island.')
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      areaId: 99,
+      name: 'The Void',
+      description: 'The desolate exile realm beyond the Veil.',
+      destinationTile: [1049, 1049],
+      travelHours: 1,
+    }
+  }
   let targetArea: {
     readonly id: number
     readonly name: string

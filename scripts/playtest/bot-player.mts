@@ -426,16 +426,25 @@ async function runBot(): Promise<void> {
         const t0 = stBefore.rendererState?.hero?.tile
         let moved = 0
         if (t0) {
-          await callPlaytestApi('POST', '/walk', { x: t0[0] + 3, y: t0[1] + 2 }, sessionFile)
-          await sleep(450)
-          const stAfter = await fetchStatus()
-          const t1 = stAfter.rendererState?.hero?.tile ?? t0
-          moved = tileDistance(t0, t1)
+          const offsets: readonly (readonly [number, number])[] = [
+            [-4, 0],
+            [0, -4],
+            [4, 0],
+            [0, 4],
+          ]
+          for (const [dx, dy] of offsets) {
+            await callPlaytestApi('POST', '/walk', { x: t0[0] + dx, y: t0[1] + dy }, sessionFile)
+            await sleep(350)
+            const stAfter = await fetchStatus()
+            const t1 = stAfter.rendererState?.hero?.tile ?? t0
+            moved = tileDistance(t0, t1)
+            if (moved > 0.5) break
+          }
           tilesWalked += Math.round(moved)
         }
         const shot = await captureShot('10-tarant-arrival.png')
         return {
-          ok: Boolean(t0),
+          ok: Boolean(t0) && moved > 0.5,
           detail: `Arrived in Tarant at [${t0?.join(',') ?? '?'}] (walk delta ${moved.toFixed(1)} tiles)`,
           screenshot: shot,
         }
@@ -457,10 +466,13 @@ async function runBot(): Promise<void> {
         }
       })
 
-      // Goal 10: Enter The Void & Trigger Reactive Campaign Epilogue
+      // Goal 10: Enter The Void (real cross-map transition to `Void`) & Trigger Reactive Campaign Epilogue
       await recordStep('void-and-epilogue-completion', 'endgame-epilogue', async () => {
         await callPlaytestApi('POST', '/travel', { destination: 'The Void' }, sessionFile)
-        await sleep(450)
+        await sleep(650)
+        const stVoid = await fetchStatus()
+        const voidMapId = stVoid.rendererState?.mapId ?? null
+        await captureShot('13-void-arrival.png')
         await callPlaytestApi(
           'POST',
           '/epilogue',
@@ -474,10 +486,10 @@ async function runBot(): Promise<void> {
           sessionFile,
         )
         await sleep(250)
-        const shot = await captureShot('13-void-epilogue.png')
+        const shot = await captureShot('14-void-epilogue.png')
         return {
-          ok: true,
-          detail: 'Entered The Void and verified reactive Chronicles of Arcanum Epilogue',
+          ok: voidMapId === 'Void',
+          detail: `Transitioned to map "${voidMapId ?? 'unknown'}" at [${stVoid.rendererState?.hero?.tile?.join(',') ?? '?'}] and verified Chronicles of Arcanum Epilogue`,
           screenshot: shot,
         }
       })
