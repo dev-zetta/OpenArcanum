@@ -66,14 +66,34 @@ export class FlatBufferReader {
     return rel === 0 ? 0 : tablePos + rel
   }
 
+  readUint8Field(tablePos: number, slot: number, fallback = 0): number {
+    const off = this.fieldOffset(tablePos, slot)
+    return off === 0 ? fallback : this.view.getUint8(off)
+  }
+
   readUint16Field(tablePos: number, slot: number, fallback = 0): number {
     const off = this.fieldOffset(tablePos, slot)
     return off === 0 ? fallback : this.view.getUint16(off, true)
   }
 
+  readInt32Field(tablePos: number, slot: number, fallback = 0): number {
+    const off = this.fieldOffset(tablePos, slot)
+    return off === 0 ? fallback : this.view.getInt32(off, true)
+  }
+
   readUint32Field(tablePos: number, slot: number, fallback = 0): number {
     const off = this.fieldOffset(tablePos, slot)
     return off === 0 ? fallback : this.view.getUint32(off, true)
+  }
+
+  readFloat64Field(tablePos: number, slot: number, fallback = 0): number {
+    const off = this.fieldOffset(tablePos, slot)
+    return off === 0 ? fallback : this.view.getFloat64(off, true)
+  }
+
+  readStringField(tablePos: number, slot: number, fallback = ''): string {
+    const off = this.fieldOffset(tablePos, slot)
+    return off === 0 ? fallback : this.readStringAt(off)
   }
 
   indirect(pos: number): number {
@@ -105,7 +125,7 @@ export class FlatBufferReader {
 }
 
 /** Forward-layout FlatBuffers wire writer producing standard root+identifier+vtable+table+vector buffers. */
-class FlatBufferArena {
+export class FlatBufferArena {
   #buf: Uint8Array
   #view: DataView
   #pos = 0

@@ -19,6 +19,13 @@ export {
   type UdpServerOptions,
   type UdpTransportStats,
 } from '../network/UdpAuthorityTransport'
+export {
+  encodeFlatBufferEnvelope,
+  decodeFlatBufferEnvelope,
+  FB_NET_IDENTIFIER,
+  PayloadCodec,
+  type DecodedWireEnvelope,
+} from '../network/UdpFlatBuffersCodec'
 export { ClientScriptHost, type ClientScriptInitReply, type ClientScriptRunReply } from './ClientScriptHost'
 export {
   OamodArchiveReader,

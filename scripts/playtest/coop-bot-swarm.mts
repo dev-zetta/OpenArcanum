@@ -28,10 +28,13 @@ import { parseArgs } from 'node:util'
 import { io } from 'socket.io-client'
 
 import { AUTHORITY_PROTOCOL_VERSION as PROTOCOL } from '../../@openarcanum/agate/src/shared/AuthorityProtocol.ts'
-import { createUdpAuthoritySocket, type UdpClientSocket } from '../../@openarcanum/agate/src/shared/network/UdpAuthorityTransport.ts'
+import type { UdpClientSocket } from '../../@openarcanum/agate/src/shared/network/UdpAuthorityTransport.ts'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const require = createRequire(import.meta.url)
+const { createUdpAuthoritySocket } = require('../../@openarcanum/agate/dist/host-services.cjs') as {
+  createUdpAuthoritySocket: (url: string, options?: { auth?: Record<string, unknown>; timeout?: number }) => UdpClientSocket
+}
 const travelData = path.join(REPO_ROOT, 'examples/travel-workshop/data')
 const { CAMP_MAP, CAMP_EXIT_ID, RETURN_EXIT_ID } = require('../../examples/travel-workshop/generate.cts') as {
   CAMP_MAP: string
@@ -170,6 +173,8 @@ async function runCoopSwarm(): Promise<void> {
     totalRecvPackets: number
     totalRetransmits: number
     avgRttMs: number
+    flatbuffersPackets: number
+    jsonFallbackPackets: number
   } | null = null
 
   const recordStep = async (goal: string, fn: () => Promise<{ ok: boolean; detail: string }>): Promise<void> => {
@@ -386,12 +391,16 @@ async function runCoopSwarm(): Promise<void> {
       let totalRetransmits = 0
       let totalRtt = 0
       let rttCount = 0
+      let flatbuffersPackets = 0
+      let jsonFallbackPackets = 0
       for (const b of bots) {
         const stats = (b.socket as UdpClientSocket).getStats?.()
         if (!stats) continue
         totalSentPackets += stats.sentPackets
         totalRecvPackets += stats.recvPackets
         totalRetransmits += stats.retransmits
+        flatbuffersPackets += stats.flatbuffersPackets
+        jsonFallbackPackets += stats.jsonFallbackPackets
         totalRtt += stats.rttMs
         rttCount++
       }
@@ -400,6 +409,8 @@ async function runCoopSwarm(): Promise<void> {
         totalRecvPackets,
         totalRetransmits,
         avgRttMs: rttCount > 0 ? Number((totalRtt / rttCount).toFixed(2)) : 0,
+        flatbuffersPackets,
+        jsonFallbackPackets,
       }
     }
     for (const b of bots) b.socket.disconnect()

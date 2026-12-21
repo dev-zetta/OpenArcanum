@@ -17,12 +17,18 @@ import dgram from 'node:dgram'
 import { EventEmitter } from 'node:events'
 import { performance } from 'node:perf_hooks'
 import zlib from 'node:zlib'
+import {
+  decodeFlatBufferEnvelope,
+  encodeFlatBufferEnvelope,
+  PayloadCodec,
+} from './UdpFlatBuffersCodec'
 
 export const UDP_MAGIC = 0x4f41 // 'OA'
 export const UDP_HEADER_BYTES = 24
 export const UDP_MAX_FRAGMENT_PAYLOAD = 1150
 export const UDP_COMPRESS_THRESHOLD = 768
 const FLAG_COMPRESSED = 0x01
+export const FLAG_FLATBUFFERS = 0x02
 const UDP_SOCKET_BUFFER_BYTES = 4 * 1024 * 1024
 
 function unrefTimer(timer: unknown): void {
@@ -31,13 +37,27 @@ function unrefTimer(timer: unknown): void {
   }
 }
 
-function maybeCompressEnvelope(raw: Buffer): { data: Buffer; flags: number } {
-  if (raw.length < UDP_COMPRESS_THRESHOLD) return { data: raw, flags: 0 }
+function maybeCompressEnvelope(raw: Buffer, baseFlags = 0): { data: Buffer; flags: number } {
+  if (raw.length < UDP_COMPRESS_THRESHOLD) return { data: raw, flags: baseFlags }
   const compressed = zlib.deflateRawSync(raw, { level: 1 })
   if (compressed.length + 16 < raw.length) {
-    return { data: compressed, flags: FLAG_COMPRESSED }
+    return { data: compressed, flags: baseFlags | FLAG_COMPRESSED }
   }
-  return { data: raw, flags: 0 }
+  return { data: raw, flags: baseFlags }
+}
+
+function encodeWireEnvelope(env: WireEnvelope): { data: Buffer; flags: number; codec: PayloadCodec } {
+  const { buffer, codec } = encodeFlatBufferEnvelope(env)
+  const compressed = maybeCompressEnvelope(buffer, FLAG_FLATBUFFERS)
+  return { ...compressed, codec }
+}
+
+function decodeWireEnvelope(raw: Buffer, flags: number): WireEnvelope | null {
+  const decoded = maybeDecompressEnvelope(raw, flags)
+  if ((flags & FLAG_FLATBUFFERS) !== 0) {
+    return decodeFlatBufferEnvelope(decoded)
+  }
+  return JSON.parse(decoded.toString('utf8')) as WireEnvelope
 }
 
 function maybeDecompressEnvelope(raw: Buffer, flags: number): Buffer {
@@ -147,6 +167,8 @@ export interface UdpTransportStats {
   readonly recvPackets: number
   readonly retransmits: number
   readonly unreliableDropped: number
+  readonly flatbuffersPackets: number
+  readonly jsonFallbackPackets: number
 }
 
 const DEFAULT_UNRELIABLE_EVENTS = new Set<string>([
@@ -174,6 +196,8 @@ class UdpChannelState {
   recvPackets = 0
   retransmits = 0
   unreliableDropped = 0
+  flatbuffersPackets = 0
+  jsonFallbackPackets = 0
   lastRecvAtMs = performance.now()
   lastPingSentAtMs = 0
   ackDirty = false
@@ -324,6 +348,8 @@ class UdpChannelState {
       recvPackets: this.recvPackets,
       retransmits: this.retransmits,
       unreliableDropped: this.unreliableDropped,
+      flatbuffersPackets: this.flatbuffersPackets,
+      jsonFallbackPackets: this.jsonFallbackPackets,
     }
   }
 }
@@ -396,20 +422,20 @@ export class UdpPeerSocket extends EventEmitter {
   emitReliable(event: string, payload?: unknown, rpcAckId?: number): void {
     if (!this.connected) return
     const env: WireEnvelope = rpcAckId !== undefined ? { k: 'e', n: event, i: rpcAckId, d: payload } : { k: 'e', n: event, d: payload }
-    this._sendReliableBytes(Buffer.from(JSON.stringify(env), 'utf8'))
+    this._sendReliableEnvelope(env)
   }
 
   emitUnreliable(event: string, payload?: unknown): void {
     if (!this.connected) return
     const env: WireEnvelope = { k: 'e', n: event, d: payload }
-    this._sendUnreliableBytes(Buffer.from(JSON.stringify(env), 'utf8'))
+    this._sendUnreliableEnvelope(env)
   }
 
   /** @internal */
   _sendRpcReply(rpcId: number, payload: unknown): void {
     if (!this.connected) return
     const env: WireEnvelope = { k: 'a', i: rpcId, d: payload }
-    this._sendReliableBytes(Buffer.from(JSON.stringify(env), 'utf8'))
+    this._sendReliableEnvelope(env)
   }
 
   /** @internal */
@@ -449,25 +475,29 @@ export class UdpPeerSocket extends EventEmitter {
     }
   }
 
-  private _sendReliableBytes(raw: Buffer): void {
-    const { data, flags } = maybeCompressEnvelope(raw)
+  private _sendReliableEnvelope(env: WireEnvelope): void {
+    const { data, flags, codec } = encodeWireEnvelope(env)
+    if (codec === PayloadCodec.JsonFallback) this._channel.jsonFallbackPackets++
+    else this._channel.flatbuffersPackets++
     this._sendPreencodedReliable(data, flags)
   }
 
-  private _sendUnreliableBytes(raw: Buffer): void {
-    const { data, flags } = maybeCompressEnvelope(raw)
+  private _sendUnreliableEnvelope(env: WireEnvelope): void {
+    const { data, flags, codec } = encodeWireEnvelope(env)
+    if (codec === PayloadCodec.JsonFallback) this._channel.jsonFallbackPackets++
+    else this._channel.flatbuffersPackets++
     this._sendPreencodedUnreliable(data, flags)
   }
 
   /** @internal */
   _handleEnvelope(raw: Buffer, flags = 0): void {
-    let env: WireEnvelope
+    let env: WireEnvelope | null
     try {
-      const decoded = maybeDecompressEnvelope(raw, flags)
-      env = JSON.parse(decoded.toString('utf8')) as WireEnvelope
+      env = decodeWireEnvelope(raw, flags)
     } catch {
       return
     }
+    if (!env) return
     if (env.k === 'a' && typeof env.i === 'number') {
       const pending = this._pendingAcks.get(env.i)
       if (pending) {
@@ -601,10 +631,12 @@ export class UdpAuthorityServer extends EventEmitter {
         }
         if (recipients.length === 0) return
         const env: WireEnvelope = { k: 'e', n: event, d: payload }
-        const { data, flags } = maybeCompressEnvelope(Buffer.from(JSON.stringify(env), 'utf8'))
+        const { data, flags, codec } = encodeWireEnvelope(env)
         const unreliable = (this.unreliableEvents ?? DEFAULT_UNRELIABLE_EVENTS).has(event)
         for (const peer of recipients) {
           try {
+            if (codec === PayloadCodec.JsonFallback) peer._channel.jsonFallbackPackets++
+            else peer._channel.flatbuffersPackets++
             if (unreliable) peer._sendPreencodedUnreliable(data, flags)
             else peer._sendPreencodedReliable(data, flags)
           } catch {
@@ -1015,13 +1047,13 @@ export class UdpClientSocket extends EventEmitter {
   }
 
   private handleEnvelope(raw: Buffer, flags = 0): void {
-    let env: WireEnvelope
+    let env: WireEnvelope | null
     try {
-      const decoded = maybeDecompressEnvelope(raw, flags)
-      env = JSON.parse(decoded.toString('utf8')) as WireEnvelope
+      env = decodeWireEnvelope(raw, flags)
     } catch {
       return
     }
+    if (!env) return
     if (env.k === 'a' && typeof env.i === 'number') {
       const pending = this.pendingAcks.get(env.i)
       if (pending) {
@@ -1073,24 +1105,26 @@ export class UdpClientSocket extends EventEmitter {
       unrefTimer(timer)
       this.pendingAcks.set(rpcId, { resolve, reject, timer })
       const env: WireEnvelope = { k: 'e', n: event, i: rpcId, d: payload }
-      this.sendReliableBytes(Buffer.from(JSON.stringify(env), 'utf8'))
+      this.sendReliableEnvelope(env)
     })
   }
 
   emitReliable(event: string, payload?: unknown): void {
     if (!this.connected || this.closed) return
     const env: WireEnvelope = { k: 'e', n: event, d: payload }
-    this.sendReliableBytes(Buffer.from(JSON.stringify(env), 'utf8'))
+    this.sendReliableEnvelope(env)
   }
 
   emitUnreliable(event: string, payload?: unknown): void {
     if (!this.connected || this.closed) return
     const env: WireEnvelope = { k: 'e', n: event, d: payload }
-    this.sendUnreliableBytes(Buffer.from(JSON.stringify(env), 'utf8'))
+    this.sendUnreliableEnvelope(env)
   }
 
-  private sendReliableBytes(raw: Buffer): void {
-    const { data, flags } = maybeCompressEnvelope(raw)
+  private sendReliableEnvelope(env: WireEnvelope): void {
+    const { data, flags, codec } = encodeWireEnvelope(env)
+    if (codec === PayloadCodec.JsonFallback) this.channel.jsonFallbackPackets++
+    else this.channel.flatbuffersPackets++
     const fragCount = Math.max(1, Math.ceil(data.length / UDP_MAX_FRAGMENT_PAYLOAD))
     const { ack, ackBits } = this.channel.buildAckState()
     this.channel.ackDirty = false
@@ -1111,8 +1145,10 @@ export class UdpClientSocket extends EventEmitter {
     }
   }
 
-  private sendUnreliableBytes(raw: Buffer): void {
-    const { data, flags } = maybeCompressEnvelope(raw)
+  private sendUnreliableEnvelope(env: WireEnvelope): void {
+    const { data, flags, codec } = encodeWireEnvelope(env)
+    if (codec === PayloadCodec.JsonFallback) this.channel.jsonFallbackPackets++
+    else this.channel.flatbuffersPackets++
     const fragCount = Math.max(1, Math.ceil(data.length / UDP_MAX_FRAGMENT_PAYLOAD))
     const { ack, ackBits } = this.channel.buildAckState()
     const seq = this.channel.nextUnreliableSeq++

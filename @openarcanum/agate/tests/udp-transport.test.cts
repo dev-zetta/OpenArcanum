@@ -10,6 +10,10 @@ const {
   createUdpAuthoritySocket,
   discoverUdpServers,
   writeOamodArchive,
+  encodeFlatBufferEnvelope,
+  decodeFlatBufferEnvelope,
+  FB_NET_IDENTIFIER,
+  PayloadCodec,
 } = require('../dist/host-services.cjs') as typeof import('../src/shared/host/index')
 
 test('UdpAuthorityServer and UdpClientSocket deliver reliable RPCs and 18KB fragmented payloads under 15% packet loss', async () => {
@@ -159,5 +163,91 @@ test('MainAssetHost.readFiles decodes large .oamod batches in parallel via Asset
     }
   } finally {
     await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('UdpFlatBuffersCodec encodes hot UDP packets with OANP FlatBuffers schema and round-trips losslessly', () => {
+  const cases = [
+    {
+      name: 'MoveCommand',
+      expectedCodec: PayloadCodec.MoveCommand,
+      input: {
+        k: 'e' as const,
+        n: 'authority:command',
+        i: 42,
+        d: { version: 52, id: 7, actorId: 'pc-19', mapEpoch: 1, type: 'move', target: [128, 256] },
+      },
+    },
+    {
+      name: 'MoveAck',
+      expectedCodec: PayloadCodec.MoveAck,
+      input: {
+        k: 'a' as const,
+        i: 42,
+        d: {
+          ok: true,
+          version: 52,
+          id: 7,
+          actorId: 'pc-19',
+          status: 'completed',
+          revision: 99,
+          path: [
+            [126, 254],
+            [127, 255],
+            [128, 256],
+          ],
+        },
+      },
+    },
+    {
+      name: 'ChatCommand',
+      expectedCodec: PayloadCodec.ChatCommand,
+      input: {
+        k: 'e' as const,
+        n: 'authority:command',
+        i: 43,
+        d: { version: 52, id: 8, actorId: '0', mapEpoch: 1, type: 'chat', channel: 'party', text: 'Hello Tarant!' },
+      },
+    },
+    {
+      name: 'ChatBroadcast',
+      expectedCodec: PayloadCodec.ChatBroadcast,
+      input: {
+        k: 'e' as const,
+        n: 'authority:chat',
+        d: {
+          version: 52,
+          message: {
+            id: 'msg-1',
+            senderId: 'owner',
+            senderName: 'Host-Bot',
+            channel: 'party',
+            text: 'Hello Tarant!',
+            sentAtMs: 1797880000123,
+            revision: 101,
+          },
+        },
+      },
+    },
+    {
+      name: 'PositionEvent',
+      expectedCodec: PayloadCodec.PositionEvent,
+      input: {
+        k: 'e' as const,
+        n: 'authority:position',
+        d: { version: 52, actorId: 'pc-4', x: 65663, y: 62178, revision: 102, mapId: 'Arcanum1-024-fixed' },
+      },
+    },
+  ]
+
+  for (const tc of cases) {
+    const encoded = encodeFlatBufferEnvelope(tc.input)
+    assert.equal(encoded.codec, tc.expectedCodec, `${tc.name} should use expected FlatBuffers codec`)
+    assert.equal(encoded.buffer.subarray(4, 8).toString('ascii'), FB_NET_IDENTIFIER)
+    const decoded = decodeFlatBufferEnvelope(encoded.buffer)
+    assert.ok(decoded, `${tc.name} failed to decode`)
+    assert.equal(decoded.codec, tc.expectedCodec)
+    assert.equal(decoded.k, tc.input.k)
+    assert.deepEqual(decoded.d, tc.input.d)
   }
 })

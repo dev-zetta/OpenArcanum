@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// OpenArcanum UDP Authority Network FlatBuffers Schema (v1)
+//
+// Wire-compatible with standard FlatBuffers root uoffset32 + "OANP" file_identifier
+// + vtable/table/struct-vector/string layout, implemented in pure TS via
+// UdpFlatBuffersCodec.ts using FlatBufferArena & FlatBufferReader.
+
+namespace OpenArcanum.Net;
+
+file_identifier "OANP";
+
+enum EnvelopeKind : ubyte {
+  Event = 0,
+  Ack = 1
+}
+
+enum PayloadCodec : ubyte {
+  MoveCommand = 1,
+  ChatCommand = 2,
+  MoveAck = 3,
+  ChatBroadcast = 4,
+  PositionEvent = 5,
+  JsonFallback = 255
+}
+
+struct Vec2i {
+  x: int32;
+  y: int32;
+}
+
+table MoveCommandPayload {
+  version: uint32;
+  id: uint32;
+  actor_id: string;
+  map_epoch: uint32;
+  target_x: int32;
+  target_y: int32;
+}
+
+table MoveAckPayload {
+  ok: ubyte;
+  version: uint32;
+  id: uint32;
+  actor_id: string;
+  status: string;
+  revision: uint32;
+  path: [Vec2i];
+}
+
+table ChatCommandPayload {
+  version: uint32;
+  id: uint32;
+  actor_id: string;
+  map_epoch: uint32;
+  channel: string;
+  text: string;
+}
+
+table ChatBroadcastPayload {
+  version: uint32;
+  msg_id: string;
+  sender_id: string;
+  sender_name: string;
+  channel: string;
+  text: string;
+  sent_at_ms: float64;
+  revision: uint32;
+}
+
+table PositionEventPayload {
+  version: uint32;
+  actor_id: string;
+  x: int32;
+  y: int32;
+  revision: uint32;
+  map_id: string;
+}
+
+table NetworkEnvelope {
+  kind: EnvelopeKind;
+  rpc_id: uint32;
+  event_name: string;
+  payload_codec: PayloadCodec;
+  payload_bytes: [ubyte];
+}
+
+root_type NetworkEnvelope;
