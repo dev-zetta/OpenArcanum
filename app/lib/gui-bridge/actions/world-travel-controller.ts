@@ -897,9 +897,12 @@ export async function bookFastTravelTicket(b: AuthoritativeGuiBridge,
   }
 }
 
-export async function resolveOverlandEncounter(b: AuthoritativeGuiBridge, strategy: 'fight' | 'evade' | 'bribe' = 'fight'): Promise<{
+export async function resolveOverlandEncounter(
+  b: AuthoritativeGuiBridge,
+  strategy: 'fight' | 'evade' | 'bribe' | 'drop-wilderness' = 'fight',
+): Promise<{
   ok: boolean
-  strategy: 'fight' | 'evade' | 'bribe'
+  strategy: 'fight' | 'evade' | 'bribe' | 'drop-wilderness'
   encounterTitle?: string
   awardedXp?: number
   goldDelta?: number
@@ -911,6 +914,23 @@ export async function resolveOverlandEncounter(b: AuthoritativeGuiBridge, strate
   const enc = b.activeOverlandEncounter
   if (!enc) {
     return { ok: false, strategy, error: 'No active overland random encounter to resolve' }
+  }
+  if (strategy === 'drop-wilderness') {
+    b.activeOverlandEncounter = null
+    b.activeOverlandJourney = null
+    const dropped = await b.dropPartyAtWorldCoords(
+      enc.midpointW,
+      enc.midpointS,
+      `${enc.title} Ambush`,
+      Math.max(1, enc.travelHours),
+    )
+    return {
+      ok: dropped.ok,
+      strategy,
+      encounterTitle: enc.title,
+      arrivedAt: dropped.name,
+      destinationTile: dropped.destinationTile,
+    }
   }
   const betaRes = (await b.dispatchBeta('resolve-encounter', { action: strategy })) as {
     awardedXp?: number

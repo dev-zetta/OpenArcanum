@@ -25,6 +25,35 @@ export interface CustomMapNote {
   readonly createdAt: string
 }
 
+export interface WorldMapWaypoint {
+  readonly w: number
+  readonly s: number
+  readonly label?: string
+  readonly areaId?: number
+}
+
+export interface ActiveOverlandJourney {
+  readonly id: string
+  readonly originW: number
+  readonly originS: number
+  readonly originName: string
+  readonly waypoints: readonly WorldMapWaypoint[]
+  readonly destName: string
+  readonly destAreaId: number | null
+  currentW: number
+  currentS: number
+  waypointIndex: number
+  totalDistanceWorld: number
+  traveledDistanceWorld: number
+  totalHours: number
+  elapsedHours: number
+  paused: boolean
+  stoppedByUser: boolean
+  triggerEncounterAtFraction: number | null
+  encounterKind: 'molochean' | 'wolves' | 'orcs'
+  trailHistory: Array<readonly [number, number]>
+}
+
 export interface ActiveOverlandEncounter {
   readonly id: string
   readonly title: string

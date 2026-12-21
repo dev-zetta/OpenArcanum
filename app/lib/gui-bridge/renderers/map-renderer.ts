@@ -4,7 +4,13 @@ import type GuiButton from '../../../pods/components/gui-button/component'
 import type { GameClient, TravelState } from '../../../types/runtime'
 import type { SubMapTransition } from '../data/submap-transitions'
 import { ensureOverlayHost, escapeHtml } from '../dom-helpers'
-import type { ActiveOverlandEncounter, CustomMapNote, SelectedHeroIdentity } from '../types'
+import type {
+  ActiveOverlandEncounter,
+  ActiveOverlandJourney,
+  CustomMapNote,
+  SelectedHeroIdentity,
+  WorldMapWaypoint,
+} from '../types'
 
 export interface MapRendererHost {
   readonly client: GameClient
@@ -12,6 +18,9 @@ export interface MapRendererHost {
   readonly latestTravel: TravelState | null
   readonly heroIdentity: SelectedHeroIdentity
   readonly activeOverlandEncounter: ActiveOverlandEncounter | null
+  readonly activeOverlandJourney: ActiveOverlandJourney | null
+  readonly plottedWaypoints: readonly WorldMapWaypoint[]
+  readonly revealedWorldCells: ReadonlySet<string>
   readonly currentOverlandAreaId: number
   readonly customMapNotes: readonly CustomMapNote[]
   readonly discoveredAreaIds: ReadonlySet<number>
@@ -58,7 +67,7 @@ export interface MapRendererHost {
   readonly lookupSubMapTransition: (ent: unknown) => SubMapTransition | null
   readonly recordCurrentLocalSector: () => void
   readonly resolveEntityDisplayName: (ent: unknown) => string
-  readonly resolveOverlandEncounter: (choice?: 'fight' | 'evade' | 'bribe') => Promise<unknown>
+  readonly resolveOverlandEncounter: (choice?: 'fight' | 'evade' | 'bribe' | 'drop-wilderness') => Promise<unknown>
   readonly scheduleSync: (delayMs?: number) => void
   readonly setMapViewMode: (mode: 'world' | 'local') => void
   readonly travelToOverlandArea: (
@@ -69,6 +78,15 @@ export interface MapRendererHost {
       readonly encounterKind?: 'molochean' | 'wolves' | 'orcs'
     },
   ) => Promise<unknown>
+  readonly plotWorldMapWaypoint: (wp: WorldMapWaypoint, append?: boolean) => void
+  readonly clearWorldMapWaypoints: () => void
+  readonly popWorldMapWaypoint: () => void
+  readonly startAnimatedOverlandJourney: (options?: {
+    readonly waypoints?: readonly WorldMapWaypoint[]
+    readonly triggerEncounter?: boolean
+    readonly encounterKind?: 'molochean' | 'wolves' | 'orcs'
+  }) => Promise<unknown>
+  readonly stopOverlandJourney: () => boolean
 }
 
 export function renderWorldMapModal(ctx: MapRendererHost): void {
@@ -163,7 +181,33 @@ export function renderWorldMapModal(ctx: MapRendererHost): void {
   const curLocId = `area:${ctx.currentOverlandAreaId}`
   const activeLocId = ctx.state.selectedDestinationId ?? curLocId
   const [curW, curS] = resolveWorldCoord(curLocId) ?? [1453, 1292]
-  const [activeW, activeS] = resolveWorldCoord(activeLocId) ?? [curW, curS]
+  const journey = ctx.activeOverlandJourney
+  const plotted: readonly WorldMapWaypoint[] = journey
+    ? journey.waypoints
+    : ctx.plottedWaypoints.length > 0
+      ? ctx.plottedWaypoints
+      : activeLocId !== curLocId
+        ? (() => {
+            const c = resolveWorldCoord(activeLocId)
+            if (!c) return []
+            const areaNum = activeLocId.startsWith('area:') ? Number(activeLocId.slice(5)) : undefined
+            const meta = locations.find(l => l.id === activeLocId)
+            return [
+              {
+                w: c[0],
+                s: c[1],
+                ...(meta?.name ? { label: meta.name } : {}),
+                ...(Number.isFinite(areaNum) ? { areaId: areaNum } : {}),
+              },
+            ]
+          })()
+        : []
+  const lastPlotted = plotted[plotted.length - 1]
+  const [activeW, activeS] = journey
+    ? [Math.round(journey.currentW), Math.round(journey.currentS)]
+    : lastPlotted
+      ? [lastPlotted.w, lastPlotted.s]
+      : [curW, curS]
 
   if (coordHost) {
     coordHost.style.pointerEvents = 'none'
@@ -175,39 +219,74 @@ export function renderWorldMapModal(ctx: MapRendererHost): void {
       <div class="oa-map-coord-val" style="top:30px">${dispS} S</div>`
   }
 
-  // Dotted overland travel trail SVG between current location and selected destination
-  const [curPx, curPy] = toStagePx(curW, curS)
-  const [destPx, destPy] = toStagePx(activeW, activeS)
-  const hasRouteSelection = activeLocId !== curLocId || Boolean(ctx.activeOverlandEncounter)
+  // Multi-waypoint overland trail SVG + animated party marker + explored fog cells
+  const [originPx, originPy] = toStagePx(journey ? journey.originW : curW, journey ? journey.originS : curS)
+  const hasRouteSelection = plotted.length > 0 || Boolean(ctx.activeOverlandEncounter) || Boolean(journey)
   const stageW = ctx.mapZoomMode === 'zoomed' ? 2000 : 501
   const stageH = ctx.mapZoomMode === 'zoomed' ? 2000 : 365
-  let trailSvgHtml = ''
-  if (hasRouteSelection) {
-    const enc = ctx.activeOverlandEncounter
-    const [ambPx, ambPy] = enc
-      ? toStagePx(enc.midpointW, enc.midpointS)
-      : [Math.round((curPx + destPx) * 0.5), Math.round((curPy + destPy) * 0.5)]
-    const dx = destPx - curPx
-    const dy = destPy - curPy
-    const distPx = Math.max(1, Math.hypot(dx, dy))
-    const steps = Math.max(6, Math.min(28, Math.round(distPx / 11)))
-    const dots: string[] = []
-    for (let sIdx = 1; sIdx < steps; sIdx++) {
-      const t = sIdx / steps
-      const bx = Math.round(curPx + dx * t)
-      const by = Math.round(curPy + dy * t)
-      const traveled = enc ? t <= 0.52 : true
-      dots.push(
-        `<circle cx="${bx}" cy="${by}" r="${traveled ? 3.1 : 2.3}" fill="${traveled ? '#e03422' : 'rgba(244,210,88,0.55)'}" stroke="#1a0d06" stroke-width="1" />`,
-      )
+  const revealedSvgDots: string[] = []
+  for (const key of ctx.revealedWorldCells) {
+    const [gx, gy] = key.split(':').map(Number)
+    if (Number.isFinite(gx) && Number.isFinite(gy)) {
+      const [rx, ry] = toStagePx(gx * 40, gy * 40)
+      revealedSvgDots.push(`<circle cx="${rx}" cy="${ry}" r="6" fill="rgba(244,218,132,0.14)" />`)
     }
+  }
+  let trailSvgHtml = ''
+  let waypointPinsHtml = ''
+  let partyMarkerHtml = ''
+  if (hasRouteSelection || revealedSvgDots.length > 0) {
+    const enc = ctx.activeOverlandEncounter
+    const polyPts: Array<readonly [number, number]> = [[originPx, originPy]]
+    const segLines: string[] = []
+    const dots: string[] = []
+    for (let i = 0; i < plotted.length; i++) {
+      const wp = plotted[i]!
+      const [wx, wy] = toStagePx(wp.w, wp.s)
+      const [prevX, prevY] = polyPts[polyPts.length - 1]!
+      polyPts.push([wx, wy])
+      segLines.push(
+        `<line x1="${prevX}" y1="${prevY}" x2="${wx}" y2="${wy}" stroke="rgba(26,12,6,0.72)" stroke-width="4" stroke-dasharray="3 8" />`,
+      )
+      const dx = wx - prevX
+      const dy = wy - prevY
+      const distPx = Math.max(1, Math.hypot(dx, dy))
+      const steps = Math.max(4, Math.min(24, Math.round(distPx / 12)))
+      for (let sIdx = 1; sIdx < steps; sIdx++) {
+        const t = sIdx / steps
+        const bx = Math.round(prevX + dx * t)
+        const by = Math.round(prevY + dy * t)
+        dots.push(
+          `<circle cx="${bx}" cy="${by}" r="2.3" fill="rgba(244,210,88,0.68)" stroke="#1a0d06" stroke-width="1" />`,
+        )
+      }
+      if (plotted.length > 1 || wp.areaId === undefined) {
+        waypointPinsHtml += `<div class="oa-map-wp-pin" style="left:${wx}px;top:${wy}px" title="${escapeHtml(wp.label ?? `Waypoint ${i + 1} (${wp.w} W, ${wp.s} S)`)}">${i + 1}</div>`
+      }
+    }
+    const traversedDots: string[] = []
+    if (journey) {
+      for (const [tw, ts] of journey.trailHistory) {
+        const [tx, ty] = toStagePx(tw, ts)
+        traversedDots.push(
+          `<circle cx="${tx}" cy="${ty}" r="3.2" fill="#e03422" stroke="#1a0d06" stroke-width="1" />`,
+        )
+      }
+      const [pmx, pmy] = toStagePx(journey.currentW, journey.currentS)
+      partyMarkerHtml = `<div class="oa-map-party-marker" data-oa-party-marker="true" style="left:${pmx}px;top:${pmy}px" title="Party en route (${Math.round(journey.currentW)} W, ${Math.round(journey.currentS)} S)"></div>`
+    }
+    const [ambPx, ambPy] = enc ? toStagePx(enc.midpointW, enc.midpointS) : [originPx, originPy]
     trailSvgHtml = `
       <svg class="oa-map-trail-svg" width="${stageW}" height="${stageH}" viewBox="0 0 ${stageW} ${stageH}">
-        <line x1="${curPx}" y1="${curPy}" x2="${destPx}" y2="${destPy}" stroke="rgba(26,12,6,0.72)" stroke-width="4" stroke-dasharray="3 8" />
+        ${revealedSvgDots.join('')}
+        ${segLines.join('')}
         ${dots.join('')}
-        <circle cx="${curPx}" cy="${curPy}" r="5.5" fill="#46d160" stroke="#120b05" stroke-width="1.5" />
+        ${traversedDots.join('')}
+        <circle cx="${originPx}" cy="${originPy}" r="5.5" fill="#46d160" stroke="#120b05" stroke-width="1.5" />
         ${enc ? `<circle cx="${ambPx}" cy="${ambPy}" r="7.5" fill="#d92218" stroke="#ffe07d" stroke-width="2" />` : ''}
       </svg>
+      ${waypointPinsHtml}
+      ${partyMarkerHtml}
       ${enc ? `<div class="oa-map-ambush-pin" style="left:${ambPx}px;top:${ambPy}px" title="${escapeHtml(enc.title)}">⚔</div>` : ''}`
   }
 
@@ -228,18 +307,41 @@ export function renderWorldMapModal(ctx: MapRendererHost): void {
     .join('')
 
   const curLocMeta = locations.find(l => l.id === curLocId)
-  const destLocMeta = locations.find(l => l.id === activeLocId)
-  const estHours = Math.max(4, Math.min(96, Math.round(Math.hypot(activeW - curW, activeS - curS) * 0.08) || 6))
+  let totalRouteDist = 0
+  let rPrevW = curW
+  let rPrevS = curS
+  for (const wp of plotted) {
+    totalRouteDist += Math.hypot(wp.w - rPrevW, wp.s - rPrevS)
+    rPrevW = wp.w
+    rPrevS = wp.s
+  }
+  const estHours = Math.max(2, Math.min(120, Math.round(totalRouteDist * 0.08) || 6))
+  const destLabel =
+    lastPlotted?.label ??
+    (lastPlotted ? `Wilderness (${lastPlotted.w} W, ${lastPlotted.s} S)` : activeLocId.replace(/^area:|^loc:/, ''))
+  const journeyPct = journey
+    ? Math.min(100, Math.round((journey.traveledDistanceWorld / Math.max(1, journey.totalDistanceWorld)) * 100))
+    : 0
   const routeBannerHtml =
-    hasRouteSelection && !ctx.activeOverlandEncounter
-      ? `<div class="oa-map-route-plaque">
-          <span><strong>${escapeHtml(curLocMeta?.name ?? 'Origin')}</strong> → <strong>${escapeHtml(destLocMeta?.name ?? activeLocId.replace(/^area:|^loc:/, ''))}</strong> · ~${estHours}h</span>
+    journey && !ctx.activeOverlandEncounter
+      ? `<div class="oa-map-route-plaque" data-oa-journey-active="true">
+          <span>En route to <strong>${escapeHtml(journey.destName)}</strong> · ${Math.round(journey.elapsedHours)}/${journey.totalHours}h · ${Math.round(journey.currentW)} W, ${Math.round(journey.currentS)} S</span>
+          <div class="oa-map-progress-track"><div class="oa-map-progress-fill" style="width:${journeyPct}%"></div></div>
           <div class="oa-map-route-actions">
-            <button type="button" class="oa-map-action-pill" data-map-embark="0">Embark</button>
-            <button type="button" class="oa-map-action-pill oa-map-action-pill--warn" data-map-embark="1" title="Embark along wilderness road with active ambush check">Road Patrol</button>
+            <button type="button" class="oa-map-action-pill oa-map-action-pill--warn" data-map-stop-journey="1" title="Stop travel here and enter the wilderness sector">Stop Here</button>
           </div>
         </div>`
-      : ''
+      : hasRouteSelection && !ctx.activeOverlandEncounter
+        ? `<div class="oa-map-route-plaque">
+            <span><strong>${escapeHtml(curLocMeta?.name ?? 'Origin')}</strong> → <strong>${escapeHtml(destLabel)}</strong>${plotted.length > 1 ? ` (${plotted.length} legs)` : ''} · ~${estHours}h</span>
+            <div class="oa-map-route-actions">
+              <button type="button" class="oa-map-action-pill" data-map-embark="0" title="Travel animatedly along plotted waypoints">Embark</button>
+              <button type="button" class="oa-map-action-pill oa-map-action-pill--warn" data-map-embark="1" title="Embark with active wilderness ambush check">Road Patrol</button>
+              ${plotted.length > 1 ? `<button type="button" class="oa-map-action-pill" data-map-undo-wp="1" title="Remove last waypoint">Undo</button>` : ''}
+              <button type="button" class="oa-map-action-pill" data-map-clear-wp="1" title="Clear plotted route">Clear</button>
+            </div>
+          </div>`
+        : ''
 
   const enc = ctx.activeOverlandEncounter
   const encounterModalHtml = enc
@@ -255,9 +357,10 @@ export function renderWorldMapModal(ctx: MapRendererHost): void {
           <span>Hostiles: <strong>${escapeHtml(enc.enemies.join(', '))}</strong></span>
         </div>
         <div class="oa-map-enc-btns">
-          <button type="button" class="oa-map-enc-btn oa-map-enc-btn--fight" data-enc-resolve="fight">⚔ Fight Ambush</button>
-          <button type="button" class="oa-map-enc-btn" data-enc-resolve="evade">🕶 Evade (Prowl)</button>
-          <button type="button" class="oa-map-enc-btn" data-enc-resolve="bribe">🪙 Parley / Bribe (50g)</button>
+          <button type="button" class="oa-map-enc-btn oa-map-enc-btn--fight" data-enc-resolve="drop-wilderness">🌲 Enter Wilderness</button>
+          <button type="button" class="oa-map-enc-btn oa-map-enc-btn--fight" data-enc-resolve="fight">⚔ Quick Fight</button>
+          <button type="button" class="oa-map-enc-btn" data-enc-resolve="evade">🕶 Evade</button>
+          <button type="button" class="oa-map-enc-btn" data-enc-resolve="bribe">🪙 Bribe (50g)</button>
         </div>
       </div>`
     : ''
@@ -315,16 +418,21 @@ export function renderWorldMapModal(ctx: MapRendererHost): void {
 
   const canvasEl = host.querySelector<HTMLElement>('.oa-map-canvas')
   const panLayer = host.querySelector<HTMLElement>('.oa-map-pan-layer')
+  let dragMoved = false
   if (canvasEl && panLayer && ctx.mapZoomMode === 'zoomed') {
     canvasEl.onmousedown = e => {
       if ((e.target as HTMLElement).closest('button, details, summary, .oa-map-encounter-modal')) return
+      dragMoved = false
       ctx.state.isDraggingMap = true
       ctx.state.mapDragStart = [e.clientX - ctx.state.mapPanX, e.clientY - ctx.state.mapPanY]
     }
     canvasEl.onmousemove = e => {
       if (!ctx.state.isDraggingMap) return
-      ctx.state.mapPanX = Math.min(0, Math.max(-1499, e.clientX - ctx.state.mapDragStart[0]))
-      ctx.state.mapPanY = Math.min(0, Math.max(-1635, e.clientY - ctx.state.mapDragStart[1]))
+      const nx = Math.min(0, Math.max(-1499, e.clientX - ctx.state.mapDragStart[0]))
+      const ny = Math.min(0, Math.max(-1635, e.clientY - ctx.state.mapDragStart[1]))
+      if (Math.hypot(nx - ctx.state.mapPanX, ny - ctx.state.mapPanY) > 4) dragMoved = true
+      ctx.state.mapPanX = nx
+      ctx.state.mapPanY = ny
       panLayer.style.left = `${ctx.state.mapPanX}px`
       panLayer.style.top = `${ctx.state.mapPanY}px`
     }
@@ -335,6 +443,21 @@ export function renderWorldMapModal(ctx: MapRendererHost): void {
       ctx.state.isDraggingMap = false
     }
   }
+  if (canvasEl) {
+    canvasEl.onclick = e => {
+      if (dragMoved || ctx.activeOverlandJourney || ctx.activeOverlandEncounter) return
+      if ((e.target as HTMLElement).closest('button, details, summary, .oa-map-encounter-modal, .oa-map-route-plaque')) return
+      const rect = canvasEl.getBoundingClientRect()
+      const localX = e.clientX - rect.left
+      const localY = e.clientY - rect.top
+      const mapX = ctx.mapZoomMode === 'zoomed' ? localX - ctx.state.mapPanX : ((localX - 68) / 365) * 2000
+      const mapY = ctx.mapZoomMode === 'zoomed' ? localY - ctx.state.mapPanY : (localY / 365) * 2000
+      if (mapX < 0 || mapX > 2000 || mapY < 0 || mapY > 2000) return
+      const w = Math.round(2000 - mapX)
+      const s = Math.round(mapY)
+      ctx.plotWorldMapWaypoint({ w, s, label: `Wilderness (${w} W, ${s} S)` }, e.shiftKey || ctx.plottedWaypoints.length > 0)
+    }
+  }
 
   host.querySelectorAll<HTMLButtonElement>('[data-map-switch-mode]').forEach(btn => {
     btn.onclick = e => {
@@ -343,21 +466,41 @@ export function renderWorldMapModal(ctx: MapRendererHost): void {
       if (m === 'world' || m === 'local') ctx.setMapViewMode(m)
     }
   })
+  host.querySelectorAll<HTMLButtonElement>('[data-map-stop-journey]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation()
+      ctx.stopOverlandJourney()
+    }
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-map-undo-wp]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation()
+      ctx.popWorldMapWaypoint()
+    }
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-map-clear-wp]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation()
+      ctx.clearWorldMapWaypoints()
+    }
+  })
   host.querySelectorAll<HTMLButtonElement>('[data-map-embark]').forEach(btn => {
     btn.onclick = e => {
       e.stopPropagation()
-      const dest = ctx.state.selectedDestinationId
-      if (!dest) return
       const triggerEncounter = btn.getAttribute('data-map-embark') === '1'
-      const cleanDest = dest.startsWith('area:') ? dest.slice(5) : dest
-      void ctx.travelToOverlandArea(cleanDest, { triggerEncounter })
+      if (plotted.length > 0) {
+        void ctx.startAnimatedOverlandJourney({ waypoints: plotted, triggerEncounter })
+      } else if (ctx.state.selectedDestinationId) {
+        const cleanDest = ctx.state.selectedDestinationId.replace(/^area:/, '')
+        void ctx.travelToOverlandArea(cleanDest, { triggerEncounter })
+      }
     }
   })
   host.querySelectorAll<HTMLButtonElement>('[data-enc-resolve]').forEach(btn => {
     btn.onclick = e => {
       e.stopPropagation()
       const strat = btn.getAttribute('data-enc-resolve')
-      if (strat === 'fight' || strat === 'evade' || strat === 'bribe') {
+      if (strat === 'fight' || strat === 'evade' || strat === 'bribe' || strat === 'drop-wilderness') {
         void ctx.resolveOverlandEncounter(strat)
       }
     }
@@ -365,17 +508,33 @@ export function renderWorldMapModal(ctx: MapRendererHost): void {
   host.querySelectorAll<HTMLButtonElement>('[data-map-dest]').forEach(btn => {
     btn.onclick = e => {
       e.stopPropagation()
-      ctx.state.selectedDestinationId = btn.getAttribute('data-map-dest')
-      ctx.scheduleSync(0)
+      const dest = btn.getAttribute('data-map-dest')
+      if (!dest) return
+      const w = Number(btn.getAttribute('data-coord-w'))
+      const s = Number(btn.getAttribute('data-coord-s'))
+      const areaId = dest.startsWith('area:') ? Number(dest.slice(5)) : undefined
+      const label = btn.querySelector('.oa-map-dot-label')?.textContent?.trim() ?? dest
+      if (Number.isFinite(w) && Number.isFinite(s)) {
+        ctx.plotWorldMapWaypoint({ w, s, label, ...(Number.isFinite(areaId) ? { areaId } : {}) }, e.shiftKey)
+      } else {
+        ctx.state.selectedDestinationId = dest
+        ctx.scheduleSync(0)
+      }
     }
     btn.ondblclick = e => {
       e.stopPropagation()
       const dest = btn.getAttribute('data-map-dest')
       if (!dest) return
-      if (dest.startsWith('area:')) {
-        void ctx.travelToOverlandArea(dest.slice(5))
+      const w = Number(btn.getAttribute('data-coord-w'))
+      const s = Number(btn.getAttribute('data-coord-s'))
+      const areaId = dest.startsWith('area:') ? Number(dest.slice(5)) : undefined
+      const label = btn.querySelector('.oa-map-dot-label')?.textContent?.trim() ?? dest
+      if (Number.isFinite(w) && Number.isFinite(s)) {
+        void ctx.startAnimatedOverlandJourney({
+          waypoints: [{ w, s, label, ...(Number.isFinite(areaId) ? { areaId } : {}) }],
+        })
       } else {
-        void ctx.travelToOverlandArea(dest)
+        void ctx.travelToOverlandArea(dest.replace(/^area:/, ''))
       }
     }
   })

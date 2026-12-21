@@ -43,6 +43,7 @@ import {
   heroIdentityFromSnapshot,
   type ActiveCharacterInjury,
   type ActiveOverlandEncounter,
+  type ActiveOverlandJourney,
   type BottomDrumId,
   type CustomMapNote,
   type ExtendedWindowId,
@@ -52,6 +53,7 @@ import {
   type ResolvedItemVisual,
   type SelectedHeroIdentity,
   type SummonedConstructAlly,
+  type WorldMapWaypoint,
   type WrittenDocumentView,
 } from './gui-bridge/types'
 import {
@@ -138,6 +140,14 @@ import {
   drainRunningFatigue as drainRunningFatigueImpl,
   attackWorldEntity as attackWorldEntityImpl,
 } from './gui-bridge/actions/combat-thievery-controller'
+import {
+  clearWorldMapWaypoints as clearWorldMapWaypointsImpl,
+  dropPartyAtWorldCoords as dropPartyAtWorldCoordsImpl,
+  plotWorldMapWaypoint as plotWorldMapWaypointImpl,
+  popWorldMapWaypoint as popWorldMapWaypointImpl,
+  startAnimatedOverlandJourney as startAnimatedOverlandJourneyImpl,
+  stopOverlandJourney as stopOverlandJourneyImpl,
+} from './gui-bridge/actions/animated-world-travel'
 import {
   travelToOverlandArea as travelToOverlandAreaImpl,
   getAvailableFastTravelRoutesForCurrentHub as getAvailableFastTravelRoutesForCurrentHubImpl,
@@ -264,6 +274,9 @@ export class AuthoritativeGuiBridge {
   readonly visitedLocalSectors = new Set<string>()
   readonly customMapNotes: CustomMapNote[] = []
   activeOverlandEncounter: ActiveOverlandEncounter | null = null
+  activeOverlandJourney: ActiveOverlandJourney | null = null
+  readonly plottedWaypoints: WorldMapWaypoint[] = []
+  readonly revealedWorldCells = new Set<string>()
   mapZoomMode: 'zoomed' | 'whole' = 'whole'
   mapPanX = -297
   mapPanY = -1110
@@ -1071,8 +1084,36 @@ export class AuthoritativeGuiBridge {
     return bookFastTravelTicketImpl(this, routeOrDest, preferredKind)
   }
 
-  async resolveOverlandEncounter(strategy: 'fight' | 'evade' | 'bribe' = 'fight') {
+  async resolveOverlandEncounter(strategy: 'fight' | 'evade' | 'bribe' | 'drop-wilderness' = 'fight') {
     return resolveOverlandEncounterImpl(this, strategy)
+  }
+
+  plotWorldMapWaypoint(wp: WorldMapWaypoint, append = false): void {
+    plotWorldMapWaypointImpl(this, wp, append)
+  }
+
+  clearWorldMapWaypoints(): void {
+    clearWorldMapWaypointsImpl(this)
+  }
+
+  popWorldMapWaypoint(): void {
+    popWorldMapWaypointImpl(this)
+  }
+
+  startAnimatedOverlandJourney(options?: {
+    readonly waypoints?: readonly WorldMapWaypoint[]
+    readonly triggerEncounter?: boolean
+    readonly encounterKind?: 'molochean' | 'wolves' | 'orcs'
+  }) {
+    return startAnimatedOverlandJourneyImpl(this, options)
+  }
+
+  stopOverlandJourney(): boolean {
+    return stopOverlandJourneyImpl(this)
+  }
+
+  dropPartyAtWorldCoords(w: number, s: number, label: string, travelHours = 4) {
+    return dropPartyAtWorldCoordsImpl(this, w, s, label, travelHours)
   }
 
   recordCurrentLocalSector(): void {
@@ -2436,6 +2477,9 @@ export class AuthoritativeGuiBridge {
       latestTravel: this.latestTravel,
       heroIdentity: this.heroIdentity,
       activeOverlandEncounter: this.activeOverlandEncounter,
+      activeOverlandJourney: this.activeOverlandJourney,
+      plottedWaypoints: this.plottedWaypoints,
+      revealedWorldCells: this.revealedWorldCells,
       currentOverlandAreaId: this.currentOverlandAreaId,
       customMapNotes: this.customMapNotes,
       discoveredAreaIds: this.discoveredAreaIds,
@@ -2495,6 +2539,11 @@ export class AuthoritativeGuiBridge {
       scheduleSync: delayMs => this.scheduleSync(delayMs),
       setMapViewMode: mode => this.setMapViewMode(mode),
       travelToOverlandArea: (area, opts) => this.travelToOverlandArea(area, opts),
+      plotWorldMapWaypoint: (wp, append) => this.plotWorldMapWaypoint(wp, append),
+      clearWorldMapWaypoints: () => this.clearWorldMapWaypoints(),
+      popWorldMapWaypoint: () => this.popWorldMapWaypoint(),
+      startAnimatedOverlandJourney: opts => this.startAnimatedOverlandJourney(opts),
+      stopOverlandJourney: () => this.stopOverlandJourney(),
     })
   }
 
