@@ -34,6 +34,11 @@ import {
 } from '../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import type GuiWidget from '../pods/components/gui-widget/component'
 import { disposeCombatVfxLayer } from './gui-bridge/actions/combat-vfx-overlay'
+import {
+  disposeWorldTargetOverlay,
+  startWorldTargetOverlay,
+  syncWorldTargetOverlay,
+} from './gui-bridge/actions/world-target-overlay'
 import type GuiButton from '../pods/components/gui-button/component'
 import type GuiPropertyGauge from '../pods/components/gui-property-gauge/component'
 import { preloadStandardBitmapFonts, renderBitmapTextHtml } from './arcanum-bitmap-font'
@@ -541,6 +546,7 @@ export class AuthoritativeGuiBridge {
     this.ensureRetailRuleTables()
     this.bindUiEvents()
     this.bindClientEvents()
+    startWorldTargetOverlay(this)
     this.bindKeyboard()
     if (typeof window !== 'undefined') {
       this.controller.audio.setUrlResolver(resolveRetailAudioUrl)
@@ -1627,6 +1633,7 @@ export class AuthoritativeGuiBridge {
       document.querySelector('[data-oa-window-chrome]')?.remove()
     }
     disposeCombatVfxLayer()
+    disposeWorldTargetOverlay()
     this.unbindClientEvents()
     this.controller.audio.dispose()
   }
@@ -1652,6 +1659,7 @@ export class AuthoritativeGuiBridge {
   applySelectedTarget(target: BetaWorldTargetInfo | null): void {
     if (this.disposed) return
     this.controller.setSelectedTarget(target)
+    syncWorldTargetOverlay(this)
     if (target) {
       this.showMessageLogInDrum = false
       this.switchBottomDrum('dialogPanel')

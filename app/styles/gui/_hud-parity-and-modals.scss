@@ -2379,6 +2379,105 @@ html[data-oa-parity-800x600="true"] {
   box-shadow: 0 0 16px rgba(70, 225, 125, 0.75);
 }
 
+/* ==========================================================================
+   Milestone AH — World-Space Target Reticle, Nameplates & Health Bars
+   ========================================================================== */
+
+.oa-world-target-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 410;
+}
+
+.oa-target-ring {
+  position: absolute;
+  width: 46px;
+  height: 23px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 2px solid rgba(212, 175, 95, 0.85);
+  box-shadow: 0 0 10px rgba(212, 175, 95, 0.45);
+}
+
+.oa-target-marker--hostile .oa-target-ring {
+  border-color: rgba(235, 68, 56, 0.92);
+  box-shadow: 0 0 12px rgba(235, 55, 45, 0.65);
+}
+
+.oa-target-marker--ally .oa-target-ring {
+  border-color: rgba(82, 224, 134, 0.9);
+  box-shadow: 0 0 10px rgba(70, 210, 120, 0.55);
+}
+
+.oa-target-marker--corpse .oa-target-ring {
+  border-color: rgba(168, 154, 128, 0.7);
+  box-shadow: none;
+}
+
+.oa-target-plate {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 7px 3px;
+  background: rgba(16, 12, 8, 0.84);
+  border: 1px solid #8a6c36;
+  border-radius: 2px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+}
+
+.oa-target-marker--hostile .oa-target-plate {
+  border-color: #a83328;
+}
+
+.oa-target-marker--ally .oa-target-plate {
+  border-color: #3a8f58;
+}
+
+.oa-target-name {
+  font-family: 'Georgia', 'Times New Roman', serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  color: #f0dfb2;
+  text-shadow: 0 1px 2px #000;
+}
+
+.oa-target-marker--hostile .oa-target-name {
+  color: #ffb8ae;
+}
+
+.oa-target-marker--ally .oa-target-name {
+  color: #a8f5c2;
+}
+
+.oa-target-marker--corpse .oa-target-name {
+  color: #b7ad9a;
+}
+
+.oa-target-hp {
+  width: 68px;
+  height: 5px;
+  background: #140c0a;
+  border: 1px solid #594423;
+  overflow: hidden;
+}
+
+.oa-target-hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #9a1e16 0%, #e64538 100%);
+  transition: width 140ms ease-out;
+}
+
+.oa-target-marker--ally .oa-target-hp-fill {
+  background: linear-gradient(90deg, #257a44 0%, #5ce08b 100%);
+}
+
 
 
 
