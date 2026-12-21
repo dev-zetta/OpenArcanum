@@ -402,6 +402,16 @@ export default class AssetLoader {
     return this.looseTopDirsLower.has(firstSeg)
   }
 
+  private toAssetProtocolUrl(src: string): string | null {
+    const clean = src.replaceAll('\\', '/').replace(/^\/+/, '')
+    if (!clean || clean.includes('..') || clean.includes(':')) return null
+    const encoded = clean
+      .split('/')
+      .map(seg => encodeURIComponent(seg))
+      .join('/')
+    return `asset://${encoded}`
+  }
+
   /**
    *
    * @param src
@@ -410,6 +420,23 @@ export default class AssetLoader {
   async loadFile(src: string | string[], encoding: BufferEncoding | null = null): Promise<string | Buffer | null> {
     const bridge = getDesktopAssetBridge()
     if (bridge) {
+      if (typeof fetch === 'function') {
+        const candidates = Array.isArray(src) ? src : [src]
+        for (const candidate of candidates) {
+          const url = this.toAssetProtocolUrl(candidate)
+          if (!url) continue
+          try {
+            const resp = await fetch(url)
+            if (resp.ok) {
+              if (encoding === 'utf8' || encoding === 'utf-8') return await resp.text()
+              const buf = Buffer.from(await resp.arrayBuffer())
+              return encoding ? buf.toString(encoding) : buf
+            }
+          } catch {
+            // Fall through to bridge if protocol fetch is unavailable in a test harness.
+          }
+        }
+      }
       const raw = await bridge.readFile(src)
       if (!raw) return null
       const buffer = Buffer.from(raw)
@@ -493,14 +520,10 @@ export default class AssetLoader {
    */
   async loadFileToBlob(src: string): Promise<Blob> {
     if (getDesktopAssetBridge() && typeof fetch === 'function') {
-      const clean = src.replaceAll('\\', '/').replace(/^\/+/, '')
-      if (clean && !clean.includes('..') && !clean.includes(':')) {
-        const encoded = clean
-          .split('/')
-          .map(seg => encodeURIComponent(seg))
-          .join('/')
+      const url = this.toAssetProtocolUrl(src)
+      if (url) {
         try {
-          const resp = await fetch(`asset://${encoded}`)
+          const resp = await fetch(url)
           if (resp.ok) {
             return await resp.blob()
           }
@@ -616,6 +639,20 @@ export default class AssetLoader {
     const profiler = rendererProfile.recording ? rendererProfile : authorityProfile
     const load = profiler.startElapsed()
     try {
+      if (getDesktopAssetBridge() && typeof fetch === 'function') {
+        const url = this.toAssetProtocolUrl(filePath)
+        if (url) {
+          try {
+            const resp = await fetch(url)
+            if (resp.ok) {
+              const text = await resp.text()
+              return JSON.parse(text.replace(/^\uFEFF/, ''))
+            }
+          } catch {
+            // Fall through to loadFile fallback.
+          }
+        }
+      }
       let data = await this.loadFile(filePath)
       if (!data) {
         return null
@@ -631,29 +668,27 @@ export default class AssetLoader {
     }
   }
 
-  /** Batched JSON loader that collapses hundreds of Electron IPC round-trips into chunked reads. */
+  /** Batched JSON loader using native asset:// protocol fetches in Electron (zero IPC). */
   async loadJsonFiles(filePaths: readonly string[]): Promise<(unknown | null)[]> {
     if (filePaths.length === 0) return []
-    const bridge = getDesktopAssetBridge()
-    if (!bridge || typeof bridge.readFiles !== 'function') {
-      return await Promise.all(filePaths.map(filePath => this.loadJsonFile(filePath)))
-    }
-    const results: (unknown | null)[] = new Array(filePaths.length).fill(null)
-    const CHUNK = 256
-    for (let start = 0; start < filePaths.length; start += CHUNK) {
-      const slice = filePaths.slice(start, start + CHUNK)
-      const raws = await bridge.readFiles(slice)
-      for (let i = 0; i < slice.length; i++) {
-        const raw = raws[i]
-        if (!raw) continue
-        try {
-          results[start + i] = JSON.parse(Buffer.from(raw).toString('utf8').replace(/^\uFEFF/, ''))
-        } catch (err) {
-          lle(slice[i], err)
+    if (getDesktopAssetBridge() && typeof fetch === 'function') {
+      const results: (unknown | null)[] = new Array(filePaths.length).fill(null)
+      const CONCURRENCY = 64
+      for (let start = 0; start < filePaths.length; start += CONCURRENCY) {
+        const end = Math.min(filePaths.length, start + CONCURRENCY)
+        const batch: Promise<void>[] = []
+        for (let i = start; i < end; i++) {
+          batch.push(
+            this.loadJsonFile(filePaths[i]!).then(val => {
+              results[i] = val
+            }),
+          )
         }
+        await Promise.all(batch)
       }
+      return results
     }
-    return results
+    return await Promise.all(filePaths.map(filePath => this.loadJsonFile(filePath)))
   }
 
   /** Compiles/reads a Sector.json into the runtime FlatBuffers binary cache for O(1) tile walkability & struct seeks. */
