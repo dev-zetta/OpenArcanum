@@ -200,6 +200,9 @@ export default class Render extends System {
     if (!sprite || sprite.loading) {
       return
     }
+    if ((entity as unknown as Record<string, unknown>).__clientFollowerControlled === true) {
+      return
+    }
 
     let update: VisualClass | null = null
 

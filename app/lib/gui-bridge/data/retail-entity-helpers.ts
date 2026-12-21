@@ -513,9 +513,11 @@ export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?:
                 sprite?: {
                   addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void
                   setPosition?: (x: number, y: number) => void
+                  setStage?: (stage: string) => void
                   change?: (visual: unknown) => Promise<void>
                   update?: (dtMs: number) => void
                   loading?: boolean
+                  stages?: Record<string, unknown>
                   iso?: { visible?: boolean; isoX?: number; isoY?: number }
                 }
               }
@@ -772,10 +774,12 @@ function startSmoothFollowerWalk(opts: {
   readonly sprite: {
     addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void
     setPosition?: (x: number, y: number) => void
+    setStage?: (stage: string) => void
     change?: (visual: unknown) => Promise<void>
     update?: (dtMs: number) => void
     loading?: boolean
-    iso?: { visible?: boolean }
+    stages?: Record<string, unknown>
+    iso?: { visible?: boolean; isoX?: number; isoY?: number }
   }
   readonly objectGroup: unknown
   readonly sortGroup: () => void
@@ -792,7 +796,8 @@ function startSmoothFollowerWalk(opts: {
   let segElapsed = 0
   let waitLoadMs = 0
   let walkAtlasReady = opts.visualCur.animation === 'Walk' && !opts.sprite.loading
-  let curDir = compassDirectionForDelta(path[1]![0] - path[0]![0], path[1]![1] - path[0]![1])
+  const initialLookIdx = Math.min(path.length - 1, 3)
+  let curDir = compassDirectionForDelta(path[initialLookIdx]![0] - path[0]![0], path[initialLookIdx]![1] - path[0]![1])
   const tween: FollowerWalkTween = {
     rafId: null,
     curX: path[0]![0],
@@ -867,14 +872,18 @@ function startSmoothFollowerWalk(opts: {
         opts.baseLocation.x = Math.round(entered[0])
         opts.baseLocation.y = Math.round(entered[1])
       }
+      const lookIdx = Math.min(path.length - 1, segIdx + 3)
       const nextDir = compassDirectionForDelta(
-        path[segIdx + 1]![0] - path[segIdx]![0],
-        path[segIdx + 1]![1] - path[segIdx]![1],
+        path[lookIdx]![0] - path[segIdx]![0],
+        path[lookIdx]![1] - path[segIdx]![1],
       )
       if (nextDir !== curDir) {
         curDir = nextDir
         opts.visualCur.stage = curDir
-        if (typeof opts.sprite.change === 'function') {
+        if (typeof opts.sprite.setStage === 'function' && opts.sprite.stages?.[curDir]) {
+          // Switch directional stage in-place without reloading the Walk atlas or resetting frame 0!
+          opts.sprite.setStage(curDir)
+        } else if (typeof opts.sprite.change === 'function') {
           void opts.sprite.change(opts.visualCur).catch(() => {})
         }
       }
@@ -900,11 +909,13 @@ function startSmoothFollowerWalk(opts: {
       opts.sprite.update?.(dt)
     }
     opts.sortGroup()
+    const renderedX = typeof opts.sprite.iso?.isoX === 'number' ? opts.sprite.iso.isoX / 40 : cx
+    const renderedY = typeof opts.sprite.iso?.isoY === 'number' ? opts.sprite.iso.isoY / 40 : cy
     recordFollowerMotionSample({
       t: Math.round(now),
       name: opts.name,
-      x: Number(cx.toFixed(3)),
-      y: Number(cy.toFixed(3)),
+      x: Number(renderedX.toFixed(3)),
+      y: Number(renderedY.toFixed(3)),
       anim: opts.visualCur.animation ?? 'Walk',
       dir: curDir,
     })

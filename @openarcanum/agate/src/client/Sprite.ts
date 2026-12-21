@@ -1081,14 +1081,17 @@ export default class Sprite {
     if (stage === this.stage) {
       return
     }
+    if (!this.stages?.[stage]) {
+      return
+    }
 
     lll(`Changing to stage ${stage}`)
     this.stage = stage
-    //let { stageKey, frameKey } = this.generateKeys()
-    //
-    //this.stageKey = stageKey
-
-    this.setFrame(this.frame)
+    const sheet = this.spritesheet
+    if (sheet && sheet.totalFrames > 0) {
+      const clamped = Math.min(this.frame, sheet.totalFrames - 1)
+      this.setFrame(clamped)
+    }
   }
 
   /**
