@@ -2100,9 +2100,14 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
       ;(base.flags as { add?: (f: string) => void } | undefined)?.add?.('Off')
       ;(base.flags as { add?: (f: string) => void } | undefined)?.add?.('Inventory')
       const iso = (
-        found.visual as { classes?: { current?: { sprite?: { iso?: { visible?: boolean } } } } } | undefined
+        found.visual as
+          | { classes?: { current?: { sprite?: { iso?: { visible?: boolean; eventMode?: string } } } } }
+          | undefined
       )?.classes?.current?.sprite?.iso
-      if (iso) iso.visible = false
+      if (iso) {
+        iso.visible = false
+        iso.eventMode = 'none'
+      }
       const proto = (base as { prototype?: number }).prototype
       if (entType === 'Gold' || /^gold(\s+coins?)?$/i.test(displayName)) {
         const coins = Math.max(1, (found as { gold?: { quantity?: number } }).gold?.quantity ?? 1)

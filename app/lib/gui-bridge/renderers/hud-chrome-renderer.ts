@@ -808,7 +808,8 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
     const hpBarUrl = mgr.getSprite('FollowerFrameHP')?.url ?? null
     const ftBarUrl = mgr.getSprite('FollowerFrameFT')?.url ?? null
     const companions = b.latestCompanions?.companions ?? []
-    const partyPeers = snap?.partyActors ?? []
+    // Original Arcanum 1.0.7.4 top-left portrait stack shows only followers / other party members, never the local player.
+    const partyPeers = (snap?.partyActors ?? []).filter(peer => peer.actorId !== snap?.actor.actorId)
     const cards: string[] = []
     for (const comp of companions.slice(0, 5)) {
       const res = b.latestResources?.actors.find(a => a.id === comp.id)

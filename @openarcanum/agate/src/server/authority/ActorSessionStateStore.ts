@@ -210,6 +210,28 @@ export function createDefaultActorSessionRecord(actorId: string, name?: string):
     rumors: [],
     inventory: [
       {
+        id: `starter-suit-${actorId}`,
+        name: 'Smoking Jacket',
+        category: 'armor',
+        quantity: 1,
+        condition: 100,
+        maxCondition: 100,
+        weight: 20,
+        baseValue: 50,
+        identified: true,
+      },
+      {
+        id: `starter-boots-${actorId}`,
+        name: 'Boots',
+        category: 'armor',
+        quantity: 1,
+        condition: 100,
+        maxCondition: 100,
+        weight: 10,
+        baseValue: 15,
+        identified: true,
+      },
+      {
         id: `starter-dagger-${actorId}`,
         name: 'Rusty Dagger',
         category: 'weapon',

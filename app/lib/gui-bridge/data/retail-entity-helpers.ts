@@ -365,13 +365,47 @@ export function getUnifiedInventoryItems(b: AuthoritativeGuiBridge): ItemRow[] {
       baseRows.push(extra)
     }
   }
+  // Original Arcanum 1.0.7.4 starts every character wearing their starting suit/dress and boots
+  // (plus starting dagger if carried) rather than naked. Apply once on fresh session start.
+  if (!b.startingEquipmentApplied && baseRows.length > 0) {
+    b.startingEquipmentApplied = true
+    if (b.localEquippedSlots.size === 0) {
+      const hasNativeEquipped = baseRows.some(r => Boolean(r.equippedSlot))
+      if (!hasNativeEquipped) {
+        const suitRow = baseRows.find(
+          r => r.id.startsWith('starter-suit-') || /smoking jacket|fancy suit|fine dress/i.test(r.label),
+        )
+        if (suitRow) {
+          const isFemale = b.heroIdentity.gender === 'Female'
+          const equippedSuit: ItemRow = {
+            ...suitRow,
+            label: isFemale && suitRow.id.startsWith('starter-suit-') ? 'Fine Dress' : suitRow.label,
+            type: 'Armor',
+            prototypeId: suitRow.prototypeId ?? 8069,
+            equippedSlot: 'torso',
+          }
+          b.localEquippedSlots.set('torso', equippedSuit)
+        }
+        const bootsRow = baseRows.find(r => r.id.startsWith('starter-boots-') || /\bboots?\b/i.test(r.label))
+        if (bootsRow) {
+          b.localEquippedSlots.set('boots', { ...bootsRow, type: 'Armor', equippedSlot: 'boots' })
+        }
+        const weaponRow = baseRows.find(r => r.id.startsWith('starter-dagger-'))
+        if (weaponRow) {
+          b.localEquippedSlots.set('weapon', { ...weaponRow, type: 'Weapon', equippedSlot: 'weapon' })
+        }
+      }
+    }
+  }
   const equippedSlotByItem = new Map<string, EquipmentSlot>()
   for (const [slot, item] of b.localEquippedSlots.entries()) {
     equippedSlotByItem.set(item.id, slot)
   }
   return baseRows.map(row => {
     const localSlot = equippedSlotByItem.get(row.id)
-    return localSlot && !row.equippedSlot ? { ...row, equippedSlot: localSlot } : row
+    if (!localSlot || row.equippedSlot) return row
+    const eq = b.localEquippedSlots.get(localSlot)
+    return { ...row, ...(eq?.prototypeId !== undefined ? { prototypeId: eq.prototypeId } : {}), label: eq?.label ?? row.label, equippedSlot: localSlot }
   })
 }
 

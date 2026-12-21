@@ -474,6 +474,7 @@ export class AuthoritativeGuiBridge {
   readonly recordedRumors: string[] = []
   readonly knownRumorIds = new Set<number>()
   readonly localEquippedSlots = new Map<EquipmentSlot, ItemRow>()
+  startingEquipmentApplied = false
   readonly recruitedFollowerOrders = new Map<string, 'follow' | 'wait'>()
   readonly recruitedFollowerEntities = new Map<string, Record<string, unknown>>()
   readonly retailCombatStats = new Map<string, { hp: number; maxHp: number }>()
@@ -1285,13 +1286,19 @@ export class AuthoritativeGuiBridge {
     if (this.disposed || !gameObject || typeof gameObject !== 'object') return
     const data = (gameObject as { data?: Record<string, unknown> }).data
     if (!data || data.scriptOff === true) return
-    const t = typeof data.type === 'string' ? data.type : ''
+    const baseType = (data.base as { type?: unknown } | undefined)?.type
+    const t = typeof baseType === 'string' ? baseType : typeof data.type === 'string' ? data.type : ''
     const subTrans = this.lookupSubMapTransition(data)
-    const spClick = typeof data.sourcePath === 'string' ? data.sourcePath.toLowerCase() : ''
+    const sourcePath =
+      typeof data.sourcePath === 'string' && data.sourcePath
+        ? data.sourcePath
+        : typeof data.id === 'string'
+          ? data.id
+          : ''
+    const spClick = sourcePath.toLowerCase()
     const isAltarScenery = PAGAN_GOD_ALTARS.some(a => a.uuids.some(u => spClick.includes(u)))
     if (!t || t === 'Tile' || t === 'Facade' || (t === 'Scenery' && !subTrans && !isAltarScenery) || t === 'Wall')
       return
-    const sourcePath = typeof data.sourcePath === 'string' ? data.sourcePath : ''
     if (!sourcePath) return
     if (!subTrans && t !== 'Container') {
       const clientAny = this.client as unknown as {

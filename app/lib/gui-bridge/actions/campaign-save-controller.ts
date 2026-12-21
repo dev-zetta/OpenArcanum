@@ -291,6 +291,7 @@ export async function loadCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
     )
   }
   if (Array.isArray(payload.localEquippedSlots)) {
+    b.startingEquipmentApplied = true
     b.localEquippedSlots.clear()
     for (const pair of payload.localEquippedSlots) {
       if (Array.isArray(pair) && typeof pair[0] === 'string' && pair[1] && typeof pair[1] === 'object') {

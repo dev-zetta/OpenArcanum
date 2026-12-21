@@ -84,7 +84,8 @@ guiManager: GameClient['guiManager'],
                                                         ? 1000
                                                         : lower.includes('jacket') ||
                                                             lower.includes('suit') ||
-                                                            lower.includes('coat')
+                                                            lower.includes('coat') ||
+                                                            lower.includes('dress')
                                                           ? 2020
                                                           : lower.includes('armor') ||
                                                               lower.includes('leather') ||
