@@ -744,6 +744,9 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
       headers.set('Access-Control-Allow-Origin', 'serve://app')
       headers.set('Cross-Origin-Resource-Policy', 'cross-origin')
       headers.set('Cache-Control', 'public, max-age=3600')
+    } else if (settings.scheme === 'serve') {
+      // Never cache local Ember/Vite index.html or UI bundles across launches.
+      headers.set('Cache-Control', 'no-store, no-cache, must-revalidate')
     }
     return recorded(
       new Response(request.method === 'HEAD' ? null : response.body, {
