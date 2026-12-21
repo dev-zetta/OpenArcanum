@@ -2177,6 +2177,208 @@ html[data-oa-parity-800x600="true"] {
   color: #ffd97d;
 }
 
+/* ==========================================================================
+   Milestone AG — World-Space Combat Visual FX & Floating Feedback Overlay
+   ========================================================================== */
+
+.oa-combat-vfx-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 420;
+}
+
+@keyframes oa-combat-float-rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.86);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.06);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -34px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -52px) scale(0.95);
+  }
+}
+
+.oa-combat-float {
+  position: absolute;
+  font-family: 'Georgia', 'Times New Roman', serif;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  text-shadow:
+    -1px -1px 0 #090604,
+    1px -1px 0 #090604,
+    -1px 1px 0 #090604,
+    1px 1px 0 #090604,
+    0 2px 6px rgba(0, 0, 0, 0.85);
+  animation: oa-combat-float-rise 1.1s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.oa-combat-float--damage {
+  color: #ff5b4d;
+  font-size: 16px;
+}
+
+.oa-combat-float--crit {
+  color: #ffd85c;
+  font-size: 19px;
+  text-shadow:
+    -1px -1px 0 #3a0804,
+    1px 1px 0 #3a0804,
+    0 0 10px rgba(255, 110, 40, 0.9);
+}
+
+.oa-combat-float--miss {
+  color: #c8bfa8;
+  font-size: 13px;
+  font-style: italic;
+}
+
+.oa-combat-float--spell {
+  color: #d396ff;
+  font-size: 17px;
+  text-shadow:
+    -1px -1px 0 #1c072e,
+    1px 1px 0 #1c072e,
+    0 0 10px rgba(180, 95, 255, 0.85);
+}
+
+.oa-combat-float--heal {
+  color: #6df29c;
+  font-size: 15px;
+  text-shadow:
+    -1px -1px 0 #062814,
+    1px 1px 0 #062814,
+    0 0 8px rgba(70, 235, 130, 0.75);
+}
+
+.oa-combat-float--xp {
+  color: #f8d86b;
+  font-size: 14px;
+  letter-spacing: 0.7px;
+}
+
+.oa-combat-float--status {
+  color: #ffae42;
+  font-size: 12.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.9px;
+}
+
+.oa-combat-float--follower {
+  color: #f2a95c;
+  font-size: 14px;
+}
+
+.oa-combat-float--enemy-hit {
+  color: #ff3838;
+  font-size: 16px;
+}
+
+@keyframes oa-combat-tracer-flash {
+  0% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.oa-combat-tracer {
+  position: absolute;
+  height: 2px;
+  transform-origin: 0 50%;
+  border-radius: 2px;
+  animation: oa-combat-tracer-flash 240ms ease-out forwards;
+}
+
+.oa-combat-tracer--firearm {
+  height: 2px;
+  background: linear-gradient(90deg, rgba(255, 240, 180, 0.15) 0%, #ffe690 60%, #ffffff 100%);
+  box-shadow: 0 0 6px rgba(255, 210, 90, 0.85);
+}
+
+.oa-combat-tracer--bow {
+  height: 2px;
+  background: linear-gradient(90deg, rgba(190, 150, 95, 0.15) 0%, #e6c68a 75%, #fff5dc 100%);
+}
+
+.oa-combat-tracer--thrown {
+  height: 3px;
+  background: linear-gradient(90deg, rgba(255, 140, 50, 0.15) 0%, #ff9838 75%, #ffe0a0 100%);
+}
+
+.oa-combat-tracer--arcane {
+  height: 3px;
+  background: linear-gradient(90deg, rgba(145, 70, 255, 0.15) 0%, #c980ff 65%, #f5dcff 100%);
+  box-shadow: 0 0 10px rgba(185, 95, 255, 0.9);
+}
+
+.oa-combat-tracer--fire {
+  height: 4px;
+  background: linear-gradient(90deg, rgba(255, 80, 20, 0.2) 0%, #ff7828 60%, #fff0a8 100%);
+  box-shadow: 0 0 12px rgba(255, 110, 30, 0.95);
+}
+
+@keyframes oa-combat-burst-pop {
+  0% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.65);
+  }
+}
+
+.oa-combat-burst {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  animation: oa-combat-burst-pop 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.oa-combat-burst--melee {
+  border: 2px solid rgba(255, 92, 70, 0.9);
+  box-shadow: 0 0 12px rgba(255, 70, 45, 0.65);
+}
+
+.oa-combat-burst--ranged {
+  border: 2px solid rgba(255, 224, 120, 0.95);
+  box-shadow: 0 0 14px rgba(255, 185, 65, 0.75);
+}
+
+.oa-combat-burst--arcane {
+  border: 2px solid rgba(210, 130, 255, 0.95);
+  background: radial-gradient(circle, rgba(190, 95, 255, 0.35) 0%, transparent 70%);
+  box-shadow: 0 0 18px rgba(175, 80, 255, 0.85);
+}
+
+.oa-combat-burst--fire {
+  border: 2px solid rgba(255, 135, 45, 0.95);
+  background: radial-gradient(circle, rgba(255, 110, 30, 0.45) 0%, transparent 72%);
+  box-shadow: 0 0 20px rgba(255, 95, 25, 0.9);
+}
+
+.oa-combat-burst--heal {
+  border: 2px solid rgba(95, 245, 150, 0.92);
+  background: radial-gradient(circle, rgba(80, 235, 135, 0.32) 0%, transparent 72%);
+  box-shadow: 0 0 16px rgba(70, 225, 125, 0.75);
+}
+
 
 
 

@@ -33,6 +33,7 @@ import {
   deriveCreatedStats,
 } from '../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import type GuiWidget from '../pods/components/gui-widget/component'
+import { disposeCombatVfxLayer } from './gui-bridge/actions/combat-vfx-overlay'
 import type GuiButton from '../pods/components/gui-button/component'
 import type GuiPropertyGauge from '../pods/components/gui-property-gauge/component'
 import { preloadStandardBitmapFonts, renderBitmapTextHtml } from './arcanum-bitmap-font'
@@ -1625,6 +1626,7 @@ export class AuthoritativeGuiBridge {
       document.querySelector('[data-oa-follower-stack]')?.remove()
       document.querySelector('[data-oa-window-chrome]')?.remove()
     }
+    disposeCombatVfxLayer()
     this.unbindClientEvents()
     this.controller.audio.dispose()
   }

@@ -8,6 +8,13 @@ import type {
 } from '@openarcanum/agate/browser'
 import type { EquipmentSlot, ItemRow } from '../../../types/runtime'
 import type { ActiveCharacterInjury } from '../types'
+import {
+  flashActorSprite,
+  getHeroTile,
+  spawnFloatingCombatText,
+  spawnImpactBurst,
+  spawnProjectileTracer,
+} from './combat-vfx-overlay'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -37,6 +44,9 @@ export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
     if (equippedTorso) b.degradeItemDurability(equippedTorso, 2)
     const armorMitigation = equippedTorso && (b.getItemDurability(equippedTorso)?.condition ?? 100) > 0 ? 2 : 0
     enemyCounterDamage = Math.max(1, Math.round((5 - armorMitigation) * (hasVelorien ? 0.7 : 1)))
+    const [hx, hy] = getHeroTile(b)
+    spawnImpactBurst(b, hx, hy, 'melee')
+    spawnFloatingCombatText(b, hx, hy, `-${enemyCounterDamage}`, 'enemy-hit')
     b.pushLog(`${nearbyHostile.name} counter-attacks during the enemy turn for ${enemyCounterDamage} dmg!`)
   }
   const vm = b.controller.viewModel
@@ -963,6 +973,9 @@ export async function useMedicalHealSkill(b: AuthoritativeGuiBridge, options?: {
   if (scarsRemoved > 0) summaryParts.push(`erased ${scarsRemoved} old scar(s)`)
   if (poisonCleared) summaryParts.push('purged venom')
   b.pushLog(`Applied Medical Heal skill (${summaryParts.join(' · ')})!`)
+  const [hx, hy] = getHeroTile(b)
+  spawnImpactBurst(b, hx, hy, 'heal')
+  spawnFloatingCombatText(b, hx, hy, `+${healedHp} HP`, 'heal')
   b.scheduleSync(0)
   return {
     ok: true,
@@ -1183,6 +1196,11 @@ export async function useConsumableItem(b: AuthoritativeGuiBridge, itemName: str
   if (res?.wokeUp) parts.push('Regained consciousness')
   if (res?.buff) parts.push(res.buff.label)
   b.pushLog(`Used ${cleanName}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}.`)
+  if (parts.length > 0) {
+    const [hx, hy] = getHeroTile(b)
+    spawnImpactBurst(b, hx, hy, 'heal')
+    spawnFloatingCombatText(b, hx, hy, parts[0]!, 'heal')
+  }
   b.scheduleSync(0)
   const vm = b.controller.viewModel
   return {
@@ -1593,6 +1611,11 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
           : `CRITICAL MISS! Self-hit with ${weaponName} for ${selfDamage} HP and ${selfFatigueDamage} FT (0 XP)!`
     b.lastCriticalCallout = fumbleMsg
     b.pushLog(fumbleMsg)
+    spawnFloatingCombatText(b, tx, ty, 'FUMBLE!', 'miss')
+    if (selfDamage > 0) {
+      const [hx, hy] = getHeroTile(b)
+      spawnFloatingCombatText(b, hx, hy, `-${selfDamage}`, 'enemy-hit', { delayMs: 80 })
+    }
     b.scheduleSync(0)
     const vmMiss = b.controller.viewModel
     return {
@@ -1683,6 +1706,35 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   const totalDmg = heroDamage + followerDamage
   stats.hp = Math.max(0, stats.hp - totalDmg)
 
+  // Milestone AG: World-space combat VFX (tracer, impact burst, hit-flash, floating numbers)
+  const heroTileNow = getHeroTile(b)
+  if (rangedKind) {
+    spawnProjectileTracer(b, heroTileNow, [tx, ty], rangedKind)
+    spawnImpactBurst(b, tx, ty, 'ranged')
+  } else {
+    spawnImpactBurst(b, tx, ty, 'melee')
+  }
+  if (heroDamage <= 0) {
+    spawnFloatingCombatText(b, tx, ty, 'MISS', 'miss')
+  } else {
+    flashActorSprite(found, criticalTier === 'critical-hit' ? 0xffbb33 : 0xff6655, 160)
+    spawnFloatingCombatText(
+      b,
+      tx,
+      ty,
+      criticalTier === 'critical-hit' || fateUsed ? `CRIT -${heroDamage}!` : `-${heroDamage}`,
+      criticalTier === 'critical-hit' || fateUsed ? 'crit' : 'damage',
+    )
+  }
+  if (targetStunned) {
+    spawnFloatingCombatText(b, tx, ty, 'STUNNED', 'status', { offsetY: -20, delayMs: 90 })
+  } else if (targetKnockedDown) {
+    spawnFloatingCombatText(b, tx, ty, 'KNOCKDOWN', 'status', { offsetY: -20, delayMs: 90 })
+  }
+  if (followerDamage > 0) {
+    spawnFloatingCombatText(b, tx, ty, `-${followerDamage}`, 'follower', { offsetX: 28, offsetY: -8, delayMs: 120 })
+  }
+
   const attackDescParts: string[] = []
   if (rangedKind) {
     attackDescParts.push(`Fired ${weaponName}${shotsFired > 1 ? ` (${shotsFired}x Expert Volley)` : ''}`)
@@ -1742,6 +1794,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   if (stats.hp <= 0) {
     killed = true
     xpAwarded = isAnimal ? 65 : 110
+    spawnFloatingCombatText(b, tx, ty, `+${xpAwarded} XP`, 'xp', { offsetY: -26, delayMs: 220 })
     b.retailKills++
     b.retailXpEarned += xpAwarded
     critter.deathTime = 1

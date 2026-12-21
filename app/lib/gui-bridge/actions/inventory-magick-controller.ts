@@ -17,6 +17,13 @@ import {
   SCHEMATIC_DISCIPLINE_FALLBACK,
 } from '../data/archive-schematic-catalog'
 import { isSpellKnownInSet } from '../dom-helpers'
+import {
+  flashActorSprite,
+  getHeroTile,
+  spawnFloatingCombatText,
+  spawnImpactBurst,
+  spawnProjectileTracer,
+} from './combat-vfx-overlay'
 
 export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge, 
   queryOrId: string,
@@ -759,6 +766,14 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
       b.retailCombatStats.set(sourceId, stats)
     }
     stats.hp = Math.max(0, stats.hp - spellDamage)
+    const targetLoc = (found.base as { location?: { x?: number; y?: number } } | undefined)?.location
+    const stx = Math.round(targetLoc?.x ?? pLoc[0])
+    const sty = Math.round(targetLoc?.y ?? pLoc[1])
+    const isFireSpell = /fire|flame|molten|hell/i.test(def.name)
+    spawnProjectileTracer(b, getHeroTile(b), [stx, sty], isFireSpell ? 'fire' : 'arcane')
+    spawnImpactBurst(b, stx, sty, isFireSpell ? 'fire' : 'arcane')
+    flashActorSprite(found, isFireSpell ? 0xff8833 : 0xc070ff, 180)
+    spawnFloatingCombatText(b, stx, sty, `-${spellDamage}`, 'spell')
     b.pushLog(`Cast ${def.name} on ${displayName} for ${spellDamage} arcane dmg!`)
 
     let killed = false
@@ -766,6 +781,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     if (stats.hp <= 0) {
       killed = true
       xpAwarded = isAnimal ? 65 : 110
+      spawnFloatingCombatText(b, stx, sty, `+${xpAwarded} XP`, 'xp', { offsetY: -26, delayMs: 220 })
       b.retailKills++
       b.retailXpEarned += xpAwarded
       critter.deathTime = 1
@@ -874,6 +890,15 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     }
   }
   const healedHp = typeof betaRes.healedHp === 'number' ? betaRes.healedHp : 0
+  if (healedHp > 0) {
+    const [hx, hy] = getHeroTile(b)
+    spawnImpactBurst(b, hx, hy, 'heal')
+    spawnFloatingCombatText(b, hx, hy, `+${healedHp} HP`, 'heal')
+  } else if (def.effectCategory === 'summon' || def.effectCategory === 'buff') {
+    const [hx, hy] = getHeroTile(b)
+    spawnImpactBurst(b, hx, hy, 'arcane')
+    spawnFloatingCombatText(b, hx, hy, def.name, 'spell')
+  }
   if (def.effectCategory === 'summon') {
     const maintainedList = b.controller.viewModel.snapshot?.actor.maintainedSpells ?? []
     const matchedMaint = [...maintainedList].reverse().find(m => Number(m.spellId) === def.spellId)
