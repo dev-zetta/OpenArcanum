@@ -466,15 +466,16 @@ export default class IsoSprite extends PIXI.Sprite {
   set isoDepth(_depth: number) {}
 
   updateDepth() {
-    // Order by the projected ground contact point, in screen pixels. The
-    // converted object offset is already in screen pixels; dividing it by a
-    // tile width mixed units and placed wall decorations behind their walls.
-    // Elevation moves the artwork above its ground point, not into another row.
+    // Order primarily by projected isometric ground row (`ground.y`, 20px per tile),
+    // keeping `offset.y` strictly as a sub-tile tiebreaker so wall decorations stay
+    // in front of their own wall without large artwork offsets pushing staircases or
+    // actors across tile-row boundaries in front of foreground walls.
     // Arcanum.exe object_render (0x0043B390) places OF_FLAT objects in a lower
-    // Z-band (200M) below all standing non-flat objects (600M), and 0x004F20A0
-    // places Flat Scenery.UnderAll below ordinary Flat objects.
+    // Z-band below all standing non-flat objects, and 0x004F20A0 places Flat
+    // Scenery.UnderAll below ordinary Flat objects.
     const ground = this.projector.projectXY(this._isoPosition)
-    let depth = ground.y + (this.offset ? this.offset.y : 0)
+    const subTileOffset = this.offset ? Math.max(-450, Math.min(450, this.offset.y * 4)) : 0
+    let depth = ground.y * 100 + subTileOffset
     const entity = (
       this as IsoSprite & {
         data?: {

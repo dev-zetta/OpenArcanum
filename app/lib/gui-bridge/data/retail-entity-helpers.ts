@@ -523,25 +523,155 @@ export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?:
       base.location.x = chosen[0]
       base.location.y = chosen[1]
     }
-    const sprite = (
+    const visualCur = (
       ent.visual as
         | {
             classes?: {
               current?: {
+                animation?: string
+                stage?: string
                 sprite?: {
                   addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void
+                  setPosition?: (x: number, y: number) => void
+                  change?: (visual: unknown) => Promise<void>
+                  update?: (dtMs: number) => void
+                  loading?: boolean
                   iso?: { visible?: boolean }
                 }
               }
             }
           }
         | undefined
-    )?.classes?.current?.sprite
-    if (sprite?.addToScene && clientAny.map.objectGroup) {
-      sprite.addToScene(clientAny.map.objectGroup, chosen[0] * 40, chosen[1] * 40, 0, base.offset ?? null)
-      if (sprite.iso) sprite.iso.visible = true
-      clientAny.scene?.sortGroup?.(clientAny.map.objectGroup)
+    )?.classes?.current
+    const sprite = visualCur?.sprite
+    if (sprite && clientAny.map.objectGroup) {
+      const shouldSnap = Boolean(forceSnapNear) || !sameMap || dist > 14 || typeof requestAnimationFrame !== 'function'
+      if (shouldSnap) {
+        cancelFollowerWalkTween(ent)
+        sprite.addToScene?.(clientAny.map.objectGroup, chosen[0] * 40, chosen[1] * 40, 0, base.offset ?? null)
+        if (sprite.iso) sprite.iso.visible = true
+        clientAny.scene?.sortGroup?.(clientAny.map.objectGroup)
+      } else {
+        startSmoothFollowerWalk({
+          entity: ent,
+          visualCur,
+          sprite,
+          objectGroup: clientAny.map.objectGroup,
+          sortGroup: () => clientAny.scene?.sortGroup?.(clientAny.map!.objectGroup),
+          fromX: curX,
+          fromY: curY,
+          toX: chosen[0],
+          toY: chosen[1],
+          offset: base.offset ?? null,
+        })
+      }
     }
     idx++
   }
+}
+
+interface FollowerWalkTween {
+  rafId: number | null
+  curX: number
+  curY: number
+  cancelled: boolean
+}
+
+const activeFollowerWalkTweens = new WeakMap<object, FollowerWalkTween>()
+
+function cancelFollowerWalkTween(entity: object): void {
+  const prev = activeFollowerWalkTweens.get(entity)
+  if (prev) {
+    prev.cancelled = true
+    if (prev.rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(prev.rafId)
+    }
+    activeFollowerWalkTweens.delete(entity)
+  }
+}
+
+function compassDirectionForDelta(dx: number, dy: number): string {
+  const angle = Math.atan2(dy, dx) * (180 / Math.PI)
+  if (angle >= -22.5 && angle < 22.5) return 'East'
+  if (angle >= 22.5 && angle < 67.5) return 'SouthEast'
+  if (angle >= 67.5 && angle < 112.5) return 'South'
+  if (angle >= 112.5 && angle < 157.5) return 'SouthWest'
+  if (angle >= 157.5 || angle < -157.5) return 'West'
+  if (angle >= -157.5 && angle < -112.5) return 'NorthWest'
+  if (angle >= -112.5 && angle < -67.5) return 'North'
+  return 'NorthEast'
+}
+
+function startSmoothFollowerWalk(opts: {
+  readonly entity: object
+  readonly visualCur: { animation?: string; stage?: string }
+  readonly sprite: {
+    addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void
+    setPosition?: (x: number, y: number) => void
+    change?: (visual: unknown) => Promise<void>
+    update?: (dtMs: number) => void
+    loading?: boolean
+    iso?: { visible?: boolean }
+  }
+  readonly objectGroup: unknown
+  readonly sortGroup: () => void
+  readonly fromX: number
+  readonly fromY: number
+  readonly toX: number
+  readonly toY: number
+  readonly offset: unknown
+}): void {
+  const existing = activeFollowerWalkTweens.get(opts.entity)
+  const startX = existing ? existing.curX : opts.fromX
+  const startY = existing ? existing.curY : opts.fromY
+  cancelFollowerWalkTween(opts.entity)
+
+  const dist = Math.hypot(opts.toX - startX, opts.toY - startY)
+  if (dist < 0.05) return
+
+  const dir = compassDirectionForDelta(opts.toX - startX, opts.toY - startY)
+  const durationMs = Math.max(220, Math.min(2400, Math.round(dist * 280)))
+  const tween: FollowerWalkTween = { rafId: null, curX: startX, curY: startY, cancelled: false }
+  activeFollowerWalkTweens.set(opts.entity, tween)
+
+  opts.visualCur.animation = 'Walk'
+  opts.visualCur.stage = dir
+  if (typeof opts.sprite.change === 'function') {
+    void opts.sprite.change(opts.visualCur).catch(() => {})
+  }
+  if (opts.sprite.iso) opts.sprite.iso.visible = true
+
+  let lastTs = performance.now()
+  let elapsed = 0
+  const tick = (now: number) => {
+    if (tween.cancelled) return
+    const dt = Math.min(100, Math.max(0, now - lastTs))
+    lastTs = now
+    elapsed += dt
+    const t = Math.min(1, elapsed / durationMs)
+    const cx = startX + (opts.toX - startX) * t
+    const cy = startY + (opts.toY - startY) * t
+    tween.curX = cx
+    tween.curY = cy
+    if (typeof opts.sprite.setPosition === 'function') {
+      opts.sprite.setPosition(cx * 40, cy * 40)
+    } else {
+      opts.sprite.addToScene?.(opts.objectGroup, cx * 40, cy * 40, 0, opts.offset)
+    }
+    if (!opts.sprite.loading) {
+      opts.sprite.update?.(dt)
+    }
+    opts.sortGroup()
+    if (t < 1) {
+      tween.rafId = requestAnimationFrame(tick)
+    } else {
+      activeFollowerWalkTweens.delete(opts.entity)
+      opts.visualCur.animation = 'Stand'
+      opts.visualCur.stage = dir
+      if (typeof opts.sprite.change === 'function') {
+        void opts.sprite.change(opts.visualCur).catch(() => {})
+      }
+    }
+  }
+  tween.rafId = requestAnimationFrame(tick)
 }

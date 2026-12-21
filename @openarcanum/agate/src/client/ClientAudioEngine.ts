@@ -193,41 +193,31 @@ export class WebAudioBusBackend implements AudioBusBackend {
     this.stopLoopingTrack(options.category)
 
     if (options.url) {
-      try {
-        let buffer = this.#buffers.get(options.url)
-        if (!buffer) {
-          const res = await fetch(options.url)
-          if (res.ok) {
-            const bytes = await res.arrayBuffer()
-            if (bytes.byteLength <= 32 * 1024 * 1024) {
-              buffer = await this.#context.decodeAudioData(bytes)
-              this.#buffers.set(options.url, buffer)
-            }
+      // Stream looping music/ambient tracks via HTMLAudioElement to avoid blocking
+      // main-thread decodeAudioData on large 20-30 MiB retail .wav soundtrack files.
+      if (typeof Audio !== 'undefined') {
+        try {
+          const el = new Audio(options.url)
+          el.loop = true
+          el.volume = Math.max(0, Math.min(1, options.gain))
+          const playPromise = el.play()
+          if (playPromise && typeof playPromise.catch === 'function') {
+            void playPromise.catch(() => {})
           }
-        }
-        if (buffer && !this.#disposed && this.#context) {
-          const source = this.#context.createBufferSource()
-          const gainNode = this.#context.createGain()
-          source.buffer = buffer
-          source.loop = true
-          gainNode.gain.setValueAtTime(Math.max(0, Math.min(1, options.gain)), this.#context.currentTime)
-          source.connect(gainNode)
-          gainNode.connect(bus)
-          source.start()
           this.#activeLoops.set(options.category, {
             soundId: options.soundId,
             stop: () => {
               try {
-                source.stop()
-                source.disconnect()
-                gainNode.disconnect()
+                el.pause()
+                el.currentTime = 0
+                el.src = ''
               } catch {}
             },
           })
           return true
+        } catch {
+          // Fall through to WebAudio procedural pad
         }
-      } catch {
-        // Fall through to subtle procedural chamber/ambient pad
       }
     }
 

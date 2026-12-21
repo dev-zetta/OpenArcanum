@@ -24,21 +24,38 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
   const q = queryOrId.trim().replace(/^area:/i, '')
   if (!q) return { ok: false, error: 'Expected overland destination name or area id' }
   const qLower = q.toLowerCase().replace(/^loc:/, '').replace(/-/g, ' ')
-  if (qLower === 'void' || qLower === 'the void' || qLower === 'loc:the void') {
-    const switched = await b.transitionToSubMap('Void', 1049, 1049, 'The Void — Central Nexus Island')
+  const directSubMaps: readonly {
+    readonly match: (q: string) => boolean
+    readonly mapId: string
+    readonly tile: readonly [number, number]
+    readonly name: string
+    readonly music: string
+    readonly areaId: number
+  }[] = [
+    { match: s => s === 'void' || s === 'the void' || s === 'loc:the void', mapId: 'Void', tile: [1049, 1049], name: 'The Void — Central Nexus Island', music: 'music:void', areaId: 99 },
+    { match: s => s.includes('schuyler'), mapId: 'PSchuylers Lev 1-fixed', tile: [79, 88], name: 'P. Schuyler & Sons — Basement Level 1', music: 'music:tarant', areaId: 101 },
+    { match: s => s.includes('bates mansion'), mapId: 'Bates Mansion Lev 1', tile: [93, 107], name: "Gilbert Bates' Mansion — Ground Floor", music: 'music:tarant', areaId: 102 },
+    { match: s => s.includes('black mountain mines interior') || s === 'bmc', mapId: 'BMC', tile: [124, 672], name: 'The Black Mountain Mines — Level 1', music: 'music:wheel-clan', areaId: 103 },
+    { match: s => s.includes('tulla interior'), mapId: 'Tulla Interior', tile: [221, 507], name: 'Tulla — Great Hall of the Mage-Masters', music: 'music:tulla', areaId: 104 },
+    { match: s => s.includes('vendigroth underground'), mapId: 'Vendigroth Underground', tile: [2038, 2051], name: 'Vendigroth Ruins — Underground Level 1', music: 'music:vendigroth-ruins', areaId: 105 },
+    { match: s => s.includes('arronax'), mapId: "VOID - Arronax's Interior", tile: [349, 361], name: "The Void — Arronax's Prison", music: 'music:void', areaId: 106 },
+  ]
+  const direct = directSubMaps.find(entry => entry.match(qLower))
+  if (direct) {
+    const switched = await b.transitionToSubMap(direct.mapId, direct.tile[0], direct.tile[1], direct.name)
     if (!switched.ok) {
-      return { ok: false, error: switched.error ?? 'Failed to transition to Void map' }
+      return { ok: false, error: switched.error ?? `Failed to transition to ${direct.mapId}` }
     }
-    b.currentOverlandAreaId = 99
-    void b.controller.audio.setMusicTheme('music:void')
-    b.pushLog('Crossed the Ring of Brodgar portal into The Void — Central Nexus Island.')
+    b.currentOverlandAreaId = direct.areaId
+    void b.controller.audio.setMusicTheme(direct.music)
+    b.pushLog(`Entered ${direct.name}.`)
     b.scheduleSync(0)
     return {
       ok: true,
-      areaId: 99,
-      name: 'The Void',
-      description: 'The desolate exile realm beyond the Veil.',
-      destinationTile: [1049, 1049],
+      areaId: direct.areaId,
+      name: direct.name,
+      description: direct.name,
+      destinationTile: direct.tile,
       travelHours: 1,
     }
   }

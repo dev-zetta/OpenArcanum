@@ -7,6 +7,7 @@ import type { ActorSessionRecord } from '../ActorSessionStateStore'
 import type {
   CompanionAiStateRecord,
   DeployedTrapRecord,
+  FactionStandingRecord,
   SummonedAllyRecord,
 } from './extended-checkpoint'
 
@@ -17,6 +18,12 @@ export interface WorldTickAutonomyHost {
   readonly companionAiStates: Map<string, CompanionAiStateRecord[]>
   readonly summonedAllies: Map<string, SummonedAllyRecord[]>
   readonly deployedTraps: Map<string, DeployedTrapRecord>
+  readonly factionStandings?: Map<string, FactionStandingRecord[]>
+  readonly playerPoses?: readonly {
+    readonly actorId: string
+    readonly mapId: string
+    readonly location: readonly [number, number]
+  }[]
   readonly listMapNpcs: (mapId: string) => readonly {
     npcId: string
     name: string
@@ -35,6 +42,7 @@ export interface WorldTickAutonomySummary {
   readonly companionResurrects: number
   readonly summonsDismissed: number
   readonly trapsTriggered: number
+  readonly enemyAggroStrikes: number
 }
 
 export function runWorldTickAutonomy(host: WorldTickAutonomyHost): WorldTickAutonomySummary {
@@ -43,6 +51,7 @@ export function runWorldTickAutonomy(host: WorldTickAutonomyHost): WorldTickAuto
   let companionResurrects = 0
   let summonsDismissed = 0
   let trapsTriggered = 0
+  let enemyAggroStrikes = 0
   const mins = Math.max(1, Math.trunc(host.minutesElapsed))
 
   for (const actor of host.actors) {
@@ -133,5 +142,41 @@ export function runWorldTickAutonomy(host: WorldTickAutonomyHost): WorldTickAuto
     }
   }
 
-  return { changed, companionHeals, companionResurrects, summonsDismissed, trapsTriggered }
+  // 4. Live enemy sight-range aggro & faction hostility propagation on player poses
+  if (host.playerPoses && host.playerPoses.length > 0) {
+    for (const pose of host.playerPoses) {
+      const actor = host.actors.find(a => a.actorId === pose.actorId)
+      if (!actor || !actor.alive || actor.prowling) continue
+      const hostileFactions = (host.factionStandings?.get(actor.actorId) ?? [])
+        .filter(f => f.hostile)
+        .map(f => f.factionName.toLowerCase())
+      const npcs = host.listMapNpcs(pose.mapId)
+      for (const npc of npcs) {
+        if (!npc.alive) continue
+        if (
+          !npc.hostile &&
+          hostileFactions.some(fn => {
+            const stem = (fn.split(' ')[0] ?? '').replace(/s$/, '')
+            return stem.length >= 4 && npc.name.toLowerCase().includes(stem)
+          })
+        ) {
+          npc.hostile = true
+          changed = true
+        }
+        if (!npc.hostile) continue
+        const dist = Math.hypot(npc.location[0] - pose.location[0], npc.location[1] - pose.location[1])
+        if (dist <= 6) {
+          const dmg = Math.max(1, Math.min(8, Math.round((npc.maxHp || 20) / 8)))
+          actor.hitPoints = Math.max(0, actor.hitPoints - dmg)
+          if (actor.hitPoints <= 0) {
+            actor.alive = false
+          }
+          enemyAggroStrikes += 1
+          changed = true
+        }
+      }
+    }
+  }
+
+  return { changed, companionHeals, companionResurrects, summonsDismissed, trapsTriggered, enemyAggroStrikes }
 }

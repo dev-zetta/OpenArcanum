@@ -155,7 +155,8 @@ async function runBot(): Promise<void> {
   const { values } = parseArgs({
     options: {
       scenario: { type: 'string', default: 'crash-site-to-shrouded-hills' },
-      show: { type: 'boolean', default: false },
+      show: { type: 'boolean', default: true },
+      headless: { type: 'boolean', default: false },
       'out-dir': { type: 'string' },
       'timeout-ms': { type: 'string', default: '45000' },
       'max-dialogue-turns': { type: 'string', default: '12' },
@@ -164,7 +165,7 @@ async function runBot(): Promise<void> {
   })
 
   const scenario = String(values.scenario ?? 'crash-site-to-shrouded-hills')
-  const show = Boolean(values.show)
+  const show = values.headless ? false : Boolean(values.show)
   const timeoutMs = Number(values['timeout-ms'] ?? '45000')
   const maxDialogueTurns = Math.max(3, Number(values['max-dialogue-turns'] ?? '12'))
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
@@ -517,6 +518,31 @@ async function runBot(): Promise<void> {
           screenshot: shot,
         }
       })
+    }
+
+    if (scenario === 'dungeon-sweep') {
+      const dungeons: readonly { readonly name: string; readonly expectedMapId: string; readonly shot: string }[] = [
+        { name: 'P. Schuyler & Sons', expectedMapId: 'PSchuylers Lev 1-fixed', shot: '09-dungeon-schuylers.png' },
+        { name: 'Bates Mansion', expectedMapId: 'Bates Mansion Lev 1', shot: '10-dungeon-bates-mansion.png' },
+        { name: 'Black Mountain Mines Interior', expectedMapId: 'BMC', shot: '11-dungeon-bmc.png' },
+        { name: 'Tulla Interior', expectedMapId: 'Tulla Interior', shot: '12-dungeon-tulla.png' },
+        { name: 'Vendigroth Underground', expectedMapId: 'Vendigroth Underground', shot: '13-dungeon-vendigroth.png' },
+        { name: "Arronax's Prison", expectedMapId: "VOID - Arronax's Interior", shot: '14-dungeon-arronax.png' },
+      ]
+      for (const d of dungeons) {
+        await recordStep(`dungeon-${d.expectedMapId.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, 'enter-dungeon', async () => {
+          await callPlaytestApi('POST', '/travel', { destination: d.name }, sessionFile)
+          await sleep(600)
+          const st = await fetchStatus()
+          const actualMap = st.rendererState?.mapId ?? null
+          const shot = await captureShot(d.shot)
+          return {
+            ok: actualMap === d.expectedMapId,
+            detail: `Entered "${actualMap ?? 'unknown'}" (expected "${d.expectedMapId}") at [${st.rendererState?.hero?.tile?.join(',') ?? '?'}]`,
+            screenshot: shot,
+          }
+        })
+      }
     }
   } finally {
     await stopPlaytestSession(sessionFile).catch(() => {})

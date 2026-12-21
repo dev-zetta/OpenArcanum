@@ -1870,6 +1870,21 @@ export function updateCombatPresentation(self: ClientEngine): void {
   }
 }
 
+interface NpcVisualTween {
+  fromX: number
+  fromY: number
+  toX: number
+  toY: number
+  curX: number
+  curY: number
+  elapsedMs: number
+  durationMs: number
+  dir: string
+  walking: boolean
+}
+
+const npcVisualTweens = new WeakMap<Entity, NpcVisualTween>()
+
 export function applyNpcPoses(self: ClientEngine, rows: SnapshotNpc[], entities: ReadonlyMap<string, Entity>): void {
   for (const row of rows)
     if (row.sourceBody) {
@@ -1891,12 +1906,15 @@ export function applyNpcPoses(self: ClientEngine, rows: SnapshotNpc[], entities:
     const entity = entities.get(row.id)!
     entity.authoritativeNpc = true
     const previous = entity.base.location,
+      prevX = previous.x,
+      prevY = previous.y,
       next = new Location(row.location)
     if (!previous.equals(next)) {
       self.map.moveEntity(entity, previous, next)
       previous.set(row.location)
     }
-    if (row.movement)
+    if (row.movement) {
+      npcVisualTweens.delete(entity)
       self.npcDirections.set(
         row.id,
         String(
@@ -1905,8 +1923,40 @@ export function applyNpcPoses(self: ClientEngine, rows: SnapshotNpc[], entities:
           ),
         ),
       )
-    else if (row.sourcePose) self.npcDirections.set(row.id, ORIGINAL_ART_DIRECTIONS[row.sourcePose.direction])
-    else if (row.sourceBody) self.npcDirections.set(row.id, originalNpcBodySelection(row.sourceBody).stage)
+    } else if (row.sourcePose) {
+      npcVisualTweens.delete(entity)
+      self.npcDirections.set(row.id, ORIGINAL_ART_DIRECTIONS[row.sourcePose.direction])
+    } else if (row.sourceBody) {
+      npcVisualTweens.delete(entity)
+      self.npcDirections.set(row.id, originalNpcBodySelection(row.sourceBody).stage)
+    } else {
+      const existing = npcVisualTweens.get(entity)
+      const startX = existing ? existing.curX : prevX
+      const startY = existing ? existing.curY : prevY
+      const dist = Math.hypot(row.location[0] - startX, row.location[1] - startY)
+      if (dist > 0.05 && dist <= 12) {
+        const dir = String(
+          Location.velocityToDirection(
+            Location.calculateVelocity(new Location([startX, startY]), new Location(row.location)),
+          ),
+        )
+        npcVisualTweens.set(entity, {
+          fromX: startX,
+          fromY: startY,
+          toX: row.location[0],
+          toY: row.location[1],
+          curX: startX,
+          curY: startY,
+          elapsedMs: 0,
+          durationMs: Math.max(180, Math.min(1800, Math.round(dist * 280))),
+          dir,
+          walking: true,
+        })
+        self.npcDirections.set(row.id, dir)
+      } else if (dist > 12) {
+        npcVisualTweens.delete(entity)
+      }
+    }
     self.queueNpcAnimation(entity)
   }
   self.npcVisualReady = self.waitNpcVisuals()
@@ -1978,10 +2028,11 @@ export function queueNpcAnimation(self: ClientEngine, entity: Entity): void {
         if (!owned()) return
         continue // a newer committed body frame can arrive during loading
       }
-      const gait = row.sourcePose?.animation?.mode ?? row.movement?.mode
+      const tween = npcVisualTweens.get(entity)
+      const gait = row.sourcePose?.animation?.mode ?? row.movement?.mode ?? 'walk'
       const animation = self.combatAnimation(
         combat,
-        row.sourcePose ? row.sourcePose.animation !== null : !!row.movement,
+        row.sourcePose ? row.sourcePose.animation !== null : Boolean(row.movement || tween?.walking),
         gait,
       )
       const stage =
@@ -2069,10 +2120,27 @@ export function updateNpcPresentation(self: ClientEngine, elapsedMs = 0): void {
       } else if (!sprite.loading && !animation && entity.visual!.classes.current.animation === 'Stand')
         sprite.setFrame(0)
     } else if (row.movement) {
-      const lag = paused ? 0 : Math.min(150, Math.max(0, performance.now() - self.authorityReceivedAt))
+      const lag = paused ? 0 : Math.min(row.movement.durationMs, Math.max(0, performance.now() - self.authorityReceivedAt))
       const fraction = Math.min(1, (row.movement.elapsedMs + lag) / row.movement.durationMs)
       x += (row.movement.to[0] - row.movement.from[0]) * fraction
       y += (row.movement.to[1] - row.movement.from[1]) * fraction
+    } else {
+      const tween = npcVisualTweens.get(entity)
+      if (tween && tween.walking) {
+        if (!paused && elapsedMs > 0) {
+          tween.elapsedMs += elapsedMs
+        }
+        const frac = Math.min(1, tween.elapsedMs / Math.max(1, tween.durationMs))
+        x = tween.fromX + (tween.toX - tween.fromX) * frac
+        y = tween.fromY + (tween.toY - tween.fromY) * frac
+        tween.curX = x
+        tween.curY = y
+        if (frac >= 1) {
+          tween.walking = false
+          npcVisualTweens.delete(entity)
+          self.queueNpcAnimation(entity)
+        }
+      }
     }
     if (!row.sourcePose && !row.sourceBody) {
       sprite.setPosition(x * 40 + (entity.base.offset?.x || 0), y * 40 + (entity.base.offset?.y || 0))

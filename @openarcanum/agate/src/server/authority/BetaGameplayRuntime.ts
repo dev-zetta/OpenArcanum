@@ -925,6 +925,8 @@ export default class BetaGameplayRuntime {
         companionAiStates: this._companionAiStates,
         summonedAllies: this._summonedAllies,
         deployedTraps: this._deployedTraps,
+        factionStandings: this._factionStandings,
+        playerPoses,
         listMapNpcs: mapId => this._npcAi.listMapNpcs(mapId),
       })
       if (autonomy.changed) {

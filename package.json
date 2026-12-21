@@ -107,6 +107,7 @@
     "typecheck:formats": "node scripts/with-local-tmp.mts tsc -p tsconfig.formats.json --noEmit",
     "playtest:bot": "node scripts/with-local-tmp.mts node scripts/playtest/bot-player.mts",
     "playtest:campaign": "node scripts/with-local-tmp.mts node scripts/playtest/bot-player.mts --scenario=campaign-sweep",
+    "playtest:dungeons": "node scripts/with-local-tmp.mts node scripts/playtest/bot-player.mts --scenario=dungeon-sweep",
     "playtest:coop-bots": "node scripts/with-local-tmp.mts node scripts/playtest/coop-bot-swarm.mts",
     "extract:music": "node scripts/with-local-tmp.mts node scripts/extract-retail-music.mts"
   },

@@ -1804,4 +1804,18 @@ test('Milestone AD: Live world-tick autonomy (companion auto-heal/resurrect, sum
   runtime.tick(5000, 10000)
   assert.equal(actor.alive, true)
   assert.equal(actor.hitPoints, 20)
+
+  // Milestone AG: Hostile faction turns nearby faction NPC hostile & deals sight-range aggro damage on tick
+  actor.hitPoints = 40
+  runtime.executeCommand(
+    'evaluate-faction-standing',
+    { action: 'adjust', factionId: '3', factionName: 'Constables', delta: -60 },
+    ctxFor(),
+  )
+  runtime.ingestAuthoritativeMapEntities(trapCtx.mapId, [
+    { id: 'npc:constable-guard', type: 'Npc', name: 'Constable Guard', location: [12, 10], hostile: false, maxHp: 40 },
+  ])
+  const hpBeforeAggro = actor.hitPoints
+  runtime.tick(5000, 15000, [{ actorId: '0', mapId: trapCtx.mapId, location: [10, 10] }])
+  assert.ok(actor.hitPoints < hpBeforeAggro, 'Hostile Constable Guard within 6 tiles should aggro & damage hero')
 })
