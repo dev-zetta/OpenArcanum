@@ -1003,7 +1003,7 @@
 
 .oa-pregen-arrow {
   position: absolute;
-  top: 80px;
+  top: 78px;
   width: 24px;
   height: 24px;
   border: none;
@@ -1013,12 +1013,12 @@
   cursor: pointer;
 
   &--l {
-    left: 46px;
+    left: 45px;
     background-image: url("asset://gui/sprites/sldrbuttlarrow.png");
   }
 
   &--r {
-    left: 248px;
+    left: 245px;
     background-image: url("asset://gui/sprites/sldrbuttrarrow.png");
   }
 
@@ -1104,7 +1104,7 @@
 
 .oa-chargen-round-btn {
   position: absolute;
-  top: 48px;
+  top: 55px;
   width: 64px;
   height: 64px;
   border: none;
@@ -1114,12 +1114,12 @@
   cursor: pointer;
 
   &--back {
-    left: 65px;
+    left: 69px;
     background-image: url("asset://gui/sprites/backbut.png");
   }
 
   &--next {
-    right: 63px;
+    right: 61px;
     background-image: url("asset://gui/sprites/nextbut.png");
   }
 

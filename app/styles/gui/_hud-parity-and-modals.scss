@@ -482,14 +482,14 @@
   height: 400px;
   background: url("asset://gui/sprites/saveloadbackground.png") center / 800px 400px no-repeat #080706;
 
-  // Original Arcanum.exe leaves the top-left circular medallion inset pure black.
+  // Original Arcanum.exe leaves the top-left circular medallion inset pure black when not in-game.
   &::before {
     content: "";
     position: absolute;
-    left: 86px;
-    top: 22px;
-    width: 82px;
-    height: 82px;
+    left: 85px;
+    top: 16px;
+    width: 89px;
+    height: 89px;
     border-radius: 50%;
     background: #030303;
     pointer-events: none;
@@ -527,8 +527,8 @@
 
 .oa-saveload-del-btn {
   position: absolute;
-  left: 117px;
-  top: 363px;
+  left: 119px;
+  top: 359px;
   width: 28px;
   height: 29px;
   border: none;
