@@ -104,7 +104,8 @@
     "smoke:potion-expedition": "node scripts/with-local-tmp.mts node scripts/potion-expedition-launch.cts --smoke-game --smoke-creation",
     "smoke:creation": "node scripts/with-local-tmp.mts node scripts/creation-launch.cts --smoke-game --smoke-creation",
     "build:formats": "node scripts/with-local-tmp.mts tsc -p tsconfig.formats.json",
-    "typecheck:formats": "node scripts/with-local-tmp.mts tsc -p tsconfig.formats.json --noEmit"
+    "typecheck:formats": "node scripts/with-local-tmp.mts tsc -p tsconfig.formats.json --noEmit",
+    "playtest:bot": "node scripts/with-local-tmp.mts node scripts/playtest/bot-player.mts"
   },
   "devDependencies": {
     "@babel/core": "7.29.19",
