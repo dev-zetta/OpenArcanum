@@ -199,16 +199,16 @@ test('browser crypto and buffer shims match Node crypto SHA-256 and TypedArray c
   )
 })
 
-test('built preload and browser bundle obey Electron sandbox and isolation invariants', () => {
+test('built preload uses direct desktop host-services and browser bundle stays Node-free', () => {
   const preload = fs.readFileSync(path.join(root, 'dist-electron/preload.cjs'), 'utf8')
   const requires = [...preload.matchAll(/require\((['"])([^'"]+)\1\)/g)].map(match => match[2])
   assert.deepEqual(
     requires,
-    ['electron'],
-    `Sandboxed preload must only require electron, found: ${requires.join(', ')}`,
+    ['electron', '@openarcanum/agate/host-services'],
+    `Direct desktop preload should only require electron and host-services, found: ${requires.join(', ')}`,
   )
-  assert.equal(preload.includes('contextBridge.exposeInMainWorld'), true)
-  assert.equal(preload.includes('requireNode'), false)
+  assert.equal(preload.includes('openArcanumDesktop'), true)
+  assert.equal(preload.includes('MainAssetHost'), true)
 
   const browserBundle = fs.readFileSync(path.join(root, '@openarcanum/agate/dist/browser.mjs'), 'utf8')
   const nodeRefs = browserBundle.match(/(?:import\s+[^;]*from\s+['"]node:|require\(['"]node:)/g) || []
