@@ -1746,3 +1746,62 @@ test('Milestone AC: ClientAudioEngine looping music/ambient tracks, stereo SFX c
   assert.ok(stoppedLoops.includes('music'))
   audio.dispose()
 })
+
+test('Milestone AD: Live world-tick autonomy (companion auto-heal/resurrect, summon upkeep, and trap triggers)', () => {
+  const runtime = makeRuntime()
+
+  // Register Virgil as companion AI and a mechanical construct + magical summon
+  runtime.executeCommand(
+    'evaluate-companion-ai-turn',
+    { companionName: 'Virgil', aptitude: 30, role: 'healer', manaFatigue: 60, targetHp: 40, targetMaxHp: 40 },
+    ctxFor(),
+  )
+  runtime.executeCommand(
+    'command-summoned-ally',
+    { action: 'summon', allyId: 'auto-1', name: 'Mechanical Automaton', kind: 'automaton' },
+    ctxFor(),
+  )
+  runtime.executeCommand(
+    'command-summoned-ally',
+    { action: 'summon', allyId: 'ogre-1', name: 'Summoned Ogre', kind: 'elemental', upkeepFatigue: 5 },
+    ctxFor(),
+  )
+
+  // Injure hero below 60% HP and drain fatigue to 2 (so Ogre auto-dismisses on tick while Automaton stays active)
+  const actor = runtime.actorStates.ensureActor('0')
+  actor.maxHitPoints = 40
+  actor.hitPoints = 10
+  actor.fatiguePoints = 2
+
+  // Deploy a bear trap right under a hostile NPC on the same map & tile
+  const trapCtx = ctxFor()
+  runtime.ingestAuthoritativeMapEntities(trapCtx.mapId, [
+    { id: 'npc:hostile-wolf', type: 'Npc', name: 'Timber Wolf', location: trapCtx.location, hostile: true, maxHp: 20 },
+  ])
+  runtime.executeCommand(
+    'deploy-mechanical-trap',
+    { action: 'deploy', trapId: 'trap-1', trapName: 'Bear Trap' },
+    trapCtx,
+  )
+
+  // Advance one 5-second world tick
+  const tickRes = runtime.tick(5000, 5000)
+  assert.equal(tickRes.changed, true)
+  assert.ok(actor.hitPoints > 10, 'Virgil should have auto-healed the injured hero on tick')
+
+  // Verify Ogre auto-dismissed for lack of fatigue while Automaton stayed active
+  const summary = runtime.executeCommand('snapshot-extended-summary', {}, ctxFor())
+  assert.equal(summary.ok, true)
+  if (summary.ok) {
+    const r = summary.result as Record<string, unknown>
+    assert.equal(r.activeSummonCount, 1)
+    assert.equal(r.armedTrapCount, 0, 'Bear Trap should have sprung on the hostile Timber Wolf')
+  }
+
+  // Verify Virgil auto-resurrects a downed hero on tick
+  actor.hitPoints = 0
+  actor.alive = false
+  runtime.tick(5000, 10000)
+  assert.equal(actor.alive, true)
+  assert.equal(actor.hitPoints, 20)
+})

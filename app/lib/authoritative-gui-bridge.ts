@@ -90,6 +90,7 @@ import {
   loadArchiveLoreCatalog,
   resolveRetailWrittenPages,
 } from './gui-bridge/data/archive-lore-catalog'
+import { resolveRetailAudioUrl } from './gui-bridge/data/retail-audio-resolver'
 import { BetaRpcActions } from './gui-bridge/actions/beta-rpc-actions'
 import {
   renderFateModal as renderFateModalView,
@@ -519,6 +520,7 @@ export class AuthoritativeGuiBridge {
     this.bindClientEvents()
     this.bindKeyboard()
     if (typeof window !== 'undefined') {
+      this.controller.audio.setUrlResolver(resolveRetailAudioUrl)
       const unlockOnce = () => {
         void this.controller.audio.unlock().catch(() => {})
       }

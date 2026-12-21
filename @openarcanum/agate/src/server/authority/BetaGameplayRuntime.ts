@@ -101,6 +101,7 @@ import {
 import { executeExtendedRpgCommand } from './beta-handlers/extended-rpg-handlers'
 import { executeCoreCharacterCommand } from './beta-handlers/core-character-handlers'
 import { executeCombatWorldCommand } from './beta-handlers/combat-world-handlers'
+import { runWorldTickAutonomy } from './beta-handlers/world-tick-autonomy'
 import {
   exportExtendedCampaignCheckpoint,
   importExtendedCampaignCheckpoint,
@@ -916,6 +917,18 @@ export default class BetaGameplayRuntime {
           }
           changed = true
         }
+      }
+      const autonomy = runWorldTickAutonomy({
+        actors: this.actorStates.list(),
+        inCombat: this._combatScheduler.snapshot().active,
+        minutesElapsed: minutes,
+        companionAiStates: this._companionAiStates,
+        summonedAllies: this._summonedAllies,
+        deployedTraps: this._deployedTraps,
+        listMapNpcs: mapId => this._npcAi.listMapNpcs(mapId),
+      })
+      if (autonomy.changed) {
+        changed = true
       }
       if (playerPoses && playerPoses.length > 0) {
         const poses = playerPoses.map(p => {
