@@ -228,7 +228,7 @@ export function _m_capturePcPlanningState(_self: AuthorityOriginalCurrentAid,
 ): AuthorityOriginalCurrentAidPcPlanningState {
   const o = _self._p_scope(),
     w = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalSourcePcPlanningOwners(world, parent)
   if (w.peerNative === null) {
     check(
@@ -557,7 +557,7 @@ export function _m__p_assertPlanningState(_self: AuthorityOriginalCurrentAid,
       world = binding.world.deref(),
       native = binding.native.deref()
     check(world && native, 'actual exit planning owners required')
-    const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     if (phase === 'outer-undo')
       api.assertAuthorityOriginalPcCombatExitRewoundBinding(world, _self, native, binding.token, draft)
     else api.assertAuthorityOriginalPcCombatExitBinding(world, _self, native, binding.token, draft)
@@ -593,7 +593,7 @@ export function _m__p_assertPlanningState(_self: AuthorityOriginalCurrentAid,
         (restore.phase === 'prepared' || (phase === 'outer-undo' && restore.phase === 'undone')),
       'AID planning reservation belongs to another registration',
     )
-    const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     api.assertAuthorityOriginalProjectileAidRegistration(
       nativeJoin.world,
       nativeJoin.grant,
@@ -682,7 +682,7 @@ export function _m__p_assertPlanningState(_self: AuthorityOriginalCurrentAid,
       'independent PC artwork roster retired',
     )
     const w = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalSourcePcPlanningOwners(world, player)
     check(w.currentAid === _self && w.peerNative === null, 'independent PC artwork owner changed')
     for (const row of pc.rotations) {
@@ -714,7 +714,7 @@ export function _m__p_assertPlanningState(_self: AuthorityOriginalCurrentAid,
       'PC observed Native peer roster retired',
     )
     const w = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalSourcePcPlanningOwners(world, player)
     check(w.currentAid === _self && w.peerNative === native, 'PC artwork owner changed')
     attackBinding(world, native, _self, binding.actor, binding.references)
@@ -1913,7 +1913,7 @@ export function _m__p_pcReceiptStep(_self: AuthorityOriginalCurrentAid,
 }
 
 export function _m_stageSourcePcStrike(_self: AuthorityOriginalCurrentAid, world: AuthorityOriginalSpellWorld, token: object, draft: ScriptTransactionDraft): boolean {
-  const read = (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  const read = (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
       .readAuthorityOriginalPcStrikeAidClaim,
     claim = read(world, _self, token, draft)
   check(!_self._p_pcTransitioning && !_self._p_restoreTransitioning, 'PC strike word writer is nonreentrant')
@@ -2084,7 +2084,7 @@ export function _m_stagePcActionWord(_self: AuthorityOriginalCurrentAid,
   draft: ScriptTransactionDraft,
 ): boolean {
   const claim = (
-    require('./AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion')
+    require('../AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion')
   ).readAuthorityOriginalPcActionWordClaim(motion, world, _self, token, draft)
   check(!_self._p_pcTransitioning && !_self._p_restoreTransitioning, 'PC item-use word write is nonreentrant')
   _self._p_pcTransitioning = true

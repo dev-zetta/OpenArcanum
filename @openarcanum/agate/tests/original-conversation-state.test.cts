@@ -895,7 +895,7 @@ test('neutral MA/TA requires branded current-tile SEC zero adjustment and explic
     assert.throws(() => missing.state.readReviewedNeutralMagicTechAptitude(terrain), /stat16\/source\/current-sector/)
   }
   const options = Reflect.get(f.state, 'options')
-  options.catalog = structuredClone(f.catalog)
+  Reflect.set(options, 'catalog', structuredClone(f.catalog))
   assert.throws(() => f.state.readReviewedNeutralMagicTechAptitude(terrain), /Uncaptured original social catalog/)
 })
 

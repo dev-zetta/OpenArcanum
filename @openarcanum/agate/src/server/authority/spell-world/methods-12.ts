@@ -1505,7 +1505,7 @@ export function _m_processNpcDeath(_self: AuthorityOriginalSpellWorld,
     )
     const server = npcCaptureLive(pair.server)
     check(server, 'actual defender death Server required')
-    const routes = require('./AuthorityServer') as typeof import('../AuthorityServer'),
+    const routes = require('../AuthorityServer') as typeof import('../AuthorityServer'),
       claim = readAuthorityNativeNpcDeathClaim(coordinator, _self, native, token, draft)
     check(
       claim.actor === o.target &&

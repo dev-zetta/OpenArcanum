@@ -883,7 +883,7 @@ export function stepProjectileCrossing(
                 !(prepared.totalDamage > 0 && (read.intField(target, 0x14) & 0x40000) !== 0),
                 '459A20 Mirror Image removal requires its actual spell owner',
               )
-              const routes = require('./AuthorityServer') as typeof import('../AuthorityServer'),
+              const routes = require('../AuthorityServer') as typeof import('../AuthorityServer'),
                 coordinator = routes.readAuthorityNativeNpcDamageCoordinator(server, _self, target)
               check(
                 !_self._p_npcDamageApplicationInvocation,
@@ -1131,7 +1131,7 @@ export function stepProjectileCrossing(
                   live()
                   const server = npcCaptureLive(scope.pair.server)
                   check(server, 'actual defender recovery Server expired')
-                  const factory = require('./AuthorityServer') as typeof import('../AuthorityServer')
+                  const factory = require('../AuthorityServer') as typeof import('../AuthorityServer')
                   return factory.readAuthorityNativeTargetRecoveryBindings(
                     server,
                     _self,

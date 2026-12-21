@@ -692,7 +692,7 @@ export function _m_reviewActorAnimationActor(_self: AuthorityOriginalSpellWorld,
       ? readAuthorityOriginalNpcTurnItemFlagsInputs(row.inputs, row.actor, flags!.draft.deref()!)
       : projection
         ? (
-            require('./AuthorityOriginalNpcMotionInputs') as typeof import('../AuthorityOriginalNpcMotionInputs')
+            require('../AuthorityOriginalNpcMotionInputs') as typeof import('../AuthorityOriginalNpcMotionInputs')
           ).readAuthorityNpcDestructionTurnInputs(row.inputs, lifetime!, _self, row.actor, draft)
         : readAuthorityOriginalNpcTurnInputs(row.inputs, row.actor, draft)
   check(reading.actorId === id, 'actor Input identity differs')
@@ -795,7 +795,7 @@ export function _m_readActorAnimationRestoreEnrollment(_self: AuthorityOriginalS
   check(row.actor.sourcePath === id && row.actor.map === o.map, 'retired or foreign actor restore enrollment')
   if (row.kind === 'follower') {
     check(!_self._p_sourceAttack && row.server.deref(), 'follower restore lost its noncombat Source owner')
-    const rotation = require('./OriginalNpcRotationArtContent') as typeof import('../OriginalNpcRotationArtContent')
+    const rotation = require('../OriginalNpcRotationArtContent') as typeof import('../OriginalNpcRotationArtContent')
     rotation.assertOriginalNpcRotationArtActor(row.content, {
       manager: o.manager,
       map: o.map,
@@ -1043,7 +1043,7 @@ export function _m_readPcTechnicalState(_self: AuthorityOriginalSpellWorld,
   check(actor === o.player && o.progression.actor === o.player, 'actual Source technical progression actor required')
   if (draft) animationApply(animationAssertDraft, o.scripts.engine, [draft])
   if (!o.progression.disciplineRules) return null
-  const actual: typeof import('../CharacterProgression') = require('./CharacterProgression')
+  const actual: typeof import('../CharacterProgression') = require('../CharacterProgression')
   const read = () => {
     _self.readPcExpertiseStat(actor, 4, draft)
     assertOriginalCharacterDisciplineBaseline(o.catalog, o.progression.disciplineRules!)
@@ -1094,7 +1094,7 @@ export function _m_stagePcTechnicalPurchase(_self: AuthorityOriginalSpellWorld,
   draft.guard(() => {
     check(_self.readPcTechnicalState(actor, draft), 'Source technical writer is unavailable')
     if (_self._p_pcMotion) inventoryPcIdle.call(_self._p_pcMotion)
-    const actual: typeof import('../CharacterProgression') = require('./CharacterProgression')
+    const actual: typeof import('../CharacterProgression') = require('../CharacterProgression')
     if (kind === 'discipline')
       actual.default.prototype.stageDisciplinePurchase.call(o.progression, draft, id as TechnicalDisciplineId)
     else {
@@ -1529,7 +1529,7 @@ export function _m_stageIndependentNpcHit(_self: AuthorityOriginalSpellWorld, ac
   )
   const { options: o } = _self._p_scope()
   const { assertAuthoritySourceNpcResourceCoordinator } =
-    require('./AuthoritySourceNpcResources') as typeof import('../AuthoritySourceNpcResources')
+    require('../AuthoritySourceNpcResources') as typeof import('../AuthoritySourceNpcResources')
   assertAuthoritySourceNpcResourceCoordinator(coordinator, o.resources, actor, draft)
   _self.cancelActorAnimations(actor.sourcePath, draft)
   owner.stageSourceNpcHit(_self, actor, draft)
@@ -1668,7 +1668,7 @@ export function _m_readActorAnimationLifecycle(_self: AuthorityOriginalSpellWorl
     const owner = _self._p_npcDestructionOwner?.deref()
     if (!owner) return null
     return (
-      require('./AuthorityOriginalNpcDestruction') as typeof import('../AuthorityOriginalNpcDestruction')
+      require('../AuthorityOriginalNpcDestruction') as typeof import('../AuthorityOriginalNpcDestruction')
     ).readAuthorityNpcDestructionLifecycle(owner, actor)
   }
   check(

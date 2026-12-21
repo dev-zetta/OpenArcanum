@@ -336,7 +336,7 @@ export function _m_bindNpcRouteSourceServer(_self: AuthorityOriginalSpellWorld, 
   const { options: o } = _self._p_scope(),
     rows = _self._p_npcRows()
   check(rows.length > 0, 'actual Source NPC owners required before Source policy binding')
-  const intrinsic = (require('./AuthorityServer') as typeof import('../AuthorityServer'))
+  const intrinsic = (require('../AuthorityServer') as typeof import('../AuthorityServer'))
     .assertAuthorityOriginalNpcRouteSourceServerPolicy
   check(typeof intrinsic === 'function', 'captured Source Server policy intrinsic required')
   for (let i = 0; i < rows.length; i++) {

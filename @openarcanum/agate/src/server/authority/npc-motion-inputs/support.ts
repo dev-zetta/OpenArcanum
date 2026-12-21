@@ -253,7 +253,7 @@ export let equipmentEnrollmentRead:
   | undefined
 export function equipmentView(owner: AuthorityOriginalNpcEquipment, expected: AuthorityOriginalNpcEquipmentExpected) {
   const read = (equipmentEnrollmentRead ??= (
-    require('./AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
+    require('../AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
   ).readAuthorityOriginalNpcEquipmentEnrollment)
   return read(owner, expected)
 }
@@ -280,7 +280,7 @@ export let agendaEnrollmentRead:
   | undefined
 export function agendaView(owner: AuthorityOriginalNpcAgenda, expected: AuthorityOriginalNpcAgendaExpected) {
   const read = (agendaEnrollmentRead ??= (
-    require('./AuthorityOriginalNpcAgenda') as typeof import('../AuthorityOriginalNpcAgenda')
+    require('../AuthorityOriginalNpcAgenda') as typeof import('../AuthorityOriginalNpcAgenda')
   ).readAuthorityOriginalNpcAgendaEnrollment)
   return read(owner, expected)
 }

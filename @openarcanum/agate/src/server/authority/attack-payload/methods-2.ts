@@ -60,7 +60,7 @@ type SpeedRoutes = Pick<
 let speedRoutes: SpeedRoutes | null = null
 function speed(): SpeedRoutes {
   if (!speedRoutes) {
-    const m = require('./AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
+    const m = require('../AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
     speedRoutes = freeze({
       assertAuthorityOriginalInventorySpeedGrant: m.assertAuthorityOriginalInventorySpeedGrant,
       retainAuthorityOriginalInventorySpeedGrant: m.retainAuthorityOriginalInventorySpeedGrant,
@@ -208,7 +208,7 @@ export function _m__p_recipientEvent(_self: AuthorityOriginalAttackPayload, w: W
   check(proof?.work === w && proof.recipient, 'actual recipient cancellation required')
   const o = _self._p_owners(),
     invocation = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityNpcRecipientFleeInvocation(o.world, _self, w.draft),
     event = w.scheduler.selected(),
     expected = proof.recipient.event,
@@ -572,7 +572,7 @@ export function _m_planningWorkRollbackPhase(_self: AuthorityOriginalAttackPaylo
     _self._p_pending === w && w.phase === 'sealed' && _self._p_state === w.before,
     'actual uninstalled Payload prefix required',
   )
-  const routes = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+  const routes = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   routes.assertAuthorityOriginalAttackWorldWorkUninstalled(world, row.worldWork, _self, w.scheduler, draft)
   return 'uninstalled'
 }

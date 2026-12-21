@@ -907,7 +907,7 @@ export function reserveNpcCorpseClock(_self: AuthorityEyeCandyPool,
   draft: ScriptTransactionDraft,
 ): void {
   const s = (
-    require('./AuthorityOriginalNpcCorpse') as typeof import('../AuthorityOriginalNpcCorpse')
+    require('../AuthorityOriginalNpcCorpse') as typeof import('../AuthorityOriginalNpcCorpse')
   ).readAuthorityNpcCorpseOperation(owner, world, draft, 'admission')
   if (s.pool !== _self || _self._p_actors.get(s.actor.sourcePath)?.entity.deref() !== s.actor)
     fail('actual NPC corpse overlay pool required')
@@ -920,7 +920,7 @@ export function reserveNpcDestructionClock(_self: AuthorityEyeCandyPool,
   draft: ScriptTransactionDraft,
 ): void {
   const s = (
-    require('./AuthorityOriginalNpcDestruction') as typeof import('../AuthorityOriginalNpcDestruction')
+    require('../AuthorityOriginalNpcDestruction') as typeof import('../AuthorityOriginalNpcDestruction')
   ).readAuthorityNpcDestructionOperation(owner, world, draft, 'admission')
   if (s.pool !== _self || _self._p_actors.get(s.actor.sourcePath)?.entity.deref() !== s.actor)
     fail('actual direct NPC destruction overlay pool required')
@@ -933,7 +933,7 @@ export function adoptNpcDestructionLifecycles(_self: AuthorityEyeCandyPool,
   draft: ScriptTransactionDraft,
 ): void {
   const rows = (
-      require('./AuthorityOriginalNpcDestruction') as typeof import('../AuthorityOriginalNpcDestruction')
+      require('../AuthorityOriginalNpcDestruction') as typeof import('../AuthorityOriginalNpcDestruction')
     ).readAuthorityNpcDestructionLifecycles(owner, _self, world, draft),
     work = _self._p_currentDrafts.get(draft)
   if (
@@ -956,7 +956,7 @@ export function adoptPcCorpseLifecycle(_self: AuthorityEyeCandyPool,
   draft: ScriptTransactionDraft,
 ): void {
   const lifecycle = (
-      require('./AuthorityOriginalPcCorpse') as typeof import('../AuthorityOriginalPcCorpse')
+      require('../AuthorityOriginalPcCorpse') as typeof import('../AuthorityOriginalPcCorpse')
     ).readAuthorityPcCorpseOverlayLifecycle(owner, _self, world, draft),
     work = _self._p_currentDrafts.get(draft)
   if (
@@ -977,7 +977,7 @@ export function adoptNpcCorpseLifecycle(_self: AuthorityEyeCandyPool,
   draft: ScriptTransactionDraft,
 ): void {
   const lifecycle = (
-      require('./AuthorityOriginalNpcCorpse') as typeof import('../AuthorityOriginalNpcCorpse')
+      require('../AuthorityOriginalNpcCorpse') as typeof import('../AuthorityOriginalNpcCorpse')
     ).readAuthorityNpcCorpseOverlayLifecycle(owner, _self, world, draft),
     work = _self._p_currentDrafts.get(draft)
   if (
@@ -1367,14 +1367,14 @@ export function prepareCurrentWordRestore(_self: AuthorityEyeCandyPool,
     ...(corpse
       ? [
           (
-            require('./AuthorityOriginalPcCorpse') as typeof import('../AuthorityOriginalPcCorpse')
+            require('../AuthorityOriginalPcCorpse') as typeof import('../AuthorityOriginalPcCorpse')
           ).readAuthorityPcCorpseRestoreLifecycle(corpse.owner, _self, corpse.world, corpse.restore),
         ]
       : []),
     ...(npcCorpse
       ? [
           (
-            require('./AuthorityOriginalNpcCorpse') as typeof import('../AuthorityOriginalNpcCorpse')
+            require('../AuthorityOriginalNpcCorpse') as typeof import('../AuthorityOriginalNpcCorpse')
           ).readAuthorityNpcCorpseRestoreLifecycle(npcCorpse.owner, _self, npcCorpse.world, npcCorpse.restore),
         ]
       : []),
@@ -1385,7 +1385,7 @@ export function prepareCurrentWordRestore(_self: AuthorityEyeCandyPool,
   // Both defining owners must agree on its physical bit throughout restore.
   const directLifecycles = npcDestruction
     ? (
-        require('./AuthorityOriginalNpcDestruction') as typeof import('../AuthorityOriginalNpcDestruction')
+        require('../AuthorityOriginalNpcDestruction') as typeof import('../AuthorityOriginalNpcDestruction')
       ).readAuthorityNpcDestructionRestoreLifecycles(
         npcDestruction.owner,
         _self,

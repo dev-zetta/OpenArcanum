@@ -946,7 +946,7 @@ export function _m__p_stagePcFidgetReset(_self: AuthorityOriginalSpellWorld,
   ])
   if (!_self._p_sourceAttack && !w.pcCombatCommand)
     w.pcStationaryServices = (
-      require('./AuthorityServer') as typeof import('../AuthorityServer')
+      require('../AuthorityServer') as typeof import('../AuthorityServer')
     ).readAuthorityServerPcCombatModeServices(_self._p_pcCombatServer!.deref()!, _self, o.player, draft, 'fidget')
 }
 

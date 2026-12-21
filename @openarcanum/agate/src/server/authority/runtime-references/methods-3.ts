@@ -1083,7 +1083,7 @@ export function _m_peekPcCorpseDeathNotification(_self: AuthorityRuntimeReferenc
   actor: AuthorityEntity,
 ): OriginalNotificationWrites {
   const binding = (
-      require('./AuthorityOriginalPcCorpse') as typeof import('../AuthorityOriginalPcCorpse')
+      require('../AuthorityOriginalPcCorpse') as typeof import('../AuthorityOriginalPcCorpse')
     ).readAuthorityPcCorpseHistory(owner, _self, actor),
     state = _self._p_current(),
     entry = state.actors.get(actor as unknown as Entity)
@@ -1116,7 +1116,7 @@ export function _m_peekNpcCorpseDeathNotification(_self: AuthorityRuntimeReferen
   actor: AuthorityEntity,
 ): OriginalNotificationWrites {
   const binding = (
-      require('./AuthorityOriginalNpcCorpse') as typeof import('../AuthorityOriginalNpcCorpse')
+      require('../AuthorityOriginalNpcCorpse') as typeof import('../AuthorityOriginalNpcCorpse')
     ).readAuthorityNpcCorpseHistory(owner, _self, actor),
     state = _self._p_current(),
     entry = state.actors.get(actor as unknown as Entity)

@@ -1561,7 +1561,7 @@ export function inventorySpeedGrant(
   staging: boolean,
 ): void {
   const read = (inventorySpeedGrantRead ??= (
-    require('./AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
+    require('../AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
   ).assertAuthorityOriginalInventorySpeedGrant)
   animationApply(read, undefined, [grant, world, actor, draft, staging])
 }

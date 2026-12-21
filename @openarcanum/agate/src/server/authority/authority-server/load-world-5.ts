@@ -2056,7 +2056,7 @@ export async function loadWorldPhase5(_self: AuthorityServer, _p1: LoadWorldPhas
       terrain: _self.itemBirthTerrains ? captureOriginalRouteTerrainCatalog(_self.itemBirthTerrains) : null,
     })
     ;(
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).bindAuthorityOriginalPcCombatServer(_self.sourceSpellWorld, _self)
   }
   // The declaration was captured in the initial loader window. Attest only

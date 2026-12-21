@@ -1874,7 +1874,7 @@ export function _m__p_validateWorldCheckpoint(_self: AuthorityServer, document: 
       })
       try {
         resources = (
-          require('./AuthorityResources') as typeof import('../AuthorityResources')
+          require('../AuthorityResources') as typeof import('../AuthorityResources')
         ).prepareAuthorityResourceNativePcUnconsciousRestore(
           _self.resources,
           nativeRuntime.world,
@@ -2740,7 +2740,7 @@ export function _m_checkpointLocationBlocked(_self: AuthorityServer,
       // NPC Motion worlds; the actual PC factory remains valid in those worlds.
       const owners = readAuthorityServerPcCombatOwners(_self, playerWorld),
         pc = (
-          require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+          require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
         ).readAuthorityOriginalPcCombatInputOwners(playerWorld)
       if (
         (owners.map !== geometry && !templePlacement) ||

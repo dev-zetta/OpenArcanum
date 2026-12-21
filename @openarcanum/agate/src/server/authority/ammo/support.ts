@@ -272,7 +272,7 @@ export interface NativeBindingMethods {
 export let nativeBindingMethods: NativeBindingMethods | undefined
 export function definingNativeBindingMethods(): NativeBindingMethods {
   if (nativeBindingMethods) return nativeBindingMethods
-  const defining = require('./AuthorityOriginalAmmunitionNative') as {
+  const defining = require('../AuthorityOriginalAmmunitionNative') as {
     withAuthorityOriginalAmmunitionNativeOperation: NativeBindingMethods['operation']
     readAuthorityOriginalAmmunitionNativeBindings: NativeBindingReader
     assertAuthorityOriginalAmmunitionNativeMetadata: NativeBindingMethods['metadata']
@@ -333,7 +333,7 @@ export interface BirthReaders {
 export let birthReaders: BirthReaders | undefined
 export function definingBirthReaders(): BirthReaders {
   if (!birthReaders) {
-    const module = require('./AuthorityItemBirths') as {
+    const module = require('../AuthorityItemBirths') as {
       readOriginalAmmoPendingMetadata: BirthReaders['metadata']
       readPendingOriginalAmmoItemBirthMember: BirthReaders['pending']
       readPreparingOriginalAmmoItemBirthRecord: BirthReaders['preparing']
@@ -352,7 +352,7 @@ export function sourceDefiningMethods(): SourceMethods {
   if (!sourceMethods) {
     // Literal lazy module lookup avoids Host -> Ammo -> AmmoSource -> Host TDZ.
     // The actual private-brand implementation remains shared by every caller.
-    const module = require('./OriginalAmmoSource') as { default: { prototype: OriginalAmmoSource } },
+    const module = require('../OriginalAmmoSource') as { default: { prototype: OriginalAmmoSource } },
       prototype = module.default.prototype
     sourceMethods = Object.freeze({
       capture: prototype.capture,

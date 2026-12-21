@@ -60,7 +60,7 @@ type SpeedRoutes = Pick<
 let speedRoutes: SpeedRoutes | null = null
 function speed(): SpeedRoutes {
   if (!speedRoutes) {
-    const m = require('./AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
+    const m = require('../AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
     speedRoutes = freeze({
       assertAuthorityOriginalInventorySpeedGrant: m.assertAuthorityOriginalInventorySpeedGrant,
       retainAuthorityOriginalInventorySpeedGrant: m.retainAuthorityOriginalInventorySpeedGrant,

@@ -426,7 +426,7 @@ export function _m_bindBloodAnimationServer(_self: AuthorityOriginalSpellWorld, 
       !_self._p_transitioning,
     'quiescent Source blood binding required',
   )
-  const read = (require('./AuthorityServer') as typeof import('../AuthorityServer'))
+  const read = (require('../AuthorityServer') as typeof import('../AuthorityServer'))
       .readAuthorityOriginalBloodAnimationServices,
     services = read(server, _self),
     o = _self._p_scope().options
@@ -2110,7 +2110,7 @@ export function _m_nativeActorEquipmentBindings(_self: AuthorityOriginalSpellWor
   animationApply(animationAssertDraft, o.scripts.engine, [draft])
   const server = npcCaptureLive(pair.server)
   check(server, 'Native equipment Server expired')
-  const factory = require('./AuthorityServer') as typeof import('../AuthorityServer')
+  const factory = require('../AuthorityServer') as typeof import('../AuthorityServer')
   return factory.readAuthorityNativeActorEquipmentBindings(server, _self, pair.actor, draft)
 }
 
@@ -2126,7 +2126,7 @@ export function _m_requestSourceUseObject(_self: AuthorityOriginalSpellWorld,
   const pair = _self._p_sourceAttack
   check(pair?.native === native, 'actual paired UseObject owner required')
   return (
-    require('./AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
+    require('../AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
   ).requestAuthorityOriginalUseObjectPayload(pair.payload, target, draft)
 }
 
@@ -2156,7 +2156,7 @@ export function _m_requestSourceFlee(_self: AuthorityOriginalSpellWorld,
     'actual unreserved Native flee request owner required',
   )
   return (
-    require('./AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
+    require('../AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
   ).requestAuthorityOriginalFleePayload(pair.payload, target, draft)
 }
 
@@ -2173,7 +2173,7 @@ export function _m_querySourcePortalPermission(_self: AuthorityOriginalSpellWorl
     'actual unreserved Native Portal query owner required',
   )
   return (
-    require('./AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
+    require('../AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
   ).queryAuthorityOriginalPayloadPortalPermission(pair.payload, portal, rotation, draft)
 }
 

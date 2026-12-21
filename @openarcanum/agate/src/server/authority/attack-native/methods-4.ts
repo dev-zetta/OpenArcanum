@@ -913,7 +913,7 @@ export function _m_execute(_self: AuthorityOriginalAttackNative,
           if (name === 'portalUse') return _self._p_portalUse(token, read, scope, draft)
           if (name === 'portalCanClose')
             return (
-              require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+              require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
             ).canAuthorityOriginalSourcePortalClose(o.world, _self, token, draft)
           if (name === 'setUseRange' || name === 'copyUseTarget') {
             assertAuthorityOriginalAttackMutationCallback(token, _self, o.world, draft)

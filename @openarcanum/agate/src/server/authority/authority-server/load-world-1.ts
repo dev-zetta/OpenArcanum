@@ -1464,7 +1464,7 @@ export async function loadWorldPhase1(_self: AuthorityServer) {
             map: _self.map,
             actor,
           }),
-          rotation = require('./OriginalNpcRotationArtContent') as typeof import('../OriginalNpcRotationArtContent'),
+          rotation = require('../OriginalNpcRotationArtContent') as typeof import('../OriginalNpcRotationArtContent'),
           reader = rotation.captureOriginalNpcRotationArtReader(capture, _self.assetLoader as unknown as AssetLoader)
         try {
           const content = await rotation.loadOriginalNpcRotationArtContent({
@@ -1705,13 +1705,13 @@ export async function loadWorldPhase1(_self: AuthorityServer) {
         throw new Error('NPC combat ART requires its captured standing rotation content')
       if (_self._p_nativeCombatPolicy && targetRotation !== null) {
         const rotation =
-            require('./OriginalNpcRotationArtContent') as typeof import('../OriginalNpcRotationArtContent'),
+            require('../OriginalNpcRotationArtContent') as typeof import('../OriginalNpcRotationArtContent'),
           reader = rotation.captureOriginalNpcRotationArtReader(capture, _self.assetLoader as unknown as AssetLoader)
         try {
           const load =
             sourceAttackCombatArtDocument === null
               ? rotation.loadOriginalNpcRotationArtContent
-              : (require('./OriginalNpcCombatArtContent') as typeof import('../OriginalNpcCombatArtContent'))
+              : (require('../OriginalNpcCombatArtContent') as typeof import('../OriginalNpcCombatArtContent'))
                   .loadOriginalNpcCombatArtContent
           const content = await load({
             reader,
@@ -1784,14 +1784,14 @@ export async function loadWorldPhase1(_self: AuthorityServer) {
           map: _self.map,
           actor,
         }),
-        rotation = require('./OriginalNpcRotationArtContent') as typeof import('../OriginalNpcRotationArtContent'),
+        rotation = require('../OriginalNpcRotationArtContent') as typeof import('../OriginalNpcRotationArtContent'),
         reader = rotation.captureOriginalNpcRotationArtReader(capture, _self.assetLoader as unknown as AssetLoader)
       _self._p_sourceNpcBodyMetadata.set(actor, metadata)
       try {
         const load =
           sourceAttackCombatArtDocument === null
             ? rotation.loadOriginalNpcRotationArtContent
-            : (require('./OriginalNpcCombatArtContent') as typeof import('../OriginalNpcCombatArtContent'))
+            : (require('../OriginalNpcCombatArtContent') as typeof import('../OriginalNpcCombatArtContent'))
                 .loadOriginalNpcCombatArtContent
         const content = await load({
           reader,

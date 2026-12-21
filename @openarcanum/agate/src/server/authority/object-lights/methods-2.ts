@@ -544,7 +544,7 @@ export function _m__p_readProjectileFrame(_self: AuthorityObjectLights, join: Pr
     transaction = join.draft.deref()
   const births = join.births.deref()
   check(world && births && transaction, 'projectile presentation owners expired')
-  const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+  const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   check(
     (join.kind === 'blood'
       ? api.readAuthorityOriginalBloodPresentationFrame(world, join.grant, join.births.deref()!, transaction, _self)
@@ -946,7 +946,7 @@ export function _m_stageProjectileDestruction(_self: AuthorityObjectLights,
   transaction: ScriptTransactionDraft,
 ): void {
   _self._p_worldLive()
-  const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
+  const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
     reading = api.readAuthorityOriginalProjectileMotionWorld(world, grant, births, transaction)
   check(
     reading.actor === actor &&
@@ -980,11 +980,11 @@ export function _m_stagePcCorpseDestruction(_self: AuthorityObjectLights,
 ): void {
   _self._p_worldLive()
   const services = (
-    require('./AuthorityOriginalPcCorpse') as typeof import('../AuthorityOriginalPcCorpse')
+    require('../AuthorityOriginalPcCorpse') as typeof import('../AuthorityOriginalPcCorpse')
   ).readAuthorityPcCorpseOperation(
     owner,
     (
-      require('./AuthorityOriginalPcCorpse') as typeof import('../AuthorityOriginalPcCorpse')
+      require('../AuthorityOriginalPcCorpse') as typeof import('../AuthorityOriginalPcCorpse')
     ).readAuthorityPcCorpseActiveWorld(owner, transaction),
     transaction,
     'presentation',
@@ -1006,7 +1006,7 @@ export function _m_stageNpcCorpseDestruction(_self: AuthorityObjectLights,
   transaction: ScriptTransactionDraft,
 ): void {
   _self._p_worldLive()
-  const api = require('./AuthorityOriginalNpcCorpse') as typeof import('../AuthorityOriginalNpcCorpse'),
+  const api = require('../AuthorityOriginalNpcCorpse') as typeof import('../AuthorityOriginalNpcCorpse'),
     s = api.readAuthorityNpcCorpseOperation(
       owner,
       api.readAuthorityNpcCorpseActiveWorld(owner, transaction),
@@ -1030,7 +1030,7 @@ export function _m_stageNpcDestruction(_self: AuthorityObjectLights,
 ): void {
   _self._p_worldLive()
   const s = (
-    require('./AuthorityOriginalNpcDestruction') as typeof import('../AuthorityOriginalNpcDestruction')
+    require('../AuthorityOriginalNpcDestruction') as typeof import('../AuthorityOriginalNpcDestruction')
   ).readAuthorityNpcDestructionOperation(owner, world, transaction, 'presentation')
   check(
     s.lights === _self && s.scripts.engine === _self._p_overlayScriptBinding() && s.actor.base.type === 'Npc',
@@ -1050,7 +1050,7 @@ export function _m_stageBloodDestruction(_self: AuthorityObjectLights,
   transaction: ScriptTransactionDraft,
 ): void {
   _self._p_worldLive()
-  const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
+  const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
     reading = api.readAuthorityOriginalBloodAnimationWorld(world, grant, births, transaction)
   check(
     reading.role === 'destroy' &&
@@ -1515,7 +1515,7 @@ export function _m_prepareProjectileFrame(_self: AuthorityObjectLights,
   transaction: ScriptTransactionDraft,
 ): PreparedObjectLights {
   check(!_self._p_disposed, 'projectile light owner was disposed')
-  const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
+  const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
     frame = api.readAuthorityOriginalProjectilePresentationFrame(world, grant, births, transaction, _self),
     join: ProjectileFrameJoin = {
       kind: 'projectile',
@@ -1538,7 +1538,7 @@ export function _m_prepareBloodFrame(_self: AuthorityObjectLights,
   transaction: ScriptTransactionDraft,
 ): PreparedObjectLights {
   check(!_self._p_disposed, 'blood light owner was disposed')
-  const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
+  const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
     frame = api.readAuthorityOriginalBloodPresentationFrame(world, grant, births, transaction, _self),
     join: ProjectileFrameJoin = {
       kind: 'blood',

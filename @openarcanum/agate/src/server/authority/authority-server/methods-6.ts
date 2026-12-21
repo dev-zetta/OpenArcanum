@@ -1173,7 +1173,7 @@ export function _m__p_assertPcLocationSceneryPolicy(_self: AuthorityServer, f: P
     'PC Source Gold factory replaced',
   )
   ;(
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).assertAuthorityOriginalPcLocationSceneryGoalPolicy(f.attack.world, _self)
 }
 

@@ -564,7 +564,7 @@ export function _m__p_assertPlanningState(_self: AuthorityOriginalPcMotion,
         (registration.phase === 'prepared' || (phase === 'outer-undo' && registration.phase === 'undone')),
       'planning motion registration belongs to another draft or phase',
     )
-    const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     api.assertAuthorityOriginalProjectileMotionRegistration(
       nativeJoin.world,
       nativeJoin.grant,
@@ -810,7 +810,7 @@ export function _m__p_inputs(_self: AuthorityOriginalPcMotion,
     (stationaryObservation || nativeCleanup) &&
     (reading.run?.life ?? readAuthorityResourceActor(o.resources, o.player, draft).life) === 'unconscious' &&
     (
-      require('./AuthorityResources') as typeof import('../AuthorityResources')
+      require('../AuthorityResources') as typeof import('../AuthorityResources')
     ).hasAuthorityResourceOriginalPcUnconscious(o.resources, o.player, draft)
   const retainedDying =
     stationaryObservation &&
@@ -819,7 +819,7 @@ export function _m__p_inputs(_self: AuthorityOriginalPcMotion,
     // Completed default death and a Dying veto remain observable while
     // physically stationary. Movement writers still use the conscious-only
     // inputs below, never this read-only path.
-    ;(require('./AuthorityResources') as typeof import('../AuthorityResources')).readAuthorityResourceOriginalPcDeath(
+    ;(require('../AuthorityResources') as typeof import('../AuthorityResources')).readAuthorityResourceOriginalPcDeath(
       o.resources,
       o.player,
       draft,
@@ -1077,7 +1077,7 @@ export function _m_nativeCheckpointSnapshot(_self: AuthorityOriginalPcMotion,
     'finish native PC motion binding before capture',
   )
   const owners = (
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).readAuthorityOriginalAttackPlanningOwners(world, native)
   check(owners.pcMotion === _self, 'actual Native PC motion owner required')
   const { state, reading } = _self._p_projection(),
@@ -1315,7 +1315,7 @@ export function _m_itemUseWordClaim(_self: AuthorityOriginalPcMotion,
 }
 
 export function _m_stageSourceTurnRotation(_self: AuthorityOriginalPcMotion, world: AuthorityOriginalSpellWorld, token: object, draft: ScriptTransactionDraft): 0 | 1 {
-  const read = (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  const read = (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
       .readAuthorityOriginalPcTurnMotionClaim,
     claim = read(world, _self, token, draft),
     o = _self._p_scope()
@@ -1346,7 +1346,7 @@ export function _m_stageSourceTurnRotation(_self: AuthorityOriginalPcMotion, wor
 
 export function _m_stageSourceStrikeFacing(_self: AuthorityOriginalPcMotion, world: AuthorityOriginalSpellWorld, token: object, draft: ScriptTransactionDraft): void {
   const o = _self._p_scope(),
-    read = (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+    read = (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
       .readAuthorityOriginalPcStrikeAidClaim
   const claim = read(world, o.currentAid, token, draft)
   check(
@@ -1446,7 +1446,7 @@ export function _m__p_writeItemUseWord(_self: AuthorityOriginalPcMotion,
     )
   const o = _self._p_scope(),
     source = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalPcActionMotionStep(token, world, _self, draft),
     step: ActionWordStep = {
       world,
@@ -1508,7 +1508,7 @@ export function _m_stageSourceActionTurn(_self: AuthorityOriginalPcMotion,
   draft: ScriptTransactionDraft,
 ): 0 | 1 {
   const claim = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalPcActionMotionStep(token, world, _self, draft),
     o = _self._p_scope(),
     c = claim.context,
@@ -1591,7 +1591,7 @@ export function _m_stageSourceActionVault(_self: AuthorityOriginalPcMotion,
   draft: ScriptTransactionDraft,
 ): 0 | 1 {
   const claim = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalPcActionMotionStep(token, world, _self, draft),
     o = _self._p_scope(),
     c = claim.context
@@ -1960,7 +1960,7 @@ export function _m_stageSourceActionCleanup(_self: AuthorityOriginalPcMotion,
   draft: ScriptTransactionDraft,
 ): 0 | 1 {
   const claim = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalPcActionMotionStep(token, world, _self, draft),
     o = _self._p_scope(),
     c = claim.context

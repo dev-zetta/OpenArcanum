@@ -812,7 +812,7 @@ export function _m_stageNativeDeathLeader(_self: OriginalConversationState,
   script: ScriptTransactionDraft,
 ): void {
   const claim = (
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).readAuthorityOriginalNpcDeathLeaderClaim(world, _self, actor, script)
   const role = _self._p_readImpactRole()
   if (role.world.deref() !== world || role.actor !== actor || claim.previousLeader !== null || !_self._p_planningEngine)
@@ -1103,7 +1103,7 @@ export function _m__p_agendaRole(_self: OriginalConversationState,
 export function _m_bindNpcWitnessWorld(_self: OriginalConversationState, world: AuthorityOriginalSpellWorld): void {
   if (_self._p_witnessDomain || _self.options !== _self._p_planningOptions || _self.scriptEngine !== _self._p_planningEngine)
     unsupported('cold Source witness domain required')
-  const read = (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  const read = (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
       .readAuthorityNpcWitnessSocialBindings,
     b = read(world, _self)
   if (
@@ -1140,7 +1140,7 @@ export function _m__p_witnessRole(_self: OriginalConversationState, id: string):
   if (!role) return null
   const world = domain.world.deref()
   if (!world) unsupported('Source witness World expired')
-  const read = (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  const read = (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
       .readAuthorityNpcWitnessSocialBindings,
     b = read(world, _self)
   if (
@@ -1162,7 +1162,7 @@ export function _m_stageNpcWitnessFlags(_self: OriginalConversationState,
   const domain = _self._p_witnessDomain
   if (!domain || domain.world.deref() !== world || !_self._p_planningEngine)
     unsupported('actual Source witness flag owner required')
-  const read = (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  const read = (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
       .readAuthorityNpcWitnessFlagClaim,
     claim = read(world, _self, actor, script),
     role = _self._p_witnessRole(actor.sourcePath)

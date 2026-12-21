@@ -59,6 +59,7 @@ import {
   metadataSpatialPrototype,
   metadataSpatialWeakMapPrototype,
   metadataSpatialWeakSet,
+  nativeRegistrationGuards,
   nativeRegistrationHistories,
   planningAllocationFreeze,
   planningAllocationIsFrozen,
@@ -129,7 +130,6 @@ import {
 } from './manager/allocation-types'
 import {
   bindManagerPrototype,
-  nativeRegistrationGuards,
   nativeRegistrationHost,
   allocationLeaseData,
   allocationLeaseObject,

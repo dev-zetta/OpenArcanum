@@ -669,7 +669,7 @@ export function _m_readOriginalFollowerRuntime(_self: AuthorityAi,
   id: string,
 ): Readonly<{ actor: AuthorityEntity; state: PartyMemberState; leaderId: string | null; mainGoal: boolean }> {
   const { assertAuthorityOriginalFollowerAiBinding } =
-    require('./AuthorityOriginalFollowerAi') as typeof import('../AuthorityOriginalFollowerAi')
+    require('../AuthorityOriginalFollowerAi') as typeof import('../AuthorityOriginalFollowerAi')
   if (!_self._p_planningMap || _self._p_followerRuntime !== owner || _self.disposed)
     invalid('foreign or disposed follower runtime')
   assertAuthorityOriginalFollowerAiBinding(owner, _self, _self._p_planningMap)
@@ -859,7 +859,7 @@ export function _m_prepareOriginalFollowerRotation(_self: AuthorityAi,
   interruption?: OriginalFollowerDialogueInterruption,
 ): PreparedOriginalFollowerRotation {
   ;(
-    require('./AuthorityOriginalFollowerAi') as typeof import('../AuthorityOriginalFollowerAi')
+    require('../AuthorityOriginalFollowerAi') as typeof import('../AuthorityOriginalFollowerAi')
   ).assertAuthorityOriginalFollowerRotationClaim(owner, _self, id, beforeWord, afterWord)
   const view = _self.readOriginalFollowerRuntime(owner, id),
     agent = _self.agents.get(id)!,

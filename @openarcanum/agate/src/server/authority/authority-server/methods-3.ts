@@ -1543,7 +1543,7 @@ export function _m__p_npcDestructionRoleValues(_self: AuthorityServer): Authorit
         throw Error('Actual World/Input/Native NPC lifetime tuple required')
     } else _self.readSpeechFacingOwners()
   ;(
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).assertAuthorityNpcDestructionRoster(s.world, _self, s.actors)
   return s
 }
@@ -1601,7 +1601,7 @@ export function _m__p_bindNpcDestruction(_self: AuthorityServer): void {
   )
     return
   if (_self._p_npcDestruction || _self._p_npcDestructionRoles) throw Error('NPC lifetime is already bound')
-  const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
+  const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
     actors = api.readAuthorityNpcDestructionRoster(_self.sourceSpellWorld, _self)
   if (actors.length === 0) return
   _self._p_npcDestructionRoles = Object.freeze({
@@ -2056,7 +2056,7 @@ export function _m_nativeDialogueVicinityServices(_self: AuthorityServer,
     'actual installed Native dialogue vicinity tuple required',
   )
   ;(
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).assertAuthorityNativeDialogueVicinityServices(world, _self, native, player, draft)
   const raw = createAuthorityRawPlanningData(),
     review = () => {
@@ -2114,7 +2114,7 @@ export function _m_sourceDialogueVicinityServices(_self: AuthorityServer,
     'actual installed Source dialogue vicinity tuple required',
   )
   ;(
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).assertAuthoritySourceDialogueVicinityServices(world, _self, player, draft, token)
   const raw = createAuthorityRawPlanningData(),
     review = () => {

@@ -297,7 +297,7 @@ export function _m_sourceDefenderInputBindings(_self: AuthorityOriginalSpellWorl
   )
   animationApply(animationAssertDraft, o.scripts.engine, [draft])
   const b = (
-    require('./AuthorityServer') as typeof import('../AuthorityServer')
+    require('../AuthorityServer') as typeof import('../AuthorityServer')
   ).readAuthorityServerSourceDefenderInputBindings(server, _self, target, draft)
   for (const key of [
     'manager',
@@ -418,7 +418,7 @@ export function _m_sourceAttackTargetInputMetadata(_self: AuthorityOriginalSpell
   )
   const server = npcCaptureLive(pair.server)
   check(server, 'Source target Server retired')
-  const read = (require('./AuthorityServer') as typeof import('../AuthorityServer'))
+  const read = (require('../AuthorityServer') as typeof import('../AuthorityServer'))
     .readAuthorityOriginalSourceAttackTargetMetadata
   const metadata = read(server, _self, pair.actor, target)
   check(_self._p_sourceAttack === pair && _self._p_scope().options === o, 'Source target World changed')
@@ -438,7 +438,7 @@ export function _m_nativeTargetHeldGold(_self: AuthorityOriginalSpellWorld,
     pair && pair.inputs === inputs && o.target === target && server,
     'actual Native target Gold Source input tuple required',
   )
-  ;(require('./AuthorityServer') as typeof import('../AuthorityServer')).readAuthorityNativeTargetHeldGold(
+  ;(require('../AuthorityServer') as typeof import('../AuthorityServer')).readAuthorityNativeTargetHeldGold(
     server,
     _self,
     inputs,
@@ -462,7 +462,7 @@ export function _m_nativeTargetOrdinaryHeldWeight(_self: AuthorityOriginalSpellW
     'actual Native target ordinary inventory input tuple required',
   )
   return (
-    require('./AuthorityServer') as typeof import('../AuthorityServer')
+    require('../AuthorityServer') as typeof import('../AuthorityServer')
   ).readAuthorityNativeTargetOrdinaryHeldWeight(server, _self, inputs, target, item, draft)
 }
 
@@ -472,7 +472,7 @@ export function _m_npcImpactSocialEnrollment(_self: AuthorityOriginalSpellWorld,
   check(pair && o.social === social, 'actual paired Native/Social World required')
   const server = npcCaptureLive(pair.server)
   check(server, 'NPC impact Server retired')
-  const read = (require('./AuthorityServer') as typeof import('../AuthorityServer'))
+  const read = (require('../AuthorityServer') as typeof import('../AuthorityServer'))
       .findAuthorityOriginalSourceAttackTargetMetadata,
     metadata = read(server, _self, pair.actor, o.target)
   if (!metadata) return null
@@ -495,7 +495,7 @@ export function _m_nativeEquipmentSocialEnrollment(_self: AuthorityOriginalSpell
   check(pair && social === o.social, 'actual Native equipment/Social World required')
   const server = npcCaptureLive(pair.server)
   check(server, 'Native equipment Server retired')
-  const factory = require('./AuthorityServer') as typeof import('../AuthorityServer'),
+  const factory = require('../AuthorityServer') as typeof import('../AuthorityServer'),
     metadata = factory.readAuthorityOriginalSourceAttackInitialMetadata(server, _self, pair.actor),
     sourceFlags = metadata.actorSource.fields.NPC_FLAGS
   check(
@@ -699,7 +699,7 @@ export function _m_stageNpcRecipientNativeStatusPresentation(_self: AuthorityOri
     >,
     w = _self._p_animationWork!
   const mutation = (
-      require('./AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
+      require('../AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
     ).readAuthorityOriginalNpcRecipientStatusMutation(native, _self, draft),
     prior = w.attackPresentation?.steps,
     previous = prior?.at(-1)?.after ?? peekAuthorityOriginalAttackNativeActorState(native, _self, claim.actor)
@@ -754,7 +754,7 @@ export function _m_stageNpcRecipientCombatPresentation(_self: AuthorityOriginalS
     { options: o } = _self._p_scope(),
     w = _self._p_animationWork!,
     mutation = (
-      require('./AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
+      require('../AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
     ).readAuthorityOriginalNpcRecipientCombatMutation(native, _self, draft),
     prior = w.attackPresentation?.steps,
     previous = prior?.at(-1)?.after ?? peekAuthorityOriginalAttackNativeActorState(native, _self, claim.actor)
@@ -841,7 +841,7 @@ export function _m_npcRecipientCleanupPolicy(_self: AuthorityOriginalSpellWorld,
   _self._p_scope()
   const pair = _self._p_sourceAttack
   check(pair && pair.native === native, 'actual paired recipient cleanup Native required')
-  const routes = require('./AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
+  const routes = require('../AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
   check(
     routes.isAuthorityOriginalRecipientFleeCleanup(token, native, _self, draft),
     'actual recipient cancellation callback required',
@@ -1112,7 +1112,7 @@ export function _m_resetNativeFleeMode(_self: AuthorityOriginalSpellWorld,
               reset.word = { before, after }
               try {
                 ;(
-                  require('./AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
+                  require('../AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
                 ).stageAuthorityOriginalNativeFleeReset(native, _self, token, draft)
               } finally {
                 reset.word = null

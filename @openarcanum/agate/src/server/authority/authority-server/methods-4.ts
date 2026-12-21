@@ -1648,9 +1648,9 @@ export function _m_resetOriginalFloatingSpeech(_self: AuthorityServer): void {
   const owners = readAuthorityOriginalSpeechFacingOwners(_self)
   // Deferred literal imports avoid adding an eager Server/Facing module cycle.
   const { default: Facing } =
-      require('./AuthorityOriginalSpeechFacing') as typeof import('../AuthorityOriginalSpeechFacing'),
+      require('../AuthorityOriginalSpeechFacing') as typeof import('../AuthorityOriginalSpeechFacing'),
     { default: FloatingSpeech } =
-      require('./AuthorityOriginalFloatingSpeech') as typeof import('../AuthorityOriginalFloatingSpeech')
+      require('../AuthorityOriginalFloatingSpeech') as typeof import('../AuthorityOriginalFloatingSpeech')
   const facing = new Facing(_self)
   let host: AuthorityOriginalFloatingSpeech | null = null
   try {

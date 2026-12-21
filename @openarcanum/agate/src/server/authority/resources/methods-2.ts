@@ -179,7 +179,7 @@ export function _m_prepareNativeNpcDeathRestore(_self: AuthorityResources,
 ): PreparedAuthorityResources {
   _self._p_live()
   const request = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalNpcDeathResourceRestore(world, _self, raw, clockMs, character),
     saved = request.npcDeath,
     bound = _self._p_originalNpcBound(request.actor),
@@ -1827,7 +1827,7 @@ export function _m_readSourceEffectCount(_self: AuthorityResources, entity: Auth
 export function _m_bindExpertiseEffects(_self: AuthorityResources, owner: AuthorityOriginalExpertiseEffects): void {
   _self._p_live()
   if (expertiseOwners.has(_self)) fail('runtime expertise owner already bound')
-  const actual: typeof import('../AuthorityOriginalExpertiseEffects') = require('./AuthorityOriginalExpertiseEffects')
+  const actual: typeof import('../AuthorityOriginalExpertiseEffects') = require('../AuthorityOriginalExpertiseEffects')
   actual.default.assertResources(owner, _self, _self._p_player)
   const content = actual.default.resourceContent(owner, _self, _self._p_player)
   if (_self._p_expertiseContent && _self._p_expertiseContent !== content)

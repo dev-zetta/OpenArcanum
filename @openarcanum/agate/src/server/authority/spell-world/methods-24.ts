@@ -2163,7 +2163,7 @@ export function _m_bindActorAnimationSourceServer(_self: AuthorityOriginalSpellW
     _self._p_actorAnimation && !_self._p_actorAnimationServer && !_self._p_preparing && !_self._p_restore && !_self._p_transitioning,
     'unbound genuine actor animation owner required',
   )
-  const read = (require('./AuthorityServer') as typeof import('../AuthorityServer'))
+  const read = (require('../AuthorityServer') as typeof import('../AuthorityServer'))
       .readAuthorityOriginalSpeechFacingOwners,
     o = read(server)
   check(o.world === _self, 'foreign actor animation Source Server')

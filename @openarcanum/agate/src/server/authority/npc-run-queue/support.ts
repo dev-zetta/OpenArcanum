@@ -782,7 +782,7 @@ export function equipmentPickupExecute(
   ...args: Parameters<typeof import('../AuthorityOriginalNpcEquipment').executeAuthorityOriginalNpcEquipmentPickupEffect>
 ) {
   const read = (equipmentPickupExecuteRead ??= (
-    require('./AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
+    require('../AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
   ).executeAuthorityOriginalNpcEquipmentPickupEffect)
   return read(...args)
 }
@@ -792,7 +792,7 @@ export function equipmentPickupCompletion(
   >
 ) {
   const read = (equipmentPickupCompletionRead ??= (
-    require('./AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
+    require('../AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
   ).readAuthorityOriginalNpcEquipmentPickupCompletion)
   return read(...args)
 }
@@ -814,7 +814,7 @@ export function inventorySpeedGrant(
   staging = false,
 ): void {
   const read = (inventorySpeedGrantRead ??= (
-    require('./AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
+    require('../AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
   ).assertAuthorityOriginalInventorySpeedGrant)
   sharedApply(read, undefined, [grant, world, actor, draft, staging])
 }
@@ -826,7 +826,7 @@ export function retainInventorySpeedGrant(
   work: object,
 ): void {
   const retain = (inventorySpeedGrantRetain ??= (
-    require('./AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
+    require('../AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
   ).retainAuthorityOriginalInventorySpeedGrant)
   sharedApply(retain, undefined, [grant, world, actor, draft, work])
 }
@@ -838,7 +838,7 @@ export function releaseInventorySpeedGrant(
   work: object,
 ): void {
   const release = (inventorySpeedGrantRelease ??= (
-    require('./AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
+    require('../AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
   ).releaseAuthorityOriginalInventorySpeedGrant)
   sharedApply(release, undefined, [grant, world, actor, draft, work])
 }
@@ -847,7 +847,7 @@ export let equipmentEnrollmentRead:
   | undefined
 export function equipmentEnrollment(owner: AuthorityOriginalNpcEquipment, expected: AuthorityOriginalNpcEquipmentExpected) {
   const read = (equipmentEnrollmentRead ??= (
-    require('./AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
+    require('../AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
   ).readAuthorityOriginalNpcEquipmentEnrollment)
   return read(owner, expected)
 }

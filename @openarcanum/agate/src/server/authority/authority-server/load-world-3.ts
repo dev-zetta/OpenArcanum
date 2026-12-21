@@ -1096,7 +1096,7 @@ export async function loadWorldPhase3(_self: AuthorityServer, _p1: LoadWorldPhas
               if (_self.stopped || _self.worldFault || !world || !scripts)
                 throw new Error('Script Portal frames require the live Source world')
               const module =
-                require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+                require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
               module.toggleAuthorityOriginalScriptPortalFrames(world, scripts, id, draft)
               if (_self.sourceSpellWorld !== world || _self.scripts !== scripts || _self.stopped || _self.worldFault)
                 throw new Error('Script Portal world changed during toggle')

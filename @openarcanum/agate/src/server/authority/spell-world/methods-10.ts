@@ -483,7 +483,7 @@ export function _m__p_stepPcItemUse(_self: AuthorityOriginalSpellWorld,
       current = c
     },
     routes = () =>
-      require('./AuthorityOriginalNpcPlanningImage') as typeof import('../AuthorityOriginalNpcPlanningImage'),
+      require('../AuthorityOriginalNpcPlanningImage') as typeof import('../AuthorityOriginalNpcPlanningImage'),
     geometry = () => {
       live()
       check(!geometryEnded, 'PC item callback cannot reopen its retired planning image')
@@ -1168,7 +1168,7 @@ export function _m__p_stepPcItemUse(_self: AuthorityOriginalSpellWorld,
               if (item !== null) return missing('skill14 non-NULL tool profile')()
               const server = npcCaptureLive(_self._p_sourceAttack!.server)
               check(server, 'actual PC item-skill Server required')
-              const api = require('./AuthorityServer') as typeof import('../AuthorityServer'),
+              const api = require('../AuthorityServer') as typeof import('../AuthorityServer'),
                 services = api.readAuthorityServerPcItemSkillServices(server, _self, o.player, draft),
                 selected = () => {
                   validate(c)
@@ -2113,7 +2113,7 @@ export function _m__p_stepPcItemUse(_self: AuthorityOriginalSpellWorld,
                                 invocation.turnDirection = direction
                                 try {
                                   const result = (
-                                    require('./AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
+                                    require('../AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
                                   ).requestAuthorityOriginalPcTheftTurn(pair.payload, _self, draft)
                                   response.turn = result
                                   const goal = animationApply(attackWorldGoal, _self, [

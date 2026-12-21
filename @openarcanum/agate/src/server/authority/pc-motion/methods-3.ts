@@ -419,12 +419,12 @@ export function _m_prepareRestoreBinding(_self: AuthorityOriginalPcMotion,
     const beforeWord = peekAuthorityOriginalCurrentAid(o.currentAid, o.player)
     const native = nativeWorld
       ? (
-          require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+          require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
         ).readAuthorityOriginalNativePcMotionRestore(nativeWorld, _self, generation, 'before')
       : null
     const stationary = stationaryWorld
       ? (
-          require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+          require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
         ).readAuthorityOriginalSourcePcStationaryRestore(stationaryWorld, _self, generation)
       : null
     check(
@@ -476,7 +476,7 @@ export function _m_prepareRestoreBinding(_self: AuthorityOriginalPcMotion,
     const resources = readAuthorityResourceActor(o.resources, o.player, undefined, reading.preparedResources)
     const afterDead = !!(native?.death ?? stationary?.death),
       beforeDead = readAuthorityResourceActor(o.resources, o.player).life === 'dead'
-    const fatigue = require('./AuthorityResources') as typeof import('../AuthorityResources'),
+    const fatigue = require('../AuthorityResources') as typeof import('../AuthorityResources'),
       beforeUnconscious = !!nativeWorld && fatigue.hasAuthorityResourceOriginalPcUnconscious(o.resources, o.player),
       afterUnconscious =
         !!nativeWorld &&
@@ -652,7 +652,7 @@ export function _m__p_restoreStep(_self: AuthorityOriginalPcMotion,
         else if (after) {
           check(work.nativeWorld, 'native motion restore World required')
           const active = (
-            require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+            require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
           ).readAuthorityOriginalNativePcMotionRestore(work.nativeWorld, _self, work.generation, phase).motion
           check(
             active &&

@@ -210,7 +210,7 @@ export function materialize(
       readAuthorityServerNpcPlanningServices,
       assertAuthorityServerNpcPlanningServices,
       disposeAuthorityServerNpcPlanningServices,
-    } = require('./AuthorityServer') as typeof import('../AuthorityServer')
+    } = require('../AuthorityServer') as typeof import('../AuthorityServer')
     const run = role.kind === 'run' ? role : null,
       attack = role.kind === 'attack' ? role : null,
       pcRole = role.kind === 'pc' ? role : null,
@@ -1342,7 +1342,7 @@ export function materialize(
                 owner = pcRole.owners.portalActions && live(pcRole.owners.portalActions)
               check(owner, 'actual PC Use Portal action owner required')
               const validateStep = (
-                require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+                require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
               ).assertAuthorityOriginalPcPortalUseStep
               const validate = () => {
                 validateStep(step, o.world, o.player, portal, draft)

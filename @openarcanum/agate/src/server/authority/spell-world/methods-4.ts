@@ -2315,7 +2315,7 @@ export function _m__p_applyNativeSelfMelee(_self: AuthorityOriginalSpellWorld,
       )
     check((packet.flags & 0x80000) === 0, 'self-hit early effect requires its actual effect owner')
     const owner = (
-        require('./AuthorityServer') as typeof import('../AuthorityServer')
+        require('../AuthorityServer') as typeof import('../AuthorityServer')
       ).readAuthorityNativeRunningFatigueCoordinator(server, _self, actor),
       critterFlags = field(actor.sourcePath, 0xda)
     _self._p_nativeSelfMeleeDamage = { native, token, draft, claim: s.claim, owner, prepared, critterFlags }

@@ -665,7 +665,7 @@ export function _m_assertPcPlanningPeer(_self: AuthorityOriginalAttackNative,
     'quiescent actual PC planning peer required',
   )
   const owners = (
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).readAuthorityOriginalSourcePcPlanningOwners(world, parent)
   check(
     owners.peerNative === _self && owners.manager === o.manager && owners.references === o.references,
@@ -722,7 +722,7 @@ export function _m_stageRecipientStatus(_self: AuthorityOriginalAttackNative, wo
     'actual idle paired Native recipient required',
   )
   apply(assertDraft, o.engine, [draft])
-  const routes = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+  const routes = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   draft.guard(() => {
     const claim = routes.readAuthorityNpcRecipientNativeStatusClaim(world, _self, draft),
       before = _self._p_candidate(draft),
@@ -808,7 +808,7 @@ export function _m_stageRecipientCombat(_self: AuthorityOriginalAttackNative, wo
     'actual idle Native combat recipient required',
   )
   apply(assertDraft, o.engine, [draft])
-  const routes = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+  const routes = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   draft.guard(() => {
     const claim = routes.readAuthorityNpcRecipientCombatClaim(world, _self, draft),
       before = _self._p_candidate(draft),
@@ -1306,7 +1306,7 @@ export function _m_bindRequestPlanningGroundRewind(_self: AuthorityOriginalAttac
     'actual completed Native request planner required',
   )
   const ground = (
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).readAuthorityOriginalRequestPlanningGround(world, _self, draft)
   apply(Set.prototype.forEach, _self._p_planningCaps, [
     (cap: AuthorityOriginalAttackPlanningCapture) => {
@@ -1326,7 +1326,7 @@ export function _m_bindPcDeathPlanningGroundRewind(_self: AuthorityOriginalAttac
   const o = _self._p_options
   check(o && o.world === world && !_self._p_busy && _self._p_active === 0, 'actual completed Native death planner required')
   const ground = (
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).readAuthorityOriginalPcDeathPlanningGround(world, _self, draft)
   apply(Set.prototype.forEach, _self._p_planningCaps, [
     (cap: AuthorityOriginalAttackPlanningCapture) => {

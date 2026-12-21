@@ -2082,7 +2082,7 @@ export function _m__p_prepareNativePcUnconsciousRestore(_self: AuthorityResource
   clockMs: number,
   character: ProgressionState | null,
 ): PreparedAuthorityResources {
-  const read = (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  const read = (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
       .readAuthorityOriginalPcUnconsciousResourceRestore,
     request = read(world, _self, _self._p_player, raw, clockMs, character),
     bound = _self._p_originalPcBound(_self._p_player)
@@ -2128,7 +2128,7 @@ export function _m__p_prepareNativePcDeathRestore(_self: AuthorityResources,
   clockMs: number,
   character: ProgressionState | null,
 ): PreparedAuthorityResources {
-  const read = (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  const read = (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
       .readAuthorityOriginalPcDeathResourceRestore,
     request = read(world, _self, _self._p_player, raw, clockMs, character),
     saved = request.death,

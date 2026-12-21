@@ -1736,7 +1736,7 @@ export async function loadWorldPhase4(_self: AuthorityServer, _p1: LoadWorldPhas
                     return false
                   if ((state.critterFlags & 0x40000) !== 0)
                     (
-                      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+                      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
                     ).setAuthorityOriginalPcCombatMode(world, dialogueScope.actor, false, current)
                 }
                 return true

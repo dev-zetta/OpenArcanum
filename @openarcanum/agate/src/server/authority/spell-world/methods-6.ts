@@ -551,7 +551,7 @@ export function _m_requestPcAttack(_self: AuthorityOriginalSpellWorld,
           }
       try {
         const services = (
-          require('./AuthorityServer') as typeof import('../AuthorityServer')
+          require('../AuthorityServer') as typeof import('../AuthorityServer')
         ).readAuthorityServerPcAttackRequestServices(server, _self, parent, draft)
         let data: OriginalInitializedActorGoalData | null = null,
           record: object | null = null,

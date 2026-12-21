@@ -1576,7 +1576,7 @@ export function _m_privateItemResult<T extends ItemResult>(_self: AuthorityServe
   const nativeCombatMode =
     _self.options.pcMotion && _self.sourceSpellWorld
       ? (
-          require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+          require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
         ).readAuthorityOriginalPcCombatMode(_self.sourceSpellWorld, _self.player)
       : null
   const equipmentView = equipment?.supported

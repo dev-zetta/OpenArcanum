@@ -646,7 +646,7 @@ export function _m__p_canDialoguePlayerExitCombat(_self: AuthorityOriginalSpellW
           nearbyNpcs: (id, mask) => {
             same(id)
             check(mask === 0x10000, 'actual NPC vicinity type mask required')
-            const ports = require('./AuthorityServer') as typeof import('../AuthorityServer'),
+            const ports = require('../AuthorityServer') as typeof import('../AuthorityServer'),
               services = native
                 ? ports.readAuthorityNativeDialogueVicinityServices(server, _self, native, player, draft)
                 : ports.readAuthoritySourceDialogueVicinityServices(server, _self, player, draft, sourceToken!),

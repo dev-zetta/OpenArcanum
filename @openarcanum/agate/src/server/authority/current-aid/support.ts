@@ -100,7 +100,7 @@ export type ActorBindingsAssert =
   typeof import('../AuthorityOriginalActorAnimation').assertAuthorityOriginalActorAnimationBindings
 export let actorWordRead: ActorWordRead | undefined, actorBindingsAssert: ActorBindingsAssert | undefined
 export function readAuthorityOriginalActorAnimationWord(...args: Parameters<ActorWordRead>): ReturnType<ActorWordRead> {
-  actorWordRead ??= (require('./AuthorityOriginalActorAnimation') as typeof import('../AuthorityOriginalActorAnimation'))
+  actorWordRead ??= (require('../AuthorityOriginalActorAnimation') as typeof import('../AuthorityOriginalActorAnimation'))
     .readAuthorityOriginalActorAnimationWord
   return actorWordRead(...args)
 }
@@ -108,7 +108,7 @@ export function assertAuthorityOriginalActorAnimationBindings(
   ...args: Parameters<ActorBindingsAssert>
 ): ReturnType<ActorBindingsAssert> {
   actorBindingsAssert ??= (
-    require('./AuthorityOriginalActorAnimation') as typeof import('../AuthorityOriginalActorAnimation')
+    require('../AuthorityOriginalActorAnimation') as typeof import('../AuthorityOriginalActorAnimation')
   ).assertAuthorityOriginalActorAnimationBindings
   return actorBindingsAssert(...args)
 }
@@ -123,7 +123,7 @@ export type ActorNativeWordRoutes = Pick<
 export let actorNativeWordRoutes: ActorNativeWordRoutes | undefined
 export function actorNativeWords(): ActorNativeWordRoutes {
   if (!actorNativeWordRoutes) {
-    const m = require('./AuthorityOriginalActorAnimation') as typeof import('../AuthorityOriginalActorAnimation')
+    const m = require('../AuthorityOriginalActorAnimation') as typeof import('../AuthorityOriginalActorAnimation')
     actorNativeWordRoutes = Object.freeze({
       captureAuthorityOriginalActorAnimationPcWords: m.captureAuthorityOriginalActorAnimationPcWords,
       assertAuthorityOriginalActorAnimationPcWords: m.assertAuthorityOriginalActorAnimationPcWords,
@@ -147,7 +147,7 @@ export type AttackNativeRoutes = Pick<
 export let attackNativeRoutes: AttackNativeRoutes | null = null
 export function attackNative(): AttackNativeRoutes {
   if (!attackNativeRoutes) {
-    const m = require('./AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
+    const m = require('../AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
     attackNativeRoutes = Object.freeze({
       assertAuthorityOriginalPcPlanningPeer: m.assertAuthorityOriginalPcPlanningPeer,
       readAuthorityOriginalAttackNativeBindings: m.readAuthorityOriginalAttackNativeBindings,
@@ -170,21 +170,21 @@ export function attackBinding(
   actor: AuthorityEntity,
   references: AuthorityRuntimeReferences,
 ): void {
-  attackWorldBinding ??= (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  attackWorldBinding ??= (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
     .assertAuthorityOriginalAttackPresentationBindings
   attackWorldBinding(world, native, aid, actor, references)
 }
 export type PcCombatWriteClaim = typeof import('../AuthorityOriginalSpellWorld').readAuthorityOriginalSourcePcAidWriteClaim
 export let pcCombatClaim: PcCombatWriteClaim | undefined
 export function sourcePcWriteClaim(...args: Parameters<PcCombatWriteClaim>): ReturnType<PcCombatWriteClaim> {
-  pcCombatClaim ??= (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  pcCombatClaim ??= (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
     .readAuthorityOriginalSourcePcAidWriteClaim
   return pcCombatClaim(...args)
 }
 export type PcFidgetWriteClaim = typeof import('../AuthorityOriginalSpellWorld').readAuthorityOriginalPcFidgetAidClaim
 export let pcFidgetClaim: PcFidgetWriteClaim | undefined
 export function sourcePcFidgetClaim(...args: Parameters<PcFidgetWriteClaim>): ReturnType<PcFidgetWriteClaim> {
-  pcFidgetClaim ??= (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  pcFidgetClaim ??= (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
     .readAuthorityOriginalPcFidgetAidClaim
   return pcFidgetClaim(...args)
 }

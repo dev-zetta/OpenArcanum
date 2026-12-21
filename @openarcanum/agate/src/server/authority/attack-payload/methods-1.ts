@@ -60,7 +60,7 @@ type SpeedRoutes = Pick<
 let speedRoutes: SpeedRoutes | null = null
 function speed(): SpeedRoutes {
   if (!speedRoutes) {
-    const m = require('./AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
+    const m = require('../AuthorityOriginalInventorySpeed') as typeof import('../AuthorityOriginalInventorySpeed')
     speedRoutes = freeze({
       assertAuthorityOriginalInventorySpeedGrant: m.assertAuthorityOriginalInventorySpeedGrant,
       retainAuthorityOriginalInventorySpeedGrant: m.retainAuthorityOriginalInventorySpeedGrant,
@@ -752,7 +752,7 @@ export function _m_requestRecipientFlee(_self: AuthorityOriginalAttackPayload, w
   )
   apply(assertDraft, o.scripts.engine, [draft])
   return draft.guard(() => {
-    const routes = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
+    const routes = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
       claim = routes.readAuthorityNpcRecipientFleeGoalClaim(world, _self, draft)
     check(
       claim.actor === o.actor && claim.legacyNetworkFlags === 0,
@@ -907,7 +907,7 @@ export function _m_requestTheftTurn(_self: AuthorityOriginalAttackPayload, world
   )
   apply(assertDraft, o.scripts.engine, [draft])
   return draft.guard(() => {
-    const route = (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+    const route = (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
         .readAuthorityPcTheftTurnClaim,
       opening = route(world, _self, draft),
       live = () => {

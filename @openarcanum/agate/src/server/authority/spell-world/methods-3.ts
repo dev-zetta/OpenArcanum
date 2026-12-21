@@ -647,7 +647,7 @@ export function _m_bindSourceAttack(_self: AuthorityOriginalSpellWorld, native: 
   const registry = o.manager.entities,
     stamp = captureManagerPlanningAllocation(o.manager, b.actor as unknown as Entity, registry)
   try {
-    const module = require('./AuthorityServer') as typeof import('../AuthorityServer'),
+    const module = require('../AuthorityServer') as typeof import('../AuthorityServer'),
       read = module.readAuthorityOriginalSourceAttackFactoryOwners,
       assertServerMetadata = module.assertAuthorityOriginalSourceAttackFactoryMetadata
     assertServerMetadata(server, _self, b.actor)
@@ -1504,7 +1504,7 @@ export function _m__p_unconsciousPcImpactCombatEntry(_self: AuthorityOriginalSpe
       validate()
       check(
         (
-          require('./AuthorityResources') as typeof import('../AuthorityResources')
+          require('../AuthorityResources') as typeof import('../AuthorityResources')
         ).hasAuthorityResourceOriginalPcUnconscious(o.resources, o.player, draft) &&
           readAuthorityResourceActor(o.resources, o.player, draft).life === 'unconscious',
         '4B3F50 incoming combat entry requires the actual unconscious PC',
@@ -2303,7 +2303,7 @@ export function _m_stageNativeRunningFatigue(_self: AuthorityOriginalSpellWorld,
     server = npcCaptureLive(pair.server)
   check(server && claim.actor === pair.actor, 'actual Native running-fatigue actor required')
   const owner = (
-      require('./AuthorityServer') as typeof import('../AuthorityServer')
+      require('../AuthorityServer') as typeof import('../AuthorityServer')
     ).readAuthorityNativeRunningFatigueCoordinator(server, _self, pair.actor),
     invocation = animationFreeze({ native, owner, token, draft, claim })
   _self._p_runningFatigueInvocation = invocation

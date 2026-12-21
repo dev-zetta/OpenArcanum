@@ -1533,12 +1533,12 @@ export function _m_prepareRegistration(_self: AuthorityOriginalSpellWorld,
     )
     if (context.pcCorpse)
       work.corpseLifecycle = (
-        require('./AuthorityOriginalPcCorpse') as typeof import('../AuthorityOriginalPcCorpse')
+        require('../AuthorityOriginalPcCorpse') as typeof import('../AuthorityOriginalPcCorpse')
       ).readAuthorityPcCorpseOverlayLifecycle(context.pcCorpse, owned.pool, _self, context.draft!)
     if (context.npcCorpse) {
       check(!context.pcCorpse, 'one actual corpse registration frame required')
       work.corpseLifecycle = (
-        require('./AuthorityOriginalNpcCorpse') as typeof import('../AuthorityOriginalNpcCorpse')
+        require('../AuthorityOriginalNpcCorpse') as typeof import('../AuthorityOriginalNpcCorpse')
       ).readAuthorityNpcCorpseOverlayLifecycle(context.npcCorpse, owned.pool, _self, context.draft!)
     }
     check(

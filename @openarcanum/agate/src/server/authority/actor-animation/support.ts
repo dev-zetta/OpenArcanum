@@ -259,7 +259,7 @@ export let nativePlanningBinding:
   | undefined
 export function nativePlanningRoute(): NonNullable<typeof nativePlanningBinding> {
   return (nativePlanningBinding ??= (
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).assertAuthorityOriginalNativeTargetRotationPlanning)
 }
 export let pcPlanningBinding:
@@ -267,7 +267,7 @@ export let pcPlanningBinding:
   | undefined
 export function pcPlanningRoute(): NonNullable<typeof pcPlanningBinding> {
   return (pcPlanningBinding ??= (
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).assertAuthorityOriginalPcRotationPlanning)
 }
 export function commonAppend<T>(a: T[], value: T): void {

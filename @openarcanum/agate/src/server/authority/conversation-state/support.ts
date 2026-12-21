@@ -139,7 +139,7 @@ export let nativeEquipmentRoutes:
   | undefined
 export function nativeEquipmentWorldRoutes(): NonNullable<typeof nativeEquipmentRoutes> {
   if (!nativeEquipmentRoutes) {
-    const m = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    const m = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     nativeEquipmentRoutes = Object.freeze({
       enrollment: m.readAuthorityNativeEquipmentSocialEnrollment,
       claim: m.readAuthorityNativeEquipmentFlagClaim,
@@ -158,7 +158,7 @@ export let impactRoutes:
   | undefined
 export function impactWorldRoutes(): NonNullable<typeof impactRoutes> {
   if (!impactRoutes) {
-    const m = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    const m = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     impactRoutes = Object.freeze({
       enrollment: m.readAuthorityOriginalNpcImpactSocialEnrollment,
       claim: m.readAuthorityOriginalNpcImpactFlagClaim,
@@ -304,7 +304,7 @@ export type EquipmentRestoreReader = (
 export let equipmentRestoreReader: EquipmentRestoreReader | undefined
 export function equipmentEnrollment(owner: AuthorityOriginalNpcEquipment, expected: AuthorityOriginalNpcEquipmentExpected) {
   const read = (equipmentEnrollmentReader ??= (
-    require('./AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
+    require('../AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
   ).readAuthorityOriginalNpcEquipmentEnrollment)
   return read(owner, expected)
 }
@@ -313,7 +313,7 @@ export function equipmentRestoreOwner(
   proof: OriginalSocialNpcEquipmentRestore,
 ): EquipmentRestoreView {
   const read = (equipmentRestoreReader ??= (
-      require('./AuthorityOriginalNpcEquipment') as { readAuthorityOriginalNpcEquipmentRestore: EquipmentRestoreReader }
+      require('../AuthorityOriginalNpcEquipment') as { readAuthorityOriginalNpcEquipmentRestore: EquipmentRestoreReader }
     ).readAuthorityOriginalNpcEquipmentRestore),
     view = read(context.owner, { root: context.root, token: context.token, generation: context.generation, proof })
   if (view.proof !== proof || view.generation !== context.generation || view.transaction !== context.transaction)
@@ -353,7 +353,7 @@ export type AgendaRestoreReader = (
 export let agendaRestoreReader: AgendaRestoreReader | undefined
 export function agendaEnrollment(owner: AuthorityOriginalNpcAgenda, expected: AuthorityOriginalNpcAgendaExpected) {
   const read = (agendaEnrollmentReader ??= (
-    require('./AuthorityOriginalNpcAgenda') as typeof import('../AuthorityOriginalNpcAgenda')
+    require('../AuthorityOriginalNpcAgenda') as typeof import('../AuthorityOriginalNpcAgenda')
   ).readAuthorityOriginalNpcAgendaEnrollment)
   return read(owner, expected)
 }
@@ -377,7 +377,7 @@ export function agendaRestoreOwner(
   phase: AgendaSocialFlagPhase['phase'],
 ): AgendaRestoreView {
   const read = (agendaRestoreReader ??= (
-      require('./AuthorityOriginalNpcAgenda') as { readAuthorityOriginalNpcAgendaRestore: AgendaRestoreReader }
+      require('../AuthorityOriginalNpcAgenda') as { readAuthorityOriginalNpcAgendaRestore: AgendaRestoreReader }
     ).readAuthorityOriginalNpcAgendaRestore),
     view = read(context.owner, context.token, proof, phase)
   if (

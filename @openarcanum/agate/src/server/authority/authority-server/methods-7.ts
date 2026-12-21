@@ -2622,7 +2622,7 @@ export function _m_assertSourceAnimationDraft(_self: AuthorityServer, draft: Scr
     !draft.objectIsOff(ACTOR_ID)
   ) {
     ;(
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).assertAuthorityOriginalPcUnconsciousClock(fatigueWorld, _self.pcMotionOwner, runtime?.native ?? null, draft)
     return
   }

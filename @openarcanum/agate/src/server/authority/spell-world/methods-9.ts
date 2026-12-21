@@ -553,7 +553,7 @@ export function _m__p_pcActionPortalCallbacks(_self: AuthorityOriginalSpellWorld
 > {
   const { options: o, owned } = _self._p_scope(),
     routes = () =>
-      require('./AuthorityOriginalNpcPlanningImage') as typeof import('../AuthorityOriginalNpcPlanningImage')
+      require('../AuthorityOriginalNpcPlanningImage') as typeof import('../AuthorityOriginalNpcPlanningImage')
   const selected = (c: OriginalAttackGoalContext, address: number) => {
       validate(c)
       check(
@@ -870,7 +870,7 @@ export function _m__p_stepPcActionMotion(_self: AuthorityOriginalSpellWorld,
         }
       | undefined,
     retained = false
-  const api = () => require('./AuthorityServer') as typeof import('../AuthorityServer'),
+  const api = () => require('../AuthorityServer') as typeof import('../AuthorityServer'),
     positionReview = () => {
       const row = position
       check(
@@ -1042,15 +1042,15 @@ export function _m__p_stepPcActionMotion(_self: AuthorityOriginalSpellWorld,
     review()
     return turn
       ? (
-          require('./AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion')
+          require('../AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion')
         ).stageAuthorityOriginalPcActionTurn(owner, _self, token, draft)
       : vault
         ? (
-            require('./AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion')
+            require('../AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion')
           ).stageAuthorityOriginalPcActionVault(owner, _self, token, draft)
         : cleanup
           ? (
-              require('./AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion')
+              require('../AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion')
             ).stageAuthorityOriginalPcActionCleanup(owner, _self, token, draft)
           : begin
             ? stageAuthorityOriginalPcActionMoveBegin(owner, _self, token, draft)

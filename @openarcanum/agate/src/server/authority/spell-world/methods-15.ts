@@ -882,7 +882,7 @@ export function _m__p_pcRetainsProneLife(_self: AuthorityOriginalSpellWorld, dra
     r = readAuthorityResourceActor(o.resources, o.player, draft)
   if (r.life === 'unconscious')
     return (
-      require('./AuthorityResources') as typeof import('../AuthorityResources')
+      require('../AuthorityResources') as typeof import('../AuthorityResources')
     ).hasAuthorityResourceOriginalPcUnconscious(o.resources, o.player, draft)
   return (
     r.life === 'dead' &&

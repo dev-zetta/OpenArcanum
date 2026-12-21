@@ -1632,7 +1632,7 @@ export function _m__p_releasePcStrike(_self: AuthorityOriginalSpellWorld,
         const server = npcCaptureLive(pair!.server)
         check(server, 'actual PC damage Server required')
         const coordinator = (
-            require('./AuthorityServer') as typeof import('../AuthorityServer')
+            require('../AuthorityServer') as typeof import('../AuthorityServer')
           ).readAuthorityNativeNpcDamageCoordinator(server, _self, target),
           prepared = preparedDamage
         let settersFinished = false,
@@ -1780,7 +1780,7 @@ export function _m__p_releasePcStrike(_self: AuthorityOriginalSpellWorld,
             const server = npcCaptureLive(pair!.server)
             check(server, 'PC miss AI Server expired')
             const b = (
-              require('./AuthorityServer') as typeof import('../AuthorityServer')
+              require('../AuthorityServer') as typeof import('../AuthorityServer')
             ).readAuthorityNativeNpcDamageOwners(server, _self, target)
             check(
               b.actor === target && b.world === _self && b.resources === o.resources && b.scripts === o.scripts,

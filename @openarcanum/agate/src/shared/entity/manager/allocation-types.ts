@@ -1,5 +1,4 @@
 import type Manager from '../Manager'
-import { nativeRegistrationGuards } from './registration-helpers'
 import type GameEngine from '../../GameEngine'
 import type EventEmitter from '../../misc/EventEmitter'
 import type System from '../System'
@@ -251,7 +250,8 @@ export const RegistrationWeakMap = WeakMap,
   registrationFreeze = Object.freeze,
   registrationOwnedProperty = readOwnedRegistryProperty,
   registrationRegistrySize = registryMapSize,
-  nativeRegistrationHistories = new RegistrationWeakMap<RegistrationLifetime, NativeRegistrationHistory>()
+  nativeRegistrationHistories = new RegistrationWeakMap<RegistrationLifetime, NativeRegistrationHistory>(),
+  nativeRegistrationGuards = new RegistrationWeakMap<Function, unknown>()
 export function registrationData(value: object, key: PropertyKey): unknown {
   const d = registrationDescriptor(value, key)
   if (d && registrationOwn(d, 'value')) return d.value

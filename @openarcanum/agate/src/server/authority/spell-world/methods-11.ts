@@ -1794,11 +1794,11 @@ export function _m_bindNpcDestruction(_self: AuthorityOriginalSpellWorld,
   check(!_self._p_npcDestructionOwner, 'NPC lifetime World is already bound')
   _self.assertNpcDestructionRoster(server, actors)
   const actual = (
-    require('./AuthorityServer') as typeof import('../AuthorityServer')
+    require('../AuthorityServer') as typeof import('../AuthorityServer')
   ).readAuthorityNpcDestructionServices(server, owner)
   check(actual.world === _self && actual.actors === actors, 'actual NPC lifetime World association required')
   _self._p_npcDestructionOwner = new WeakRef(owner)
-  const input = require('./AuthorityOriginalNpcMotionInputs') as typeof import('../AuthorityOriginalNpcMotionInputs')
+  const input = require('../AuthorityOriginalNpcMotionInputs') as typeof import('../AuthorityOriginalNpcMotionInputs')
   for (const row of actors)
     if (row.kind === 'motion') input.bindAuthorityNpcDestructionInputs(row.inputs, owner, _self, row.actor)
 }
@@ -2026,7 +2026,7 @@ export function _m_npcDestructionCleanup(_self: AuthorityOriginalSpellWorld,
     const server =
       _self._p_actorAnimationServer?.deref() ?? (_self._p_sourceAttack ? npcCaptureLive(_self._p_sourceAttack.server) : null)
     check(server, 'actual Source Actor/Native Server required')
-    ;(require('./AuthorityServer') as typeof import('../AuthorityServer')).assertAuthorityNpcDestructionAiEventsAbsent(
+    ;(require('../AuthorityServer') as typeof import('../AuthorityServer')).assertAuthorityNpcDestructionAiEventsAbsent(
       server,
       _self,
       owner,
@@ -2282,7 +2282,7 @@ export function _m_npcCorpseCleanup(_self: AuthorityOriginalSpellWorld,
   if (operation === 'ai') {
     const server = npcCaptureLive(pair.server)
     check(server, 'actual NPC corpse Server required')
-    ;(require('./AuthorityServer') as typeof import('../AuthorityServer')).assertAuthorityNpcCorpseAiEventsAbsent(
+    ;(require('../AuthorityServer') as typeof import('../AuthorityServer')).assertAuthorityNpcCorpseAiEventsAbsent(
       server,
       _self,
       owner,

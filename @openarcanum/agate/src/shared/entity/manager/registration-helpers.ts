@@ -60,6 +60,7 @@ import {
   metadataSpatialPrototype,
   metadataSpatialWeakMapPrototype,
   metadataSpatialWeakSet,
+  nativeRegistrationGuards,
   nativeRegistrationHistories,
   planningAllocationFreeze,
   planningAllocationIsFrozen,
@@ -454,8 +455,7 @@ export const registrationGlobal = globalThis,
   registrationMapNext = Object.getPrototypeOf(new Map().entries()).next,
   registrationArrayIteratorPrototype = Object.getPrototypeOf([][Symbol.iterator]()),
   registrationArrayNext = Object.getPrototypeOf([][Symbol.iterator]()).next,
-  registrationRawTarget = Prototype.componentStructureTarget,
-  nativeRegistrationGuards = new RegistrationWeakMap<Function, unknown>()
+  registrationRawTarget = Prototype.componentStructureTarget
 export function registrationPlain(value: unknown): asserts value is object {
   if (!value || (typeof value !== 'object' && typeof value !== 'function') || registrationIsProxy(value))
     throw new Error('Native registration ordinary DATA object required')

@@ -958,7 +958,7 @@ export function prepareCopiedAmmoRecord(_self: AuthorityAmmo,
 ): void {
   _self._p_open()
   apply(sourceDefiningMethods().copyOwner, _self._p_options.source, [births])
-  const module = require('./AuthorityNpcBirths') as {
+  const module = require('../AuthorityNpcBirths') as {
     readPreparingAuthorityNpcCopyConstruction(
       owner: AuthorityNpcBirths,
       ownership: InventoryOwnership,

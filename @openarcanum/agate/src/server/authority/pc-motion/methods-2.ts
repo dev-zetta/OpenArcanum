@@ -408,7 +408,7 @@ export function _m_stageSourceActionMoveUpdate(_self: AuthorityOriginalPcMotion,
   draft: ScriptTransactionDraft,
 ): 0 | 1 {
   const claim = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalPcActionMotionStep(token, world, _self, draft),
     o = _self._p_scope(),
     c = claim.context
@@ -916,7 +916,7 @@ export function _m_stageSourceActionMoveBegin(_self: AuthorityOriginalPcMotion,
   draft: ScriptTransactionDraft,
 ): 0 | 1 {
   const claim = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalPcActionMotionStep(token, world, _self, draft),
     o = _self._p_scope(),
     c = claim.context
@@ -1227,7 +1227,7 @@ export function _m__p_interrupt(_self: AuthorityOriginalPcMotion, draft: ScriptT
 
 export function _m_stageDialogueInterruption(_self: AuthorityOriginalPcMotion, world: AuthorityOriginalSpellWorld, token: object, draft: ScriptTransactionDraft): boolean {
   const claim = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthoritySourceDialogueWalkingClaim(world, _self, token, draft),
     o = _self._p_scope()
   for (const key of ['manager', 'map', 'player', 'scripts', 'resources', 'references', 'currentAid'] as const)
@@ -1243,7 +1243,7 @@ export function _m_stageDialogueInterruption(_self: AuthorityOriginalPcMotion, w
 export function _m_assertDialoguePose(_self: AuthorityOriginalPcMotion, world: AuthorityOriginalSpellWorld, draft: ScriptTransactionDraft): void {
   const o = _self._p_scope(),
     actual = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthoritySourceDialoguePcMotionOwners(world, _self, draft)
   for (const key of ['manager', 'map', 'player', 'scripts', 'resources', 'references', 'currentAid'] as const)
     check(actual[key] === o[key], 'actual Source dialogue motion tuple required: ' + key)
@@ -1581,7 +1581,7 @@ export function _m_stageFinishSegment(_self: AuthorityOriginalPcMotion, draft: S
 
 export function _m_assertInventoryPose(_self: AuthorityOriginalPcMotion, world: AuthorityOriginalSpellWorld, draft: ScriptTransactionDraft): void {
   const o = _self._p_scope(),
-    api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
+    api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
     actual = api.readAuthorityOriginalSourcePcPlanningOwners(world, o.player)
   check(
     actual.pcMotion === _self && actual.pcInputs === o.inputs && actual.currentAid === o.currentAid,
@@ -1693,7 +1693,7 @@ export function _m_prepareCenteredPlacement(_self: AuthorityOriginalPcMotion, pl
 export function _m_assertActionConstructorPose(_self: AuthorityOriginalPcMotion, world: AuthorityOriginalSpellWorld, draft: ScriptTransactionDraft): void {
   const o = _self._p_scope(),
     owners = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalSourcePcPlanningOwners(world, o.player)
   check(
     owners.pcMotion === _self && owners.currentAid === o.currentAid && owners.pcInputs === o.inputs,
@@ -1719,7 +1719,7 @@ export function _m_assertActionConstructorPose(_self: AuthorityOriginalPcMotion,
 
 export function _m_assertCombatCommandPose(_self: AuthorityOriginalPcMotion, world: AuthorityOriginalSpellWorld, token: object, draft: ScriptTransactionDraft): void {
   const o = _self._p_scope(),
-    api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   api.assertAuthorityOriginalPcCombatCommandBinding(world, o.currentAid, token, draft)
   const owners = api.readAuthorityOriginalPcCombatCommandMotion(world, o.currentAid, token, draft)
   check(
@@ -1741,7 +1741,7 @@ export function _m_assertCombatCommandPose(_self: AuthorityOriginalPcMotion, wor
   _self._p_idle(_self._p_state)
   _self._p_at(_self._p_state)
   const work = (
-    require('./AuthorityOriginalCurrentAid') as typeof import('../AuthorityOriginalCurrentAid')
+    require('../AuthorityOriginalCurrentAid') as typeof import('../AuthorityOriginalCurrentAid')
   ).readAuthorityOriginalPcCombatCommandAidWork(o.currentAid, world, draft)
   check(
     work && work.cell === token && work.afterWord === peekAuthorityOriginalCurrentAid(o.currentAid, o.player, draft),
@@ -1755,7 +1755,7 @@ export function _m_assertStationaryDeathClock(_self: AuthorityOriginalPcMotion,
   draft: ScriptTransactionDraft,
 ): void {
   const o = _self._p_scope(),
-    api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   if (native) {
     const actual = api.readAuthorityOriginalAttackPlanningOwners(world, native)
     check(
@@ -1794,7 +1794,7 @@ export function _m_assertDeathPose(_self: AuthorityOriginalPcMotion,
   draft: ScriptTransactionDraft,
 ): void {
   const o = _self._p_scope(),
-    api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   api.assertAuthorityOriginalPcDeathBinding(world, o.currentAid, native, token, draft)
   check(
     api.readAuthorityOriginalAttackPlanningOwners(world, native).pcMotion === _self,
@@ -1823,7 +1823,7 @@ export function _m_assertCombatExitPose(_self: AuthorityOriginalPcMotion,
   draft: ScriptTransactionDraft,
 ): void {
   const o = _self._p_scope(),
-    api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   api.assertAuthorityOriginalPcCombatExitBinding(world, o.currentAid, native, token, draft)
   const actual = api.readAuthorityOriginalAttackPlanningOwners(world, native)
   check(actual.pcMotion === _self, 'actual paired PC motion owner required for combat exit')
@@ -1842,7 +1842,7 @@ export function _m_assertCombatExitPose(_self: AuthorityOriginalPcMotion,
   _self._p_idle(_self._p_state)
   _self._p_at(_self._p_state)
   const work = (
-    require('./AuthorityOriginalCurrentAid') as typeof import('../AuthorityOriginalCurrentAid')
+    require('../AuthorityOriginalCurrentAid') as typeof import('../AuthorityOriginalCurrentAid')
   ).readAuthorityOriginalPcCombatExitAidWork(o.currentAid, world, draft)
   check(
     work && work.cell === token && work.afterWord === peekAuthorityOriginalCurrentAid(o.currentAid, o.player, draft),
@@ -2097,7 +2097,7 @@ export function _m_prepareRegistrationBinding(_self: AuthorityOriginalPcMotion,
       },
       reading = readAuthorityOriginalSourceRestore(generation, expected, 'before')
     if (native) {
-      const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
       api.assertAuthorityOriginalProjectileMotionRegistration(
         native.world,
         native.grant,

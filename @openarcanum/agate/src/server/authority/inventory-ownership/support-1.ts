@@ -932,13 +932,13 @@ export function equipmentGeneratedInputCurrent(
   published = false,
 ): input is GeneratedOwnershipGroup {
   const read = (sourceEquipmentGeneratedInput ??= (
-    require('./AuthorityNpcBirths') as typeof import('../AuthorityNpcBirths')
+    require('../AuthorityNpcBirths') as typeof import('../AuthorityNpcBirths')
   ).isAuthorityNpcBirthsEquipmentInputCurrent)
   return read(input, owner, published)
 }
 export function equipmentEnrollment(owner: AuthorityOriginalNpcEquipment, expected: InventoryOriginalNpcEquipmentExpected) {
   const read = (sourceEquipmentEnrollment ??= (
-    require('./AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
+    require('../AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
   ).readAuthorityOriginalNpcEquipmentEnrollment)
   return read(owner, expected)
 }
@@ -1082,7 +1082,7 @@ export function readAmmoGeneratedConstruction(
   ownership: InventoryOwnership,
 ): AmmoGeneratedConstruction | null {
   const read = (ammoGeneratedConstruction ??= (
-    require('./AuthorityNpcBirths') as {
+    require('../AuthorityNpcBirths') as {
       readAuthorityNpcGeneratedConstruction: (
         input: GeneratedOwnershipGroup,
         ownership: InventoryOwnership,
@@ -1108,7 +1108,7 @@ export function readAmmoGeneratedPlacement(
   entity: ItemEntity,
 ): boolean {
   const read = (ammoGeneratedPlacement ??= (
-    require('./AuthorityNpcBirths') as {
+    require('../AuthorityNpcBirths') as {
       readAuthorityNpcGeneratedAmmoPlacement: NonNullable<typeof ammoGeneratedPlacement>
     }
   ).readAuthorityNpcGeneratedAmmoPlacement)
@@ -1137,7 +1137,7 @@ export interface AmmoPhysicalMethods {
 export let ammoPhysicalMethods: AmmoPhysicalMethods | undefined
 export function actualAmmoPhysicalMethods(): AmmoPhysicalMethods {
   if (!ammoPhysicalMethods) {
-    const module = require('./AuthorityAmmo') as {
+    const module = require('../AuthorityAmmo') as {
       readAuthorityAmmoOwnerIdentity: AmmoPhysicalMethods['identity']
       readAuthorityAmmoPhysicalEnrollment: AmmoPhysicalMethods['physical']
       readAuthorityAmmoItemProjection: AmmoPhysicalMethods['projection']

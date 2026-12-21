@@ -1730,7 +1730,7 @@ export function _m_prepareOriginalNpcEquipmentRestore(_self: InventoryOwnership,
 ): OwnershipTransaction {
   void _self._p_sourceEquipment
   const read = (sourceEquipmentRestore ??= (
-      require('./AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
+      require('../AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
     ).readAuthorityOriginalNpcEquipmentOwnershipRestore),
     rows = read(owner, token, { ownership: _self, snapshot }),
     allowed = new equipmentMap<ItemEntity, NativeEquipmentProjection>()
@@ -1757,7 +1757,7 @@ export function _m_prepareOriginalNpcEquipmentRestore(_self: InventoryOwnership,
   // this SAME transaction to its actual SourceGeneration before any apply.
   const inner = _self._p_validateCheckpointEquipment(snapshot, sectors, universe, inventoryChanged, allowed, true),
     check = (sourceEquipmentRestoreTransaction ??= (
-      require('./AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
+      require('../AuthorityOriginalNpcEquipment') as typeof import('../AuthorityOriginalNpcEquipment')
     ).assertAuthorityOriginalNpcEquipmentOwnershipRestoreTransaction)
   let applied = false
   const transaction: OwnershipTransaction = {

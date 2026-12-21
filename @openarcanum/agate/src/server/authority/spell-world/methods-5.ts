@@ -1268,7 +1268,7 @@ export function _m_setPcCombatMode(_self: AuthorityOriginalSpellWorld, parent: A
       }
       try {
         w.pcCombatCommandServices = (
-          require('./AuthorityServer') as typeof import('../AuthorityServer')
+          require('../AuthorityServer') as typeof import('../AuthorityServer')
         ).readAuthorityServerPcCombatModeServices(server, _self, parent, draft)
         ;(enabled ? enterOriginalCombatMode : leaveOriginalCombatMode)(parent.sourcePath, host)
         live()
@@ -1771,7 +1771,7 @@ export function _m__p_pcMovementFatigue(_self: AuthorityOriginalSpellWorld,
   const server = npcCaptureLive(owners.server)
   check(server, 'actual player running-fatigue Server required')
   const owner = (
-      require('./AuthorityServer') as typeof import('../AuthorityServer')
+      require('../AuthorityServer') as typeof import('../AuthorityServer')
     ).readAuthoritySourcePcFatigueCoordinator(server, _self, o.player),
     before = readAuthorityResourceOriginalPcDamageState(o.resources, o.player, draft)
   check(
@@ -1853,7 +1853,7 @@ export function _m_assertPcUnconsciousClock(_self: AuthorityOriginalSpellWorld,
   if (native) animationApply(attackNativeMetadata, _self, [native])
   check(
     (
-      require('./AuthorityResources') as typeof import('../AuthorityResources')
+      require('../AuthorityResources') as typeof import('../AuthorityResources')
     ).hasAuthorityResourceOriginalPcUnconscious(o.resources, o.player, draft),
     'actual completed unconsciousness setter required',
   )
@@ -2148,7 +2148,7 @@ export function _m_assertPcDamageWakeBody(_self: AuthorityOriginalSpellWorld,
     'actual Source damage wake coordinator required',
   )
   assertAuthoritySourcePcScriptDamageCoordinator(owner, o.resources, o.player, draft)
-  const resources = require('./AuthorityResources') as typeof import('../AuthorityResources')
+  const resources = require('../AuthorityResources') as typeof import('../AuthorityResources')
   check(
     readAuthorityResourceActor(o.resources, o.player, draft).life === 'unconscious' &&
       resources.hasAuthorityResourceOriginalPcUnconscious(o.resources, o.player, draft),

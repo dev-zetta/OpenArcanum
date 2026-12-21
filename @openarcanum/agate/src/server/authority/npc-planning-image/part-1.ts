@@ -1169,7 +1169,7 @@ export let nativeRoutes:
   | undefined
 export function attackRoutes() {
   if (!nativeRoutes) {
-    const m = require('./AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
+    const m = require('../AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
     nativeRoutes = Object.freeze({
       assertAuthorityOriginalAttackPortalUsePlanning: m.assertAuthorityOriginalAttackPortalUsePlanning,
       readAuthorityOriginalAttackNativePlanningOrigin: m.readAuthorityOriginalAttackNativePlanningOrigin,
@@ -1246,7 +1246,7 @@ export let pcPlanningApi:
   | undefined
 export function pcPlanningRoutes() {
   if (!pcPlanningApi) {
-    const r = require('./AuthorityServer') as typeof import('../AuthorityServer')
+    const r = require('../AuthorityServer') as typeof import('../AuthorityServer')
     pcPlanningApi = Object.freeze({
       captureAuthorityServerPcPlanningServices: r.captureAuthorityServerPcPlanningServices,
       readAuthorityServerPcPlanningServices: r.readAuthorityServerPcPlanningServices,
@@ -1272,7 +1272,7 @@ export function captureAuthorityOriginalAttackPlanningImage(
   )
   check(planningActor(b.player), 'actual controlled PC Critter required for Native planning')
   const inputs =
-      require('./AuthorityOriginalSourceAttackInputs') as typeof import('../AuthorityOriginalSourceAttackInputs'),
+      require('../AuthorityOriginalSourceAttackInputs') as typeof import('../AuthorityOriginalSourceAttackInputs'),
     target = inputs.withAuthorityOriginalSourceAttackActiveInputs(b.inputs, b.world, draft, scope => scope.target())
   const owners = n.readAuthorityOriginalAttackNativePlanningWorldServices(native, capture, draft),
     worldOwners = readAuthorityOriginalAttackPlanningOwners(b.world, native),

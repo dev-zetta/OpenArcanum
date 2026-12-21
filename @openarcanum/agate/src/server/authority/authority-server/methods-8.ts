@@ -2491,7 +2491,7 @@ export function _m_sourceCombatTargetLabel(_self: AuthorityServer, target: Autho
 
 export function _m_nativePcCombatView(_self: AuthorityServer, draft: ScriptTransactionDraft, admitNextAttack = true) {
   const world = _self.sourceSpellWorld!,
-    api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
+    api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
     targets = _self._p_nativeCombatRuntime ? [undefined] : _self._p_independentMeleeTargets(),
     statuses = targets.map(target =>
       api.readAuthorityOriginalPcCombatIntention(world, _self.player, draft, admitNextAttack, target),
@@ -2534,7 +2534,7 @@ export function _m_changeNativePcCombat(_self: AuthorityServer, command: CombatC
   let refusal: { code: 'ATTACK_UNAVAILABLE' | 'CANNOT_CANCEL_ATTACK'; message: string } | undefined
   try {
     const world = _self.sourceSpellWorld!,
-      api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     tx = _self.scripts.engine.prepareDraft(
       draft => {
         const targets = _self._p_nativeCombatRuntime ? null : _self._p_independentMeleeTargets()
@@ -2712,7 +2712,7 @@ export function _m_changeNativePcCombatMode(_self: AuthorityServer, command: Ext
     published = false
   try {
     const world = _self.sourceSpellWorld!
-    const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     if (!api.readAuthorityOriginalPcCombatMode(world, _self.player))
       return _self.reject(command.id, 'EQUIPMENT_UNAVAILABLE', 'Combat stance is unavailable for this character')
     transaction = _self.scripts.engine.prepareDraft(

@@ -1041,7 +1041,7 @@ export function _m__p_executePcStrike(_self: AuthorityOriginalSpellWorld,
   // commit or discard. A numeric path is never a movement capability.
   let approachImage: AuthorityOriginalNpcPlanningReservation | null = null
   const approachRoutes = () =>
-    require('./AuthorityOriginalNpcPlanningImage') as typeof import('../AuthorityOriginalNpcPlanningImage')
+    require('../AuthorityOriginalNpcPlanningImage') as typeof import('../AuthorityOriginalNpcPlanningImage')
   const approachCallback = (c: OriginalAttackGoalContext, address: number): void => {
     validate(c)
     check(
@@ -1677,7 +1677,7 @@ export function _m__p_executePcStrike(_self: AuthorityOriginalSpellWorld,
     _self._p_pcCombatOwners()
     const server = _self._p_pcCombatServer?.deref()
     check(server, 'actual installed PC strike Server required')
-    const services = require('./AuthorityServer') as typeof import('../AuthorityServer')
+    const services = require('../AuthorityServer') as typeof import('../AuthorityServer')
     w.pcStrikeServices = external
       ? services.readAuthorityServerPcStrikeCleanupServices(server, _self, source, draft)
       : services.readAuthorityServerPcStrikeServices(server, _self, source, draft)
@@ -2364,7 +2364,7 @@ export function _m__p_releaseIndependentNpcMelee(_self: AuthorityOriginalSpellWo
     )
     return draft.random(range.minimum, range.maximum)
   }
-  const route = (require('./AuthorityServer') as typeof import('../AuthorityServer')).applyAuthorityIndependentNpcMelee
+  const route = (require('../AuthorityServer') as typeof import('../AuthorityServer')).applyAuthorityIndependentNpcMelee
   if (route(server, _self, pc, target, damage(0), damage(4), draft) && weapon) {
     // The weapon's empty item spell list clears the native trigger source.
     const work = _self._p_pcStrikeInvocation!.work

@@ -824,7 +824,7 @@ export function _m__p_prepareNativeCombatRestore(_self: AuthorityOriginalSpellWo
     )
     check(source.preparedResources, 'actual prepared Source Resource restoration required')
     const restoredDeath = readAuthorityResourcePreparedPcDeath(o.resources, o.player, source.preparedResources)
-    const fatigueResource = require('./AuthorityResources') as typeof import('../AuthorityResources'),
+    const fatigueResource = require('../AuthorityResources') as typeof import('../AuthorityResources'),
       restoredUnconscious = fatigueResource.hasAuthorityResourceOriginalPcUnconscious(
         o.resources,
         o.player,

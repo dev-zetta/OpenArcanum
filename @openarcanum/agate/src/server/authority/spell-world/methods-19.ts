@@ -548,7 +548,7 @@ export function _m_prepareProjectileRegistration(_self: AuthorityOriginalSpellWo
     release.callbackReturn === 1 && release.projectileSubmissionReadings.length === w.projectileSubmissions.length,
     'actual completed firing/submission sequence required',
   )
-  const api = require('./AuthorityItemTransactions') as typeof import('../AuthorityItemTransactions'),
+  const api = require('../AuthorityItemTransactions') as typeof import('../AuthorityItemTransactions'),
     candidate = api.readAuthorityItemFinalCandidate(value, transactions)
   check(
     candidate.draft === draft && candidate.registration.entities.length === w.projectileSubmissions.length,
@@ -1492,7 +1492,7 @@ export function _m__p_nativeWitnessServices(_self: AuthorityOriginalSpellWorld, 
                   mode.nativeStatus = { before, after: value >>> 0 }
                   try {
                     ;(
-                      require('./AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
+                      require('../AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
                     ).stageAuthorityOriginalNpcRecipientStatus(pair!.native, _self, draft)
                     const after = peekAuthorityOriginalAttackNativeActorState(pair!.native, _self, who, draft)
                     check(after.critterFlags === value >>> 0, 'Native recipient DA write was not observed')

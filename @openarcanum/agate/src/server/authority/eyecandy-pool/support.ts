@@ -155,7 +155,7 @@ export type NativeDamageRestoreRows = ReturnType<NativeDamageRoutes['readAuthori
 export let nativeDamageRoutes: NativeDamageRoutes | null = null
 export function damageRoutes(): NativeDamageRoutes {
   if (!nativeDamageRoutes) {
-    const m = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    const m = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     nativeDamageRoutes = Object.freeze({
       assertAuthorityOriginalDamageOverlayBinding: m.assertAuthorityOriginalDamageOverlayBinding,
       assertAuthorityOriginalDamageOverlayActor: m.assertAuthorityOriginalDamageOverlayActor,

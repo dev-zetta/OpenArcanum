@@ -668,7 +668,7 @@ export function _m_pcCorpseOwner(_self: AuthorityOriginalSpellWorld): AuthorityO
   const pair = _self._p_sourceAttack,
     server = pair ? npcCaptureLive(pair.server) : _self._p_pcCombatServer?.deref()
   return server
-    ? (require('./AuthorityServer') as typeof import('../AuthorityServer')).readAuthorityPcCorpseOwner(server, _self)
+    ? (require('../AuthorityServer') as typeof import('../AuthorityServer')).readAuthorityPcCorpseOwner(server, _self)
     : null
 }
 
@@ -676,7 +676,7 @@ export function _m_npcCorpseOwner(_self: AuthorityOriginalSpellWorld): Authority
   const pair = _self._p_sourceAttack,
     server = pair && npcCaptureLive(pair.server)
   check(pair && server, 'actual NPC corpse Source Server required')
-  return (require('./AuthorityServer') as typeof import('../AuthorityServer')).readAuthorityNpcCorpseOwner(
+  return (require('../AuthorityServer') as typeof import('../AuthorityServer')).readAuthorityNpcCorpseOwner(
     server,
     _self,
   )
@@ -687,7 +687,7 @@ export function _m__p_npcDeathCalendar(_self: AuthorityOriginalSpellWorld): Orig
     pair = _self._p_sourceAttack,
     server = pair && npcCaptureLive(pair.server)
   check(pair && server, 'actual NPC death Calendar factory required')
-  return (require('./AuthorityServer') as typeof import('../AuthorityServer')).readAuthorityNativeNpcDamageOwners(
+  return (require('../AuthorityServer') as typeof import('../AuthorityServer')).readAuthorityNativeNpcDamageOwners(
     server,
     _self,
     o.target,
@@ -706,7 +706,7 @@ export function _m__p_retainPcKnockdownServices(_self: AuthorityOriginalSpellWor
   const { options: o } = _self._p_scope()
   _self._p_pcCombatOwners()
   w.pcStationaryServices = (
-    require('./AuthorityServer') as typeof import('../AuthorityServer')
+    require('../AuthorityServer') as typeof import('../AuthorityServer')
   ).readAuthorityServerPcCombatModeServices(_self._p_pcCombatServer!.deref()!, _self, o.player, draft, 'knockdown')
 }
 
@@ -786,7 +786,7 @@ export function _m_maintainNativeActorEquipment(_self: AuthorityOriginalSpellWor
   draft: ScriptTransactionDraft,
 ): import('../OriginalNpcDefenderEquipment').OriginalNpcDefenderEquipmentObservation {
   animationApply(nativeActorEquipmentRead, _self, [native, draft])
-  const payload = require('./AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
+  const payload = require('../AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
   return payload.maintainAuthorityOriginalAttackPayloadEquipment(_self._p_sourceAttack!.payload, kind, target, draft)
 }
 

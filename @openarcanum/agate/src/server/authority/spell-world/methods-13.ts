@@ -1357,7 +1357,7 @@ export function _m_nativePcUnconsciousResourceRestore(_self: AuthorityOriginalSp
   const server = npcCaptureLive(pair.server)
   check(server, 'actual unconsciousness Server required')
   const image = (
-    require('./AuthorityServer') as typeof import('../AuthorityServer')
+    require('../AuthorityServer') as typeof import('../AuthorityServer')
   ).readAuthorityServerPcUnconsciousResourceRestore(
     server,
     _self,
@@ -1386,7 +1386,7 @@ export function _m_nativePcDeathResourceRestore(_self: AuthorityOriginalSpellWor
   else _self._p_pcCombatOwners()
   const server = pair ? npcCaptureLive(pair.server) : _self._p_pcCombatServer?.deref()
   check(server, 'actual PC death restore Server required')
-  const module = require('./AuthorityServer') as typeof import('../AuthorityServer'),
+  const module = require('../AuthorityServer') as typeof import('../AuthorityServer'),
     death = module.readAuthorityServerPcDeathResourceRestore(
       server,
       _self,
@@ -1411,7 +1411,7 @@ export function _m_nativeNpcDeathResourceRestore(_self: AuthorityOriginalSpellWo
   animationApply(attackNativeOwners, _self, [pair.native])
   const server = npcCaptureLive(pair.server)
   check(server, 'actual NPC death restore Server required')
-  const routes = require('./AuthorityServer') as typeof import('../AuthorityServer'),
+  const routes = require('../AuthorityServer') as typeof import('../AuthorityServer'),
     request = routes.readAuthorityServerNpcDeathResourceRestore(
       server,
       _self,
@@ -1872,7 +1872,7 @@ export function _m__p_assertPcStationaryPose(_self: AuthorityOriginalSpellWorld,
   const command = _self._p_animationWork?.draft.deref() === draft ? _self._p_animationWork.pcCombatCommand : null
   if (command) {
     ;(
-      require('./AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion')
+      require('../AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion')
     ).assertAuthorityOriginalPcCombatCommandPose(_self._p_pcMotion!, _self, command.token, draft)
     return
   }

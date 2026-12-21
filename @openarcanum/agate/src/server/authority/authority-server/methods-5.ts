@@ -2308,7 +2308,7 @@ export function _m_pcCombatModeServices(_self: AuthorityServer,
 ) {
   const f = readAuthorityServerPcCombatOwners(_self, world)
   npcPlanningCheck(f.player === parent, 'actual installed Server PC combat actor required')
-  const routes = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+  const routes = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   if (kind === 'command') routes.assertAuthorityOriginalPcCombatCommandServices(world, parent, draft)
   else if (kind === 'fidget') routes.assertAuthorityOriginalPcFidgetServices(world, parent, draft)
   else {
@@ -2372,7 +2372,7 @@ export function _m__p_pcAttackGroundServices(_self: AuthorityServer,
 ) {
   const f = readAuthorityServerPcCombatOwners(_self, world)
   npcPlanningCheck(f.player === parent, 'actual installed Server PC attack request tuple required')
-  const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+  const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   if (intention) api.assertAuthorityOriginalPcCombatIntentionServices(world, parent, draft)
   else api.assertAuthorityOriginalPcAttackRequestServices(world, parent, draft)
   const raw = createAuthorityRawPlanningData()
@@ -2428,7 +2428,7 @@ export function _m__p_pcStrikePhysicalServices(_self: AuthorityServer,
 ) {
   const f = readAuthorityServerPcCombatOwners(_self, world)
   npcPlanningCheck(f.player === parent && f.terrain && f.terrains, 'actual installed Server PC strike tuple required')
-  const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+  const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   if (cleanup) api.assertAuthorityOriginalPcStrikeCleanupServices(world, parent, draft)
   else api.assertAuthorityOriginalPcStrikeServices(world, parent, draft)
   const raw = createAuthorityRawPlanningData(),
@@ -2572,7 +2572,7 @@ export function _m_capturePcCrossing(_self: AuthorityServer,
   draft: ScriptTransactionDraft,
   phase: 'check' | 'refresh',
 ): void {
-  const routes = require('./AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion'),
+  const routes = require('../AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion'),
     claim = routes.readAuthorityOriginalPcActionCrossingClaim(motion, world, token, draft, phase),
     b = claim.bindings
   pcPlanningServicesAssert.call(_self, cap, world, b.player, draft)
@@ -2664,7 +2664,7 @@ export function _m_performPcCenter(_self: AuthorityServer,
   draft: ScriptTransactionDraft,
   operation: import('../AuthorityOriginalPcMotion').AuthorityOriginalPcCenterOperation,
 ): readonly Readonly<{ low: number; high: number }>[] | 0 | 8 | undefined {
-  const routes = require('./AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion'),
+  const routes = require('../AuthorityOriginalPcMotion') as typeof import('../AuthorityOriginalPcMotion'),
     claim = routes.readAuthorityOriginalPcActionCenterClaim(motion, world, token, draft, operation),
     b = claim.bindings
   pcPlanningServicesAssert.call(_self, cap, world, b.player, draft)

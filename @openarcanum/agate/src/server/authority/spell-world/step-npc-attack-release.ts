@@ -785,7 +785,7 @@ export function stepNpcAttackRelease(
             invocation.combat = claim
             try {
               ;(
-                require('./AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
+                require('../AuthorityOriginalAttackNative') as typeof import('../AuthorityOriginalAttackNative')
               ).stageAuthorityOriginalNpcRecipientCombat(pair!.native, _self, draft)
             } finally {
               invocation.combat = null
@@ -1043,7 +1043,7 @@ export function stepNpcAttackRelease(
                   invocation.fleeRequest = true
                   try {
                     return (observed.fleeGoal = (
-                      require('./AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
+                      require('../AuthorityOriginalAttackPayload') as typeof import('../AuthorityOriginalAttackPayload')
                     ).requestAuthorityOriginalRecipientFlee(pair!.payload, _self, draft))
                   } finally {
                     invocation.fleeRequest = false
@@ -1866,7 +1866,7 @@ export function stepNpcAttackRelease(
         const server = npcCaptureLive(pair!.server)
         check(server, 'actual self-hit Server required')
         const coordinator = (
-          require('./AuthorityServer') as typeof import('../AuthorityServer')
+          require('../AuthorityServer') as typeof import('../AuthorityServer')
         ).readAuthorityNativeNpcDamageCoordinator(server, _self, actor!)
         let completed = false
         _self._p_npcSelfMeleeDamage = {

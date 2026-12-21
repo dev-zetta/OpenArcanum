@@ -164,7 +164,7 @@ export function _m_stageSourcePcCombatExit(_self: AuthorityOriginalCurrentAid,
   draft: ScriptTransactionDraft,
 ): boolean {
   const claim = (
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).readAuthorityOriginalPcCombatExitAidClaim(world, _self, native, token, draft)
   check(!_self._p_pcTransitioning && !_self._p_restoreTransitioning, 'PC combat exit writer is nonreentrant')
   _self._p_pcTransitioning = true
@@ -240,7 +240,7 @@ export function _m_stageSourcePcCombatCommand(_self: AuthorityOriginalCurrentAid
   token: object,
   draft: ScriptTransactionDraft,
 ): boolean {
-  const routes = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
+  const routes = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'),
     claim = routes.readAuthorityOriginalPcCombatCommandAidClaim(world, _self, token, draft)
   check(!_self._p_pcTransitioning && !_self._p_restoreTransitioning, 'PC combat command writer is nonreentrant')
   _self._p_pcTransitioning = true
@@ -295,7 +295,7 @@ export function _m_sourcePcCombatCommandWork(_self: AuthorityOriginalCurrentAid,
     'foreign PC combat command Work',
   )
   ;(
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).assertAuthorityOriginalPcCombatCommandBinding(world, _self, source.token, draft)
   check(
     work.phase === 'preparing' || work.phase === 'sealed' || work.phase === 'applied',
@@ -318,7 +318,7 @@ export function _m_sourcePcCombatExitWork(_self: AuthorityOriginalCurrentAid,
     'foreign PC combat exit Work',
   )
   ;(
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).assertAuthorityOriginalPcCombatExitBinding(world, _self, native, binding.token, draft)
   check(
     work.phase === 'preparing' || work.phase === 'sealed' || work.phase === 'applied',
@@ -338,7 +338,7 @@ export function _m_nativePcCombatExitBody(_self: AuthorityOriginalCurrentAid,
     work = _self._p_pcDrafts.get(draft),
     state = _self._p_pcState
   ;(
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).assertAuthorityOriginalPcCombatExitBinding(world, _self, native, token, draft)
   check(state && !_self._p_restore && !_self._p_restoreReservation, 'actual committed combat-exit body required')
   if (work) {
@@ -479,7 +479,7 @@ export function _m__p_stagePcFidget(_self: AuthorityOriginalCurrentAid,
 }
 
 export function _m_stageSourcePcKnockdown(_self: AuthorityOriginalCurrentAid, world: AuthorityOriginalSpellWorld, token: object, draft: ScriptTransactionDraft): boolean {
-  const read = (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  const read = (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
       .readAuthorityOriginalPcKnockdownAidClaim,
     claim = read(world, _self, token, draft)
   check(!_self._p_pcTransitioning && !_self._p_restoreTransitioning, 'PC knockdown writer is nonreentrant')
@@ -581,7 +581,7 @@ export function _m_sourcePcKnockdownFrame(_self: AuthorityOriginalCurrentAid, ac
 }
 
 export function _m_stageSourcePcStun(_self: AuthorityOriginalCurrentAid, world: AuthorityOriginalSpellWorld, token: object, draft: ScriptTransactionDraft): boolean {
-  const read = (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  const read = (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
       .readAuthorityOriginalPcStunAidClaim,
     claim = read(world, _self, token, draft)
   check(!_self._p_pcTransitioning && !_self._p_restoreTransitioning, 'PC stun writer is nonreentrant')
@@ -642,7 +642,7 @@ export function _m_stageSourcePcStun(_self: AuthorityOriginalCurrentAid, world: 
 }
 
 export function _m_stageSourcePcDeathHandoff(_self: AuthorityOriginalCurrentAid, world: AuthorityOriginalSpellWorld, token: object, draft: ScriptTransactionDraft): boolean {
-  const read = (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  const read = (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
       .readAuthorityOriginalPcDeathHandoffClaim,
     claim = read(world, _self, token, draft)
   check(!_self._p_pcTransitioning && !_self._p_restoreTransitioning, 'PC death handoff is nonreentrant')
@@ -710,7 +710,7 @@ export function _m_stageSourcePcDeathHandoff(_self: AuthorityOriginalCurrentAid,
 }
 
 export function _m_stageSourcePcDeath(_self: AuthorityOriginalCurrentAid, world: AuthorityOriginalSpellWorld, token: object, draft: ScriptTransactionDraft): boolean {
-  const read = (require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
+  const read = (require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld'))
       .readAuthorityOriginalPcDeathAidClaim,
     claim = read(world, _self, token, draft)
   check(!_self._p_pcTransitioning && !_self._p_restoreTransitioning, 'PC death writer is nonreentrant')
@@ -781,7 +781,7 @@ export function _m_sourcePcDeathFrame(_self: AuthorityOriginalCurrentAid, actor:
   const corpse = actor.base.flags.has('Flat') && actor.base.flags.has('NoBlock')
   if (corpse)
     check(
-      (require('./AuthorityResources') as typeof import('../AuthorityResources')).readAuthorityResourceOriginalPcDeath(
+      (require('../AuthorityResources') as typeof import('../AuthorityResources')).readAuthorityResourceOriginalPcDeath(
         o.resources,
         actor,
       ).outcome === 'completed',
@@ -928,7 +928,7 @@ export function _m_pcCurrentAidSnapshot(_self: AuthorityOriginalCurrentAid): Ori
 export function _m_sourcePcStationaryState(_self: AuthorityOriginalCurrentAid, world: AuthorityOriginalSpellWorld) {
   const o = _self._p_scope(),
     actual = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalPcCombatInputOwners(world)
   check(
     actual.currentAid === _self && actual.player === o.player,
@@ -957,7 +957,7 @@ export function _m_sourcePcStationaryState(_self: AuthorityOriginalCurrentAid, w
 export function _m_sourcePcFatigueAidState(_self: AuthorityOriginalCurrentAid, world: AuthorityOriginalSpellWorld) {
   const o = _self._p_scope(),
     actual = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalPcCombatInputOwners(world)
   check(actual.currentAid === _self && actual.player === o.player, 'actual standalone PC fatigue body required')
   _self._p_reviewPcLights()
@@ -1028,7 +1028,7 @@ export function _m_nativePcAidState(_self: AuthorityOriginalCurrentAid, world: A
     )
   if (state.actionMotion) {
     const owners = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalAttackPlanningOwners(world, native)
     check(
       state.actionMotion.world.deref() === world && state.actionMotion.motion.deref() === owners.pcMotion,
@@ -1059,7 +1059,7 @@ export function _m_nativePcDeathAidState(_self: AuthorityOriginalCurrentAid, wor
     attackBinding(world, native, _self, binding.actor, binding.references)
   } else {
     const actual = (
-      require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
     ).readAuthorityOriginalPcCombatInputOwners(world)
     check(
       actual.currentAid === _self && actual.player === o.player && actual.resources === o.resources,
@@ -1110,7 +1110,7 @@ export function _m_nativePcAidRestoreState(_self: AuthorityOriginalCurrentAid, w
     state.actionMotion,
   )
   const reading = (
-    require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+    require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
   ).readAuthorityOriginalNativePcAidRestore(world, _self, generation, 'installed')
   check(
     reading.word === state.word &&
@@ -1225,7 +1225,7 @@ export function _m_prepareRestoreBinding(_self: AuthorityOriginalCurrentAid,
     const o = _self._p_scope()
     const pending = Object.freeze([..._self._p_pendingReads])
     if (native) {
-      const api = require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+      const api = require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
       api.assertAuthorityOriginalProjectileAidRegistration(native.world, native.grant, _self, generation, native.draft)
       check(
         pending.every(token => _self._p_pendingReadDrafts.get(token)?.deref() === native.draft),
@@ -1234,7 +1234,7 @@ export function _m_prepareRestoreBinding(_self: AuthorityOriginalCurrentAid,
     }
     if (corpse) {
       ;(
-        require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+        require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
       ).assertAuthorityPcCorpseAidRegistration(corpse.world, corpse.owner, _self, generation, corpse.draft)
       check(
         pending.every(token => _self._p_pendingReadDrafts.get(token)?.deref() === corpse.draft),
@@ -1243,7 +1243,7 @@ export function _m_prepareRestoreBinding(_self: AuthorityOriginalCurrentAid,
     }
     if (npcCorpse) {
       ;(
-        require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+        require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
       ).assertAuthorityNpcCorpseAidRegistration(npcCorpse.world, npcCorpse.owner, _self, generation, npcCorpse.draft)
       check(
         pending.every(token => _self._p_pendingReadDrafts.get(token)?.deref() === npcCorpse.draft),
@@ -1272,7 +1272,7 @@ export function _m_prepareRestoreBinding(_self: AuthorityOriginalCurrentAid,
           'standalone PC image requires its actual World reservation',
         )
         const image = (
-          require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+          require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
         ).readAuthorityOriginalSourcePcStationaryRestore(stationaryWorld, _self, generation)
         check(_self._p_pcMotionContent === image.content, 'standalone PC restore artwork differs')
         const fidget = image.fidgetKey
@@ -1300,7 +1300,7 @@ export function _m_prepareRestoreBinding(_self: AuthorityOriginalCurrentAid,
       } else if (nativeCombat) {
         check(pcImage === undefined && !native, 'native PC image comes from the actual World reservation')
         const image = (
-          require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+          require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
         ).readAuthorityOriginalNativePcAidRestore(nativeCombat, _self, generation, 'before')
         check(_self._p_pcMotionContent === image.content, 'native PC restore artwork differs')
         const fidget = image.fidgetKey
@@ -1506,7 +1506,7 @@ export function _m__p_restoreOperation(_self: AuthorityOriginalCurrentAid,
       const world = work.nativeCombat.deref()
       check(world, 'native PC restore World expired')
       const image = (
-        require('./AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
+        require('../AuthorityOriginalSpellWorld') as typeof import('../AuthorityOriginalSpellWorld')
       ).readAuthorityOriginalNativePcAidRestore(world, _self, work.generation, phase)
       check(
         work.afterPc?.word === image.word &&
