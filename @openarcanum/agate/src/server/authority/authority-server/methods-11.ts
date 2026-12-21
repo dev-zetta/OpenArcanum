@@ -1652,11 +1652,18 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
     if (typeof streamTarget.streamToLocation === 'function' && needsOverlandStream) {
       const ox = _self.player.base.location.x
       const oy = _self.player.base.location.y
-      const steps = Math.min(8, Math.max(1, Math.ceil(Math.hypot(tx - ox, ty - oy) / 48)))
-      for (let i = 1; i <= steps; i++) {
-        const sx = Math.round(ox + ((tx - ox) * i) / steps)
-        const sy = Math.round(oy + ((ty - oy) * i) / steps)
-        await streamTarget.streamToLocation(new Location([sx, sy])).catch(() => {})
+      const dist = Math.hypot(tx - ox, ty - oy)
+      if (dist > 128) {
+        // Overland fast-travel jump: stream directly to the destination sector
+        // instead of loading up to 8 intermediate wilderness sector grids.
+        await streamTarget.streamToLocation(new Location([tx, ty])).catch(() => {})
+      } else {
+        const steps = Math.min(2, Math.max(1, Math.ceil(dist / 48)))
+        for (let i = 1; i <= steps; i++) {
+          const sx = Math.round(ox + ((tx - ox) * i) / steps)
+          const sy = Math.round(oy + ((ty - oy) * i) / steps)
+          await streamTarget.streamToLocation(new Location([sx, sy])).catch(() => {})
+        }
       }
     } else if (
       (_self.map.width > 3 || _self.map.height > 3) &&

@@ -1579,13 +1579,23 @@ export async function ensureStreamedMoveDestination(self: ClientEngine, rawDest:
   if (active.some(s => s.x === destLoc.sectorX && s.y === destLoc.sectorY)) return
   const ox = Math.round(self.player?.base?.location?.x ?? destLoc.x)
   const oy = Math.round(self.player?.base?.location?.y ?? destLoc.y)
-  const steps = Math.min(8, Math.max(1, Math.ceil(Math.hypot(destLoc.x - ox, destLoc.y - oy) / 48)))
-  for (let i = 1; i <= steps; i++) {
-    const sx = Math.round(ox + ((destLoc.x - ox) * i) / steps)
-    const sy = Math.round(oy + ((destLoc.y - oy) * i) / steps)
-    await streamMap.streamToLocation(new Location([sx, sy])).catch(() => {})
+  const dist = Math.hypot(destLoc.x - ox, destLoc.y - oy)
+  if (dist > 128) {
+    // Long-distance overland jump: stream directly to destination instead of
+    // hydrating 8 intermediate unvisited wilderness sector grids.
+    await streamMap.streamToLocation(destLoc).catch(() => {})
     if (self.scene && typeof self.scene.addMap === 'function') {
       await self.scene.addMap(self.map).catch(() => {})
+    }
+  } else {
+    const steps = Math.min(2, Math.max(1, Math.ceil(dist / 48)))
+    for (let i = 1; i <= steps; i++) {
+      const sx = Math.round(ox + ((destLoc.x - ox) * i) / steps)
+      const sy = Math.round(oy + ((destLoc.y - oy) * i) / steps)
+      await streamMap.streamToLocation(new Location([sx, sy])).catch(() => {})
+      if (self.scene && typeof self.scene.addMap === 'function') {
+        await self.scene.addMap(self.map).catch(() => {})
+      }
     }
   }
   const authAny = self.authority as unknown as {
