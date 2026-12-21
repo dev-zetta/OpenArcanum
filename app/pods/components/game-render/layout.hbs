@@ -223,7 +223,7 @@
             <details class="arcanum-coop-lobby" data-coop-lobby open={{this.isMainMenuMultiplayer}}>
               <summary>Multiplayer Co-op Listen Host</summary>
               <div class="arcanum-row">
-                <label>Max Players <input type="number" min="2" max="16" value={{this.coopMaxPlayers}} {{on "input" this.editCoopMaxPlayers}}></label>
+                <label>Max Players <input type="number" min="2" max="32" value={{this.coopMaxPlayers}} {{on "input" this.editCoopMaxPlayers}}></label>
                 <label>Port <input type="number" min="1024" max="65535" value={{this.coopPort}} {{on "input" this.editCoopPort}}></label>
                 <label>Password <input type="password" value={{this.coopPassword}} {{on "input" this.editCoopPassword}}></label>
                 <button type="button" class="oa-sprite-mini-btn" data-action="start-coop-host" disabled={{this.starting}} {{on "click" this.startCoopHost}}>Host Co-op</button>
@@ -312,7 +312,7 @@
         <details class="arcanum-coop-lobby" data-coop-lobby>
           <summary>Multiplayer Co-op Listen Host</summary>
           <div class="arcanum-row">
-            <label>Max Players <input type="number" min="2" max="16" value={{this.coopMaxPlayers}} {{on "input" this.editCoopMaxPlayers}}></label>
+            <label>Max Players <input type="number" min="2" max="32" value={{this.coopMaxPlayers}} {{on "input" this.editCoopMaxPlayers}}></label>
             <label>Port <input type="number" min="1024" max="65535" value={{this.coopPort}} {{on "input" this.editCoopPort}}></label>
             <label>Password (optional) <input type="password" value={{this.coopPassword}} {{on "input" this.editCoopPassword}}></label>
             <button type="button" class="btn btn-secondary" data-action="start-coop-host" disabled={{this.starting}} {{on "click" this.startCoopHost}}>Host Co-op Game</button>

@@ -138,9 +138,11 @@ async function runCoopSwarm(): Promise<void> {
     strict: false,
   })
 
-  const botCount = Math.max(2, Math.min(16, Number(values.bots ?? '4')))
+  const botCount = Math.max(2, Math.min(32, Number(values.bots ?? '4')))
   const rounds = Math.max(3, Math.min(30, Number(values.rounds ?? '8')))
   const transportMode = values.transport === 'ws' ? 'ws' : 'udp'
+  const cpuStart = process.cpuUsage()
+  const wallStartMs = performance.now()
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const outDir = path.join(REPO_ROOT, 'local-data', 'research', 'bot-runs', `${stamp}-coop-swarm`)
   await fs.mkdir(outDir, { recursive: true })
@@ -163,6 +165,12 @@ async function runCoopSwarm(): Promise<void> {
   const latenciesMs: number[] = []
   const steps: SwarmStepRecord[] = []
   const startedAt = new Date().toISOString()
+  let udpStatsSummary: {
+    totalSentPackets: number
+    totalRecvPackets: number
+    totalRetransmits: number
+    avgRttMs: number
+  } | null = null
 
   const recordStep = async (goal: string, fn: () => Promise<{ ok: boolean; detail: string }>): Promise<void> => {
     const t0 = Date.now()
@@ -208,13 +216,23 @@ async function runCoopSwarm(): Promise<void> {
       assert.equal(hostJoin.reply.ok, true)
       bots.push({ name: 'Host-Bot', isHost: true, socket: hostSock, actorId: hostJoin.reply.actorId ?? '0', nextCmdId: 1 })
 
-      for (let i = 2; i <= botCount; i++) {
-        const name = `Coop-Bot-${i}`
-        const sock = await connectSocket({ version: PROTOCOL, role: 'player', displayName: name })
-        const joinRes = await emitAck<{ ok: boolean; actorId?: string }>(sock, 'authority:join', { version: PROTOCOL })
-        assert.equal(joinRes.reply.ok, true)
-        bots.push({ name, isHost: false, socket: sock, actorId: joinRes.reply.actorId ?? String(i - 1), nextCmdId: 1 })
-      }
+      const guestIndices = Array.from({ length: botCount - 1 }, (_, idx) => idx + 2)
+      const joinedGuests = await Promise.all(
+        guestIndices.map(async i => {
+          const name = `Dummy-Player-${i}`
+          const sock = await connectSocket({ version: PROTOCOL, role: 'player', displayName: name })
+          const joinRes = await emitAck<{ ok: boolean; actorId?: string }>(sock, 'authority:join', { version: PROTOCOL })
+          assert.equal(joinRes.reply.ok, true, `Join failed for ${name}: ${JSON.stringify(joinRes.reply)}`)
+          return {
+            name,
+            isHost: false,
+            socket: sock,
+            actorId: joinRes.reply.actorId ?? String(i - 1),
+            nextCmdId: 1,
+          }
+        }),
+      )
+      bots.push(...joinedGuests)
       const uniqueIds = new Set(bots.map(b => b.actorId))
       return {
         ok: uniqueIds.size === botCount,
@@ -362,11 +380,36 @@ async function runCoopSwarm(): Promise<void> {
       }
     })
   } finally {
+    if (transportMode === 'udp' && bots.length > 0) {
+      let totalSentPackets = 0
+      let totalRecvPackets = 0
+      let totalRetransmits = 0
+      let totalRtt = 0
+      let rttCount = 0
+      for (const b of bots) {
+        const stats = (b.socket as UdpClientSocket).getStats?.()
+        if (!stats) continue
+        totalSentPackets += stats.sentPackets
+        totalRecvPackets += stats.recvPackets
+        totalRetransmits += stats.retransmits
+        totalRtt += stats.rttMs
+        rttCount++
+      }
+      udpStatsSummary = {
+        totalSentPackets,
+        totalRecvPackets,
+        totalRetransmits,
+        avgRttMs: rttCount > 0 ? Number((totalRtt / rttCount).toFixed(2)) : 0,
+      }
+    }
     for (const b of bots) b.socket.disconnect()
     await server.stop()
     await fs.rm(dataPath, { recursive: true, force: true })
   }
 
+  const cpuDelta = process.cpuUsage(cpuStart)
+  const wallMs = Math.max(1, performance.now() - wallStartMs)
+  const mem = process.memoryUsage()
   const passedSteps = steps.filter(s => s.ok).length
   const failedSteps = steps.length - passedSteps
   const report = {
@@ -375,13 +418,23 @@ async function runCoopSwarm(): Promise<void> {
     startedAt,
     finishedAt: new Date().toISOString(),
     ok: failedSteps === 0,
+    transport: transportMode,
     botCount,
     rounds,
     commandsMeasured: latenciesMs.length,
+    commandsPerSec: Number(((latenciesMs.length / wallMs) * 1000).toFixed(1)),
     p50Ms: percentile(latenciesMs, 50),
     p95Ms: percentile(latenciesMs, 95),
     maxMs: percentile(latenciesMs, 100),
     passed50msGate: percentile(latenciesMs, 95) <= 50,
+    performance: {
+      wallMs: Math.round(wallMs),
+      userCpuMs: Number((cpuDelta.user / 1000).toFixed(1)),
+      systemCpuMs: Number((cpuDelta.system / 1000).toFixed(1)),
+      heapUsedMiB: Number((mem.heapUsed / (1024 * 1024)).toFixed(1)),
+      rssMiB: Number((mem.rss / (1024 * 1024)).toFixed(1)),
+      ...(udpStatsSummary ? { udp: udpStatsSummary } : {}),
+    },
     totalSteps: steps.length,
     passedSteps,
     failedSteps,

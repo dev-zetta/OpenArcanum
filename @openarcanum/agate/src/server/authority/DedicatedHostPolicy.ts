@@ -2,7 +2,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { normalizeMasterServerUrl } from './MasterDirectoryPublisher'
 
-export const MAX_DEDICATED_PLAYERS = 16 as const
+export const MAX_DEDICATED_PLAYERS = 32 as const
 const SHA256_HEX = /^[a-f0-9]{64}$/
 const BIND_HOST_PATTERN = /^[A-Za-z0-9.:[\]-]{1,253}$/
 const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/

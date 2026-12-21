@@ -2411,7 +2411,7 @@ class GameRender extends Component {
 
   @action editCoopMaxPlayers(event: Event) {
     const value = Number((event.target as HTMLInputElement).value)
-    if (Number.isSafeInteger(value) && value >= 2 && value <= 16) this.set('coopMaxPlayers', value)
+    if (Number.isSafeInteger(value) && value >= 2 && value <= 32) this.set('coopMaxPlayers', value)
   }
 
   @action editCoopPort(event: Event) {

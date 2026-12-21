@@ -81,6 +81,7 @@ import {
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import http from 'node:http'
+import zlib from 'node:zlib'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import { types } from 'node:util'
@@ -1567,6 +1568,20 @@ export function _m__p_snapshotForAudience(_self: AuthorityServer,
   }
 }
 
+const PUBLISH_COALESCE_MS = 16
+const publishCoalesceState = new WeakMap<
+  AuthorityServer,
+  { lastFanoutAtMs: number; timer: ReturnType<typeof setTimeout> | null }
+>()
+
+function clearPublishCoalesce(_self: AuthorityServer): void {
+  const state = publishCoalesceState.get(_self)
+  if (state?.timer) {
+    clearTimeout(state.timer)
+    state.timer = null
+  }
+}
+
 export function _m_publish(_self: AuthorityServer, mutated = true, precheckedActionContext?: string | null, preserveVersionedPublication = false) {
   const profileSpan = authorityProfile.begin('publication', 'Publish snapshots')
   try {
@@ -1608,8 +1623,65 @@ export function _m_publish(_self: AuthorityServer, mutated = true, precheckedAct
       ...(_self.io?.sockets.sockets.values() ?? []),
       ...((_self.udpServer?.getSockets() as Iterable<Socket> | undefined) ?? []),
     ]
+    // In multi-player sessions (>1 connected client), coalesce bursts of
+    // simultaneous commands (e.g. 30 players moving in the same tick) so we
+    // don't fan out O(N^2) redundant snapshots per tick while still advancing
+    // revision synchronously above.
+    const canCoalesceMultiplayer =
+      _self.hostPolicy.maxPlayers > 1 &&
+      allSockets.length > 1 &&
+      _self.scriptEffects.length === 0 &&
+      !_self._p_floatingSpeechConfig
+    if (canCoalesceMultiplayer) {
+      let state = publishCoalesceState.get(_self)
+      if (!state) {
+        state = { lastFanoutAtMs: 0, timer: null }
+        publishCoalesceState.set(_self, state)
+      }
+      const now = performance.now()
+      if (now - state.lastFanoutAtMs < PUBLISH_COALESCE_MS) {
+        if (!state.timer) {
+          const delay = Math.max(1, PUBLISH_COALESCE_MS - (now - state.lastFanoutAtMs))
+          state.timer = setTimeout(() => {
+            state.timer = null
+            if (_self.stopped || !_self.started) return
+            state.lastFanoutAtMs = performance.now()
+            _m_publish(_self, false)
+          }, delay)
+          state.timer.unref?.()
+        }
+        return
+      }
+      if (state.timer) {
+        clearTimeout(state.timer)
+        state.timer = null
+      }
+      state.lastFanoutAtMs = now
+    }
+    const sharedGuestUdpCache = new Map<string, { data: Buffer; flags: number }>()
     for (const socket of allSockets) {
       if (!socket.data.joined) continue
+      const udpSocket = socket as unknown as {
+        transport?: string
+        _sendPreencodedReliable?: (d: Buffer, f: number) => void
+      }
+      const isGuestUdp =
+        socket.data.role === 'player' &&
+        udpSocket.transport === 'udp' &&
+        typeof udpSocket._sendPreencodedReliable === 'function'
+      const guestMapKey = isGuestUdp
+        ? (_self.sessions?.getBySocket(socket.id)?.mapId ?? _self.mapId)
+        : null
+      if (isGuestUdp && guestMapKey && sharedGuestUdpCache.has(guestMapKey)) {
+        const cached = sharedGuestUdpCache.get(guestMapKey)!
+        try {
+          udpSocket._sendPreencodedReliable!(cached.data, cached.flags)
+          delivered.push(socket)
+        } catch {
+          _self.retireNativeItemAudience(socket)
+        }
+        continue
+      }
       let snapshot: ReturnType<AuthorityServer['getSnapshot']>
       try {
         snapshot = _self._p_snapshotForAudience(socket, serverTime, readLights, versionedWalkRoster)
@@ -1630,7 +1702,22 @@ export function _m_publish(_self: AuthorityServer, mutated = true, precheckedAct
       }
       try {
         if (snapshot && !delivered.length) authorityProfile.flow('start', _self.scriptEpoch, _self.revision)
-        socket.emit('authority:snapshot', snapshot)
+        if (isGuestUdp && guestMapKey && snapshot) {
+          const raw = Buffer.from(JSON.stringify({ k: 'e', n: 'authority:snapshot', d: snapshot }), 'utf8')
+          let data: Buffer = raw
+          let flags = 0
+          if (raw.length >= 768) {
+            const compressed = zlib.deflateRawSync(raw, { level: 1 })
+            if (compressed.length + 16 < raw.length) {
+              data = compressed
+              flags = 0x01
+            }
+          }
+          sharedGuestUdpCache.set(guestMapKey, { data, flags })
+          udpSocket._sendPreencodedReliable!(data, flags)
+        } else {
+          socket.emit('authority:snapshot', snapshot)
+        }
         delivered.push(socket)
       } catch {
         _self.retireNativeItemAudience(socket)
@@ -1998,6 +2085,7 @@ export function _m__p_finishStop(_self: AuthorityServer): Promise<void> {
     await _self._p_masterPublisher?.stop().catch(() => {})
     _self._p_masterPublisher = null
     _self._p_masterTicketVerifier = null
+    clearPublishCoalesce(_self)
     if (_self.udpServer) await _self.udpServer.close().catch(() => {})
     _self.udpServer = undefined
     if (_self.io) await new Promise<void>(resolve => _self.io.close(() => resolve()))

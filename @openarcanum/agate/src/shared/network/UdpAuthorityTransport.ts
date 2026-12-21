@@ -412,8 +412,9 @@ export class UdpPeerSocket extends EventEmitter {
     this._sendReliableBytes(Buffer.from(JSON.stringify(env), 'utf8'))
   }
 
-  private _sendReliableBytes(raw: Buffer): void {
-    const { data, flags } = maybeCompressEnvelope(raw)
+  /** @internal */
+  _sendPreencodedReliable(data: Buffer, flags: number): void {
+    if (!this.connected) return
     const fragCount = Math.max(1, Math.ceil(data.length / UDP_MAX_FRAGMENT_PAYLOAD))
     const { ack, ackBits } = this._channel.buildAckState()
     this._channel.ackDirty = false
@@ -434,8 +435,9 @@ export class UdpPeerSocket extends EventEmitter {
     }
   }
 
-  private _sendUnreliableBytes(raw: Buffer): void {
-    const { data, flags } = maybeCompressEnvelope(raw)
+  /** @internal */
+  _sendPreencodedUnreliable(data: Buffer, flags: number): void {
+    if (!this.connected) return
     const fragCount = Math.max(1, Math.ceil(data.length / UDP_MAX_FRAGMENT_PAYLOAD))
     const { ack, ackBits } = this._channel.buildAckState()
     const seq = this._channel.nextUnreliableSeq++
@@ -445,6 +447,16 @@ export class UdpPeerSocket extends EventEmitter {
       this._channel.sentPackets++
       this._sendRaw(pkt, this.remotePort, this.remoteAddress)
     }
+  }
+
+  private _sendReliableBytes(raw: Buffer): void {
+    const { data, flags } = maybeCompressEnvelope(raw)
+    this._sendPreencodedReliable(data, flags)
+  }
+
+  private _sendUnreliableBytes(raw: Buffer): void {
+    const { data, flags } = maybeCompressEnvelope(raw)
+    this._sendPreencodedUnreliable(data, flags)
   }
 
   /** @internal */
@@ -583,13 +595,20 @@ export class UdpAuthorityServer extends EventEmitter {
   to(room: string): { emit: (event: string, payload?: unknown) => void } {
     return {
       emit: (event: string, payload?: unknown) => {
+        const recipients: UdpPeerSocket[] = []
         for (const peer of this.peersById.values()) {
-          if (peer.connected && peer.rooms.has(room)) {
-            try {
-              peer.emit(event, payload)
-            } catch {
-              /* ignore disconnected peer */
-            }
+          if (peer.connected && peer.rooms.has(room)) recipients.push(peer)
+        }
+        if (recipients.length === 0) return
+        const env: WireEnvelope = { k: 'e', n: event, d: payload }
+        const { data, flags } = maybeCompressEnvelope(Buffer.from(JSON.stringify(env), 'utf8'))
+        const unreliable = (this.unreliableEvents ?? DEFAULT_UNRELIABLE_EVENTS).has(event)
+        for (const peer of recipients) {
+          try {
+            if (unreliable) peer._sendPreencodedUnreliable(data, flags)
+            else peer._sendPreencodedReliable(data, flags)
+          } catch {
+            /* ignore disconnected peer */
           }
         }
       },

@@ -1509,7 +1509,13 @@ export function _m__p_buildPartyPresence(_self: AuthorityServer): readonly BetaR
   return out
 }
 
-export function _m__p_broadcastBetaSnapshots(_self: AuthorityServer): void {
+const BETA_BROADCAST_COALESCE_MS = 16
+const betaBroadcastState = new WeakMap<
+  AuthorityServer,
+  { lastAtMs: number; timer: ReturnType<typeof setTimeout> | null }
+>()
+
+function flushBetaSnapshots(_self: AuthorityServer): void {
   if ((!_self.io && !_self.udpServer) || !_self.betaRuntime || _self.stopped) return
   const partyActors = _self._p_buildPartyPresence()
   const allSockets: Socket[] = [
@@ -1528,6 +1534,40 @@ export function _m__p_broadcastBetaSnapshots(_self: AuthorityServer): void {
     } catch {
       /* ignore disconnected socket */
     }
+  }
+}
+
+export function _m__p_broadcastBetaSnapshots(_self: AuthorityServer): void {
+  if ((!_self.io && !_self.udpServer) || !_self.betaRuntime || _self.stopped) return
+  const peerCount = (_self.io?.sockets.sockets.size ?? 0) + (_self.udpServer?.peerCount ?? 0)
+  if (_self.hostPolicy.maxPlayers <= 1 || peerCount <= 1) {
+    flushBetaSnapshots(_self)
+    return
+  }
+  let state = betaBroadcastState.get(_self)
+  if (!state) {
+    state = { lastAtMs: 0, timer: null }
+    betaBroadcastState.set(_self, state)
+  }
+  const now = performance.now()
+  if (now - state.lastAtMs >= BETA_BROADCAST_COALESCE_MS) {
+    if (state.timer) {
+      clearTimeout(state.timer)
+      state.timer = null
+    }
+    state.lastAtMs = now
+    flushBetaSnapshots(_self)
+    return
+  }
+  if (!state.timer) {
+    const delay = Math.max(1, BETA_BROADCAST_COALESCE_MS - (now - state.lastAtMs))
+    state.timer = setTimeout(() => {
+      state.timer = null
+      if (_self.stopped) return
+      state.lastAtMs = performance.now()
+      flushBetaSnapshots(_self)
+    }, delay)
+    state.timer.unref?.()
   }
 }
 

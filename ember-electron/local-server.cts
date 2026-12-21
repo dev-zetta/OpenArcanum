@@ -61,10 +61,10 @@ export function validateListenHostOptions(input: unknown): Readonly<ListenHostOp
       : typeof raw.maxPlayers === 'number' &&
           Number.isSafeInteger(raw.maxPlayers) &&
           raw.maxPlayers >= 1 &&
-          raw.maxPlayers <= 16
+          raw.maxPlayers <= 32
         ? raw.maxPlayers
         : -1
-  if (maxPlayers < 1) throw new Error('Listen host maxPlayers must be between 1 and 16')
+  if (maxPlayers < 1) throw new Error('Listen host maxPlayers must be between 1 and 32')
   const serverName =
     raw.serverName === undefined
       ? 'OpenArcanum Co-op'
