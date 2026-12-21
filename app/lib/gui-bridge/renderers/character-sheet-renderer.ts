@@ -1,0 +1,514 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { ArcanumHudController } from '@openarcanum/agate/browser'
+import type GuiButton from '../../../pods/components/gui-button/component'
+import type GuiPropertyGauge from '../../../pods/components/gui-property-gauge/component'
+import type { CharacterState, EquipmentSlot, GameClient, ItemRow } from '../../../types/runtime'
+import { deriveCreatedStats, creationRaceIndex } from '../../../../@openarcanum/agate/src/shared/character/CharacterCreation'
+import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
+import type { LoadedArchiveSchematics } from '../data/archive-schematic-catalog'
+import type { resolveCompanionProfile as resolveCompanionProfileFn } from '../data/companion-profiles'
+import {
+  COLLEGE_ID_MAP,
+  COLLEGE_ORDER,
+  DEGREE_INT_REQUIREMENTS,
+  DISCIPLINE_ORDER,
+  FALLBACK_DEGREE_PARTS,
+  SKILL_CATEGORIES,
+} from '../data/hud-constants'
+import { arcanumXpProgress, ensureOverlayHost, escapeHtml, isSpellKnownInSet, setOverlayHtml } from '../dom-helpers'
+import type { ActiveCharacterInjury, SelectedHeroIdentity } from '../types'
+
+export interface CharacterSheetRendererHost {
+  readonly client: GameClient
+  readonly controller: ArcanumHudController
+  readonly latestCharacter: CharacterState | null
+  readonly heroIdentity: SelectedHeroIdentity
+  readonly activeInjuries: readonly ActiveCharacterInjury[]
+  readonly archiveSchematics: LoadedArchiveSchematics | null
+  readonly completedPaganAltars: ReadonlySet<string>
+  readonly recruitedFollowerOrders: ReadonlyMap<string, 'follow' | 'wait'>
+  readonly selectedCharMainTab: 'skillsTab' | 'disciplinesTab' | 'spellsTab'
+  readonly selectedCollege: string
+  readonly selectedDiscipline: string
+  readonly selectedPortraitBase: string
+  readonly selectedSkillCategory: string
+  readonly state: { selectedSchemeId: string; inspectedCompanionName: string | null; portraitOverride: string | null }
+  readonly applyHeroAutoLevelScheme: (
+    schemeIdOrQuery?: string,
+    options?: { readonly grantXp?: number; readonly cycleNext?: boolean },
+  ) => Promise<unknown>
+  readonly bindEntryToQuickslot: (kind: 'spell' | 'item' | 'schematic' | 'skill', id: string, label: string) => void
+  readonly bindPartyMemberSwitcher: (host: HTMLElement) => void
+  readonly castSpellOnWorldTarget: (spellIdOrQuery: number | string, targetQuery?: string, destinationQuery?: string) => Promise<unknown>
+  readonly computeCompanionWeaponBonus: (name: string) => { readonly bonus: number; readonly weaponLabel: string | null }
+  readonly ensureCompanionGearInitialized: (name: string) => {
+    readonly equipped: Map<EquipmentSlot, ItemRow>
+    readonly pack: ItemRow[]
+  }
+  readonly getEffectiveSkillState: (skillId: string) => { readonly ranks: number; readonly training: 'none' | 'apprentice' | 'expert' | 'master' }
+  readonly getPortraitAssetUrl: (small?: boolean) => string | null
+  readonly learnSpell: (spellIdOrQuery: number | string) => Promise<unknown>
+  readonly learnTechDiscipline: (disciplineOrQuery?: string) => Promise<unknown>
+  readonly renderPartyMemberSwitcherHtml: () => string
+  readonly resolveCanonicalCompanionName: (name: string) => string | null
+  readonly resolveCompanionProfile: typeof resolveCompanionProfileFn
+  readonly resolveNpcPortraitUrl: (name: string, fallbackSprite?: string) => string | null
+  readonly resolveSpellIconUrl: (college: string, tier: number) => string | null
+  readonly scheduleSync: (delayMs?: number) => void
+}
+
+export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void {
+  const mgr = ctx.client.guiManager
+  const charEd = mgr.findWidget('characterEditor')
+  if (!charEd) return
+  const vm = ctx.controller.viewModel
+  const snap = vm.snapshot
+
+  const compName = ctx.state.inspectedCompanionName
+    ? ctx.resolveCanonicalCompanionName(ctx.state.inspectedCompanionName)
+    : null
+  if (ctx.state.inspectedCompanionName && !compName) {
+    ctx.state.inspectedCompanionName = null
+  }
+  const compProf = compName ? ctx.resolveCompanionProfile(compName) : null
+  const compGear = compName ? ctx.ensureCompanionGearInitialized(compName) : null
+  charEd.element?.setAttribute('data-inspected-member', compName ?? 'hero')
+
+  const switcherHost = ensureOverlayHost(charEd, 'char-party-switcher', { left: 492, top: 6, width: 298, height: 22 })
+  if (switcherHost) {
+    const swHtml = ctx.renderPartyMemberSwitcherHtml()
+    setOverlayHtml(switcherHost, swHtml, () => ctx.bindPartyMemberSwitcher(switcherHost))
+  }
+
+  const attrs: Readonly<Record<string, number>> = compProf ? compProf.attributes : (snap?.actor.attributes ?? {})
+  const effAptitude = compProf ? compProf.aptitude : vm.aptitude
+  const heroLv = snap?.actor.level ?? 1
+  const effLevel = compProf ? Math.max(compProf.baseLevel, heroLv) : heroLv
+
+  // Top Identity Plaque (`[134, 14]`, 354x68): 64x64 Portrait inside nameplate + authentic 2-column bio (matching parity-char-open.png)
+  const idHost = ensureOverlayHost(charEd, 'identity-plaque', { left: 134, top: 14, width: 354, height: 68 })
+  if (idHost) {
+    if (compProf) {
+      const compPortUrl = ctx.resolveNpcPortraitUrl(compProf.name, compProf.portraitFallback)
+      const compNameBmp = renderBitmapTextHtml(mgr, 'morph15font', compProf.name, { color: '#f4d258' })
+      const compHtml = `
+        <div class="oa-char-id-plaque oa-char-id-plaque--authentic" data-hero-name="${escapeHtml(compProf.name)}" data-hero-race="${escapeHtml(compProf.race)}" data-hero-gender="${escapeHtml(compProf.gender)}" data-hero-age="${compProf.age}">
+          <div class="oa-char-nameplate-port" title="${escapeHtml(compProf.name)} (${escapeHtml(compProf.schemeTitle)})">
+            ${compPortUrl ? `<img src="${escapeHtml(compPortUrl)}" alt="${escapeHtml(compProf.name)}" />` : ''}
+          </div>
+          <div class="oa-char-nameplate-meta">
+            <div class="oa-char-nameplate-title">${compNameBmp}</div>
+            <div class="oa-char-nameplate-cols">
+              <div>
+                <div>Level: ${effLevel}</div>
+                <div>Scheme: <strong class="oa-char-cp-val">${escapeHtml(compProf.schemeTitle.split(' ')[0] ?? 'Auto')}</strong></div>
+                <div>Order: ${escapeHtml((ctx.recruitedFollowerOrders.get(compProf.name) ?? 'follow').toUpperCase())}</div>
+              </div>
+              <div>
+                <div>Race: ${escapeHtml(compProf.race)}</div>
+                <div>Gender: ${escapeHtml(compProf.gender)}</div>
+                <div>Age: ${compProf.age}</div>
+              </div>
+            </div>
+          </div>
+        </div>`
+      setOverlayHtml(idHost, compHtml)
+    } else {
+      const liveCp = ctx.latestCharacter?.supported ? ctx.latestCharacter.unspentPoints : 0
+      const cp = snap?.actor.unspentPoints ?? liveCp
+      const lv = snap?.actor.level ?? 1
+      const xp = snap?.actor.experiencePoints ?? 0
+      const { nextThreshold } = arcanumXpProgress(xp, lv)
+      const xpNext = Math.max(0, nextThreshold - xp)
+      const portUrl = ctx.getPortraitAssetUrl(false)
+      const heroNameBmp = renderBitmapTextHtml(mgr, 'morph15font', ctx.heroIdentity.name, { color: '#f4d258' })
+      const schemes = ArcanumHudController.catalogs.autoLevelSchemes
+      const curScheme = schemes.find(s => s.id === ctx.state.selectedSchemeId) ?? schemes[0]
+      const idHtml = `
+        <div class="oa-char-id-plaque oa-char-id-plaque--authentic" data-hero-name="${escapeHtml(ctx.heroIdentity.name)}" data-hero-race="${escapeHtml(ctx.heroIdentity.race)}" data-hero-gender="${escapeHtml(ctx.heroIdentity.gender)}" data-hero-age="${ctx.heroIdentity.age}" data-hero-portrait="${escapeHtml(ctx.selectedPortraitBase)}" data-auto-scheme="${escapeHtml(curScheme?.id ?? 'melee-dodge')}">
+          <button type="button" class="oa-char-nameplate-port" data-char-port="1" title="Click to cycle character portrait">
+            ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : ''}
+          </button>
+          <div class="oa-char-nameplate-meta">
+            <div class="oa-char-nameplate-title">
+              <span>${heroNameBmp}</span>
+              <span class="oa-char-autoscheme-bar">
+                <button type="button" class="oa-char-scheme-cycle" data-cycle-scheme="1" title="Cycle Auto-Level Scheme (${escapeHtml(curScheme?.name ?? 'Melee & Dodge')})">⚙ ${escapeHtml(curScheme?.name ?? 'Melee & Dodge')}</button>
+                <button type="button" class="oa-char-scheme-apply${cp > 0 ? ' is-ready' : ''}" data-apply-scheme="1" title="Auto-spend ${cp} Character Points using ${escapeHtml(curScheme?.name ?? 'Scheme')}">Auto</button>
+              </span>
+            </div>
+            <div class="oa-char-nameplate-cols">
+              <div>
+                <div>Level: ${lv}</div>
+                <div>Points: <strong class="oa-char-cp-val">${cp}</strong></div>
+                <div>XP Next: ${xpNext}</div>
+              </div>
+              <div>
+                <div>Race: ${escapeHtml(ctx.heroIdentity.race)}</div>
+                <div>Gender: ${escapeHtml(ctx.heroIdentity.gender)}</div>
+                <div>Age: ${ctx.heroIdentity.age}</div>
+              </div>
+            </div>
+          </div>
+        </div>`
+      setOverlayHtml(idHost, idHtml, () => {
+        idHost.querySelector<HTMLButtonElement>('[data-char-port]')?.addEventListener('click', e => {
+          e.stopPropagation()
+          const choices = ['hum1', 'hum2', 'hum3', 'hum4', 'elf1', 'dwm1', 'gnm1', 'ham1', 'hom1']
+          const next = choices[(choices.indexOf(ctx.selectedPortraitBase) + 1) % choices.length]!
+          ctx.state.portraitOverride = next
+          ctx.scheduleSync(0)
+        })
+        idHost.querySelector<HTMLButtonElement>('[data-cycle-scheme]')?.addEventListener('click', e => {
+          e.stopPropagation()
+          const list = ArcanumHudController.catalogs.autoLevelSchemes
+          const idx = Math.max(
+            0,
+            list.findIndex(s => s.id === ctx.state.selectedSchemeId),
+          )
+          ctx.state.selectedSchemeId = list[(idx + 1) % list.length]!.id
+          ctx.scheduleSync(0)
+        })
+        idHost.querySelector<HTMLButtonElement>('[data-apply-scheme]')?.addEventListener('click', e => {
+          e.stopPropagation()
+          void ctx.applyHeroAutoLevelScheme(ctx.state.selectedSchemeId)
+        })
+      })
+    }
+  }
+
+  // 21-frame radial alignment dial around brass hub `(57, 183)` + numeric alignment + right-aligned MTApt needle (`left: 775`, `top: 88..352`)
+  const alignFrame = Math.min(20, Math.max(0, Math.round(((effAptitude + 100) / 200) * 20)))
+  const alignWidget = mgr.findWidget('characterEditor.alignIndicator')
+  if (alignWidget) {
+    alignWidget.changeFrame(alignFrame)
+    const fr = alignWidget.sprite?.getFrame(alignFrame)
+    if (fr) {
+      const theta = Math.PI * (1 - alignFrame / 20)
+      const ax = 57 + Math.round(10 * Math.cos(theta))
+      const ay = 183 - Math.round(10 * Math.sin(theta))
+      const left = alignFrame === 10 ? 54 : alignFrame < 10 ? ax - fr.width : ax
+      const top = alignFrame === 10 ? 145 : Math.min(179, ay - fr.height + 2)
+      alignWidget.setPosition(left, top)
+    }
+  }
+  mgr.findWidget('characterEditor.alignmentValue')?.setValue(String(effAptitude))
+  mgr.findWidget('characterEditor.magicApt')?.setValue(String(Math.max(0, effAptitude)))
+  mgr.findWidget('characterEditor.techApt')?.setValue(String(Math.max(0, -effAptitude)))
+  const needleEl = mgr.findWidget('characterEditor.aptNeedle')?.element
+  if (needleEl instanceof HTMLElement) {
+    // +100 Magick -> top 88px, 0 Neutral -> 220px, -100 Tech -> 352px (flush right at 775px)
+    const needleTop = Math.round(220 - (effAptitude / 100) * 132)
+    needleEl.style.left = '775px'
+    needleEl.style.top = `${needleTop}px`
+  }
+
+  // 8 Primary Attributes + HP & Fatigue Spinners
+  const statMap: readonly [string, string, number][] = [
+    ['strengthSpinner', 'strength', attrs.strength ?? 8],
+    ['constitutionSpinner', 'constitution', attrs.constitution ?? 8],
+    ['dexteritySpinner', 'dexterity', attrs.dexterity ?? 8],
+    ['beautySpinner', 'beauty', attrs.beauty ?? 8],
+    ['intelligenceSpinner', 'intelligence', attrs.intelligence ?? 8],
+    ['willpowerSpinner', 'willpower', attrs.willpower ?? 8],
+    ['perceptionSpinner', 'perception', attrs.perception ?? 8],
+    ['characterSpinner', 'charisma', attrs.charisma ?? 8],
+  ]
+  const liveAttrs = ctx.latestCharacter?.supported ? ctx.latestCharacter.attributes : []
+  const heroSelected = snap?.actor.heroSelected === true
+  const hasAutoScheme = Boolean(snap?.actor.autoLevelSchemeId && snap.actor.autoLevelSchemeId !== 'none')
+  const injuryStatPenalty = (statId: string): number => {
+    if (compProf) return 0
+    return ctx.activeInjuries.filter(inj => inj.statId === statId).reduce((s, inj) => s + inj.penaltyAmount, 0)
+  }
+  for (const [widgetKey, attrId, fallbackVal] of statMap) {
+    const liveAttr = compProf || heroSelected || hasAutoScheme ? undefined : liveAttrs.find(a => a.id === attrId)
+    const rawVal = liveAttr ? Math.max(liveAttr.value, fallbackVal) : fallbackVal
+    const effVal = Math.max(1, rawVal - injuryStatPenalty(attrId))
+    mgr.findWidget(`characterEditor.${widgetKey}`)?.setValue(effVal)
+  }
+  if (compProf) {
+    const compHp = 18 + compProf.attributes.strength + compProf.attributes.constitution * 2 + effLevel * 2
+    const compFt = 18 + compProf.attributes.constitution + compProf.attributes.willpower * 2 + effLevel * 2
+    mgr.findWidget('characterEditor.healthSpinner')?.setValue(compHp)
+    mgr.findWidget('characterEditor.fatigueSpinner')?.setValue(compFt)
+  } else {
+    mgr.findWidget('characterEditor.healthSpinner')?.setValue(vm.healthVial.max)
+    mgr.findWidget('characterEditor.fatigueSpinner')?.setValue(vm.fatigueVial.max)
+  }
+
+  // Bottom-Left Authentic 3-Column Derived Stats & Resistance Plaque (`[32, 274]`, 452x104, matching parity-char-open.png)
+  const derivedHost = ensureOverlayHost(charEd, 'derived-plaque', { left: 32, top: 274, width: 452, height: 104 })
+  if (derivedHost) {
+    const st = Math.max(1, Math.min(20, Math.trunc(attrs.strength ?? 8)))
+    const dx = Math.max(1, Math.min(20, Math.trunc(attrs.dexterity ?? 8)))
+    const cn = Math.max(1, Math.min(20, Math.trunc(attrs.constitution ?? 8)))
+    const be = Math.max(1, Math.min(20, Math.trunc(attrs.beauty ?? 8)))
+    const intel = Math.max(1, Math.min(20, Math.trunc(attrs.intelligence ?? 8)))
+    const wp = Math.max(1, Math.min(20, Math.trunc(attrs.willpower ?? 8)))
+    const pe = Math.max(1, Math.min(20, Math.trunc(attrs.perception ?? 8)))
+    const ch = Math.max(1, Math.min(20, Math.trunc(attrs.charisma ?? 8)))
+    const derived = deriveCreatedStats(
+      {
+        strength: st,
+        constitution: cn,
+        dexterity: dx,
+        beauty: be,
+        intelligence: intel,
+        willpower: wp,
+        perception: pe,
+        charisma: ch,
+      },
+      Math.max(1, Math.min(50, Math.trunc(effLevel || 1))),
+    )
+    const compArmorBonus = compGear ? compGear.equipped.size * 4 : 0
+    const carryCap = derived.carryWeight
+    const dmgBonus = derived.damageBonus + (compName ? ctx.computeCompanionWeaponBonus(compName).bonus : 0)
+    const acAdj = derived.armorClassAdjustment + compArmorBonus
+    const spd = Math.max(1, derived.speed - injuryStatPenalty('speed'))
+    const healRate = derived.healRate
+    const poisRec = derived.poisonRecovery
+    const reactMod = derived.reactionModifier
+    const maxFol = derived.maxFollowers
+    const hasVelorien =
+      !compProf &&
+      (ctx.completedPaganAltars.has('velorien') || (snap?.actor.blessings ?? []).some(b => b.includes('Velorien')))
+    const dmgRes = compGear ? Math.min(45, compGear.equipped.size * 6) : hasVelorien ? 30 : 0
+    const mr = Math.min(95, Math.max(0, Math.round(effAptitude / 2)) + (hasVelorien ? 30 : 0))
+    const derivedHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Derived Stats', {
+      color: '#ffffff',
+      align: 'center',
+    })
+    const resistHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Resistance', { color: '#ffffff', align: 'center' })
+    derivedHost.innerHTML = `
+      <div class="oa-char-derived-3col">
+        <div class="oa-char-derived-left">
+          <div class="oa-char-derived-hdr">${derivedHdr}</div>
+          <div class="oa-char-derived-pair">
+            <div class="oa-char-derived-col">
+              <div>Carry Weight: ${carryCap}</div>
+              <div>Damage Bonus: ${dmgBonus}</div>
+              <div>AC Adjustment: ${acAdj}</div>
+              <div>Speed: ${spd}</div>
+            </div>
+            <div class="oa-char-derived-col">
+              <div>Heal Rate: ${healRate}</div>
+              <div>Poison Recovery: ${poisRec}</div>
+              <div>Reaction Modifier: ${reactMod}</div>
+              <div class="oa-char-scheme-line" title="${compProf ? escapeHtml(compProf.schemeTitle) : ''}">${compProf ? `Scheme: ${escapeHtml(compProf.schemeTitle)}` : `Max Followers: ${maxFol}`}</div>
+            </div>
+          </div>
+        </div>
+        <div class="oa-char-derived-right">
+          <div class="oa-char-derived-hdr">${resistHdr}</div>
+          <div class="oa-char-derived-col">
+            <div>Damage: ${dmgRes}</div>
+            <div>Magick: ${mr}</div>
+            <div>Fire: 0</div>
+            <div>Poison: ${cn * 2}</div>
+            <div>Electrical: 0</div>
+          </div>
+        </div>
+      </div>`
+  }
+
+  // Active Right-Hand Tab (`skillsTab` | `disciplinesTab` | `spellsTab`) + sub-category active buttons
+  for (const tabId of ['skillsTab', 'disciplinesTab', 'spellsTab'] as const) {
+    const tabGroup = mgr.findWidget(`characterEditor.${tabId}`) ?? mgr.findWidget(tabId)
+    if (tabGroup) {
+      if (ctx.selectedCharMainTab === tabId) tabGroup.show()
+      else tabGroup.hide()
+    }
+  }
+  ;(mgr.findWidget('characterEditor.skillsTabBtn') as GuiButton | undefined)?.setActiveState(
+    ctx.selectedCharMainTab === 'skillsTab',
+  )
+  ;(mgr.findWidget('characterEditor.disciplinesTabBtn') as GuiButton | undefined)?.setActiveState(
+    ctx.selectedCharMainTab === 'disciplinesTab',
+  )
+  ;(mgr.findWidget('characterEditor.spellsTabBtn') as GuiButton | undefined)?.setActiveState(
+    ctx.selectedCharMainTab === 'spellsTab',
+  )
+
+  const skillCatOrder = ['combat', 'thieving', 'social', 'tech'] as const
+  skillCatOrder.forEach((catId, idx) => {
+    ;(mgr.findWidget(`skillCatBtn${idx}`) as GuiButton | undefined)?.setActiveState(
+      ctx.selectedSkillCategory === catId,
+    )
+  })
+  const discUiOrder = [
+    'herbology',
+    'electric',
+    'gun-smithy',
+    'smithy',
+    'chemistry',
+    'explosives',
+    'mechanical',
+    'therapeutics',
+  ] as const
+  discUiOrder.forEach((dId, idx) => {
+    ;(mgr.findWidget(`discSwitch${idx}`) as GuiButton | undefined)?.setActiveState(ctx.selectedDiscipline === dId)
+  })
+  for (const [colWidgetName, colId] of Object.entries(COLLEGE_ID_MAP)) {
+    ;(mgr.findWidget(`${colWidgetName}Switch`) as GuiButton | undefined)?.setActiveState(
+      ctx.selectedCollege === colId,
+    )
+  }
+
+  // Populate the 4 `GuiPropertyGauge` bars on `skillsTab` from effective skill state + live CharacterSkillsView
+  const catDefs = SKILL_CATEGORIES[ctx.selectedSkillCategory] ?? SKILL_CATEGORIES.combat!
+  const liveSkillRows =
+    !compProf && !heroSelected && ctx.latestCharacter?.supported ? (ctx.latestCharacter.skills?.rows ?? []) : []
+  for (let i = 0; i < 4; i++) {
+    const def = catDefs[i]
+    const gauge = mgr.findWidget(`skillTabGauge${i}`) as GuiPropertyGauge | undefined
+    if (!gauge || !def) continue
+    if (compProf) {
+      const cSk = compProf.skills[def.id] ?? { ranks: 0, training: 'none' as const }
+      const train = cSk.training
+      gauge.setTitle(`${def.title}${train !== 'none' ? ` (${train[0]!.toUpperCase()})` : ''}`)
+      gauge.setSkillId(def.id)
+      gauge.setValue(Math.min(100, cSk.ranks * 20))
+    } else {
+      const liveRow = liveSkillRows.find(r => r.id === def.id)
+      const effSkill = ctx.getEffectiveSkillState(def.id)
+      const train = effSkill.training
+      const betaFillPct = Math.min(100, effSkill.ranks * 20)
+      const fillPct = liveRow
+        ? Math.max(betaFillPct, Math.min(100, Math.max(0, Math.round((liveRow.value / liveRow.maximum) * 100))))
+        : betaFillPct
+      gauge.setTitle(`${def.title}${train !== 'none' ? ` (${train[0]!.toUpperCase()})` : ''}`)
+      gauge.setSkillId(def.id)
+      gauge.setValue(fillPct)
+    }
+  }
+
+  // Populate Right Overlay for `disciplinesTab` (CharSkillTech) OR `spellsTab` (CharSpells)
+  const rightOverlay = ensureOverlayHost(charEd, 'char-right-overlay', {
+    left: 511,
+    top: 128,
+    width: 220,
+    height: 252,
+  })
+  if (!rightOverlay) return
+
+  const addPlusUrl = mgr.getSprite('spelltechadd')?.url ?? null
+
+  if (ctx.selectedCharMainTab === 'spellsTab') {
+    charEd.element?.setAttribute('data-arcanum-window', 'spells')
+    rightOverlay.style.left = '518px'
+    rightOverlay.style.top = '144px'
+    rightOverlay.style.width = '210px'
+    rightOverlay.style.height = '234px'
+    rightOverlay.style.display = 'block'
+    const spells = ArcanumHudController.catalogs.spells.filter(s => s.college === ctx.selectedCollege)
+    const known = new Set(snap?.actor.knownSpells ?? [])
+    const firstUnknownIdx = spells.findIndex(sp => !isSpellKnownInSet(known, sp))
+    const minLevels = [1, 1, 5, 10, 15] as const
+    rightOverlay.innerHTML = `
+      <div class="oa-char-spells-tree">
+        ${spells
+          .slice(0, 5)
+          .map((sp, idx) => {
+            const isKnown = isSpellKnownInSet(known, sp)
+            const isNext = !isKnown && (idx === firstUnknownIdx || (firstUnknownIdx === -1 && idx === 0))
+            const minLv = minLevels[idx] ?? 15
+            const spellIconUrl = ctx.resolveSpellIconUrl(sp.college, idx + 1)
+            const slotBgUrl = isNext ? addPlusUrl : spellIconUrl
+            const titleColor = isKnown ? '#ffffff' : isNext ? '#f4d258' : '#8a8680'
+            const titleBmp = renderBitmapTextHtml(mgr, 'morph15font', sp.name, { color: titleColor })
+            return `<div class="oa-spell-row oa-char-spell-tree-row${isKnown ? ' is-known' : isNext ? ' is-next' : ' is-locked'}">
+            <button type="button" class="oa-char-tree-icon-btn" data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}" style="${slotBgUrl ? `background-image:url('${escapeHtml(slotBgUrl)}')` : ''}" title="${escapeHtml(sp.name)} (${sp.fatigueCost} FT) — Click to ${isKnown ? 'Cast' : 'Learn'}"></button>
+            <button type="button" class="oa-char-tree-text-btn" data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}">
+              <span class="oa-char-tree-title">${titleBmp}</span>
+              <span class="oa-char-tree-sub">Minimum Level: ${minLv}</span>
+            </button>
+            <button type="button" class="oa-char-tree-bind" data-action="arcanum-bind-spell" data-bind-id="${sp.spellId}" data-bind-name="${escapeHtml(sp.name)}" title="Bind ${escapeHtml(sp.name)} to Quickslot">+</button>
+          </div>`
+          })
+          .join('')}
+      </div>`
+    rightOverlay.querySelectorAll<HTMLButtonElement>('[data-spell-act]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const id = Number(btn.getAttribute('data-spell-act'))
+        const isKnown = btn.getAttribute('data-spell-known') === '1'
+        void (isKnown ? ctx.castSpellOnWorldTarget(id) : ctx.learnSpell(id))
+      }
+    })
+    rightOverlay.querySelectorAll<HTMLButtonElement>('[data-action="arcanum-bind-spell"]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const id = btn.getAttribute('data-bind-id') ?? '0'
+        const name = btn.getAttribute('data-bind-name') ?? 'Spell'
+        ctx.bindEntryToQuickslot('spell', id, name)
+      }
+    })
+  } else if (ctx.selectedCharMainTab === 'disciplinesTab') {
+    charEd.element?.setAttribute('data-arcanum-window', 'character')
+    rightOverlay.style.left = '511px'
+    rightOverlay.style.top = '126px'
+    rightOverlay.style.width = '219px'
+    rightOverlay.style.height = '254px'
+    rightOverlay.style.display = 'block'
+    const learnedDegrees = snap?.actor.disciplines[ctx.selectedDiscipline] ?? 0
+    const discSchems = ArcanumHudController.catalogs.schematics.filter(
+      s => s.primaryDiscipline === ctx.selectedDiscipline && s.source === 'learned',
+    )
+    const degreeTitles = [
+      'Layman',
+      'Apprentice',
+      'Associate',
+      'Journeyman',
+      'Technologist',
+      'Engineer',
+      'Master',
+      'Doctorate',
+    ] as const
+    const degreeTitle = degreeTitles[Math.min(degreeTitles.length - 1, learnedDegrees)] ?? 'Layman'
+    const discPretty = ctx.selectedDiscipline.replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
+    const expertise = Math.min(100, learnedDegrees * 14 + Math.max(0, -Math.round(vm.aptitude / 2)))
+    const fallbackList =
+      (ctx.archiveSchematics?.degreePartsByDiscipline[ctx.selectedDiscipline] ?? FALLBACK_DEGREE_PARTS[ctx.selectedDiscipline] ?? FALLBACK_DEGREE_PARTS.herbology!)
+    const humanPart = (raw: string, fallback: string): string => {
+      const leaf = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw
+      if (/^\d+$/.test(leaf)) return fallback
+      return leaf.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+    }
+    rightOverlay.innerHTML = `
+      <div class="oa-char-tech-tree">
+        <div class="oa-char-tech-hdr">
+          <span class="oa-char-tech-hdr-title">${escapeHtml(discPretty)} ${degreeTitle}</span>
+          <span class="oa-char-tech-hdr-score">${expertise}</span>
+        </div>
+        <div class="oa-char-tech-rows">
+          ${discSchems
+            .slice(0, 7)
+            .map((sc, idx) => {
+              const unlocked = idx < learnedDegrees
+              const canLearnNext = idx === learnedDegrees
+              const [fbA, fbB] = fallbackList[idx] ?? ['Component A', 'Component B']
+              const partA = humanPart(sc.ingredientA, fbA)
+              const partB = humanPart(sc.ingredientB, fbB)
+              return `<div class="oa-char-tech-row${unlocked ? ' is-known' : canLearnNext ? ' is-next' : ' is-locked'}">
+              <button type="button" class="oa-char-tech-box" ${canLearnNext ? 'data-learn-disc="1"' : ''} style="${canLearnNext && addPlusUrl ? `background-image:url('${escapeHtml(addPlusUrl)}')` : ''}" title="${escapeHtml(sc.name)} (Req. IN ${DEGREE_INT_REQUIREMENTS[idx] ?? 19})">${unlocked ? '✓' : ''}</button>
+              <div class="oa-char-tech-meta">
+                <div class="oa-char-tech-name">${escapeHtml(sc.name)}</div>
+                <div class="oa-char-tech-parts">[${escapeHtml(partA)}]+[${escapeHtml(partB)}]</div>
+              </div>
+            </div>`
+            })
+            .join('')}
+        </div>
+      </div>`
+    rightOverlay.querySelector<HTMLButtonElement>('[data-learn-disc]')?.addEventListener('click', e => {
+      e.stopPropagation()
+      void ctx.learnTechDiscipline(ctx.selectedDiscipline)
+    })
+  } else {
+    charEd.element?.setAttribute('data-arcanum-window', 'character')
+    rightOverlay.style.display = 'none'
+    rightOverlay.innerHTML = ''
+  }
+}
+

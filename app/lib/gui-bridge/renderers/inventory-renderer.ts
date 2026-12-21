@@ -1,0 +1,624 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import type { ArcanumHudController } from '@openarcanum/agate/browser'
+import type {
+  CompanionState,
+  EquipmentSlot,
+  GameClient,
+  InteractionState,
+  InventoryState,
+  ItemRow,
+  MerchantState,
+} from '../../../types/runtime'
+import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
+import type { resolveCompanionProfile as resolveCompanionProfileFn } from '../data/companion-profiles'
+import { PAPERDOLL_SLOT_RECTS } from '../data/hud-constants'
+import { ensureOverlayHost, escapeHtml, packSpatialGrid, setOverlayHtml } from '../dom-helpers'
+import type { ExtendedWindowId, ResolvedItemVisual, SelectedHeroIdentity } from '../types'
+
+export interface InventoryRendererHost {
+  readonly activeWindow: ExtendedWindowId
+  readonly client: GameClient
+  readonly controller: ArcanumHudController
+  readonly heroIdentity: SelectedHeroIdentity
+  readonly activeRetailMerchant: {
+    readonly npcName: string
+    readonly npcSourceId: string
+    readonly containerSourceId: string | null
+    merchantGold: number
+    items: ItemRow[]
+  } | null
+  readonly activeTonicBuffs: readonly {
+    readonly id: string
+    readonly label: string
+    readonly speedBonus: number
+    readonly fatigueReductionPct: number
+    readonly durationMinutes: number
+  }[]
+  readonly extraCarriedStone: number
+  readonly latestCompanions: CompanionState | null
+  readonly latestContainer: InteractionState | null
+  readonly latestInventory: InventoryState | null
+  readonly latestMerchant: MerchantState | null
+  readonly localEquippedSlots: Map<EquipmentSlot, ItemRow>
+  readonly recruitedNpcNames: ReadonlySet<string>
+  readonly state: { selectedInventoryItemId: string | null; inspectedCompanionName: string | null }
+  readonly barterRetailMerchant: (action: 'buy' | 'sell' | 'close', itemQuery?: string) => Promise<unknown>
+  readonly bindEntryToQuickslot: (kind: 'spell' | 'item' | 'schematic' | 'skill', id: string, label: string) => void
+  readonly bindPartyMemberSwitcher: (host: HTMLElement) => void
+  readonly computeCompanionWeaponBonus: (name: string) => { readonly bonus: number; readonly weaponLabel: string | null }
+  readonly computeEncumbranceStatus: (weight: number, capacity: number) => {
+    readonly band: 'none' | 'light' | 'moderate' | 'medium' | 'significant' | 'heavy' | 'severe' | 'overloaded'
+    readonly speedPenalty: number
+    readonly fatigueMult: number
+    readonly cannotRun: boolean
+  }
+  readonly enrichItemLabel: (rawLabel: string | undefined, prototypeId?: number, entityId?: string) => string
+  readonly ensureCompanionGearInitialized: (name: string) => {
+    readonly equipped: Map<EquipmentSlot, ItemRow>
+    readonly pack: ItemRow[]
+  }
+  readonly gambleWithNpc: (
+    wagerGold?: number,
+    options?: { readonly npcName?: string; readonly forItem?: boolean; readonly roll?: number },
+  ) => Promise<unknown>
+  readonly getItemDurability: (item: { readonly id: string; readonly label: string; readonly type?: string }) => {
+    condition: number
+    maxCondition: number
+  } | null
+  readonly getUnifiedInventoryItems: () => readonly ItemRow[]
+  readonly inferEquipmentSlot: (item: { label: string; type?: string }) => EquipmentSlot | null
+  readonly lootCurrentContainer: (action: 'take-all' | 'take' | 'close', itemId?: string) => Promise<unknown>
+  readonly manageFollowerGear: (
+    action: 'inspect-inventory' | 'inspect-sheet' | 'hero' | 'give' | 'take' | 'equip' | 'unequip' | 'order',
+    followerQuery?: string,
+    itemQuery?: string,
+    orderArg?: 'follow' | 'wait',
+  ) => Promise<unknown>
+  readonly previewItemInDialogDrum: (label: string, detail?: string) => void
+  readonly pushLog: (message: string) => void
+  readonly resolveCanonicalCompanionName: (name: string) => string | null
+  readonly resolveCompanionProfile: typeof resolveCompanionProfileFn
+  readonly resolveItemVisual: (item: { label: string; prototypeId?: number }) => ResolvedItemVisual
+  readonly scheduleSync: (delayMs?: number) => void
+  readonly useNpcService: (
+    service: 'repair' | 'identify' | 'heal' | 'inn-bed',
+    options?: { readonly itemQuery?: string; readonly npcName?: string; readonly spawnUnidentifiedIfNone?: boolean },
+  ) => Promise<unknown>
+  readonly useOrEquipInventoryItem: (itemQuery: string) => Promise<unknown>
+}
+
+export function renderPartyMemberSwitcherHtml(ctx: InventoryRendererHost): string {
+  const names = [
+    ...new Set([...ctx.recruitedNpcNames, ...(ctx.latestCompanions?.companions.map(c => c.label) ?? [])]),
+  ]
+  if (names.length === 0) return ''
+  return `
+    <div class="oa-party-switcher" data-oa-party-switcher="true">
+      <button type="button" class="oa-party-switch-pill${ctx.state.inspectedCompanionName === null ? ' is-active' : ''}" data-party-inspect="__hero__">${escapeHtml(ctx.heroIdentity.name.split(' ')[0] ?? 'Hero')}</button>
+      ${names
+        .slice(0, 4)
+        .map(
+          n =>
+            `<button type="button" class="oa-party-switch-pill${ctx.state.inspectedCompanionName === n ? ' is-active' : ''}" data-party-inspect="${escapeHtml(n)}">${escapeHtml(n.split(' ')[0] ?? n)}</button>`,
+        )
+        .join('')}
+    </div>`
+}
+
+export function bindPartyMemberSwitcher(ctx: InventoryRendererHost, root: HTMLElement): void {
+  root.querySelectorAll<HTMLButtonElement>('[data-party-inspect]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation()
+      const target = btn.getAttribute('data-party-inspect')
+      ctx.state.inspectedCompanionName = !target || target === '__hero__' ? null : target
+      ctx.scheduleSync(0)
+    }
+  })
+}
+
+export function renderPaperdollModal(ctx: InventoryRendererHost): void {
+  const mgr = ctx.client.guiManager
+  const charWin = mgr.findWidget('charWin')
+  if (!charWin) return
+  charWin.element?.setAttribute('data-arcanum-window', 'inventory')
+  if (!charWin.getSprite?.()) charWin.setSprite('PDoll')
+
+  const compName = ctx.state.inspectedCompanionName
+    ? ctx.resolveCanonicalCompanionName(ctx.state.inspectedCompanionName)
+    : null
+  if (ctx.state.inspectedCompanionName && !compName) {
+    ctx.state.inspectedCompanionName = null
+  }
+  charWin.element?.setAttribute('data-inspected-member', compName ?? 'hero')
+
+  const items: readonly ItemRow[] = ctx.getUnifiedInventoryItems()
+  let equippedBySlot: Map<EquipmentSlot, ItemRow>
+  let compPack: ItemRow[] = []
+  let st = 8
+  let dx = 8
+  const snap = ctx.controller.viewModel.snapshot
+
+  if (compName) {
+    const prof = ctx.resolveCompanionProfile(compName)
+    const gear = ctx.ensureCompanionGearInitialized(compName)
+    equippedBySlot = new Map<EquipmentSlot, ItemRow>(gear.equipped)
+    compPack = gear.pack
+    st = prof.attributes.strength
+    dx = prof.attributes.dexterity
+  } else {
+    equippedBySlot = new Map<EquipmentSlot, ItemRow>(ctx.localEquippedSlots)
+    for (const it of items) {
+      if (it.equippedSlot) equippedBySlot.set(it.equippedSlot, it)
+    }
+    st = snap?.actor.attributes.strength ?? 8
+    dx = snap?.actor.attributes.dexterity ?? 8
+  }
+
+  // CVR* sprites are the dark-grey equipment watermark silhouettes; show them when a slot is empty
+  // and hide them when an item is equipped so the item sprite sits over clean black grid cells!
+  for (const def of PAPERDOLL_SLOT_RECTS) {
+    const cvr = mgr.findWidget(`charWin.${def.widgetId}`) ?? mgr.findWidget(def.widgetId)
+    if (equippedBySlot.has(def.slot)) cvr?.hide()
+    else cvr?.show()
+  }
+
+  // Top Party Switcher Strip (`[102, 5]`, 246x22)
+  const switcherHost = ensureOverlayHost(charWin, 'paperdoll-switcher', { left: 102, top: 5, width: 246, height: 22 })
+  if (switcherHost) {
+    const swHtml = renderPartyMemberSwitcherHtml(ctx)
+    setOverlayHtml(switcherHost, swHtml, () => bindPartyMemberSwitcher(ctx, switcherHost))
+  }
+
+  // Top-right Encumbrance Plaque (`[145, 30]`, 192x48 inside PDoll, matching Oracle 145..270, 32..72)
+  const dollHost = ensureOverlayHost(charWin, 'paperdoll-status', { left: 145, top: 30, width: 192, height: 48 })
+  if (dollHost) {
+    if (compName) {
+      const compAll = [...equippedBySlot.values(), ...compPack]
+      const weight = Math.round(compAll.reduce((sum, it) => sum + 12 * Math.max(1, it.quantity ?? 1), 0))
+      const capacity = st * 500
+      const ratio = capacity > 0 ? weight / capacity : 0
+      const encLabel =
+        ratio > 1 ? 'overloaded' : ratio > 0.75 ? 'heavy' : ratio > 0.5 ? 'medium' : ratio > 0.25 ? 'light' : 'none'
+      setOverlayHtml(
+        dollHost,
+        `
+        <div class="oa-pdoll-summary">
+          <div style="color:#f4d258">${escapeHtml(compName)} · ${weight} stone</div>
+          <div>Encumbrance: ${encLabel} (${capacity})</div>
+          <div>Speed: ${dx} · Pack: ${compPack.length} item${compPack.length === 1 ? '' : 's'}</div>
+        </div>`,
+      )
+    } else {
+      const carry = ctx.latestInventory?.carrying
+      const snapItems = snap?.actor.inventory ?? []
+      const estimatedItemsWeight =
+        items.length > 0
+          ? items.reduce((sum, item) => {
+              const rawWeight = Number((item as { weight?: number }).weight)
+              const perUnit =
+                Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : /gold|coin/i.test(item.label) ? 0 : 10
+              return sum + perUnit * Math.max(1, item.quantity ?? 1)
+            }, 0)
+          : snapItems.reduce((sum, item) => {
+              const rawWeight = Number((item as { weight?: number }).weight)
+              const perUnit =
+                Number.isFinite(rawWeight) && rawWeight > 0
+                  ? rawWeight
+                  : item.category === 'gold' || /gold|coin/i.test(item.name)
+                    ? 0
+                    : 10
+              return sum + perUnit * Math.max(1, item.quantity ?? 1)
+            }, 0)
+      const totalItemCount = items.length > 0 ? items.length : snapItems.length
+      const baseWeight =
+        carry && carry.supported && (carry.weight > 0 || totalItemCount === 0)
+          ? Math.round(carry.weight)
+          : Math.round(estimatedItemsWeight)
+      const weight = baseWeight + ctx.extraCarriedStone
+      const capacity = carry && carry.supported && carry.capacity > 0 ? Math.round(carry.capacity) : Math.max(300, Math.min(10000, st * 500))
+      const enc = ctx.computeEncumbranceStatus(weight, capacity)
+      const tonicSpeedBonus = ctx.activeTonicBuffs.reduce((s, b) => s + b.speedBonus, 0)
+      const effSpeed = Math.max(1, dx - enc.speedPenalty + tonicSpeedBonus)
+      const encColor =
+        enc.band === 'overloaded'
+          ? '#ff6b6b'
+          : enc.band === 'severe' || enc.band === 'heavy'
+            ? '#f4a246'
+            : enc.band === 'significant' || enc.band === 'medium'
+              ? '#f4d258'
+              : '#d8cfb8'
+      const speedSuffix = tonicSpeedBonus > 0 ? ` (+${tonicSpeedBonus})` : enc.speedPenalty > 0 ? ` (-${enc.speedPenalty})` : ''
+      setOverlayHtml(
+        dollHost,
+        `
+        <div class="oa-pdoll-summary" data-encumbrance-band="${enc.band}" data-carried-weight="${weight}" data-carry-capacity="${capacity}">
+          <div>Total weight: ${weight} stone</div>
+          <div style="color:${encColor}">Encumbrance: ${enc.band} (${capacity})</div>
+          <div>Speed: ${effSpeed}${speedSuffix}</div>
+        </div>`,
+      )
+    }
+  }
+
+  // Interactive Equipment Slots (`[0, 0]`, 358x400 overlay matching exact PDoll slot coords)
+  const slotsHost = ensureOverlayHost(charWin, 'paperdoll-slots', { left: 0, top: 0, width: 358, height: 400 })
+  if (slotsHost) {
+    slotsHost.style.pointerEvents = 'none'
+    const compWpnBonus = compName ? ctx.computeCompanionWeaponBonus(compName).bonus : 0
+    const atkBonus = Math.max(0, dx - 5) + (equippedBySlot.has('weapon') ? 4 + compWpnBonus : 0)
+    const defBonus = Math.max(0, dx - 6) + equippedBySlot.size * 2
+    const atkBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(atkBonus), {
+      color: '#ffffff',
+      align: 'right',
+      shadow: false,
+    })
+    const defBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(defBonus), {
+      color: '#ffffff',
+      align: 'left',
+      shadow: false,
+    })
+
+    const compPackStripHtml =
+      compName && compPack.length > 0
+        ? `<div class="oa-comp-pack-strip" style="pointer-events:auto">
+          ${compPack
+            .slice(0, 4)
+            .map(
+              pi =>
+                `<button type="button" class="oa-comp-pack-chip" data-comp-take="${escapeHtml(pi.id)}" title="Click to return ${escapeHtml(pi.label)} to Hero backpack">↩ ${escapeHtml(pi.label)}${(pi.quantity ?? 1) > 1 ? ` ×${pi.quantity}` : ''}</button>`,
+            )
+            .join('')}
+        </div>`
+        : ''
+
+    const slotsHtml =
+      PAPERDOLL_SLOT_RECTS.map(def => {
+        const eq = equippedBySlot.get(def.slot)
+        const vis = eq ? ctx.resolveItemVisual(eq) : null
+        const dur = eq ? ctx.getItemDurability(eq) : null
+        const durLabel = dur
+          ? ` · Cond ${dur.condition}/${dur.maxCondition}${dur.condition <= 0 ? ' [BROKEN]' : ''}`
+          : ''
+        const condBadge =
+          dur && dur.condition < dur.maxCondition
+            ? `<span class="oa-pdoll-cond${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}/${dur.maxCondition}</span>`
+            : ''
+        return `<button type="button" class="oa-pdoll-slot${eq ? ' is-filled' : ''}" data-pdoll-slot="${def.slot}" data-item-title="${escapeHtml(eq ? `${eq.label}${durLabel}` : def.label)}" style="left:${def.left}px;top:${def.top}px;width:${def.width}px;height:${def.height}px;pointer-events:auto" title="${escapeHtml(eq ? `${def.label}: ${eq.label}${durLabel} (Click to ${compName ? 'Take / Unequip' : 'Unequip'})` : `${def.label}${compName && ctx.state.selectedInventoryItemId ? ' — Click to Equip Selected Item on Follower' : ''}`)}">
+          ${eq && vis?.url ? `<img src="${escapeHtml(vis.url)}" alt="${escapeHtml(eq.label)}" style="width:${Math.min(def.width - 2, vis.width)}px;height:${Math.min(def.height - 2, vis.height)}px" />` : ''}
+          ${condBadge}
+          ${eq ? `<span class="oa-sr-only">${escapeHtml(eq.label)}</span>` : ''}
+        </button>`
+      }).join('') +
+      compPackStripHtml +
+      `<div class="oa-pdoll-combat-num" style="left:75px;top:358px">${atkBmp}</div>
+       <div class="oa-pdoll-combat-num" style="left:261px;top:358px">${defBmp}</div>`
+
+    setOverlayHtml(slotsHost, slotsHtml, () => {
+      slotsHost.querySelectorAll<HTMLButtonElement>('[data-comp-take]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation()
+          const itemId = btn.getAttribute('data-comp-take')
+          if (compName && itemId) {
+            void ctx.manageFollowerGear('take', compName, itemId)
+          }
+        }
+      })
+      slotsHost.querySelectorAll<HTMLButtonElement>('[data-pdoll-slot]').forEach(btn => {
+        btn.onmouseenter = () => {
+          const t = btn.getAttribute('data-item-title')
+          if (t) ctx.previewItemInDialogDrum(t)
+        }
+        btn.onclick = e => {
+          e.stopPropagation()
+          const slot = btn.getAttribute('data-pdoll-slot') as EquipmentSlot | null
+          if (!slot) return
+          if (compName) {
+            if (equippedBySlot.has(slot)) {
+              void ctx.manageFollowerGear('take', compName, slot)
+            } else if (ctx.state.selectedInventoryItemId) {
+              void ctx.manageFollowerGear('equip', compName, ctx.state.selectedInventoryItemId)
+            }
+            return
+          }
+          const localEq = ctx.localEquippedSlots.get(slot)
+          if (localEq) {
+            ctx.localEquippedSlots.delete(slot)
+            ctx.pushLog(`Unequipped ${localEq.label}.`)
+            ctx.scheduleSync(0)
+            return
+          }
+          const existing = (ctx.latestInventory?.items ?? []).find(r => r.equippedSlot === slot)
+          if (existing) {
+            void ctx.client.unequipInventorySlot(slot)
+            ctx.pushLog(`Unequipped ${existing.label}.`)
+          } else if (ctx.state.selectedInventoryItemId) {
+            void ctx.useOrEquipInventoryItem(ctx.state.selectedInventoryItemId)
+          }
+        }
+      })
+    })
+  }
+}
+
+export function renderLootModal(ctx: InventoryRendererHost): void {
+  const lootWin = ctx.client.guiManager.findWidget('lootWin')
+  if (!lootWin) return
+  lootWin.element?.setAttribute('data-arcanum-window', 'loot')
+
+  const hdrHost = ensureOverlayHost(lootWin, 'loot-header', { left: 124, top: 42, width: 220, height: 54 })
+  const containerItems = (ctx.latestContainer?.items ?? []).map(ci => ({
+    ...ci,
+    label: ctx.enrichItemLabel(ci.label, ci.prototypeId, ci.id),
+  }))
+  const containerTitle =
+    ctx.latestContainer?.message && !ctx.latestContainer.message.includes('…')
+      ? ctx.latestContainer.message
+      : ctx.latestContainer?.kind === 'corpse'
+        ? 'Corpse'
+        : 'Container'
+  if (hdrHost) {
+    hdrHost.innerHTML = `
+      <div class="oa-pdoll-summary">
+        <div>${escapeHtml(containerTitle)} (${containerItems.length} items)</div>
+        <div>Click item to transfer</div>
+      </div>`
+  }
+
+  // Exact 10x8 32px spatial tile grid inside loot.png (`[8, 136, 320, 256]`)
+  const gridHost = ensureOverlayHost(lootWin, 'loot-grid', { left: 8, top: 136, width: 320, height: 256 })
+  if (gridHost) {
+    const placed = packSpatialGrid(
+      containerItems.map(ci => ({ item: ci, visual: ctx.resolveItemVisual(ci) })),
+      10,
+      8,
+    )
+    gridHost.innerHTML = `
+      <div class="oa-spatial-grid" style="width:320px;height:256px">
+        ${placed
+          .map(({ item: ci, visual, col, row }) => {
+            const cellW = visual.cols * 32 - 1
+            const cellH = visual.rows * 32 - 1
+            return `<button type="button" class="oa-spatial-item" data-loot-take="${escapeHtml(ci.id)}" data-item-title="${escapeHtml(ci.label)}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(ci.label)}${ci.quantity > 1 ? ` (${ci.quantity})` : ''}">
+            ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(ci.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(ci.label.slice(0, 3))}</span>`}
+            ${ci.quantity > 1 ? `<span class="oa-spatial-qty">${ci.quantity}</span>` : ''}
+          </button>`
+          })
+          .join('')}
+      </div>`
+    gridHost.querySelectorAll<HTMLButtonElement>('[data-loot-take]').forEach(btn => {
+      btn.onmouseenter = () => {
+        const t = btn.getAttribute('data-item-title')
+        if (t) ctx.previewItemInDialogDrum(t)
+      }
+      btn.onclick = e => {
+        e.stopPropagation()
+        const itemId = btn.getAttribute('data-loot-take')
+        if (itemId) {
+          void ctx.lootCurrentContainer('take', itemId)
+        }
+      }
+    })
+  }
+}
+
+export function renderBarterModal(ctx: InventoryRendererHost): void {
+  const barterWin = ctx.client.guiManager.findWidget('barterWin')
+  if (!barterWin) return
+  barterWin.element?.setAttribute('data-arcanum-window', 'merchant')
+  const m = ctx.latestMerchant
+
+  const hdrHost = ensureOverlayHost(barterWin, 'barter-header', { left: 124, top: 34, width: 220, height: 64 })
+  if (hdrHost) {
+    hdrHost.innerHTML = `
+      <div class="oa-pdoll-summary">
+        <div>${escapeHtml(m?.speaker ?? 'Merchant')} · ${m?.merchantGold ?? 500} gold</div>
+        <div class="oa-drum-target-actions" style="margin-top:3px;flex-wrap:wrap;gap:2px">
+          <button type="button" class="oa-sprite-mini-btn" data-merch-svc="identify" title="Identify Enchanted Item (100g)">Identify</button>
+          <button type="button" class="oa-sprite-mini-btn" data-merch-svc="repair" title="Repair All Weapons &amp; Armor (40g)">Repair</button>
+          <button type="button" class="oa-sprite-mini-btn" data-merch-svc="heal" title="Heal Party Wounds (50g)">Heal</button>
+          <button type="button" class="oa-sprite-mini-btn" data-merch-svc="inn-bed" title="Rent Safe Inn Room (25g)">Inn Bed</button>
+          <button type="button" class="oa-sprite-mini-btn" data-merch-gamble="50" title="Wager 50 Gold at Dice (Gambling Skill)">Gamble</button>
+        </div>
+      </div>`
+    hdrHost.querySelectorAll<HTMLButtonElement>('[data-merch-svc]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const svc = btn.getAttribute('data-merch-svc')
+        if (svc === 'identify' || svc === 'repair' || svc === 'heal' || svc === 'inn-bed') {
+          void ctx.useNpcService(svc, { npcName: m?.speaker })
+        }
+      }
+    })
+    hdrHost.querySelector<HTMLButtonElement>('[data-merch-gamble]')?.addEventListener('click', e => {
+      e.stopPropagation()
+      void ctx.gambleWithNpc(50, { npcName: m?.speaker })
+    })
+  }
+
+  // Exact 10x8 32px spatial tile grid inside barterWin (`[18, 172, 320, 256]`)
+  const stockHost = ensureOverlayHost(barterWin, 'barter-stock', { left: 18, top: 172, width: 320, height: 256 })
+  if (stockHost) {
+    const items = m?.items ?? []
+    const offers = m?.offers ?? []
+    const placed = packSpatialGrid(
+      items.map(it => ({ item: it, visual: ctx.resolveItemVisual(it) })),
+      10,
+      8,
+    )
+    stockHost.innerHTML = `
+      <div class="oa-spatial-grid" style="width:320px;height:256px">
+        ${placed
+          .map(({ item: it, visual, col, row }) => {
+            const offer = offers.find(o => o.itemId === it.id)
+            const cellW = visual.cols * 32 - 1
+            const cellH = visual.rows * 32 - 1
+            return `<button type="button" class="oa-spatial-item" data-merch-buy="${escapeHtml(offer?.offerId ?? '')}" data-item-title="${escapeHtml(it.label)}" data-item-price="${offer ? `${offer.price} gold` : ''}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${offer ? ` (${offer.price} gold)` : ''}">
+            ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.label.slice(0, 3))}</span>`}
+            ${offer ? `<span class="oa-spatial-qty">${offer.price}g</span>` : ''}
+          </button>`
+          })
+          .join('')}
+      </div>`
+    stockHost.querySelectorAll<HTMLButtonElement>('[data-merch-buy]').forEach(btn => {
+      btn.onmouseenter = () => {
+        const t = btn.getAttribute('data-item-title') ?? ''
+        const p = btn.getAttribute('data-item-price') ?? ''
+        if (t) ctx.previewItemInDialogDrum(t, p)
+      }
+      btn.onclick = e => {
+        e.stopPropagation()
+        const offerId = btn.getAttribute('data-merch-buy')
+        if (!offerId) return
+        if (ctx.activeRetailMerchant) {
+          void ctx.barterRetailMerchant('buy', offerId)
+          return
+        }
+        if (ctx.client.buyMerchant) void ctx.client.buyMerchant(offerId)
+      }
+    })
+  }
+}
+
+export function renderBackpackModal(ctx: InventoryRendererHost): void {
+  const invWin = ctx.client.guiManager.findWidget('inventoryWin')
+  if (!invWin) return
+  const unified = ctx.getUnifiedInventoryItems()
+  const snap = ctx.controller.viewModel.snapshot
+  const gold = snap?.actor.gold ?? 0
+
+  const merged = unified.map(it => ({
+    id: it.id,
+    label: it.label,
+    qty: it.quantity,
+    type: it.type,
+    equippedSlot: it.equippedSlot,
+    equipSlots: it.equipSlots,
+    prototypeId: it.prototypeId,
+    ammunition: it.ammunition,
+    virtualGold: false,
+  }))
+
+  // Only unequipped items occupy the 10x12 backpack grid; equipped items live on PDoll (matching Arcanum.exe)
+  const unequipped = merged.filter(it => !it.equippedSlot)
+  const hasGoldRow = unequipped.some(
+    it => it.label.toLowerCase().includes('gold') || it.label.toLowerCase().includes('coin'),
+  )
+  const backpackEntries = [
+    ...(gold > 0 && !hasGoldRow
+      ? [
+          {
+            id: '__pc_gold__',
+            label: `${gold} Gold Coins`,
+            qty: gold,
+            type: 'Gold',
+            equippedSlot: undefined as EquipmentSlot | undefined,
+            equipSlots: undefined as EquipmentSlot[] | undefined,
+            prototypeId: 3000 as number | undefined,
+            ammunition: undefined,
+            virtualGold: true,
+          },
+        ]
+      : []),
+    ...unequipped,
+  ]
+
+  // Exact 10x12 32px spatial tile grid inside inventor.png (`[10, 8, 320, 384]`)
+  const invHost = ensureOverlayHost(invWin, 'backpack-grid', { left: 10, top: 8, width: 320, height: 384 })
+  if (invHost) {
+    invHost.setAttribute('data-arcanum-window', 'inventory')
+    const placed = packSpatialGrid(
+      backpackEntries.map(it => ({ item: it, visual: ctx.resolveItemVisual(it) })),
+      10,
+      12,
+    )
+    const invHtml = `
+      <div class="oa-spatial-grid" style="width:320px;height:384px">
+        ${placed
+          .map(({ item: it, visual, col, row }) => {
+            const selected = ctx.state.selectedInventoryItemId === it.id
+            const cellW = visual.cols * 32 - 1
+            const cellH = visual.rows * 32 - 1
+            const dur = !it.virtualGold ? ctx.getItemDurability(it) : null
+            const isUnid = /^unidentified\b/i.test(it.label)
+            const durSuffix = dur ? ` · Cond ${dur.condition}/${dur.maxCondition}` : ''
+            const transferHint =
+              ctx.state.inspectedCompanionName && !it.virtualGold
+                ? ` (Double-click to give/equip on ${ctx.state.inspectedCompanionName})`
+                : ''
+            return `<button type="button" class="oa-spatial-item${selected ? ' is-selected' : ''}${isUnid ? ' is-unidentified' : ''}" data-inv-id="${escapeHtml(it.id)}" data-inv-name="${escapeHtml(`${it.label}${durSuffix}`)}" data-inv-gold="${it.virtualGold ? '1' : '0'}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${!it.virtualGold && it.qty > 1 ? ` (×${it.qty})` : ''}${escapeHtml(durSuffix)}${escapeHtml(transferHint)}">
+            ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.label.slice(0, 3))}</span>`}
+            ${!it.virtualGold && it.qty > 1 ? `<span class="oa-spatial-qty">${it.qty}</span>` : ''}
+            ${isUnid ? `<span class="oa-spatial-badge oa-spatial-badge--unid">?</span>` : dur && dur.condition < dur.maxCondition ? `<span class="oa-spatial-badge${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}</span>` : ''}
+          </button>`
+          })
+          .join('')}
+      </div>`
+
+    setOverlayHtml(invHost, invHtml, () => {
+      invHost.querySelectorAll<HTMLButtonElement>('[data-inv-id]').forEach(btn => {
+        const itemId = btn.getAttribute('data-inv-id') ?? ''
+        const itemName = btn.getAttribute('data-inv-name') ?? 'Item'
+        const isGold = btn.getAttribute('data-inv-gold') === '1'
+        btn.onmouseenter = () => {
+          ctx.previewItemInDialogDrum(itemName)
+        }
+        if (isGold) return
+        btn.onclick = e => {
+          e.stopPropagation()
+          ctx.state.selectedInventoryItemId = itemId
+          if (ctx.activeWindow === 'loot' && ctx.latestContainer?.targetId && ctx.latestContainer.canPut) {
+            void ctx.client.putItem(ctx.latestContainer.targetId, itemId)
+            return
+          }
+          if (ctx.activeWindow === 'merchant') {
+            if (ctx.activeRetailMerchant) {
+              void ctx.barterRetailMerchant('sell', itemId)
+              return
+            }
+            if (ctx.latestMerchant?.sellOffers && ctx.client.sellMerchant) {
+              const sell = ctx.latestMerchant.sellOffers.find(o => o.itemId === itemId)
+              if (sell) {
+                void ctx.client.sellMerchant(sell.offerId)
+                return
+              }
+            }
+          }
+          ctx.scheduleSync(0)
+        }
+        btn.ondblclick = e => {
+          e.stopPropagation()
+          if (!itemId) return
+          if (ctx.state.inspectedCompanionName) {
+            const slot = ctx.inferEquipmentSlot({ label: itemName })
+            void ctx.manageFollowerGear(slot ? 'equip' : 'give', ctx.state.inspectedCompanionName, itemId)
+            return
+          }
+          void ctx.useOrEquipInventoryItem(itemId)
+        }
+        btn.oncontextmenu = e => {
+          e.preventDefault()
+          e.stopPropagation()
+          ctx.bindEntryToQuickslot('item', itemId, itemName)
+        }
+      })
+    })
+  }
+
+  // 5 Currency & Ammunition Counter Readouts on the right side of `Inventor` (`[368, 72]`, width 58, step 24px, centered)
+  const ammoHost = ensureOverlayHost(invWin, 'ammo-counters', { left: 368, top: 72, width: 58, height: 124 })
+  if (ammoHost) {
+    ammoHost.style.pointerEvents = 'none'
+    const countMatch = (kw: string) =>
+      merged.filter(m => m.label.toLowerCase().includes(kw)).reduce((sum, m) => sum + m.qty, 0)
+    const arrows = countMatch('arrow')
+    const bullets = countMatch('bullet')
+    const fuel = countMatch('fuel')
+    const charges = countMatch('charge') + countMatch('cell')
+    const rows = [gold, arrows, bullets, fuel, charges]
+    setOverlayHtml(
+      ammoHost,
+      rows.map((val, i) => `<div class="oa-inv-ammo-val" style="top:${i * 24}px">${val}</div>`).join(''),
+    )
+  }
+}
+

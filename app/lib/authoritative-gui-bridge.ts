@@ -98,6 +98,16 @@ import {
 import { renderSchematicsModal as renderSchematicsModalView } from './gui-bridge/renderers/schematics-renderer'
 import { renderLogbookModal as renderLogbookModalView } from './gui-bridge/renderers/logbook-renderer'
 import { renderWorldMapModal as renderWorldMapModalView } from './gui-bridge/renderers/map-renderer'
+import { renderCharacterSheetModal as renderCharacterSheetModalView } from './gui-bridge/renderers/character-sheet-renderer'
+import {
+  bindPartyMemberSwitcher as bindPartyMemberSwitcherView,
+  renderBackpackModal as renderBackpackModalView,
+  renderBarterModal as renderBarterModalView,
+  renderLootModal as renderLootModalView,
+  renderPaperdollModal as renderPaperdollModalView,
+  renderPartyMemberSwitcherHtml as renderPartyMemberSwitcherHtmlView,
+  type InventoryRendererHost,
+} from './gui-bridge/renderers/inventory-renderer'
 import { renderSaveAndSystemModal as renderSaveAndSystemModalView } from './gui-bridge/renderers/save-coop-audio-renderer'
 import { resolveCompanionProfile as resolveCompanionProfileFromCatalog } from './gui-bridge/data/companion-profiles'
 import { resolveItemVisual as resolveItemVisualFromCatalog } from './gui-bridge/data/item-visuals'
@@ -11668,994 +11678,137 @@ export class AuthoritativeGuiBridge {
     mgr.findWidget('dialogPanel.reaction')?.setValue(detail)
   }
 
+  private getInventoryRendererHost(): InventoryRendererHost {
+    const self = this
+    return {
+      activeWindow: this.activeWindow,
+      client: this.client,
+      controller: this.controller,
+      heroIdentity: this.heroIdentity,
+      activeRetailMerchant: this.activeRetailMerchant,
+      activeTonicBuffs: this.activeTonicBuffs,
+      extraCarriedStone: this.extraCarriedStone,
+      latestCompanions: this.latestCompanions,
+      latestContainer: this.latestContainer,
+      latestInventory: this.latestInventory,
+      latestMerchant: this.latestMerchant,
+      localEquippedSlots: this.localEquippedSlots,
+      recruitedNpcNames: this.recruitedNpcNames,
+      state: {
+        get selectedInventoryItemId() {
+          return self.selectedInventoryItemId
+        },
+        set selectedInventoryItemId(v: string | null) {
+          self.selectedInventoryItemId = v
+        },
+        get inspectedCompanionName() {
+          return self.inspectedCompanionName
+        },
+        set inspectedCompanionName(v: string | null) {
+          self.inspectedCompanionName = v
+        },
+      },
+      barterRetailMerchant: (action, itemQuery) => this.barterRetailMerchant(action, itemQuery),
+      bindEntryToQuickslot: (kind, id, label) => this.bindEntryToQuickslot(kind, id, label),
+      bindPartyMemberSwitcher: host => this.bindPartyMemberSwitcher(host),
+      computeCompanionWeaponBonus: name => this.computeCompanionWeaponBonus(name),
+      computeEncumbranceStatus: (stone, st) => this.computeEncumbranceStatus(stone, st),
+      enrichItemLabel: (raw, proto, entId) => this.enrichItemLabel(raw, proto, entId),
+      ensureCompanionGearInitialized: name => this.ensureCompanionGearInitialized(name),
+      gambleWithNpc: (wager, opts) => this.gambleWithNpc(wager, opts),
+      getItemDurability: item => this.getItemDurability(item),
+      getUnifiedInventoryItems: () => this.getUnifiedInventoryItems(),
+      inferEquipmentSlot: item => this.inferEquipmentSlot(item),
+      lootCurrentContainer: (action, itemId) => this.lootCurrentContainer(action, itemId),
+      manageFollowerGear: (action, f, it, ord) => this.manageFollowerGear(action, f, it, ord),
+      previewItemInDialogDrum: (label, detail) => this.previewItemInDialogDrum(label, detail),
+      pushLog: msg => this.pushLog(msg),
+      resolveCanonicalCompanionName: name => this.resolveCanonicalCompanionName(name),
+      resolveCompanionProfile: name => this.resolveCompanionProfile(name),
+      resolveItemVisual: item => this.resolveItemVisual(item),
+      scheduleSync: delayMs => this.scheduleSync(delayMs),
+      useNpcService: (service, opts) => this.useNpcService(service, opts),
+      useOrEquipInventoryItem: itemQuery => this.useOrEquipInventoryItem(itemQuery),
+    }
+  }
+
   private renderPartyMemberSwitcherHtml(): string {
-    const names = [
-      ...new Set([...this.recruitedNpcNames, ...(this.latestCompanions?.companions.map(c => c.label) ?? [])]),
-    ]
-    if (names.length === 0) return ''
-    return `
-      <div class="oa-party-switcher" data-oa-party-switcher="true">
-        <button type="button" class="oa-party-switch-pill${this.inspectedCompanionName === null ? ' is-active' : ''}" data-party-inspect="__hero__">${escapeHtml(this.heroIdentity.name.split(' ')[0] ?? 'Hero')}</button>
-        ${names
-          .slice(0, 4)
-          .map(
-            n =>
-              `<button type="button" class="oa-party-switch-pill${this.inspectedCompanionName === n ? ' is-active' : ''}" data-party-inspect="${escapeHtml(n)}">${escapeHtml(n.split(' ')[0] ?? n)}</button>`,
-          )
-          .join('')}
-      </div>`
+    return renderPartyMemberSwitcherHtmlView(this.getInventoryRendererHost())
   }
 
   private bindPartyMemberSwitcher(root: HTMLElement): void {
-    root.querySelectorAll<HTMLButtonElement>('[data-party-inspect]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const target = btn.getAttribute('data-party-inspect')
-        this.inspectedCompanionName = !target || target === '__hero__' ? null : target
-        this.scheduleSync(0)
-      }
-    })
+    bindPartyMemberSwitcherView(this.getInventoryRendererHost(), root)
   }
 
   private renderPaperdoll(): void {
-    const mgr = this.client.guiManager
-    const charWin = mgr.findWidget('charWin')
-    if (!charWin) return
-    charWin.element?.setAttribute('data-arcanum-window', 'inventory')
-    if (!charWin.getSprite?.()) charWin.setSprite('PDoll')
-
-    const compName = this.inspectedCompanionName
-      ? this.resolveCanonicalCompanionName(this.inspectedCompanionName)
-      : null
-    if (this.inspectedCompanionName && !compName) {
-      this.inspectedCompanionName = null
-    }
-    charWin.element?.setAttribute('data-inspected-member', compName ?? 'hero')
-
-    const items: readonly ItemRow[] = this.getUnifiedInventoryItems()
-    let equippedBySlot: Map<EquipmentSlot, ItemRow>
-    let compPack: ItemRow[] = []
-    let st = 8
-    let dx = 8
-    const snap = this.controller.viewModel.snapshot
-
-    if (compName) {
-      const prof = this.resolveCompanionProfile(compName)
-      const gear = this.ensureCompanionGearInitialized(compName)
-      equippedBySlot = new Map<EquipmentSlot, ItemRow>(gear.equipped)
-      compPack = gear.pack
-      st = prof.attributes.strength
-      dx = prof.attributes.dexterity
-    } else {
-      equippedBySlot = new Map<EquipmentSlot, ItemRow>(this.localEquippedSlots)
-      for (const it of items) {
-        if (it.equippedSlot) equippedBySlot.set(it.equippedSlot, it)
-      }
-      st = snap?.actor.attributes.strength ?? 8
-      dx = snap?.actor.attributes.dexterity ?? 8
-    }
-
-    // CVR* sprites are the dark-grey equipment watermark silhouettes; show them when a slot is empty
-    // and hide them when an item is equipped so the item sprite sits over clean black grid cells!
-    for (const def of PAPERDOLL_SLOT_RECTS) {
-      const cvr = mgr.findWidget(`charWin.${def.widgetId}`) ?? mgr.findWidget(def.widgetId)
-      if (equippedBySlot.has(def.slot)) cvr?.hide()
-      else cvr?.show()
-    }
-
-    // Top Party Switcher Strip (`[102, 5]`, 246x22)
-    const switcherHost = ensureOverlayHost(charWin, 'paperdoll-switcher', { left: 102, top: 5, width: 246, height: 22 })
-    if (switcherHost) {
-      const swHtml = this.renderPartyMemberSwitcherHtml()
-      setOverlayHtml(switcherHost, swHtml, () => this.bindPartyMemberSwitcher(switcherHost))
-    }
-
-    // Top-right Encumbrance Plaque (`[145, 30]`, 192x48 inside PDoll, matching Oracle 145..270, 32..72)
-    const dollHost = ensureOverlayHost(charWin, 'paperdoll-status', { left: 145, top: 30, width: 192, height: 48 })
-    if (dollHost) {
-      if (compName) {
-        const compAll = [...equippedBySlot.values(), ...compPack]
-        const weight = Math.round(compAll.reduce((sum, it) => sum + 12 * Math.max(1, it.quantity ?? 1), 0))
-        const capacity = st * 500
-        const ratio = capacity > 0 ? weight / capacity : 0
-        const encLabel =
-          ratio > 1 ? 'overloaded' : ratio > 0.75 ? 'heavy' : ratio > 0.5 ? 'medium' : ratio > 0.25 ? 'light' : 'none'
-        setOverlayHtml(
-          dollHost,
-          `
-          <div class="oa-pdoll-summary">
-            <div style="color:#f4d258">${escapeHtml(compName)} · ${weight} stone</div>
-            <div>Encumbrance: ${encLabel} (${capacity})</div>
-            <div>Speed: ${dx} · Pack: ${compPack.length} item${compPack.length === 1 ? '' : 's'}</div>
-          </div>`,
-        )
-      } else {
-        const carry = this.latestInventory?.carrying
-        const snapItems = snap?.actor.inventory ?? []
-        const estimatedItemsWeight =
-          items.length > 0
-            ? items.reduce((sum, item) => {
-                const rawWeight = Number((item as { weight?: number }).weight)
-                const perUnit =
-                  Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : /gold|coin/i.test(item.label) ? 0 : 10
-                return sum + perUnit * Math.max(1, item.quantity ?? 1)
-              }, 0)
-            : snapItems.reduce((sum, item) => {
-                const rawWeight = Number((item as { weight?: number }).weight)
-                const perUnit =
-                  Number.isFinite(rawWeight) && rawWeight > 0
-                    ? rawWeight
-                    : item.category === 'gold' || /gold|coin/i.test(item.name)
-                      ? 0
-                      : 10
-                return sum + perUnit * Math.max(1, item.quantity ?? 1)
-              }, 0)
-        const totalItemCount = items.length > 0 ? items.length : snapItems.length
-        const baseWeight =
-          carry && carry.supported && (carry.weight > 0 || totalItemCount === 0)
-            ? Math.round(carry.weight)
-            : Math.round(estimatedItemsWeight)
-        const weight = baseWeight + this.extraCarriedStone
-        const capacity = carry && carry.supported && carry.capacity > 0 ? Math.round(carry.capacity) : Math.max(300, Math.min(10000, st * 500))
-        const enc = this.computeEncumbranceStatus(weight, capacity)
-        const tonicSpeedBonus = this.activeTonicBuffs.reduce((s, b) => s + b.speedBonus, 0)
-        const effSpeed = Math.max(1, dx - enc.speedPenalty + tonicSpeedBonus)
-        const encColor =
-          enc.band === 'overloaded'
-            ? '#ff6b6b'
-            : enc.band === 'severe' || enc.band === 'heavy'
-              ? '#f4a246'
-              : enc.band === 'significant' || enc.band === 'medium'
-                ? '#f4d258'
-                : '#d8cfb8'
-        const speedSuffix = tonicSpeedBonus > 0 ? ` (+${tonicSpeedBonus})` : enc.speedPenalty > 0 ? ` (-${enc.speedPenalty})` : ''
-        setOverlayHtml(
-          dollHost,
-          `
-          <div class="oa-pdoll-summary" data-encumbrance-band="${enc.band}" data-carried-weight="${weight}" data-carry-capacity="${capacity}">
-            <div>Total weight: ${weight} stone</div>
-            <div style="color:${encColor}">Encumbrance: ${enc.band} (${capacity})</div>
-            <div>Speed: ${effSpeed}${speedSuffix}</div>
-          </div>`,
-        )
-      }
-    }
-
-    // Interactive Equipment Slots (`[0, 0]`, 358x400 overlay matching exact PDoll slot coords)
-    const slotsHost = ensureOverlayHost(charWin, 'paperdoll-slots', { left: 0, top: 0, width: 358, height: 400 })
-    if (slotsHost) {
-      slotsHost.style.pointerEvents = 'none'
-      const compWpnBonus = compName ? this.computeCompanionWeaponBonus(compName).bonus : 0
-      const atkBonus = Math.max(0, dx - 5) + (equippedBySlot.has('weapon') ? 4 + compWpnBonus : 0)
-      const defBonus = Math.max(0, dx - 6) + equippedBySlot.size * 2
-      const atkBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(atkBonus), {
-        color: '#ffffff',
-        align: 'right',
-        shadow: false,
-      })
-      const defBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(defBonus), {
-        color: '#ffffff',
-        align: 'left',
-        shadow: false,
-      })
-
-      const compPackStripHtml =
-        compName && compPack.length > 0
-          ? `<div class="oa-comp-pack-strip" style="pointer-events:auto">
-            ${compPack
-              .slice(0, 4)
-              .map(
-                pi =>
-                  `<button type="button" class="oa-comp-pack-chip" data-comp-take="${escapeHtml(pi.id)}" title="Click to return ${escapeHtml(pi.label)} to Hero backpack">↩ ${escapeHtml(pi.label)}${(pi.quantity ?? 1) > 1 ? ` ×${pi.quantity}` : ''}</button>`,
-              )
-              .join('')}
-          </div>`
-          : ''
-
-      const slotsHtml =
-        PAPERDOLL_SLOT_RECTS.map(def => {
-          const eq = equippedBySlot.get(def.slot)
-          const vis = eq ? this.resolveItemVisual(eq) : null
-          const dur = eq ? this.getItemDurability(eq) : null
-          const durLabel = dur
-            ? ` · Cond ${dur.condition}/${dur.maxCondition}${dur.condition <= 0 ? ' [BROKEN]' : ''}`
-            : ''
-          const condBadge =
-            dur && dur.condition < dur.maxCondition
-              ? `<span class="oa-pdoll-cond${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}/${dur.maxCondition}</span>`
-              : ''
-          return `<button type="button" class="oa-pdoll-slot${eq ? ' is-filled' : ''}" data-pdoll-slot="${def.slot}" data-item-title="${escapeHtml(eq ? `${eq.label}${durLabel}` : def.label)}" style="left:${def.left}px;top:${def.top}px;width:${def.width}px;height:${def.height}px;pointer-events:auto" title="${escapeHtml(eq ? `${def.label}: ${eq.label}${durLabel} (Click to ${compName ? 'Take / Unequip' : 'Unequip'})` : `${def.label}${compName && this.selectedInventoryItemId ? ' — Click to Equip Selected Item on Follower' : ''}`)}">
-            ${eq && vis?.url ? `<img src="${escapeHtml(vis.url)}" alt="${escapeHtml(eq.label)}" style="width:${Math.min(def.width - 2, vis.width)}px;height:${Math.min(def.height - 2, vis.height)}px" />` : ''}
-            ${condBadge}
-            ${eq ? `<span class="oa-sr-only">${escapeHtml(eq.label)}</span>` : ''}
-          </button>`
-        }).join('') +
-        compPackStripHtml +
-        `<div class="oa-pdoll-combat-num" style="left:75px;top:358px">${atkBmp}</div>
-         <div class="oa-pdoll-combat-num" style="left:261px;top:358px">${defBmp}</div>`
-
-      setOverlayHtml(slotsHost, slotsHtml, () => {
-        slotsHost.querySelectorAll<HTMLButtonElement>('[data-comp-take]').forEach(btn => {
-          btn.onclick = e => {
-            e.stopPropagation()
-            const itemId = btn.getAttribute('data-comp-take')
-            if (compName && itemId) {
-              void this.manageFollowerGear('take', compName, itemId)
-            }
-          }
-        })
-        slotsHost.querySelectorAll<HTMLButtonElement>('[data-pdoll-slot]').forEach(btn => {
-          btn.onmouseenter = () => {
-            const t = btn.getAttribute('data-item-title')
-            if (t) this.previewItemInDialogDrum(t)
-          }
-          btn.onclick = e => {
-            e.stopPropagation()
-            const slot = btn.getAttribute('data-pdoll-slot') as EquipmentSlot | null
-            if (!slot) return
-            if (compName) {
-              if (equippedBySlot.has(slot)) {
-                void this.manageFollowerGear('take', compName, slot)
-              } else if (this.selectedInventoryItemId) {
-                void this.manageFollowerGear('equip', compName, this.selectedInventoryItemId)
-              }
-              return
-            }
-            const localEq = this.localEquippedSlots.get(slot)
-            if (localEq) {
-              this.localEquippedSlots.delete(slot)
-              this.pushLog(`Unequipped ${localEq.label}.`)
-              this.scheduleSync(0)
-              return
-            }
-            const existing = (this.latestInventory?.items ?? []).find(r => r.equippedSlot === slot)
-            if (existing) {
-              void this.client.unequipInventorySlot(slot)
-              this.pushLog(`Unequipped ${existing.label}.`)
-            } else if (this.selectedInventoryItemId) {
-              void this.useOrEquipInventoryItem(this.selectedInventoryItemId)
-            }
-          }
-        })
-      })
-    }
+    renderPaperdollModalView(this.getInventoryRendererHost())
   }
 
   private renderLootWindow(): void {
-    const lootWin = this.client.guiManager.findWidget('lootWin')
-    if (!lootWin) return
-    lootWin.element?.setAttribute('data-arcanum-window', 'loot')
-
-    const hdrHost = ensureOverlayHost(lootWin, 'loot-header', { left: 124, top: 42, width: 220, height: 54 })
-    const containerItems = (this.latestContainer?.items ?? []).map(ci => ({
-      ...ci,
-      label: this.enrichItemLabel(ci.label, ci.prototypeId, ci.id),
-    }))
-    const containerTitle =
-      this.latestContainer?.message && !this.latestContainer.message.includes('…')
-        ? this.latestContainer.message
-        : this.latestContainer?.kind === 'corpse'
-          ? 'Corpse'
-          : 'Container'
-    if (hdrHost) {
-      hdrHost.innerHTML = `
-        <div class="oa-pdoll-summary">
-          <div>${escapeHtml(containerTitle)} (${containerItems.length} items)</div>
-          <div>Click item to transfer</div>
-        </div>`
-    }
-
-    // Exact 10x8 32px spatial tile grid inside loot.png (`[8, 136, 320, 256]`)
-    const gridHost = ensureOverlayHost(lootWin, 'loot-grid', { left: 8, top: 136, width: 320, height: 256 })
-    if (gridHost) {
-      const placed = packSpatialGrid(
-        containerItems.map(ci => ({ item: ci, visual: this.resolveItemVisual(ci) })),
-        10,
-        8,
-      )
-      gridHost.innerHTML = `
-        <div class="oa-spatial-grid" style="width:320px;height:256px">
-          ${placed
-            .map(({ item: ci, visual, col, row }) => {
-              const cellW = visual.cols * 32 - 1
-              const cellH = visual.rows * 32 - 1
-              return `<button type="button" class="oa-spatial-item" data-loot-take="${escapeHtml(ci.id)}" data-item-title="${escapeHtml(ci.label)}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(ci.label)}${ci.quantity > 1 ? ` (${ci.quantity})` : ''}">
-              ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(ci.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(ci.label.slice(0, 3))}</span>`}
-              ${ci.quantity > 1 ? `<span class="oa-spatial-qty">${ci.quantity}</span>` : ''}
-            </button>`
-            })
-            .join('')}
-        </div>`
-      gridHost.querySelectorAll<HTMLButtonElement>('[data-loot-take]').forEach(btn => {
-        btn.onmouseenter = () => {
-          const t = btn.getAttribute('data-item-title')
-          if (t) this.previewItemInDialogDrum(t)
-        }
-        btn.onclick = e => {
-          e.stopPropagation()
-          const itemId = btn.getAttribute('data-loot-take')
-          if (itemId) {
-            void this.lootCurrentContainer('take', itemId)
-          }
-        }
-      })
-    }
+    renderLootModalView(this.getInventoryRendererHost())
   }
 
   private renderBarterWindow(): void {
-    const barterWin = this.client.guiManager.findWidget('barterWin')
-    if (!barterWin) return
-    barterWin.element?.setAttribute('data-arcanum-window', 'merchant')
-    const m = this.latestMerchant
-
-    const hdrHost = ensureOverlayHost(barterWin, 'barter-header', { left: 124, top: 34, width: 220, height: 64 })
-    if (hdrHost) {
-      hdrHost.innerHTML = `
-        <div class="oa-pdoll-summary">
-          <div>${escapeHtml(m?.speaker ?? 'Merchant')} · ${m?.merchantGold ?? 500} gold</div>
-          <div class="oa-drum-target-actions" style="margin-top:3px;flex-wrap:wrap;gap:2px">
-            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="identify" title="Identify Enchanted Item (100g)">Identify</button>
-            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="repair" title="Repair All Weapons &amp; Armor (40g)">Repair</button>
-            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="heal" title="Heal Party Wounds (50g)">Heal</button>
-            <button type="button" class="oa-sprite-mini-btn" data-merch-svc="inn-bed" title="Rent Safe Inn Room (25g)">Inn Bed</button>
-            <button type="button" class="oa-sprite-mini-btn" data-merch-gamble="50" title="Wager 50 Gold at Dice (Gambling Skill)">Gamble</button>
-          </div>
-        </div>`
-      hdrHost.querySelectorAll<HTMLButtonElement>('[data-merch-svc]').forEach(btn => {
-        btn.onclick = e => {
-          e.stopPropagation()
-          const svc = btn.getAttribute('data-merch-svc')
-          if (svc === 'identify' || svc === 'repair' || svc === 'heal' || svc === 'inn-bed') {
-            void this.useNpcService(svc, { npcName: m?.speaker })
-          }
-        }
-      })
-      hdrHost.querySelector<HTMLButtonElement>('[data-merch-gamble]')?.addEventListener('click', e => {
-        e.stopPropagation()
-        void this.gambleWithNpc(50, { npcName: m?.speaker })
-      })
-    }
-
-    // Exact 10x8 32px spatial tile grid inside barterWin (`[18, 172, 320, 256]`)
-    const stockHost = ensureOverlayHost(barterWin, 'barter-stock', { left: 18, top: 172, width: 320, height: 256 })
-    if (stockHost) {
-      const items = m?.items ?? []
-      const offers = m?.offers ?? []
-      const placed = packSpatialGrid(
-        items.map(it => ({ item: it, visual: this.resolveItemVisual(it) })),
-        10,
-        8,
-      )
-      stockHost.innerHTML = `
-        <div class="oa-spatial-grid" style="width:320px;height:256px">
-          ${placed
-            .map(({ item: it, visual, col, row }) => {
-              const offer = offers.find(o => o.itemId === it.id)
-              const cellW = visual.cols * 32 - 1
-              const cellH = visual.rows * 32 - 1
-              return `<button type="button" class="oa-spatial-item" data-merch-buy="${escapeHtml(offer?.offerId ?? '')}" data-item-title="${escapeHtml(it.label)}" data-item-price="${offer ? `${offer.price} gold` : ''}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${offer ? ` (${offer.price} gold)` : ''}">
-              ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.label.slice(0, 3))}</span>`}
-              ${offer ? `<span class="oa-spatial-qty">${offer.price}g</span>` : ''}
-            </button>`
-            })
-            .join('')}
-        </div>`
-      stockHost.querySelectorAll<HTMLButtonElement>('[data-merch-buy]').forEach(btn => {
-        btn.onmouseenter = () => {
-          const t = btn.getAttribute('data-item-title') ?? ''
-          const p = btn.getAttribute('data-item-price') ?? ''
-          if (t) this.previewItemInDialogDrum(t, p)
-        }
-        btn.onclick = e => {
-          e.stopPropagation()
-          const offerId = btn.getAttribute('data-merch-buy')
-          if (!offerId) return
-          if (this.activeRetailMerchant) {
-            void this.barterRetailMerchant('buy', offerId)
-            return
-          }
-          if (this.client.buyMerchant) void this.client.buyMerchant(offerId)
-        }
-      })
-    }
+    renderBarterModalView(this.getInventoryRendererHost())
   }
 
   private renderBackpack(): void {
-    const invWin = this.client.guiManager.findWidget('inventoryWin')
-    if (!invWin) return
-    const unified = this.getUnifiedInventoryItems()
-    const snap = this.controller.viewModel.snapshot
-    const gold = snap?.actor.gold ?? 0
-
-    const merged = unified.map(it => ({
-      id: it.id,
-      label: it.label,
-      qty: it.quantity,
-      type: it.type,
-      equippedSlot: it.equippedSlot,
-      equipSlots: it.equipSlots,
-      prototypeId: it.prototypeId,
-      ammunition: it.ammunition,
-      virtualGold: false,
-    }))
-
-    // Only unequipped items occupy the 10x12 backpack grid; equipped items live on PDoll (matching Arcanum.exe)
-    const unequipped = merged.filter(it => !it.equippedSlot)
-    const hasGoldRow = unequipped.some(
-      it => it.label.toLowerCase().includes('gold') || it.label.toLowerCase().includes('coin'),
-    )
-    const backpackEntries = [
-      ...(gold > 0 && !hasGoldRow
-        ? [
-            {
-              id: '__pc_gold__',
-              label: `${gold} Gold Coins`,
-              qty: gold,
-              type: 'Gold',
-              equippedSlot: undefined as EquipmentSlot | undefined,
-              equipSlots: undefined as EquipmentSlot[] | undefined,
-              prototypeId: 3000 as number | undefined,
-              ammunition: undefined,
-              virtualGold: true,
-            },
-          ]
-        : []),
-      ...unequipped,
-    ]
-
-    // Exact 10x12 32px spatial tile grid inside inventor.png (`[10, 8, 320, 384]`)
-    const invHost = ensureOverlayHost(invWin, 'backpack-grid', { left: 10, top: 8, width: 320, height: 384 })
-    if (invHost) {
-      invHost.setAttribute('data-arcanum-window', 'inventory')
-      const placed = packSpatialGrid(
-        backpackEntries.map(it => ({ item: it, visual: this.resolveItemVisual(it) })),
-        10,
-        12,
-      )
-      const invHtml = `
-        <div class="oa-spatial-grid" style="width:320px;height:384px">
-          ${placed
-            .map(({ item: it, visual, col, row }) => {
-              const selected = this.selectedInventoryItemId === it.id
-              const cellW = visual.cols * 32 - 1
-              const cellH = visual.rows * 32 - 1
-              const dur = !it.virtualGold ? this.getItemDurability(it) : null
-              const isUnid = /^unidentified\b/i.test(it.label)
-              const durSuffix = dur ? ` · Cond ${dur.condition}/${dur.maxCondition}` : ''
-              const transferHint =
-                this.inspectedCompanionName && !it.virtualGold
-                  ? ` (Double-click to give/equip on ${this.inspectedCompanionName})`
-                  : ''
-              return `<button type="button" class="oa-spatial-item${selected ? ' is-selected' : ''}${isUnid ? ' is-unidentified' : ''}" data-inv-id="${escapeHtml(it.id)}" data-inv-name="${escapeHtml(`${it.label}${durSuffix}`)}" data-inv-gold="${it.virtualGold ? '1' : '0'}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${!it.virtualGold && it.qty > 1 ? ` (×${it.qty})` : ''}${escapeHtml(durSuffix)}${escapeHtml(transferHint)}">
-              ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.label.slice(0, 3))}</span>`}
-              ${!it.virtualGold && it.qty > 1 ? `<span class="oa-spatial-qty">${it.qty}</span>` : ''}
-              ${isUnid ? `<span class="oa-spatial-badge oa-spatial-badge--unid">?</span>` : dur && dur.condition < dur.maxCondition ? `<span class="oa-spatial-badge${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}</span>` : ''}
-            </button>`
-            })
-            .join('')}
-        </div>`
-
-      setOverlayHtml(invHost, invHtml, () => {
-        invHost.querySelectorAll<HTMLButtonElement>('[data-inv-id]').forEach(btn => {
-          const itemId = btn.getAttribute('data-inv-id') ?? ''
-          const itemName = btn.getAttribute('data-inv-name') ?? 'Item'
-          const isGold = btn.getAttribute('data-inv-gold') === '1'
-          btn.onmouseenter = () => {
-            this.previewItemInDialogDrum(itemName)
-          }
-          if (isGold) return
-          btn.onclick = e => {
-            e.stopPropagation()
-            this.selectedInventoryItemId = itemId
-            if (this.activeWindow === 'loot' && this.latestContainer?.targetId && this.latestContainer.canPut) {
-              void this.client.putItem(this.latestContainer.targetId, itemId)
-              return
-            }
-            if (this.activeWindow === 'merchant') {
-              if (this.activeRetailMerchant) {
-                void this.barterRetailMerchant('sell', itemId)
-                return
-              }
-              if (this.latestMerchant?.sellOffers && this.client.sellMerchant) {
-                const sell = this.latestMerchant.sellOffers.find(o => o.itemId === itemId)
-                if (sell) {
-                  void this.client.sellMerchant(sell.offerId)
-                  return
-                }
-              }
-            }
-            this.scheduleSync(0)
-          }
-          btn.ondblclick = e => {
-            e.stopPropagation()
-            if (!itemId) return
-            if (this.inspectedCompanionName) {
-              const slot = this.inferEquipmentSlot({ label: itemName })
-              void this.manageFollowerGear(slot ? 'equip' : 'give', this.inspectedCompanionName, itemId)
-              return
-            }
-            void this.useOrEquipInventoryItem(itemId)
-          }
-          btn.oncontextmenu = e => {
-            e.preventDefault()
-            e.stopPropagation()
-            this.bindEntryToQuickslot('item', itemId, itemName)
-          }
-        })
-      })
-    }
-
-    // 5 Currency & Ammunition Counter Readouts on the right side of `Inventor` (`[368, 72]`, width 58, step 24px, centered)
-    const ammoHost = ensureOverlayHost(invWin, 'ammo-counters', { left: 368, top: 72, width: 58, height: 124 })
-    if (ammoHost) {
-      ammoHost.style.pointerEvents = 'none'
-      const countMatch = (kw: string) =>
-        merged.filter(m => m.label.toLowerCase().includes(kw)).reduce((sum, m) => sum + m.qty, 0)
-      const arrows = countMatch('arrow')
-      const bullets = countMatch('bullet')
-      const fuel = countMatch('fuel')
-      const charges = countMatch('charge') + countMatch('cell')
-      const rows = [gold, arrows, bullets, fuel, charges]
-      setOverlayHtml(
-        ammoHost,
-        rows.map((val, i) => `<div class="oa-inv-ammo-val" style="top:${i * 24}px">${val}</div>`).join(''),
-      )
-    }
+    renderBackpackModalView(this.getInventoryRendererHost())
   }
 
   private renderCharacterAndSpells(): void {
-    const mgr = this.client.guiManager
-    const charEd = mgr.findWidget('characterEditor')
-    if (!charEd) return
-    const vm = this.controller.viewModel
-    const snap = vm.snapshot
-
-    const compName = this.inspectedCompanionName
-      ? this.resolveCanonicalCompanionName(this.inspectedCompanionName)
-      : null
-    if (this.inspectedCompanionName && !compName) {
-      this.inspectedCompanionName = null
-    }
-    const compProf = compName ? this.resolveCompanionProfile(compName) : null
-    const compGear = compName ? this.ensureCompanionGearInitialized(compName) : null
-    charEd.element?.setAttribute('data-inspected-member', compName ?? 'hero')
-
-    const switcherHost = ensureOverlayHost(charEd, 'char-party-switcher', { left: 492, top: 6, width: 298, height: 22 })
-    if (switcherHost) {
-      const swHtml = this.renderPartyMemberSwitcherHtml()
-      setOverlayHtml(switcherHost, swHtml, () => this.bindPartyMemberSwitcher(switcherHost))
-    }
-
-    const attrs: Readonly<Record<string, number>> = compProf ? compProf.attributes : (snap?.actor.attributes ?? {})
-    const effAptitude = compProf ? compProf.aptitude : vm.aptitude
-    const heroLv = snap?.actor.level ?? 1
-    const effLevel = compProf ? Math.max(compProf.baseLevel, heroLv) : heroLv
-
-    // Top Identity Plaque (`[134, 14]`, 354x68): 64x64 Portrait inside nameplate + authentic 2-column bio (matching parity-char-open.png)
-    const idHost = ensureOverlayHost(charEd, 'identity-plaque', { left: 134, top: 14, width: 354, height: 68 })
-    if (idHost) {
-      if (compProf) {
-        const compPortUrl = this.resolveNpcPortraitUrl(compProf.name, compProf.portraitFallback)
-        const compNameBmp = renderBitmapTextHtml(mgr, 'morph15font', compProf.name, { color: '#f4d258' })
-        const compHtml = `
-          <div class="oa-char-id-plaque oa-char-id-plaque--authentic" data-hero-name="${escapeHtml(compProf.name)}" data-hero-race="${escapeHtml(compProf.race)}" data-hero-gender="${escapeHtml(compProf.gender)}" data-hero-age="${compProf.age}">
-            <div class="oa-char-nameplate-port" title="${escapeHtml(compProf.name)} (${escapeHtml(compProf.schemeTitle)})">
-              ${compPortUrl ? `<img src="${escapeHtml(compPortUrl)}" alt="${escapeHtml(compProf.name)}" />` : ''}
-            </div>
-            <div class="oa-char-nameplate-meta">
-              <div class="oa-char-nameplate-title">${compNameBmp}</div>
-              <div class="oa-char-nameplate-cols">
-                <div>
-                  <div>Level: ${effLevel}</div>
-                  <div>Scheme: <strong class="oa-char-cp-val">${escapeHtml(compProf.schemeTitle.split(' ')[0] ?? 'Auto')}</strong></div>
-                  <div>Order: ${escapeHtml((this.recruitedFollowerOrders.get(compProf.name) ?? 'follow').toUpperCase())}</div>
-                </div>
-                <div>
-                  <div>Race: ${escapeHtml(compProf.race)}</div>
-                  <div>Gender: ${escapeHtml(compProf.gender)}</div>
-                  <div>Age: ${compProf.age}</div>
-                </div>
-              </div>
-            </div>
-          </div>`
-        setOverlayHtml(idHost, compHtml)
-      } else {
-        const liveCp = this.latestCharacter?.supported ? this.latestCharacter.unspentPoints : 0
-        const cp = snap?.actor.unspentPoints ?? liveCp
-        const lv = snap?.actor.level ?? 1
-        const xp = snap?.actor.experiencePoints ?? 0
-        const { nextThreshold } = arcanumXpProgress(xp, lv)
-        const xpNext = Math.max(0, nextThreshold - xp)
-        const portUrl = this.getPortraitAssetUrl(false)
-        const heroNameBmp = renderBitmapTextHtml(mgr, 'morph15font', this.heroIdentity.name, { color: '#f4d258' })
-        const schemes = ArcanumHudController.catalogs.autoLevelSchemes
-        const curScheme = schemes.find(s => s.id === this.selectedSchemeId) ?? schemes[0]
-        const idHtml = `
-          <div class="oa-char-id-plaque oa-char-id-plaque--authentic" data-hero-name="${escapeHtml(this.heroIdentity.name)}" data-hero-race="${escapeHtml(this.heroIdentity.race)}" data-hero-gender="${escapeHtml(this.heroIdentity.gender)}" data-hero-age="${this.heroIdentity.age}" data-hero-portrait="${escapeHtml(this.selectedPortraitBase)}" data-auto-scheme="${escapeHtml(curScheme?.id ?? 'melee-dodge')}">
-            <button type="button" class="oa-char-nameplate-port" data-char-port="1" title="Click to cycle character portrait">
-              ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : ''}
-            </button>
-            <div class="oa-char-nameplate-meta">
-              <div class="oa-char-nameplate-title">
-                <span>${heroNameBmp}</span>
-                <span class="oa-char-autoscheme-bar">
-                  <button type="button" class="oa-char-scheme-cycle" data-cycle-scheme="1" title="Cycle Auto-Level Scheme (${escapeHtml(curScheme?.name ?? 'Melee & Dodge')})">⚙ ${escapeHtml(curScheme?.name ?? 'Melee & Dodge')}</button>
-                  <button type="button" class="oa-char-scheme-apply${cp > 0 ? ' is-ready' : ''}" data-apply-scheme="1" title="Auto-spend ${cp} Character Points using ${escapeHtml(curScheme?.name ?? 'Scheme')}">Auto</button>
-                </span>
-              </div>
-              <div class="oa-char-nameplate-cols">
-                <div>
-                  <div>Level: ${lv}</div>
-                  <div>Points: <strong class="oa-char-cp-val">${cp}</strong></div>
-                  <div>XP Next: ${xpNext}</div>
-                </div>
-                <div>
-                  <div>Race: ${escapeHtml(this.heroIdentity.race)}</div>
-                  <div>Gender: ${escapeHtml(this.heroIdentity.gender)}</div>
-                  <div>Age: ${this.heroIdentity.age}</div>
-                </div>
-              </div>
-            </div>
-          </div>`
-        setOverlayHtml(idHost, idHtml, () => {
-          idHost.querySelector<HTMLButtonElement>('[data-char-port]')?.addEventListener('click', e => {
-            e.stopPropagation()
-            const choices = ['hum1', 'hum2', 'hum3', 'hum4', 'elf1', 'dwm1', 'gnm1', 'ham1', 'hom1']
-            const next = choices[(choices.indexOf(this.selectedPortraitBase) + 1) % choices.length]!
-            this.portraitOverride = next
-            this.scheduleSync(0)
-          })
-          idHost.querySelector<HTMLButtonElement>('[data-cycle-scheme]')?.addEventListener('click', e => {
-            e.stopPropagation()
-            const list = ArcanumHudController.catalogs.autoLevelSchemes
-            const idx = Math.max(
-              0,
-              list.findIndex(s => s.id === this.selectedSchemeId),
-            )
-            this.selectedSchemeId = list[(idx + 1) % list.length]!.id
-            this.scheduleSync(0)
-          })
-          idHost.querySelector<HTMLButtonElement>('[data-apply-scheme]')?.addEventListener('click', e => {
-            e.stopPropagation()
-            void this.applyHeroAutoLevelScheme(this.selectedSchemeId)
-          })
-        })
-      }
-    }
-
-    // 21-frame radial alignment dial around brass hub `(57, 183)` + numeric alignment + right-aligned MTApt needle (`left: 775`, `top: 88..352`)
-    const alignFrame = Math.min(20, Math.max(0, Math.round(((effAptitude + 100) / 200) * 20)))
-    const alignWidget = mgr.findWidget('characterEditor.alignIndicator')
-    if (alignWidget) {
-      alignWidget.changeFrame(alignFrame)
-      const fr = alignWidget.sprite?.getFrame(alignFrame)
-      if (fr) {
-        const theta = Math.PI * (1 - alignFrame / 20)
-        const ax = 57 + Math.round(10 * Math.cos(theta))
-        const ay = 183 - Math.round(10 * Math.sin(theta))
-        const left = alignFrame === 10 ? 54 : alignFrame < 10 ? ax - fr.width : ax
-        const top = alignFrame === 10 ? 145 : Math.min(179, ay - fr.height + 2)
-        alignWidget.setPosition(left, top)
-      }
-    }
-    mgr.findWidget('characterEditor.alignmentValue')?.setValue(String(effAptitude))
-    mgr.findWidget('characterEditor.magicApt')?.setValue(String(Math.max(0, effAptitude)))
-    mgr.findWidget('characterEditor.techApt')?.setValue(String(Math.max(0, -effAptitude)))
-    const needleEl = mgr.findWidget('characterEditor.aptNeedle')?.element
-    if (needleEl instanceof HTMLElement) {
-      // +100 Magick -> top 88px, 0 Neutral -> 220px, -100 Tech -> 352px (flush right at 775px)
-      const needleTop = Math.round(220 - (effAptitude / 100) * 132)
-      needleEl.style.left = '775px'
-      needleEl.style.top = `${needleTop}px`
-    }
-
-    // 8 Primary Attributes + HP & Fatigue Spinners
-    const statMap: readonly [string, string, number][] = [
-      ['strengthSpinner', 'strength', attrs.strength ?? 8],
-      ['constitutionSpinner', 'constitution', attrs.constitution ?? 8],
-      ['dexteritySpinner', 'dexterity', attrs.dexterity ?? 8],
-      ['beautySpinner', 'beauty', attrs.beauty ?? 8],
-      ['intelligenceSpinner', 'intelligence', attrs.intelligence ?? 8],
-      ['willpowerSpinner', 'willpower', attrs.willpower ?? 8],
-      ['perceptionSpinner', 'perception', attrs.perception ?? 8],
-      ['characterSpinner', 'charisma', attrs.charisma ?? 8],
-    ]
-    const liveAttrs = this.latestCharacter?.supported ? this.latestCharacter.attributes : []
-    const heroSelected = snap?.actor.heroSelected === true
-    const hasAutoScheme = Boolean(snap?.actor.autoLevelSchemeId && snap.actor.autoLevelSchemeId !== 'none')
-    const injuryStatPenalty = (statId: string): number => {
-      if (compProf) return 0
-      return this.activeInjuries.filter(inj => inj.statId === statId).reduce((s, inj) => s + inj.penaltyAmount, 0)
-    }
-    for (const [widgetKey, attrId, fallbackVal] of statMap) {
-      const liveAttr = compProf || heroSelected || hasAutoScheme ? undefined : liveAttrs.find(a => a.id === attrId)
-      const rawVal = liveAttr ? Math.max(liveAttr.value, fallbackVal) : fallbackVal
-      const effVal = Math.max(1, rawVal - injuryStatPenalty(attrId))
-      mgr.findWidget(`characterEditor.${widgetKey}`)?.setValue(effVal)
-    }
-    if (compProf) {
-      const compHp = 18 + compProf.attributes.strength + compProf.attributes.constitution * 2 + effLevel * 2
-      const compFt = 18 + compProf.attributes.constitution + compProf.attributes.willpower * 2 + effLevel * 2
-      mgr.findWidget('characterEditor.healthSpinner')?.setValue(compHp)
-      mgr.findWidget('characterEditor.fatigueSpinner')?.setValue(compFt)
-    } else {
-      mgr.findWidget('characterEditor.healthSpinner')?.setValue(vm.healthVial.max)
-      mgr.findWidget('characterEditor.fatigueSpinner')?.setValue(vm.fatigueVial.max)
-    }
-
-    // Bottom-Left Authentic 3-Column Derived Stats & Resistance Plaque (`[32, 274]`, 452x104, matching parity-char-open.png)
-    const derivedHost = ensureOverlayHost(charEd, 'derived-plaque', { left: 32, top: 274, width: 452, height: 104 })
-    if (derivedHost) {
-      const st = Math.max(1, Math.min(20, Math.trunc(attrs.strength ?? 8)))
-      const dx = Math.max(1, Math.min(20, Math.trunc(attrs.dexterity ?? 8)))
-      const cn = Math.max(1, Math.min(20, Math.trunc(attrs.constitution ?? 8)))
-      const be = Math.max(1, Math.min(20, Math.trunc(attrs.beauty ?? 8)))
-      const intel = Math.max(1, Math.min(20, Math.trunc(attrs.intelligence ?? 8)))
-      const wp = Math.max(1, Math.min(20, Math.trunc(attrs.willpower ?? 8)))
-      const pe = Math.max(1, Math.min(20, Math.trunc(attrs.perception ?? 8)))
-      const ch = Math.max(1, Math.min(20, Math.trunc(attrs.charisma ?? 8)))
-      const derived = deriveCreatedStats(
-        {
-          strength: st,
-          constitution: cn,
-          dexterity: dx,
-          beauty: be,
-          intelligence: intel,
-          willpower: wp,
-          perception: pe,
-          charisma: ch,
+    const self = this
+    renderCharacterSheetModalView({
+      client: this.client,
+      controller: this.controller,
+      latestCharacter: this.latestCharacter,
+      heroIdentity: this.heroIdentity,
+      activeInjuries: this.activeInjuries,
+      archiveSchematics: this.archiveSchematics,
+      completedPaganAltars: this.completedPaganAltars,
+      recruitedFollowerOrders: this.recruitedFollowerOrders,
+      selectedCharMainTab: this.selectedCharMainTab,
+      selectedCollege: this.selectedCollege,
+      selectedDiscipline: this.selectedDiscipline,
+      selectedPortraitBase: this.selectedPortraitBase,
+      selectedSkillCategory: this.selectedSkillCategory,
+      state: {
+        get selectedSchemeId() {
+          return self.selectedSchemeId
         },
-        Math.max(1, Math.min(50, Math.trunc(effLevel || 1))),
-      )
-      const compArmorBonus = compGear ? compGear.equipped.size * 4 : 0
-      const carryCap = derived.carryWeight
-      const dmgBonus = derived.damageBonus + (compName ? this.computeCompanionWeaponBonus(compName).bonus : 0)
-      const acAdj = derived.armorClassAdjustment + compArmorBonus
-      const spd = Math.max(1, derived.speed - injuryStatPenalty('speed'))
-      const healRate = derived.healRate
-      const poisRec = derived.poisonRecovery
-      const reactMod = derived.reactionModifier
-      const maxFol = derived.maxFollowers
-      const hasVelorien =
-        !compProf &&
-        (this.completedPaganAltars.has('velorien') || (snap?.actor.blessings ?? []).some(b => b.includes('Velorien')))
-      const dmgRes = compGear ? Math.min(45, compGear.equipped.size * 6) : hasVelorien ? 30 : 0
-      const mr = Math.min(95, Math.max(0, Math.round(effAptitude / 2)) + (hasVelorien ? 30 : 0))
-      const derivedHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Derived Stats', {
-        color: '#ffffff',
-        align: 'center',
-      })
-      const resistHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Resistance', { color: '#ffffff', align: 'center' })
-      derivedHost.innerHTML = `
-        <div class="oa-char-derived-3col">
-          <div class="oa-char-derived-left">
-            <div class="oa-char-derived-hdr">${derivedHdr}</div>
-            <div class="oa-char-derived-pair">
-              <div class="oa-char-derived-col">
-                <div>Carry Weight: ${carryCap}</div>
-                <div>Damage Bonus: ${dmgBonus}</div>
-                <div>AC Adjustment: ${acAdj}</div>
-                <div>Speed: ${spd}</div>
-              </div>
-              <div class="oa-char-derived-col">
-                <div>Heal Rate: ${healRate}</div>
-                <div>Poison Recovery: ${poisRec}</div>
-                <div>Reaction Modifier: ${reactMod}</div>
-                <div class="oa-char-scheme-line" title="${compProf ? escapeHtml(compProf.schemeTitle) : ''}">${compProf ? `Scheme: ${escapeHtml(compProf.schemeTitle)}` : `Max Followers: ${maxFol}`}</div>
-              </div>
-            </div>
-          </div>
-          <div class="oa-char-derived-right">
-            <div class="oa-char-derived-hdr">${resistHdr}</div>
-            <div class="oa-char-derived-col">
-              <div>Damage: ${dmgRes}</div>
-              <div>Magick: ${mr}</div>
-              <div>Fire: 0</div>
-              <div>Poison: ${cn * 2}</div>
-              <div>Electrical: 0</div>
-            </div>
-          </div>
-        </div>`
-    }
-
-    // Active Right-Hand Tab (`skillsTab` | `disciplinesTab` | `spellsTab`) + sub-category active buttons
-    for (const tabId of ['skillsTab', 'disciplinesTab', 'spellsTab'] as const) {
-      const tabGroup = mgr.findWidget(`characterEditor.${tabId}`) ?? mgr.findWidget(tabId)
-      if (tabGroup) {
-        if (this.selectedCharMainTab === tabId) tabGroup.show()
-        else tabGroup.hide()
-      }
-    }
-    ;(mgr.findWidget('characterEditor.skillsTabBtn') as GuiButton | undefined)?.setActiveState(
-      this.selectedCharMainTab === 'skillsTab',
-    )
-    ;(mgr.findWidget('characterEditor.disciplinesTabBtn') as GuiButton | undefined)?.setActiveState(
-      this.selectedCharMainTab === 'disciplinesTab',
-    )
-    ;(mgr.findWidget('characterEditor.spellsTabBtn') as GuiButton | undefined)?.setActiveState(
-      this.selectedCharMainTab === 'spellsTab',
-    )
-
-    const skillCatOrder = ['combat', 'thieving', 'social', 'tech'] as const
-    skillCatOrder.forEach((catId, idx) => {
-      ;(mgr.findWidget(`skillCatBtn${idx}`) as GuiButton | undefined)?.setActiveState(
-        this.selectedSkillCategory === catId,
-      )
+        set selectedSchemeId(v: string) {
+          self.selectedSchemeId = v
+        },
+        get inspectedCompanionName() {
+          return self.inspectedCompanionName
+        },
+        set inspectedCompanionName(v: string | null) {
+          self.inspectedCompanionName = v
+        },
+        get portraitOverride() {
+          return self.portraitOverride
+        },
+        set portraitOverride(v: string | null) {
+          self.portraitOverride = v
+        },
+      },
+      applyHeroAutoLevelScheme: (id, opts) => this.applyHeroAutoLevelScheme(id, opts),
+      bindEntryToQuickslot: (kind, id, label) => this.bindEntryToQuickslot(kind, id, label),
+      bindPartyMemberSwitcher: host => this.bindPartyMemberSwitcher(host),
+      castSpellOnWorldTarget: (sp, t, d) => this.castSpellOnWorldTarget(sp, t, d),
+      computeCompanionWeaponBonus: name => this.computeCompanionWeaponBonus(name),
+      ensureCompanionGearInitialized: name => this.ensureCompanionGearInitialized(name),
+      getEffectiveSkillState: id => this.getEffectiveSkillState(id),
+      getPortraitAssetUrl: small => this.getPortraitAssetUrl(small),
+      learnSpell: id => this.learnSpell(id),
+      learnTechDiscipline: id => this.learnTechDiscipline(id),
+      renderPartyMemberSwitcherHtml: () => this.renderPartyMemberSwitcherHtml(),
+      resolveCanonicalCompanionName: name => this.resolveCanonicalCompanionName(name),
+      resolveCompanionProfile: name => this.resolveCompanionProfile(name),
+      resolveNpcPortraitUrl: (name, fallback) => this.resolveNpcPortraitUrl(name, fallback),
+      resolveSpellIconUrl: (college, tier) => this.resolveSpellIconUrl(college, tier),
+      scheduleSync: delayMs => this.scheduleSync(delayMs),
     })
-    const discUiOrder = [
-      'herbology',
-      'electric',
-      'gun-smithy',
-      'smithy',
-      'chemistry',
-      'explosives',
-      'mechanical',
-      'therapeutics',
-    ] as const
-    discUiOrder.forEach((dId, idx) => {
-      ;(mgr.findWidget(`discSwitch${idx}`) as GuiButton | undefined)?.setActiveState(this.selectedDiscipline === dId)
-    })
-    for (const [colWidgetName, colId] of Object.entries(COLLEGE_ID_MAP)) {
-      ;(mgr.findWidget(`${colWidgetName}Switch`) as GuiButton | undefined)?.setActiveState(
-        this.selectedCollege === colId,
-      )
-    }
-
-    // Populate the 4 `GuiPropertyGauge` bars on `skillsTab` from effective skill state + live CharacterSkillsView
-    const catDefs = SKILL_CATEGORIES[this.selectedSkillCategory] ?? SKILL_CATEGORIES.combat!
-    const liveSkillRows =
-      !compProf && !heroSelected && this.latestCharacter?.supported ? (this.latestCharacter.skills?.rows ?? []) : []
-    for (let i = 0; i < 4; i++) {
-      const def = catDefs[i]
-      const gauge = mgr.findWidget(`skillTabGauge${i}`) as GuiPropertyGauge | undefined
-      if (!gauge || !def) continue
-      if (compProf) {
-        const cSk = compProf.skills[def.id] ?? { ranks: 0, training: 'none' as const }
-        const train = cSk.training
-        gauge.setTitle(`${def.title}${train !== 'none' ? ` (${train[0]!.toUpperCase()})` : ''}`)
-        gauge.setSkillId(def.id)
-        gauge.setValue(Math.min(100, cSk.ranks * 20))
-      } else {
-        const liveRow = liveSkillRows.find(r => r.id === def.id)
-        const effSkill = this.getEffectiveSkillState(def.id)
-        const train = effSkill.training
-        const betaFillPct = Math.min(100, effSkill.ranks * 20)
-        const fillPct = liveRow
-          ? Math.max(betaFillPct, Math.min(100, Math.max(0, Math.round((liveRow.value / liveRow.maximum) * 100))))
-          : betaFillPct
-        gauge.setTitle(`${def.title}${train !== 'none' ? ` (${train[0]!.toUpperCase()})` : ''}`)
-        gauge.setSkillId(def.id)
-        gauge.setValue(fillPct)
-      }
-    }
-
-    // Populate Right Overlay for `disciplinesTab` (CharSkillTech) OR `spellsTab` (CharSpells)
-    const rightOverlay = ensureOverlayHost(charEd, 'char-right-overlay', {
-      left: 511,
-      top: 128,
-      width: 220,
-      height: 252,
-    })
-    if (!rightOverlay) return
-
-    const addPlusUrl = mgr.getSprite('spelltechadd')?.url ?? null
-
-    if (this.selectedCharMainTab === 'spellsTab') {
-      charEd.element?.setAttribute('data-arcanum-window', 'spells')
-      rightOverlay.style.left = '518px'
-      rightOverlay.style.top = '144px'
-      rightOverlay.style.width = '210px'
-      rightOverlay.style.height = '234px'
-      rightOverlay.style.display = 'block'
-      const spells = ArcanumHudController.catalogs.spells.filter(s => s.college === this.selectedCollege)
-      const known = new Set(snap?.actor.knownSpells ?? [])
-      const firstUnknownIdx = spells.findIndex(sp => !isSpellKnownInSet(known, sp))
-      const minLevels = [1, 1, 5, 10, 15] as const
-      rightOverlay.innerHTML = `
-        <div class="oa-char-spells-tree">
-          ${spells
-            .slice(0, 5)
-            .map((sp, idx) => {
-              const isKnown = isSpellKnownInSet(known, sp)
-              const isNext = !isKnown && (idx === firstUnknownIdx || (firstUnknownIdx === -1 && idx === 0))
-              const minLv = minLevels[idx] ?? 15
-              const spellIconUrl = this.resolveSpellIconUrl(sp.college, idx + 1)
-              const slotBgUrl = isNext ? addPlusUrl : spellIconUrl
-              const titleColor = isKnown ? '#ffffff' : isNext ? '#f4d258' : '#8a8680'
-              const titleBmp = renderBitmapTextHtml(mgr, 'morph15font', sp.name, { color: titleColor })
-              return `<div class="oa-spell-row oa-char-spell-tree-row${isKnown ? ' is-known' : isNext ? ' is-next' : ' is-locked'}">
-              <button type="button" class="oa-char-tree-icon-btn" data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}" style="${slotBgUrl ? `background-image:url('${escapeHtml(slotBgUrl)}')` : ''}" title="${escapeHtml(sp.name)} (${sp.fatigueCost} FT) — Click to ${isKnown ? 'Cast' : 'Learn'}"></button>
-              <button type="button" class="oa-char-tree-text-btn" data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}">
-                <span class="oa-char-tree-title">${titleBmp}</span>
-                <span class="oa-char-tree-sub">Minimum Level: ${minLv}</span>
-              </button>
-              <button type="button" class="oa-char-tree-bind" data-action="arcanum-bind-spell" data-bind-id="${sp.spellId}" data-bind-name="${escapeHtml(sp.name)}" title="Bind ${escapeHtml(sp.name)} to Quickslot">+</button>
-            </div>`
-            })
-            .join('')}
-        </div>`
-      rightOverlay.querySelectorAll<HTMLButtonElement>('[data-spell-act]').forEach(btn => {
-        btn.onclick = e => {
-          e.stopPropagation()
-          const id = Number(btn.getAttribute('data-spell-act'))
-          const isKnown = btn.getAttribute('data-spell-known') === '1'
-          void (isKnown ? this.castSpellOnWorldTarget(id) : this.learnSpell(id))
-        }
-      })
-      rightOverlay.querySelectorAll<HTMLButtonElement>('[data-action="arcanum-bind-spell"]').forEach(btn => {
-        btn.onclick = e => {
-          e.stopPropagation()
-          const id = btn.getAttribute('data-bind-id') ?? '0'
-          const name = btn.getAttribute('data-bind-name') ?? 'Spell'
-          this.bindEntryToQuickslot('spell', id, name)
-        }
-      })
-    } else if (this.selectedCharMainTab === 'disciplinesTab') {
-      charEd.element?.setAttribute('data-arcanum-window', 'character')
-      rightOverlay.style.left = '511px'
-      rightOverlay.style.top = '126px'
-      rightOverlay.style.width = '219px'
-      rightOverlay.style.height = '254px'
-      rightOverlay.style.display = 'block'
-      const learnedDegrees = snap?.actor.disciplines[this.selectedDiscipline] ?? 0
-      const discSchems = ArcanumHudController.catalogs.schematics.filter(
-        s => s.primaryDiscipline === this.selectedDiscipline && s.source === 'learned',
-      )
-      const degreeTitles = [
-        'Layman',
-        'Apprentice',
-        'Associate',
-        'Journeyman',
-        'Technologist',
-        'Engineer',
-        'Master',
-        'Doctorate',
-      ] as const
-      const degreeTitle = degreeTitles[Math.min(degreeTitles.length - 1, learnedDegrees)] ?? 'Layman'
-      const discPretty = this.selectedDiscipline.replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
-      const expertise = Math.min(100, learnedDegrees * 14 + Math.max(0, -Math.round(vm.aptitude / 2)))
-      const fallbackList =
-        (this.archiveSchematics?.degreePartsByDiscipline[this.selectedDiscipline] ?? FALLBACK_DEGREE_PARTS[this.selectedDiscipline] ?? FALLBACK_DEGREE_PARTS.herbology!)
-      const humanPart = (raw: string, fallback: string): string => {
-        const leaf = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw
-        if (/^\d+$/.test(leaf)) return fallback
-        return leaf.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
-      }
-      rightOverlay.innerHTML = `
-        <div class="oa-char-tech-tree">
-          <div class="oa-char-tech-hdr">
-            <span class="oa-char-tech-hdr-title">${escapeHtml(discPretty)} ${degreeTitle}</span>
-            <span class="oa-char-tech-hdr-score">${expertise}</span>
-          </div>
-          <div class="oa-char-tech-rows">
-            ${discSchems
-              .slice(0, 7)
-              .map((sc, idx) => {
-                const unlocked = idx < learnedDegrees
-                const canLearnNext = idx === learnedDegrees
-                const [fbA, fbB] = fallbackList[idx] ?? ['Component A', 'Component B']
-                const partA = humanPart(sc.ingredientA, fbA)
-                const partB = humanPart(sc.ingredientB, fbB)
-                return `<div class="oa-char-tech-row${unlocked ? ' is-known' : canLearnNext ? ' is-next' : ' is-locked'}">
-                <button type="button" class="oa-char-tech-box" ${canLearnNext ? 'data-learn-disc="1"' : ''} style="${canLearnNext && addPlusUrl ? `background-image:url('${escapeHtml(addPlusUrl)}')` : ''}" title="${escapeHtml(sc.name)} (Req. IN ${DEGREE_INT_REQUIREMENTS[idx] ?? 19})">${unlocked ? '✓' : ''}</button>
-                <div class="oa-char-tech-meta">
-                  <div class="oa-char-tech-name">${escapeHtml(sc.name)}</div>
-                  <div class="oa-char-tech-parts">[${escapeHtml(partA)}]+[${escapeHtml(partB)}]</div>
-                </div>
-              </div>`
-              })
-              .join('')}
-          </div>
-        </div>`
-      rightOverlay.querySelector<HTMLButtonElement>('[data-learn-disc]')?.addEventListener('click', e => {
-        e.stopPropagation()
-        void this.learnTechDiscipline(this.selectedDiscipline)
-      })
-    } else {
-      charEd.element?.setAttribute('data-arcanum-window', 'character')
-      rightOverlay.style.display = 'none'
-      rightOverlay.innerHTML = ''
-    }
   }
 
   private renderLogbook(): void {
