@@ -96,6 +96,9 @@ import {
   type SystemModalsRendererHost,
 } from './gui-bridge/renderers/system-modals-renderer'
 import { renderSchematicsModal as renderSchematicsModalView } from './gui-bridge/renderers/schematics-renderer'
+import { renderLogbookModal as renderLogbookModalView } from './gui-bridge/renderers/logbook-renderer'
+import { renderWorldMapModal as renderWorldMapModalView } from './gui-bridge/renderers/map-renderer'
+import { renderSaveAndSystemModal as renderSaveAndSystemModalView } from './gui-bridge/renderers/save-coop-audio-renderer'
 import { resolveCompanionProfile as resolveCompanionProfileFromCatalog } from './gui-bridge/data/companion-profiles'
 import { resolveItemVisual as resolveItemVisualFromCatalog } from './gui-bridge/data/item-visuals'
 import {
@@ -12656,344 +12659,48 @@ export class AuthoritativeGuiBridge {
   }
 
   private renderLogbook(): void {
-    const mgr = this.client.guiManager
-    const bookWin = mgr.findWidget('bookWin')
-    if (!bookWin) return
-    bookWin.element?.setAttribute('data-arcanum-window', 'records')
-    for (const tabName of ['Note', 'Quest', 'Rep', 'BlessCurse', 'EgoInjure', 'BackGrnd', 'Keys'] as const) {
-      const tabBtn = (mgr.findWidget(`bookWin.${tabName}Switch`) ?? mgr.findWidget(`${tabName}Switch`)) as
-        | GuiButton
-        | undefined
-      tabBtn?.setActiveState(tabName === this.selectedBookTab)
-    }
-    const host = ensureOverlayHost(bookWin, 'book-pages', { left: 48, top: 38, width: 458, height: 304 })
-    if (!host) return
-
-    const snap = this.controller.viewModel.snapshot
-    const journalQuests = this.latestJournal?.entries ?? []
-    const betaQuests = snap?.sharedQuests ?? []
-    const npcs = snap?.worldNpcs ?? []
-
-    let leftPageHtml = ''
-    let rightPageHtml = ''
-
-    switch (this.selectedBookTab) {
-      case 'Quest': {
-        const resolveQuestTitle = (rawTitle: string): { title: string; text: string } => {
-          const m = /^quest-(\d+)$/i.exec(rawTitle.trim())
-          if (m) {
-            const desc = this.retailQuestLog.quests[m[1]!]
-            if (desc) return { title: `Quest #${m[1]}`, text: desc }
-          }
-          return { title: rawTitle, text: '' }
-        }
-        const allQuests =
-          journalQuests.length > 0
-            ? journalQuests.map(q => ({ title: q.title, status: q.status, text: q.text }))
-            : betaQuests.map(q => {
-                const resolved = resolveQuestTitle(q.title)
-                return { title: resolved.title, status: q.status, text: resolved.text }
-              })
-        const activeQuests = allQuests.filter(q => q.status !== 'completed')
-        const doneQuests = allQuests.filter(q => q.status === 'completed')
-        leftPageHtml =
-          activeQuests.length === 0
-            ? '<p class="oa-book-muted">No active quests recorded yet.</p>'
-            : activeQuests
-                .slice(0, 6)
-                .map(
-                  q =>
-                    `<div class="oa-book-entry"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`,
-                )
-                .join('')
-        const storyState =
-          this.retailQuestLog.storyStates[String(this.retailStoryState)] ??
-          this.retailQuestLog.storyStates['0'] ??
-          'Having been given the strange ring by Preston Radcliffe, you are currently attempting to find its owner.'
-        rightPageHtml =
-          doneQuests.length > 0
-            ? doneQuests
-                .slice(0, 6)
-                .map(
-                  q =>
-                    `<div class="oa-book-entry oa-book-entry--completed"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`,
-                )
-                .join('')
-            : `<div class="oa-book-entry"><strong>Current Story State</strong><p>${escapeHtml(storyState)}</p></div>` +
-              (this.recordedRumors.length > 0
-                ? `<div class="oa-book-entry"><strong>Discovered Clues</strong>${this.recordedRumors
-                    .slice(-3)
-                    .map(r => `<p>• ${escapeHtml(r)}</p>`)
-                    .join('')}</div>`
-                : '')
-        break
-      }
-      case 'Note': {
-        const rumors = [...this.recordedRumors, ...(snap?.actor.rumors ?? []), ...this.customFieldNotes]
-        const defaultChronicles = [
-          {
-            date: 'Jan 1, 1885  3:00pm',
-            text: 'It seems as if only I have survived the crash of the I.F.S. Zephyr. The zeppelin was unexpectedly set upon by strange flying machines. Among the wreckage I found a dying gnome who gave me a signet ring and bid me to find the boy who owned it.',
-          },
-          {
-            date: 'Jan 1, 1885  4:13pm',
-            text: 'After I dragged myself from the wreckage of the zeppelin crash, I was approached by a monk of the Panarii religion. He seems to believe that I am the "Living One", the reincarnation of some deity of theirs.',
-          },
-        ]
-        leftPageHtml =
-          rumors.length > 0
-            ? rumors.map(r => `<div class="oa-book-entry">${escapeHtml(r)}</div>`).join('')
-            : defaultChronicles
-                .map(c => `<div class="oa-book-entry"><strong>${c.date}</strong><p>${c.text}</p></div>`)
-                .join('')
-        const customNotesHtml =
-          this.customMapNotes.length > 0
-            ? `<h5 class="oa-book-subhdr">Field &amp; Town Map Notes (${this.customMapNotes.length})</h5>` +
-              this.customMapNotes
-                .slice(-4)
-                .map(
-                  n => `
-              <div class="oa-book-entry oa-book-map-note">
-                <div class="oa-book-note-hdr">
-                  <strong>📌 ${escapeHtml(n.title)}</strong>
-                  <button type="button" class="oa-book-link" data-del-map-note="${escapeHtml(n.id)}" title="Delete Map Note">✕</button>
-                </div>
-                <div class="oa-book-muted">${escapeHtml(n.areaName)} [${n.tile[0]}, ${n.tile[1]}]</div>
-                <p>${escapeHtml(n.text)}</p>
-              </div>`,
-                )
-                .join('')
-            : `
-          <div class="oa-book-entry">
-            <strong>Jan 1, 1885  6:33pm</strong>
-            <p>The "Living One" is meant to be the reincarnation of an Elf named Nasrudin, a powerful elf wizard. Shrouded Hills lies down the mountain pass to the south.</p>
-          </div>`
-        rightPageHtml = `${customNotesHtml}
-          <div class="oa-book-entry" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="oa-book-pill" data-open-local-map="1">Open Local Town Map</button>
-            <button type="button" class="oa-book-pill" data-open-written="1">Read The Tarantian</button>
-          </div>`
-        break
-      }
-      case 'Rep': {
-        const retailReps: string[] = []
-        for (const [flagId, val] of this.dialogueGlobalFlags.entries()) {
-          if (flagId >= 3000 && flagId < 4000 && val > 0) {
-            const repId = flagId - 3000
-            const txt = this.retailQuestLog.reputations[String(repId)] ?? `Town Reputation #${repId}`
-            if (!retailReps.includes(txt)) retailReps.push(txt)
-          }
-        }
-        const reps = [...new Set([...(snap?.actor.reputations ?? []), ...retailReps])]
-        const totalKills = (snap?.actor.kills ?? 0) + this.retailKills
-        leftPageHtml =
-          `<div class="oa-book-entry"><strong>Total Kills Recorded:</strong> ${totalKills}</div>` +
-          (this.retailXpEarned > 0
-            ? `<div class="oa-book-entry"><strong>Combat XP Earned:</strong> +${this.retailXpEarned}</div>`
-            : '') +
-          `<h5 class="oa-book-subhdr" style="margin-top:6px">Earned Reputations (${reps.length})</h5>` +
-          (reps.length > 0
-            ? reps.map(r => `<div class="oa-book-entry">★ ${escapeHtml(r)}</div>`).join('')
-            : '<p class="oa-book-muted">No town reputations earned yet.</p>')
-        rightPageHtml = `<h5 class="oa-book-subhdr">Alignment &amp; Aptitude</h5>
-          <div class="oa-book-entry">Aptitude: <strong>${escapeHtml(this.controller.viewModel.aptitudeLabel)}</strong></div>
-          <div class="oa-book-entry">Fate Points: <strong>${snap?.actor.fatePoints ?? 0}</strong></div>`
-        break
-      }
-      case 'BlessCurse': {
-        const bSet = new Set<string>([...(snap?.actor.blessings ?? []), ...this.activePaganBlessings.values()])
-        const b = [...bSet]
-        const c = snap?.actor.curses ?? []
-        const circleBits = this.dialogueGlobalVariables.get(1065) ?? 0
-        const circleSummary: string[] = []
-        if (circleBits & 1) circleSummary.push('Good Circle (Halcyon)')
-        if (circleBits & 2) circleSummary.push('Evil Circle (Moorindal)')
-        if ((circleBits & 12) === 12) circleSummary.push("Neutral Circle (Kai'tan)")
-        if (circleBits & 16) circleSummary.push('All-Father (Velorien)')
-        leftPageHtml =
-          `<h5 class="oa-book-subhdr">Divine Blessings</h5>` +
-          (b.length > 0
-            ? b.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('')
-            : '<p class="oa-book-muted">No active blessings.</p>') +
-          (circleSummary.length > 0
-            ? `<div class="oa-book-entry" style="margin-top:8px"><strong>Circles Completed:</strong> ${escapeHtml(circleSummary.join(' · '))}</div>`
-            : '')
-        rightPageHtml =
-          `<h5 class="oa-book-subhdr">Curses</h5>` +
-          (c.length > 0
-            ? c.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('')
-            : '<p class="oa-book-muted">No curses upon you.</p>')
-        break
-      }
-      case 'EgoInjure': {
-        const scars = [...new Set([...(snap?.actor.healedInjuries ?? []), ...this.recordedScars])]
-        const activeHtml =
-          this.activeInjuries.length > 0
-            ? this.activeInjuries
-                .map(
-                  inj =>
-                    `<div class="oa-book-entry oa-book-injury-active"><strong>🩸 ${escapeHtml(inj.label)}</strong> <span>(${escapeHtml(inj.penaltyText)})</span></div>`,
-                )
-                .join('')
-            : '<p class="oa-book-muted">No active crippling wounds.</p>'
-        const poisonHtml =
-          this.poisonLevel > 0
-            ? `<div class="oa-book-entry oa-book-injury-poison"><strong>☠ Venom Affliction:</strong> Severity ${this.poisonLevel}</div>`
-            : ''
-        const scarsHtml =
-          scars.length > 0
-            ? `<h5 class="oa-book-subhdr" style="margin-top:8px">Battle Scars (${scars.length})</h5>` +
-              scars.map(x => `<div class="oa-book-entry">${escapeHtml(x)}</div>`).join('')
-            : ''
-        leftPageHtml = `<h5 class="oa-book-subhdr">Active Wounds &amp; Afflictions</h5>${poisonHtml}${activeHtml}${scarsHtml}`
-        const effHeal = this.getEffectiveSkillState('heal')
-        rightPageHtml = `<h5 class="oa-book-subhdr">Physical Condition</h5>
-          <div class="oa-book-entry">Health: ${this.controller.viewModel.healthVial.current} / ${this.controller.viewModel.healthVial.max}</div>
-          <div class="oa-book-entry">Fatigue: ${this.controller.viewModel.fatigueVial.current} / ${this.controller.viewModel.fatigueVial.max}</div>
-          <div class="oa-book-entry">Poison Status: <strong>${this.poisonLevel > 0 ? `Poisoned (${this.poisonLevel})` : 'Clean'}</strong></div>
-          <div class="oa-book-entry">Medical Heal: <strong>Rank ${effHeal.ranks}${effHeal.training !== 'none' ? ` (${effHeal.training.toUpperCase()})` : ''}</strong></div>
-          <div class="oa-book-entry" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="oa-book-pill" data-medical-heal="1">🩹 Bind Wounds (Heal Skill)</button>
-            ${this.poisonLevel > 0 ? '<button type="button" class="oa-book-pill" data-purge-poison="1">⚗ Neutralize Venom</button>' : ''}
-          </div>`
-        break
-      }
-      case 'BackGrnd': {
-        const bgId = snap?.actor.backgroundId ?? 'none'
-        const bg = ArcanumHudController.catalogs.backgrounds.find(b => b.id === bgId)
-        leftPageHtml = `<div class="oa-book-entry"><strong>${escapeHtml(bg?.name ?? 'Zephyr Survivor')}</strong></div>
-          <p class="oa-book-muted">${escapeHtml(bg?.description ?? 'Sole survivor of the IFS Zephyr crash in the mountains above Shrouded Hills.')}</p>`
-        rightPageHtml = `<h5 class="oa-book-subhdr">Choose / Apply Background</h5>
-          <div class="oa-book-scroll" style="max-height:220px">
-            ${ArcanumHudController.catalogs.backgrounds
-              .slice(0, 8)
-              .map(
-                b =>
-                  `<button type="button" class="oa-book-pill" style="display:block;width:100%;text-align:left;margin-bottom:3px" data-apply-bg="${escapeHtml(b.id)}">${escapeHtml(b.name)}</button>`,
-              )
-              .join('')}
-          </div>`
-        break
-      }
-      case 'Keys':
-      default: {
-        const keys = this.getKeyringItems()
-        leftPageHtml =
-          `<h5 class="oa-book-subhdr">Keyring (${keys.length})</h5>` +
-          (keys.length > 0
-            ? keys
-                .map(
-                  k =>
-                    `<div class="oa-book-entry">🗝 <strong>${escapeHtml(k.label)}</strong> <span class="oa-book-muted">(Auto-Unlocks Doors/Chests)</span></div>`,
-                )
-                .join('')
-            : '<p class="oa-book-muted">No keys on keyring.</p>')
-        rightPageHtml =
-          `<h5 class="oa-book-subhdr">Recent Chronicles</h5>` +
-          this.actionLog
-            .slice(-6)
-            .map(l => `<div class="oa-book-entry">${escapeHtml(l)}</div>`)
-            .join('')
-        break
-      }
-    }
-
-    const tabHeadings: Readonly<Record<string, string>> = {
-      Note: '-Rumors & Notes-',
-      Quest: '-Quests-',
-      Rep: '-Kills & Reputations-',
-      BlessCurse: '-Blessings & Curses-',
-      EgoInjure: '-Injuries & Scars-',
-      BackGrnd: '-Background-',
-      Keys: '-Keyring-',
-    }
-    const bookHeading = tabHeadings[this.selectedBookTab] ?? `-${this.selectedBookTab.toUpperCase()}-`
-    const headingBmp = renderBitmapTextHtml(mgr, 'morph15font', bookHeading, {
-      color: '#332010',
-      align: 'center',
-      shadow: false,
-    })
-    host.innerHTML = `
-      <div class="oa-book-two-page">
-        <div class="oa-book-page">
-          <h4 class="oa-book-heading oa-book-heading--centered">${headingBmp}</h4>
-          <div class="oa-book-scroll">${leftPageHtml}</div>
-          <div class="oa-book-page-num">-${this.bookPageIndex * 2 + 1}-</div>
-        </div>
-        <div class="oa-book-page">
-          <h4 class="oa-book-heading oa-book-heading--centered">${headingBmp}</h4>
-          <div class="oa-book-scroll">${rightPageHtml}</div>
-          <div class="oa-book-page-num">-${this.bookPageIndex * 2 + 2}-</div>
-        </div>
-      </div>`
-
-    host.querySelectorAll<HTMLButtonElement>('[data-qfilter]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const f = btn.getAttribute('data-qfilter')
-        if (f === 'all' || f === 'active' || f === 'completed') {
-          this.questFilter = f
-          this.scheduleSync(0)
-        }
-      }
-    })
-    host.querySelector<HTMLButtonElement>('[data-add-note]')?.addEventListener('click', e => {
-      e.stopPropagation()
-      const ta = host.querySelector<HTMLTextAreaElement>('.oa-book-note-input')
-      const txt = ta?.value.trim()
-      if (txt) {
-        this.customFieldNotes.push(txt)
-        this.scheduleSync(0)
-      }
-    })
-    host.querySelector<HTMLButtonElement>('[data-open-written]')?.addEventListener('click', e => {
-      e.stopPropagation()
-      this.openWindow('written')
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-apply-bg]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const id = btn.getAttribute('data-apply-bg')
-        if (id) void this.dispatchBeta('apply-background', { backgroundId: id })
-      }
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-del-map-note]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const id = btn.getAttribute('data-del-map-note')
-        if (id) this.deleteMapNote(id)
-      }
-    })
-    host.querySelector<HTMLButtonElement>('[data-open-local-map]')?.addEventListener('click', e => {
-      e.stopPropagation()
-      this.setMapViewMode('local')
-    })
-    host.querySelector<HTMLButtonElement>('[data-medical-heal]')?.addEventListener('click', e => {
-      e.stopPropagation()
-      void this.useMedicalHealSkill({ neutralizePoison: false })
-    })
-    host.querySelector<HTMLButtonElement>('[data-purge-poison]')?.addEventListener('click', e => {
-      e.stopPropagation()
-      void this.useMedicalHealSkill({ neutralizePoison: true })
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-action="arcanum-target-npc"]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const npcId = btn.getAttribute('data-npc-id')
-        const found = npcs.find(n => n.id === npcId)
-        if (found) {
-          this.controller.setSelectedTarget({
-            id: found.id,
-            name: found.name,
-            kind: found.lootableCorpseId ? 'corpse' : 'npc',
-            hp: found.hp,
-            maxHp: found.maxHp,
-            hostile: found.hostile,
-            corpseId: found.lootableCorpseId,
-          })
-          this.scheduleSync(0)
-        }
-      }
+    const self = this
+    renderLogbookModalView({
+      client: this.client,
+      controller: this.controller,
+      latestJournal: this.latestJournal,
+      selectedBookTab: this.selectedBookTab,
+      actionLog: this.actionLog,
+      activeInjuries: this.activeInjuries,
+      activePaganBlessings: this.activePaganBlessings,
+      customFieldNotes: this.customFieldNotes,
+      customMapNotes: this.customMapNotes,
+      dialogueGlobalFlags: this.dialogueGlobalFlags,
+      dialogueGlobalVariables: this.dialogueGlobalVariables,
+      poisonLevel: this.poisonLevel,
+      recordedRumors: this.recordedRumors,
+      recordedScars: this.recordedScars,
+      retailKills: this.retailKills,
+      retailQuestLog: this.retailQuestLog,
+      retailStoryState: this.retailStoryState,
+      retailXpEarned: this.retailXpEarned,
+      state: {
+        get bookPageIndex() {
+          return self.bookPageIndex
+        },
+        set bookPageIndex(v: number) {
+          self.bookPageIndex = v
+        },
+        get questFilter() {
+          return self.questFilter
+        },
+        set questFilter(v: 'all' | 'active' | 'completed') {
+          self.questFilter = v
+        },
+      },
+      deleteMapNote: id => this.deleteMapNote(id),
+      dispatchBeta: (type, payload) => this.dispatchBeta(type, payload),
+      getEffectiveSkillState: id => this.getEffectiveSkillState(id),
+      getKeyringItems: () => this.getKeyringItems(),
+      openWindow: win => this.openWindow(win),
+      scheduleSync: delayMs => this.scheduleSync(delayMs),
+      setMapViewMode: mode => this.setMapViewMode(mode),
+      useMedicalHealSkill: opts => this.useMedicalHealSkill(opts),
     })
   }
 
@@ -13024,567 +12731,72 @@ export class AuthoritativeGuiBridge {
   }
 
   private renderWorldMap(): void {
-    const mapWin = this.client.guiManager.findWidget('mapWin')
-    if (!mapWin) return
-    this.recordCurrentLocalSector()
-    mapWin.element?.setAttribute('data-arcanum-window', 'overland')
-    mapWin.element?.setAttribute('data-map-mode', this.mapViewMode)
-
-    ;(this.client.guiManager.findWidget('mapWin.zoomBtn') as GuiButton | undefined)?.setActiveState(
-      this.mapViewMode === 'world' && this.mapZoomMode === 'zoomed',
-    )
-    ;(this.client.guiManager.findWidget('mapWin.wholeBtn') as GuiButton | undefined)?.setActiveState(
-      this.mapViewMode === 'world' && this.mapZoomMode === 'whole',
-    )
-    ;(this.client.guiManager.findWidget('mapWin.navBtn') as GuiButton | undefined)?.setActiveState(
-      this.mapViewMode === 'local',
-    )
-
-    const host = ensureOverlayHost(mapWin, 'overland-pins', { left: 150, top: 11, width: 501, height: 365 })
-    const coordHost = ensureOverlayHost(mapWin, 'map-coords', { left: 672, top: 159, width: 92, height: 54 })
-    if (!host) return
-
-    if (this.mapViewMode === 'local') {
-      this.renderLocalTownMap(host, coordHost)
-      return
-    }
-
-    const snap = this.controller.viewModel.snapshot
-    const baseLocations = snap?.overland.availableLocations ?? []
-    const discoveredRetailPins = [...this.discoveredAreaIds]
-      .map(id => this.retailGameAreas[String(id)])
-      .filter((a): a is NonNullable<typeof a> => Boolean(a))
-      .map(a => ({
-        id: `area:${a.id}`,
-        name: a.name,
-        w: Math.round(a.tile[1] / 64),
-        s: Math.round(a.tile[0] / 64),
-      }))
-    const hasRetailAreas = Object.keys(this.retailGameAreas).length > 0
-    const locations =
-      hasRetailAreas && discoveredRetailPins.length > 0
-        ? discoveredRetailPins
-        : baseLocations.map(bl => ({
-            id: bl.id,
-            name: bl.name,
-            w: undefined as number | undefined,
-            s: undefined as number | undefined,
-          }))
-    const hubFastTravelRoutes = this.getAvailableFastTravelRoutesForCurrentHub()
-    const routes = hasRetailAreas ? [] : (snap?.fastTravel?.routes ?? [])
-    const exits = this.latestTravel?.targets ?? []
-
-    const WORLD_COORDS: Readonly<Record<string, readonly [number, number]>> = {
-      'crash-site': [1453, 1292],
-      'shrouded-hills': [1409, 1317],
-      dernholm: [1235, 1652],
-      'black-root': [1097, 1441],
-      tarant: [972, 1029],
-      ashbury: [505, 978],
-      caladon: [1605, 1829],
-      'wheel-clan': [954, 666],
-      quintarra: [1547, 658],
-      'isle-of-despair': [1760, 1215],
-      'tsen-ang': [1506, 297],
-      vendigroth: [307, 588],
-      'vendigroth-wastes': [307, 588],
-      'the-void': [1000, 1000],
-      void: [1000, 1000],
-    }
-    const resolveWorldCoord = (
-      id: string,
-      explicitW?: number,
-      explicitS?: number,
-    ): readonly [number, number] | undefined => {
-      if (typeof explicitW === 'number' && typeof explicitS === 'number') return [explicitW, explicitS]
-      if (id.startsWith('area:')) {
-        const a = this.retailGameAreas[id.slice(5)]
-        if (a) return [Math.round(a.tile[1] / 64), Math.round(a.tile[0] / 64)]
-      }
-      const slug = id.startsWith('loc:') ? id.slice(4) : id
-      return WORLD_COORDS[slug] ?? WORLD_COORDS[id]
-    }
-    const toStagePx = (w: number, s: number): readonly [number, number] => {
-      const mapX = 2000 - w
-      const mapY = s
-      const px = this.mapZoomMode === 'zoomed' ? mapX : Math.round(68 + (mapX / 2000) * 365)
-      const py = this.mapZoomMode === 'zoomed' ? mapY : Math.round((mapY / 2000) * 365)
-      return [px, py]
-    }
-
-    const curLocId = `area:${this.currentOverlandAreaId}`
-    const activeLocId = this.selectedDestinationId ?? curLocId
-    const [curW, curS] = resolveWorldCoord(curLocId) ?? [1453, 1292]
-    const [activeW, activeS] = resolveWorldCoord(activeLocId) ?? [curW, curS]
-
-    if (coordHost) {
-      coordHost.style.pointerEvents = 'none'
-      const enc = this.activeOverlandEncounter
-      const dispW = enc ? enc.midpointW : activeW
-      const dispS = enc ? enc.midpointS : activeS
-      coordHost.innerHTML = `
-        <div class="oa-map-coord-val" style="top:0">${dispW} W</div>
-        <div class="oa-map-coord-val" style="top:30px">${dispS} S</div>`
-    }
-
-    // Dotted overland travel trail SVG between current location and selected destination
-    const [curPx, curPy] = toStagePx(curW, curS)
-    const [destPx, destPy] = toStagePx(activeW, activeS)
-    const hasRouteSelection = activeLocId !== curLocId || Boolean(this.activeOverlandEncounter)
-    const stageW = this.mapZoomMode === 'zoomed' ? 2000 : 501
-    const stageH = this.mapZoomMode === 'zoomed' ? 2000 : 365
-    let trailSvgHtml = ''
-    if (hasRouteSelection) {
-      const enc = this.activeOverlandEncounter
-      const [ambPx, ambPy] = enc
-        ? toStagePx(enc.midpointW, enc.midpointS)
-        : [Math.round((curPx + destPx) * 0.5), Math.round((curPy + destPy) * 0.5)]
-      const dx = destPx - curPx
-      const dy = destPy - curPy
-      const distPx = Math.max(1, Math.hypot(dx, dy))
-      const steps = Math.max(6, Math.min(28, Math.round(distPx / 11)))
-      const dots: string[] = []
-      for (let sIdx = 1; sIdx < steps; sIdx++) {
-        const t = sIdx / steps
-        const bx = Math.round(curPx + dx * t)
-        const by = Math.round(curPy + dy * t)
-        const traveled = enc ? t <= 0.52 : true
-        dots.push(
-          `<circle cx="${bx}" cy="${by}" r="${traveled ? 3.1 : 2.3}" fill="${traveled ? '#e03422' : 'rgba(244,210,88,0.55)'}" stroke="#1a0d06" stroke-width="1" />`,
-        )
-      }
-      trailSvgHtml = `
-        <svg class="oa-map-trail-svg" width="${stageW}" height="${stageH}" viewBox="0 0 ${stageW} ${stageH}">
-          <line x1="${curPx}" y1="${curPy}" x2="${destPx}" y2="${destPy}" stroke="rgba(26,12,6,0.72)" stroke-width="4" stroke-dasharray="3 8" />
-          ${dots.join('')}
-          <circle cx="${curPx}" cy="${curPy}" r="5.5" fill="#46d160" stroke="#120b05" stroke-width="1.5" />
-          ${enc ? `<circle cx="${ambPx}" cy="${ambPy}" r="7.5" fill="#d92218" stroke="#ffe07d" stroke-width="2" />` : ''}
-        </svg>
-        ${enc ? `<div class="oa-map-ambush-pin" style="left:${ambPx}px;top:${ambPy}px" title="${escapeHtml(enc.title)}">⚔</div>` : ''}`
-    }
-
-    const pinsHtml = locations
-      .map((loc, idx) => {
-        const [w, s] = resolveWorldCoord(loc.id, loc.w, loc.s) ?? [
-          900 + (idx % 5) * 140,
-          700 + Math.floor(idx / 5) * 180,
-        ]
-        const [px, py] = toStagePx(w, s)
-        const active = activeLocId === loc.id
-        const isCurrent = curLocId === loc.id
-        return `<button type="button" class="oa-map-dot${active ? ' is-selected' : ''}${isCurrent ? ' is-current' : ''}" data-map-dest="${escapeHtml(loc.id)}" data-coord-w="${w}" data-coord-s="${s}" style="left:${px}px;top:${py}px" title="${escapeHtml(loc.name)} (${w} W, ${s} S)${isCurrent ? ' — Current Location' : ' — Click to Plot Trail, Double-click to Travel'}">
-        <span class="oa-map-dot-pip"></span>
-        <span class="oa-map-dot-label">${escapeHtml(loc.name)}</span>
-      </button>`
-      })
-      .join('')
-
-    const curLocMeta = locations.find(l => l.id === curLocId)
-    const destLocMeta = locations.find(l => l.id === activeLocId)
-    const estHours = Math.max(4, Math.min(96, Math.round(Math.hypot(activeW - curW, activeS - curS) * 0.08) || 6))
-    const routeBannerHtml =
-      hasRouteSelection && !this.activeOverlandEncounter
-        ? `<div class="oa-map-route-plaque">
-            <span><strong>${escapeHtml(curLocMeta?.name ?? 'Origin')}</strong> → <strong>${escapeHtml(destLocMeta?.name ?? activeLocId.replace(/^area:|^loc:/, ''))}</strong> · ~${estHours}h</span>
-            <div class="oa-map-route-actions">
-              <button type="button" class="oa-map-action-pill" data-map-embark="0">Embark</button>
-              <button type="button" class="oa-map-action-pill oa-map-action-pill--warn" data-map-embark="1" title="Embark along wilderness road with active ambush check">Road Patrol</button>
-            </div>
-          </div>`
-        : ''
-
-    const enc = this.activeOverlandEncounter
-    const encounterModalHtml = enc
-      ? `<div class="oa-map-encounter-modal" data-oa-overland-encounter="${escapeHtml(enc.kind)}">
-          <div class="oa-map-enc-hdr">
-            <span class="oa-map-enc-badge">⚔ Overland Ambush</span>
-            <span class="oa-map-enc-coords">${enc.midpointW} W, ${enc.midpointS} S</span>
-          </div>
-          <h4 class="oa-map-enc-title">${escapeHtml(enc.title)}</h4>
-          <p class="oa-map-enc-desc">${escapeHtml(enc.subtitle)}</p>
-          <div class="oa-map-enc-meta">
-            <span>Route: <strong>${escapeHtml(enc.originName)} → ${escapeHtml(enc.destName)}</strong></span>
-            <span>Hostiles: <strong>${escapeHtml(enc.enemies.join(', '))}</strong></span>
-          </div>
-          <div class="oa-map-enc-btns">
-            <button type="button" class="oa-map-enc-btn oa-map-enc-btn--fight" data-enc-resolve="fight">⚔ Fight Ambush</button>
-            <button type="button" class="oa-map-enc-btn" data-enc-resolve="evade">🕶 Evade (Prowl)</button>
-            <button type="button" class="oa-map-enc-btn" data-enc-resolve="bribe">🪙 Parley / Bribe (50g)</button>
-          </div>
-        </div>`
-      : ''
-
-    const mapStageHtml =
-      this.mapZoomMode === 'zoomed'
-        ? `<div class="oa-map-pan-layer" style="left:${this.mapPanX}px;top:${this.mapPanY}px">
-            <img class="oa-map-img oa-map-img--zoomed" src="asset://gui/sprites/worldmap.png" alt="" draggable="false" />
-            ${trailSvgHtml}
-            ${pinsHtml}
-          </div>`
-        : `<img class="oa-map-img oa-map-img--whole" src="asset://gui/sprites/worldmapwhole.png" alt="" draggable="false" />
-          ${trailSvgHtml}
-          ${pinsHtml}`
-
-    host.innerHTML = `
-      <div class="oa-map-canvas" style="${this.mapZoomMode === 'zoomed' ? 'cursor:grab' : ''}">
-        ${mapStageHtml}
-        <div class="oa-map-mode-bar">
-          <button type="button" class="oa-map-mode-chip is-active" data-map-switch-mode="world">World Map</button>
-          <button type="button" class="oa-map-mode-chip" data-map-switch-mode="local">Local Town Map</button>
-        </div>
-        ${
-          hubFastTravelRoutes.length > 0 && !this.activeOverlandEncounter
-            ? `<div class="oa-map-transit-plaque" data-arcanum-hub-transit="true">
-              <span class="oa-map-transit-hdr">Chartered Transit:</span>
-              <div class="oa-map-transit-chips">
-                ${hubFastTravelRoutes
-                  .map(
-                    rt =>
-                      `<button type="button" class="oa-map-transit-chip${rt.bannedByMagick ? ' is-banned' : ''}" data-fast-travel-route="${escapeHtml(rt.id)}" title="${escapeHtml(rt.bannedByMagick ? `Refused by Steam Rail Conductor: Magickal Aptitude (+${snap?.actor.aptitude ?? 0}) >= +45` : `${rt.fareGold}g · ${rt.travelHours}h`)}">${escapeHtml(rt.label)}</button>`,
-                  )
-                  .join('')}
-              </div>
-            </div>`
-            : ''
-        }
-        ${routeBannerHtml}
-        ${encounterModalHtml}
-        <div class="oa-map-routes-strip" data-arcanum-fast-travel-routes="true">
-          ${exits
-            .map(
-              ex =>
-                `<button type="button" class="oa-map-waypoint-chip" data-map-exit="${escapeHtml(ex.id)}">${escapeHtml(ex.label ?? ex.id)}</button>`,
-            )
-            .join('')}
-          ${routes
-            .map(
-              rt =>
-                `<button type="button" class="oa-map-waypoint-chip" data-fast-travel-route="${escapeHtml(rt.id)}" title="${rt.fareGold}g · ${rt.travelHours}h">${escapeHtml(rt.label)}</button>`,
-            )
-            .join('')}
-        </div>
-      </div>`
-
-    const canvasEl = host.querySelector<HTMLElement>('.oa-map-canvas')
-    const panLayer = host.querySelector<HTMLElement>('.oa-map-pan-layer')
-    if (canvasEl && panLayer && this.mapZoomMode === 'zoomed') {
-      canvasEl.onmousedown = e => {
-        if ((e.target as HTMLElement).closest('button, details, summary, .oa-map-encounter-modal')) return
-        this.isDraggingMap = true
-        this.mapDragStart = [e.clientX - this.mapPanX, e.clientY - this.mapPanY]
-      }
-      canvasEl.onmousemove = e => {
-        if (!this.isDraggingMap) return
-        this.mapPanX = Math.min(0, Math.max(-1499, e.clientX - this.mapDragStart[0]))
-        this.mapPanY = Math.min(0, Math.max(-1635, e.clientY - this.mapDragStart[1]))
-        panLayer.style.left = `${this.mapPanX}px`
-        panLayer.style.top = `${this.mapPanY}px`
-      }
-      canvasEl.onmouseup = () => {
-        this.isDraggingMap = false
-      }
-      canvasEl.onmouseleave = () => {
-        this.isDraggingMap = false
-      }
-    }
-
-    host.querySelectorAll<HTMLButtonElement>('[data-map-switch-mode]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const m = btn.getAttribute('data-map-switch-mode')
-        if (m === 'world' || m === 'local') this.setMapViewMode(m)
-      }
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-map-embark]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const dest = this.selectedDestinationId
-        if (!dest) return
-        const triggerEncounter = btn.getAttribute('data-map-embark') === '1'
-        const cleanDest = dest.startsWith('area:') ? dest.slice(5) : dest
-        void this.travelToOverlandArea(cleanDest, { triggerEncounter })
-      }
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-enc-resolve]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const strat = btn.getAttribute('data-enc-resolve')
-        if (strat === 'fight' || strat === 'evade' || strat === 'bribe') {
-          void this.resolveOverlandEncounter(strat)
-        }
-      }
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-map-dest]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        this.selectedDestinationId = btn.getAttribute('data-map-dest')
-        this.scheduleSync(0)
-      }
-      btn.ondblclick = e => {
-        e.stopPropagation()
-        const dest = btn.getAttribute('data-map-dest')
-        if (!dest) return
-        if (dest.startsWith('area:')) {
-          void this.travelToOverlandArea(dest.slice(5))
-        } else {
-          void this.travelToOverlandArea(dest)
-        }
-      }
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-map-exit]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const exitId = btn.getAttribute('data-map-exit')
-        if (exitId) {
-          this.closeAllModalWindows()
-          void this.client.travelToExit(exitId)
-        }
-      }
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-fast-travel-route]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const routeId = btn.getAttribute('data-fast-travel-route')
-        if (routeId) void this.bookFastTravelTicket(routeId)
-      }
-    })
-  }
-
-  private renderLocalTownMap(host: HTMLElement, coordHost: HTMLElement | null): void {
-    const clientAny = this.client as unknown as {
-      map?: { id?: string; name?: string }
-      player?: { base?: { location?: { x?: number; y?: number } } }
-      world?: { entityManager?: { entities?: Map<string, unknown> } }
-      movePlayerTo?: (dest: [number, number]) => Promise<unknown>
-    }
-    const mapId = String(clientAny.map?.id ?? 'Arcanum1-024-fixed')
-    const px = Math.round(clientAny.player?.base?.location?.x ?? 84176)
-    const py = Math.round(clientAny.player?.base?.location?.y ?? 90226)
-    const areaTitle =
-      mapId === 'Arcanum1-024-fixed'
-        ? (this.retailGameAreas[String(this.currentOverlandAreaId)]?.name ?? 'Arcanum Frontier')
-        : mapId
-    const wCoord = Math.round(py / 64)
-    const sCoord = Math.round(px / 64)
-    if (coordHost) {
-      coordHost.style.pointerEvents = 'none'
-      coordHost.innerHTML = `
-        <div class="oa-map-coord-val" style="top:0">${wCoord} W</div>
-        <div class="oa-map-coord-val" style="top:30px">${sCoord} S</div>`
-    }
-
-    const radius = Math.max(20, Math.min(90, this.localMapRadiusTiles))
-    const viewW = 501
-    const viewH = 365
-    const cx = 250
-    const cy = 186
-    const scale = Math.min(viewW, viewH) / (radius * 2)
-    const projectTile = (tx: number, ty: number): readonly [number, number] => {
-      // Isometric-aligned north-up tactical projection matching CompassN
-      const dx = tx - px
-      const dy = ty - py
-      const sx = Math.round(cx + (dx - dy) * 0.72 * scale)
-      const sy = Math.round(cy + (dx + dy) * 0.42 * scale)
-      return [sx, sy]
-    }
-
-    interface LandmarkPin {
-      readonly id: string
-      readonly label: string
-      readonly kind: 'follower' | 'npc' | 'exit' | 'door' | 'chest'
-      readonly sx: number
-      readonly sy: number
-      readonly tile: readonly [number, number]
-    }
-    const landmarks: LandmarkPin[] = []
-    const entities = clientAny.world?.entityManager?.entities
-    if (entities && typeof entities.values === 'function') {
-      const followerSet = new Set(this.recruitedFollowerEntities.values())
-      for (const ent of entities.values()) {
-        if (!ent || ent === clientAny.player) continue
-        const rec = ent as Record<string, unknown>
-        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-        const base = rec.base as
-          | {
-              type?: string
-              location?: { x?: number; y?: number }
-              health?: { damage?: number }
-              flags?: { has?: (f: string) => boolean }
-            }
-          | undefined
-        if (!base?.location) continue
-        if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed') || base.flags?.has?.('Inventory')) continue
-        const tx = Math.round(base.location.x ?? 0)
-        const ty = Math.round(base.location.y ?? 0)
-        if (Math.hypot(tx - px, ty - py) > radius * 1.35) continue
-        const subTrans = this.lookupSubMapTransition(rec)
-        const t = base.type ?? ''
-        const sp = String(rec.sourcePath ?? rec.id ?? '')
-        const [sx, sy] = projectTile(tx, ty)
-        if (sx < 14 || sx > viewW - 14 || sy < 34 || sy > viewH - 36) continue
-        if (subTrans) {
-          landmarks.push({ id: sp, label: subTrans.objectName, kind: 'exit', sx, sy, tile: [tx, ty] })
-          continue
-        }
-        if (followerSet.has(rec)) {
-          landmarks.push({
-            id: sp,
-            label: this.resolveEntityDisplayName(rec),
-            kind: 'follower',
-            sx,
-            sy,
-            tile: [tx, ty],
-          })
-          continue
-        }
-        if (t === 'Npc') {
-          const critter = rec.critter as { deathTime?: number } | undefined
-          if ((base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0) continue
-          const disp = this.resolveEntityDisplayName(rec)
-          if (!disp || /^npc$/i.test(disp)) continue
-          landmarks.push({ id: sp, label: disp, kind: 'npc', sx, sy, tile: [tx, ty] })
-        } else if (t === 'Container') {
-          landmarks.push({ id: sp, label: this.resolveEntityDisplayName(rec), kind: 'chest', sx, sy, tile: [tx, ty] })
-        } else if (t === 'Portal' && landmarks.filter(l => l.kind === 'door').length < 10) {
-          const disp = this.resolveEntityDisplayName(rec)
-          if (!/window/i.test(disp)) {
-            landmarks.push({ id: sp, label: disp, kind: 'door', sx, sy, tile: [tx, ty] })
-          }
-        }
-      }
-    }
-
-    // De-clutter labels so named landmarks stay crisp and legible
-    const namedLandmarks = landmarks.filter(
-      l =>
-        l.kind === 'follower' ||
-        l.kind === 'exit' ||
-        (l.kind === 'npc' && !/guard|villager|citizen|peasant/i.test(l.label)),
-    )
-    const placedLabelBoxes: { x: number; y: number }[] = []
-    const shouldShowLabel = (sx: number, sy: number, important: boolean): boolean => {
-      if (!important) return false
-      if (placedLabelBoxes.some(b => Math.abs(b.x - sx) < 62 && Math.abs(b.y - sy) < 16)) return false
-      placedLabelBoxes.push({ x: sx, y: sy })
-      return true
-    }
-
-    const mapNotesOnThisMap = this.customMapNotes.filter(n => n.mapId === mapId)
-    const exploredCount = [...this.visitedLocalSectors].filter(k => k.startsWith(`${mapId}:`)).length
-
-    host.innerHTML = `
-      <div class="oa-localmap-stage" data-oa-local-townmap="true">
-        <div class="oa-localmap-grid"></div>
-        <div class="oa-localmap-fog"></div>
-        <div class="oa-map-mode-bar">
-          <button type="button" class="oa-map-mode-chip" data-map-switch-mode="world">World Map</button>
-          <button type="button" class="oa-map-mode-chip is-active" data-map-switch-mode="local">Local Town Map</button>
-          <span class="oa-localmap-title">${escapeHtml(areaTitle)} · [${px}, ${py}] · ${exploredCount} sectors</span>
-          <div class="oa-localmap-zoom">
-            <button type="button" class="oa-map-mode-chip" data-local-zoom="-12" title="Zoom In">+</button>
-            <button type="button" class="oa-map-mode-chip" data-local-zoom="12" title="Zoom Out">−</button>
-          </div>
-        </div>
-
-        ${landmarks
-          .slice(0, 38)
-          .map(lm => {
-            const showLbl = shouldShowLabel(
-              lm.sx,
-              lm.sy,
-              lm.kind === 'follower' || lm.kind === 'exit' || (lm.kind === 'npc' && namedLandmarks.includes(lm)),
-            )
-            return `<button type="button" class="oa-local-pin oa-local-pin--${lm.kind}" data-local-ent="${escapeHtml(lm.id)}" style="left:${lm.sx}px;top:${lm.sy}px" title="${escapeHtml(lm.label)} [${lm.tile[0]}, ${lm.tile[1]}]">
-            <span class="oa-local-pin-dot"></span>
-            ${showLbl ? `<span class="oa-local-pin-lbl">${escapeHtml(lm.label)}</span>` : ''}
-          </button>`
-          })
-          .join('')}
-
-        <div class="oa-local-pin oa-local-pin--hero" style="left:${cx}px;top:${cy}px" title="${escapeHtml(this.heroIdentity.name)} [${px}, ${py}]">
-          <span class="oa-local-pin-dot">★</span>
-          <span class="oa-local-pin-lbl">${escapeHtml(this.heroIdentity.name)}</span>
-        </div>
-
-        ${mapNotesOnThisMap
-          .map(note => {
-            const [nx, ny] = projectTile(note.tile[0], note.tile[1])
-            const clampedX = Math.max(24, Math.min(viewW - 24, nx))
-            const clampedY = Math.max(42, Math.min(viewH - 44, ny))
-            return `<div class="oa-local-note-pin" style="left:${clampedX}px;top:${clampedY}px" title="${escapeHtml(note.title)}: ${escapeHtml(note.text)}">
-            <span class="oa-local-note-seal">📌</span>
-            <span class="oa-local-note-tag">${escapeHtml(note.title)}</span>
-            <button type="button" class="oa-local-note-del" data-del-local-note="${escapeHtml(note.id)}" title="Remove note">×</button>
-          </div>`
-          })
-          .join('')}
-
-        <div class="oa-localmap-footer">
-          <div class="oa-localmap-legend">
-            <span><i class="is-hero"></i>Hero</span>
-            <span><i class="is-fol"></i>Party</span>
-            <span><i class="is-npc"></i>NPC</span>
-            <span><i class="is-exit"></i>Passage</span>
-            <span><i class="is-note"></i>Note (${mapNotesOnThisMap.length})</span>
-          </div>
-          <div class="oa-localmap-note-form">
-            <input type="text" class="oa-localmap-note-input" placeholder="Pin custom note at [${px}, ${py}]…" maxlength="60" aria-label="Custom map note" />
-            <button type="button" class="oa-map-action-pill" data-add-local-note="1">+ Pin Note</button>
-          </div>
-        </div>
-      </div>`
-
-    host.querySelectorAll<HTMLButtonElement>('[data-map-switch-mode]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const m = btn.getAttribute('data-map-switch-mode')
-        if (m === 'world' || m === 'local') this.setMapViewMode(m)
-      }
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-local-zoom]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const delta = Number(btn.getAttribute('data-local-zoom') ?? '0')
-        this.localMapRadiusTiles = Math.max(20, Math.min(90, this.localMapRadiusTiles + delta))
-        this.scheduleSync(0)
-      }
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-local-ent]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const id = btn.getAttribute('data-local-ent')
-        if (id) {
-          this.closeAllModalWindows()
-          void this.interactWithWorldEntity(id)
-        }
-      }
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-del-local-note]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const id = btn.getAttribute('data-del-local-note')
-        if (id) this.deleteMapNote(id)
-      }
-    })
-    const noteInput = host.querySelector<HTMLInputElement>('.oa-localmap-note-input')
-    const submitNote = () => {
-      const val = noteInput?.value.trim() ?? ''
-      if (val) {
-        this.addMapNote(val)
-      } else {
-        this.addMapNote(`${areaTitle} Landmark`, `Scouted ${areaTitle} around [${px}, ${py}].`)
-      }
-    }
-    host.querySelector<HTMLButtonElement>('[data-add-local-note]')?.addEventListener('click', e => {
-      e.stopPropagation()
-      submitNote()
-    })
-    noteInput?.addEventListener('keydown', e => {
-      e.stopPropagation()
-      if (e.key === 'Enter') {
-        e.preventDefault()
-        submitNote()
-      }
+    const self = this
+    renderWorldMapModalView({
+      client: this.client,
+      controller: this.controller,
+      latestTravel: this.latestTravel,
+      heroIdentity: this.heroIdentity,
+      activeOverlandEncounter: this.activeOverlandEncounter,
+      currentOverlandAreaId: this.currentOverlandAreaId,
+      customMapNotes: this.customMapNotes,
+      discoveredAreaIds: this.discoveredAreaIds,
+      mapViewMode: this.mapViewMode,
+      mapZoomMode: this.mapZoomMode,
+      recruitedFollowerEntities: this.recruitedFollowerEntities,
+      retailGameAreas: this.retailGameAreas,
+      visitedLocalSectors: this.visitedLocalSectors,
+      state: {
+        get isDraggingMap() {
+          return self.isDraggingMap
+        },
+        set isDraggingMap(v: boolean) {
+          self.isDraggingMap = v
+        },
+        get mapDragStart() {
+          return self.mapDragStart
+        },
+        set mapDragStart(v: [number, number]) {
+          self.mapDragStart = v
+        },
+        get mapPanX() {
+          return self.mapPanX
+        },
+        set mapPanX(v: number) {
+          self.mapPanX = v
+        },
+        get mapPanY() {
+          return self.mapPanY
+        },
+        set mapPanY(v: number) {
+          self.mapPanY = v
+        },
+        get selectedDestinationId() {
+          return self.selectedDestinationId
+        },
+        set selectedDestinationId(v: string | null) {
+          self.selectedDestinationId = v
+        },
+        get localMapRadiusTiles() {
+          return self.localMapRadiusTiles
+        },
+        set localMapRadiusTiles(v: number) {
+          self.localMapRadiusTiles = v
+        },
+      },
+      addMapNote: (title, text) => this.addMapNote(title, text),
+      bookFastTravelTicket: (routeOrDest, kind) => this.bookFastTravelTicket(routeOrDest, kind),
+      closeAllModalWindows: () => this.closeAllModalWindows(),
+      deleteMapNote: id => this.deleteMapNote(id),
+      getAvailableFastTravelRoutesForCurrentHub: () => this.getAvailableFastTravelRoutesForCurrentHub(),
+      interactWithWorldEntity: q => this.interactWithWorldEntity(q),
+      lookupSubMapTransition: ent => this.lookupSubMapTransition(ent),
+      recordCurrentLocalSector: () => this.recordCurrentLocalSector(),
+      resolveEntityDisplayName: ent => this.resolveEntityDisplayName(ent),
+      resolveOverlandEncounter: choice => this.resolveOverlandEncounter(choice),
+      scheduleSync: delayMs => this.scheduleSync(delayMs),
+      setMapViewMode: mode => this.setMapViewMode(mode),
+      travelToOverlandArea: (area, opts) => this.travelToOverlandArea(area, opts),
     })
   }
 
@@ -14196,388 +13408,38 @@ export class AuthoritativeGuiBridge {
     return { ok: true, npcId, prompt, options }
   }
 
-  private renderPartyAndCoopModal(saveWin: GuiWidget): void {
-    saveWin.element?.setAttribute('data-arcanum-window', 'party')
-    const host = ensureOverlayHost(saveWin, 'save-system', { left: 0, top: 0, width: 800, height: 600 })
-    if (!host) return
-    const snap = this.controller.viewModel.snapshot
-    const peers = snap?.partyActors ?? []
-    const activeDlg = snap?.activeDialogue ?? null
-    const restPending = snap?.worldClock.restPending === true
-    const restReadyIds = snap?.worldClock.restReadyActorIds ?? []
-    const sharedQuests = snap?.sharedQuests ?? []
-    const companions = [...this.recruitedNpcNames]
-    const summons = this.summonedAllies
-
-    const peersHtml =
-      peers.length > 0
-        ? peers
-            .map(
-              p => `
-            <div class="oa-coop-member-card">
-              <div><strong>${escapeHtml(p.displayName)}</strong> <span class="oa-coop-badge">${p.actorId === snap?.actor.actorId ? 'Host / You' : 'Co-op Peer'}</span></div>
-              <div class="oa-coop-meta">HP ${p.hp}/${p.maxHp} · Map ${escapeHtml(p.mapId)} · Tile [${p.location[0]}, ${p.location[1]}]</div>
-            </div>`,
-            )
-            .join('')
-        : `<div class="oa-coop-member-card">
-            <div><strong>${escapeHtml(this.heroIdentity.name)}</strong> <span class="oa-coop-badge">Host / Lv ${snap?.actor.level ?? 1}</span></div>
-            <div class="oa-coop-meta">${escapeHtml(this.heroIdentity.race)} · Aptitude ${snap?.actor.aptitude ?? 0} · Gold ${snap?.actor.gold ?? 0}g</div>
-          </div>`
-
-    const followersHtml =
-      companions.length === 0 && summons.length === 0
-        ? '<div class="oa-coop-muted">No NPC companions or constructs currently following.</div>'
-        : [
-            ...companions.map(
-              c =>
-                `<div class="oa-coop-member-card"><strong>${escapeHtml(c)}</strong> <span class="oa-coop-badge">Companion (${escapeHtml((this.recruitedFollowerOrders.get(c) ?? 'follow').toUpperCase())})</span></div>`,
-            ),
-            ...summons.map(
-              s =>
-                `<div class="oa-coop-member-card"><strong>${escapeHtml(s.name)}</strong> <span class="oa-coop-badge">${s.kind === 'automaton' || s.kind === 'arachnid' ? '⚙ Construct' : '✦ Summon'} (${s.hp}/${s.maxHp} HP)</span></div>`,
-            ),
-          ].join('')
-
-    const voteHtml = activeDlg?.pendingVote
-      ? `<div class="oa-coop-vote-box" data-coop-active-vote="true">
-          <div class="oa-coop-vote-prompt"><strong>Active Party Branch Vote (${escapeHtml(activeDlg.npcId)}):</strong> ${escapeHtml(activeDlg.pendingVote.prompt)}</div>
-          <div class="oa-coop-vote-opts">
-            ${activeDlg.pendingVote.options
-              .map(opt => {
-                const count = Object.values(activeDlg.pendingVote?.votes ?? {}).filter(v => v === opt).length
-                return `<button type="button" class="oa-coop-btn" data-cast-coop-vote="${escapeHtml(opt)}" data-vote-npc="${escapeHtml(activeDlg.npcId)}">🗳 ${escapeHtml(opt)} (${count})</button>`
-              })
-              .join('')}
-          </div>
-        </div>`
-      : `<div class="oa-coop-vote-box">
-          <div class="oa-coop-muted">No major quest branch vote is pending.</div>
-          <button type="button" class="oa-coop-btn" data-start-coop-vote="1">⚖ Propose Shared Quest Decision Vote</button>
-        </div>`
-
-    const restHtml = restPending
-      ? `<div class="oa-coop-vote-box">
-          <div><strong>Pending Co-op Camp Proposal:</strong> (${restReadyIds.length} party members ready)</div>
-          <button type="button" class="oa-coop-btn" data-confirm-coop-rest="1">✓ Confirm Ready to Camp</button>
-        </div>`
-      : `<div class="oa-coop-muted">Co-op camp ready-check idle (all party members synchronized · Day ${snap?.worldClock.day ?? 1}, ${String(snap?.worldClock.hour ?? 10).padStart(2, '0')}:${String(snap?.worldClock.minute ?? 0).padStart(2, '0')}).</div>`
-
-    host.innerHTML = `
-      <div class="oa-saveload-stage oa-coop-stage" data-arcanum-coop-modal="true">
-        <div class="oa-saveload-topbar"></div>
-        <div class="oa-coop-grid">
-          <div class="oa-coop-panel">
-            <h4>Authoritative Co-op Party (${Math.max(1, peers.length)}/4 Players)</h4>
-            ${peersHtml}
-            <h4 style="margin-top:10px">Companions &amp; Summons (${companions.length + summons.length})</h4>
-            ${followersHtml}
-          </div>
-          <div class="oa-coop-panel">
-            <h4>Shared Dialogue Voting &amp; Camp Sync</h4>
-            ${voteHtml}
-            <div style="margin-top:8px">${restHtml}</div>
-            <h4 style="margin-top:10px">Shared Party Quests (${sharedQuests.length})</h4>
-            <div class="oa-coop-quest-list">
-              ${
-                sharedQuests.length === 0
-                  ? '<div class="oa-coop-muted">No shared party quests logged yet.</div>'
-                  : sharedQuests
-                      .slice(0, 5)
-                      .map(
-                        q =>
-                          `<div class="oa-coop-quest-row"><span>${escapeHtml(q.title)}</span><strong>${escapeHtml(q.status.toUpperCase())}</strong></div>`,
-                      )
-                      .join('')
-              }
-            </div>
-          </div>
-        </div>
-        <div class="oa-saveload-bottombar">
-          <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" data-coop-close="1" title="Back / Close (Esc)"></button>
-          <div class="oa-saveload-msgbox">
-            <div class="oa-save-new-row">
-              <button type="button" class="oa-sprite-mini-btn" data-open-audio-modal="1">🔊 Audio Mixer</button>
-              <button type="button" class="oa-sprite-mini-btn" data-open-saves-modal="1">💾 Save / Load</button>
-            </div>
-          </div>
-          <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" data-coop-close="1" title="Return to Arcanum"></button>
-        </div>
-      </div>`
-
-    host.querySelectorAll<HTMLButtonElement>('[data-coop-close]').forEach(btn => {
-      btn.onclick = () => this.closeAllModalWindows()
-    })
-    host
-      .querySelector<HTMLButtonElement>('[data-open-audio-modal]')
-      ?.addEventListener('click', () => this.openWindow('audio'))
-    host
-      .querySelector<HTMLButtonElement>('[data-open-saves-modal]')
-      ?.addEventListener('click', () => this.openWindow('saves'))
-    host.querySelector<HTMLButtonElement>('[data-start-coop-vote]')?.addEventListener('click', () => {
-      void this.startCoopDialogueVote()
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-cast-coop-vote]').forEach(btn => {
-      btn.onclick = () => {
-        const choiceId = btn.getAttribute('data-cast-coop-vote')
-        const npcId = btn.getAttribute('data-vote-npc')
-        if (choiceId && npcId) {
-          void this.dispatchBeta('coop-dialogue-vote', { npcId, choiceId })
-        }
-      }
-    })
-    host.querySelector<HTMLButtonElement>('[data-confirm-coop-rest]')?.addEventListener('click', () => {
-      void this.dispatchBeta('rest-ready', {})
-    })
-  }
-
-  private renderAudioMixerModal(saveWin: GuiWidget): void {
-    saveWin.element?.setAttribute('data-arcanum-window', 'audio')
-    const host = ensureOverlayHost(saveWin, 'save-system', { left: 0, top: 0, width: 800, height: 600 })
-    if (!host) return
-    const mixer = this.controller.viewModel.audioMixer
-    const recent = this.controller.audio.recentCues.slice(-7).reverse()
-
-    const busRow = (key: 'master' | 'music' | 'ambient' | 'sfx' | 'voice', label: string, val: number) => {
-      const pct = Math.round(val * 100)
-      return `<div class="oa-audio-bus-row">
-        <span class="oa-audio-bus-lbl">${escapeHtml(label)}</span>
-        <button type="button" class="oa-sprite-mini-btn" data-audio-step="${key}" data-delta="-0.1">−</button>
-        <div class="oa-audio-meter"><div class="oa-audio-meter-fill" style="width:${pct}%"></div></div>
-        <span class="oa-audio-pct">${pct}%</span>
-        <button type="button" class="oa-sprite-mini-btn" data-audio-step="${key}" data-delta="0.1">+</button>
-      </div>`
-    }
-
-    host.innerHTML = `
-      <div class="oa-saveload-stage oa-coop-stage" data-arcanum-audio-modal="true">
-        <div class="oa-saveload-topbar"></div>
-        <div class="oa-coop-grid">
-          <div class="oa-coop-panel">
-            <h4>5-Bus Positional WebAudio Mixer (${mixer.muted ? 'MUTED' : 'ACTIVE'})</h4>
-            ${busRow('master', 'Master Bus', mixer.masterVolume)}
-            ${busRow('music', 'Chamber Music', mixer.categories.music)}
-            ${busRow('ambient', 'Steam & World Ambient', mixer.categories.ambient)}
-            ${busRow('sfx', 'Combat & Arcane SFX', mixer.categories.sfx)}
-            ${busRow('voice', 'NPC Dialogue Voice', mixer.categories.voice)}
-            <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
-              <button type="button" class="oa-coop-btn" data-audio-mute="1">${mixer.muted ? '🔊 Unmute Master' : '🔇 Mute Master'}</button>
-              <button type="button" class="oa-coop-btn" data-audio-test="ui:fate">✦ Audition Arcane Chime</button>
-              <button type="button" class="oa-coop-btn" data-audio-test="ambient:train">🚂 Audition Steam Locomotive</button>
-            </div>
-          </div>
-          <div class="oa-coop-panel">
-            <h4>Recent Positional Audio Cues (${recent.length})</h4>
-            <div class="oa-coop-quest-list">
-              ${
-                recent.length === 0
-                  ? '<div class="oa-coop-muted">No audio cues triggered yet.</div>'
-                  : recent
-                      .map(
-                        c =>
-                          `<div class="oa-coop-quest-row"><span>[${escapeHtml(c.category.toUpperCase())}] ${escapeHtml(c.soundId)}</span><strong>Gain ${Math.round(c.effectiveGain * 100)}% · Pan ${c.pan.toFixed(2)}</strong></div>`,
-                      )
-                      .join('')
-              }
-            </div>
-          </div>
-        </div>
-        <div class="oa-saveload-bottombar">
-          <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" data-audio-close="1" title="Back / Close (Esc)"></button>
-          <div class="oa-saveload-msgbox">
-            <div class="oa-save-new-row">
-              <button type="button" class="oa-sprite-mini-btn" data-open-party-modal="1">⚔ Co-op Party</button>
-              <button type="button" class="oa-sprite-mini-btn" data-open-options-modal="1">⚙ Game Options</button>
-            </div>
-          </div>
-          <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" data-audio-close="1" title="Return to Arcanum"></button>
-        </div>
-      </div>`
-
-    host.querySelectorAll<HTMLButtonElement>('[data-audio-close]').forEach(btn => {
-      btn.onclick = () => this.closeAllModalWindows()
-    })
-    host
-      .querySelector<HTMLButtonElement>('[data-open-party-modal]')
-      ?.addEventListener('click', () => this.openWindow('party'))
-    host
-      .querySelector<HTMLButtonElement>('[data-open-options-modal]')
-      ?.addEventListener('click', () => this.openWindow('options'))
-    host.querySelector<HTMLButtonElement>('[data-audio-mute]')?.addEventListener('click', () => {
-      this.controller.audio.updateMixer({ muted: !mixer.muted })
-      this.scheduleSync(0)
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-audio-step]').forEach(btn => {
-      btn.onclick = () => {
-        const bus = btn.getAttribute('data-audio-step')
-        const delta = Number(btn.getAttribute('data-delta') ?? '0')
-        if (bus === 'master') {
-          this.controller.audio.updateMixer({
-            masterVolume: Math.max(0, Math.min(1, Number((mixer.masterVolume + delta).toFixed(2)))),
-          })
-        } else if (bus === 'music' || bus === 'ambient' || bus === 'sfx' || bus === 'voice') {
-          const cur = mixer.categories[bus]
-          this.controller.audio.updateMixer({
-            categories: { [bus]: Math.max(0, Math.min(1, Number((cur + delta).toFixed(2)))) },
-          })
-        }
-        this.scheduleSync(0)
-      }
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-audio-test]').forEach(btn => {
-      btn.onclick = () => {
-        const sid = btn.getAttribute('data-audio-test') ?? 'ui:fate'
-        const cat = sid.startsWith('ambient:') ? 'ambient' : 'ui'
-        void this.controller.audio
-          .unlock()
-          .then(() => this.controller.receiveAudioCue({ version: 52, category: cat, soundId: sid }))
-          .then(() => this.scheduleSync(0))
-      }
-    })
-  }
-
   private renderSaveAndSystemModal(): void {
-    const mgr = this.client.guiManager
-    const saveWin = mgr.findWidget('saveLoadWin')
-    if (!saveWin) return
-    if (this.activeWindow === 'party') {
-      this.renderPartyAndCoopModal(saveWin)
-      return
-    }
-    if (this.activeWindow === 'audio') {
-      this.renderAudioMixerModal(saveWin)
-      return
-    }
-    saveWin.element?.setAttribute('data-arcanum-window', 'saves')
-    const slots = this.getSavedCampaignSlots()
-    const snap = this.controller.viewModel.snapshot
-    const activeSlot = slots.find(s => s.slot === this.saveSlotName) ?? null
-    const lv = activeSlot?.level ?? snap?.actor.level ?? 1
-    const portUrl = this.getPortraitAssetUrl(false)
-    const clientMapId = String((this.client as unknown as { map?: { id?: string } }).map?.id ?? 'Arcanum1-024-fixed')
-    const liveLocLabel =
-      clientMapId === 'Arcanum1-024-fixed'
-        ? (this.retailGameAreas[String(this.currentOverlandAreaId)]?.name ??
-          (snap?.overland.currentLocationId ?? 'shrouded-hills')
-            .replace(/^loc:/, '')
-            .replace(/-/g, ' ')
-            .replace(/\b\w/g, c => c.toUpperCase()))
-        : clientMapId
-    const locLabel = activeSlot?.locationLabel ?? liveLocLabel
-    const displaySlotName = activeSlot?.slot ?? (this.saveSlotName || 'Auto-Save')
-    const displayHeroName = activeSlot?.heroName ?? this.heroIdentity.name
-    const displayStory = this.describeStoryStateSummary(
-      activeSlot?.storyState ?? this.retailStoryState,
-      activeSlot?.mapId ?? clientMapId,
-    )
-    const displayDate = activeSlot?.savedAt ? activeSlot.savedAt.slice(0, 10) : '1/3/1885'
-    const displayTime =
-      activeSlot?.savedAt && activeSlot.savedAt.length > 11 ? activeSlot.savedAt.slice(11, 19) : '16:25:02'
-
-    // Full 800x600 Save/Load stage matching retail Wine capture 20261212T234005736761Z-parity-loadgame.png
-    const host = ensureOverlayHost(saveWin, 'save-system', { left: 0, top: 0, width: 800, height: 600 })
-    if (!host) return
-    if (
-      typeof document !== 'undefined' &&
-      host.contains(document.activeElement) &&
-      document.activeElement?.classList.contains('oa-save-input')
-    ) {
-      return
-    }
-
-    host.innerHTML = `
-      <div class="oa-saveload-stage">
-        <div class="oa-saveload-topbar"></div>
-        <div class="oa-saveload-mid">
-          <div class="oa-saveload-list" role="listbox" aria-label="Saved Games">
-            <button type="button" class="oa-saveload-row${!activeSlot ? ' is-selected' : ''}" data-select-slot="__new__">&lt;New Save Game&gt;</button>
-            ${
-              slots.length === 0
-                ? `<button type="button" class="oa-saveload-row" data-select-slot="Auto-Save">Auto-Save</button>`
-                : slots
-                    .map(
-                      s =>
-                        `<button type="button" class="oa-saveload-row${activeSlot?.slot === s.slot ? ' is-selected' : ''}" data-select-slot="${escapeHtml(s.slot)}" data-load-slot="${escapeHtml(s.slot)}">${escapeHtml(s.slot)}</button>`,
-                    )
-                    .join('')
-            }
-          </div>
-          <button type="button" class="oa-saveload-del-btn" data-del-slot="${activeSlot ? escapeHtml(activeSlot.slot) : ''}" ${activeSlot ? '' : 'disabled'} title="Delete Selected Save"></button>
-
-          <div class="oa-saveload-oval">
-            <div class="oa-saveload-oval-inner">
-              <div class="oa-saveload-oval-top">
-                <div class="oa-saveload-date">${escapeHtml(displayDate)}<br />${escapeHtml(displayTime)}</div>
-                <div class="oa-saveload-port">${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : ''}</div>
-                <div class="oa-saveload-level">Level ${lv}</div>
-              </div>
-              <div class="oa-saveload-meta-lines">
-                <div>${escapeHtml(displaySlotName)}</div>
-                <div>${escapeHtml(displayHeroName)}</div>
-                <div>${escapeHtml(locLabel)}</div>
-                <p class="oa-saveload-story">${escapeHtml(displayStory)}</p>
-              </div>
-            </div>
-            <div class="oa-saveload-oval-frame"></div>
-          </div>
-        </div>
-        <div class="oa-saveload-bottombar">
-          <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" data-save-back="1" title="Cancel / Back (Esc)"></button>
-          <div class="oa-saveload-msgbox">
-            <div class="oa-save-new-row">
-              <input type="text" class="oa-save-input" value="${escapeHtml(this.saveSlotName)}" aria-label="Save slot name" />
-              <button type="button" class="oa-sprite-mini-btn" data-save-new="1">Save</button>
-              <button type="button" class="oa-sprite-mini-btn" data-quicksave="1">F7 Save</button>
-              <button type="button" class="oa-sprite-mini-btn" data-quickload="1">F8 Load</button>
-              <button type="button" class="oa-sprite-mini-btn" data-ckpt-save="1">Checkpoint</button>
-            </div>
-          </div>
-          <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" data-save-accept="1" title="Save / Load Selected Slot"></button>
-        </div>
-      </div>`
-
-    const input = host.querySelector<HTMLInputElement>('.oa-save-input')
-    input?.addEventListener('input', () => {
-      this.saveSlotName = input.value.trim() || 'campaign-1'
-    })
-    host.querySelector<HTMLButtonElement>('[data-save-new]')?.addEventListener('click', () => {
-      void this.saveCampaignSlot(this.saveSlotName)
-    })
-    host.querySelector<HTMLButtonElement>('[data-save-accept]')?.addEventListener('click', () => {
-      if (activeSlot) void this.loadCampaignSlot(activeSlot.slot)
-      else void this.saveCampaignSlot(this.saveSlotName)
-    })
-    host.querySelector<HTMLButtonElement>('[data-save-back]')?.addEventListener('click', () => {
-      this.closeAllModalWindows()
-    })
-    host.querySelector<HTMLButtonElement>('[data-quicksave]')?.addEventListener('click', () => {
-      void this.saveCampaignSlot('quicksave')
-    })
-    host.querySelector<HTMLButtonElement>('[data-quickload]')?.addEventListener('click', () => {
-      void this.loadCampaignSlot('quicksave')
-    })
-    host.querySelectorAll<HTMLButtonElement>('[data-select-slot]').forEach(btn => {
-      btn.onclick = () => {
-        const s = btn.getAttribute('data-select-slot')
-        if (s === '__new__') {
-          this.saveSlotName = `save-${slots.length + 1}`
-          this.scheduleSync(0)
-        } else if (s) {
-          this.saveSlotName = s
-          this.scheduleSync(0)
-        }
-      }
-      btn.ondblclick = () => {
-        const s = btn.getAttribute('data-load-slot')
-        if (s) void this.loadCampaignSlot(s)
-      }
-    })
-    host.querySelector<HTMLButtonElement>('[data-del-slot]')?.addEventListener('click', e => {
-      const s = (e.currentTarget as HTMLElement).getAttribute('data-del-slot')
-      if (s) void this.deleteCampaignSlot(s)
-    })
-    host.querySelector<HTMLButtonElement>('[data-ckpt-save]')?.addEventListener('click', () => {
-      void this.client.saveCheckpoint()
+    const self = this
+    renderSaveAndSystemModalView({
+      activeWindow: this.activeWindow,
+      client: this.client,
+      controller: this.controller,
+      currentOverlandAreaId: this.currentOverlandAreaId,
+      heroIdentity: this.heroIdentity,
+      recruitedNpcNames: this.recruitedNpcNames,
+      recruitedFollowerOrders: this.recruitedFollowerOrders,
+      summonedAllies: this.summonedAllies,
+      retailGameAreas: this.retailGameAreas,
+      retailStoryState: this.retailStoryState,
+      state: {
+        get saveSlotName() {
+          return self.saveSlotName
+        },
+        set saveSlotName(v: string) {
+          self.saveSlotName = v
+        },
+      },
+      closeAllModalWindows: () => this.closeAllModalWindows(),
+      openWindow: win => this.openWindow(win),
+      dispatchBeta: (type, payload) => this.dispatchBeta(type, payload),
+      getPortraitAssetUrl: small => this.getPortraitAssetUrl(small),
+      getSavedCampaignSlots: () => this.getSavedCampaignSlots(),
+      describeStoryStateSummary: (ss, mapId) => this.describeStoryStateSummary(ss, mapId),
+      saveCampaignSlot: slot => this.saveCampaignSlot(slot),
+      loadCampaignSlot: slot => this.loadCampaignSlot(slot),
+      deleteCampaignSlot: slot => this.deleteCampaignSlot(slot),
+      startCoopDialogueVote: () => this.startCoopDialogueVote(),
+      scheduleSync: delayMs => this.scheduleSync(delayMs),
     })
   }
 }

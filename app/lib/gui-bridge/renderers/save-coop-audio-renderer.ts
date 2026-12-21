@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import type { ArcanumHudController } from '@openarcanum/agate/browser'
+import type GuiWidget from '../../../pods/components/gui-widget/component'
+import type { GameClient } from '../../../types/runtime'
+import { ensureOverlayHost, escapeHtml, setOverlayHtml } from '../dom-helpers'
+import type { ExtendedWindowId, SelectedHeroIdentity, SummonedConstructAlly } from '../types'
+
+export interface SaveCoopAudioRendererHost {
+  readonly activeWindow: ExtendedWindowId
+  readonly client: GameClient
+  readonly controller: ArcanumHudController
+  readonly currentOverlandAreaId: number
+  readonly heroIdentity: SelectedHeroIdentity
+  readonly recruitedNpcNames: ReadonlySet<string>
+  readonly recruitedFollowerOrders: Map<string, 'follow' | 'wait'>
+  readonly summonedAllies: readonly SummonedConstructAlly[]
+  readonly retailGameAreas: Record<string, { readonly name: string }>
+  readonly retailStoryState: number
+  readonly state: { saveSlotName: string }
+  readonly closeAllModalWindows: () => void
+  readonly openWindow: (win: ExtendedWindowId) => void
+  readonly dispatchBeta: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
+  readonly getPortraitAssetUrl: (small?: boolean) => string | null
+  readonly getSavedCampaignSlots: () => readonly {
+    readonly slot: string
+    readonly savedAt: string
+    readonly mapId?: string
+    readonly locationLabel?: string
+    readonly storyState?: number
+    readonly level?: number
+    readonly heroName?: string
+  }[]
+  readonly describeStoryStateSummary: (storyState: number, mapId: string) => string
+  readonly saveCampaignSlot: (rawSlot: string) => Promise<unknown>
+  readonly loadCampaignSlot: (rawSlot: string) => Promise<unknown>
+  readonly deleteCampaignSlot: (rawSlot: string) => Promise<unknown>
+  readonly startCoopDialogueVote: () => Promise<unknown>
+  readonly scheduleSync: (delayMs?: number) => void
+}
+
+export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin: GuiWidget): void {
+  saveWin.element?.setAttribute('data-arcanum-window', 'party')
+  const host = ensureOverlayHost(saveWin, 'save-system', { left: 0, top: 0, width: 800, height: 600 })
+  if (!host) return
+  const snap = ctx.controller.viewModel.snapshot
+  const peers = snap?.partyActors ?? []
+  const activeDlg = snap?.activeDialogue ?? null
+  const restPending = snap?.worldClock.restPending === true
+  const restReadyIds = snap?.worldClock.restReadyActorIds ?? []
+  const sharedQuests = snap?.sharedQuests ?? []
+  const companions = [...ctx.recruitedNpcNames]
+  const summons = ctx.summonedAllies
+
+  const peersHtml =
+    peers.length > 0
+      ? peers
+          .map(
+            p => `
+          <div class="oa-coop-member-card">
+            <div><strong>${escapeHtml(p.displayName)}</strong> <span class="oa-coop-badge">${p.actorId === snap?.actor.actorId ? 'Host / You' : 'Co-op Peer'}</span></div>
+            <div class="oa-coop-meta">HP ${p.hp}/${p.maxHp} · Map ${escapeHtml(p.mapId)} · Tile [${p.location[0]}, ${p.location[1]}]</div>
+          </div>`,
+          )
+          .join('')
+      : `<div class="oa-coop-member-card">
+          <div><strong>${escapeHtml(ctx.heroIdentity.name)}</strong> <span class="oa-coop-badge">Host / Lv ${snap?.actor.level ?? 1}</span></div>
+          <div class="oa-coop-meta">${escapeHtml(ctx.heroIdentity.race)} · Aptitude ${snap?.actor.aptitude ?? 0} · Gold ${snap?.actor.gold ?? 0}g</div>
+        </div>`
+
+  const followersHtml =
+    companions.length === 0 && summons.length === 0
+      ? '<div class="oa-coop-muted">No NPC companions or constructs currently following.</div>'
+      : [
+          ...companions.map(
+            c =>
+              `<div class="oa-coop-member-card"><strong>${escapeHtml(c)}</strong> <span class="oa-coop-badge">Companion (${escapeHtml((ctx.recruitedFollowerOrders.get(c) ?? 'follow').toUpperCase())})</span></div>`,
+          ),
+          ...summons.map(
+            s =>
+              `<div class="oa-coop-member-card"><strong>${escapeHtml(s.name)}</strong> <span class="oa-coop-badge">${s.kind === 'automaton' || s.kind === 'arachnid' ? '⚙ Construct' : '✦ Summon'} (${s.hp}/${s.maxHp} HP)</span></div>`,
+          ),
+        ].join('')
+
+  const voteHtml = activeDlg?.pendingVote
+    ? `<div class="oa-coop-vote-box" data-coop-active-vote="true">
+        <div class="oa-coop-vote-prompt"><strong>Active Party Branch Vote (${escapeHtml(activeDlg.npcId)}):</strong> ${escapeHtml(activeDlg.pendingVote.prompt)}</div>
+        <div class="oa-coop-vote-opts">
+          ${activeDlg.pendingVote.options
+            .map(opt => {
+              const count = Object.values(activeDlg.pendingVote?.votes ?? {}).filter(v => v === opt).length
+              return `<button type="button" class="oa-coop-btn" data-cast-coop-vote="${escapeHtml(opt)}" data-vote-npc="${escapeHtml(activeDlg.npcId)}">🗳 ${escapeHtml(opt)} (${count})</button>`
+            })
+            .join('')}
+        </div>
+      </div>`
+    : `<div class="oa-coop-vote-box">
+        <div class="oa-coop-muted">No major quest branch vote is pending.</div>
+        <button type="button" class="oa-coop-btn" data-start-coop-vote="1">⚖ Propose Shared Quest Decision Vote</button>
+      </div>`
+
+  const restHtml = restPending
+    ? `<div class="oa-coop-vote-box">
+        <div><strong>Pending Co-op Camp Proposal:</strong> (${restReadyIds.length} party members ready)</div>
+        <button type="button" class="oa-coop-btn" data-confirm-coop-rest="1">✓ Confirm Ready to Camp</button>
+      </div>`
+    : `<div class="oa-coop-muted">Co-op camp ready-check idle (all party members synchronized · Day ${snap?.worldClock.day ?? 1}, ${String(snap?.worldClock.hour ?? 10).padStart(2, '0')}:${String(snap?.worldClock.minute ?? 0).padStart(2, '0')}).</div>`
+
+  host.innerHTML = `
+    <div class="oa-saveload-stage oa-coop-stage" data-arcanum-coop-modal="true">
+      <div class="oa-saveload-topbar"></div>
+      <div class="oa-coop-grid">
+        <div class="oa-coop-panel">
+          <h4>Authoritative Co-op Party (${Math.max(1, peers.length)}/4 Players)</h4>
+          ${peersHtml}
+          <h4 style="margin-top:10px">Companions &amp; Summons (${companions.length + summons.length})</h4>
+          ${followersHtml}
+        </div>
+        <div class="oa-coop-panel">
+          <h4>Shared Dialogue Voting &amp; Camp Sync</h4>
+          ${voteHtml}
+          <div style="margin-top:8px">${restHtml}</div>
+          <h4 style="margin-top:10px">Shared Party Quests (${sharedQuests.length})</h4>
+          <div class="oa-coop-quest-list">
+            ${
+              sharedQuests.length === 0
+                ? '<div class="oa-coop-muted">No shared party quests logged yet.</div>'
+                : sharedQuests
+                    .slice(0, 5)
+                    .map(
+                      q =>
+                        `<div class="oa-coop-quest-row"><span>${escapeHtml(q.title)}</span><strong>${escapeHtml(q.status.toUpperCase())}</strong></div>`,
+                    )
+                    .join('')
+            }
+          </div>
+        </div>
+      </div>
+      <div class="oa-saveload-bottombar">
+        <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" data-coop-close="1" title="Back / Close (Esc)"></button>
+        <div class="oa-saveload-msgbox">
+          <div class="oa-save-new-row">
+            <button type="button" class="oa-sprite-mini-btn" data-open-audio-modal="1">🔊 Audio Mixer</button>
+            <button type="button" class="oa-sprite-mini-btn" data-open-saves-modal="1">💾 Save / Load</button>
+          </div>
+        </div>
+        <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" data-coop-close="1" title="Return to Arcanum"></button>
+      </div>
+    </div>`
+
+  host.querySelectorAll<HTMLButtonElement>('[data-coop-close]').forEach(btn => {
+    btn.onclick = () => ctx.closeAllModalWindows()
+  })
+  host
+    .querySelector<HTMLButtonElement>('[data-open-audio-modal]')
+    ?.addEventListener('click', () => ctx.openWindow('audio'))
+  host
+    .querySelector<HTMLButtonElement>('[data-open-saves-modal]')
+    ?.addEventListener('click', () => ctx.openWindow('saves'))
+  host.querySelector<HTMLButtonElement>('[data-start-coop-vote]')?.addEventListener('click', () => {
+    void ctx.startCoopDialogueVote()
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-cast-coop-vote]').forEach(btn => {
+    btn.onclick = () => {
+      const choiceId = btn.getAttribute('data-cast-coop-vote')
+      const npcId = btn.getAttribute('data-vote-npc')
+      if (choiceId && npcId) {
+        void ctx.dispatchBeta('coop-dialogue-vote', { npcId, choiceId })
+      }
+    }
+  })
+  host.querySelector<HTMLButtonElement>('[data-confirm-coop-rest]')?.addEventListener('click', () => {
+    void ctx.dispatchBeta('rest-ready', {})
+  })
+}
+
+export function renderAudioMixerModal(ctx: SaveCoopAudioRendererHost, saveWin: GuiWidget): void {
+  saveWin.element?.setAttribute('data-arcanum-window', 'audio')
+  const host = ensureOverlayHost(saveWin, 'save-system', { left: 0, top: 0, width: 800, height: 600 })
+  if (!host) return
+  const mixer = ctx.controller.viewModel.audioMixer
+  const recent = ctx.controller.audio.recentCues.slice(-7).reverse()
+
+  const busRow = (key: 'master' | 'music' | 'ambient' | 'sfx' | 'voice', label: string, val: number) => {
+    const pct = Math.round(val * 100)
+    return `<div class="oa-audio-bus-row">
+      <span class="oa-audio-bus-lbl">${escapeHtml(label)}</span>
+      <button type="button" class="oa-sprite-mini-btn" data-audio-step="${key}" data-delta="-0.1">−</button>
+      <div class="oa-audio-meter"><div class="oa-audio-meter-fill" style="width:${pct}%"></div></div>
+      <span class="oa-audio-pct">${pct}%</span>
+      <button type="button" class="oa-sprite-mini-btn" data-audio-step="${key}" data-delta="0.1">+</button>
+    </div>`
+  }
+
+  host.innerHTML = `
+    <div class="oa-saveload-stage oa-coop-stage" data-arcanum-audio-modal="true">
+      <div class="oa-saveload-topbar"></div>
+      <div class="oa-coop-grid">
+        <div class="oa-coop-panel">
+          <h4>5-Bus Positional WebAudio Mixer (${mixer.muted ? 'MUTED' : 'ACTIVE'})</h4>
+          ${busRow('master', 'Master Bus', mixer.masterVolume)}
+          ${busRow('music', 'Chamber Music', mixer.categories.music)}
+          ${busRow('ambient', 'Steam & World Ambient', mixer.categories.ambient)}
+          ${busRow('sfx', 'Combat & Arcane SFX', mixer.categories.sfx)}
+          ${busRow('voice', 'NPC Dialogue Voice', mixer.categories.voice)}
+          <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="oa-coop-btn" data-audio-mute="1">${mixer.muted ? '🔊 Unmute Master' : '🔇 Mute Master'}</button>
+            <button type="button" class="oa-coop-btn" data-audio-test="ui:fate">✦ Audition Arcane Chime</button>
+            <button type="button" class="oa-coop-btn" data-audio-test="ambient:train">🚂 Audition Steam Locomotive</button>
+          </div>
+        </div>
+        <div class="oa-coop-panel">
+          <h4>Recent Positional Audio Cues (${recent.length})</h4>
+          <div class="oa-coop-quest-list">
+            ${
+              recent.length === 0
+                ? '<div class="oa-coop-muted">No audio cues triggered yet.</div>'
+                : recent
+                    .map(
+                      c =>
+                        `<div class="oa-coop-quest-row"><span>[${escapeHtml(c.category.toUpperCase())}] ${escapeHtml(c.soundId)}</span><strong>Gain ${Math.round(c.effectiveGain * 100)}% · Pan ${c.pan.toFixed(2)}</strong></div>`,
+                    )
+                    .join('')
+            }
+          </div>
+        </div>
+      </div>
+      <div class="oa-saveload-bottombar">
+        <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" data-audio-close="1" title="Back / Close (Esc)"></button>
+        <div class="oa-saveload-msgbox">
+          <div class="oa-save-new-row">
+            <button type="button" class="oa-sprite-mini-btn" data-open-party-modal="1">⚔ Co-op Party</button>
+            <button type="button" class="oa-sprite-mini-btn" data-open-options-modal="1">⚙ Game Options</button>
+          </div>
+        </div>
+        <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" data-audio-close="1" title="Return to Arcanum"></button>
+      </div>
+    </div>`
+
+  host.querySelectorAll<HTMLButtonElement>('[data-audio-close]').forEach(btn => {
+    btn.onclick = () => ctx.closeAllModalWindows()
+  })
+  host
+    .querySelector<HTMLButtonElement>('[data-open-party-modal]')
+    ?.addEventListener('click', () => ctx.openWindow('party'))
+  host
+    .querySelector<HTMLButtonElement>('[data-open-options-modal]')
+    ?.addEventListener('click', () => ctx.openWindow('options'))
+  host.querySelector<HTMLButtonElement>('[data-audio-mute]')?.addEventListener('click', () => {
+    ctx.controller.audio.updateMixer({ muted: !mixer.muted })
+    ctx.scheduleSync(0)
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-audio-step]').forEach(btn => {
+    btn.onclick = () => {
+      const bus = btn.getAttribute('data-audio-step')
+      const delta = Number(btn.getAttribute('data-delta') ?? '0')
+      if (bus === 'master') {
+        ctx.controller.audio.updateMixer({
+          masterVolume: Math.max(0, Math.min(1, Number((mixer.masterVolume + delta).toFixed(2)))),
+        })
+      } else if (bus === 'music' || bus === 'ambient' || bus === 'sfx' || bus === 'voice') {
+        const cur = mixer.categories[bus]
+        ctx.controller.audio.updateMixer({
+          categories: { [bus]: Math.max(0, Math.min(1, Number((cur + delta).toFixed(2)))) },
+        })
+      }
+      ctx.scheduleSync(0)
+    }
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-audio-test]').forEach(btn => {
+    btn.onclick = () => {
+      const sid = btn.getAttribute('data-audio-test') ?? 'ui:fate'
+      const cat = sid.startsWith('ambient:') ? 'ambient' : 'ui'
+      void ctx.controller.audio
+        .unlock()
+        .then(() => ctx.controller.receiveAudioCue({ version: 52, category: cat, soundId: sid }))
+        .then(() => ctx.scheduleSync(0))
+    }
+  })
+}
+
+export function renderSaveAndSystemModal(ctx: SaveCoopAudioRendererHost): void {
+  const mgr = ctx.client.guiManager
+  const saveWin = mgr.findWidget('saveLoadWin')
+  if (!saveWin) return
+  if (ctx.activeWindow === 'party') {
+    renderPartyAndCoopModal(ctx, saveWin)
+    return
+  }
+  if (ctx.activeWindow === 'audio') {
+    renderAudioMixerModal(ctx, saveWin)
+    return
+  }
+  saveWin.element?.setAttribute('data-arcanum-window', 'saves')
+  const slots = ctx.getSavedCampaignSlots()
+  const snap = ctx.controller.viewModel.snapshot
+  const activeSlot = slots.find(s => s.slot === ctx.state.saveSlotName) ?? null
+  const lv = activeSlot?.level ?? snap?.actor.level ?? 1
+  const portUrl = ctx.getPortraitAssetUrl(false)
+  const clientMapId = String((ctx.client as unknown as { map?: { id?: string } }).map?.id ?? 'Arcanum1-024-fixed')
+  const liveLocLabel =
+    clientMapId === 'Arcanum1-024-fixed'
+      ? (ctx.retailGameAreas[String(ctx.currentOverlandAreaId)]?.name ??
+        (snap?.overland.currentLocationId ?? 'shrouded-hills')
+          .replace(/^loc:/, '')
+          .replace(/-/g, ' ')
+          .replace(/\b\w/g, c => c.toUpperCase()))
+      : clientMapId
+  const locLabel = activeSlot?.locationLabel ?? liveLocLabel
+  const displaySlotName = activeSlot?.slot ?? (ctx.state.saveSlotName || 'Auto-Save')
+  const displayHeroName = activeSlot?.heroName ?? ctx.heroIdentity.name
+  const displayStory = ctx.describeStoryStateSummary(
+    activeSlot?.storyState ?? ctx.retailStoryState,
+    activeSlot?.mapId ?? clientMapId,
+  )
+  const displayDate = activeSlot?.savedAt ? activeSlot.savedAt.slice(0, 10) : '1/3/1885'
+  const displayTime =
+    activeSlot?.savedAt && activeSlot.savedAt.length > 11 ? activeSlot.savedAt.slice(11, 19) : '16:25:02'
+
+  // Full 800x600 Save/Load stage matching retail Wine capture 20261212T234005736761Z-parity-loadgame.png
+  const host = ensureOverlayHost(saveWin, 'save-system', { left: 0, top: 0, width: 800, height: 600 })
+  if (!host) return
+  if (
+    typeof document !== 'undefined' &&
+    host.contains(document.activeElement) &&
+    document.activeElement?.classList.contains('oa-save-input')
+  ) {
+    return
+  }
+
+  host.innerHTML = `
+    <div class="oa-saveload-stage">
+      <div class="oa-saveload-topbar"></div>
+      <div class="oa-saveload-mid">
+        <div class="oa-saveload-list" role="listbox" aria-label="Saved Games">
+          <button type="button" class="oa-saveload-row${!activeSlot ? ' is-selected' : ''}" data-select-slot="__new__">&lt;New Save Game&gt;</button>
+          ${
+            slots.length === 0
+              ? `<button type="button" class="oa-saveload-row" data-select-slot="Auto-Save">Auto-Save</button>`
+              : slots
+                  .map(
+                    s =>
+                      `<button type="button" class="oa-saveload-row${activeSlot?.slot === s.slot ? ' is-selected' : ''}" data-select-slot="${escapeHtml(s.slot)}" data-load-slot="${escapeHtml(s.slot)}">${escapeHtml(s.slot)}</button>`,
+                  )
+                  .join('')
+          }
+        </div>
+        <button type="button" class="oa-saveload-del-btn" data-del-slot="${activeSlot ? escapeHtml(activeSlot.slot) : ''}" ${activeSlot ? '' : 'disabled'} title="Delete Selected Save"></button>
+
+        <div class="oa-saveload-oval">
+          <div class="oa-saveload-oval-inner">
+            <div class="oa-saveload-oval-top">
+              <div class="oa-saveload-date">${escapeHtml(displayDate)}<br />${escapeHtml(displayTime)}</div>
+              <div class="oa-saveload-port">${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : ''}</div>
+              <div class="oa-saveload-level">Level ${lv}</div>
+            </div>
+            <div class="oa-saveload-meta-lines">
+              <div>${escapeHtml(displaySlotName)}</div>
+              <div>${escapeHtml(displayHeroName)}</div>
+              <div>${escapeHtml(locLabel)}</div>
+              <p class="oa-saveload-story">${escapeHtml(displayStory)}</p>
+            </div>
+          </div>
+          <div class="oa-saveload-oval-frame"></div>
+        </div>
+      </div>
+      <div class="oa-saveload-bottombar">
+        <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" data-save-back="1" title="Cancel / Back (Esc)"></button>
+        <div class="oa-saveload-msgbox">
+          <div class="oa-save-new-row">
+            <input type="text" class="oa-save-input" value="${escapeHtml(ctx.state.saveSlotName)}" aria-label="Save slot name" />
+            <button type="button" class="oa-sprite-mini-btn" data-save-new="1">Save</button>
+            <button type="button" class="oa-sprite-mini-btn" data-quicksave="1">F7 Save</button>
+            <button type="button" class="oa-sprite-mini-btn" data-quickload="1">F8 Load</button>
+            <button type="button" class="oa-sprite-mini-btn" data-ckpt-save="1">Checkpoint</button>
+          </div>
+        </div>
+        <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" data-save-accept="1" title="Save / Load Selected Slot"></button>
+      </div>
+    </div>`
+
+  const input = host.querySelector<HTMLInputElement>('.oa-save-input')
+  input?.addEventListener('input', () => {
+    ctx.state.saveSlotName = input.value.trim() || 'campaign-1'
+  })
+  host.querySelector<HTMLButtonElement>('[data-save-new]')?.addEventListener('click', () => {
+    void ctx.saveCampaignSlot(ctx.state.saveSlotName)
+  })
+  host.querySelector<HTMLButtonElement>('[data-save-accept]')?.addEventListener('click', () => {
+    if (activeSlot) void ctx.loadCampaignSlot(activeSlot.slot)
+    else void ctx.saveCampaignSlot(ctx.state.saveSlotName)
+  })
+  host.querySelector<HTMLButtonElement>('[data-save-back]')?.addEventListener('click', () => {
+    ctx.closeAllModalWindows()
+  })
+  host.querySelector<HTMLButtonElement>('[data-quicksave]')?.addEventListener('click', () => {
+    void ctx.saveCampaignSlot('quicksave')
+  })
+  host.querySelector<HTMLButtonElement>('[data-quickload]')?.addEventListener('click', () => {
+    void ctx.loadCampaignSlot('quicksave')
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-select-slot]').forEach(btn => {
+    btn.onclick = () => {
+      const s = btn.getAttribute('data-select-slot')
+      if (s === '__new__') {
+        ctx.state.saveSlotName = `save-${slots.length + 1}`
+        ctx.scheduleSync(0)
+      } else if (s) {
+        ctx.state.saveSlotName = s
+        ctx.scheduleSync(0)
+      }
+    }
+    btn.ondblclick = () => {
+      const s = btn.getAttribute('data-load-slot')
+      if (s) void ctx.loadCampaignSlot(s)
+    }
+  })
+  host.querySelector<HTMLButtonElement>('[data-del-slot]')?.addEventListener('click', e => {
+    const s = (e.currentTarget as HTMLElement).getAttribute('data-del-slot')
+    if (s) void ctx.deleteCampaignSlot(s)
+  })
+  host.querySelector<HTMLButtonElement>('[data-ckpt-save]')?.addEventListener('click', () => {
+    void ctx.client.saveCheckpoint()
+  })
+}
