@@ -316,12 +316,18 @@
   font-size: 11px;
   line-height: 14px;
   cursor: pointer;
-  opacity: 0.75;
+  opacity: 0;
+  transition: opacity 120ms ease;
 
   &:hover {
     opacity: 1;
     color: #fff;
   }
+}
+
+.oa-char-spell-tree-row:hover .oa-char-tree-bind,
+.oa-char-tree-bind:focus-visible {
+  opacity: 0.9;
 }
 
 .oa-char-tech-tree {
@@ -373,8 +379,8 @@
     height: 24px;
     flex: 0 0 24px;
     padding: 0;
-    border: 1px solid rgba(120, 120, 120, 0.45);
-    background-color: rgba(14, 14, 16, 0.55);
+    border: 1px solid rgba(120, 120, 120, 0.25);
+    background-color: transparent;
     background-repeat: no-repeat;
     background-position: 0 0;
     background-size: 72px 24px;
@@ -475,6 +481,19 @@
   width: 800px;
   height: 400px;
   background: url("asset://gui/sprites/saveloadbackground.png") center / 800px 400px no-repeat #080706;
+
+  // Original Arcanum.exe leaves the top-left circular medallion inset pure black.
+  &::before {
+    content: "";
+    position: absolute;
+    left: 84px;
+    top: 21px;
+    width: 74px;
+    height: 74px;
+    border-radius: 50%;
+    background: #030303;
+    pointer-events: none;
+  }
 }
 
 .oa-saveload-list {
@@ -627,8 +646,41 @@
 .oa-chargen-bio-hdr {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 8px;
+}
+
+.oa-chargen-shop-overlay {
+  position: absolute;
+  inset: 14px 28px;
+  z-index: 6;
+  background: linear-gradient(180deg, rgba(24, 18, 12, 0.96) 0%, rgba(12, 9, 6, 0.98) 100%);
+  border: 2px solid #9d7e3b;
+  box-shadow: inset 0 0 0 1px #3b2d18, 0 10px 32px rgba(0, 0, 0, 0.9);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+}
+
+.oa-chargen-shop-overlay-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(157, 126, 59, 0.45);
+  padding-bottom: 6px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 14px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #f6eed6;
+}
+
+.oa-chargen-shop-gold {
+  color: #f4d258;
+  font-size: 13px;
 }
 
 .oa-chargen-shop-toggle {
@@ -1997,9 +2049,9 @@ html[data-oa-parity-800x600="true"] {
   }
 
   #gui [data-id="characterEditor"] .oa-char-tech-hdr {
-    background: #09090b;
-    border: 1px solid #6b6b70;
-    padding: 2px 6px;
+    background: transparent;
+    border: none;
+    padding: 2px 6px 2px 30px;
   }
 
   .oa-modal-window-chrome--400 {

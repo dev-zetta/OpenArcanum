@@ -63,7 +63,6 @@
                   <div>Heal Rate: {{this.heroInitialStats.healRate}}</div>
                   <div>Poison Recovery: {{this.heroInitialStats.poisonRec}}</div>
                   <div>Reaction Modifier: {{this.heroInitialStats.reactMod}}</div>
-                  <div>Gold: {{this.chargenRemainingGold}} · Apt: {{this.heroInitialStats.aptitude}}</div>
                 </div>
               </div>
             </div>
@@ -71,12 +70,18 @@
             <div class="oa-pregen-bio-box">
               <div class="oa-pregen-stats-hdr oa-chargen-bio-hdr">
                 <span>{{this.heroLoreHeading}}</span>
-                <button type="button" class="oa-chargen-shop-toggle" data-chargen-open-shop {{on "click" this.toggleChargenShop}}>
-                  {{#if this.isChargenShopOpen}}Back to Lore{{else}}Shop Gear ({{this.chargenRemainingGold}}g){{/if}}
-                </button>
               </div>
-              {{#if this.isChargenShopOpen}}
-                <div class="oa-chargen-shop-list" data-arcanum-chargen-shop>
+              <div>{{this.heroLoreDescription}}</div>
+            </div>
+
+            {{#if this.isChargenShopOpen}}
+              <div class="oa-chargen-shop-overlay" data-arcanum-chargen-shop>
+                <div class="oa-chargen-shop-overlay-hdr">
+                  <span>Starting Shop — Outfitter</span>
+                  <span class="oa-chargen-shop-gold">{{this.chargenRemainingGold}} Gold</span>
+                  <button type="button" class="oa-chargen-shop-toggle" {{on "click" this.toggleChargenShop}}>Done</button>
+                </div>
+                <div class="oa-chargen-shop-list" style="overflow-y:auto;flex:1;">
                   {{#each this.chargenShopRows as |row|}}
                     <div class="oa-chargen-shop-row" data-shop-item={{row.itemId}}>
                       <span class="oa-chargen-shop-name">{{row.name}}</span>
@@ -89,16 +94,19 @@
                     </div>
                   {{/each}}
                 </div>
-              {{else}}
-                <div>{{this.heroLoreDescription}}</div>
-              {{/if}}
-            </div>
+              </div>
+            {{/if}}
           </div>
           <div class="oa-chargen-bottom oa-chargen-bottom--arrows">
             <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" title="Back to New Game Menu" {{on "click" (fn this.setMainMenuView "newgame")}}>
               <span class="oa-sr-only">Back to Main Menu</span>
             </button>
-            <div class="oa-chargen-bottom-hint">Choose your name, gender, race, background, and portrait. Click the green arrow to begin your adventure.</div>
+            <div class="oa-chargen-bottom-hint">
+              <div>Choose your name, gender, race, background, and portrait.</div>
+              <button type="button" class="oa-chargen-shop-toggle" style="margin-top:6px;" data-chargen-open-shop {{on "click" this.toggleChargenShop}}>
+                {{#if this.isChargenShopOpen}}Close Starting Shop{{else}}Starting Shop ({{this.chargenRemainingGold}}g){{/if}}
+              </button>
+            </div>
             <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" title="Begin Adventure" disabled={{this.starting}} {{on "click" this.beginWithCreatedHero}}>
               <span class="oa-sr-only">Begin Adventure</span>
             </button>

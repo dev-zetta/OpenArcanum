@@ -135,14 +135,15 @@ export function renderPauseMenu(ctx: SystemModalsRendererHost): void {
   const plaqueBtn = (act: string, label: string) =>
     `<button type="button" class="oa-troika-menu-btn" data-pause-act="${act}">${renderBitmapTextHtml(mgr, 'casablancaantique30font', label, { color: '#a41d14', hoverColor: '#f2321b', align: 'center' })}</button>`
 
+  // Original Arcanum.exe 5-item pause plaque spacing; Co-op Party sits cleanly below the 5 original items.
   host.innerHTML = `
-    <div class="oa-troika-plaque">
-      ${plaqueBtn('save', 'Save Game')}
-      ${plaqueBtn('load', 'Load Game')}
-      ${plaqueBtn('party', 'Co-op Party')}
-      ${plaqueBtn('options', 'Options')}
-      ${plaqueBtn('quit', 'Quit Game')}
-      ${plaqueBtn('continue', 'Continue')}
+    <div class="oa-troika-plaque" style="position:relative;">
+      ${plaqueBtn('save', 'SAVE GAME')}
+      ${plaqueBtn('load', 'LOAD GAME')}
+      ${plaqueBtn('options', 'OPTIONS')}
+      ${plaqueBtn('quit', 'QUIT GAME')}
+      ${plaqueBtn('continue', 'CONTINUE')}
+      <button type="button" class="oa-chargen-shop-toggle" style="position:absolute;bottom:-28px;left:50%;transform:translateX(-50%);white-space:nowrap;" data-pause-act="party">Co-op Party</button>
     </div>`
 
   host.querySelectorAll<HTMLButtonElement>('[data-pause-act]').forEach(btn => {

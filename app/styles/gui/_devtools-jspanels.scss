@@ -978,6 +978,12 @@
 }
 
 // Authentic 1:1 Pregen Hero Picker (`pregencharacterbase.png` matching Wine capture 20261012T032045579343Z-character-picker.png)
+.oa-chargen-stage--pregen {
+  border: none;
+  border-radius: 0;
+  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.92);
+}
+
 .oa-pregen-authentic {
   position: relative;
   width: 800px;
@@ -987,8 +993,8 @@
 
 .oa-pregen-portrait {
   position: absolute;
-  left: 97px;
-  top: 26px;
+  left: 96px;
+  top: 25px;
   width: 128px;
   height: 128px;
   object-fit: cover;
@@ -997,7 +1003,7 @@
 
 .oa-pregen-arrow {
   position: absolute;
-  top: 79px;
+  top: 80px;
   width: 24px;
   height: 24px;
   border: none;
@@ -1007,12 +1013,12 @@
   cursor: pointer;
 
   &--l {
-    left: 47px;
+    left: 46px;
     background-image: url("asset://gui/sprites/sldrbuttlarrow.png");
   }
 
   &--r {
-    left: 251px;
+    left: 248px;
     background-image: url("asset://gui/sprites/sldrbuttrarrow.png");
   }
 
@@ -1023,10 +1029,13 @@
 
 .oa-pregen-oval {
   position: absolute;
-  left: 42px;
-  width: 238px;
-  height: 26px;
-  line-height: 26px;
+  left: 41px;
+  width: 239px;
+  height: 23px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   text-align: center;
   font-family: Georgia, "Times New Roman", serif;
   font-size: 13px;
@@ -1035,10 +1044,10 @@
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
   pointer-events: none;
 
-  &--name { top: 181px; font-size: 14px; letter-spacing: 0.04em; text-transform: uppercase; }
-  &--gender { top: 235px; }
-  &--race { top: 289px; }
-  &--bg { top: 343px; }
+  &--name { top: 182px; font-size: 14px; letter-spacing: 0.04em; text-transform: uppercase; }
+  &--gender { top: 238px; height: 22px; }
+  &--race { top: 288px; height: 22px; }
+  &--bg { top: 338px; height: 22px; }
 }
 
 .oa-pregen-stats-box {
@@ -1057,9 +1066,11 @@
   text-align: center;
   font-size: 15px;
   font-weight: 700;
+  font-variant: small-caps;
+  text-transform: uppercase;
   color: #f6eed6;
   margin-bottom: 4px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
 }
 
 .oa-pregen-stats-cols {
@@ -1093,7 +1104,7 @@
 
 .oa-chargen-round-btn {
   position: absolute;
-  top: 46px;
+  top: 48px;
   width: 64px;
   height: 64px;
   border: none;
@@ -1103,12 +1114,12 @@
   cursor: pointer;
 
   &--back {
-    left: 69px;
+    left: 65px;
     background-image: url("asset://gui/sprites/backbut.png");
   }
 
   &--next {
-    right: 67px;
+    right: 63px;
     background-image: url("asset://gui/sprites/nextbut.png");
   }
 
