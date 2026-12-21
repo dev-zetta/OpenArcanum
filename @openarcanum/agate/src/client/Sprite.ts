@@ -969,6 +969,7 @@ export default class Sprite {
    */
   setData(data: unknown) {
     this.data = data
+    this.iso.updateDepth()
     this.refreshTerrainPresentation()
     this.refreshWallOcclusionPresentation()
     this.refreshRoofOcclusionPresentation()

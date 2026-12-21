@@ -466,29 +466,86 @@ export default class IsoSprite extends PIXI.Sprite {
   set isoDepth(_depth: number) {}
 
   updateDepth() {
-    // Order primarily by projected isometric ground row (`ground.y`, 20px per tile),
-    // keeping `offset.y` strictly as a sub-tile tiebreaker so wall decorations stay
-    // in front of their own wall without large artwork offsets pushing staircases or
-    // actors across tile-row boundaries in front of foreground walls.
-    // Arcanum.exe object_render (0x0043B390) places OF_FLAT objects in a lower
-    // Z-band below all standing non-flat objects, and 0x004F20A0 places Flat
-    // Scenery.UnderAll below ordinary Flat objects.
-    const ground = this.projector.projectXY(this._isoPosition)
-    const subTileOffset = this.offset ? Math.max(-450, Math.min(450, this.offset.y * 4)) : 0
-    let depth = ground.y * 100 + subTileOffset
-    const entity = (
+    // Authentic Arcanum.exe render order:
+    // 1. object_render (0x0043B390) scans visible sectors strictly by (tileY, tileX)
+    //    and assigns OF_FLAT objects to a lower Z-band below standing non-flat objects.
+    // 2. Tile-list insertion (0x004F20A0 / 0x004F2230) orders Flat Scenery.UnderAll
+    //    below ordinary Flat objects, places Wall before Portal on the same tile, and
+    //    keys Wall/Portal by rotation (2..5 foreground +19, else background -20) rather
+    //    than screen offset.
+    // 3. Scene.ts shifts NorthWest/NorthEast Wall & Portal isoX/isoY by -40 for sprite
+    //    anchoring, so depth must use the entity's unshifted logical tile (location.x/y).
+    const wrapper = (
       this as IsoSprite & {
         data?: {
+          stage?: string
+          meta?: { rawId?: number; side?: number }
           data?: {
-            base?: { type?: string; flags?: { has?(flag: string): boolean } }
+            base?: {
+              type?: string
+              location?: { x?: number; y?: number }
+              offset?: { x?: number; y?: number }
+              flags?: { has?(flag: string): boolean }
+            }
             scenery?: { flags?: { has?(flag: string): boolean } }
           }
         }
       }
-    ).data?.data
+    ).data
+    const entity = wrapper?.data
+    const entityType = entity?.base?.type
+    const isWallOrPortal = entityType === 'Wall' || entityType === 'Portal'
+
+    let tileX = this._isoPosition.x / 40
+    let tileY = this._isoPosition.y / 40
+    if (
+      isWallOrPortal &&
+      typeof entity?.base?.location?.x === 'number' &&
+      Number.isFinite(entity.base.location.x) &&
+      typeof entity?.base?.location?.y === 'number' &&
+      Number.isFinite(entity.base.location.y)
+    ) {
+      tileX = entity.base.location.x
+      tileY = entity.base.location.y
+    }
+
+    const row = Math.round(tileY)
+    const col = Math.round(tileX)
+    const fracX = tileX - col
+    const fracY = tileY - row
+
+    let subTileOffset = 0
+    if (isWallOrPortal) {
+      let foregroundWall = false
+      const rawId = wrapper?.meta?.rawId
+      if (typeof rawId === 'number' && Number.isFinite(rawId)) {
+        const rotation = (rawId >>> 11) & 7
+        foregroundWall = rotation >= 2 && rotation <= 5
+      } else if (typeof wrapper?.meta?.side === 'number') {
+        foregroundWall = wrapper.meta.side >= 2 && wrapper.meta.side <= 5
+      } else if (typeof wrapper?.stage === 'string') {
+        foregroundWall =
+          wrapper.stage === 'East' ||
+          wrapper.stage === 'SouthEast' ||
+          wrapper.stage === 'South' ||
+          wrapper.stage === 'SouthWest'
+      }
+      subTileOffset = (foregroundWall ? 19 : -20) * 4 + (entityType === 'Wall' ? -0.5 : 0.5)
+    } else {
+      const rawOffsetY =
+        typeof entity?.base?.offset?.y === 'number' && Number.isFinite(entity.base.offset.y)
+          ? entity.base.offset.y
+          : this.offset
+            ? this.offset.y
+            : 0
+      const effectiveY = rawOffsetY + (fracX + fracY) * 20
+      subTileOffset = Math.max(-450, Math.min(450, effectiveY * 4))
+    }
+
+    let depth = row * 10_000_000 + col * 1_000 + subTileOffset
     if (entity?.base?.flags?.has?.('Flat') === true) {
-      const underAll = entity.base.type === 'Scenery' && entity.scenery?.flags?.has?.('UnderAll') === true
-      depth -= underAll ? 2_000_000_000 : 1_000_000_000
+      const underAll = entityType === 'Scenery' && entity.scenery?.flags?.has?.('UnderAll') === true
+      depth -= underAll ? 200_000_000_000 : 100_000_000_000
     }
     this.zIndex = depth
     this._depthChanged = false

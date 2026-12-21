@@ -1228,6 +1228,104 @@ test('IsoSprite places Flat and Flat+UnderAll objects into lower depth bands acr
   }
 })
 
+test('IsoSprite matches Arcanum.exe (0043B390/004F20A0) scanline, unshifted wall tile, and within-tile order', () => {
+  const isometric = {
+    projector: { projectXY: (p: { x: number; y: number }) => ({ x: p.x - p.y, y: (p.x + p.y) * 0.5 }) },
+  }
+  const flags = (values: string[]) => {
+    const result = new engine.Flags()
+    result.set(values)
+    return result
+  }
+  const makeIso = (
+    isoTileX: number,
+    isoTileY: number,
+    opts: {
+      type: string
+      location?: { x: number; y: number }
+      offset?: { x: number; y: number }
+      stage?: string
+      rawId?: number
+      baseFlags?: string[]
+    },
+  ) => {
+    const iso = new engine.IsoSprite(isometric)
+    iso._isoPosition.x = isoTileX * 40
+    iso._isoPosition.y = isoTileY * 40
+    iso.offset = opts.offset ?? { x: 0, y: 0 }
+    iso.data = {
+      stage: opts.stage,
+      meta: opts.rawId !== undefined ? { rawId: opts.rawId } : {},
+      data: {
+        base: {
+          type: opts.type,
+          location: opts.location ?? { x: isoTileX, y: isoTileY },
+          offset: opts.offset ?? { x: 0, y: 0 },
+          flags: flags(opts.baseFlags ?? []),
+        },
+      },
+    }
+    iso.updateDepth()
+    return iso
+  }
+
+  // Bates Mansion Lev 1 foyer: right grand staircase at (97, 101) vs anchor-shifted NorthWest wall at (98, 101)
+  const rightStaircase = makeIso(97, 101, { type: 'Scenery', offset: { x: 15, y: 10 } })
+  const interiorWall = makeIso(97, 101, {
+    type: 'Wall',
+    location: { x: 98, y: 101 },
+    offset: { x: 0, y: -20 },
+    stage: 'NorthWest',
+  })
+  const wallOnSameTile = makeIso(97, 100, {
+    type: 'Wall',
+    location: { x: 98, y: 100 },
+    stage: 'NorthWest',
+  })
+  const portalOnSameTile = makeIso(97, 100, {
+    type: 'Portal',
+    location: { x: 98, y: 100 },
+    stage: 'NorthWest',
+  })
+  const paintingOnSameTile = makeIso(98, 100, {
+    type: 'Scenery',
+    offset: { x: 9, y: -6 },
+  })
+  const actorOnFgTile = makeIso(90, 105, { type: 'Pc', offset: { x: 0, y: 0 } })
+  const foregroundWall = makeIso(90, 105, {
+    type: 'Wall',
+    location: { x: 90, y: 105 },
+    stage: 'SouthWest',
+  })
+
+  try {
+    assert.ok(
+      rightStaircase.zIndex < interiorWall.zIndex,
+      'anchor-shifted NorthWest wall at (98,101) renders in front of grand staircase at (97,101)',
+    )
+    assert.ok(
+      wallOnSameTile.zIndex < portalOnSameTile.zIndex,
+      'Wall renders before Portal on the same tile (0x004F20A0)',
+    )
+    assert.ok(
+      portalOnSameTile.zIndex < paintingOnSameTile.zIndex,
+      'wall painting renders in front of its NorthWest wall/portal on the same tile',
+    )
+    assert.ok(
+      actorOnFgTile.zIndex < foregroundWall.zIndex,
+      'foreground SouthWest wall renders in front of standing actor on the same tile',
+    )
+  } finally {
+    rightStaircase.destroy()
+    interiorWall.destroy()
+    wallOnSameTile.destroy()
+    portalOnSameTile.destroy()
+    paintingOnSameTile.destroy()
+    actorOnFgTile.destroy()
+    foregroundWall.destroy()
+  }
+})
+
 test('Render auto-loops multi-frame Scenery with Meta.animated=false unless Scenery.flags has NoAutoAnimate', () => {
   const flags = (values: string[]) => {
     const result = new engine.Flags()
