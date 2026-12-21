@@ -35,6 +35,18 @@ export interface RetailDisciplineEntry {
   readonly description: string
 }
 
+export interface RetailSkillEntry {
+  readonly id: string
+  readonly name: string
+  readonly description: string
+}
+
+export interface RetailBackgroundEntry {
+  readonly id: string
+  readonly name: string
+  readonly description: string
+}
+
 export interface LoadedArchiveLore {
   readonly quests: Readonly<Record<string, string>>
   readonly questsDumb: Readonly<Record<string, string>>
@@ -49,6 +61,10 @@ export interface LoadedArchiveLore {
   readonly spellColleges: Readonly<Record<string, RetailSpellCollegeEntry>>
   readonly disciplines: Readonly<Record<string, RetailDisciplineEntry>>
   readonly disciplineLevels: readonly string[]
+  readonly skills: Readonly<Record<string, RetailSkillEntry>>
+  readonly skillLevels: readonly string[]
+  readonly experienceLevels: Readonly<Record<number, number>>
+  readonly backgrounds: Readonly<Record<string, RetailBackgroundEntry>>
   readonly loadedFromArchive: boolean
 }
 
@@ -66,6 +82,10 @@ const EMPTY_LORE: LoadedArchiveLore = Object.freeze({
   spellColleges: {},
   disciplines: {},
   disciplineLevels: [],
+  skills: {},
+  skillLevels: [],
+  experienceLevels: {},
+  backgrounds: {},
   loadedFromArchive: false,
 })
 
@@ -147,6 +167,10 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       collegeDoc,
       discDoc,
       discLevelDoc,
+      skillDoc,
+      skillLevelDoc,
+      xpLevelDoc,
+      backgroundDoc,
     ] = await Promise.all([
       fetchJsonSafe('asset://mes/Arcanum/GameQuestLog.json'),
       fetchJsonSafe('asset://mes/Arcanum/GameQuestLogDumb.json'),
@@ -161,6 +185,10 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       fetchJsonSafe('asset://mes/SpellCollege.json'),
       fetchJsonSafe('asset://mes/Discipline.json'),
       fetchJsonSafe('asset://mes/DisciplineLevel.json'),
+      fetchJsonSafe('asset://mes/Skill.json'),
+      fetchJsonSafe('asset://mes/SkillLevel.json'),
+      fetchJsonSafe('asset://mes/ExperienceLevel.json'),
+      fetchJsonSafe('asset://mes/GameBackground.json'),
     ])
 
     const quests = indexTextRows(questDoc, 'GameQuestLog', 'text')
@@ -257,12 +285,81 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       }
     }
 
+    const skills: Record<string, RetailSkillEntry> = {}
+    const skRows = skillDoc?.Skill
+    if (Array.isArray(skRows)) {
+      for (const row of skRows) {
+        if (!row || typeof row !== 'object') continue
+        const rec = row as Record<string, unknown>
+        const id = typeof rec.id === 'string' || typeof rec.id === 'number' ? String(rec.id).trim() : ''
+        const name = typeof rec.name === 'string' ? rec.name.trim() : ''
+        const description = typeof rec.description === 'string' ? rec.description.trim() : ''
+        if (id && name) {
+          const entry: RetailSkillEntry = { id, name, description }
+          const lower = name.toLowerCase()
+          skills[id] = entry
+          skills[lower] = entry
+          skills[lower.replace(/\s+/g, '-')] = entry
+          skills[lower.replace(/\s+/g, '_')] = entry
+          skills[lower.replace(/[^a-z0-9]+/g, '')] = entry
+        }
+      }
+    }
+
+    const skillLevels: string[] = []
+    const slRows = skillLevelDoc?.SkillLevel
+    if (Array.isArray(slRows)) {
+      for (const row of slRows) {
+        if (!row || typeof row !== 'object') continue
+        const rec = row as Record<string, unknown>
+        const idx = Number(rec.id)
+        const name = typeof rec.name === 'string' ? rec.name.trim() : ''
+        if (Number.isInteger(idx) && idx >= 0 && name) {
+          skillLevels[idx] = name
+        }
+      }
+    }
+
+    const experienceLevels: Record<number, number> = {}
+    const xpRows = xpLevelDoc?.ExperienceLevel
+    if (Array.isArray(xpRows)) {
+      for (const row of xpRows) {
+        if (!row || typeof row !== 'object') continue
+        const rec = row as Record<string, unknown>
+        const level = Number(rec.level)
+        const minimum = Number(rec.minimum)
+        if (Number.isInteger(level) && level >= 1 && Number.isFinite(minimum) && minimum >= 0) {
+          experienceLevels[level] = Math.trunc(minimum)
+        }
+      }
+    }
+
+    const backgrounds: Record<string, RetailBackgroundEntry> = {}
+    const bgRows = backgroundDoc?.GameBackground
+    if (Array.isArray(bgRows)) {
+      for (const row of bgRows) {
+        if (!row || typeof row !== 'object') continue
+        const rec = row as Record<string, unknown>
+        const id = typeof rec.id === 'string' || typeof rec.id === 'number' ? String(rec.id).trim() : ''
+        const rawText = typeof rec.text === 'string' ? rec.text.trim() : ''
+        if (!id || !rawText) continue
+        const parts = rawText.split(/\s{2,}/)
+        const name = (parts[0] ?? rawText).trim()
+        const description = parts.length > 1 ? parts.slice(1).join(' ').trim() : rawText
+        const entry: RetailBackgroundEntry = { id, name, description }
+        backgrounds[id] = entry
+        backgrounds[name.toLowerCase()] = entry
+        backgrounds[name.toLowerCase().replace(/[^a-z0-9]+/g, '-')] = entry
+      }
+    }
+
     const loadedFromArchive =
       Object.keys(quests).length > 0 ||
       Object.keys(reputations).length > 0 ||
       Object.keys(storyStates).length > 0 ||
       Object.keys(books).length > 0 ||
-      Object.keys(spells).length > 0
+      Object.keys(spells).length > 0 ||
+      Object.keys(skills).length > 0
 
     const loaded: LoadedArchiveLore = Object.freeze({
       quests,
@@ -278,6 +375,10 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       spellColleges,
       disciplines,
       disciplineLevels,
+      skills,
+      skillLevels,
+      experienceLevels,
+      backgrounds,
       loadedFromArchive,
     })
     cachedLoreSync = loaded
@@ -375,4 +476,60 @@ export function resolveRetailDisciplineRankTitle(
   if (lore.disciplineLevels.length === 0) return null
   const idx = Math.max(0, Math.min(lore.disciplineLevels.length - 1, Math.trunc(learnedDegrees)))
   return lore.disciplineLevels[idx] ?? null
+}
+
+export function resolveRetailSkillDescription(
+  skillIdOrName: string | number,
+  lore: LoadedArchiveLore = cachedLoreSync,
+): string | null {
+  const raw = String(skillIdOrName).trim()
+  if (!raw) return null
+  const lower = raw.toLowerCase()
+  const compact = lower.replace(/[^a-z0-9]+/g, '')
+  return (
+    lore.skills[raw]?.description ??
+    lore.skills[lower]?.description ??
+    lore.skills[compact]?.description ??
+    null
+  )
+}
+
+export function resolveRetailSkillLevelLabel(
+  tier: 'apprentice' | 'expert' | 'master' | 1 | 2 | 3,
+  lore: LoadedArchiveLore = cachedLoreSync,
+): string | null {
+  const idx =
+    tier === 'apprentice' || tier === 1
+      ? 0
+      : tier === 'expert' || tier === 2
+        ? 1
+        : tier === 'master' || tier === 3
+          ? 2
+          : -1
+  if (idx < 0) return null
+  return lore.skillLevels[idx] ?? null
+}
+
+export function resolveRetailXpThreshold(
+  level: number,
+  lore: LoadedArchiveLore = cachedLoreSync,
+): number | null {
+  const lv = Math.trunc(level)
+  const val = lore.experienceLevels[lv]
+  return typeof val === 'number' && Number.isFinite(val) ? val : null
+}
+
+export function resolveRetailBackgroundLore(
+  nameOrId: string,
+  lore: LoadedArchiveLore = cachedLoreSync,
+): RetailBackgroundEntry | null {
+  const raw = nameOrId.trim()
+  if (!raw) return null
+  const lower = raw.toLowerCase()
+  return (
+    lore.backgrounds[raw] ??
+    lore.backgrounds[lower] ??
+    lore.backgrounds[lower.replace(/[^a-z0-9]+/g, '-')] ??
+    null
+  )
 }

@@ -171,6 +171,7 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'read-written-document',
   'evaluate-college-mastery',
   'command-summoned-ally',
+  'evaluate-companion-ai-turn',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -459,6 +460,20 @@ export default class BetaGameplayRuntime {
       upkeepFatigue: number
       order: 'attack' | 'guard' | 'follow' | 'wait'
       active: boolean
+    }>
+  >()
+  readonly _companionAiStates = new Map<
+    string,
+    Array<{
+      name: string
+      aptitude: number
+      role: 'healer' | 'melee' | 'ranged' | 'mage'
+      autoHealEnabled: boolean
+      salvesRemaining: number
+      manaFatigue: number
+      resurrectCount: number
+      healsPerformed: number
+      attacksPerformed: number
     }>
   >()
   _activeEncounter: BetaOverlandEncounterSnapshot | null = null
@@ -1070,6 +1085,7 @@ export default class BetaGameplayRuntime {
         readDocuments: this._readDocuments,
         masteredColleges: this._masteredColleges,
         summonedAllies: this._summonedAllies,
+        companionAiStates: this._companionAiStates,
       }
       const lootState = { coopLootTurnIndex: this._coopLootTurnIndex }
       const extendedOutcome = executeExtendedRpgCommand(type, raw, ctx, actor, {
@@ -1138,6 +1154,7 @@ export default class BetaGameplayRuntime {
         readDocuments: this._readDocuments,
         masteredColleges: this._masteredColleges,
         summonedAllies: this._summonedAllies,
+        companionAiStates: this._companionAiStates,
       }),
     }
   }
@@ -1248,6 +1265,7 @@ export default class BetaGameplayRuntime {
         readDocuments: this._readDocuments,
         masteredColleges: this._masteredColleges,
         summonedAllies: this._summonedAllies,
+        companionAiStates: this._companionAiStates,
       },
       raw.extended,
     )

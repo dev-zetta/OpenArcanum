@@ -949,6 +949,9 @@ export class AuthoritativeGuiBridge {
   commandSummonedAlly(...args: Parameters<BetaRpcActions['commandSummonedAlly']>): ReturnType<BetaRpcActions['commandSummonedAlly']> {
     return this.betaActions.commandSummonedAlly(...args)
   }
+  evaluateCompanionAiTurn(...args: Parameters<BetaRpcActions['evaluateCompanionAiTurn']>): ReturnType<BetaRpcActions['evaluateCompanionAiTurn']> {
+    return this.betaActions.evaluateCompanionAiTurn(...args)
+  }
   async openRetailWrittenArchive(kind: 'book' | 'note' | 'telegram', docId: number, title?: string): Promise<{ ok: boolean; pages: number; title: string }> {
     const lore = await loadArchiveLoreCatalog()
     const pages = resolveRetailWrittenPages(kind, docId, lore)

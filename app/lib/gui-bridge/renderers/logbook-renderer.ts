@@ -6,6 +6,7 @@ import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
 import { ensureOverlayHost, escapeHtml, setOverlayHtml } from '../dom-helpers'
 import {
   getLoadedArchiveLoreSync,
+  resolveRetailBackgroundLore,
   resolveRetailQuestLogText,
   resolveRetailStoryStateText,
 } from '../data/archive-lore-catalog'
@@ -262,8 +263,14 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
     case 'BackGrnd': {
       const bgId = snap?.actor.backgroundId ?? 'none'
       const bg = ArcanumHudController.catalogs.backgrounds.find(b => b.id === bgId)
-      leftPageHtml = `<div class="oa-book-entry"><strong>${escapeHtml(bg?.name ?? 'Zephyr Survivor')}</strong></div>
-        <p class="oa-book-muted">${escapeHtml(bg?.description ?? 'Sole survivor of the IFS Zephyr crash in the mountains above Shrouded Hills.')}</p>`
+      const archiveBg = resolveRetailBackgroundLore(bg?.name ?? bgId)
+      const bgTitle = archiveBg?.name ?? bg?.name ?? 'Zephyr Survivor'
+      const bgDesc =
+        archiveBg?.description ??
+        bg?.description ??
+        'Sole survivor of the IFS Zephyr crash in the mountains above Shrouded Hills.'
+      leftPageHtml = `<div class="oa-book-entry"><strong>${escapeHtml(bgTitle)}</strong></div>
+        <p class="oa-book-muted">${escapeHtml(bgDesc)}</p>`
       rightPageHtml = `<h5 class="oa-book-subhdr">Choose / Apply Background</h5>
         <div class="oa-book-scroll" style="max-height:220px">
           ${ArcanumHudController.catalogs.backgrounds

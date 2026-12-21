@@ -118,6 +118,18 @@ export interface SummonedAllyRecord {
   active: boolean
 }
 
+export interface CompanionAiStateRecord {
+  name: string
+  aptitude: number
+  role: 'healer' | 'melee' | 'ranged' | 'mage'
+  autoHealEnabled: boolean
+  salvesRemaining: number
+  manaFatigue: number
+  resurrectCount: number
+  healsPerformed: number
+  attacksPerformed: number
+}
+
 export interface BetaExtendedCampaignCheckpoint {
   readonly weather?: WeatherKind
   readonly townBounties?: readonly [string, TownBountyRecord][]
@@ -135,6 +147,7 @@ export interface BetaExtendedCampaignCheckpoint {
   readonly readDocuments?: readonly [string, ReadDocumentRecord[]][]
   readonly masteredColleges?: readonly [string, string[]][]
   readonly summonedAllies?: readonly [string, SummonedAllyRecord[]][]
+  readonly companionAiStates?: readonly [string, CompanionAiStateRecord[]][]
 }
 
 export interface BetaExtendedRuntimeMaps {
@@ -154,6 +167,7 @@ export interface BetaExtendedRuntimeMaps {
   readonly readDocuments: Map<string, ReadDocumentRecord[]>
   readonly masteredColleges: Map<string, string[]>
   readonly summonedAllies: Map<string, SummonedAllyRecord[]>
+  readonly companionAiStates: Map<string, CompanionAiStateRecord[]>
 }
 
 export function exportExtendedCampaignCheckpoint(maps: BetaExtendedRuntimeMaps): BetaExtendedCampaignCheckpoint {
@@ -174,6 +188,7 @@ export function exportExtendedCampaignCheckpoint(maps: BetaExtendedRuntimeMaps):
     readDocuments: [...maps.readDocuments.entries()].map(([k, v]) => [k, v.map(d => ({ ...d }))]),
     masteredColleges: [...maps.masteredColleges.entries()].map(([k, v]) => [k, [...v]]),
     summonedAllies: [...maps.summonedAllies.entries()].map(([k, v]) => [k, v.map(a => ({ ...a }))]),
+    companionAiStates: [...maps.companionAiStates.entries()].map(([k, v]) => [k, v.map(c => ({ ...c }))]),
   }
 }
 
@@ -249,6 +264,11 @@ export function importExtendedCampaignCheckpoint(
     maps.summonedAllies.clear()
     for (const [k, v] of ext.summonedAllies)
       maps.summonedAllies.set(k, v.map((a: SummonedAllyRecord) => ({ ...a })))
+  }
+  if (Array.isArray(ext.companionAiStates)) {
+    maps.companionAiStates.clear()
+    for (const [k, v] of ext.companionAiStates)
+      maps.companionAiStates.set(k, v.map((c: CompanionAiStateRecord) => ({ ...c })))
   }
   return nextWeather
 }

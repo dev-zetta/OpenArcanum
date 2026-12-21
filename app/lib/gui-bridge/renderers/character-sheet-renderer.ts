@@ -10,7 +10,10 @@ import {
   getLoadedArchiveLoreSync,
   resolveRetailCollegeInfo,
   resolveRetailDisciplineRankTitle,
+  resolveRetailSkillDescription,
+  resolveRetailSkillLevelLabel,
   resolveRetailSpellDescription,
+  resolveRetailXpThreshold,
 } from '../data/archive-lore-catalog'
 import type { resolveCompanionProfile as resolveCompanionProfileFn } from '../data/companion-profiles'
 import {
@@ -124,7 +127,7 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
       const cp = snap?.actor.unspentPoints ?? liveCp
       const lv = snap?.actor.level ?? 1
       const xp = snap?.actor.experiencePoints ?? 0
-      const { nextThreshold } = arcanumXpProgress(xp, lv)
+      const nextThreshold = resolveRetailXpThreshold(lv + 1) ?? arcanumXpProgress(xp, lv).nextThreshold
       const xpNext = Math.max(0, nextThreshold - xp)
       const portUrl = ctx.getPortraitAssetUrl(false)
       const heroNameBmp = renderBitmapTextHtml(mgr, 'morph15font', ctx.heroIdentity.name, { color: '#f4d258' })
@@ -372,20 +375,30 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
     if (compProf) {
       const cSk = compProf.skills[def.id] ?? { ranks: 0, training: 'none' as const }
       const train = cSk.training
-      gauge.setTitle(`${def.title}${train !== 'none' ? ` (${train[0]!.toUpperCase()})` : ''}`)
+      const trainLabel = train !== 'none' ? (resolveRetailSkillLevelLabel(train) ?? train) : null
+      gauge.setTitle(`${def.title}${trainLabel ? ` (${trainLabel[0]!.toUpperCase()})` : ''}`)
       gauge.setSkillId(def.id)
       gauge.setValue(Math.min(100, cSk.ranks * 20))
+      const skDesc = resolveRetailSkillDescription(def.title) ?? resolveRetailSkillDescription(def.id)
+      if (gauge.element instanceof HTMLElement && skDesc) {
+        gauge.element.title = `${def.title}${trainLabel ? ` (${trainLabel})` : ''}: ${skDesc}`
+      }
     } else {
       const liveRow = liveSkillRows.find(r => r.id === def.id)
       const effSkill = ctx.getEffectiveSkillState(def.id)
       const train = effSkill.training
+      const trainLabel = train !== 'none' ? (resolveRetailSkillLevelLabel(train) ?? train) : null
       const betaFillPct = Math.min(100, effSkill.ranks * 20)
       const fillPct = liveRow
         ? Math.max(betaFillPct, Math.min(100, Math.max(0, Math.round((liveRow.value / liveRow.maximum) * 100))))
         : betaFillPct
-      gauge.setTitle(`${def.title}${train !== 'none' ? ` (${train[0]!.toUpperCase()})` : ''}`)
+      gauge.setTitle(`${def.title}${trainLabel ? ` (${trainLabel[0]!.toUpperCase()})` : ''}`)
       gauge.setSkillId(def.id)
       gauge.setValue(fillPct)
+      const skDesc = resolveRetailSkillDescription(def.title) ?? resolveRetailSkillDescription(def.id)
+      if (gauge.element instanceof HTMLElement && skDesc) {
+        gauge.element.title = `${def.title}${trainLabel ? ` (${trainLabel})` : ''}: ${skDesc}`
+      }
     }
   }
 

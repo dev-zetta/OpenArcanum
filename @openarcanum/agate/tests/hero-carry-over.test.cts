@@ -1501,3 +1501,129 @@ test('Milestone X: Tulla College Mastery half-fatigue upkeep and Summoned Ally /
     assert.equal(r.activeSummonCount, 2)
   }
 })
+
+test('Milestone Y: Authoritative Companion Combat, Auto-Heal (Magickal vs Tech Salve), Tech Interference & Resurrect AI', () => {
+  const runtime = makeRuntime()
+
+  // 1. Magickal healer (Virgil, aptitude +30) auto-heals an injured hero (<60% HP) with Minor Healing
+  const virgilHeal = runtime.executeCommand(
+    'evaluate-companion-ai-turn',
+    {
+      companionName: 'Virgil',
+      aptitude: 30,
+      role: 'healer',
+      targetHp: 12,
+      targetMaxHp: 40,
+      targetTechAptitude: 0,
+      manaFatigue: 60,
+    },
+    ctxFor(),
+  )
+  assert.equal(virgilHeal.ok, true)
+  if (virgilHeal.ok) {
+    const r = virgilHeal.result as Record<string, unknown>
+    assert.equal(r.actionTaken, 'cast-heal')
+    assert.equal(r.spellName, 'Minor Healing')
+    assert.ok((r.healAmount as number) >= 20)
+    assert.equal(r.fatigueSpent, 10)
+    assert.equal(r.remainingFatigue, 50)
+  }
+
+  // 2. Magickal heal fizzles on a heavily technological hero (targetTechAptitude <= -50)
+  const fizzle = runtime.executeCommand(
+    'evaluate-companion-ai-turn',
+    {
+      companionName: 'Virgil',
+      aptitude: 30,
+      role: 'healer',
+      targetHp: 10,
+      targetMaxHp: 40,
+      targetTechAptitude: -70,
+    },
+    ctxFor(),
+  )
+  assert.equal(fizzle.ok, true)
+  if (fizzle.ok) {
+    const r = fizzle.result as Record<string, unknown>
+    assert.equal(r.actionTaken, 'heal-fizzled')
+    assert.equal(r.techInterference, true)
+    assert.equal(r.healAmount, 0)
+  }
+
+  // 3. Technological companion (Jayna Stiles, aptitude -45) applies Healing Salve with 0 fatigue even on tech hero
+  const jaynaSalve = runtime.executeCommand(
+    'evaluate-companion-ai-turn',
+    {
+      companionName: 'Jayna Stiles',
+      aptitude: -45,
+      role: 'healer',
+      targetHp: 10,
+      targetMaxHp: 40,
+      targetTechAptitude: -70,
+      salvesRemaining: 3,
+    },
+    ctxFor(),
+  )
+  assert.equal(jaynaSalve.ok, true)
+  if (jaynaSalve.ok) {
+    const r = jaynaSalve.result as Record<string, unknown>
+    assert.equal(r.actionTaken, 'apply-salve')
+    assert.equal(r.fatigueSpent, 0)
+    assert.equal(r.salvesRemaining, 2)
+    assert.ok((r.healAmount as number) >= 20)
+  }
+
+  // 4. Virgil resurrects a downed hero (restores 50% max HP, costs 25 FT)
+  const resurrect = runtime.executeCommand(
+    'evaluate-companion-ai-turn',
+    {
+      companionName: 'Virgil',
+      aptitude: 30,
+      role: 'healer',
+      targetDowned: true,
+      targetHp: 0,
+      targetMaxHp: 40,
+    },
+    ctxFor(),
+  )
+  assert.equal(resurrect.ok, true)
+  if (resurrect.ok) {
+    const r = resurrect.result as Record<string, unknown>
+    assert.equal(r.actionTaken, 'resurrect')
+    assert.equal(r.restoredHp, 20)
+    assert.equal(r.fatigueSpent, 25)
+  }
+
+  // 5. When party HP is healthy (>= 60%), companion executes combat strike against enemy
+  const strike = runtime.executeCommand(
+    'evaluate-companion-ai-turn',
+    {
+      companionName: 'Virgil',
+      aptitude: 30,
+      role: 'healer',
+      targetHp: 38,
+      targetMaxHp: 40,
+      enemyName: 'Kite Shaman',
+      enemyAc: 20,
+      attackDamage: 15,
+    },
+    ctxFor(),
+  )
+  assert.equal(strike.ok, true)
+  if (strike.ok) {
+    const r = strike.result as Record<string, unknown>
+    assert.equal(r.actionTaken, 'combat-strike')
+    assert.equal(r.damageDealt, 12)
+  }
+
+  // 6. Checkpoint round-trip preserves companion AI states (Virgil + Jayna Stiles)
+  const cp = runtime.toCheckpoint()
+  const restored = makeRuntime()
+  restored.fromCheckpoint(cp)
+  const summary = restored.executeCommand('snapshot-extended-summary', {}, ctxFor())
+  assert.equal(summary.ok, true)
+  if (summary.ok) {
+    const r = summary.result as Record<string, unknown>
+    assert.equal(r.companionAiCount, 2)
+  }
+})

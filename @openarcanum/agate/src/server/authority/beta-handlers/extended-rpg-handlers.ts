@@ -1418,6 +1418,7 @@ export function executeExtendedRpgCommand(
       const readDocuments = host.maps.readDocuments.get(ctx.actorId) ?? []
       const masteredColleges = host.maps.masteredColleges.get(ctx.actorId) ?? []
       const activeSummons = (host.maps.summonedAllies.get(ctx.actorId) ?? []).filter(a => a.active)
+      const companionAiStates = host.maps.companionAiStates.get(ctx.actorId) ?? []
       return {
         ok: true,
         mutated: false,
@@ -1435,6 +1436,7 @@ export function executeExtendedRpgCommand(
           readDocumentCount: readDocuments.length,
           masteredCollegeCount: masteredColleges.length,
           activeSummonCount: activeSummons.length,
+          companionAiCount: companionAiStates.length,
           weather: host.maps.weather,
           snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
         },
@@ -1850,6 +1852,190 @@ export function executeExtendedRpgCommand(
           remainingFatigue: actor.fatiguePoints,
           damageDealt: mitigated,
           activeAllies: list.filter(a => a.active).map(a => ({ ...a })),
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:melee-hit', sourceTile: ctx.location }],
+      }
+    }
+
+    case 'evaluate-companion-ai-turn': {
+      const companionName =
+        typeof raw.companionName === 'string' && raw.companionName.trim() ? raw.companionName.trim() : 'Virgil'
+      const aptitude =
+        typeof raw.aptitude === 'number' && Number.isFinite(raw.aptitude) ? clampInt(raw.aptitude, -100, 100) : 25
+      const role: 'healer' | 'melee' | 'ranged' | 'mage' =
+        raw.role === 'melee' || raw.role === 'ranged' || raw.role === 'mage' ? raw.role : 'healer'
+      const autoHealEnabled = raw.autoHealEnabled !== false
+      const targetName =
+        typeof raw.targetName === 'string' && raw.targetName.trim() ? raw.targetName.trim() : 'Hero'
+      const targetDowned = raw.targetDowned === true || actor.hitPoints <= 0
+      const targetMaxHp =
+        typeof raw.targetMaxHp === 'number' && Number.isFinite(raw.targetMaxHp)
+          ? Math.max(10, Math.trunc(raw.targetMaxHp))
+          : Math.max(10, actor.maxHitPoints)
+      const targetHp =
+        typeof raw.targetHp === 'number' && Number.isFinite(raw.targetHp)
+          ? clampInt(raw.targetHp, 0, targetMaxHp)
+          : actor.hitPoints
+      const targetHpPct = Math.round((targetHp / targetMaxHp) * 100)
+      const targetTechAptitude =
+        typeof raw.targetTechAptitude === 'number' && Number.isFinite(raw.targetTechAptitude)
+          ? clampInt(raw.targetTechAptitude, -100, 100)
+          : actor.aptitude
+      const enemyName =
+        typeof raw.enemyName === 'string' && raw.enemyName.trim() ? raw.enemyName.trim() : 'Kite Raider'
+      const enemyAc =
+        typeof raw.enemyAc === 'number' && Number.isFinite(raw.enemyAc) ? clampInt(raw.enemyAc, 0, 95) : 10
+      const baseAttackDamage =
+        typeof raw.attackDamage === 'number' && Number.isFinite(raw.attackDamage)
+          ? clampInt(raw.attackDamage, 2, 120)
+          : role === 'melee'
+            ? 18
+            : role === 'ranged'
+              ? 16
+              : 14
+
+      const states = host.maps.companionAiStates.get(ctx.actorId) ?? []
+      let comp = states.find(c => c.name.toLowerCase() === companionName.toLowerCase())
+      if (!comp) {
+        comp = {
+          name: companionName,
+          aptitude,
+          role,
+          autoHealEnabled,
+          salvesRemaining:
+            typeof raw.salvesRemaining === 'number' && Number.isFinite(raw.salvesRemaining)
+              ? clampInt(raw.salvesRemaining, 0, 20)
+              : aptitude < 0
+                ? 4
+                : 0,
+          manaFatigue:
+            typeof raw.manaFatigue === 'number' && Number.isFinite(raw.manaFatigue)
+              ? clampInt(raw.manaFatigue, 0, 200)
+              : aptitude >= 0
+                ? 60
+                : 40,
+          resurrectCount: 0,
+          healsPerformed: 0,
+          attacksPerformed: 0,
+        }
+        states.push(comp)
+        host.maps.companionAiStates.set(ctx.actorId, states)
+      } else {
+        comp.aptitude = aptitude
+        comp.role = role
+        comp.autoHealEnabled = autoHealEnabled
+        if (typeof raw.salvesRemaining === 'number' && Number.isFinite(raw.salvesRemaining)) {
+          comp.salvesRemaining = clampInt(raw.salvesRemaining, 0, 20)
+        }
+        if (typeof raw.manaFatigue === 'number' && Number.isFinite(raw.manaFatigue)) {
+          comp.manaFatigue = clampInt(raw.manaFatigue, 0, 200)
+        }
+      }
+
+      // 1. Priority: Resurrect downed ally if magickal companion has >= 25 fatigue (or tech Reanimator)
+      if (targetDowned && comp.aptitude >= 10 && comp.manaFatigue >= 25) {
+        comp.manaFatigue -= 25
+        comp.resurrectCount += 1
+        const restoredHp = Math.max(1, Math.round(targetMaxHp * 0.5))
+        actor.hitPoints = Math.min(actor.maxHitPoints, restoredHp)
+        actor.alive = true
+        actor.unconscious = false
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'evaluate-companion-ai-turn',
+            companionName: comp.name,
+            actionTaken: 'resurrect',
+            targetName,
+            restoredHp,
+            fatigueSpent: 25,
+            remainingFatigue: comp.manaFatigue,
+            companionState: { ...comp },
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+          audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:resurrect', sourceTile: ctx.location }],
+        }
+      }
+
+      // 2. Priority: Auto-Heal injured party member (< 60% HP)
+      if (autoHealEnabled && !targetDowned && targetHpPct < 60) {
+        if (comp.aptitude >= 0 && comp.manaFatigue >= 10) {
+          // Magickal Healing (Minor/Major Healing) — scales with companion aptitude, reduced by target Tech aptitude
+          const spellName = comp.aptitude >= 40 ? 'Major Healing' : 'Minor Healing'
+          const fatigueCost = comp.aptitude >= 40 ? 15 : 10
+          comp.manaFatigue = Math.max(0, comp.manaFatigue - fatigueCost)
+          const techInterference = targetTechAptitude <= -50
+          const rawHeal = Math.round((comp.aptitude >= 40 ? 36 : 20) * (1 + comp.aptitude / 150))
+          const healAmount = techInterference ? 0 : Math.max(5, rawHeal)
+          if (!techInterference) {
+            comp.healsPerformed += 1
+            actor.hitPoints = Math.min(actor.maxHitPoints, Math.max(targetHp, actor.hitPoints) + healAmount)
+          }
+          host.markTouched()
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'evaluate-companion-ai-turn',
+              companionName: comp.name,
+              actionTaken: techInterference ? 'heal-fizzled' : 'cast-heal',
+              spellName,
+              targetName,
+              healAmount,
+              techInterference,
+              fatigueSpent: fatigueCost,
+              remainingFatigue: comp.manaFatigue,
+              companionState: { ...comp },
+              snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:heal-spell', sourceTile: ctx.location }],
+          }
+        }
+        if (comp.aptitude < 0 && comp.salvesRemaining > 0) {
+          // Technological Healing Salve — 0 fatigue, immune to magickal/tech interference
+          comp.salvesRemaining -= 1
+          comp.healsPerformed += 1
+          const healAmount = Math.max(12, Math.round(18 + Math.abs(comp.aptitude) / 5))
+          actor.hitPoints = Math.min(actor.maxHitPoints, Math.max(targetHp, actor.hitPoints) + healAmount)
+          host.markTouched()
+          return {
+            ok: true,
+            mutated: true,
+            result: {
+              kind: 'evaluate-companion-ai-turn',
+              companionName: comp.name,
+              actionTaken: 'apply-salve',
+              itemUsed: 'Healing Salve',
+              targetName,
+              healAmount,
+              fatigueSpent: 0,
+              salvesRemaining: comp.salvesRemaining,
+              companionState: { ...comp },
+              snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+            },
+            audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:salve-apply', sourceTile: ctx.location }],
+          }
+        }
+      }
+
+      // 3. Fallback: Combat strike against hostile enemy
+      const damageDealt = Math.max(1, Math.round(baseAttackDamage * (1 - enemyAc / 100)))
+      comp.attacksPerformed += 1
+      host.markTouched()
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'evaluate-companion-ai-turn',
+          companionName: comp.name,
+          actionTaken: 'combat-strike',
+          enemyName,
+          damageDealt,
+          fatigueSpent: 0,
+          companionState: { ...comp },
           snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
         },
         audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:melee-hit', sourceTile: ctx.location }],

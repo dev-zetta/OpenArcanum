@@ -1201,4 +1201,40 @@ export class BetaRpcActions {
     return { ok: Boolean(res), ...(res ?? {}) }
   }
 
+  async evaluateCompanionAiTurn(options?: {
+    readonly companionName?: string
+    readonly aptitude?: number
+    readonly role?: 'healer' | 'melee' | 'ranged' | 'mage'
+    readonly autoHealEnabled?: boolean
+    readonly targetName?: string
+    readonly targetDowned?: boolean
+    readonly targetHp?: number
+    readonly targetMaxHp?: number
+    readonly targetTechAptitude?: number
+    readonly enemyName?: string
+    readonly enemyAc?: number
+    readonly attackDamage?: number
+    readonly salvesRemaining?: number
+    readonly manaFatigue?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.host.dispatchBeta('evaluate-companion-ai-turn', {
+      ...(options?.companionName ? { companionName: options.companionName } : {}),
+      ...(typeof options?.aptitude === 'number' ? { aptitude: options.aptitude } : {}),
+      ...(options?.role ? { role: options.role } : {}),
+      ...(typeof options?.autoHealEnabled === 'boolean' ? { autoHealEnabled: options.autoHealEnabled } : {}),
+      ...(options?.targetName ? { targetName: options.targetName } : {}),
+      ...(typeof options?.targetDowned === 'boolean' ? { targetDowned: options.targetDowned } : {}),
+      ...(typeof options?.targetHp === 'number' ? { targetHp: options.targetHp } : {}),
+      ...(typeof options?.targetMaxHp === 'number' ? { targetMaxHp: options.targetMaxHp } : {}),
+      ...(typeof options?.targetTechAptitude === 'number' ? { targetTechAptitude: options.targetTechAptitude } : {}),
+      ...(options?.enemyName ? { enemyName: options.enemyName } : {}),
+      ...(typeof options?.enemyAc === 'number' ? { enemyAc: options.enemyAc } : {}),
+      ...(typeof options?.attackDamage === 'number' ? { attackDamage: options.attackDamage } : {}),
+      ...(typeof options?.salvesRemaining === 'number' ? { salvesRemaining: options.salvesRemaining } : {}),
+      ...(typeof options?.manaFatigue === 'number' ? { manaFatigue: options.manaFatigue } : {}),
+    })) as Record<string, unknown> | null
+    this.host.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
 }
