@@ -30,6 +30,7 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
       return { ok: false, error: switched.error ?? 'Failed to transition to Void map' }
     }
     b.currentOverlandAreaId = 99
+    void b.controller.audio.setMusicTheme('music:void')
     b.pushLog('Crossed the Ring of Brodgar portal into The Void — Central Nexus Island.')
     b.scheduleSync(0)
     return {
@@ -489,6 +490,7 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
   })) as { mapTransition?: { destinationTile?: readonly [number, number] } } | null
 
   const destTile: readonly [number, number] = res?.mapTransition?.destinationTile ?? targetArea.tile
+  void b.controller.audio.setMusicTheme(`music:${targetArea.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`)
   if (LocCtor && clientAny.map && clientAny.scene) {
     clientAny.authorityLastPath = null
     const destLoc = new LocCtor(destTile)

@@ -19,6 +19,13 @@ export interface AudioBusBackend {
     readonly pan: number
     readonly url?: string
   }): Promise<boolean>
+  playLoopingTrack?(options: {
+    readonly category: 'music' | 'ambient'
+    readonly soundId: string
+    readonly gain: number
+    readonly url?: string
+  }): Promise<boolean>
+  stopLoopingTrack?(category: 'music' | 'ambient'): void
   setCategoryGain(category: AudioCategory, gain: number): void
   dispose(): void
 }
@@ -37,6 +44,7 @@ export class WebAudioBusBackend implements AudioBusBackend {
   #context: AudioContext | null = null
   #buses = new Map<AudioCategory, GainNode>()
   #buffers = new Map<string, AudioBuffer>()
+  #activeLoops = new Map<'music' | 'ambient', { readonly soundId: string; readonly stop: () => void }>()
   #disposed = false
 
   async unlock(): Promise<void> {
@@ -125,19 +133,27 @@ export class WebAudioBusBackend implements AudioBusBackend {
         readonly durSec: number
         readonly amp: number
       } =
-        sid.includes('levelup') || sid.includes('victory')
-          ? { freqs: [392, 493.88, 587.33], type: 'triangle', durSec: 0.34, amp: 0.16 }
-          : sid.includes('fate')
-            ? { freqs: [440, 554.37, 659.25], type: 'sine', durSec: 0.32, amp: 0.15 }
-            : sid.includes('spell') || sid.includes('resurrect') || sid.includes('heal')
-              ? { freqs: [523.25, 659.25], type: 'sine', durSec: 0.26, amp: 0.13 }
-              : sid.includes('train')
-                ? { freqs: [146.83, 220], type: 'sawtooth', durSec: 0.38, amp: 0.09 }
-                : sid.includes('ship')
-                  ? { freqs: [110, 164.81], type: 'triangle', durSec: 0.42, amp: 0.11 }
-                  : sid.includes('repair') || sid.includes('door')
-                    ? { freqs: [261.63, 196], type: 'square', durSec: 0.12, amp: 0.08 }
-                    : { freqs: [329.63], type: 'triangle', durSec: 0.08, amp: 0.08 }
+        sid.includes('levelup') || sid.includes('victory') || sid.includes('mastery')
+          ? { freqs: [392, 493.88, 587.33, 783.99], type: 'triangle', durSec: 0.34, amp: 0.14 }
+          : sid.includes('fate') || sid.includes('reputation')
+            ? { freqs: [440, 554.37, 659.25], type: 'sine', durSec: 0.32, amp: 0.13 }
+            : sid.includes('spell') || sid.includes('resurrect') || sid.includes('heal') || sid.includes('summon')
+              ? { freqs: [523.25, 659.25, 783.99], type: 'sine', durSec: 0.26, amp: 0.12 }
+              : sid.includes('gold') || sid.includes('coin')
+                ? { freqs: [1318.5, 1760], type: 'sine', durSec: 0.11, amp: 0.1 }
+                : sid.includes('guard-alert') || sid.includes('alarm')
+                  ? { freqs: [311.13, 233.08], type: 'sawtooth', durSec: 0.22, amp: 0.09 }
+                  : sid.includes('melee') || sid.includes('crit') || sid.includes('gun') || sid.includes('explos')
+                    ? { freqs: [155.56, 98], type: 'triangle', durSec: 0.14, amp: 0.14 }
+                    : sid.includes('clockwork') || sid.includes('salve') || sid.includes('trap')
+                      ? { freqs: [293.66, 369.99], type: 'triangle', durSec: 0.16, amp: 0.1 }
+                      : sid.includes('train')
+                        ? { freqs: [146.83, 220], type: 'sawtooth', durSec: 0.38, amp: 0.09 }
+                        : sid.includes('ship')
+                          ? { freqs: [110, 164.81], type: 'triangle', durSec: 0.42, amp: 0.11 }
+                          : sid.includes('repair') || sid.includes('door') || sid.includes('lock')
+                            ? { freqs: [261.63, 196], type: 'square', durSec: 0.12, amp: 0.08 }
+                            : { freqs: [329.63], type: 'triangle', durSec: 0.07, amp: 0.07 }
       const panner = ctx.createStereoPanner()
       panner.pan.setValueAtTime(Math.max(-1, Math.min(1, options.pan)), now)
       panner.connect(bus)
@@ -163,8 +179,115 @@ export class WebAudioBusBackend implements AudioBusBackend {
     }
   }
 
+  async playLoopingTrack(options: {
+    readonly category: 'music' | 'ambient'
+    readonly soundId: string
+    readonly gain: number
+    readonly url?: string
+  }): Promise<boolean> {
+    if (this.#disposed || !this.#context || this.#context.state !== 'running') return false
+    const bus = this.#buses.get(options.category)
+    if (!bus || options.gain <= 0) return false
+    const existing = this.#activeLoops.get(options.category)
+    if (existing?.soundId === options.soundId) return true
+    this.stopLoopingTrack(options.category)
+
+    if (options.url) {
+      try {
+        let buffer = this.#buffers.get(options.url)
+        if (!buffer) {
+          const res = await fetch(options.url)
+          if (res.ok) {
+            const bytes = await res.arrayBuffer()
+            if (bytes.byteLength <= 32 * 1024 * 1024) {
+              buffer = await this.#context.decodeAudioData(bytes)
+              this.#buffers.set(options.url, buffer)
+            }
+          }
+        }
+        if (buffer && !this.#disposed && this.#context) {
+          const source = this.#context.createBufferSource()
+          const gainNode = this.#context.createGain()
+          source.buffer = buffer
+          source.loop = true
+          gainNode.gain.setValueAtTime(Math.max(0, Math.min(1, options.gain)), this.#context.currentTime)
+          source.connect(gainNode)
+          gainNode.connect(bus)
+          source.start()
+          this.#activeLoops.set(options.category, {
+            soundId: options.soundId,
+            stop: () => {
+              try {
+                source.stop()
+                source.disconnect()
+                gainNode.disconnect()
+              } catch {}
+            },
+          })
+          return true
+        }
+      } catch {
+        // Fall through to subtle procedural chamber/ambient pad
+      }
+    }
+
+    // Subtle procedural Arcanum-style chamber string drone when no external track file is mounted
+    try {
+      const ctx = this.#context
+      const now = ctx.currentTime
+      const sid = options.soundId.toLowerCase()
+      const chord = sid.includes('void')
+        ? [110, 130.81, 164.81]
+        : sid.includes('tarant')
+          ? [146.83, 220, 261.63]
+          : sid.includes('caladon')
+            ? [164.81, 246.94, 329.63]
+            : [130.81, 196, 246.94]
+      const oscs: OscillatorNode[] = []
+      const loopGain = ctx.createGain()
+      loopGain.gain.setValueAtTime(0.0001, now)
+      loopGain.gain.linearRampToValueAtTime(Math.max(0.002, Math.min(0.04, options.gain * 0.035)), now + 0.6)
+      loopGain.connect(bus)
+      for (const freq of chord) {
+        const osc = ctx.createOscillator()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(freq, now)
+        osc.connect(loopGain)
+        osc.start(now)
+        oscs.push(osc)
+      }
+      this.#activeLoops.set(options.category, {
+        soundId: options.soundId,
+        stop: () => {
+          for (const osc of oscs) {
+            try {
+              osc.stop()
+              osc.disconnect()
+            } catch {}
+          }
+          try {
+            loopGain.disconnect()
+          } catch {}
+        },
+      })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  stopLoopingTrack(category: 'music' | 'ambient'): void {
+    const existing = this.#activeLoops.get(category)
+    if (existing) {
+      existing.stop()
+      this.#activeLoops.delete(category)
+    }
+  }
+
   dispose(): void {
     this.#disposed = true
+    this.stopLoopingTrack('music')
+    this.stopLoopingTrack('ambient')
     this.#buffers.clear()
     this.#buses.clear()
     if (this.#context) {
@@ -187,8 +310,10 @@ export default class ClientAudioEngine {
   #mixer: AudioMixerSettings
   readonly #backend: AudioBusBackend
   readonly #voice = new VoiceLineController()
-  readonly #urlResolver: (soundId: string) => string | undefined
+  #urlResolver: (soundId: string) => string | undefined
   readonly #recent: PlayedAudioRecord[] = []
+  #activeMusicTrack: string | null = null
+  #activeAmbientTrack: string | null = null
   #listenerTile: readonly [number, number] = [0, 0]
   #unlocked = false
 
@@ -215,6 +340,54 @@ export default class ClientAudioEngine {
     return Object.freeze([...this.#recent])
   }
 
+  get activeMusicTrack(): string | null {
+    return this.#activeMusicTrack
+  }
+
+  get activeAmbientTrack(): string | null {
+    return this.#activeAmbientTrack
+  }
+
+  setUrlResolver(resolver: (soundId: string) => string | undefined): void {
+    this.#urlResolver = resolver
+  }
+
+  async setMusicTheme(themeId: string): Promise<boolean> {
+    const clean = themeId.trim()
+    if (!clean) {
+      this.#activeMusicTrack = null
+      this.#backend.stopLoopingTrack?.('music')
+      return false
+    }
+    this.#activeMusicTrack = clean
+    const gain = effectiveCategoryVolume(this.#mixer, 'music')
+    if (!this.#unlocked || gain <= 0 || !this.#backend.playLoopingTrack) return false
+    return this.#backend.playLoopingTrack({
+      category: 'music',
+      soundId: clean,
+      gain,
+      url: this.#urlResolver(clean),
+    })
+  }
+
+  async setAmbientLoop(ambientId: string): Promise<boolean> {
+    const clean = ambientId.trim()
+    if (!clean) {
+      this.#activeAmbientTrack = null
+      this.#backend.stopLoopingTrack?.('ambient')
+      return false
+    }
+    this.#activeAmbientTrack = clean
+    const gain = effectiveCategoryVolume(this.#mixer, 'ambient')
+    if (!this.#unlocked || gain <= 0 || !this.#backend.playLoopingTrack) return false
+    return this.#backend.playLoopingTrack({
+      category: 'ambient',
+      soundId: clean,
+      gain,
+      url: this.#urlResolver(clean),
+    })
+  }
+
   setListenerTile(tile: readonly [number, number]): void {
     this.#listenerTile = [tile[0], tile[1]]
   }
@@ -223,6 +396,12 @@ export default class ClientAudioEngine {
     await this.#backend.unlock()
     this.#unlocked = true
     this.#applyMixerGains()
+    if (this.#activeMusicTrack) {
+      await this.setMusicTheme(this.#activeMusicTrack)
+    }
+    if (this.#activeAmbientTrack) {
+      await this.setAmbientLoop(this.#activeAmbientTrack)
+    }
   }
 
   updateMixer(

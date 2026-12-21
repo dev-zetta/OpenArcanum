@@ -518,6 +518,14 @@ export class AuthoritativeGuiBridge {
     this.bindUiEvents()
     this.bindClientEvents()
     this.bindKeyboard()
+    if (typeof window !== 'undefined') {
+      const unlockOnce = () => {
+        void this.controller.audio.unlock().catch(() => {})
+      }
+      window.addEventListener('pointerdown', unlockOnce, { once: true, passive: true })
+      window.addEventListener('keydown', unlockOnce, { once: true, passive: true })
+      void this.controller.audio.setMusicTheme('music:crash-site')
+    }
     this.unsubscribePostRender = this.client.subscribePostRender?.(info => this.drawPortholeFrame(info))
     this.scheduleSync(60)
     this.scheduleSync(250)
@@ -1723,6 +1731,9 @@ export class AuthoritativeGuiBridge {
       windowId !== 'written'
     ) {
       this.controller.toggleWindow(windowId)
+    }
+    if (windowId !== 'none') {
+      void this.controller.receiveAudioCue({ version: 52, category: 'ui', soundId: `ui:open-${windowId}` })
     }
 
     const mgr = this.client.guiManager

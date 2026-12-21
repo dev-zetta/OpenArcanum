@@ -1687,3 +1687,62 @@ test('Milestone Z: Authoritative Faction Standing, Ally/Rival Propagation, Shop 
     assert.equal(r.factionStandingCount, 3)
   }
 })
+
+test('Milestone AC: ClientAudioEngine looping music/ambient tracks, stereo SFX cues, and mixer mute', async () => {
+  const { ClientAudioEngine } = (await import('../dist/browser.mjs')) as typeof import('../src/AGateBrowser')
+  const { AUTHORITY_PROTOCOL_VERSION } = await import('../src/shared/AuthorityProtocol.ts')
+  const playedLoops: string[] = []
+  const stoppedLoops: string[] = []
+  const playedCues: Array<{ soundId: string; gain: number; pan: number }> = []
+  const audio = new ClientAudioEngine({
+    resolveSoundUrl: sid => `asset://sound/${sid.replace(/[:/]+/g, '-')}.wav`,
+    backend: {
+      unlock: async () => {},
+      playToneOrBuffer: async opts => {
+        playedCues.push({ soundId: opts.soundId, gain: opts.gain, pan: opts.pan })
+        return true
+      },
+      playLoopingTrack: async opts => {
+        playedLoops.push(`${opts.category}:${opts.soundId}`)
+        return true
+      },
+      stopLoopingTrack: cat => {
+        stoppedLoops.push(cat)
+      },
+      setCategoryGain: () => {},
+      dispose: () => {},
+    },
+  })
+
+  // Queue region music before unlock; unlock immediately starts the queued track
+  await audio.setMusicTheme('music:shrouded-hills')
+  assert.equal(audio.activeMusicTrack, 'music:shrouded-hills')
+  assert.equal(playedLoops.length, 0)
+
+  await audio.unlock()
+  assert.deepEqual(playedLoops, ['music:music:shrouded-hills'])
+
+  // Switch to Void music and rain ambient loop
+  await audio.setMusicTheme('music:void')
+  await audio.setAmbientLoop('ambient:weather-rain')
+  assert.equal(audio.activeMusicTrack, 'music:void')
+  assert.equal(audio.activeAmbientTrack, 'ambient:weather-rain')
+
+  // Positional stereo SFX cue
+  audio.setListenerTile([100, 100])
+  const rec = await audio.handleCue({
+    version: AUTHORITY_PROTOCOL_VERSION,
+    category: 'sfx',
+    soundId: 'sfx:melee-hit',
+    sourceTile: [106, 100],
+  })
+  assert.equal(rec.played, true)
+  assert.ok(rec.pan > 0, 'Expected right-channel stereo pan for source to the east')
+  assert.equal(playedCues.length, 1)
+
+  // Clear music theme stops loop cleanly
+  await audio.setMusicTheme('')
+  assert.equal(audio.activeMusicTrack, null)
+  assert.ok(stoppedLoops.includes('music'))
+  audio.dispose()
+})
