@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Extended campaign state types & checkpoint serialization helpers
+ * extracted from BetaGameplayRuntime.ts.
+ */
+
+export type WeatherKind = 'clear' | 'overcast' | 'rain' | 'storm' | 'fog'
+
+export interface TownBountyRecord {
+  town: string
+  bountyGold: number
+  crimes: string[]
+  guardsHostile: boolean
+  witnessCount: number
+}
+
+export interface PaganBlessingRecord {
+  activeGod: string
+  circle: 'good' | 'evil' | 'neutral' | 'all-father'
+  completedAltars: string[]
+}
+
+export interface RecordedRumorEntry {
+  id: string
+  town: string
+  text: string
+  unlockedLocation?: string
+}
+
+export interface HexedItemRecord {
+  itemName: string
+  slot: string
+  alignmentPenalty: number
+  cursed: boolean
+}
+
+export interface DeployedTrapRecord {
+  trapId: string
+  trapName: string
+  mapId: string
+  tile: readonly [number, number]
+  damage: number
+  immobilizeRounds: number
+  armed: boolean
+}
+
+export interface EquipmentConditionRecord {
+  itemName: string
+  condition: number
+  maxCondition: number
+  broken: boolean
+  unbreakable: boolean
+}
+
+export interface FollowerProgressionRecord {
+  name: string
+  scheme: string
+  level: number
+  xp: number
+  maxHp: number
+  upgrades: string[]
+}
+
+export interface ArcaneStaffChargeRecord {
+  itemName: string
+  charges: number
+  maxCharges: number
+}
+
+export interface ActiveMaintainedSlotRecord {
+  spellName: string
+  upkeepPerTick: number
+}
+
+export interface TarantianHeadlineRecord {
+  id: string
+  issue: number
+  title: string
+  body: string
+  reputation?: string
+  publishedDay: number
+}
+
+export interface BetaExtendedCampaignCheckpoint {
+  readonly weather?: WeatherKind
+  readonly townBounties?: readonly [string, TownBountyRecord][]
+  readonly paganBlessings?: readonly [string, PaganBlessingRecord][]
+  readonly recordedRumors?: readonly [string, RecordedRumorEntry[]][]
+  readonly hexedItems?: readonly [string, HexedItemRecord][]
+  readonly deployedTraps?: readonly [string, DeployedTrapRecord][]
+  readonly equipmentCondition?: readonly [string, EquipmentConditionRecord][]
+  readonly followerProgression?: readonly [string, FollowerProgressionRecord][]
+  readonly arcaneStaffCharges?: readonly [string, ArcaneStaffChargeRecord][]
+  readonly activeMaintainedSlots?: readonly [string, ActiveMaintainedSlotRecord[]][]
+  readonly tarantianHeadlines?: readonly TarantianHeadlineRecord[]
+}
+
+export interface BetaExtendedRuntimeMaps {
+  weather: WeatherKind
+  readonly townBounties: Map<string, TownBountyRecord>
+  readonly paganBlessings: Map<string, PaganBlessingRecord>
+  readonly recordedRumors: Map<string, RecordedRumorEntry[]>
+  readonly hexedItems: Map<string, HexedItemRecord>
+  readonly deployedTraps: Map<string, DeployedTrapRecord>
+  readonly equipmentCondition: Map<string, EquipmentConditionRecord>
+  readonly followerProgression: Map<string, FollowerProgressionRecord>
+  readonly arcaneStaffCharges: Map<string, ArcaneStaffChargeRecord>
+  readonly activeMaintainedSlots: Map<string, ActiveMaintainedSlotRecord[]>
+  readonly tarantianHeadlines: TarantianHeadlineRecord[]
+}
+
+export function exportExtendedCampaignCheckpoint(maps: BetaExtendedRuntimeMaps): BetaExtendedCampaignCheckpoint {
+  return {
+    weather: maps.weather,
+    townBounties: [...maps.townBounties.entries()].map(([k, v]) => [k, { ...v, crimes: [...v.crimes] }]),
+    paganBlessings: [...maps.paganBlessings.entries()].map(([k, v]) => [k, { ...v, completedAltars: [...v.completedAltars] }]),
+    recordedRumors: [...maps.recordedRumors.entries()].map(([k, v]) => [k, v.map(r => ({ ...r }))]),
+    hexedItems: [...maps.hexedItems.entries()].map(([k, v]) => [k, { ...v }]),
+    deployedTraps: [...maps.deployedTraps.entries()].map(([k, v]) => [k, { ...v, tile: [v.tile[0], v.tile[1]] as const }]),
+    equipmentCondition: [...maps.equipmentCondition.entries()].map(([k, v]) => [k, { ...v }]),
+    followerProgression: [...maps.followerProgression.entries()].map(([k, v]) => [k, { ...v, upgrades: [...v.upgrades] }]),
+    arcaneStaffCharges: [...maps.arcaneStaffCharges.entries()].map(([k, v]) => [k, { ...v }]),
+    activeMaintainedSlots: [...maps.activeMaintainedSlots.entries()].map(([k, v]) => [k, v.map(s => ({ ...s }))]),
+    tarantianHeadlines: maps.tarantianHeadlines.map(h => ({ ...h })),
+  }
+}
+
+export function importExtendedCampaignCheckpoint(
+  maps: BetaExtendedRuntimeMaps,
+  ext: BetaExtendedCampaignCheckpoint | undefined,
+): WeatherKind {
+  let nextWeather = maps.weather
+  if (!ext || typeof ext !== 'object') return nextWeather
+  if (ext.weather === 'clear' || ext.weather === 'overcast' || ext.weather === 'rain' || ext.weather === 'storm' || ext.weather === 'fog') {
+    nextWeather = ext.weather
+  }
+  if (Array.isArray(ext.townBounties)) {
+    maps.townBounties.clear()
+    for (const [k, v] of ext.townBounties) maps.townBounties.set(k, { ...v, crimes: [...v.crimes] })
+  }
+  if (Array.isArray(ext.paganBlessings)) {
+    maps.paganBlessings.clear()
+    for (const [k, v] of ext.paganBlessings) maps.paganBlessings.set(k, { ...v, completedAltars: [...v.completedAltars] })
+  }
+  if (Array.isArray(ext.recordedRumors)) {
+    maps.recordedRumors.clear()
+    for (const [k, v] of ext.recordedRumors) maps.recordedRumors.set(k, v.map((r: RecordedRumorEntry) => ({ ...r })))
+  }
+  if (Array.isArray(ext.hexedItems)) {
+    maps.hexedItems.clear()
+    for (const [k, v] of ext.hexedItems) maps.hexedItems.set(k, { ...v })
+  }
+  if (Array.isArray(ext.deployedTraps)) {
+    maps.deployedTraps.clear()
+    for (const [k, v] of ext.deployedTraps) maps.deployedTraps.set(k, { ...v, tile: [v.tile[0], v.tile[1]] as const })
+  }
+  if (Array.isArray(ext.equipmentCondition)) {
+    maps.equipmentCondition.clear()
+    for (const [k, v] of ext.equipmentCondition) maps.equipmentCondition.set(k, { ...v })
+  }
+  if (Array.isArray(ext.followerProgression)) {
+    maps.followerProgression.clear()
+    for (const [k, v] of ext.followerProgression) maps.followerProgression.set(k, { ...v, upgrades: [...v.upgrades] })
+  }
+  if (Array.isArray(ext.arcaneStaffCharges)) {
+    maps.arcaneStaffCharges.clear()
+    for (const [k, v] of ext.arcaneStaffCharges) maps.arcaneStaffCharges.set(k, { ...v })
+  }
+  if (Array.isArray(ext.activeMaintainedSlots)) {
+    maps.activeMaintainedSlots.clear()
+    for (const [k, v] of ext.activeMaintainedSlots) maps.activeMaintainedSlots.set(k, v.map((s: ActiveMaintainedSlotRecord) => ({ ...s })))
+  }
+  if (Array.isArray(ext.tarantianHeadlines) && ext.tarantianHeadlines.length > 0) {
+    maps.tarantianHeadlines.length = 0
+    for (const h of ext.tarantianHeadlines) maps.tarantianHeadlines.push({ ...h })
+  }
+  return nextWeather
+}

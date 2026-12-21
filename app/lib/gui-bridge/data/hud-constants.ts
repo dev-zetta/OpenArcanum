@@ -1,0 +1,500 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Engine-fixed UI layout rects, widget IDs, and Arcanum.exe-level tables
+ * (data that lives in Troika's `Arcanum.exe` binary / UI layout rather than
+ * `.DAT`/`.MES` archives).
+ */
+import type { EquipmentSlot } from '../../../types/runtime'
+import type { BottomDrumId, PaganGodAltarSpec } from '../types'
+
+export const ALL_MODAL_WINDOWS = [
+  'inventoryWin',
+  'charWin',
+  'lootWin',
+  'barterWin',
+  'characterEditor',
+  'bookWin',
+  'schemaWin',
+  'mapWin',
+  'saveLoadWin',
+  'restWin',
+  'fateWin',
+  'pauseWin',
+  'optionsWin',
+  'writtenWin',
+] as const
+
+export const ALL_BOTTOM_DRUMS: readonly BottomDrumId[] = [
+  'dialogPanel',
+  'skillsPanel',
+  'spellsPanel',
+  'schematicsPanel',
+]
+
+export const DISCIPLINE_ORDER = [
+  'herbology',
+  'chemistry',
+  'electric',
+  'explosives',
+  'gun-smithy',
+  'mechanical',
+  'smithy',
+  'therapeutics',
+] as const
+
+export const COLLEGE_ORDER = [
+  'conveyance',
+  'divination',
+  'air',
+  'earth',
+  'fire',
+  'water',
+  'force',
+  'mental',
+  'meta',
+  'morph',
+  'nature',
+  'necromantic-white',
+  'necromantic-black',
+  'phantasm',
+  'summoning',
+  'temporal',
+] as const
+
+export const DISCIPLINE_ID_MAP: Readonly<Record<string, string>> = {
+  Herbology: 'herbology',
+  Chemistry: 'chemistry',
+  Electrical: 'electric',
+  Electric: 'electric',
+  Explosives: 'explosives',
+  GunSmithy: 'gun-smithy',
+  'Gun Smithy': 'gun-smithy',
+  Mechanical: 'mechanical',
+  Smithy: 'smithy',
+  Therapeutics: 'therapeutics',
+}
+
+export const COLLEGE_ID_MAP: Readonly<Record<string, string>> = {
+  Conveyance: 'conveyance',
+  Divination: 'divination',
+  Air: 'air',
+  Earth: 'earth',
+  Fire: 'fire',
+  Water: 'water',
+  Force: 'force',
+  Mental: 'mental',
+  Meta: 'meta',
+  Morph: 'morph',
+  Nature: 'nature',
+  GoodNecro: 'necromantic-white',
+  EvilNecro: 'necromantic-black',
+  Phantasm: 'phantasm',
+  Summoning: 'summoning',
+  Temporal: 'temporal',
+}
+
+export const SKILL_CATEGORIES: Readonly<Record<string, readonly { readonly id: string; readonly title: string }[]>> = {
+  combat: [
+    { id: 'bow', title: 'Bow' },
+    { id: 'dodge', title: 'Dodge' },
+    { id: 'melee', title: 'Melee' },
+    { id: 'throwing', title: 'Throwing' },
+  ],
+  thieving: [
+    { id: 'backstab', title: 'Backstab' },
+    { id: 'pick-pocket', title: 'Pick Pocket' },
+    { id: 'prowling', title: 'Prowling' },
+    { id: 'spot-trap', title: 'Spot Trap' },
+  ],
+  social: [
+    { id: 'gambling', title: 'Gambling' },
+    { id: 'haggle', title: 'Haggle' },
+    { id: 'heal', title: 'Heal' },
+    { id: 'persuasion', title: 'Persuasion' },
+  ],
+  tech: [
+    { id: 'repair', title: 'Repair' },
+    { id: 'firearms', title: 'Firearms' },
+    { id: 'pick-locks', title: 'Pick Locks' },
+    { id: 'disarm-traps', title: 'Disarm Traps' },
+  ],
+}
+
+export const TROIKA_SKILL_BY_INDEX: readonly { readonly id: string; readonly label: string }[] = [
+  { id: 'bow', label: 'Bow' },
+  { id: 'dodge', label: 'Dodge' },
+  { id: 'melee', label: 'Melee' },
+  { id: 'throwing', label: 'Throwing' },
+  { id: 'backstab', label: 'Backstab' },
+  { id: 'pick-pocket', label: 'Pick Pocket' },
+  { id: 'prowling', label: 'Prowling' },
+  { id: 'spot-trap', label: 'Spot Trap' },
+  { id: 'gambling', label: 'Gambling' },
+  { id: 'haggle', label: 'Haggle' },
+  { id: 'heal', label: 'Heal' },
+  { id: 'persuasion', label: 'Persuasion' },
+  { id: 'repair', label: 'Repair' },
+  { id: 'firearms', label: 'Firearms' },
+  { id: 'pick-locks', label: 'Pick Locks' },
+  { id: 'disarm-traps', label: 'Disarm Traps' },
+]
+
+/** Fallback ingredient pairs used only when zero-retail workshops run without converted `mes/Schematic.json`. */
+export const FALLBACK_DEGREE_PARTS: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
+  herbology: [
+    ['Ginka Root', 'Kadura Stem'],
+    ['Coca Leaves', 'Tobacco Leaves'],
+    ['Venom', 'Kadura Stem'],
+    ['Fatigue Restorer', 'Witchbane'],
+    ['Healing Salve', 'Coca Leaves'],
+    ['Accelerate Healing', 'Poppy Flowers'],
+    ['Wonder Drug', 'Big Chief Snake Oil'],
+  ],
+  chemistry: [
+    ["Varham's Aqua", 'Cleaned Bones'],
+    ['Electrolyte Solution', 'Metal Plates'],
+    ['Bromide', 'Perfume'],
+    ["Pete's Carbolic", 'Sulfur Pills'],
+    ['Mushrooms', 'Rubbing Alcohol'],
+    ['Venom', 'Bromide'],
+    ['Hallucinite', 'Paralyzer'],
+  ],
+  electric: [
+    ['Filament', 'Lantern'],
+    ['Capacitor', 'Copper Ring'],
+    ['Compass', 'Small Electrical Parts'],
+    ['Large Capacitor', 'Staff'],
+    ['Metal Shavings', 'Top Hat'],
+    ['Leather Jacket', 'Small Electrical Parts'],
+    ['Large Tesla Coil', 'Shocking Staff'],
+  ],
+  explosives: [
+    ['Fuel', 'Rag'],
+    ['Magnesium', 'Saltpeter'],
+    ['Charcoal', 'Fertilizer'],
+    ['Bromide', 'Flash Grenade'],
+    ['Black Powder', 'Metal Can'],
+    ['Fuel', 'Liquid Soap'],
+    ['Nitroglycerin', 'Saltpeter'],
+  ],
+  'gun-smithy': [
+    ['Broken Flintlock', 'Small Metal Tube'],
+    ['Revolver Chamber', 'Revolver Parts'],
+    ['Fine Revolver', 'Rifle Barrel'],
+    ['Fine Revolver', 'Muffler'],
+    ['Marksman Rifle', 'Spyglass'],
+    ['Clarington Rifle', 'Fine Hilt'],
+    ['Big Game Rifle', 'Metal Tube'],
+  ],
+  mechanical: [
+    ['Railroad Spike', 'Small Spring'],
+    ['Metal Casing', 'Small Spring'],
+    ['Lockpicks', 'Small Metal Tube'],
+    ['Pocket Watch', 'Spectacles'],
+    ['Large Jaw', 'Large Spring'],
+    ['Clockwork', 'Small Tin Plate'],
+    ['Arachnid Chassis', 'Steam Engine'],
+  ],
+  smithy: [
+    ['Iron Ore', 'Steel'],
+    ['Fine Hilt', 'Pure Ore'],
+    ['Dwarven Ore', 'Oak Haft'],
+    ['Leather Gloves', 'Sheet Metal'],
+    ['Leather Straps', 'Sheet Metal'],
+    ['Chainmail', 'Mithril Ore'],
+    ['Dwarven Steel', 'Elite Plate'],
+  ],
+  therapeutics: [
+    ['Iodine', "Mind's Eye"],
+    ['Energizer', 'Tonic'],
+    ['Liquid Awareness', 'Coca Extract'],
+    ['Ginka Root', 'Stimulant'],
+    ['Bromide', 'Brain Builder'],
+    ['Quinine', 'Tonic Base'],
+    ['Energizer', 'Mind Marvel'],
+  ],
+}
+
+/**
+ * Ancient Pagan Gods altar offering chain (scripted in retail altar `.scr` files
+ * + `gv[1065]` bitmask; kept here as structured data until altar `.scr` opcodes
+ * execute natively).
+ */
+export const PAGAN_GOD_ALTARS: readonly PaganGodAltarSpec[] = [
+  {
+    key: 'terel',
+    altarLabel: "Altar of Ter'el",
+    blessingId: 'god:terel',
+    blessingName: "Blessing of Ter'el (+1 PE, +1 Bow)",
+    uuids: ['88b593e2'],
+    requiredOfferingLabel: "Li'tani",
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: { perception: 1 },
+    skillDeltas: { bow: 1 },
+    matchOffering: it => it.prototypeId === 5682 || it.prototypeId === 15201 || /li'tani|litani/i.test(it.label),
+  },
+  {
+    key: 'makaal',
+    altarLabel: 'Altar of Makaal',
+    blessingId: 'god:makaal',
+    blessingName: 'Blessing of Makaal (+1 DX)',
+    uuids: ['a5b9f34f'],
+    requiredOfferingLabel: 'Heartstone',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: { dexterity: 1 },
+    skillDeltas: {},
+    matchOffering: it => it.prototypeId === 5683 || it.prototypeId === 15202 || /heartstone/i.test(it.label),
+  },
+  {
+    key: 'alberich',
+    altarLabel: 'Altar of Alberich',
+    blessingId: 'god:alberich',
+    blessingName: 'Blessing of Alberich (+1 ST)',
+    uuids: ['a65bcf96'],
+    requiredOfferingLabel: 'Lava Rock',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: { strength: 1 },
+    skillDeltas: {},
+    matchOffering: it => it.prototypeId === 5685 || it.prototypeId === 15204 || /lava rock/i.test(it.label),
+  },
+  {
+    key: 'geshtianna',
+    altarLabel: 'Altar of Geshtianna',
+    blessingId: 'god:geshtianna',
+    blessingName: 'Blessing of Geshtianna (+1 BE)',
+    uuids: ['6d0a7b65', 'ed563b96519f'],
+    requiredOfferingLabel: 'Passion Root',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: { beauty: 1 },
+    skillDeltas: {},
+    matchOffering: it => it.prototypeId === 3609 || it.prototypeId === 10145 || /passion root/i.test(it.label),
+  },
+  {
+    key: 'halcyon',
+    altarLabel: 'Altar of Halcyon',
+    blessingId: 'god:halcyon',
+    blessingName: 'Greater Blessing of Halcyon (+2 WP, +2 PE, +1 Heal, +1 Spot Trap)',
+    uuids: ['1a94315c', '7bc37d809a59', 'dd4648ed1bbe'],
+    requiredOfferingLabel: 'Olive Branch',
+    prerequisiteGods: ['terel', 'makaal', 'alberich', 'geshtianna'],
+    supersedes: ['god:terel', 'god:makaal', 'god:alberich', 'god:geshtianna'],
+    gv1065Mask: 1,
+    attributeDeltas: { willpower: 2, perception: 2 },
+    skillDeltas: { heal: 1, 'spot-trap': 1 },
+    matchOffering: it => it.prototypeId === 5686 || it.prototypeId === 15205 || /olive branch/i.test(it.label),
+  },
+  {
+    key: 'torg',
+    altarLabel: 'Altar of Torg',
+    blessingId: 'god:torg',
+    blessingName: 'Blessing of Torg (+1 CN)',
+    uuids: ['eaa5d98f'],
+    requiredOfferingLabel: 'Ruby',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: { constitution: 1 },
+    skillDeltas: {},
+    matchOffering: it =>
+      it.prototypeId === 5684 ||
+      it.prototypeId === 15151 ||
+      it.prototypeId === 15221 ||
+      it.prototypeId === 15224 ||
+      /\bruby\b/i.test(it.label),
+  },
+  {
+    key: 'bolo',
+    altarLabel: 'Altar of Bolo',
+    blessingId: 'god:bolo',
+    blessingName: 'Blessing of Bolo (+1 Pick Pocket, +1 Pick Locks)',
+    uuids: ['eca3ab47'],
+    requiredOfferingLabel: 'Ring',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: {},
+    skillDeltas: { 'pick-pocket': 1, 'pick-locks': 1 },
+    matchOffering: it => /\bring\b/i.test(it.label) && !it.equippedSlot,
+  },
+  {
+    key: 'kerlin',
+    altarLabel: 'Altar of Kerlin',
+    blessingId: 'god:kerlin',
+    blessingName: 'Blessing of Kerlin (+1 Haggle, +1 Gambling)',
+    uuids: ['0364ed87'],
+    requiredOfferingLabel: 'Mnura Coin',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: {},
+    skillDeltas: { haggle: 1, gambling: 1 },
+    matchOffering: it => it.prototypeId === 5691 || it.prototypeId === 15210 || /mnura/i.test(it.label),
+  },
+  {
+    key: 'shakar',
+    altarLabel: 'Altar of Shakar',
+    blessingId: 'god:shakar',
+    blessingName: 'Blessing of Shakar (+1 Melee, +1 Dodge)',
+    uuids: ['383308e0'],
+    requiredOfferingLabel: 'Bone-Handled Dagger',
+    prerequisiteGods: [],
+    supersedes: [],
+    gv1065Mask: 0,
+    attributeDeltas: {},
+    skillDeltas: { melee: 1, dodge: 1 },
+    matchOffering: it =>
+      !it.equippedSlot &&
+      (it.prototypeId === 2027 || /bone|dagger|sword|axe|mace/i.test(it.label) || it.type === 'Weapon'),
+  },
+  {
+    key: 'moorindal',
+    altarLabel: 'Altar of Moorindal',
+    blessingId: 'god:moorindal',
+    blessingName: 'Greater Blessing of Moorindal (+2 Backstab, +2 Prowling)',
+    uuids: ['7f85471e'],
+    requiredOfferingLabel: 'Black Diamond',
+    prerequisiteGods: ['torg', 'bolo', 'kerlin', 'shakar'],
+    supersedes: ['god:torg', 'god:bolo', 'god:kerlin', 'god:shakar'],
+    gv1065Mask: 2,
+    attributeDeltas: {},
+    skillDeltas: { backstab: 2, prowling: 2 },
+    matchOffering: it => it.prototypeId === 5687 || it.prototypeId === 15207 || /black diamond/i.test(it.label),
+  },
+  {
+    key: 'kaitan',
+    altarLabel: "Altar of Kai'tan",
+    blessingId: 'god:kaitan',
+    blessingName: "Greater Blessing of Kai'tan (+1 BE, +1 CH, +1 Persuasion, +1 Bow)",
+    uuids: ['286ec296'],
+    requiredOfferingLabel: 'Geode',
+    prerequisiteGods: ['alberich', 'makaal', 'bolo', 'kerlin'],
+    supersedes: ['god:alberich', 'god:makaal', 'god:bolo', 'god:kerlin'],
+    gv1065Mask: 12,
+    attributeDeltas: { beauty: 1, charisma: 1 },
+    skillDeltas: { persuasion: 1, bow: 1 },
+    matchOffering: it => it.prototypeId === 5688 || it.prototypeId === 15206 || /geode/i.test(it.label),
+  },
+  {
+    key: 'velorien',
+    altarLabel: 'Altar of Velorien',
+    blessingId: 'god:velorien',
+    blessingName:
+      "Velorien's Blessing (+100 HP, +100 FT, +4 DX, +30% DR/MR, +3 Melee/Firearms/Dodge/Persuasion/Pick-Pocket)",
+    uuids: ['7787ec313459', '9164ba35d255', 'e191f5a62d6e'],
+    requiredOfferingLabel: null,
+    prerequisiteGods: ['halcyon', 'moorindal', 'kaitan'],
+    supersedes: [
+      'god:terel',
+      'god:makaal',
+      'god:alberich',
+      'god:geshtianna',
+      'god:halcyon',
+      'god:torg',
+      'god:bolo',
+      'god:kerlin',
+      'god:shakar',
+      'god:moorindal',
+      'god:kaitan',
+    ],
+    gv1065Mask: 16,
+    attributeDeltas: { dexterity: 4 },
+    skillDeltas: { melee: 3, firearms: 3, dodge: 3, persuasion: 3, 'pick-pocket': 3 },
+    maxHpDelta: 100,
+    maxFatigueDelta: 100,
+  },
+]
+
+export const PAPERDOLL_SLOT_RECTS: ReadonlyArray<{
+  readonly slot: EquipmentSlot
+  readonly widgetId: string
+  readonly label: string
+  readonly left: number
+  readonly top: number
+  readonly width: number
+  readonly height: number
+}> = [
+  { slot: 'gauntlets', widgetId: 'gauntletSlot', label: 'Gauntlets', left: 55, top: 107, width: 63, height: 64 },
+  { slot: 'helmet', widgetId: 'helmetSlot', label: 'Helmet', left: 152, top: 107, width: 62, height: 64 },
+  { slot: 'ring1', widgetId: 'rintSlot', label: 'Left Ring', left: 247, top: 107, width: 32, height: 32 },
+  { slot: 'ring2', widgetId: 'ringSlot2', label: 'Right Ring', left: 279, top: 107, width: 32, height: 32 },
+  { slot: 'medallion', widgetId: 'medalionSlot', label: 'Amulet', left: 247, top: 139, width: 64, height: 31 },
+  { slot: 'weapon', widgetId: 'weaponSlot', label: 'Primary Weapon', left: 23, top: 170, width: 96, height: 129 },
+  { slot: 'torso', widgetId: 'armorSlot', label: 'Body Armor', left: 119, top: 171, width: 128, height: 160 },
+  { slot: 'shield', widgetId: 'shieldSlot', label: 'Off-Hand / Shield', left: 247, top: 171, width: 95, height: 127 },
+  { slot: 'boots', widgetId: 'bootSlot', label: 'Boots', left: 150, top: 331, width: 64, height: 63 },
+]
+
+export const DEGREE_INT_REQUIREMENTS = [5, 8, 11, 14, 16, 18, 19] as const
+
+export const COLLEGE_BUTTON_SPRITES: Readonly<Record<string, string>> = {
+  conveyance: 'sconveyance',
+  divination: 'sdivination',
+  air: 'sair',
+  earth: 'searth',
+  fire: 'sfire',
+  water: 'swater',
+  force: 'sforc',
+  mental: 'smental',
+  meta: 'smeta',
+  morph: 'smorph',
+  nature: 'snature',
+  'necromantic-white': 'sgoodnecro',
+  'necromantic-black': 'sevilnecro',
+  phantasm: 'sphantasm',
+  summoning: 'ssummoning',
+  temporal: 'stemporal',
+}
+
+export const ACTIVE_SKILL_META: Readonly<Record<string, { readonly sprite: string; readonly label: string }>> = {
+  prowl: { sprite: 'SKLConceal', label: 'Prowl' },
+  pickpocket: { sprite: 'SKLPickPocket', label: 'Pick Pocket' },
+  'spot-traps': { sprite: 'SKLTraps', label: 'Spot & Disarm Traps' },
+  repair: { sprite: 'SKLRepair', label: 'Repair' },
+  lockpick: { sprite: 'SKLPickLock', label: 'Pick Locks' },
+  heal: { sprite: 'SKLHeal', label: 'Heal' },
+}
+
+export const NPC_PORTRAIT_BY_KEYWORD: ReadonlyArray<readonly [string, string]> = [
+  ['virgil', 'npcvirg'],
+  ['sogg', 'npcsogg'],
+  ['magnus', 'npcmag'],
+  ['gar', 'npcgar'],
+  ['chukka', 'npcchukk'],
+  ['jayna', 'npcjay'],
+  ['raven', 'npcrav'],
+  ['zan', 'npczan'],
+  ["z'an", 'npczan'],
+  ['loghaire', 'npclog'],
+  ['worthless', 'npcdog'],
+  ['dog', 'npcdog'],
+  ['dante', 'npcdante'],
+  ['jormund', 'npcjor'],
+  ['thorvald', 'npcthor'],
+  ['franklin', 'npcfrank'],
+  ['payne', 'npcfrank'],
+  ['sebastian', 'npcseb'],
+  ['vollinger', 'npcvoll'],
+  ['perriman', 'npcperr'],
+  ['geoffrey', 'npcgeof'],
+  ['torian', 'npctor'],
+  ['bane', 'npcbane'],
+  ['arronax', 'npcarr'],
+  ['kraka', 'npckrak'],
+  ['gorgoth', 'npcgorg'],
+  ['waromon', 'npcwar'],
+  ['weldo', 'npcweldo'],
+  ['tollo', 'npctollo'],
+  ['cynthia', 'npccyn'],
+  ['swyft', 'npcswyft'],
+  ['doc', 'npcdoc'],
+  ['roberts', 'npcdoc'],
+  ['murgo', 'npcmerg'],
+]

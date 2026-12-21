@@ -98,6 +98,11 @@ import {
   type ActorSessionRecord,
   type ActorSessionStoreCheckpoint,
 } from './ActorSessionStateStore'
+import {
+  exportExtendedCampaignCheckpoint,
+  importExtendedCampaignCheckpoint,
+  type BetaExtendedCampaignCheckpoint,
+} from './beta-handlers/extended-checkpoint'
 
 export const BETA_COMMAND_TYPES = Object.freeze([
   'beta-state',
@@ -297,19 +302,7 @@ export interface BetaGameplayCheckpoint {
    * Absent in older checkpoints, which restore as diverged (true). */
   readonly touched?: boolean
   /** Optional extended RPG campaign state (weather, bounties, blessings, rumors, hexed items, traps, etc.). */
-  readonly extended?: {
-    readonly weather?: 'clear' | 'overcast' | 'rain' | 'storm' | 'fog'
-    readonly townBounties?: readonly [string, { town: string; bountyGold: number; crimes: string[]; guardsHostile: boolean; witnessCount: number }][]
-    readonly paganBlessings?: readonly [string, { activeGod: string; circle: 'good' | 'evil' | 'neutral' | 'all-father'; completedAltars: string[] }][]
-    readonly recordedRumors?: readonly [string, { id: string; town: string; text: string; unlockedLocation?: string }[]][]
-    readonly hexedItems?: readonly [string, { itemName: string; slot: string; alignmentPenalty: number; cursed: boolean }][]
-    readonly deployedTraps?: readonly [string, { trapId: string; trapName: string; mapId: string; tile: readonly [number, number]; damage: number; immobilizeRounds: number; armed: boolean }][]
-    readonly equipmentCondition?: readonly [string, { itemName: string; condition: number; maxCondition: number; broken: boolean; unbreakable: boolean }][]
-    readonly followerProgression?: readonly [string, { name: string; scheme: string; level: number; xp: number; maxHp: number; upgrades: string[] }][]
-    readonly arcaneStaffCharges?: readonly [string, { itemName: string; charges: number; maxCharges: number }][]
-    readonly activeMaintainedSlots?: readonly [string, { spellName: string; upkeepPerTick: number }[]][]
-    readonly tarantianHeadlines?: readonly { id: string; issue: number; title: string; body: string; reputation?: string; publishedDay: number }[]
-  }
+  readonly extended?: BetaExtendedCampaignCheckpoint
 }
 
 /** Initial unspent Character Points of a fresh level-one original character. */
@@ -5732,19 +5725,19 @@ export default class BetaGameplayRuntime {
         .map(n => ({ ...n, location: [n.location[0], n.location[1]] as [number, number], loot: [...n.loot] })),
       activeEncounter: this.#activeEncounter,
       touched: this.#touched,
-      extended: {
+      extended: exportExtendedCampaignCheckpoint({
         weather: this.#currentWeather,
-        townBounties: [...this.#townBounties.entries()].map(([k, v]) => [k, { ...v, crimes: [...v.crimes] }]),
-        paganBlessings: [...this.#paganBlessings.entries()].map(([k, v]) => [k, { ...v, completedAltars: [...v.completedAltars] }]),
-        recordedRumors: [...this.#recordedRumors.entries()].map(([k, v]) => [k, v.map(r => ({ ...r }))]),
-        hexedItems: [...this.#hexedItems.entries()].map(([k, v]) => [k, { ...v }]),
-        deployedTraps: [...this.#deployedTraps.entries()].map(([k, v]) => [k, { ...v, tile: [v.tile[0], v.tile[1]] as const }]),
-        equipmentCondition: [...this.#equipmentCondition.entries()].map(([k, v]) => [k, { ...v }]),
-        followerProgression: [...this.#followerProgression.entries()].map(([k, v]) => [k, { ...v, upgrades: [...v.upgrades] }]),
-        arcaneStaffCharges: [...this.#arcaneStaffCharges.entries()].map(([k, v]) => [k, { ...v }]),
-        activeMaintainedSlots: [...this.#activeMaintainedSlots.entries()].map(([k, v]) => [k, v.map(s => ({ ...s }))]),
-        tarantianHeadlines: this.#tarantianHeadlines.map(h => ({ ...h })),
-      },
+        townBounties: this.#townBounties,
+        paganBlessings: this.#paganBlessings,
+        recordedRumors: this.#recordedRumors,
+        hexedItems: this.#hexedItems,
+        deployedTraps: this.#deployedTraps,
+        equipmentCondition: this.#equipmentCondition,
+        followerProgression: this.#followerProgression,
+        arcaneStaffCharges: this.#arcaneStaffCharges,
+        activeMaintainedSlots: this.#activeMaintainedSlots,
+        tarantianHeadlines: this.#tarantianHeadlines,
+      }),
     }
   }
 
@@ -5836,55 +5829,21 @@ export default class BetaGameplayRuntime {
     }
     this.#activeEncounter = raw.activeEncounter ?? null
     this.#touched = typeof raw.touched === 'boolean' ? raw.touched : true
-    const ext = raw.extended
-    if (ext && typeof ext === 'object') {
-      if (ext.weather === 'clear' || ext.weather === 'overcast' || ext.weather === 'rain' || ext.weather === 'storm' || ext.weather === 'fog') {
-        this.#currentWeather = ext.weather
-      }
-      if (Array.isArray(ext.townBounties)) {
-        this.#townBounties.clear()
-        for (const [k, v] of ext.townBounties) this.#townBounties.set(k, { ...v, crimes: [...v.crimes] })
-      }
-      if (Array.isArray(ext.paganBlessings)) {
-        this.#paganBlessings.clear()
-        for (const [k, v] of ext.paganBlessings) this.#paganBlessings.set(k, { ...v, completedAltars: [...v.completedAltars] })
-      }
-      if (Array.isArray(ext.recordedRumors)) {
-        this.#recordedRumors.clear()
-        for (const [k, v] of ext.recordedRumors) {
-          this.#recordedRumors.set(k, v.map((r: { id: string; town: string; text: string; unlockedLocation?: string }) => ({ ...r })))
-        }
-      }
-      if (Array.isArray(ext.hexedItems)) {
-        this.#hexedItems.clear()
-        for (const [k, v] of ext.hexedItems) this.#hexedItems.set(k, { ...v })
-      }
-      if (Array.isArray(ext.deployedTraps)) {
-        this.#deployedTraps.clear()
-        for (const [k, v] of ext.deployedTraps) this.#deployedTraps.set(k, { ...v, tile: [v.tile[0], v.tile[1]] as const })
-      }
-      if (Array.isArray(ext.equipmentCondition)) {
-        this.#equipmentCondition.clear()
-        for (const [k, v] of ext.equipmentCondition) this.#equipmentCondition.set(k, { ...v })
-      }
-      if (Array.isArray(ext.followerProgression)) {
-        this.#followerProgression.clear()
-        for (const [k, v] of ext.followerProgression) this.#followerProgression.set(k, { ...v, upgrades: [...v.upgrades] })
-      }
-      if (Array.isArray(ext.arcaneStaffCharges)) {
-        this.#arcaneStaffCharges.clear()
-        for (const [k, v] of ext.arcaneStaffCharges) this.#arcaneStaffCharges.set(k, { ...v })
-      }
-      if (Array.isArray(ext.activeMaintainedSlots)) {
-        this.#activeMaintainedSlots.clear()
-        for (const [k, v] of ext.activeMaintainedSlots) {
-          this.#activeMaintainedSlots.set(k, v.map((s: { spellName: string; upkeepPerTick: number }) => ({ ...s })))
-        }
-      }
-      if (Array.isArray(ext.tarantianHeadlines) && ext.tarantianHeadlines.length > 0) {
-        this.#tarantianHeadlines.length = 0
-        for (const h of ext.tarantianHeadlines) this.#tarantianHeadlines.push({ ...h })
-      }
-    }
+    this.#currentWeather = importExtendedCampaignCheckpoint(
+      {
+        weather: this.#currentWeather,
+        townBounties: this.#townBounties,
+        paganBlessings: this.#paganBlessings,
+        recordedRumors: this.#recordedRumors,
+        hexedItems: this.#hexedItems,
+        deployedTraps: this.#deployedTraps,
+        equipmentCondition: this.#equipmentCondition,
+        followerProgression: this.#followerProgression,
+        arcaneStaffCharges: this.#arcaneStaffCharges,
+        activeMaintainedSlots: this.#activeMaintainedSlots,
+        tarantianHeadlines: this.#tarantianHeadlines,
+      },
+      raw.extended,
+    )
   }
 }
