@@ -157,6 +157,8 @@ async function runBot(): Promise<void> {
       scenario: { type: 'string', default: 'crash-site-to-shrouded-hills' },
       show: { type: 'boolean', default: true },
       headless: { type: 'boolean', default: false },
+      record: { type: 'boolean', default: false },
+      'record-fps': { type: 'string', default: '12' },
       'out-dir': { type: 'string' },
       'timeout-ms': { type: 'string', default: '45000' },
       'max-dialogue-turns': { type: 'string', default: '12' },
@@ -166,6 +168,8 @@ async function runBot(): Promise<void> {
 
   const scenario = String(values.scenario ?? 'crash-site-to-shrouded-hills')
   const show = values.headless ? false : Boolean(values.show)
+  const recordVideo = Boolean(values.record)
+  const recordFps = Math.max(5, Math.min(30, Number(values['record-fps'] ?? '12')))
   const timeoutMs = Number(values['timeout-ms'] ?? '45000')
   const maxDialogueTurns = Math.max(3, Number(values['max-dialogue-turns'] ?? '12'))
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
@@ -187,6 +191,7 @@ async function runBot(): Promise<void> {
   let inventoryCountAfter = 0
   let dialogueTurns = 0
   let tilesWalked = 0
+  let recordingActive = false
   const botState: { lastStatus: BotStatusResponse | null } = { lastStatus: null }
 
   const fetchStatus = async (): Promise<BotStatusResponse> => {
@@ -263,6 +268,17 @@ async function runBot(): Promise<void> {
         screenshot: shot,
       }
     })
+
+    if (recordVideo) {
+      await callPlaytestApi(
+        'POST',
+        '/record/start',
+        { outDir, name: scenario, fps: recordFps, maxDurationSec: 180 },
+        sessionFile,
+      ).then(() => {
+        recordingActive = true
+      })
+    }
 
     // Goal 2: Autonomously play through opening Virgil retail dialogue
     await recordStep('opening-virgil-dialogue', 'play-dialogue', async () => {
@@ -545,6 +561,9 @@ async function runBot(): Promise<void> {
       }
     }
   } finally {
+    if (recordingActive) {
+      await callPlaytestApi('POST', '/record/stop', {}, sessionFile).catch(() => {})
+    }
     await stopPlaytestSession(sessionFile).catch(() => {})
   }
 
