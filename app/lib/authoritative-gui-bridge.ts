@@ -337,6 +337,14 @@ export class AuthoritativeGuiBridge {
   }> = []
   extraCarriedStone = 0
   pcAlignment = 0
+  factionStandings: ReadonlyArray<{
+    readonly factionId: string
+    readonly factionName: string
+    readonly standing: number
+    readonly hostile: boolean
+    readonly shopBanned: boolean
+    readonly shopPriceMultiplier: number
+  }> = []
   readonly groundDroppedItems = new Map<string, { readonly id: string; readonly name: string; readonly weight: number }>()
   hoveredDrumCaption = ''
   openingVirgilTriggered = false
@@ -423,6 +431,9 @@ export class AuthoritativeGuiBridge {
     getRecruitedFollowerOrders: () => this.recruitedFollowerOrders,
     getUnifiedInventoryItems: () => this.getUnifiedInventoryItems(),
     degradeItemDurability: (item, amount) => this.degradeItemDurability(item, amount),
+    setFactionStandings: standings => {
+      this.factionStandings = standings
+    },
   })
   readonly retailLootInventories = new Map<string, ItemRow[]>()
   readonly lootedRetailItems: ItemRow[] = []
@@ -2343,6 +2354,7 @@ export class AuthoritativeGuiBridge {
       retailQuestLog: this.retailQuestLog,
       retailStoryState: this.retailStoryState,
       retailXpEarned: this.retailXpEarned,
+      factionStandings: this.factionStandings,
       state: {
         get bookPageIndex() {
           return self.bookPageIndex

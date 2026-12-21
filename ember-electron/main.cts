@@ -702,7 +702,7 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
     const checkDisk =
       settings.scheme !== 'asset' ||
       (Boolean(firstSegment) && assetHost.hasLooseTopSegmentCaseInsensitive(firstSegment))
-    const file = checkDisk ? resolveProtocolFile(settings.root, request.url, settings) : null
+    let file = checkDisk ? resolveProtocolFile(settings.root, request.url, settings) : null
     if (!file) {
       if (settings.scheme === 'asset') {
         if (virtualPath) {
@@ -719,10 +719,21 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
               new Response(request.method === 'HEAD' ? null : (bytes as BodyInit), { status: 200, headers }),
             )
           }
+          // When running a packed .oamod under `<data>/modules/<modId>`, fall back to
+          // converted `<data>/mes/*.json` tables if they were not bundled into the .oamod.
+          if (firstSegment.toLowerCase() === 'mes' && path.basename(path.dirname(settings.root)) === 'modules') {
+            const parentDataRoot = path.resolve(settings.root, '..', '..')
+            const fallbackFile = resolveProtocolFile(parentDataRoot, request.url, settings)
+            if (fallbackFile) {
+              file = fallbackFile
+            }
+          }
         }
       }
-      if (automated) failedRequests.push({ url: request.url, status: 404, message: 'Local resource not found' })
-      return recorded(new Response('Local resource not found', { status: 404 }))
+      if (!file) {
+        if (automated) failedRequests.push({ url: request.url, status: 404, message: 'Local resource not found' })
+        return recorded(new Response('Local resource not found', { status: 404 }))
+      }
     }
     const response = await net.fetch(pathToFileURL(file).toString(), { headers: request.headers })
     const headers = new Headers(response.headers)

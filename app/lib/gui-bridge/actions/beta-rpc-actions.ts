@@ -18,6 +18,16 @@ export interface BetaRpcActionHost {
   readonly getRecruitedFollowerOrders: () => Map<string, 'follow' | 'wait'>
   readonly getUnifiedInventoryItems: () => readonly ItemRow[]
   readonly degradeItemDurability: (item: ItemRow, amount: number) => void
+  readonly setFactionStandings?: (
+    standings: ReadonlyArray<{
+      readonly factionId: string
+      readonly factionName: string
+      readonly standing: number
+      readonly hostile: boolean
+      readonly shopBanned: boolean
+      readonly shopPriceMultiplier: number
+    }>,
+  ) => void
 }
 
 /**
@@ -1253,6 +1263,18 @@ export class BetaRpcActions {
       ...(options?.alliedFactionIds ? { alliedFactionIds: options.alliedFactionIds } : {}),
       ...(options?.rivalFactionIds ? { rivalFactionIds: options.rivalFactionIds } : {}),
     })) as Record<string, unknown> | null
+    if (res && Array.isArray(res.standings)) {
+      this.host.setFactionStandings?.(
+        res.standings as ReadonlyArray<{
+          readonly factionId: string
+          readonly factionName: string
+          readonly standing: number
+          readonly hostile: boolean
+          readonly shopBanned: boolean
+          readonly shopPriceMultiplier: number
+        }>,
+      )
+    }
     this.host.scheduleSync(0)
     return { ok: Boolean(res), ...(res ?? {}) }
   }

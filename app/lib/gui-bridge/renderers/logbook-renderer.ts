@@ -36,6 +36,14 @@ export interface LogbookRendererHost {
   }
   readonly retailStoryState: number
   readonly retailXpEarned: number
+  readonly factionStandings?: ReadonlyArray<{
+    readonly factionId: string
+    readonly factionName: string
+    readonly standing: number
+    readonly hostile: boolean
+    readonly shopBanned: boolean
+    readonly shopPriceMultiplier: number
+  }>
   readonly state: {
     bookPageIndex: number
     questFilter: 'all' | 'active' | 'completed'
@@ -197,9 +205,32 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
         (reps.length > 0
           ? reps.map(r => `<div class="oa-book-entry">★ ${escapeHtml(r)}</div>`).join('')
           : '<p class="oa-book-muted">No town reputations earned yet.</p>')
+      const standings = ctx.factionStandings ?? []
+      const factionEntriesHtml =
+        standings.length > 0
+          ? standings
+              .map(f => {
+                const band =
+                  f.standing <= -50
+                    ? 'Hostile'
+                    : f.standing <= -20
+                      ? 'Suspicious'
+                      : f.standing < 30
+                        ? 'Neutral'
+                        : f.standing < 70
+                          ? 'Friendly'
+                          : 'Revered'
+                return `<div class="oa-book-entry"><strong>${escapeHtml(f.factionName)}</strong>: ${f.standing >= 0 ? `+${f.standing}` : f.standing} (${band}${f.shopBanned ? ', Banned' : ''})</div>`
+              })
+              .join('')
+          : Object.keys(archiveLore.factions).length > 0
+            ? `<p class="oa-book-muted">${Object.keys(archiveLore.factions).length} Arcanum factions tracked (Neutral).</p>`
+            : '<p class="oa-book-muted">No faction standings altered yet.</p>'
       rightPageHtml = `<h5 class="oa-book-subhdr">Alignment &amp; Aptitude</h5>
         <div class="oa-book-entry">Aptitude: <strong>${escapeHtml(ctx.controller.viewModel.aptitudeLabel)}</strong></div>
-        <div class="oa-book-entry">Fate Points: <strong>${snap?.actor.fatePoints ?? 0}</strong></div>`
+        <div class="oa-book-entry">Fate Points: <strong>${snap?.actor.fatePoints ?? 0}</strong></div>
+        <h5 class="oa-book-subhdr" style="margin-top:8px">Faction Standings</h5>
+        ${factionEntriesHtml}`
       break
     }
     case 'BlessCurse': {
