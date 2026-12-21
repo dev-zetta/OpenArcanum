@@ -626,7 +626,7 @@ async function finishSmoke(renderer: RendererReport | null = null, reason: strin
       dataPath: config.dataPath,
       dataDirectoryExists: fs.existsSync(config.dataPath),
     },
-    compatibility: { nodeIntegration: true, contextIsolation: false, sandbox: false, webSecurity: true },
+    compatibility: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true },
     graphics: {
       switches: Object.fromEntries(
         [
@@ -768,13 +768,13 @@ function createWindow(): void {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
-      nodeIntegration: true,
-      contextIsolation: false,
-      sandbox: false,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
       webSecurity: true,
       webviewTag: false,
       nodeIntegrationInWorker: false,
-      backgroundThrottling: false,
+      backgroundThrottling: !automated && !playtestSession,
       additionalArguments: uiTest ? ['--ui-test'] : gameSmoke ? ['--smoke-game'] : smoke ? ['--smoke'] : [],
     },
   })

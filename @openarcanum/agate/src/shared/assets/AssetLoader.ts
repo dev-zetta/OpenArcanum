@@ -37,7 +37,6 @@ export interface ArchiveDirectory extends Map<string, ArchiveEntry | ArchiveDire
 import Utils from '../misc/Utils'
 
 interface DesktopAssetBridge {
-  direct?: boolean
   initialize(): Promise<void>
   readFile(paths: string | readonly string[]): Promise<Uint8Array | null>
   readFiles?(paths: readonly string[]): Promise<readonly (Uint8Array | null)[]>
@@ -493,8 +492,7 @@ export default class AssetLoader {
    * @returns {Promise<*>}
    */
   async loadFileToBlob(src: string): Promise<Blob> {
-    const bridge = getDesktopAssetBridge()
-    if (bridge && !bridge.direct && typeof fetch === 'function') {
+    if (getDesktopAssetBridge() && typeof fetch === 'function') {
       const clean = src.replaceAll('\\', '/').replace(/^\/+/, '')
       if (clean && !clean.includes('..') && !clean.includes(':')) {
         const encoded = clean

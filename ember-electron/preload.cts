@@ -8,12 +8,11 @@ import type {
   QUnitDoneReport,
 } from './desktop-contracts.cjs'
 import type { ListenHostOptions, LocalServerState } from './local-server.cjs'
-import {
-  MainAssetHost,
-  type AssetDirectoryListing,
-  type ClientScriptInitReply,
-  type ClientScriptRunReply,
-  type DataStatus,
+import type {
+  AssetDirectoryListing,
+  ClientScriptInitReply,
+  ClientScriptRunReply,
+  DataStatus,
 } from '@openarcanum/agate/host-services'
 import type { ProfileRequest, ProfileResponse, ProfilerSnapshot } from '@openarcanum/agate/microprofiler'
 import type { ProfileExportReply } from './microprofiler.cjs'
@@ -34,19 +33,15 @@ if (!bootstrap || typeof bootstrap !== 'object' || !bootstrap.config) {
 
 let uiTestsReported = false
 
-// Direct in-process MainAssetHost (zero IPC) when running with nodeIntegration: true.
-const directAssetHost = new MainAssetHost(bootstrap.config.dataPath)
-window.addEventListener('beforeunload', () => {
-  directAssetHost.dispose()
-})
-
 const assets = Object.freeze({
-  direct: true as const,
-  initialize: () => directAssetHost.initialize(),
-  readFile: (paths: string | readonly string[]) => directAssetHost.readFile(paths),
-  readFiles: (paths: readonly string[]) => Promise.all(paths.map(p => directAssetHost.readFile(p))),
-  exists: (target: string) => directAssetHost.exists(target),
-  listEntries: (dir: string) => directAssetHost.listEntries(dir) as Promise<AssetDirectoryListing>,
+  initialize: () => ipcRenderer.invoke('openarcanum:asset-initialize') as Promise<void>,
+  readFile: (paths: string | readonly string[]) =>
+    ipcRenderer.invoke('openarcanum:asset-read', paths) as Promise<Uint8Array | null>,
+  readFiles: (paths: readonly string[]) =>
+    ipcRenderer.invoke('openarcanum:asset-read-batch', paths) as Promise<readonly (Uint8Array | null)[]>,
+  exists: (target: string) => ipcRenderer.invoke('openarcanum:asset-exists', target) as Promise<boolean>,
+  listEntries: (dir: string) =>
+    ipcRenderer.invoke('openarcanum:asset-list-entries', dir) as Promise<AssetDirectoryListing>,
 })
 
 const clientScripts = Object.freeze({
@@ -108,11 +103,7 @@ const bridge: DesktopBridge = Object.freeze({
   versions: Object.freeze({ electron: process.versions.electron, node: process.versions.node }),
 })
 
-if (process.contextIsolated) {
-  contextBridge.exposeInMainWorld('openArcanumDesktop', bridge)
-} else {
-  ;(globalThis as unknown as { openArcanumDesktop: DesktopBridge }).openArcanumDesktop = bridge
-}
+contextBridge.exposeInMainWorld('openArcanumDesktop', bridge)
 
 function reportError(kind: string, value: unknown): void {
   ipcRenderer.send('openarcanum:renderer-error', {
