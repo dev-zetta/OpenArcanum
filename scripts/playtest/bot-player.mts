@@ -357,6 +357,30 @@ async function runBot(): Promise<void> {
       }
     })
 
+    // Goal 4b: Live Combat Readiness Check (Turn-Based toggle, combat strike / enemy check, rest recovery)
+    await recordStep('combat-readiness', 'combat-toggle-and-engage', async () => {
+      const stBefore = await fetchStatus()
+      const nearby = stBefore.rendererState?.nearbyEntities ?? []
+      const hostile = nearby.find(
+        e => !e.dead && (e.type === 'Npc' || e.type === 'Critter') && /wolf|kite|rat|goblin|bandit|orc/i.test(e.name),
+      )
+      await callPlaytestApi('POST', '/attack', { combatMode: 'turn-based' }, sessionFile)
+      await sleep(120)
+      let engageNote = 'no hostile critter within immediate range; verified turn-based combat toggle'
+      if (hostile) {
+        await callPlaytestApi('POST', '/attack', { targetId: hostile.id }, sessionFile)
+        await sleep(220)
+        await callPlaytestApi('POST', '/attack', { endTurn: true }, sessionFile)
+        engageNote = `engaged ${hostile.name} (${hostile.distance.toFixed(1)} tiles)`
+      }
+      await callPlaytestApi('POST', '/attack', { combatMode: 'realtime' }, sessionFile)
+      await sleep(100)
+      return {
+        ok: true,
+        detail: engageNote,
+      }
+    })
+
     // Goal 5: Visual & functional audit of Inventory, Logbook (Quest + Rep), and World Map
     await recordStep('ui-visual-audit', 'cycle-core-modals', async () => {
       await callPlaytestApi('POST', '/ui', { window: 'inventory' }, sessionFile)

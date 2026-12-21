@@ -2,26 +2,33 @@
 /**
  * Retail Arcanum 1.0.7.4 soundtrack & sound-effect URL resolver for ClientAudioEngine.
  *
- * Maps semantic `music:*` and `ambient:*` cues to converted retail `asset://sound/music/*.mp3`
- * paths when the user has extracted the original Ben Houge soundtrack; otherwise
- * `WebAudioBusBackend` gracefully falls back to its procedural chamber string pad.
+ * Maps semantic `music:*` cues to exact Ben Houge soundtrack files extracted from
+ * `arcanum1.dat` (`Sound/music/*.wav` and `Combat *.mp3`) via `npm run extract:music`.
+ * When files are not extracted locally, `WebAudioBusBackend` gracefully falls back
+ * to its procedural chamber string pad.
  */
 
 const RETAIL_MUSIC_TRACKS: Readonly<Record<string, string>> = Object.freeze({
-  'music:crash-site': 'asset://sound/music/Arcanum.mp3',
-  'music:shrouded-hills': 'asset://sound/music/ShroudedHills.mp3',
-  'music:tarant': 'asset://sound/music/Tarant.mp3',
-  'music:caladon': 'asset://sound/music/Caladon.mp3',
-  'music:qintarra': 'asset://sound/music/Quintarra.mp3',
-  'music:tulla': 'asset://sound/music/Tulla.mp3',
-  'music:vendigroth-wastes': 'asset://sound/music/Vendigroth.mp3',
-  'music:gateway-to-the-wastes': 'asset://sound/music/Wilderness.mp3',
-  'music:void': 'asset://sound/music/Void.mp3',
-  'music:dernholm': 'asset://sound/music/Villages.mp3',
-  'music:black-root': 'asset://sound/music/Villages.mp3',
-  'music:ashbury': 'asset://sound/music/Villages.mp3',
-  'music:stillwater': 'asset://sound/music/Villages.mp3',
-  'music:roseborough': 'asset://sound/music/Villages.mp3',
+  'music:title': 'asset://sound/music/Arcanum.wav',
+  'music:crash-site': 'asset://sound/music/The_Demise_of_the_Zephyr.wav',
+  'music:shrouded-hills': 'asset://sound/music/Villages.wav',
+  'music:tarant': 'asset://sound/music/Tarant.wav',
+  'music:caladon': 'asset://sound/music/Caladon.wav',
+  'music:qintarra': 'asset://sound/music/Qintarra.wav',
+  'music:tulla': 'asset://sound/music/Tulla.wav',
+  'music:vendigroth-wastes': 'asset://sound/music/The_Vendigroth_Wastes.wav',
+  'music:vendigroth-ruins': 'asset://sound/music/Battle_at_Vendigroth.wav',
+  'music:gateway-to-the-wastes': 'asset://sound/music/Wilderness.wav',
+  'music:void': 'asset://sound/music/The_Void.wav',
+  'music:kerghans-castle': 'asset://sound/music/Kerghans_Castle.wav',
+  'music:wheel-clan': 'asset://sound/music/The_Wheel_Clan.wav',
+  'music:isle-of-despair': 'asset://sound/music/The_Isle_of_Despair.wav',
+  'music:dernholm': 'asset://sound/music/Towns.wav',
+  'music:black-root': 'asset://sound/music/Towns.wav',
+  'music:ashbury': 'asset://sound/music/Cities.wav',
+  'music:stillwater': 'asset://sound/music/Villages.wav',
+  'music:roseborough': 'asset://sound/music/Villages.wav',
+  'music:combat': 'asset://sound/music/Combat 1.mp3',
 })
 
 export function resolveRetailAudioUrl(soundId: string): string | undefined {
@@ -29,7 +36,7 @@ export function resolveRetailAudioUrl(soundId: string): string | undefined {
   if (!key) return undefined
   if (RETAIL_MUSIC_TRACKS[key]) return RETAIL_MUSIC_TRACKS[key]
   if (key.startsWith('music:')) {
-    return 'asset://sound/music/Wilderness.mp3'
+    return 'asset://sound/music/Wilderness.wav'
   }
   return undefined
 }

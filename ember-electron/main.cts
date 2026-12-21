@@ -720,8 +720,9 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
             )
           }
           // When running a packed .oamod under `<data>/modules/<modId>`, fall back to
-          // converted `<data>/mes/*.json` tables if they were not bundled into the .oamod.
-          if (firstSegment.toLowerCase() === 'mes' && path.basename(path.dirname(settings.root)) === 'modules') {
+          // converted `<data>/mes/*.json` and `<data>/sound/*` if not bundled into the .oamod.
+          const lowerSeg = firstSegment.toLowerCase()
+          if ((lowerSeg === 'mes' || lowerSeg === 'sound') && path.basename(path.dirname(settings.root)) === 'modules') {
             const parentDataRoot = path.resolve(settings.root, '..', '..')
             const fallbackFile = resolveProtocolFile(parentDataRoot, request.url, settings)
             if (fallbackFile) {
