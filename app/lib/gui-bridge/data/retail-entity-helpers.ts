@@ -454,6 +454,7 @@ export function bindRecruitedFollowerEntity(b: AuthoritativeGuiBridge, name: str
         const tile = sec?.getTileFromLocation?.(loc)
         if (tile) sec?.removeEntityFromTile?.(tile, rec)
       }
+      rec.__clientFollowerControlled = true
       b.recruitedFollowerEntities.set(name, rec)
       if (!b.recruitedFollowerOrders.has(name)) b.recruitedFollowerOrders.set(name, 'follow')
       break
@@ -497,9 +498,43 @@ export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?:
       | { location?: { x: number; y: number; set?: (xy: [number, number]) => void }; offset?: unknown }
       | undefined
     if (!base?.location) continue
-    const curX = Math.round(base.location.x)
-    const curY = Math.round(base.location.y)
+    const visualCur = (
+      ent.visual as
+        | {
+            classes?: {
+              current?: {
+                animation?: string
+                stage?: string
+                sprite?: {
+                  addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void
+                  setPosition?: (x: number, y: number) => void
+                  change?: (visual: unknown) => Promise<void>
+                  update?: (dtMs: number) => void
+                  loading?: boolean
+                  iso?: { visible?: boolean; isoX?: number; isoY?: number }
+                }
+              }
+            }
+          }
+        | undefined
+    )?.classes?.current
+    const sprite = visualCur?.sprite
+    const activeTween = activeFollowerWalkTweens.get(ent)
+    const curX = activeTween
+      ? activeTween.curX
+      : typeof sprite?.iso?.isoX === 'number' && Number.isFinite(sprite.iso.isoX)
+        ? sprite.iso.isoX / 40
+        : Math.round(base.location.x)
+    const curY = activeTween
+      ? activeTween.curY
+      : typeof sprite?.iso?.isoY === 'number' && Number.isFinite(sprite.iso.isoY)
+        ? sprite.iso.isoY / 40
+        : Math.round(base.location.y)
     const sameMap = ent.map === clientAny.map
+    if (!forceSnapNear && sameMap && activeTween && Math.hypot(activeTween.toX - pLoc[0], activeTween.toY - pLoc[1]) <= 2.8) {
+      idx++
+      continue
+    }
     const dist = Math.hypot(curX - pLoc[0], curY - pLoc[1])
     if (!forceSnapNear && sameMap && dist <= 2.6) {
       idx++
@@ -523,27 +558,6 @@ export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?:
       base.location.x = chosen[0]
       base.location.y = chosen[1]
     }
-    const visualCur = (
-      ent.visual as
-        | {
-            classes?: {
-              current?: {
-                animation?: string
-                stage?: string
-                sprite?: {
-                  addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void
-                  setPosition?: (x: number, y: number) => void
-                  change?: (visual: unknown) => Promise<void>
-                  update?: (dtMs: number) => void
-                  loading?: boolean
-                  iso?: { visible?: boolean }
-                }
-              }
-            }
-          }
-        | undefined
-    )?.classes?.current
-    const sprite = visualCur?.sprite
     if (sprite && clientAny.map.objectGroup) {
       const shouldSnap = Boolean(forceSnapNear) || !sameMap || dist > 14 || typeof requestAnimationFrame !== 'function'
       if (shouldSnap) {
@@ -557,6 +571,7 @@ export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?:
           visualCur,
           sprite,
           objectGroup: clientAny.map.objectGroup,
+          isTileBlocked: clientAny.map.isTileBlocked ? (x, y) => Boolean(clientAny.map!.isTileBlocked!(x, y)) : null,
           sortGroup: () => clientAny.scene?.sortGroup?.(clientAny.map!.objectGroup),
           fromX: curX,
           fromY: curY,
@@ -574,6 +589,8 @@ interface FollowerWalkTween {
   rafId: number | null
   curX: number
   curY: number
+  toX: number
+  toY: number
   cancelled: boolean
 }
 
@@ -591,7 +608,11 @@ function cancelFollowerWalkTween(entity: object): void {
 }
 
 function compassDirectionForDelta(dx: number, dy: number): string {
-  const angle = Math.atan2(dy, dx) * (180 / Math.PI)
+  // Arcanum isometric tile axes: +X is SouthEast, +Y is SouthWest.
+  // Screen-space projection: sx = dx - dy, sy = dx + dy.
+  const sx = dx - dy
+  const sy = dx + dy
+  const angle = Math.atan2(sy, sx) * (180 / Math.PI)
   if (angle >= -22.5 && angle < 22.5) return 'East'
   if (angle >= 22.5 && angle < 67.5) return 'SouthEast'
   if (angle >= 67.5 && angle < 112.5) return 'South'
@@ -600,6 +621,39 @@ function compassDirectionForDelta(dx: number, dy: number): string {
   if (angle >= -157.5 && angle < -112.5) return 'NorthWest'
   if (angle >= -112.5 && angle < -67.5) return 'North'
   return 'NorthEast'
+}
+
+function buildFollowerTilePath(
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  isTileBlocked: ((x: number, y: number) => boolean) | null,
+): Array<readonly [number, number]> {
+  const path: Array<readonly [number, number]> = [[fromX, fromY]]
+  let cx = Math.round(fromX)
+  let cy = Math.round(fromY)
+  const tx = Math.round(toX)
+  const ty = Math.round(toY)
+  for (let step = 0; step < 24 && (cx !== tx || cy !== ty); step++) {
+    const sx = Math.sign(tx - cx)
+    const sy = Math.sign(ty - cy)
+    const candidates: Array<readonly [number, number]> = [
+      [cx + sx, cy + sy],
+      ...(sx !== 0 ? ([[cx + sx, cy]] as const) : []),
+      ...(sy !== 0 ? ([[cx, cy + sy]] as const) : []),
+    ]
+    let next = candidates[0]!
+    if (isTileBlocked) {
+      const open = candidates.find(([nx, ny]) => (nx === tx && ny === ty) || !isTileBlocked(nx, ny))
+      if (open) next = open
+    }
+    cx = next[0]
+    cy = next[1]
+    path.push([cx, cy])
+  }
+  if (path.length === 1) path.push([tx, ty])
+  return path
 }
 
 function startSmoothFollowerWalk(opts: {
@@ -614,6 +668,7 @@ function startSmoothFollowerWalk(opts: {
     iso?: { visible?: boolean }
   }
   readonly objectGroup: unknown
+  readonly isTileBlocked: ((x: number, y: number) => boolean) | null
   readonly sortGroup: () => void
   readonly fromX: number
   readonly fromY: number
@@ -626,31 +681,86 @@ function startSmoothFollowerWalk(opts: {
   const startY = existing ? existing.curY : opts.fromY
   cancelFollowerWalkTween(opts.entity)
 
-  const dist = Math.hypot(opts.toX - startX, opts.toY - startY)
-  if (dist < 0.05) return
+  const path = buildFollowerTilePath(startX, startY, opts.toX, opts.toY, opts.isTileBlocked)
+  if (path.length < 2) return
 
-  const dir = compassDirectionForDelta(opts.toX - startX, opts.toY - startY)
-  const durationMs = Math.max(220, Math.min(2400, Math.round(dist * 280)))
-  const tween: FollowerWalkTween = { rafId: null, curX: startX, curY: startY, cancelled: false }
+  let segIdx = 0
+  let segElapsed = 0
+  let waitLoadMs = 0
+  let walkAtlasReady = false
+  let curDir = compassDirectionForDelta(path[1]![0] - path[0]![0], path[1]![1] - path[0]![1])
+  const tween: FollowerWalkTween = {
+    rafId: null,
+    curX: startX,
+    curY: startY,
+    toX: opts.toX,
+    toY: opts.toY,
+    cancelled: false,
+  }
   activeFollowerWalkTweens.set(opts.entity, tween)
 
   opts.visualCur.animation = 'Walk'
-  opts.visualCur.stage = dir
+  opts.visualCur.stage = curDir
   if (typeof opts.sprite.change === 'function') {
-    void opts.sprite.change(opts.visualCur).catch(() => {})
+    void opts.sprite
+      .change(opts.visualCur)
+      .then(() => {
+        walkAtlasReady = true
+      })
+      .catch(() => {
+        walkAtlasReady = true
+      })
+  } else {
+    walkAtlasReady = true
   }
   if (opts.sprite.iso) opts.sprite.iso.visible = true
 
   let lastTs = performance.now()
-  let elapsed = 0
   const tick = (now: number) => {
     if (tween.cancelled) return
     const dt = Math.min(100, Math.max(0, now - lastTs))
     lastTs = now
-    elapsed += dt
-    const t = Math.min(1, elapsed / durationMs)
-    const cx = startX + (opts.toX - startX) * t
-    const cy = startY + (opts.toY - startY) * t
+
+    // Wait for the Walk sprite atlas to finish loading before stepping off the
+    // starting tile so the follower never jumps/slides in Stand before walking.
+    if ((!walkAtlasReady || opts.sprite.loading) && waitLoadMs < 600) {
+      waitLoadMs += dt
+      if (typeof opts.sprite.setPosition === 'function') {
+        opts.sprite.setPosition(tween.curX * 40, tween.curY * 40)
+      }
+      tween.rafId = requestAnimationFrame(tick)
+      return
+    }
+
+    const p0 = path[segIdx]!
+    const p1 = path[segIdx + 1]!
+    const segDist = Math.max(0.25, Math.hypot(p1[0] - p0[0], p1[1] - p0[1]))
+    const segDurationMs = Math.round(segDist * 280)
+    segElapsed += dt
+
+    while (segElapsed >= segDurationMs && segIdx + 1 < path.length - 1) {
+      segElapsed -= segDurationMs
+      segIdx++
+      const nextDir = compassDirectionForDelta(
+        path[segIdx + 1]![0] - path[segIdx]![0],
+        path[segIdx + 1]![1] - path[segIdx]![1],
+      )
+      if (nextDir !== curDir) {
+        curDir = nextDir
+        opts.visualCur.stage = curDir
+        if (typeof opts.sprite.change === 'function') {
+          void opts.sprite.change(opts.visualCur).catch(() => {})
+        }
+      }
+    }
+
+    const a = path[segIdx]!
+    const b = path[segIdx + 1]!
+    const finalSegDist = Math.max(0.25, Math.hypot(b[0] - a[0], b[1] - a[1]))
+    const finalSegDurationMs = Math.round(finalSegDist * 280)
+    const t = Math.min(1, segElapsed / Math.max(1, finalSegDurationMs))
+    const cx = a[0] + (b[0] - a[0]) * t
+    const cy = a[1] + (b[1] - a[1]) * t
     tween.curX = cx
     tween.curY = cy
     if (typeof opts.sprite.setPosition === 'function') {
@@ -662,12 +772,12 @@ function startSmoothFollowerWalk(opts: {
       opts.sprite.update?.(dt)
     }
     opts.sortGroup()
-    if (t < 1) {
+    if (segIdx + 1 < path.length - 1 || t < 1) {
       tween.rafId = requestAnimationFrame(tick)
     } else {
       activeFollowerWalkTweens.delete(opts.entity)
       opts.visualCur.animation = 'Stand'
-      opts.visualCur.stage = dir
+      opts.visualCur.stage = curDir
       if (typeof opts.sprite.change === 'function') {
         void opts.sprite.change(opts.visualCur).catch(() => {})
       }
