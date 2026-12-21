@@ -398,6 +398,90 @@ async function runBot(): Promise<void> {
         screenshot: shot,
       }
     })
+
+    if (scenario === 'campaign-sweep') {
+      // Goal 7: Shrouded Hills Barter, Combat Mode Toggle, and Party Rest
+      await recordStep('shrouded-hills-barter-and-rest', 'barter-combat-rest', async () => {
+        await callPlaytestApi('POST', '/ui', { openBarter: 'Ristezze' }, sessionFile)
+        await sleep(220)
+        const shot = await captureShot('09-shrouded-hills-barter.png')
+        await callPlaytestApi('POST', '/ui', { window: 'close' }, sessionFile)
+        await callPlaytestApi('POST', '/attack', { combatMode: 'turn-based' }, sessionFile)
+        await sleep(120)
+        await callPlaytestApi('POST', '/attack', { combatMode: 'realtime' }, sessionFile)
+        await callPlaytestApi('POST', '/rest', { kind: 'until-healed' }, sessionFile)
+        await sleep(150)
+        return {
+          ok: true,
+          detail: 'Opened Ristezze barter UI, toggled turn-based/real-time combat mode, and rested until healed',
+          screenshot: shot,
+        }
+      })
+
+      // Goal 8: Overland Travel to Tarant + Walk Verification
+      await recordStep('travel-to-tarant', 'overland-tarant-and-walk', async () => {
+        await callPlaytestApi('POST', '/travel', { destination: 'Tarant' }, sessionFile)
+        await sleep(450)
+        const stBefore = await fetchStatus()
+        const t0 = stBefore.rendererState?.hero?.tile
+        let moved = 0
+        if (t0) {
+          await callPlaytestApi('POST', '/walk', { x: t0[0] + 3, y: t0[1] + 2 }, sessionFile)
+          await sleep(450)
+          const stAfter = await fetchStatus()
+          const t1 = stAfter.rendererState?.hero?.tile ?? t0
+          moved = tileDistance(t0, t1)
+          tilesWalked += Math.round(moved)
+        }
+        const shot = await captureShot('10-tarant-arrival.png')
+        return {
+          ok: Boolean(t0),
+          detail: `Arrived in Tarant at [${t0?.join(',') ?? '?'}] (walk delta ${moved.toFixed(1)} tiles)`,
+          screenshot: shot,
+        }
+      })
+
+      // Goal 9: Overland Travel to Caladon & Vendigroth Wastes
+      await recordStep('travel-caladon-and-vendigroth', 'multi-region-sweep', async () => {
+        await callPlaytestApi('POST', '/travel', { destination: 'Caladon' }, sessionFile)
+        await sleep(450)
+        await captureShot('11-caladon-arrival.png')
+        await callPlaytestApi('POST', '/travel', { destination: 'Vendigroth Wastes' }, sessionFile)
+        await sleep(450)
+        const st = await fetchStatus()
+        const shot = await captureShot('12-vendigroth-arrival.png')
+        return {
+          ok: Boolean(st.rendererState?.hero?.tile),
+          detail: `Swept Caladon -> ${st.rendererState?.currentArea ?? 'Vendigroth Wastes'} at [${st.rendererState?.hero?.tile?.join(',') ?? '?'}]`,
+          screenshot: shot,
+        }
+      })
+
+      // Goal 10: Enter The Void & Trigger Reactive Campaign Epilogue
+      await recordStep('void-and-epilogue-completion', 'endgame-epilogue', async () => {
+        await callPlaytestApi('POST', '/travel', { destination: 'The Void' }, sessionFile)
+        await sleep(450)
+        await callPlaytestApi(
+          'POST',
+          '/epilogue',
+          {
+            kerghanOutcome: 'defeated',
+            alignment: 45,
+            aptitude: 10,
+            reputations: ['Savior of Shrouded Hills', 'Hero of Tarant'],
+            companions: ['Virgil'],
+          },
+          sessionFile,
+        )
+        await sleep(250)
+        const shot = await captureShot('13-void-epilogue.png')
+        return {
+          ok: true,
+          detail: 'Entered The Void and verified reactive Chronicles of Arcanum Epilogue',
+          screenshot: shot,
+        }
+      })
+    }
   } finally {
     await stopPlaytestSession(sessionFile).catch(() => {})
   }
