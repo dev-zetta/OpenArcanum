@@ -29,6 +29,10 @@ export interface SystemModalsRendererHost {
     objectLighting: string
     shadows: string
     showFps: string
+    resolution: string
+    displayMode: string
+    availableResolutions: string[]
+    displaySynced: boolean
   }
   readonly state: SystemModalsRendererState
   readonly closeAllModalWindows: () => void
@@ -195,11 +199,26 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
       cyclicRow('alwaysRun', 'Always Run', g.alwaysRun, 530, 274) +
       cyclicRow('followerSkills', 'Follower Skills', g.followerSkills, 530, 350)
   } else if (ctx.state.optionsTab === 'video') {
+    if (!g.displaySynced && window.openArcanumDesktop?.getDisplayState) {
+      g.displaySynced = true
+      void window.openArcanumDesktop
+        .getDisplayState()
+        .then(ds => {
+          const labels = ds.resolutions.map(r => r.label)
+          if (labels.length > 0) g.availableResolutions = labels
+          g.resolution = `${ds.currentWidth}x${ds.currentHeight}`
+          g.displayMode = ds.fullscreen ? 'Fullscreen' : 'Windowed'
+          ctx.scheduleSync(0)
+        })
+        .catch(() => {})
+    }
     bodyHtml =
       cyclicRow('brightness', 'Brightness', `${g.brightness}%`, 260, 122) +
       cyclicRow('objectLighting', 'Object Lighting', g.objectLighting, 260, 198) +
       cyclicRow('shadows', 'Shadows', g.shadows, 260, 274) +
-      cyclicRow('showFps', 'Show FPS', g.showFps, 260, 350)
+      cyclicRow('showFps', 'Show FPS', g.showFps, 260, 350) +
+      cyclicRow('resolution', 'Resolution', g.resolution, 530, 122) +
+      cyclicRow('displayMode', 'Display Mode', g.displayMode, 530, 198)
   } else {
     bodyHtml =
       cyclicRow('masterVol', 'Master Volume', `${Math.round(mixer.masterVolume * 100)}%`, 260, 122) +
@@ -267,6 +286,31 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
       else if (id === 'objectLighting') g.objectLighting = g.objectLighting === 'On' ? 'Off' : 'On'
       else if (id === 'shadows') g.shadows = g.shadows === 'On' ? 'Off' : 'On'
       else if (id === 'showFps') g.showFps = g.showFps === 'On' ? 'Off' : 'On'
+      else if (id === 'resolution' || id === 'displayMode') {
+        const resList = g.availableResolutions.length > 0 ? g.availableResolutions : ['800x600', '1280x900', '1920x1080']
+        if (id === 'resolution') {
+          g.resolution = cycleList(g.resolution, resList, dir)
+          g.displayMode = 'Windowed'
+        } else {
+          g.displayMode = g.displayMode === 'Fullscreen' ? 'Windowed' : 'Fullscreen'
+        }
+        const [w, h] = g.resolution.split('x').map(Number)
+        const applyDisplay = window.openArcanumDesktop?.applyDisplaySettings
+        if (applyDisplay) {
+          void applyDisplay({
+            fullscreen: g.displayMode === 'Fullscreen',
+            ...(Number.isFinite(w) && Number.isFinite(h) ? { width: w, height: h } : {}),
+          })
+            .then(ds => {
+              const labels = ds.resolutions.map(r => r.label)
+              if (labels.length > 0) g.availableResolutions = labels
+              g.resolution = `${ds.currentWidth}x${ds.currentHeight}`
+              g.displayMode = ds.fullscreen ? 'Fullscreen' : 'Windowed'
+              ctx.scheduleSync(0)
+            })
+            .catch(() => {})
+        }
+      }
       else if (id === 'masterVol')
         ctx.controller.updateAudioMixer({
           masterVolume: Math.min(1, Math.max(0, Math.round((mixer.masterVolume + dir * 0.1) * 10) / 10)),

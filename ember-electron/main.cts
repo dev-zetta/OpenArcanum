@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { getHeapStatistics } from 'node:v8'
 import { createHash } from 'node:crypto'
@@ -11,6 +12,7 @@ import {
   ipcMain,
   net,
   protocol,
+  screen,
   session,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
@@ -991,6 +993,127 @@ ipcMain.handle('openarcanum:video-profile-control', async (event, action: unknow
     return await videoProfilerRecorder.stop('manual')
   }
   throw new Error('Invalid video-profile-control action')
+})
+
+const STANDARD_GAME_RESOLUTIONS: readonly (readonly [number, number])[] = [
+  [800, 600],
+  [1024, 768],
+  [1280, 720],
+  [1280, 800],
+  [1280, 900],
+  [1366, 768],
+  [1440, 900],
+  [1600, 900],
+  [1600, 1200],
+  [1680, 1050],
+  [1920, 1080],
+  [1920, 1200],
+  [2560, 1080],
+  [2560, 1440],
+  [3440, 1440],
+  [3840, 2160],
+]
+
+let cachedLinuxXrandrModes: readonly (readonly [number, number])[] | null = null
+
+function queryLinuxXrandrModes(): readonly (readonly [number, number])[] {
+  if (cachedLinuxXrandrModes) return cachedLinuxXrandrModes
+  if (process.platform !== 'linux') {
+    cachedLinuxXrandrModes = []
+    return cachedLinuxXrandrModes
+  }
+  try {
+    const out = execFileSync('xrandr', ['--query'], { encoding: 'utf8', timeout: 500, stdio: ['ignore', 'pipe', 'ignore'] })
+    const seen = new Set<string>()
+    const modes: [number, number][] = []
+    for (const line of out.split(/\r?\n/)) {
+      const m = /^\s+(\d{3,4})x(\d{3,4})\s+[\d.]/.exec(line)
+      if (!m) continue
+      const w = Number(m[1])
+      const h = Number(m[2])
+      if (!Number.isFinite(w) || !Number.isFinite(h) || w < 800 || h < 600) continue
+      const key = `${w}x${h}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        modes.push([w, h])
+      }
+    }
+    cachedLinuxXrandrModes = modes
+  } catch {
+    cachedLinuxXrandrModes = []
+  }
+  return cachedLinuxXrandrModes
+}
+
+function getWindowDisplayState(win: BrowserWindow) {
+  const display = screen.getDisplayMatching(win.getBounds()) ?? screen.getPrimaryDisplay()
+  const scaleFactor = display.scaleFactor || 1
+  const nativeWidth = Math.max(800, Math.round(display.size.width))
+  const nativeHeight = Math.max(600, Math.round(display.size.height))
+  const [contentWidth, contentHeight] = win.getContentSize()
+  const currentWidth = Math.max(800, contentWidth || nativeWidth)
+  const currentHeight = Math.max(600, contentHeight || nativeHeight)
+
+  const modeMap = new Map<string, { width: number; height: number }>()
+  const addMode = (w: number, h: number) => {
+    if (w < 800 || h < 600 || w > nativeWidth || h > nativeHeight) return
+    const key = `${w}x${h}`
+    if (!modeMap.has(key)) modeMap.set(key, { width: w, height: h })
+  }
+  for (const [w, h] of queryLinuxXrandrModes()) addMode(w, h)
+  for (const [w, h] of STANDARD_GAME_RESOLUTIONS) addMode(w, h)
+  addMode(nativeWidth, nativeHeight)
+  addMode(currentWidth, currentHeight)
+
+  const resolutions = [...modeMap.values()]
+    .sort((a, b) => a.width * a.height - b.width * b.height || a.width - b.width)
+    .map(m => ({ width: m.width, height: m.height, label: `${m.width}x${m.height}` }))
+
+  return {
+    currentWidth,
+    currentHeight,
+    fullscreen: win.isFullScreen(),
+    nativeWidth,
+    nativeHeight,
+    scaleFactor,
+    resolutions,
+  }
+}
+
+ipcMain.handle('openarcanum:display-get-state', event => {
+  authorizeLocalServer(event)
+  if (!mainWindow) throw new Error('Main window is unavailable')
+  return getWindowDisplayState(mainWindow)
+})
+
+ipcMain.handle('openarcanum:display-apply', (event, rawSettings: unknown) => {
+  authorizeLocalServer(event)
+  if (!mainWindow) throw new Error('Main window is unavailable')
+  const opts =
+    rawSettings && typeof rawSettings === 'object' && !Array.isArray(rawSettings)
+      ? (rawSettings as { width?: unknown; height?: unknown; fullscreen?: unknown })
+      : {}
+  const wantFullscreen = typeof opts.fullscreen === 'boolean' ? opts.fullscreen : undefined
+  const wantWidth = typeof opts.width === 'number' && Number.isFinite(opts.width) ? Math.round(opts.width) : undefined
+  const wantHeight = typeof opts.height === 'number' && Number.isFinite(opts.height) ? Math.round(opts.height) : undefined
+
+  if (wantFullscreen === true) {
+    if (!mainWindow.isFullScreen()) mainWindow.setFullScreen(true)
+  } else {
+    if (wantFullscreen === false && mainWindow.isFullScreen()) {
+      mainWindow.setFullScreen(false)
+    }
+    if (!mainWindow.isFullScreen() && wantWidth && wantHeight) {
+      const display = screen.getDisplayMatching(mainWindow.getBounds()) ?? screen.getPrimaryDisplay()
+      const maxW = Math.max(800, Math.round(display.size.width))
+      const maxH = Math.max(600, Math.round(display.size.height))
+      const clampedW = Math.min(maxW, Math.max(800, wantWidth))
+      const clampedH = Math.min(maxH, Math.max(600, wantHeight))
+      mainWindow.setContentSize(clampedW, clampedH)
+      mainWindow.center()
+    }
+  }
+  return getWindowDisplayState(mainWindow)
 })
 
 ipcMain.on('openarcanum:renderer-error', (event, error: unknown) => {

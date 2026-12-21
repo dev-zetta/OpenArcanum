@@ -107,6 +107,9 @@ const bridge: DesktopBridge = Object.freeze({
       readonly maxDurationSec?: number
     },
   ) => ipcRenderer.invoke('openarcanum:video-profile-control', action, options),
+  getDisplayState: () => ipcRenderer.invoke('openarcanum:display-get-state'),
+  applyDisplaySettings: (settings: { readonly width?: number; readonly height?: number; readonly fullscreen?: boolean }) =>
+    ipcRenderer.invoke('openarcanum:display-apply', settings),
   platform: process.platform,
   versions: Object.freeze({ electron: process.versions.electron, node: process.versions.node }),
 })

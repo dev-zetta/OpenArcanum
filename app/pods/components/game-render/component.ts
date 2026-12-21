@@ -201,6 +201,7 @@ class GameRender extends Component {
   }
   mainMenuView: 'main' | 'single' | 'newgame' | 'chargen' | 'pregen' | 'multiplayer' | 'options' | 'credits' = 'main'
   menuOptionsTab: 'game' | 'video' | 'sound' = 'game'
+  availableResolutions: readonly string[] = ['800x600', '1024x768', '1280x720', '1280x900', '1600x900', '1920x1080']
   menuOptions = {
     module: 'Arcanum',
     difficulty: 'Moderate',
@@ -214,10 +215,29 @@ class GameRender extends Component {
     objectLighting: 'On',
     shadows: 'On',
     showFps: 'Off',
+    resolution: '1280x900',
+    displayMode: 'Windowed',
     masterVol: '100%',
     musicVol: '80%',
     sfxVol: '100%',
     voiceVol: '100%',
+  }
+  async refreshDisplayOptions() {
+    const getState = window.openArcanumDesktop?.getDisplayState
+    if (!getState) return
+    try {
+      const ds = await getState()
+      const labels = ds.resolutions.map(r => r.label)
+      if (labels.length > 0) this.set('availableResolutions', labels)
+      const curRes = `${ds.currentWidth}x${ds.currentHeight}`
+      this.set('menuOptions', {
+        ...this.menuOptions,
+        resolution: labels.includes(curRes) ? curRes : (labels[labels.length - 1] ?? curRes),
+        displayMode: ds.fullscreen ? 'Fullscreen' : 'Windowed',
+      })
+    } catch {
+      // Non-Electron or display query unavailable
+    }
   }
   @computed('menuOptionsTab') get isMenuOptGame() {
     return this.menuOptionsTab === 'game'
@@ -237,6 +257,7 @@ class GameRender extends Component {
   }
   @action setMenuOptionsTab(tab: 'game' | 'video' | 'sound') {
     this.set('menuOptionsTab', tab)
+    if (tab === 'video') void this.refreshDisplayOptions()
   }
   @action cycleMenuOption(key: keyof GameRender['menuOptions'], dir: number) {
     const lists: Partial<Record<keyof GameRender['menuOptions'], readonly string[]>> = {
@@ -251,16 +272,49 @@ class GameRender extends Component {
       objectLighting: ['On', 'Off'],
       shadows: ['On', 'Off'],
       showFps: ['Off', 'On'],
+      resolution: this.availableResolutions,
+      displayMode: ['Windowed', 'Fullscreen'],
       masterVol: ['0%', '20%', '40%', '60%', '80%', '100%'],
       musicVol: ['0%', '20%', '40%', '60%', '80%', '100%'],
       sfxVol: ['0%', '20%', '40%', '60%', '80%', '100%'],
       voiceVol: ['0%', '20%', '40%', '60%', '80%', '100%'],
     }
     const vals = lists[key]
-    if (!vals) return
+    if (!vals || vals.length === 0) return
     const cur = this.menuOptions[key]
-    const next = vals[(vals.indexOf(cur) + dir + vals.length) % vals.length]!
+    const curIdx = vals.indexOf(cur)
+    const next = vals[((curIdx >= 0 ? curIdx : 0) + dir + vals.length) % vals.length]!
     this.set('menuOptions', { ...this.menuOptions, [key]: next })
+    if (key === 'resolution' || key === 'displayMode') {
+      const applyDisplay = window.openArcanumDesktop?.applyDisplaySettings
+      if (applyDisplay) {
+        const resStr = key === 'resolution' ? next : this.menuOptions.resolution
+        const [w, h] = resStr.split('x').map(Number)
+        const fullscreen = key === 'displayMode' ? next === 'Fullscreen' : this.menuOptions.displayMode === 'Fullscreen'
+        void applyDisplay({
+          ...(key === 'resolution' ? { fullscreen: false } : { fullscreen }),
+          ...(Number.isFinite(w) && Number.isFinite(h) ? { width: w, height: h } : {}),
+        })
+          .then(ds => {
+            const labels = ds.resolutions.map(r => r.label)
+            if (labels.length > 0) this.set('availableResolutions', labels)
+            this.set('menuOptions', {
+              ...this.menuOptions,
+              resolution: `${ds.currentWidth}x${ds.currentHeight}`,
+              displayMode: ds.fullscreen ? 'Fullscreen' : 'Windowed',
+            })
+            try {
+              localStorage.setItem(
+                'openarcanum:display-settings',
+                JSON.stringify({ width: ds.currentWidth, height: ds.currentHeight, fullscreen: ds.fullscreen }),
+              )
+            } catch {
+              // ignore storage errors
+            }
+          })
+          .catch(() => {})
+      }
+    }
   }
   heroName = 'Living One'
   heroRace = 'Human'

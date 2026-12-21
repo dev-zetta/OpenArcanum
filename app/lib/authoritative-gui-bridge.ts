@@ -315,6 +315,10 @@ export class AuthoritativeGuiBridge {
     objectLighting: 'On',
     shadows: 'Off',
     showFps: 'Off',
+    resolution: '1280x900',
+    displayMode: 'Windowed',
+    availableResolutions: ['800x600', '1024x768', '1280x720', '1280x900', '1600x900', '1920x1080'] as string[],
+    displaySynced: false,
   }
   activeWrittenDoc: WrittenDocumentView = {
     title: 'The Tarantian — Special Edition',

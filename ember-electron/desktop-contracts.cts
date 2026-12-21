@@ -87,6 +87,28 @@ export interface DesktopRendererRuntimeInfo {
   readonly pid: number | null
 }
 
+export interface DesktopDisplayResolution {
+  readonly width: number
+  readonly height: number
+  readonly label: string
+}
+
+export interface DesktopDisplayState {
+  readonly currentWidth: number
+  readonly currentHeight: number
+  readonly fullscreen: boolean
+  readonly nativeWidth: number
+  readonly nativeHeight: number
+  readonly scaleFactor: number
+  readonly resolutions: readonly DesktopDisplayResolution[]
+}
+
+export interface DesktopDisplaySettingsRequest {
+  readonly width?: number
+  readonly height?: number
+  readonly fullscreen?: boolean
+}
+
 export interface DesktopBridge {
   readonly config: ProjectConfig
   readonly compatibilityMode: false
@@ -124,6 +146,8 @@ export interface DesktopBridge {
       }
     | VideoProfileRecordingManifest
   >
+  readonly getDisplayState?: () => Promise<DesktopDisplayState>
+  readonly applyDisplaySettings?: (settings: DesktopDisplaySettingsRequest) => Promise<DesktopDisplayState>
   readonly platform: NodeJS.Platform
   readonly versions: Readonly<{ electron: string | undefined; node: string }>
 }
