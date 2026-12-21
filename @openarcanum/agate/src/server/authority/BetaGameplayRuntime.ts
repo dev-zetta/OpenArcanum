@@ -166,6 +166,9 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'evaluate-illusion-defense',
   'snapshot-extended-summary',
   'evaluate-weather',
+  'record-reputation',
+  'apply-blessing-or-curse',
+  'read-written-document',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -429,6 +432,18 @@ export default class BetaGameplayRuntime {
       publishedDay: 1,
     },
   ]
+  readonly _earnedReputations = new Map<
+    string,
+    Array<{ id: string; title: string; description: string; alignmentDelta: number; reactionDelta: number }>
+  >()
+  readonly _blessingsAndCurses = new Map<
+    string,
+    Array<{ id: string; kind: 'blessing' | 'curse'; effectId: string; label: string; logText: string; active: boolean }>
+  >()
+  readonly _readDocuments = new Map<
+    string,
+    Array<{ id: string; kind: 'book' | 'note' | 'telegram'; title: string; readCount: number; unlockedLocation?: string }>
+  >()
   _activeEncounter: BetaOverlandEncounterSnapshot | null = null
   readonly _dialogueSessions = new Map<
     string,
@@ -1033,6 +1048,9 @@ export default class BetaGameplayRuntime {
         arcaneStaffCharges: this._arcaneStaffCharges,
         activeMaintainedSlots: this._activeMaintainedSlots,
         tarantianHeadlines: this._tarantianHeadlines,
+        earnedReputations: this._earnedReputations,
+        blessingsAndCurses: this._blessingsAndCurses,
+        readDocuments: this._readDocuments,
       }
       const lootState = { coopLootTurnIndex: this._coopLootTurnIndex }
       const extendedOutcome = executeExtendedRpgCommand(type, raw, ctx, actor, {
@@ -1096,6 +1114,9 @@ export default class BetaGameplayRuntime {
         arcaneStaffCharges: this._arcaneStaffCharges,
         activeMaintainedSlots: this._activeMaintainedSlots,
         tarantianHeadlines: this._tarantianHeadlines,
+        earnedReputations: this._earnedReputations,
+        blessingsAndCurses: this._blessingsAndCurses,
+        readDocuments: this._readDocuments,
       }),
     }
   }
@@ -1201,6 +1222,9 @@ export default class BetaGameplayRuntime {
         arcaneStaffCharges: this._arcaneStaffCharges,
         activeMaintainedSlots: this._activeMaintainedSlots,
         tarantianHeadlines: this._tarantianHeadlines,
+        earnedReputations: this._earnedReputations,
+        blessingsAndCurses: this._blessingsAndCurses,
+        readDocuments: this._readDocuments,
       },
       raw.extended,
     )

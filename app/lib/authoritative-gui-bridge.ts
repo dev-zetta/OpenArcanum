@@ -86,6 +86,10 @@ import {
   SCHEMATIC_DISCIPLINE_FALLBACK,
   type LoadedArchiveSchematics,
 } from './gui-bridge/data/archive-schematic-catalog'
+import {
+  loadArchiveLoreCatalog,
+  resolveRetailWrittenPages,
+} from './gui-bridge/data/archive-lore-catalog'
 import { BetaRpcActions } from './gui-bridge/actions/beta-rpc-actions'
 import {
   renderFateModal as renderFateModalView,
@@ -929,6 +933,30 @@ export class AuthoritativeGuiBridge {
   }
   evaluateWeather(...args: Parameters<BetaRpcActions['evaluateWeather']>): ReturnType<BetaRpcActions['evaluateWeather']> {
     return this.betaActions.evaluateWeather(...args)
+  }
+  recordReputation(...args: Parameters<BetaRpcActions['recordReputation']>): ReturnType<BetaRpcActions['recordReputation']> {
+    return this.betaActions.recordReputation(...args)
+  }
+  applyBlessingOrCurse(...args: Parameters<BetaRpcActions['applyBlessingOrCurse']>): ReturnType<BetaRpcActions['applyBlessingOrCurse']> {
+    return this.betaActions.applyBlessingOrCurse(...args)
+  }
+  readWrittenDocument(...args: Parameters<BetaRpcActions['readWrittenDocument']>): ReturnType<BetaRpcActions['readWrittenDocument']> {
+    return this.betaActions.readWrittenDocument(...args)
+  }
+  async openRetailWrittenArchive(kind: 'book' | 'note' | 'telegram', docId: number, title?: string): Promise<{ ok: boolean; pages: number; title: string }> {
+    const lore = await loadArchiveLoreCatalog()
+    const pages = resolveRetailWrittenPages(kind, docId, lore)
+    if (pages.length === 0) return { ok: false, pages: 0, title: title ?? `${kind} #${docId}` }
+    const resolvedTitle = title ?? (kind === 'telegram' ? `Tarant Union Telegram #${docId}` : kind === 'note' ? `Recovered Note #${docId}` : `Archive Volume #${docId}`)
+    this.activeWrittenDoc = {
+      title: resolvedTitle,
+      kind: kind === 'telegram' ? 'telegram' : kind === 'note' ? 'note' : 'book',
+      pages: [...pages],
+    }
+    this.writtenPageIndex = 0
+    await this.readWrittenDocument({ docId: String(docId), docKind: kind, title: resolvedTitle })
+    this.openWindow('written')
+    return { ok: true, pages: pages.length, title: resolvedTitle }
   }
 
   async useConsumableItem(itemName: string) {

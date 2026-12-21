@@ -1320,3 +1320,104 @@ test('Milestone V: weather elemental/ranged modifiers and full extended campaign
     assert.equal(r.headlineCount, 2)
   }
 })
+
+test('Milestone W: retail reputation, blessing/curse, and written-document archive ledger with checkpoint round-trip', () => {
+  const runtime = makeRuntime()
+
+  // 1. Grant retail reputation (Thieves Underground #1001)
+  const rep = runtime.executeCommand(
+    'record-reputation',
+    {
+      action: 'grant',
+      reputationId: '1001',
+      title: 'Member of the Thieves Underground',
+      description: 'Enables black market stores and free job leads.',
+      alignmentDelta: -5,
+      reactionDelta: 10,
+    },
+    ctxFor(),
+  )
+  assert.equal(rep.ok, true)
+  if (rep.ok) {
+    const r = rep.result as Record<string, unknown>
+    assert.equal(r.added, true)
+    assert.equal(r.alignment, -5)
+    assert.equal((r.reputations as unknown[]).length, 1)
+  }
+
+  // 2. Apply retail blessing (#510 Sacred Chalice) and curse (#500 Gypsy Blood Curse)
+  const bless = runtime.executeCommand(
+    'apply-blessing-or-curse',
+    {
+      action: 'apply',
+      kind: 'blessing',
+      entryId: '510',
+      effectId: '8',
+      label: 'Sacred Chalice Blessing',
+      logText: 'While possessing the Sacred Chalice, you are blessed.',
+    },
+    ctxFor(),
+  )
+  assert.equal(bless.ok, true)
+  const curse = runtime.executeCommand(
+    'apply-blessing-or-curse',
+    {
+      action: 'apply',
+      kind: 'curse',
+      entryId: '500',
+      effectId: '114',
+      label: 'Gypsy Blood Curse',
+      logText: 'For killing Madame Toussaude, you have received an ancient gypsy blood curse.',
+    },
+    ctxFor(),
+  )
+  assert.equal(curse.ok, true)
+  if (curse.ok) {
+    const r = curse.result as Record<string, unknown>
+    assert.equal((r.activeEntries as unknown[]).length, 2)
+  }
+
+  // 3. Read retail written document (Stennar's Journal #1010) — first read awards XP + unlocks location, second read does not double-award XP
+  const read1 = runtime.executeCommand(
+    'read-written-document',
+    {
+      docId: '1010',
+      docKind: 'book',
+      title: "Gilbert Bates' Journal",
+      unlockedLocation: 'loc:black-mountain-mines',
+      firstReadXp: 150,
+    },
+    ctxFor(),
+  )
+  assert.equal(read1.ok, true)
+  if (read1.ok) {
+    const r = read1.result as Record<string, unknown>
+    assert.equal(r.firstRead, true)
+    assert.equal(r.xpAwarded, 150)
+    assert.equal(r.unlockedLocation, 'loc:black-mountain-mines')
+  }
+  const read2 = runtime.executeCommand(
+    'read-written-document',
+    { docId: '1010', docKind: 'book', title: "Gilbert Bates' Journal", firstReadXp: 150 },
+    ctxFor(),
+  )
+  assert.equal(read2.ok, true)
+  if (read2.ok) {
+    const r = read2.result as Record<string, unknown>
+    assert.equal(r.firstRead, false)
+    assert.equal(r.xpAwarded, 0)
+  }
+
+  // 4. Checkpoint round-trip preserves Milestone W state
+  const cp = runtime.toCheckpoint()
+  const restored = makeRuntime()
+  restored.fromCheckpoint(cp)
+  const summary = restored.executeCommand('snapshot-extended-summary', {}, ctxFor())
+  assert.equal(summary.ok, true)
+  if (summary.ok) {
+    const r = summary.result as Record<string, unknown>
+    assert.equal(r.reputationCount, 1)
+    assert.equal(r.blessingOrCurseCount, 2)
+    assert.equal(r.readDocumentCount, 1)
+  }
+})

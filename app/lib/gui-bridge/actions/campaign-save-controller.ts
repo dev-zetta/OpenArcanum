@@ -3,8 +3,11 @@ import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import type { EquipmentSlot, ItemRow } from '../../../types/runtime'
 import type { CustomMapNote } from '../types'
 import { PAGAN_GOD_ALTARS } from '../data/hud-constants'
+import { resolveRetailStoryStateText } from '../data/archive-lore-catalog'
 
 export function describeStoryStateSummary(b: AuthoritativeGuiBridge, storyState: number, mapId: string): string {
+  const fromArchive = resolveRetailStoryStateText(storyState)
+  if (fromArchive) return fromArchive
   const fromTable = b.retailQuestLog.storyStates[String(storyState)]
   if (fromTable && fromTable.trim()) return fromTable.trim()
   if (storyState >= 24)

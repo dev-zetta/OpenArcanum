@@ -2,6 +2,7 @@
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import type { EquipmentSlot, ItemRow } from '../../../types/runtime'
 import { loadArchiveSchematicCatalog } from './archive-schematic-catalog'
+import { loadArchiveLoreCatalog } from './archive-lore-catalog'
 import { PAGAN_GOD_ALTARS } from './hud-constants'
 
 export function ensureRetailRuleTables(b: AuthoritativeGuiBridge): void {
@@ -10,6 +11,17 @@ export function ensureRetailRuleTables(b: AuthoritativeGuiBridge): void {
   void loadArchiveSchematicCatalog().then(cat => {
     if (!b.disposed) {
       b.archiveSchematics = cat
+      b.scheduleSync(20)
+    }
+  })
+  void loadArchiveLoreCatalog().then(lore => {
+    if (!b.disposed && lore.loadedFromArchive) {
+      b.retailQuestLog = {
+        quests: { ...lore.quests, ...b.retailQuestLog.quests },
+        rumors: { ...b.retailQuestLog.rumors },
+        reputations: { ...lore.reputations, ...b.retailQuestLog.reputations },
+        storyStates: { ...lore.storyStates, ...b.retailQuestLog.storyStates },
+      }
       b.scheduleSync(20)
     }
   })

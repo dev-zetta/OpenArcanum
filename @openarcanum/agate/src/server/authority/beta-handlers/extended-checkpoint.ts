@@ -81,6 +81,31 @@ export interface TarantianHeadlineRecord {
   publishedDay: number
 }
 
+export interface EarnedReputationRecord {
+  id: string
+  title: string
+  description: string
+  alignmentDelta: number
+  reactionDelta: number
+}
+
+export interface BlessingOrCurseRecord {
+  id: string
+  kind: 'blessing' | 'curse'
+  effectId: string
+  label: string
+  logText: string
+  active: boolean
+}
+
+export interface ReadDocumentRecord {
+  id: string
+  kind: 'book' | 'note' | 'telegram'
+  title: string
+  readCount: number
+  unlockedLocation?: string
+}
+
 export interface BetaExtendedCampaignCheckpoint {
   readonly weather?: WeatherKind
   readonly townBounties?: readonly [string, TownBountyRecord][]
@@ -93,6 +118,9 @@ export interface BetaExtendedCampaignCheckpoint {
   readonly arcaneStaffCharges?: readonly [string, ArcaneStaffChargeRecord][]
   readonly activeMaintainedSlots?: readonly [string, ActiveMaintainedSlotRecord[]][]
   readonly tarantianHeadlines?: readonly TarantianHeadlineRecord[]
+  readonly earnedReputations?: readonly [string, EarnedReputationRecord[]][]
+  readonly blessingsAndCurses?: readonly [string, BlessingOrCurseRecord[]][]
+  readonly readDocuments?: readonly [string, ReadDocumentRecord[]][]
 }
 
 export interface BetaExtendedRuntimeMaps {
@@ -107,6 +135,9 @@ export interface BetaExtendedRuntimeMaps {
   readonly arcaneStaffCharges: Map<string, ArcaneStaffChargeRecord>
   readonly activeMaintainedSlots: Map<string, ActiveMaintainedSlotRecord[]>
   readonly tarantianHeadlines: TarantianHeadlineRecord[]
+  readonly earnedReputations: Map<string, EarnedReputationRecord[]>
+  readonly blessingsAndCurses: Map<string, BlessingOrCurseRecord[]>
+  readonly readDocuments: Map<string, ReadDocumentRecord[]>
 }
 
 export function exportExtendedCampaignCheckpoint(maps: BetaExtendedRuntimeMaps): BetaExtendedCampaignCheckpoint {
@@ -122,6 +153,9 @@ export function exportExtendedCampaignCheckpoint(maps: BetaExtendedRuntimeMaps):
     arcaneStaffCharges: [...maps.arcaneStaffCharges.entries()].map(([k, v]) => [k, { ...v }]),
     activeMaintainedSlots: [...maps.activeMaintainedSlots.entries()].map(([k, v]) => [k, v.map(s => ({ ...s }))]),
     tarantianHeadlines: maps.tarantianHeadlines.map(h => ({ ...h })),
+    earnedReputations: [...maps.earnedReputations.entries()].map(([k, v]) => [k, v.map(r => ({ ...r }))]),
+    blessingsAndCurses: [...maps.blessingsAndCurses.entries()].map(([k, v]) => [k, v.map(b => ({ ...b }))]),
+    readDocuments: [...maps.readDocuments.entries()].map(([k, v]) => [k, v.map(d => ({ ...d }))]),
   }
 }
 
@@ -173,6 +207,21 @@ export function importExtendedCampaignCheckpoint(
   if (Array.isArray(ext.tarantianHeadlines) && ext.tarantianHeadlines.length > 0) {
     maps.tarantianHeadlines.length = 0
     for (const h of ext.tarantianHeadlines) maps.tarantianHeadlines.push({ ...h })
+  }
+  if (Array.isArray(ext.earnedReputations)) {
+    maps.earnedReputations.clear()
+    for (const [k, v] of ext.earnedReputations)
+      maps.earnedReputations.set(k, v.map((r: EarnedReputationRecord) => ({ ...r })))
+  }
+  if (Array.isArray(ext.blessingsAndCurses)) {
+    maps.blessingsAndCurses.clear()
+    for (const [k, v] of ext.blessingsAndCurses)
+      maps.blessingsAndCurses.set(k, v.map((b: BlessingOrCurseRecord) => ({ ...b })))
+  }
+  if (Array.isArray(ext.readDocuments)) {
+    maps.readDocuments.clear()
+    for (const [k, v] of ext.readDocuments)
+      maps.readDocuments.set(k, v.map((d: ReadDocumentRecord) => ({ ...d })))
   }
   return nextWeather
 }

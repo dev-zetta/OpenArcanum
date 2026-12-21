@@ -1085,4 +1085,75 @@ export class BetaRpcActions {
     return { ok: Boolean(res), ...(res ?? {}) }
   }
 
+  async recordReputation(options?: {
+    readonly action?: 'grant' | 'revoke'
+    readonly reputationId?: string
+    readonly title?: string
+    readonly description?: string
+    readonly alignmentDelta?: number
+    readonly reactionDelta?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.host.dispatchBeta('record-reputation', {
+      ...(options?.action ? { action: options.action } : {}),
+      ...(options?.reputationId ? { reputationId: options.reputationId } : {}),
+      ...(options?.title ? { title: options.title } : {}),
+      ...(options?.description ? { description: options.description } : {}),
+      ...(typeof options?.alignmentDelta === 'number' ? { alignmentDelta: options.alignmentDelta } : {}),
+      ...(typeof options?.reactionDelta === 'number' ? { reactionDelta: options.reactionDelta } : {}),
+    })) as Record<string, unknown> | null
+    if (res) {
+      this.host.pushLog(
+        `Reputation ${options?.action === 'revoke' ? 'revoked' : 'recorded'}: ${options?.title ?? options?.reputationId ?? 'Reputation'}.`,
+      )
+    }
+    this.host.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
+  async applyBlessingOrCurse(options?: {
+    readonly action?: 'apply' | 'remove'
+    readonly kind?: 'blessing' | 'curse'
+    readonly entryId?: string
+    readonly effectId?: string
+    readonly label?: string
+    readonly logText?: string
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.host.dispatchBeta('apply-blessing-or-curse', {
+      ...(options?.action ? { action: options.action } : {}),
+      ...(options?.kind ? { kind: options.kind } : {}),
+      ...(options?.entryId ? { entryId: options.entryId } : {}),
+      ...(options?.effectId ? { effectId: options.effectId } : {}),
+      ...(options?.label ? { label: options.label } : {}),
+      ...(options?.logText ? { logText: options.logText } : {}),
+    })) as Record<string, unknown> | null
+    if (res) {
+      this.host.pushLog(
+        `${options?.kind === 'curse' ? 'Curse' : 'Blessing'} ${options?.action === 'remove' ? 'removed' : 'applied'}: ${options?.label ?? options?.entryId ?? ''}.`,
+      )
+    }
+    this.host.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
+  async readWrittenDocument(options?: {
+    readonly docId?: string
+    readonly docKind?: 'book' | 'note' | 'telegram'
+    readonly title?: string
+    readonly unlockedLocation?: string
+    readonly firstReadXp?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.host.dispatchBeta('read-written-document', {
+      ...(options?.docId ? { docId: options.docId } : {}),
+      ...(options?.docKind ? { docKind: options.docKind } : {}),
+      ...(options?.title ? { title: options.title } : {}),
+      ...(options?.unlockedLocation ? { unlockedLocation: options.unlockedLocation } : {}),
+      ...(typeof options?.firstReadXp === 'number' ? { firstReadXp: options.firstReadXp } : {}),
+    })) as Record<string, unknown> | null
+    if (res) {
+      this.host.pushLog(`Read ${options?.docKind ?? 'book'}: ${options?.title ?? options?.docId ?? ''}.`)
+    }
+    this.host.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
 }

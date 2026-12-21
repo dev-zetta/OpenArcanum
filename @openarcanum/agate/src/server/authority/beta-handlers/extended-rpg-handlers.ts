@@ -1413,6 +1413,9 @@ export function executeExtendedRpgCommand(
         .filter(([k, v]) => k.startsWith(`${ctx.actorId}:`) && v.cursed)
         .map(([, v]) => ({ ...v }))
       const armedTraps = [...host.maps.deployedTraps.values()].filter(t => t.armed)
+      const reputations = host.maps.earnedReputations.get(ctx.actorId) ?? []
+      const blessingsAndCurses = (host.maps.blessingsAndCurses.get(ctx.actorId) ?? []).filter(b => b.active)
+      const readDocuments = host.maps.readDocuments.get(ctx.actorId) ?? []
       return {
         ok: true,
         mutated: false,
@@ -1425,6 +1428,9 @@ export function executeExtendedRpgCommand(
           cursedItemCount: hexed.length,
           armedTrapCount: armedTraps.length,
           headlineCount: host.maps.tarantianHeadlines.length,
+          reputationCount: reputations.length,
+          blessingOrCurseCount: blessingsAndCurses.length,
+          readDocumentCount: readDocuments.length,
           weather: host.maps.weather,
           snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
         },
@@ -1454,6 +1460,189 @@ export function executeExtendedRpgCommand(
           snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
         },
         audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ambient', soundId: `ambient:weather-${weather}` }],
+      }
+    }
+
+    case 'record-reputation': {
+      const action: 'grant' | 'revoke' = raw.action === 'revoke' ? 'revoke' : 'grant'
+      const repId = typeof raw.reputationId === 'string' && raw.reputationId.trim() ? raw.reputationId.trim() : '1001'
+      const title =
+        typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : `Reputation #${repId}`
+      const description =
+        typeof raw.description === 'string' && raw.description.trim()
+          ? raw.description.trim()
+          : title
+      const alignmentDelta =
+        typeof raw.alignmentDelta === 'number' && Number.isFinite(raw.alignmentDelta)
+          ? clampInt(raw.alignmentDelta, -50, 50)
+          : 0
+      const reactionDelta =
+        typeof raw.reactionDelta === 'number' && Number.isFinite(raw.reactionDelta)
+          ? clampInt(raw.reactionDelta, -30, 30)
+          : 0
+      const list = host.maps.earnedReputations.get(ctx.actorId) ?? []
+      if (action === 'revoke') {
+        const next = list.filter(r => r.id !== repId)
+        host.maps.earnedReputations.set(ctx.actorId, next)
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'record-reputation',
+            action,
+            reputationId: repId,
+            reputations: next.map(r => ({ ...r })),
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+        }
+      }
+      const existing = list.find(r => r.id === repId)
+      if (!existing) {
+        list.push({ id: repId, title, description, alignmentDelta, reactionDelta })
+        host.maps.earnedReputations.set(ctx.actorId, list)
+        if (alignmentDelta !== 0) {
+          const prevAlign = host.actorAlignments.get(ctx.actorId) ?? 0
+          host.actorAlignments.set(ctx.actorId, clampInt(prevAlign + alignmentDelta, -100, 100))
+        }
+        host.markTouched()
+      }
+      return {
+        ok: true,
+        mutated: !existing,
+        result: {
+          kind: 'record-reputation',
+          action,
+          reputationId: repId,
+          added: !existing,
+          alignment: host.actorAlignments.get(ctx.actorId) ?? 0,
+          reputations: list.map(r => ({ ...r })),
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: !existing
+          ? [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:journal-update' }]
+          : undefined,
+      }
+    }
+
+    case 'apply-blessing-or-curse': {
+      const action: 'apply' | 'remove' = raw.action === 'remove' ? 'remove' : 'apply'
+      const kind: 'blessing' | 'curse' = raw.kind === 'curse' ? 'curse' : 'blessing'
+      const entryId = typeof raw.entryId === 'string' && raw.entryId.trim() ? raw.entryId.trim() : '510'
+      const effectId = typeof raw.effectId === 'string' && raw.effectId.trim() ? raw.effectId.trim() : '8'
+      const label =
+        typeof raw.label === 'string' && raw.label.trim()
+          ? raw.label.trim()
+          : kind === 'blessing'
+            ? `Blessing #${entryId}`
+            : `Curse #${entryId}`
+      const logText =
+        typeof raw.logText === 'string' && raw.logText.trim() ? raw.logText.trim() : label
+      const list = host.maps.blessingsAndCurses.get(ctx.actorId) ?? []
+      if (action === 'remove') {
+        for (const item of list) {
+          if (item.id === entryId && item.kind === kind) item.active = false
+        }
+        host.maps.blessingsAndCurses.set(ctx.actorId, list)
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'apply-blessing-or-curse',
+            action,
+            entryKind: kind,
+            entryId,
+            activeEntries: list.filter(b => b.active).map(b => ({ ...b })),
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+        }
+      }
+      const existing = list.find(b => b.id === entryId && b.kind === kind)
+      if (existing) {
+        existing.active = true
+        existing.label = label
+        existing.logText = logText
+      } else {
+        list.push({ id: entryId, kind, effectId, label, logText, active: true })
+      }
+      host.maps.blessingsAndCurses.set(ctx.actorId, list)
+      if (kind === 'blessing' && !actor.blessings.includes(label)) {
+        actor.blessings = [...actor.blessings, label]
+      }
+      if (kind === 'curse' && !actor.curses.includes(label)) {
+        actor.curses = [...actor.curses, label]
+      }
+      host.markTouched()
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'apply-blessing-or-curse',
+          action,
+          entryKind: kind,
+          entryId,
+          effectId,
+          label,
+          logText,
+          activeEntries: list.filter(b => b.active).map(b => ({ ...b })),
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [
+          {
+            version: AUTHORITY_PROTOCOL_VERSION,
+            category: 'sfx',
+            soundId: kind === 'blessing' ? 'sfx:blessing' : 'sfx:curse',
+            sourceTile: ctx.location,
+          },
+        ],
+      }
+    }
+
+    case 'read-written-document': {
+      const docId = typeof raw.docId === 'string' && raw.docId.trim() ? raw.docId.trim() : '1010'
+      const docKind: 'book' | 'note' | 'telegram' =
+        raw.docKind === 'note' || raw.docKind === 'telegram' ? raw.docKind : 'book'
+      const title =
+        typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : `${docKind} #${docId}`
+      const unlockedLocation =
+        typeof raw.unlockedLocation === 'string' && raw.unlockedLocation.trim()
+          ? raw.unlockedLocation.trim()
+          : undefined
+      const firstReadXp =
+        typeof raw.firstReadXp === 'number' && Number.isFinite(raw.firstReadXp)
+          ? clampInt(raw.firstReadXp, 0, 5000)
+          : 50
+      const list = host.maps.readDocuments.get(ctx.actorId) ?? []
+      const existing = list.find(d => d.id === docId && d.kind === docKind)
+      const firstRead = !existing
+      if (existing) {
+        existing.readCount += 1
+      } else {
+        list.push({ id: docId, kind: docKind, title, readCount: 1, unlockedLocation })
+        if (firstReadXp > 0) actor.experiencePoints += firstReadXp
+        if (unlockedLocation && !actor.discoveredLocations.includes(unlockedLocation)) {
+          actor.discoveredLocations = [...actor.discoveredLocations, unlockedLocation]
+        }
+      }
+      host.maps.readDocuments.set(ctx.actorId, list)
+      host.markTouched()
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'read-written-document',
+          docId,
+          docKind,
+          title,
+          firstRead,
+          xpAwarded: firstRead ? firstReadXp : 0,
+          unlockedLocation: unlockedLocation ?? null,
+          totalReadCount: list.length,
+          readDocuments: list.map(d => ({ ...d })),
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:page-turn' }],
       }
     }
 

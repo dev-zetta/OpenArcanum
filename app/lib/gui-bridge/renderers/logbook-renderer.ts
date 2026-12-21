@@ -4,6 +4,11 @@ import type GuiButton from '../../../pods/components/gui-button/component'
 import type { GameClient, ItemRow, JournalState } from '../../../types/runtime'
 import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
 import { ensureOverlayHost, escapeHtml, setOverlayHtml } from '../dom-helpers'
+import {
+  getLoadedArchiveLoreSync,
+  resolveRetailQuestLogText,
+  resolveRetailStoryStateText,
+} from '../data/archive-lore-catalog'
 import type { ActiveCharacterInjury, CustomMapNote, ExtendedWindowId } from '../types'
 
 export interface LogbookRendererHost {
@@ -68,10 +73,12 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
 
   switch (ctx.selectedBookTab) {
     case 'Quest': {
+      const heroInt = snap?.actor.attributes.intelligence ?? 8
       const resolveQuestTitle = (rawTitle: string): { title: string; text: string } => {
         const m = /^quest-(\d+)$/i.exec(rawTitle.trim())
         if (m) {
-          const desc = ctx.retailQuestLog.quests[m[1]!]
+          const desc =
+            resolveRetailQuestLogText(m[1]!, heroInt) ?? ctx.retailQuestLog.quests[m[1]!]
           if (desc) return { title: `Quest #${m[1]}`, text: desc }
         }
         return { title: rawTitle, text: '' }
@@ -96,6 +103,7 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
               )
               .join('')
       const storyState =
+        resolveRetailStoryStateText(ctx.retailStoryState) ??
         ctx.retailQuestLog.storyStates[String(ctx.retailStoryState)] ??
         ctx.retailQuestLog.storyStates['0'] ??
         'Having been given the strange ring by Preston Radcliffe, you are currently attempting to find its owner.'
@@ -165,11 +173,15 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
       break
     }
     case 'Rep': {
+      const archiveLore = getLoadedArchiveLoreSync()
       const retailReps: string[] = []
       for (const [flagId, val] of ctx.dialogueGlobalFlags.entries()) {
         if (flagId >= 3000 && flagId < 4000 && val > 0) {
           const repId = flagId - 3000
-          const txt = ctx.retailQuestLog.reputations[String(repId)] ?? `Town Reputation #${repId}`
+          const txt =
+            archiveLore.reputations[String(repId)] ??
+            ctx.retailQuestLog.reputations[String(repId)] ??
+            `Town Reputation #${repId}`
           if (!retailReps.includes(txt)) retailReps.push(txt)
         }
       }
