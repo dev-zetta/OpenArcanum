@@ -379,6 +379,29 @@ export default class AssetLoader {
     return fs.existsSync(src)
   }
 
+  private looseTopDirsLower: Set<string> | null = null
+  private looseTopDirsRoot: string | null = null
+
+  private mayExistOnLooseDisk(filePath: string): boolean {
+    const appRoot = path.resolve(AGate.getAppPath(''))
+    const rel = path.isAbsolute(filePath) ? path.relative(appRoot, filePath) : filePath
+    if (path.isAbsolute(rel) || rel === '..' || rel.startsWith(`..${path.sep}`)) return true
+    const firstSep = rel.indexOf(path.sep)
+    const firstSeg = (firstSep === -1 ? rel : rel.slice(0, firstSep)).toLowerCase()
+    if (!firstSeg) return true
+    if (this.looseTopDirsRoot !== appRoot || !this.looseTopDirsLower) {
+      try {
+        this.looseTopDirsLower = new Set(fs.readdirSync(appRoot).map(n => n.toLowerCase()))
+        this.looseTopDirsRoot = appRoot
+      } catch {
+        this.looseTopDirsLower = null
+        this.looseTopDirsRoot = null
+        return true
+      }
+    }
+    return this.looseTopDirsLower.has(firstSeg)
+  }
+
   /**
    *
    * @param src
@@ -396,13 +419,13 @@ export default class AssetLoader {
     if (Array.isArray(src)) {
       for (let filePath of src) {
         filePath = AGate.getAppPath(filePath)
-        if (this.isFileExists(filePath)) {
+        if (this.mayExistOnLooseDisk(filePath) && this.isFileExists(filePath)) {
           return this.loadFileFromDisk(filePath, encoding)
         }
       }
     } else {
       let filePath = AGate.getAppPath(src)
-      if (this.isFileExists(filePath)) {
+      if (this.mayExistOnLooseDisk(filePath) && this.isFileExists(filePath)) {
         return this.loadFileFromDisk(filePath, encoding)
       }
     }
@@ -469,6 +492,23 @@ export default class AssetLoader {
    * @returns {Promise<*>}
    */
   async loadFileToBlob(src: string): Promise<Blob> {
+    if (getDesktopAssetBridge() && typeof fetch === 'function') {
+      const clean = src.replaceAll('\\', '/').replace(/^\/+/, '')
+      if (clean && !clean.includes('..') && !clean.includes(':')) {
+        const encoded = clean
+          .split('/')
+          .map(seg => encodeURIComponent(seg))
+          .join('/')
+        try {
+          const resp = await fetch(`asset://${encoded}`)
+          if (resp.ok) {
+            return await resp.blob()
+          }
+        } catch {
+          // Fall through to desktop bridge readFile if protocol fetch is unavailable.
+        }
+      }
+    }
     const data = await this.loadFile(src)
     if (!data) throw new Error(`Missing image: ${src}`)
     return new Blob([new Uint8Array(typeof data === 'string' ? Buffer.from(data) : data)], {
