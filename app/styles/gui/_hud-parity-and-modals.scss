@@ -482,16 +482,20 @@
   height: 400px;
   background: url("asset://gui/sprites/saveloadbackground.png") center / 800px 400px no-repeat #080706;
 
-  // Original Arcanum.exe leaves the top-left circular medallion inset pure black when not in-game.
+  // Original Arcanum.exe mounts SaveLoadPCLens (89x89) at (84, 51) in 800x600
+  // (= (84, 10) inside this 800x400 mid-panel). When opened from Main Menu with no
+  // active world, ui_pclens renders pure black (#000000) inside the lens bezel.
   &::before {
     content: "";
     position: absolute;
-    left: 85px;
-    top: 16px;
+    left: 84px;
+    top: 10px;
     width: 89px;
     height: 89px;
-    border-radius: 50%;
-    background: #030303;
+    background:
+      url("asset://gui/sprites/saveloadpclens.png") 0 0 / 89px 89px no-repeat,
+      radial-gradient(circle at 50% 50%, #000000 0 42px, transparent 43px);
+    image-rendering: pixelated;
     pointer-events: none;
   }
 }

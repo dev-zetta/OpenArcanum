@@ -1003,27 +1003,32 @@
 
 .oa-pregen-arrow {
   position: absolute;
-  top: 78px;
-  width: 24px;
-  height: 24px;
+  top: 77px;
+  width: 34px;
+  height: 33px;
   border: none;
   background-color: transparent;
   background-repeat: no-repeat;
   background-position: 0 0;
+  background-size: 102px 33px;
   cursor: pointer;
 
   &--l {
-    left: 45px;
-    background-image: url("asset://gui/sprites/sldrbuttlarrow.png");
+    left: 43px;
+    background-image: url("asset://gui/sprites/biggrnl.png");
   }
 
   &--r {
-    left: 245px;
-    background-image: url("asset://gui/sprites/sldrbuttrarrow.png");
+    left: 244px;
+    background-image: url("asset://gui/sprites/biggrnr.png");
   }
 
   &:hover {
-    filter: brightness(1.25);
+    background-position: -34px 0;
+  }
+
+  &:active {
+    background-position: -68px 0;
   }
 }
 

@@ -557,7 +557,7 @@ export function syncWindowChrome(b: AuthoritativeGuiBridge, mgr: GameClient['gui
     title = 'Game Options'
   } else if (win === 'saves') {
     sizeMode = '600'
-    portholeSpec = { left: 85, top: 57, bezelSprite: 'pcwincvr' }
+    portholeSpec = { left: 84, top: 51, bezelSprite: 'saveloadpclens' }
     title = b.saveLoadMode === 'load' ? 'Load Game' : 'Save Game'
   } else if (win === 'party') {
     sizeMode = '600'
