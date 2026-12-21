@@ -28,6 +28,8 @@ export interface BetaRpcActionHost {
       readonly shopPriceMultiplier: number
     }>,
   ) => void
+  readonly setCurrentWeather?: (weather: 'clear' | 'overcast' | 'rain' | 'storm' | 'fog') => void
+  readonly setTorchLit?: (lit: boolean) => void
 }
 
 /**
@@ -1087,6 +1089,10 @@ export class BetaRpcActions {
       fireDamageModPct?: number
     } | null
     if (res) {
+      const w = res.weather
+      if (w === 'clear' || w === 'overcast' || w === 'rain' || w === 'storm' || w === 'fog') {
+        this.host.setCurrentWeather?.(w)
+      }
       this.host.pushLog(
         `Weather shifted to ${res.weather ?? 'clear'} (ranged ${res.rangedPenaltyPct ?? 0}%, electrical +${res.electricalDamageModPct ?? 0}%, fire ${res.fireDamageModPct ?? 0}%).`,
       )

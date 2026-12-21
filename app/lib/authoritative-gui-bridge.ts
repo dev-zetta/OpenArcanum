@@ -338,6 +338,8 @@ export class AuthoritativeGuiBridge {
   }> = []
   extraCarriedStone = 0
   pcAlignment = 0
+  currentWeather: 'clear' | 'overcast' | 'rain' | 'storm' | 'fog' = 'clear'
+  torchLit = false
   factionStandings: ReadonlyArray<{
     readonly factionId: string
     readonly factionName: string
@@ -434,6 +436,13 @@ export class AuthoritativeGuiBridge {
     degradeItemDurability: (item, amount) => this.degradeItemDurability(item, amount),
     setFactionStandings: standings => {
       this.factionStandings = standings
+    },
+    setCurrentWeather: weather => {
+      this.currentWeather = weather
+      void this.controller.audio.setAmbientLoop(weather === 'clear' ? '' : `ambient:weather-${weather}`)
+    },
+    setTorchLit: lit => {
+      this.torchLit = lit
     },
   })
   readonly retailLootInventories = new Map<string, ItemRow[]>()

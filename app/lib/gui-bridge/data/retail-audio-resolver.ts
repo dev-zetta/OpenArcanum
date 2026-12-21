@@ -31,10 +31,31 @@ const RETAIL_MUSIC_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'music:combat': 'asset://sound/music/Combat 1.mp3',
 })
 
+const RETAIL_SFX_TRACKS: Readonly<Record<string, string>> = Object.freeze({
+  'sfx:gold': 'asset://sound/sfx/bagofcoins.wav',
+  'sfx:levelup': 'asset://sound/sfx/level_up.wav',
+  'sfx:reputation': 'asset://sound/sfx/level_up.wav',
+  'sfx:melee-hit': 'asset://sound/sfx/melee-metal-flesh1.wav',
+  'sfx:crit-hit': 'asset://sound/sfx/melee-flesh-flesh1.wav',
+  'sfx:trap-arm': 'asset://sound/sfx/beartrap.wav',
+  'sfx:trap-trigger': 'asset://sound/sfx/beartrap.wav',
+  'sfx:explosion': 'asset://sound/sfx/com_explosive.wav',
+  'sfx:gunshot': 'asset://sound/sfx/break_gun_small.wav',
+  'sfx:door': 'asset://sound/sfx/door_wooden_heavy_open.wav',
+  'sfx:lockpick': 'asset://sound/sfx/door_wooden_heavy_locked.wav',
+  'ui:open-records': 'asset://sound/sfx/book_open.wav',
+  'ui:open-written': 'asset://sound/sfx/book_open.wav',
+  'ui:page-turn': 'asset://sound/sfx/book_page_turn.wav',
+  'ui:close': 'asset://sound/sfx/book_close.wav',
+  'ui:click': 'asset://sound/sfx/button_medium.wav',
+})
+
 export function resolveRetailAudioUrl(soundId: string): string | undefined {
   const key = soundId.trim().toLowerCase()
   if (!key) return undefined
   if (RETAIL_MUSIC_TRACKS[key]) return RETAIL_MUSIC_TRACKS[key]
+  if (RETAIL_SFX_TRACKS[key]) return RETAIL_SFX_TRACKS[key]
+  if (key.startsWith('ui:open-')) return 'asset://sound/sfx/button_metal.wav'
   if (key.startsWith('music:')) {
     return 'asset://sound/music/Wilderness.wav'
   }

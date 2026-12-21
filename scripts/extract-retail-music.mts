@@ -15,21 +15,44 @@ import { RetailDatVirtualFs } from '../@openarcanum/original-formats/dist/maps/R
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 
+const CORE_RETAIL_SFX: readonly string[] = [
+  'sound/bagofcoins.wav',
+  'sound/beartrap.wav',
+  'sound/book_close.wav',
+  'sound/book_open.wav',
+  'sound/book_page_turn.wav',
+  'sound/break_gun_small.wav',
+  'sound/button_medium.wav',
+  'sound/button_metal.wav',
+  'sound/campfire.wav',
+  'sound/com_explosive.wav',
+  'sound/door_wooden_heavy_locked.wav',
+  'sound/door_wooden_heavy_open.wav',
+  'sound/level_up.wav',
+  'sound/melee-flesh-flesh1.wav',
+  'sound/melee-metal-flesh1.wav',
+]
+
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       source: { type: 'string', default: path.resolve(REPO_ROOT, '..', 'Arcanum') },
       out: { type: 'string', default: path.join(REPO_ROOT, 'local-data', 'sound', 'music') },
+      'sfx-out': { type: 'string', default: path.join(REPO_ROOT, 'local-data', 'sound', 'sfx') },
     },
     strict: false,
   })
   const sourceDir = path.resolve(String(values.source))
   const outDir = path.resolve(String(values.out))
+  const sfxOutDir = path.resolve(String(values['sfx-out']))
   fs.mkdirSync(outDir, { recursive: true })
+  fs.mkdirSync(sfxOutDir, { recursive: true })
 
   const vfs = await RetailDatVirtualFs.open(sourceDir)
   let extracted = 0
   let skipped = 0
+  let sfxExtracted = 0
+  let sfxSkipped = 0
   let totalBytes = 0
   try {
     const entries = vfs.list('sound/music')
@@ -46,6 +69,21 @@ async function main(): Promise<void> {
       extracted += 1
       totalBytes += bytes.byteLength
     }
+
+    for (const sfxPath of CORE_RETAIL_SFX) {
+      const entry = vfs.getEntry(sfxPath)
+      if (!entry) continue
+      const filename = path.posix.basename(entry.displayPath)
+      const dest = path.join(sfxOutDir, filename)
+      if (fs.existsSync(dest) && fs.statSync(dest).size === entry.uncompressedSize) {
+        sfxSkipped += 1
+        continue
+      }
+      const bytes = await vfs.readBytes(entry.normalizedPath)
+      fs.writeFileSync(dest, bytes)
+      sfxExtracted += 1
+      totalBytes += bytes.byteLength
+    }
   } finally {
     await vfs.close()
   }
@@ -56,8 +94,11 @@ async function main(): Promise<void> {
         ok: true,
         sourceDir,
         outDir,
+        sfxOutDir,
         extracted,
         skipped,
+        sfxExtracted,
+        sfxSkipped,
         writtenMiB: Number((totalBytes / (1024 * 1024)).toFixed(2)),
       },
       null,

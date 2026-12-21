@@ -479,6 +479,24 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: BetaGamepl
   if (layer.getAttribute('data-clock-hour') !== hourStr) {
     layer.setAttribute('data-clock-hour', hourStr)
   }
+  const hasTorchItem = b.getUnifiedInventoryItems().some(item => /torch|lantern|lamp/i.test(item.label))
+  const torchActive = (b.torchLit || hasTorchItem) && (phase === 'night' || phase === 'dusk' || phase === 'dungeon')
+  const torchAttr = torchActive ? 'true' : 'false'
+  if (layer.getAttribute('data-torch-active') !== torchAttr) {
+    layer.setAttribute('data-torch-active', torchAttr)
+  }
+
+  let weatherLayer = hostParent.querySelector<HTMLElement>('[data-oa-weather-layer="true"]')
+  if (!weatherLayer) {
+    weatherLayer = document.createElement('div')
+    weatherLayer.setAttribute('data-oa-weather-layer', 'true')
+    weatherLayer.className = 'oa-weather-layer'
+    hostParent.appendChild(weatherLayer)
+  }
+  const weather = b.currentWeather ?? 'clear'
+  if (weatherLayer.getAttribute('data-weather') !== weather) {
+    weatherLayer.setAttribute('data-weather', weather)
+  }
 }
 
 export function syncWindowChrome(b: AuthoritativeGuiBridge, mgr: GameClient['guiManager']): void {
