@@ -309,6 +309,31 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         groundTargets: (c?.getGroundInteractionTargets?.() ?? []).slice(0, 20).map(g => ({ id: g.id, label: g.label, quantity: g.quantity ?? 1 })),
         quests: snap?.sharedQuests ?? [],
         recruitedFollowers: bridge?.recruitedNpcNames ? [...bridge.recruitedNpcNames] : [],
+        followerMotion: (() => {
+          const log = globalThis.__oaFollowerMotionLog;
+          if (!Array.isArray(log) || log.length === 0) return { samples: 0, maxStepDeltaTiles: 0, totalTilesWalked: 0, walkFrames: 0, lastAnim: null };
+          let maxStep = 0;
+          let totalDist = 0;
+          let walkFrames = 0;
+          for (let i = 0; i < log.length; i++) {
+            const cur = log[i];
+            if (cur.anim === 'Walk') walkFrames++;
+            if (i > 0 && log[i - 1].name === cur.name) {
+              const d = Math.hypot(cur.x - log[i - 1].x, cur.y - log[i - 1].y);
+              if (d > maxStep) maxStep = d;
+              totalDist += d;
+            }
+          }
+          const last = log[log.length - 1];
+          return {
+            samples: log.length,
+            maxStepDeltaTiles: Number(maxStep.toFixed(3)),
+            totalTilesWalked: Number(totalDist.toFixed(2)),
+            walkFrames,
+            lastAnim: last?.anim ?? null,
+            lastPos: last ? [last.x, last.y] : null,
+          };
+        })(),
         summonedAllies: Array.isArray(bridge?.summonedAllies)
           ? bridge.summonedAllies.map(a => ({ id: a.id, name: a.name, kind: a.kind, hp: [a.hp, a.maxHp], attackDamage: a.attackDamage, order: a.order }))
           : [],

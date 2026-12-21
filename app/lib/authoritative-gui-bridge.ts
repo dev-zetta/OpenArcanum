@@ -231,6 +231,8 @@ import {
   inferEquipmentSlot as inferEquipmentSlotImpl,
   bindRecruitedFollowerEntity as bindRecruitedFollowerEntityImpl,
   syncFollowerPositions as syncFollowerPositionsImpl,
+  startFollowerPursuitLoop as startFollowerPursuitLoopImpl,
+  stopFollowerPursuitLoop as stopFollowerPursuitLoopImpl,
 } from './gui-bridge/data/retail-entity-helpers'
 
 export {
@@ -547,6 +549,7 @@ export class AuthoritativeGuiBridge {
     this.bindUiEvents()
     this.bindClientEvents()
     startWorldTargetOverlay(this)
+    startFollowerPursuitLoopImpl(this)
     this.bindKeyboard()
     if (typeof window !== 'undefined') {
       this.controller.audio.setUrlResolver(resolveRetailAudioUrl)
@@ -1634,6 +1637,7 @@ export class AuthoritativeGuiBridge {
     }
     disposeCombatVfxLayer()
     disposeWorldTargetOverlay()
+    stopFollowerPursuitLoopImpl(this)
     this.unbindClientEvents()
     this.controller.audio.dispose()
   }

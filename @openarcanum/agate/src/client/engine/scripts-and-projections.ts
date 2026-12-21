@@ -1687,7 +1687,8 @@ export function reconcileManagedNpcSprites(self: ClientEngine, only?: Entity): v
         sprite.iso.removeFromParent()
       else if (sprite.iso.parent !== map.objectGroup) map.objectGroup.addChild(sprite.iso)
       if (active && sprite === current) self.scene.roofLayer?.trackEntity?.(entity, sprite)
-      if (!active || !self.npcPoses?.has(entity.sourcePath))
+      const followerControlled = (entity as unknown as Record<string, unknown>).__clientFollowerControlled === true
+      if (!followerControlled && (!active || !self.npcPoses?.has(entity.sourcePath)))
         sprite.setPosition(
           entity.base.location.x * 40 + (entity.base.offset?.x || 0),
           entity.base.location.y * 40 + (entity.base.offset?.y || 0),
@@ -1905,6 +1906,7 @@ export function applyNpcPoses(self: ClientEngine, rows: SnapshotNpc[], entities:
   self.npcPoses = new Map(rows.map(row => [row.id, row]))
   for (const row of rows) {
     const entity = entities.get(row.id)!
+    if ((entity as unknown as Record<string, unknown>).__clientFollowerControlled === true) continue
     entity.authoritativeNpc = true
     const previous = entity.base.location,
       prevX = previous.x,
@@ -1980,6 +1982,7 @@ export function applyNpcPoses(self: ClientEngine, rows: SnapshotNpc[], entities:
 }
 
 export function queueNpcAnimation(self: ClientEngine, entity: Entity): void {
+  if ((entity as unknown as Record<string, unknown>).__clientFollowerControlled === true) return
   if (!entity.visual || self.npcSpriteLoads.has(entity) || (entity.scriptOff ?? entity.base.flags.has('Off'))) return
   const component = entity.visual,
     allocation = entity.manager.captureEntityAllocation(entity)

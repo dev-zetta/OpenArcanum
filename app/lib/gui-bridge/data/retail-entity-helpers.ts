@@ -491,6 +491,8 @@ export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?:
     [0, 2],
     [-2, 0],
     [1, -1],
+    [-1, -1],
+    [0, -2],
   ]
   for (const name of b.recruitedNpcNames) {
     b.bindRecruitedFollowerEntity(name)
@@ -532,12 +534,12 @@ export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?:
     const curX = activeTween ? activeTween.curX : isoReady ? sprite!.iso!.isoX! / 40 : Math.round(base.location.x)
     const curY = activeTween ? activeTween.curY : isoReady ? sprite!.iso!.isoY! / 40 : Math.round(base.location.y)
     const sameMap = ent.map === clientAny.map
-    if (!forceSnapNear && sameMap && activeTween && Math.hypot(activeTween.toX - pLoc[0], activeTween.toY - pLoc[1]) <= 2.8) {
+    if (!forceSnapNear && sameMap && activeTween && Math.hypot(activeTween.toX - pLoc[0], activeTween.toY - pLoc[1]) <= 2.4) {
       idx++
       continue
     }
     const dist = Math.hypot(curX - pLoc[0], curY - pLoc[1])
-    if (!forceSnapNear && sameMap && dist <= 2.6) {
+    if (!forceSnapNear && sameMap && !activeTween && dist <= 2.4) {
       idx++
       continue
     }
@@ -554,7 +556,7 @@ export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?:
     }
     if (!chosen) chosen = [pLoc[0] + 1, pLoc[1] + 1]
     if (sprite && clientAny.map.objectGroup) {
-      const shouldSnap = Boolean(forceSnapNear) || !sameMap || dist > 22 || typeof requestAnimationFrame !== 'function'
+      const shouldSnap = Boolean(forceSnapNear) || !sameMap || dist > 26 || typeof requestAnimationFrame !== 'function'
       if (shouldSnap) {
         cancelFollowerWalkTween(ent)
         if (typeof base.location.set === 'function') {
@@ -567,39 +569,49 @@ export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?:
         if (sprite.iso) sprite.iso.visible = true
         clientAny.scene?.sortGroup?.(clientAny.map.objectGroup)
       } else {
-        // Compute a real A* grid path via GameMap.pathFind when available so the
-        // follower navigates cleanly around walls, trees, and obstacles tile-by-tile.
-        let gridPath: Array<readonly [number, number]> | null = null
-        const LocCtor = clientAny.player?.base?.location?.constructor
-        if (LocCtor && typeof clientAny.map.pathFind?.findPath === 'function') {
-          try {
-            const rawPath = clientAny.map.pathFind.findPath(
-              new LocCtor([Math.round(curX), Math.round(curY)]),
-              new LocCtor([chosen[0], chosen[1]]),
-            )
-            if (Array.isArray(rawPath) && rawPath.length >= 2) {
-              gridPath = rawPath.map(pt => [pt.x, pt.y] as const)
-              gridPath[0] = [curX, curY]
-            }
-          } catch {
-            gridPath = null
-          }
+        // Compute a real A* grid path via GameMap.pathFind starting from the
+        // follower's next committed tile (if mid-stride) so replanning never
+        // causes a jump or atlas reload stutter.
+        const planFromX = activeTween ? Math.round(activeTween.nextTileX) : Math.round(curX)
+        const planFromY = activeTween ? Math.round(activeTween.nextTileY) : Math.round(curY)
+        const gridPath = computeFollowerAStarPath(
+          clientAny.player?.base?.location?.constructor ?? null,
+          clientAny.map.pathFind?.findPath ? (s, e) => clientAny.map!.pathFind!.findPath!(s, e) : null,
+          clientAny.map.isTileBlocked ? (x, y) => Boolean(clientAny.map!.isTileBlocked!(x, y)) : null,
+          planFromX,
+          planFromY,
+          chosen[0],
+          chosen[1],
+        )
+
+        if (activeTween && !activeTween.cancelled) {
+          // Seamlessly splice the new A* tail onto the running walk tween!
+          activeTween.spliceTail(gridPath, chosen[0], chosen[1])
+        } else {
+          const fullPath: Array<readonly [number, number]> =
+            gridPath.length >= 2
+              ? [[curX, curY], ...gridPath.slice(1)]
+              : buildFollowerTilePath(
+                  curX,
+                  curY,
+                  chosen[0],
+                  chosen[1],
+                  clientAny.map.isTileBlocked ? (x, y) => Boolean(clientAny.map!.isTileBlocked!(x, y)) : null,
+                )
+          startSmoothFollowerWalk({
+            name,
+            entity: ent,
+            baseLocation: base.location,
+            visualCur,
+            sprite,
+            objectGroup: clientAny.map.objectGroup,
+            sortGroup: () => clientAny.scene?.sortGroup?.(clientAny.map!.objectGroup),
+            path: fullPath,
+            toX: chosen[0],
+            toY: chosen[1],
+            offset: base.offset ?? null,
+          })
         }
-        startSmoothFollowerWalk({
-          entity: ent,
-          baseLocation: base.location,
-          visualCur,
-          sprite,
-          objectGroup: clientAny.map.objectGroup,
-          isTileBlocked: clientAny.map.isTileBlocked ? (x, y) => Boolean(clientAny.map!.isTileBlocked!(x, y)) : null,
-          sortGroup: () => clientAny.scene?.sortGroup?.(clientAny.map!.objectGroup),
-          fromX: curX,
-          fromY: curY,
-          toX: chosen[0],
-          toY: chosen[1],
-          explicitPath: gridPath,
-          offset: base.offset ?? null,
-        })
       }
     } else {
       if (typeof base.location.set === 'function') {
@@ -613,16 +625,83 @@ export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?:
   }
 }
 
+export interface FollowerMotionSample {
+  readonly t: number
+  readonly name: string
+  readonly x: number
+  readonly y: number
+  readonly anim: string
+  readonly dir: string
+}
+
+function recordFollowerMotionSample(sample: FollowerMotionSample): void {
+  if (typeof globalThis === 'undefined') return
+  const g = globalThis as { __oaFollowerMotionLog?: FollowerMotionSample[] }
+  if (!g.__oaFollowerMotionLog) g.__oaFollowerMotionLog = []
+  g.__oaFollowerMotionLog.push(sample)
+  if (g.__oaFollowerMotionLog.length > 600) {
+    g.__oaFollowerMotionLog.splice(0, g.__oaFollowerMotionLog.length - 600)
+  }
+}
+
+function computeFollowerAStarPath(
+  LocCtor: (new (xy: readonly [number, number]) => unknown) | null,
+  findPath: ((start: unknown, end: unknown) => Array<{ x: number; y: number }> | null) | null,
+  isTileBlocked: ((x: number, y: number) => boolean) | null,
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+): Array<readonly [number, number]> {
+  if (LocCtor && findPath) {
+    try {
+      const rawPath = findPath(new LocCtor([startX, startY]), new LocCtor([endX, endY]))
+      if (Array.isArray(rawPath) && rawPath.length >= 2) {
+        return rawPath.map(pt => [pt.x, pt.y] as const)
+      }
+    } catch {
+      /* fall through to bounded 1-tile grid stepper */
+    }
+  }
+  return buildFollowerTilePath(startX, startY, endX, endY, isTileBlocked)
+}
+
 interface FollowerWalkTween {
   rafId: number | null
   curX: number
   curY: number
+  nextTileX: number
+  nextTileY: number
   toX: number
   toY: number
   cancelled: boolean
+  spliceTail: (newTail: readonly (readonly [number, number])[], nextToX: number, nextToY: number) => void
 }
 
 const activeFollowerWalkTweens = new WeakMap<object, FollowerWalkTween>()
+const followerPursuitTimers = new WeakMap<AuthoritativeGuiBridge, number>()
+
+export function startFollowerPursuitLoop(b: AuthoritativeGuiBridge): void {
+  if (typeof window === 'undefined' || followerPursuitTimers.has(b)) return
+  const timer = window.setInterval(() => {
+    if (b.disposed) {
+      stopFollowerPursuitLoop(b)
+      return
+    }
+    if (b.recruitedNpcNames.size > 0) {
+      syncFollowerPositions(b)
+    }
+  }, 160)
+  followerPursuitTimers.set(b, timer)
+}
+
+export function stopFollowerPursuitLoop(b: AuthoritativeGuiBridge): void {
+  const timer = followerPursuitTimers.get(b)
+  if (timer !== undefined && typeof window !== 'undefined') {
+    window.clearInterval(timer)
+  }
+  followerPursuitTimers.delete(b)
+}
 
 function cancelFollowerWalkTween(entity: object): void {
   const prev = activeFollowerWalkTweens.get(entity)
@@ -663,7 +742,7 @@ function buildFollowerTilePath(
   let cy = Math.round(fromY)
   const tx = Math.round(toX)
   const ty = Math.round(toY)
-  for (let step = 0; step < 24 && (cx !== tx || cy !== ty); step++) {
+  for (let step = 0; step < 32 && (cx !== tx || cy !== ty); step++) {
     const sx = Math.sign(tx - cx)
     const sy = Math.sign(ty - cy)
     const candidates: Array<readonly [number, number]> = [
@@ -671,20 +750,22 @@ function buildFollowerTilePath(
       ...(sx !== 0 ? ([[cx + sx, cy]] as const) : []),
       ...(sy !== 0 ? ([[cx, cy + sy]] as const) : []),
     ]
-    let next = candidates[0]!
+    let next: readonly [number, number] | undefined
     if (isTileBlocked) {
-      const open = candidates.find(([nx, ny]) => (nx === tx && ny === ty) || !isTileBlocked(nx, ny))
-      if (open) next = open
+      next = candidates.find(([nx, ny]) => (nx === tx && ny === ty) || !isTileBlocked(nx, ny))
+    } else {
+      next = candidates[0]
     }
+    if (!next) break
     cx = next[0]
     cy = next[1]
     path.push([cx, cy])
   }
-  if (path.length === 1) path.push([tx, ty])
   return path
 }
 
 function startSmoothFollowerWalk(opts: {
+  readonly name: string
   readonly entity: object
   readonly baseLocation: { x: number; y: number; set?: (xy: [number, number]) => void }
   readonly visualCur: { animation?: string; stage?: string }
@@ -697,52 +778,57 @@ function startSmoothFollowerWalk(opts: {
     iso?: { visible?: boolean }
   }
   readonly objectGroup: unknown
-  readonly isTileBlocked: ((x: number, y: number) => boolean) | null
   readonly sortGroup: () => void
-  readonly fromX: number
-  readonly fromY: number
+  readonly path: readonly (readonly [number, number])[]
   readonly toX: number
   readonly toY: number
-  readonly explicitPath?: readonly (readonly [number, number])[] | null
   readonly offset: unknown
 }): void {
-  const existing = activeFollowerWalkTweens.get(opts.entity)
-  const startX = existing ? existing.curX : opts.fromX
-  const startY = existing ? existing.curY : opts.fromY
   cancelFollowerWalkTween(opts.entity)
+  if (opts.path.length < 2) return
 
-  const path =
-    opts.explicitPath && opts.explicitPath.length >= 2
-      ? opts.explicitPath
-      : buildFollowerTilePath(startX, startY, opts.toX, opts.toY, opts.isTileBlocked)
-  if (path.length < 2) return
-
+  let path: Array<readonly [number, number]> = [...opts.path]
   let segIdx = 0
   let segElapsed = 0
   let waitLoadMs = 0
-  let walkAtlasReady = false
+  let walkAtlasReady = opts.visualCur.animation === 'Walk' && !opts.sprite.loading
   let curDir = compassDirectionForDelta(path[1]![0] - path[0]![0], path[1]![1] - path[0]![1])
   const tween: FollowerWalkTween = {
     rafId: null,
-    curX: startX,
-    curY: startY,
+    curX: path[0]![0],
+    curY: path[0]![1],
+    nextTileX: path[1]![0],
+    nextTileY: path[1]![1],
     toX: opts.toX,
     toY: opts.toY,
     cancelled: false,
+    spliceTail(newTail, nextToX, nextToY) {
+      tween.toX = nextToX
+      tween.toY = nextToY
+      if (newTail.length < 2) return
+      // Keep the current in-flight segment [path[segIdx], path[segIdx + 1]] untouched
+      // and replace only everything AFTER path[segIdx + 1] with the freshly planned A* tail.
+      const head = path.slice(0, segIdx + 2)
+      path = [...head, ...newTail.slice(1)]
+    },
   }
   activeFollowerWalkTweens.set(opts.entity, tween)
 
-  opts.visualCur.animation = 'Walk'
-  opts.visualCur.stage = curDir
-  if (typeof opts.sprite.change === 'function') {
-    void opts.sprite
-      .change(opts.visualCur)
-      .then(() => {
-        walkAtlasReady = true
-      })
-      .catch(() => {
-        walkAtlasReady = true
-      })
+  if (opts.visualCur.animation !== 'Walk' || opts.visualCur.stage !== curDir) {
+    opts.visualCur.animation = 'Walk'
+    opts.visualCur.stage = curDir
+    if (typeof opts.sprite.change === 'function') {
+      void opts.sprite
+        .change(opts.visualCur)
+        .then(() => {
+          walkAtlasReady = true
+        })
+        .catch(() => {
+          walkAtlasReady = true
+        })
+    } else {
+      walkAtlasReady = true
+    }
   } else {
     walkAtlasReady = true
   }
@@ -751,12 +837,11 @@ function startSmoothFollowerWalk(opts: {
   let lastTs = performance.now()
   const tick = (now: number) => {
     if (tween.cancelled) return
-    const dt = Math.min(100, Math.max(0, now - lastTs))
+    // Cap dt to 50ms per frame so a single slow frame can never skip multiple tiles.
+    const dt = Math.min(50, Math.max(0, now - lastTs))
     lastTs = now
 
-    // Wait for the Walk sprite atlas to finish loading before stepping off the
-    // starting tile so the follower never jumps/slides in Stand before walking.
-    if ((!walkAtlasReady || opts.sprite.loading) && waitLoadMs < 600) {
+    if ((!walkAtlasReady || opts.sprite.loading) && waitLoadMs < 500) {
       waitLoadMs += dt
       if (typeof opts.sprite.setPosition === 'function') {
         opts.sprite.setPosition(tween.curX * 40, tween.curY * 40)
@@ -768,11 +853,12 @@ function startSmoothFollowerWalk(opts: {
     const p0 = path[segIdx]!
     const p1 = path[segIdx + 1]!
     const segDist = Math.max(0.25, Math.hypot(p1[0] - p0[0], p1[1] - p0[1]))
-    const segDurationMs = Math.round(segDist * 280)
+    const segDurationMs = Math.round(segDist * 260)
     segElapsed += dt
 
-    while (segElapsed >= segDurationMs && segIdx + 1 < path.length - 1) {
-      segElapsed -= segDurationMs
+    // Advance at most 1 segment per animation frame for guaranteed tile-by-tile visuals.
+    if (segElapsed >= segDurationMs && segIdx + 1 < path.length - 1) {
+      segElapsed = Math.min(segElapsed - segDurationMs, segDurationMs * 0.5)
       segIdx++
       const entered = path[segIdx]!
       if (typeof opts.baseLocation.set === 'function') {
@@ -796,8 +882,10 @@ function startSmoothFollowerWalk(opts: {
 
     const a = path[segIdx]!
     const b = path[segIdx + 1]!
+    tween.nextTileX = b[0]
+    tween.nextTileY = b[1]
     const finalSegDist = Math.max(0.25, Math.hypot(b[0] - a[0], b[1] - a[1]))
-    const finalSegDurationMs = Math.round(finalSegDist * 280)
+    const finalSegDurationMs = Math.round(finalSegDist * 260)
     const t = Math.min(1, segElapsed / Math.max(1, finalSegDurationMs))
     const cx = a[0] + (b[0] - a[0]) * t
     const cy = a[1] + (b[1] - a[1]) * t
@@ -812,6 +900,14 @@ function startSmoothFollowerWalk(opts: {
       opts.sprite.update?.(dt)
     }
     opts.sortGroup()
+    recordFollowerMotionSample({
+      t: Math.round(now),
+      name: opts.name,
+      x: Number(cx.toFixed(3)),
+      y: Number(cy.toFixed(3)),
+      anim: opts.visualCur.animation ?? 'Walk',
+      dir: curDir,
+    })
     if (segIdx + 1 < path.length - 1 || t < 1) {
       tween.rafId = requestAnimationFrame(tick)
     } else {
@@ -825,6 +921,14 @@ function startSmoothFollowerWalk(opts: {
       }
       opts.visualCur.animation = 'Stand'
       opts.visualCur.stage = curDir
+      recordFollowerMotionSample({
+        t: Math.round(now),
+        name: opts.name,
+        x: Math.round(last[0]),
+        y: Math.round(last[1]),
+        anim: 'Stand',
+        dir: curDir,
+      })
       if (typeof opts.sprite.change === 'function') {
         void opts.sprite.change(opts.visualCur).catch(() => {})
       }
