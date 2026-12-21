@@ -250,21 +250,26 @@ export class VideoProfilerRecorder {
     const sessionId = `vp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
     const videoPath = path.join(targetDir, `${name}.mp4`)
 
-    // Stream PNG buffers straight into ffmpeg stdin so zero intermediate PNG frames hit the SSD.
+    // Stream JPEG buffers straight into ffmpeg stdin with wallclock timestamps
+    // so zero intermediate frames hit the SSD and output plays at exact 1.0x real time.
     const ffmpeg = spawn(
       'ffmpeg',
       [
         '-y',
         '-loglevel',
         'error',
+        '-use_wallclock_as_timestamps',
+        '1',
         '-f',
         'image2pipe',
         '-vcodec',
-        'png',
-        '-framerate',
-        String(fps),
+        'mjpeg',
         '-i',
         '-',
+        '-fps_mode',
+        'cfr',
+        '-r',
+        String(fps),
         '-vf',
         'pad=ceil(iw/2)*2:ceil(ih/2)*2',
         '-c:v',
@@ -411,11 +416,11 @@ export class VideoProfilerRecorder {
           }>,
         ])
         if (this.#active !== state || state.stopping || !state.ffmpeg.stdin.writable) return
-        const png = image.toPNG()
+        const jpeg = image.toJPEG(88)
         const size = image.getSize()
-        if (png.byteLength === 0 || size.width <= 0 || size.height <= 0) return
+        if (jpeg.byteLength === 0 || size.width <= 0 || size.height <= 0) return
         const frameIndex = state.frames.length
-        const videoTimeMs = Math.round((frameIndex / state.fps) * 1000)
+        const videoTimeMs = wallElapsedMs
         state.frames.push({
           frameIndex,
           videoTimeMs,
@@ -429,7 +434,7 @@ export class VideoProfilerRecorder {
           playerTile: telemetry.tile,
         })
         await new Promise<void>((resolve, reject) => {
-          const ok = state.ffmpeg.stdin.write(png, err => {
+          const ok = state.ffmpeg.stdin.write(jpeg, err => {
             if (err) reject(err)
           })
           if (ok) resolve()
