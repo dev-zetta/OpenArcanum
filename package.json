@@ -105,7 +105,8 @@
     "smoke:creation": "node scripts/with-local-tmp.mts node scripts/creation-launch.cts --smoke-game --smoke-creation",
     "build:formats": "node scripts/with-local-tmp.mts tsc -p tsconfig.formats.json",
     "typecheck:formats": "node scripts/with-local-tmp.mts tsc -p tsconfig.formats.json --noEmit",
-    "playtest:bot": "node scripts/with-local-tmp.mts node scripts/playtest/bot-player.mts"
+    "playtest:bot": "node scripts/with-local-tmp.mts node scripts/playtest/bot-player.mts",
+    "playtest:coop-bots": "node scripts/with-local-tmp.mts node scripts/playtest/coop-bot-swarm.mts"
   },
   "devDependencies": {
     "@babel/core": "7.29.19",
