@@ -163,7 +163,7 @@ export async function launchPlaytestSession(
   const logFile = path.join(path.dirname(sessionFile), 'electron-playtest.log')
   const logFd = fs.openSync(logFile, 'w', 0o600)
   const args = [WITH_LOCAL_TMP, process.execPath, RETAIL_LAUNCH, `--playtest-session=${sessionFile}`]
-  if (options.show) args.push('--show')
+  if (options.show !== false) args.push('--show')
 
   const child = spawn(process.execPath, args, {
     cwd: REPO_ROOT,
@@ -415,7 +415,7 @@ async function cliMain(): Promise<void> {
   let result: unknown
   switch (subcommand) {
     case 'launch':
-      result = await launchPlaytestSession({ show: Boolean(values.show) })
+      result = await launchPlaytestSession({ show: !Boolean((values as Record<string, unknown>).headless) })
       break
     case 'status':
       result = {

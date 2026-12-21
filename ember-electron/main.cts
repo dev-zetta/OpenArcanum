@@ -757,10 +757,12 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
 }
 
 function createWindow(): void {
+  const showWindow =
+    (!automated && !playtestSession) || process.argv.includes('--show') || Boolean(option('--game-screenshot'))
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 900,
-    show: (!automated && !playtestSession) || process.argv.includes('--show') || Boolean(option('--game-screenshot')),
+    show: showWindow,
     title: 'OpenArcanum',
     backgroundColor: '#191611',
     autoHideMenuBar: true,
@@ -776,6 +778,12 @@ function createWindow(): void {
       additionalArguments: uiTest ? ['--ui-test'] : gameSmoke ? ['--smoke-game'] : smoke ? ['--smoke'] : [],
     },
   })
+  if (showWindow) {
+    mainWindow.once('ready-to-show', () => {
+      mainWindow?.show()
+      mainWindow?.focus()
+    })
+  }
 
   const contents = mainWindow.webContents
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
