@@ -6,6 +6,12 @@ import type { CharacterState, EquipmentSlot, GameClient, ItemRow } from '../../.
 import { deriveCreatedStats, creationRaceIndex } from '../../../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
 import type { LoadedArchiveSchematics } from '../data/archive-schematic-catalog'
+import {
+  getLoadedArchiveLoreSync,
+  resolveRetailCollegeInfo,
+  resolveRetailDisciplineRankTitle,
+  resolveRetailSpellDescription,
+} from '../data/archive-lore-catalog'
 import type { resolveCompanionProfile as resolveCompanionProfileFn } from '../data/companion-profiles'
 import {
   COLLEGE_ID_MAP,
@@ -403,10 +409,12 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
     rightOverlay.style.display = 'block'
     const spells = ArcanumHudController.catalogs.spells.filter(s => s.college === ctx.selectedCollege)
     const known = new Set(snap?.actor.knownSpells ?? [])
+    const collegeInfo = resolveRetailCollegeInfo(ctx.selectedCollege)
+    const allFiveKnown = spells.length >= 5 && spells.slice(0, 5).every(sp => isSpellKnownInSet(known, sp))
     const firstUnknownIdx = spells.findIndex(sp => !isSpellKnownInSet(known, sp))
     const minLevels = [1, 1, 5, 10, 15] as const
     rightOverlay.innerHTML = `
-      <div class="oa-char-spells-tree">
+      <div class="oa-char-spells-tree" title="${escapeHtml(allFiveKnown && collegeInfo?.mastery ? collegeInfo.mastery : collegeInfo?.description ?? '')}">
         ${spells
           .slice(0, 5)
           .map((sp, idx) => {
@@ -417,8 +425,11 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
             const slotBgUrl = isNext ? addPlusUrl : spellIconUrl
             const titleColor = isKnown ? '#ffffff' : isNext ? '#f4d258' : '#8a8680'
             const titleBmp = renderBitmapTextHtml(mgr, 'morph15font', sp.name, { color: titleColor })
+            const archiveDesc = resolveRetailSpellDescription(sp.name) ?? resolveRetailSpellDescription(sp.spellId) ?? ''
+            const effFatigue = allFiveKnown ? Math.max(1, Math.floor(sp.fatigueCost / 2)) : sp.fatigueCost
+            const tooltip = `${sp.name} (${effFatigue} FT${allFiveKnown ? ' — Mastered 50%' : ''})${archiveDesc ? ` — ${archiveDesc}` : ''} — Click to ${isKnown ? 'Cast' : 'Learn'}`
             return `<div class="oa-spell-row oa-char-spell-tree-row${isKnown ? ' is-known' : isNext ? ' is-next' : ' is-locked'}">
-            <button type="button" class="oa-char-tree-icon-btn" data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}" style="${slotBgUrl ? `background-image:url('${escapeHtml(slotBgUrl)}')` : ''}" title="${escapeHtml(sp.name)} (${sp.fatigueCost} FT) — Click to ${isKnown ? 'Cast' : 'Learn'}"></button>
+            <button type="button" class="oa-char-tree-icon-btn" data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}" style="${slotBgUrl ? `background-image:url('${escapeHtml(slotBgUrl)}')` : ''}" title="${escapeHtml(tooltip)}"></button>
             <button type="button" class="oa-char-tree-text-btn" data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}">
               <span class="oa-char-tree-title">${titleBmp}</span>
               <span class="oa-char-tree-sub">Minimum Level: ${minLv}</span>
@@ -455,18 +466,23 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
     const discSchems = ArcanumHudController.catalogs.schematics.filter(
       s => s.primaryDiscipline === ctx.selectedDiscipline && s.source === 'learned',
     )
-    const degreeTitles = [
+    const fallbackDegreeTitles = [
       'Layman',
-      'Apprentice',
+      'Novice',
+      'Assistant',
       'Associate',
+      'Apprentice',
       'Journeyman',
-      'Technologist',
-      'Engineer',
       'Master',
       'Doctorate',
     ] as const
-    const degreeTitle = degreeTitles[Math.min(degreeTitles.length - 1, learnedDegrees)] ?? 'Layman'
-    const discPretty = ctx.selectedDiscipline.replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
+    const degreeTitle =
+      resolveRetailDisciplineRankTitle(learnedDegrees) ??
+      fallbackDegreeTitles[Math.min(fallbackDegreeTitles.length - 1, learnedDegrees)] ??
+      'Layman'
+    const discArchive = getLoadedArchiveLoreSync().disciplines[ctx.selectedDiscipline.toLowerCase()]
+    const discPretty = discArchive?.name ?? ctx.selectedDiscipline.replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
+    const discDesc = discArchive?.description ?? ''
     const expertise = Math.min(100, learnedDegrees * 14 + Math.max(0, -Math.round(vm.aptitude / 2)))
     const fallbackList =
       (ctx.archiveSchematics?.degreePartsByDiscipline[ctx.selectedDiscipline] ?? FALLBACK_DEGREE_PARTS[ctx.selectedDiscipline] ?? FALLBACK_DEGREE_PARTS.herbology!)
@@ -476,7 +492,7 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
       return leaf.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
     }
     rightOverlay.innerHTML = `
-      <div class="oa-char-tech-tree">
+      <div class="oa-char-tech-tree" title="${escapeHtml(discDesc)}">
         <div class="oa-char-tech-hdr">
           <span class="oa-char-tech-hdr-title">${escapeHtml(discPretty)} ${degreeTitle}</span>
           <span class="oa-char-tech-hdr-score">${expertise}</span>

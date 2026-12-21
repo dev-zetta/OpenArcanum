@@ -106,6 +106,18 @@ export interface ReadDocumentRecord {
   unlockedLocation?: string
 }
 
+export interface SummonedAllyRecord {
+  id: string
+  name: string
+  kind: 'undead' | 'demon' | 'elemental' | 'nature' | 'automaton' | 'arachnid'
+  hp: number
+  maxHp: number
+  attackDamage: number
+  upkeepFatigue: number
+  order: 'attack' | 'guard' | 'follow' | 'wait'
+  active: boolean
+}
+
 export interface BetaExtendedCampaignCheckpoint {
   readonly weather?: WeatherKind
   readonly townBounties?: readonly [string, TownBountyRecord][]
@@ -121,6 +133,8 @@ export interface BetaExtendedCampaignCheckpoint {
   readonly earnedReputations?: readonly [string, EarnedReputationRecord[]][]
   readonly blessingsAndCurses?: readonly [string, BlessingOrCurseRecord[]][]
   readonly readDocuments?: readonly [string, ReadDocumentRecord[]][]
+  readonly masteredColleges?: readonly [string, string[]][]
+  readonly summonedAllies?: readonly [string, SummonedAllyRecord[]][]
 }
 
 export interface BetaExtendedRuntimeMaps {
@@ -138,6 +152,8 @@ export interface BetaExtendedRuntimeMaps {
   readonly earnedReputations: Map<string, EarnedReputationRecord[]>
   readonly blessingsAndCurses: Map<string, BlessingOrCurseRecord[]>
   readonly readDocuments: Map<string, ReadDocumentRecord[]>
+  readonly masteredColleges: Map<string, string[]>
+  readonly summonedAllies: Map<string, SummonedAllyRecord[]>
 }
 
 export function exportExtendedCampaignCheckpoint(maps: BetaExtendedRuntimeMaps): BetaExtendedCampaignCheckpoint {
@@ -156,6 +172,8 @@ export function exportExtendedCampaignCheckpoint(maps: BetaExtendedRuntimeMaps):
     earnedReputations: [...maps.earnedReputations.entries()].map(([k, v]) => [k, v.map(r => ({ ...r }))]),
     blessingsAndCurses: [...maps.blessingsAndCurses.entries()].map(([k, v]) => [k, v.map(b => ({ ...b }))]),
     readDocuments: [...maps.readDocuments.entries()].map(([k, v]) => [k, v.map(d => ({ ...d }))]),
+    masteredColleges: [...maps.masteredColleges.entries()].map(([k, v]) => [k, [...v]]),
+    summonedAllies: [...maps.summonedAllies.entries()].map(([k, v]) => [k, v.map(a => ({ ...a }))]),
   }
 }
 
@@ -222,6 +240,15 @@ export function importExtendedCampaignCheckpoint(
     maps.readDocuments.clear()
     for (const [k, v] of ext.readDocuments)
       maps.readDocuments.set(k, v.map((d: ReadDocumentRecord) => ({ ...d })))
+  }
+  if (Array.isArray(ext.masteredColleges)) {
+    maps.masteredColleges.clear()
+    for (const [k, v] of ext.masteredColleges) maps.masteredColleges.set(k, [...v])
+  }
+  if (Array.isArray(ext.summonedAllies)) {
+    maps.summonedAllies.clear()
+    for (const [k, v] of ext.summonedAllies)
+      maps.summonedAllies.set(k, v.map((a: SummonedAllyRecord) => ({ ...a })))
   }
   return nextWeather
 }

@@ -1156,4 +1156,49 @@ export class BetaRpcActions {
     return { ok: Boolean(res), ...(res ?? {}) }
   }
 
+  async evaluateCollegeMastery(options?: {
+    readonly college?: string
+    readonly action?: 'check' | 'grant'
+    readonly baseFatigueCost?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.host.dispatchBeta('evaluate-college-mastery', {
+      ...(options?.college ? { college: options.college } : {}),
+      ...(options?.action ? { action: options.action } : {}),
+      ...(typeof options?.baseFatigueCost === 'number' ? { baseFatigueCost: options.baseFatigueCost } : {}),
+    })) as Record<string, unknown> | null
+    if (res && options?.action === 'grant') {
+      this.host.pushLog(`Achieved Tulla College Mastery in ${options.college ?? 'Magick'} (half fatigue upkeep).`)
+    }
+    this.host.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
+  async commandSummonedAlly(options?: {
+    readonly action?: 'summon' | 'order' | 'attack-turn' | 'dismiss'
+    readonly allyId?: string
+    readonly name?: string
+    readonly kind?: 'undead' | 'demon' | 'elemental' | 'nature' | 'automaton' | 'arachnid'
+    readonly order?: 'attack' | 'guard' | 'follow' | 'wait'
+    readonly targetName?: string
+    readonly targetAc?: number
+    readonly maxHp?: number
+    readonly attackDamage?: number
+    readonly upkeepFatigue?: number
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.host.dispatchBeta('command-summoned-ally', {
+      ...(options?.action ? { action: options.action } : {}),
+      ...(options?.allyId ? { allyId: options.allyId } : {}),
+      ...(options?.name ? { name: options.name } : {}),
+      ...(options?.kind ? { kind: options.kind } : {}),
+      ...(options?.order ? { order: options.order } : {}),
+      ...(options?.targetName ? { targetName: options.targetName } : {}),
+      ...(typeof options?.targetAc === 'number' ? { targetAc: options.targetAc } : {}),
+      ...(typeof options?.maxHp === 'number' ? { maxHp: options.maxHp } : {}),
+      ...(typeof options?.attackDamage === 'number' ? { attackDamage: options.attackDamage } : {}),
+      ...(typeof options?.upkeepFatigue === 'number' ? { upkeepFatigue: options.upkeepFatigue } : {}),
+    })) as Record<string, unknown> | null
+    this.host.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
 }

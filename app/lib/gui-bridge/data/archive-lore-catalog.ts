@@ -22,6 +22,19 @@ export interface RetailSpellArchiveEntry {
   readonly description: string
 }
 
+export interface RetailSpellCollegeEntry {
+  readonly id: string
+  readonly name: string
+  readonly description: string
+  readonly mastery: string
+}
+
+export interface RetailDisciplineEntry {
+  readonly id: string
+  readonly name: string
+  readonly description: string
+}
+
 export interface LoadedArchiveLore {
   readonly quests: Readonly<Record<string, string>>
   readonly questsDumb: Readonly<Record<string, string>>
@@ -33,6 +46,9 @@ export interface LoadedArchiveLore {
   readonly notes: Readonly<Record<string, string>>
   readonly telegrams: Readonly<Record<string, readonly string[]>>
   readonly spells: Readonly<Record<string, RetailSpellArchiveEntry>>
+  readonly spellColleges: Readonly<Record<string, RetailSpellCollegeEntry>>
+  readonly disciplines: Readonly<Record<string, RetailDisciplineEntry>>
+  readonly disciplineLevels: readonly string[]
   readonly loadedFromArchive: boolean
 }
 
@@ -47,6 +63,9 @@ const EMPTY_LORE: LoadedArchiveLore = Object.freeze({
   notes: {},
   telegrams: {},
   spells: {},
+  spellColleges: {},
+  disciplines: {},
+  disciplineLevels: [],
   loadedFromArchive: false,
 })
 
@@ -125,6 +144,9 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       noteDoc,
       telegramDoc,
       spellDoc,
+      collegeDoc,
+      discDoc,
+      discLevelDoc,
     ] = await Promise.all([
       fetchJsonSafe('asset://mes/Arcanum/GameQuestLog.json'),
       fetchJsonSafe('asset://mes/Arcanum/GameQuestLogDumb.json'),
@@ -136,6 +158,9 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       fetchJsonSafe('asset://mes/Arcanum/GameNote.json'),
       fetchJsonSafe('asset://mes/Arcanum/GameTelegram.json'),
       fetchJsonSafe('asset://mes/Spell.json'),
+      fetchJsonSafe('asset://mes/SpellCollege.json'),
+      fetchJsonSafe('asset://mes/Discipline.json'),
+      fetchJsonSafe('asset://mes/DisciplineLevel.json'),
     ])
 
     const quests = indexTextRows(questDoc, 'GameQuestLog', 'text')
@@ -173,7 +198,62 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
         const id = typeof rec.id === 'string' || typeof rec.id === 'number' ? String(rec.id).trim() : ''
         const name = typeof rec.name === 'string' ? rec.name.trim() : ''
         const description = typeof rec.description === 'string' ? rec.description.trim() : ''
-        if (id && name) spells[id] = { id, name, description }
+        if (id && name) {
+          const entry = { id, name, description }
+          spells[id] = entry
+          spells[name.toLowerCase()] = entry
+        }
+      }
+    }
+
+    const spellColleges: Record<string, RetailSpellCollegeEntry> = {}
+    const colRows = collegeDoc?.SpellCollege
+    if (Array.isArray(colRows)) {
+      for (const row of colRows) {
+        if (!row || typeof row !== 'object') continue
+        const rec = row as Record<string, unknown>
+        const id = typeof rec.id === 'string' || typeof rec.id === 'number' ? String(rec.id).trim() : ''
+        const name = typeof rec.name === 'string' ? rec.name.trim() : ''
+        const description = typeof rec.description === 'string' ? rec.description.trim() : ''
+        const mastery = typeof rec.mastery === 'string' ? rec.mastery.trim() : ''
+        if (id && name) {
+          const entry = { id, name, description, mastery }
+          spellColleges[id] = entry
+          spellColleges[name.toLowerCase()] = entry
+        }
+      }
+    }
+
+    const disciplines: Record<string, RetailDisciplineEntry> = {}
+    const discRows = discDoc?.Discipline
+    if (Array.isArray(discRows)) {
+      for (const row of discRows) {
+        if (!row || typeof row !== 'object') continue
+        const rec = row as Record<string, unknown>
+        const id = typeof rec.id === 'string' || typeof rec.id === 'number' ? String(rec.id).trim() : ''
+        const name = typeof rec.name === 'string' ? rec.name.trim() : ''
+        const description = typeof rec.description === 'string' ? rec.description.trim() : ''
+        if (id && name) {
+          const entry = { id, name, description }
+          disciplines[id] = entry
+          disciplines[name.toLowerCase()] = entry
+          disciplines[name.toLowerCase().replace(/\s+/g, '-')] = entry
+          disciplines[name.toLowerCase().replace(/\s+/g, '_')] = entry
+        }
+      }
+    }
+
+    const disciplineLevels: string[] = []
+    const dlRows = discLevelDoc?.DisciplineLevel
+    if (Array.isArray(dlRows)) {
+      for (const row of dlRows) {
+        if (!row || typeof row !== 'object') continue
+        const rec = row as Record<string, unknown>
+        const idx = Number(rec.id)
+        const name = typeof rec.name === 'string' ? rec.name.trim() : ''
+        if (Number.isInteger(idx) && idx >= 0 && name) {
+          disciplineLevels[idx] = name
+        }
       }
     }
 
@@ -181,7 +261,8 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       Object.keys(quests).length > 0 ||
       Object.keys(reputations).length > 0 ||
       Object.keys(storyStates).length > 0 ||
-      Object.keys(books).length > 0
+      Object.keys(books).length > 0 ||
+      Object.keys(spells).length > 0
 
     const loaded: LoadedArchiveLore = Object.freeze({
       quests,
@@ -194,6 +275,9 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       notes,
       telegrams,
       spells,
+      spellColleges,
+      disciplines,
+      disciplineLevels,
       loadedFromArchive,
     })
     cachedLoreSync = loaded
@@ -266,4 +350,29 @@ export function resolveRetailWrittenPages(
   }
   const lines = lore.telegrams[String(docId)]
   return lines && lines.length > 0 ? [lines.join('\n\n')] : []
+}
+
+export function resolveRetailSpellDescription(
+  spellIdOrName: string | number,
+  lore: LoadedArchiveLore = cachedLoreSync,
+): string | null {
+  const key = String(spellIdOrName).trim()
+  return lore.spells[key]?.description ?? lore.spells[key.toLowerCase()]?.description ?? null
+}
+
+export function resolveRetailCollegeInfo(
+  collegeKey: string,
+  lore: LoadedArchiveLore = cachedLoreSync,
+): RetailSpellCollegeEntry | null {
+  const norm = collegeKey.trim().toLowerCase().replace(/[-_]+/g, ' ')
+  return lore.spellColleges[norm] ?? lore.spellColleges[collegeKey.trim().toLowerCase()] ?? null
+}
+
+export function resolveRetailDisciplineRankTitle(
+  learnedDegrees: number,
+  lore: LoadedArchiveLore = cachedLoreSync,
+): string | null {
+  if (lore.disciplineLevels.length === 0) return null
+  const idx = Math.max(0, Math.min(lore.disciplineLevels.length - 1, Math.trunc(learnedDegrees)))
+  return lore.disciplineLevels[idx] ?? null
 }

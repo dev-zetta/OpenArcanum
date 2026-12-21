@@ -169,6 +169,8 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'record-reputation',
   'apply-blessing-or-curse',
   'read-written-document',
+  'evaluate-college-mastery',
+  'command-summoned-ally',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -443,6 +445,21 @@ export default class BetaGameplayRuntime {
   readonly _readDocuments = new Map<
     string,
     Array<{ id: string; kind: 'book' | 'note' | 'telegram'; title: string; readCount: number; unlockedLocation?: string }>
+  >()
+  readonly _masteredColleges = new Map<string, string[]>()
+  readonly _summonedAllies = new Map<
+    string,
+    Array<{
+      id: string
+      name: string
+      kind: 'undead' | 'demon' | 'elemental' | 'nature' | 'automaton' | 'arachnid'
+      hp: number
+      maxHp: number
+      attackDamage: number
+      upkeepFatigue: number
+      order: 'attack' | 'guard' | 'follow' | 'wait'
+      active: boolean
+    }>
   >()
   _activeEncounter: BetaOverlandEncounterSnapshot | null = null
   readonly _dialogueSessions = new Map<
@@ -1051,6 +1068,8 @@ export default class BetaGameplayRuntime {
         earnedReputations: this._earnedReputations,
         blessingsAndCurses: this._blessingsAndCurses,
         readDocuments: this._readDocuments,
+        masteredColleges: this._masteredColleges,
+        summonedAllies: this._summonedAllies,
       }
       const lootState = { coopLootTurnIndex: this._coopLootTurnIndex }
       const extendedOutcome = executeExtendedRpgCommand(type, raw, ctx, actor, {
@@ -1117,6 +1136,8 @@ export default class BetaGameplayRuntime {
         earnedReputations: this._earnedReputations,
         blessingsAndCurses: this._blessingsAndCurses,
         readDocuments: this._readDocuments,
+        masteredColleges: this._masteredColleges,
+        summonedAllies: this._summonedAllies,
       }),
     }
   }
@@ -1225,6 +1246,8 @@ export default class BetaGameplayRuntime {
         earnedReputations: this._earnedReputations,
         blessingsAndCurses: this._blessingsAndCurses,
         readDocuments: this._readDocuments,
+        masteredColleges: this._masteredColleges,
+        summonedAllies: this._summonedAllies,
       },
       raw.extended,
     )

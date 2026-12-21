@@ -943,6 +943,12 @@ export class AuthoritativeGuiBridge {
   readWrittenDocument(...args: Parameters<BetaRpcActions['readWrittenDocument']>): ReturnType<BetaRpcActions['readWrittenDocument']> {
     return this.betaActions.readWrittenDocument(...args)
   }
+  evaluateCollegeMastery(...args: Parameters<BetaRpcActions['evaluateCollegeMastery']>): ReturnType<BetaRpcActions['evaluateCollegeMastery']> {
+    return this.betaActions.evaluateCollegeMastery(...args)
+  }
+  commandSummonedAlly(...args: Parameters<BetaRpcActions['commandSummonedAlly']>): ReturnType<BetaRpcActions['commandSummonedAlly']> {
+    return this.betaActions.commandSummonedAlly(...args)
+  }
   async openRetailWrittenArchive(kind: 'book' | 'note' | 'telegram', docId: number, title?: string): Promise<{ ok: boolean; pages: number; title: string }> {
     const lore = await loadArchiveLoreCatalog()
     const pages = resolveRetailWrittenPages(kind, docId, lore)

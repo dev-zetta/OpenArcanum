@@ -1416,6 +1416,8 @@ export function executeExtendedRpgCommand(
       const reputations = host.maps.earnedReputations.get(ctx.actorId) ?? []
       const blessingsAndCurses = (host.maps.blessingsAndCurses.get(ctx.actorId) ?? []).filter(b => b.active)
       const readDocuments = host.maps.readDocuments.get(ctx.actorId) ?? []
+      const masteredColleges = host.maps.masteredColleges.get(ctx.actorId) ?? []
+      const activeSummons = (host.maps.summonedAllies.get(ctx.actorId) ?? []).filter(a => a.active)
       return {
         ok: true,
         mutated: false,
@@ -1431,6 +1433,8 @@ export function executeExtendedRpgCommand(
           reputationCount: reputations.length,
           blessingOrCurseCount: blessingsAndCurses.length,
           readDocumentCount: readDocuments.length,
+          masteredCollegeCount: masteredColleges.length,
+          activeSummonCount: activeSummons.length,
           weather: host.maps.weather,
           snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
         },
@@ -1643,6 +1647,212 @@ export function executeExtendedRpgCommand(
           snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
         },
         audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:page-turn' }],
+      }
+    }
+
+    case 'evaluate-college-mastery': {
+      const college =
+        typeof raw.college === 'string' && raw.college.trim()
+          ? raw.college.trim().toLowerCase()
+          : 'conveyance'
+      const action: 'check' | 'grant' = raw.action === 'grant' ? 'grant' : 'check'
+      const baseFatigueCost =
+        typeof raw.baseFatigueCost === 'number' && Number.isFinite(raw.baseFatigueCost)
+          ? clampInt(raw.baseFatigueCost, 1, 200)
+          : 20
+      const mastered = host.maps.masteredColleges.get(ctx.actorId) ?? []
+      let isMastered = mastered.includes(college)
+      if (action === 'grant' && !isMastered) {
+        mastered.push(college)
+        host.maps.masteredColleges.set(ctx.actorId, mastered)
+        isMastered = true
+        host.markTouched()
+      }
+      // Original Arcanum Tulla College Mastery: halves fatigue casting & upkeep cost (min 1 FT)
+      const effectiveFatigueCost = isMastered ? Math.max(1, Math.floor(baseFatigueCost / 2)) : baseFatigueCost
+      return {
+        ok: true,
+        mutated: action === 'grant',
+        result: {
+          kind: 'evaluate-college-mastery',
+          college,
+          mastered: isMastered,
+          baseFatigueCost,
+          effectiveFatigueCost,
+          fatigueSaved: baseFatigueCost - effectiveFatigueCost,
+          masteredColleges: [...mastered],
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues:
+          action === 'grant'
+            ? [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:magick-mastery', sourceTile: ctx.location }]
+            : undefined,
+      }
+    }
+
+    case 'command-summoned-ally': {
+      const action: 'summon' | 'order' | 'attack-turn' | 'dismiss' =
+        raw.action === 'order' || raw.action === 'attack-turn' || raw.action === 'dismiss'
+          ? raw.action
+          : 'summon'
+      const allyId = typeof raw.allyId === 'string' && raw.allyId.trim() ? raw.allyId.trim() : 'ally-1'
+      const list = host.maps.summonedAllies.get(ctx.actorId) ?? []
+
+      if (action === 'summon') {
+        const kind: 'undead' | 'demon' | 'elemental' | 'nature' | 'automaton' | 'arachnid' =
+          raw.kind === 'undead' ||
+          raw.kind === 'demon' ||
+          raw.kind === 'elemental' ||
+          raw.kind === 'nature' ||
+          raw.kind === 'automaton' ||
+          raw.kind === 'arachnid'
+            ? raw.kind
+            : 'elemental'
+        const isConstruct = kind === 'automaton' || kind === 'arachnid'
+        const name =
+          typeof raw.name === 'string' && raw.name.trim()
+            ? raw.name.trim()
+            : isConstruct
+              ? 'Mechanical Automaton'
+              : 'Summoned Ogre'
+        const maxHp =
+          typeof raw.maxHp === 'number' && Number.isFinite(raw.maxHp) ? clampInt(raw.maxHp, 10, 500) : isConstruct ? 160 : 120
+        const attackDamage =
+          typeof raw.attackDamage === 'number' && Number.isFinite(raw.attackDamage)
+            ? clampInt(raw.attackDamage, 2, 120)
+            : isConstruct
+              ? 24
+              : 18
+        const mastered = host.maps.masteredColleges.get(ctx.actorId) ?? []
+        const rawUpkeep = isConstruct ? 0 : typeof raw.upkeepFatigue === 'number' ? clampInt(raw.upkeepFatigue, 0, 20) : 4
+        const upkeepFatigue =
+          !isConstruct && (mastered.includes('summoning') || mastered.includes('necromantic-black'))
+            ? Math.max(1, Math.floor(rawUpkeep / 2))
+            : rawUpkeep
+        const nextList = list.filter(a => a.id !== allyId)
+        nextList.push({
+          id: allyId,
+          name,
+          kind,
+          hp: maxHp,
+          maxHp,
+          attackDamage,
+          upkeepFatigue,
+          order: 'follow',
+          active: true,
+        })
+        host.maps.summonedAllies.set(ctx.actorId, nextList)
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'command-summoned-ally',
+            action,
+            allyId,
+            name,
+            allyKind: kind,
+            isConstruct,
+            upkeepFatigue,
+            activeAllies: nextList.filter(a => a.active).map(a => ({ ...a })),
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+          audioCues: [
+            {
+              version: AUTHORITY_PROTOCOL_VERSION,
+              category: 'sfx',
+              soundId: isConstruct ? 'sfx:clockwork-deploy' : 'sfx:summon-creature',
+              sourceTile: ctx.location,
+            },
+          ],
+        }
+      }
+
+      const ally = list.find(a => a.id === allyId && a.active)
+      if (!ally) {
+        return { ok: false, code: 'ALLY_NOT_FOUND', message: `Active summoned ally "${allyId}" not found.` }
+      }
+
+      if (action === 'dismiss') {
+        ally.active = false
+        host.maps.summonedAllies.set(ctx.actorId, list)
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'command-summoned-ally',
+            action,
+            allyId,
+            dismissed: true,
+            activeAllies: list.filter(a => a.active).map(a => ({ ...a })),
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+        }
+      }
+
+      if (action === 'order') {
+        const order: 'attack' | 'guard' | 'follow' | 'wait' =
+          raw.order === 'attack' || raw.order === 'guard' || raw.order === 'wait' ? raw.order : 'follow'
+        ally.order = order
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'command-summoned-ally',
+            action,
+            allyId,
+            order,
+            activeAllies: list.filter(a => a.active).map(a => ({ ...a })),
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+        }
+      }
+
+      // action === 'attack-turn': deduct upkeep fatigue (0 for mechanical constructs), strike target
+      const targetName =
+        typeof raw.targetName === 'string' && raw.targetName.trim() ? raw.targetName.trim() : 'Hostile Enemy'
+      const targetAc =
+        typeof raw.targetAc === 'number' && Number.isFinite(raw.targetAc) ? clampInt(raw.targetAc, 0, 95) : 10
+      const upkeepPaid = Math.min(actor.fatiguePoints, ally.upkeepFatigue)
+      if (ally.upkeepFatigue > 0 && actor.fatiguePoints < ally.upkeepFatigue) {
+        ally.active = false
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'command-summoned-ally',
+            action,
+            allyId,
+            unsummonedForFatigue: true,
+            damageDealt: 0,
+            activeAllies: list.filter(a => a.active).map(a => ({ ...a })),
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+        }
+      }
+      actor.fatiguePoints = Math.max(0, actor.fatiguePoints - upkeepPaid)
+      const mitigated = Math.max(1, Math.round(ally.attackDamage * (1 - targetAc / 100)))
+      ally.order = 'attack'
+      host.markTouched()
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'command-summoned-ally',
+          action,
+          allyId,
+          allyName: ally.name,
+          targetName,
+          upkeepPaid,
+          remainingFatigue: actor.fatiguePoints,
+          damageDealt: mitigated,
+          activeAllies: list.filter(a => a.active).map(a => ({ ...a })),
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:melee-hit', sourceTile: ctx.location }],
       }
     }
 

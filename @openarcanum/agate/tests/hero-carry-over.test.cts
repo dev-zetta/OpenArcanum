@@ -1421,3 +1421,83 @@ test('Milestone W: retail reputation, blessing/curse, and written-document archi
     assert.equal(r.readDocumentCount, 1)
   }
 })
+
+test('Milestone X: Tulla College Mastery half-fatigue upkeep and Summoned Ally / Mechanical Automaton combat turn AI', () => {
+  const runtime = makeRuntime()
+
+  // 1. Before mastery, a 20 FT Summoning spell costs 20 FT; after Tulla mastery, it costs 10 FT (50% saved)
+  const before = runtime.executeCommand(
+    'evaluate-college-mastery',
+    { college: 'summoning', action: 'check', baseFatigueCost: 20 },
+    ctxFor(),
+  )
+  assert.equal(before.ok, true)
+  if (before.ok) {
+    const r = before.result as Record<string, unknown>
+    assert.equal(r.mastered, false)
+    assert.equal(r.effectiveFatigueCost, 20)
+  }
+
+  const grant = runtime.executeCommand(
+    'evaluate-college-mastery',
+    { college: 'summoning', action: 'grant', baseFatigueCost: 20 },
+    ctxFor(),
+  )
+  assert.equal(grant.ok, true)
+  if (grant.ok) {
+    const r = grant.result as Record<string, unknown>
+    assert.equal(r.mastered, true)
+    assert.equal(r.effectiveFatigueCost, 10)
+    assert.equal(r.fatigueSaved, 10)
+  }
+
+  // 2. Summon a magical Ogre (upkeep halved from 4 FT -> 2 FT by Summoning mastery) & deploy a Mechanical Automaton (0 FT upkeep)
+  const ogre = runtime.executeCommand(
+    'command-summoned-ally',
+    { action: 'summon', allyId: 'ogre-1', name: 'Summoned Ogre', kind: 'elemental', attackDamage: 20, upkeepFatigue: 4 },
+    ctxFor(),
+  )
+  assert.equal(ogre.ok, true)
+  if (ogre.ok) {
+    const r = ogre.result as Record<string, unknown>
+    assert.equal(r.upkeepFatigue, 2)
+    assert.equal(r.isConstruct, false)
+  }
+
+  const automaton = runtime.executeCommand(
+    'command-summoned-ally',
+    { action: 'summon', allyId: 'auto-1', name: 'Mechanical Automaton', kind: 'automaton', attackDamage: 30 },
+    ctxFor(),
+  )
+  assert.equal(automaton.ok, true)
+  if (automaton.ok) {
+    const r = automaton.result as Record<string, unknown>
+    assert.equal(r.upkeepFatigue, 0)
+    assert.equal(r.isConstruct, true)
+  }
+
+  // 3. Execute combat turn AI for Mechanical Automaton (0 FT upkeep, AC mitigation)
+  const turn = runtime.executeCommand(
+    'command-summoned-ally',
+    { action: 'attack-turn', allyId: 'auto-1', targetName: 'Kite Shaman', targetAc: 20 },
+    ctxFor(),
+  )
+  assert.equal(turn.ok, true)
+  if (turn.ok) {
+    const r = turn.result as Record<string, unknown>
+    assert.equal(r.upkeepPaid, 0)
+    assert.equal(r.damageDealt, 24)
+  }
+
+  // 4. Checkpoint round-trip preserves mastered colleges & active summoned allies
+  const cp = runtime.toCheckpoint()
+  const restored = makeRuntime()
+  restored.fromCheckpoint(cp)
+  const summary = restored.executeCommand('snapshot-extended-summary', {}, ctxFor())
+  assert.equal(summary.ok, true)
+  if (summary.ok) {
+    const r = summary.result as Record<string, unknown>
+    assert.equal(r.masteredCollegeCount, 1)
+    assert.equal(r.activeSummonCount, 2)
+  }
+})
