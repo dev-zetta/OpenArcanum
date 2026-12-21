@@ -219,7 +219,7 @@ export default class AuthorityClient {
     const udpTarget =
       typeof this.session.udpUrl === 'string' && this.session.udpUrl.startsWith('udp://')
         ? this.session.udpUrl
-        : this.session.url.startsWith('udp://')
+        : typeof this.session.url === 'string' && this.session.url.startsWith('udp://')
           ? this.session.url
           : null
     if (this.socketFactory === io && udpTarget && desktopUdpFactory) {

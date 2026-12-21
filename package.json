@@ -59,7 +59,7 @@
     "build:config": "node scripts/with-local-tmp.mts tsc -p tsconfig.config.json && node scripts/with-local-tmp.mts node scripts/prepare-config.mts",
     "build:converter": "node scripts/with-local-tmp.mts npm run build:formats && node scripts/with-local-tmp.mts tsc -p tsconfig.converter.json",
     "typecheck:converter": "node scripts/with-local-tmp.mts npm run build:formats && node scripts/with-local-tmp.mts tsc -p tsconfig.converter.json --noEmit",
-    "typecheck:tests": "node scripts/with-local-tmp.mts npm run build:types && node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts tsc -p tsconfig.tests.json && node scripts/with-local-tmp.mts tsc -p tsconfig.browser-fixtures.json",
+    "typecheck:tests": "node scripts/with-local-tmp.mts npm run build:types && node scripts/with-local-tmp.mts npm run build:engine && node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts tsc -p tsconfig.tests.json && node scripts/with-local-tmp.mts tsc -p tsconfig.browser-fixtures.json",
     "build:gui": "node scripts/with-local-tmp.mts tsc -p tsconfig.gui.json",
     "typecheck:gui": "node scripts/with-local-tmp.mts tsc -p tsconfig.gui.json --noEmit",
     "typecheck:research": "node scripts/with-local-tmp.mts tsc -p tsconfig.research.json",

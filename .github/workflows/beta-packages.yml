@@ -1,9 +1,8 @@
 name: Beta cross-platform packages
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
   contents: read
