@@ -28,6 +28,7 @@ import { parseArgs } from 'node:util'
 import { io } from 'socket.io-client'
 
 import { AUTHORITY_PROTOCOL_VERSION as PROTOCOL } from '../../@openarcanum/agate/src/shared/AuthorityProtocol.ts'
+import { createUdpAuthoritySocket, type UdpClientSocket } from '../../@openarcanum/agate/src/shared/network/UdpAuthorityTransport.ts'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const require = createRequire(import.meta.url)
@@ -38,10 +39,12 @@ const { CAMP_MAP, CAMP_EXIT_ID, RETURN_EXIT_ID } = require('../../examples/trave
   RETURN_EXIT_ID: string
 }
 
+type BotSocket = ReturnType<typeof io> | UdpClientSocket
+
 interface BotClient {
   readonly name: string
   readonly isHost: boolean
-  readonly socket: ReturnType<typeof io>
+  readonly socket: BotSocket
   actorId: string
   nextCmdId: number
 }
@@ -62,14 +65,14 @@ function percentile(values: readonly number[], p: number): number {
 }
 
 async function emitAck<T = Record<string, unknown>>(
-  socket: ReturnType<typeof io>,
+  socket: BotSocket,
   event: string,
   payload: Record<string, unknown>,
 ): Promise<{ reply: T; ms: number }> {
   const t0 = performance.now()
   const reply = await new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${event}`)), 8000)
-    socket.emit(event, payload, (res: T) => {
+    ;(socket as ReturnType<typeof io>).emit(event, payload, (res: T) => {
       clearTimeout(timer)
       resolve(res)
     })
@@ -118,7 +121,7 @@ async function loadCreateAuthorityServer() {
   mod.paths = ModuleCtor._nodeModulePaths(REPO_ROOT)
   mod._compile(built.outputFiles[0]!.text, mod.filename)
   return mod.exports.createAuthorityServer as (opts: Record<string, unknown>) => {
-    start: () => Promise<{ url: string; ownerToken: string; observerToken: string }>
+    start: () => Promise<{ url: string; udpUrl?: string; udpPort?: number; ownerToken: string; observerToken: string }>
     stop: () => Promise<void>
     readonly revision: number
   }
@@ -129,13 +132,15 @@ async function runCoopSwarm(): Promise<void> {
     options: {
       bots: { type: 'string', default: '4' },
       rounds: { type: 'string', default: '8' },
+      transport: { type: 'string', default: 'udp' },
       out: { type: 'string' },
     },
     strict: false,
   })
 
-  const botCount = Math.max(2, Math.min(4, Number(values.bots ?? '4')))
+  const botCount = Math.max(2, Math.min(16, Number(values.bots ?? '4')))
   const rounds = Math.max(3, Math.min(30, Number(values.rounds ?? '8')))
+  const transportMode = values.transport === 'ws' ? 'ws' : 'udp'
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const outDir = path.join(REPO_ROOT, 'local-data', 'research', 'bot-runs', `${stamp}-coop-swarm`)
   await fs.mkdir(outDir, { recursive: true })
@@ -180,7 +185,16 @@ async function runCoopSwarm(): Promise<void> {
 
     // Goal 1: Connect and join all N local co-op bots
     await recordStep('party-join-and-sync', async () => {
-      const connectSocket = async (auth: Record<string, unknown>) => {
+      const connectSocket = async (auth: Record<string, unknown>): Promise<BotSocket> => {
+        if (transportMode === 'udp' && ready.udpUrl) {
+          const socket = createUdpAuthoritySocket(ready.udpUrl, { auth, timeout: 8000 })
+          await new Promise<void>((resolve, reject) => {
+            socket.once('connect', () => resolve())
+            socket.once('connect_error', err => reject(err))
+            socket.connect()
+          })
+          return socket
+        }
         const socket = io(ready.url, { transports: ['websocket'], reconnection: false, auth })
         await new Promise<void>((resolve, reject) => {
           socket.once('connect', () => resolve())
@@ -204,7 +218,7 @@ async function runCoopSwarm(): Promise<void> {
       const uniqueIds = new Set(bots.map(b => b.actorId))
       return {
         ok: uniqueIds.size === botCount,
-        detail: `Connected ${bots.length} co-op bots with distinct actorIds: [${[...uniqueIds].join(', ')}]`,
+        detail: `Connected ${bots.length} co-op bots via ${transportMode.toUpperCase()} with distinct actorIds: [${[...uniqueIds].join(', ')}]`,
       }
     })
 

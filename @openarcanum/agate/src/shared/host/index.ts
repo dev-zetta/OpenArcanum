@@ -8,6 +8,17 @@ export {
   type DataPaths,
 } from '../DataStatus'
 export { MainAssetHost, type AssetDirectoryListing } from './MainAssetHost'
+export { AssetWorkerPool, type AssetWorkerReadJob } from './AssetWorkerPool'
+export {
+  UdpAuthorityServer,
+  UdpPeerSocket,
+  UdpClientSocket,
+  createUdpAuthoritySocket,
+  discoverUdpServers,
+  type UdpClientOptions,
+  type UdpServerOptions,
+  type UdpTransportStats,
+} from '../network/UdpAuthorityTransport'
 export { ClientScriptHost, type ClientScriptInitReply, type ClientScriptRunReply } from './ClientScriptHost'
 export {
   OamodArchiveReader,

@@ -2232,14 +2232,16 @@ export function _m_examineObject(_self: AuthorityServer, command: ExamineCommand
   if (townmapChanged) {
     try {
       if (!script) _self.publish()
-      _self.io?.to('authority:owner').emit('authority:townmap', {
+      const townmapPayload = {
         version: PROTOCOL_VERSION,
         actorId: ACTOR_ID,
         epoch: _self.scriptEpoch,
         revision: _self.revision,
         mapId: _self.mapId,
         mapEpoch: _self.mapEpoch,
-      })
+      }
+      _self.io?.to('authority:owner').emit('authority:townmap', townmapPayload)
+      _self.udpServer?.to('authority:owner').emit('authority:townmap', townmapPayload)
     } catch (error) {
       descriptionFailure ??= error
     }

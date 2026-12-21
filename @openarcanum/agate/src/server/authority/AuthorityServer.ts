@@ -53,6 +53,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import { types } from 'node:util'
 import { Server } from 'socket.io'
+import type { UdpAuthorityServer } from '../../shared/network/UdpAuthorityTransport'
 import Location from '../../shared/Location'
 import Sector from '../../shared/map/Sector'
 import DoorInteractions from './DoorInteractions'
@@ -1335,6 +1336,7 @@ export class AuthorityServer {
   } | null = null
   declare httpServer: http.Server
   declare io: Server
+  declare udpServer?: UdpAuthorityServer
   constructor(options: Partial<AuthorityOptions> = {}) {
     if (typeof options.dataPath !== 'string' || !options.dataPath) {
       throw new Error('A converted dataPath is required')

@@ -768,13 +768,13 @@ function createWindow(): void {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
+      nodeIntegration: true,
+      contextIsolation: false,
+      sandbox: false,
       webSecurity: true,
       webviewTag: false,
-      nodeIntegrationInWorker: false,
-      backgroundThrottling: !automated && !playtestSession,
+      nodeIntegrationInWorker: true,
+      backgroundThrottling: false,
       additionalArguments: uiTest ? ['--ui-test'] : gameSmoke ? ['--smoke-game'] : smoke ? ['--smoke'] : [],
     },
   })

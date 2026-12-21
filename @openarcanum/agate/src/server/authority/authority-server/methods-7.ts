@@ -85,6 +85,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import { types } from 'node:util'
 import { Server } from 'socket.io'
+import { UdpAuthorityServer } from '../../../shared/network/UdpAuthorityTransport'
 import AssetLoader from '../../../shared/assets/AssetLoader'
 import EventEmitter from '../../../shared/misc/EventEmitter'
 import GameWorld from '../../../shared/GameWorld'
@@ -1337,7 +1338,7 @@ export async function _m_start(_self: AuthorityServer) {
         ...(_self.hostPolicy.masterServer.ticketIssuer ? { issuer: _self.hostPolicy.masterServer.ticketIssuer } : {}),
       })
     }
-    _self.io.use((socket, next) => {
+    const authenticateSocket = (socket: Socket, next: (err?: Error) => void) => {
       let code: string | undefined
       let message = 'Invalid local session token'
       const auth = socket.handshake.auth
@@ -1434,8 +1435,21 @@ export async function _m_start(_self: AuthorityServer) {
         return next(error)
       }
       next()
-    })
+    }
+    _self.io.use(authenticateSocket)
     _self.io.on('connection', socket => _self.onConnection(socket))
+    _self.udpServer = new UdpAuthorityServer({
+      timeoutMs: AUTHORITY_HEARTBEAT_TIMEOUT_MS,
+      lanInfoProvider: () => ({
+        serverName: _self.hostPolicy.serverName,
+        mapId: _self.mapId,
+        players: _self.sessions?.activePlayerCount() ?? 0,
+        capacity: _self.hostPolicy.maxPlayers,
+        protocolVersion: PROTOCOL_VERSION,
+      }),
+    })
+    _self.udpServer.use((peer, next) => authenticateSocket(peer as unknown as Socket, next))
+    _self.udpServer.on('connection', peer => _self.onConnection(peer as unknown as Socket))
     await new Promise<void>((resolve, reject) => {
       const cleanup = () => {
         _self.httpServer.off('error', failed)
@@ -1475,6 +1489,7 @@ export async function _m_start(_self: AuthorityServer) {
           : 'Experimental source PC motion: Walk/Run; Walk interaction approaches; generator births enabled; retained AI active; dialogue interruption; paused idle Save/Load',
       )
     const port = (_self.httpServer.address() as AddressInfo).port
+    const udpReady = await _self.udpServer.listen(_self.options.port || 0, _self.hostPolicy.bindHost)
     const connectHost =
       _self.hostPolicy.bindHost === '0.0.0.0'
         ? '127.0.0.1'
@@ -1525,6 +1540,8 @@ export async function _m_start(_self: AuthorityServer) {
       host: _self.hostPolicy.bindHost,
       port,
       url: listenUrl,
+      udpPort: udpReady.port,
+      udpUrl: udpReady.url,
       version: PROTOCOL_VERSION,
       mapId: _self.mapId,
       ownerToken: _self.ownerToken,
@@ -1668,8 +1685,11 @@ export function _m_onConnection(_self: AuthorityServer, socket: Socket) {
     }
     socket.data.joined = true
     try {
+      const isRegisteredSocket =
+        _self.io.sockets.sockets.get(socket.id) === socket ||
+        (_self.udpServer?.getSocket(socket.id) as unknown) === socket
       const connection =
-        _self._p_authenticatedDialogueOwners.has(socket) && _self.io.sockets.sockets.get(socket.id) === socket
+        _self._p_authenticatedDialogueOwners.has(socket) && isRegisteredSocket
           ? { id: randomBytes(16).toString('hex'), sequence: 0 }
           : undefined
       if (connection) _self._p_dialogueConnections.set(socket, connection)

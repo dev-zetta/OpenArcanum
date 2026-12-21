@@ -199,22 +199,40 @@ export default class AuthorityClient {
   async connectAndJoin(): Promise<JoinAck> {
     if (this.session.protocolVersion !== AUTHORITY_PROTOCOL_VERSION)
       throw new Error('Unsupported local server protocol')
-    this.socket = this.socketFactory(this.session.url, {
-      auth: {
-        version: AUTHORITY_PROTOCOL_VERSION,
-        ...(this.session.token ? { token: this.session.token } : {}),
-        ...(this.session.role && this.session.role !== 'owner' ? { role: this.session.role } : {}),
-        ...(this.session.displayName ? { displayName: this.session.displayName } : {}),
-        ...(this.session.password ? { password: this.session.password } : {}),
-        ...(this.session.playerId ? { playerId: this.session.playerId } : {}),
-        ...(this.session.resumeToken ? { resumeToken: this.session.resumeToken } : {}),
-        ...(this.session.masterTicket ? { masterTicket: this.session.masterTicket } : {}),
-      },
-      transports: ['websocket'],
-      autoConnect: false,
-      reconnection: false,
-      timeout: 10000,
-    })
+    const authPayload = {
+      version: AUTHORITY_PROTOCOL_VERSION,
+      ...(this.session.token ? { token: this.session.token } : {}),
+      ...(this.session.role && this.session.role !== 'owner' ? { role: this.session.role } : {}),
+      ...(this.session.displayName ? { displayName: this.session.displayName } : {}),
+      ...(this.session.password ? { password: this.session.password } : {}),
+      ...(this.session.playerId ? { playerId: this.session.playerId } : {}),
+      ...(this.session.resumeToken ? { resumeToken: this.session.resumeToken } : {}),
+      ...(this.session.masterTicket ? { masterTicket: this.session.masterTicket } : {}),
+    }
+    const desktopUdpFactory = (
+      globalThis as {
+        openArcanumDesktop?: {
+          createUdpSocket?: (url: string, options: { auth: Record<string, unknown>; timeout: number }) => Socket
+        }
+      }
+    ).openArcanumDesktop?.createUdpSocket
+    const udpTarget =
+      typeof this.session.udpUrl === 'string' && this.session.udpUrl.startsWith('udp://')
+        ? this.session.udpUrl
+        : this.session.url.startsWith('udp://')
+          ? this.session.url
+          : null
+    if (this.socketFactory === io && udpTarget && desktopUdpFactory) {
+      this.socket = desktopUdpFactory(udpTarget, { auth: authPayload, timeout: 10000 })
+    } else {
+      this.socket = this.socketFactory(this.session.url, {
+        auth: authPayload,
+        transports: ['websocket'],
+        autoConnect: false,
+        reconnection: false,
+        timeout: 10000,
+      })
+    }
     this.socket.on('authority:snapshot', snapshot => this.receiveSnapshot(snapshot))
     this.socket.on('authority:scripted-conversation', event => this.receiveScriptedConversation(event))
     this.socket.on('authority:presentation', event => this.receivePresentation(event))

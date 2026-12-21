@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { contextBridge, ipcRenderer } from 'electron'
+import {
+  MainAssetHost,
+  createUdpAuthoritySocket,
+  type AssetDirectoryListing,
+  type ClientScriptInitReply,
+  type ClientScriptRunReply,
+  type DataStatus,
+} from '@openarcanum/agate/host-services'
 import type {
   DesktopBootstrapPayload,
   DesktopBridge,
@@ -8,16 +16,11 @@ import type {
   QUnitDoneReport,
 } from './desktop-contracts.cjs'
 import type { ListenHostOptions, LocalServerState } from './local-server.cjs'
-import type {
-  AssetDirectoryListing,
-  ClientScriptInitReply,
-  ClientScriptRunReply,
-  DataStatus,
-} from '@openarcanum/agate/host-services'
 import type { ProfileRequest, ProfileResponse, ProfilerSnapshot } from '@openarcanum/agate/microprofiler'
 import type { ProfileExportReply } from './microprofiler.cjs'
 
-// Sandboxed preload: must not import Node modules or relative runtime files.
+// Direct desktop preload (nodeIntegration: true, contextIsolation: false):
+// provides zero-IPC multi-worker .oamod asset reads and native dgram UDP sockets.
 function formatMessage(error: unknown): string {
   return error && typeof error === 'object' && 'message' in error ? String(error.message) : String(error)
 }
@@ -33,15 +36,18 @@ if (!bootstrap || typeof bootstrap !== 'object' || !bootstrap.config) {
 
 let uiTestsReported = false
 
+const directAssetHost = new MainAssetHost(bootstrap.config.dataPath)
+window.addEventListener('beforeunload', () => {
+  directAssetHost.dispose()
+})
+
 const assets = Object.freeze({
-  initialize: () => ipcRenderer.invoke('openarcanum:asset-initialize') as Promise<void>,
-  readFile: (paths: string | readonly string[]) =>
-    ipcRenderer.invoke('openarcanum:asset-read', paths) as Promise<Uint8Array | null>,
-  readFiles: (paths: readonly string[]) =>
-    ipcRenderer.invoke('openarcanum:asset-read-batch', paths) as Promise<readonly (Uint8Array | null)[]>,
-  exists: (target: string) => ipcRenderer.invoke('openarcanum:asset-exists', target) as Promise<boolean>,
-  listEntries: (dir: string) =>
-    ipcRenderer.invoke('openarcanum:asset-list-entries', dir) as Promise<AssetDirectoryListing>,
+  direct: true as const,
+  initialize: () => directAssetHost.initialize(),
+  readFile: (paths: string | readonly string[]) => directAssetHost.readFile(paths),
+  readFiles: (paths: readonly string[]) => directAssetHost.readFiles(paths),
+  exists: (target: string) => directAssetHost.exists(target),
+  listEntries: (dir: string) => directAssetHost.listEntries(dir),
 })
 
 const clientScripts = Object.freeze({
@@ -86,6 +92,8 @@ const bridge: DesktopBridge = Object.freeze({
   stopLocalServer: (requestId: string) =>
     ipcRenderer.invoke('openarcanum:local-server-stop', requestId) as Promise<LocalServerState>,
   getLocalServerState: () => ipcRenderer.invoke('openarcanum:local-server-state') as Promise<LocalServerState>,
+  createUdpSocket: (url: string, options?: { readonly auth?: Record<string, unknown>; readonly timeout?: number }) =>
+    createUdpAuthoritySocket(url, options),
   profileRemote: (target: 'host' | 'authority', request: ProfileRequest) =>
     ipcRenderer.invoke('openarcanum:microprofiler-control', target, request) as Promise<ProfileResponse>,
   saveProfile: (snapshot: ProfilerSnapshot) =>
@@ -103,7 +111,11 @@ const bridge: DesktopBridge = Object.freeze({
   versions: Object.freeze({ electron: process.versions.electron, node: process.versions.node }),
 })
 
-contextBridge.exposeInMainWorld('openArcanumDesktop', bridge)
+if (process.contextIsolated) {
+  contextBridge.exposeInMainWorld('openArcanumDesktop', bridge)
+} else {
+  ;(globalThis as unknown as { openArcanumDesktop: DesktopBridge }).openArcanumDesktop = bridge
+}
 
 function reportError(kind: string, value: unknown): void {
   ipcRenderer.send('openarcanum:renderer-error', {

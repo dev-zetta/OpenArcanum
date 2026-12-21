@@ -1604,7 +1604,11 @@ export function _m_publish(_self: AuthorityServer, mutated = true, precheckedAct
     const delivered: Socket[] = []
     let itemSpellContext = _self.publishedItemSpellInventoryContext,
       itemSpellContextObserved = false
-    for (const socket of _self.io?.sockets.sockets.values() ?? []) {
+    const allSockets: Socket[] = [
+      ...(_self.io?.sockets.sockets.values() ?? []),
+      ...((_self.udpServer?.getSockets() as Iterable<Socket> | undefined) ?? []),
+    ]
+    for (const socket of allSockets) {
       if (!socket.data.joined) continue
       let snapshot: ReturnType<AuthorityServer['getSnapshot']>
       try {
@@ -1657,11 +1661,13 @@ export function _m_publish(_self: AuthorityServer, mutated = true, precheckedAct
       // intentionally has no public lifecycle row. Controlled resource/status
       // transitions can also change a held Salve's private target capability.
       // Reuse this owner-only invalidation without publishing an item identity.
-      _self.io?.to('authority:owner').emit('authority:inventory-invalidated', {
+      const invPayload = {
         version: PROTOCOL_VERSION,
         epoch: _self.scriptEpoch,
         revision: _self.revision,
-      })
+      }
+      _self.io?.to('authority:owner').emit('authority:inventory-invalidated', invPayload)
+      _self.udpServer?.to('authority:owner').emit('authority:inventory-invalidated', invPayload)
     }
     // This dedicated presentation channel follows the exact snapshot delivery.
     // With no audience the ephemeral batch is deliberately consumed, not replayed
@@ -1695,14 +1701,16 @@ export function _m_publish(_self: AuthorityServer, mutated = true, precheckedAct
     }
     for (const effect of _self.scriptEffects.splice(0)) {
       if (effect.type === 'sound-scheme') continue // owner snapshot carries the final committed selection
-      _self.io?.to('authority:owner').emit('authority:presentation', {
+      const presPayload = {
         version: PROTOCOL_VERSION,
         epoch: _self.scriptEpoch,
         sequence: ++_self.scriptSequence,
         revision: _self.revision,
         ...effect,
         ...(effect.type === 'written' ? { mapId: _self.mapId, mapEpoch: _self.mapEpoch } : {}),
-      })
+      }
+      _self.io?.to('authority:owner').emit('authority:presentation', presPayload)
+      _self.udpServer?.to('authority:owner').emit('authority:presentation', presPayload)
     }
     for (const { namespace, event } of _self.eyeCandyPool?.drain({
       epoch: _self.scriptEpoch,
@@ -1990,6 +1998,8 @@ export function _m__p_finishStop(_self: AuthorityServer): Promise<void> {
     await _self._p_masterPublisher?.stop().catch(() => {})
     _self._p_masterPublisher = null
     _self._p_masterTicketVerifier = null
+    if (_self.udpServer) await _self.udpServer.close().catch(() => {})
+    _self.udpServer = undefined
     if (_self.io) await new Promise<void>(resolve => _self.io.close(() => resolve()))
     else if (_self.httpServer?.listening) await new Promise<void>(resolve => _self.httpServer.close(() => resolve()))
     if (_self.assetLoader) {

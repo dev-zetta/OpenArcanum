@@ -63,6 +63,7 @@ export interface QUnitDoneReport {
 }
 
 export interface DesktopAssetBridge {
+  readonly direct?: boolean
   readonly initialize: () => Promise<void>
   readonly readFile: (paths: string | readonly string[]) => Promise<Uint8Array | null>
   readonly readFiles?: (paths: readonly string[]) => Promise<readonly (Uint8Array | null)[]>
@@ -97,6 +98,7 @@ export interface DesktopBridge {
   readonly startLocalServer: (requestId: string, hostOptions?: ListenHostOptions) => Promise<LocalSessionDescriptor>
   readonly stopLocalServer: (requestId: string) => Promise<LocalServerState>
   readonly getLocalServerState: () => Promise<LocalServerState>
+  readonly createUdpSocket?: (url: string, options?: { readonly auth?: Record<string, unknown>; readonly timeout?: number }) => unknown
   readonly profileLocal?: (request: ProfileRequest) => ProfileResponse
   readonly profileRefreshTiming?: (ms: number) => void
   readonly profileRemote: (target: 'host' | 'authority', request: ProfileRequest) => Promise<ProfileResponse>

@@ -1510,9 +1510,13 @@ export function _m__p_buildPartyPresence(_self: AuthorityServer): readonly BetaR
 }
 
 export function _m__p_broadcastBetaSnapshots(_self: AuthorityServer): void {
-  if (!_self.io || !_self.betaRuntime || _self.stopped) return
+  if ((!_self.io && !_self.udpServer) || !_self.betaRuntime || _self.stopped) return
   const partyActors = _self._p_buildPartyPresence()
-  for (const socket of _self.io.sockets.sockets.values()) {
+  const allSockets: Socket[] = [
+    ...(_self.io?.sockets.sockets.values() ?? []),
+    ...((_self.udpServer?.getSockets() as Iterable<Socket> | undefined) ?? []),
+  ]
+  for (const socket of allSockets) {
     if (!socket.data?.joined) continue
     const role = socket.data.role as string | undefined
     const actorId = role === 'player' && typeof socket.data.actorId === 'string' ? socket.data.actorId : ACTOR_ID
@@ -1918,12 +1922,13 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
   if (outcome.audioCues) {
     for (const cue of outcome.audioCues) {
       _self.io?.to('authority:joined').emit('authority:audio', cue)
+      _self.udpServer?.to('authority:joined').emit('authority:audio', cue)
     }
   }
   if (outcome.epilogue) {
-    _self.io
-      ?.to('authority:joined')
-      .emit('authority:ending', { version: PROTOCOL_VERSION, epilogue: outcome.epilogue })
+    const endingPayload = { version: PROTOCOL_VERSION, epilogue: outcome.epilogue }
+    _self.io?.to('authority:joined').emit('authority:ending', endingPayload)
+    _self.udpServer?.to('authority:joined').emit('authority:ending', endingPayload)
   }
   if (outcome.mutated) {
     _self.publish(true)
@@ -2140,6 +2145,7 @@ export function _m__p_handleChat(_self: AuthorityServer, sender: PlayerSessionRe
   const message = _self.sessions.recordChat(sender.playerId, sender.displayName, command.channel, text, _self.revision)
   const envelope = { version: PROTOCOL_VERSION, message }
   _self.io?.to('authority:joined').emit('authority:chat', envelope)
+  _self.udpServer?.to('authority:joined').emit('authority:chat', envelope)
   return {
     ok: true,
     version: PROTOCOL_VERSION,
@@ -2158,7 +2164,9 @@ export function _m__p_handleModeration(_self: AuthorityServer, command: Moderati
       : _self.sessions.kickPlayer(command.playerId)
   if (!outcome.ok) return _self.reject(command.id, outcome.code, outcome.message)
   if (outcome.socketId) {
-    const targetSocket = _self.io?.sockets.sockets.get(outcome.socketId)
+    const targetSocket =
+      _self.io?.sockets.sockets.get(outcome.socketId) ??
+      (_self.udpServer?.getSocket(outcome.socketId) as unknown as Socket | undefined)
     if (targetSocket) {
       try {
         targetSocket.emit('authority:kicked', {
@@ -2182,7 +2190,9 @@ export function _m__p_handleModeration(_self: AuthorityServer, command: Moderati
     `${outcome.player.displayName} was ${command.type === 'ban-player' ? 'banned' : 'kicked'} by the host.`,
     _self.revision,
   )
-  _self.io?.to('authority:joined').emit('authority:chat', { version: PROTOCOL_VERSION, message: notice })
+  const noticePayload = { version: PROTOCOL_VERSION, message: notice }
+  _self.io?.to('authority:joined').emit('authority:chat', noticePayload)
+  _self.udpServer?.to('authority:joined').emit('authority:chat', noticePayload)
   _self.publish(false)
   return {
     ok: true,
@@ -2532,14 +2542,16 @@ export function _m_executeTownmapDiscovery(_self: AuthorityServer, capturedLocat
   if (pending.changed) {
     // An owner-only invalidation carries no discovery cells or raster paths.
     // The next private read projects the current character's known cells.
-    _self.io?.to('authority:owner').emit('authority:townmap', {
+    const townmapPayload = {
       version: PROTOCOL_VERSION,
       actorId: ACTOR_ID,
       epoch: _self.scriptEpoch,
       revision: _self.revision,
       mapId: _self.mapId,
       mapEpoch: _self.mapEpoch,
-    })
+    }
+    _self.io?.to('authority:owner').emit('authority:townmap', townmapPayload)
+    _self.udpServer?.to('authority:owner').emit('authority:townmap', townmapPayload)
   }
 }
 

@@ -113,6 +113,8 @@ async function start(input: unknown, child = false, capture?: HeadlessCapture) {
         version: PROTOCOL_VERSION,
         url: ready.url,
         port: ready.port,
+        udpUrl: ready.udpUrl,
+        udpPort: ready.udpPort,
         mapId: ready.mapId,
       })
     else {

@@ -150,6 +150,8 @@ export function validateListenHostOptions(input: unknown): Readonly<ListenHostOp
 
 export interface LocalSessionDescriptor {
   url: string
+  udpUrl?: string
+  udpPort?: number
   token: string
   observerToken: string
   protocolVersion: typeof LOCAL_AUTHORITY_PROTOCOL_VERSION
@@ -824,8 +826,26 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       if (run.startupTimer) clearTimeout(run.startupTimer)
       run.state = 'running'
       lifecycle.readyAtMs = performance.now()
+      let udpUrl: string | undefined
+      let udpPort: number | undefined
+      if (typeof message.udpUrl === 'string') {
+        try {
+          const parsedUdp = new URL(message.udpUrl)
+          if (
+            parsedUdp.protocol === 'udp:' &&
+            (parsedUdp.hostname === '127.0.0.1' || parsedUdp.hostname === allowedHost || parsedUdp.hostname === '0.0.0.0') &&
+            Number(parsedUdp.port) > 0
+          ) {
+            udpUrl = `udp://${parsedUdp.hostname}:${parsedUdp.port}`
+            udpPort = Number(parsedUdp.port)
+          }
+        } catch {
+          /* Ignore malformed optional UDP URL */
+        }
+      }
       run.session = {
         url: url.origin,
+        ...(udpUrl ? { udpUrl, udpPort } : {}),
         token: ownerToken,
         observerToken,
         protocolVersion: LOCAL_AUTHORITY_PROTOCOL_VERSION,

@@ -175,6 +175,8 @@ export interface JoinAck {
 export interface AuthoritySession {
   protocolVersion: number
   url: string
+  udpUrl?: string
+  udpPort?: number
   token?: string
   pid?: number
   role?: 'owner' | 'player' | 'observer'

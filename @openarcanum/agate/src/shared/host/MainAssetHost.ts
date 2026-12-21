@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import StreamZip from 'node-stream-zip'
 import { OamodArchiveReader, type OamodIndexedRecord } from '../modules/OamodArchive'
+import { AssetWorkerPool, type AssetWorkerReadJob } from './AssetWorkerPool'
 import {
   RuntimeFlatBufferCache,
   type AtlasStageFlatBufferView,
@@ -52,6 +53,7 @@ export class MainAssetHost {
   private readonly archiveByteCache = new Map<string, Uint8Array>()
   private archiveByteCacheBytes = 0
   private readonly maxArchiveByteCacheBytes: number
+  private readonly workerPool: AssetWorkerPool | null
 
   constructor(
     dataPath: string,
@@ -60,10 +62,13 @@ export class MainAssetHost {
       readonly maxCacheMemoryBytes?: number
       readonly maxCacheDiskBytes?: number
       readonly maxArchiveByteCacheBytes?: number
+      readonly workerCount?: number
+      readonly enableWorkerPool?: boolean
     },
   ) {
     this.configuredRoot = path.resolve(dataPath)
     this.maxArchiveByteCacheBytes = options?.maxArchiveByteCacheBytes ?? DEFAULT_ARCHIVE_BYTE_CACHE_LIMIT
+    this.workerPool = options?.enableWorkerPool === false ? null : new AssetWorkerPool(options?.workerCount)
     const cacheDir = options?.cacheDirectory ?? path.join(this.configuredRoot, '.fbcache')
     this.fbCache = new RuntimeFlatBufferCache({
       cacheDirectory: cacheDir,
@@ -398,6 +403,88 @@ export class MainAssetHost {
     return null
   }
 
+  /**
+   * Batch-reads multiple virtual paths in one call. Cache hits return
+   * immediately; large uncached .oamod / loose batches (>= 8 items) are fanned
+   * out across the multi-worker decode pool with zero-copy ArrayBuffer transfers.
+   */
+  async readFiles(rawPaths: readonly string[]): Promise<readonly (Uint8Array | null)[]> {
+    if (this.disposed || rawPaths.length === 0) return rawPaths.map(() => null)
+    await this.initialize()
+    const out: (Uint8Array | null)[] = new Array(rawPaths.length).fill(null)
+    const workerJobs: AssetWorkerReadJob[] = []
+    const workerVirtuals = new Map<number, string>()
+    const fallbackIndices: number[] = []
+
+    for (let i = 0; i < rawPaths.length; i++) {
+      const virtual = this.resolveVirtualPath(rawPaths[i])
+      if (!virtual) continue
+      const loose = this.resolveConfinedDiskPath(virtual, 'file')
+      if (loose) {
+        if (this.workerPool) {
+          workerJobs.push({ kind: 'loose', slot: i, filePath: loose, maxBytes: MAX_READ_BYTES })
+          workerVirtuals.set(i, virtual)
+        } else {
+          fallbackIndices.push(i)
+        }
+        continue
+      }
+      const cached = this.getCachedArchiveBytes(virtual)
+      if (cached) {
+        out[i] = cached
+        continue
+      }
+      let matchedOamod = false
+      for (let a = this.oamodArchives.length - 1; a >= 0; a--) {
+        const oamod = this.oamodArchives[a]!
+        const rec = oamod.getRecord(virtual)
+        if (!rec) continue
+        if (rec.unpackedBytes > MAX_READ_BYTES) throw new Error('Archive asset exceeds read bound')
+        if (this.workerPool) {
+          workerJobs.push({
+            kind: 'oamod',
+            slot: i,
+            archivePath: oamod.archivePath,
+            dataOffset: rec.dataOffset,
+            packedBytes: rec.packedBytes,
+            compression: rec.compression,
+          })
+          workerVirtuals.set(i, virtual)
+        } else {
+          fallbackIndices.push(i)
+        }
+        matchedOamod = true
+        break
+      }
+      if (!matchedOamod) {
+        fallbackIndices.push(i)
+      }
+    }
+
+    if (workerJobs.length >= 8 && this.workerPool) {
+      const batchResult = await this.workerPool.readBatch(workerJobs)
+      if (batchResult) {
+        for (const [slot, bytes] of batchResult) {
+          out[slot] = bytes
+          const virtual = workerVirtuals.get(slot)
+          if (bytes && virtual) this.setCachedArchiveBytes(virtual, bytes)
+        }
+      } else {
+        for (const job of workerJobs) fallbackIndices.push(job.slot)
+      }
+    } else if (workerJobs.length > 0) {
+      for (const job of workerJobs) fallbackIndices.push(job.slot)
+    }
+
+    if (fallbackIndices.length > 0) {
+      const fallbackBytes = await Promise.all(fallbackIndices.map(idx => this.readFile(rawPaths[idx])))
+      for (let i = 0; i < fallbackIndices.length; i++) {
+        out[fallbackIndices[i]!] = fallbackBytes[i] ?? null
+      }
+    }
+    return out
+  }
+
   /** Direct O(1) sub-range byte seek for streaming STORE entries in .oamod or loose disk files. */
   async readFileRange(rawPath: unknown, offset: number, length: number): Promise<Uint8Array | null> {
     if (this.disposed) return null
@@ -577,6 +664,7 @@ export class MainAssetHost {
 
   dispose(): void {
     this.disposed = true
+    this.workerPool?.dispose()
     for (const oamod of this.oamodArchives) {
       try {
         oamod.close()
