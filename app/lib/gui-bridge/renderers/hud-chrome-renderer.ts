@@ -1,0 +1,1667 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
+import {
+  ArcanumHudController,
+  resolveHotkeyAction,
+  type BetaGameplaySnapshot,
+  type CalledShotZoneKind,
+} from '@openarcanum/agate/browser'
+import type { GameClient, PortholeFrameInfo } from '../../../types/runtime'
+import type GuiWidget from '../../../pods/components/gui-widget/component'
+import type GuiButton from '../../../pods/components/gui-button/component'
+import type GuiPropertyGauge from '../../../pods/components/gui-property-gauge/component'
+import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
+import { preloadDynamicIconUrls } from '../../ui-sprite-cache'
+import {
+  arcanumXpProgress,
+  ensureOverlayHost,
+  escapeHtml,
+  isSpellKnownInSet,
+  setOverlayHtml,
+} from '../dom-helpers'
+import {
+  ACTIVE_SKILL_META,
+  ALL_BOTTOM_DRUMS,
+  ALL_MODAL_WINDOWS,
+  COLLEGE_BUTTON_SPRITES,
+  COLLEGE_ID_MAP,
+  COLLEGE_ORDER,
+  DISCIPLINE_ID_MAP,
+  DISCIPLINE_ORDER,
+  SKILL_CATEGORIES,
+  TROIKA_SKILL_BY_INDEX,
+} from '../data/hud-constants'
+import { SCHEMATIC_DISCIPLINE_FALLBACK } from '../data/archive-schematic-catalog'
+import { guiPortraitBase, type BottomDrumId, type ExtendedWindowId } from '../types'
+
+export function bindKeyboard(b: AuthoritativeGuiBridge): void {
+  b.keyListener = (event: KeyboardEvent) => {
+    if (b.disposed) return
+    const target = event.target instanceof HTMLElement ? event.target : null
+    const tag = target?.tagName?.toUpperCase()
+    if (
+      tag === 'INPUT' ||
+      tag === 'TEXTAREA' ||
+      tag === 'SELECT' ||
+      target?.isContentEditable ||
+      target?.closest('[data-oa-tool-panel]')
+    ) {
+      return
+    }
+
+    if (b.latestConversation?.status === 'ready' && b.latestConversation.options?.length) {
+      if (event.key >= '1' && event.key <= '9' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        const opt = b.latestConversation.options[Number(event.key) - 1]
+        if (opt) {
+          event.preventDefault()
+          void b.client.replyConversation(opt.id)
+          return
+        }
+      }
+    }
+
+    const vm = b.controller.viewModel
+    const act = resolveHotkeyAction(event.key, {
+      ctrlKey: event.ctrlKey,
+      altKey: event.altKey,
+      metaKey: event.metaKey,
+      inTurnBasedCombat: vm.inTurnBasedCombat,
+    })
+    if (!act) return
+    event.preventDefault()
+    switch (act.kind) {
+      case 'hotbar':
+        void b.triggerHotbarSlot(act.slotIndex)
+        break
+      case 'cycle-combat-mode':
+        void b.cycleCombatMode()
+        break
+      case 'end-turn':
+        void b.dispatchBeta('end-turn')
+        break
+      case 'toggle-window':
+        b.toggleWindow(act.windowId)
+        break
+      case 'quicksave':
+        void b.saveCampaignSlot('quicksave')
+        break
+      case 'quickload':
+        void b.loadCampaignSlot('quicksave')
+        break
+      case 'close-window':
+        if (b.latestConversation?.status === 'ready') {
+          void b.client.closeConversation()
+        } else if (b.activeWindow === 'options') {
+          b.openWindow('pause')
+        } else if (b.activeWindow !== 'none') {
+          b.closeAllModalWindows()
+        } else if (b.activeBottomDrum !== 'dialogPanel') {
+          b.switchBottomDrum('dialogPanel')
+        } else {
+          b.openWindow('pause')
+        }
+        break
+    }
+  }
+  window.addEventListener('keydown', b.keyListener)
+}
+
+export function bindUiEvents(b: AuthoritativeGuiBridge): void {
+  b.client.listenUI('oa:ui:toggleWindow', (winId: unknown) => {
+    if (typeof winId === 'string') {
+      if (winId === 'inventory' || winId === 'character' || winId === 'spells') {
+        b.inspectedCompanionName = null
+      }
+      b.toggleWindow(winId as ExtendedWindowId)
+    }
+  })
+  b.client.listenUI('oa:ui:closeWindows', () => b.closeAllModalWindows())
+  b.client.listenUI('oa:ui:switchBottomDrum', (drumId: unknown) => {
+    if (typeof drumId === 'string') b.switchBottomDrum(drumId as BottomDrumId)
+  })
+  b.client.listenUI('oa:ui:cycleCombatMode', () => {
+    void b.cycleCombatMode()
+  })
+  b.client.listenUI('oa:ui:endTurn', () => {
+    void b.endTurnBasedRound()
+  })
+  b.client.listenUI('oa:ui:toggleProwl', () => {
+    void b.toggleProwl()
+  })
+  b.client.listenUI('oa:ui:cycleCalledShot', () => {
+    const zones: readonly CalledShotZoneKind[] = ['none', 'head', 'arms', 'legs']
+    const cur = b.controller.viewModel.calledShot
+    const next = zones[(zones.indexOf(cur) + 1) % zones.length]!
+    b.controller.setCalledShot(next)
+    b.pushLog(`Called-shot target set to: ${next === 'none' ? 'Body (Normal)' : next.toUpperCase()}.`)
+    b.syncCursorSprite()
+    b.scheduleSync(0)
+  })
+  b.client.listenUI('oa:ui:toggleMessageLog', () => {
+    b.showMessageLogInDrum = !b.showMessageLogInDrum
+    b.switchBottomDrum('dialogPanel')
+  })
+  b.client.listenUI('oa:ui:toggleHudCollapse', () => {
+    b.hudCollapsed = !b.hudCollapsed
+    document.body.classList.toggle('oa-hud-collapsed', b.hudCollapsed)
+    const btn = b.client.guiManager.findWidget('bottomWin.collapseTabBtn')
+    btn?.setSprite(b.hudCollapsed ? 'FollowerArrowUp' : 'FollowerArrowDwn')
+  })
+  b.client.listenUI('oa:ui:useActiveSkill', (skillAction: unknown) => {
+    if (typeof skillAction !== 'string') return
+    if (ACTIVE_SKILL_META[skillAction] && b.recentActiveSkills[0] !== skillAction) {
+      b.recentActiveSkills = [skillAction, b.recentActiveSkills[0]]
+      b.syncRecentSkillButtons()
+    }
+    const targetId = b.controller.viewModel.selectedTarget?.id
+    switch (skillAction) {
+      case 'prowl':
+        void b.toggleProwl()
+        break
+      case 'lockpick':
+        void b.pickLockWorldTarget(targetId)
+        break
+      case 'pickpocket':
+        if (targetId) void b.pickPocketWorldNpc(targetId)
+        else b.pushLog('Select an NPC target first to Pick Pocket.')
+        break
+      case 'spot-traps':
+        void b.spotAndDisarmWorldTraps('spot')
+        break
+      case 'heal':
+        void b.useMedicalHealSkill({ neutralizePoison: true })
+        break
+      case 'repair':
+        void b.repairInventoryItem()
+        break
+    }
+  })
+  b.client.listenUI('oa:ui:autoLevelScheme', () => {
+    void b.applyHeroAutoLevelScheme(undefined, {
+      cycleNext: (b.controller.viewModel.snapshot?.actor.unspentPoints ?? 0) === 0,
+    })
+  })
+  b.client.listenUI('oa:ui:cycleSpellCollege', (step: unknown) => {
+    const delta = typeof step === 'number' ? step : 1
+    const idx = Math.max(0, COLLEGE_ORDER.indexOf(b.selectedCollege as (typeof COLLEGE_ORDER)[number]))
+    b.selectedCollege = COLLEGE_ORDER[(idx + delta + COLLEGE_ORDER.length) % COLLEGE_ORDER.length]!
+    b.scheduleSync(0)
+  })
+  b.client.listenUI('oa:ui:cycleTechDiscipline', (step: unknown) => {
+    const delta = typeof step === 'number' ? step : 1
+    const idx = Math.max(0, DISCIPLINE_ORDER.indexOf(b.selectedDiscipline as (typeof DISCIPLINE_ORDER)[number]))
+    b.selectedDiscipline = DISCIPLINE_ORDER[(idx + delta + DISCIPLINE_ORDER.length) % DISCIPLINE_ORDER.length]!
+    b.schematicPageIndex = 0
+    b.scheduleSync(0)
+  })
+
+  // Character Sheet Stat / Skill / Tab Events
+  b.client.listenUI('oa:ui:charMainTabChanged', (tabId: unknown) => {
+    if (tabId === 'skillsTab' || tabId === 'disciplinesTab' || tabId === 'spellsTab') {
+      b.selectedCharMainTab = tabId
+      b.scheduleSync(0)
+    }
+  })
+  b.client.listenUI('oa:ui:statAdjust', (statId: unknown, amount: unknown) => {
+    if (typeof statId !== 'string' || typeof amount !== 'number' || amount === 0) return
+    const heroSelected = b.controller.viewModel.snapshot?.actor.heroSelected === true
+    if (b.latestCharacter?.supported && !heroSelected) {
+      if (amount < 0) return
+      if (b.latestCharacter.unspentPoints <= 0) {
+        b.pushLog('No unspent Character Points available.')
+        b.scheduleSync(0)
+        return
+      }
+      void b.client
+        .spendCharacterPoint(statId)
+        .then(() => {
+          b.pushLog(`Allocated Character Point to ${statId}.`)
+          b.scheduleSync(0)
+        })
+        .catch(err => {
+          b.pushLog(`Stat allocation refused: ${err instanceof Error ? err.message : String(err)}`)
+          b.scheduleSync(0)
+        })
+    } else {
+      void b.allocateAttribute(statId, amount)
+    }
+  })
+  b.client.listenUI('oa:ui:skillCategory', (catId: unknown) => {
+    if (typeof catId === 'string' && SKILL_CATEGORIES[catId]) {
+      b.selectedSkillCategory = catId
+      b.scheduleSync(0)
+    }
+  })
+  b.client.listenUI('oa:ui:skillAdjust', (skillId: unknown, amount: unknown) => {
+    if (typeof skillId !== 'string' || typeof amount !== 'number' || amount === 0) return
+    const heroSelected = b.controller.viewModel.snapshot?.actor.heroSelected === true
+    if (b.latestCharacter?.supported && !heroSelected) {
+      if (amount < 0) return
+      if (b.latestCharacter.unspentPoints <= 0) {
+        b.pushLog('No unspent Character Points available.')
+        b.scheduleSync(0)
+        return
+      }
+      void b.client
+        .spendSkillPoint(skillId)
+        .then(() => {
+          b.pushLog(`Trained skill: ${skillId}.`)
+          b.scheduleSync(0)
+        })
+        .catch(err => {
+          b.pushLog(`Skill training refused: ${err instanceof Error ? err.message : String(err)}`)
+          b.scheduleSync(0)
+        })
+    } else {
+      void b.allocateSkill(skillId, amount)
+    }
+  })
+  b.client.listenUI('oa:ui:charSelectDiscipline', (discId: unknown) => {
+    if (typeof discId === 'string') {
+      b.selectedDiscipline = discId
+      b.scheduleSync(0)
+    }
+  })
+
+  // Inventory & Loot Events
+  b.client.listenUI('oa:ui:inventorySort', () => {
+    b.pushLog('Sorted backpack items.')
+    b.scheduleSync(0)
+  })
+  b.client.listenUI('oa:ui:inventoryUse', () => {
+    const itemId = b.selectedInventoryItemId
+    if (!itemId) return
+    void b.useOrEquipInventoryItem(itemId)
+  })
+  b.client.listenUI('oa:ui:inventoryDrop', () => {
+    if (b.selectedInventoryItemId) {
+      void b.client.dropItem(b.selectedInventoryItemId, 1)
+      b.pushLog('Dropped item at feet.')
+    }
+  })
+  b.client.listenUI('oa:ui:lootTakeAll', () => {
+    void b.lootCurrentContainer('take-all')
+  })
+
+  // Logbook Events
+  b.client.listenUI('oa:ui:bookTab', (tabName: unknown) => {
+    if (typeof tabName === 'string') {
+      b.selectedBookTab = tabName
+      b.bookPageIndex = 0
+      b.scheduleSync(0)
+    }
+  })
+  b.client.listenUI('oa:ui:bookPage', (delta: unknown) => {
+    const step = typeof delta === 'number' ? delta : 1
+    b.bookPageIndex = Math.max(0, b.bookPageIndex + step)
+    b.scheduleSync(0)
+  })
+
+  // Spells & Schematics Events
+  b.client.listenUI('oa:ui:collegeSelect', (collegeName: unknown) => {
+    if (typeof collegeName === 'string') {
+      b.selectedCollege = COLLEGE_ID_MAP[collegeName] ?? collegeName.toLowerCase()
+      b.scheduleSync(0)
+    }
+  })
+  b.client.listenUI('oa:ui:spellClick', (collegeName: unknown, rankIndex: unknown) => {
+    const collegeId =
+      typeof collegeName === 'string'
+        ? (COLLEGE_ID_MAP[collegeName] ?? collegeName.toLowerCase())
+        : b.selectedCollege
+    const rank = typeof rankIndex === 'number' ? rankIndex : 1
+    const spells = ArcanumHudController.catalogs.spells.filter(s => s.college === collegeId)
+    const spell = spells[rank - 1]
+    if (!spell) return
+    const known = new Set(b.controller.viewModel.snapshot?.actor.knownSpells ?? [])
+    if (isSpellKnownInSet(known, spell)) {
+      void b.castSpellOnWorldTarget(spell.spellId)
+    } else {
+      void b.learnSpell(spell.spellId)
+    }
+  })
+  b.client.listenUI('oa:ui:schemaDiscipline', (name: unknown, type: unknown) => {
+    if (typeof name === 'string') {
+      b.selectedDiscipline = DISCIPLINE_ID_MAP[name] ?? name.toLowerCase()
+    }
+    if (type === 'learned' || type === 'found') {
+      b.selectedSchematicType = type
+    }
+    b.schematicPageIndex = 0
+    b.scheduleSync(0)
+  })
+  b.client.listenUI('oa:ui:schemaStep', (delta: unknown) => {
+    const list = b.currentDisciplineSchematics()
+    if (list.length === 0) return
+    const step = typeof delta === 'number' ? delta : 1
+    b.schematicPageIndex = (b.schematicPageIndex + step + list.length) % list.length
+    b.scheduleSync(0)
+  })
+  b.client.listenUI('oa:ui:schemaCraft', () => {
+    const list = b.currentDisciplineSchematics()
+    const current = list[b.schematicPageIndex]
+    if (current) void b.craftRetailOrBetaSchematic(current.id)
+  })
+
+  // Map Events
+  b.client.listenUI('oa:ui:mapSetZoomMode', (mode: unknown) => {
+    if (mode === 'zoomed' || mode === 'whole') {
+      b.mapZoomMode = mode
+      b.scheduleSync(0)
+    }
+  })
+  b.client.listenUI('oa:ui:mapTravel', () => {
+    const dest = b.selectedDestinationId ?? b.controller.viewModel.snapshot?.overland.availableLocations[0]?.id
+    if (dest) void b.travelToOverlandArea(dest)
+  })
+  b.client.listenUI('oa:ui:mapToggleLocal', () => {
+    if (b.client.townmapState?.view) {
+      b.closeAllModalWindows()
+      b.callbacks.toggleTownmap()
+      return
+    }
+    b.mapViewMode = b.mapViewMode === 'local' ? 'world' : 'local'
+    b.recordCurrentLocalSector()
+    b.scheduleSync(0)
+  })
+  b.client.listenUI('oa:ui:writtenPage', (delta: unknown) => {
+    const step = typeof delta === 'number' ? delta : 1
+    const maxPage = Math.max(0, b.activeWrittenDoc.pages.length - 1)
+    b.writtenPageIndex = Math.min(maxPage, Math.max(0, b.writtenPageIndex + step))
+    b.scheduleSync(0)
+  })
+  b.client.listenUI('oa:ui:writtenBookmark', () => {
+    b.writtenBookmarked = !b.writtenBookmarked
+    b.client.guiManager
+      .findWidget('writtenWin.bookmarkBtn')
+      ?.setSprite(b.writtenBookmarked ? 'unbookmarkbutt' : 'bookmarkbutt')
+    b.scheduleSync(0)
+  })
+}
+
+export async function applyHeroAutoLevelScheme(b: AuthoritativeGuiBridge, 
+  schemeIdOrQuery?: string,
+  options?: { readonly grantXp?: number; readonly cycleNext?: boolean },
+): Promise<{
+  ok: boolean
+  schemeId: string
+  schemeName: string
+  level: number
+  spentPoints: number
+  remainingPoints: number
+  error?: string
+}> {
+  if (typeof options?.grantXp === 'number' && Number.isFinite(options.grantXp) && options.grantXp > 0) {
+    await b.dispatchBeta('adjust-gold', { delta: 0, xpDelta: Math.trunc(options.grantXp) })
+  }
+  const schemes = ArcanumHudController.catalogs.autoLevelSchemes
+  let chosen = schemes.find(s => s.id === b.selectedSchemeId) ?? schemes[0]!
+  if (options?.cycleNext) {
+    const curIdx = Math.max(
+      0,
+      schemes.findIndex(s => s.id === b.selectedSchemeId),
+    )
+    chosen = schemes[(curIdx + 1) % schemes.length]!
+  } else if (schemeIdOrQuery && schemeIdOrQuery.trim()) {
+    const q = schemeIdOrQuery.trim().toLowerCase()
+    const hit = schemes.find(
+      s => s.id.toLowerCase() === q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q),
+    )
+    if (!hit) {
+      return {
+        ok: false,
+        schemeId: b.selectedSchemeId,
+        schemeName: chosen.name,
+        level: b.controller.viewModel.snapshot?.actor.level ?? 1,
+        spentPoints: 0,
+        remainingPoints: b.controller.viewModel.snapshot?.actor.unspentPoints ?? 0,
+        error: `Unknown Auto-Level Scheme "${schemeIdOrQuery}"`,
+      }
+    }
+    chosen = hit
+  }
+  b.selectedSchemeId = chosen.id
+  const res = (await b.dispatchBeta('auto-level', { schemeId: chosen.id })) as {
+    spent?: number
+    remainingPoints?: number
+  } | null
+  const snap = b.controller.viewModel.snapshot
+  const spent = res?.spent ?? 0
+  const remaining = res?.remainingPoints ?? snap?.actor.unspentPoints ?? 0
+  const lv = snap?.actor.level ?? 1
+  b.pushLog(
+    spent > 0
+      ? `Auto-Level Scheme [${chosen.name}] allocated ${spent} CP (Level ${lv}, ${remaining} CP remaining)!`
+      : `Selected Auto-Level Scheme: ${chosen.name} (Level ${lv}, ${remaining} CP available).`,
+  )
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    schemeId: chosen.id,
+    schemeName: chosen.name,
+    level: lv,
+    spentPoints: spent,
+    remainingPoints: remaining,
+  }
+}
+
+export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: BetaGameplaySnapshot | null): void {
+  if (typeof document === 'undefined') return
+  const canvas = document.getElementById('render2d')
+  const hostParent = canvas?.parentElement
+  if (!hostParent) return
+  let layer = hostParent.querySelector<HTMLElement>('[data-oa-daynight-lighting="true"]')
+  if (!layer) {
+    layer = document.createElement('div')
+    layer.setAttribute('data-oa-daynight-lighting', 'true')
+    layer.className = 'oa-daynight-lighting'
+    hostParent.appendChild(layer)
+  }
+  const hour = snap?.worldClock.hour ?? 10
+  const mapId = String((b.client as unknown as { map?: { id?: string } }).map?.id ?? '')
+  const isUnderground =
+    mapId !== '' &&
+    mapId !== 'Arcanum1-024-fixed' &&
+    /mine|cave|crypt|dungeon|sewer|clan|temple|void|dredge|pit/i.test(mapId)
+  const phase: 'dawn' | 'day' | 'dusk' | 'night' | 'dungeon' = isUnderground
+    ? 'dungeon'
+    : hour >= 5 && hour < 7
+      ? 'dawn'
+      : hour >= 7 && hour < 18
+        ? 'day'
+        : hour >= 18 && hour < 20
+          ? 'dusk'
+          : 'night'
+  if (layer.getAttribute('data-daynight-phase') !== phase) {
+    layer.setAttribute('data-daynight-phase', phase)
+  }
+  const hourStr = String(hour)
+  if (layer.getAttribute('data-clock-hour') !== hourStr) {
+    layer.setAttribute('data-clock-hour', hourStr)
+  }
+}
+
+export function syncWindowChrome(b: AuthoritativeGuiBridge, mgr: GameClient['guiManager']): void {
+  if (typeof document === 'undefined') return
+  const guiRoot = document.querySelector('#gui page') ?? document.getElementById('gui')
+  if (!guiRoot) return
+
+  let chromeEl = guiRoot.querySelector<HTMLElement>('[data-oa-window-chrome="true"]')
+  const win = b.activeWindow
+
+  let sizeMode: '400' | '600' | null = null
+  let title = ''
+  let portholeSpec: { readonly left: number; readonly top: number; readonly bezelSprite: string } | null = null
+  if (win === 'character' || win === 'spells') {
+    sizeMode = '400'
+    portholeSpec = { left: 12, top: 10, bezelSprite: 'charpcc' }
+    const baseSheetTitle =
+      b.selectedCharMainTab === 'spellsTab'
+        ? 'Magickal Colleges'
+        : b.selectedCharMainTab === 'disciplinesTab'
+          ? 'Technological Disciplines'
+          : 'Character Sheet'
+    title = b.inspectedCompanionName ? `${b.inspectedCompanionName} — ${baseSheetTitle}` : baseSheetTitle
+  } else if (win === 'inventory') {
+    sizeMode = '400'
+    portholeSpec = { left: 11, top: 9, bezelSprite: 'lnspapr' }
+    title = b.inspectedCompanionName
+      ? `${b.inspectedCompanionName} — Inventory & Gear`
+      : 'Inventory & Equipment'
+  } else if (win === 'loot') {
+    sizeMode = '400'
+    portholeSpec = { left: 16, top: 17, bezelSprite: 'lnsloot' }
+    title = 'Container & Inventory'
+  } else if (win === 'merchant') {
+    sizeMode = '400'
+    portholeSpec = { left: 16, top: 17, bezelSprite: 'lnsbart' }
+    title = 'Merchant Barter'
+  } else if (win === 'records') {
+    sizeMode = '400'
+    portholeSpec = { left: 25, top: 24, bezelSprite: 'pcwincvr' }
+    title = 'Logbook'
+  } else if (win === 'schematics') {
+    sizeMode = '400'
+    portholeSpec = { left: 50, top: 26, bezelSprite: 'schmpclens' }
+    title = 'Technological Schematics'
+  } else if (win === 'overland') {
+    sizeMode = '400'
+    portholeSpec = { left: 25, top: 24, bezelSprite: 'pcwincvr' }
+    title = b.mapViewMode === 'local' ? 'Local Town Map' : 'World Map'
+  } else if (win === 'written') {
+    sizeMode = '400'
+    portholeSpec = { left: 25, top: 24, bezelSprite: 'pcwincvr' }
+    const rawTitle = b.activeWrittenDoc.title || 'Written Document'
+    const baseTitle = (rawTitle.split(/\s*[—–]\s*/)[0] ?? rawTitle).trim()
+    title = baseTitle.length <= 30 ? baseTitle : `${baseTitle.slice(0, 27).replace(/\s+\S*$/, '')}…`
+  } else if (win === 'options') {
+    sizeMode = '600'
+    title = 'Game Options'
+  } else if (win === 'saves') {
+    sizeMode = '600'
+    title = 'Save & Load Game'
+  } else if (win === 'party') {
+    sizeMode = '600'
+    title = 'Multiplayer Co-op Party'
+  } else if (win === 'audio') {
+    sizeMode = '600'
+    title = 'Steampunk & Arcane Audio Mixer'
+  } else if (win === 'pause') {
+    sizeMode = '600'
+    title = ''
+  }
+
+  const hadPorthole = b.activePortholeSpec !== null
+  b.activePortholeSpec = portholeSpec
+
+  if (!sizeMode) {
+    if (chromeEl) {
+      chromeEl.style.display = 'none'
+    }
+    return
+  }
+
+  if (!chromeEl) {
+    chromeEl = document.createElement('div')
+    chromeEl.setAttribute('data-oa-window-chrome', 'true')
+    chromeEl.innerHTML = `
+      <div class="oa-window-bezel">
+        <span class="oa-window-rivet oa-window-rivet--tl"></span>
+        <span class="oa-window-rivet oa-window-rivet--tr"></span>
+        <span class="oa-window-rivet oa-window-rivet--ml"></span>
+        <span class="oa-window-rivet oa-window-rivet--mr"></span>
+        <span class="oa-window-rivet oa-window-rivet--bl"></span>
+        <span class="oa-window-rivet oa-window-rivet--br"></span>
+      </div>
+      <div class="oa-porthole-viewport" data-oa-porthole="true" style="display:none">
+        <canvas class="oa-porthole-canvas" width="178" height="178"></canvas>
+        <div class="oa-porthole-bezel" data-oa-porthole-bezel="true"></div>
+      </div>
+      <div class="oa-window-crown" data-oa-window-crown="true">
+        <div class="oa-window-crown-title" data-oa-window-title="true"></div>
+        <button type="button" class="oa-window-close-btn" data-oa-window-close="true" title="Close Window (Esc)" aria-label="Close Window"></button>
+      </div>`
+    chromeEl.querySelector<HTMLButtonElement>('[data-oa-window-close="true"]')?.addEventListener('click', e => {
+      e.stopPropagation()
+      b.closeAllModalWindows()
+    })
+    b.portholeCanvas = chromeEl.querySelector<HTMLCanvasElement>('.oa-porthole-canvas')
+    b.portholeCtx = b.portholeCanvas?.getContext('2d', { alpha: false }) ?? null
+    if (b.portholeCtx) {
+      b.portholeCtx.imageSmoothingEnabled = false
+    }
+    guiRoot.appendChild(chromeEl)
+  }
+
+  chromeEl.className = `oa-modal-window-chrome oa-modal-window-chrome--${sizeMode}`
+  chromeEl.style.display = 'block'
+
+  const topBarUrl = sizeMode === '400' ? (mgr.getSprite('charcreatetopbar')?.url ?? null) : null
+  const cancelUrl = mgr.getSprite('lilcancel')?.url ?? null
+  const crownSig = `${sizeMode}|${title}|${topBarUrl ?? ''}|${cancelUrl ?? ''}`
+  if (chromeEl.dataset.oaChromeSig !== crownSig) {
+    chromeEl.dataset.oaChromeSig = crownSig
+    const crownEl = chromeEl.querySelector<HTMLElement>('[data-oa-window-crown="true"]')
+    const titleEl = chromeEl.querySelector<HTMLElement>('[data-oa-window-title="true"]')
+    const closeBtn = chromeEl.querySelector<HTMLButtonElement>('[data-oa-window-close="true"]')
+    if (crownEl) {
+      crownEl.className = `oa-window-crown${sizeMode === '400' ? ' oa-window-crown--raised' : ' oa-window-crown--inline'}`
+      crownEl.style.backgroundImage = topBarUrl ? `url("${topBarUrl.replaceAll('"', '\\"')}")` : ''
+    }
+    if (titleEl) {
+      titleEl.style.display = title ? 'flex' : 'none'
+      titleEl.innerHTML = title
+        ? renderBitmapTextHtml(mgr, 'morph15font', title, { color: '#f4d258', align: 'center' })
+        : ''
+    }
+    if (closeBtn) {
+      closeBtn.className = `oa-window-close-btn${cancelUrl ? ' has-sprite' : ''}`
+      closeBtn.style.backgroundImage = cancelUrl ? `url("${cancelUrl.replaceAll('"', '\\"')}")` : ''
+      closeBtn.innerHTML = cancelUrl ? '' : '<span class="oa-window-close-fallback" aria-hidden="true">&times;</span>'
+    }
+  }
+
+  const portholeEl = chromeEl.querySelector<HTMLElement>('[data-oa-porthole="true"]')
+  const portholeBezelEl = chromeEl.querySelector<HTMLElement>('[data-oa-porthole-bezel="true"]')
+  if (portholeEl && portholeBezelEl) {
+    if (!portholeSpec) {
+      portholeEl.style.display = 'none'
+    } else {
+      portholeEl.style.display = 'block'
+      portholeEl.style.left = `${portholeSpec.left}px`
+      portholeEl.style.top = `${portholeSpec.top}px`
+      const bezelUrl = mgr.getSprite(portholeSpec.bezelSprite)?.url ?? null
+      const bezelSig = `${portholeSpec.bezelSprite}|${bezelUrl ?? ''}`
+      if (portholeBezelEl.dataset.oaBezelSig !== bezelSig) {
+        portholeBezelEl.dataset.oaBezelSig = bezelSig
+        portholeBezelEl.className = `oa-porthole-bezel${bezelUrl ? '' : ' is-fallback'}`
+        portholeBezelEl.style.backgroundImage = bezelUrl ? `url("${bezelUrl.replaceAll('"', '\\"')}")` : ''
+      }
+      if (!hadPorthole) {
+        b.client.requestImmediatePostRender?.(true)
+      }
+    }
+  }
+}
+
+export function drawPortholeFrame(b: AuthoritativeGuiBridge, info: PortholeFrameInfo): void {
+  if (b.disposed || !b.activePortholeSpec) return
+  const dstCanvas = b.portholeCanvas
+  const ctx = b.portholeCtx
+  const srcCanvas = info.canvas
+  if (!dstCanvas || !ctx || !srcCanvas || srcCanvas.width <= 0 || srcCanvas.height <= 0) return
+
+  // Original Arcanum.exe ui_pclens (0x00550da0 / 0x00551080) captures a 178x178
+  // world-pixel viewport centered on the PC (shifted 48px above ground contact so
+  // the full character body + selection ring + surrounding room/actors fit inside)
+  // and blits it into the 89x89 circular porthole beneath the brass lens mask.
+  const dpr = Math.max(1, Math.min(2, info.resolution || 1))
+  const targetSize = Math.round(178 * dpr)
+  if (dstCanvas.width !== targetSize || dstCanvas.height !== targetSize) {
+    dstCanvas.width = targetSize
+    dstCanvas.height = targetSize
+    ctx.imageSmoothingEnabled = false
+  }
+
+  ctx.fillStyle = '#000000'
+  ctx.fillRect(0, 0, targetSize, targetSize)
+
+  const zoom = info.zoom > 0 ? info.zoom : 1
+  const cropScreenSize = 178 * zoom
+  const halfCrop = cropScreenSize * 0.5
+  const centerX = info.hasPlayer ? info.playerScreenX : info.screenWidth * 0.5
+  const centerY = info.hasPlayer ? info.playerScreenY - 48 * zoom : info.screenHeight * 0.5
+
+  const res = info.resolution || 1
+  const srcLeft = Math.round((centerX - halfCrop) * res)
+  const srcTop = Math.round((centerY - halfCrop) * res)
+  const srcSpan = Math.max(1, Math.round(cropScreenSize * res))
+
+  const clampLeft = Math.max(0, srcLeft)
+  const clampTop = Math.max(0, srcTop)
+  const clampRight = Math.min(srcCanvas.width, srcLeft + srcSpan)
+  const clampBottom = Math.min(srcCanvas.height, srcTop + srcSpan)
+  const clampW = clampRight - clampLeft
+  const clampH = clampBottom - clampTop
+  if (clampW <= 0 || clampH <= 0) return
+
+  const scale = targetSize / srcSpan
+  const dstX = Math.round((clampLeft - srcLeft) * scale)
+  const dstY = Math.round((clampTop - srcTop) * scale)
+  const dstW = Math.max(1, Math.round(clampW * scale))
+  const dstH = Math.max(1, Math.round(clampH * scale))
+
+  ctx.drawImage(srcCanvas, clampLeft, clampTop, clampW, clampH, dstX, dstY, dstW, dstH)
+}
+
+export function syncTopBar(b: AuthoritativeGuiBridge, 
+  mgr: GameClient['guiManager'],
+  vm: ReturnType<ArcanumHudController['viewModel']['valueOf']> extends never
+    ? never
+    : ArcanumHudController['viewModel'],
+  snap: BetaGameplaySnapshot | null,
+): void {
+  const topWin = mgr.findWidget('topWin')
+  if (!(topWin?.element instanceof HTMLElement)) return
+  topWin.element.setAttribute('data-arcanum-top-bar', 'true')
+  const isFullScreenMenu =
+    b.activeWindow === 'pause' || b.activeWindow === 'options' || b.activeWindow === 'saves'
+  topWin.element.style.visibility = isFullScreenMenu ? 'hidden' : ''
+  b.syncTopBarActiveButtons()
+
+  mgr.findWidget('topWin.fatePoints')?.setValue(String(snap?.actor.fatePoints ?? 0).padStart(2, '0'))
+  const hour = snap?.worldClock.hour ?? 10
+  const minute = snap?.worldClock.minute ?? 0
+  const timePercent = Math.round(((hour * 60 + minute) / 1440) * 100)
+  const timeGauge = mgr.findWidget('topWin.timeGauge')
+  timeGauge?.setValue(timePercent)
+  if (timeGauge?.element instanceof HTMLElement) {
+    timeGauge.element.setAttribute('data-arcanum-clock', 'true')
+    timeGauge.element.title = `${vm.clockText} · ${vm.daylightLabel}`
+  }
+
+  // Middle 5 Maintained-Spell Sockets (`[280, 2]`, 235x35, 50px pitch):
+  // Retail Arcanum.exe renders `splslt1..5` (32x32 at [281+i*50, 3]) for open slots (i < floor(IN / 4))
+  // and `spplugged1..5` (35x35 at [280+i*50, 2]) for plugged wood covers (i >= floor(IN / 4)).
+  const plugHost = ensureOverlayHost(topWin, 'followers-and-maintained', {
+    left: 280,
+    top: 2,
+    width: 235,
+    height: 35,
+  })
+  if (plugHost) {
+    const maintained = snap?.actor.maintainedSpells ?? []
+    const intel = snap?.actor.attributes.intelligence ?? 8
+    const openSlots = Math.min(5, Math.max(0, Math.floor(intel / 4)))
+    plugHost.style.pointerEvents = maintained.length > 0 ? 'auto' : 'none'
+    const slotNodes: string[] = []
+    for (let idx = 0; idx < 5; idx++) {
+      if (idx < openSlots) {
+        const openBg = mgr.getSprite(`splslt${idx + 1}`)?.url ?? null
+        const m = maintained[idx]
+        const sp = m
+          ? ArcanumHudController.catalogs.spells.find(s => String(s.spellId) === String(m.spellId))
+          : undefined
+        const collegeSpells = sp ? ArcanumHudController.catalogs.spells.filter(s => s.college === sp.college) : []
+        const rank = sp ? Math.max(1, collegeSpells.findIndex(s => s.spellId === sp.spellId) + 1) : 1
+        const spellIcon = sp ? b.resolveSpellIconUrl(sp.college, rank) : null
+        const title = m
+          ? `${sp?.name ?? `Maintained Spell #${m.spellId}`} (${m.fatiguePerTick} FT/tick) — Click to Cancel`
+          : `Maintained Spell Slot ${idx + 1} (Open)`
+        if (m) {
+          slotNodes.push(`<button type="button" class="oa-top-plug-slot oa-top-plug-slot--open is-maintained" data-cancel-maintained="${escapeHtml(m.instanceId ?? String(m.spellId))}" style="left:${1 + idx * 50}px;top:1px;${openBg ? `background-image:url('${escapeHtml(openBg)}')` : ''}" title="${escapeHtml(title)}">
+            ${spellIcon ? `<img src="${escapeHtml(spellIcon)}" alt="${escapeHtml(sp?.name ?? '')}" />` : ''}
+            <span class="oa-top-maint-cancel-x" aria-hidden="true">×</span>
+          </button>`)
+        } else {
+          slotNodes.push(
+            `<div class="oa-top-plug-slot oa-top-plug-slot--open" style="left:${1 + idx * 50}px;top:1px;${openBg ? `background-image:url('${escapeHtml(openBg)}')` : ''}" title="${escapeHtml(title)}"></div>`,
+          )
+        }
+      } else {
+        const plugBg = mgr.getSprite(`spplugged${idx + 1}`)?.url ?? null
+        slotNodes.push(
+          `<div class="oa-top-plug-slot oa-top-plug-slot--plugged" style="left:${idx * 50}px;top:0px;${plugBg ? `background-image:url('${escapeHtml(plugBg)}')` : ''}"></div>`,
+        )
+      }
+    }
+    setOverlayHtml(plugHost, `<div class="oa-top-plug-strip">${slotNodes.join('')}</div>`, () => {
+      plugHost.querySelectorAll<HTMLButtonElement>('[data-cancel-maintained]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation()
+          const instId = btn.getAttribute('data-cancel-maintained')
+          if (instId) void b.cancelMaintainedSpell(instId)
+        }
+      })
+    })
+  }
+
+  // Vertical Follower Portrait Stack hanging below IntTop on the left viewport edge (`x=10, y=49`, FollowerFrame 40x49)
+  const guiRoot = document.getElementById('gui')
+  if (guiRoot) {
+    let folHost = guiRoot.querySelector<HTMLElement>('[data-oa-follower-stack]')
+    if (!folHost) {
+      folHost = document.createElement('div')
+      folHost.setAttribute('data-oa-follower-stack', 'true')
+      folHost.className = 'oa-follower-stack'
+      guiRoot.appendChild(folHost)
+    }
+    const frameUrl = mgr.getSprite('FollowerFrame')?.url ?? null
+    const hpBarUrl = mgr.getSprite('FollowerFrameHP')?.url ?? null
+    const ftBarUrl = mgr.getSprite('FollowerFrameFT')?.url ?? null
+    const companions = b.latestCompanions?.companions ?? []
+    const partyPeers = snap?.partyActors ?? []
+    const cards: string[] = []
+    for (const comp of companions.slice(0, 5)) {
+      const res = b.latestResources?.actors.find(a => a.id === comp.id)
+      const hpPct =
+        res && res.maxHitPoints > 0
+          ? Math.min(100, Math.max(0, Math.round((res.hitPoints / res.maxHitPoints) * 100)))
+          : 100
+      const ftPct =
+        res && res.maxFatigue > 0
+          ? Math.min(100, Math.max(0, Math.round((res.fatiguePoints / res.maxFatigue) * 100)))
+          : 100
+      const portUrl = b.resolveNpcPortraitUrl(comp.label, 'npcvirg')
+      const menuOpen = b.selectedFollowerMenuId === comp.id
+      cards.push(`<div class="oa-follower-slot">
+        <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(comp.id)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(comp.label)} (${comp.order})">
+          <span class="oa-follower-port-box">
+            ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : `<span class="oa-follower-initials">${escapeHtml(comp.label.slice(0, 2).toUpperCase())}</span>`}
+          </span>
+          <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:${hpPct}%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
+          <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:${ftPct}%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
+        </button>
+        ${
+          menuOpen
+            ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(comp.id)}">
+          <button type="button" data-fcmd="follow" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Follow</button>
+          <button type="button" data-fcmd="wait" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Wait</button>
+          <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Back Off</button>
+          <button type="button" data-fcmd="attack" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Attack</button>
+          <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Inventory</button>
+          <button type="button" data-fcmd="character" data-fid="${escapeHtml(comp.id)}" data-fname="${escapeHtml(comp.label)}">Character</button>
+        </div>`
+            : ''
+        }
+      </div>`)
+    }
+    for (const peer of partyPeers.slice(0, Math.max(0, 5 - cards.length))) {
+      const hpPctPeer = peer.maxHp > 0 ? Math.min(100, Math.round((peer.hp / peer.maxHp) * 100)) : 100
+      // The local player's card shows the authoritative hero portrait;
+      // other party members show their own authoritative portrait ids.
+      const peerPortrait =
+        peer.actorId === snap?.actor.actorId ? b.selectedPortraitBase : guiPortraitBase(peer.portraitId)
+      const portUrl =
+        mgr.getPortrait?.(peerPortrait)?.assetUrl ?? mgr.getSprite(`portrait${peerPortrait}`)?.url ?? null
+      const menuOpen = b.selectedFollowerMenuId === peer.actorId
+      cards.push(`<div class="oa-follower-slot">
+        <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(peer.actorId)}" data-party-portrait="${escapeHtml(peerPortrait)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(peer.displayName)} (${peer.hp}/${peer.maxHp} HP)">
+          <span class="oa-follower-port-box">
+            ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : `<span class="oa-follower-initials">${escapeHtml(peer.displayName.slice(0, 2).toUpperCase())}</span>`}
+          </span>
+          <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:${hpPctPeer}%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
+          <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:100%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
+        </button>
+        ${
+          menuOpen
+            ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(peer.actorId)}">
+          <button type="button" data-fcmd="follow" data-fid="${escapeHtml(peer.actorId)}">Follow</button>
+          <button type="button" data-fcmd="wait" data-fid="${escapeHtml(peer.actorId)}">Wait</button>
+          <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(peer.actorId)}">Back Off</button>
+          <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(peer.actorId)}">Inventory</button>
+          <button type="button" data-fcmd="character" data-fid="${escapeHtml(peer.actorId)}">Character</button>
+        </div>`
+            : ''
+        }
+      </div>`)
+    }
+    for (const recName of b.recruitedNpcNames) {
+      if (cards.length >= 5) break
+      if (companions.some(c => c.label.toLowerCase() === recName.toLowerCase())) continue
+      const fid = `recruited:${recName}`
+      const order = b.recruitedFollowerOrders.get(recName) ?? 'follow'
+      const fallbackPort = recName.toLowerCase().includes('sogg')
+        ? 'npcsogg'
+        : recName.toLowerCase().includes('magnus')
+          ? 'npcmag'
+          : recName.toLowerCase().includes('chukka')
+            ? 'npcchukk'
+            : recName === 'Virgil'
+              ? 'npcvirg'
+              : 'hum1'
+      const portUrl = b.resolveNpcPortraitUrl(recName, fallbackPort)
+      const menuOpen = b.selectedFollowerMenuId === fid
+      cards.push(`<div class="oa-follower-slot">
+        <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(fid)}" data-follower-name="${escapeHtml(recName)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(recName)} (${order})">
+          <span class="oa-follower-port-box">
+            ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="${escapeHtml(recName)}" />` : `<span class="oa-follower-initials">${escapeHtml(recName.slice(0, 2).toUpperCase())}</span>`}
+          </span>
+          <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:100%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
+          <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:100%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
+        </button>
+        ${
+          menuOpen
+            ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(fid)}">
+          <button type="button" data-fcmd="follow" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Follow</button>
+          <button type="button" data-fcmd="wait" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Wait</button>
+          <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Back Off</button>
+          <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Inventory</button>
+          <button type="button" data-fcmd="character" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Character</button>
+        </div>`
+            : ''
+        }
+      </div>`)
+    }
+    for (const ally of b.summonedAllies) {
+      if (cards.length >= 6) break
+      const hpPct = ally.maxHp > 0 ? Math.min(100, Math.max(0, Math.round((ally.hp / ally.maxHp) * 100))) : 100
+      const portUrl =
+        mgr.getPortrait?.(ally.portraitSprite)?.assetUrl ??
+        mgr.getSprite(`portrait${ally.portraitSprite}`)?.url ??
+        null
+      const menuOpen = b.selectedFollowerMenuId === ally.id
+      const isTech = ally.kind === 'automaton' || ally.kind === 'arachnid'
+      cards.push(`<div class="oa-follower-slot">
+        <button type="button" class="oa-follower-card oa-follower-card--summon${isTech ? ' is-construct' : ''}${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(ally.id)}" data-summon-kind="${escapeHtml(ally.kind)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(ally.name)} (${ally.hp}/${ally.maxHp} HP · +${ally.attackDamage} dmg · ${ally.order})">
+          <span class="oa-follower-port-box">
+            ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="${escapeHtml(ally.name)}" />` : `<span class="oa-follower-initials">${escapeHtml(ally.name.slice(0, 2).toUpperCase())}</span>`}
+            <span class="oa-summon-tag">${isTech ? '⚙' : '✦'}</span>
+          </span>
+          <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:${hpPct}%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
+          <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:100%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
+        </button>
+        ${
+          menuOpen
+            ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(ally.id)}">
+          <button type="button" data-fcmd="summon-follow" data-fid="${escapeHtml(ally.id)}">Follow</button>
+          <button type="button" data-fcmd="summon-wait" data-fid="${escapeHtml(ally.id)}">Stand Guard</button>
+          <button type="button" data-fcmd="summon-dismiss" data-fid="${escapeHtml(ally.id)}">${isTech ? 'Fold to Pack' : 'Banish'}</button>
+        </div>`
+            : ''
+        }
+      </div>`)
+    }
+    folHost.style.display = cards.length > 0 && b.activeWindow === 'none' ? 'flex' : 'none'
+    setOverlayHtml(folHost, cards.join(''), () => {
+      folHost.querySelectorAll<HTMLButtonElement>('[data-comp-menu]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation()
+          const id = btn.getAttribute('data-comp-menu')
+          b.selectedFollowerMenuId = b.selectedFollowerMenuId === id ? null : id
+          b.scheduleSync(0)
+        }
+      })
+      folHost.querySelectorAll<HTMLButtonElement>('[data-fcmd]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation()
+          const cmd = btn.getAttribute('data-fcmd')
+          const fid = btn.getAttribute('data-fid')
+          const fname =
+            btn.getAttribute('data-fname') ?? (fid?.startsWith('recruited:') ? fid.slice('recruited:'.length) : null)
+          b.selectedFollowerMenuId = null
+          if (cmd === 'summon-dismiss' && fid) {
+            void b.dismissSummonedAlly(fid)
+          } else if ((cmd === 'summon-follow' || cmd === 'summon-wait') && fid) {
+            const foundAlly = b.summonedAllies.find(a => a.id === fid)
+            if (foundAlly) {
+              foundAlly.order = cmd === 'summon-wait' ? 'wait' : 'follow'
+              b.pushLog(`Ordered ${foundAlly.name} to ${foundAlly.order === 'wait' ? 'stand guard' : 'follow'}.`)
+            }
+          } else if (cmd === 'inventory') {
+            b.inspectedCompanionName = fname
+            b.openWindow('inventory')
+          } else if (cmd === 'character') {
+            b.inspectedCompanionName = fname
+            b.openWindow('character')
+          } else if (fid && fid.startsWith('recruited:') && (cmd === 'follow' || cmd === 'wait')) {
+            const rName = fid.slice('recruited:'.length)
+            b.recruitedFollowerOrders.set(rName, cmd)
+            b.pushLog(`Ordered ${rName} to ${cmd}.`)
+          } else if (fid && (cmd === 'follow' || cmd === 'wait')) {
+            void b.client.orderCompanion(fid, cmd)
+            b.pushLog(`Ordered follower to ${cmd}.`)
+          } else if (cmd) {
+            b.pushLog(`Follower command: ${cmd}.`)
+          }
+          b.scheduleSync(0)
+        }
+      })
+    })
+  }
+}
+
+export function syncBottomBar(b: AuthoritativeGuiBridge, 
+  mgr: GameClient['guiManager'],
+  vm: ArcanumHudController['viewModel'],
+  snap: BetaGameplaySnapshot | null,
+): void {
+  const bottomWin = mgr.findWidget('bottomWin')
+  if (!(bottomWin?.element instanceof HTMLElement)) return
+  bottomWin.element.setAttribute('data-arcanum-bottom-bar', 'true')
+
+  const resActor = b.latestResources?.actors.find(a => a.id === b.client.player?.id)
+  const preferBetaVitals = Boolean(
+    snap &&
+      (snap.actor.heroSelected ||
+        snap.actor.unconscious ||
+        snap.actor.level > 1 ||
+        (snap.actor.autoLevelSchemeId && snap.actor.autoLevelSchemeId !== 'none') ||
+        vm.healthVial.max !== (resActor?.maxHitPoints ?? vm.healthVial.max) ||
+        vm.fatigueVial.current !== (resActor?.fatiguePoints ?? vm.fatigueVial.current) ||
+        vm.healthVial.current !== (resActor?.hitPoints ?? vm.healthVial.current)),
+  )
+  const hp = preferBetaVitals ? vm.healthVial.current : (resActor?.hitPoints ?? vm.healthVial.current)
+  const maxHp = preferBetaVitals ? vm.healthVial.max : (resActor?.maxHitPoints ?? vm.healthVial.max)
+  const ft = preferBetaVitals ? vm.fatigueVial.current : (resActor?.fatiguePoints ?? vm.fatigueVial.current)
+  const maxFt = preferBetaVitals ? vm.fatigueVial.max : (resActor?.maxFatigue ?? vm.fatigueVial.max)
+  const hpPct = maxHp > 0 ? Math.min(100, Math.max(0, Math.round((hp / maxHp) * 100))) : 100
+  const ftPct = maxFt > 0 ? Math.min(100, Math.max(0, Math.round((ft / maxFt) * 100))) : 100
+
+  mgr.findWidget('bottomWin.healthBar')?.setValue(hpPct)
+  mgr.findWidget('bottomWin.healthPoints')?.setValue(String(hp).padStart(3, '0'))
+  mgr.findWidget('bottomWin.fatigueBar')?.setValue(ftPct)
+  mgr.findWidget('bottomWin.fatiguePoints')?.setValue(String(ft).padStart(3, '0'))
+
+  // Authentic Arcanum Unconscious / Exhaustion Banner above bottom drum when Fatigue reaches 0
+  const uncHost = ensureOverlayHost(bottomWin, 'unconscious-banner', { left: 196, top: -38, width: 408, height: 32 })
+  if (uncHost) {
+    if (snap?.actor.unconscious) {
+      uncHost.style.display = 'block'
+      uncHost.style.pointerEvents = 'auto'
+      setOverlayHtml(
+        uncHost,
+        `<div class="oa-unconscious-banner" data-unconscious="true">
+          <span>💤 UNCONSCIOUS — Exhausted (0/${maxFt} FT)</span>
+          <button type="button" class="oa-coop-btn" data-wake-recover="1">Recover &amp; Wake</button>
+        </div>`,
+        () => {
+          uncHost.querySelector<HTMLButtonElement>('[data-wake-recover]')?.addEventListener('click', e => {
+            e.stopPropagation()
+            void b.drainRunningFatigue({ recover: true })
+          })
+        },
+      )
+    } else {
+      uncHost.style.display = 'none'
+      uncHost.innerHTML = ''
+    }
+  }
+
+  const gold = snap?.actor.gold ?? 0
+  mgr.findWidget('bottomWin.goldNumber')?.setValue(String(gold).padStart(6, '0'))
+  const xp = snap?.actor.experiencePoints ?? 0
+  const lv = snap?.actor.level ?? 1
+  const { percent: xpPct } = arcanumXpProgress(xp, lv)
+  const xpWidget = mgr.findWidget('bottomWin.xpGauge') ?? mgr.findWidget('xpGauge')
+  xpWidget?.setValue(xpPct)
+  if (xpWidget?.element instanceof HTMLElement) {
+    xpWidget.element.style.clipPath = `inset(0 ${100 - xpPct}% 0 0)`
+  }
+  const litXpPips = Math.floor(xpPct / 10)
+  for (let i = 0; i < 10; i++) {
+    const pip = mgr.findWidget(`bottomWin.xpPipes.xp${i}`) ?? mgr.findWidget(`xp${i}`)
+    if (i < litXpPips) pip?.show()
+    else pip?.hide()
+  }
+  // Combat Button active glow & AP Bar strict turn-based visibility
+  ;(mgr.findWidget('bottomWin.combatBtn') as GuiButton | undefined)?.setActiveState(vm.combatMode !== 'realtime')
+  b.syncRecentSkillButtons()
+
+  const apBar = mgr.findWidget('bottomWin.apBar')
+  if (apBar) {
+    if (vm.inTurnBasedCombat || vm.combatMode !== 'realtime') {
+      apBar.show()
+      const maxAp = vm.maxAp > 0 ? vm.maxAp : 10
+      const remAp = vm.inTurnBasedCombat ? vm.remainingAp : maxAp
+      for (let i = 0; i < 20; i++) {
+        const pip = mgr.findWidget(`ap${i}`) ?? mgr.findWidget(`bottomWin.apBar.ap${i}`)
+        if (!pip) continue
+        if (i < remAp) pip.setSprite('APGreen')
+        else if (i < maxAp) pip.setSprite('APRed')
+        else pip.setSprite('APOrange')
+      }
+    } else {
+      apBar.hide()
+    }
+  }
+
+  // 10 Quickslots (`[197, 4]`, 406x32): clean empty brass recesses (no non-retail 1..9,0 key text!)
+  const hotSlotOffsets = [0, 39, 77, 117, 155, 219, 257, 297, 335, 375]
+  const hotbarHost = ensureOverlayHost(bottomWin, 'hotbar', { left: 197, top: 4, width: 406, height: 32 })
+  if (hotbarHost) {
+    const hotbarHtml = hotSlotOffsets
+      .map((left, idx) => {
+        const entry = vm.hotbar[idx]
+        const keyNum = idx === 9 ? '0' : String(idx + 1)
+        const label = entry && entry.kind !== 'empty' ? entry.label : ''
+        const iconUrl = entry && entry.kind !== 'empty' ? b.resolveHotbarIconUrl(entry) : null
+        const scaleToFit = entry?.kind === 'item' || entry?.kind === 'schematic'
+        return `<button type="button" class="oa-hotslot-btn${iconUrl ? ' has-icon' : ''}" data-hotbar-slot="${idx}" style="left:${left}px" title="Quickslot ${keyNum}${label ? `: ${escapeHtml(label)} (Right-click to clear)` : ''}">
+        ${iconUrl ? `<span class="oa-hotslot-sprite${scaleToFit ? ' is-scaled' : ''}" style="background-image:url('${escapeHtml(iconUrl)}')"></span>` : ''}
+        ${label ? `<span class="${iconUrl ? 'oa-sr-only' : 'oa-hotslot-label'}">${escapeHtml(label)}</span>` : ''}
+      </button>`
+      })
+      .join('')
+    setOverlayHtml(hotbarHost, hotbarHtml, () => {
+      hotbarHost.querySelectorAll<HTMLButtonElement>('[data-hotbar-slot]').forEach(btn => {
+        const slotIdx = Number(btn.getAttribute('data-hotbar-slot') ?? '0')
+        btn.onclick = e => {
+          e.stopPropagation()
+          void b.triggerHotbarSlot(slotIdx)
+        }
+        btn.oncontextmenu = e => {
+          e.preventDefault()
+          e.stopPropagation()
+          b.controller.assignHotbarSlot(slotIdx, { kind: 'empty', targetId: null, label: '' })
+          b.scheduleSync(0)
+        }
+      })
+    })
+  }
+
+  // Render active rotating 410x107 bottom drum content
+  if (b.activeBottomDrum === 'dialogPanel') {
+    b.renderDialogDrum(bottomWin, hp, maxHp, ft, maxFt)
+  } else if (b.activeBottomDrum === 'spellsPanel') {
+    b.renderSpellsDrum()
+  } else if (b.activeBottomDrum === 'schematicsPanel') {
+    b.renderSchematicsDrum()
+  } else if (b.activeBottomDrum === 'skillsPanel') {
+    b.renderSkillsDrum()
+  }
+}
+
+export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget, pcHp: number, pcMaxHp: number, pcFt: number, pcMaxFt: number): void {
+  const vm = b.controller.viewModel
+  const snap = vm.snapshot
+  const mgr = b.client.guiManager
+  const coopDlg = snap?.activeDialogue
+  const npcConv = b.latestConversation?.status === 'ready' ? b.latestConversation : null
+  const target = vm.selectedTarget
+
+  const isNonLivingTarget = Boolean(
+    target &&
+      !npcConv &&
+      !coopDlg?.pendingVote &&
+      (target.kind === 'container' || target.kind === 'corpse' || target.kind === 'door' || target.kind === 'object'),
+  )
+  const showTargetBars = Boolean((target && !isNonLivingTarget) || npcConv || coopDlg?.pendingVote)
+  for (const barId of [
+    'healthBarBg2',
+    'healthBarFill2',
+    'fatigueBarBg2',
+    'fatigueBarFill2',
+    'level',
+    'healthPoints2',
+    'fatiguePoints2',
+  ]) {
+    const w = mgr.findWidget(`dialogPanel.${barId}`)
+    if (showTargetBars) w?.show()
+    else w?.hide()
+  }
+
+  if (target || npcConv || coopDlg?.pendingVote) {
+    const speakerName = npcConv?.speaker || coopDlg?.npcId || target?.name || 'Stranger'
+    const targetRes = target?.id ? b.latestResources?.actors.find(a => a.id === target.id) : undefined
+    const dispHp = targetRes?.hitPoints ?? target?.hp ?? pcHp
+    const dispMaxHp = targetRes?.maxHitPoints ?? target?.maxHp ?? target?.hp ?? pcMaxHp
+    const dispFt = targetRes?.fatiguePoints ?? pcFt
+    const dispMaxFt = targetRes?.maxFatigue ?? pcMaxFt
+    const hpPctNum = dispMaxHp > 0 ? Math.round((Math.min(dispMaxHp, Math.max(0, dispHp)) / dispMaxHp) * 100) : 100
+    const ftPctNum = dispMaxFt > 0 ? Math.round((Math.min(dispMaxFt, Math.max(0, dispFt)) / dispMaxFt) * 100) : 100
+    const hpBarWidth = Math.round((hpPctNum / 100) * 235)
+    const ftBarWidth = Math.round((ftPctNum / 100) * 235)
+
+    const nameWidget = mgr.findWidget('dialogPanel.name')
+    nameWidget?.setValue(speakerName)
+    mgr
+      .findWidget('dialogPanel.reaction')
+      ?.setValue(
+        isNonLivingTarget
+          ? target?.kind === 'corpse'
+            ? 'Corpse (Dead)'
+            : target?.kind === 'container'
+              ? 'Container'
+              : ''
+          : target?.hostile
+            ? 'Reaction: 15 (Hostile)'
+            : 'Reaction: 53 (Neutral)',
+      )
+    mgr.findWidget('dialogPanel.level')?.setValue(isNonLivingTarget ? '' : 'Level: 1')
+    mgr.findWidget('dialogPanel.healthPoints2')?.setValue(`${dispHp}/${dispMaxHp}`)
+    mgr.findWidget('dialogPanel.fatiguePoints2')?.setValue(`${dispFt}/${dispMaxFt}`)
+
+    const hpFillEl = mgr.findWidget('dialogPanel.healthBarFill2')?.element
+    if (hpFillEl instanceof HTMLElement) hpFillEl.style.width = `${hpBarWidth}px`
+    const ftFillEl = mgr.findWidget('dialogPanel.fatigueBarFill2')?.element
+    if (ftFillEl instanceof HTMLElement) ftFillEl.style.width = `${ftBarWidth}px`
+
+    const iconWidget = mgr.findWidget('dialogPanel.currentIcon')
+    const portraitUrl = b.resolveNpcPortraitUrl(speakerName, '')
+    if (portraitUrl && iconWidget?.element instanceof HTMLElement) {
+      iconWidget.element.style.backgroundImage = `url("${encodeURI(portraitUrl)}")`
+      iconWidget.element.style.backgroundSize = '64px 64px'
+      iconWidget.element.style.backgroundPosition = '0px 0px'
+    } else {
+      iconWidget?.setSprite('RaceHumanIcon')
+    }
+  } else {
+    const latestMsg = b.latestExamine?.text || b.actionLog[b.actionLog.length - 1] || ''
+    const nameWidget = mgr.findWidget('dialogPanel.name')
+    nameWidget?.setValue(coopDlg?.npcId || latestMsg)
+    mgr
+      .findWidget('dialogPanel.reaction')
+      ?.setValue(
+        vm.combatMode !== 'realtime' || vm.prowling || vm.calledShot !== 'none'
+          ? `Mode: ${vm.combatMode}${vm.prowling ? ' · Prowling' : ''}${vm.calledShot !== 'none' ? ` · Aim: ${vm.calledShot}` : ''}`
+          : '',
+      )
+    const iconWidget = mgr.findWidget('dialogPanel.currentIcon')
+    if (iconWidget) {
+      if (!iconWidget.setSprite('ExclaimationIcon')) {
+        iconWidget.setSprite('questionicon')
+      }
+      if (iconWidget.element instanceof HTMLElement) {
+        iconWidget.element.style.backgroundSize = ''
+      }
+    }
+  }
+
+  const drumPanel = mgr.findWidget('dialogPanel') ?? bottomWin
+  const drumHost = ensureOverlayHost(
+    drumPanel,
+    'drum-dialogue',
+    drumPanel === bottomWin
+      ? { left: 196, top: 52, width: 410, height: 105 }
+      : { left: 0, top: 0, width: 410, height: 105 },
+  )
+  if (!drumHost) return
+
+  const floatDlgHost = ensureOverlayHost(bottomWin, 'world-dialogue-responses', {
+    left: 196,
+    top: -136,
+    width: 410,
+    height: 128,
+  })
+  b.maybeTriggerCrashSiteOpeningDialogue()
+  const retailDlg =
+    b.activeWindow === 'none' && !b.showMessageLogInDrum && b.activeBottomDrum === 'dialogPanel'
+      ? b.resolveRetailDialogueNode()
+      : null
+  if (retailDlg && floatDlgHost) {
+    const reactLabel =
+      retailDlg.reaction >= 80
+        ? 'Friendly'
+        : retailDlg.reaction >= 60
+          ? 'Courteous'
+          : retailDlg.reaction >= 40
+            ? 'Neutral'
+            : 'Suspicious'
+    drumHost.innerHTML = `
+      <div class="oa-drum-npc-status" data-arcanum-dialogue-target="true">
+        <div class="oa-drum-npc-title">${renderBitmapTextHtml(b.client.guiManager, 'morph15font', retailDlg.npcName, { color: '#ffffff' })}</div>
+        <div class="oa-drum-npc-meta">
+          <span>Reaction: ${retailDlg.reaction} (${reactLabel})</span>
+          <span>Level: ${retailDlg.level}</span>
+        </div>
+        <div class="oa-drum-npc-bars">
+          <div class="oa-drum-npc-bar-row"><div class="oa-drum-npc-bar oa-drum-npc-bar--hp"></div><span class="oa-drum-npc-pct oa-drum-npc-pct--hp">100%</span></div>
+          <div class="oa-drum-npc-bar-row"><div class="oa-drum-npc-bar oa-drum-npc-bar--ft"></div><span class="oa-drum-npc-pct oa-drum-npc-pct--ft">100%</span></div>
+        </div>
+      </div>`
+    floatDlgHost.style.display = 'block'
+    floatDlgHost.setAttribute('data-arcanum-window', 'dialogue')
+    floatDlgHost.innerHTML = `
+      <div class="oa-world-dialogue-box oa-world-dialogue-box--retail">
+        <div class="oa-world-dialogue-npc" data-retail-dialogue-npc="true">${escapeHtml(retailDlg.npcText)}</div>
+        <div class="oa-world-dialogue-opts">
+          ${retailDlg.options
+            .map(
+              opt =>
+                `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}" data-retail-dlg-barter="${opt.barter ? '1' : '0'}" data-retail-dlg-effects="${escapeHtml(opt.effects ?? '')}">${escapeHtml(opt.text)}</button>`,
+            )
+            .join('')}
+          ${retailDlg.options.length === 0 ? `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="0" data-retail-dlg-barter="0" data-retail-dlg-effects="">Farewell.</button>` : ''}
+        </div>
+      </div>`
+    floatDlgHost.querySelectorAll<HTMLButtonElement>('[data-retail-dlg-target]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const curDlg = b.activeRetailDialogue
+        if (curDlg) b.metDialoguePaths.add(curDlg.dlgPath)
+        const eff = btn.getAttribute('data-retail-dlg-effects') ?? ''
+        if (eff) b.applyRetailDialogueEffects(eff)
+        if (!b.activeRetailDialogue) {
+          b.scheduleSync(0)
+          return
+        }
+        if (btn.getAttribute('data-retail-dlg-barter') === '1') {
+          const dlgSnap = b.activeRetailDialogue
+          b.activeRetailDialogue = null
+          b.openRetailBarter(dlgSnap.npcName, dlgSnap.npcSourceId ?? '', dlgSnap.npcNameIndex)
+          return
+        }
+        let target = Number(btn.getAttribute('data-retail-dlg-target') ?? '0')
+        const joSuccessM = /\bjo\s*\d+\s+(\d+)\b/i.exec(eff)
+        if (joSuccessM) {
+          const joNode = Number(joSuccessM[1])
+          if (b.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === joNode)) {
+            target = joNode
+          }
+        }
+        const etBranchM = /\b(et|mt)\s*(\d+)\s+(\d+)\b/i.exec(eff)
+        if (etBranchM) {
+          const opKind = etBranchM[1]!.toLowerCase()
+          const skIdx = Number(etBranchM[2])
+          const eligibleNode = Number(etBranchM[3])
+          const skMeta = TROIKA_SKILL_BY_INDEX[skIdx]
+          if (skMeta) {
+            const skState = b.getEffectiveSkillState(skMeta.id)
+            const reqRanks = opKind === 'mt' ? 5 : 3
+            const reqTier = opKind === 'mt' ? 2 : 1
+            if (skState.ranks >= reqRanks && skState.tierNum >= reqTier) {
+              if (b.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === eligibleNode)) {
+                target = eligibleNode
+              }
+            } else {
+              b.pushLog(
+                `${b.activeRetailDialogue.npcName}: "${opKind === 'mt' ? 'Master' : 'Expert'} training in ${skMeta.label} requires ${opKind === 'mt' ? 'Expert' : 'Apprentice'} status and Rank ${reqRanks} (currently Rank ${skState.ranks})."`,
+              )
+            }
+          }
+        }
+        if (!Number.isFinite(target) || target === 0) {
+          b.activeRetailDialogue = null
+        } else if (target < 0) {
+          const p = b.resolveNegativeDialogueScriptTarget(b.activeRetailDialogue.dlgPath, Math.abs(target))
+          b.pendingDialogueScriptPromise = p
+          void p.finally(() => {
+            if (b.pendingDialogueScriptPromise === p) b.pendingDialogueScriptPromise = null
+          })
+          return
+        } else {
+          b.activeRetailDialogue.nodeId = target
+        }
+        b.scheduleSync(0)
+      }
+    })
+    return
+  }
+  if (coopDlg?.pendingVote && floatDlgHost) {
+    drumHost.innerHTML = ''
+    floatDlgHost.style.display = 'block'
+    floatDlgHost.setAttribute('data-arcanum-window', 'dialogue')
+    floatDlgHost.innerHTML = `
+      <div class="oa-world-dialogue-box">
+        <div class="oa-world-dialogue-npc" data-coop-dialogue-prompt="true">${escapeHtml(coopDlg.pendingVote.prompt)}</div>
+        <div class="oa-world-dialogue-opts">
+          ${coopDlg.pendingVote.options
+            .map(
+              (opt, idx) =>
+                `<button type="button" class="oa-world-dialogue-opt" data-coop-vote="${escapeHtml(opt)}">${idx + 1}. ${escapeHtml(opt)}</button>`,
+            )
+            .join('')}
+          <button type="button" class="oa-world-dialogue-opt" data-action="arcanum-end-dialogue">Farewell.</button>
+        </div>
+      </div>`
+    floatDlgHost.querySelectorAll<HTMLButtonElement>('[data-coop-vote]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const choice = btn.getAttribute('data-coop-vote')
+        if (choice) void b.dispatchBeta('coop-dialogue-vote', { npcId: coopDlg.npcId, choiceId: choice })
+      }
+    })
+    floatDlgHost
+      .querySelector<HTMLButtonElement>('[data-action="arcanum-end-dialogue"]')
+      ?.addEventListener('click', e => {
+        e.stopPropagation()
+        void b.dispatchBeta('coop-dialogue-close', { npcId: coopDlg.npcId })
+        if (b.activeWindow === 'dialogue') b.activeWindow = 'none'
+      })
+    return
+  }
+
+  if (npcConv && floatDlgHost) {
+    drumHost.innerHTML = ''
+    floatDlgHost.style.display = 'block'
+    floatDlgHost.setAttribute('data-arcanum-window', 'dialogue')
+    const lines = npcConv.text ?? npcConv.message ?? ''
+    const opts = npcConv.options ?? []
+    floatDlgHost.innerHTML = `
+      <div class="oa-world-dialogue-box">
+        <div class="oa-world-dialogue-npc">${escapeHtml(lines)}</div>
+        <div class="oa-world-dialogue-opts">
+          ${opts
+            .map(
+              (opt, idx) =>
+                `<button type="button" class="oa-world-dialogue-opt" data-conv-opt="${escapeHtml(opt.id)}">${idx + 1}. ${escapeHtml(opt.text)}</button>`,
+            )
+            .join('')}
+          <button type="button" class="oa-world-dialogue-opt" data-action="arcanum-end-dialogue">Farewell.</button>
+        </div>
+      </div>`
+    floatDlgHost.querySelectorAll<HTMLButtonElement>('[data-conv-opt]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const id = btn.getAttribute('data-conv-opt')
+        if (id) void b.client.replyConversation(id)
+      }
+    })
+    floatDlgHost
+      .querySelector<HTMLButtonElement>('[data-action="arcanum-end-dialogue"]')
+      ?.addEventListener('click', e => {
+        e.stopPropagation()
+        void b.client.closeConversation()
+      })
+    return
+  }
+
+  if (floatDlgHost) {
+    floatDlgHost.style.display = 'none'
+    floatDlgHost.removeAttribute('data-arcanum-window')
+    floatDlgHost.innerHTML = ''
+  }
+
+  drumHost.removeAttribute('data-arcanum-window')
+  if (b.showMessageLogInDrum) {
+    drumHost.innerHTML = `
+      <div class="oa-drum-dialogue oa-drum-log">
+        ${b.actionLog
+          .slice(-6)
+          .map(line => `<div class="oa-log-line">• ${escapeHtml(line)}</div>`)
+          .join('')}
+      </div>`
+    return
+  }
+
+  if (target) {
+    const livingTarget =
+      target.kind !== 'container' && target.kind !== 'corpse' && target.kind !== 'door' && target.kind !== 'object'
+    drumHost.innerHTML = `
+      <div class="oa-drum-target" data-arcanum-target-bar="true">
+        <div class="oa-drum-target-actions">
+          ${livingTarget ? `<button type="button" class="oa-sprite-mini-btn" data-action="arcanum-talk-coop">Talk</button>` : ''}
+          ${livingTarget ? `<button type="button" class="oa-sprite-mini-btn" data-action="arcanum-attack-target">Attack</button>` : ''}
+          ${target.corpseId || target.kind === 'corpse' || target.kind === 'container' ? `<button type="button" class="oa-sprite-mini-btn" data-action="arcanum-loot-target">Loot</button>` : ''}
+          <button type="button" class="oa-sprite-mini-btn" data-action="arcanum-clear-target">×</button>
+        </div>
+      </div>`
+    drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-talk-coop"]')?.addEventListener('click', e => {
+      e.stopPropagation()
+      const snapObj = b.controller.viewModel.snapshot as { mapId?: string } | null | undefined
+      const clientMap = (b.client as unknown as { map?: { id?: string; name?: string } }).map
+      const mapName = snapObj?.mapId || clientMap?.id || clientMap?.name || ''
+      const dlgPath = b.resolveNpcDialoguePath(mapName, target.id, target.name || '')
+      if (dlgPath) {
+        void b.openRetailDialogue(dlgPath, target.name || 'Human Villager', target.hostile ? 15 : 63, 1)
+        return
+      }
+      void b.dispatchBeta('coop-dialogue-open', {
+        npcId: target.id,
+        prompt: `Negotiating with ${target.name}`,
+        options: ['Inquire about rumours', 'Offer assistance', 'Take my leave'],
+      })
+    })
+    drumHost
+      .querySelector<HTMLButtonElement>('[data-action="arcanum-attack-target"]')
+      ?.addEventListener('click', e => {
+        e.stopPropagation()
+        if (target.id.includes('/Sector/')) {
+          void b.attackWorldEntity(target.id)
+        } else if (vm.calledShot !== 'none') {
+          void b.dispatchBeta('called-shot', { targetId: target.id, zone: vm.calledShot })
+        } else {
+          void b.dispatchBeta('npc-attack', { targetNpcId: target.id })
+        }
+      })
+    drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-loot-target"]')?.addEventListener('click', e => {
+      e.stopPropagation()
+      if (target.id.includes('/Sector/')) {
+        void b.interactWithWorldEntity(target.id)
+      } else {
+        void b.dispatchBeta('loot-corpse', { corpseId: target.corpseId || target.id })
+      }
+    })
+    drumHost
+      .querySelector<HTMLButtonElement>('[data-action="arcanum-clear-target"]')
+      ?.addEventListener('click', e => {
+        e.stopPropagation()
+        b.controller.setSelectedTarget(null)
+        b.scheduleSync(0)
+      })
+  } else {
+    drumHost.innerHTML = ''
+  }
+}
+
+export function renderSkillsDrum(b: AuthoritativeGuiBridge): void {
+  const mgr = b.client.guiManager
+  const panel = mgr.findWidget('skillsPanel')
+  const host = ensureOverlayHost(panel, 'skills-drum-labels', { left: 10, top: 73, width: 390, height: 22 })
+  if (!host) return
+  host.innerHTML = `<div class="oa-drum-caption-box">${escapeHtml(b.hoveredDrumCaption)}</div>`
+  const btnMap: ReadonlyArray<readonly [string, string, string]> = [
+    ['prowlSkillBtn', 'prowl', 'Prowl'],
+    ['pickPocketSkillBtn', 'pickpocket', 'Pick Pocket'],
+    ['trapsSkillBtn', 'spot-traps', 'Spot & Disarm Traps'],
+    ['repairSkillBtn', 'repair', 'Repair'],
+  ]
+  for (const [wid, skillId, label] of btnMap) {
+    const btn = (mgr.findWidget(`skillsPanel.${wid}`) ?? mgr.findWidget(wid))?.element
+    if (btn instanceof HTMLElement) {
+      btn.onmouseenter = () => {
+        const cap = host.querySelector<HTMLElement>('.oa-drum-caption-box')
+        if (cap) cap.textContent = label
+      }
+      btn.onmouseleave = () => {
+        const cap = host.querySelector<HTMLElement>('.oa-drum-caption-box')
+        if (cap) cap.textContent = ''
+      }
+      btn.oncontextmenu = e => {
+        e.preventDefault()
+        e.stopPropagation()
+        b.bindEntryToQuickslot('skill', skillId, label)
+      }
+    }
+  }
+}
+
+export function resolveSpellIconUrl(b: AuthoritativeGuiBridge, college: string, rankIndex: number): string | null {
+  const prefixMap: Record<string, string> = {
+    conveyance: 'sconveyance',
+    divination: 'sdivination',
+    air: 'sair',
+    earth: 'searth',
+    fire: 'sfire',
+    water: 'swater',
+    force: 'sforce',
+    mental: 'smental',
+    meta: 'smeta',
+    morph: 'smorph',
+    nature: 'snature',
+    'necromantic-white': 'sgoodnecro',
+    'necromantic-black': 'sevilnecro',
+    phantasm: 'sphantasm',
+    summoning: 'ssummoning',
+    temporal: 'stemporal',
+  }
+  const prefix = prefixMap[college] ?? 'sconveyance'
+  const rank = Math.min(5, Math.max(1, rankIndex))
+  return b.client.guiManager.getSprite(`${prefix}${rank}`)?.url ?? null
+}
+
+export function resolveHotbarIconUrl(b: AuthoritativeGuiBridge, entry: { kind: string; targetId: string | null; label: string }): string | null {
+  const mgr = b.client.guiManager
+  if (entry.kind === 'spell' && entry.targetId) {
+    const sp = ArcanumHudController.catalogs.spells.find(s => String(s.spellId) === entry.targetId)
+    if (sp) {
+      const collegeSpells = ArcanumHudController.catalogs.spells.filter(s => s.college === sp.college)
+      const rank = Math.max(1, collegeSpells.findIndex(s => s.spellId === sp.spellId) + 1)
+      return b.resolveSpellIconUrl(sp.college, rank)
+    }
+    return mgr.getSprite('sconveyance1')?.url ?? null
+  }
+  if (entry.kind === 'skill') {
+    const meta = (entry.targetId && ACTIVE_SKILL_META[entry.targetId]) || ACTIVE_SKILL_META.prowl!
+    return mgr.getSprite(meta.sprite)?.url ?? null
+  }
+  if (entry.kind === 'schematic') {
+    const sc = ArcanumHudController.catalogs.schematics.find(s => s.id === entry.targetId)
+    return (
+      b.resolveItemIconUrl({ label: sc?.name ?? entry.label }) ??
+      b.resolveSchematicThumbUrl(sc?.name ?? entry.label)
+    )
+  }
+  if (entry.kind === 'item') {
+    return b.resolveItemIconUrl({ label: entry.label })
+  }
+  return null
+}
+
+export function resolveSchematicThumbUrl(b: AuthoritativeGuiBridge, name: string): string | null {
+  const sprite =
+    b.archiveSchematics?.blueprintSpriteByName[name.toLowerCase()] ??
+    SCHEMATIC_DISCIPLINE_FALLBACK[b.selectedDiscipline] ??
+    'Blankscheme'
+  const url = b.client.guiManager.getSprite(sprite)?.url ?? null
+  if (url) preloadDynamicIconUrls([url])
+  return url
+}
+
+export function renderSpellsDrum(b: AuthoritativeGuiBridge): void {
+  const mgr = b.client.guiManager
+  const panel = mgr.findWidget('spellsPanel')
+  const host = ensureOverlayHost(panel, 'spells-drum-slots', { left: 0, top: 0, width: 410, height: 107 })
+  if (!host) return
+  const known = new Set(b.controller.viewModel.snapshot?.actor.knownSpells ?? [])
+  const collegesHtml = COLLEGE_ORDER.map((colId, idx) => {
+    const colSpells = ArcanumHudController.catalogs.spells.filter(s => s.college === colId)
+    const hasKnownInCol = colSpells.some(s => isSpellKnownInSet(known, s))
+    const isSelected = colId === b.selectedCollege
+    const runeSprite = mgr.getSprite(COLLEGE_BUTTON_SPRITES[colId] ?? 'sconveyance')
+    const runeUrl = runeSprite?.url ?? null
+    const frame = runeSprite?.getFrame(isSelected ? 1 : 0)
+    const colLabel = colId.replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
+    return `<button type="button" class="oa-spellro-college${isSelected ? ' is-selected' : ''}${hasKnownInCol ? ' has-known' : ''}" data-drum-col="${colId}" data-drum-cap="${escapeHtml(colLabel)}" style="left:${5 + idx * 25}px;top:6px;${runeUrl && (hasKnownInCol || isSelected) ? `background-image:url('${escapeHtml(runeUrl)}');background-position:-${frame?.left ?? 0}px -${frame?.top ?? 0}px` : ''}" title="${escapeHtml(colLabel)}"></button>`
+  }).join('')
+
+  const spells = ArcanumHudController.catalogs.spells.filter(s => s.college === b.selectedCollege)
+  const slotsHtml = spells
+    .slice(0, 5)
+    .map((sp, i) => {
+      const isKnown = isSpellKnownInSet(known, sp)
+      const iconUrl = b.resolveSpellIconUrl(sp.college, i + 1)
+      return `<button type="button" class="oa-spellro-slot${isKnown ? ' is-known' : ''}" data-qspell="${sp.spellId}" data-qspell-name="${escapeHtml(sp.name)}" data-qspell-known="${isKnown ? '1' : '0'}" data-drum-cap="${escapeHtml(`${sp.name} (${sp.fatigueCost} FT)`)}" style="left:${88 + i * 50}px;top:36px;${iconUrl && isKnown ? `background-image:url('${escapeHtml(iconUrl)}')` : ''}" title="${escapeHtml(sp.name)} (${sp.fatigueCost} FT)">
+    </button>`
+    })
+    .join('')
+
+  host.innerHTML = `${collegesHtml}${slotsHtml}<div class="oa-drum-caption-box oa-drum-caption-box--spellro"></div>`
+
+  const capEl = host.querySelector<HTMLElement>('.oa-drum-caption-box--spellro')
+  host.querySelectorAll<HTMLElement>('[data-drum-cap]').forEach(el => {
+    el.onmouseenter = () => {
+      if (capEl) capEl.textContent = el.getAttribute('data-drum-cap') ?? ''
+    }
+    el.onmouseleave = () => {
+      if (capEl) capEl.textContent = ''
+    }
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-drum-col]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation()
+      const col = btn.getAttribute('data-drum-col')
+      if (col) {
+        b.selectedCollege = col
+        b.scheduleSync(0)
+      }
+    }
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-qspell]').forEach(btn => {
+    const id = Number(btn.getAttribute('data-qspell'))
+    const name = btn.getAttribute('data-qspell-name') ?? 'Spell'
+    const isKnown = btn.getAttribute('data-qspell-known') === '1'
+    btn.onclick = e => {
+      e.stopPropagation()
+      void (isKnown ? b.castSpellOnWorldTarget(id) : b.learnSpell(id))
+    }
+    btn.oncontextmenu = e => {
+      e.preventDefault()
+      e.stopPropagation()
+      b.bindEntryToQuickslot('spell', String(id), name)
+    }
+  })
+}
+
+export function renderSchematicsDrum(b: AuthoritativeGuiBridge): void {
+  const panel = b.client.guiManager.findWidget('schematicsPanel')
+  const host = ensureOverlayHost(panel, 'schematics-drum-slots', { left: 48, top: 10, width: 310, height: 88 })
+  if (!host) return
+  const list = b.currentDisciplineSchematics().slice(0, 4)
+  host.innerHTML = `
+    <div class="oa-drum-quick-title">${escapeHtml(b.selectedDiscipline.replace('-', ' ').toUpperCase())}</div>
+    <div class="oa-drum-quick-row">
+      ${list
+        .map(sc => {
+          const iconUrl = b.resolveSchematicThumbUrl(sc.name)
+          return `<button type="button" class="oa-drum-quick-card oa-drum-quick-card--icon" data-qschem="${escapeHtml(sc.id)}" data-qschem-name="${escapeHtml(sc.name)}" title="${escapeHtml(sc.name)} — Left-click: Assemble · Right-click: Bind to Quickslot">
+          ${iconUrl ? `<img src="${escapeHtml(iconUrl)}" alt="${escapeHtml(sc.name)}" />` : ''}
+        </button>`
+        })
+        .join('')}
+    </div>`
+  host.querySelectorAll<HTMLButtonElement>('[data-qschem]').forEach(btn => {
+    const id = btn.getAttribute('data-qschem') ?? ''
+    const name = btn.getAttribute('data-qschem-name') ?? 'Craft'
+    btn.onclick = e => {
+      e.stopPropagation()
+      void b.craftRetailOrBetaSchematic(id)
+    }
+    btn.oncontextmenu = e => {
+      e.preventDefault()
+      e.stopPropagation()
+      b.bindEntryToQuickslot('schematic', id, name)
+    }
+  })
+}

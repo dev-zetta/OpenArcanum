@@ -1,0 +1,1556 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
+import { ArcanumHudController, type BetaWorldTargetInfo } from '@openarcanum/agate/browser'
+import type { EquipmentSlot, ItemRow } from '../../../types/runtime'
+import type { PaganGodAltarSpec, SummonedConstructAlly } from '../types'
+import {
+  COLLEGE_ID_MAP,
+  COLLEGE_ORDER,
+  DEGREE_INT_REQUIREMENTS,
+  DISCIPLINE_ID_MAP,
+  DISCIPLINE_ORDER,
+  FALLBACK_DEGREE_PARTS,
+  PAGAN_GOD_ALTARS,
+} from '../data/hud-constants'
+import {
+  CANONICAL_FOUND_SCHEMATIC_PARTS,
+  SCHEMATIC_DISCIPLINE_FALLBACK,
+} from '../data/archive-schematic-catalog'
+import { isSpellKnownInSet } from '../dom-helpers'
+
+export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge, 
+  queryOrId: string,
+): Promise<{ ok: boolean; action?: string; item?: string; slot?: string; documentTitle?: string; error?: string }> {
+  const q = queryOrId.trim()
+  if (!q) return { ok: false, error: 'Expected item id or name' }
+  const qLower = q.toLowerCase()
+  const allItems = b.getUnifiedInventoryItems()
+  const found = allItems.find(
+    i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower),
+  )
+  if (!found) return { ok: false, error: `No inventory item matched "${q}"` }
+
+  const lower = found.label.toLowerCase()
+  if (lower.includes('passport')) {
+    b.dialogueGlobalFlags.set(2130, 1)
+    const rumor =
+      "Preston Radcliffe's passport identifies him as an elderly passenger from Tarant aboard the doomed IFS Zephyr."
+    if (!b.recordedRumors.includes(rumor)) b.recordedRumors.push(rumor)
+    b.pushLog("Examined Preston Radcliffe's Passport — recorded clue in Logbook.")
+    b.openWrittenDocument({
+      title: 'Preston Radcliffe — Passport',
+      kind: 'note',
+      pages: [
+        'UNITED KINGDOM OF TARANT — PASSENGER PASSPORT\n\nBearer: Preston Radcliffe\nResidence: Tarant\nVessel: I.F.S. Zephyr (Caladon → Tarant Inaugural Flight)\n\n[A blood-stained passport recovered from the dying gnome at the crash site. Whatever drove him onto the Zephyr with the silver signet ring began in Tarant or Roseborough.]',
+      ],
+    })
+    return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Preston Radcliffe — Passport' }
+  }
+  if (lower.includes('matchbook')) {
+    const rumor =
+      "A matchbook from The Roseborough Inn was found on Preston Radcliffe's body. Someone in Shrouded Hills may recognize his effects."
+    if (!b.recordedRumors.includes(rumor)) b.recordedRumors.push(rumor)
+    b.pushLog('Examined Matchbook from The Roseborough Inn — recorded clue in Logbook.')
+    b.openWrittenDocument({
+      title: 'Matchbook — The Roseborough Inn',
+      kind: 'note',
+      pages: [
+        'THE ROSEBOROUGH INN\n"Finest Lodging on the Southern Coast"\n\n[Inside the matchbook cover, several matches have been struck. Preston Radcliffe stayed at the Roseborough Inn shortly before boarding the I.F.S. Zephyr.]',
+      ],
+    })
+    return {
+      ok: true,
+      action: 'examine-document',
+      item: found.label,
+      documentTitle: 'Matchbook — The Roseborough Inn',
+    }
+  }
+  if (lower.includes('purchase order') || lower.includes('telegram') || found.id.includes('AE1C189D')) {
+    b.dialogueGlobalFlags.set(1022, 1)
+    if (b.retailStoryState < 2) b.retailStoryState = 2
+    for (const qDone of [1010, 1011]) {
+      if ((b.retailQuestStates.get(qDone) ?? 0) < 4) {
+        b.retailQuestStates.set(qDone, 4)
+        void b.dispatchBeta('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+      }
+    }
+    if ((b.retailQuestStates.get(1012) ?? 0) < 2) {
+      b.retailQuestStates.set(1012, 2)
+      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1012', status: 'accepted' })
+    }
+    const rText =
+      b.retailQuestLog.rumors['2038'] ??
+      'P. Schuyler & Sons sold the silver signet ring ("G.B.") to the Tarant industrialist Gilbert Bates.'
+    b.knownRumorIds.add(2038)
+    if (!b.recordedRumors.includes(rText)) b.recordedRumors.push(rText)
+    const noteText =
+      'P. SCHUYLER & SONS — CUSTOM SIGNET ORDER\n\nItem: Sterling Silver Signet Ring, engraved "G.B."\nPurchaser: Gilbert Bates, Bates Estate, Tarant\nStatus: Delivered & Paid in Full'
+    b.pushLog("Examined Signet Ring Purchase Order — Gilbert Bates is the ring's original owner!")
+    b.openWrittenDocument({
+      title: found.label,
+      kind: 'note',
+      pages: [noteText],
+    })
+    return { ok: true, action: 'examine-document', item: found.label, documentTitle: found.label }
+  }
+  if (
+    found.id.includes('FECE330C') ||
+    found.prototypeId === 14086 ||
+    lower.includes("gorad's note") ||
+    lower.includes("k'an hua")
+  ) {
+    b.dialogueGlobalFlags.set(1099, 1)
+    b.dialogueGlobalFlags.set(2744, 1)
+    if (b.retailStoryState < 15) b.retailStoryState = 15
+    if ((b.retailQuestStates.get(1016) ?? 0) < 4) {
+      b.retailQuestStates.set(1016, 4)
+      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1016', status: 'completed' })
+    }
+    b.discoveredAreaIds.add(4)
+    const rText =
+      b.retailQuestLog.rumors['2104'] ??
+      "K'an Hua's note in M'in Gorad's chamber reveals that the Black Mountain Clan is being worked in the Void to hasten Arronax's return, and orders the destruction of the Vendigroth Device."
+    b.knownRumorIds.add(2104)
+    if (!b.recordedRumors.includes(rText)) b.recordedRumors.push(rText)
+    const noteText = (
+      b.retailGameNotes['1030'] ??
+      "Stennar's escape from the Void using the unfinished gate pushed our timetable back a fair amount. The dwarves are now being worked twice as hard to facilitate the imminent return of Arronax. Please report on your progress in regards to the Vendigroth matter. We must destroy the device in order to ensure the success of our plan.\n\n— K'an Hua"
+    ).replaceAll('\r\n', '\n')
+    b.pushLog("Examined K'an Hua's Note to M'in Gorad — Arronax's return & the Vendigroth plot revealed!")
+    b.openWrittenDocument({
+      title: "K'an Hua's Note to M'in Gorad",
+      kind: 'note',
+      pages: [noteText],
+    })
+    return { ok: true, action: 'examine-document', item: found.label, documentTitle: "K'an Hua's Note to M'in Gorad" }
+  }
+  if (found.id.includes('A7A20E8D') || lower.includes('horror among') || lower.includes('dark elves')) {
+    if (b.retailStoryState < 14) b.retailStoryState = 14
+    b.knownRumorIds.add(2005)
+    b.knownRumorIds.add(2001)
+    const rText =
+      b.retailQuestLog.rumors['2005'] ??
+      "Renford A. Terwilliger's forbidden volume 'Horror Among the Dark Elves' pins the hidden dark-elf city of T'sen-Ang deep within the northern Glimmering Forest."
+    if (!b.recordedRumors.includes(rText)) b.recordedRumors.push(rText)
+    for (const qDone of [1020, 1022]) {
+      b.retailQuestStates.set(qDone, 4)
+      void b.dispatchBeta('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+    }
+    b.discoveredAreaIds.add(16)
+    const noteText = (
+      b.retailGameNotes['1230'] ??
+      "HORROR AMONG THE DARK ELVES\nBy Renford A. Terwilliger\n\nDedicated to dearest Raven of Qintarra.\n\nBeyond the misty canopies west of Qintarra, at the northern edge of the Glimmering Forest, stand the blood-soaked treetops of T'sen-Ang — stronghold of M'in Gorad and the Dark Elves who broke from the Silver Lady's rule in the Age of Legends."
+    ).replaceAll('\r\n', '\n')
+    b.pushLog("Read 'Horror Among the Dark Elves' — T'sen-Ang (#16) marked on World Map!")
+    b.openWrittenDocument({
+      title: 'Horror Among the Dark Elves — Renford A. Terwilliger',
+      kind: 'book',
+      pages: [noteText],
+    })
+    return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Horror Among the Dark Elves' }
+  }
+  if (found.id.includes('1C7A4BAC') || lower.includes('curse of t') || lower.includes("t'sen-ang")) {
+    if (b.retailStoryState < 12) b.retailStoryState = 12
+    b.knownRumorIds.add(2099)
+    const rText =
+      b.retailQuestLog.rumors['2099'] ??
+      "'The Curse of T'sen-Ang' notes that the last surviving copy of Terwilliger's 'Horror Among the Dark Elves' passed into the estate of Victor Misk in Caladon."
+    if (!b.recordedRumors.includes(rText)) b.recordedRumors.push(rText)
+    b.discoveredAreaIds.add(4)
+    for (const qAcc of [1022, 1048]) {
+      if ((b.retailQuestStates.get(qAcc) ?? 0) < 2) {
+        b.retailQuestStates.set(qAcc, 2)
+        void b.dispatchBeta('update-shared-quest', { questId: `quest-${qAcc}`, status: 'accepted' })
+      }
+    }
+    b.pushLog("Read 'The Curse of T'sen-Ang' — Caladon (#4) marked on World Map!")
+    b.openWrittenDocument({
+      title: "The Curse of T'sen-Ang",
+      kind: 'book',
+      pages: [
+        "THE CURSE OF T'SEN-ANG\n\nEvery collector who possessed Renford A. Terwilliger's suppressed account, 'Horror Among the Dark Elves', met an untimely end. The sole remaining volume was last catalogued in the private collection of Victor Misk of Caladon, whose family plot lies in Roseborough.",
+      ],
+    })
+    return { ok: true, action: 'examine-document', item: found.label, documentTitle: "The Curse of T'sen-Ang" }
+  }
+  if (found.id.includes('DA52E2FD') || lower.includes('terwilliger')) {
+    if (b.retailStoryState < 11) b.retailStoryState = 11
+    b.retailQuestStates.set(1021, 4)
+    void b.dispatchBeta('update-shared-quest', { questId: 'quest-1021', status: 'completed' })
+    if ((b.retailQuestStates.get(1022) ?? 0) < 2) {
+      b.retailQuestStates.set(1022, 2)
+      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1022', status: 'accepted' })
+    }
+    b.pushLog("Examined Renford A. Terwilliger's Obituary — author of 'Horror Among the Dark Elves'!")
+    b.openWrittenDocument({
+      title: 'The Tarantian — Obituary of Renford A. Terwilliger',
+      kind: 'newspaper',
+      pages: [
+        "OBITUARY — RENFORD A. TERWILLIGER (1804)\n\nNoted Tarant historian and explorer Renford A. Terwilliger passed away yesterday. Best known for his controversial anthropological monograph 'Horror Among the Dark Elves', Terwilliger maintained until his final days that a hidden dark-elf enclave endures in the Glimmering Forest.",
+      ],
+    })
+    return {
+      ok: true,
+      action: 'examine-document',
+      item: found.label,
+      documentTitle: "Renford A. Terwilliger's Obituary",
+    }
+  }
+  if (
+    found.id.includes('A4CE79E3') ||
+    found.prototypeId === 5214 ||
+    lower.includes('saint mannox') ||
+    lower.includes('mannox')
+  ) {
+    b.dialogueGlobalFlags.set(2020, 1)
+    b.knownRumorIds.add(2004)
+    const rText =
+      b.retailQuestLog.rumors['2004'] ??
+      "Saint Mannox's hidden journal reveals that K'an Hua betrayed Nasrudin, murdered Mannox by entombing him beneath Roseborough, and forged the Panarii relic cult while Nasrudin sailed across the waters to the Isle of Thanatos."
+    if (!b.recordedRumors.includes(rText)) b.recordedRumors.push(rText)
+    b.pushLog("Read the Journal of Saint Mannox — K'an Hua's betrayal & Nasrudin's voyage to Thanatos uncovered!")
+    b.openWrittenDocument({
+      title: 'Journal of Saint Mannox',
+      kind: 'book',
+      pages: [
+        "JOURNAL OF SAINT MANNOX\n\nMay Nasrudin forgive my silence. K'an Hua did not witness my ascension — he sealed me within this vault when I uncovered his deceit.\n\nThe skeleton resting beneath the First Panarii Temple in Caladon is not Nasrudin's, nor did Nasrudin perish upon the mainland. After the Banishment of Arronax, Nasrudin crossed the southern waters to the Isle of Thanatos to keep eternal vigil against the Void.",
+      ],
+    })
+    return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Journal of Saint Mannox' }
+  }
+  if (
+    found.id.includes('8744B48D') ||
+    found.id === 'dlg-item-5207' ||
+    found.prototypeId === 5207 ||
+    lower.includes('discrepancy') ||
+    lower.includes('archaeon')
+  ) {
+    b.dialogueGlobalFlags.set(2037, 1)
+    b.dialogueGlobalFlags.set(2040, 1)
+    if (b.retailStoryState < 17) b.retailStoryState = 17
+    b.discoveredAreaIds.add(3)
+    b.knownRumorIds.add(2073)
+    const noteText = (
+      b.retailGameNotes['1020'] ??
+      'I\'ve found a discrepancy in the translations of the Archaeon. We assumed that "southernmost tip of the land" meant the MAINLAND. Not true. This older translation says Nasrudin "crossed the waters" and then laid himself down to rest.\nPerhaps his remains are not here, but on the Isle of Thanatos. The island is southernmost of ANY land in Arcanum.'
+    ).replaceAll('\r\n', '\n')
+    b.pushLog("Examined Gunther's Archaeon Translation Note — Nasrudin crossed the waters to Thanatos!")
+    b.openWrittenDocument({
+      title: "Gunther's Archaeon Note",
+      kind: 'note',
+      pages: [noteText],
+    })
+    return { ok: true, action: 'examine-document', item: found.label, documentTitle: "Gunther's Archaeon Note" }
+  }
+  if (found.id.includes('5A27E4A1') || lower.includes('thanatos') || lower.includes('ashlag')) {
+    b.discoveredAreaIds.add(51)
+    b.discoveredAreaIds.add(54)
+    b.discoveredAreaIds.add(23)
+    b.pushLog(
+      "Read Explorer's Journal on Thanatos — Ashlag Village (#51), Land Bridge (#54) & Nasrudin's Sanctuary (#23) marked!",
+    )
+    b.openWrittenDocument({
+      title: 'Expedition Journal — Isle of Thanatos',
+      kind: 'book',
+      pages: [
+        'EXPEDITION TO THE ISLE OF THANATOS\n\nThree weeks ashore upon this mist-choked jungle island. Far to the northeast lies the ruined Village of the Ashlag Tribe, slaughtered by a dreadful beast in the swamps.\n\nBeyond the eastern ridge spans a narrow Land Bridge leading to a secluded headland where the natives whispered an ancient elven sage still walks among the banyan trees.',
+      ],
+    })
+    return {
+      ok: true,
+      action: 'examine-document',
+      item: found.label,
+      documentTitle: 'Expedition Journal — Isle of Thanatos',
+    }
+  }
+  if (
+    lower.includes("m'in gorad") ||
+    lower.includes('gorad') ||
+    found.prototypeId === 5203 ||
+    found.prototypeId === 14083
+  ) {
+    const rText =
+      b.retailQuestLog.rumors['2046'] ??
+      "M'in Gorad's letter proves that dark elves operating through Stillwater arranged the banishment of the Black Mountain Clan."
+    b.knownRumorIds.add(2046)
+    if (!b.recordedRumors.includes(rText)) b.recordedRumors.push(rText)
+    const noteText = (
+      b.retailGameNotes['1180'] ??
+      b.retailGameNotes['1024'] ??
+      "Loghaire,\n\nThe judgement on the Black Mountain Clan has been passed. Make certain they are at the appointed meeting place at the agreed upon time. I speak with the authority of the Silver Lady, Queen of the Elves. If all conditions are not met, we will next meet upon the field of battle.\n\n— M'in Gorad"
+    ).replaceAll('\r\n', '\n')
+    b.pushLog("Examined M'in Gorad's Letter — dark elves traced to Stillwater & Qintarra!")
+    b.openWrittenDocument({
+      title: found.label,
+      kind: 'note',
+      pages: [noteText],
+    })
+    return { ok: true, action: 'examine-document', item: found.label, documentTitle: found.label }
+  }
+  if (found.id.includes('CFD5ED68') || found.prototypeId === 5616 || lower.includes('vendigroth device')) {
+    if (b.retailStoryState < 19) b.retailStoryState = 19
+    if ((b.retailQuestStates.get(1028) ?? 0) < 2) {
+      b.retailQuestStates.set(1028, 2)
+      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1028', status: 'accepted' })
+    }
+    b.discoveredAreaIds.add(13)
+    b.discoveredAreaIds.add(14)
+    b.syncStoryDrivenWorldEntities()
+    b.pushLog('Examined The Vendigroth Device — Nasrudin awaits at the Ring of Brodgar!')
+    b.openWrittenDocument({
+      title: 'The Vendigroth Device',
+      kind: 'book',
+      pages: [
+        "VENDIGROTHIAN SOUL-SEVERANCE APPARATUS\n\nForged in the deepest subterranean vault of Vendigroth on the eve of Arronax's wrath, this intricate brass-and-quartz resonator generates a harmonic anti-necromantic field capable of severing an immortal Void-bound spirit from the mortal plane forever.\n\nReturn immediately to Nasrudin at the Ring of Brodgar outside Roseborough to undergo the Banishment into the Void.",
+      ],
+    })
+    return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'The Vendigroth Device' }
+  }
+  if (
+    found.id.includes('94A676E1') ||
+    found.id.includes('A3B8B500') ||
+    found.id.includes('06901CF2') ||
+    found.id.includes('E890A9B2') ||
+    lower.includes('wanderer') ||
+    lower.includes('canto')
+  ) {
+    b.dialogueGlobalFlags.set(2552, 1)
+    b.syncStoryDrivenWorldEntities()
+    b.pushLog("Read Pelojian's Verses of the Wanderer — the four school symbols align around Pelojian's Pool!")
+    b.openWrittenDocument({
+      title: 'Verses of the Wanderer — Pelojian of Tulla',
+      kind: 'note',
+      pages: [
+        'VERSES OF THE WANDERER\n\n"First tread the shadow where Phantasm gleams,\nThen cross the threshold of Diviner\'s dreams;\nNext bind the Elements in mortal clay,\nLast speak to Time before the break of day.\nBear my silver amulet unto the pool,\nAnd wake the sleeper of the mystic school."',
+      ],
+    })
+    return { ok: true, action: 'examine-document', item: found.label, documentTitle: 'Verses of the Wanderer' }
+  }
+  if (
+    found.prototypeId === 3619 ||
+    found.prototypeId === 10124 ||
+    lower.includes("dragon's blood") ||
+    lower.includes('dragon blood')
+  ) {
+    const mapId = (b.client as unknown as { map?: { id?: string } }).map?.id ?? ''
+    if (mapId === 'Temple of the Derian Ka') {
+      b.dialogueGlobalFlags.set(2680, 1)
+      const bloodIdx = b.lootedRetailItems.findIndex(i => i.id === found.id)
+      if (bloodIdx >= 0) b.lootedRetailItems.splice(bloodIdx, 1)
+      b.syncStoryDrivenWorldEntities()
+      b.pushLog(
+        "Poured the Dragon's Blood over the ancient skeleton — flesh knits upon bone and Torian Kel rises!",
+      )
+      await b.openRetailDialogue('dialogue/01661torian_kel.json', 'Torian Kel', 68, 1, '6657C4AD', 6616)
+      return { ok: true, action: 'revive-torian-kel', item: found.label }
+    }
+    b.pushLog("Carry the Dragon's Blood into the Temple of the Derian-Ka to restore the cursed skeleton.")
+    b.scheduleSync(0)
+    return { ok: true, action: 'examine-item', item: found.label }
+  }
+  if (
+    lower.includes('schematic') ||
+    lower.includes('pyrotechnic axe') ||
+    lower.includes('automaton') ||
+    lower.includes("droch's warbringer") ||
+    lower.includes('warbringer')
+  ) {
+    if (
+      lower.includes('schematic') ||
+      found.type === 'Written' ||
+      found.type === 'Scroll' ||
+      found.type === 'Generic'
+    ) {
+      const foundCat = ArcanumHudController.catalogs.schematics.find(
+        s =>
+          s.source === 'found' &&
+          (lower.includes(s.name.toLowerCase()) ||
+            s.name.toLowerCase().includes(lower.replace(/\s*schematic\s*/g, '').trim())),
+      )
+      if (foundCat) {
+        const learned = await b.learnFoundSchematic(foundCat.id)
+        if (learned.ok) {
+          const scIdx = b.lootedRetailItems.findIndex(i => i.id === found.id)
+          if (scIdx >= 0) b.lootedRetailItems.splice(scIdx, 1)
+          b.selectedDiscipline = foundCat.primaryDiscipline
+          b.selectedSchematicType = 'found'
+          b.openWindow('schematics')
+          return { ok: true, action: 'learn-schematic', item: found.label, documentTitle: foundCat.name }
+        }
+      }
+    }
+  }
+  if (
+    lower.includes('note') ||
+    lower.includes('letter') ||
+    lower.includes('journal') ||
+    lower.includes('wilhemina')
+  ) {
+    const noteText =
+      b.retailGameNotes['1063'] ??
+      'My dearest Jared,\n\nI board the I.F.S. Zephyr this morning bound for Tarant. Every newspaper hails this marvel of steam and hydrogen, yet I cannot shake an uneasy chill. Watch for my telegram upon arrival.\n\nForever yours,\nWilhemina'
+    b.openWrittenDocument({
+      title: found.label,
+      kind: 'note',
+      pages: [noteText],
+    })
+    return { ok: true, action: 'read-note', item: found.label, documentTitle: found.label }
+  }
+
+  const isWheelClanSpectacles =
+    found.prototypeId === 2806 || found.prototypeId === 8227 || lower.includes('spectacle')
+  const isPelojiansAmulet =
+    found.id.includes('3DE88D4C') ||
+    found.prototypeId === 8181 ||
+    found.prototypeId === 2848 ||
+    lower.includes('pelojian')
+  const isKryggirdsFalchion =
+    found.id.includes('6B6F22E4') ||
+    found.prototypeId === 2008 ||
+    lower.includes('kryggird') ||
+    lower.includes('falchion')
+  if (found.equippedSlot) {
+    if (b.localEquippedSlots.get(found.equippedSlot)?.id === found.id) {
+      b.localEquippedSlots.delete(found.equippedSlot)
+      if (isWheelClanSpectacles) b.dialogueGlobalFlags.set(2095, 0)
+      if (isPelojiansAmulet) b.dialogueGlobalFlags.set(2552, 0)
+      b.pushLog(`Unequipped ${found.label}.`)
+      b.scheduleSync(0)
+      return { ok: true, action: 'unequip', item: found.label, slot: found.equippedSlot }
+    }
+    await b.client.unequipInventorySlot(found.equippedSlot)
+    if (isWheelClanSpectacles) b.dialogueGlobalFlags.set(2095, 0)
+    if (isPelojiansAmulet) b.dialogueGlobalFlags.set(2552, 0)
+    b.pushLog(`Unequipped ${found.label}.`)
+    return { ok: true, action: 'unequip', item: found.label, slot: found.equippedSlot }
+  }
+
+  if (found.equipSlots && found.equipSlots.length > 0) {
+    await b.client.equipInventoryItem(found.id, found.equipSlots[0])
+    if (isWheelClanSpectacles) b.dialogueGlobalFlags.set(2095, 1)
+    if (isPelojiansAmulet) {
+      b.dialogueGlobalFlags.set(2552, 1)
+      b.syncStoryDrivenWorldEntities()
+    }
+    if (isKryggirdsFalchion && b.retailStoryState < 23) b.retailStoryState = 23
+    b.pushLog(`Equipped ${found.label}.`)
+    return { ok: true, action: 'equip', item: found.label, slot: found.equipSlots[0] }
+  }
+
+  const inferredSlot = b.inferEquipmentSlot(found)
+  if (inferredSlot) {
+    b.localEquippedSlots.set(inferredSlot, { ...found, equippedSlot: inferredSlot })
+    if (isWheelClanSpectacles) b.dialogueGlobalFlags.set(2095, 1)
+    if (isPelojiansAmulet) {
+      b.dialogueGlobalFlags.set(2552, 1)
+      b.syncStoryDrivenWorldEntities()
+    }
+    if (isKryggirdsFalchion && b.retailStoryState < 23) b.retailStoryState = 23
+    b.pushLog(`Equipped ${found.label} (${inferredSlot}).`)
+    b.scheduleSync(0)
+    return { ok: true, action: 'equip', item: found.label, slot: inferredSlot }
+  }
+
+  if (/\bautomaton\b|arachnid|clockwork physician|explosive decoy/i.test(lower)) {
+    const deployed = b.deployMechanicalConstruct(found.label, found)
+    if (deployed.ok) {
+      return { ok: true, action: 'deploy-construct', item: found.label }
+    }
+  }
+
+  if (
+    lower.includes('bandage') ||
+    lower.includes('medical') ||
+    lower.includes('antidote') ||
+    lower.includes('cure')
+  ) {
+    const med = await b.useMedicalHealSkill({
+      neutralizePoison: lower.includes('antidote') || lower.includes('cure') || true,
+    })
+    return { ok: med.ok, action: 'medical-heal', item: found.label }
+  }
+
+  if (lower.includes('salve') || lower.includes('potion') || lower.includes('wine') || lower.includes('heal')) {
+    void b.dispatchBeta('rest', { kind: '1-hour' }).catch(() => {})
+    b.pushLog(`Used ${found.label}.`)
+    b.scheduleSync(0)
+    return { ok: true, action: 'consume', item: found.label }
+  }
+
+  if (b.client.player?.id) {
+    await b.client.useInventoryItem(found.id, b.client.player.id).catch(() => {})
+  }
+  return { ok: true, action: 'use', item: found.label }
+}
+
+export async function learnSpell(b: AuthoritativeGuiBridge, 
+  spellIdOrQuery: number | string,
+): Promise<{ ok: boolean; spellId?: number; spellName?: string; college?: string; tier?: number; error?: string }> {
+  const def = b.resolveSpellCatalogEntry(spellIdOrQuery)
+  if (!def) return { ok: false, error: `Unknown spell "${String(spellIdOrQuery)}"` }
+  const known = new Set(b.controller.viewModel.snapshot?.actor.knownSpells ?? [])
+  if (isSpellKnownInSet(known, def) || b.learnedSpellIds.has(def.spellId)) {
+    return { ok: true, spellId: def.spellId, spellName: def.name, college: def.college, tier: def.tier }
+  }
+  const res = await b.dispatchBeta('learn-spell', { spellId: def.spellId })
+  if (!res) {
+    return {
+      ok: false,
+      spellId: def.spellId,
+      spellName: def.name,
+      error: b.actionLog[b.actionLog.length - 1] ?? `Could not learn ${def.name}`,
+    }
+  }
+  b.learnedSpellIds.add(def.spellId)
+  b.selectedCollege = def.college
+  b.pushLog(`Learned ${def.name} (${def.college.replace('-', ' ')} Tier ${def.tier})!`)
+  b.scheduleSync(0)
+  return { ok: true, spellId: def.spellId, spellName: def.name, college: def.college, tier: def.tier }
+}
+
+export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge, 
+  spellIdOrQuery: number | string,
+  targetQuery?: string,
+  destinationQuery?: string,
+): Promise<{
+  ok: boolean
+  spellId?: number
+  spellName?: string
+  effectCategory?: string
+  targetId?: string
+  targetName?: string
+  damage?: number
+  healedHp?: number
+  killed?: boolean
+  xpAwarded?: number
+  destination?: string
+  error?: string
+}> {
+  const def = b.resolveSpellCatalogEntry(spellIdOrQuery)
+  if (!def) return { ok: false, error: `Unknown spell "${String(spellIdOrQuery)}"` }
+
+  const clientAny = b.client as unknown as {
+    player?: { base?: { location?: { x: number; y: number } } }
+    map?: { id?: string }
+    world?: { entityManager?: { entities?: Map<string, unknown> } }
+  }
+  const entities = clientAny.world?.entityManager?.entities
+  const pLoc: readonly [number, number] = clientAny.player?.base?.location
+    ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)]
+    : [0, 0]
+
+  if (def.name === 'Teleport' || def.effectCategory === 'teleport') {
+    const betaRes = await b.dispatchBeta('cast-spell', { spellId: def.spellId })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    if (destinationQuery && destinationQuery.trim()) {
+      const traveled = await b.travelToOverlandArea(destinationQuery.trim())
+      if (traveled.ok) {
+        b.pushLog(`Cast ${def.name} — materialized instantaneously at ${traveled.name}!`)
+        b.scheduleSync(0)
+        return {
+          ok: true,
+          spellId: def.spellId,
+          spellName: def.name,
+          effectCategory: def.effectCategory,
+          destination: traveled.name,
+        }
+      }
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: traveled.error ?? 'Teleport destination failed',
+      }
+    }
+    b.openWindow('overland')
+    b.pushLog(`Cast ${def.name} — choose a destination on the World Map to materialize there!`)
+    b.scheduleSync(0)
+    return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory }
+  }
+
+  if (def.name === 'Unlocking Cantrip') {
+    let lockEnt: Record<string, unknown> | null = null
+    let bestDist = Infinity
+    const q = (targetQuery ?? b.controller.viewModel.selectedTarget?.id ?? '').trim().toLowerCase()
+    if (entities && typeof entities.values === 'function') {
+      for (const ent of entities.values()) {
+        const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as
+          | { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } }
+          | undefined
+        if (!base || (base.type !== 'Portal' && base.type !== 'Container')) continue
+        if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        const disp = b.resolveEntityDisplayName(rec)
+        const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
+        const matchesQuery = q
+          ? sp.toLowerCase() === q || sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q)
+          : d <= 14 && rec.portalOpen !== true
+        if (matchesQuery && d < bestDist) {
+          bestDist = d
+          lockEnt = rec
+        }
+      }
+    }
+    const lockTargetId = lockEnt ? String(lockEnt.sourcePath ?? lockEnt.id ?? '') : targetQuery || 'nearest-lock'
+    const betaRes = await b.dispatchBeta('cast-spell', { spellId: def.spellId, targetId: lockTargetId })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    let targetName = 'Lock'
+    if (lockEnt) {
+      targetName = b.resolveEntityDisplayName(lockEnt)
+      const entType = (lockEnt.base as { type?: string } | undefined)?.type
+      if (entType === 'Portal') {
+        await b.toggleWorldPortal(lockTargetId, true)
+      } else {
+        await b.interactWithWorldEntity(lockTargetId)
+      }
+    }
+    b.pushLog(`Cast Unlocking Cantrip — arcane tumblers snap open on ${targetName}!`)
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      spellId: def.spellId,
+      spellName: def.name,
+      effectCategory: def.effectCategory,
+      targetId: lockTargetId,
+      targetName,
+    }
+  }
+
+  if (def.name === 'Divine Magic') {
+    const betaRes = await b.dispatchBeta('cast-spell', { spellId: def.spellId })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    const snapItems = b.controller.viewModel.snapshot?.actor.inventory ?? []
+    for (const it of snapItems) {
+      if (!it.identified) await b.dispatchBeta('identify-item', { itemId: it.id })
+    }
+    b.pushLog('Cast Divine Magic — revealed the true nature of all carried artifacts!')
+    b.scheduleSync(0)
+    return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory }
+  }
+
+  if (def.effectCategory === 'damage') {
+    b.syncStoryDrivenWorldEntities()
+    let found: Record<string, unknown> | null = null
+    let bestDist = Infinity
+    const q = (targetQuery ?? b.controller.viewModel.selectedTarget?.id ?? '').trim()
+    const qLower = q.toLowerCase()
+    if (entities && typeof entities.values === 'function') {
+      for (const ent of entities.values()) {
+        if (!ent || ent === (b.client as unknown as { player?: unknown }).player) continue
+        const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as
+          | {
+              type?: string
+              location?: { x?: number; y?: number }
+              health?: { damage?: number }
+              flags?: { has?: (f: string) => boolean }
+            }
+          | undefined
+        if (!base || base.type !== 'Npc') continue
+        if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+        const critter = rec.critter as
+          | { deathTime?: number; flags?: { has?: (f: string) => boolean } | string[] }
+          | undefined
+        const anim =
+          (rec.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
+        const dead = anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0
+        if (dead) continue
+        if ([...b.recruitedFollowerEntities.values()].includes(rec)) continue
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        const disp = b.resolveEntityDisplayName(rec)
+        const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
+        if (q) {
+          if (
+            (sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) &&
+            d < bestDist
+          ) {
+            bestDist = d
+            found = rec
+          }
+        } else {
+          const isAnimal = Array.isArray(critter?.flags)
+            ? critter.flags.includes('Animal')
+            : Boolean(critter?.flags?.has?.('Animal'))
+          const looksHostile =
+            isAnimal ||
+            /wolf|kite|rat|bear|spider|zombie|skeleton|ghoul|bandit|thief|rogue|guard|beast|stalker|demon|kerghan|warven/i.test(
+              disp,
+            )
+          if (looksHostile && d <= 22 && d < bestDist) {
+            bestDist = d
+            found = rec
+          }
+        }
+      }
+    }
+    if (!found) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: q ? `No living target matched "${q}"` : 'No hostile target within spell range',
+      }
+    }
+    const sourceId = String(found.sourcePath ?? found.id ?? '')
+    const displayName = b.resolveEntityDisplayName(found)
+    const betaRes = await b.dispatchBeta('cast-spell', { spellId: def.spellId, targetId: sourceId })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    const spellDamage =
+      typeof betaRes.spellDamage === 'number' && betaRes.spellDamage > 0
+        ? betaRes.spellDamage
+        : Math.max(12, def.tier * 16)
+    const base = found.base as {
+      prototype?: number
+      health?: { damage?: number }
+      flags?: { add?: (f: string) => void }
+    }
+    const critter = (found.critter ?? {}) as {
+      flags?: { has?: (f: string) => boolean } | string[]
+      deathTime?: number
+    }
+    const isAnimal = Array.isArray(critter.flags)
+      ? critter.flags.includes('Animal')
+      : Boolean(critter.flags?.has?.('Animal'))
+    let stats = b.retailCombatStats.get(sourceId)
+    if (!stats) {
+      const isKerghan = sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)
+      const isWarven = sourceId.includes('9B69841C') || /warven/i.test(displayName)
+      const defaultMax = isKerghan
+        ? 120
+        : isWarven
+          ? 36
+          : isAnimal
+            ? 14
+            : /kite|wolf|bear|rat|zombie|bandit/i.test(displayName)
+              ? 18
+              : 24
+      stats = { hp: defaultMax, maxHp: defaultMax }
+      b.retailCombatStats.set(sourceId, stats)
+    }
+    stats.hp = Math.max(0, stats.hp - spellDamage)
+    b.pushLog(`Cast ${def.name} on ${displayName} for ${spellDamage} arcane dmg!`)
+
+    let killed = false
+    let xpAwarded = 0
+    if (stats.hp <= 0) {
+      killed = true
+      xpAwarded = isAnimal ? 65 : 110
+      b.retailKills++
+      b.retailXpEarned += xpAwarded
+      critter.deathTime = 1
+      if (base.health) base.health.damage = 32000
+      base.flags?.add?.('Flat')
+      base.flags?.add?.('NoBlock')
+      const iso = (
+        found.visual as
+          | { classes?: { current?: { sprite?: { iso?: { alpha?: number; angle?: number } } } } }
+          | undefined
+      )?.classes?.current?.sprite?.iso
+      if (iso) {
+        iso.alpha = 0.72
+        iso.angle = -78
+      }
+      const curMapId = clientAny.map?.id ?? ''
+      const entProto = base.prototype ?? 0
+      const isVoidBeast =
+        curMapId === 'Void' && ((entProto >= 28456 && entProto <= 28459) || /lizard|beast|stalker/i.test(displayName))
+      if (!b.retailLootInventories.has(sourceId)) {
+        const builtLoot = b.buildRetailEntityLoot(found, sourceId)
+        if (isVoidBeast && !builtLoot.some(i => i.prototypeId === 5620 || i.prototypeId === 15198)) {
+          b.retailLootInventories.set(sourceId, [
+            ...builtLoot,
+            {
+              id: `${sourceId}#carcass-5620`,
+              label: 'Animal Carcass',
+              quantity: 1,
+              type: 'Generic',
+              prototypeId: 5620,
+            },
+          ])
+        } else if (builtLoot.length === 0) {
+          b.retailLootInventories.set(
+            sourceId,
+            isAnimal
+              ? [
+                  {
+                    id: `${sourceId}#pelt`,
+                    label: `${displayName} Pelt`,
+                    quantity: 1,
+                    type: 'Generic',
+                    prototypeId: 15100,
+                  },
+                ]
+              : [{ id: `${sourceId}#coins`, label: 'Gold Coins', quantity: 12, type: 'Gold', prototypeId: 9076 }],
+          )
+        }
+      }
+      b.pushLog(`Defeated ${displayName} with ${def.name}! (+${xpAwarded} XP)`)
+      if (sourceId.includes('9B69841C') || /warven/i.test(displayName)) {
+        b.dialogueGlobalFlags.set(2091, 1)
+        b.dialogueGlobalFlags.set(2068, 1)
+        b.dialogueGlobalFlags.set(2060, 1)
+        b.retailQuestStates.set(1057, 4)
+        b.syncStoryDrivenWorldEntities()
+        b.pushLog("With the Warven slain, Arronax's magickal prison shell shatters!")
+      }
+      if (sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)) {
+        b.retailQuestStates.set(1030, 4)
+        void b.dispatchBeta('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
+        b.retailStoryState = 24
+        b.dialogueGlobalFlags.set(2676, 1)
+        b.triggerRetailEndgameEpilogue('combat')
+      }
+      void b.dispatchBeta('adjust-gold', { delta: 0, xpDelta: xpAwarded })
+      void b.dispatchBeta('npc-attack', {
+        targetNpcId: sourceId,
+        damage: spellDamage,
+        killed: true,
+      })
+    }
+    b.controller.setSelectedTarget({
+      id: sourceId,
+      name: displayName,
+      kind: killed ? 'corpse' : 'npc',
+      hp: stats.hp,
+      maxHp: stats.maxHp,
+      hostile: !killed,
+      corpseId: killed ? sourceId : null,
+    })
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      spellId: def.spellId,
+      spellName: def.name,
+      effectCategory: def.effectCategory,
+      targetId: sourceId,
+      targetName: displayName,
+      damage: spellDamage,
+      killed,
+      xpAwarded,
+    }
+  }
+
+  const betaRes = await b.dispatchBeta('cast-spell', {
+    spellId: def.spellId,
+    ...(targetQuery ? { targetId: targetQuery } : {}),
+  })
+  if (!betaRes) {
+    return {
+      ok: false,
+      spellId: def.spellId,
+      spellName: def.name,
+      error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+    }
+  }
+  const healedHp = typeof betaRes.healedHp === 'number' ? betaRes.healedHp : 0
+  if (def.effectCategory === 'summon') {
+    const maintainedList = b.controller.viewModel.snapshot?.actor.maintainedSpells ?? []
+    const matchedMaint = [...maintainedList].reverse().find(m => Number(m.spellId) === def.spellId)
+    const summonSpec: {
+      readonly name: string
+      readonly kind: SummonedConstructAlly['kind']
+      readonly maxHp: number
+      readonly dmg: number
+      readonly port: string
+    } =
+      def.name === 'Orcish Champion'
+        ? { name: 'Orcish Champion', kind: 'nature', maxHp: 68, dmg: 16, port: 'npcchukk' }
+        : def.name === 'Guardian Ogre'
+          ? { name: 'Guardian Ogre', kind: 'nature', maxHp: 90, dmg: 20, port: 'npcsogg' }
+          : def.name === 'Hellgate'
+            ? { name: 'Hellgate Demon', kind: 'demon', maxHp: 115, dmg: 26, port: 'npcgorg' }
+            : def.name === 'Familiar'
+              ? { name: 'Arcane Familiar', kind: 'nature', maxHp: 38, dmg: 9, port: 'npcdog' }
+              : def.name === 'Create Undead' || def.name === 'Summon Undead'
+                ? {
+                    name: def.name === 'Create Undead' ? 'Reanimated Zombie' : 'Undead Guardian',
+                    kind: 'undead',
+                    maxHp: 52,
+                    dmg: 13,
+                    port: 'npctor',
+                  }
+                : def.name === 'Phantasmal Fiend'
+                  ? { name: 'Phantasmal Fiend', kind: 'demon', maxHp: 60, dmg: 15, port: 'npcbane' }
+                  : def.name === 'Succour Beast'
+                    ? { name: 'Vorpal Forest Beast', kind: 'nature', maxHp: 58, dmg: 14, port: 'npcdog' }
+                    : {
+                        name: def.name.replace(/^Call\s+/i, ''),
+                        kind: 'elemental',
+                        maxHp: 82,
+                        dmg: 19,
+                        port: 'npcarr',
+                      }
+    const allyId = `summon:${def.spellId}:${matchedMaint?.instanceId ?? Date.now()}`
+    b.summonedAllies.push({
+      id: allyId,
+      name: summonSpec.name,
+      kind: summonSpec.kind,
+      attackDamage: summonSpec.dmg,
+      portraitSprite: summonSpec.port,
+      ...(matchedMaint?.instanceId ? { spellInstanceId: matchedMaint.instanceId } : {}),
+      spellId: def.spellId,
+      hp: summonSpec.maxHp,
+      maxHp: summonSpec.maxHp,
+      order: 'follow',
+    })
+    b.pushLog(
+      `Summoned ${summonSpec.name} (${summonSpec.maxHp} HP, +${summonSpec.dmg} dmg) — maintained in top bar!`,
+    )
+  } else if (def.effectCategory === 'heal' || def.effectCategory === 'resurrect') {
+    if (def.name === 'Halt Poison' || def.name === 'Major Healing') {
+      b.poisonLevel = 0
+    }
+    if (def.name === 'Major Healing' && b.activeInjuries.length > 0) {
+      b.activeInjuries.splice(0, b.activeInjuries.length)
+    }
+    b.pushLog(`Cast ${def.name} (+${healedHp} HP restored).`)
+  } else {
+    b.pushLog(`Cast ${def.name}${def.maintained ? ' (maintained)' : ''}!`)
+  }
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    spellId: def.spellId,
+    spellName: def.name,
+    effectCategory: def.effectCategory,
+    ...(healedHp > 0 ? { healedHp } : {}),
+  }
+}
+
+export async function cancelMaintainedSpell(b: AuthoritativeGuiBridge, instanceIdOrQuery?: string): Promise<{
+  ok: boolean
+  cancelledInstanceId?: string
+  spellName?: string
+  dismissedAllies?: readonly string[]
+  remainingMaintained?: number
+  error?: string
+}> {
+  const maintained = b.controller.viewModel.snapshot?.actor.maintainedSpells ?? []
+  if (maintained.length === 0) {
+    return { ok: false, error: 'No maintained spells are currently active' }
+  }
+  const q = (instanceIdOrQuery ?? '').trim().toLowerCase()
+  const target = !q
+    ? maintained[maintained.length - 1]
+    : maintained.find(m => {
+        if ((m.instanceId ?? '').toLowerCase() === q || String(m.spellId) === q) return true
+        const sp = ArcanumHudController.catalogs.spells.find(s => String(s.spellId) === String(m.spellId))
+        return Boolean(sp && sp.name.toLowerCase().includes(q))
+      })
+  if (!target) {
+    return { ok: false, error: `No active maintained spell matched "${instanceIdOrQuery}"` }
+  }
+  const sp = ArcanumHudController.catalogs.spells.find(s => String(s.spellId) === String(target.spellId))
+  const spellName = sp?.name ?? `Spell #${target.spellId}`
+  const cancelKey = target.instanceId ?? String(target.spellId)
+  const res = await b.dispatchBeta('cancel-maintained-spell', { instanceId: cancelKey })
+  if (!res) {
+    return { ok: false, error: `Failed to cancel maintained spell ${spellName}` }
+  }
+  const dismissedAllies: string[] = []
+  for (let i = b.summonedAllies.length - 1; i >= 0; i--) {
+    const ally = b.summonedAllies[i]!
+    if (
+      (target.instanceId && ally.spellInstanceId === target.instanceId) ||
+      (ally.spellId !== undefined && String(ally.spellId) === String(target.spellId))
+    ) {
+      dismissedAllies.push(ally.name)
+      b.summonedAllies.splice(i, 1)
+    }
+  }
+  b.pushLog(
+    `Cancelled maintained spell: ${spellName}${dismissedAllies.length > 0 ? ` — banished ${dismissedAllies.join(', ')}` : ''}.`,
+  )
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    cancelledInstanceId: cancelKey,
+    spellName,
+    dismissedAllies,
+    remainingMaintained: b.controller.viewModel.snapshot?.actor.maintainedSpells.length ?? 0,
+  }
+}
+
+export function deployMechanicalConstruct(b: AuthoritativeGuiBridge, 
+  queryOrKind = 'Automaton',
+  sourceItem?: ItemRow,
+): {
+  ok: boolean
+  allyId?: string
+  name?: string
+  kind?: SummonedConstructAlly['kind']
+  hp?: number
+  attackDamage?: number
+  fromInventory?: boolean
+  error?: string
+} {
+  const q = queryOrKind.trim().toLowerCase()
+  const inv = b.getUnifiedInventoryItems()
+  const foundItem =
+    sourceItem ??
+    inv.find(i => (q ? i.label.toLowerCase().includes(q) : /\bautomaton\b|arachnid|clockwork/i.test(i.label)))
+  let returnItem: ItemRow | undefined
+  if (foundItem) {
+    const lIdx = b.lootedRetailItems.findIndex(r => r.id === foundItem.id)
+    if (lIdx >= 0) {
+      const row = b.lootedRetailItems[lIdx]!
+      if ((row.quantity ?? 1) > 1) {
+        b.lootedRetailItems[lIdx] = { ...row, quantity: (row.quantity ?? 1) - 1 }
+      } else {
+        b.lootedRetailItems.splice(lIdx, 1)
+      }
+    } else {
+      b.consumedShopQuantities.set(foundItem.id, (b.consumedShopQuantities.get(foundItem.id) ?? 0) + 1)
+    }
+    returnItem = { ...foundItem, quantity: 1 }
+  }
+  const labelSrc = (foundItem?.label ?? queryOrKind).trim()
+  const lower = labelSrc.toLowerCase()
+  const spec: {
+    readonly name: string
+    readonly kind: SummonedConstructAlly['kind']
+    readonly hp: number
+    readonly dmg: number
+    readonly port: string
+  } =
+    lower.includes('medical') || lower.includes('physician')
+      ? { name: 'Medical Arachnid', kind: 'arachnid', hp: 58, dmg: 11, port: 'npcmag' }
+      : lower.includes('poison') || lower.includes('venom')
+        ? { name: 'Poisonous Arachnid', kind: 'arachnid', hp: 62, dmg: 16, port: 'npcseb' }
+        : lower.includes('arachnid')
+          ? { name: 'Mechanical Arachnid', kind: 'arachnid', hp: 54, dmg: 14, port: 'npcmag' }
+          : { name: 'Steam Automaton', kind: 'automaton', hp: 96, dmg: 22, port: 'npcmag' }
+  const allyId = `construct:${spec.kind}:${Date.now()}`
+  b.summonedAllies.push({
+    id: allyId,
+    name: spec.name,
+    kind: spec.kind,
+    attackDamage: spec.dmg,
+    portraitSprite: spec.port,
+    ...(returnItem
+      ? { returnItem }
+      : {
+          returnItem: {
+            id: `folded:${allyId}`,
+            label: spec.name,
+            quantity: 1,
+            type: 'Generic',
+            prototypeId: spec.kind === 'automaton' ? 15210 : 15208,
+          },
+        }),
+    hp: spec.hp,
+    maxHp: spec.hp,
+    order: 'follow',
+  })
+  if (spec.name === 'Medical Arachnid') {
+    b.poisonLevel = 0
+    void b.dispatchBeta('heal-target', {})
+  }
+  b.pushLog(`Deployed ${spec.name} (${spec.hp} HP, +${spec.dmg} mechanical dmg)!`)
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    allyId,
+    name: spec.name,
+    kind: spec.kind,
+    hp: spec.hp,
+    attackDamage: spec.dmg,
+    fromInventory: Boolean(foundItem),
+  }
+}
+
+export async function dismissSummonedAlly(b: AuthoritativeGuiBridge, idOrQuery?: string): Promise<{
+  ok: boolean
+  dismissedName?: string
+  foldedToInventory?: boolean
+  remainingAllies?: number
+  error?: string
+}> {
+  if (b.summonedAllies.length === 0) {
+    return { ok: false, error: 'No summoned creatures or deployed constructs are active' }
+  }
+  const q = (idOrQuery ?? '').trim().toLowerCase()
+  const idx = !q
+    ? b.summonedAllies.length - 1
+    : b.summonedAllies.findIndex(
+        a => a.id.toLowerCase() === q || a.name.toLowerCase().includes(q) || a.kind.toLowerCase() === q,
+      )
+  if (idx < 0) {
+    return { ok: false, error: `No active summon or construct matched "${idOrQuery}"` }
+  }
+  const [ally] = b.summonedAllies.splice(idx, 1)
+  if (!ally) return { ok: false, error: 'Ally already dismissed' }
+  let foldedToInventory = false
+  if (ally.returnItem && (ally.kind === 'automaton' || ally.kind === 'arachnid')) {
+    b.lootedRetailItems.push({ ...ally.returnItem, id: `folded:${Date.now()}:${ally.returnItem.id}`, quantity: 1 })
+    foldedToInventory = true
+    b.pushLog(`Folded ${ally.name} back into inventory.`)
+  } else {
+    if (ally.spellInstanceId) {
+      await b.dispatchBeta('cancel-maintained-spell', { instanceId: ally.spellInstanceId }).catch(() => {})
+    }
+    b.pushLog(`Dismissed ${ally.name}.`)
+  }
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    dismissedName: ally.name,
+    foldedToInventory,
+    remainingAllies: b.summonedAllies.length,
+  }
+}
+
+export function resolveSchematicIngredients(b: AuthoritativeGuiBridge, sc: {
+  readonly id: string
+  readonly name: string
+  readonly source?: string
+  readonly primaryDiscipline: string
+  readonly degree?: number
+  readonly ingredientA: string
+  readonly ingredientB: string
+}): readonly [string, string] {
+  if (CANONICAL_FOUND_SCHEMATIC_PARTS[sc.id]) {
+    return CANONICAL_FOUND_SCHEMATIC_PARTS[sc.id]!
+  }
+  const discPairs = b.archiveSchematics?.degreePartsByDiscipline[sc.primaryDiscipline] ?? FALLBACK_DEGREE_PARTS[sc.primaryDiscipline]
+  const degIdx =
+    typeof sc.degree === 'number' && sc.degree >= 1
+      ? sc.degree - 1
+      : (() => {
+          const tail = Number(sc.id.split(':').pop())
+          return Number.isFinite(tail) && tail >= 1 ? tail - 1 : 0
+        })()
+  if (discPairs && discPairs[degIdx]) {
+    return discPairs[degIdx]!
+  }
+  const humanize = (raw: string) => {
+    const leaf = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw
+    return leaf.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+  }
+  return [humanize(sc.ingredientA), humanize(sc.ingredientB)]
+}
+
+export async function learnTechDiscipline(b: AuthoritativeGuiBridge, 
+  disciplineOrQuery?: string,
+): Promise<{ ok: boolean; discipline?: string; degree?: number; error?: string }> {
+  const raw = (disciplineOrQuery ?? b.selectedDiscipline).trim()
+  const mapped = DISCIPLINE_ID_MAP[raw] ?? raw.toLowerCase().replace(/\s+/g, '-')
+  if (!(DISCIPLINE_ORDER as readonly string[]).includes(mapped)) {
+    return { ok: false, error: `Unknown technological discipline "${raw}"` }
+  }
+  b.selectedDiscipline = mapped
+  const res = await b.dispatchBeta('learn-tech-degree', { discipline: mapped })
+  if (!res) {
+    return {
+      ok: false,
+      discipline: mapped,
+      error: b.actionLog[b.actionLog.length - 1] ?? `Could not learn ${mapped}`,
+    }
+  }
+  const deg =
+    typeof res.degree === 'number' ? res.degree : (b.controller.viewModel.snapshot?.actor.disciplines[mapped] ?? 1)
+  const learnedSchem = ArcanumHudController.catalogs.schematics.find(
+    s => s.primaryDiscipline === mapped && s.source === 'learned' && s.degree === deg,
+  )
+  b.pushLog(`Learned ${mapped.replace('-', ' ')} Degree ${deg}${learnedSchem ? `: ${learnedSchem.name}` : ''}!`)
+  b.scheduleSync(0)
+  return { ok: true, discipline: mapped, degree: deg }
+}
+
+export async function learnFoundSchematic(b: AuthoritativeGuiBridge, 
+  schematicIdOrQuery: string,
+): Promise<{ ok: boolean; schematicId?: string; name?: string; error?: string }> {
+  const q = schematicIdOrQuery.trim().toLowerCase()
+  const found = ArcanumHudController.catalogs.schematics.find(
+    s =>
+      s.source === 'found' &&
+      (s.id.toLowerCase() === q ||
+        s.name.toLowerCase() === q ||
+        s.name.toLowerCase().includes(q) ||
+        s.id.toLowerCase().includes(q)),
+  )
+  if (!found) return { ok: false, error: `Unknown found schematic "${schematicIdOrQuery}"` }
+  const res = await b.dispatchBeta('learn-found-schematic', { schematicId: found.id })
+  if (!res) {
+    return {
+      ok: false,
+      schematicId: found.id,
+      error: b.actionLog[b.actionLog.length - 1] ?? `Could not learn ${found.name}`,
+    }
+  }
+  b.learnedFoundSchematicIds.add(found.id)
+  b.selectedDiscipline = found.primaryDiscipline
+  b.selectedSchematicType = 'found'
+  b.pushLog(`Studied Found Schematic: ${found.name}!`)
+  b.scheduleSync(0)
+  return { ok: true, schematicId: found.id, name: found.name }
+}
+
+export async function craftRetailOrBetaSchematic(b: AuthoritativeGuiBridge, schematicIdOrQuery?: string): Promise<{
+  ok: boolean
+  schematicId?: string
+  outputItem?: string
+  consumed?: readonly [string, string]
+  quantity?: number
+  error?: string
+}> {
+  const catalog = ArcanumHudController.catalogs.schematics
+  const list = b.currentDisciplineSchematics()
+  const currentFallback = list[b.schematicPageIndex] ?? list[0]
+  const q = (schematicIdOrQuery ?? '').trim().toLowerCase()
+  const schematic = q
+    ? (catalog.find(s => s.id.toLowerCase() === q || s.name.toLowerCase() === q) ??
+      catalog.find(s => s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q)) ??
+      null)
+    : (currentFallback ?? null)
+  if (!schematic) return { ok: false, error: `Unknown schematic "${schematicIdOrQuery ?? ''}"` }
+
+  const [ingALabel, ingBLabel] = b.resolveSchematicIngredients(schematic)
+  const inv = b.getUnifiedInventoryItems().filter(i => !i.equippedSlot)
+  const matchesIng = (row: ItemRow, humanLabel: string, rawCode: string): boolean => {
+    const l = row.label.toLowerCase()
+    const h = humanLabel.toLowerCase()
+    const r = rawCode.toLowerCase()
+    return l === h || l === r || l.includes(h) || h.includes(l)
+  }
+  const itemA = inv.find(row => matchesIng(row, ingALabel, schematic.ingredientA))
+  if (!itemA) {
+    const msg = `Missing ingredient: ${ingALabel} (for ${schematic.name})`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, schematicId: schematic.id, error: msg }
+  }
+  const itemB = inv.find(
+    row => (row.id !== itemA.id || (row.quantity ?? 1) >= 2) && matchesIng(row, ingBLabel, schematic.ingredientB),
+  )
+  if (!itemB) {
+    const msg = `Missing ingredient: ${ingBLabel} (for ${schematic.name})`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, schematicId: schematic.id, error: msg }
+  }
+
+  const manualCount = inv.filter(row => /manual/i.test(row.label)).length
+  const res = await b.dispatchBeta('craft-beta-schematic', {
+    schematicId: schematic.id,
+    grantComponents: [schematic.ingredientA, schematic.ingredientB],
+    ...(b.learnedFoundSchematicIds.has(schematic.id) ? { learnFoundFirst: true } : {}),
+    ...(manualCount > 0 ? { manualBonus: manualCount * 15 } : {}),
+  })
+  if (!res) {
+    return {
+      ok: false,
+      schematicId: schematic.id,
+      error: b.actionLog[b.actionLog.length - 1] ?? `Cannot assemble ${schematic.name}`,
+    }
+  }
+
+  const consumeOne = (targetId: string) => {
+    const idx = b.lootedRetailItems.findIndex(i => i.id === targetId)
+    if (idx >= 0) {
+      const cur = b.lootedRetailItems[idx]!
+      if ((cur.quantity ?? 1) > 1) {
+        b.lootedRetailItems[idx] = { ...cur, quantity: (cur.quantity ?? 1) - 1 }
+      } else {
+        b.lootedRetailItems.splice(idx, 1)
+      }
+    }
+  }
+  consumeOne(itemA.id)
+  consumeOne(itemB.id)
+
+  const lowerOut = schematic.name.toLowerCase()
+  const outType = /flintlock|revolver|rifle|cannon|gun|warbringer|sword|axe|staff|rod|grenade|cocktail|dynamite/.test(
+    lowerOut,
+  )
+    ? 'Weapon'
+    : /ring|chapeau|jacket|gauntlet|helmet|chainmail|platemail|eye gear/.test(lowerOut)
+      ? 'Armor'
+      : /salve|restorer|cure|limiter|healing|drug|elixir|prowess|awareness|reflexes|marvel|energizer|revitalizer/.test(
+            lowerOut,
+          )
+        ? 'Food'
+        : 'Generic'
+  const outId = `crafted:${schematic.id}`
+  const existingOut = b.lootedRetailItems.find(i => i.id === outId || i.label.toLowerCase() === lowerOut)
+  if (existingOut) {
+    const idx = b.lootedRetailItems.indexOf(existingOut)
+    b.lootedRetailItems[idx] = {
+      ...existingOut,
+      quantity: (existingOut.quantity ?? 1) + schematic.outputQuantity,
+    }
+  } else {
+    b.lootedRetailItems.push({
+      id: outId,
+      label: schematic.name,
+      quantity: schematic.outputQuantity,
+      type: outType,
+    })
+  }
+  b.pushLog(`Assembled ${schematic.name} from ${itemA.label} + ${itemB.label}!`)
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    schematicId: schematic.id,
+    outputItem: schematic.name,
+    consumed: [itemA.label, itemB.label],
+    quantity: schematic.outputQuantity,
+  }
+}
+
+export async function offerAtPaganAltar(b: AuthoritativeGuiBridge, 
+  altarOrQuery: PaganGodAltarSpec | string,
+  sourceId = '',
+): Promise<{
+  ok: boolean
+  action: string
+  targetId?: string
+  name: string
+  blessing?: string
+  items?: string[]
+  error?: string
+}> {
+  const spec =
+    typeof altarOrQuery === 'string'
+      ? PAGAN_GOD_ALTARS.find(
+          a =>
+            a.key === altarOrQuery.toLowerCase() ||
+            a.altarLabel.toLowerCase().includes(altarOrQuery.toLowerCase()) ||
+            a.uuids.some(u => altarOrQuery.toLowerCase().includes(u)),
+        )
+      : altarOrQuery
+  if (!spec)
+    return { ok: false, action: 'pagan-altar', name: 'Altar', error: `Unknown Pagan Altar "${String(altarOrQuery)}"` }
+
+  const missingPrereqs = spec.prerequisiteGods.filter(reqKey => !b.completedPaganAltars.has(reqKey))
+  if (missingPrereqs.length > 0) {
+    const prettyMissing = missingPrereqs
+      .map(k => PAGAN_GOD_ALTARS.find(a => a.key === k)?.altarLabel.replace(/^Altar of /, '') ?? k)
+      .join(', ')
+    const msg = `${spec.altarLabel} remains silent — you must first receive the blessings of ${prettyMissing}.`
+    b.pushLog(msg)
+    if (spec.key === 'velorien') {
+      b.openWrittenDocument({
+        title: 'Altar of Velorien — The All-Father',
+        kind: 'book',
+        pages: [
+          `THE THREE CIRCLES OF THE ANCIENT GODS\n\n"Only one who bears the Greater Blessings of all Three Circles — Halcyon of Truth, Moorindal of Shadow, and Kai'tan of Balance — may kneel before Velorien, Father of All."\n\nMissing Greater Blessings: ${prettyMissing}`,
+        ],
+      })
+    }
+    b.scheduleSync(0)
+    return {
+      ok: false,
+      action: 'pagan-altar-locked',
+      targetId: sourceId || spec.key,
+      name: spec.altarLabel,
+      error: msg,
+    }
+  }
+
+  let consumedLabel: string | null = null
+  if (spec.requiredOfferingLabel && spec.matchOffering) {
+    const inv = b.getUnifiedInventoryItems()
+    const nonQuestRingFirst =
+      spec.key === 'bolo'
+        ? (inv.find(it => spec.matchOffering!(it) && it.prototypeId !== 2804 && !/strange silver/i.test(it.label)) ??
+          inv.find(it => spec.matchOffering!(it)))
+        : inv.find(it => spec.matchOffering!(it))
+    if (!nonQuestRingFirst) {
+      const msg = `${spec.altarLabel} awaits its sacred offering: ${spec.requiredOfferingLabel}.`
+      b.pushLog(msg)
+      b.scheduleSync(0)
+      return {
+        ok: false,
+        action: 'pagan-altar-needs-offering',
+        targetId: sourceId || spec.key,
+        name: spec.altarLabel,
+        error: msg,
+      }
+    }
+    consumedLabel = nonQuestRingFirst.label
+    const idx = b.lootedRetailItems.findIndex(i => i.id === nonQuestRingFirst.id)
+    if (idx >= 0) {
+      const cur = b.lootedRetailItems[idx]!
+      if ((cur.quantity ?? 1) > 1) b.lootedRetailItems[idx] = { ...cur, quantity: (cur.quantity ?? 1) - 1 }
+      else b.lootedRetailItems.splice(idx, 1)
+    }
+  }
+
+  for (const remId of spec.supersedes) {
+    b.activePaganBlessings.delete(remId)
+  }
+  b.completedPaganAltars.add(spec.key)
+  b.activePaganBlessings.set(spec.blessingId, spec.blessingName)
+  if (spec.gv1065Mask > 0) {
+    const prevMask = b.dialogueGlobalVariables.get(1065) ?? 0
+    b.dialogueGlobalVariables.set(1065, prevMask | spec.gv1065Mask)
+  }
+
+  const blessingPayload = {
+    blessingId: spec.blessingId,
+    name: spec.blessingName,
+    kind: 'blessing',
+    removeIds: [...spec.supersedes],
+    attributeDeltas: spec.attributeDeltas,
+    skillDeltas: spec.skillDeltas,
+    ...(spec.maxHpDelta ? { maxHpDelta: spec.maxHpDelta } : {}),
+    ...(spec.maxFatigueDelta ? { maxFatigueDelta: spec.maxFatigueDelta } : {}),
+  }
+  let blessingRes = await b.dispatchBeta('grant-blessing', blessingPayload)
+  if (!blessingRes) {
+    await new Promise(resolve => setTimeout(resolve, 250))
+    blessingRes = await b.dispatchBeta('grant-blessing', blessingPayload)
+  }
+  b.controller.setSelectedTarget({
+    id: sourceId || spec.key,
+    name: spec.altarLabel,
+    kind: 'object',
+  })
+  for (const [sk, delta] of Object.entries(spec.skillDeltas)) {
+    const next = b.getEffectiveSkillState(sk)
+    b.localSkillRanks.set(sk, Math.min(5, next.ranks))
+    if (sk === 'persuasion') {
+      b.persuasionQuarterRanks = Math.max(b.persuasionQuarterRanks, (next.ranks + delta) * 4)
+    }
+  }
+
+  if (spec.key === 'velorien') {
+    b.retailXpEarned += 2500
+    await b.dispatchBeta('adjust-gold', { delta: 0, xpDelta: 2500, fateDelta: 1 })
+    b.pushLog(
+      'Velorien the All-Father bestows His Supreme Blessing upon you! (+100 HP, +100 FT, +4 DX, +30% DR/MR, +2500 XP, +1 Fate Point)',
+    )
+    b.openWrittenDocument({
+      title: "Velorien's Supreme Blessing",
+      kind: 'book',
+      pages: [
+        "APOTHEOSIS OF VELORIEN, FATHER OF ALL\n\nGolden light erupts across the sunken Vendigrothian altar as the Three Circles of Halcyon, Moorindal, and Kai'tan converge into one.\n\n• +100 Maximum Health & +100 Maximum Fatigue\n• +4 Dexterity\n• +30% Damage Resistance & +30% Magick Resistance\n• +3 Ranks in Melee, Firearms, Dodge, Persuasion & Pick Pocket",
+      ],
+    })
+  } else {
+    b.pushLog(
+      consumedLabel
+        ? `Offered ${consumedLabel} upon the ${spec.altarLabel} — received ${spec.blessingName}!`
+        : `Prayed at the ${spec.altarLabel} — received ${spec.blessingName}!`,
+    )
+  }
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    action: 'pagan-blessing',
+    targetId: sourceId || spec.key,
+    name: spec.altarLabel,
+    blessing: spec.blessingName,
+    ...(consumedLabel ? { items: [consumedLabel] } : {}),
+  }
+}
+
+export async function toggleWorldPortal(b: AuthoritativeGuiBridge, 
+  queryOrId: string,
+  forceOpen?: boolean,
+): Promise<{ ok: boolean; portalId?: string; open?: boolean; pairedIds?: string[]; error?: string }> {
+  const q = queryOrId.trim()
+  if (!q) return { ok: false, error: 'Expected portal id or query' }
+  const qLower = q.toLowerCase()
+  const clientAny = b.client as unknown as {
+    player?: { base?: { location?: { x: number; y: number } } }
+    map?: unknown
+    world?: { entityManager?: { entities?: Map<string, unknown> } }
+    scene?: { roofLayer?: { lastLocation: string | null; updateVisibility?: (loc: unknown) => void } }
+  }
+  const entities = clientAny.world?.entityManager?.entities
+  if (!entities || typeof entities.values !== 'function') return { ok: false, error: 'World entities unavailable' }
+  let primary: Record<string, unknown> | null = null
+  for (const ent of entities.values()) {
+    const rec = ent as Record<string, unknown>
+    if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+    const base = rec.base as { type?: string } | undefined
+    if (!base || base.type !== 'Portal') continue
+    const sp = String(rec.sourcePath ?? rec.id ?? '')
+    const disp = b.resolveEntityDisplayName(rec)
+    if (sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) {
+      primary = rec
+      break
+    }
+  }
+  if (!primary) return { ok: false, error: `No door portal matched "${q}"` }
+  const pBase = primary.base as {
+    location?: { x?: number; y?: number }
+    flags?: { has?: (f: string) => boolean; add?: (f: string) => void; delete?: (f: string) => void }
+  }
+  const currentlyOpen = primary.portalOpen === true || Boolean(pBase.flags?.has?.('NoBlock'))
+  const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !currentlyOpen
+  const portalId = String(primary.sourcePath ?? primary.id ?? q)
+  await b.dispatchBeta('toggle-portal', { portalId, open: nextOpen })
+
+  const px = pBase.location?.x ?? 0
+  const py = pBase.location?.y ?? 0
+  const pairedIds: string[] = []
+  for (const ent of entities.values()) {
+    const rec = ent as Record<string, unknown>
+    if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+    const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
+    if (!base || base.type !== 'Portal') continue
+    if (rec === primary || Math.hypot((base.location?.x ?? 0) - px, (base.location?.y ?? 0) - py) <= 1.6) {
+      rec.portalOpen = nextOpen
+      const sprite = (
+        rec.visual as
+          | {
+              classes?: {
+                current?: {
+                  sprite?: { totalFrames?: number; setFrame?: (f: number) => void; iso?: { alpha?: number } }
+                }
+              }
+            }
+          | undefined
+      )?.classes?.current?.sprite
+      if (sprite) {
+        const total = sprite.totalFrames ?? 0
+        if (typeof sprite.setFrame === 'function' && total > 1) {
+          sprite.setFrame(nextOpen ? Math.min(total - 1, 3) : 0)
+        }
+        if (sprite.iso) sprite.iso.alpha = nextOpen ? 0.38 : 1
+      }
+      pairedIds.push(String(rec.sourcePath ?? rec.id ?? ''))
+    }
+  }
+  if (clientAny.scene?.roofLayer) {
+    clientAny.scene.roofLayer.lastLocation = null
+    clientAny.scene.roofLayer.updateVisibility?.(clientAny.player?.base?.location)
+  }
+  b.pushLog(`${nextOpen ? 'Opened' : 'Closed'} ${b.resolveEntityDisplayName(primary)}.`)
+  b.scheduleSync(0)
+  return { ok: true, portalId, open: nextOpen, pairedIds }
+}

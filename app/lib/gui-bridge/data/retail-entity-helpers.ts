@@ -1,0 +1,535 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
+import type { EquipmentSlot, ItemRow } from '../../../types/runtime'
+import { loadArchiveSchematicCatalog } from './archive-schematic-catalog'
+import { PAGAN_GOD_ALTARS } from './hud-constants'
+
+export function ensureRetailRuleTables(b: AuthoritativeGuiBridge): void {
+  if (b.retailRulesLoaded || typeof fetch !== 'function') return
+  b.retailRulesLoaded = true
+  void loadArchiveSchematicCatalog().then(cat => {
+    if (!b.disposed) {
+      b.archiveSchematics = cat
+      b.scheduleSync(20)
+    }
+  })
+  void Promise.all([
+    fetch('asset://rules/Description.json')
+      .then(r => (r.ok ? r.json() : null))
+      .catch(() => null),
+    fetch('asset://rules/InvenSource.json')
+      .then(r => (r.ok ? r.json() : null))
+      .catch(() => null),
+    fetch('asset://rules/GameNotes.json')
+      .then(r => (r.ok ? r.json() : null))
+      .catch(() => null),
+    fetch('asset://rules/GameAreas.json')
+      .then(r => (r.ok ? r.json() : null))
+      .catch(() => null),
+    fetch('asset://rules/GameQuestLog.json')
+      .then(r => (r.ok ? r.json() : null))
+      .catch(() => null),
+  ]).then(([descRaw, invRaw, notesRaw, areasRaw, qlogRaw]) => {
+    if (b.disposed) return
+    if (descRaw && typeof descRaw === 'object' && !Array.isArray(descRaw)) {
+      b.retailDescriptions = descRaw as Record<string, string>
+    }
+    if (invRaw && typeof invRaw === 'object' && !Array.isArray(invRaw)) {
+      b.retailInvenSources = invRaw as Record<
+        string,
+        {
+          readonly name: string
+          readonly gold: readonly [number, number]
+          readonly items: readonly { readonly chance: number; readonly prototype: number }[]
+        }
+      >
+    }
+    if (notesRaw && typeof notesRaw === 'object' && !Array.isArray(notesRaw)) {
+      b.retailGameNotes = notesRaw as Record<string, string>
+    }
+    if (areasRaw && typeof areasRaw === 'object' && !Array.isArray(areasRaw)) {
+      b.retailGameAreas = areasRaw as Record<
+        string,
+        {
+          readonly id: number
+          readonly name: string
+          readonly description: string
+          readonly tile: readonly [number, number]
+          readonly labelOffset: readonly [number, number]
+        }
+      >
+    }
+    if (qlogRaw && typeof qlogRaw === 'object' && !Array.isArray(qlogRaw)) {
+      const q = qlogRaw as Partial<typeof b.retailQuestLog>
+      b.retailQuestLog = {
+        quests: q.quests ?? {},
+        rumors: q.rumors ?? {},
+        reputations: q.reputations ?? {},
+        storyStates: q.storyStates ?? {},
+      }
+    }
+    b.scheduleSync(0)
+  })
+}
+
+export function lookupEntityDialogueBinding(b: AuthoritativeGuiBridge, sourcePath?: string): {
+  readonly dialogId: number | null
+  readonly dialoguePath: string | null
+  readonly firstHeartbeatId: number | null
+  readonly nameIndex?: number | null
+  readonly descIndex?: number | null
+} | null {
+  if (!sourcePath) return null
+  const snap = b.controller.viewModel.snapshot as { mapId?: string } | null | undefined
+  const clientMap = (b.client as unknown as { map?: { id?: string; name?: string } }).map
+  const mapName = snap?.mapId || clientMap?.id || clientMap?.name || ''
+  if (mapName && !b.mapDialogueBindings.has(mapName)) b.ensureMapDialogueBindings(mapName)
+  const bindings = mapName ? b.mapDialogueBindings.get(mapName) : undefined
+  if (!bindings) return null
+  if (bindings[sourcePath]) return bindings[sourcePath]!
+  const prefix = mapName ? `${mapName}/` : ''
+  if (prefix && sourcePath.startsWith(prefix) && bindings[sourcePath.slice(prefix.length)]) {
+    return bindings[sourcePath.slice(prefix.length)]!
+  }
+  const lower = sourcePath.toLowerCase()
+  for (const [k, v] of Object.entries(bindings)) {
+    const kl = k.toLowerCase()
+    if (kl === lower || lower.endsWith(kl) || kl.endsWith(lower)) return v
+  }
+  return null
+}
+
+export function resolveEntityDisplayName(b: AuthoritativeGuiBridge, ent: unknown): string {
+  if (!ent || typeof ent !== 'object') return 'Object'
+  const rec = ent as {
+    sourcePath?: string
+    base?: { type?: string; prototype?: number; descIndex?: number; nameIndex?: number }
+    critter?: { descUnknown?: number }
+    item?: { descriptionUnknown?: number; descriptionEffects?: number }
+  }
+  const spLower = (rec.sourcePath ?? '').toLowerCase()
+  if (spLower.includes('cd485541') || spLower.includes('99e92c8cb0e9')) {
+    return 'Pillar of Truth'
+  }
+  if (spLower.includes('6b6f22e4')) {
+    return "Kryggird's Falchion"
+  }
+  if (spLower.includes('cfd5ed68')) {
+    return 'The Vendigroth Device'
+  }
+  if (spLower.includes('99609a59')) {
+    return "The Warven's Crystal"
+  }
+  if (spLower.includes('3de88d4c')) {
+    return "Pelojian's Amulet"
+  }
+  if (spLower.includes('fa006f32')) {
+    return 'Mural of Enlightenment'
+  }
+  if (spLower.includes('79cb6bb1')) {
+    return "Arronax's Magickal Shell"
+  }
+  if (spLower.includes('08ec7bf7')) {
+    return "Torian Kel's Ancestral Sword"
+  }
+  if (spLower.includes('87ace252')) {
+    return 'Ceremonial Silver Dagger'
+  }
+  if (spLower.includes('b5b59aa0')) {
+    return 'The Dragon Pool'
+  }
+  if (spLower.includes('fd3227ac')) {
+    return 'Void Ring'
+  }
+  for (const altar of PAGAN_GOD_ALTARS) {
+    if (altar.uuids.some(u => spLower.includes(u))) return altar.altarLabel
+  }
+  if (spLower.includes('92f034ea') || rec.base?.prototype === 15202 || rec.base?.nameIndex === 5683)
+    return 'Heartstone'
+  if (spLower.includes('446a5060') || rec.base?.prototype === 15204 || rec.base?.nameIndex === 5685)
+    return 'Lava Rock'
+  if (spLower.includes('1210de31') || rec.base?.prototype === 10145 || rec.base?.nameIndex === 3609)
+    return 'Passion Root'
+  if (spLower.includes('26ac1c90') || rec.base?.prototype === 15205 || rec.base?.nameIndex === 5686)
+    return 'Olive Branch'
+  if (
+    spLower.includes('44f862b4') ||
+    rec.base?.prototype === 15151 ||
+    rec.base?.prototype === 15221 ||
+    rec.base?.prototype === 15224 ||
+    rec.base?.nameIndex === 5684
+  )
+    return 'Ruby'
+  if (spLower.includes('9ab405ca') || rec.base?.prototype === 15207 || rec.base?.nameIndex === 5687)
+    return 'Black Diamond'
+  if (
+    spLower.includes('0432a08a') ||
+    spLower.includes('1d0a69df') ||
+    rec.base?.prototype === 15206 ||
+    rec.base?.nameIndex === 5688
+  )
+    return 'Geode'
+  if (rec.base?.prototype === 15201 || rec.base?.nameIndex === 5682) return "Li'tani"
+  if (rec.base?.prototype === 15210 || rec.base?.nameIndex === 5691) return 'Mnura Coin'
+  if (spLower.includes('63cd9da0')) return 'Virgil'
+  if (spLower.includes('afd80937')) return 'Sogg Mead Mug'
+  if (spLower.includes('fc519f79')) return 'Magnus'
+  if (spLower.includes('ec9330e4')) return 'Raven'
+  if (spLower.includes('5539e886')) return 'Loghaire Thunder Stone'
+  if (spLower.includes('e90e8753')) return 'Arronax'
+  if (spLower.includes('cb2ad2c9')) return 'Jayna Stiles'
+  if (spLower.includes('3e7f79b1')) return 'Dante'
+  if (spLower.includes('e07079e8')) return 'Geoffrey Tarrelond-Ashe'
+  if (spLower.includes('4815e655')) return 'Worthless Mutt'
+  if (spLower.includes('6657c4ad')) return 'Torian Kel'
+  if (spLower.includes('6d349471') || spLower.includes('4b467a53')) return 'Vollinger'
+  if (spLower.includes('32d4bd4e')) return 'Sebastian'
+  if (spLower.includes('98f7dae0')) return 'Franklin Payne'
+  if (spLower.includes('7ecfbfc3')) return "Z'an Al'urin"
+  if (spLower.includes('5ce10335')) return 'Gorgoth'
+  if (spLower.includes('7681b1d3')) return 'Kraka-tur'
+  if (spLower.includes('88ebc896')) return 'The Bane of Kree'
+  const base = rec.base
+  const fallback = base?.type === 'Container' ? 'Chest' : base?.type === 'Portal' ? 'Door' : (base?.type ?? 'Object')
+  const binding = b.lookupEntityDialogueBinding(rec.sourcePath)
+  if (binding) {
+    const byBindDesc = b.resolveRetailDescription(binding.descIndex ?? null, null, '')
+    if (byBindDesc && !/^Shopkeeper\s*\d*$/i.test(byBindDesc)) return byBindDesc
+    const byBindName = b.resolveRetailDescription(binding.nameIndex ?? null, null, '')
+    if (byBindName && !/^Shopkeeper\s*\d*$/i.test(byBindName)) return byBindName
+    if (byBindDesc) return byBindDesc
+  }
+  const byCritter = b.resolveRetailDescription(rec.critter?.descUnknown ?? null, null, '')
+  if (byCritter) return byCritter
+  const byNameIdx = b.resolveRetailDescription(base?.nameIndex ?? null, null, '')
+  const isPlaceholderDesc = (s: string) => /^Generic Item\b|^Written Item\b|^Item$/i.test(s.trim())
+  const byItem = b.resolveRetailDescription(
+    rec.item?.descriptionUnknown ?? rec.item?.descriptionEffects ?? null,
+    null,
+    '',
+  )
+  if (byItem && !(isPlaceholderDesc(byItem) && byNameIdx)) return byItem
+  const byBase = b.resolveRetailDescription(base?.descIndex ?? null, base?.prototype ?? null, '')
+  if (byBase && !(isPlaceholderDesc(byBase) && byNameIdx)) return byBase
+  return byNameIdx || byItem || byBase || fallback
+}
+
+export function enrichItemLabel(b: AuthoritativeGuiBridge, rawLabel: string | undefined, prototypeId?: number, entityId?: string): string {
+  const clean = (rawLabel ?? '').trim()
+  if (entityId) {
+    const idLower = entityId.toLowerCase()
+    if (idLower.includes('6b6f22e4')) return "Kryggird's Falchion"
+    if (idLower.includes('cfd5ed68')) return 'The Vendigroth Device'
+    if (idLower.includes('99609a59')) return "The Warven's Crystal"
+    if (idLower.includes('3de88d4c')) return "Pelojian's Amulet"
+    if (idLower.includes('08ec7bf7')) return "Torian Kel's Ancestral Sword"
+    if (idLower.includes('87ace252')) return 'Ceremonial Silver Dagger'
+    if (idLower.includes('fd3227ac')) return 'Void Ring'
+    if (idLower.includes('92f034ea')) return 'Heartstone'
+    if (idLower.includes('446a5060')) return 'Lava Rock'
+    if (idLower.includes('1210de31')) return 'Passion Root'
+    if (idLower.includes('26ac1c90')) return 'Olive Branch'
+    if (idLower.includes('44f862b4')) return 'Ruby'
+    if (idLower.includes('9ab405ca')) return 'Black Diamond'
+    if (idLower.includes('0432a08a') || idLower.includes('1d0a69df')) return 'Geode'
+  }
+  if (clean.startsWith('crafted:')) {
+    return clean
+      .slice(8)
+      .replace(/[-_]+/g, ' ')
+      .replace(/\b\w/g, c => c.toUpperCase())
+  }
+  const genericNames = new Set([
+    '',
+    'Item',
+    'Generic',
+    'Food',
+    'Weapon',
+    'Armor',
+    'Written',
+    'Written item',
+    'Scroll',
+    'Key',
+    'Ammo',
+  ])
+  if (clean && !genericNames.has(clean)) return clean
+  if (entityId) {
+    const entities = (b.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } })
+      .world?.entityManager?.entities
+    if (entities && typeof entities.values === 'function') {
+      for (const ent of entities.values()) {
+        const e = ent as { id?: string; sourcePath?: string }
+        if (e?.sourcePath === entityId || e?.id === entityId) {
+          const resolved = b.resolveEntityDisplayName(ent)
+          if (resolved && !genericNames.has(resolved)) return resolved
+          break
+        }
+      }
+    }
+  }
+  if (prototypeId !== undefined) {
+    const resolved = b.resolveRetailDescription(null, prototypeId, '')
+    if (resolved) return resolved
+  }
+  return clean || 'Item'
+}
+
+export function mapStartingShopSnapItem(b: AuthoritativeGuiBridge, it: {
+  readonly id: string
+  readonly name: string
+  readonly quantity: number
+  readonly category: string
+}): ItemRow | null {
+  const consumed = b.consumedShopQuantities.get(it.id) ?? 0
+  const lower = it.name.toLowerCase()
+  if (lower.startsWith('arrows')) {
+    const total = it.quantity * 20 - consumed
+    if (total <= 0) return null
+    return { id: it.id, label: 'Arrow', quantity: total, type: 'Ammo', prototypeId: 7001 }
+  }
+  if (lower.startsWith('bullets')) {
+    const total = it.quantity * 20 - consumed
+    if (total <= 0) return null
+    return { id: it.id, label: 'Bullet', quantity: total, type: 'Ammo', prototypeId: 7002 }
+  }
+  const rem = it.quantity - consumed
+  if (rem <= 0) return null
+  if (lower.includes('revolver'))
+    return { id: it.id, label: 'Revolver', quantity: rem, type: 'Weapon', prototypeId: 6041 }
+  if (lower.includes('short bow'))
+    return { id: it.id, label: 'Short Bow', quantity: rem, type: 'Weapon', prototypeId: 6014 }
+  if (lower.includes('rapier'))
+    return { id: it.id, label: 'Rapier', quantity: rem, type: 'Weapon', prototypeId: 6011 }
+  if (lower.includes('dagger'))
+    return { id: it.id, label: 'Dagger', quantity: rem, type: 'Weapon', prototypeId: 6001 }
+  if (lower.includes('leather armor'))
+    return { id: it.id, label: 'Leather Armor', quantity: rem, type: 'Armor', prototypeId: 8005 }
+  if (lower.includes('cloak') || lower.includes('jacket'))
+    return { id: it.id, label: it.name, quantity: rem, type: 'Armor', prototypeId: 8001 }
+  if (lower.includes('lockpick'))
+    return { id: it.id, label: 'Lockpicks', quantity: rem, type: 'Generic', prototypeId: 12004 }
+  if (lower.includes('schematic'))
+    return { id: it.id, label: it.name, quantity: rem, type: 'Generic', prototypeId: 15180 }
+  return { id: it.id, label: it.name, quantity: rem, type: 'Food', prototypeId: 10040 }
+}
+
+export function getUnifiedInventoryItems(b: AuthoritativeGuiBridge): ItemRow[] {
+  const native = b.latestInventory?.items ?? []
+  const snap = b.controller.viewModel.snapshot
+  const snapItems = snap?.actor.inventory ?? []
+  const shopDone = snap?.actor.startingShopCompleted === true
+  const baseRows: ItemRow[] =
+    native.length > 0
+      ? native.map(it => ({
+          ...it,
+          label: b.enrichItemLabel(it.label, it.prototypeId, it.id),
+        }))
+      : snapItems
+          .filter(it => !it.id.startsWith('crafted-crafted:') && !it.id.startsWith('shop-start:'))
+          .filter(it => !(shopDone && (it.id === 'starter-dagger-0' || it.id === 'starter-salve-0')))
+          .map(it => {
+            const rem = it.quantity - (b.consumedShopQuantities.get(it.id) ?? 0)
+            return {
+              id: it.id,
+              label: b.enrichItemLabel(it.name, undefined, it.id),
+              quantity: rem,
+              type: it.category,
+            }
+          })
+          .filter(it => (it.quantity ?? 1) > 0)
+  const seen = new Set(baseRows.map(r => r.id))
+  for (const it of snapItems) {
+    if (it.id.startsWith('shop-start:') && !seen.has(it.id)) {
+      const mapped = b.mapStartingShopSnapItem(it)
+      if (mapped) {
+        seen.add(mapped.id)
+        baseRows.push(mapped)
+      }
+    }
+  }
+  for (const extra of b.lootedRetailItems) {
+    if (!seen.has(extra.id)) {
+      seen.add(extra.id)
+      baseRows.push(extra)
+    }
+  }
+  const equippedSlotByItem = new Map<string, EquipmentSlot>()
+  for (const [slot, item] of b.localEquippedSlots.entries()) {
+    equippedSlotByItem.set(item.id, slot)
+  }
+  return baseRows.map(row => {
+    const localSlot = equippedSlotByItem.get(row.id)
+    return localSlot && !row.equippedSlot ? { ...row, equippedSlot: localSlot } : row
+  })
+}
+
+export function inferEquipmentSlot(b: AuthoritativeGuiBridge, item: { label: string; type?: string }): EquipmentSlot | null {
+  const l = item.label.toLowerCase()
+  const t = (item.type ?? '').toLowerCase()
+  if (
+    t === 'weapon' ||
+    /dagger|sword|axe|mace|hammer|staff|bow|rifle|pistol|gun|revolver|flintlock|rapier|blade|falchion/.test(l)
+  )
+    return 'weapon'
+  if (l.includes('shield')) return 'shield'
+  if (
+    l.includes('helmet') ||
+    l.includes('helm') ||
+    l.includes('hat') ||
+    /\bcap\b/.test(l) ||
+    l.includes('chapeau') ||
+    l.includes('spectacle') ||
+    l.includes('glasses') ||
+    l.includes('goggle') ||
+    l.includes('eye gear')
+  )
+    return 'helmet'
+  if (l.includes('glove') || l.includes('gauntlet')) return 'gauntlets'
+  if (l.includes('boot') || l.includes('shoe')) return 'boots'
+  if (l.includes('amulet') || l.includes('medallion') || l.includes('necklace')) return 'medallion'
+  if (l.includes('ring'))
+    return b.localEquippedSlots.has('ring1') && !b.localEquippedSlots.has('ring2') ? 'ring2' : 'ring1'
+  if (t === 'armor' || /jacket|suit|coat|robe|armor|leather|mail|\bplate\b|dress/.test(l)) return 'torso'
+  return null
+}
+
+export function bindRecruitedFollowerEntity(b: AuthoritativeGuiBridge, name: string): void {
+  if (b.recruitedFollowerEntities.has(name)) return
+  const clientAny = b.client as unknown as {
+    world?: { entityManager?: { entities?: Map<string, unknown> } }
+    map?: {
+      getSectorFromLocation?: (loc: unknown) => {
+        getTileFromLocation?: (loc: unknown) => unknown
+        removeEntityFromTile?: (tile: unknown, ent: unknown) => void
+      } | null
+    }
+    player?: unknown
+  }
+  const entities = clientAny.world?.entityManager?.entities
+  if (!entities || typeof entities.values !== 'function') return
+  for (const ent of entities.values()) {
+    if (!ent || ent === clientAny.player) continue
+    const rec = ent as Record<string, unknown>
+    const sp = String(rec.sourcePath ?? '')
+    const disp = b.resolveEntityDisplayName(rec)
+    if (
+      (name === 'Virgil' && sp.includes('63CD9DA0')) ||
+      (name.toLowerCase().includes('sogg') && sp.includes('AFD80937')) ||
+      (name.toLowerCase().includes('magnus') && sp.includes('FC519F79')) ||
+      (name.toLowerCase().includes('raven') && sp.includes('EC9330E4')) ||
+      (name.toLowerCase().includes('loghaire') && sp.includes('5539E886')) ||
+      (name.toLowerCase().includes('arronax') && sp.includes('E90E8753')) ||
+      (name.toLowerCase().includes('jayna') && sp.includes('CB2AD2C9')) ||
+      (name.toLowerCase().includes('dante') && sp.includes('3E7F79B1')) ||
+      (name.toLowerCase().includes('geoffrey') && sp.includes('E07079E8')) ||
+      ((name.toLowerCase().includes('mutt') || name.toLowerCase().includes('dog')) && sp.includes('4815E655')) ||
+      (name.toLowerCase().includes('torian') && sp.includes('6657C4AD')) ||
+      (name.toLowerCase().includes('vollinger') && (sp.includes('6D349471') || sp.includes('4B467A53'))) ||
+      (name.toLowerCase().includes('sebastian') && sp.includes('32D4BD4E')) ||
+      ((name.toLowerCase().includes('franklin') || name.toLowerCase().includes('payne')) &&
+        sp.includes('98F7DAE0')) ||
+      ((name.toLowerCase().includes("z'an") || name.toLowerCase().includes('zan')) && sp.includes('7ECFBFC3')) ||
+      (name.toLowerCase().includes('bane') && sp.includes('88EBC896')) ||
+      (name.toLowerCase().includes('gorgoth') && sp.includes('5CE10335')) ||
+      (name.toLowerCase().includes('kraka') && sp.includes('7681B1D3')) ||
+      disp.toLowerCase() === name.toLowerCase()
+    ) {
+      const loc = (rec.base as { location?: unknown; flags?: { add?: (f: string) => void } } | undefined)?.location
+      const flags = (rec.base as { flags?: { add?: (f: string) => void } } | undefined)?.flags
+      flags?.add?.('NoBlock')
+      if (loc && clientAny.map?.getSectorFromLocation) {
+        const sec = clientAny.map.getSectorFromLocation(loc)
+        const tile = sec?.getTileFromLocation?.(loc)
+        if (tile) sec?.removeEntityFromTile?.(tile, rec)
+      }
+      b.recruitedFollowerEntities.set(name, rec)
+      if (!b.recruitedFollowerOrders.has(name)) b.recruitedFollowerOrders.set(name, 'follow')
+      break
+    }
+  }
+}
+
+export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?: readonly [number, number]): void {
+  if (b.recruitedNpcNames.size === 0) return
+  const clientAny = b.client as unknown as {
+    player?: { base?: { location?: { x: number; y: number } } }
+    map?: {
+      objectGroup?: unknown
+      isTileBlocked?: (x: number, y: number) => boolean
+      moveEntity?: (ent: unknown, prev: unknown, next: unknown) => void
+    }
+    scene?: { sortGroup?: (group: unknown) => void }
+  }
+  const pLoc =
+    forceSnapNear ??
+    (clientAny.player?.base?.location
+      ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
+      : null)
+  if (!pLoc || !clientAny.map) return
+
+  let idx = 0
+  const followOffsets: readonly (readonly [number, number])[] = [
+    [1, 1],
+    [-1, 1],
+    [2, 0],
+    [0, 2],
+    [-2, 0],
+    [1, -1],
+  ]
+  for (const name of b.recruitedNpcNames) {
+    b.bindRecruitedFollowerEntity(name)
+    if (b.recruitedFollowerOrders.get(name) === 'wait' && !forceSnapNear) continue
+    const ent = b.recruitedFollowerEntities.get(name)
+    if (!ent) continue
+    const base = ent.base as
+      | { location?: { x: number; y: number; set?: (xy: [number, number]) => void }; offset?: unknown }
+      | undefined
+    if (!base?.location) continue
+    const curX = Math.round(base.location.x)
+    const curY = Math.round(base.location.y)
+    const sameMap = ent.map === clientAny.map
+    const dist = Math.hypot(curX - pLoc[0], curY - pLoc[1])
+    if (!forceSnapNear && sameMap && dist <= 2.6) {
+      idx++
+      continue
+    }
+    ent.map = clientAny.map
+    let chosen: readonly [number, number] | null = null
+    for (let k = 0; k < followOffsets.length; k++) {
+      const [dx, dy] = followOffsets[(idx + k) % followOffsets.length]!
+      const cx = pLoc[0] + dx
+      const cy = pLoc[1] + dy
+      if (!clientAny.map.isTileBlocked || !clientAny.map.isTileBlocked(cx, cy)) {
+        chosen = [cx, cy]
+        break
+      }
+    }
+    if (!chosen) chosen = [pLoc[0] + 1, pLoc[1] + 1]
+    if (typeof base.location.set === 'function') {
+      base.location.set([chosen[0], chosen[1]])
+    } else {
+      base.location.x = chosen[0]
+      base.location.y = chosen[1]
+    }
+    const sprite = (
+      ent.visual as
+        | {
+            classes?: {
+              current?: {
+                sprite?: {
+                  addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void
+                  iso?: { visible?: boolean }
+                }
+              }
+            }
+          }
+        | undefined
+    )?.classes?.current?.sprite
+    if (sprite?.addToScene && clientAny.map.objectGroup) {
+      sprite.addToScene(clientAny.map.objectGroup, chosen[0] * 40, chosen[1] * 40, 0, base.offset ?? null)
+      if (sprite.iso) sprite.iso.visible = true
+      clientAny.scene?.sortGroup?.(clientAny.map.objectGroup)
+    }
+    idx++
+  }
+}

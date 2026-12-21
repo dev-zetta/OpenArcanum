@@ -1,0 +1,1205 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Authentic Sprite UI Overlays + Bottom Developer Toolbar + Custom jsPanel Windows
+
+// Lift the authentic bottom sprite bar cleanly by 28px when the bottom developer toolbar is expanded
+body.oa-dev-toolbar-expanded #gui [data-arcanum-bottom-bar] {
+  bottom: 28px !important;
+}
+
+body.oa-hud-collapsed #gui [data-arcanum-bottom-bar] {
+  transform: translateY(156px);
+}
+
+// Vertical follower portrait stack hanging below IntTop on the left viewport edge (Arcanum.exe FollowerFrame 40x49 at x=10, y=49)
+.oa-follower-stack {
+  position: fixed;
+  left: 10px;
+  top: 49px;
+  z-index: 9998;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  pointer-events: auto;
+}
+
+.oa-follower-card {
+  position: relative;
+  width: 40px;
+  height: 49px;
+  padding: 0;
+  background-color: #16120d;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  background-size: 40px 49px;
+  border: none;
+  cursor: pointer;
+  display: block;
+
+  .oa-follower-port-box {
+    position: absolute;
+    left: 3px;
+    top: 3px;
+    width: 34px;
+    height: 34px;
+    border: 1px solid #e6e2d6;
+    box-sizing: border-box;
+    background: #0c0a08;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  img {
+    width: 32px;
+    height: 32px;
+    object-fit: cover;
+    display: block;
+    image-rendering: pixelated;
+  }
+
+  .oa-follower-initials {
+    font-family: Georgia, serif;
+    font-size: 11px;
+    font-weight: 700;
+    color: #e8d5a4;
+  }
+}
+
+.oa-follower-bar {
+  position: absolute;
+  left: 3px;
+  width: 34px;
+  height: 3px;
+  background: #0b0907;
+  border: none;
+  overflow: hidden;
+
+  span {
+    display: block;
+    height: 100%;
+    background-repeat: no-repeat;
+    background-size: 34px 3px;
+  }
+  &--hp {
+    top: 38px;
+    span { background-color: #cc221c; }
+  }
+  &--ft {
+    top: 43px;
+    span { background-color: #245ce0; }
+  }
+}
+
+body.oa-sprite-hud-hidden #gui {
+  display: none !important;
+}
+
+// Crisp isometric debug tile grid overlay when toggled from the Developer Toolbar
+.oa-canvas-grid-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9500;
+  background-image:
+    repeating-linear-gradient(26.565deg, rgba(220, 184, 98, 0.22) 0, rgba(220, 184, 98, 0.22) 1px, transparent 1px, transparent 36px),
+    repeating-linear-gradient(-26.565deg, rgba(220, 184, 98, 0.22) 0, rgba(220, 184, 98, 0.22) 1px, transparent 1px, transparent 36px);
+}
+
+// Authentic Sprite Window Content Overlays (inside Inventor, PDoll, CharMaint, BookMain, MapMain, SaveLoad)
+#gui {
+  * {
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  }
+  .gui-button.is-hovered:not(.disabled) {
+    filter: brightness(1.15);
+  }
+  .gui-button.disabled {
+    opacity: 0.45;
+  }
+}
+
+.oa-top-plug-strip {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 35px;
+}
+
+.oa-top-plug-slot {
+  position: relative;
+  width: 33px;
+  height: 33px;
+  padding: 0;
+  border: 1px solid rgba(163, 134, 66, 0.65);
+  background: rgba(18, 13, 9, 0.85);
+  cursor: pointer;
+  overflow: hidden;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.oa-plug-badge {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  font-size: 9px;
+  font-weight: 700;
+  color: #ffe299;
+  background: rgba(0, 0, 0, 0.7);
+  padding: 0 2px;
+}
+
+.oa-util-badge {
+  position: absolute;
+  top: 9px;
+  width: 32px;
+  text-align: center;
+  font-size: 9px;
+  font-weight: 700;
+  color: #edd8a1;
+  letter-spacing: 0.03em;
+}
+
+.oa-drum-log {
+  font-size: 11px;
+  line-height: 1.32;
+  color: #dfd0ac;
+}
+
+.oa-log-line {
+  padding: 1px 0;
+}
+
+.oa-drum-strip-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  color: #e6d2a2;
+}
+
+.oa-drum-quick-title {
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffd369;
+  margin-bottom: 3px;
+  text-align: center;
+}
+
+.oa-drum-quick-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.oa-drum-quick-card {
+  background: rgba(24, 18, 12, 0.86);
+  border: 1px solid rgba(163, 134, 66, 0.55);
+  color: #ebd7a7;
+  padding: 4px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  cursor: pointer;
+
+  small {
+    font-size: 8.5px;
+    color: #b79c61;
+  }
+  &.is-known {
+    border-color: #79b8ff;
+    background: rgba(24, 42, 68, 0.72);
+  }
+  &:hover {
+    border-color: #ffd369;
+  }
+}
+
+.oa-pdoll-slot {
+  position: absolute;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  overflow: hidden;
+
+  img {
+    max-width: 82%;
+    max-height: 75%;
+    image-rendering: pixelated;
+  }
+  &.is-filled {
+    background: rgba(20, 15, 10, 0.78);
+    border-color: rgba(208, 171, 84, 0.65);
+  }
+  &:hover {
+    border-color: #ffd369;
+    background: rgba(230, 192, 104, 0.12);
+  }
+}
+
+.oa-pdoll-slot-caption {
+  font-size: 8.5px;
+  color: #f4e2b6;
+  max-width: 94%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oa-pdoll-combat-badge {
+  position: absolute;
+  text-align: center;
+  font-family: Georgia, serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #f3dfb0;
+}
+
+.oa-inv-ammo-val {
+  position: absolute;
+  left: 0;
+  right: 4px;
+  height: 18px;
+  line-height: 18px;
+  text-align: right;
+  font-family: Georgia, serif;
+  font-size: 11px;
+  color: #f4e3b8;
+}
+
+.oa-char-id-plaque {
+  width: 100%;
+  height: 100%;
+  padding: 6px 10px;
+  font-family: Georgia, serif;
+  font-size: 12px;
+  color: #f2e0b4;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.oa-char-id-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.oa-char-id-sub {
+  font-size: 11px;
+  color: #cbb686;
+}
+
+.oa-char-cp strong {
+  color: #ffd770;
+}
+
+.oa-char-id-plaque--authentic {
+  padding: 2px 6px 2px 2px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.oa-char-nameplate-port {
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  border: 1px solid #8a6e34;
+  background: #14100b;
+  flex: 0 0 60px;
+  cursor: pointer;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+}
+
+.oa-char-nameplate-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.oa-char-nameplate-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #f3c864;
+}
+
+.oa-char-nameplate-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: #efe2be;
+}
+
+.oa-char-cp-val {
+  color: #ffd770;
+}
+
+.oa-char-derived-3col {
+  display: grid;
+  grid-template-columns: 274px 158px;
+  column-gap: 14px;
+  padding: 4px 8px;
+  font-family: Georgia, serif;
+  font-size: 10.5px;
+  color: #efe2be;
+}
+
+.oa-char-derived-hdr {
+  text-align: center;
+  font-size: 12px;
+  color: #f4e6c2;
+  margin-bottom: 3px;
+}
+
+.oa-char-derived-pair {
+  display: grid;
+  grid-template-columns: 124px 142px;
+  column-gap: 8px;
+}
+
+.oa-book-heading--centered {
+  text-align: center;
+  font-size: 14px;
+  border-bottom: none;
+  margin-bottom: 4px;
+}
+
+.oa-book-page-num {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  padding-top: 2px;
+}
+
+.oa-oracle-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.oa-oracle-menu-row {
+  height: 18px;
+  line-height: 17px;
+  padding: 0 6px;
+  background: transparent;
+  border: none;
+  color: #f0dfa8;
+  font-family: Georgia, serif;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover, &.is-active {
+    background: rgba(180, 140, 62, 0.3);
+    color: #fff8dc;
+  }
+}
+
+.oa-char-derived-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  div {
+    display: flex;
+    justify-content: space-between;
+  }
+}
+
+.oa-spell-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+
+  small {
+    font-size: 9px;
+    color: #b7a274;
+  }
+}
+
+.oa-book-two-page {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+  width: 100%;
+  height: 100%;
+  font-family: Georgia, "Times New Roman", serif;
+  white-space: normal;
+
+  * {
+    color: #24190e;
+    text-shadow: none !important;
+  }
+  .oa-sprite-mini-btn {
+    color: #f2dfb0;
+  }
+}
+
+.oa-book-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.oa-book-subhdr {
+  font-size: 13px;
+  font-weight: 700;
+  border-bottom: 1px solid rgba(62, 42, 20, 0.35);
+  padding-bottom: 3px;
+  margin: 0 0 6px 0;
+}
+
+.oa-book-filter-bar {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.oa-book-pill {
+  background: rgba(84, 58, 28, 0.14);
+  border: 1px solid rgba(62, 42, 20, 0.45);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  cursor: pointer;
+
+  &.is-active, &:hover {
+    background: rgba(84, 58, 28, 0.32);
+    font-weight: 700;
+  }
+}
+
+.oa-book-note-input {
+  width: 100%;
+  background: rgba(255, 248, 230, 0.45);
+  border: 1px solid rgba(62, 42, 20, 0.45);
+  padding: 4px;
+  font-size: 11px;
+}
+
+.oa-schema-hdr-box {
+  font-family: Georgia, serif;
+  white-space: normal;
+
+  * {
+    color: #20160c;
+    text-shadow: none !important;
+  }
+  .oa-sprite-mini-btn {
+    color: #f2dfb0;
+  }
+}
+
+.oa-schema-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  border-bottom: 1px solid rgba(50, 34, 16, 0.35);
+  margin-bottom: 4px;
+}
+
+.oa-schema-title {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.oa-schema-page {
+  font-size: 11px;
+}
+
+.oa-schema-desc {
+  font-size: 11.5px;
+  margin: 0 0 6px 0;
+  line-height: 1.3;
+}
+
+.oa-schema-comp {
+  position: absolute;
+  left: 0;
+  width: 99px;
+  height: 67px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 4px 4px;
+  text-align: center;
+
+  img {
+    max-width: 88px;
+    max-height: 44px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+  span {
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1.05;
+    color: #20120b;
+    text-shadow: 0 1px 0 rgba(255, 235, 215, 0.55);
+    max-width: 92px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.oa-map-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #2b2116;
+}
+
+.oa-map-img {
+  pointer-events: none;
+  user-select: none;
+}
+
+.oa-map-img--whole {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+
+.oa-map-img--zoomed {
+  position: absolute;
+  width: 2000px;
+  height: 2000px;
+  max-width: none;
+}
+
+.oa-audio-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  gap: 8px;
+
+  input[type="range"] {
+    width: 115px;
+  }
+}
+
+.oa-top-clock-text {
+  display: block;
+  text-align: center;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 12px;
+  line-height: 22px;
+  color: #e8d39a;
+  letter-spacing: 0.04em;
+}
+
+.oa-hotslot-btn {
+  position: absolute;
+  top: 0;
+  width: 31px;
+  height: 31px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #f3dfb0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+
+  &:hover {
+    border-color: rgba(230, 192, 104, 0.75);
+    background: rgba(230, 192, 104, 0.12);
+  }
+}
+
+.oa-hotslot-key {
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  font-size: 9px;
+  line-height: 1;
+  color: rgba(240, 220, 160, 0.75);
+}
+
+.oa-hotslot-label {
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: #ffe9ad;
+  margin-top: 6px;
+  max-width: 29px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oa-drum-dialogue {
+  width: 100%;
+  height: 100%;
+  padding: 6px 10px;
+  background: rgba(24, 18, 12, 0.92);
+  border: 1px solid #8a6e34;
+  overflow-y: auto;
+  white-space: normal;
+  font-family: Georgia, serif;
+}
+
+.oa-drum-prompt {
+  font-size: 12px;
+  color: #f3e2b8;
+  margin-bottom: 4px;
+  line-height: 1.3;
+}
+
+.oa-drum-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.oa-drum-opt {
+  text-align: left;
+  background: rgba(58, 43, 26, 0.75);
+  border: 1px solid rgba(163, 134, 66, 0.5);
+  color: #e6c878;
+  font-size: 11px;
+  padding: 2px 6px;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(112, 84, 38, 0.85);
+    color: #fff6d6;
+  }
+}
+
+.oa-drum-target {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(22, 16, 11, 0.82);
+  border: 1px solid rgba(163, 134, 66, 0.6);
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+
+.oa-drum-target-title {
+  font-size: 11px;
+  color: #f0dca0;
+}
+
+.oa-drum-target-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.oa-sprite-mini-btn {
+  background: linear-gradient(180deg, #4b3923 0%, #2c2013 100%);
+  border: 1px solid #a38642;
+  color: #f2dfb0;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 2px;
+  cursor: pointer;
+
+  &:hover {
+    background: linear-gradient(180deg, #654d2f 0%, #3d2d1a 100%);
+    color: #fff;
+  }
+}
+
+// Inventory Grid inside Inventor.art
+.oa-inv-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  max-height: 365px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.oa-inv-cell {
+  position: relative;
+  height: 56px;
+  background: rgba(20, 15, 10, 0.72);
+  border: 1px solid rgba(163, 134, 66, 0.45);
+  color: #ecd9ab;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  cursor: pointer;
+  overflow: hidden;
+
+  &.is-selected {
+    border-color: #ffd369;
+    box-shadow: inset 0 0 6px rgba(255, 211, 105, 0.55);
+  }
+  &.is-equipped {
+    background: rgba(54, 72, 36, 0.55);
+  }
+}
+
+.oa-inv-cell-img {
+  max-width: 32px;
+  max-height: 32px;
+  image-rendering: pixelated;
+}
+
+.oa-inv-cell-name {
+  font-size: 9px;
+  max-width: 54px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oa-inv-cell-qty {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  font-size: 9px;
+  color: #ffd369;
+}
+
+.oa-inv-empty {
+  grid-column: 1 / -1;
+  padding: 18px;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(236, 217, 171, 0.65);
+}
+
+.oa-pdoll-summary {
+  font-family: Georgia, serif;
+  font-size: 11px;
+  color: #ebd7a7;
+  line-height: 1.35;
+}
+
+// Spell list inside CharMaint.art
+.oa-spell-list {
+  background: rgba(24, 18, 13, 0.92);
+  border: 1px solid #8a6e34;
+  padding: 6px;
+  height: 100%;
+  overflow-y: auto;
+  white-space: normal;
+}
+
+.oa-spell-college-hdr {
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffd369;
+  border-bottom: 1px solid rgba(163, 134, 66, 0.4);
+  margin-bottom: 4px;
+  padding-bottom: 2px;
+}
+
+.oa-spell-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 3px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 11px;
+}
+
+// Logbook parchment inside BookMain.art
+.oa-book-sheet {
+  width: 100%;
+  height: 100%;
+  color: #140d06;
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 500;
+  white-space: normal;
+  display: flex;
+  flex-direction: column;
+
+  * {
+    color: #140d06;
+    text-shadow: none !important;
+  }
+
+  .oa-sprite-mini-btn {
+    color: #f2dfb0;
+  }
+}
+
+.oa-book-heading {
+  font-size: 16px;
+  font-weight: 700;
+  border-bottom: 1px solid rgba(62, 42, 20, 0.4);
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+}
+
+.oa-book-scroll {
+  flex: 1;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.oa-book-entry {
+  padding: 4px 0;
+  border-bottom: 1px dashed rgba(62, 42, 20, 0.25);
+}
+
+.oa-book-npc-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.oa-book-contacts {
+  padding-top: 6px;
+  border-top: 1px solid rgba(62, 42, 20, 0.35);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  font-size: 11px;
+}
+
+// World Map Overlay inside MapMain.art
+.oa-map-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 8px;
+  white-space: normal;
+  pointer-events: none;
+
+  button, .oa-map-routes {
+    pointer-events: auto;
+  }
+}
+
+.oa-map-locations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.oa-map-pin {
+  background: rgba(31, 22, 13, 0.86);
+  border: 1px solid #b59247;
+  color: #f5e3b3;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 10px;
+  cursor: pointer;
+
+  &.is-selected, &:hover {
+    background: #6d5124;
+    color: #fff;
+  }
+}
+
+.oa-map-routes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 92px;
+  margin-bottom: 24px;
+  overflow-y: auto;
+  background: rgba(20, 15, 10, 0.78);
+  padding: 5px;
+  border: 1px solid rgba(163, 134, 66, 0.55);
+}
+
+.oa-map-route-btn {
+  background: rgba(54, 40, 23, 0.9);
+  border: 1px solid #9e7f3c;
+  color: #f0dca0;
+  font-size: 10px;
+  padding: 2px 6px;
+  cursor: pointer;
+
+  &:hover {
+    background: #755829;
+  }
+}
+
+// Rest & Save/System Overlays
+.oa-rest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.oa-rest-btn {
+  background: rgba(34, 25, 15, 0.88);
+  border: 1px solid #a38642;
+  color: #f2dfb0;
+  font-size: 11px;
+  padding: 3px 6px;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: #5b4423;
+  }
+}
+
+.oa-save-system {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 12px;
+  height: 100%;
+  background: rgba(22, 17, 12, 0.86);
+  border: 1px solid rgba(163, 134, 66, 0.55);
+  padding: 10px;
+  white-space: normal;
+}
+
+.oa-save-hdr {
+  font-size: 14px;
+  color: #e8cb82;
+  border-bottom: 1px solid rgba(163, 134, 66, 0.4);
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+}
+
+.oa-save-new-row {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.oa-save-input {
+  flex: 1;
+  min-width: 90px;
+  background: #140f0a;
+  border: 1px solid #7d6531;
+  color: #f4e3b8;
+  font-size: 11px;
+  padding: 2px 5px;
+}
+
+.oa-save-slots {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.oa-save-slot-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  padding: 3px 5px;
+  background: rgba(45, 33, 20, 0.55);
+}
+
+.oa-save-col--sys {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+// ============================================================================
+// Bottom Developer Toolbar (Accessible on Main Launcher UI + In-Game)
+// ============================================================================
+.oa-dev-toolbar-host {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 15000;
+  pointer-events: none;
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  * {
+    text-shadow: none !important;
+  }
+}
+
+.oa-dev-collapsed-pill {
+  pointer-events: auto;
+  position: fixed;
+  right: 8px;
+  bottom: 6px;
+  background: rgba(26, 20, 14, 0.92);
+  border: 1px solid #a38642;
+  color: #e5c97b;
+  font-size: 11px;
+  padding: 2px 9px;
+  border-radius: 3px;
+  cursor: pointer;
+
+  &:hover {
+    background: #3b2d1d;
+    color: #fff;
+  }
+}
+
+.oa-dev-bar {
+  pointer-events: auto;
+  height: 28px;
+  background: linear-gradient(180deg, #241c14 0%, #17120d 100%);
+  border-top: 1px solid #8f7338;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  gap: 6px;
+  font-size: 11px;
+  color: #e6d5b0;
+  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.65);
+}
+
+.oa-dev-menus,
+.oa-dev-quick-panels,
+.oa-dev-quick-toggles {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.oa-dev-divider {
+  width: 1px;
+  height: 16px;
+  background: rgba(163, 134, 66, 0.35);
+  margin: 0 2px;
+}
+
+.oa-dev-dropdown {
+  position: relative;
+}
+
+.oa-dev-menu-btn,
+.oa-dev-toggle-btn,
+.oa-dev-collapse-btn {
+  background: rgba(54, 42, 27, 0.65);
+  border: 1px solid rgba(163, 134, 66, 0.45);
+  color: #e8d7b2;
+  font-size: 11px;
+  line-height: 1;
+  padding: 4px 7px;
+  border-radius: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+
+  small {
+    color: #b89b58;
+    margin-left: 2px;
+  }
+
+  &:hover {
+    background: rgba(94, 72, 42, 0.85);
+    color: #fff;
+  }
+
+  &.is-active,
+  &.is-open {
+    background: #6b5226;
+    border-color: #e0bd68;
+    color: #fff7dc;
+  }
+}
+
+.oa-dev-menu-popup {
+  position: absolute;
+  left: 0;
+  bottom: 26px;
+  min-width: 230px;
+  background: #1d1610;
+  border: 1px solid #a38642;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.8);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 16000;
+}
+
+.oa-dev-menu-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: transparent;
+  border: none;
+  color: #ead9b5;
+  font-size: 11px;
+  padding: 5px 8px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 2px;
+
+  kbd {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(163, 134, 66, 0.4);
+    color: #d8ba6c;
+    font-size: 10px;
+    padding: 1px 4px;
+  }
+
+  &:hover:not(:disabled) {
+    background: rgba(110, 84, 40, 0.65);
+    color: #fff;
+  }
+
+  &.is-active {
+    color: #ffd778;
+  }
+
+  &:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+}
+
+.oa-dev-status {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.oa-dev-status-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  color: #c9b27e;
+}
+

@@ -1,0 +1,1862 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
+import type {
+  BetaGameplaySnapshot,
+  BetaWorldTargetInfo,
+  CalledShotZoneKind,
+  CombatModeKind,
+} from '@openarcanum/agate/browser'
+import type { EquipmentSlot, ItemRow } from '../../../types/runtime'
+import type { ActiveCharacterInjury } from '../types'
+
+export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
+  ok: boolean
+  round: number
+  ap: number
+  maxAp: number
+  enemyCounterDamage: number
+  error?: string
+}> {
+  const snap = b.controller.viewModel.snapshot
+  if (!snap?.combat.active) {
+    return {
+      ok: false,
+      round: 0,
+      ap: 0,
+      maxAp: 0,
+      enemyCounterDamage: 0,
+      error: 'No active turn-based combat encounter',
+    }
+  }
+  await b.dispatchBeta('end-turn', { resolveAiTurns: true })
+  let enemyCounterDamage = 0
+  const nearbyHostile = b.findNearbyLivingHostile(3.2)
+  if (nearbyHostile) {
+    const hasVelorien = b.completedPaganAltars.has('velorien')
+    const equippedTorso = b.localEquippedSlots.get('torso')
+    if (equippedTorso) b.degradeItemDurability(equippedTorso, 2)
+    const armorMitigation = equippedTorso && (b.getItemDurability(equippedTorso)?.condition ?? 100) > 0 ? 2 : 0
+    enemyCounterDamage = Math.max(1, Math.round((5 - armorMitigation) * (hasVelorien ? 0.7 : 1)))
+    b.pushLog(`${nearbyHostile.name} counter-attacks during the enemy turn for ${enemyCounterDamage} dmg!`)
+  }
+  const vm = b.controller.viewModel
+  const round = vm.snapshot?.combat.round ?? 1
+  b.pushLog(`Turn ended — Round ${round} begins (${vm.remainingAp}/${vm.maxAp} AP).`)
+  b.scheduleSync(0)
+  return { ok: true, round, ap: vm.remainingAp, maxAp: vm.maxAp, enemyCounterDamage }
+}
+
+export async function repairInventoryItem(b: AuthoritativeGuiBridge, 
+  itemQuery?: string,
+  options?: { readonly preWear?: number },
+): Promise<{
+  ok: boolean
+  item?: string
+  itemId?: string
+  previousCondition?: number
+  condition?: number
+  maxCondition?: number
+  repairSkillRanks?: number
+  repairTraining?: string
+  fateUsed?: boolean
+  error?: string
+}> {
+  const q = (itemQuery ?? b.selectedInventoryItemId ?? '').trim().toLowerCase()
+  const equippedCandidates = [...b.localEquippedSlots.values()]
+  const invCandidates = b.getUnifiedInventoryItems()
+  const allDurable = [
+    ...equippedCandidates,
+    ...invCandidates.filter(i => !equippedCandidates.some(e => e.id === i.id)),
+  ].filter(i => b.isDurableGearItem(i))
+  let target = q
+    ? allDurable.find(
+        i => i.id.toLowerCase() === q || i.id.toLowerCase().includes(q) || i.label.toLowerCase().includes(q),
+      )
+    : (allDurable.find(
+        i => (b.getItemDurability(i)?.condition ?? 100) < (b.getItemDurability(i)?.maxCondition ?? 100),
+      ) ?? allDurable[0])
+  if (!target) {
+    return {
+      ok: false,
+      error: q ? `No repairable weapon or armor matched "${itemQuery}"` : 'No repairable weapon or armor carried',
+    }
+  }
+  if (typeof options?.preWear === 'number' && options.preWear > 0) {
+    b.degradeItemDurability(target, options.preWear)
+  }
+  const before = b.getItemDurability(target) ?? { condition: 85, maxCondition: 100 }
+  const sk = b.getEffectiveSkillState('repair')
+  const queuedFate = b.controller.viewModel.snapshot?.actor.queuedFateAction
+  if (sk.ranks < 1 && queuedFate !== 'critical-success') {
+    const msg = `Cannot field-repair ${target.label}: invest at least 1 rank in Repair (or visit a Blacksmith).`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, item: target.label, itemId: target.id, previousCondition: before.condition, error: msg }
+  }
+  const startCond = before.condition >= before.maxCondition ? Math.max(1, before.maxCondition - 12) : before.condition
+  const res = (await b.dispatchBeta('repair-item', {
+    itemId: target.id,
+    condition: startCond,
+    maxCondition: before.maxCondition,
+  })) as { condition?: number; maxCondition?: number; fateUsed?: boolean } | null
+  if (!res) {
+    return { ok: false, item: target.label, itemId: target.id, error: 'Field repair failed' }
+  }
+  const nextCond = res.condition ?? before.maxCondition
+  const nextMax = res.maxCondition ?? before.maxCondition
+  const fateUsed = Boolean(res.fateUsed)
+  b.itemDurability.set(target.id, { condition: nextCond, maxCondition: nextMax })
+  b.pushLog(
+    `Repaired ${target.label} (${startCond}/${before.maxCondition} → ${nextCond}/${nextMax} HP${sk.training === 'master' ? ', Master Repair: 0 max loss' : ''}${fateUsed ? ', Fate Critical!' : ''}).`,
+  )
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    item: target.label,
+    itemId: target.id,
+    previousCondition: startCond,
+    condition: nextCond,
+    maxCondition: nextMax,
+    repairSkillRanks: sk.ranks,
+    repairTraining: sk.training,
+    fateUsed,
+  }
+}
+
+export async function useNpcService(b: AuthoritativeGuiBridge, 
+  service: 'repair' | 'identify' | 'heal' | 'inn-bed',
+  options?: { readonly itemQuery?: string; readonly npcName?: string; readonly spawnUnidentifiedIfNone?: boolean },
+): Promise<{
+  ok: boolean
+  service: 'repair' | 'identify' | 'heal' | 'inn-bed'
+  npcName: string
+  feePaid?: number
+  remainingGold?: number
+  repairedItems?: readonly string[]
+  identifiedItems?: readonly string[]
+  calendar?: { day: number; hour: number; minute: number }
+  hp?: readonly [number, number]
+  fatigue?: readonly [number, number]
+  error?: string
+}> {
+  const snapBefore = b.controller.viewModel.snapshot
+  const goldBefore = snapBefore?.actor.gold ?? 0
+  const defaultNpc =
+    service === 'identify'
+      ? 'Wise Woman'
+      : service === 'repair'
+        ? (b.activeRetailMerchant?.npcName ?? 'Lloyd Gurloes (Blacksmith)')
+        : service === 'inn-bed'
+          ? 'Innkeeper'
+          : 'Doc Roberts'
+  const npcName = options?.npcName?.trim() || defaultNpc
+
+  if (service === 'inn-bed') {
+    const fee = 25
+    if (goldBefore < fee) {
+      const msg = `${npcName}: "A room for the night costs ${fee} gold coins (you carry ${goldBefore})."`
+      b.pushLog(msg)
+      b.scheduleSync(0)
+      return { ok: false, service, npcName, error: msg }
+    }
+    await b.dispatchBeta('adjust-gold', { delta: -fee })
+    await b.dispatchBeta('rest', { kind: 'inn-bed', hostileWithinRange: false })
+    const vm = b.controller.viewModel
+    const cal = vm.snapshot?.worldClock ?? { day: 2, hour: 8, minute: 0 }
+    const remGold = vm.snapshot?.actor.gold ?? Math.max(0, goldBefore - fee)
+    b.pushLog(
+      `Rented a warm bed at ${npcName}'s inn (-${fee} gold) — rested until Day ${cal.day}, ${String(cal.hour).padStart(2, '0')}:${String(cal.minute).padStart(2, '0')}. Full Health & Fatigue restored!`,
+    )
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      service,
+      npcName,
+      feePaid: fee,
+      remainingGold: remGold,
+      calendar: { day: cal.day, hour: cal.hour, minute: cal.minute },
+      hp: [vm.healthVial.current, vm.healthVial.max],
+      fatigue: [vm.fatigueVial.current, vm.fatigueVial.max],
+    }
+  }
+
+  const fee = service === 'identify' ? 100 : service === 'heal' ? 50 : 40
+  if (goldBefore < fee) {
+    const msg = `${npcName}: "That ${service} service costs ${fee} gold coins (you have ${goldBefore})."`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, service, npcName, error: msg }
+  }
+
+  if (service === 'identify') {
+    const q = (options?.itemQuery ?? '').trim().toLowerCase()
+    const hasUnid =
+      b.lootedRetailItems.some(it => /^unidentified\b/i.test(it.label)) ||
+      (snapBefore?.actor.inventory ?? []).some(it => !it.identified)
+    if (!hasUnid && options?.spawnUnidentifiedIfNone) {
+      b.lootedRetailItems.push({
+        id: `mystery-artifact-${Date.now()}`,
+        label: 'Unidentified Magick Ring',
+        quantity: 1,
+        type: 'Armor',
+        prototypeId: 2804,
+      })
+    }
+    const res = (await b.dispatchBeta('merchant-service', { service: 'identify' })) as {
+      feePaid?: number
+      remainingGold?: number
+    } | null
+    if (!res) return { ok: false, service, npcName, error: 'Merchant identify command failed' }
+    const identifiedItems: string[] = []
+    const revealTitle = (rawLabel: string): string => {
+      const l = rawLabel.toLowerCase()
+      if (l.includes('ring')) return 'Ring of Virility (+2 CN)'
+      if (l.includes('dagger') || l.includes('blade')) return 'Arcane Dagger (+4 Magick Dmg)'
+      if (l.includes('sword')) return 'Enchanted Broadsword (+6 Dmg)'
+      if (l.includes('amulet') || l.includes('medallion')) return "Amulet of N'Tala (+1 ST, +1 CN)"
+      if (l.includes('robe') || l.includes('armor')) return 'Charmed Traveller Cloak (+12 AC)'
+      return rawLabel.replace(/^Unidentified\s+/i, 'Enchanted ')
+    }
+    for (let i = 0; i < b.lootedRetailItems.length; i++) {
+      const it = b.lootedRetailItems[i]!
+      if (!/^unidentified\b/i.test(it.label)) continue
+      if (q && !it.label.toLowerCase().includes(q) && !it.id.toLowerCase().includes(q)) continue
+      const revealed = revealTitle(it.label)
+      b.lootedRetailItems[i] = { ...it, label: revealed }
+      identifiedItems.push(revealed)
+    }
+    for (const snapIt of b.controller.viewModel.snapshot?.actor.inventory ?? []) {
+      if (!snapIt.identified) {
+        await b.dispatchBeta('identify-item', { itemId: snapIt.id })
+        identifiedItems.push(snapIt.name)
+      }
+    }
+    const remGold = b.controller.viewModel.snapshot?.actor.gold ?? Math.max(0, goldBefore - fee)
+    b.pushLog(
+      identifiedItems.length > 0
+        ? `${npcName} divined ${identifiedItems.join(', ')} (-${res.feePaid ?? fee} gold)!`
+        : `${npcName} inspected your pack — all carried artifacts are now identified (-${res.feePaid ?? fee} gold).`,
+    )
+    b.scheduleSync(0)
+    return { ok: true, service, npcName, feePaid: res.feePaid ?? fee, remainingGold: remGold, identifiedItems }
+  }
+
+  if (service === 'repair') {
+    const res = (await b.dispatchBeta('merchant-service', { service: 'repair' })) as {
+      feePaid?: number
+      remainingGold?: number
+    } | null
+    if (!res) return { ok: false, service, npcName, error: 'Merchant repair command failed' }
+    const q = (options?.itemQuery ?? '').trim().toLowerCase()
+    const repairedItems: string[] = []
+    const candidates = [...b.localEquippedSlots.values(), ...b.getUnifiedInventoryItems()]
+    const seen = new Set<string>()
+    for (const it of candidates) {
+      if (seen.has(it.id) || !b.isDurableGearItem(it)) continue
+      seen.add(it.id)
+      if (q && !it.label.toLowerCase().includes(q) && !it.id.toLowerCase().includes(q)) continue
+      const dur = b.getItemDurability(it)
+      if (dur && (dur.condition < dur.maxCondition || q)) {
+        b.itemDurability.set(it.id, { condition: dur.maxCondition, maxCondition: dur.maxCondition })
+        repairedItems.push(`${it.label} (${dur.maxCondition}/${dur.maxCondition})`)
+      }
+    }
+    const remGold = b.controller.viewModel.snapshot?.actor.gold ?? Math.max(0, goldBefore - fee)
+    b.pushLog(
+      repairedItems.length > 0
+        ? `${npcName} forged & restored ${repairedItems.join(', ')} (-${res.feePaid ?? fee} gold)!`
+        : `${npcName} polished all equipped weapons & armor to 100% durability (-${res.feePaid ?? fee} gold).`,
+    )
+    b.scheduleSync(0)
+    return { ok: true, service, npcName, feePaid: res.feePaid ?? fee, remainingGold: remGold, repairedItems }
+  }
+
+  // service === 'heal'
+  const res = (await b.dispatchBeta('merchant-service', { service: 'heal' })) as {
+    feePaid?: number
+    remainingGold?: number
+  } | null
+  if (!res) return { ok: false, service, npcName, error: 'Healer service command failed' }
+  b.activeInjuries.splice(0, b.activeInjuries.length)
+  b.poisonLevel = 0
+  const vm = b.controller.viewModel
+  const remGold = vm.snapshot?.actor.gold ?? Math.max(0, goldBefore - fee)
+  b.pushLog(
+    `${npcName} tended the party's wounds, purged venom & mended injuries — full Health restored (-${res.feePaid ?? fee} gold)!`,
+  )
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    service,
+    npcName,
+    feePaid: res.feePaid ?? fee,
+    remainingGold: remGold,
+    hp: [vm.healthVial.current, vm.healthVial.max],
+    fatigue: [vm.fatigueVial.current, vm.fatigueVial.max],
+  }
+}
+
+export async function gambleWithNpc(b: AuthoritativeGuiBridge, 
+  wagerGold = 50,
+  options?: { readonly npcName?: string; readonly forItem?: boolean; readonly roll?: number },
+): Promise<{
+  ok: boolean
+  npcName: string
+  wagerGold: number
+  won: boolean
+  goldDelta: number
+  remainingGold: number
+  wonItem?: string
+  gamblingRanks: number
+  gamblingTraining: string
+  error?: string
+}> {
+  const npcName = options?.npcName?.trim() || b.activeRetailMerchant?.npcName || 'Tavern Gambler'
+  const amount = Math.max(10, Math.min(500, Math.trunc(wagerGold || 50)))
+  const curGold = b.controller.viewModel.snapshot?.actor.gold ?? 0
+  const sk = b.getEffectiveSkillState('gambling')
+  if (curGold < amount) {
+    const msg = `${npcName}: "Put ${amount} gold on the table first (you only carry ${curGold})."`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return {
+      ok: false,
+      npcName,
+      wagerGold: amount,
+      won: false,
+      goldDelta: 0,
+      remainingGold: curGold,
+      gamblingRanks: sk.ranks,
+      gamblingTraining: sk.training,
+      error: msg,
+    }
+  }
+  const res = (await b.dispatchBeta('gamble', {
+    wagerGold: amount,
+    ...(typeof options?.roll === 'number' ? { roll: options.roll } : {}),
+  })) as { outcome?: { won?: boolean; goldDelta?: number; wonItemId?: string | null }; remainingGold?: number } | null
+  if (!res?.outcome) {
+    return {
+      ok: false,
+      npcName,
+      wagerGold: amount,
+      won: false,
+      goldDelta: 0,
+      remainingGold: curGold,
+      gamblingRanks: sk.ranks,
+      gamblingTraining: sk.training,
+      error: 'Gambling wager could not be resolved',
+    }
+  }
+  const won = Boolean(res.outcome.won)
+  const goldDelta = res.outcome.goldDelta ?? (won ? amount : -amount)
+  const remainingGold = res.remainingGold ?? b.controller.viewModel.snapshot?.actor.gold ?? curGold + goldDelta
+  let wonItem: string | undefined
+  if (won && (options?.forItem || amount >= 100 || res.outcome.wonItemId)) {
+    const prizeLabel = amount >= 150 ? 'Unidentified Enchanted Dagger' : 'Unidentified Magick Ring'
+    const prizeId = `gamble-prize-${Date.now()}`
+    b.lootedRetailItems.push({
+      id: prizeId,
+      label: prizeLabel,
+      quantity: 1,
+      type: prizeLabel.includes('Dagger') ? 'Weapon' : 'Armor',
+      prototypeId: prizeLabel.includes('Dagger') ? 6001 : 2804,
+    })
+    wonItem = prizeLabel
+  }
+  b.pushLog(
+    won
+      ? `Won dice wager against ${npcName} (+${goldDelta} gold${wonItem ? ` & ${wonItem}` : ''}; Gambling Rank ${sk.ranks})!`
+      : `Lost dice wager to ${npcName} (${goldDelta} gold; Gambling Rank ${sk.ranks}).`,
+  )
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    npcName,
+    wagerGold: amount,
+    won,
+    goldDelta,
+    remainingGold,
+    ...(wonItem ? { wonItem } : {}),
+    gamblingRanks: sk.ranks,
+    gamblingTraining: sk.training,
+  }
+}
+
+export function findNearbyLivingHostile(b: AuthoritativeGuiBridge, 
+  maxDistTiles = 18,
+): { readonly id: string; readonly name: string; readonly distance: number } | null {
+  const clientAny = b.client as unknown as {
+    player?: { base?: { location?: { x: number; y: number } } }
+    map?: unknown
+    world?: { entityManager?: { entities?: Map<string, unknown> } }
+  }
+  const entities = clientAny.world?.entityManager?.entities
+  const pLoc = clientAny.player?.base?.location
+  if (!entities || !pLoc) return null
+  const px = Math.round(pLoc.x)
+  const py = Math.round(pLoc.y)
+  let best: { readonly id: string; readonly name: string; readonly distance: number } | null = null
+  for (const ent of entities.values()) {
+    if (!ent || ent === clientAny.player) continue
+    const rec = ent as Record<string, unknown>
+    if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+    const base = rec.base as
+      | {
+          type?: string
+          location?: { x?: number; y?: number }
+          health?: { damage?: number }
+          flags?: { has?: (f: string) => boolean }
+        }
+      | undefined
+    if (!base || base.type !== 'Npc') continue
+    if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+    const critter = rec.critter as
+      | { deathTime?: number; flags?: { has?: (f: string) => boolean } | string[] }
+      | undefined
+    const anim =
+      (rec.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
+    if (anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0) continue
+    if ([...b.recruitedFollowerEntities.values()].includes(rec)) continue
+    const disp = b.resolveEntityDisplayName(rec)
+    const isAnimal = Array.isArray(critter?.flags)
+      ? critter!.flags.includes('Animal')
+      : Boolean(critter?.flags?.has?.('Animal'))
+    const isHostileMonster =
+      isAnimal ||
+      /wolf|kite|rat|zombie|skeleton|ghoul|spider|bear|boar|molochean|assassin|stalker|warven|beast|demon|elemental/i.test(
+        disp,
+      )
+    if (!isHostileMonster) continue
+    const d = Math.hypot((base.location?.x ?? 0) - px, (base.location?.y ?? 0) - py)
+    if (d <= maxDistTiles && (!best || d < best.distance)) {
+      best = { id: String(rec.sourcePath ?? rec.id ?? disp), name: disp, distance: Number(d.toFixed(1)) }
+    }
+  }
+  return best
+}
+
+export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery?: string): Promise<{
+  ok: boolean
+  targetId?: string
+  name?: string
+  unlocked?: boolean
+  jammed?: boolean
+  fateUsed?: boolean
+  error?: string
+}> {
+  const clientAny = b.client as unknown as {
+    player?: { base?: { location?: { x: number; y: number } } }
+    map?: unknown
+    world?: { entityManager?: { entities?: Map<string, unknown> } }
+    movePlayerTo?: (dest: [number, number]) => Promise<unknown>
+  }
+  const entities = clientAny.world?.entityManager?.entities
+  const pLoc = clientAny.player?.base?.location
+    ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
+    : ([0, 0] as const)
+  const q = (targetQuery ?? b.controller.viewModel.selectedTarget?.id ?? '').trim().toLowerCase()
+  let targetEnt: Record<string, unknown> | null = null
+  let bestDist = Infinity
+  if (entities && typeof entities.values === 'function') {
+    for (const ent of entities.values()) {
+      const rec = ent as Record<string, unknown>
+      if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+      const base = rec.base as
+        | { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } }
+        | undefined
+      if (!base || (base.type !== 'Portal' && base.type !== 'Container')) continue
+      if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+      const sp = String(rec.sourcePath ?? rec.id ?? '')
+      const disp = b.resolveEntityDisplayName(rec)
+      if (/non opening window|stained glass/i.test(disp)) continue
+      const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
+      const matches = q
+        ? sp.toLowerCase() === q || sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q)
+        : d <= 14 && rec.portalOpen !== true && !b.unlockedWorldLockIds.has(sp)
+      if (matches && d < bestDist) {
+        bestDist = d
+        targetEnt = rec
+      }
+    }
+  }
+  if (!targetEnt)
+    return {
+      ok: false,
+      error: q ? `No lockable door or container matched "${targetQuery}"` : 'No locked door or container nearby',
+    }
+  const sourceId = String(targetEnt.sourcePath ?? targetEnt.id ?? '')
+  const disp = b.resolveEntityDisplayName(targetEnt)
+  if (b.jammedWorldLockIds.has(sourceId)) {
+    const msg = `${disp} lock is jammed — use Unlocking Cantrip or smash it open!`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, targetId: sourceId, name: disp, unlocked: false, jammed: true, error: msg }
+  }
+  const base = targetEnt.base as {
+    type?: string
+    location?: { x?: number; y?: number }
+    flags?: { add?: (f: string) => void }
+  }
+  const tx = Math.round(base.location?.x ?? pLoc[0])
+  const ty = Math.round(base.location?.y ?? pLoc[1])
+  if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
+    for (const [dx, dy] of [
+      [0, 1],
+      [1, 0],
+      [0, -1],
+      [-1, 0],
+    ] as const) {
+      try {
+        await Promise.race([clientAny.movePlayerTo([tx + dx, ty + dy]), new Promise(r => setTimeout(r, 5000))])
+        break
+      } catch {}
+    }
+  }
+  const inv = b.getUnifiedInventoryItems()
+  const keyring = b.getKeyringItems()
+  const matchingKey = keyring.find(k => {
+    const kl = k.label.toLowerCase()
+    const dl = disp.toLowerCase()
+    if (/skeleton key/i.test(kl)) return false
+    if (kl.includes('safe') && dl.includes('safe')) return true
+    if (kl.includes('chest') && dl.includes('chest')) return true
+    if (
+      kl.includes('door') ||
+      kl.includes('bridge') ||
+      kl.includes('vault') ||
+      kl.includes('schuyler') ||
+      kl.includes('ogdin') ||
+      kl.includes('iron key') ||
+      kl.includes('brass key')
+    ) {
+      return base.type === 'Portal' || dl.includes('chest') || dl.includes('safe')
+    }
+    return true
+  })
+  if (matchingKey) {
+    b.unlockedWorldLockIds.add(sourceId)
+    b.jammedWorldLockIds.delete(sourceId)
+    if (base.type === 'Portal') {
+      targetEnt.portalOpen = true
+      base.flags?.add?.('NoBlock')
+      await b.dispatchBeta('toggle-portal', { portalId: sourceId, open: true }).catch(() => {})
+    }
+    b.pushLog(`Unlocked ${disp} automatically using ${matchingKey.label} from Keyring!`)
+    b.scheduleSync(0)
+    return { ok: true, targetId: sourceId, name: disp, unlocked: true, jammed: false, fateUsed: false }
+  }
+  const hasAutoKey = inv.some(i => /auto skeleton key/i.test(i.label))
+  const hasLockpicks = hasAutoKey || inv.some(i => /lockpick|skeleton key/i.test(i.label) || i.prototypeId === 12004)
+  const queuedFate = b.controller.viewModel.snapshot?.actor.queuedFateAction
+  if (!hasLockpicks && queuedFate !== 'lockpick' && queuedFate !== 'critical-success') {
+    const msg = `You need Lockpicks (or Auto Skeleton Key) to pick ${disp}!`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, targetId: sourceId, name: disp, unlocked: false, error: msg }
+  }
+  const containerMeta = targetEnt.container as { lockDifficulty?: number } | undefined
+  const portalMeta = targetEnt.portal as { lockDifficulty?: number } | undefined
+  const rawDiff = containerMeta?.lockDifficulty ?? portalMeta?.lockDifficulty ?? 20
+  const difficulty = Math.max(10, hasAutoKey ? Math.max(5, rawDiff - 15) : rawDiff)
+  const res = (await b.dispatchBeta('lockpick', {
+    targetId: sourceId,
+    hasLockpicks: true,
+    difficulty,
+  })) as { outcome?: { unlocked?: boolean; jammed?: boolean }; fateUsed?: boolean } | null
+  const unlocked = Boolean(res?.outcome?.unlocked)
+  const jammed = Boolean(res?.outcome?.jammed)
+  const fateUsed = Boolean(res?.fateUsed)
+  if (unlocked) {
+    b.unlockedWorldLockIds.add(sourceId)
+    b.jammedWorldLockIds.delete(sourceId)
+    if (base.type === 'Portal') {
+      targetEnt.portalOpen = true
+      base.flags?.add?.('NoBlock')
+      await b.dispatchBeta('toggle-portal', { targetId: sourceId, open: true }).catch(() => {})
+    }
+    b.retailXpEarned += 30
+    b.pushLog(`Picked lock on ${disp}${fateUsed ? ' (Fate Point: Force Pick Lock!)' : ''}! (+30 XP)`)
+  } else if (jammed) {
+    b.jammedWorldLockIds.add(sourceId)
+    b.pushLog(`Critical failure — jammed the lock on ${disp}!`)
+  } else {
+    b.pushLog(`Failed to pick the lock on ${disp}.`)
+  }
+  b.scheduleSync(0)
+  return {
+    ok: unlocked,
+    targetId: sourceId,
+    name: disp,
+    unlocked,
+    jammed,
+    fateUsed,
+    ...(!unlocked ? { error: jammed ? 'Lock jammed' : 'Lockpick attempt failed' } : {}),
+  }
+}
+
+export async function pickPocketWorldNpc(b: AuthoritativeGuiBridge, targetQuery?: string): Promise<{
+  ok: boolean
+  targetId?: string
+  npcName?: string
+  stolenItem?: string
+  stolenGold?: number
+  caught?: boolean
+  fateUsed?: boolean
+  error?: string
+}> {
+  const clientAny = b.client as unknown as {
+    player?: { base?: { location?: { x: number; y: number } } }
+    map?: unknown
+    world?: { entityManager?: { entities?: Map<string, unknown> } }
+    movePlayerTo?: (dest: [number, number]) => Promise<unknown>
+  }
+  const entities = clientAny.world?.entityManager?.entities
+  const pLoc = clientAny.player?.base?.location
+    ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
+    : ([0, 0] as const)
+  const q = (targetQuery ?? b.controller.viewModel.selectedTarget?.id ?? '').trim().toLowerCase()
+  if (!q) return { ok: false, error: 'Expected NPC target name or sourcePath to Pick Pocket' }
+  let npcEnt: Record<string, unknown> | null = null
+  let bestDist = Infinity
+  if (entities && typeof entities.values === 'function') {
+    for (const ent of entities.values()) {
+      if (!ent || ent === clientAny.player) continue
+      const rec = ent as Record<string, unknown>
+      if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+      const base = rec.base as
+        | {
+            type?: string
+            location?: { x?: number; y?: number }
+            health?: { damage?: number }
+            flags?: { has?: (f: string) => boolean }
+          }
+        | undefined
+      if (!base || base.type !== 'Npc') continue
+      if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+      const critter = rec.critter as { deathTime?: number } | undefined
+      if ((base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0) continue
+      const sp = String(rec.sourcePath ?? rec.id ?? '')
+      const disp = b.resolveEntityDisplayName(rec)
+      if (sp.toLowerCase() === q || sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q)) {
+        const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
+        if (d < bestDist) {
+          bestDist = d
+          npcEnt = rec
+        }
+      }
+    }
+  }
+  if (!npcEnt) return { ok: false, error: `No living NPC matched "${targetQuery}"` }
+  const sourceId = String(npcEnt.sourcePath ?? npcEnt.id ?? '')
+  const npcName = b.resolveEntityDisplayName(npcEnt)
+  const base = npcEnt.base as { location?: { x?: number; y?: number } }
+  const tx = Math.round(base.location?.x ?? pLoc[0])
+  const ty = Math.round(base.location?.y ?? pLoc[1])
+  if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
+    for (const [dx, dy] of [
+      [0, 1],
+      [1, 0],
+      [0, -1],
+      [-1, 0],
+    ] as const) {
+      try {
+        await Promise.race([clientAny.movePlayerTo([tx + dx, ty + dy]), new Promise(r => setTimeout(r, 5000))])
+        break
+      } catch {}
+    }
+  }
+  const res = (await b.dispatchBeta('pickpocket', {
+    targetId: sourceId,
+    action: 'steal',
+    targetPerception: 8,
+  })) as { outcome?: { succeeded?: boolean; caught?: boolean }; fateUsed?: boolean } | null
+  const succeeded = Boolean(res?.outcome?.succeeded)
+  const caught = Boolean(res?.outcome?.caught)
+  const fateUsed = Boolean(res?.fateUsed)
+  if (succeeded) {
+    let pool = b.retailLootInventories.get(sourceId)
+    if (!pool) {
+      pool = b.buildRetailEntityLoot(npcEnt, sourceId)
+      b.retailLootInventories.set(sourceId, pool)
+    }
+    const nonGold = pool.find(it => it.type !== 'Gold')
+    let stolenItem: string | undefined
+    let stolenGold = 0
+    if (nonGold) {
+      const idx = pool.findIndex(it => it.id === nonGold.id)
+      if (idx >= 0) pool.splice(idx, 1)
+      b.lootedRetailItems.push({ ...nonGold, id: `stolen:${nonGold.id}` })
+      stolenItem = nonGold.label
+    } else if (!b.pickpocketedWorldNpcIds.has(sourceId)) {
+      stolenGold = 45
+      await b.dispatchBeta('adjust-gold', { delta: stolenGold })
+    } else {
+      b.pushLog(`${npcName}'s pockets are already empty.`)
+      b.scheduleSync(0)
+      return { ok: true, targetId: sourceId, npcName, stolenGold: 0, fateUsed }
+    }
+    b.pickpocketedWorldNpcIds.add(sourceId)
+    b.pushLog(
+      `Pickpocketed ${stolenItem ? stolenItem : `${stolenGold} gold coins`} from ${npcName}${fateUsed ? ' (Fate Point: Force Pick Pocket!)' : ''}!`,
+    )
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      targetId: sourceId,
+      npcName,
+      ...(stolenItem ? { stolenItem } : {}),
+      stolenGold,
+      caught: false,
+      fateUsed,
+    }
+  }
+  if (caught) {
+    if (b.activeRetailDialogue && b.activeRetailDialogue.npcName === npcName) {
+      b.activeRetailDialogue.reaction = Math.max(1, b.activeRetailDialogue.reaction - 30)
+    }
+    b.pushLog(`Caught attempting to pickpocket ${npcName}! (-30 Reaction)`)
+  } else {
+    b.pushLog(`Pickpocket attempt on ${npcName} came up empty.`)
+  }
+  b.scheduleSync(0)
+  return {
+    ok: false,
+    targetId: sourceId,
+    npcName,
+    caught,
+    fateUsed,
+    error: caught ? `Caught pickpocketing ${npcName}` : 'Pickpocket failed',
+  }
+}
+
+export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge, 
+  action: 'spot' | 'disarm' = 'spot',
+  targetQuery?: string,
+): Promise<{
+  ok: boolean
+  action: 'spot' | 'disarm'
+  spotted: readonly string[]
+  disarmedTarget?: string
+  triggered?: boolean
+  fateUsed?: boolean
+  error?: string
+}> {
+  const clientAny = b.client as unknown as {
+    player?: { base?: { location?: { x: number; y: number } } }
+    map?: unknown
+    world?: { entityManager?: { entities?: Map<string, unknown> } }
+    movePlayerTo?: (dest: [number, number]) => Promise<unknown>
+  }
+  const entities = clientAny.world?.entityManager?.entities
+  const pLoc = clientAny.player?.base?.location
+    ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
+    : ([0, 0] as const)
+  const q = (targetQuery ?? '').trim().toLowerCase()
+  const candidates: {
+    readonly id: string
+    readonly name: string
+    readonly rec: Record<string, unknown>
+    readonly dist: number
+  }[] = []
+  if (entities && typeof entities.values === 'function') {
+    for (const ent of entities.values()) {
+      const rec = ent as Record<string, unknown>
+      if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+      const base = rec.base as
+        | { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } }
+        | undefined
+      if (
+        !base ||
+        (base.type !== 'Container' && base.type !== 'Portal' && base.type !== 'Trap' && base.type !== 'Scenery')
+      )
+        continue
+      if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+      const sp = String(rec.sourcePath ?? rec.id ?? '')
+      if (b.disarmedWorldTrapIds.has(sp)) continue
+      const disp = b.resolveEntityDisplayName(rec)
+      if (/non opening window|stained glass/i.test(disp)) continue
+      const isTrapCandidate =
+        base.type === 'Trap' ||
+        /trap|safe|chest|vault|door/i.test(disp) ||
+        Boolean((rec.scripts as unknown[] | undefined)?.length)
+      if (!isTrapCandidate && !q) continue
+      const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
+      if (q ? sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q) : d <= 14) {
+        candidates.push({ id: sp, name: disp, rec, dist: d })
+      }
+    }
+  }
+  candidates.sort((a, b) => a.dist - b.dist)
+  if (action === 'spot') {
+    const target = candidates[0]
+    if (!target) {
+      b.pushLog('Scanned surroundings for traps — none detected nearby.')
+      b.scheduleSync(0)
+      return { ok: true, action: 'spot', spotted: [] }
+    }
+    await b.dispatchBeta('spot-traps', { trapId: target.id, difficulty: 12, roll: 5 })
+    b.spottedWorldTrapIds.add(target.id)
+    b.pushLog(`Spotted mechanical trap wired to ${target.name}!`)
+    b.scheduleSync(0)
+    return { ok: true, action: 'spot', spotted: [target.name] }
+  }
+  const target = candidates[0]
+  if (!target) return { ok: false, action: 'disarm', spotted: [], error: 'No trapped object nearby to disarm' }
+  const base = target.rec.base as { location?: { x?: number; y?: number } }
+  const tx = Math.round(base.location?.x ?? pLoc[0])
+  const ty = Math.round(base.location?.y ?? pLoc[1])
+  if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
+    for (const [dx, dy] of [
+      [0, 1],
+      [1, 0],
+      [0, -1],
+      [-1, 0],
+    ] as const) {
+      try {
+        await Promise.race([clientAny.movePlayerTo([tx + dx, ty + dy]), new Promise(r => setTimeout(r, 5000))])
+        break
+      } catch {}
+    }
+  }
+  if (!b.spottedWorldTrapIds.has(target.id)) {
+    await b.dispatchBeta('spot-traps', { trapId: target.id, difficulty: 12, roll: 1 })
+    b.spottedWorldTrapIds.add(target.id)
+  }
+  const res = (await b.dispatchBeta('disarm-trap', {
+    trapId: target.id,
+    difficulty: 15,
+    damage: 8,
+  })) as { outcome?: { disarmed?: boolean; triggered?: boolean; damageDealt?: number }; fateUsed?: boolean } | null
+  const disarmed = Boolean(res?.outcome?.disarmed)
+  const triggered = Boolean(res?.outcome?.triggered)
+  const fateUsed = Boolean(res?.fateUsed)
+  if (disarmed) {
+    b.disarmedWorldTrapIds.add(target.id)
+    b.retailXpEarned += 35
+    b.pushLog(`Disarmed trap on ${target.name}${fateUsed ? ' (Fate Point: Force Disarm Trap!)' : ''}! (+35 XP)`)
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      action: 'disarm',
+      spotted: [target.name],
+      disarmedTarget: target.name,
+      triggered: false,
+      fateUsed,
+    }
+  }
+  if (triggered) {
+    b.disarmedWorldTrapIds.add(target.id)
+    b.inflictCharacterCondition('crippled-arm', 12)
+    b.pushLog(
+      `Trap on ${target.name} detonated for ${res?.outcome?.damageDealt ?? 8} dmg — shrapnel inflicted Crippled Arm & venom!`,
+    )
+  } else {
+    b.pushLog(`Failed to disarm trap on ${target.name}.`)
+  }
+  b.scheduleSync(0)
+  return {
+    ok: false,
+    action: 'disarm',
+    spotted: [target.name],
+    triggered,
+    fateUsed,
+    error: triggered ? 'Trap triggered' : 'Disarm failed',
+  }
+}
+
+export function inflictCharacterCondition(b: AuthoritativeGuiBridge, 
+  kind: 'crippled-arm' | 'eye-injury' | 'head-trauma' | 'crippled-leg' | 'scar' | 'poison' = 'crippled-arm',
+  poisonDelta = 0,
+): {
+  ok: boolean
+  activeInjuries: ReadonlyArray<ActiveCharacterInjury>
+  scars: readonly string[]
+  poisonLevel: number
+} {
+  if (kind === 'poison') {
+    b.poisonLevel = Math.min(100, b.poisonLevel + Math.max(15, poisonDelta || 25))
+    b.pushLog(`Afflicted by venom! (Poison Level: ${b.poisonLevel})`)
+  } else if (kind === 'scar') {
+    const scarText = 'Jagged Battle Scar (-1 BE until Expert Heal)'
+    if (!b.recordedScars.includes(scarText)) b.recordedScars.push(scarText)
+    b.pushLog(`Sustained ${scarText}!`)
+  } else {
+    const INJURY_CATALOG: Readonly<Record<string, Omit<ActiveCharacterInjury, 'id'>>> = {
+      'crippled-arm': { label: 'Crippled Sword-Arm', penaltyText: '-2 DX', statId: 'dexterity', penaltyAmount: 2 },
+      'eye-injury': { label: 'Blinded Eye Trauma', penaltyText: '-2 PE', statId: 'perception', penaltyAmount: 2 },
+      'head-trauma': { label: 'Cranial Concussion', penaltyText: '-2 IN', statId: 'intelligence', penaltyAmount: 2 },
+      'crippled-leg': { label: 'Shattered Knee', penaltyText: '-3 Speed', statId: 'speed', penaltyAmount: 3 },
+    }
+    const spec = INJURY_CATALOG[kind] ?? INJURY_CATALOG['crippled-arm']!
+    if (!b.activeInjuries.some(a => a.label === spec.label)) {
+      b.activeInjuries.push({ id: `inj:${kind}:${Date.now()}`, ...spec })
+    }
+    if (poisonDelta > 0) {
+      b.poisonLevel = Math.min(100, b.poisonLevel + poisonDelta)
+    }
+    b.pushLog(`Critical wound sustained: ${spec.label} (${spec.penaltyText})!`)
+  }
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    activeInjuries: [...b.activeInjuries],
+    scars: [...b.recordedScars],
+    poisonLevel: b.poisonLevel,
+  }
+}
+
+export async function useMedicalHealSkill(b: AuthoritativeGuiBridge, options?: { readonly neutralizePoison?: boolean }): Promise<{
+  ok: boolean
+  healedHp: number
+  curesScars: boolean
+  injuriesTreated: readonly string[]
+  scarsRemoved: number
+  poisonCleared: boolean
+  remainingInjuries: number
+  remainingScars: number
+  poisonLevel: number
+}> {
+  const effHeal = b.getEffectiveSkillState('heal')
+  const res = (await b.dispatchBeta('heal-target', {})) as { healedHp?: number; curesScars?: boolean } | null
+  const healedHp = res?.healedHp ?? Math.max(6, 4 + effHeal.ranks * 5)
+  const curesScars = Boolean(res?.curesScars) || effHeal.training === 'expert' || effHeal.training === 'master'
+  const inv = b.getUnifiedInventoryItems()
+  const bandage = inv.find(i => /bandage|medical|herb|salve/i.test(i.label))
+  if (bandage) {
+    const bIdx = b.lootedRetailItems.findIndex(r => r.id === bandage.id)
+    if (bIdx >= 0) {
+      const row = b.lootedRetailItems[bIdx]!
+      if ((row.quantity ?? 1) > 1) b.lootedRetailItems[bIdx] = { ...row, quantity: (row.quantity ?? 1) - 1 }
+      else b.lootedRetailItems.splice(bIdx, 1)
+    }
+  }
+  const injuriesTreated: string[] = []
+  if (b.activeInjuries.length > 0) {
+    for (const inj of b.activeInjuries) {
+      injuriesTreated.push(inj.label)
+      if (!curesScars) {
+        const scarNote = `Healed Scar (${inj.label})`
+        if (!b.recordedScars.includes(scarNote)) b.recordedScars.push(scarNote)
+      }
+    }
+    b.activeInjuries.splice(0, b.activeInjuries.length)
+  }
+  let scarsRemoved = 0
+  if (curesScars && b.recordedScars.length > 0) {
+    scarsRemoved = b.recordedScars.length
+    b.recordedScars.splice(0, b.recordedScars.length)
+  }
+  let poisonCleared = false
+  if (b.poisonLevel > 0 && (options?.neutralizePoison || effHeal.ranks >= 1 || curesScars)) {
+    b.poisonLevel = 0
+    poisonCleared = true
+  } else if (b.poisonLevel > 0) {
+    b.poisonLevel = Math.max(0, b.poisonLevel - 15)
+  }
+  const summaryParts = [`+${healedHp} HP`]
+  if (injuriesTreated.length > 0) {
+    summaryParts.push(
+      `mended ${injuriesTreated.join(', ')}${curesScars ? ' (scarless Expert/Master surgery!)' : ' (left battle scar)'}`,
+    )
+  }
+  if (scarsRemoved > 0) summaryParts.push(`erased ${scarsRemoved} old scar(s)`)
+  if (poisonCleared) summaryParts.push('purged venom')
+  b.pushLog(`Applied Medical Heal skill (${summaryParts.join(' · ')})!`)
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    healedHp,
+    curesScars,
+    injuriesTreated,
+    scarsRemoved,
+    poisonCleared,
+    remainingInjuries: b.activeInjuries.length,
+    remainingScars: b.recordedScars.length,
+    poisonLevel: b.poisonLevel,
+  }
+}
+
+export async function queueFatePower(b: AuthoritativeGuiBridge, 
+  action: string,
+  grantDeedId?: string,
+): Promise<{
+  ok: boolean
+  action: string
+  fatePoints: number
+  queuedFateAction: string | null
+  immediateEffect?: string
+  error?: string
+}> {
+  if (action === 'cancel') {
+    await b.dispatchBeta('fate-cancel')
+    const pts = b.controller.viewModel.snapshot?.actor.fatePoints ?? 0
+    b.pushLog(`Cancelled queued Fate Power (Fate Points: ${pts}).`)
+    b.scheduleSync(0)
+    return { ok: true, action: 'cancel', fatePoints: pts, queuedFateAction: null }
+  }
+  if (action === 'identify') {
+    const res = await b.dispatchBeta('fate-queue', {
+      action: 'identify',
+      ...(grantDeedId ? { grantDeedId } : {}),
+    })
+    if (!res)
+      return {
+        ok: false,
+        action,
+        fatePoints: b.controller.viewModel.snapshot?.actor.fatePoints ?? 0,
+        queuedFateAction: null,
+        error: 'No Fate Points available',
+      }
+    let identifiedCount = 0
+    for (let idx = 0; idx < b.lootedRetailItems.length; idx++) {
+      const it = b.lootedRetailItems[idx]!
+      if (/^unidentified\b/i.test(it.label)) {
+        const clean = it.label.replace(/^Unidentified\s+/i, 'Enchanted ')
+        b.lootedRetailItems[idx] = { ...it, label: clean }
+        identifiedCount++
+      }
+    }
+    await b.dispatchBeta('fate-cancel')
+    await b.dispatchBeta('fate-queue', { action: 'heal-full', deferConsume: false })
+    b.pushLog(`Fate Point spent — divined ${identifiedCount || 1} enchanted item(s) in inventory!`)
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      action,
+      fatePoints: b.controller.viewModel.snapshot?.actor.fatePoints ?? 0,
+      queuedFateAction: null,
+      immediateEffect: `identified-${identifiedCount || 1}`,
+    }
+  }
+  if (action === 'good-reaction') {
+    const res = await b.dispatchBeta('fate-queue', {
+      action: 'good-reaction',
+      ...(grantDeedId ? { grantDeedId } : {}),
+    })
+    if (!res)
+      return {
+        ok: false,
+        action,
+        fatePoints: b.controller.viewModel.snapshot?.actor.fatePoints ?? 0,
+        queuedFateAction: null,
+        error: 'No Fate Points available',
+      }
+    if (b.activeRetailDialogue) {
+      b.activeRetailDialogue.reaction = Math.min(100, Math.max(85, b.activeRetailDialogue.reaction + 35))
+    }
+    b.pushLog('Fate Point queued — Force Good Reaction (+35 NPC Reaction)!')
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      action,
+      fatePoints: b.controller.viewModel.snapshot?.actor.fatePoints ?? 0,
+      queuedFateAction: b.controller.viewModel.snapshot?.actor.queuedFateAction ?? action,
+    }
+  }
+  const res = (await b.dispatchBeta('fate-queue', {
+    action,
+    ...(grantDeedId ? { grantDeedId } : {}),
+  })) as { healedImmediate?: boolean; fatePoints?: number } | null
+  const snap = b.controller.viewModel.snapshot
+  const pts = res?.fatePoints ?? snap?.actor.fatePoints ?? 0
+  if (!res) {
+    return {
+      ok: false,
+      action,
+      fatePoints: pts,
+      queuedFateAction: snap?.actor.queuedFateAction ?? null,
+      error: 'No Fate Points available',
+    }
+  }
+  if (res.healedImmediate) {
+    b.pushLog('Fate Point spent — Miraculous Heal restores full Health and Fatigue!')
+    b.scheduleSync(0)
+    return { ok: true, action, fatePoints: pts, queuedFateAction: null, immediateEffect: 'healed-full' }
+  }
+  b.pushLog(`Fate Point queued: ${action} (Remaining Fate Points: ${pts}).`)
+  b.scheduleSync(0)
+  return { ok: true, action, fatePoints: pts, queuedFateAction: snap?.actor.queuedFateAction ?? action }
+}
+
+export async function restParty(b: AuthoritativeGuiBridge, 
+  kind:
+    | '1-hour'
+    | '2-hours'
+    | '4-hours'
+    | '8-hours'
+    | 'until-morning'
+    | 'until-evening'
+    | 'until-healed' = 'until-healed',
+): Promise<{
+  ok: boolean
+  kind: string
+  hoursAdvanced: number
+  calendar: { day: number; hour: number; minute: number }
+  hp: readonly [number, number]
+  fatigue: readonly [number, number]
+  blockedBy?: string
+  error?: string
+}> {
+  const nearbyHostile = b.findNearbyLivingHostile(18)
+  const vm = b.controller.viewModel
+  const curCal = vm.snapshot?.worldClock ?? { day: 1, hour: 10, minute: 0 }
+  if (nearbyHostile) {
+    const msg = `Cannot rest while hostile creatures (${nearbyHostile.name}, ${nearbyHostile.distance} tiles away) are nearby!`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return {
+      ok: false,
+      kind,
+      hoursAdvanced: 0,
+      calendar: { day: curCal.day, hour: curCal.hour, minute: curCal.minute },
+      hp: [vm.healthVial.current, vm.healthVial.max],
+      fatigue: [vm.fatigueVial.current, vm.fatigueVial.max],
+      blockedBy: nearbyHostile.name,
+      error: msg,
+    }
+  }
+  let totalHours = 0
+  if (kind === '2-hours' || kind === '4-hours' || kind === '8-hours') {
+    const n = Number.parseInt(kind, 10)
+    for (let i = 0; i < n; i++) {
+      const r = (await b.dispatchBeta('rest', { kind: '1-hour', hostileWithinRange: false })) as {
+        hoursAdvanced?: number
+      } | null
+      totalHours += r?.hoursAdvanced ?? 1
+    }
+  } else {
+    const r = (await b.dispatchBeta('rest', { kind, hostileWithinRange: false })) as {
+      hoursAdvanced?: number
+    } | null
+    totalHours = r?.hoursAdvanced ?? 1
+  }
+  const nextVm = b.controller.viewModel
+  const cal = nextVm.snapshot?.worldClock ?? curCal
+  const hh = String(cal.hour).padStart(2, '0')
+  const mm = String(cal.minute).padStart(2, '0')
+  b.pushLog(`Rested (${kind}, +${totalHours}h) — Day ${cal.day}, ${hh}:${mm}. Health & Fatigue restored.`)
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    kind,
+    hoursAdvanced: totalHours,
+    calendar: { day: cal.day, hour: cal.hour, minute: cal.minute },
+    hp: [nextVm.healthVial.current, nextVm.healthVial.max],
+    fatigue: [nextVm.fatigueVial.current, nextVm.fatigueVial.max],
+  }
+}
+
+export async function useConsumableItem(b: AuthoritativeGuiBridge, itemName: string): Promise<{
+  readonly ok: boolean
+  readonly itemName: string
+  readonly hpRestored: number
+  readonly fatigueRestored: number
+  readonly curedPoison: boolean
+  readonly wokeUp: boolean
+  readonly buff: { readonly id: string; readonly label: string; readonly speedBonus: number; readonly fatigueReductionPct: number; readonly durationMinutes: number } | null
+  readonly hp: readonly [number, number]
+  readonly fatigue: readonly [number, number]
+  readonly activeBuffs: readonly string[]
+}> {
+  const cleanName = itemName.trim() || 'Healing Salve'
+  const res = (await b.dispatchBeta('use-consumable', { itemName: cleanName })) as {
+    itemName?: string
+    hpRestored?: number
+    fatigueRestored?: number
+    curedPoison?: boolean
+    wokeUp?: boolean
+    buff?: { readonly id: string; readonly label: string; readonly speedBonus: number; readonly fatigueReductionPct: number; readonly durationMinutes: number } | null
+    hitPoints?: number
+    maxHitPoints?: number
+    fatiguePoints?: number
+    maxFatigue?: number
+  } | null
+  if (res?.curedPoison) b.poisonLevel = 0
+  if (res?.buff) {
+    b.activeTonicBuffs = [...b.activeTonicBuffs.filter(b => b.id !== res.buff!.id), res.buff]
+  }
+  const parts: string[] = []
+  if ((res?.hpRestored ?? 0) > 0) parts.push(`+${res!.hpRestored} HP`)
+  if ((res?.fatigueRestored ?? 0) > 0) parts.push(`+${res!.fatigueRestored} FT`)
+  if (res?.curedPoison) parts.push('Poison cured')
+  if (res?.wokeUp) parts.push('Regained consciousness')
+  if (res?.buff) parts.push(res.buff.label)
+  b.pushLog(`Used ${cleanName}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}.`)
+  b.scheduleSync(0)
+  const vm = b.controller.viewModel
+  return {
+    ok: true,
+    itemName: res?.itemName ?? cleanName,
+    hpRestored: res?.hpRestored ?? 0,
+    fatigueRestored: res?.fatigueRestored ?? 0,
+    curedPoison: Boolean(res?.curedPoison),
+    wokeUp: Boolean(res?.wokeUp),
+    buff: res?.buff ?? null,
+    hp: [res?.hitPoints ?? vm.healthVial.current, res?.maxHitPoints ?? vm.healthVial.max],
+    fatigue: [res?.fatiguePoints ?? vm.fatigueVial.current, res?.maxFatigue ?? vm.fatigueVial.max],
+    activeBuffs: b.activeTonicBuffs.map(b => b.label),
+  }
+}
+
+export async function drainRunningFatigue(b: AuthoritativeGuiBridge, options?: {
+  readonly amount?: number
+  readonly tiles?: number
+  readonly reason?: string
+  readonly recover?: boolean
+}): Promise<{
+  readonly ok: boolean
+  readonly gait: 'walk' | 'run'
+  readonly fatigue: readonly [number, number]
+  readonly unconscious: boolean
+  readonly cancelledSpells: number
+}> {
+  const recover = options?.recover === true
+  const amt =
+    typeof options?.amount === 'number' && Number.isFinite(options.amount)
+      ? Math.max(0, Math.trunc(options.amount))
+      : typeof options?.tiles === 'number' && Number.isFinite(options.tiles)
+        ? b.movementGait === 'run'
+          ? Math.max(1, Math.floor(options.tiles / 5))
+          : 0
+        : 4
+  const res = (await b.dispatchBeta('drain-fatigue', {
+    amount: amt,
+    reason: options?.reason ?? (b.movementGait === 'run' ? 'run' : 'exhaustion'),
+    recover,
+  })) as {
+    fatiguePoints?: number
+    maxFatigue?: number
+    unconscious?: boolean
+    newlyUnconscious?: boolean
+    wokeUp?: boolean
+    cancelledSpells?: number
+  } | null
+  const vm = b.controller.viewModel
+  const ftNow = res?.fatiguePoints ?? vm.fatigueVial.current
+  const ftMax = res?.maxFatigue ?? vm.fatigueVial.max
+  const unc = Boolean(res?.unconscious)
+  if (res?.newlyUnconscious) {
+    b.pushLog(
+      `Exhaustion! Fatigue reached 0 — collapsed UNCONSCIOUS!${(res.cancelledSpells ?? 0) > 0 ? ` (${res.cancelledSpells} maintained spell(s) dropped)` : ''}`,
+    )
+  } else if (res?.wokeUp) {
+    b.pushLog(`Recovered stamina (${ftNow}/${ftMax} FT) and regained consciousness.`)
+  } else if (!recover && amt > 0) {
+    b.pushLog(`Running drained ${amt} Fatigue (${ftNow}/${ftMax} FT remaining).`)
+  }
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    gait: b.movementGait,
+    fatigue: [ftNow, ftMax],
+    unconscious: unc,
+    cancelledSpells: res?.cancelledSpells ?? 0,
+  }
+}
+
+export async function attackWorldEntity(b: AuthoritativeGuiBridge, 
+  query: string,
+  options?: {
+    readonly calledShot?: CalledShotZoneKind
+    readonly forceCritical?:
+      | 'hit'
+      | 'miss'
+      | 'knockdown'
+      | 'stun'
+      | 'weapon-break'
+      | 'self-hit'
+      | 'fumble-knockdown'
+      | 'cripple'
+  },
+): Promise<{
+  ok: boolean
+  targetId?: string
+  name?: string
+  weapon?: string
+  weaponCondition?: readonly [number, number]
+  ranged?: boolean
+  shotsFired?: number
+  ammoRemaining?: number
+  calledShot?: CalledShotZoneKind
+  criticalTier?: 'critical-hit' | 'critical-miss' | 'normal'
+  criticalEffect?: string
+  selfDamage?: number
+  selfFatigueDamage?: number
+  targetKnockedDown?: boolean
+  targetStunned?: boolean
+  backstab?: boolean
+  fateUsed?: boolean
+  combatMode?: CombatModeKind
+  apRemaining?: number
+  damage?: number
+  followerDamage?: number
+  remainingHp?: number
+  maxHp?: number
+  killed?: boolean
+  xpAwarded?: number
+  code?: string
+  error?: string
+}> {
+  if (b.controller.viewModel.snapshot?.actor.unconscious) {
+    const msg = 'Cannot attack while UNCONSCIOUS — recover Fatigue first!'
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, code: 'UNCONSCIOUS', error: msg }
+  }
+  const q = query.trim()
+  if (!q) return { ok: false, error: 'Expected attack target query or sourcePath' }
+  const qLower = q.toLowerCase()
+  const clientAny = b.client as unknown as {
+    player?: { base?: { location?: { x: number; y: number } } }
+    map?: unknown
+    world?: { entityManager?: { entities?: Map<string, unknown> } }
+    movePlayerTo?: (dest: [number, number]) => Promise<unknown>
+  }
+  const entities = clientAny.world?.entityManager?.entities
+  b.syncStoryDrivenWorldEntities()
+  let found: Record<string, unknown> | null = null
+  let bestDist = Infinity
+  const pStart = clientAny.player?.base?.location
+    ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
+    : ([0, 0] as const)
+
+  if (entities && typeof entities.values === 'function') {
+    for (const ent of entities.values()) {
+      if (!ent || ent === clientAny.player) continue
+      const rec = ent as Record<string, unknown>
+      if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+      const base = rec.base as
+        | {
+            type?: string
+            location?: { x?: number; y?: number }
+            health?: { damage?: number }
+            flags?: { has?: (f: string) => boolean }
+          }
+        | undefined
+      if (!base || base.type !== 'Npc') continue
+      if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+      const critter = rec.critter as { deathTime?: number } | undefined
+      const anim =
+        (rec.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
+      const dead = anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0
+      if (dead) continue
+      if ([...b.recruitedFollowerEntities.values()].includes(rec)) continue
+      const sp = String(rec.sourcePath ?? rec.id ?? '')
+      const disp = b.resolveEntityDisplayName(rec)
+      if (sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) {
+        const d = Math.hypot((base.location?.x ?? 0) - pStart[0], (base.location?.y ?? 0) - pStart[1])
+        if (d < bestDist) {
+          bestDist = d
+          found = rec
+        }
+      }
+    }
+  }
+  if (!found) return { ok: false, error: `No living NPC or monster matched "${q}"` }
+
+  const sourceId = String(found.sourcePath ?? found.id ?? q)
+  const displayName = b.resolveEntityDisplayName(found)
+  const base = found.base as {
+    location?: { x?: number; y?: number }
+    health?: { damage?: number }
+    flags?: { add?: (f: string) => void }
+  }
+  const tx = Math.round(base.location?.x ?? 0)
+  const ty = Math.round(base.location?.y ?? 0)
+  const equippedWeapon =
+    b.localEquippedSlots.get('weapon') ??
+    (b.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
+  const weaponName = equippedWeapon?.label ?? 'Fists'
+  const wLower = weaponName.toLowerCase()
+  const rangedKind: 'firearm' | 'bow' | 'thrown' | null =
+    /revolver|pistol|rifle|flintlock|gun|cannon|warbringer/i.test(wLower)
+      ? 'firearm'
+      : /\bbow\b/i.test(wLower)
+        ? 'bow'
+        : /boomerang|chakram|grenade|molotov|dynamite|throwing/i.test(wLower)
+          ? 'thrown'
+          : null
+
+  if (options?.calledShot) {
+    b.controller.setCalledShot(options.calledShot)
+    b.syncCursorSprite()
+  }
+  const calledZone: CalledShotZoneKind = options?.calledShot ?? b.controller.viewModel.calledShot
+  const curMode = b.controller.viewModel.combatMode
+  if (curMode !== 'realtime' && !b.controller.viewModel.snapshot?.combat.active) {
+    await b.dispatchBeta('start-encounter', { mode: curMode, enemyIds: [sourceId] })
+  }
+  if (b.controller.viewModel.snapshot?.combat.active) {
+    const curAp = b.controller.viewModel.remainingAp
+    if (curAp < 4) {
+      const msg = `Insufficient Action Points (${curAp}/4 AP) — end your turn to restore AP!`
+      b.pushLog(msg)
+      b.scheduleSync(0)
+      return {
+        ok: false,
+        code: 'INSUFFICIENT_AP',
+        targetId: sourceId,
+        name: displayName,
+        combatMode: curMode,
+        apRemaining: curAp,
+        error: msg,
+      }
+    }
+  }
+
+  const distToTarget = Math.hypot(tx - pStart[0], ty - pStart[1])
+  if (rangedKind) {
+    if (clientAny.movePlayerTo && distToTarget > 14) {
+      const ratio = (distToTarget - 10) / distToTarget
+      const stepX = Math.round(pStart[0] + (tx - pStart[0]) * ratio)
+      const stepY = Math.round(pStart[1] + (ty - pStart[1]) * ratio)
+      try {
+        await Promise.race([clientAny.movePlayerTo([stepX, stepY]), new Promise(r => setTimeout(r, 6000))])
+      } catch {}
+    }
+  } else if (clientAny.movePlayerTo && distToTarget > 1.8) {
+    const offsets: readonly (readonly [number, number])[] = [
+      [0, -1],
+      [-1, 0],
+      [0, 1],
+      [1, 0],
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ]
+    for (const [dx, dy] of offsets) {
+      try {
+        await Promise.race([
+          clientAny.movePlayerTo([tx + dx, ty + dy]),
+          new Promise(resolve => setTimeout(resolve, 7500)),
+        ])
+        break
+      } catch {
+        // Try next adjacent melee tile
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 150))
+  }
+  b.syncFollowerPositions()
+
+  const critter = (found.critter ?? {}) as {
+    flags?: { has?: (f: string) => boolean } | string[]
+    deathTime?: number
+    stats?: { level?: number }
+  }
+  const isAnimal = Array.isArray(critter.flags)
+    ? critter.flags.includes('Animal')
+    : Boolean(critter.flags?.has?.('Animal'))
+  let stats = b.retailCombatStats.get(sourceId)
+  if (!stats) {
+    const isKerghan = sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)
+    const isWarven = sourceId.includes('9B69841C') || /warven/i.test(displayName)
+    const defaultMax = isKerghan
+      ? 120
+      : isWarven
+        ? 36
+        : isAnimal
+          ? 14
+          : /kite|wolf|bear|rat|zombie|bandit/i.test(displayName)
+            ? 18
+            : 24
+    stats = { hp: defaultMax, maxHp: defaultMax }
+    b.retailCombatStats.set(sourceId, stats)
+  }
+
+  const wieldingFalchion = Boolean(
+    equippedWeapon && (equippedWeapon.id.includes('6B6F22E4') || /kryggird|falchion/i.test(equippedWeapon.label)),
+  )
+  const preWeaponDur = equippedWeapon ? b.getItemDurability(equippedWeapon) : null
+  const weaponBrokenBefore = Boolean(preWeaponDur && preWeaponDur.condition <= 0)
+  let heroDamage = wieldingFalchion
+    ? 28
+    : /rapier/i.test(wLower)
+      ? 11
+      : /sword|katana|axe|mace|hammer/i.test(wLower)
+        ? 12
+        : equippedWeapon
+          ? 8
+          : 4
+  if (weaponBrokenBefore) {
+    heroDamage = Math.max(2, Math.round(heroDamage * 0.5))
+  }
+  let shotsFired = 1
+  let ammoRemaining: number | undefined
+  let criticalTier: 'critical-hit' | 'critical-miss' | 'normal' = 'normal'
+  let criticalEffect = 'normal'
+  let selfDamage = 0
+  let selfFatigueDamage = 0
+  let weaponDamagePenalty = 0
+  let targetKnockedDown = false
+  let targetStunned = false
+  let backstabTriggered = false
+  let fateUsed = false
+
+  if (rangedKind) {
+    const neededAmmoKind = rangedKind === 'firearm' ? 'bullet' : rangedKind === 'bow' ? 'arrow' : null
+    if (neededAmmoKind) {
+      const ammoLabel = neededAmmoKind === 'bullet' ? 'Bullet' : 'Arrow'
+      const avail = b.getUnifiedInventoryItems()
+        .filter(r => (neededAmmoKind === 'bullet' ? /\bbullet/i.test(r.label) : /\barrow/i.test(r.label)))
+        .reduce((s, r) => s + (r.quantity ?? 1), 0)
+      if (avail <= 0) {
+        const msg = `Out of ${ammoLabel}s for ${weaponName}!`
+        b.pushLog(msg)
+        b.scheduleSync(0)
+        return {
+          ok: false,
+          code: 'OUT_OF_AMMO',
+          targetId: sourceId,
+          name: displayName,
+          weapon: weaponName,
+          ranged: true,
+          ammoRemaining: 0,
+          error: msg,
+        }
+      }
+      const pNow = clientAny.player?.base?.location
+        ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
+        : pStart
+      const liveDist = Math.max(1, Math.round(Math.hypot(tx - pNow[0], ty - pNow[1])))
+      const rangedRes = (await b.dispatchBeta('ranged-attack', {
+        weaponKind: rangedKind,
+        weaponId: equippedWeapon?.id ?? `ranged-${rangedKind}`,
+        distanceTiles: Math.min(14, liveDist),
+        ammoAvailable: avail,
+        allowOverreach: false,
+      })) as { shotsFired?: number; damage?: number; fateUsed?: boolean } | null
+      const spent = b.consumeInventoryAmmo(neededAmmoKind)
+      ammoRemaining = spent.remaining
+      shotsFired = rangedRes?.shotsFired ?? 1
+      fateUsed = Boolean(rangedRes?.fateUsed)
+      const zoneMult = calledZone === 'head' ? 1.5 : calledZone === 'arms' || calledZone === 'legs' ? 1.25 : 1
+      heroDamage = Math.max(4, Math.round((rangedRes?.damage ?? 11) * zoneMult))
+      if (calledZone === 'head') criticalEffect = 'head-shot-stun'
+      else if (calledZone === 'arms') criticalEffect = 'arm-shot-disarm'
+      else if (calledZone === 'legs') criticalEffect = 'leg-shot-cripple'
+    } else {
+      heroDamage = 12
+    }
+    if (b.controller.viewModel.snapshot?.actor.prowling) {
+      await b.dispatchBeta('toggle-prowl', { enabled: false })
+      b.syncPlayerStealthVisual(false)
+    }
+  } else {
+    const csRes = (await b.dispatchBeta('called-shot', {
+      targetId: sourceId,
+      zone: calledZone,
+      baseDamage: heroDamage,
+      roll: calledZone !== 'none' ? 88 : 50,
+      ...(options?.forceCritical ? { forceCritical: options.forceCritical } : {}),
+      allowOverreach: false,
+    })) as {
+      damage?: number
+      criticalTier?: 'critical-hit' | 'critical-miss' | 'normal'
+      effect?: string
+      selfDamage?: number
+      selfFatigueDamage?: number
+      weaponDamagePenalty?: number
+      targetKnockedDown?: boolean
+      targetStunned?: boolean
+      backstab?: boolean
+      fateUsed?: boolean
+    } | null
+    if (csRes && typeof csRes.damage === 'number') {
+      heroDamage = csRes.damage
+      criticalTier = csRes.criticalTier ?? 'normal'
+      criticalEffect = csRes.effect ?? 'normal'
+      selfDamage = csRes.selfDamage ?? 0
+      selfFatigueDamage = csRes.selfFatigueDamage ?? 0
+      weaponDamagePenalty = csRes.weaponDamagePenalty ?? 0
+      targetKnockedDown = Boolean(csRes.targetKnockedDown)
+      targetStunned = Boolean(csRes.targetStunned)
+      backstabTriggered = Boolean(csRes.backstab)
+      fateUsed = Boolean(csRes.fateUsed)
+    }
+    b.syncPlayerStealthVisual(false)
+  }
+
+  // Critical Miss (Fumble) — attacker misses target, takes self-hit / knockdown / weapon wear, 0 XP
+  if (criticalTier === 'critical-miss') {
+    const wearExtra =
+      equippedWeapon && weaponDamagePenalty > 0
+        ? b.degradeItemDurability(equippedWeapon, weaponDamagePenalty)
+        : null
+    const fumbleMsg =
+      criticalEffect === 'weapon-break'
+        ? `CRITICAL MISS! ${weaponName} struck hard stone and suffered -${weaponDamagePenalty} durability!${wearExtra ? ` (${wearExtra.condition}/${wearExtra.maxCondition})` : ''}`
+        : criticalEffect === 'fumble-knockdown'
+          ? `CRITICAL MISS! Slipped and fell prone (${selfDamage} self-dmg, -${selfFatigueDamage} FT, turn lost)!`
+          : `CRITICAL MISS! Self-hit with ${weaponName} for ${selfDamage} HP and ${selfFatigueDamage} FT (0 XP)!`
+    b.lastCriticalCallout = fumbleMsg
+    b.pushLog(fumbleMsg)
+    b.scheduleSync(0)
+    const vmMiss = b.controller.viewModel
+    return {
+      ok: true,
+      targetId: sourceId,
+      name: displayName,
+      weapon: weaponName,
+      ...(wearExtra ? { weaponCondition: [wearExtra.condition, wearExtra.maxCondition] as const } : {}),
+      ranged: rangedKind !== null,
+      shotsFired,
+      calledShot: calledZone,
+      criticalTier,
+      criticalEffect,
+      selfDamage,
+      selfFatigueDamage,
+      targetKnockedDown: false,
+      targetStunned: false,
+      backstab: false,
+      fateUsed: false,
+      combatMode: vmMiss.combatMode,
+      apRemaining: vmMiss.remainingAp,
+      damage: 0,
+      followerDamage: 0,
+      remainingHp: stats.hp,
+      maxHp: stats.maxHp,
+      killed: false,
+      xpAwarded: 0,
+    }
+  }
+  const weaponWear = equippedWeapon ? b.degradeItemDurability(equippedWeapon, 2) : null
+  const activePartyOrder = (kw: string) =>
+    [...b.recruitedNpcNames].some(
+      n => n.toLowerCase().includes(kw) && b.recruitedFollowerOrders.get(n) !== 'wait',
+    )
+  const hasVirgil = b.recruitedNpcNames.has('Virgil') && b.recruitedFollowerOrders.get('Virgil') !== 'wait'
+  const hasSogg = activePartyOrder('sogg')
+  const hasMagnus = activePartyOrder('magnus')
+  const hasChukka = activePartyOrder('chukka')
+  const hasRaven = activePartyOrder('raven')
+  const hasArronax = activePartyOrder('arronax')
+  const hasJayna = activePartyOrder('jayna')
+  const hasDante = activePartyOrder('dante')
+  const hasGeoffrey = activePartyOrder('geoffrey')
+  const hasDog = activePartyOrder('mutt') || activePartyOrder('dog')
+  const hasTorian = activePartyOrder('torian')
+  const hasVollinger = activePartyOrder('vollinger')
+  const hasSebastian = activePartyOrder('sebastian')
+  const hasFranklin = activePartyOrder('franklin') || activePartyOrder('payne')
+  const hasZan = activePartyOrder("z'an") || activePartyOrder('zan')
+  const hasBane = activePartyOrder('bane')
+  const hasGorgoth = activePartyOrder('gorgoth')
+  const hasKraka = activePartyOrder('kraka')
+  const virgilBonus = hasVirgil ? b.computeCompanionWeaponBonus('Virgil') : { bonus: 0, weaponLabel: null }
+  const soggBonus = hasSogg ? b.computeCompanionWeaponBonus('Sogg Mead Mug') : { bonus: 0, weaponLabel: null }
+  const magnusBonus = hasMagnus ? b.computeCompanionWeaponBonus('Magnus') : { bonus: 0, weaponLabel: null }
+  const virgilDmg = hasVirgil ? 6 + virgilBonus.bonus : 0
+  const soggDmg = hasSogg ? 10 + soggBonus.bonus : 0
+  const magnusDmg = hasMagnus ? 9 + magnusBonus.bonus : 0
+  const chukkaDmg = hasChukka ? 11 + b.computeCompanionWeaponBonus('Chukka').bonus : 0
+  const ravenDmg = hasRaven ? 9 + b.computeCompanionWeaponBonus('Raven').bonus : 0
+  const arronaxDmg = hasArronax ? 18 + b.computeCompanionWeaponBonus('Arronax').bonus : 0
+  const extraCompanions: readonly [boolean, string, number][] = [
+    [hasJayna, 'Jayna Stiles', 7 + (hasJayna ? b.computeCompanionWeaponBonus('Jayna Stiles').bonus : 0)],
+    [hasDante, 'Dante', 9 + (hasDante ? b.computeCompanionWeaponBonus('Dante').bonus : 0)],
+    [
+      hasGeoffrey,
+      'Geoffrey Tarrelond-Ashe',
+      11 + (hasGeoffrey ? b.computeCompanionWeaponBonus('Geoffrey Tarrelond-Ashe').bonus : 0),
+    ],
+    [hasDog, 'Worthless Mutt', 14],
+    [hasTorian, 'Torian Kel', 13 + (hasTorian ? b.computeCompanionWeaponBonus('Torian Kel').bonus : 0)],
+    [hasVollinger, 'Vollinger', 10 + (hasVollinger ? b.computeCompanionWeaponBonus('Vollinger').bonus : 0)],
+    [hasSebastian, 'Sebastian', 12 + (hasSebastian ? b.computeCompanionWeaponBonus('Sebastian').bonus : 0)],
+    [
+      hasFranklin,
+      'Franklin Payne',
+      12 + (hasFranklin ? b.computeCompanionWeaponBonus('Franklin Payne').bonus : 0),
+    ],
+    [hasZan, "Z'an Al'urin", 11 + (hasZan ? b.computeCompanionWeaponBonus("Z'an Al'urin").bonus : 0)],
+    [hasBane, 'The Bane of Kree', 17 + (hasBane ? b.computeCompanionWeaponBonus('The Bane of Kree').bonus : 0)],
+    [hasGorgoth, 'Gorgoth', 19 + (hasGorgoth ? b.computeCompanionWeaponBonus('Gorgoth').bonus : 0)],
+    [hasKraka, 'Kraka-tur', 20],
+  ]
+  const extraDmg = extraCompanions.reduce((sum, [active, , dmg]) => sum + (active ? dmg : 0), 0)
+  const activeSummons = b.summonedAllies.filter(a => a.order !== 'wait' && a.hp > 0)
+  const summonDamage = activeSummons.reduce((sum, a) => sum + a.attackDamage, 0)
+  const followerDamage = virgilDmg + soggDmg + magnusDmg + chukkaDmg + ravenDmg + arronaxDmg + extraDmg + summonDamage
+  const totalDmg = heroDamage + followerDamage
+  stats.hp = Math.max(0, stats.hp - totalDmg)
+
+  const attackDescParts: string[] = []
+  if (rangedKind) {
+    attackDescParts.push(`Fired ${weaponName}${shotsFired > 1 ? ` (${shotsFired}x Expert Volley)` : ''}`)
+  } else if (backstabTriggered) {
+    attackDescParts.push(`Backstabbed with ${weaponName}`)
+  } else {
+    attackDescParts.push(`Hit with ${weaponName}`)
+  }
+  if (calledZone !== 'none') attackDescParts.push(`[${calledZone.toUpperCase()} Called Shot]`)
+  if (criticalTier === 'critical-hit') {
+    attackDescParts.push(`[CRITICAL HIT: ${criticalEffect.toUpperCase()}!]`)
+    b.lastCriticalCallout = `CRITICAL HIT (${criticalEffect.toUpperCase()}) on ${displayName} for ${heroDamage} dmg!`
+  }
+  if (fateUsed) attackDescParts.push('[FATE CRITICAL!]')
+  b.pushLog(
+    `${attackDescParts.join(' ')} → ${displayName} takes ${heroDamage} dmg!${typeof ammoRemaining === 'number' ? ` (${ammoRemaining} ammo left)` : ''}`,
+  )
+  if (virgilDmg > 0) {
+    b.pushLog(
+      `Virgil strikes ${displayName}${virgilBonus.weaponLabel ? ` with ${virgilBonus.weaponLabel}` : ''} for ${virgilDmg} dmg!`,
+    )
+  }
+  if (soggDmg > 0) {
+    b.pushLog(
+      `Sogg Mead Mug smashes ${displayName}${soggBonus.weaponLabel ? ` with ${soggBonus.weaponLabel}` : ''} for ${soggDmg} dmg!`,
+    )
+  }
+  if (magnusDmg > 0) {
+    b.pushLog(
+      `Magnus cleaves ${displayName}${magnusBonus.weaponLabel ? ` with ${magnusBonus.weaponLabel}` : ''} for ${magnusDmg} dmg!`,
+    )
+  }
+  if (chukkaDmg > 0) {
+    b.pushLog(`Chukka crushes ${displayName} for ${chukkaDmg} dmg!`)
+  }
+  if (ravenDmg > 0) {
+    b.pushLog(`Raven looses an elven arrow into ${displayName} for ${ravenDmg} dmg!`)
+  }
+  if (arronaxDmg > 0) {
+    b.pushLog(`Arronax unleashes arcane wrath upon ${displayName} for ${arronaxDmg} dmg!`)
+  }
+  for (const [active, compLabel, dmg] of extraCompanions) {
+    if (active) b.pushLog(`${compLabel} strikes ${displayName} for ${dmg} dmg!`)
+  }
+  for (const ally of activeSummons) {
+    const verb =
+      ally.kind === 'automaton' || ally.kind === 'arachnid'
+        ? 'delivers a steam-driven strike to'
+        : ally.kind === 'demon' || ally.kind === 'elemental'
+          ? 'sears'
+          : 'savages'
+    b.pushLog(`${ally.name} ${verb} ${displayName} for ${ally.attackDamage} dmg!`)
+  }
+
+  let killed = false
+  let xpAwarded = 0
+  if (stats.hp <= 0) {
+    killed = true
+    xpAwarded = isAnimal ? 65 : 110
+    b.retailKills++
+    b.retailXpEarned += xpAwarded
+    critter.deathTime = 1
+    if (base.health) base.health.damage = 32000
+    base.flags?.add?.('Flat')
+    base.flags?.add?.('NoBlock')
+    const iso = (
+      found.visual as
+        | { classes?: { current?: { sprite?: { iso?: { alpha?: number; angle?: number } } } } }
+        | undefined
+    )?.classes?.current?.sprite?.iso
+    if (iso) {
+      iso.alpha = 0.72
+      iso.angle = -78
+    }
+    const curMapId = (clientAny.map as { id?: string } | undefined)?.id ?? ''
+    const entProto = (base as { prototype?: number }).prototype ?? 0
+    const isVoidBeast =
+      curMapId === 'Void' && ((entProto >= 28456 && entProto <= 28459) || /lizard|beast|stalker/i.test(displayName))
+    if (!b.retailLootInventories.has(sourceId)) {
+      const builtLoot = b.buildRetailEntityLoot(found, sourceId)
+      if (isVoidBeast && !builtLoot.some(i => i.prototypeId === 5620 || i.prototypeId === 15198)) {
+        b.retailLootInventories.set(sourceId, [
+          ...builtLoot,
+          {
+            id: `${sourceId}#carcass-5620`,
+            label: 'Animal Carcass',
+            quantity: 1,
+            type: 'Generic',
+            prototypeId: 5620,
+          },
+        ])
+      } else if (builtLoot.length === 0) {
+        b.retailLootInventories.set(
+          sourceId,
+          isAnimal
+            ? [
+                {
+                  id: `${sourceId}#pelt`,
+                  label: `${displayName} Pelt`,
+                  quantity: 1,
+                  type: 'Generic',
+                  prototypeId: 15100,
+                },
+              ]
+            : [{ id: `${sourceId}#coins`, label: 'Gold Coins', quantity: 12, type: 'Gold', prototypeId: 9076 }],
+        )
+      }
+    }
+    b.pushLog(`Defeated ${displayName}! (+${xpAwarded} XP)`)
+    if (/lukan/i.test(displayName)) {
+      await b.awardFatePoint('deed:slay-lukan-bridge-thieves')
+    }
+    if (sourceId.includes('9B69841C') || /warven/i.test(displayName)) {
+      b.dialogueGlobalFlags.set(2091, 1)
+      b.dialogueGlobalFlags.set(2068, 1)
+      b.dialogueGlobalFlags.set(2060, 1)
+      b.retailQuestStates.set(1057, 4)
+      b.syncStoryDrivenWorldEntities()
+      b.pushLog("With the Warven slain, Arronax's magickal prison shell shatters!")
+      await b.awardFatePoint('deed:free-arronax')
+    }
+    if (sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)) {
+      b.retailQuestStates.set(1030, 4)
+      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
+      b.retailStoryState = 24
+      b.dialogueGlobalFlags.set(2676, 1)
+      b.triggerRetailEndgameEpilogue('combat')
+    }
+    void b.dispatchBeta('npc-attack', {
+      targetNpcId: sourceId,
+      damage: heroDamage + followerDamage,
+      killed: true,
+    })
+    if (b.controller.viewModel.snapshot?.combat.active && !b.findNearbyLivingHostile(8)) {
+      await b.dispatchBeta('end-encounter')
+    }
+  }
+
+  const vmAfter = b.controller.viewModel
+  b.controller.setSelectedTarget({
+    id: sourceId,
+    name: displayName,
+    kind: killed ? 'corpse' : 'npc',
+    hp: stats.hp,
+    maxHp: stats.maxHp,
+    hostile: !killed,
+    corpseId: killed ? sourceId : null,
+  })
+  b.scheduleSync(0)
+  return {
+    ok: true,
+    targetId: sourceId,
+    name: displayName,
+    weapon: weaponName,
+    ...(weaponWear ? { weaponCondition: [weaponWear.condition, weaponWear.maxCondition] as const } : {}),
+    ranged: rangedKind !== null,
+    shotsFired,
+    ...(typeof ammoRemaining === 'number' ? { ammoRemaining } : {}),
+    calledShot: calledZone,
+    criticalTier,
+    criticalEffect,
+    selfDamage,
+    selfFatigueDamage,
+    targetKnockedDown,
+    targetStunned,
+    backstab: backstabTriggered,
+    fateUsed,
+    combatMode: vmAfter.combatMode,
+    apRemaining: vmAfter.remainingAp,
+    damage: heroDamage,
+    followerDamage,
+    remainingHp: stats.hp,
+    maxHp: stats.maxHp,
+    killed,
+    xpAwarded,
+  }
+}
