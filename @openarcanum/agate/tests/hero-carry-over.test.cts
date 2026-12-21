@@ -1627,3 +1627,63 @@ test('Milestone Y: Authoritative Companion Combat, Auto-Heal (Magickal vs Tech S
     assert.equal(r.companionAiCount, 2)
   }
 })
+
+test('Milestone Z: Authoritative Faction Standing, Ally/Rival Propagation, Shop Ban & Guard Aggro', () => {
+  const runtime = makeRuntime()
+
+  // 1. Earn +80 standing with Panarii Temple Priests (faction 8) -> Revered (0.8x shop discount)
+  //    Allied Constables (3) gain +40 (Friendly, 0.9x); Rival Molochean Hand (7) lose -40 (Suspicious, shopBanned)
+  const revered = runtime.executeCommand(
+    'evaluate-faction-standing',
+    {
+      action: 'adjust',
+      factionId: '8',
+      factionName: 'Panarii Temple Priests',
+      delta: 80,
+      alliedFactionIds: ['3'],
+      rivalFactionIds: ['7'],
+    },
+    ctxFor(),
+  )
+  assert.equal(revered.ok, true)
+  if (revered.ok) {
+    const r = revered.result as Record<string, unknown>
+    assert.equal(r.standing, 80)
+    assert.equal(r.band, 'Revered')
+    assert.equal(r.shopPriceMultiplier, 0.8)
+    assert.equal(r.shopBanned, false)
+    assert.equal(r.hostile, false)
+    const prop = r.propagated as Array<{ factionId: string; standing: number; relation: string }>
+    assert.equal(prop.length, 2)
+    assert.equal(prop[0]!.standing, 40)
+    assert.equal(prop[1]!.standing, -40)
+  }
+
+  // 2. Drop Molochean Hand (7) another -20 -> -60 (Hostile, guardAggro, shopBanned, 2.0x)
+  const hostile = runtime.executeCommand(
+    'evaluate-faction-standing',
+    { action: 'adjust', factionId: '7', factionName: 'Molochean Hand', delta: -20 },
+    ctxFor(),
+  )
+  assert.equal(hostile.ok, true)
+  if (hostile.ok) {
+    const r = hostile.result as Record<string, unknown>
+    assert.equal(r.standing, -60)
+    assert.equal(r.band, 'Hostile')
+    assert.equal(r.hostile, true)
+    assert.equal(r.guardAggro, true)
+    assert.equal(r.shopBanned, true)
+    assert.equal(r.shopPriceMultiplier, 2.0)
+  }
+
+  // 3. Checkpoint round-trip preserves all 3 faction standing records
+  const cp = runtime.toCheckpoint()
+  const restored = makeRuntime()
+  restored.fromCheckpoint(cp)
+  const summary = restored.executeCommand('snapshot-extended-summary', {}, ctxFor())
+  assert.equal(summary.ok, true)
+  if (summary.ok) {
+    const r = summary.result as Record<string, unknown>
+    assert.equal(r.factionStandingCount, 3)
+  }
+})

@@ -130,6 +130,15 @@ export interface CompanionAiStateRecord {
   attacksPerformed: number
 }
 
+export interface FactionStandingRecord {
+  factionId: string
+  factionName: string
+  standing: number
+  hostile: boolean
+  shopBanned: boolean
+  shopPriceMultiplier: number
+}
+
 export interface BetaExtendedCampaignCheckpoint {
   readonly weather?: WeatherKind
   readonly townBounties?: readonly [string, TownBountyRecord][]
@@ -148,6 +157,7 @@ export interface BetaExtendedCampaignCheckpoint {
   readonly masteredColleges?: readonly [string, string[]][]
   readonly summonedAllies?: readonly [string, SummonedAllyRecord[]][]
   readonly companionAiStates?: readonly [string, CompanionAiStateRecord[]][]
+  readonly factionStandings?: readonly [string, FactionStandingRecord[]][]
 }
 
 export interface BetaExtendedRuntimeMaps {
@@ -168,6 +178,7 @@ export interface BetaExtendedRuntimeMaps {
   readonly masteredColleges: Map<string, string[]>
   readonly summonedAllies: Map<string, SummonedAllyRecord[]>
   readonly companionAiStates: Map<string, CompanionAiStateRecord[]>
+  readonly factionStandings: Map<string, FactionStandingRecord[]>
 }
 
 export function exportExtendedCampaignCheckpoint(maps: BetaExtendedRuntimeMaps): BetaExtendedCampaignCheckpoint {
@@ -189,6 +200,7 @@ export function exportExtendedCampaignCheckpoint(maps: BetaExtendedRuntimeMaps):
     masteredColleges: [...maps.masteredColleges.entries()].map(([k, v]) => [k, [...v]]),
     summonedAllies: [...maps.summonedAllies.entries()].map(([k, v]) => [k, v.map(a => ({ ...a }))]),
     companionAiStates: [...maps.companionAiStates.entries()].map(([k, v]) => [k, v.map(c => ({ ...c }))]),
+    factionStandings: [...maps.factionStandings.entries()].map(([k, v]) => [k, v.map(f => ({ ...f }))]),
   }
 }
 
@@ -269,6 +281,11 @@ export function importExtendedCampaignCheckpoint(
     maps.companionAiStates.clear()
     for (const [k, v] of ext.companionAiStates)
       maps.companionAiStates.set(k, v.map((c: CompanionAiStateRecord) => ({ ...c })))
+  }
+  if (Array.isArray(ext.factionStandings)) {
+    maps.factionStandings.clear()
+    for (const [k, v] of ext.factionStandings)
+      maps.factionStandings.set(k, v.map((f: FactionStandingRecord) => ({ ...f })))
   }
   return nextWeather
 }

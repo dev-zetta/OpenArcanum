@@ -65,6 +65,10 @@ export interface LoadedArchiveLore {
   readonly skillLevels: readonly string[]
   readonly experienceLevels: Readonly<Record<number, number>>
   readonly backgrounds: Readonly<Record<string, RetailBackgroundEntry>>
+  readonly factions: Readonly<Record<string, string>>
+  readonly itemEffectDescriptions: Readonly<Record<string, string>>
+  readonly questXpByLevel: Readonly<Record<number, number>>
+  readonly critterXpByLevel: Readonly<Record<number, number>>
   readonly loadedFromArchive: boolean
 }
 
@@ -86,6 +90,10 @@ const EMPTY_LORE: LoadedArchiveLore = Object.freeze({
   skillLevels: [],
   experienceLevels: {},
   backgrounds: {},
+  factions: {},
+  itemEffectDescriptions: {},
+  questXpByLevel: {},
+  critterXpByLevel: {},
   loadedFromArchive: false,
 })
 
@@ -171,6 +179,10 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       skillLevelDoc,
       xpLevelDoc,
       backgroundDoc,
+      factionDoc,
+      itemEffectDoc,
+      questXpDoc,
+      critterXpDoc,
     ] = await Promise.all([
       fetchJsonSafe('asset://mes/Arcanum/GameQuestLog.json'),
       fetchJsonSafe('asset://mes/Arcanum/GameQuestLogDumb.json'),
@@ -189,6 +201,10 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       fetchJsonSafe('asset://mes/SkillLevel.json'),
       fetchJsonSafe('asset://mes/ExperienceLevel.json'),
       fetchJsonSafe('asset://mes/GameBackground.json'),
+      fetchJsonSafe('asset://mes/Faction.json'),
+      fetchJsonSafe('asset://mes/ItemEffectDescription.json'),
+      fetchJsonSafe('asset://mes/ExperienceQuest.json'),
+      fetchJsonSafe('asset://mes/CritterExperience.json'),
     ])
 
     const quests = indexTextRows(questDoc, 'GameQuestLog', 'text')
@@ -353,13 +369,45 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       }
     }
 
+    const factions = indexTextRows(factionDoc, 'Faction', 'name')
+    const itemEffectDescriptions = indexTextRows(itemEffectDoc, 'ItemEffectDescription', 'text')
+
+    const questXpByLevel: Record<number, number> = {}
+    const qxpRows = questXpDoc?.ExperienceQuest
+    if (Array.isArray(qxpRows)) {
+      for (const row of qxpRows) {
+        if (!row || typeof row !== 'object') continue
+        const rec = row as Record<string, unknown>
+        const level = Number(rec.level)
+        const amount = Number(rec.amount)
+        if (Number.isInteger(level) && level >= 0 && Number.isFinite(amount) && amount >= 0) {
+          questXpByLevel[level] = Math.trunc(amount)
+        }
+      }
+    }
+
+    const critterXpByLevel: Record<number, number> = {}
+    const cxpRows = critterXpDoc?.CritterExperience
+    if (Array.isArray(cxpRows)) {
+      for (const row of cxpRows) {
+        if (!row || typeof row !== 'object') continue
+        const rec = row as Record<string, unknown>
+        const level = Number(rec.level)
+        const amount = Number(rec.amount)
+        if (Number.isInteger(level) && level >= 0 && Number.isFinite(amount) && amount >= 0) {
+          critterXpByLevel[level] = Math.trunc(amount)
+        }
+      }
+    }
+
     const loadedFromArchive =
       Object.keys(quests).length > 0 ||
       Object.keys(reputations).length > 0 ||
       Object.keys(storyStates).length > 0 ||
       Object.keys(books).length > 0 ||
       Object.keys(spells).length > 0 ||
-      Object.keys(skills).length > 0
+      Object.keys(skills).length > 0 ||
+      Object.keys(factions).length > 0
 
     const loaded: LoadedArchiveLore = Object.freeze({
       quests,
@@ -379,6 +427,10 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       skillLevels,
       experienceLevels,
       backgrounds,
+      factions,
+      itemEffectDescriptions,
+      questXpByLevel,
+      critterXpByLevel,
       loadedFromArchive,
     })
     cachedLoreSync = loaded
@@ -532,4 +584,36 @@ export function resolveRetailBackgroundLore(
     lore.backgrounds[lower.replace(/[^a-z0-9]+/g, '-')] ??
     null
   )
+}
+
+export function resolveRetailFactionName(
+  factionId: string | number,
+  lore: LoadedArchiveLore = cachedLoreSync,
+): string | null {
+  const key = String(factionId).trim()
+  return lore.factions[key] ?? null
+}
+
+export function resolveRetailItemEffectDescription(
+  effectId: string | number,
+  lore: LoadedArchiveLore = cachedLoreSync,
+): string | null {
+  const key = String(effectId).trim()
+  return lore.itemEffectDescriptions[key] ?? null
+}
+
+export function resolveRetailQuestXp(
+  level: number,
+  lore: LoadedArchiveLore = cachedLoreSync,
+): number | null {
+  const val = lore.questXpByLevel[Math.trunc(level)]
+  return typeof val === 'number' && Number.isFinite(val) ? val : null
+}
+
+export function resolveRetailCritterXp(
+  level: number,
+  lore: LoadedArchiveLore = cachedLoreSync,
+): number | null {
+  const val = lore.critterXpByLevel[Math.trunc(level)]
+  return typeof val === 'number' && Number.isFinite(val) ? val : null
 }

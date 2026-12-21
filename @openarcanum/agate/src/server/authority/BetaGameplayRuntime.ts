@@ -172,6 +172,7 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'evaluate-college-mastery',
   'command-summoned-ally',
   'evaluate-companion-ai-turn',
+  'evaluate-faction-standing',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -474,6 +475,17 @@ export default class BetaGameplayRuntime {
       resurrectCount: number
       healsPerformed: number
       attacksPerformed: number
+    }>
+  >()
+  readonly _factionStandings = new Map<
+    string,
+    Array<{
+      factionId: string
+      factionName: string
+      standing: number
+      hostile: boolean
+      shopBanned: boolean
+      shopPriceMultiplier: number
     }>
   >()
   _activeEncounter: BetaOverlandEncounterSnapshot | null = null
@@ -1086,6 +1098,7 @@ export default class BetaGameplayRuntime {
         masteredColleges: this._masteredColleges,
         summonedAllies: this._summonedAllies,
         companionAiStates: this._companionAiStates,
+        factionStandings: this._factionStandings,
       }
       const lootState = { coopLootTurnIndex: this._coopLootTurnIndex }
       const extendedOutcome = executeExtendedRpgCommand(type, raw, ctx, actor, {
@@ -1155,6 +1168,7 @@ export default class BetaGameplayRuntime {
         masteredColleges: this._masteredColleges,
         summonedAllies: this._summonedAllies,
         companionAiStates: this._companionAiStates,
+        factionStandings: this._factionStandings,
       }),
     }
   }
@@ -1266,6 +1280,7 @@ export default class BetaGameplayRuntime {
         masteredColleges: this._masteredColleges,
         summonedAllies: this._summonedAllies,
         companionAiStates: this._companionAiStates,
+        factionStandings: this._factionStandings,
       },
       raw.extended,
     )

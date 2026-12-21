@@ -952,6 +952,9 @@ export class AuthoritativeGuiBridge {
   evaluateCompanionAiTurn(...args: Parameters<BetaRpcActions['evaluateCompanionAiTurn']>): ReturnType<BetaRpcActions['evaluateCompanionAiTurn']> {
     return this.betaActions.evaluateCompanionAiTurn(...args)
   }
+  evaluateFactionStanding(...args: Parameters<BetaRpcActions['evaluateFactionStanding']>): ReturnType<BetaRpcActions['evaluateFactionStanding']> {
+    return this.betaActions.evaluateFactionStanding(...args)
+  }
   async openRetailWrittenArchive(kind: 'book' | 'note' | 'telegram', docId: number, title?: string): Promise<{ ok: boolean; pages: number; title: string }> {
     const lore = await loadArchiveLoreCatalog()
     const pages = resolveRetailWrittenPages(kind, docId, lore)

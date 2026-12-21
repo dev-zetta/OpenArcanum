@@ -1237,4 +1237,24 @@ export class BetaRpcActions {
     return { ok: Boolean(res), ...(res ?? {}) }
   }
 
+  async evaluateFactionStanding(options?: {
+    readonly action?: 'adjust' | 'check'
+    readonly factionId?: string
+    readonly factionName?: string
+    readonly delta?: number
+    readonly alliedFactionIds?: readonly string[]
+    readonly rivalFactionIds?: readonly string[]
+  }): Promise<Record<string, unknown>> {
+    const res = (await this.host.dispatchBeta('evaluate-faction-standing', {
+      ...(options?.action ? { action: options.action } : {}),
+      ...(options?.factionId ? { factionId: options.factionId } : {}),
+      ...(options?.factionName ? { factionName: options.factionName } : {}),
+      ...(typeof options?.delta === 'number' ? { delta: options.delta } : {}),
+      ...(options?.alliedFactionIds ? { alliedFactionIds: options.alliedFactionIds } : {}),
+      ...(options?.rivalFactionIds ? { rivalFactionIds: options.rivalFactionIds } : {}),
+    })) as Record<string, unknown> | null
+    this.host.scheduleSync(0)
+    return { ok: Boolean(res), ...(res ?? {}) }
+  }
+
 }

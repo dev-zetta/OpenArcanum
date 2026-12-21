@@ -1419,6 +1419,7 @@ export function executeExtendedRpgCommand(
       const masteredColleges = host.maps.masteredColleges.get(ctx.actorId) ?? []
       const activeSummons = (host.maps.summonedAllies.get(ctx.actorId) ?? []).filter(a => a.active)
       const companionAiStates = host.maps.companionAiStates.get(ctx.actorId) ?? []
+      const factionStandings = host.maps.factionStandings.get(ctx.actorId) ?? []
       return {
         ok: true,
         mutated: false,
@@ -1437,6 +1438,7 @@ export function executeExtendedRpgCommand(
           masteredCollegeCount: masteredColleges.length,
           activeSummonCount: activeSummons.length,
           companionAiCount: companionAiStates.length,
+          factionStandingCount: factionStandings.length,
           weather: host.maps.weather,
           snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
         },
@@ -2039,6 +2041,117 @@ export function executeExtendedRpgCommand(
           snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
         },
         audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:melee-hit', sourceTile: ctx.location }],
+      }
+    }
+
+    case 'evaluate-faction-standing': {
+      const action: 'adjust' | 'check' = raw.action === 'check' ? 'check' : 'adjust'
+      const factionId =
+        typeof raw.factionId === 'string' && raw.factionId.trim() ? raw.factionId.trim() : '3'
+      const factionName =
+        typeof raw.factionName === 'string' && raw.factionName.trim()
+          ? raw.factionName.trim()
+          : `Faction #${factionId}`
+      const delta =
+        typeof raw.delta === 'number' && Number.isFinite(raw.delta) ? clampInt(raw.delta, -100, 100) : 0
+      const alliedFactionIds = Array.isArray(raw.alliedFactionIds)
+        ? raw.alliedFactionIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        : []
+      const rivalFactionIds = Array.isArray(raw.rivalFactionIds)
+        ? raw.rivalFactionIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        : []
+
+      const computeBand = (standing: number) => {
+        if (standing <= -50) {
+          return { band: 'Hostile', hostile: true, shopBanned: true, guardAggro: true, shopPriceMultiplier: 2.0 }
+        }
+        if (standing <= -20) {
+          return { band: 'Suspicious', hostile: false, shopBanned: true, guardAggro: false, shopPriceMultiplier: 1.35 }
+        }
+        if (standing < 30) {
+          return { band: 'Neutral', hostile: false, shopBanned: false, guardAggro: false, shopPriceMultiplier: 1.0 }
+        }
+        if (standing < 70) {
+          return { band: 'Friendly', hostile: false, shopBanned: false, guardAggro: false, shopPriceMultiplier: 0.9 }
+        }
+        return { band: 'Revered', hostile: false, shopBanned: false, guardAggro: false, shopPriceMultiplier: 0.8 }
+      }
+
+      const list = host.maps.factionStandings.get(ctx.actorId) ?? []
+      const upsertFaction = (id: string, name: string, change: number) => {
+        let rec = list.find(f => f.factionId === id)
+        const nextStanding = clampInt((rec?.standing ?? 0) + change, -100, 100)
+        const evalBand = computeBand(nextStanding)
+        if (!rec) {
+          rec = {
+            factionId: id,
+            factionName: name,
+            standing: nextStanding,
+            hostile: evalBand.hostile,
+            shopBanned: evalBand.shopBanned,
+            shopPriceMultiplier: evalBand.shopPriceMultiplier,
+          }
+          list.push(rec)
+        } else {
+          rec.factionName = name || rec.factionName
+          rec.standing = nextStanding
+          rec.hostile = evalBand.hostile
+          rec.shopBanned = evalBand.shopBanned
+          rec.shopPriceMultiplier = evalBand.shopPriceMultiplier
+        }
+        return { rec, evalBand }
+      }
+
+      const primary = upsertFaction(factionId, factionName, action === 'adjust' ? delta : 0)
+      const propagated: Array<{ factionId: string; standing: number; relation: 'ally' | 'rival' }> = []
+      if (action === 'adjust' && delta !== 0) {
+        const allyDelta = Math.trunc(delta * 0.5)
+        const rivalDelta = Math.trunc(-delta * 0.5)
+        for (const aid of alliedFactionIds) {
+          if (aid === factionId) continue
+          const res = upsertFaction(aid, `Faction #${aid}`, allyDelta)
+          propagated.push({ factionId: aid, standing: res.rec.standing, relation: 'ally' })
+        }
+        for (const rid of rivalFactionIds) {
+          if (rid === factionId) continue
+          const res = upsertFaction(rid, `Faction #${rid}`, rivalDelta)
+          propagated.push({ factionId: rid, standing: res.rec.standing, relation: 'rival' })
+        }
+      }
+      host.maps.factionStandings.set(ctx.actorId, list)
+      if (action === 'adjust' && delta !== 0) {
+        host.markTouched()
+      }
+
+      return {
+        ok: true,
+        mutated: action === 'adjust' && delta !== 0,
+        result: {
+          kind: 'evaluate-faction-standing',
+          action,
+          factionId: primary.rec.factionId,
+          factionName: primary.rec.factionName,
+          standing: primary.rec.standing,
+          band: primary.evalBand.band,
+          hostile: primary.rec.hostile,
+          shopBanned: primary.rec.shopBanned,
+          guardAggro: primary.evalBand.guardAggro,
+          shopPriceMultiplier: primary.rec.shopPriceMultiplier,
+          propagated,
+          standings: list.map(f => ({ ...f })),
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues:
+          action === 'adjust' && delta !== 0
+            ? [
+                {
+                  version: AUTHORITY_PROTOCOL_VERSION,
+                  category: 'sfx',
+                  soundId: primary.rec.hostile ? 'sfx:guard-alert' : 'sfx:reputation',
+                  sourceTile: ctx.location,
+                },
+              ]
+            : undefined,
       }
     }
 
