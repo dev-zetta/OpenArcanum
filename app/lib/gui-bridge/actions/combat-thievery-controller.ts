@@ -808,6 +808,10 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
     }
     await b.dispatchGameplay('spot-traps', { trapId: target.id, difficulty: 12, roll: 5 })
     b.spottedWorldTrapIds.add(target.id)
+    const tLoc = (target.rec.base as { location?: { x?: number; y?: number } } | undefined)?.location
+    const tTile: readonly [number, number] = [Math.round(tLoc?.x ?? pLoc[0]), Math.round(tLoc?.y ?? pLoc[1])]
+    playWorldSfx(b, 'sfx:trap-arm', tTile)
+    spawnFloatingCombatText(b, tTile[0], tTile[1], 'TRAP SPOTTED!', 'status')
     b.pushLog(`Spotted mechanical trap wired to ${target.name}!`)
     b.scheduleSync(0)
     return { ok: true, action: 'spot', spotted: [target.name] }
@@ -845,6 +849,8 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
   if (disarmed) {
     b.disarmedWorldTrapIds.add(target.id)
     b.retailXpEarned += 35
+    playWorldSfx(b, 'sfx:trap-arm', [tx, ty])
+    spawnFloatingCombatText(b, tx, ty, 'DISARMED! +35 XP', 'xp')
     b.pushLog(`Disarmed trap on ${target.name}${fateUsed ? ' (Fate Point: Force Disarm Trap!)' : ''}! (+35 XP)`)
     b.scheduleSync(0)
     return {
@@ -859,6 +865,9 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
   if (triggered) {
     b.disarmedWorldTrapIds.add(target.id)
     b.inflictCharacterCondition('crippled-arm', 12)
+    playWorldSfx(b, 'sfx:explosion', [tx, ty])
+    spawnImpactBurst(b, tx, ty, 'fire')
+    spawnFloatingCombatText(b, tx, ty, `-${res?.outcome?.damageDealt ?? 8} TRAP!`, 'enemy-hit')
     b.pushLog(
       `Trap on ${target.name} detonated for ${res?.outcome?.damageDealt ?? 8} dmg — shrapnel inflicted Crippled Arm & venom!`,
     )

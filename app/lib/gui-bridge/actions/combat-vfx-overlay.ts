@@ -10,6 +10,7 @@
  *  - Impact burst rings (melee slash, arcane shockwave, heal aura)
  */
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
+import { computeOracleSightRadius, hasTileLineOfSight, tileKey } from './oracle-trap-los'
 
 export type CombatFloatKind = 'damage' | 'crit' | 'miss' | 'spell' | 'heal' | 'xp' | 'status' | 'follower' | 'enemy-hit'
 
@@ -40,6 +41,8 @@ export function disposeCombatVfxLayer(): void {
   if (typeof document === 'undefined') return
   document.getElementById(VFX_LAYER_ID)?.remove()
   document.getElementById(GROUND_DROP_LAYER_ID)?.remove()
+  document.getElementById(TRAP_MARKER_LAYER_ID)?.remove()
+  document.getElementById(DUNGEON_LOS_LAYER_ID)?.remove()
 }
 
 /** Projects an isometric tile `(tileX, tileY)` to viewport screen coordinates. */
@@ -535,4 +538,166 @@ export function syncDroppedWorldItemMarkers(b: AuthoritativeGuiBridge): void {
   }
   layer.innerHTML = ''
   layer.appendChild(fragment)
+}
+
+const TRAP_MARKER_LAYER_ID = 'oa-world-trap-marker-layer'
+const DUNGEON_LOS_LAYER_ID = 'oa-dungeon-los-vignette'
+
+/**
+ * Renders clickable isometric warning markers for spotted traps and enforces
+ * Line-of-Sight Fog of War (hiding NPCs behind walls/closed doors + radial
+ * torchlight vignette) on dungeon and interior maps.
+ */
+export function syncSpottedTrapMarkersAndDungeonLos(b: AuthoritativeGuiBridge): void {
+  if (typeof document === 'undefined') return
+  const clientAny = b.client as unknown as {
+    map?: { id?: string; entities?: Array<Record<string, unknown>>; objects?: Array<Record<string, unknown>> }
+    world?: { entityManager?: { entities?: Map<string, unknown> } }
+  }
+  const mapId = String(clientAny.map?.id ?? '')
+  const isDungeonOrInterior = Boolean(mapId && !/^Arcanum1-024/i.test(mapId))
+  const heroTile = getHeroTile(b)
+  const pActor = b.controller.viewModel.snapshot?.actor
+  const sightRadius = computeOracleSightRadius({
+    perception: pActor?.attributes.perception ?? 8,
+    isInteriorOrDungeon: isDungeonOrInterior,
+    worldHour: b.controller.viewModel.snapshot?.worldClock?.hour ?? 12,
+  })
+
+  // 1. Collect current map entities for LoS blocking & spotted trap markers
+  const allEntities: Array<Record<string, unknown>> = []
+  const em = clientAny.world?.entityManager?.entities
+  if (em && typeof em.values === 'function') {
+    for (const ent of em.values()) {
+      const rec = ent as Record<string, unknown>
+      if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+      allEntities.push(rec)
+    }
+  } else {
+    for (const ent of clientAny.map?.entities ?? clientAny.map?.objects ?? []) {
+      allEntities.push(ent)
+    }
+  }
+
+  // 2. Line-of-Sight Fog of War on dungeon/interior maps
+  const losElExisting = document.getElementById(DUNGEON_LOS_LAYER_ID)
+  if (isDungeonOrInterior && b.activeWindow === 'none') {
+    const blockingTiles = new Set<string>()
+    for (const rec of allEntities) {
+      const base = rec.base as
+        | { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } }
+        | undefined
+      if (!base?.location) continue
+      const tx = Math.round(base.location.x ?? 0)
+      const ty = Math.round(base.location.y ?? 0)
+      if (Math.hypot(tx - heroTile[0], ty - heroTile[1]) > sightRadius + 4) continue
+      if (base.type === 'Wall') {
+        blockingTiles.add(tileKey(tx, ty))
+      } else if (base.type === 'Portal') {
+        const isOpen =
+          Boolean((rec as { portalOpen?: boolean }).portalOpen) ||
+          Boolean(base.flags?.has?.('NoBlock')) ||
+          Boolean(base.flags?.has?.('Open'))
+        if (!isOpen) blockingTiles.add(tileKey(tx, ty))
+      }
+    }
+
+    const followers = new Set<unknown>(b.recruitedFollowerEntities.values())
+    for (const rec of allEntities) {
+      if (followers.has(rec)) continue
+      const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
+      if (!base || base.type !== 'Npc' || !base.location) continue
+      const iso = (
+        rec.visual as { classes?: { current?: { sprite?: { iso?: { alpha?: number } } } } } | undefined
+      )?.classes?.current?.sprite?.iso
+      if (!iso || typeof iso.alpha !== 'number') continue
+      const tx = Math.round(base.location.x ?? 0)
+      const ty = Math.round(base.location.y ?? 0)
+      const dist = Math.hypot(tx - heroTile[0], ty - heroTile[1])
+      const visible = dist <= sightRadius && hasTileLineOfSight(heroTile, [tx, ty], blockingTiles)
+      iso.alpha = visible ? 1 : 0
+    }
+
+    let losEl = losElExisting
+    if (!losEl) {
+      losEl = document.createElement('div')
+      losEl.id = DUNGEON_LOS_LAYER_ID
+      losEl.setAttribute('aria-hidden', 'true')
+      losEl.style.position = 'fixed'
+      losEl.style.inset = '0'
+      losEl.style.pointerEvents = 'none'
+      losEl.style.zIndex = '12'
+      const host = document.getElementById('gui') ?? document.body
+      host.appendChild(losEl)
+    }
+    const heroPt = projectTileToScreen(b, heroTile[0], heroTile[1])
+    const innerPx = Math.round(Math.max(210, sightRadius * 28))
+    const outerPx = Math.round(innerPx * 1.95)
+    losEl.style.background = `radial-gradient(circle at ${Math.round(heroPt.x)}px ${Math.round(heroPt.y)}px, rgba(0,0,0,0) ${innerPx}px, rgba(6,5,4,0.46) ${outerPx}px, rgba(4,3,2,0.72) 100%)`
+  } else if (losElExisting) {
+    losElExisting.remove()
+  }
+
+  // 3. Clickable Isometric Spotted Trap Warning Markers
+  const trapLayerExisting = document.getElementById(TRAP_MARKER_LAYER_ID)
+  if (b.spottedWorldTrapIds.size === 0 || b.activeWindow !== 'none') {
+    if (trapLayerExisting) trapLayerExisting.innerHTML = ''
+    return
+  }
+
+  let trapLayer = trapLayerExisting
+  if (!trapLayer) {
+    trapLayer = document.createElement('div')
+    trapLayer.id = TRAP_MARKER_LAYER_ID
+    trapLayer.style.position = 'fixed'
+    trapLayer.style.inset = '0'
+    trapLayer.style.pointerEvents = 'none'
+    trapLayer.style.zIndex = '19'
+    const host = document.getElementById('gui') ?? document.body
+    host.appendChild(trapLayer)
+  }
+
+  const frag = document.createDocumentFragment()
+  for (const rec of allEntities) {
+    const sp = String(rec.sourcePath ?? rec.id ?? '')
+    if (!sp || !b.spottedWorldTrapIds.has(sp) || b.disarmedWorldTrapIds.has(sp)) continue
+    const loc = (rec.base as { location?: { x?: number; y?: number } } | undefined)?.location
+    if (!loc) continue
+    const tx = Math.round(loc.x ?? 0)
+    const ty = Math.round(loc.y ?? 0)
+    if (Math.hypot(tx - heroTile[0], ty - heroTile[1]) > 18) continue
+    const pt = projectTileToScreen(b, tx, ty)
+    const name = b.resolveEntityDisplayName(rec)
+
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.setAttribute('data-world-trap-marker', sp)
+    btn.title = `Disarm spotted trap on ${name}`
+    btn.textContent = '⚠'
+    btn.style.position = 'absolute'
+    btn.style.left = `${Math.round(pt.x - 14)}px`
+    btn.style.top = `${Math.round(pt.y - 6)}px`
+    btn.style.width = '28px'
+    btn.style.height = '28px'
+    btn.style.borderRadius = '50%'
+    btn.style.border = '2px solid #ff4d3d'
+    btn.style.background = 'rgba(42, 10, 8, 0.88)'
+    btn.style.color = '#ffd25a'
+    btn.style.fontSize = '15px'
+    btn.style.fontWeight = '700'
+    btn.style.lineHeight = '1'
+    btn.style.boxShadow = '0 0 12px rgba(255, 68, 48, 0.78)'
+    btn.style.cursor = 'pointer'
+    btn.style.pointerEvents = 'auto'
+    btn.style.display = 'flex'
+    btn.style.alignItems = 'center'
+    btn.style.justifyContent = 'center'
+    btn.onclick = e => {
+      e.stopPropagation()
+      void b.spotAndDisarmWorldTraps('disarm', sp)
+    }
+    frag.appendChild(btn)
+  }
+  trapLayer.innerHTML = ''
+  trapLayer.appendChild(frag)
 }

@@ -21,6 +21,7 @@ import {
   evaluateOracleProwlDetection,
   shouldNpcFlee,
 } from './oracle-npc-ai'
+import { evaluateOracleTrapSpot } from './oracle-trap-los'
 
 function estimatePlayerArmorDr(b: AuthoritativeGuiBridge): number {
   const torso = b.localEquippedSlots.get('torso')
@@ -274,6 +275,59 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
 
   // 2. Oracle Perception (Prowl/Sight/Hearing), Wounded Fleeing (Goal 25), & Melee/Ranged Enemy Attacks
   const pActor = b.controller.viewModel.snapshot?.actor
+
+  // 2a. Passive Spot-Trap Scan & Armed Floor-Trap Detonation
+  const clientAnyTrap = b.client as unknown as {
+    map?: { entities?: Array<Record<string, unknown>>; objects?: Array<Record<string, unknown>> }
+    world?: { entityManager?: { entities?: Map<string, unknown> } }
+  }
+  const trapPool = clientAnyTrap.world?.entityManager?.entities
+    ? [...clientAnyTrap.world.entityManager.entities.values()].map(v => v as Record<string, unknown>)
+    : (clientAnyTrap.map?.entities ?? clientAnyTrap.map?.objects ?? [])
+  const spotTrapSkill = (pActor?.skills as Record<string, { ranks?: number; training?: 'none' | 'apprentice' | 'expert' | 'master' }> | undefined)?.['spot-trap']
+  for (const ent of trapPool) {
+    if (clientAnyTrap.map && ent.map && ent.map !== clientAnyTrap.map) continue
+    const base = ent.base as
+      | { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } }
+      | undefined
+    if (!base || base.type !== 'Trap' || !base.location) continue
+    if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+    const sp = String(ent.sourcePath ?? ent.id ?? '')
+    if (!sp || b.disarmedWorldTrapIds.has(sp)) continue
+    const tx = Math.round(base.location.x ?? 0)
+    const ty = Math.round(base.location.y ?? 0)
+    const dist = Math.hypot(tx - heroTile[0], ty - heroTile[1])
+    if (dist > 14) continue
+
+    if (!b.spottedWorldTrapIds.has(sp)) {
+      const spot = evaluateOracleTrapSpot({
+        perception: pActor?.attributes.perception ?? 8,
+        spotTrapRanks: spotTrapSkill?.ranks ?? 0,
+        spotTrapTraining: spotTrapSkill?.training ?? 'none',
+        distanceTiles: dist,
+        trapDifficulty: 12,
+      })
+      if (spot.spotted) {
+        b.spottedWorldTrapIds.add(sp)
+        playWorldSfx(b, 'sfx:trap-arm', [tx, ty])
+        spawnFloatingCombatText(b, tx, ty, 'TRAP SPOTTED!', 'status')
+        b.pushLog(`Spotted an armed floor trap nearby! Click the ⚠ marker to disarm it.`)
+        b.scheduleSync(0)
+      }
+    }
+
+    if (dist <= 1.25) {
+      b.disarmedWorldTrapIds.add(sp)
+      b.spottedWorldTrapIds.delete(sp)
+      flashActorSprite(heroEntity, 0xff5522, 220)
+      playWorldSfx(b, 'sfx:trap-trigger', heroTile)
+      spawnImpactBurst(b, heroTile[0], heroTile[1], 'fire')
+      spawnFloatingCombatText(b, heroTile[0], heroTile[1], '-8 TRAP!', 'enemy-hit')
+      b.pushLog('Triggered an armed floor trap for 8 damage!')
+      void b.dispatchGameplay('drain-fatigue', { amount: 0, hpDamage: 8 }).catch(() => {})
+      b.scheduleSync(0)
+    }
+  }
   const prowlSkill = pActor?.skills.prowling
   const worldHour = b.controller.viewModel.snapshot?.worldClock?.hour ?? 12
   const candidateHostiles = findHostileMapEntities(b, heroTile, 10.5)

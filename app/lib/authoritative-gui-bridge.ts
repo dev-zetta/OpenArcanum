@@ -36,6 +36,7 @@ import type GuiWidget from '../pods/components/gui-widget/component'
 import {
   disposeCombatVfxLayer,
   syncDroppedWorldItemMarkers,
+  syncSpottedTrapMarkersAndDungeonLos,
   syncMaintainedSpellAura,
 } from './gui-bridge/actions/combat-vfx-overlay'
 import {
@@ -2222,6 +2223,7 @@ export class AuthoritativeGuiBridge {
     this.syncDayNightLighting(snap)
     syncMaintainedSpellAura(this, snap?.actor.maintainedSpells ?? [])
     syncDroppedWorldItemMarkers(this)
+    syncSpottedTrapMarkersAndDungeonLos(this)
     this.syncTopBar(mgr, vm, snap)
     this.syncBottomBar(mgr, vm, snap)
 
