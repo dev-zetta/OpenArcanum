@@ -25,6 +25,59 @@ import {
   spawnProjectileTracer,
 } from './combat-vfx-overlay'
 
+function resolveArmorAppearanceKey(label: string | null | undefined): string {
+  if (!label) return 'Underwear'
+  const l = label.toLowerCase()
+  if (/plate|dwarven|machined|arcane plate|electro/i.test(l)) return 'PlateMail'
+  if (/chain|scale|mail|ringmail/i.test(l)) return 'ChainMail'
+  if (/leather|stud|hide|brigandine|padded|fur|oilskin/i.test(l)) return 'Leather'
+  if (/barbarian|savage|tribal/i.test(l)) return 'Barbarian'
+  if (/robe|mystic|mage|wizard|druid|priest|cloak|mantle/i.test(l)) return 'Robe'
+  if (/coat|trench|duster|smoking jacket|fancy suit|gentleman|suit|tuxedo/i.test(l)) return 'Coat'
+  if (/dress|gown|noble|fine/i.test(l)) return 'CityDweller'
+  if (/shirt|tunic|peasant|villager|rag|cloth/i.test(l)) return 'Villager'
+  return 'Coat'
+}
+
+function resolveWeaponAppearanceKey(label: string | null | undefined): string {
+  if (!label) return 'Unarmed'
+  const l = label.toLowerCase()
+  if (/rifle|musket|shotgun|tesla|pyrotechnic|looking-glass|mechanized|hand cannon|repeater|blunderbuss|gun/i.test(l)) {
+    return 'TechGun'
+  }
+  if (/pistol|revolver|flintlock|derringer|clarington/i.test(l)) return 'Pistol'
+  if (/bow|longbow|shortbow|compound/i.test(l)) return 'Bow'
+  if (/staff|quarterstaff|rod|wand|cane/i.test(l)) return 'Staff'
+  if (/dagger|knife|dirk|stiletto|shiv/i.test(l)) return 'Dagger'
+  if (/greatsword|claymore|bastard|falchion|two-handed|longsword|broad\s*sword/i.test(l)) return 'Longsword'
+  if (/sword|rapier|scimitar|katana|sabre|saber|cutlass|blade/i.test(l)) return 'Sword'
+  if (/axe|hatchet|cleaver|halberd/i.test(l)) return 'Axe'
+  if (/mace|hammer|club|flail|morningstar|maul|crowbar|wrench/i.test(l)) return 'Mace'
+  return 'Sword'
+}
+
+export function syncPlayerEquipmentAppearance(b: AuthoritativeGuiBridge): void {
+  const clientAny = b.client as unknown as {
+    setLocalEquipmentAppearance?: (override: {
+      armor?: string
+      variant?: number
+      weapon?: string
+      shield?: 'None' | 'Shield'
+    }) => void
+  }
+  if (typeof clientAny.setLocalEquipmentAppearance !== 'function') return
+  const nativeItems = b.latestInventory?.items ?? []
+  const torsoItem = b.localEquippedSlots.get('torso') ?? nativeItems.find(i => i.equippedSlot === 'torso')
+  const weaponItem = b.localEquippedSlots.get('weapon') ?? nativeItems.find(i => i.equippedSlot === 'weapon')
+  const shieldItem = b.localEquippedSlots.get('shield') ?? nativeItems.find(i => i.equippedSlot === 'shield')
+  clientAny.setLocalEquipmentAppearance({
+    armor: resolveArmorAppearanceKey(torsoItem?.label),
+    variant: 0,
+    weapon: resolveWeaponAppearanceKey(weaponItem?.label),
+    shield: shieldItem ? 'Shield' : 'None',
+  })
+}
+
 export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge, 
   queryOrId: string,
 ): Promise<{ ok: boolean; action?: string; item?: string; slot?: string; documentTitle?: string; error?: string }> {
@@ -421,6 +474,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
       b.localEquippedSlots.delete(found.equippedSlot)
       if (isWheelClanSpectacles) b.dialogueGlobalFlags.set(2095, 0)
       if (isPelojiansAmulet) b.dialogueGlobalFlags.set(2552, 0)
+      syncPlayerEquipmentAppearance(b)
       b.pushLog(`Unequipped ${found.label}.`)
       b.scheduleSync(0)
       return { ok: true, action: 'unequip', item: found.label, slot: found.equippedSlot }
@@ -428,6 +482,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     await b.client.unequipInventorySlot(found.equippedSlot)
     if (isWheelClanSpectacles) b.dialogueGlobalFlags.set(2095, 0)
     if (isPelojiansAmulet) b.dialogueGlobalFlags.set(2552, 0)
+    syncPlayerEquipmentAppearance(b)
     b.pushLog(`Unequipped ${found.label}.`)
     return { ok: true, action: 'unequip', item: found.label, slot: found.equippedSlot }
   }
@@ -440,6 +495,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
       b.syncStoryDrivenWorldEntities()
     }
     if (isKryggirdsFalchion && b.retailStoryState < 23) b.retailStoryState = 23
+    syncPlayerEquipmentAppearance(b)
     b.pushLog(`Equipped ${found.label}.`)
     return { ok: true, action: 'equip', item: found.label, slot: found.equipSlots[0] }
   }
@@ -453,6 +509,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
       b.syncStoryDrivenWorldEntities()
     }
     if (isKryggirdsFalchion && b.retailStoryState < 23) b.retailStoryState = 23
+    syncPlayerEquipmentAppearance(b)
     b.pushLog(`Equipped ${found.label} (${inferredSlot}).`)
     b.scheduleSync(0)
     return { ok: true, action: 'equip', item: found.label, slot: inferredSlot }

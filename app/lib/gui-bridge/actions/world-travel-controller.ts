@@ -1520,6 +1520,7 @@ function removeSingleItemFromPlayerInventory(b: AuthoritativeGuiBridge, itemId: 
   for (const [slot, eq] of b.localEquippedSlots.entries()) {
     if (eq.id === itemId) {
       b.localEquippedSlots.delete(slot)
+      b.syncPlayerEquipmentAppearance()
       break
     }
   }

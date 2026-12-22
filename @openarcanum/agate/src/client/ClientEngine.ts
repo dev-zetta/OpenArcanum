@@ -1047,9 +1047,19 @@ export default class ClientEngine extends ClientNetwork {
   oneShotRunMove = false
   lastGroundClickAt = 0
   lastGroundClickTile: readonly [number, number] | null = null
+  localEquipmentAppearance: Partial<Pick<ActorAppearance, 'armor' | 'variant' | 'weapon' | 'shield'>> | null = null
 
   setBetaRunMode(enabled: boolean): void {
     this.betaRunMode = Boolean(enabled)
+  }
+
+  setLocalEquipmentAppearance(
+    override: Partial<Pick<ActorAppearance, 'armor' | 'variant' | 'weapon' | 'shield'>> | null,
+  ): void {
+    this.localEquipmentAppearance = override
+    if (this.player?.visual?.classes?.current && !this.stopped) {
+      this.queueAuthorityAnimation(this.authorityAnimation || 'Stand')
+    }
   }
 
   get movementModeState(): MovementModeState {

@@ -401,6 +401,7 @@ export function getUnifiedInventoryItems(b: AuthoritativeGuiBridge): ItemRow[] {
         if (weaponRow) {
           b.localEquippedSlots.set('weapon', { ...weaponRow, type: 'Weapon', equippedSlot: 'weapon' })
         }
+        b.syncPlayerEquipmentAppearance()
       }
     }
   }

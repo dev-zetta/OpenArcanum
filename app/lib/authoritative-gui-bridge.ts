@@ -173,6 +173,7 @@ import {
   interactWithWorldEntity as interactWithWorldEntityImpl,
 } from './gui-bridge/actions/world-travel-controller'
 import {
+  syncPlayerEquipmentAppearance as syncPlayerEquipmentAppearanceImpl,
   useOrEquipInventoryItem as useOrEquipInventoryItemImpl,
   learnSpell as learnSpellImpl,
   castSpellOnWorldTarget as castSpellOnWorldTargetImpl,
@@ -653,6 +654,10 @@ export class AuthoritativeGuiBridge {
     queryOrId: string,
   ) {
     return useOrEquipInventoryItemImpl(this, queryOrId)
+  }
+
+  syncPlayerEquipmentAppearance(): void {
+    syncPlayerEquipmentAppearanceImpl(this)
   }
 
   bindRecruitedFollowerEntity(name: string) {
@@ -2368,6 +2373,7 @@ export class AuthoritativeGuiBridge {
       scheduleSync: delayMs => this.scheduleSync(delayMs),
       useNpcService: (service, opts) => this.useNpcService(service, opts),
       useOrEquipInventoryItem: itemQuery => this.useOrEquipInventoryItem(itemQuery),
+      syncPlayerEquipmentAppearance: () => this.syncPlayerEquipmentAppearance(),
     }
   }
 

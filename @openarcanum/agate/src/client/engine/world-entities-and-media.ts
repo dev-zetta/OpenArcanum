@@ -1613,10 +1613,24 @@ export function queueAuthorityAnimation(self: ClientEngine, animation: string) {
   if (self.authorityVisualLoading) return
   const visual = self.player.visual.classes.current
   const sourcePose = () => self.authorityState?.actors.find(actor => actor.id === self.player.id)?.sourcePose
+  const effectiveAppearance = () => {
+    const base = self.authorityAppearance
+    const ov = self.localEquipmentAppearance
+    if (!ov) return base
+    return {
+      armor: ov.armor ?? base?.armor ?? 'Underwear',
+      variant: ov.variant ?? base?.variant ?? 0,
+      weapon: ov.weapon ?? base?.weapon ?? 'Unarmed',
+      shield: ov.shield ?? base?.shield ?? 'None',
+      ...(base?.body !== undefined
+        ? { body: base.body, gender: base.gender, artIdentityVersion: base.artIdentityVersion }
+        : {}),
+    }
+  }
   const identity = () =>
     JSON.stringify([
       self.authorityAnimation,
-      self.authorityAppearance ?? null,
+      effectiveAppearance() ?? null,
       self.authorityCombatIdentity || '',
       self.mapGeneration || 0,
       ...(sourcePose()
@@ -1638,7 +1652,7 @@ export function queueAuthorityAnimation(self: ClientEngine, animation: string) {
     !visual.sprite.loading &&
     (self.authorityVisualSignature === identity() ||
       (self.authorityVisualSignature === undefined &&
-        self.authorityAppearance === undefined &&
+        effectiveAppearance() === undefined &&
         !sourcePose() &&
         visual.animation === animation))
   )
@@ -1648,7 +1662,7 @@ export function queueAuthorityAnimation(self: ClientEngine, animation: string) {
     do {
       const requested = self.authorityAnimation,
         signature = identity(),
-        appearance = self.authorityAppearance
+        appearance = effectiveAppearance()
       if (appearance?.body !== undefined) {
         Object.defineProperty(visual, 'race', {
           value: appearance.body,
@@ -1683,13 +1697,26 @@ export function queueAuthorityAnimation(self: ClientEngine, animation: string) {
       if (pose) visual.stage = ORIGINAL_ART_DIRECTIONS[pose.direction]
       const ownedCombat = !!self.combatProjection?.actors.some(actor => actor.id === self.player.id)
       const rendered = ownedCombatSpriteVisual(visual, ownedCombat)
-      await visual.sprite.change(
+      const targetVisual =
         pose?.death || pose?.knockdown || pose?.animation?.mode === 'vault'
           ? { ...snapshotVisual(rendered), weapon: 'Unarmed', shield: 'None' }
           : pose?.stand || pose?.stunned || pose?.attack
             ? { ...snapshotVisual(rendered), weapon: pose.attack?.weapon === 2 ? 'Dagger' : 'Default' }
-            : rendered,
-      )
+            : rendered
+      try {
+        await visual.sprite.change(targetVisual)
+      } catch {
+        try {
+          await visual.sprite.change({ ...snapshotVisual(targetVisual), weapon: 'Unarmed', shield: 'None' })
+        } catch {
+          await visual.sprite.change({
+            ...snapshotVisual(targetVisual),
+            armor: self.authorityAppearance?.armor ?? 'Underwear',
+            weapon: 'Unarmed',
+            shield: 'None',
+          })
+        }
+      }
       if (self.stopped) return
       self.updateAuthorityPresentation()
       self.authorityVisualSignature = signature

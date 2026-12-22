@@ -92,6 +92,7 @@ export interface InventoryRendererHost {
     options?: { readonly itemQuery?: string; readonly npcName?: string; readonly spawnUnidentifiedIfNone?: boolean },
   ) => Promise<unknown>
   readonly useOrEquipInventoryItem: (itemQuery: string) => Promise<unknown>
+  readonly syncPlayerEquipmentAppearance: () => void
 }
 
 export function renderPartyMemberSwitcherHtml(ctx: InventoryRendererHost): string {
@@ -286,8 +287,34 @@ export function renderPaperdollModal(ctx: InventoryRendererHost): void {
   if (slotsHost) {
     slotsHost.style.pointerEvents = 'none'
     const compWpnBonus = compName ? ctx.computeCompanionWeaponBonus(compName).bonus : 0
-    const atkBonus = Math.max(0, dx - 5) + (equippedBySlot.has('weapon') ? 4 + compWpnBonus : 0)
-    const defBonus = Math.max(0, dx - 6) + equippedBySlot.size * 2
+    const eqWpn = equippedBySlot.get('weapon')
+    const wpnBonus = eqWpn
+      ? /falchion|greatsword|claymore|tesla|pyrotechnic|arcane|rifle/i.test(eqWpn.label)
+        ? 9
+        : /sword|axe|mace|pistol|revolver|bow|staff|hammer/i.test(eqWpn.label)
+          ? 6
+          : 4
+      : 0
+    const eqTorso = equippedBySlot.get('torso')
+    const torsoAc = eqTorso
+      ? /plate|dwarven|machined/i.test(eqTorso.label)
+        ? 15
+        : /chain|scale|mail/i.test(eqTorso.label)
+          ? 10
+          : /leather|stud|brigandine/i.test(eqTorso.label)
+            ? 6
+            : 3
+      : 0
+    const shieldAc = equippedBySlot.has('shield') ? 5 : 0
+    const accessoryAc =
+      (equippedBySlot.has('helmet') ? 2 : 0) +
+      (equippedBySlot.has('gauntlets') ? 2 : 0) +
+      (equippedBySlot.has('boots') ? 2 : 0) +
+      (equippedBySlot.has('ring1') ? 1 : 0) +
+      (equippedBySlot.has('ring2') ? 1 : 0) +
+      (equippedBySlot.has('medallion') ? 1 : 0)
+    const atkBonus = Math.max(0, dx - 5) + wpnBonus + compWpnBonus
+    const defBonus = Math.max(0, dx - 6) + torsoAc + shieldAc + accessoryAc
     const atkBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(atkBonus), {
       color: '#ffffff',
       align: 'right',
@@ -364,6 +391,7 @@ export function renderPaperdollModal(ctx: InventoryRendererHost): void {
           const localEq = ctx.localEquippedSlots.get(slot)
           if (localEq) {
             ctx.localEquippedSlots.delete(slot)
+            ctx.syncPlayerEquipmentAppearance()
             ctx.pushLog(`Unequipped ${localEq.label}.`)
             ctx.scheduleSync(0)
             return
@@ -371,6 +399,7 @@ export function renderPaperdollModal(ctx: InventoryRendererHost): void {
           const existing = (ctx.latestInventory?.items ?? []).find(r => r.equippedSlot === slot)
           if (existing) {
             void ctx.client.unequipInventorySlot(slot)
+            ctx.syncPlayerEquipmentAppearance()
             ctx.pushLog(`Unequipped ${existing.label}.`)
           } else if (ctx.state.selectedInventoryItemId) {
             void ctx.useOrEquipInventoryItem(ctx.state.selectedInventoryItemId)
