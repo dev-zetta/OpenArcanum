@@ -651,6 +651,11 @@ export function syncSpottedTrapMarkersAndDungeonLos(b: AuthoritativeGuiBridge): 
   }
   const mapId = String(clientAny.map?.id ?? '')
   const isDungeonOrInterior = Boolean(mapId && !/^Arcanum1-024/i.test(mapId))
+  const losElExisting = document.getElementById(DUNGEON_LOS_LAYER_ID)
+  // Fast O(1) exit on overland maps when no traps have been spotted and no dungeon LoS layer is mounted
+  if (!isDungeonOrInterior && !losElExisting && b.spottedWorldTrapIds.size === 0) {
+    return
+  }
   const heroTile = getHeroTile(b)
   const pActor = b.controller.viewModel.snapshot?.actor
   const sightRadius = computeOracleSightRadius({
@@ -675,7 +680,6 @@ export function syncSpottedTrapMarkersAndDungeonLos(b: AuthoritativeGuiBridge): 
   }
 
   // 2. Line-of-Sight Fog of War on dungeon/interior maps
-  const losElExisting = document.getElementById(DUNGEON_LOS_LAYER_ID)
   if (isDungeonOrInterior && b.activeWindow === 'none') {
     const blockingTiles = new Set<string>()
     for (const rec of allEntities) {

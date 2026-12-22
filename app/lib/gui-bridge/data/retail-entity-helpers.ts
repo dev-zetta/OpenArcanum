@@ -84,13 +84,43 @@ export function ensureRetailRuleTables(b: AuthoritativeGuiBridge): void {
   })
 }
 
-export function lookupEntityDialogueBinding(b: AuthoritativeGuiBridge, sourcePath?: string): {
+type DialogueBindingEntry = {
   readonly dialogId: number | null
   readonly dialoguePath: string | null
   readonly firstHeartbeatId: number | null
   readonly nameIndex?: number | null
   readonly descIndex?: number | null
-} | null {
+}
+
+interface DialogueBindingIndex {
+  readonly exactLower: Map<string, DialogueBindingEntry>
+  readonly leafLower: Map<string, DialogueBindingEntry>
+  readonly lookupCache: Map<string, DialogueBindingEntry | null>
+}
+
+const dialogueBindingIndexCache = new WeakMap<object, DialogueBindingIndex>()
+
+function getDialogueBindingIndex(bindings: Record<string, DialogueBindingEntry>): DialogueBindingIndex {
+  let index = dialogueBindingIndexCache.get(bindings)
+  if (!index) {
+    const exactLower = new Map<string, DialogueBindingEntry>()
+    const leafLower = new Map<string, DialogueBindingEntry>()
+    for (const [k, v] of Object.entries(bindings)) {
+      const kl = k.toLowerCase()
+      exactLower.set(kl, v)
+      const slash = kl.lastIndexOf('/')
+      if (slash >= 0) {
+        const leaf = kl.slice(slash + 1)
+        if (leaf && !leafLower.has(leaf)) leafLower.set(leaf, v)
+      }
+    }
+    index = { exactLower, leafLower, lookupCache: new Map() }
+    dialogueBindingIndexCache.set(bindings, index)
+  }
+  return index
+}
+
+export function lookupEntityDialogueBinding(b: AuthoritativeGuiBridge, sourcePath?: string): DialogueBindingEntry | null {
   if (!sourcePath) return null
   const snap = b.controller.viewModel.snapshot as { mapId?: string } | null | undefined
   const clientMap = (b.client as unknown as { map?: { id?: string; name?: string } }).map
@@ -103,12 +133,25 @@ export function lookupEntityDialogueBinding(b: AuthoritativeGuiBridge, sourcePat
   if (prefix && sourcePath.startsWith(prefix) && bindings[sourcePath.slice(prefix.length)]) {
     return bindings[sourcePath.slice(prefix.length)]!
   }
+  const index = getDialogueBindingIndex(bindings)
   const lower = sourcePath.toLowerCase()
-  for (const [k, v] of Object.entries(bindings)) {
-    const kl = k.toLowerCase()
-    if (kl === lower || lower.endsWith(kl) || kl.endsWith(lower)) return v
+  const cached = index.lookupCache.get(lower)
+  if (cached !== undefined) return cached
+  let hit: DialogueBindingEntry | null = index.exactLower.get(lower) ?? null
+  if (!hit && prefix) {
+    const lowerPrefix = prefix.toLowerCase()
+    if (lower.startsWith(lowerPrefix)) {
+      hit = index.exactLower.get(lower.slice(lowerPrefix.length)) ?? null
+    }
   }
-  return null
+  if (!hit) {
+    const slash = lower.lastIndexOf('/')
+    if (slash >= 0) {
+      hit = index.leafLower.get(lower.slice(slash + 1)) ?? null
+    }
+  }
+  index.lookupCache.set(lower, hit)
+  return hit
 }
 
 export function resolveEntityDisplayName(b: AuthoritativeGuiBridge, ent: unknown): string {

@@ -1645,6 +1645,8 @@ export async function pickupDroppedWorldItem(
   return { ok: true, label: entry.item.label }
 }
 
+const lastStorySyncSignature = new WeakMap<AuthoritativeGuiBridge, string>()
+
 export function syncStoryDrivenWorldEntities(b: AuthoritativeGuiBridge): void {
   triggerLoadedMapEntityScripts(b)
   const clientAny = b.client as unknown as {
@@ -1655,6 +1657,9 @@ export function syncStoryDrivenWorldEntities(b: AuthoritativeGuiBridge): void {
   const entities = clientAny.world?.entityManager?.entities
   if (!entities || typeof entities.values !== 'function') return
   const mapId = clientAny.map?.id ?? ''
+  const sig = `${mapId}|${entities.size}|${b.retailStoryState}|${b.recruitedNpcNames.size}|${b.dialogueGlobalFlags.size}|${b.retailQuestStates.size}|${b.discoveredAreaIds.size}|${b.knownRumorIds.size}`
+  if (lastStorySyncSignature.get(b) === sig) return
+  lastStorySyncSignature.set(b, sig)
   const shouldUnhide = (sp: string): boolean => {
     if (mapId === 'BMC' && b.retailStoryState >= 4 && sp.includes('4187123A')) return true
     if (mapId === 'Arcanum1-024-fixed' && b.retailStoryState >= 8 && sp.includes('31F152A3')) return true

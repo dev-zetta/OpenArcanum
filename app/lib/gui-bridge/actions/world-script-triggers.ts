@@ -37,6 +37,9 @@ interface TriggerState {
   readonly firedNewSector: Set<string>
   readonly inFlight: Set<string>
   readonly log: ExecutedWorldScriptEntry[]
+  lastScanSector: string
+  lastScanEntityCount: number
+  lastScanAt: number
 }
 
 const triggerStates = new WeakMap<AuthoritativeGuiBridge, TriggerState>()
@@ -50,6 +53,9 @@ function getState(b: AuthoritativeGuiBridge): TriggerState {
       firedNewSector: new Set(),
       inFlight: new Set(),
       log: [],
+      lastScanSector: '',
+      lastScanEntityCount: -1,
+      lastScanAt: 0,
     }
     triggerStates.set(b, st)
   }
@@ -189,6 +195,18 @@ export function triggerLoadedMapEntityScripts(b: AuthoritativeGuiBridge, sectorK
   const px = pLoc?.x ?? 0
   const py = pLoc?.y ?? 0
   const resolvedSector = sectorKey ?? `${clientAny.map?.id ?? 'map'}:${Math.floor(px / 64)}:${Math.floor(py / 64)}`
+  const st = getState(b)
+  const now = performance.now()
+  if (
+    resolvedSector === st.lastScanSector &&
+    entities.size === st.lastScanEntityCount &&
+    now - st.lastScanAt < 1000
+  ) {
+    return
+  }
+  st.lastScanSector = resolvedSector
+  st.lastScanEntityCount = entities.size
+  st.lastScanAt = now
 
   let dispatched = 0
   for (const ent of entities.values()) {
@@ -204,12 +222,22 @@ export function triggerLoadedMapEntityScripts(b: AuthoritativeGuiBridge, sectorK
     }
     const sourceId = String(rec.sourcePath ?? rec.id ?? '')
     if (!sourceId) continue
+    const needHb = !st.firedFirstHeartbeat.has(sourceId)
+    const needSec = !st.firedNewSector.has(`${resolvedSector}:${sourceId}`)
+    if (!needHb && !needSec) continue
+    const hbId = needHb ? resolveEntityScriptId(b, rec, sourceId, 'FirstHeartbeat') : null
+    const secId = needSec ? resolveEntityScriptId(b, rec, sourceId, 'NewSector') : null
+    if (hbId === null && secId === null) {
+      st.firedFirstHeartbeat.add(sourceId)
+      st.firedNewSector.add(`${resolvedSector}:${sourceId}`)
+      continue
+    }
     const disp = b.resolveEntityDisplayName(rec)
-    if (resolveEntityScriptId(b, rec, sourceId, 'FirstHeartbeat') !== null) {
+    if (hbId !== null) {
       void triggerEntityScript(b, rec, sourceId, disp, 'FirstHeartbeat')
       dispatched++
     }
-    if (resolveEntityScriptId(b, rec, sourceId, 'NewSector') !== null) {
+    if (secId !== null) {
       void triggerEntityScript(b, rec, sourceId, disp, 'NewSector', { sectorKey: resolvedSector })
       dispatched++
     }
