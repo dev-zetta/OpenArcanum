@@ -497,6 +497,7 @@ export class AuthoritativeGuiBridge {
   readonly recruitedFollowerOrders = new Map<string, 'follow' | 'wait'>()
   readonly recruitedFollowerEntities = new Map<string, Record<string, unknown>>()
   readonly retailCombatStats = new Map<string, { hp: number; maxHp: number }>()
+  readonly retailEnemyStatuses = new Map<string, { stunnedUntil?: number; knockedDownUntil?: number }>()
   retailXpEarned = 0
   retailKills = 0
   persuasionQuarterRanks = 0

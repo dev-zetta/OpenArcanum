@@ -17,6 +17,7 @@ import {
 } from './combat-vfx-overlay'
 import { resolveTurnBasedAiRound, startRealtimeAutoAttack, stopRealtimeAutoAttack } from './live-combat-loop'
 import { triggerEntityScript } from './world-script-triggers'
+import { resolveWeaponCombatProfile, rollWeaponProfileDamage } from './weapon-combat-profiles'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -1385,15 +1386,8 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     b.localEquippedSlots.get('weapon') ??
     (b.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
   const weaponName = equippedWeapon?.label ?? 'Fists'
-  const wLower = weaponName.toLowerCase()
-  const rangedKind: 'firearm' | 'bow' | 'thrown' | null =
-    /revolver|pistol|rifle|flintlock|gun|cannon|warbringer/i.test(wLower)
-      ? 'firearm'
-      : /\bbow\b/i.test(wLower)
-        ? 'bow'
-        : /boomerang|chakram|grenade|molotov|dynamite|throwing/i.test(wLower)
-          ? 'thrown'
-          : null
+  const weaponProfile = resolveWeaponCombatProfile(weaponName, equippedWeapon?.id)
+  const rangedKind: 'firearm' | 'bow' | 'thrown' | null = weaponProfile.rangedKind
 
   if (options?.calledShot) {
     b.controller.setCalledShot(options.calledShot)
@@ -1404,10 +1398,11 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   if (curMode !== 'realtime' && !b.controller.viewModel.snapshot?.combat.active) {
     await b.dispatchGameplay('start-encounter', { mode: curMode, enemyIds: [sourceId] })
   }
+  const requiredAp = weaponProfile.apCost
   if (b.controller.viewModel.snapshot?.combat.active) {
     const curAp = b.controller.viewModel.remainingAp
-    if (curAp < 4) {
-      const msg = `Insufficient Action Points (${curAp}/4 AP) — end your turn to restore AP!`
+    if (curAp < requiredAp) {
+      const msg = `Insufficient Action Points (${curAp}/${requiredAp} AP for ${weaponName}) — end your turn to restore AP!`
       b.pushLog(msg)
       b.scheduleSync(0)
       return {
@@ -1424,15 +1419,16 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
 
   const distToTarget = Math.hypot(tx - pStart[0], ty - pStart[1])
   if (rangedKind) {
-    if (clientAny.movePlayerTo && distToTarget > 14) {
-      const ratio = (distToTarget - 10) / distToTarget
+    if (clientAny.movePlayerTo && distToTarget > weaponProfile.maxRangeTiles) {
+      const targetDist = Math.max(4, weaponProfile.maxRangeTiles - 3)
+      const ratio = (distToTarget - targetDist) / distToTarget
       const stepX = Math.round(pStart[0] + (tx - pStart[0]) * ratio)
       const stepY = Math.round(pStart[1] + (ty - pStart[1]) * ratio)
       try {
         await Promise.race([clientAny.movePlayerTo([stepX, stepY]), new Promise(r => setTimeout(r, 6000))])
       } catch {}
     }
-  } else if (clientAny.movePlayerTo && distToTarget > 1.8) {
+  } else if (clientAny.movePlayerTo && distToTarget > weaponProfile.maxRangeTiles) {
     const offsets: readonly (readonly [number, number])[] = [
       [0, -1],
       [-1, 0],
@@ -1483,20 +1479,9 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     b.retailCombatStats.set(sourceId, stats)
   }
 
-  const wieldingFalchion = Boolean(
-    equippedWeapon && (equippedWeapon.id.includes('6B6F22E4') || /kryggird|falchion/i.test(equippedWeapon.label)),
-  )
   const preWeaponDur = equippedWeapon ? b.getItemDurability(equippedWeapon) : null
   const weaponBrokenBefore = Boolean(preWeaponDur && preWeaponDur.condition <= 0)
-  let heroDamage = wieldingFalchion
-    ? 28
-    : /rapier/i.test(wLower)
-      ? 11
-      : /sword|katana|axe|mace|hammer/i.test(wLower)
-        ? 12
-        : equippedWeapon
-          ? 8
-          : 4
+  let heroDamage = rollWeaponProfileDamage(weaponProfile)
   if (weaponBrokenBefore) {
     heroDamage = Math.max(2, Math.round(heroDamage * 0.5))
   }
@@ -1705,13 +1690,13 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   const totalDmg = heroDamage + followerDamage
   stats.hp = Math.max(0, stats.hp - totalDmg)
 
-  // Milestone AG: World-space combat VFX (tracer, impact burst, hit-flash, floating numbers)
+  // Milestone AG: World-space combat VFX (travelling projectile, muzzle flash, impact burst, hit-flash, floating numbers)
   const heroTileNow = getHeroTile(b)
-  if (rangedKind) {
-    spawnProjectileTracer(b, heroTileNow, [tx, ty], rangedKind)
-    spawnImpactBurst(b, tx, ty, 'ranged')
+  if (weaponProfile.projectileStyle) {
+    spawnProjectileTracer(b, heroTileNow, [tx, ty], weaponProfile.projectileStyle)
+    spawnImpactBurst(b, tx, ty, weaponProfile.impactBurstKind)
   } else {
-    spawnImpactBurst(b, tx, ty, 'melee')
+    spawnImpactBurst(b, tx, ty, weaponProfile.impactBurstKind)
   }
   if (heroDamage <= 0) {
     spawnFloatingCombatText(b, tx, ty, 'MISS', 'miss')
@@ -1725,10 +1710,55 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
       criticalTier === 'critical-hit' || fateUsed ? 'crit' : 'damage',
     )
   }
+  // Blunt / explosive fatigue stun chance
+  if (!targetStunned && !targetKnockedDown && weaponProfile.fatigueDamage >= 6 && heroDamage > 0 && Math.random() < 0.3) {
+    targetStunned = true
+  }
   if (targetStunned) {
+    b.retailEnemyStatuses.set(sourceId, {
+      ...(b.retailEnemyStatuses.get(sourceId) ?? {}),
+      stunnedUntil: performance.now() + 3600,
+    })
     spawnFloatingCombatText(b, tx, ty, 'STUNNED', 'status', { offsetY: -20, delayMs: 90 })
   } else if (targetKnockedDown) {
+    b.retailEnemyStatuses.set(sourceId, {
+      ...(b.retailEnemyStatuses.get(sourceId) ?? {}),
+      knockedDownUntil: performance.now() + 4000,
+    })
     spawnFloatingCombatText(b, tx, ty, 'KNOCKDOWN', 'status', { offsetY: -20, delayMs: 90 })
+  }
+  // Explosive / Flame AoE splash damage to nearby hostiles
+  if (weaponProfile.aoeRadiusTiles > 0 && heroDamage > 0) {
+    const splashDmg = Math.max(4, Math.round(heroDamage * 0.65))
+    const allEnts = clientAny.world?.entityManager?.entities
+    if (allEnts && typeof allEnts.values === 'function') {
+      for (const other of allEnts.values()) {
+        const rec = other as Record<string, unknown>
+        if (rec === found) continue
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const oBase = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        if (!oBase || oBase.type !== 'Npc' || !oBase.location) continue
+        if (oBase.flags?.has?.('Off') || oBase.flags?.has?.('Destroyed')) continue
+        const ox = Math.round(oBase.location.x ?? 0)
+        const oy = Math.round(oBase.location.y ?? 0)
+        if (Math.hypot(ox - tx, oy - ty) > weaponProfile.aoeRadiusTiles) continue
+        const oid = String(rec.sourcePath ?? rec.id ?? '')
+        if (!oid) continue
+        const oName = b.resolveEntityDisplayName(rec)
+        if (b.recruitedNpcNames.has(oName)) continue
+        let oStat = b.retailCombatStats.get(oid)
+        if (!oStat) {
+          oStat = { hp: 18, maxHp: 18 }
+          b.retailCombatStats.set(oid, oStat)
+        }
+        if (oStat.hp <= 0) continue
+        oStat.hp = Math.max(0, oStat.hp - splashDmg)
+        flashActorSprite(rec, 0xff7722, 180)
+        spawnImpactBurst(b, ox, oy, 'fire')
+        spawnFloatingCombatText(b, ox, oy, `-${splashDmg} AoE`, 'crit', { delayMs: 80 })
+        b.pushLog(`${weaponName} blast catches ${oName} for ${splashDmg} splash damage!`)
+      }
+    }
   }
   if (followerDamage > 0) {
     spawnFloatingCombatText(b, tx, ty, `-${followerDamage}`, 'follower', { offsetX: 28, offsetY: -8, delayMs: 120 })

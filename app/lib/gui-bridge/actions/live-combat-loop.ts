@@ -10,6 +10,7 @@ import {
   spawnImpactBurst,
 } from './combat-vfx-overlay'
 import { compassDirectionForDelta } from '../data/retail-entity-helpers'
+import { resolveWeaponCombatProfile } from './weapon-combat-profiles'
 
 interface LiveCombatState {
   timerId: number | null
@@ -206,8 +207,12 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     return
   }
 
-  // 1. Continuous Real-Time Player Auto-Attack Loop
-  if (st.autoAttackTargetId && !st.autoAttackBusy && now - st.lastAutoSwingAt >= 900) {
+  // 1. Continuous Real-Time Player Auto-Attack Loop (respects equipped weapon speed!)
+  const equippedWeapon =
+    b.localEquippedSlots.get('weapon') ??
+    (b.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
+  const weaponSwingMs = resolveWeaponCombatProfile(equippedWeapon?.label, equippedWeapon?.id).swingIntervalMs
+  if (st.autoAttackTargetId && !st.autoAttackBusy && now - st.lastAutoSwingAt >= weaponSwingMs) {
     const stat = b.retailCombatStats.get(st.autoAttackTargetId)
     if (stat && stat.hp <= 0) {
       st.autoAttackTargetId = null
@@ -233,6 +238,18 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     if (enemy.dist > 2.3) continue
     const lastHit = st.lastEnemyAttackAt.get(enemy.id) ?? 0
     if (now - lastHit < 1350) continue
+    const status = b.retailEnemyStatuses.get(enemy.id)
+    if (status && ((status.stunnedUntil ?? 0) > now || (status.knockedDownUntil ?? 0) > now)) {
+      st.lastEnemyAttackAt.set(enemy.id, now)
+      spawnFloatingCombatText(
+        b,
+        enemy.tile[0],
+        enemy.tile[1],
+        (status.knockedDownUntil ?? 0) > now ? 'PRONE' : 'STUNNED',
+        'status',
+      )
+      continue
+    }
     st.lastEnemyAttackAt.set(enemy.id, now)
     const dir = compassDirectionForDelta(heroTile[0] - enemy.tile[0], heroTile[1] - enemy.tile[1])
     playTransientAnim(enemy.ent, 'Attack', dir, 380)
@@ -407,8 +424,17 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
   const equippedTorso = b.localEquippedSlots.get('torso')
   const armorMitigation = equippedTorso && (b.getItemDurability(equippedTorso)?.condition ?? 100) > 0 ? 2 : 0
 
+  const nowTb = performance.now()
   for (const enemy of livingHostiles) {
     if (enemy.dist > 3.2) continue
+    const status = b.retailEnemyStatuses.get(enemy.id)
+    if (status && ((status.stunnedUntil ?? 0) > nowTb || (status.knockedDownUntil ?? 0) > nowTb)) {
+      const label = (status.knockedDownUntil ?? 0) > nowTb ? 'knocked down' : 'stunned'
+      b.retailEnemyStatuses.delete(enemy.id)
+      spawnFloatingCombatText(b, enemy.tile[0], enemy.tile[1], label.toUpperCase(), 'status')
+      b.pushLog(`${enemy.name} is ${label} and loses its turn!`)
+      continue
+    }
     const dir = compassDirectionForDelta(heroTile[0] - enemy.tile[0], heroTile[1] - enemy.tile[1])
     playTransientAnim(enemy.ent, 'Attack', dir, 380)
     if (equippedTorso) b.degradeItemDurability(equippedTorso, 2)

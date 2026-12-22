@@ -157,6 +157,57 @@ export function spawnProjectileTracer(
   beam.style.transform = `rotate(${angleDeg.toFixed(2)}deg)`
   layer.appendChild(beam)
   window.setTimeout(() => beam.remove(), 260)
+
+  // Travelling GPU-animated projectile orb/bolt along the exact trajectory
+  const durationMs = Math.max(120, Math.min(260, Math.round(len * 0.45)))
+  const bolt = document.createElement('div')
+  const boltColor =
+    style === 'firearm'
+      ? '#ffd866'
+      : style === 'bow'
+        ? '#e8d29c'
+        : style === 'fire'
+          ? '#ff6b2b'
+          : style === 'arcane'
+            ? '#74d0ff'
+            : '#d8dee9'
+  const boltSize = style === 'fire' ? 10 : style === 'bow' ? 12 : 7
+  bolt.style.position = 'absolute'
+  bolt.style.left = `${Math.round(a.x - boltSize / 2)}px`
+  bolt.style.top = `${Math.round(a.y - boltSize / 2)}px`
+  bolt.style.width = `${style === 'bow' ? 14 : boltSize}px`
+  bolt.style.height = `${style === 'bow' ? 3 : boltSize}px`
+  bolt.style.borderRadius = style === 'bow' ? '2px' : '50%'
+  bolt.style.background = boltColor
+  bolt.style.boxShadow = `0 0 10px ${boltColor}, 0 0 4px #ffffff`
+  bolt.style.pointerEvents = 'none'
+  bolt.style.transformOrigin = 'center'
+  layer.appendChild(bolt)
+  if (typeof bolt.animate === 'function') {
+    bolt.animate(
+      [
+        { transform: `translate(0px, 0px) rotate(${angleDeg.toFixed(1)}deg) scale(1)` },
+        { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) rotate(${angleDeg.toFixed(1)}deg) scale(1.15)` },
+      ],
+      { duration: durationMs, easing: 'linear', fill: 'forwards' },
+    )
+  }
+  window.setTimeout(() => bolt.remove(), durationMs + 40)
+
+  // Muzzle flash for firearms & fire weapons
+  if (style === 'firearm' || style === 'fire') {
+    const flash = document.createElement('div')
+    flash.style.position = 'absolute'
+    flash.style.left = `${Math.round(a.x - 10)}px`
+    flash.style.top = `${Math.round(a.y - 10)}px`
+    flash.style.width = '20px'
+    flash.style.height = '20px'
+    flash.style.borderRadius = '50%'
+    flash.style.background = 'radial-gradient(circle, #ffffff 0%, #ffbb33 55%, transparent 100%)'
+    flash.style.pointerEvents = 'none'
+    layer.appendChild(flash)
+    window.setTimeout(() => flash.remove(), 110)
+  }
 }
 
 /** Spawns an expanding radial impact ring at a target tile. */
