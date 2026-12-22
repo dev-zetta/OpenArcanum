@@ -15,6 +15,7 @@ import {
   spawnImpactBurst,
   spawnProjectileTracer,
 } from './combat-vfx-overlay'
+import { startRealtimeAutoAttack, stopRealtimeAutoAttack } from './live-combat-loop'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -1286,6 +1287,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
       | 'self-hit'
       | 'fumble-knockdown'
       | 'cripple'
+    readonly fromAutoAttack?: boolean
   },
 ): Promise<{
   ok: boolean
@@ -1875,6 +1877,11 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   }
 
   const vmAfter = b.controller.viewModel
+  if (killed) {
+    stopRealtimeAutoAttack(b)
+  } else if (!options?.fromAutoAttack && vmAfter.combatMode === 'realtime') {
+    startRealtimeAutoAttack(b, sourceId)
+  }
   b.controller.setSelectedTarget({
     id: sourceId,
     name: displayName,

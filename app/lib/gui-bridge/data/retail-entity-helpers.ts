@@ -896,7 +896,7 @@ function cancelFollowerWalkTween(entity: object): void {
   }
 }
 
-function compassDirectionForDelta(dx: number, dy: number): string {
+export function compassDirectionForDelta(dx: number, dy: number): string {
   // Arcanum isometric tile axes: +X is SouthEast, +Y is SouthWest.
   // Screen-space projection: sx = dx - dy, sy = dx + dy.
   const sx = dx - dy

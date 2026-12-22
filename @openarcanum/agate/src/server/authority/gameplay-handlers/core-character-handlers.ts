@@ -791,6 +791,14 @@ export function executeCoreCharacterCommand(
       const reason = typeof raw.reason === 'string' && raw.reason.trim() ? raw.reason.trim() : 'run'
       const wasUnconscious = actor.unconscious
       let cancelledSpells = 0
+      const hpDamage =
+        typeof raw.hpDamage === 'number' && Number.isFinite(raw.hpDamage)
+          ? Math.max(0, Math.min(500, Math.trunc(raw.hpDamage)))
+          : 0
+      if (hpDamage > 0) {
+        actor.hitPoints = Math.max(0, actor.hitPoints - hpDamage)
+        if (actor.hitPoints <= 0) actor.alive = false
+      }
       if (recover) {
         const gain = amount > 0 ? amount : Math.max(6, Math.ceil(actor.maxFatigue * 0.35))
         actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + gain)

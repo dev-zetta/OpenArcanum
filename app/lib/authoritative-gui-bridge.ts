@@ -234,6 +234,7 @@ import {
   startFollowerPursuitLoop as startFollowerPursuitLoopImpl,
   stopFollowerPursuitLoop as stopFollowerPursuitLoopImpl,
 } from './gui-bridge/data/retail-entity-helpers'
+import { startLiveCombatLoop, stopLiveCombatLoop } from './gui-bridge/actions/live-combat-loop'
 
 export {
   DEFAULT_HERO_IDENTITY,
@@ -556,6 +557,7 @@ export class AuthoritativeGuiBridge {
     this.bindClientEvents()
     startWorldTargetOverlay(this)
     startFollowerPursuitLoopImpl(this)
+    startLiveCombatLoop(this)
     this.bindKeyboard()
     if (typeof window !== 'undefined') {
       this.controller.audio.setUrlResolver(resolveRetailAudioUrl)
@@ -1065,6 +1067,7 @@ export class AuthoritativeGuiBridge {
         | 'self-hit'
         | 'fumble-knockdown'
         | 'cripple'
+      readonly fromAutoAttack?: boolean
     },
   ) {
     return attackWorldEntityImpl(this, query, options)
@@ -1650,6 +1653,7 @@ export class AuthoritativeGuiBridge {
     disposeCombatVfxLayer()
     disposeWorldTargetOverlay()
     stopFollowerPursuitLoopImpl(this)
+    stopLiveCombatLoop(this)
     this.unbindClientEvents()
     this.controller.audio.dispose()
   }
