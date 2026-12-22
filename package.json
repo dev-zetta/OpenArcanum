@@ -108,6 +108,7 @@
     "playtest:bot": "node scripts/with-local-tmp.mts node scripts/playtest/bot-player.mts",
     "playtest:campaign": "node scripts/with-local-tmp.mts node scripts/playtest/bot-player.mts --scenario=campaign-sweep",
     "playtest:dungeons": "node scripts/with-local-tmp.mts node scripts/playtest/bot-player.mts --scenario=dungeon-sweep",
+    "playtest:autonomous": "node scripts/with-local-tmp.mts node scripts/playtest/autonomous-qa-runner.mts",
     "playtest:coop-bots": "node scripts/with-local-tmp.mts node scripts/playtest/coop-bot-swarm.mts",
     "playtest:coop-30": "node scripts/with-local-tmp.mts node scripts/playtest/coop-bot-swarm.mts --bots 30 --rounds 12 --transport udp",
     "extract:music": "node scripts/with-local-tmp.mts node scripts/extract-retail-music.mts"
