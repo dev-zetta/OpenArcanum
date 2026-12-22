@@ -9,10 +9,18 @@ import {
   playWorldSfx,
   spawnFloatingCombatText,
   spawnImpactBurst,
+  spawnProjectileTracer,
 } from './combat-vfx-overlay'
 import { compassDirectionForDelta } from '../data/retail-entity-helpers'
 import { resolveWeaponCombatProfile } from './weapon-combat-profiles'
 import { computeOraclePlayerDefense } from './oracle-combat-math'
+import {
+  buildTurnBasedInitiativeQueue,
+  classifyNpcCombatProfile,
+  computeFleeStepTile,
+  evaluateOracleProwlDetection,
+  shouldNpcFlee,
+} from './oracle-npc-ai'
 
 function estimatePlayerArmorDr(b: AuthoritativeGuiBridge): number {
   const torso = b.localEquippedSlots.get('torso')
@@ -34,6 +42,8 @@ interface LiveCombatState {
   lastEnemyAttackAt: Map<string, number>
   lastFollowerAttackAt: Map<string, number>
   lastFollowerHealAt: number
+  fleeingEnemies: Set<string>
+  lastSpottedAlertAt: Map<string, number>
 }
 
 const liveCombatStates = new WeakMap<AuthoritativeGuiBridge, LiveCombatState>()
@@ -49,10 +59,26 @@ function getState(b: AuthoritativeGuiBridge): LiveCombatState {
       lastEnemyAttackAt: new Map(),
       lastFollowerAttackAt: new Map(),
       lastFollowerHealAt: 0,
+      fleeingEnemies: new Set(),
+      lastSpottedAlertAt: new Map(),
     }
     liveCombatStates.set(b, st)
   }
   return st
+}
+
+function stepEntityToTile(entity: Record<string, unknown>, targetTile: readonly [number, number]): void {
+  const base = entity.base as { location?: { x?: number; y?: number } } | undefined
+  if (!base?.location) return
+  base.location.x = targetTile[0]
+  base.location.y = targetTile[1]
+  const iso = (
+    entity.visual as { classes?: { current?: { sprite?: { iso?: { x?: number; y?: number } } } } } | undefined
+  )?.classes?.current?.sprite?.iso
+  if (iso && typeof iso.x === 'number' && typeof iso.y === 'number') {
+    iso.x = (targetTile[0] - targetTile[1]) * 40
+    iso.y = (targetTile[0] + targetTile[1]) * 20
+  }
 }
 
 function playTransientAnim(
@@ -246,12 +272,38 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     }
   }
 
-  // 2. Animated Hostile Enemy Counterattacks in Melee Range
-  const hostiles = vm.prowling ? [] : findHostileMapEntities(b, heroTile, 8.5)
-  for (const enemy of hostiles) {
-    if (enemy.dist > 2.3) continue
-    const lastHit = st.lastEnemyAttackAt.get(enemy.id) ?? 0
-    if (now - lastHit < 1350) continue
+  // 2. Oracle Perception (Prowl/Sight/Hearing), Wounded Fleeing (Goal 25), & Melee/Ranged Enemy Attacks
+  const pActor = b.controller.viewModel.snapshot?.actor
+  const prowlSkill = pActor?.skills.prowling
+  const worldHour = b.controller.viewModel.snapshot?.worldClock?.hour ?? 12
+  const candidateHostiles = findHostileMapEntities(b, heroTile, 10.5)
+  const hostiles: typeof candidateHostiles = []
+  for (const enemy of candidateHostiles) {
+    const stat = b.retailCombatStats.get(enemy.id)
+    const profile = classifyNpcCombatProfile(enemy.name, stat?.maxHp ?? 16)
+    const det = evaluateOracleProwlDetection({
+      prowling: vm.prowling,
+      prowlRanks: prowlSkill?.ranks ?? 0,
+      prowlTraining: prowlSkill?.training ?? 'none',
+      distanceTiles: enemy.dist,
+      observerPerception: profile.perception,
+      worldHour,
+      running: Boolean((b as unknown as { playerRunMode?: boolean }).playerRunMode),
+    })
+    if (!det.detected) continue
+    if (vm.prowling) {
+      const lastSpot = st.lastSpottedAlertAt.get(enemy.id) ?? 0
+      if (now - lastSpot >= 5000) {
+        st.lastSpottedAlertAt.set(enemy.id, now)
+        spawnFloatingCombatText(b, enemy.tile[0], enemy.tile[1], det.reason === 'heard' ? 'HEARD!' : 'SPOTTED!', 'status')
+        b.pushLog(`${enemy.name} ${det.reason === 'heard' ? 'hears' : 'spots'} you despite Prowling!`)
+      }
+    }
+    hostiles.push(enemy)
+
+    const lastAct = st.lastEnemyAttackAt.get(enemy.id) ?? 0
+    if (now - lastAct < 1350) continue
+
     const status = b.retailEnemyStatuses.get(enemy.id)
     if (status && ((status.stunnedUntil ?? 0) > now || (status.knockedDownUntil ?? 0) > now)) {
       st.lastEnemyAttackAt.set(enemy.id, now)
@@ -264,11 +316,50 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       )
       continue
     }
+
+    // Goal 25 Fleeing / Morale break when badly wounded (<= 20% HP)
+    if (
+      stat &&
+      shouldNpcFlee({
+        hp: stat.hp,
+        maxHp: stat.maxHp,
+        fearless: profile.fearless,
+        alreadyFleeing: st.fleeingEnemies.has(enemy.id),
+      })
+    ) {
+      st.lastEnemyAttackAt.set(enemy.id, now)
+      const firstFlee = !st.fleeingEnemies.has(enemy.id)
+      st.fleeingEnemies.add(enemy.id)
+      const fleeTile = computeFleeStepTile(enemy.tile, heroTile, 2)
+      const awayDir = compassDirectionForDelta(fleeTile[0] - enemy.tile[0], fleeTile[1] - enemy.tile[1])
+      playTransientAnim(enemy.ent, 'Run', awayDir, 450)
+      stepEntityToTile(enemy.ent, fleeTile)
+      if (firstFlee) {
+        spawnFloatingCombatText(b, fleeTile[0], fleeTile[1], 'FLEEING!', 'status')
+        b.pushLog(`${enemy.name} is badly wounded and flees in panic!`)
+      }
+      b.scheduleSync(0)
+      continue
+    }
+
+    if (enemy.dist > profile.attackRange) continue
     st.lastEnemyAttackAt.set(enemy.id, now)
     const dir = compassDirectionForDelta(heroTile[0] - enemy.tile[0], heroTile[1] - enemy.tile[1])
     playTransientAnim(enemy.ent, 'Attack', dir, 380)
-    const rawEnemyDmg = Math.max(1, Math.min(8, Math.round((b.retailCombatStats.get(enemy.id)?.maxHp ?? 14) / 4)))
-    const pActor = b.controller.viewModel.snapshot?.actor
+
+    if (profile.projectileKind) {
+      const tracerStyle =
+        profile.projectileKind === 'arrow'
+          ? 'bow'
+          : profile.projectileKind === 'bullet'
+            ? 'firearm'
+            : profile.projectileKind === 'lightning'
+              ? 'arcane'
+              : 'fire'
+      spawnProjectileTracer(b, enemy.tile, heroTile, tracerStyle)
+    }
+
+    const rawEnemyDmg = Math.max(1, Math.min(9, Math.round((stat?.maxHp ?? 14) / 4)))
     const defRes = computeOraclePlayerDefense(
       rawEnemyDmg,
       estimatePlayerArmorDr(b),
@@ -277,18 +368,22 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       pActor?.attributes.intelligence ?? 8,
     )
     if (defRes.dodged) {
-      playWorldSfx(b, 'sfx:swing-light', heroTile)
+      playWorldSfx(b, profile.role === 'melee' ? 'sfx:swing-light' : profile.sfxId, heroTile)
       spawnFloatingCombatText(b, heroTile[0], heroTile[1], 'DODGED!', 'status')
-      b.pushLog(`You dodged ${enemy.name}'s attack!`)
+      b.pushLog(`You dodged ${enemy.name}'s ${profile.role === 'melee' ? 'attack' : 'shot'}!`)
       b.scheduleSync(0)
       continue
     }
     const enemyDmg = defRes.finalDamage
     flashActorSprite(heroEntity, 0xff4433, 180)
-    playWorldSfx(b, 'sfx:melee-hit', heroTile)
-    spawnImpactBurst(b, heroTile[0], heroTile[1], 'melee')
+    playWorldSfx(b, profile.sfxId, heroTile)
+    spawnImpactBurst(b, heroTile[0], heroTile[1], profile.role === 'caster' ? 'arcane' : profile.role === 'melee' ? 'melee' : 'ranged')
     spawnFloatingCombatText(b, heroTile[0], heroTile[1], `-${enemyDmg}`, 'enemy-hit')
-    b.pushLog(`${enemy.name} strikes you for ${enemyDmg} damage!`)
+    b.pushLog(
+      profile.role === 'melee'
+        ? `${enemy.name} strikes you for ${enemyDmg} damage!`
+        : `${enemy.name} hits you from range for ${enemyDmg} damage!`,
+    )
     void b.dispatchGameplay('drain-fatigue', { amount: 0, hpDamage: enemyDmg }).catch(() => {})
     b.scheduleSync(0)
   }
@@ -374,54 +469,109 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
 }
 
 /**
- * Resolves one full Turn-Based AI round (followers act first, then hostile enemies)
- * with authentic attack/heal animations, floating damage, and authoritative HP updates.
+ * Resolves one full Turn-Based AI round in authentic Arcanum Speed-ordered Initiative order,
+ * interleaving followers and hostile enemies by Speed descending with Oracle defense,
+ * ranged projectiles, Prowl detection, and Goal 25 wounded fleeing.
  */
 export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promise<{
   readonly enemyCounterDamage: number
   readonly followerDamageDealt: number
   readonly remainingHostiles: number
+  readonly initiativeOrder: readonly string[]
 }> {
   const vm = b.controller.viewModel
+  const st = getState(b)
   const heroTile = getHeroTile(b)
   const heroEntity = (b.client as unknown as { player?: Record<string, unknown> }).player
   const heroHp = vm.healthVial.current
   const heroMaxHp = Math.max(1, vm.healthVial.max)
+  const pActor = vm.snapshot?.actor
+  const prowlSkill = pActor?.skills.prowling
+  const worldHour = vm.snapshot?.worldClock?.hour ?? 12
 
   let followerDamageDealt = 0
   let enemyCounterDamage = 0
+  let healedThisRound = false
 
-  // 1. Follower Turn: Heal wounded hero or strike nearby hostile
-  const hostilesBefore = findHostileMapEntities(b, heroTile, 9.5)
-  if (b.recruitedNpcNames.size > 0) {
-    let healedThisRound = false
-    for (const fName of b.recruitedNpcNames) {
-      if (b.recruitedFollowerOrders.get(fName) === 'wait') continue
-      const fEnt = b.recruitedFollowerEntities.get(fName)
-      if (!fEnt) continue
-      const fLoc = (fEnt.base as { location?: { x?: number; y?: number } } | undefined)?.location
-      if (!fLoc) continue
-      const fx = Math.round(fLoc.x ?? 0)
-      const fy = Math.round(fLoc.y ?? 0)
+  const hostiles = findHostileMapEntities(b, heroTile, 10.5)
+  type TbActor =
+    | {
+        readonly id: string
+        readonly name: string
+        readonly kind: 'follower'
+        readonly speed: number
+        readonly distance: number
+        readonly ent: Record<string, unknown>
+        readonly tile: readonly [number, number]
+      }
+    | {
+        readonly id: string
+        readonly name: string
+        readonly kind: 'enemy'
+        readonly speed: number
+        readonly distance: number
+        readonly enemy: (typeof hostiles)[number]
+      }
 
-      if (!healedThisRound && heroHp < heroMaxHp * 0.75 && /virgil|jayna|dante|arronax|raven/i.test(fName)) {
+  const participants: TbActor[] = []
+  for (const fName of b.recruitedNpcNames) {
+    if (b.recruitedFollowerOrders.get(fName) === 'wait') continue
+    const fEnt = b.recruitedFollowerEntities.get(fName)
+    const fLoc = (fEnt?.base as { location?: { x?: number; y?: number } } | undefined)?.location
+    if (!fEnt || !fLoc) continue
+    const fx = Math.round(fLoc.x ?? 0)
+    const fy = Math.round(fLoc.y ?? 0)
+    const fSpeed = /raven|gar|dog|worthless/i.test(fName) ? 14 : /sogg|chukka/i.test(fName) ? 9 : 11
+    participants.push({
+      id: `follower:${fName}`,
+      name: fName,
+      kind: 'follower',
+      speed: fSpeed,
+      distance: Math.hypot(fx - heroTile[0], fy - heroTile[1]),
+      ent: fEnt,
+      tile: [fx, fy],
+    })
+  }
+  for (const enemy of hostiles) {
+    const stat = b.retailCombatStats.get(enemy.id)
+    const profile = classifyNpcCombatProfile(enemy.name, stat?.maxHp ?? 16)
+    participants.push({
+      id: enemy.id,
+      name: enemy.name,
+      kind: 'enemy',
+      speed: profile.speed,
+      distance: enemy.dist,
+      enemy,
+    })
+  }
+
+  const ordered = buildTurnBasedInitiativeQueue(participants)
+  const initiativeOrder = ordered.map(p => `${p.name} (SPD ${p.speed})`)
+  const hasVelorien = b.completedPaganAltars.has('velorien')
+  const equippedTorso = b.localEquippedSlots.get('torso')
+  const nowTb = performance.now()
+
+  for (const actor of ordered) {
+    if (actor.kind === 'follower') {
+      const [fx, fy] = actor.tile
+      if (!healedThisRound && heroHp < heroMaxHp * 0.75 && /virgil|jayna|dante|arronax|raven/i.test(actor.name)) {
         healedThisRound = true
         const dir = compassDirectionForDelta(heroTile[0] - fx, heroTile[1] - fy)
-        playTransientAnim(fEnt, 'Attack', dir, 380)
+        playTransientAnim(actor.ent, 'Attack', dir, 380)
         flashActorSprite(heroEntity, 0x55ff99, 240)
         playWorldSfx(b, 'sfx:spell:minor-healing', heroTile)
         spawnImpactBurst(b, heroTile[0], heroTile[1], 'heal')
         spawnFloatingCombatText(b, heroTile[0], heroTile[1], '+8 Minor Healing', 'heal')
-        b.pushLog(`${fName} casts Minor Healing on you (+8 HP)!`)
+        b.pushLog(`${actor.name} casts Minor Healing on you (+8 HP)!`)
         await b.dispatchGameplay('use-consumable', { item: 'minor-healing-spell', hpRestore: 8 }).catch(() => {})
         continue
       }
 
-      const target = hostilesBefore.find(h => !isEntityDead(h.ent, b) && Math.hypot(h.tile[0] - fx, h.tile[1] - fy) <= 3.5)
+      const target = hostiles.find(h => !isEntityDead(h.ent, b) && Math.hypot(h.tile[0] - fx, h.tile[1] - fy) <= 3.5)
       if (!target) continue
       const dir = compassDirectionForDelta(target.tile[0] - fx, target.tile[1] - fy)
-      playTransientAnim(fEnt, 'Attack', dir, 360)
-      const dmg = Math.max(4, 6 + b.computeCompanionWeaponBonus(fName).bonus)
+      playTransientAnim(actor.ent, 'Attack', dir, 360)
+      const dmg = Math.max(4, 6 + b.computeCompanionWeaponBonus(actor.name).bonus)
       let enemyStat = b.retailCombatStats.get(target.id)
       if (!enemyStat) {
         enemyStat = { hp: 16, maxHp: 16 }
@@ -443,23 +593,30 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
           enemyVis.animation = 'FallDown'
           if (typeof enemyVis.sprite?.change === 'function') void enemyVis.sprite.change(enemyVis).catch(() => {})
         }
-        b.pushLog(`${fName} defeats ${target.name} during the party turn! (+120 XP)`)
+        b.pushLog(`${actor.name} defeats ${target.name} during the party turn! (+120 XP)`)
         await b.dispatchGameplay('grant-party-xp', { xp: 120, source: `kill:${target.name}` }).catch(() => {})
       } else {
-        b.pushLog(`${fName} strikes ${target.name} for ${dmg} dmg (${enemyStat.hp}/${enemyStat.maxHp} HP).`)
+        b.pushLog(`${actor.name} strikes ${target.name} for ${dmg} dmg (${enemyStat.hp}/${enemyStat.maxHp} HP).`)
       }
+      continue
     }
-  }
 
-  // 2. Enemy Turn: Living hostiles in melee range counterattack with animation + authoritative HP loss
-  const livingHostiles = findHostileMapEntities(b, heroTile, 9.5)
-  const hasVelorien = b.completedPaganAltars.has('velorien')
-  const equippedTorso = b.localEquippedSlots.get('torso')
-  const armorMitigation = equippedTorso && (b.getItemDurability(equippedTorso)?.condition ?? 100) > 0 ? 2 : 0
+    // Enemy turn in Speed-ordered queue
+    const enemy = actor.enemy
+    if (isEntityDead(enemy.ent, b)) continue
+    const stat = b.retailCombatStats.get(enemy.id)
+    const profile = classifyNpcCombatProfile(enemy.name, stat?.maxHp ?? 16)
+    const det = evaluateOracleProwlDetection({
+      prowling: vm.prowling,
+      prowlRanks: prowlSkill?.ranks ?? 0,
+      prowlTraining: prowlSkill?.training ?? 'none',
+      distanceTiles: enemy.dist,
+      observerPerception: profile.perception,
+      worldHour,
+      running: false,
+    })
+    if (!det.detected) continue
 
-  const nowTb = performance.now()
-  for (const enemy of livingHostiles) {
-    if (enemy.dist > 3.2) continue
     const status = b.retailEnemyStatuses.get(enemy.id)
     if (status && ((status.stunnedUntil ?? 0) > nowTb || (status.knockedDownUntil ?? 0) > nowTb)) {
       const label = (status.knockedDownUntil ?? 0) > nowTb ? 'knocked down' : 'stunned'
@@ -468,24 +625,76 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
       b.pushLog(`${enemy.name} is ${label} and loses its turn!`)
       continue
     }
+
+    if (
+      stat &&
+      shouldNpcFlee({
+        hp: stat.hp,
+        maxHp: stat.maxHp,
+        fearless: profile.fearless,
+        alreadyFleeing: st.fleeingEnemies.has(enemy.id),
+      })
+    ) {
+      st.fleeingEnemies.add(enemy.id)
+      const fleeTile = computeFleeStepTile(enemy.tile, heroTile, 2)
+      const awayDir = compassDirectionForDelta(fleeTile[0] - enemy.tile[0], fleeTile[1] - enemy.tile[1])
+      playTransientAnim(enemy.ent, 'Run', awayDir, 420)
+      stepEntityToTile(enemy.ent, fleeTile)
+      spawnFloatingCombatText(b, fleeTile[0], fleeTile[1], 'FLEEING!', 'status')
+      b.pushLog(`${enemy.name} flees on its turn!`)
+      continue
+    }
+
+    const tbRange = profile.role === 'melee' ? 3.2 : profile.attackRange
+    if (enemy.dist > tbRange) continue
+
     const dir = compassDirectionForDelta(heroTile[0] - enemy.tile[0], heroTile[1] - enemy.tile[1])
     playTransientAnim(enemy.ent, 'Attack', dir, 380)
+    if (profile.projectileKind) {
+      const tracerStyle =
+        profile.projectileKind === 'arrow'
+          ? 'bow'
+          : profile.projectileKind === 'bullet'
+            ? 'firearm'
+            : profile.projectileKind === 'lightning'
+              ? 'arcane'
+              : 'fire'
+      spawnProjectileTracer(b, enemy.tile, heroTile, tracerStyle)
+    }
+
+    const rawDmg = Math.max(1, Math.min(9, Math.round((stat?.maxHp ?? 14) / 4)))
+    const defRes = computeOraclePlayerDefense(
+      rawDmg,
+      estimatePlayerArmorDr(b),
+      pActor?.skills.dodge?.ranks ?? 0,
+      pActor?.attributes.dexterity ?? 8,
+      pActor?.attributes.intelligence ?? 8,
+    )
+    if (defRes.dodged) {
+      playWorldSfx(b, profile.role === 'melee' ? 'sfx:swing-light' : profile.sfxId, heroTile)
+      spawnFloatingCombatText(b, heroTile[0], heroTile[1], 'DODGED!', 'status')
+      b.pushLog(`You dodged ${enemy.name}'s turn-based ${profile.role === 'melee' ? 'strike' : 'shot'}!`)
+      continue
+    }
+
     if (equippedTorso) b.degradeItemDurability(equippedTorso, 2)
-    const dmg = Math.max(1, Math.round((5 - armorMitigation) * (hasVelorien ? 0.7 : 1)))
+    const dmg = Math.max(1, Math.round(defRes.finalDamage * (hasVelorien ? 0.7 : 1)))
     enemyCounterDamage += dmg
     flashActorSprite(heroEntity, 0xff4433, 180)
-    playWorldSfx(b, 'sfx:melee-hit', heroTile)
-    spawnImpactBurst(b, heroTile[0], heroTile[1], 'melee')
+    playWorldSfx(b, profile.sfxId, heroTile)
+    spawnImpactBurst(b, heroTile[0], heroTile[1], profile.role === 'caster' ? 'arcane' : profile.role === 'melee' ? 'melee' : 'ranged')
     spawnFloatingCombatText(b, heroTile[0], heroTile[1], `-${dmg}`, 'enemy-hit')
-    b.pushLog(`${enemy.name} counter-attacks during the enemy turn for ${dmg} dmg!`)
+    b.pushLog(`${enemy.name} acts (SPD ${profile.speed}) and deals ${dmg} dmg!`)
   }
   if (enemyCounterDamage > 0) {
     await b.dispatchGameplay('drain-fatigue', { amount: 0, hpDamage: enemyCounterDamage }).catch(() => {})
   }
 
+  const remainingHostiles = findHostileMapEntities(b, heroTile, 10.5).length
   return {
     enemyCounterDamage,
     followerDamageDealt,
-    remainingHostiles: livingHostiles.length,
+    remainingHostiles,
+    initiativeOrder,
   }
 }
