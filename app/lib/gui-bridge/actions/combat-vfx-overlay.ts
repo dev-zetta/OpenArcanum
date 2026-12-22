@@ -227,3 +227,193 @@ export function spawnImpactBurst(
   layer.appendChild(burst)
   window.setTimeout(() => burst.remove(), 420)
 }
+
+export interface CollegeVfxPalette {
+  readonly primary: string
+  readonly glow: string
+  readonly tintHex: number
+}
+
+const COLLEGE_VFX_PALETTES: Record<string, CollegeVfxPalette> = {
+  fire: { primary: '#ff6b2b', glow: '#ffbb33', tintHex: 0xff7733 },
+  air: { primary: '#7be8ff', glow: '#d4f7ff', tintHex: 0x77ddff },
+  force: { primary: '#66d0ff', glow: '#b8ecff', tintHex: 0x66ccff },
+  water: { primary: '#48a8ff', glow: '#a8dcff', tintHex: 0x44aaff },
+  earth: { primary: '#c89b54', glow: '#ebd09a', tintHex: 0xc89b54 },
+  'black-necromantic': { primary: '#b84dff', glow: '#e0a6ff', tintHex: 0xb84dff },
+  'white-necromantic': { primary: '#ffe680', glow: '#ffffff', tintHex: 0xffe680 },
+  temporal: { primary: '#7ef2d4', glow: '#d2fff2', tintHex: 0x7ef2d4 },
+  phantasm: { primary: '#ff7be5', glow: '#ffc8f5', tintHex: 0xff7be5 },
+  mental: { primary: '#e07bff', glow: '#f3c8ff', tintHex: 0xe07bff },
+  nature: { primary: '#5ce07a', glow: '#bdf7ca', tintHex: 0x5ce07a },
+  morph: { primary: '#76e05c', glow: '#c8f7bd', tintHex: 0x76e05c },
+  conveyance: { primary: '#7fa6ff', glow: '#d2e2ff', tintHex: 0x7fa6ff },
+  divination: { primary: '#a8b8ff', glow: '#e8eeff', tintHex: 0xa8b8ff },
+  meta: { primary: '#b599ff', glow: '#e6dcff', tintHex: 0xb599ff },
+  summoning: { primary: '#9a7bff', glow: '#dccfff', tintHex: 0x9a7bff },
+}
+
+export function getCollegeVfxPalette(college?: string | null, spellName?: string | null): CollegeVfxPalette {
+  const key = (college ?? '').toLowerCase().trim()
+  if (COLLEGE_VFX_PALETTES[key]) return COLLEGE_VFX_PALETTES[key]!
+  const name = (spellName ?? '').toLowerCase()
+  if (/fire|flame|molten|hell|burn|inferno/i.test(name)) return COLLEGE_VFX_PALETTES.fire!
+  if (/lightning|bolt|shock|jolt|wind|air/i.test(name)) return COLLEGE_VFX_PALETTES.force!
+  if (/heal|resurrect|purify|sanctuary|light/i.test(name)) return COLLEGE_VFX_PALETTES['white-necromantic']!
+  if (/harm|quench|necrom|death|drain|poison/i.test(name)) return COLLEGE_VFX_PALETTES['black-necromantic']!
+  if (/stone|earth|quake|wall of stone/i.test(name)) return COLLEGE_VFX_PALETTES.earth!
+  if (/ice|frost|water|cold/i.test(name)) return COLLEGE_VFX_PALETTES.water!
+  return COLLEGE_VFX_PALETTES.conveyance!
+}
+
+/** Spawns college-colored elemental beam + travelling orb + shockwave ring for a spell cast. */
+export function spawnCollegeSpellVfx(
+  b: AuthoritativeGuiBridge,
+  fromTile: readonly [number, number],
+  toTile: readonly [number, number],
+  college: string | undefined,
+  spellName: string,
+  options?: { readonly aoe?: boolean; readonly selfOnly?: boolean },
+): CollegeVfxPalette {
+  const pal = getCollegeVfxPalette(college, spellName)
+  const layer = ensureVfxLayer()
+  if (!layer) return pal
+
+  const fromPt = projectTileToScreen(b, fromTile[0], fromTile[1])
+  const toPt = projectTileToScreen(b, toTile[0], toTile[1])
+
+  // Caster rune ring flash
+  const casterRing = document.createElement('div')
+  casterRing.style.position = 'absolute'
+  casterRing.style.left = `${Math.round(fromPt.x - 18)}px`
+  casterRing.style.top = `${Math.round(fromPt.y - 18)}px`
+  casterRing.style.width = '36px'
+  casterRing.style.height = '36px'
+  casterRing.style.borderRadius = '50%'
+  casterRing.style.border = `2px solid ${pal.primary}`
+  casterRing.style.boxShadow = `0 0 14px ${pal.primary}, inset 0 0 10px ${pal.glow}`
+  casterRing.style.pointerEvents = 'none'
+  layer.appendChild(casterRing)
+  if (typeof casterRing.animate === 'function') {
+    casterRing.animate(
+      [
+        { transform: 'scale(0.5)', opacity: 0.95 },
+        { transform: 'scale(1.6)', opacity: 0 },
+      ],
+      { duration: 360, easing: 'ease-out', fill: 'forwards' },
+    )
+  }
+  window.setTimeout(() => casterRing.remove(), 380)
+
+  // Travelling elemental bolt/beam if target differs from caster
+  const dx = toPt.x - fromPt.x
+  const dy = toPt.y - fromPt.y
+  const len = Math.hypot(dx, dy)
+  if (!options?.selfOnly && len >= 10) {
+    const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI
+    const beam = document.createElement('div')
+    beam.style.position = 'absolute'
+    beam.style.left = `${Math.round(fromPt.x)}px`
+    beam.style.top = `${Math.round(fromPt.y - 2)}px`
+    beam.style.width = `${Math.round(len)}px`
+    beam.style.height = '4px'
+    beam.style.transformOrigin = '0 50%'
+    beam.style.transform = `rotate(${angleDeg.toFixed(2)}deg)`
+    beam.style.background = `linear-gradient(90deg, ${pal.glow}, ${pal.primary})`
+    beam.style.boxShadow = `0 0 12px ${pal.primary}`
+    beam.style.borderRadius = '2px'
+    beam.style.pointerEvents = 'none'
+    layer.appendChild(beam)
+    window.setTimeout(() => beam.remove(), 260)
+
+    const durationMs = Math.max(130, Math.min(280, Math.round(len * 0.45)))
+    const orb = document.createElement('div')
+    orb.style.position = 'absolute'
+    orb.style.left = `${Math.round(fromPt.x - 6)}px`
+    orb.style.top = `${Math.round(fromPt.y - 6)}px`
+    orb.style.width = '12px'
+    orb.style.height = '12px'
+    orb.style.borderRadius = '50%'
+    orb.style.background = `radial-gradient(circle, ${pal.glow} 0%, ${pal.primary} 65%, transparent 100%)`
+    orb.style.boxShadow = `0 0 14px ${pal.primary}`
+    orb.style.pointerEvents = 'none'
+    layer.appendChild(orb)
+    if (typeof orb.animate === 'function') {
+      orb.animate(
+        [
+          { transform: 'translate(0px, 0px) scale(0.9)' },
+          { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(1.3)` },
+        ],
+        { duration: durationMs, easing: 'ease-out', fill: 'forwards' },
+      )
+    }
+    window.setTimeout(() => orb.remove(), durationMs + 40)
+  }
+
+  // Target shockwave / impact burst
+  const ringSize = options?.aoe ? 88 : 48
+  const ring = document.createElement('div')
+  ring.style.position = 'absolute'
+  ring.style.left = `${Math.round(toPt.x - ringSize / 2)}px`
+  ring.style.top = `${Math.round(toPt.y - ringSize / 2)}px`
+  ring.style.width = `${ringSize}px`
+  ring.style.height = `${ringSize}px`
+  ring.style.borderRadius = '50%'
+  ring.style.border = `3px solid ${pal.primary}`
+  ring.style.background = `radial-gradient(circle, ${pal.glow}44 0%, ${pal.primary}22 55%, transparent 100%)`
+  ring.style.boxShadow = `0 0 20px ${pal.primary}`
+  ring.style.pointerEvents = 'none'
+  layer.appendChild(ring)
+  if (typeof ring.animate === 'function') {
+    ring.animate(
+      [
+        { transform: 'scale(0.35)', opacity: 0.95 },
+        { transform: options?.aoe ? 'scale(1.9)' : 'scale(1.45)', opacity: 0 },
+      ],
+      { duration: options?.aoe ? 520 : 400, easing: 'ease-out', fill: 'forwards' },
+    )
+  }
+  window.setTimeout(() => ring.remove(), options?.aoe ? 540 : 420)
+  return pal
+}
+
+const MAINTAINED_AURA_ID = 'oa-maintained-spell-aura'
+
+/** Renders a subtle pulsing college-tinted aura ring around the hero while maintaining spells. */
+export function syncMaintainedSpellAura(
+  b: AuthoritativeGuiBridge,
+  maintainedSpells: ReadonlyArray<{ readonly spellId?: number | string; readonly name?: string; readonly college?: string }>,
+): void {
+  if (typeof document === 'undefined') return
+  const existing = document.getElementById(MAINTAINED_AURA_ID)
+  if (!maintainedSpells || maintainedSpells.length === 0) {
+    existing?.remove()
+    return
+  }
+  const layer = ensureVfxLayer()
+  if (!layer) return
+  const primary = maintainedSpells[0]!
+  const catalogDef = primary.spellId !== undefined ? b.resolveSpellCatalogEntry(primary.spellId) : null
+  const pal = getCollegeVfxPalette(primary.college ?? catalogDef?.college, primary.name ?? catalogDef?.name)
+  const [hx, hy] = getHeroTile(b)
+  const pt = projectTileToScreen(b, hx, hy)
+
+  let aura = existing
+  if (!aura) {
+    aura = document.createElement('div')
+    aura.id = MAINTAINED_AURA_ID
+    aura.style.position = 'absolute'
+    aura.style.width = '56px'
+    aura.style.height = '28px'
+    aura.style.borderRadius = '50%'
+    aura.style.pointerEvents = 'none'
+    aura.style.transition = 'left 80ms linear, top 80ms linear'
+    layer.appendChild(aura)
+  }
+  aura.style.left = `${Math.round(pt.x - 28)}px`
+  aura.style.top = `${Math.round(pt.y + 18)}px`
+  aura.style.border = `2px solid ${pal.primary}`
+  aura.style.boxShadow = `0 0 14px ${pal.primary}, inset 0 0 10px ${pal.glow}66`
+  aura.style.background = `radial-gradient(ellipse at center, ${pal.primary}26 0%, transparent 72%)`
+  aura.setAttribute('data-maintained-count', String(maintainedSpells.length))
+}

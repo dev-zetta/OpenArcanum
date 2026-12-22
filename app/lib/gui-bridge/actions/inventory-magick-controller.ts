@@ -20,10 +20,13 @@ import { isSpellKnownInSet } from '../dom-helpers'
 import {
   flashActorSprite,
   getHeroTile,
+  spawnCollegeSpellVfx,
   spawnFloatingCombatText,
   spawnImpactBurst,
   spawnProjectileTracer,
+  syncMaintainedSpellAura,
 } from './combat-vfx-overlay'
+import { triggerEntityScript } from './world-script-triggers'
 
 function resolveArmorAppearanceKey(label: string | null | undefined): string {
   if (!label) return 'Underwear'
@@ -677,6 +680,14 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     let targetName = 'Lock'
     if (lockEnt) {
       targetName = b.resolveEntityDisplayName(lockEnt)
+      const lockLoc = (lockEnt.base as { location?: { x?: number; y?: number } } | undefined)?.location
+      spawnCollegeSpellVfx(
+        b,
+        pLoc,
+        [Math.round(lockLoc?.x ?? pLoc[0]), Math.round(lockLoc?.y ?? pLoc[1])],
+        def.college,
+        def.name,
+      )
       const entType = (lockEnt.base as { type?: string } | undefined)?.type
       if (entType === 'Portal') {
         await b.toggleWorldPortal(lockTargetId, true)
@@ -826,17 +837,45 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     const targetLoc = (found.base as { location?: { x?: number; y?: number } } | undefined)?.location
     const stx = Math.round(targetLoc?.x ?? pLoc[0])
     const sty = Math.round(targetLoc?.y ?? pLoc[1])
-    const isFireSpell = /fire|flame|molten|hell/i.test(def.name)
-    spawnProjectileTracer(b, getHeroTile(b), [stx, sty], isFireSpell ? 'fire' : 'arcane')
-    spawnImpactBurst(b, stx, sty, isFireSpell ? 'fire' : 'arcane')
-    flashActorSprite(found, isFireSpell ? 0xff8833 : 0xc070ff, 180)
+    const isAoeSpell = /fireflash|fireball|lightning|hellgate|storm|blast|quake|tempest|nova/i.test(def.name)
+    const pal = spawnCollegeSpellVfx(b, getHeroTile(b), [stx, sty], def.college, def.name, { aoe: isAoeSpell })
+    flashActorSprite(found, pal.tintHex, 200)
     spawnFloatingCombatText(b, stx, sty, `-${spellDamage}`, 'spell')
-    b.pushLog(`Cast ${def.name} on ${displayName} for ${spellDamage} arcane dmg!`)
+    b.pushLog(`Cast ${def.name} on ${displayName} for ${spellDamage} ${def.college} dmg!`)
+
+    // AoE splash for area spells (Fireflash, Fireball, Lightning, etc.)
+    if (isAoeSpell && entities && typeof entities.values === 'function') {
+      const splashDmg = Math.max(6, Math.round(spellDamage * 0.6))
+      for (const other of entities.values()) {
+        const rec = other as Record<string, unknown>
+        if (rec === found || rec === (b.client as unknown as { player?: unknown }).player) continue
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const oBase = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        if (!oBase || oBase.type !== 'Npc' || !oBase.location) continue
+        if (oBase.flags?.has?.('Off') || oBase.flags?.has?.('Destroyed')) continue
+        if ([...b.recruitedFollowerEntities.values()].includes(rec)) continue
+        const ox = Math.round(oBase.location.x ?? 0)
+        const oy = Math.round(oBase.location.y ?? 0)
+        if (Math.hypot(ox - stx, oy - sty) > 3.5) continue
+        const oid = String(rec.sourcePath ?? rec.id ?? '')
+        if (!oid) continue
+        let oStat = b.retailCombatStats.get(oid)
+        if (!oStat) {
+          oStat = { hp: 18, maxHp: 18 }
+          b.retailCombatStats.set(oid, oStat)
+        }
+        if (oStat.hp <= 0) continue
+        oStat.hp = Math.max(0, oStat.hp - splashDmg)
+        flashActorSprite(rec, pal.tintHex, 180)
+        spawnFloatingCombatText(b, ox, oy, `-${splashDmg} AoE`, 'spell', { delayMs: 80 })
+      }
+    }
 
     let killed = false
     let xpAwarded = 0
     if (stats.hp <= 0) {
       killed = true
+      void triggerEntityScript(b, found, sourceId, displayName, 'Dying')
       xpAwarded = isAnimal ? 65 : 110
       spawnFloatingCombatText(b, stx, sty, `+${xpAwarded} XP`, 'xp', { offsetY: -26, delayMs: 220 })
       b.retailKills++
@@ -947,15 +986,16 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     }
   }
   const healedHp = typeof betaRes.healedHp === 'number' ? betaRes.healedHp : 0
+  const [hx, hy] = getHeroTile(b)
   if (healedHp > 0) {
-    const [hx, hy] = getHeroTile(b)
-    spawnImpactBurst(b, hx, hy, 'heal')
+    spawnCollegeSpellVfx(b, [hx, hy], [hx, hy], def.college || 'white-necromantic', def.name, { selfOnly: true })
     spawnFloatingCombatText(b, hx, hy, `+${healedHp} HP`, 'heal')
-  } else if (def.effectCategory === 'summon' || def.effectCategory === 'buff') {
-    const [hx, hy] = getHeroTile(b)
-    spawnImpactBurst(b, hx, hy, 'arcane')
+  } else if (def.effectCategory === 'summon' || def.effectCategory === 'buff' || def.effectCategory === 'utility') {
+    spawnCollegeSpellVfx(b, [hx, hy], [hx, hy], def.college, def.name, { selfOnly: true })
     spawnFloatingCombatText(b, hx, hy, def.name, 'spell')
   }
+  const activeMaintained = b.controller.viewModel.snapshot?.actor.maintainedSpells ?? []
+  syncMaintainedSpellAura(b, activeMaintained)
   if (def.effectCategory === 'summon') {
     const maintainedList = b.controller.viewModel.snapshot?.actor.maintainedSpells ?? []
     const matchedMaint = [...maintainedList].reverse().find(m => Number(m.spellId) === def.spellId)

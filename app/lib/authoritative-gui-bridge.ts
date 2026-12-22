@@ -33,7 +33,7 @@ import {
   deriveCreatedStats,
 } from '../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import type GuiWidget from '../pods/components/gui-widget/component'
-import { disposeCombatVfxLayer } from './gui-bridge/actions/combat-vfx-overlay'
+import { disposeCombatVfxLayer, syncMaintainedSpellAura } from './gui-bridge/actions/combat-vfx-overlay'
 import {
   disposeWorldTargetOverlay,
   startWorldTargetOverlay,
@@ -2216,6 +2216,7 @@ export class AuthoritativeGuiBridge {
     this.syncStoryDrivenWorldEntities()
     this.syncFollowerPositions()
     this.syncDayNightLighting(snap)
+    syncMaintainedSpellAura(this, snap?.actor.maintainedSpells ?? [])
     this.syncTopBar(mgr, vm, snap)
     this.syncBottomBar(mgr, vm, snap)
 
