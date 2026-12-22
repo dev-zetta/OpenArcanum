@@ -27,6 +27,7 @@ import {
   evaluateOraclePickpocketContext,
 } from './oracle-thievery-rules'
 import { computeOracleGamblingBonus } from './oracle-social-economy'
+import { extractSpellQueryFromScrollLabel } from './oracle-magick-rules'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -1301,6 +1302,34 @@ export async function useConsumableItem(b: AuthoritativeGuiBridge, itemName: str
   readonly activeBuffs: readonly string[]
 }> {
   const cleanName = itemName.trim() || 'Healing Salve'
+  const scrollSpellQuery = extractSpellQueryFromScrollLabel(cleanName)
+  if (scrollSpellQuery) {
+    const scrollDef = b.resolveSpellCatalogEntry(scrollSpellQuery)
+    if (scrollDef) {
+      await b.dispatchGameplay('cast-spell', { spellId: scrollDef.spellId, viaScroll: true })
+      const idx = b.lootedRetailItems.findIndex(i => i.label.toLowerCase() === cleanName.toLowerCase())
+      if (idx >= 0) {
+        const cur = b.lootedRetailItems[idx]!
+        if ((cur.quantity ?? 1) > 1) b.lootedRetailItems[idx] = { ...cur, quantity: (cur.quantity ?? 1) - 1 }
+        else b.lootedRetailItems.splice(idx, 1)
+      }
+      b.pushLog(`Cast ${scrollDef.name} from ${cleanName} (0 Fatigue — scroll consumed)!`)
+      b.scheduleSync(0)
+      const vmNow = b.controller.viewModel
+      return {
+        ok: true,
+        itemName: cleanName,
+        hpRestored: 0,
+        fatigueRestored: 0,
+        curedPoison: false,
+        wokeUp: false,
+        buff: null,
+        hp: [vmNow.healthVial.current, vmNow.healthVial.max],
+        fatigue: [vmNow.fatigueVial.current, vmNow.fatigueVial.max],
+        activeBuffs: b.activeTonicBuffs.map(tb => tb.label),
+      }
+    }
+  }
   const res = (await b.dispatchGameplay('use-consumable', { itemName: cleanName })) as {
     itemName?: string
     hpRestored?: number

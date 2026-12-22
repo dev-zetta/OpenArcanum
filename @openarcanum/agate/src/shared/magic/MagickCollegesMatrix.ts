@@ -256,6 +256,22 @@ export default class MagickCastingEngine {
     return Object.freeze([...(this.#maintained.get(actorId) ?? [])])
   }
 
+  /**
+   * Authentic Arcanum 1.0.7.4 College Mastery: learning all 5 spells in a college
+   * halves the initial fatigue cost and ongoing upkeep of every spell in that college.
+   */
+  isCollegeMastered(actorId: string, college: MagickCollegeId): boolean {
+    const known = this.#knownSpells.get(actorId)
+    if (!known || known.size < 5) return false
+    const collegeIdx = MAGICK_COLLEGES.indexOf(college)
+    if (collegeIdx < 0) return false
+    const baseId = collegeIdx * 5
+    for (let t = 0; t < 5; t++) {
+      if (!known.has(baseId + t)) return false
+    }
+    return true
+  }
+
   castSpell(req: CastSpellRequest): CastSpellOutcome {
     const spell = getCollegeSpell(req.spellId)
     if (!req.viaScroll && !this.#knownSpells.get(req.casterActorId)?.has(req.spellId)) {
@@ -268,7 +284,15 @@ export default class MagickCastingEngine {
         code: 'PLAYER_TARGET_FORBIDDEN',
       })
     }
-    const fatigueCost = req.viaScroll ? 0 : spell.fatigueCost
+    const mastered = !req.viaScroll && this.isCollegeMastered(req.casterActorId, spell.college)
+    const fatigueCost = req.viaScroll
+      ? 0
+      : mastered
+        ? Math.max(1, Math.floor(spell.fatigueCost / 2))
+        : spell.fatigueCost
+    const effectiveUpkeep = mastered && spell.upkeepPerTick > 0
+      ? Math.max(1, Math.floor(spell.upkeepPerTick / 2))
+      : spell.upkeepPerTick
     if (req.casterFatigue < fatigueCost) {
       throw Object.assign(new Error(`Insufficient fatigue (${req.casterFatigue}) for ${spell.name} (${fatigueCost})`), {
         code: 'INSUFFICIENT_FATIGUE',
@@ -323,7 +347,7 @@ export default class MagickCastingEngine {
           casterActorId: req.casterActorId,
           spellId: req.spellId,
           targetId: req.targetId,
-          upkeepPerTick: spell.upkeepPerTick,
+          upkeepPerTick: effectiveUpkeep,
         }),
       )
       this.#maintained.set(req.casterActorId, active)
