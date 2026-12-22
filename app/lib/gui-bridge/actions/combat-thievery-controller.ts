@@ -21,6 +21,11 @@ import { triggerEntityScript } from './world-script-triggers'
 import { resolveWeaponCombatProfile, rollWeaponProfileDamage } from './weapon-combat-profiles'
 import { computeOracleAttackResolution } from './oracle-combat-math'
 import { computeOracleBackstab, rollOracleCritHitEffect } from './oracle-combat-mechanics'
+import {
+  evaluateOracleDisarmTrapOutcome,
+  evaluateOracleLockpickContext,
+  evaluateOraclePickpocketContext,
+} from './oracle-thievery-rules'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -559,7 +564,11 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
     return { ok: true, targetId: sourceId, name: disp, unlocked: true, jammed: false, fateUsed: false }
   }
   const hasAutoKey = inv.some(i => /auto skeleton key/i.test(i.label))
-  const hasLockpicks = hasAutoKey || inv.some(i => /lockpick|skeleton key/i.test(i.label) || i.prototypeId === 12004)
+  const hasStandardLockpicks = inv.some(
+    i => (/lockpick/i.test(i.label) && !/crude/i.test(i.label)) || i.prototypeId === 15084,
+  )
+  const hasCrudeLockpicks = inv.some(i => /crude lockpick/i.test(i.label) || i.prototypeId === 15178 || i.prototypeId === 12004)
+  const hasLockpicks = hasAutoKey || hasStandardLockpicks || hasCrudeLockpicks
   const queuedFate = b.controller.viewModel.snapshot?.actor.queuedFateAction
   if (!hasLockpicks && queuedFate !== 'lockpick' && queuedFate !== 'critical-success') {
     const msg = `You need Lockpicks (or Auto Skeleton Key) to pick ${disp}!`
@@ -570,11 +579,43 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
   const containerMeta = targetEnt.container as { lockDifficulty?: number } | undefined
   const portalMeta = targetEnt.portal as { lockDifficulty?: number } | undefined
   const rawDiff = containerMeta?.lockDifficulty ?? portalMeta?.lockDifficulty ?? 20
-  const difficulty = Math.max(10, hasAutoKey ? Math.max(5, rawDiff - 15) : rawDiff)
+  const lockTraining = b.getEffectiveSkillState('pick-locks').training
+  const isDarkOrNight =
+    (b.controller.viewModel.snapshot?.worldClock.hour ?? 10) >= 20 ||
+    (b.controller.viewModel.snapshot?.worldClock.hour ?? 10) <= 5
+  const isProwling = Boolean(b.controller.viewModel.prowling)
+  // Find nearest living non-follower NPC witness for authentic CatchingThief notification
+  let nearestWitnessName: string | null = null
+  let nearestWitnessDist: number | null = null
+  if (entities && typeof entities.values === 'function') {
+    for (const ent of entities.values()) {
+      if (!ent || ent === clientAny.player) continue
+      const rec = ent as Record<string, unknown>
+      if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+      const eb = rec.base as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number } } | undefined
+      if (!eb || eb.type !== 'Npc' || (eb.health?.damage ?? 0) >= 1000) continue
+      const wName = b.resolveEntityDisplayName(rec)
+      if (b.recruitedFollowerOrders.has(wName)) continue
+      const wd = Math.hypot((eb.location?.x ?? 0) - tx, (eb.location?.y ?? 0) - ty)
+      if (nearestWitnessDist === null || wd < nearestWitnessDist) {
+        nearestWitnessDist = wd
+        nearestWitnessName = wName
+      }
+    }
+  }
+  const lockCtx = evaluateOracleLockpickContext({
+    rawDifficulty: rawDiff,
+    training: lockTraining,
+    hasAutoSkeletonKey: hasAutoKey,
+    hasCrudeLockpicksOnly: hasCrudeLockpicks && !hasStandardLockpicks && !hasAutoKey,
+    isDarkOrNight,
+    prowling: isProwling,
+    nearestWitnessDistance: nearestWitnessDist,
+  })
   const res = (await b.dispatchGameplay('lockpick', {
     targetId: sourceId,
     hasLockpicks: true,
-    difficulty,
+    difficulty: lockCtx.effectiveDifficulty,
   })) as { outcome?: { unlocked?: boolean; jammed?: boolean }; fateUsed?: boolean } | null
   const unlocked = Boolean(res?.outcome?.unlocked)
   const jammed = Boolean(res?.outcome?.jammed)
@@ -588,12 +629,22 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
       await b.dispatchGameplay('toggle-portal', { targetId: sourceId, open: true }).catch(() => {})
     }
     b.retailXpEarned += 30
+    playWorldSfx(b, 'chest-open', [tx, ty])
+    spawnFloatingCombatText(b, tx, ty, 'UNLOCKED! +30 XP', 'xp')
     b.pushLog(`Picked lock on ${disp}${fateUsed ? ' (Fate Point: Force Pick Lock!)' : ''}! (+30 XP)`)
   } else if (jammed) {
     b.jammedWorldLockIds.add(sourceId)
+    playWorldSfx(b, 'sfx:trap-arm', [tx, ty])
+    spawnFloatingCombatText(b, tx, ty, 'LOCK JAMMED!', 'enemy-hit')
     b.pushLog(`Critical failure — jammed the lock on ${disp}!`)
   } else {
+    playWorldSfx(b, 'ui-click', [tx, ty])
+    spawnFloatingCombatText(b, tx, ty, 'LOCKPICK FAILED', 'status')
     b.pushLog(`Failed to pick the lock on ${disp}.`)
+  }
+  if (lockCtx.witnessDetected && nearestWitnessName) {
+    spawnFloatingCombatText(b, tx, ty, `${nearestWitnessName}: STOP THIEF!`, 'enemy-hit')
+    b.pushLog(`${nearestWitnessName} witnessed you tampering with ${disp}! (${lockCtx.witnessReactionPenalty} Reaction)`)
   }
   b.scheduleSync(0)
   return {
@@ -678,10 +729,24 @@ export async function pickPocketWorldNpc(b: AuthoritativeGuiBridge, targetQuery?
       } catch {}
     }
   }
+  const ppTraining = b.getEffectiveSkillState('pick-pocket').training
+  const isDarkOrNight =
+    (b.controller.viewModel.snapshot?.worldClock.hour ?? 10) >= 20 ||
+    (b.controller.viewModel.snapshot?.worldClock.hour ?? 10) <= 5
+  const currentReaction =
+    b.activeRetailDialogue && b.activeRetailDialogue.npcName === npcName ? b.activeRetailDialogue.reaction : 50
+  const ppCtx = evaluateOraclePickpocketContext({
+    baseTargetPerception: 8,
+    training: ppTraining,
+    prowling: Boolean(b.controller.viewModel.prowling),
+    isDarkOrNight,
+    priorCaughtCount: b.pickpocketedWorldNpcIds.has(`caught:${sourceId}`) ? 1 : 0,
+    currentReaction,
+  })
   const res = (await b.dispatchGameplay('pickpocket', {
     targetId: sourceId,
     action: 'steal',
-    targetPerception: 8,
+    targetPerception: ppCtx.effectiveTargetPerception,
   })) as { outcome?: { succeeded?: boolean; caught?: boolean }; fateUsed?: boolean } | null
   const succeeded = Boolean(res?.outcome?.succeeded)
   const caught = Boolean(res?.outcome?.caught)
@@ -709,6 +774,8 @@ export async function pickPocketWorldNpc(b: AuthoritativeGuiBridge, targetQuery?
       return { ok: true, targetId: sourceId, npcName, stolenGold: 0, fateUsed }
     }
     b.pickpocketedWorldNpcIds.add(sourceId)
+    playWorldSfx(b, 'chest-open', [tx, ty])
+    spawnFloatingCombatText(b, tx, ty, `STOLEN: ${stolenItem ?? `${stolenGold}g`}`, 'xp')
     b.pushLog(
       `Pickpocketed ${stolenItem ? stolenItem : `${stolenGold} gold coins`} from ${npcName}${fateUsed ? ' (Fate Point: Force Pick Pocket!)' : ''}!`,
     )
@@ -724,11 +791,24 @@ export async function pickPocketWorldNpc(b: AuthoritativeGuiBridge, targetQuery?
     }
   }
   if (caught) {
+    b.pickpocketedWorldNpcIds.add(`caught:${sourceId}`)
     if (b.activeRetailDialogue && b.activeRetailDialogue.npcName === npcName) {
-      b.activeRetailDialogue.reaction = Math.max(1, b.activeRetailDialogue.reaction - 30)
+      b.activeRetailDialogue.reaction = Math.max(1, b.activeRetailDialogue.reaction + ppCtx.reactionDeltaIfCaught)
     }
-    b.pushLog(`Caught attempting to pickpocket ${npcName}! (-30 Reaction)`)
+    playWorldSfx(b, 'sfx:trap-arm', [tx, ty])
+    spawnFloatingCombatText(
+      b,
+      tx,
+      ty,
+      ppCtx.escalatesToHostileIfCaught ? 'THIEF! HOSTILE!' : 'CAUGHT! -30',
+      'enemy-hit',
+    )
+    b.pushLog(
+      `Caught attempting to pickpocket ${npcName}! (${ppCtx.reactionDeltaIfCaught} Reaction${ppCtx.escalatesToHostileIfCaught ? ' — turned hostile!' : ''})`,
+    )
   } else {
+    playWorldSfx(b, 'ui-click', [tx, ty])
+    spawnFloatingCombatText(b, tx, ty, 'EMPTY HAND', 'status')
     b.pushLog(`Pickpocket attempt on ${npcName} came up empty.`)
   }
   b.scheduleSync(0)
@@ -839,14 +919,28 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
     await b.dispatchGameplay('spot-traps', { trapId: target.id, difficulty: 12, roll: 1 })
     b.spottedWorldTrapIds.add(target.id)
   }
+  const disarmTraining = b.getEffectiveSkillState('disarm-traps').training
+  const isMagickalTrap = /magick|arcane|rune|glyph|ward/i.test(target.name)
   const res = (await b.dispatchGameplay('disarm-trap', {
     trapId: target.id,
     difficulty: 15,
     damage: 8,
   })) as { outcome?: { disarmed?: boolean; triggered?: boolean; damageDealt?: number }; fateUsed?: boolean } | null
-  const disarmed = Boolean(res?.outcome?.disarmed)
-  const triggered = Boolean(res?.outcome?.triggered)
+  const disarmEval = evaluateOracleDisarmTrapOutcome({
+    training: disarmTraining,
+    isMagickalTrap,
+    serverDisarmed: Boolean(res?.outcome?.disarmed),
+    serverTriggered: Boolean(res?.outcome?.triggered),
+  })
+  const disarmed = disarmEval.disarmed
+  const triggered = disarmEval.triggered
   const fateUsed = Boolean(res?.fateUsed)
+  if (disarmEval.blockedByMagickalTrap) {
+    spawnFloatingCombatText(b, tx, ty, 'MAGICKAL TRAP (MASTER REQ.)', 'status')
+    b.pushLog(`${target.name} has a magickal trap — requires Master Disarm Traps or Dispel Magick!`)
+    b.scheduleSync(0)
+    return { ok: false, action: 'disarm', spotted: [target.name], triggered: false, fateUsed, error: 'Magickal trap requires Master training' }
+  }
   if (disarmed) {
     b.disarmedWorldTrapIds.add(target.id)
     b.retailXpEarned += 35
@@ -872,6 +966,9 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
     b.pushLog(
       `Trap on ${target.name} detonated for ${res?.outcome?.damageDealt ?? 8} dmg — shrapnel inflicted Crippled Arm & venom!`,
     )
+  } else if (disarmEval.preventedDetonationByExpert) {
+    spawnFloatingCombatText(b, tx, ty, 'EXPERT: SAFE FAIL', 'status')
+    b.pushLog(`Failed to disarm ${target.name}, but Expert training prevented detonation!`)
   } else {
     b.pushLog(`Failed to disarm trap on ${target.name}.`)
   }
