@@ -1056,10 +1056,14 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
           } else if (cmd === 'character') {
             b.inspectedCompanionName = fname
             b.openWindow('character')
-          } else if (fid && fid.startsWith('recruited:') && (cmd === 'follow' || cmd === 'wait')) {
+          } else if (fid && fid.startsWith('recruited:') && (cmd === 'follow' || cmd === 'wait' || cmd === 'back-off')) {
             const rName = fid.slice('recruited:'.length)
             b.recruitedFollowerOrders.set(rName, cmd)
-            b.pushLog(`Ordered ${rName} to ${cmd}.`)
+            b.pushLog(
+              cmd === 'back-off'
+                ? `Ordered ${rName} to back off (non-aggressive support).`
+                : `Ordered ${rName} to ${cmd}.`,
+            )
           } else if (fid && (cmd === 'follow' || cmd === 'wait')) {
             void b.client.orderCompanion(fid, cmd)
             b.pushLog(`Ordered follower to ${cmd}.`)

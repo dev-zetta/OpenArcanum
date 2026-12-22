@@ -15,7 +15,7 @@ export interface BetaRpcActionHost {
   readonly getGroundDroppedItems: () => Map<string, { readonly id: string; readonly name: string; readonly weight: number }>
   readonly getRecordedRumors: () => string[]
   readonly getRecruitedNpcNames: () => Set<string>
-  readonly getRecruitedFollowerOrders: () => Map<string, 'follow' | 'wait'>
+  readonly getRecruitedFollowerOrders: () => Map<string, 'follow' | 'wait' | 'back-off'>
   readonly getUnifiedInventoryItems: () => readonly ItemRow[]
   readonly degradeItemDurability: (item: ItemRow, amount: number) => void
   readonly setFactionStandings?: (

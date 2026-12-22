@@ -5,6 +5,7 @@ import type GuiPropertyGauge from '../../../pods/components/gui-property-gauge/c
 import type { CharacterState, EquipmentSlot, GameClient, ItemRow } from '../../../types/runtime'
 import { deriveCreatedStats, creationRaceIndex } from '../../../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
+import { computeOracleFollowerProgression } from '../actions/oracle-follower-progression'
 import { computeDisciplineManualBonus, type LoadedArchiveSchematics } from '../data/archive-schematic-catalog'
 import {
   getLoadedArchiveLoreSync,
@@ -35,7 +36,7 @@ export interface CharacterSheetRendererHost {
   readonly activeInjuries: readonly ActiveCharacterInjury[]
   readonly archiveSchematics: LoadedArchiveSchematics | null
   readonly completedPaganAltars: ReadonlySet<string>
-  readonly recruitedFollowerOrders: ReadonlyMap<string, 'follow' | 'wait'>
+  readonly recruitedFollowerOrders: ReadonlyMap<string, 'follow' | 'wait' | 'back-off'>
   readonly selectedCharMainTab: 'skillsTab' | 'disciplinesTab' | 'spellsTab'
   readonly selectedCollege: string
   readonly selectedDiscipline: string
@@ -90,10 +91,18 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
     setOverlayHtml(switcherHost, swHtml, () => ctx.bindPartyMemberSwitcher(switcherHost))
   }
 
-  const attrs: Readonly<Record<string, number>> = compProf ? compProf.attributes : (snap?.actor.attributes ?? {})
-  const effAptitude = compProf ? compProf.aptitude : vm.aptitude
   const heroLv = snap?.actor.level ?? 1
-  const effLevel = compProf ? Math.max(compProf.baseLevel, heroLv) : heroLv
+  const compProg = compProf
+    ? computeOracleFollowerProgression({
+        name: compProf.name,
+        baseLevel: compProf.baseLevel,
+        heroLevel: heroLv,
+        baseAttributes: compProf.attributes,
+      })
+    : null
+  const attrs: Readonly<Record<string, number>> = compProg ? compProg.attributes : (snap?.actor.attributes ?? {})
+  const effAptitude = compProf ? compProf.aptitude : vm.aptitude
+  const effLevel = compProg ? compProg.level : heroLv
 
   // Top Identity Plaque (`[134, 14]`, 354x68): 64x64 Portrait inside nameplate + authentic 2-column bio (matching parity-char-open.png)
   const idHost = ensureOverlayHost(charEd, 'identity-plaque', { left: 134, top: 14, width: 354, height: 68 })

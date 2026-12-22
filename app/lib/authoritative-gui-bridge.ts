@@ -500,7 +500,7 @@ export class AuthoritativeGuiBridge {
   readonly knownRumorIds = new Set<number>()
   readonly localEquippedSlots = new Map<EquipmentSlot, ItemRow>()
   startingEquipmentApplied = false
-  readonly recruitedFollowerOrders = new Map<string, 'follow' | 'wait'>()
+  readonly recruitedFollowerOrders = new Map<string, 'follow' | 'wait' | 'back-off'>()
   readonly recruitedFollowerEntities = new Map<string, Record<string, unknown>>()
   readonly retailCombatStats = new Map<string, { hp: number; maxHp: number }>()
   readonly retailEnemyStatuses = new Map<string, { stunnedUntil?: number; knockedDownUntil?: number }>()

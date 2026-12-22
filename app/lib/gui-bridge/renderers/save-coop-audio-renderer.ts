@@ -12,7 +12,7 @@ export interface SaveCoopAudioRendererHost {
   readonly currentOverlandAreaId: number
   readonly heroIdentity: SelectedHeroIdentity
   readonly recruitedNpcNames: ReadonlySet<string>
-  readonly recruitedFollowerOrders: Map<string, 'follow' | 'wait'>
+  readonly recruitedFollowerOrders: Map<string, 'follow' | 'wait' | 'back-off'>
   readonly summonedAllies: readonly SummonedConstructAlly[]
   readonly retailGameAreas: Record<string, { readonly name: string }>
   readonly retailStoryState: number

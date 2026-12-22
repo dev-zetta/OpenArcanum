@@ -23,6 +23,11 @@ import {
 } from './oracle-npc-ai'
 import { evaluateOracleTrapSpot } from './oracle-trap-los'
 import { evaluateFatigueUnconsciousness } from './oracle-combat-mechanics'
+import {
+  computeOracleFollowerProgression,
+  shouldFollowerAttack,
+  shouldFollowerHeal,
+} from './oracle-follower-progression'
 
 function estimatePlayerArmorDr(b: AuthoritativeGuiBridge): number {
   const torso = b.localEquippedSlots.get('torso')
@@ -581,11 +586,18 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     b.scheduleSync(0)
   }
 
-  // 3. Active Follower Healing AI (Virgil / Healers cast Minor Healing when hero < 75% HP)
+  // 3. Active Follower Healing AI (Virgil / Healers cast level-scaled Minor/Major Healing when hero < 75% HP)
+  const heroLvNow = pActor?.level ?? 1
   if (heroHp < heroMaxHp * 0.75 && now - st.lastFollowerHealAt >= 4200 && b.recruitedNpcNames.size > 0) {
     for (const fName of b.recruitedNpcNames) {
-      if (b.recruitedFollowerOrders.get(fName) === 'wait') continue
-      if (!/virgil|jayna|dante|arronax|raven/i.test(fName)) continue
+      if (!shouldFollowerHeal(b.recruitedFollowerOrders.get(fName))) continue
+      const fProg = computeOracleFollowerProgression({
+        name: fName,
+        baseLevel: 1,
+        heroLevel: heroLvNow,
+        baseAttributes: { strength: 8, dexterity: 9, constitution: 8, willpower: 9 },
+      })
+      if (!fProg.healSpellName || fProg.healAmount <= 0) continue
       const fEnt = b.recruitedFollowerEntities.get(fName)
       if (!fEnt) continue
       const fLoc = (fEnt.base as { location?: { x?: number; y?: number } } | undefined)?.location
@@ -598,19 +610,23 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       playTransientAnim(fEnt, 'Attack', dir, 380)
       flashActorSprite(heroEntity, 0x55ff99, 240)
       spawnImpactBurst(b, heroTile[0], heroTile[1], 'heal')
-      spawnFloatingCombatText(b, heroTile[0], heroTile[1], '+8 Minor Healing', 'heal')
-      b.pushLog(`${fName} casts Minor Healing on you (+8 HP)!`)
-      void b.dispatchGameplay('use-consumable', { item: 'minor-healing-spell', hpRestore: 8 }).catch(() => {})
+      spawnFloatingCombatText(b, heroTile[0], heroTile[1], `+${fProg.healAmount} ${fProg.healSpellName}`, 'heal')
+      if (fProg.curesPoison && b.poisonLevel > 0) {
+        b.poisonLevel = 0
+        void b.dispatchGameplay('poison-tick', { cure: true }).catch(() => {})
+      }
+      b.pushLog(`${fName} (Lv ${fProg.level}) casts ${fProg.healSpellName} on you (+${fProg.healAmount} HP)!`)
+      void b.dispatchGameplay('use-consumable', { item: 'minor-healing-spell', hpRestore: fProg.healAmount }).catch(() => {})
       b.scheduleSync(0)
       break
     }
   }
 
-  // 4. Active Follower Combat AI (engaged followers swing at nearby hostiles)
+  // 4. Active Follower Combat AI (engaged followers swing at nearby hostiles, scaled by Auto-Level Scheme)
   if (hostiles.length > 0 && b.recruitedNpcNames.size > 0) {
     const primaryTarget = hostiles[0]!
     for (const fName of b.recruitedNpcNames) {
-      if (b.recruitedFollowerOrders.get(fName) === 'wait') continue
+      if (!shouldFollowerAttack(b.recruitedFollowerOrders.get(fName))) continue
       const fEnt = b.recruitedFollowerEntities.get(fName)
       if (!fEnt) continue
       const fLoc = (fEnt.base as { location?: { x?: number; y?: number } } | undefined)?.location
@@ -625,8 +641,14 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
 
       const dir = compassDirectionForDelta(primaryTarget.tile[0] - fx, primaryTarget.tile[1] - fy)
       playTransientAnim(fEnt, 'Attack', dir, 360)
+      const fProg = computeOracleFollowerProgression({
+        name: fName,
+        baseLevel: 1,
+        heroLevel: heroLvNow,
+        baseAttributes: { strength: 9, dexterity: 9, constitution: 9 },
+      })
       const bonus = b.computeCompanionWeaponBonus(fName).bonus
-      const dmg = Math.max(4, 6 + bonus)
+      const dmg = Math.max(4, 6 + bonus + fProg.meleeDamageBonus)
       let enemyStat = b.retailCombatStats.get(primaryTarget.id)
       if (!enemyStat) {
         enemyStat = { hp: 16, maxHp: 16 }
