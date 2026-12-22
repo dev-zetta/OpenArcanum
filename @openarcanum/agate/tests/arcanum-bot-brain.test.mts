@@ -6,6 +6,7 @@ import {
   classifyArcanumEntity,
   type ArcanumBotObservation,
 } from '../../../scripts/playtest/arcanum-bot-brain.mts'
+import { parseStrategicGoalJson } from '../../../app/lib/gui-bridge/actions/local-llm-bot-advisor.ts'
 
 function baseObs(overrides: Partial<ArcanumBotObservation> = {}): ArcanumBotObservation {
   return {
@@ -87,5 +88,17 @@ describe('Autonomous ArcanumBotBrain (Reactive BT + Utility AI + QA Anomaly Dete
     })
     for (let i = 0; i < 4; i++) brain.decide(loopObs)
     assert.ok(brain.anomalies.some(a => a.kind === 'dialogue_loop'))
+  })
+
+  it('parses structured Local LLM strategic goal JSON cleanly', () => {
+    const parsed = parseStrategicGoalJson(
+      'Sure! {"goal":"talk_to_npc","targetName":"Virgil","reason":"Advance main quest"}',
+      5000,
+    )
+    assert.ok(parsed)
+    assert.equal(parsed.goal, 'talk_to_npc')
+    assert.equal(parsed.targetName, 'Virgil')
+    assert.equal(parsed.source, 'local-llm')
+    assert.equal(parseStrategicGoalJson('{"goal":"invalid_goal"}'), null)
   })
 })

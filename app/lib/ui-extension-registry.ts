@@ -2,6 +2,12 @@
 import { jsPanel, type Panel } from 'jspanel4'
 import type { GameplaySnapshot, BetaWorldTargetInfo } from '@openarcanum/agate/browser'
 import type { DataStatus, GameClient } from '../types/runtime'
+import {
+  isBotAutopilotEnabled,
+  isBotLlmAdvisorEnabled,
+  toggleBotAutopilot,
+  toggleBotLlmAdvisor,
+} from './gui-bridge/actions/in-game-bot-autopilot'
 
 export interface UiExtensionContext {
   readonly running: boolean
@@ -16,6 +22,8 @@ export interface UiExtensionContext {
   readonly isCanvasGridEnabled: () => boolean
   readonly startOrStopGame: () => Promise<unknown>
   readonly softReloadApp?: () => Promise<void>
+  readonly toggleWorldEditor?: () => Promise<void> | void
+  readonly isWorldEditorActive?: () => boolean
 }
 
 export interface CustomPanelDefinition {
@@ -269,6 +277,16 @@ export class UiExtensionRegistry {
       onSelect: () => this.closeAllPanels(),
     })
     this.registerMenuItem({
+      id: 'engine-worlded',
+      menu: 'engine',
+      label: 'Toggle WorldEd (Debug / Editor Mode)',
+      shortcut: 'F9',
+      requiresRunning: true,
+      onSelect: ctx => {
+        void ctx.toggleWorldEditor?.()
+      },
+    })
+    this.registerMenuItem({
       id: 'engine-video-profile',
       menu: 'engine',
       label: 'Start / Stop Video + MicroProfiler Capture',
@@ -279,12 +297,39 @@ export class UiExtensionRegistry {
     })
 
     this.registerToggle({
+      id: 'toggle-bot-autopilot',
+      label: 'Bot',
+      tooltip: 'Toggle Autonomous Player Bot Autopilot (Reactive BT + Utility AI)',
+      isActive: () => isBotAutopilotEnabled(),
+      onToggle: () => {
+        toggleBotAutopilot()
+      },
+    })
+    this.registerToggle({
+      id: 'toggle-bot-llm',
+      label: 'Local AI',
+      tooltip: 'Toggle Local LLM Strategic Advisor (Ollama :11434 / LM Studio :1234)',
+      isActive: () => isBotLlmAdvisorEnabled(),
+      onToggle: () => {
+        toggleBotLlmAdvisor()
+      },
+    })
+    this.registerToggle({
       id: 'toggle-video-profile',
       label: '● REC',
       tooltip: 'Record Synchronized Gameplay Video (.mp4) + 3-Lane MicroProfiler (.trace.json)',
       isActive: () => this.videoRecordingActive,
       onToggle: () => {
         void this.toggleVideoProfileCapture()
+      },
+    })
+    this.registerToggle({
+      id: 'toggle-worlded',
+      label: 'WorldEd',
+      tooltip: 'Toggle In-Game WorldEd (Debug / Editor Mode) [F9]',
+      isActive: ctx => Boolean(ctx.isWorldEditorActive?.()),
+      onToggle: ctx => {
+        void ctx.toggleWorldEditor?.()
       },
     })
     this.registerToggle({
