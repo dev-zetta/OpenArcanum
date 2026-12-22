@@ -1069,9 +1069,10 @@ export async function loadWorldPhase1(_self: AuthorityServer) {
     }
     _self.stepDurationMs = movementRules.stepDurationMs
   } else if (_self.assetLoader.oamodArchives.length > 0) {
-    // Authentic Arcanum.exe walk cadence (~4.55 tiles/sec) and 40 Hz authority ticks
-    // for converted .oamod worlds; loose/workshop test fixtures preserve 1000ms.
-    _self.stepDurationMs = 220
+    // Authentic Arcanum.exe 1.0.7.4 (0x437990) walk cadence: 10-frame Walk clip at
+    // 17 fps (Speed 8) = 580 ms/tile (~470 ms/tile at Speed 10); 40 Hz authority ticks.
+    // Loose/workshop test fixtures preserve 1000ms.
+    _self.stepDurationMs = 520
     if (!_self._p_explicitTickMs) _self.options.tickMs = Math.min(_self.options.tickMs, 25)
   }
   const groundSourcesDocument = await loadOptionalRules(

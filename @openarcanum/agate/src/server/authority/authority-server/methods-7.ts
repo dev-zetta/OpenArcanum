@@ -2442,9 +2442,33 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
     carryElapsedMs > 0 &&
     path[1]![0] === carryNextTile[0] &&
     path[1]![1] === carryNextTile[1]
+  // Authentic Arcanum.exe 1.0.7.4 (0x437990) Walk/Run cadence scaled by Speed/Dexterity:
+  // Speed 8 -> 17 fps (580 ms/tile Walk, 290 ms/tile Run); Speed 10 -> 21 fps (470 ms/tile Walk, 235 ms/tile Run).
+  // Preserves explicit test-fixture stepDurationMs (e.g. 1000ms) when not an oamod world.
+  let baseWalkMs = _self.stepDurationMs
+  if (_self.assetLoader.oamodArchives.length > 0 && _self.stepDurationMs <= 650) {
+    const rawActor = _self.gameplayRuntime?.actorStates.get(ACTOR_ID)
+    const dex = rawActor?.attributes?.dexterity ?? 8
+    const speed = Math.max(1, Math.min(30, Math.round(dex)))
+    const walkFps =
+      speed === 8
+        ? 17
+        : speed < 8
+          ? 6 + Math.trunc((11 * speed) / 8)
+          : speed < 30
+            ? 17 + Math.trunc((13 * speed) / 30)
+            : 30
+    baseWalkMs = Math.min(900, Math.max(330, Math.trunc(1000 / walkFps) * 10))
+    if (rawActor?.prowling) {
+      const prowlTraining = rawActor.skills?.prowling?.training ?? 'none'
+      if (prowlTraining !== 'expert' && prowlTraining !== 'master') {
+        baseWalkMs = Math.round(baseWalkMs * 1.45)
+      }
+    }
+  }
   const effectiveStepMs = _self.betaRunMode
-    ? Math.max(110, Math.round(_self.stepDurationMs * 0.58))
-    : _self.stepDurationMs
+    ? Math.max(190, Math.round(baseWalkMs * 0.5))
+    : baseWalkMs
   _self.movement = {
     commandId: command.id,
     path,

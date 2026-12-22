@@ -1111,7 +1111,8 @@ function startSmoothFollowerWalk(opts: {
       return
     }
 
-    const msPerTile = curAnim === 'Run' ? (opts.forceRun ? 165 : 150) : 260
+    // Match authentic Arcanum.exe 1.0.7.4 (0x437990) cadence: ~470ms/tile Walk, ~235ms/tile Run
+    const msPerTile = curAnim === 'Run' ? (opts.forceRun ? 225 : 240) : 480
     const p0 = path[segIdx]!
     const p1 = path[segIdx + 1]!
     const segDist = Math.max(0.25, Math.hypot(p1[0] - p0[0], p1[1] - p0[1]))
