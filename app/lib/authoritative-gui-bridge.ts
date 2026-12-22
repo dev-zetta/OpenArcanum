@@ -155,6 +155,10 @@ import {
   stopOverlandJourney as stopOverlandJourneyImpl,
 } from './gui-bridge/actions/animated-world-travel'
 import {
+  getExecutedWorldScripts as getExecutedWorldScriptsImpl,
+  triggerLoadedMapEntityScripts as triggerLoadedMapEntityScriptsImpl,
+} from './gui-bridge/actions/world-script-triggers'
+import {
   travelToOverlandArea as travelToOverlandAreaImpl,
   getAvailableFastTravelRoutesForCurrentHub as getAvailableFastTravelRoutesForCurrentHubImpl,
   bookFastTravelTicket as bookFastTravelTicketImpl,
@@ -1350,6 +1354,10 @@ export class AuthoritativeGuiBridge {
     this.openWindow('written')
   }
 
+  getExecutedWorldScripts() {
+    return getExecutedWorldScriptsImpl(this)
+  }
+
   ensureMapDialogueBindings(mapName: string): void {
     if (
       !mapName ||
@@ -1376,6 +1384,7 @@ export class AuthoritativeGuiBridge {
               }
             >,
           )
+          triggerLoadedMapEntityScriptsImpl(this)
           this.scheduleSync(0)
         }
       })

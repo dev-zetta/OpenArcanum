@@ -16,6 +16,7 @@ import {
   spawnProjectileTracer,
 } from './combat-vfx-overlay'
 import { resolveTurnBasedAiRound, startRealtimeAutoAttack, stopRealtimeAutoAttack } from './live-combat-loop'
+import { triggerEntityScript } from './world-script-triggers'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -1875,6 +1876,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   const vmAfter = b.controller.viewModel
   if (killed) {
     stopRealtimeAutoAttack(b)
+    void triggerEntityScript(b, found, sourceId, displayName, 'Dying')
     if (vmAfter.snapshot?.combat.active && !b.findNearbyLivingHostile(10)) {
       await b.dispatchGameplay('end-encounter').catch(() => {})
       b.pushLog('Combat ended — all nearby enemies defeated.')

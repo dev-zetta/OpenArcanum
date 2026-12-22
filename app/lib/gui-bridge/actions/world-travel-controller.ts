@@ -12,6 +12,7 @@ import {
   updateTravelLoadingOverlay,
 } from './travel-loading-overlay'
 import { checkWorldEntityLock } from './inventory-magick-controller'
+import { triggerEntityScript, triggerLoadedMapEntityScripts } from './world-script-triggers'
 
 export async function travelToOverlandArea(b: AuthoritativeGuiBridge, 
   queryOrId: string,
@@ -1641,6 +1642,7 @@ export async function pickupDroppedWorldItem(
 }
 
 export function syncStoryDrivenWorldEntities(b: AuthoritativeGuiBridge): void {
+  triggerLoadedMapEntityScripts(b)
   const clientAny = b.client as unknown as {
     map?: { id?: string; objectGroup?: unknown }
     world?: { entityManager?: { entities?: Map<string, unknown> } }
@@ -2309,6 +2311,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
   }
 
   if (entType === 'Portal') {
+    void triggerEntityScript(b, found, sourceId, displayName, 'Use')
     const toggled = await b.toggleWorldPortal(sourceId)
     return {
       ok: toggled.ok,
@@ -2404,6 +2407,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
       dlgPath = 'dialogue/01047gilbertbatesdialogue.json'
     }
     if (dlgPath) {
+      void triggerEntityScript(b, found, sourceId, displayName, 'Talk')
       await b.openRetailDialogue(dlgPath, displayName, 63, 1, sourceId, binding?.nameIndex ?? null)
       return { ok: true, action: 'talk-retail-dlg', targetId: sourceId, name: displayName, dialoguePath: dlgPath }
     }
@@ -2430,6 +2434,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
           error: lockCheck.reason ?? `${displayName} is locked.`,
         }
       }
+      void triggerEntityScript(b, found, sourceId, displayName, 'Use')
     }
     if (sourceId.includes('A5D6A2F7')) {
       b.dialogueGlobalFlags.set(2016, 1)
