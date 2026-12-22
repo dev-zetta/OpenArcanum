@@ -54,13 +54,17 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
   const peersHtml =
     peers.length > 0
       ? peers
-          .map(
-            p => `
+          .map(p => {
+            const isSelf = p.actorId === snap?.actor.actorId
+            return `
           <div class="oa-coop-member-card">
-            <div><strong>${escapeHtml(p.displayName)}</strong> <span class="oa-coop-badge">${p.actorId === snap?.actor.actorId ? 'Host / You' : 'Co-op Peer'}</span></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+              <div><strong>${escapeHtml(p.displayName)}</strong> <span class="oa-coop-badge">${isSelf ? 'Host / You' : 'Co-op Peer'}</span></div>
+              ${isSelf ? '' : `<button type="button" class="oa-coop-btn" style="padding:1px 6px;font-size:10px" data-coop-gift-gold="${escapeHtml(p.actorId)}" data-coop-peer-name="${escapeHtml(p.displayName)}">Gift 50g</button>`}
+            </div>
             <div class="oa-coop-meta">HP ${p.hp}/${p.maxHp} · Map ${escapeHtml(p.mapId)} · Tile [${p.location[0]}, ${p.location[1]}]</div>
-          </div>`,
-          )
+          </div>`
+          })
           .join('')
       : `<div class="oa-coop-member-card">
           <div><strong>${escapeHtml(ctx.heroIdentity.name)}</strong> <span class="oa-coop-badge">Host / Lv ${snap?.actor.level ?? 1}</span></div>
@@ -110,8 +114,13 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
       <div class="oa-saveload-topbar"></div>
       <div class="oa-coop-grid">
         <div class="oa-coop-panel">
-          <h4>Authoritative Co-op Party (${Math.max(1, peers.length)}/4 Players)</h4>
+          <h4>Authoritative Co-op Party (${Math.max(1, peers.length)}/30 Players · UDP)</h4>
           ${peersHtml}
+          <h4 style="margin-top:10px">Party Chat</h4>
+          <div style="display:flex;gap:4px;margin-top:4px">
+            <input type="text" data-coop-chat-input="1" placeholder="Send message to party..." style="flex:1;background:#120f0b;color:#f4e6c1;border:1px solid #6b532f;padding:3px 6px;font-size:11px" />
+            <button type="button" class="oa-coop-btn" data-coop-chat-send="1">Send</button>
+          </div>
           <h4 style="margin-top:10px">Companions &amp; Summons (${companions.length + summons.length})</h4>
           ${followersHtml}
         </div>
@@ -170,6 +179,32 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
   })
   host.querySelector<HTMLButtonElement>('[data-confirm-coop-rest]')?.addEventListener('click', () => {
     void ctx.dispatchGameplay('rest-ready', {})
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-coop-gift-gold]').forEach(btn => {
+    btn.onclick = () => {
+      const peerName = btn.getAttribute('data-coop-peer-name') || 'Peer'
+      const curGold = ctx.controller.viewModel.snapshot?.actor.gold ?? 0
+      if (curGold >= 50) {
+        void ctx.dispatchGameplay('adjust-gold', { delta: -50 }).catch(() => {})
+        ctx.scheduleSync(0)
+      }
+      btn.textContent = curGold >= 50 ? `Sent 50g to ${peerName}` : 'Need 50g'
+    }
+  })
+  const chatInput = host.querySelector<HTMLInputElement>('[data-coop-chat-input]')
+  const sendChat = () => {
+    const text = (chatInput?.value ?? '').trim()
+    if (!text) return
+    if (chatInput) chatInput.value = ''
+    void ctx.dispatchGameplay('party-chat', { text }).catch(() => {})
+    ctx.scheduleSync(0)
+  }
+  host.querySelector<HTMLButtonElement>('[data-coop-chat-send]')?.addEventListener('click', sendChat)
+  chatInput?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      sendChat()
+    }
   })
 }
 

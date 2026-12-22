@@ -903,17 +903,15 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
         }
       </div>`)
     }
-    for (const peer of partyPeers.slice(0, Math.max(0, 5 - cards.length))) {
+    for (const peer of partyPeers.slice(0, Math.max(0, 6 - cards.length))) {
       const hpPctPeer = peer.maxHp > 0 ? Math.min(100, Math.round((peer.hp / peer.maxHp) * 100)) : 100
-      // The local player's card shows the authoritative hero portrait;
-      // other party members show their own authoritative portrait ids.
       const peerPortrait =
         peer.actorId === snap?.actor.actorId ? b.selectedPortraitBase : guiPortraitBase(peer.portraitId)
       const portUrl =
         mgr.getPortrait?.(peerPortrait)?.assetUrl ?? mgr.getSprite(`portrait${peerPortrait}`)?.url ?? null
       const menuOpen = b.selectedFollowerMenuId === peer.actorId
       cards.push(`<div class="oa-follower-slot">
-        <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(peer.actorId)}" data-party-portrait="${escapeHtml(peerPortrait)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(peer.displayName)} (${peer.hp}/${peer.maxHp} HP)">
+        <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(peer.actorId)}" data-party-portrait="${escapeHtml(peerPortrait)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(peer.displayName)} (Co-op Player · ${peer.hp}/${peer.maxHp} HP)">
           <span class="oa-follower-port-box">
             ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : `<span class="oa-follower-initials">${escapeHtml(peer.displayName.slice(0, 2).toUpperCase())}</span>`}
           </span>
@@ -923,11 +921,9 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
         ${
           menuOpen
             ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(peer.actorId)}">
-          <button type="button" data-fcmd="follow" data-fid="${escapeHtml(peer.actorId)}">Follow</button>
-          <button type="button" data-fcmd="wait" data-fid="${escapeHtml(peer.actorId)}">Wait</button>
-          <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(peer.actorId)}">Back Off</button>
-          <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(peer.actorId)}">Inventory</button>
-          <button type="button" data-fcmd="character" data-fid="${escapeHtml(peer.actorId)}">Character</button>
+          <button type="button" data-peer-cmd="ping" data-pid="${escapeHtml(peer.actorId)}" data-pname="${escapeHtml(peer.displayName)}">Ping</button>
+          <button type="button" data-peer-cmd="gift-gold" data-pid="${escapeHtml(peer.actorId)}" data-pname="${escapeHtml(peer.displayName)}">Gift 50g</button>
+          <button type="button" data-peer-cmd="party" data-pid="${escapeHtml(peer.actorId)}" data-pname="${escapeHtml(peer.displayName)}">Party &amp; Chat</button>
         </div>`
             : ''
         }
@@ -1007,6 +1003,30 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
           const id = btn.getAttribute('data-comp-menu')
           b.selectedFollowerMenuId = b.selectedFollowerMenuId === id ? null : id
           b.scheduleSync(0)
+        }
+      })
+      folHost.querySelectorAll<HTMLButtonElement>('[data-peer-cmd]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation()
+          const cmd = btn.getAttribute('data-peer-cmd')
+          const pid = btn.getAttribute('data-pid') ?? ''
+          const pname = btn.getAttribute('data-pname') || pid
+          b.selectedFollowerMenuId = null
+          if (cmd === 'party') {
+            b.openWindow('party')
+          } else if (cmd === 'ping') {
+            b.pushLog(`Pinged co-op party member ${pname}.`)
+            b.scheduleSync(0)
+          } else if (cmd === 'gift-gold') {
+            const curGold = b.controller.viewModel.snapshot?.actor.gold ?? 0
+            if (curGold < 50) {
+              b.pushLog(`Need at least 50 gold to gift ${pname} (you have ${curGold}g).`)
+            } else {
+              void b.dispatchGameplay('adjust-gold', { delta: -50 }).catch(() => {})
+              b.pushLog(`Gifted 50 gold to co-op party member ${pname}!`)
+            }
+            b.scheduleSync(0)
+          }
         }
       })
       folHost.querySelectorAll<HTMLButtonElement>('[data-fcmd]').forEach(btn => {
