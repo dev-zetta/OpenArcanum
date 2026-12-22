@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { ModuleScriptHost, type LiveScriptBridge, type LiveScriptExecutionResult } from './ModuleScriptHost'
 import {
   AUTHORITY_PROTOCOL_VERSION,
   type BetaAudioCueEvent,
   type BetaEpilogueSnapshot,
   type BetaFastTravelSnapshot,
-  type BetaGameplaySnapshot,
+  type GameplaySnapshot,
   type BetaNpcPresenceSnapshot,
   type BetaOverlandEncounterSnapshot,
   type BetaRemoteActorPresence,
@@ -98,15 +99,15 @@ import {
   type ActorSessionRecord,
   type ActorSessionStoreCheckpoint,
 } from './ActorSessionStateStore'
-import { executeExtendedRpgCommand } from './beta-handlers/extended-rpg-handlers'
-import { executeCoreCharacterCommand } from './beta-handlers/core-character-handlers'
-import { executeCombatWorldCommand } from './beta-handlers/combat-world-handlers'
-import { runWorldTickAutonomy } from './beta-handlers/world-tick-autonomy'
+import { executeExtendedRpgCommand } from './gameplay-handlers/extended-rpg-handlers'
+import { executeCoreCharacterCommand } from './gameplay-handlers/core-character-handlers'
+import { executeCombatWorldCommand } from './gameplay-handlers/combat-world-handlers'
+import { runWorldTickAutonomy } from './gameplay-handlers/world-tick-autonomy'
 import {
   exportExtendedCampaignCheckpoint,
   importExtendedCampaignCheckpoint,
   type BetaExtendedCampaignCheckpoint,
-} from './beta-handlers/extended-checkpoint'
+} from './gameplay-handlers/extended-checkpoint'
 
 export const BETA_COMMAND_TYPES = Object.freeze([
   'beta-state',
@@ -122,6 +123,8 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'fate-cancel',
   'set-combat-mode',
   'set-run-mode',
+  'invoke-script',
+  'script-host-status',
   'start-encounter',
   'end-encounter',
   'end-turn',
@@ -287,7 +290,7 @@ export interface BetaCommandFailure {
 
 export type BetaCommandOutcome = BetaCommandSuccess | BetaCommandFailure
 
-export interface BetaGameplayCheckpoint {
+export interface GameplayCheckpoint {
   readonly format: 'openarcanum-beta-gameplay'
   readonly version: 1
   readonly combatMode: CombatModeKind
@@ -384,7 +387,7 @@ export function raceNameToIndex(race: string): number {
   return idx >= 0 ? idx : 0
 }
 
-export default class BetaGameplayRuntime {
+export default class GameplayRuntime {
   readonly actorStates: ActorSessionStateStore
   readonly _records = new CharacterRecordsLedger()
   readonly _magick = new MagickCastingEngine()
@@ -513,6 +516,107 @@ export default class BetaGameplayRuntime {
   >()
   _tickAccumMs = 0
   _rollCounter = 1
+  readonly _globalScriptFlags = new Map<number, boolean>()
+  readonly _globalScriptVars = new Map<number, number>()
+  readonly _queuedEndSlides: number[] = []
+  readonly _floatingScriptLines: number[] = []
+  _scriptHost: ModuleScriptHost | null = null
+
+  getScriptHost(): ModuleScriptHost {
+    if (!this._scriptHost) {
+      this._scriptHost = ModuleScriptHost.discoverDefault()
+    }
+    return this._scriptHost
+  }
+
+  setScriptHost(host: ModuleScriptHost): void {
+    this._scriptHost?.dispose()
+    this._scriptHost = host
+  }
+
+  invokeModuleScript(
+    actorId: string,
+    mapId: string,
+    scriptId: string | number,
+    entryLine = 0,
+    attacheeName = 'Object',
+  ): LiveScriptExecutionResult {
+    const actor = this.actorStates.ensureActor(actorId)
+    const rt = this
+    const bridge: LiveScriptBridge = {
+      actorId,
+      mapId,
+      getGlobalFlag: id => rt._globalScriptFlags.get(id) === true,
+      setGlobalFlag: (id, val) => {
+        rt._globalScriptFlags.set(id, val)
+        rt._touched = true
+      },
+      getGlobalVar: id => rt._globalScriptVars.get(id) ?? 0,
+      setGlobalVar: (id, val) => {
+        rt._globalScriptVars.set(id, val)
+        rt._touched = true
+      },
+      getGold: () => actor.gold,
+      adjustGold: delta => {
+        actor.gold = Math.max(0, actor.gold + Math.trunc(delta))
+        rt._touched = true
+      },
+      addExperience: amount => {
+        actor.experiencePoints = Math.max(0, actor.experiencePoints + Math.trunc(amount))
+        rt._touched = true
+      },
+      getQuestState: questId => {
+        const q = rt._sharedQuests.get(`quest:${questId}`)
+        if (!q) return 0
+        if (q.status === 'completed') return 3
+        if (q.status === 'failed') return 4
+        return 2
+      },
+      setQuestState: (questId, state) => {
+        const key = `quest:${questId}`
+        const status: 'active' | 'completed' | 'failed' = state >= 4 ? 'failed' : state === 3 ? 'completed' : 'active'
+        const prev = rt._sharedQuests.get(key)
+        rt._sharedQuests.set(key, {
+          id: key,
+          title: prev?.title ?? `Quest #${questId}`,
+          status,
+          rewardClaimed: prev?.rewardClaimed ?? status === 'completed',
+        })
+        rt._touched = true
+      },
+      isRumorKnown: rumorId => actor.rumors.includes(`rumor:${rumorId}`),
+      addRumor: rumorId => {
+        const key = `rumor:${rumorId}`
+        if (!actor.rumors.includes(key)) actor.rumors.push(key)
+        rt._touched = true
+      },
+      addReputation: repId => {
+        const key = `rep:${repId}`
+        if (!actor.reputations.includes(key)) actor.reputations.push(key)
+        rt._touched = true
+      },
+      queueSlide: slideId => {
+        if (!rt._queuedEndSlides.includes(slideId)) rt._queuedEndSlides.push(slideId)
+        rt._touched = true
+      },
+      floatLine: lineId => {
+        rt._floatingScriptLines.push(lineId)
+        if (rt._floatingScriptLines.length > 32) rt._floatingScriptLines.shift()
+      },
+      isProwling: () => actor.prowling,
+      isDaytime: () => {
+        const hour = rt._worldClock.now().hour
+        return hour >= 6 && hour < 20
+      },
+      getHitPoints: () => actor.hitPoints,
+      adjustHitPoints: delta => {
+        actor.hitPoints = Math.max(0, Math.min(actor.maxHitPoints, actor.hitPoints + Math.trunc(delta)))
+        if (actor.hitPoints <= 0) actor.alive = false
+        rt._touched = true
+      },
+    }
+    return this.getScriptHost().execute(scriptId, entryLine, bridge, attacheeName)
+  }
   _touched = false
 
   constructor(
@@ -548,7 +652,7 @@ export default class BetaGameplayRuntime {
 
   /**
    * Synchronizes loaded authoritative map entities (NPCs, locked doors/containers,
-   * traps, and merchants) into BetaGameplayRuntime so non-workshop converted
+   * traps, and merchants) into GameplayRuntime so non-workshop converted
    * maps reflect actual world objects instead of synthetic workshop fixtures.
    */
   ingestAuthoritativeMapEntities(mapId: string, entities: readonly BetaAuthoritativeMapEntitySeed[]): void {
@@ -965,7 +1069,7 @@ export default class BetaGameplayRuntime {
     return out
   }
 
-  snapshotFor(actorId: string, mapId: string, partyActors?: readonly BetaRemoteActorPresence[]): BetaGameplaySnapshot {
+  snapshotFor(actorId: string, mapId: string, partyActors?: readonly BetaRemoteActorPresence[]): GameplaySnapshot {
     const actorRecord = this.actorStates.ensureActor(actorId)
     this._syncActorFromRecords(actorRecord)
     this._syncActorFromMagick(actorRecord)
@@ -982,7 +1086,7 @@ export default class BetaGameplayRuntime {
       : null
     const cal = this._worldClock.now()
 
-    let activeDialogue: BetaGameplaySnapshot['activeDialogue'] = null
+    let activeDialogue: GameplaySnapshot['activeDialogue'] = null
     for (const convo of this._activeConversationsFor(actorId)) {
       activeDialogue = {
         npcId: convo.npcId,
@@ -1149,7 +1253,7 @@ export default class BetaGameplayRuntime {
     }
   }
 
-  toCheckpoint(): BetaGameplayCheckpoint {
+  toCheckpoint(): GameplayCheckpoint {
     const cal = this._worldClock.now()
     return {
       format: 'openarcanum-beta-gameplay',
@@ -1191,7 +1295,7 @@ export default class BetaGameplayRuntime {
 
   fromCheckpoint(input: unknown): void {
     if (!input || typeof input !== 'object') return
-    const raw = input as Partial<BetaGameplayCheckpoint>
+    const raw = input as Partial<GameplayCheckpoint>
     if (raw.format !== 'openarcanum-beta-gameplay' || raw.version !== 1) {
       throw new Error('Invalid beta gameplay checkpoint')
     }

@@ -46,7 +46,7 @@ import {
   validateLobbyConfig,
   type BetaAudioCueEvent,
   type BetaEpilogueSnapshot,
-  type BetaGameplaySnapshot,
+  type GameplaySnapshot,
   type BetaWorldTargetInfo,
   type MasterAccountSummary,
   type OpenArcanumDirectoryServer,
@@ -2356,7 +2356,7 @@ class GameRender extends Component {
     this.onBeforeUnload = undefined
   }
 
-  betaSnapshot: BetaGameplaySnapshot | null = null
+  betaSnapshot: GameplaySnapshot | null = null
   latestAudioCue: BetaAudioCueEvent | null = null
   latestEpilogue: BetaEpilogueSnapshot | null = null
   selectedWorldTarget: BetaWorldTargetInfo | null = null
@@ -2629,7 +2629,7 @@ class GameRender extends Component {
         }
       | undefined
     if (result?.snapshot && !this.isDestroying && !this.isDestroyed) {
-      const snap = result.snapshot as BetaGameplaySnapshot
+      const snap = result.snapshot as GameplaySnapshot
       this.set('betaSnapshot', snap)
       this.guiBridge?.applyBetaSnapshot(snap)
     }

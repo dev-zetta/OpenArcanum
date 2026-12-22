@@ -53,7 +53,7 @@ export type {
   BetaEpilogueSnapshot,
   BetaFastTravelRouteSnapshot,
   BetaFastTravelSnapshot,
-  BetaGameplaySnapshot,
+  GameplaySnapshot,
   BetaKickedEvent,
   BetaNpcPresenceSnapshot,
   BetaOverlandEncounterSnapshot,

@@ -2,7 +2,7 @@
 import type {
   BetaAudioCueEvent,
   BetaEpilogueSnapshot,
-  BetaGameplaySnapshot,
+  GameplaySnapshot,
   BetaWorldTargetInfo,
   CalledShotZoneKind,
   CombatModeKind,
@@ -82,7 +82,7 @@ export interface ArcanumHudViewModel {
   readonly daylightLabel: string
   readonly shopsOpen: boolean
   readonly hotbar: readonly HotbarSlotEntry[]
-  readonly snapshot: BetaGameplaySnapshot | null
+  readonly snapshot: GameplaySnapshot | null
   readonly epilogue: BetaEpilogueSnapshot | null
   readonly audioMixer: AudioMixerSettings
   readonly statusMessage: string
@@ -191,7 +191,7 @@ export default class ArcanumHudController {
   #activeWindow: ArcanumWindowId = 'none'
   #selectedTarget: BetaWorldTargetInfo | null = null
   #calledShot: CalledShotZoneKind = 'none'
-  #snapshot: BetaGameplaySnapshot | null = null
+  #snapshot: GameplaySnapshot | null = null
   #epilogue: BetaEpilogueSnapshot | null = null
   #statusMessage = 'Ready in Arcanum.'
   readonly #hotbar: HotbarSlotEntry[]
@@ -263,7 +263,7 @@ export default class ArcanumHudController {
     })
   }
 
-  applySnapshot(snapshot: BetaGameplaySnapshot, statusMessage?: string): void {
+  applySnapshot(snapshot: GameplaySnapshot, statusMessage?: string): void {
     this.#snapshot = snapshot
     if (snapshot.epilogue) {
       this.#epilogue = snapshot.epilogue

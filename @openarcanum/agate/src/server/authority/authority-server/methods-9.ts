@@ -853,11 +853,11 @@ import MultiplayerSessionRegistry, {
   type PlayerSessionRecord,
 } from '../MultiplayerSessionRegistry'
 import { ActorSessionStateStore, type ActorSessionStoreCheckpoint } from '../ActorSessionStateStore'
-import BetaGameplayRuntime, {
+import GameplayRuntime, {
   isBetaCommandType,
   type BetaAuthoritativeMapEntitySeed,
-  type BetaGameplayCheckpoint,
-} from '../BetaGameplayRuntime'
+  type GameplayCheckpoint,
+} from '../GameplayRuntime'
 import { OamodArchiveReader } from '../../../shared/modules/OamodArchive'
 import { RuntimeFlatBufferCache } from '../../../shared/cache/RuntimeFlatBufferCache'
 import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../../shared/modules/ModuleManifest'
@@ -2621,7 +2621,7 @@ export function _m_createCheckpoint(_self: AuthorityServer) {
     ...(_self.hostPolicy.maxPlayers > 1 && _self.actorStates.list().length > 1
       ? { actorStates: _self.actorStates.toCheckpoint() }
       : {}),
-    ...(_self.betaRuntime?.needsCheckpoint ? { betaGameplay: _self.betaRuntime.toCheckpoint() } : {}),
+    ...(_self.gameplayRuntime?.needsCheckpoint ? { betaGameplay: _self.gameplayRuntime.toCheckpoint() } : {}),
     doors: _self.doors.checkpointStates(),
     ownership,
     currency,

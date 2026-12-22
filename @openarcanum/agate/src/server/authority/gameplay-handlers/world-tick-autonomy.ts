@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Autonomous real-time world-tick simulation for companions, summoned allies,
- * and deployed mechanical traps inside BetaGameplayRuntime.tick().
+ * and deployed mechanical traps inside GameplayRuntime.tick().
  */
 import type { ActorSessionRecord } from '../ActorSessionStateStore'
 import type {

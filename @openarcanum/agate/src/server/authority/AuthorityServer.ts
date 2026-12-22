@@ -667,11 +667,11 @@ import MultiplayerSessionRegistry, {
   type PlayerSessionRecord,
 } from './MultiplayerSessionRegistry'
 import { ActorSessionStateStore, type ActorSessionStoreCheckpoint } from './ActorSessionStateStore'
-import BetaGameplayRuntime, {
+import GameplayRuntime, {
   isBetaCommandType,
   type BetaAuthoritativeMapEntitySeed,
-  type BetaGameplayCheckpoint,
-} from './BetaGameplayRuntime'
+  type GameplayCheckpoint,
+} from './GameplayRuntime'
 import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../shared/modules/ModuleManifest'
 import { resolveUnifiedRulesProfile, type UnifiedRulesProfile } from './UnifiedRulesProfile'
 import { parseTravelRules, type TravelRules } from '../../shared/travel/Travel'
@@ -910,7 +910,7 @@ export class AuthorityServer {
   declare saveSlots: MultiSlotCheckpointStore
   declare sessions: MultiplayerSessionRegistry
   declare actorStates: ActorSessionStateStore
-  declare betaRuntime: BetaGameplayRuntime
+  declare gameplayRuntime: GameplayRuntime
   moduleManifest: ModuleManifest | null = null
   moduleManifestHash: string | null = null
   unifiedRules: UnifiedRulesProfile = resolveUnifiedRulesProfile(null)
@@ -1565,7 +1565,7 @@ export class AuthorityServer {
     this.sessions = new MultiplayerSessionRegistry(this.hostPolicy.maxPlayers, this.mapId, [0, 0])
     this.actorStates = new ActorSessionStateStore()
     this.actorStates.ensureActor(ACTOR_ID)
-    this.betaRuntime = new BetaGameplayRuntime(this.actorStates, this.hostPolicy.maxPlayers > 1, {
+    this.gameplayRuntime = new GameplayRuntime(this.actorStates, this.hostPolicy.maxPlayers > 1, {
       initialMapId: this.mapId,
     })
     this.scriptEpoch = 1

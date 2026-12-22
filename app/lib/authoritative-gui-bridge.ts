@@ -5,7 +5,7 @@ import {
   type ArcanumWindowId,
   type BetaAudioCueEvent,
   type BetaEpilogueSnapshot,
-  type BetaGameplaySnapshot,
+  type GameplaySnapshot,
   type BetaWorldTargetInfo,
   type CalledShotZoneKind,
   type CombatModeKind,
@@ -99,7 +99,7 @@ import {
   resolveRetailWrittenPages,
 } from './gui-bridge/data/archive-lore-catalog'
 import { resolveRetailAudioUrl } from './gui-bridge/data/retail-audio-resolver'
-import { BetaRpcActions } from './gui-bridge/actions/beta-rpc-actions'
+import { BetaRpcActions } from './gui-bridge/actions/gameplay-rpc-actions'
 import {
   renderFateModal as renderFateModalView,
   renderOptionsMenu as renderOptionsMenuView,
@@ -435,7 +435,7 @@ export class AuthoritativeGuiBridge {
   retailRulesLoaded = false
   archiveSchematics: LoadedArchiveSchematics | null = null
   readonly betaActions = new BetaRpcActions({
-    dispatchBeta: (type, payload) => this.dispatchBeta(type, payload),
+    dispatchGameplay: (type, payload) => this.dispatchGameplay(type, payload),
     pushLog: message => this.pushLog(message),
     scheduleSync: delayMs => this.scheduleSync(delayMs),
     openWrittenDocument: doc => {
@@ -656,9 +656,9 @@ export class AuthoritativeGuiBridge {
   async setCombatMode(
     mode: CombatModeKind,
   ): Promise<{ ok: boolean; mode: CombatModeKind; inTurnBasedCombat: boolean; ap: number; maxAp: number }> {
-    await this.dispatchBeta('set-combat-mode', { mode })
+    await this.dispatchGameplay('set-combat-mode', { mode })
     if (mode === 'realtime' && this.controller.viewModel.snapshot?.combat.active) {
-      await this.dispatchBeta('end-encounter')
+      await this.dispatchGameplay('end-encounter')
     }
     this.syncCursorSprite()
     this.pushLog(
@@ -772,7 +772,7 @@ export class AuthoritativeGuiBridge {
 
   async toggleProwl(desired?: boolean): Promise<{ ok: boolean; prowling: boolean; fateUsed: boolean }> {
     const hostile = this.findNearbyLivingHostile(10)
-    const res = (await this.dispatchBeta('toggle-prowl', {
+    const res = (await this.dispatchGameplay('toggle-prowl', {
       ...(typeof desired === 'boolean' ? { enabled: desired } : {}),
       observerPerception: hostile ? 10 : 6,
       roll: hostile ? 25 : 10,
@@ -823,7 +823,7 @@ export class AuthoritativeGuiBridge {
   }
 
   async awardFatePoint(deedId: string): Promise<{ ok: boolean; deedId: string; awarded: boolean; fatePoints: number }> {
-    const res = (await this.dispatchBeta('award-fate', { deedId })) as { awarded?: boolean; fatePoints?: number } | null
+    const res = (await this.dispatchGameplay('award-fate', { deedId })) as { awarded?: boolean; fatePoints?: number } | null
     const awarded = Boolean(res?.awarded)
     const fatePoints = res?.fatePoints ?? this.controller.viewModel.snapshot?.actor.fatePoints ?? 0
     if (awarded) {
@@ -1423,7 +1423,7 @@ export class AuthoritativeGuiBridge {
     const dir = delta < 0 ? -1 : 1
     let lastOutcome: Record<string, unknown> | null = null
     for (let s = 0; s < steps; s++) {
-      lastOutcome = await this.dispatchBeta('allocate-skill', { skillId: state.skillId, delta: dir })
+      lastOutcome = await this.dispatchGameplay('allocate-skill', { skillId: state.skillId, delta: dir })
       if (!lastOutcome) break
     }
     const updatedSnap = this.controller.viewModel.snapshot?.actor.skills[state.skillId]
@@ -1451,7 +1451,7 @@ export class AuthoritativeGuiBridge {
       const sk = await this.allocateSkill(maybeSkill.id, delta)
       return { ok: sk.ok, statId: maybeSkill.id, delta }
     }
-    await this.dispatchBeta('allocate-attribute', { statId: norm, delta })
+    await this.dispatchGameplay('allocate-attribute', { statId: norm, delta })
     this.allocatedAttributeBonuses.set(norm, (this.allocatedAttributeBonuses.get(norm) ?? 0) + delta)
     this.scheduleSync(0)
     return { ok: true, statId: norm, delta }
@@ -1661,7 +1661,7 @@ export class AuthoritativeGuiBridge {
     this.actionLog = [...this.actionLog.slice(-39), entry]
   }
 
-  applyBetaSnapshot(snapshot: BetaGameplaySnapshot | null): void {
+  applyBetaSnapshot(snapshot: GameplaySnapshot | null): void {
     if (this.disposed || !snapshot) return
     this.controller.applySnapshot(snapshot)
     if (snapshot.activeDialogue) {
@@ -1869,7 +1869,7 @@ export class AuthoritativeGuiBridge {
       case 'audio':
       case 'party':
         mgr.findWidget('saveLoadWin')?.show()
-        void this.dispatchBeta('list-saves')
+        void this.dispatchGameplay('list-saves')
         break
       default:
         break
@@ -1953,7 +1953,7 @@ export class AuthoritativeGuiBridge {
     }, delayMs)
   }
 
-  async dispatchBeta(
+  async dispatchGameplay(
     type: string,
     payload: Record<string, unknown> = {},
   ): Promise<Record<string, unknown> | null> {
@@ -1961,7 +1961,7 @@ export class AuthoritativeGuiBridge {
     try {
       await this.controller.audio.unlock()
       const res = (await this.callbacks.sendBetaCommand(type, payload)) as
-        | { result?: { snapshot?: BetaGameplaySnapshot; message?: string } & Record<string, unknown> }
+        | { result?: { snapshot?: GameplaySnapshot; message?: string } & Record<string, unknown> }
         | undefined
       if (res?.result?.snapshot) {
         this.controller.applySnapshot(res.result.snapshot, `Completed ${type}.`)
@@ -2073,7 +2073,7 @@ export class AuthoritativeGuiBridge {
     const order: readonly CombatModeKind[] = ['realtime', 'turn-based', 'fast-turn-based']
     const current = this.controller.viewModel.combatMode
     const next = order[(order.indexOf(current) + 1) % order.length]!
-    await this.dispatchBeta('set-combat-mode', { mode: next })
+    await this.dispatchGameplay('set-combat-mode', { mode: next })
   }
 
   async triggerHotbarSlot(slotIndex: number): Promise<void> {
@@ -2165,7 +2165,7 @@ export class AuthoritativeGuiBridge {
     return applyHeroAutoLevelSchemeImpl(this, schemeIdOrQuery, options)
   }
 
-  syncDayNightLighting(snap: BetaGameplaySnapshot | null): void {
+  syncDayNightLighting(snap: GameplaySnapshot | null): void {
     return syncDayNightLightingImpl(this, snap)
   }
 
@@ -2227,7 +2227,7 @@ export class AuthoritativeGuiBridge {
     vm: ReturnType<ArcanumHudController['viewModel']['valueOf']> extends never
       ? never
       : ArcanumHudController['viewModel'],
-    snap: BetaGameplaySnapshot | null,
+    snap: GameplaySnapshot | null,
   ): void {
     return syncTopBarImpl(this, mgr, vm, snap)
   }
@@ -2235,7 +2235,7 @@ export class AuthoritativeGuiBridge {
   syncBottomBar(
     mgr: GameClient['guiManager'],
     vm: ArcanumHudController['viewModel'],
-    snap: BetaGameplaySnapshot | null,
+    snap: GameplaySnapshot | null,
   ): void {
     return syncBottomBarImpl(this, mgr, vm, snap)
   }
@@ -2459,7 +2459,7 @@ export class AuthoritativeGuiBridge {
         },
       },
       deleteMapNote: id => this.deleteMapNote(id),
-      dispatchBeta: (type, payload) => this.dispatchBeta(type, payload),
+      dispatchGameplay: (type, payload) => this.dispatchGameplay(type, payload),
       getEffectiveSkillState: id => this.getEffectiveSkillState(id),
       getKeyringItems: () => this.getKeyringItems(),
       openWindow: win => this.openWindow(win),
@@ -2634,7 +2634,7 @@ export class AuthoritativeGuiBridge {
       },
       closeAllModalWindows: () => this.closeAllModalWindows(),
       openWindow: win => this.openWindow(win),
-      dispatchBeta: (type, payload) => this.dispatchBeta(type, payload),
+      dispatchGameplay: (type, payload) => this.dispatchGameplay(type, payload),
       setPlayerRunMode: running => this.setPlayerRunMode(running),
       queueFatePower: power => this.queueFatePower(power),
       restParty: kind => this.restParty(kind),
@@ -2648,7 +2648,7 @@ export class AuthoritativeGuiBridge {
       setMovementMode?: (mode: 'walk' | 'run') => void
       movementModeState?: { modes?: readonly string[] | null }
     }
-    const res = (await this.dispatchBeta('set-run-mode', { running }).catch(() => null)) as {
+    const res = (await this.dispatchGameplay('set-run-mode', { running }).catch(() => null)) as {
       running?: boolean
       reason?: string
     } | null
@@ -2696,7 +2696,7 @@ export class AuthoritativeGuiBridge {
     options: readonly string[] = ['Negotiate peaceful passage', 'Bribe Lukan the Witless', 'Storm the bridge by force'],
     npcId = 'npc:constable-owens',
   ): Promise<{ ok: boolean; npcId: string; prompt: string; options: readonly string[] }> {
-    await this.dispatchBeta('coop-dialogue-open', {
+    await this.dispatchGameplay('coop-dialogue-open', {
       npcId,
       branchId: `vote-${Date.now()}`,
       prompt,
@@ -2736,7 +2736,7 @@ export class AuthoritativeGuiBridge {
       },
       closeAllModalWindows: () => this.closeAllModalWindows(),
       openWindow: win => this.openWindow(win),
-      dispatchBeta: (type, payload) => this.dispatchBeta(type, payload),
+      dispatchGameplay: (type, payload) => this.dispatchGameplay(type, payload),
       getPortraitAssetUrl: small => this.getPortraitAssetUrl(small),
       getSavedCampaignSlots: () => this.getSavedCampaignSlots(),
       describeStoryStateSummary: (ss, mapId) => this.describeStoryStateSummary(ss, mapId),

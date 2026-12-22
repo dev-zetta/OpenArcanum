@@ -38,7 +38,7 @@ export interface SystemModalsRendererHost {
   readonly state: SystemModalsRendererState
   readonly closeAllModalWindows: () => void
   readonly openWindow: (win: ExtendedWindowId) => void
-  readonly dispatchBeta: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
+  readonly dispatchGameplay: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
   readonly setPlayerRunMode: (running: boolean) => Promise<void>
   readonly queueFatePower: (power: string) => Promise<unknown>
   readonly restParty: (kind: '1-hour' | '2-hours' | '4-hours' | '8-hours' | 'until-morning' | 'until-evening' | 'until-healed') => Promise<unknown>
@@ -281,7 +281,7 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
           'Turn-Based': 'turn-based',
           'Fast Turn-Based': 'fast-turn-based',
         }
-        void ctx.dispatchBeta('set-combat-mode', { mode: modeMap[g.defaultCombatMode] ?? 'realtime' })
+        void ctx.dispatchGameplay('set-combat-mode', { mode: modeMap[g.defaultCombatMode] ?? 'realtime' })
       } else if (id === 'autoAttack') g.autoAttack = g.autoAttack === 'On' ? 'Off' : 'On'
       else if (id === 'autoSwitchWeapons') g.autoSwitchWeapons = g.autoSwitchWeapons === 'On' ? 'Off' : 'On'
       else if (id === 'alwaysRun') {

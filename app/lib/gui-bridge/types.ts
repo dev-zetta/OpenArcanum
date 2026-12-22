@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { ArcanumWindowId, BetaGameplaySnapshot } from '@openarcanum/agate/browser'
+import type { ArcanumWindowId, GameplaySnapshot } from '@openarcanum/agate/browser'
 import type { ItemRow } from '../../types/runtime'
 import {
   creationRaceIndex,
@@ -100,7 +100,7 @@ export function guiPortraitBase(portraitId: unknown, fallback = DEFAULT_HERO_IDE
 /** Renders hero identity strictly from the authoritative Beta actor snapshot,
  * falling back to the neutral defaults before a snapshot arrives. */
 export function heroIdentityFromSnapshot(
-  actor: BetaGameplaySnapshot['actor'] | null | undefined,
+  actor: GameplaySnapshot['actor'] | null | undefined,
 ): SelectedHeroIdentity {
   if (!actor) return DEFAULT_HERO_IDENTITY
   const race = creationRaceIndex(actor.race)

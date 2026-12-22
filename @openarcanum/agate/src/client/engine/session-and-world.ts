@@ -1,7 +1,7 @@
 import { rendererProfile } from '../../shared/profiler/runtime'
 import ClientSoundSchemes from '../ClientSoundSchemes'
 import { readSnapshotMovementModes, type MovementMode, type MovementModeState } from '../../shared/MovementModes'
-import { AUTHORITY_PROTOCOL_VERSION, type BetaGameplaySnapshot } from '../../shared/AuthorityProtocol'
+import { AUTHORITY_PROTOCOL_VERSION, type GameplaySnapshot } from '../../shared/AuthorityProtocol'
 import type { ScriptedConversationEvent } from '../../shared/ScriptedConversation'
 import OriginalCorpsePresentation from '../OriginalCorpsePresentation'
 import OriginalNpcLifecyclePresentation, {
@@ -408,7 +408,7 @@ export async function startLocalAuthority(self: ClientEngine, mapId: string, ses
     },
     onBetaSnapshot: event => {
       if (self.authority !== authority) return
-      const snap = event.snapshot as BetaGameplaySnapshot
+      const snap = event.snapshot as GameplaySnapshot
       self.events.emit('Game:BetaSnapshot', snap)
       if (snap.partyActors && self.map?.id) {
         self.scene?.syncRemotePartyAvatars?.(

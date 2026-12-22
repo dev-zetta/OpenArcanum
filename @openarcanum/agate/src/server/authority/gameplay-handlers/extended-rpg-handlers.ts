@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { AUTHORITY_PROTOCOL_VERSION } from '../../../shared/AuthorityProtocol'
 import type { ActorSessionRecord } from '../ActorSessionStateStore'
-import type { BetaCommandContext, BetaCommandOutcome } from '../BetaGameplayRuntime'
+import type { BetaCommandContext, BetaCommandOutcome } from '../GameplayRuntime'
 import type { BetaExtendedRuntimeMaps } from './extended-checkpoint'
 
 export interface ExtendedRpgHandlerHost {
@@ -23,7 +23,7 @@ function clampInt(value: number, min: number, max: number): number {
 }
 
 /**
- * Handles extended RPG domain commands extracted from BetaGameplayRuntime.
+ * Handles extended RPG domain commands extracted from GameplayRuntime.
  * Returns null if `command` is not owned by this handler group.
  */
 export function executeExtendedRpgCommand(

@@ -4,7 +4,7 @@ import {
   type BetaAudioCueEvent,
   type BetaEpilogueSnapshot,
   type BetaFastTravelSnapshot,
-  type BetaGameplaySnapshot,
+  type GameplaySnapshot,
   type BetaNpcPresenceSnapshot,
   type BetaOverlandEncounterSnapshot,
   type BetaRemoteActorPresence,
@@ -98,14 +98,14 @@ import {
   type ActorSessionRecord,
   type ActorSessionStoreCheckpoint,
 } from '../ActorSessionStateStore'
-import { executeExtendedRpgCommand } from '../beta-handlers/extended-rpg-handlers'
+import { executeExtendedRpgCommand } from '../gameplay-handlers/extended-rpg-handlers'
 import {
   exportExtendedCampaignCheckpoint,
   importExtendedCampaignCheckpoint,
   type BetaExtendedCampaignCheckpoint,
-} from '../beta-handlers/extended-checkpoint'
+} from '../gameplay-handlers/extended-checkpoint'
 
-import type BetaGameplayRuntime from '../BetaGameplayRuntime'
+import type GameplayRuntime from '../GameplayRuntime'
 import {
   type BetaCommandContext,
   type BetaCommandOutcome,
@@ -126,14 +126,14 @@ import {
   toCalledShotZone,
   toProtocolCombatMode,
   trainingTierToNumber,
-} from '../BetaGameplayRuntime'
+} from '../GameplayRuntime'
 
 export function executeCombatWorldCommand(
   type: BetaCommandType,
   raw: Record<string, unknown>,
   ctx: BetaCommandContext,
   actor: ActorSessionRecord,
-  rt: BetaGameplayRuntime,
+  rt: GameplayRuntime,
 ): BetaCommandOutcome | null {
   switch (type) {
     case 'called-shot': {

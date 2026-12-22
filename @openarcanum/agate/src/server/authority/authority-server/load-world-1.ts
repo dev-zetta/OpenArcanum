@@ -853,11 +853,11 @@ import MultiplayerSessionRegistry, {
   type PlayerSessionRecord,
 } from '../MultiplayerSessionRegistry'
 import { ActorSessionStateStore, type ActorSessionStoreCheckpoint } from '../ActorSessionStateStore'
-import BetaGameplayRuntime, {
+import GameplayRuntime, {
   isBetaCommandType,
   type BetaAuthoritativeMapEntitySeed,
-  type BetaGameplayCheckpoint,
-} from '../BetaGameplayRuntime'
+  type GameplayCheckpoint,
+} from '../GameplayRuntime'
 import { OamodArchiveReader } from '../../../shared/modules/OamodArchive'
 import { RuntimeFlatBufferCache } from '../../../shared/cache/RuntimeFlatBufferCache'
 import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../../shared/modules/ModuleManifest'
@@ -1281,7 +1281,7 @@ export async function loadWorldPhase1(_self: AuthorityServer) {
   ])
   _self.actorStates = new ActorSessionStateStore()
   _self.actorStates.ensureActor(ACTOR_ID)
-  _self.betaRuntime = new BetaGameplayRuntime(_self.actorStates, _self.hostPolicy.maxPlayers > 1, {
+  _self.gameplayRuntime = new GameplayRuntime(_self.actorStates, _self.hostPolicy.maxPlayers > 1, {
     initialMapId: _self.mapId,
   })
   _self.world.entityManager.enableAuthorityRegistry()

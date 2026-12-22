@@ -853,11 +853,11 @@ import MultiplayerSessionRegistry, {
   type PlayerSessionRecord,
 } from '../MultiplayerSessionRegistry'
 import { ActorSessionStateStore, type ActorSessionStoreCheckpoint } from '../ActorSessionStateStore'
-import BetaGameplayRuntime, {
+import GameplayRuntime, {
   isBetaCommandType,
   type BetaAuthoritativeMapEntitySeed,
-  type BetaGameplayCheckpoint,
-} from '../BetaGameplayRuntime'
+  type GameplayCheckpoint,
+} from '../GameplayRuntime'
 import { OamodArchiveReader } from '../../../shared/modules/OamodArchive'
 import { RuntimeFlatBufferCache } from '../../../shared/cache/RuntimeFlatBufferCache'
 import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../../shared/modules/ModuleManifest'
@@ -1334,21 +1334,21 @@ export function _m_applyWorldCheckpoint(_self: AuthorityServer, candidate: Check
       _self.sessions.restoreGuests(candidate.multiplayerGuests)
     }
     if (candidate.betaGameplayCheckpoint) {
-      _self.betaRuntime = new BetaGameplayRuntime(_self.actorStates, _self.hostPolicy.maxPlayers > 1, {
+      _self.gameplayRuntime = new GameplayRuntime(_self.actorStates, _self.hostPolicy.maxPlayers > 1, {
         initialMapId: _self.mapId,
       })
-      _self.betaRuntime.fromCheckpoint(candidate.betaGameplayCheckpoint)
+      _self.gameplayRuntime.fromCheckpoint(candidate.betaGameplayCheckpoint)
       _self._p_syncBetaRuntimeWithWorld({ ingestMaps: false })
     } else if (candidate.actorStatesCheckpoint) {
       _self.actorStates.fromCheckpoint(candidate.actorStatesCheckpoint)
-      _self.betaRuntime = new BetaGameplayRuntime(_self.actorStates, _self.hostPolicy.maxPlayers > 1, {
+      _self.gameplayRuntime = new GameplayRuntime(_self.actorStates, _self.hostPolicy.maxPlayers > 1, {
         initialMapId: _self.mapId,
       })
       _self._p_syncBetaRuntimeWithWorld({ ingestMaps: true })
     } else {
       _self.actorStates.clear()
       _self.actorStates.ensureActor(ACTOR_ID)
-      _self.betaRuntime = new BetaGameplayRuntime(_self.actorStates, _self.hostPolicy.maxPlayers > 1, {
+      _self.gameplayRuntime = new GameplayRuntime(_self.actorStates, _self.hostPolicy.maxPlayers > 1, {
         initialMapId: _self.mapId,
       })
       _self._p_syncBetaRuntimeWithWorld({ ingestMaps: true })
@@ -1369,7 +1369,7 @@ export function _m_applyWorldCheckpoint(_self: AuthorityServer, candidate: Check
 }
 
 export function _m__p_syncBetaRuntimeWithWorld(_self: AuthorityServer, options?: { readonly ingestMaps?: boolean }): void {
-  if (!_self.betaRuntime || !_self.player) return
+  if (!_self.gameplayRuntime || !_self.player) return
   if (options?.ingestMaps && _self.mapId !== 'Inventory workshop') {
     for (const [id, map] of _self.maps) {
       if (id === 'Inventory workshop') continue
@@ -1417,7 +1417,7 @@ export function _m__p_syncBetaRuntimeWithWorld(_self: AuthorityServer, options?:
           xpReward: npc?.expWorth,
         })
       }
-      if (seeds.length > 0) _self.betaRuntime.ingestAuthoritativeMapEntities(id, seeds)
+      if (seeds.length > 0) _self.gameplayRuntime.ingestAuthoritativeMapEntities(id, seeds)
     }
   }
   if (_self.mapId !== 'Inventory workshop') {
@@ -1456,7 +1456,7 @@ export function _m__p_syncBetaRuntimeWithWorld(_self: AuthorityServer, options?:
     } catch {
       /* ignore */
     }
-    _self.betaRuntime.syncOwnerFromAuthoritativePlayer(ACTOR_ID, {
+    _self.gameplayRuntime.syncOwnerFromAuthoritativePlayer(ACTOR_ID, {
       ...(vitals ?? {}),
       ...(prog
         ? {
@@ -1474,7 +1474,7 @@ export function _m__p_syncBetaRuntimeWithWorld(_self: AuthorityServer, options?:
 export function _m__p_buildPartyPresence(_self: AuthorityServer): readonly BetaRemoteActorPresence[] {
   _self._p_syncBetaRuntimeWithWorld({ ingestMaps: false })
   const out: BetaRemoteActorPresence[] = []
-  const combatActive = _self.betaRuntime?.snapshotFor(ACTOR_ID, _self.mapId).combat.active ?? false
+  const combatActive = _self.gameplayRuntime?.snapshotFor(ACTOR_ID, _self.mapId).combat.active ?? false
   const ownerState = _self.actorStates.ensureActor(ACTOR_ID)
   out.push({
     actorId: ACTOR_ID,
@@ -1516,7 +1516,7 @@ const betaBroadcastState = new WeakMap<
 >()
 
 function flushBetaSnapshots(_self: AuthorityServer): void {
-  if ((!_self.io && !_self.udpServer) || !_self.betaRuntime || _self.stopped) return
+  if ((!_self.io && !_self.udpServer) || !_self.gameplayRuntime || _self.stopped) return
   const partyActors = _self._p_buildPartyPresence()
   const allSockets: Socket[] = [
     ...(_self.io?.sockets.sockets.values() ?? []),
@@ -1528,7 +1528,7 @@ function flushBetaSnapshots(_self: AuthorityServer): void {
     const actorId = role === 'player' && typeof socket.data.actorId === 'string' ? socket.data.actorId : ACTOR_ID
     const guest = role === 'player' && socket.id ? _self.sessions?.getBySocket(socket.id) : undefined
     const mapId = guest?.mapId ?? _self.mapId
-    const snapshot = _self.betaRuntime.snapshotFor(actorId, mapId, partyActors)
+    const snapshot = _self.gameplayRuntime.snapshotFor(actorId, mapId, partyActors)
     try {
       socket.emit('authority:beta-snapshot', { version: PROTOCOL_VERSION, actorId, snapshot })
     } catch {
@@ -1538,7 +1538,7 @@ function flushBetaSnapshots(_self: AuthorityServer): void {
 }
 
 export function _m__p_broadcastBetaSnapshots(_self: AuthorityServer): void {
-  if ((!_self.io && !_self.udpServer) || !_self.betaRuntime || _self.stopped) return
+  if ((!_self.io && !_self.udpServer) || !_self.gameplayRuntime || _self.stopped) return
   const peerCount = (_self.io?.sockets.sockets.size ?? 0) + (_self.udpServer?.peerCount ?? 0)
   if (_self.hostPolicy.maxPlayers <= 1 || peerCount <= 1) {
     flushBetaSnapshots(_self)
@@ -1589,7 +1589,7 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
       positions.set(p.actorId, { mapId: p.mapId, location: p.location })
     }
   }
-  let outcome = _self.betaRuntime.executeCommand(type, raw, {
+  let outcome = _self.gameplayRuntime.executeCommand(type, raw, {
     actorId,
     mapId,
     location,
@@ -1955,7 +1955,7 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
     }
   }
   const partyActors = _self._p_buildPartyPresence()
-  const enrichedSnapshot = _self.betaRuntime.snapshotFor(actorId, effectiveMapId, partyActors)
+  const enrichedSnapshot = _self.gameplayRuntime.snapshotFor(actorId, effectiveMapId, partyActors)
   const enrichedResult = {
     ...outcome.result,
     ...(mapTransition ? { mapTransition } : {}),
@@ -2432,7 +2432,7 @@ export async function _m_advanceSimulationAsync(_self: AuthorityServer, now: num
   // Coalesce timer ticks while a frame is draining. A later tick accepts
   // elapsed wall time once; never queue stale clocks behind an active pump.
   if (_self.stopped) return
-  if (!_self.paused && _self.betaRuntime?.touched) {
+  if (!_self.paused && _self.gameplayRuntime?.touched) {
     const poses: {
       readonly actorId: string
       readonly mapId: string
@@ -2445,7 +2445,7 @@ export async function _m_advanceSimulationAsync(_self: AuthorityServer, now: num
         poses.push({ actorId: p.actorId, mapId: p.mapId, location: p.location })
       }
     }
-    const tickResult = _self.betaRuntime.tick(_self.options.tickMs ?? 50, Date.now(), poses)
+    const tickResult = _self.gameplayRuntime.tick(_self.options.tickMs ?? 50, Date.now(), poses)
     if (tickResult.changed) _self._p_broadcastBetaSnapshots()
   }
   if (_self._p_cooperativeFrame.busy) {

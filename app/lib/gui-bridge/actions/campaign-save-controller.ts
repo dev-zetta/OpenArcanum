@@ -355,7 +355,7 @@ export async function loadCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
       if (!existingServerBlessings.has(bName)) {
         const spec = PAGAN_GOD_ALTARS.find(a => a.blessingId === bId)
         if (spec) {
-          await b.dispatchBeta('grant-blessing', {
+          await b.dispatchGameplay('grant-blessing', {
             blessingId: spec.blessingId,
             name: spec.blessingName,
             kind: 'blessing',
@@ -476,7 +476,7 @@ export async function loadCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
     payload.combatMode === 'turn-based' ||
     payload.combatMode === 'fast-turn-based'
   ) {
-    await b.dispatchBeta('set-combat-mode', { mode: payload.combatMode })
+    await b.dispatchGameplay('set-combat-mode', { mode: payload.combatMode })
   }
   if (
     payload.calledShot === 'none' ||

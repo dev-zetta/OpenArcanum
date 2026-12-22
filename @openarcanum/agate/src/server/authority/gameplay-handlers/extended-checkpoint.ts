@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Extended campaign state types & checkpoint serialization helpers
- * extracted from BetaGameplayRuntime.ts.
+ * extracted from GameplayRuntime.ts.
  */
 
 export type WeatherKind = 'clear' | 'overcast' | 'rain' | 'storm' | 'fog'

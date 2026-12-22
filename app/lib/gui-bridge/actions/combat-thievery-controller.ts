@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import type {
-  BetaGameplaySnapshot,
+  GameplaySnapshot,
   BetaWorldTargetInfo,
   CalledShotZoneKind,
   CombatModeKind,
@@ -35,7 +35,7 @@ export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
       error: 'No active turn-based combat encounter',
     }
   }
-  await b.dispatchBeta('end-turn', { resolveAiTurns: true })
+  await b.dispatchGameplay('end-turn', { resolveAiTurns: true })
   let enemyCounterDamage = 0
   const nearbyHostile = b.findNearbyLivingHostile(3.2)
   if (nearbyHostile) {
@@ -104,7 +104,7 @@ export async function repairInventoryItem(b: AuthoritativeGuiBridge,
     return { ok: false, item: target.label, itemId: target.id, previousCondition: before.condition, error: msg }
   }
   const startCond = before.condition >= before.maxCondition ? Math.max(1, before.maxCondition - 12) : before.condition
-  const res = (await b.dispatchBeta('repair-item', {
+  const res = (await b.dispatchGameplay('repair-item', {
     itemId: target.id,
     condition: startCond,
     maxCondition: before.maxCondition,
@@ -169,8 +169,8 @@ export async function useNpcService(b: AuthoritativeGuiBridge,
       b.scheduleSync(0)
       return { ok: false, service, npcName, error: msg }
     }
-    await b.dispatchBeta('adjust-gold', { delta: -fee })
-    await b.dispatchBeta('rest', { kind: 'inn-bed', hostileWithinRange: false })
+    await b.dispatchGameplay('adjust-gold', { delta: -fee })
+    await b.dispatchGameplay('rest', { kind: 'inn-bed', hostileWithinRange: false })
     const vm = b.controller.viewModel
     const cal = vm.snapshot?.worldClock ?? { day: 2, hour: 8, minute: 0 }
     const remGold = vm.snapshot?.actor.gold ?? Math.max(0, goldBefore - fee)
@@ -212,7 +212,7 @@ export async function useNpcService(b: AuthoritativeGuiBridge,
         prototypeId: 2804,
       })
     }
-    const res = (await b.dispatchBeta('merchant-service', { service: 'identify' })) as {
+    const res = (await b.dispatchGameplay('merchant-service', { service: 'identify' })) as {
       feePaid?: number
       remainingGold?: number
     } | null
@@ -237,7 +237,7 @@ export async function useNpcService(b: AuthoritativeGuiBridge,
     }
     for (const snapIt of b.controller.viewModel.snapshot?.actor.inventory ?? []) {
       if (!snapIt.identified) {
-        await b.dispatchBeta('identify-item', { itemId: snapIt.id })
+        await b.dispatchGameplay('identify-item', { itemId: snapIt.id })
         identifiedItems.push(snapIt.name)
       }
     }
@@ -252,7 +252,7 @@ export async function useNpcService(b: AuthoritativeGuiBridge,
   }
 
   if (service === 'repair') {
-    const res = (await b.dispatchBeta('merchant-service', { service: 'repair' })) as {
+    const res = (await b.dispatchGameplay('merchant-service', { service: 'repair' })) as {
       feePaid?: number
       remainingGold?: number
     } | null
@@ -282,7 +282,7 @@ export async function useNpcService(b: AuthoritativeGuiBridge,
   }
 
   // service === 'heal'
-  const res = (await b.dispatchBeta('merchant-service', { service: 'heal' })) as {
+  const res = (await b.dispatchGameplay('merchant-service', { service: 'heal' })) as {
     feePaid?: number
     remainingGold?: number
   } | null
@@ -341,7 +341,7 @@ export async function gambleWithNpc(b: AuthoritativeGuiBridge,
       error: msg,
     }
   }
-  const res = (await b.dispatchBeta('gamble', {
+  const res = (await b.dispatchGameplay('gamble', {
     wagerGold: amount,
     ...(typeof options?.roll === 'number' ? { roll: options.roll } : {}),
   })) as { outcome?: { won?: boolean; goldDelta?: number; wonItemId?: string | null }; remainingGold?: number } | null
@@ -550,7 +550,7 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
     if (base.type === 'Portal') {
       targetEnt.portalOpen = true
       base.flags?.add?.('NoBlock')
-      await b.dispatchBeta('toggle-portal', { portalId: sourceId, open: true }).catch(() => {})
+      await b.dispatchGameplay('toggle-portal', { portalId: sourceId, open: true }).catch(() => {})
     }
     b.pushLog(`Unlocked ${disp} automatically using ${matchingKey.label} from Keyring!`)
     b.scheduleSync(0)
@@ -569,7 +569,7 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
   const portalMeta = targetEnt.portal as { lockDifficulty?: number } | undefined
   const rawDiff = containerMeta?.lockDifficulty ?? portalMeta?.lockDifficulty ?? 20
   const difficulty = Math.max(10, hasAutoKey ? Math.max(5, rawDiff - 15) : rawDiff)
-  const res = (await b.dispatchBeta('lockpick', {
+  const res = (await b.dispatchGameplay('lockpick', {
     targetId: sourceId,
     hasLockpicks: true,
     difficulty,
@@ -583,7 +583,7 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
     if (base.type === 'Portal') {
       targetEnt.portalOpen = true
       base.flags?.add?.('NoBlock')
-      await b.dispatchBeta('toggle-portal', { targetId: sourceId, open: true }).catch(() => {})
+      await b.dispatchGameplay('toggle-portal', { targetId: sourceId, open: true }).catch(() => {})
     }
     b.retailXpEarned += 30
     b.pushLog(`Picked lock on ${disp}${fateUsed ? ' (Fate Point: Force Pick Lock!)' : ''}! (+30 XP)`)
@@ -676,7 +676,7 @@ export async function pickPocketWorldNpc(b: AuthoritativeGuiBridge, targetQuery?
       } catch {}
     }
   }
-  const res = (await b.dispatchBeta('pickpocket', {
+  const res = (await b.dispatchGameplay('pickpocket', {
     targetId: sourceId,
     action: 'steal',
     targetPerception: 8,
@@ -700,7 +700,7 @@ export async function pickPocketWorldNpc(b: AuthoritativeGuiBridge, targetQuery?
       stolenItem = nonGold.label
     } else if (!b.pickpocketedWorldNpcIds.has(sourceId)) {
       stolenGold = 45
-      await b.dispatchBeta('adjust-gold', { delta: stolenGold })
+      await b.dispatchGameplay('adjust-gold', { delta: stolenGold })
     } else {
       b.pushLog(`${npcName}'s pockets are already empty.`)
       b.scheduleSync(0)
@@ -805,7 +805,7 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
       b.scheduleSync(0)
       return { ok: true, action: 'spot', spotted: [] }
     }
-    await b.dispatchBeta('spot-traps', { trapId: target.id, difficulty: 12, roll: 5 })
+    await b.dispatchGameplay('spot-traps', { trapId: target.id, difficulty: 12, roll: 5 })
     b.spottedWorldTrapIds.add(target.id)
     b.pushLog(`Spotted mechanical trap wired to ${target.name}!`)
     b.scheduleSync(0)
@@ -830,10 +830,10 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
     }
   }
   if (!b.spottedWorldTrapIds.has(target.id)) {
-    await b.dispatchBeta('spot-traps', { trapId: target.id, difficulty: 12, roll: 1 })
+    await b.dispatchGameplay('spot-traps', { trapId: target.id, difficulty: 12, roll: 1 })
     b.spottedWorldTrapIds.add(target.id)
   }
-  const res = (await b.dispatchBeta('disarm-trap', {
+  const res = (await b.dispatchGameplay('disarm-trap', {
     trapId: target.id,
     difficulty: 15,
     damage: 8,
@@ -928,7 +928,7 @@ export async function useMedicalHealSkill(b: AuthoritativeGuiBridge, options?: {
   poisonLevel: number
 }> {
   const effHeal = b.getEffectiveSkillState('heal')
-  const res = (await b.dispatchBeta('heal-target', {})) as { healedHp?: number; curesScars?: boolean } | null
+  const res = (await b.dispatchGameplay('heal-target', {})) as { healedHp?: number; curesScars?: boolean } | null
   const healedHp = res?.healedHp ?? Math.max(6, 4 + effHeal.ranks * 5)
   const curesScars = Boolean(res?.curesScars) || effHeal.training === 'expert' || effHeal.training === 'master'
   const inv = b.getUnifiedInventoryItems()
@@ -1002,14 +1002,14 @@ export async function queueFatePower(b: AuthoritativeGuiBridge,
   error?: string
 }> {
   if (action === 'cancel') {
-    await b.dispatchBeta('fate-cancel')
+    await b.dispatchGameplay('fate-cancel')
     const pts = b.controller.viewModel.snapshot?.actor.fatePoints ?? 0
     b.pushLog(`Cancelled queued Fate Power (Fate Points: ${pts}).`)
     b.scheduleSync(0)
     return { ok: true, action: 'cancel', fatePoints: pts, queuedFateAction: null }
   }
   if (action === 'identify') {
-    const res = await b.dispatchBeta('fate-queue', {
+    const res = await b.dispatchGameplay('fate-queue', {
       action: 'identify',
       ...(grantDeedId ? { grantDeedId } : {}),
     })
@@ -1030,8 +1030,8 @@ export async function queueFatePower(b: AuthoritativeGuiBridge,
         identifiedCount++
       }
     }
-    await b.dispatchBeta('fate-cancel')
-    await b.dispatchBeta('fate-queue', { action: 'heal-full', deferConsume: false })
+    await b.dispatchGameplay('fate-cancel')
+    await b.dispatchGameplay('fate-queue', { action: 'heal-full', deferConsume: false })
     b.pushLog(`Fate Point spent — divined ${identifiedCount || 1} enchanted item(s) in inventory!`)
     b.scheduleSync(0)
     return {
@@ -1043,7 +1043,7 @@ export async function queueFatePower(b: AuthoritativeGuiBridge,
     }
   }
   if (action === 'good-reaction') {
-    const res = await b.dispatchBeta('fate-queue', {
+    const res = await b.dispatchGameplay('fate-queue', {
       action: 'good-reaction',
       ...(grantDeedId ? { grantDeedId } : {}),
     })
@@ -1067,7 +1067,7 @@ export async function queueFatePower(b: AuthoritativeGuiBridge,
       queuedFateAction: b.controller.viewModel.snapshot?.actor.queuedFateAction ?? action,
     }
   }
-  const res = (await b.dispatchBeta('fate-queue', {
+  const res = (await b.dispatchGameplay('fate-queue', {
     action,
     ...(grantDeedId ? { grantDeedId } : {}),
   })) as { healedImmediate?: boolean; fatePoints?: number } | null
@@ -1133,13 +1133,13 @@ export async function restParty(b: AuthoritativeGuiBridge,
   if (kind === '2-hours' || kind === '4-hours' || kind === '8-hours') {
     const n = Number.parseInt(kind, 10)
     for (let i = 0; i < n; i++) {
-      const r = (await b.dispatchBeta('rest', { kind: '1-hour', hostileWithinRange: false })) as {
+      const r = (await b.dispatchGameplay('rest', { kind: '1-hour', hostileWithinRange: false })) as {
         hoursAdvanced?: number
       } | null
       totalHours += r?.hoursAdvanced ?? 1
     }
   } else {
-    const r = (await b.dispatchBeta('rest', { kind, hostileWithinRange: false })) as {
+    const r = (await b.dispatchGameplay('rest', { kind, hostileWithinRange: false })) as {
       hoursAdvanced?: number
     } | null
     totalHours = r?.hoursAdvanced ?? 1
@@ -1173,7 +1173,7 @@ export async function useConsumableItem(b: AuthoritativeGuiBridge, itemName: str
   readonly activeBuffs: readonly string[]
 }> {
   const cleanName = itemName.trim() || 'Healing Salve'
-  const res = (await b.dispatchBeta('use-consumable', { itemName: cleanName })) as {
+  const res = (await b.dispatchGameplay('use-consumable', { itemName: cleanName })) as {
     itemName?: string
     hpRestored?: number
     fatigueRestored?: number
@@ -1238,7 +1238,7 @@ export async function drainRunningFatigue(b: AuthoritativeGuiBridge, options?: {
           ? Math.max(1, Math.floor(options.tiles / 5))
           : 0
         : 4
-  const res = (await b.dispatchBeta('drain-fatigue', {
+  const res = (await b.dispatchGameplay('drain-fatigue', {
     amount: amt,
     reason: options?.reason ?? (b.movementGait === 'run' ? 'run' : 'exhaustion'),
     recover,
@@ -1403,7 +1403,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   const calledZone: CalledShotZoneKind = options?.calledShot ?? b.controller.viewModel.calledShot
   const curMode = b.controller.viewModel.combatMode
   if (curMode !== 'realtime' && !b.controller.viewModel.snapshot?.combat.active) {
-    await b.dispatchBeta('start-encounter', { mode: curMode, enemyIds: [sourceId] })
+    await b.dispatchGameplay('start-encounter', { mode: curMode, enemyIds: [sourceId] })
   }
   if (b.controller.viewModel.snapshot?.combat.active) {
     const curAp = b.controller.viewModel.remainingAp
@@ -1539,7 +1539,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
         ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
         : pStart
       const liveDist = Math.max(1, Math.round(Math.hypot(tx - pNow[0], ty - pNow[1])))
-      const rangedRes = (await b.dispatchBeta('ranged-attack', {
+      const rangedRes = (await b.dispatchGameplay('ranged-attack', {
         weaponKind: rangedKind,
         weaponId: equippedWeapon?.id ?? `ranged-${rangedKind}`,
         distanceTiles: Math.min(14, liveDist),
@@ -1559,11 +1559,11 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
       heroDamage = 12
     }
     if (b.controller.viewModel.snapshot?.actor.prowling) {
-      await b.dispatchBeta('toggle-prowl', { enabled: false })
+      await b.dispatchGameplay('toggle-prowl', { enabled: false })
       b.syncPlayerStealthVisual(false)
     }
   } else {
-    const csRes = (await b.dispatchBeta('called-shot', {
+    const csRes = (await b.dispatchGameplay('called-shot', {
       targetId: sourceId,
       zone: calledZone,
       baseDamage: heroDamage,
@@ -1859,18 +1859,18 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     }
     if (sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)) {
       b.retailQuestStates.set(1030, 4)
-      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
+      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
       b.retailStoryState = 24
       b.dialogueGlobalFlags.set(2676, 1)
       b.triggerRetailEndgameEpilogue('combat')
     }
-    void b.dispatchBeta('npc-attack', {
+    void b.dispatchGameplay('npc-attack', {
       targetNpcId: sourceId,
       damage: heroDamage + followerDamage,
       killed: true,
     })
     if (b.controller.viewModel.snapshot?.combat.active && !b.findNearbyLivingHostile(8)) {
-      await b.dispatchBeta('end-encounter')
+      await b.dispatchGameplay('end-encounter')
     }
   }
 

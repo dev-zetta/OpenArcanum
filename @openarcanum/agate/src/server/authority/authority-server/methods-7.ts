@@ -854,11 +854,11 @@ import MultiplayerSessionRegistry, {
   type PlayerSessionRecord,
 } from '../MultiplayerSessionRegistry'
 import { ActorSessionStateStore, type ActorSessionStoreCheckpoint } from '../ActorSessionStateStore'
-import BetaGameplayRuntime, {
+import GameplayRuntime, {
   isBetaCommandType,
   type BetaAuthoritativeMapEntitySeed,
-  type BetaGameplayCheckpoint,
-} from '../BetaGameplayRuntime'
+  type GameplayCheckpoint,
+} from '../GameplayRuntime'
 import { OamodArchiveReader } from '../../../shared/modules/OamodArchive'
 import { RuntimeFlatBufferCache } from '../../../shared/cache/RuntimeFlatBufferCache'
 import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../../shared/modules/ModuleManifest'
@@ -1591,8 +1591,8 @@ export function _m_onConnection(_self: AuthorityServer, socket: Socket) {
   socket.data.joined = false
   socket.on('disconnect', () => {
     const disconnected = _self.sessions?.disconnectSocket(socket.id) ?? null
-    if (disconnected) _self.betaRuntime?.onActorDisconnected(disconnected.actorId)
-    else if (socket.data.role === 'owner') _self.betaRuntime?.onActorDisconnected(ACTOR_ID)
+    if (disconnected) _self.gameplayRuntime?.onActorDisconnected(disconnected.actorId)
+    else if (socket.data.role === 'owner') _self.gameplayRuntime?.onActorDisconnected(ACTOR_ID)
     _self._p_dialogueConnections.delete(socket)
     _self._p_authenticatedDialogueOwners.delete(socket)
     _self.soundOwners.delete(socket)
@@ -1647,7 +1647,7 @@ export function _m_onConnection(_self: AuthorityServer, socket: Socket) {
         _self.lastCommandId,
       )
       _self.sessions?.bindOwner(socket.id, request.displayName ?? socket.data.displayName)
-      _self.betaRuntime?.onActorJoined(ACTOR_ID, request.displayName ?? socket.data.displayName)
+      _self.gameplayRuntime?.onActorJoined(ACTOR_ID, request.displayName ?? socket.data.displayName)
     } else if (socket.data.role === 'player') {
       const admitted = _self.sessions.admitOrResumeGuest({
         socketId: socket.id,
@@ -1663,7 +1663,7 @@ export function _m_onConnection(_self: AuthorityServer, socket: Socket) {
       }
       socket.data.playerId = admitted.player.playerId
       socket.data.actorId = admitted.player.actorId
-      _self.betaRuntime?.onActorJoined(admitted.player.actorId, admitted.player.displayName)
+      _self.gameplayRuntime?.onActorJoined(admitted.player.actorId, admitted.player.displayName)
       guestSession = { player: admitted.player, resumed: admitted.resumed }
     }
 

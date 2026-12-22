@@ -33,7 +33,7 @@ import type {
   BetaAudioCueEvent,
   BetaChatEnvelope,
   BetaEpilogueSnapshot,
-  BetaGameplaySnapshot,
+  GameplaySnapshot,
   BetaKickedEvent,
   BetaWorldTargetInfo,
 } from '../../@openarcanum/agate/src/shared/AuthorityProtocol'
@@ -209,7 +209,7 @@ export interface ClientEvents {
   'Player:CombatUpdated': CombatState | null
   'Player:ResourcesUpdated': ResourcesSnapshot | null
   'World:TravelUpdated': TravelState | null
-  'Game:BetaSnapshot': BetaGameplaySnapshot
+  'Game:BetaSnapshot': GameplaySnapshot
   'Game:AudioCue': BetaAudioCueEvent
   'Game:Ending': BetaEpilogueSnapshot
   'Game:Chat': BetaChatEnvelope['message']

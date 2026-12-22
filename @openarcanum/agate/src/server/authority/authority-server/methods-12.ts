@@ -854,11 +854,11 @@ import MultiplayerSessionRegistry, {
   type PlayerSessionRecord,
 } from '../MultiplayerSessionRegistry'
 import { ActorSessionStateStore, type ActorSessionStoreCheckpoint } from '../ActorSessionStateStore'
-import BetaGameplayRuntime, {
+import GameplayRuntime, {
   isBetaCommandType,
   type BetaAuthoritativeMapEntitySeed,
-  type BetaGameplayCheckpoint,
-} from '../BetaGameplayRuntime'
+  type GameplayCheckpoint,
+} from '../GameplayRuntime'
 import { OamodArchiveReader } from '../../../shared/modules/OamodArchive'
 import { RuntimeFlatBufferCache } from '../../../shared/cache/RuntimeFlatBufferCache'
 import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../../shared/modules/ModuleManifest'
@@ -1419,7 +1419,7 @@ export function _m__p_snapshotForAudience(_self: AuthorityServer,
     const audienceGuest =
       multiplayerActive && audienceSocket?.id ? _self.sessions.getBySocket(audienceSocket.id) : undefined
     const audienceMapId = audienceGuest?.mapId ?? _self.mapId
-    const betaHeroAppearance = _self.betaRuntime?.heroAppearanceFor(ACTOR_ID)
+    const betaHeroAppearance = _self.gameplayRuntime?.heroAppearanceFor(ACTOR_ID)
     const heroAppearance = _self.progression?.creationAppearance() ?? betaHeroAppearance
     const equipmentAppearance = _self.equipment?.appearance()
     const resolvedAppearance =

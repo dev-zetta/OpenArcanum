@@ -156,7 +156,7 @@ export async function dropPartyAtWorldCoords(
   }
 
   if (travelHours > 0) {
-    await b.dispatchBeta('rest', { mode: 'hours', hours: Math.max(1, Math.min(24, Math.round(travelHours))) }).catch(() => {})
+    await b.dispatchGameplay('rest', { mode: 'hours', hours: Math.max(1, Math.min(24, Math.round(travelHours))) }).catch(() => {})
   }
   b.activeOverlandEncounter = null
   b.activeOverlandJourney = null

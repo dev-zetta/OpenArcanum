@@ -3,7 +3,7 @@ import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import {
   ArcanumHudController,
   resolveHotkeyAction,
-  type BetaGameplaySnapshot,
+  type GameplaySnapshot,
   type CalledShotZoneKind,
 } from '@openarcanum/agate/browser'
 import type { GameClient, PortholeFrameInfo } from '../../../types/runtime'
@@ -77,7 +77,7 @@ export function bindKeyboard(b: AuthoritativeGuiBridge): void {
         void b.cycleCombatMode()
         break
       case 'end-turn':
-        void b.dispatchBeta('end-turn')
+        void b.dispatchGameplay('end-turn')
         break
       case 'toggle-run':
         void b.setPlayerRunMode(b.gameOptions.alwaysRun !== 'On')
@@ -395,7 +395,7 @@ export async function applyHeroAutoLevelScheme(b: AuthoritativeGuiBridge,
   error?: string
 }> {
   if (typeof options?.grantXp === 'number' && Number.isFinite(options.grantXp) && options.grantXp > 0) {
-    await b.dispatchBeta('adjust-gold', { delta: 0, xpDelta: Math.trunc(options.grantXp) })
+    await b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: Math.trunc(options.grantXp) })
   }
   const schemes = ArcanumHudController.catalogs.autoLevelSchemes
   let chosen = schemes.find(s => s.id === b.selectedSchemeId) ?? schemes[0]!
@@ -424,7 +424,7 @@ export async function applyHeroAutoLevelScheme(b: AuthoritativeGuiBridge,
     chosen = hit
   }
   b.selectedSchemeId = chosen.id
-  const res = (await b.dispatchBeta('auto-level', { schemeId: chosen.id })) as {
+  const res = (await b.dispatchGameplay('auto-level', { schemeId: chosen.id })) as {
     spent?: number
     remainingPoints?: number
   } | null
@@ -448,7 +448,7 @@ export async function applyHeroAutoLevelScheme(b: AuthoritativeGuiBridge,
   }
 }
 
-export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: BetaGameplaySnapshot | null): void {
+export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySnapshot | null): void {
   if (typeof document === 'undefined') return
   const canvas = document.getElementById('render2d')
   const hostParent = canvas?.parentElement
@@ -721,7 +721,7 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
   vm: ReturnType<ArcanumHudController['viewModel']['valueOf']> extends never
     ? never
     : ArcanumHudController['viewModel'],
-  snap: BetaGameplaySnapshot | null,
+  snap: GameplaySnapshot | null,
 ): void {
   const topWin = mgr.findWidget('topWin')
   if (!(topWin?.element instanceof HTMLElement)) return
@@ -997,7 +997,7 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
 export function syncBottomBar(b: AuthoritativeGuiBridge, 
   mgr: GameClient['guiManager'],
   vm: ArcanumHudController['viewModel'],
-  snap: BetaGameplaySnapshot | null,
+  snap: GameplaySnapshot | null,
 ): void {
   const bottomWin = mgr.findWidget('bottomWin')
   if (!(bottomWin?.element instanceof HTMLElement)) return
@@ -1372,14 +1372,14 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
       btn.onclick = e => {
         e.stopPropagation()
         const choice = btn.getAttribute('data-coop-vote')
-        if (choice) void b.dispatchBeta('coop-dialogue-vote', { npcId: coopDlg.npcId, choiceId: choice })
+        if (choice) void b.dispatchGameplay('coop-dialogue-vote', { npcId: coopDlg.npcId, choiceId: choice })
       }
     })
     floatDlgHost
       .querySelector<HTMLButtonElement>('[data-action="arcanum-end-dialogue"]')
       ?.addEventListener('click', e => {
         e.stopPropagation()
-        void b.dispatchBeta('coop-dialogue-close', { npcId: coopDlg.npcId })
+        void b.dispatchGameplay('coop-dialogue-close', { npcId: coopDlg.npcId })
         if (b.activeWindow === 'dialogue') b.activeWindow = 'none'
       })
     return
@@ -1460,7 +1460,7 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
         void b.openRetailDialogue(dlgPath, target.name || 'Human Villager', target.hostile ? 15 : 63, 1)
         return
       }
-      void b.dispatchBeta('coop-dialogue-open', {
+      void b.dispatchGameplay('coop-dialogue-open', {
         npcId: target.id,
         prompt: `Negotiating with ${target.name}`,
         options: ['Inquire about rumours', 'Offer assistance', 'Take my leave'],
@@ -1473,9 +1473,9 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
         if (target.id.includes('/Sector/')) {
           void b.attackWorldEntity(target.id)
         } else if (vm.calledShot !== 'none') {
-          void b.dispatchBeta('called-shot', { targetId: target.id, zone: vm.calledShot })
+          void b.dispatchGameplay('called-shot', { targetId: target.id, zone: vm.calledShot })
         } else {
-          void b.dispatchBeta('npc-attack', { targetNpcId: target.id })
+          void b.dispatchGameplay('npc-attack', { targetNpcId: target.id })
         }
       })
     drumHost.querySelector<HTMLButtonElement>('[data-action="arcanum-loot-target"]')?.addEventListener('click', e => {
@@ -1483,7 +1483,7 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
       if (target.id.includes('/Sector/')) {
         void b.interactWithWorldEntity(target.id)
       } else {
-        void b.dispatchBeta('loot-corpse', { corpseId: target.corpseId || target.id })
+        void b.dispatchGameplay('loot-corpse', { corpseId: target.corpseId || target.id })
       }
     })
     drumHost

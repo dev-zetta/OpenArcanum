@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { jsPanel, type Panel } from 'jspanel4'
-import type { BetaGameplaySnapshot, BetaWorldTargetInfo } from '@openarcanum/agate/browser'
+import type { GameplaySnapshot, BetaWorldTargetInfo } from '@openarcanum/agate/browser'
 import type { DataStatus, GameClient } from '../types/runtime'
 
 export interface UiExtensionContext {
   readonly running: boolean
   readonly dataStatus: DataStatus
   readonly client: GameClient | null
-  readonly snapshot: BetaGameplaySnapshot | null
+  readonly snapshot: GameplaySnapshot | null
   readonly selectedTarget: BetaWorldTargetInfo | null
   readonly sendBetaCommand: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
   readonly toggleSpriteHud: () => void

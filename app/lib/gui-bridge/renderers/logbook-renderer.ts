@@ -49,7 +49,7 @@ export interface LogbookRendererHost {
     questFilter: 'all' | 'active' | 'completed'
   }
   readonly deleteMapNote: (noteId: string) => void
-  readonly dispatchBeta: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
+  readonly dispatchGameplay: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
   readonly getEffectiveSkillState: (skillId: string) => { readonly ranks: number; readonly training: 'none' | 'apprentice' | 'expert' | 'master' }
   readonly getKeyringItems: () => readonly ItemRow[]
   readonly openWindow: (win: ExtendedWindowId) => void
@@ -393,7 +393,7 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
     btn.onclick = e => {
       e.stopPropagation()
       const id = btn.getAttribute('data-apply-bg')
-      if (id) void ctx.dispatchBeta('apply-background', { backgroundId: id })
+      if (id) void ctx.dispatchGameplay('apply-background', { backgroundId: id })
     }
   })
   host.querySelectorAll<HTMLButtonElement>('[data-del-map-note]').forEach(btn => {

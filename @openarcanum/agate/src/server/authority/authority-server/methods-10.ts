@@ -853,11 +853,11 @@ import MultiplayerSessionRegistry, {
   type PlayerSessionRecord,
 } from '../MultiplayerSessionRegistry'
 import { ActorSessionStateStore, type ActorSessionStoreCheckpoint } from '../ActorSessionStateStore'
-import BetaGameplayRuntime, {
+import GameplayRuntime, {
   isBetaCommandType,
   type BetaAuthoritativeMapEntitySeed,
-  type BetaGameplayCheckpoint,
-} from '../BetaGameplayRuntime'
+  type GameplayCheckpoint,
+} from '../GameplayRuntime'
 import { OamodArchiveReader } from '../../../shared/modules/OamodArchive'
 import { RuntimeFlatBufferCache } from '../../../shared/cache/RuntimeFlatBufferCache'
 import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../../shared/modules/ModuleManifest'
@@ -1018,7 +1018,7 @@ export function _m__p_validateWorldCheckpoint(_self: AuthorityServer, document: 
   let betaGameplayCheckpoint: CheckpointCandidate['betaGameplayCheckpoint']
   if (record(document) && Object.hasOwn(document, 'betaGameplay')) {
     const probeStore = new ActorSessionStateStore()
-    const probeRuntime = new BetaGameplayRuntime(probeStore, _self.hostPolicy.maxPlayers > 1, {
+    const probeRuntime = new GameplayRuntime(probeStore, _self.hostPolicy.maxPlayers > 1, {
       initialMapId: _self.mapId,
     })
     try {

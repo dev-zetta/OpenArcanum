@@ -1,7 +1,7 @@
 import { rendererProfile } from '../shared/profiler/runtime'
 import ClientSoundSchemes from './ClientSoundSchemes'
 import { readSnapshotMovementModes, type MovementMode, type MovementModeState } from '../shared/MovementModes'
-import { AUTHORITY_PROTOCOL_VERSION, type BetaGameplaySnapshot } from '../shared/AuthorityProtocol'
+import { AUTHORITY_PROTOCOL_VERSION, type GameplaySnapshot } from '../shared/AuthorityProtocol'
 import type { ScriptedConversationEvent } from '../shared/ScriptedConversation'
 import OriginalCorpsePresentation from './OriginalCorpsePresentation'
 import OriginalNpcLifecyclePresentation, {

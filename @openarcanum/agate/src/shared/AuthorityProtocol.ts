@@ -216,7 +216,7 @@ export interface BetaKickedEvent {
 export interface BetaSnapshotPushEvent {
   readonly version: AuthorityProtocolVersion
   readonly actorId: string
-  readonly snapshot: BetaGameplaySnapshot
+  readonly snapshot: GameplaySnapshot
 }
 
 export interface BetaWorldTargetInfo {
@@ -231,7 +231,7 @@ export interface BetaWorldTargetInfo {
   readonly location?: readonly [number, number]
 }
 
-export interface BetaGameplaySnapshot {
+export interface GameplaySnapshot {
   readonly actor: BetaActorSnapshot
   readonly combat: BetaTurnBasedSnapshot
   readonly worldClock: BetaWorldClockSnapshot

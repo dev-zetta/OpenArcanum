@@ -854,11 +854,11 @@ import MultiplayerSessionRegistry, {
   type PlayerSessionRecord,
 } from '../MultiplayerSessionRegistry'
 import { ActorSessionStateStore, type ActorSessionStoreCheckpoint } from '../ActorSessionStateStore'
-import BetaGameplayRuntime, {
+import GameplayRuntime, {
   isBetaCommandType,
   type BetaAuthoritativeMapEntitySeed,
-  type BetaGameplayCheckpoint,
-} from '../BetaGameplayRuntime'
+  type GameplayCheckpoint,
+} from '../GameplayRuntime'
 import { OamodArchiveReader } from '../../../shared/modules/OamodArchive'
 import { RuntimeFlatBufferCache } from '../../../shared/cache/RuntimeFlatBufferCache'
 import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../../shared/modules/ModuleManifest'
@@ -1357,7 +1357,7 @@ export interface CheckpointCandidate {
     readonly resumeToken: string
   }[]
   actorStatesCheckpoint?: ActorSessionStoreCheckpoint
-  betaGameplayCheckpoint?: BetaGameplayCheckpoint
+  betaGameplayCheckpoint?: GameplayCheckpoint
 }
 export interface NativeCombatCheckpoint {
   readonly image: OriginalNativeCombatCheckpoint

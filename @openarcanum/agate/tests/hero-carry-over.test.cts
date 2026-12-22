@@ -5,7 +5,7 @@ const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
 
 let creationApi: typeof import('../src/shared/character/CharacterCreation')
-let betaApi: typeof import('../src/server/authority/BetaGameplayRuntime') & {
+let betaApi: typeof import('../src/server/authority/GameplayRuntime') & {
   ActorSessionStateStore: typeof import('../src/server/authority/ActorSessionStateStore').ActorSessionStateStore
 }
 let bridgeApi: {
@@ -76,7 +76,7 @@ before(async () => {
     'creation.ts',
   )
   betaApi = await compileBundle(
-    "export { default, heroAppearanceForRecord, BETA_COMMAND_TYPES } from './server/authority/BetaGameplayRuntime'; export { ActorSessionStateStore } from './server/authority/ActorSessionStateStore'",
+    "export { default, heroAppearanceForRecord, BETA_COMMAND_TYPES } from './server/authority/GameplayRuntime'; export { ActorSessionStateStore } from './server/authority/ActorSessionStateStore'",
     path.join(root, '@openarcanum/agate/src'),
     'beta-runtime.ts',
   )

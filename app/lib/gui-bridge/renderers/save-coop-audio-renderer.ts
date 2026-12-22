@@ -19,7 +19,7 @@ export interface SaveCoopAudioRendererHost {
   readonly state: { saveSlotName: string; saveLoadMode: 'save' | 'load' }
   readonly closeAllModalWindows: () => void
   readonly openWindow: (win: ExtendedWindowId) => void
-  readonly dispatchBeta: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
+  readonly dispatchGameplay: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
   readonly getPortraitAssetUrl: (small?: boolean) => string | null
   readonly getSavedCampaignSlots: () => readonly {
     readonly slot: string
@@ -164,12 +164,12 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
       const choiceId = btn.getAttribute('data-cast-coop-vote')
       const npcId = btn.getAttribute('data-vote-npc')
       if (choiceId && npcId) {
-        void ctx.dispatchBeta('coop-dialogue-vote', { npcId, choiceId })
+        void ctx.dispatchGameplay('coop-dialogue-vote', { npcId, choiceId })
       }
     }
   })
   host.querySelector<HTMLButtonElement>('[data-confirm-coop-rest]')?.addEventListener('click', () => {
-    void ctx.dispatchBeta('rest-ready', {})
+    void ctx.dispatchGameplay('rest-ready', {})
   })
 }
 

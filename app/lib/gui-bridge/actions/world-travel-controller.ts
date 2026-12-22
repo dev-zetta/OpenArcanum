@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
-import type { BetaGameplaySnapshot, BetaWorldTargetInfo } from '@openarcanum/agate/browser'
+import type { GameplaySnapshot, BetaWorldTargetInfo } from '@openarcanum/agate/browser'
 import type { EquipmentSlot, ItemRow } from '../../../types/runtime'
 import type { ActiveOverlandEncounter, CustomMapNote } from '../types'
 import { PAGAN_GOD_ALTARS } from '../data/hud-constants'
@@ -372,7 +372,7 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
             }
     const curBetaLocEnc = b.controller.viewModel.snapshot?.overland?.currentLocationId
     const encBetaDest = curBetaLocEnc === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant'
-    await b.dispatchBeta('overland-travel', {
+    await b.dispatchGameplay('overland-travel', {
       destinationId: encBetaDest,
       discoverFirst: true,
       triggerEncounter: true,
@@ -518,7 +518,7 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
     const curBetaLoc = b.controller.viewModel.snapshot?.overland?.currentLocationId
     const effectiveBetaDestId =
       curBetaLoc === betaDestId ? (betaDestId === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant') : betaDestId
-    const res = (await b.dispatchBeta('overland-travel', {
+    const res = (await b.dispatchGameplay('overland-travel', {
       destinationId: effectiveBetaDestId,
       discoverFirst: true,
       targetMapId: 'Arcanum1-024-fixed',
@@ -755,7 +755,7 @@ export async function bookFastTravelTicket(b: AuthoritativeGuiBridge,
     harborTile: [65760, 62310] as const,
   }
   if (matched.kind === 'train' && aptitude >= 45) {
-    await b.dispatchBeta('fast-travel', { routeId: matched.id })
+    await b.dispatchGameplay('fast-travel', { routeId: matched.id })
     const msg = `Train Conductor refuses boarding on ${matched.id}: your Magickal Aptitude (+${aptitude}) threatens the steam locomotive boiler! Travel by passenger ship or overland instead.`
     b.pushLog(msg)
     b.scheduleSync(0)
@@ -839,7 +839,7 @@ export async function bookFastTravelTicket(b: AuthoritativeGuiBridge,
     await clientAny.scene.addMap?.(clientAny.map)
   }
 
-  const res = (await b.dispatchBeta('fast-travel', {
+  const res = (await b.dispatchGameplay('fast-travel', {
     routeId: matched.id,
     targetMapId: 'Arcanum1-024-fixed',
     tileX: targetTile[0],
@@ -956,7 +956,7 @@ export async function resolveOverlandEncounter(
       destinationTile: dropped.destinationTile,
     }
   }
-  const betaRes = (await b.dispatchBeta('resolve-encounter', { action: strategy })) as {
+  const betaRes = (await b.dispatchGameplay('resolve-encounter', { action: strategy })) as {
     awardedXp?: number
     goldDelta?: number
     fateUsed?: boolean
@@ -1438,7 +1438,7 @@ export async function lootCurrentContainer(b: AuthoritativeGuiBridge,
     for (const item of toTake) {
       if (item.type === 'Gold' || /^gold(\s+coins?)?$/i.test(item.label)) {
         const coins = Math.max(1, item.quantity ?? 1)
-        await b.dispatchBeta('adjust-gold', { delta: coins })
+        await b.dispatchGameplay('adjust-gold', { delta: coins })
         b.pushLog(`Looted ${coins} gold coins.`)
         continue
       }
@@ -1455,7 +1455,7 @@ export async function lootCurrentContainer(b: AuthoritativeGuiBridge,
         b.knownRumorIds.add(2001)
         for (const qDone of [1020, 1022]) {
           b.retailQuestStates.set(qDone, 4)
-          void b.dispatchBeta('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+          void b.dispatchGameplay('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
         }
         b.discoveredAreaIds.add(16)
         b.pushLog("Recovered 'Horror Among the Dark Elves' — T'sen-Ang (#16) marked on World Map!")
@@ -1464,7 +1464,7 @@ export async function lootCurrentContainer(b: AuthoritativeGuiBridge,
         if (b.retailStoryState < 19) b.retailStoryState = 19
         if ((b.retailQuestStates.get(1028) ?? 0) < 2) {
           b.retailQuestStates.set(1028, 2)
-          void b.dispatchBeta('update-shared-quest', { questId: 'quest-1028', status: 'accepted' })
+          void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1028', status: 'accepted' })
         }
         b.discoveredAreaIds.add(13)
         b.discoveredAreaIds.add(14)
@@ -1818,7 +1818,7 @@ export async function transitionToSubMap(b: AuthoritativeGuiBridge,
 
   const curBetaLoc = b.controller.viewModel.snapshot?.overland?.currentLocationId
   const subBetaDestId = curBetaLoc === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant'
-  const res = (await b.dispatchBeta('overland-travel', {
+  const res = (await b.dispatchGameplay('overland-travel', {
     destinationId: subBetaDestId,
     discoverFirst: true,
     targetMapId,
@@ -2111,7 +2111,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
       const proto = (base as { prototype?: number }).prototype
       if (entType === 'Gold' || /^gold(\s+coins?)?$/i.test(displayName)) {
         const coins = Math.max(1, (found as { gold?: { quantity?: number } }).gold?.quantity ?? 1)
-        await b.dispatchBeta('adjust-gold', { delta: coins })
+        await b.dispatchGameplay('adjust-gold', { delta: coins })
         b.pushLog(`Picked up ${coins} gold coins.`)
         b.scheduleSync(0)
         return { ok: true, action: 'pickup-gold', targetId: sourceId, name: `${coins} Gold Coins` }
@@ -2137,7 +2137,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
       if (b.retailStoryState < 19) b.retailStoryState = 19
       if ((b.retailQuestStates.get(1028) ?? 0) < 2) {
         b.retailQuestStates.set(1028, 2)
-        void b.dispatchBeta('update-shared-quest', { questId: 'quest-1028', status: 'accepted' })
+        void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1028', status: 'accepted' })
       }
       b.discoveredAreaIds.add(13)
       b.discoveredAreaIds.add(14)
@@ -2154,7 +2154,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
       b.knownRumorIds.add(2001)
       for (const qDone of [1020, 1022]) {
         b.retailQuestStates.set(qDone, 4)
-        void b.dispatchBeta('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+        void b.dispatchGameplay('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
       }
       b.discoveredAreaIds.add(16)
     }

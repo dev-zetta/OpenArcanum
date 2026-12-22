@@ -78,12 +78,12 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     for (const qDone of [1010, 1011]) {
       if ((b.retailQuestStates.get(qDone) ?? 0) < 4) {
         b.retailQuestStates.set(qDone, 4)
-        void b.dispatchBeta('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+        void b.dispatchGameplay('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
       }
     }
     if ((b.retailQuestStates.get(1012) ?? 0) < 2) {
       b.retailQuestStates.set(1012, 2)
-      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1012', status: 'accepted' })
+      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1012', status: 'accepted' })
     }
     const rText =
       b.retailQuestLog.rumors['2038'] ??
@@ -111,7 +111,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     if (b.retailStoryState < 15) b.retailStoryState = 15
     if ((b.retailQuestStates.get(1016) ?? 0) < 4) {
       b.retailQuestStates.set(1016, 4)
-      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1016', status: 'completed' })
+      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1016', status: 'completed' })
     }
     b.discoveredAreaIds.add(4)
     const rText =
@@ -141,7 +141,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     if (!b.recordedRumors.includes(rText)) b.recordedRumors.push(rText)
     for (const qDone of [1020, 1022]) {
       b.retailQuestStates.set(qDone, 4)
-      void b.dispatchBeta('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+      void b.dispatchGameplay('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
     }
     b.discoveredAreaIds.add(16)
     const noteText = (
@@ -167,7 +167,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     for (const qAcc of [1022, 1048]) {
       if ((b.retailQuestStates.get(qAcc) ?? 0) < 2) {
         b.retailQuestStates.set(qAcc, 2)
-        void b.dispatchBeta('update-shared-quest', { questId: `quest-${qAcc}`, status: 'accepted' })
+        void b.dispatchGameplay('update-shared-quest', { questId: `quest-${qAcc}`, status: 'accepted' })
       }
     }
     b.pushLog("Read 'The Curse of T'sen-Ang' — Caladon (#4) marked on World Map!")
@@ -183,10 +183,10 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
   if (found.id.includes('DA52E2FD') || lower.includes('terwilliger')) {
     if (b.retailStoryState < 11) b.retailStoryState = 11
     b.retailQuestStates.set(1021, 4)
-    void b.dispatchBeta('update-shared-quest', { questId: 'quest-1021', status: 'completed' })
+    void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1021', status: 'completed' })
     if ((b.retailQuestStates.get(1022) ?? 0) < 2) {
       b.retailQuestStates.set(1022, 2)
-      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1022', status: 'accepted' })
+      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1022', status: 'accepted' })
     }
     b.pushLog("Examined Renford A. Terwilliger's Obituary — author of 'Horror Among the Dark Elves'!")
     b.openWrittenDocument({
@@ -298,7 +298,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     if (b.retailStoryState < 19) b.retailStoryState = 19
     if ((b.retailQuestStates.get(1028) ?? 0) < 2) {
       b.retailQuestStates.set(1028, 2)
-      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1028', status: 'accepted' })
+      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1028', status: 'accepted' })
     }
     b.discoveredAreaIds.add(13)
     b.discoveredAreaIds.add(14)
@@ -478,7 +478,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
   }
 
   if (lower.includes('salve') || lower.includes('potion') || lower.includes('wine') || lower.includes('heal')) {
-    void b.dispatchBeta('rest', { kind: '1-hour' }).catch(() => {})
+    void b.dispatchGameplay('rest', { kind: '1-hour' }).catch(() => {})
     b.pushLog(`Used ${found.label}.`)
     b.scheduleSync(0)
     return { ok: true, action: 'consume', item: found.label }
@@ -499,7 +499,7 @@ export async function learnSpell(b: AuthoritativeGuiBridge,
   if (isSpellKnownInSet(known, def) || b.learnedSpellIds.has(def.spellId)) {
     return { ok: true, spellId: def.spellId, spellName: def.name, college: def.college, tier: def.tier }
   }
-  const res = await b.dispatchBeta('learn-spell', { spellId: def.spellId })
+  const res = await b.dispatchGameplay('learn-spell', { spellId: def.spellId })
   if (!res) {
     return {
       ok: false,
@@ -547,7 +547,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     : [0, 0]
 
   if (def.name === 'Teleport' || def.effectCategory === 'teleport') {
-    const betaRes = await b.dispatchBeta('cast-spell', { spellId: def.spellId })
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId })
     if (!betaRes) {
       return {
         ok: false,
@@ -608,7 +608,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
       }
     }
     const lockTargetId = lockEnt ? String(lockEnt.sourcePath ?? lockEnt.id ?? '') : targetQuery || 'nearest-lock'
-    const betaRes = await b.dispatchBeta('cast-spell', { spellId: def.spellId, targetId: lockTargetId })
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId, targetId: lockTargetId })
     if (!betaRes) {
       return {
         ok: false,
@@ -640,7 +640,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
   }
 
   if (def.name === 'Divine Magic') {
-    const betaRes = await b.dispatchBeta('cast-spell', { spellId: def.spellId })
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId })
     if (!betaRes) {
       return {
         ok: false,
@@ -651,7 +651,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     }
     const snapItems = b.controller.viewModel.snapshot?.actor.inventory ?? []
     for (const it of snapItems) {
-      if (!it.identified) await b.dispatchBeta('identify-item', { itemId: it.id })
+      if (!it.identified) await b.dispatchGameplay('identify-item', { itemId: it.id })
     }
     b.pushLog('Cast Divine Magic — revealed the true nature of all carried artifacts!')
     b.scheduleSync(0)
@@ -724,7 +724,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     }
     const sourceId = String(found.sourcePath ?? found.id ?? '')
     const displayName = b.resolveEntityDisplayName(found)
-    const betaRes = await b.dispatchBeta('cast-spell', { spellId: def.spellId, targetId: sourceId })
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId, targetId: sourceId })
     if (!betaRes) {
       return {
         ok: false,
@@ -842,13 +842,13 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
       }
       if (sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)) {
         b.retailQuestStates.set(1030, 4)
-        void b.dispatchBeta('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
+        void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
         b.retailStoryState = 24
         b.dialogueGlobalFlags.set(2676, 1)
         b.triggerRetailEndgameEpilogue('combat')
       }
-      void b.dispatchBeta('adjust-gold', { delta: 0, xpDelta: xpAwarded })
-      void b.dispatchBeta('npc-attack', {
+      void b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: xpAwarded })
+      void b.dispatchGameplay('npc-attack', {
         targetNpcId: sourceId,
         damage: spellDamage,
         killed: true,
@@ -877,7 +877,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     }
   }
 
-  const betaRes = await b.dispatchBeta('cast-spell', {
+  const betaRes = await b.dispatchGameplay('cast-spell', {
     spellId: def.spellId,
     ...(targetQuery ? { targetId: targetQuery } : {}),
   })
@@ -999,7 +999,7 @@ export async function cancelMaintainedSpell(b: AuthoritativeGuiBridge, instanceI
   const sp = ArcanumHudController.catalogs.spells.find(s => String(s.spellId) === String(target.spellId))
   const spellName = sp?.name ?? `Spell #${target.spellId}`
   const cancelKey = target.instanceId ?? String(target.spellId)
-  const res = await b.dispatchBeta('cancel-maintained-spell', { instanceId: cancelKey })
+  const res = await b.dispatchGameplay('cancel-maintained-spell', { instanceId: cancelKey })
   if (!res) {
     return { ok: false, error: `Failed to cancel maintained spell ${spellName}` }
   }
@@ -1100,7 +1100,7 @@ export function deployMechanicalConstruct(b: AuthoritativeGuiBridge,
   })
   if (spec.name === 'Medical Arachnid') {
     b.poisonLevel = 0
-    void b.dispatchBeta('heal-target', {})
+    void b.dispatchGameplay('heal-target', {})
   }
   b.pushLog(`Deployed ${spec.name} (${spec.hp} HP, +${spec.dmg} mechanical dmg)!`)
   b.scheduleSync(0)
@@ -1143,7 +1143,7 @@ export async function dismissSummonedAlly(b: AuthoritativeGuiBridge, idOrQuery?:
     b.pushLog(`Folded ${ally.name} back into inventory.`)
   } else {
     if (ally.spellInstanceId) {
-      await b.dispatchBeta('cancel-maintained-spell', { instanceId: ally.spellInstanceId }).catch(() => {})
+      await b.dispatchGameplay('cancel-maintained-spell', { instanceId: ally.spellInstanceId }).catch(() => {})
     }
     b.pushLog(`Dismissed ${ally.name}.`)
   }
@@ -1195,7 +1195,7 @@ export async function learnTechDiscipline(b: AuthoritativeGuiBridge,
     return { ok: false, error: `Unknown technological discipline "${raw}"` }
   }
   b.selectedDiscipline = mapped
-  const res = await b.dispatchBeta('learn-tech-degree', { discipline: mapped })
+  const res = await b.dispatchGameplay('learn-tech-degree', { discipline: mapped })
   if (!res) {
     return {
       ok: false,
@@ -1226,7 +1226,7 @@ export async function learnFoundSchematic(b: AuthoritativeGuiBridge,
         s.id.toLowerCase().includes(q)),
   )
   if (!found) return { ok: false, error: `Unknown found schematic "${schematicIdOrQuery}"` }
-  const res = await b.dispatchBeta('learn-found-schematic', { schematicId: found.id })
+  const res = await b.dispatchGameplay('learn-found-schematic', { schematicId: found.id })
   if (!res) {
     return {
       ok: false,
@@ -1287,7 +1287,7 @@ export async function craftRetailOrBetaSchematic(b: AuthoritativeGuiBridge, sche
   }
 
   const manualCount = inv.filter(row => /manual/i.test(row.label)).length
-  const res = await b.dispatchBeta('craft-beta-schematic', {
+  const res = await b.dispatchGameplay('craft-beta-schematic', {
     schematicId: schematic.id,
     grantComponents: [schematic.ingredientA, schematic.ingredientB],
     ...(b.learnedFoundSchematicIds.has(schematic.id) ? { learnFoundFirst: true } : {}),
@@ -1453,10 +1453,10 @@ export async function offerAtPaganAltar(b: AuthoritativeGuiBridge,
     ...(spec.maxHpDelta ? { maxHpDelta: spec.maxHpDelta } : {}),
     ...(spec.maxFatigueDelta ? { maxFatigueDelta: spec.maxFatigueDelta } : {}),
   }
-  let blessingRes = await b.dispatchBeta('grant-blessing', blessingPayload)
+  let blessingRes = await b.dispatchGameplay('grant-blessing', blessingPayload)
   if (!blessingRes) {
     await new Promise(resolve => setTimeout(resolve, 250))
-    blessingRes = await b.dispatchBeta('grant-blessing', blessingPayload)
+    blessingRes = await b.dispatchGameplay('grant-blessing', blessingPayload)
   }
   b.controller.setSelectedTarget({
     id: sourceId || spec.key,
@@ -1473,7 +1473,7 @@ export async function offerAtPaganAltar(b: AuthoritativeGuiBridge,
 
   if (spec.key === 'velorien') {
     b.retailXpEarned += 2500
-    await b.dispatchBeta('adjust-gold', { delta: 0, xpDelta: 2500, fateDelta: 1 })
+    await b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: 2500, fateDelta: 1 })
     b.pushLog(
       'Velorien the All-Father bestows His Supreme Blessing upon you! (+100 HP, +100 FT, +4 DX, +30% DR/MR, +2500 XP, +1 Fate Point)',
     )
@@ -1538,7 +1538,7 @@ export async function toggleWorldPortal(b: AuthoritativeGuiBridge,
   const currentlyOpen = primary.portalOpen === true || Boolean(pBase.flags?.has?.('NoBlock'))
   const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !currentlyOpen
   const portalId = String(primary.sourcePath ?? primary.id ?? q)
-  await b.dispatchBeta('toggle-portal', { portalId, open: nextOpen })
+  await b.dispatchGameplay('toggle-portal', { portalId, open: nextOpen })
 
   const px = pBase.location?.x ?? 0
   const py = pBase.location?.y ?? 0

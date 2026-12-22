@@ -185,7 +185,7 @@ export async function barterRetailMerchant(b: AuthoritativeGuiBridge,
     const offer = (b.latestMerchant?.offers ?? []).find(o => o.itemId === target.id)
     const price = offer?.price ?? b.estimateRetailItemBasePrice(target)
     if (playerGold < price) return { ok: false, action: 'buy', error: `Need ${price} gold (have ${playerGold})` }
-    await b.dispatchBeta('adjust-gold', { delta: -price })
+    await b.dispatchGameplay('adjust-gold', { delta: -price })
     rm.merchantGold += price
     if ((target.quantity ?? 1) > 1) {
       rm.items = rm.items.map(i => (i.id === target.id ? { ...i, quantity: (i.quantity ?? 1) - 1 } : i))
@@ -226,7 +226,7 @@ export async function barterRetailMerchant(b: AuthoritativeGuiBridge,
     sellOffer?.price ?? Math.max(2, Math.round(b.estimateRetailItemBasePrice(sellItem) * 0.5)),
   )
   if (price <= 0) return { ok: false, action: 'sell', error: `${rm.npcName} has no gold left` }
-  await b.dispatchBeta('adjust-gold', { delta: price })
+  await b.dispatchGameplay('adjust-gold', { delta: price })
   rm.merchantGold = Math.max(0, rm.merchantGold - price)
   const lootedIdx = b.lootedRetailItems.findIndex(i => i.id === sellItem.id)
   if (lootedIdx >= 0) {
@@ -429,10 +429,10 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
         b.syncStoryDrivenWorldEntities()
       }
       const status = qState >= 4 ? 'completed' : qState >= 2 ? 'accepted' : 'mentioned'
-      void b.dispatchBeta('update-shared-quest', { questId: `quest-${qId}`, status })
+      void b.dispatchGameplay('update-shared-quest', { questId: `quest-${qId}`, status })
       if (qState >= 4 && prev < 4) {
         b.retailXpEarned += 1000
-        void b.dispatchBeta('adjust-gold', { delta: 0, xpDelta: 1000 })
+        void b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: 1000 })
         b.pushLog(`Completed Quest #${qId} (+1000 XP)!`)
       } else {
         b.pushLog(`Logbook updated: Quest #${qId} (${status}).`)
@@ -476,7 +476,7 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
     if (goldEff) {
       const delta = Number(goldEff[1])
       if (Number.isFinite(delta) && delta !== 0) {
-        void b.dispatchBeta('adjust-gold', { delta })
+        void b.dispatchGameplay('adjust-gold', { delta })
         b.pushLog(`${delta > 0 ? `Received ${delta}` : `Paid ${Math.abs(delta)}`} gold coins.`)
       }
       continue
@@ -485,12 +485,12 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
     if (xpEff) {
       const xpGain = Math.max(25, Number(xpEff[1]) * 100)
       b.retailXpEarned += xpGain
-      void b.dispatchBeta('adjust-gold', { delta: 0, xpDelta: xpGain })
+      void b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: xpGain })
       b.pushLog(`Gained ${xpGain} experience!`)
       continue
     }
     if (/^fp\b/i.test(token)) {
-      void b.dispatchBeta('adjust-gold', { delta: 0, fateDelta: 1 })
+      void b.dispatchGameplay('adjust-gold', { delta: 0, fateDelta: 1 })
       b.pushLog('Earned a Fate Point!')
       continue
     }
@@ -688,7 +688,7 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
           b.pushLog(`${dlg.npcName}: "Apprentice training in ${skMeta.label} costs 100 gold coins."`)
         } else {
           b.localSkillTraining.set(skMeta.id, 'apprentice')
-          void b.dispatchBeta('train-skill', { skillId: skMeta.id, targetTier: 'apprentice' })
+          void b.dispatchGameplay('train-skill', { skillId: skMeta.id, targetTier: 'apprentice' })
           b.pushLog(`Trained as an Apprentice in ${skMeta.label} (-100 gold)!`)
         }
       }
@@ -705,7 +705,7 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
         const cur = b.getEffectiveSkillState(skMeta.id)
         b.localSkillTraining.set(skMeta.id, tierName)
         b.localSkillRanks.set(skMeta.id, Math.max(cur.ranks, minRanks))
-        void b.dispatchBeta('train-skill', {
+        void b.dispatchGameplay('train-skill', {
           skillId: skMeta.id,
           targetTier: tierName,
           freeFromDialogue: true,
@@ -878,7 +878,7 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
   }
   if (scriptId === 1082 && entryLine === 7) {
     b.retailQuestStates.set(1018, 4)
-    void b.dispatchBeta('update-shared-quest', { questId: 'quest-1018', status: 'completed' })
+    void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1018', status: 'completed' })
     b.activeRetailDialogue = null
     await b.transitionToSubMap('Qintarra', 2030, 2007, 'Qintarra — Elven Treetop City')
     b.scheduleSync(0)
@@ -1011,11 +1011,11 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
     b.retailQuestStates.set(1028, 4)
     if (scriptId === 1171) {
       b.retailQuestStates.set(1111, 2)
-      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1051', status: 'completed' })
-      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1111', status: 'accepted' })
+      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1051', status: 'completed' })
+      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1111', status: 'accepted' })
     } else {
       b.retailQuestStates.set(1029, 2)
-      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1029', status: 'accepted' })
+      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1029', status: 'accepted' })
     }
     await b.transitionToSubMap('Void', 1180, 1055, 'The Void — Arrival Island')
     b.pushLog(
@@ -1072,8 +1072,8 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
       if (b.retailStoryState < 22) b.retailStoryState = 22
       b.retailQuestStates.set(1111, 4)
       b.retailQuestStates.set(1030, 2)
-      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1111', status: 'completed' })
-      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1030', status: 'accepted' })
+      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1111', status: 'completed' })
+      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1030', status: 'accepted' })
       b.syncStoryDrivenWorldEntities()
       b.activeRetailDialogue.nodeId = 655
       const r655 = b.activeRetailDialogue.records.find(r => r.id === 655)
@@ -1136,10 +1136,10 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
       const kerghanId = b.activeRetailDialogue?.npcSourceId
       b.activeRetailDialogue = null
       b.retailQuestStates.set(1030, 4)
-      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
+      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
       b.retailStoryState = 24
       b.retailXpEarned += 5000
-      void b.dispatchBeta('adjust-gold', { delta: 0, xpDelta: 5000, fateDelta: 1 })
+      void b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: 5000, fateDelta: 1 })
       const entities = (b.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } })
         .world?.entityManager?.entities
       if (entities) {
@@ -1182,7 +1182,7 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
       b.activeRetailDialogue = null
       if ((b.retailQuestStates.get(1030) ?? 0) < 2) {
         b.retailQuestStates.set(1030, 2)
-        void b.dispatchBeta('update-shared-quest', { questId: 'quest-1030', status: 'accepted' })
+        void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1030', status: 'accepted' })
       }
       b.dialogueGlobalFlags.set(2066, 1)
       b.pushLog('Kerghan the Terrible rises in necrotic fury — final battle for the fate of Arcanum!')
@@ -1193,7 +1193,7 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
     if (entryLine === 101) {
       b.activeRetailDialogue = null
       b.retailQuestStates.set(1031, 4)
-      void b.dispatchBeta('update-shared-quest', { questId: 'quest-1031', status: 'completed' })
+      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1031', status: 'completed' })
       b.retailStoryState = 24
       b.triggerRetailEndgameEpilogue('dark-alliance')
       b.scheduleSync(0)

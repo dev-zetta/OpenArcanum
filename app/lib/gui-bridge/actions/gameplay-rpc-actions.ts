@@ -3,7 +3,7 @@ import type { ItemRow } from '../../../types/runtime'
 import type { WrittenDocumentView } from '../types'
 
 export interface BetaRpcActionHost {
-  readonly dispatchBeta: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
+  readonly dispatchGameplay: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
   readonly pushLog: (message: string) => void
   readonly scheduleSync: (delayMs?: number) => void
   readonly openWrittenDocument: (doc: WrittenDocumentView) => void
@@ -49,7 +49,7 @@ export class BetaRpcActions {
     readonly wearingFineAttire?: boolean
     readonly followerAlignment?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('adjust-social', {
+    const res = (await this.host.dispatchGameplay('adjust-social', {
       ...(typeof options.alignmentDelta === 'number' ? { alignmentDelta: options.alignmentDelta } : {}),
       ...(options.npcId ? { npcId: options.npcId } : {}),
       ...(typeof options.reactionDelta === 'number' ? { reactionDelta: options.reactionDelta } : {}),
@@ -78,7 +78,7 @@ export class BetaRpcActions {
 
   async dropGroundItem(itemName: string, weight: number): Promise<Record<string, unknown>> {
     const cleanWeight = Math.max(0, Math.trunc(weight))
-    const res = (await this.host.dispatchBeta('drop-ground-item', { itemName, weight: cleanWeight })) as {
+    const res = (await this.host.dispatchGameplay('drop-ground-item', { itemName, weight: cleanWeight })) as {
       dropped?: { id: string; name: string; weight: number }
       groundItemCount?: number
     } | null
@@ -92,7 +92,7 @@ export class BetaRpcActions {
   }
 
   async pickupGroundItem(itemQuery: string): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('pickup-ground-item', {
+    const res = (await this.host.dispatchGameplay('pickup-ground-item', {
       itemName: itemQuery,
       carriedWeight: this.host.getExtraCarriedStone(),
     })) as {
@@ -118,7 +118,7 @@ export class BetaRpcActions {
   ): Promise<Record<string, unknown>> {
     const equippedWeapon = this.host.getUnifiedInventoryItems().find(i => i.equippedSlot === 'weapon')
     const unarmed = !equippedWeapon
-    const res = (await this.host.dispatchBeta('bash-object', {
+    const res = (await this.host.dispatchGameplay('bash-object', {
       objectId: objectId.trim() || 'door:locked',
       ...(typeof options?.damage === 'number' ? { damage: options.damage } : {}),
       ...(options?.material ? { material: options.material } : {}),
@@ -148,7 +148,7 @@ export class BetaRpcActions {
   }
 
   async tickPoisonStatus(options?: { readonly applyPoison?: number; readonly ticks?: number; readonly cure?: boolean }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('poison-tick', {
+    const res = (await this.host.dispatchGameplay('poison-tick', {
       ...(typeof options?.applyPoison === 'number' ? { applyPoison: options.applyPoison } : {}),
       ...(typeof options?.ticks === 'number' ? { ticks: options.ticks } : {}),
       ...(options?.cure === true ? { cure: true } : {}),
@@ -171,7 +171,7 @@ export class BetaRpcActions {
     readonly capacity?: number
     readonly reserve?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('reload-weapon', {
+    const res = (await this.host.dispatchGameplay('reload-weapon', {
       ...(options?.weaponId ? { weaponId: options.weaponId } : {}),
       ...(options?.ammoKind ? { ammoKind: options.ammoKind } : {}),
       ...(typeof options?.capacity === 'number' ? { capacity: options.capacity } : {}),
@@ -195,7 +195,7 @@ export class BetaRpcActions {
     readonly reputation?: string
     readonly openReader?: boolean
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('publish-headline', {
+    const res = (await this.host.dispatchGameplay('publish-headline', {
       title: options.title,
       ...(options.body ? { body: options.body } : {}),
       ...(options.reputation ? { reputation: options.reputation } : {}),
@@ -230,7 +230,7 @@ export class BetaRpcActions {
     readonly targetId?: string
     readonly targets?: readonly string[]
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('throw-explosive', {
+    const res = (await this.host.dispatchGameplay('throw-explosive', {
       ...(options.grenadeName ? { grenadeName: options.grenadeName } : {}),
       ...(options.targetId ? { targetId: options.targetId } : {}),
       ...(options.targets ? { targets: options.targets } : {}),
@@ -255,7 +255,7 @@ export class BetaRpcActions {
   }
 
   async refreshMerchantStock(options?: { readonly merchantId?: string; readonly advanceHours?: number; readonly force?: boolean }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('refresh-merchant-stock', {
+    const res = (await this.host.dispatchGameplay('refresh-merchant-stock', {
       ...(options?.merchantId ? { merchantId: options.merchantId } : {}),
       ...(typeof options?.advanceHours === 'number' ? { advanceHours: options.advanceHours } : {}),
       ...(options?.force === true ? { force: true } : {}),
@@ -273,7 +273,7 @@ export class BetaRpcActions {
 
   async recruitAuthoritativeFollower(name: string, options?: { readonly alignment?: number; readonly exemptFromCap?: boolean }): Promise<Record<string, unknown>> {
     const cleanName = name.trim() || 'Virgil'
-    const res = (await this.host.dispatchBeta('recruit-follower', {
+    const res = (await this.host.dispatchGameplay('recruit-follower', {
       name: cleanName,
       ...(typeof options?.alignment === 'number' ? { alignment: options.alignment } : {}),
       ...(options?.exemptFromCap === true ? { exemptFromCap: true } : {}),
@@ -299,7 +299,7 @@ export class BetaRpcActions {
 
   async dismissAuthoritativeFollower(name: string): Promise<Record<string, unknown>> {
     const cleanName = name.trim()
-    const res = (await this.host.dispatchBeta('dismiss-follower', { name: cleanName })) as { dismissed?: { name: string } } | null
+    const res = (await this.host.dispatchGameplay('dismiss-follower', { name: cleanName })) as { dismissed?: { name: string } } | null
     if (res?.dismissed) {
       this.host.getRecruitedNpcNames().delete(res.dismissed.name)
       this.host.getRecruitedFollowerOrders().delete(res.dismissed.name)
@@ -310,7 +310,7 @@ export class BetaRpcActions {
   }
 
   async evaluateItemAptitude(itemName: string, options?: { readonly affinity?: 'magick' | 'tech' | 'neutral'; readonly aptitudeOverride?: number }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-item-aptitude', {
+    const res = (await this.host.dispatchGameplay('evaluate-item-aptitude', {
       itemName: itemName.trim() || 'Arcane Sword',
       ...(options?.affinity ? { affinity: options.affinity } : {}),
       ...(typeof options?.aptitudeOverride === 'number' ? { aptitudeOverride: options.aptitudeOverride } : {}),
@@ -338,7 +338,7 @@ export class BetaRpcActions {
     readonly bribeCost?: number
     readonly intelligenceOverride?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-dialogue-check', {
+    const res = (await this.host.dispatchGameplay('evaluate-dialogue-check', {
       ...(options.checkKind ? { checkKind: options.checkKind } : {}),
       ...(typeof options.difficulty === 'number' ? { difficulty: options.difficulty } : {}),
       ...(typeof options.bribeCost === 'number' ? { bribeCost: options.bribeCost } : {}),
@@ -356,7 +356,7 @@ export class BetaRpcActions {
     readonly itemName?: string
     readonly method?: 'wise-woman' | 'divine-magic' | 'scroll'
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('identify-gear', {
+    const res = (await this.host.dispatchGameplay('identify-gear', {
       ...(options.itemId ? { itemId: options.itemId } : {}),
       ...(options.itemName ? { itemName: options.itemName } : {}),
       ...(options.method ? { method: options.method } : {}),
@@ -379,7 +379,7 @@ export class BetaRpcActions {
     readonly cost?: number
     readonly recharge?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('consume-tech-charge', {
+    const res = (await this.host.dispatchGameplay('consume-tech-charge', {
       ...(options.deviceName ? { deviceName: options.deviceName } : {}),
       ...(options.chargeKind ? { chargeKind: options.chargeKind } : {}),
       ...(typeof options.cost === 'number' ? { cost: options.cost } : {}),
@@ -405,7 +405,7 @@ export class BetaRpcActions {
     readonly aptitudeOverride?: number
     readonly openViewer?: boolean
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-ending-epilogue', {
+    const res = (await this.host.dispatchGameplay('evaluate-ending-epilogue', {
       ...(options?.kerghanOutcome ? { kerghanOutcome: options.kerghanOutcome } : {}),
       ...(typeof options?.alignmentOverride === 'number' ? { alignmentOverride: options.alignmentOverride } : {}),
       ...(typeof options?.aptitudeOverride === 'number' ? { aptitudeOverride: options.aptitudeOverride } : {}),
@@ -434,7 +434,7 @@ export class BetaRpcActions {
     readonly witnessed?: boolean
     readonly witnessName?: string
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('commit-crime', {
+    const res = (await this.host.dispatchGameplay('commit-crime', {
       ...(options?.town ? { town: options.town } : {}),
       ...(options?.crimeKind ? { crimeKind: options.crimeKind } : {}),
       ...(typeof options?.witnessed === 'boolean' ? { witnessed: options.witnessed } : {}),
@@ -463,7 +463,7 @@ export class BetaRpcActions {
     readonly method?: 'pay-fine' | 'bribe' | 'persuade'
     readonly persuasionOverride?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('resolve-bounty', {
+    const res = (await this.host.dispatchGameplay('resolve-bounty', {
       ...(options?.town ? { town: options.town } : {}),
       ...(options?.method ? { method: options.method } : {}),
       ...(typeof options?.persuasionOverride === 'number' ? { persuasionOverride: options.persuasionOverride } : {}),
@@ -498,7 +498,7 @@ export class BetaRpcActions {
     readonly recharge?: number
     readonly aptitudeOverride?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('use-arcane-item', {
+    const res = (await this.host.dispatchGameplay('use-arcane-item', {
       ...(options?.itemName ? { itemName: options.itemName } : {}),
       ...(options?.kind ? { kind: options.kind } : {}),
       ...(options?.spellName ? { spellName: options.spellName } : {}),
@@ -538,7 +538,7 @@ export class BetaRpcActions {
     readonly ticks?: number
     readonly intelligenceOverride?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('tick-maintained-spells', {
+    const res = (await this.host.dispatchGameplay('tick-maintained-spells', {
       ...(options?.action ? { action: options.action } : {}),
       ...(options?.spellName ? { spellName: options.spellName } : {}),
       ...(typeof options?.upkeepPerTick === 'number' ? { upkeepPerTick: options.upkeepPerTick } : {}),
@@ -583,7 +583,7 @@ export class BetaRpcActions {
     readonly repair?: number
     readonly unbreakable?: boolean
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('degrade-equipment', {
+    const res = (await this.host.dispatchGameplay('degrade-equipment', {
       ...(options?.itemName ? { itemName: options.itemName } : {}),
       ...(options?.targetMaterial ? { targetMaterial: options.targetMaterial } : {}),
       ...(typeof options?.wear === 'number' ? { wear: options.wear } : {}),
@@ -616,7 +616,7 @@ export class BetaRpcActions {
     readonly lightSource?: 'none' | 'torch' | 'lantern' | 'illuminate' | 'helm-of-light'
     readonly prowling?: boolean
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-lighting', {
+    const res = (await this.host.dispatchGameplay('evaluate-lighting', {
       ...(options?.ambientLight ? { ambientLight: options.ambientLight } : {}),
       ...(options?.lightSource ? { lightSource: options.lightSource } : {}),
       ...(typeof options?.prowling === 'boolean' ? { prowling: options.prowling } : {}),
@@ -639,7 +639,7 @@ export class BetaRpcActions {
   }
 
   async grantPartyXp(options?: { readonly xp?: number; readonly source?: string }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('grant-party-xp', {
+    const res = (await this.host.dispatchGameplay('grant-party-xp', {
       ...(typeof options?.xp === 'number' ? { xp: options.xp } : {}),
       ...(options?.source ? { source: options.source } : {}),
     })) as {
@@ -670,7 +670,7 @@ export class BetaRpcActions {
     readonly ranksOverride?: number
     readonly trainingOverride?: 'none' | 'apprentice' | 'expert' | 'master'
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('perform-backstab', {
+    const res = (await this.host.dispatchGameplay('perform-backstab', {
       ...(options?.targetName ? { targetName: options.targetName } : {}),
       ...(options?.weaponKind ? { weaponKind: options.weaponKind } : {}),
       ...(typeof options?.behindTarget === 'boolean' ? { behindTarget: options.behindTarget } : {}),
@@ -700,7 +700,7 @@ export class BetaRpcActions {
   }
 
   async evaluateRumors(options?: { readonly town?: string; readonly reaction?: number }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-rumors', {
+    const res = (await this.host.dispatchGameplay('evaluate-rumors', {
       ...(options?.town ? { town: options.town } : {}),
       ...(typeof options?.reaction === 'number' ? { reaction: options.reaction } : {}),
     })) as {
@@ -725,7 +725,7 @@ export class BetaRpcActions {
     readonly resistance?: number
     readonly armorClass?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('resolve-damage-resistance', {
+    const res = (await this.host.dispatchGameplay('resolve-damage-resistance', {
       ...(options?.channel ? { channel: options.channel } : {}),
       ...(typeof options?.rawDamage === 'number' ? { rawDamage: options.rawDamage } : {}),
       ...(typeof options?.resistance === 'number' ? { resistance: options.resistance } : {}),
@@ -755,7 +755,7 @@ export class BetaRpcActions {
     readonly trainingOverride?: 'none' | 'apprentice' | 'expert' | 'master'
     readonly roll?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-pickpocket-risk', {
+    const res = (await this.host.dispatchGameplay('evaluate-pickpocket-risk', {
       ...(options?.targetName ? { targetName: options.targetName } : {}),
       ...(typeof options?.itemWeight === 'number' ? { itemWeight: options.itemWeight } : {}),
       ...(typeof options?.targetPerception === 'number' ? { targetPerception: options.targetPerception } : {}),
@@ -788,7 +788,7 @@ export class BetaRpcActions {
     readonly offering?: string
     readonly forceChain?: boolean
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-pagan-altar', {
+    const res = (await this.host.dispatchGameplay('evaluate-pagan-altar', {
       ...(options?.god ? { god: options.god } : {}),
       ...(options?.offering ? { offering: options.offering } : {}),
       ...(options?.forceChain ? { forceChain: true } : {}),
@@ -818,7 +818,7 @@ export class BetaRpcActions {
     readonly ranksOverride?: number
     readonly trainingOverride?: 'none' | 'apprentice' | 'expert' | 'master'
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-throwing-range', {
+    const res = (await this.host.dispatchGameplay('evaluate-throwing-range', {
       ...(options?.weaponName ? { weaponName: options.weaponName } : {}),
       ...(typeof options?.distanceTiles === 'number' ? { distanceTiles: options.distanceTiles } : {}),
       ...(typeof options?.strengthOverride === 'number' ? { strengthOverride: options.strengthOverride } : {}),
@@ -848,7 +848,7 @@ export class BetaRpcActions {
     readonly itemName?: string
     readonly slot?: string
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-hex-curse', {
+    const res = (await this.host.dispatchGameplay('evaluate-hex-curse', {
       ...(options?.action ? { action: options.action } : {}),
       ...(options?.itemName ? { itemName: options.itemName } : {}),
       ...(options?.slot ? { slot: options.slot } : {}),
@@ -880,7 +880,7 @@ export class BetaRpcActions {
     readonly trapId?: string
     readonly targetName?: string
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('deploy-mechanical-trap', {
+    const res = (await this.host.dispatchGameplay('deploy-mechanical-trap', {
       ...(options?.action ? { action: options.action } : {}),
       ...(options?.trapName ? { trapName: options.trapName } : {}),
       ...(options?.trapId ? { trapId: options.trapId } : {}),
@@ -916,7 +916,7 @@ export class BetaRpcActions {
     readonly members?: readonly string[]
     readonly needBidder?: string
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('distribute-coop-loot', {
+    const res = (await this.host.dispatchGameplay('distribute-coop-loot', {
       ...(options?.mode ? { mode: options.mode } : {}),
       ...(typeof options?.goldAmount === 'number' ? { goldAmount: options.goldAmount } : {}),
       ...(options?.itemName ? { itemName: options.itemName } : {}),
@@ -947,7 +947,7 @@ export class BetaRpcActions {
     readonly disintegrated?: boolean
     readonly targetAptitude?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('conjure-spirit', {
+    const res = (await this.host.dispatchGameplay('conjure-spirit', {
       ...(options?.corpseName ? { corpseName: options.corpseName } : {}),
       ...(options?.disintegrated ? { disintegrated: true } : {}),
       ...(typeof options?.targetAptitude === 'number' ? { targetAptitude: options.targetAptitude } : {}),
@@ -967,7 +967,7 @@ export class BetaRpcActions {
   }
 
   async craftUpgrade(options?: { readonly schematic?: string; readonly expertise?: number }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('craft-upgrade', {
+    const res = (await this.host.dispatchGameplay('craft-upgrade', {
       ...(options?.schematic ? { schematic: options.schematic } : {}),
       ...(typeof options?.expertise === 'number' ? { expertise: options.expertise } : {}),
     })) as {
@@ -993,7 +993,7 @@ export class BetaRpcActions {
     readonly hour?: number
     readonly isShopkeeper?: boolean
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-schedule', {
+    const res = (await this.host.dispatchGameplay('evaluate-schedule', {
       ...(options?.npcName ? { npcName: options.npcName } : {}),
       ...(typeof options?.hour === 'number' ? { hour: options.hour } : {}),
       ...(typeof options?.isShopkeeper === 'boolean' ? { isShopkeeper: options.isShopkeeper } : {}),
@@ -1017,7 +1017,7 @@ export class BetaRpcActions {
     readonly targetKind?: 'item' | 'lever' | 'door'
     readonly distanceTiles?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('cast-telekinesis', {
+    const res = (await this.host.dispatchGameplay('cast-telekinesis', {
       ...(options?.targetName ? { targetName: options.targetName } : {}),
       ...(options?.targetKind ? { targetKind: options.targetKind } : {}),
       ...(typeof options?.distanceTiles === 'number' ? { distanceTiles: options.distanceTiles } : {}),
@@ -1046,7 +1046,7 @@ export class BetaRpcActions {
     readonly incomingSpell?: boolean
     readonly decoys?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-illusion-defense', {
+    const res = (await this.host.dispatchGameplay('evaluate-illusion-defense', {
       ...(options?.defenseKind ? { defenseKind: options.defenseKind } : {}),
       ...(typeof options?.attackerPerception === 'number' ? { attackerPerception: options.attackerPerception } : {}),
       ...(options?.attackerSeeInvisible ? { attackerSeeInvisible: true } : {}),
@@ -1073,14 +1073,14 @@ export class BetaRpcActions {
   }
 
   async snapshotExtendedSummary(): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('snapshot-extended-summary', {})) as Record<string, unknown> | null
+    const res = (await this.host.dispatchGameplay('snapshot-extended-summary', {})) as Record<string, unknown> | null
     return { ok: Boolean(res), ...(res ?? {}) }
   }
 
   async evaluateWeather(options?: {
     readonly weather?: 'clear' | 'overcast' | 'rain' | 'storm' | 'fog'
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-weather', {
+    const res = (await this.host.dispatchGameplay('evaluate-weather', {
       ...(options?.weather ? { weather: options.weather } : {}),
     })) as {
       weather?: string
@@ -1109,7 +1109,7 @@ export class BetaRpcActions {
     readonly alignmentDelta?: number
     readonly reactionDelta?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('record-reputation', {
+    const res = (await this.host.dispatchGameplay('record-reputation', {
       ...(options?.action ? { action: options.action } : {}),
       ...(options?.reputationId ? { reputationId: options.reputationId } : {}),
       ...(options?.title ? { title: options.title } : {}),
@@ -1134,7 +1134,7 @@ export class BetaRpcActions {
     readonly label?: string
     readonly logText?: string
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('apply-blessing-or-curse', {
+    const res = (await this.host.dispatchGameplay('apply-blessing-or-curse', {
       ...(options?.action ? { action: options.action } : {}),
       ...(options?.kind ? { kind: options.kind } : {}),
       ...(options?.entryId ? { entryId: options.entryId } : {}),
@@ -1158,7 +1158,7 @@ export class BetaRpcActions {
     readonly unlockedLocation?: string
     readonly firstReadXp?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('read-written-document', {
+    const res = (await this.host.dispatchGameplay('read-written-document', {
       ...(options?.docId ? { docId: options.docId } : {}),
       ...(options?.docKind ? { docKind: options.docKind } : {}),
       ...(options?.title ? { title: options.title } : {}),
@@ -1177,7 +1177,7 @@ export class BetaRpcActions {
     readonly action?: 'check' | 'grant'
     readonly baseFatigueCost?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-college-mastery', {
+    const res = (await this.host.dispatchGameplay('evaluate-college-mastery', {
       ...(options?.college ? { college: options.college } : {}),
       ...(options?.action ? { action: options.action } : {}),
       ...(typeof options?.baseFatigueCost === 'number' ? { baseFatigueCost: options.baseFatigueCost } : {}),
@@ -1201,7 +1201,7 @@ export class BetaRpcActions {
     readonly attackDamage?: number
     readonly upkeepFatigue?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('command-summoned-ally', {
+    const res = (await this.host.dispatchGameplay('command-summoned-ally', {
       ...(options?.action ? { action: options.action } : {}),
       ...(options?.allyId ? { allyId: options.allyId } : {}),
       ...(options?.name ? { name: options.name } : {}),
@@ -1233,7 +1233,7 @@ export class BetaRpcActions {
     readonly salvesRemaining?: number
     readonly manaFatigue?: number
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-companion-ai-turn', {
+    const res = (await this.host.dispatchGameplay('evaluate-companion-ai-turn', {
       ...(options?.companionName ? { companionName: options.companionName } : {}),
       ...(typeof options?.aptitude === 'number' ? { aptitude: options.aptitude } : {}),
       ...(options?.role ? { role: options.role } : {}),
@@ -1261,7 +1261,7 @@ export class BetaRpcActions {
     readonly alliedFactionIds?: readonly string[]
     readonly rivalFactionIds?: readonly string[]
   }): Promise<Record<string, unknown>> {
-    const res = (await this.host.dispatchBeta('evaluate-faction-standing', {
+    const res = (await this.host.dispatchGameplay('evaluate-faction-standing', {
       ...(options?.action ? { action: options.action } : {}),
       ...(options?.factionId ? { factionId: options.factionId } : {}),
       ...(options?.factionName ? { factionName: options.factionName } : {}),
