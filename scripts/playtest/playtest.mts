@@ -257,7 +257,7 @@ async function cliMain(): Promise<void> {
   const { values } = parseArgs({
     args: process.argv.slice(3),
     options: {
-      show: { type: 'boolean', default: false },
+      show: { type: 'boolean', default: true },
       mode: { type: 'string', default: 'pregen' },
       'pregen-index': { type: 'string', default: '0' },
       'hero-name': { type: 'string' },
