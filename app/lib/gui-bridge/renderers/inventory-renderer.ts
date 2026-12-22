@@ -442,7 +442,8 @@ export function renderLootModal(ctx: InventoryRendererHost): void {
   if (!lootWin) return
   lootWin.element?.setAttribute('data-arcanum-window', 'loot')
 
-  const hdrHost = ensureOverlayHost(lootWin, 'loot-header', { left: 124, top: 42, width: 220, height: 54 })
+  // Populate the authentic Arcanum [183, 33] 64x64 brass-framed lootIcon slot
+  const lootIconWidget = ctx.client.guiManager.findWidget('lootWin.lootIcon')
   const containerItems = (ctx.latestContainer?.items ?? []).map(ci => ({
     ...ci,
     label: ctx.enrichItemLabel(ci.label, ci.prototypeId, ci.id),
@@ -453,23 +454,38 @@ export function renderLootModal(ctx: InventoryRendererHost): void {
       : ctx.latestContainer?.kind === 'corpse'
         ? 'Corpse'
         : 'Container'
+
+  if (lootIconWidget) {
+    lootIconWidget.show()
+    if (lootIconWidget.element instanceof HTMLElement) {
+      const corpsePortrait =
+        ctx.latestContainer?.kind === 'corpse'
+          ? (ctx.client.guiManager.getPortrait?.('hum1')?.assetUrl ?? 'asset://gui/portraits/hum1.png')
+          : null
+      if (corpsePortrait) {
+        lootIconWidget.element.style.backgroundImage = `url("${encodeURI(corpsePortrait)}")`
+        lootIconWidget.element.style.backgroundSize = '64px 64px'
+        lootIconWidget.element.style.backgroundPosition = '0px 0px'
+        lootIconWidget.element.style.width = '64px'
+        lootIconWidget.element.style.height = '64px'
+      } else {
+        lootIconWidget.setSprite('ContainerIcon')
+        lootIconWidget.element.style.backgroundSize = ''
+      }
+    }
+  }
+
+  // Place container title cleanly in the wood strip above the 10x8 grid (`top: 112`),
+  // with zero overlap against the [16, 17] porthole or [183, 33] lootIcon frame.
+  // The authentic Arcanum TakeAllButt button at [292, 340] handles Take All.
+  const hdrHost = ensureOverlayHost(lootWin, 'loot-header', { left: 10, top: 112, width: 316, height: 22 })
   if (hdrHost) {
     setOverlayHtml(
       hdrHost,
-      `
-      <div class="oa-pdoll-summary">
-        <div>${escapeHtml(containerTitle)} (${containerItems.length} items)</div>
-        <div class="oa-drum-target-actions" style="margin-top:2px;gap:4px">
-          <span>Click item to transfer</span>
-          ${containerItems.length > 0 ? `<button type="button" class="oa-sprite-mini-btn" data-loot-take-all="1" title="Take all items from ${escapeHtml(containerTitle)}">Take All</button>` : ''}
-        </div>
+      `<div class="oa-pdoll-summary" style="display:flex;justify-content:space-between;align-items:center;padding:0 4px;font-size:11px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+        <span style="color:#f4e6c1;font-weight:700">${escapeHtml(containerTitle)} (${containerItems.length})</span>
+        <span style="color:#c9b88e;font-size:10px">Click or drag to transfer</span>
       </div>`,
-      () => {
-        hdrHost.querySelector<HTMLButtonElement>('[data-loot-take-all]')?.addEventListener('click', e => {
-          e.stopPropagation()
-          void ctx.lootCurrentContainer('take-all')
-        })
-      },
     )
   }
 

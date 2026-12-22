@@ -1271,6 +1271,28 @@
   color: #f4eedc;
 }
 
+.oa-drum-npc-portrait {
+  position: absolute;
+  left: 11px;
+  top: 19px;
+  width: 64px;
+  height: 64px;
+  border: 1px solid #6b532f;
+  background: #0b0907;
+  box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.85);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+}
+
 .oa-drum-npc-title {
   font-size: 14px;
   font-weight: 700;

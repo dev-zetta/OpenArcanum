@@ -875,7 +875,7 @@ export default class ClientEngine extends ClientNetwork {
   declare authorityState: AuthoritySnapshot
   declare authorityReceivedAt: number
   authorityPlayerMoveReceivedAt: number | undefined = undefined
-  authorityVisualMove: { commandId: number; progress: number } | null = null
+  authorityVisualMove: { commandId: number; progress: number; lastTs: number; lastX: number; lastY: number } | null = null
   declare ownershipCommandSignature: string
   declare authorityAnimation: string
   authorityAppearance?: ActorAppearance

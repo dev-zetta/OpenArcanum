@@ -1777,28 +1777,39 @@ export function updateAuthorityPresentation(self: ClientEngine) {
     return
   }
   const movement = actor.movement
-  if (!movement) self.authorityVisualMove = null
+  const now = performance.now()
+  const paused = Boolean(self.authorityState?.pause?.paused)
   let x = actor.location[0],
     y = actor.location[1]
   const path = movement?.path || self.authorityLastPath
   const combat = self.combatProjection?.actors.find(row => row.id === self.player.id)
+  let frameDtMs = 16.67
+
   if (path && path.length > 1) {
     if (movement && movement.durationMs > 0) {
-      // Extrapolate smoothly across planned path segments while keeping progress
-      // monotonic so IPC arrival jitter never jerks the sprite backward or stalls at tile edges.
-      const paused = Boolean(self.authorityState?.pause?.paused)
+      // Velocity-continuous 60 FPS path interpolation: advance smoothly by frameDt
+      // and gently steer toward the authoritative server clock (0.75x..1.45x) so
+      // snapshot arrival jitter never freezes the sprite or teleports across tiles.
       const moveReceivedAt = self.authorityPlayerMoveReceivedAt ?? self.authorityReceivedAt
-      const maxLag = Math.max(150, movement.durationMs)
-      const lag = paused ? 0 : Math.min(maxLag, Math.max(0, performance.now() - moveReceivedAt))
+      const maxLag = Math.max(250, movement.durationMs * 1.5)
+      const lag = paused ? 0 : Math.min(maxLag, Math.max(0, now - moveReceivedAt))
       const baseProgress = movement.index + movement.elapsedMs / movement.durationMs
-      let progress = paused
+      const targetProgress = paused
         ? Math.min(movement.index + 1, baseProgress)
-        : Math.min(path.length - 1, movement.index + 1.85, baseProgress + lag / movement.durationMs)
+        : Math.min(path.length - 1, baseProgress + lag / movement.durationMs)
+
+      let progress = targetProgress
       if (!paused && self.authorityVisualMove?.commandId === movement.commandId) {
         const prior = self.authorityVisualMove.progress
-        if (progress < prior && prior - progress < 0.75) progress = prior
+        frameDtMs = Math.min(50, Math.max(1, now - self.authorityVisualMove.lastTs))
+        const err = targetProgress - prior
+        if (Math.abs(err) > 1.75) {
+          progress = targetProgress
+        } else {
+          const rate = Math.max(0.75, Math.min(1.45, 1 + err * 1.5))
+          progress = Math.min(path.length - 1, prior + (frameDtMs / movement.durationMs) * rate)
+        }
       }
-      self.authorityVisualMove = paused ? null : { commandId: movement.commandId, progress }
       const seg = Math.min(path.length - 2, Math.max(0, Math.floor(progress)))
       const fraction = Math.max(0, Math.min(1, progress - seg))
       const p0 = path[seg]!,
@@ -1806,18 +1817,44 @@ export function updateAuthorityPresentation(self: ClientEngine) {
       sprite.stage = String(Location.velocityToDirection({ x: p1[0] - p0[0], y: p1[1] - p0[1] }))
       x = p0[0] + (p1[0] - p0[0]) * fraction
       y = p0[1] + (p1[1] - p0[1]) * fraction
+      self.authorityVisualMove = paused
+        ? null
+        : { commandId: movement.commandId, progress, lastTs: now, lastX: x, lastY: y }
     } else {
       const index = movement ? Math.min(movement.index, path.length - 2) : path.length - 2
       const p0 = path[index]!,
         p1 = path[index + 1]!
       sprite.stage = String(Location.velocityToDirection({ x: p1[0] - p0[0], y: p1[1] - p0[1] }))
+      // Smoothly glide any remaining sub-tile distance on the final arrival step
+      // instead of snapping to the integer tile in a single frame.
+      if (!paused && self.authorityVisualMove) {
+        frameDtMs = Math.min(50, Math.max(1, now - self.authorityVisualMove.lastTs))
+        const rem = Math.hypot(x - self.authorityVisualMove.lastX, y - self.authorityVisualMove.lastY)
+        if (rem > 0.02 && rem <= 1.5) {
+          const alpha = 1 - Math.exp(-frameDtMs / 35)
+          x = self.authorityVisualMove.lastX + (x - self.authorityVisualMove.lastX) * alpha
+          y = self.authorityVisualMove.lastY + (y - self.authorityVisualMove.lastY) * alpha
+          self.authorityVisualMove = {
+            ...self.authorityVisualMove,
+            lastTs: now,
+            lastX: x,
+            lastY: y,
+          }
+        } else {
+          self.authorityVisualMove = null
+        }
+      } else {
+        self.authorityVisualMove = null
+      }
     }
+  } else {
+    self.authorityVisualMove = null
   }
   const facing = self.combatDirection(combat)
   if (facing) sprite.stage = facing
   if (!sprite.loading) sprite.setFrame(sprite.frame)
   sprite.setPosition(x * 40, y * 40)
-  if (movement && !self.authorityState?.pause?.paused) {
+  if ((movement || self.authorityVisualMove) && !paused) {
     const vp = self.scene?.renderer?.viewport
     const scr = self.scene?.pixi?.screen
     if (
@@ -1841,8 +1878,9 @@ export function updateAuthorityPresentation(self: ClientEngine) {
       if (sy < minY) dy = minY - sy
       else if (sy > maxY) dy = maxY - sy
       if (dx !== 0 || dy !== 0) {
-        vp.x += dx * 0.25
-        vp.y += dy * 0.25
+        const camAlpha = 1 - Math.exp(-frameDtMs / 110)
+        vp.x += dx * camAlpha
+        vp.y += dy * camAlpha
       }
     }
   }

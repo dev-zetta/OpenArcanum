@@ -1201,11 +1201,22 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
     if (ftFillEl instanceof HTMLElement) ftFillEl.style.width = `${ftBarWidth}px`
 
     const iconWidget = mgr.findWidget('dialogPanel.currentIcon')
-    const portraitUrl = b.resolveNpcPortraitUrl(speakerName, '')
+    let portraitUrl: string | null = null
+    const isItemOrContainer = Boolean(isNonLivingTarget && target && target.kind !== 'corpse')
+    if (isItemOrContainer && target) {
+      const itemVis = b.resolveItemVisual({ label: target.name })
+      portraitUrl = itemVis.url || null
+    } else {
+      const fallbackPort = /wolf|hound|dog/i.test(speakerName) ? 'npcdog' : 'hum1'
+      portraitUrl = b.resolveNpcPortraitUrl(speakerName, fallbackPort) ?? `asset://gui/portraits/${fallbackPort}.png`
+    }
     if (portraitUrl && iconWidget?.element instanceof HTMLElement) {
       iconWidget.element.style.backgroundImage = `url("${encodeURI(portraitUrl)}")`
-      iconWidget.element.style.backgroundSize = '64px 64px'
-      iconWidget.element.style.backgroundPosition = '0px 0px'
+      iconWidget.element.style.backgroundSize = isItemOrContainer ? 'contain' : '64px 64px'
+      iconWidget.element.style.backgroundRepeat = 'no-repeat'
+      iconWidget.element.style.backgroundPosition = isItemOrContainer ? 'center center' : '0px 0px'
+    } else if (isNonLivingTarget && target?.kind === 'container') {
+      iconWidget?.setSprite('ContainerIcon')
     } else {
       iconWidget?.setSprite('RaceHumanIcon')
     }
@@ -1261,8 +1272,13 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
           : retailDlg.reaction >= 40
             ? 'Neutral'
             : 'Suspicious'
+    const dlgPortraitUrl =
+      b.resolveNpcPortraitUrl(retailDlg.npcName, '') ??
+      b.resolveNpcPortraitUrl(retailDlg.npcName, 'hum1') ??
+      'asset://gui/portraits/hum1.png'
     drumHost.innerHTML = `
       <div class="oa-drum-npc-status" data-arcanum-dialogue-target="true">
+        ${dlgPortraitUrl ? `<div class="oa-drum-npc-portrait"><img src="${escapeHtml(dlgPortraitUrl)}" alt="${escapeHtml(retailDlg.npcName)}" /></div>` : ''}
         <div class="oa-drum-npc-title">${renderBitmapTextHtml(b.client.guiManager, 'morph15font', retailDlg.npcName, { color: '#ffffff' })}</div>
         <div class="oa-drum-npc-meta">
           <span>Reaction: ${retailDlg.reaction} (${reactLabel})</span>

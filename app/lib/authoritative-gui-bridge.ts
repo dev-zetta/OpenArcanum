@@ -2213,8 +2213,15 @@ export class AuthoritativeGuiBridge {
     return syncDayNightLightingImpl(this, snap)
   }
 
+  lastSyncedMapId = ''
+
   syncAllWidgets(): void {
     const mgr = this.client.guiManager
+    const activeMapId = String((this.client as unknown as { map?: { id?: string } }).map?.id ?? '')
+    if (activeMapId && this.lastSyncedMapId && activeMapId !== this.lastSyncedMapId) {
+      this.controller.setSelectedTarget(null)
+    }
+    if (activeMapId) this.lastSyncedMapId = activeMapId
     const vm = this.controller.viewModel
     const snap = vm.snapshot
 
