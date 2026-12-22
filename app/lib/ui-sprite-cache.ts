@@ -382,3 +382,15 @@ export function preloadDynamicIconUrls(urls: Iterable<string | null | undefined>
     if (url) void preloadImageUrl(url, false)
   }
 }
+
+/** Releases all cached DOM image decodes and cancels pending warmups on soft reload. */
+export function clearUiSpriteCache(): void {
+  if (idleWarmupCancel) {
+    idleWarmupCancel()
+    idleWarmupCancel = null
+  }
+  pinnedImages.clear()
+  iconLruImages.clear()
+  inFlight.clear()
+  failedUrls.clear()
+}

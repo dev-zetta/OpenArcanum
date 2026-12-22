@@ -110,6 +110,17 @@ const bridge: DesktopBridge = Object.freeze({
   getDisplayState: () => ipcRenderer.invoke('openarcanum:display-get-state'),
   applyDisplaySettings: (settings: { readonly width?: number; readonly height?: number; readonly fullscreen?: boolean }) =>
     ipcRenderer.invoke('openarcanum:display-apply', settings),
+  softReload: async () => {
+    try {
+      directAssetHost.dispose()
+    } catch {
+      /* ignore */
+    }
+    return (await ipcRenderer.invoke('openarcanum:soft-reload')) as {
+      readonly ok: boolean
+      readonly reapedServerPid: number | null
+    }
+  },
   platform: process.platform,
   versions: Object.freeze({ electron: process.versions.electron, node: process.versions.node }),
 })

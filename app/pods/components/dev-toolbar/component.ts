@@ -40,6 +40,11 @@ class DevToolbar extends Component {
       })
     }
     this.#onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'r') {
+        event.preventDefault()
+        void this.context?.softReloadApp?.()
+        return
+      }
       if (event.ctrlKey || event.altKey || event.metaKey) return
       if (event.key === 'F12') {
         event.preventDefault()

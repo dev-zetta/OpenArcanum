@@ -148,6 +148,7 @@ export interface DesktopBridge {
   >
   readonly getDisplayState?: () => Promise<DesktopDisplayState>
   readonly applyDisplaySettings?: (settings: DesktopDisplaySettingsRequest) => Promise<DesktopDisplayState>
+  readonly softReload?: () => Promise<{ readonly ok: boolean; readonly reapedServerPid: number | null }>
   readonly platform: NodeJS.Platform
   readonly versions: Readonly<{ electron: string | undefined; node: string }>
 }

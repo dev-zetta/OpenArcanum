@@ -950,6 +950,35 @@ ipcMain.handle('openarcanum:local-server-state', event => {
   return localServer.getState()
 })
 
+let softReloadInFlight = false
+ipcMain.handle('openarcanum:soft-reload', async event => {
+  authorizeLocalServer(event)
+  if (softReloadInFlight) return { ok: false, reapedServerPid: null }
+  softReloadInFlight = true
+  try {
+    hostMicroProfiler.stop()
+    if (videoProfilerRecorder.getStatus().active) {
+      await videoProfilerRecorder.stop('manual').catch(() => {})
+    }
+    clientScriptHost.dispose()
+    const priorPid = localServer.getState().pid ?? null
+    await localSessions.invalidate().catch(error => recordError('local-server-cleanup', error))
+    assetHost.dispose()
+    await assetHost.initialize().catch(() => {})
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      await mainWindow.webContents.session.clearCache().catch(() => {})
+      setImmediate(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.reloadIgnoringCache()
+        }
+      })
+    }
+    return { ok: true, reapedServerPid: priorPid }
+  } finally {
+    softReloadInFlight = false
+  }
+})
+
 ipcMain.handle('openarcanum:microprofiler-control', (event, target: unknown, value: unknown) => {
   authorizeLocalServer(event)
   const request = readProfileRequest(value)

@@ -104,6 +104,7 @@ export type DesktopBridge = Pick<FullDesktopBridge, 'config' | 'startLocalServer
       | 'videoProfileControl'
       | 'getDisplayState'
       | 'applyDisplaySettings'
+      | 'softReload'
       | 'platform'
       | 'versions'
     >

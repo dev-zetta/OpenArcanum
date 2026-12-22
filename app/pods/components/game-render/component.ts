@@ -52,7 +52,7 @@ import {
   type OpenArcanumDirectoryServer,
 } from '@openarcanum/agate/browser'
 import { AuthoritativeGuiBridge, type SelectedHeroIdentity } from '../../../lib/authoritative-gui-bridge'
-import { preloadLauncherUiSprites } from '../../../lib/ui-sprite-cache'
+import { clearUiSpriteCache, preloadLauncherUiSprites } from '../../../lib/ui-sprite-cache'
 import { UiExtensionRegistry, type UiExtensionContext } from '../../../lib/ui-extension-registry'
 import template from './layout.hbs'
 import type Owner from '@ember/owner'
@@ -1827,6 +1827,28 @@ class GameRender extends Component {
         if (this.running) await this.quitToLauncher()
         else await this.startGame()
       },
+      softReloadApp: () => this.softReloadApp(),
+    }
+  }
+
+  softReloading = false
+
+  @action
+  async softReloadApp(): Promise<void> {
+    if (this.softReloading) return
+    this.softReloading = true
+    try {
+      this.uiRegistry?.closeAllPanels()
+      await this.quitToLauncher()
+      clearUiSpriteCache()
+      const desktop = window.openArcanumDesktop
+      if (desktop?.softReload) {
+        await desktop.softReload()
+      } else {
+        window.location.reload()
+      }
+    } finally {
+      this.softReloading = false
     }
   }
 

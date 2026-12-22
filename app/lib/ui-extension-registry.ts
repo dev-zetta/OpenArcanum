@@ -15,6 +15,7 @@ export interface UiExtensionContext {
   readonly toggleCanvasGrid: () => void
   readonly isCanvasGridEnabled: () => boolean
   readonly startOrStopGame: () => Promise<unknown>
+  readonly softReloadApp?: () => Promise<void>
 }
 
 export interface CustomPanelDefinition {
@@ -250,6 +251,15 @@ export class UiExtensionRegistry {
       requiresRunning: true,
       onSelect: ctx => {
         void ctx.client?.loadCheckpoint()
+      },
+    })
+    this.registerMenuItem({
+      id: 'engine-soft-reload',
+      menu: 'engine',
+      label: 'Soft Reload App',
+      shortcut: 'Ctrl+Shift+R',
+      onSelect: ctx => {
+        void ctx.softReloadApp?.()
       },
     })
     this.registerMenuItem({
