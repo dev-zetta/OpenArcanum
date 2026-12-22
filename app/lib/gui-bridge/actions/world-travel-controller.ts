@@ -12,6 +12,7 @@ import {
   updateTravelLoadingOverlay,
 } from './travel-loading-overlay'
 import { checkWorldEntityLock } from './inventory-magick-controller'
+import { playWorldSfx } from './combat-vfx-overlay'
 import { triggerEntityScript, triggerLoadedMapEntityScripts } from './world-script-triggers'
 
 export async function travelToOverlandArea(b: AuthoritativeGuiBridge, 
@@ -2258,6 +2259,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
       const proto = (base as { prototype?: number }).prototype
       if (entType === 'Gold' || /^gold(\s+coins?)?$/i.test(displayName)) {
         const coins = Math.max(1, (found as { gold?: { quantity?: number } }).gold?.quantity ?? 1)
+        playWorldSfx(b, 'sfx:gold', [tx, ty])
         await b.dispatchGameplay('adjust-gold', { delta: coins })
         b.pushLog(`Picked up ${coins} gold coins.`)
         b.scheduleSync(0)
@@ -2424,6 +2426,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
     if (entType === 'Container') {
       const lockCheck = checkWorldEntityLock(b, found, sourceId, displayName)
       if (lockCheck.locked) {
+        playWorldSfx(b, 'sfx:chest-locked', [tx, ty])
         b.pushLog(lockCheck.reason ?? `${displayName} is locked.`)
         b.scheduleSync(0)
         return {
@@ -2434,6 +2437,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
           error: lockCheck.reason ?? `${displayName} is locked.`,
         }
       }
+      playWorldSfx(b, 'sfx:chest-open', [tx, ty])
       void triggerEntityScript(b, found, sourceId, displayName, 'Use')
     }
     if (sourceId.includes('A5D6A2F7')) {

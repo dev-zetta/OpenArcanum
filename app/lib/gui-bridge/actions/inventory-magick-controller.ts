@@ -20,6 +20,8 @@ import { isSpellKnownInSet } from '../dom-helpers'
 import {
   flashActorSprite,
   getHeroTile,
+  playWorldSfx,
+  resolveSpellSfxCue,
   spawnCollegeSpellVfx,
   spawnFloatingCombatText,
   spawnImpactBurst,
@@ -617,6 +619,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
       }
     }
     if (destinationQuery && destinationQuery.trim()) {
+      playWorldSfx(b, 'sfx:spell:teleport', pLoc)
       const traveled = await b.travelToOverlandArea(destinationQuery.trim())
       if (traveled.ok) {
         b.pushLog(`Cast ${def.name} — materialized instantaneously at ${traveled.name}!`)
@@ -688,6 +691,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
         def.college,
         def.name,
       )
+      playWorldSfx(b, 'sfx:spell:unlocking-cantrip', [Math.round(lockLoc?.x ?? pLoc[0]), Math.round(lockLoc?.y ?? pLoc[1])])
       const entType = (lockEnt.base as { type?: string } | undefined)?.type
       if (entType === 'Portal') {
         await b.toggleWorldPortal(lockTargetId, true)
@@ -839,6 +843,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     const sty = Math.round(targetLoc?.y ?? pLoc[1])
     const isAoeSpell = /fireflash|fireball|lightning|hellgate|storm|blast|quake|tempest|nova/i.test(def.name)
     const pal = spawnCollegeSpellVfx(b, getHeroTile(b), [stx, sty], def.college, def.name, { aoe: isAoeSpell })
+    playWorldSfx(b, resolveSpellSfxCue(def.name, def.college), [stx, sty])
     flashActorSprite(found, pal.tintHex, 200)
     spawnFloatingCombatText(b, stx, sty, `-${spellDamage}`, 'spell')
     b.pushLog(`Cast ${def.name} on ${displayName} for ${spellDamage} ${def.college} dmg!`)
@@ -987,6 +992,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
   }
   const healedHp = typeof betaRes.healedHp === 'number' ? betaRes.healedHp : 0
   const [hx, hy] = getHeroTile(b)
+  playWorldSfx(b, resolveSpellSfxCue(def.name, def.college), [hx, hy])
   if (healedHp > 0) {
     spawnCollegeSpellVfx(b, [hx, hy], [hx, hy], def.college || 'white-necromantic', def.name, { selfOnly: true })
     spawnFloatingCombatText(b, hx, hy, `+${healedHp} HP`, 'heal')
@@ -1706,6 +1712,7 @@ export async function toggleWorldPortal(b: AuthoritativeGuiBridge,
   if (nextOpen && forceOpen !== true) {
     const lockCheck = checkWorldEntityLock(b, primary, portalId, displayName)
     if (lockCheck.locked) {
+      playWorldSfx(b, 'sfx:door-locked', [Math.round(pBase.location?.x ?? 0), Math.round(pBase.location?.y ?? 0)])
       b.pushLog(lockCheck.reason ?? `${displayName} is locked.`)
       b.scheduleSync(0)
       return { ok: false, portalId, open: false, locked: true, error: lockCheck.reason ?? `${displayName} is locked.` }
@@ -1761,6 +1768,7 @@ export async function toggleWorldPortal(b: AuthoritativeGuiBridge,
     clientAny.scene.roofLayer.updateVisibility?.(clientAny.player?.base?.location)
   }
   b.pushLog(`${nextOpen ? 'Opened' : 'Closed'} ${displayName}.`)
+  playWorldSfx(b, nextOpen ? 'sfx:door-open' : 'sfx:door-close', [Math.round(px), Math.round(py)])
   b.scheduleSync(0)
   return { ok: true, portalId, open: nextOpen, pairedIds }
 }

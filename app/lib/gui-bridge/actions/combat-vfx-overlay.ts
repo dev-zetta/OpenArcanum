@@ -417,3 +417,48 @@ export function syncMaintainedSpellAura(
   aura.style.background = `radial-gradient(ellipse at center, ${pal.primary}26 0%, transparent 72%)`
   aura.setAttribute('data-maintained-count', String(maintainedSpells.length))
 }
+
+/** Fires a localized retail Arcanum SFX cue with stereo panning & distance attenuation. */
+export function playWorldSfx(
+  b: AuthoritativeGuiBridge,
+  soundId: string,
+  sourceTile?: readonly [number, number],
+): void {
+  if (!soundId || b.disposed) return
+  try {
+    const heroTile = getHeroTile(b)
+    b.controller.audio.setListenerTile(heroTile)
+    void b.controller.audio
+      .handleCue({
+        version: 52,
+        category: 'sfx',
+        soundId,
+        ...(sourceTile ? { sourceTile } : {}),
+      })
+      .catch(() => {})
+  } catch {
+    // Audio backend may be uninitialized in headless unit tests
+  }
+}
+
+export function resolveSpellSfxCue(spellName: string, college?: string): string {
+  const slug = spellName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  const exactSlugs = new Set([
+    'fireflash',
+    'agility-of-fire',
+    'lightning',
+    'bolt-of-lightning',
+    'disintegrate',
+    'harm',
+    'quench-life',
+    'minor-healing',
+    'major-healing',
+    'teleport',
+    'unlocking-cantrip',
+    'hellgate',
+    'hasten',
+  ])
+  if (exactSlugs.has(slug)) return `sfx:spell:${slug}`
+  const col = (college ?? '').trim().toLowerCase()
+  return col ? `sfx:spell:${col}` : 'sfx:spell:conveyance'
+}

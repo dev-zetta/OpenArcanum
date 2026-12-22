@@ -11,6 +11,7 @@ import type { ActiveCharacterInjury } from '../types'
 import {
   flashActorSprite,
   getHeroTile,
+  playWorldSfx,
   spawnFloatingCombatText,
   spawnImpactBurst,
   spawnProjectileTracer,
@@ -1506,6 +1507,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
         .reduce((s, r) => s + (r.quantity ?? 1), 0)
       if (avail <= 0) {
         const msg = `Out of ${ammoLabel}s for ${weaponName}!`
+        playWorldSfx(b, 'sfx:out-of-ammo', pStart)
         b.pushLog(msg)
         b.scheduleSync(0)
         return {
@@ -1692,6 +1694,27 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
 
   // Milestone AG: World-space combat VFX (travelling projectile, muzzle flash, impact burst, hit-flash, floating numbers)
   const heroTileNow = getHeroTile(b)
+  if (weaponProfile.weaponClass === 'explosive') {
+    playWorldSfx(b, 'sfx:explosion', [tx, ty])
+  } else if (weaponProfile.weaponClass === 'rifle' || weaponProfile.weaponClass === 'tech-gun') {
+    playWorldSfx(b, 'sfx:rifle', heroTileNow)
+  } else if (weaponProfile.weaponClass === 'pistol') {
+    playWorldSfx(b, 'sfx:pistol', heroTileNow)
+  } else if (weaponProfile.weaponClass === 'bow') {
+    playWorldSfx(b, 'sfx:bow', heroTileNow)
+  } else if (heroDamage <= 0) {
+    playWorldSfx(
+      b,
+      weaponProfile.weaponClass === 'heavy-melee'
+        ? 'sfx:swing-heavy'
+        : weaponProfile.weaponClass === 'dagger' || weaponProfile.weaponClass === 'unarmed'
+          ? 'sfx:swing-light'
+          : 'sfx:swing-medium',
+      heroTileNow,
+    )
+  } else {
+    playWorldSfx(b, criticalTier === 'critical-hit' || fateUsed ? 'sfx:crit-hit' : 'sfx:melee-hit', [tx, ty])
+  }
   if (weaponProfile.projectileStyle) {
     spawnProjectileTracer(b, heroTileNow, [tx, ty], weaponProfile.projectileStyle)
     spawnImpactBurst(b, tx, ty, weaponProfile.impactBurstKind)

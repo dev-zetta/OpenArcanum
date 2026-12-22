@@ -6,6 +6,7 @@ import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import {
   flashActorSprite,
   getHeroTile,
+  playWorldSfx,
   spawnFloatingCombatText,
   spawnImpactBurst,
 } from './combat-vfx-overlay'
@@ -255,6 +256,7 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     playTransientAnim(enemy.ent, 'Attack', dir, 380)
     const enemyDmg = Math.max(1, Math.min(6, Math.round((b.retailCombatStats.get(enemy.id)?.maxHp ?? 14) / 5)))
     flashActorSprite(heroEntity, 0xff4433, 180)
+    playWorldSfx(b, 'sfx:melee-hit', heroTile)
     spawnImpactBurst(b, heroTile[0], heroTile[1], 'melee')
     spawnFloatingCombatText(b, heroTile[0], heroTile[1], `-${enemyDmg}`, 'enemy-hit')
     b.pushLog(`${enemy.name} strikes you for ${enemyDmg} damage!`)
@@ -378,6 +380,7 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
         const dir = compassDirectionForDelta(heroTile[0] - fx, heroTile[1] - fy)
         playTransientAnim(fEnt, 'Attack', dir, 380)
         flashActorSprite(heroEntity, 0x55ff99, 240)
+        playWorldSfx(b, 'sfx:spell:minor-healing', heroTile)
         spawnImpactBurst(b, heroTile[0], heroTile[1], 'heal')
         spawnFloatingCombatText(b, heroTile[0], heroTile[1], '+8 Minor Healing', 'heal')
         b.pushLog(`${fName} casts Minor Healing on you (+8 HP)!`)
@@ -398,6 +401,7 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
       enemyStat.hp = Math.max(0, enemyStat.hp - dmg)
       followerDamageDealt += dmg
       flashActorSprite(target.ent, 0xff8844, 160)
+      playWorldSfx(b, 'sfx:melee-hit', target.tile)
       spawnImpactBurst(b, target.tile[0], target.tile[1], 'melee')
       spawnFloatingCombatText(b, target.tile[0], target.tile[1], `-${dmg}`, 'follower')
       if (enemyStat.hp <= 0) {
@@ -441,6 +445,7 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
     const dmg = Math.max(1, Math.round((5 - armorMitigation) * (hasVelorien ? 0.7 : 1)))
     enemyCounterDamage += dmg
     flashActorSprite(heroEntity, 0xff4433, 180)
+    playWorldSfx(b, 'sfx:melee-hit', heroTile)
     spawnImpactBurst(b, heroTile[0], heroTile[1], 'melee')
     spawnFloatingCombatText(b, heroTile[0], heroTile[1], `-${dmg}`, 'enemy-hit')
     b.pushLog(`${enemy.name} counter-attacks during the enemy turn for ${dmg} dmg!`)
