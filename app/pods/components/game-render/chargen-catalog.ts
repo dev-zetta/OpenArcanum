@@ -72,7 +72,7 @@ export const HERO_RACES = [
   {
     id: 'Human',
     icon: 'asset://gui/sprites/racehumanicon.png',
-    age: 25,
+    age: 20,
     st: 8,
     cn: 8,
     dx: 8,
@@ -86,7 +86,7 @@ export const HERO_RACES = [
   {
     id: 'Dwarf',
     icon: 'asset://gui/sprites/racedwarficon.png',
-    age: 75,
+    age: 100,
     st: 9,
     cn: 9,
     dx: 7,
@@ -100,7 +100,7 @@ export const HERO_RACES = [
   {
     id: 'Elf',
     icon: 'asset://gui/sprites/raceelficon.png',
-    age: 120,
+    age: 200,
     st: 7,
     cn: 6,
     dx: 9,
@@ -114,7 +114,7 @@ export const HERO_RACES = [
   {
     id: 'Half-Elf',
     icon: 'asset://gui/sprites/racehelficon.png',
-    age: 40,
+    age: 35,
     st: 8,
     cn: 7,
     dx: 9,
@@ -128,7 +128,7 @@ export const HERO_RACES = [
   {
     id: 'Gnome',
     icon: 'asset://gui/sprites/racegnomeicon.png',
-    age: 65,
+    age: 90,
     st: 8,
     cn: 6,
     dx: 8,
@@ -151,12 +151,12 @@ export const HERO_RACES = [
     wp: 8,
     pe: 8,
     ch: 8,
-    desc: 'Halflings are nimble (+2 DX) and naturally gifted in stealth and evasion (+2 Prowling, +2 Dodge), though considerably less strong (-3 ST).',
+    desc: 'Halflings are nimble (+2 DX) and naturally gifted in stealth and evasion (+2 Prowling, +1 Dodge, +5% Critical Hit chance), though considerably less strong (-3 ST).',
   },
   {
     id: 'Half-Orc',
     icon: 'asset://gui/sprites/racehorcicon.png',
-    age: 22,
+    age: 15,
     st: 9,
     cn: 9,
     dx: 8,
@@ -170,7 +170,7 @@ export const HERO_RACES = [
   {
     id: 'Half-Ogre',
     icon: 'asset://gui/sprites/racehogreicon.png',
-    age: 28,
+    age: 20,
     st: 12,
     cn: 8,
     dx: 8,

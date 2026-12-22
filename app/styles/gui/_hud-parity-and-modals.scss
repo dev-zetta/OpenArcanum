@@ -786,6 +786,7 @@
 }
 
 .oa-chargen-mini-arrow {
+  position: relative;
   width: 22px;
   height: 22px;
   padding: 0;
@@ -794,9 +795,41 @@
   background: transparent;
   cursor: pointer;
   flex: 0 0 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  &::after {
+    content: '';
+    display: block;
+    width: 0;
+    height: 0;
+    border-style: solid;
+  }
+
+  &--l::after {
+    border-width: 5px 7px 5px 0;
+    border-color: transparent #9f1f14 transparent transparent;
+    margin-right: 1px;
+  }
+
+  &--r::after {
+    border-width: 5px 0 5px 7px;
+    border-color: transparent transparent transparent #9f1f14;
+    margin-left: 1px;
+  }
 
   &:hover {
     background: rgba(242, 50, 27, 0.22);
+
+    &::after {
+      border-right-color: #f2321b;
+    }
+  }
+
+  &--r:hover::after {
+    border-right-color: transparent;
+    border-left-color: #f2321b;
   }
 }
 
