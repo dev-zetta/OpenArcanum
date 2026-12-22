@@ -131,6 +131,7 @@ export type HudHotkeyAction =
   | { readonly kind: 'hotbar'; readonly slotIndex: number }
   | { readonly kind: 'cycle-combat-mode' }
   | { readonly kind: 'end-turn' }
+  | { readonly kind: 'toggle-run' }
   | { readonly kind: 'toggle-window'; readonly windowId: ArcanumWindowId }
   | { readonly kind: 'quicksave' }
   | { readonly kind: 'quickload' }
@@ -166,6 +167,8 @@ export function resolveHotkeyAction(
     case 'm':
       return { kind: 'toggle-window', windowId: 'overland' }
     case 'r':
+      return { kind: 'toggle-run' }
+    case 'z':
       return { kind: 'toggle-window', windowId: 'rest' }
     case 'l':
       return { kind: 'toggle-window', windowId: 'records' }

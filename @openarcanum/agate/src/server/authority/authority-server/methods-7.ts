@@ -2428,12 +2428,15 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
     carryElapsedMs > 0 &&
     path[1]![0] === carryNextTile[0] &&
     path[1]![1] === carryNextTile[1]
+  const effectiveStepMs = _self.betaRunMode
+    ? Math.max(110, Math.round(_self.stepDurationMs * 0.58))
+    : _self.stepDurationMs
   _self.movement = {
     commandId: command.id,
     path,
     index: 0,
     elapsedMs: preserveStride ? carryElapsedMs : 0,
-    durationMs: _self.stepDurationMs,
+    durationMs: effectiveStepMs,
     startedAt: preserveStride ? startedNow - carryElapsedMs : startedNow,
     ...(pendingTravelId ? { pendingTravelId } : {}),
   }

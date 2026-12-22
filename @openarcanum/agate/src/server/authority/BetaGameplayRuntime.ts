@@ -121,6 +121,7 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'fate-queue',
   'fate-cancel',
   'set-combat-mode',
+  'set-run-mode',
   'start-encounter',
   'end-encounter',
   'end-turn',

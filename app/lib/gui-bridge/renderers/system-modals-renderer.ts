@@ -39,6 +39,7 @@ export interface SystemModalsRendererHost {
   readonly closeAllModalWindows: () => void
   readonly openWindow: (win: ExtendedWindowId) => void
   readonly dispatchBeta: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
+  readonly setPlayerRunMode: (running: boolean) => Promise<void>
   readonly queueFatePower: (power: string) => Promise<unknown>
   readonly restParty: (kind: '1-hour' | '2-hours' | '4-hours' | '8-hours' | 'until-morning' | 'until-evening' | 'until-healed') => Promise<unknown>
   readonly scheduleSync: (delayMs?: number) => void
@@ -283,7 +284,10 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
         void ctx.dispatchBeta('set-combat-mode', { mode: modeMap[g.defaultCombatMode] ?? 'realtime' })
       } else if (id === 'autoAttack') g.autoAttack = g.autoAttack === 'On' ? 'Off' : 'On'
       else if (id === 'autoSwitchWeapons') g.autoSwitchWeapons = g.autoSwitchWeapons === 'On' ? 'Off' : 'On'
-      else if (id === 'alwaysRun') g.alwaysRun = g.alwaysRun === 'On' ? 'Off' : 'On'
+      else if (id === 'alwaysRun') {
+        g.alwaysRun = g.alwaysRun === 'On' ? 'Off' : 'On'
+        void ctx.setPlayerRunMode(g.alwaysRun === 'On')
+      }
       else if (id === 'followerSkills') g.followerSkills = g.followerSkills === 'On' ? 'Off' : 'On'
       else if (id === 'brightness') g.brightness = Math.min(100, Math.max(0, g.brightness + dir * 10))
       else if (id === 'objectLighting') g.objectLighting = g.objectLighting === 'On' ? 'Off' : 'On'

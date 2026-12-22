@@ -2635,10 +2635,39 @@ export class AuthoritativeGuiBridge {
       closeAllModalWindows: () => this.closeAllModalWindows(),
       openWindow: win => this.openWindow(win),
       dispatchBeta: (type, payload) => this.dispatchBeta(type, payload),
+      setPlayerRunMode: running => this.setPlayerRunMode(running),
       queueFatePower: power => this.queueFatePower(power),
       restParty: kind => this.restParty(kind),
       scheduleSync: delayMs => this.scheduleSync(delayMs),
     }
+  }
+
+  async setPlayerRunMode(running: boolean): Promise<void> {
+    const clientAny = this.client as unknown as {
+      setBetaRunMode?: (enabled: boolean) => void
+      setMovementMode?: (mode: 'walk' | 'run') => void
+      movementModeState?: { modes?: readonly string[] | null }
+    }
+    const res = (await this.dispatchBeta('set-run-mode', { running }).catch(() => null)) as {
+      running?: boolean
+      reason?: string
+    } | null
+    const admitted = res && typeof res.running === 'boolean' ? res.running : running
+    this.gameOptions.alwaysRun = admitted ? 'On' : 'Off'
+    clientAny.setBetaRunMode?.(admitted)
+    if (clientAny.movementModeState?.modes) {
+      try {
+        clientAny.setMovementMode?.(admitted ? 'run' : 'walk')
+      } catch {
+        /* fallback betaRunMode already active */
+      }
+    }
+    if (running && !admitted && res?.reason) {
+      this.pushLog(res.reason)
+    } else {
+      this.pushLog(admitted ? 'Movement: Running (press R to toggle).' : 'Movement: Walking (press R to toggle).')
+    }
+    this.scheduleSync(0)
   }
 
   describeStoryStateSummary(storyState: number, mapId: string): string {

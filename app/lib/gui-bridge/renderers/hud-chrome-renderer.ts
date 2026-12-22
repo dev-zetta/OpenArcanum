@@ -79,6 +79,9 @@ export function bindKeyboard(b: AuthoritativeGuiBridge): void {
       case 'end-turn':
         void b.dispatchBeta('end-turn')
         break
+      case 'toggle-run':
+        void b.setPlayerRunMode(b.gameOptions.alwaysRun !== 'On')
+        break
       case 'toggle-window':
         b.toggleWindow(act.windowId)
         break

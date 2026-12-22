@@ -629,6 +629,37 @@ export function executeCoreCharacterCommand(
       }
     }
 
+    case 'set-run-mode': {
+      const requested = raw.running === true
+      const str = Math.max(1, actor.attributes.strength ?? 8)
+      const maxCarry = Math.max(100, str * 250)
+      const carriedWeight = (actor.inventory ?? []).reduce(
+        (sum, item) => sum + Math.max(0, Number((item as { weight?: number }).weight ?? 10)) * Math.max(1, item.quantity ?? 1),
+        0,
+      )
+      const overencumbered = carriedWeight >= maxCarry
+      const exhausted = actor.fatiguePoints <= 0 || actor.unconscious
+      const admitted = requested && !overencumbered && !exhausted
+      const reason = !requested
+        ? undefined
+        : overencumbered
+          ? 'Too heavily encumbered to run.'
+          : exhausted
+            ? 'Too fatigued to run.'
+            : undefined
+      return {
+        ok: true,
+        mutated: false,
+        result: {
+          kind: 'set-run-mode',
+          running: admitted,
+          ...(reason ? { reason } : {}),
+          snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:toggle' }],
+      }
+    }
+
     case 'start-encounter': {
       const mode =
         raw.mode === 'turn-based' || raw.mode === 'fast-turn-based' || raw.mode === 'realtime'

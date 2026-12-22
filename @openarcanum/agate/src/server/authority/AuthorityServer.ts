@@ -876,6 +876,7 @@ export class AuthorityServer {
 
   declare options: ResolvedOptions
   stepDurationMs = DEFAULT_STEP_DURATION_MS
+  betaRunMode = false
   readonly _p_explicitTickMs: boolean
   declare mapId: string
   declare ownerToken: string

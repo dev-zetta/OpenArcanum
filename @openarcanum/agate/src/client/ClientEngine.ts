@@ -1043,6 +1043,15 @@ export default class ClientEngine extends ClientNetwork {
   }
 
   /** Session preference for subsequent Move requests; it never chooses a pose. */
+  betaRunMode = false
+  oneShotRunMove = false
+  lastGroundClickAt = 0
+  lastGroundClickTile: readonly [number, number] | null = null
+
+  setBetaRunMode(enabled: boolean): void {
+    this.betaRunMode = Boolean(enabled)
+  }
+
   get movementModeState(): MovementModeState {
     const modes = !this.stopped && this.authorityState ? readSnapshotMovementModes(this.authorityState) : undefined
     return Object.freeze({ modes: modes ?? null, selected: modes ? (this.preferredMovementMode ?? 'walk') : 'walk' })

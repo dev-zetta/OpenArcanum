@@ -1622,6 +1622,9 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
     }
   }
   if (!outcome.ok) return _self.reject(id, outcome.code, outcome.message)
+  if (type === 'set-run-mode' && actorId === ACTOR_ID && outcome.result && typeof outcome.result === 'object') {
+    _self.betaRunMode = Boolean((outcome.result as { running?: unknown }).running)
+  }
   let portalToggleResult:
     | { readonly portalId: string; readonly open: boolean; readonly pairedIds: readonly string[] }
     | undefined

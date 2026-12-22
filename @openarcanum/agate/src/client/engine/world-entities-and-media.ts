@@ -1534,6 +1534,16 @@ export function applyCurrentAuthoritySnapshot(self: ClientEngine, snapshot: Auth
     actor.sourcePose?.death?.corpse === true,
     actor.sourcePose?.death?.destroyed === true,
   )
+  if (!actor.movement && self.oneShotRunMove) {
+    self.oneShotRunMove = false
+    const authAny = self.authority as unknown as {
+      command?: (actorId: string, type: string, payload: Record<string, unknown>) => Promise<unknown>
+    }
+    if (typeof authAny?.command === 'function' && self.player?.id) {
+      void authAny.command(self.player.id, 'set-run-mode', { running: self.betaRunMode }).catch(() => {})
+    }
+  }
+  const activeRunGait: 'walk' | 'run' = self.betaRunMode || self.oneShotRunMove ? 'run' : 'walk'
   self.queueAuthorityAnimation(
     actor.sourcePose
       ? (actor.sourcePose.knockdown?.animation ??
@@ -1548,7 +1558,7 @@ export function applyCurrentAuthoritySnapshot(self: ClientEngine, snapshot: Auth
                 : actor.sourcePose.animation
                   ? 'Walk'
                   : 'Stand'))
-      : self.combatAnimation(ownCombat, !!actor.movement),
+      : self.combatAnimation(ownCombat, !!actor.movement, activeRunGait),
   )
   if (snapshot.travel)
     self.publishTravel(self.mapActivationPending ? 'loading' : self.travelRequest ? 'pending' : 'ready')
@@ -1881,6 +1891,23 @@ export function onObjectClick(self: ClientEngine, gameObject: Record<string, unk
   if (self.options.standaloneMode === true) {
     if (isRecord(gameObject.data) && ['Tile', 'Facade'].includes(gameObject.data.type as string)) {
       const dest = gameObject.data.location as Location | number[]
+      const rawDest = Location.transformToRaw(dest)
+      const now = performance.now()
+      const isDoubleClick =
+        self.lastGroundClickTile !== null &&
+        now - self.lastGroundClickAt <= 380 &&
+        Math.hypot(rawDest[0] - self.lastGroundClickTile[0], rawDest[1] - self.lastGroundClickTile[1]) <= 2.5
+      self.lastGroundClickAt = now
+      self.lastGroundClickTile = [rawDest[0], rawDest[1]]
+      if (isDoubleClick && !self.betaRunMode) {
+        self.oneShotRunMove = true
+        const authAny = self.authority as unknown as {
+          command?: (actorId: string, type: string, payload: Record<string, unknown>) => Promise<unknown>
+        }
+        if (typeof authAny?.command === 'function' && self.player?.id) {
+          void authAny.command(self.player.id, 'set-run-mode', { running: true }).catch(() => {})
+        }
+      }
       const movingActor = self.authorityState?.actors?.find(actor => actor.id === self.player?.id)
       const retargeting = Boolean(self.authority && (self.movement || isActorMoving(movingActor)))
       const action = retargeting ? self.retargetAuthoritativePlayerMove(dest) : self.movePlayerTo(dest)
