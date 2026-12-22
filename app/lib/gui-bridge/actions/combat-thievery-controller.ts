@@ -28,6 +28,7 @@ import {
 } from './oracle-thievery-rules'
 import { computeOracleGamblingBonus } from './oracle-social-economy'
 import { extractSpellQueryFromScrollLabel } from './oracle-magick-rules'
+import { evaluateOracleMedicalHeal, evaluateOracleRepairOutcome } from './oracle-survival-blessings'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -121,10 +122,20 @@ export async function repairInventoryItem(b: AuthoritativeGuiBridge,
   if (!res) {
     return { ok: false, item: target.label, itemId: target.id, error: 'Field repair failed' }
   }
-  const nextCond = res.condition ?? before.maxCondition
-  const nextMax = res.maxCondition ?? before.maxCondition
   const fateUsed = Boolean(res.fateUsed)
+  const oracleRepair = evaluateOracleRepairOutcome({
+    currentCondition: startCond,
+    currentMaxCondition: before.maxCondition,
+    repairRanks: sk.ranks,
+    training: sk.training,
+    fateCritical: fateUsed,
+  })
+  const nextCond = sk.training === 'master' || fateUsed ? oracleRepair.nextCondition : (res.condition ?? oracleRepair.nextCondition)
+  const nextMax = sk.training === 'master' || fateUsed ? oracleRepair.nextMaxCondition : (res.maxCondition ?? oracleRepair.nextMaxCondition)
   b.itemDurability.set(target.id, { condition: nextCond, maxCondition: nextMax })
+  const [hx, hy] = getHeroTile(b)
+  playWorldSfx(b, 'chest-open', [hx, hy])
+  spawnFloatingCombatText(b, hx, hy, `REPAIRED ${nextCond}/${nextMax}`, 'xp')
   b.pushLog(
     `Repaired ${target.label} (${startCond}/${before.maxCondition} → ${nextCond}/${nextMax} HP${sk.training === 'master' ? ', Master Repair: 0 max loss' : ''}${fateUsed ? ', Fate Critical!' : ''}).`,
   )
@@ -1057,11 +1068,19 @@ export async function useMedicalHealSkill(b: AuthoritativeGuiBridge, options?: {
   poisonLevel: number
 }> {
   const effHeal = b.getEffectiveSkillState('heal')
-  const res = (await b.dispatchGameplay('heal-target', {})) as { healedHp?: number; curesScars?: boolean } | null
-  const healedHp = res?.healedHp ?? Math.max(6, 4 + effHeal.ranks * 5)
-  const curesScars = Boolean(res?.curesScars) || effHeal.training === 'expert' || effHeal.training === 'master'
   const inv = b.getUnifiedInventoryItems()
   const bandage = inv.find(i => /bandage|medical|herb|salve/i.test(i.label))
+  const vmBeforeHeal = b.controller.viewModel
+  const missingHp = Math.max(0, vmBeforeHeal.healthVial.max - vmBeforeHeal.healthVial.current)
+  const oracleHeal = evaluateOracleMedicalHeal({
+    healRanks: effHeal.ranks,
+    training: effHeal.training,
+    hasBandages: Boolean(bandage),
+    missingHp,
+  })
+  const res = (await b.dispatchGameplay('heal-target', {})) as { healedHp?: number; curesScars?: boolean } | null
+  const healedHp = Math.max(res?.healedHp ?? 0, oracleHeal.healedHp)
+  const curesScars = Boolean(res?.curesScars) || oracleHeal.curesInjuriesScarlessly
   if (bandage) {
     const bIdx = b.lootedRetailItems.findIndex(r => r.id === bandage.id)
     if (bIdx >= 0) {

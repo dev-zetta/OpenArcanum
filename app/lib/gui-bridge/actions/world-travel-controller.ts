@@ -199,7 +199,7 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
         id: 22,
         name: 'Vendigroth Ruins',
         description: 'The remnants of an ancient city.',
-        tile: [37452, 19704],
+        tile: [37476, 19684],
       }
     else if (qLower.includes('nasrudin'))
       targetArea = {
