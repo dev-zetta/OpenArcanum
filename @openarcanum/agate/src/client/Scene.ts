@@ -33,6 +33,7 @@ import GfxPathBuilder from '../shared/assets/GfxPathBuilder'
 import Light from './Light'
 import Sprite from './Sprite'
 import RoofLayer from './RoofLayer'
+import { SpellVfxManager } from './render/SpellVfxShaders'
 import LightLayer, { lightRGB } from './LightLayer'
 import objectLightPosition from './ObjectLightPosition'
 import WallOcclusion, { type WallOcclusionContent } from './WallOcclusion'
@@ -1468,6 +1469,18 @@ export default class Scene {
   }
 
   remotePartyLayer?: Container
+  vfx?: SpellVfxManager
+
+  ensureVfx(): SpellVfxManager | null {
+    const parent = this.client?.map?.rootGroup ?? this.renderer?.viewport
+    if (!parent || parent.destroyed) return null
+    if (!this.vfx || this.vfx.container.destroyed) {
+      this.vfx = new SpellVfxManager(parent)
+    } else if (this.vfx.container.parent !== parent) {
+      parent.addChild(this.vfx.container)
+    }
+    return this.vfx
+  }
   readonly remotePartyAvatars = new Map<string, Container>()
 
   disposeRemotePartyAvatars(): void {

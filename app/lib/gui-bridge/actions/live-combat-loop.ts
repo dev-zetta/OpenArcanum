@@ -22,6 +22,7 @@ import {
   shouldNpcFlee,
 } from './oracle-npc-ai'
 import { evaluateOracleTrapSpot } from './oracle-trap-los'
+import { evaluateFatigueUnconsciousness } from './oracle-combat-mechanics'
 
 function estimatePlayerArmorDr(b: AuthoritativeGuiBridge): number {
   const torso = b.localEquippedSlots.get('torso')
@@ -35,6 +36,16 @@ function estimatePlayerArmorDr(b: AuthoritativeGuiBridge): number {
   return Math.min(95, dr)
 }
 
+interface ActiveGroundHazard {
+  readonly id: string
+  readonly tile: readonly [number, number]
+  readonly radiusTiles: number
+  readonly dotDamage: number
+  readonly rootOnly: boolean
+  readonly expiresAt: number
+  readonly label: string
+}
+
 interface LiveCombatState {
   timerId: number | null
   autoAttackTargetId: string | null
@@ -45,6 +56,12 @@ interface LiveCombatState {
   lastFollowerHealAt: number
   fleeingEnemies: Set<string>
   lastSpottedAlertAt: Map<string, number>
+  charmedEnemies: Map<string, number>
+  groundHazards: ActiveGroundHazard[]
+  heroUnconscious: boolean
+  invisibilityUntil: number
+  hasteUntil: number
+  reflectiveShieldUntil: number
 }
 
 const liveCombatStates = new WeakMap<AuthoritativeGuiBridge, LiveCombatState>()
@@ -62,10 +79,49 @@ function getState(b: AuthoritativeGuiBridge): LiveCombatState {
       lastFollowerHealAt: 0,
       fleeingEnemies: new Set(),
       lastSpottedAlertAt: new Map(),
+      charmedEnemies: new Map(),
+      groundHazards: [],
+      heroUnconscious: false,
+      invisibilityUntil: 0,
+      hasteUntil: 0,
+      reflectiveShieldUntil: 0,
     }
     liveCombatStates.set(b, st)
   }
   return st
+}
+
+export function registerSpellGroundHazard(
+  b: AuthoritativeGuiBridge,
+  hazard: Omit<ActiveGroundHazard, 'expiresAt'> & { readonly durationMs: number },
+): void {
+  const st = getState(b)
+  st.groundHazards.push({
+    id: hazard.id,
+    tile: hazard.tile,
+    radiusTiles: hazard.radiusTiles,
+    dotDamage: hazard.dotDamage,
+    rootOnly: hazard.rootOnly,
+    label: hazard.label,
+    expiresAt: performance.now() + hazard.durationMs,
+  })
+}
+
+export function markEnemyCharmed(b: AuthoritativeGuiBridge, enemyId: string, durationMs = 20000): void {
+  const st = getState(b)
+  st.charmedEnemies.set(enemyId, performance.now() + durationMs)
+}
+
+export function setHeroTacticalBuff(
+  b: AuthoritativeGuiBridge,
+  kind: 'invisibility' | 'haste' | 'reflective-shield',
+  durationMs = 20000,
+): void {
+  const st = getState(b)
+  const until = performance.now() + durationMs
+  if (kind === 'invisibility') st.invisibilityUntil = until
+  else if (kind === 'haste') st.hasteUntil = until
+  else if (kind === 'reflective-shield') st.reflectiveShieldUntil = until
 }
 
 function stepEntityToTile(entity: Record<string, unknown>, targetTile: readonly [number, number]): void {
@@ -243,16 +299,70 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
   const heroEntity = (b.client as unknown as { player?: Record<string, unknown> }).player
   const heroHp = vm.healthVial.current
   const heroMaxHp = Math.max(1, vm.healthVial.max)
+  const heroFt = vm.fatigueVial.current
   if (heroHp <= 0) {
     st.autoAttackTargetId = null
     return
   }
 
-  // 1. Continuous Real-Time Player Auto-Attack Loop (respects equipped weapon speed!)
+  // 0a. Fatigue = 0 Unconsciousness check
+  const nextUnconscious = evaluateFatigueUnconsciousness(heroFt, st.heroUnconscious)
+  if (nextUnconscious !== st.heroUnconscious) {
+    st.heroUnconscious = nextUnconscious
+    if (nextUnconscious) {
+      st.autoAttackTargetId = null
+      if (heroEntity) playTransientAnim(heroEntity, 'FallDown', 'S', 1400)
+      spawnFloatingCombatText(b, heroTile[0], heroTile[1], 'UNCONSCIOUS!', 'status')
+      b.pushLog('Exhaustion overwhelms you — you collapse unconscious until Fatigue recovers!')
+    } else {
+      spawnFloatingCombatText(b, heroTile[0], heroTile[1], 'RECOVERED', 'heal')
+      b.pushLog('You regain consciousness as your Fatigue recovers.')
+    }
+  }
+  if (st.heroUnconscious) {
+    void b.dispatchGameplay('use-consumable', { item: 'fatigue-recovery-tick', hpRestore: 0, fatigueRestore: 3 }).catch(() => {})
+    return
+  }
+
+  // 0b. Invisibility sprite cloak sync
+  const isInvisible = st.invisibilityUntil > now
+  const heroIso = (
+    heroEntity?.visual as { classes?: { current?: { sprite?: { iso?: { alpha?: number } } } } } | undefined
+  )?.classes?.current?.sprite?.iso
+  if (heroIso && typeof heroIso.alpha === 'number') {
+    heroIso.alpha = isInvisible ? 0.28 : vm.prowling ? 0.55 : 1
+  }
+
+  // 0c. Persistent Spell Ground Hazards (Wall of Fire / Force / Entangle DoT tick)
+  for (let i = st.groundHazards.length - 1; i >= 0; i--) {
+    const hz = st.groundHazards[i]!
+    if (now >= hz.expiresAt) {
+      st.groundHazards.splice(i, 1)
+      continue
+    }
+    const victims = findHostileMapEntities(b, hz.tile, hz.radiusTiles)
+    for (const v of victims) {
+      if (hz.rootOnly) {
+        b.retailEnemyStatuses.set(v.id, { stunnedUntil: now + 1200 })
+      } else if (hz.dotDamage > 0) {
+        let eStat = b.retailCombatStats.get(v.id)
+        if (!eStat) {
+          eStat = { hp: 16, maxHp: 16 }
+          b.retailCombatStats.set(v.id, eStat)
+        }
+        eStat.hp = Math.max(0, eStat.hp - hz.dotDamage)
+        flashActorSprite(v.ent, 0xff6622, 140)
+        spawnFloatingCombatText(b, v.tile[0], v.tile[1], `-${hz.dotDamage}`, 'spell')
+      }
+    }
+  }
+
+  // 1. Continuous Real-Time Player Auto-Attack Loop (respects equipped weapon speed + Haste!)
   const equippedWeapon =
     b.localEquippedSlots.get('weapon') ??
     (b.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
-  const weaponSwingMs = resolveWeaponCombatProfile(equippedWeapon?.label, equippedWeapon?.id).swingIntervalMs
+  const baseSwingMs = resolveWeaponCombatProfile(equippedWeapon?.label, equippedWeapon?.id).swingIntervalMs
+  const weaponSwingMs = st.hasteUntil > now ? Math.max(240, Math.round(baseSwingMs * 0.6)) : baseSwingMs
   if (st.autoAttackTargetId && !st.autoAttackBusy && now - st.lastAutoSwingAt >= weaponSwingMs) {
     const stat = b.retailCombatStats.get(st.autoAttackTargetId)
     if (stat && stat.hp <= 0) {
@@ -333,12 +443,13 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
   const candidateHostiles = findHostileMapEntities(b, heroTile, 10.5)
   const hostiles: typeof candidateHostiles = []
   for (const enemy of candidateHostiles) {
+    if ((st.charmedEnemies.get(enemy.id) ?? 0) > now) continue
     const stat = b.retailCombatStats.get(enemy.id)
     const profile = classifyNpcCombatProfile(enemy.name, stat?.maxHp ?? 16)
     const det = evaluateOracleProwlDetection({
-      prowling: vm.prowling,
-      prowlRanks: prowlSkill?.ranks ?? 0,
-      prowlTraining: prowlSkill?.training ?? 'none',
+      prowling: vm.prowling || isInvisible,
+      prowlRanks: isInvisible ? 20 : (prowlSkill?.ranks ?? 0),
+      prowlTraining: isInvisible ? 'master' : (prowlSkill?.training ?? 'none'),
       distanceTiles: enemy.dist,
       observerPerception: profile.perception,
       worldHour,
@@ -429,6 +540,18 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       continue
     }
     const enemyDmg = defRes.finalDamage
+    if (st.reflectiveShieldUntil > now && profile.role !== 'melee') {
+      const reflected = Math.max(1, Math.round(enemyDmg * 0.5))
+      let eStat = b.retailCombatStats.get(enemy.id)
+      if (!eStat) {
+        eStat = { hp: 16, maxHp: 16 }
+        b.retailCombatStats.set(enemy.id, eStat)
+      }
+      eStat.hp = Math.max(0, eStat.hp - reflected)
+      spawnImpactBurst(b, enemy.tile[0], enemy.tile[1], 'arcane')
+      spawnFloatingCombatText(b, enemy.tile[0], enemy.tile[1], `REFLECT -${reflected}`, 'spell')
+      b.pushLog(`Reflective Shield bounces ${reflected} damage back at ${enemy.name}!`)
+    }
     flashActorSprite(heroEntity, 0xff4433, 180)
     playWorldSfx(b, profile.sfxId, heroTile)
     spawnImpactBurst(b, heroTile[0], heroTile[1], profile.role === 'caster' ? 'arcane' : profile.role === 'melee' ? 'melee' : 'ranged')

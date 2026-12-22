@@ -136,13 +136,49 @@ export function flashActorSprite(entity: Record<string, unknown> | null | undefi
   }, durationMs)
 }
 
-/** Draws a fast directional projectile / spell beam tracer between two world tiles. */
+type SceneVfxHandle = {
+  spawnBurst: (worldX: number, worldY: number, radiusPx: number, colorA: string | number, colorB: string | number, durationMs?: number) => void
+  spawnProjectile: (fromX: number, fromY: number, toX: number, toY: number, colorA: string | number, colorB: string | number, durationMs?: number, thicknessPx?: number) => void
+  spawnGroundHazard: (id: string, worldX: number, worldY: number, radiusPx: number, colorA: string | number, colorB: string | number, durationMs?: number) => void
+  syncAura: (id: string, worldX: number, worldY: number, colorA: string | number, colorB: string | number, radiusPx?: number) => void
+  clearAura: (id: string) => void
+}
+
+function getGpuVfx(b: AuthoritativeGuiBridge): SceneVfxHandle | null {
+  try {
+    const scene = (b.client as unknown as { scene?: { ensureVfx?: () => SceneVfxHandle | null } })?.scene
+    return scene?.ensureVfx?.() ?? null
+  } catch {
+    return null
+  }
+}
+
+function tileToWorldXY(tileX: number, tileY: number, liftY = 0): readonly [number, number] {
+  return [(tileX - tileY) * 40, (tileX + tileY) * 20 - liftY]
+}
+
+/** Draws a GPU-shader (WebGPU WGSL / WebGL2 GLSL) projectile or spell beam between two world tiles. */
 export function spawnProjectileTracer(
   b: AuthoritativeGuiBridge,
   fromTile: readonly [number, number],
   toTile: readonly [number, number],
   style: 'firearm' | 'bow' | 'thrown' | 'arcane' | 'fire',
 ): void {
+  const gpu = getGpuVfx(b)
+  if (gpu) {
+    const [fx, fy] = tileToWorldXY(fromTile[0], fromTile[1], 32)
+    const [tx, ty] = tileToWorldXY(toTile[0], toTile[1], 28)
+    const palette: Record<typeof style, readonly [string, string, number]> = {
+      firearm: ['#fff4b8', '#ff8822', 26],
+      bow: ['#f5dfb0', '#a87c38', 18],
+      thrown: ['#e0e8ff', '#7c94c8', 22],
+      arcane: ['#a8d8ff', '#4b7bff', 38],
+      fire: ['#ffdc6e', '#ff3b14', 42],
+    }
+    const [cA, cB, thick] = palette[style]
+    gpu.spawnProjectile(fx, fy, tx, ty, cA, cB, style === 'firearm' ? 190 : 280, thick)
+    return
+  }
   const layer = ensureVfxLayer()
   if (!layer) return
   const a = projectTileToScreen(b, fromTile[0], fromTile[1])
@@ -214,13 +250,27 @@ export function spawnProjectileTracer(
   }
 }
 
-/** Spawns an expanding radial impact ring at a target tile. */
+/** Spawns a GPU-shader (WGSL/GLSL) elemental burst & shockwave ring at `(tileX, tileY)`. */
 export function spawnImpactBurst(
   b: AuthoritativeGuiBridge,
   tileX: number,
   tileY: number,
   kind: CombatBurstKind,
 ): void {
+  const gpu = getGpuVfx(b)
+  if (gpu) {
+    const [wx, wy] = tileToWorldXY(tileX, tileY, 24)
+    const colors: Record<CombatBurstKind, readonly [string, string, number]> = {
+      melee: ['#ffe2a8', '#ff5522', 44],
+      ranged: ['#fff0b8', '#ff9933', 48],
+      arcane: ['#a8e0ff', '#5c6eff', 66],
+      fire: ['#ffdf66', '#ff3300', 84],
+      heal: ['#c8ffde', '#28e070', 64],
+    }
+    const [cA, cB, rad] = colors[kind]
+    gpu.spawnBurst(wx, wy, rad, cA, cB, kind === 'fire' ? 620 : 460)
+    return
+  }
   const layer = ensureVfxLayer()
   if (!layer) return
   const pt = projectTileToScreen(b, tileX, tileY)
@@ -270,7 +320,7 @@ export function getCollegeVfxPalette(college?: string | null, spellName?: string
   return COLLEGE_VFX_PALETTES.conveyance!
 }
 
-/** Spawns college-colored elemental beam + travelling orb + shockwave ring for a spell cast. */
+/** Spawns college-colored GPU shader (WGSL/GLSL) caster flash, travelling bolt, and impact shockwave. */
 export function spawnCollegeSpellVfx(
   b: AuthoritativeGuiBridge,
   fromTile: readonly [number, number],
@@ -280,6 +330,17 @@ export function spawnCollegeSpellVfx(
   options?: { readonly aoe?: boolean; readonly selfOnly?: boolean },
 ): CollegeVfxPalette {
   const pal = getCollegeVfxPalette(college, spellName)
+  const gpu = getGpuVfx(b)
+  if (gpu) {
+    const [fx, fy] = tileToWorldXY(fromTile[0], fromTile[1], 28)
+    const [tx, ty] = tileToWorldXY(toTile[0], toTile[1], 24)
+    gpu.spawnBurst(fx, fy, 42, pal.glow, pal.primary, 380)
+    if (!options?.selfOnly && Math.hypot(tx - fx, ty - fy) >= 16) {
+      gpu.spawnProjectile(fx, fy, tx, ty, pal.glow, pal.primary, 300, options?.aoe ? 48 : 38)
+    }
+    gpu.spawnBurst(tx, ty, options?.aoe ? 120 : 66, pal.glow, pal.primary, options?.aoe ? 680 : 480)
+    return pal
+  }
   const layer = ensureVfxLayer()
   if (!layer) return pal
 
@@ -383,11 +444,45 @@ export function spawnCollegeSpellVfx(
 
 const MAINTAINED_AURA_ID = 'oa-maintained-spell-aura'
 
-/** Renders a subtle pulsing college-tinted aura ring around the hero while maintaining spells. */
+/** Spawns a persistent GPU-shader ground hazard (Wall of Fire, Wall of Force, Entangle). */
+export function spawnSpellGroundHazard(
+  b: AuthoritativeGuiBridge,
+  id: string,
+  tile: readonly [number, number],
+  college: string | undefined,
+  spellName: string,
+  durationMs = 8000,
+  radiusPx = 68,
+): CollegeVfxPalette {
+  const pal = getCollegeVfxPalette(college, spellName)
+  const gpu = getGpuVfx(b)
+  if (gpu) {
+    const [wx, wy] = tileToWorldXY(tile[0], tile[1], 0)
+    gpu.spawnGroundHazard(id, wx, wy, radiusPx, pal.glow, pal.primary, durationMs)
+  }
+  return pal
+}
+
+/** Renders a GPU-shader pulsing college-tinted aura ellipse under the hero while maintaining spells. */
 export function syncMaintainedSpellAura(
   b: AuthoritativeGuiBridge,
   maintainedSpells: ReadonlyArray<{ readonly spellId?: number | string; readonly name?: string; readonly college?: string }>,
 ): void {
+  const gpu = getGpuVfx(b)
+  if (gpu) {
+    if (typeof document !== 'undefined') document.getElementById(MAINTAINED_AURA_ID)?.remove()
+    if (!maintainedSpells || maintainedSpells.length === 0) {
+      gpu.clearAura('hero-maintained-aura')
+      return
+    }
+    const primary = maintainedSpells[0]!
+    const catalogDef = primary.spellId !== undefined ? b.resolveSpellCatalogEntry(primary.spellId) : null
+    const pal = getCollegeVfxPalette(primary.college ?? catalogDef?.college, primary.name ?? catalogDef?.name)
+    const [hx, hy] = getHeroTile(b)
+    const [wx, wy] = tileToWorldXY(hx, hy, -4)
+    gpu.syncAura('hero-maintained-aura', wx, wy, pal.glow, pal.primary, 52)
+    return
+  }
   if (typeof document === 'undefined') return
   const existing = document.getElementById(MAINTAINED_AURA_ID)
   if (!maintainedSpells || maintainedSpells.length === 0) {

@@ -20,6 +20,7 @@ import { resolveTurnBasedAiRound, startRealtimeAutoAttack, stopRealtimeAutoAttac
 import { triggerEntityScript } from './world-script-triggers'
 import { resolveWeaponCombatProfile, rollWeaponProfileDamage } from './weapon-combat-profiles'
 import { computeOracleAttackResolution } from './oracle-combat-math'
+import { computeOracleBackstab, rollOracleCritHitEffect } from './oracle-combat-mechanics'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -1731,6 +1732,34 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   const activeSummons = b.summonedAllies.filter(a => a.order !== 'wait' && a.hp > 0)
   const summonDamage = activeSummons.reduce((sum, a) => sum + a.attackDamage, 0)
   const followerDamage = virgilDmg + soggDmg + magnusDmg + chukkaDmg + ravenDmg + arronaxDmg + extraDmg + summonDamage
+
+  // Oracle Backstab (Prowling melee blade bonus + auto-crit) & Crit Hit Secondary Effects
+  const pActorBs = b.controller.viewModel.snapshot?.actor
+  const bsSkill = (pActorBs?.skills as Record<string, { ranks?: number; training?: 'none' | 'apprentice' | 'expert' | 'master' }> | undefined)?.backstab
+  const bsRes = computeOracleBackstab({
+    prowling: Boolean(b.controller.viewModel.prowling),
+    isMeleeWeapon: rangedKind === null,
+    isDaggerOrSword: /dagger|knife|sword|blade|rapier/i.test(weaponName),
+    backstabRanks: bsSkill?.ranks ?? 0,
+    backstabTraining: bsSkill?.training ?? 'none',
+  })
+  if (bsRes.triggered && heroDamage > 0) {
+    backstabTriggered = true
+    heroDamage = Math.max(1, Math.round(heroDamage * bsRes.damageMultiplier))
+    if (bsRes.guaranteedCrit) criticalTier = 'critical-hit'
+    spawnFloatingCombatText(b, tx, ty, `BACKSTAB ×${bsRes.damageMultiplier}!`, 'crit', { offsetY: -22 })
+    b.pushLog(`Backstab! Sneak attack with ${weaponName} multiplies damage ×${bsRes.damageMultiplier}!`)
+  }
+  if (criticalTier === 'critical-hit' && heroDamage > 0) {
+    const critFx = rollOracleCritHitEffect()
+    if (critFx.extraDamageMultiplier > 1) {
+      heroDamage = Math.round(heroDamage * critFx.extraDamageMultiplier)
+    }
+    if (critFx.kind === 'knockdown') targetKnockedDown = true
+    else if (critFx.kind === 'stun') targetStunned = true
+    spawnFloatingCombatText(b, tx, ty, critFx.label, 'status', { offsetY: -36, delayMs: 120 })
+  }
+
   const totalDmg = heroDamage + followerDamage
   stats.hp = Math.max(0, stats.hp - totalDmg)
 
