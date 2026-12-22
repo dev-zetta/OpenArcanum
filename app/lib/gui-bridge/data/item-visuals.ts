@@ -64,29 +64,54 @@ guiManager: GameClient['guiManager'],
                                           ? 2802
                                           : lower.includes('dagger') || lower.includes('knife')
                                             ? 40
-                                            : lower.includes('2h') || lower.includes('greatsword')
-                                              ? 60
-                                              : lower.includes('sword') ||
-                                                  lower.includes('blade') ||
-                                                  lower.includes('rapier') ||
-                                                  lower.includes('axe')
-                                                ? 49
-                                                : lower.includes('rifle') || lower.includes('carbine')
-                                                  ? 201
-                                                  : lower.includes('gun') ||
-                                                      lower.includes('pistol') ||
-                                                      lower.includes('revolver') ||
-                                                      lower.includes('flintlock')
-                                                    ? 120
-                                                    : lower.includes('bullet')
-                                                      ? 1020
-                                                      : lower.includes('arrow')
-                                                        ? 1000
-                                                        : lower.includes('jacket') ||
-                                                            lower.includes('suit') ||
-                                                            lower.includes('coat') ||
-                                                            lower.includes('dress')
-                                                          ? 2020
+                                            : lower.includes('staff') || lower.includes('wand') || lower.includes('rod')
+                                              ? /mage|arcane|mystic|arronax|magic/i.test(lower)
+                                                ? 266
+                                                : 260
+                                              : lower.includes('axe') || lower.includes('cleaver')
+                                                ? 80
+                                                : lower.includes('hammer')
+                                                  ? 100
+                                                  : lower.includes('mace') || lower.includes('club') || lower.includes('flail')
+                                                    ? 101
+                                                    : lower.includes('bow')
+                                                      ? lower.includes('elven')
+                                                        ? 162
+                                                        : 160
+                                                      : lower.includes('boomerang') || lower.includes('chakram')
+                                                        ? 20
+                                                        : lower.includes('2h') || lower.includes('greatsword')
+                                                          ? 60
+                                                          : lower.includes('sword') ||
+                                                              lower.includes('blade') ||
+                                                              lower.includes('rapier') ||
+                                                              lower.includes('scimitar')
+                                                            ? 49
+                                                            : lower.includes('rifle') || lower.includes('carbine')
+                                                              ? 201
+                                                              : lower.includes('gun') ||
+                                                                  lower.includes('pistol') ||
+                                                                  lower.includes('revolver') ||
+                                                                  lower.includes('flintlock')
+                                                                ? 120
+                                                                : lower.includes('bullet')
+                                                                  ? 1020
+                                                                  : lower.includes('arrow')
+                                                                    ? 1000
+                                                                    : lower.includes('robe') ||
+                                                                        lower.includes('cloak') ||
+                                                                        lower.includes('tunic') ||
+                                                                        lower.includes('garb') ||
+                                                                        lower.includes('vestment')
+                                                                      ? /arcane|magic|mystic|arronax/i.test(lower)
+                                                                        ? 2104
+                                                                        : 2100
+                                                                      : lower.includes('jacket') ||
+                                                                          lower.includes('suit') ||
+                                                                          lower.includes('coat') ||
+                                                                          lower.includes('dress') ||
+                                                                          lower.includes('vest')
+                                                                        ? 2020
                                                           : lower.includes('armor') ||
                                                               lower.includes('leather') ||
                                                               lower.includes('mail') ||
