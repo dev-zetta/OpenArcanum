@@ -5,6 +5,18 @@ import type { CustomMapNote } from '../types'
 import { PAGAN_GOD_ALTARS } from '../data/hud-constants'
 import { resolveRetailStoryStateText } from '../data/archive-lore-catalog'
 
+export const CAMPAIGN_SAVE_SCHEMA_VERSION = 2
+
+export function isCompatibleCampaignSave(payload: unknown): payload is Record<string, unknown> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false
+  const rec = payload as Record<string, unknown>
+  if (rec.version !== CAMPAIGN_SAVE_SCHEMA_VERSION) return false
+  if (typeof rec.mapId !== 'string' || !rec.mapId.trim()) return false
+  if (!Array.isArray(rec.tile) || rec.tile.length < 2) return false
+  if (typeof rec.tile[0] !== 'number' || typeof rec.tile[1] !== 'number') return false
+  return Number.isFinite(rec.tile[0]) && Number.isFinite(rec.tile[1])
+}
+
 export function describeStoryStateSummary(b: AuthoritativeGuiBridge, storyState: number, mapId: string): string {
   const fromArchive = resolveRetailStoryStateText(storyState)
   if (fromArchive) return fromArchive
@@ -55,13 +67,24 @@ export function getSavedCampaignSlots(b: AuthoritativeGuiBridge): readonly {
       if (idxRaw) {
         const names = JSON.parse(idxRaw) as unknown
         if (Array.isArray(names)) {
+          const validNames: string[] = []
           for (const rawName of names) {
             if (typeof rawName !== 'string' || !rawName) continue
             const rawPayload = localStorage.getItem(`oa:campaign-save:${rawName}`)
             if (rawPayload) {
               const parsed = JSON.parse(rawPayload) as Record<string, unknown>
-              b.campaignSlotMemory.set(rawName, parsed)
+              if (isCompatibleCampaignSave(parsed)) {
+                b.campaignSlotMemory.set(rawName, parsed)
+                validNames.push(rawName)
+              } else {
+                // Invalidate incompatible pre-v2 save payloads
+                localStorage.removeItem(`oa:campaign-save:${rawName}`)
+                b.campaignSlotMemory.delete(rawName)
+              }
             }
+          }
+          if (validNames.length !== names.length) {
+            localStorage.setItem('oa:campaign-saves:index', JSON.stringify(validNames))
           }
         }
       }
@@ -113,10 +136,12 @@ export async function saveCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
     localFlagsObj[dlgPath] = [...fmap.entries()]
   }
   const payload: Record<string, unknown> = {
-    version: 1,
+    version: CAMPAIGN_SAVE_SCHEMA_VERSION,
     slot,
     savedAt,
     heroName: b.heroIdentity.name,
+    portraitBase: (b.heroIdentity as { portraitId?: string; portrait?: string }).portraitId ?? 'hum1',
+    storySummary: describeStoryStateSummary(b, b.retailStoryState, mapId),
     level: snap?.actor.level ?? 1,
     mapId,
     tile: [px, py],
@@ -213,12 +238,28 @@ export async function loadCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
       }
     } catch {}
   }
-  await b.callbacks.loadSlot(slot).catch(() => {})
   if (!payload) {
+    b.openingVirgilTriggered = true
+    b.activeRetailDialogue = null
+    b.closeAllModalWindows()
+    await b.callbacks.loadSlot(slot).catch(() => {})
     b.pushLog(`Loaded authority slot "${slot}".`)
     b.scheduleSync(0)
     return { ok: true, slot }
   }
+  if (!isCompatibleCampaignSave(payload)) {
+    const rawVer = (payload as Record<string, unknown>).version
+    const foundVer = typeof rawVer === 'number' ? `v${rawVer}` : 'unversioned'
+    const msg = `Save slot "${slot}" is from an incompatible older version (${foundVer}; requires v${CAMPAIGN_SAVE_SCHEMA_VERSION}) and was invalidated.`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, slot, error: msg }
+  }
+  // Suppress opening Crash Site Virgil dialogue immediately before async restore
+  b.openingVirgilTriggered = true
+  b.activeRetailDialogue = null
+  b.closeAllModalWindows()
+  await b.callbacks.loadSlot(slot).catch(() => {})
   b.saveSlotName = slot
   b.activeRetailDialogue = null
   b.closeAllModalWindows()
@@ -490,8 +531,9 @@ export async function loadCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
   if (typeof payload.retailXpEarned === 'number') b.retailXpEarned = payload.retailXpEarned
   if (typeof payload.epilogueCompleted === 'boolean') b.epilogueCompleted = payload.epilogueCompleted
   b.epilogueEndingId = typeof payload.epilogueEndingId === 'string' ? payload.epilogueEndingId : null
-  if (typeof payload.openingVirgilTriggered === 'boolean')
-    b.openingVirgilTriggered = payload.openingVirgilTriggered
+  // Never replay the new-game Crash Site opening Virgil cutscene after loading a saved game
+  b.openingVirgilTriggered = true
+  b.activeRetailDialogue = null
 
   const targetMapId = typeof payload.mapId === 'string' ? payload.mapId : 'Arcanum1-024-fixed'
   const rawTile = Array.isArray(payload.tile) ? payload.tile : [82592, 92960]
@@ -503,9 +545,11 @@ export async function loadCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
   for (const compName of b.recruitedNpcNames) {
     b.bindRecruitedFollowerEntity(compName)
   }
+  b.syncPlayerEquipmentAppearance()
   b.syncStoryDrivenWorldEntities()
   b.syncFollowerPositions([tx, ty])
-  b.pushLog(`Restored campaign slot "${slot}" at ${locLabel} ([${tx}, ${ty}], story #${b.retailStoryState}).`)
+  b.activeRetailDialogue = null
+  b.pushLog(`Restored campaign slot "${slot}" (v${CAMPAIGN_SAVE_SCHEMA_VERSION}) at ${locLabel} ([${tx}, ${ty}], story #${b.retailStoryState}).`)
   b.scheduleSync(0)
   return {
     ok: true,

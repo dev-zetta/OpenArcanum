@@ -1693,7 +1693,13 @@ export function maybeTriggerCrashSiteOpeningDialogue(b: AuthoritativeGuiBridge):
   const clientMap = (b.client as unknown as { map?: { id?: string; name?: string } }).map
   const mapName = snap?.mapId || clientMap?.id || clientMap?.name || ''
   if (mapName) b.ensureMapDialogueBindings(mapName)
-  if (b.openingVirgilTriggered || b.disposed || b.activeWindow !== 'none') return
+  if (
+    b.openingVirgilTriggered ||
+    b.disposed ||
+    b.activeWindow !== 'none' ||
+    (typeof window !== 'undefined' && (window as unknown as { __OPENARCANUM_LOADING_SAVE__?: boolean }).__OPENARCANUM_LOADING_SAVE__)
+  )
+    return
   if (mapName !== 'Arcanum1-024-fixed') return
   const snapLoc = snap?.actor?.location
   if (snapLoc && (snapLoc[0] !== 0 || snapLoc[1] !== 0) && Math.hypot(snapLoc[0] - 82590, snapLoc[1] - 92956) > 40)

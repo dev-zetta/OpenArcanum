@@ -42,6 +42,7 @@ import { scheduleOnce } from '@ember/runloop'
 import { getAGate, getDataStatus, getDesktopBridge, loadGuiStylesheet } from 'open-arcanum/lib/runtime'
 import {
   AUTHORITY_PROTOCOL_VERSION,
+  EditorController,
   MasterServerClient,
   validateLobbyConfig,
   type BetaAudioCueEvent,
@@ -417,11 +418,17 @@ class GameRender extends Component {
         const rawIdx = localStorage.getItem('oa:campaign-saves:index')
         const names = rawIdx ? (JSON.parse(rawIdx) as unknown) : []
         if (Array.isArray(names)) {
+          const validNames: string[] = []
           for (const rawName of names) {
             if (typeof rawName !== 'string' || !rawName) continue
             const raw = localStorage.getItem(`oa:campaign-save:${rawName}`)
             if (!raw) continue
             const parsed = JSON.parse(raw) as Record<string, unknown>
+            if (parsed.version !== 2 || typeof parsed.mapId !== 'string' || !Array.isArray(parsed.tile)) {
+              localStorage.removeItem(`oa:campaign-save:${rawName}`)
+              continue
+            }
+            validNames.push(rawName)
             const savedAt = typeof parsed.savedAt === 'string' ? parsed.savedAt : new Date().toISOString()
             const portraitBase = typeof parsed.portraitBase === 'string' && parsed.portraitBase ? parsed.portraitBase : 'hum1'
             list.push({
@@ -438,6 +445,9 @@ class GameRender extends Component {
                   : 'Having been given the strange ring by Preston Radcliffe at the Zephyr crash site, you seek its owner across Arcanum.',
               portraitUrl: `asset://gui/portraits/${portraitBase}.png`,
             })
+          }
+          if (validNames.length !== names.length) {
+            localStorage.setItem('oa:campaign-saves:index', JSON.stringify(validNames))
           }
         }
       } catch {
@@ -573,17 +583,31 @@ class GameRender extends Component {
   @action async loadSelectedMenuSave() {
     const slot = this.activeMenuSaveSlot?.slot
     if (!slot) return
-    await this.startGame()
-    if (this.guiBridge) {
-      await this.guiBridge.loadCampaignSlot(slot)
+    const win = window as unknown as { __OPENARCANUM_LOADING_SAVE__?: boolean }
+    win.__OPENARCANUM_LOADING_SAVE__ = true
+    try {
+      await this.startGame()
+      if (this.guiBridge) {
+        this.guiBridge.openingVirgilTriggered = true
+        await this.guiBridge.loadCampaignSlot(slot)
+      }
+    } finally {
+      win.__OPENARCANUM_LOADING_SAVE__ = false
     }
   }
   @action async continueLastSave() {
     this.refreshMenuSavedGames()
     const latest = this.menuSavedGames[0]?.slot
-    await this.startGame()
-    if (latest && this.guiBridge) {
-      await this.guiBridge.loadCampaignSlot(latest)
+    const win = window as unknown as { __OPENARCANUM_LOADING_SAVE__?: boolean }
+    if (latest) win.__OPENARCANUM_LOADING_SAVE__ = true
+    try {
+      await this.startGame()
+      if (latest && this.guiBridge) {
+        this.guiBridge.openingVirgilTriggered = true
+        await this.guiBridge.loadCampaignSlot(latest)
+      }
+    } finally {
+      win.__OPENARCANUM_LOADING_SAVE__ = false
     }
   }
   @action toggleChargenShop() {
@@ -1791,6 +1815,18 @@ class GameRender extends Component {
   constructor(owner?: Owner) {
     super(owner)
     this.dataStatus = getDataStatus()
+    this.editorController = new EditorController({
+      getClient: () => this.client ?? null,
+      getDesktopEditor: () => window.openArcanumDesktop?.editor ?? null,
+      setSpriteHudHidden: hidden => {
+        this.set('spriteHudHidden', hidden)
+        document.body.classList.toggle('oa-sprite-hud-hidden', hidden)
+      },
+      isSpriteHudHidden: () => this.spriteHudHidden,
+      sendBetaCommand: (type, payload) => this.sendBetaCommand(type, payload),
+      softReloadApp: () => this.softReloadApp(),
+    })
+    ;(globalThis as Record<string, unknown>).__OPENARCANUM_WORLDED__ = this.editorController
     this.uiRegistry = new UiExtensionRegistry(() => this.uiExtensionContext)
     ;(globalThis as Record<string, unknown>).OpenArcanumUI = this.uiRegistry
     if (this.authenticMainMenu) {
@@ -1803,6 +1839,7 @@ class GameRender extends Component {
   canvasGridEnabled = false
   guiBridge: AuthoritativeGuiBridge | null = null
   uiRegistry: UiExtensionRegistry
+  editorController: EditorController
 
   @computed('running', 'dataStatus', 'betaSnapshot', 'selectedWorldTarget', 'spriteHudHidden', 'canvasGridEnabled')
   get uiExtensionContext(): UiExtensionContext {
@@ -1828,6 +1865,11 @@ class GameRender extends Component {
         else await this.startGame()
       },
       softReloadApp: () => this.softReloadApp(),
+      toggleWorldEditor: async () => {
+        if (!this.running) await this.startGame()
+        await this.editorController.toggleEditorMode()
+      },
+      isWorldEditorActive: () => this.editorController.getSnapshot().active,
     }
   }
 
