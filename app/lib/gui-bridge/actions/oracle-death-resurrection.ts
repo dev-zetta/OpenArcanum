@@ -14,16 +14,32 @@ import { stopLiveCombatLoop } from './live-combat-loop'
 import { getHeroTile, playWorldSfx, spawnFloatingCombatText, spawnImpactBurst } from './combat-vfx-overlay'
 import { escapeHtml } from '../dom-helpers'
 import {
+  computeUnconsciousRecoveryPerTick,
   evaluatePlayerDeathMode,
   type DeathPeerSummary,
   type PlayerDeathEvaluation,
   type PlayerDeathMode,
 } from './oracle-death-rules'
 
-export { evaluatePlayerDeathMode, type DeathPeerSummary, type PlayerDeathEvaluation, type PlayerDeathMode }
+export {
+  computeUnconsciousRecoveryPerTick,
+  evaluatePlayerDeathMode,
+  type DeathPeerSummary,
+  type PlayerDeathEvaluation,
+  type PlayerDeathMode,
+}
 
 const DEATH_OVERLAY_ID = 'oa-player-death-overlay'
 const lastDeathModeByBridge = new WeakMap<AuthoritativeGuiBridge, PlayerDeathMode>()
+const unconsciousRecoveryTimerByBridge = new WeakMap<AuthoritativeGuiBridge, ReturnType<typeof setInterval>>()
+
+function clearUnconsciousTimer(b: AuthoritativeGuiBridge): void {
+  const existing = unconsciousRecoveryTimerByBridge.get(b)
+  if (existing !== undefined) {
+    clearInterval(existing)
+    unconsciousRecoveryTimerByBridge.delete(b)
+  }
+}
 
 function setHeroDeathPose(b: AuthoritativeGuiBridge, dead: boolean): void {
   const clientAny = b.client as unknown as {
@@ -84,12 +100,17 @@ export function syncPlayerDeathFlow(b: AuthoritativeGuiBridge): PlayerDeathEvalu
   const snap = b.controller.viewModel.snapshot
   const selfActorId = snap?.actor.actorId ?? 'player-1'
   const heroHp = b.controller.viewModel.healthVial.current
+  const heroFatigue = b.controller.viewModel.fatigueVial.current
+  const heroMaxFatigue = Math.max(1, b.controller.viewModel.fatigueVial.max)
   const heroAlive = snap ? snap.actor.alive !== false && heroHp > 0 : true
+  const heroUnconscious = snap ? snap.actor.unconscious === true || heroFatigue <= 0 : false
   const partyActors = (snap as unknown as { partyActors?: readonly Record<string, unknown>[] } | null)?.partyActors
   const evalResult = evaluatePlayerDeathMode({
     selfActorId,
     heroAlive,
     heroHp,
+    heroUnconscious,
+    heroFatigue,
     partyActors: partyActors as Parameters<typeof evaluatePlayerDeathMode>[0]['partyActors'],
   })
 
@@ -97,44 +118,79 @@ export function syncPlayerDeathFlow(b: AuthoritativeGuiBridge): PlayerDeathEvalu
   lastDeathModeByBridge.set(b, evalResult.mode)
 
   if (evalResult.mode === 'alive') {
+    clearUnconsciousTimer(b)
     if (prevMode !== 'alive') {
       dismissPlayerDeathOverlay()
       setHeroDeathPose(b, false)
       const [hx, hy] = getHeroTile(b)
       spawnImpactBurst(b, hx, hy, 'heal')
-      spawnFloatingCombatText(b, hx, hy, 'RESURRECTED!', 'heal')
+      spawnFloatingCombatText(b, hx, hy, prevMode === 'unconscious' ? 'RECOVERED!' : 'RESURRECTED!', 'heal')
+      if (prevMode === 'unconscious') {
+        b.pushLog('You regain consciousness as your fatigue recovers.')
+      }
     }
     return evalResult
   }
 
-  if (prevMode === 'alive') {
-    stopLiveCombatLoop(b)
-    setHeroDeathPose(b, true)
-    const [hx, hy] = getHeroTile(b)
-    playWorldSfx(b, 'sfx:death', [hx, hy])
-    spawnFloatingCombatText(
-      b,
-      hx,
-      hy,
-      evalResult.mode === 'coop-awaiting-resurrection' ? 'FALLEN — AWAITING RESURRECT' : 'YOU HAVE DIED',
-      'enemy-hit',
-    )
-    b.pushLog(
-      evalResult.mode === 'coop-awaiting-resurrection'
-        ? `You have fallen! ${evalResult.livingOtherPlayers.map(p => p.displayName).join(', ')} can revive you with Resurrect or a Reanimator.`
-        : 'You have died! Load a saved game or return to the Main Menu.',
-    )
+  if (evalResult.mode === 'unconscious') {
+    if (prevMode !== 'unconscious') {
+      stopLiveCombatLoop(b)
+      setHeroDeathPose(b, true)
+      const [hx, hy] = getHeroTile(b)
+      playWorldSfx(b, 'sfx:knockdown', [hx, hy])
+      spawnFloatingCombatText(b, hx, hy, 'KNOCKED UNCONSCIOUS!', 'enemy-hit')
+      b.pushLog('Fatigue exhausted — you collapse unconscious! Recovering stamina...')
+    }
+    if (!unconsciousRecoveryTimerByBridge.has(b) && typeof setInterval !== 'undefined') {
+      const cn = snap?.actor.attributes?.constitution ?? 8
+      const recoveryAmt = computeUnconsciousRecoveryPerTick(cn)
+      const timer = setInterval(() => {
+        if (b.disposed) {
+          clearUnconsciousTimer(b)
+          return
+        }
+        const curSnap = b.controller.viewModel.snapshot
+        if (!curSnap || !curSnap.actor.alive || (!curSnap.actor.unconscious && curSnap.actor.fatiguePoints > 0)) {
+          clearUnconsciousTimer(b)
+          return
+        }
+        void b
+          .dispatchGameplay('drain-fatigue', { recover: true, amount: recoveryAmt, reason: 'unconscious-recovery' })
+          .then(() => b.scheduleSync(0))
+          .catch(() => {})
+      }, 2200)
+      unconsciousRecoveryTimerByBridge.set(b, timer)
+    }
+  } else {
+    clearUnconsciousTimer(b)
+    if (prevMode === 'alive' || prevMode === 'unconscious') {
+      stopLiveCombatLoop(b)
+      setHeroDeathPose(b, true)
+      const [hx, hy] = getHeroTile(b)
+      playWorldSfx(b, 'sfx:death', [hx, hy])
+      spawnFloatingCombatText(
+        b,
+        hx,
+        hy,
+        evalResult.mode === 'coop-awaiting-resurrection' ? 'FALLEN — AWAITING RESURRECT' : 'YOU HAVE DIED',
+        'enemy-hit',
+      )
+      b.pushLog(
+        evalResult.mode === 'coop-awaiting-resurrection'
+          ? `You have fallen! ${evalResult.livingOtherPlayers.map(p => p.displayName).join(', ')} can revive you with Resurrect or a Reanimator.`
+          : 'You have died! Load a saved game or return to the Main Menu.',
+      )
+    }
   }
 
   if (typeof document === 'undefined') return evalResult
   let overlay = document.getElementById(DEATH_OVERLAY_ID)
+  const topBanner = evalResult.mode === 'coop-awaiting-resurrection' || evalResult.mode === 'unconscious'
   if (!overlay) {
     overlay = document.createElement('div')
     overlay.id = DEATH_OVERLAY_ID
     overlay.style.position = 'fixed'
     overlay.style.left = '50%'
-    overlay.style.top = evalResult.mode === 'coop-awaiting-resurrection' ? '64px' : '50%'
-    overlay.style.transform = evalResult.mode === 'coop-awaiting-resurrection' ? 'translateX(-50%)' : 'translate(-50%, -50%)'
     overlay.style.zIndex = '9000'
     overlay.style.minWidth = '380px'
     overlay.style.maxWidth = '480px'
@@ -149,12 +205,24 @@ export function syncPlayerDeathFlow(b: AuthoritativeGuiBridge): PlayerDeathEvalu
     const host = document.getElementById('gui') ?? document.body
     host.appendChild(overlay)
   }
+  overlay.style.top = topBanner ? '64px' : '50%'
+  overlay.style.transform = topBanner ? 'translateX(-50%)' : 'translate(-50%, -50%)'
 
   const isCoop = evalResult.mode === 'coop-awaiting-resurrection'
+  const isUnconscious = evalResult.mode === 'unconscious'
   const alliesList = evalResult.livingOtherPlayers.map(p => escapeHtml(p.displayName)).join(', ')
   overlay.setAttribute('data-death-mode', evalResult.mode)
-  overlay.innerHTML = isCoop
+  overlay.innerHTML = isUnconscious
     ? `
+      <div style="font-size:19px;font-weight:700;color:#e8b34a;letter-spacing:0.5px;margin-bottom:6px">Knocked Unconscious</div>
+      <div style="font-size:13px;line-height:1.45;margin-bottom:12px">
+        Your fatigue is exhausted (<strong>FT ${heroFatigue}/${heroMaxFatigue}</strong>). Maintained spells dropped — recovering stamina automatically…
+      </div>
+      <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+        <button type="button" class="oa-sprite-mini-btn" data-unconscious-recover="1" style="padding:6px 14px">Recover Stamina</button>
+      </div>`
+    : isCoop
+      ? `
       <div style="font-size:19px;font-weight:700;color:#e56b55;letter-spacing:0.5px;margin-bottom:6px">Fallen in Battle</div>
       <div style="font-size:13px;line-height:1.45;margin-bottom:12px">
         Waiting for a living ally (<strong>${alliesList}</strong>) to revive you with <em>Resurrect</em>, a <em>Resurrect Scroll</em>, or a <em>Reanimator</em>.
@@ -163,7 +231,7 @@ export function syncPlayerDeathFlow(b: AuthoritativeGuiBridge): PlayerDeathEvalu
         <button type="button" class="oa-sprite-mini-btn" data-death-respawn="1" style="padding:6px 12px">Respawn Now</button>
         <button type="button" class="oa-sprite-mini-btn" data-death-load="1" style="padding:6px 12px">Load Save</button>
       </div>`
-    : `
+      : `
       <div style="font-size:22px;font-weight:700;color:#d9534f;letter-spacing:0.6px;margin-bottom:8px">You Have Perished</div>
       <div style="font-size:13px;line-height:1.5;color:#d8cbb0;margin-bottom:16px">
         ${evalResult.totalHumanPlayers > 1 ? 'All party heroes have fallen in the lands of Arcanum.' : 'Your journey across the lands of Arcanum has come to an untimely end.'}
@@ -173,6 +241,15 @@ export function syncPlayerDeathFlow(b: AuthoritativeGuiBridge): PlayerDeathEvalu
         <button type="button" class="oa-sprite-mini-btn" data-death-load="1" style="padding:6px 14px">Load Game</button>
         <button type="button" class="oa-sprite-mini-btn" data-death-respawn="1" style="padding:6px 14px">Revive (Debug)</button>
       </div>`
+
+  overlay.querySelector<HTMLButtonElement>('[data-unconscious-recover]')?.addEventListener('click', e => {
+    e.stopPropagation()
+    const cn = snap?.actor.attributes?.constitution ?? 8
+    const amt = computeUnconsciousRecoveryPerTick(cn)
+    void b
+      .dispatchGameplay('drain-fatigue', { recover: true, amount: amt, reason: 'unconscious-recovery' })
+      .then(() => b.scheduleSync(0))
+  })
 
   overlay.querySelector<HTMLButtonElement>('[data-death-quickload]')?.addEventListener('click', e => {
     e.stopPropagation()

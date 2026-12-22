@@ -2421,6 +2421,9 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
   if (actorBeforeMove && (!actorBeforeMove.alive || actorBeforeMove.hitPoints <= 0)) {
     return _self.reject(command.id, 'ACTOR_DEAD', 'Cannot move while fallen — await resurrection or load a save.')
   }
+  if (actorBeforeMove && (actorBeforeMove.unconscious || actorBeforeMove.fatiguePoints <= 0)) {
+    return _self.reject(command.id, 'ACTOR_UNCONSCIOUS', 'Cannot move while unconscious — recovering fatigue.')
+  }
   if (_self.map.isTileBlocked(x, y))
     return _self.reject(command.id, 'BLOCKED', 'Destination is blocked, empty or unloaded')
   let path = _self.map.pathFind.findPath(origin, new Location(x, y)).map((point): Position => [point.x, point.y])

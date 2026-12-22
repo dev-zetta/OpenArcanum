@@ -1,18 +1,53 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { evaluatePlayerDeathMode } from '../../../app/lib/gui-bridge/actions/oracle-death-rules.ts'
+import {
+  computeUnconsciousRecoveryPerTick,
+  evaluatePlayerDeathMode,
+} from '../../../app/lib/gui-bridge/actions/oracle-death-rules.ts'
 
-describe('Oracle Death & Co-op Resurrection Flow (Arcanum 1.0.7.4)', () => {
-  it('returns alive when hero has positive HP and alive=true', () => {
+describe('Oracle Death, Unconsciousness & Co-op Resurrection Flow (Arcanum 1.0.7.4)', () => {
+  it('returns alive when hero has positive HP and Fatigue and alive=true', () => {
     const res = evaluatePlayerDeathMode({
       selfActorId: 'player-1',
       heroAlive: true,
       heroHp: 24,
+      heroUnconscious: false,
+      heroFatigue: 30,
       partyActors: [],
     })
     assert.equal(res.mode, 'alive')
     assert.equal(res.isDead, false)
+    assert.equal(res.isUnconscious, false)
+  })
+
+  it('returns unconscious (non-fatal) when fatigue drops to 0 while HP > 0', () => {
+    const res = evaluatePlayerDeathMode({
+      selfActorId: 'player-1',
+      heroAlive: true,
+      heroHp: 24,
+      heroUnconscious: true,
+      heroFatigue: 0,
+      partyActors: [],
+    })
+    assert.equal(res.mode, 'unconscious')
+    assert.equal(res.isDead, false)
+    assert.equal(res.isUnconscious, true)
+    assert.ok(computeUnconsciousRecoveryPerTick(16) > computeUnconsciousRecoveryPerTick(8))
+  })
+
+  it('death takes precedence over unconsciousness when HP drops to 0', () => {
+    const res = evaluatePlayerDeathMode({
+      selfActorId: 'player-1',
+      heroAlive: false,
+      heroHp: 0,
+      heroUnconscious: true,
+      heroFatigue: 0,
+      partyActors: [],
+    })
+    assert.equal(res.mode, 'solo-game-over')
+    assert.equal(res.isDead, true)
+    assert.equal(res.isUnconscious, false)
   })
 
   it('triggers solo-game-over when solo hero dies with no other living human players', () => {
