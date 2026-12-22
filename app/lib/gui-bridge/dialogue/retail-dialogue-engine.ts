@@ -4,6 +4,7 @@ import type { BetaWorldTargetInfo } from '@openarcanum/agate/browser'
 import type { ItemRow, MerchantState } from '../../../types/runtime'
 import { TROIKA_SKILL_BY_INDEX } from '../data/hud-constants'
 import { creationRaceIndex } from '../../../../@openarcanum/agate/src/shared/character/CharacterCreation'
+import { computeOracleHagglePricing, computeOracleNpcReaction } from '../actions/oracle-social-economy'
 
 export function openRetailBarter(b: AuthoritativeGuiBridge, 
   npcName: string,
@@ -119,9 +120,25 @@ export function openRetailBarter(b: AuthoritativeGuiBridge,
 export function syncRetailMerchantState(b: AuthoritativeGuiBridge): void {
   const rm = b.activeRetailMerchant
   if (!rm) return
-  const haggleRanks = b.controller.viewModel.snapshot?.actor.skills?.haggle?.ranks ?? 0
-  const buyMult = Math.max(0.75, 1.15 - haggleRanks * 0.06)
-  const sellMult = Math.min(0.8, 0.45 + haggleRanks * 0.06)
+  const snap = b.controller.viewModel.snapshot
+  const haggleState = b.getEffectiveSkillState('haggle')
+  const wearingFormal = b
+    .getUnifiedInventoryItems()
+    .some(it => Boolean(it.equippedSlot) && /smoking jacket|fine suit|elegant dress|fancy dress/i.test(it.label))
+  const reactionInfo = computeOracleNpcReaction({
+    baseReaction: b.activeRetailDialogue?.npcName === rm.npcName ? b.activeRetailDialogue.reaction : 50,
+    beauty: snap?.actor.attributes.beauty ?? 8,
+    wearingFormalAttire: wearingFormal,
+    pcAlignment: b.pcAlignment,
+    npcAlignment: 0,
+  })
+  const pricing = computeOracleHagglePricing({
+    haggleRanks: haggleState.ranks,
+    haggleTraining: haggleState.training,
+    merchantReaction: reactionInfo.reaction,
+  })
+  const buyMult = pricing.buyMultiplier
+  const sellMult = pricing.sellMultiplier
   const offers = rm.items.map(it => ({
     offerId: `buy:${it.id}`,
     itemId: it.id,

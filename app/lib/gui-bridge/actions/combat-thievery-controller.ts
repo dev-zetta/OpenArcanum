@@ -26,6 +26,7 @@ import {
   evaluateOracleLockpickContext,
   evaluateOraclePickpocketContext,
 } from './oracle-thievery-rules'
+import { computeOracleGamblingBonus } from './oracle-social-economy'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -348,9 +349,12 @@ export async function gambleWithNpc(b: AuthoritativeGuiBridge,
       error: msg,
     }
   }
+  const gambleBonus = computeOracleGamblingBonus(amount, sk.training)
+  const effectiveRoll =
+    typeof options?.roll === 'number' ? Math.max(1, options.roll - gambleBonus.bonusRollReduction) : undefined
   const res = (await b.dispatchGameplay('gamble', {
     wagerGold: amount,
-    ...(typeof options?.roll === 'number' ? { roll: options.roll } : {}),
+    ...(typeof effectiveRoll === 'number' ? { roll: effectiveRoll } : {}),
   })) as { outcome?: { won?: boolean; goldDelta?: number; wonItemId?: string | null }; remainingGold?: number } | null
   if (!res?.outcome) {
     return {
@@ -366,10 +370,17 @@ export async function gambleWithNpc(b: AuthoritativeGuiBridge,
     }
   }
   const won = Boolean(res.outcome.won)
-  const goldDelta = res.outcome.goldDelta ?? (won ? amount : -amount)
+  let goldDelta = res.outcome.goldDelta ?? (won ? amount : -amount)
+  if (won && gambleBonus.payoutMultiplier > 1) {
+    const extraGold = Math.round(amount * (gambleBonus.payoutMultiplier - 1))
+    if (extraGold > 0) {
+      await b.dispatchGameplay('adjust-gold', { delta: extraGold }).catch(() => {})
+      goldDelta += extraGold
+    }
+  }
   const remainingGold = res.remainingGold ?? b.controller.viewModel.snapshot?.actor.gold ?? curGold + goldDelta
   let wonItem: string | undefined
-  if (won && (options?.forItem || amount >= 100 || res.outcome.wonItemId)) {
+  if (won && (options?.forItem || gambleBonus.eligibleForItemPrize || res.outcome.wonItemId)) {
     const prizeLabel = amount >= 150 ? 'Unidentified Enchanted Dagger' : 'Unidentified Magick Ring'
     const prizeId = `gamble-prize-${Date.now()}`
     b.lootedRetailItems.push({
@@ -381,6 +392,15 @@ export async function gambleWithNpc(b: AuthoritativeGuiBridge,
     })
     wonItem = prizeLabel
   }
+  const [hx, hy] = getHeroTile(b)
+  playWorldSfx(b, won ? 'chest-open' : 'ui-click', [hx, hy])
+  spawnFloatingCombatText(
+    b,
+    hx,
+    hy,
+    won ? `+${goldDelta}g WON!` : `${goldDelta}g LOST`,
+    won ? 'xp' : 'status',
+  )
   b.pushLog(
     won
       ? `Won dice wager against ${npcName} (+${goldDelta} gold${wonItem ? ` & ${wonItem}` : ''}; Gambling Rank ${sk.ranks})!`
