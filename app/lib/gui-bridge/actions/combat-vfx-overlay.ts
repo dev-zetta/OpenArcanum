@@ -39,6 +39,7 @@ function ensureVfxLayer(): HTMLElement | null {
 export function disposeCombatVfxLayer(): void {
   if (typeof document === 'undefined') return
   document.getElementById(VFX_LAYER_ID)?.remove()
+  document.getElementById(GROUND_DROP_LAYER_ID)?.remove()
 }
 
 /** Projects an isometric tile `(tileX, tileY)` to viewport screen coordinates. */
@@ -461,4 +462,77 @@ export function resolveSpellSfxCue(spellName: string, college?: string): string 
   if (exactSlugs.has(slug)) return `sfx:spell:${slug}`
   const col = (college ?? '').trim().toLowerCase()
   return col ? `sfx:spell:${col}` : 'sfx:spell:conveyance'
+}
+
+const GROUND_DROP_LAYER_ID = 'oa-ground-drop-layer'
+
+/** Renders clickable isometric ground-tile pickup markers for dropped items on the world map. */
+export function syncDroppedWorldItemMarkers(b: AuthoritativeGuiBridge): void {
+  if (typeof document === 'undefined') return
+  const existing = document.getElementById(GROUND_DROP_LAYER_ID)
+  if (b.droppedWorldItems.size === 0 || b.activeWindow !== 'none') {
+    if (existing) existing.innerHTML = ''
+    return
+  }
+  let layer = existing
+  if (!layer) {
+    layer = document.createElement('div')
+    layer.id = GROUND_DROP_LAYER_ID
+    layer.style.position = 'fixed'
+    layer.style.inset = '0'
+    layer.style.pointerEvents = 'none'
+    layer.style.zIndex = '18'
+    const host = document.getElementById('gui') ?? document.body
+    host.appendChild(layer)
+  }
+
+  const fragment = document.createDocumentFragment()
+  let idx = 0
+  for (const entry of b.droppedWorldItems.values()) {
+    const pt = projectTileToScreen(b, entry.tile[0], entry.tile[1])
+    const vis = b.resolveItemVisual(entry.item)
+    const offsetX = (idx % 3) * 18 - 18
+    const offsetY = Math.floor(idx / 3) * 12
+    idx++
+
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.setAttribute('data-world-ground-drop', entry.id)
+    btn.title = `Pick up ${entry.item.label}`
+    btn.style.position = 'absolute'
+    btn.style.left = `${Math.round(pt.x - 16 + offsetX)}px`
+    btn.style.top = `${Math.round(pt.y + 12 + offsetY)}px`
+    btn.style.width = '32px'
+    btn.style.height = '32px'
+    btn.style.padding = '2px'
+    btn.style.borderRadius = '6px'
+    btn.style.border = '1px solid rgba(235, 196, 102, 0.85)'
+    btn.style.background = 'rgba(20, 16, 12, 0.72)'
+    btn.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.75), 0 0 8px rgba(235, 196, 102, 0.35)'
+    btn.style.cursor = 'pointer'
+    btn.style.pointerEvents = 'auto'
+    btn.style.display = 'flex'
+    btn.style.alignItems = 'center'
+    btn.style.justifyContent = 'center'
+    if (vis.url) {
+      const img = document.createElement('img')
+      img.src = vis.url
+      img.alt = entry.item.label
+      img.style.maxWidth = '26px'
+      img.style.maxHeight = '26px'
+      img.style.pointerEvents = 'none'
+      btn.appendChild(img)
+    } else {
+      btn.textContent = entry.item.label.slice(0, 3)
+      btn.style.color = '#f0d89a'
+      btn.style.fontSize = '10px'
+    }
+    btn.onclick = e => {
+      e.stopPropagation()
+      void b.pickupDroppedWorldItem(entry.id)
+    }
+    fragment.appendChild(btn)
+  }
+  layer.innerHTML = ''
+  layer.appendChild(fragment)
 }

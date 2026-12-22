@@ -351,7 +351,7 @@ export function renderPaperdollModal(ctx: InventoryRendererHost): void {
           dur && dur.condition < dur.maxCondition
             ? `<span class="oa-pdoll-cond${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}/${dur.maxCondition}</span>`
             : ''
-        return `<button type="button" class="oa-pdoll-slot${eq ? ' is-filled' : ''}" data-pdoll-slot="${def.slot}" data-item-title="${escapeHtml(eq ? `${eq.label}${durLabel}` : def.label)}" style="left:${def.left}px;top:${def.top}px;width:${def.width}px;height:${def.height}px;pointer-events:auto" title="${escapeHtml(eq ? `${def.label}: ${eq.label}${durLabel} (Click to ${compName ? 'Take / Unequip' : 'Unequip'})` : `${def.label}${compName && ctx.state.selectedInventoryItemId ? ' — Click to Equip Selected Item on Follower' : ''}`)}">
+        return `<button type="button" class="oa-pdoll-slot${eq ? ' is-filled' : ''}" data-pdoll-slot="${def.slot}" data-pdoll-item-id="${escapeHtml(eq?.id ?? '')}" ${eq ? 'draggable="true"' : ''} data-item-title="${escapeHtml(eq ? `${eq.label}${durLabel}` : def.label)}" style="left:${def.left}px;top:${def.top}px;width:${def.width}px;height:${def.height}px;pointer-events:auto" title="${escapeHtml(eq ? `${def.label}: ${eq.label}${durLabel} (Click or drag to backpack to ${compName ? 'Take / Unequip' : 'Unequip'})` : `${def.label}${compName && ctx.state.selectedInventoryItemId ? ' — Click or drop item to Equip on Follower' : ' — Drop item here to Equip'}`)}">
           ${eq && vis?.url ? `<img src="${escapeHtml(vis.url)}" alt="${escapeHtml(eq.label)}" style="width:${Math.min(def.width - 2, vis.width)}px;height:${Math.min(def.height - 2, vis.height)}px" />` : ''}
           ${condBadge}
           ${eq ? `<span class="oa-sr-only">${escapeHtml(eq.label)}</span>` : ''}
@@ -375,6 +375,33 @@ export function renderPaperdollModal(ctx: InventoryRendererHost): void {
         btn.onmouseenter = () => {
           const t = btn.getAttribute('data-item-title')
           if (t) ctx.previewItemInDialogDrum(t)
+        }
+        btn.ondragstart = e => {
+          const slot = btn.getAttribute('data-pdoll-slot')
+          const itemId = btn.getAttribute('data-pdoll-item-id')
+          if (!slot || !itemId || !e.dataTransfer) return
+          e.dataTransfer.effectAllowed = 'move'
+          e.dataTransfer.setData('text/plain', JSON.stringify({ source: 'paperdoll', slot, itemId }))
+        }
+        btn.ondragover = e => {
+          e.preventDefault()
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+        }
+        btn.ondrop = e => {
+          e.preventDefault()
+          e.stopPropagation()
+          try {
+            const raw = e.dataTransfer?.getData('text/plain')
+            if (!raw) return
+            const parsed = JSON.parse(raw) as { source?: string; itemId?: string }
+            if (parsed.source === 'backpack' && parsed.itemId) {
+              if (compName) {
+                void ctx.manageFollowerGear('equip', compName, parsed.itemId)
+              } else {
+                void ctx.useOrEquipInventoryItem(parsed.itemId)
+              }
+            }
+          } catch {}
         }
         btn.onclick = e => {
           e.stopPropagation()
@@ -460,17 +487,42 @@ export function renderLootModal(ctx: InventoryRendererHost): void {
           .map(({ item: ci, visual, col, row }) => {
             const cellW = visual.cols * 32 - 1
             const cellH = visual.rows * 32 - 1
-            return `<button type="button" class="oa-spatial-item" data-loot-take="${escapeHtml(ci.id)}" data-item-title="${escapeHtml(ci.label)}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(ci.label)}${ci.quantity > 1 ? ` (${ci.quantity})` : ''}">
+            return `<button type="button" class="oa-spatial-item" draggable="true" data-loot-take="${escapeHtml(ci.id)}" data-item-title="${escapeHtml(ci.label)}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(ci.label)}${ci.quantity > 1 ? ` (${ci.quantity})` : ''} (Click or drag to backpack)">
             ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(ci.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(ci.label.slice(0, 3))}</span>`}
             ${ci.quantity > 1 ? `<span class="oa-spatial-qty">${ci.quantity}</span>` : ''}
           </button>`
           })
           .join('')}
       </div>`
+    gridHost.ondragover = e => {
+      if (ctx.latestContainer?.canPut) {
+        e.preventDefault()
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+      }
+    }
+    gridHost.ondrop = e => {
+      if (!ctx.latestContainer?.canPut) return
+      e.preventDefault()
+      e.stopPropagation()
+      try {
+        const raw = e.dataTransfer?.getData('text/plain')
+        if (!raw) return
+        const parsed = JSON.parse(raw) as { source?: string; itemId?: string }
+        if (parsed.source === 'backpack' && parsed.itemId) {
+          void ctx.putItemIntoCurrentContainer(parsed.itemId)
+        }
+      } catch {}
+    }
     gridHost.querySelectorAll<HTMLButtonElement>('[data-loot-take]').forEach(btn => {
       btn.onmouseenter = () => {
         const t = btn.getAttribute('data-item-title')
         if (t) ctx.previewItemInDialogDrum(t)
+      }
+      btn.ondragstart = e => {
+        const itemId = btn.getAttribute('data-loot-take')
+        if (!itemId || !e.dataTransfer) return
+        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.setData('text/plain', JSON.stringify({ source: 'loot', itemId }))
       }
       btn.onclick = e => {
         e.stopPropagation()
@@ -627,7 +679,7 @@ export function renderBackpackModal(ctx: InventoryRendererHost): void {
               ctx.state.inspectedCompanionName && !it.virtualGold
                 ? ` (Double-click to give/equip on ${ctx.state.inspectedCompanionName})`
                 : ''
-            return `<button type="button" class="oa-spatial-item${selected ? ' is-selected' : ''}${isUnid ? ' is-unidentified' : ''}" data-inv-id="${escapeHtml(it.id)}" data-inv-name="${escapeHtml(`${it.label}${durSuffix}`)}" data-inv-gold="${it.virtualGold ? '1' : '0'}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${!it.virtualGold && it.qty > 1 ? ` (×${it.qty})` : ''}${escapeHtml(durSuffix)}${escapeHtml(transferHint)}">
+            return `<button type="button" class="oa-spatial-item${selected ? ' is-selected' : ''}${isUnid ? ' is-unidentified' : ''}" ${!it.virtualGold ? 'draggable="true"' : ''} data-inv-id="${escapeHtml(it.id)}" data-inv-name="${escapeHtml(`${it.label}${durSuffix}`)}" data-inv-gold="${it.virtualGold ? '1' : '0'}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(it.label)}${!it.virtualGold && it.qty > 1 ? ` (×${it.qty})` : ''}${escapeHtml(durSuffix)}${escapeHtml(transferHint)}">
             ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.label.slice(0, 3))}</span>`}
             ${!it.virtualGold && it.qty > 1 ? `<span class="oa-spatial-qty">${it.qty}</span>` : ''}
             ${isUnid ? `<span class="oa-spatial-badge oa-spatial-badge--unid">?</span>` : dur && dur.condition < dur.maxCondition ? `<span class="oa-spatial-badge${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}</span>` : ''}
@@ -637,6 +689,33 @@ export function renderBackpackModal(ctx: InventoryRendererHost): void {
       </div>`
 
     setOverlayHtml(invHost, invHtml, () => {
+      invHost.ondragover = e => {
+        e.preventDefault()
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+      }
+      invHost.ondrop = e => {
+        e.preventDefault()
+        e.stopPropagation()
+        try {
+          const raw = e.dataTransfer?.getData('text/plain')
+          if (!raw) return
+          const parsed = JSON.parse(raw) as { source?: string; slot?: EquipmentSlot; itemId?: string }
+          if (parsed.source === 'paperdoll' && parsed.slot) {
+            const localEq = ctx.localEquippedSlots.get(parsed.slot)
+            if (localEq) {
+              ctx.localEquippedSlots.delete(parsed.slot)
+              ctx.syncPlayerEquipmentAppearance()
+              ctx.pushLog(`Unequipped ${localEq.label}.`)
+              ctx.scheduleSync(0)
+            } else {
+              void ctx.client.unequipInventorySlot(parsed.slot)
+              ctx.syncPlayerEquipmentAppearance()
+            }
+          } else if (parsed.source === 'loot' && parsed.itemId) {
+            void ctx.lootCurrentContainer('take', parsed.itemId)
+          }
+        } catch {}
+      }
       invHost.querySelectorAll<HTMLButtonElement>('[data-inv-id]').forEach(btn => {
         const itemId = btn.getAttribute('data-inv-id') ?? ''
         const itemName = btn.getAttribute('data-inv-name') ?? 'Item'
@@ -645,6 +724,11 @@ export function renderBackpackModal(ctx: InventoryRendererHost): void {
           ctx.previewItemInDialogDrum(itemName)
         }
         if (isGold) return
+        btn.ondragstart = e => {
+          if (!itemId || !e.dataTransfer) return
+          e.dataTransfer.effectAllowed = 'move'
+          e.dataTransfer.setData('text/plain', JSON.stringify({ source: 'backpack', itemId }))
+        }
         btn.onclick = e => {
           e.stopPropagation()
           ctx.state.selectedInventoryItemId = itemId
@@ -700,6 +784,46 @@ export function renderBackpackModal(ctx: InventoryRendererHost): void {
     setOverlayHtml(
       ammoHost,
       rows.map((val, i) => `<div class="oa-inv-ammo-val" style="top:${i * 24}px">${val}</div>`).join(''),
+    )
+  }
+
+  // Authentic Arcanum Red Down-Arrow Drop-to-Ground Button (`[344, 340, 92, 48]` on right side of `Inventor`)
+  const dropZoneHost = ensureOverlayHost(invWin, 'drop-ground-zone', { left: 344, top: 340, width: 92, height: 48 })
+  if (dropZoneHost) {
+    setOverlayHtml(
+      dropZoneHost,
+      `<button type="button" class="oa-inv-drop-zone" data-inv-drop-zone="1" title="Drop selected item (or drag any item here) onto the ground" style="width:92px;height:48px;background:transparent;border:none;border-radius:24px;cursor:pointer"></button>`,
+      () => {
+        const btn = dropZoneHost.querySelector<HTMLButtonElement>('[data-inv-drop-zone]')
+        if (!btn) return
+        btn.onclick = e => {
+          e.stopPropagation()
+          if (ctx.state.selectedInventoryItemId) {
+            void ctx.dropInventoryItemToGround(ctx.state.selectedInventoryItemId)
+          }
+        }
+        btn.ondragover = e => {
+          e.preventDefault()
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+          btn.style.boxShadow = '0 0 12px rgba(242, 70, 35, 0.8)'
+        }
+        btn.ondragleave = () => {
+          btn.style.boxShadow = 'none'
+        }
+        btn.ondrop = e => {
+          e.preventDefault()
+          e.stopPropagation()
+          btn.style.boxShadow = 'none'
+          try {
+            const raw = e.dataTransfer?.getData('text/plain')
+            if (!raw) return
+            const parsed = JSON.parse(raw) as { itemId?: string }
+            if (parsed.itemId) {
+              void ctx.dropInventoryItemToGround(parsed.itemId)
+            }
+          } catch {}
+        }
+      },
     )
   }
 }
