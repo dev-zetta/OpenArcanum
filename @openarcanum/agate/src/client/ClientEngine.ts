@@ -1866,6 +1866,7 @@ export default class ClientEngine extends ClientNetwork {
       if (this.authority) this.updateNpcPresentation(Math.max(0, dt || 0))
       if (this.authority) this.updateCombatPresentation()
       this.scene?.vfx?.tick(Math.max(0, dt || 16.67))
+      this.scene?.weatherOverlay?.tick(Math.max(0, dt || 16.67))
       if (this.authorityState?.scriptEyeCandy)
         this.scriptEyeCandy?.advance(this.authorityState.scriptEyeCandy.animationMs)
       if (this.originalOverlayPlayback) this.originalOverlayPlayback.update()

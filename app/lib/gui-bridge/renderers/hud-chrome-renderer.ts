@@ -500,6 +500,60 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
   if (weatherLayer.getAttribute('data-weather') !== weather) {
     weatherLayer.setAttribute('data-weather', weather)
   }
+
+  // Drive the native WebGPU (WGSL) / WebGL2 (GLSL) Weather & Atmosphere GPU shader
+  try {
+    const sceneAny = (
+      b.client as unknown as {
+        scene?: {
+          pixi?: { screen?: { width: number; height: number } }
+          renderer?: { viewport?: { toScreen?: (x: number, y: number) => { x: number; y: number } } }
+          ensureWeatherOverlay?: () => {
+            configure: (opts: {
+              phase: 'dawn' | 'day' | 'dusk' | 'night' | 'dungeon'
+              weather: 'clear' | 'overcast' | 'rain' | 'storm' | 'fog'
+              torchActive: boolean
+              screenWidth: number
+              screenHeight: number
+              heroScreenX?: number
+              heroScreenY?: number
+            }) => void
+          } | null
+        }
+        player?: { base?: { location?: { x?: number; y?: number } } }
+      }
+    ).scene
+    const overlay = sceneAny?.ensureWeatherOverlay?.()
+    if (overlay) {
+      const scrW = sceneAny?.pixi?.screen?.width ?? window.innerWidth
+      const scrH = sceneAny?.pixi?.screen?.height ?? window.innerHeight
+      const loc = (b.client as unknown as { player?: { base?: { location?: { x?: number; y?: number } } } }).player
+        ?.base?.location
+      let heroScreenX = scrW * 0.5
+      let heroScreenY = scrH * 0.5
+      if (loc && sceneAny?.renderer?.viewport?.toScreen) {
+        const pt = sceneAny.renderer.viewport.toScreen(((loc.x ?? 0) - (loc.y ?? 0)) * 40, ((loc.x ?? 0) + (loc.y ?? 0)) * 20 - 24)
+        if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+          heroScreenX = pt.x
+          heroScreenY = pt.y
+        }
+      }
+      overlay.configure({
+        phase,
+        weather,
+        torchActive,
+        screenWidth: scrW,
+        screenHeight: scrH,
+        heroScreenX,
+        heroScreenY,
+      })
+      // Keep DOM layers invisible while preserving data-* attributes for telemetry/tests
+      layer.style.opacity = '0'
+      weatherLayer.style.opacity = '0'
+    }
+  } catch {
+    // Fallback gracefully to DOM lighting layers in headless tests
+  }
 }
 
 export function syncWindowChrome(b: AuthoritativeGuiBridge, mgr: GameClient['guiManager']): void {

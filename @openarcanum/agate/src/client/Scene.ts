@@ -34,6 +34,7 @@ import Light from './Light'
 import Sprite from './Sprite'
 import RoofLayer from './RoofLayer'
 import { SpellVfxManager } from './render/SpellVfxShaders'
+import { WeatherAtmosphereOverlay } from './render/WeatherAtmosphereShader'
 import LightLayer, { lightRGB } from './LightLayer'
 import objectLightPosition from './ObjectLightPosition'
 import WallOcclusion, { type WallOcclusionContent } from './WallOcclusion'
@@ -1470,6 +1471,7 @@ export default class Scene {
 
   remotePartyLayer?: Container
   vfx?: SpellVfxManager
+  weatherOverlay?: WeatherAtmosphereOverlay
 
   ensureVfx(): SpellVfxManager | null {
     const parent = this.client?.map?.rootGroup ?? this.renderer?.viewport
@@ -1480,6 +1482,15 @@ export default class Scene {
       parent.addChild(this.vfx.container)
     }
     return this.vfx
+  }
+
+  ensureWeatherOverlay(): WeatherAtmosphereOverlay | null {
+    const stage = this.pixi?.stage
+    if (!stage || stage.destroyed) return null
+    if (!this.weatherOverlay || this.weatherOverlay.mesh.destroyed) {
+      this.weatherOverlay = new WeatherAtmosphereOverlay(stage)
+    }
+    return this.weatherOverlay
   }
   readonly remotePartyAvatars = new Map<string, Container>()
 
