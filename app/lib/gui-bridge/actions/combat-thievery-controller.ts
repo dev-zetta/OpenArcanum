@@ -19,6 +19,7 @@ import {
 import { resolveTurnBasedAiRound, startRealtimeAutoAttack, stopRealtimeAutoAttack } from './live-combat-loop'
 import { triggerEntityScript } from './world-script-triggers'
 import { resolveWeaponCombatProfile, rollWeaponProfileDamage } from './weapon-combat-profiles'
+import { computeOracleAttackResolution } from './oracle-combat-math'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -1482,14 +1483,46 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
 
   const preWeaponDur = equippedWeapon ? b.getItemDurability(equippedWeapon) : null
   const weaponBrokenBefore = Boolean(preWeaponDur && preWeaponDur.condition <= 0)
-  let heroDamage = rollWeaponProfileDamage(weaponProfile)
-  if (weaponBrokenBefore) {
+  const actorSnap = b.controller.viewModel.snapshot?.actor
+  const attrs = actorSnap?.attributes
+  const skills = actorSnap?.skills ?? {}
+  const relevantSkill =
+    weaponProfile.rangedKind === 'firearm'
+      ? (skills.firearms?.ranks ?? 0)
+      : weaponProfile.rangedKind === 'bow'
+        ? (skills.bow?.ranks ?? 0)
+        : weaponProfile.rangedKind === 'thrown'
+          ? (skills.throwing?.ranks ?? 0)
+          : (skills.melee?.ranks ?? 0)
+  const targetBaseMeta = found.base as { armorClass?: number; resistance?: { damage?: number } } | undefined
+  const oracleAtk = computeOracleAttackResolution({
+    baseMinDamage: weaponProfile.minDamage,
+    baseMaxDamage: weaponProfile.maxDamage,
+    baseFatigueDamage: weaponProfile.fatigueDamage,
+    isRanged: weaponProfile.rangedKind !== null,
+    isTechWeapon: weaponProfile.weaponClass === 'pistol' || weaponProfile.weaponClass === 'rifle' || weaponProfile.weaponClass === 'tech-gun',
+    isUnarmed: weaponProfile.weaponClass === 'unarmed',
+    isMagickalWeapon: /arcane|magick|falchion|mystic|elven/i.test(weaponName),
+    attackerSkillRanks: relevantSkill,
+    attackerStrength: attrs?.strength ?? 8,
+    attackerDexterity: attrs?.dexterity ?? 8,
+    attackerIntelligence: attrs?.intelligence ?? 8,
+    attackerAptitude: actorSnap?.aptitude ?? 0,
+    targetArmorClass: targetBaseMeta?.armorClass ?? 0,
+    targetNormalResistance: targetBaseMeta?.resistance?.damage ?? 0,
+    targetDodgeRanks: 0,
+    targetDexterity: 8,
+    calledShotZone: calledZone,
+  })
+  let heroDamage = oracleAtk.hit ? oracleAtk.finalDamage : 0
+  if (oracleAtk.hit && heroDamage <= 0) heroDamage = rollWeaponProfileDamage(weaponProfile)
+  if (weaponBrokenBefore && heroDamage > 0) {
     heroDamage = Math.max(2, Math.round(heroDamage * 0.5))
   }
   let shotsFired = 1
   let ammoRemaining: number | undefined
-  let criticalTier: 'critical-hit' | 'critical-miss' | 'normal' = 'normal'
-  let criticalEffect = 'normal'
+  let criticalTier: 'critical-hit' | 'critical-miss' | 'normal' = oracleAtk.criticalTier
+  let criticalEffect = oracleAtk.techBackfire ? 'tech-backfire' : 'normal'
   let selfDamage = 0
   let selfFatigueDamage = 0
   let weaponDamagePenalty = 0

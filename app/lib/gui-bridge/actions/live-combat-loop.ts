@@ -12,6 +12,19 @@ import {
 } from './combat-vfx-overlay'
 import { compassDirectionForDelta } from '../data/retail-entity-helpers'
 import { resolveWeaponCombatProfile } from './weapon-combat-profiles'
+import { computeOraclePlayerDefense } from './oracle-combat-math'
+
+function estimatePlayerArmorDr(b: AuthoritativeGuiBridge): number {
+  const torso = b.localEquippedSlots.get('torso')
+  const shield = b.localEquippedSlots.get('shield')
+  let dr = 0
+  if (torso && (b.getItemDurability(torso)?.condition ?? 100) > 0) {
+    const l = torso.label.toLowerCase()
+    dr += /plate|dwarven|machined/i.test(l) ? 45 : /chain|scale|mail/i.test(l) ? 30 : /leather|stud|brigandine/i.test(l) ? 18 : 8
+  }
+  if (shield) dr += 10
+  return Math.min(95, dr)
+}
 
 interface LiveCombatState {
   timerId: number | null
@@ -254,7 +267,23 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     st.lastEnemyAttackAt.set(enemy.id, now)
     const dir = compassDirectionForDelta(heroTile[0] - enemy.tile[0], heroTile[1] - enemy.tile[1])
     playTransientAnim(enemy.ent, 'Attack', dir, 380)
-    const enemyDmg = Math.max(1, Math.min(6, Math.round((b.retailCombatStats.get(enemy.id)?.maxHp ?? 14) / 5)))
+    const rawEnemyDmg = Math.max(1, Math.min(8, Math.round((b.retailCombatStats.get(enemy.id)?.maxHp ?? 14) / 4)))
+    const pActor = b.controller.viewModel.snapshot?.actor
+    const defRes = computeOraclePlayerDefense(
+      rawEnemyDmg,
+      estimatePlayerArmorDr(b),
+      pActor?.skills.dodge?.ranks ?? 0,
+      pActor?.attributes.dexterity ?? 8,
+      pActor?.attributes.intelligence ?? 8,
+    )
+    if (defRes.dodged) {
+      playWorldSfx(b, 'sfx:swing-light', heroTile)
+      spawnFloatingCombatText(b, heroTile[0], heroTile[1], 'DODGED!', 'status')
+      b.pushLog(`You dodged ${enemy.name}'s attack!`)
+      b.scheduleSync(0)
+      continue
+    }
+    const enemyDmg = defRes.finalDamage
     flashActorSprite(heroEntity, 0xff4433, 180)
     playWorldSfx(b, 'sfx:melee-hit', heroTile)
     spawnImpactBurst(b, heroTile[0], heroTile[1], 'melee')

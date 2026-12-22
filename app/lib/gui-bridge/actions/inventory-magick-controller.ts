@@ -29,6 +29,7 @@ import {
   syncMaintainedSpellAura,
 } from './combat-vfx-overlay'
 import { triggerEntityScript } from './world-script-triggers'
+import { computeOracleSpellResolution } from './oracle-combat-math'
 
 function resolveArmorAppearanceKey(label: string | null | undefined): string {
   if (!label) return 'Underwear'
@@ -805,10 +806,33 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
         error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
       }
     }
-    const spellDamage =
+    const rawSpellDamage =
       typeof betaRes.spellDamage === 'number' && betaRes.spellDamage > 0
         ? betaRes.spellDamage
         : Math.max(12, def.tier * 16)
+    const targetResMeta = (found.base as { resistance?: { magic?: number } } | undefined)?.resistance
+    const oracleSpell = computeOracleSpellResolution({
+      baseDamage: rawSpellDamage,
+      casterAptitude: b.controller.viewModel.snapshot?.actor.aptitude ?? 0,
+      targetMagicResistance: targetResMeta?.magic ?? 0,
+    })
+    if (oracleSpell.fizzled) {
+      const [hx, hy] = getHeroTile(b)
+      spawnFloatingCombatText(b, hx, hy, 'FIZZLE!', 'miss')
+      b.pushLog(`${def.name} fizzled due to technological aptitude interference (${oracleSpell.fizzleChance}% fail chance)!`)
+      b.scheduleSync(0)
+      return {
+        ok: true,
+        spellId: def.spellId,
+        spellName: def.name,
+        effectCategory: def.effectCategory,
+        targetId: sourceId,
+        targetName: displayName,
+        damage: 0,
+        killed: false,
+      }
+    }
+    const spellDamage = Math.max(1, oracleSpell.finalDamage)
     const base = found.base as {
       prototype?: number
       health?: { damage?: number }
