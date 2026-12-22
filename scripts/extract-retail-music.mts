@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Idempotent read-only extractor for retail Arcanum 1.0.7.4 soundtrack files
- * (`Sound/music/*` from `arcanum1.dat`) into `local-data/sound/music/`.
+ * Idempotent read-only extractor & Opus transcoder for retail Arcanum 1.0.7.4
+ * soundtrack (`Sound/music/*`) and core combat/spell/UI SFX (`Sound/*.wav`).
  *
- * Skips any file whose byte length already matches on disk to eliminate
- * unnecessary SSD writes.
+ * Pipes raw retail DAT audio bytes directly into `ffmpeg -c:a libopus` (zero
+ * intermediate `.wav` disk writes), producing `.opus` files (~16x smaller than
+ * raw PCM WAV) and pruning superseded `.wav`/`.mp3` duplicates.
  */
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
@@ -14,6 +16,44 @@ import { parseArgs } from 'node:util'
 import { RetailDatVirtualFs } from '../@openarcanum/original-formats/dist/maps/RetailDatVirtualFs.cjs'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
+
+function transcodeToOpus(rawBytes: Uint8Array, destOpusPath: string, bitrateKbps: number): number {
+  const tmpPath = `${destOpusPath}.tmp.opus`
+  const res = spawnSync(
+    'ffmpeg',
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-i',
+      'pipe:0',
+      '-vn',
+      '-c:a',
+      'libopus',
+      '-b:a',
+      `${bitrateKbps}k`,
+      '-vbr',
+      'on',
+      '-compression_level',
+      '10',
+      tmpPath,
+    ],
+    { input: rawBytes, maxBuffer: 64 * 1024 * 1024 },
+  )
+  if (res.status !== 0 || !fs.existsSync(tmpPath) || fs.statSync(tmpPath).size === 0) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath)
+    } catch {}
+    throw new Error(`ffmpeg libopus failed for ${destOpusPath}: ${res.stderr?.toString('utf8') || res.status}`)
+  }
+  fs.renameSync(tmpPath, destOpusPath)
+  return fs.statSync(destOpusPath).size
+}
+
+function toOpusFilename(filename: string): string {
+  return filename.replace(/\.(wav|mp3|ogg)$/i, '.opus')
+}
 
 const CORE_RETAIL_SFX: readonly string[] = [
   'sound/bagofcoins.wav',
@@ -91,36 +131,47 @@ async function main(): Promise<void> {
   let skipped = 0
   let sfxExtracted = 0
   let sfxSkipped = 0
+  let prunedLegacy = 0
   let totalBytes = 0
   try {
     const entries = vfs.list('sound/music')
     for (const entry of entries) {
       const filename = path.posix.basename(entry.displayPath)
       if (!/\.(wav|mp3|ogg)$/i.test(filename)) continue
-      const dest = path.join(outDir, filename)
-      if (fs.existsSync(dest) && fs.statSync(dest).size === entry.uncompressedSize) {
+      const destOpus = path.join(outDir, toOpusFilename(filename))
+      const legacyPath = path.join(outDir, filename)
+      if (fs.existsSync(destOpus) && fs.statSync(destOpus).size > 0) {
         skipped += 1
-        continue
+      } else {
+        const bytes = await vfs.readBytes(entry.normalizedPath)
+        const written = transcodeToOpus(bytes, destOpus, 96)
+        extracted += 1
+        totalBytes += written
       }
-      const bytes = await vfs.readBytes(entry.normalizedPath)
-      fs.writeFileSync(dest, bytes)
-      extracted += 1
-      totalBytes += bytes.byteLength
+      if (legacyPath !== destOpus && fs.existsSync(legacyPath) && fs.existsSync(destOpus)) {
+        fs.unlinkSync(legacyPath)
+        prunedLegacy += 1
+      }
     }
 
     for (const sfxPath of CORE_RETAIL_SFX) {
       const entry = vfs.getEntry(sfxPath)
       if (!entry) continue
       const filename = path.posix.basename(entry.displayPath)
-      const dest = path.join(sfxOutDir, filename)
-      if (fs.existsSync(dest) && fs.statSync(dest).size === entry.uncompressedSize) {
+      const destOpus = path.join(sfxOutDir, toOpusFilename(filename))
+      const legacyPath = path.join(sfxOutDir, filename)
+      if (fs.existsSync(destOpus) && fs.statSync(destOpus).size > 0) {
         sfxSkipped += 1
-        continue
+      } else {
+        const bytes = await vfs.readBytes(entry.normalizedPath)
+        const written = transcodeToOpus(bytes, destOpus, 64)
+        sfxExtracted += 1
+        totalBytes += written
       }
-      const bytes = await vfs.readBytes(entry.normalizedPath)
-      fs.writeFileSync(dest, bytes)
-      sfxExtracted += 1
-      totalBytes += bytes.byteLength
+      if (legacyPath !== destOpus && fs.existsSync(legacyPath) && fs.existsSync(destOpus)) {
+        fs.unlinkSync(legacyPath)
+        prunedLegacy += 1
+      }
     }
   } finally {
     await vfs.close()
@@ -130,6 +181,7 @@ async function main(): Promise<void> {
     JSON.stringify(
       {
         ok: true,
+        codec: 'opus',
         sourceDir,
         outDir,
         sfxOutDir,
@@ -137,6 +189,7 @@ async function main(): Promise<void> {
         skipped,
         sfxExtracted,
         sfxSkipped,
+        prunedLegacy,
         writtenMiB: Number((totalBytes / (1024 * 1024)).toFixed(2)),
       },
       null,

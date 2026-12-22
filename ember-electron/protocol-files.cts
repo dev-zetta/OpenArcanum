@@ -111,6 +111,10 @@ export function protocolMimeType(virtualPath: string): string {
       return 'audio/mpeg'
     case '.ogg':
       return 'audio/ogg'
+    case '.opus':
+      return 'audio/ogg; codecs=opus'
+    case '.webm':
+      return 'audio/webm'
     case '.txt':
     case '.mes':
     case '.ts':
