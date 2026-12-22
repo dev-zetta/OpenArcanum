@@ -5,7 +5,7 @@ import type GuiPropertyGauge from '../../../pods/components/gui-property-gauge/c
 import type { CharacterState, EquipmentSlot, GameClient, ItemRow } from '../../../types/runtime'
 import { deriveCreatedStats, creationRaceIndex } from '../../../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
-import type { LoadedArchiveSchematics } from '../data/archive-schematic-catalog'
+import { computeDisciplineManualBonus, type LoadedArchiveSchematics } from '../data/archive-schematic-catalog'
 import {
   getLoadedArchiveLoreSync,
   resolveRetailCollegeInfo,
@@ -56,6 +56,7 @@ export interface CharacterSheetRendererHost {
   }
   readonly getEffectiveSkillState: (skillId: string) => { readonly ranks: number; readonly training: 'none' | 'apprentice' | 'expert' | 'master' }
   readonly getPortraitAssetUrl: (small?: boolean) => string | null
+  readonly getUnifiedInventoryItems?: () => readonly ItemRow[]
   readonly learnSpell: (spellIdOrQuery: number | string) => Promise<unknown>
   readonly learnTechDiscipline: (disciplineOrQuery?: string) => Promise<unknown>
   readonly renderPartyMemberSwitcherHtml: () => string
@@ -496,7 +497,10 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
     const discArchive = getLoadedArchiveLoreSync().disciplines[ctx.selectedDiscipline.toLowerCase()]
     const discPretty = discArchive?.name ?? ctx.selectedDiscipline.replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
     const discDesc = discArchive?.description ?? ''
-    const expertise = Math.min(100, learnedDegrees * 14 + Math.max(0, -Math.round(vm.aptitude / 2)))
+    const heroInt = snap?.actor.attributes.intelligence ?? 8
+    const invItems = ctx.getUnifiedInventoryItems?.() ?? snap?.actor.inventory ?? []
+    const manualBonus = computeDisciplineManualBonus(invItems, ctx.selectedDiscipline, heroInt)
+    const expertise = Math.min(100, learnedDegrees * 14 + manualBonus)
     const fallbackList =
       (ctx.archiveSchematics?.degreePartsByDiscipline[ctx.selectedDiscipline] ?? FALLBACK_DEGREE_PARTS[ctx.selectedDiscipline] ?? FALLBACK_DEGREE_PARTS.herbology!)
     const humanPart = (raw: string, fallback: string): string => {

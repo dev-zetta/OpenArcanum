@@ -2482,6 +2482,7 @@ export class AuthoritativeGuiBridge {
       ensureCompanionGearInitialized: name => this.ensureCompanionGearInitialized(name),
       getEffectiveSkillState: id => this.getEffectiveSkillState(id),
       getPortraitAssetUrl: small => this.getPortraitAssetUrl(small),
+      getUnifiedInventoryItems: () => this.getUnifiedInventoryItems(),
       learnSpell: id => this.learnSpell(id),
       learnTechDiscipline: id => this.learnTechDiscipline(id),
       renderPartyMemberSwitcherHtml: () => this.renderPartyMemberSwitcherHtml(),

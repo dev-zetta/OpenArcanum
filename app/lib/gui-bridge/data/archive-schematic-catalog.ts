@@ -18,9 +18,16 @@ interface RawArchiveSchematic {
   readonly sprite?: string
 }
 
+export interface SchematicCategoryOverview {
+  readonly name: string
+  readonly description: string
+}
+
 export interface LoadedArchiveSchematics {
   readonly degreePartsByDiscipline: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>>
   readonly blueprintSpriteByName: Readonly<Record<string, string>>
+  readonly schematicDescriptionByName: Readonly<Record<string, string>>
+  readonly categoryOverviewByDiscipline: Readonly<Record<string, SchematicCategoryOverview>>
   readonly loadedFromArchive: boolean
 }
 
@@ -43,31 +50,90 @@ export function loadArchiveSchematicCatalog(): Promise<LoadedArchiveSchematics> 
   if (cachedPromise) return cachedPromise
   cachedPromise = (async () => {
     try {
-      const [schemRes, schemDescRes, descRes] = await Promise.all([
+      const [schemRes, schemDescRes, descRes, catRes] = await Promise.all([
         fetch('asset://mes/Schematic.json').catch(() => null),
         fetch('asset://mes/SchematicDescription.json').catch(() => null),
         fetch('asset://mes/Description.json').catch(() => null),
+        fetch('asset://mes/SchematicCategory.json').catch(() => null),
       ])
+      const categoryOverviewByDiscipline: Record<string, SchematicCategoryOverview> = {}
+      if (catRes?.ok) {
+        const catJson = (await catRes.json()) as {
+          readonly SchematicCategory?: readonly { readonly name?: string; readonly description?: string }[]
+        }
+        for (const cat of catJson.SchematicCategory ?? []) {
+          const rawName = (cat.name ?? '').trim()
+          const discId = DISCIPLINE_ARCHIVE_KEY_TO_ID[rawName.toLowerCase()]
+          if (discId && cat.description) {
+            categoryOverviewByDiscipline[discId] = { name: rawName, description: cat.description.trim() }
+          }
+        }
+      }
       if (!schemRes?.ok) {
-        return { degreePartsByDiscipline: {}, blueprintSpriteByName: {}, loadedFromArchive: false }
+        return {
+          degreePartsByDiscipline: {},
+          blueprintSpriteByName: {},
+          schematicDescriptionByName: {},
+          categoryOverviewByDiscipline,
+          loadedFromArchive: Object.keys(categoryOverviewByDiscipline).length > 0,
+        }
       }
       const schemJson = (await schemRes.json()) as { readonly Schematic?: readonly RawArchiveSchematic[] }
-      const schemDescJson = schemDescRes?.ok ? ((await schemDescRes.json()) as Record<string, string>) : {}
-      const descJson = descRes?.ok ? ((await descRes.json()) as Record<string, string>) : {}
+      const rawSchemDesc = schemDescRes?.ok ? ((await schemDescRes.json()) as unknown) : null
+      const rawDesc = descRes?.ok ? ((await descRes.json()) as unknown) : null
+
+      // Parse SchematicDescription.json ({ SchematicDescription: [{ id, name, description }] } or flat map)
+      const schemNameById: Record<string, string> = {}
+      const schemFlavorById: Record<string, string> = {}
+      if (rawSchemDesc && typeof rawSchemDesc === 'object') {
+        const arr = (rawSchemDesc as { readonly SchematicDescription?: readonly { readonly id?: string; readonly name?: string; readonly description?: string }[] }).SchematicDescription
+        if (Array.isArray(arr)) {
+          for (const row of arr) {
+            if (row.id && row.name) schemNameById[String(row.id)] = row.name.trim()
+            if (row.id && row.description) schemFlavorById[String(row.id)] = row.description.trim()
+          }
+        } else {
+          for (const [k, v] of Object.entries(rawSchemDesc as Record<string, unknown>)) {
+            if (typeof v === 'string') schemNameById[k] = v.trim()
+          }
+        }
+      }
+
+      // Parse Description.json ({ Description: [{ id, text }] } or flat map)
+      const descById: Record<string, string> = {}
+      if (rawDesc && typeof rawDesc === 'object') {
+        const arr = (rawDesc as { readonly Description?: readonly { readonly id?: string; readonly text?: string }[] }).Description
+        if (Array.isArray(arr)) {
+          for (const row of arr) {
+            if (row.id && row.text) descById[String(row.id)] = row.text.trim()
+          }
+        } else {
+          for (const [k, v] of Object.entries(rawDesc as Record<string, unknown>)) {
+            if (typeof v === 'string') descById[k] = v.trim()
+          }
+        }
+      }
 
       const degreeParts: Record<string, Array<readonly [string, string]>> = {}
       const blueprintByName: Record<string, string> = {}
+      const schematicDescriptionByName: Record<string, string> = {}
 
       for (const entry of schemJson.Schematic ?? []) {
         const rawDisc = (entry.discipline ?? '').trim().toLowerCase()
         const discId = DISCIPLINE_ARCHIVE_KEY_TO_ID[rawDisc]
-        const name = entry.description ? (schemDescJson[entry.description] ?? '').trim() : ''
+        const name = entry.description ? (schemNameById[String(entry.description)] ?? '').trim() : ''
+        const flavor = entry.description ? (schemFlavorById[String(entry.description)] ?? '').trim() : ''
         if (name && entry.sprite) {
           blueprintByName[name.toLowerCase()] = entry.sprite
         }
+        if (name && flavor) {
+          schematicDescriptionByName[name.toLowerCase()] = flavor
+        }
         if (discId && entry.type === 'learned' && Array.isArray(entry.component) && entry.component.length >= 2) {
-          const p0 = entry.component[0]?.prototype ? (descJson[entry.component[0].prototype] ?? `Proto #${entry.component[0].prototype}`) : 'Component A'
-          const p1 = entry.component[1]?.prototype ? (descJson[entry.component[1].prototype] ?? `Proto #${entry.component[1].prototype}`) : 'Component B'
+          const p0Id = entry.component[0]?.prototype ? String(entry.component[0].prototype) : ''
+          const p1Id = entry.component[1]?.prototype ? String(entry.component[1].prototype) : ''
+          const p0 = p0Id ? (descById[p0Id] ?? `Proto #${p0Id}`) : 'Component A'
+          const p1 = p1Id ? (descById[p1Id] ?? `Proto #${p1Id}`) : 'Component B'
           if (!degreeParts[discId]) degreeParts[discId] = []
           degreeParts[discId]!.push([p0, p1] as const)
         }
@@ -76,10 +142,21 @@ export function loadArchiveSchematicCatalog(): Promise<LoadedArchiveSchematics> 
       return {
         degreePartsByDiscipline: degreeParts,
         blueprintSpriteByName: blueprintByName,
-        loadedFromArchive: Object.keys(blueprintByName).length > 0 || Object.keys(degreeParts).length > 0,
+        schematicDescriptionByName,
+        categoryOverviewByDiscipline,
+        loadedFromArchive:
+          Object.keys(blueprintByName).length > 0 ||
+          Object.keys(degreeParts).length > 0 ||
+          Object.keys(categoryOverviewByDiscipline).length > 0,
       }
     } catch {
-      return { degreePartsByDiscipline: {}, blueprintSpriteByName: {}, loadedFromArchive: false }
+      return {
+        degreePartsByDiscipline: {},
+        blueprintSpriteByName: {},
+        schematicDescriptionByName: {},
+        categoryOverviewByDiscipline: {},
+        loadedFromArchive: false,
+      }
     }
   })()
   return cachedPromise
@@ -94,6 +171,92 @@ export const SCHEMATIC_DISCIPLINE_FALLBACK: Readonly<Record<string, string>> = {
   mechanical: 'AutomatonSchem',
   smithy: 'MachinedPlateSchematic',
   therapeutics: 'intelligenceboosterscheme',
+}
+
+export const SCHEMATIC_DISCIPLINE_TITLE_SPRITE: Readonly<Record<string, string>> = {
+  herbology: 'SchemTitleHerbal',
+  chemistry: 'SchemTitleChemical',
+  electric: 'SchemTitleElectric',
+  explosives: 'SchemTitleExplosive',
+  'gun-smithy': 'SchemTitleGunSmith',
+  mechanical: 'SchemTitleMechanical',
+  smithy: 'SchemTitleSmithy',
+  therapeutics: 'SchemTitleThreu',
+}
+
+export const FALLBACK_DISCIPLINE_OVERVIEW: Readonly<Record<string, SchematicCategoryOverview>> = {
+  herbology: {
+    name: 'Herbology',
+    description:
+      'The Science of Herbology can bring the wounded back from the gaping maw of death! Do not allow yourself to be caught DEAD without the ability to harness the power of plants to bring you back from the edge of certain defeat!',
+  },
+  chemistry: {
+    name: 'Chemistry',
+    description:
+      'The realm of the Chemical Sciences reveals the wonders of substances sprung from the mind of modern man! From Fuel to Charges, from Corrosive Acid to Animal Lures, the wonders of Chemistry never cease to amaze!',
+  },
+  electric: {
+    name: 'Electric',
+    description:
+      "Those with intimate knowledge of the Electric Sciences may never find themselves in the dark again! Command the gods' very own lightning at your fingertips, or heal heretofore-debilitating injuries in no time by harnessing the unleashed power of nature, tamed by man!",
+  },
+  explosives: {
+    name: 'Explosives',
+    description:
+      'The excitement of researching new and unstable substances awaits the hearty individual that would brave the realm of the Explosive Discipline. The effect on living tissue of these creations must be seen in order to be believed!',
+  },
+  'gun-smithy': {
+    name: 'Gun Smithy',
+    description:
+      'No longer is death at a distance reserved for those handy with a bow! Become a Gun Smith and experience the thrill of assembling these brand new Scientific Marvels of Engineering, that when wielded by those of appropriate skill, make magick weapons of old seem obsolete!',
+  },
+  mechanical: {
+    name: 'Mechanical',
+    description:
+      'Study the theories of the Mechanical Discipline and the clockwork nature of the universe reveals itself before your very eyes! Create machines whose very function mocks the will of the gods!',
+  },
+  smithy: {
+    name: 'Smithy',
+    description:
+      "The Discipline of the Smithy has been revolutionized by technology! No longer must one slave away in dark mystical dungeons to create the finest armor ever known to Arcanum! People will swear that Magick is afoot, but we know better, don't we?",
+  },
+  therapeutics: {
+    name: 'Therapeutics',
+    description:
+      'Physical laws will no longer seem to apply to you once the mysteries of Therapeutics are discerned! A bit befuddled? A tad slow to react when evil shows its face? With a sound knowledge of Therapeutics, these and other shortcomings need not bother you again!',
+  },
+}
+
+const MANUAL_DISCIPLINE_PATTERNS: Readonly<Record<string, RegExp>> = {
+  herbology: /\b(herbology|herbal)\b.*\bmanual\b|\bmanual\b.*\b(herbology|herbal)\b/i,
+  chemistry: /\b(chemistry|chemical)\b.*\bmanual\b|\bmanual\b.*\b(chemistry|chemical)\b/i,
+  electric: /\b(electric|electrical|electricity)\b.*\bmanual\b|\bmanual\b.*\b(electric|electrical|electricity)\b/i,
+  explosives: /\b(explosives?|pyrotechnics?)\b.*\bmanual\b|\bmanual\b.*\b(explosives?|pyrotechnics?)\b/i,
+  'gun-smithy': /\b(gun\s*smithy|gunsmithing|firearms?)\b.*\bmanual\b|\bmanual\b.*\b(gun\s*smithy|gunsmithing|firearms?)\b/i,
+  mechanical: /\b(mechanical|mechanics?)\b.*\bmanual\b|\bmanual\b.*\b(mechanical|mechanics?)\b/i,
+  smithy: /(?<!gun\s)\b(smithy|smithing)\b.*\bmanual\b|\bmanual\b.*(?<!gun\s)\b(smithy|smithing)\b/i,
+  therapeutics: /\b(therapeutics?|therapeutic)\b.*\bmanual\b|\bmanual\b.*\b(therapeutics?|therapeutic)\b/i,
+}
+
+/**
+ * Authentic Arcanum Technical Manual rule:
+ * Each carried Technical Manual matching a discipline grants +Intelligence expertise
+ * in that specific discipline (stacking per copy carried).
+ */
+export function computeDisciplineManualBonus(
+  items: ReadonlyArray<{ readonly label?: string; readonly name?: string; readonly quantity?: number }>,
+  discipline: string,
+  intelligence: number,
+): number {
+  const pattern = MANUAL_DISCIPLINE_PATTERNS[discipline]
+  if (!pattern || intelligence <= 0) return 0
+  let matchingCopies = 0
+  for (const item of items) {
+    const label = (item.label ?? item.name ?? '').trim()
+    if (!label || !pattern.test(label)) continue
+    matchingCopies += Math.max(1, Math.round(item.quantity ?? 1))
+  }
+  return matchingCopies * Math.max(1, Math.round(intelligence))
 }
 
 export const CANONICAL_FOUND_SCHEMATIC_PARTS: Readonly<Record<string, readonly [string, string]>> = {

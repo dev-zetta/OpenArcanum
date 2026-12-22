@@ -14,6 +14,7 @@ import {
 } from '../data/hud-constants'
 import {
   CANONICAL_FOUND_SCHEMATIC_PARTS,
+  computeDisciplineManualBonus,
   SCHEMATIC_DISCIPLINE_FALLBACK,
 } from '../data/archive-schematic-catalog'
 import { isSpellKnownInSet } from '../dom-helpers'
@@ -1485,12 +1486,17 @@ export async function craftRetailOrBetaSchematic(b: AuthoritativeGuiBridge, sche
     return { ok: false, schematicId: schematic.id, error: msg }
   }
 
-  const manualCount = inv.filter(row => /manual/i.test(row.label)).length
+  const heroInt = b.controller.viewModel.snapshot?.actor.attributes.intelligence ?? 8
+  const primaryManualBonus = computeDisciplineManualBonus(inv, schematic.primaryDiscipline, heroInt)
+  const secondaryManualBonus = schematic.secondaryDiscipline
+    ? computeDisciplineManualBonus(inv, schematic.secondaryDiscipline, heroInt)
+    : 0
+  const manualBonus = Math.max(primaryManualBonus, secondaryManualBonus)
   const res = await b.dispatchGameplay('craft-beta-schematic', {
     schematicId: schematic.id,
     grantComponents: [schematic.ingredientA, schematic.ingredientB],
     ...(b.learnedFoundSchematicIds.has(schematic.id) ? { learnFoundFirst: true } : {}),
-    ...(manualCount > 0 ? { manualBonus: manualCount * 15 } : {}),
+    ...(manualBonus > 0 ? { manualBonus } : {}),
   })
   if (!res) {
     return {
@@ -1542,6 +1548,9 @@ export async function craftRetailOrBetaSchematic(b: AuthoritativeGuiBridge, sche
       type: outType,
     })
   }
+  playWorldSfx(b, 'chest-open')
+  const [hx, hy] = getHeroTile(b)
+  spawnFloatingCombatText(b, hx, hy, `+${schematic.outputQuantity} ${schematic.name}`, 'heal')
   b.pushLog(`Assembled ${schematic.name} from ${itemA.label} + ${itemB.label}!`)
   b.scheduleSync(0)
   return {

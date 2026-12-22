@@ -3,7 +3,13 @@ import type { ArcanumHudController } from '@openarcanum/agate/browser'
 import type { GameClient, ItemRow } from '../../../types/runtime'
 import type GuiButton from '../../../pods/components/gui-button/component'
 import { DISCIPLINE_ORDER } from '../data/hud-constants'
-import { SCHEMATIC_DISCIPLINE_FALLBACK, type LoadedArchiveSchematics } from '../data/archive-schematic-catalog'
+import {
+  computeDisciplineManualBonus,
+  FALLBACK_DISCIPLINE_OVERVIEW,
+  SCHEMATIC_DISCIPLINE_FALLBACK,
+  SCHEMATIC_DISCIPLINE_TITLE_SPRITE,
+  type LoadedArchiveSchematics,
+} from '../data/archive-schematic-catalog'
 import { ensureOverlayHost, escapeHtml, setOverlayHtml } from '../dom-helpers'
 
 export interface SchematicsRendererHost {
@@ -44,9 +50,15 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
     tabBtn?.setActiveState(discIds[i] === ctx.selectedDiscipline)
   }
 
-  const list = ctx.currentDisciplineSchematics()
-  const current = list[ctx.state.schematicPageIndex] ?? list[0]
-  if (!current) return
+  const snap = ctx.controller.viewModel.snapshot
+  const rawList = ctx.currentDisciplineSchematics()
+  const learnedDegrees = snap?.actor.disciplines[ctx.selectedDiscipline] ?? 0
+  const knownList =
+    ctx.selectedSchematicType === 'learned'
+      ? rawList.filter(sc => (sc.degree ?? 1) <= learnedDegrees)
+      : rawList.filter(
+          sc => ctx.learnedFoundSchematicIds.has(sc.id) || (snap?.actor.knownSchematics ?? []).includes(sc.id),
+        )
 
   ;(mgr.findWidget('schemaWin.switchToLearnedBtn') as GuiButton | undefined)?.setActiveState(
     ctx.selectedSchematicType === 'learned',
@@ -54,6 +66,47 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
   ;(mgr.findWidget('schemaWin.switchToFoundBtn') as GuiButton | undefined)?.setActiveState(
     ctx.selectedSchematicType === 'found',
   )
+
+  // Original Arcanum.exe 1.0.7.4 Wine Oracle behavior:
+  // When the hero has 0 learned degrees (or 0 found schematics) in the selected discipline,
+  // display the authentic Discipline Overview Splash Page (SchemTitle* watermark + SchematicCategory.json
+  // description + "1" and "2" placeholders in the red component frames).
+  if (knownList.length === 0) {
+    const titleSprite = SCHEMATIC_DISCIPLINE_TITLE_SPRITE[ctx.selectedDiscipline] ?? 'Blankscheme'
+    mgr.findWidget('schemaWin.schemeImage')?.setSprite(titleSprite)
+    mgr.findWidget('schemaWin.schemeItem1')?.setSprite('SchemNOItem')
+    mgr.findWidget('schemaWin.schemeItem2')?.setSprite('SchemNOItem')
+    const overview =
+      ctx.archiveSchematics?.categoryOverviewByDiscipline[ctx.selectedDiscipline] ??
+      FALLBACK_DISCIPLINE_OVERVIEW[ctx.selectedDiscipline] ??
+      FALLBACK_DISCIPLINE_OVERVIEW.herbology!
+    const hdrHost = ensureOverlayHost(schemaWin, 'schema-header', { left: 230, top: 16, width: 448, height: 122 })
+    if (hdrHost) {
+      hdrHost.innerHTML = `
+        <div class="oa-schema-hdr-box oa-schema-overview">
+          <div class="oa-schema-title-row">
+            <h4 class="oa-schema-title" style="font-size:20px">${escapeHtml(overview.name)}</h4>
+          </div>
+          <p class="oa-schema-desc" style="margin-top:4px;line-height:1.35">${escapeHtml(overview.description)}</p>
+        </div>`
+    }
+    const compHost = ensureOverlayHost(schemaWin, 'schema-components', { left: 579, top: 181, width: 99, height: 163 })
+    if (compHost) {
+      compHost.style.pointerEvents = 'none'
+      compHost.innerHTML = `
+        <div class="oa-schema-comp" style="top:0;height:66px;justify-content:center">
+          <span style="font-size:32px;font-weight:700;color:#111;font-family:Georgia,serif">1</span>
+        </div>
+        <div class="oa-schema-comp" style="top:96px;height:66px;justify-content:center">
+          <span style="font-size:32px;font-weight:700;color:#111;font-family:Georgia,serif">2</span>
+        </div>`
+    }
+    return
+  }
+
+  const list = knownList
+  const current = list[ctx.state.schematicPageIndex] ?? list[0]
+  if (!current) return
 
   const blueprintSprite =
     ctx.archiveSchematics?.blueprintSpriteByName[current.name.toLowerCase()] ??
@@ -69,9 +122,8 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
   const [ingALabel, ingBLabel] = ctx.resolveSchematicIngredients(current)
   const outputLabel = humanizeId(current.outputItemId, current.name)
 
-  const unifiedTokens = ctx.getUnifiedInventoryItems()
-    .filter(i => !i.equippedSlot)
-    .map(i => i.label.toLowerCase())
+  const invItems = ctx.getUnifiedInventoryItems().filter(i => !i.equippedSlot)
+  const unifiedTokens = invItems.map(i => i.label.toLowerCase())
   const hasA = unifiedTokens.some(
     n =>
       n === current.ingredientA.toLowerCase() ||
@@ -87,15 +139,20 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
   mgr.findWidget('schemaWin.schemeItem1')?.setSprite(hasA ? 'SchemHaveItem' : 'SchemNOItem')
   mgr.findWidget('schemaWin.schemeItem2')?.setSprite(hasB ? 'SchemHaveItem' : 'SchemNOItem')
   const clampedPageIndex = Math.min(list.length - 1, Math.max(0, ctx.state.schematicPageIndex))
-  const snap = ctx.controller.viewModel.snapshot
+  const heroInt = snap?.actor.attributes.intelligence ?? 8
+  const manualBonus = computeDisciplineManualBonus(invItems, current.primaryDiscipline, heroInt)
+  const effectiveExpertise = Math.min(100, learnedDegrees * 14 + manualBonus)
+  const meetsExpertise = effectiveExpertise >= current.primaryExpertiseRequired
   const isLearned =
     current.source === 'learned'
-      ? (snap?.actor.disciplines[current.primaryDiscipline] ?? 0) >= (current.degree ?? 1)
+      ? learnedDegrees >= (current.degree ?? 1)
       : ctx.learnedFoundSchematicIds.has(current.id) || (snap?.actor.knownSchematics ?? []).includes(current.id)
 
   // Clean parchment header & dual component labels (`[230, 16]`, 448x122 + `[579, 166]` & `[579, 258]`)
   const hdrHost = ensureOverlayHost(schemaWin, 'schema-header', { left: 230, top: 16, width: 448, height: 122 })
   if (hdrHost) {
+    const manualTag = manualBonus > 0 ? ` (+${manualBonus} manual)` : ''
+    const flavor = ctx.archiveSchematics?.schematicDescriptionByName[current.name.toLowerCase()] ?? ''
     hdrHost.innerHTML = `
       <div class="oa-schema-hdr-box">
         <div class="oa-schema-title-row">
@@ -103,11 +160,12 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
           <span class="oa-schema-page">${clampedPageIndex + 1} / ${list.length}</span>
         </div>
         <p class="oa-schema-desc">
-          <strong>${escapeHtml(humanizeId(current.primaryDiscipline))}</strong> (Req. Expertise ${current.primaryExpertiseRequired})
+          <strong>${escapeHtml(humanizeId(current.primaryDiscipline))}</strong> (Exp ${effectiveExpertise}${manualTag} / Req ${current.primaryExpertiseRequired})
           · Produces <strong>${escapeHtml(outputLabel)}</strong> ×${current.outputQuantity}
-          <button type="button" class="oa-book-pill oa-schema-craft-pill" data-schema-craft="1" ${isLearned && hasA && hasB ? '' : 'style="opacity:0.6"'} title="Assemble ${escapeHtml(current.name)} from ${escapeHtml(ingALabel)} + ${escapeHtml(ingBLabel)}">Assemble</button>
+          <button type="button" class="oa-book-pill oa-schema-craft-pill" data-schema-craft="1" ${isLearned && meetsExpertise && hasA && hasB ? '' : 'style="opacity:0.6"'} title="Assemble ${escapeHtml(current.name)} from ${escapeHtml(ingALabel)} + ${escapeHtml(ingBLabel)}">Assemble</button>
           <button type="button" class="oa-book-pill oa-schema-bind-pill" data-schema-bind="1" title="Bind schematic to Quickslot">+Quickslot</button>
         </p>
+        ${flavor ? `<p class="oa-schema-desc" style="margin-top:3px;font-size:11px;line-height:1.25;opacity:0.9">${escapeHtml(flavor.slice(0, 210))}${flavor.length > 210 ? '…' : ''}</p>` : ''}
       </div>`
     hdrHost.querySelector<HTMLButtonElement>('[data-schema-craft]')?.addEventListener('click', e => {
       e.stopPropagation()
