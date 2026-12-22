@@ -1178,8 +1178,7 @@ export async function queueFatePower(b: AuthoritativeGuiBridge,
         identifiedCount++
       }
     }
-    await b.dispatchGameplay('fate-cancel')
-    await b.dispatchGameplay('fate-queue', { action: 'heal-full', deferConsume: false })
+    await b.dispatchGameplay('fate-consume', { action: 'identify' })
     b.pushLog(`Fate Point spent — divined ${identifiedCount || 1} enchanted item(s) in inventory!`)
     b.scheduleSync(0)
     return {

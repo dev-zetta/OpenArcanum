@@ -33,6 +33,29 @@ describe('Oracle Social & Economy Rules Parity (Arcanum 1.0.7.4)', () => {
     assert.equal(clashedEvilHero.band, 'Suspicious')
     assert.equal(resolveOracleReactionBand(15), 'Hate')
     assert.equal(resolveOracleReactionBand(97), 'Love')
+
+    const halfOrcRival = computeOracleNpcReaction({
+      beauty: 8,
+      wearingFormalAttire: false,
+      pcAlignment: 0,
+      npcAlignment: 0,
+      pcRace: 'half-orc',
+      reputationDelta: -5,
+    })
+    assert.equal(halfOrcRival.racialDelta, -10)
+    assert.equal(halfOrcRival.reputationDelta, -5)
+    assert.equal(halfOrcRival.reaction, 35) // 50 - 10 - 5
+
+    const fateForcedLove = computeOracleNpcReaction({
+      beauty: 6,
+      wearingFormalAttire: false,
+      pcAlignment: -40,
+      npcAlignment: 30,
+      forceGoodReaction: true,
+    })
+    assert.equal(fateForcedLove.fateBoostApplied, true)
+    assert.ok(fateForcedLove.reaction >= 85)
+    assert.equal(fateForcedLove.band, 'Friendly')
   })
 
   it('scales Haggle buy/sell multipliers with ranks, training tier, and merchant reaction', () => {

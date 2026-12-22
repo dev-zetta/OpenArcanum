@@ -610,6 +610,26 @@ export function executeCoreCharacterCommand(
       }
     }
 
+    case 'fate-consume': {
+      const expected = typeof raw.action === 'string' && raw.action.trim() ? (raw.action.trim() as FateActionKind) : null
+      const curQueued = rt._records.snapshotActor(ctx.actorId).queuedFateAction
+      const targetAction = expected ?? curQueued
+      const consumed = targetAction ? rt._records.consumeQueuedFateAction(ctx.actorId, targetAction) : false
+      rt._syncActorFromRecords(actor)
+      rt._touched = true
+      return {
+        ok: true,
+        mutated: consumed,
+        result: {
+          kind: 'fate-consume',
+          consumed,
+          action: targetAction,
+          fatePoints: actor.fatePoints,
+          snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+      }
+    }
+
     case 'set-combat-mode': {
       const mode = raw.mode as CombatModeKind
       if (mode !== 'realtime' && mode !== 'turn-based' && mode !== 'fast-turn-based') {

@@ -1674,13 +1674,39 @@ export function openRetailDialogue(b: AuthoritativeGuiBridge,
         const targetId = inParty ? 320 : 1
         entryNode = records.find(r => r.kind === 'npc' && r.id === targetId) ?? firstNpc
       }
+      const snapActor = b.controller.viewModel.snapshot?.actor
+      const wearingFormalAttire = b
+        .getUnifiedInventoryItems()
+        .some(it => Boolean(it.equippedSlot) && /smoking jacket|fine suit|elegant dress|fancy dress/i.test(it.label))
+      const repDelta = (snapActor?.reputations ?? []).reduce((sum, r) => {
+        const s = typeof r === 'string' ? r.toLowerCase() : ''
+        if (/hero|savior|champion|friend|blessed/i.test(s)) return sum + 5
+        if (/butcher|murder|criminal|thief|villain|cursed/i.test(s)) return sum - 10
+        return sum
+      }, 0)
+      const queuedFate = snapActor?.queuedFateAction ?? null
+      const forceGoodReaction = queuedFate === 'good-reaction' || queuedFate === 'reaction-boost'
+      const computedReaction = computeOracleNpcReaction({
+        baseReaction: reaction,
+        beauty: snapActor?.attributes.beauty ?? 8,
+        wearingFormalAttire,
+        pcAlignment: b.pcAlignment,
+        npcAlignment: 0,
+        pcRace: snapActor?.race,
+        reputationDelta: repDelta,
+        forceGoodReaction,
+      })
+      if (forceGoodReaction) {
+        void b.dispatchGameplay('fate-consume', { action: queuedFate }).catch(() => {})
+        b.pushLog(`Fate Point spent — Force Good Reaction boosted ${npcName} to ${computedReaction.reaction} (${computedReaction.band})!`)
+      }
       b.activeRetailDialogue = {
         dlgPath,
         npcName,
         ...(npcSourceId ? { npcSourceId } : {}),
         ...(npcNameIndex !== undefined ? { npcNameIndex } : {}),
         metBefore,
-        reaction,
+        reaction: computedReaction.reaction,
         level,
         records,
         appliedNodes: new Set(),
@@ -1767,9 +1793,11 @@ export function evaluateRetailDialogueConditions(b: AuthoritativeGuiBridge,
 ): boolean {
   if (!condStr || !condStr.trim()) return true
   const actor = b.controller.viewModel.snapshot?.actor
+  const fateCritSuccess = actor?.queuedFateAction === 'critical-success'
   const attrVal = (key: string, fallback = 8) =>
     ((actor?.attributes as Record<string, number | undefined> | undefined)?.[key] ?? fallback) +
-    (b.allocatedAttributeBonuses.get(key) ?? 0)
+    (b.allocatedAttributeBonuses.get(key) ?? 0) +
+    (fateCritSuccess && (key === 'charisma' || key === 'intelligence') ? 12 : 0)
   const charisma = attrVal('charisma', 8) + (dlg.reaction >= 70 ? 2 : 0)
   const gold = actor?.gold ?? 0
   const localMap = b.dialogueLocalFlags.get(dlg.dlgPath)

@@ -525,6 +525,22 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     }
 
     const rawEnemyDmg = Math.max(1, Math.min(9, Math.round((stat?.maxHp ?? 14) / 4)))
+    const queuedFateDef = pActor?.queuedFateAction
+    if (queuedFateDef === 'auto-dodge' || queuedFateDef === 'critical-miss' || queuedFateDef === 'critical-miss-avoid') {
+      void b.dispatchGameplay('fate-consume', { action: queuedFateDef }).catch(() => {})
+      playWorldSfx(b, profile.role === 'melee' ? 'sfx:swing-light' : profile.sfxId, heroTile)
+      spawnImpactBurst(b, heroTile[0], heroTile[1], 'heal')
+      spawnFloatingCombatText(
+        b,
+        heroTile[0],
+        heroTile[1],
+        queuedFateDef === 'auto-dodge' ? 'FATE: AUTO-DODGE!' : 'FATE: CRIT MISS!',
+        'status',
+      )
+      b.pushLog(`Fate Point spent — ${enemy.name}'s attack completely misses!`)
+      b.scheduleSync(0)
+      continue
+    }
     const defRes = computeOraclePlayerDefense(
       rawEnemyDmg,
       estimatePlayerArmorDr(b),

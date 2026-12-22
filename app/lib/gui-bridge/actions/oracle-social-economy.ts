@@ -38,11 +38,32 @@ export interface OracleReactionInput {
   readonly wearingFormalAttire: boolean
   readonly pcAlignment: number
   readonly npcAlignment: number
+  readonly pcRace?: string
+  readonly npcRace?: string
+  readonly reputationDelta?: number
+  readonly forceGoodReaction?: boolean
+}
+
+/**
+ * Authentic Arcanum 1.0.7.4 racial reaction modifiers:
+ * Half-Orc (-10), Half-Ogre (-5), Gnome (+5), Elf vs Dwarf rivalry (-10).
+ */
+export function computeOracleRacialReactionModifier(pcRace?: string, npcRace?: string): number {
+  const pc = (pcRace ?? '').toLowerCase().trim()
+  const npc = (npcRace ?? '').toLowerCase().trim()
+  let delta = 0
+  if (pc === 'half-orc' || pc === 'halforc') delta -= 10
+  else if (pc === 'half-ogre' || pc === 'halfogre') delta -= 5
+  else if (pc === 'gnome') delta += 5
+  if ((pc === 'elf' && npc === 'dwarf') || (pc === 'dwarf' && npc === 'elf')) {
+    delta -= 10
+  }
+  return delta
 }
 
 /**
  * Computes authentic Arcanum NPC Reaction score (1..100) from Beauty, formal attire,
- * and Good/Evil alignment affinity.
+ * Good/Evil alignment affinity, racial modifiers, reputation deltas, and Force Good Reaction Fate Point.
  */
 export function computeOracleNpcReaction(input: OracleReactionInput): {
   readonly reaction: number
@@ -50,6 +71,9 @@ export function computeOracleNpcReaction(input: OracleReactionInput): {
   readonly beautyModifier: number
   readonly formalAttireBonus: number
   readonly alignmentDelta: number
+  readonly racialDelta: number
+  readonly reputationDelta: number
+  readonly fateBoostApplied: boolean
 } {
   const base = input.baseReaction ?? 50
   const beautyModifier = Math.round((input.beauty - 8) * 4)
@@ -59,13 +83,23 @@ export function computeOracleNpcReaction(input: OracleReactionInput): {
     const sameSign = Math.sign(input.npcAlignment) === Math.sign(input.pcAlignment)
     alignmentDelta = sameSign ? 10 : -15
   }
-  const reaction = Math.max(1, Math.min(100, base + beautyModifier + formalAttireBonus + alignmentDelta))
+  const racialDelta = computeOracleRacialReactionModifier(input.pcRace, input.npcRace)
+  const reputationDelta = Number.isFinite(input.reputationDelta) ? Math.round(input.reputationDelta!) : 0
+  const fateBoostApplied = input.forceGoodReaction === true
+  let raw = base + beautyModifier + formalAttireBonus + alignmentDelta + racialDelta + reputationDelta
+  if (fateBoostApplied) {
+    raw = Math.max(85, raw + 35)
+  }
+  const reaction = Math.max(1, Math.min(100, raw))
   return {
     reaction,
     band: resolveOracleReactionBand(reaction),
     beautyModifier,
     formalAttireBonus,
     alignmentDelta,
+    racialDelta,
+    reputationDelta,
+    fateBoostApplied,
   }
 }
 
