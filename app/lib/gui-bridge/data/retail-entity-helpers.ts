@@ -365,6 +365,13 @@ export function getUnifiedInventoryItems(b: AuthoritativeGuiBridge): ItemRow[] {
       baseRows.push(extra)
     }
   }
+  if (b.droppedInventoryItemIds.size > 0) {
+    for (let i = baseRows.length - 1; i >= 0; i--) {
+      if (b.droppedInventoryItemIds.has(baseRows[i]!.id)) {
+        baseRows.splice(i, 1)
+      }
+    }
+  }
   // Original Arcanum 1.0.7.4 starts every character wearing their starting suit/dress and boots
   // (plus starting dagger if carried) rather than naked. Apply once on fresh session start.
   if (!b.startingEquipmentApplied && baseRows.length > 0) {

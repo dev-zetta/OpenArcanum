@@ -40,6 +40,10 @@ export interface InventoryRendererHost {
   readonly latestInventory: InventoryState | null
   readonly latestMerchant: MerchantState | null
   readonly localEquippedSlots: Map<EquipmentSlot, ItemRow>
+  readonly droppedWorldItems: ReadonlyMap<
+    string,
+    { readonly id: string; readonly item: ItemRow; readonly weight: number; readonly tile: readonly [number, number] }
+  >
   readonly recruitedNpcNames: ReadonlySet<string>
   readonly state: { selectedInventoryItemId: string | null; inspectedCompanionName: string | null }
   readonly barterRetailMerchant: (action: 'buy' | 'sell' | 'close', itemQuery?: string) => Promise<unknown>
@@ -68,6 +72,9 @@ export interface InventoryRendererHost {
   readonly getUnifiedInventoryItems: () => readonly ItemRow[]
   readonly inferEquipmentSlot: (item: { label: string; type?: string }) => EquipmentSlot | null
   readonly lootCurrentContainer: (action: 'take-all' | 'take' | 'close', itemId?: string) => Promise<unknown>
+  readonly putItemIntoCurrentContainer: (itemId: string) => Promise<unknown>
+  readonly dropInventoryItemToGround: (itemId: string) => Promise<unknown>
+  readonly pickupDroppedWorldItem: (droppedId: string) => Promise<unknown>
   readonly manageFollowerGear: (
     action: 'inspect-inventory' | 'inspect-sheet' | 'hero' | 'give' | 'take' | 'equip' | 'unequip' | 'order',
     followerQuery?: string,
@@ -228,6 +235,24 @@ export function renderPaperdollModal(ctx: InventoryRendererHost): void {
               ? '#f4d258'
               : '#d8cfb8'
       const speedSuffix = tonicSpeedBonus > 0 ? ` (+${tonicSpeedBonus})` : enc.speedPenalty > 0 ? ` (-${enc.speedPenalty})` : ''
+      const selectedItem =
+        !compName && ctx.state.selectedInventoryItemId
+          ? ctx.getUnifiedInventoryItems().find(m => m.id === ctx.state.selectedInventoryItemId)
+          : null
+      const dropBtnHtml = selectedItem
+        ? `<div class="oa-drum-target-actions" style="margin-top:3px"><button type="button" class="oa-sprite-mini-btn" data-inv-drop-selected="${escapeHtml(selectedItem.id)}" title="Drop ${escapeHtml(selectedItem.label)} onto the ground">Drop ${escapeHtml(selectedItem.label.slice(0, 14))}</button></div>`
+        : ''
+      const groundItems = [...ctx.droppedWorldItems.values()]
+      const groundStripHtml =
+        !compName && groundItems.length > 0
+          ? `<div class="oa-drum-target-actions" style="margin-top:3px;flex-wrap:wrap;gap:2px">${groundItems
+              .slice(0, 3)
+              .map(
+                g =>
+                  `<button type="button" class="oa-sprite-mini-btn" data-ground-pickup="${escapeHtml(g.id)}" title="Pick up ${escapeHtml(g.item.label)} from ground">↑ ${escapeHtml(g.item.label.slice(0, 18))}</button>`,
+              )
+              .join('')}</div>`
+          : ''
       setOverlayHtml(
         dollHost,
         `
@@ -235,7 +260,23 @@ export function renderPaperdollModal(ctx: InventoryRendererHost): void {
           <div>Total weight: ${weight} stone</div>
           <div style="color:${encColor}">Encumbrance: ${enc.band} (${capacity})</div>
           <div>Speed: ${effSpeed}${speedSuffix}</div>
+          ${dropBtnHtml}
+          ${groundStripHtml}
         </div>`,
+        () => {
+          dollHost.querySelector<HTMLButtonElement>('[data-inv-drop-selected]')?.addEventListener('click', e => {
+            e.stopPropagation()
+            const id = (e.currentTarget as HTMLButtonElement).getAttribute('data-inv-drop-selected')
+            if (id) void ctx.dropInventoryItemToGround(id)
+          })
+          dollHost.querySelectorAll<HTMLButtonElement>('[data-ground-pickup]').forEach(btn => {
+            btn.onclick = e => {
+              e.stopPropagation()
+              const id = btn.getAttribute('data-ground-pickup')
+              if (id) void ctx.pickupDroppedWorldItem(id)
+            }
+          })
+        },
       )
     }
   }
@@ -357,11 +398,23 @@ export function renderLootModal(ctx: InventoryRendererHost): void {
         ? 'Corpse'
         : 'Container'
   if (hdrHost) {
-    hdrHost.innerHTML = `
+    setOverlayHtml(
+      hdrHost,
+      `
       <div class="oa-pdoll-summary">
         <div>${escapeHtml(containerTitle)} (${containerItems.length} items)</div>
-        <div>Click item to transfer</div>
-      </div>`
+        <div class="oa-drum-target-actions" style="margin-top:2px;gap:4px">
+          <span>Click item to transfer</span>
+          ${containerItems.length > 0 ? `<button type="button" class="oa-sprite-mini-btn" data-loot-take-all="1" title="Take all items from ${escapeHtml(containerTitle)}">Take All</button>` : ''}
+        </div>
+      </div>`,
+      () => {
+        hdrHost.querySelector<HTMLButtonElement>('[data-loot-take-all]')?.addEventListener('click', e => {
+          e.stopPropagation()
+          void ctx.lootCurrentContainer('take-all')
+        })
+      },
+    )
   }
 
   // Exact 10x8 32px spatial tile grid inside loot.png (`[8, 136, 320, 256]`)
@@ -567,7 +620,7 @@ export function renderBackpackModal(ctx: InventoryRendererHost): void {
           e.stopPropagation()
           ctx.state.selectedInventoryItemId = itemId
           if (ctx.activeWindow === 'loot' && ctx.latestContainer?.targetId && ctx.latestContainer.canPut) {
-            void ctx.client.putItem(ctx.latestContainer.targetId, itemId)
+            void ctx.putItemIntoCurrentContainer(itemId)
             return
           }
           if (ctx.activeWindow === 'merchant') {

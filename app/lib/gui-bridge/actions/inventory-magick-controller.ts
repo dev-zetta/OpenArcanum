@@ -1502,10 +1502,76 @@ export async function offerAtPaganAltar(b: AuthoritativeGuiBridge,
   }
 }
 
+function hasEntityFlag(flags: unknown, flagName: string): boolean {
+  if (!flags) return false
+  if (Array.isArray(flags)) return flags.includes(flagName)
+  const setLike = flags as { has?: (f: string) => boolean }
+  return typeof setLike.has === 'function' ? Boolean(setLike.has(flagName)) : false
+}
+
+export function checkWorldEntityLock(
+  b: AuthoritativeGuiBridge,
+  ent: Record<string, unknown>,
+  sourceId: string,
+  displayName: string,
+): { readonly locked: boolean; readonly unlockedByKey?: string; readonly reason?: string } {
+  if (b.unlockedWorldLockIds.has(sourceId)) return { locked: false }
+  const portalMeta = ent.portal as { flags?: unknown; keyId?: number } | undefined
+  const containerMeta = ent.container as { flags?: unknown; keyId?: number } | undefined
+  const lockFlags = portalMeta?.flags ?? containerMeta?.flags
+  if (hasEntityFlag(lockFlags, 'NeverLocked') || hasEntityFlag(lockFlags, 'Busted')) {
+    return { locked: false }
+  }
+  const snapTime = b.controller.viewModel.snapshot as { time?: { hour?: number }; clock?: { hour?: number } } | null
+  const hour = snapTime?.time?.hour ?? snapTime?.clock?.hour ?? 12
+  const timedLocked =
+    (hasEntityFlag(lockFlags, 'LockedNight') && (hour >= 20 || hour < 6)) ||
+    (hasEntityFlag(lockFlags, 'LockedDay') && hour >= 6 && hour < 20)
+  const isLocked =
+    b.jammedWorldLockIds.has(sourceId) ||
+    hasEntityFlag(lockFlags, 'Locked') ||
+    hasEntityFlag(lockFlags, 'AlwaysLocked') ||
+    hasEntityFlag(lockFlags, 'Jammed') ||
+    hasEntityFlag(lockFlags, 'MagicallyHeld') ||
+    timedLocked
+  if (!isLocked) return { locked: false }
+
+  const isJammed = b.jammedWorldLockIds.has(sourceId) || hasEntityFlag(lockFlags, 'Jammed')
+  const isMagicallyHeld = hasEntityFlag(lockFlags, 'MagicallyHeld')
+  if (!isJammed && !isMagicallyHeld && !hasEntityFlag(lockFlags, 'AlwaysLocked')) {
+    const keyId = portalMeta?.keyId ?? containerMeta?.keyId
+    const keyring = b.getKeyringItems()
+    const dl = displayName.toLowerCase()
+    const matchingKey = keyring.find(k => {
+      if (typeof keyId === 'number' && keyId > 0 && k.prototypeId === keyId) return true
+      const kl = k.label.toLowerCase()
+      if (/skeleton key/i.test(kl)) return false
+      if (kl.includes('safe') && dl.includes('safe')) return true
+      if (kl.includes('chest') && dl.includes('chest')) return true
+      if (kl.includes('vault') && dl.includes('vault')) return true
+      if (kl.includes('door') && (ent.base as { type?: string } | undefined)?.type === 'Portal') return true
+      return false
+    })
+    if (matchingKey) {
+      b.unlockedWorldLockIds.add(sourceId)
+      b.jammedWorldLockIds.delete(sourceId)
+      b.pushLog(`Unlocked ${displayName} using ${matchingKey.label} from Keyring.`)
+      return { locked: false, unlockedByKey: matchingKey.label }
+    }
+  }
+
+  const reason = isMagicallyHeld
+    ? `${displayName} is magically held shut — cast Unlocking Cantrip or smash it open.`
+    : isJammed
+      ? `${displayName} lock is jammed — use Unlocking Cantrip or bash it open.`
+      : `${displayName} is locked — use a matching key, Lockpick, Unlocking Cantrip, or Bash.`
+  return { locked: true, reason }
+}
+
 export async function toggleWorldPortal(b: AuthoritativeGuiBridge, 
   queryOrId: string,
   forceOpen?: boolean,
-): Promise<{ ok: boolean; portalId?: string; open?: boolean; pairedIds?: string[]; error?: string }> {
+): Promise<{ ok: boolean; portalId?: string; open?: boolean; pairedIds?: string[]; locked?: boolean; error?: string }> {
   const q = queryOrId.trim()
   if (!q) return { ok: false, error: 'Expected portal id or query' }
   const qLower = q.toLowerCase()
@@ -1538,6 +1604,17 @@ export async function toggleWorldPortal(b: AuthoritativeGuiBridge,
   const currentlyOpen = primary.portalOpen === true || Boolean(pBase.flags?.has?.('NoBlock'))
   const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !currentlyOpen
   const portalId = String(primary.sourcePath ?? primary.id ?? q)
+  const displayName = b.resolveEntityDisplayName(primary)
+
+  if (nextOpen && forceOpen !== true) {
+    const lockCheck = checkWorldEntityLock(b, primary, portalId, displayName)
+    if (lockCheck.locked) {
+      b.pushLog(lockCheck.reason ?? `${displayName} is locked.`)
+      b.scheduleSync(0)
+      return { ok: false, portalId, open: false, locked: true, error: lockCheck.reason ?? `${displayName} is locked.` }
+    }
+  }
+
   await b.dispatchGameplay('toggle-portal', { portalId, open: nextOpen })
 
   const px = pBase.location?.x ?? 0
@@ -1546,10 +1623,21 @@ export async function toggleWorldPortal(b: AuthoritativeGuiBridge,
   for (const ent of entities.values()) {
     const rec = ent as Record<string, unknown>
     if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-    const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
+    const base = rec.base as {
+      type?: string
+      location?: { x?: number; y?: number }
+      flags?: { add?: (f: string) => void; delete?: (f: string) => void }
+    } | undefined
     if (!base || base.type !== 'Portal') continue
     if (rec === primary || Math.hypot((base.location?.x ?? 0) - px, (base.location?.y ?? 0) - py) <= 1.6) {
       rec.portalOpen = nextOpen
+      if (nextOpen) {
+        base.flags?.add?.('NoBlock')
+        base.flags?.add?.('Open')
+      } else {
+        base.flags?.delete?.('NoBlock')
+        base.flags?.delete?.('Open')
+      }
       const sprite = (
         rec.visual as
           | {
@@ -1575,7 +1663,7 @@ export async function toggleWorldPortal(b: AuthoritativeGuiBridge,
     clientAny.scene.roofLayer.lastLocation = null
     clientAny.scene.roofLayer.updateVisibility?.(clientAny.player?.base?.location)
   }
-  b.pushLog(`${nextOpen ? 'Opened' : 'Closed'} ${b.resolveEntityDisplayName(primary)}.`)
+  b.pushLog(`${nextOpen ? 'Opened' : 'Closed'} ${displayName}.`)
   b.scheduleSync(0)
   return { ok: true, portalId, open: nextOpen, pairedIds }
 }

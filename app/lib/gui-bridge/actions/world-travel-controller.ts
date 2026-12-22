@@ -11,6 +11,7 @@ import {
   showTravelLoadingOverlay,
   updateTravelLoadingOverlay,
 } from './travel-loading-overlay'
+import { checkWorldEntityLock } from './inventory-magick-controller'
 
 export async function travelToOverlandArea(b: AuthoritativeGuiBridge, 
   queryOrId: string,
@@ -1501,6 +1502,143 @@ export async function lootCurrentContainer(b: AuthoritativeGuiBridge,
   return { ok: true, targetId: container.targetId }
 }
 
+function estimateItemStoneWeight(item: { readonly label: string; readonly type?: string }): number {
+  const lbl = item.label.toLowerCase()
+  const t = (item.type ?? '').toLowerCase()
+  if (t === 'armor' || /plate|mail|robe|jacket|suit|dress|boots|helm|shield/i.test(lbl)) return 40
+  if (t === 'weapon' || /sword|axe|dagger|rifle|pistol|bow|staff|hammer|mace/i.test(lbl)) return 25
+  if (t === 'ammo' || /bullet|arrow|charge|cell|fuel/i.test(lbl)) return 5
+  return 10
+}
+
+function removeSingleItemFromPlayerInventory(b: AuthoritativeGuiBridge, itemId: string): ItemRow | null {
+  const unified = b.getUnifiedInventoryItems()
+  const target = unified.find(it => it.id === itemId)
+  if (!target) return null
+
+  // Remove from equipped slots if currently equipped
+  for (const [slot, eq] of b.localEquippedSlots.entries()) {
+    if (eq.id === itemId) {
+      b.localEquippedSlots.delete(slot)
+      break
+    }
+  }
+
+  // Remove or decrement from lootedRetailItems
+  const lootedIdx = b.lootedRetailItems.findIndex(it => it.id === itemId)
+  if (lootedIdx >= 0) {
+    const existing = b.lootedRetailItems[lootedIdx]!
+    const qty = existing.quantity ?? 1
+    if (qty > 1) {
+      b.lootedRetailItems[lootedIdx] = { ...existing, quantity: qty - 1 }
+    } else {
+      b.lootedRetailItems.splice(lootedIdx, 1)
+    }
+  } else {
+    // Track removal from snapshot / native inventory
+    const prevConsumed = b.consumedShopQuantities.get(itemId) ?? 0
+    const qty = target.quantity ?? 1
+    if (qty > 1) {
+      b.consumedShopQuantities.set(itemId, prevConsumed + 1)
+    } else {
+      b.droppedInventoryItemIds.add(itemId)
+    }
+  }
+
+  if (b.selectedInventoryItemId === itemId) {
+    b.selectedInventoryItemId = null
+  }
+  return {
+    id: target.id,
+    label: target.label,
+    quantity: 1,
+    type: target.type ?? 'Generic',
+    ...(target.prototypeId !== undefined ? { prototypeId: target.prototypeId } : {}),
+  }
+}
+
+export async function putItemIntoCurrentContainer(
+  b: AuthoritativeGuiBridge,
+  itemId: string,
+): Promise<{ ok: boolean; targetId?: string; item?: string; error?: string }> {
+  const container = b.latestContainer
+  if (!container?.targetId || !container.canPut) {
+    return { ok: false, error: 'No writable container is currently open' }
+  }
+  if (b.activeRetailLootSourceId && b.activeRetailLootSourceId === container.targetId) {
+    const removed = removeSingleItemFromPlayerInventory(b, itemId)
+    if (!removed) return { ok: false, error: `Item "${itemId}" not found in inventory` }
+    const current = [...(b.retailLootInventories.get(container.targetId) ?? [])]
+    const existingIdx = current.findIndex(it => it.id === removed.id)
+    if (existingIdx >= 0) {
+      const prev = current[existingIdx]!
+      current[existingIdx] = { ...prev, quantity: (prev.quantity ?? 1) + 1 }
+    } else {
+      current.push(removed)
+    }
+    b.retailLootInventories.set(container.targetId, current)
+    b.latestContainer = { ...container, items: current }
+    b.pushLog(`Placed ${removed.label} into ${container.message || 'container'}.`)
+    b.scheduleSync(0)
+    return { ok: true, targetId: container.targetId, item: removed.label }
+  }
+  await b.client.putItem(container.targetId, itemId)
+  return { ok: true, targetId: container.targetId }
+}
+
+export async function dropInventoryItemToGround(
+  b: AuthoritativeGuiBridge,
+  itemId: string,
+): Promise<{ ok: boolean; droppedId?: string; label?: string; error?: string }> {
+  const removed = removeSingleItemFromPlayerInventory(b, itemId)
+  if (!removed) return { ok: false, error: `Item "${itemId}" not found in inventory` }
+  const weight = estimateItemStoneWeight(removed)
+  const pLoc = (b.client as unknown as { player?: { base?: { location?: { x?: number; y?: number } } } }).player?.base
+    ?.location
+  const tile: readonly [number, number] = [Math.round(pLoc?.x ?? 0), Math.round(pLoc?.y ?? 0)]
+  const rpcRes = (await b.dropGroundItem(removed.label, weight)) as {
+    dropped?: { id: string; name: string; weight: number }
+  }
+  const droppedId = rpcRes?.dropped?.id ?? `ground:${Date.now()}:${removed.id}`
+  b.droppedWorldItems.set(droppedId, {
+    id: droppedId,
+    item: removed,
+    weight,
+    tile,
+  })
+  b.scheduleSync(0)
+  return { ok: true, droppedId, label: removed.label }
+}
+
+export async function pickupDroppedWorldItem(
+  b: AuthoritativeGuiBridge,
+  droppedId: string,
+): Promise<{ ok: boolean; label?: string; error?: string }> {
+  const entry = b.droppedWorldItems.get(droppedId)
+  if (!entry) return { ok: false, error: `No dropped ground item "${droppedId}"` }
+  const rpcRes = (await b.pickupGroundItem(entry.item.label)) as { ok?: boolean; error?: string }
+  if (!rpcRes?.ok) {
+    return { ok: false, error: rpcRes?.error ?? `Cannot pick up ${entry.item.label}` }
+  }
+  b.droppedWorldItems.delete(droppedId)
+  b.droppedInventoryItemIds.delete(entry.item.id)
+  const prevConsumed = b.consumedShopQuantities.get(entry.item.id) ?? 0
+  if (prevConsumed > 0) {
+    if (prevConsumed <= 1) b.consumedShopQuantities.delete(entry.item.id)
+    else b.consumedShopQuantities.set(entry.item.id, prevConsumed - 1)
+  } else {
+    const existingIdx = b.lootedRetailItems.findIndex(it => it.id === entry.item.id)
+    if (existingIdx >= 0) {
+      const prev = b.lootedRetailItems[existingIdx]!
+      b.lootedRetailItems[existingIdx] = { ...prev, quantity: (prev.quantity ?? 1) + (entry.item.quantity ?? 1) }
+    } else {
+      b.lootedRetailItems.push(entry.item)
+    }
+  }
+  b.scheduleSync(0)
+  return { ok: true, label: entry.item.label }
+}
+
 export function syncStoryDrivenWorldEntities(b: AuthoritativeGuiBridge): void {
   const clientAny = b.client as unknown as {
     map?: { id?: string; objectGroup?: unknown }
@@ -2075,7 +2213,13 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
   const critter = found.critter as { deathTime?: number } | undefined
   const anim =
     (found.visual as { getCurrent?: () => { animation?: string } } | undefined)?.getCurrent?.()?.animation ?? null
-  const dead = anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0
+  const combatStat = b.retailCombatStats.get(sourceId)
+  const dead =
+    anim === 'FallDown' ||
+    anim === 'Death' ||
+    (base.health?.damage ?? 0) >= 1000 ||
+    (critter?.deathTime ?? 0) > 0 ||
+    (combatStat !== undefined && combatStat.hp <= 0)
   const itemTypes = new Set([
     'Weapon',
     'Ammo',
@@ -2272,6 +2416,20 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
   }
 
   if ((entType === 'Npc' && dead) || entType === 'Container') {
+    if (entType === 'Container') {
+      const lockCheck = checkWorldEntityLock(b, found, sourceId, displayName)
+      if (lockCheck.locked) {
+        b.pushLog(lockCheck.reason ?? `${displayName} is locked.`)
+        b.scheduleSync(0)
+        return {
+          ok: false,
+          action: 'locked-container',
+          targetId: sourceId,
+          name: displayName,
+          error: lockCheck.reason ?? `${displayName} is locked.`,
+        }
+      }
+    }
     if (sourceId.includes('A5D6A2F7')) {
       b.dialogueGlobalFlags.set(2016, 1)
       b.dialogueGlobalFlags.set(2096, 1)

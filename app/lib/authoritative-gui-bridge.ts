@@ -165,6 +165,9 @@ import {
   manageFollowerGear as manageFollowerGearImpl,
   buildRetailEntityLoot as buildRetailEntityLootImpl,
   lootCurrentContainer as lootCurrentContainerImpl,
+  putItemIntoCurrentContainer as putItemIntoCurrentContainerImpl,
+  dropInventoryItemToGround as dropInventoryItemToGroundImpl,
+  pickupDroppedWorldItem as pickupDroppedWorldItemImpl,
   syncStoryDrivenWorldEntities as syncStoryDrivenWorldEntitiesImpl,
   transitionToSubMap as transitionToSubMapImpl,
   interactWithWorldEntity as interactWithWorldEntityImpl,
@@ -376,6 +379,11 @@ export class AuthoritativeGuiBridge {
     readonly shopPriceMultiplier: number
   }> = []
   readonly groundDroppedItems = new Map<string, { readonly id: string; readonly name: string; readonly weight: number }>()
+  readonly droppedInventoryItemIds = new Set<string>()
+  readonly droppedWorldItems = new Map<
+    string,
+    { readonly id: string; readonly item: ItemRow; readonly weight: number; readonly tile: readonly [number, number] }
+  >()
   hoveredDrumCaption = ''
   openingVirgilTriggered = false
   readonly mapDialogueBindings = new Map<
@@ -1266,6 +1274,18 @@ export class AuthoritativeGuiBridge {
     itemId?: string,
   ) {
     return lootCurrentContainerImpl(this, action, itemId)
+  }
+
+  async putItemIntoCurrentContainer(itemId: string) {
+    return putItemIntoCurrentContainerImpl(this, itemId)
+  }
+
+  async dropInventoryItemToGround(itemId: string) {
+    return dropInventoryItemToGroundImpl(this, itemId)
+  }
+
+  async pickupDroppedWorldItem(droppedId: string) {
+    return pickupDroppedWorldItemImpl(this, droppedId)
   }
 
   lookupSubMapTransition(ent: unknown): SubMapTransition | null {
@@ -2308,6 +2328,7 @@ export class AuthoritativeGuiBridge {
       latestInventory: this.latestInventory,
       latestMerchant: this.latestMerchant,
       localEquippedSlots: this.localEquippedSlots,
+      droppedWorldItems: this.droppedWorldItems,
       recruitedNpcNames: this.recruitedNpcNames,
       state: {
         get selectedInventoryItemId() {
@@ -2335,6 +2356,9 @@ export class AuthoritativeGuiBridge {
       getUnifiedInventoryItems: () => this.getUnifiedInventoryItems(),
       inferEquipmentSlot: item => this.inferEquipmentSlot(item),
       lootCurrentContainer: (action, itemId) => this.lootCurrentContainer(action, itemId),
+      putItemIntoCurrentContainer: itemId => this.putItemIntoCurrentContainer(itemId),
+      dropInventoryItemToGround: itemId => this.dropInventoryItemToGround(itemId),
+      pickupDroppedWorldItem: droppedId => this.pickupDroppedWorldItem(droppedId),
       manageFollowerGear: (action, f, it, ord) => this.manageFollowerGear(action, f, it, ord),
       previewItemInDialogDrum: (label, detail) => this.previewItemInDialogDrum(label, detail),
       pushLog: msg => this.pushLog(msg),
