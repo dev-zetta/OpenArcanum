@@ -2419,8 +2419,22 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
   }
   if (_self.map.isTileBlocked(x, y))
     return _self.reject(command.id, 'BLOCKED', 'Destination is blocked, empty or unloaded')
-  const path = _self.map.pathFind.findPath(origin, new Location(x, y)).map((point): Position => [point.x, point.y])
+  let path = _self.map.pathFind.findPath(origin, new Location(x, y)).map((point): Position => [point.x, point.y])
   if (path.length < 2) return _self.reject(command.id, 'NO_PATH', 'No walkable path reaches the destination')
+  const tbSnap = _self.gameplayRuntime?._combatScheduler.snapshot()
+  if (tbSnap?.active && tbSnap.mode !== 'real-time') {
+    const activeTurn = _self.gameplayRuntime!._combatScheduler.activeActor()
+    if (activeTurn && activeTurn.actorId === ACTOR_ID) {
+      if (activeTurn.ap < 1) {
+        return _self.reject(command.id, 'INSUFFICIENT_AP', 'Out of Action Points — press Enter to end your turn.')
+      }
+      const maxSteps = Math.min(path.length - 1, activeTurn.ap)
+      path = path.slice(0, maxSteps + 1)
+      _self.gameplayRuntime!._combatScheduler.spendAction(ACTOR_ID, maxSteps, false)
+      _self.gameplayRuntime!._touched = true
+      _self._p_broadcastBetaSnapshots()
+    }
+  }
   if (_self.options.pcMotion) return _self.beginNativeMovement(command, path, target, runRequested)
   const startedNow = performance.now()
   const preserveStride =

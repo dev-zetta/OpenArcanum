@@ -324,3 +324,108 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     }
   }
 }
+
+/**
+ * Resolves one full Turn-Based AI round (followers act first, then hostile enemies)
+ * with authentic attack/heal animations, floating damage, and authoritative HP updates.
+ */
+export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promise<{
+  readonly enemyCounterDamage: number
+  readonly followerDamageDealt: number
+  readonly remainingHostiles: number
+}> {
+  const vm = b.controller.viewModel
+  const heroTile = getHeroTile(b)
+  const heroEntity = (b.client as unknown as { player?: Record<string, unknown> }).player
+  const heroHp = vm.healthVial.current
+  const heroMaxHp = Math.max(1, vm.healthVial.max)
+
+  let followerDamageDealt = 0
+  let enemyCounterDamage = 0
+
+  // 1. Follower Turn: Heal wounded hero or strike nearby hostile
+  const hostilesBefore = findHostileMapEntities(b, heroTile, 9.5)
+  if (b.recruitedNpcNames.size > 0) {
+    let healedThisRound = false
+    for (const fName of b.recruitedNpcNames) {
+      if (b.recruitedFollowerOrders.get(fName) === 'wait') continue
+      const fEnt = b.recruitedFollowerEntities.get(fName)
+      if (!fEnt) continue
+      const fLoc = (fEnt.base as { location?: { x?: number; y?: number } } | undefined)?.location
+      if (!fLoc) continue
+      const fx = Math.round(fLoc.x ?? 0)
+      const fy = Math.round(fLoc.y ?? 0)
+
+      if (!healedThisRound && heroHp < heroMaxHp * 0.75 && /virgil|jayna|dante|arronax|raven/i.test(fName)) {
+        healedThisRound = true
+        const dir = compassDirectionForDelta(heroTile[0] - fx, heroTile[1] - fy)
+        playTransientAnim(fEnt, 'Attack', dir, 380)
+        flashActorSprite(heroEntity, 0x55ff99, 240)
+        spawnImpactBurst(b, heroTile[0], heroTile[1], 'heal')
+        spawnFloatingCombatText(b, heroTile[0], heroTile[1], '+8 Minor Healing', 'heal')
+        b.pushLog(`${fName} casts Minor Healing on you (+8 HP)!`)
+        await b.dispatchGameplay('use-consumable', { item: 'minor-healing-spell', hpRestore: 8 }).catch(() => {})
+        continue
+      }
+
+      const target = hostilesBefore.find(h => !isEntityDead(h.ent, b) && Math.hypot(h.tile[0] - fx, h.tile[1] - fy) <= 3.5)
+      if (!target) continue
+      const dir = compassDirectionForDelta(target.tile[0] - fx, target.tile[1] - fy)
+      playTransientAnim(fEnt, 'Attack', dir, 360)
+      const dmg = Math.max(4, 6 + b.computeCompanionWeaponBonus(fName).bonus)
+      let enemyStat = b.retailCombatStats.get(target.id)
+      if (!enemyStat) {
+        enemyStat = { hp: 16, maxHp: 16 }
+        b.retailCombatStats.set(target.id, enemyStat)
+      }
+      enemyStat.hp = Math.max(0, enemyStat.hp - dmg)
+      followerDamageDealt += dmg
+      flashActorSprite(target.ent, 0xff8844, 160)
+      spawnImpactBurst(b, target.tile[0], target.tile[1], 'melee')
+      spawnFloatingCombatText(b, target.tile[0], target.tile[1], `-${dmg}`, 'follower')
+      if (enemyStat.hp <= 0) {
+        const enemyVis = (
+          target.ent.visual as
+            | { classes?: { current?: { animation?: string; stage?: string; sprite?: { change?: (v: unknown) => Promise<void> } } } }
+            | undefined
+        )?.classes?.current
+        if (enemyVis) {
+          enemyVis.animation = 'FallDown'
+          if (typeof enemyVis.sprite?.change === 'function') void enemyVis.sprite.change(enemyVis).catch(() => {})
+        }
+        b.pushLog(`${fName} defeats ${target.name} during the party turn! (+120 XP)`)
+        await b.dispatchGameplay('grant-party-xp', { xp: 120, source: `kill:${target.name}` }).catch(() => {})
+      } else {
+        b.pushLog(`${fName} strikes ${target.name} for ${dmg} dmg (${enemyStat.hp}/${enemyStat.maxHp} HP).`)
+      }
+    }
+  }
+
+  // 2. Enemy Turn: Living hostiles in melee range counterattack with animation + authoritative HP loss
+  const livingHostiles = findHostileMapEntities(b, heroTile, 9.5)
+  const hasVelorien = b.completedPaganAltars.has('velorien')
+  const equippedTorso = b.localEquippedSlots.get('torso')
+  const armorMitigation = equippedTorso && (b.getItemDurability(equippedTorso)?.condition ?? 100) > 0 ? 2 : 0
+
+  for (const enemy of livingHostiles) {
+    if (enemy.dist > 3.2) continue
+    const dir = compassDirectionForDelta(heroTile[0] - enemy.tile[0], heroTile[1] - enemy.tile[1])
+    playTransientAnim(enemy.ent, 'Attack', dir, 380)
+    if (equippedTorso) b.degradeItemDurability(equippedTorso, 2)
+    const dmg = Math.max(1, Math.round((5 - armorMitigation) * (hasVelorien ? 0.7 : 1)))
+    enemyCounterDamage += dmg
+    flashActorSprite(heroEntity, 0xff4433, 180)
+    spawnImpactBurst(b, heroTile[0], heroTile[1], 'melee')
+    spawnFloatingCombatText(b, heroTile[0], heroTile[1], `-${dmg}`, 'enemy-hit')
+    b.pushLog(`${enemy.name} counter-attacks during the enemy turn for ${dmg} dmg!`)
+  }
+  if (enemyCounterDamage > 0) {
+    await b.dispatchGameplay('drain-fatigue', { amount: 0, hpDamage: enemyCounterDamage }).catch(() => {})
+  }
+
+  return {
+    enemyCounterDamage,
+    followerDamageDealt,
+    remainingHostiles: livingHostiles.length,
+  }
+}

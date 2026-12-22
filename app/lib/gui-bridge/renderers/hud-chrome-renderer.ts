@@ -77,7 +77,7 @@ export function bindKeyboard(b: AuthoritativeGuiBridge): void {
         void b.cycleCombatMode()
         break
       case 'end-turn':
-        void b.dispatchGameplay('end-turn')
+        void b.endTurnBasedRound()
         break
       case 'toggle-run':
         void b.setPlayerRunMode(b.gameOptions.alwaysRun !== 'On')

@@ -15,7 +15,7 @@ import {
   spawnImpactBurst,
   spawnProjectileTracer,
 } from './combat-vfx-overlay'
-import { startRealtimeAutoAttack, stopRealtimeAutoAttack } from './live-combat-loop'
+import { resolveTurnBasedAiRound, startRealtimeAutoAttack, stopRealtimeAutoAttack } from './live-combat-loop'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -37,18 +37,14 @@ export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
     }
   }
   await b.dispatchGameplay('end-turn', { resolveAiTurns: true })
-  let enemyCounterDamage = 0
-  const nearbyHostile = b.findNearbyLivingHostile(3.2)
-  if (nearbyHostile) {
-    const hasVelorien = b.completedPaganAltars.has('velorien')
-    const equippedTorso = b.localEquippedSlots.get('torso')
-    if (equippedTorso) b.degradeItemDurability(equippedTorso, 2)
-    const armorMitigation = equippedTorso && (b.getItemDurability(equippedTorso)?.condition ?? 100) > 0 ? 2 : 0
-    enemyCounterDamage = Math.max(1, Math.round((5 - armorMitigation) * (hasVelorien ? 0.7 : 1)))
-    const [hx, hy] = getHeroTile(b)
-    spawnImpactBurst(b, hx, hy, 'melee')
-    spawnFloatingCombatText(b, hx, hy, `-${enemyCounterDamage}`, 'enemy-hit')
-    b.pushLog(`${nearbyHostile.name} counter-attacks during the enemy turn for ${enemyCounterDamage} dmg!`)
+  const aiRound = await resolveTurnBasedAiRound(b)
+  const enemyCounterDamage = aiRound.enemyCounterDamage
+  if (aiRound.remainingHostiles === 0) {
+    await b.dispatchGameplay('end-encounter')
+    b.pushLog('Combat ended — all nearby enemies defeated.')
+    const vmDone = b.controller.viewModel
+    b.scheduleSync(0)
+    return { ok: true, round: 0, ap: vmDone.remainingAp, maxAp: vmDone.maxAp, enemyCounterDamage }
   }
   const vm = b.controller.viewModel
   const round = vm.snapshot?.combat.round ?? 1
@@ -1879,6 +1875,10 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   const vmAfter = b.controller.viewModel
   if (killed) {
     stopRealtimeAutoAttack(b)
+    if (vmAfter.snapshot?.combat.active && !b.findNearbyLivingHostile(10)) {
+      await b.dispatchGameplay('end-encounter').catch(() => {})
+      b.pushLog('Combat ended — all nearby enemies defeated.')
+    }
   } else if (!options?.fromAutoAttack && vmAfter.combatMode === 'realtime') {
     startRealtimeAutoAttack(b, sourceId)
   }
