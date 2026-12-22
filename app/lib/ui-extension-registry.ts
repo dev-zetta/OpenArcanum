@@ -308,7 +308,7 @@ export class UiExtensionRegistry {
     this.registerToggle({
       id: 'toggle-bot-llm',
       label: 'Local AI',
-      tooltip: 'Toggle Local LLM Strategic Advisor (Ollama :11434 / LM Studio :1234)',
+      tooltip: 'Toggle Local LLM Strategic Advisor (Strata :8080 / Ollama :11434 / LM Studio :1234)',
       isActive: () => isBotLlmAdvisorEnabled(),
       onToggle: () => {
         toggleBotLlmAdvisor()

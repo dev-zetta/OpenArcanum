@@ -43,8 +43,9 @@ export interface LlmAdvisorSummaryInput {
 }
 
 const DEFAULT_ENDPOINTS = [
-  'http://127.0.0.1:11434/v1', // Ollama
-  'http://127.0.0.1:1234/v1', // LM Studio / llama.cpp
+  { url: 'http://127.0.0.1:8080/v1', label: 'Strata' },
+  { url: 'http://127.0.0.1:11434/v1', label: 'Ollama' },
+  { url: 'http://127.0.0.1:1234/v1', label: 'LM Studio' },
 ] as const
 
 const VALID_GOALS = new Set<BotStrategicGoalKind>([
@@ -172,6 +173,7 @@ export class LocalLlmBotAdvisor {
   enabled = false
   inFlight = false
   activeEndpoint: string | null = null
+  activeProvider: string | null = null
   activeModel: string | null = null
   lastError: string | null = null
   lastQueriedAtMs = 0
@@ -196,29 +198,33 @@ export class LocalLlmBotAdvisor {
     }
   }
 
-  /** Probes configured or default local OpenAI-compatible endpoints (`/v1/models`). */
-  async discoverLocalServer(): Promise<{ endpoint: string; model: string } | null> {
+  /** Probes Strata (:8080) first, then Ollama (:11434) and LM Studio (:1234), or custom URL. */
+  async discoverLocalServer(): Promise<{ endpoint: string; provider: string; model: string } | null> {
     const custom = this.getConfiguredEndpoint()
     const customModel = this.getConfiguredModel()
-    const candidates = custom ? [custom, ...DEFAULT_ENDPOINTS] : [...DEFAULT_ENDPOINTS]
+    const candidates = custom
+      ? [{ url: custom, label: custom.includes(':8080') ? 'Strata' : 'Custom LLM' }, ...DEFAULT_ENDPOINTS]
+      : [...DEFAULT_ENDPOINTS]
 
-    for (const base of candidates) {
+    for (const cand of candidates) {
       try {
-        const res = await localHttpJson(`${base}/models`, { method: 'GET', timeoutMs: 1400 })
+        const res = await localHttpJson(`${cand.url}/models`, { method: 'GET', timeoutMs: 1400 })
         if (!res.ok) continue
         const json = res.json as { data?: Array<{ id?: string }> } | null
-        const firstModel = customModel || json?.data?.[0]?.id || 'llama3.2'
-        this.activeEndpoint = base
+        const firstModel = customModel || json?.data?.[0]?.id || 'local-model'
+        this.activeEndpoint = cand.url
+        this.activeProvider = cand.label
         this.activeModel = firstModel
         this.lastError = null
-        return { endpoint: base, model: firstModel }
+        return { endpoint: cand.url, provider: cand.label, model: firstModel }
       } catch {
         // Endpoint not listening; try next
       }
     }
     this.activeEndpoint = null
+    this.activeProvider = null
     this.activeModel = null
-    this.lastError = 'No local LLM detected on 127.0.0.1:11434 (Ollama) or :1234 (LM Studio)'
+    this.lastError = 'No local LLM detected on 127.0.0.1:8080 (Strata), :11434 (Ollama), or :1234 (LM Studio)'
     return null
   }
 

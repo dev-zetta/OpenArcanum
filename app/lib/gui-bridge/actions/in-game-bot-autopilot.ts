@@ -96,7 +96,7 @@ export function toggleBotLlmAdvisor(): boolean {
   const b = getBridge()
   b?.pushLog(
     botState.advisor.enabled
-      ? 'Autonomous Bot: Local LLM Strategic Advisor ENABLED (Ollama :11434 / LM Studio :1234).'
+      ? 'Autonomous Bot: Local LLM Strategic Advisor ENABLED (Strata :8080 → Ollama :11434 → LM Studio :1234).'
       : 'Autonomous Bot: Local LLM Strategic Advisor disabled (pure Reactive BT mode).',
   )
   renderBotHud()
@@ -171,7 +171,7 @@ function renderBotHud(): void {
   }
   const llmTag = botState.advisor.enabled
     ? botState.advisor.activeModel
-      ? `<span style="color:#7cf29c">LLM: ${botState.advisor.activeModel}</span>`
+      ? `<span style="color:#7cf29c">${botState.advisor.activeProvider ?? 'LLM'}: ${botState.advisor.activeModel}</span>`
       : `<span style="color:#f5c56b">LLM: offline (BT fallback)</span>`
     : `<span style="color:#a99b7c">Mode: Reactive BT</span>`
   const goalLine = botState.advisor.currentGoal
