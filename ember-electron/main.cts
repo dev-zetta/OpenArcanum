@@ -447,7 +447,7 @@ const localServer = new LocalServerHost({
 })
 localServer.on('failure', error => recordError('local-server', error))
 const localSessions = new LocalSessionController(localServer)
-const assetHost = new MainAssetHost(config.dataPath)
+let assetHost = new MainAssetHost(config.dataPath)
 const clientScriptHost = new ClientScriptHost({
   scriptManifestPath: config.scriptManifestPath,
   moduleId: config.moduleId,
@@ -964,6 +964,7 @@ ipcMain.handle('openarcanum:soft-reload', async event => {
     const priorPid = localServer.getState().pid ?? null
     await localSessions.invalidate().catch(error => recordError('local-server-cleanup', error))
     assetHost.dispose()
+    assetHost = new MainAssetHost(config.dataPath)
     await assetHost.initialize().catch(() => {})
     if (mainWindow && !mainWindow.isDestroyed()) {
       await mainWindow.webContents.session.clearCache().catch(() => {})
