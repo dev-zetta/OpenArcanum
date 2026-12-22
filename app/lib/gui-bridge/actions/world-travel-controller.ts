@@ -13,6 +13,7 @@ import {
 } from './travel-loading-overlay'
 import { checkWorldEntityLock } from './inventory-magick-controller'
 import { playWorldSfx } from './combat-vfx-overlay'
+import { stopLiveCombatLoop } from './live-combat-loop'
 import { triggerEntityScript, triggerLoadedMapEntityScripts } from './world-script-triggers'
 
 export async function travelToOverlandArea(b: AuthoritativeGuiBridge, 
@@ -29,6 +30,8 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
   encounter?: ActiveOverlandEncounter
   error?: string
 }> {
+  stopLiveCombatLoop(b)
+  b.controller.setSelectedTarget(null)
   const q = queryOrId.trim().replace(/^area:/i, '')
   if (!q) return { ok: false, error: 'Expected overland destination name or area id' }
   const qLower = q.toLowerCase().replace(/^loc:/, '').replace(/-/g, ' ')

@@ -170,8 +170,8 @@ export function renderPaperdollModal(ctx: InventoryRendererHost): void {
     else cvr?.show()
   }
 
-  // Top Party Switcher Strip (`[102, 5]`, 246x22)
-  const switcherHost = ensureOverlayHost(charWin, 'paperdoll-switcher', { left: 102, top: 5, width: 246, height: 22 })
+  // Top Party Switcher Strip (`[102, 2]`, 246x20 — clean gap above the Total weight plaque at y=30)
+  const switcherHost = ensureOverlayHost(charWin, 'paperdoll-switcher', { left: 102, top: 2, width: 246, height: 20 })
   if (switcherHost) {
     const swHtml = renderPartyMemberSwitcherHtml(ctx)
     setOverlayHtml(switcherHost, swHtml, () => bindPartyMemberSwitcher(ctx, switcherHost))
@@ -180,19 +180,27 @@ export function renderPaperdollModal(ctx: InventoryRendererHost): void {
   // Top-right Encumbrance Plaque (`[145, 30]`, 192x48 inside PDoll, matching Oracle 145..270, 32..72)
   const dollHost = ensureOverlayHost(charWin, 'paperdoll-status', { left: 145, top: 30, width: 192, height: 48 })
   if (dollHost) {
+    // Original Arcanum.exe displays the NEXT encumbrance threshold in parentheses (15% Light, 30% Medium, 50% Heavy, 100% Max):
+    // e.g. ST 5 -> Carry Weight 2500 -> "Encumbrance: none (375)" (verified against Wine Oracle 1.0.7.4).
+    const nextEncThreshold = (band: string, cap: number): number => {
+      if (band === 'none') return Math.max(1, Math.round(cap * 0.15))
+      if (band === 'light') return Math.max(1, Math.round(cap * 0.3))
+      if (band === 'medium' || band === 'significant') return Math.max(1, Math.round(cap * 0.5))
+      return Math.max(1, Math.round(cap))
+    }
     if (compName) {
       const compAll = [...equippedBySlot.values(), ...compPack]
       const weight = Math.round(compAll.reduce((sum, it) => sum + 12 * Math.max(1, it.quantity ?? 1), 0))
       const capacity = st * 500
       const ratio = capacity > 0 ? weight / capacity : 0
       const encLabel =
-        ratio > 1 ? 'overloaded' : ratio > 0.75 ? 'heavy' : ratio > 0.5 ? 'medium' : ratio > 0.25 ? 'light' : 'none'
+        ratio > 1 ? 'overloaded' : ratio > 0.5 ? 'heavy' : ratio > 0.3 ? 'medium' : ratio > 0.15 ? 'light' : 'none'
       setOverlayHtml(
         dollHost,
         `
         <div class="oa-pdoll-summary">
           <div style="color:#f4d258">${escapeHtml(compName)} · ${weight} stone</div>
-          <div>Encumbrance: ${encLabel} (${capacity})</div>
+          <div>Encumbrance: ${encLabel} (${nextEncThreshold(encLabel, capacity)})</div>
           <div>Speed: ${dx} · Pack: ${compPack.length} item${compPack.length === 1 ? '' : 's'}</div>
         </div>`,
       )
@@ -259,7 +267,7 @@ export function renderPaperdollModal(ctx: InventoryRendererHost): void {
         `
         <div class="oa-pdoll-summary" data-encumbrance-band="${enc.band}" data-carried-weight="${weight}" data-carry-capacity="${capacity}">
           <div>Total weight: ${weight} stone</div>
-          <div style="color:${encColor}">Encumbrance: ${enc.band} (${capacity})</div>
+          <div style="color:${encColor}">Encumbrance: ${enc.band} (${nextEncThreshold(enc.band, capacity)})</div>
           <div>Speed: ${effSpeed}${speedSuffix}</div>
           ${dropBtnHtml}
           ${groundStripHtml}
@@ -557,18 +565,37 @@ export function renderBarterModal(ctx: InventoryRendererHost): void {
   barterWin.element?.setAttribute('data-arcanum-window', 'merchant')
   const m = ctx.latestMerchant
 
-  const hdrHost = ensureOverlayHost(barterWin, 'barter-header', { left: 124, top: 34, width: 220, height: 64 })
+  // Populate the authentic merchant icon plaque `[183, 33]` cleanly without button overlap
+  const iconHost = ensureOverlayHost(barterWin, 'barter-icon', { left: 185, top: 35, width: 60, height: 60 })
+  if (iconHost) {
+    const coinVisual = ctx.resolveItemVisual({ label: 'Gold Coins' })
+    setOverlayHtml(
+      iconHost,
+      `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;pointer-events:none">
+        ${coinVisual.url ? `<img src="${escapeHtml(coinVisual.url)}" alt="${escapeHtml(m?.speaker ?? 'Merchant')}" style="max-width:44px;max-height:44px;image-rendering:pixelated" />` : ''}
+      </div>`,
+    )
+  }
+
+  // Merchant title neatly positioned below the icon plaque (`top: 102`)
+  const titleHost = ensureOverlayHost(barterWin, 'barter-title', { left: 108, top: 104, width: 226, height: 22 })
+  if (titleHost) {
+    setOverlayHtml(
+      titleHost,
+      `<div class="oa-pdoll-summary" style="text-align:center;color:#f4d258;font-weight:600">${escapeHtml(m?.speaker ?? 'Merchant')} · ${m?.merchantGold ?? 500} gold</div>`,
+    )
+  }
+
+  // Service buttons neatly tucked inside the horizontal dark barter banner bar (`[106, 134, 232, 28]`)
+  const hdrHost = ensureOverlayHost(barterWin, 'barter-header', { left: 106, top: 134, width: 232, height: 28 })
   if (hdrHost) {
     hdrHost.innerHTML = `
-      <div class="oa-pdoll-summary">
-        <div>${escapeHtml(m?.speaker ?? 'Merchant')} · ${m?.merchantGold ?? 500} gold</div>
-        <div class="oa-drum-target-actions" style="margin-top:3px;flex-wrap:wrap;gap:2px">
-          <button type="button" class="oa-sprite-mini-btn" data-merch-svc="identify" title="Identify Enchanted Item (100g)">Identify</button>
-          <button type="button" class="oa-sprite-mini-btn" data-merch-svc="repair" title="Repair All Weapons &amp; Armor (40g)">Repair</button>
-          <button type="button" class="oa-sprite-mini-btn" data-merch-svc="heal" title="Heal Party Wounds (50g)">Heal</button>
-          <button type="button" class="oa-sprite-mini-btn" data-merch-svc="inn-bed" title="Rent Safe Inn Room (25g)">Inn Bed</button>
-          <button type="button" class="oa-sprite-mini-btn" data-merch-gamble="50" title="Wager 50 Gold at Dice (Gambling Skill)">Gamble</button>
-        </div>
+      <div class="oa-drum-target-actions" style="height:100%;align-items:center;justify-content:center;gap:3px;flex-wrap:nowrap">
+        <button type="button" class="oa-sprite-mini-btn" data-merch-svc="identify" title="Identify Enchanted Item (100g)">Identify</button>
+        <button type="button" class="oa-sprite-mini-btn" data-merch-svc="repair" title="Repair All Weapons &amp; Armor (40g)">Repair</button>
+        <button type="button" class="oa-sprite-mini-btn" data-merch-svc="heal" title="Heal Party Wounds (50g)">Heal</button>
+        <button type="button" class="oa-sprite-mini-btn" data-merch-svc="inn-bed" title="Rent Safe Inn Room (25g)">Inn</button>
+        <button type="button" class="oa-sprite-mini-btn" data-merch-gamble="50" title="Wager 50 Gold at Dice (Gambling Skill)">Gamble</button>
       </div>`
     hdrHost.querySelectorAll<HTMLButtonElement>('[data-merch-svc]').forEach(btn => {
       btn.onclick = e => {

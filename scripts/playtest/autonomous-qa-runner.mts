@@ -171,7 +171,7 @@ async function main(): Promise<void> {
           lastAnomalyCount = brain.anomalies.length
           await callPlaytestApi('POST', '/screenshot', {
             outDir,
-            name: `anomaly-${String(lastAnomalyCount).padStart(2, '0')}-${brain.anomalies[lastAnomalyCount - 1]!.kind}.png`,
+            filename: `anomaly-${String(lastAnomalyCount).padStart(2, '0')}-${brain.anomalies[lastAnomalyCount - 1]!.kind}.png`,
           }).catch(() => {})
         }
 
@@ -212,7 +212,7 @@ async function main(): Promise<void> {
 
       await callPlaytestApi('POST', '/screenshot', {
         outDir,
-        name: `area-${String(aIdx + 1).padStart(2, '0')}-${area.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`,
+        filename: `area-${String(aIdx + 1).padStart(2, '0')}-${area.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`,
       }).catch(() => {})
     }
   } finally {

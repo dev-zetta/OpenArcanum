@@ -2214,16 +2214,28 @@ export class AuthoritativeGuiBridge {
   }
 
   lastSyncedMapId = ''
+  lastSyncedHeroPos: { x: number; y: number } | null = null
 
   syncAllWidgets(): void {
     const mgr = this.client.guiManager
-    const activeMapId = String((this.client as unknown as { map?: { id?: string } }).map?.id ?? '')
-    if (activeMapId && this.lastSyncedMapId && activeMapId !== this.lastSyncedMapId) {
+    const vm = this.controller.viewModel
+    const snap = vm.snapshot
+    const clientAny = this.client as unknown as {
+      map?: { id?: string }
+      player?: { base?: { location?: { x?: number; y?: number } } }
+    }
+    const activeMapId = String(clientAny.map?.id ?? '')
+    const rawLoc = clientAny.player?.base?.location
+    const heroLoc =
+      rawLoc && typeof rawLoc.x === 'number' && typeof rawLoc.y === 'number' ? { x: rawLoc.x, y: rawLoc.y } : null
+    const jumpedFar =
+      Boolean(heroLoc && this.lastSyncedHeroPos) &&
+      Math.hypot(heroLoc!.x - this.lastSyncedHeroPos!.x, heroLoc!.y - this.lastSyncedHeroPos!.y) > 48
+    if ((activeMapId && this.lastSyncedMapId && activeMapId !== this.lastSyncedMapId) || jumpedFar) {
       this.controller.setSelectedTarget(null)
     }
     if (activeMapId) this.lastSyncedMapId = activeMapId
-    const vm = this.controller.viewModel
-    const snap = vm.snapshot
+    if (heroLoc) this.lastSyncedHeroPos = { x: heroLoc.x, y: heroLoc.y }
 
     this.syncStoryDrivenWorldEntities()
     this.syncFollowerPositions()

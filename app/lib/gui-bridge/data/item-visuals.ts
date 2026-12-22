@@ -129,7 +129,9 @@ guiManager: GameClient['guiManager'],
                                                                   : lower.includes('shoe')
                                                                     ? 2603
                                                                     : lower.includes('boot')
-                                                                      ? 2600
+                                                                      ? /metal|plate|iron|steel|greave|dwarven|machined/i.test(lower)
+                                                                        ? 2600
+                                                                        : 2603
                                                                       : lower.includes('shield')
                                                                         ? 2300
                                                                         : lower.includes('key')
