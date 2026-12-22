@@ -6,6 +6,7 @@ import { DISCIPLINE_ORDER } from '../data/hud-constants'
 import {
   computeDisciplineManualBonus,
   FALLBACK_DISCIPLINE_OVERVIEW,
+  resolveSchematicOutputQuantity,
   SCHEMATIC_DISCIPLINE_FALLBACK,
   SCHEMATIC_DISCIPLINE_TITLE_SPRITE,
   type LoadedArchiveSchematics,
@@ -153,6 +154,7 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
   if (hdrHost) {
     const manualTag = manualBonus > 0 ? ` (+${manualBonus} manual)` : ''
     const flavor = ctx.archiveSchematics?.schematicDescriptionByName[current.name.toLowerCase()] ?? ''
+    const outputQty = resolveSchematicOutputQuantity(ctx.archiveSchematics, current.name, current.outputQuantity)
     hdrHost.innerHTML = `
       <div class="oa-schema-hdr-box">
         <div class="oa-schema-title-row">
@@ -161,7 +163,7 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
         </div>
         <p class="oa-schema-desc">
           <strong>${escapeHtml(humanizeId(current.primaryDiscipline))}</strong> (Exp ${effectiveExpertise}${manualTag} / Req ${current.primaryExpertiseRequired})
-          · Produces <strong>${escapeHtml(outputLabel)}</strong> ×${current.outputQuantity}
+          · Produces <strong>${escapeHtml(outputLabel)}</strong> ×${outputQty}
           <button type="button" class="oa-book-pill oa-schema-craft-pill" data-schema-craft="1" ${isLearned && meetsExpertise && hasA && hasB ? '' : 'style="opacity:0.6"'} title="Assemble ${escapeHtml(current.name)} from ${escapeHtml(ingALabel)} + ${escapeHtml(ingBLabel)}">Assemble</button>
           <button type="button" class="oa-book-pill oa-schema-bind-pill" data-schema-bind="1" title="Bind schematic to Quickslot">+Quickslot</button>
         </p>

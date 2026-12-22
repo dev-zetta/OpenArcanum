@@ -15,6 +15,7 @@ import {
 import {
   CANONICAL_FOUND_SCHEMATIC_PARTS,
   computeDisciplineManualBonus,
+  resolveSchematicOutputQuantity,
   SCHEMATIC_DISCIPLINE_FALLBACK,
 } from '../data/archive-schematic-catalog'
 import { isSpellKnownInSet } from '../dom-helpers'
@@ -1532,33 +1533,34 @@ export async function craftRetailOrBetaSchematic(b: AuthoritativeGuiBridge, sche
           )
         ? 'Food'
         : 'Generic'
+  const outputQty = resolveSchematicOutputQuantity(b.archiveSchematics, schematic.name, schematic.outputQuantity)
   const outId = `crafted:${schematic.id}`
   const existingOut = b.lootedRetailItems.find(i => i.id === outId || i.label.toLowerCase() === lowerOut)
   if (existingOut) {
     const idx = b.lootedRetailItems.indexOf(existingOut)
     b.lootedRetailItems[idx] = {
       ...existingOut,
-      quantity: (existingOut.quantity ?? 1) + schematic.outputQuantity,
+      quantity: (existingOut.quantity ?? 1) + outputQty,
     }
   } else {
     b.lootedRetailItems.push({
       id: outId,
       label: schematic.name,
-      quantity: schematic.outputQuantity,
+      quantity: outputQty,
       type: outType,
     })
   }
   playWorldSfx(b, 'chest-open')
   const [hx, hy] = getHeroTile(b)
-  spawnFloatingCombatText(b, hx, hy, `+${schematic.outputQuantity} ${schematic.name}`, 'heal')
-  b.pushLog(`Assembled ${schematic.name} from ${itemA.label} + ${itemB.label}!`)
+  spawnFloatingCombatText(b, hx, hy, `+${outputQty} ${schematic.name}`, 'heal')
+  b.pushLog(`Assembled ${outputQty > 1 ? `${outputQty}× ` : ''}${schematic.name} from ${itemA.label} + ${itemB.label}!`)
   b.scheduleSync(0)
   return {
     ok: true,
     schematicId: schematic.id,
     outputItem: schematic.name,
     consumed: [itemA.label, itemB.label],
-    quantity: schematic.outputQuantity,
+    quantity: outputQty,
   }
 }
 

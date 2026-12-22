@@ -10,6 +10,7 @@ import {
 } from '../src/shared/magic/TechDisciplinesAndCrafting.ts'
 import {
   computeDisciplineManualBonus,
+  resolveSchematicOutputQuantity,
   SCHEMATIC_DISCIPLINE_TITLE_SPRITE,
   FALLBACK_DISCIPLINE_OVERVIEW,
 } from '../../../app/lib/gui-bridge/data/archive-schematic-catalog.ts'
@@ -96,5 +97,20 @@ describe('Oracle Schematics & Tech Disciplines Parity', () => {
       assert.ok((FALLBACK_DISCIPLINE_OVERVIEW[d]?.description.length ?? 0) > 40, `Missing overview for ${d}`)
     }
     assert.equal(SCHEMATIC_DISCIPLINE_TITLE_SPRITE.therapeutics, 'SchemTitleThreu')
+  })
+
+  it('resolves authentic retail Schematic.json result.amount quantities (e.g. Healing Salve x5, Charges x5)', () => {
+    const mockArchive = {
+      degreePartsByDiscipline: {},
+      blueprintSpriteByName: {},
+      schematicDescriptionByName: {},
+      outputQuantityByName: { 'healing salve': 5, charges: 5, 'fatigue restorer': 4 },
+      categoryOverviewByDiscipline: {},
+      loadedFromArchive: true,
+    }
+    assert.equal(resolveSchematicOutputQuantity(mockArchive, 'Healing Salve', 1), 5)
+    assert.equal(resolveSchematicOutputQuantity(mockArchive, 'Charges', 1), 5)
+    assert.equal(resolveSchematicOutputQuantity(mockArchive, 'Fatigue Restorer', 1), 4)
+    assert.equal(resolveSchematicOutputQuantity(mockArchive, 'Balanced Sword', 1), 1)
   })
 })

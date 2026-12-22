@@ -15,6 +15,7 @@ interface RawArchiveSchematic {
   readonly discipline?: string
   readonly type?: string
   readonly component?: readonly { readonly amount?: number; readonly prototype?: string }[]
+  readonly result?: { readonly amount?: number; readonly prototype?: string }
   readonly sprite?: string
 }
 
@@ -27,6 +28,7 @@ export interface LoadedArchiveSchematics {
   readonly degreePartsByDiscipline: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>>
   readonly blueprintSpriteByName: Readonly<Record<string, string>>
   readonly schematicDescriptionByName: Readonly<Record<string, string>>
+  readonly outputQuantityByName: Readonly<Record<string, number>>
   readonly categoryOverviewByDiscipline: Readonly<Record<string, SchematicCategoryOverview>>
   readonly loadedFromArchive: boolean
 }
@@ -74,6 +76,7 @@ export function loadArchiveSchematicCatalog(): Promise<LoadedArchiveSchematics> 
           degreePartsByDiscipline: {},
           blueprintSpriteByName: {},
           schematicDescriptionByName: {},
+          outputQuantityByName: {},
           categoryOverviewByDiscipline,
           loadedFromArchive: Object.keys(categoryOverviewByDiscipline).length > 0,
         }
@@ -117,6 +120,7 @@ export function loadArchiveSchematicCatalog(): Promise<LoadedArchiveSchematics> 
       const degreeParts: Record<string, Array<readonly [string, string]>> = {}
       const blueprintByName: Record<string, string> = {}
       const schematicDescriptionByName: Record<string, string> = {}
+      const outputQuantityByName: Record<string, number> = {}
 
       for (const entry of schemJson.Schematic ?? []) {
         const rawDisc = (entry.discipline ?? '').trim().toLowerCase()
@@ -128,6 +132,10 @@ export function loadArchiveSchematicCatalog(): Promise<LoadedArchiveSchematics> 
         }
         if (name && flavor) {
           schematicDescriptionByName[name.toLowerCase()] = flavor
+        }
+        const rawAmt = Number(entry.result?.amount)
+        if (name && Number.isFinite(rawAmt) && rawAmt >= 1) {
+          outputQuantityByName[name.toLowerCase()] = Math.trunc(rawAmt)
         }
         if (discId && entry.type === 'learned' && Array.isArray(entry.component) && entry.component.length >= 2) {
           const p0Id = entry.component[0]?.prototype ? String(entry.component[0].prototype) : ''
@@ -143,6 +151,7 @@ export function loadArchiveSchematicCatalog(): Promise<LoadedArchiveSchematics> 
         degreePartsByDiscipline: degreeParts,
         blueprintSpriteByName: blueprintByName,
         schematicDescriptionByName,
+        outputQuantityByName,
         categoryOverviewByDiscipline,
         loadedFromArchive:
           Object.keys(blueprintByName).length > 0 ||
@@ -154,6 +163,7 @@ export function loadArchiveSchematicCatalog(): Promise<LoadedArchiveSchematics> 
         degreePartsByDiscipline: {},
         blueprintSpriteByName: {},
         schematicDescriptionByName: {},
+        outputQuantityByName: {},
         categoryOverviewByDiscipline: {},
         loadedFromArchive: false,
       }
@@ -257,6 +267,23 @@ export function computeDisciplineManualBonus(
     matchingCopies += Math.max(1, Math.round(item.quantity ?? 1))
   }
   return matchingCopies * Math.max(1, Math.round(intelligence))
+}
+
+/**
+ * Resolves the authentic Arcanum.exe 1.0.7.4 crafted output quantity from
+ * retail `Schematic.json` (`result.amount`, e.g. Healing Salve x5, Charges x5,
+ * Fatigue Restorer x4, Poison Cure x3), falling back to the catalog default.
+ */
+export function resolveSchematicOutputQuantity(
+  archive: LoadedArchiveSchematics | null | undefined,
+  schematicName: string,
+  fallback = 1,
+): number {
+  const fromArchive = archive?.outputQuantityByName[schematicName.trim().toLowerCase()]
+  if (typeof fromArchive === 'number' && Number.isFinite(fromArchive) && fromArchive >= 1) {
+    return Math.trunc(fromArchive)
+  }
+  return Math.max(1, Math.trunc(fallback || 1))
 }
 
 export const CANONICAL_FOUND_SCHEMATIC_PARTS: Readonly<Record<string, readonly [string, string]>> = {
