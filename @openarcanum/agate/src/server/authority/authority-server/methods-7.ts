@@ -2417,6 +2417,10 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
     _self.publish()
     return { ...result, revision: _self.revision }
   }
+  const actorBeforeMove = _self.gameplayRuntime?.actorStates.get(ACTOR_ID)
+  if (actorBeforeMove && (!actorBeforeMove.alive || actorBeforeMove.hitPoints <= 0)) {
+    return _self.reject(command.id, 'ACTOR_DEAD', 'Cannot move while fallen — await resurrection or load a save.')
+  }
   if (_self.map.isTileBlocked(x, y))
     return _self.reject(command.id, 'BLOCKED', 'Destination is blocked, empty or unloaded')
   let path = _self.map.pathFind.findPath(origin, new Location(x, y)).map((point): Position => [point.x, point.y])

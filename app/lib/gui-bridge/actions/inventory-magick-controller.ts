@@ -35,6 +35,7 @@ import { triggerEntityScript } from './world-script-triggers'
 import { computeOracleSpellResolution } from './oracle-combat-math'
 import { classifyTacticalSpellEffect } from './oracle-combat-mechanics'
 import { markEnemyCharmed, registerSpellGroundHazard, setHeroTacticalBuff } from './live-combat-loop'
+import { resurrectFallenPlayer } from './oracle-death-resurrection'
 
 function resolveArmorAppearanceKey(label: string | null | undefined): string {
   if (!label) return 'Underwear'
@@ -1073,27 +1074,37 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
         label: selfTac.label,
       })
     } else if (selfTac.kind === 'resurrect') {
-      const em = (b.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world
-        ?.entityManager?.entities
-      if (em) {
-        for (const ent of em.values()) {
-          const rec = ent as Record<string, unknown>
-          const sp = String(rec.sourcePath ?? rec.id ?? '')
-          const st = sp ? b.retailCombatStats.get(sp) : undefined
-          if (!st || st.hp > 0) continue
-          st.hp = Math.max(1, Math.round(st.maxHp * 0.5))
-          const vis = (rec.visual as { classes?: { current?: { animation?: string; sprite?: { change?: (v: unknown) => Promise<void> } } } } | undefined)?.classes?.current
-          if (vis) {
-            vis.animation = 'Stand'
-            if (typeof vis.sprite?.change === 'function') void vis.sprite.change(vis).catch(() => {})
+      const snapNow = b.controller.viewModel.snapshot
+      const fallenPeer = (snapNow?.partyActors ?? []).find(
+        peer =>
+          peer.actorId !== snapNow?.actor.actorId &&
+          (peer.hp <= 0 || (peer as { alive?: boolean }).alive === false),
+      )
+      if (fallenPeer) {
+        await resurrectFallenPlayer(b, fallenPeer.actorId, 'spell:resurrect')
+      } else {
+        const em = (b.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world
+          ?.entityManager?.entities
+        if (em) {
+          for (const ent of em.values()) {
+            const rec = ent as Record<string, unknown>
+            const sp = String(rec.sourcePath ?? rec.id ?? '')
+            const st = sp ? b.retailCombatStats.get(sp) : undefined
+            if (!st || st.hp > 0) continue
+            st.hp = Math.max(1, Math.round(st.maxHp * 0.5))
+            const vis = (rec.visual as { classes?: { current?: { animation?: string; sprite?: { change?: (v: unknown) => Promise<void> } } } } | undefined)?.classes?.current
+            if (vis) {
+              vis.animation = 'Stand'
+              if (typeof vis.sprite?.change === 'function') void vis.sprite.change(vis).catch(() => {})
+            }
+            const loc = (rec.base as { location?: { x?: number; y?: number } } | undefined)?.location
+            const rx = Math.round(loc?.x ?? hx)
+            const ry = Math.round(loc?.y ?? hy)
+            spawnCollegeSpellVfx(b, [hx, hy], [rx, ry], 'white-necromantic', 'Resurrect')
+            spawnFloatingCombatText(b, rx, ry, 'RESURRECTED!', 'heal')
+            b.pushLog(`Resurrected ${b.resolveEntityDisplayName(rec)} with ${st.hp}/${st.maxHp} HP!`)
+            break
           }
-          const loc = (rec.base as { location?: { x?: number; y?: number } } | undefined)?.location
-          const rx = Math.round(loc?.x ?? hx)
-          const ry = Math.round(loc?.y ?? hy)
-          spawnCollegeSpellVfx(b, [hx, hy], [rx, ry], 'white-necromantic', 'Resurrect')
-          spawnFloatingCombatText(b, rx, ry, 'RESURRECTED!', 'heal')
-          b.pushLog(`Resurrected ${b.resolveEntityDisplayName(rec)} with ${st.hp}/${st.maxHp} HP!`)
-          break
         }
       }
     }

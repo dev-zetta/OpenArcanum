@@ -33,6 +33,7 @@ import {
 } from '../data/hud-constants'
 import { SCHEMATIC_DISCIPLINE_FALLBACK } from '../data/archive-schematic-catalog'
 import { guiPortraitBase, type BottomDrumId, type ExtendedWindowId } from '../types'
+import { resurrectFallenPlayer } from '../actions/oracle-death-resurrection'
 
 export function bindKeyboard(b: AuthoritativeGuiBridge): void {
   b.keyListener = (event: KeyboardEvent) => {
@@ -904,14 +905,15 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
       </div>`)
     }
     for (const peer of partyPeers.slice(0, Math.max(0, 6 - cards.length))) {
-      const hpPctPeer = peer.maxHp > 0 ? Math.min(100, Math.round((peer.hp / peer.maxHp) * 100)) : 100
+      const peerDead = peer.hp <= 0 || (peer as { alive?: boolean }).alive === false
+      const hpPctPeer = peer.maxHp > 0 ? Math.min(100, Math.max(0, Math.round((peer.hp / peer.maxHp) * 100))) : 100
       const peerPortrait =
         peer.actorId === snap?.actor.actorId ? b.selectedPortraitBase : guiPortraitBase(peer.portraitId)
       const portUrl =
         mgr.getPortrait?.(peerPortrait)?.assetUrl ?? mgr.getSprite(`portrait${peerPortrait}`)?.url ?? null
       const menuOpen = b.selectedFollowerMenuId === peer.actorId
       cards.push(`<div class="oa-follower-slot">
-        <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(peer.actorId)}" data-party-portrait="${escapeHtml(peerPortrait)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(peer.displayName)} (Co-op Player · ${peer.hp}/${peer.maxHp} HP)">
+        <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(peer.actorId)}" data-party-portrait="${escapeHtml(peerPortrait)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}${peerDead ? ';filter:grayscale(0.9) brightness(0.65)' : ''}" title="${escapeHtml(peer.displayName)} (Co-op Player${peerDead ? ' · FALLEN' : ''} · ${peer.hp}/${peer.maxHp} HP)">
           <span class="oa-follower-port-box">
             ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : `<span class="oa-follower-initials">${escapeHtml(peer.displayName.slice(0, 2).toUpperCase())}</span>`}
           </span>
@@ -921,6 +923,7 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
         ${
           menuOpen
             ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(peer.actorId)}">
+          ${peerDead ? `<button type="button" data-peer-cmd="resurrect" data-pid="${escapeHtml(peer.actorId)}" data-pname="${escapeHtml(peer.displayName)}">Resurrect</button>` : ''}
           <button type="button" data-peer-cmd="ping" data-pid="${escapeHtml(peer.actorId)}" data-pname="${escapeHtml(peer.displayName)}">Ping</button>
           <button type="button" data-peer-cmd="gift-gold" data-pid="${escapeHtml(peer.actorId)}" data-pname="${escapeHtml(peer.displayName)}">Gift 50g</button>
           <button type="button" data-peer-cmd="party" data-pid="${escapeHtml(peer.actorId)}" data-pname="${escapeHtml(peer.displayName)}">Party &amp; Chat</button>
@@ -1012,7 +1015,9 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
           const pid = btn.getAttribute('data-pid') ?? ''
           const pname = btn.getAttribute('data-pname') || pid
           b.selectedFollowerMenuId = null
-          if (cmd === 'party') {
+          if (cmd === 'resurrect' && pid) {
+            void resurrectFallenPlayer(b, pid, 'spell:resurrect')
+          } else if (cmd === 'party') {
             b.openWindow('party')
           } else if (cmd === 'ping') {
             b.pushLog(`Pinged co-op party member ${pname}.`)

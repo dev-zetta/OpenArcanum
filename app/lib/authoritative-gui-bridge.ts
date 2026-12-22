@@ -248,6 +248,7 @@ import {
   stopFollowerPursuitLoop as stopFollowerPursuitLoopImpl,
 } from './gui-bridge/data/retail-entity-helpers'
 import { startLiveCombatLoop, stopLiveCombatLoop } from './gui-bridge/actions/live-combat-loop'
+import { dismissPlayerDeathOverlay, syncPlayerDeathFlow } from './gui-bridge/actions/oracle-death-resurrection'
 
 export {
   DEFAULT_HERO_IDENTITY,
@@ -1692,6 +1693,7 @@ export class AuthoritativeGuiBridge {
     }
     disposeCombatVfxLayer()
     disposeWorldTargetOverlay()
+    dismissPlayerDeathOverlay()
     stopFollowerPursuitLoopImpl(this)
     stopLiveCombatLoop(this)
     this.unbindClientEvents()
@@ -2245,6 +2247,7 @@ export class AuthoritativeGuiBridge {
     syncSpottedTrapMarkersAndDungeonLos(this)
     this.syncTopBar(mgr, vm, snap)
     this.syncBottomBar(mgr, vm, snap)
+    syncPlayerDeathFlow(this)
 
     if (this.activeWindow === 'inventory') {
       this.renderPaperdoll()

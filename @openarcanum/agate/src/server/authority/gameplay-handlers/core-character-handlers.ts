@@ -796,8 +796,21 @@ export function executeCoreCharacterCommand(
           ? Math.max(0, Math.min(500, Math.trunc(raw.hpDamage)))
           : 0
       if (hpDamage > 0) {
+        const wasAlive = actor.alive && actor.hitPoints > 0
         actor.hitPoints = Math.max(0, actor.hitPoints - hpDamage)
-        if (actor.hitPoints <= 0) actor.alive = false
+        if (actor.hitPoints <= 0) {
+          actor.alive = false
+          if (wasAlive) {
+            const dropped = rt._magick.dropAllMaintained(ctx.actorId)
+            if (dropped > 0) {
+              cancelledSpells += dropped
+              rt._syncActorFromMagick(actor)
+            }
+            if (rt._combatScheduler.snapshot().active) {
+              rt._combatScheduler.endTurn(ctx.actorId)
+            }
+          }
+        }
       }
       if (recover) {
         const gain = amount > 0 ? amount : Math.max(6, Math.ceil(actor.maxFatigue * 0.35))
@@ -1139,11 +1152,17 @@ export function executeCoreCharacterCommand(
       const cn = Math.max(1, actor.attributes.constitution ?? 8)
       const decayPerTick = Math.max(2, Math.floor(cn / 2))
       let totalDamage = 0
-      for (let i = 0; i < ticks && poison > 0; i++) {
+      for (let i = 0; i < ticks && poison > 0 && actor.hitPoints > 0; i++) {
         const dmg = Math.max(1, Math.ceil(poison / 12))
         totalDamage += dmg
-        actor.hitPoints = Math.max(1, actor.hitPoints - dmg)
+        actor.hitPoints = Math.max(0, actor.hitPoints - dmg)
         poison = Math.max(0, poison - decayPerTick)
+      }
+      if (actor.hitPoints <= 0) {
+        actor.alive = false
+        actor.unconscious = false
+        rt._magick.dropAllMaintained(ctx.actorId)
+        rt._syncActorFromMagick(actor)
       }
       rt._actorPoison.set(ctx.actorId, poison)
       rt._touched = true
