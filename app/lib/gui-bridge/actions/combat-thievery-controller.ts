@@ -43,6 +43,7 @@ import { evaluateOracleMedicalHeal, evaluateOracleRepairOutcome } from './oracle
 import { evaluateWeaponMinStrength, matchesAmmoInventoryLabel } from './oracle-equipment-rules'
 import { resolveFollowerSkillSubstitution } from './oracle-follower-progression'
 import { selectBestTrainableSkill } from './oracle-skill-trainers'
+import { resolveOracleCreatureDeathSfx } from './oracle-audio-dialogue-rules'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -68,6 +69,8 @@ export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   const enemyCounterDamage = aiRound.enemyCounterDamage
   if (aiRound.remainingHostiles === 0) {
     await b.dispatchGameplay('end-encounter')
+    b.inCombatMusicActive = false
+    b.syncAreaSoundScheme({ inCombat: false })
     b.pushLog('Combat ended — all nearby enemies defeated.')
     const vmDone = b.controller.viewModel
     b.scheduleSync(0)
@@ -1436,6 +1439,7 @@ export async function restParty(b: AuthoritativeGuiBridge,
       ? `Passed time (${kind}, +${totalHours}h) — Day ${cal.day}, ${hh}:${mm}. Fatigue recovered.`
       : `Rested (${kind}, +${totalHours}h) — Day ${cal.day}, ${hh}:${mm}. (+${evalRes.hpHealed} HP, +${evalRes.fatigueHealed} FT)`,
   )
+  b.syncAreaSoundScheme()
   b.scheduleSync(0)
   return {
     ok: true,
@@ -1471,6 +1475,7 @@ export async function useConsumableItem(b: AuthoritativeGuiBridge, itemName: str
         if ((cur.quantity ?? 1) > 1) b.lootedRetailItems[idx] = { ...cur, quantity: (cur.quantity ?? 1) - 1 }
         else b.lootedRetailItems.splice(idx, 1)
       }
+      playWorldSfx(b, 'sfx:scroll-read', getHeroTile(b))
       b.pushLog(`Cast ${scrollDef.name} from ${cleanName} (0 Fatigue — scroll consumed)!`)
       b.scheduleSync(0)
       const vmNow = b.controller.viewModel
@@ -1513,6 +1518,7 @@ export async function useConsumableItem(b: AuthoritativeGuiBridge, itemName: str
   b.pushLog(`Used ${cleanName}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}.`)
   if (parts.length > 0) {
     const [hx, hy] = getHeroTile(b)
+    playWorldSfx(b, 'sfx:potion', [hx, hy])
     spawnImpactBurst(b, hx, hy, 'heal')
     spawnFloatingCombatText(b, hx, hy, parts[0]!, 'heal')
   }
@@ -2256,6 +2262,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   }
   if (stats.hp <= 0) {
     killed = true
+    playWorldSfx(b, resolveOracleCreatureDeathSfx(displayName), [tx, ty])
     xpAwarded = (isAnimal ? 65 : 110) + perHitXp
     spawnFloatingCombatText(b, tx, ty, `+${xpAwarded} XP`, 'xp', { offsetY: -26, delayMs: 220 })
     b.retailKills++
@@ -2343,9 +2350,15 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     void triggerEntityScript(b, found, sourceId, displayName, 'Dying')
     if (vmAfter.snapshot?.combat.active && !b.findNearbyLivingHostile(10)) {
       await b.dispatchGameplay('end-encounter').catch(() => {})
+      b.inCombatMusicActive = false
+      b.syncAreaSoundScheme({ inCombat: false })
       b.pushLog('Combat ended — all nearby enemies defeated.')
     }
   } else if (!options?.fromAutoAttack && vmAfter.combatMode === 'realtime') {
+    if (!b.inCombatMusicActive) {
+      b.inCombatMusicActive = true
+      b.syncAreaSoundScheme({ inCombat: true })
+    }
     startRealtimeAutoAttack(b, sourceId)
   }
   b.controller.setSelectedTarget({

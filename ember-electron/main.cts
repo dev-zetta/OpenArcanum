@@ -20,6 +20,7 @@ import {
 } from 'electron'
 import { readProfileRequest } from '@openarcanum/agate/microprofiler'
 import { ClientScriptHost, evaluateDataStatus, MainAssetHost } from '@openarcanum/agate/host-services'
+import { RetailDatVirtualFs } from '@openarcanum/original-formats/maps/RetailDatVirtualFs'
 import { HostMicroProfiler, isProfileExport, saveDesktopProfile } from './microprofiler.cjs'
 import {
   protocolMimeType,
@@ -678,6 +679,41 @@ async function finishSmoke(renderer: RendererReport | null = null, reason: strin
   process.stdout.write(`${prefix} ${JSON.stringify(report)}\n`, () => app.exit(ok ? 0 : 1))
 }
 
+let retailSpeechVfsPromise: Promise<RetailDatVirtualFs | null> | null = null
+let retailSpeechVfsInstance: RetailDatVirtualFs | null = null
+let retailSpeechManifestJson: Uint8Array | null = null
+
+function getRetailSpeechVfs(): Promise<RetailDatVirtualFs | null> {
+  if (retailSpeechVfsPromise) return retailSpeechVfsPromise
+  const candidateRoot = process.env.OPENARCANUM_RETAIL_SOURCE
+    ? path.resolve(process.env.OPENARCANUM_RETAIL_SOURCE)
+    : path.resolve(projectRoot, '..', 'Arcanum')
+  if (!fs.existsSync(candidateRoot)) {
+    retailSpeechVfsPromise = Promise.resolve(null)
+    return retailSpeechVfsPromise
+  }
+  retailSpeechVfsPromise = RetailDatVirtualFs.open(candidateRoot, { maxCacheBytes: 16 * 1024 * 1024 })
+    .then(vfs => {
+      retailSpeechVfsInstance = vfs
+      return vfs
+    })
+    .catch(() => null)
+  return retailSpeechVfsPromise
+}
+
+async function getRetailSpeechManifestBytes(): Promise<Uint8Array> {
+  if (retailSpeechManifestJson) return retailSpeechManifestJson
+  const vfs = await getRetailSpeechVfs()
+  const available = vfs
+    ? vfs
+        .list('sound/speech')
+        .map(entry => entry.normalizedPath.replace(/^sound\/speech\//i, '').toLowerCase())
+        .filter(rel => rel.endsWith('.mp3') || rel.endsWith('.wav') || rel.endsWith('.opus'))
+    : []
+  retailSpeechManifestJson = Buffer.from(JSON.stringify({ available }), 'utf8')
+  return retailSpeechManifestJson
+}
+
 async function serveLocal(request: Request, settings: ProtocolFileOptions & { root: string }): Promise<Response> {
   let journalRow: TownmapRequestJournal['rows'][number] | undefined
   if (automated && townmapRequestJournal) {
@@ -724,11 +760,58 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
           // When running a packed .oamod under `<data>/modules/<modId>`, fall back to
           // converted `<data>/mes/*.json` and `<data>/sound/*` if not bundled into the .oamod.
           const lowerSeg = firstSegment.toLowerCase()
+          const lowerVirtual = virtualPath.toLowerCase()
+          if (lowerVirtual === 'sound/speech/manifest.json') {
+            const manifestBytes = await getRetailSpeechManifestBytes()
+            const headers = new Headers({
+              'Content-Type': 'application/json; charset=utf-8',
+              'Content-Length': String(manifestBytes.byteLength),
+              'Access-Control-Allow-Origin': 'serve://app',
+              'Cross-Origin-Resource-Policy': 'cross-origin',
+              'Cache-Control': 'public, max-age=3600',
+            })
+            return recorded(
+              new Response(request.method === 'HEAD' ? null : (manifestBytes as BodyInit), { status: 200, headers }),
+            )
+          }
           if ((lowerSeg === 'mes' || lowerSeg === 'sound') && path.basename(path.dirname(settings.root)) === 'modules') {
             const parentDataRoot = path.resolve(settings.root, '..', '..')
             const fallbackFile = resolveProtocolFile(parentDataRoot, request.url, settings)
             if (fallbackFile) {
               file = fallbackFile
+            }
+          }
+          if (!file && (lowerSeg === 'mes' || lowerSeg === 'sound')) {
+            const localDataRoot = path.join(projectRoot, 'local-data')
+            if (fs.existsSync(localDataRoot)) {
+              const fallbackFile = resolveProtocolFile(localDataRoot, request.url, settings)
+              if (fallbackFile) {
+                file = fallbackFile
+              }
+            }
+          }
+          if (!file && lowerVirtual.startsWith('sound/speech/')) {
+            const vfs = await getRetailSpeechVfs()
+            if (vfs) {
+              let speechEntry = vfs.getEntry(lowerVirtual)
+              // Arcanum.exe 0x005688d0: when PC is female (_f.mp3) and line has no distinct female recording,
+              // transparently fall back to the default (_m.mp3) voiceover clip.
+              if (!speechEntry && lowerVirtual.endsWith('_f.mp3')) {
+                speechEntry = vfs.getEntry(`${lowerVirtual.slice(0, -6)}_m.mp3`)
+              }
+              if (speechEntry) {
+                const speechBytes = await vfs.readBytes(speechEntry.normalizedPath)
+                const headers = new Headers({
+                  'Content-Type': protocolMimeType(speechEntry.normalizedPath),
+                  'Content-Length': String(speechBytes.byteLength),
+                  'Access-Control-Allow-Origin': 'serve://app',
+                  'Cross-Origin-Resource-Policy': 'cross-origin',
+                  'Cache-Control': 'public, max-age=31536000, immutable',
+                })
+                return recorded(
+                  new Response(request.method === 'HEAD' ? null : (speechBytes as BodyInit), { status: 200, headers }),
+                )
+              }
             }
           }
         }
@@ -1632,8 +1715,12 @@ app.on('before-quit', event => {
     .then(() => Promise.resolve(playtestHarness?.stop()))
     .catch(() => {})
     .then(() => localSessions.invalidate({ closed: true }))
+    .then(() => Promise.resolve(retailSpeechVfsInstance?.close()))
+    .catch(() => {})
     .then(
       () => {
+        retailSpeechVfsInstance = null
+        retailSpeechVfsPromise = null
         clientScriptHost.dispose()
         assetHost.dispose()
         quitReady = true

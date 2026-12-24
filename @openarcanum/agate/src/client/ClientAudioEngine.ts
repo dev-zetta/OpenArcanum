@@ -26,6 +26,7 @@ export interface AudioBusBackend {
     readonly url?: string
   }): Promise<boolean>
   stopLoopingTrack?(category: 'music' | 'ambient'): void
+  stopVoice?(): void
   setCategoryGain(category: AudioCategory, gain: number): void
   dispose(): void
 }
@@ -44,7 +45,11 @@ export class WebAudioBusBackend implements AudioBusBackend {
   #context: AudioContext | null = null
   #buses = new Map<AudioCategory, GainNode>()
   #buffers = new Map<string, AudioBuffer>()
-  #activeLoops = new Map<'music' | 'ambient', { readonly soundId: string; readonly stop: () => void }>()
+  #activeLoops = new Map<
+    'music' | 'ambient',
+    { readonly soundId: string; readonly stop: () => void; readonly setGain?: (gain: number) => void }
+  >()
+  #activeVoiceStop: (() => void) | null = null
   #disposed = false
 
   async unlock(): Promise<void> {
@@ -63,9 +68,21 @@ export class WebAudioBusBackend implements AudioBusBackend {
   }
 
   setCategoryGain(category: AudioCategory, gain: number): void {
+    const clamped = Math.max(0, Math.min(1, gain))
     const node = this.#buses.get(category)
     if (node && this.#context) {
-      node.gain.setValueAtTime(Math.max(0, Math.min(1, gain)), this.#context.currentTime)
+      node.gain.setValueAtTime(clamped, this.#context.currentTime)
+    }
+    if (category === 'music' || category === 'ambient') {
+      this.#activeLoops.get(category)?.setGain?.(clamped)
+    }
+  }
+
+  stopVoice(): void {
+    if (this.#activeVoiceStop) {
+      const stopFn = this.#activeVoiceStop
+      this.#activeVoiceStop = null
+      stopFn()
     }
   }
 
@@ -93,6 +110,10 @@ export class WebAudioBusBackend implements AudioBusBackend {
         }
         this.#buffers.set(options.url, buffer)
       }
+      if (options.category === 'voice') {
+        // Arcanum.exe 0x005688d0 -> 0x005689b0: stop any active speech stream before starting the next line.
+        this.stopVoice()
+      }
       const source = this.#context.createBufferSource()
       const gainNode = this.#context.createGain()
       const panner = this.#context.createStereoPanner()
@@ -102,10 +123,32 @@ export class WebAudioBusBackend implements AudioBusBackend {
       source.connect(gainNode)
       gainNode.connect(panner)
       panner.connect(bus)
-      source.onended = () => {
-        source.disconnect()
-        gainNode.disconnect()
-        panner.disconnect()
+      let cleaned = false
+      const cleanup = () => {
+        if (cleaned) return
+        cleaned = true
+        try {
+          source.disconnect()
+          gainNode.disconnect()
+          panner.disconnect()
+        } catch {}
+      }
+      if (options.category === 'voice') {
+        const stopThisVoice = () => {
+          try {
+            source.stop()
+          } catch {}
+          cleanup()
+        }
+        this.#activeVoiceStop = stopThisVoice
+        source.onended = () => {
+          if (this.#activeVoiceStop === stopThisVoice) {
+            this.#activeVoiceStop = null
+          }
+          cleanup()
+        }
+      } else {
+        source.onended = cleanup
       }
       source.start()
       return true
@@ -206,6 +249,11 @@ export class WebAudioBusBackend implements AudioBusBackend {
           }
           this.#activeLoops.set(options.category, {
             soundId: options.soundId,
+            setGain: nextGain => {
+              try {
+                el.volume = Math.max(0, Math.min(1, nextGain))
+              } catch {}
+            },
             stop: () => {
               try {
                 el.pause()
@@ -276,6 +324,7 @@ export class WebAudioBusBackend implements AudioBusBackend {
 
   dispose(): void {
     this.#disposed = true
+    this.stopVoice()
     this.stopLoopingTrack('music')
     this.stopLoopingTrack('ambient')
     this.#buffers.clear()
@@ -351,7 +400,11 @@ export default class ClientAudioEngine {
     }
     this.#activeMusicTrack = clean
     const gain = effectiveCategoryVolume(this.#mixer, 'music')
-    if (!this.#unlocked || gain <= 0 || !this.#backend.playLoopingTrack) return false
+    if (!this.#unlocked || !this.#backend.playLoopingTrack) return false
+    if (gain <= 0) {
+      this.#backend.stopLoopingTrack?.('music')
+      return false
+    }
     return this.#backend.playLoopingTrack({
       category: 'music',
       soundId: clean,
@@ -369,13 +422,23 @@ export default class ClientAudioEngine {
     }
     this.#activeAmbientTrack = clean
     const gain = effectiveCategoryVolume(this.#mixer, 'ambient')
-    if (!this.#unlocked || gain <= 0 || !this.#backend.playLoopingTrack) return false
+    if (!this.#unlocked || !this.#backend.playLoopingTrack) return false
+    if (gain <= 0) {
+      this.#backend.stopLoopingTrack?.('ambient')
+      return false
+    }
     return this.#backend.playLoopingTrack({
       category: 'ambient',
       soundId: clean,
       gain,
       url: this.#urlResolver(clean),
     })
+  }
+
+  stopVoice(): void {
+    const active = this.#voice.state().activeLineId
+    if (active) this.#voice.finishLine(active)
+    this.#backend.stopVoice?.()
   }
 
   setListenerTile(tile: readonly [number, number]): void {
@@ -405,6 +468,17 @@ export default class ClientAudioEngine {
       categories: { ...this.#mixer.categories, ...(patch.categories ?? {}) },
     })
     this.#applyMixerGains()
+    if (this.#unlocked) {
+      if (this.#activeMusicTrack && effectiveCategoryVolume(this.#mixer, 'music') > 0) {
+        void this.setMusicTheme(this.#activeMusicTrack)
+      }
+      if (this.#activeAmbientTrack && effectiveCategoryVolume(this.#mixer, 'ambient') > 0) {
+        void this.setAmbientLoop(this.#activeAmbientTrack)
+      }
+      if (effectiveCategoryVolume(this.#mixer, 'voice') <= 0) {
+        this.stopVoice()
+      }
+    }
     return this.#mixer
   }
 

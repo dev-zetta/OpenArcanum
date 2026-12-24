@@ -1345,10 +1345,13 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
 
   const floatDlgHost = ensureOverlayHost(bottomWin, 'world-dialogue-responses', {
     left: 196,
-    top: -136,
-    width: 410,
-    height: 128,
+    top: -102,
+    width: 408,
+    height: 98,
   })
+  if (floatDlgHost) {
+    floatDlgHost.style.overflow = 'visible'
+  }
   b.maybeTriggerCrashSiteOpeningDialogue()
   const retailDlg =
     b.activeWindow === 'none' && !b.showMessageLogInDrum && b.activeBottomDrum === 'dialogPanel'
@@ -1382,17 +1385,63 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
       </div>`
     floatDlgHost.style.display = 'block'
     floatDlgHost.setAttribute('data-arcanum-window', 'dialogue')
+    // Project speaking NPC's head in world view so NPC speech floats centered overhead
+    // just like Arcanum.exe 1.0.7.4 (2026-12-24-oracle-virgil-node1-live.png), while PC
+    // response lines sit inside the translucent bottom box with #ffff00 yellow hover.
+    let overheadCenterPct = 50
+    let overheadBottomPx = 152
+    const activeDlg = b.activeRetailDialogue
+    if (activeDlg && typeof window !== 'undefined') {
+      const entities = (
+        b.client as unknown as {
+          map?: unknown
+          world?: { entityManager?: { entities?: Map<string, unknown> } }
+          scene?: { renderer?: { viewport?: { toScreen?: (wx: number, wy: number) => { x: number; y: number } }; canvas?: HTMLCanvasElement } }
+        }
+      )?.world?.entityManager?.entities
+      const clientAny = b.client as unknown as {
+        map?: unknown
+        scene?: { renderer?: { viewport?: { toScreen?: (wx: number, wy: number) => { x: number; y: number } }; canvas?: HTMLCanvasElement } }
+      }
+      if (entities && clientAny.scene?.renderer?.viewport?.toScreen) {
+        for (const ent of entities.values()) {
+          const rec = ent as Record<string, unknown>
+          if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+          const sp = String(rec.sourcePath ?? rec.id ?? '')
+          const matched =
+            (activeDlg.npcSourceId && (sp === activeDlg.npcSourceId || sp.includes(activeDlg.npcSourceId))) ||
+            (!activeDlg.npcSourceId && b.resolveEntityDisplayName(rec).toLowerCase() === activeDlg.npcName.toLowerCase())
+          if (!matched) continue
+          const loc = (rec.base as { location?: { x?: number; y?: number } } | undefined)?.location
+          if (loc && typeof loc.x === 'number' && typeof loc.y === 'number') {
+            const pt = clientAny.scene.renderer.viewport.toScreen((loc.x - loc.y) * 40, (loc.x + loc.y) * 20)
+            const hostRect = floatDlgHost.getBoundingClientRect()
+            const canvasRect = clientAny.scene.renderer.canvas?.getBoundingClientRect()
+            if (pt && hostRect.width > 10) {
+              const screenX = (canvasRect?.left ?? 0) + pt.x
+              const screenY = (canvasRect?.top ?? 0) + pt.y - 96
+              const pct = ((screenX - hostRect.left) / hostRect.width) * 100
+              overheadCenterPct = Math.max(18, Math.min(82, Math.round(pct)))
+              const scaleY = hostRect.height / 98
+              const rawBottom = (hostRect.top - screenY) / Math.max(0.5, scaleY)
+              overheadBottomPx = Math.max(24, Math.min(248, Math.round(rawBottom)))
+            }
+          }
+          break
+        }
+      }
+    }
     floatDlgHost.innerHTML = `
+      <div class="oa-world-dialogue-npc oa-world-dialogue-npc--overhead" data-retail-dialogue-npc="true" style="left:${overheadCenterPct}%;bottom:calc(100% + ${overheadBottomPx}px);">${escapeHtml(retailDlg.npcText)}</div>
       <div class="oa-world-dialogue-box oa-world-dialogue-box--retail">
-        <div class="oa-world-dialogue-npc" data-retail-dialogue-npc="true">${escapeHtml(retailDlg.npcText)}</div>
         <div class="oa-world-dialogue-opts">
           ${retailDlg.options
             .map(
               opt =>
-                `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}" data-retail-dlg-barter="${opt.barter ? '1' : '0'}" data-retail-dlg-effects="${escapeHtml(opt.effects ?? '')}">${escapeHtml(opt.text)}</button>`,
+                `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}" data-retail-dlg-barter="${opt.barter ? '1' : '0'}" data-retail-dlg-heal="${opt.healService ? '1' : '0'}" data-retail-dlg-identify="${opt.identifyService ? '1' : '0'}" data-retail-dlg-effects="${escapeHtml(opt.effects ?? '')}">${escapeHtml(opt.text)}</button>`,
             )
             .join('')}
-          ${retailDlg.options.length === 0 ? `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="0" data-retail-dlg-barter="0" data-retail-dlg-effects="">Farewell.</button>` : ''}
+          ${retailDlg.options.length === 0 ? `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="0" data-retail-dlg-barter="0" data-retail-dlg-heal="0" data-retail-dlg-identify="0" data-retail-dlg-effects="">Farewell.</button>` : ''}
         </div>
       </div>`
     floatDlgHost.querySelectorAll<HTMLButtonElement>('[data-retail-dlg-target]').forEach(btn => {
@@ -1408,9 +1457,19 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
         }
         if (btn.getAttribute('data-retail-dlg-barter') === '1') {
           const dlgSnap = b.activeRetailDialogue
+          b.lastPlayedDialogueVoiceKey = ''
+          b.controller.audio.stopVoice()
           b.activeRetailDialogue = null
           b.openRetailBarter(dlgSnap.npcName, dlgSnap.npcSourceId ?? '', dlgSnap.npcNameIndex)
           return
+        }
+        if (btn.getAttribute('data-retail-dlg-heal') === '1') {
+          const dlgSnap = b.activeRetailDialogue
+          void b.useNpcService('heal', { npcName: dlgSnap.npcName })
+        }
+        if (btn.getAttribute('data-retail-dlg-identify') === '1') {
+          const dlgSnap = b.activeRetailDialogue
+          void b.useNpcService('identify', { npcName: dlgSnap.npcName, spawnUnidentifiedIfNone: false })
         }
         let target = Number(btn.getAttribute('data-retail-dlg-target') ?? '0')
         const joSuccessM = /\bjo\s*\d+\s+(\d+)\b/i.exec(eff)
@@ -1442,6 +1501,8 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
           }
         }
         if (!Number.isFinite(target) || target === 0) {
+          b.lastPlayedDialogueVoiceKey = ''
+          b.controller.audio.stopVoice()
           b.activeRetailDialogue = null
         } else if (target < 0) {
           const p = b.resolveNegativeDialogueScriptTarget(b.activeRetailDialogue.dlgPath, Math.abs(target))

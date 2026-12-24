@@ -736,6 +736,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
       if (isWheelClanSpectacles) b.dialogueGlobalFlags.set(2095, 0)
       if (isPelojiansAmulet) b.dialogueGlobalFlags.set(2552, 0)
       syncPlayerEquipmentAppearance(b)
+      playWorldSfx(b, 'sfx:unequip', getHeroTile(b))
       b.pushLog(`Unequipped ${found.label}.`)
       b.scheduleSync(0)
       return { ok: true, action: 'unequip', item: found.label, slot: found.equippedSlot }
@@ -744,6 +745,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     if (isWheelClanSpectacles) b.dialogueGlobalFlags.set(2095, 0)
     if (isPelojiansAmulet) b.dialogueGlobalFlags.set(2552, 0)
     syncPlayerEquipmentAppearance(b)
+    playWorldSfx(b, 'sfx:unequip', getHeroTile(b))
     b.pushLog(`Unequipped ${found.label}.`)
     return { ok: true, action: 'unequip', item: found.label, slot: found.equippedSlot }
   }
@@ -795,6 +797,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     }
     if (isKryggirdsFalchion && b.retailStoryState < 23) b.retailStoryState = 23
     syncPlayerEquipmentAppearance(b)
+    playWorldSfx(b, 'sfx:equip', getHeroTile(b))
     b.pushLog(`Equipped ${found.label}.`)
     return { ok: true, action: 'equip', item: found.label, slot: found.equipSlots[0] }
   }
@@ -846,6 +849,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     }
     if (isKryggirdsFalchion && b.retailStoryState < 23) b.retailStoryState = 23
     syncPlayerEquipmentAppearance(b)
+    playWorldSfx(b, 'sfx:equip', getHeroTile(b))
     b.pushLog(`Equipped ${found.label} (${inferredSlot}).`)
     b.scheduleSync(0)
     return { ok: true, action: 'equip', item: found.label, slot: inferredSlot }

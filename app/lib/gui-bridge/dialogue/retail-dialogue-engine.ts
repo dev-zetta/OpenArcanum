@@ -10,6 +10,56 @@ import {
   applyOracleAlignmentShift,
   resolveOracleQuestTransition,
 } from '../actions/oracle-quest-progression'
+import {
+  getLoadedRetailSpeechSet,
+  preloadRetailSpeechManifest,
+} from '../data/retail-audio-resolver'
+import {
+  isOracleDialogueOptionEligible,
+  resolveOracleDialogueVoiceCue,
+} from '../actions/oracle-audio-dialogue-rules'
+import { getHeroTile, playWorldSfx } from '../actions/combat-vfx-overlay'
+
+export function syncActiveRetailDialogueVoice(b: AuthoritativeGuiBridge): void {
+  const dlg = b.activeRetailDialogue
+  if (!dlg) {
+    if (b.lastPlayedDialogueVoiceKey) {
+      b.lastPlayedDialogueVoiceKey = ''
+      b.controller.audio.stopVoice()
+    }
+    return
+  }
+  const npcRec = dlg.records.find(r => r.id === dlg.nodeId && r.kind === 'npc')
+  if (!npcRec) return
+  const voiceKey = `${dlg.dlgPath}#${npcRec.id}`
+  if (voiceKey === b.lastPlayedDialogueVoiceKey) return
+  b.lastPlayedDialogueVoiceKey = voiceKey
+  // Arcanum.exe 0x005688d0 -> 0x005689b0: always stop previous line when stepping to a new NPC node
+  b.controller.audio.stopVoice()
+  const rawSpeech = (npcRec.speechIdText ?? '').trim()
+  if (!rawSpeech) return
+  const tryPlay = (speechSet: ReadonlySet<string>) => {
+    if (b.disposed || b.lastPlayedDialogueVoiceKey !== voiceKey || !b.activeRetailDialogue) return
+    const isFemale = b.controller.viewModel.snapshot?.actor?.gender === 'Female'
+    const cue = resolveOracleDialogueVoiceCue({
+      dlgPathOrId: dlg.dlgPath,
+      speechIdText: rawSpeech,
+      isFemalePc: isFemale,
+      availableSpeechPaths: speechSet,
+    })
+    if (cue) {
+      void b.controller.receiveAudioCue({ version: 52, category: 'voice', soundId: cue.soundId })
+    }
+  }
+  const loaded = getLoadedRetailSpeechSet()
+  if (loaded.size > 0) {
+    tryPlay(loaded)
+  } else {
+    void preloadRetailSpeechManifest().then(set => {
+      if (set.size > 0) tryPlay(set)
+    })
+  }
+}
 
 export function openRetailBarter(b: AuthoritativeGuiBridge, 
   npcName: string,
@@ -530,6 +580,7 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
       }
       if (qRes.status === 'completed') {
         b.retailXpEarned += qRes.xpAwarded
+        playWorldSfx(b, 'sfx:quest-complete', getHeroTile(b))
         b.pushLog(
           `Completed "${qRes.title}" (+${qRes.xpAwarded} XP${qRes.alignmentDelta ? `, Alignment ${qRes.alignmentDelta > 0 ? `+${qRes.alignmentDelta}` : qRes.alignmentDelta}` : ''})!`,
         )
@@ -577,6 +628,7 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
     if (goldEff) {
       const delta = Number(goldEff[1])
       if (Number.isFinite(delta) && delta !== 0) {
+        playWorldSfx(b, 'sfx:gold', getHeroTile(b))
         void b.dispatchGameplay('adjust-gold', { delta })
         b.pushLog(`${delta > 0 ? `Received ${delta}` : `Paid ${Math.abs(delta)}`} gold coins.`)
       }
@@ -648,6 +700,7 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
           void b.toggleWorldPortal('a86a1b45197a', true)
           void b.toggleWorldPortal('6409b585d706', true)
         }
+        playWorldSfx(b, 'sfx:item-pickup', getHeroTile(b))
         b.pushLog(`Received ${itemLabel}.`)
       } else {
         const idx = b.lootedRetailItems.findIndex(i => {
@@ -769,6 +822,7 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
     if (/^co\b/i.test(token)) {
       const combatTarget = dlg.npcSourceId || dlg.npcName
       b.activeRetailDialogue = null
+      syncActiveRetailDialogueVoice(b)
       if (combatTarget) {
         void b.attackWorldEntity(combatTarget)
       }
@@ -822,6 +876,7 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
       const repId = Number(rpEff[1])
       if (Number.isFinite(repId)) {
         b.dialogueGlobalFlags.set(3000 + repId, 1)
+        playWorldSfx(b, 'sfx:reputation', getHeroTile(b))
         const repText = b.retailQuestLog.reputations[String(repId)]
         if (repText) b.pushLog(`Earned Reputation: ${repText}`)
       }
@@ -1593,6 +1648,9 @@ export function openRetailDialogue(b: AuthoritativeGuiBridge,
           kind: 'npc' | 'pc'
           text: string
           femaleText?: string
+          speechIdText?: string
+          gender?: 0 | 1 | null
+          rawFields?: readonly string[]
           iq: number
           target: number
           conditions?: string
@@ -1822,8 +1880,10 @@ export function openRetailDialogue(b: AuthoritativeGuiBridge,
           b.activeRetailDialogue = { ...b.activeRetailDialogue, metBefore: false }
         }
       }
+      b.lastPlayedDialogueVoiceKey = ''
       b.activeBottomDrum = 'dialogPanel'
       b.showMessageLogInDrum = false
+      syncActiveRetailDialogueVoice(b)
       b.scheduleSync(0)
       return true
     })
@@ -2167,16 +2227,66 @@ export function evaluateRetailDialogueConditions(b: AuthoritativeGuiBridge,
     const naM = /^na\s*(-?\d+)$/i.exec(clause)
     if (naM) {
       const thr = Number(naM[1])
-      const align = (actor as { alignment?: number } | undefined)?.alignment ?? 10
+      const align = b.pcAlignment ?? (actor as { alignment?: number } | undefined)?.alignment ?? 0
       if (align > thr) return false
       continue
     }
     const alM = /^al\s*(-?\d+)$/i.exec(clause)
     if (alM) {
       const thr = Number(alM[1])
-      const align = (actor as { alignment?: number } | undefined)?.alignment ?? 10
+      const align = b.pcAlignment ?? (actor as { alignment?: number } | undefined)?.alignment ?? 0
       if (thr >= 0 && align < thr) return false
       if (thr < 0 && align > thr) return false
+      continue
+    }
+    const leM = /^le\s*(-?\d+)$/i.exec(clause)
+    if (leM) {
+      const thr = Number(leM[1])
+      const lv = actor?.level ?? 1
+      if (thr > 0 && lv < thr) return false
+      if (thr < 0 && lv > -thr) return false
+      continue
+    }
+    const foM = /^fo\s*(-?\d+)$/i.exec(clause)
+    if (foM) {
+      const thr = Number(foM[1])
+      const count = b.recruitedNpcNames.size
+      if (thr > 0 && count < thr) return false
+      if (thr < 0 && count > -thr) return false
+      continue
+    }
+    const skM = /^sk\s*(\d+)\s+(-?\d+)$/i.exec(clause)
+    if (skM) {
+      const skIdx = Number(skM[1])
+      const thr = Number(skM[2])
+      const skMeta = TROIKA_SKILL_BY_INDEX[skIdx]
+      const effQuarterRanks = skMeta
+        ? b.getEffectiveSkillState(skMeta.id).ranks * 4
+        : skIdx === 9
+          ? b.persuasionQuarterRanks
+          : 0
+      if (thr > 0 && effQuarterRanks < thr) return false
+      if (thr < 0 && effQuarterRanks > -thr) return false
+      continue
+    }
+    const rqM = /^rq\s*(\d+)(?:\s+(-?\d+))?$/i.exec(clause)
+    if (rqM) {
+      const rqId = Number(rqM[1])
+      const want = rqM[2] !== undefined ? Number(rqM[2]) : 1
+      const hasRumor = b.knownRumorIds.has(rqId) || (b.retailQuestStates.get(rqId) ?? 0) >= Math.max(1, want)
+      if (want > 0 && !hasRumor) return false
+      if (want <= 0 && hasRumor) return false
+      continue
+    }
+    const scM = /^sc\s*(-?\d+)$/i.exec(clause)
+    if (scM) {
+      const rawSc = Number(scM[1])
+      const absSc = Math.abs(rawSc)
+      const known =
+        b.learnedSpellIds.has(absSc) ||
+        [...b.learnedFoundSchematicIds].some(id => id.includes(String(absSc)))
+      if (rawSc > 0 && !known) return false
+      if (rawSc < 0 && known) return false
       continue
     }
     const arM = /^(?:ar|ia)\s*(-?\d+)$/i.exec(clause)
@@ -2216,10 +2326,15 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
     readonly target: number
     readonly effects?: string
     readonly barter?: boolean
+    readonly healService?: boolean
+    readonly identifyService?: boolean
   }[]
 } | null {
   const dlg = b.activeRetailDialogue
-  if (!dlg) return null
+  if (!dlg) {
+    syncActiveRetailDialogueVoice(b)
+    return null
+  }
   const idx = dlg.records.findIndex(r => r.id === dlg.nodeId && r.kind === 'npc')
   if (idx < 0) return null
   const npcRec = dlg.records[idx]!
@@ -2331,13 +2446,30 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
     }
     return cand
   }
-  const options: { id: number; text: string; target: number; effects?: string; barter?: boolean }[] = []
+  const options: {
+    id: number
+    text: string
+    target: number
+    effects?: string
+    barter?: boolean
+    healService?: boolean
+    identifyService?: boolean
+  }[] = []
   const seenText = new Set<string>()
   for (let i = idx + 1; i < dlg.records.length; i++) {
     const baseRec = dlg.records[i]!
     if (baseRec.kind === 'npc') break
-    if (baseRec.iq > 0 && intel < baseRec.iq) continue
-    if (baseRec.iq < 0 && intel >= -baseRec.iq) continue
+    if (
+      !isOracleDialogueOptionEligible({
+        iq: baseRec.iq,
+        rawIqField: baseRec.rawFields?.[3],
+        gender: baseRec.gender,
+        pcIntelligence: intel,
+        isFemalePc: isFemale,
+      })
+    ) {
+      continue
+    }
     if (!b.evaluateRetailDialogueConditions(baseRec.conditions, dlg)) continue
     const rec = /^Q:\s*\d+$/i.test(baseRec.text.trim()) ? resolveDynamicQuestRecord(baseRec) : baseRec
     if (!rec) continue
@@ -2369,14 +2501,22 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
       continue
     }
     const isBarter = /^B:?$/i.test(rawOptText)
+    const isHealService = /^H:?$/i.test(rawOptText)
+    const isIdentifyService = /^I:?$/i.test(rawOptText)
     const text = /^E:?$/i.test(rawOptText)
-      ? 'Good day.'
+      ? intel <= 4
+        ? 'Me go now.'
+        : 'Good day.'
       : /^F:?$/i.test(rawOptText)
-        ? 'Farewell.'
+        ? intel <= 4
+          ? 'Bye-bye.'
+          : 'Farewell.'
         : /^A:?$/i.test(rawOptText)
           ? '[Continue]'
           : isBarter
-            ? 'What do you have for sale?'
+            ? intel <= 4
+              ? 'Me trade shiny things?'
+              : 'What do you have for sale?'
             : /^K:?$/i.test(rawOptText)
               ? 'Let me ask you something else.'
               : /^Y:?$/i.test(rawOptText)
@@ -2387,11 +2527,15 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
                     ? 'Can you tell me about this place?'
                     : /^W:?$/i.test(rawOptText)
                       ? 'Who are you?'
-                      : /^H:?$/i.test(rawOptText)
-                        ? 'Can you heal my wounds?'
-                        : /^T:\s*\d*$/i.test(rawOptText)
-                          ? 'Can you train me?'
-                          : rawOptText
+                      : /^R:?$/i.test(rawOptText)
+                        ? 'Have you heard any rumors lately?'
+                        : isIdentifyService
+                          ? 'Can you identify something for me?'
+                          : isHealService
+                            ? 'Can you heal my wounds?'
+                            : /^T:\s*\d*$/i.test(rawOptText)
+                              ? 'Can you train me?'
+                              : rawOptText
     if (!text || seenText.has(text)) continue
     seenText.add(text)
     options.push({
@@ -2400,8 +2544,11 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
       target: rec.target,
       ...(rec.effects ? { effects: rec.effects } : {}),
       ...(isBarter ? { barter: true } : {}),
+      ...(isHealService ? { healService: true } : {}),
+      ...(isIdentifyService ? { identifyService: true } : {}),
     })
   }
+  syncActiveRetailDialogueVoice(b)
   return {
     npcName: dlg.npcName,
     reaction: dlg.reaction,

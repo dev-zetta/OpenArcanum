@@ -1,21 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Retail Arcanum 1.0.7.4 soundtrack & sound-effect URL resolver for ClientAudioEngine.
+ * Retail Arcanum 1.0.7.4 soundtrack, day/night ambient sound-scheme, sound-effect,
+ * and zero-copy DAT voiced speech URL resolver for ClientAudioEngine.
  *
- * Maps semantic `music:*` cues to exact Ben Houge soundtrack files extracted from
- * `arcanum1.dat` (`Sound/music/*.wav` and `Combat *.mp3`) via `npm run extract:music`.
- * When files are not extracted locally, `WebAudioBusBackend` gracefully falls back
- * to its procedural chamber string pad.
+ * Maps:
+ * - All 29 Ben Houge soundtrack files (`local-data/sound/music/*.opus`, 96 kbps Opus)
+ * - All 31 `schemelist.mes` (#3000..#5900) ambient day/night & interior loops (`local-data/sound/ambient/*.opus`, 48 kbps Opus)
+ * - All 72 core combat, spell, item, UI, footstep, and creature-death SFX (`local-data/sound/sfx/*.opus`, 64 kbps Opus)
+ * - All 2,678 voiced NPC dialogue & narrated slide `.mp3` clips streamed directly from read-only retail DAT archives (`asset://sound/speech/...`)
  */
 
 const RETAIL_MUSIC_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'music:title': 'asset://sound/music/Arcanum.opus',
+  'music:arcanum': 'asset://sound/music/Arcanum.opus',
+  'music:epilogue': 'asset://sound/music/In_Memoriam_(Bonus_Track).opus',
+  'music:in-memoriam': 'asset://sound/music/In_Memoriam_(Bonus_Track).opus',
+  'music:radcliffes-commission': "asset://sound/music/Radcliffe's_Commission.opus",
   'music:crash-site': 'asset://sound/music/The_Demise_of_the_Zephyr.opus',
+  'music:villages': 'asset://sound/music/Villages.opus',
   'music:shrouded-hills': 'asset://sound/music/Villages.opus',
+  'music:stillwater': 'asset://sound/music/Villages.opus',
+  'music:roseborough': 'asset://sound/music/Villages.opus',
+  'music:towns': 'asset://sound/music/Towns.opus',
+  'music:dernholm': 'asset://sound/music/Cities.opus',
+  'music:black-root': 'asset://sound/music/Towns.opus',
+  'music:cities': 'asset://sound/music/Cities.opus',
+  'music:ashbury': 'asset://sound/music/Cities.opus',
   'music:tarant': 'asset://sound/music/Tarant.opus',
+  'music:tarant-sewers': 'asset://sound/music/The_Tarant_Sewers.opus',
   'music:caladon': 'asset://sound/music/Caladon.opus',
+  'music:caladon-catacombs': 'asset://sound/music/The_Caladon_Catacombs.opus',
   'music:qintarra': 'asset://sound/music/Qintarra.opus',
+  'music:tsen-ang': 'asset://sound/music/Qintarra.opus',
   'music:tulla': 'asset://sound/music/Tulla.opus',
+  'music:dungeons': 'asset://sound/music/Dungeons.opus',
+  'music:mines': 'asset://sound/music/Mines.opus',
+  'music:wilderness': 'asset://sound/music/Wilderness.opus',
   'music:vendigroth-wastes': 'asset://sound/music/The_Vendigroth_Wastes.opus',
   'music:vendigroth-ruins': 'asset://sound/music/Battle_at_Vendigroth.opus',
   'music:gateway-to-the-wastes': 'asset://sound/music/Wilderness.opus',
@@ -23,18 +43,81 @@ const RETAIL_MUSIC_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'music:kerghans-castle': 'asset://sound/music/Kerghans_Castle.opus',
   'music:wheel-clan': 'asset://sound/music/The_Wheel_Clan.opus',
   'music:isle-of-despair': 'asset://sound/music/The_Isle_of_Despair.opus',
-  'music:dernholm': 'asset://sound/music/Towns.opus',
-  'music:black-root': 'asset://sound/music/Towns.opus',
-  'music:ashbury': 'asset://sound/music/Cities.opus',
-  'music:stillwater': 'asset://sound/music/Villages.opus',
-  'music:roseborough': 'asset://sound/music/Villages.opus',
+  'music:kree': 'asset://sound/music/The_Isle_of_Despair.opus',
   'music:combat': 'asset://sound/music/Combat 1.opus',
+  'music:combat-1': 'asset://sound/music/Combat 1.opus',
+  'music:combat-2': 'asset://sound/music/Combat 2.opus',
+  'music:combat-3': 'asset://sound/music/Combat 3.opus',
+  'music:combat-4': 'asset://sound/music/Combat 4.opus',
+  'music:combat-5': 'asset://sound/music/Combat 5.opus',
+  'music:combat-6': 'asset://sound/music/Combat 6.opus',
+  'music:combat-classic': 'asset://sound/music/CombatMusic.opus',
+})
+
+const RETAIL_AMBIENT_TRACKS: Readonly<Record<string, string>> = Object.freeze({
+  'ambient:village-day': 'asset://sound/ambient/village_day.opus',
+  'ambient:village-night': 'asset://sound/ambient/village_night.opus',
+  'ambient:elf-village-day': 'asset://sound/ambient/elf_village_day.opus',
+  'ambient:elf-village-night': 'asset://sound/ambient/elf_village_night.opus',
+  'ambient:city-day': 'asset://sound/ambient/city_day.opus',
+  'ambient:city-night': 'asset://sound/ambient/city_night.opus',
+  'ambient:pub-slow': 'asset://sound/ambient/pub_slow.opus',
+  'ambient:pub-busy': 'asset://sound/ambient/pub_busy.opus',
+  'ambient:mine-active': 'asset://sound/ambient/mine_active.opus',
+  'ambient:mine-deserted': 'asset://sound/ambient/mine_deserted.opus',
+  'ambient:dungeon': 'asset://sound/ambient/mine_deserted.opus',
+  'ambient:forest-day': 'asset://sound/ambient/forest_day.opus',
+  'ambient:forest-night': 'asset://sound/ambient/forest_night.opus',
+  'ambient:highlands': 'asset://sound/ambient/highlands.opus',
+  'ambient:dark-forest-day': 'asset://sound/ambient/dark_forest_day.opus',
+  'ambient:dark-forest-night': 'asset://sound/ambient/dark_forest_night.opus',
+  'ambient:wasteland-day': 'asset://sound/ambient/wasteland_day.opus',
+  'ambient:wasteland-night': 'asset://sound/ambient/wasteland_night.opus',
+  'ambient:grasslands-day': 'asset://sound/ambient/grasslands_day.opus',
+  'ambient:grasslands-night': 'asset://sound/ambient/grasslands_night.opus',
+  'ambient:swamp-day': 'asset://sound/ambient/swamp_day.opus',
+  'ambient:swamp-night': 'asset://sound/ambient/swamp_night.opus',
+  'ambient:jungle-day': 'asset://sound/ambient/jungle-loop.opus',
+  'ambient:lakeside-day': 'asset://sound/ambient/lakeside_day.opus',
+  'ambient:lakeside-night': 'asset://sound/ambient/lakeside_night.opus',
+  'ambient:seashore-day': 'asset://sound/ambient/seashore_day.opus',
+  'ambient:seashore-night': 'asset://sound/ambient/seashore_night.opus',
+  'ambient:blacksmith': 'asset://sound/ambient/blacksmith_shop.opus',
+  'ambient:factory': 'asset://sound/ambient/factory.opus',
+  'ambient:docks': 'asset://sound/ambient/dockambient_loop.opus',
+  'ambient:pit-fight': 'asset://sound/ambient/pitfight_loop.opus',
+  'ambient:crickets': 'asset://sound/ambient/ambient-loop-crickets.opus',
+  'ambient:weather-rain': 'asset://sound/ambient/seashore_night.opus',
+  'ambient:weather-storm': 'asset://sound/ambient/highlands.opus',
+  'ambient:weather-ash': 'asset://sound/ambient/wasteland_night.opus',
 })
 
 const RETAIL_SFX_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'sfx:gold': 'asset://sound/sfx/bagofcoins.opus',
   'sfx:levelup': 'asset://sound/sfx/level_up.opus',
-  'sfx:reputation': 'asset://sound/sfx/level_up.opus',
+  'sfx:reputation': 'asset://sound/sfx/questcomplete.opus',
+  'sfx:quest-complete': 'asset://sound/sfx/questcomplete.opus',
+  'sfx:equip': 'asset://sound/sfx/fg-equip.opus',
+  'sfx:unequip': 'asset://sound/sfx/item_drop.opus',
+  'sfx:item-pickup': 'asset://sound/sfx/item_pick_up.opus',
+  'sfx:item-drop': 'asset://sound/sfx/item_drop.opus',
+  'sfx:map-scroll': 'asset://sound/sfx/map_scroll.opus',
+  'sfx:scroll-read': 'asset://sound/sfx/book_page_turn.opus',
+  'sfx:potion': 'asset://sound/sfx/spell_necromantic_good_minor_healing.opus',
+  'sfx:full-healing': 'asset://sound/sfx/spell_necromantic_good_full_healing.opus',
+  'sfx:resurrect': 'asset://sound/sfx/spell_necromantic_good_full_healing.opus',
+  'sfx:knockdown': 'asset://sound/sfx/melee-flesh-flesh1.opus',
+  'sfx:death': 'asset://sound/speech/slide/deathsound.mp3',
+  'sfx:campfire': 'asset://sound/sfx/campfire.opus',
+  'sfx:footstep-dirt': 'asset://sound/sfx/footstep_dirt1.opus',
+  'sfx:footstep-stone': 'asset://sound/sfx/footstep_stone1.opus',
+  'sfx:footstep-wood': 'asset://sound/sfx/footstep_wood1.opus',
+  'sfx:footstep-armor': 'asset://sound/sfx/footstep_armor1.opus',
+  'sfx:wolf-die': 'asset://sound/sfx/ailing_wolf_die.opus',
+  'sfx:skeleton-die': 'asset://sound/sfx/skeleton_die.opus',
+  'sfx:zombie-die': 'asset://sound/sfx/zombie_die.opus',
+  'sfx:rat-die': 'asset://sound/sfx/rat_die.opus',
+  'sfx:spider-die': 'asset://sound/sfx/spider_die.opus',
   'sfx:melee-hit': 'asset://sound/sfx/melee-metal-flesh1.opus',
   'sfx:crit-hit': 'asset://sound/sfx/melee-flesh-flesh1.opus',
   'sfx:swing-light': 'asset://sound/sfx/swish_thin.opus',
@@ -44,6 +127,7 @@ const RETAIL_SFX_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'sfx:pistol': 'asset://sound/sfx/shoot_pistol.opus',
   'sfx:rifle': 'asset://sound/sfx/shoot_rifle.opus',
   'sfx:gunshot': 'asset://sound/sfx/shoot_pistol.opus',
+  'sfx:gun-break': 'asset://sound/sfx/break_gun_small.opus',
   'sfx:out-of-ammo': 'asset://sound/sfx/gun-out-of-ammo.opus',
   'sfx:trap-arm': 'asset://sound/sfx/beartrap.opus',
   'sfx:trap-trigger': 'asset://sound/sfx/beartrap.opus',
@@ -52,9 +136,11 @@ const RETAIL_SFX_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'sfx:door-open': 'asset://sound/sfx/door_wooden_heavy_open.opus',
   'sfx:door-close': 'asset://sound/sfx/door_wooden_heavy_close.opus',
   'sfx:door-locked': 'asset://sound/sfx/door_wooden_heavy_locked.opus',
-  'sfx:lockpick': 'asset://sound/sfx/door_wooden_heavy_locked.opus',
+  'sfx:door-metal-locked': 'asset://sound/sfx/door_metal_locked.opus',
+  'sfx:lockpick': 'asset://sound/sfx/box_small_locked.opus',
   'sfx:chest-open': 'asset://sound/sfx/chest_wooden_open.opus',
   'sfx:chest-locked': 'asset://sound/sfx/chest_wooden_locked.opus',
+  'sfx:chest-metal-locked': 'asset://sound/sfx/chest_metal_locked.opus',
   'sfx:spell:fire': 'asset://sound/sfx/spell_elemental_fire.opus',
   'sfx:spell:fireflash': 'asset://sound/sfx/spell_elemental_fire_fireflash.opus',
   'sfx:spell:agility-of-fire': 'asset://sound/sfx/spell_elemental_fire_agility.opus',
@@ -71,6 +157,8 @@ const RETAIL_SFX_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'sfx:spell:white-necromantic': 'asset://sound/sfx/spell_necromantic_good.opus',
   'sfx:spell:minor-healing': 'asset://sound/sfx/spell_necromantic_good_minor_healing.opus',
   'sfx:spell:major-healing': 'asset://sound/sfx/spell_necromantic_good_major_healing.opus',
+  'sfx:spell:full-healing': 'asset://sound/sfx/spell_necromantic_good_full_healing.opus',
+  'sfx:spell:resurrect': 'asset://sound/sfx/spell_necromantic_good_full_healing.opus',
   'sfx:spell:conveyance': 'asset://sound/sfx/spell_conveyance.opus',
   'sfx:spell:teleport': 'asset://sound/sfx/spell_conveyance_teleport.opus',
   'sfx:spell:unlocking-cantrip': 'asset://sound/sfx/spell_conveyance_unlock.opus',
@@ -84,18 +172,73 @@ const RETAIL_SFX_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'sfx:spell:hellgate': 'asset://sound/sfx/spell_summoning_hellgate.opus',
   'sfx:spell:temporal': 'asset://sound/sfx/spell_temporal.opus',
   'sfx:spell:hasten': 'asset://sound/sfx/spell_temporal_hasten.opus',
+  'sfx:spell:magelock': 'asset://sound/sfx/spell_temporal_magelock.opus',
   'ui:open-records': 'asset://sound/sfx/book_open.opus',
   'ui:open-written': 'asset://sound/sfx/book_open.opus',
+  'ui:open-overland': 'asset://sound/sfx/map_scroll.opus',
+  'ui:open-inventory': 'asset://sound/sfx/fg-equip.opus',
   'ui:page-turn': 'asset://sound/sfx/book_page_turn.opus',
   'ui:close': 'asset://sound/sfx/book_close.opus',
   'ui:click': 'asset://sound/sfx/button_medium.opus',
 })
 
+const availableRetailSpeechSet = new Set<string>()
+let speechManifestLoadPromise: Promise<ReadonlySet<string>> | null = null
+
+export function getLoadedRetailSpeechSet(): ReadonlySet<string> {
+  return availableRetailSpeechSet
+}
+
+export function registerRetailSpeechPaths(paths: Iterable<string>): void {
+  for (const p of paths) {
+    const clean = p.trim().replace(/\\/g, '/').replace(/^sound\/speech\//i, '').toLowerCase()
+    if (clean) availableRetailSpeechSet.add(clean)
+  }
+}
+
+export function preloadRetailSpeechManifest(): Promise<ReadonlySet<string>> {
+  if (speechManifestLoadPromise) return speechManifestLoadPromise
+  if (typeof fetch !== 'function') {
+    speechManifestLoadPromise = Promise.resolve(availableRetailSpeechSet)
+    return speechManifestLoadPromise
+  }
+  speechManifestLoadPromise = fetch('asset://sound/speech/manifest.json')
+    .then(res => (res.ok ? res.json() : null))
+    .then((doc: unknown) => {
+      const list = (doc as { available?: unknown } | null)?.available
+      if (Array.isArray(list)) {
+        for (const item of list) {
+          if (typeof item === 'string') {
+            registerRetailSpeechPaths([item])
+          }
+        }
+      }
+      return availableRetailSpeechSet
+    })
+    .catch(() => availableRetailSpeechSet)
+  return speechManifestLoadPromise
+}
+
 export function resolveRetailAudioUrl(soundId: string): string | undefined {
   const key = soundId.trim().toLowerCase()
   if (!key) return undefined
   if (RETAIL_MUSIC_TRACKS[key]) return RETAIL_MUSIC_TRACKS[key]
+  if (RETAIL_AMBIENT_TRACKS[key]) return RETAIL_AMBIENT_TRACKS[key]
   if (RETAIL_SFX_TRACKS[key]) return RETAIL_SFX_TRACKS[key]
+  if (key.startsWith('voice:')) {
+    const rel = key.slice('voice:'.length).replace(/\\/g, '/')
+    const withExt = /\.(mp3|wav|opus)$/i.test(rel) ? rel : `${rel}.mp3`
+    if (availableRetailSpeechSet.has(withExt)) {
+      return `asset://sound/speech/${withExt}`
+    }
+    if (withExt.endsWith('_f.mp3')) {
+      const maleFallback = `${withExt.slice(0, -6)}_m.mp3`
+      if (availableRetailSpeechSet.has(maleFallback)) {
+        return `asset://sound/speech/${maleFallback}`
+      }
+    }
+    return undefined
+  }
   if (key.startsWith('sfx:spell:')) return 'asset://sound/sfx/spell_conveyance.opus'
   if (key.startsWith('ui:open-')) return 'asset://sound/sfx/button_metal.opus'
   if (key.startsWith('music:')) {

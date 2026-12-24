@@ -12,6 +12,8 @@
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import { stopLiveCombatLoop } from './live-combat-loop'
 import { getHeroTile, playWorldSfx, spawnFloatingCombatText, spawnImpactBurst } from './combat-vfx-overlay'
+import { getLoadedRetailSpeechSet } from '../data/retail-audio-resolver'
+import { resolveOracleSlideVoiceCue } from './oracle-audio-dialogue-rules'
 import { escapeHtml } from '../dom-helpers'
 import {
   computeUnconsciousRecoveryPerTick,
@@ -168,6 +170,13 @@ export function syncPlayerDeathFlow(b: AuthoritativeGuiBridge): PlayerDeathEvalu
       setHeroDeathPose(b, true)
       const [hx, hy] = getHeroTile(b)
       playWorldSfx(b, 'sfx:death', [hx, hy])
+      if (evalResult.mode !== 'coop-awaiting-resurrection') {
+        b.controller.audio.stopVoice()
+        const deathSlideVoice = resolveOracleSlideVoiceCue('death', getLoadedRetailSpeechSet())
+        if (deathSlideVoice) {
+          void b.controller.receiveAudioCue({ version: 52, category: 'voice', soundId: deathSlideVoice })
+        }
+      }
       spawnFloatingCombatText(
         b,
         hx,

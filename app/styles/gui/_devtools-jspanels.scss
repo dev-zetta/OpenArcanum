@@ -1221,10 +1221,23 @@
 
 .oa-world-dialogue-npc {
   margin-top: auto;
-  color: #fff6dc;
+  color: #ffffff;
   font-size: 12.5px;
   line-height: 1.32;
-  text-shadow: 0 1px 2px #000, 1px 1px 3px #000, -1px -1px 2px #000;
+  text-shadow: 0 1px 2px #000, 1px 1px 2px #000, -1px -1px 2px #000, 1px -1px 2px #000, -1px 1px 2px #000;
+}
+
+.oa-world-dialogue-npc--overhead {
+  position: absolute;
+  transform: translateX(-50%);
+  width: 280px;
+  max-width: 296px;
+  margin-top: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: center;
+  pointer-events: none;
+  z-index: 6;
 }
 
 .oa-world-dialogue-opts {
@@ -1245,15 +1258,15 @@
   cursor: pointer;
 
   &:hover {
-    color: #ffd35c;
+    color: #ffff00;
   }
 }
 
 .oa-world-dialogue-box--retail {
   background: rgba(12, 10, 7, 0.42);
-  border-radius: 3px;
+  border-radius: 2px;
   padding: 6px 10px;
-  gap: 6px;
+  gap: 4px;
 }
 
 .oa-drum-npc-status {

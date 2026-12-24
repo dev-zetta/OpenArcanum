@@ -63,7 +63,8 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
       return { ok: false, error: switched.error ?? `Failed to transition to ${direct.mapId}` }
     }
     b.currentOverlandAreaId = direct.areaId
-    void b.controller.audio.setMusicTheme(direct.music)
+    b.inCombatMusicActive = false
+    b.syncAreaSoundScheme({ mapId: direct.mapId, areaName: direct.name, inCombat: false })
     b.pushLog(`Entered ${direct.name}.`)
     b.scheduleSync(0)
     return {
@@ -578,7 +579,8 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
     ])
 
     const destTile: readonly [number, number] = res?.mapTransition?.destinationTile ?? targetArea.tile
-    void b.controller.audio.setMusicTheme(`music:${targetArea.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`)
+    b.inCombatMusicActive = false
+    b.syncAreaSoundScheme({ mapId: 'Arcanum1-024-fixed', areaName: targetArea.name, inCombat: false })
     if (LocCtor && clientAny.map && clientAny.scene) {
       clientAny.authorityLastPath = null
       const destLoc = new LocCtor(destTile)
@@ -1659,6 +1661,7 @@ export async function dropInventoryItemToGround(
     weight,
     tile,
   })
+  playWorldSfx(b, 'sfx:item-drop', tile)
   b.scheduleSync(0)
   return { ok: true, droppedId, label: removed.label }
 }
@@ -1675,6 +1678,7 @@ export async function pickupDroppedWorldItem(
   }
   b.droppedWorldItems.delete(droppedId)
   b.droppedInventoryItemIds.delete(entry.item.id)
+  playWorldSfx(b, 'sfx:item-pickup', entry.tile)
   const prevConsumed = b.consumedShopQuantities.get(entry.item.id) ?? 0
   if (prevConsumed > 0) {
     if (prevConsumed <= 1) b.consumedShopQuantities.delete(entry.item.id)
@@ -1968,6 +1972,10 @@ export async function transitionToSubMap(b: AuthoritativeGuiBridge,
     }
   }
   const sameMapBefore = clientAny.map?.id === targetMapId
+  if (b.activeRetailDialogue) {
+    b.lastPlayedDialogueVoiceKey = ''
+    b.controller.audio.stopVoice()
+  }
   b.activeRetailDialogue = null
   const LocCtor = clientAny.player?.base?.location?.constructor
   const landingLoc = LocCtor ? new LocCtor([tileX, tileY]) : undefined
@@ -2065,6 +2073,8 @@ export async function transitionToSubMap(b: AuthoritativeGuiBridge,
   if (clientAny.map?.objectGroup) {
     clientAny.scene?.sortGroup?.(clientAny.map.objectGroup)
   }
+  b.inCombatMusicActive = false
+  b.syncAreaSoundScheme({ mapId: targetMapId, areaName: label, inCombat: false })
   b.pushLog(`Entered ${label}.`)
   b.scheduleSync(0)
   updateTravelLoadingOverlay(`Entering ${label}...`, 100)
@@ -2343,6 +2353,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
           ...(proto !== undefined ? { prototypeId: proto } : {}),
         })
       }
+      playWorldSfx(b, 'sfx:item-pickup', [tx, ty])
     }
     if (sourceId.includes('FECE330C') || displayName.toLowerCase().includes("gorad's note")) {
       b.dialogueGlobalFlags.set(2744, 1)

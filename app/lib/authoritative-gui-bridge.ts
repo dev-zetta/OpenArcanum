@@ -103,7 +103,15 @@ import {
   loadArchiveLoreCatalog,
   resolveRetailWrittenPages,
 } from './gui-bridge/data/archive-lore-catalog'
-import { resolveRetailAudioUrl } from './gui-bridge/data/retail-audio-resolver'
+import {
+  getLoadedRetailSpeechSet,
+  preloadRetailSpeechManifest,
+  resolveRetailAudioUrl,
+} from './gui-bridge/data/retail-audio-resolver'
+import {
+  resolveOracleSlideVoiceCue,
+  resolveOracleSoundScheme,
+} from './gui-bridge/actions/oracle-audio-dialogue-rules'
 import { BetaRpcActions } from './gui-bridge/actions/gameplay-rpc-actions'
 import {
   renderFateModal as renderFateModalView,
@@ -496,7 +504,7 @@ export class AuthoritativeGuiBridge {
     },
     setCurrentWeather: weather => {
       this.currentWeather = weather
-      void this.controller.audio.setAmbientLoop(weather === 'clear' ? '' : `ambient:weather-${weather}`)
+      this.syncAreaSoundScheme()
     },
     setTorchLit: lit => {
       this.torchLit = lit
@@ -542,6 +550,9 @@ export class AuthoritativeGuiBridge {
   poisonLevel = 0
   epilogueCompleted = false
   epilogueEndingId: string | null = null
+  inCombatMusicActive = false
+  lastSyncedSoundSchemeKey = ''
+  lastPlayedDialogueVoiceKey = ''
   readonly campaignSlotMemory = new Map<string, Record<string, unknown>>()
   pendingDialogueScriptPromise: Promise<void> | null = null
   activeRetailDialogue: {
@@ -557,6 +568,9 @@ export class AuthoritativeGuiBridge {
       readonly kind: 'npc' | 'pc'
       readonly text: string
       readonly femaleText?: string
+      readonly speechIdText?: string
+      readonly gender?: 0 | 1 | null
+      readonly rawFields?: readonly string[]
       readonly iq: number
       readonly target: number
       readonly conditions?: string
@@ -593,12 +607,13 @@ export class AuthoritativeGuiBridge {
     this.bindKeyboard()
     if (typeof window !== 'undefined') {
       this.controller.audio.setUrlResolver(resolveRetailAudioUrl)
+      void preloadRetailSpeechManifest()
       const unlockOnce = () => {
         void this.controller.audio.unlock().catch(() => {})
       }
       window.addEventListener('pointerdown', unlockOnce, { once: true, passive: true })
       window.addEventListener('keydown', unlockOnce, { once: true, passive: true })
-      void this.controller.audio.setMusicTheme('music:crash-site')
+      this.syncAreaSoundScheme({ areaName: 'Crash Site' })
     }
     this.unsubscribePostRender = this.client.subscribePostRender?.(info => this.drawPortholeFrame(info))
     this.scheduleSync(60)
@@ -1764,11 +1779,51 @@ export class AuthoritativeGuiBridge {
     this.scheduleSync(0)
   }
 
+  syncAreaSoundScheme(options?: {
+    readonly inCombat?: boolean
+    readonly mapId?: string
+    readonly areaName?: string
+  }): void {
+    if (this.disposed) return
+    const clientMap = (this.client as unknown as { map?: { id?: string; name?: string } })?.map
+    const snap = this.controller.viewModel.snapshot
+    const mapId = options?.mapId ?? clientMap?.id ?? clientMap?.name ?? ''
+    const areaName =
+      options?.areaName ??
+      this.retailGameAreas[String(this.currentOverlandAreaId)]?.name ??
+      (this.currentOverlandAreaId === 2 ? 'Crash Site' : mapId)
+    const hour = snap?.worldClock?.hour ?? 10
+    const inCombat = options?.inCombat ?? (this.inCombatMusicActive || Boolean(snap?.combat.active))
+    const scheme = resolveOracleSoundScheme({
+      mapId,
+      areaName,
+      areaId: this.currentOverlandAreaId,
+      hour,
+      inCombat,
+      combatSeed: this.currentOverlandAreaId + this.retailKills,
+      weather: this.currentWeather,
+    })
+    const sig = `${scheme.musicCue}|${scheme.ambientCue}`
+    if (sig === this.lastSyncedSoundSchemeKey) return
+    this.lastSyncedSoundSchemeKey = sig
+    void this.controller.audio.setMusicTheme(scheme.musicCue)
+    void this.controller.audio.setAmbientLoop(scheme.ambientCue)
+  }
+
   triggerRetailEndgameEpilogue(
     endingKind: 'vendigroth-device' | 'kryggirds-falchion' | 'combat' | 'dark-alliance',
   ): void {
     this.epilogueCompleted = true
     this.epilogueEndingId = endingKind
+    this.inCombatMusicActive = false
+    this.lastPlayedDialogueVoiceKey = ''
+    this.controller.audio.stopVoice()
+    void this.controller.audio.setMusicTheme('music:epilogue')
+    void this.controller.audio.setAmbientLoop('')
+    const slideVoice = resolveOracleSlideVoiceCue(endingKind, getLoadedRetailSpeechSet())
+    if (slideVoice) {
+      void this.controller.receiveAudioCue({ version: 52, category: 'voice', soundId: slideVoice })
+    }
     const slides = buildChoiceReactiveEpilogueSlides({
       endingKind,
       heroName: this.heroIdentity.name,
@@ -1831,7 +1886,13 @@ export class AuthoritativeGuiBridge {
 
   openWindow(rawWindowId: ExtendedWindowId | string): void {
     const windowId = this.normalizeWindowAlias(rawWindowId)
-    if (windowId !== 'dialogue') this.activeRetailDialogue = null
+    if (windowId !== 'dialogue') {
+      if (this.activeRetailDialogue) {
+        this.lastPlayedDialogueVoiceKey = ''
+        this.controller.audio.stopVoice()
+      }
+      this.activeRetailDialogue = null
+    }
     this.hideAllModalWidgets()
     this.activeWindow = windowId
     if (
@@ -1921,6 +1982,10 @@ export class AuthoritativeGuiBridge {
       }
     }
     this.hideAllModalWidgets()
+    if (this.activeRetailDialogue) {
+      this.lastPlayedDialogueVoiceKey = ''
+      this.controller.audio.stopVoice()
+    }
     this.activeRetailDialogue = null
     this.activeWindow = 'none'
     this.controller.closeWindows()

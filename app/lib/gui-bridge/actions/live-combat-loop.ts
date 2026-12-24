@@ -29,6 +29,7 @@ import {
   shouldFollowerHeal,
 } from './oracle-follower-progression'
 import { computePursuitStepTile, evaluateOracleNpcHostility } from './oracle-npc-hostility'
+import { resolveOracleCreatureDeathSfx } from './oracle-audio-dialogue-rules'
 
 function estimatePlayerArmorDr(b: AuthoritativeGuiBridge): number {
   const torso = b.localEquippedSlots.get('torso')
@@ -415,6 +416,10 @@ export function stopLiveCombatLoop(b: AuthoritativeGuiBridge): void {
   }
   st.autoAttackTargetId = null
   st.autoAttackBusy = false
+  if (b.inCombatMusicActive) {
+    b.inCombatMusicActive = false
+    b.syncAreaSoundScheme({ inCombat: false })
+  }
 }
 
 async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatState): Promise<void> {
@@ -614,6 +619,7 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
           .catch(() => {})
         b.pushLog(`${enemy.name} stepped onto ${pt.name} and suffered ${pt.hpDamage} damage!`)
         if (eStat.hp <= 0) {
+          playWorldSfx(b, resolveOracleCreatureDeathSfx(enemy.name), enemy.tile)
           const critter = (enemy.ent.critter ?? {}) as { deathTime?: number }
           critter.deathTime = 1
           const eBase = enemy.ent.base as { health?: { damage?: number }; flags?: { add?: (f: string) => void } } | undefined
@@ -854,6 +860,7 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       spawnImpactBurst(b, primaryTarget.tile[0], primaryTarget.tile[1], 'melee')
       spawnFloatingCombatText(b, primaryTarget.tile[0], primaryTarget.tile[1], `-${dmg}`, 'follower')
       if (enemyStat.hp <= 0) {
+        playWorldSfx(b, resolveOracleCreatureDeathSfx(primaryTarget.name), primaryTarget.tile)
         const enemyVis = (
           primaryTarget.ent.visual as
             | { classes?: { current?: { animation?: string; stage?: string; sprite?: { change?: (v: unknown) => Promise<void> } } } }
@@ -875,6 +882,14 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       }
       b.scheduleSync(0)
     }
+  }
+
+  // 5. Dynamic Combat Music Deferral & Restoration (Combat 1..6 vs area SoundScheme)
+  const engagedInRealtimeCombat =
+    Boolean(st.autoAttackTargetId) || hostiles.some(h => h.dist <= 11 && !isEntityDead(h.ent, b))
+  if (engagedInRealtimeCombat !== b.inCombatMusicActive) {
+    b.inCombatMusicActive = engagedInRealtimeCombat
+    b.syncAreaSoundScheme({ inCombat: engagedInRealtimeCombat })
   }
 }
 
@@ -994,6 +1009,7 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
       spawnImpactBurst(b, target.tile[0], target.tile[1], 'melee')
       spawnFloatingCombatText(b, target.tile[0], target.tile[1], `-${dmg}`, 'follower')
       if (enemyStat.hp <= 0) {
+        playWorldSfx(b, resolveOracleCreatureDeathSfx(target.name), target.tile)
         const enemyVis = (
           target.ent.visual as
             | { classes?: { current?: { animation?: string; stage?: string; sprite?: { change?: (v: unknown) => Promise<void> } } } }
