@@ -3,6 +3,7 @@ import type { ArcanumHudController } from '@openarcanum/agate/browser'
 import type GuiWidget from '../../../pods/components/gui-widget/component'
 import type { GameClient } from '../../../types/runtime'
 import { ensureOverlayHost, escapeHtml, setOverlayHtml } from '../dom-helpers'
+import { resolveOracleQuestDisplay } from '../actions/oracle-quest-progression'
 import type { ExtendedWindowId, SelectedHeroIdentity, SummonedConstructAlly } from '../types'
 
 export interface SaveCoopAudioRendererHost {
@@ -223,10 +224,17 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
                 ? '<div class="oa-coop-muted">No shared party quests logged yet.</div>'
                 : sharedQuests
                     .slice(0, 5)
-                    .map(
-                      q =>
-                        `<div class="oa-coop-quest-row"><span>${escapeHtml(q.title)}</span><strong>${escapeHtml(q.status.toUpperCase())}</strong></div>`,
-                    )
+                    .map(q => {
+                      const label = /^quest-\d+$/i.test(q.title.trim())
+                        ? resolveOracleQuestDisplay({
+                            questId: q.title,
+                            rawStatus: q.status,
+                            heroIntelligence: snap?.actor.attributes.intelligence ?? 8,
+                          }).title
+                        : q.title
+                      const dispStatus = q.status === 'failed' ? 'BOTCHED' : q.status.toUpperCase()
+                      return `<div class="oa-coop-quest-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(dispStatus)}</strong></div>`
+                    })
                     .join('')
             }
           </div>

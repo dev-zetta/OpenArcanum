@@ -10,7 +10,11 @@ import {
   resolveRetailQuestLogText,
   resolveRetailStoryStateText,
 } from '../data/archive-lore-catalog'
-import type { ActiveCharacterInjury, CustomMapNote, ExtendedWindowId } from '../types'
+import {
+  buildReactiveTarantianPages,
+  resolveOracleQuestDisplay,
+} from '../actions/oracle-quest-progression'
+import type { ActiveCharacterInjury, CustomMapNote, ExtendedWindowId, WrittenDocumentView } from '../types'
 
 export interface LogbookRendererHost {
   readonly client: GameClient
@@ -34,8 +38,11 @@ export interface LogbookRendererHost {
     readonly reputations: Record<string, string>
     readonly storyStates: Record<string, string>
   }
+  readonly retailQuestStates: ReadonlyMap<number, number>
   readonly retailStoryState: number
   readonly retailXpEarned: number
+  readonly pcAlignment: number
+  readonly heroName: string
   readonly factionStandings?: ReadonlyArray<{
     readonly factionId: string
     readonly factionName: string
@@ -46,13 +53,14 @@ export interface LogbookRendererHost {
   }>
   readonly state: {
     bookPageIndex: number
-    questFilter: 'all' | 'active' | 'completed'
+    questFilter: 'all' | 'active' | 'completed' | 'botched'
   }
   readonly deleteMapNote: (noteId: string) => void
   readonly dispatchGameplay: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
   readonly getEffectiveSkillState: (skillId: string) => { readonly ranks: number; readonly training: 'none' | 'apprentice' | 'expert' | 'master' }
   readonly getKeyringItems: () => readonly ItemRow[]
   readonly openWindow: (win: ExtendedWindowId) => void
+  readonly openWrittenDocument: (doc: WrittenDocumentView) => void
   readonly scheduleSync: (delayMs?: number) => void
   readonly setMapViewMode: (mode: 'world' | 'local') => void
   readonly useMedicalHealSkill: (options?: { readonly neutralizePoison?: boolean }) => Promise<unknown>
@@ -83,55 +91,131 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
   switch (ctx.selectedBookTab) {
     case 'Quest': {
       const heroInt = snap?.actor.attributes.intelligence ?? 8
-      const resolveQuestTitle = (rawTitle: string): { title: string; text: string } => {
-        const m = /^quest-(\d+)$/i.exec(rawTitle.trim())
-        if (m) {
-          const desc =
-            resolveRetailQuestLogText(m[1]!, heroInt) ?? ctx.retailQuestLog.quests[m[1]!]
-          if (desc) return { title: `Quest #${m[1]}`, text: desc }
-        }
-        return { title: rawTitle, text: '' }
+      const archiveLore = getLoadedArchiveLoreSync()
+      const mergedMap = new Map<string, { title: string; status: string; text: string }>()
+
+      for (const [qId, numState] of ctx.retailQuestStates.entries()) {
+        if (numState <= 0) continue
+        const qKey = String(qId)
+        const disp = resolveOracleQuestDisplay({
+          questId: qId,
+          rawNumericState: numState,
+          heroIntelligence: heroInt,
+          normalProse: archiveLore.quests[qKey] ?? ctx.retailQuestLog.quests[qKey],
+          dumbProse: archiveLore.questsDumb[qKey],
+        })
+        mergedMap.set(`quest-${qId}`, {
+          title: disp.title,
+          status: disp.status,
+          text: disp.text,
+        })
       }
-      const allQuests =
-        journalQuests.length > 0
-          ? journalQuests.map(q => ({ title: q.title, status: q.status, text: q.text }))
-          : betaQuests.map(q => {
-              const resolved = resolveQuestTitle(q.title)
-              return { title: resolved.title, status: q.status, text: resolved.text }
-            })
-      const activeQuests = allQuests.filter(q => q.status !== 'completed')
+
+      for (const q of betaQuests) {
+        const key = q.id || q.title
+        if (mergedMap.has(key)) continue
+        const idMatch = /^quest-(\d+)$/i.exec((q.id || q.title).trim())
+        if (idMatch) {
+          const qKey = idMatch[1]!
+          const disp = resolveOracleQuestDisplay({
+            questId: qKey,
+            rawStatus: q.status,
+            heroIntelligence: heroInt,
+            normalProse: resolveRetailQuestLogText(qKey, 8) ?? ctx.retailQuestLog.quests[qKey],
+            dumbProse: archiveLore.questsDumb[qKey],
+          })
+          mergedMap.set(key, {
+            title: q.title && !/^quest-\d+$/i.test(q.title) ? q.title : disp.title,
+            status: disp.status,
+            text: disp.text,
+          })
+        } else {
+          mergedMap.set(key, {
+            title: q.title,
+            status: q.status === 'failed' ? 'botched' : q.status,
+            text: '',
+          })
+        }
+      }
+
+      for (const q of journalQuests) {
+        const key = `journal:${q.title}`
+        if (!mergedMap.has(key)) {
+          mergedMap.set(key, { title: q.title, status: q.status, text: q.text })
+        }
+      }
+
+      const allQuests = [...mergedMap.values()]
+      const activeQuests = allQuests.filter(q => q.status !== 'completed' && q.status !== 'botched')
       const doneQuests = allQuests.filter(q => q.status === 'completed')
+      const botchedQuests = allQuests.filter(q => q.status === 'botched')
+
+      const filterBarHtml = `<div style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap">
+        <button type="button" class="oa-book-pill${ctx.state.questFilter === 'all' ? ' is-active' : ''}" data-qfilter="all">All (${allQuests.length})</button>
+        <button type="button" class="oa-book-pill${ctx.state.questFilter === 'active' ? ' is-active' : ''}" data-qfilter="active">Accepted (${activeQuests.length})</button>
+        <button type="button" class="oa-book-pill${ctx.state.questFilter === 'completed' ? ' is-active' : ''}" data-qfilter="completed">Completed (${doneQuests.length})</button>
+        ${botchedQuests.length > 0 || ctx.state.questFilter === 'botched' ? `<button type="button" class="oa-book-pill${ctx.state.questFilter === 'botched' ? ' is-active' : ''}" data-qfilter="botched">Botched (${botchedQuests.length})</button>` : ''}
+      </div>`
+
+      const leftList =
+        ctx.state.questFilter === 'completed'
+          ? doneQuests
+          : ctx.state.questFilter === 'botched'
+            ? botchedQuests
+            : activeQuests
+
       leftPageHtml =
-        activeQuests.length === 0
-          ? '<p class="oa-book-muted">No active quests recorded yet.</p>'
-          : activeQuests
+        filterBarHtml +
+        (leftList.length === 0
+          ? `<p class="oa-book-muted">No ${ctx.state.questFilter === 'all' ? 'active' : ctx.state.questFilter} quests recorded yet.</p>`
+          : leftList
               .slice(0, 6)
-              .map(
-                q =>
-                  `<div class="oa-book-entry"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`,
-              )
-              .join('')
+              .map(q => {
+                const badge =
+                  q.status === 'botched'
+                    ? ' <span style="color:#8b1e16">[BOTCHED]</span>'
+                    : q.status === 'completed'
+                      ? ' <span style="color:#2b5c2a">[DONE]</span>'
+                      : q.status === 'achieved'
+                        ? ' <span style="color:#6c4c12">[READY]</span>'
+                        : ''
+                const strike = q.status === 'botched' ? ' style="text-decoration:line-through;opacity:0.82"' : ''
+                return `<div class="oa-book-entry"${strike}><strong>${escapeHtml(q.title)}${badge}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`
+              })
+              .join(''))
       const storyState =
         resolveRetailStoryStateText(ctx.retailStoryState) ??
         ctx.retailQuestLog.storyStates[String(ctx.retailStoryState)] ??
         ctx.retailQuestLog.storyStates['0'] ??
         'Having been given the strange ring by Preston Radcliffe, you are currently attempting to find its owner.'
       rightPageHtml =
-        doneQuests.length > 0
-          ? doneQuests
-              .slice(0, 6)
+        (doneQuests.length > 0 && ctx.state.questFilter === 'all'
+          ? `<h5 class="oa-book-subhdr">Completed Quests (${doneQuests.length})</h5>` +
+            doneQuests
+              .slice(0, 4)
               .map(
                 q =>
-                  `<div class="oa-book-entry oa-book-entry--completed"><strong>${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`,
+                  `<div class="oa-book-entry oa-book-entry--completed"><strong>✓ ${escapeHtml(q.title)}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`,
               )
               .join('')
-          : `<div class="oa-book-entry"><strong>Current Story State</strong><p>${escapeHtml(storyState)}</p></div>` +
-            (ctx.recordedRumors.length > 0
-              ? `<div class="oa-book-entry"><strong>Discovered Clues</strong>${ctx.recordedRumors
-                  .slice(-3)
-                  .map(r => `<p>• ${escapeHtml(r)}</p>`)
-                  .join('')}</div>`
-              : '')
+          : '') +
+        (botchedQuests.length > 0 && ctx.state.questFilter === 'all'
+          ? `<h5 class="oa-book-subhdr" style="color:#8b1e16">Botched Quests (${botchedQuests.length})</h5>` +
+            botchedQuests
+              .slice(0, 2)
+              .map(
+                q =>
+                  `<div class="oa-book-entry" style="text-decoration:line-through;color:#6f231c"><strong>✗ ${escapeHtml(q.title)}</strong></div>`,
+              )
+              .join('')
+          : '') +
+        `<div class="oa-book-entry"><strong>Current Story State (#${ctx.retailStoryState})</strong><p>${escapeHtml(storyState)}</p></div>` +
+        (ctx.recordedRumors.length > 0
+          ? `<div class="oa-book-entry"><strong>Discovered Clues &amp; Headlines</strong>${ctx.recordedRumors
+              .slice(-3)
+              .map(r => `<p>• ${escapeHtml(r)}</p>`)
+              .join('')}</div>`
+          : '')
       break
     }
     case 'Note': {
@@ -227,6 +311,7 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
             ? `<p class="oa-book-muted">${Object.keys(archiveLore.factions).length} Arcanum factions tracked (Neutral).</p>`
             : '<p class="oa-book-muted">No faction standings altered yet.</p>'
       rightPageHtml = `<h5 class="oa-book-subhdr">Alignment &amp; Aptitude</h5>
+        <div class="oa-book-entry">Alignment: <strong>${ctx.pcAlignment > 0 ? `+${ctx.pcAlignment} (Good)` : ctx.pcAlignment < 0 ? `${ctx.pcAlignment} (Evil)` : '0 (Neutral)'}</strong></div>
         <div class="oa-book-entry">Aptitude: <strong>${escapeHtml(ctx.controller.viewModel.aptitudeLabel)}</strong></div>
         <div class="oa-book-entry">Fate Points: <strong>${snap?.actor.fatePoints ?? 0}</strong></div>
         <h5 class="oa-book-subhdr" style="margin-top:8px">Faction Standings</h5>
@@ -370,7 +455,7 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
     btn.onclick = e => {
       e.stopPropagation()
       const f = btn.getAttribute('data-qfilter')
-      if (f === 'all' || f === 'active' || f === 'completed') {
+      if (f === 'all' || f === 'active' || f === 'completed' || f === 'botched') {
         ctx.state.questFilter = f
         ctx.scheduleSync(0)
       }
@@ -387,7 +472,11 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
   })
   host.querySelector<HTMLButtonElement>('[data-open-written]')?.addEventListener('click', e => {
     e.stopPropagation()
-    ctx.openWindow('written')
+    ctx.openWrittenDocument({
+      title: 'The Tarantian — Special Edition',
+      kind: 'newspaper',
+      pages: buildReactiveTarantianPages(ctx.retailQuestStates, ctx.retailStoryState, ctx.heroName),
+    })
   })
   host.querySelectorAll<HTMLButtonElement>('[data-apply-bg]').forEach(btn => {
     btn.onclick = e => {

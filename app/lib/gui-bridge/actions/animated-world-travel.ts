@@ -2,6 +2,7 @@
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import type { ActiveOverlandEncounter, ActiveOverlandJourney, WorldMapWaypoint } from '../types'
 import { hideTravelLoadingOverlay, showTravelLoadingOverlay, updateTravelLoadingOverlay } from './travel-loading-overlay'
+import { rollOracleOverlandEncounter } from './oracle-quest-progression'
 
 const activeJourneyTimers = new WeakMap<AuthoritativeGuiBridge, number>()
 
@@ -214,7 +215,36 @@ export function startAnimatedOverlandJourney(
   const destArea = finalWp.areaId !== undefined ? b.retailGameAreas[String(finalWp.areaId)] : null
   const destName = destArea?.name ?? finalWp.label ?? `Wilderness (${finalWp.w} W, ${finalWp.s} S)`
 
-  const encKind = options?.encounterKind ?? (b.retailStoryState >= 1 ? 'molochean' : 'wolves')
+  const snapActor = b.controller.viewModel.snapshot?.actor
+  const prowlingRanks = b.getEffectiveSkillState('prowl').ranks
+  const perception = (snapActor?.attributes.perception ?? 8) + (b.allocatedAttributeBonuses.get('perception') ?? 0)
+  const wearingMolocheanAmulet = [...b.localEquippedSlots.values()].some(
+    it => it.prototypeId === 8179 || it.prototypeId === 2807 || /molochean/i.test(it.label),
+  )
+  const autoRoll =
+    options?.triggerEncounter === undefined
+      ? rollOracleOverlandEncounter({
+          totalDistanceWorld: totalDist,
+          totalHours,
+          storyState: b.retailStoryState,
+          prowlingRanks,
+          perception,
+          wearingMolocheanAmulet,
+        })
+      : null
+  if (autoRoll?.evadedByStealth) {
+    b.pushLog('Your scouting and stealth allowed the party to evade a hostile patrol along the overland trail.')
+  }
+  const encKind =
+    options?.encounterKind ??
+    autoRoll?.encounterKind ??
+    (b.retailStoryState >= 1 && !wearingMolocheanAmulet ? 'molochean' : 'wolves')
+  const triggerAtFrac =
+    options?.triggerEncounter === true
+      ? 0.5
+      : options?.triggerEncounter === false
+        ? null
+        : (autoRoll?.triggerFraction ?? null)
   const journey: ActiveOverlandJourney = {
     id: `journey-${Date.now()}`,
     originW,
@@ -232,7 +262,7 @@ export function startAnimatedOverlandJourney(
     elapsedHours: 0,
     paused: false,
     stoppedByUser: false,
-    triggerEncounterAtFraction: options?.triggerEncounter ? 0.5 : null,
+    triggerEncounterAtFraction: triggerAtFrac,
     encounterKind: encKind,
     trailHistory: [[originW, originS]],
   }

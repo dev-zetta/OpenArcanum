@@ -5,6 +5,11 @@ import type { ItemRow, MerchantState } from '../../../types/runtime'
 import { TROIKA_SKILL_BY_INDEX } from '../data/hud-constants'
 import { creationRaceIndex } from '../../../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import { computeOracleHagglePricing, computeOracleNpcReaction } from '../actions/oracle-social-economy'
+import { getLoadedArchiveLoreSync } from '../data/archive-lore-catalog'
+import {
+  applyOracleAlignmentShift,
+  resolveOracleQuestTransition,
+} from '../actions/oracle-quest-progression'
 
 export function openRetailBarter(b: AuthoritativeGuiBridge, 
   npcName: string,
@@ -457,7 +462,28 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
       const qId = Number(qu[1])
       const qState = Number(qu[2])
       const prev = b.retailQuestStates.get(qId) ?? 0
-      b.retailQuestStates.set(qId, qState)
+      const snapActor = b.controller.viewModel.snapshot?.actor
+      const archiveLore = getLoadedArchiveLoreSync()
+      const qKey = String(qId)
+      const qRes = resolveOracleQuestTransition({
+        questId: qId,
+        prevState: prev,
+        nextState: qState,
+        heroLevel: snapActor?.level ?? 1,
+        heroIntelligence: (snapActor?.attributes.intelligence ?? 8) + (b.allocatedAttributeBonuses.get('intelligence') ?? 0),
+        giverReaction: dlg.reaction,
+        archiveQuestXpByLevel: archiveLore.questXpByLevel,
+        questProse: archiveLore.quests[qKey] ?? b.retailQuestLog.quests[qKey],
+        dumbQuestProse: archiveLore.questsDumb[qKey],
+      })
+      if (!qRes.applied) {
+        continue
+      }
+      b.retailQuestStates.set(qId, qRes.effectiveState)
+      dlg.reaction = qRes.updatedGiverReaction
+      if (qRes.storyStateFloor !== null && b.retailStoryState < qRes.storyStateFloor) {
+        b.retailStoryState = qRes.storyStateFloor
+      }
       if (qId === 1051 && qState >= 2) {
         b.discoveredAreaIds.add(20)
         b.discoveredAreaIds.add(11)
@@ -465,14 +491,52 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
       if (qId === 1139 && qState >= 2) {
         b.syncStoryDrivenWorldEntities()
       }
-      const status = qState >= 4 ? 'completed' : qState >= 2 ? 'accepted' : 'mentioned'
-      void b.dispatchGameplay('update-shared-quest', { questId: `quest-${qId}`, status })
-      if (qState >= 4 && prev < 4) {
-        b.retailXpEarned += 1000
-        void b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: 1000 })
-        b.pushLog(`Completed Quest #${qId} (+1000 XP)!`)
+      const serverStatus =
+        qRes.status === 'botched' ? 'failed' : qRes.status === 'completed' ? 'completed' : 'accepted'
+      void b.dispatchGameplay('update-shared-quest', {
+        questId: `quest-${qId}`,
+        title: qRes.title,
+        status: serverStatus,
+        ...(qRes.xpAwarded > 0 ? { rewardXp: qRes.xpAwarded } : {}),
+      })
+      if (qRes.alignmentDelta !== 0) {
+        const persuasionMaster = b.getEffectiveSkillState('persuasion').training === 'master'
+        const alShift = applyOracleAlignmentShift({
+          currentAlignment: b.pcAlignment,
+          rawDelta: qRes.alignmentDelta,
+          isDirectUiScale: true,
+          recruitedFollowers: b.recruitedNpcNames,
+          persuasionMaster,
+        })
+        b.pcAlignment = alShift.alignment
+        for (const msg of alShift.warnings) b.pushLog(msg)
+        for (const dep of alShift.departedFollowers) {
+          b.recruitedNpcNames.delete(dep)
+          b.recruitedFollowerOrders.delete(dep)
+        }
+      }
+      if (qRes.newspaperHeadline) {
+        const dispatchLine = `The Tarantian: "${qRes.newspaperHeadline.title}"`
+        if (!b.recordedRumors.includes(dispatchLine)) {
+          b.recordedRumors.push(dispatchLine)
+        }
+        if (qRes.newspaperHeadline.reputation) {
+          void b.dispatchGameplay('publish-headline', {
+            title: qRes.newspaperHeadline.title,
+            body: qRes.newspaperHeadline.body,
+            reputation: qRes.newspaperHeadline.reputation,
+          }).catch(() => {})
+        }
+      }
+      if (qRes.status === 'completed') {
+        b.retailXpEarned += qRes.xpAwarded
+        b.pushLog(
+          `Completed "${qRes.title}" (+${qRes.xpAwarded} XP${qRes.alignmentDelta ? `, Alignment ${qRes.alignmentDelta > 0 ? `+${qRes.alignmentDelta}` : qRes.alignmentDelta}` : ''})!`,
+        )
+      } else if (qRes.status === 'botched') {
+        b.pushLog(`Quest Botched: "${qRes.title}" (0 XP).`)
       } else {
-        b.pushLog(`Logbook updated: Quest #${qId} (${status}).`)
+        b.pushLog(`Logbook updated: "${qRes.title}" (${qRes.status}).`)
       }
       continue
     }
@@ -765,7 +829,25 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
     }
     const al = /^al\s*([+-]?\d+)$/i.exec(token)
     if (al) {
-      b.pushLog(`Alignment shifted (${al[1]}).`)
+      const rawDelta = Number(al[1])
+      if (Number.isFinite(rawDelta) && rawDelta !== 0) {
+        const persuasionMaster = b.getEffectiveSkillState('persuasion').training === 'master'
+        const alShift = applyOracleAlignmentShift({
+          currentAlignment: b.pcAlignment,
+          rawDelta,
+          recruitedFollowers: b.recruitedNpcNames,
+          persuasionMaster,
+        })
+        b.pcAlignment = alShift.alignment
+        b.pushLog(
+          `Alignment shifted (${alShift.appliedDelta >= 0 ? `+${alShift.appliedDelta}` : alShift.appliedDelta} → ${alShift.alignment >= 0 ? `+${alShift.alignment}` : alShift.alignment}).`,
+        )
+        for (const msg of alShift.warnings) b.pushLog(msg)
+        for (const dep of alShift.departedFollowers) {
+          b.recruitedNpcNames.delete(dep)
+          b.recruitedFollowerOrders.delete(dep)
+        }
+      }
     }
   }
 }
