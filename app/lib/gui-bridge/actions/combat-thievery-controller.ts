@@ -16,7 +16,12 @@ import {
   spawnImpactBurst,
   spawnProjectileTracer,
 } from './combat-vfx-overlay'
-import { resolveTurnBasedAiRound, startRealtimeAutoAttack, stopRealtimeAutoAttack } from './live-combat-loop'
+import {
+  provokeNpcAndWitnesses,
+  resolveTurnBasedAiRound,
+  startRealtimeAutoAttack,
+  stopRealtimeAutoAttack,
+} from './live-combat-loop'
 import { triggerEntityScript } from './world-script-triggers'
 import { resolveWeaponCombatProfile, rollWeaponProfileDamage } from './weapon-combat-profiles'
 import { computeOracleAttackResolution } from './oracle-combat-math'
@@ -1654,6 +1659,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     stats = { hp: defaultMax, maxHp: defaultMax }
     b.retailCombatStats.set(sourceId, stats)
   }
+  provokeNpcAndWitnesses(b, sourceId, found)
 
   const preWeaponDur = equippedWeapon ? b.getItemDurability(equippedWeapon) : null
   const weaponBrokenBefore = Boolean(preWeaponDur && preWeaponDur.condition <= 0)

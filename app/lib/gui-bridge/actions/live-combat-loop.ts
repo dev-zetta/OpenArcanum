@@ -28,6 +28,7 @@ import {
   shouldFollowerAttack,
   shouldFollowerHeal,
 } from './oracle-follower-progression'
+import { computePursuitStepTile, evaluateOracleNpcHostility } from './oracle-npc-hostility'
 
 function estimatePlayerArmorDr(b: AuthoritativeGuiBridge): number {
   const torso = b.localEquippedSlots.get('torso')
@@ -62,6 +63,11 @@ interface LiveCombatState {
   fleeingEnemies: Set<string>
   lastSpottedAlertAt: Map<string, number>
   charmedEnemies: Map<string, number>
+  provokedNpcIds: Set<string>
+  alertedOrigins: Set<string>
+  alertedFactions: Set<string>
+  aggroAlertedIds: Set<string>
+  lastPursuitAt: Map<string, number>
   groundHazards: ActiveGroundHazard[]
   heroUnconscious: boolean
   invisibilityUntil: number
@@ -85,6 +91,11 @@ function getState(b: AuthoritativeGuiBridge): LiveCombatState {
       fleeingEnemies: new Set(),
       lastSpottedAlertAt: new Map(),
       charmedEnemies: new Map(),
+      provokedNpcIds: new Set(),
+      alertedOrigins: new Set(),
+      alertedFactions: new Set(),
+      aggroAlertedIds: new Set(),
+      lastPursuitAt: new Map(),
       groundHazards: [],
       heroUnconscious: false,
       invisibilityUntil: 0,
@@ -200,6 +211,21 @@ function isEntityDead(ent: Record<string, unknown>, b: AuthoritativeGuiBridge): 
   return anim === 'FallDown' || anim === 'Death'
 }
 
+export function provokeNpcAndWitnesses(
+  b: AuthoritativeGuiBridge,
+  entityId: string,
+  ent?: Record<string, unknown>,
+): void {
+  if (!entityId) return
+  const st = getState(b)
+  st.provokedNpcIds.add(entityId)
+  const npcMeta = ent?.npc as { origin?: string; faction?: string } | undefined
+  const origin = String(npcMeta?.origin ?? '').trim()
+  const faction = String(npcMeta?.faction ?? '').trim()
+  if (origin && origin !== '0') st.alertedOrigins.add(origin)
+  if (faction && faction !== '0') st.alertedFactions.add(faction)
+}
+
 function findHostileMapEntities(
   b: AuthoritativeGuiBridge,
   heroTile: readonly [number, number],
@@ -207,42 +233,95 @@ function findHostileMapEntities(
 ): Array<{ readonly ent: Record<string, unknown>; readonly id: string; readonly name: string; readonly tile: readonly [number, number]; readonly dist: number }> {
   const clientAny = b.client as unknown as {
     map?: { entities?: Array<Record<string, unknown>>; objects?: Array<Record<string, unknown>> }
+    world?: { entityManager?: { entities?: Map<string, unknown> } }
   }
-  const mapEntities = (clientAny.map?.entities ?? clientAny.map?.objects ?? []) as Array<Record<string, unknown>>
+  const mapEntities: Array<Record<string, unknown>> = clientAny.world?.entityManager?.entities
+    ? [...clientAny.world.entityManager.entities.values()].map(v => v as Record<string, unknown>)
+    : ((clientAny.map?.entities ?? clientAny.map?.objects ?? []) as Array<Record<string, unknown>>)
   const followers = new Set<unknown>(b.recruitedFollowerEntities.values())
   const snap = b.controller.viewModel.snapshot as {
+    actor?: {
+      race?: string
+      attributes?: { beauty?: number }
+      reputations?: readonly string[]
+    }
     npcs?: Array<{ id: string; alive?: boolean; hostile?: boolean }>
   } | null
   const serverHostileIds = new Set(
     (snap?.npcs ?? []).filter(n => n.alive !== false && n.hostile === true).map(n => n.id),
   )
+  const st = getState(b)
+  const now = performance.now()
+  const pcBeauty = snap?.actor?.attributes?.beauty ?? 8
+  const pcRace = snap?.actor?.race
+  const pcWearingFormalAttire = b
+    .getUnifiedInventoryItems()
+    .some(it => Boolean(it.equippedSlot) && /smoking jacket|fine suit|elegant dress|fancy dress/i.test(it.label))
+  const pcReputationDelta = (snap?.actor?.reputations ?? []).reduce((sum, r) => {
+    const s = typeof r === 'string' ? r.toLowerCase() : ''
+    if (/hero|savior|champion|friend|blessed/i.test(s)) return sum + 5
+    if (/butcher|murder|criminal|thief|villain|cursed/i.test(s)) return sum - 10
+    return sum
+  }, 0)
 
   const out: Array<{ readonly ent: Record<string, unknown>; readonly id: string; readonly name: string; readonly tile: readonly [number, number]; readonly dist: number }> = []
   for (const ent of mapEntities) {
+    if (clientAny.map && ent.map && ent.map !== clientAny.map) continue
     if (followers.has(ent)) continue
     const base = ent.base as { type?: string; location?: { x?: number; y?: number } } | undefined
     if (!base || base.type !== 'Npc' || !base.location) continue
     if (isEntityDead(ent, b)) continue
     const id = String(ent.sourcePath ?? ent.id ?? '')
     if (!id) continue
-    const name = b.resolveEntityDisplayName(ent)
-    const critter = ent.critter as { flags?: { has?: (f: string) => boolean } | string[] } | undefined
-    const isAnimal = Array.isArray(critter?.flags)
-      ? critter!.flags.includes('Animal')
-      : Boolean(critter?.flags?.has?.('Animal'))
-    const isHostile =
-      serverHostileIds.has(id) ||
-      isAnimal ||
-      /wolf|kite|rat|zombie|skeleton|ghoul|spider|bear|boar|molochean|assassin|stalker|warven|beast|demon|elemental/i.test(
-        name,
-      )
-    if (!isHostile) continue
     const tx = Math.round(base.location.x ?? 0)
     const ty = Math.round(base.location.y ?? 0)
     const dist = Math.hypot(tx - heroTile[0], ty - heroTile[1])
-    if (dist <= maxDist) {
-      out.push({ ent, id, name, tile: [tx, ty], dist })
-    }
+    if (dist > maxDist) continue
+
+    const name = b.resolveEntityDisplayName(ent)
+    if (b.recruitedNpcNames.has(name)) continue
+    const critter = ent.critter as
+      | {
+          flags?: { has?: (f: string) => boolean } | string[]
+          stats?: { alignment?: number }
+          race?: string
+        }
+      | undefined
+    const hasCritterFlag = (flag: string): boolean =>
+      Array.isArray(critter?.flags) ? critter!.flags.includes(flag) : Boolean(critter?.flags?.has?.(flag))
+    const npcMeta = ent.npc as
+      | {
+          reactionBase?: number
+          faction?: string
+          origin?: string
+          socialClass?: string
+        }
+      | undefined
+
+    const hostEval = evaluateOracleNpcHostility({
+      name,
+      serverHostile: serverHostileIds.has(id),
+      isFollower: followers.has(ent) || b.recruitedNpcNames.has(name),
+      isCharmed: (st.charmedEnemies.get(id) ?? 0) > now,
+      killOnSight: hasCritterFlag('KillOnSight') || hasCritterFlag('Kos'),
+      kosOverride: hasCritterFlag('KosOverride'),
+      provoked: st.provokedNpcIds.has(id),
+      reactionBase: npcMeta?.reactionBase,
+      npcAlignment: critter?.stats?.alignment,
+      npcRace: critter?.race,
+      npcFaction: npcMeta?.faction,
+      npcOrigin: npcMeta?.origin,
+      npcSocialClass: npcMeta?.socialClass,
+      alertedOrigins: st.alertedOrigins,
+      alertedFactions: st.alertedFactions,
+      pcBeauty,
+      pcWearingFormalAttire,
+      pcAlignment: b.pcAlignment,
+      pcRace,
+      pcReputationDelta,
+    })
+    if (!hostEval.hostile) continue
+    out.push({ ent, id, name, tile: [tx, ty], dist })
   }
   out.sort((a, c) => a.dist - c.dist)
   return out
@@ -291,7 +370,7 @@ export function stopLiveCombatLoop(b: AuthoritativeGuiBridge): void {
 
 async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatState): Promise<void> {
   const vm = b.controller.viewModel
-  if (b.latestConversation?.status === 'ready') return
+  if (b.latestConversation?.status === 'ready' || b.activeRetailDialogue !== null) return
   const paused = Boolean((b.client as unknown as { pauseState?: { paused?: boolean } }).pauseState?.paused)
   if (paused) return
   if (vm.combatMode !== 'realtime') {
@@ -445,7 +524,7 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
   }
   const prowlSkill = pActor?.skills.prowling
   const worldHour = b.controller.viewModel.snapshot?.worldClock?.hour ?? 12
-  const candidateHostiles = findHostileMapEntities(b, heroTile, 10.5)
+  const candidateHostiles = findHostileMapEntities(b, heroTile, 16)
   const hostiles: typeof candidateHostiles = []
   for (const enemy of candidateHostiles) {
     if ((st.charmedEnemies.get(enemy.id) ?? 0) > now) continue
@@ -512,7 +591,25 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       continue
     }
 
-    if (enemy.dist > profile.attackRange) continue
+    if (enemy.dist > profile.attackRange) {
+      const lastPursuit = st.lastPursuitAt.get(enemy.id) ?? 0
+      if (now - lastPursuit >= 420) {
+        st.lastPursuitAt.set(enemy.id, now)
+        const nextTile = computePursuitStepTile(enemy.tile, heroTile, 1)
+        if (nextTile[0] !== enemy.tile[0] || nextTile[1] !== enemy.tile[1]) {
+          const chaseDir = compassDirectionForDelta(nextTile[0] - enemy.tile[0], nextTile[1] - enemy.tile[1])
+          playTransientAnim(enemy.ent, 'Run', chaseDir, 420)
+          stepEntityToTile(enemy.ent, nextTile)
+          if (!st.aggroAlertedIds.has(enemy.id)) {
+            st.aggroAlertedIds.add(enemy.id)
+            spawnFloatingCombatText(b, nextTile[0], nextTile[1], 'HOSTILE!', 'enemy-hit')
+            b.pushLog(`${enemy.name} spots you and charges!`)
+            b.scheduleSync(0)
+          }
+        }
+      }
+      continue
+    }
     st.lastEnemyAttackAt.set(enemy.id, now)
     const dir = compassDirectionForDelta(heroTile[0] - enemy.tile[0], heroTile[1] - enemy.tile[1])
     playTransientAnim(enemy.ent, 'Attack', dir, 380)
