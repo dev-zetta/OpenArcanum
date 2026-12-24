@@ -74,9 +74,75 @@ export function oracleTechMalfunctionChance(aptitude: number): number {
   return a > 10 ? Math.min(85, Math.floor((a - 10) * 0.9)) : 0
 }
 
-export function oracleSpellFizzleChance(aptitude: number): number {
+export type OracleDamageChannel = 'normal' | 'fire' | 'electrical' | 'poison' | 'magick'
+
+export interface OracleResistanceProfile {
+  readonly damage?: number
+  readonly normal?: number
+  readonly fire?: number
+  readonly electrical?: number
+  readonly poison?: number
+  readonly magic?: number
+  readonly magick?: number
+}
+
+export function inferWeaponDamageChannel(weaponLabel: string | null | undefined): OracleDamageChannel {
+  const l = (weaponLabel ?? '').toLowerCase()
+  if (/pyrotechnic|flamethrower|molotov|incendiary|\bfire\b|\bflame\b|explosive\s*grenade|dynamite/.test(l)) {
+    return 'fire'
+  }
+  if (/shocking|tesla|charged|lightning|electro/.test(l)) {
+    return 'electrical'
+  }
+  if (/envenomed|venom|poison|corrosive|acid/.test(l)) {
+    return 'poison'
+  }
+  if (/spectral|phantasmal/.test(l)) {
+    return 'magick'
+  }
+  return 'normal'
+}
+
+export function inferSpellDamageChannel(college: string, spellName: string): OracleDamageChannel {
+  const c = college.toLowerCase()
+  const n = spellName.toLowerCase()
+  if (c === 'fire' || /fire|hellgate/.test(n)) return 'fire'
+  if (/jolt|lightning/.test(n)) return 'electrical'
+  if (/poison|plague/.test(n)) return 'poison'
+  if (/stone throw/.test(n)) return 'normal'
+  return 'magick'
+}
+
+export function resolveTargetChannelResistance(
+  channel: OracleDamageChannel,
+  profile?: OracleResistanceProfile | null,
+  fallbackNormal = 0,
+): number {
+  if (!profile) return channel === 'normal' ? clamp(Math.trunc(fallbackNormal), -100, 95) : 0
+  const raw =
+    channel === 'fire'
+      ? (profile.fire ?? 0)
+      : channel === 'electrical'
+        ? (profile.electrical ?? 0)
+        : channel === 'poison'
+          ? (profile.poison ?? 0)
+          : channel === 'magick'
+            ? (profile.magick ?? profile.magic ?? 0)
+            : (profile.normal ?? profile.damage ?? fallbackNormal)
+  return clamp(Math.trunc(raw), -100, 95)
+}
+
+export function computeOraclePerHitXp(damageDealt: number, targetLevel = 1): number {
+  if (!Number.isFinite(damageDealt) || damageDealt <= 0) return 0
+  const lvlScale = Math.max(1, Math.min(50, Math.trunc(targetLevel || 1)))
+  return Math.max(1, Math.round(damageDealt * (0.5 + lvlScale * 0.25)))
+}
+
+export function oracleSpellFizzleChance(aptitude: number, spellTier = 1): number {
   const a = clamp(Math.trunc(aptitude), -100, 100)
-  return a < -10 ? Math.min(85, Math.floor((-a - 10) * 0.9)) : 0
+  if (a >= -10) return 0
+  const tierBonus = Math.max(0, Math.min(4, Math.trunc(spellTier) - 1)) * 4
+  return Math.min(90, Math.floor((-a - 10) * 0.9) + tierBonus)
 }
 
 export interface OracleAttackInput {
@@ -197,6 +263,8 @@ export interface OracleSpellInput {
   readonly baseDamage: number
   readonly casterAptitude: number
   readonly targetMagicResistance: number
+  readonly targetChannelResistance?: number
+  readonly spellTier?: number
   readonly targetAptitude?: number
   readonly roll0to99?: number
 }
@@ -210,7 +278,7 @@ export interface OracleSpellResult {
 }
 
 export function computeOracleSpellResolution(input: OracleSpellInput): OracleSpellResult {
-  const fizzleChance = oracleSpellFizzleChance(input.casterAptitude)
+  const fizzleChance = oracleSpellFizzleChance(input.casterAptitude, input.spellTier ?? 1)
   const roll = input.roll0to99 !== undefined ? clamp(Math.trunc(input.roll0to99), 0, 99) : Math.floor(Math.random() * 100)
   if (fizzleChance > 0 && roll < fizzleChance) {
     return {
@@ -225,7 +293,9 @@ export function computeOracleSpellResolution(input: OracleSpellInput): OracleSpe
   const maScalePercent = Math.max(50, oracleItemEffectivenessPercent(100, input.casterAptitude))
   const scaled = Math.max(1, trunc((input.baseDamage * maScalePercent) / 100))
   const techTargetMr = (input.targetAptitude ?? 0) < 0 ? Math.min(95, Math.abs(Math.trunc(input.targetAptitude ?? 0))) : 0
-  const effectiveMagicResistance = Math.min(95, Math.max(input.targetMagicResistance, techTargetMr))
+  const baseRes =
+    typeof input.targetChannelResistance === 'number' ? input.targetChannelResistance : input.targetMagicResistance
+  const effectiveMagicResistance = Math.min(95, Math.max(baseRes, techTargetMr))
   const finalDamage = oracleResistedDamage(scaled, effectiveMagicResistance, false)
   return {
     fizzled: false,

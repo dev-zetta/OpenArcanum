@@ -50,22 +50,39 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
   const sharedQuests = snap?.sharedQuests ?? []
   const companions = [...ctx.recruitedNpcNames]
   const summons = ctx.summonedAllies
+  const hostRules = snap?.hostRules ?? {
+    gameType: 'cooperative',
+    allowPlayerKilling: false,
+    friendlyFireDamage: false,
+    realtimeOnly: false,
+    minLevel: 1,
+    maxLevel: 50,
+    maxPlayers: 16,
+  }
+  const partyMembers = new Set(snap?.partyMemberIds ?? [snap?.actor.actorId ?? '0'])
 
   const peersHtml =
     peers.length > 0
       ? peers
           .map(p => {
             const isSelf = p.actorId === snap?.actor.actorId
+            const inMyParty = partyMembers.has(p.actorId) && partyMembers.size > 1
             return `
           <div class="oa-coop-member-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-              <div><strong>${escapeHtml(p.displayName)}</strong> <span class="oa-coop-badge">${isSelf ? 'Host / You' : 'Co-op Peer'}</span></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+              <div><strong>${escapeHtml(p.displayName)}</strong> <span class="oa-coop-badge">${isSelf ? 'Host / You' : inMyParty ? '✓ Party Member' : 'Player'}</span></div>
               ${
                 isSelf
                   ? ''
-                  : `<div style="display:flex;gap:4px">
+                  : `<div style="display:flex;gap:4px;flex-wrap:wrap">
+                      <button type="button" class="oa-coop-btn" style="padding:1px 6px;font-size:10px" data-coop-party-toggle="${escapeHtml(p.actorId)}" data-in-party="${inMyParty ? '1' : '0'}">${inMyParty ? 'Disband' : '+ Join Party'}</button>
                       <button type="button" class="oa-coop-btn" style="padding:1px 6px;font-size:10px" data-coop-open-trade="${escapeHtml(p.actorId)}" data-coop-peer-name="${escapeHtml(p.displayName)}">⇄ Trade</button>
                       <button type="button" class="oa-coop-btn" style="padding:1px 6px;font-size:10px" data-coop-gift-gold="${escapeHtml(p.actorId)}" data-coop-peer-name="${escapeHtml(p.displayName)}">Gift 50g</button>
+                      ${
+                        hostRules.allowPlayerKilling && (!inMyParty || hostRules.gameType === 'free-for-all')
+                          ? `<button type="button" class="oa-coop-btn" style="padding:1px 6px;font-size:10px;border-color:#b4473a;color:#ff9e8e" data-coop-pvp-attack="${escapeHtml(p.actorId)}">⚔ Duel</button>`
+                          : ''
+                      }
                     </div>`
               }
             </div>
@@ -143,12 +160,12 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
                 <button type="button" class="oa-coop-btn" style="padding:0 5px;font-size:10px;margin-left:4px" data-trade-add-gold="25">+25g</button>
                 <button type="button" class="oa-coop-btn" style="padding:0 5px;font-size:10px" data-trade-reset-gold="1">0g</button>
               </div>
-              <div style="margin-top:4px">Items: ${myOffer.itemLabels.length > 0 ? escapeHtml(myOffer.itemLabels.join(', ')) : '<em>none</em>'}</div>
+              <div style="margin-top:4px">Items: ${myOffer.itemLabels.length > 0 ? escapeHtml(myOffer.itemLabels.join(', ')) : '<em>none</em>'}${typeof myOffer.totalWeight === 'number' && myOffer.totalWeight > 0 ? ` <span class="oa-coop-muted">(${myOffer.totalWeight} st)</span>` : ''}</div>
             </div>
             <div style="background:rgba(0,0,0,0.35);padding:6px;border:1px solid #6b532f">
               <div><strong>${escapeHtml(theirOffer.actorName)}'s Offer</strong> ${theirOffer.ready ? '<span class="oa-coop-badge">✓ LOCKED</span>' : '<span class="oa-coop-muted">(editing)</span>'}</div>
               <div>Gold: <strong>${theirOffer.gold}g</strong></div>
-              <div style="margin-top:4px">Items: ${theirOffer.itemLabels.length > 0 ? escapeHtml(theirOffer.itemLabels.join(', ')) : '<em>none</em>'}</div>
+              <div style="margin-top:4px">Items: ${theirOffer.itemLabels.length > 0 ? escapeHtml(theirOffer.itemLabels.join(', ')) : '<em>none</em>'}${typeof theirOffer.totalWeight === 'number' && theirOffer.totalWeight > 0 ? ` <span class="oa-coop-muted">(${theirOffer.totalWeight} st)</span>` : ''}</div>
             </div>
           </div>
           <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">
@@ -156,7 +173,12 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
               .slice(0, 6)
               .map(it => {
                 const offered = myOffer.itemIds.includes(it.id)
-                return `<button type="button" class="oa-coop-btn" style="padding:1px 6px;font-size:10px;${offered ? 'border-color:#e8c468;color:#f4d258' : ''}" data-trade-toggle-item="${escapeHtml(it.id)}">${offered ? '✓ ' : '+ '}${escapeHtml(it.name)}</button>`
+                const offeredQty = myOffer.itemQuantities?.[it.id] ?? it.quantity
+                return `<button type="button" class="oa-coop-btn" style="padding:1px 6px;font-size:10px;${offered ? 'border-color:#e8c468;color:#f4d258' : ''}" data-trade-toggle-item="${escapeHtml(it.id)}">${offered ? '✓ ' : '+ '}${escapeHtml(it.name)}${it.quantity > 1 ? ` (${offered ? `${offeredQty}/` : ''}${it.quantity})` : ''}</button>${
+                  offered && it.quantity > 1
+                    ? `<button type="button" class="oa-coop-btn" style="padding:1px 5px;font-size:10px" data-trade-step-qty="${escapeHtml(it.id)}" data-cur-qty="${offeredQty}" data-max-qty="${it.quantity}" title="Cycle stack quantity">±Qty</button>`
+                    : ''
+                }`
               })
               .join('')}
           </div>
@@ -182,6 +204,15 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
           ${followersHtml}
         </div>
         <div class="oa-coop-panel">
+          <h4>Multiplayer Host Options (Arcanum 1.0.7.4)</h4>
+          <div class="oa-coop-vote-box" style="margin-bottom:8px">
+            <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+              <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px" data-mp-cycle-gametype="${escapeHtml(hostRules.gameType)}">Mode: ${escapeHtml(hostRules.gameType.toUpperCase())}</button>
+              <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px;${hostRules.allowPlayerKilling ? 'border-color:#c85242;color:#ff9e8e' : ''}" data-mp-toggle-pk="${hostRules.allowPlayerKilling ? '0' : '1'}">Player Killing: ${hostRules.allowPlayerKilling ? 'ON' : 'OFF'}</button>
+              <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px;${hostRules.friendlyFireDamage ? 'border-color:#d89c42;color:#ffd08a' : ''}" data-mp-toggle-ff="${hostRules.friendlyFireDamage ? '0' : '1'}">Friendly Fire: ${hostRules.friendlyFireDamage ? 'ON' : 'OFF'}</button>
+            </div>
+            <div class="oa-coop-muted" style="margin-top:4px">Vicinity Party XP Split: equal share within 24 tiles · Players immune to Charm/Dominate Will.</div>
+          </div>
           <h4>Shared Dialogue Voting &amp; Camp Sync</h4>
           ${voteHtml}
           <div style="margin-top:8px">${restHtml}</div>
@@ -274,6 +305,65 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
       if (!iid) return
       void ctx
         .dispatchGameplay('trade-offer', { toggleItemId: iid })
+        .then(() => ctx.scheduleSync(0))
+        .catch(() => {})
+    }
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-trade-step-qty]').forEach(btn => {
+    btn.onclick = () => {
+      const iid = btn.getAttribute('data-trade-step-qty')
+      const cur = Number(btn.getAttribute('data-cur-qty') ?? '1')
+      const max = Math.max(1, Number(btn.getAttribute('data-max-qty') ?? '1'))
+      if (!iid) return
+      const nextQty = cur >= max ? 1 : cur + 1
+      void ctx
+        .dispatchGameplay('trade-offer', { setItemQuantity: { itemId: iid, quantity: nextQty } })
+        .then(() => ctx.scheduleSync(0))
+        .catch(() => {})
+    }
+  })
+  host.querySelector<HTMLButtonElement>('[data-mp-cycle-gametype]')?.addEventListener('click', e => {
+    const cur = (e.currentTarget as HTMLElement).getAttribute('data-mp-cycle-gametype') ?? 'cooperative'
+    const next = cur === 'cooperative' ? 'free-for-all' : cur === 'free-for-all' ? 'roleplay' : 'cooperative'
+    void ctx
+      .dispatchGameplay('mp-set-host-rules', {
+        gameType: next,
+        ...(next === 'free-for-all' ? { allowPlayerKilling: true } : {}),
+      })
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
+  host.querySelector<HTMLButtonElement>('[data-mp-toggle-pk]')?.addEventListener('click', e => {
+    const enable = (e.currentTarget as HTMLElement).getAttribute('data-mp-toggle-pk') === '1'
+    void ctx
+      .dispatchGameplay('mp-set-host-rules', { allowPlayerKilling: enable })
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
+  host.querySelector<HTMLButtonElement>('[data-mp-toggle-ff]')?.addEventListener('click', e => {
+    const enable = (e.currentTarget as HTMLElement).getAttribute('data-mp-toggle-ff') === '1'
+    void ctx
+      .dispatchGameplay('mp-set-host-rules', { friendlyFireDamage: enable })
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-coop-party-toggle]').forEach(btn => {
+    btn.onclick = () => {
+      const pid = btn.getAttribute('data-coop-party-toggle')
+      const inParty = btn.getAttribute('data-in-party') === '1'
+      if (!pid) return
+      void ctx
+        .dispatchGameplay(inParty ? 'mp-party-disband' : 'mp-party-join', { targetActorId: pid })
+        .then(() => ctx.scheduleSync(0))
+        .catch(() => {})
+    }
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-coop-pvp-attack]').forEach(btn => {
+    btn.onclick = () => {
+      const pid = btn.getAttribute('data-coop-pvp-attack')
+      if (!pid) return
+      void ctx
+        .dispatchGameplay('pvp-attack', { targetActorId: pid })
         .then(() => ctx.scheduleSync(0))
         .catch(() => {})
     }

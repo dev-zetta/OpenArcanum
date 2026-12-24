@@ -229,8 +229,13 @@ export default class MagickCastingEngine {
   readonly #itemMana = new Map<string, { current: number; max: number }>()
   #nextInstance = 1
 
-  learnSpell(actorId: string, spellId: number, willpower: number): void {
+  learnSpell(actorId: string, spellId: number, willpower: number, intelligence = 8): void {
     const spell = getCollegeSpell(spellId)
+    if (intelligence < 5) {
+      throw Object.assign(new Error(`Cannot learn ${spell.name}: Intelligence must be at least 5`), {
+        code: 'INSUFFICIENT_INTELLIGENCE',
+      })
+    }
     if (willpower < spell.willpowerRequired) {
       throw Object.assign(new Error(`${spell.name} requires Willpower ${spell.willpowerRequired}`), {
         code: 'INSUFFICIENT_WILLPOWER',
@@ -298,7 +303,7 @@ export default class MagickCastingEngine {
         code: 'INSUFFICIENT_FATIGUE',
       })
     }
-    const maxSlots = Math.max(1, Math.floor(req.casterIntelligence / 4))
+    const maxSlots = Math.max(0, Math.floor(req.casterIntelligence / 4))
     const active = this.#maintained.get(req.casterActorId) ?? []
     if (spell.maintained && active.length >= maxSlots) {
       throw Object.assign(new Error(`Maintained spell limit (${maxSlots}) reached`), {
@@ -309,8 +314,10 @@ export default class MagickCastingEngine {
     const remainingFatigue = req.casterFatigue - fatigueCost
     const collapsedUnconscious = remainingFatigue <= 0
     const interference = evaluateAptitudeInterference(req.casterAptitude)
+    const tierFizzleBonus = interference.spellCriticalFailurePercent > 0 ? (spell.tier - 1) * 4 : 0
+    const effectiveFizzlePct = Math.min(95, interference.spellCriticalFailurePercent + tierFizzleBonus)
     // Failed cast still pays fatigue cost & consumes scroll.
-    if (req.roll0to99 < interference.spellCriticalFailurePercent) {
+    if (req.roll0to99 < effectiveFizzlePct) {
       if (collapsedUnconscious) this.dropAllMaintained(req.casterActorId)
       return Object.freeze({
         ok: true,

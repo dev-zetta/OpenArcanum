@@ -236,7 +236,9 @@ export interface BetaPlayerTradeOfferSnapshot {
   readonly actorName: string
   readonly gold: number
   readonly itemIds: readonly string[]
+  readonly itemQuantities?: Readonly<Record<string, number>>
   readonly itemLabels: readonly string[]
+  readonly totalWeight?: number
   readonly ready: boolean
 }
 
@@ -247,6 +249,16 @@ export interface BetaPlayerTradeSnapshot {
   readonly partner: BetaPlayerTradeOfferSnapshot
 }
 
+export interface BetaMultiplayerHostRulesSnapshot {
+  readonly gameType: 'cooperative' | 'free-for-all' | 'roleplay'
+  readonly allowPlayerKilling: boolean
+  readonly friendlyFireDamage: boolean
+  readonly realtimeOnly: boolean
+  readonly minLevel: number
+  readonly maxLevel: number
+  readonly maxPlayers: number
+}
+
 export interface GameplaySnapshot {
   readonly actor: BetaActorSnapshot
   readonly combat: BetaTurnBasedSnapshot
@@ -255,6 +267,8 @@ export interface GameplaySnapshot {
   readonly visibleTraps: readonly BetaVisibleTrapSnapshot[]
   readonly activeDialogue: BetaCoopDialogueSnapshot | null
   readonly activeTrade?: BetaPlayerTradeSnapshot | null
+  readonly hostRules?: BetaMultiplayerHostRulesSnapshot
+  readonly partyMemberIds?: readonly string[]
   readonly sharedQuests: readonly {
     readonly id: string
     readonly title: string

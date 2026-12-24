@@ -52,6 +52,16 @@ interface ActiveGroundHazard {
   readonly label: string
 }
 
+interface DeployedPlayerTrap {
+  readonly id: string
+  readonly name: string
+  readonly tile: readonly [number, number]
+  readonly radiusTiles: number
+  readonly hpDamage: number
+  readonly immobilizeMs: number
+  armed: boolean
+}
+
 interface LiveCombatState {
   timerId: number | null
   autoAttackTargetId: string | null
@@ -69,6 +79,7 @@ interface LiveCombatState {
   aggroAlertedIds: Set<string>
   lastPursuitAt: Map<string, number>
   groundHazards: ActiveGroundHazard[]
+  deployedPlayerTraps: DeployedPlayerTrap[]
   heroUnconscious: boolean
   invisibilityUntil: number
   hasteUntil: number
@@ -97,6 +108,7 @@ function getState(b: AuthoritativeGuiBridge): LiveCombatState {
       aggroAlertedIds: new Set(),
       lastPursuitAt: new Map(),
       groundHazards: [],
+      deployedPlayerTraps: [],
       heroUnconscious: false,
       invisibilityUntil: 0,
       hasteUntil: 0,
@@ -126,6 +138,43 @@ export function registerSpellGroundHazard(
 export function markEnemyCharmed(b: AuthoritativeGuiBridge, enemyId: string, durationMs = 20000): void {
   const st = getState(b)
   st.charmedEnemies.set(enemyId, performance.now() + durationMs)
+}
+
+export function registerDeployedPlayerTrap(
+  b: AuthoritativeGuiBridge,
+  trap: {
+    readonly id: string
+    readonly name: string
+    readonly tile: readonly [number, number]
+    readonly radiusTiles: number
+    readonly hpDamage: number
+    readonly immobilizeMs: number
+  },
+): void {
+  const st = getState(b)
+  st.deployedPlayerTraps.push({ ...trap, armed: true })
+  startLiveCombatLoop(b)
+}
+
+export function triggerNearestTrapWithSpringer(
+  b: AuthoritativeGuiBridge,
+  originTile: readonly [number, number],
+  maxRadiusTiles = 6,
+): { readonly triggered: boolean; readonly label?: string } {
+  const st = getState(b)
+  for (const pt of st.deployedPlayerTraps) {
+    if (!pt.armed) continue
+    if (Math.hypot(pt.tile[0] - originTile[0], pt.tile[1] - originTile[1]) <= maxRadiusTiles) {
+      pt.armed = false
+      return { triggered: true, label: pt.name }
+    }
+  }
+  for (const tid of [...b.spottedWorldTrapIds]) {
+    b.spottedWorldTrapIds.delete(tid)
+    b.disarmedWorldTrapIds.add(tid)
+    return { triggered: true, label: 'Spotted Floor Trap' }
+  }
+  return { triggered: false }
 }
 
 export function setHeroTacticalBuff(
@@ -528,6 +577,55 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
   const hostiles: typeof candidateHostiles = []
   for (const enemy of candidateHostiles) {
     if ((st.charmedEnemies.get(enemy.id) ?? 0) > now) continue
+    // Sanctuary (White Necromantic Tier 4) repels undead & demonic attackers while maintained
+    const hasSanctuary = (pActor?.maintainedSpells ?? []).some(ms => Number(ms.spellId) === 63)
+    if (hasSanctuary && /zombie|skeleton|ghoul|lich|undead|demon|fiend|spirit|ghost/i.test(enemy.name)) {
+      continue
+    }
+    // Check player-deployed Mechanical Traps (Spike Trap / Bear Trap)
+    for (const pt of st.deployedPlayerTraps) {
+      if (!pt.armed) continue
+      if (Math.hypot(enemy.tile[0] - pt.tile[0], enemy.tile[1] - pt.tile[1]) <= pt.radiusTiles) {
+        pt.armed = false
+        let eStat = b.retailCombatStats.get(enemy.id)
+        if (!eStat) {
+          eStat = { hp: 18, maxHp: 18 }
+          b.retailCombatStats.set(enemy.id, eStat)
+        }
+        eStat.hp = Math.max(0, eStat.hp - pt.hpDamage)
+        playWorldSfx(b, 'sfx:trap-trigger', pt.tile)
+        spawnImpactBurst(b, pt.tile[0], pt.tile[1], 'melee')
+        flashActorSprite(enemy.ent, 0xff4422, 220)
+        spawnFloatingCombatText(b, enemy.tile[0], enemy.tile[1], `SNAP! -${pt.hpDamage}`, 'crit')
+        if (pt.immobilizeMs > 0 && eStat.hp > 0) {
+          b.retailEnemyStatuses.set(enemy.id, {
+            ...(b.retailEnemyStatuses.get(enemy.id) ?? {}),
+            stunnedUntil: now + pt.immobilizeMs,
+          })
+          spawnFloatingCombatText(b, enemy.tile[0], enemy.tile[1], 'TRAPPED!', 'status', { offsetY: -22, delayMs: 90 })
+        }
+        void b
+          .dispatchGameplay('deploy-mechanical-trap', {
+            action: 'trigger',
+            trapId: pt.id,
+            trapName: pt.name,
+            targetName: enemy.name,
+          })
+          .catch(() => {})
+        b.pushLog(`${enemy.name} stepped onto ${pt.name} and suffered ${pt.hpDamage} damage!`)
+        if (eStat.hp <= 0) {
+          const critter = (enemy.ent.critter ?? {}) as { deathTime?: number }
+          critter.deathTime = 1
+          const eBase = enemy.ent.base as { health?: { damage?: number }; flags?: { add?: (f: string) => void } } | undefined
+          if (eBase?.health) eBase.health.damage = 32000
+          eBase?.flags?.add?.('Flat')
+          eBase?.flags?.add?.('NoBlock')
+          b.pushLog(`${pt.name} slew ${enemy.name}!`)
+        }
+        b.scheduleSync(0)
+      }
+    }
+    if (isEntityDead(enemy.ent, b)) continue
     const stat = b.retailCombatStats.get(enemy.id)
     const profile = classifyNpcCombatProfile(enemy.name, stat?.maxHp ?? 16)
     const det = evaluateOracleProwlDetection({

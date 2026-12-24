@@ -24,7 +24,13 @@ import {
 } from './live-combat-loop'
 import { triggerEntityScript } from './world-script-triggers'
 import { resolveWeaponCombatProfile, rollWeaponProfileDamage } from './weapon-combat-profiles'
-import { computeOracleAttackResolution } from './oracle-combat-math'
+import {
+  computeOracleAttackResolution,
+  computeOraclePerHitXp,
+  inferWeaponDamageChannel,
+  resolveTargetChannelResistance,
+  type OracleResistanceProfile,
+} from './oracle-combat-math'
 import { computeOracleBackstab, rollOracleCritHitEffect } from './oracle-combat-mechanics'
 import {
   evaluateOracleDisarmTrapOutcome,
@@ -1751,7 +1757,13 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
         : weaponProfile.rangedKind === 'thrown'
           ? (skills.throwing?.ranks ?? 0)
           : (skills.melee?.ranks ?? 0)
-  const targetBaseMeta = found.base as { armorClass?: number; resistance?: { damage?: number } } | undefined
+  const targetBaseMeta = found.base as { armorClass?: number; resistance?: OracleResistanceProfile } | undefined
+  const wepChannel = inferWeaponDamageChannel(weaponName)
+  const targetChannelRes = resolveTargetChannelResistance(
+    wepChannel,
+    targetBaseMeta?.resistance,
+    targetBaseMeta?.resistance?.damage ?? 0,
+  )
   const oracleAtk = computeOracleAttackResolution({
     baseMinDamage: weaponProfile.minDamage,
     baseMaxDamage: weaponProfile.maxDamage,
@@ -1766,7 +1778,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     attackerIntelligence: attrs?.intelligence ?? 8,
     attackerAptitude: actorSnap?.aptitude ?? 0,
     targetArmorClass: targetBaseMeta?.armorClass ?? 0,
-    targetNormalResistance: targetBaseMeta?.resistance?.damage ?? 0,
+    targetNormalResistance: targetChannelRes,
     targetDodgeRanks: 0,
     targetDexterity: 8,
     calledShotZone: calledZone,
@@ -2108,7 +2120,8 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
         const oid = String(rec.sourcePath ?? rec.id ?? '')
         if (!oid) continue
         const oName = b.resolveEntityDisplayName(rec)
-        if (b.recruitedNpcNames.has(oName)) continue
+        const allowFF = b.controller.viewModel.snapshot?.hostRules?.friendlyFireDamage === true
+        if (!allowFF && b.recruitedNpcNames.has(oName)) continue
         let oStat = b.retailCombatStats.get(oid)
         if (!oStat) {
           oStat = { hp: 18, maxHp: 18 }
@@ -2182,10 +2195,16 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   }
 
   let killed = false
-  let xpAwarded = 0
+  const targetLvl = critter.stats?.level ?? 1
+  const perHitXp = heroDamage > 0 ? computeOraclePerHitXp(heroDamage, targetLvl) : 0
+  let xpAwarded = perHitXp
+  if (stats.hp > 0 && perHitXp > 0) {
+    b.retailXpEarned += perHitXp
+    void b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: perHitXp }).catch(() => {})
+  }
   if (stats.hp <= 0) {
     killed = true
-    xpAwarded = isAnimal ? 65 : 110
+    xpAwarded = (isAnimal ? 65 : 110) + perHitXp
     spawnFloatingCombatText(b, tx, ty, `+${xpAwarded} XP`, 'xp', { offsetY: -26, delayMs: 220 })
     b.retailKills++
     b.retailXpEarned += xpAwarded

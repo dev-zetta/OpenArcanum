@@ -74,3 +74,57 @@ export function matchesAmmoInventoryLabel(
   if (ammoKind === 'charge') return /\bcharge|battery|cell/i.test(label)
   return /\bfuel|gasoline|napalm/i.test(label)
 }
+
+/**
+ * Original Arcanum 1.0.7.4 Two-Handed Weapon paperdoll rule:
+ * Bows, rifles/heavy firearms, staves/rods, and heavy two-handed melee weapons
+ * require both hands and cannot be equipped simultaneously with a Shield.
+ */
+export function isTwoHandedWeapon(label: string | null | undefined): boolean {
+  if (!label) return false
+  const l = label.toLowerCase().trim()
+  if (/\bbow\b|longbow|shortbow|compound\s*bow/.test(l)) return true
+  if (
+    /rifle|musket|shotgun|blunderbuss|hand\s*cannon|repeater|looking[\s-]*glass|mechanized\s*gun|elephant\s*gun|tesla\s*gun|pyrotechnic\s*gun|flamethrower|acid\s*gun|tranquilizer\s*gun|bronwyck|warbringer/.test(
+      l,
+    )
+  ) {
+    return true
+  }
+  if (/\bstaff\b|quarterstaff|tesla\s*rod/.test(l)) return true
+  if (
+    /great\s*sword|greatsword|claymore|two[\s-]*handed|battle\s*axe|great\s*axe|halberd|warhammer|great\s*hammer|\bmaul\b|scythe|pitchfork/.test(
+      l,
+    )
+  ) {
+    return true
+  }
+  return false
+}
+
+export function resolveTwoHandedShieldConflict(options: {
+  readonly equippingSlot: string
+  readonly equippingLabel: string
+  readonly currentWeaponLabel?: string | null
+  readonly hasShieldEquipped: boolean
+}): {
+  readonly unequipShield: boolean
+  readonly unequipWeapon: boolean
+  readonly reason?: string
+} {
+  if (options.equippingSlot === 'weapon' && isTwoHandedWeapon(options.equippingLabel) && options.hasShieldEquipped) {
+    return {
+      unequipShield: true,
+      unequipWeapon: false,
+      reason: `${options.equippingLabel} requires two hands — unequipped shield.`,
+    }
+  }
+  if (options.equippingSlot === 'shield' && isTwoHandedWeapon(options.currentWeaponLabel)) {
+    return {
+      unequipShield: false,
+      unequipWeapon: true,
+      reason: `Equipping ${options.equippingLabel} unequipped two-handed weapon ${options.currentWeaponLabel}.`,
+    }
+  }
+  return { unequipShield: false, unequipWeapon: false }
+}

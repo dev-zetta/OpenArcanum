@@ -32,12 +32,29 @@ import {
   syncMaintainedSpellAura,
 } from './combat-vfx-overlay'
 import { triggerEntityScript } from './world-script-triggers'
-import { computeOracleSpellResolution } from './oracle-combat-math'
+import {
+  computeOraclePerHitXp,
+  computeOracleSpellResolution,
+  inferSpellDamageChannel,
+  resolveTargetChannelResistance,
+  type OracleResistanceProfile,
+} from './oracle-combat-math'
 import { classifyTacticalSpellEffect } from './oracle-combat-mechanics'
-import { markEnemyCharmed, registerSpellGroundHazard, setHeroTacticalBuff } from './live-combat-loop'
+import {
+  markEnemyCharmed,
+  registerDeployedPlayerTrap,
+  registerSpellGroundHazard,
+  setHeroTacticalBuff,
+  triggerNearestTrapWithSpringer,
+} from './live-combat-loop'
 import { resurrectFallenPlayer } from './oracle-death-resurrection'
-import { evaluateArmorSizeCompatibility, evaluateWeaponMinStrength } from './oracle-equipment-rules'
+import {
+  evaluateArmorSizeCompatibility,
+  evaluateWeaponMinStrength,
+  resolveTwoHandedShieldConflict,
+} from './oracle-equipment-rules'
 import { resolveOracleConsumableEffect } from './oracle-timed-effects'
+import { classifyCraftedDevice, evaluateThrownDeviceAttack } from './oracle-crafted-devices'
 
 function resolveArmorAppearanceKey(label: string | null | undefined): string {
   if (!label) return 'Underwear'
@@ -483,6 +500,236 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     found.prototypeId === 2008 ||
     lower.includes('kryggird') ||
     lower.includes('falchion')
+
+  // Crafted Explosives, Chemistry Vials, Mechanical Floor Traps & Field Tools
+  const craftedDevice = classifyCraftedDevice(found.label)
+  if (craftedDevice) {
+    const consumeOneDevice = () => {
+      const lIdx = b.lootedRetailItems.findIndex(i => i.id === found.id)
+      if (lIdx >= 0) {
+        const curQty = b.lootedRetailItems[lIdx]?.quantity ?? 1
+        if (curQty > 1) b.lootedRetailItems[lIdx] = { ...b.lootedRetailItems[lIdx]!, quantity: curQty - 1 }
+        else b.lootedRetailItems.splice(lIdx, 1)
+      } else {
+        b.consumedShopQuantities.set(found.id, (b.consumedShopQuantities.get(found.id) ?? 0) + 1)
+      }
+    }
+    const [hx, hy] = getHeroTile(b)
+    if (craftedDevice.kind === 'mechanical-trap') {
+      consumeOneDevice()
+      const trapId = `trap:${craftedDevice.canonicalName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}:${Date.now()}`
+      await b
+        .dispatchGameplay('deploy-mechanical-trap', {
+          action: 'deploy',
+          trapId,
+          trapName: craftedDevice.canonicalName,
+        })
+        .catch(() => {})
+      registerDeployedPlayerTrap(b, {
+        id: trapId,
+        name: craftedDevice.canonicalName,
+        tile: [hx, hy],
+        radiusTiles: craftedDevice.aoeRadiusTiles,
+        hpDamage: craftedDevice.baseHpDamage,
+        immobilizeMs: craftedDevice.trapImmobilizeMs,
+      })
+      spawnSpellGroundHazard(b, trapId, [hx, hy], 'earth', craftedDevice.canonicalName, 60000, 46)
+      playWorldSfx(b, 'sfx:trap-arm', [hx, hy])
+      spawnFloatingCombatText(b, hx, hy, `ARMED ${craftedDevice.canonicalName.toUpperCase()}`, 'status')
+      b.pushLog(`Armed ${craftedDevice.canonicalName} at tile [${hx}, ${hy}] (${craftedDevice.baseHpDamage} dmg)!`)
+      b.scheduleSync(0)
+      return { ok: true, action: 'deploy-trap', item: found.label }
+    }
+    if (craftedDevice.kind === 'field-tool') {
+      if (craftedDevice.toolEffect === 'trap-springer') {
+        const sprung = triggerNearestTrapWithSpringer(b, [hx, hy], craftedDevice.aoeRadiusTiles)
+        playWorldSfx(b, 'sfx:trap-arm', [hx, hy])
+        spawnFloatingCombatText(b, hx, hy, sprung.triggered ? 'TRAP SPRUNG!' : 'NO TRAP NEARBY', 'status')
+        b.pushLog(
+          sprung.triggered
+            ? `Activated Trap Springer — safely detonated ${sprung.label}!`
+            : 'Activated Trap Springer — no armed traps within 6 tiles.',
+        )
+        b.scheduleSync(0)
+        return { ok: true, action: 'use-tool', item: found.label }
+      }
+      if (craftedDevice.toolEffect === 'skeleton-key') {
+        const lockRes = await b.pickLockWorldTarget()
+        return { ok: lockRes.ok, action: 'use-tool', item: found.label, ...(lockRes.error ? { error: lockRes.error } : {}) }
+      }
+      if (craftedDevice.toolEffect === 'flow-spektrometer') {
+        await b.spotAndDisarmWorldTraps('spot')
+        spawnFloatingCombatText(b, hx, hy, 'FLOW SPEKTROMETER SCAN', 'spell')
+        b.pushLog('Flow Spektrometer sweeps 14 tiles for magickal traps and arcane fields!')
+        b.scheduleSync(0)
+        return { ok: true, action: 'use-tool', item: found.label }
+      }
+      if (craftedDevice.toolEffect === 'animal-scent') {
+        consumeOneDevice()
+        const ents = (b.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world
+          ?.entityManager?.entities
+        let pacified = 0
+        if (ents) {
+          for (const ent of ents.values()) {
+            const rec = ent as Record<string, unknown>
+            const disp = b.resolveEntityDisplayName(rec)
+            if (/wolf|bear|boar|rat|spider|dog|kite/i.test(disp)) {
+              const sp = String(rec.sourcePath ?? rec.id ?? '')
+              if (sp) {
+                markEnemyCharmed(b, sp, 45000)
+                pacified++
+              }
+            }
+          }
+        }
+        spawnFloatingCombatText(b, hx, hy, 'ANIMAL SCENT ACTIVE', 'status')
+        b.pushLog(`Applied Animal Scent — pacified ${pacified} nearby wild beast(s) for 45 seconds!`)
+        b.scheduleSync(0)
+        return { ok: true, action: 'use-tool', item: found.label }
+      }
+      if (craftedDevice.toolEffect === 'clockwork-decoy') {
+        consumeOneDevice()
+        const deployed = b.deployMechanicalConstruct('Clockwork Decoy', found)
+        return { ok: deployed.ok, action: 'deploy-construct', item: found.label }
+      }
+    }
+    if (craftedDevice.kind === 'thrown-grenade') {
+      const target = b.findNearbyLivingHostile(16)
+      const clientAny = b.client as unknown as {
+        map?: unknown
+        world?: { entityManager?: { entities?: Map<string, unknown> } }
+      }
+      const entities = clientAny.world?.entityManager?.entities
+      let targetEnt: Record<string, unknown> | null = null
+      let tx = hx + 3
+      let ty = hy
+      if (target && entities) {
+        for (const ent of entities.values()) {
+          const rec = ent as Record<string, unknown>
+          const sp = String(rec.sourcePath ?? rec.id ?? '')
+          if (sp === target.id) {
+            targetEnt = rec
+            const loc = (rec.base as { location?: { x?: number; y?: number } } | undefined)?.location
+            tx = Math.round(loc?.x ?? tx)
+            ty = Math.round(loc?.y ?? ty)
+            break
+          }
+        }
+      }
+      const snap = b.controller.viewModel.snapshot
+      const actor = snap?.actor
+      const throwSkill = actor?.skills.throwing ?? { ranks: 0, training: 'none' as const }
+      const targetResMeta = (targetEnt?.base as { resistance?: OracleResistanceProfile } | undefined)?.resistance
+      const resPct = resolveTargetChannelResistance(craftedDevice.channel, targetResMeta, 0)
+      const distTiles = Math.max(1, Math.hypot(tx - hx, ty - hy))
+      const thrown = evaluateThrownDeviceAttack(craftedDevice, {
+        distanceTiles: distTiles,
+        strength: actor?.attributes.strength ?? 8,
+        dexterity: actor?.attributes.dexterity ?? 8,
+        throwingRanks: throwSkill.ranks,
+        throwingTraining: throwSkill.training,
+        throwerAptitude: actor?.aptitude ?? 0,
+        targetResistancePct: resPct,
+      })
+      if (!thrown.inRange) {
+        const msg = `Target is out of throwing range for ${craftedDevice.canonicalName} (${Math.round(distTiles)}/${thrown.maxRangeTiles} tiles)!`
+        b.pushLog(msg)
+        b.scheduleSync(0)
+        return { ok: false, action: 'throw-grenade', item: found.label, error: msg }
+      }
+      consumeOneDevice()
+      await b
+        .dispatchGameplay('evaluate-throwing-range', {
+          weaponName: craftedDevice.canonicalName,
+          distanceTiles: Math.min(thrown.maxRangeTiles, Math.max(1, Math.round(distTiles))),
+        })
+        .catch(() => {})
+      spawnProjectileTracer(b, [hx, hy], [tx, ty], craftedDevice.channel === 'fire' ? 'fire' : 'thrown')
+      spawnImpactBurst(b, tx, ty, craftedDevice.channel === 'fire' ? 'fire' : 'ranged')
+      playWorldSfx(b, 'sfx:explosion', [tx, ty])
+      if (craftedDevice.groundFireDurationMs > 0) {
+        const hzId = `grenade-hz-${Date.now()}`
+        spawnSpellGroundHazard(b, hzId, [tx, ty], 'fire', craftedDevice.canonicalName, craftedDevice.groundFireDurationMs, 68)
+        registerSpellGroundHazard(b, {
+          id: hzId,
+          tile: [tx, ty],
+          radiusTiles: craftedDevice.aoeRadiusTiles,
+          dotDamage: 5,
+          rootOnly: false,
+          durationMs: craftedDevice.groundFireDurationMs,
+          label: `${craftedDevice.canonicalName} Fire`,
+        })
+      }
+      const allowFriendlyFire = snap?.hostRules?.friendlyFireDamage === true
+      let hitCount = 0
+      if (entities) {
+        for (const ent of entities.values()) {
+          const rec = ent as Record<string, unknown>
+          if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+          const oBase = rec.base as
+            | { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean; add?: (f: string) => void } }
+            | undefined
+          if (!oBase || !oBase.location) continue
+          if (oBase.flags?.has?.('Off') || oBase.flags?.has?.('Destroyed')) continue
+          const ox = Math.round(oBase.location.x ?? 0)
+          const oy = Math.round(oBase.location.y ?? 0)
+          const d = Math.hypot(ox - tx, oy - ty)
+          if (d > craftedDevice.aoeRadiusTiles) continue
+          if (craftedDevice.demolishesDoors && (oBase.type === 'Portal' || oBase.type === 'Container')) {
+            const pid = String(rec.sourcePath ?? rec.id ?? '')
+            if (pid) {
+              b.unlockedWorldLockIds.add(pid)
+              b.jammedWorldLockIds.delete(pid)
+              spawnFloatingCombatText(b, ox, oy, 'BLASTED OPEN!', 'crit')
+            }
+            continue
+          }
+          if (oBase.type !== 'Npc') continue
+          const oName = b.resolveEntityDisplayName(rec)
+          if (!allowFriendlyFire && b.recruitedNpcNames.has(oName)) continue
+          const oid = String(rec.sourcePath ?? rec.id ?? '')
+          if (!oid) continue
+          let oStat = b.retailCombatStats.get(oid)
+          if (!oStat) {
+            oStat = { hp: 18, maxHp: 18 }
+            b.retailCombatStats.set(oid, oStat)
+          }
+          if (oStat.hp <= 0) continue
+          const dmg = Math.max(0, d <= 1.2 ? thrown.finalHpDamage : Math.round(thrown.finalHpDamage * 0.7))
+          if (dmg > 0) {
+            oStat.hp = Math.max(0, oStat.hp - dmg)
+            flashActorSprite(rec, 0xff7722, 200)
+            spawnFloatingCombatText(b, ox, oy, `-${dmg}`, 'crit')
+          }
+          if (craftedDevice.stunDurationMs > 0 && oStat.hp > 0) {
+            b.retailEnemyStatuses.set(oid, {
+              ...(b.retailEnemyStatuses.get(oid) ?? {}),
+              stunnedUntil: performance.now() + craftedDevice.stunDurationMs,
+            })
+            spawnFloatingCombatText(b, ox, oy, 'STUNNED!', 'status', { offsetY: -22, delayMs: 80 })
+          }
+          if (oStat.hp <= 0) {
+            const crit = (rec.critter ?? {}) as { deathTime?: number }
+            crit.deathTime = 1
+            if (oBase.health) oBase.health.damage = 32000
+            oBase.flags?.add?.('Flat')
+            oBase.flags?.add?.('NoBlock')
+            void b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: 75 }).catch(() => {})
+          }
+          hitCount++
+        }
+      }
+      if (thrown.finalHpDamage > 0 && hitCount > 0) {
+        const hitXp = computeOraclePerHitXp(thrown.finalHpDamage, 2)
+        void b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: hitXp }).catch(() => {})
+      }
+      b.pushLog(
+        `Threw ${craftedDevice.canonicalName} (${thrown.hit ? 'direct hit' : 'graze splash'}, ${thrown.finalHpDamage} ${craftedDevice.channel} dmg across ${hitCount} target(s))!`,
+      )
+      b.scheduleSync(0)
+      return { ok: true, action: 'throw-grenade', item: found.label }
+    }
+  }
   if (found.equippedSlot) {
     if (b.localEquippedSlots.get(found.equippedSlot)?.id === found.id) {
       b.localEquippedSlots.delete(found.equippedSlot)
@@ -517,7 +764,30 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
         b.pushLog(`Warning: ${found.label} requires ST ${msCheck.minStrength} (-${msCheck.toHitPenaltyPct}% to-hit penalty).`)
       }
     }
-    await b.client.equipInventoryItem(found.id, found.equipSlots[0])
+    const eqSlot = found.equipSlots[0]!
+    const curWep =
+      b.localEquippedSlots.get('weapon') ??
+      (b.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
+    const hasShield =
+      b.localEquippedSlots.has('shield') ||
+      Boolean((b.latestInventory?.items ?? []).some(i => i.equippedSlot === 'shield'))
+    const handConflict = resolveTwoHandedShieldConflict({
+      equippingSlot: eqSlot,
+      equippingLabel: found.label,
+      currentWeaponLabel: curWep?.label,
+      hasShieldEquipped: hasShield,
+    })
+    if (handConflict.unequipShield) {
+      b.localEquippedSlots.delete('shield')
+      await b.client.unequipInventorySlot('shield').catch(() => {})
+      if (handConflict.reason) b.pushLog(handConflict.reason)
+    }
+    if (handConflict.unequipWeapon) {
+      b.localEquippedSlots.delete('weapon')
+      await b.client.unequipInventorySlot('weapon').catch(() => {})
+      if (handConflict.reason) b.pushLog(handConflict.reason)
+    }
+    await b.client.equipInventoryItem(found.id, eqSlot)
     if (isWheelClanSpectacles) b.dialogueGlobalFlags.set(2095, 1)
     if (isPelojiansAmulet) {
       b.dialogueGlobalFlags.set(2552, 1)
@@ -545,6 +815,28 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
       if (!msCheck.meetsRequirement) {
         b.pushLog(`Warning: ${found.label} requires ST ${msCheck.minStrength} (-${msCheck.toHitPenaltyPct}% to-hit penalty).`)
       }
+    }
+    const curWep =
+      b.localEquippedSlots.get('weapon') ??
+      (b.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
+    const hasShield =
+      b.localEquippedSlots.has('shield') ||
+      Boolean((b.latestInventory?.items ?? []).some(i => i.equippedSlot === 'shield'))
+    const handConflict = resolveTwoHandedShieldConflict({
+      equippingSlot: inferredSlot,
+      equippingLabel: found.label,
+      currentWeaponLabel: curWep?.label,
+      hasShieldEquipped: hasShield,
+    })
+    if (handConflict.unequipShield) {
+      b.localEquippedSlots.delete('shield')
+      await b.client.unequipInventorySlot('shield').catch(() => {})
+      if (handConflict.reason) b.pushLog(handConflict.reason)
+    }
+    if (handConflict.unequipWeapon) {
+      b.localEquippedSlots.delete('weapon')
+      await b.client.unequipInventorySlot('weapon').catch(() => {})
+      if (handConflict.reason) b.pushLog(handConflict.reason)
     }
     b.localEquippedSlots.set(inferredSlot, { ...found, equippedSlot: inferredSlot })
     if (isWheelClanSpectacles) b.dialogueGlobalFlags.set(2095, 1)
@@ -814,9 +1106,261 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     for (const it of snapItems) {
       if (!it.identified) await b.dispatchGameplay('identify-item', { itemId: it.id })
     }
+    for (let idx = 0; idx < b.lootedRetailItems.length; idx++) {
+      const it = b.lootedRetailItems[idx]!
+      if (/^unidentified\b/i.test(it.label)) {
+        b.lootedRetailItems[idx] = { ...it, label: it.label.replace(/^Unidentified\s+/i, 'Enchanted ') }
+      }
+    }
     b.pushLog('Cast Divine Magic — revealed the true nature of all carried artifacts!')
     b.scheduleSync(0)
     return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory }
+  }
+
+  if (def.name === 'Conjure Spirit') {
+    let corpseName = targetQuery?.trim() || 'Preston Radcliffe'
+    let cx = pLoc[0]
+    let cy = pLoc[1]
+    if (entities && typeof entities.values === 'function') {
+      let best = Infinity
+      for (const ent of entities.values()) {
+        const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as
+          | { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number } }
+          | undefined
+        if (!base || base.type !== 'Npc' || !base.location) continue
+        const crit = rec.critter as { deathTime?: number } | undefined
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        const dead =
+          (base.health?.damage ?? 0) >= 1000 ||
+          (crit?.deathTime ?? 0) > 0 ||
+          (b.retailCombatStats.get(sp)?.hp ?? 1) <= 0
+        if (!dead) continue
+        const d = Math.hypot((base.location.x ?? 0) - pLoc[0], (base.location.y ?? 0) - pLoc[1])
+        if (d < best && d <= 18) {
+          best = d
+          corpseName = b.resolveEntityDisplayName(rec)
+          cx = Math.round(base.location.x ?? cx)
+          cy = Math.round(base.location.y ?? cy)
+        }
+      }
+    }
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    const spiritRes = (await b.dispatchGameplay('conjure-spirit', { corpseName })) as {
+      revelation?: string
+      questHook?: string
+    } | null
+    const rev =
+      spiritRes?.revelation ?? `The pale shade of ${corpseName} whispers its final memory before fading into the ether.`
+    spawnCollegeSpellVfx(b, pLoc, [cx, cy], def.college, def.name)
+    playWorldSfx(b, resolveSpellSfxCue(def.name, def.college), [cx, cy])
+    spawnFloatingCombatText(b, cx, cy, 'SPIRIT CONJURED', 'spell')
+    b.openWrittenDocument({
+      title: `Conjured Spirit — ${corpseName}`,
+      kind: 'note',
+      pages: [`"${rev}"\n\n[Clue recorded: ${spiritRes?.questHook ?? corpseName}]`],
+    })
+    b.pushLog(`Cast Conjure Spirit on ${corpseName}: "${rev}"`)
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      spellId: def.spellId,
+      spellName: def.name,
+      effectCategory: def.effectCategory,
+      targetName: corpseName,
+    }
+  }
+
+  if (def.name === 'Sense Alignment' || def.name === 'Read Aura') {
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    let subjectName = b.controller.viewModel.selectedTarget?.name ?? 'Nearby Soul'
+    let alignVal = 0
+    let levelVal = 1
+    if (entities && typeof entities.values === 'function') {
+      let best = Infinity
+      for (const ent of entities.values()) {
+        const rec = ent as Record<string, unknown>
+        if (rec === (b.client as unknown as { player?: unknown }).player) continue
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
+        if (!base || base.type !== 'Npc' || !base.location) continue
+        const d = Math.hypot((base.location.x ?? 0) - pLoc[0], (base.location.y ?? 0) - pLoc[1])
+        if (d < best && d <= 16) {
+          best = d
+          subjectName = b.resolveEntityDisplayName(rec)
+          const st = (rec.critter as { stats?: { alignment?: number; level?: number } } | undefined)?.stats
+          alignVal = st?.alignment ?? 0
+          levelVal = st?.level ?? 1
+        }
+      }
+    }
+    const alignLabel = alignVal >= 20 ? `Good (+${alignVal})` : alignVal <= -20 ? `Evil (${alignVal})` : `Neutral (${alignVal})`
+    spawnCollegeSpellVfx(b, pLoc, pLoc, def.college, def.name, { selfOnly: true })
+    spawnFloatingCombatText(b, pLoc[0], pLoc[1], `${subjectName}: ${alignLabel}`, 'spell')
+    b.pushLog(
+      def.name === 'Read Aura'
+        ? `Read Aura on ${subjectName} — Level ${levelVal}, Alignment ${alignLabel}.`
+        : `Sense Alignment on ${subjectName} — Alignment ${alignLabel}.`,
+    )
+    b.scheduleSync(0)
+    return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory, targetName: subjectName }
+  }
+
+  if (def.name === 'See Contents') {
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    let chestName = 'Nearby Container'
+    let contentsSummary = 'Empty'
+    if (entities && typeof entities.values === 'function') {
+      let best = Infinity
+      for (const ent of entities.values()) {
+        const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
+        if (!base || base.type !== 'Container' || !base.location) continue
+        const d = Math.hypot((base.location.x ?? 0) - pLoc[0], (base.location.y ?? 0) - pLoc[1])
+        if (d < best && d <= 16) {
+          best = d
+          chestName = b.resolveEntityDisplayName(rec)
+          const sp = String(rec.sourcePath ?? rec.id ?? '')
+          const items = b.retailLootInventories.get(sp) ?? b.buildRetailEntityLoot(rec, sp)
+          contentsSummary = items.length > 0 ? items.map(i => i.label).join(', ') : 'Empty'
+        }
+      }
+    }
+    spawnCollegeSpellVfx(b, pLoc, pLoc, def.college, def.name, { selfOnly: true })
+    b.pushLog(`Cast See Contents on ${chestName}: ${contentsSummary}.`)
+    b.scheduleSync(0)
+    return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory, targetName: chestName }
+  }
+
+  if (def.name === 'Sense Hidden') {
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    await b.spotAndDisarmWorldTraps('spot')
+    spawnCollegeSpellVfx(b, pLoc, pLoc, def.college, def.name, { selfOnly: true })
+    b.pushLog('Cast Sense Hidden — hidden traps and concealed threats shimmer into view!')
+    b.scheduleSync(0)
+    return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory }
+  }
+
+  if (def.name === 'Magelock') {
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    let lockedName = 'Nearest Door'
+    if (entities && typeof entities.values === 'function') {
+      let best = Infinity
+      for (const ent of entities.values()) {
+        const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
+        if (!base || (base.type !== 'Portal' && base.type !== 'Container') || !base.location) continue
+        const d = Math.hypot((base.location.x ?? 0) - pLoc[0], (base.location.y ?? 0) - pLoc[1])
+        if (d < best && d <= 14) {
+          best = d
+          lockedName = b.resolveEntityDisplayName(rec)
+          const sp = String(rec.sourcePath ?? rec.id ?? '')
+          if (sp) b.unlockedWorldLockIds.delete(sp)
+        }
+      }
+    }
+    spawnCollegeSpellVfx(b, pLoc, pLoc, def.college, def.name, { selfOnly: true })
+    b.pushLog(`Cast Magelock — sealed ${lockedName} with temporal force!`)
+    b.scheduleSync(0)
+    return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory, targetName: lockedName }
+  }
+
+  if (def.name === 'Disperse Magick') {
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    const sprung = triggerNearestTrapWithSpringer(b, pLoc, 10)
+    spawnCollegeSpellVfx(b, pLoc, pLoc, def.college, def.name, { aoe: true })
+    spawnFloatingCombatText(b, pLoc[0], pLoc[1], 'DISPERSE MAGICK!', 'spell')
+    b.pushLog(
+      `Cast Disperse Magick — purged nearby enchantments${sprung.triggered ? ` and neutralized ${sprung.label}` : ''}!`,
+    )
+    b.scheduleSync(0)
+    return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory }
+  }
+
+  if (def.name === 'Disarm') {
+    const target = b.findNearbyLivingHostile(14)
+    const betaRes = await b.dispatchGameplay('cast-spell', {
+      spellId: def.spellId,
+      ...(target ? { targetId: target.id } : {}),
+    })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    if (target) {
+      b.retailEnemyStatuses.set(target.id, {
+        ...(b.retailEnemyStatuses.get(target.id) ?? {}),
+        stunnedUntil: performance.now() + 3500,
+      })
+      spawnCollegeSpellVfx(b, pLoc, pLoc, def.college, def.name)
+      spawnFloatingCombatText(b, pLoc[0], pLoc[1], `DISARMED ${target.name.toUpperCase()}!`, 'status')
+      b.pushLog(`Cast Disarm — wrenched ${target.name}'s weapon aside!`)
+    } else {
+      b.pushLog('Cast Disarm!')
+    }
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      spellId: def.spellId,
+      spellName: def.name,
+      effectCategory: def.effectCategory,
+      ...(target ? { targetId: target.id, targetName: target.name } : {}),
+    }
   }
 
   if (def.effectCategory === 'damage') {
@@ -898,11 +1442,15 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
       typeof betaRes.spellDamage === 'number' && betaRes.spellDamage > 0
         ? betaRes.spellDamage
         : Math.max(12, def.tier * 16)
-    const targetResMeta = (found.base as { resistance?: { magic?: number } } | undefined)?.resistance
+    const targetResMeta = (found.base as { resistance?: OracleResistanceProfile } | undefined)?.resistance
+    const spellChannel = inferSpellDamageChannel(def.college, def.name)
+    const targetChanRes = resolveTargetChannelResistance(spellChannel, targetResMeta, 0)
     const oracleSpell = computeOracleSpellResolution({
       baseDamage: rawSpellDamage,
       casterAptitude: b.controller.viewModel.snapshot?.actor.aptitude ?? 0,
       targetMagicResistance: targetResMeta?.magic ?? 0,
+      targetChannelResistance: targetChanRes,
+      spellTier: def.tier,
     })
     if (oracleSpell.fizzled) {
       const [hx, hy] = getHeroTile(b)
@@ -996,7 +1544,8 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
         const oBase = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
         if (!oBase || oBase.type !== 'Npc' || !oBase.location) continue
         if (oBase.flags?.has?.('Off') || oBase.flags?.has?.('Destroyed')) continue
-        if ([...b.recruitedFollowerEntities.values()].includes(rec)) continue
+        const allowFF = b.controller.viewModel.snapshot?.hostRules?.friendlyFireDamage === true
+        if (!allowFF && [...b.recruitedFollowerEntities.values()].includes(rec)) continue
         const ox = Math.round(oBase.location.x ?? 0)
         const oy = Math.round(oBase.location.y ?? 0)
         if (Math.hypot(ox - stx, oy - sty) > 3.5) continue
@@ -1015,11 +1564,18 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     }
 
     let killed = false
-    let xpAwarded = 0
+    const spellTargetLevel =
+      (found.critter as { stats?: { level?: number } } | undefined)?.stats?.level ?? Math.max(1, def.tier)
+    const spellPerHitXp = computeOraclePerHitXp(spellDamage, spellTargetLevel)
+    let xpAwarded = spellPerHitXp
+    if (stats.hp > 0 && spellPerHitXp > 0) {
+      b.retailXpEarned += spellPerHitXp
+      void b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: spellPerHitXp })
+    }
     if (stats.hp <= 0) {
       killed = true
       void triggerEntityScript(b, found, sourceId, displayName, 'Dying')
-      xpAwarded = isAnimal ? 65 : 110
+      xpAwarded = (isAnimal ? 65 : 110) + spellPerHitXp
       spawnFloatingCombatText(b, stx, sty, `+${xpAwarded} XP`, 'xp', { offsetY: -26, delayMs: 220 })
       b.retailKills++
       b.retailXpEarned += xpAwarded

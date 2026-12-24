@@ -37,6 +37,7 @@ import {
   advanceActorExperience,
   evaluateSkillRankPrerequisite,
 } from '../../../shared/character/ExperienceLevelTable'
+import { evaluateMultiplayerCombatModeSwitch } from '../../../shared/character/MultiplayerPvpRules'
 import { type AttributeId, ATTRIBUTE_IDS, type Attributes } from '../../../shared/character/NeutralStats'
 import {
   CREATION_RACE_KEYS,
@@ -649,6 +650,14 @@ export function executeCoreCharacterCommand(
           ok: false,
           code: 'INVALID_COMMAND',
           message: 'Combat mode must be realtime, turn-based, or fast-turn-based',
+        }
+      }
+      const mpModeCheck = evaluateMultiplayerCombatModeSwitch(mode, ctx.activePlayerIds.length, rt._hostRules)
+      if (!mpModeCheck.allowed) {
+        return {
+          ok: false,
+          code: mpModeCheck.code ?? 'MULTIPLAYER_REALTIME_ONLY',
+          message: mpModeCheck.reason ?? 'Turn-Based Combat is unavailable in Real-Time Multiplayer mode',
         }
       }
       rt._combatScheduler.setMode(fromProtocolCombatMode(mode))

@@ -91,4 +91,84 @@ describe('Authoritative Multiplayer Player-to-Player Trade Ledger', () => {
     assert.equal(p1.gold, 400)
     assert.equal(p2.gold, 250)
   })
+
+  it('supports partial stack-quantity splitting and merges stacks cleanly on the recipient', () => {
+    const ledger = new PlayerTradeLedger()
+    const p1: TradeableActorState = {
+      actorId: 'p1',
+      name: 'Jayna',
+      alive: true,
+      hitPoints: 28,
+      gold: 100,
+      inventory: [
+        {
+          id: 'salve-stack',
+          name: 'Healing Salve',
+          category: 'supply',
+          quantity: 5,
+          condition: 100,
+          maxCondition: 100,
+          weight: 4,
+          baseValue: 20,
+          identified: true,
+        },
+      ],
+    }
+    const p2: TradeableActorState = {
+      actorId: 'p2',
+      name: 'Magnus',
+      alive: true,
+      hitPoints: 34,
+      gold: 150,
+      inventory: [
+        {
+          id: 'existing-salves',
+          name: 'Healing Salve',
+          category: 'supply',
+          quantity: 2,
+          condition: 100,
+          maxCondition: 100,
+          weight: 4,
+          baseValue: 20,
+          identified: true,
+        },
+      ],
+    }
+
+    ledger.proposeTrade(p1, p2)
+    const offer = ledger.updateOffer(p1, { setItemQuantity: { itemId: 'salve-stack', quantity: 3 } })
+    assert.equal(offer.ok, true)
+    assert.deepEqual(offer.session?.initiator.itemLabels, ['Healing Salve x3'])
+    assert.equal(offer.session?.initiator.totalWeight, 12)
+
+    ledger.setReady('p1', true, p1, p2)
+    const settled = ledger.setReady('p2', true, p1, p2)
+    assert.equal(settled.ok, true)
+    assert.equal(settled.settled, true)
+    assert.equal(p1.inventory[0]?.quantity, 2)
+    assert.equal(p2.inventory.length, 1)
+    assert.equal(p2.inventory[0]?.quantity, 5)
+  })
+
+  it('rejects settlement with zero partial mutation if recipient carry capacity would be exceeded', () => {
+    const ledger = new PlayerTradeLedger()
+    const p1 = makeActor('p1', 'Sogg', 100, 'Dwarven Machined Platemail')
+    p1.inventory[0]!.weight = 900
+    const p2 = makeActor('p2', 'Halfling Thief', 300, 'Lockpicks')
+    p2.maxCarryWeight = 500
+
+    ledger.proposeTrade(p1, p2)
+    ledger.updateOffer(p1, { itemIds: ['p1-item-1'] })
+    ledger.updateOffer(p2, { gold: 200 })
+
+    ledger.setReady('p1', true, p1, p2)
+    const res = ledger.setReady('p2', true, p1, p2)
+    assert.equal(res.ok, false)
+    assert.equal(res.settled, false)
+    assert.match(res.error ?? '', /cannot carry/i)
+    assert.equal(p1.gold, 100)
+    assert.equal(p2.gold, 300)
+    assert.equal(p1.inventory.length, 1)
+    assert.equal(p2.inventory.length, 1)
+  })
 })

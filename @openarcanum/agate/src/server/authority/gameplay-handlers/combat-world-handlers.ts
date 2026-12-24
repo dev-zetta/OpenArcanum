@@ -34,6 +34,17 @@ import {
   CHARACTER_SKILL_IDS,
 } from '../../../shared/character/CharacterSkills'
 import { advanceActorExperience } from '../../../shared/character/ExperienceLevelTable'
+import {
+  computeVicinityPartyXpSplit,
+  evaluateFriendlyFireSplash,
+  evaluateMultiplayerSpellTarget,
+  evaluatePvpDirectAttack,
+  sanitizeMultiplayerHostRules,
+} from '../../../shared/character/MultiplayerPvpRules'
+import {
+  computeActorCarriedWeight,
+  resolveActorMaxCarryWeight,
+} from '../../../shared/character/PlayerTradeSession'
 import { type AttributeId, ATTRIBUTE_IDS, type Attributes } from '../../../shared/character/NeutralStats'
 import {
   CREATION_RACE_KEYS,
@@ -546,7 +557,12 @@ export function executeCombatWorldCommand(
           code: 'INSUFFICIENT_POINTS',
           message: 'Need at least 1 Character Point to learn a spell',
         }
-      rt._magick.learnSpell(ctx.actorId, spellId, actor.attributes.willpower ?? 8)
+      rt._magick.learnSpell(
+        ctx.actorId,
+        spellId,
+        actor.attributes.willpower ?? 8,
+        actor.attributes.intelligence ?? 8,
+      )
       actor.unspentPoints -= 1
       actor.aptitude = Math.min(100, actor.aptitude + 5)
       rt._syncActorFromMagick(actor)
@@ -570,6 +586,25 @@ export function executeCombatWorldCommand(
       if (spellId < 0) return { ok: false, code: 'INVALID_SPELL', message: 'Expected integer spellId' }
       const targetId = typeof raw.targetId === 'string' && raw.targetId ? raw.targetId : ctx.actorId
       const targetIsHumanPlayer = rt.actorStates.has(targetId) && targetId !== ctx.actorId
+      const defPre = getCollegeSpell(spellId)
+      if (targetIsHumanPlayer) {
+        const mpSpellCheck = evaluateMultiplayerSpellTarget({
+          spellName: defPre.name,
+          effectCategory: defPre.effectCategory,
+          multiplayerPlayerTargetAllowed: defPre.multiplayerPlayerTargetAllowed,
+          casterId: ctx.actorId,
+          targetId,
+          sameParty: rt._partyLedger.areInSameParty(ctx.actorId, targetId),
+          hostRules: rt._hostRules,
+        })
+        if (!mpSpellCheck.allowed) {
+          return {
+            ok: false,
+            code: mpSpellCheck.code ?? 'PVP_SPELL_FORBIDDEN',
+            message: mpSpellCheck.reason ?? `${defPre.name} cannot target player ${targetId}`,
+          }
+        }
+      }
       const outcome = rt._magick.castSpell({
         casterActorId: ctx.actorId,
         spellId,
@@ -613,6 +648,20 @@ export function executeCombatWorldCommand(
         }
         const base = baseBySpell[def.name] ?? def.tier * 14
         spellDamage = Math.max(4, Math.round(base * magickScale))
+        if (targetIsHumanPlayer) {
+          const targetPlayer = rt.actorStates.get(targetId)
+          if (targetPlayer && targetPlayer.alive) {
+            const techMr = targetPlayer.aptitude < 0 ? Math.min(95, Math.abs(targetPlayer.aptitude)) : 0
+            const pvpSpellDmg = Math.max(1, spellDamage - Math.trunc((spellDamage * techMr) / 100))
+            spellDamage = pvpSpellDmg
+            targetPlayer.hitPoints = Math.max(0, targetPlayer.hitPoints - pvpSpellDmg)
+            if (targetPlayer.hitPoints <= 0) {
+              targetPlayer.alive = false
+              rt._magick.dropAllMaintained(targetPlayer.actorId)
+              rt._syncActorFromMagick(targetPlayer)
+            }
+          }
+        }
       } else if (def.effectCategory === 'heal') {
         const recipient = rt.actorStates.get(targetId) ?? actor
         const baseHeal =
@@ -1826,12 +1875,27 @@ export function executeCombatWorldCommand(
       actor.gold = Math.max(0, actor.gold + delta)
       if (typeof raw.xpDelta === 'number' && Number.isFinite(raw.xpDelta) && raw.xpDelta > 0) {
         const xpGain = Math.trunc(raw.xpDelta)
-        advanceActorExperience(actor, xpGain)
-        // Share proximity XP with other living co-op human party members on the server
-        for (const peerActor of rt.actorStates.list()) {
-          if (peerActor.actorId === ctx.actorId) continue
-          if (!peerActor.alive || peerActor.hitPoints <= 0) continue
-          advanceActorExperience(peerActor, xpGain)
+        const partyMembers = rt._partyLedger.partyMembersFor(ctx.actorId)
+        if (partyMembers.length > 1) {
+          const poses = rt.actorStates.list().map(a => ({
+            actorId: a.actorId,
+            mapId: ctx.activePlayerPositions.get(a.actorId)?.mapId ?? ctx.mapId,
+            location: ctx.activePlayerPositions.get(a.actorId)?.location ?? ctx.location,
+            alive: a.alive && a.hitPoints > 0,
+          }))
+          const split = computeVicinityPartyXpSplit({
+            totalXp: xpGain,
+            earnerActorId: ctx.actorId,
+            earnerMapId: ctx.mapId,
+            earnerLocation: ctx.location,
+            partyMemberIds: partyMembers,
+            actorPoses: poses,
+          })
+          for (const [memberId, share] of Object.entries(split)) {
+            advanceActorExperience(rt.actorStates.ensureActor(memberId), share)
+          }
+        } else {
+          advanceActorExperience(actor, xpGain)
         }
       }
       if (typeof raw.fateDelta === 'number' && Number.isFinite(raw.fateDelta) && raw.fateDelta > 0) {
@@ -1883,7 +1947,32 @@ export function executeCombatWorldCommand(
         : undefined
       const toggleItemId = typeof raw.toggleItemId === 'string' && raw.toggleItemId.trim() ? raw.toggleItemId.trim() : undefined
       const tradeId = typeof raw.tradeId === 'string' && raw.tradeId.trim() ? raw.tradeId.trim() : undefined
-      const res = rt._playerTrades.updateOffer(actor, { tradeId, gold, itemIds, toggleItemId })
+      const itemQuantities =
+        raw.itemQuantities && typeof raw.itemQuantities === 'object' && !Array.isArray(raw.itemQuantities)
+          ? Object.fromEntries(
+              Object.entries(raw.itemQuantities as Record<string, unknown>)
+                .filter(([, v]) => typeof v === 'number' && Number.isFinite(v))
+                .map(([k, v]) => [k, Math.trunc(v as number)]),
+            )
+          : undefined
+      const setItemQuantity =
+        raw.setItemQuantity &&
+        typeof raw.setItemQuantity === 'object' &&
+        typeof (raw.setItemQuantity as { itemId?: unknown }).itemId === 'string' &&
+        typeof (raw.setItemQuantity as { quantity?: unknown }).quantity === 'number'
+          ? {
+              itemId: (raw.setItemQuantity as { itemId: string }).itemId,
+              quantity: Math.trunc((raw.setItemQuantity as { quantity: number }).quantity),
+            }
+          : undefined
+      const res = rt._playerTrades.updateOffer(actor, {
+        tradeId,
+        gold,
+        itemIds,
+        toggleItemId,
+        itemQuantities,
+        setItemQuantity,
+      })
       if (!res.ok) {
         return { ok: false, code: 'TRADE_OFFER_INVALID', message: res.error ?? 'Invalid trade offer' }
       }
@@ -1970,13 +2059,26 @@ export function executeCombatWorldCommand(
           return { ok: false, code: 'ITEM_NOT_FOUND', message: `Item "${itemId}" not found in inventory` }
         }
         const row = actor.inventory[idx]!
-        transferredItem = row.name
-        if (row.quantity > 1) {
-          actor.inventory[idx] = { ...row, quantity: row.quantity - 1 }
-          partner.inventory.push({ ...row, id: `${row.id}:gift:${Date.now()}`, quantity: 1 })
+        const giftQty =
+          typeof raw.quantity === 'number' && Number.isFinite(raw.quantity)
+            ? clampInt(raw.quantity, 1, Math.max(1, row.quantity))
+            : 1
+        const nextPartnerWeight = computeActorCarriedWeight(partner.inventory) + Math.max(0, row.weight) * giftQty
+        const maxPartnerCap = resolveActorMaxCarryWeight(partner)
+        if (nextPartnerWeight > maxPartnerCap) {
+          return {
+            ok: false,
+            code: 'RECIPIENT_OVERLOADED',
+            message: `${partner.name} cannot carry ${nextPartnerWeight} stone (max capacity ${maxPartnerCap} stone)`,
+          }
+        }
+        transferredItem = giftQty > 1 ? `${row.name} x${giftQty}` : row.name
+        if (row.quantity > giftQty) {
+          actor.inventory[idx] = { ...row, quantity: row.quantity - giftQty }
+          partner.inventory.push({ ...row, id: `${row.id}:gift:${Date.now()}`, quantity: giftQty })
         } else {
           actor.inventory.splice(idx, 1)
-          partner.inventory.push({ ...row })
+          partner.inventory.push({ ...row, quantity: giftQty })
         }
       }
       if (gold > 0) {
@@ -1995,6 +2097,189 @@ export function executeCombatWorldCommand(
           snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
         },
         audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
+      }
+    }
+
+    case 'mp-set-host-rules': {
+      rt._hostRules = sanitizeMultiplayerHostRules(rt._hostRules, {
+        gameType:
+          raw.gameType === 'cooperative' || raw.gameType === 'free-for-all' || raw.gameType === 'roleplay'
+            ? raw.gameType
+            : undefined,
+        allowPlayerKilling: typeof raw.allowPlayerKilling === 'boolean' ? raw.allowPlayerKilling : undefined,
+        friendlyFireDamage: typeof raw.friendlyFireDamage === 'boolean' ? raw.friendlyFireDamage : undefined,
+        realtimeOnly: typeof raw.realtimeOnly === 'boolean' ? raw.realtimeOnly : undefined,
+        minLevel: typeof raw.minLevel === 'number' ? raw.minLevel : undefined,
+        maxLevel: typeof raw.maxLevel === 'number' ? raw.maxLevel : undefined,
+        maxPlayers: typeof raw.maxPlayers === 'number' ? raw.maxPlayers : undefined,
+      })
+      if (rt._hostRules.realtimeOnly && ctx.activePlayerIds.length > 1) {
+        rt._combatScheduler.setMode('real-time')
+      }
+      rt._touched = true
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'mp-set-host-rules',
+          hostRules: rt._hostRules,
+          snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:toggle' }],
+      }
+    }
+
+    case 'mp-party-join': {
+      const targetActorId = typeof raw.targetActorId === 'string' ? raw.targetActorId.trim() : ''
+      if (!targetActorId) {
+        return { ok: false, code: 'INVALID_TARGET', message: 'Expected targetActorId to join party' }
+      }
+      rt.actorStates.ensureActor(targetActorId)
+      const joined = rt._partyLedger.joinParty(ctx.actorId, targetActorId)
+      if (!joined.ok) {
+        return { ok: false, code: 'PARTY_JOIN_FAILED', message: joined.error ?? 'Could not join party' }
+      }
+      rt._touched = true
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'mp-party-join',
+          partyId: joined.partyId,
+          members: joined.members,
+          snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:button' }],
+      }
+    }
+
+    case 'mp-party-disband': {
+      const targetActorId =
+        typeof raw.targetActorId === 'string' && raw.targetActorId.trim() ? raw.targetActorId.trim() : undefined
+      const disbanded = rt._partyLedger.disbandMember(ctx.actorId, targetActorId)
+      rt._touched = true
+      return {
+        ok: true,
+        mutated: disbanded.ok,
+        result: {
+          kind: 'mp-party-disband',
+          removedActorId: disbanded.removedActorId,
+          members: rt._partyLedger.partyMembersFor(ctx.actorId),
+          snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:button' }],
+      }
+    }
+
+    case 'pvp-attack': {
+      const targetActorId = typeof raw.targetActorId === 'string' ? raw.targetActorId.trim() : ''
+      if (!targetActorId) {
+        return { ok: false, code: 'INVALID_TARGET', message: 'Expected targetActorId for PvP attack' }
+      }
+      const target = rt.actorStates.get(targetActorId)
+      if (!target) {
+        return { ok: false, code: 'TARGET_NOT_FOUND', message: `Player "${targetActorId}" is not connected` }
+      }
+      const rawDamage =
+        typeof raw.baseDamage === 'number' && Number.isFinite(raw.baseDamage)
+          ? Math.max(1, Math.trunc(raw.baseDamage))
+          : 12 + Math.max(0, (actor.attributes.strength ?? 8) - 8)
+      const sameParty = rt._partyLedger.areInSameParty(ctx.actorId, targetActorId)
+      const pvp = evaluatePvpDirectAttack({
+        attackerId: ctx.actorId,
+        targetId: targetActorId,
+        attackerAlive: actor.alive && actor.hitPoints > 0 && !actor.unconscious,
+        targetAlive: target.alive && target.hitPoints > 0,
+        sameParty,
+        hostRules: rt._hostRules,
+        rawDamage,
+        fatigueDamage: typeof raw.fatigueDamage === 'number' ? raw.fatigueDamage : 3,
+        targetArmorClass: typeof raw.targetArmorClass === 'number' ? raw.targetArmorClass : 10,
+        targetResistancePct: typeof raw.targetResistancePct === 'number' ? raw.targetResistancePct : 0,
+        targetDodgeRanks: target.skills.dodge?.ranks ?? 0,
+        attackerSkillRanks: actor.skills.melee?.ranks ?? 0,
+        roll0to99: typeof raw.roll === 'number' ? raw.roll : rt._nextRoll(),
+      })
+      if (!pvp.allowed) {
+        return {
+          ok: false,
+          code: pvp.code ?? 'PVP_FORBIDDEN',
+          message: pvp.reason ?? 'PvP attack is not permitted',
+        }
+      }
+      let targetKilled = false
+      if (pvp.hit) {
+        target.hitPoints = Math.max(0, target.hitPoints - pvp.finalHpDamage)
+        target.fatiguePoints = Math.max(0, target.fatiguePoints - pvp.finalFatigueDamage)
+        if (target.fatiguePoints <= 0 && target.hitPoints > 0) {
+          target.unconscious = true
+          rt._magick.dropAllMaintained(target.actorId)
+          rt._syncActorFromMagick(target)
+        }
+        if (target.hitPoints <= 0) {
+          target.alive = false
+          targetKilled = true
+          rt._magick.dropAllMaintained(target.actorId)
+          rt._syncActorFromMagick(target)
+          rt._records.recordKill(ctx.actorId, targetActorId)
+          rt._syncActorFromRecords(actor)
+          if (pvp.alignmentPenalty !== 0) {
+            const prevAlign = rt._actorAlignments.get(ctx.actorId) ?? 0
+            rt._actorAlignments.set(ctx.actorId, clampInt(prevAlign + pvp.alignmentPenalty, -100, 100))
+          }
+        }
+      }
+      const splashResults: Array<{ actorId: string; damage: number; killed: boolean }> = []
+      if (Array.isArray(raw.aoeSplashTargetIds)) {
+        const rawSplash = Math.max(1, Math.round(rawDamage * 0.6))
+        for (const sid of raw.aoeSplashTargetIds) {
+          if (typeof sid !== 'string' || !sid || sid === targetActorId || sid === ctx.actorId) continue
+          const sTarget = rt.actorStates.get(sid)
+          if (!sTarget || !sTarget.alive || sTarget.hitPoints <= 0) continue
+          const ff = evaluateFriendlyFireSplash({
+            attackerId: ctx.actorId,
+            targetId: sid,
+            sameParty: rt._partyLedger.areInSameParty(ctx.actorId, sid),
+            hostRules: rt._hostRules,
+            rawSplashDamage: rawSplash,
+          })
+          if (!ff.affectsTarget) continue
+          sTarget.hitPoints = Math.max(0, sTarget.hitPoints - ff.finalDamage)
+          const sKilled = sTarget.hitPoints <= 0
+          if (sKilled) {
+            sTarget.alive = false
+            rt._magick.dropAllMaintained(sTarget.actorId)
+            rt._syncActorFromMagick(sTarget)
+          }
+          splashResults.push({ actorId: sid, damage: ff.finalDamage, killed: sKilled })
+        }
+      }
+      rt._touched = true
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'pvp-attack',
+          targetActorId,
+          targetName: target.name,
+          hit: pvp.hit,
+          criticalHit: pvp.criticalHit,
+          damage: pvp.finalHpDamage,
+          fatigueDamage: pvp.finalFatigueDamage,
+          targetHp: target.hitPoints,
+          targetMaxHp: target.maxHitPoints,
+          targetKilled,
+          splashResults,
+          snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [
+          {
+            version: AUTHORITY_PROTOCOL_VERSION,
+            category: 'sfx',
+            soundId: pvp.criticalHit ? 'sfx:crit-hit' : pvp.hit ? 'sfx:melee-hit' : 'sfx:swing-medium',
+            sourceTile: ctx.location,
+          },
+        ],
       }
     }
 

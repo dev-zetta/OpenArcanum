@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { ModuleScriptHost, type LiveScriptBridge, type LiveScriptExecutionResult } from './ModuleScriptHost'
+import {
+  DEFAULT_MULTIPLAYER_HOST_RULES,
+  MultiplayerPartyLedger,
+  sanitizeMultiplayerHostRules,
+  type MultiplayerHostRules,
+} from '../../shared/character/MultiplayerPvpRules'
 import { PlayerTradeLedger } from '../../shared/character/PlayerTradeSession'
 import {
   AUTHORITY_PROTOCOL_VERSION,
@@ -218,6 +224,10 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'trade-ready',
   'trade-cancel',
   'trade-gift',
+  'mp-set-host-rules',
+  'mp-party-join',
+  'mp-party-disband',
+  'pvp-attack',
   'stream-sector',
 ] as const)
 
@@ -398,6 +408,8 @@ export default class GameplayRuntime {
   readonly actorStates: ActorSessionStateStore
   readonly _records = new CharacterRecordsLedger()
   readonly _magick = new MagickCastingEngine()
+  readonly _partyLedger = new MultiplayerPartyLedger()
+  _hostRules: MultiplayerHostRules = DEFAULT_MULTIPLAYER_HOST_RULES
   readonly _traps = new TrapRegistry()
   readonly _locks = new Map<string, LockState>()
   readonly _merchants = new Map<string, MerchantState>()
@@ -1198,6 +1210,8 @@ export default class GameplayRuntime {
       ),
       activeDialogue,
       activeTrade: this._playerTrades.activeTradeForActor(actorId),
+      hostRules: this._hostRules,
+      partyMemberIds: this._partyLedger.partyMembersFor(actorId),
       sharedQuests: Object.freeze([...this._sharedQuests.values()].map(q => Object.freeze({ ...q }))),
       epilogue: this._epilogue,
       fastTravel,
