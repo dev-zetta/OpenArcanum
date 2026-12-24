@@ -30,6 +30,7 @@ function ensureVfxLayer(): HTMLElement | null {
     layer = document.createElement('div')
     layer.id = VFX_LAYER_ID
     layer.className = 'oa-combat-vfx-layer'
+    layer.style.contain = 'layout style paint'
     layer.setAttribute('aria-hidden', 'true')
     const host = document.getElementById('gui') ?? document.body
     host.appendChild(layer)
@@ -87,7 +88,41 @@ export function getHeroTile(b: AuthoritativeGuiBridge): readonly [number, number
   return [Math.round(loc?.x ?? 0), Math.round(loc?.y ?? 0)]
 }
 
-/** Spawns a floating combat number / callout at a world tile coordinate. */
+const FLOAT_POOL_SIZE = 24
+let floatPoolElements: HTMLDivElement[] = []
+let floatPoolTimers: number[] = []
+let floatPoolCursor = 0
+let floatPoolLayerRef: HTMLElement | null = null
+const floatTileCooldown = new Map<number, number>()
+
+function acquirePooledFloatElement(layer: HTMLElement): { el: HTMLDivElement; slot: number } {
+  if (floatPoolLayerRef !== layer || floatPoolElements.length !== FLOAT_POOL_SIZE) {
+    floatPoolElements = []
+    floatPoolTimers = new Array(FLOAT_POOL_SIZE).fill(0)
+    floatPoolCursor = 0
+    floatPoolLayerRef = layer
+    for (let i = 0; i < FLOAT_POOL_SIZE; i++) {
+      const el = document.createElement('div')
+      el.className = 'oa-combat-float'
+      el.style.left = '0px'
+      el.style.top = '0px'
+      el.style.opacity = '0'
+      el.style.animation = 'none'
+      el.style.willChange = 'transform, opacity'
+      layer.appendChild(el)
+      floatPoolElements.push(el)
+    }
+  }
+  const slot = floatPoolCursor
+  floatPoolCursor = (floatPoolCursor + 1) % FLOAT_POOL_SIZE
+  if (floatPoolTimers[slot]) {
+    window.clearTimeout(floatPoolTimers[slot])
+    floatPoolTimers[slot] = 0
+  }
+  return { el: floatPoolElements[slot]!, slot }
+}
+
+/** Spawns a floating combat number / callout at a world tile coordinate using a zero-layout GPU-composited 24-node pool. */
 export function spawnFloatingCombatText(
   b: AuthoritativeGuiBridge,
   tileX: number,
@@ -98,19 +133,38 @@ export function spawnFloatingCombatText(
 ): void {
   const layer = ensureVfxLayer()
   if (!layer) return
+  const delayMs = options?.delayMs ?? 0
+  if (delayMs === 0) {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const packedKey = ((tileX & 0xffff) << 16) | (tileY & 0xffff)
+    const lastAt = floatTileCooldown.get(packedKey) ?? -1e9
+    if (now - lastAt < 140) return
+    floatTileCooldown.set(packedKey, now)
+  }
   const pt = projectTileToScreen(b, tileX, tileY)
   const jitterX = (options?.offsetX ?? 0) + Math.round((Math.random() - 0.5) * 22)
   const jitterY = options?.offsetY ?? 0
-  const delayMs = options?.delayMs ?? 0
 
   const spawn = () => {
-    const el = document.createElement('div')
+    const currentLayer = ensureVfxLayer()
+    if (!currentLayer) return
+    const { el, slot } = acquirePooledFloatElement(currentLayer)
+    const x = Math.round(pt.x + jitterX)
+    const y = Math.round(pt.y + jitterY)
     el.className = `oa-combat-float oa-combat-float--${kind}`
     el.textContent = text
-    el.style.left = `${Math.round(pt.x + jitterX)}px`
-    el.style.top = `${Math.round(pt.y + jitterY)}px`
-    layer.appendChild(el)
-    window.setTimeout(() => el.remove(), 1150)
+    el.style.transition = 'none'
+    el.style.opacity = '1'
+    el.style.transform = `translate3d(${x}px, ${y}px, 0)`
+    requestAnimationFrame(() => {
+      el.style.transition = 'transform 620ms ease-out, opacity 620ms ease-in'
+      el.style.transform = `translate3d(${x}px, ${y - 26}px, 0)`
+      el.style.opacity = '0'
+    })
+    floatPoolTimers[slot] = window.setTimeout(() => {
+      el.style.opacity = '0'
+      floatPoolTimers[slot] = 0
+    }, 650)
   }
 
   if (delayMs > 0) {
@@ -137,11 +191,52 @@ export function flashActorSprite(entity: Record<string, unknown> | null | undefi
 }
 
 type SceneVfxHandle = {
-  spawnBurst: (worldX: number, worldY: number, radiusPx: number, colorA: string | number, colorB: string | number, durationMs?: number) => void
-  spawnProjectile: (fromX: number, fromY: number, toX: number, toY: number, colorA: string | number, colorB: string | number, durationMs?: number, thicknessPx?: number) => void
-  spawnGroundHazard: (id: string, worldX: number, worldY: number, radiusPx: number, colorA: string | number, colorB: string | number, durationMs?: number) => void
+  spawnBurst: (
+    worldX: number,
+    worldY: number,
+    radiusPx: number,
+    colorA: string | number,
+    colorB: string | number,
+    durationMs?: number,
+    archetype?: number,
+    delayMs?: number,
+    gain?: number,
+  ) => void
+  spawnProjectile: (
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+    colorA: string | number,
+    colorB: string | number,
+    durationMs?: number,
+    thicknessPx?: number,
+    archetype?: number,
+  ) => void
+  spawnSpellCast?: (
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+    college: string | undefined,
+    spellName: string,
+    colorA: string | number,
+    colorB: string | number,
+    options?: { readonly aoe?: boolean; readonly selfOnly?: boolean },
+  ) => unknown
+  spawnGroundHazard: (
+    id: string,
+    worldX: number,
+    worldY: number,
+    radiusPx: number,
+    colorA: string | number,
+    colorB: string | number,
+    durationMs?: number,
+    archetype?: number,
+  ) => void
   syncAura: (id: string, worldX: number, worldY: number, colorA: string | number, colorB: string | number, radiusPx?: number) => void
   clearAura: (id: string) => void
+  getStats?: () => Record<string, unknown>
 }
 
 function getGpuVfx(b: AuthoritativeGuiBridge): SceneVfxHandle | null {
@@ -260,15 +355,15 @@ export function spawnImpactBurst(
   const gpu = getGpuVfx(b)
   if (gpu) {
     const [wx, wy] = tileToWorldXY(tileX, tileY, 24)
-    const colors: Record<CombatBurstKind, readonly [string, string, number]> = {
-      melee: ['#ffe2a8', '#ff5522', 44],
-      ranged: ['#fff0b8', '#ff9933', 48],
-      arcane: ['#a8e0ff', '#5c6eff', 66],
-      fire: ['#ffdf66', '#ff3300', 84],
-      heal: ['#c8ffde', '#28e070', 64],
+    const colors: Record<CombatBurstKind, readonly [string, string, number, number]> = {
+      melee: ['#ffe2a8', '#ff5522', 44, 0],
+      ranged: ['#fff0b8', '#ff9933', 48, 0],
+      arcane: ['#a8e0ff', '#5c6eff', 66, 9],
+      fire: ['#ffdf66', '#ff3300', 84, 0],
+      heal: ['#c8ffde', '#28e070', 68, 6],
     }
-    const [cA, cB, rad] = colors[kind]
-    gpu.spawnBurst(wx, wy, rad, cA, cB, kind === 'fire' ? 620 : 460)
+    const [cA, cB, rad, arch] = colors[kind]
+    gpu.spawnBurst(wx, wy, rad, cA, cB, kind === 'fire' ? 620 : 480, arch)
     return
   }
   const layer = ensureVfxLayer()
@@ -334,6 +429,10 @@ export function spawnCollegeSpellVfx(
   if (gpu) {
     const [fx, fy] = tileToWorldXY(fromTile[0], fromTile[1], 28)
     const [tx, ty] = tileToWorldXY(toTile[0], toTile[1], 24)
+    if (typeof gpu.spawnSpellCast === 'function') {
+      gpu.spawnSpellCast(fx, fy, tx, ty, college, spellName, pal.glow, pal.primary, options)
+      return pal
+    }
     gpu.spawnBurst(fx, fy, 42, pal.glow, pal.primary, 380)
     if (!options?.selfOnly && Math.hypot(tx - fx, ty - fy) >= 16) {
       gpu.spawnProjectile(fx, fy, tx, ty, pal.glow, pal.primary, 300, options?.aoe ? 48 : 38)
@@ -458,7 +557,14 @@ export function spawnSpellGroundHazard(
   const gpu = getGpuVfx(b)
   if (gpu) {
     const [wx, wy] = tileToWorldXY(tile[0], tile[1], 0)
-    gpu.spawnGroundHazard(id, wx, wy, radiusPx, pal.glow, pal.primary, durationMs)
+    const arch = /entangle|stone|spike|earth/i.test(spellName)
+      ? 8
+      : /force|shield/i.test(spellName)
+        ? 9
+        : /ice|frost/i.test(spellName)
+          ? 7
+          : 3
+    gpu.spawnGroundHazard(id, wx, wy, radiusPx, pal.glow, pal.primary, durationMs, arch)
   }
   return pal
 }
@@ -517,13 +623,19 @@ export function syncMaintainedSpellAura(
   aura.setAttribute('data-maintained-count', String(maintainedSpells.length))
 }
 
-/** Fires a localized retail Arcanum SFX cue with stereo panning & distance attenuation. */
+const sfxCooldownMap = new Map<string, number>()
+
+/** Fires a localized retail Arcanum SFX cue with stereo panning, distance attenuation, and 110ms burst debounce. */
 export function playWorldSfx(
   b: AuthoritativeGuiBridge,
   soundId: string,
   sourceTile?: readonly [number, number],
 ): void {
   if (!soundId || b.disposed) return
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  const prev = sfxCooldownMap.get(soundId) ?? -1e9
+  if (now - prev < 110) return
+  sfxCooldownMap.set(soundId, now)
   try {
     const heroTile = getHeroTile(b)
     b.controller.audio.setListenerTile(heroTile)

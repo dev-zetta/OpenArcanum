@@ -1572,8 +1572,10 @@ export default class Scene {
       }
       avatar.position.set(projected.x, projected.y)
       avatar.alpha = member.prowling ? 0.45 : 1
+      const avatarCache = avatar as PIXI.Container & { _lastAlive?: boolean; _lastHpBarW?: number }
       const token = avatar.getChildByLabel('token') as InstanceType<typeof PIXI.Graphics> | null
-      if (token) {
+      if (token && avatarCache._lastAlive !== member.alive) {
+        avatarCache._lastAlive = member.alive
         token.clear()
         token
           .poly([0, -20, 14, -6, 0, 8, -14, -6])
@@ -1583,9 +1585,13 @@ export default class Scene {
       const hpBar = avatar.getChildByLabel('hpBar') as InstanceType<typeof PIXI.Graphics> | null
       if (hpBar) {
         const pct = Math.max(0, Math.min(1, member.maxHp > 0 ? member.hp / member.maxHp : 0))
-        hpBar.clear()
-        hpBar.rect(-16, -25, 32, 4).fill({ color: 0x1a120d })
-        hpBar.rect(-15, -24, Math.round(30 * pct), 2).fill({ color: pct > 0.35 ? 0x4ca64c : 0xc0392b })
+        const barW = Math.round(30 * pct)
+        if (avatarCache._lastHpBarW !== barW) {
+          avatarCache._lastHpBarW = barW
+          hpBar.clear()
+          hpBar.rect(-16, -25, 32, 4).fill({ color: 0x1a120d })
+          hpBar.rect(-15, -24, barW, 2).fill({ color: pct > 0.35 ? 0x4ca64c : 0xc0392b })
+        }
       }
       const label = avatar.getChildByLabel('name') as InstanceType<typeof PIXI.Text> | null
       if (label && label.text !== member.displayName) label.text = member.displayName

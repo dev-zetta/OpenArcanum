@@ -1932,6 +1932,28 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
+      if (route === 'POST /vfx-benchmark') {
+        const body = await readJsonBody(req)
+        const action = body.action === 'stop' ? 'stop' : body.action === 'status' ? 'status' : 'start'
+        const opts = {
+          ...(typeof body.botCount === 'number' ? { botCount: body.botCount } : {}),
+          ...(typeof body.volleyIntervalMs === 'number' ? { volleyIntervalMs: body.volleyIntervalMs } : {}),
+          ...(typeof body.botsPerVolley === 'number' ? { botsPerVolley: body.botsPerVolley } : {}),
+          ...(typeof body.enableAudio === 'boolean' ? { enableAudio: body.enableAudio } : {}),
+        }
+        const { contents } = requireContents()
+        const result = await contents.executeJavaScript(`(() => {
+          const bridge = globalThis.__oaGuiBridge;
+          if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
+          const act = ${JSON.stringify(action)};
+          if (act === 'stop') return { ok: true, report: bridge.stopVfxBotArenaBenchmark() };
+          if (act === 'status') return { ok: true, report: bridge.getVfxBotArenaBenchmarkReport() };
+          return bridge.startVfxBotArenaBenchmark(${JSON.stringify(opts)});
+        })()`)
+        sendJson(res, 200, result)
+        return
+      }
+
       if (route === 'POST /parity-compare') {
         const body = await readJsonBody(req)
         const screenId = typeof body.screen === 'string' && body.screen.trim() ? body.screen.trim() : 'character'

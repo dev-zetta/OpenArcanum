@@ -1865,7 +1865,27 @@ export default class ClientEngine extends ClientNetwork {
       }
       if (this.authority) this.updateNpcPresentation(Math.max(0, dt || 0))
       if (this.authority) this.updateCombatPresentation()
-      this.scene?.vfx?.tick(Math.max(0, dt || 16.67))
+      if (this.scene?.vfx) {
+        const vp = (
+          this.scene.renderer as unknown as {
+            viewport?: { left?: number; top?: number; right?: number; bottom?: number }
+          }
+        )?.viewport
+        if (
+          vp &&
+          typeof vp.left === 'number' &&
+          typeof vp.top === 'number' &&
+          typeof vp.right === 'number' &&
+          typeof vp.bottom === 'number'
+        ) {
+          this.scene.vfx.setViewportBounds(vp.left - 240, vp.top - 240, vp.right + 240, vp.bottom + 240)
+        }
+        this.scene.vfx.tick(Math.max(0, dt || 16.67))
+        if (typeof window !== 'undefined') {
+          ;(window as unknown as { __OPENARCANUM_VFX_STATS__?: unknown }).__OPENARCANUM_VFX_STATS__ =
+            this.scene.vfx.getStats()
+        }
+      }
       this.scene?.weatherOverlay?.tick(Math.max(0, dt || 16.67))
       if (this.authorityState?.scriptEyeCandy)
         this.scriptEyeCandy?.advance(this.authorityState.scriptEyeCandy.animationMs)

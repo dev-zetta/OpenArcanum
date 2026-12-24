@@ -164,6 +164,16 @@ import {
   triggerLoadedMapEntityScripts as triggerLoadedMapEntityScriptsImpl,
 } from './gui-bridge/actions/world-script-triggers'
 import {
+  buildChoiceReactiveEpilogueSlides,
+} from './gui-bridge/actions/oracle-quest-progression'
+import {
+  getVfxBotArenaBenchmarkReport as getVfxBotArenaBenchmarkReportImpl,
+  startVfxBotArenaBenchmark as startVfxBotArenaBenchmarkImpl,
+  stopVfxBotArenaBenchmark as stopVfxBotArenaBenchmarkImpl,
+  type VfxBotArenaBenchmarkOptions,
+  type VfxBotArenaBenchmarkReport,
+} from './gui-bridge/actions/vfx-bot-arena-benchmark'
+import {
   travelToOverlandArea as travelToOverlandAreaImpl,
   getAvailableFastTravelRoutesForCurrentHub as getAvailableFastTravelRoutesForCurrentHubImpl,
   bookFastTravelTicket as bookFastTravelTicketImpl,
@@ -278,7 +288,7 @@ export class AuthoritativeGuiBridge {
   actionLog: string[] = []
 
   selectedBookTab = 'Note'
-  questFilter: 'all' | 'active' | 'completed' = 'all'
+  questFilter: 'all' | 'active' | 'completed' | 'botched' = 'all'
   bookPageIndex = 0
   customFieldNotes: string[] = []
 
@@ -1755,47 +1765,13 @@ export class AuthoritativeGuiBridge {
   ): void {
     this.epilogueCompleted = true
     this.epilogueEndingId = endingKind
-    const heroName = this.heroIdentity.name
-    const hasArronax = this.recruitedNpcNames.has('Arronax')
-    const hasRaven = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('raven'))
-    const hasVirgil = this.recruitedNpcNames.has('Virgil')
-    const hasTorian = [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('torian'))
-    const hasVoidExiles = [...this.recruitedNpcNames].some(n => /gorgoth|kraka|bane/i.test(n))
-    const restoredLoghaire =
-      (this.retailQuestStates.get(1058) ?? 0) >= 4 ||
-      [...this.recruitedNpcNames].some(n => n.toLowerCase().includes('loghaire'))
-
-    const slides: BetaEpilogueSnapshot['slides'] =
-      endingKind === 'dark-alliance'
-        ? [
-            {
-              id: 'dark-void-silence',
-              heading: 'The Silence of Kerghan',
-              text: `Standing beside Kerghan the Terrible, ${heroName} shattered the veil between the Void and Arcanum. Across mountain and sea, steam engines cooled and arcane towers fell forever silent beneath an eternal twilight.`,
-            },
-          ]
-        : [
-            {
-              id: 'arcanum-restored',
-              heading: 'The Fate of Arcanum',
-              text:
-                endingKind === 'vendigroth-device'
-                  ? `In the heart of the Void, ${heroName} answered Kerghan's two-thousand-year despair with wisdom rather than hatred — activating the Vendigroth Device to sever the First Necromancer peacefully from the wheel of life and seal the rift to Arcanum forever.`
-                  : endingKind === 'kryggirds-falchion'
-                    ? `Wielding Kryggird's Falchion in the heart of Kerghan's Castle, ${heroName} severed the First Necromancer's immortal tether and sealed the rift between the Void and Arcanum.`
-                    : `Upon the obsidian dais of Kerghan's Castle, ${heroName} struck down Kerghan the Terrible in mortal combat, shattering his necrotic dominion and sealing the rift between the Void and Arcanum.`,
-            },
-            {
-              id: 'kingdoms-and-clans',
-              heading: 'Tarant, Caladon & The Dwarven Clans',
-              text: `${restoredLoghaire ? 'King Loghaire Thunder Stone returned to his throne in the Wheel Clan, welcoming home the liberated dwarves of the Black Mountain Clan and forging an enduring treaty with Gilbert Bates in Tarant.' : 'Freed from their enslavement in the Void, the survivors of the Black Mountain Clan returned to the Stonewall Range as Tarant and Caladon entered a new age of steam and commerce.'} In Caladon, Saint Mannox's recovered journal exposed K'an Hua's centuries-old betrayal and reformed the Panarii faith in truth.`,
-            },
-            {
-              id: 'companions-of-the-living-one',
-              heading: 'Companions of the Living One',
-              text: `${hasArronax ? 'Redeemed at last, Arronax returned from his two-millennia exile to rebuild the scarred wastes of Vendigroth in quiet penance. ' : ''}${hasTorian ? 'Restored to mortal flesh, Torian Kel reclaimed his ancestral blade and founded a vigilant watch over the ancient temples of the Derian-Ka. ' : ''}${hasVoidExiles ? 'Released from the Void alongside the Living One, the ancient exiles carved new legends across the wild frontiers of Arcanum. ' : ''}${hasRaven ? 'Princess Raven ascended beside the Silver Lady in Qintarra, healing the rift between forest and city. ' : ''}${hasVirgil ? 'And faithful Virgil walked once more under open skies beside the friend whose journey had begun in the burning wreckage of the I.F.S. Zephyr.' : ''}`,
-            },
-          ]
+    const slides = buildChoiceReactiveEpilogueSlides({
+      endingKind,
+      heroName: this.heroIdentity.name,
+      pcAlignment: this.pcAlignment,
+      questStates: this.retailQuestStates,
+      recruitedFollowers: this.recruitedNpcNames,
+    })
 
     const epilogueSnapshot: BetaEpilogueSnapshot = {
       endingId: endingKind,
@@ -2524,8 +2500,11 @@ export class AuthoritativeGuiBridge {
       recordedScars: this.recordedScars,
       retailKills: this.retailKills,
       retailQuestLog: this.retailQuestLog,
+      retailQuestStates: this.retailQuestStates,
       retailStoryState: this.retailStoryState,
       retailXpEarned: this.retailXpEarned,
+      pcAlignment: this.pcAlignment,
+      heroName: this.heroIdentity.name,
       factionStandings: this.factionStandings,
       state: {
         get bookPageIndex() {
@@ -2537,7 +2516,7 @@ export class AuthoritativeGuiBridge {
         get questFilter() {
           return self.questFilter
         },
-        set questFilter(v: 'all' | 'active' | 'completed') {
+        set questFilter(v: 'all' | 'active' | 'completed' | 'botched') {
           self.questFilter = v
         },
       },
@@ -2546,6 +2525,7 @@ export class AuthoritativeGuiBridge {
       getEffectiveSkillState: id => this.getEffectiveSkillState(id),
       getKeyringItems: () => this.getKeyringItems(),
       openWindow: win => this.openWindow(win),
+      openWrittenDocument: doc => this.openWrittenDocument(doc),
       scheduleSync: delayMs => this.scheduleSync(delayMs),
       setMapViewMode: mode => this.setMapViewMode(mode),
       useMedicalHealSkill: opts => this.useMedicalHealSkill(opts),
@@ -2829,5 +2809,17 @@ export class AuthoritativeGuiBridge {
       startCoopDialogueVote: () => this.startCoopDialogueVote(),
       scheduleSync: delayMs => this.scheduleSync(delayMs),
     })
+  }
+
+  startVfxBotArenaBenchmark(options?: VfxBotArenaBenchmarkOptions) {
+    return startVfxBotArenaBenchmarkImpl(this, options)
+  }
+
+  getVfxBotArenaBenchmarkReport(): VfxBotArenaBenchmarkReport {
+    return getVfxBotArenaBenchmarkReportImpl(this)
+  }
+
+  stopVfxBotArenaBenchmark(): VfxBotArenaBenchmarkReport {
+    return stopVfxBotArenaBenchmarkImpl(this)
   }
 }
