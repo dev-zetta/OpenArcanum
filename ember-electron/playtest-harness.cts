@@ -314,6 +314,7 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         inventory: invItems,
         groundTargets: (c?.getGroundInteractionTargets?.() ?? []).slice(0, 20).map(g => ({ id: g.id, label: g.label, quantity: g.quantity ?? 1 })),
         quests: snap?.sharedQuests ?? [],
+        moviePlayer: globalThis.__oaMoviePlayer?.getState?.() ?? null,
         recruitedFollowers: bridge?.recruitedNpcNames ? [...bridge.recruitedNpcNames] : [],
         followerMotion: (() => {
           const log = globalThis.__oaFollowerMotionLog;
@@ -417,6 +418,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         )) as boolean
         if (!alreadyInGame) {
           await waitForSelector('[data-arcanum-mainmenu]', 20000)
+          if (body.watchStartupLogos !== true) {
+            await contents.executeJavaScript(`globalThis.__oaMoviePlayer?.skipQueue?.() ?? false`)
+          }
           const mode = body.mode === 'custom' ? 'custom' : 'pregen'
           const pregenSteps =
             typeof body.pregenIndex === 'number' ? Math.max(0, Math.min(20, Math.trunc(body.pregenIndex))) : 0
@@ -545,6 +549,10 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             }
           }
           await contents.executeJavaScript(`document.querySelector('.oa-chargen-round-btn--next')?.click()`)
+          if (body.watchIntro !== true) {
+            await new Promise(resolve => setTimeout(resolve, 450))
+            await contents.executeJavaScript(`globalThis.__oaMoviePlayer?.skipQueue?.() ?? false`)
+          }
           await waitForSelector('#gui [data-arcanum-top-bar]', 60000)
           await waitForSelector('#gui [data-arcanum-bottom-bar]', 15000)
           await new Promise(resolve => setTimeout(resolve, 650))
@@ -802,6 +810,72 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           })});
         })()`)
         sendJson(res, 200, { bashResult, status: await queryLiveStatus() })
+        return
+      }
+
+      if (route === 'POST /movie') {
+        const body = await readJsonBody(req)
+        const action = typeof body.action === 'string' ? body.action : 'status'
+        const { contents } = requireContents()
+        const movieResult = await contents.executeJavaScript(`(async () => {
+          const mp = globalThis.__oaMoviePlayer;
+          if (!mp) return { ok: false, error: '__oaMoviePlayer is not initialized' };
+          const act = ${JSON.stringify(action)};
+          if (act === 'skip') {
+            return { ok: true, skipped: mp.skip(), state: mp.getState() };
+          }
+          if (act === 'skip-queue') {
+            return { ok: true, skipped: mp.skipQueue(), state: mp.getState() };
+          }
+          if (act === 'pause' || act === 'resume' || act === 'seek') {
+            const st = await mp.control({
+              action: act,
+              ...(typeof ${JSON.stringify(body.seekSec)} === 'number' ? { seekSec: ${JSON.stringify(body.seekSec)} } : {}),
+            });
+            return { ok: true, state: st };
+          }
+          if (act === 'trigger' && typeof ${JSON.stringify(body.trigger)} === 'string') {
+            const trig = ${JSON.stringify(body.trigger)};
+            const autoSkipMs = typeof ${JSON.stringify(body.autoSkipMs)} === 'number' ? ${JSON.stringify(body.autoSkipMs)} : undefined;
+            if (${JSON.stringify(body.awaitEnd === true)}) {
+              const res = await mp.playTrigger(trig, autoSkipMs !== undefined ? { autoSkipMs } : undefined);
+              return { ok: true, result: res, state: mp.getState() };
+            }
+            void mp.playTrigger(trig, autoSkipMs !== undefined ? { autoSkipMs } : undefined);
+            await new Promise(r => setTimeout(r, 450));
+            return { ok: true, state: mp.getState() };
+          }
+          if (act === 'play' && (${JSON.stringify(body.keyOrId !== undefined)})) {
+            const keyOrId = ${JSON.stringify(body.keyOrId)};
+            const opts = {
+              ...(typeof ${JSON.stringify(body.audioTrack)} === 'number' ? { audioTrack: ${JSON.stringify(body.audioTrack)} } : {}),
+              ...(typeof ${JSON.stringify(body.autoSkipMs)} === 'number' ? { autoSkipMs: ${JSON.stringify(body.autoSkipMs)} } : {}),
+              ...(typeof ${JSON.stringify(body.startPausedAtSec)} === 'number' ? { startPausedAtSec: ${JSON.stringify(body.startPausedAtSec)} } : {}),
+            };
+            if (${JSON.stringify(body.awaitEnd === true)}) {
+              const res = await mp.playMovie(keyOrId, opts);
+              return { ok: true, result: res, state: mp.getState() };
+            }
+            void mp.playMovie(keyOrId, opts);
+            const wantSeek = typeof ${JSON.stringify(body.startPausedAtSec)} === 'number' ? ${JSON.stringify(body.startPausedAtSec)} : null;
+            const deadline = Date.now() + 4500;
+            while (Date.now() < deadline) {
+              await new Promise(r => setTimeout(r, 120));
+              const cur = mp.getState();
+              if (
+                cur.videoWidth > 0 &&
+                (cur.readyState ?? 0) >= 2 &&
+                (wantSeek === null || (cur.paused && Math.abs(cur.currentTime - wantSeek) <= 0.18))
+              ) {
+                break;
+              }
+            }
+            await new Promise(r => setTimeout(r, 140));
+            return { ok: true, state: mp.getState() };
+          }
+          return { ok: true, state: mp.getState() };
+        })()`)
+        sendJson(res, 200, { movieResult, status: await queryLiveStatus() })
         return
       }
 
@@ -1770,6 +1844,22 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             return { ok: false, error: 'applyHeroAutoLevelScheme unavailable' };
           })()`)
         }
+        if (body.advanceQuest && typeof body.advanceQuest === 'object' && !Array.isArray(body.advanceQuest)) {
+          const aq = body.advanceQuest as { questId?: unknown; state?: unknown }
+          const qId = Number(aq.questId)
+          const qSt = Number(aq.state)
+          if (Number.isFinite(qId) && Number.isFinite(qSt)) {
+            slotResult = await contents.executeJavaScript(`(async () => {
+              const bridge = globalThis.__oaGuiBridge;
+              if (typeof bridge?.advanceRetailQuest === 'function') {
+                const res = bridge.advanceRetailQuest(${Math.trunc(qId)}, ${Math.trunc(qSt)});
+                await new Promise(r => setTimeout(r, 120));
+                return { ok: true, questTransition: res };
+              }
+              return { ok: false, error: 'advanceRetailQuest unavailable' };
+            })()`)
+          }
+        }
         if (typeof body.openBarter === 'string' && body.openBarter.trim()) {
           const merchName = body.openBarter.trim()
           slotResult = await contents.executeJavaScript(`(() => {
@@ -1855,14 +1945,44 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         const outFile = path.join(dirPath, filename.endsWith('.png') ? filename : `${filename}.png`)
         const { contents } = requireContents()
         await new Promise(resolve => setTimeout(resolve, 140))
-        // Prime the hidden/offscreen BrowserWindow swapchain so the second capture reflects all latest DOM & WebGPU mutations.
-        await contents.capturePage()
-        await new Promise(resolve => setTimeout(resolve, 90))
-        const image = await contents.capturePage()
-        const png = image.toPNG()
+        let png: Buffer
+        let width = 1280
+        let height = 900
+        try {
+          // Prime the BrowserWindow swapchain so the second capture reflects all latest DOM & WebGPU mutations.
+          await contents.capturePage()
+          await new Promise(resolve => setTimeout(resolve, 90))
+          const image = await contents.capturePage()
+          png = image.toPNG()
+          const size = image.getSize()
+          width = size.width
+          height = size.height
+        } catch {
+          // Fallback when X11 DPMS blanks the physical display surface on visible (--show) windows:
+          // capture directly from Chromium Blink/Viz via CDP Page.captureScreenshot (fromSurface: false).
+          const wasAttached = contents.debugger.isAttached()
+          try {
+            if (!wasAttached) contents.debugger.attach('1.3')
+            const cdpShot = (await contents.debugger.sendCommand('Page.captureScreenshot', {
+              format: 'png',
+              fromSurface: false,
+            })) as { data: string }
+            png = Buffer.from(cdpShot.data, 'base64')
+            const winSize = options.getWindow()?.getContentSize()
+            if (winSize && winSize.length >= 2) {
+              width = winSize[0]!
+              height = winSize[1]!
+            }
+          } finally {
+            if (!wasAttached && contents.debugger.isAttached()) {
+              try {
+                contents.debugger.detach()
+              } catch {}
+            }
+          }
+        }
         fs.writeFileSync(outFile, png)
-        const size = image.getSize()
-        sendJson(res, 200, { ok: true, path: outFile, bytes: png.byteLength, width: size.width, height: size.height })
+        sendJson(res, 200, { ok: true, path: outFile, bytes: png.byteLength, width, height })
         return
       }
 

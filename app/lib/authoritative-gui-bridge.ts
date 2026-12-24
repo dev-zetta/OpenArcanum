@@ -35,6 +35,9 @@ import {
 import type GuiWidget from '../pods/components/gui-widget/component'
 import {
   disposeCombatVfxLayer,
+  getHeroTile,
+  playWorldSfx,
+  spawnFloatingCombatText,
   syncDroppedWorldItemMarkers,
   syncSpottedTrapMarkersAndDungeonLos,
   syncMaintainedSpellAura,
@@ -100,6 +103,7 @@ import {
   type LoadedArchiveSchematics,
 } from './gui-bridge/data/archive-schematic-catalog'
 import {
+  getLoadedArchiveLoreSync,
   loadArchiveLoreCatalog,
   resolveRetailWrittenPages,
 } from './gui-bridge/data/archive-lore-catalog'
@@ -172,8 +176,19 @@ import {
   triggerLoadedMapEntityScripts as triggerLoadedMapEntityScriptsImpl,
 } from './gui-bridge/actions/world-script-triggers'
 import {
+  applyOracleAlignmentShift,
   buildChoiceReactiveEpilogueSlides,
+  resolveOracleQuestTransition,
+  type OracleQuestTransitionResult,
 } from './gui-bridge/actions/oracle-quest-progression'
+import {
+  getActiveRetailMovieState,
+  playRetailMovieTrigger,
+  skipActiveRetailMovie,
+  type ActiveMovieStatus,
+  type PlayMovieQueueResult,
+  type RetailMovieTriggerKind,
+} from './gui-bridge/actions/movie-cutscene-player'
 import {
   getVfxBotArenaBenchmarkReport as getVfxBotArenaBenchmarkReportImpl,
   startVfxBotArenaBenchmark as startVfxBotArenaBenchmarkImpl,
@@ -1818,12 +1833,17 @@ export class AuthoritativeGuiBridge {
     this.inCombatMusicActive = false
     this.lastPlayedDialogueVoiceKey = ''
     this.controller.audio.stopVoice()
-    void this.controller.audio.setMusicTheme('music:epilogue')
     void this.controller.audio.setAmbientLoop('')
-    const slideVoice = resolveOracleSlideVoiceCue(endingKind, getLoadedRetailSpeechSet())
-    if (slideVoice) {
-      void this.controller.receiveAudioCue({ version: 52, category: 'voice', soundId: slideVoice })
-    }
+
+    const movieTrigger: RetailMovieTriggerKind =
+      endingKind === 'vendigroth-device'
+        ? 'endgame-vendigroth-device'
+        : endingKind === 'kryggirds-falchion'
+          ? 'endgame-falchion'
+          : endingKind === 'dark-alliance'
+            ? 'endgame-dark-alliance'
+            : 'endgame-combat'
+
     const slides = buildChoiceReactiveEpilogueSlides({
       endingKind,
       heroName: this.heroIdentity.name,
@@ -1843,6 +1863,136 @@ export class AuthoritativeGuiBridge {
       kind: 'book',
       pages: slides.map(s => `${s.heading.toUpperCase()}\n\n${s.text}`),
     })
+
+    void playRetailMovieTrigger(movieTrigger, { audioEngine: this.controller.audio })
+      .catch(() => ({ played: false, skipped: false, keys: [] }))
+      .then(() => {
+        if (this.disposed) return
+        void this.controller.audio.setMusicTheme('music:epilogue')
+        const slideVoice = resolveOracleSlideVoiceCue(endingKind, getLoadedRetailSpeechSet())
+        if (slideVoice) {
+          void this.controller.receiveAudioCue({ version: 52, category: 'voice', soundId: slideVoice })
+        }
+      })
+  }
+
+  playMovieTrigger(
+    trigger: RetailMovieTriggerKind,
+    options?: { readonly autoSkipMs?: number },
+  ): Promise<PlayMovieQueueResult> {
+    return playRetailMovieTrigger(trigger, {
+      audioEngine: this.controller.audio,
+      ...(options?.autoSkipMs !== undefined ? { autoSkipMs: options.autoSkipMs } : {}),
+    })
+  }
+
+  getMoviePlayerState(): ActiveMovieStatus {
+    return getActiveRetailMovieState()
+  }
+
+  skipActiveMovie(entireQueue = true): boolean {
+    return skipActiveRetailMovie(entireQueue)
+  }
+
+  advanceRetailQuest(
+    questId: number,
+    nextState: number,
+    options?: { readonly giverReaction?: number },
+  ): OracleQuestTransitionResult | null {
+    if (!Number.isFinite(questId) || !Number.isFinite(nextState)) return null
+    const prev = this.retailQuestStates.get(questId) ?? 0
+    const snapActor = this.controller.viewModel.snapshot?.actor
+    const prevLevel = snapActor?.level ?? 1
+    const archiveLore = getLoadedArchiveLoreSync()
+    const qKey = String(questId)
+    const qRes = resolveOracleQuestTransition({
+      questId,
+      prevState: prev,
+      nextState,
+      heroLevel: prevLevel,
+      heroIntelligence:
+        (snapActor?.attributes.intelligence ?? 8) + (this.allocatedAttributeBonuses.get('intelligence') ?? 0),
+      giverReaction: options?.giverReaction ?? 50,
+      archiveQuestXpByLevel: archiveLore.questXpByLevel,
+      questProse: archiveLore.quests[qKey] ?? this.retailQuestLog.quests[qKey],
+      dumbQuestProse: archiveLore.questsDumb[qKey],
+    })
+    if (!qRes.applied) return qRes
+
+    this.retailQuestStates.set(questId, qRes.effectiveState)
+    if (qRes.storyStateFloor !== null && this.retailStoryState < qRes.storyStateFloor) {
+      this.retailStoryState = qRes.storyStateFloor
+    }
+    if (questId === 1051 && nextState >= 2) {
+      this.discoveredAreaIds.add(20)
+      this.discoveredAreaIds.add(11)
+    }
+    if (questId === 1139 && nextState >= 2) {
+      this.syncStoryDrivenWorldEntities()
+    }
+    const serverStatus =
+      qRes.status === 'botched' ? 'failed' : qRes.status === 'completed' ? 'completed' : 'accepted'
+    void this.dispatchGameplay('update-shared-quest', {
+      questId: `quest-${questId}`,
+      title: qRes.title,
+      status: serverStatus,
+      ...(qRes.xpAwarded > 0 ? { rewardXp: qRes.xpAwarded } : {}),
+    }).then(res => {
+      const levelsGained = typeof res?.levelsGained === 'number' ? res.levelsGained : 0
+      const newLevel = typeof res?.newLevel === 'number' ? res.newLevel : (this.controller.viewModel.snapshot?.actor.level ?? prevLevel)
+      if (levelsGained > 0 && !this.disposed) {
+        const [hx, hy] = getHeroTile(this)
+        playWorldSfx(this, 'sfx:levelup', [hx, hy])
+        spawnFloatingCombatText(this, hx, hy, `LEVEL UP! (Lv ${newLevel})`, 'xp', { offsetY: -44, delayMs: 120 })
+        this.pushLog(`Level Up! Reached Level ${newLevel} (+${levelsGained} Character Point${levelsGained > 1 ? 's' : ''})!`)
+      }
+    })
+
+    if (qRes.alignmentDelta !== 0) {
+      const persuasionMaster = this.getEffectiveSkillState('persuasion').training === 'master'
+      const alShift = applyOracleAlignmentShift({
+        currentAlignment: this.pcAlignment,
+        rawDelta: qRes.alignmentDelta,
+        isDirectUiScale: true,
+        recruitedFollowers: this.recruitedNpcNames,
+        persuasionMaster,
+      })
+      this.pcAlignment = alShift.alignment
+      for (const msg of alShift.warnings) this.pushLog(msg)
+      for (const dep of alShift.departedFollowers) {
+        this.recruitedNpcNames.delete(dep)
+        this.recruitedFollowerOrders.delete(dep)
+      }
+    }
+    if (qRes.newspaperHeadline) {
+      const dispatchLine = `The Tarantian: "${qRes.newspaperHeadline.title}"`
+      if (!this.recordedRumors.includes(dispatchLine)) {
+        this.recordedRumors.push(dispatchLine)
+      }
+      if (qRes.newspaperHeadline.reputation) {
+        void this.dispatchGameplay('publish-headline', {
+          title: qRes.newspaperHeadline.title,
+          body: qRes.newspaperHeadline.body,
+          reputation: qRes.newspaperHeadline.reputation,
+        }).catch(() => {})
+      }
+    }
+    if (qRes.status === 'completed') {
+      this.retailXpEarned += qRes.xpAwarded
+      const [hx, hy] = getHeroTile(this)
+      playWorldSfx(this, 'sfx:quest-complete', [hx, hy])
+      if (qRes.xpAwarded > 0) {
+        spawnFloatingCombatText(this, hx, hy, `+${qRes.xpAwarded} Quest XP`, 'xp', { offsetY: -26, delayMs: 60 })
+      }
+      this.pushLog(
+        `Completed "${qRes.title}" (+${qRes.xpAwarded} XP${qRes.alignmentDelta ? `, Alignment ${qRes.alignmentDelta > 0 ? `+${qRes.alignmentDelta}` : qRes.alignmentDelta}` : ''})!`,
+      )
+    } else if (qRes.status === 'botched') {
+      this.pushLog(`Quest Botched: "${qRes.title}" (0 XP).`)
+    } else {
+      this.pushLog(`Logbook updated: "${qRes.title}" (${qRes.status}).`)
+    }
+    return qRes
   }
 
   applyContainerInteraction(container: InteractionState | null): void {

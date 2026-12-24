@@ -33,12 +33,14 @@ import {
 } from './combat-vfx-overlay'
 import { triggerEntityScript } from './world-script-triggers'
 import {
+  computeOracleCritterKillXp,
   computeOraclePerHitXp,
   computeOracleSpellResolution,
   inferSpellDamageChannel,
   resolveTargetChannelResistance,
   type OracleResistanceProfile,
 } from './oracle-combat-math'
+import { getLoadedArchiveLoreSync } from '../data/archive-lore-catalog'
 import { classifyTacticalSpellEffect } from './oracle-combat-mechanics'
 import {
   markEnemyCharmed,
@@ -161,13 +163,11 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     if (b.retailStoryState < 2) b.retailStoryState = 2
     for (const qDone of [1010, 1011]) {
       if ((b.retailQuestStates.get(qDone) ?? 0) < 4) {
-        b.retailQuestStates.set(qDone, 4)
-        void b.dispatchGameplay('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+        b.advanceRetailQuest(qDone, 4)
       }
     }
     if ((b.retailQuestStates.get(1012) ?? 0) < 2) {
-      b.retailQuestStates.set(1012, 2)
-      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1012', status: 'accepted' })
+      b.advanceRetailQuest(1012, 2)
     }
     const rText =
       b.retailQuestLog.rumors['2038'] ??
@@ -194,8 +194,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     b.dialogueGlobalFlags.set(2744, 1)
     if (b.retailStoryState < 15) b.retailStoryState = 15
     if ((b.retailQuestStates.get(1016) ?? 0) < 4) {
-      b.retailQuestStates.set(1016, 4)
-      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1016', status: 'completed' })
+      b.advanceRetailQuest(1016, 4)
     }
     b.discoveredAreaIds.add(4)
     const rText =
@@ -224,8 +223,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
       "Renford A. Terwilliger's forbidden volume 'Horror Among the Dark Elves' pins the hidden dark-elf city of T'sen-Ang deep within the northern Glimmering Forest."
     if (!b.recordedRumors.includes(rText)) b.recordedRumors.push(rText)
     for (const qDone of [1020, 1022]) {
-      b.retailQuestStates.set(qDone, 4)
-      void b.dispatchGameplay('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+      b.advanceRetailQuest(qDone, 4)
     }
     b.discoveredAreaIds.add(16)
     const noteText = (
@@ -250,8 +248,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     b.discoveredAreaIds.add(4)
     for (const qAcc of [1022, 1048]) {
       if ((b.retailQuestStates.get(qAcc) ?? 0) < 2) {
-        b.retailQuestStates.set(qAcc, 2)
-        void b.dispatchGameplay('update-shared-quest', { questId: `quest-${qAcc}`, status: 'accepted' })
+        b.advanceRetailQuest(qAcc, 2)
       }
     }
     b.pushLog("Read 'The Curse of T'sen-Ang' — Caladon (#4) marked on World Map!")
@@ -266,11 +263,9 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
   }
   if (found.id.includes('DA52E2FD') || lower.includes('terwilliger')) {
     if (b.retailStoryState < 11) b.retailStoryState = 11
-    b.retailQuestStates.set(1021, 4)
-    void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1021', status: 'completed' })
+    b.advanceRetailQuest(1021, 4)
     if ((b.retailQuestStates.get(1022) ?? 0) < 2) {
-      b.retailQuestStates.set(1022, 2)
-      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1022', status: 'accepted' })
+      b.advanceRetailQuest(1022, 2)
     }
     b.pushLog("Examined Renford A. Terwilliger's Obituary — author of 'Horror Among the Dark Elves'!")
     b.openWrittenDocument({
@@ -1579,7 +1574,8 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     if (stats.hp <= 0) {
       killed = true
       void triggerEntityScript(b, found, sourceId, displayName, 'Dying')
-      xpAwarded = (isAnimal ? 65 : 110) + spellPerHitXp
+      const killBonusXp = computeOracleCritterKillXp(spellTargetLevel, getLoadedArchiveLoreSync().critterXpByLevel)
+      xpAwarded = killBonusXp + spellPerHitXp
       spawnFloatingCombatText(b, stx, sty, `+${xpAwarded} XP`, 'xp', { offsetY: -26, delayMs: 220 })
       b.retailKills++
       b.retailXpEarned += xpAwarded
@@ -1640,13 +1636,28 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
         b.pushLog("With the Warven slain, Arronax's magickal prison shell shatters!")
       }
       if (sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)) {
-        b.retailQuestStates.set(1030, 4)
-        void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
+        b.advanceRetailQuest(1030, 4)
         b.retailStoryState = 24
         b.dialogueGlobalFlags.set(2676, 1)
         b.triggerRetailEndgameEpilogue('combat')
       }
-      void b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: xpAwarded })
+      const spellXpRes = await b
+        .dispatchGameplay('grant-party-xp', {
+          xp: xpAwarded,
+          source: `Defeated ${displayName} (${def.name})`,
+        })
+        .catch(() => null)
+      const spellLevelsGained = typeof spellXpRes?.heroLevelsGained === 'number' ? spellXpRes.heroLevelsGained : 0
+      const spellNewLevel =
+        typeof spellXpRes?.heroLevel === 'number'
+          ? spellXpRes.heroLevel
+          : (b.controller.viewModel.snapshot?.actor.level ?? 1)
+      if (spellLevelsGained > 0) {
+        const [hx, hy] = getHeroTile(b)
+        playWorldSfx(b, 'sfx:levelup', [hx, hy])
+        spawnFloatingCombatText(b, hx, hy, `LEVEL UP! (Lv ${spellNewLevel})`, 'xp', { offsetY: -44, delayMs: 280 })
+        b.pushLog(`Level Up! Reached Level ${spellNewLevel}!`)
+      }
       void b.dispatchGameplay('npc-attack', {
         targetNpcId: sourceId,
         damage: spellDamage,

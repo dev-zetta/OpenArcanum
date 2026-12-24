@@ -33,7 +33,11 @@ import {
   type CharacterSkillId,
   CHARACTER_SKILL_IDS,
 } from '../../../shared/character/CharacterSkills'
-import { advanceActorExperience } from '../../../shared/character/ExperienceLevelTable'
+import {
+  advanceActorExperience,
+  getArcanumLevelXpThreshold,
+  MAX_ARCANUM_CHARACTER_LEVEL,
+} from '../../../shared/character/ExperienceLevelTable'
 import {
   computeVicinityPartyXpSplit,
   evaluateFriendlyFireSplash,
@@ -1580,9 +1584,44 @@ export function executeCombatWorldCommand(
         hour: cal.hour,
       })
       const awardedXpNow = updated.grantRewardNow ? rewardXp : 0
+      let callerLevelsGained = 0
+      let callerPointsAwarded = 0
+      let callerNewLevel = rt.actorStates.ensureActor(ctx.actorId).level
       if (awardedXpNow > 0) {
-        for (const pid of ctx.activePlayerIds) {
-          rt.actorStates.ensureActor(pid).experiencePoints += awardedXpNow
+        const recipients = ctx.activePlayerIds.length > 0 ? ctx.activePlayerIds : [ctx.actorId]
+        for (const pid of recipients) {
+          const targetActor = rt.actorStates.ensureActor(pid)
+          const lvRes = advanceActorExperience(targetActor, awardedXpNow)
+          if (pid === ctx.actorId) {
+            callerLevelsGained = lvRes.levelsGained
+            callerPointsAwarded = lvRes.pointsAwarded
+            callerNewLevel = lvRes.newLevel
+          }
+          const followers = rt._partyFollowers.get(pid) ?? []
+          for (const f of followers) {
+            const fKey = `${pid}:${f.name.toLowerCase()}`
+            const prog = rt._followerProgression.get(fKey) ?? {
+              name: f.name,
+              scheme: 'Companion',
+              level: 1,
+              xp: 0,
+              maxHp: 32,
+              upgrades: [],
+            }
+            const prevLv = prog.level
+            prog.xp += awardedXpNow
+            while (
+              prog.level < MAX_ARCANUM_CHARACTER_LEVEL &&
+              prog.xp >= getArcanumLevelXpThreshold(prog.level + 1)
+            ) {
+              prog.level += 1
+              prog.maxHp += 5
+              prog.upgrades.push(`Lv ${prog.level}: Quest Progression`)
+            }
+            if (prog.level > prevLv || rt._followerProgression.has(fKey)) {
+              rt._followerProgression.set(fKey, prog)
+            }
+          }
         }
       }
       rt._sharedQuests.set(questId, {
@@ -1592,6 +1631,12 @@ export function executeCombatWorldCommand(
         rewardClaimed: updated.record.rewardClaimed,
       })
       rt._touched = true
+      const questAudioCues: { version: typeof AUTHORITY_PROTOCOL_VERSION; category: 'ui' | 'sfx'; soundId: string }[] = [
+        { version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:quest' },
+      ]
+      if (callerLevelsGained > 0) {
+        questAudioCues.push({ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:levelup' })
+      }
       return {
         ok: true,
         mutated: true,
@@ -1600,10 +1645,13 @@ export function executeCombatWorldCommand(
           questId,
           status,
           awardedXpNow,
+          levelsGained: callerLevelsGained,
+          pointsAwarded: callerPointsAwarded,
+          newLevel: callerNewLevel,
           rewardClaimed: updated.record.rewardClaimed,
           snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
         },
-        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:quest' }],
+        audioCues: questAudioCues,
       }
     }
 

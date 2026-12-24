@@ -88,7 +88,10 @@ export function classifyNpcCombatProfile(name: string, maxHp = 16): NpcCombatPro
       fearless,
     }
   }
-  if (/mage|wizard|shaman|sorcerer|necromancer|warlock|priest|acolyte|lich|arronax|kerghan|elemental/i.test(lower)) {
+  if (
+    !/kite\s*shaman/i.test(lower) &&
+    /mage|wizard|shaman|sorcerer|necromancer|warlock|priest|acolyte|lich|arronax|kerghan|elemental/i.test(lower)
+  ) {
     return {
       role: 'caster',
       attackRange: 8.5,

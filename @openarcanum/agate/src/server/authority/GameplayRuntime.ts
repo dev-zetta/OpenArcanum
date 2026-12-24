@@ -759,18 +759,24 @@ export default class GameplayRuntime {
     const derived = record.heroSelected ? this._heroDerivedStats(record) : null
     if (derived) {
       // World resources still run on the neutral ledger. Present the hero's
-      // own derived maxima and carry over the World's damage and fatigue loss.
+      // own derived maxima, and only overwrite hitPoints/fatiguePoints from
+      // the World ledger before GameplayRuntime has mutated or when the World
+      // ledger itself recorded real damage/fatigue loss.
       if (
         typeof state.maxHitPoints === 'number' &&
         state.maxHitPoints > 0 &&
         typeof state.hitPoints === 'number' &&
         Number.isFinite(state.hitPoints)
       ) {
-        record.maxHitPoints = derived.maxHealth
-        record.hitPoints =
-          state.hitPoints <= 0
-            ? Math.trunc(state.hitPoints)
-            : clampInt(derived.maxHealth - Math.max(0, state.maxHitPoints - state.hitPoints), 1, derived.maxHealth)
+        record.maxHitPoints = Math.max(record.maxHitPoints, derived.maxHealth)
+        const worldHpLoss = Math.max(0, state.maxHitPoints - state.hitPoints)
+        if (!this._touched || state.hitPoints <= 0 || worldHpLoss > 0) {
+          record.hitPoints =
+            state.hitPoints <= 0
+              ? Math.trunc(state.hitPoints)
+              : clampInt(record.maxHitPoints - worldHpLoss, 1, record.maxHitPoints)
+          if (record.hitPoints <= 0) record.alive = false
+        }
       }
       if (
         typeof state.maxFatigue === 'number' &&
@@ -778,13 +784,16 @@ export default class GameplayRuntime {
         typeof state.fatiguePoints === 'number' &&
         Number.isFinite(state.fatiguePoints)
       ) {
-        record.maxFatigue = derived.maxFatigue
-        record.fatiguePoints =
-          state.fatiguePoints <= 0
-            ? Math.trunc(state.fatiguePoints)
-            : clampInt(derived.maxFatigue - Math.max(0, state.maxFatigue - state.fatiguePoints), 1, derived.maxFatigue)
+        record.maxFatigue = Math.max(record.maxFatigue, derived.maxFatigue)
+        const worldFtLoss = Math.max(0, state.maxFatigue - state.fatiguePoints)
+        if (!this._touched || state.fatiguePoints <= 0 || worldFtLoss > 0) {
+          record.fatiguePoints =
+            state.fatiguePoints <= 0
+              ? Math.trunc(state.fatiguePoints)
+              : clampInt(record.maxFatigue - worldFtLoss, 1, record.maxFatigue)
+        }
       }
-    } else {
+    } else if (!this._touched) {
       if (typeof state.hitPoints === 'number' && Number.isFinite(state.hitPoints)) record.hitPoints = state.hitPoints
       if (typeof state.maxHitPoints === 'number' && state.maxHitPoints > 0) record.maxHitPoints = state.maxHitPoints
       if (typeof state.fatiguePoints === 'number' && Number.isFinite(state.fatiguePoints))

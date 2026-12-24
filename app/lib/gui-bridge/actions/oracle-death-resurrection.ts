@@ -14,6 +14,7 @@ import { stopLiveCombatLoop } from './live-combat-loop'
 import { getHeroTile, playWorldSfx, spawnFloatingCombatText, spawnImpactBurst } from './combat-vfx-overlay'
 import { getLoadedRetailSpeechSet } from '../data/retail-audio-resolver'
 import { resolveOracleSlideVoiceCue } from './oracle-audio-dialogue-rules'
+import { skipActiveRetailMovie } from './movie-cutscene-player'
 import { escapeHtml } from '../dom-helpers'
 import {
   computeUnconsciousRecoveryPerTick,
@@ -122,6 +123,7 @@ export function syncPlayerDeathFlow(b: AuthoritativeGuiBridge): PlayerDeathEvalu
   if (evalResult.mode === 'alive') {
     clearUnconsciousTimer(b)
     if (prevMode !== 'alive') {
+      skipActiveRetailMovie(true)
       dismissPlayerDeathOverlay()
       setHeroDeathPose(b, false)
       const [hx, hy] = getHeroTile(b)

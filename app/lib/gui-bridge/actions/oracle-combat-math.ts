@@ -132,6 +132,85 @@ export function resolveTargetChannelResistance(
   return clamp(Math.trunc(raw), -100, 95)
 }
 
+/** Verbatim `rules/xp_critter.mes` (`CritterExperience`) level -> kill XP table (levels 0..50). */
+export const ORACLE_XP_CRITTER_BY_LEVEL: Readonly<Record<number, number>> = Object.freeze({
+  0: 10,
+  1: 160,
+  2: 200,
+  3: 240,
+  4: 300,
+  5: 340,
+  6: 400,
+  7: 440,
+  8: 500,
+  9: 560,
+  10: 620,
+  11: 660,
+  12: 720,
+  13: 780,
+  14: 860,
+  15: 920,
+  16: 980,
+  17: 1060,
+  18: 1120,
+  19: 1200,
+  20: 1280,
+  21: 1360,
+  22: 1440,
+  23: 1520,
+  24: 1600,
+  25: 1700,
+  26: 1800,
+  27: 1880,
+  28: 1980,
+  29: 2080,
+  30: 2180,
+  31: 2300,
+  32: 2400,
+  33: 2520,
+  34: 2640,
+  35: 2760,
+  36: 2880,
+  37: 3000,
+  38: 3140,
+  39: 3280,
+  40: 3420,
+  41: 3560,
+  42: 3720,
+  43: 3860,
+  44: 4020,
+  45: 4200,
+  46: 4360,
+  47: 4540,
+  48: 4720,
+  49: 4900,
+  50: 5100,
+})
+
+export function computeOracleCritterKillXp(
+  targetLevel = 1,
+  archiveCritterXpByLevel?: Readonly<Record<number, number>> | null,
+): number {
+  const clamped = clamp(Math.trunc(Number.isFinite(targetLevel) ? targetLevel : 1), 0, 50)
+  const fromArchive = archiveCritterXpByLevel?.[clamped]
+  if (typeof fromArchive === 'number' && Number.isFinite(fromArchive) && fromArchive > 0) {
+    return Math.round(fromArchive)
+  }
+  return ORACLE_XP_CRITTER_BY_LEVEL[clamped] ?? 160
+}
+
+export function isAttackWithinWeaponReach(
+  distanceTiles: number,
+  maxRangeTiles: number,
+  isRanged: boolean,
+): { readonly reachable: boolean; readonly maxAllowedTiles: number } {
+  const maxAllowedTiles = isRanged ? Math.max(3, maxRangeTiles + 1.5) : Math.max(2.6, maxRangeTiles + 1.15)
+  return {
+    reachable: Number.isFinite(distanceTiles) && distanceTiles <= maxAllowedTiles,
+    maxAllowedTiles: Number(maxAllowedTiles.toFixed(2)),
+  }
+}
+
 export function computeOraclePerHitXp(damageDealt: number, targetLevel = 1): number {
   if (!Number.isFinite(damageDealt) || damageDealt <= 0) return 0
   const lvlScale = Math.max(1, Math.min(50, Math.trunc(targetLevel || 1)))

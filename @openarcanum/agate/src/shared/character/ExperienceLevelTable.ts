@@ -170,8 +170,12 @@ export function advanceActorExperience(
     const ftGain = Math.max(levelsGained * 2, lvDerived.maxFatigue - actor.maxFatigue)
     actor.maxHitPoints = Math.max(actor.maxHitPoints + levelsGained * 2, lvDerived.maxHealth)
     actor.maxFatigue = Math.max(actor.maxFatigue + levelsGained * 2, lvDerived.maxFatigue)
-    actor.hitPoints = Math.min(actor.maxHitPoints, actor.hitPoints + hpGain)
-    actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + ftGain)
+    if (actor.hitPoints > 0) {
+      actor.hitPoints = Math.min(actor.maxHitPoints, actor.hitPoints + hpGain)
+      if (actor.fatiguePoints > 0) {
+        actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + ftGain)
+      }
+    }
   }
   return { levelsGained, pointsAwarded, newLevel: actor.level }
 }

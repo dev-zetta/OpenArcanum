@@ -26,11 +26,14 @@ import { triggerEntityScript } from './world-script-triggers'
 import { resolveWeaponCombatProfile, rollWeaponProfileDamage } from './weapon-combat-profiles'
 import {
   computeOracleAttackResolution,
+  computeOracleCritterKillXp,
   computeOraclePerHitXp,
   inferWeaponDamageChannel,
+  isAttackWithinWeaponReach,
   resolveTargetChannelResistance,
   type OracleResistanceProfile,
 } from './oracle-combat-math'
+import { getLoadedArchiveLoreSync } from '../data/archive-lore-catalog'
 import { computeOracleBackstab, rollOracleCritHitEffect } from './oracle-combat-mechanics'
 import {
   evaluateOracleDisarmTrapOutcome,
@@ -1635,6 +1638,8 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   maxHp?: number
   killed?: boolean
   xpAwarded?: number
+  distanceTiles?: number
+  maxRangeTiles?: number
   code?: string
   error?: string
 }> {
@@ -1775,6 +1780,45 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     await new Promise(resolve => setTimeout(resolve, 150))
   }
   b.syncFollowerPositions()
+
+  const pAfterMove = getHeroTile(b)
+  const postMoveDist = Math.hypot(tx - pAfterMove[0], ty - pAfterMove[1])
+  const reachCheck = isAttackWithinWeaponReach(postMoveDist, weaponProfile.maxRangeTiles, rangedKind !== null)
+  if (!reachCheck.reachable) {
+    const msg = `${displayName} is out of ${rangedKind ? 'weapon range' : 'melee reach'} (${postMoveDist.toFixed(1)} tiles > ${reachCheck.maxAllowedTiles} tiles)!`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return {
+      ok: false,
+      code: 'OUT_OF_REACH',
+      targetId: sourceId,
+      name: displayName,
+      distanceTiles: Number(postMoveDist.toFixed(2)),
+      maxRangeTiles: weaponProfile.maxRangeTiles,
+      combatMode: curMode,
+      apRemaining: b.controller.viewModel.remainingAp,
+      error: msg,
+    }
+  }
+  if (b.controller.viewModel.snapshot?.combat.active) {
+    await b.dispatchGameplay('beta-state').catch(() => {})
+    const apAfterMove = b.controller.viewModel.remainingAp
+    if (apAfterMove < requiredAp) {
+      const msg = `Moved into position (${postMoveDist.toFixed(1)} tiles), but insufficient Action Points (${apAfterMove}/${requiredAp} AP) remain to attack!`
+      b.pushLog(msg)
+      b.scheduleSync(0)
+      return {
+        ok: false,
+        code: 'INSUFFICIENT_AP_AFTER_MOVE',
+        targetId: sourceId,
+        name: displayName,
+        distanceTiles: Number(postMoveDist.toFixed(2)),
+        combatMode: curMode,
+        apRemaining: apAfterMove,
+        error: msg,
+      }
+    }
+  }
 
   const critter = (found.critter ?? {}) as {
     flags?: { has?: (f: string) => boolean } | string[]
@@ -2263,10 +2307,26 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   if (stats.hp <= 0) {
     killed = true
     playWorldSfx(b, resolveOracleCreatureDeathSfx(displayName), [tx, ty])
-    xpAwarded = (isAnimal ? 65 : 110) + perHitXp
+    const killBonusXp = computeOracleCritterKillXp(targetLvl, getLoadedArchiveLoreSync().critterXpByLevel)
+    xpAwarded = killBonusXp + perHitXp
     spawnFloatingCombatText(b, tx, ty, `+${xpAwarded} XP`, 'xp', { offsetY: -26, delayMs: 220 })
     b.retailKills++
     b.retailXpEarned += xpAwarded
+    const xpRes = await b
+      .dispatchGameplay('grant-party-xp', {
+        xp: xpAwarded,
+        source: `Defeated ${displayName}`,
+      })
+      .catch(() => null)
+    const heroLevelsGained = typeof xpRes?.heroLevelsGained === 'number' ? xpRes.heroLevelsGained : 0
+    const heroNewLevel =
+      typeof xpRes?.heroLevel === 'number' ? xpRes.heroLevel : (b.controller.viewModel.snapshot?.actor.level ?? 1)
+    if (heroLevelsGained > 0) {
+      const [hx, hy] = getHeroTile(b)
+      playWorldSfx(b, 'sfx:levelup', [hx, hy])
+      spawnFloatingCombatText(b, hx, hy, `LEVEL UP! (Lv ${heroNewLevel})`, 'xp', { offsetY: -44, delayMs: 280 })
+      b.pushLog(`Level Up! Reached Level ${heroNewLevel}!`)
+    }
     critter.deathTime = 1
     if (base.health) base.health.damage = 32000
     base.flags?.add?.('Flat')
@@ -2328,8 +2388,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
       await b.awardFatePoint('deed:free-arronax')
     }
     if (sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)) {
-      b.retailQuestStates.set(1030, 4)
-      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
+      b.advanceRetailQuest(1030, 4)
       b.retailStoryState = 24
       b.dialogueGlobalFlags.set(2676, 1)
       b.triggerRetailEndgameEpilogue('combat')

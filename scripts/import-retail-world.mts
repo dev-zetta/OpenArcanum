@@ -85,6 +85,10 @@ import {
   emitSharedSymbols,
 } from '../@openarcanum/asset-converter/dist/src/scripts/SharedSymbolCatalog.cjs'
 import { emitScript } from '../@openarcanum/asset-converter/dist/src/scripts/TypeScriptGenerator.cjs'
+import {
+  convertRetailBinkMovies,
+  type ConvertRetailMoviesSummary,
+} from '../@openarcanum/asset-converter/dist/src/movies/OriginalMovieConverter.cjs'
 import { AUTHORITY_PROTOCOL_VERSION } from '../@openarcanum/agate/src/shared/AuthorityProtocol.ts'
 import {
   computeModuleManifestHash,
@@ -143,6 +147,10 @@ export interface ImportRetailOptions {
   readonly includeArt?: boolean
   /** When true (default), converts `art/interface/*.art`, `tig.dat` UI sprites, `worldmap`, and inventory item icons into `archives/arcanum-gui.oamod`. */
   readonly includeGui?: boolean
+  /** When true, also converts & 2x AI-upscales (`ArtCNN_C4F32_DS`) all retail `.bik` movies into `moviesOutDir` (defaults to `<outDir>/movies`). */
+  readonly includeMovies?: boolean
+  /** Destination directory for AI-upscaled `.webm` movies when `includeMovies` is true. */
+  readonly moviesOutDir?: string
   /** Text/JSON compression inside `.oamod` archives (`'zstd'` default, or `'deflate'`). */
   readonly compression?: OamodTextCompression
   /** Verify pinned retail 1.0.7.4 SHA-256 hashes (true by default; set false for synthetic test fixtures). */
@@ -1974,6 +1982,12 @@ export async function importFullRetailWorld(
       })
       await writeFile(path.join(output, 'module.json'), jsonBytes(manifest), { mode: 0o600 })
       const manifestHash = computeModuleManifestHash([manifest])
+      const moviesSummary: ConvertRetailMoviesSummary | null = options?.includeMovies
+        ? convertRetailBinkMovies({
+            sourceDir: game,
+            outDir: options.moviesOutDir ? path.resolve(options.moviesOutDir) : path.join(output, 'movies'),
+          })
+        : null
 
       return {
         profile: RETAIL_FULL_PROFILE,
@@ -1990,6 +2004,17 @@ export async function importFullRetailWorld(
         spellCount: spells?.definitions.length ?? 0,
         schematicCount: schematics?.length ?? 0,
         backgroundCount: backgrounds.length,
+        ...(moviesSummary
+          ? {
+              movies: {
+                totalMovies: moviesSummary.totalMovies,
+                converted: moviesSummary.converted,
+                skipped: moviesSummary.skipped,
+                writtenMiB: moviesSummary.writtenMiB,
+                manifestPath: moviesSummary.manifestPath,
+              },
+            }
+          : {}),
         archives: archiveReceipts.map(r => ({
           name: path.basename(r.archivePath),
           entryCount: r.entryCount,
@@ -2264,6 +2289,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       out: { type: 'string' },
       maps: { type: 'string', default: 'entry' },
       'include-art': { type: 'boolean', default: false },
+      'include-movies': { type: 'boolean', default: false },
+      'movies-out': { type: 'string' },
       'no-gui': { type: 'boolean', default: false },
       'gui-only': { type: 'boolean', default: false },
       'hero-bodies-only': { type: 'boolean', default: false },
@@ -2309,6 +2336,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       maps: mapsOpt,
       includeArt: Boolean(values['include-art']),
       includeGui: !values['no-gui'],
+      includeMovies: Boolean(values['include-movies']),
+      ...(values['movies-out'] ? { moviesOutDir: String(values['movies-out']) } : {}),
       compression: comp,
     })
       .then(summary => console.info(JSON.stringify(summary, null, 2)))

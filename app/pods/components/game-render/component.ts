@@ -53,6 +53,7 @@ import {
   type OpenArcanumDirectoryServer,
 } from '@openarcanum/agate/browser'
 import { AuthoritativeGuiBridge, type SelectedHeroIdentity } from '../../../lib/authoritative-gui-bridge'
+import { playRetailMovieTrigger } from '../../../lib/gui-bridge/actions/movie-cutscene-player'
 import { clearUiSpriteCache, preloadLauncherUiSprites } from '../../../lib/ui-sprite-cache'
 import { UiExtensionRegistry, type UiExtensionContext } from '../../../lib/ui-extension-registry'
 import template from './layout.hbs'
@@ -710,6 +711,10 @@ class GameRender extends Component {
   @action selectHeroPortrait(portraitId: string) {
     this.set('heroPortrait', portraitId)
   }
+  @action async playIntroMovies() {
+    if (this.starting || this.running) return
+    await playRetailMovieTrigger('view-intro')
+  }
   @action async beginWithCreatedHero() {
     this.pendingHeroSelection = {
       name: this.heroName.trim() || 'Living One',
@@ -721,6 +726,9 @@ class GameRender extends Component {
       applyBackgroundGold: true,
       shopItemIds: [...this.shopCartIds],
     }
+    if (this.authenticMainMenu && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      await playRetailMovieTrigger('new-game-intro')
+    }
     await this.startGame()
   }
   @action async selectPregenHero(hero: SelectedHeroIdentity) {
@@ -731,6 +739,9 @@ class GameRender extends Component {
       age: hero.age,
       portraitBase: hero.portraitBase,
       backgroundId: hero.backgroundId,
+    }
+    if (this.authenticMainMenu && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      await playRetailMovieTrigger('new-game-intro')
     }
     await this.startGame()
   }
@@ -1831,6 +1842,19 @@ class GameRender extends Component {
     ;(globalThis as Record<string, unknown>).OpenArcanumUI = this.uiRegistry
     if (this.authenticMainMenu) {
       preloadLauncherUiSprites()
+      const win = globalThis as Record<string, unknown>
+      if (
+        !win.__OPENARCANUM_STARTUP_LOGOS_PLAYED__ &&
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible'
+      ) {
+        win.__OPENARCANUM_STARTUP_LOGOS_PLAYED__ = true
+        scheduleOnce('afterRender', () => {
+          if (!this.isDestroying && !this.isDestroyed && !this.running && !this.starting) {
+            void playRetailMovieTrigger('startup-logos')
+          }
+        })
+      }
     }
   }
 

@@ -774,14 +774,17 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
               new Response(request.method === 'HEAD' ? null : (manifestBytes as BodyInit), { status: 200, headers }),
             )
           }
-          if ((lowerSeg === 'mes' || lowerSeg === 'sound') && path.basename(path.dirname(settings.root)) === 'modules') {
+          if (
+            (lowerSeg === 'mes' || lowerSeg === 'sound' || lowerSeg === 'movies') &&
+            path.basename(path.dirname(settings.root)) === 'modules'
+          ) {
             const parentDataRoot = path.resolve(settings.root, '..', '..')
             const fallbackFile = resolveProtocolFile(parentDataRoot, request.url, settings)
             if (fallbackFile) {
               file = fallbackFile
             }
           }
-          if (!file && (lowerSeg === 'mes' || lowerSeg === 'sound')) {
+          if (!file && (lowerSeg === 'mes' || lowerSeg === 'sound' || lowerSeg === 'movies')) {
             const localDataRoot = path.join(projectRoot, 'local-data')
             if (fs.existsSync(localDataRoot)) {
               const fallbackFile = resolveProtocolFile(localDataRoot, request.url, settings)

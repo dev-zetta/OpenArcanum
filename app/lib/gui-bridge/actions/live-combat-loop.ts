@@ -578,7 +578,7 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
   }
   const prowlSkill = pActor?.skills.prowling
   const worldHour = b.controller.viewModel.snapshot?.worldClock?.hour ?? 12
-  const candidateHostiles = findHostileMapEntities(b, heroTile, 16)
+  const candidateHostiles = findHostileMapEntities(b, heroTile, 10)
   const hostiles: typeof candidateHostiles = []
   for (const enemy of candidateHostiles) {
     if ((st.charmedEnemies.get(enemy.id) ?? 0) > now) continue

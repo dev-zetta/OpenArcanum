@@ -265,7 +265,7 @@
               <button type="button" class="oa-troika-menu-btn" data-menu-cmd="new-game" disabled={{this.starting}} {{on "click" (fn this.setMainMenuView "newgame")}}>New Game</button>
               <button type="button" class="oa-troika-menu-btn" data-menu-cmd="load-game" disabled={{this.starting}} {{on "click" this.openMainMenuLoadGame}}>Load Game</button>
               <button type="button" class="oa-troika-menu-btn" data-action="start-game" disabled={{this.starting}} {{on "click" this.continueLastSave}}>{{if this.starting "Loading…" "Last Save"}}</button>
-              <button type="button" class="oa-troika-menu-btn" disabled={{this.starting}} {{on "click" this.startGame}}>View Intro</button>
+              <button type="button" class="oa-troika-menu-btn" data-menu-cmd="view-intro" disabled={{this.starting}} {{on "click" this.playIntroMovies}}>View Intro</button>
               <button type="button" class="oa-troika-menu-btn" data-menu-cmd="cancel" {{on "click" (fn this.setMainMenuView "main")}}>Cancel</button>
             {{else if this.isMainMenuNewGame}}
               <button type="button" class="oa-troika-menu-btn" data-menu-cmd="pick-character" disabled={{this.starting}} {{on "click" (fn this.setMainMenuView "pregen")}}>Pick Character</button>

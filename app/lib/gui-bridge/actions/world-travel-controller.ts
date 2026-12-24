@@ -1509,8 +1509,7 @@ export async function lootCurrentContainer(b: AuthoritativeGuiBridge,
         b.knownRumorIds.add(2005)
         b.knownRumorIds.add(2001)
         for (const qDone of [1020, 1022]) {
-          b.retailQuestStates.set(qDone, 4)
-          void b.dispatchGameplay('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+          b.advanceRetailQuest(qDone, 4)
         }
         b.discoveredAreaIds.add(16)
         b.pushLog("Recovered 'Horror Among the Dark Elves' — T'sen-Ang (#16) marked on World Map!")
@@ -1518,8 +1517,7 @@ export async function lootCurrentContainer(b: AuthoritativeGuiBridge,
       if (item.id.includes('CFD5ED68') || item.label.toLowerCase().includes('vendigroth device')) {
         if (b.retailStoryState < 19) b.retailStoryState = 19
         if ((b.retailQuestStates.get(1028) ?? 0) < 2) {
-          b.retailQuestStates.set(1028, 2)
-          void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1028', status: 'accepted' })
+          b.advanceRetailQuest(1028, 2)
         }
         b.discoveredAreaIds.add(13)
         b.discoveredAreaIds.add(14)
@@ -2382,8 +2380,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
       b.knownRumorIds.add(2005)
       b.knownRumorIds.add(2001)
       for (const qDone of [1020, 1022]) {
-        b.retailQuestStates.set(qDone, 4)
-        void b.dispatchGameplay('update-shared-quest', { questId: `quest-${qDone}`, status: 'completed' })
+        b.advanceRetailQuest(qDone, 4)
       }
       b.discoveredAreaIds.add(16)
     }

@@ -260,6 +260,14 @@ export async function loadCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
   b.activeRetailDialogue = null
   b.closeAllModalWindows()
   await b.callbacks.loadSlot(slot).catch(() => {})
+  if (b.controller.viewModel.snapshot?.actor.alive === false) {
+    await b
+      .dispatchGameplay('resurrect', {
+        targetId: b.controller.viewModel.snapshot.actor.actorId,
+        source: 'host:respawn',
+      })
+      .catch(() => {})
+  }
   b.saveSlotName = slot
   b.activeRetailDialogue = null
   b.closeAllModalWindows()

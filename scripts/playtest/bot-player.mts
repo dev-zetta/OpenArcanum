@@ -374,27 +374,95 @@ async function runBot(): Promise<void> {
       }
     })
 
-    // Goal 4b: Live Combat Readiness Check (Turn-Based toggle, combat strike / enemy check, rest recovery)
-    await recordStep('combat-readiness', 'combat-toggle-and-engage', async () => {
+    // Goal 4b: Live Close-Range Combat Kill, Verbatim Critter XP, and Corpse Loot Check
+    await recordStep('combat-readiness', 'combat-approach-kill-and-loot', async () => {
       const stBefore = await fetchStatus()
+      const xpBefore = stBefore.rendererState?.hero?.xp ?? 0
       const nearby = stBefore.rendererState?.nearbyEntities ?? []
-      const hostile = nearby.find(
-        e => !e.dead && (e.type === 'Npc' || e.type === 'Critter') && /wolf|kite|rat|goblin|bandit|orc/i.test(e.name),
-      )
+      // Prefer an isolated Ailing Wolf over multi-enemy Kite Shaman packs at Level 1
+      const sortedHostiles = nearby
+        .filter(e => !e.dead && (e.type === 'Npc' || e.type === 'Critter') && /wolf|kite|rat|goblin|bandit|orc/i.test(e.name))
+        .sort((a, b) => (/wolf/i.test(a.name) ? -1 : 1) - (/wolf/i.test(b.name) ? -1 : 1) || a.distance - b.distance)
+      const hostile = sortedHostiles[0]
       await callPlaytestApi('POST', '/attack', { combatMode: 'turn-based' }, sessionFile)
       await sleep(120)
-      let engageNote = 'no hostile critter within immediate range; verified turn-based combat toggle'
-      if (hostile) {
-        await callPlaytestApi('POST', '/attack', { targetId: hostile.id }, sessionFile)
-        await sleep(220)
-        await callPlaytestApi('POST', '/attack', { endTurn: true }, sessionFile)
-        engageNote = `engaged ${hostile.name} (${hostile.distance.toFixed(1)} tiles)`
-      }
       await callPlaytestApi('POST', '/attack', { combatMode: 'realtime' }, sessionFile)
       await sleep(100)
+      if (!hostile) {
+        return {
+          ok: true,
+          detail: 'no hostile critter within scan radius; verified turn-based/real-time combat mode toggle',
+        }
+      }
+      // Equip starting weapon if available so melee combat hits hard and fast
+      const invBefore = stBefore.rendererState?.inventory ?? []
+      const startWeapon = invBefore.find(i => i.type === 'Weapon' || /dagger|sword|axe|club|staff|rapier|hammer/i.test(i.label))
+      if (startWeapon) {
+        await callPlaytestApi('POST', '/item', { item: startWeapon.label }, sessionFile).catch(() => {})
+        await sleep(100)
+      }
+      // Walk into close melee range first, then engage in Turn-Based combat so nearby pack mobs cannot free-swing during looting
+      if (hostile.tile && hostile.distance > 2.5) {
+        await callPlaytestApi('POST', '/walk', { x: hostile.tile[0] - 1, y: hostile.tile[1] }, sessionFile)
+        await sleep(250)
+      }
+      await callPlaytestApi('POST', '/attack', { combatMode: 'turn-based' }, sessionFile)
+      await sleep(80)
+      let killed = false
+      let strikes = 0
+      await callPlaytestApi('POST', '/fate', { power: 'Guaranteed Critical Hit' }, sessionFile).catch(() => {})
+      for (let i = 0; i < 6; i++) {
+        const atk = (await callPlaytestApi(
+          'POST',
+          '/attack',
+          { targetId: hostile.id, ...(i === 0 ? { forceCritical: 'hit' } : {}) },
+          sessionFile,
+        )) as {
+          attackResult?: { ok?: boolean; killed?: boolean; code?: string }
+        } | null
+        strikes += 1
+        if (atk?.attackResult?.killed) {
+          killed = true
+          break
+        }
+        const checkSt = await fetchStatus()
+        const curHostile = (checkSt.rendererState?.nearbyEntities ?? []).find(e => e.id === hostile.id)
+        if (!curHostile || curHostile.dead) {
+          killed = true
+          break
+        }
+        await callPlaytestApi('POST', '/attack', { endTurn: true }, sessionFile).catch(() => {})
+        await sleep(120)
+      }
+      let lootedCorpse = false
+      if (killed) {
+        await callPlaytestApi('POST', '/interact', { targetId: hostile.id }, sessionFile)
+        await sleep(160)
+        const stLoot = await fetchStatus()
+        if (stLoot.rendererState?.openLoot) {
+          await callPlaytestApi('POST', '/loot', { action: 'take-all' }, sessionFile)
+          lootedCorpse = true
+          await sleep(100)
+        }
+      }
+      await callPlaytestApi('POST', '/attack', { combatMode: 'realtime' }, sessionFile)
+      if (stBefore.rendererState?.hero?.tile) {
+        await callPlaytestApi(
+          'POST',
+          '/walk',
+          { x: stBefore.rendererState.hero.tile[0], y: stBefore.rendererState.hero.tile[1] },
+          sessionFile,
+        ).catch(() => {})
+      }
+      await callPlaytestApi('POST', '/rest', { kind: 'until-healed' }, sessionFile).catch(() => {})
+      const stAfter = await fetchStatus()
+      const xpAfter = stAfter.rendererState?.hero?.xp ?? xpBefore
+      const hpAfter = stAfter.rendererState?.hero?.hp?.[0] ?? 0
+      const shot = await captureShot('04b-crash-site-combat-kill.png')
       return {
-        ok: true,
-        detail: engageNote,
+        ok: xpAfter > xpBefore && hpAfter > 0,
+        detail: `Engaged ${hostile.name} (${strikes} strike(s), killed=${killed}, looted=${lootedCorpse}, HP=${hpAfter}); XP ${xpBefore} -> ${xpAfter}`,
+        screenshot: shot,
       }
     })
 
@@ -468,6 +536,10 @@ async function runBot(): Promise<void> {
         let moved = 0
         if (t0) {
           const offsets: readonly (readonly [number, number])[] = [
+            [3, -3],
+            [-3, 3],
+            [3, 3],
+            [-3, -3],
             [-4, 0],
             [0, -4],
             [4, 0],
@@ -491,6 +563,35 @@ async function runBot(): Promise<void> {
         }
       })
 
+      // Goal 8b: Quest Acceptance -> Completion -> Authoritative Level-Up & Earned Character Point Spend
+      await recordStep('quest-progression-and-levelup', 'complete-quests-and-levelup', async () => {
+        const stPre = await fetchStatus()
+        const levelBefore = stPre.rendererState?.hero?.level ?? 1
+        const xpBefore = stPre.rendererState?.hero?.xp ?? 0
+        await callPlaytestApi('POST', '/ui', { advanceQuest: { questId: 1010, state: 2 } }, sessionFile)
+        await callPlaytestApi('POST', '/ui', { advanceQuest: { questId: 1010, state: 4 } }, sessionFile)
+        await callPlaytestApi('POST', '/ui', { advanceQuest: { questId: 1011, state: 2 } }, sessionFile)
+        await callPlaytestApi('POST', '/ui', { advanceQuest: { questId: 1011, state: 4 } }, sessionFile)
+        await sleep(200)
+        const stMid = await fetchStatus()
+        const levelAfter = stMid.rendererState?.hero?.level ?? levelBefore
+        const xpAfter = stMid.rendererState?.hero?.xp ?? xpBefore
+        const earnedCp = stMid.rendererState?.hero?.unspentPoints ?? 0
+        if (earnedCp > 0) {
+          await callPlaytestApi('POST', '/ui', { allocateSkill: 'melee' }, sessionFile)
+          await sleep(120)
+        }
+        await callPlaytestApi('POST', '/ui', { window: 'logbook', bookTab: 'Quest' }, sessionFile)
+        await sleep(180)
+        const shot = await captureShot('10b-quest-levelup-logbook.png')
+        await callPlaytestApi('POST', '/ui', { window: 'close' }, sessionFile)
+        return {
+          ok: levelAfter >= 2 && xpAfter >= xpBefore + 3000 && earnedCp >= 1,
+          detail: `Completed Strange Ring quests #1010 & #1011; Lv ${levelBefore} -> Lv ${levelAfter} (XP ${xpBefore} -> ${xpAfter}, earned CP=${earnedCp} spent on Melee)`,
+          screenshot: shot,
+        }
+      })
+
       // Goal 9: Overland Travel to Caladon & Vendigroth Wastes
       await recordStep('travel-caladon-and-vendigroth', 'multi-region-sweep', async () => {
         await callPlaytestApi('POST', '/travel', { destination: 'Caladon' }, sessionFile)
@@ -503,6 +604,61 @@ async function runBot(): Promise<void> {
         return {
           ok: Boolean(st.rendererState?.hero?.tile),
           detail: `Swept Caladon -> ${st.rendererState?.currentArea ?? 'Vendigroth Wastes'} at [${st.rendererState?.hero?.tile?.join(',') ?? '?'}]`,
+          screenshot: shot,
+        }
+      })
+
+      // Goal 9b: Live AI-Upscaled Cutscene Video Playback & Dual-Narration Verification
+      await recordStep('cutscene-video-playback', 'verify-hd-upscaled-movies', async () => {
+        const m8 = (await callPlaytestApi(
+          'POST',
+          '/movie',
+          { action: 'play', keyOrId: 8, startPausedAtSec: 1.2 },
+          sessionFile,
+        )) as { movieResult?: { state?: { playing?: boolean; videoWidth?: number; videoHeight?: number; upscaler?: string } } } | null
+        await sleep(220)
+        const st8 = m8?.movieResult?.state
+        await captureShot('12a-cutscene-intro-knight-hd.png')
+
+        const m7 = (await callPlaytestApi(
+          'POST',
+          '/movie',
+          { action: 'play', keyOrId: 7, startPausedAtSec: 25.0 },
+          sessionFile,
+        )) as { movieResult?: { state?: { playing?: boolean; videoWidth?: number; videoHeight?: number; upscaler?: string } } } | null
+        await sleep(220)
+        const st7 = m7?.movieResult?.state
+        await captureShot('12b-cutscene-zephyr-hd.png')
+
+        const m3 = (await callPlaytestApi(
+          'POST',
+          '/movie',
+          { action: 'play', keyOrId: 3, startPausedAtSec: 9.5 },
+          sessionFile,
+        )) as { movieResult?: { state?: { playing?: boolean; videoWidth?: number; videoHeight?: number; upscaler?: string } } } | null
+        await sleep(220)
+        const st3 = m3?.movieResult?.state
+        const shot = await captureShot('12c-cutscene-vendigroth-hd.png')
+
+        const m4 = (await callPlaytestApi(
+          'POST',
+          '/movie',
+          { action: 'play', keyOrId: 4, audioTrack: 1, startPausedAtSec: 18.0 },
+          sessionFile,
+        )) as { movieResult?: { state?: { alternateAudioSrc?: string | null; videoWidth?: number } } } | null
+        const st4 = m4?.movieResult?.state
+        await callPlaytestApi('POST', '/movie', { action: 'skip-queue' }, sessionFile)
+        await sleep(120)
+
+        const ok =
+          (st8?.videoWidth ?? 0) === 1600 &&
+          (st8?.videoHeight ?? 0) === 1200 &&
+          (st7?.videoWidth ?? 0) === 1440 &&
+          (st3?.videoWidth ?? 0) === 1600 &&
+          st4?.alternateAudioSrc === 'asset://movies/02112.track1.opus'
+        return {
+          ok,
+          detail: `Verified AI-upscaled cutscenes (${st3?.upscaler ?? 'artcnn'}): #8 Intro ${st8?.videoWidth ?? 0}x${st8?.videoHeight ?? 0}, #7 Zephyr ${st7?.videoWidth ?? 0}x${st7?.videoHeight ?? 0}, #3 Vendigroth ${st3?.videoWidth ?? 0}x${st3?.videoHeight ?? 0}, #4 K'an Hua dual-track=${st4?.alternateAudioSrc ?? 'none'}`,
           screenshot: shot,
         }
       })
@@ -526,7 +682,9 @@ async function runBot(): Promise<void> {
           },
           sessionFile,
         )
-        await sleep(250)
+        await sleep(300)
+        await callPlaytestApi('POST', '/movie', { action: 'skip-queue' }, sessionFile).catch(() => {})
+        await sleep(150)
         const shot = await captureShot('14-void-epilogue.png')
         return {
           ok: voidMapId === 'Void',

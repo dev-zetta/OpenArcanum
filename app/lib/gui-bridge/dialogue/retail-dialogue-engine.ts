@@ -512,82 +512,9 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
       const qId = Number(qu[1])
       const qState = Number(qu[2])
       const prev = b.retailQuestStates.get(qId) ?? 0
-      const snapActor = b.controller.viewModel.snapshot?.actor
-      const archiveLore = getLoadedArchiveLoreSync()
-      const qKey = String(qId)
-      const qRes = resolveOracleQuestTransition({
-        questId: qId,
-        prevState: prev,
-        nextState: qState,
-        heroLevel: snapActor?.level ?? 1,
-        heroIntelligence: (snapActor?.attributes.intelligence ?? 8) + (b.allocatedAttributeBonuses.get('intelligence') ?? 0),
-        giverReaction: dlg.reaction,
-        archiveQuestXpByLevel: archiveLore.questXpByLevel,
-        questProse: archiveLore.quests[qKey] ?? b.retailQuestLog.quests[qKey],
-        dumbQuestProse: archiveLore.questsDumb[qKey],
-      })
-      if (!qRes.applied) {
-        continue
-      }
-      b.retailQuestStates.set(qId, qRes.effectiveState)
-      dlg.reaction = qRes.updatedGiverReaction
-      if (qRes.storyStateFloor !== null && b.retailStoryState < qRes.storyStateFloor) {
-        b.retailStoryState = qRes.storyStateFloor
-      }
-      if (qId === 1051 && qState >= 2) {
-        b.discoveredAreaIds.add(20)
-        b.discoveredAreaIds.add(11)
-      }
-      if (qId === 1139 && qState >= 2) {
-        b.syncStoryDrivenWorldEntities()
-      }
-      const serverStatus =
-        qRes.status === 'botched' ? 'failed' : qRes.status === 'completed' ? 'completed' : 'accepted'
-      void b.dispatchGameplay('update-shared-quest', {
-        questId: `quest-${qId}`,
-        title: qRes.title,
-        status: serverStatus,
-        ...(qRes.xpAwarded > 0 ? { rewardXp: qRes.xpAwarded } : {}),
-      })
-      if (qRes.alignmentDelta !== 0) {
-        const persuasionMaster = b.getEffectiveSkillState('persuasion').training === 'master'
-        const alShift = applyOracleAlignmentShift({
-          currentAlignment: b.pcAlignment,
-          rawDelta: qRes.alignmentDelta,
-          isDirectUiScale: true,
-          recruitedFollowers: b.recruitedNpcNames,
-          persuasionMaster,
-        })
-        b.pcAlignment = alShift.alignment
-        for (const msg of alShift.warnings) b.pushLog(msg)
-        for (const dep of alShift.departedFollowers) {
-          b.recruitedNpcNames.delete(dep)
-          b.recruitedFollowerOrders.delete(dep)
-        }
-      }
-      if (qRes.newspaperHeadline) {
-        const dispatchLine = `The Tarantian: "${qRes.newspaperHeadline.title}"`
-        if (!b.recordedRumors.includes(dispatchLine)) {
-          b.recordedRumors.push(dispatchLine)
-        }
-        if (qRes.newspaperHeadline.reputation) {
-          void b.dispatchGameplay('publish-headline', {
-            title: qRes.newspaperHeadline.title,
-            body: qRes.newspaperHeadline.body,
-            reputation: qRes.newspaperHeadline.reputation,
-          }).catch(() => {})
-        }
-      }
-      if (qRes.status === 'completed') {
-        b.retailXpEarned += qRes.xpAwarded
-        playWorldSfx(b, 'sfx:quest-complete', getHeroTile(b))
-        b.pushLog(
-          `Completed "${qRes.title}" (+${qRes.xpAwarded} XP${qRes.alignmentDelta ? `, Alignment ${qRes.alignmentDelta > 0 ? `+${qRes.alignmentDelta}` : qRes.alignmentDelta}` : ''})!`,
-        )
-      } else if (qRes.status === 'botched') {
-        b.pushLog(`Quest Botched: "${qRes.title}" (0 XP).`)
-      } else {
-        b.pushLog(`Logbook updated: "${qRes.title}" (${qRes.status}).`)
+      const qRes = b.advanceRetailQuest(qId, qState, { giverReaction: dlg.reaction })
+      if (qRes?.applied) {
+        dlg.reaction = qRes.updatedGiverReaction
       }
       continue
     }
@@ -1051,8 +978,7 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
     return
   }
   if (scriptId === 1082 && entryLine === 7) {
-    b.retailQuestStates.set(1018, 4)
-    void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1018', status: 'completed' })
+    b.advanceRetailQuest(1018, 4)
     b.activeRetailDialogue = null
     await b.transitionToSubMap('Qintarra', 2030, 2007, 'Qintarra — Elven Treetop City')
     b.scheduleSync(0)
@@ -1117,7 +1043,8 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
   }
   if (scriptId === 1092) {
     if (entryLine === 9 && b.activeRetailDialogue) {
-      b.activeRetailDialogue.nodeId = 61
+      await b.playMovieTrigger('kanhua-history')
+      if (b.activeRetailDialogue) b.activeRetailDialogue.nodeId = 61
       b.scheduleSync(0)
       return
     }
@@ -1129,10 +1056,13 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
   }
   if (scriptId === 1108) {
     if (entryLine === 20 && b.activeRetailDialogue) {
-      b.activeRetailDialogue.nodeId = 90
-      const r90 = b.activeRetailDialogue.records.find(r => r.id === 90)
-      b.activeRetailDialogue.appliedNodes.add(90)
-      b.applyRetailDialogueEffects(r90?.effects)
+      await b.playMovieTrigger('nasrudin-history')
+      if (b.activeRetailDialogue) {
+        b.activeRetailDialogue.nodeId = 90
+        const r90 = b.activeRetailDialogue.records.find(r => r.id === 90)
+        b.activeRetailDialogue.appliedNodes.add(90)
+        b.applyRetailDialogueEffects(r90?.effects)
+      }
       b.scheduleSync(0)
       return
     }
@@ -1181,15 +1111,13 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
   if ((scriptId === 1171 || scriptId === 1172) && entryLine === 2) {
     b.activeRetailDialogue = null
     if (b.retailStoryState < 20) b.retailStoryState = 20
-    b.retailQuestStates.set(1051, 4)
-    b.retailQuestStates.set(1028, 4)
+    b.advanceRetailQuest(1028, 4)
     if (scriptId === 1171) {
-      b.retailQuestStates.set(1111, 2)
-      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1051', status: 'completed' })
-      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1111', status: 'accepted' })
+      b.advanceRetailQuest(1051, 4)
+      b.advanceRetailQuest(1111, 2)
     } else {
-      b.retailQuestStates.set(1029, 2)
-      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1029', status: 'accepted' })
+      b.retailQuestStates.set(1051, 4)
+      b.advanceRetailQuest(1029, 2)
     }
     await b.transitionToSubMap('Void', 1180, 1055, 'The Void — Arrival Island')
     b.pushLog(
@@ -1244,10 +1172,8 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
         b.pushLog('Arronax, Mage of Vengeance, has joined your party!')
       }
       if (b.retailStoryState < 22) b.retailStoryState = 22
-      b.retailQuestStates.set(1111, 4)
-      b.retailQuestStates.set(1030, 2)
-      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1111', status: 'completed' })
-      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1030', status: 'accepted' })
+      b.advanceRetailQuest(1111, 4)
+      b.advanceRetailQuest(1030, 2)
       b.syncStoryDrivenWorldEntities()
       b.activeRetailDialogue.nodeId = 655
       const r655 = b.activeRetailDialogue.records.find(r => r.id === 655)
@@ -1309,11 +1235,9 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
     if (entryLine === 81) {
       const kerghanId = b.activeRetailDialogue?.npcSourceId
       b.activeRetailDialogue = null
-      b.retailQuestStates.set(1030, 4)
-      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1030', status: 'completed' })
+      b.advanceRetailQuest(1030, 4)
       b.retailStoryState = 24
-      b.retailXpEarned += 5000
-      void b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: 5000, fateDelta: 1 })
+      void b.dispatchGameplay('adjust-gold', { delta: 0, fateDelta: 1 })
       const entities = (b.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } })
         .world?.entityManager?.entities
       if (entities) {
@@ -1355,8 +1279,7 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
       const combatTarget = b.activeRetailDialogue?.npcSourceId || '36A0BF2E'
       b.activeRetailDialogue = null
       if ((b.retailQuestStates.get(1030) ?? 0) < 2) {
-        b.retailQuestStates.set(1030, 2)
-        void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1030', status: 'accepted' })
+        b.advanceRetailQuest(1030, 2)
       }
       b.dialogueGlobalFlags.set(2066, 1)
       b.pushLog('Kerghan the Terrible rises in necrotic fury — final battle for the fate of Arcanum!')
@@ -1366,8 +1289,7 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
     }
     if (entryLine === 101) {
       b.activeRetailDialogue = null
-      b.retailQuestStates.set(1031, 4)
-      void b.dispatchGameplay('update-shared-quest', { questId: 'quest-1031', status: 'completed' })
+      b.advanceRetailQuest(1031, 4)
       b.retailStoryState = 24
       b.triggerRetailEndgameEpilogue('dark-alliance')
       b.scheduleSync(0)

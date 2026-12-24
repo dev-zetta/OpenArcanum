@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { AUTHORITY_PROTOCOL_VERSION } from '../../../shared/AuthorityProtocol'
-import { advanceActorExperience } from '../../../shared/character/ExperienceLevelTable'
+import {
+  advanceActorExperience,
+  getArcanumLevelXpThreshold,
+  MAX_ARCANUM_CHARACTER_LEVEL,
+} from '../../../shared/character/ExperienceLevelTable'
 import type { ActorSessionRecord } from '../ActorSessionStateStore'
 import type { BetaCommandContext, BetaCommandOutcome } from '../GameplayRuntime'
 import type { BetaExtendedRuntimeMaps } from './extended-checkpoint'
@@ -608,7 +612,13 @@ export function executeExtendedRpgCommand(
         }
         const prevLevel = prog.level
         prog.xp += xp
-        const targetLevel = Math.floor(prog.xp / 2100) + 1
+        let targetLevel = prog.level
+        while (
+          targetLevel < MAX_ARCANUM_CHARACTER_LEVEL &&
+          prog.xp >= getArcanumLevelXpThreshold(targetLevel + 1)
+        ) {
+          targetLevel += 1
+        }
         const gained = Math.max(0, targetLevel - prog.level)
         if (gained > 0) {
           prog.level += gained
@@ -638,6 +648,7 @@ export function executeExtendedRpgCommand(
           heroPrevLevel: prevHeroLevel,
           heroLevel: actor.level,
           heroLevelsGained,
+          pointsAwarded: lvRes.pointsAwarded,
           heroXp: actor.experiencePoints,
           followerUpdates,
           snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
