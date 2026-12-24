@@ -88,8 +88,13 @@ export interface InventoryRendererHost {
   readonly resolveItemVisual: (item: { label: string; prototypeId?: number }) => ResolvedItemVisual
   readonly scheduleSync: (delayMs?: number) => void
   readonly useNpcService: (
-    service: 'repair' | 'identify' | 'heal' | 'inn-bed',
-    options?: { readonly itemQuery?: string; readonly npcName?: string; readonly spawnUnidentifiedIfNone?: boolean },
+    service: 'repair' | 'identify' | 'heal' | 'inn-bed' | 'train',
+    options?: {
+      readonly itemQuery?: string
+      readonly npcName?: string
+      readonly spawnUnidentifiedIfNone?: boolean
+      readonly skillQuery?: string
+    },
   ) => Promise<unknown>
   readonly useOrEquipInventoryItem: (itemQuery: string) => Promise<unknown>
   readonly syncPlayerEquipmentAppearance: () => void
@@ -590,18 +595,19 @@ export function renderBarterModal(ctx: InventoryRendererHost): void {
   const hdrHost = ensureOverlayHost(barterWin, 'barter-header', { left: 106, top: 134, width: 232, height: 28 })
   if (hdrHost) {
     hdrHost.innerHTML = `
-      <div class="oa-drum-target-actions" style="height:100%;align-items:center;justify-content:center;gap:3px;flex-wrap:nowrap">
+      <div class="oa-drum-target-actions" style="height:100%;align-items:center;justify-content:center;gap:2px;flex-wrap:nowrap">
         <button type="button" class="oa-sprite-mini-btn" data-merch-svc="identify" title="Identify Enchanted Item (100g)">Identify</button>
         <button type="button" class="oa-sprite-mini-btn" data-merch-svc="repair" title="Repair All Weapons &amp; Armor (40g)">Repair</button>
         <button type="button" class="oa-sprite-mini-btn" data-merch-svc="heal" title="Heal Party Wounds (50g)">Heal</button>
         <button type="button" class="oa-sprite-mini-btn" data-merch-svc="inn-bed" title="Rent Safe Inn Room (25g)">Inn</button>
         <button type="button" class="oa-sprite-mini-btn" data-merch-gamble="50" title="Wager 50 Gold at Dice (Gambling Skill)">Gamble</button>
+        <button type="button" class="oa-sprite-mini-btn" data-merch-svc="train" title="Train Skill (Apprentice 100g / Expert 500g / Master)">Train</button>
       </div>`
     hdrHost.querySelectorAll<HTMLButtonElement>('[data-merch-svc]').forEach(btn => {
       btn.onclick = e => {
         e.stopPropagation()
         const svc = btn.getAttribute('data-merch-svc')
-        if (svc === 'identify' || svc === 'repair' || svc === 'heal' || svc === 'inn-bed') {
+        if (svc === 'identify' || svc === 'repair' || svc === 'heal' || svc === 'inn-bed' || svc === 'train') {
           void ctx.useNpcService(svc, { npcName: m?.speaker })
         }
       }

@@ -37,6 +37,7 @@ import { classifyTacticalSpellEffect } from './oracle-combat-mechanics'
 import { markEnemyCharmed, registerSpellGroundHazard, setHeroTacticalBuff } from './live-combat-loop'
 import { resurrectFallenPlayer } from './oracle-death-resurrection'
 import { evaluateArmorSizeCompatibility, evaluateWeaponMinStrength } from './oracle-equipment-rules'
+import { resolveOracleConsumableEffect } from './oracle-timed-effects'
 
 function resolveArmorAppearanceKey(label: string | null | undefined): string {
   if (!label) return 'Underwear'
@@ -577,9 +578,59 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     return { ok: med.ok, action: 'medical-heal', item: found.label }
   }
 
-  if (lower.includes('salve') || lower.includes('potion') || lower.includes('wine') || lower.includes('heal')) {
-    void b.dispatchGameplay('rest', { kind: '1-hour' }).catch(() => {})
-    b.pushLog(`Used ${found.label}.`)
+  const eff = resolveOracleConsumableEffect(found.label, b.controller.viewModel.snapshot?.actor.aptitude ?? 0)
+  if (eff.recognized) {
+    if (eff.consumeOne) {
+      const lIdx = b.lootedRetailItems.findIndex(i => i.id === found.id)
+      if (lIdx >= 0) {
+        const curQty = b.lootedRetailItems[lIdx]?.quantity ?? 1
+        if (curQty > 1) {
+          b.lootedRetailItems[lIdx] = { ...b.lootedRetailItems[lIdx]!, quantity: curQty - 1 }
+        } else {
+          b.lootedRetailItems.splice(lIdx, 1)
+        }
+      }
+    }
+    if (eff.hpRestore > 0 || eff.fatigueRestore > 0) {
+      await b
+        .dispatchGameplay('use-consumable', {
+          item: found.id,
+          hpRestore: Math.max(0, eff.hpRestore),
+          fatigueRestore: Math.max(0, eff.fatigueRestore),
+        })
+        .catch(() => {})
+    }
+    if (eff.fatigueRestore < 0) {
+      await b.dispatchGameplay('drain-fatigue', { amount: Math.abs(eff.fatigueRestore), reason: 'alcohol' }).catch(() => {})
+    }
+    if (eff.curePoison && b.poisonLevel > 0) {
+      b.poisonLevel = 0
+      await b.dispatchGameplay('poison-tick', { cure: true }).catch(() => {})
+    }
+    if (eff.cureInjuries && b.activeInjuries.length > 0) {
+      b.activeInjuries.splice(0, b.activeInjuries.length)
+    }
+    if (eff.timedBuff) {
+      const nowMs = Date.now()
+      b.activeTimedBuffs = [
+        ...b.activeTimedBuffs.filter(tb => tb.expiresAtMs > nowMs && tb.name !== eff.timedBuff!.name),
+        {
+          ...eff.timedBuff,
+          id: `buff:${nowMs}:${found.id}`,
+          expiresAtMs: nowMs + eff.timedBuff.durationMs,
+        },
+      ]
+    }
+    const [hx, hy] = getHeroTile(b)
+    playWorldSfx(b, 'sfx:potion', [hx, hy])
+    spawnFloatingCombatText(
+      b,
+      hx,
+      hy,
+      eff.hpRestore > 0 ? `+${eff.hpRestore} HP` : eff.fatigueRestore > 0 ? `+${eff.fatigueRestore} FT` : eff.timedBuff?.name ?? found.label,
+      'heal',
+    )
+    b.pushLog(eff.summary)
     b.scheduleSync(0)
     return { ok: true, action: 'consume', item: found.label }
   }

@@ -188,6 +188,19 @@ export async function barterRetailMerchant(b: AuthoritativeGuiBridge,
   const rm = b.activeRetailMerchant
   if (!rm) return { ok: false, action, error: 'No retail merchant barter window is open' }
   b.syncRetailMerchantState()
+  const haggleState = b.getEffectiveSkillState('haggle')
+  const curReaction = b.activeRetailDialogue?.npcName === rm.npcName ? b.activeRetailDialogue.reaction : 50
+  const haggleEval = computeOracleHagglePricing({
+    haggleRanks: haggleState.ranks,
+    haggleTraining: haggleState.training,
+    merchantReaction: curReaction,
+  })
+  if (haggleEval.refusesService) {
+    const msg = `${rm.npcName} despises you (Reaction ${curReaction}) and refuses to trade!`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, action, error: msg }
+  }
   const q = queryOrId.trim().replace(/^(buy:|sell:)/i, '')
   const qLower = q.toLowerCase()
   const playerGold = b.controller.viewModel.snapshot?.actor.gold ?? 0
@@ -237,6 +250,13 @@ export async function barterRetailMerchant(b: AuthoritativeGuiBridge,
     ? inv.find(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
     : inv[0]
   if (!sellItem) return { ok: false, action: 'sell', error: `No unequipped inventory item matched "${queryOrId}"` }
+  const sellDur = b.getItemDurability(sellItem)
+  if (sellDur && sellDur.condition <= 0 && !haggleEval.merchantAcceptsAnyItem) {
+    const msg = `${rm.npcName} refuses to buy broken equipment (${sellItem.label}) without Master Haggle!`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, action: 'sell', error: msg }
+  }
   const sellOffer = (b.latestMerchant?.sellOffers ?? []).find(o => o.itemId === sellItem.id)
   const price = Math.min(
     rm.merchantGold,

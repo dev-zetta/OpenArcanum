@@ -249,6 +249,7 @@ import {
 } from './gui-bridge/data/retail-entity-helpers'
 import { startLiveCombatLoop, stopLiveCombatLoop } from './gui-bridge/actions/live-combat-loop'
 import { dismissPlayerDeathOverlay, syncPlayerDeathFlow } from './gui-bridge/actions/oracle-death-resurrection'
+import type { TimedGameplayBuff } from './gui-bridge/actions/oracle-timed-effects'
 
 export {
   DEFAULT_HERO_IDENTITY,
@@ -501,6 +502,7 @@ export class AuthoritativeGuiBridge {
   readonly localEquippedSlots = new Map<EquipmentSlot, ItemRow>()
   startingEquipmentApplied = false
   readonly recruitedFollowerOrders = new Map<string, 'follow' | 'wait' | 'back-off'>()
+  activeTimedBuffs: TimedGameplayBuff[] = []
   readonly recruitedFollowerEntities = new Map<string, Record<string, unknown>>()
   readonly retailCombatStats = new Map<string, { hp: number; maxHp: number }>()
   readonly retailEnemyStatuses = new Map<string, { stunnedUntil?: number; knockedDownUntil?: number }>()
@@ -767,8 +769,13 @@ export class AuthoritativeGuiBridge {
   }
 
   async useNpcService(
-    service: 'repair' | 'identify' | 'heal' | 'inn-bed',
-    options?: { readonly itemQuery?: string; readonly npcName?: string; readonly spawnUnidentifiedIfNone?: boolean },
+    service: 'repair' | 'identify' | 'heal' | 'inn-bed' | 'train',
+    options?: {
+      readonly itemQuery?: string
+      readonly npcName?: string
+      readonly spawnUnidentifiedIfNone?: boolean
+      readonly skillQuery?: string
+    },
   ) {
     return useNpcServiceImpl(this, service, options)
   }
@@ -2449,6 +2456,7 @@ export class AuthoritativeGuiBridge {
       latestCharacter: this.latestCharacter,
       heroIdentity: this.heroIdentity,
       activeInjuries: this.activeInjuries,
+      activeTimedBuffs: this.activeTimedBuffs,
       archiveSchematics: this.archiveSchematics,
       completedPaganAltars: this.completedPaganAltars,
       recruitedFollowerOrders: this.recruitedFollowerOrders,

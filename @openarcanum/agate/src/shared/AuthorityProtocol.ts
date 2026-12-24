@@ -231,6 +231,22 @@ export interface BetaWorldTargetInfo {
   readonly location?: readonly [number, number]
 }
 
+export interface BetaPlayerTradeOfferSnapshot {
+  readonly actorId: string
+  readonly actorName: string
+  readonly gold: number
+  readonly itemIds: readonly string[]
+  readonly itemLabels: readonly string[]
+  readonly ready: boolean
+}
+
+export interface BetaPlayerTradeSnapshot {
+  readonly tradeId: string
+  readonly status: 'open' | 'completed' | 'cancelled'
+  readonly initiator: BetaPlayerTradeOfferSnapshot
+  readonly partner: BetaPlayerTradeOfferSnapshot
+}
+
 export interface GameplaySnapshot {
   readonly actor: BetaActorSnapshot
   readonly combat: BetaTurnBasedSnapshot
@@ -238,6 +254,7 @@ export interface GameplaySnapshot {
   readonly overland: BetaOverlandSnapshot
   readonly visibleTraps: readonly BetaVisibleTrapSnapshot[]
   readonly activeDialogue: BetaCoopDialogueSnapshot | null
+  readonly activeTrade?: BetaPlayerTradeSnapshot | null
   readonly sharedQuests: readonly {
     readonly id: string
     readonly title: string

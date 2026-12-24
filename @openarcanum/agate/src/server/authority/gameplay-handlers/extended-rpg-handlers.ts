@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { AUTHORITY_PROTOCOL_VERSION } from '../../../shared/AuthorityProtocol'
+import { advanceActorExperience } from '../../../shared/character/ExperienceLevelTable'
 import type { ActorSessionRecord } from '../ActorSessionStateStore'
 import type { BetaCommandContext, BetaCommandOutcome } from '../GameplayRuntime'
 import type { BetaExtendedRuntimeMaps } from './extended-checkpoint'
@@ -569,14 +570,8 @@ export function executeExtendedRpgCommand(
       const xp = typeof raw.xp === 'number' && Number.isFinite(raw.xp) ? Math.max(1, Math.round(raw.xp)) : 1200
       const source = typeof raw.source === 'string' && raw.source.trim() ? raw.source.trim() : 'Quest Completion'
       const prevHeroLevel = actor.level
-      actor.experiencePoints += xp
-      const heroLevelsGained = Math.max(0, Math.floor(actor.experiencePoints / 2100) + 1 - actor.level)
-      if (heroLevelsGained > 0) {
-        actor.level += heroLevelsGained
-        actor.unspentPoints += heroLevelsGained
-        actor.maxHitPoints += heroLevelsGained * 4
-        actor.hitPoints = actor.maxHitPoints
-      }
+      const lvRes = advanceActorExperience(actor, xp)
+      const heroLevelsGained = lvRes.levelsGained
       const party = host.partyFollowers.get(ctx.actorId) ?? []
       const activeFollowers =
         party.length > 0

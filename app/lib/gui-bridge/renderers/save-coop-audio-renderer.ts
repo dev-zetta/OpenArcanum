@@ -60,7 +60,14 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
           <div class="oa-coop-member-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
               <div><strong>${escapeHtml(p.displayName)}</strong> <span class="oa-coop-badge">${isSelf ? 'Host / You' : 'Co-op Peer'}</span></div>
-              ${isSelf ? '' : `<button type="button" class="oa-coop-btn" style="padding:1px 6px;font-size:10px" data-coop-gift-gold="${escapeHtml(p.actorId)}" data-coop-peer-name="${escapeHtml(p.displayName)}">Gift 50g</button>`}
+              ${
+                isSelf
+                  ? ''
+                  : `<div style="display:flex;gap:4px">
+                      <button type="button" class="oa-coop-btn" style="padding:1px 6px;font-size:10px" data-coop-open-trade="${escapeHtml(p.actorId)}" data-coop-peer-name="${escapeHtml(p.displayName)}">⇄ Trade</button>
+                      <button type="button" class="oa-coop-btn" style="padding:1px 6px;font-size:10px" data-coop-gift-gold="${escapeHtml(p.actorId)}" data-coop-peer-name="${escapeHtml(p.displayName)}">Gift 50g</button>
+                    </div>`
+              }
             </div>
             <div class="oa-coop-meta">HP ${p.hp}/${p.maxHp} · Map ${escapeHtml(p.mapId)} · Tile [${p.location[0]}, ${p.location[1]}]</div>
           </div>`
@@ -109,6 +116,54 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
       </div>`
     : `<div class="oa-coop-muted">Co-op camp ready-check idle (all party members synchronized · Day ${snap?.worldClock.day ?? 1}, ${String(snap?.worldClock.hour ?? 10).padStart(2, '0')}:${String(snap?.worldClock.minute ?? 0).padStart(2, '0')}).</div>`
 
+  const activeTrade = snap?.activeTrade ?? null
+  const selfId = snap?.actor.actorId ?? '0'
+  const myOffer = activeTrade
+    ? activeTrade.initiator.actorId === selfId
+      ? activeTrade.initiator
+      : activeTrade.partner
+    : null
+  const theirOffer = activeTrade
+    ? activeTrade.initiator.actorId === selfId
+      ? activeTrade.partner
+      : activeTrade.initiator
+    : null
+  const myInv = snap?.actor.inventory ?? []
+  const tradeHtml =
+    activeTrade && myOffer && theirOffer
+      ? `<div class="oa-coop-vote-box" data-coop-active-trade="${escapeHtml(activeTrade.tradeId)}">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <strong>⇄ Active Player Trade (${escapeHtml(myOffer.actorName)} ↔ ${escapeHtml(theirOffer.actorName)})</strong>
+            <button type="button" class="oa-coop-btn" style="padding:1px 6px;font-size:10px" data-trade-cancel="1">✕ Cancel</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11px;margin-bottom:6px">
+            <div style="background:rgba(0,0,0,0.35);padding:6px;border:1px solid #6b532f">
+              <div><strong>Your Offer</strong> ${myOffer.ready ? '<span class="oa-coop-badge">✓ LOCKED</span>' : '<span class="oa-coop-muted">(editing)</span>'}</div>
+              <div>Gold: <strong>${myOffer.gold}g</strong>
+                <button type="button" class="oa-coop-btn" style="padding:0 5px;font-size:10px;margin-left:4px" data-trade-add-gold="25">+25g</button>
+                <button type="button" class="oa-coop-btn" style="padding:0 5px;font-size:10px" data-trade-reset-gold="1">0g</button>
+              </div>
+              <div style="margin-top:4px">Items: ${myOffer.itemLabels.length > 0 ? escapeHtml(myOffer.itemLabels.join(', ')) : '<em>none</em>'}</div>
+            </div>
+            <div style="background:rgba(0,0,0,0.35);padding:6px;border:1px solid #6b532f">
+              <div><strong>${escapeHtml(theirOffer.actorName)}'s Offer</strong> ${theirOffer.ready ? '<span class="oa-coop-badge">✓ LOCKED</span>' : '<span class="oa-coop-muted">(editing)</span>'}</div>
+              <div>Gold: <strong>${theirOffer.gold}g</strong></div>
+              <div style="margin-top:4px">Items: ${theirOffer.itemLabels.length > 0 ? escapeHtml(theirOffer.itemLabels.join(', ')) : '<em>none</em>'}</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">
+            ${myInv
+              .slice(0, 6)
+              .map(it => {
+                const offered = myOffer.itemIds.includes(it.id)
+                return `<button type="button" class="oa-coop-btn" style="padding:1px 6px;font-size:10px;${offered ? 'border-color:#e8c468;color:#f4d258' : ''}" data-trade-toggle-item="${escapeHtml(it.id)}">${offered ? '✓ ' : '+ '}${escapeHtml(it.name)}</button>`
+              })
+              .join('')}
+          </div>
+          <button type="button" class="oa-coop-btn" data-trade-toggle-ready="${myOffer.ready ? '0' : '1'}">${myOffer.ready ? 'Unlock Offer' : '✓ Lock & Accept Trade'}</button>
+        </div>`
+      : `<div class="oa-coop-muted" style="margin-top:6px">Player-to-Player Trade idle — click <strong>⇄ Trade</strong> next to any co-op teammate to swap items &amp; gold atomically.</div>`
+
   host.innerHTML = `
     <div class="oa-saveload-stage oa-coop-stage" data-arcanum-coop-modal="true">
       <div class="oa-saveload-topbar"></div>
@@ -116,6 +171,8 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
         <div class="oa-coop-panel">
           <h4>Authoritative Co-op Party (${Math.max(1, peers.length)}/30 Players · UDP)</h4>
           ${peersHtml}
+          <h4 style="margin-top:10px">Player-to-Player Escrow Trade</h4>
+          ${tradeHtml}
           <h4 style="margin-top:10px">Party Chat</h4>
           <div style="display:flex;gap:4px;margin-top:4px">
             <input type="text" data-coop-chat-input="1" placeholder="Send message to party..." style="flex:1;background:#120f0b;color:#f4e6c1;border:1px solid #6b532f;padding:3px 6px;font-size:11px" />
@@ -180,12 +237,61 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
   host.querySelector<HTMLButtonElement>('[data-confirm-coop-rest]')?.addEventListener('click', () => {
     void ctx.dispatchGameplay('rest-ready', {})
   })
+  host.querySelectorAll<HTMLButtonElement>('[data-coop-open-trade]').forEach(btn => {
+    btn.onclick = () => {
+      const pid = btn.getAttribute('data-coop-open-trade')
+      if (!pid) return
+      void ctx
+        .dispatchGameplay('trade-propose', { partnerActorId: pid })
+        .then(() => ctx.scheduleSync(0))
+        .catch(() => {})
+    }
+  })
+  host.querySelector<HTMLButtonElement>('[data-trade-cancel]')?.addEventListener('click', () => {
+    void ctx
+      .dispatchGameplay('trade-cancel', {})
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
+  host.querySelector<HTMLButtonElement>('[data-trade-add-gold]')?.addEventListener('click', () => {
+    const curOfferGold = myOffer?.gold ?? 0
+    const maxHeroGold = ctx.controller.viewModel.snapshot?.actor.gold ?? 0
+    const nextGold = Math.min(maxHeroGold, curOfferGold + 25)
+    void ctx
+      .dispatchGameplay('trade-offer', { gold: nextGold })
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
+  host.querySelector<HTMLButtonElement>('[data-trade-reset-gold]')?.addEventListener('click', () => {
+    void ctx
+      .dispatchGameplay('trade-offer', { gold: 0 })
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-trade-toggle-item]').forEach(btn => {
+    btn.onclick = () => {
+      const iid = btn.getAttribute('data-trade-toggle-item')
+      if (!iid) return
+      void ctx
+        .dispatchGameplay('trade-offer', { toggleItemId: iid })
+        .then(() => ctx.scheduleSync(0))
+        .catch(() => {})
+    }
+  })
+  host.querySelector<HTMLButtonElement>('[data-trade-toggle-ready]')?.addEventListener('click', e => {
+    const wantReady = (e.currentTarget as HTMLElement).getAttribute('data-trade-toggle-ready') === '1'
+    void ctx
+      .dispatchGameplay('trade-ready', { ready: wantReady })
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
   host.querySelectorAll<HTMLButtonElement>('[data-coop-gift-gold]').forEach(btn => {
     btn.onclick = () => {
+      const peerId = btn.getAttribute('data-coop-gift-gold') || ''
       const peerName = btn.getAttribute('data-coop-peer-name') || 'Peer'
       const curGold = ctx.controller.viewModel.snapshot?.actor.gold ?? 0
-      if (curGold >= 50) {
-        void ctx.dispatchGameplay('adjust-gold', { delta: -50 }).catch(() => {})
+      if (curGold >= 50 && peerId) {
+        void ctx.dispatchGameplay('trade-gift', { partnerActorId: peerId, gold: 50 }).catch(() => {})
         ctx.scheduleSync(0)
       }
       btn.textContent = curGold >= 50 ? `Sent 50g to ${peerName}` : 'Need 50g'

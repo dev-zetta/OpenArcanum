@@ -6,6 +6,7 @@ import type { CharacterState, EquipmentSlot, GameClient, ItemRow } from '../../.
 import { deriveCreatedStats, creationRaceIndex } from '../../../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
 import { computeOracleFollowerProgression } from '../actions/oracle-follower-progression'
+import { aggregateActiveEffectModifiers, type TimedGameplayBuff } from '../actions/oracle-timed-effects'
 import { computeDisciplineManualBonus, type LoadedArchiveSchematics } from '../data/archive-schematic-catalog'
 import {
   getLoadedArchiveLoreSync,
@@ -34,6 +35,7 @@ export interface CharacterSheetRendererHost {
   readonly latestCharacter: CharacterState | null
   readonly heroIdentity: SelectedHeroIdentity
   readonly activeInjuries: readonly ActiveCharacterInjury[]
+  readonly activeTimedBuffs?: readonly TimedGameplayBuff[]
   readonly archiveSchematics: LoadedArchiveSchematics | null
   readonly completedPaganAltars: ReadonlySet<string>
   readonly recruitedFollowerOrders: ReadonlyMap<string, 'follow' | 'wait' | 'back-off'>
@@ -100,7 +102,22 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
         baseAttributes: compProf.attributes,
       })
     : null
-  const attrs: Readonly<Record<string, number>> = compProg ? compProg.attributes : (snap?.actor.attributes ?? {})
+  const baseAttrs: Readonly<Record<string, number>> = compProg ? compProg.attributes : (snap?.actor.attributes ?? {})
+  const maintainedSpellNames = compProg
+    ? []
+    : (snap?.actor.maintainedSpells ?? [])
+        .map(m => ArcanumHudController.catalogs.spells.find(s => s.spellId === Number(m.spellId))?.name ?? '')
+        .filter(Boolean)
+  const fxMods = compProg
+    ? { statDeltas: {} as Record<string, number>, speedBonus: 0, acBonus: 0, drBonus: 0, mrBonus: 0 }
+    : aggregateActiveEffectModifiers(ctx.activeTimedBuffs ?? [], maintainedSpellNames, Date.now())
+  const attrs: Readonly<Record<string, number>> = (() => {
+    const merged: Record<string, number> = { ...baseAttrs }
+    for (const [k, delta] of Object.entries(fxMods.statDeltas)) {
+      merged[k] = Math.max(1, (merged[k] ?? 8) + delta)
+    }
+    return merged
+  })()
   const effAptitude = compProf ? compProf.aptitude : vm.aptitude
   const effLevel = compProg ? compProg.level : heroLv
 

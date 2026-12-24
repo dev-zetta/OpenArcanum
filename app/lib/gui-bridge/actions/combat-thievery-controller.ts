@@ -36,6 +36,7 @@ import { extractSpellQueryFromScrollLabel } from './oracle-magick-rules'
 import { evaluateOracleMedicalHeal, evaluateOracleRepairOutcome } from './oracle-survival-blessings'
 import { evaluateWeaponMinStrength, matchesAmmoInventoryLabel } from './oracle-equipment-rules'
 import { resolveFollowerSkillSubstitution } from './oracle-follower-progression'
+import { selectBestTrainableSkill } from './oracle-skill-trainers'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -161,16 +162,23 @@ export async function repairInventoryItem(b: AuthoritativeGuiBridge,
 }
 
 export async function useNpcService(b: AuthoritativeGuiBridge, 
-  service: 'repair' | 'identify' | 'heal' | 'inn-bed',
-  options?: { readonly itemQuery?: string; readonly npcName?: string; readonly spawnUnidentifiedIfNone?: boolean },
+  service: 'repair' | 'identify' | 'heal' | 'inn-bed' | 'train',
+  options?: {
+    readonly itemQuery?: string
+    readonly npcName?: string
+    readonly spawnUnidentifiedIfNone?: boolean
+    readonly skillQuery?: string
+  },
 ): Promise<{
   ok: boolean
-  service: 'repair' | 'identify' | 'heal' | 'inn-bed'
+  service: 'repair' | 'identify' | 'heal' | 'inn-bed' | 'train'
   npcName: string
   feePaid?: number
   remainingGold?: number
   repairedItems?: readonly string[]
   identifiedItems?: readonly string[]
+  trainedSkill?: string
+  trainedTier?: string
   calendar?: { day: number; hour: number; minute: number }
   hp?: readonly [number, number]
   fatigue?: readonly [number, number]
@@ -185,8 +193,54 @@ export async function useNpcService(b: AuthoritativeGuiBridge,
         ? (b.activeRetailMerchant?.npcName ?? 'Lloyd Gurloes (Blacksmith)')
         : service === 'inn-bed'
           ? 'Innkeeper'
-          : 'Doc Roberts'
+          : service === 'train'
+            ? (b.activeRetailMerchant?.npcName ?? 'Captain Owens')
+            : 'Doc Roberts'
   const npcName = options?.npcName?.trim() || defaultNpc
+
+  if (service === 'train') {
+    const actorSkills = (snapBefore?.actor.skills ?? {}) as Record<
+      string,
+      { readonly ranks: number; readonly training: 'none' | 'apprentice' | 'expert' | 'master' }
+    >
+    const sel = selectBestTrainableSkill({
+      npcName,
+      requestedSkill: options?.skillQuery,
+      heroGold: goldBefore,
+      skills: actorSkills,
+    })
+    if (!sel.eligible || !sel.skillId || !sel.targetTier) {
+      const msg = `${npcName}: "${sel.reason ?? 'You are not ready for training yet.'}"`
+      b.pushLog(msg)
+      b.scheduleSync(0)
+      return { ok: false, service, npcName, error: msg }
+    }
+    const trainRes = await b.dispatchGameplay('train-skill', {
+      skillId: sel.skillId,
+      targetTier: sel.targetTier,
+      masteryQuestCompleted: sel.targetTier === 'master',
+    })
+    if (!trainRes) {
+      const msg = `${npcName}: "Unable to complete ${sel.targetTier} ${sel.skillId} training."`
+      b.pushLog(msg)
+      b.scheduleSync(0)
+      return { ok: false, service, npcName, error: msg }
+    }
+    const remGold = b.controller.viewModel.snapshot?.actor.gold ?? Math.max(0, goldBefore - sel.fee)
+    b.pushLog(
+      `${npcName} trained you to ${sel.targetTier.toUpperCase()} in ${sel.skillId.replace(/-/g, ' ')} (-${sel.fee}g)!`,
+    )
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      service,
+      npcName,
+      feePaid: sel.fee,
+      remainingGold: remGold,
+      trainedSkill: sel.skillId,
+      trainedTier: sel.targetTier,
+    }
+  }
 
   if (service === 'inn-bed') {
     const fee = 25

@@ -33,6 +33,7 @@ import {
   type CharacterSkillId,
   CHARACTER_SKILL_IDS,
 } from '../../../shared/character/CharacterSkills'
+import { advanceActorExperience } from '../../../shared/character/ExperienceLevelTable'
 import { type AttributeId, ATTRIBUTE_IDS, type Attributes } from '../../../shared/character/NeutralStats'
 import {
   CREATION_RACE_KEYS,
@@ -1744,11 +1745,7 @@ export function executeCombatWorldCommand(
         actor.gold += goldDelta
         for (const pid of ctx.activePlayerIds) {
           const p = rt.actorStates.ensureActor(pid)
-          p.experiencePoints += awardedXp
-          while (p.level < 50 && p.experiencePoints >= p.level * 1000) {
-            p.level += 1
-            p.unspentPoints += p.level % 5 === 0 ? 2 : 1
-          }
+          advanceActorExperience(p, awardedXp)
         }
       } else if (action === 'evade') {
         if (actor.queuedFateAction === 'prowl' || actor.queuedFateAction === 'critical-success') {
@@ -1760,7 +1757,7 @@ export function executeCombatWorldCommand(
         if (!fateUsed && prowlRanks < 1) {
           actor.fatiguePoints = Math.max(0, actor.fatiguePoints - 4)
         }
-        actor.experiencePoints += awardedXp
+        advanceActorExperience(actor, awardedXp)
       } else if (action === 'bribe') {
         const persRanks = actor.skills.persuasion?.ranks ?? 0
         if (persRanks >= 2 || actor.queuedFateAction === 'critical-success') {
@@ -1769,7 +1766,7 @@ export function executeCombatWorldCommand(
             fateUsed = true
           }
           awardedXp = 45
-          actor.experiencePoints += awardedXp
+          advanceActorExperience(actor, awardedXp)
         } else {
           const toll = Math.min(actor.gold, 50)
           actor.gold = Math.max(0, actor.gold - toll)
@@ -1829,31 +1826,12 @@ export function executeCombatWorldCommand(
       actor.gold = Math.max(0, actor.gold + delta)
       if (typeof raw.xpDelta === 'number' && Number.isFinite(raw.xpDelta) && raw.xpDelta > 0) {
         const xpGain = Math.trunc(raw.xpDelta)
-        const applyXpToActor = (target: typeof actor) => {
-          const prevLv = target.level
-          target.experiencePoints += xpGain
-          while (target.level < 50 && target.experiencePoints >= target.level * 1000) {
-            target.level += 1
-            target.unspentPoints += target.level % 5 === 0 ? 2 : 1
-          }
-          if (target.level > prevLv) {
-            const lvAttrs = {} as Record<AttributeId, number>
-            for (const id of ATTRIBUTE_IDS) lvAttrs[id] = target.attributes[id] ?? 8
-            const lvDerived = deriveCreatedStats(lvAttrs as Attributes, target.level)
-            const hpGain = Math.max(0, lvDerived.maxHealth - target.maxHitPoints)
-            const ftGain = Math.max(0, lvDerived.maxFatigue - target.maxFatigue)
-            target.maxHitPoints = Math.max(target.maxHitPoints, lvDerived.maxHealth)
-            target.maxFatigue = Math.max(target.maxFatigue, lvDerived.maxFatigue)
-            target.hitPoints = Math.min(target.maxHitPoints, target.hitPoints + hpGain)
-            target.fatiguePoints = Math.min(target.maxFatigue, target.fatiguePoints + ftGain)
-          }
-        }
-        applyXpToActor(actor)
+        advanceActorExperience(actor, xpGain)
         // Share proximity XP with other living co-op human party members on the server
         for (const peerActor of rt.actorStates.list()) {
           if (peerActor.actorId === ctx.actorId) continue
           if (!peerActor.alive || peerActor.hitPoints <= 0) continue
-          applyXpToActor(peerActor)
+          advanceActorExperience(peerActor, xpGain)
         }
       }
       if (typeof raw.fateDelta === 'number' && Number.isFinite(raw.fateDelta) && raw.fateDelta > 0) {
@@ -1872,6 +1850,151 @@ export function executeCombatWorldCommand(
         audioCues: [
           { version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location },
         ],
+      }
+    }
+
+    case 'trade-propose': {
+      const partnerId = typeof raw.partnerActorId === 'string' ? raw.partnerActorId.trim() : ''
+      if (!partnerId) {
+        return { ok: false, code: 'INVALID_COMMAND', message: 'Expected partnerActorId for player trade' }
+      }
+      const partner = rt.actorStates.ensureActor(partnerId)
+      const res = rt._playerTrades.proposeTrade(actor, partner)
+      if (!res.ok) {
+        return { ok: false, code: 'TRADE_REFUSED', message: res.error ?? 'Could not open player trade' }
+      }
+      rt._touched = true
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'trade-propose',
+          trade: res.session,
+          snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:button' }],
+      }
+    }
+
+    case 'trade-offer': {
+      const gold = typeof raw.gold === 'number' && Number.isFinite(raw.gold) ? Math.max(0, Math.trunc(raw.gold)) : undefined
+      const itemIds = Array.isArray(raw.itemIds)
+        ? raw.itemIds.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        : undefined
+      const toggleItemId = typeof raw.toggleItemId === 'string' && raw.toggleItemId.trim() ? raw.toggleItemId.trim() : undefined
+      const tradeId = typeof raw.tradeId === 'string' && raw.tradeId.trim() ? raw.tradeId.trim() : undefined
+      const res = rt._playerTrades.updateOffer(actor, { tradeId, gold, itemIds, toggleItemId })
+      if (!res.ok) {
+        return { ok: false, code: 'TRADE_OFFER_INVALID', message: res.error ?? 'Invalid trade offer' }
+      }
+      rt._touched = true
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'trade-offer',
+          trade: res.session,
+          snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
+      }
+    }
+
+    case 'trade-ready': {
+      const ready = raw.ready !== false
+      const tradeId = typeof raw.tradeId === 'string' && raw.tradeId.trim() ? raw.tradeId.trim() : undefined
+      const cur = rt._playerTrades.activeTradeForActor(ctx.actorId)
+      if (!cur) {
+        return { ok: false, code: 'NO_ACTIVE_TRADE', message: 'No active player trade session' }
+      }
+      const initiator = rt.actorStates.ensureActor(cur.initiator.actorId)
+      const partner = rt.actorStates.ensureActor(cur.partner.actorId)
+      const res = rt._playerTrades.setReady(ctx.actorId, ready, initiator, partner, tradeId)
+      if (!res.ok) {
+        return { ok: false, code: 'TRADE_SETTLE_FAILED', message: res.error ?? 'Could not settle trade' }
+      }
+      rt._touched = true
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'trade-ready',
+          settled: res.settled,
+          trade: res.session,
+          snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [
+          {
+            version: AUTHORITY_PROTOCOL_VERSION,
+            category: 'sfx',
+            soundId: res.settled ? 'sfx:gold' : 'ui:button',
+            sourceTile: ctx.location,
+          },
+        ],
+      }
+    }
+
+    case 'trade-cancel': {
+      const tradeId = typeof raw.tradeId === 'string' && raw.tradeId.trim() ? raw.tradeId.trim() : undefined
+      const res = rt._playerTrades.cancelTrade(ctx.actorId, tradeId)
+      rt._touched = true
+      return {
+        ok: true,
+        mutated: res.ok,
+        result: {
+          kind: 'trade-cancel',
+          cancelled: res.ok,
+          snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+      }
+    }
+
+    case 'trade-gift': {
+      const partnerId = typeof raw.partnerActorId === 'string' ? raw.partnerActorId.trim() : ''
+      const gold = typeof raw.gold === 'number' && Number.isFinite(raw.gold) ? Math.max(0, Math.trunc(raw.gold)) : 0
+      const itemId = typeof raw.itemId === 'string' && raw.itemId.trim() ? raw.itemId.trim() : ''
+      if (!partnerId || partnerId === ctx.actorId) {
+        return { ok: false, code: 'INVALID_PARTNER', message: 'Expected valid co-op partnerActorId' }
+      }
+      if (gold <= 0 && !itemId) {
+        return { ok: false, code: 'EMPTY_GIFT', message: 'Specify gold or itemId to transfer' }
+      }
+      if (actor.gold < gold) {
+        return { ok: false, code: 'INSUFFICIENT_GOLD', message: `Need ${gold} gold (have ${actor.gold})` }
+      }
+      const partner = rt.actorStates.ensureActor(partnerId)
+      let transferredItem: string | null = null
+      if (itemId) {
+        const idx = actor.inventory.findIndex(it => it.id === itemId)
+        if (idx < 0) {
+          return { ok: false, code: 'ITEM_NOT_FOUND', message: `Item "${itemId}" not found in inventory` }
+        }
+        const row = actor.inventory[idx]!
+        transferredItem = row.name
+        if (row.quantity > 1) {
+          actor.inventory[idx] = { ...row, quantity: row.quantity - 1 }
+          partner.inventory.push({ ...row, id: `${row.id}:gift:${Date.now()}`, quantity: 1 })
+        } else {
+          actor.inventory.splice(idx, 1)
+          partner.inventory.push({ ...row })
+        }
+      }
+      if (gold > 0) {
+        actor.gold -= gold
+        partner.gold += gold
+      }
+      rt._touched = true
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'trade-gift',
+          partnerActorId: partnerId,
+          goldTransferred: gold,
+          itemTransferred: transferredItem,
+          snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
       }
     }
 

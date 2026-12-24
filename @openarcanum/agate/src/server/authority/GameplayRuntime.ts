@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { ModuleScriptHost, type LiveScriptBridge, type LiveScriptExecutionResult } from './ModuleScriptHost'
+import { PlayerTradeLedger } from '../../shared/character/PlayerTradeSession'
 import {
   AUTHORITY_PROTOCOL_VERSION,
   type BetaAudioCueEvent,
@@ -212,6 +213,11 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'resolve-encounter',
   'toggle-portal',
   'adjust-gold',
+  'trade-propose',
+  'trade-offer',
+  'trade-ready',
+  'trade-cancel',
+  'trade-gift',
   'stream-sector',
 ] as const)
 
@@ -517,6 +523,7 @@ export default class GameplayRuntime {
   >()
   _tickAccumMs = 0
   _rollCounter = 1
+  readonly _playerTrades = new PlayerTradeLedger()
   readonly _globalScriptFlags = new Map<number, boolean>()
   readonly _globalScriptVars = new Map<number, number>()
   readonly _queuedEndSlides: number[] = []
@@ -1190,6 +1197,7 @@ export default class GameplayRuntime {
         ),
       ),
       activeDialogue,
+      activeTrade: this._playerTrades.activeTradeForActor(actorId),
       sharedQuests: Object.freeze([...this._sharedQuests.values()].map(q => Object.freeze({ ...q }))),
       epilogue: this._epilogue,
       fastTravel,

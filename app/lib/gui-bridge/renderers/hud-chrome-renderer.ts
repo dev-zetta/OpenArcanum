@@ -923,7 +923,7 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
         ${
           menuOpen
             ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(peer.actorId)}">
-          ${peerDead ? `<button type="button" data-peer-cmd="resurrect" data-pid="${escapeHtml(peer.actorId)}" data-pname="${escapeHtml(peer.displayName)}">Resurrect</button>` : ''}
+          ${peerDead ? `<button type="button" data-peer-cmd="resurrect" data-pid="${escapeHtml(peer.actorId)}" data-pname="${escapeHtml(peer.displayName)}">Resurrect</button>` : `<button type="button" data-peer-cmd="trade" data-pid="${escapeHtml(peer.actorId)}" data-pname="${escapeHtml(peer.displayName)}">Trade</button>`}
           <button type="button" data-peer-cmd="ping" data-pid="${escapeHtml(peer.actorId)}" data-pname="${escapeHtml(peer.displayName)}">Ping</button>
           <button type="button" data-peer-cmd="gift-gold" data-pid="${escapeHtml(peer.actorId)}" data-pname="${escapeHtml(peer.displayName)}">Gift 50g</button>
           <button type="button" data-peer-cmd="party" data-pid="${escapeHtml(peer.actorId)}" data-pname="${escapeHtml(peer.displayName)}">Party &amp; Chat</button>
@@ -1017,6 +1017,14 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
           b.selectedFollowerMenuId = null
           if (cmd === 'resurrect' && pid) {
             void resurrectFallenPlayer(b, pid, 'spell:resurrect')
+          } else if (cmd === 'trade' && pid) {
+            void b
+              .dispatchGameplay('trade-propose', { partnerActorId: pid })
+              .then(() => {
+                b.pushLog(`Opened player trade desk with ${pname}.`)
+                b.openWindow('party')
+              })
+              .catch(() => {})
           } else if (cmd === 'party') {
             b.openWindow('party')
           } else if (cmd === 'ping') {
@@ -1027,8 +1035,8 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
             if (curGold < 50) {
               b.pushLog(`Need at least 50 gold to gift ${pname} (you have ${curGold}g).`)
             } else {
-              void b.dispatchGameplay('adjust-gold', { delta: -50 }).catch(() => {})
-              b.pushLog(`Gifted 50 gold to co-op party member ${pname}!`)
+              void b.dispatchGameplay('trade-gift', { partnerActorId: pid, gold: 50 }).catch(() => {})
+              b.pushLog(`Transferred 50 gold directly to co-op teammate ${pname}!`)
             }
             b.scheduleSync(0)
           }

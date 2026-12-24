@@ -33,6 +33,10 @@ import {
   type CharacterSkillId,
   CHARACTER_SKILL_IDS,
 } from '../../../shared/character/CharacterSkills'
+import {
+  advanceActorExperience,
+  evaluateSkillRankPrerequisite,
+} from '../../../shared/character/ExperienceLevelTable'
 import { type AttributeId, ATTRIBUTE_IDS, type Attributes } from '../../../shared/character/NeutralStats'
 import {
   CREATION_RACE_KEYS,
@@ -412,6 +416,14 @@ export function executeCoreCharacterCommand(
         }
         if (current.ranks >= 5) {
           return { ok: false, code: 'MAX_SKILL', message: 'Skill already at rank 5' }
+        }
+        const prereq = evaluateSkillRankPrerequisite(skillId, current.ranks + 1, actor.attributes)
+        if (!prereq.allowed) {
+          return {
+            ok: false,
+            code: 'INSUFFICIENT_ATTRIBUTE',
+            message: prereq.reason ?? 'Governing attribute is too low for another skill rank',
+          }
         }
         actor.unspentPoints -= 1
         actor.skills[skillId] = { ranks: current.ranks + 1, training: current.training }
@@ -1589,7 +1601,7 @@ export function executeCoreCharacterCommand(
         passed = !dumbDialogue && score >= difficulty
         if (passed) {
           xpAwarded = 150
-          actor.experiencePoints += xpAwarded
+          advanceActorExperience(actor, xpAwarded)
         }
         reason = dumbDialogue
           ? 'Dumb dialogue path (IN <= 4) overrides persuasion'
