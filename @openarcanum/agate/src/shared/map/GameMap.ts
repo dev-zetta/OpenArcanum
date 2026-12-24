@@ -433,18 +433,30 @@ export default class GameMap {
     }
 
     const docs = await this.assetLoader.loadJsonFiles(filenames)
-    const entityList = await Promise.all(
-      filenames.map(async (filename, idx) => {
-        const sourcePath = this.entitySourcePath(filename)
-        const data = docs[idx] as import('../GameWorld').RawEntityDocument
-        const id = Utils.getFileBase(filename)
-        const entity = await this.entityManager.newEntity(id, data)
-        entity.map = this
-        entity.sourcePath = sourcePath
-        this.events.emit('Map:NewEntity', this, entity)
-        return entity
-      }),
-    )
+    const batchEntries = filenames.map((filename, idx) => {
+      const sourcePath = this.entitySourcePath(filename)
+      return {
+        id: Utils.getFileBase(filename),
+        raw: docs[idx] as import('../GameWorld').RawEntityDocument,
+        prepare: (entity: Entity) => {
+          entity.map = this
+          entity.sourcePath = sourcePath
+        },
+      }
+    })
+    const entityList =
+      typeof (this.entityManager as unknown as { newEntitiesBatch?: unknown }).newEntitiesBatch === 'function'
+        ? this.entityManager.newEntitiesBatch(batchEntries)
+        : await Promise.all(
+            batchEntries.map(async entry => {
+              const entity = await this.entityManager.newEntity(entry.id, entry.raw)
+              entry.prepare(entity)
+              return entity
+            }),
+          )
+    for (const entity of entityList) {
+      this.events.emit('Map:NewEntity', this, entity)
+    }
 
     for (let entity of entityList) {
       if (typeof target === `function`) {

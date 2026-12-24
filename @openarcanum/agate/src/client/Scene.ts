@@ -156,6 +156,7 @@ export default class Scene {
   private renderedSectors = new WeakSet<Sector>()
   private renderedFloorSectors = new WeakSet<Sector>()
   private sectorFloorGroups = new WeakMap<Sector, Container>()
+  private parkedFloorSectors: Sector[] = []
   private evictedSectorObjects = new WeakMap<Sector, Container[]>()
   private lastDualAmbientPair?: LightProjectionAmbient
   wallOcclusion: WallOcclusion | null = null
@@ -792,27 +793,27 @@ export default class Scene {
 
     this.renderedFloorSectors ||= new WeakSet()
     this.sectorFloorGroups ||= new WeakMap()
+    this.parkedFloorSectors ||= []
     this.evictedSectorObjects ||= new WeakMap()
+    const MAX_PARKED_FLOOR_SECTORS = 36
     const activeSet = new Set(sectors)
     const isStreamedMap =
       (map as unknown as { isOverlandStreamed?: () => boolean }).isOverlandStreamed?.() === true ||
       map.width * map.height > 256
     const allLoaded = (map as unknown as { loadedSectors?: Map<string, Sector> }).loadedSectors
     let evictedFloor = false
-    let evictedObjects = false
     if (allLoaded) {
       for (const loaded of allLoaded.values()) {
         if (!activeSet.has(loaded)) {
           if (this.renderedFloorSectors.has(loaded)) {
-            this.sectorFloorGroups.get(loaded)?.destroy({ children: true })
-            this.sectorFloorGroups.delete(loaded)
-            this.renderedFloorSectors.delete(loaded)
-            loaded.inspectTiles((tile: unknown) => {
-              if (tile && typeof tile === 'object' && 'sprite' in tile) {
-                delete (tile as { sprite?: unknown }).sprite
-              }
-            })
-            evictedFloor = true
+            const floorGroup = this.sectorFloorGroups.get(loaded)
+            if (floorGroup && !floorGroup.destroyed && floorGroup.parent) {
+              floorGroup.removeFromParent()
+              evictedFloor = true
+            }
+            if (!this.parkedFloorSectors.includes(loaded)) {
+              this.parkedFloorSectors.push(loaded)
+            }
           }
           if (
             isStreamedMap &&
@@ -823,6 +824,7 @@ export default class Scene {
             const detached: Container[] = []
             for (const ent of loaded.entities.values()) {
               if (ent === this.client.player) continue
+              ;(ent as unknown as { __sectorEvicted?: boolean }).__sectorEvicted = true
               const iso = (ent.visual?.classes?.current?.sprite ?? ent.visual?.classes?.normal?.sprite)?.iso
               if (iso && !iso.destroyed && iso.parent === map.objectGroup) {
                 iso.removeFromParent()
@@ -830,8 +832,22 @@ export default class Scene {
               }
             }
             this.evictedSectorObjects.set(loaded, detached)
-            if (detached.length > 0) evictedObjects = true
           }
+        }
+      }
+      while (this.parkedFloorSectors.length > MAX_PARKED_FLOOR_SECTORS) {
+        const oldest = this.parkedFloorSectors.shift()!
+        if (activeSet.has(oldest)) continue
+        if (this.renderedFloorSectors.has(oldest)) {
+          this.sectorFloorGroups.get(oldest)?.destroy({ children: true })
+          this.sectorFloorGroups.delete(oldest)
+          this.renderedFloorSectors.delete(oldest)
+          oldest.inspectTiles((tile: unknown) => {
+            if (tile && typeof tile === 'object' && 'sprite' in tile) {
+              delete (tile as { sprite?: unknown }).sprite
+            }
+          })
+          evictedFloor = true
         }
       }
     }
@@ -839,14 +855,48 @@ export default class Scene {
       this.roofLayer.clearFloorGround()
       for (const active of sectors) {
         if (this.renderedFloorSectors.has(active)) {
-          this.roofLayer.registerSectorFloorGround(active as unknown as RoofSector)
+          const fg = this.sectorFloorGroups.get(active)
+          if (fg && !fg.destroyed && fg.parent === map.tileGroup) {
+            this.roofLayer.registerSectorFloorGround(active as unknown as RoofSector)
+          }
         }
       }
     }
     let sortGroups = []
-    let reattachedObjects = false
+    let needsObjectSort = false
+    const unrenderedSectors = sectors.filter(sector => !this.renderedSectors.has(sector))
+    if (unrenderedSectors.length > 1) {
+      // Pre-warm entity artwork across all 9 new sectors concurrently so addSector attaches from warm cache.
+      await Promise.all(
+        unrenderedSectors.flatMap(sector =>
+          Array.from(sector.entities.values()).map(entity => {
+            if (
+              entity.ground === false ||
+              (entity.scriptOff ?? entity.base.flags.has('Off')) ||
+              entity.base.flags.has('Destroyed') ||
+              (entity.ground !== true && entity.base.flags.hasAny(['Inventory']))
+            )
+              return undefined
+            return this.onNewEntity(entity)
+          }),
+        ),
+      )
+    }
     for (let sector of sectors) {
+      const parkedIdx = this.parkedFloorSectors.indexOf(sector)
+      if (parkedIdx !== -1) this.parkedFloorSectors.splice(parkedIdx, 1)
       if (this.renderedSectors.has(sector)) {
+        if (this.renderedFloorSectors.has(sector)) {
+          const existingFloor = this.sectorFloorGroups.get(sector)
+          if (existingFloor && !existingFloor.destroyed) {
+            if (!existingFloor.parent) {
+              map.tileGroup.addChild(existingFloor)
+              this.roofLayer.registerSectorFloorGround(sector as unknown as RoofSector)
+            }
+          } else {
+            this.renderedFloorSectors.delete(sector)
+          }
+        }
         if (!this.renderedFloorSectors.has(sector)) {
           const rebuilt = await this.addSectorFloorTiles(sector, map.tileGroup)
           const existingRes = this.sectors.get(sector.id)
@@ -854,25 +904,31 @@ export default class Scene {
           this.roofLayer.registerSectorFloorGround(sector as unknown as RoofSector)
           this.renderedFloorSectors.add(sector)
         }
+        for (const ent of sector.entities.values()) {
+          if ((ent as unknown as { __sectorEvicted?: boolean }).__sectorEvicted) {
+            ;(ent as unknown as { __sectorEvicted?: boolean }).__sectorEvicted = false
+          }
+        }
         const parked = this.evictedSectorObjects.get(sector)
         if (parked && map.objectGroup) {
           for (const iso of parked) {
             if (!iso.destroyed && !iso.parent) {
               map.objectGroup.addChild(iso)
-              reattachedObjects = true
+              needsObjectSort = true
             }
           }
           this.evictedSectorObjects.delete(sector)
         }
         continue
       }
-      await this.addSector(sector, map.tileGroup, map.objectGroup)
+      await this.addSector(sector, map.tileGroup, map.objectGroup, true)
       await this.roofLayer.addSector(sector as unknown as RoofSector)
       this.renderedSectors.add(sector)
       this.renderedFloorSectors.add(sector)
+      needsObjectSort = true
       sortGroups.push((sector as ClientSector).staticGroup)
     }
-    if (reattachedObjects && map.objectGroup) {
+    if (needsObjectSort && map.objectGroup) {
       this.sortGroup(map.objectGroup)
     }
     await this.addMapLighting(map, sectors)
@@ -882,17 +938,7 @@ export default class Scene {
     this.wallOcclusion?.activate(map)
     const gcAfterLoad = (this.pixi?.renderer as unknown as { gc?: { maxUnusedTime: number; run?: () => void } })?.gc
     if (gcAfterLoad && typeof gcAfterLoad.run === 'function') {
-      if (evictedFloor || evictedObjects) {
-        const prev = gcAfterLoad.maxUnusedTime
-        gcAfterLoad.maxUnusedTime = 0
-        try {
-          gcAfterLoad.run()
-        } finally {
-          gcAfterLoad.maxUnusedTime = prev
-        }
-      } else {
-        gcAfterLoad.run()
-      }
+      gcAfterLoad.run()
     }
 
     /*for (let col = 0; col < map.height; col++) {
@@ -927,7 +973,11 @@ export default class Scene {
     this.mapRoofs.get(map)?.clearFloorGround()
     const loadedSectors = (map as unknown as { loadedSectors?: Map<string, Sector> }).loadedSectors
     if (loadedSectors) {
-      for (const sector of loadedSectors.values()) {
+      const retiredSet = new Set(loadedSectors.values())
+      this.parkedFloorSectors = (this.parkedFloorSectors || []).filter(s => !retiredSet.has(s))
+      for (const sector of retiredSet) {
+        this.sectorFloorGroups?.get(sector)?.destroy({ children: true })
+        this.sectorFloorGroups?.delete(sector)
         this.renderedFloorSectors?.delete(sector)
         sector.inspectTiles((tile: unknown) => {
           if (tile && typeof tile === 'object' && 'sprite' in tile) {
@@ -1141,7 +1191,7 @@ export default class Scene {
     return tileGroup
   }
 
-  async addSector(sector: Sector, target: Container, objectGroup: Container) {
+  async addSector(sector: Sector, target: Container, objectGroup: Container, deferSort = false) {
     if (!sector.tiles) {
       lll(`Invalid sector`)
       return
@@ -1194,12 +1244,14 @@ export default class Scene {
     // Load atlases concurrently, then insert in source order. Pixi preserves
     // insertion order for equal depths; network/disk timing must not decide
     // whether a wall or its decoration is drawn first.
-    for (const entity of entities) await this.addEntity(entity, staticGroup)
+    for (const entity of entities) await this.addEntity(entity, staticGroup, true)
 
     // Sort objects
     //target.scene.sortGroup(this.staticGroup);
 
-    this.sortGroup(staticGroup)
+    if (!deferSort) {
+      this.sortGroup(staticGroup)
+    }
 
     this.setSectorResource(sector, {
       tileGroup,
@@ -1212,7 +1264,7 @@ export default class Scene {
    * @param entity
    * @param target
    */
-  async addEntity(entity: Entity, target: Container) {
+  async addEntity(entity: Entity, target: Container, preloaded = false) {
     const activeMap = this.client.map,
       originalWorld = this.client.world,
       manager = entity.manager,
@@ -1238,7 +1290,11 @@ export default class Scene {
       entity.base.flags.has('Destroyed') ||
       (entity.ground !== true && entity.base.flags.has('Inventory'))
     if (excluded()) return
-    await this.onNewEntity(entity)
+    const existingPreloadedSprite =
+      preloaded ? (entity.visual?.classes?.current?.sprite ?? entity.visual?.classes?.normal?.sprite) : undefined
+    if (!existingPreloadedSprite || !existingPreloadedSprite.artworkReady || existingPreloadedSprite.loading) {
+      await this.onNewEntity(entity)
+    }
     // A newer authoritative lifecycle can arrive while artwork is loading.
     if (!current() || excluded()) return
     if (entity.map && this.client.map && entity.map !== this.client.map) return
@@ -1572,7 +1628,7 @@ export default class Scene {
       }
       avatar.position.set(projected.x, projected.y)
       avatar.alpha = member.prowling ? 0.45 : 1
-      const avatarCache = avatar as PIXI.Container & { _lastAlive?: boolean; _lastHpBarW?: number }
+      const avatarCache = avatar as Container & { _lastAlive?: boolean; _lastHpBarW?: number }
       const token = avatar.getChildByLabel('token') as InstanceType<typeof PIXI.Graphics> | null
       if (token && avatarCache._lastAlive !== member.alive) {
         avatarCache._lastAlive = member.alive

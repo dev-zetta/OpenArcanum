@@ -1001,7 +1001,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     }
     if (destinationQuery && destinationQuery.trim()) {
       playWorldSfx(b, 'sfx:spell:teleport', pLoc)
-      const traveled = await b.travelToOverlandArea(destinationQuery.trim())
+      const traveled = await b.travelToOverlandArea(destinationQuery.trim(), { viaTeleportSpell: true })
       if (traveled.ok) {
         b.pushLog(`Cast ${def.name} — materialized instantaneously at ${traveled.name}!`)
         b.scheduleSync(0)

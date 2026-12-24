@@ -301,25 +301,47 @@ export default class Sector {
     // blocking flags) rather than reflecting only their rendered positions.
     // AssetLoader caches JSON; locations, sprites and occupants belong to this
     // sector instance and must never be attached to the cached source objects.
-    const sourceTiles = structuredClone(data.tiles)
+    const rawTiles = data.tiles
     this.tiles = Array.from({ length: Sector.Height }, (_, ty) =>
-      Array.from({ length: Sector.Width }, (_, tx) => sourceTiles[tx]?.[ty]),
+      Array.from({ length: Sector.Width }, (_, tx) => {
+        const raw = rawTiles[tx]?.[ty]
+        return raw && typeof raw === 'object' ? ({ ...raw } as Tile) : (raw as unknown as Tile)
+      }),
     )
     this.x = x
     this.y = y
     this.id = Sector.makeId(x, y)
 
     // Light locations already use the converter's reversed entity axes.
-    this.lights = structuredClone(data.lights || [])
-    const sourceRoofs = structuredClone(data.roofs || data.roof || [])
+    const rawLights = data.lights || []
+    this.lights = rawLights.map(light =>
+      light && typeof light === 'object'
+        ? ({
+            ...(light as Record<string, unknown>),
+            ...((light as { resource?: unknown }).resource && typeof (light as { resource?: unknown }).resource === 'object'
+              ? { resource: { ...((light as { resource: Record<string, unknown> }).resource) } }
+              : {}),
+          } as (typeof this.lights)[number])
+        : light,
+    )
+    const rawRoofs = data.roofs || data.roof || []
     // Older archives contain null rows where roof conversion failed. Preserve
     // that missing data; transpose only an actual roof grid, without inventing
     // roof graphics or enabling the unfinished roof renderer.
-    this.roofs = sourceRoofs.some(Array.isArray)
-      ? Array.from({ length: sourceRoofs.length }, (_, ry) =>
-          Array.from({ length: sourceRoofs.length }, (_, rx) => (sourceRoofs[rx] as unknown[] | null)?.[ry]),
+    const cloneRoofCell = (cell: unknown) =>
+      cell && typeof cell === 'object'
+        ? {
+            ...(cell as Record<string, unknown>),
+            ...((cell as { resource?: unknown }).resource && typeof (cell as { resource?: unknown }).resource === 'object'
+              ? { resource: { ...((cell as { resource: Record<string, unknown> }).resource) } }
+              : {}),
+          }
+        : cell
+    this.roofs = rawRoofs.some(Array.isArray)
+      ? Array.from({ length: rawRoofs.length }, (_, ry) =>
+          Array.from({ length: rawRoofs.length }, (_, rx) => cloneRoofCell((rawRoofs[rx] as unknown[] | null)?.[ry])),
         )
-      : sourceRoofs
+      : rawRoofs.map(cloneRoofCell)
 
     this.events.emit(`Sector:Loading`, this)
 

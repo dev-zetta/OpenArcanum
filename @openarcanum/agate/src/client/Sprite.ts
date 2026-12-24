@@ -1138,6 +1138,19 @@ export default class Sprite {
     if (this.loading || this.iso.destroyed || this.portalStateFrame !== undefined || !this.frameRate) return
     const spritesheet = this.spritesheet
     if (!spritesheet) return
+    if (
+      spritesheet.totalFrames === 1 &&
+      !this.firstAnimationAdvance &&
+      (this.triggerFrame === null || !this.onTriggerFrame) &&
+      this.stageKey &&
+      Number.isFinite(elapsed) &&
+      elapsed >= 0 &&
+      Number.isFinite(speed) &&
+      speed >= 0
+    ) {
+      this.totalElapsed = Math.min(Number.MAX_SAFE_INTEGER, this.totalElapsed + elapsed * speed)
+      return
+    }
     const animated = loopOverride ?? this.animated
     const next = advanceSpriteAnimation(
       { position: this.animationPosition, firstAdvance: this.firstAnimationAdvance },

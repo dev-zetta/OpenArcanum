@@ -1348,9 +1348,44 @@ export async function restParty(b: AuthoritativeGuiBridge,
 }> {
   const nearbyHostile = b.findNearbyLivingHostile(18)
   const vm = b.controller.viewModel
-  const curCal = vm.snapshot?.worldClock ?? { day: 1, hour: 10, minute: 0 }
-  if (nearbyHostile) {
-    const msg = `Cannot rest while hostile creatures (${nearbyHostile.name}, ${nearbyHostile.distance} tiles away) are nearby!`
+  const snap = vm.snapshot
+  const curCal = snap?.worldClock ?? { day: 1, hour: 10, minute: 0 }
+  const { evaluateOracleRestExecution, isOraclePassTimeUrbanZone } = await import('./oracle-travel-sleep-rules')
+  const curLocId = snap?.overland?.currentLocationId ?? null
+  const inCombat = Boolean(snap?.combat?.active)
+  const inDialogue = Boolean(b.activeRetailDialogue)
+  const actorRec = (snap?.actor ?? {}) as {
+    attributes?: { constitution?: number }
+    poisonLevel?: number
+    skills?: ReadonlyArray<{ id?: string; ranks?: number }> | Readonly<Record<string, number>>
+  }
+  const constitution = actorRec.attributes?.constitution ?? 8
+  const rawSkills = actorRec.skills
+  const healRanks = Array.isArray(rawSkills)
+    ? (rawSkills.find(s => s.id === 'heal')?.ranks ?? 0)
+    : typeof (rawSkills as Readonly<Record<string, unknown>> | undefined)?.heal === 'number'
+      ? ((rawSkills as Readonly<Record<string, number>>).heal ?? 0)
+      : 0
+  const isPoisoned = (actorRec.poisonLevel ?? 0) > 0
+  const passTimeOnly = isOraclePassTimeUrbanZone({ locationId: curLocId, hasInnBed: false })
+  const evalRes = evaluateOracleRestExecution({
+    kind,
+    currentHour: curCal.hour,
+    currentHp: vm.healthVial.current,
+    maxHp: vm.healthVial.max,
+    currentFatigue: vm.fatigueVial.current,
+    maxFatigue: vm.fatigueVial.max,
+    constitution,
+    healSkillRanks: healRanks,
+    hasInnBed: false,
+    passTimeOnly,
+    isPoisoned,
+    inCombat,
+    inDialogue,
+    nearbyHostileName: nearbyHostile ? `${nearbyHostile.name}, ${nearbyHostile.distance} tiles away` : null,
+  })
+  if (!evalRes.allowed) {
+    const msg = evalRes.reason ?? 'Cannot rest right now!'
     b.pushLog(msg)
     b.scheduleSync(0)
     return {
@@ -1360,30 +1395,47 @@ export async function restParty(b: AuthoritativeGuiBridge,
       calendar: { day: curCal.day, hour: curCal.hour, minute: curCal.minute },
       hp: [vm.healthVial.current, vm.healthVial.max],
       fatigue: [vm.fatigueVial.current, vm.fatigueVial.max],
-      blockedBy: nearbyHostile.name,
+      ...(nearbyHostile ? { blockedBy: nearbyHostile.name } : {}),
       error: msg,
     }
   }
   let totalHours = 0
   if (kind === '2-hours' || kind === '4-hours' || kind === '8-hours') {
     const n = Number.parseInt(kind, 10)
+    const perHourHp = evalRes.hourlyHpRate
+    const perHourFt = evalRes.hourlyFatigueRate
     for (let i = 0; i < n; i++) {
-      const r = (await b.dispatchGameplay('rest', { kind: '1-hour', hostileWithinRange: false })) as {
+      const r = (await b.dispatchGameplay('rest', {
+        kind: '1-hour',
+        hostileWithinRange: false,
+        hpHealed: perHourHp,
+        fatigueHealed: perHourFt,
+      })) as {
         hoursAdvanced?: number
       } | null
       totalHours += r?.hoursAdvanced ?? 1
     }
   } else {
-    const r = (await b.dispatchGameplay('rest', { kind, hostileWithinRange: false })) as {
+    const r = (await b.dispatchGameplay('rest', {
+      kind,
+      hostileWithinRange: false,
+      hpHealed: evalRes.hpHealed,
+      fatigueHealed: evalRes.fatigueHealed,
+      hoursOverride: evalRes.hoursToAdvance,
+    })) as {
       hoursAdvanced?: number
     } | null
-    totalHours = r?.hoursAdvanced ?? 1
+    totalHours = r?.hoursAdvanced ?? evalRes.hoursToAdvance
   }
   const nextVm = b.controller.viewModel
   const cal = nextVm.snapshot?.worldClock ?? curCal
   const hh = String(cal.hour).padStart(2, '0')
   const mm = String(cal.minute).padStart(2, '0')
-  b.pushLog(`Rested (${kind}, +${totalHours}h) — Day ${cal.day}, ${hh}:${mm}. Health & Fatigue restored.`)
+  b.pushLog(
+    evalRes.passTimeMode
+      ? `Passed time (${kind}, +${totalHours}h) — Day ${cal.day}, ${hh}:${mm}. Fatigue recovered.`
+      : `Rested (${kind}, +${totalHours}h) — Day ${cal.day}, ${hh}:${mm}. (+${evalRes.hpHealed} HP, +${evalRes.fatigueHealed} FT)`,
+  )
   b.scheduleSync(0)
   return {
     ok: true,

@@ -184,7 +184,15 @@ export default class Render extends System {
   processVisual(entity: Entity, elapsed: number) {
     // ClientEngine owns networked NPCs and explicit native player poses.
     // Legacy animation must not advance a different frame afterward.
-    if (entity.authoritativeNpc || entity.authoritativeSourcePose || entity.authoritativeBlood) return
+    if (
+      entity.authoritativeNpc ||
+      entity.authoritativeSourcePose ||
+      entity.authoritativeBlood ||
+      (entity as unknown as { __sectorEvicted?: boolean }).__sectorEvicted === true
+    )
+      return
+    const activeClientMap = this.gameEngine.client?.map
+    if (activeClientMap && entity.map && entity.map !== activeClientMap) return
     if (!entity.visual) return
     let {
       base,
@@ -201,6 +209,14 @@ export default class Render extends System {
       return
     }
     if ((entity as unknown as Record<string, unknown>).__clientFollowerControlled === true) {
+      return
+    }
+    if (
+      base.type !== 'Npc' &&
+      base.type !== 'Pc' &&
+      base.type !== 'Projectile' &&
+      sprite.iso?.visible === false
+    ) {
       return
     }
 

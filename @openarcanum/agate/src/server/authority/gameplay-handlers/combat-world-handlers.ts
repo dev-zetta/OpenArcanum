@@ -1285,11 +1285,15 @@ export function executeCombatWorldCommand(
       if (res.executed) {
         rt._pendingRestProposalId = null
         rt._pendingRestReadyActors.clear()
+        const explicitHp = typeof raw.hpHealed === 'number' && Number.isFinite(raw.hpHealed) ? Math.max(0, Math.round(raw.hpHealed)) : null
+        const explicitFt = typeof raw.fatigueHealed === 'number' && Number.isFinite(raw.fatigueHealed) ? Math.max(0, Math.round(raw.fatigueHealed)) : null
         for (const pid of ctx.activePlayerIds) {
           const member = rt.actorStates.ensureActor(pid)
           if (member.alive) {
-            member.hitPoints = member.maxHitPoints
-            member.fatiguePoints = member.maxFatigue
+            member.hitPoints =
+              explicitHp !== null ? Math.min(member.maxHitPoints, member.hitPoints + explicitHp) : member.maxHitPoints
+            member.fatiguePoints =
+              explicitFt !== null ? Math.min(member.maxFatigue, member.fatiguePoints + explicitFt) : member.maxFatigue
           }
         }
       } else if (res.proposalId) {
@@ -1353,7 +1357,26 @@ export function executeCombatWorldCommand(
         encounterRoll0to99: rt._nextRoll(raw.roll),
       })
       rt._currentOverlandId = destinationId
-      rt._worldClock.advanceMinutes(Math.round(journey.travelHours * 60))
+      const effectiveHours =
+        typeof raw.travelHoursOverride === 'number' && Number.isFinite(raw.travelHoursOverride)
+          ? Math.max(0, Math.round(raw.travelHoursOverride))
+          : journey.travelHours
+      rt._worldClock.advanceMinutes(Math.round(effectiveHours * 60))
+      const hpRecovered =
+        typeof raw.hpRecovered === 'number' && Number.isFinite(raw.hpRecovered) ? Math.max(0, Math.round(raw.hpRecovered)) : 0
+      const fatigueDelta =
+        typeof raw.fatigueDelta === 'number' && Number.isFinite(raw.fatigueDelta) ? Math.round(raw.fatigueDelta) : 0
+      if (hpRecovered !== 0 || fatigueDelta !== 0) {
+        for (const pid of ctx.activePlayerIds) {
+          const member = rt.actorStates.ensureActor(pid)
+          if (member.alive) {
+            if (hpRecovered > 0) member.hitPoints = Math.min(member.maxHitPoints, member.hitPoints + hpRecovered)
+            if (fatigueDelta !== 0) {
+              member.fatiguePoints = Math.max(1, Math.min(member.maxFatigue, member.fatiguePoints + fatigueDelta))
+            }
+          }
+        }
+      }
       for (const pid of ctx.activePlayerIds) {
         rt._overland.discoverLocation(pid, destinationId)
       }

@@ -14,11 +14,16 @@ import {
 import { checkWorldEntityLock } from './inventory-magick-controller'
 import { playWorldSfx } from './combat-vfx-overlay'
 import { stopLiveCombatLoop } from './live-combat-loop'
+import { evaluateOracleOverlandTravel, type OracleTravelTerrain } from './oracle-travel-sleep-rules'
 import { triggerEntityScript, triggerLoadedMapEntityScripts } from './world-script-triggers'
 
 export async function travelToOverlandArea(b: AuthoritativeGuiBridge, 
   queryOrId: string,
-  options?: { readonly triggerEncounter?: boolean; readonly encounterKind?: 'molochean' | 'wolves' | 'orcs' },
+  options?: {
+    readonly triggerEncounter?: boolean
+    readonly encounterKind?: 'molochean' | 'wolves' | 'orcs'
+    readonly viaTeleportSpell?: boolean
+  },
 ): Promise<{
   ok: boolean
   areaId?: number
@@ -312,7 +317,42 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
     tile: [84176, 90226] as const,
   }
   const rawTileDist = Math.hypot(targetArea.tile[0] - originArea.tile[0], targetArea.tile[1] - originArea.tile[1])
-  const travelHours = Math.max(4, Math.min(96, Math.round(rawTileDist / 850) || 6))
+  const snapForTravel = b.controller.viewModel.snapshot
+  const curMapForTravel = (b.client as unknown as { map?: { id?: string } }).map?.id ?? null
+  const actorForTravel = (snapForTravel?.actor ?? {}) as {
+    carriedWeight?: number
+    carryCapacity?: number
+    fatiguePoints?: number
+    attributes?: { constitution?: number }
+    poisonLevel?: number
+  }
+  const destNameLow = targetArea.name.toLowerCase()
+  const inferredTerrain: OracleTravelTerrain =
+    destNameLow.includes('pass') || destNameLow.includes('clan') || destNameLow.includes('mine')
+      ? 'mountains'
+      : destNameLow.includes('qintarra') || destNameLow.includes("t'sen") || destNameLow.includes('bedokaan')
+        ? 'forest'
+        : destNameLow.includes('tarant') || destNameLow.includes('shrouded') || destNameLow.includes('caladon') || destNameLow.includes('ashbury') || destNameLow.includes('black root')
+          ? 'road'
+          : 'plains'
+  const travelEval = evaluateOracleOverlandTravel({
+    mode: options?.viaTeleportSpell ? 'teleport' : 'overland',
+    rawTileDistance: rawTileDist,
+    terrain: inferredTerrain,
+    carriedStone: (actorForTravel.carriedWeight ?? 0) + (b.extraCarriedStone ?? 0),
+    capacityStone: Math.max(500, actorForTravel.carryCapacity ?? 4000),
+    currentMapId: curMapForTravel,
+    currentFatigue: b.controller.viewModel.fatigueVial.current,
+    constitution: actorForTravel.attributes?.constitution ?? 8,
+    isPoisoned: (actorForTravel.poisonLevel ?? 0) > 0,
+  })
+  if (!travelEval.allowed) {
+    const errMsg = travelEval.reason ?? 'Cannot travel right now.'
+    b.pushLog(errMsg)
+    b.scheduleSync(0)
+    return { ok: false, error: errMsg }
+  }
+  const travelHours = travelEval.travelHours
 
   if (options?.triggerEncounter) {
     const originW = Math.round(originArea.tile[1] / 64)
@@ -507,8 +547,12 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
   })
   try {
     const LocCtor = clientAny.player?.base?.location?.constructor
-    // Pre-stream the destination sector on the client BEFORE dispatching the server command
-    // so ClientEngine.prepareAuthorityNpcProjection already has the destination sector loaded when the snapshot arrives.
+    const curBetaLoc = b.controller.viewModel.snapshot?.overland?.currentLocationId
+    const effectiveBetaDestId =
+      curBetaLoc === betaDestId ? (betaDestId === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant') : betaDestId
+    // Pre-stream the destination sector grid on the client first so ClientEngine.prepareAuthorityNpcProjection
+    // sees loaded sectors when the server snapshot arrives, then run PixiJS scene hydration and Authority
+    // server overland sector streaming concurrently across CPU cores.
     if (LocCtor && clientAny.map && clientAny.scene) {
       const preLoc = new LocCtor(targetArea.tile)
       if (typeof clientAny.map.streamToLocation === 'function') {
@@ -516,21 +560,22 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
       } else {
         await clientAny.map.ensureLocationLoaded?.(preLoc)
       }
-      updateTravelLoadingOverlay(`Hydrating ${targetArea.name} scenery & NPCs...`, 52)
-      await clientAny.scene.addMap?.(clientAny.map)
     }
 
-    updateTravelLoadingOverlay(`Synchronizing authority state for ${targetArea.name}...`, 78)
-    const curBetaLoc = b.controller.viewModel.snapshot?.overland?.currentLocationId
-    const effectiveBetaDestId =
-      curBetaLoc === betaDestId ? (betaDestId === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant') : betaDestId
-    const res = (await b.dispatchGameplay('overland-travel', {
-      destinationId: effectiveBetaDestId,
-      discoverFirst: true,
-      targetMapId: 'Arcanum1-024-fixed',
-      tileX: targetArea.tile[0],
-      tileY: targetArea.tile[1],
-    })) as { mapTransition?: { destinationTile?: readonly [number, number] } } | null
+    updateTravelLoadingOverlay(`Hydrating ${targetArea.name} scenery & synchronizing authority...`, 58)
+    const [, res] = await Promise.all([
+      LocCtor && clientAny.map && clientAny.scene ? clientAny.scene.addMap?.(clientAny.map) : Promise.resolve(),
+      b.dispatchGameplay('overland-travel', {
+        destinationId: effectiveBetaDestId,
+        discoverFirst: true,
+        targetMapId: 'Arcanum1-024-fixed',
+        tileX: targetArea.tile[0],
+        tileY: targetArea.tile[1],
+        travelHoursOverride: travelHours,
+        hpRecovered: travelEval.hpRecovered,
+        fatigueDelta: options?.viaTeleportSpell ? -travelEval.fatigueCost : travelEval.fatigueRecovered,
+      }) as Promise<{ mapTransition?: { destinationTile?: readonly [number, number] } } | null>,
+    ])
 
     const destTile: readonly [number, number] = res?.mapTransition?.destinationTile ?? targetArea.tile
     void b.controller.audio.setMusicTheme(`music:${targetArea.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`)
@@ -590,7 +635,7 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
     )
     b.scheduleSync(0)
     updateTravelLoadingOverlay(`Arriving at ${targetArea.name}...`, 100)
-    await new Promise(resolve => setTimeout(resolve, 350))
+    await new Promise(resolve => setTimeout(resolve, 16))
     return {
       ok: true,
       areaId: targetArea.id,
@@ -842,15 +887,17 @@ export async function bookFastTravelTicket(b: AuthoritativeGuiBridge,
     } else {
       await clientAny.map.ensureLocationLoaded?.(preLoc)
     }
-    await clientAny.scene.addMap?.(clientAny.map)
   }
 
-  const res = (await b.dispatchGameplay('fast-travel', {
-    routeId: matched.id,
-    targetMapId: 'Arcanum1-024-fixed',
-    tileX: targetTile[0],
-    tileY: targetTile[1],
-  })) as { remainingGold?: number; mapTransition?: { destinationTile?: readonly [number, number] } } | null
+  const [, res] = await Promise.all([
+    LocCtor && clientAny.map && clientAny.scene ? clientAny.scene.addMap?.(clientAny.map) : Promise.resolve(),
+    b.dispatchGameplay('fast-travel', {
+      routeId: matched.id,
+      targetMapId: 'Arcanum1-024-fixed',
+      tileX: targetTile[0],
+      tileY: targetTile[1],
+    }) as Promise<{ remainingGold?: number; mapTransition?: { destinationTile?: readonly [number, number] } } | null>,
+  ])
   if (!res) {
     return {
       ok: false,
@@ -913,7 +960,7 @@ export async function bookFastTravelTicket(b: AuthoritativeGuiBridge,
       : `Sailed aboard Passenger Ship → ${meta.name} Harbor (-${matched.fareGold}g, +${matched.travelHours}h)!`,
   )
   b.scheduleSync(0)
-  await new Promise(resolve => setTimeout(resolve, 350))
+  await new Promise(resolve => setTimeout(resolve, 16))
   return {
     ok: true,
     routeId: matched.id,
@@ -1650,16 +1697,27 @@ const lastStorySyncSignature = new WeakMap<AuthoritativeGuiBridge, string>()
 export function syncStoryDrivenWorldEntities(b: AuthoritativeGuiBridge): void {
   triggerLoadedMapEntityScripts(b)
   const clientAny = b.client as unknown as {
-    map?: { id?: string; objectGroup?: unknown }
+    map?: {
+      id?: string
+      objectGroup?: unknown
+      getActiveSectors?: () => ReadonlyArray<{ id?: string; entities?: Map<string, unknown> }>
+    }
     world?: { entityManager?: { entities?: Map<string, unknown> } }
     scene?: { addEntity?: (ent: unknown, group: unknown) => Promise<unknown>; sortGroup?: (group: unknown) => void }
   }
   const entities = clientAny.world?.entityManager?.entities
   if (!entities || typeof entities.values !== 'function') return
   const mapId = clientAny.map?.id ?? ''
-  const sig = `${mapId}|${entities.size}|${b.retailStoryState}|${b.recruitedNpcNames.size}|${b.dialogueGlobalFlags.size}|${b.retailQuestStates.size}|${b.discoveredAreaIds.size}|${b.knownRumorIds.size}`
+  const activeSectors = clientAny.map?.getActiveSectors?.() ?? []
+  const activeSectorKey =
+    activeSectors.length > 0 ? activeSectors.map(s => s?.id ?? '').join(',') : String(entities.size)
+  const sig = `${mapId}|${activeSectorKey}|${b.retailStoryState}|${b.recruitedNpcNames.size}|${b.dialogueGlobalFlags.size}|${b.retailQuestStates.size}|${b.discoveredAreaIds.size}|${b.knownRumorIds.size}`
   if (lastStorySyncSignature.get(b) === sig) return
   lastStorySyncSignature.set(b, sig)
+  const activeEntityGroups: Iterable<unknown>[] =
+    activeSectors.length > 0 && activeSectors.some(s => (s?.entities?.size ?? 0) > 0)
+      ? activeSectors.filter(s => s?.entities).map(s => s.entities!.values())
+      : [entities.values()]
   const shouldUnhide = (sp: string): boolean => {
     if (mapId === 'BMC' && b.retailStoryState >= 4 && sp.includes('4187123A')) return true
     if (mapId === 'Arcanum1-024-fixed' && b.retailStoryState >= 8 && sp.includes('31F152A3')) return true
@@ -1775,7 +1833,8 @@ export function syncStoryDrivenWorldEntities(b: AuthoritativeGuiBridge): void {
     }
     return false
   }
-  for (const ent of entities.values()) {
+  for (const group of activeEntityGroups)
+    for (const ent of group) {
     const rec = ent as Record<string, unknown>
     if (rec.map && rec.map !== clientAny.map) continue
     const sp = String(rec.sourcePath ?? rec.id ?? '')
@@ -1833,7 +1892,8 @@ export function syncStoryDrivenWorldEntities(b: AuthoritativeGuiBridge): void {
     (b.dialogueGlobalFlags.get(1036) === 1 || b.hasDialogueItem(4419)) &&
     clientAny.map?.id === 'Arcanum1-024-fixed'
   ) {
-    for (const ent of entities.values()) {
+    for (const group of activeEntityGroups)
+    for (const ent of group) {
       const rec = ent as Record<string, unknown>
       if (rec.map && rec.map !== clientAny.map) continue
       const sp = String(rec.sourcePath ?? rec.id ?? '').toLowerCase()
@@ -1946,35 +2006,30 @@ export async function transitionToSubMap(b: AuthoritativeGuiBridge,
     const preMap = await clientAny.world.loadMap(targetMapId, isStreamedTarget ? undefined : landingLoc)
     if (isStreamedTarget && landingLoc && typeof preMap.streamToLocation === 'function') {
       await preMap.streamToLocation(landingLoc)
-      if (sameMapBefore && clientAny.scene?.addMap) {
-        await clientAny.scene.addMap(preMap)
-      }
     } else {
       const coords =
         typeof preMap.getLoadableSectorCoordinates === 'function' ? preMap.getLoadableSectorCoordinates() : []
       if (coords.length > 0 && coords.length <= 9 && typeof preMap.loadSector === 'function') {
-        for (const [sx, sy] of coords) {
-          await preMap.loadSector(sx, sy).catch(() => {})
-        }
+        await Promise.all(coords.map(([sx, sy]) => preMap.loadSector!(sx, sy).catch(() => {})))
       }
       if (typeof preMap.sectors?.load === 'function') {
         await preMap.sectors.load(Math.floor(tileX / 64), Math.floor(tileY / 64)).catch(() => {})
-      }
-      if (sameMapBefore && clientAny.scene?.addMap) {
-        await clientAny.scene.addMap(preMap)
       }
     }
   }
 
   const curBetaLoc = b.controller.viewModel.snapshot?.overland?.currentLocationId
   const subBetaDestId = curBetaLoc === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant'
-  const res = (await b.dispatchGameplay('overland-travel', {
-    destinationId: subBetaDestId,
-    discoverFirst: true,
-    targetMapId,
-    tileX,
-    tileY,
-  })) as { mapTransition?: { destinationTile?: readonly [number, number] } } | null
+  const [, res] = await Promise.all([
+    sameMapBefore && clientAny.map && clientAny.scene?.addMap ? clientAny.scene.addMap(clientAny.map) : Promise.resolve(),
+    b.dispatchGameplay('overland-travel', {
+      destinationId: subBetaDestId,
+      discoverFirst: true,
+      targetMapId,
+      tileX,
+      tileY,
+    }) as Promise<{ mapTransition?: { destinationTile?: readonly [number, number] } } | null>,
+  ])
 
   const destTile: readonly [number, number] = res?.mapTransition?.destinationTile ?? [tileX, tileY]
   for (let wait = 0; wait < 80; wait++) {
@@ -2013,7 +2068,7 @@ export async function transitionToSubMap(b: AuthoritativeGuiBridge,
   b.pushLog(`Entered ${label}.`)
   b.scheduleSync(0)
   updateTravelLoadingOverlay(`Entering ${label}...`, 100)
-  await new Promise(resolve => setTimeout(resolve, 250))
+  await new Promise(resolve => setTimeout(resolve, 16))
   return { ok: true, targetMapId, destinationTile: destTile, label }
   } finally {
     hideTravelLoadingOverlay()
@@ -2035,7 +2090,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
   const qLower = q.toLowerCase()
   const clientAny = b.client as unknown as {
     player?: { base?: { location?: { x: number; y: number } } }
-    map?: { id?: string; name?: string }
+    map?: { id?: string; name?: string; getActiveSectors?: () => ReadonlyArray<{ entities?: Map<string, unknown> }> }
     world?: { entityManager?: { entities?: Map<string, unknown> } }
     movePlayerTo?: (dest: [number, number]) => Promise<unknown>
     getInteractionTarget?: (id: string) => { id: string; kind?: string; usable?: boolean } | undefined
@@ -2048,7 +2103,13 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
     ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
     : ([0, 0] as const)
   if (entities && typeof entities.values === 'function') {
-    for (const ent of entities.values()) {
+    const activeSectors = clientAny.map?.getActiveSectors?.() ?? []
+    const activeEntityGroups: Iterable<unknown>[] =
+      activeSectors.length > 0 && activeSectors.some(s => (s?.entities?.size ?? 0) > 0)
+        ? activeSectors.filter(s => s?.entities).map(s => s.entities!.values())
+        : [entities.values()]
+    for (const group of activeEntityGroups)
+    for (const ent of group) {
       if (!ent || ent === clientAny.player) continue
       const rec = ent as Record<string, unknown>
       if (clientAny.map && rec.map && rec.map !== clientAny.map) continue

@@ -152,6 +152,12 @@ export default class RoofLayer {
         cells: sector.roofs!.map(row => [...row]),
       })
     this.registerSectorFloorGround(sector)
+    const pendingCells: Array<{
+      roof: NonNullable<NonNullable<RoofSector['roofs']>[number][number]>
+      cellX: number
+      cellY: number
+      sprite: Sprite
+    }> = []
     for (let y = 0; y < (sector.roofs || []).length; y++) {
       const row = sector.roofs![y]
       if (!Array.isArray(row)) continue // Legacy archives have missing roof rows.
@@ -164,12 +170,16 @@ export default class RoofLayer {
         const cellX = sector.x * 16 + x
         const cellY = sector.y * 16 + y
         this.native?.assertCell(cellX * 4 + 2, cellY * 4 + 2, roof)
-        const sprite = new Sprite(this.scene)
-        await sprite.load(roof.resource)
-        if (this.disposed) {
-          sprite.iso.destroy()
-          throw new Error('Roof layer disposed during sprite load')
-        }
+        pendingCells.push({ roof, cellX, cellY, sprite: new Sprite(this.scene) })
+      }
+    }
+    if (pendingCells.length > 0) {
+      await Promise.all(pendingCells.map(({ sprite, roof }) => sprite.load(roof.resource)))
+      if (this.disposed) {
+        for (const { sprite } of pendingCells) sprite.iso.destroy()
+        throw new Error('Roof layer disposed during sprite load')
+      }
+      for (const { roof, cellX, cellY, sprite } of pendingCells) {
         this.native?.assertCell(cellX * 4 + 2, cellY * 4 + 2, roof)
         this.scene.addSprite(
           sprite,

@@ -1872,6 +1872,9 @@ export default class Manager {
     await Promise.all(pending)
   }
   async newEntity(id: string, raw: unknown): Promise<Entity> {
+    return this.newEntitySync(id, raw)
+  }
+  newEntitySync(id: string, raw: unknown): Entity {
     const data = entityDocument(raw),
       prototypeId = data.Base?.prototype
     const identity = captureEntitySourceDocumentIdentity(data)
@@ -1925,6 +1928,91 @@ export default class Manager {
       }
       throw failure
     }
+  }
+  /** Batch-construct a sector's entities installing at most one OwnedRegistryGeneration
+   * instead of cloning the full cumulative entity Map O(N) times per entity. */
+  newEntitiesBatch(
+    entries: readonly { readonly id: string; readonly raw: unknown; readonly prepare?: (entity: Entity) => void }[],
+  ): Entity[] {
+    if (entries.length === 0) return []
+    if (!this.#ownedRegistry || entries.length === 1) {
+      const out: Entity[] = []
+      for (const entry of entries) {
+        const entity = this.newEntitySync(entry.id, entry.raw)
+        entry.prepare?.(entity)
+        out.push(entity)
+      }
+      return out
+    }
+    const draft = new Map(this.entities)
+    const created: Array<{ entity: Entity; prepare?: (entity: Entity) => void }> = []
+    for (const entry of entries) {
+      let id = entry.id
+      const data = entityDocument(entry.raw),
+        prototypeId = data.Base?.prototype
+      const identity = captureEntitySourceDocumentIdentity(data)
+      const prototype = prototypeId ? this.prototypes.get(String(prototypeId)) : undefined
+      if (prototypeId && !prototype) {
+        if (created.length > 0) {
+          this.#ownedRegistry.install(createOwnedRegistryGeneration(draft))
+          for (const item of created) {
+            item.prepare?.(item.entity)
+            this.triggerEvent(Manager.ENTITY_CREATED, item.entity)
+          }
+        }
+        throw new Error(`Missing converted prototype: ${prototypeId}`)
+      }
+      const acquisitionPool = this.entityPool,
+        entity = acquisitionPool.aquire({})
+      this.#entityAcquisitions.set(entity, acquisitionPool)
+      this.#componentAcquisitions.delete(entity)
+      this.#changeAllocationToken(entity, {})
+      if (draft.has(id)) {
+        console.warn(`Duplicate converted entity ID ${id}; retaining both records`)
+        entity.sourceId = id
+        do {
+          id = `!${id}`
+        } while (draft.has(id))
+      }
+      entity.id = id
+      try {
+        if (prototype) prototype.extendEntity(entity, data)
+        draft.set(entity.id, entity)
+        this.#sourceDocuments.set(entity, {
+          identity,
+          allocation: planningNativeApply(planningWeakGet, this.#allocationTokens, [entity])!,
+        })
+        if (EntityUtils.isDynamic(entity)) this.dynamicEntities.set(entity.id, entity)
+        created.push({ entity, prepare: entry.prepare })
+      } catch (failure) {
+        this.#changeAllocationToken(entity, undefined)
+        try {
+          this.removeAllComponentsFromEntity(entity)
+        } finally {
+          draft.delete(entity.id)
+          this.dynamicEntities.delete(entity.id)
+          this.removeEntityIfDirty(entity)
+          this.entityPool.release(entity)
+        }
+        if (created.length > 0) {
+          this.#ownedRegistry.install(createOwnedRegistryGeneration(draft))
+          for (const item of created) {
+            item.prepare?.(item.entity)
+            this.triggerEvent(Manager.ENTITY_CREATED, item.entity)
+          }
+        }
+        throw failure
+      }
+    }
+    this.#ownedRegistry.install(createOwnedRegistryGeneration(draft))
+    const out: Entity[] = new Array(created.length)
+    for (let i = 0; i < created.length; i++) {
+      const item = created[i]!
+      item.prepare?.(item.entity)
+      this.triggerEvent(Manager.ENTITY_CREATED, item.entity)
+      out[i] = item.entity
+    }
+    return out
   }
   private unpublished(entity: Entity): StagedEntityRecord | undefined {
     const record = this.stagedEntities.get(entity)

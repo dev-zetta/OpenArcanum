@@ -37,12 +37,15 @@ export interface ArchiveDirectory extends Map<string, ArchiveEntry | ArchiveDire
 import Utils from '../misc/Utils'
 
 interface DesktopAssetBridge {
+  readonly direct?: boolean
   initialize(): Promise<void>
   readFile(paths: string | readonly string[]): Promise<Uint8Array | null>
   readFiles?(paths: readonly string[]): Promise<readonly (Uint8Array | null)[]>
   exists(path: string): Promise<boolean>
   listEntries(dir: string): Promise<{ readonly files: readonly string[]; readonly dirs: readonly string[] }>
 }
+
+const utf8JsonDecoder = new TextDecoder('utf-8', { ignoreBOM: true })
 
 function getDesktopAssetBridge(): DesktopAssetBridge | null {
   const desktop = (globalThis as { openArcanumDesktop?: { assets?: DesktopAssetBridge } }).openArcanumDesktop
@@ -376,7 +379,19 @@ export default class AssetLoader {
   async fileExists(src: string): Promise<boolean> {
     const bridge = getDesktopAssetBridge()
     if (bridge) return bridge.exists(src)
-    return fs.existsSync(src)
+    if (fs.existsSync(src)) return true
+    const fullDisk = AGate.getAppPath(src)
+    if (this.mayExistOnLooseDisk(fullDisk) && fs.existsSync(fullDisk)) return true
+    const appRoot = path.resolve(AGate.getAppPath(''))
+    const relative = path.isAbsolute(src) ? path.relative(appRoot, src) : src
+    if (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`)) {
+      const virtualPath = relative.replaceAll('\\', '/').replace(/^\.\//, '')
+      for (let i = this.oamodArchives.length - 1; i >= 0; i--) {
+        if (this.oamodArchives[i]!.getRecord(virtualPath)) return true
+      }
+      if (this.findInArchives(virtualPath)) return true
+    }
+    return false
   }
 
   private looseTopDirsLower: Set<string> | null = null
@@ -420,6 +435,13 @@ export default class AssetLoader {
   async loadFile(src: string | string[], encoding: BufferEncoding | null = null): Promise<string | Buffer | null> {
     const bridge = getDesktopAssetBridge()
     if (bridge) {
+      if (bridge.direct === true) {
+        const raw = await bridge.readFile(src)
+        if (!raw) return null
+        if (encoding === 'utf8' || encoding === 'utf-8') return utf8JsonDecoder.decode(raw)
+        const buffer = Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)
+        return encoding ? buffer.toString(encoding) : buffer
+      }
       if (typeof fetch === 'function') {
         const candidates = Array.isArray(src) ? src : [src]
         for (const candidate of candidates) {
@@ -519,7 +541,17 @@ export default class AssetLoader {
    * @returns {Promise<*>}
    */
   async loadFileToBlob(src: string): Promise<Blob> {
-    if (getDesktopAssetBridge() && typeof fetch === 'function') {
+    const bridge = getDesktopAssetBridge()
+    if (bridge?.direct === true) {
+      const raw = await bridge.readFile(src)
+      if (!raw) throw new Error(`Missing image: ${src}`)
+      const bytes = new Uint8Array(raw.byteLength)
+      bytes.set(raw)
+      return new Blob([bytes], {
+        type: mime.lookup(src) || 'application/octet-stream',
+      })
+    }
+    if (bridge && typeof fetch === 'function') {
       const url = this.toAssetProtocolUrl(src)
       if (url) {
         try {
@@ -639,7 +671,13 @@ export default class AssetLoader {
     const profiler = rendererProfile.recording ? rendererProfile : authorityProfile
     const load = profiler.startElapsed()
     try {
-      if (getDesktopAssetBridge() && typeof fetch === 'function') {
+      const bridge = getDesktopAssetBridge()
+      if (bridge?.direct === true) {
+        const raw = await bridge.readFile(filePath)
+        if (!raw) return null
+        return JSON.parse(utf8JsonDecoder.decode(raw))
+      }
+      if (bridge && typeof fetch === 'function') {
         const url = this.toAssetProtocolUrl(filePath)
         if (url) {
           try {
@@ -658,7 +696,10 @@ export default class AssetLoader {
         return null
       }
 
-      return JSON.parse((typeof data === 'string' ? data : data.toString('utf8')).replace(/^\uFEFF/, ''))
+      if (typeof data !== 'string') {
+        return JSON.parse(utf8JsonDecoder.decode(data))
+      }
+      return JSON.parse(data.replace(/^\uFEFF/, ''))
     } catch (err) {
       profiler.log('warn', 'Asset JSON load failed')
       lle(filePath, err)
@@ -668,10 +709,35 @@ export default class AssetLoader {
     }
   }
 
-  /** Batched JSON loader using native asset:// protocol fetches in Electron (zero IPC). */
+  /** Batched JSON loader using multi-worker bridge.readFiles (zero IPC) or direct .oamod batch decoding. */
   async loadJsonFiles(filePaths: readonly string[]): Promise<(unknown | null)[]> {
     if (filePaths.length === 0) return []
-    if (getDesktopAssetBridge() && typeof fetch === 'function') {
+    const bridge = getDesktopAssetBridge()
+    if (bridge && typeof bridge.readFiles === 'function') {
+      const profiler = rendererProfile.recording ? rendererProfile : authorityProfile
+      const load = profiler.startElapsed()
+      try {
+        const rawBuffers = await bridge.readFiles(filePaths)
+        const results: (unknown | null)[] = new Array(filePaths.length)
+        for (let i = 0; i < rawBuffers.length; i++) {
+          const raw = rawBuffers[i]
+          if (!raw) {
+            results[i] = null
+            continue
+          }
+          try {
+            results[i] = JSON.parse(utf8JsonDecoder.decode(raw))
+          } catch (err) {
+            lle(filePaths[i], err)
+            results[i] = null
+          }
+        }
+        return results
+      } finally {
+        profiler.endElapsed(load, 'assets', 'Load JSON asset')
+      }
+    }
+    if (bridge && typeof fetch === 'function') {
       const results: (unknown | null)[] = new Array(filePaths.length).fill(null)
       const CONCURRENCY = 64
       for (let start = 0; start < filePaths.length; start += CONCURRENCY) {
@@ -687,6 +753,58 @@ export default class AssetLoader {
         await Promise.all(batch)
       }
       return results
+    }
+    if (!bridge && this.oamodArchives.length > 0) {
+      const profiler = rendererProfile.recording ? rendererProfile : authorityProfile
+      const load = profiler.startElapsed()
+      try {
+        const appRoot = path.resolve(AGate.getAppPath(''))
+        const results: (unknown | null)[] = new Array(filePaths.length)
+        const fallbacks: Promise<void>[] = []
+        for (let idx = 0; idx < filePaths.length; idx++) {
+          const src = filePaths[idx]!
+          const fullDisk = AGate.getAppPath(src)
+          if (this.mayExistOnLooseDisk(fullDisk) && this.isFileExists(fullDisk)) {
+            fallbacks.push(
+              this.loadJsonFile(src).then(val => {
+                results[idx] = val
+              }),
+            )
+            continue
+          }
+          const relative = path.isAbsolute(src) ? path.relative(appRoot, src) : src
+          let matched: Buffer | null = null
+          if (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`)) {
+            const virtualPath = relative.replaceAll('\\', '/')
+            for (let a = this.oamodArchives.length - 1; a >= 0; a--) {
+              const oamod = this.oamodArchives[a]!
+              const rec = oamod.getRecord(virtualPath)
+              if (rec) {
+                matched = oamod.readRecordBytesSync(rec.index)
+                break
+              }
+            }
+          }
+          if (matched) {
+            try {
+              results[idx] = JSON.parse(utf8JsonDecoder.decode(matched))
+            } catch (err) {
+              lle(src, err)
+              results[idx] = null
+            }
+          } else {
+            fallbacks.push(
+              this.loadJsonFile(src).then(val => {
+                results[idx] = val
+              }),
+            )
+          }
+        }
+        if (fallbacks.length > 0) await Promise.all(fallbacks)
+        return results
+      } finally {
+        profiler.endElapsed(load, 'assets', 'Load JSON asset')
+      }
     }
     return await Promise.all(filePaths.map(filePath => this.loadJsonFile(filePath)))
   }

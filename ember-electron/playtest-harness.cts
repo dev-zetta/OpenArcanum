@@ -139,8 +139,13 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
 
       const nearbyEntities = [];
       const em = c?.world?.entityManager?.entities;
-      if (em && typeof em.values === 'function' && playerTile) {
-        for (const ent of em.values()) {
+      const activeSectors = typeof c?.map?.getActiveSectors === 'function' ? c.map.getActiveSectors() : [];
+      const entitySources = activeSectors.length > 0 && activeSectors.some(s => s?.entities?.size > 0)
+        ? activeSectors.filter(s => s?.entities).map(s => s.entities.values())
+        : (em && typeof em.values === 'function' ? [em.values()] : []);
+      if (entitySources.length > 0 && playerTile) {
+        for (const group of entitySources) {
+        for (const ent of group) {
           const base = ent?.base;
           if (!base || ent === c.player) continue;
           if (c?.map && ent.map && ent.map !== c.map) continue;
@@ -186,6 +191,7 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             animation: anim,
             inventoryCount: invCount,
           });
+        }
         }
         nearbyEntities.sort((a, b) => a.distance - b.distance);
       }

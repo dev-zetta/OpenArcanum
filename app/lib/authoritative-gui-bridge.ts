@@ -1116,7 +1116,11 @@ export class AuthoritativeGuiBridge {
 
   async travelToOverlandArea(
     queryOrId: string,
-    options?: { readonly triggerEncounter?: boolean; readonly encounterKind?: 'molochean' | 'wolves' | 'orcs' },
+    options?: {
+      readonly triggerEncounter?: boolean
+      readonly encounterKind?: 'molochean' | 'wolves' | 'orcs'
+      readonly viaTeleportSpell?: boolean
+    },
   ) {
     return travelToOverlandAreaImpl(this, queryOrId, options)
   }

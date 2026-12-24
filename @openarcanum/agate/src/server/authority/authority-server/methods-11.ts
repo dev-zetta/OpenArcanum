@@ -1730,8 +1730,21 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
   if (outcome.requestedTransition) {
     let targetMap = _self.maps.get(outcome.requestedTransition.targetMapId)
     if (!targetMap && !_self.options.pcMotion && !_self.travelRules && _self.world) {
+      const targetId = outcome.requestedTransition.targetMapId
+      const hadWorldMap = Boolean(
+        (_self.world as unknown as { maps?: Map<string, AuthorityMap> }).maps?.has(targetId),
+      )
+      const hadServerMap = _self.maps.has(targetId)
+      const hadAi = _self.ais.has(targetId)
+      const hadAiDoors = _self.aiDoorServices.has(targetId)
       try {
-        const targetId = outcome.requestedTransition.targetMapId
+        const loader = (_self.world as unknown as { assetLoader?: { fileExists?: (p: string) => Promise<boolean> } })
+          .assetLoader
+        const mapDocExists =
+          typeof loader?.fileExists === 'function' ? await loader.fileExists(`${targetId}/Map.json`) : true
+        if (!mapDocExists) {
+          targetMap = undefined
+        } else {
         const dynWorld = _self.world as unknown as {
           maps: Map<string, AuthorityMap>
           addMap: (opts: { id: string }) => AuthorityMap
@@ -1816,12 +1829,16 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
         const loaded = await dynWorld.loadMap(targetId, isStreamedTarget ? undefined : new Location([initX, initY]))
         const coords = loaded.getLoadableSectorCoordinates()
         if (coords.length <= 9 && !isStreamedTarget) {
-          for (const [sx, sy] of coords) {
-            await loaded.loadSector(sx, sy)
-          }
+          await Promise.all(coords.map(([sx, sy]) => loaded.loadSector(sx, sy)))
         }
         targetMap = loaded
+        }
       } catch {
+        const dynWorldMaps = (_self.world as unknown as { maps?: Map<string, AuthorityMap> }).maps
+        if (!hadWorldMap) dynWorldMaps?.delete(targetId)
+        if (!hadServerMap) _self.maps.delete(targetId)
+        if (!hadAi) _self.ais.delete(targetId)
+        if (!hadAiDoors) _self.aiDoorServices.delete(targetId)
         targetMap = undefined
       }
     }
@@ -1886,9 +1903,9 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
         const originLoc = new Location([_self.player.base.location.x, _self.player.base.location.y])
         const nextLoc = new Location([resolvedTile[0], resolvedTile[1]])
         if (!originLoc.equals(nextLoc)) {
-          try {
-            _self.applyPlayerStep(originLoc, nextLoc)
-          } catch {
+          const isLongOverlandJump =
+            needsOverlandStream && (Math.abs(nextLoc.x - originLoc.x) > 1 || Math.abs(nextLoc.y - originLoc.y) > 1)
+          const relocateDirectly = () => {
             _self.overlandStreamed = true
             const streamReloc = _self.map as unknown as {
               isOverlandStreamed?: () => boolean
@@ -1903,6 +1920,15 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
             } else {
               streamReloc.moveEntity?.(_self.player, originLoc, nextLoc)
               _self.player.base.location.set([nextLoc.x, nextLoc.y])
+            }
+          }
+          if (isLongOverlandJump) {
+            relocateDirectly()
+          } else {
+            try {
+              _self.applyPlayerStep(originLoc, nextLoc)
+            } catch {
+              relocateDirectly()
             }
           }
         }

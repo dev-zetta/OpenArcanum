@@ -3,6 +3,7 @@ import type { ArcanumHudController, CombatModeKind } from '@openarcanum/agate/br
 import type { GameClient } from '../../../types/runtime'
 import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
 import { ensureOverlayHost, escapeHtml, setOverlayHtml } from '../dom-helpers'
+import { getOracleSleepMenuOptions, isOraclePassTimeUrbanZone } from '../actions/oracle-travel-sleep-rules'
 import type { ExtendedWindowId, GuiBridgeCallbacks, WrittenDocumentView } from '../types'
 
 export interface SystemModalsRendererState {
@@ -97,16 +98,9 @@ export function renderRestModal(ctx: SystemModalsRendererHost): void {
   const host = ensureOverlayHost(restWin, 'rest-options', { left: 32, top: 2, width: 186, height: 150 })
   if (!host) return
 
-  const options: readonly [string, string][] = [
-    ['1-hour', 'Rest 1 Hour'],
-    ['2-hours', 'Rest 2 Hours'],
-    ['4-hours', 'Rest 4 Hours'],
-    ['8-hours', 'Rest 8 Hours'],
-    ['until-morning', 'Rest Until Morning'],
-    ['until-evening', 'Rest Until Evening'],
-    ['until-healed', 'Rest Until Healed'],
-    ['cancel', 'Cancel'],
-  ]
+  const curLocId = ctx.controller.viewModel.snapshot?.overland?.currentLocationId ?? null
+  const passTimeOnly = isOraclePassTimeUrbanZone({ locationId: curLocId, hasInnBed: false })
+  const options = getOracleSleepMenuOptions(passTimeOnly)
   host.innerHTML = `
     <div class="oa-oracle-menu-list">
       ${options

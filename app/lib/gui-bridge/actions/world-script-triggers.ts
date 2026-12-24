@@ -185,61 +185,72 @@ export async function triggerEntityScript(
 export function triggerLoadedMapEntityScripts(b: AuthoritativeGuiBridge, sectorKey?: string): void {
   if (b.disposed) return
   const clientAny = b.client as unknown as {
-    map?: { id?: string }
+    map?: { id?: string; getActiveSectors?: () => ReadonlyArray<{ entities?: Map<string, unknown> }> }
     world?: { entityManager?: { entities?: Map<string, unknown> } }
     player?: { base?: { location?: { x?: number; y?: number } } }
   }
   const entities = clientAny.world?.entityManager?.entities
   if (!entities || typeof entities.values !== 'function') return
+  const activeSectors = clientAny.map?.getActiveSectors?.() ?? []
+  const activeSectorEntityCount = activeSectors.reduce((sum, sec) => sum + (sec?.entities?.size ?? 0), 0)
   const pLoc = clientAny.player?.base?.location
   const px = pLoc?.x ?? 0
   const py = pLoc?.y ?? 0
   const resolvedSector = sectorKey ?? `${clientAny.map?.id ?? 'map'}:${Math.floor(px / 64)}:${Math.floor(py / 64)}`
   const st = getState(b)
   const now = performance.now()
+  const scanCount = activeSectorEntityCount > 0 ? activeSectorEntityCount : entities.size
   if (
     resolvedSector === st.lastScanSector &&
-    entities.size === st.lastScanEntityCount &&
+    scanCount === st.lastScanEntityCount &&
     now - st.lastScanAt < 1000
   ) {
     return
   }
   st.lastScanSector = resolvedSector
-  st.lastScanEntityCount = entities.size
+  st.lastScanEntityCount = scanCount
   st.lastScanAt = now
 
+  const candidateIterables: Iterable<unknown>[] =
+    activeSectorEntityCount > 0
+      ? activeSectors.filter(sec => sec?.entities).map(sec => sec.entities!.values())
+      : [entities.values()]
+
   let dispatched = 0
-  for (const ent of entities.values()) {
+  for (const group of candidateIterables) {
     if (dispatched >= 12) break
-    const rec = ent as Record<string, unknown>
-    if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-    const base = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
-    if (!base || base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
-    if (base.type === 'Tile' || base.type === 'Wall' || base.type === 'Facade') continue
-    if (pLoc && base.location) {
-      const dist = Math.hypot((base.location.x ?? 0) - px, (base.location.y ?? 0) - py)
-      if (dist > 48) continue
-    }
-    const sourceId = String(rec.sourcePath ?? rec.id ?? '')
-    if (!sourceId) continue
-    const needHb = !st.firedFirstHeartbeat.has(sourceId)
-    const needSec = !st.firedNewSector.has(`${resolvedSector}:${sourceId}`)
-    if (!needHb && !needSec) continue
-    const hbId = needHb ? resolveEntityScriptId(b, rec, sourceId, 'FirstHeartbeat') : null
-    const secId = needSec ? resolveEntityScriptId(b, rec, sourceId, 'NewSector') : null
-    if (hbId === null && secId === null) {
-      st.firedFirstHeartbeat.add(sourceId)
-      st.firedNewSector.add(`${resolvedSector}:${sourceId}`)
-      continue
-    }
-    const disp = b.resolveEntityDisplayName(rec)
-    if (hbId !== null) {
-      void triggerEntityScript(b, rec, sourceId, disp, 'FirstHeartbeat')
-      dispatched++
-    }
-    if (secId !== null) {
-      void triggerEntityScript(b, rec, sourceId, disp, 'NewSector', { sectorKey: resolvedSector })
-      dispatched++
+    for (const ent of group) {
+      if (dispatched >= 12) break
+      const rec = ent as Record<string, unknown>
+      if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+      const base = rec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+      if (!base || base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+      if (base.type === 'Tile' || base.type === 'Wall' || base.type === 'Facade') continue
+      if (pLoc && base.location) {
+        const dist = Math.hypot((base.location.x ?? 0) - px, (base.location.y ?? 0) - py)
+        if (dist > 48) continue
+      }
+      const sourceId = String(rec.sourcePath ?? rec.id ?? '')
+      if (!sourceId) continue
+      const needHb = !st.firedFirstHeartbeat.has(sourceId)
+      const needSec = !st.firedNewSector.has(`${resolvedSector}:${sourceId}`)
+      if (!needHb && !needSec) continue
+      const hbId = needHb ? resolveEntityScriptId(b, rec, sourceId, 'FirstHeartbeat') : null
+      const secId = needSec ? resolveEntityScriptId(b, rec, sourceId, 'NewSector') : null
+      if (hbId === null && secId === null) {
+        st.firedFirstHeartbeat.add(sourceId)
+        st.firedNewSector.add(`${resolvedSector}:${sourceId}`)
+        continue
+      }
+      const disp = b.resolveEntityDisplayName(rec)
+      if (hbId !== null) {
+        void triggerEntityScript(b, rec, sourceId, disp, 'FirstHeartbeat')
+        dispatched++
+      }
+      if (secId !== null) {
+        void triggerEntityScript(b, rec, sourceId, disp, 'NewSector', { sectorKey: resolvedSector })
+        dispatched++
+      }
     }
   }
 }
