@@ -163,3 +163,69 @@ export function classifyTacticalSpellEffect(spellName: string): TacticalSpellEff
   }
   return null
 }
+
+export interface OracleCritMissOutcome {
+  readonly kind: 'weapon-damage' | 'self-hit' | 'fatigue-strain' | 'crippled-arm' | 'scar'
+  readonly weaponConditionLoss: number
+  readonly selfHpDamage: number
+  readonly selfFatigueDamage: number
+  readonly injuryKind: 'crippled-arm' | 'scar' | null
+  readonly label: string
+}
+
+/**
+ * Original Arcanum 1.0.7.4 Critical Miss table (Manual p. 88):
+ * Critical misses can damage weapon condition, strain fatigue, inflict self-damage,
+ * or cause a persistent Injury (`crippled-arm` / `scar`) requiring Major Healing or a Doctor.
+ */
+export function rollOracleCritMissOutcome(roll0to99: number): OracleCritMissOutcome {
+  const r = Math.max(0, Math.min(99, Math.trunc(roll0to99)))
+  if (r < 35) {
+    return {
+      kind: 'weapon-damage',
+      weaponConditionLoss: 12,
+      selfHpDamage: 0,
+      selfFatigueDamage: 3,
+      injuryKind: null,
+      label: 'CRIT MISS — WEAPON DAMAGED!',
+    }
+  }
+  if (r < 65) {
+    return {
+      kind: 'fatigue-strain',
+      weaponConditionLoss: 4,
+      selfHpDamage: 0,
+      selfFatigueDamage: 6,
+      injuryKind: null,
+      label: 'CRIT MISS — STRAINED (-6 FT)!',
+    }
+  }
+  if (r < 85) {
+    return {
+      kind: 'self-hit',
+      weaponConditionLoss: 6,
+      selfHpDamage: 4,
+      selfFatigueDamage: 4,
+      injuryKind: null,
+      label: 'CRIT MISS — SELF-HIT (-4 HP)!',
+    }
+  }
+  if (r < 95) {
+    return {
+      kind: 'crippled-arm',
+      weaponConditionLoss: 8,
+      selfHpDamage: 3,
+      selfFatigueDamage: 5,
+      injuryKind: 'crippled-arm',
+      label: 'CRIT MISS — CRIPPLED ARM!',
+    }
+  }
+  return {
+    kind: 'scar',
+    weaponConditionLoss: 8,
+    selfHpDamage: 5,
+    selfFatigueDamage: 5,
+    injuryKind: 'scar',
+    label: 'CRIT MISS — SCARRED!',
+  }
+}

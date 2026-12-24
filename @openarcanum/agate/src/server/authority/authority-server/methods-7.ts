@@ -2432,14 +2432,27 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
   if (tbSnap?.active && tbSnap.mode !== 'real-time') {
     const activeTurn = _self.gameplayRuntime!._combatScheduler.activeActor()
     if (activeTurn && activeTurn.actorId === ACTOR_ID) {
-      if (activeTurn.ap < 1) {
-        return _self.reject(command.id, 'INSUFFICIENT_AP', 'Out of Action Points — press Enter to end your turn.')
+      const wantedSteps = path.length - 1
+      if (activeTurn.ap >= 1) {
+        const maxSteps = Math.min(wantedSteps, activeTurn.ap)
+        path = path.slice(0, maxSteps + 1)
+        _self.gameplayRuntime!._combatScheduler.spendAction(ACTOR_ID, maxSteps, false)
+        _self.gameplayRuntime!._touched = true
+        _self._p_broadcastBetaSnapshots()
+      } else if (actorBeforeMove && actorBeforeMove.fatiguePoints >= 2) {
+        // Original Arcanum 1.0.7.4 Turn-Based Fatigue Overreach (Manual p. 87):
+        // When AP is 0, players may overreach using Fatigue (2 FT per extra tile step).
+        const maxOverreachSteps = Math.min(wantedSteps, Math.floor(actorBeforeMove.fatiguePoints / 2))
+        path = path.slice(0, maxOverreachSteps + 1)
+        actorBeforeMove.fatiguePoints = Math.max(0, actorBeforeMove.fatiguePoints - maxOverreachSteps * 2)
+        if (actorBeforeMove.fatiguePoints <= 0) {
+          actorBeforeMove.unconscious = true
+        }
+        _self.gameplayRuntime!._touched = true
+        _self._p_broadcastBetaSnapshots()
+      } else {
+        return _self.reject(command.id, 'INSUFFICIENT_AP', 'Out of Action Points and Fatigue — press Enter to end your turn.')
       }
-      const maxSteps = Math.min(path.length - 1, activeTurn.ap)
-      path = path.slice(0, maxSteps + 1)
-      _self.gameplayRuntime!._combatScheduler.spendAction(ACTOR_ID, maxSteps, false)
-      _self.gameplayRuntime!._touched = true
-      _self._p_broadcastBetaSnapshots()
     }
   }
   if (_self.options.pcMotion) return _self.beginNativeMovement(command, path, target, runRequested)

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   computeFollowerEarnedPoints,
   computeOracleFollowerProgression,
+  resolveFollowerSkillSubstitution,
   shouldFollowerAttack,
   shouldFollowerHeal,
 } from '../../../app/lib/gui-bridge/actions/oracle-follower-progression.ts'
@@ -66,5 +67,25 @@ describe('Oracle Follower Leveling, Auto-Level Schemes & AI Orders (Arcanum 1.0.
 
     assert.equal(shouldFollowerAttack('wait'), false)
     assert.equal(shouldFollowerHeal('wait'), false)
+  })
+
+  it('delegates pick_locks / heal to a higher-ranked active follower (skipping waiting followers)', () => {
+    const delegated = resolveFollowerSkillSubstitution({
+      skillKey: 'pick_locks',
+      heroRanks: 0,
+      heroLevel: 8,
+      followers: [{ name: 'Virgil', order: 'follow', baseLevel: 1 }],
+    })
+    assert.equal(delegated.delegated, true)
+    assert.equal(delegated.followerName, 'Virgil')
+    assert.ok(delegated.effectiveRanks >= 1)
+
+    const waiting = resolveFollowerSkillSubstitution({
+      skillKey: 'pick_locks',
+      heroRanks: 0,
+      heroLevel: 8,
+      followers: [{ name: 'Virgil', order: 'wait', baseLevel: 1 }],
+    })
+    assert.equal(waiting.delegated, false)
   })
 })

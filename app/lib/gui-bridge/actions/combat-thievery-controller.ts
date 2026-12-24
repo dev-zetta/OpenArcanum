@@ -34,6 +34,8 @@ import {
 import { computeOracleGamblingBonus } from './oracle-social-economy'
 import { extractSpellQueryFromScrollLabel } from './oracle-magick-rules'
 import { evaluateOracleMedicalHeal, evaluateOracleRepairOutcome } from './oracle-survival-blessings'
+import { evaluateWeaponMinStrength, matchesAmmoInventoryLabel } from './oracle-equipment-rules'
+import { resolveFollowerSkillSubstitution } from './oracle-follower-progression'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -606,6 +608,14 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
   )
   const hasCrudeLockpicks = inv.some(i => /crude lockpick/i.test(i.label) || i.prototypeId === 15178 || i.prototypeId === 12004)
   const hasLockpicks = hasAutoKey || hasStandardLockpicks || hasCrudeLockpicks
+  if (b.jammedWorldLockIds.has(sourceId)) {
+    const msg = `The lock on ${disp} is jammed! Cast Unlocking Cantrip or bash it open.`
+    playWorldSfx(b, 'sfx:trap-arm', [tx, ty])
+    spawnFloatingCombatText(b, tx, ty, 'JAMMED!', 'enemy-hit')
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, targetId: sourceId, name: disp, unlocked: false, jammed: true, error: msg }
+  }
   const queuedFate = b.controller.viewModel.snapshot?.actor.queuedFateAction
   if (!hasLockpicks && queuedFate !== 'lockpick' && queuedFate !== 'critical-success') {
     const msg = `You need Lockpicks (or Auto Skeleton Key) to pick ${disp}!`
@@ -616,7 +626,20 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
   const containerMeta = targetEnt.container as { lockDifficulty?: number } | undefined
   const portalMeta = targetEnt.portal as { lockDifficulty?: number } | undefined
   const rawDiff = containerMeta?.lockDifficulty ?? portalMeta?.lockDifficulty ?? 20
-  const lockTraining = b.getEffectiveSkillState('pick-locks').training
+  const lockState = b.getEffectiveSkillState('pick-locks')
+  const lockTraining = lockState.training
+  const followerSub = resolveFollowerSkillSubstitution({
+    skillKey: 'pick_locks',
+    heroRanks: lockState.ranks,
+    heroLevel: b.controller.viewModel.snapshot?.actor.level ?? 1,
+    followers: [...b.recruitedNpcNames].map(name => ({
+      name,
+      order: b.recruitedFollowerOrders.get(name) ?? 'follow',
+    })),
+  })
+  if (followerSub.delegated && followerSub.followerName) {
+    b.pushLog(`${followerSub.followerName} steps in to pick the lock on ${disp} (Pick Locks ${followerSub.effectiveRanks})!`)
+  }
   const isDarkOrNight =
     (b.controller.viewModel.snapshot?.worldClock.hour ?? 10) >= 20 ||
     (b.controller.viewModel.snapshot?.worldClock.hour ?? 10) <= 5
@@ -652,7 +675,7 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
   const res = (await b.dispatchGameplay('lockpick', {
     targetId: sourceId,
     hasLockpicks: true,
-    difficulty: lockCtx.effectiveDifficulty,
+    difficulty: Math.max(5, lockCtx.effectiveDifficulty - followerSub.bonusRanks * 8),
   })) as { outcome?: { unlocked?: boolean; jammed?: boolean }; fateUsed?: boolean } | null
   const unlocked = Boolean(res?.outcome?.unlocked)
   const jammed = Boolean(res?.outcome?.jammed)
@@ -1711,15 +1734,32 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   let backstabTriggered = false
   let fateUsed = false
 
-  if (rangedKind) {
-    const neededAmmoKind = rangedKind === 'firearm' ? 'bullet' : rangedKind === 'bow' ? 'arrow' : null
+  if (rangedKind || weaponProfile.ammoKind === 'charge' || weaponProfile.ammoKind === 'fuel') {
+    const neededAmmoKind =
+      weaponProfile.ammoKind === 'charge'
+        ? 'charge'
+        : weaponProfile.ammoKind === 'fuel'
+          ? 'fuel'
+          : rangedKind === 'firearm'
+            ? 'bullet'
+            : rangedKind === 'bow'
+              ? 'arrow'
+              : null
     if (neededAmmoKind) {
-      const ammoLabel = neededAmmoKind === 'bullet' ? 'Bullet' : 'Arrow'
-      const avail = b.getUnifiedInventoryItems()
-        .filter(r => (neededAmmoKind === 'bullet' ? /\bbullet/i.test(r.label) : /\barrow/i.test(r.label)))
+      const ammoLabel =
+        neededAmmoKind === 'bullet'
+          ? 'Bullet'
+          : neededAmmoKind === 'arrow'
+            ? 'Arrow'
+            : neededAmmoKind === 'charge'
+              ? 'Charge'
+              : 'Fuel'
+      const avail = b
+        .getUnifiedInventoryItems()
+        .filter(r => matchesAmmoInventoryLabel(neededAmmoKind, r.label))
         .reduce((s, r) => s + (r.quantity ?? 1), 0)
       if (avail <= 0) {
-        const msg = `Out of ${ammoLabel}s for ${weaponName}!`
+        const msg = `Out of ${ammoLabel}${neededAmmoKind === 'fuel' ? '' : 's'} for ${weaponName}!`
         playWorldSfx(b, 'sfx:out-of-ammo', pStart)
         b.pushLog(msg)
         b.scheduleSync(0)
@@ -1739,18 +1779,23 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
         : pStart
       const liveDist = Math.max(1, Math.round(Math.hypot(tx - pNow[0], ty - pNow[1])))
       const rangedRes = (await b.dispatchGameplay('ranged-attack', {
-        weaponKind: rangedKind,
-        weaponId: equippedWeapon?.id ?? `ranged-${rangedKind}`,
+        weaponKind: rangedKind ?? 'firearm',
+        weaponId: equippedWeapon?.id ?? `ranged-${rangedKind ?? neededAmmoKind}`,
         distanceTiles: Math.min(14, liveDist),
         ammoAvailable: avail,
         allowOverreach: false,
       })) as { shotsFired?: number; damage?: number; fateUsed?: boolean } | null
-      const spent = b.consumeInventoryAmmo(neededAmmoKind)
+      const spent =
+        neededAmmoKind === 'bullet' || neededAmmoKind === 'arrow'
+          ? b.consumeInventoryAmmo(neededAmmoKind)
+          : { remaining: Math.max(0, avail - 1) }
       ammoRemaining = spent.remaining
       shotsFired = rangedRes?.shotsFired ?? 1
       fateUsed = Boolean(rangedRes?.fateUsed)
+      const msPenalty = evaluateWeaponMinStrength(attrs?.strength ?? 8, weaponName).toHitPenaltyPct
+      const msScale = Math.max(0.5, 1 - msPenalty / 100)
       const zoneMult = calledZone === 'head' ? 1.5 : calledZone === 'arms' || calledZone === 'legs' ? 1.25 : 1
-      heroDamage = Math.max(4, Math.round((rangedRes?.damage ?? 11) * zoneMult))
+      heroDamage = Math.max(4, Math.round((rangedRes?.damage ?? 11) * zoneMult * msScale))
       if (calledZone === 'head') criticalEffect = 'head-shot-stun'
       else if (calledZone === 'arms') criticalEffect = 'arm-shot-disarm'
       else if (calledZone === 'legs') criticalEffect = 'leg-shot-cripple'

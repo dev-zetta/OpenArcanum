@@ -36,6 +36,7 @@ import { computeOracleSpellResolution } from './oracle-combat-math'
 import { classifyTacticalSpellEffect } from './oracle-combat-mechanics'
 import { markEnemyCharmed, registerSpellGroundHazard, setHeroTacticalBuff } from './live-combat-loop'
 import { resurrectFallenPlayer } from './oracle-death-resurrection'
+import { evaluateArmorSizeCompatibility, evaluateWeaponMinStrength } from './oracle-equipment-rules'
 
 function resolveArmorAppearanceKey(label: string | null | undefined): string {
   if (!label) return 'Underwear'
@@ -500,6 +501,21 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
   }
 
   if (found.equipSlots && found.equipSlots.length > 0) {
+    const heroActor = b.controller.viewModel.snapshot?.actor
+    if (found.equipSlots[0] === 'torso') {
+      const sizeCheck = evaluateArmorSizeCompatibility(heroActor?.race, found.label)
+      if (!sizeCheck.compatible) {
+        b.pushLog(sizeCheck.reason ?? `${found.label} does not fit your race!`)
+        b.scheduleSync(0)
+        return { ok: false, action: 'equip', item: found.label, error: sizeCheck.reason }
+      }
+    }
+    if (found.equipSlots[0] === 'weapon') {
+      const msCheck = evaluateWeaponMinStrength(heroActor?.attributes.strength ?? 8, found.label)
+      if (!msCheck.meetsRequirement) {
+        b.pushLog(`Warning: ${found.label} requires ST ${msCheck.minStrength} (-${msCheck.toHitPenaltyPct}% to-hit penalty).`)
+      }
+    }
     await b.client.equipInventoryItem(found.id, found.equipSlots[0])
     if (isWheelClanSpectacles) b.dialogueGlobalFlags.set(2095, 1)
     if (isPelojiansAmulet) {
@@ -514,6 +530,21 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
 
   const inferredSlot = b.inferEquipmentSlot(found)
   if (inferredSlot) {
+    const heroActor = b.controller.viewModel.snapshot?.actor
+    if (inferredSlot === 'torso') {
+      const sizeCheck = evaluateArmorSizeCompatibility(heroActor?.race, found.label)
+      if (!sizeCheck.compatible) {
+        b.pushLog(sizeCheck.reason ?? `${found.label} does not fit your race!`)
+        b.scheduleSync(0)
+        return { ok: false, action: 'equip', item: found.label, error: sizeCheck.reason }
+      }
+    }
+    if (inferredSlot === 'weapon') {
+      const msCheck = evaluateWeaponMinStrength(heroActor?.attributes.strength ?? 8, found.label)
+      if (!msCheck.meetsRequirement) {
+        b.pushLog(`Warning: ${found.label} requires ST ${msCheck.minStrength} (-${msCheck.toHitPenaltyPct}% to-hit penalty).`)
+      }
+    }
     b.localEquippedSlots.set(inferredSlot, { ...found, equippedSlot: inferredSlot })
     if (isWheelClanSpectacles) b.dialogueGlobalFlags.set(2095, 1)
     if (isPelojiansAmulet) {

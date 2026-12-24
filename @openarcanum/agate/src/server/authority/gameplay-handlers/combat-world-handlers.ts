@@ -1828,22 +1828,32 @@ export function executeCombatWorldCommand(
       }
       actor.gold = Math.max(0, actor.gold + delta)
       if (typeof raw.xpDelta === 'number' && Number.isFinite(raw.xpDelta) && raw.xpDelta > 0) {
-        const prevLv = actor.level
-        actor.experiencePoints += Math.trunc(raw.xpDelta)
-        while (actor.level < 50 && actor.experiencePoints >= actor.level * 1000) {
-          actor.level += 1
-          actor.unspentPoints += actor.level % 5 === 0 ? 2 : 1
+        const xpGain = Math.trunc(raw.xpDelta)
+        const applyXpToActor = (target: typeof actor) => {
+          const prevLv = target.level
+          target.experiencePoints += xpGain
+          while (target.level < 50 && target.experiencePoints >= target.level * 1000) {
+            target.level += 1
+            target.unspentPoints += target.level % 5 === 0 ? 2 : 1
+          }
+          if (target.level > prevLv) {
+            const lvAttrs = {} as Record<AttributeId, number>
+            for (const id of ATTRIBUTE_IDS) lvAttrs[id] = target.attributes[id] ?? 8
+            const lvDerived = deriveCreatedStats(lvAttrs as Attributes, target.level)
+            const hpGain = Math.max(0, lvDerived.maxHealth - target.maxHitPoints)
+            const ftGain = Math.max(0, lvDerived.maxFatigue - target.maxFatigue)
+            target.maxHitPoints = Math.max(target.maxHitPoints, lvDerived.maxHealth)
+            target.maxFatigue = Math.max(target.maxFatigue, lvDerived.maxFatigue)
+            target.hitPoints = Math.min(target.maxHitPoints, target.hitPoints + hpGain)
+            target.fatiguePoints = Math.min(target.maxFatigue, target.fatiguePoints + ftGain)
+          }
         }
-        if (actor.level > prevLv) {
-          const lvAttrs = {} as Record<AttributeId, number>
-          for (const id of ATTRIBUTE_IDS) lvAttrs[id] = actor.attributes[id] ?? 8
-          const lvDerived = deriveCreatedStats(lvAttrs as Attributes, actor.level)
-          const hpGain = Math.max(0, lvDerived.maxHealth - actor.maxHitPoints)
-          const ftGain = Math.max(0, lvDerived.maxFatigue - actor.maxFatigue)
-          actor.maxHitPoints = Math.max(actor.maxHitPoints, lvDerived.maxHealth)
-          actor.maxFatigue = Math.max(actor.maxFatigue, lvDerived.maxFatigue)
-          actor.hitPoints = Math.min(actor.maxHitPoints, actor.hitPoints + hpGain)
-          actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + ftGain)
+        applyXpToActor(actor)
+        // Share proximity XP with other living co-op human party members on the server
+        for (const peerActor of rt.actorStates.list()) {
+          if (peerActor.actorId === ctx.actorId) continue
+          if (!peerActor.alive || peerActor.hitPoints <= 0) continue
+          applyXpToActor(peerActor)
         }
       }
       if (typeof raw.fateDelta === 'number' && Number.isFinite(raw.fateDelta) && raw.fateDelta > 0) {

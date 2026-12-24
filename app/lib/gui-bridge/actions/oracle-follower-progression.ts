@@ -206,3 +206,38 @@ export function shouldFollowerAttack(order: FollowerOrderKind | undefined): bool
 export function shouldFollowerHeal(order: FollowerOrderKind | undefined): boolean {
   return order !== 'wait'
 }
+
+/**
+ * Original Arcanum 1.0.7.4 Follower Skill Substitution (Manual p. 72):
+ * If an active follower (not ordered to `wait`) has a higher rank in `pick_locks`,
+ * `disarm_traps`, or `heal` than the hero, the follower automatically performs the attempt.
+ */
+export function resolveFollowerSkillSubstitution(input: {
+  readonly skillKey: 'pick_locks' | 'disarm_traps' | 'heal'
+  readonly heroRanks: number
+  readonly heroLevel: number
+  readonly followers: readonly { readonly name: string; readonly order?: FollowerOrderKind; readonly baseLevel?: number }[]
+}): { readonly delegated: boolean; readonly followerName: string | null; readonly effectiveRanks: number; readonly bonusRanks: number } {
+  let bestName: string | null = null
+  let bestRanks = Math.max(0, Math.trunc(input.heroRanks))
+  for (const f of input.followers) {
+    if (f.order === 'wait') continue
+    const prog = computeOracleFollowerProgression({
+      name: f.name,
+      baseLevel: f.baseLevel ?? 1,
+      heroLevel: input.heroLevel,
+      baseAttributes: { strength: 8, dexterity: 9, constitution: 8, intelligence: 8, willpower: 9 },
+    })
+    const fRanks = prog.skills[input.skillKey] ?? 0
+    if (fRanks > bestRanks) {
+      bestRanks = fRanks
+      bestName = f.name
+    }
+  }
+  return {
+    delegated: bestName !== null,
+    followerName: bestName,
+    effectiveRanks: bestRanks,
+    bonusRanks: Math.max(0, bestRanks - Math.max(0, Math.trunc(input.heroRanks))),
+  }
+}
