@@ -112,7 +112,11 @@
     "playtest:coop-bots": "node scripts/with-local-tmp.mts node scripts/playtest/coop-bot-swarm.mts",
     "playtest:coop-30": "node scripts/with-local-tmp.mts node scripts/playtest/coop-bot-swarm.mts --bots 30 --rounds 12 --transport udp",
     "extract:music": "node scripts/with-local-tmp.mts node scripts/extract-retail-music.mts",
-    "extract:movies": "node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts node scripts/extract-retail-movies.mts"
+    "extract:movies": "node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts node scripts/extract-retail-movies.mts",
+    "extract:mes": "node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts node scripts/convert-all-modern-formats.mts --only=mes",
+    "extract:audio": "node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts node scripts/convert-all-modern-formats.mts --only=audio",
+    "extract:townmaps": "node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts node scripts/convert-all-modern-formats.mts --only=townmaps",
+    "extract:modern": "node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts node scripts/convert-all-modern-formats.mts"
   },
   "devDependencies": {
     "@babel/core": "7.29.19",

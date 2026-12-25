@@ -299,36 +299,61 @@ export function resolveOracleDialogueVoiceCue(options: {
 
   const paddedDialogueId = String(dialogueId).padStart(5, '0')
   const requestedVariant: 'f' | 'm' = options.isFemalePc ? 'f' : 'm'
-  const femaleRel = `${paddedDialogueId}/v${speechIndex}_f.mp3`
-  const maleRel = `${paddedDialogueId}/v${speechIndex}_m.mp3`
+  const femaleOpus = `${paddedDialogueId}/v${speechIndex}_f.opus`
+  const maleOpus = `${paddedDialogueId}/v${speechIndex}_m.opus`
+  const femaleMp3 = `${paddedDialogueId}/v${speechIndex}_f.mp3`
+  const maleMp3 = `${paddedDialogueId}/v${speechIndex}_m.mp3`
 
   if (options.availableSpeechPaths) {
-    if (requestedVariant === 'f' && options.availableSpeechPaths.has(femaleRel)) {
+    // Prefer converted `.opus` speech files first, falling back to `.mp3` only for legacy/mocked sets
+    if (requestedVariant === 'f' && options.availableSpeechPaths.has(femaleOpus)) {
       return {
         dialogueId,
         paddedDialogueId,
         speechIndex,
         requestedVariant,
         resolvedVariant: 'f',
-        relativeMp3Path: femaleRel,
-        soundId: `voice:${femaleRel}`,
+        relativeMp3Path: femaleOpus,
+        soundId: `voice:${femaleOpus}`,
       }
     }
-    if (options.availableSpeechPaths.has(maleRel)) {
+    if (options.availableSpeechPaths.has(maleOpus)) {
       return {
         dialogueId,
         paddedDialogueId,
         speechIndex,
         requestedVariant,
         resolvedVariant: 'm',
-        relativeMp3Path: maleRel,
-        soundId: `voice:${maleRel}`,
+        relativeMp3Path: maleOpus,
+        soundId: `voice:${maleOpus}`,
+      }
+    }
+    if (requestedVariant === 'f' && options.availableSpeechPaths.has(femaleMp3)) {
+      return {
+        dialogueId,
+        paddedDialogueId,
+        speechIndex,
+        requestedVariant,
+        resolvedVariant: 'f',
+        relativeMp3Path: femaleMp3,
+        soundId: `voice:${femaleMp3}`,
+      }
+    }
+    if (options.availableSpeechPaths.has(maleMp3)) {
+      return {
+        dialogueId,
+        paddedDialogueId,
+        speechIndex,
+        requestedVariant,
+        resolvedVariant: 'm',
+        relativeMp3Path: maleMp3,
+        soundId: `voice:${maleMp3}`,
       }
     }
     return null
   }
 
-  const rel = requestedVariant === 'f' ? femaleRel : maleRel
+  const rel = requestedVariant === 'f' ? femaleOpus : maleOpus
   return {
     dialogueId,
     paddedDialogueId,
@@ -349,21 +374,25 @@ export function resolveOracleSlideVoiceCue(
 ): string | null {
   const clean = slideOrEndingId.trim().toLowerCase()
   if (!clean) return null
-  const candidateRel =
+  const stem =
     clean === 'death' || clean === 'deathsound'
-      ? 'slide/deathsound.mp3'
+      ? 'slide/deathsound'
       : clean === 'dark-alliance'
-        ? 'slide/v2_m.mp3'
+        ? 'slide/v2_m'
         : clean === 'vendigroth-device' || clean === 'kryggirds-falchion' || clean === 'combat'
-          ? 'slide/v1_m.mp3'
-          : /^v\d+_[mf](?:\.mp3)?$/.test(clean)
-            ? `slide/${clean.endsWith('.mp3') ? clean : `${clean}.mp3`}`
+          ? 'slide/v1_m'
+          : /^v\d+_[mf](?:\.(?:mp3|opus))?$/.test(clean)
+            ? `slide/${clean.replace(/\.(?:mp3|opus)$/i, '')}`
             : null
-  if (!candidateRel) return null
-  if (availableSpeechPaths && availableSpeechPaths.size > 0 && !availableSpeechPaths.has(candidateRel)) {
+  if (!stem) return null
+  const opusRel = `${stem}.opus`
+  const mp3Rel = `${stem}.mp3`
+  if (availableSpeechPaths && availableSpeechPaths.size > 0) {
+    if (availableSpeechPaths.has(opusRel)) return `voice:${opusRel}`
+    if (availableSpeechPaths.has(mp3Rel)) return `voice:${mp3Rel}`
     return null
   }
-  return `voice:${candidateRel}`
+  return `voice:${opusRel}`
 }
 
 /**

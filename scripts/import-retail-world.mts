@@ -89,6 +89,18 @@ import {
   convertRetailBinkMovies,
   type ConvertRetailMoviesSummary,
 } from '../@openarcanum/asset-converter/dist/src/movies/OriginalMovieConverter.cjs'
+import {
+  convertRetailMesAndMetadata,
+  type ConvertMesAndMetadataSummary,
+} from '../@openarcanum/asset-converter/dist/src/mes/OriginalMesAndMetadataConverter.cjs'
+import {
+  convertRetailAudioToOpus,
+  type ConvertRetailAudioSummary,
+} from '../@openarcanum/asset-converter/dist/src/audio/OriginalAudioConverter.cjs'
+import {
+  convertRetailTownmaps,
+  type ConvertRetailTownmapsSummary,
+} from '../@openarcanum/asset-converter/dist/src/townmaps/OriginalTownmapConverter.cjs'
 import { AUTHORITY_PROTOCOL_VERSION } from '../@openarcanum/agate/src/shared/AuthorityProtocol.ts'
 import {
   computeModuleManifestHash,
@@ -151,6 +163,14 @@ export interface ImportRetailOptions {
   readonly includeMovies?: boolean
   /** Destination directory for AI-upscaled `.webm` movies when `includeMovies` is true. */
   readonly moviesOutDir?: string
+  /** When true, converts all 238+ `.mes` tables, `players/*.mpc` pregen heroes, and `facwalk.*` walk masks into UTF-8 JSON. */
+  readonly includeMesCatalog?: boolean
+  /** When true, transcodes 100% of retail music `.mp3`, SFX/ambient `.wav`, UI `.snd`, and 2,657 speech `.mp3` clips to `.opus`. */
+  readonly includeAudio?: boolean
+  /** When true, converts all 115 `.tmi` + 61,544 `.bmp` townmap grids into stitched lossless `.webp` charts + `.json` metadata. */
+  readonly includeTownmaps?: boolean
+  /** Shared destination directory for `mes-catalog/`, `players/`, `facades/`, `sound/`, and `townmaps/` (defaults to `<outDir>`). */
+  readonly modernAssetsOutDir?: string
   /** Text/JSON compression inside `.oamod` archives (`'zstd'` default, or `'deflate'`). */
   readonly compression?: OamodTextCompression
   /** Verify pinned retail 1.0.7.4 SHA-256 hashes (true by default; set false for synthetic test fixtures). */
@@ -1982,10 +2002,20 @@ export async function importFullRetailWorld(
       })
       await writeFile(path.join(output, 'module.json'), jsonBytes(manifest), { mode: 0o600 })
       const manifestHash = computeModuleManifestHash([manifest])
+      const modernOut = options?.modernAssetsOutDir ? path.resolve(options.modernAssetsOutDir) : output
+      const mesAndMetadataSummary: ConvertMesAndMetadataSummary | null = options?.includeMesCatalog
+        ? await convertRetailMesAndMetadata({ sourceDir: game, outDir: modernOut })
+        : null
+      const audioSummary: ConvertRetailAudioSummary | null = options?.includeAudio
+        ? await convertRetailAudioToOpus({ sourceDir: game, outDir: modernOut })
+        : null
+      const townmapsSummary: ConvertRetailTownmapsSummary | null = options?.includeTownmaps
+        ? await convertRetailTownmaps({ sourceDir: game, outDir: modernOut })
+        : null
       const moviesSummary: ConvertRetailMoviesSummary | null = options?.includeMovies
         ? convertRetailBinkMovies({
             sourceDir: game,
-            outDir: options.moviesOutDir ? path.resolve(options.moviesOutDir) : path.join(output, 'movies'),
+            outDir: options.moviesOutDir ? path.resolve(options.moviesOutDir) : path.join(modernOut, 'movies'),
           })
         : null
 
@@ -2004,6 +2034,9 @@ export async function importFullRetailWorld(
         spellCount: spells?.definitions.length ?? 0,
         schematicCount: schematics?.length ?? 0,
         backgroundCount: backgrounds.length,
+        ...(mesAndMetadataSummary ? { mesAndMetadata: mesAndMetadataSummary } : {}),
+        ...(audioSummary ? { audio: audioSummary } : {}),
+        ...(townmapsSummary ? { townmaps: townmapsSummary } : {}),
         ...(moviesSummary
           ? {
               movies: {
@@ -2290,6 +2323,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       maps: { type: 'string', default: 'entry' },
       'include-art': { type: 'boolean', default: false },
       'include-movies': { type: 'boolean', default: false },
+      'include-mes': { type: 'boolean', default: false },
+      'include-audio': { type: 'boolean', default: false },
+      'include-townmaps': { type: 'boolean', default: false },
+      'convert-all-modern': { type: 'boolean', default: false },
+      'modern-out': { type: 'string' },
       'movies-out': { type: 'string' },
       'no-gui': { type: 'boolean', default: false },
       'gui-only': { type: 'boolean', default: false },
@@ -2332,11 +2370,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
             .map(s => s.trim())
             .filter(Boolean)
 
+    const allModern = Boolean(values['convert-all-modern'])
     importFullRetailWorld(values.game, values.out, {
       maps: mapsOpt,
       includeArt: Boolean(values['include-art']),
       includeGui: !values['no-gui'],
-      includeMovies: Boolean(values['include-movies']),
+      includeMovies: allModern || Boolean(values['include-movies']),
+      includeMesCatalog: allModern || Boolean(values['include-mes']),
+      includeAudio: allModern || Boolean(values['include-audio']),
+      includeTownmaps: allModern || Boolean(values['include-townmaps']),
+      ...(values['modern-out'] ? { modernAssetsOutDir: String(values['modern-out']) } : {}),
       ...(values['movies-out'] ? { moviesOutDir: String(values['movies-out']) } : {}),
       compression: comp,
     })

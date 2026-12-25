@@ -557,6 +557,108 @@ export function renderWorldMapModal(ctx: MapRendererHost): void {
   })
 }
 
+interface LoadedTownmapManifestRow {
+  readonly townName: string
+  readonly slug: string
+  readonly metadataFile: string
+  readonly imageFile: string | null
+  readonly imageWidth: number
+  readonly imageHeight: number
+  readonly populatedCellCount: number
+  readonly center: { readonly x: number; readonly y: number }
+}
+
+interface LoadedTownmapDetail {
+  readonly slug: string
+  readonly imageFile: string | null
+  readonly imageWidth: number
+  readonly imageHeight: number
+  readonly header: {
+    readonly width: number
+    readonly height: number
+    readonly columns: number
+    readonly rows: number
+    readonly cellPixelWidth: number
+    readonly cellPixelHeight: number
+    readonly center: { readonly x: number; readonly y: number }
+    readonly scale: number
+  }
+  readonly cropBounds: {
+    readonly minCol: number
+    readonly minRow: number
+    readonly maxCol: number
+    readonly maxRow: number
+  } | null
+}
+
+let townmapManifestCache: readonly LoadedTownmapManifestRow[] | null = null
+let townmapManifestLoading = false
+const townmapDetailCache = new Map<string, LoadedTownmapDetail>()
+const townmapDetailLoading = new Set<string>()
+
+function ensureConvertedTownmapLoaded(
+  areaTitle: string,
+  px: number,
+  py: number,
+  onReady: () => void,
+): LoadedTownmapDetail | null {
+  if (typeof fetch !== 'function') return null
+  if (!townmapManifestCache && !townmapManifestLoading) {
+    townmapManifestLoading = true
+    void fetch('asset://townmaps/townmaps-manifest.json')
+      .then(res => (res.ok ? res.json() : null))
+      .then((doc: { towns?: LoadedTownmapManifestRow[] } | null) => {
+        townmapManifestCache = Array.isArray(doc?.towns) ? doc.towns : []
+        onReady()
+      })
+      .catch(() => {
+        townmapManifestCache = []
+      })
+      .finally(() => {
+        townmapManifestLoading = false
+      })
+    return null
+  }
+  if (!townmapManifestCache || townmapManifestCache.length === 0) return null
+
+  const cleanArea = areaTitle.trim().toLowerCase()
+  const populated = townmapManifestCache.filter(t => t.imageFile && t.populatedCellCount > 0)
+  let best = populated.find(t => t.townName.toLowerCase() === cleanArea)
+  if (!best) {
+    best = populated.find(t => cleanArea.includes(t.townName.toLowerCase()) || t.townName.toLowerCase().includes(cleanArea))
+  }
+  if (!best) {
+    let bestDist = Infinity
+    for (const row of populated) {
+      const d = Math.hypot(row.center.x - px, row.center.y - py)
+      if (d < 420 && d < bestDist) {
+        bestDist = d
+        best = row
+      }
+    }
+  }
+  if (!best) return null
+
+  const cached = townmapDetailCache.get(best.slug)
+  if (cached) return cached
+  if (!townmapDetailLoading.has(best.slug)) {
+    townmapDetailLoading.add(best.slug)
+    void fetch(`asset://townmaps/${best.metadataFile}`)
+      .then(res => (res.ok ? res.json() : null))
+      .then((detail: LoadedTownmapDetail | null) => {
+        if (detail && detail.slug) {
+          townmapDetailCache.set(best!.slug, detail)
+          onReady()
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        townmapDetailLoading.delete(best!.slug)
+      })
+  }
+  return null
+}
+
 export function renderLocalTownMap(ctx: MapRendererHost, host: HTMLElement, coordHost: HTMLElement | null): void {
   const clientAny = ctx.client as unknown as {
     map?: { id?: string; name?: string }
@@ -586,7 +688,31 @@ export function renderLocalTownMap(ctx: MapRendererHost, host: HTMLElement, coor
   const cx = 250
   const cy = 186
   const scale = Math.min(viewW, viewH) / (radius * 2)
+  const activeChart = ensureConvertedTownmapLoaded(areaTitle, px, py, () => {
+    if (host.isConnected && host.querySelector('[data-oa-local-townmap]')) renderLocalTownMap(ctx, host, coordHost)
+  })
+  // Zoom factor relative to native 10px/5px isometric WebP chart (radius=45 => 0.42x overview, radius=20 => 0.95x zoom)
+  const chartZoom = activeChart ? Math.max(0.22, Math.min(1.25, 22 / radius)) : 1
+  const projectWebpPixel = (tx: number, ty: number): readonly [number, number] | null => {
+    if (!activeChart || !activeChart.cropBounds) return null
+    const h = activeChart.header
+    const dxCenter = tx - h.center.x
+    const dyCenter = ty - h.center.y
+    const imgX = (h.width / 2 + 40 * (dyCenter - dxCenter)) * h.scale - activeChart.cropBounds.minCol * h.cellPixelWidth
+    const imgY = (h.height / 2 + 20 * (dxCenter + dyCenter)) * h.scale - activeChart.cropBounds.minRow * h.cellPixelHeight
+    return [imgX, imgY]
+  }
+  const heroImgPx = projectWebpPixel(px, py)
   const projectTile = (tx: number, ty: number): readonly [number, number] => {
+    if (activeChart && heroImgPx) {
+      const pt = projectWebpPixel(tx, ty)
+      if (pt) {
+        return [
+          Math.round(cx + (pt[0] - heroImgPx[0]) * chartZoom),
+          Math.round(cy + (pt[1] - heroImgPx[1]) * chartZoom),
+        ]
+      }
+    }
     // Isometric-aligned north-up tactical projection matching CompassN
     const dx = tx - px
     const dy = ty - py
@@ -679,8 +805,14 @@ export function renderLocalTownMap(ctx: MapRendererHost, host: HTMLElement, coor
   const mapNotesOnThisMap = ctx.customMapNotes.filter(n => n.mapId === mapId)
   const exploredCount = [...ctx.visitedLocalSectors].filter(k => k.startsWith(`${mapId}:`)).length
 
+  const chartBackdropHtml =
+    activeChart && activeChart.imageFile && heroImgPx
+      ? `<img src="asset://townmaps/${escapeHtml(activeChart.imageFile)}" alt="" draggable="false" data-oa-townmap-webp="${escapeHtml(activeChart.slug)}" style="position:absolute;left:${Math.round(cx - heroImgPx[0] * chartZoom)}px;top:${Math.round(cy - heroImgPx[1] * chartZoom)}px;width:${Math.round(activeChart.imageWidth * chartZoom)}px;height:${Math.round(activeChart.imageHeight * chartZoom)}px;max-width:none;pointer-events:none;opacity:0.92">`
+      : ''
+
   host.innerHTML = `
     <div class="oa-localmap-stage" data-oa-local-townmap="true">
+      ${chartBackdropHtml}
       <div class="oa-localmap-grid"></div>
       <div class="oa-localmap-fog"></div>
       <div class="oa-map-mode-bar">

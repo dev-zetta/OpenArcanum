@@ -6,8 +6,8 @@
  * Maps:
  * - All 29 Ben Houge soundtrack files (`local-data/sound/music/*.opus`, 96 kbps Opus)
  * - All 31 `schemelist.mes` (#3000..#5900) ambient day/night & interior loops (`local-data/sound/ambient/*.opus`, 48 kbps Opus)
- * - All 72 core combat, spell, item, UI, footstep, and creature-death SFX (`local-data/sound/sfx/*.opus`, 64 kbps Opus)
- * - All 2,678 voiced NPC dialogue & narrated slide `.mp3` clips streamed directly from read-only retail DAT archives (`asset://sound/speech/...`)
+ * - All 711 combat, spell, item, UI, `.snd`, footstep, and creature SFX (`local-data/sound/sfx/` `.opus`, 48–64 kbps Opus)
+ * - All 2,678 voiced NPC dialogue & narrated slide `.opus` clips converted into `local-data/sound/speech/` `.opus` (`32 kbps` VoIP Opus)
  */
 
 const RETAIL_MUSIC_TRACKS: Readonly<Record<string, string>> = Object.freeze({
@@ -107,7 +107,7 @@ const RETAIL_SFX_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'sfx:full-healing': 'asset://sound/sfx/spell_necromantic_good_full_healing.opus',
   'sfx:resurrect': 'asset://sound/sfx/spell_necromantic_good_full_healing.opus',
   'sfx:knockdown': 'asset://sound/sfx/melee-flesh-flesh1.opus',
-  'sfx:death': 'asset://sound/speech/slide/deathsound.mp3',
+  'sfx:death': 'asset://sound/speech/slide/deathsound.opus',
   'sfx:campfire': 'asset://sound/sfx/campfire.opus',
   'sfx:footstep-dirt': 'asset://sound/sfx/footstep_dirt1.opus',
   'sfx:footstep-stone': 'asset://sound/sfx/footstep_stone1.opus',
@@ -180,6 +180,9 @@ const RETAIL_SFX_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'ui:page-turn': 'asset://sound/sfx/book_page_turn.opus',
   'ui:close': 'asset://sound/sfx/book_close.opus',
   'ui:click': 'asset://sound/sfx/button_medium.opus',
+  'ui:hover': 'asset://sound/sfx/hover.opus',
+  'ui:press': 'asset://sound/sfx/press.opus',
+  'ui:release': 'asset://sound/sfx/release.opus',
 })
 
 const availableRetailSpeechSet = new Set<string>()
@@ -227,17 +230,34 @@ export function resolveRetailAudioUrl(soundId: string): string | undefined {
   if (RETAIL_SFX_TRACKS[key]) return RETAIL_SFX_TRACKS[key]
   if (key.startsWith('voice:')) {
     const rel = key.slice('voice:'.length).replace(/\\/g, '/')
-    const withExt = /\.(mp3|wav|opus)$/i.test(rel) ? rel : `${rel}.mp3`
-    if (availableRetailSpeechSet.has(withExt)) {
-      return `asset://sound/speech/${withExt}`
+    const stem = rel.replace(/\.(mp3|wav|opus)$/i, '')
+    // Prefer modern converted `.opus` speech clips first, with `_f` -> `_m` gender fallback (0x005688d0)
+    const opusDirect = `${stem}.opus`
+    if (availableRetailSpeechSet.has(opusDirect)) {
+      return `asset://sound/speech/${opusDirect}`
     }
-    if (withExt.endsWith('_f.mp3')) {
-      const maleFallback = `${withExt.slice(0, -6)}_m.mp3`
-      if (availableRetailSpeechSet.has(maleFallback)) {
-        return `asset://sound/speech/${maleFallback}`
+    if (stem.endsWith('_f')) {
+      const maleOpus = `${stem.slice(0, -2)}_m.opus`
+      if (availableRetailSpeechSet.has(maleOpus)) {
+        return `asset://sound/speech/${maleOpus}`
+      }
+    }
+    // Backward-compatible fallback when a test fixture or unconverted DAT VFS registers `.mp3`
+    const mp3Direct = `${stem}.mp3`
+    if (availableRetailSpeechSet.has(mp3Direct)) {
+      return `asset://sound/speech/${mp3Direct}`
+    }
+    if (stem.endsWith('_f')) {
+      const maleMp3 = `${stem.slice(0, -2)}_m.mp3`
+      if (availableRetailSpeechSet.has(maleMp3)) {
+        return `asset://sound/speech/${maleMp3}`
       }
     }
     return undefined
+  }
+  if (key.startsWith('sfx:raw:')) {
+    const rawRel = key.slice('sfx:raw:'.length).replace(/\\/g, '/').replace(/\.(wav|snd|mp3|opus)$/i, '')
+    if (rawRel) return `asset://sound/sfx/${rawRel}.opus`
   }
   if (key.startsWith('sfx:spell:')) return 'asset://sound/sfx/spell_conveyance.opus'
   if (key.startsWith('ui:open-')) return 'asset://sound/sfx/button_metal.opus'

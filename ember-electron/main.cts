@@ -757,11 +757,48 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
               new Response(request.method === 'HEAD' ? null : (bytes as BodyInit), { status: 200, headers }),
             )
           }
-          // When running a packed .oamod under `<data>/modules/<modId>`, fall back to
-          // converted `<data>/mes/*.json` and `<data>/sound/*` if not bundled into the .oamod.
+          // When running a packed .oamod under `<data>/modules/<modId>`, check converted modern assets
+          // (`mes`, `mes-catalog`, `players`, `facades`, `townmaps`, `sound`, `movies`) on disk FIRST
+          // so converted `.opus` speech, `.json` tables, and `.webp` townmaps never fall back to raw `.dat`/`.mp3`.
           const lowerSeg = firstSegment.toLowerCase()
           const lowerVirtual = virtualPath.toLowerCase()
-          if (lowerVirtual === 'sound/speech/manifest.json') {
+          const isSharedModernAssetSeg =
+            lowerSeg === 'mes' ||
+            lowerSeg === 'mes-catalog' ||
+            lowerSeg === 'players' ||
+            lowerSeg === 'facades' ||
+            lowerSeg === 'townmaps' ||
+            lowerSeg === 'sound' ||
+            lowerSeg === 'movies'
+          const tryResolveConvertedAsset = (rootDir: string): string | null => {
+            if (!fs.existsSync(rootDir)) return null
+            const direct = resolveProtocolFile(rootDir, request.url, settings)
+            if (direct) return direct
+            if (lowerVirtual.startsWith('sound/speech/') && lowerVirtual.endsWith('.mp3')) {
+              const opusUrl = request.url.replace(/\.mp3(?=$|[?#])/i, '.opus')
+              const opusFile = resolveProtocolFile(rootDir, opusUrl, settings)
+              if (opusFile) return opusFile
+              if (lowerVirtual.endsWith('_f.mp3')) {
+                const maleOpusUrl = request.url.replace(/_f\.mp3(?=$|[?#])/i, '_m.opus')
+                const maleOpusFile = resolveProtocolFile(rootDir, maleOpusUrl, settings)
+                if (maleOpusFile) return maleOpusFile
+              }
+            } else if (lowerVirtual.startsWith('sound/speech/') && lowerVirtual.endsWith('_f.opus')) {
+              const maleOpusUrl = request.url.replace(/_f\.opus(?=$|[?#])/i, '_m.opus')
+              const maleOpusFile = resolveProtocolFile(rootDir, maleOpusUrl, settings)
+              if (maleOpusFile) return maleOpusFile
+            }
+            return null
+          }
+          if (isSharedModernAssetSeg && path.basename(path.dirname(settings.root)) === 'modules') {
+            const parentDataRoot = path.resolve(settings.root, '..', '..')
+            file = tryResolveConvertedAsset(parentDataRoot)
+          }
+          if (!file && isSharedModernAssetSeg) {
+            const localDataRoot = path.join(projectRoot, 'local-data')
+            file = tryResolveConvertedAsset(localDataRoot)
+          }
+          if (!file && lowerVirtual === 'sound/speech/manifest.json') {
             const manifestBytes = await getRetailSpeechManifestBytes()
             const headers = new Headers({
               'Content-Type': 'application/json; charset=utf-8',
