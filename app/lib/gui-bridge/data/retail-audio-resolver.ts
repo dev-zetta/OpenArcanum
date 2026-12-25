@@ -10,6 +10,18 @@
  * - All 2,678 voiced NPC dialogue & narrated slide `.opus` clips converted into `local-data/sound/speech/` `.opus` (`32 kbps` VoIP Opus)
  */
 
+type RawSfxStemResolver = (rawStem: string) => string | undefined
+let dynamicRawSfxResolver: RawSfxStemResolver | null = null
+let dynamicSoundCatalogPreloader: (() => void) | null = null
+
+export function bindArchiveSoundCatalogHooks(hooks: {
+  readonly resolveRawSfx: RawSfxStemResolver
+  readonly preload: () => void
+}): void {
+  dynamicRawSfxResolver = hooks.resolveRawSfx
+  dynamicSoundCatalogPreloader = hooks.preload
+}
+
 const RETAIL_MUSIC_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'music:title': 'asset://sound/music/Arcanum.opus',
   'music:arcanum': 'asset://sound/music/Arcanum.opus',
@@ -200,6 +212,7 @@ export function registerRetailSpeechPaths(paths: Iterable<string>): void {
 }
 
 export function preloadRetailSpeechManifest(): Promise<ReadonlySet<string>> {
+  dynamicSoundCatalogPreloader?.()
   if (speechManifestLoadPromise) return speechManifestLoadPromise
   if (typeof fetch !== 'function') {
     speechManifestLoadPromise = Promise.resolve(availableRetailSpeechSet)
@@ -256,8 +269,11 @@ export function resolveRetailAudioUrl(soundId: string): string | undefined {
     return undefined
   }
   if (key.startsWith('sfx:raw:')) {
-    const rawRel = key.slice('sfx:raw:'.length).replace(/\\/g, '/').replace(/\.(wav|snd|mp3|opus)$/i, '')
-    if (rawRel) return `asset://sound/sfx/${rawRel}.opus`
+    const rawRel = key.slice('sfx:raw:'.length).replace(/\\/g, '/')
+    const mapped = dynamicRawSfxResolver?.(rawRel)
+    if (mapped) return mapped
+    const clean = rawRel.replace(/\.(wav|snd|mp3|opus)$/i, '')
+    if (clean) return `asset://sound/sfx/${clean}.opus`
   }
   if (key.startsWith('sfx:spell:')) return 'asset://sound/sfx/spell_conveyance.opus'
   if (key.startsWith('ui:open-')) return 'asset://sound/sfx/button_metal.opus'

@@ -1,4 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
+type DynamicCreatureSfxResolver = (
+  creatureName: string,
+  event: 'die' | 'attack' | 'hit' | 'alert' | 'agitated',
+) => string | null
+let dynamicCreatureSfxResolver: DynamicCreatureSfxResolver | null = null
+
+export function bindDynamicCreatureSfxResolver(resolver: DynamicCreatureSfxResolver): void {
+  dynamicCreatureSfxResolver = resolver
+}
 /**
  * Oracle-validated Arcanum 1.0.7.4 Audio Sound-Scheme & Dialogue Voiceover Rules.
  *
@@ -433,6 +443,8 @@ export function isOracleDialogueOptionEligible(options: {
 }
 
 export function resolveOracleCreatureDeathSfx(entityName: string): string {
+  const dynamic = dynamicCreatureSfxResolver?.(entityName, 'die') ?? null
+  if (dynamic) return dynamic
   const lower = entityName.toLowerCase()
   if (/wolf|dog|hound|coyote|jackal/.test(lower)) return 'sfx:wolf-die'
   if (/skeleton|lich|bone/.test(lower)) return 'sfx:skeleton-die'
@@ -440,4 +452,12 @@ export function resolveOracleCreatureDeathSfx(entityName: string): string {
   if (/rat|vermin|rodent/.test(lower)) return 'sfx:rat-die'
   if (/spider|arachnid/.test(lower)) return 'sfx:spider-die'
   return 'sfx:crit-hit'
+}
+
+export function resolveOracleCreatureAttackSfx(entityName: string): string | null {
+  return dynamicCreatureSfxResolver?.(entityName, 'attack') ?? null
+}
+
+export function resolveOracleCreatureHitSfx(entityName: string): string | null {
+  return dynamicCreatureSfxResolver?.(entityName, 'hit') ?? null
 }

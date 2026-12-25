@@ -79,6 +79,9 @@ export interface SelectedHeroIdentity {
   readonly age: number
   readonly portraitBase: string
   readonly backgroundId: string
+  readonly customBigPortraitUrl?: string | null
+  readonly customSmallPortraitUrl?: string | null
+  readonly autoLevelSteps?: readonly string[]
   readonly applyBackgroundGold?: boolean
   readonly shopItemIds?: readonly string[]
 }

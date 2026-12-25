@@ -13,6 +13,7 @@
  * Idempotent SSD-friendly writes: compares serialized JSON bytes in memory against any existing
  * target file and skips writing when identical.
  */
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -34,13 +35,50 @@ export interface ConvertedMesDocument {
   readonly duplicateKeys?: readonly { readonly key: string; readonly value: MesJsonEntryValue }[]
 }
 
+export interface ConvertedPregenPlayerSummary {
+  readonly displayName: string
+  readonly slug: string
+  readonly guidStem: string
+  readonly prototypeId: number | null
+  readonly race: string
+  readonly gender: 'Male' | 'Female'
+  readonly age: number
+  readonly baseAttributes: {
+    readonly strength: number
+    readonly dexterity: number
+    readonly constitution: number
+    readonly beauty: number
+    readonly intelligence: number
+    readonly perception: number
+    readonly willpower: number
+    readonly charisma: number
+  }
+  readonly biography: string
+  readonly portraitSmallFile: string | null
+  readonly portraitBigFile: string | null
+  readonly autoLevelSteps: readonly string[]
+  readonly autoLevelStepCount: number
+  readonly sourcePath: string
+  readonly outputFile: string
+  readonly sourceSha256: string
+}
+
 export interface ConvertedPregenPlayerDocument {
   readonly format: 'openarcanum-pregen-player'
   readonly version: 1
   readonly sourcePath: string
   readonly sourceSha256: string
   readonly guidStem: string
+  readonly prototypeId: number | null
   readonly displayName: string
+  readonly internalName: string
+  readonly race: string
+  readonly gender: 'Male' | 'Female'
+  readonly age: number
+  readonly baseAttributes: ConvertedPregenPlayerSummary['baseAttributes']
+  readonly biography: string
+  readonly portraitSmallFile: string | null
+  readonly portraitBigFile: string | null
   readonly autoLevelSchemeRaw: string
   readonly autoLevelSteps: readonly string[]
   readonly extraStrings: readonly string[]
@@ -218,10 +256,86 @@ export function parseRetailMesToStructuredJson(rawBytes: Uint8Array, sourcePath:
   }
 }
 
+const RACE_NAMES_BY_INDEX: Readonly<Record<number, string>> = Object.freeze({
+  0: 'Human',
+  1: 'Dwarf',
+  2: 'Elf',
+  3: 'Half-Elf',
+  4: 'Gnome',
+  5: 'Halfling',
+  6: 'Half-Orc',
+  7: 'Half-Ogre',
+})
+
+function extractMobileStatInt32Map(mobile: OriginalObject): ReadonlyMap<number, number> {
+  const out = new Map<number, number>()
+  const fields = (mobile as unknown as { fields?: Record<string, unknown> }).fields
+  const statArr = fields?.CRITTER_STAT_BASE_IDX as
+    | { entries?: readonly { readonly slot?: number; readonly bytes?: string }[] }
+    | undefined
+  for (const entry of statArr?.entries ?? []) {
+    if (typeof entry.slot === 'number' && typeof entry.bytes === 'string' && entry.bytes.length >= 8) {
+      out.set(entry.slot, Buffer.from(entry.bytes, 'hex').readInt32LE(0))
+    }
+  }
+  return out
+}
+
+function convertBmpBytesToLosslessWebp(bmpBytes: Uint8Array, destWebpPath: string, force = false): number {
+  if (!force && fs.existsSync(destWebpPath) && fs.statSync(destWebpPath).size > 32) {
+    return 0
+  }
+  fs.mkdirSync(path.dirname(destWebpPath), { recursive: true })
+  const tmpPath = `${destWebpPath}.${process.pid}.tmp.webp`
+  const res = spawnSync(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-threads',
+      '1',
+      '-y',
+      '-f',
+      'bmp_pipe',
+      '-i',
+      'pipe:0',
+      '-frames:v',
+      '1',
+      '-c:v',
+      'libwebp',
+      '-lossless',
+      '1',
+      '-compression_level',
+      '4',
+      tmpPath,
+    ],
+    { input: bmpBytes, maxBuffer: 16 * 1024 * 1024 },
+  )
+  if (res.status !== 0 || !fs.existsSync(tmpPath)) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath)
+    } catch {}
+    return 0
+  }
+  const sz = fs.statSync(tmpPath).size
+  fs.renameSync(tmpPath, destWebpPath)
+  return sz
+}
+
 /**
  * Decodes a binary `players/*.mpc` pre-generated character record into structured JSON.
  */
-export function parsePregenPlayerMpc(rawBytes: Uint8Array, sourcePath: string): ConvertedPregenPlayerDocument {
+export function parsePregenPlayerMpc(
+  rawBytes: Uint8Array,
+  sourcePath: string,
+  options?: {
+    readonly gamebackEntries?: Readonly<Record<string, MesJsonEntryValue>>
+    readonly portraitSmallFile?: string | null
+    readonly portraitBigFile?: string | null
+  },
+): ConvertedPregenPlayerDocument {
   const buf = Buffer.from(rawBytes)
   if (buf.byteLength < 12) {
     throw new Error(`Truncated .mpc file ${sourcePath} (${buf.byteLength} bytes)`)
@@ -243,11 +357,54 @@ export function parsePregenPlayerMpc(rawBytes: Uint8Array, sourcePath: string): 
   }
 
   const autoLevelSchemeRaw = tailStrings[0] ?? ''
-  const displayName = tailStrings[1] || path.posix.basename(sourcePath, '.mpc')
+  const internalName = tailStrings[1] || path.posix.basename(sourcePath, '.mpc')
   const autoLevelSteps = autoLevelSchemeRaw
     .split(',')
     .map(s => s.trim())
     .filter(Boolean)
+
+  const protoObj = (mobile as unknown as { prototypeId?: { id?: number } | number }).prototypeId
+  const prototypeId =
+    typeof protoObj === 'number'
+      ? protoObj
+      : typeof protoObj === 'object' && protoObj !== null && typeof protoObj.id === 'number'
+        ? protoObj.id
+        : null
+
+  // Retail `mes/gameback.mes` entries `1039..1050` map 1:1 to pregen prototypes `16087..16098`
+  let displayName = internalName
+  let biography = ''
+  if (prototypeId !== null && prototypeId >= 16087 && prototypeId <= 16098 && options?.gamebackEntries) {
+    const gbKey = String(1039 + (prototypeId - 16087))
+    const rawBio = options.gamebackEntries[gbKey]
+    const bioStr = typeof rawBio === 'string' ? rawBio.trim() : Array.isArray(rawBio) ? rawBio.join('\n').trim() : ''
+    if (bioStr) {
+      const nlIdx = bioStr.indexOf('\n')
+      if (nlIdx > 0) {
+        const headerName = bioStr.slice(0, nlIdx).trim()
+        const bodyText = bioStr.slice(nlIdx).replace(/^\s+/, '').replace(/\n\t/g, '\n\n')
+        if (headerName) displayName = headerName
+        biography = bodyText
+      } else {
+        biography = bioStr
+      }
+    }
+  }
+
+  const statMap = extractMobileStatInt32Map(mobile)
+  const age = Math.max(16, statMap.get(25) ?? 20)
+  const gender: 'Male' | 'Female' = (statMap.get(26) ?? 1) === 0 ? 'Female' : 'Male'
+  const race = RACE_NAMES_BY_INDEX[statMap.get(27) ?? 0] ?? 'Human'
+  const baseAttributes = {
+    strength: statMap.get(0) ?? 8,
+    dexterity: statMap.get(1) ?? 8,
+    constitution: statMap.get(2) ?? 8,
+    beauty: statMap.get(3) ?? 8,
+    intelligence: statMap.get(4) ?? 8,
+    perception: statMap.get(5) ?? 8,
+    willpower: statMap.get(6) ?? 8,
+    charisma: statMap.get(7) ?? 8,
+  }
 
   return {
     format: 'openarcanum-pregen-player',
@@ -255,7 +412,16 @@ export function parsePregenPlayerMpc(rawBytes: Uint8Array, sourcePath: string): 
     sourcePath,
     sourceSha256: sha256Hex(rawBytes),
     guidStem: path.posix.basename(sourcePath, '.mpc'),
+    prototypeId,
     displayName,
+    internalName,
+    race,
+    gender,
+    age,
+    baseAttributes,
+    biography,
+    portraitSmallFile: options?.portraitSmallFile ?? null,
+    portraitBigFile: options?.portraitBigFile ?? null,
     autoLevelSchemeRaw,
     autoLevelSteps,
     extraStrings: tailStrings.slice(2),
@@ -378,22 +544,49 @@ export async function convertRetailMesAndMetadata(
     )
     writtenBytes += mesManifestRes.bytes
 
-    // 2. Convert ALL `players/*.mpc` pre-generated characters -> `<outDir>/players/*.json`
-    const playerManifestEntries: {
-      displayName: string
-      slug: string
-      guidStem: string
-      sourcePath: string
-      outputFile: string
-      autoLevelStepCount: number
-      sourceSha256: string
-    }[] = []
+    // 2. Convert ALL `players/*.mpc` pre-generated characters + `players/*.bmp` portraits -> `<outDir>/players/`
+    let gamebackEntries: Readonly<Record<string, MesJsonEntryValue>> | undefined
+    const gbEntry = vfs.getEntry('mes/gameback.mes')
+    if (gbEntry) {
+      gamebackEntries = parseRetailMesToStructuredJson(await vfs.readBytes(gbEntry.normalizedPath), gbEntry.normalizedPath).entries
+    }
 
+    const playerManifestEntries: ConvertedPregenPlayerSummary[] = []
     const mpcEntries = allEntries.filter(e => e.normalizedPath.toLowerCase().endsWith('.mpc'))
     for (const entry of mpcEntries) {
       playersTotal++
       const raw = await vfs.readBytes(entry.normalizedPath)
-      const doc = parsePregenPlayerMpc(raw, entry.normalizedPath)
+      const guidStem = path.posix.basename(entry.normalizedPath, '.mpc')
+
+      let portraitSmallFile: string | null = null
+      const smallBmpEntry = vfs.getEntry(`players/${guidStem}.bmp`)
+      if (smallBmpEntry) {
+        const relSmall = `portraits/${guidStem}.webp`
+        writtenBytes += convertBmpBytesToLosslessWebp(
+          await vfs.readBytes(smallBmpEntry.normalizedPath),
+          path.join(outDir, 'players', relSmall),
+          force,
+        )
+        portraitSmallFile = relSmall
+      }
+
+      let portraitBigFile: string | null = null
+      const bigBmpEntry = vfs.getEntry(`players/${guidStem}_b.bmp`)
+      if (bigBmpEntry) {
+        const relBig = `portraits/${guidStem}_b.webp`
+        writtenBytes += convertBmpBytesToLosslessWebp(
+          await vfs.readBytes(bigBmpEntry.normalizedPath),
+          path.join(outDir, 'players', relBig),
+          force,
+        )
+        portraitBigFile = relBig
+      }
+
+      const doc = parsePregenPlayerMpc(raw, entry.normalizedPath, {
+        ...(gamebackEntries ? { gamebackEntries } : {}),
+        portraitSmallFile,
+        portraitBigFile,
+      })
       const slug = `${slugifyName(doc.displayName)}-${doc.guidStem.slice(0, 10)}`
       const outFile = `${slug}.json`
       const destPath = path.join(outDir, 'players', outFile)
@@ -408,14 +601,26 @@ export async function convertRetailMesAndMetadata(
         displayName: doc.displayName,
         slug,
         guidStem: doc.guidStem,
+        prototypeId: doc.prototypeId,
+        race: doc.race,
+        gender: doc.gender,
+        age: doc.age,
+        baseAttributes: doc.baseAttributes,
+        biography: doc.biography,
+        portraitSmallFile: doc.portraitSmallFile,
+        portraitBigFile: doc.portraitBigFile,
+        autoLevelSteps: doc.autoLevelSteps,
+        autoLevelStepCount: doc.autoLevelSteps.length,
         sourcePath: entry.normalizedPath,
         outputFile: outFile,
-        autoLevelStepCount: doc.autoLevelSteps.length,
         sourceSha256: doc.sourceSha256,
       })
     }
 
-    playerManifestEntries.sort((a, b) => a.displayName.localeCompare(b.displayName))
+    // Order by retail prototypeId (16087 Merwin Tumblebrook first!) so index 0 matches vanilla Arcanum
+    playerManifestEntries.sort(
+      (a, b) => (a.prototypeId ?? 999999) - (b.prototypeId ?? 999999) || a.displayName.localeCompare(b.displayName),
+    )
     const playersManifestRes = writeJsonIdempotent(
       path.join(outDir, 'players', 'players-manifest.json'),
       {

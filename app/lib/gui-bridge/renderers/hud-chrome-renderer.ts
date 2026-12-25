@@ -398,6 +398,98 @@ export async function applyHeroAutoLevelScheme(b: AuthoritativeGuiBridge,
   if (typeof options?.grantXp === 'number' && Number.isFinite(options.grantXp) && options.grantXp > 0) {
     await b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: Math.trunc(options.grantXp) })
   }
+  // If the selected pre-generated hero carries an explicit `.mpc` `autoLevelSteps` build order
+  // (e.g. `["Bow 4", "picklock 4", "dx 9", "mechanical 1", ...]`), allocate available CP directly along those steps!
+  const mpcSteps = b.heroIdentity.autoLevelSteps
+  if (!schemeIdOrQuery && !options?.cycleNext && Array.isArray(mpcSteps) && mpcSteps.length > 0) {
+    const ATTR_MAP: Readonly<Record<string, string>> = {
+      st: 'strength',
+      dx: 'dexterity',
+      cn: 'constitution',
+      be: 'beauty',
+      in: 'intelligence',
+      pe: 'perception',
+      wp: 'willpower',
+      ch: 'charisma',
+    }
+    const SKILL_MAP: Readonly<Record<string, string>> = {
+      bow: 'bow',
+      dodge: 'dodge',
+      melee: 'melee',
+      throwing: 'throwing',
+      backstab: 'backstab',
+      pickpocket: 'pickPocket',
+      prowling: 'prowling',
+      spottrap: 'spotTrap',
+      gambling: 'gambling',
+      haggle: 'haggle',
+      heal: 'heal',
+      persuasion: 'persuasion',
+      repair: 'repair',
+      firearms: 'firearms',
+      picklock: 'pickLocks',
+      disarmtrap: 'disarmTraps',
+    }
+    const TECH_MAP: Readonly<Record<string, string>> = {
+      herbology: 'herbology',
+      chemistry: 'chemistry',
+      electric: 'electrical',
+      explosives: 'explosives',
+      gun_smithy: 'gunSmithy',
+      mechanical: 'mechanical',
+      smithy: 'smithy',
+      therapeutics: 'therapeutics',
+    }
+    let mpcSpent = 0
+    for (const rawStep of mpcSteps) {
+      const curPts = b.controller.viewModel.snapshot?.actor.unspentPoints ?? 0
+      if (curPts <= 0) break
+      const m = /^([a-z_]+)\s+(\d+)$/i.exec(rawStep.trim())
+      if (!m) continue
+      const key = m[1]!.toLowerCase()
+      const targetVal = Number(m[2])
+      if (ATTR_MAP[key]) {
+        const attrId = ATTR_MAP[key]!
+        const curVal =
+          (b.controller.viewModel.snapshot?.actor.attributes as Record<string, number> | undefined)?.[attrId] ?? 8
+        if (curVal < targetVal) {
+          await b.allocateAttribute(attrId as Parameters<AuthoritativeGuiBridge['allocateAttribute']>[0], 1)
+          mpcSpent++
+        }
+      } else if (SKILL_MAP[key]) {
+        const skId = SKILL_MAP[key]!
+        const curQ =
+          ((b.controller.viewModel.snapshot?.actor.skills as Record<string, { ranks?: number }> | undefined)?.[skId]
+            ?.ranks ?? 0) * 4
+        if (curQ < targetVal) {
+          await b.allocateSkill(skId as Parameters<AuthoritativeGuiBridge['allocateSkill']>[0], 1)
+          mpcSpent++
+        }
+      } else if (TECH_MAP[key]) {
+        const discId = TECH_MAP[key]!
+        const resTech = await b.learnTechDiscipline(discId)
+        if (resTech.ok) mpcSpent++
+      }
+    }
+    if (mpcSpent > 0) {
+      const snapNow = b.controller.viewModel.snapshot
+      const remNow = snapNow?.actor.unspentPoints ?? 0
+      const lvNow = snapNow?.actor.level ?? 1
+      b.pushLog(
+        `Pregen Build [${b.heroIdentity.name}] allocated ${mpcSpent} CP (Level ${lvNow}, ${remNow} CP remaining)!`,
+      )
+      b.scheduleSync(0)
+      return {
+        ok: true,
+        schemeId: 'pregen-mpc',
+        schemeName: `${b.heroIdentity.name} (.mpc)`,
+        level: lvNow,
+        spentPoints: mpcSpent,
+        remainingPoints: remNow,
+      }
+    }
+  }
+
   const schemes = ArcanumHudController.catalogs.autoLevelSchemes
   let chosen = schemes.find(s => s.id === b.selectedSchemeId) ?? schemes[0]!
   if (options?.cycleNext) {

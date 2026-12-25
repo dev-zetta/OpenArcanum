@@ -29,7 +29,7 @@ import {
   shouldFollowerHeal,
 } from './oracle-follower-progression'
 import { computePursuitStepTile, evaluateOracleNpcHostility } from './oracle-npc-hostility'
-import { resolveOracleCreatureDeathSfx } from './oracle-audio-dialogue-rules'
+import { resolveOracleCreatureAttackSfx, resolveOracleCreatureDeathSfx } from './oracle-audio-dialogue-rules'
 
 function estimatePlayerArmorDr(b: AuthoritativeGuiBridge): number {
   const torso = b.localEquippedSlots.get('torso')
@@ -775,7 +775,9 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       b.pushLog(`Reflective Shield bounces ${reflected} damage back at ${enemy.name}!`)
     }
     flashActorSprite(heroEntity, 0xff4433, 180)
-    playWorldSfx(b, profile.sfxId, heroTile)
+    const enemyAttackCue =
+      (profile.role === 'melee' ? resolveOracleCreatureAttackSfx(enemy.name) : null) ?? profile.sfxId
+    playWorldSfx(b, enemyAttackCue, heroTile)
     spawnImpactBurst(b, heroTile[0], heroTile[1], profile.role === 'caster' ? 'arcane' : profile.role === 'melee' ? 'melee' : 'ranged')
     spawnFloatingCombatText(b, heroTile[0], heroTile[1], `-${enemyDmg}`, 'enemy-hit')
     b.pushLog(
@@ -1107,7 +1109,9 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
     const dmg = Math.max(1, Math.round(defRes.finalDamage * (hasVelorien ? 0.7 : 1)))
     enemyCounterDamage += dmg
     flashActorSprite(heroEntity, 0xff4433, 180)
-    playWorldSfx(b, profile.sfxId, heroTile)
+    const enemyAttackCue =
+      (profile.role === 'melee' ? resolveOracleCreatureAttackSfx(enemy.name) : null) ?? profile.sfxId
+    playWorldSfx(b, enemyAttackCue, heroTile)
     spawnImpactBurst(b, heroTile[0], heroTile[1], profile.role === 'caster' ? 'arcane' : profile.role === 'melee' ? 'melee' : 'ranged')
     spawnFloatingCombatText(b, heroTile[0], heroTile[1], `-${dmg}`, 'enemy-hit')
     b.pushLog(`${enemy.name} acts (SPD ${profile.speed}) and deals ${dmg} dmg!`)

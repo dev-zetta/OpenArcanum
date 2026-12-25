@@ -40,7 +40,10 @@ import {
   resolveTargetChannelResistance,
   type OracleResistanceProfile,
 } from './oracle-combat-math'
-import { getLoadedArchiveLoreSync } from '../data/archive-lore-catalog'
+import {
+  buildArchiveNewspaperIssuePages,
+  getLoadedArchiveLoreSync,
+} from '../data/archive-lore-catalog'
 import { classifyTacticalSpellEffect } from './oracle-combat-mechanics'
 import {
   markEnemyCharmed,
@@ -271,9 +274,10 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     b.openWrittenDocument({
       title: 'The Tarantian — Obituary of Renford A. Terwilliger',
       kind: 'newspaper',
-      pages: [
-        "OBITUARY — RENFORD A. TERWILLIGER (1804)\n\nNoted Tarant historian and explorer Renford A. Terwilliger passed away yesterday. Best known for his controversial anthropological monograph 'Horror Among the Dark Elves', Terwilliger maintained until his final days that a hidden dark-elf enclave endures in the Glimmering Forest.",
-      ],
+      pages: buildArchiveNewspaperIssuePages({
+        title: 'OBITUARY — RENFORD A. TERWILLIGER (1804)',
+        body: "Noted Tarant historian and explorer Renford A. Terwilliger passed away yesterday. Best known for his controversial anthropological monograph 'Horror Among the Dark Elves', Terwilliger maintained until his final days that a hidden dark-elf enclave endures in the Glimmering Forest.",
+      }),
     })
     return {
       ok: true,

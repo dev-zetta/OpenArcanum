@@ -10,6 +10,7 @@
  *  - Impact burst rings (melee slash, arcane shockwave, heal aura)
  */
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
+import { resolveArchiveSpellSfxCue } from '../data/archive-sound-catalog'
 import { computeOracleSightRadius, hasTileLineOfSight, tileKey } from './oracle-trap-los'
 
 export type CombatFloatKind = 'damage' | 'crit' | 'miss' | 'spell' | 'heal' | 'xp' | 'status' | 'follower' | 'enemy-hit'
@@ -652,8 +653,98 @@ export function playWorldSfx(
   }
 }
 
-export function resolveSpellSfxCue(spellName: string, college?: string): string {
+const SPELL_SLUG_TO_ID_ONE_BASED: Readonly<Record<string, number>> = Object.freeze({
+  disarm: 1,
+  'unlocking-cantrip': 2,
+  'unseen-force': 3,
+  'spatial-distortion': 4,
+  teleportation: 5,
+  teleport: 5,
+  'sense-alignment': 6,
+  'see-contents': 7,
+  'read-aura': 8,
+  'sense-invisible': 9,
+  'divine-magick': 10,
+  'vitality-of-air': 11,
+  'poison-vapors': 12,
+  'call-winds': 13,
+  'body-of-air': 14,
+  'call-air-elemental': 15,
+  'strength-of-earth': 16,
+  'stone-throw': 17,
+  'wall-of-stone': 18,
+  'body-of-earth': 19,
+  'call-earth-elemental': 20,
+  'agility-of-fire': 21,
+  'wall-of-fire': 22,
+  fireflash: 23,
+  'body-of-fire': 24,
+  'call-fire-elemental': 25,
+  'purity-of-water': 26,
+  'call-fog': 27,
+  'squall-of-ice': 28,
+  'body-of-water': 29,
+  'call-water-elemental': 30,
+  'shield-of-protection': 31,
+  'jolt': 32,
+  'wall-of-force': 33,
+  'bolt-of-lightning': 34,
+  lightning: 34,
+  disintegrate: 35,
+  'charm-person': 36,
+  stun: 37,
+  'drain-will': 38,
+  nightmare: 39,
+  'dominate-will': 40,
+  'resist-magick': 41,
+  'disperse-magick': 42,
+  'dweomer-shield': 43,
+  'bonds-of-magick': 44,
+  'reflection-shield': 45,
+  'hardened-hands': 46,
+  'weaken': 47,
+  'shrink': 48,
+  'flesh-to-stone': 49,
+  'polymorph': 50,
+  'charm-beast': 51,
+  'entangle': 52,
+  'control-beast': 53,
+  'succour-beast': 54,
+  'regenerate': 55,
+  harm: 56,
+  'conjure-spirit': 57,
+  'summon-undead': 58,
+  'create-undead': 59,
+  'quench-life': 60,
+  'minor-healing': 61,
+  'halt-poison': 62,
+  'major-healing': 63,
+  sanctuary: 64,
+  resurrect: 65,
+  'illuminate': 66,
+  'flash': 67,
+  'blur-sight': 68,
+  'phantasmal-fiend': 69,
+  'invisibility': 70,
+  'plague-of-insects': 71,
+  'orcish-champion': 72,
+  'guardian-ogre': 73,
+  hellgate: 74,
+  familiar: 75,
+  magelock: 76,
+  'congeal-time': 77,
+  hasten: 78,
+  stasis: 79,
+  'tempus-fugit': 80,
+})
+
+export function resolveSpellSfxCue(spellName: string, college?: string, phase: 'cast' | 'projectile' | 'impact' = 'cast'): string {
   const slug = spellName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  const spellId = SPELL_SLUG_TO_ID_ONE_BASED[slug]
+  if (spellId) {
+    const dynamic = resolveArchiveSpellSfxCue(spellId, phase)
+    if (dynamic) return dynamic
+  }
   const exactSlugs = new Set([
     'fireflash',
     'agility-of-fire',

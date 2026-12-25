@@ -69,6 +69,14 @@ export interface LoadedArchiveLore {
   readonly itemEffectDescriptions: Readonly<Record<string, string>>
   readonly questXpByLevel: Readonly<Record<number, number>>
   readonly critterXpByLevel: Readonly<Record<number, number>>
+  readonly newspaperEntries: Readonly<Record<string, string>>
+  readonly rumors: Readonly<Record<string, string>>
+  readonly reputationGreetings: Readonly<Record<string, string>>
+  readonly genericDialogues: Readonly<Record<string, string>>
+  readonly slides: Readonly<Record<string, string>>
+  readonly combatStrings: Readonly<Record<string, string>>
+  readonly followerUiStrings: Readonly<Record<string, string>>
+  readonly fateUiStrings: Readonly<Record<string, string>>
   readonly loadedFromArchive: boolean
 }
 
@@ -94,6 +102,14 @@ const EMPTY_LORE: LoadedArchiveLore = Object.freeze({
   itemEffectDescriptions: {},
   questXpByLevel: {},
   critterXpByLevel: {},
+  newspaperEntries: {},
+  rumors: {},
+  reputationGreetings: {},
+  genericDialogues: {},
+  slides: {},
+  combatStrings: {},
+  followerUiStrings: {},
+  fateUiStrings: {},
   loadedFromArchive: false,
 })
 
@@ -127,6 +143,21 @@ function indexTextRows(
       out[id] = text
       const numKey = String(Number(id))
       if (numKey !== 'NaN' && numKey !== id) out[numKey] = text
+    }
+  }
+  return out
+}
+
+function indexMesCatalogEntries(doc: Record<string, unknown> | null): Record<string, string> {
+  const out: Record<string, string> = {}
+  const entries = doc?.entries
+  if (!entries || typeof entries !== 'object') return out
+  for (const [k, v] of Object.entries(entries as Record<string, unknown>)) {
+    if (typeof v === 'string' && v.trim()) {
+      out[k.trim()] = v.trim()
+    } else if (Array.isArray(v)) {
+      const joined = v.filter((x): x is string => typeof x === 'string').join(' | ').trim()
+      if (joined) out[k.trim()] = joined
     }
   }
   return out
@@ -183,6 +214,14 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       itemEffectDoc,
       questXpDoc,
       critterXpDoc,
+      newspaperCatalogDoc,
+      rumorCatalogDoc,
+      repGreetCatalogDoc,
+      genericDlgCatalogDoc,
+      slideCatalogDoc,
+      combatCatalogDoc,
+      followerUiCatalogDoc,
+      fateUiCatalogDoc,
     ] = await Promise.all([
       fetchJsonSafe('asset://mes/Arcanum/GameQuestLog.json'),
       fetchJsonSafe('asset://mes/Arcanum/GameQuestLogDumb.json'),
@@ -205,6 +244,14 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       fetchJsonSafe('asset://mes/ItemEffectDescription.json'),
       fetchJsonSafe('asset://mes/ExperienceQuest.json'),
       fetchJsonSafe('asset://mes/CritterExperience.json'),
+      fetchJsonSafe('asset://mes-catalog/mes/gamenewspaper.json'),
+      fetchJsonSafe('asset://mes-catalog/mes/game_rd_npc_m2m.json'),
+      fetchJsonSafe('asset://mes-catalog/mes/game_rp_npc_m2m.json'),
+      fetchJsonSafe('asset://mes-catalog/mes/gd_npc_m2m.json'),
+      fetchJsonSafe('asset://mes-catalog/rules/slide.json'),
+      fetchJsonSafe('asset://mes-catalog/mes/combat.json'),
+      fetchJsonSafe('asset://mes-catalog/mes/follower_ui.json'),
+      fetchJsonSafe('asset://mes-catalog/mes/fate_ui.json'),
     ])
 
     const quests = indexTextRows(questDoc, 'GameQuestLog', 'text')
@@ -431,6 +478,14 @@ export function loadArchiveLoreCatalog(): Promise<LoadedArchiveLore> {
       itemEffectDescriptions,
       questXpByLevel,
       critterXpByLevel,
+      newspaperEntries: indexMesCatalogEntries(newspaperCatalogDoc),
+      rumors: indexMesCatalogEntries(rumorCatalogDoc),
+      reputationGreetings: indexMesCatalogEntries(repGreetCatalogDoc),
+      genericDialogues: indexMesCatalogEntries(genericDlgCatalogDoc),
+      slides: indexMesCatalogEntries(slideCatalogDoc),
+      combatStrings: indexMesCatalogEntries(combatCatalogDoc),
+      followerUiStrings: indexMesCatalogEntries(followerUiCatalogDoc),
+      fateUiStrings: indexMesCatalogEntries(fateUiCatalogDoc),
       loadedFromArchive,
     })
     cachedLoreSync = loaded
@@ -616,4 +671,60 @@ export function resolveRetailCritterXp(
 ): number | null {
   const val = lore.critterXpByLevel[Math.trunc(level)]
   return typeof val === 'number' && Number.isFinite(val) ? val : null
+}
+
+function stripNewspaperFormatPrefix(raw: string): string {
+  // Retail `gamenewspaper.mes` prefixes rows with layout codes like `492c ` or `483l `
+  return raw.replace(/^\d{3}[a-z]\s+/i, '').trim()
+}
+
+/**
+ * Builds an authentic multi-article issue of *The Tarantian* directly from converted
+ * `mes-catalog/mes/gamenewspaper.json` (combining the masthead, lead story, and civic columns).
+ */
+export function buildArchiveNewspaperIssuePages(
+  leadHeadline?: { readonly title: string; readonly body: string } | null,
+  lore: LoadedArchiveLore = cachedLoreSync,
+): readonly string[] {
+  const np = lore.newspaperEntries
+  const masthead = np['1'] ?? '[ THE TARANTIAN ]'
+  const price = np['2'] ?? 'Price 2 Coins'
+  const motto = np['3'] ?? 'The Best Source of News-worthy Items in Arcanum'
+
+  const sections: string[] = [`${masthead}\n${motto} · ${price}`]
+  if (leadHeadline?.title && leadHeadline.body) {
+    sections.push(`${leadHeadline.title.toUpperCase()}\n\n${leadHeadline.body}`)
+  }
+
+  // Append authentic civic filler articles (#10..#17: Weather, Tax Increase, Council Meeting, Editorial)
+  for (let id = 10; id <= 16; id += 2) {
+    const hdr = np[String(id)]
+    const body = np[String(id + 1)]
+    if (hdr && body) {
+      sections.push(`${stripNewspaperFormatPrefix(hdr)}\n${stripNewspaperFormatPrefix(body)}`)
+    }
+  }
+  return [sections.join('\n\n────────────────────────\n\n')]
+}
+
+/**
+ * Resolves an authentic town-matched rumor from `mes-catalog/mes/game_rd_npc_m2m.json` (`#20020..#23999`).
+ */
+export function resolveArchiveTownRumor(
+  areaName: string,
+  alreadyKnownIds?: ReadonlySet<number>,
+  lore: LoadedArchiveLore = cachedLoreSync,
+): { readonly id: number; readonly text: string } | null {
+  const entries = Object.entries(lore.rumors)
+    .map(([k, v]) => ({ id: Number(k), text: v }))
+    .filter(r => Number.isFinite(r.id) && r.id >= 20000 && r.id < 30000 && r.text.length > 12)
+  if (entries.length === 0) return null
+
+  const cleanArea = areaName.trim().toLowerCase()
+  const areaMatches = cleanArea
+    ? entries.filter(r => r.text.toLowerCase().includes(cleanArea))
+    : []
+  const pool = areaMatches.length > 0 ? areaMatches : entries
+  const unseen = alreadyKnownIds ? pool.filter(r => !alreadyKnownIds.has(r.id)) : pool
+  return (unseen.length > 0 ? unseen[0] : pool[0]) ?? null
 }

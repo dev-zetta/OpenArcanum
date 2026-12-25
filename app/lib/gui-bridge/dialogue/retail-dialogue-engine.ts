@@ -5,7 +5,7 @@ import type { ItemRow, MerchantState } from '../../../types/runtime'
 import { TROIKA_SKILL_BY_INDEX } from '../data/hud-constants'
 import { creationRaceIndex } from '../../../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import { computeOracleHagglePricing, computeOracleNpcReaction } from '../actions/oracle-social-economy'
-import { getLoadedArchiveLoreSync } from '../data/archive-lore-catalog'
+import { getLoadedArchiveLoreSync, resolveArchiveTownRumor } from '../data/archive-lore-catalog'
 import {
   applyOracleAlignmentShift,
   resolveOracleQuestTransition,
@@ -2317,14 +2317,26 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
       }
     }
   }
+  const loreForDlg = getLoadedArchiveLoreSync()
   const npcText = (
     /^G:?$/i.test(rawNpcText)
       ? dlg.reaction >= 60
-        ? 'Good day to you, traveler. What can I do for you?'
+        ? (loreForDlg.genericDialogues['10'] ?? 'Good day to you, traveler. What can I do for you?')
         : dlg.reaction < 40
-          ? 'What do you want?'
-          : 'Greetings. Can I help you with something?'
-      : rawNpcText
+          ? (loreForDlg.genericDialogues['30'] ?? 'What do you want?')
+          : (loreForDlg.genericDialogues['20'] ?? 'Greetings. Can I help you with something?')
+      : /^R:?$/i.test(rawNpcText)
+        ? (() => {
+            const areaName = b.retailGameAreas[String(b.currentOverlandAreaId)]?.name ?? 'Shrouded Hills'
+            const r = resolveArchiveTownRumor(areaName, b.knownRumorIds, loreForDlg)
+            if (r) {
+              b.knownRumorIds.add(r.id)
+              if (!b.recordedRumors.includes(r.text)) b.recordedRumors.push(r.text)
+              return r.text
+            }
+            return 'Not much news around here lately.'
+          })()
+        : rawNpcText
   ).replace(/@pcname@/gi, b.heroIdentity.name)
   const resolveDynamicQuestRecord = (
     startRec: { id: number; text: string; target: number; effects?: string },

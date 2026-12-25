@@ -46,7 +46,8 @@ import { evaluateOracleMedicalHeal, evaluateOracleRepairOutcome } from './oracle
 import { evaluateWeaponMinStrength, matchesAmmoInventoryLabel } from './oracle-equipment-rules'
 import { resolveFollowerSkillSubstitution } from './oracle-follower-progression'
 import { selectBestTrainableSkill } from './oracle-skill-trainers'
-import { resolveOracleCreatureDeathSfx } from './oracle-audio-dialogue-rules'
+import { resolveOracleCreatureDeathSfx, resolveOracleCreatureHitSfx } from './oracle-audio-dialogue-rules'
+import { resolveArchiveMeleeSfxCue } from '../data/archive-sound-catalog'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -2167,7 +2168,24 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
       heroTileNow,
     )
   } else {
-    playWorldSfx(b, criticalTier === 'critical-hit' || fateUsed ? 'sfx:crit-hit' : 'sfx:melee-hit', [tx, ty])
+    const targetMat = /automaton|arachnid|iron|steel|metal|mechanized/i.test(displayName)
+      ? 'metal'
+      : /stone|rock|earth|ore|golem/i.test(displayName)
+        ? 'stone'
+        : /wood|tree|barrel|door|chest/i.test(displayName)
+          ? 'wood'
+          : 'flesh'
+    const meleeCue =
+      resolveArchiveMeleeSfxCue({
+        unarmed: weaponProfile.weaponClass === 'unarmed',
+        targetMaterial: targetMat,
+        critical: criticalTier === 'critical-hit' || fateUsed,
+      }) ?? (criticalTier === 'critical-hit' || fateUsed ? 'sfx:crit-hit' : 'sfx:melee-hit')
+    playWorldSfx(b, meleeCue, [tx, ty])
+    if (criticalTier === 'critical-hit') {
+      const hitCry = resolveOracleCreatureHitSfx(displayName)
+      if (hitCry) playWorldSfx(b, hitCry, [tx, ty])
+    }
   }
   if (weaponProfile.projectileStyle) {
     spawnProjectileTracer(b, heroTileNow, [tx, ty], weaponProfile.projectileStyle)

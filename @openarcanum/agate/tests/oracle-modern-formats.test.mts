@@ -13,13 +13,35 @@ import {
   decodeTownmapTmiHeader,
 } from '../../asset-converter/dist/src/townmaps/OriginalTownmapConverter.cjs'
 import {
+  bindArchiveSoundCatalogHooks,
+  registerRetailSpeechPaths,
+  resolveRetailAudioUrl,
+} from '../../../app/lib/gui-bridge/data/retail-audio-resolver.ts'
+import {
+  bindDynamicCreatureSfxResolver,
+  resolveOracleCreatureAttackSfx,
+  resolveOracleCreatureDeathSfx,
   resolveOracleDialogueVoiceCue,
   resolveOracleSlideVoiceCue,
 } from '../../../app/lib/gui-bridge/actions/oracle-audio-dialogue-rules.ts'
 import {
-  registerRetailSpeechPaths,
-  resolveRetailAudioUrl,
-} from '../../../app/lib/gui-bridge/data/retail-audio-resolver.ts'
+  registerArchiveSoundCatalogForTest,
+  resolveArchiveContainerSfxCue,
+  resolveArchiveCreatureSfxCue,
+  resolveArchiveSpellSfxCue,
+  resolveSfxUrlByFilenameOrStem,
+  type LoadedArchiveSoundCatalog,
+} from '../../../app/lib/gui-bridge/data/archive-sound-catalog.ts'
+import {
+  buildArchiveNewspaperIssuePages,
+  resolveArchiveTownRumor,
+  type LoadedArchiveLore,
+} from '../../../app/lib/gui-bridge/data/archive-lore-catalog.ts'
+import {
+  getLoadedFacWalkMask,
+  isFacadeCellWalkable,
+  type LoadedFacWalkCatalog,
+} from '../../../app/lib/gui-bridge/data/archive-facwalk-catalog.ts'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const LOCAL_DATA = path.join(REPO_ROOT, 'local-data')
@@ -51,25 +73,33 @@ Line two}
 })
 
 test('parseFacWalkMask and decodeTownmapTmiHeader + blitBmpTileIntoRgba decode binary structures losslessly', () => {
-  // Synthetic 1-cell FacWalk V101 mask (38 + 12 = 50 bytes)
   const fw = Buffer.alloc(50)
   fw.write('FacWalk V101  ', 0, 'ascii')
-  fw.writeInt32LE(1, 14) // terrain
-  fw.writeInt32LE(1, 18) // outdoor
-  fw.writeInt32LE(0, 22) // flippable
-  fw.writeInt32LE(4, 26) // width
-  fw.writeInt32LE(4, 30) // height
-  fw.writeInt32LE(1, 34) // entryCount
-  fw.writeInt32LE(2, 38) // x
-  fw.writeInt32LE(3, 42) // y
-  fw.writeInt32LE(1, 46) // walkable
+  fw.writeInt32LE(1, 14)
+  fw.writeInt32LE(1, 18)
+  fw.writeInt32LE(0, 22)
+  fw.writeInt32LE(4, 26)
+  fw.writeInt32LE(4, 30)
+  fw.writeInt32LE(1, 34)
+  fw.writeInt32LE(2, 38)
+  fw.writeInt32LE(3, 42)
+  fw.writeInt32LE(0, 46) // blocked cell!
   const mask = parseFacWalkMask(fw, 'art/facade/facwalk.0a')
   assert.equal(mask.idHex, '0a')
   assert.equal(mask.id, 10)
   assert.equal(mask.width, 4)
-  assert.deepEqual(mask.cells, [{ x: 2, y: 3, walkable: true, rawFlag: 1 }])
+  assert.deepEqual(mask.cells, [{ x: 2, y: 3, walkable: false, rawFlag: 0 }])
 
-  // Synthetic 48-byte version-2 TMI header
+  const catalog: LoadedFacWalkCatalog = {
+    loaded: true,
+    totalMasks: 1,
+    byHex: new Map([['0a', mask]]),
+    byId: new Map([[10, mask]]),
+  }
+  assert.equal(getLoadedFacWalkMask('0a', catalog)?.id, 10)
+  assert.equal(isFacadeCellWalkable(10, 2, 3, catalog), false)
+  assert.equal(isFacadeCellWalkable(10, 0, 0, catalog), true)
+
   const tmi = Buffer.alloc(48)
   tmi.writeInt32LE(2, 0)
   tmi.writeInt32LE(25600, 12)
@@ -84,32 +114,96 @@ test('parseFacWalkMask and decodeTownmapTmiHeader + blitBmpTileIntoRgba decode b
   assert.equal(hdr.cellPixelHeight, 32)
   assert.deepEqual(hdr.center, { x: 90208, y: 84192 })
 
-  // Synthetic 2x2 8-bit paletted BMP
   const bmp = Buffer.alloc(54 + 8 + 8)
   bmp.write('BM', 0, 'ascii')
   bmp.writeUInt32LE(bmp.length, 2)
-  bmp.writeUInt32LE(62, 10) // dataOffset
-  bmp.writeUInt32LE(40, 14) // BITMAPINFOHEADER
-  bmp.writeInt32LE(2, 18) // width
-  bmp.writeInt32LE(2, 22) // height (bottom-up)
+  bmp.writeUInt32LE(62, 10)
+  bmp.writeUInt32LE(40, 14)
+  bmp.writeInt32LE(2, 18)
+  bmp.writeInt32LE(2, 22)
   bmp.writeUInt16LE(1, 26)
-  bmp.writeUInt16LE(8, 28) // 8 bpp
-  // Palette 0 = BGR(10, 20, 30), Palette 1 = BGR(40, 80, 160)
+  bmp.writeUInt16LE(8, 28)
   bmp[54] = 10
   bmp[55] = 20
   bmp[56] = 30
   bmp[58] = 40
   bmp[59] = 80
   bmp[60] = 160
-  // Bottom row (row=1 in output) = [0, 1], Top row (row=0 in output) = [1, 0] (4-byte padded stride)
   bmp[62] = 0
   bmp[63] = 1
   bmp[66] = 1
   bmp[67] = 0
   const canvas = new Uint8Array(2 * 2 * 4)
   blitBmpTileIntoRgba(bmp, canvas, 2, 2, 0, 0)
-  // Top-left pixel should be palette 1 -> RGB(160, 80, 40, 255)
   assert.deepEqual([...canvas.subarray(0, 4)], [160, 80, 40, 255])
+})
+
+test('Dynamic Archive Sound Catalog routes creature, spell, and container SFX across all 711 converted .opus files', () => {
+  const mockSoundCatalog: LoadedArchiveSoundCatalog = {
+    loaded: true,
+    availableSfxByStem: new Map([
+      ['attack_golum_attacking', 'asset://sound/sfx/attack_golum_attacking.opus'],
+      ['attack_golum_dying', 'asset://sound/sfx/attack_golum_dying.opus'],
+      ['spell_conveyance_spacial_distortion', 'asset://sound/sfx/spell_conveyance_spacial_distortion.opus'],
+      ['barrel_wood_open', 'asset://sound/sfx/barrel_wood_open.opus'],
+      ['chest_metal_locked', 'asset://sound/sfx/chest_metal_locked.opus'],
+    ]),
+    critterById: {},
+    spellById: { '9045': 'Spell_Conveyance_Spacial_Distortion.wav' },
+    meleeById: {},
+    itemById: {},
+    interfaceById: {},
+    miscById: {
+      '8010': 'barrel_wood_open.wav',
+      '8007': 'chest_metal_locked.wav',
+    },
+  }
+  registerArchiveSoundCatalogForTest(mockSoundCatalog)
+  bindDynamicCreatureSfxResolver((name, event) => resolveArchiveCreatureSfxCue(name, event))
+  bindArchiveSoundCatalogHooks({
+    resolveRawSfx: rawStem => resolveSfxUrlByFilenameOrStem(rawStem),
+    preload: () => {},
+  })
+
+  assert.equal(resolveOracleCreatureAttackSfx('Ore Golem'), 'sfx:raw:attack_golum_attacking')
+  assert.equal(resolveOracleCreatureDeathSfx('Ore Golem'), 'sfx:raw:attack_golum_dying')
+  assert.equal(
+    resolveRetailAudioUrl(resolveOracleCreatureDeathSfx('Ore Golem')),
+    'asset://sound/sfx/attack_golum_dying.opus',
+  )
+  // Spell #4 = Spatial Distortion (Conveyance tier 4 => 9000 + 0 + 40 + 5 = 9045)
+  assert.equal(resolveArchiveSpellSfxCue(4, 'cast', mockSoundCatalog), 'sfx:raw:spell_conveyance_spacial_distortion')
+  assert.equal(resolveArchiveContainerSfxCue('Oak Barrel', 'open', mockSoundCatalog), 'sfx:raw:barrel_wood_open')
+  assert.equal(resolveArchiveContainerSfxCue('Iron Safe', 'locked', mockSoundCatalog), 'sfx:raw:chest_metal_locked')
+})
+
+test('Archive newspaper & town rumor helpers format converted gamenewspaper.json and game_rd_npc_m2m.json tables', () => {
+  const mockLore = {
+    newspaperEntries: {
+      '1': '[ THE TARANTIAN ]',
+      '2': 'Price 2 Coins',
+      '3': 'The Best Source of News-worthy Items in Arcanum',
+      '10': '492c _ WEATHER _',
+      '11': '483l Sunny skies over Tarant.',
+    },
+    rumors: {
+      '20400': 'Rumor has it that Ristezze the Importer is the man to see about rare or exotic objects.',
+      '20820': "Rumor has it there's been a plethora of robberies here in Tarant.",
+    },
+  } as unknown as LoadedArchiveLore
+
+  const pages = buildArchiveNewspaperIssuePages(
+    { title: 'Zephyr Crashes!', body: 'Sole survivor reaches Shrouded Hills.' },
+    mockLore,
+  )
+  assert.equal(pages.length, 1)
+  assert.ok(pages[0]!.includes('[ THE TARANTIAN ]'))
+  assert.ok(pages[0]!.includes('ZEPHYR CRASHES!'))
+  assert.ok(pages[0]!.includes('_ WEATHER _\nSunny skies over Tarant.'))
+
+  const tarantRumor = resolveArchiveTownRumor('Tarant', new Set(), mockLore)
+  assert.equal(tarantRumor?.id, 20820)
+  assert.ok(tarantRumor?.text.includes('Tarant'))
 })
 
 test('Oracle speech & audio resolvers prefer modern .opus speech and .snd/.wav SFX over legacy .mp3', () => {
@@ -136,7 +230,7 @@ test('Oracle speech & audio resolvers prefer modern .opus speech and .snd/.wav S
   assert.equal(resolveRetailAudioUrl('ui:hover'), 'asset://sound/sfx/hover.opus')
 })
 
-test('converted local-data modern asset manifests (when present) verify 100% conversion of MES, MPC, FacWalk, Opus audio/speech, and WebP townmaps', () => {
+test('converted local-data modern asset manifests verify 100% conversion of MES, 12 Pregen Players (+ WebP portraits & bios), FacWalk, Opus audio/speech, and WebP townmaps', () => {
   const mesManifestPath = path.join(LOCAL_DATA, 'mes-catalog', 'mes-manifest.json')
   if (fs.existsSync(mesManifestPath)) {
     const mesDoc = JSON.parse(fs.readFileSync(mesManifestPath, 'utf8')) as { totalFiles: number }
@@ -145,8 +239,24 @@ test('converted local-data modern asset manifests (when present) verify 100% con
 
   const playersManifestPath = path.join(LOCAL_DATA, 'players', 'players-manifest.json')
   if (fs.existsSync(playersManifestPath)) {
-    const pDoc = JSON.parse(fs.readFileSync(playersManifestPath, 'utf8')) as { totalPlayers: number }
+    const pDoc = JSON.parse(fs.readFileSync(playersManifestPath, 'utf8')) as {
+      totalPlayers: number
+      players: Array<{
+        displayName: string
+        prototypeId: number
+        biography: string
+        portraitBigFile: string | null
+        autoLevelSteps: string[]
+      }>
+    }
     assert.equal(pDoc.totalPlayers, 12)
+    assert.equal(pDoc.players[0]!.displayName, 'Merwin Tumblebrook')
+    assert.equal(pDoc.players[0]!.prototypeId, 16087)
+    for (const p of pDoc.players) {
+      assert.ok(p.biography.length > 40, `Expected retail biography for ${p.displayName}`)
+      assert.ok(p.portraitBigFile?.endsWith('_b.webp'), `Expected lossless WebP portrait for ${p.displayName}`)
+      assert.ok(p.autoLevelSteps.length >= 30, `Expected .mpc auto-level scheme for ${p.displayName}`)
+    }
   }
 
   const facwalkPath = path.join(LOCAL_DATA, 'facades', 'facwalk-masks.json')

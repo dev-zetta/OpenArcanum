@@ -119,7 +119,7 @@
           </div>
           <div class="oa-pregen-authentic">
             <button type="button" class="oa-pregen-arrow oa-pregen-arrow--l" title="Previous Pre-Generated Hero" {{on "click" (fn this.stepPregenHero -1)}}></button>
-            <img class="oa-pregen-portrait" src={{concat "asset://gui/portraits/" this.currentPregenHero.portraitBase "_b.png"}} alt={{this.currentPregenHero.name}} />
+            <img class="oa-pregen-portrait" src={{this.currentPregenHero.bigPortraitUrl}} alt={{this.currentPregenHero.name}} />
             <button type="button" class="oa-pregen-arrow oa-pregen-arrow--r" title="Next Pre-Generated Hero" {{on "click" (fn this.stepPregenHero 1)}}></button>
 
             <div class="oa-pregen-oval oa-pregen-oval--name">{{this.currentPregenHero.name}}</div>

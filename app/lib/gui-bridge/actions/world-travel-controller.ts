@@ -12,7 +12,9 @@ import {
   updateTravelLoadingOverlay,
 } from './travel-loading-overlay'
 import { checkWorldEntityLock } from './inventory-magick-controller'
-import { playWorldSfx } from './combat-vfx-overlay'
+import { playWorldSfx, spawnFloatingCombatText } from './combat-vfx-overlay'
+import { resolveArchiveContainerSfxCue } from '../data/archive-sound-catalog'
+import { getLoadedArchiveLoreSync, resolveArchiveTownRumor } from '../data/archive-lore-catalog'
 import { stopLiveCombatLoop } from './live-combat-loop'
 import { evaluateOracleOverlandTravel, type OracleTravelTerrain } from './oracle-travel-sleep-rules'
 import { triggerEntityScript, triggerLoadedMapEntityScripts } from './world-script-triggers'
@@ -2495,6 +2497,21 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
       await b.client.beginConversation(sourceId)
       return { ok: true, action: 'talk-authority', targetId: sourceId, name: displayName }
     }
+    const lore = getLoadedArchiveLoreSync()
+    const areaName =
+      b.retailGameAreas[String(b.currentOverlandAreaId)]?.name ??
+      String(clientAny.map?.id ?? 'Shrouded Hills')
+    const rumor = resolveArchiveTownRumor(areaName, b.knownRumorIds, lore)
+    if (rumor) {
+      b.knownRumorIds.add(rumor.id)
+      if (!b.recordedRumors.includes(rumor.text)) {
+        b.recordedRumors.push(rumor.text)
+      }
+      spawnFloatingCombatText(b, tx, ty, `"${rumor.text.slice(0, 56)}${rumor.text.length > 56 ? '…' : ''}"`, 'status')
+      b.pushLog(`${displayName}: "${rumor.text}" (Rumor recorded in Logbook!)`)
+      b.scheduleSync(0)
+      return { ok: true, action: 'talk-generic-rumor', targetId: sourceId, name: displayName, items: [rumor.text] }
+    }
     b.scheduleSync(0)
     return { ok: true, action: 'inspect-npc', targetId: sourceId, name: displayName }
   }
@@ -2503,7 +2520,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
     if (entType === 'Container') {
       const lockCheck = checkWorldEntityLock(b, found, sourceId, displayName)
       if (lockCheck.locked) {
-        playWorldSfx(b, 'sfx:chest-locked', [tx, ty])
+        playWorldSfx(b, resolveArchiveContainerSfxCue(displayName, 'locked') ?? 'sfx:chest-locked', [tx, ty])
         b.pushLog(lockCheck.reason ?? `${displayName} is locked.`)
         b.scheduleSync(0)
         return {
@@ -2514,7 +2531,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
           error: lockCheck.reason ?? `${displayName} is locked.`,
         }
       }
-      playWorldSfx(b, 'sfx:chest-open', [tx, ty])
+      playWorldSfx(b, resolveArchiveContainerSfxCue(displayName, 'open') ?? 'sfx:chest-open', [tx, ty])
       void triggerEntityScript(b, found, sourceId, displayName, 'Use')
     }
     if (sourceId.includes('A5D6A2F7')) {

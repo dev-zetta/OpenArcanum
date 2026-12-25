@@ -3,6 +3,7 @@ import type { ArcanumHudController, CombatModeKind } from '@openarcanum/agate/br
 import type { GameClient } from '../../../types/runtime'
 import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
 import { ensureOverlayHost, escapeHtml, setOverlayHtml } from '../dom-helpers'
+import { getLoadedArchiveLoreSync } from '../data/archive-lore-catalog'
 import { getOracleSleepMenuOptions, isOraclePassTimeUrbanZone } from '../actions/oracle-travel-sleep-rules'
 import type { ExtendedWindowId, GuiBridgeCallbacks, WrittenDocumentView } from '../types'
 
@@ -57,19 +58,20 @@ export function renderFateModal(ctx: SystemModalsRendererHost): void {
   const snap = ctx.controller.viewModel.snapshot
   const pts = snap?.actor.fatePoints ?? 0
   const queued = snap?.actor.queuedFateAction
+  const fateUi = getLoadedArchiveLoreSync().fateUiStrings
   const powers: readonly [string, string][] = [
-    ['critical-hit', 'Critical Hit'],
-    ['critical-success', 'Critical Success'],
-    ['critical-miss', 'Critical Miss (Opponent)'],
-    ['good-reaction', 'Force Good Reaction'],
-    ['heal-full', 'Miraculous Heal'],
-    ['identify', 'Identify Item'],
-    ['pickpocket', 'Force Pick Pocket'],
-    ['lockpick', 'Force Pick Lock'],
-    ['backstab', 'Force Backstab'],
-    ['disarm-trap', 'Force Disarm Trap'],
-    ['prowl', 'Force Prowl'],
-    ['max-damage', 'Maximum Damage'],
+    ['critical-hit', fateUi['2'] ?? 'Critical Hit'],
+    ['critical-success', fateUi['10'] ?? 'Critical Success'],
+    ['critical-miss', fateUi['3'] ?? 'Critical Miss (Opponent)'],
+    ['good-reaction', fateUi['1'] ?? 'Force Good Reaction'],
+    ['heal-full', fateUi['0'] ?? 'Miraculous Heal'],
+    ['identify', fateUi['6'] ?? 'Critical Gambling / Identify'],
+    ['pickpocket', fateUi['8'] ?? 'Force Pick Pocket'],
+    ['lockpick', fateUi['10'] ?? 'Force Pick Lock'],
+    ['backstab', fateUi['7'] ?? 'Critical Heal / Backstab'],
+    ['disarm-trap', fateUi['11'] ?? 'Force Disarm Trap'],
+    ['prowl', fateUi['4'] ?? 'Save Against Magick / Prowl'],
+    ['max-damage', fateUi['5'] ?? 'Spell / Attack at Maximum'],
   ]
   host.innerHTML = `
     <div class="oa-oracle-menu-list" title="Fate Points: ${pts}${queued ? ` (Queued: ${escapeHtml(String(queued))})` : ''}">

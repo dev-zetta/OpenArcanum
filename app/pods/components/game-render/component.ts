@@ -347,12 +347,106 @@ class GameRender extends Component {
   readonly heroRaces = HERO_RACES
   readonly heroPortraits = HERO_PORTRAITS
   selectedPregenIndex = 0
-  readonly pregenHeroes = PREGEN_HEROES
+  pregenHeroes: readonly (SelectedHeroIdentity & {
+    readonly title: string
+    readonly bio: string
+    readonly baseAttributes?: {
+      readonly strength: number
+      readonly dexterity: number
+      readonly constitution: number
+      readonly beauty: number
+      readonly intelligence: number
+      readonly perception: number
+      readonly willpower: number
+      readonly charisma: number
+    }
+  })[] = PREGEN_HEROES
+  pregenCatalogLoaded = false
 
-  @computed('selectedPregenIndex')
+  async ensureConvertedPregenCatalogLoaded(): Promise<void> {
+    if (this.pregenCatalogLoaded || typeof fetch !== 'function') return
+    this.pregenCatalogLoaded = true
+    try {
+      const res = await fetch('asset://players/players-manifest.json')
+      if (!res.ok) return
+      const doc = (await res.json()) as {
+        players?: readonly {
+          displayName: string
+          race: string
+          gender: 'Male' | 'Female'
+          age: number
+          baseAttributes: {
+            strength: number
+            dexterity: number
+            constitution: number
+            beauty: number
+            intelligence: number
+            perception: number
+            willpower: number
+            charisma: number
+          }
+          biography: string
+          portraitSmallFile: string | null
+          portraitBigFile: string | null
+          autoLevelSteps: readonly string[]
+        }[]
+      }
+      if (!Array.isArray(doc.players) || doc.players.length === 0) return
+      const raceDefaultPortrait = (race: string, gender: string): string => {
+        const r = race.toLowerCase()
+        const fem = gender === 'Female'
+        if (r === 'halfling') return 'ham1'
+        if (r === 'dwarf') return 'dwm1'
+        if (r === 'gnome') return 'gnm1'
+        if (r === 'half-ogre') return 'hgm1'
+        if (r === 'half-orc') return fem ? 'hof1' : 'hom1'
+        if (r === 'elf' || r === 'half-elf') return fem ? 'elf1' : 'elm1'
+        return fem ? 'huf1' : 'hum1'
+      }
+      const mapped = doc.players.map(p => ({
+        name: p.displayName,
+        race: p.race,
+        gender: p.gender,
+        age: p.age,
+        portraitBase: raceDefaultPortrait(p.race, p.gender),
+        backgroundId: 'none',
+        customBigPortraitUrl: p.portraitBigFile ? `asset://players/${p.portraitBigFile}` : null,
+        customSmallPortraitUrl: p.portraitSmallFile ? `asset://players/${p.portraitSmallFile}` : null,
+        autoLevelSteps: p.autoLevelSteps,
+        title: p.displayName,
+        bio: p.biography || `${p.displayName} (${p.gender} ${p.race})`,
+        baseAttributes: p.baseAttributes,
+      }))
+      if (!this.isDestroying && !this.isDestroyed && mapped.length > 0) {
+        this.set('pregenHeroes', mapped)
+      }
+    } catch {
+      // Fall back gracefully to built-in PREGEN_HEROES in non-retail workshops
+    }
+  }
+
+  @computed('selectedPregenIndex', 'pregenHeroes')
   get currentPregenHero() {
     const hero = this.pregenHeroes[this.selectedPregenIndex] ?? this.pregenHeroes[0]!
-    return { ...hero, ...heroPreviewStats(hero.race, hero.gender, hero.backgroundId) }
+    const preview = heroPreviewStats(hero.race, hero.gender, hero.backgroundId)
+    const attrs = hero.baseAttributes
+    const bigPortraitUrl = hero.customBigPortraitUrl || `asset://gui/portraits/${hero.portraitBase}_b.png`
+    if (!attrs) {
+      return { ...hero, ...preview, bigPortraitUrl }
+    }
+    return {
+      ...hero,
+      ...preview,
+      st: attrs.strength,
+      cn: attrs.constitution,
+      dx: attrs.dexterity,
+      be: attrs.beauty,
+      inStat: attrs.intelligence,
+      wp: attrs.willpower,
+      pe: attrs.perception,
+      ch: attrs.charisma,
+      bigPortraitUrl,
+    }
   }
 
   @computed('heroRace', 'heroGender')
@@ -739,6 +833,9 @@ class GameRender extends Component {
       age: hero.age,
       portraitBase: hero.portraitBase,
       backgroundId: hero.backgroundId,
+      ...(hero.customBigPortraitUrl ? { customBigPortraitUrl: hero.customBigPortraitUrl } : {}),
+      ...(hero.customSmallPortraitUrl ? { customSmallPortraitUrl: hero.customSmallPortraitUrl } : {}),
+      ...(hero.autoLevelSteps ? { autoLevelSteps: hero.autoLevelSteps } : {}),
     }
     if (this.authenticMainMenu && typeof document !== 'undefined' && document.visibilityState === 'visible') {
       await playRetailMovieTrigger('new-game-intro')
@@ -1842,6 +1939,7 @@ class GameRender extends Component {
     ;(globalThis as Record<string, unknown>).OpenArcanumUI = this.uiRegistry
     if (this.authenticMainMenu) {
       preloadLauncherUiSprites()
+      void this.ensureConvertedPregenCatalogLoaded()
       const win = globalThis as Record<string, unknown>
       if (
         !win.__OPENARCANUM_STARTUP_LOGOS_PLAYED__ &&

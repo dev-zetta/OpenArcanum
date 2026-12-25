@@ -103,10 +103,27 @@ import {
   type LoadedArchiveSchematics,
 } from './gui-bridge/data/archive-schematic-catalog'
 import {
+  buildArchiveNewspaperIssuePages,
   getLoadedArchiveLoreSync,
   loadArchiveLoreCatalog,
   resolveRetailWrittenPages,
 } from './gui-bridge/data/archive-lore-catalog'
+import {
+  loadArchiveSoundCatalog,
+  resolveArchiveCreatureSfxCue,
+  resolveSfxUrlByFilenameOrStem,
+} from './gui-bridge/data/archive-sound-catalog'
+import {
+  bindArchiveSoundCatalogHooks,
+} from './gui-bridge/data/retail-audio-resolver'
+import {
+  bindDynamicCreatureSfxResolver,
+} from './gui-bridge/actions/oracle-audio-dialogue-rules'
+import {
+  getLoadedFacWalkMask,
+  isFacadeCellWalkable,
+  loadArchiveFacWalkCatalog,
+} from './gui-bridge/data/archive-facwalk-catalog'
 import {
   getLoadedRetailSpeechSet,
   preloadRetailSpeechManifest,
@@ -607,9 +624,27 @@ export class AuthoritativeGuiBridge {
       ;(globalThis as Record<string, unknown>).__oaGuiBridge = this
     }
     preloadStandardBitmapFonts(this.client.guiManager)
+    bindDynamicCreatureSfxResolver((name, event) => resolveArchiveCreatureSfxCue(name, event))
+    bindArchiveSoundCatalogHooks({
+      resolveRawSfx: rawStem => resolveSfxUrlByFilenameOrStem(rawStem),
+      preload: () => {
+        void loadArchiveSoundCatalog()
+      },
+    })
+    void loadArchiveSoundCatalog()
+    void loadArchiveFacWalkCatalog()
     void preloadAllInterfaceSprites(this.client.guiManager).then(() => {
       if (!this.disposed) {
         preloadStandardBitmapFonts(this.client.guiManager)
+    bindDynamicCreatureSfxResolver((name, event) => resolveArchiveCreatureSfxCue(name, event))
+    bindArchiveSoundCatalogHooks({
+      resolveRawSfx: rawStem => resolveSfxUrlByFilenameOrStem(rawStem),
+      preload: () => {
+        void loadArchiveSoundCatalog()
+      },
+    })
+    void loadArchiveSoundCatalog()
+    void loadArchiveFacWalkCatalog()
         this.scheduleSync(0)
       }
     })
@@ -1894,6 +1929,14 @@ export class AuthoritativeGuiBridge {
     return skipActiveRetailMovie(entireQueue)
   }
 
+  getFacWalkMask(idOrHex: number | string) {
+    return getLoadedFacWalkMask(idOrHex)
+  }
+
+  isFacadeSubtileWalkable(idOrHex: number | string, x: number, y: number): boolean {
+    return isFacadeCellWalkable(idOrHex, x, y)
+  }
+
   advanceRetailQuest(
     questId: number,
     nextState: number,
@@ -1970,9 +2013,13 @@ export class AuthoritativeGuiBridge {
         this.recordedRumors.push(dispatchLine)
       }
       if (qRes.newspaperHeadline.reputation) {
-        void this.dispatchGameplay('publish-headline', {
+        const fullIssuePages = buildArchiveNewspaperIssuePages({
           title: qRes.newspaperHeadline.title,
           body: qRes.newspaperHeadline.body,
+        })
+        void this.dispatchGameplay('publish-headline', {
+          title: qRes.newspaperHeadline.title,
+          body: fullIssuePages[0] ?? qRes.newspaperHeadline.body,
           reputation: qRes.newspaperHeadline.reputation,
         }).catch(() => {})
       }
