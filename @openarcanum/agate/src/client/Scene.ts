@@ -135,6 +135,7 @@ function sortSameTileFlatObjects(group: Container): void {
 export interface SceneBreakdownSnapshot {
   readonly totalNodes: number
   readonly activeNodes: number
+  readonly culledNodes: number
   readonly disabledNodes: number
   readonly tileGroupChildren: number
   readonly instancedSectorCount: number
@@ -548,13 +549,17 @@ export default class Scene {
   collectSceneBreakdown(): SceneBreakdownSnapshot {
     let totalNodes = 0
     let activeNodes = 0
+    let culledNodes = 0
     let activeFilterContainers = 0
     let activeFiltersTotal = 0
-    const walk = (node: Container | null | undefined, parentVisible: boolean): void => {
+    const walk = (node: Container | null | undefined, parentVisible: boolean, parentCulled: boolean): void => {
       if (!node || node.destroyed) return
       totalNodes += 1
-      const isVisible = parentVisible && node.visible !== false && node.renderable !== false && node.culled !== true
+      const selfEnabled = parentVisible && node.visible !== false && node.renderable !== false
+      const isCulled = selfEnabled && (parentCulled || node.culled === true)
+      const isVisible = selfEnabled && !isCulled
       if (isVisible) activeNodes += 1
+      else if (isCulled) culledNodes += 1
       const filters = node.filters
       if (isVisible && filters) {
         const len = Array.isArray(filters) ? filters.length : 1
@@ -566,11 +571,11 @@ export default class Scene {
       const children = node.children
       if (Array.isArray(children)) {
         for (let i = 0; i < children.length; i += 1) {
-          walk(children[i] as Container, isVisible)
+          walk(children[i] as Container, selfEnabled, isCulled)
         }
       }
     }
-    walk(this.pixi?.stage, true)
+    walk(this.pixi?.stage, true, false)
     const map = this.activeMap
     let instancedSectorCount = 0
     let instancedTileCount = 0
@@ -585,7 +590,8 @@ export default class Scene {
     return {
       totalNodes,
       activeNodes,
-      disabledNodes: Math.max(0, totalNodes - activeNodes),
+      culledNodes,
+      disabledNodes: Math.max(0, totalNodes - activeNodes - culledNodes),
       tileGroupChildren: map?.tileGroup?.children?.length ?? 0,
       instancedSectorCount,
       instancedTileCount,
@@ -1212,6 +1218,8 @@ export default class Scene {
         gcAfterLoad.run()
       }
     }
+    // Keep frustum-culled nodes separate from disabledNodes so MicroProfiler's
+    // shadowed-disabled-geometry detector flags only genuinely hidden/retained nodes.
     const breakdown = this.collectSceneBreakdown()
     this.renderer?.recordSceneInventory?.({
       totalNodes: breakdown.totalNodes,

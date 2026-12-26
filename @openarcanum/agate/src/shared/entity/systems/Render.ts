@@ -1,5 +1,6 @@
 import type { VisualClass } from '../components/Visual'
 import type Entity from '../Entity'
+import { rendererProfile } from '../../profiler/runtime'
 
 import System from '../System'
 import * as Enums from '../Enums'
@@ -17,7 +18,38 @@ const WithAnimation = [
   Enums.Entity.Npc,
 ]
 
+interface FlagBagLike {
+  has?(flag: string): boolean
+}
+
+interface FastTickableSprite {
+  readonly loading?: boolean
+  readonly totalFrames?: number
+  readonly iso?: { readonly destroyed?: boolean; readonly visible?: boolean }
+  tryFastStaticTick?(elapsed: number): boolean
+}
+
+interface CachedStaticPropEntry {
+  readonly entityId: string
+  readonly baseRef: object
+  readonly visualRef: object
+  readonly baseFlags: FlagBagLike | undefined
+  readonly sceneryFlags: FlagBagLike | undefined
+  readonly currentClass: VisualClass
+  readonly sprite: FastTickableSprite
+}
+
 export default class Render extends System {
+  private readonly staticPropCache = new WeakMap<Entity, CachedStaticPropEntry>()
+
+  override updateAll(elapsed: number) {
+    const span = rendererProfile.begin('renderer', 'ECS Render system')
+    try {
+      super.updateAll(elapsed)
+    } finally {
+      rendererProfile.end(span)
+    }
+  }
   /**
    *
    * @param entity
@@ -58,14 +90,14 @@ export default class Render extends System {
     let rate = 1.0
 
     if (entity.npc && entity.critter) {
-      let { critter, npc } = entity
-      let { aiState } = critter
+      const { critter, npc } = entity
+      const { aiState } = critter
 
       if (aiState.has(AiState.Flags.Moving)) {
-        let speed = critter.getMovementSpeed()
+        const speed = critter.getMovementSpeed()
         rate = speed
       } else if (aiState.has(AiState.Flags.Attacking)) {
-        let speed = critter.getAttackSpeed()
+        const speed = critter.getAttackSpeed()
         rate = speed
       } else {
         rate = 1.0
@@ -77,7 +109,7 @@ export default class Render extends System {
 
   updateNpc(entity: Entity): VisualClass {
     if (!entity.critter) return {}
-    let {
+    const {
       base,
       critter: { aiState, movementPath },
       state: { targetEntity },
@@ -115,9 +147,9 @@ export default class Render extends System {
           update.animation = `Attack`
           update.weapon = `Default`
 
-          let velocity = Location.calculateVelocity(base.location, targetEntity.base.location)
+          const velocity = Location.calculateVelocity(base.location, targetEntity.base.location)
 
-          let direction = Location.velocityToDirection(velocity)
+          const direction = Location.velocityToDirection(velocity)
           update.stage = String(direction)
         }
       }
@@ -188,35 +220,75 @@ export default class Render extends System {
       entity.authoritativeNpc ||
       entity.authoritativeSourcePose ||
       entity.authoritativeBlood ||
-      (entity as unknown as { __sectorEvicted?: boolean }).__sectorEvicted === true
+      (entity as unknown as { __sectorEvicted?: boolean }).__sectorEvicted === true ||
+      (entity as unknown as Record<string, unknown>).__clientFollowerControlled === true
     )
       return
     const activeClientMap = this.gameEngine.client?.map
     if (activeClientMap && entity.map && entity.map !== activeClientMap) return
+    if (entity.npc === undefined && entity.critter === undefined && entity.projectile === undefined) {
+      const fast = this.staticPropCache.get(entity)
+      if (fast) {
+        if (
+          fast.entityId === entity.id &&
+          fast.baseRef === entity.base &&
+          fast.visualRef === entity.visual &&
+          fast.currentClass.sprite === fast.sprite &&
+          !fast.sprite.iso?.destroyed &&
+          typeof fast.sprite.tryFastStaticTick === 'function'
+        ) {
+          if (
+            (entity.scriptOff ?? Boolean(fast.baseFlags?.has?.('Off'))) ||
+            fast.baseFlags?.has?.('Destroyed') ||
+            fast.sceneryFlags?.has?.('NoAutoAnimate')
+          ) {
+            return
+          }
+          if (fast.sprite.tryFastStaticTick(elapsed)) return
+        } else {
+          this.staticPropCache.delete(entity)
+        }
+      }
+    }
     if (!entity.visual) return
-    let {
+    const {
       base,
       visual: { classes },
     } = entity
     if ((entity.scriptOff ?? base.flags?.has?.('Off')) || base.flags?.has?.('Destroyed')) return
-    if (base.type === 'Scenery' && entity.scenery?.flags?.has?.('NoAutoAnimate')) return
+    const sceneryFlags = base.type === 'Scenery' ? entity.scenery?.flags : undefined
+    if (sceneryFlags?.has?.('NoAutoAnimate')) return
     if (!classes) {
       return
     }
 
-    let { sprite } = classes.current
+    const currentClass = classes.current
+    const { sprite } = currentClass
     if (!sprite || sprite.loading) {
       return
     }
-    if ((entity as unknown as Record<string, unknown>).__clientFollowerControlled === true) {
-      return
-    }
+    const fastCandidate = sprite as unknown as FastTickableSprite
     if (
+      fastCandidate.totalFrames === 1 &&
+      typeof fastCandidate.tryFastStaticTick === 'function' &&
+      entity.npc === undefined &&
+      entity.critter === undefined &&
+      entity.projectile === undefined &&
       base.type !== 'Npc' &&
       base.type !== 'Pc' &&
-      base.type !== 'Projectile' &&
-      sprite.iso?.visible === false
+      base.type !== 'Projectile'
     ) {
+      this.staticPropCache.set(entity, {
+        entityId: entity.id,
+        baseRef: base,
+        visualRef: entity.visual,
+        baseFlags: base.flags,
+        sceneryFlags,
+        currentClass,
+        sprite: fastCandidate,
+      })
+    }
+    if (base.type !== 'Npc' && base.type !== 'Pc' && base.type !== 'Projectile' && sprite.iso?.visible === false) {
       return
     }
 
@@ -226,7 +298,7 @@ export default class Render extends System {
       case `Npc`: {
         update = this.updateNpc(entity)
 
-        let { critter } = entity
+        const { critter } = entity
 
         const { location, offset } = base
         //lll('aaa', sprite.iso.isoPosition, dx, dy, offset)
@@ -243,7 +315,7 @@ export default class Render extends System {
     if (update) {
       //lle(update)
       let propsChanged = 0
-      for (let prop in update) {
+      for (const prop in update) {
         if (classes.current[prop] != update[prop]) {
           lle(prop, classes.current[prop], update[prop])
           classes.current[prop] = update[prop]

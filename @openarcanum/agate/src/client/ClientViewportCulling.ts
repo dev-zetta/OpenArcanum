@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { Container, Rectangle } from 'pixi.js'
 import IsoSprite from './isometric/Sprite'
-import { canCullOriginalGroundSprite } from './Sprite'
+import { canCullOriginalGroundSprite, canCullSceneSprite } from './Sprite'
 
 interface PixiInternalNode {
   _position?: { _x: number; _y: number }
@@ -555,7 +555,6 @@ export default class ClientViewportCulling {
       viewTop === st.lastViewT &&
       viewRight === st.lastViewR &&
       viewBottom === st.lastViewB
-    const self = this
     const active = st.active
     const visitedSectors: SectorFloorCache[] = []
 
@@ -574,12 +573,12 @@ export default class ClientViewportCulling {
       const children = node.children,
         childCount = children.length
       if (childCount === 0 && node instanceof IsoSprite) {
-        let saved = IsoSprite._getCullSaved(node, self) as Saved | null
+        let saved = IsoSprite._getCullSaved(node, this) as Saved | null
         const boundedState = allowed && level <= 128 ? boundedNode(node) : 0
-        const certOk = boundedState !== 0 && node.cullArea == null && canCullOriginalGroundSprite(node)
+        const certOk = boundedState !== 0 && node.cullArea == null && canCullSceneSprite(node)
         if (!certOk) {
           if (saved) {
-            self.restoreSprite(node, saved)
+            this.restoreSprite(node, saved)
             saved.visitEpoch = -1
             restoredAny = true
           }
@@ -612,7 +611,7 @@ export default class ClientViewportCulling {
             changeTick: tick,
             wasVisible: node.visible,
           }
-          IsoSprite._setCullSaved(node, self, saved)
+          IsoSprite._setCullSaved(node, this, saved)
           active.push(saved)
           retainedCount++
         }
@@ -727,11 +726,11 @@ export default class ClientViewportCulling {
                 st.activeSectors.delete(cache)
                 st.sectorCaches.delete(node)
               }
-              cache = self.tryBuildSectorCache(node, mutationEpoch, visitEpoch)
+              cache = this.tryBuildSectorCache(node, mutationEpoch, visitEpoch)
             }
             if (cache) {
               visitedSectors.push(cache)
-              retainedCount += self.cullSectorFast(
+              retainedCount += this.cullSectorFast(
                 cache,
                 visitEpoch,
                 na,

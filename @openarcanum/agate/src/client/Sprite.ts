@@ -91,6 +91,7 @@ export type Meta = {}
 import Gfx from '../shared/enums/Gfx'
 import Math from '../shared/misc/Math'
 import IsoSprite from './isometric/Sprite'
+import PIXI from './libs/PIXI'
 import Utils from '../shared/misc/Utils'
 import GfxPathBuilder from '../shared/assets/GfxPathBuilder'
 import { tryLoadUnifiedActorAtlasClip } from './ActorAtlasRuntime'
@@ -184,6 +185,22 @@ export default class Sprite {
   [kCullMetaRef]: object | null = null;
   [kCullDataRef]: object | null = null;
   [kRenderHook]: (() => void) | null = null
+  private _isSingleFrameStage = false
+
+  private isWadingCapableData(): boolean {
+    if (this.placement === 'original-ground') return false
+    const data = this[kSpriteData]
+    if (!data || typeof data !== 'object') return false
+    try {
+      const base = (data as { base?: { type?: unknown } }).base
+      if (!base || typeof base !== 'object') return false
+      const type = base.type
+      return type === 'Pc' || type === 'Npc'
+    } catch {
+      return false
+    }
+  }
+
   private ensureRenderHook(): void {
     if (this[kSpriteIso].destroyed) return
     this[kRenderHook] ??= () => {
@@ -194,6 +211,17 @@ export default class Sprite {
     if (this[kSpriteIso].onRender === null) {
       this[kSpriteIso].onRender = this[kRenderHook]
       if (this.placement === 'original-ground') IsoSprite._bumpGroundCullingEpoch()
+    }
+  }
+
+  private syncRenderHook(): void {
+    if (this[kSpriteIso].destroyed || this.placement === 'original-ground') return
+    const needed =
+      this.wallSideFlags !== null || this.roofInput !== null || this.wadingFilter !== null || this.isWadingCapableData()
+    if (needed) {
+      this.ensureRenderHook()
+    } else if (this[kRenderHook] !== null && this[kSpriteIso].onRender === this[kRenderHook]) {
+      this[kSpriteIso].onRender = null
     }
   }
   get meta(): VisualClass {
@@ -226,6 +254,7 @@ export default class Sprite {
     }
     this[kCullDataRef] = valid ? (value as object) : null
     if (this.placement === 'original-ground') IsoSprite._bumpGroundCullingEpoch()
+    else if (this[kSpriteIso]) this.syncRenderHook()
   }
   get iso(): IsoSprite & { data: Sprite } {
     return this[kSpriteIso]
@@ -286,12 +315,12 @@ export default class Sprite {
   setRoofOcclusion(presentation: NativeRoofOcclusionInput | null): void {
     if (presentation !== null) {
       nativeRoofOcclusionGeometry(presentation)
-      this.ensureRenderHook()
     }
     this.roofInput =
       presentation === null
         ? null
         : Object.freeze({ aid: presentation.aid, corners: Object.freeze([...presentation.corners]) })
+    this.syncRenderHook()
     this.refreshRoofOcclusionPresentation()
   }
   refreshRoofOcclusionPresentation(): void {
@@ -335,8 +364,8 @@ export default class Sprite {
    * Converted flags, serialized alpha, sprite picking and shared ART stay intact. */
   setWallOcclusion(sideFlags: WallOcclusionSides | null): void {
     if (sideFlags !== null && ![0, 2, 4, 6].includes(sideFlags)) throw new Error('Invalid wall occlusion sides')
-    if (sideFlags !== null) this.ensureRenderHook()
     this.wallSideFlags = sideFlags
+    this.syncRenderHook()
     this.refreshWallOcclusionPresentation()
     this.refreshRoofOcclusionPresentation()
   }
@@ -443,6 +472,25 @@ export default class Sprite {
     if ((dataType !== 'Tile' && dataType !== 'Facade') || 'base' in data || 'visual' in data) return false
     return true
   }
+  static isCullableSceneSprite(iso: IsoSprite): boolean {
+    const owner = IsoSprite._getGroundCullingOwner(iso) as Sprite | null
+    if (!owner || iso.destroyed || owner[kSpriteIso] !== iso) return false
+    if (owner.placement === 'original-ground') {
+      return Sprite.isOriginalGroundCullingSprite(iso)
+    }
+    if (
+      (iso as unknown as { _onRender: unknown })._onRender !== null ||
+      !IsoSprite._isZeroPresentationOffset(iso) ||
+      iso.setPresentationOffsetY !== groundCullingSetOffset ||
+      owner.wallSideFlags !== null ||
+      owner.roofInput !== null ||
+      (owner.terrainPlan?.offsetY ?? 0) !== 0
+    ) {
+      return false
+    }
+    const tex = iso.texture
+    return Boolean(tex && tex !== PIXI.Texture.EMPTY && tex.orig.width > 0 && tex.orig.height > 0)
+  }
   refreshTerrainPresentation(): void {
     if (this.iso.destroyed) return
     const entity = this.data as {
@@ -546,13 +594,10 @@ export default class Sprite {
     sprite.data = this
 
     this.iso = sprite
-    // Only dynamic/object sprites need per-frame presentation callbacks in Pixi's
-    // RenderGroup._onRenderContainers; 36,864 static floor tiles stay callback-free.
-    if (placement === 'original-ground') {
-      IsoSprite._bindGroundCullingOwner(sprite, this)
-    } else {
-      this.ensureRenderHook()
-    }
+    // Bind owner for safe O(1) frustum culling; attach per-frame `onRender` hooks only on demand
+    // (critter wading or active wall/roof occlusion) so thousands of static city walls, roofs, and
+    // props stay out of PixiJS RenderGroup._onRenderContainers and remain frustum-cullable.
+    IsoSprite._bindGroundCullingOwner(sprite, this)
     sprite.on('destroyed', () => {
       this.#loadedClip = null
       this.#preparedClips.clear()
@@ -691,6 +736,7 @@ export default class Sprite {
    * @param stage
    */
   set stage(stage: string) {
+    this._isSingleFrameStage = false
     if (this.meta) this.meta.stage = stage
     this.pendingDirection = stage
     if (this.visualSource) this.visualSource.stage = stage
@@ -1103,6 +1149,7 @@ export default class Sprite {
     const keys = this.generateKeys()
     this.stageKey = keys.stageKey
     this.frameKey = keys.frameKey
+    this._isSingleFrameStage = (this.spritesheet?.totalFrames ?? 0) === 1
   }
 
   /**
@@ -1147,6 +1194,7 @@ export default class Sprite {
   setData(data: unknown) {
     this.data = data
     this.iso.updateDepth()
+    this.syncRenderHook()
     this.refreshTerrainPresentation()
     this.refreshWallOcclusionPresentation()
     this.refreshRoofOcclusionPresentation()
@@ -1171,6 +1219,7 @@ export default class Sprite {
       this.firstAnimationAdvance = false
     }
     this.frame = index
+    this._isSingleFrameStage = spritesheet.totalFrames === 1
     if (this.iso.texture !== texture) this.setTexture(texture)
     const keys = this.generateKeys()
     this.stageKey = keys.stageKey
@@ -1195,6 +1244,7 @@ export default class Sprite {
   setFrameByKey(key: string) {
     const sprite = this.iso
     this.setTexture(key)
+    this._isSingleFrameStage = false
     this.frameKey = key
   }
 
@@ -1252,6 +1302,36 @@ export default class Sprite {
     sprite.isoY = y
     //lll(this.iso.offset)
     sprite.postUpdate()
+  }
+
+  /**
+   * Zero-Proxy-trap fast path for 1-frame static `Scenery`, `Container`, and `Portal` props after
+   * their initial frame advance. Preserves exact `totalElapsed` accumulation and `portalStateFrame`
+   * / `visible === false` early-outs without reading ECS Component Proxies every frame.
+   */
+  tryFastStaticTick(elapsed: number): boolean {
+    if (
+      this.loading ||
+      this.iso.destroyed ||
+      this.firstAnimationAdvance ||
+      (this.triggerFrame !== null && this.onTriggerFrame !== undefined) ||
+      !this.stageKey ||
+      !Number.isFinite(elapsed) ||
+      elapsed < 0
+    ) {
+      return false
+    }
+    const sheet = this.spritesheet
+    if (!sheet || sheet.totalFrames !== 1) {
+      this._isSingleFrameStage = false
+      return false
+    }
+    this._isSingleFrameStage = true
+    if (this.portalStateFrame !== undefined || !this.frameRate || this.iso.visible === false) {
+      return true
+    }
+    this.totalElapsed = Math.min(Number.MAX_SAFE_INTEGER, this.totalElapsed + elapsed)
+    return true
   }
 
   /**
@@ -1478,8 +1558,13 @@ const groundCullingTerrain = Sprite.prototype.refreshTerrainPresentation,
   groundCullingWall = Sprite.prototype.refreshWallOcclusionPresentation,
   groundCullingRoof = Sprite.prototype.refreshRoofOcclusionPresentation,
   groundCullingSetOffset = IsoSprite.prototype.setPresentationOffsetY,
-  groundCullingRead = Sprite.isOriginalGroundCullingSprite
+  groundCullingRead = Sprite.isOriginalGroundCullingSprite,
+  sceneCullingRead = Sprite.isCullableSceneSprite
 /** Exact known floor callback only. Unknown hooks/data remain uncullable. */
 export function canCullOriginalGroundSprite(iso: IsoSprite): boolean {
   return groundCullingRead(iso)
+}
+/** Admits verified original-ground floor sprites and callback-free static object sprites. */
+export function canCullSceneSprite(iso: IsoSprite): boolean {
+  return sceneCullingRead(iso)
 }

@@ -8,6 +8,7 @@ import type {
   Filter as PixiFilter,
 } from 'pixi.js'
 import type { LightProjectionAmbient } from '../shared/render/LightProjection'
+import { rendererProfile } from '../shared/profiler/runtime'
 import type { Pixels } from './TexturePixels'
 import { isRecord } from './SessionTypes'
 export interface LightDefinition {
@@ -402,6 +403,86 @@ export default class LightLayer {
   private maskDraw: InstanceType<typeof PIXI.Container>
   private maskDrawSprite: PixiSprite
   private composeFilter: LightComposeFilter
+  private rttCacheState: {
+    readonly width: number
+    readonly height: number
+    readonly revision: number
+    readonly worldLightsVisible: boolean
+    readonly lightCount: number
+    readonly a: number
+    readonly b: number
+    readonly c: number
+    readonly d: number
+    readonly tx: number
+    readonly ty: number
+  } | null = null
+  private rttLightSignature = new Float64Array(0)
+  private rttRenderCount = 0
+  private rttSkipCount = 0
+
+  private static readonly LIGHT_SIGNATURE_STRIDE = 14
+
+  private matchesCachedLightSignature(expectedCount: number): boolean {
+    if (this.ownedLights.size !== expectedCount) return false
+    const sig = this.rttLightSignature
+    if (sig.length < expectedCount * LightLayer.LIGHT_SIGNATURE_STRIDE) return false
+    let offset = 0
+    for (const entry of this.ownedLights.values()) {
+      const node = entry.sprite
+      const active = entry.snapshot.enabled && !node.destroyed && node.visible ? 1 : 0
+      const dark = entry.snapshot.dark ? -1 : 1
+      const texUid = node.texture?.uid ?? -1
+      if (
+        sig[offset] !== active ||
+        sig[offset + 1] !== dark ||
+        sig[offset + 2] !== node.position.x ||
+        sig[offset + 3] !== node.position.y ||
+        sig[offset + 4] !== node.scale.x ||
+        sig[offset + 5] !== node.scale.y ||
+        sig[offset + 6] !== node.skew.x ||
+        sig[offset + 7] !== node.skew.y ||
+        sig[offset + 8] !== node.rotation ||
+        sig[offset + 9] !== node.alpha ||
+        sig[offset + 10] !== node.tint ||
+        sig[offset + 11] !== node.anchor.x ||
+        sig[offset + 12] !== node.anchor.y ||
+        sig[offset + 13] !== texUid
+      ) {
+        return false
+      }
+      offset += LightLayer.LIGHT_SIGNATURE_STRIDE
+    }
+    return true
+  }
+
+  private captureLightSignature(): number {
+    const count = this.ownedLights.size
+    const needed = count * LightLayer.LIGHT_SIGNATURE_STRIDE
+    if (this.rttLightSignature.length < needed) {
+      this.rttLightSignature = new Float64Array(Math.max(needed, 16 * LightLayer.LIGHT_SIGNATURE_STRIDE))
+    }
+    const sig = this.rttLightSignature
+    let offset = 0
+    for (const entry of this.ownedLights.values()) {
+      const node = entry.sprite
+      sig[offset] = entry.snapshot.enabled && !node.destroyed && node.visible ? 1 : 0
+      sig[offset + 1] = entry.snapshot.dark ? -1 : 1
+      sig[offset + 2] = node.position.x
+      sig[offset + 3] = node.position.y
+      sig[offset + 4] = node.scale.x
+      sig[offset + 5] = node.scale.y
+      sig[offset + 6] = node.skew.x
+      sig[offset + 7] = node.skew.y
+      sig[offset + 8] = node.rotation
+      sig[offset + 9] = node.alpha
+      sig[offset + 10] = node.tint
+      sig[offset + 11] = node.anchor.x
+      sig[offset + 12] = node.anchor.y
+      sig[offset + 13] = node.texture?.uid ?? -1
+      offset += LightLayer.LIGHT_SIGNATURE_STRIDE
+    }
+    return count
+  }
 
   constructor({
     renderer,
@@ -876,86 +957,138 @@ export default class LightLayer {
 
   update() {
     if (this.destroyed) return
-    this.updateSampledTargets()
-    if (this.destroyed) return
-    const width = Math.max(1, Math.ceil(this.renderer.screen.width))
-    const height = Math.max(1, Math.ceil(this.renderer.screen.height))
-    const buffers: AmbientBuffer[] = [
-      {
-        ambient: this.ambient,
-        scene: this.lightScene,
-        background: this.background,
-        texture: this.texture,
-        compositionTexture: this.compositionTexture,
-        compositionSprite: this.compositionSprite,
-        copySprite: this.copySprite,
-        lightMapSprite: this.lightMapSprite,
-        filter: this.filter,
-      },
-      ...(this.indoorBuffer ? [this.indoorBuffer] : []),
-    ]
-    if (this.maskTexture.width !== width || this.maskTexture.height !== height) this.maskTexture.resize(width, height)
-    for (const buffer of buffers)
-      if (buffer.texture.width !== width || buffer.texture.height !== height) {
-        buffer.texture.resize(width, height)
-        buffer.compositionTexture.resize(width, height)
-        buffer.background.width = width
-        buffer.background.height = height
-      }
-    this.worldLights.setFromMatrix(this.viewport.getGlobalTransform())
-    this.maskDraw.setFromMatrix(this.viewport.getGlobalTransform())
-    const visible = this.worldLights.visible
-    this.worldLights.visible = false
+    const span = rendererProfile.begin('renderer', 'LightLayer update')
     try {
-      for (const buffer of buffers)
-        this.renderer.render({ container: buffer.scene, target: buffer.texture, clear: true })
-    } finally {
-      this.worldLights.visible = visible
-    }
-    const previous = new Map(buffers.map(buffer => [buffer, buffer.texture]))
-    // One ordered mask rasterization is shared by both ambient compositions.
-    // The modern direct-point clamp remains distinct from native buffered light.
-    for (const entry of this.ownedLights.values()) {
-      const node = entry.sprite
-      if (!entry.snapshot.enabled || node.destroyed || !node.visible) continue
-      const draw = this.maskDrawSprite
-      draw.texture = node.texture
-      draw.anchor.copyFrom(node.anchor)
-      draw.position.copyFrom(node.position)
-      draw.scale.copyFrom(node.scale)
-      draw.skew.copyFrom(node.skew)
-      draw.rotation = node.rotation
-      draw.alpha = node.alpha
-      draw.tint = 0xffffff
-      // Test the exact copied mask quad in the same viewport transform used by
-      // its render target. A strictly separated quad contributes zero pixels;
-      // tangencies and non-finite bounds retain the original render path.
-      const bounds = draw.getBounds()
+      this.updateSampledTargets()
+      if (this.destroyed) return
+      const width = Math.max(1, Math.ceil(this.renderer.screen.width))
+      const height = Math.max(1, Math.ceil(this.renderer.screen.height))
+      const transform = this.viewport.getGlobalTransform()
+      const cached = this.rttCacheState
       if (
-        [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].every(Number.isFinite) &&
-        (bounds.maxX < 0 || bounds.maxY < 0 || bounds.minX > width || bounds.minY > height)
-      )
-        continue
-      this.renderer.render({ container: this.maskDraw, target: this.maskTexture, clear: true })
-      this.composeFilter.contribution(node.tint, entry.snapshot.dark)
-      for (const buffer of buffers) {
-        const before = previous.get(buffer)!,
-          next = before === buffer.texture ? buffer.compositionTexture : buffer.texture
-        buffer.compositionSprite.texture = before
-        this.renderer.render({ container: buffer.compositionSprite, target: next, clear: true })
-        previous.set(buffer, next)
+        cached !== null &&
+        cached.width === width &&
+        cached.height === height &&
+        cached.revision === this.revision &&
+        cached.worldLightsVisible === this.worldLights.visible &&
+        cached.a === transform.a &&
+        cached.b === transform.b &&
+        cached.c === transform.c &&
+        cached.d === transform.d &&
+        cached.tx === transform.tx &&
+        cached.ty === transform.ty &&
+        this.maskTexture.width === width &&
+        this.maskTexture.height === height &&
+        this.texture.width === width &&
+        this.texture.height === height &&
+        this.compositionTexture.width === width &&
+        this.compositionTexture.height === height &&
+        (!this.indoorBuffer ||
+          (this.indoorBuffer.texture.width === width &&
+            this.indoorBuffer.texture.height === height &&
+            this.indoorBuffer.compositionTexture.width === width &&
+            this.indoorBuffer.compositionTexture.height === height)) &&
+        this.matchesCachedLightSignature(cached.lightCount)
+      ) {
+        this.rttSkipCount++
+        return
       }
+      const buffers: AmbientBuffer[] = [
+        {
+          ambient: this.ambient,
+          scene: this.lightScene,
+          background: this.background,
+          texture: this.texture,
+          compositionTexture: this.compositionTexture,
+          compositionSprite: this.compositionSprite,
+          copySprite: this.copySprite,
+          lightMapSprite: this.lightMapSprite,
+          filter: this.filter,
+        },
+        ...(this.indoorBuffer ? [this.indoorBuffer] : []),
+      ]
+      if (this.maskTexture.width !== width || this.maskTexture.height !== height) this.maskTexture.resize(width, height)
+      for (const buffer of buffers)
+        if (buffer.texture.width !== width || buffer.texture.height !== height) {
+          buffer.texture.resize(width, height)
+          buffer.compositionTexture.resize(width, height)
+          buffer.background.width = width
+          buffer.background.height = height
+        }
+      this.worldLights.setFromMatrix(transform)
+      this.maskDraw.setFromMatrix(transform)
+      const visible = this.worldLights.visible
+      this.worldLights.visible = false
+      try {
+        for (const buffer of buffers)
+          this.renderer.render({ container: buffer.scene, target: buffer.texture, clear: true })
+      } finally {
+        this.worldLights.visible = visible
+      }
+      const previous = new Map(buffers.map(buffer => [buffer, buffer.texture]))
+      // One ordered mask rasterization is shared by both ambient compositions.
+      // The modern direct-point clamp remains distinct from native buffered light.
+      for (const entry of this.ownedLights.values()) {
+        const node = entry.sprite
+        if (!entry.snapshot.enabled || node.destroyed || !node.visible) continue
+        const draw = this.maskDrawSprite
+        draw.texture = node.texture
+        draw.anchor.copyFrom(node.anchor)
+        draw.position.copyFrom(node.position)
+        draw.scale.copyFrom(node.scale)
+        draw.skew.copyFrom(node.skew)
+        draw.rotation = node.rotation
+        draw.alpha = node.alpha
+        draw.tint = 0xffffff
+        // Test the exact copied mask quad in the same viewport transform used by
+        // its render target. A strictly separated quad contributes zero pixels;
+        // tangencies and non-finite bounds retain the original render path.
+        const bounds = draw.getBounds()
+        if (
+          [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].every(Number.isFinite) &&
+          (bounds.maxX < 0 || bounds.maxY < 0 || bounds.minX > width || bounds.minY > height)
+        )
+          continue
+        this.renderer.render({ container: this.maskDraw, target: this.maskTexture, clear: true })
+        this.composeFilter.contribution(node.tint, entry.snapshot.dark)
+        for (const buffer of buffers) {
+          const before = previous.get(buffer)!,
+            next = before === buffer.texture ? buffer.compositionTexture : buffer.texture
+          buffer.compositionSprite.texture = before
+          this.renderer.render({ container: buffer.compositionSprite, target: next, clear: true })
+          previous.set(buffer, next)
+        }
+      }
+      for (const buffer of buffers)
+        if (previous.get(buffer) !== buffer.texture) {
+          buffer.copySprite.texture = previous.get(buffer)!
+          this.renderer.render({ container: buffer.copySprite, target: buffer.texture, clear: true })
+        }
+      const lightCount = this.captureLightSignature()
+      this.rttCacheState = {
+        width,
+        height,
+        revision: this.revision,
+        worldLightsVisible: this.worldLights.visible,
+        lightCount,
+        a: transform.a,
+        b: transform.b,
+        c: transform.c,
+        d: transform.d,
+        tx: transform.tx,
+        ty: transform.ty,
+      }
+      this.rttRenderCount++
+    } finally {
+      rendererProfile.end(span)
     }
-    for (const buffer of buffers)
-      if (previous.get(buffer) !== buffer.texture) {
-        buffer.copySprite.texture = previous.get(buffer)!
-        this.renderer.render({ container: buffer.copySprite, target: buffer.texture, clear: true })
-      }
   }
 
   get diagnostics() {
     return {
       rendered: this.worldLights.children.length,
+      rttRendered: this.rttRenderCount,
+      rttSkipped: this.rttSkipCount,
       targets: this.targets.size + this.sampledTargets.size,
       filteredTargets: this.targets.size,
       sampledTargets: this.sampledTargets.size,
@@ -986,6 +1119,7 @@ export default class LightLayer {
         }
       }
       this.skipped.length = 0
+      this.rttCacheState = null
       this.revision++
     } finally {
       this.clearing = false
@@ -996,6 +1130,7 @@ export default class LightLayer {
   destroy() {
     if (this.destroyed) return
     this.destroyed = true
+    this.rttCacheState = null
     for (const target of this.targets) {
       if (!target.destroyed) {
         target.filters = ((target.filters as PixiFilter[] | null) || []).filter(

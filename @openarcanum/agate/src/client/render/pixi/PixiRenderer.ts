@@ -59,10 +59,10 @@ export default class PixiRenderer extends BaseRenderer {
   }
   renderCurrentStageForObservers(): void {
     if (!this.isReady || this.stopped || this.postRenderListeners.size === 0) return
-    this.viewport.update(0)
-    this.viewportCulling.frame(this.clientEngine.map?.rootGroup, this.pixi.screen)
     const scene = this.clientEngine.scene
+    this.viewport.update(0)
     if (scene.roofLayer) scene.roofLayer.updateVisibility(this.clientEngine.player?.base.location)
+    this.viewportCulling.frame(this.clientEngine.map?.rootGroup, this.pixi.screen)
     if (scene.lightLayer) scene.lightLayer.update()
     scene.syncInstancedGroundLighting?.()
     this.renderer.render({ container: this.pixi.stage })
@@ -168,20 +168,20 @@ export default class PixiRenderer extends BaseRenderer {
       return // assets might not have been loaded yet
     }
 
-    for (const objId of Object.keys(this.sprites)) {
+    for (const objId in this.sprites) {
+      if (!Object.hasOwn(this.sprites, objId)) continue
       const objData = (this.gameEngine.world as unknown as { objects: Record<string, RenderObject> }).objects[objId]
       const sprite = this.sprites[objId]
 
       if (objData) {
         sprite.x = objData.position.x
         sprite.y = objData.position.y
-        sprite.rotation =
-          ((this.gameEngine.world as unknown as { objects: Record<string, RenderObject> }).objects[objId].angle *
-            Math.PI) /
-          180
+        sprite.rotation = (objData.angle * Math.PI) / 180
       }
     }
 
+    const scene = this.clientEngine.scene
+    if (scene.roofLayer) scene.roofLayer.updateVisibility(this.clientEngine.player?.base.location)
     const culling = rendererProfile.begin('renderer', 'Viewport and culling')
     try {
       this.viewport.update(dt)
@@ -189,8 +189,6 @@ export default class PixiRenderer extends BaseRenderer {
     } finally {
       rendererProfile.end(culling)
     }
-    const scene = this.clientEngine.scene
-    if (scene.roofLayer) scene.roofLayer.updateVisibility(this.clientEngine.player?.base.location)
     if (scene.lightLayer) scene.lightLayer.update()
     scene.syncInstancedGroundLighting?.()
     const floatingMap = this.clientEngine.map
@@ -206,6 +204,8 @@ export default class PixiRenderer extends BaseRenderer {
       this.lastInventoryProfileSession = rendererProfile.session
       const breakdown = this.clientEngine.scene?.collectSceneBreakdown?.()
       if (breakdown) {
+        // Keep frustum-culled nodes separate from disabledNodes so MicroProfiler's
+        // shadowed-disabled-geometry detector flags only genuinely hidden/retained nodes.
         this.profilerGpu.recordSceneInventory(
           {
             totalNodes: breakdown.totalNodes,
