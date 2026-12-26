@@ -135,8 +135,8 @@ export class VideoProfilerRecorder {
     readonly startedAtIso: string
     readonly startWallMs: number
     readonly startHostUs: number
-    readonly ffmpeg: ChildProcessWithoutNullStreams
-    readonly ffmpegExit: Promise<{ code: number | null; stderr: string }>
+    readonly ffmpeg: ChildProcessWithoutNullStreams | null
+    readonly ffmpegExit: Promise<{ code: number | null; stderr: string }> | null
     readonly frames: VideoFrameSample[]
     requestId: number
     droppedCaptures: number
@@ -216,6 +216,7 @@ export class VideoProfilerRecorder {
     readonly name?: string
     readonly fps?: number
     readonly maxDurationSec?: number
+    readonly captureVideo?: boolean
   }): Promise<{
     ok: true
     sessionId: string
@@ -224,6 +225,7 @@ export class VideoProfilerRecorder {
     videoMp4: string
     fps: number
     maxDurationSec: number
+    captureVideo: boolean
   }> {
     if (this.#active) {
       throw new Error(`Video+MicroProfiler recording "${this.#active.name}" is already active`)
@@ -248,53 +250,60 @@ export class VideoProfilerRecorder {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
     const name = sanitizeSlug(options?.name ?? `openarcanum-${stamp}`)
     const sessionId = `vp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+    const captureVideo = options?.captureVideo !== false
     const videoPath = path.join(targetDir, `${name}.mp4`)
 
     // Stream JPEG buffers straight into ffmpeg stdin with wallclock timestamps
     // so zero intermediate frames hit the SSD and output plays at exact 1.0x real time.
-    const ffmpeg = spawn(
-      'ffmpeg',
-      [
-        '-y',
-        '-loglevel',
-        'error',
-        '-use_wallclock_as_timestamps',
-        '1',
-        '-f',
-        'image2pipe',
-        '-vcodec',
-        'mjpeg',
-        '-i',
-        '-',
-        '-fps_mode',
-        'cfr',
-        '-r',
-        String(fps),
-        '-vf',
-        'pad=ceil(iw/2)*2:ceil(ih/2)*2',
-        '-c:v',
-        'libx264',
-        '-preset',
-        'veryfast',
-        '-crf',
-        '23',
-        '-pix_fmt',
-        'yuv420p',
-        '-movflags',
-        '+faststart',
-        videoPath,
-      ],
-      { stdio: ['pipe', 'pipe', 'pipe'] },
-    )
-
-    let stderrBuf = ''
-    ffmpeg.stderr.on('data', (chunk: Buffer) => {
-      if (stderrBuf.length < 4096) stderrBuf += chunk.toString('utf8')
-    })
-    const ffmpegExit = new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
-      ffmpeg.once('error', err => reject(err))
-      ffmpeg.once('close', code => resolve({ code, stderr: stderrBuf }))
-    })
+    // When captureVideo === false (--no-video), skip ffmpeg & capturePage() so uncapped
+    // GPU benchmarks suffer zero readback perturbation.
+    let ffmpeg: ChildProcessWithoutNullStreams | null = null
+    let ffmpegExit: Promise<{ code: number | null; stderr: string }> | null = null
+    if (captureVideo) {
+      const proc = spawn(
+        'ffmpeg',
+        [
+          '-y',
+          '-loglevel',
+          'error',
+          '-use_wallclock_as_timestamps',
+          '1',
+          '-f',
+          'image2pipe',
+          '-vcodec',
+          'mjpeg',
+          '-i',
+          '-',
+          '-fps_mode',
+          'cfr',
+          '-r',
+          String(fps),
+          '-vf',
+          'pad=ceil(iw/2)*2:ceil(ih/2)*2',
+          '-c:v',
+          'libx264',
+          '-preset',
+          'veryfast',
+          '-crf',
+          '23',
+          '-pix_fmt',
+          'yuv420p',
+          '-movflags',
+          '+faststart',
+          videoPath,
+        ],
+        { stdio: ['pipe', 'pipe', 'pipe'] },
+      )
+      ffmpeg = proc
+      let stderrBuf = ''
+      proc.stderr.on('data', (chunk: Buffer) => {
+        if (stderrBuf.length < 4096) stderrBuf += chunk.toString('utf8')
+      })
+      ffmpegExit = new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
+        proc.once('error', err => reject(err))
+        proc.once('close', code => resolve({ code, stderr: stderrBuf }))
+      })
+    }
 
     let reqId = 0
     const nextReq = () => ++reqId
@@ -415,7 +424,8 @@ export class VideoProfilerRecorder {
             tile: readonly [number, number] | null
           }>,
         ])
-        if (this.#active !== state || state.stopping || !state.ffmpeg.stdin.writable) return
+        if (this.#active !== state || state.stopping || !state.ffmpeg || !state.ffmpeg.stdin.writable) return
+        const ffmpegProc = state.ffmpeg
         const jpeg = image.toJPEG(88)
         const size = image.getSize()
         if (jpeg.byteLength === 0 || size.width <= 0 || size.height <= 0) return
@@ -434,11 +444,11 @@ export class VideoProfilerRecorder {
           playerTile: telemetry.tile,
         })
         await new Promise<void>((resolve, reject) => {
-          const ok = state.ffmpeg.stdin.write(jpeg, err => {
+          const ok = ffmpegProc.stdin.write(jpeg, err => {
             if (err) reject(err)
           })
           if (ok) resolve()
-          else state.ffmpeg.stdin.once('drain', resolve)
+          else ffmpegProc.stdin.once('drain', resolve)
         })
       } catch {
         state.droppedCaptures++
@@ -447,13 +457,15 @@ export class VideoProfilerRecorder {
       }
     }
 
-    // Capture frame 0 immediately so even short recordings have an initial keyframe
-    await captureOneFrame()
+    if (captureVideo) {
+      // Capture frame 0 immediately so even short recordings have an initial keyframe
+      await captureOneFrame()
 
-    const intervalMs = Math.max(33, Math.round(1000 / fps))
-    state.timer = setInterval(() => {
-      void captureOneFrame()
-    }, intervalMs)
+      const intervalMs = Math.max(33, Math.round(1000 / fps))
+      state.timer = setInterval(() => {
+        void captureOneFrame()
+      }, intervalMs)
+    }
     state.maxTimer = setTimeout(() => {
       if (this.#active === state && !state.stopping) {
         void this.stop('max-duration').catch(() => {})
@@ -469,6 +481,7 @@ export class VideoProfilerRecorder {
       videoMp4: videoPath,
       fps,
       maxDurationSec,
+      captureVideo,
     }
   }
 
@@ -558,12 +571,14 @@ export class VideoProfilerRecorder {
         }),
       ]).catch(() => {})
 
-      try {
-        if (state.ffmpeg.stdin.writable) state.ffmpeg.stdin.end()
-      } catch {}
-      const ffRes = await state.ffmpegExit
-      if (ffRes.code !== 0 && state.frames.length > 0) {
-        throw new Error(`ffmpeg exited with code ${ffRes.code}: ${ffRes.stderr}`)
+      if (state.ffmpeg && state.ffmpegExit) {
+        try {
+          if (state.ffmpeg.stdin.writable) state.ffmpeg.stdin.end()
+        } catch {}
+        const ffRes = await state.ffmpegExit
+        if (ffRes.code !== 0 && state.frames.length > 0) {
+          throw new Error(`ffmpeg exited with code ${ffRes.code}: ${ffRes.stderr}`)
+        }
       }
 
       const contexts: ProfilerContextSnapshot[] = []

@@ -93,6 +93,8 @@ import Math from '../shared/misc/Math'
 import IsoSprite from './isometric/Sprite'
 import Utils from '../shared/misc/Utils'
 import GfxPathBuilder from '../shared/assets/GfxPathBuilder'
+import { tryLoadUnifiedActorAtlasClip } from './ActorAtlasRuntime'
+import { tryLoadUnifiedWorldAtlasClip } from './WorldPropAtlasRuntime'
 
 import Spritesheet from './isometric/Spritesheet'
 import Vec2 from '../shared/misc/Vec2'
@@ -118,6 +120,9 @@ const spriteMetaCache = new WeakMap<AssetLoader, Map<string, Promise<SpriteMeta 
 const spriteStageDirsCache = new WeakMap<AssetLoader, Map<string, Promise<readonly string[]>>>()
 
 function loadCachedSpriteMeta(loader: AssetLoader, metaPath: string): Promise<SpriteMeta | null> {
+  if (!(loader.loadedAssets instanceof Map)) {
+    return loader.loadJsonFile(metaPath) as Promise<SpriteMeta | null>
+  }
   let map = spriteMetaCache.get(loader)
   if (!map) {
     map = new Map()
@@ -141,6 +146,15 @@ function loadCachedSpriteMeta(loader: AssetLoader, metaPath: string): Promise<Sp
 }
 
 function loadCachedStageNames(loader: AssetLoader, variantPath: string): Promise<readonly string[]> {
+  if (!(loader.loadedAssets instanceof Map)) {
+    return loader
+      .findDirs(variantPath)
+      .then(stageDirs =>
+        Array.isArray(stageDirs)
+          ? stageDirs.map(directory => directory.replace(/\\/g, '/').replace(/\/+$/, '').split('/').at(-1)!)
+          : [...stageDirs.keys()],
+      )
+  }
   let map = spriteStageDirsCache.get(loader)
   if (!map) {
     map = new Map()
@@ -528,7 +542,7 @@ export default class Sprite {
     this.loading = false
     this.frame = 0
 
-    let sprite = new IsoSprite(this.scene.isometric) as IsoSprite & { data: Sprite }
+    const sprite = new IsoSprite(this.scene.isometric) as IsoSprite & { data: Sprite }
     sprite.data = this
 
     this.iso = sprite
@@ -600,10 +614,10 @@ export default class Sprite {
    * @returns {PIXI.Point}
    */
   getGlobalPosition() {
-    let sprite = this.iso
+    const sprite = this.iso
 
-    let position = sprite.getGlobalPosition()
-    let bounds = this.iso.getBounds()
+    const position = sprite.getGlobalPosition()
+    const bounds = this.iso.getBounds()
     // position.x -= (sprite.width * sprite.anchor.x) / 2
     //position.y -= sprite.height
 
@@ -642,7 +656,7 @@ export default class Sprite {
    * @returns {*}
    */
   static createSpritesheet(descriptor: AtlasDescriptor): AtlasDescriptor & { spritesheet: Spritesheet } {
-    let spritesheet = Spritesheet.newSpritesheet(
+    const spritesheet = Spritesheet.newSpritesheet(
       descriptor.key,
       descriptor.image as HTMLImageElement | ImageBitmap,
       descriptor.meta as SpritesheetData,
@@ -856,104 +870,215 @@ export default class Sprite {
         this.#preparedClips.delete(preparedKey!)
         throw new Error('Prepared Sprite clip was invalidated before binding')
       }
-      const raw = prepared
-        ? prepared.metadata
-        : await loadCachedSpriteMeta(this.assetLoader, `${spritePath}/Meta.json`)
+      const unifiedActorPromise =
+        !prepared &&
+        visual.resourcePath === undefined &&
+        (type === Gfx.Types.Critter || type === Gfx.Types.Monster || type === Gfx.Types.UniqueNpc)
+          ? tryLoadUnifiedActorAtlasClip(this.assetLoader, path, visual, originalResource)
+          : null
+      const unifiedActor = unifiedActorPromise ? await unifiedActorPromise : null
       if (!current()) return
-      if (!raw) throw new Error(`Missing converted sprite: ${spritePath}/Meta.json`)
-      if (raw.stageCount !== undefined && raw.stageCount !== 1 && raw.stageCount !== 8)
-        throw new Error('Invalid sprite stageCount declaration')
-      if (
-        raw.sourceFlags !== undefined &&
-        (!Number.isInteger(raw.sourceFlags) || raw.sourceFlags < 0 || raw.sourceFlags > 0x3f)
-      )
-        throw new Error('Invalid sprite sourceFlags declaration')
-      if (
-        raw.stageCount !== undefined &&
-        raw.sourceFlags !== undefined &&
-        raw.stageCount !== (raw.sourceFlags & 1 ? 1 : 8)
-      )
-        throw new Error('Sprite stageCount disagrees with sourceFlags')
-      if (originalResource) {
-        if (raw.sourceFlags === undefined) throw new Error('Resolved original artwork requires valid sourceFlags')
-        if (raw.paletteSlots === undefined) throw new Error('Resolved original artwork requires declared paletteSlots')
-      }
-      // The original loader aliases absent directions to rotation0. Preserve
-      // requested actor direction so a later eight-direction animation uses it.
-      singleSourceRotation =
-        raw.stageCount === 1 ||
-        (raw.stageCount === undefined && raw.sourceFlags !== undefined && (raw.sourceFlags & 1) !== 0)
-      // Validate extension before any image load, including malformed metadata.
-      const imageExtension =
-        raw.imageExtension ?? (AGate.Const as { Sprite?: { DefaultExt?: string } })?.Sprite?.DefaultExt ?? 'gif'
-      if (!['gif', 'png'].includes(imageExtension))
-        throw new Error(`Unsupported sprite image extension: ${imageExtension}`)
-      // Original source resolvers record a proved palette alias in the final
-      // descriptor. Do not invent another alias while loading the atlas.
-      variant = selectPalette(visual, raw, type === Gfx.Types.Roof && !originalResource, !originalResource)
-      const variantPath = `${spritePath}/${variant}`,
-        keyPrefix = `${path}/${variant}`
-      if (prepared && variant !== prepared.variant) {
-        this.#preparedClips.delete(preparedKey!)
-        throw new Error('Prepared Sprite palette changed before binding')
-      }
-      const stageNames = prepared
-        ? Object.keys(prepared.stages)
-        : await loadCachedStageNames(this.assetLoader, variantPath)
+      const unifiedWorldPromise =
+        !prepared &&
+        !unifiedActor &&
+        (type === Gfx.Types.Wall ||
+          type === Gfx.Types.Scenery ||
+          type === Gfx.Types.Roof ||
+          type === Gfx.Types.Portal ||
+          type === Gfx.Types.Item ||
+          type === Gfx.Types.Container)
+          ? tryLoadUnifiedWorldAtlasClip(this.assetLoader, path, visual, originalResource, type === Gfx.Types.Roof)
+          : null
+      const unifiedWorld = unifiedWorldPromise ? await unifiedWorldPromise : null
       if (!current()) return
-      const loadedStages = await Promise.all(
-        stageNames.map(async stageName => {
-          const name = String(stageName),
-            assetKey = `${keyPrefix}/${name}`
-          const spritesheet =
-            prepared?.stages[name]?.spritesheet ??
-            this.getSpritesheetByKey(assetKey) ??
-            (await this.loadSpritesheet(assetKey, {
-              texture: `${variantPath}/${name}/Sprite.${imageExtension}`,
-              data: `${variantPath}/${name}/Stage.json`,
-              stageName: name,
-            }))
-          return { name, spritesheet }
-        }),
-      )
-      if (!current()) return
-      for (const entry of loadedStages) {
-        stages[entry.name] = entry
-      }
-      // A live direction change during this same object's load remains visible;
-      // identity/animation still use the captured descriptor and loaded path.
-      if (this.pendingDirection !== null) visual.stage = this.pendingDirection
-      else if (source === this.visualSource && source.stage !== undefined)
-        visual.stage = source.stage as string | number
-      const direction = singleSourceRotation
-        ? 'North'
-        : originalResource
-          ? String(visual.stage)
-          : type === Gfx.Types.Portal || type === Gfx.Types.Wall
-            ? 'North'
-            : String(visual.stage)
-      const sheet = stages[direction]?.spritesheet
-      if (!sheet) throw new Error(`Missing sprite direction: ${path}/${direction}`)
-      timing = spriteAnimationMetadata(raw, sheet.totalFrames)
-      // Door state may advance while metadata or atlases are pending. Commit
-      // the latest authoritative pose rather than the load's earlier capture.
-      if (type === Gfx.Types.Portal && this.portalStateFrame !== undefined) selectedFrame = this.portalStateFrame
-      if (!Number.isInteger(selectedFrame) || selectedFrame < 0 || selectedFrame >= sheet.totalFrames)
-        throw new Error(`Invalid sprite frame: ${selectedFrame}`)
-      // Every direction may be selected later without another metadata load.
-      for (const stage of Object.values(stages)) spriteAnimationMetadata(raw, stage.spritesheet!.totalFrames)
-      texture = sheet.getTextureByIndex(selectedFrame)
-      if (!texture) throw new Error(`Missing sprite atlas frame: ${path}/${direction}/${selectedFrame}`)
-      const metadata = Object.freeze({
-          ...raw,
-          ...(raw.paletteSlots ? { paletteSlots: Object.freeze([...raw.paletteSlots]) } : {}),
-        }),
-        capturedStages = Object.freeze(
+      if (unifiedActor) {
+        singleSourceRotation = unifiedActor.singleSourceRotation
+        variant = unifiedActor.variant
+        for (const [dirName, entry] of Object.entries(unifiedActor.stages)) {
+          stages[dirName] = entry
+        }
+        if (this.pendingDirection !== null) visual.stage = this.pendingDirection
+        else if (source === this.visualSource && source.stage !== undefined)
+          visual.stage = source.stage as string | number
+        const direction = singleSourceRotation ? 'North' : String(visual.stage)
+        const sheet = stages[direction]?.spritesheet
+        if (!sheet) throw new Error(`Missing sprite direction: ${path}/${direction}`)
+        timing = spriteAnimationMetadata(unifiedActor.metadata, sheet.totalFrames)
+        if (!Number.isInteger(selectedFrame) || selectedFrame < 0)
+          throw new Error(`Invalid sprite frame: ${selectedFrame}`)
+        if (selectedFrame >= sheet.totalFrames) selectedFrame = sheet.totalFrames - 1
+        for (const stage of Object.values(stages)) {
+          spriteAnimationMetadata(unifiedActor.metadata, stage.spritesheet!.totalFrames)
+        }
+        texture = sheet.getTextureByIndex(selectedFrame)
+        if (!texture) throw new Error(`Missing sprite atlas frame: ${path}/${direction}/${selectedFrame}`)
+        const metadata = Object.freeze({
+          ...unifiedActor.metadata,
+          paletteSlots: Object.freeze([...unifiedActor.metadata.paletteSlots]),
+        })
+        const capturedStages = Object.freeze(
           Object.fromEntries(Object.entries(stages).map(([name, stage]) => [name, Object.freeze({ ...stage })])),
         )
-      materialized =
-        prepared ??
-        Object.freeze({ scene: this.scene, loader: this.assetLoader, path, variant, metadata, stages: capturedStages })
+        materialized = Object.freeze({
+          scene: this.scene,
+          loader: this.assetLoader,
+          path,
+          variant,
+          metadata,
+          stages: capturedStages,
+        })
+      } else if (unifiedWorld) {
+        singleSourceRotation = unifiedWorld.singleSourceRotation
+        variant = unifiedWorld.variant
+        for (const [dirName, entry] of Object.entries(unifiedWorld.stages)) {
+          stages[dirName] = entry
+        }
+        if (this.pendingDirection !== null) visual.stage = this.pendingDirection
+        else if (source === this.visualSource && source.stage !== undefined)
+          visual.stage = source.stage as string | number
+        const direction = singleSourceRotation
+          ? 'North'
+          : originalResource
+            ? String(visual.stage)
+            : type === Gfx.Types.Portal || type === Gfx.Types.Wall
+              ? 'North'
+              : String(visual.stage)
+        const sheet = stages[direction]?.spritesheet
+        if (!sheet) throw new Error(`Missing sprite direction: ${path}/${direction}`)
+        timing = spriteAnimationMetadata(unifiedWorld.metadata, sheet.totalFrames)
+        if (type === Gfx.Types.Portal && this.portalStateFrame !== undefined) selectedFrame = this.portalStateFrame
+        if (!Number.isInteger(selectedFrame) || selectedFrame < 0 || selectedFrame >= sheet.totalFrames)
+          throw new Error(`Invalid sprite frame: ${selectedFrame}`)
+        for (const stage of Object.values(stages)) {
+          spriteAnimationMetadata(unifiedWorld.metadata, stage.spritesheet!.totalFrames)
+        }
+        texture = sheet.getTextureByIndex(selectedFrame)
+        if (!texture) throw new Error(`Missing sprite atlas frame: ${path}/${direction}/${selectedFrame}`)
+        const metadata = Object.freeze({
+          ...unifiedWorld.metadata,
+          ...(unifiedWorld.metadata.paletteSlots
+            ? { paletteSlots: Object.freeze([...unifiedWorld.metadata.paletteSlots]) }
+            : {}),
+        })
+        const capturedStages = Object.freeze(
+          Object.fromEntries(Object.entries(stages).map(([name, stage]) => [name, Object.freeze({ ...stage })])),
+        )
+        materialized = Object.freeze({
+          scene: this.scene,
+          loader: this.assetLoader,
+          path,
+          variant,
+          metadata,
+          stages: capturedStages,
+        })
+      } else {
+        const raw = prepared
+          ? prepared.metadata
+          : await loadCachedSpriteMeta(this.assetLoader, `${spritePath}/Meta.json`)
+        if (!current()) return
+        if (!raw) throw new Error(`Missing converted sprite: ${spritePath}/Meta.json`)
+        if (raw.stageCount !== undefined && raw.stageCount !== 1 && raw.stageCount !== 8)
+          throw new Error('Invalid sprite stageCount declaration')
+        if (
+          raw.sourceFlags !== undefined &&
+          (!Number.isInteger(raw.sourceFlags) || raw.sourceFlags < 0 || raw.sourceFlags > 0x3f)
+        )
+          throw new Error('Invalid sprite sourceFlags declaration')
+        if (
+          raw.stageCount !== undefined &&
+          raw.sourceFlags !== undefined &&
+          raw.stageCount !== (raw.sourceFlags & 1 ? 1 : 8)
+        )
+          throw new Error('Sprite stageCount disagrees with sourceFlags')
+        if (originalResource) {
+          if (raw.sourceFlags === undefined) throw new Error('Resolved original artwork requires valid sourceFlags')
+          if (raw.paletteSlots === undefined)
+            throw new Error('Resolved original artwork requires declared paletteSlots')
+        }
+        // The original loader aliases absent directions to rotation0. Preserve
+        // requested actor direction so a later eight-direction animation uses it.
+        singleSourceRotation =
+          raw.stageCount === 1 ||
+          (raw.stageCount === undefined && raw.sourceFlags !== undefined && (raw.sourceFlags & 1) !== 0)
+        // Validate extension before any image load, including malformed metadata.
+        const imageExtension =
+          raw.imageExtension ?? (AGate.Const as { Sprite?: { DefaultExt?: string } })?.Sprite?.DefaultExt ?? 'gif'
+        if (!['gif', 'png'].includes(imageExtension))
+          throw new Error(`Unsupported sprite image extension: ${imageExtension}`)
+        // Original source resolvers record a proved palette alias in the final
+        // descriptor. Do not invent another alias while loading the atlas.
+        variant = selectPalette(visual, raw, type === Gfx.Types.Roof && !originalResource, !originalResource)
+        const variantPath = `${spritePath}/${variant}`,
+          keyPrefix = `${path}/${variant}`
+        if (prepared && variant !== prepared.variant) {
+          this.#preparedClips.delete(preparedKey!)
+          throw new Error('Prepared Sprite palette changed before binding')
+        }
+        const stageNames = prepared
+          ? Object.keys(prepared.stages)
+          : await loadCachedStageNames(this.assetLoader, variantPath)
+        if (!current()) return
+        const loadedStages = await Promise.all(
+          stageNames.map(async stageName => {
+            const name = String(stageName),
+              assetKey = `${keyPrefix}/${name}`
+            const spritesheet =
+              prepared?.stages[name]?.spritesheet ??
+              this.getSpritesheetByKey(assetKey) ??
+              (await this.loadSpritesheet(assetKey, {
+                texture: `${variantPath}/${name}/Sprite.${imageExtension}`,
+                data: `${variantPath}/${name}/Stage.json`,
+                stageName: name,
+              }))
+            return { name, spritesheet }
+          }),
+        )
+        if (!current()) return
+        for (const entry of loadedStages) {
+          stages[entry.name] = entry
+        }
+        // A live direction change during this same object's load remains visible;
+        // identity/animation still use the captured descriptor and loaded path.
+        if (this.pendingDirection !== null) visual.stage = this.pendingDirection
+        else if (source === this.visualSource && source.stage !== undefined)
+          visual.stage = source.stage as string | number
+        const direction = singleSourceRotation
+          ? 'North'
+          : originalResource
+            ? String(visual.stage)
+            : type === Gfx.Types.Portal || type === Gfx.Types.Wall
+              ? 'North'
+              : String(visual.stage)
+        const sheet = stages[direction]?.spritesheet
+        if (!sheet) throw new Error(`Missing sprite direction: ${path}/${direction}`)
+        timing = spriteAnimationMetadata(raw, sheet.totalFrames)
+        // Door state may advance while metadata or atlases are pending. Commit
+        // the latest authoritative pose rather than the load's earlier capture.
+        if (type === Gfx.Types.Portal && this.portalStateFrame !== undefined) selectedFrame = this.portalStateFrame
+        if (!Number.isInteger(selectedFrame) || selectedFrame < 0 || selectedFrame >= sheet.totalFrames)
+          throw new Error(`Invalid sprite frame: ${selectedFrame}`)
+        // Every direction may be selected later without another metadata load.
+        for (const stage of Object.values(stages)) spriteAnimationMetadata(raw, stage.spritesheet!.totalFrames)
+        texture = sheet.getTextureByIndex(selectedFrame)
+        if (!texture) throw new Error(`Missing sprite atlas frame: ${path}/${direction}/${selectedFrame}`)
+        const metadata = Object.freeze({
+            ...raw,
+            ...(raw.paletteSlots ? { paletteSlots: Object.freeze([...raw.paletteSlots]) } : {}),
+          }),
+          capturedStages = Object.freeze(
+            Object.fromEntries(Object.entries(stages).map(([name, stage]) => [name, Object.freeze({ ...stage })])),
+          )
+        materialized =
+          prepared ??
+          Object.freeze({
+            scene: this.scene,
+            loader: this.assetLoader,
+            path,
+            variant,
+            metadata,
+            stages: capturedStages,
+          })
+      }
     }
     if (!current()) return
     this.#loadedClip = materialized
@@ -986,7 +1111,7 @@ export default class Sprite {
    */
   generateKeys(): { stageKey: string; frameKey: string } {
     let frameKey, stageKey
-    let currentPath = `${this.path}/${this.variant}`
+    const currentPath = `${this.path}/${this.variant}`
 
     switch (this.type) {
       case Gfx.Types.Tile:
@@ -1068,7 +1193,7 @@ export default class Sprite {
    * @param key
    */
   setFrameByKey(key: string) {
-    let sprite = this.iso
+    const sprite = this.iso
     this.setTexture(key)
     this.frameKey = key
   }
@@ -1109,7 +1234,7 @@ export default class Sprite {
    */
   move(x: number, y: number) {
     //let delta = (elapsed % 1001) / 1000;
-    let sprite = this.iso
+    const sprite = this.iso
 
     //lll('iso move', x ,y )
     sprite.isoMove(x, y)
@@ -1122,7 +1247,7 @@ export default class Sprite {
    * @param y
    */
   setPosition(x: number, y: number) {
-    let sprite = this.iso
+    const sprite = this.iso
     sprite.isoX = x
     sprite.isoY = y
     //lll(this.iso.offset)
@@ -1217,7 +1342,7 @@ export default class Sprite {
    * @param name
    */
   setPipeline(name: string) {
-    let sprite = this.iso
+    const sprite = this.iso
     throw new Error(`Named pipelines are unsupported by the Pixi renderer: ${name}`)
   }
 
@@ -1227,7 +1352,7 @@ export default class Sprite {
    * @returns {*}
    */
   getSpritesheetByKey(key: string): Spritesheet | undefined {
-    let descriptor = this.assetLoader.getCachedAsset(key) as AtlasDescriptor | undefined
+    const descriptor = this.assetLoader.getCachedAsset(key) as AtlasDescriptor | undefined
     if (!descriptor) {
       //lll(`Sprite not in cache!`, key)
       return
@@ -1297,13 +1422,13 @@ export default class Sprite {
     //  console.log(x, y, z, offset)
 
     if (this.type === Gfx.Types.Tile && this.meta.resourcePath === undefined) {
-      let { stageKey, frameKey } = this.generateKeys()
+      const { stageKey, frameKey } = this.generateKeys()
       //lll(`tile`, frameKey)
       this.setFrameByKey(frameKey)
     } else {
     }
 
-    let sprite = this.iso
+    const sprite = this.iso
     sprite.addToContainer(target, x, y, z, this.offset)
 
     sprite.eventMode = 'static'
@@ -1326,7 +1451,7 @@ export default class Sprite {
   onResourceLoaded(descriptor: AtlasDescriptor, firstTime?: boolean) {
     // let stageName = Utils.getFileName(descriptor.key)
 
-    let stage = this.stages[descriptor.stageName!]
+    const stage = this.stages[descriptor.stageName!]
     if (!stage) {
       lll(`No stage`)
     }

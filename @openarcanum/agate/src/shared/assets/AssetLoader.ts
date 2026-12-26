@@ -8,9 +8,9 @@ import StreamZip from 'node-stream-zip'
 import { OamodArchiveReader } from '../modules/OamodArchive'
 import {
   RuntimeFlatBufferCache,
+  SectorFlatBufferView,
   type AtlasStageFlatBufferView,
   type KeyValueBankFlatBufferView,
-  type SectorFlatBufferView,
 } from '../cache/RuntimeFlatBufferCache'
 import { authorityProfile, rendererProfile } from '../profiler/runtime'
 export interface AssetDescriptor {
@@ -41,6 +41,7 @@ interface DesktopAssetBridge {
   initialize(): Promise<void>
   readFile(paths: string | readonly string[]): Promise<Uint8Array | null>
   readFiles?(paths: readonly string[]): Promise<readonly (Uint8Array | null)[]>
+  loadSectorFlatBufferBytes?(sectorPath: string): Promise<Uint8Array | null>
   exists(path: string): Promise<boolean>
   listEntries(dir: string): Promise<{ readonly files: readonly string[]; readonly dirs: readonly string[] }>
 }
@@ -134,21 +135,21 @@ export default class AssetLoader {
 
     this.queueRunning = true
 
-    let length = this.preloadAssets.length
+    const length = this.preloadAssets.length
     //if (length > 1000) {
     //  length = 1000
     //}
 
-    let queue = this.preloadAssets.splice(0, length)
+    const queue = this.preloadAssets.splice(0, length)
 
     lll(`Starting queue`, length)
 
-    let loadedAssets: Record<string, QueueItem[]> = {}
-    let loadPromises: Promise<AssetDescriptor | null>[] = []
-    for (let item of queue) {
-      let { descriptor, target } = item
+    const loadedAssets: Record<string, QueueItem[]> = {}
+    const loadPromises: Promise<AssetDescriptor | null>[] = []
+    for (const item of queue) {
+      const { descriptor, target } = item
 
-      let { key } = descriptor
+      const { key } = descriptor
 
       if (this.loadedAssets.has(key)) {
         // asset with key already loaded
@@ -168,16 +169,16 @@ export default class AssetLoader {
     Promise.all(loadPromises).then(assetsList => {
       //lll(`assets, `, assetsList)
       let total = 0
-      for (let asset of assetsList) {
+      for (const asset of assetsList) {
         if (!asset) continue
-        let { key } = asset
+        const { key } = asset
         this.loadedAssets.set(key, asset)
 
-        let items = loadedAssets[key]
-        let item = items.shift()!
+        const items = loadedAssets[key]
+        const item = items.shift()!
         this.notityTarget(item.descriptor, item.target, true)
 
-        for (let item of items) {
+        for (const item of items) {
           this.notityTarget(item.descriptor, item.target)
         }
         total++
@@ -202,7 +203,7 @@ export default class AssetLoader {
     return new Promise<StreamZip>((resolve, reject) => {
       lll(`Loading archive: ${file}`)
 
-      let zip = new StreamZip({
+      const zip = new StreamZip({
         file: file,
         storeEntries: false,
         skipEntryNameValidation: true,
@@ -215,11 +216,11 @@ export default class AssetLoader {
 
         //console.log(`Read entry ${entry.name}`);
 
-        let parts = entry.name.split(`/`)
+        const parts = entry.name.split(`/`)
         let parent = this.archiveEntries
 
         for (let i = 0; i < parts.length; i++) {
-          let part = parts[i]
+          const part = parts[i]
 
           if (i + 1 === parts.length) {
             if (parent.has(part)) {
@@ -260,11 +261,11 @@ export default class AssetLoader {
       return
     }
     if (this.archiveEntries) return
-    let archivesDir = AGate.getAppPath(`archives/`)
+    const archivesDir = AGate.getAppPath(`archives/`)
     const appRoot = path.resolve(AGate.getAppPath(''))
     this.fbCache = new RuntimeFlatBufferCache({ cacheDirectory: path.join(appRoot, '.fbcache') })
 
-    let oamodFiles = (await this.findFiles(archivesDir, `.oamod`)) as string[]
+    const oamodFiles = (await this.findFiles(archivesDir, `.oamod`)) as string[]
     for (const oamodFile of oamodFiles) {
       try {
         this.oamodArchives.push(OamodArchiveReader.openSync(oamodFile))
@@ -273,15 +274,15 @@ export default class AssetLoader {
       }
     }
 
-    let files = (await this.findFiles(archivesDir, `.zip`)) as string[]
+    const files = (await this.findFiles(archivesDir, `.zip`)) as string[]
 
     this.archiveEntries = new Map()
 
     for (let i = 0; i < files.length; i++) {
-      let file = files[i]
+      const file = files[i]
 
-      let zipId = this.archives.length
-      let zip = await this.processArchive(file, zipId)
+      const zipId = this.archives.length
+      const zip = await this.processArchive(file, zipId)
       this.archives.push(zip)
     }
   }
@@ -299,13 +300,13 @@ export default class AssetLoader {
 
     let loaded = 0
     for (let i = 0; i < list.length; i++) {
-      let descriptor = list[i]
+      const descriptor = list[i]
 
       if (descriptor == null) {
         continue
       }
 
-      let result = await this.loadAsset(descriptor)
+      const result = await this.loadAsset(descriptor)
       if (result) {
         onLoaded(descriptor)
       }
@@ -473,7 +474,7 @@ export default class AssetLoader {
         }
       }
     } else {
-      let filePath = AGate.getAppPath(src)
+      const filePath = AGate.getAppPath(src)
       if (this.mayExistOnLooseDisk(filePath) && this.isFileExists(filePath)) {
         return this.loadFileFromDisk(filePath, encoding)
       }
@@ -508,8 +509,8 @@ export default class AssetLoader {
       //console.log(`Loaded file from zip: ${src}`);
 
       try {
-        let entry = result //[0];
-        let archive = this.archives[entry.zipId]
+        const entry = result //[0];
+        const archive = this.archives[entry.zipId]
 
         const data = archive.entryDataSync(entry)
 
@@ -580,7 +581,7 @@ export default class AssetLoader {
     //var data = fs.readFileSync(src).toString("base64")
     //return util.format("data:%s;base64,%s", mime.lookup(src), data)
 
-    let blob = await this.loadFileToBlob(src)
+    const blob = await this.loadFileToBlob(src)
     return URL.createObjectURL(blob)
   }
 
@@ -691,7 +692,7 @@ export default class AssetLoader {
           }
         }
       }
-      let data = await this.loadFile(filePath)
+      const data = await this.loadFile(filePath)
       if (!data) {
         return null
       }
@@ -809,9 +810,19 @@ export default class AssetLoader {
     return await Promise.all(filePaths.map(filePath => this.loadJsonFile(filePath)))
   }
 
+  canLoadSectorFlatBuffer(): boolean {
+    return Boolean(this.fbCache || getDesktopAssetBridge()?.loadSectorFlatBufferBytes)
+  }
+
   /** Compiles/reads a Sector.json into the runtime FlatBuffers binary cache for O(1) tile walkability & struct seeks. */
   async loadSectorFlatBuffer(sectorJsonPath: string): Promise<SectorFlatBufferView | null> {
-    if (!this.fbCache || getDesktopAssetBridge()) return null
+    const bridge = getDesktopAssetBridge()
+    if (bridge) {
+      if (typeof bridge.loadSectorFlatBufferBytes !== 'function') return null
+      const bytes = await bridge.loadSectorFlatBufferBytes(sectorJsonPath).catch(() => null)
+      return bytes ? new SectorFlatBufferView(bytes) : null
+    }
+    if (!this.fbCache) return null
     const raw = await this.loadFile(sectorJsonPath)
     if (!raw) return null
     const buf = typeof raw === 'string' ? Buffer.from(raw, 'utf8') : raw
@@ -874,7 +885,7 @@ export default class AssetLoader {
    * @returns {Promise<Object>}
    */
   async loadAsset(descriptor: AssetDescriptor, target?: AssetTarget | null): Promise<AssetDescriptor> {
-    let cached = this.getCachedAsset(descriptor.key)
+    const cached = this.getCachedAsset(descriptor.key)
     if (cached != null) {
       Object.assign(descriptor, cached)
 
@@ -1030,7 +1041,7 @@ export default class AssetLoader {
       return null
     }
 
-    let parts = what.split(`/`) // split to folders and files
+    const parts = what.split(`/`) // split to folders and files
 
     let partsCount = parts.length
     if (what.endsWith(`/`)) {
@@ -1040,9 +1051,9 @@ export default class AssetLoader {
     let parent = this.archiveEntries
 
     for (let i = 0; i < partsCount; i++) {
-      let part = parts[i]
+      const part = parts[i]
 
-      let item = parent.get(part)
+      const item = parent.get(part)
       if (!item) {
         // Missing archive members are normal with loose-file overlays. The
         // calling loader reports an error if every supplier is unavailable.
@@ -1055,8 +1066,8 @@ export default class AssetLoader {
         }
 
         //console.log(what)
-        let result = new Map()
-        for (let [key, value] of item as ArchiveDirectory) {
+        const result = new Map()
+        for (const [key, value] of item as ArchiveDirectory) {
           if (filter.exec(key)) {
             result.set(key, value)
           }

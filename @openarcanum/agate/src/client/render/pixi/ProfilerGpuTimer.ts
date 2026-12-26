@@ -1,74 +1,114 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {
+  attachUniversalGpuDiagnostics,
+  type GpuBandwidthTotals,
+  type GpuFrameBandwidthSample,
+  type GpuLiveTextureSnapshot,
+  type SceneResourceInventory,
+  type UniversalGpuDiagnosticsHandle,
+} from '@zetta-app/microprofiler'
 import { rendererProfile } from '../../../shared/profiler/runtime'
 
-/** Samples elapsed GPU work without waiting on an outstanding query. */
-export default class ProfilerGpuTimer {
-  #gl?: WebGL2RenderingContext
-  #session?: string
-  #extension?: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }
-  #pending: WebGLQuery[] = []
-  #active?: WebGLQuery
-  #frame = 0
+export interface GpuDiagnosticsTelemetrySnapshot {
+  readonly backend: 'none' | 'webgl2' | 'webgpu'
+  readonly rendererName: string
+  readonly timerSupported: boolean
+  readonly latestGpuDurationMs: number | null
+  readonly lastFrame: GpuFrameBandwidthSample | null
+  readonly totals: GpuBandwidthTotals | null
+  readonly liveTextures: GpuLiveTextureSnapshot | null
+}
 
-  begin(gl: WebGLRenderingContext | WebGL2RenderingContext): void {
-    if (!rendererProfile.recording) {
-      if (this.#session) this.dispose()
-      return
+/**
+ * Universal WebGPU (`timestamp-query` + `GPUDevice` + `GPUQueue`) and WebGL2
+ * (`EXT_disjoint_timer_query_webgl2` + context) GPU pipeline & timer diagnostics.
+ */
+export default class ProfilerGpuTimer {
+  #handle: UniversalGpuDiagnosticsHandle | null = null
+  #attachedRenderer: object | null = null
+  #rendererName = 'unknown'
+  #lastFrame: GpuFrameBandwidthSample | null = null
+
+  attachRenderer(pixiRenderer: object | null | undefined): void {
+    if (!pixiRenderer || typeof pixiRenderer !== 'object') return
+    if (this.#attachedRenderer === pixiRenderer && this.#handle) return
+    this.dispose()
+    const candidate = pixiRenderer as {
+      name?: string
+      gpu?: { device?: object | null; queue?: object | null }
+      gl?: object | null
     }
-    if (this.#session !== rendererProfile.session || (this.#gl !== gl && 'beginQuery' in gl)) {
-      this.dispose()
-      this.#session = rendererProfile.session
-      this.#gl = 'beginQuery' in gl ? gl : undefined
-      this.#extension = this.#gl?.getExtension('EXT_disjoint_timer_query_webgl2') ?? undefined
-      rendererProfile.counter('gpu', 'Timer available', Number(!!this.#extension), 'count')
-    }
-    const context = this.#gl,
-      extension = this.#extension
-    if (!extension || !context || context.isContextLost()) return
-    if (context.getParameter(extension.GPU_DISJOINT_EXT)) {
-      for (const query of this.#pending) context.deleteQuery(query)
-      this.#pending.length = 0
-      rendererProfile.counter('gpu', 'Disjoint sample', 1, 'count')
-    } else
-      while (this.#pending.length && context.getQueryParameter(this.#pending[0]!, context.QUERY_RESULT_AVAILABLE)) {
-        const query = this.#pending.shift()!
-        rendererProfile.counter(
-          'gpu',
-          'Draw GPU duration',
-          Number(context.getQueryParameter(query, context.QUERY_RESULT)) / 1_000_000,
-          'ms',
-        )
-        context.deleteQuery(query)
-      }
-    if (
-      ++this.#frame % 4 !== 0 ||
-      this.#pending.length >= 8 ||
-      context.getQuery(extension.TIME_ELAPSED_EXT, context.CURRENT_QUERY)
-    )
-      return
-    const query = context.createQuery()
-    if (query) {
-      context.beginQuery(extension.TIME_ELAPSED_EXT, query)
-      this.#active = query
-    }
+    const gpuDevice = candidate.gpu?.device ?? null
+    const gl = !gpuDevice && candidate.gl ? candidate.gl : null
+    if (!gpuDevice && !gl) return
+    this.#attachedRenderer = pixiRenderer
+    this.#rendererName = typeof candidate.name === 'string' ? candidate.name : gpuDevice ? 'webgpu' : 'webgl'
+    this.#handle = attachUniversalGpuDiagnostics({
+      sink: rendererProfile,
+      gpuDevice,
+      gl,
+      enableHardwareTimer: true,
+      timerOptions: {
+        sampleEveryNFrames: 2,
+      },
+    })
   }
 
-  end(): void {
-    if (this.#active && this.#gl && this.#extension) {
-      this.#gl.endQuery(this.#extension.TIME_ELAPSED_EXT)
-      this.#pending.push(this.#active)
-      this.#active = undefined
+  beginFrame(pixiRenderer?: object | null): void {
+    if (pixiRenderer && this.#attachedRenderer !== pixiRenderer) {
+      this.attachRenderer(pixiRenderer)
+    }
+    this.#handle?.beginFrame()
+  }
+
+  endFrame(frameId?: number): void {
+    if (!this.#handle) return
+    this.#lastFrame = this.#handle.tracker.frameSnapshot()
+    this.#handle.endFrame(frameId)
+  }
+
+  recordSceneInventory(inventory: SceneResourceInventory, frameId?: number): void {
+    if (!this.#handle) return
+    const liveTex = this.#handle.tracker.liveTextureSnapshot()
+    this.#handle.tracker.recordSceneInventory(
+      {
+        ...inventory,
+        totalTextures: inventory.totalTextures ?? (liveTex.liveTextures > 0 ? liveTex.liveTextures : undefined),
+        estimatedVramBytes:
+          inventory.estimatedVramBytes ??
+          (liveTex.estimatedTextureVramBytes > 0 ? liveTex.estimatedTextureVramBytes : undefined),
+      },
+      frameId,
+    )
+  }
+
+  getTelemetrySnapshot(): GpuDiagnosticsTelemetrySnapshot {
+    if (!this.#handle) {
+      return {
+        backend: 'none',
+        rendererName: this.#rendererName,
+        timerSupported: false,
+        latestGpuDurationMs: null,
+        lastFrame: null,
+        totals: null,
+        liveTextures: null,
+      }
+    }
+    return {
+      backend: this.#handle.timer.backend,
+      rendererName: this.#rendererName,
+      timerSupported: this.#handle.timer.isSupported,
+      latestGpuDurationMs: this.#handle.timer.latestDurationMs,
+      lastFrame: this.#lastFrame,
+      totals: this.#handle.tracker.totalsSnapshot(),
+      liveTextures: this.#handle.tracker.liveTextureSnapshot(),
     }
   }
 
   dispose(): void {
-    if (!this.#session) return
-    this.end()
-    for (const query of this.#pending) this.#gl?.deleteQuery(query)
-    this.#pending.length = 0
-    this.#gl = undefined
-    this.#session = undefined
-    this.#extension = undefined
-    this.#frame = 0
+    this.#handle?.restore()
+    this.#handle = null
+    this.#attachedRenderer = null
+    this.#lastFrame = null
   }
 }

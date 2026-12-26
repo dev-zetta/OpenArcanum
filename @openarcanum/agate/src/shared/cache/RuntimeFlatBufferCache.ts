@@ -24,7 +24,7 @@ import path from 'node:path'
  *      eviction caps total disk cache usage.
  */
 
-export const FB_CACHE_SCHEMA_VERSION = 1 as const
+export const FB_CACHE_SCHEMA_VERSION = 2 as const
 export const FB_SECTOR_IDENTIFIER = 'OASC' // OpenArcanum Sector Cache
 export const FB_STAGE_IDENTIFIER = 'OAST' // OpenArcanum Atlas Stage Cache
 export const FB_KV_BANK_IDENTIFIER = 'OAKV' // OpenArcanum Sorted Key-Value Table (Prototypes / Entities / Rules)
@@ -276,6 +276,11 @@ export class FlatBufferArena {
 export interface SectorTileStructView {
   readonly blocked: boolean
   readonly outdoor: boolean
+  readonly flipped: boolean
+  readonly isFacade: boolean
+  readonly isBlackYall: boolean
+  readonly palette: number
+  readonly frame: number
   readonly originalArtId: number
   readonly resourcePath: string
 }
@@ -313,9 +318,18 @@ export class SectorFlatBufferView {
     this.#stringVecField = fb.fieldOffset(root, 5)
   }
 
+  get rawBytes(): Uint8Array {
+    return this.#fb.bytes
+  }
+
   get sourceSha256(): string {
     const digest = this.#fb.readByteVectorField(this.#root, 1)
-    return digest ? Buffer.from(digest).toString('hex') : ''
+    if (!digest) return ''
+    let hex = ''
+    for (let i = 0; i < digest.length; i++) {
+      hex += digest[i]!.toString(16).padStart(2, '0')
+    }
+    return hex
   }
 
   get tileCount(): number {
@@ -340,21 +354,60 @@ export class SectorFlatBufferView {
     return s
   }
 
-  /** O(1) 8-byte struct seek into the 64x64 transposed runtime tile grid. */
+  /** O(1) 12-byte struct seek into the 64x64 transposed runtime tile grid. */
   readTile(tx: number, ty: number): SectorTileStructView | null {
     if (tx < 0 || tx >= 64 || ty < 0 || ty >= 64) return null
     const idx = ty * 64 + tx
     if (idx >= this.#tileCount) return null
-    const off = this.#tilesDataStart + idx * 8
+    const off = this.#tilesDataStart + idx * 12
     const flags = this.#fb.view.getUint8(off)
     if ((flags & 0x80) === 0) return null // absent tile
+    const palette = this.#fb.view.getUint8(off + 1)
     const strIdx = this.#fb.view.getUint16(off + 2, true)
     const artId = this.#fb.view.getUint32(off + 4, true)
+    const frame = this.#fb.view.getUint16(off + 8, true)
     return {
       blocked: (flags & 1) !== 0,
       outdoor: (flags & 2) !== 0,
+      flipped: (flags & 4) !== 0,
+      isFacade: (flags & 8) !== 0,
+      isBlackYall: (flags & 16) !== 0,
+      palette,
+      frame,
       originalArtId: artId,
       resourcePath: this.#getString(strIdx),
+    }
+  }
+
+  /**
+   * Zero-allocation fast scan over all present tiles in the 64x64 sector (`ty * 64 + tx`),
+   * used by the GPU instanced sector floor mesh builder to skip allocating 4,096 objects.
+   */
+  forEachPresentTile(
+    visitor: (
+      tx: number,
+      ty: number,
+      resourcePath: string,
+      frame: number,
+      flags: number,
+      palette: number,
+      originalArtId: number,
+    ) => void,
+  ): void {
+    const count = Math.min(4096, this.#tileCount)
+    const view = this.#fb.view
+    const base = this.#tilesDataStart
+    for (let idx = 0; idx < count; idx++) {
+      const off = base + idx * 12
+      const flags = view.getUint8(off)
+      if ((flags & 0x80) === 0) continue
+      const tx = idx & 63
+      const ty = idx >>> 6
+      const palette = view.getUint8(off + 1)
+      const strIdx = view.getUint16(off + 2, true)
+      const artId = view.getUint32(off + 4, true)
+      const frame = view.getUint16(off + 8, true)
+      visitor(tx, ty, this.#getString(strIdx), frame, flags, palette, artId)
     }
   }
 
@@ -405,7 +458,9 @@ export function compileSectorFlatBuffer(
   }
 
   const blockMask = new Uint8Array(512)
-  const tileStructs: { flags: number; strIdx: number; artId: number }[] = new Array(4096)
+  const tileStructs: { flags: number; palette: number; strIdx: number; artId: number; frame: number }[] = new Array(
+    4096,
+  )
   const srcTiles = sectorJson.tiles ?? []
   // Pre-transpose [tx][ty] -> runtime (ty * 64 + tx) so runtime reads need zero transposition!
   for (let ty = 0; ty < 64; ty++) {
@@ -414,17 +469,39 @@ export function compileSectorFlatBuffer(
       const cell = srcTiles[tx]?.[ty] as Record<string, unknown> | null | undefined
       if (!cell) {
         blockMask[idx >>> 3]! |= 1 << (idx & 7)
-        tileStructs[idx] = { flags: 0, strIdx: 0xffff, artId: 0 }
+        tileStructs[idx] = { flags: 0, palette: 0, strIdx: 0xffff, artId: 0, frame: 0 }
         continue
       }
       const blocked = Boolean(cell.blocked)
       const outdoor = Boolean(cell.outdoor)
+      const flipped = Boolean(cell.flipped)
+      const isFacade = cell.type === 'Facade'
+      const endCat = (cell.end as { category?: unknown } | null | undefined)?.category
+      const isBlackYall = cell.type === 'Tile' && endCat === 'BlackYall'
       if (blocked) blockMask[idx >>> 3]! |= 1 << (idx & 7)
-      const flags = 0x80 | (blocked ? 1 : 0) | (outdoor ? 2 : 0)
+      const flags =
+        0x80 | (blocked ? 1 : 0) | (outdoor ? 2 : 0) | (flipped ? 4 : 0) | (isFacade ? 8 : 0) | (isBlackYall ? 16 : 0)
+      const nestedResPath = (cell.resource as { resourcePath?: unknown } | null | undefined)?.resourcePath
       const resource =
-        typeof cell.resource === 'string' ? cell.resource : typeof cell.type === 'string' ? cell.type : ''
+        typeof cell.resourcePath === 'string' && cell.resourcePath.length > 0
+          ? cell.resourcePath
+          : typeof cell.resource === 'string' && cell.resource.length > 0
+            ? cell.resource
+            : typeof nestedResPath === 'string' && nestedResPath.length > 0
+              ? nestedResPath
+              : typeof cell.type === 'string'
+                ? cell.type
+                : ''
       const artId = typeof cell.originalArtId === 'number' ? cell.originalArtId >>> 0 : 0
-      tileStructs[idx] = { flags, strIdx: intern(resource), artId }
+      const frame =
+        typeof cell.frame === 'number' && Number.isInteger(cell.frame) && cell.frame >= 0 ? cell.frame & 0xffff : 0
+      const palette =
+        typeof cell.palette === 'number' && Number.isInteger(cell.palette) && cell.palette >= 0
+          ? cell.palette & 0xff
+          : typeof cell.variant === 'number' && Number.isInteger(cell.variant) && cell.variant >= 0
+            ? cell.variant & 0xff
+            : 0
+      tileStructs[idx] = { flags, palette, strIdx: intern(resource), artId, frame }
     }
   }
 
@@ -447,7 +524,7 @@ export function compileSectorFlatBuffer(
     }
   }
 
-  const arena = new FlatBufferArena(64 * 1024)
+  const arena = new FlatBufferArena(80 * 1024)
   arena.writeHeader(FB_SECTOR_IDENTIFIER)
   // Slots: 0:version(u16), 1:sha256(uoff), 2:tiles(uoff), 3:blockMask(uoff), 4:roofs(uoff), 5:strings(uoff)
   const root = arena.writeTable([2, 4, 4, 4, 4, 4])
@@ -457,12 +534,14 @@ export function compileSectorFlatBuffer(
   const shaPos = arena.writeBytesVector(shaBytes)
   arena.patchUOffset(root.fieldOffsets[1]!, shaPos)
 
-  const tilesPos = arena.writeStructVector(4096, 8, (v, off, i) => {
+  const tilesPos = arena.writeStructVector(4096, 12, (v, off, i) => {
     const t = tileStructs[i]!
     v.setUint8(off, t.flags)
-    v.setUint8(off + 1, 0)
+    v.setUint8(off + 1, t.palette)
     v.setUint16(off + 2, t.strIdx, true)
     v.setUint32(off + 4, t.artId, true)
+    v.setUint16(off + 8, t.frame, true)
+    v.setUint16(off + 10, 0, true)
   })
   arena.patchUOffset(root.fieldOffsets[2]!, tilesPos)
 

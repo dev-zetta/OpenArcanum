@@ -79,6 +79,30 @@ import {
   type OriginalScript,
 } from '@openarcanum/original-formats/scripts/BinaryScript'
 import { buildArtAtlases } from '../@openarcanum/asset-converter/dist/src/art/ArtAtlas.cjs'
+import {
+  GroundFacadeSheetPacker,
+  buildGroundTileMegaAtlas,
+  decodePngToRgba,
+  type GroundFacadeStageFrameLike,
+  type GroundTileMegaAtlasInput,
+  type GroundTileMegaAtlasManifest,
+} from '../@openarcanum/asset-converter/dist/src/art/GroundTileMegaAtlas.cjs'
+import {
+  WorldPropAtlasPacker,
+  WORLD_ATLAS_CATEGORIES,
+  classifyWorldAtlasCategory,
+  type WorldAtlasCategory,
+  type WorldAtlasIndexManifest,
+  type WorldPropClipMetaInput,
+  type WorldPropStageFrameInput,
+  type WorldPropStageInput,
+} from '../@openarcanum/asset-converter/dist/src/art/WorldTextureAtlas.cjs'
+import {
+  buildRetailActorTextureAtlases,
+  discoverRetailActorCatalog,
+  type ActorAtlasIndexManifest,
+} from '../@openarcanum/asset-converter/dist/src/art/ActorTextureAtlas.cjs'
+import { RetailDatVirtualFs } from '@openarcanum/original-formats/maps/RetailDatVirtualFs'
 import { parseOriginalDialogue } from '../@openarcanum/asset-converter/dist/src/scripts/OriginalDialogue.cjs'
 import {
   createSharedSymbolCatalog,
@@ -1939,31 +1963,98 @@ export async function importFullRetailWorld(
           defaultTextCompression: compression,
         })
         try {
+          const groundTileInputs: GroundTileMegaAtlasInput[] = []
+          const facadePacker = new GroundFacadeSheetPacker()
           for (const [resourcePath, sourceEntry] of [...referencedArtSources.entries()].sort(([a], [b]) =>
             a < b ? -1 : a > b ? 1 : 0,
           )) {
             if (!sourceEntry) continue
+            // Critter, Monster, and UniqueNpc sprites are packed into unified multi-direction,
+            // multi-animation texture atlases under `Gfx/ActorAtlas/` below.
+            if (/^(?:Critter|Monster|UniqueNpc)\//.test(resourcePath)) continue
             const sup = resources.get(sourceEntry)
             if (!sup) continue
+            let atlas: ReturnType<typeof buildArtAtlases> | null = null
             try {
               const artBytes = await readSupplierBytes(game, sup)
-              const atlas = buildArtAtlases(artBytes, sourceEntry, resourcePath, {
+              atlas = buildArtAtlases(artBytes, sourceEntry, resourcePath, {
                 trailingData: 'preserve',
                 missingPalette: 'fallback-zero',
               })
+            } catch {
+              // Skip unsupported art edge case cleanly
+            }
+            if (atlas) {
               const prefix = `Gfx/2D/${resourcePath}`
               gfxWriter.addEntry({ path: `${prefix}/Meta.json`, data: jsonBytes(atlas.meta) })
               for (const sheet of atlas.sheets) {
                 const stem = `${prefix}/${sheet.paletteSlot}/${sheet.direction}`
                 gfxWriter.addEntry({ path: `${stem}/Stage.json`, data: jsonBytes(sheet.stage) })
                 gfxWriter.addEntry({ path: `${stem}/Sprite.png`, data: sheet.png, compression: 'store' })
+                if (/^Original\/tile\//i.test(resourcePath) && sheet.paletteSlot === 0 && sheet.direction === 'North') {
+                  const decoded = decodePngToRgba(sheet.png)
+                  groundTileInputs.push({
+                    resourcePath,
+                    width: decoded.width,
+                    height: decoded.height,
+                    rgba: decoded.rgba,
+                  })
+                } else if (
+                  /^Original\/facade\//i.test(resourcePath) &&
+                  sheet.paletteSlot === 0 &&
+                  sheet.direction === 'North'
+                ) {
+                  const decoded = decodePngToRgba(sheet.png)
+                  facadePacker.addFacadeStageSheet(
+                    resourcePath,
+                    decoded.width,
+                    decoded.height,
+                    decoded.rgba,
+                    sheet.stage as { readonly frames?: Readonly<Record<string, GroundFacadeStageFrameLike>> },
+                  )
+                }
               }
-            } catch {
-              // Skip unsupported art edge case cleanly
             }
+          }
+          if (groundTileInputs.length > 0) {
+            const packedFacades = facadePacker.finalize()
+            const mega = buildGroundTileMegaAtlas(groundTileInputs, packedFacades)
+            gfxWriter.addEntry({
+              path: 'Gfx/GroundAtlas/BaseTiles.json',
+              data: jsonBytes(mega.manifest),
+            })
+            gfxWriter.addEntry({
+              path: 'Gfx/GroundAtlas/BaseTiles.png',
+              data: mega.png,
+              compression: 'store',
+            })
+            for (const fs of packedFacades.sheets) {
+              gfxWriter.addEntry({
+                path: `Gfx/GroundAtlas/${fs.meta.file}`,
+                data: fs.png,
+                compression: 'store',
+              })
+            }
+          }
+          // Stream 100% of retail Critter, Monster, and UniqueNpc `.art` animations into unified PNG8 atlases
+          const actorVfs = await RetailDatVirtualFs.open(game)
+          try {
+            await buildRetailActorTextureAtlases(actorVfs, {
+              maxPageDimension: 2048,
+              onFile: file => {
+                gfxWriter.addEntry({
+                  path: file.virtualPath,
+                  data: file.data,
+                  ...(file.isPng ? { compression: 'store' as const } : {}),
+                })
+              },
+            })
+          } finally {
+            await actorVfs.close()
           }
           if (gfxWriter.entryCount > 0) {
             archiveReceipts.push(await gfxWriter.finalize())
+            await buildModuleWorldAtlasesOnly(output)
           } else {
             await gfxWriter.abort()
           }
@@ -2315,6 +2406,636 @@ export async function importRetailHeroBodiesOnly(
   }
 }
 
+export interface GroundAtlasOnlyReceipt {
+  readonly archive: string
+  readonly status: 'unchanged' | 'updated' | 'dry-run'
+  readonly tileCount: number
+  readonly facadeCount: number
+  readonly facadeFrameCount: number
+  readonly facadeUniqueCellCount: number
+  readonly facadeSheetCount: number
+  readonly atlasDimensions: readonly [number, number]
+  readonly pngBytes: number
+  readonly facadePngBytes: number
+  readonly sourceSha256: string
+  readonly archiveSha256: string | null
+}
+
+/**
+ * Incrementally bakes `Gfx/GroundAtlas/BaseTiles.png` + `FacadeTiles0..N.png` + `BaseTiles.json` (v2)
+ * inside an existing `archives/arcanum-gfx.oamod` from its already-converted `Gfx/2D/Original/{tile,facade}/*`
+ * entries. Strictly idempotent: skips disk writes when `sourceSha256` and all sheet files already match.
+ */
+/**
+ * Scans `archives/arcanum-maps.oamod` (when present alongside `arcanum-gfx.oamod`) in coarse 8x8
+ * spatial sector-block order so co-located town facades, walls, roofs, portals, and scenery props
+ * pack contiguously onto the same atlas pages instead of scattering alphabetically across all pages.
+ */
+function discoverSpatialArtFirstSeenRank(moduleRootDir: string): ReadonlyMap<string, number> {
+  const rank = new Map<string, number>()
+  const mapsPath = path.join(moduleRootDir, 'archives', 'arcanum-maps.oamod')
+  let mapsReader: OamodArchiveReader | null = null
+  try {
+    mapsReader = OamodArchiveReader.openSync(mapsPath)
+  } catch {
+    return rank
+  }
+  try {
+    const sectorRecs = mapsReader
+      .searchPrefix('', { limit: 1000000 })
+      .filter(r => r.path.endsWith('/Sector.json'))
+      .sort((a, b) => {
+        const ma = a.path.match(/^([^/]+)\/Sector\/(\d+)\/(\d+)\//)
+        const mb = b.path.match(/^([^/]+)\/Sector\/(\d+)\/(\d+)\//)
+        if (!ma || !mb) return a.path < b.path ? -1 : a.path > b.path ? 1 : 0
+        // Prioritize main Arcanum overland map first so major towns pack tightly
+        const aOverland = ma[1]!.startsWith('Arcanum1') ? 0 : 1
+        const bOverland = mb[1]!.startsWith('Arcanum1') ? 0 : 1
+        if (aOverland !== bOverland) return aOverland - bOverland
+        if (ma[1] !== mb[1]) return ma[1]! < mb[1]! ? -1 : 1
+        const ba = (Number(ma[2]) >> 3) * 1024 + (Number(ma[3]) >> 3)
+        const bb = (Number(mb[2]) >> 3) * 1024 + (Number(mb[3]) >> 3)
+        if (ba !== bb) return ba - bb
+        return Number(ma[2]) * 4096 + Number(ma[3]) - (Number(mb[2]) * 4096 + Number(mb[3]))
+      })
+
+    const re = /"(Original\/(?:facade|wall|scenery|roof|portal|item|container)\/[^"]+)"/g
+    let nextRank = 0
+    for (const rec of sectorRecs) {
+      const txt = mapsReader.readRecordBytesSync(rec.index).toString('utf8')
+      let m: RegExpExecArray | null
+      while ((m = re.exec(txt)) !== null) {
+        const lower = m[1]!.toLowerCase()
+        if (!rank.has(lower)) {
+          rank.set(lower, nextRank++)
+        }
+      }
+    }
+  } finally {
+    mapsReader.close()
+  }
+  return rank
+}
+
+export async function buildModuleGroundAtlasOnly(
+  outDir: string,
+  options?: { readonly compression?: OamodTextCompression; readonly dryRun?: boolean; readonly force?: boolean },
+): Promise<GroundAtlasOnlyReceipt> {
+  const compression: OamodTextCompression = options?.compression ?? 'zstd'
+  const moduleRoot = await realpath(path.resolve(outDir))
+  const spatialRank = discoverSpatialArtFirstSeenRank(moduleRoot)
+  const gfxPath = path.join(moduleRoot, 'archives', 'arcanum-gfx.oamod')
+  const reader = OamodArchiveReader.openSync(gfxPath)
+  try {
+    const tileEntries = reader
+      .searchPrefix('Gfx/2D/Original/tile/', { limit: 50000 })
+      .filter(rec => /\/0\/North\/Sprite\.png$/i.test(rec.path))
+
+    const inputs: GroundTileMegaAtlasInput[] = []
+    for (const rec of tileEntries) {
+      const m = rec.path.match(/^Gfx\/2D\/(Original\/tile\/[^/]+)\/0\/North\/Sprite\.png$/i)
+      if (!m) continue
+      const pngBytes = reader.readRecordBytesSync(rec.index)
+      const decoded = decodePngToRgba(pngBytes)
+      inputs.push({
+        resourcePath: m[1]!,
+        width: decoded.width,
+        height: decoded.height,
+        rgba: decoded.rgba,
+      })
+    }
+
+    const facadeStageEntries = reader
+      .searchPrefix('Gfx/2D/Original/facade/', { limit: 100000 })
+      .filter(rec => /\/0\/North\/Stage\.json$/i.test(rec.path))
+      .sort((a, b) => {
+        const ma = a.path.match(/^Gfx\/2D\/(Original\/facade\/[^/]+)\//i)?.[1]?.toLowerCase() ?? ''
+        const mb = b.path.match(/^Gfx\/2D\/(Original\/facade\/[^/]+)\//i)?.[1]?.toLowerCase() ?? ''
+        const ra = spatialRank.get(ma) ?? Number.MAX_SAFE_INTEGER
+        const rb = spatialRank.get(mb) ?? Number.MAX_SAFE_INTEGER
+        if (ra !== rb) return ra - rb
+        return a.path < b.path ? -1 : a.path > b.path ? 1 : 0
+      })
+
+    const facadePacker = new GroundFacadeSheetPacker()
+    for (const stageRec of facadeStageEntries) {
+      const m = stageRec.path.match(/^Gfx\/2D\/(Original\/facade\/[^/]+)\/0\/North\/Stage\.json$/i)
+      if (!m) continue
+      const pngRec = reader.getRecord(stageRec.path.replace(/Stage\.json$/i, 'Sprite.png'))
+      if (!pngRec) continue
+      const stageDoc = JSON.parse(reader.readRecordBytesSync(stageRec.index).toString('utf8')) as {
+        readonly frames?: Readonly<Record<string, GroundFacadeStageFrameLike>>
+      }
+      const decoded = decodePngToRgba(reader.readRecordBytesSync(pngRec.index))
+      facadePacker.addFacadeStageSheet(m[1]!, decoded.width, decoded.height, decoded.rgba, stageDoc)
+    }
+    const packedFacades = facadePacker.finalize()
+    const mega = buildGroundTileMegaAtlas(inputs, packedFacades)
+    const facadePngBytes = packedFacades.sheets.reduce((acc, s) => acc + s.png.byteLength, 0)
+
+    const manifestRec = reader.getRecord('Gfx/GroundAtlas/BaseTiles.json')
+    const pngRec = reader.getRecord('Gfx/GroundAtlas/BaseTiles.png')
+    if (!options?.force && manifestRec && pngRec) {
+      try {
+        const prev = JSON.parse(
+          reader.readRecordBytesSync(manifestRec.index).toString('utf8'),
+        ) as Partial<GroundTileMegaAtlasManifest>
+        const allFacadeSheetsExist = packedFacades.sheets.every(
+          s => reader.getRecord(`Gfx/GroundAtlas/${s.meta.file}`) !== null,
+        )
+        if (
+          prev.version === mega.manifest.version &&
+          prev.sourceSha256 === mega.manifest.sourceSha256 &&
+          prev.tileCount === mega.manifest.tileCount &&
+          allFacadeSheetsExist
+        ) {
+          return {
+            archive: gfxPath,
+            status: 'unchanged',
+            tileCount: mega.manifest.tileCount,
+            facadeCount: packedFacades.facadeCount,
+            facadeFrameCount: packedFacades.totalFrames,
+            facadeUniqueCellCount: packedFacades.uniqueCells,
+            facadeSheetCount: packedFacades.sheets.length,
+            atlasDimensions: [mega.manifest.width, mega.manifest.height],
+            pngBytes: mega.png.byteLength,
+            facadePngBytes,
+            sourceSha256: mega.manifest.sourceSha256,
+            archiveSha256: null,
+          }
+        }
+      } catch {
+        /* rebuild if previous manifest malformed */
+      }
+    }
+
+    if (options?.dryRun) {
+      return {
+        archive: gfxPath,
+        status: 'dry-run',
+        tileCount: mega.manifest.tileCount,
+        facadeCount: packedFacades.facadeCount,
+        facadeFrameCount: packedFacades.totalFrames,
+        facadeUniqueCellCount: packedFacades.uniqueCells,
+        facadeSheetCount: packedFacades.sheets.length,
+        atlasDimensions: [mega.manifest.width, mega.manifest.height],
+        pngBytes: mega.png.byteLength,
+        facadePngBytes,
+        sourceSha256: mega.manifest.sourceSha256,
+        archiveSha256: null,
+      }
+    }
+
+    const manifestBytes = jsonBytes(mega.manifest)
+    const additions = new Map<string, { data: Uint8Array; compression?: 'store' }>([
+      ['Gfx/GroundAtlas/BaseTiles.json', { data: manifestBytes }],
+      ['Gfx/GroundAtlas/BaseTiles.png', { data: mega.png, compression: 'store' }],
+    ])
+    for (const fs of packedFacades.sheets) {
+      additions.set(`Gfx/GroundAtlas/${fs.meta.file}`, { data: fs.png, compression: 'store' })
+    }
+    const records = reader.searchPrefix('')
+    const writer = await OamodArchiveWriter.open(gfxPath, { defaultTextCompression: compression })
+    try {
+      for (const record of records) {
+        if (additions.has(record.path) || record.path.startsWith('Gfx/GroundAtlas/')) continue
+        writer.addEntry({
+          path: record.path,
+          data: reader.readRecordBytesSync(record.index),
+          compression: record.compression,
+        })
+      }
+      for (const [entryPath, val] of [...additions].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+        writer.addEntry({
+          path: entryPath,
+          data: val.data,
+          ...(val.compression ? { compression: val.compression } : {}),
+        })
+      }
+      const receipt = await writer.finalize()
+      return {
+        archive: gfxPath,
+        status: 'updated',
+        tileCount: mega.manifest.tileCount,
+        facadeCount: packedFacades.facadeCount,
+        facadeFrameCount: packedFacades.totalFrames,
+        facadeUniqueCellCount: packedFacades.uniqueCells,
+        facadeSheetCount: packedFacades.sheets.length,
+        atlasDimensions: [mega.manifest.width, mega.manifest.height],
+        pngBytes: mega.png.byteLength,
+        facadePngBytes,
+        sourceSha256: mega.manifest.sourceSha256,
+        archiveSha256: receipt.sha256,
+      }
+    } catch (err) {
+      await writer.abort()
+      throw err
+    }
+  } finally {
+    reader.close()
+  }
+}
+
+export interface WorldAtlasesOnlyReceipt {
+  readonly archive: string
+  readonly status: 'unchanged' | 'updated' | 'dry-run'
+  readonly totalClips: number
+  readonly totalStages: number
+  readonly totalPages: number
+  readonly totalFrames: number
+  readonly deduplicatedFrames: number
+  readonly totalPngBytes: number
+  readonly totalJsonBytes: number
+  readonly sourceSha256: string
+  readonly archiveSha256: string | null
+}
+
+/**
+ * Incrementally builds unified `<= 2048x2048` RGBA8 static world prop & roof texture mega-atlases
+ * (`Gfx/WorldAtlas/*`) inside `archives/arcanum-gfx.oamod` from its converted
+ * `Gfx/2D/Original/{wall,scenery,roof,portal,item,container}/*` entries.
+ * Strictly idempotent: skips disk writes when `sourceSha256` and all page files already match.
+ */
+export async function buildModuleWorldAtlasesOnly(
+  outDir: string,
+  options?: { readonly compression?: OamodTextCompression; readonly dryRun?: boolean; readonly force?: boolean },
+): Promise<WorldAtlasesOnlyReceipt> {
+  const compression: OamodTextCompression = options?.compression ?? 'zstd'
+  const moduleRoot = await realpath(path.resolve(outDir))
+  const spatialRank = discoverSpatialArtFirstSeenRank(moduleRoot)
+  const gfxPath = path.join(moduleRoot, 'archives', 'arcanum-gfx.oamod')
+  const reader = OamodArchiveReader.openSync(gfxPath)
+  try {
+    const allRecords = reader.searchPrefix('', { limit: 1000000 })
+
+    // Discover all Meta.json clips belonging to static world categories, grouped by category
+    const clipsByCat = new Map<WorldAtlasCategory, { resourcePath: string; metaIndex: number }[]>()
+    for (const cat of WORLD_ATLAS_CATEGORIES) clipsByCat.set(cat, [])
+    const recordByPath = new Map<string, (typeof allRecords)[number]>()
+    const stagePathsByClipPrefix = new Map<string, string[]>()
+
+    for (const rec of allRecords) {
+      recordByPath.set(rec.path, rec)
+      if (!rec.path.startsWith('Gfx/2D/')) continue
+      if (rec.path.endsWith('/Meta.json')) {
+        const resourcePath = rec.path.slice('Gfx/2D/'.length, -'/Meta.json'.length)
+        const cat = classifyWorldAtlasCategory(resourcePath)
+        if (cat) {
+          clipsByCat.get(cat)!.push({ resourcePath, metaIndex: rec.index })
+        }
+      } else if (rec.path.endsWith('/Stage.json')) {
+        // `Gfx/2D/<resourcePath>/<palette>/<direction>/Stage.json`
+        const parts = rec.path.split('/')
+        if (parts.length >= 6) {
+          const clipPrefix = parts.slice(0, -3).join('/')
+          let list = stagePathsByClipPrefix.get(clipPrefix)
+          if (!list) {
+            list = []
+            stagePathsByClipPrefix.set(clipPrefix, list)
+          }
+          list.push(rec.path)
+        }
+      }
+    }
+
+    const generatedFiles = new Map<string, { data: Uint8Array; compression?: 'store' }>()
+    const packer = new WorldPropAtlasPacker({
+      maxPageDimension: 2048,
+      maxOpenPagesPerCategory: 2,
+      onFile: file => {
+        generatedFiles.set(file.virtualPath, {
+          data: file.data,
+          ...(file.isPng ? { compression: 'store' as const } : {}),
+        })
+      },
+    })
+
+    for (const cat of WORLD_ATLAS_CATEGORIES) {
+      const catClips = clipsByCat.get(cat)!.sort((a, b) => {
+        const ra = spatialRank.get(a.resourcePath.toLowerCase()) ?? Number.MAX_SAFE_INTEGER
+        const rb = spatialRank.get(b.resourcePath.toLowerCase()) ?? Number.MAX_SAFE_INTEGER
+        if (ra !== rb) return ra - rb
+        return a.resourcePath < b.resourcePath ? -1 : a.resourcePath > b.resourcePath ? 1 : 0
+      })
+
+      for (const { resourcePath, metaIndex } of catClips) {
+        const meta = JSON.parse(reader.readRecordBytesSync(metaIndex).toString('utf8')) as WorldPropClipMetaInput
+        const clipPrefix = `Gfx/2D/${resourcePath}`
+        const stagePaths = (stagePathsByClipPrefix.get(clipPrefix) ?? []).sort()
+        const stages: WorldPropStageInput[] = []
+
+        for (const stagePath of stagePaths) {
+          const tail = stagePath.slice(clipPrefix.length + 1) // `<palette>/<direction>/Stage.json`
+          const m = tail.match(/^(\d+)\/([^/]+)\/Stage\.json$/)
+          if (!m) continue
+          const paletteSlot = Number(m[1])
+          const direction = m[2]!
+          const stageRec = recordByPath.get(stagePath)
+          const pngRec = recordByPath.get(stagePath.replace(/Stage\.json$/, 'Sprite.png'))
+          if (!stageRec || !pngRec) continue
+
+          const stageDoc = JSON.parse(reader.readRecordBytesSync(stageRec.index).toString('utf8')) as {
+            readonly frames?: Readonly<
+              Record<
+                string,
+                {
+                  readonly frame?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+                  readonly center?: { readonly x: number; readonly y: number }
+                  readonly delta?: { readonly x: number; readonly y: number }
+                  readonly spriteSourceSize?: {
+                    readonly x: number
+                    readonly y: number
+                    readonly w: number
+                    readonly h: number
+                  }
+                  readonly sourceSize?: { readonly w: number; readonly h: number }
+                  readonly trimmed?: boolean
+                }
+              >
+            >
+          }
+          const decoded = decodePngToRgba(reader.readRecordBytesSync(pngRec.index))
+          const frames: WorldPropStageFrameInput[] = []
+          const entries = Object.entries(stageDoc.frames ?? {})
+          for (let i = 0; i < entries.length; i++) {
+            const [key, fd] = entries[i]!
+            if (!fd.frame || fd.frame.w <= 0 || fd.frame.h <= 0) continue
+            const slash = key.lastIndexOf('/')
+            const parsedIdx = slash >= 0 ? Number(key.slice(slash + 1)) : Number.NaN
+            const index = Number.isInteger(parsedIdx) && parsedIdx >= 0 ? parsedIdx : i
+            frames.push({
+              index,
+              x: fd.frame.x,
+              y: fd.frame.y,
+              w: fd.frame.w,
+              h: fd.frame.h,
+              cx: fd.center?.x ?? 0,
+              cy: fd.center?.y ?? 0,
+              dx: fd.delta?.x ?? 0,
+              dy: fd.delta?.y ?? 0,
+              ...(fd.trimmed && fd.spriteSourceSize
+                ? { trimX: fd.spriteSourceSize.x, trimY: fd.spriteSourceSize.y }
+                : {}),
+              ...(fd.sourceSize ? { origW: fd.sourceSize.w, origH: fd.sourceSize.h } : {}),
+            })
+          }
+          if (frames.length > 0) {
+            stages.push({
+              paletteSlot,
+              direction,
+              sheetWidth: decoded.width,
+              sheetHeight: decoded.height,
+              sheetRgba: decoded.rgba,
+              frames,
+            })
+          }
+        }
+
+        if (stages.length > 0) {
+          packer.addClip({
+            resourcePath,
+            category: cat,
+            meta,
+            stages,
+          })
+        }
+      }
+    }
+
+    const built = packer.finalize()
+    const prevIndexRec = reader.getRecord('Gfx/WorldAtlas/Index.json')
+    if (!options?.force && prevIndexRec) {
+      try {
+        const prev = JSON.parse(
+          reader.readRecordBytesSync(prevIndexRec.index).toString('utf8'),
+        ) as Partial<WorldAtlasIndexManifest>
+        const allPagesExist = built.index.pages.every(p => reader.getRecord(`Gfx/WorldAtlas/${p.file}`) !== null)
+        if (
+          prev.version === built.index.version &&
+          prev.sourceSha256 === built.index.sourceSha256 &&
+          prev.totalClips === built.index.totalClips &&
+          allPagesExist
+        ) {
+          return {
+            archive: gfxPath,
+            status: 'unchanged',
+            totalClips: built.index.totalClips,
+            totalStages: built.index.totalStages,
+            totalPages: built.index.totalPages,
+            totalFrames: built.index.totalFrames,
+            deduplicatedFrames: built.index.deduplicatedFrames,
+            totalPngBytes: built.totalPngBytes,
+            totalJsonBytes: built.totalJsonBytes,
+            sourceSha256: built.index.sourceSha256,
+            archiveSha256: null,
+          }
+        }
+      } catch {
+        /* rebuild if malformed */
+      }
+    }
+
+    if (options?.dryRun) {
+      return {
+        archive: gfxPath,
+        status: 'dry-run',
+        totalClips: built.index.totalClips,
+        totalStages: built.index.totalStages,
+        totalPages: built.index.totalPages,
+        totalFrames: built.index.totalFrames,
+        deduplicatedFrames: built.index.deduplicatedFrames,
+        totalPngBytes: built.totalPngBytes,
+        totalJsonBytes: built.totalJsonBytes,
+        sourceSha256: built.index.sourceSha256,
+        archiveSha256: null,
+      }
+    }
+
+    const writer = await OamodArchiveWriter.open(gfxPath, { defaultTextCompression: compression })
+    try {
+      for (const record of allRecords) {
+        if (generatedFiles.has(record.path) || record.path.startsWith('Gfx/WorldAtlas/')) continue
+        writer.addEntry({
+          path: record.path,
+          data: reader.readRecordBytesSync(record.index),
+          compression: record.compression,
+        })
+      }
+      for (const [entryPath, val] of [...generatedFiles].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+        writer.addEntry({
+          path: entryPath,
+          data: val.data,
+          ...(val.compression ? { compression: val.compression } : {}),
+        })
+      }
+      const receipt = await writer.finalize()
+      return {
+        archive: gfxPath,
+        status: 'updated',
+        totalClips: built.index.totalClips,
+        totalStages: built.index.totalStages,
+        totalPages: built.index.totalPages,
+        totalFrames: built.index.totalFrames,
+        deduplicatedFrames: built.index.deduplicatedFrames,
+        totalPngBytes: built.totalPngBytes,
+        totalJsonBytes: built.totalJsonBytes,
+        sourceSha256: built.index.sourceSha256,
+        archiveSha256: receipt.sha256,
+      }
+    } catch (err) {
+      await writer.abort()
+      throw err
+    }
+  } finally {
+    reader.close()
+  }
+}
+
+export interface ActorAtlasesOnlyReceipt {
+  readonly archive: string
+  readonly status: 'unchanged' | 'updated' | 'dry-run'
+  readonly totalGroups: number
+  readonly totalClips: number
+  readonly totalPages: number
+  readonly totalFrames: number
+  readonly deduplicatedFrames: number
+  readonly totalPngBytes: number
+  readonly totalJsonBytes: number
+  readonly prunedLegacyEntries: number
+  readonly sourceCatalogSha256: string
+  readonly archiveSha256: string | null
+}
+
+/**
+ * Incrementally builds 100% of retail Critter, Monster, and UniqueNpc multi-direction,
+ * multi-animation PNG8 texture atlases (`Gfx/ActorAtlas/*`) inside `archives/arcanum-gfx.oamod`,
+ * and prunes obsolete fragmented `Gfx/2D/{Critter,Monster,UniqueNpc}/*` entries.
+ * Strictly idempotent: skips disk writes when `sourceCatalogSha256` already matches and zero legacy actor entries remain.
+ */
+export async function buildModuleActorAtlasesOnly(
+  gameDir: string,
+  outDir: string,
+  options?: { readonly compression?: OamodTextCompression; readonly dryRun?: boolean; readonly force?: boolean },
+): Promise<ActorAtlasesOnlyReceipt> {
+  const compression: OamodTextCompression = options?.compression ?? 'zstd'
+  const gfxPath = path.join(await realpath(path.resolve(outDir)), 'archives', 'arcanum-gfx.oamod')
+  const vfs = await RetailDatVirtualFs.open(path.resolve(gameDir))
+  try {
+    const catalog = await discoverRetailActorCatalog(vfs, 2048)
+    const reader = OamodArchiveReader.openSync(gfxPath)
+    try {
+      const allRecords = reader.searchPrefix('')
+      const isLegacyOrOldActorEntry = (entryPath: string): boolean =>
+        entryPath.startsWith('Gfx/2D/Critter/') ||
+        entryPath.startsWith('Gfx/2D/Monster/') ||
+        entryPath.startsWith('Gfx/2D/UniqueNpc/') ||
+        entryPath.startsWith('Gfx/ActorAtlas/')
+
+      const legacyActorCount = allRecords.filter(
+        r =>
+          r.path.startsWith('Gfx/2D/Critter/') ||
+          r.path.startsWith('Gfx/2D/Monster/') ||
+          r.path.startsWith('Gfx/2D/UniqueNpc/'),
+      ).length
+
+      if (!options?.force && legacyActorCount === 0) {
+        const indexRec = reader.getRecord('Gfx/ActorAtlas/Index.json')
+        if (indexRec) {
+          try {
+            const prev = JSON.parse(
+              reader.readRecordBytesSync(indexRec.index).toString('utf8'),
+            ) as Partial<ActorAtlasIndexManifest>
+            if (
+              prev.sourceCatalogSha256 === catalog.sourceCatalogSha256 &&
+              prev.totalClips === catalog.totalDiscoveredClips
+            ) {
+              return {
+                archive: gfxPath,
+                status: 'unchanged',
+                totalGroups: prev.totalGroups ?? 0,
+                totalClips: prev.totalClips ?? 0,
+                totalPages: prev.totalPages ?? 0,
+                totalFrames: prev.totalFrames ?? 0,
+                deduplicatedFrames: prev.deduplicatedFrames ?? 0,
+                totalPngBytes: 0,
+                totalJsonBytes: 0,
+                prunedLegacyEntries: 0,
+                sourceCatalogSha256: catalog.sourceCatalogSha256,
+                archiveSha256: null,
+              }
+            }
+          } catch {
+            /* rebuild if malformed */
+          }
+        }
+      }
+
+      if (options?.dryRun) {
+        return {
+          archive: gfxPath,
+          status: 'dry-run',
+          totalGroups: catalog.refsByGroup.size,
+          totalClips: catalog.totalDiscoveredClips,
+          totalPages: 0,
+          totalFrames: 0,
+          deduplicatedFrames: 0,
+          totalPngBytes: 0,
+          totalJsonBytes: 0,
+          prunedLegacyEntries: legacyActorCount,
+          sourceCatalogSha256: catalog.sourceCatalogSha256,
+          archiveSha256: null,
+        }
+      }
+
+      const writer = await OamodArchiveWriter.open(gfxPath, { defaultTextCompression: compression })
+      try {
+        for (const record of allRecords) {
+          if (isLegacyOrOldActorEntry(record.path)) continue
+          writer.addEntry({
+            path: record.path,
+            data: reader.readRecordBytesSync(record.index),
+            compression: record.compression,
+          })
+        }
+
+        const built = await buildRetailActorTextureAtlases(vfs, {
+          maxPageDimension: 2048,
+          onFile: file => {
+            writer.addEntry({
+              path: file.virtualPath,
+              data: file.data,
+              ...(file.isPng ? { compression: 'store' as const } : {}),
+            })
+          },
+        })
+
+        const receipt = await writer.finalize()
+        return {
+          archive: gfxPath,
+          status: 'updated',
+          totalGroups: built.stats.totalGroups,
+          totalClips: built.stats.totalSourceArts,
+          totalPages: built.stats.totalPages,
+          totalFrames: built.stats.totalFrames,
+          deduplicatedFrames: built.stats.deduplicatedFrames,
+          totalPngBytes: built.stats.totalPngBytes,
+          totalJsonBytes: built.stats.totalJsonBytes,
+          prunedLegacyEntries: legacyActorCount,
+          sourceCatalogSha256: built.stats.sourceCatalogSha256,
+          archiveSha256: receipt.sha256,
+        }
+      } catch (err) {
+        await writer.abort()
+        throw err
+      }
+    } finally {
+      reader.close()
+    }
+  } finally {
+    await vfs.close()
+  }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({
     options: {
@@ -2332,19 +3053,64 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       'no-gui': { type: 'boolean', default: false },
       'gui-only': { type: 'boolean', default: false },
       'hero-bodies-only': { type: 'boolean', default: false },
+      'ground-atlas-only': { type: 'boolean', default: false },
+      'world-atlases-only': { type: 'boolean', default: false },
+      'actor-atlases-only': { type: 'boolean', default: false },
+      force: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
       compression: { type: 'string', default: 'zstd' },
       help: { type: 'boolean' },
     },
   })
-  if (values.help || !values.game || !values.out) {
+  if (values.help || !values.out || (!values['ground-atlas-only'] && !values['world-atlases-only'] && !values.game)) {
     console.info(
-      'Usage: npm run import:retail -- --game <Arcanum 1.0.7.4 dir> --out <output module dir> [--maps entry|all|none|<csv>] [--include-art] [--gui-only] [--hero-bodies-only [--dry-run]] [--no-gui] [--compression zstd|deflate]',
+      'Usage: npm run import:retail -- --game <Arcanum 1.0.7.4 dir> --out <output module dir> [--maps entry|all|none|<csv>] [--include-art] [--gui-only] [--hero-bodies-only [--dry-run]] [--ground-atlas-only [--dry-run] [--force]] [--world-atlases-only [--dry-run] [--force]] [--actor-atlases-only [--dry-run] [--force]] [--no-gui] [--compression zstd|deflate]',
     )
     process.exit(values.help ? 0 : 1)
   }
   const comp = values.compression === 'deflate' ? 'deflate' : 'zstd'
-  if (values['hero-bodies-only']) {
+  if (values['ground-atlas-only']) {
+    buildModuleGroundAtlasOnly(values.out, {
+      compression: comp,
+      dryRun: Boolean(values['dry-run']),
+      force: Boolean(values.force),
+    })
+      .then(summary => console.info(JSON.stringify(summary, null, 2)))
+      .catch(error => {
+        console.error(
+          `Retail ground mega-atlas build failed: ${error instanceof Error ? error.message : String(error)}`,
+        )
+        process.exitCode = 1
+      })
+  } else if (values['world-atlases-only']) {
+    buildModuleWorldAtlasesOnly(values.out, {
+      compression: comp,
+      dryRun: Boolean(values['dry-run']),
+      force: Boolean(values.force),
+    })
+      .then(summary => console.info(JSON.stringify(summary, null, 2)))
+      .catch(error => {
+        console.error(
+          `Retail world prop texture-atlas build failed: ${error instanceof Error ? error.message : String(error)}`,
+        )
+        process.exitCode = 1
+      })
+  } else if (!values.game) {
+    process.exit(1)
+  } else if (values['actor-atlases-only']) {
+    buildModuleActorAtlasesOnly(values.game, values.out, {
+      compression: comp,
+      dryRun: Boolean(values['dry-run']),
+      force: Boolean(values.force),
+    })
+      .then(summary => console.info(JSON.stringify(summary, null, 2)))
+      .catch(error => {
+        console.error(
+          `Retail actor texture-atlas build failed: ${error instanceof Error ? error.message : String(error)}`,
+        )
+        process.exitCode = 1
+      })
+  } else if (values['hero-bodies-only']) {
     importRetailHeroBodiesOnly(values.game, values.out, { compression: comp, dryRun: Boolean(values['dry-run']) })
       .then(summary => console.info(JSON.stringify(summary, null, 2)))
       .catch(error => {

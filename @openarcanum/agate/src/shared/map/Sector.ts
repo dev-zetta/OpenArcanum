@@ -123,7 +123,7 @@ export default class Sector {
    * @returns {boolean|Event|*}
    */
   isTileBlocked(x: number, y: number): boolean {
-    let tile = this.getTile(x, y)
+    const tile = this.getTile(x, y)
     if (!tile || tile.blocked) {
       return true
     }
@@ -142,7 +142,7 @@ export default class Sector {
       return null
     }
 
-    let tile = this.tiles[y][x]
+    const tile = this.tiles[y][x]
     return tile
   }
 
@@ -172,7 +172,7 @@ export default class Sector {
       location = entity.base.location
     }
 
-    let tile = this.getTileFromLocation(location)
+    const tile = this.getTileFromLocation(location)
 
     if (!tile) throw new Error('Entity requires a loaded tile')
     this.addEntityToTile(tile, entity)
@@ -229,7 +229,7 @@ export default class Sector {
    * @returns {*}
    */
   getTileEntities(tile: Tile, types: (string | import('../misc/Enum').EnumItem)[]): Record<string, Entity> {
-    let result: Record<string, Entity> = {}
+    const result: Record<string, Entity> = {}
     for (const type of types) {
       const list = tile[String(type)] as Record<string, Entity> | undefined
       if (!list) {
@@ -250,7 +250,7 @@ export default class Sector {
    * @param entity
    */
   addEntityToTile(tile: Tile, entity: Entity) {
-    let name = String(entity.base.type)
+    const name = String(entity.base.type)
     if (!tile[name]) {
       tile[name] = {
         //count: 0
@@ -268,7 +268,7 @@ export default class Sector {
    * @param entity
    */
   removeEntityFromTile(tile: Tile, entity: Entity) {
-    let name = String(entity.base.type)
+    const name = String(entity.base.type)
     if (!tile[name] || !(tile[name] as Record<string, Entity>)[entity.id]) {
       lll(`entity not found`)
       return
@@ -288,7 +288,7 @@ export default class Sector {
   async load(path: string, x: number, y: number) {
     lll(`Loading sector: ${path}`)
 
-    let data = (await this.assetLoader.loadJsonFile(`${path}/Sector.json`)) as SectorDocument | null
+    const data = (await this.assetLoader.loadJsonFile(`${path}/Sector.json`)) as SectorDocument | null
     ///lll(`...Loaded`)
 
     if (!data || !Array.isArray(data.tiles)) {
@@ -318,8 +318,9 @@ export default class Sector {
       light && typeof light === 'object'
         ? ({
             ...(light as Record<string, unknown>),
-            ...((light as { resource?: unknown }).resource && typeof (light as { resource?: unknown }).resource === 'object'
-              ? { resource: { ...((light as { resource: Record<string, unknown> }).resource) } }
+            ...((light as { resource?: unknown }).resource &&
+            typeof (light as { resource?: unknown }).resource === 'object'
+              ? { resource: { ...(light as { resource: Record<string, unknown> }).resource } }
               : {}),
           } as (typeof this.lights)[number])
         : light,
@@ -332,8 +333,9 @@ export default class Sector {
       cell && typeof cell === 'object'
         ? {
             ...(cell as Record<string, unknown>),
-            ...((cell as { resource?: unknown }).resource && typeof (cell as { resource?: unknown }).resource === 'object'
-              ? { resource: { ...((cell as { resource: Record<string, unknown> }).resource) } }
+            ...((cell as { resource?: unknown }).resource &&
+            typeof (cell as { resource?: unknown }).resource === 'object'
+              ? { resource: { ...(cell as { resource: Record<string, unknown> }).resource } }
               : {}),
           }
         : cell
@@ -347,7 +349,7 @@ export default class Sector {
 
     for (let ty = 0; ty < Sector.Height; ty++) {
       for (let tx = 0; tx < Sector.Width; tx++) {
-        let tile = this.getTile(tx, ty)
+        const tile = this.getTile(tx, ty)
         if (!tile) {
           continue
         }
@@ -363,7 +365,10 @@ export default class Sector {
     }
 
     this.entities = new Map()
-    if (typeof this.assetLoader.loadSectorFlatBuffer === 'function' && this.assetLoader.fbCache) {
+    if (
+      typeof this.assetLoader.loadSectorFlatBuffer === 'function' &&
+      (this.assetLoader.canLoadSectorFlatBuffer?.() || this.assetLoader.fbCache)
+    ) {
       this.flatBufferView = await this.assetLoader.loadSectorFlatBuffer(`${path}/Sector.json`)
     }
     await this.map.loadEntities(path, this)
@@ -378,7 +383,7 @@ export default class Sector {
   inspectTiles(callback: (tile: Tile | null | undefined, x: number, y: number) => unknown) {
     for (let ty = 0; ty < Sector.Height; ty++) {
       for (let tx = 0; tx < Sector.Width; tx++) {
-        let tile = this.getTile(tx, ty)
+        const tile = this.getTile(tx, ty)
         if (callback(tile, tx, ty) === false) {
           return
         }

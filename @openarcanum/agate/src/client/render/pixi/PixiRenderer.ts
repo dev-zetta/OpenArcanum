@@ -15,8 +15,9 @@ import type ClientEngine from '../../ClientEngine'
 import PIXI from '../../libs/PIXI'
 import BaseRenderer from '../BaseRenderer'
 import PixiRenderableComponent from './PixiRenderableComponent'
+import type { SceneResourceInventory } from '@zetta-app/microprofiler'
 import { rendererProfile } from '../../../shared/profiler/runtime'
-import ProfilerGpuTimer from './ProfilerGpuTimer'
+import ProfilerGpuTimer, { type GpuDiagnosticsTelemetrySnapshot } from './ProfilerGpuTimer'
 
 /**
  * Pixi Renderer
@@ -24,7 +25,14 @@ import ProfilerGpuTimer from './ProfilerGpuTimer'
 export default class PixiRenderer extends BaseRenderer {
   private readonly viewportCulling = new ClientViewportCulling()
   private readonly profilerGpu = new ProfilerGpuTimer()
+  private lastInventoryProfileSession: string | undefined
   private readonly postRenderListeners = new Set<(canvas: HTMLCanvasElement, resolution: number) => void>()
+  getGpuDiagnosticsSnapshot(): GpuDiagnosticsTelemetrySnapshot {
+    return this.profilerGpu.getTelemetrySnapshot()
+  }
+  recordSceneInventory(inventory: SceneResourceInventory, frameId?: number): void {
+    this.profilerGpu.recordSceneInventory(inventory, frameId)
+  }
   clearViewportCulling(): void {
     this.viewportCulling.clear()
   }
@@ -56,6 +64,7 @@ export default class PixiRenderer extends BaseRenderer {
     const scene = this.clientEngine.scene
     if (scene.roofLayer) scene.roofLayer.updateVisibility(this.clientEngine.player?.base.location)
     if (scene.lightLayer) scene.lightLayer.update()
+    scene.syncInstancedGroundLighting?.()
     this.renderer.render({ container: this.pixi.stage })
     this.notifyPostRender()
   }
@@ -91,6 +100,7 @@ export default class PixiRenderer extends BaseRenderer {
    */
   async init(): Promise<boolean | void> {
     await super.init()
+    this.profilerGpu.attachRenderer(this.renderer)
 
     this.viewport = new PIXI.Viewport({
       screenWidth: window.innerWidth,
@@ -107,11 +117,25 @@ export default class PixiRenderer extends BaseRenderer {
 
     // Viewport filters movement and pinch gestures; raw Pixi pointertap also
     // fires after a drag. Cancel/outside/leave releases are not gameplay clicks.
-    this.viewport.on('clicked', ({ event }: { event: FederatedEvent }) => {
-      if (event.type === 'pointerup' && event.target) {
-        this.onDisplayObjectClick(event.target)
-      }
-    })
+    this.viewport.on(
+      'clicked',
+      ({ event, world }: { event: FederatedEvent; world?: { readonly x: number; readonly y: number } }) => {
+        if (event.type === 'pointerup' && event.target) {
+          if (
+            (event.target === this.viewport || event.target === this.pixi?.stage) &&
+            world &&
+            typeof this.clientEngine.scene?.pickInstancedGroundTile === 'function'
+          ) {
+            const picked = this.clientEngine.scene.pickInstancedGroundTile(world.x, world.y)
+            if (picked) {
+              this.onDisplayObjectClick(picked as unknown as DisplayObject)
+              return
+            }
+          }
+          this.onDisplayObjectClick(event.target)
+        }
+      },
+    )
     this.viewport.on('pointerover', (event: FederatedPointerEvent) => {
       if (event.target) this.onDisplayObjectHover(event.target)
     })
@@ -144,9 +168,9 @@ export default class PixiRenderer extends BaseRenderer {
       return // assets might not have been loaded yet
     }
 
-    for (let objId of Object.keys(this.sprites)) {
-      let objData = (this.gameEngine.world as unknown as { objects: Record<string, RenderObject> }).objects[objId]
-      let sprite = this.sprites[objId]
+    for (const objId of Object.keys(this.sprites)) {
+      const objData = (this.gameEngine.world as unknown as { objects: Record<string, RenderObject> }).objects[objId]
+      const sprite = this.sprites[objId]
 
       if (objData) {
         sprite.x = objData.position.x
@@ -168,6 +192,7 @@ export default class PixiRenderer extends BaseRenderer {
     const scene = this.clientEngine.scene
     if (scene.roofLayer) scene.roofLayer.updateVisibility(this.clientEngine.player?.base.location)
     if (scene.lightLayer) scene.lightLayer.update()
+    scene.syncInstancedGroundLighting?.()
     const floatingMap = this.clientEngine.map
     if (floatingMap?.rootGroup && typeof this.clientEngine.renderOriginalFloatingSpeech === 'function')
       this.clientEngine.renderOriginalFloatingSpeech(Math.floor(performance.now()) >>> 0, {
@@ -176,14 +201,29 @@ export default class PixiRenderer extends BaseRenderer {
         height: this.pixi.screen.height,
         zoomPolicy: 'screen-pixel-fixed',
       })
+    const frameId = this.clientEngine.scene?.currentProfileFrameId
+    if (rendererProfile.recording && this.lastInventoryProfileSession !== rendererProfile.session) {
+      this.lastInventoryProfileSession = rendererProfile.session
+      const breakdown = this.clientEngine.scene?.collectSceneBreakdown?.()
+      if (breakdown) {
+        this.profilerGpu.recordSceneInventory(
+          {
+            totalNodes: breakdown.totalNodes,
+            activeNodes: breakdown.activeNodes,
+            disabledNodes: breakdown.disabledNodes,
+          },
+          frameId,
+        )
+      }
+    } else if (!rendererProfile.recording) {
+      this.lastInventoryProfileSession = undefined
+    }
     const submit = rendererProfile.begin('renderer', 'Pixi draw submission')
     try {
-      const gl = 'gl' in this.renderer ? this.renderer.gl : undefined
-      if (submit && gl) this.profilerGpu.begin(gl)
-      else this.profilerGpu.dispose()
+      this.profilerGpu.beginFrame(this.renderer)
       this.renderer.render({ container: this.pixi.stage })
     } finally {
-      this.profilerGpu.end()
+      this.profilerGpu.endFrame(frameId)
       rendererProfile.end(submit)
     }
     this.notifyPostRender()
@@ -196,8 +236,8 @@ export default class PixiRenderer extends BaseRenderer {
   addObject(input: unknown) {
     const obj = input as RenderObject
     if (obj.hasComponent(PixiRenderableComponent)) {
-      let renderable = obj.getComponent(PixiRenderableComponent)
-      let sprite = (this.sprites[obj.id] = renderable.createRenderable()!)
+      const renderable = obj.getComponent(PixiRenderableComponent)
+      const sprite = (this.sprites[obj.id] = renderable.createRenderable()!)
       sprite.anchor.set(0.5, 0.5)
       sprite.position.set(obj.position.x, obj.position.y)
       this.layers.base.addChild(sprite)
@@ -211,7 +251,7 @@ export default class PixiRenderer extends BaseRenderer {
   removeObject(input: unknown) {
     const obj = input as RenderObject
     if (obj.hasComponent(PixiRenderableComponent)) {
-      let sprite = this.sprites[obj.id]
+      const sprite = this.sprites[obj.id]
       if (sprite) {
         this.sprites[obj.id].destroy()
         delete this.sprites[obj.id]

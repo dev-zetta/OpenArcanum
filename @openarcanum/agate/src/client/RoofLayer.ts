@@ -44,6 +44,10 @@ export default class RoofLayer {
   private error: string | null = null
   private disposed = false
   private groundCoverageSynced = false
+  private instancedSectors = new Set<RoofSector>()
+  private loadedRoofSectors = new WeakSet<RoofSector>()
+  private loadedSectorCoords = new Set<string>()
+  private sectorLoadEpochs = new WeakMap<RoofSector, number>()
   private sectorBindings = new Map<
     RoofSector,
     { grid: NonNullable<RoofSector['roofs']>; rows: NonNullable<RoofSector['roofs']>; cells: (RoofData | null)[][] }
@@ -132,10 +136,16 @@ export default class RoofLayer {
 
   clearFloorGround(): void {
     this.ground.length = 0
+    this.instancedSectors.clear()
     this.groundCoverageSynced = false
   }
 
   registerSectorFloorGround(sector: RoofSector): void {
+    if (this.scene?.getSectorFloorMesh?.(sector as unknown as Sector)) {
+      this.instancedSectors.add(sector)
+      this.groundCoverageSynced = false
+      return
+    }
     for (const tile of (sector.tiles || []).flat()) {
       if (tile?.sprite) this.ground.push(tile as RenderedTile & { sprite: Sprite })
     }
@@ -144,6 +154,8 @@ export default class RoofLayer {
 
   async addSector(sector: RoofSector) {
     if (this.disposed) throw new Error('Roof layer disposed')
+    const loadEpoch = (this.sectorLoadEpochs.get(sector) ?? 0) + 1
+    this.sectorLoadEpochs.set(sector, loadEpoch)
     this.native?.assertSector(sector)
     if (this.native)
       this.sectorBindings.set(sector, {
@@ -179,6 +191,13 @@ export default class RoofLayer {
         for (const { sprite } of pendingCells) sprite.iso.destroy()
         throw new Error('Roof layer disposed during sprite load')
       }
+      if (this.sectorLoadEpochs.get(sector) !== loadEpoch) {
+        // Sector was evicted while roof sprites were loading asynchronously; discard cleanly.
+        for (const { sprite } of pendingCells) {
+          if (!sprite.iso.destroyed) sprite.iso.destroy()
+        }
+        return
+      }
       for (const { roof, cellX, cellY, sprite } of pendingCells) {
         this.native?.assertCell(cellX * 4 + 2, cellY * 4 + 2, roof)
         this.scene.addSprite(
@@ -201,7 +220,150 @@ export default class RoofLayer {
         this.cells.set(`${cellX},${cellY}`, { roof, sprite, x: cellX, y: cellY })
       }
     }
+    this.loadedRoofSectors.add(sector)
+    this.loadedSectorCoords.add(`${sector.x},${sector.y}`)
     this.container.sortChildren()
+  }
+
+  hasLoadedSector(sector: RoofSector): boolean {
+    return this.loadedRoofSectors.has(sector)
+  }
+
+  /**
+   * Evicts a streamed overland sector's `16x16` roof cells and tracked sector entities when the
+   * sector leaves the active 3x3 window, preventing unbounded scene-graph and `objects` growth
+   * across 2,048x2,048 overland travel. No-op when `this.native` verification mode is active.
+   */
+  evictSector(sector: RoofSector, preserveEntityId?: string): boolean {
+    if (this.disposed || this.native) return false
+    this.sectorLoadEpochs.set(sector, (this.sectorLoadEpochs.get(sector) ?? 0) + 1)
+    let changed = false
+    if (this.instancedSectors.delete(sector)) changed = true
+    this.loadedSectorCoords.delete(`${sector.x},${sector.y}`)
+    if (this.loadedRoofSectors.has(sector)) {
+      this.loadedRoofSectors.delete(sector)
+      changed = true
+    }
+    const baseCellX = sector.x * 16
+    const baseCellY = sector.y * 16
+    for (let ry = 0; ry < 16; ry++) {
+      for (let rx = 0; rx < 16; rx++) {
+        const key = `${baseCellX + rx},${baseCellY + ry}`
+        const existing = this.cells.get(key)
+        if (!existing) continue
+        this.hidden.delete(existing)
+        this.cells.delete(key)
+        if (existing.roof.sprite === existing.sprite) {
+          delete existing.roof.sprite
+        }
+        if (!existing.sprite.iso.destroyed) {
+          existing.sprite.iso.destroy()
+        }
+        changed = true
+      }
+    }
+    const sectorEntities = (sector as unknown as { entities?: Map<string, Entity> }).entities
+    if (sectorEntities) {
+      for (const ent of sectorEntities.values()) {
+        if (preserveEntityId && ent.id === preserveEntityId) continue
+        const rawEnt = ent as unknown as {
+          location?: { x?: number; y?: number }
+          base?: { location?: { x?: number; y?: number } }
+        }
+        const loc = rawEnt.location ?? rawEnt.base?.location
+        if (typeof loc?.x === 'number' && typeof loc?.y === 'number') {
+          const entSecKey = `${Math.floor(loc.x / 64)},${Math.floor(loc.y / 64)}`
+          if (this.loadedSectorCoords.has(entSecKey)) {
+            // Preserve followers or roaming NPCs currently standing inside a still-loaded sector
+            continue
+          }
+        }
+        if (this.objects.delete(ent.id)) changed = true
+      }
+    }
+    if (changed) {
+      this.groundCoverageSynced = false
+      this.lastLocation = null
+    }
+    return changed
+  }
+
+  /**
+   * Live-patches 4x4 roof cells (`rx, ry` in `0..15`) inside `sector` during WorldEd Studio
+   * painting. Detaches immutable retail `native` roof assertions once a map's roofs are customized.
+   */
+  async patchEditorRoofCells(
+    sector: RoofSector,
+    patches: ReadonlyArray<{ readonly rx: number; readonly ry: number; readonly roof: RoofData | null }>,
+  ): Promise<number> {
+    if (this.disposed || patches.length === 0) return 0
+    if (this.native) {
+      // Transition from immutable source roof occlusion verification to dynamic modder roof layer
+      this.native = null
+      this.sectorBindings.clear()
+    }
+    if (!Array.isArray(sector.roofs)) {
+      sector.roofs = Array.from({ length: 16 }, () => Array.from({ length: 16 }, () => null))
+    }
+
+    let count = 0
+    for (const p of patches) {
+      if (p.rx < 0 || p.rx >= 16 || p.ry < 0 || p.ry >= 16) continue
+      const cellX = sector.x * 16 + p.rx
+      const cellY = sector.y * 16 + p.ry
+      const key = `${cellX},${cellY}`
+      const existing = this.cells.get(key)
+      if (existing) {
+        this.hidden.delete(existing)
+        if (!existing.sprite.iso.destroyed) existing.sprite.iso.destroy()
+        this.cells.delete(key)
+      }
+      let row = sector.roofs[p.ry]
+      if (!Array.isArray(row)) {
+        row = Array.from({ length: 16 }, () => null)
+        sector.roofs[p.ry] = row
+      }
+      if (!p.roof) {
+        row[p.rx] = null
+        count++
+        continue
+      }
+
+      const roofCopy: RoofData = {
+        ...p.roof,
+        piece: Number.isInteger(p.roof.piece) && p.roof.piece >= 0 && p.roof.piece <= 12 ? p.roof.piece : 8,
+      }
+      row[p.rx] = roofCopy
+      const sprite = new Sprite(this.scene)
+      try {
+        await sprite.load(roofCopy.resource)
+        if (this.disposed) {
+          sprite.iso.destroy()
+          return count
+        }
+        this.scene.addSprite(
+          sprite,
+          this.container,
+          (cellX * 4 + 2) * Sector.TileHeight,
+          (cellY * 4 + 2) * Sector.TileHeight,
+          0,
+          { x: -160, y: -220 },
+        )
+        if (roofCopy.resource.flipped) sprite.iso.anchor.x = 1
+        sprite.iso.hitArea = createAlphaHitArea(sprite.iso)
+        sprite.setData({ type: 'Roof', roof: roofCopy })
+        sprite.iso.zIndex = cellX * this.map.height * 16 + cellY
+        roofCopy.sprite = sprite
+        this.cells.set(key, { roof: roofCopy, sprite, x: cellX, y: cellY })
+      } catch {
+        if (!sprite.iso.destroyed) sprite.iso.destroy()
+      }
+      count++
+    }
+
+    this.lastLocation = null
+    this.container.sortChildren()
+    return count
   }
 
   updateVisibility(location: Location | null | undefined) {
@@ -265,6 +427,15 @@ export default class RoofLayer {
         if (iso.visible !== nextVis) {
           iso.visible = nextVis
           groundChanged = true
+        }
+      }
+      if (this.instancedSectors.size > 0) {
+        const nativeMode = Boolean(this.native)
+        for (const sector of this.instancedSectors) {
+          const floorMesh = this.scene?.getSectorFloorMesh?.(sector as unknown as Sector)
+          if (floorMesh) {
+            floorMesh.updateRoofCoverage(nativeMode, (gx, gy) => this.isCovered({ x: gx, y: gy } as Location))
+          }
         }
       }
       if (groundChanged) Sprite.bumpGroundCullingEpoch()
@@ -356,6 +527,7 @@ export default class RoofLayer {
     this.cells.clear()
     this.hidden.clear()
     this.ground.length = 0
+    this.instancedSectors.clear()
     this.objects.clear()
     this.wallOcclusionFades.clear()
     this.sectorBindings.clear()

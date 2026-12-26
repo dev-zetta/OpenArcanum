@@ -35,6 +35,8 @@ import Sprite from './Sprite'
 import RoofLayer from './RoofLayer'
 import { SpellVfxManager } from './render/SpellVfxShaders'
 import { WeatherAtmosphereOverlay } from './render/WeatherAtmosphereShader'
+import { invalidateWorldPropAtlasOverride } from './WorldPropAtlasRuntime'
+import { GroundTileAtlasManager, SectorFloorMesh, type InstancedGroundTelemetry } from './render/InstancedGroundFloor'
 import LightLayer, { lightRGB } from './LightLayer'
 import objectLightPosition from './ObjectLightPosition'
 import WallOcclusion, { type WallOcclusionContent } from './WallOcclusion'
@@ -130,8 +132,56 @@ function sortSameTileFlatObjects(group: Container): void {
   }
 }
 
+export interface SceneBreakdownSnapshot {
+  readonly totalNodes: number
+  readonly activeNodes: number
+  readonly disabledNodes: number
+  readonly tileGroupChildren: number
+  readonly instancedSectorCount: number
+  readonly instancedTileCount: number
+  readonly objectGroupChildren: number
+  readonly roofCellCount: number
+  readonly roofSpriteCount: number
+  readonly activeFilterContainers: number
+  readonly activeFiltersTotal: number
+}
+
+export interface FrameTimingSnapshot {
+  readonly samples: number
+  readonly meanMs: number
+  readonly p50Ms: number
+  readonly p95Ms: number
+  readonly approxFps: number
+}
+
+const hookedGpuObjects = new WeakSet<object>()
+
+function enableOptionalWebGpuTimestampQuery(): void {
+  if (typeof navigator === 'undefined' || !navigator.gpu || hookedGpuObjects.has(navigator.gpu)) return
+  const gpu = navigator.gpu
+  const origRequestAdapter = gpu.requestAdapter.bind(gpu)
+  hookedGpuObjects.add(gpu)
+  gpu.requestAdapter = async (options?: GPURequestAdapterOptions): Promise<GPUAdapter | null> => {
+    const adapter = await origRequestAdapter(options)
+    if (adapter && !hookedGpuObjects.has(adapter) && adapter.features.has('timestamp-query')) {
+      const origRequestDevice = adapter.requestDevice.bind(adapter)
+      hookedGpuObjects.add(adapter)
+      adapter.requestDevice = (descriptor?: GPUDeviceDescriptor): Promise<GPUDevice> => {
+        const features = new Set<GPUFeatureName>(descriptor?.requiredFeatures ?? [])
+        features.add('timestamp-query')
+        return origRequestDevice({ ...descriptor, requiredFeatures: [...features] })
+      }
+    }
+    return adapter
+  }
+}
+
 export default class Scene {
   declare frameCount: number
+  currentProfileFrameId: number | undefined = undefined
+  private readonly frameIntervalRing = new Float64Array(120)
+  private frameIntervalWriteIndex = 0
+  private frameIntervalSampleCount = 0
   declare error: unknown
   declare frameRequest: number | undefined
   declare cursorPos: InstanceType<typeof Point3>
@@ -143,7 +193,7 @@ export default class Scene {
   declare gameEngine: GameEngine
   declare client: ClientEngine
   declare renderer: Renderer
-  declare sectors: Map<String, Record<string, unknown>>
+  declare sectors: Map<string, Record<string, unknown>>
   declare canvas: HTMLCanvasElement
   declare stats: { lastFrameTime: number | null; lastUpdateTime: number | null }
   declare stopped: boolean
@@ -156,8 +206,12 @@ export default class Scene {
   private renderedSectors = new WeakSet<Sector>()
   private renderedFloorSectors = new WeakSet<Sector>()
   private sectorFloorGroups = new WeakMap<Sector, Container>()
+  private sectorFloorMeshes = new WeakMap<Sector, SectorFloorMesh>()
+  private groundAtlasManager: GroundTileAtlasManager | null = null
   private parkedFloorSectors: Sector[] = []
   private evictedSectorObjects = new WeakMap<Sector, Container[]>()
+  private pendingPostRenderTextureGc = false
+  private mapLoadEpoch = 0
   private lastDualAmbientPair?: LightProjectionAmbient
   wallOcclusion: WallOcclusion | null = null
   private roofOcclusionContent: RoofOcclusionContent | null = null
@@ -393,10 +447,42 @@ export default class Scene {
       const dt = Math.min(100, rawInterval)
 
       const frame = rendererProfile.startFrame()
+      this.currentProfileFrameId = frame
+      if (rawInterval > 0 && rawInterval < 1000) {
+        this.frameIntervalRing[this.frameIntervalWriteIndex] = rawInterval
+        this.frameIntervalWriteIndex = (this.frameIntervalWriteIndex + 1) % this.frameIntervalRing.length
+        if (this.frameIntervalSampleCount < this.frameIntervalRing.length) {
+          this.frameIntervalSampleCount += 1
+        }
+      }
       const span = rendererProfile.begin('renderer', 'Scene update')
       try {
         if (frame !== undefined) rendererProfile.counter('renderer', 'Frame interval', rawInterval, 'ms')
+        const pixiGc = this.pendingPostRenderTextureGc
+          ? (this.pixi?.renderer as unknown as { gc?: { now?: number; maxUnusedTime: number; run?: () => void } })?.gc
+          : undefined
+        const prevGcNow = typeof pixiGc?.now === 'number' ? pixiGc.now : 0
         this.update(timestamp, dt)
+        if (this.pendingPostRenderTextureGc) {
+          const curGcNow = typeof pixiGc?.now === 'number' ? pixiGc.now : 0
+          const frameGapMs = curGcNow - prevGcNow
+          if (!pixiGc || typeof pixiGc.run !== 'function') {
+            this.pendingPostRenderTextureGc = false
+          } else if (prevGcNow <= 0 || frameGapMs > 4) {
+            this.pendingPostRenderTextureGc = false
+            const prevMaxUnused = pixiGc.maxUnusedTime
+            // Active textures rendered in `this.update()` were stamped with `_gcLastUsed = curGcNow`,
+            // whereas unreferenced textures from the evicted region have `_gcLastUsed <= prevGcNow`.
+            // Midpoint cutoff keeps 100% of current-frame textures alive while evicting stale region pages.
+            const renderElapsedMs = Math.max(0, performance.now() - curGcNow)
+            pixiGc.maxUnusedTime = prevGcNow > 0 ? renderElapsedMs + frameGapMs * 0.5 : renderElapsedMs + 16
+            try {
+              pixiGc.run()
+            } finally {
+              pixiGc.maxUnusedTime = prevMaxUnused
+            }
+          }
+        }
         this.stats.lastUpdateTime = timestamp
         this.stats.lastFrameTime = timestamp
         this.frameCount++
@@ -408,6 +494,7 @@ export default class Scene {
       } finally {
         rendererProfile.end(span)
         rendererProfile.endFrame(frame)
+        this.currentProfileFrameId = undefined
       }
     }
 
@@ -417,7 +504,143 @@ export default class Scene {
   stop() {
     this.stopped = true
     if (this.frameRequest) global.cancelAnimationFrame(this.frameRequest)
+    this.groundAtlasManager?.dispose()
+    this.groundAtlasManager = null
     this.renderer?.stop()
+  }
+
+  useInstancedGroundFloor(): boolean {
+    return this.client?.options?.regionalGroundAtlases === true && this.client?.options?.instancedGroundMesh !== false
+  }
+
+  getSectorFloorMesh(sector: Sector): SectorFloorMesh | undefined {
+    return this.sectorFloorMeshes?.get(sector)
+  }
+
+  hasInstancedSectorFloor(sector: Sector): boolean {
+    const floorMesh = this.sectorFloorMeshes?.get(sector)
+    return Boolean(floorMesh && !floorMesh.container.destroyed && floorMesh.container.parent)
+  }
+
+  getInstancedSectorTileCount(sector: Sector): number {
+    return this.sectorFloorMeshes?.get(sector)?.renderedTileCount ?? 0
+  }
+
+  getFrameTimingSnapshot(): FrameTimingSnapshot {
+    const count = this.frameIntervalSampleCount
+    if (count === 0) {
+      return { samples: 0, meanMs: 0, p50Ms: 0, p95Ms: 0, approxFps: 0 }
+    }
+    const slice = Array.from(this.frameIntervalRing.subarray(0, count)).sort((a, b) => a - b)
+    const sum = slice.reduce((acc, v) => acc + v, 0)
+    const meanMs = sum / count
+    const p50Ms = slice[Math.min(count - 1, Math.floor(count * 0.5))]!
+    const p95Ms = slice[Math.min(count - 1, Math.floor(count * 0.95))]!
+    return {
+      samples: count,
+      meanMs: Number(meanMs.toFixed(3)),
+      p50Ms: Number(p50Ms.toFixed(3)),
+      p95Ms: Number(p95Ms.toFixed(3)),
+      approxFps: meanMs > 0 ? Number((1000 / meanMs).toFixed(1)) : 0,
+    }
+  }
+
+  collectSceneBreakdown(): SceneBreakdownSnapshot {
+    let totalNodes = 0
+    let activeNodes = 0
+    let activeFilterContainers = 0
+    let activeFiltersTotal = 0
+    const walk = (node: Container | null | undefined, parentVisible: boolean): void => {
+      if (!node || node.destroyed) return
+      totalNodes += 1
+      const isVisible = parentVisible && node.visible !== false && node.renderable !== false && node.culled !== true
+      if (isVisible) activeNodes += 1
+      const filters = node.filters
+      if (isVisible && filters) {
+        const len = Array.isArray(filters) ? filters.length : 1
+        if (len > 0) {
+          activeFilterContainers += 1
+          activeFiltersTotal += len
+        }
+      }
+      const children = node.children
+      if (Array.isArray(children)) {
+        for (let i = 0; i < children.length; i += 1) {
+          walk(children[i] as Container, isVisible)
+        }
+      }
+    }
+    walk(this.pixi?.stage, true)
+    const map = this.activeMap
+    let instancedSectorCount = 0
+    let instancedTileCount = 0
+    if (map && typeof map.getActiveSectors === 'function') {
+      for (const sector of map.getActiveSectors()) {
+        if (this.hasInstancedSectorFloor(sector)) {
+          instancedSectorCount += 1
+          instancedTileCount += this.getInstancedSectorTileCount(sector)
+        }
+      }
+    }
+    return {
+      totalNodes,
+      activeNodes,
+      disabledNodes: Math.max(0, totalNodes - activeNodes),
+      tileGroupChildren: map?.tileGroup?.children?.length ?? 0,
+      instancedSectorCount,
+      instancedTileCount,
+      objectGroupChildren: map?.objectGroup?.children?.length ?? 0,
+      roofCellCount: this.roofLayer?.cells?.size ?? 0,
+      roofSpriteCount: this.roofLayer?.objects?.size ?? 0,
+      activeFilterContainers,
+      activeFiltersTotal,
+    }
+  }
+
+  getGroundAtlasTelemetry(): InstancedGroundTelemetry | null {
+    return this.groundAtlasManager?.getTelemetry() ?? null
+  }
+
+  invalidateEditorTileArtwork(resourcePath: string): void {
+    this.groundAtlasManager?.invalidateModTileOverride(resourcePath)
+    invalidateWorldPropAtlasOverride(resourcePath)
+  }
+
+  syncInstancedGroundLighting(): void {
+    if (!this.groundAtlasManager) return
+    const layer = this.lightLayer
+    if (!layer || layer.destroyed) {
+      this.groundAtlasManager.syncLighting(null)
+      return
+    }
+    this.groundAtlasManager.syncLighting({
+      mode: layer.dualAmbient ? 2 : 1,
+      screenWidth: layer.texture.width,
+      screenHeight: layer.texture.height,
+      outdoorSource: layer.texture.source,
+      indoorSource: (layer.indoorTexture ?? layer.texture).source,
+    })
+  }
+
+  pickInstancedGroundTile(worldX: number, worldY: number): { data: { data: RenderedTile } } | null {
+    if (!this.useInstancedGroundFloor()) return null
+    const map = this.activeMap
+    if (!map || !Number.isFinite(worldX) || !Number.isFinite(worldY)) return null
+    const gx = Math.round(worldX / 80 + worldY / 40)
+    const gy = Math.round(worldY / 40 - worldX / 80)
+    if (gx < 0 || gy < 0) return null
+    const sx = Math.floor(gx / Sector.Width)
+    const sy = Math.floor(gy / Sector.Height)
+    const sector = map.sectors?.get(sx, sy)
+    if (!sector || !this.renderedFloorSectors?.has(sector)) return null
+    const floorMesh = this.sectorFloorMeshes?.get(sector)
+    if (!floorMesh || floorMesh.container.destroyed || !floorMesh.container.parent) return null
+    const lx = gx - sx * Sector.Width
+    const ly = gy - sy * Sector.Height
+    if (floorMesh.isLocalTileHiddenByRoof(lx, ly)) return null
+    const tile = sector.getTile(lx, ly) as unknown as RenderedTile | undefined
+    if (!tile || !tile.type) return null
+    return { data: { data: tile } }
   }
 
   /**
@@ -454,6 +677,7 @@ export default class Scene {
     //
     // let myCustomContext = canvas.getContext(`webgl2`, contextCreationConfig)
 
+    enableOptionalWebGpuTimestampQuery()
     this.pixi = new PIXI.Application()
     await this.pixi.init({
       ...this.client.getWindowRect(),
@@ -476,7 +700,7 @@ export default class Scene {
 
     this.camera = new Camera(this.renderer.viewport)
 
-    let stage = this.renderer.stage
+    const stage = this.renderer.stage
     stage.eventMode = 'static'
 
     this.resizeViewport(this.pixi.screen.width, this.pixi.screen.height)
@@ -533,9 +757,9 @@ export default class Scene {
     //this.setCameraShader('gamma')
     //this.setCameraShader(ShaderTest2)
 
-    let tiles = new Sprite(this)
+    const tiles = new Sprite(this)
 
-    let dataUrl = AGate.getDataPath(`Gfx/2D`)
+    const dataUrl = AGate.getDataPath(`Gfx/2D`)
     await tiles.loadSpritesheet(`tiles`, {
       texture: `${dataUrl}/Tile/tiles.png`,
       data: `${dataUrl}/Tile/tiles.json`,
@@ -558,7 +782,7 @@ export default class Scene {
     lll(`Scene: onMapLoaded`)
 
     //
-    let center = this.iso.projectXY({
+    const center = this.iso.projectXY({
       x: (map.width * 40) / 2,
       z: 0,
       y: (map.height * 40) / 2,
@@ -599,17 +823,17 @@ export default class Scene {
   async onNewEntity(entity: Entity) {
     if (entity.base?.type === 'Trap') return []
     const sprites: Promise<unknown>[] = []
-    let visualComponent = entity.visual
+    const visualComponent = entity.visual
     if (visualComponent) {
-      let visualClasses = visualComponent.classes
+      const visualClasses = visualComponent.classes
 
-      for (let className of ['current']) {
+      for (const className of ['current']) {
         if (className.charAt(0) === '_') {
           // TODO: Hack. Use function to check if prop is private
           continue
         }
 
-        let visualClass = visualClasses[className] || visualClasses.normal
+        const visualClass = visualClasses[className] || visualClasses.normal
         if (!visualClass) continue
         if (GfxPathBuilder.build(visualClass).includes('undefined')) continue
         if (visualClass.sprite) {
@@ -617,7 +841,7 @@ export default class Scene {
           continue
         }
 
-        let sprite = new Sprite(this)
+        const sprite = new Sprite(this)
         sprite.setData(entity)
         visualClass.sprite = sprite
 
@@ -674,7 +898,7 @@ export default class Scene {
    * @param location
    */
   setCameraLocation(location: Location) {
-    let center = location.worldToScreen()
+    const center = location.worldToScreen()
     //center.x += cam.width / 2;
     //center.y += cam.height / 2;
 
@@ -698,7 +922,7 @@ export default class Scene {
    * @param name
    */
   setCameraShader(name: string) {
-    let shader = this.renderer.getShader(name)
+    const shader = this.renderer.getShader(name)
     if (!shader) {
       return false
     }
@@ -726,7 +950,7 @@ export default class Scene {
       parent = this.renderer.stage
     }
 
-    let container = new PIXI.Container()
+    const container = new PIXI.Container()
     container.sortableChildren = true
     //container.interactive = true
     parent!.addChild(container)
@@ -758,6 +982,15 @@ export default class Scene {
    * @param target
    */
   async addMap(map: GameMap) {
+    const loadMapSpan = rendererProfile.begin('lifecycle', 'Load map')
+    try {
+      return await this.addMapInternal(map)
+    } finally {
+      rendererProfile.end(loadMapSpan)
+    }
+  }
+
+  private async addMapInternal(map: GameMap) {
     lll(`Placing to scene: ${map.path}`)
     this.mapRoofs ||= new Map()
     this.renderedSectors ||= new WeakSet()
@@ -788,20 +1021,22 @@ export default class Scene {
     }
     this.roofLayer = this.mapRoofs.get(map)!
     this.roofLayer.lastLocation = null
+    const loadEpoch = ++this.mapLoadEpoch
 
-    let sectors = map.getActiveSectors()
+    const sectors = map.getActiveSectors()
 
     this.renderedFloorSectors ||= new WeakSet()
     this.sectorFloorGroups ||= new WeakMap()
     this.parkedFloorSectors ||= []
     this.evictedSectorObjects ||= new WeakMap()
-    const MAX_PARKED_FLOOR_SECTORS = 36
     const activeSet = new Set(sectors)
     const isStreamedMap =
       (map as unknown as { isOverlandStreamed?: () => boolean }).isOverlandStreamed?.() === true ||
       map.width * map.height > 256
+    const MAX_PARKED_FLOOR_SECTORS = isStreamedMap ? 9 : 36
     const allLoaded = (map as unknown as { loadedSectors?: Map<string, Sector> }).loadedSectors
     let evictedFloor = false
+    let evictedStreamedSector = false
     if (allLoaded) {
       for (const loaded of allLoaded.values()) {
         if (!activeSet.has(loaded)) {
@@ -809,10 +1044,16 @@ export default class Scene {
             const floorGroup = this.sectorFloorGroups.get(loaded)
             if (floorGroup && !floorGroup.destroyed && floorGroup.parent) {
               floorGroup.removeFromParent()
+              this.sectorFloorMeshes?.get(loaded)?.park()
               evictedFloor = true
             }
             if (!this.parkedFloorSectors.includes(loaded)) {
               this.parkedFloorSectors.push(loaded)
+            }
+          }
+          if (isStreamedMap) {
+            if (this.roofLayer.evictSector(loaded as unknown as RoofSector, this.client.player?.id)) {
+              evictedStreamedSector = true
             }
           }
           if (
@@ -832,6 +1073,7 @@ export default class Scene {
               }
             }
             this.evictedSectorObjects.set(loaded, detached)
+            evictedStreamedSector = true
           }
         }
       }
@@ -839,7 +1081,10 @@ export default class Scene {
         const oldest = this.parkedFloorSectors.shift()!
         if (activeSet.has(oldest)) continue
         if (this.renderedFloorSectors.has(oldest)) {
-          this.sectorFloorGroups.get(oldest)?.destroy({ children: true })
+          this.sectorFloorMeshes?.get(oldest)?.destroy()
+          this.sectorFloorMeshes?.delete(oldest)
+          const oldGroup = this.sectorFloorGroups.get(oldest)
+          if (oldGroup && !oldGroup.destroyed) oldGroup.destroy({ children: true })
           this.sectorFloorGroups.delete(oldest)
           this.renderedFloorSectors.delete(oldest)
           oldest.inspectTiles((tile: unknown) => {
@@ -862,7 +1107,7 @@ export default class Scene {
         }
       }
     }
-    let sortGroups = []
+    const sortGroups = []
     let needsObjectSort = false
     const unrenderedSectors = sectors.filter(sector => !this.renderedSectors.has(sector))
     if (unrenderedSectors.length > 1) {
@@ -882,7 +1127,7 @@ export default class Scene {
         ),
       )
     }
-    for (let sector of sectors) {
+    for (const sector of sectors) {
       const parkedIdx = this.parkedFloorSectors.indexOf(sector)
       if (parkedIdx !== -1) this.parkedFloorSectors.splice(parkedIdx, 1)
       if (this.renderedSectors.has(sector)) {
@@ -890,8 +1135,13 @@ export default class Scene {
           const existingFloor = this.sectorFloorGroups.get(sector)
           if (existingFloor && !existingFloor.destroyed) {
             if (!existingFloor.parent) {
-              map.tileGroup.addChild(existingFloor)
-              this.roofLayer.registerSectorFloorGround(sector as unknown as RoofSector)
+              const floorMesh = this.sectorFloorMeshes?.get(sector)
+              await floorMesh?.unpark()
+              if (this.stopped || this.mapLoadEpoch !== loadEpoch) return
+              if (!existingFloor.destroyed && (!floorMesh || (!floorMesh.isDestroyed && !floorMesh.isParked))) {
+                map.tileGroup.addChild(existingFloor)
+                this.roofLayer.registerSectorFloorGround(sector as unknown as RoofSector)
+              }
             }
           } else {
             this.renderedFloorSectors.delete(sector)
@@ -904,9 +1154,23 @@ export default class Scene {
           this.roofLayer.registerSectorFloorGround(sector as unknown as RoofSector)
           this.renderedFloorSectors.add(sector)
         }
+        if (!this.roofLayer.hasLoadedSector(sector as unknown as RoofSector)) {
+          await this.roofLayer.addSector(sector as unknown as RoofSector)
+        }
         for (const ent of sector.entities.values()) {
           if ((ent as unknown as { __sectorEvicted?: boolean }).__sectorEvicted) {
             ;(ent as unknown as { __sectorEvicted?: boolean }).__sectorEvicted = false
+          }
+          if (
+            ent.ground !== false &&
+            !(ent.scriptOff ?? ent.base.flags.has('Off')) &&
+            !ent.base.flags.has('Destroyed') &&
+            (ent.ground === true || !ent.base.flags.hasAny(['Inventory']))
+          ) {
+            const spr = ent.visual?.classes?.current?.sprite ?? ent.visual?.classes?.normal?.sprite
+            if (spr && !spr.iso.destroyed) {
+              this.roofLayer.trackEntity(ent, spr)
+            }
           }
         }
         const parked = this.evictedSectorObjects.get(sector)
@@ -935,11 +1199,25 @@ export default class Scene {
     if (!this.lightLayer && preserveDualAmbient && this.authorityObjectLighting && this.authoritativeAmbient) {
       this.ensureObjectLightLayer(map, preserveDualAmbient)
     }
+    if (this.stopped || this.mapLoadEpoch !== loadEpoch) return
     this.wallOcclusion?.activate(map)
-    const gcAfterLoad = (this.pixi?.renderer as unknown as { gc?: { maxUnusedTime: number; run?: () => void } })?.gc
-    if (gcAfterLoad && typeof gcAfterLoad.run === 'function') {
-      gcAfterLoad.run()
+    this.groundAtlasManager?.pruneUnusedFacadeSheets()
+    if (evictedStreamedSector) {
+      // Defer aggressive texture GC until after the first rendered frame of the new region so
+      // newly loaded region textures are touched by prerender() and NOT double-uploaded.
+      this.pendingPostRenderTextureGc = true
+    } else {
+      const gcAfterLoad = (this.pixi?.renderer as unknown as { gc?: { run?: () => void } })?.gc
+      if (gcAfterLoad && typeof gcAfterLoad.run === 'function') {
+        gcAfterLoad.run()
+      }
     }
+    const breakdown = this.collectSceneBreakdown()
+    this.renderer?.recordSceneInventory?.({
+      totalNodes: breakdown.totalNodes,
+      activeNodes: breakdown.activeNodes,
+      disabledNodes: breakdown.disabledNodes,
+    })
 
     /*for (let col = 0; col < map.height; col++) {
       for (let row = 0; row < map.width; row++) {
@@ -965,18 +1243,16 @@ export default class Scene {
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
     this.lastDualAmbientPair = undefined
-    if (map.tileGroup && !map.tileGroup.destroyed) {
-      for (const child of [...map.tileGroup.children]) {
-        child.destroy({ children: true })
-      }
-    }
-    this.mapRoofs.get(map)?.clearFloorGround()
+    this.groundAtlasManager?.syncLighting(null)
     const loadedSectors = (map as unknown as { loadedSectors?: Map<string, Sector> }).loadedSectors
     if (loadedSectors) {
       const retiredSet = new Set(loadedSectors.values())
       this.parkedFloorSectors = (this.parkedFloorSectors || []).filter(s => !retiredSet.has(s))
       for (const sector of retiredSet) {
-        this.sectorFloorGroups?.get(sector)?.destroy({ children: true })
+        this.sectorFloorMeshes?.get(sector)?.destroy()
+        this.sectorFloorMeshes?.delete(sector)
+        const retiredGroup = this.sectorFloorGroups?.get(sector)
+        if (retiredGroup && !retiredGroup.destroyed) retiredGroup.destroy({ children: true })
         this.sectorFloorGroups?.delete(sector)
         this.renderedFloorSectors?.delete(sector)
         sector.inspectTiles((tile: unknown) => {
@@ -986,6 +1262,13 @@ export default class Scene {
         })
       }
     }
+    if (map.tileGroup && !map.tileGroup.destroyed) {
+      for (const child of [...map.tileGroup.children]) {
+        child.destroy({ children: true })
+      }
+    }
+    this.groundAtlasManager?.pruneUnusedFacadeSheets()
+    this.mapRoofs.get(map)?.clearFloorGround()
     if (map.rootGroup) {
       map.rootGroup.visible = false
       map.rootGroup.eventMode = 'none'
@@ -1030,9 +1313,10 @@ export default class Scene {
     this.lightLayer = new LightLayer({
       renderer: this.pixi.renderer,
       viewport: this.renderer.viewport,
-      target: map.tileGroup,
+      ...(this.useInstancedGroundFloor() ? {} : { target: map.tileGroup }),
       ambient,
     })
+    this.syncInstancedGroundLighting()
     const [r, g, b] = outdoor
     this.roofLayer.container.tint = (r << 16) | (g << 8) | b
     for (const { entity, sprite } of this.roofLayer.objects.values()) {
@@ -1063,7 +1347,8 @@ export default class Scene {
     if (!this.authorityObjectLighting || !this.authoritativeAmbient || this.activeMap !== map || !map.tileGroup)
       throw new Error('Authoritative ambient map context is unavailable')
     if (this.lightLayer?.dualAmbient) return this.lightLayer
-    const targets = map.tileGroup.children.flatMap(group => [...createFloorLightRuns(group)])
+    const instancedFloor = this.useInstancedGroundFloor()
+    const targets = instancedFloor ? [] : map.tileGroup.children.flatMap(group => [...createFloorLightRuns(group)])
     const indoor = ambientRGB(pair.indoor),
       outdoor = ambientRGB(pair.outdoor)
     this.lightLayer?.destroy()
@@ -1082,6 +1367,7 @@ export default class Scene {
       this.lastDualAmbientPair = pair
       for (const { entity, sprite } of this.roofLayer.objects.values()) this.applyEntityLighting(entity, sprite)
       layer.update()
+      this.syncInstancedGroundLighting()
       return layer
     } catch (error) {
       this.lightLayer = null
@@ -1142,6 +1428,19 @@ export default class Scene {
    */
   private async addSectorFloorTiles(sector: Sector, target: Container) {
     if (!sector.tiles) return
+    if (this.useInstancedGroundFloor()) {
+      if (!this.groundAtlasManager) {
+        this.groundAtlasManager = new GroundTileAtlasManager(this.assetLoader)
+      }
+      target.eventMode = 'none'
+      target.sortableChildren = false
+      const floorMesh = await SectorFloorMesh.build(sector, this.groundAtlasManager, target)
+      this.sectorFloorMeshes ||= new WeakMap()
+      this.sectorFloorMeshes.set(sector, floorMesh)
+      this.sectorFloorGroups ||= new WeakMap()
+      this.sectorFloorGroups.set(sector, floorMesh.container)
+      return floorMesh.container
+    }
     const tileGroup = this.newGroup(target)
     const offset = new Vec2(0, Sector.TileHeightHalf - 1)
     const entries: Array<{ tile: RenderedTile; sprite: Sprite; key: string }> = []
@@ -1191,6 +1490,177 @@ export default class Scene {
     return tileGroup
   }
 
+  private editorOverlaySprites = new Map<string, Container>()
+
+  /**
+   * Live-patches floor tiles inside a rendered sector for WorldEd Studio without
+   * tearing down or flickering the map. Reloads individual tile Sprite textures in place.
+   */
+  async patchEditorSectorTiles(
+    sectorX: number,
+    sectorY: number,
+    patches: ReadonlyArray<{
+      readonly lx: number
+      readonly ly: number
+      readonly resourcePath: string
+      readonly name: string
+      readonly outdoor?: boolean
+      readonly blocked?: boolean
+    }>,
+  ): Promise<number> {
+    const map = this.activeMap
+    if (!map) return 0
+    const sector = map.sectors?.get(sectorX, sectorY)
+    if (!sector || !sector.tiles) return 0
+
+    let updated = 0
+    const loads: Promise<unknown>[] = []
+    const floorMesh = this.sectorFloorMeshes?.get(sector)
+    const meshPatches: Array<{
+      lx: number
+      ly: number
+      resourcePath: string
+      outdoor?: boolean
+      flipped?: boolean
+      isFacade?: boolean
+      frame?: number
+    }> = []
+    for (const p of patches) {
+      if (p.ly < 0 || p.ly >= Sector.Height || p.lx < 0 || p.lx >= Sector.Width) continue
+      const tile = sector.getTile(p.lx, p.ly) as (RenderedTile & Record<string, unknown>) | undefined
+      if (!tile) continue
+      tile.resourcePath = p.resourcePath
+      tile.name = p.name
+      if (tile.resource && typeof tile.resource === 'object') {
+        tile.resource = { ...tile.resource, resourcePath: p.resourcePath, name: p.name }
+      } else if (typeof (tile as Record<string, unknown>).resource === 'string') {
+        ;(tile as Record<string, unknown>).resource = p.resourcePath
+      }
+      if (p.outdoor !== undefined) tile.outdoor = p.outdoor
+      if (p.blocked !== undefined) tile.blocked = p.blocked
+      if (floorMesh) {
+        meshPatches.push({
+          lx: p.lx,
+          ly: p.ly,
+          resourcePath: p.resourcePath,
+          outdoor: tile.outdoor,
+          flipped: Boolean(tile.flipped),
+          isFacade: tile.type === 'Facade',
+          frame: typeof tile.frame === 'number' && Number.isInteger(tile.frame) && tile.frame >= 0 ? tile.frame : 0,
+        })
+      } else if (tile.sprite && typeof tile.sprite.load === 'function') {
+        loads.push(tile.sprite.load(tile as unknown as Record<string, unknown>).catch(() => {}))
+      }
+      updated++
+    }
+    if (floorMesh && meshPatches.length > 0) {
+      await floorMesh.patchTiles(meshPatches)
+    }
+    if (loads.length > 0) {
+      await Promise.all(loads)
+    }
+    return updated
+  }
+
+  /**
+   * Renders or moves a live isometric WorldEd entity marker/sprite inside `activeMap.objectGroup`
+   * immediately upon placement, drag-move, or rotation in Studio Mode.
+   */
+  upsertEditorEntityMarker(
+    entityId: string,
+    spec: {
+      readonly subType: string
+      readonly label: string
+      readonly tileX: number
+      readonly tileY: number
+      readonly offsetX?: number
+      readonly offsetY?: number
+      readonly rotation?: number
+    },
+  ): void {
+    const map = this.activeMap
+    const targetGroup = map?.objectGroup ?? this.renderer?.stage
+    if (!targetGroup) return
+
+    let marker = this.editorOverlaySprites.get(entityId)
+    if (!marker || marker.destroyed) {
+      marker = new PIXI.Container()
+      marker.label = `worlded-entity-${entityId}`
+      marker.eventMode = 'none'
+      const gfx = new PIXI.Graphics()
+      marker.addChild(gfx)
+      const txt = new PIXI.Text({
+        text: spec.label,
+        style: {
+          fontFamily: 'monospace',
+          fontSize: 11,
+          fill: 0xfef08a,
+          stroke: { color: 0x0f172a, width: 3 },
+        },
+      })
+      txt.anchor.set(0.5, 1.4)
+      marker.addChild(txt)
+      targetGroup.addChild(marker)
+      this.editorOverlaySprites.set(entityId, marker)
+    } else if (marker.parent !== targetGroup) {
+      targetGroup.addChild(marker)
+    }
+
+    const paletteByType: Record<string, number> = {
+      Npc: 0x22c55e,
+      Wall: 0x94a3b8,
+      Portal: 0xf59e0b,
+      Container: 0xa855f7,
+      Trap: 0xef4444,
+      Scenery: 0x14b8a6,
+    }
+    const color = paletteByType[spec.subType] ?? 0x38bdf8
+    const gfx = marker.children[0] as InstanceType<typeof PIXI.Graphics> | undefined
+    if (gfx) {
+      gfx.clear()
+      // Isometric footprint + vertical pillar + facing indicator
+      gfx.moveTo(0, -14)
+      gfx.lineTo(28, 0)
+      gfx.lineTo(0, 14)
+      gfx.lineTo(-28, 0)
+      gfx.closePath()
+      gfx.fill({ color, alpha: 0.42 })
+      gfx.stroke({ color: 0xffffff, width: 1.5, alpha: 0.9 })
+      gfx.rect(-8, -34, 16, 30)
+      gfx.fill({ color, alpha: 0.72 })
+      gfx.stroke({ color: 0xf8fafc, width: 1.2, alpha: 0.95 })
+      const rotRad = (((spec.rotation ?? 0) % 8) * Math.PI) / 4 - Math.PI / 2
+      gfx.moveTo(0, 0)
+      gfx.lineTo(Math.cos(rotRad) * 24, Math.sin(rotRad) * 14)
+      gfx.stroke({ color: 0xfef08a, width: 2.2, alpha: 1 })
+    }
+    const labelNode = marker.children[1] as InstanceType<typeof PIXI.Text> | undefined
+    if (labelNode && labelNode.text !== spec.label) {
+      labelNode.text = spec.label
+    }
+
+    const wx = (spec.tileX - spec.tileY) * Sector.TileWidthHalf + (spec.offsetX ?? 0)
+    const wy = (spec.tileX + spec.tileY) * Sector.TileHeightHalf + (spec.offsetY ?? 0)
+    marker.position.set(wx, wy)
+    marker.zIndex = (spec.tileX + spec.tileY) * 100 + 50
+    if (targetGroup.sortableChildren) targetGroup.sortChildren()
+  }
+
+  removeEditorEntityMarker(entityId: string): void {
+    const marker = this.editorOverlaySprites.get(entityId)
+    if (marker) {
+      if (!marker.destroyed) marker.destroy({ children: true })
+      this.editorOverlaySprites.delete(entityId)
+    }
+  }
+
+  clearEditorEntityMarkers(): void {
+    for (const marker of this.editorOverlaySprites.values()) {
+      if (!marker.destroyed) marker.destroy({ children: true })
+    }
+    this.editorOverlaySprites.clear()
+  }
+
   async addSector(sector: Sector, target: Container, objectGroup: Container, deferSort = false) {
     if (!sector.tiles) {
       lll(`Invalid sector`)
@@ -1200,7 +1670,7 @@ export default class Scene {
     const tileGroup = await this.addSectorFloorTiles(sector, target)
 
     if (sector.lights && this.client.options.standaloneMode !== true) {
-      for (let light of sector.lights as unknown as MapLight[]) {
+      for (const light of sector.lights as unknown as MapLight[]) {
         this.addLight(light, this)
       }
     }
@@ -1290,8 +1760,9 @@ export default class Scene {
       entity.base.flags.has('Destroyed') ||
       (entity.ground !== true && entity.base.flags.has('Inventory'))
     if (excluded()) return
-    const existingPreloadedSprite =
-      preloaded ? (entity.visual?.classes?.current?.sprite ?? entity.visual?.classes?.normal?.sprite) : undefined
+    const existingPreloadedSprite = preloaded
+      ? (entity.visual?.classes?.current?.sprite ?? entity.visual?.classes?.normal?.sprite)
+      : undefined
     if (!existingPreloadedSprite || !existingPreloadedSprite.artworkReady || existingPreloadedSprite.loading) {
       await this.onNewEntity(entity)
     }
@@ -1299,10 +1770,10 @@ export default class Scene {
     if (!current() || excluded()) return
     if (entity.map && this.client.map && entity.map !== this.client.map) return
 
-    let baseComponent = entity.base
-    let location = baseComponent.location
+    const baseComponent = entity.base
+    const location = baseComponent.location
 
-    let visualComponent = entity.visual
+    const visualComponent = entity.visual
     if (!visualComponent || !visualComponent.classes) {
       return
     }
@@ -1317,7 +1788,7 @@ export default class Scene {
       return
     }
 
-    let sprite = visualClass.sprite
+    const sprite = visualClass.sprite
 
     if (sprite === undefined || sprite === null) {
       lll(`No sprite`, entity)
@@ -1347,7 +1818,7 @@ export default class Scene {
       return
     }
     if (sprite.iso.destroyed) return
-    let offset = baseComponent.offset
+    const offset = baseComponent.offset
     let x = location.x * Sector.TileHeight
     let y = location.y * Sector.TileHeight
 
@@ -1418,7 +1889,7 @@ export default class Scene {
     if (this.roofLayer) this.roofLayer.trackEntity(entity, sprite)
 
     // Process render components
-    let renderComponent = visualComponent.render
+    const renderComponent = visualComponent.render
     if (renderComponent) {
       // The legacy converter stores opacity as an unsigned byte.
       if (typeof renderComponent.alpha === 'number' && Number.isFinite(renderComponent.alpha)) {
@@ -1428,9 +1899,9 @@ export default class Scene {
       // Process render flags
       if (renderComponent.flags) {
         //lll('render flags', renderComponent)
-        let flags = renderComponent.flags
+        const flags = renderComponent.flags
 
-        for (let flag of flags) {
+        for (const flag of flags) {
           switch (flag) {
             case `BlendAdd`:
             case `BlendMul`:
@@ -1442,7 +1913,7 @@ export default class Scene {
     }
     if (this.lightLayer) this.applyEntityLighting(entity, sprite)
 
-    let lightComponent = visualComponent.light
+    const lightComponent = visualComponent.light
     if (lightComponent) {
       if (lightComponent.color) {
         //sprite.setTint(color);
@@ -1455,7 +1926,7 @@ export default class Scene {
       this.client.options.standaloneMode !== true &&
       (sprite.type === Gfx.Types.Critter || sprite.type === Gfx.Types.UniqueNpc)
     ) {
-      let shader = this.renderer.getShader('GlowFilter')
+      const shader = this.renderer.getShader('GlowFilter')
       if (shader) {
         // shader.uniforms.thickness = 4
         // shader.uniforms.shadowDirection = [0.4, 0.5];
@@ -1502,7 +1973,7 @@ export default class Scene {
       return null
     }
 
-    let pos = this.isometric.projector.unprojectAbsolute({
+    const pos = this.isometric.projector.unprojectAbsolute({
       x: location.x,
       y: location.y,
     })
@@ -1512,9 +1983,9 @@ export default class Scene {
       pos.y += light.offset.y
     }
 
-    let color = Scene.stringToColor(light.color as string)
+    const color = Scene.stringToColor(light.color as string)
 
-    let resultLight = new Light()
+    const resultLight = new Light()
     //let light2 = this.lights.addLight(pos.x, pos.y, 200, 0xffffff, 200.0)
 
     //resultLight.instance =light2
@@ -1672,13 +2143,13 @@ export default class Scene {
 
   static stringToColor(value: string): number | undefined {
     if (value.startsWith(`rgba`) || value.startsWith(`rgb`)) {
-      let text = value.substring(value.indexOf(`(`) + 1, value.indexOf(`)`) - 1)
-      let values = text.split(`,`)
+      const text = value.substring(value.indexOf(`(`) + 1, value.indexOf(`)`) - 1)
+      const values = text.split(`,`)
 
-      let r = Utils.parseInt(values[0])
-      let g = Utils.parseInt(values[1])
-      let b = Utils.parseInt(values[2])
-      let a = values.length > 3 ? Utils.parseInt(values[3]) : 255
+      const r = Utils.parseInt(values[0])
+      const g = Utils.parseInt(values[1])
+      const b = Utils.parseInt(values[2])
+      const a = values.length > 3 ? Utils.parseInt(values[3]) : 255
 
       //console.log(r, g, b, a);
 

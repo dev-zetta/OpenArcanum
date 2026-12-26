@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-'use strict'
 
 const path = require('node:path') as typeof import('node:path')
 const fs = require('node:fs') as typeof import('node:fs')
@@ -95,14 +94,35 @@ const softwareGlArg =
   args.includes('--use-angle=swiftshader') ||
   args.includes('--disable-webgpu')
 const linuxVulkanStartup =
-  process.platform === 'linux' && !softwareGlArg && Boolean(env.DISPLAY) && !hasOzoneArg ? ['--ozone-platform=x11'] : []
+  process.platform === 'linux' && !softwareGlArg && env.DISPLAY && !hasOzoneArg ? ['--ozone-platform=x11'] : []
 const captureStartup =
   gameSmoke && args.includes('--show') && args.includes('--devlog-presentation')
     ? [...(linuxVulkanStartup.length ? [] : ['--ozone-platform=x11']), '--force-device-scale-factor=1']
     : []
+const backgroundFreeStartup =
+  args.includes('--uncapped') ||
+  env.OPENARCANUM_UNCAPPED === '1' ||
+  args.some(arg => arg.startsWith('--playtest-session='))
+    ? [
+        '--disable-renderer-backgrounding',
+        '--disable-background-timer-throttling',
+        '--disable-backgrounding-occluded-windows',
+      ]
+    : []
+const uncappedStartup =
+  args.includes('--uncapped') || env.OPENARCANUM_UNCAPPED === '1'
+    ? ['--disable-frame-rate-limit', '--disable-gpu-vsync']
+    : []
 const child = spawn(
   executable,
-  [...linuxVulkanStartup, ...captureStartup, path.join(projectRoot, 'dist-electron', 'main.cjs'), ...args],
+  [
+    ...linuxVulkanStartup,
+    ...captureStartup,
+    ...backgroundFreeStartup,
+    ...uncappedStartup,
+    path.join(projectRoot, 'dist-electron', 'main.cjs'),
+    ...args,
+  ],
   {
     cwd: projectRoot,
     stdio: ['inherit', 'pipe', 'inherit'],

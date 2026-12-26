@@ -19,7 +19,24 @@ import {
   type WebContents,
 } from 'electron'
 import { readProfileRequest } from '@openarcanum/agate/microprofiler'
-import { ClientScriptHost, evaluateDataStatus, MainAssetHost } from '@openarcanum/agate/host-services'
+import {
+  ClientScriptHost,
+  EditorFileHost,
+  evaluateDataStatus,
+  MainAssetHost,
+  ModAssetImporter,
+  ModGitHost,
+  ModPackageHost,
+  ModWorkspaceHost,
+  parseModuleManifest,
+  type CreateModWorkspaceOptions,
+  type EditorCatalogCategory,
+  type EditorCreateMapOptions,
+  type ImportAudioOptions,
+  type ImportPortraitOptions,
+  type ImportSpriteAtlasOptions,
+  type StudioAuthorityRequest,
+} from '@openarcanum/agate/host-services'
 import { RetailDatVirtualFs } from '@openarcanum/original-formats/maps/RetailDatVirtualFs'
 import { HostMicroProfiler, isProfileExport, saveDesktopProfile } from './microprofiler.cjs'
 import {
@@ -449,6 +466,7 @@ const localServer = new LocalServerHost({
 localServer.on('failure', error => recordError('local-server', error))
 const localSessions = new LocalSessionController(localServer)
 let assetHost = new MainAssetHost(config.dataPath)
+let editorFileHost = new EditorFileHost(config.dataPath, assetHost)
 const clientScriptHost = new ClientScriptHost({
   scriptManifestPath: config.scriptManifestPath,
   moduleId: config.moduleId,
@@ -463,6 +481,15 @@ const videoProfilerRecorder = new VideoProfilerRecorder({
 let profileExportActive = false
 
 app.setName('OpenArcanum')
+if (process.argv.includes('--uncapped') || process.env.OPENARCANUM_UNCAPPED === '1' || playtestSession) {
+  app.commandLine.appendSwitch('disable-renderer-backgrounding')
+  app.commandLine.appendSwitch('disable-background-timer-throttling')
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+}
+if (process.argv.includes('--uncapped') || process.env.OPENARCANUM_UNCAPPED === '1') {
+  app.commandLine.appendSwitch('disable-frame-rate-limit')
+  app.commandLine.appendSwitch('disable-gpu-vsync')
+}
 if (
   process.platform === 'linux' &&
   !app.commandLine.hasSwitch('enable-unsafe-swiftshader') &&
@@ -811,25 +838,6 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
               new Response(request.method === 'HEAD' ? null : (manifestBytes as BodyInit), { status: 200, headers }),
             )
           }
-          if (
-            (lowerSeg === 'mes' || lowerSeg === 'sound' || lowerSeg === 'movies') &&
-            path.basename(path.dirname(settings.root)) === 'modules'
-          ) {
-            const parentDataRoot = path.resolve(settings.root, '..', '..')
-            const fallbackFile = resolveProtocolFile(parentDataRoot, request.url, settings)
-            if (fallbackFile) {
-              file = fallbackFile
-            }
-          }
-          if (!file && (lowerSeg === 'mes' || lowerSeg === 'sound' || lowerSeg === 'movies')) {
-            const localDataRoot = path.join(projectRoot, 'local-data')
-            if (fs.existsSync(localDataRoot)) {
-              const fallbackFile = resolveProtocolFile(localDataRoot, request.url, settings)
-              if (fallbackFile) {
-                file = fallbackFile
-              }
-            }
-          }
           if (!file && lowerVirtual.startsWith('sound/speech/')) {
             const vfs = await getRetailSpeechVfs()
             if (vfs) {
@@ -994,7 +1002,14 @@ function authorizeLocalServer(event: IpcMainInvokeEvent | IpcMainEvent): void {
 ipcMain.on('openarcanum:desktop-bootstrap', event => {
   try {
     authorizeLocalServer(event)
-    event.returnValue = { config, uiTest, smoke: smoke || gameSmoke }
+    event.returnValue = {
+      config,
+      uiTest,
+      smoke: smoke || gameSmoke,
+      legacyFloorSprites: Boolean(
+        originalRegionSmoke || originalSoggSmoke || sourceLukanFloatingSmoke || sourcePcWalkSmoke,
+      ),
+    }
   } catch {
     event.returnValue = null
   }
@@ -1034,6 +1049,283 @@ ipcMain.handle('openarcanum:asset-exists', (event, target: unknown) => {
 ipcMain.handle('openarcanum:asset-list-entries', (event, dir: unknown) => {
   authorizeLocalServer(event)
   return assetHost.listEntries(dir)
+})
+let modWorkspaceHost: ModWorkspaceHost | null = null
+const modGitHost = new ModGitHost()
+const modPackageHost = new ModPackageHost()
+const modAssetImporter = new ModAssetImporter()
+
+function getModWorkspaceHost(): ModWorkspaceHost {
+  if (!modWorkspaceHost) {
+    const userRoot = app.getPath('userData')
+    modWorkspaceHost = new ModWorkspaceHost({
+      modsRoot: path.join(userRoot, 'mods'),
+      profilesRoot: path.join(userRoot, 'mod-profiles'),
+      baseManifestSupplier: async () => {
+        const baseFile = path.join(config.dataPath, 'module.json')
+        const text = await fs.promises.readFile(baseFile, 'utf8').catch(() => null)
+        if (!text) return null
+        return parseModuleManifest(JSON.parse(text))
+      },
+    })
+  }
+  return modWorkspaceHost
+}
+
+async function syncMainModStack(ensureStudioWritable = false): Promise<string> {
+  const ws = getModWorkspaceHost()
+  if (ensureStudioWritable) {
+    const mod = await ws.ensureWritableStudioMod()
+    await modGitHost.ensureRepo(mod.sourcePath).catch(() => {})
+  }
+  const resolved = await ws.resolveActiveStack(undefined, {
+    forceIsolatedSaveProfile: ensureStudioWritable,
+  })
+  await assetHost.setModOverlays(resolved.overlays)
+  if (resolved.activeStudioModDir) {
+    editorFileHost.setTargetRoot(resolved.activeStudioModDir)
+  }
+  void localServer.studioRequest({ type: 'studio:set-mod-overlays', overlays: resolved.overlays }).catch(() => {})
+  return resolved.activeStudioModDir ?? editorFileHost.rootDir
+}
+
+async function resolveModDirById(modId?: unknown): Promise<string> {
+  const ws = getModWorkspaceHost()
+  if (typeof modId === 'string' && modId.trim()) {
+    const mods = await ws.listMods()
+    const match = mods.find(m => m.id === modId.trim())
+    if (!match || !match.writable) throw new Error(`Writable mod workspace "${modId}" not found`)
+    return match.sourcePath
+  }
+  const active = await ws.ensureWritableStudioMod()
+  await modGitHost.ensureRepo(active.sourcePath).catch(() => {})
+  return active.sourcePath
+}
+
+ipcMain.handle('openarcanum:editor-read-json', (event, relPath: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof relPath !== 'string') throw new Error('relPath must be a string')
+  return editorFileHost.readJson(relPath)
+})
+ipcMain.handle('openarcanum:editor-write-json', async (event, relPath: unknown, data: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof relPath !== 'string') throw new Error('relPath must be a string')
+  await syncMainModStack(true)
+  return editorFileHost.writeJsonAtomic(relPath, data)
+})
+ipcMain.handle('openarcanum:editor-read-text', (event, relPath: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof relPath !== 'string') throw new Error('relPath must be a string')
+  return editorFileHost.readText(relPath)
+})
+ipcMain.handle('openarcanum:editor-write-text', async (event, relPath: unknown, content: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof relPath !== 'string' || typeof content !== 'string') throw new Error('relPath and content must be strings')
+  await syncMainModStack(true)
+  return editorFileHost.writeTextAtomic(relPath, content)
+})
+ipcMain.handle('openarcanum:editor-delete-file', async (event, relPath: unknown, recordTombstone?: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof relPath !== 'string') throw new Error('relPath must be a string')
+  await syncMainModStack(true)
+  return recordTombstone === true
+    ? editorFileHost.deleteSectorEntity(relPath, true)
+    : editorFileHost.deleteLooseFile(relPath)
+})
+ipcMain.handle('openarcanum:editor-list-maps', event => {
+  authorizeLocalServer(event)
+  return editorFileHost.listMaps()
+})
+ipcMain.handle('openarcanum:editor-create-map', async (event, options: unknown) => {
+  authorizeLocalServer(event)
+  if (!options || typeof options !== 'object') throw new Error('createMap options must be an object')
+  await syncMainModStack(true)
+  return editorFileHost.createMap(options as EditorCreateMapOptions)
+})
+ipcMain.handle('openarcanum:editor-list-catalog', (event, category: unknown, query?: unknown, limit?: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof category !== 'string') throw new Error('category must be a string')
+  return editorFileHost.listCatalog(
+    category as EditorCatalogCategory,
+    typeof query === 'string' ? query : '',
+    typeof limit === 'number' ? limit : 200,
+  )
+})
+ipcMain.handle('openarcanum:editor-export-oamod', async (event, outFileName: unknown, options?: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof outFileName !== 'string') throw new Error('outFileName must be a string')
+  await syncMainModStack(true)
+  const compression =
+    options && typeof options === 'object' && 'compression' in options
+      ? ((options as { compression?: 'store' | 'deflate' | 'zstd' }).compression ?? 'zstd')
+      : 'zstd'
+  return editorFileHost.exportOamod(outFileName, { compression })
+})
+ipcMain.handle('openarcanum:studio-authority', (event, request: unknown) => {
+  authorizeLocalServer(event)
+  if (!request || typeof request !== 'object' || typeof (request as { type?: unknown }).type !== 'string') {
+    throw new Error('Invalid Studio authority request')
+  }
+  return localServer.studioRequest(request as StudioAuthorityRequest)
+})
+ipcMain.handle('openarcanum:mod-workspace-ensure', async event => {
+  authorizeLocalServer(event)
+  const mod = await getModWorkspaceHost().ensureWritableStudioMod()
+  await modGitHost.ensureRepo(mod.sourcePath).catch(() => {})
+  await syncMainModStack(false)
+  return mod
+})
+ipcMain.handle('openarcanum:mod-workspace-list', event => {
+  authorizeLocalServer(event)
+  return getModWorkspaceHost().listMods()
+})
+ipcMain.handle('openarcanum:mod-workspace-overlays', async event => {
+  authorizeLocalServer(event)
+  const resolved = await getModWorkspaceHost()
+    .resolveActiveStack()
+    .catch(() => null)
+  return resolved ? resolved.overlays : []
+})
+ipcMain.handle('openarcanum:mod-workspace-create', async (event, options: unknown) => {
+  authorizeLocalServer(event)
+  if (!options || typeof options !== 'object') throw new Error('createMod options must be an object')
+  const created = await getModWorkspaceHost().createMod(options as CreateModWorkspaceOptions)
+  await modGitHost.ensureRepo(created.sourcePath).catch(() => {})
+  await syncMainModStack(false)
+  return created
+})
+ipcMain.handle('openarcanum:mod-workspace-set-active', async (event, modId: unknown) => {
+  authorizeLocalServer(event)
+  if (modId !== null && typeof modId !== 'string') throw new Error('modId must be string or null')
+  const doc = await getModWorkspaceHost().setActiveStudioMod(modId)
+  await syncMainModStack(false)
+  return doc
+})
+ipcMain.handle('openarcanum:mod-workspace-set-enabled', async (event, modId: unknown, enabled: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof modId !== 'string' || typeof enabled !== 'boolean') throw new Error('Invalid setEnabled parameters')
+  const list = await getModWorkspaceHost().setModEnabled(modId, enabled)
+  await syncMainModStack(false)
+  return list
+})
+ipcMain.handle('openarcanum:mod-workspace-reorder', async (event, orderedIds: unknown) => {
+  authorizeLocalServer(event)
+  if (!Array.isArray(orderedIds) || !orderedIds.every(x => typeof x === 'string')) {
+    throw new Error('orderedIds must be string[]')
+  }
+  const list = await getModWorkspaceHost().reorderMods(orderedIds)
+  await syncMainModStack(false)
+  return list
+})
+ipcMain.handle('openarcanum:mod-package-export', async (event, modId: unknown, outPath?: unknown) => {
+  authorizeLocalServer(event)
+  const modDir = await resolveModDirById(modId)
+  return modPackageHost.exportModPackage(modDir, typeof outPath === 'string' && outPath.trim() ? outPath : undefined)
+})
+ipcMain.handle('openarcanum:mod-package-import', async (event, archivePath: unknown, unpackToWorkspace?: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof archivePath !== 'string' || !archivePath.trim()) throw new Error('archivePath is required')
+  const ws = getModWorkspaceHost()
+  const imported = await modPackageHost.importModPackage(archivePath, ws.modsRoot, {
+    unpackToWorkspace: unpackToWorkspace === true,
+    scratchRoot: path.join(projectRoot, 'local-tmp'),
+  })
+  if (imported.writable) {
+    await modGitHost.ensureRepo(imported.sourcePath).catch(() => {})
+  }
+  await syncMainModStack(false)
+  return imported
+})
+ipcMain.handle('openarcanum:mod-git-status', async (event, modId?: unknown) => {
+  authorizeLocalServer(event)
+  const dir = await resolveModDirById(modId)
+  return modGitHost.getStatus(dir)
+})
+ipcMain.handle('openarcanum:mod-git-diff', async (event, filepath: unknown, modId?: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof filepath !== 'string') throw new Error('filepath must be a string')
+  const dir = await resolveModDirById(modId)
+  return modGitHost.getFileDiff(dir, filepath)
+})
+ipcMain.handle('openarcanum:mod-git-commit', async (event, message: unknown, authorName?: unknown, modId?: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof message !== 'string') throw new Error('commit message must be a string')
+  const dir = await resolveModDirById(modId)
+  const oid = await modGitHost.commit(dir, message, {
+    name: typeof authorName === 'string' && authorName.trim() ? authorName.trim() : 'WorldEd Creator',
+    email: 'creator@openarcanum.local',
+  })
+  return { oid }
+})
+ipcMain.handle('openarcanum:mod-git-log', async (event, depth?: unknown, modId?: unknown) => {
+  authorizeLocalServer(event)
+  const dir = await resolveModDirById(modId)
+  return modGitHost.getLog(dir, typeof depth === 'number' ? depth : 50)
+})
+ipcMain.handle(
+  'openarcanum:mod-git-branch-create',
+  async (event, branch: unknown, checkout?: unknown, modId?: unknown) => {
+    authorizeLocalServer(event)
+    if (typeof branch !== 'string') throw new Error('branch must be a string')
+    const dir = await resolveModDirById(modId)
+    await modGitHost.createBranch(dir, branch, checkout !== false)
+    return { ok: true }
+  },
+)
+ipcMain.handle('openarcanum:mod-git-branch-switch', async (event, branch: unknown, modId?: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof branch !== 'string') throw new Error('branch must be a string')
+  const dir = await resolveModDirById(modId)
+  await modGitHost.switchBranch(dir, branch)
+  assetHost.invalidateLooseCache()
+  return { ok: true }
+})
+ipcMain.handle('openarcanum:mod-git-tag-create', async (event, tag: unknown, modId?: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof tag !== 'string') throw new Error('tag must be a string')
+  const dir = await resolveModDirById(modId)
+  await modGitHost.createTag(dir, tag)
+  return { ok: true }
+})
+ipcMain.handle('openarcanum:mod-git-restore-file', async (event, filepath: unknown, ref?: unknown, modId?: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof filepath !== 'string') throw new Error('filepath must be a string')
+  const dir = await resolveModDirById(modId)
+  await modGitHost.restoreFile(dir, filepath, typeof ref === 'string' ? ref : 'HEAD')
+  assetHost.invalidateLooseCache()
+  return { ok: true }
+})
+ipcMain.handle('openarcanum:mod-git-checkout', async (event, oid: unknown, modId?: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof oid !== 'string') throw new Error('oid must be a string')
+  const dir = await resolveModDirById(modId)
+  await modGitHost.checkoutCommit(dir, oid)
+  assetHost.invalidateLooseCache()
+  return { ok: true }
+})
+ipcMain.handle('openarcanum:mod-asset-sprite', async (event, options: unknown) => {
+  authorizeLocalServer(event)
+  if (!options || typeof options !== 'object') throw new Error('Invalid sprite atlas import options')
+  const dir = await syncMainModStack(true)
+  const res = await modAssetImporter.importSpriteAtlas(dir, options as ImportSpriteAtlasOptions)
+  assetHost.invalidateLooseCache()
+  return res
+})
+ipcMain.handle('openarcanum:mod-asset-portrait', async (event, options: unknown) => {
+  authorizeLocalServer(event)
+  if (!options || typeof options !== 'object') throw new Error('Invalid portrait import options')
+  const dir = await syncMainModStack(true)
+  const res = await modAssetImporter.importPortrait(dir, options as ImportPortraitOptions)
+  assetHost.invalidateLooseCache()
+  return res
+})
+ipcMain.handle('openarcanum:mod-asset-audio', async (event, options: unknown) => {
+  authorizeLocalServer(event)
+  if (!options || typeof options !== 'object') throw new Error('Invalid audio import options')
+  const dir = await syncMainModStack(true)
+  const res = await modAssetImporter.importAudio(dir, options as ImportAudioOptions)
+  assetHost.invalidateLooseCache()
+  return res
 })
 ipcMain.on('openarcanum:client-script-init', (event, epoch: unknown) => {
   authorizeLocalServer(event)
@@ -1088,6 +1380,7 @@ ipcMain.handle('openarcanum:soft-reload', async event => {
     await localSessions.invalidate().catch(error => recordError('local-server-cleanup', error))
     assetHost.dispose()
     assetHost = new MainAssetHost(config.dataPath)
+    editorFileHost = new EditorFileHost(config.dataPath, assetHost)
     await assetHost.initialize().catch(() => {})
     if (mainWindow && !mainWindow.isDestroyed()) {
       await mainWindow.webContents.session.clearCache().catch(() => {})
@@ -1179,7 +1472,11 @@ function queryLinuxXrandrModes(): readonly (readonly [number, number])[] {
     return cachedLinuxXrandrModes
   }
   try {
-    const out = execFileSync('xrandr', ['--query'], { encoding: 'utf8', timeout: 500, stdio: ['ignore', 'pipe', 'ignore'] })
+    const out = execFileSync('xrandr', ['--query'], {
+      encoding: 'utf8',
+      timeout: 500,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
     const seen = new Set<string>()
     const modes: [number, number][] = []
     for (const line of out.split(/\r?\n/)) {
@@ -1251,7 +1548,8 @@ ipcMain.handle('openarcanum:display-apply', (event, rawSettings: unknown) => {
       : {}
   const wantFullscreen = typeof opts.fullscreen === 'boolean' ? opts.fullscreen : undefined
   const wantWidth = typeof opts.width === 'number' && Number.isFinite(opts.width) ? Math.round(opts.width) : undefined
-  const wantHeight = typeof opts.height === 'number' && Number.isFinite(opts.height) ? Math.round(opts.height) : undefined
+  const wantHeight =
+    typeof opts.height === 'number' && Number.isFinite(opts.height) ? Math.round(opts.height) : undefined
 
   if (wantFullscreen === true) {
     if (!mainWindow.isFullScreen()) mainWindow.setFullScreen(true)

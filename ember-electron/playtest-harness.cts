@@ -271,9 +271,21 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         ]),
       ];
 
+      const isUncapped = ${JSON.stringify(process.argv.includes('--uncapped') || process.env.OPENARCANUM_UNCAPPED === '1')};
+      const vpScale = typeof c?.scene?.renderer?.viewport?.scale?.x === 'number' ? Number(c.scene.renderer.viewport.scale.x.toFixed(3)) : 1;
       return {
         phase: inGame ? 'ingame' : (menuStage ?? 'loading'),
-        renderer: { name: pixiRenderer?.name ?? 'unknown', gpuAdapter, frameCount: c?.scene?.frameCount ?? 0 },
+        renderer: {
+          name: pixiRenderer?.name ?? 'unknown',
+          gpuAdapter,
+          frameCount: c?.scene?.frameCount ?? 0,
+          uncapped: isUncapped,
+          viewportZoom: vpScale,
+          frameTiming: typeof c?.scene?.getFrameTimingSnapshot === 'function' ? c.scene.getFrameTimingSnapshot() : null,
+          gpuDiagnostics: typeof c?.scene?.renderer?.getGpuDiagnosticsSnapshot === 'function' ? c.scene.renderer.getGpuDiagnosticsSnapshot() : null,
+          groundAtlas: typeof c?.scene?.getGroundAtlasTelemetry === 'function' ? c.scene.getGroundAtlasTelemetry() : null,
+          sceneBreakdown: typeof c?.scene?.collectSceneBreakdown === 'function' ? c.scene.collectSceneBreakdown() : null,
+        },
         mapId: snap?.mapId || c?.map?.id || c?.map?.name || null,
         activeWindow: bridge?.activeWindow ?? 'none',
         activeBottomDrum: bridge?.activeBottomDrum ?? null,
@@ -745,7 +757,8 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
       if (route === 'POST /consumable') {
         const body = await readJsonBody(req)
         const itemName = typeof body.itemName === 'string' && body.itemName.trim() ? body.itemName.trim() : ''
-        const extraStone = typeof body.extraStone === 'number' && Number.isFinite(body.extraStone) ? body.extraStone : undefined
+        const extraStone =
+          typeof body.extraStone === 'number' && Number.isFinite(body.extraStone) ? body.extraStone : undefined
         const { contents } = requireContents()
         const consumableResult = await contents.executeJavaScript(`(async () => {
           const bridge = globalThis.__oaGuiBridge;
@@ -781,7 +794,8 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
       if (route === 'POST /ground-item') {
         const body = await readJsonBody(req)
         const action = body.action === 'pickup' ? 'pickup' : 'drop'
-        const itemName = typeof body.itemName === 'string' && body.itemName.trim() ? body.itemName.trim() : 'Heavy Iron Ballast'
+        const itemName =
+          typeof body.itemName === 'string' && body.itemName.trim() ? body.itemName.trim() : 'Heavy Iron Ballast'
         const weight = typeof body.weight === 'number' && Number.isFinite(body.weight) ? body.weight : 100
         const { contents } = requireContents()
         const groundResult = await contents.executeJavaScript(`(async () => {
@@ -798,7 +812,8 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
 
       if (route === 'POST /bash') {
         const body = await readJsonBody(req)
-        const objectId = typeof body.objectId === 'string' && body.objectId.trim() ? body.objectId.trim() : 'chest:locked-oak'
+        const objectId =
+          typeof body.objectId === 'string' && body.objectId.trim() ? body.objectId.trim() : 'chest:locked-oak'
         const { contents } = requireContents()
         const bashResult = await contents.executeJavaScript(`(async () => {
           const bridge = globalThis.__oaGuiBridge;
@@ -914,7 +929,10 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
 
       if (route === 'POST /headline') {
         const body = await readJsonBody(req)
-        const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : 'HERO OF SHROUDED HILLS FREES THE BRIDGE!'
+        const title =
+          typeof body.title === 'string' && body.title.trim()
+            ? body.title.trim()
+            : 'HERO OF SHROUDED HILLS FREES THE BRIDGE!'
         const { contents } = requireContents()
         const headlineResult = await contents.executeJavaScript(`(async () => {
           const bridge = globalThis.__oaGuiBridge;
@@ -984,13 +1002,16 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
 
       if (route === 'POST /item-aptitude') {
         const body = await readJsonBody(req)
-        const itemName = typeof body.itemName === 'string' && body.itemName.trim() ? body.itemName.trim() : 'Arcane Sword'
+        const itemName =
+          typeof body.itemName === 'string' && body.itemName.trim() ? body.itemName.trim() : 'Arcane Sword'
         const { contents } = requireContents()
         const aptitudeResult = await contents.executeJavaScript(`(async () => {
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           return await bridge.evaluateItemAptitude(${JSON.stringify(itemName)}, ${JSON.stringify({
-            ...(body.affinity === 'magick' || body.affinity === 'tech' || body.affinity === 'neutral' ? { affinity: body.affinity } : {}),
+            ...(body.affinity === 'magick' || body.affinity === 'tech' || body.affinity === 'neutral'
+              ? { affinity: body.affinity }
+              : {}),
             ...(typeof body.aptitudeOverride === 'number' ? { aptitudeOverride: body.aptitudeOverride } : {}),
           })});
         })()`)
@@ -1008,7 +1029,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             ...(typeof body.checkKind === 'string' ? { checkKind: body.checkKind } : {}),
             ...(typeof body.difficulty === 'number' ? { difficulty: body.difficulty } : {}),
             ...(typeof body.bribeCost === 'number' ? { bribeCost: body.bribeCost } : {}),
-            ...(typeof body.intelligenceOverride === 'number' ? { intelligenceOverride: body.intelligenceOverride } : {}),
+            ...(typeof body.intelligenceOverride === 'number'
+              ? { intelligenceOverride: body.intelligenceOverride }
+              : {}),
           })});
         })()`)
         sendJson(res, 200, { checkResult, status: await queryLiveStatus() })
@@ -1055,7 +1078,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           return await bridge.evaluateEndingEpilogue(${JSON.stringify({
-            ...(body.kerghanOutcome === 'persuaded' || body.kerghanOutcome === 'defeated' || body.kerghanOutcome === 'joined'
+            ...(body.kerghanOutcome === 'persuaded' ||
+            body.kerghanOutcome === 'defeated' ||
+            body.kerghanOutcome === 'joined'
               ? { kerghanOutcome: body.kerghanOutcome }
               : {}),
             ...(typeof body.alignmentOverride === 'number' ? { alignmentOverride: body.alignmentOverride } : {}),
@@ -1085,7 +1110,10 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           }
           return await bridge.commitCrime(${JSON.stringify({
             ...(typeof body.town === 'string' ? { town: body.town } : {}),
-            ...(body.crimeKind === 'theft' || body.crimeKind === 'assault' || body.crimeKind === 'trespass' || body.crimeKind === 'murder'
+            ...(body.crimeKind === 'theft' ||
+            body.crimeKind === 'assault' ||
+            body.crimeKind === 'trespass' ||
+            body.crimeKind === 'murder'
               ? { crimeKind: body.crimeKind }
               : {}),
             ...(typeof body.witnessed === 'boolean' ? { witnessed: body.witnessed } : {}),
@@ -1123,11 +1151,15 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           return await bridge.tickMaintainedSpells(${JSON.stringify({
-            ...(body.action === 'cast' || body.action === 'tick' || body.action === 'list' ? { action: body.action } : {}),
+            ...(body.action === 'cast' || body.action === 'tick' || body.action === 'list'
+              ? { action: body.action }
+              : {}),
             ...(typeof body.spellName === 'string' ? { spellName: body.spellName } : {}),
             ...(typeof body.upkeepPerTick === 'number' ? { upkeepPerTick: body.upkeepPerTick } : {}),
             ...(typeof body.ticks === 'number' ? { ticks: body.ticks } : {}),
-            ...(typeof body.intelligenceOverride === 'number' ? { intelligenceOverride: body.intelligenceOverride } : {}),
+            ...(typeof body.intelligenceOverride === 'number'
+              ? { intelligenceOverride: body.intelligenceOverride }
+              : {}),
           })});
         })()`)
         sendJson(res, 200, { maintainedResult, status: await queryLiveStatus() })
@@ -1142,7 +1174,10 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           return await bridge.degradeEquipment(${JSON.stringify({
             ...(typeof body.itemName === 'string' ? { itemName: body.itemName } : {}),
-            ...(body.targetMaterial === 'flesh' || body.targetMaterial === 'wood' || body.targetMaterial === 'stone' || body.targetMaterial === 'metal'
+            ...(body.targetMaterial === 'flesh' ||
+            body.targetMaterial === 'wood' ||
+            body.targetMaterial === 'stone' ||
+            body.targetMaterial === 'metal'
               ? { targetMaterial: body.targetMaterial }
               : {}),
             ...(typeof body.wear === 'number' ? { wear: body.wear } : {}),
@@ -1161,10 +1196,17 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           return await bridge.evaluateLighting(${JSON.stringify({
-            ...(body.ambientLight === 'daylight' || body.ambientLight === 'dusk' || body.ambientLight === 'night' || body.ambientLight === 'dungeon'
+            ...(body.ambientLight === 'daylight' ||
+            body.ambientLight === 'dusk' ||
+            body.ambientLight === 'night' ||
+            body.ambientLight === 'dungeon'
               ? { ambientLight: body.ambientLight }
               : {}),
-            ...(body.lightSource === 'none' || body.lightSource === 'torch' || body.lightSource === 'lantern' || body.lightSource === 'illuminate' || body.lightSource === 'helm-of-light'
+            ...(body.lightSource === 'none' ||
+            body.lightSource === 'torch' ||
+            body.lightSource === 'lantern' ||
+            body.lightSource === 'illuminate' ||
+            body.lightSource === 'helm-of-light'
               ? { lightSource: body.lightSource }
               : {}),
             ...(typeof body.prowling === 'boolean' ? { prowling: body.prowling } : {}),
@@ -1197,14 +1239,20 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           return await bridge.performBackstab(${JSON.stringify({
             ...(typeof body.targetName === 'string' ? { targetName: body.targetName } : {}),
-            ...(body.weaponKind === 'dagger' || body.weaponKind === 'sword' || body.weaponKind === 'axe' || body.weaponKind === 'firearm'
+            ...(body.weaponKind === 'dagger' ||
+            body.weaponKind === 'sword' ||
+            body.weaponKind === 'axe' ||
+            body.weaponKind === 'firearm'
               ? { weaponKind: body.weaponKind }
               : {}),
             ...(typeof body.behindTarget === 'boolean' ? { behindTarget: body.behindTarget } : {}),
             ...(typeof body.prowling === 'boolean' ? { prowling: body.prowling } : {}),
             ...(typeof body.baseDamage === 'number' ? { baseDamage: body.baseDamage } : {}),
             ...(typeof body.ranksOverride === 'number' ? { ranksOverride: body.ranksOverride } : {}),
-            ...(body.trainingOverride === 'none' || body.trainingOverride === 'apprentice' || body.trainingOverride === 'expert' || body.trainingOverride === 'master'
+            ...(body.trainingOverride === 'none' ||
+            body.trainingOverride === 'apprentice' ||
+            body.trainingOverride === 'expert' ||
+            body.trainingOverride === 'master'
               ? { trainingOverride: body.trainingOverride }
               : {}),
           })});
@@ -1235,7 +1283,11 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           return await bridge.resolveDamageResistance(${JSON.stringify({
-            ...(body.channel === 'normal' || body.channel === 'fire' || body.channel === 'electrical' || body.channel === 'poison' || body.channel === 'magick'
+            ...(body.channel === 'normal' ||
+            body.channel === 'fire' ||
+            body.channel === 'electrical' ||
+            body.channel === 'poison' ||
+            body.channel === 'magick'
               ? { channel: body.channel }
               : {}),
             ...(typeof body.rawDamage === 'number' ? { rawDamage: body.rawDamage } : {}),
@@ -1260,7 +1312,10 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             ...(typeof body.behindTarget === 'boolean' ? { behindTarget: body.behindTarget } : {}),
             ...(typeof body.darkAmbient === 'boolean' ? { darkAmbient: body.darkAmbient } : {}),
             ...(typeof body.ranksOverride === 'number' ? { ranksOverride: body.ranksOverride } : {}),
-            ...(body.trainingOverride === 'none' || body.trainingOverride === 'apprentice' || body.trainingOverride === 'expert' || body.trainingOverride === 'master'
+            ...(body.trainingOverride === 'none' ||
+            body.trainingOverride === 'apprentice' ||
+            body.trainingOverride === 'expert' ||
+            body.trainingOverride === 'master'
               ? { trainingOverride: body.trainingOverride }
               : {}),
             ...(typeof body.roll === 'number' ? { roll: body.roll } : {}),
@@ -1297,7 +1352,10 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             ...(typeof body.distanceTiles === 'number' ? { distanceTiles: body.distanceTiles } : {}),
             ...(typeof body.strengthOverride === 'number' ? { strengthOverride: body.strengthOverride } : {}),
             ...(typeof body.ranksOverride === 'number' ? { ranksOverride: body.ranksOverride } : {}),
-            ...(body.trainingOverride === 'none' || body.trainingOverride === 'apprentice' || body.trainingOverride === 'expert' || body.trainingOverride === 'master'
+            ...(body.trainingOverride === 'none' ||
+            body.trainingOverride === 'apprentice' ||
+            body.trainingOverride === 'expert' ||
+            body.trainingOverride === 'master'
               ? { trainingOverride: body.trainingOverride }
               : {}),
           })});
@@ -1313,7 +1371,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           return await bridge.evaluateHexCurse(${JSON.stringify({
-            ...(body.action === 'equip' || body.action === 'unequip' || body.action === 'remove-curse' ? { action: body.action } : {}),
+            ...(body.action === 'equip' || body.action === 'unequip' || body.action === 'remove-curse'
+              ? { action: body.action }
+              : {}),
             ...(typeof body.itemName === 'string' ? { itemName: body.itemName } : {}),
             ...(typeof body.slot === 'string' ? { slot: body.slot } : {}),
           })});
@@ -1329,7 +1389,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           return await bridge.deployMechanicalTrap(${JSON.stringify({
-            ...(body.action === 'deploy' || body.action === 'trigger' || body.action === 'disarm' ? { action: body.action } : {}),
+            ...(body.action === 'deploy' || body.action === 'trigger' || body.action === 'disarm'
+              ? { action: body.action }
+              : {}),
             ...(typeof body.trapName === 'string' ? { trapName: body.trapName } : {}),
             ...(typeof body.trapId === 'string' ? { trapId: body.trapId } : {}),
             ...(typeof body.targetName === 'string' ? { targetName: body.targetName } : {}),
@@ -1346,7 +1408,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           return await bridge.distributeCoopLoot(${JSON.stringify({
-            ...(body.mode === 'equal-gold-split' || body.mode === 'round-robin' || body.mode === 'need-greed' ? { mode: body.mode } : {}),
+            ...(body.mode === 'equal-gold-split' || body.mode === 'round-robin' || body.mode === 'need-greed'
+              ? { mode: body.mode }
+              : {}),
             ...(typeof body.goldAmount === 'number' ? { goldAmount: body.goldAmount } : {}),
             ...(typeof body.itemName === 'string' ? { itemName: body.itemName } : {}),
             ...(typeof body.needBidder === 'string' ? { needBidder: body.needBidder } : {}),
@@ -1411,7 +1475,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           return await bridge.castTelekinesis(${JSON.stringify({
             ...(typeof body.targetName === 'string' ? { targetName: body.targetName } : {}),
-            ...(body.targetKind === 'item' || body.targetKind === 'lever' || body.targetKind === 'door' ? { targetKind: body.targetKind } : {}),
+            ...(body.targetKind === 'item' || body.targetKind === 'lever' || body.targetKind === 'door'
+              ? { targetKind: body.targetKind }
+              : {}),
             ...(typeof body.distanceTiles === 'number' ? { distanceTiles: body.distanceTiles } : {}),
           })});
         })()`)
@@ -1426,7 +1492,9 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           return await bridge.evaluateIllusionDefense(${JSON.stringify({
-            ...(body.defenseKind === 'invisibility' || body.defenseKind === 'mirror-image' || body.defenseKind === 'reflection-shield'
+            ...(body.defenseKind === 'invisibility' ||
+            body.defenseKind === 'mirror-image' ||
+            body.defenseKind === 'reflection-shield'
               ? { defenseKind: body.defenseKind }
               : {}),
             ...(typeof body.attackerPerception === 'number' ? { attackerPerception: body.attackerPerception } : {}),
@@ -1457,7 +1525,11 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           const bridge = globalThis.__oaGuiBridge;
           if (!bridge) return { ok: false, error: 'AuthoritativeGuiBridge is not attached' };
           return await bridge.evaluateWeather(${JSON.stringify({
-            ...(body.weather === 'clear' || body.weather === 'overcast' || body.weather === 'rain' || body.weather === 'storm' || body.weather === 'fog'
+            ...(body.weather === 'clear' ||
+            body.weather === 'overcast' ||
+            body.weather === 'rain' ||
+            body.weather === 'storm' ||
+            body.weather === 'fog'
               ? { weather: body.weather }
               : {}),
           })});
@@ -1777,6 +1849,17 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         const body = await readJsonBody(req)
         const { contents } = requireContents()
         let slotResult: unknown = null
+        if (typeof body.zoom === 'number' && Number.isFinite(body.zoom) && body.zoom > 0) {
+          const clampedZoom = Math.max(0.1, Math.min(4, body.zoom))
+          await contents.executeJavaScript(`(() => {
+            const vp = globalThis.AGate?._engine?.client?.scene?.renderer?.viewport;
+            if (vp && typeof vp.setZoom === 'function') {
+              vp.setZoom(${JSON.stringify(clampedZoom)}, true);
+            } else if (vp?.scale?.set) {
+              vp.scale.set(${JSON.stringify(clampedZoom)});
+            }
+          })()`)
+        }
         if (typeof body.window === 'string') {
           await contents.executeJavaScript(`(() => {
             const bridge = globalThis.__oaGuiBridge;
@@ -2043,6 +2126,7 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           ...(typeof body.name === 'string' ? { name: body.name } : {}),
           ...(typeof body.fps === 'number' ? { fps: body.fps } : {}),
           ...(typeof body.maxDurationSec === 'number' ? { maxDurationSec: body.maxDurationSec } : {}),
+          ...(typeof body.captureVideo === 'boolean' ? { captureVideo: body.captureVideo } : {}),
         })
         sendJson(res, 200, started)
         return
@@ -2234,6 +2318,7 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
     startedAt: new Date().toISOString(),
     dataPath: options.dataPath,
     uiRoot: options.uiRoot,
+    uncapped: process.argv.includes('--uncapped') || process.env.OPENARCANUM_UNCAPPED === '1',
   }
   fs.writeFileSync(tempFile, JSON.stringify(sessionPayload, null, 2) + '\n', { mode: 0o600 })
   fs.renameSync(tempFile, path.resolve(options.sessionFile))

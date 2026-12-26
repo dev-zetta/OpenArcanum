@@ -55,7 +55,8 @@ function packed(rgb: RGB): number {
 }
 import PIXI from './libs/PIXI'
 import { sourcePixels, texturePixel } from './TexturePixels'
-import Light, { createLightHandle, retireLightHandle } from './Light'
+import type Light from './Light'
+import { createLightHandle, retireLightHandle } from './Light'
 import type { LightMaskDefinition, LightMaskSnapshot } from './Light'
 
 interface PreparedMask {
@@ -489,6 +490,9 @@ export default class LightLayer {
 
   get dualAmbient(): boolean {
     return !!this.indoorBuffer
+  }
+  get indoorTexture(): RenderTexture | undefined {
+    return this.indoorBuffer?.texture
   }
   get ambientPair(): LightProjectionAmbient | null {
     return this.indoorBuffer

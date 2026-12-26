@@ -27,6 +27,7 @@ export interface PlaytestSessionInfo {
   readonly startedAt: string
   readonly dataPath: string
   readonly uiRoot: string
+  readonly uncapped?: boolean
 }
 
 export const PERFETTO_SQL_PRESETS: Readonly<Record<string, string>> = {
@@ -140,22 +141,37 @@ export async function callPlaytestApi(
 }
 
 export async function launchPlaytestSession(
-  options: { readonly show?: boolean; readonly sessionFile?: string; readonly timeoutMs?: number } = {},
+  options: {
+    readonly show?: boolean
+    readonly uncapped?: boolean
+    readonly sessionFile?: string
+    readonly timeoutMs?: number
+  } = {},
 ): Promise<unknown> {
   const sessionFile = options.sessionFile ?? DEFAULT_SESSION_FILE
+  const wantUncapped = Boolean(options.uncapped)
   const existing = readSessionFile(sessionFile)
   if (existing) {
-    try {
-      const live = await callPlaytestApi('GET', '/status', undefined, sessionFile)
-      return {
-        reusedExistingSession: true,
-        session: { pid: existing.pid, port: existing.port, startedAt: existing.startedAt },
-        status: live,
-      }
-    } catch {
+    if (Boolean(existing.uncapped) !== wantUncapped) {
+      await stopPlaytestSession(sessionFile)
+    } else {
       try {
-        fs.unlinkSync(sessionFile)
-      } catch {}
+        const live = await callPlaytestApi('GET', '/status', undefined, sessionFile)
+        return {
+          reusedExistingSession: true,
+          session: {
+            pid: existing.pid,
+            port: existing.port,
+            startedAt: existing.startedAt,
+            uncapped: Boolean(existing.uncapped),
+          },
+          status: live,
+        }
+      } catch {
+        try {
+          fs.unlinkSync(sessionFile)
+        } catch {}
+      }
     }
   }
 
@@ -164,6 +180,7 @@ export async function launchPlaytestSession(
   const logFd = fs.openSync(logFile, 'w', 0o600)
   const args = [WITH_LOCAL_TMP, process.execPath, RETAIL_LAUNCH, `--playtest-session=${sessionFile}`]
   if (options.show !== false) args.push('--show')
+  if (wantUncapped) args.push('--uncapped')
 
   const child = spawn(process.execPath, args, {
     cwd: REPO_ROOT,
@@ -258,6 +275,9 @@ async function cliMain(): Promise<void> {
     args: process.argv.slice(3),
     options: {
       show: { type: 'boolean', default: true },
+      uncapped: { type: 'boolean', default: false },
+      'no-video': { type: 'boolean', default: false },
+      zoom: { type: 'string' },
       mode: { type: 'string', default: 'pregen' },
       'pregen-index': { type: 'string', default: '0' },
       'hero-name': { type: 'string' },
@@ -415,7 +435,10 @@ async function cliMain(): Promise<void> {
   let result: unknown
   switch (subcommand) {
     case 'launch':
-      result = await launchPlaytestSession({ show: !Boolean((values as Record<string, unknown>).headless) })
+      result = await launchPlaytestSession({
+        show: !(values as Record<string, unknown>).headless,
+        uncapped: Boolean(values.uncapped),
+      })
       break
     case 'status':
       result = {
@@ -479,7 +502,11 @@ async function cliMain(): Promise<void> {
       break
     case 'consumable':
       result = await callPlaytestApi('POST', '/consumable', {
-        ...(typeof values.item === 'string' ? { itemName: values.item } : typeof values.name === 'string' ? { itemName: values.name } : {}),
+        ...(typeof values.item === 'string'
+          ? { itemName: values.item }
+          : typeof values.name === 'string'
+            ? { itemName: values.name }
+            : {}),
         ...(typeof values.stone === 'string' ? { extraStone: Number(values.stone) } : {}),
       })
       break
@@ -494,7 +521,11 @@ async function cliMain(): Promise<void> {
     case 'ground-item':
       result = await callPlaytestApi('POST', '/ground-item', {
         action: values.action === 'pickup' ? 'pickup' : 'drop',
-        ...(typeof values.item === 'string' ? { itemName: values.item } : typeof values.name === 'string' ? { itemName: values.name } : {}),
+        ...(typeof values.item === 'string'
+          ? { itemName: values.item }
+          : typeof values.name === 'string'
+            ? { itemName: values.name }
+            : {}),
         ...(typeof values.weight === 'string' ? { weight: Number(values.weight) } : {}),
       })
       break
@@ -529,7 +560,11 @@ async function cliMain(): Promise<void> {
       break
     case 'explosive':
       result = await callPlaytestApi('POST', '/explosive', {
-        ...(typeof values.grenade === 'string' ? { grenadeName: values.grenade } : typeof values.item === 'string' ? { grenadeName: values.item } : {}),
+        ...(typeof values.grenade === 'string'
+          ? { grenadeName: values.grenade }
+          : typeof values.item === 'string'
+            ? { grenadeName: values.item }
+            : {}),
         ...(typeof values.target === 'string' ? { targetId: values.target } : {}),
       })
       break
@@ -542,12 +577,20 @@ async function cliMain(): Promise<void> {
     case 'party-follower':
       result = await callPlaytestApi('POST', '/party-follower', {
         action: values.action === 'dismiss' ? 'dismiss' : 'recruit',
-        ...(typeof values.name === 'string' ? { name: values.name } : typeof values.follower === 'string' ? { name: values.follower } : {}),
+        ...(typeof values.name === 'string'
+          ? { name: values.name }
+          : typeof values.follower === 'string'
+            ? { name: values.follower }
+            : {}),
       })
       break
     case 'item-aptitude':
       result = await callPlaytestApi('POST', '/item-aptitude', {
-        ...(typeof values.item === 'string' ? { itemName: values.item } : typeof values.name === 'string' ? { itemName: values.name } : {}),
+        ...(typeof values.item === 'string'
+          ? { itemName: values.item }
+          : typeof values.name === 'string'
+            ? { itemName: values.name }
+            : {}),
         ...(typeof values.affinity === 'string' ? { affinity: values.affinity } : {}),
         ...(typeof values.aptitude === 'string' ? { aptitudeOverride: Number(values.aptitude) } : {}),
       })
@@ -586,7 +629,11 @@ async function cliMain(): Promise<void> {
         action: values.action === 'resolve' ? 'resolve' : 'commit',
         ...(typeof values.town === 'string' ? { town: values.town } : {}),
         ...(typeof values.crime === 'string' ? { crimeKind: values.crime } : {}),
-        ...(values.witnessed === 'false' ? { witnessed: false } : values.witnessed === 'true' ? { witnessed: true } : {}),
+        ...(values.witnessed === 'false'
+          ? { witnessed: false }
+          : values.witnessed === 'true'
+            ? { witnessed: true }
+            : {}),
         ...(typeof values.witness === 'string' ? { witnessName: values.witness } : {}),
         ...(typeof values.method === 'string' ? { method: values.method } : {}),
         ...(typeof values.persuasion === 'string' ? { persuasionOverride: Number(values.persuasion) } : {}),
@@ -594,7 +641,11 @@ async function cliMain(): Promise<void> {
       break
     case 'arcane-item':
       result = await callPlaytestApi('POST', '/arcane-item', {
-        ...(typeof values.item === 'string' ? { itemName: values.item } : typeof values.name === 'string' ? { itemName: values.name } : {}),
+        ...(typeof values.item === 'string'
+          ? { itemName: values.item }
+          : typeof values.name === 'string'
+            ? { itemName: values.name }
+            : {}),
         ...(typeof values.kind === 'string' ? { kind: values.kind } : {}),
         ...(typeof values.spell === 'string' ? { spellName: values.spell } : {}),
         ...(typeof values.cost === 'string' ? { chargeCost: Number(values.cost) } : {}),
@@ -614,7 +665,11 @@ async function cliMain(): Promise<void> {
       break
     case 'equipment-wear':
       result = await callPlaytestApi('POST', '/equipment-wear', {
-        ...(typeof values.item === 'string' ? { itemName: values.item } : typeof values.name === 'string' ? { itemName: values.name } : {}),
+        ...(typeof values.item === 'string'
+          ? { itemName: values.item }
+          : typeof values.name === 'string'
+            ? { itemName: values.name }
+            : {}),
         ...(typeof values.material === 'string' ? { targetMaterial: values.material } : {}),
         ...(typeof values.wear === 'string' ? { wear: Number(values.wear) } : {}),
         ...(typeof values.repair === 'string' ? { repair: Number(values.repair) } : {}),
@@ -839,6 +894,7 @@ async function cliMain(): Promise<void> {
       const xyParts = typeof values.xy === 'string' ? values.xy.split(',').map(Number) : null
       result = await callPlaytestApi('POST', '/ui', {
         ...(typeof values.window === 'string' ? { window: values.window } : {}),
+        ...(typeof values.zoom === 'string' ? { zoom: Number(values.zoom) } : {}),
         ...(typeof values['save-slot'] === 'string' ? { saveSlot: values['save-slot'] } : {}),
         ...(typeof values['load-slot'] === 'string' ? { loadSlot: values['load-slot'] } : {}),
         ...(typeof values['delete-slot'] === 'string' ? { deleteSlot: values['delete-slot'] } : {}),
@@ -886,6 +942,7 @@ async function cliMain(): Promise<void> {
         ...(typeof values.name === 'string' ? { name: values.name } : {}),
         ...(typeof values.fps === 'string' ? { fps: Number(values.fps) } : {}),
         ...(typeof values['max-duration'] === 'string' ? { maxDurationSec: Number(values['max-duration']) } : {}),
+        ...(values['no-video'] ? { captureVideo: false } : {}),
       })
       break
     case 'record-stop':
@@ -911,8 +968,22 @@ async function cliMain(): Promise<void> {
       })
       break
     case 'parity-suite': {
-      const outDir = typeof values['out-dir'] === 'string' && values['out-dir'].trim() ? values['out-dir'].trim() : 'oracle-parity-suite'
-      const screens = ['hud', 'inventory', 'character', 'tech', 'spells', 'logbook', 'schematics', 'pause', 'saves', 'spells-drum']
+      const outDir =
+        typeof values['out-dir'] === 'string' && values['out-dir'].trim()
+          ? values['out-dir'].trim()
+          : 'oracle-parity-suite'
+      const screens = [
+        'hud',
+        'inventory',
+        'character',
+        'tech',
+        'spells',
+        'logbook',
+        'schematics',
+        'pause',
+        'saves',
+        'spells-drum',
+      ]
       const rows: Array<{ screen: string; uiChromeMatchPct: number; meanAbsRgbError: number; triptych: string }> = []
       for (const s of screens) {
         const res = (await callPlaytestApi('POST', '/parity-compare', { screen: s, outDir })) as {
@@ -926,11 +997,23 @@ async function cliMain(): Promise<void> {
           triptych: res.triptychPath ?? '',
         })
       }
-      const avgMatch = Number((rows.reduce((sum, r) => sum + r.uiChromeMatchPct, 0) / Math.max(1, rows.length)).toFixed(2))
-      const resolvedOut = path.resolve(REPO_ROOT, 'local-data/research', outDir.replace(/^(?:\.\/)?local-data\/research\/+/, ''))
+      const avgMatch = Number(
+        (rows.reduce((sum, r) => sum + r.uiChromeMatchPct, 0) / Math.max(1, rows.length)).toFixed(2),
+      )
+      const resolvedOut = path.resolve(
+        REPO_ROOT,
+        'local-data/research',
+        outDir.replace(/^(?:\.\/)?local-data\/research\/+/, ''),
+      )
       fs.mkdirSync(resolvedOut, { recursive: true })
       const scorecardPath = path.join(resolvedOut, 'oracle-parity-scorecard.json')
-      result = { generatedAt: new Date().toISOString(), screensTested: rows.length, averageUiChromeMatchPct: avgMatch, scorecardPath, screens: rows }
+      result = {
+        generatedAt: new Date().toISOString(),
+        screensTested: rows.length,
+        averageUiChromeMatchPct: avgMatch,
+        scorecardPath,
+        screens: rows,
+      }
       fs.writeFileSync(scorecardPath, JSON.stringify(result, null, 2) + '\n', 'utf8')
       break
     }
