@@ -22,6 +22,8 @@
     "assemble:alpha-world": "node scripts/with-local-tmp.mts npm run build:formats && node scripts/with-local-tmp.mts node scripts/assemble-alpha-world.mts",
     "import:alpha-world": "node scripts/with-local-tmp.mts node scripts/import-alpha-world.mts",
     "import:retail": "node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts node scripts/import-retail-world.mts",
+    "build:ground-atlas": "node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts node scripts/import-retail-world.mts --ground-atlas-only --out local-data/modules/arcanum-1074",
+    "build:actor-atlases": "node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts node scripts/import-retail-world.mts --actor-atlases-only --game ../Arcanum --out local-data/modules/arcanum-1074",
     "pack:module": "node scripts/with-local-tmp.mts node scripts/pack-module.mts",
     "audit:retail-scripts": "node scripts/with-local-tmp.mts node scripts/audit-retail-script-corpus.mts",
     "verify:beta2-campaign": "node scripts/with-local-tmp.mts node --max-old-space-size=512 --max-semi-space-size=8 scripts/verify-beta2-campaign.mts",
@@ -178,8 +180,17 @@
     "npm": ">=11"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/lang-javascript": "6.2.5",
+    "@codemirror/lang-json": "6.0.2",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/theme-one-dark": "6.1.3",
+    "@codemirror/view": "6.44.5",
     "@openarcanum/agate": "file:@openarcanum/agate",
-    "@zetta-app/microprofiler": "0.1.0"
+    "@zetta-app/microprofiler": "git+https://github.com/dev-zetta/microprofiler.git#v0.3.0",
+    "codemirror": "6.0.2",
+    "isomorphic-git": "1.45.16"
   },
   "main": "dist-electron/main.cjs",
   "workspaces": [

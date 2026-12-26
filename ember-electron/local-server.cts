@@ -571,6 +571,53 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       }
     })
   }
+
+  studioRequest(
+    request: import('@openarcanum/agate/host-services').StudioAuthorityRequest,
+    timeoutMs = 8000,
+  ): Promise<import('@openarcanum/agate/host-services').StudioAuthorityReply> {
+    const run = this._run
+    const child = run?.child
+    if (!run || run.state !== 'running' || !child || !child.connected || run.exited) {
+      return Promise.resolve({
+        ok: false,
+        code: 'STUDIO_SERVER_UNAVAILABLE',
+        error: 'Local Studio authority server is not running',
+      })
+    }
+    const requestId = `studio-${Date.now()}-${randomBytes(4).toString('hex')}`
+    return new Promise(resolve => {
+      let settled = false
+      const finish = (reply: import('@openarcanum/agate/host-services').StudioAuthorityReply) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        child.off('message', receive)
+        child.off('disconnect', onDisconnect)
+        resolve(reply)
+      }
+      const onDisconnect = () =>
+        finish({ ok: false, code: 'STUDIO_IPC_DISCONNECTED', error: 'Local Studio authority disconnected' })
+      const receive = (message: unknown) => {
+        if (!isMessage(message) || message.type !== 'studio-reply' || message.requestId !== requestId) return
+        const reply = message.reply as import('@openarcanum/agate/host-services').StudioAuthorityReply | undefined
+        finish(reply ?? { ok: false, code: 'STUDIO_EMPTY_REPLY', error: 'Empty Studio authority reply' })
+      }
+      const timer = setTimeout(
+        () => finish({ ok: false, code: 'STUDIO_TIMEOUT', error: 'Studio authority request timed out' }),
+        Math.max(250, timeoutMs),
+      )
+      child.on('message', receive)
+      child.once('disconnect', onDisconnect)
+      try {
+        child.send({ type: 'studio-request', requestId, request }, err => {
+          if (err) finish({ ok: false, code: 'STUDIO_SEND_ERROR', error: errorMessage(err) })
+        })
+      } catch (err) {
+        finish({ ok: false, code: 'STUDIO_SEND_ERROR', error: errorMessage(err) })
+      }
+    })
+  }
   declare readonly entryPath: string
   declare readonly dataPath: string
   declare readonly mapId: string
@@ -833,7 +880,9 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
           const parsedUdp = new URL(message.udpUrl)
           if (
             parsedUdp.protocol === 'udp:' &&
-            (parsedUdp.hostname === '127.0.0.1' || parsedUdp.hostname === allowedHost || parsedUdp.hostname === '0.0.0.0') &&
+            (parsedUdp.hostname === '127.0.0.1' ||
+              parsedUdp.hostname === allowedHost ||
+              parsedUdp.hostname === '0.0.0.0') &&
             Number(parsedUdp.port) > 0
           ) {
             udpUrl = `udp://${parsedUdp.hostname}:${parsedUdp.port}`
@@ -858,12 +907,18 @@ export class LocalServerHost extends EventEmitter<{ failure: [Error] }> {
       lifecycle.spawnedAtMs = performance.now()
       lifecycle.pid = child.pid || null
       if (run.state !== 'starting') return
+      const isLoopback =
+        !validatedHost ||
+        validatedHost.bindHost === '127.0.0.1' ||
+        validatedHost.bindHost === 'localhost' ||
+        validatedHost.bindHost === '::1'
       child.send(
         {
           type: 'start',
           config: {
             dataPath: this.dataPath,
             mapId: this.mapId,
+            studioMode: isLoopback,
             ...(validatedHost
               ? {
                   host: validatedHost.bindHost,

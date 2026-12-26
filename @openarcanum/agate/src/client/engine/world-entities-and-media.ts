@@ -1,4 +1,5 @@
 import { rendererProfile } from '../../shared/profiler/runtime'
+import { isOwnerAuthority, syncRemoteCoopAvatars } from './session-and-world'
 import ClientSoundSchemes from '../ClientSoundSchemes'
 import { readSnapshotMovementModes, type MovementMode, type MovementModeState } from '../../shared/MovementModes'
 import { AUTHORITY_PROTOCOL_VERSION, type GameplaySnapshot } from '../../shared/AuthorityProtocol'
@@ -1438,14 +1439,19 @@ export function applyCurrentAuthoritySnapshot(self: ClientEngine, snapshot: Auth
   self.events.emit('Player:ResourcesUpdated', self.resourceState)
   self.applyNpcPoses(npcs, npcEntities)
   self.reconcileManagedNpcSprites()
-  self.getConversationSession().observe(snapshot, actor)
-  self.schematicSession?.observe()
-  self.townmapSession?.observe()
-  self.examineSession?.observe()
-  self.merchantSession?.observe(snapshot, actor)
-  self.getCharacterSession().observe(snapshot, actor)
-  self.companionSession?.observe(snapshot)
-  if (!snapshot.creationRequired) self.getCombatSession().observe(combat, snapshot)
+  if (isOwnerAuthority(self)) {
+    self.getConversationSession().observe(snapshot, actor)
+    self.schematicSession?.observe()
+    self.townmapSession?.observe()
+    self.examineSession?.observe()
+    self.merchantSession?.observe(snapshot, actor)
+    self.getCharacterSession().observe(snapshot, actor)
+    self.companionSession?.observe(snapshot)
+    if (!snapshot.creationRequired) self.getCombatSession().observe(combat, snapshot)
+  } else {
+    self.getConversationSession().targets(snapshot)
+  }
+  syncRemoteCoopAvatars(self)
   if (
     snapshot.pause &&
     (typeof snapshot.pause.supported !== 'boolean' || typeof snapshot.pause.paused !== 'boolean')

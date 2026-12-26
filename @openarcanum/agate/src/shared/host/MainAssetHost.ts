@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import StreamZip from 'node-stream-zip'
 import { OamodArchiveReader, type OamodIndexedRecord } from '../modules/OamodArchive'
+import type { ModOverlaySpec } from '../modules/ModuleManifest'
+import { applySparseOverridePatch, type SparseOverrideDomain } from '../modules/DatabaseOverrideMerger'
 import { AssetWorkerPool, type AssetWorkerReadJob } from './AssetWorkerPool'
 import {
   RuntimeFlatBufferCache,
@@ -17,6 +19,15 @@ const MAX_READ_BYTES = 64 * 1024 * 1024
 const DEFAULT_ARCHIVE_BYTE_CACHE_LIMIT = 96 * 1024 * 1024
 const MAX_CACHED_ARCHIVE_ENTRY_BYTES = 4 * 1024 * 1024
 const ROOT_SCAN_TTL_MS = 1000
+const OVERLAY_SKIP_SEGMENTS = new Set(['.git', '.fbcache', 'exports', 'node_modules'])
+
+interface MountedModOverlay {
+  readonly id: string
+  readonly kind: 'dir' | 'oamod'
+  readonly path: string
+  readonly realPath: string
+  readonly reader: OamodArchiveReader | null
+}
 
 interface ArchiveEntry {
   zipId: number
@@ -40,6 +51,8 @@ function isContained(root: string, candidate: string): boolean {
 export class MainAssetHost {
   private readonly configuredRoot: string
   private readonly fbCache: RuntimeFlatBufferCache | null
+  private modOverlays: MountedModOverlay[] = []
+  private readonly sectorTombstoneCache = new Map<string, ReadonlySet<string>>()
   private oamodArchives: OamodArchiveReader[] = []
   private archives: StreamZip[] = []
   private archiveEntries: ArchiveDirectory | null = null
@@ -79,6 +92,225 @@ export class MainAssetHost {
 
   get flatBufferCache(): RuntimeFlatBufferCache | null {
     return this.fbCache
+  }
+
+  /** Invalidates cached loose-directory snapshots and in-memory archive bytes after editor writes. */
+  invalidateLooseCache(): void {
+    this.lastRootScanAt = 0
+    this.rootMtimeMs = -1
+    this.archiveByteCache.clear()
+    this.archiveByteCacheBytes = 0
+    this.sectorTombstoneCache.clear()
+  }
+
+  /**
+   * Mounts prioritized mod overlays (`dir` workspaces or packed `.oamod` archives)
+   * above the immutable base `configuredRoot`. Later entries in `overlays` win over earlier ones.
+   */
+  async setModOverlays(overlays: readonly ModOverlaySpec[]): Promise<void> {
+    if (this.disposed) throw new Error('Asset host has been disposed')
+    const nextMounted: MountedModOverlay[] = []
+    try {
+      for (const spec of overlays) {
+        const resolved = path.resolve(spec.path)
+        if (!fs.existsSync(resolved)) continue
+        const lstat = await fs.promises.lstat(resolved)
+        if (lstat.isSymbolicLink()) {
+          throw new Error(`Refusing symlinked mod overlay: ${spec.path}`)
+        }
+        const real = await fs.promises.realpath(resolved)
+        if (spec.kind === 'dir') {
+          if (!lstat.isDirectory()) continue
+          nextMounted.push({ id: spec.id, kind: 'dir', path: resolved, realPath: real, reader: null })
+        } else if (spec.kind === 'oamod') {
+          if (!lstat.isFile()) continue
+          const reader = OamodArchiveReader.openSync(real)
+          nextMounted.push({ id: spec.id, kind: 'oamod', path: resolved, realPath: real, reader })
+        }
+      }
+    } catch (err) {
+      for (const m of nextMounted) m.reader?.close()
+      throw err
+    }
+
+    const prev = this.modOverlays
+    this.modOverlays = nextMounted
+    for (const old of prev) {
+      try {
+        old.reader?.close()
+      } catch {
+        /* ignore */
+      }
+    }
+    this.invalidateLooseCache()
+    this.fbCache?.clearMemory()
+  }
+
+  getModOverlays(): readonly ModOverlaySpec[] {
+    return this.modOverlays.map(m => ({ id: m.id, kind: m.kind, path: m.path }))
+  }
+
+  invalidateOverlayPaths(_overlayId?: string, relPaths?: readonly string[]): void {
+    if (!relPaths || relPaths.length === 0) {
+      this.invalidateLooseCache()
+      return
+    }
+    for (const raw of relPaths) {
+      const v = this.resolveVirtualPath(raw)
+      if (v) {
+        const hit = this.archiveByteCache.get(v)
+        if (hit) {
+          this.archiveByteCacheBytes -= hit.byteLength
+          this.archiveByteCache.delete(v)
+        }
+      }
+    }
+    this.sectorTombstoneCache.clear()
+  }
+
+  private resolveConfinedOverlayDiskPath(
+    overlay: MountedModOverlay,
+    virtual: string,
+    expectedKind: 'file' | 'dir' | 'any',
+  ): string | null {
+    if (overlay.kind !== 'dir') return null
+    if (virtual) {
+      const firstSeg = virtual.split('/')[0] ?? ''
+      if (OVERLAY_SKIP_SEGMENTS.has(firstSeg)) return null
+    }
+    const candidate = virtual ? path.resolve(overlay.realPath, ...virtual.split('/')) : overlay.realPath
+    if (!isContained(overlay.realPath, candidate)) return null
+    let realCandidate: string
+    try {
+      realCandidate = fs.realpathSync(candidate)
+    } catch {
+      return null
+    }
+    if (!isContained(overlay.realPath, realCandidate)) return null
+    let stat: fs.Stats
+    try {
+      stat = fs.statSync(realCandidate)
+    } catch {
+      return null
+    }
+    if (expectedKind === 'file' && !stat.isFile()) return null
+    if (expectedKind === 'dir' && !stat.isDirectory()) return null
+    return realCandidate
+  }
+
+  private readOverlayVirtualSync(overlay: MountedModOverlay, virtual: string): Uint8Array | null {
+    if (!virtual) return null
+    if (overlay.kind === 'dir') {
+      const diskFile = this.resolveConfinedOverlayDiskPath(overlay, virtual, 'file')
+      if (!diskFile) return null
+      const st = fs.statSync(diskFile)
+      if (st.size > MAX_READ_BYTES) throw new Error('Mod overlay asset exceeds read bound')
+      const buf = fs.readFileSync(diskFile)
+      return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+    }
+    if (overlay.reader) {
+      const rec = overlay.reader.getRecord(virtual)
+      if (!rec) return null
+      if (rec.unpackedBytes > MAX_READ_BYTES) throw new Error('Mod .oamod asset exceeds read bound')
+      const bytes = overlay.reader.readRecordBytesSync(rec.index)
+      return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    }
+    return null
+  }
+
+  private getSectorTombstones(sectorPrefix: string): ReadonlySet<string> {
+    const cached = this.sectorTombstoneCache.get(sectorPrefix)
+    if (cached) return cached
+    const deleted = new Set<string>()
+    const tombVirtual = `${sectorPrefix}/_deletions.json`
+    for (const overlay of this.modOverlays) {
+      try {
+        const raw = this.readOverlayVirtualSync(overlay, tombVirtual)
+        if (!raw) continue
+        const parsed = JSON.parse(Buffer.from(raw).toString('utf8')) as { deleted?: unknown[] }
+        if (Array.isArray(parsed.deleted)) {
+          for (const item of parsed.deleted) {
+            if (typeof item === 'string' && item.trim()) {
+              deleted.add(item.trim().replaceAll('\\', '/').replace(/^\/+/, ''))
+            }
+          }
+        }
+      } catch {
+        /* ignore malformed tombstones */
+      }
+    }
+    this.sectorTombstoneCache.set(sectorPrefix, deleted)
+    return deleted
+  }
+
+  private isTombstonedStockEntity(virtual: string): boolean {
+    if (this.modOverlays.length === 0) return false
+    const m = virtual.match(/^([^/]+\/Sector\/\d+\/\d+)\/([^/]+\/[^/]+\.json)$/i)
+    if (!m) return false
+    const [, sectorPrefix, relEntity] = m
+    if (!sectorPrefix || !relEntity || relEntity.toLowerCase().endsWith('_deletions.json')) return false
+    const tombstones = this.getSectorTombstones(sectorPrefix)
+    return tombstones.has(relEntity)
+  }
+
+  private resolveSparsePrototypePatchChain(virtual: string): readonly Record<string, unknown>[] {
+    if (this.modOverlays.length === 0) return []
+    const m = virtual.match(/^Prototypes\/([^/]+\/[^/]+\.json)$/i)
+    if (!m) return []
+    const patchVirtual = `db-overrides/prototypes/${m[1]}`
+    const patches: Record<string, unknown>[] = []
+    for (const overlay of this.modOverlays) {
+      try {
+        const bytes = this.readOverlayVirtualSync(overlay, patchVirtual)
+        if (!bytes) continue
+        const parsed = JSON.parse(Buffer.from(bytes).toString('utf8')) as unknown
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          patches.push(parsed as Record<string, unknown>)
+        }
+      } catch {
+        /* skip invalid patch */
+      }
+    }
+    return patches
+  }
+
+  async readMergedSparseDomain(domain: SparseOverrideDomain): Promise<ReadonlyMap<string, Record<string, unknown>>> {
+    const merged = new Map<string, Record<string, unknown>>()
+    const prefix = `db-overrides/${domain}/`
+    for (const overlay of this.modOverlays) {
+      if (overlay.kind === 'dir') {
+        const absDir = this.resolveConfinedOverlayDiskPath(overlay, `db-overrides/${domain}`, 'dir')
+        if (!absDir) continue
+        const walk = (dir: string) => {
+          for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+            if (ent.isSymbolicLink() || ent.name.includes('.tmp.')) continue
+            const full = path.join(dir, ent.name)
+            if (ent.isDirectory()) walk(full)
+            else if (ent.isFile() && ent.name.toLowerCase().endsWith('.json')) {
+              const rel = path
+                .relative(absDir, full)
+                .replaceAll('\\', '/')
+                .replace(/\.json$/i, '')
+              const patch = JSON.parse(fs.readFileSync(full, 'utf8')) as Record<string, unknown>
+              const next = applySparseOverridePatch(merged.get(rel) ?? null, patch)
+              if (next === null) merged.delete(rel)
+              else merged.set(rel, next)
+            }
+          }
+        }
+        walk(absDir)
+      } else if (overlay.reader) {
+        for (const rec of overlay.reader.searchPrefix(prefix, { extension: '.json', limit: 10000 })) {
+          const rel = rec.path.slice(prefix.length).replace(/\.json$/i, '')
+          const bytes = overlay.reader.readRecordBytesSync(rec.index)
+          const patch = JSON.parse(Buffer.from(bytes).toString('utf8')) as Record<string, unknown>
+          const next = applySparseOverridePatch(merged.get(rel) ?? null, patch)
+          if (next === null) merged.delete(rel)
+          else merged.set(rel, next)
+        }
+      }
+    }
+    return merged
   }
 
   private refreshRootSnapshot(): string | null {
@@ -341,6 +573,18 @@ export class MainAssetHost {
     if (this.disposed) return false
     const virtual = this.resolveVirtualPath(rawPath)
     if (virtual === null) return false
+    for (let i = this.modOverlays.length - 1; i >= 0; i--) {
+      const ov = this.modOverlays[i]!
+      if (ov.kind === 'dir') {
+        if (this.resolveConfinedOverlayDiskPath(ov, virtual, 'any') !== null) return true
+      } else if (ov.reader) {
+        if (virtual && ov.reader.has(virtual)) return true
+        const listing = ov.reader.listDirectory(virtual)
+        if (listing.files.length > 0 || listing.dirs.length > 0) return true
+      }
+    }
+    if (this.resolveSparsePrototypePatchChain(virtual).length > 0) return true
+    if (virtual && this.isTombstonedStockEntity(virtual)) return false
     if (this.resolveConfinedDiskPath(virtual, 'any') !== null) return true
     await this.initialize()
     // Later .oamod archives override earlier ones (matching deterministic load order)
@@ -366,18 +610,26 @@ export class MainAssetHost {
       if (virtual === null || !virtual) continue
       virtuals.push(virtual)
     }
+    // 1. Check active mod overlays (highest priority first)
     for (const virtual of virtuals) {
-      const file = this.resolveConfinedDiskPath(virtual, 'file')
-      if (!file) continue
-      const stat = await fs.promises.stat(file)
-      if (!stat.isFile() || stat.size > MAX_READ_BYTES) {
-        throw new Error('Local asset exceeds read bound')
+      for (let i = this.modOverlays.length - 1; i >= 0; i--) {
+        const bytes = this.readOverlayVirtualSync(this.modOverlays[i]!, virtual)
+        if (bytes) return bytes
       }
-      const bytes = await fs.promises.readFile(file)
-      return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
     }
-    await this.initialize()
-    for (const virtual of virtuals) {
+
+    const readBaseBytes = async (virtual: string): Promise<Uint8Array | null> => {
+      if (this.isTombstonedStockEntity(virtual)) return null
+      const file = this.resolveConfinedDiskPath(virtual, 'file')
+      if (file) {
+        const stat = await fs.promises.stat(file)
+        if (!stat.isFile() || stat.size > MAX_READ_BYTES) {
+          throw new Error('Local asset exceeds read bound')
+        }
+        const bytes = await fs.promises.readFile(file)
+        return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      }
+      await this.initialize()
       const cached = this.getCachedArchiveBytes(virtual)
       if (cached) return cached
       for (let i = this.oamodArchives.length - 1; i >= 0; i--) {
@@ -391,14 +643,30 @@ export class MainAssetHost {
         return view
       }
       const found = this.findInArchives(virtual)
-      if (!found || found instanceof Map) continue
+      if (!found || found instanceof Map) return null
       if (found.entry.size > MAX_READ_BYTES) throw new Error('Archive asset exceeds read bound')
       const archive = this.archives[found.zipId]
-      if (!archive) continue
+      if (!archive) return null
       const bytes = archive.entryDataSync(found.entry)
       const view = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
       this.setCachedArchiveBytes(virtual, view)
       return view
+    }
+
+    for (const virtual of virtuals) {
+      const patches = this.resolveSparsePrototypePatchChain(virtual)
+      const baseBytes = await readBaseBytes(virtual)
+      if (patches.length > 0) {
+        let current: Record<string, unknown> | null = baseBytes
+          ? (JSON.parse(Buffer.from(baseBytes).toString('utf8')) as Record<string, unknown>)
+          : null
+        for (const patch of patches) {
+          current = applySparseOverridePatch(current, patch)
+        }
+        if (!current) continue
+        return Buffer.from(JSON.stringify(current), 'utf8')
+      }
+      if (baseBytes) return baseBytes
     }
     return null
   }
@@ -419,6 +687,10 @@ export class MainAssetHost {
     for (let i = 0; i < rawPaths.length; i++) {
       const virtual = this.resolveVirtualPath(rawPaths[i])
       if (!virtual) continue
+      if (this.modOverlays.length > 0) {
+        fallbackIndices.push(i)
+        continue
+      }
       const loose = this.resolveConfinedDiskPath(virtual, 'file')
       if (loose) {
         if (this.workerPool) {
@@ -542,7 +814,54 @@ export class MainAssetHost {
         extension: ext || undefined,
         limit: maxOut,
       })
-      for (const m of matches) found.set(m.lowerPath, m.path)
+      for (const m of matches) {
+        if (!this.isTombstonedStockEntity(m.path)) found.set(m.lowerPath, m.path)
+      }
+    }
+    for (const overlay of this.modOverlays) {
+      if (overlay.kind === 'oamod' && overlay.reader) {
+        const matches = overlay.reader.searchPrefix(virtual, { extension: ext || undefined, limit: maxOut })
+        for (const m of matches) found.set(m.lowerPath, m.path)
+      } else if (overlay.kind === 'dir') {
+        const startDir = this.resolveConfinedOverlayDiskPath(overlay, virtual, 'dir')
+        if (startDir) {
+          const walk = (dir: string) => {
+            for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (ent.isSymbolicLink() || OVERLAY_SKIP_SEGMENTS.has(ent.name) || ent.name.includes('.tmp.')) continue
+              const full = path.join(dir, ent.name)
+              if (ent.isDirectory()) walk(full)
+              else if (ent.isFile()) {
+                const rel = path.relative(overlay.realPath, full).replaceAll('\\', '/')
+                if (!ext || rel.toLowerCase().endsWith(ext)) found.set(rel.toLowerCase(), rel)
+              }
+            }
+          }
+          walk(startDir)
+        }
+        if ('prototypes/'.startsWith(virtual.toLowerCase()) || virtual.toLowerCase().startsWith('prototypes')) {
+          const sub = virtual.replace(/^Prototypes\/?/i, '')
+          const ovProtoDir = this.resolveConfinedOverlayDiskPath(
+            overlay,
+            sub ? `db-overrides/prototypes/${sub}` : 'db-overrides/prototypes',
+            'dir',
+          )
+          if (ovProtoDir) {
+            const baseOvDir = path.join(overlay.realPath, 'db-overrides', 'prototypes')
+            const walkProto = (dir: string) => {
+              for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                if (ent.isSymbolicLink() || ent.name.includes('.tmp.')) continue
+                const full = path.join(dir, ent.name)
+                if (ent.isDirectory()) walkProto(full)
+                else if (ent.isFile() && ent.name.toLowerCase().endsWith('.json')) {
+                  const rel = `Prototypes/${path.relative(baseOvDir, full).replaceAll('\\', '/')}`
+                  if (!ext || rel.toLowerCase().endsWith(ext)) found.set(rel.toLowerCase(), rel)
+                }
+              }
+            }
+            walkProto(ovProtoDir)
+          }
+        }
+      }
     }
     return [...found.values()].sort().slice(0, maxOut)
   }
@@ -552,6 +871,11 @@ export class MainAssetHost {
     if (this.disposed || !this.fbCache) return null
     const virtual = this.resolveVirtualPath(rawSectorJsonPath)
     if (!virtual) return null
+    for (let i = this.modOverlays.length - 1; i >= 0; i--) {
+      const ovBytes = this.readOverlayVirtualSync(this.modOverlays[i]!, virtual)
+      if (ovBytes) return this.fbCache.loadSector(ovBytes)
+    }
+    this.lastRootScanAt = 0
     const loose = this.resolveConfinedDiskPath(virtual, 'file')
     if (loose) {
       const bytes = await fs.promises.readFile(loose)
@@ -573,6 +897,11 @@ export class MainAssetHost {
     if (this.disposed || !this.fbCache) return null
     const virtual = this.resolveVirtualPath(rawStageJsonPath)
     if (!virtual) return null
+    for (let i = this.modOverlays.length - 1; i >= 0; i--) {
+      const ovBytes = this.readOverlayVirtualSync(this.modOverlays[i]!, virtual)
+      if (ovBytes) return this.fbCache.loadAtlasStage(ovBytes)
+    }
+    this.lastRootScanAt = 0
     const loose = this.resolveConfinedDiskPath(virtual, 'file')
     if (loose) {
       const bytes = await fs.promises.readFile(loose)
@@ -594,6 +923,11 @@ export class MainAssetHost {
     if (this.disposed || !this.fbCache) return null
     const virtual = this.resolveVirtualPath(rawJsonPath)
     if (!virtual) return null
+    for (let i = this.modOverlays.length - 1; i >= 0; i--) {
+      const ovBytes = this.readOverlayVirtualSync(this.modOverlays[i]!, virtual)
+      if (ovBytes) return this.fbCache.loadKeyValueBank(ovBytes)
+    }
+    this.lastRootScanAt = 0
     const loose = this.resolveConfinedDiskPath(virtual, 'file')
     if (loose) {
       const bytes = await fs.promises.readFile(loose)
@@ -650,10 +984,55 @@ export class MainAssetHost {
         if (entry.isDirectory()) {
           if (this.resolveConfinedDiskPath(childVirtual, 'dir')) dirs.set(entry.name, childVirtual)
         } else if (entry.isFile()) {
-          if (this.resolveConfinedDiskPath(childVirtual, 'file')) files.set(entry.name, childVirtual)
+          if (!this.isTombstonedStockEntity(childVirtual) && this.resolveConfinedDiskPath(childVirtual, 'file'))
+            files.set(entry.name, childVirtual)
         } else if (entry.isSymbolicLink()) {
           if (this.resolveConfinedDiskPath(childVirtual, 'dir')) dirs.set(entry.name, childVirtual)
-          else if (this.resolveConfinedDiskPath(childVirtual, 'file')) files.set(entry.name, childVirtual)
+          else if (!this.isTombstonedStockEntity(childVirtual) && this.resolveConfinedDiskPath(childVirtual, 'file'))
+            files.set(entry.name, childVirtual)
+        }
+      }
+    }
+    for (const [name, fullVirtual] of [...files.entries()]) {
+      if (name.toLowerCase() === '_deletions.json' || this.isTombstonedStockEntity(fullVirtual)) {
+        files.delete(name)
+      }
+    }
+    for (const overlay of this.modOverlays) {
+      if (overlay.kind === 'oamod' && overlay.reader) {
+        const listed = overlay.reader.listDirectory(virtual)
+        for (const f of listed.files) {
+          const base = f.slice(f.lastIndexOf('/') + 1)
+          if (base.toLowerCase() !== '_deletions.json') files.set(base, `${prefix}${base}`)
+        }
+        for (const d of listed.dirs) {
+          const base = d.slice(d.lastIndexOf('/') + 1)
+          if (!OVERLAY_SKIP_SEGMENTS.has(base)) dirs.set(base, `${prefix}${base}`)
+        }
+      } else if (overlay.kind === 'dir') {
+        const ovDir = this.resolveConfinedOverlayDiskPath(overlay, virtual, 'dir')
+        if (!ovDir) continue
+        let ovEntries: fs.Dirent[]
+        try {
+          ovEntries = await fs.promises.readdir(ovDir, { withFileTypes: true })
+        } catch {
+          ovEntries = []
+        }
+        for (const entry of ovEntries) {
+          if (
+            entry.name === '.' ||
+            entry.name === '..' ||
+            entry.name.toLowerCase() === '_deletions.json' ||
+            OVERLAY_SKIP_SEGMENTS.has(entry.name) ||
+            entry.name.includes('.tmp.')
+          )
+            continue
+          const childVirtual = `${prefix}${entry.name}`
+          if (entry.isDirectory() && this.resolveConfinedOverlayDiskPath(overlay, childVirtual, 'dir')) {
+            dirs.set(entry.name, childVirtual)
+          } else if (entry.isFile() && this.resolveConfinedOverlayDiskPath(overlay, childVirtual, 'file')) {
+            files.set(entry.name, childVirtual)
+          }
         }
       }
     }
@@ -665,6 +1044,15 @@ export class MainAssetHost {
   dispose(): void {
     this.disposed = true
     this.workerPool?.dispose()
+    for (const overlay of this.modOverlays) {
+      try {
+        overlay.reader?.close()
+      } catch {
+        /* ignore */
+      }
+    }
+    this.modOverlays = []
+    this.sectorTombstoneCache.clear()
     for (const oamod of this.oamodArchives) {
       try {
         oamod.close()

@@ -1,7 +1,11 @@
 import { rendererProfile } from '../../shared/profiler/runtime'
 import ClientSoundSchemes from '../ClientSoundSchemes'
 import { readSnapshotMovementModes, type MovementMode, type MovementModeState } from '../../shared/MovementModes'
-import { AUTHORITY_PROTOCOL_VERSION, type GameplaySnapshot } from '../../shared/AuthorityProtocol'
+import {
+  AUTHORITY_PROTOCOL_VERSION,
+  type BetaRemoteActorPresence,
+  type GameplaySnapshot,
+} from '../../shared/AuthorityProtocol'
 import type { ScriptedConversationEvent } from '../../shared/ScriptedConversation'
 import OriginalCorpsePresentation from '../OriginalCorpsePresentation'
 import OriginalNpcLifecyclePresentation, {
@@ -379,6 +383,71 @@ export function turnWrittenPage(self: ClientEngine, delta: -1 | 1): void {
   }
 }
 
+export type RemoteCoopAvatarMember = Pick<
+  BetaRemoteActorPresence,
+  'actorId' | 'displayName' | 'mapId' | 'location' | 'hp' | 'maxHp' | 'prowling' | 'alive'
+>
+
+export function isOwnerAuthority(self: ClientEngine): boolean {
+  return !self.authority?.role || self.authority.role === 'owner'
+}
+
+export function syncRemoteCoopAvatars(self: ClientEngine): void {
+  if (!self.map?.id || !self.scene?.syncRemotePartyAvatars) return
+  const localActorId = self.authority?.actorId ?? self.player?.id ?? '0'
+  const byActorId = new Map<string, RemoteCoopAvatarMember>()
+  for (const row of self.latestBetaPartyActors ?? []) {
+    byActorId.set(row.actorId, { ...row })
+  }
+  const snap = self.authorityState
+  const hasMultiplayerRoster = Array.isArray(snap?.players) || self.latestBetaPartyActors !== undefined
+  if (snap) {
+    const actorById = new Map(snap.actors.map(a => [a.id, a]))
+    if (Array.isArray(snap.players)) {
+      const connectedActorIds = new Set<string>()
+      for (const p of snap.players) {
+        if (!p.connected || p.role === 'observer') continue
+        connectedActorIds.add(p.actorId)
+        const liveActor = actorById.get(p.actorId)
+        const prev = byActorId.get(p.actorId)
+        const sameSnapshotMap = p.mapId === snap.mapId
+        byActorId.set(p.actorId, {
+          actorId: p.actorId,
+          displayName: p.displayName || prev?.displayName || p.actorId,
+          mapId: p.mapId,
+          location: sameSnapshotMap && liveActor ? (liveActor.location as readonly [number, number]) : p.location,
+          hp: prev?.hp ?? 40,
+          maxHp: prev?.maxHp ?? 40,
+          prowling: prev?.prowling ?? false,
+          alive: prev?.alive ?? true,
+        })
+      }
+      for (const existingId of [...byActorId.keys()]) {
+        if (!connectedActorIds.has(existingId)) byActorId.delete(existingId)
+      }
+      if (self.latestBetaPartyActors) {
+        self.latestBetaPartyActors = self.latestBetaPartyActors.filter(row => connectedActorIds.has(row.actorId))
+      }
+    }
+  }
+  if (!hasMultiplayerRoster && byActorId.size === 0) return
+  self.scene.syncRemotePartyAvatars(
+    [...byActorId.values()],
+    localActorId,
+    self.map.id,
+    (actorId, displayName, hp, maxHp, location) => {
+      self.events.emit('Game:TargetSelected', {
+        id: actorId,
+        name: displayName,
+        kind: 'player',
+        hp,
+        maxHp,
+        location,
+      })
+    },
+  )
+}
+
 export async function startLocalAuthority(self: ClientEngine, mapId: string, session: AuthoritySession) {
   if (self.authority) throw new Error('This client already owns a local authority session')
   const authority: AuthorityClient = new AuthorityClient(session, {
@@ -410,22 +479,9 @@ export async function startLocalAuthority(self: ClientEngine, mapId: string, ses
       if (self.authority !== authority) return
       const snap = event.snapshot as GameplaySnapshot
       self.events.emit('Game:BetaSnapshot', snap)
-      if (snap.partyActors && self.map?.id) {
-        self.scene?.syncRemotePartyAvatars?.(
-          snap.partyActors,
-          authority.actorId ?? self.player?.id ?? '0',
-          self.map.id,
-          (actorId, displayName, hp, maxHp, location) => {
-            self.events.emit('Game:TargetSelected', {
-              id: actorId,
-              name: displayName,
-              kind: 'player',
-              hp,
-              maxHp,
-              location,
-            })
-          },
-        )
+      if (snap.partyActors) {
+        self.latestBetaPartyActors = snap.partyActors
+        syncRemoteCoopAvatars(self)
       }
     },
     onAudioCue: cue => {
@@ -451,14 +507,11 @@ export async function startLocalAuthority(self: ClientEngine, mapId: string, ses
     if (self.authority !== authority) throw new Error('Local authority startup was superseded')
     const resolvedMapId = session.remote ? joined.mapId || mapId : mapId
     if (!session.remote && joined.mapId !== mapId) throw new Error('Local server loaded a different map')
-    const actor =
-      authority.snapshot!.actors.find(actor => actor.id === joined.actorId) ?? authority.snapshot!.actors[0]
+    const actor = authority.snapshot!.actors.find(actor => actor.id === joined.actorId) ?? authority.snapshot!.actors[0]
     if (!actor) throw new Error('Local server did not provide the controlled actor')
     await self.startOffline(resolvedMapId, actor.location)
     if (self.authority !== authority) throw new Error('Local authority startup was superseded')
-    if (joined.role !== 'owner' && self.player) {
-      self.player.id = joined.actorId
-    } else if (self.player.id !== joined.actorId) {
+    if (self.player.id !== joined.actorId) {
       throw new Error('Controlled actor identity differs from the server')
     }
     self.applyAuthoritySnapshot(authority.snapshot!)
@@ -469,8 +522,10 @@ export async function startLocalAuthority(self: ClientEngine, mapId: string, ses
     await self.nativeContainerVisualReady
     await self.nativeBloodVisualReady
     await self.objectLightVisualReady
-    if (self.authorityState.creationRequired !== undefined) await self.refreshCreation()
-    if (!self.authorityState.creationRequired) await self.refreshCreatedCharacterPrivateViews()
+    if (joined.role === 'owner') {
+      if (self.authorityState.creationRequired !== undefined) await self.refreshCreation()
+      if (!self.authorityState.creationRequired) await self.refreshCreatedCharacterPrivateViews()
+    }
     self.scriptedConversationReady = true
     self.flushScriptedConversations()
     return self
@@ -501,6 +556,7 @@ export async function startOffline(self: ClientEngine, mapId: string, spawn: Arr
   self.scene.wallOcclusion = null
   self.scene.disposeRoofOcclusion()
   self.scene.disposeRemotePartyAvatars?.()
+  self.latestBetaPartyActors = undefined
   self.disposeObjectLights()
   self.disposeOriginalFloatingSpeech()
   self.disposeScriptEyeCandy()
@@ -581,7 +637,8 @@ export async function startOffline(self: ClientEngine, mapId: string, spawn: Arr
   self.assertStartupActive()
   const location = spawn ? new Location(spawn) : self.map.getStartLocation()
   if (!self.authority && self.map.isTileBlocked(location)) throw new Error('Converted map start tile is blocked')
-  self.player = (await self.world.addPlayer(location, self.map)) as RenderedPlayer
+  const controlledActorId = self.authority?.actorId ?? '0'
+  self.player = (await self.world.addPlayer(location, self.map, controlledActorId)) as RenderedPlayer
   self.assertStartupActive()
   // Initial NPC projection precedes controlled-PC allocation. Apply that
   // single already-validated deferred row before its first sprite attaches.
@@ -625,7 +682,8 @@ export async function prepareInitialSourcePlayerCombat(self: ClientEngine): Prom
   const authority = self.authority,
     player: RenderedPlayer = self.player,
     snapshot: AuthoritySnapshot = self.authorityState
-  if (!authority || !snapshot?.actors.find(actor => actor.id === player.id)?.sourcePose) return
+  if (!authority || !isOwnerAuthority(self) || !snapshot?.actors.find(actor => actor.id === player.id)?.sourcePose)
+    return
   const world: World = self.world,
     manager = world.entityManager,
     map: GameMap = self.map,
@@ -701,7 +759,10 @@ export async function initializeNativeItemTemplates(self: ClientEngine, snapshot
   self.nativeItemTemplateSignature = signature
 }
 
-export async function initializeNativeContainerTemplates(self: ClientEngine, snapshot: AuthoritySnapshot): Promise<void> {
+export async function initializeNativeContainerTemplates(
+  self: ClientEngine,
+  snapshot: AuthoritySnapshot,
+): Promise<void> {
   const declaration = readNativeContainerSnapshot(snapshot.nativeContainers),
     signature = nativeContainerCatalogSignature(declaration.templates)
   const world = self.world,
@@ -776,6 +837,7 @@ export function stop(self: ClientEngine) {
   self.scene?.wallOcclusion?.dispose()
   self.scene?.disposeRoofOcclusion?.()
   self.scene?.disposeRemotePartyAvatars?.()
+  self.latestBetaPartyActors = undefined
   self.disposeObjectLights()
   self.disposeOriginalFloatingSpeech()
   self.disposeScriptEyeCandy()
@@ -1194,8 +1256,7 @@ export function retireFailedWorldProjections(self: ClientEngine): void {
         for (const bucket of types.values()) buckets.add(bucket)
       for (const types of candidate.containers.typeBuckets.values())
         for (const bucket of types.values()) buckets.add(bucket)
-      for (const types of candidate.blood.typeBuckets.values())
-        for (const bucket of types.values()) buckets.add(bucket)
+      for (const types of candidate.blood.typeBuckets.values()) for (const bucket of types.values()) buckets.add(bucket)
       for (const [sector, entries] of [
         ...candidate.generated.sectorEntities,
         ...candidate.native.sectorEntities,
@@ -1273,10 +1334,14 @@ export function getDevelopmentState(self: ClientEngine) {
   let renderedRoofs = 0,
     visibleRoofs = 0
   for (const sector of sectors) {
+    const instancedSector = self.scene?.hasInstancedSectorFloor?.(sector) === true
+    if (instancedSector) {
+      renderedTiles += self.scene.getInstancedSectorTileCount(sector)
+    }
     sector.inspectTiles((value: unknown) => {
       const tile = value as import('../RenderTypes').RenderedTile | undefined
       if (tile && tile.type) tiles++
-      if (tile && tile.sprite && tile.sprite.iso.parent) renderedTiles++
+      if (!instancedSector && tile && tile.sprite && tile.sprite.iso.parent) renderedTiles++
     })
     roofRows += sector.roofs ? sector.roofs.length : 0
     roofs += sector.roofs ? sector.roofs.flat().filter(roof => roof != null).length : 0
@@ -1470,7 +1535,10 @@ export function getDevelopmentState(self: ClientEngine) {
   }
 }
 
-export async function movePlayerTo(self: ClientEngine, destination: Location | Array<number>): Promise<MovementCompletion> {
+export async function movePlayerTo(
+  self: ClientEngine,
+  destination: Location | Array<number>,
+): Promise<MovementCompletion> {
   if (self.authority) return self.moveAuthoritativePlayer(destination)
   if (!self.ready || self.options.standaloneMode !== true) throw new Error('Offline player is not ready')
   if (self.movement || self.preparingMovement) throw new Error('Player is already moving')
@@ -1606,7 +1674,10 @@ export async function ensureStreamedMoveDestination(self: ClientEngine, rawDest:
   }
 }
 
-export async function moveAuthoritativePlayer(self: ClientEngine, destination: Location | number[]): Promise<MovementCompletion> {
+export async function moveAuthoritativePlayer(
+  self: ClientEngine,
+  destination: Location | number[],
+): Promise<MovementCompletion> {
   self.assertAuthorityCommandReady()
   self.invalidateConversation()
   self.clearContainerInspection()
@@ -1647,7 +1718,10 @@ export async function moveAuthoritativePlayer(self: ClientEngine, destination: L
   }
 }
 
-export async function retargetAuthoritativePlayerMove(self: ClientEngine, destination: Location | number[]): Promise<MovementCompletion | null> {
+export async function retargetAuthoritativePlayerMove(
+  self: ClientEngine,
+  destination: Location | number[],
+): Promise<MovementCompletion | null> {
   if (!self.authority) return self.movePlayerTo(destination)
   if (self.preparingMovement) return null
   const movingActor = self.authorityState?.actors.find(actor => actor.id === self.player?.id)
@@ -1774,7 +1848,8 @@ export async function conversationWithCompanions(self: ClientEngine, action: Pro
   // already committed reply/Close, including a synchronous fetch-start fault.
   if (!self.stopped && self.ready) {
     try {
-      void self.getCompanionSession()
+      void self
+        .getCompanionSession()
         .fetch()
         .catch(() => undefined)
     } catch {
@@ -1869,7 +1944,10 @@ export function publishTravel(self: ClientEngine, status: TravelState['status'] 
   self.events.emit('World:TravelUpdated', self.travelState)
 }
 
-export async function travelToExit(self: ClientEngine, targetId: string): Promise<{ commandId: number; mapId: string; mapEpoch: number }> {
+export async function travelToExit(
+  self: ClientEngine,
+  targetId: string,
+): Promise<{ commandId: number; mapId: string; mapEpoch: number }> {
   self.assertAuthorityCommandReady()
   if (!self.authorityState.travel?.targets.some(target => target.id === targetId))
     throw Object.assign(new Error('Choose an advertised exit'), { code: 'UNKNOWN_EXIT' })
@@ -2004,7 +2082,7 @@ export function activateAuthorityMap(self: ClientEngine): void {
         if (self.pendingMapSnapshot) continue
         self.scene.sortGroup(map.objectGroup)
         self.scene.setCameraLocation(self.player.base.location)
-        if (!self.authorityState.creationRequired) {
+        if (!self.authorityState.creationRequired && isOwnerAuthority(self)) {
           await self.refreshInventory({ allowMapActivation: true })
           if (self.stopped || generation !== self.mapGeneration) return
           if (self.pendingMapSnapshot) continue
@@ -2125,11 +2203,7 @@ export function resetMapProjections(self: ClientEngine): void {
   self.authorityLastPath = null
   if (self.movement) {
     const command = self.authorityState.actors.find(row => row.id === self.player.id)?.lastCommand
-    if (
-      !command ||
-      command.id !== self.movement.commandId ||
-      !['completed', 'interrupted'].includes(command.status)
-    ) {
+    if (!command || command.id !== self.movement.commandId || !['completed', 'interrupted'].includes(command.status)) {
       self.movement.reject(
         Object.assign(new Error('Movement was superseded by a map transition'), { code: 'STALE_MAP' }),
       )
@@ -2179,7 +2253,8 @@ export function refreshInspectedInventoryControls(self: ClientEngine, snapshot: 
   }
 }
 
-export function setInteractionState(self: ClientEngine, 
+export function setInteractionState(
+  self: ClientEngine,
   targetId: string,
   status: string,
   message: string,
@@ -2195,8 +2270,7 @@ export function setInteractionState(self: ClientEngine,
     isCurrentRevision(self.authorityState, revision)
   self.interactionState = {
     targetId,
-    kind:
-      target?.kind || (self.interactionState?.targetId === targetId ? self.interactionState?.kind : null) || 'door',
+    kind: target?.kind || (self.interactionState?.targetId === targetId ? self.interactionState?.kind : null) || 'door',
     label: target?.label || 'Object',
     status,
     message,

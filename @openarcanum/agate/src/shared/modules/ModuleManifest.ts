@@ -30,6 +30,37 @@ export interface ModuleManifest {
   readonly scriptManifest: string | null
   readonly assetsRoot: string | null
   readonly retailCatalog: string | null
+  readonly author?: string
+  readonly description?: string
+  readonly tags?: readonly string[]
+  readonly isMapOnly?: boolean
+}
+
+export interface ModOverlaySpec {
+  readonly id: string
+  readonly kind: 'dir' | 'oamod'
+  readonly path: string
+  readonly writable?: boolean
+}
+
+export interface ActiveModDescriptor {
+  readonly id: string
+  readonly name: string
+  readonly semver: string
+  readonly author: string
+  readonly description: string
+  readonly tags: readonly string[]
+  readonly kind: 'dir' | 'oamod'
+  readonly sourcePath: string
+  readonly writable: boolean
+  readonly enabled: boolean
+  readonly loadOrder: number
+  readonly isMapOnly: boolean
+  readonly contentHash: string
+  readonly maps: readonly string[]
+  readonly entryMapId: string
+  readonly dependencies: readonly ModuleDependency[]
+  readonly conflicts: readonly string[]
 }
 
 export interface ResolvedModuleSet {
@@ -65,6 +96,10 @@ const ALLOWED_KEYS = new Set([
   'scriptManifest',
   'assetsRoot',
   'retailCatalog',
+  'author',
+  'description',
+  'tags',
+  'isMapOnly',
 ])
 
 function fail(code: string, message: string): never {
@@ -244,6 +279,43 @@ export function parseModuleManifest(raw: unknown): ModuleManifest {
     return val
   }
 
+  const author =
+    obj.author === undefined
+      ? undefined
+      : typeof obj.author === 'string' && obj.author.length <= 120 && !CONTROL_CHARS.test(obj.author)
+        ? obj.author.trim()
+        : fail('INVALID_MODULE_MANIFEST', 'invalid author')
+
+  const description =
+    obj.description === undefined
+      ? undefined
+      : typeof obj.description === 'string' &&
+          obj.description.length <= 2000 &&
+          !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(obj.description)
+        ? obj.description.trim()
+        : fail('INVALID_MODULE_MANIFEST', 'invalid description')
+
+  let tags: readonly string[] | undefined
+  if (obj.tags !== undefined) {
+    if (!Array.isArray(obj.tags) || obj.tags.length > 32) {
+      fail('INVALID_MODULE_MANIFEST', 'tags must be an array of at most 32 strings')
+    }
+    const cleanTags: string[] = []
+    for (const tag of obj.tags) {
+      if (typeof tag !== 'string' || !tag.trim() || tag.length > 48 || CONTROL_CHARS.test(tag)) {
+        fail('INVALID_MODULE_MANIFEST', `invalid tag "${String(tag)}"`)
+      }
+      cleanTags.push(tag.trim())
+    }
+    tags = Object.freeze(cleanTags)
+  }
+
+  let isMapOnly: boolean | undefined
+  if (obj.isMapOnly !== undefined) {
+    if (typeof obj.isMapOnly !== 'boolean') fail('INVALID_MODULE_MANIFEST', 'isMapOnly must be a boolean')
+    isMapOnly = obj.isMapOnly
+  }
+
   return Object.freeze({
     format: MODULE_MANIFEST_FORMAT,
     version: MODULE_MANIFEST_VERSION,
@@ -261,6 +333,10 @@ export function parseModuleManifest(raw: unknown): ModuleManifest {
     scriptManifest: readOptPath('scriptManifest'),
     assetsRoot: readOptPath('assetsRoot'),
     retailCatalog: readOptPath('retailCatalog'),
+    ...(author !== undefined ? { author } : {}),
+    ...(description !== undefined ? { description } : {}),
+    ...(tags !== undefined ? { tags } : {}),
+    ...(isMapOnly !== undefined ? { isMapOnly } : {}),
   })
 }
 

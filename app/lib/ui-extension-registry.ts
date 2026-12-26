@@ -67,7 +67,8 @@ function isolatePanelEvents(element: HTMLElement): void {
     element.addEventListener(evt, stopMouse)
   }
   element.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (e.key === 'F2' || e.key === 'F3' || e.key === 'F4' || e.key === 'F6' || e.key === 'F12') return
+    if (e.key === 'F2' || e.key === 'F3' || e.key === 'F4' || e.key === 'F6' || e.key === 'F7' || e.key === 'F12')
+      return
     e.stopPropagation()
   })
 }
@@ -279,9 +280,9 @@ export class UiExtensionRegistry {
     this.registerMenuItem({
       id: 'engine-worlded',
       menu: 'engine',
-      label: 'Toggle WorldEd (Debug / Editor Mode)',
-      shortcut: 'F9',
-      requiresRunning: true,
+      label: 'Toggle WorldEd Studio (Mods & World Editor)',
+      shortcut: 'F4',
+      requiresRunning: false,
       onSelect: ctx => {
         void ctx.toggleWorldEditor?.()
       },
@@ -325,8 +326,8 @@ export class UiExtensionRegistry {
     })
     this.registerToggle({
       id: 'toggle-worlded',
-      label: 'WorldEd',
-      tooltip: 'Toggle In-Game WorldEd (Debug / Editor Mode) [F9]',
+      label: 'Mods & WorldEd [F4]',
+      tooltip: 'Toggle In-Game WorldEd Studio & Modding Pipeline [F4]',
       isActive: ctx => Boolean(ctx.isWorldEditorActive?.()),
       onToggle: ctx => {
         void ctx.toggleWorldEditor?.()
@@ -642,12 +643,12 @@ export class UiExtensionRegistry {
       },
     })
 
-    // 3. Script, Quest & Authoritative Command Console (`F4`)
+    // 3. Script, Quest & Authoritative Command Console (`F7`)
     this.registerPanel({
       id: 'script-quest-console',
       title: 'Script, Quest & Command Console',
       category: 'console',
-      shortcut: 'F4',
+      shortcut: 'F7',
       width: 460,
       height: 390,
       position: 'left-bottom 14 -42',

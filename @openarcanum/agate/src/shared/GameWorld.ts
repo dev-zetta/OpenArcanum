@@ -185,7 +185,8 @@ export default class GameWorld {
    * @param location
    * @returns {Promise<Entity>}
    */
-  async addPlayer(location: Location, targetMap?: GameMap): Promise<Entity> {
+  async addPlayer(location: Location, targetMap?: GameMap, actorId = '0'): Promise<Entity> {
+    if (typeof actorId !== 'string' || !actorId.trim()) throw new Error('Player requires a valid actorId')
     let player = await this.loadPlayer()
 
     if (location && player[`Base`]) {
@@ -194,7 +195,7 @@ export default class GameWorld {
 
     //await this.sectors.load(location.sectorX, location.sectorY)
 
-    let id = `0` // AGate.Utils.getFileBase(path)
+    let id = actorId
     let entity = await this.entityManager.newEntity(id, player)
     // The controlled actor uses a fixed content template outside map MOBs.
     // Identity does not imply recovered inventory when that metadata is absent.

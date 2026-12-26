@@ -29,6 +29,93 @@ export {
   normalizeMasterClientBaseUrl,
   AUTHORITY_PROTOCOL_VERSION,
 }
+export {
+  EditorController,
+  type EditorDesktopBridgeLike,
+  type EditorHostBindings,
+} from './client/editor/EditorController'
+export { EditorCommandStack, type EditorCommand } from './client/editor/EditorCommandStack'
+export { EditorOverlayLayer } from './client/editor/EditorOverlayLayer'
+export {
+  createDefaultViewOptions,
+  type EditorContextMenuRequest,
+  type EditorDiagnosticIssue,
+  type EditorDockId,
+  type EditorJumpPointRecord,
+  type EditorLightRecord,
+  type EditorMarqueeBox,
+  type EditorPaletteBrush,
+  type EditorProjectionMode,
+  type EditorSelection,
+  type EditorStateSnapshot,
+  type EditorTabId,
+  type EditorTileScriptRecord,
+  type EditorToolId,
+  type EditorViewOptions,
+} from './client/editor/EditorTypes'
+export {
+  ALL_ARCANUM_COMPONENTS,
+  ARCANUM_ROTATION_LABELS,
+  BASE_OBJECT_FLAGS,
+  COMPONENT_SCHEMAS,
+  CONTAINER_FLAGS,
+  CRITTER_FLAGS,
+  ITEM_FLAGS,
+  PORTAL_FLAGS,
+  getSchemasForEntity,
+  type ArcanumComponentName,
+  type ComponentFieldKind,
+  type ComponentFieldSchema,
+  type ComponentSchemaDefinition,
+} from './shared/editor/ComponentSchemas'
+export {
+  WALL_NEIGHBOR_EAST,
+  WALL_NEIGHBOR_NORTH,
+  WALL_NEIGHBOR_SOUTH,
+  WALL_NEIGHBOR_WEST,
+  computeWallAutoJunction,
+  solveWallNeighborhood,
+  type WallAutoJunctionPiece,
+  type WallJunctionRole,
+} from './shared/editor/WallAutoJunction'
+export {
+  analyzeDialogueGraph,
+  createBlankDialogueDocument,
+  isNpcDialogueLine,
+  parseArcanumDialogueDocument,
+  previewDialogueNode,
+  type ArcanumDialogueDocument,
+  type ArcanumDialogueRecord,
+  type ArcanumQuestRecord,
+  type DialogueGraphEdge,
+  type DialogueValidationIssue,
+} from './shared/editor/DialogueQuestSchema'
+export {
+  ARCANUM_SCRIPT_COMPLETIONS,
+  createStarterTypeScriptScript,
+  type ScriptCompletionEntry,
+} from './shared/editor/ScriptCompletionCatalog'
+export {
+  SPARSE_OVERRIDE_DOMAINS,
+  applySparseOverridePatch,
+  buildSparseOverridePath,
+  canonicalJsonStringify,
+  computeSparseOverridePatch,
+  type SparseOverrideDomain,
+} from './shared/modules/DatabaseOverrideMerger'
+export type {
+  ActiveModDescriptor,
+  ModOverlaySpec,
+  ModuleDependency,
+  ModuleManifest,
+} from './shared/modules/ModuleManifest'
+export type {
+  StudioAuthorityReply,
+  StudioAuthorityRequest,
+  StudioScriptDiagnostic,
+  StudioSimMode,
+  StudioStatusSnapshot,
+} from './shared/editor/StudioProtocol'
 export type {
   MasterAccountSummary,
   MasterAuthSession,
@@ -39,6 +126,16 @@ export type {
   OpenArcanumDirectorySnapshot,
 } from './client/network/MasterServerClient'
 export { rendererProfile } from './shared/profiler/runtime'
+export {
+  NETWORK_IMPAIRMENT_PRESET_NAMES,
+  NETWORK_IMPAIRMENT_PRESETS,
+  isNetworkImpairmentPreset,
+  type NetworkImpairmentConfig,
+  type NetworkImpairmentDirectionConfig,
+  type NetworkImpairmentPresetName,
+  type NetworkImpairmentSide,
+  type NetworkImpairmentStats,
+} from './shared/network/NetworkImpairment'
 export type {
   ArcanumHudViewModel,
   ArcanumWindowId,

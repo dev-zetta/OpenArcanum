@@ -64,6 +64,8 @@ export interface SnapshotMovement {
 }
 export interface SnapshotActor {
   id: string
+  playerId?: string
+  displayName?: string
   location: Position
   movement?: SnapshotMovement | null
   sourcePose?: OriginalSourcePose | null
@@ -102,6 +104,15 @@ export interface AuthoritySnapshot {
   resources?: ResourcesSnapshot
   serverTime?: number
   actors: SnapshotActor[]
+  players?: readonly {
+    readonly playerId: string
+    readonly actorId: string
+    readonly displayName: string
+    readonly role: 'owner' | 'player' | 'observer'
+    readonly connected: boolean
+    readonly mapId: string
+    readonly location: readonly [number, number]
+  }[]
   doors?: InteractionTarget[]
   containers?: InteractionTarget[]
   groundItems?: GroundItem[]

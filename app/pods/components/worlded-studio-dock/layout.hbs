@@ -1,0 +1,384 @@
+{{#if this.isOpen}}
+  <section
+    class="oa-we-studio-dock"
+    data-worlded-studio-dock={{this.activeDock}}
+    {{on "mousedown" this.stopPropagation}}
+    {{on "wheel" this.stopPropagation}}
+  >
+    <header class="oa-we-studio-hdr">
+      <div class="oa-we-studio-tabs">
+        <button type="button" class="oa-we-btn {{if this.isDatabase 'is-active'}}" data-we-dock-tab="database" {{on "click" (fn this.switchDock "database")}}>🗄 Database</button>
+        <button type="button" class="oa-we-btn {{if this.isScripts 'is-active'}}" data-we-dock-tab="scripts" {{on "click" (fn this.switchDock "scripts")}}>📜 Scripts (.ts)</button>
+        <button type="button" class="oa-we-btn {{if this.isDialogues 'is-active'}}" data-we-dock-tab="dialogues" {{on "click" (fn this.switchDock "dialogues")}}>💬 Dialogues &amp; Quests</button>
+        <button type="button" class="oa-we-btn {{if this.isAssets 'is-active'}}" data-we-dock-tab="assets" {{on "click" (fn this.switchDock "assets")}}>🎨 Assets &amp; Audio</button>
+        <button type="button" class="oa-we-btn {{if this.isGit 'is-active'}}" data-we-dock-tab="git" {{on "click" (fn this.switchDock "git")}}>⎇ Git History</button>
+        <button type="button" class="oa-we-btn {{if this.isMods 'is-active'}}" data-we-dock-tab="mods" {{on "click" (fn this.switchDock "mods")}}>📦 Mod Manager</button>
+      </div>
+      {{#if this.dockNotice}}<span class="oa-we-dock-notice">{{this.dockNotice}}</span>{{/if}}
+      <button type="button" class="oa-we-mini-btn" {{on "click" this.closeDock}}>✕ Close</button>
+    </header>
+
+    {{!-- 1. RPG DATABASE STUDIO --}}
+    {{#if this.isDatabase}}
+      <div class="oa-we-studio-split">
+        <div class="oa-we-studio-sidebar">
+          <label class="oa-we-lbl">Domain
+            <select class="oa-we-input" {{on "change" this.changeDbDomain}}>
+              {{#each this.dbDomains as |dom|}}
+                <option value={{dom}}>{{dom}}</option>
+              {{/each}}
+            </select>
+          </label>
+          {{#if this.isDbPrototypes}}
+            <label class="oa-we-lbl">Prototype Category
+              <select class="oa-we-input" {{on "change" this.changeDbSubType}}>
+                {{#each this.protoSubTypes as |st|}}
+                  <option value={{st}}>{{st}}</option>
+                {{/each}}
+              </select>
+            </label>
+          {{/if}}
+          <input type="search" class="oa-we-input" placeholder="Search records..." value={{this.dbSearch}} {{on "input" this.onDbSearchInput}} />
+          <div class="oa-we-catalog-list">
+            {{#each this.dbItems as |row|}}
+              <button type="button" class="oa-we-catalog-item" {{on "click" (fn this.pickDbItem row)}}>
+                <span>{{row.label}}</span>
+                <small>{{row.key}}</small>
+              </button>
+            {{else}}
+              <div class="oa-we-muted">No matching records.</div>
+            {{/each}}
+          </div>
+        </div>
+
+        <div class="oa-we-studio-main">
+          <div class="oa-we-actions-row">
+            <strong>Record: <code>{{this.selectedDbKey}}</code></strong>
+            {{#if this.isDbPrototypes}}
+              <input type="number" class="oa-we-input" style="max-width:96px;margin-left:auto;" value={{this.cloneNewProtoId}} title="New Cloned Prototype ID" {{on "input" (fn this.updateTextField "cloneNewProtoId")}} />
+              <button type="button" class="oa-we-btn" {{on "click" this.cloneCurrentPrototype}}>⧉ Clone Prototype</button>
+            {{/if}}
+            <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.saveDbSparseOverride}}>💾 Save Sparse Override</button>
+            <button type="button" class="oa-we-btn" {{on "click" this.revertDbOverrideToVanilla}}>↺ Revert to Vanilla</button>
+          </div>
+          <div class="oa-we-cm-host" data-we-cm-db="true"></div>
+          <div class="oa-we-lbl">Generated Sparse Diff (<code>db-overrides/{{this.dbDomain}}/{{this.selectedDbKey}}.json</code>)</div>
+          <pre class="oa-we-json-pre" style="max-height:110px;">{{this.dbPatchPreview}}</pre>
+        </div>
+      </div>
+    {{/if}}
+
+    {{!-- 2. CODEMIRROR 6 TYPESCRIPT SCRIPT STUDIO --}}
+    {{#if this.isScripts}}
+      <div class="oa-we-studio-split">
+        <div class="oa-we-studio-sidebar">
+          <div class="oa-we-ref-row">
+            <input type="text" class="oa-we-input" placeholder="New script ID..." value={{this.newScriptId}} {{on "input" (fn this.updateTextField "newScriptId")}} />
+            <button type="button" class="oa-we-mini-btn" {{on "click" this.createNewScript}}>+ New</button>
+          </div>
+          <input type="search" class="oa-we-input" placeholder="Filter scripts/src/*.ts..." value={{this.scriptSearch}} {{on "input" this.onScriptSearch}} />
+          <div class="oa-we-catalog-list">
+            {{#each this.scriptList as |scr|}}
+              <button type="button" class="oa-we-catalog-item" {{on "click" (fn this.selectScript scr.id)}}>
+                <span>{{scr.id}}</span>
+              </button>
+            {{/each}}
+          </div>
+        </div>
+
+        <div class="oa-we-studio-main">
+          <div class="oa-we-actions-row">
+            <strong><code>scripts/src/{{this.activeScriptId}}.ts</code></strong>
+            <span class="oa-we-muted" style="margin-left:auto;">Autocomplete: <code>ctx.game.*</code>, <code>flow.*</code></span>
+            <button type="button" class="oa-we-btn" {{on "click" this.validateAndHotReloadScript}}>⚡ Validate &amp; Hot-Reload</button>
+            <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.saveScriptToMod}}>💾 Save .ts (Ctrl+S)</button>
+          </div>
+          <div class="oa-we-cm-host" data-we-cm-script="true"></div>
+          {{#if this.scriptDiagnostics.length}}
+            <div class="oa-we-diag-list">
+              {{#each this.scriptDiagnostics as |diag|}}
+                <div class="oa-we-diag-item is-{{diag.severity}}">
+                  {{#if diag.line}}[Line {{diag.line}}] {{/if}}{{diag.message}}
+                </div>
+              {{/each}}
+            </div>
+          {{/if}}
+        </div>
+      </div>
+    {{/if}}
+
+    {{!-- 3. ARCANUM DIALOGUE & QUEST STUDIO --}}
+    {{#if this.isDialogues}}
+      <div class="oa-we-actions-row" style="padding:6px 10px;border-bottom:1px solid #334155;">
+        <button type="button" class="oa-we-btn {{if this.isDialogueTreeTab 'is-active'}}" {{on "click" (fn this.setDialogueSubTab "dialogue")}}>NPC Dialogue Trees (<code>dialogue/*.json</code>)</button>
+        <button type="button" class="oa-we-btn {{unless this.isDialogueTreeTab 'is-active'}}" {{on "click" (fn this.setDialogueSubTab "quests")}}>Quest Log Studio (<code>GameQuestLog</code>)</button>
+      </div>
+
+      {{#if this.isDialogueTreeTab}}
+        <div class="oa-we-studio-split">
+          <div class="oa-we-studio-sidebar">
+            <label class="oa-we-lbl">Active Dialogue
+              <select class="oa-we-input" {{on "change" this.selectDialogueFile}}>
+                <option value={{this.activeDialogueFile}}>{{this.activeDialogueFile}}</option>
+                {{#each this.dialogueFiles as |df|}}
+                  <option value={{df}}>{{df}}</option>
+                {{/each}}
+              </select>
+            </label>
+            <div class="oa-we-comp-card">
+              <div class="oa-we-comp-hdr">New Dialogue Wizard</div>
+              <input type="number" class="oa-we-input" placeholder="ID (e.g. 9101)" value={{this.newDialogueId}} {{on "input" (fn this.updateTextField "newDialogueId")}} />
+              <input type="text" class="oa-we-input" placeholder="NPC Name" value={{this.newDialogueNpc}} {{on "input" (fn this.updateTextField "newDialogueNpc")}} />
+              <button type="button" class="oa-we-btn" {{on "click" this.createNewDialogue}}>+ Create Dialogue</button>
+            </div>
+
+            {{!-- Live Conversation Simulator --}}
+            <div class="oa-we-comp-card">
+              <div class="oa-we-comp-hdr">▶ Live Dialogue Simulator</div>
+              <div class="oa-we-actions-row">
+                <label><input type="checkbox" checked={{this.simFemale}} {{on "change" (fn this.toggleCheckboxField "simFemale")}} /> Female PC</label>
+                <label><input type="checkbox" checked={{this.simDumb}} {{on "change" (fn this.toggleCheckboxField "simDumb")}} /> Dumb (IN≤3)</label>
+              </div>
+              <div class="oa-we-dlg-sim-npc">
+                <strong>NPC [#{{this.dialoguePreview.npcLine.id}}]:</strong> {{this.dialoguePreview.npcDisplayText}}
+              </div>
+              {{#each this.dialoguePreview.availableResponses as |resp|}}
+                <button type="button" class="oa-we-dlg-sim-pc" {{on "click" (fn this.chooseSimResponse resp.record.target)}}>
+                  • {{resp.displayText}} <small>→ #{{resp.record.target}}</small>
+                </button>
+              {{else}}
+                <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.chooseSimResponse 0)}}>[End Conversation / Restart]</button>
+              {{/each}}
+            </div>
+          </div>
+
+          <div class="oa-we-studio-main">
+            <div class="oa-we-actions-row">
+              <strong><code>dialogue/{{this.activeDialogueFile}}</code></strong>
+              <button type="button" class="oa-we-mini-btn" style="margin-left:auto;" {{on "click" (fn this.addDialogueLine true)}}>+ NPC Prompt</button>
+              <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.addDialogueLine false)}}>+ PC Response</button>
+              <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.saveDialogueToMod}}>💾 Save &amp; Hot-Reload</button>
+            </div>
+
+            {{#if this.dialogueIssues.length}}
+              <div class="oa-we-diag-list">
+                {{#each this.dialogueIssues as |iss|}}
+                  <div class="oa-we-diag-item is-{{iss.severity}}">{{iss.message}}</div>
+                {{/each}}
+              </div>
+            {{/if}}
+
+            <div class="oa-we-dlg-records">
+              {{#each this.dialogueRecordsView as |rec|}}
+                <div class="oa-we-dlg-row {{if rec.isNpc 'is-npc' 'is-pc'}}">
+                  <div class="oa-we-actions-row">
+                    <strong>{{if rec.isNpc "NPC Prompt" "PC Response"}} #{{rec.id}}</strong>
+                    {{#unless rec.isNpc}}
+                      <label class="oa-we-inline-lbl">IQ <input type="text" class="oa-we-input" style="width:46px;" value={{rec.iq}} {{on "change" (fn this.editDialogueField rec.id "iq")}} /></label>
+                      <label class="oa-we-inline-lbl">Target # <input type="number" class="oa-we-input" style="width:64px;" value={{rec.target}} {{on "change" (fn this.editDialogueField rec.id "target")}} /></label>
+                    {{/unless}}
+                    <button type="button" class="oa-we-mini-btn" style="margin-left:auto;" {{on "click" (fn this.deleteDialogueLine rec.id)}}>✕</button>
+                  </div>
+                  <input type="text" class="oa-we-input" placeholder="Primary line text..." value={{rec.text}} {{on "change" (fn this.editDialogueField rec.id "text")}} />
+                  <div class="oa-we-tuple3">
+                    <input type="text" class="oa-we-input" placeholder="Optional Female variant..." value={{rec.femaleText}} {{on "change" (fn this.editDialogueField rec.id "femaleText")}} />
+                    <input type="text" class="oa-we-input" placeholder="Conditions (e.g. gf1==1)" value={{rec.conditions}} {{on "change" (fn this.editDialogueField rec.id "conditions")}} />
+                    <input type="text" class="oa-we-input" placeholder="Effects (e.g. qu101 2)" value={{rec.effects}} {{on "change" (fn this.editDialogueField rec.id "effects")}} />
+                  </div>
+                </div>
+              {{/each}}
+            </div>
+          </div>
+        </div>
+      {{else}}
+        <div class="oa-we-studio-pad">
+          <h4>Author / Override Quest Entry (<code>db-overrides/quests/&lt;id&gt;.json</code>)</h4>
+          <label class="oa-we-lbl">Quest Numeric ID <input type="number" class="oa-we-input" value={{this.questIdInput}} {{on "input" (fn this.updateTextField "questIdInput")}} /></label>
+          <label class="oa-we-lbl">Quest Journal Title <input type="text" class="oa-we-input" value={{this.questTitleInput}} {{on "input" (fn this.updateTextField "questTitleInput")}} /></label>
+          <label class="oa-we-lbl">Journal Description <textarea rows="4" class="oa-we-input" value={{this.questDescInput}} {{on "input" (fn this.updateTextField "questDescInput")}}></textarea></label>
+          <div class="oa-we-actions-row">
+            <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.saveQuestOverride}}>💾 Save Quest Override</button>
+          </div>
+        </div>
+      {{/if}}
+    {{/if}}
+
+    {{!-- 4. CUSTOM 2D ART ATLAS, PORTRAIT & AUDIO IMPORTER --}}
+    {{#if this.isAssets}}
+      <div class="oa-we-actions-row" style="padding:6px 10px;border-bottom:1px solid #334155;">
+        <button type="button" class="oa-we-btn {{if this.isAssetSprite 'is-active'}}" {{on "click" (fn this.setAssetTab "sprite")}}>2D Sprite / Tile / Roof Atlas (.png)</button>
+        <button type="button" class="oa-we-btn {{if this.isAssetPortrait 'is-active'}}" {{on "click" (fn this.setAssetTab "portrait")}}>Hero / NPC Portrait (.png)</button>
+        <button type="button" class="oa-we-btn {{if this.isAssetAudio 'is-active'}}" {{on "click" (fn this.setAssetTab "audio")}}>Sound &amp; Music (.ogg / .wav)</button>
+      </div>
+
+      <div class="oa-we-studio-pad">
+        {{#if this.isAssetSprite}}
+          <div class="oa-we-tuple3">
+            <label class="oa-we-lbl">Category
+              <select class="oa-we-input" {{on "change" (fn this.updateTextField "spriteCategory")}}>
+                <option value="scenery">scenery</option>
+                <option value="tile">tile</option>
+                <option value="roof">roof</option>
+                <option value="critter">critter</option>
+                <option value="item">item</option>
+                <option value="light">light</option>
+              </select>
+            </label>
+            <label class="oa-we-lbl">Asset Name <input type="text" class="oa-we-input" value={{this.spriteName}} {{on "input" (fn this.updateTextField "spriteName")}} /></label>
+            <label class="oa-we-lbl">Direction <input type="text" class="oa-we-input" value={{this.spriteDirection}} {{on "input" (fn this.updateTextField "spriteDirection")}} /></label>
+          </div>
+          <div class="oa-we-tuple3">
+            <label class="oa-we-lbl">Pivot Center X <input type="number" class="oa-we-input" value={{this.spriteCenterX}} {{on "input" (fn this.updateTextField "spriteCenterX")}} /></label>
+            <label class="oa-we-lbl">Pivot Center Y <input type="number" class="oa-we-input" value={{this.spriteCenterY}} {{on "input" (fn this.updateTextField "spriteCenterY")}} /></label>
+            <label class="oa-we-lbl">Frames / Strip <input type="number" min="1" max="64" class="oa-we-input" value={{this.spriteFrameCount}} {{on "input" (fn this.updateTextField "spriteFrameCount")}} /></label>
+          </div>
+          <label class="oa-we-lbl">PNG Sprite Sheet <input type="file" accept="image/png" class="oa-we-input" {{on "change" this.onPngFileSelected}} /></label>
+          <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.importCustomSprite}}>📥 Pack Stage.json + Sprite.png into Active Mod</button>
+        {{else if this.isAssetPortrait}}
+          <label class="oa-we-lbl">Portrait Identifier <input type="text" class="oa-we-input" value={{this.portraitIdInput}} {{on "input" (fn this.updateTextField "portraitIdInput")}} /></label>
+          <label class="oa-we-lbl">Portrait PNG <input type="file" accept="image/png" class="oa-we-input" {{on "change" this.onPngFileSelected}} /></label>
+          <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.importCustomPortrait}}>📥 Import Portrait into Mod</button>
+        {{else}}
+          <div class="oa-we-tuple3">
+            <label class="oa-we-lbl">Sound Scheme ID <input type="text" class="oa-we-input" value={{this.soundIdInput}} {{on "input" (fn this.updateTextField "soundIdInput")}} /></label>
+            <label class="oa-we-lbl">Category
+              <select class="oa-we-input" {{on "change" (fn this.updateTextField "soundCategory")}}>
+                <option value="sfx">sfx</option>
+                <option value="ambient">ambient</option>
+                <option value="music">music</option>
+                <option value="voice">voice</option>
+              </select>
+            </label>
+            <label class="oa-we-lbl">Volume (0–100) <input type="number" min="0" max="100" class="oa-we-input" value={{this.soundVolume}} {{on "input" (fn this.updateTextField "soundVolume")}} /></label>
+          </div>
+          <label class="oa-we-lbl">Audio File (.ogg / .wav) <input type="file" accept=".ogg,.wav,audio/*" class="oa-we-input" {{on "change" this.onAudioFileSelected}} /></label>
+          <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.importCustomAudio}}>📥 Import Audio &amp; Register Sound Scheme</button>
+        {{/if}}
+      </div>
+    {{/if}}
+
+    {{!-- 5. EMBEDDED GIT HISTORY DOCK (isomorphic-git) --}}
+    {{#if this.isGit}}
+      <div class="oa-we-studio-split">
+        <div class="oa-we-studio-sidebar">
+          <div class="oa-we-actions-row">
+            <strong>Branch:</strong>
+            <select class="oa-we-input" {{on "change" this.switchGitBranch}}>
+              {{#each this.gitBranches as |br|}}
+                <option value={{br}}>{{br}}</option>
+              {{/each}}
+            </select>
+          </div>
+          <div class="oa-we-ref-row">
+            <input type="text" class="oa-we-input" placeholder="New branch..." value={{this.newBranchInput}} {{on "input" (fn this.updateTextField "newBranchInput")}} />
+            <button type="button" class="oa-we-mini-btn" {{on "click" this.createGitBranch}}>+ Branch</button>
+          </div>
+          <div class="oa-we-ref-row">
+            <input type="text" class="oa-we-input" placeholder="Tag (e.g. v0.2.0)" value={{this.newTagInput}} {{on "input" (fn this.updateTextField "newTagInput")}} />
+            <button type="button" class="oa-we-mini-btn" {{on "click" this.createGitTag}}>🏷 Tag</button>
+          </div>
+
+          <div class="oa-we-lbl">Working Tree ({{this.gitFiles.length}} changed)</div>
+          <div class="oa-we-catalog-list" style="max-height:160px;">
+            {{#each this.gitFiles as |gf|}}
+              <div class="oa-we-nested-item">
+                <button type="button" class="oa-we-link-btn" {{on "click" (fn this.pickGitFile gf.filepath)}} title={{gf.semanticSummary}}>
+                  [{{gf.status}}] {{gf.filepath}}
+                </button>
+                <button type="button" class="oa-we-mini-btn" title="Discard changes" {{on "click" (fn this.discardGitFile gf.filepath)}}>↺</button>
+              </div>
+            {{else}}
+              <div class="oa-we-muted">Working tree clean.</div>
+            {{/each}}
+          </div>
+
+          <input type="text" class="oa-we-input" placeholder="Commit message..." value={{this.gitCommitMsg}} {{on "input" (fn this.updateTextField "gitCommitMsg")}} />
+          <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.commitGitChanges}}>✓ Commit All Changes</button>
+
+          <div class="oa-we-lbl">Commit History</div>
+          <div class="oa-we-catalog-list">
+            {{#each this.gitCommits as |cm|}}
+              <div class="oa-we-nested-item">
+                <div>
+                  <code>{{cm.shortOid}}</code> {{cm.message}}
+                </div>
+                <button type="button" class="oa-we-mini-btn" title="Checkout commit" {{on "click" (fn this.checkoutGitCommit cm.oid)}}>Checkout</button>
+              </div>
+            {{/each}}
+          </div>
+        </div>
+
+        <div class="oa-we-studio-main">
+          <div class="oa-we-actions-row">
+            <strong>Diff: <code>{{this.selectedGitFile}}</code></strong>
+            <button type="button" class="oa-we-mini-btn {{if this.isGitSemanticMode 'is-on'}}" style="margin-left:auto;" {{on "click" (fn this.setGitDiffMode "semantic")}}>Semantic RPG Diff</button>
+            <button type="button" class="oa-we-mini-btn {{unless this.isGitSemanticMode 'is-on'}}" {{on "click" (fn this.setGitDiffMode "unified")}}>Unified Text Diff</button>
+          </div>
+          {{#if this.isGitSemanticMode}}
+            <div class="oa-we-catalog-list">
+              {{#each this.gitSemanticDiff as |chg|}}
+                <div class="oa-we-nested-item">
+                  <code>[{{chg.kind}}] {{chg.path}}</code>
+                  <span><code>{{chg.beforeStr}}</code> → <code>{{chg.afterStr}}</code></span>
+                </div>
+              {{else}}
+                <div class="oa-we-muted">Select a modified JSON file (or switch to Unified Text Diff for .ts scripts).</div>
+              {{/each}}
+            </div>
+          {{else}}
+            <pre class="oa-we-json-pre" style="flex:1;max-height:none;">{{this.gitUnifiedDiff}}</pre>
+          {{/if}}
+        </div>
+      </div>
+    {{/if}}
+
+    {{!-- 6. MOD MANAGER & .OAMOD PACKAGER --}}
+    {{#if this.isMods}}
+      <div class="oa-we-studio-split">
+        <div class="oa-we-studio-sidebar">
+          <div class="oa-we-comp-card">
+            <div class="oa-we-comp-hdr">Create New Mod Workspace</div>
+            <input type="text" class="oa-we-input" placeholder="mod-slug-id" value={{this.newModSlug}} {{on "input" (fn this.updateTextField "newModSlug")}} />
+            <input type="text" class="oa-we-input" placeholder="Display Name" value={{this.newModName}} {{on "input" (fn this.updateTextField "newModName")}} />
+            <input type="text" class="oa-we-input" placeholder="Author" value={{this.newModAuthor}} {{on "input" (fn this.updateTextField "newModAuthor")}} />
+            <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.createModWorkspace}}>+ Create Git-Backed Mod</button>
+          </div>
+
+          <div class="oa-we-comp-card">
+            <div class="oa-we-comp-hdr">Import .oamod Archive</div>
+            <input type="text" class="oa-we-input" placeholder="/path/to/mod.oamod" value={{this.importArchivePath}} {{on "input" (fn this.updateTextField "importArchivePath")}} />
+            <label><input type="checkbox" checked={{this.importUnpackWorkspace}} {{on "change" (fn this.toggleCheckboxField "importUnpackWorkspace")}} /> Unpack as editable Studio workspace</label>
+            <button type="button" class="oa-we-btn" {{on "click" this.importModOamod}}>📥 Validate &amp; Import .oamod</button>
+          </div>
+        </div>
+
+        <div class="oa-we-studio-main">
+          <div class="oa-we-lbl">Installed Mods &amp; Topological Load Order (Isolated Saves Enabled Automatically)</div>
+          <div class="oa-we-catalog-list">
+            {{#each this.modsList as |mod index|}}
+              <div class="oa-we-mod-card">
+                <div class="oa-we-actions-row">
+                  <input type="checkbox" checked={{mod.enabled}} {{on "change" (fn this.toggleModEnabled mod)}} />
+                  <strong>{{mod.name}}</strong>
+                  <code>{{mod.id}}@{{mod.semver}}</code>
+                  <span class="oa-we-badge">{{if mod.writable "Studio Workspace (.git)" "Packed .oamod"}}</span>
+                  <span class="oa-we-badge">{{if mod.isMapOnly "Map-Only" "DB / Assets"}}</span>
+                </div>
+                <div class="oa-we-actions-row">
+                  <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.moveModOrder index -1)}}>▲ Up</button>
+                  <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.moveModOrder index 1)}}>▼ Down</button>
+                  {{#if mod.writable}}
+                    <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.activateStudioMod mod.id)}}>✎ Edit in Studio</button>
+                    <button type="button" class="oa-we-mini-btn oa-we-btn--accent" {{on "click" (fn this.exportModOamod mod)}}>📦 Export .oamod</button>
+                  {{/if}}
+                </div>
+              </div>
+            {{else}}
+              <div class="oa-we-muted">No custom mods created yet. Click "+ Create Git-Backed Mod" on the left.</div>
+            {{/each}}
+          </div>
+        </div>
+      </div>
+    {{/if}}
+  </section>
+{{/if}}

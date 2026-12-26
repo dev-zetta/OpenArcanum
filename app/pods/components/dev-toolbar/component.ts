@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Component, { setComponentTemplate } from '@ember/component'
 import { action, computed } from '@ember/object'
+import {
+  isNetworkImpairmentPreset,
+  type NetworkImpairmentPresetName,
+  type NetworkImpairmentStats,
+} from '@openarcanum/agate/browser'
 import type {
   CustomMenuItem,
   CustomPanelDefinition,
@@ -24,6 +29,7 @@ class DevToolbar extends Component {
   collapsed = false
   openMenu: 'engine' | 'panels' | 'overlays' | null = null
   registryTick = 0
+  netImpairmentPreset: NetworkImpairmentPresetName | 'custom' = 'lan'
 
   #unsubscribe?: () => void
   #onKeyDown?: (event: KeyboardEvent) => void
@@ -49,6 +55,11 @@ class DevToolbar extends Component {
       if (event.key === 'F12') {
         event.preventDefault()
         this.toggleCollapsed()
+        return
+      }
+      if (event.key === 'F4') {
+        event.preventDefault()
+        void this.context?.toggleWorldEditor?.()
         return
       }
       if (!this.registry) return
@@ -126,6 +137,35 @@ class DevToolbar extends Component {
     return this.openMenu === 'overlays'
   }
 
+  @computed('context.running', 'context.client', 'registryTick', 'netImpairmentPreset')
+  get activeNetImpairmentPreset(): NetworkImpairmentPresetName | 'custom' {
+    const authority = (
+      this.context?.client as {
+        authority?: { getNetworkImpairmentStats?: () => NetworkImpairmentStats | null }
+      } | null
+    )?.authority
+    const stats = authority?.getNetworkImpairmentStats?.()
+    return stats?.preset ?? this.netImpairmentPreset
+  }
+
+  @computed('activeNetImpairmentPreset')
+  get netImpairmentOptions(): readonly {
+    readonly value: NetworkImpairmentPresetName
+    readonly label: string
+    readonly selected: boolean
+  }[] {
+    const active = this.activeNetImpairmentPreset
+    const presets: readonly { readonly value: NetworkImpairmentPresetName; readonly label: string }[] = [
+      { value: 'lan', label: 'LAN (0ms)' },
+      { value: 'good-wifi', label: 'Good Wi-Fi (35ms)' },
+      { value: 'bad-wifi', label: 'Bad Wi-Fi (80ms, 3%)' },
+      { value: 'mobile-4g', label: 'Mobile 4G (110ms, 2%)' },
+      { value: 'transatlantic', label: 'Transatlantic (160ms)' },
+      { value: 'blackout', label: 'Blackout (3s stall)' },
+    ]
+    return presets.map(p => ({ ...p, selected: p.value === active }))
+  }
+
   @computed(
     'context.running',
     'context.dataStatus.oamodModule',
@@ -179,6 +219,22 @@ class DevToolbar extends Component {
       t.onToggle(this.context)
       this.set('registryTick', this.registryTick + 1)
     }
+  }
+
+  @action
+  changeNetImpairment(event: Event): void {
+    event.stopPropagation()
+    const target = event.target as HTMLSelectElement | null
+    const value = target?.value ?? 'lan'
+    if (!isNetworkImpairmentPreset(value)) return
+    this.set('netImpairmentPreset', value)
+    const authority = (
+      this.context?.client as {
+        authority?: { setNetworkImpairmentPreset?: (preset: NetworkImpairmentPresetName) => boolean }
+      } | null
+    )?.authority
+    authority?.setNetworkImpairmentPreset?.(value)
+    this.set('registryTick', this.registryTick + 1)
   }
 }
 

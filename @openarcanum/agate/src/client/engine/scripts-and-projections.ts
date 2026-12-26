@@ -677,6 +677,23 @@ export function updateScriptObjectVisibility(self: ClientEngine, entity: Entity)
   self.guiManager?.setEntityVisibility?.(entity, !off)
 }
 
+export function verifiedMultiplayerRemoteActorIds(
+  self: ClientEngine,
+  snapshot: AuthoritySnapshot,
+): ReadonlySet<string> {
+  if (!Array.isArray(snapshot.players) || snapshot.players.length === 0) return new Set()
+  const ownId = self.player?.id ?? self.authority?.actorId
+  const actorCounts = new Map<string, number>()
+  for (const actor of snapshot.actors) actorCounts.set(actor.id, (actorCounts.get(actor.id) ?? 0) + 1)
+  const remote = new Set<string>()
+  for (const p of snapshot.players) {
+    if (!p.connected || (p.role !== 'owner' && p.role !== 'player')) continue
+    if (ownId !== undefined && p.actorId === ownId) continue
+    if (actorCounts.get(p.actorId) === 1) remote.add(p.actorId)
+  }
+  return remote
+}
+
 export function prepareNpcWorld(self: ClientEngine, snapshot: AuthoritySnapshot, map: GameMap): NpcWorldCandidate {
   const worldMaps = self.world.maps || new Map([[map.id, map]])
   const terrain = readCritterTerrainSnapshot(snapshot.critterTerrain, publishedCritterTerrainIds(snapshot))
@@ -813,10 +830,13 @@ export function prepareNpcWorld(self: ClientEngine, snapshot: AuthoritySnapshot,
         typeBuckets: blood.typeBuckets,
       },
     )
+    const actorIds = new Set(snapshot.actors.map(row => row.id))
+    const remoteActorIds = self.player ? verifiedMultiplayerRemoteActorIds(self, snapshot) : undefined
     const critterTerrain = prepareCritterTerrain(terrain, self.world.entityManager, generated.entityRegistry, {
-      actorIds: new Set(snapshot.actors.map(row => row.id)),
+      actorIds,
       generatedIds: new Set(declaration.objects.map(row => row.id)),
       deferActors: !self.player,
+      remoteActorIds,
     })
     blood.seal()
     containers.seal()
@@ -906,6 +926,7 @@ export function prepareAuthorityNpcProjection(self: ClientEngine, snapshot: Auth
       map,
       candidate,
       map === self.map && snapshot.mapEpoch === self.activeMapEpoch,
+      verifiedMultiplayerRemoteActorIds(self, snapshot),
     )
     if (npcs.some(row => row.sourceBody && combat?.actors.some(actor => actor.id === row.id)))
       throw new Error('Authoritative NPC body conflicts with combat presentation')
@@ -931,15 +952,32 @@ export function validateResourceAllocations(self: ClientEngine,
   if (!resources) return
   const controlledId = self.authority?.actorId,
     player = self.player,
-    entities = [...registry.values()]
+    remoteActorIds = verifiedMultiplayerRemoteActorIds(self, snapshot),
+    entities = [...registry.values()],
+    actorCounts = new Map<string, number>()
+  for (const actor of snapshot.actors) actorCounts.set(actor.id, (actorCounts.get(actor.id) ?? 0) + 1)
   for (const row of resources?.actors ?? []) {
+    const isPublishedActor = actorCounts.get(row.id) === 1
+    if (remoteActorIds.has(row.id)) {
+      const remotePcMatches = entities.filter(entity => entity.id === row.id && entity.base.type === 'Pc')
+      if (remotePcMatches.length === 0) continue
+      const remotePc = remotePcMatches[0]
+      if (
+        remotePcMatches.length !== 1 ||
+        !remotePc ||
+        remotePc.map !== map ||
+        !self.world.entityManager.captureEntityAllocation(remotePc).isCurrent()
+      )
+        throw new Error('Canonical resource actor has no current map allocation')
+      continue
+    }
     if (
       phase === 'initial-before-player' &&
       !player &&
       !self.ready &&
       controlledId !== undefined &&
       row.id === controlledId &&
-      snapshot.actors.filter(actor => actor.id === controlledId).length === 1
+      isPublishedActor
     )
       continue
     const controlled = !!player && row.id === player.id
@@ -1740,6 +1778,7 @@ export function validateCombatEntities(self: ClientEngine,
   map: GameMap = self.map,
   managed?: NpcWorldCandidate,
   sameTimeline = true,
+  remoteActorIds?: ReadonlySet<string>,
 ): Map<string, Entity> {
   const result = new Map<string, Entity>()
   if (!snapshot) return result
@@ -1751,14 +1790,32 @@ export function validateCombatEntities(self: ClientEngine,
       (snapshot.epoch === self.combatProjection.epoch && snapshot.clockMs < self.combatProjection.clockMs))
   )
     throw new Error('Authoritative combat timeline regressed')
-  if (!snapshot.actors.some(row => row.id === self.player.id))
+  const ownerAuthority = !self.authority?.role || self.authority.role === 'owner'
+  if (ownerAuthority && !snapshot.actors.some(row => row.id === self.player.id))
     throw new Error('Combat snapshot omitted the controlled actor')
+  const verifiedRemote =
+    remoteActorIds ?? (self.authorityState ? verifiedMultiplayerRemoteActorIds(self, self.authorityState) : new Set())
+  const allEntities = [...(managed?.entityRegistry || self.world.entityManager.entities).values()]
   for (const row of snapshot.actors) {
     if (row.id === self.player.id) {
       result.set(row.id, self.player)
       continue
     }
-    const matching = [...(managed?.entityRegistry || self.world.entityManager.entities).values()].filter(
+    if (verifiedRemote.has(row.id)) {
+      const remotePc = allEntities.filter(entity => entity.base.type === 'Pc' && entity.id === row.id)
+      if (remotePc.length === 0) continue
+      const pcEntity = remotePc[0]
+      if (
+        remotePc.length !== 1 ||
+        !pcEntity ||
+        pcEntity.map !== map ||
+        !self.world.entityManager.captureEntityAllocation(pcEntity).isCurrent()
+      )
+        throw new Error('Unknown authoritative combat actor')
+      result.set(row.id, pcEntity)
+      continue
+    }
+    const matching = allEntities.filter(
       entity =>
         (managed?.maps.get(entity.sourcePath) || entity.map) === map &&
         entity.base.type === 'Npc' &&
@@ -1780,12 +1837,15 @@ export function applyCombatProjection(self: ClientEngine, snapshot: CombatSnapsh
     self.npcVisualEpoch = (self.npcVisualEpoch || 0) + 1
   }
   for (const [id, entity] of self.combatEntities || []) if (!entities.has(id)) delete entity.combatLife
+  for (const id of [...self.combatPoseStarts.keys()]) if (!entities.has(id)) self.combatPoseStarts.delete(id)
   self.combatProjection = snapshot
   self.combatEntities = entities
   self.combatMapId = self.map?.id
   if (!snapshot) return
   for (const row of snapshot.actors) {
-    Object.defineProperty(entities.get(row.id)!, 'combatLife', {
+    const entity = entities.get(row.id)
+    if (!entity) continue
+    Object.defineProperty(entity, 'combatLife', {
       value: row.life,
       writable: true,
       configurable: true,

@@ -97,8 +97,10 @@ export type DesktopBridge = Pick<FullDesktopBridge, 'config' | 'startLocalServer
       | 'getDataStatus'
       | 'getRendererRuntime'
       | 'assets'
+      | 'editor'
       | 'clientScripts'
       | 'compatibilityMode'
+      | 'legacyFloorSprites'
       | 'reportUiTestsDone'
       | 'getLocalServerState'
       | 'videoProfileControl'
@@ -341,6 +343,7 @@ export interface GameEngine {
         | 'potion-expedition'
       authoredGui?: false
       regionalGroundAtlases?: true
+      instancedGroundMesh?: boolean
       mapId?: string
       authoritySession: LocalAuthoritySession | RemoteAuthoritySession
       scriptManifestPath?: string

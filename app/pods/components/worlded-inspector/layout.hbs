@@ -1,0 +1,212 @@
+{{#if this.selection}}
+  <div class="oa-we-section">
+    <div class="oa-we-kv"><span>Selection</span><strong>{{this.selection.label}}</strong></div>
+    <div class="oa-we-kv"><span>Kind</span><code>{{this.selection.kind}}{{#if this.selection.entityType}} · {{this.selection.entityType}}{{/if}}</code></div>
+    <div class="oa-we-kv"><span>Tile / Sector</span><code>[{{this.selection.tileX}}, {{this.selection.tileY}}] · S[{{this.selection.sectorX}}, {{this.selection.sectorY}}]</code></div>
+
+    <div class="oa-we-actions-row">
+      {{#if this.isEntity}}
+        <button type="button" class="oa-we-mini-btn" title="Rotate 45° (R)" {{on "click" this.rotateSelected}}>↻ Rotate</button>
+        <button type="button" class="oa-we-mini-btn" title="Duplicate (Ctrl+D)" {{on "click" this.duplicateSelected}}>⧉ Clone</button>
+      {{/if}}
+      <button type="button" class="oa-we-mini-btn oa-we-mini-btn--danger" title="Delete (Del)" {{on "click" this.deleteSelected}}>✕ Delete</button>
+      <button type="button" class="oa-we-mini-btn" {{on "click" this.toggleRawJson}}>{{if this.showRawJson "Hide JSON" "JSON"}}</button>
+    </div>
+  </div>
+
+  {{!-- Specialized Light Inspector --}}
+  {{#if this.isLight}}
+    <div class="oa-we-comp-card">
+      <div class="oa-we-comp-hdr">Static Point Light</div>
+      <div class="oa-we-field-row">
+        <label>RGB Color</label>
+        <div class="oa-we-tuple3">
+          <input type="number" min="0" max="255" class="oa-we-input" value={{this.lightRgb.[0]}} {{on "change" (fn this.updateLightChannel 0)}} />
+          <input type="number" min="0" max="255" class="oa-we-input" value={{this.lightRgb.[1]}} {{on "change" (fn this.updateLightChannel 1)}} />
+          <input type="number" min="0" max="255" class="oa-we-input" value={{this.lightRgb.[2]}} {{on "change" (fn this.updateLightChannel 2)}} />
+        </div>
+      </div>
+    </div>
+  {{/if}}
+
+  {{!-- Specialized Jump Point Inspector --}}
+  {{#if this.isJumpPoint}}
+    <div class="oa-we-comp-card">
+      <div class="oa-we-comp-hdr">Map Jump Point</div>
+      <div class="oa-we-field-row">
+        <label>Target Map</label>
+        <input type="text" class="oa-we-input" list="oa-we-maplist" value={{this.jumpDestMap}} {{on "change" this.updateJumpDestMap}} />
+      </div>
+      <div class="oa-we-field-row">
+        <label>Dest Tile [X, Y]</label>
+        <div class="oa-we-tuple2">
+          <input type="number" min="0" class="oa-we-input" value={{this.jumpDestX}} {{on "change" (fn this.updateJumpDestCoord 0)}} />
+          <input type="number" min="0" class="oa-we-input" value={{this.jumpDestY}} {{on "change" (fn this.updateJumpDestCoord 1)}} />
+        </div>
+      </div>
+    </div>
+  {{/if}}
+
+  {{!-- Specialized Tile Script Inspector --}}
+  {{#if this.isTileScript}}
+    <div class="oa-we-comp-card">
+      <div class="oa-we-comp-hdr">Tile Trigger Script</div>
+      <div class="oa-we-field-row">
+        <label>Script ID</label>
+        <div class="oa-we-ref-row">
+          <input type="text" class="oa-we-input" value={{this.tileScriptId}} {{on "change" this.updateTileScriptId}} />
+          <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.jumpToScript this.tileScriptId)}}>Edit .ts ↗</button>
+        </div>
+      </div>
+    </div>
+  {{/if}}
+
+  {{!-- Schema-Driven 22-Component Entity Inspector --}}
+  {{#if this.isEntity}}
+    {{#each this.componentSections as |sec|}}
+      <div class="oa-we-comp-card" data-we-component={{sec.name}}>
+        <button type="button" class="oa-we-comp-toggle" {{on "click" (fn this.toggleSection sec.name)}}>
+          <span>{{if sec.expanded "▾" "▸"}} {{sec.title}}</span>
+          <small>{{sec.name}}</small>
+        </button>
+        {{#if sec.expanded}}
+          <div class="oa-we-comp-body">
+            {{#each sec.fields as |field|}}
+              <div class="oa-we-field-row" data-we-field={{field.path}}>
+                <label>{{field.label}}</label>
+
+                {{#if field.isNumber}}
+                  <input
+                    type="number"
+                    class="oa-we-input"
+                    min={{field.min}}
+                    max={{field.max}}
+                    value={{field.scalarValue}}
+                    {{on "change" (fn this.onScalarChange field.path true)}}
+                  />
+                {{else if field.isPrototypeRef}}
+                  <input
+                    type="number"
+                    class="oa-we-input"
+                    min="0"
+                    value={{field.scalarValue}}
+                    {{on "change" (fn this.onScalarChange field.path true)}}
+                  />
+                {{else if field.isString}}
+                  <input
+                    type="text"
+                    class="oa-we-input"
+                    value={{field.scalarValue}}
+                    {{on "change" (fn this.onScalarChange field.path false)}}
+                  />
+                {{else if field.isBoolean}}
+                  <input
+                    type="checkbox"
+                    checked={{field.boolValue}}
+                    {{on "change" (fn this.onBoolChange field.path)}}
+                  />
+                {{else if field.isEnum}}
+                  <select class="oa-we-input" {{on "change" (fn this.onEnumChange field.path)}}>
+                    {{#each field.options as |opt|}}
+                      <option value={{opt.value}} selected={{opt.selected}}>{{opt.label}}</option>
+                    {{/each}}
+                  </select>
+                {{else if field.isTuple2}}
+                  <div class="oa-we-tuple2">
+                    <input type="number" class="oa-we-input" value={{field.tuple0}} {{on "change" (fn this.onTupleChange field.path 0 2)}} />
+                    <input type="number" class="oa-we-input" value={{field.tuple1}} {{on "change" (fn this.onTupleChange field.path 1 2)}} />
+                  </div>
+                {{else if field.isTuple3}}
+                  <div class="oa-we-tuple3">
+                    <input type="number" class="oa-we-input" value={{field.tuple0}} {{on "change" (fn this.onTupleChange field.path 0 3)}} />
+                    <input type="number" class="oa-we-input" value={{field.tuple1}} {{on "change" (fn this.onTupleChange field.path 1 3)}} />
+                    <input type="number" class="oa-we-input" value={{field.tuple2}} {{on "change" (fn this.onTupleChange field.path 2 3)}} />
+                  </div>
+                {{else if field.isScriptRef}}
+                  <div class="oa-we-ref-row">
+                    <input
+                      type="text"
+                      class="oa-we-input"
+                      placeholder="e.g. 00001"
+                      value={{field.scalarValue}}
+                      {{on "change" (fn this.onScalarChange field.path false)}}
+                    />
+                    <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.jumpToScript field.scalarValue)}}>↗ .ts</button>
+                  </div>
+                {{else if field.isDialogueRef}}
+                  <div class="oa-we-ref-row">
+                    <input
+                      type="text"
+                      class="oa-we-input"
+                      placeholder="e.g. 01000praetor"
+                      value={{field.scalarValue}}
+                      {{on "change" (fn this.onScalarChange field.path false)}}
+                    />
+                    <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.jumpToDialogue field.scalarValue)}}>↗ Dlg</button>
+                  </div>
+                {{else if field.isFlags}}
+                  <div class="oa-we-flag-grid">
+                    {{#each field.flagPills as |pill|}}
+                      <button
+                        type="button"
+                        class="oa-we-flag-pill {{if pill.checked 'is-on'}}"
+                        {{on "click" (fn this.onToggleFlag field.path pill.flag)}}
+                      >
+                        {{pill.flag}}
+                      </button>
+                    {{/each}}
+                  </div>
+                {{else if field.isInventoryList}}
+                  <div class="oa-we-nested-box">
+                    {{#each field.inventoryItems as |inv|}}
+                      <div class="oa-we-nested-item">
+                        <span>Proto #{{inv.prototypeId}} × {{inv.quantity}}</span>
+                        <div class="oa-we-actions-row">
+                          <button type="button" class="oa-we-mini-btn {{if inv.equipped 'is-on'}}" {{on "click" (fn this.toggleInventoryEquipped field.path inv.index)}}>
+                            {{if inv.equipped "Worn" "Bag"}}
+                          </button>
+                          <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.removeInventoryItem field.path inv.index)}}>✕</button>
+                        </div>
+                      </div>
+                    {{else}}
+                      <div class="oa-we-muted">Empty inventory</div>
+                    {{/each}}
+                    <div class="oa-we-ref-row">
+                      <input type="number" class="oa-we-input" placeholder="Proto#" value={{this.newInvProto}} {{on "input" this.onUpdateNewInvProto}} />
+                      <input type="number" class="oa-we-input" style="max-width:56px;" placeholder="Qty" value={{this.newInvQty}} {{on "input" this.onUpdateNewInvQty}} />
+                      <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.addInventoryItem field.path)}}>+ Add</button>
+                    </div>
+                  </div>
+                {{else if field.isWaypointsList}}
+                  <div class="oa-we-nested-box">
+                    {{#each field.waypoints as |wp|}}
+                      <div class="oa-we-nested-item">
+                        <button type="button" class="oa-we-link-btn" {{on "click" (fn this.jumpToWaypoint wp.x wp.y)}}>
+                          #{{wp.index}} → [{{wp.x}}, {{wp.y}}]
+                        </button>
+                        <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.removeWaypoint field.path wp.index)}}>✕</button>
+                      </div>
+                    {{else}}
+                      <div class="oa-we-muted">No patrol waypoints authored.</div>
+                    {{/each}}
+                    <button type="button" class="oa-we-mini-btn" {{on "click" this.activateWaypointTool}}>
+                      ⚑ Paint Waypoints on Canvas
+                    </button>
+                  </div>
+                {{/if}}
+              </div>
+            {{/each}}
+          </div>
+        {{/if}}
+      </div>
+    {{/each}}
+  {{/if}}
+
+  {{#if this.showRawJson}}
+    <pre class="oa-we-json-pre">{{this.rawJsonText}}</pre>
+  {{/if}}
+{{else}}
+  <div class="oa-we-section oa-we-muted">
+    Click any entity, light, jump point, or tile to edit properties across all 22 Arcanum components. Shift+Drag to box-select, Drag selected entity to move, <code>R</code> to rotate, <code>Ctrl+D</code> to duplicate.
+  </div>
+{{/if}}

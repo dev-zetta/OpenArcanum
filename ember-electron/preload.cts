@@ -3,10 +3,35 @@ import { contextBridge, ipcRenderer } from 'electron'
 import {
   MainAssetHost,
   createUdpAuthoritySocket,
+  type ActiveModDescriptor,
   type AssetDirectoryListing,
   type ClientScriptInitReply,
   type ClientScriptRunReply,
+  type CreateModWorkspaceOptions,
   type DataStatus,
+  type EditorCatalogCategory,
+  type EditorCatalogEntry,
+  type EditorCreateMapOptions,
+  type EditorCreateMapResult,
+  type EditorDeleteResult,
+  type EditorExportOamodResult,
+  type EditorWriteJsonResult,
+  type ExportModPackageResult,
+  type ImportAudioOptions,
+  type ImportAudioResult,
+  type ImportPortraitOptions,
+  type ImportPortraitResult,
+  type ImportSpriteAtlasOptions,
+  type ImportSpriteAtlasResult,
+  type ModGitFileDiffReport,
+  type ModGitLogReport,
+  type ModGitStatusReport,
+  type ModLoadOrderDocument,
+  type ModOverlaySpec,
+  type NetworkImpairmentConfig,
+  type NetworkImpairmentPresetName,
+  type StudioAuthorityReply,
+  type StudioAuthorityRequest,
 } from '@openarcanum/agate/host-services'
 import type {
   DesktopBootstrapPayload,
@@ -46,6 +71,8 @@ const assets = Object.freeze({
   initialize: () => directAssetHost.initialize(),
   readFile: (paths: string | readonly string[]) => directAssetHost.readFile(paths),
   readFiles: (paths: readonly string[]) => directAssetHost.readFiles(paths),
+  loadSectorFlatBufferBytes: async (sectorPath: string) =>
+    (await directAssetHost.loadCachedSectorFlatBuffer(sectorPath))?.rawBytes ?? null,
   exists: (target: string) => directAssetHost.exists(target),
   listEntries: (dir: string) => directAssetHost.listEntries(dir),
 })
@@ -60,6 +87,154 @@ const clientScripts = Object.freeze({
   },
 })
 
+const syncDirectOverlays = async (): Promise<void> => {
+  try {
+    const overlays = (await ipcRenderer.invoke('openarcanum:mod-workspace-overlays')) as readonly ModOverlaySpec[]
+    await directAssetHost.setModOverlays(overlays)
+  } catch {
+    directAssetHost.invalidateLooseCache()
+  }
+}
+void syncDirectOverlays()
+
+const editor = Object.freeze({
+  readJson<T = unknown>(relPath: string): Promise<T | null> {
+    return ipcRenderer.invoke('openarcanum:editor-read-json', relPath) as Promise<T | null>
+  },
+  writeJson: async (relPath: string, data: unknown) => {
+    const res = (await ipcRenderer.invoke('openarcanum:editor-write-json', relPath, data)) as EditorWriteJsonResult
+    directAssetHost.invalidateLooseCache()
+    return res
+  },
+  readText: (relPath: string) => ipcRenderer.invoke('openarcanum:editor-read-text', relPath) as Promise<string | null>,
+  writeText: async (relPath: string, content: string) => {
+    const res = (await ipcRenderer.invoke('openarcanum:editor-write-text', relPath, content)) as EditorWriteJsonResult
+    directAssetHost.invalidateLooseCache()
+    return res
+  },
+  deleteFile: async (relPath: string, recordTombstone = false) => {
+    const res = (await ipcRenderer.invoke(
+      'openarcanum:editor-delete-file',
+      relPath,
+      recordTombstone,
+    )) as EditorDeleteResult
+    directAssetHost.invalidateLooseCache()
+    return res
+  },
+  listMaps: () => ipcRenderer.invoke('openarcanum:editor-list-maps') as Promise<readonly string[]>,
+  createMap: async (options: EditorCreateMapOptions) => {
+    const res = (await ipcRenderer.invoke('openarcanum:editor-create-map', options)) as EditorCreateMapResult
+    directAssetHost.invalidateLooseCache()
+    return res
+  },
+  listCatalog: (category: EditorCatalogCategory, query?: string, limit?: number) =>
+    ipcRenderer.invoke('openarcanum:editor-list-catalog', category, query, limit) as Promise<
+      readonly EditorCatalogEntry[]
+    >,
+  exportOamod: (outFileName: string, options?: { readonly compression?: 'store' | 'deflate' | 'zstd' }) =>
+    ipcRenderer.invoke('openarcanum:editor-export-oamod', outFileName, options) as Promise<EditorExportOamodResult>,
+  studioAuthority: (request: StudioAuthorityRequest) =>
+    ipcRenderer.invoke('openarcanum:studio-authority', request) as Promise<StudioAuthorityReply>,
+  modWorkspaces: Object.freeze({
+    ensureWritable: async () => {
+      const mod = (await ipcRenderer.invoke('openarcanum:mod-workspace-ensure')) as ActiveModDescriptor
+      await syncDirectOverlays()
+      return mod
+    },
+    list: () => ipcRenderer.invoke('openarcanum:mod-workspace-list') as Promise<readonly ActiveModDescriptor[]>,
+    getOverlays: () => ipcRenderer.invoke('openarcanum:mod-workspace-overlays') as Promise<readonly ModOverlaySpec[]>,
+    create: async (options: CreateModWorkspaceOptions) => {
+      const mod = (await ipcRenderer.invoke('openarcanum:mod-workspace-create', options)) as ActiveModDescriptor
+      await syncDirectOverlays()
+      return mod
+    },
+    setActive: async (modId: string | null) => {
+      const doc = (await ipcRenderer.invoke('openarcanum:mod-workspace-set-active', modId)) as ModLoadOrderDocument
+      await syncDirectOverlays()
+      return doc
+    },
+    setEnabled: async (modId: string, enabled: boolean) => {
+      const list = (await ipcRenderer.invoke(
+        'openarcanum:mod-workspace-set-enabled',
+        modId,
+        enabled,
+      )) as readonly ActiveModDescriptor[]
+      await syncDirectOverlays()
+      return list
+    },
+    reorder: async (orderedIds: readonly string[]) => {
+      const list = (await ipcRenderer.invoke(
+        'openarcanum:mod-workspace-reorder',
+        orderedIds,
+      )) as readonly ActiveModDescriptor[]
+      await syncDirectOverlays()
+      return list
+    },
+    exportPackage: (modId: string, outPath?: string) =>
+      ipcRenderer.invoke('openarcanum:mod-package-export', modId, outPath) as Promise<ExportModPackageResult>,
+    importPackage: async (archivePath: string, unpackToWorkspace = false) => {
+      const mod = (await ipcRenderer.invoke(
+        'openarcanum:mod-package-import',
+        archivePath,
+        unpackToWorkspace,
+      )) as ActiveModDescriptor
+      await syncDirectOverlays()
+      return mod
+    },
+  }),
+  modGit: Object.freeze({
+    status: (modId?: string) => ipcRenderer.invoke('openarcanum:mod-git-status', modId) as Promise<ModGitStatusReport>,
+    diff: (filepath: string, modId?: string) =>
+      ipcRenderer.invoke('openarcanum:mod-git-diff', filepath, modId) as Promise<ModGitFileDiffReport>,
+    commit: (message: string, authorName?: string, modId?: string) =>
+      ipcRenderer.invoke('openarcanum:mod-git-commit', message, authorName, modId) as Promise<{ readonly oid: string }>,
+    log: (depth?: number, modId?: string) =>
+      ipcRenderer.invoke('openarcanum:mod-git-log', depth, modId) as Promise<ModGitLogReport>,
+    createBranch: (branch: string, checkout = true, modId?: string) =>
+      ipcRenderer.invoke('openarcanum:mod-git-branch-create', branch, checkout, modId) as Promise<{
+        readonly ok: boolean
+      }>,
+    switchBranch: async (branch: string, modId?: string) => {
+      const res = (await ipcRenderer.invoke('openarcanum:mod-git-branch-switch', branch, modId)) as {
+        readonly ok: boolean
+      }
+      directAssetHost.invalidateLooseCache()
+      return res
+    },
+    createTag: (tag: string, modId?: string) =>
+      ipcRenderer.invoke('openarcanum:mod-git-tag-create', tag, modId) as Promise<{ readonly ok: boolean }>,
+    restoreFile: async (filepath: string, ref?: string, modId?: string) => {
+      const res = (await ipcRenderer.invoke('openarcanum:mod-git-restore-file', filepath, ref, modId)) as {
+        readonly ok: boolean
+      }
+      directAssetHost.invalidateLooseCache()
+      return res
+    },
+    checkoutCommit: async (oid: string, modId?: string) => {
+      const res = (await ipcRenderer.invoke('openarcanum:mod-git-checkout', oid, modId)) as { readonly ok: boolean }
+      directAssetHost.invalidateLooseCache()
+      return res
+    },
+  }),
+  modAssets: Object.freeze({
+    importSpriteAtlas: async (options: ImportSpriteAtlasOptions) => {
+      const res = (await ipcRenderer.invoke('openarcanum:mod-asset-sprite', options)) as ImportSpriteAtlasResult
+      directAssetHost.invalidateLooseCache()
+      return res
+    },
+    importPortrait: async (options: ImportPortraitOptions) => {
+      const res = (await ipcRenderer.invoke('openarcanum:mod-asset-portrait', options)) as ImportPortraitResult
+      directAssetHost.invalidateLooseCache()
+      return res
+    },
+    importAudio: async (options: ImportAudioOptions) => {
+      const res = (await ipcRenderer.invoke('openarcanum:mod-asset-audio', options)) as ImportAudioResult
+      directAssetHost.invalidateLooseCache()
+      return res
+    },
+  }),
+})
+
 const bridge: DesktopBridge = Object.freeze({
   config: Object.freeze({
     ...bootstrap.config,
@@ -67,9 +242,11 @@ const bridge: DesktopBridge = Object.freeze({
     server: Object.freeze({ ...bootstrap.config.server }),
   }),
   compatibilityMode: false as const,
+  legacyFloorSprites: Boolean(bootstrap.legacyFloorSprites),
   getDataStatus: () => ipcRenderer.sendSync('openarcanum:data-status') as DataStatus,
   getRendererRuntime: () => ipcRenderer.invoke('openarcanum:renderer-runtime') as Promise<DesktopRendererRuntimeInfo>,
   assets,
+  editor,
   clientScripts,
   ...(bootstrap.uiTest
     ? {
@@ -92,8 +269,14 @@ const bridge: DesktopBridge = Object.freeze({
   stopLocalServer: (requestId: string) =>
     ipcRenderer.invoke('openarcanum:local-server-stop', requestId) as Promise<LocalServerState>,
   getLocalServerState: () => ipcRenderer.invoke('openarcanum:local-server-state') as Promise<LocalServerState>,
-  createUdpSocket: (url: string, options?: { readonly auth?: Record<string, unknown>; readonly timeout?: number }) =>
-    createUdpAuthoritySocket(url, options),
+  createUdpSocket: (
+    url: string,
+    options?: {
+      readonly auth?: Record<string, unknown>
+      readonly timeout?: number
+      readonly impairment?: NetworkImpairmentConfig | NetworkImpairmentPresetName | null
+    },
+  ) => createUdpAuthoritySocket(url, options),
   profileRemote: (target: 'host' | 'authority', request: ProfileRequest) =>
     ipcRenderer.invoke('openarcanum:microprofiler-control', target, request) as Promise<ProfileResponse>,
   saveProfile: (snapshot: ProfilerSnapshot) =>
@@ -108,8 +291,11 @@ const bridge: DesktopBridge = Object.freeze({
     },
   ) => ipcRenderer.invoke('openarcanum:video-profile-control', action, options),
   getDisplayState: () => ipcRenderer.invoke('openarcanum:display-get-state'),
-  applyDisplaySettings: (settings: { readonly width?: number; readonly height?: number; readonly fullscreen?: boolean }) =>
-    ipcRenderer.invoke('openarcanum:display-apply', settings),
+  applyDisplaySettings: (settings: {
+    readonly width?: number
+    readonly height?: number
+    readonly fullscreen?: boolean
+  }) => ipcRenderer.invoke('openarcanum:display-apply', settings),
   softReload: async () => {
     try {
       directAssetHost.dispose()

@@ -124,6 +124,22 @@
       {{/each}}
     </div>
 
+    <div class="oa-dev-net-sim">
+      <label class="oa-dev-net-label" title="UDP Network Simulator Preset">
+        <span>Net:</span>
+        <select
+          class="oa-dev-select"
+          data-dev-net-impairment
+          value={{this.activeNetImpairmentPreset}}
+          {{on "change" this.changeNetImpairment}}
+        >
+          {{#each this.netImpairmentOptions as |opt|}}
+            <option value={{opt.value}} selected={{opt.selected}}>{{opt.label}}</option>
+          {{/each}}
+        </select>
+      </label>
+    </div>
+
     <div class="oa-dev-status">
       <span class="oa-dev-status-text" data-dev-status="true">{{this.statusLabel}}</span>
       <button

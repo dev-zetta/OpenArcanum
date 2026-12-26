@@ -1,0 +1,351 @@
+{{#if this.isPieActive}}
+  <div class="oa-worlded-pie-pill" data-worlded-pie="true">
+    <span>▶ Playtest Active ({{this.snapshot.mapId}})</span>
+    <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.stopPie}}>
+      ↺ Reset Baseline &amp; Return to Studio (Shift+F5)
+    </button>
+  </div>
+{{/if}}
+
+{{#if this.isActive}}
+  <datalist id="oa-we-maplist">
+    {{#each this.snapshot.availableMaps as |m|}}
+      <option value={{m}}></option>
+    {{/each}}
+  </datalist>
+
+  {{!-- Top Studio Bar --}}
+  <header class="oa-worlded-menubar" data-worlded-menubar="true" {{on "mousedown" this.stopPropagation}}>
+    <div class="oa-worlded-brand">WorldEd Studio</div>
+
+    <nav class="oa-worlded-menus">
+      <div class="oa-we-menu-wrap">
+        <button type="button" class="oa-we-menu-btn {{if this.isFileMenuOpen 'is-open'}}" data-we-menu="file" {{on "click" (fn this.toggleMenu "file")}}>File</button>
+        {{#if this.isFileMenuOpen}}
+          <div class="oa-we-dropdown">
+            <button type="button" class="oa-we-drop-item" data-we-act="new-map" {{on "click" this.openNewMapModal}}><span>New Map...</span><kbd>Ctrl+N</kbd></button>
+            <button type="button" class="oa-we-drop-item" data-we-act="save" {{on "click" this.saveDirty}}><span>Save Mod Workspace</span><kbd>Ctrl+S</kbd></button>
+            <button type="button" class="oa-we-drop-item" data-we-act="export" {{on "click" this.openExportModal}}><span>Export .oamod Archive...</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "mods")}}><span>Mod Manager &amp; Load Order...</span></button>
+            <hr />
+            <button type="button" class="oa-we-drop-item" data-we-act="exit" {{on "click" this.exitEditor}}><span>Exit WorldEd Studio</span><kbd>F4</kbd></button>
+          </div>
+        {{/if}}
+      </div>
+
+      <div class="oa-we-menu-wrap">
+        <button type="button" class="oa-we-menu-btn {{if this.isEditMenuOpen 'is-open'}}" data-we-menu="edit" {{on "click" (fn this.toggleMenu "edit")}}>Edit</button>
+        {{#if this.isEditMenuOpen}}
+          <div class="oa-we-dropdown">
+            <button type="button" class="oa-we-drop-item" disabled={{unless this.snapshot.canUndo true}} {{on "click" this.undo}}>
+              <span>Undo {{this.snapshot.undoLabel}}</span><kbd>Ctrl+Z</kbd>
+            </button>
+            <button type="button" class="oa-we-drop-item" disabled={{unless this.snapshot.canRedo true}} {{on "click" this.redo}}>
+              <span>Redo {{this.snapshot.redoLabel}}</span><kbd>Ctrl+Y</kbd>
+            </button>
+            <hr />
+            <button type="button" class="oa-we-drop-item" disabled={{unless this.snapshot.selection true}} {{on "click" this.duplicateSelection}}>
+              <span>Duplicate Selection</span><kbd>Ctrl+D</kbd>
+            </button>
+            <button type="button" class="oa-we-drop-item" disabled={{unless this.snapshot.selection true}} {{on "click" this.rotateFacing}}>
+              <span>Rotate 45° Clockwise</span><kbd>R</kbd>
+            </button>
+            <button type="button" class="oa-we-drop-item" disabled={{unless this.snapshot.selection true}} {{on "click" this.deleteSelection}}>
+              <span>Delete Selection</span><kbd>Del</kbd>
+            </button>
+          </div>
+        {{/if}}
+      </div>
+
+      <div class="oa-we-menu-wrap">
+        <button type="button" class="oa-we-menu-btn {{if this.isViewMenuOpen 'is-open'}}" data-we-menu="view" {{on "click" (fn this.toggleMenu "view")}}>View</button>
+        {{#if this.isViewMenuOpen}}
+          <div class="oa-we-dropdown">
+            <button type="button" class="oa-we-drop-item" {{on "click" this.zoomIn}}><span>Zoom In</span><kbd>+</kbd></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" this.zoomOut}}><span>Zoom Out</span><kbd>-</kbd></button>
+            <hr />
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.setProjection "isometric")}}><span>{{if this.isIsometric "✓ " ""}}Isometric View</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.setProjection "top-down")}}><span>{{if this.isTopDown "✓ " ""}}Top-Down View</span></button>
+            <hr />
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "tiles")}}><span>{{if this.snapshot.viewOptions.tiles "✓ " ""}}Tiles</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "roofs")}}><span>{{if this.snapshot.viewOptions.roofs "✓ " ""}}Roofs</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "lights")}}><span>{{if this.snapshot.viewOptions.lights "✓ " ""}}Lights</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "jumpPoints")}}><span>{{if this.snapshot.viewOptions.jumpPoints "✓ " ""}}Jump Points</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "tileScripts")}}><span>{{if this.snapshot.viewOptions.tileScripts "✓ " ""}}Tile Scripts</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "waypoints")}}><span>{{if this.snapshot.viewOptions.waypoints "✓ " ""}}NPC Waypoints</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "tileBlockers")}}><span>{{if this.snapshot.viewOptions.tileBlockers "✓ " ""}}Tile Blockers</span></button>
+            <hr />
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "sectorGrid")}}><span>{{if this.snapshot.viewOptions.sectorGrid "✓ " ""}}Sectors (64×64)</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "roofGrid")}}><span>{{if this.snapshot.viewOptions.roofGrid "✓ " ""}}Roof Grid (4×4)</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "tileGrid")}}><span>{{if this.snapshot.viewOptions.tileGrid "✓ " ""}}Tile Grid</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "gameWindowFrame")}}><span>{{if this.snapshot.viewOptions.gameWindowFrame "✓ " ""}}Game Window (800×600)</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "centerCrosshair")}}><span>{{if this.snapshot.viewOptions.centerCrosshair "✓ " ""}}Center Crosshair</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "ambientLighting")}}><span>{{if this.snapshot.viewOptions.ambientLighting "✓ " ""}}Ambient Lighting</span></button>
+          </div>
+        {{/if}}
+      </div>
+
+      <div class="oa-we-menu-wrap">
+        <button type="button" class="oa-we-menu-btn {{if this.isStudioMenuOpen 'is-open'}}" data-we-menu="studio" {{on "click" (fn this.toggleMenu "studio")}}>Studio</button>
+        {{#if this.isStudioMenuOpen}}
+          <div class="oa-we-dropdown">
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "database")}}><span>🗄 RPG Database &amp; Prototypes</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "scripts")}}><span>📜 TypeScript Script Editor</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "dialogues")}}><span>💬 Dialogue &amp; Quest Studio</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "assets")}}><span>🎨 2D Art &amp; Audio Importer</span></button>
+            <hr />
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "git")}}><span>⎇ Embedded Git History</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "mods")}}><span>📦 Mod Manager (.oamod)</span></button>
+          </div>
+        {{/if}}
+      </div>
+
+      <div class="oa-we-menu-wrap">
+        <button type="button" class="oa-we-menu-btn {{if this.isToolsMenuOpen 'is-open'}}" data-we-menu="tools" {{on "click" (fn this.toggleMenu "tools")}}>Tools</button>
+        {{#if this.isToolsMenuOpen}}
+          <div class="oa-we-dropdown">
+            <button type="button" class="oa-we-drop-item" {{on "click" this.fillCurrentSector}}><span>Fill Current Sector with Brush</span></button>
+            <hr />
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.runDiagnostic "bad-art")}}><span>Check for Bad Art...</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.runDiagnostic "duplicates")}}><span>Count Duplicates...</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.runDiagnostic "blocked-containers")}}><span>Find Blocked Containers...</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.runDiagnostic "useable-scenery")}}><span>Find Useable Scenery...</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.runDiagnostic "check-waypoints")}}><span>Check Waypoints...</span></button>
+          </div>
+        {{/if}}
+      </div>
+    </nav>
+
+    {{#if this.snapshot.availableMaps.length}}
+      <select class="oa-we-top-select" title="Switch Active Map" {{on "change" this.onSwitchMapSelect}}>
+        <option value={{this.snapshot.mapId}}>🗺 {{this.snapshot.mapId}}</option>
+        {{#each this.snapshot.availableMaps as |m|}}
+          <option value={{m}}>{{m}}</option>
+        {{/each}}
+      </select>
+    {{/if}}
+
+    <div class="oa-we-dock-pills">
+      <button type="button" class="oa-we-btn {{if this.isDockDb 'is-active'}}" data-we-pill="database" {{on "click" (fn this.toggleDock "database")}}>DB</button>
+      <button type="button" class="oa-we-btn {{if this.isDockScripts 'is-active'}}" data-we-pill="scripts" {{on "click" (fn this.toggleDock "scripts")}}>Scripts</button>
+      <button type="button" class="oa-we-btn {{if this.isDockDialogues 'is-active'}}" data-we-pill="dialogues" {{on "click" (fn this.toggleDock "dialogues")}}>Dialogues</button>
+      <button type="button" class="oa-we-btn {{if this.isDockAssets 'is-active'}}" data-we-pill="assets" {{on "click" (fn this.toggleDock "assets")}}>Assets</button>
+      <button type="button" class="oa-we-btn {{if this.isDockGit 'is-active'}}" data-we-pill="git" {{on "click" (fn this.toggleDock "git")}}>Git</button>
+      <button type="button" class="oa-we-btn {{if this.isDockMods 'is-active'}}" data-we-pill="mods" {{on "click" (fn this.toggleDock "mods")}}>
+        Mods{{#if this.snapshot.activeModName}}: {{this.snapshot.activeModName}}{{/if}}
+      </button>
+    </div>
+
+    <div class="oa-worlded-top-actions">
+      <button type="button" class="oa-we-btn" data-we-save="true" {{on "click" this.saveDirty}}>
+        Save{{#if this.snapshot.dirtyCount}} ({{this.snapshot.dirtyCount}}*){{/if}}
+      </button>
+      <button type="button" class="oa-we-btn" disabled={{unless this.snapshot.canUndo true}} {{on "click" this.undo}}>Undo</button>
+      <button type="button" class="oa-we-btn" disabled={{unless this.snapshot.canRedo true}} {{on "click" this.redo}}>Redo</button>
+      <button type="button" class="oa-we-btn" title="Step 1 Authoritative Tick (F6)" {{on "click" this.stepTick}}>⏭ Step</button>
+      <button type="button" class="oa-we-btn oa-we-btn--play" data-we-pie-start="true" title="Playtest from Here (F5)" {{on "click" this.startPie}}>▶ Play (F5)</button>
+      {{#if this.snapshot.hasBaseline}}
+        <button type="button" class="oa-we-btn" title="Reset to Authored Baseline (Shift+F5)" {{on "click" this.resetBaselineNow}}>↺ Reset</button>
+      {{/if}}
+      <button type="button" class="oa-we-btn" {{on "click" this.toggleInspector}}>Inspector</button>
+      <button type="button" class="oa-we-btn oa-we-btn--danger" title="Exit Studio (F4)" {{on "click" this.exitEditor}}>✕ Exit</button>
+    </div>
+  </header>
+
+  {{!-- Left Palette & Tool Dock --}}
+  <aside class="oa-worlded-left-dock" data-worlded-palette="true" {{on "mousedown" this.stopPropagation}} {{on "wheel" this.stopPropagation}}>
+    <div class="oa-we-tabs">
+      <button type="button" class="oa-we-tab {{if this.isTabEdit 'is-active'}}" {{on "click" (fn this.selectTab "edit")}}>Edit</button>
+      <button type="button" class="oa-we-tab {{if this.isTabBuild 'is-active'}}" {{on "click" (fn this.selectTab "build")}}>Build</button>
+      <button type="button" class="oa-we-tab {{if this.isTabEnvironment 'is-active'}}" {{on "click" (fn this.selectTab "environment")}}>Env</button>
+      <button type="button" class="oa-we-tab {{if this.isTabItems 'is-active'}}" {{on "click" (fn this.selectTab "items")}}>Items</button>
+      <button type="button" class="oa-we-tab {{if this.isTabCritters 'is-active'}}" {{on "click" (fn this.selectTab "critters")}}>Critters</button>
+    </div>
+
+    <div class="oa-we-tool-grid">
+      <button type="button" class="oa-we-tool-btn" title="Select / Move / Shift+Box-Select (V)" {{on "click" (fn this.selectTool "select")}}>↖ Sel</button>
+      <button type="button" class="oa-we-tool-btn" title="Delete" {{on "click" (fn this.selectTool "delete")}}>⊘ Del</button>
+      {{#if this.isTabEdit}}
+        <button type="button" class="oa-we-tool-btn" title="Tile Script (TS)" {{on "click" (fn this.selectTool "tilescript-place")}}>TS</button>
+        <button type="button" class="oa-we-tool-btn" title="Jump Point (J)" {{on "click" (fn this.selectTool "jumppoint-place")}}>jmp</button>
+        <button type="button" class="oa-we-tool-btn" title="Tile Blocker (K)" {{on "click" (fn this.selectTool "blocker-paint")}}>TB</button>
+        <button type="button" class="oa-we-tool-btn" title="Eyedropper (I)" {{on "click" (fn this.selectTool "eyedropper")}}>💧 Pick</button>
+      {{else if this.isTabBuild}}
+        <button type="button" class="oa-we-tool-btn" title="Walls (Auto-Junction)" {{on "click" (fn this.selectCategory "walls")}}>Wall</button>
+        <button type="button" class="oa-we-tool-btn" title="4x4 Roofs (G, Shift+Click erase)" {{on "click" (fn this.selectCategory "roofs")}}>Roof</button>
+        <button type="button" class="oa-we-tool-btn" title="Portals / Doors" {{on "click" (fn this.selectCategory "portals")}}>P Door</button>
+        <button type="button" class="oa-we-tool-btn" title="Traps" {{on "click" (fn this.selectCategory "traps")}}>💥 Trap</button>
+      {{else if this.isTabEnvironment}}
+        <button type="button" class="oa-we-tool-btn" title="Paint Tiles (B)" {{on "click" (fn this.selectCategory "tiles")}}>◆ Tile</button>
+        <button type="button" class="oa-we-tool-btn" title="Scenery" {{on "click" (fn this.selectCategory "scenery")}}>🌲 Scen</button>
+        <button type="button" class="oa-we-tool-btn" title="Containers" {{on "click" (fn this.selectCategory "containers")}}>📦 Cont</button>
+        <button type="button" class="oa-we-tool-btn" title="Lights (L)" {{on "click" (fn this.selectCategory "lights")}}>💡 Light</button>
+      {{else if this.isTabItems}}
+        <button type="button" class="oa-we-tool-btn" title="Place Item (P)" {{on "click" (fn this.selectTool "entity-place")}}>⚔ Place</button>
+        <button type="button" class="oa-we-tool-btn" title="Eyedropper (I)" {{on "click" (fn this.selectTool "eyedropper")}}>💧 Pick</button>
+      {{else}}
+        <button type="button" class="oa-we-tool-btn" title="Place Critter (P)" {{on "click" (fn this.selectTool "entity-place")}}>👤 NPC</button>
+        <button type="button" class="oa-we-tool-btn" title="Author Patrol Waypoints" {{on "click" (fn this.selectTool "waypoint-edit")}}>⚑ Waypt</button>
+      {{/if}}
+    </div>
+
+    <div class="oa-we-brush-row">
+      <span>Brush:</span>
+      <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.setBrushSize 1)}}>1×1</button>
+      <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.setBrushSize 2)}}>2×2</button>
+      <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.setBrushSize 3)}}>3×3</button>
+      <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.setBrushSize 5)}}>5×5</button>
+      <button type="button" class="oa-we-mini-btn" title="Rotate Facing (R)" {{on "click" this.rotateFacing}}>↻{{this.snapshot.placementRotation}}</button>
+    </div>
+
+    {{#if this.isRoofTool}}
+      <div class="oa-we-brush-row">
+        <span>Roof Piece (0–12):</span>
+        <input type="number" min="0" max="12" class="oa-we-input" style="max-width:64px;" value={{this.snapshot.roofPiece}} {{on "input" this.onChangeRoofPiece}} />
+      </div>
+    {{/if}}
+
+    {{#if this.isWallTool}}
+      <div class="oa-we-brush-row">
+        <button type="button" class="oa-we-mini-btn {{if this.snapshot.wallAutoJunction 'is-on'}}" {{on "click" this.onToggleWallAutoJunction}}>
+          {{if this.snapshot.wallAutoJunction "✓ Auto-Junction Walls" "Manual Wall Pieces"}}
+        </button>
+      </div>
+    {{/if}}
+
+    <div class="oa-we-catalog-search">
+      <input
+        type="search"
+        class="oa-we-input"
+        placeholder="Filter {{this.catalogCategory}}..."
+        value={{this.catalogQuery}}
+        {{on "input" this.onCatalogSearch}}
+      />
+    </div>
+
+    <div class="oa-we-catalog-list" data-worlded-catalog="true">
+      {{#if this.catalogLoading}}
+        <div class="oa-we-muted">Loading .oamod catalog...</div>
+      {{else}}
+        {{#each this.catalogItems as |item|}}
+          <button type="button" class="oa-we-catalog-item" {{on "click" (fn this.pickCatalogItem item)}}>
+            <span class="oa-we-cat-name">{{item.name}}</span>
+            {{#if item.subType}}<small>{{item.subType}}</small>{{/if}}
+          </button>
+        {{else}}
+          <div class="oa-we-muted">No matching assets in {{this.catalogCategory}}.</div>
+        {{/each}}
+      {{/if}}
+    </div>
+
+    <div class="oa-we-proj-row">
+      <button type="button" class="oa-we-btn {{if this.isIsometric 'is-active'}}" data-we-proj="isometric" {{on "click" (fn this.setProjection "isometric")}}>Isometric</button>
+      <button type="button" class="oa-we-btn {{if this.isTopDown 'is-active'}}" data-we-proj="top-down" {{on "click" (fn this.setProjection "top-down")}}>Top-down</button>
+    </div>
+
+    <div class="oa-we-loc-box">
+      <div class="oa-we-loc-hdr">Location (Tile X / Y)</div>
+      <div class="oa-we-loc-inputs">
+        <input type="number" class="oa-we-input" value={{this.jumpX}} aria-label="Tile X" {{on "input" this.onJumpXInput}} />
+        <input type="number" class="oa-we-input" value={{this.jumpY}} aria-label="Tile Y" {{on "input" this.onJumpYInput}} />
+        <button type="button" class="oa-we-mini-btn" {{on "click" this.jumpToLocation}}>Set</button>
+      </div>
+    </div>
+  </aside>
+
+  {{!-- Floating Studio Workspace Dock (Database, Scripts, Dialogues, Assets, Git, Mod Manager) --}}
+  <WorldedStudioDock
+    @controller={{this.controller}}
+    @activeDock={{this.snapshot.activeDock}}
+    @requestedScriptId={{this.requestedScriptId}}
+    @requestedDialogueId={{this.requestedDialogueId}}
+  />
+
+  {{!-- Right Dock: 22-Component Property Inspector & Diagnostics --}}
+  {{#unless this.inspectorCollapsed}}
+    <aside class="oa-worlded-right-dock" data-worlded-inspector="true" {{on "mousedown" this.stopPropagation}} {{on "wheel" this.stopPropagation}}>
+      <div class="oa-we-panel-hdr">
+        <span>Property Inspector</span>
+        <button type="button" class="oa-we-mini-btn" {{on "click" this.toggleInspector}}>—</button>
+      </div>
+
+      <WorldedInspector
+        @controller={{this.controller}}
+        @selection={{this.snapshot.selection}}
+        @availableMaps={{this.snapshot.availableMaps}}
+        @onOpenScript={{this.openScriptInDock}}
+        @onOpenDialogue={{this.openDialogueInDock}}
+      />
+
+      {{#if this.snapshot.diagnostics.length}}
+        <div class="oa-we-section">
+          <div class="oa-we-panel-hdr">Diagnostics ({{this.snapshot.diagnostics.length}})</div>
+          <div class="oa-we-diag-list">
+            {{#each this.snapshot.diagnostics as |issue|}}
+              <button type="button" class="oa-we-diag-item is-{{issue.severity}}" {{on "click" (fn this.jumpToTileCoords issue.tileX issue.tileY)}}>
+                {{issue.message}}
+              </button>
+            {{/each}}
+          </div>
+        </div>
+      {{/if}}
+    </aside>
+  {{/unless}}
+
+  {{!-- Right-Click Context Menu --}}
+  {{#if this.snapshot.contextMenu}}
+    <div class="oa-worlded-context-menu" style={{this.contextMenuStyle}} {{on "mousedown" this.stopPropagation}}>
+      <div class="oa-we-ctx-title">{{this.snapshot.contextMenu.targetLabel}} [{{this.snapshot.contextMenu.tileX}}, {{this.snapshot.contextMenu.tileY}}]</div>
+      <button type="button" class="oa-we-drop-item" {{on "click" this.contextToggleBlocker}}>Toggle Tile Blocker</button>
+      <button type="button" class="oa-we-drop-item" {{on "click" this.contextPlaceLight}}>Place Light Here</button>
+      <button type="button" class="oa-we-drop-item" {{on "click" this.contextPlaceJumpPoint}}>Place Jump Point Here</button>
+      <button type="button" class="oa-we-drop-item" {{on "click" this.contextPlaceTileScript}}>Attach Tile Script Here</button>
+      <button type="button" class="oa-we-drop-item" {{on "click" this.fillCurrentSector}}>Fill Sector with Active Brush</button>
+      <hr />
+      <button type="button" class="oa-we-drop-item" {{on "click" this.contextDuplicate}}>Duplicate Selected Object</button>
+      <button type="button" class="oa-we-drop-item" {{on "click" this.contextDelete}}>Delete Selected Object</button>
+    </div>
+  {{/if}}
+
+  {{!-- New Map Modal --}}
+  {{#if this.showNewMapModal}}
+    <div class="oa-worlded-modal-backdrop" {{on "mousedown" this.stopPropagation}}>
+      <div class="oa-worlded-modal">
+        <h4>New Map (Isolated Mod Workspace)</h4>
+        <label>Map Name <input type="text" class="oa-we-input" value={{this.newMapName}} {{on "input" (fn this.updateNewMapField "newMapName")}} /></label>
+        <label>Width (Sectors, 1–32) <input type="number" class="oa-we-input" value={{this.newMapWidth}} {{on "input" (fn this.updateNewMapField "newMapWidth")}} /></label>
+        <label>Height (Sectors, 1–32) <input type="number" class="oa-we-input" value={{this.newMapHeight}} {{on "input" (fn this.updateNewMapField "newMapHeight")}} /></label>
+        <div class="oa-we-modal-actions">
+          <button type="button" class="oa-we-btn" {{on "click" this.closeNewMapModal}}>Cancel</button>
+          <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.confirmCreateMap}}>Create Map</button>
+        </div>
+      </div>
+    </div>
+  {{/if}}
+
+  {{!-- Export .oamod Modal --}}
+  {{#if this.showExportModal}}
+    <div class="oa-worlded-modal-backdrop" {{on "mousedown" this.stopPropagation}}>
+      <div class="oa-worlded-modal">
+        <h4>Compress / Export Module (.oamod)</h4>
+        <label>Archive Name <input type="text" class="oa-we-input" value={{this.exportName}} {{on "input" this.updateExportName}} /></label>
+        <p class="oa-we-muted">Packs active mod workspace into <code>exports/{{this.exportName}}.oamod</code> using 64-byte aligned Zstd compression.</p>
+        <div class="oa-we-modal-actions">
+          <button type="button" class="oa-we-btn" {{on "click" this.closeExportModal}}>Cancel</button>
+          <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.confirmExportOamod}}>Export .oamod</button>
+        </div>
+      </div>
+    </div>
+  {{/if}}
+
+  {{!-- Bottom Status Bar --}}
+  <footer class="oa-worlded-statusbar" data-worlded-statusbar="true">
+    <span>Mod: <strong>{{if this.snapshot.activeModName this.snapshot.activeModName "Studio Workspace"}}</strong></span>
+    <span>Map: <strong>{{this.snapshot.mapId}}</strong></span>
+    <span>Tile: <code>[{{this.snapshot.cursorTile.[0]}}, {{this.snapshot.cursorTile.[1]}}]</code></span>
+    <span>Sector: <code>[{{this.snapshot.cursorSector.[0]}}, {{this.snapshot.cursorSector.[1]}}]</code></span>
+    <span>Tool: <strong>{{this.snapshot.activeTool}}</strong> ({{this.snapshot.brushSize}}×{{this.snapshot.brushSize}})</span>
+    <span>Zoom: <strong>{{this.zoomPercent}}%</strong></span>
+    <span class="oa-we-status-msg">{{this.snapshot.statusMessage}}</span>
+  </footer>
+{{/if}}

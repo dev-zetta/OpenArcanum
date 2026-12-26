@@ -8,6 +8,16 @@ export {
   type DataPaths,
 } from '../DataStatus'
 export { MainAssetHost, type AssetDirectoryListing } from './MainAssetHost'
+export {
+  EditorFileHost,
+  type EditorCatalogCategory,
+  type EditorCatalogEntry,
+  type EditorCreateMapOptions,
+  type EditorCreateMapResult,
+  type EditorDeleteResult,
+  type EditorExportOamodResult,
+  type EditorWriteJsonResult,
+} from './EditorFileHost'
 export { AssetWorkerPool, type AssetWorkerReadJob } from './AssetWorkerPool'
 export {
   UdpAuthorityServer,
@@ -19,6 +29,20 @@ export {
   type UdpServerOptions,
   type UdpTransportStats,
 } from '../network/UdpAuthorityTransport'
+export {
+  NetworkImpairment,
+  NETWORK_IMPAIRMENT_PRESETS,
+  NETWORK_IMPAIRMENT_PRESET_NAMES,
+  createNetworkImpairmentPreset,
+  isNetworkImpairmentPreset,
+  parseNetworkImpairmentFromEnv,
+  resolveNetworkImpairmentConfig,
+  type NetworkImpairmentConfig,
+  type NetworkImpairmentDirectionConfig,
+  type NetworkImpairmentPresetName,
+  type NetworkImpairmentSide,
+  type NetworkImpairmentStats,
+} from '../network/NetworkImpairment'
 export {
   encodeFlatBufferEnvelope,
   decodeFlatBufferEnvelope,
@@ -54,3 +78,70 @@ export {
   compileKeyValueBankFlatBuffer,
   FB_CACHE_SCHEMA_VERSION,
 } from '../cache/RuntimeFlatBufferCache'
+export {
+  ModWorkspaceHost,
+  type CreateModWorkspaceOptions,
+  type ModLoadOrderDocument,
+  type ModLoadOrderEntry,
+  type ResolvedModStack,
+} from './ModWorkspaceHost'
+export {
+  ModGitHost,
+  classifyModFileDomain,
+  computeSemanticJsonDiff,
+  type GitAuthorIdentity,
+  type ModGitCommitEntry,
+  type ModGitFileDiffReport,
+  type ModGitFileStatus,
+  type ModGitLogReport,
+  type ModGitStatusReport,
+  type SemanticPropertyChange,
+} from './ModGitHost'
+export {
+  ModPackageHost,
+  type ExportModPackageOptions,
+  type ExportModPackageResult,
+  type ImportModPackageOptions,
+} from './ModPackageHost'
+export {
+  ModAssetImporter,
+  inspectPngHeader,
+  validateAudioHeader,
+  type CustomArtCategory,
+  type ImportAudioOptions,
+  type ImportAudioResult,
+  type ImportPortraitOptions,
+  type ImportPortraitResult,
+  type ImportSpriteAtlasOptions,
+  type ImportSpriteAtlasResult,
+} from './ModAssetImporter'
+export {
+  SPARSE_OVERRIDE_DOMAINS,
+  applySparseOverridePatch,
+  buildSparseOverridePath,
+  canonicalJsonStringify,
+  computeSparseOverridePatch,
+  type SparseOverrideDomain,
+} from '../modules/DatabaseOverrideMerger'
+export {
+  parseModuleManifest,
+  resolveModuleLoadOrder,
+  satisfiesSemverRange,
+  type ActiveModDescriptor,
+  type ModOverlaySpec,
+  type ModuleContentProfile,
+  type ModuleDependency,
+  type ModuleManifest,
+  type ModuleRulesProfile,
+  type ResolvedModuleSet,
+} from '../modules/ModuleManifest'
+export type {
+  StudioAuthorityReply,
+  StudioAuthorityRequest,
+  StudioEntityTransform,
+  StudioScriptDiagnostic,
+  StudioSectorRoofPatch,
+  StudioSectorTilePatch,
+  StudioSimMode,
+  StudioStatusSnapshot,
+} from '../editor/StudioProtocol'

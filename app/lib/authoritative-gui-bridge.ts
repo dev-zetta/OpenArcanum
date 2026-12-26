@@ -411,6 +411,12 @@ export class AuthoritativeGuiBridge {
   latestTravel: TravelState | null = null
   latestContainer: InteractionState | null = null
   latestResources: ResourcesSnapshot | null = null
+  coopChatMessages: Array<{
+    readonly id: string
+    readonly senderName: string
+    readonly channel: string
+    readonly text: string
+  }> = []
 
   constructor(client: GameClient, callbacks: GuiBridgeCallbacks) {
     this.client = client
@@ -2321,6 +2327,19 @@ export class AuthoritativeGuiBridge {
     this.latestResources = state
     this.scheduleSync(0)
   }
+  readonly onChat = (msg: {
+    readonly id: string
+    readonly senderName: string
+    readonly channel: string
+    readonly text: string
+  }) => {
+    if (!msg || typeof msg.text !== 'string') return
+    if (!this.coopChatMessages.some(m => m.id === msg.id)) {
+      this.coopChatMessages = [...this.coopChatMessages.slice(-29), msg]
+      this.pushLog(`[Party] ${msg.senderName}: ${msg.text}`)
+      this.scheduleSync(0)
+    }
+  }
 
   bindClientEvents(): void {
     this.client.events.on('Player:InventoryUpdated', this.onInventory)
@@ -2332,6 +2351,7 @@ export class AuthoritativeGuiBridge {
     this.client.events.on('Player:JournalUpdated', this.onJournal)
     this.client.events.on('World:TravelUpdated', this.onTravel)
     this.client.events.on('Player:ResourcesUpdated', this.onResources)
+    this.client.events.on('Game:Chat', this.onChat)
     ;(this.client.events as unknown as { on(event: string, fn: (arg: unknown) => void): void }).on(
       'Object:Click',
       this.onWorldObjectClick,
@@ -2358,6 +2378,7 @@ export class AuthoritativeGuiBridge {
     this.client.events.off('Player:JournalUpdated', this.onJournal)
     this.client.events.off('World:TravelUpdated', this.onTravel)
     this.client.events.off('Player:ResourcesUpdated', this.onResources)
+    this.client.events.off('Game:Chat', this.onChat)
     ;(this.client.events as unknown as { off(event: string, fn: (arg: unknown) => void): void }).off(
       'Object:Click',
       this.onWorldObjectClick,
@@ -3040,6 +3061,8 @@ export class AuthoritativeGuiBridge {
     const self = this
     renderSaveAndSystemModalView({
       activeWindow: this.activeWindow,
+      callbacks: this.callbacks,
+      coopChatMessages: this.coopChatMessages,
       client: this.client,
       controller: this.controller,
       currentOverlandAreaId: this.currentOverlandAreaId,

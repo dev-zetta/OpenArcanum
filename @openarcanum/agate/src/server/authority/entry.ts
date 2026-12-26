@@ -4,11 +4,14 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { createAuthorityServer, DEFAULT_MAP, PROTOCOL_VERSION } from './AuthorityServer'
+import { EditorAuthorityService } from './EditorAuthorityService'
+import type { StudioAuthorityRequest } from '../../shared/editor/StudioProtocol'
 import { authorityProfile, PROFILE_IPC_VERSION, profileNowUs, readProfileRequest } from '../../shared/profiler/runtime'
 import { mergeProfileCapture } from '../../shared/profiler/capture'
 import { writeProfilePair } from '../../shared/profiler/write-report'
 
 let server: AuthorityServer | undefined
+let studioAuthority: EditorAuthorityService | undefined
 let starting = false
 let shuttingDown = false
 let pendingStop = false
@@ -74,6 +77,8 @@ function authorityOptions(value: unknown): AuthorityOptions {
   }
   if (value.allowPause !== undefined && typeof value.allowPause !== 'boolean')
     throw new Error('allowPause must be a boolean')
+  if (value.studioMode !== undefined && typeof value.studioMode !== 'boolean')
+    throw new Error('studioMode must be a boolean')
   return value as unknown as AuthorityOptions
 }
 
@@ -85,6 +90,7 @@ async function stop() {
     clearTimeout(startCapture)
     clearTimeout(endCapture)
     const dump = finishCapture?.('shutdown').catch(reportCaptureError)
+    studioAuthority = undefined
     await server?.stop()
     await dump
   } finally {
@@ -100,6 +106,9 @@ async function start(input: unknown, child = false, capture?: HeadlessCapture) {
     const config = authorityOptions(input)
     server = createAuthorityServer(config)
     const ready = await server.start()
+    if (child && config.studioMode === true) {
+      studioAuthority = new EditorAuthorityService(server)
+    }
     starting = false
     if (pendingStop) {
       await stop()
@@ -147,6 +156,35 @@ if (process.send) {
       if (request && process.connected) {
         const reply = authorityProfile.request(request)
         process.send?.({ type: 'microprofiler-reply', reply }, () => {})
+      }
+    } else if (
+      record(message) &&
+      message.type === 'studio-request' &&
+      studioAuthority &&
+      server &&
+      !starting &&
+      !shuttingDown
+    ) {
+      const requestId = typeof message.requestId === 'string' ? message.requestId : ''
+      const req = message.request as StudioAuthorityRequest | undefined
+      if (requestId && req && typeof req.type === 'string') {
+        void studioAuthority.handleRequest(req).then(
+          reply => {
+            if (process.connected) process.send?.({ type: 'studio-reply', requestId, reply }, () => {})
+          },
+          err => {
+            if (process.connected) {
+              process.send?.(
+                {
+                  type: 'studio-reply',
+                  requestId,
+                  reply: { ok: false, code: 'STUDIO_IPC_FAILURE', error: errorMessage(err) },
+                },
+                () => {},
+              )
+            }
+          },
+        )
       }
     }
   })

@@ -928,5 +928,6 @@
   {{#if this.writtenReading}}<WrittenReader @reading={{this.writtenReading}} @onClose={{this.closeWritten}} @onPrevious={{this.previousWrittenPage}} @onNext={{this.nextWrittenPage}} />{{/if}}
 {{/unless}}
 
+<WorldEditor @controller={{this.editorController}} />
 <DevToolbar @registry={{this.uiRegistry}} @context={{this.uiExtensionContext}} />
 {{yield}}

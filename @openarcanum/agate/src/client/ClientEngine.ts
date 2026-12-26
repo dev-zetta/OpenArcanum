@@ -1,7 +1,7 @@
 import { rendererProfile } from '../shared/profiler/runtime'
 import ClientSoundSchemes from './ClientSoundSchemes'
 import { readSnapshotMovementModes, type MovementMode, type MovementModeState } from '../shared/MovementModes'
-import { AUTHORITY_PROTOCOL_VERSION, type GameplaySnapshot } from '../shared/AuthorityProtocol'
+import { AUTHORITY_PROTOCOL_VERSION, type BetaRemoteActorPresence, type GameplaySnapshot } from '../shared/AuthorityProtocol'
 import type { ScriptedConversationEvent } from '../shared/ScriptedConversation'
 import OriginalCorpsePresentation from './OriginalCorpsePresentation'
 import OriginalNpcLifecyclePresentation, {
@@ -763,6 +763,10 @@ export default class ClientEngine extends ClientNetwork {
   originalCorpsePresentation?: OriginalCorpsePresentation
   originalNpcLifecycles?: OriginalNpcLifecyclePresentation
   combatMapId?: string
+  latestBetaPartyActors?: readonly Pick<
+    BetaRemoteActorPresence,
+    'actorId' | 'displayName' | 'mapId' | 'location' | 'hp' | 'maxHp' | 'prowling' | 'alive'
+  >[]
   combatEntities: ReadonlyMap<string, Entity> = new Map<string, Entity>()
   combatPoseStarts = new Map<string, { identity: string; clockMs: number; terminal?: boolean }>()
   authorityCombatIdentity = ''
@@ -1213,7 +1217,7 @@ export default class ClientEngine extends ClientNetwork {
     return this.getCreationSession().create(build)
   }
   async refreshCreatedCharacterPrivateViews(): Promise<void> {
-    if (this.authorityState.creationRequired) return
+    if (this.authorityState.creationRequired || (this.authority?.role && this.authority.role !== 'owner')) return
     await this.refreshInventory()
     await this.getConversationSession().fetchJournal()
     await this.getCompanionSession().fetch()
@@ -1612,8 +1616,14 @@ export default class ClientEngine extends ClientNetwork {
     return validateNpcEntitiesImpl(this, rows, map, managed)
   }
 
-  validateCombatEntities(snapshot: CombatSnapshot | undefined, map: GameMap = this.map, managed?: NpcWorldCandidate, sameTimeline = true) {
-    return validateCombatEntitiesImpl(this, snapshot, map, managed, sameTimeline)
+  validateCombatEntities(
+    snapshot: CombatSnapshot | undefined,
+    map: GameMap = this.map,
+    managed?: NpcWorldCandidate,
+    sameTimeline = true,
+    remoteActorIds?: ReadonlySet<string>,
+  ) {
+    return validateCombatEntitiesImpl(this, snapshot, map, managed, sameTimeline, remoteActorIds)
   }
 
   applyCombatProjection(snapshot: CombatSnapshot | undefined, entities: ReadonlyMap<string, Entity>) {

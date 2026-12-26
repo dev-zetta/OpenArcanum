@@ -1,0 +1,2529 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Sector, { type Tile } from '../../shared/map/Sector'
+import { solveWallNeighborhood } from '../../shared/editor/WallAutoJunction'
+import type { StudioAuthorityReply, StudioAuthorityRequest, StudioSimMode } from '../../shared/editor/StudioProtocol'
+import type { ActiveModDescriptor } from '../../shared/modules/ModuleManifest'
+import type { SparseOverrideDomain } from '../../shared/modules/DatabaseOverrideMerger'
+import { EditorCommandStack, type EditorCommand } from './EditorCommandStack'
+import { EditorOverlayLayer, type OverlayTileProjector } from './EditorOverlayLayer'
+import {
+  createDefaultViewOptions,
+  type EditorContextMenuRequest,
+  type EditorDiagnosticIssue,
+  type EditorDockId,
+  type EditorJumpPointRecord,
+  type EditorLightRecord,
+  type EditorMarqueeBox,
+  type EditorPaletteBrush,
+  type EditorProjectionMode,
+  type EditorSelection,
+  type EditorStateSnapshot,
+  type EditorTabId,
+  type EditorTileScriptRecord,
+  type EditorToolId,
+  type EditorViewOptions,
+} from './EditorTypes'
+
+export interface EditorDesktopBridgeLike {
+  readJson<T = unknown>(relPath: string): Promise<T | null>
+  writeJson(relPath: string, data: unknown): Promise<{ written: boolean; path: string; bytes: number; sha256?: string }>
+  readText?(relPath: string): Promise<string | null>
+  writeText?(
+    relPath: string,
+    content: string,
+  ): Promise<{ written: boolean; path: string; bytes: number; sha256?: string }>
+  deleteFile(relPath: string, recordTombstone?: boolean): Promise<{ deleted: boolean; path: string }>
+  listMaps(): Promise<readonly string[]>
+  createMap(options: {
+    mapId: string
+    width: number
+    height: number
+    baseTile?: { resourcePath: string; name: string; outdoor?: boolean }
+  }): Promise<{ mapId: string; width: number; height: number; sectorsWritten: number }>
+  listCatalog(category: string, query?: string, limit?: number): Promise<readonly object[]>
+  exportOamod(
+    outFileName: string,
+    options?: { compression?: 'store' | 'deflate' | 'zstd' },
+  ): Promise<{
+    outPath: string
+    entryCount: number
+    totalBytes: number
+  }>
+  studioAuthority?(request: StudioAuthorityRequest): Promise<StudioAuthorityReply>
+  modWorkspaces?: {
+    ensureWritable(): Promise<ActiveModDescriptor>
+    list(): Promise<readonly ActiveModDescriptor[]>
+    create(options: {
+      id: string
+      name: string
+      author?: string
+      description?: string
+      semver?: string
+      entryMapId?: string
+    }): Promise<ActiveModDescriptor>
+    setActive(modId: string | null): Promise<unknown>
+    setEnabled(modId: string, enabled: boolean): Promise<readonly ActiveModDescriptor[]>
+    reorder(orderedIds: readonly string[]): Promise<readonly ActiveModDescriptor[]>
+    exportPackage?(
+      modId: string,
+      outPath?: string,
+    ): Promise<{ outPath: string; entryCount: number; byteLength: number }>
+    importPackage?(archivePath: string, unpackToWorkspace?: boolean): Promise<ActiveModDescriptor>
+  }
+  modGit?: {
+    status(modId?: string): Promise<unknown>
+    diff(filepath: string, modId?: string): Promise<unknown>
+    commit(message: string, authorName?: string, modId?: string): Promise<unknown>
+    log(depth?: number, modId?: string): Promise<unknown>
+    createBranch(branch: string, checkout?: boolean, modId?: string): Promise<unknown>
+    switchBranch(branch: string, modId?: string): Promise<unknown>
+    createTag(tag: string, modId?: string): Promise<unknown>
+    restoreFile(filepath: string, ref?: string, modId?: string): Promise<unknown>
+    checkoutCommit(oid: string, modId?: string): Promise<unknown>
+  }
+  modAssets?: {
+    importSpriteAtlas(options: {
+      readonly category: 'tile' | 'roof' | 'scenery' | 'critter' | 'item' | 'light'
+      readonly name: string
+      readonly direction?: string
+      readonly pngBytes?: Uint8Array
+      readonly sourcePngPath?: string
+      readonly centerX?: number
+      readonly centerY?: number
+      readonly deltaX?: number
+      readonly deltaY?: number
+      readonly frameCount?: number
+      readonly frameRate?: number
+    }): Promise<unknown>
+    importPortrait(options: {
+      readonly portraitId: string
+      readonly pngBytes?: Uint8Array
+      readonly sourcePngPath?: string
+      readonly bigPngBytes?: Uint8Array
+    }): Promise<unknown>
+    importAudio(options: {
+      readonly soundId: string
+      readonly format: 'ogg' | 'wav'
+      readonly audioBytes?: Uint8Array
+      readonly sourceAudioPath?: string
+      readonly category?: 'sfx' | 'ambient' | 'music' | 'voice'
+      readonly volume?: number
+    }): Promise<unknown>
+  }
+}
+
+export interface EditorHostBindings {
+  readonly getClient: () => unknown
+  readonly getDesktopEditor: () => EditorDesktopBridgeLike | null
+  readonly setSpriteHudHidden: (hidden: boolean) => void
+  readonly isSpriteHudHidden: () => boolean
+  readonly sendBetaCommand?: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
+  readonly softReloadApp?: () => Promise<void>
+}
+
+interface ActiveClientMapLike {
+  readonly id?: string
+  readonly name?: string
+  readonly getActiveSectors?: () => Sector[]
+  readonly loadedSectors?: Map<string, Sector>
+  readonly sectors?: {
+    readonly get?: (...args: unknown[]) => Sector | null | undefined
+    readonly values?: () => Iterable<Sector>
+    readonly sectorsInGrid?: Sector[]
+  }
+  readonly entityManager?: { readonly entities?: Map<string, Record<string, unknown>> }
+}
+
+interface LiveClientLike {
+  readonly authorityState?: { mapId?: string; actors?: readonly Record<string, unknown>[] }
+  readonly pauseState?: { paused?: boolean }
+  readonly setPaused?: (paused: boolean) => Promise<unknown>
+  readonly map?: ActiveClientMapLike
+  readonly world?: {
+    readonly activeMap?: ActiveClientMapLike
+  }
+  readonly scene?: {
+    readonly activeMap?: ActiveClientMapLike
+    readonly canvas?: HTMLCanvasElement
+    readonly pixi?: { readonly stage?: any; readonly screen?: { width: number; height: number } }
+    readonly renderer?: { readonly viewport?: any; readonly stage?: any }
+    readonly roofLayer?: {
+      container?: { visible: boolean }
+      patchEditorRoofCells?: (
+        sector: any,
+        patches: ReadonlyArray<{ rx: number; ry: number; roof: any | null }>,
+      ) => Promise<number>
+    }
+    readonly lightLayer?: { container?: { visible: boolean } }
+    readonly tilesContainer?: { visible: boolean }
+    readonly entitiesContainer?: { visible: boolean }
+    patchEditorSectorTiles?: (
+      sectorX: number,
+      sectorY: number,
+      patches: ReadonlyArray<{
+        lx: number
+        ly: number
+        resourcePath: string
+        name: string
+        outdoor?: boolean
+        blocked?: boolean
+      }>,
+    ) => Promise<number>
+    upsertEditorEntityMarker?: (
+      entityId: string,
+      spec: {
+        subType: string
+        label: string
+        tileX: number
+        tileY: number
+        offsetX?: number
+        offsetY?: number
+        rotation?: number
+      },
+    ) => void
+    removeEditorEntityMarker?: (entityId: string) => void
+    clearEditorEntityMarkers?: () => void
+  }
+}
+
+interface PlacedEntityEntry {
+  relPath: string
+  subType: string
+  prototypeId: number
+  tileX: number
+  tileY: number
+  offsetX: number
+  offsetY: number
+  rotation: number
+  isStockOverride: boolean
+  doc: Record<string, unknown>
+}
+
+function makeUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().toUpperCase()
+  }
+  return 'XXXXXXXX-XXXX-4XXX-YXXX-XXXXXXXXXXXX'.replace(/[XY]/g, c => {
+    const r = (Math.random() * 16) | 0
+    return (c === 'X' ? r : (r & 0x3) | 0x8).toString(16).toUpperCase()
+  })
+}
+
+/**
+ * Core controller for OpenArcanum's in-game WorldEd Studio mode.
+ * Coordinates mode transitions (F4), Play-in-Editor (F5) & <50ms Baseline Reset (Shift+F5),
+ * Step 1 Tick (F6), free camera pan/zoom, Isometric vs Top-Down projection, live PixiJS
+ * tile/roof/blocker/wall/entity/light/waypoint authoring, coalesced Undo/Redo, loopback
+ * AuthorityServer sync, and confined mod-workspace saves.
+ */
+export class EditorController {
+  private readonly bindings: EditorHostBindings
+  private readonly commands = new EditorCommandStack(250)
+  private readonly overlay = new EditorOverlayLayer()
+  private readonly listeners = new Set<(snap: EditorStateSnapshot) => void>()
+
+  private active = false
+  private pieActive = false
+  private simMode: StudioSimMode = 'paused'
+  private hasBaseline = false
+  private activeModId: string | null = null
+  private activeModName: string | null = null
+  private availableMaps: string[] = []
+  private activeTab: EditorTabId = 'environment'
+  private activeDock: EditorDockId = 'none'
+  private activeTool: EditorToolId = 'select'
+  private projection: EditorProjectionMode = 'isometric'
+  private brushSize: 1 | 2 | 3 | 5 = 1
+  private roofPiece = 8
+  private wallAutoJunction = true
+  private placementRotation = 0
+  private zoom = 1
+  private cursorTile: [number, number] = [0, 0]
+  private selectedBrush: EditorPaletteBrush | null = null
+  private selection: EditorSelection | null = null
+  private multiSelectedIds = new Set<string>()
+  private marquee: EditorMarqueeBox | null = null
+  private viewOptions: EditorViewOptions = createDefaultViewOptions()
+  private statusMessage = 'WorldEd Studio ready [F4]'
+  private diagnostics: EditorDiagnosticIssue[] = []
+  private contextMenu: EditorContextMenuRequest | null = null
+
+  private jumpPoints: EditorJumpPointRecord[] = []
+  private tileScripts: EditorTileScriptRecord[] = []
+  private placedLights: EditorLightRecord[] = []
+  private placedEntities = new Map<string, PlacedEntityEntry>()
+  private deletedEntities = new Map<string, { relPath: string; recordTombstone: boolean }>()
+  private modifiedSectors = new Map<string, Sector>()
+  private pendingDbOverrides = new Map<
+    string,
+    { domain: SparseOverrideDomain; recordKey: string; relPath: string; patch: Record<string, unknown> | null }
+  >()
+  private hudWasHiddenBeforeEditor = false
+  private pieSavedCamera: { x: number; y: number; zoom: number } | null = null
+
+  private isPainting = false
+  private isPanning = false
+  private isDraggingEntity = false
+  private isBoxSelecting = false
+  private dragStartTile: [number, number] = [0, 0]
+  private panLast: [number, number] = [0, 0]
+  private strokeId = 0
+
+  private boundPointerDown?: (e: MouseEvent) => void
+  private boundPointerMove?: (e: MouseEvent) => void
+  private boundPointerUp?: (e: MouseEvent) => void
+  private boundWheel?: (e: WheelEvent) => void
+  private boundContextMenu?: (e: MouseEvent) => void
+  private boundKeyDown?: (e: KeyboardEvent) => void
+
+  constructor(bindings: EditorHostBindings) {
+    this.bindings = bindings
+  }
+
+  onChange(listener: (snap: EditorStateSnapshot) => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  private emit(): void {
+    const snap = this.getSnapshot()
+    for (const listener of this.listeners) {
+      try {
+        listener(snap)
+      } catch {
+        /* ignore subscriber errors */
+      }
+    }
+    this.redrawOverlay()
+  }
+
+  private getClient(): LiveClientLike | null {
+    return (this.bindings.getClient() as LiveClientLike | null) ?? null
+  }
+
+  getDesktopBridge(): EditorDesktopBridgeLike | null {
+    return this.bindings.getDesktopEditor()
+  }
+
+  private async sendAuthority(req: StudioAuthorityRequest): Promise<StudioAuthorityReply | null> {
+    const bridge = this.bindings.getDesktopEditor()
+    if (!bridge?.studioAuthority) return null
+    try {
+      const reply = await bridge.studioAuthority(req)
+      if (reply?.status) {
+        this.hasBaseline = reply.status.hasBaseline
+        this.simMode = reply.status.simMode
+      }
+      return reply
+    } catch {
+      return null
+    }
+  }
+
+  private getActiveMap(): ActiveClientMapLike | null {
+    const client = this.getClient()
+    return client?.map ?? client?.scene?.activeMap ?? client?.world?.activeMap ?? null
+  }
+
+  getMapId(): string {
+    const client = this.getClient()
+    const map = this.getActiveMap()
+    return map?.name || map?.id || client?.authorityState?.mapId || 'Untitled'
+  }
+
+  private getMultiSelectTiles(): ReadonlyArray<readonly [number, number]> {
+    if (this.multiSelectedIds.size <= 1) return []
+    const coords: Array<readonly [number, number]> = []
+    for (const id of this.multiSelectedIds) {
+      const ent = this.placedEntities.get(id)
+      if (ent) coords.push([ent.tileX, ent.tileY])
+    }
+    return coords
+  }
+
+  private getSelectedNpcWaypoints(): ReadonlyArray<readonly [number, number]> {
+    if (!this.selection || this.selection.kind !== 'entity') return []
+    const npc = this.selection.data.Npc as { waypoints?: unknown } | undefined
+    if (!Array.isArray(npc?.waypoints)) return []
+    return npc.waypoints
+      .filter((pt): pt is [number, number] => Array.isArray(pt) && pt.length >= 2)
+      .map(pt => [Number(pt[0]) || 0, Number(pt[1]) || 0] as const)
+  }
+
+  getSnapshot(): EditorStateSnapshot {
+    const [tx, ty] = this.cursorTile
+    return {
+      active: this.active,
+      pieActive: this.pieActive,
+      simMode: this.simMode,
+      hasBaseline: this.hasBaseline,
+      activeModId: this.activeModId,
+      activeModName: this.activeModName,
+      mapId: this.getMapId(),
+      availableMaps: [...this.availableMaps],
+      activeTab: this.activeTab,
+      activeDock: this.activeDock,
+      activeTool: this.activeTool,
+      projection: this.projection,
+      brushSize: this.brushSize,
+      roofPiece: this.roofPiece,
+      wallAutoJunction: this.wallAutoJunction,
+      placementRotation: this.placementRotation,
+      zoom: this.zoom,
+      cursorTile: [tx, ty],
+      cursorSector: [Math.floor(tx / Sector.Width), Math.floor(ty / Sector.Height)],
+      selectedBrush: this.selectedBrush,
+      selection: this.selection,
+      multiSelectTiles: this.getMultiSelectTiles(),
+      marquee: this.marquee,
+      viewOptions: { ...this.viewOptions },
+      canUndo: this.commands.canUndo,
+      canRedo: this.commands.canRedo,
+      undoLabel: this.commands.undoLabel,
+      redoLabel: this.commands.redoLabel,
+      dirtyCount: this.commands.dirtyCount,
+      dirtyPaths: this.commands.getDirtyPaths(),
+      statusMessage: this.statusMessage,
+      diagnostics: [...this.diagnostics],
+      contextMenu: this.contextMenu,
+    }
+  }
+
+  async refreshWorkspaceMeta(): Promise<void> {
+    const bridge = this.bindings.getDesktopEditor()
+    if (!bridge) return
+    try {
+      if (bridge.modWorkspaces) {
+        const mod = await bridge.modWorkspaces.ensureWritable()
+        this.activeModId = mod.id
+        this.activeModName = mod.name
+      }
+      const maps = await bridge.listMaps()
+      this.availableMaps = [...maps]
+    } catch {
+      /* optional in browser-only unit fixtures */
+    }
+    this.emit()
+  }
+
+  async enterEditorMode(): Promise<void> {
+    if (this.active) return
+    this.active = true
+    this.pieActive = false
+    this.simMode = 'paused'
+    this.hudWasHiddenBeforeEditor = this.bindings.isSpriteHudHidden()
+    this.bindings.setSpriteHudHidden(true)
+
+    await this.refreshWorkspaceMeta()
+
+    const authReply = await this.sendAuthority({ type: 'studio:set-sim-mode', mode: 'paused' })
+    if (!authReply) {
+      const client = this.getClient()
+      if (client?.setPaused) {
+        await client.setPaused(true).catch(() => {})
+      }
+    }
+
+    this.attachToScene()
+    this.applyViewOptionsToScene()
+    this.statusMessage = `WorldEd Studio active — ${this.getMapId()}${this.activeModName ? ` [${this.activeModName}]` : ''}`
+    this.emit()
+  }
+
+  async exitEditorMode(): Promise<void> {
+    if (!this.active && !this.pieActive) return
+    this.active = false
+    this.pieActive = false
+    this.simMode = 'playtest'
+    this.contextMenu = null
+    this.marquee = null
+    this.activeDock = 'none'
+    this.detachFromScene()
+    this.bindings.setSpriteHudHidden(this.hudWasHiddenBeforeEditor)
+
+    const client = this.getClient()
+    const vp = client?.scene?.renderer?.viewport
+    if (vp) {
+      vp.scale?.set?.(1, 1)
+      vp.rotation = 0
+    }
+    await this.sendAuthority({ type: 'studio:set-sim-mode', mode: 'playtest' })
+    if (client?.setPaused) {
+      await client.setPaused(false).catch(() => {})
+    }
+    this.statusMessage = 'Exited WorldEd Studio'
+    this.emit()
+  }
+
+  async toggleEditorMode(): Promise<void> {
+    if (this.active || this.pieActive) {
+      await this.exitEditorMode()
+    } else {
+      await this.enterEditorMode()
+    }
+  }
+
+  async stepSimulationTick(): Promise<void> {
+    const reply = await this.sendAuthority({ type: 'studio:set-sim-mode', mode: 'step' })
+    this.statusMessage = reply?.ok
+      ? `Stepped 1 authoritative tick (rev ${reply.status?.revision ?? 0})`
+      : 'Stepped simulation tick'
+    this.emit()
+  }
+
+  setTab(tab: EditorTabId): void {
+    this.activeTab = tab
+    this.emit()
+  }
+
+  setActiveDock(dock: EditorDockId): void {
+    this.activeDock = this.activeDock === dock ? 'none' : dock
+    this.emit()
+  }
+
+  setTool(tool: EditorToolId): void {
+    this.activeTool = tool
+    this.contextMenu = null
+    this.statusMessage = `Tool: ${tool}`
+    this.emit()
+  }
+
+  setBrushSize(size: 1 | 2 | 3 | 5): void {
+    this.brushSize = size
+    this.emit()
+  }
+
+  setRoofPiece(piece: number): void {
+    this.roofPiece = Math.max(0, Math.min(12, Math.trunc(piece)))
+    this.emit()
+  }
+
+  setWallAutoJunction(enabled: boolean): void {
+    this.wallAutoJunction = Boolean(enabled)
+    this.statusMessage = `Wall Auto-Junction: ${this.wallAutoJunction ? 'ON' : 'OFF'}`
+    this.emit()
+  }
+
+  rotatePlacementOrSelection(deltaSteps = 1): void {
+    this.placementRotation = (((this.placementRotation + deltaSteps) % 8) + 8) % 8
+    if (this.selection?.kind === 'entity' && this.selection.id) {
+      const nextRot = ((((this.selection.rotation ?? 0) + deltaSteps) % 8) + 8) % 8
+      this.updateSelectedProperty('Base.rotation', nextRot)
+      return
+    }
+    this.statusMessage = `Placement facing: ${this.placementRotation}`
+    this.emit()
+  }
+
+  setSelectedBrush(brush: EditorPaletteBrush | null): void {
+    this.selectedBrush = brush
+    if (brush) {
+      if (brush.kind === 'tile') this.activeTool = 'tile-paint'
+      else if (brush.kind === 'roof') this.activeTool = 'roof-paint'
+      else if (brush.kind === 'light') this.activeTool = 'light-place'
+      else if (brush.kind === 'prototype') {
+        this.activeTool = brush.subType === 'Wall' ? 'wall-place' : 'entity-place'
+      } else if (brush.kind === 'script') this.activeTool = 'tilescript-place'
+      this.statusMessage = `Selected ${brush.kind}: ${brush.name}`
+    }
+    this.emit()
+  }
+
+  setProjection(mode: EditorProjectionMode): void {
+    this.projection = mode
+    const vp = this.getClient()?.scene?.renderer?.viewport
+    if (vp) {
+      const cx = vp.center?.x
+      const cy = vp.center?.y
+      if (mode === 'top-down') {
+        this.zoom = Math.min(this.zoom, 0.55)
+        vp.scale?.set?.(this.zoom, this.zoom * 1.5)
+      } else {
+        if (this.zoom < 0.6) this.zoom = 1
+        vp.scale?.set?.(this.zoom, this.zoom)
+      }
+      if (typeof vp.moveCenter === 'function' && Number.isFinite(cx) && Number.isFinite(cy)) {
+        vp.moveCenter(cx, cy)
+      }
+    }
+    this.statusMessage = `Projection: ${mode}`
+    this.emit()
+  }
+
+  setZoom(nextZoom: number): void {
+    this.zoom = Math.max(0.2, Math.min(4.0, Math.round(nextZoom * 100) / 100))
+    const vp = this.getClient()?.scene?.renderer?.viewport
+    if (vp) {
+      const cx = vp.center?.x
+      const cy = vp.center?.y
+      const sy = this.projection === 'top-down' ? this.zoom * 1.5 : this.zoom
+      vp.scale?.set?.(this.zoom, sy)
+      if (typeof vp.moveCenter === 'function' && Number.isFinite(cx) && Number.isFinite(cy)) {
+        vp.moveCenter(cx, cy)
+      }
+    }
+    this.emit()
+  }
+
+  zoomBy(factor: number): void {
+    this.setZoom(this.zoom * factor)
+  }
+
+  panBy(screenDx: number, screenDy: number): void {
+    const vp = this.getClient()?.scene?.renderer?.viewport
+    if (!vp) return
+    const scaleX = vp.scale?.x || 1
+    const scaleY = vp.scale?.y || 1
+    vp.x += screenDx
+    vp.y += screenDy
+    if (typeof vp.moveCenter === 'function' && Number.isFinite(vp.center?.x)) {
+      vp.moveCenter(vp.center.x - screenDx / scaleX, vp.center.y - screenDy / scaleY)
+    }
+    this.redrawOverlay()
+  }
+
+  jumpToTile(tx: number, ty: number): void {
+    const pt = this.tileToWorld(tx, ty)
+    const vp = this.getClient()?.scene?.renderer?.viewport
+    if (vp && typeof vp.moveCenter === 'function') {
+      vp.moveCenter(pt.x, pt.y)
+    }
+    this.cursorTile = [Math.max(0, Math.floor(tx)), Math.max(0, Math.floor(ty))]
+    this.statusMessage = `Jumped to tile [${this.cursorTile[0]}, ${this.cursorTile[1]}]`
+    this.emit()
+  }
+
+  async switchMap(targetMapId: string): Promise<boolean> {
+    const clean = targetMapId.trim()
+    if (!clean) return false
+    const reply = await this.sendAuthority({ type: 'studio:switch-map', mapId: clean })
+    this.statusMessage = reply?.ok ? `Switched active map to ${clean}` : `Requested map switch: ${clean}`
+    this.emit()
+    return Boolean(reply?.ok)
+  }
+
+  setViewOption<K extends keyof EditorViewOptions>(key: K, value: EditorViewOptions[K]): void {
+    this.viewOptions[key] = value
+    this.applyViewOptionsToScene()
+    this.emit()
+  }
+
+  toggleViewOption(key: keyof EditorViewOptions): void {
+    this.setViewOption(key, !this.viewOptions[key])
+  }
+
+  closeContextMenu(): void {
+    if (!this.contextMenu) return
+    this.contextMenu = null
+    this.emit()
+  }
+
+  undo(): void {
+    const cmd = this.commands.undo()
+    this.statusMessage = cmd ? `Undo: ${cmd.label}` : 'Nothing to undo'
+    this.emit()
+  }
+
+  redo(): void {
+    const cmd = this.commands.redo()
+    this.statusMessage = cmd ? `Redo: ${cmd.label}` : 'Nothing to redo'
+    this.emit()
+  }
+
+  private getLoadedSectors(): Sector[] {
+    const map = this.getActiveMap()
+    if (!map) return []
+    if (typeof map.getActiveSectors === 'function') return map.getActiveSectors()
+    if (map.loadedSectors) return [...map.loadedSectors.values()]
+    if (Array.isArray(map.sectors?.sectorsInGrid)) return [...map.sectors!.sectorsInGrid]
+    if (typeof map.sectors?.values === 'function') return [...map.sectors.values()]
+    return []
+  }
+
+  private getSectorAt(tx: number, ty: number): Sector | null {
+    const map = this.getActiveMap()
+    if (!map) return null
+    const sx = Math.floor(tx / Sector.Width)
+    const sy = Math.floor(ty / Sector.Height)
+    if (map.loadedSectors?.has(Sector.makeId(sx, sy))) {
+      return map.loadedSectors.get(Sector.makeId(sx, sy)) ?? null
+    }
+    const getter = map.sectors?.get
+    if (typeof getter === 'function') {
+      if (getter.length >= 2) {
+        return (getter.call(map.sectors, sx, sy) as Sector | null | undefined) ?? null
+      }
+      return (
+        (getter.call(map.sectors, Sector.makeId(sx, sy)) as Sector | null | undefined) ??
+        (getter.call(map.sectors, sx, sy) as Sector | null | undefined) ??
+        null
+      )
+    }
+    return null
+  }
+
+  private sectorRelPath(sx: number, sy: number): string {
+    return `${this.getMapId()}/Sector/${sx}/${sy}/Sector.json`
+  }
+
+  private applyTilePatchesLive(
+    patches: ReadonlyArray<{ sector: Sector; lx: number; ly: number; tile: Tile; relPath: string }>,
+  ): void {
+    const bySector = new Map<string, { sector: Sector; items: Array<{ lx: number; ly: number; tile: Tile }> }>()
+    for (const p of patches) {
+      if (p.sector.tiles?.[p.ly]) p.sector.tiles[p.ly]![p.lx] = { ...p.tile }
+      this.modifiedSectors.set(p.relPath, p.sector)
+      let bucket = bySector.get(p.sector.id)
+      if (!bucket) {
+        bucket = { sector: p.sector, items: [] }
+        bySector.set(p.sector.id, bucket)
+      }
+      bucket.items.push({ lx: p.lx, ly: p.ly, tile: p.tile })
+    }
+
+    const scene = this.getClient()?.scene
+    for (const { sector, items } of bySector.values()) {
+      void scene?.patchEditorSectorTiles?.(
+        sector.x,
+        sector.y,
+        items.map(it => ({
+          lx: it.lx,
+          ly: it.ly,
+          resourcePath: String(it.tile.resourcePath ?? 'Original/tile/drtBlk8a'),
+          name: String(it.tile.name ?? 'drtBlk8a'),
+          outdoor: typeof it.tile.outdoor === 'boolean' ? it.tile.outdoor : undefined,
+          blocked: typeof it.tile.blocked === 'boolean' ? it.tile.blocked : undefined,
+        })),
+      )
+      void this.sendAuthority({
+        type: 'editor:patch-sector',
+        mapId: this.getMapId(),
+        sectorX: sector.x,
+        sectorY: sector.y,
+        tiles: items.map(it => ({ lx: it.lx, ly: it.ly, tile: { ...it.tile } })),
+      })
+    }
+  }
+
+  paintTileAt(tx: number, ty: number, mergeKey?: string): void {
+    const brush = this.selectedBrush
+    const resourcePath = brush?.resourcePath ?? 'Original/tile/drtBlk8a'
+    const name = brush?.name ?? 'drtBlk8a'
+    const half = Math.floor(this.brushSize / 2)
+    type TileDiff = { key: string; sector: Sector; lx: number; ly: number; prev: Tile; next: Tile; relPath: string }
+    const diffMap = new Map<string, TileDiff>()
+
+    for (let dy = -half; dy <= half; dy++) {
+      for (let dx = -half; dx <= half; dx++) {
+        const x = tx + dx
+        const y = ty + dy
+        if (x < 0 || y < 0) continue
+        const sec = this.getSectorAt(x, y)
+        if (!sec) continue
+        const lx = x % Sector.Width
+        const ly = y % Sector.Height
+        const existing = sec.getTile(lx, ly)
+        if (!existing) continue
+        if (existing.resourcePath === resourcePath && existing.name === name) continue
+        const prev = { ...existing }
+        const next: Tile = { ...existing, resourcePath, name }
+        const key = `${sec.x}:${sec.y}:${lx}:${ly}`
+        diffMap.set(key, { key, sector: sec, lx, ly, prev, next, relPath: this.sectorRelPath(sec.x, sec.y) })
+      }
+    }
+    if (diffMap.size === 0) return
+
+    const createTileCommand = (
+      entries: Map<string, TileDiff>,
+    ): EditorCommand & { readonly _diffs: Map<string, TileDiff> } => ({
+      id: `tile-${Date.now()}-${Math.random()}`,
+      label: `Paint tile ${name}`,
+      mergeKey,
+      dirtyPaths: [...new Set([...entries.values()].map(p => p.relPath))],
+      _diffs: entries,
+      execute: () => {
+        this.applyTilePatchesLive([...entries.values()].map(e => ({ ...e, tile: e.next })))
+      },
+      undo: () => {
+        this.applyTilePatchesLive([...entries.values()].map(e => ({ ...e, tile: e.prev })))
+      },
+      merge: nextCmd => {
+        const other = nextCmd as EditorCommand & { readonly _diffs?: Map<string, TileDiff> }
+        if (!mergeKey || other.mergeKey !== mergeKey || !other._diffs) return false
+        for (const [k, d] of other._diffs) {
+          const existing = entries.get(k)
+          if (existing) {
+            entries.set(k, { ...existing, next: d.next })
+          } else {
+            entries.set(k, d)
+          }
+        }
+        return true
+      },
+    })
+
+    this.commands.execute(createTileCommand(diffMap))
+    this.statusMessage = `Painted ${diffMap.size} tile(s) with ${name}`
+    this.emit()
+  }
+
+  paintRoofAt(tx: number, ty: number, erase = false, mergeKey?: string): void {
+    const sec = this.getSectorAt(tx, ty)
+    if (!sec) return
+    const rx = Math.floor((tx % Sector.Width) / 4)
+    const ry = Math.floor((ty % Sector.Height) / 4)
+    const relPath = this.sectorRelPath(sec.x, sec.y)
+    const resourcePath =
+      this.selectedBrush?.kind === 'roof' && this.selectedBrush.resourcePath
+        ? this.selectedBrush.resourcePath
+        : 'Original/roof/rfsle1a'
+    const piece = this.selectedBrush?.roofPiece ?? this.roofPiece
+
+    const roofGrid = (Array.isArray(sec.roofs) ? sec.roofs : []) as Array<
+      Array<Record<string, unknown> | null> | undefined
+    >
+    const prevCell = roofGrid[ry]?.[rx] ? structuredClone(roofGrid[ry]![rx]!) : null
+    const nextCell = erase
+      ? null
+      : {
+          piece,
+          resource: {
+            type: 'Roof',
+            artIdentityVersion: 1,
+            resourcePath,
+            frame: piece,
+            stage: 'North',
+            rotation: 0,
+            palette: 0,
+            variant: 0,
+            flipped: false,
+            originalFlags: 0,
+          },
+        }
+
+    type RoofDiff = {
+      key: string
+      sector: Sector
+      rx: number
+      ry: number
+      prev: Record<string, unknown> | null
+      next: Record<string, unknown> | null
+      relPath: string
+    }
+    const entries = new Map<string, RoofDiff>([
+      [
+        `${sec.x}:${sec.y}:${rx}:${ry}`,
+        { key: `${sec.x}:${sec.y}:${rx}:${ry}`, sector: sec, rx, ry, prev: prevCell, next: nextCell, relPath },
+      ],
+    ])
+
+    const applyRoofs = (mode: 'next' | 'prev') => {
+      const roofLayer = this.getClient()?.scene?.roofLayer
+      for (const e of entries.values()) {
+        const val = mode === 'next' ? e.next : e.prev
+        this.modifiedSectors.set(e.relPath, e.sector)
+        void roofLayer?.patchEditorRoofCells?.(e.sector, [{ rx: e.rx, ry: e.ry, roof: val }])
+        void this.sendAuthority({
+          type: 'editor:patch-sector',
+          mapId: this.getMapId(),
+          sectorX: e.sector.x,
+          sectorY: e.sector.y,
+          roofs: [{ rx: e.rx, ry: e.ry, roof: val }],
+        })
+      }
+    }
+
+    const cmd: EditorCommand & { readonly _roofDiffs: Map<string, RoofDiff> } = {
+      id: `roof-${Date.now()}-${Math.random()}`,
+      label: erase ? 'Erase roof cell' : `Paint roof (${resourcePath.split('/').pop()} #${piece})`,
+      mergeKey,
+      dirtyPaths: [relPath],
+      _roofDiffs: entries,
+      execute: () => applyRoofs('next'),
+      undo: () => applyRoofs('prev'),
+      merge: nextCmd => {
+        const other = nextCmd as EditorCommand & { readonly _roofDiffs?: Map<string, RoofDiff> }
+        if (!mergeKey || other.mergeKey !== mergeKey || !other._roofDiffs) return false
+        for (const [k, d] of other._roofDiffs) {
+          const ex = entries.get(k)
+          entries.set(k, ex ? { ...ex, next: d.next } : d)
+        }
+        return true
+      },
+    }
+    this.commands.execute(cmd)
+    this.viewOptions.roofs = true
+    this.statusMessage = erase
+      ? `Erased roof cell [${rx}, ${ry}]`
+      : `Painted 4×4 roof cell [${rx}, ${ry}] (piece ${piece})`
+    this.emit()
+  }
+
+  toggleBlockerAt(tx: number, ty: number, forceValue?: boolean, mergeKey?: string): void {
+    const half = Math.floor(this.brushSize / 2)
+    type BlockerDiff = { key: string; sector: Sector; lx: number; ly: number; prev: Tile; next: Tile; relPath: string }
+    const diffs = new Map<string, BlockerDiff>()
+
+    for (let dy = -half; dy <= half; dy++) {
+      for (let dx = -half; dx <= half; dx++) {
+        const x = tx + dx
+        const y = ty + dy
+        if (x < 0 || y < 0) continue
+        const sec = this.getSectorAt(x, y)
+        if (!sec) continue
+        const lx = x % Sector.Width
+        const ly = y % Sector.Height
+        const existing = sec.getTile(lx, ly)
+        if (!existing) continue
+        const prevBlocked = Boolean(existing.blocked)
+        const nextBlocked = forceValue !== undefined ? forceValue : !prevBlocked
+        if (prevBlocked === nextBlocked) continue
+        const key = `${sec.x}:${sec.y}:${lx}:${ly}`
+        diffs.set(key, {
+          key,
+          sector: sec,
+          lx,
+          ly,
+          prev: { ...existing, blocked: prevBlocked },
+          next: { ...existing, blocked: nextBlocked },
+          relPath: this.sectorRelPath(sec.x, sec.y),
+        })
+      }
+    }
+    if (diffs.size === 0) return
+
+    const cmd: EditorCommand & { readonly _blockerDiffs: Map<string, BlockerDiff> } = {
+      id: `blocker-${Date.now()}`,
+      label: 'Paint tile blockers',
+      mergeKey,
+      dirtyPaths: [...new Set([...diffs.values()].map(p => p.relPath))],
+      _blockerDiffs: diffs,
+      execute: () => this.applyTilePatchesLive([...diffs.values()].map(d => ({ ...d, tile: d.next }))),
+      undo: () => this.applyTilePatchesLive([...diffs.values()].map(d => ({ ...d, tile: d.prev }))),
+      merge: nextCmd => {
+        const other = nextCmd as EditorCommand & { readonly _blockerDiffs?: Map<string, BlockerDiff> }
+        if (!mergeKey || other.mergeKey !== mergeKey || !other._blockerDiffs) return false
+        for (const [k, d] of other._blockerDiffs) {
+          const ex = diffs.get(k)
+          diffs.set(k, ex ? { ...ex, next: d.next } : d)
+        }
+        return true
+      },
+    }
+    this.commands.execute(cmd)
+    this.viewOptions.tileBlockers = true
+    this.statusMessage = `Updated tile blocker on ${diffs.size} tile(s)`
+    this.emit()
+  }
+
+  fillSectorAt(tx: number, ty: number, resourcePath: string, name: string): void {
+    const sec = this.getSectorAt(tx, ty)
+    if (!sec || !sec.tiles) return
+    const relPath = this.sectorRelPath(sec.x, sec.y)
+    const snapshot = sec.tiles.map(row => row.map(t => (t ? { ...t } : t)))
+
+    const applyGrid = (grid: (Tile | null | undefined)[][]) => {
+      sec.tiles = grid.map(row => row.map(t => (t ? { ...t } : t)))
+      this.modifiedSectors.set(relPath, sec)
+      const patches: Array<{ lx: number; ly: number; resourcePath: string; name: string }> = []
+      for (let ly = 0; ly < sec.tiles.length; ly++) {
+        const row = sec.tiles[ly]
+        if (!row) continue
+        for (let lx = 0; lx < row.length; lx++) {
+          const tile = row[lx]
+          if (tile)
+            patches.push({
+              lx,
+              ly,
+              resourcePath: String(tile.resourcePath ?? resourcePath),
+              name: String(tile.name ?? name),
+            })
+        }
+      }
+      void this.getClient()?.scene?.patchEditorSectorTiles?.(sec.x, sec.y, patches)
+    }
+
+    const filled = snapshot.map(row => row.map(t => (t ? { ...t, resourcePath, name } : t)))
+
+    this.commands.execute({
+      id: `fill-sector-${sec.id}-${Date.now()}`,
+      label: `Fill sector [${sec.x},${sec.y}] with ${name}`,
+      dirtyPaths: [relPath],
+      execute: () => applyGrid(filled),
+      undo: () => applyGrid(snapshot),
+    })
+    this.statusMessage = `Filled sector [${sec.x}, ${sec.y}] with ${name}`
+    this.emit()
+  }
+
+  private hasWallAtTile(tx: number, ty: number): boolean {
+    for (const ent of this.placedEntities.values()) {
+      if (ent.subType === 'Wall' && ent.tileX === tx && ent.tileY === ty) return true
+    }
+    const sec = this.getSectorAt(tx, ty)
+    if (sec?.entities) {
+      for (const [id, ent] of sec.entities) {
+        if (this.deletedEntities.has(id)) continue
+        const base = (ent as { base?: { type?: string; location?: { x: number; y: number } } })?.base
+        if (base?.type === 'Wall' && base.location?.x === tx && base.location?.y === ty) return true
+      }
+    }
+    return false
+  }
+
+  private syncPlacedEntityVisualAndAuthority(uuid: string, entry: PlacedEntityEntry): void {
+    const label = `${entry.subType} #${entry.prototypeId}`
+    this.getClient()?.scene?.upsertEditorEntityMarker?.(uuid, {
+      subType: entry.subType,
+      label,
+      tileX: entry.tileX,
+      tileY: entry.tileY,
+      offsetX: entry.offsetX,
+      offsetY: entry.offsetY,
+      rotation: entry.rotation,
+    })
+    void this.sendAuthority({
+      type: 'editor:spawn-entity',
+      entityId: uuid,
+      subType: entry.subType,
+      prototypeId: entry.prototypeId,
+      tile: [entry.tileX, entry.tileY],
+      offset: [entry.offsetX, entry.offsetY],
+      rotation: entry.rotation,
+      doc: entry.doc,
+    })
+  }
+
+  placeEntityAt(tx: number, ty: number, brush?: EditorPaletteBrush | null): void {
+    const target = brush ?? this.selectedBrush
+    if (!target || target.kind !== 'prototype') {
+      this.statusMessage = 'Select a prototype from the palette first'
+      this.emit()
+      return
+    }
+    const subType = target.subType ?? 'Scenery'
+    if (subType === 'Wall' && this.hasWallAtTile(tx, ty)) return
+
+    const sx = Math.floor(tx / Sector.Width)
+    const sy = Math.floor(ty / Sector.Height)
+    const uuid = makeUuid()
+    const baseProtoId = target.prototypeId ?? 0
+    let rotation = this.placementRotation
+    const protoId = baseProtoId
+    let junctionRole: string | undefined
+
+    if (subType === 'Wall' && this.wallAutoJunction) {
+      const simulatedHasWall = (x: number, y: number) => (x === tx && y === ty) || this.hasWallAtTile(x, y)
+      const solved = solveWallNeighborhood([[tx, ty]], simulatedHasWall)
+      const center = solved.find(s => s.tile[0] === tx && s.tile[1] === ty)
+      if (center) {
+        rotation = center.junction.rotation
+        junctionRole = center.junction.role
+      }
+    }
+
+    const relPath = `${this.getMapId()}/Sector/${sx}/${sy}/${subType}/${uuid}.json`
+    const doc: Record<string, unknown> = {
+      Base: {
+        id: uuid,
+        type: subType,
+        prototype: protoId,
+        location: [tx, ty],
+        offset: [0, 0],
+        rotation,
+        flags: [],
+      },
+      ...(junctionRole ? { Wall: { styleId: target.name, junctionRole } } : {}),
+    }
+
+    const entry: PlacedEntityEntry = {
+      relPath,
+      subType,
+      prototypeId: protoId,
+      tileX: tx,
+      tileY: ty,
+      offsetX: 0,
+      offsetY: 0,
+      rotation,
+      isStockOverride: false,
+      doc,
+    }
+
+    this.commands.execute({
+      id: `place-entity-${uuid}`,
+      label: `Place ${subType} #${protoId || uuid.slice(0, 6)}`,
+      dirtyPaths: [relPath],
+      execute: () => {
+        this.placedEntities.set(uuid, entry)
+        this.deletedEntities.delete(uuid)
+        if (subType === 'Wall' && this.wallAutoJunction) {
+          this.refreshNeighborWallJunctions(tx, ty)
+        }
+        this.syncPlacedEntityVisualAndAuthority(uuid, entry)
+        this.multiSelectedIds.clear()
+        this.multiSelectedIds.add(uuid)
+        this.selection = {
+          kind: 'entity',
+          id: uuid,
+          selectedIds: [uuid],
+          label: `${subType} #${protoId || uuid.slice(0, 6)}`,
+          entityType: subType,
+          tileX: tx,
+          tileY: ty,
+          sectorX: sx,
+          sectorY: sy,
+          rotation,
+          data: structuredClone(entry.doc),
+        }
+      },
+      undo: () => {
+        this.placedEntities.delete(uuid)
+        this.getClient()?.scene?.removeEditorEntityMarker?.(uuid)
+        void this.sendAuthority({ type: 'editor:delete-entities', entityIds: [uuid] })
+        if (subType === 'Wall' && this.wallAutoJunction) {
+          this.refreshNeighborWallJunctions(tx, ty)
+        }
+        if (this.selection?.id === uuid) this.selection = null
+      },
+    })
+    this.statusMessage = `Placed ${subType} at [${tx}, ${ty}]`
+    this.emit()
+  }
+
+  private refreshNeighborWallJunctions(tx: number, ty: number): void {
+    const solved = solveWallNeighborhood([[tx, ty]], (x, y) => this.hasWallAtTile(x, y))
+    for (const item of solved) {
+      for (const [id, ent] of this.placedEntities) {
+        if (ent.subType === 'Wall' && ent.tileX === item.tile[0] && ent.tileY === item.tile[1]) {
+          ent.rotation = item.junction.rotation
+          ;(ent.doc.Base as Record<string, unknown>).rotation = item.junction.rotation
+          ent.doc.Wall = { ...(ent.doc.Wall as Record<string, unknown> | undefined), junctionRole: item.junction.role }
+          this.syncPlacedEntityVisualAndAuthority(id, ent)
+        }
+      }
+    }
+  }
+
+  moveSelectedEntitiesBy(dx: number, dy: number, mergeKey?: string): void {
+    if (dx === 0 && dy === 0) return
+    const ids =
+      this.multiSelectedIds.size > 0
+        ? [...this.multiSelectedIds]
+        : this.selection?.kind === 'entity' && this.selection.id
+          ? [this.selection.id]
+          : []
+    if (ids.length === 0) return
+
+    type MoveItem = {
+      id: string
+      entry: PlacedEntityEntry
+      from: [number, number]
+      to: [number, number]
+      oldPath: string
+      newPath: string
+    }
+    const moves: MoveItem[] = []
+    for (const id of ids) {
+      let entry = this.placedEntities.get(id)
+      if (!entry && this.selection?.id === id) {
+        entry = this.promoteSelectionToPlacedOverride()
+      }
+      if (!entry) continue
+      const toX = Math.max(0, entry.tileX + dx)
+      const toY = Math.max(0, entry.tileY + dy)
+      const newSx = Math.floor(toX / Sector.Width)
+      const newSy = Math.floor(toY / Sector.Height)
+      const newPath = `${this.getMapId()}/Sector/${newSx}/${newSy}/${entry.subType}/${id}.json`
+      moves.push({
+        id,
+        entry,
+        from: [entry.tileX, entry.tileY],
+        to: [toX, toY],
+        oldPath: entry.relPath,
+        newPath,
+      })
+    }
+    if (moves.length === 0) return
+
+    const applyMoves = (dir: 'to' | 'from') => {
+      for (const m of moves) {
+        const [x, y] = dir === 'to' ? m.to : m.from
+        m.entry.tileX = x
+        m.entry.tileY = y
+        m.entry.relPath = dir === 'to' ? m.newPath : m.oldPath
+        if (m.entry.doc.Base && typeof m.entry.doc.Base === 'object') {
+          ;(m.entry.doc.Base as Record<string, unknown>).location = [x, y]
+        }
+        this.syncPlacedEntityVisualAndAuthority(m.id, m.entry)
+        if (this.selection?.id === m.id) {
+          this.selection = {
+            ...this.selection,
+            tileX: x,
+            tileY: y,
+            sectorX: Math.floor(x / Sector.Width),
+            sectorY: Math.floor(y / Sector.Height),
+            data: structuredClone(m.entry.doc),
+          }
+        }
+      }
+    }
+
+    const cmd: EditorCommand & { _moves: MoveItem[] } = {
+      id: `move-${Date.now()}`,
+      label: `Move ${moves.length} object(s)`,
+      mergeKey,
+      dirtyPaths: [...new Set(moves.flatMap(m => [m.oldPath, m.newPath]))],
+      _moves: moves,
+      execute: () => applyMoves('to'),
+      undo: () => applyMoves('from'),
+      merge: nextCmd => {
+        const other = nextCmd as EditorCommand & { _moves?: MoveItem[] }
+        if (!mergeKey || other.mergeKey !== mergeKey || !other._moves) return false
+        for (const om of other._moves) {
+          const ex = moves.find(m => m.id === om.id)
+          if (ex) {
+            ex.to = om.to
+            ex.newPath = om.newPath
+          }
+        }
+        return true
+      },
+    }
+    this.commands.execute(cmd)
+    this.statusMessage = `Moved ${moves.length} object(s) to [${moves[0]!.to[0]}, ${moves[0]!.to[1]}]`
+    this.emit()
+  }
+
+  duplicateSelection(): void {
+    if (!this.selection || this.selection.kind !== 'entity') return
+    const src = this.selection.data
+    const base = (src.Base as Record<string, unknown> | undefined) ?? {}
+    const subType = this.selection.entityType ?? String(base.type ?? 'Scenery')
+    const protoId = Number(base.prototype ?? 0)
+    const tx = this.selection.tileX + 1
+    const ty = this.selection.tileY
+    const sx = Math.floor(tx / Sector.Width)
+    const sy = Math.floor(ty / Sector.Height)
+    const uuid = makeUuid()
+    const relPath = `${this.getMapId()}/Sector/${sx}/${sy}/${subType}/${uuid}.json`
+    const clonedDoc = structuredClone(src)
+    clonedDoc.Base = {
+      ...(clonedDoc.Base as Record<string, unknown> | undefined),
+      id: uuid,
+      location: [tx, ty],
+    }
+    const entry: PlacedEntityEntry = {
+      relPath,
+      subType,
+      prototypeId: protoId,
+      tileX: tx,
+      tileY: ty,
+      offsetX: 0,
+      offsetY: 0,
+      rotation: this.selection.rotation ?? 0,
+      isStockOverride: false,
+      doc: clonedDoc,
+    }
+    this.commands.execute({
+      id: `dup-${uuid}`,
+      label: `Duplicate ${this.selection.label}`,
+      dirtyPaths: [relPath],
+      execute: () => {
+        this.placedEntities.set(uuid, entry)
+        this.syncPlacedEntityVisualAndAuthority(uuid, entry)
+        this.multiSelectedIds.clear()
+        this.multiSelectedIds.add(uuid)
+        this.selection = {
+          kind: 'entity',
+          id: uuid,
+          selectedIds: [uuid],
+          label: `${subType} #${protoId} (Copy)`,
+          entityType: subType,
+          tileX: tx,
+          tileY: ty,
+          sectorX: sx,
+          sectorY: sy,
+          rotation: entry.rotation,
+          data: structuredClone(clonedDoc),
+        }
+      },
+      undo: () => {
+        this.placedEntities.delete(uuid)
+        this.getClient()?.scene?.removeEditorEntityMarker?.(uuid)
+        void this.sendAuthority({ type: 'editor:delete-entities', entityIds: [uuid] })
+        if (this.selection?.id === uuid) this.selection = null
+      },
+    })
+    this.statusMessage = `Duplicated ${subType} to [${tx}, ${ty}]`
+    this.emit()
+  }
+
+  private promoteSelectionToPlacedOverride(): PlacedEntityEntry | undefined {
+    const sel = this.selection
+    if (!sel || sel.kind !== 'entity' || !sel.id) return undefined
+    const existing = this.placedEntities.get(sel.id)
+    if (existing) return existing
+    const subType = sel.entityType ?? 'Scenery'
+    const base = (sel.data.Base as Record<string, unknown> | undefined) ?? {}
+    const relPath = `${this.getMapId()}/Sector/${sel.sectorX}/${sel.sectorY}/${subType}/${sel.id}.json`
+    const entry: PlacedEntityEntry = {
+      relPath,
+      subType,
+      prototypeId: Number(base.prototype ?? 0),
+      tileX: sel.tileX,
+      tileY: sel.tileY,
+      offsetX: Array.isArray(base.offset) ? Number(base.offset[0] ?? 0) : 0,
+      offsetY: Array.isArray(base.offset) ? Number(base.offset[1] ?? 0) : 0,
+      rotation: sel.rotation ?? Number(base.rotation ?? 0),
+      isStockOverride: true,
+      doc: structuredClone(sel.data),
+    }
+    this.placedEntities.set(sel.id, entry)
+    return entry
+  }
+
+  toggleWaypointAt(tx: number, ty: number): void {
+    if (!this.selection || this.selection.kind !== 'entity') {
+      this.statusMessage = 'Select an NPC first to edit patrol waypoints'
+      this.emit()
+      return
+    }
+    const current = [...this.getSelectedNpcWaypoints()]
+    const existingIdx = current.findIndex(([wx, wy]) => wx === tx && wy === ty)
+    if (existingIdx !== -1) {
+      current.splice(existingIdx, 1)
+    } else {
+      current.push([tx, ty])
+    }
+    this.updateSelectedProperty(
+      'Npc.waypoints',
+      current.map(pt => [pt[0], pt[1]]),
+    )
+    if (this.selection.id) {
+      void this.sendAuthority({
+        type: 'editor:update-navigation',
+        mapId: this.getMapId(),
+        waypoints: { entityId: this.selection.id, points: current },
+      })
+    }
+    this.statusMessage =
+      existingIdx !== -1
+        ? `Removed waypoint [${tx}, ${ty}] (${current.length} total)`
+        : `Added waypoint #${current.length} at [${tx}, ${ty}]`
+    this.emit()
+  }
+
+  placeLightAt(tx: number, ty: number, rgb: readonly [number, number, number] = [255, 224, 160]): void {
+    const sec = this.getSectorAt(tx, ty)
+    const sx = Math.floor(tx / Sector.Width)
+    const sy = Math.floor(ty / Sector.Height)
+    const relPath = this.sectorRelPath(sx, sy)
+    const id = `light-${makeUuid().slice(0, 8)}`
+    const record: EditorLightRecord = {
+      id,
+      location: [tx, ty],
+      offset: [0, 0],
+      rgb,
+      flags: 0,
+      resourcePath: this.selectedBrush?.resourcePath ?? 'Original/light/largelight',
+    }
+    const secLight = {
+      resource: {
+        type: 'Light',
+        artIdentityVersion: 1,
+        resourcePath: record.resourcePath,
+        frame: 0,
+        stage: 'North',
+        rotation: 0,
+        palette: 0,
+        variant: 0,
+        flipped: false,
+        originalFlags: 0,
+      },
+      location: [tx, ty],
+      offset: [0, 0],
+      flags: 0,
+      rgb: [...rgb],
+      color: `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 1)`,
+      tintColor: ((rgb[0] & 0xff) << 16) | ((rgb[1] & 0xff) << 8) | (rgb[2] & 0xff),
+    }
+
+    this.commands.execute({
+      id: `place-light-${id}`,
+      label: `Place light at [${tx}, ${ty}]`,
+      dirtyPaths: [relPath],
+      execute: () => {
+        this.placedLights.push(record)
+        if (sec) {
+          sec.lights = Array.isArray(sec.lights) ? [...sec.lights, secLight] : [secLight]
+          this.modifiedSectors.set(relPath, sec)
+          void this.sendAuthority({
+            type: 'editor:patch-sector',
+            mapId: this.getMapId(),
+            sectorX: sx,
+            sectorY: sy,
+            lights: sec.lights,
+          })
+        }
+        this.selection = {
+          kind: 'light',
+          id,
+          label: `Light @ [${tx}, ${ty}]`,
+          tileX: tx,
+          tileY: ty,
+          sectorX: sx,
+          sectorY: sy,
+          data: { ...record },
+        }
+      },
+      undo: () => {
+        this.placedLights = this.placedLights.filter(l => l.id !== id)
+        if (sec && Array.isArray(sec.lights)) {
+          sec.lights = sec.lights.filter(l => l !== secLight)
+          this.modifiedSectors.set(relPath, sec)
+        }
+        if (this.selection?.id === id) this.selection = null
+      },
+    })
+    this.statusMessage = `Placed light at [${tx}, ${ty}]`
+    this.emit()
+  }
+
+  placeJumpPointAt(tx: number, ty: number, destMapId?: string, dest?: readonly [number, number]): void {
+    const id = `jmp-${makeUuid().slice(0, 8)}`
+    const record: EditorJumpPointRecord = {
+      id,
+      source: [tx, ty],
+      destMapId: destMapId ?? this.getMapId(),
+      dest: dest ?? [tx, ty],
+      flags: 0,
+    }
+    const relPath = `rules/EditorJumpPoints.${this.getMapId()}.json`
+
+    this.commands.execute({
+      id: `place-jmp-${id}`,
+      label: `Place jump point at [${tx}, ${ty}]`,
+      dirtyPaths: [relPath],
+      execute: () => {
+        this.jumpPoints = [...this.jumpPoints, record]
+        this.selection = {
+          kind: 'jumppoint',
+          id,
+          label: `Jump Point → ${record.destMapId} [${record.dest[0]},${record.dest[1]}]`,
+          tileX: tx,
+          tileY: ty,
+          sectorX: Math.floor(tx / Sector.Width),
+          sectorY: Math.floor(ty / Sector.Height),
+          data: { ...record },
+        }
+      },
+      undo: () => {
+        this.jumpPoints = this.jumpPoints.filter(j => j.id !== id)
+        if (this.selection?.id === id) this.selection = null
+      },
+    })
+    this.statusMessage = `Placed jump point at [${tx}, ${ty}]`
+    this.emit()
+  }
+
+  placeTileScriptAt(tx: number, ty: number, scriptId = '00000'): void {
+    const id = `ts-${makeUuid().slice(0, 8)}`
+    const record: EditorTileScriptRecord = { id, tile: [tx, ty], scriptId, flags: 0 }
+    const relPath = `rules/EditorTileScripts.${this.getMapId()}.json`
+
+    this.commands.execute({
+      id: `place-ts-${id}`,
+      label: `Attach tile script ${scriptId}`,
+      dirtyPaths: [relPath],
+      execute: () => {
+        this.tileScripts = [...this.tileScripts, record]
+        this.selection = {
+          kind: 'tilescript',
+          id,
+          label: `Tile Script ${scriptId} @ [${tx},${ty}]`,
+          tileX: tx,
+          tileY: ty,
+          sectorX: Math.floor(tx / Sector.Width),
+          sectorY: Math.floor(ty / Sector.Height),
+          data: { ...record },
+        }
+      },
+      undo: () => {
+        this.tileScripts = this.tileScripts.filter(t => t.id !== id)
+        if (this.selection?.id === id) this.selection = null
+      },
+    })
+    this.statusMessage = `Attached tile script ${scriptId} at [${tx}, ${ty}]`
+    this.emit()
+  }
+
+  updateSelectedProperty(pathKey: string, value: unknown): void {
+    const sel = this.selection
+    if (!sel) return
+    const prevData = structuredClone(sel.data)
+    const nextData = structuredClone(sel.data)
+
+    const keys = pathKey.split('.')
+    let cursor: Record<string, unknown> = nextData
+    for (let i = 0; i < keys.length - 1; i++) {
+      const k = keys[i]!
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') return
+      if (!cursor[k] || typeof cursor[k] !== 'object' || Array.isArray(cursor[k])) cursor[k] = {}
+      cursor = cursor[k] as Record<string, unknown>
+    }
+    const leaf = keys[keys.length - 1]!
+    if (leaf === '__proto__' || leaf === 'constructor' || leaf === 'prototype') return
+    cursor[leaf] = value
+
+    const entityEntry =
+      sel.kind === 'entity'
+        ? ((sel.id ? this.placedEntities.get(sel.id) : undefined) ?? this.promoteSelectionToPlacedOverride())
+        : undefined
+    const dirtyPath =
+      entityEntry?.relPath ??
+      (sel.kind === 'jumppoint'
+        ? `rules/EditorJumpPoints.${this.getMapId()}.json`
+        : sel.kind === 'tilescript'
+          ? `rules/EditorTileScripts.${this.getMapId()}.json`
+          : this.sectorRelPath(sel.sectorX, sel.sectorY))
+
+    this.commands.execute({
+      id: `prop-${sel.id ?? 'sel'}-${Date.now()}`,
+      label: `Edit ${pathKey}`,
+      dirtyPaths: [dirtyPath],
+      execute: () => {
+        if (entityEntry && sel.id) {
+          entityEntry.doc = structuredClone(nextData)
+          const base = nextData.Base as
+            | { location?: [number, number]; offset?: [number, number]; rotation?: number }
+            | undefined
+          if (Array.isArray(base?.location) && base.location.length >= 2) {
+            entityEntry.tileX = Math.max(0, Math.floor(Number(base.location[0])))
+            entityEntry.tileY = Math.max(0, Math.floor(Number(base.location[1])))
+          }
+          if (Array.isArray(base?.offset) && base.offset.length >= 2) {
+            entityEntry.offsetX = Math.trunc(Number(base.offset[0]))
+            entityEntry.offsetY = Math.trunc(Number(base.offset[1]))
+          }
+          if (typeof base?.rotation === 'number') {
+            entityEntry.rotation = ((Math.trunc(base.rotation) % 8) + 8) % 8
+          }
+          this.syncPlacedEntityVisualAndAuthority(sel.id, entityEntry)
+          void this.sendAuthority({ type: 'editor:update-entity-components', entityId: sel.id, patch: nextData })
+        } else if (sel.kind === 'jumppoint' && sel.id) {
+          this.jumpPoints = this.jumpPoints.map(j =>
+            j.id === sel.id ? (nextData as unknown as EditorJumpPointRecord) : j,
+          )
+        } else if (sel.kind === 'tilescript' && sel.id) {
+          this.tileScripts = this.tileScripts.map(t =>
+            t.id === sel.id ? (nextData as unknown as EditorTileScriptRecord) : t,
+          )
+        } else if (sel.kind === 'light' && sel.id) {
+          this.placedLights = this.placedLights.map(l =>
+            l.id === sel.id ? (nextData as unknown as EditorLightRecord) : l,
+          )
+        }
+        this.selection = {
+          ...sel,
+          tileX: entityEntry ? entityEntry.tileX : sel.tileX,
+          tileY: entityEntry ? entityEntry.tileY : sel.tileY,
+          rotation: entityEntry ? entityEntry.rotation : sel.rotation,
+          data: structuredClone(nextData),
+        }
+      },
+      undo: () => {
+        if (entityEntry && sel.id) {
+          entityEntry.doc = structuredClone(prevData)
+          this.syncPlacedEntityVisualAndAuthority(sel.id, entityEntry)
+          void this.sendAuthority({ type: 'editor:update-entity-components', entityId: sel.id, patch: prevData })
+        }
+        this.selection = { ...sel, data: structuredClone(prevData) }
+      },
+    })
+    this.statusMessage = `Updated ${pathKey}`
+    this.emit()
+  }
+
+  recordDatabaseOverride(
+    domain: SparseOverrideDomain,
+    recordKey: string,
+    relPath: string,
+    prevPatch: Record<string, unknown> | null,
+    nextPatch: Record<string, unknown> | null,
+  ): void {
+    const key = `${domain}:${recordKey}`
+    this.commands.execute({
+      id: `db-${key}-${Date.now()}`,
+      label: nextPatch ? `Override ${domain}/${recordKey}` : `Revert ${domain}/${recordKey} to vanilla`,
+      dirtyPaths: [relPath],
+      execute: () => {
+        this.pendingDbOverrides.set(key, { domain, recordKey, relPath, patch: nextPatch })
+        void this.sendAuthority({ type: 'editor:apply-db-override', domain, recordKey, patch: nextPatch })
+      },
+      undo: () => {
+        this.pendingDbOverrides.set(key, { domain, recordKey, relPath, patch: prevPatch })
+        void this.sendAuthority({ type: 'editor:apply-db-override', domain, recordKey, patch: prevPatch })
+      },
+    })
+    this.statusMessage = nextPatch ? `Queued sparse override: ${relPath}` : `Reverted override: ${relPath}`
+    this.emit()
+  }
+
+  deleteSelection(): void {
+    const sel = this.selection
+    if (!sel || !sel.id) return
+    const id = sel.id
+
+    if (sel.kind === 'entity') {
+      const existingPlaced = this.placedEntities.get(id)
+      const subType = existingPlaced?.subType ?? sel.entityType ?? 'Scenery'
+      const relPath =
+        existingPlaced?.relPath ?? `${this.getMapId()}/Sector/${sel.sectorX}/${sel.sectorY}/${subType}/${id}.json`
+      const isStock = !existingPlaced || existingPlaced.isStockOverride
+
+      this.commands.execute({
+        id: `del-entity-${id}`,
+        label: `Delete ${sel.label}`,
+        dirtyPaths: [relPath],
+        execute: () => {
+          this.placedEntities.delete(id)
+          this.deletedEntities.set(id, { relPath, recordTombstone: isStock })
+          this.multiSelectedIds.delete(id)
+          this.getClient()?.scene?.removeEditorEntityMarker?.(id)
+          void this.sendAuthority({ type: 'editor:delete-entities', entityIds: [id] })
+          this.selection = null
+        },
+        undo: () => {
+          if (existingPlaced) {
+            this.placedEntities.set(id, existingPlaced)
+            this.syncPlacedEntityVisualAndAuthority(id, existingPlaced)
+          }
+          this.deletedEntities.delete(id)
+          this.selection = sel
+        },
+      })
+      this.statusMessage = `Deleted ${sel.label}`
+      this.emit()
+      return
+    }
+
+    if (sel.kind === 'jumppoint') {
+      const prev = this.jumpPoints.find(j => j.id === id)
+      if (!prev) return
+      const relPath = `rules/EditorJumpPoints.${this.getMapId()}.json`
+      this.commands.execute({
+        id: `del-jmp-${id}`,
+        label: 'Delete jump point',
+        dirtyPaths: [relPath],
+        execute: () => {
+          this.jumpPoints = this.jumpPoints.filter(j => j.id !== id)
+          this.selection = null
+        },
+        undo: () => {
+          this.jumpPoints = [...this.jumpPoints, prev]
+          this.selection = sel
+        },
+      })
+      this.emit()
+      return
+    }
+
+    if (sel.kind === 'tilescript') {
+      const prev = this.tileScripts.find(t => t.id === id)
+      if (!prev) return
+      const relPath = `rules/EditorTileScripts.${this.getMapId()}.json`
+      this.commands.execute({
+        id: `del-ts-${id}`,
+        label: 'Delete tile script',
+        dirtyPaths: [relPath],
+        execute: () => {
+          this.tileScripts = this.tileScripts.filter(t => t.id !== id)
+          this.selection = null
+        },
+        undo: () => {
+          this.tileScripts = [...this.tileScripts, prev]
+          this.selection = sel
+        },
+      })
+      this.emit()
+    }
+  }
+
+  async saveDirty(): Promise<{ savedFiles: number; skippedFiles: number }> {
+    const bridge = this.bindings.getDesktopEditor()
+    if (!bridge) {
+      this.statusMessage = 'Save requires the OpenArcanum Electron desktop host'
+      this.emit()
+      return { savedFiles: 0, skippedFiles: 0 }
+    }
+
+    if (bridge.modWorkspaces) {
+      const mod = await bridge.modWorkspaces.ensureWritable()
+      this.activeModId = mod.id
+      this.activeModName = mod.name
+    }
+
+    let savedFiles = 0
+    let skippedFiles = 0
+
+    for (const [relPath, sec] of this.modifiedSectors) {
+      const res = await bridge.writeJson(relPath, {
+        tiles: sec.tiles,
+        roofs: sec.roofs ?? Array.from({ length: 16 }, () => Array.from({ length: 16 }, () => null)),
+        lights: sec.lights ?? [],
+      })
+      if (res.written) savedFiles++
+      else skippedFiles++
+    }
+
+    for (const [, entry] of this.placedEntities) {
+      const res = await bridge.writeJson(entry.relPath, entry.doc)
+      if (res.written) savedFiles++
+      else skippedFiles++
+    }
+
+    for (const [, delInfo] of this.deletedEntities) {
+      const res = await bridge.deleteFile(delInfo.relPath, delInfo.recordTombstone)
+      if (res.deleted || delInfo.recordTombstone) savedFiles++
+    }
+
+    for (const [, dbOv] of this.pendingDbOverrides) {
+      if (dbOv.patch === null) {
+        const res = await bridge.deleteFile(dbOv.relPath, false)
+        if (res.deleted) savedFiles++
+      } else {
+        const res = await bridge.writeJson(dbOv.relPath, dbOv.patch)
+        if (res.written) savedFiles++
+        else skippedFiles++
+      }
+    }
+
+    if (this.jumpPoints.length > 0) {
+      const res = await bridge.writeJson(`rules/EditorJumpPoints.${this.getMapId()}.json`, {
+        mapId: this.getMapId(),
+        jumpPoints: this.jumpPoints,
+      })
+      if (res.written) savedFiles++
+      else skippedFiles++
+    }
+
+    if (this.tileScripts.length > 0) {
+      const res = await bridge.writeJson(`rules/EditorTileScripts.${this.getMapId()}.json`, {
+        mapId: this.getMapId(),
+        tileScripts: this.tileScripts,
+      })
+      if (res.written) savedFiles++
+      else skippedFiles++
+    }
+
+    this.modifiedSectors.clear()
+    this.deletedEntities.clear()
+    this.pendingDbOverrides.clear()
+    this.commands.clearDirty()
+    this.statusMessage = `Saved ${savedFiles} file(s) to ${this.activeModName ?? 'mod workspace'} (${skippedFiles} unchanged)`
+    this.emit()
+    return { savedFiles, skippedFiles }
+  }
+
+  async exportOamod(fileName: string): Promise<{ outPath: string; entryCount: number } | null> {
+    const bridge = this.bindings.getDesktopEditor()
+    if (!bridge) return null
+    await this.saveDirty()
+    const res = await bridge.exportOamod(fileName, { compression: 'zstd' })
+    this.statusMessage = `Exported ${res.entryCount} entries → ${res.outPath}`
+    this.emit()
+    return { outPath: res.outPath, entryCount: res.entryCount }
+  }
+
+  async createNewMap(mapId: string, width: number, height: number): Promise<boolean> {
+    const bridge = this.bindings.getDesktopEditor()
+    if (!bridge) return false
+    const res = await bridge.createMap({ mapId, width, height })
+    await this.refreshWorkspaceMeta()
+    this.statusMessage = `Created map "${res.mapId}" (${res.width}×${res.height} sectors)`
+    this.emit()
+    return true
+  }
+
+  async startPlayInEditor(): Promise<void> {
+    if (!this.active) return
+    if (this.commands.dirtyCount > 0) {
+      await this.saveDirty()
+    }
+    await this.sendAuthority({ type: 'studio:snapshot-baseline' })
+
+    const vp = this.getClient()?.scene?.renderer?.viewport
+    if (vp) {
+      this.pieSavedCamera = { x: vp.center?.x ?? 0, y: vp.center?.y ?? 0, zoom: this.zoom }
+      vp.scale?.set?.(1, 1)
+    }
+    this.active = false
+    this.pieActive = true
+    this.simMode = 'playtest'
+    this.detachFromScene()
+    this.bindings.setSpriteHudHidden(false)
+
+    const authReply = await this.sendAuthority({ type: 'studio:set-sim-mode', mode: 'playtest' })
+    if (!authReply) {
+      const client = this.getClient()
+      if (client?.setPaused) {
+        await client.setPaused(false).catch(() => {})
+      }
+    }
+    this.statusMessage = 'Playtest active (Shift+F5 to reset baseline & return to Studio)'
+    this.emit()
+  }
+
+  async stopPlayInEditor(resetToBaseline = true): Promise<void> {
+    if (!this.pieActive && !resetToBaseline) return
+    let resetMs: number | undefined
+    if (resetToBaseline) {
+      const reply = await this.sendAuthority({ type: 'studio:reset-baseline' })
+      resetMs = reply?.resetDurationMs
+    }
+    this.pieActive = false
+    await this.enterEditorMode()
+    const vp = this.getClient()?.scene?.renderer?.viewport
+    if (vp && this.pieSavedCamera) {
+      this.setZoom(this.pieSavedCamera.zoom)
+      if (typeof vp.moveCenter === 'function') {
+        vp.moveCenter(this.pieSavedCamera.x, this.pieSavedCamera.y)
+      }
+    }
+    this.statusMessage =
+      resetMs !== undefined ? `Restored authored baseline in ${resetMs} ms` : 'Returned to WorldEd Studio from Playtest'
+    this.emit()
+  }
+
+  runDiagnostic(
+    tool: 'bad-art' | 'duplicates' | 'blocked-containers' | 'useable-scenery' | 'check-waypoints',
+  ): readonly EditorDiagnosticIssue[] {
+    const issues: EditorDiagnosticIssue[] = []
+    const sectors = this.getLoadedSectors()
+
+    if (tool === 'bad-art') {
+      for (const sec of sectors) {
+        for (let ly = 0; ly < (sec.tiles?.length ?? 0); ly++) {
+          const row = sec.tiles[ly]
+          if (!row) continue
+          for (let lx = 0; lx < row.length; lx++) {
+            const tile = row[lx]
+            if (tile && !tile.resourcePath) {
+              issues.push({
+                severity: 'warn',
+                tool,
+                message: `Tile missing resourcePath at [${sec.x * 64 + lx}, ${sec.y * 64 + ly}]`,
+                tileX: sec.x * 64 + lx,
+                tileY: sec.y * 64 + ly,
+              })
+              if (issues.length >= 50) break
+            }
+          }
+          if (issues.length >= 50) break
+        }
+      }
+      if (issues.length === 0) {
+        issues.push({
+          severity: 'info',
+          tool,
+          message: `Checked ${sectors.length} loaded sector(s): no bad tile art found.`,
+        })
+      }
+    } else if (tool === 'duplicates') {
+      const seen = new Map<string, number>()
+      for (const sec of sectors) {
+        for (const [id, ent] of sec.entities ?? []) {
+          const base = (ent as unknown as { base?: { location?: { x: number; y: number }; prototype?: number } })?.base
+          const loc = base?.location
+          if (!loc) continue
+          const key = `${loc.x},${loc.y},${base?.prototype ?? 'x'}`
+          const count = (seen.get(key) ?? 0) + 1
+          seen.set(key, count)
+          if (count === 2) {
+            issues.push({
+              severity: 'warn',
+              tool,
+              message: `Duplicate prototype stacked at [${loc.x}, ${loc.y}] (${id})`,
+              tileX: loc.x,
+              tileY: loc.y,
+              entityId: id,
+            })
+          }
+        }
+      }
+      if (issues.length === 0) {
+        issues.push({ severity: 'info', tool, message: 'No duplicate stacked entities found in loaded sectors.' })
+      }
+    } else if (tool === 'blocked-containers') {
+      for (const sec of sectors) {
+        for (const [id, ent] of sec.entities ?? []) {
+          const base = (ent as { base?: { type?: string; location?: { x: number; y: number } } })?.base
+          if (base?.type !== 'Container' || !base.location) continue
+          const t = sec.getTile(base.location.x % 64, base.location.y % 64)
+          if (t?.blocked) {
+            issues.push({
+              severity: 'warn',
+              tool,
+              message: `Container ${id} sits on blocked tile [${base.location.x}, ${base.location.y}]`,
+              tileX: base.location.x,
+              tileY: base.location.y,
+              entityId: id,
+            })
+          }
+        }
+      }
+      if (issues.length === 0) {
+        issues.push({ severity: 'info', tool, message: 'No blocked containers found in loaded sectors.' })
+      }
+    } else if (tool === 'useable-scenery') {
+      for (const sec of sectors) {
+        for (const [id, ent] of sec.entities ?? []) {
+          const base = (ent as { base?: { type?: string; location?: { x: number; y: number }; scripts?: unknown[] } })
+            ?.base
+          if (base?.type === 'Scenery' && Array.isArray(base.scripts) && base.scripts.length > 0 && base.location) {
+            issues.push({
+              severity: 'info',
+              tool,
+              message: `Useable scenery ${id} at [${base.location.x}, ${base.location.y}]`,
+              tileX: base.location.x,
+              tileY: base.location.y,
+              entityId: id,
+            })
+          }
+        }
+      }
+      if (issues.length === 0) {
+        issues.push({ severity: 'info', tool, message: 'No scripted scenery found in loaded sectors.' })
+      }
+    } else if (tool === 'check-waypoints') {
+      let broken = 0
+      for (const [id, ent] of this.placedEntities) {
+        const wps = (ent.doc.Npc as { waypoints?: [number, number][] } | undefined)?.waypoints ?? []
+        for (const [wx, wy] of wps) {
+          const sec = this.getSectorAt(wx, wy)
+          if (sec?.getTile(wx % 64, wy % 64)?.blocked) {
+            broken++
+            issues.push({
+              severity: 'warn',
+              tool,
+              message: `NPC ${id.slice(0, 8)} has waypoint on blocked tile [${wx}, ${wy}]`,
+              tileX: wx,
+              tileY: wy,
+              entityId: id,
+            })
+          }
+        }
+      }
+      if (broken === 0) {
+        issues.push({
+          severity: 'info',
+          tool,
+          message: `Waypoint audit complete across ${sectors.length} loaded sector(s): 0 blocked waypoints.`,
+        })
+      }
+    }
+
+    this.diagnostics = issues
+    this.statusMessage = `Tools → ${tool}: ${issues.length} result(s)`
+    this.emit()
+    return issues
+  }
+
+  tileToWorld(tx: number, ty: number): { x: number; y: number } {
+    return {
+      x: (tx - ty) * Sector.TileWidthHalf,
+      y: (tx + ty) * Sector.TileHeightHalf,
+    }
+  }
+
+  screenToTile(clientX: number, clientY: number): [number, number] {
+    const client = this.getClient()
+    const canvas = client?.scene?.canvas
+    const vp = client?.scene?.renderer?.viewport
+    if (!canvas || !vp) return this.cursorTile
+
+    const rect = canvas.getBoundingClientRect()
+    const sx = clientX - rect.left
+    const sy = clientY - rect.top
+    const world = typeof vp.toWorld === 'function' ? vp.toWorld(sx, sy) : { x: sx, y: sy }
+    const wx = Number(world.x) || 0
+    const wy = Number(world.y) || 0
+    const a = wx / Sector.TileWidthHalf
+    const b = wy / Sector.TileHeightHalf
+    const tx = Math.max(0, Math.round((a + b) / 2))
+    const ty = Math.max(0, Math.round((b - a) / 2))
+    return [tx, ty]
+  }
+
+  private selectAtTile(tx: number, ty: number, additive = false): void {
+    const sx = Math.floor(tx / Sector.Width)
+    const sy = Math.floor(ty / Sector.Height)
+    if (!additive) this.multiSelectedIds.clear()
+
+    for (const [uuid, entry] of this.placedEntities) {
+      if (entry.tileX === tx && entry.tileY === ty) {
+        this.multiSelectedIds.add(uuid)
+        this.selection = {
+          kind: 'entity',
+          id: uuid,
+          selectedIds: [...this.multiSelectedIds],
+          label: `${entry.subType} #${entry.prototypeId} (${uuid.slice(0, 8)})`,
+          entityType: entry.subType,
+          tileX: tx,
+          tileY: ty,
+          sectorX: sx,
+          sectorY: sy,
+          rotation: entry.rotation,
+          data: structuredClone(entry.doc),
+        }
+        this.emit()
+        return
+      }
+    }
+
+    const jp = this.jumpPoints.find(j => j.source[0] === tx && j.source[1] === ty)
+    if (jp) {
+      this.selection = {
+        kind: 'jumppoint',
+        id: jp.id,
+        label: `Jump Point → ${jp.destMapId}`,
+        tileX: tx,
+        tileY: ty,
+        sectorX: sx,
+        sectorY: sy,
+        data: { ...jp },
+      }
+      this.emit()
+      return
+    }
+
+    const ts = this.tileScripts.find(t => t.tile[0] === tx && t.tile[1] === ty)
+    if (ts) {
+      this.selection = {
+        kind: 'tilescript',
+        id: ts.id,
+        label: `Tile Script ${ts.scriptId}`,
+        tileX: tx,
+        tileY: ty,
+        sectorX: sx,
+        sectorY: sy,
+        data: { ...ts },
+      }
+      this.emit()
+      return
+    }
+
+    const sec = this.getSectorAt(tx, ty)
+    const mapEntities = this.getActiveMap()?.entityManager?.entities as Iterable<[string, unknown]> | undefined
+    const candidateSources: Array<Iterable<[string, unknown]>> = []
+    if (sec?.entities) candidateSources.push(sec.entities as unknown as Iterable<[string, unknown]>)
+    if (mapEntities) candidateSources.push(mapEntities)
+
+    let bestMatch: {
+      id: string
+      dist: number
+      locX: number
+      locY: number
+      type: string
+      prototype?: number
+      rotation: number
+      instDoc?: Record<string, unknown>
+    } | null = null
+
+    for (const source of candidateSources) {
+      for (const [id, ent] of source) {
+        if (this.deletedEntities.has(id)) continue
+        const typedEnt = ent as {
+          instanceData?: Record<string, unknown>
+          base?: { location?: { x: number; y: number }; type?: string; prototype?: number; rotation?: number }
+        }
+        const base = typedEnt?.base
+        if (!base?.location) continue
+        const dist = Math.hypot(base.location.x - tx, base.location.y - ty)
+        if (dist <= 2.25 && (!bestMatch || dist < bestMatch.dist)) {
+          bestMatch = {
+            id,
+            dist,
+            locX: base.location.x,
+            locY: base.location.y,
+            type: base.type ?? 'Entity',
+            prototype: base.prototype,
+            rotation: base.rotation ?? 0,
+            instDoc: typedEnt.instanceData,
+          }
+        }
+      }
+    }
+
+    if (bestMatch) {
+      const matchId = bestMatch.id
+      this.multiSelectedIds.add(matchId)
+      this.selection = {
+        kind: 'entity',
+        id: matchId,
+        selectedIds: [...this.multiSelectedIds],
+        label: `${bestMatch.type} #${bestMatch.prototype ?? matchId.slice(0, 8)}`,
+        entityType: bestMatch.type,
+        tileX: bestMatch.locX,
+        tileY: bestMatch.locY,
+        sectorX: Math.floor(bestMatch.locX / Sector.Width),
+        sectorY: Math.floor(bestMatch.locY / Sector.Height),
+        rotation: bestMatch.rotation,
+        data: bestMatch.instDoc
+          ? structuredClone(bestMatch.instDoc)
+          : {
+              Base: {
+                id: matchId,
+                type: bestMatch.type,
+                prototype: bestMatch.prototype,
+                location: [bestMatch.locX, bestMatch.locY],
+                offset: [0, 0],
+                rotation: bestMatch.rotation,
+                flags: [],
+              },
+            },
+      }
+      // Fetch full authoritative instance components asynchronously if connected
+      void this.sendAuthority({ type: 'editor:inspect-entity', entityId: matchId }).then(reply => {
+        if (reply?.ok && reply.entity && this.selection?.id === matchId) {
+          this.selection = {
+            ...this.selection,
+            rotation: reply.entity.rotation,
+            data: structuredClone(reply.entity.doc),
+          }
+          this.emit()
+        }
+      })
+      this.emit()
+      return
+    }
+
+    const tile = sec?.getTile(tx % Sector.Width, ty % Sector.Height)
+    this.selection = {
+      kind: 'tile',
+      label: `Tile [${tx}, ${ty}] (${String(tile?.name ?? 'empty')})`,
+      tileX: tx,
+      tileY: ty,
+      sectorX: sx,
+      sectorY: sy,
+      data: tile ? { ...tile } : { blocked: false, outdoor: true },
+    }
+    this.emit()
+  }
+
+  private completeBoxSelect(box: EditorMarqueeBox): void {
+    const [x0, y0] = this.screenToTile(box.startScreen[0], box.startScreen[1])
+    const [x1, y1] = this.screenToTile(box.endScreen[0], box.endScreen[1])
+    const minX = Math.min(x0, x1)
+    const maxX = Math.max(x0, x1)
+    const minY = Math.min(y0, y1)
+    const maxY = Math.max(y0, y1)
+    this.multiSelectedIds.clear()
+    let primary: EditorSelection | null = null
+
+    for (const [uuid, ent] of this.placedEntities) {
+      if (ent.tileX >= minX && ent.tileX <= maxX && ent.tileY >= minY && ent.tileY <= maxY) {
+        this.multiSelectedIds.add(uuid)
+        if (!primary) {
+          primary = {
+            kind: 'entity',
+            id: uuid,
+            label: `${ent.subType} #${ent.prototypeId}`,
+            entityType: ent.subType,
+            tileX: ent.tileX,
+            tileY: ent.tileY,
+            sectorX: Math.floor(ent.tileX / Sector.Width),
+            sectorY: Math.floor(ent.tileY / Sector.Height),
+            rotation: ent.rotation,
+            data: structuredClone(ent.doc),
+          }
+        }
+      }
+    }
+    if (primary) {
+      this.selection = {
+        ...primary,
+        selectedIds: [...this.multiSelectedIds],
+        label: this.multiSelectedIds.size > 1 ? `${this.multiSelectedIds.size} objects selected` : primary.label,
+      }
+      this.statusMessage = `Selected ${this.multiSelectedIds.size} object(s)`
+    }
+  }
+
+  private applyToolAt(tx: number, ty: number, mergeKey?: string, shiftKey = false): void {
+    switch (this.activeTool) {
+      case 'select':
+        this.selectAtTile(tx, ty, shiftKey)
+        break
+      case 'tile-paint':
+        this.paintTileAt(tx, ty, mergeKey)
+        break
+      case 'roof-paint':
+        this.paintRoofAt(tx, ty, shiftKey, mergeKey)
+        break
+      case 'blocker-paint':
+        this.toggleBlockerAt(tx, ty, !shiftKey, mergeKey)
+        break
+      case 'entity-place':
+      case 'wall-place':
+        this.placeEntityAt(tx, ty)
+        break
+      case 'light-place':
+        this.placeLightAt(tx, ty)
+        break
+      case 'jumppoint-place':
+        this.placeJumpPointAt(tx, ty)
+        break
+      case 'tilescript-place':
+        this.placeTileScriptAt(tx, ty, this.selectedBrush?.id ?? '00000')
+        break
+      case 'waypoint-edit':
+        this.toggleWaypointAt(tx, ty)
+        break
+      case 'delete':
+        this.selectAtTile(tx, ty)
+        this.deleteSelection()
+        break
+      case 'eyedropper': {
+        const sec = this.getSectorAt(tx, ty)
+        const tile = sec?.getTile(tx % Sector.Width, ty % Sector.Height)
+        if (tile && typeof tile.resourcePath === 'string') {
+          this.setSelectedBrush({
+            id: tile.resourcePath,
+            name: String(tile.name ?? tile.resourcePath),
+            kind: 'tile',
+            resourcePath: tile.resourcePath,
+          })
+        }
+        break
+      }
+      default:
+        this.selectAtTile(tx, ty, shiftKey)
+        break
+    }
+  }
+
+  private applyViewOptionsToScene(): void {
+    const scene = this.getClient()?.scene
+    if (!scene) return
+    if (scene.roofLayer?.container) scene.roofLayer.container.visible = this.viewOptions.roofs
+    if (scene.lightLayer?.container) scene.lightLayer.container.visible = this.viewOptions.ambientLighting
+    if (scene.tilesContainer) scene.tilesContainer.visible = this.viewOptions.tiles
+    if (scene.entitiesContainer) {
+      scene.entitiesContainer.visible =
+        this.viewOptions.scenery || this.viewOptions.critters || this.viewOptions.items || this.viewOptions.walls
+    }
+    this.redrawOverlay()
+  }
+
+  redrawOverlay(): void {
+    if (!this.active) return
+    const client = this.getClient()
+    const screen = client?.scene?.pixi?.screen
+    const sectors = this.getLoadedSectors()
+    const projector: OverlayTileProjector = {
+      tileToWorld: (tx, ty) => this.tileToWorld(tx, ty),
+    }
+    this.overlay.redraw(projector, {
+      view: this.viewOptions,
+      activeTool: this.activeTool,
+      cursorTile: this.cursorTile,
+      brushSize: this.brushSize,
+      placementRotation: this.placementRotation,
+      selection: this.selection,
+      multiSelectTiles: this.getMultiSelectTiles(),
+      marquee: this.marquee,
+      activeWaypoints: this.getSelectedNpcWaypoints(),
+      loadedSectors: sectors,
+      jumpPoints: this.jumpPoints,
+      tileScripts: this.tileScripts,
+      extraLights: this.placedLights,
+      viewportSize: [screen?.width ?? window.innerWidth, screen?.height ?? window.innerHeight],
+    })
+  }
+
+  private isTextInputFocused(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement
+    ) {
+      return true
+    }
+    if (target.isContentEditable || target.closest('.cm-editor')) return true
+    return false
+  }
+
+  private isEditorChromeTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false
+    return Boolean(
+      target.closest(
+        '[data-worlded-menubar], [data-worlded-palette], [data-worlded-inspector], [data-worlded-studio-dock], [data-worlded-statusbar], .oa-worlded-modal-backdrop, .oa-worlded-context-menu, [data-worlded-pie], .oa-dev-toolbar, .jsPanel',
+      ),
+    )
+  }
+
+  private attachToScene(): void {
+    const client = this.getClient()
+    const vp = client?.scene?.renderer?.viewport
+    const stage = client?.scene?.pixi?.stage
+    if (vp && stage) {
+      this.overlay.attach(vp, stage)
+    }
+
+    this.boundPointerDown = (e: MouseEvent) => {
+      if (!this.active) return
+      if (this.isEditorChromeTarget(e.target)) return
+      e.stopPropagation()
+      this.contextMenu = null
+      if (e.button === 1 || (e.button === 0 && e.altKey)) {
+        this.isPanning = true
+        this.panLast = [e.clientX, e.clientY]
+        return
+      }
+      if (e.button === 0) {
+        const [tx, ty] = this.screenToTile(e.clientX, e.clientY)
+        this.cursorTile = [tx, ty]
+        this.strokeId++
+
+        if (this.activeTool === 'select') {
+          if (
+            !e.shiftKey &&
+            this.selection?.kind === 'entity' &&
+            this.selection.tileX === tx &&
+            this.selection.tileY === ty
+          ) {
+            this.isDraggingEntity = true
+            this.dragStartTile = [tx, ty]
+            return
+          }
+          if (e.shiftKey) {
+            this.isBoxSelecting = true
+            this.marquee = { startScreen: [e.clientX, e.clientY], endScreen: [e.clientX, e.clientY] }
+            this.emit()
+            return
+          }
+        }
+
+        this.isPainting =
+          this.activeTool === 'tile-paint' ||
+          this.activeTool === 'roof-paint' ||
+          this.activeTool === 'blocker-paint' ||
+          this.activeTool === 'wall-place'
+        this.applyToolAt(tx, ty, this.isPainting ? `stroke-${this.strokeId}` : undefined, e.shiftKey)
+      }
+    }
+
+    this.boundPointerMove = (e: MouseEvent) => {
+      if (!this.active) return
+      if (this.isPanning) {
+        const dx = e.clientX - this.panLast[0]
+        const dy = e.clientY - this.panLast[1]
+        this.panLast = [e.clientX, e.clientY]
+        this.panBy(dx, dy)
+        return
+      }
+      if (this.isBoxSelecting && this.marquee) {
+        this.marquee = { startScreen: this.marquee.startScreen, endScreen: [e.clientX, e.clientY] }
+        this.emit()
+        return
+      }
+      const [tx, ty] = this.screenToTile(e.clientX, e.clientY)
+      if (tx !== this.cursorTile[0] || ty !== this.cursorTile[1]) {
+        this.cursorTile = [tx, ty]
+        if (this.isDraggingEntity) {
+          const dx = tx - this.dragStartTile[0]
+          const dy = ty - this.dragStartTile[1]
+          this.dragStartTile = [tx, ty]
+          this.moveSelectedEntitiesBy(dx, dy, `drag-${this.strokeId}`)
+        } else if (this.isPainting) {
+          this.applyToolAt(tx, ty, `stroke-${this.strokeId}`, e.shiftKey)
+        } else {
+          this.emit()
+        }
+      }
+    }
+
+    this.boundPointerUp = () => {
+      if (this.isBoxSelecting && this.marquee) {
+        this.completeBoxSelect(this.marquee)
+        this.marquee = null
+        this.emit()
+      }
+      this.isPainting = false
+      this.isPanning = false
+      this.isDraggingEntity = false
+      this.isBoxSelecting = false
+    }
+
+    this.boundWheel = (e: WheelEvent) => {
+      if (!this.active) return
+      if (this.isEditorChromeTarget(e.target)) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.altKey) {
+        this.rotatePlacementOrSelection(e.deltaY < 0 ? 1 : -1)
+        return
+      }
+      this.zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15)
+    }
+
+    this.boundContextMenu = (e: MouseEvent) => {
+      if (!this.active) return
+      if (this.isEditorChromeTarget(e.target)) return
+      e.preventDefault()
+      e.stopPropagation()
+      const [tx, ty] = this.screenToTile(e.clientX, e.clientY)
+      this.cursorTile = [tx, ty]
+      this.selectAtTile(tx, ty)
+      const sel = this.selection
+      this.contextMenu = {
+        screenX: e.clientX,
+        screenY: e.clientY,
+        tileX: tx,
+        tileY: ty,
+        sectorX: Math.floor(tx / Sector.Width),
+        sectorY: Math.floor(ty / Sector.Height),
+        targetKind: sel?.kind ?? 'tile',
+        targetId: sel?.id,
+        targetEntityType: sel?.entityType,
+        targetLabel: sel?.label,
+      }
+      this.emit()
+    }
+
+    this.boundKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F5' && e.shiftKey && (this.pieActive || this.active)) {
+        e.preventDefault()
+        void this.stopPlayInEditor(true)
+        return
+      }
+      if (!this.active) return
+      if (this.isTextInputFocused(e.target)) return
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) this.redo()
+        else this.undo()
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault()
+        this.redo()
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        void this.saveDirty()
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault()
+        this.duplicateSelection()
+        return
+      }
+      if (e.key === 'F5' && !e.shiftKey) {
+        e.preventDefault()
+        void this.startPlayInEditor()
+        return
+      }
+      if (e.key === 'F6') {
+        e.preventDefault()
+        void this.stepSimulationTick()
+        return
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        this.deleteSelection()
+        return
+      }
+      const panStep = e.shiftKey ? 180 : 64
+      switch (e.key.toLowerCase()) {
+        case 'w':
+        case 'arrowup':
+          this.panBy(0, panStep)
+          break
+        case 's':
+        case 'arrowdown':
+          this.panBy(0, -panStep)
+          break
+        case 'a':
+        case 'arrowleft':
+          this.panBy(panStep, 0)
+          break
+        case 'd':
+        case 'arrowright':
+          this.panBy(-panStep, 0)
+          break
+        case 'r':
+          this.rotatePlacementOrSelection(e.shiftKey ? -1 : 1)
+          break
+        case 'v':
+          this.setTool('select')
+          break
+        case 'b':
+          this.setTool('tile-paint')
+          break
+        case 'g':
+          this.setTool('roof-paint')
+          break
+        case 'k':
+          this.setTool('blocker-paint')
+          break
+        case 'p':
+          this.setTool('entity-place')
+          break
+        case 'l':
+          this.setTool('light-place')
+          break
+        case 'j':
+          this.setTool('jumppoint-place')
+          break
+        case 'i':
+          this.setTool('eyedropper')
+          break
+        case '+':
+        case '=':
+          this.zoomBy(1.2)
+          break
+        case '-':
+          this.zoomBy(1 / 1.2)
+          break
+        case 'escape':
+          if (this.contextMenu) this.closeContextMenu()
+          else if (this.activeDock !== 'none') this.setActiveDock('none')
+          break
+      }
+    }
+
+    window.addEventListener('mousedown', this.boundPointerDown, true)
+    window.addEventListener('mousemove', this.boundPointerMove, true)
+    window.addEventListener('mouseup', this.boundPointerUp, true)
+    window.addEventListener('wheel', this.boundWheel, { capture: true, passive: false })
+    window.addEventListener('contextmenu', this.boundContextMenu, true)
+    window.addEventListener('keydown', this.boundKeyDown)
+  }
+
+  private detachFromScene(): void {
+    this.overlay.detach()
+    if (this.boundPointerDown) window.removeEventListener('mousedown', this.boundPointerDown, true)
+    if (this.boundPointerMove) window.removeEventListener('mousemove', this.boundPointerMove, true)
+    if (this.boundPointerUp) window.removeEventListener('mouseup', this.boundPointerUp, true)
+    if (this.boundWheel) window.removeEventListener('wheel', this.boundWheel, true)
+    if (this.boundContextMenu) window.removeEventListener('contextmenu', this.boundContextMenu, true)
+    if (this.boundKeyDown) window.removeEventListener('keydown', this.boundKeyDown)
+    this.boundPointerDown = undefined
+    this.boundPointerMove = undefined
+    this.boundPointerUp = undefined
+    this.boundWheel = undefined
+    this.boundContextMenu = undefined
+    this.boundKeyDown = undefined
+  }
+
+  dispose(): void {
+    this.detachFromScene()
+    this.getClient()?.scene?.clearEditorEntityMarkers?.()
+    this.overlay.dispose()
+    this.listeners.clear()
+  }
+}

@@ -1,0 +1,1119 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Component, { setComponentTemplate } from '@ember/component'
+import { action, computed } from '@ember/object'
+import { scheduleOnce } from '@ember/runloop'
+import {
+  SPARSE_OVERRIDE_DOMAINS,
+  analyzeDialogueGraph,
+  applySparseOverridePatch,
+  buildSparseOverridePath,
+  computeSparseOverridePatch,
+  createBlankDialogueDocument,
+  createStarterTypeScriptScript,
+  isNpcDialogueLine,
+  parseArcanumDialogueDocument,
+  previewDialogueNode,
+  type ActiveModDescriptor,
+  type ArcanumDialogueDocument,
+  type ArcanumDialogueRecord,
+  type DialogueValidationIssue,
+  type EditorController,
+  type EditorDockId,
+  type SparseOverrideDomain,
+  type StudioScriptDiagnostic,
+} from '@openarcanum/agate/browser'
+import { mountScriptCodeMirror, type ScriptCodeMirrorHandle } from '../../../lib/world-editor/script-codemirror'
+import template from './layout.hbs'
+
+interface DbItemRow {
+  readonly key: string
+  readonly label: string
+  readonly basePath: string
+}
+
+class WorldedStudioDockComponent extends Component {
+  tagName = 'div'
+  classNames = ['oa-we-studio-dock-wrap']
+
+  declare controller: EditorController
+  declare activeDock: EditorDockId
+  declare requestedScriptId?: string | null
+  declare requestedDialogueId?: string | null
+
+  dockNotice = ''
+
+  // 1. Database Studio state
+  dbDomain: SparseOverrideDomain = 'prototypes'
+  dbProtoSubType = 'Weapon'
+  dbSearch = ''
+  dbItems: readonly DbItemRow[] = []
+  selectedDbKey = ''
+  selectedDbBaseDoc: Record<string, unknown> | null = null
+  dbEditorText = '{\n}\n'
+  dbPatchPreview = ''
+  cloneNewProtoId = '95001'
+
+  // 2. TypeScript Script Studio state
+  scriptSearch = ''
+  scriptList: ReadonlyArray<{ readonly id: string; readonly path: string }> = []
+  activeScriptId = '90001_custom'
+  scriptSource = createStarterTypeScriptScript('90001_custom')
+  scriptDiagnostics: readonly StudioScriptDiagnostic[] = []
+  scriptEntryPoints: readonly number[] = []
+  newScriptId = '90002_trigger'
+
+  // 3. Dialogue & Quest Studio state
+  dialogueSubTab: 'dialogue' | 'quests' = 'dialogue'
+  dialogueFiles: readonly string[] = []
+  activeDialogueFile = '01001praetorbadexit.json'
+  dialogueDoc: ArcanumDialogueDocument = createBlankDialogueDocument(9100, 'Shrouded Hills Mystic')
+  simNodeId = 1
+  simFemale = false
+  simDumb = false
+  newDialogueId = '9101'
+  newDialogueNpc = 'Steamwright'
+  questIdInput = '901'
+  questTitleInput = 'The Clockwork Vault'
+  questDescInput = 'Investigate the sealed steamworks vault beneath Tarant.'
+
+  // 4. Custom Asset Importer state
+  assetTab: 'sprite' | 'portrait' | 'audio' = 'sprite'
+  spriteCategory: 'tile' | 'roof' | 'scenery' | 'critter' | 'item' | 'light' = 'scenery'
+  spriteName = 'custom_steam_pillar'
+  spriteDirection = 'North'
+  spriteCenterX = '32'
+  spriteCenterY = '48'
+  spriteDeltaX = '0'
+  spriteDeltaY = '0'
+  spriteFrameCount = '1'
+  spriteFrameRate = '10'
+  pendingPngBytes: Uint8Array | null = null
+  pendingPngFileName = ''
+  portraitIdInput = 'custom_hero_01'
+  soundIdInput = 'custom_steam_whistle'
+  soundFormat: 'ogg' | 'wav' = 'ogg'
+  soundCategory: 'sfx' | 'ambient' | 'music' | 'voice' = 'sfx'
+  soundVolume = '85'
+  pendingAudioBytes: Uint8Array | null = null
+  pendingAudioFileName = ''
+
+  // 5. Git History Dock state
+  gitBranch: string | null = 'main'
+  gitBranches: readonly string[] = []
+  gitTags: readonly string[] = []
+  gitFiles: ReadonlyArray<{
+    readonly filepath: string
+    readonly status: string
+    readonly domainLabel: string
+    readonly semanticSummary: string
+  }> = []
+  gitCommits: ReadonlyArray<{
+    readonly oid: string
+    readonly shortOid: string
+    readonly message: string
+    readonly authorName: string
+    readonly timestampIso: string
+  }> = []
+  selectedGitFile = ''
+  gitSemanticDiff: ReadonlyArray<{
+    readonly path: string
+    readonly kind: string
+    readonly beforeStr: string
+    readonly afterStr: string
+  }> = []
+  gitUnifiedDiff = ''
+  gitDiffMode: 'semantic' | 'unified' = 'semantic'
+  gitCommitMsg = ''
+  gitAuthorName = 'WorldEd Creator'
+  newBranchInput = ''
+  newTagInput = ''
+
+  // 6. Mod Manager state
+  modsList: readonly ActiveModDescriptor[] = []
+  newModSlug = 'my-arcanum-expansion'
+  newModName = 'My Arcanum Expansion'
+  newModAuthor = 'WorldEd Creator'
+  newModDesc = 'Custom maps, quests, scripts, and items for OpenArcanum'
+  importArchivePath = ''
+  importUnpackWorkspace = false
+
+  #cmScript: ScriptCodeMirrorHandle | null = null
+  #cmDb: ScriptCodeMirrorHandle | null = null
+  #lastDock: EditorDockId = 'none'
+
+  didReceiveAttrs(): void {
+    super.didReceiveAttrs()
+    if (this.activeDock !== this.#lastDock) {
+      this.#lastDock = this.activeDock
+      this.teardownEditors()
+      if (this.activeDock !== 'none') {
+        void this.activateDockData(this.activeDock)
+      }
+    }
+    if (this.activeDock === 'scripts' && this.requestedScriptId && this.requestedScriptId !== this.activeScriptId) {
+      void this.loadScriptById(this.requestedScriptId)
+    }
+    if (this.activeDock === 'dialogues' && this.requestedDialogueId) {
+      const target = this.requestedDialogueId.endsWith('.json')
+        ? this.requestedDialogueId
+        : `${this.requestedDialogueId}.json`
+      if (target !== this.activeDialogueFile) {
+        void this.loadDialogueFile(target)
+      }
+    }
+  }
+
+  willDestroyElement(): this {
+    this.teardownEditors()
+    return super.willDestroyElement()
+  }
+
+  private teardownEditors(): void {
+    this.#cmScript?.destroy()
+    this.#cmScript = null
+    this.#cmDb?.destroy()
+    this.#cmDb = null
+  }
+
+  private get bridge() {
+    return this.controller?.getDesktopBridge() ?? window.openArcanumDesktop?.editor ?? null
+  }
+
+  @computed('activeDock') get isOpen(): boolean {
+    return this.activeDock !== 'none'
+  }
+  @computed('activeDock') get isDatabase(): boolean {
+    return this.activeDock === 'database'
+  }
+  @computed('activeDock') get isScripts(): boolean {
+    return this.activeDock === 'scripts'
+  }
+  @computed('activeDock') get isDialogues(): boolean {
+    return this.activeDock === 'dialogues'
+  }
+  @computed('activeDock') get isAssets(): boolean {
+    return this.activeDock === 'assets'
+  }
+  @computed('activeDock') get isGit(): boolean {
+    return this.activeDock === 'git'
+  }
+  @computed('activeDock') get isMods(): boolean {
+    return this.activeDock === 'mods'
+  }
+
+  @computed('dbDomain') get isDbPrototypes(): boolean {
+    return this.dbDomain === 'prototypes'
+  }
+
+  @computed('dialogueSubTab') get isDialogueTreeTab(): boolean {
+    return this.dialogueSubTab === 'dialogue'
+  }
+
+  @computed('assetTab') get isAssetSprite(): boolean {
+    return this.assetTab === 'sprite'
+  }
+  @computed('assetTab') get isAssetPortrait(): boolean {
+    return this.assetTab === 'portrait'
+  }
+  @computed('assetTab') get isAssetAudio(): boolean {
+    return this.assetTab === 'audio'
+  }
+
+  @computed('gitDiffMode') get isGitSemanticMode(): boolean {
+    return this.gitDiffMode === 'semantic'
+  }
+
+  get dbDomains(): readonly SparseOverrideDomain[] {
+    return SPARSE_OVERRIDE_DOMAINS
+  }
+
+  get protoSubTypes(): readonly string[] {
+    return [
+      'Weapon',
+      'Armor',
+      'Ammo',
+      'Npc',
+      'Container',
+      'Portal',
+      'Scenery',
+      'Trap',
+      'Scroll',
+      'Food',
+      'Written',
+      'Generic',
+      'Key',
+      'Gold',
+    ]
+  }
+
+  @computed('dialogueDoc')
+  get dialogueRecordsView(): ReadonlyArray<ArcanumDialogueRecord & { readonly isNpc: boolean }> {
+    return this.dialogueDoc.records.map(r => ({
+      ...r,
+      isNpc: isNpcDialogueLine(r),
+    }))
+  }
+
+  @computed('dialogueDoc')
+  get dialogueIssues(): readonly DialogueValidationIssue[] {
+    return analyzeDialogueGraph(this.dialogueDoc).issues
+  }
+
+  @computed('dialogueDoc', 'simNodeId', 'simFemale', 'simDumb')
+  get dialoguePreview() {
+    return previewDialogueNode(this.dialogueDoc, this.simNodeId, {
+      female: this.simFemale,
+      dumbDialogue: this.simDumb,
+    })
+  }
+
+  private async activateDockData(dock: EditorDockId): Promise<void> {
+    this.set('dockNotice', '')
+    if (dock === 'database') {
+      await this.loadDbCatalog()
+      scheduleOnce('afterRender', this, this.mountDbCodeMirror)
+    } else if (dock === 'scripts') {
+      await this.loadScriptCatalog()
+      if (this.requestedScriptId) await this.loadScriptById(this.requestedScriptId)
+      scheduleOnce('afterRender', this, this.mountTsCodeMirror)
+    } else if (dock === 'dialogues') {
+      await this.loadDialogueCatalog()
+    } else if (dock === 'git') {
+      await this.refreshGit()
+    } else if (dock === 'mods') {
+      await this.refreshMods()
+    }
+  }
+
+  private mountTsCodeMirror(): void {
+    if (this.isDestroying || this.isDestroyed || this.activeDock !== 'scripts') return
+    const el = this.element?.querySelector('[data-we-cm-script]') as HTMLElement | null
+    if (!el) return
+    this.#cmScript?.destroy()
+    this.#cmScript = mountScriptCodeMirror(el, {
+      initialValue: this.scriptSource,
+      language: 'typescript',
+      onChange: val => {
+        if (!this.isDestroying && !this.isDestroyed) this.set('scriptSource', val)
+      },
+      onSaveShortcut: () => {
+        void this.saveScriptToMod()
+      },
+    })
+  }
+
+  private mountDbCodeMirror(): void {
+    if (this.isDestroying || this.isDestroyed || this.activeDock !== 'database') return
+    const el = this.element?.querySelector('[data-we-cm-db]') as HTMLElement | null
+    if (!el) return
+    this.#cmDb?.destroy()
+    this.#cmDb = mountScriptCodeMirror(el, {
+      initialValue: this.dbEditorText,
+      language: 'json',
+      onChange: val => {
+        if (!this.isDestroying && !this.isDestroyed) {
+          this.set('dbEditorText', val)
+          this.recomputeDbSparsePreview(val)
+        }
+      },
+      onSaveShortcut: () => {
+        void this.saveDbSparseOverride()
+      },
+    })
+  }
+
+  private recomputeDbSparsePreview(rawText: string): void {
+    try {
+      const edited = JSON.parse(rawText) as Record<string, unknown>
+      const patch = computeSparseOverridePatch(this.selectedDbBaseDoc, edited)
+      this.set(
+        'dbPatchPreview',
+        patch ? JSON.stringify(patch, null, 2) : '// Identical to vanilla record (0-byte diff)',
+      )
+    } catch (err) {
+      this.set('dbPatchPreview', `// JSON Error: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  private async loadDbCatalog(): Promise<void> {
+    const b = this.bridge
+    if (!b) return
+    if (this.dbDomain === 'prototypes') {
+      const catMap: Record<string, string> = {
+        Npc: 'critters',
+        Container: 'containers',
+        Portal: 'portals',
+        Scenery: 'scenery',
+        Trap: 'traps',
+      }
+      const cat = catMap[this.dbProtoSubType] ?? 'items'
+      const entries = (await b.listCatalog(cat as never, this.dbSearch || this.dbProtoSubType, 150)) as readonly Record<
+        string,
+        unknown
+      >[]
+      const filtered = entries
+        .filter(e => !e.subType || e.subType === this.dbProtoSubType)
+        .map(e => ({
+          key: `${String(e.subType ?? this.dbProtoSubType)}/${String(e.prototypeId ?? e.id)}`,
+          label: String(e.name ?? e.id),
+          basePath: String(e.path ?? `Prototypes/${this.dbProtoSubType}/${e.prototypeId}.json`),
+        }))
+      if (!this.isDestroying && !this.isDestroyed) {
+        this.set('dbItems', filtered)
+        if (filtered[0] && !this.selectedDbKey) {
+          await this.selectDbRecord(filtered[0])
+        }
+      }
+    } else {
+      const ruleFileByDomain: Record<string, string> = {
+        descriptions: 'rules/Description.json',
+        'inven-source': 'rules/InvenSource.json',
+        quests: 'rules/GameQuestLog.json',
+        backgrounds: 'rules/RetailBackgrounds.json',
+        areas: 'rules/GameAreas.json',
+        schematics: 'rules/TechSchematics.json',
+        spells: 'rules/MagickSpells.json',
+        'sound-schemes': 'rules/SoundSchemes.json',
+      }
+      const basePath = ruleFileByDomain[this.dbDomain] ?? `rules/${this.dbDomain}.json`
+      const table = (await b.readJson<Record<string, unknown>>(basePath).catch(() => null)) ?? {}
+      const keys = Object.keys(table)
+        .filter(k => !this.dbSearch || k.toLowerCase().includes(this.dbSearch.toLowerCase()))
+        .slice(0, 150)
+      const rows: DbItemRow[] = keys.map(k => ({
+        key: k,
+        label: `${this.dbDomain} #${k}`,
+        basePath,
+      }))
+      if (!this.isDestroying && !this.isDestroyed) {
+        this.set('dbItems', rows)
+      }
+    }
+  }
+
+  private async selectDbRecord(row: DbItemRow): Promise<void> {
+    const b = this.bridge
+    if (!b) return
+    let baseDoc: Record<string, unknown> | null = null
+    if (this.dbDomain === 'prototypes') {
+      baseDoc = await b.readJson<Record<string, unknown>>(row.basePath).catch(() => null)
+    } else {
+      const table = await b.readJson<Record<string, unknown>>(row.basePath).catch(() => null)
+      const entry = table?.[row.key]
+      baseDoc =
+        entry && typeof entry === 'object' && !Array.isArray(entry)
+          ? (entry as Record<string, unknown>)
+          : { key: row.key, value: entry ?? '' }
+    }
+    const ovPath = buildSparseOverridePath(this.dbDomain, row.key)
+    const existingPatch = await b.readJson<Record<string, unknown>>(ovPath).catch(() => null)
+    const merged = existingPatch ? applySparseOverridePatch(baseDoc, existingPatch) : baseDoc
+    const formatted = JSON.stringify(merged ?? {}, null, 2)
+    if (!this.isDestroying && !this.isDestroyed) {
+      this.set('selectedDbKey', row.key)
+      this.set('selectedDbBaseDoc', baseDoc)
+      this.set('dbEditorText', formatted)
+      this.#cmDb?.setValue(formatted)
+      this.recomputeDbSparsePreview(formatted)
+    }
+  }
+
+  private async loadScriptCatalog(): Promise<void> {
+    const b = this.bridge
+    if (!b) return
+    const items = (await b.listCatalog('scripts' as never, this.scriptSearch, 150)) as readonly Record<
+      string,
+      unknown
+    >[]
+    if (!this.isDestroying && !this.isDestroyed) {
+      this.set(
+        'scriptList',
+        items.map(it => ({
+          id: String(it.id ?? it.name),
+          path: String(it.path ?? `scripts/src/${it.id}.ts`),
+        })),
+      )
+    }
+  }
+
+  private async loadScriptById(scriptId: string): Promise<void> {
+    const b = this.bridge
+    const clean = scriptId.trim().replace(/\.ts$/i, '')
+    if (!clean) return
+    let src: string | null = null
+    if (b?.readText) {
+      src = await b.readText(`scripts/src/${clean}.ts`).catch(() => null)
+    }
+    const nextCode = src ?? createStarterTypeScriptScript(clean)
+    if (!this.isDestroying && !this.isDestroyed) {
+      this.set('activeScriptId', clean)
+      this.set('scriptSource', nextCode)
+      this.set('scriptDiagnostics', [])
+      this.#cmScript?.setValue(nextCode)
+      this.#cmScript?.setDiagnostics([])
+    }
+  }
+
+  private async loadDialogueCatalog(): Promise<void> {
+    const assets = window.openArcanumDesktop?.assets
+    if (assets) {
+      const listed = await assets.listEntries('dialogue').catch(() => ({ files: [], dirs: [] }))
+      const files = listed.files.map(f => f.replace(/^dialogue\//, '')).slice(0, 250)
+      if (!this.isDestroying && !this.isDestroyed) {
+        this.set('dialogueFiles', files)
+        if (files[0] && !files.includes(this.activeDialogueFile)) {
+          await this.loadDialogueFile(files[0])
+          return
+        }
+      }
+    }
+    await this.loadDialogueFile(this.activeDialogueFile)
+  }
+
+  private async loadDialogueFile(fileName: string): Promise<void> {
+    const b = this.bridge
+    const clean = fileName.endsWith('.json') ? fileName : `${fileName}.json`
+    const raw = b ? await b.readJson(`dialogue/${clean}`).catch(() => null) : null
+    const numId = Number.parseInt(clean, 10) || 1000
+    const doc = raw
+      ? parseArcanumDialogueDocument(raw, numId)
+      : createBlankDialogueDocument(numId, clean.replace(/\.json$/i, ''))
+    if (!this.isDestroying && !this.isDestroyed) {
+      this.set('activeDialogueFile', clean)
+      this.set('dialogueDoc', doc)
+      const firstNpc = doc.records.find(r => isNpcDialogueLine(r))
+      this.set('simNodeId', firstNpc?.id ?? 1)
+    }
+  }
+
+  private async refreshGit(): Promise<void> {
+    const gitBridge = this.bridge?.modGit
+    if (!gitBridge) return
+    await this.bridge?.modWorkspaces?.ensureWritable().catch(() => {})
+    const [statusRaw, logRaw] = await Promise.all([
+      gitBridge.status().catch(() => null),
+      gitBridge.log(40).catch(() => null),
+    ])
+    const status = statusRaw as {
+      currentBranch?: string | null
+      files?: Array<{ filepath: string; status: string; domainLabel: string; semanticSummary: string }>
+    } | null
+    const log = logRaw as {
+      currentBranch?: string | null
+      branches?: string[]
+      tags?: string[]
+      commits?: Array<{ oid: string; shortOid: string; message: string; authorName: string; timestampIso: string }>
+    } | null
+
+    if (!this.isDestroying && !this.isDestroyed) {
+      this.set('gitBranch', status?.currentBranch ?? log?.currentBranch ?? 'main')
+      this.set('gitFiles', status?.files ?? [])
+      this.set('gitBranches', log?.branches ?? ['main'])
+      this.set('gitTags', log?.tags ?? [])
+      this.set('gitCommits', log?.commits ?? [])
+      if (status?.files?.[0] && !this.selectedGitFile) {
+        await this.inspectGitFile(status.files[0].filepath)
+      }
+    }
+  }
+
+  private async inspectGitFile(filepath: string): Promise<void> {
+    const gitBridge = this.bridge?.modGit
+    if (!gitBridge || !filepath) return
+    const diff = (await gitBridge.diff(filepath).catch(() => null)) as {
+      semanticChanges?: Array<{ path: string; kind: string; before?: unknown; after?: unknown }>
+      unifiedDiff?: string
+    } | null
+    if (!this.isDestroying && !this.isDestroyed) {
+      this.set('selectedGitFile', filepath)
+      this.set(
+        'gitSemanticDiff',
+        (diff?.semanticChanges ?? []).map(c => ({
+          path: c.path,
+          kind: c.kind,
+          beforeStr: c.before === undefined ? '—' : JSON.stringify(c.before),
+          afterStr: c.after === undefined ? '—' : JSON.stringify(c.after),
+        })),
+      )
+      this.set('gitUnifiedDiff', diff?.unifiedDiff ?? '')
+    }
+  }
+
+  private async refreshMods(): Promise<void> {
+    const ws = this.bridge?.modWorkspaces
+    if (!ws) return
+    await ws.ensureWritable().catch(() => {})
+    const list = await ws.list()
+    if (!this.isDestroying && !this.isDestroyed) {
+      this.set('modsList', list)
+    }
+  }
+
+  @action
+  stopPropagation(e: Event): void {
+    e.stopPropagation()
+  }
+
+  @action
+  closeDock(): void {
+    this.controller?.setActiveDock('none')
+  }
+
+  @action
+  switchDock(dock: EditorDockId): void {
+    this.controller?.setActiveDock(dock)
+  }
+
+  @action
+  updateTextField(field: string, e: Event): void {
+    this.set(field as never, (e.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).value as never)
+  }
+
+  @action
+  toggleCheckboxField(field: string, e: Event): void {
+    this.set(field as never, (e.target as HTMLInputElement).checked as never)
+  }
+
+  // --- Database Studio Actions ---
+  @action
+  async changeDbDomain(e: Event): Promise<void> {
+    this.set('dbDomain', (e.target as HTMLSelectElement).value as SparseOverrideDomain)
+    this.set('selectedDbKey', '')
+    await this.loadDbCatalog()
+  }
+
+  @action
+  async changeDbSubType(e: Event): Promise<void> {
+    this.set('dbProtoSubType', (e.target as HTMLSelectElement).value)
+    this.set('selectedDbKey', '')
+    await this.loadDbCatalog()
+  }
+
+  @action
+  async onDbSearchInput(e: Event): Promise<void> {
+    this.set('dbSearch', (e.target as HTMLInputElement).value)
+    await this.loadDbCatalog()
+  }
+
+  @action
+  async pickDbItem(row: DbItemRow): Promise<void> {
+    await this.selectDbRecord(row)
+  }
+
+  @action
+  async cloneCurrentPrototype(): Promise<void> {
+    const newId = Number.parseInt(this.cloneNewProtoId, 10)
+    if (!Number.isFinite(newId) || newId <= 0) return
+    try {
+      const parsed = JSON.parse(this.dbEditorText) as Record<string, unknown>
+      const cloned: Record<string, unknown> = {
+        ...structuredClone(parsed),
+        $mode: 'create',
+        Base: {
+          ...((parsed.Base as Record<string, unknown> | undefined) ?? {}),
+          prototype: newId,
+        },
+      }
+      const key = `${this.dbProtoSubType}/${newId}`
+      const relPath = buildSparseOverridePath('prototypes', key)
+      await this.bridge?.writeJson(relPath, cloned)
+      this.controller?.recordDatabaseOverride('prototypes', key, relPath, null, cloned)
+      this.set('selectedDbKey', key)
+      this.set('selectedDbBaseDoc', null)
+      const txt = JSON.stringify(cloned, null, 2)
+      this.set('dbEditorText', txt)
+      this.#cmDb?.setValue(txt)
+      this.set('dockNotice', `Cloned new prototype ${key} → ${relPath}`)
+      await this.loadDbCatalog()
+    } catch (err) {
+      this.set('dockNotice', `Clone failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  @action
+  async saveDbSparseOverride(): Promise<void> {
+    if (!this.selectedDbKey || !this.bridge) return
+    try {
+      const edited = JSON.parse(this.dbEditorText) as Record<string, unknown>
+      const patch = computeSparseOverridePatch(this.selectedDbBaseDoc, edited)
+      const relPath = buildSparseOverridePath(this.dbDomain, this.selectedDbKey)
+      const prevPatch = await this.bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+      if (patch === null) {
+        await this.bridge.deleteFile(relPath, false)
+        this.set('dockNotice', `Record matches vanilla — removed override ${relPath}`)
+      } else {
+        await this.bridge.writeJson(relPath, patch)
+        this.set('dockNotice', `Saved sparse override → ${relPath}`)
+      }
+      this.controller?.recordDatabaseOverride(this.dbDomain, this.selectedDbKey, relPath, prevPatch, patch)
+    } catch (err) {
+      this.set('dockNotice', `Invalid JSON: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  @action
+  async revertDbOverrideToVanilla(): Promise<void> {
+    if (!this.selectedDbKey || !this.bridge) return
+    const relPath = buildSparseOverridePath(this.dbDomain, this.selectedDbKey)
+    const prevPatch = await this.bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+    await this.bridge.deleteFile(relPath, false)
+    this.controller?.recordDatabaseOverride(this.dbDomain, this.selectedDbKey, relPath, prevPatch, null)
+    const txt = JSON.stringify(this.selectedDbBaseDoc ?? {}, null, 2)
+    this.set('dbEditorText', txt)
+    this.#cmDb?.setValue(txt)
+    this.recomputeDbSparsePreview(txt)
+    this.set('dockNotice', `Reverted ${this.selectedDbKey} to vanilla`)
+  }
+
+  // --- Script Studio Actions ---
+  @action
+  async onScriptSearch(e: Event): Promise<void> {
+    this.set('scriptSearch', (e.target as HTMLInputElement).value)
+    await this.loadScriptCatalog()
+  }
+
+  @action
+  async selectScript(id: string): Promise<void> {
+    await this.loadScriptById(id)
+  }
+
+  @action
+  createNewScript(): void {
+    const id = this.newScriptId.trim().replace(/\.ts$/i, '') || '90002_trigger'
+    const src = createStarterTypeScriptScript(id)
+    this.set('activeScriptId', id)
+    this.set('scriptSource', src)
+    this.set('scriptDiagnostics', [])
+    this.#cmScript?.setValue(src)
+    this.#cmScript?.setDiagnostics([])
+    this.set('dockNotice', `Prepared starter TypeScript script ${id}.ts`)
+  }
+
+  @action
+  async validateAndHotReloadScript(): Promise<void> {
+    const code = this.#cmScript?.getValue() ?? this.scriptSource
+    const reply = await this.bridge?.studioAuthority?.({
+      type: 'editor:reload-script',
+      scriptId: this.activeScriptId,
+      tsSource: code,
+      dryRun: false,
+    })
+    const diags = reply?.scriptDiagnostics ?? []
+    this.set('scriptDiagnostics', diags)
+    this.set('scriptEntryPoints', reply?.entryPoints ?? [])
+    this.#cmScript?.setDiagnostics(diags)
+    this.set(
+      'dockNotice',
+      reply?.ok !== false
+        ? `Script "${this.activeScriptId}" compiled cleanly (entryPoints: [${(reply?.entryPoints ?? []).join(', ')}])`
+        : `Compile error: ${reply?.error ?? diags[0]?.message}`,
+    )
+  }
+
+  @action
+  async saveScriptToMod(): Promise<void> {
+    if (!this.bridge?.writeText) return
+    const code = this.#cmScript?.getValue() ?? this.scriptSource
+    const relPath = `scripts/src/${this.activeScriptId}.ts`
+    await this.bridge.writeText(relPath, code)
+    await this.validateAndHotReloadScript()
+    this.set('dockNotice', `Saved & hot-reloaded ${relPath}`)
+    await this.loadScriptCatalog()
+  }
+
+  // --- Dialogue & Quest Studio Actions ---
+  @action
+  setDialogueSubTab(tab: 'dialogue' | 'quests'): void {
+    this.set('dialogueSubTab', tab)
+  }
+
+  @action
+  async selectDialogueFile(e: Event): Promise<void> {
+    await this.loadDialogueFile((e.target as HTMLSelectElement).value)
+  }
+
+  @action
+  createNewDialogue(): void {
+    const id = Number.parseInt(this.newDialogueId, 10) || 9101
+    const slug =
+      this.newDialogueNpc
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '') || 'custom'
+    const fileName = `${String(id).padStart(5, '0')}${slug}.json`
+    const doc = createBlankDialogueDocument(id, this.newDialogueNpc.trim() || 'NPC')
+    this.set('activeDialogueFile', fileName)
+    this.set('dialogueDoc', doc)
+    this.set('simNodeId', 1)
+    this.set('dockNotice', `Created dialogue tree ${fileName}`)
+  }
+
+  @action
+  addDialogueLine(asNpc: boolean): void {
+    const maxId = this.dialogueDoc.records.reduce((m, r) => Math.max(m, r.id), 0)
+    const nextId = asNpc ? Math.ceil((maxId + 1) / 10) * 10 : maxId + 1
+    const newRec: ArcanumDialogueRecord = {
+      id: nextId,
+      text: asNpc ? 'What else would you ask of me?' : 'Tell me more.',
+      femaleText: '',
+      iq: asNpc ? '' : '4',
+      conditions: '',
+      target: 0,
+      effects: '',
+      rawFields: [
+        String(nextId),
+        asNpc ? 'What else would you ask of me?' : 'Tell me more.',
+        '',
+        asNpc ? '' : '4',
+        '',
+        '0',
+        '',
+      ],
+    }
+    this.set('dialogueDoc', {
+      ...this.dialogueDoc,
+      records: [...this.dialogueDoc.records, newRec],
+    })
+  }
+
+  @action
+  editDialogueField(
+    recordId: number,
+    field: 'text' | 'femaleText' | 'iq' | 'conditions' | 'target' | 'effects',
+    e: Event,
+  ): void {
+    const val = (e.target as HTMLInputElement).value
+    const nextRecords = this.dialogueDoc.records.map(r => {
+      if (r.id !== recordId) return r
+      const updated = {
+        ...r,
+        [field]: field === 'target' ? Number.parseInt(val, 10) || 0 : val,
+      }
+      return {
+        ...updated,
+        rawFields: [
+          String(updated.id),
+          updated.text,
+          updated.femaleText || updated.text,
+          updated.iq ?? '',
+          updated.conditions ?? '',
+          String(updated.target),
+          updated.effects ?? '',
+        ],
+      }
+    })
+    this.set('dialogueDoc', { ...this.dialogueDoc, records: nextRecords })
+  }
+
+  @action
+  deleteDialogueLine(recordId: number): void {
+    this.set('dialogueDoc', {
+      ...this.dialogueDoc,
+      records: this.dialogueDoc.records.filter(r => r.id !== recordId),
+    })
+  }
+
+  @action
+  chooseSimResponse(targetId: number): void {
+    if (targetId <= 0) {
+      const firstNpc = this.dialogueDoc.records.find(r => isNpcDialogueLine(r))
+      this.set('simNodeId', firstNpc?.id ?? 1)
+      this.set('dockNotice', 'Conversation ended (target 0) — restarted from greeting.')
+      return
+    }
+    this.set('simNodeId', targetId)
+  }
+
+  @action
+  async saveDialogueToMod(): Promise<void> {
+    if (!this.bridge) return
+    const relPath = `dialogue/${this.activeDialogueFile}`
+    await this.bridge.writeJson(relPath, this.dialogueDoc)
+    await this.bridge.studioAuthority?.({
+      type: 'editor:reload-dialogue',
+      dialogueId: this.activeDialogueFile.replace(/\.json$/i, ''),
+      doc: this.dialogueDoc as unknown as Record<string, unknown>,
+    })
+    this.set('dockNotice', `Saved & hot-reloaded ${relPath}`)
+  }
+
+  @action
+  async saveQuestOverride(): Promise<void> {
+    if (!this.bridge) return
+    const qId = this.questIdInput.trim()
+    if (!qId) return
+    const relPath = buildSparseOverridePath('quests', qId)
+    const patch = {
+      $mode: 'create',
+      questId: Number.parseInt(qId, 10) || 0,
+      title: this.questTitleInput.trim(),
+      description: this.questDescInput.trim(),
+    }
+    await this.bridge.writeJson(relPath, patch)
+    this.controller?.recordDatabaseOverride('quests', qId, relPath, null, patch)
+    this.set('dockNotice', `Saved Quest #${qId} → ${relPath}`)
+  }
+
+  // --- Custom Asset Importer Actions ---
+  @action
+  setAssetTab(tab: 'sprite' | 'portrait' | 'audio'): void {
+    this.set('assetTab', tab)
+  }
+
+  @action
+  async onPngFileSelected(e: Event): Promise<void> {
+    const file = (e.target as HTMLInputElement).files?.[0]
+    if (!file) return
+    const buf = await file.arrayBuffer()
+    this.set('pendingPngBytes', new Uint8Array(buf))
+    this.set('pendingPngFileName', file.name)
+  }
+
+  @action
+  async onAudioFileSelected(e: Event): Promise<void> {
+    const file = (e.target as HTMLInputElement).files?.[0]
+    if (!file) return
+    const buf = await file.arrayBuffer()
+    this.set('pendingAudioBytes', new Uint8Array(buf))
+    this.set('pendingAudioFileName', file.name)
+    if (file.name.toLowerCase().endsWith('.wav')) this.set('soundFormat', 'wav')
+    else this.set('soundFormat', 'ogg')
+  }
+
+  @action
+  async importCustomSprite(): Promise<void> {
+    if (!this.pendingPngBytes || !this.bridge?.modAssets) {
+      this.set('dockNotice', 'Choose a .png file first')
+      return
+    }
+    try {
+      const res = (await this.bridge.modAssets.importSpriteAtlas({
+        category: this.spriteCategory,
+        name: this.spriteName,
+        direction: this.spriteDirection,
+        pngBytes: this.pendingPngBytes,
+        centerX: Number.parseInt(this.spriteCenterX, 10) || 0,
+        centerY: Number.parseInt(this.spriteCenterY, 10) || 0,
+        deltaX: Number.parseInt(this.spriteDeltaX, 10) || 0,
+        deltaY: Number.parseInt(this.spriteDeltaY, 10) || 0,
+        frameCount: Number.parseInt(this.spriteFrameCount, 10) || 1,
+        frameRate: Number.parseInt(this.spriteFrameRate, 10) || 10,
+      })) as { resourcePath: string; width: number; height: number }
+      if (this.spriteCategory === 'tile' || this.spriteCategory === 'roof') {
+        this.controller?.setSelectedBrush({
+          id: res.resourcePath,
+          name: this.spriteName,
+          kind: this.spriteCategory,
+          resourcePath: res.resourcePath,
+        })
+      }
+      this.set('dockNotice', `Imported ${res.width}×${res.height} atlas → ${res.resourcePath}`)
+    } catch (err) {
+      this.set('dockNotice', `Import failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  @action
+  async importCustomPortrait(): Promise<void> {
+    if (!this.pendingPngBytes || !this.bridge?.modAssets) {
+      this.set('dockNotice', 'Choose a portrait .png file first')
+      return
+    }
+    try {
+      const res = (await this.bridge.modAssets.importPortrait({
+        portraitId: this.portraitIdInput,
+        pngBytes: this.pendingPngBytes,
+      })) as { smallRelPath: string }
+      this.set('dockNotice', `Imported portrait → ${res.smallRelPath}`)
+    } catch (err) {
+      this.set('dockNotice', `Portrait import failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  @action
+  async importCustomAudio(): Promise<void> {
+    if (!this.pendingAudioBytes || !this.bridge?.modAssets) {
+      this.set('dockNotice', 'Choose an .ogg or .wav file first')
+      return
+    }
+    try {
+      const res = (await this.bridge.modAssets.importAudio({
+        soundId: this.soundIdInput,
+        format: this.soundFormat,
+        audioBytes: this.pendingAudioBytes,
+        category: this.soundCategory,
+        volume: Number.parseInt(this.soundVolume, 10) || 85,
+      })) as { audioRelPath: string }
+      this.set('dockNotice', `Imported audio & sound scheme → ${res.audioRelPath}`)
+    } catch (err) {
+      this.set('dockNotice', `Audio import failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  // --- Git History Actions ---
+  @action
+  setGitDiffMode(mode: 'semantic' | 'unified'): void {
+    this.set('gitDiffMode', mode)
+  }
+
+  @action
+  async pickGitFile(filepath: string): Promise<void> {
+    await this.inspectGitFile(filepath)
+  }
+
+  @action
+  async commitGitChanges(): Promise<void> {
+    if (!this.bridge?.modGit) return
+    try {
+      if (this.controller && this.controller.getSnapshot().dirtyCount > 0) {
+        await this.controller.saveDirty()
+      }
+      const res = (await this.bridge.modGit.commit(this.gitCommitMsg, this.gitAuthorName)) as { oid: string }
+      this.set('gitCommitMsg', '')
+      this.set('dockNotice', `Committed ${res.oid.slice(0, 7)} on branch ${this.gitBranch ?? 'main'}`)
+      await this.refreshGit()
+    } catch (err) {
+      this.set('dockNotice', `Commit failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  @action
+  async discardGitFile(filepath: string): Promise<void> {
+    if (!this.bridge?.modGit) return
+    await this.bridge.modGit.restoreFile(filepath)
+    this.set('dockNotice', `Restored ${filepath} to HEAD`)
+    await this.refreshGit()
+  }
+
+  @action
+  async createGitBranch(): Promise<void> {
+    if (!this.bridge?.modGit || !this.newBranchInput.trim()) return
+    try {
+      await this.bridge.modGit.createBranch(this.newBranchInput.trim(), true)
+      this.set('dockNotice', `Switched to new branch "${this.newBranchInput.trim()}"`)
+      this.set('newBranchInput', '')
+      await this.refreshGit()
+    } catch (err) {
+      this.set('dockNotice', `Branch error: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  @action
+  async switchGitBranch(e: Event): Promise<void> {
+    const branch = (e.target as HTMLSelectElement).value
+    if (!branch || !this.bridge?.modGit) return
+    await this.bridge.modGit.switchBranch(branch)
+    this.set('dockNotice', `Checked out branch "${branch}"`)
+    await this.refreshGit()
+  }
+
+  @action
+  async createGitTag(): Promise<void> {
+    if (!this.bridge?.modGit || !this.newTagInput.trim()) return
+    try {
+      await this.bridge.modGit.createTag(this.newTagInput.trim())
+      this.set('dockNotice', `Created Git tag "${this.newTagInput.trim()}"`)
+      this.set('newTagInput', '')
+      await this.refreshGit()
+    } catch (err) {
+      this.set('dockNotice', `Tag error: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  @action
+  async checkoutGitCommit(oid: string): Promise<void> {
+    if (!this.bridge?.modGit) return
+    await this.bridge.modGit.checkoutCommit(oid)
+    this.set('dockNotice', `Checked out commit ${oid.slice(0, 7)}`)
+    await this.refreshGit()
+  }
+
+  // --- Mod Manager Actions ---
+  @action
+  async createModWorkspace(): Promise<void> {
+    const ws = this.bridge?.modWorkspaces
+    if (!ws) return
+    try {
+      const mod = await ws.create({
+        id: this.newModSlug,
+        name: this.newModName,
+        author: this.newModAuthor,
+        description: this.newModDesc,
+        entryMapId: this.controller?.getMapId() || 'Arcanum1-024-fixed',
+      })
+      await this.controller?.refreshWorkspaceMeta()
+      this.set('dockNotice', `Created & activated mod workspace "${mod.name}" (${mod.id})`)
+      await this.refreshMods()
+    } catch (err) {
+      this.set('dockNotice', `Create mod failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  @action
+  async activateStudioMod(modId: string): Promise<void> {
+    const ws = this.bridge?.modWorkspaces
+    if (!ws) return
+    await ws.setActive(modId)
+    await this.controller?.refreshWorkspaceMeta()
+    this.set('dockNotice', `Active Studio workspace → ${modId}`)
+    await this.refreshMods()
+  }
+
+  @action
+  async toggleModEnabled(mod: ActiveModDescriptor): Promise<void> {
+    const ws = this.bridge?.modWorkspaces
+    if (!ws) return
+    await ws.setEnabled(mod.id, !mod.enabled)
+    await this.refreshMods()
+  }
+
+  @action
+  async moveModOrder(index: number, delta: -1 | 1): Promise<void> {
+    const ws = this.bridge?.modWorkspaces
+    if (!ws) return
+    const target = index + delta
+    if (target < 0 || target >= this.modsList.length) return
+    const ids = this.modsList.map(m => m.id)
+    const tmp = ids[index]!
+    ids[index] = ids[target]!
+    ids[target] = tmp
+    await ws.reorder(ids)
+    await this.refreshMods()
+  }
+
+  @action
+  async exportModOamod(mod: ActiveModDescriptor): Promise<void> {
+    const ws = this.bridge?.modWorkspaces
+    if (!ws?.exportPackage) return
+    try {
+      if (this.controller && this.controller.getSnapshot().dirtyCount > 0) {
+        await this.controller.saveDirty()
+      }
+      const res = await ws.exportPackage(mod.id)
+      this.set(
+        'dockNotice',
+        `Exported ${res.entryCount} entries (${Math.round(res.byteLength / 1024)} KiB) → ${res.outPath}`,
+      )
+    } catch (err) {
+      this.set('dockNotice', `Export failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  @action
+  async importModOamod(): Promise<void> {
+    const ws = this.bridge?.modWorkspaces
+    if (!ws?.importPackage || !this.importArchivePath.trim()) return
+    try {
+      const imported = await ws.importPackage(this.importArchivePath.trim(), this.importUnpackWorkspace)
+      await this.controller?.refreshWorkspaceMeta()
+      this.set('dockNotice', `Imported "${imported.name}" (${imported.kind})`)
+      this.set('importArchivePath', '')
+      await this.refreshMods()
+    } catch (err) {
+      this.set('dockNotice', `Import rejected: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+}
+
+setComponentTemplate(template, WorldedStudioDockComponent)
+export default WorldedStudioDockComponent

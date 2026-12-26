@@ -80,7 +80,14 @@ export async function startGame(c: GameRender) {
     c.client = await c.gameEngine.createClient(canvas, {
       standaloneMode: true,
       ...(!authoredGui ? { authoredGui: false as const } : {}),
-      ...(alphaWorld || (oamodModule && !ownedModule) ? { regionalGroundAtlases: true as const } : {}),
+      ...(alphaWorld || (oamodModule && !ownedModule)
+        ? {
+            regionalGroundAtlases: true as const,
+            ...(desktop?.legacyFloorSprites || window.location?.search?.includes('legacyFloorSprites=1')
+              ? { instancedGroundMesh: false }
+              : {}),
+          }
+        : {}),
       ...(ownedModule
         ? {
             moduleId: c.potionExpedition
@@ -128,8 +135,7 @@ export async function startGame(c: GameRender) {
     c.onInteractionsUpdated = doors => {
       if (c.isDestroying || c.isDestroyed) return
       c.set('doors', doors || [])
-      if (!c.doors.some(door => door.id === c.selectedDoorId))
-        c.set('selectedDoorId', c.doors[0]?.id || '')
+      if (!c.doors.some(door => door.id === c.selectedDoorId)) c.set('selectedDoorId', c.doors[0]?.id || '')
     }
     c.onInteractionUpdated = interaction => {
       if (c.isDestroying || c.isDestroyed) return
@@ -349,11 +355,7 @@ export async function startGame(c: GameRender) {
     c.onCreationUpdated = state => {
       if (c.isDestroying || c.isDestroyed) return
       c.set('creation', state ? structuredClone(state) : null)
-      if (
-        state?.supported &&
-        state.required &&
-        !c.creationChoices.some(choice => choice.id === c.creationChoiceId)
-      ) {
+      if (state?.supported && state.required && !c.creationChoices.some(choice => choice.id === c.creationChoiceId)) {
         const choice = state.choices[0]
         c.setProperties({
           creationChoiceId: choice ? `${choice.race}:${choice.gender}` : '',
@@ -475,6 +477,7 @@ export async function startGame(c: GameRender) {
         },
         getSaveSlots: () => c.betaSaveSlots,
       })
+      c.guiBridge.coopChatMessages = [...c.betaChatMessages]
       c.guiBridge.attach()
     }
     c.onWindowResize = () => c.client.emitUI('window.resize')
@@ -553,8 +556,7 @@ export async function refreshCompanions(c: GameRender) {
         message: errorMessage(error),
       })
   } finally {
-    if (!c.isDestroying && !c.isDestroyed && c.companionPending === request)
-      c.set('companionPending', null)
+    if (!c.isDestroying && !c.isDestroyed && c.companionPending === request) c.set('companionPending', null)
   }
 }
 
@@ -593,8 +595,7 @@ export async function orderCompanion(c: GameRender, order: CompanionOrder) {
         message: errorMessage(error),
       })
   } finally {
-    if (!c.isDestroying && !c.isDestroyed && c.companionPending === request)
-      c.set('companionPending', null)
+    if (!c.isDestroying && !c.isDestroyed && c.companionPending === request) c.set('companionPending', null)
   }
 }
 
@@ -691,18 +692,16 @@ export async function useInventoryItem(c: GameRender, itemId: string) {
   }
 }
 
-export async function runEquipmentCommand(c: GameRender, action: 'equip' | 'unequip' | 'combat-mode', itemId?: string, slot?: EquipmentSlot) {
-  if (
-    !c.running ||
-    c.transferControlsBusy ||
-    !(c.equipment || (action === 'combat-mode' && c.nativeCombatMode))
-  )
-    return
+export async function runEquipmentCommand(
+  c: GameRender,
+  action: 'equip' | 'unequip' | 'combat-mode',
+  itemId?: string,
+  slot?: EquipmentSlot,
+) {
+  if (!c.running || c.transferControlsBusy || !(c.equipment || (action === 'combat-mode' && c.nativeCombatMode))) return
   if (
     action === 'equip' &&
-    !c.inventory?.items.some(
-      item => item.id === itemId && item.equippedSlot === undefined && item.equipSlots?.length,
-    )
+    !c.inventory?.items.some(item => item.id === itemId && item.equippedSlot === undefined && item.equipSlots?.length)
   )
     return
   if (action === 'unequip' && !c.equipment!.slots.some(row => row.slot === slot && row.itemId !== null)) return
@@ -730,8 +729,7 @@ export async function runEquipmentCommand(c: GameRender, action: 'equip' | 'uneq
     )
       c.set('inventory', { ...c.inventory, message: errorMessage(error) })
   } finally {
-    if (!c.isDestroying && !c.isDestroyed && c.equipmentPending === request)
-      c.set('equipmentPending', null)
+    if (!c.isDestroying && !c.isDestroyed && c.equipmentPending === request) c.set('equipmentPending', null)
   }
 }
 
@@ -865,8 +863,7 @@ export async function runConversationCommand(c: GameRender, action: 'begin' | 'r
       })
     }
   } finally {
-    if (!c.isDestroying && !c.isDestroyed && c.conversationPending === request)
-      c.set('conversationPending', null)
+    if (!c.isDestroying && !c.isDestroyed && c.conversationPending === request) c.set('conversationPending', null)
   }
 }
 
@@ -888,8 +885,7 @@ export async function closeConversation(c: GameRender) {
         options: [],
       })
   } finally {
-    if (!c.isDestroying && !c.isDestroyed && c.conversationPending === request)
-      c.set('conversationPending', null)
+    if (!c.isDestroying && !c.isDestroyed && c.conversationPending === request) c.set('conversationPending', null)
   }
 }
 
@@ -1055,8 +1051,7 @@ export async function refreshCharacter(c: GameRender) {
       c.set('character', { supported: false, status: 'rejected', message: errorMessage(error) })
     }
   } finally {
-    if (!c.isDestroying && !c.isDestroyed && c.characterPending === request)
-      c.set('characterPending', null)
+    if (!c.isDestroying && !c.isDestroyed && c.characterPending === request) c.set('characterPending', null)
   }
 }
 
@@ -1080,8 +1075,7 @@ export async function increaseAttribute(c: GameRender, statId: string) {
       c.set('character', { supported: false, status: 'rejected', message: errorMessage(error) })
     }
   } finally {
-    if (!c.isDestroying && !c.isDestroyed && c.characterPending === request)
-      c.set('characterPending', null)
+    if (!c.isDestroying && !c.isDestroyed && c.characterPending === request) c.set('characterPending', null)
   }
 }
 
@@ -1105,8 +1099,7 @@ export async function increaseSkill(c: GameRender, skillId: string) {
       c.set('character', { supported: false, status: 'rejected', message: errorMessage(error) })
     }
   } finally {
-    if (!c.isDestroying && !c.isDestroyed && c.characterPending === request)
-      c.set('characterPending', null)
+    if (!c.isDestroying && !c.isDestroyed && c.characterPending === request) c.set('characterPending', null)
   }
 }
 
@@ -1130,8 +1123,7 @@ export async function learnDiscipline(c: GameRender, disciplineId: string) {
     if (!c.isDestroying && !c.isDestroyed && c.running && c.character?.status !== 'ready')
       c.set('character', { supported: false, status: 'rejected', message: errorMessage(error) })
   } finally {
-    if (!c.isDestroying && !c.isDestroyed && c.characterPending === request)
-      c.set('characterPending', null)
+    if (!c.isDestroying && !c.isDestroyed && c.characterPending === request) c.set('characterPending', null)
   }
 }
 
