@@ -4,7 +4,7 @@
   "private": true,
   "description": "The Engine",
   "license": "GPL-3.0-or-later",
-  "author": "",
+  "author": "Gabriel Max <dev@zetta.app>",
   "directories": {
     "doc": "doc",
     "test": "tests"
@@ -16,7 +16,7 @@
     "node": ">=24.0.0"
   },
   "dependencies": {
-    "@zetta-app/microprofiler": "0.1.0",
+    "@zetta-app/microprofiler": "git+https://github.com/dev-zetta/microprofiler.git#v0.3.0",
     "dat.gui": "0.7.9",
     "enum": "3.0.4",
     "eventemitter3": "5.0.4",

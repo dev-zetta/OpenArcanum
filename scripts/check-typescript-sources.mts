@@ -18,7 +18,7 @@ const sourceRoots = [
   '@openarcanum/asset-converter/lib',
   '@openarcanum/asset-db/scripts',
 ]
-const generatedConfigs = new Set(['targets', 'project', 'flexi', 'environment', 'ember-intl'])
+const generatedConfigs = new Set(['targets', 'project', 'environment', 'ember-intl'])
 const violations: string[] = []
 let sources = 0
 

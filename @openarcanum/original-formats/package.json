@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "license": "GPL-3.0-or-later",
+  "author": "Gabriel Max <dev@zetta.app>",
   "description": "Shared bounded original Arcanum binary readers and source projections",
   "main": "dist/index.cjs",
   "types": "dist/index.d.cts",

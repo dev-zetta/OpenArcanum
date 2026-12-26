@@ -15,6 +15,18 @@ An independent, open-source engine reimplementation of **Arcanum: Of Steamworks 
 
 ---
 
+## Latest 2026 Devlog Videos
+
+Watch recent gameplay, WebGPU rendering, authentic Troika sprite UI, and multiplayer co-op progress on the **[OpenArcanum / ArcanumAlive YouTube Channel](https://www.youtube.com/channel/UCSAM9XprqBk-v-L7htD4JkA)**:
+
+| [![OpenArcanum Devlog #5](https://img.youtube.com/vi/GuTYA7IBOoM/hqdefault.jpg)](https://www.youtube.com/watch?v=GuTYA7IBOoM) | [![OpenArcanum Devlog #4](https://img.youtube.com/vi/ISesg9b30o0/hqdefault.jpg)](https://www.youtube.com/watch?v=ISesg9b30o0) | [![OpenArcanum Devlog #3](https://img.youtube.com/vi/ru2LhHqi4ws/hqdefault.jpg)](https://www.youtube.com/watch?v=ru2LhHqi4ws) |
+| :---: | :---: | :---: |
+| **[Devlog #5 — 30-Player Co-op, Dwarven Tech & Maps](https://www.youtube.com/watch?v=GuTYA7IBOoM)**<br><sub>Authoritative UDP party hub, live party chat, schematics, local/world maps & 1080p video options</sub> | **[Devlog #4 — WebGPU Spells & Turn-Based Combat](https://www.youtube.com/watch?v=ISesg9b30o0)**<br><sub>Necromantic Harm, maintained Agility of Fire aura, hybrid real-time / AP combat & spatial loot</sub> | **[Devlog #3 — Restored Troika Sprite UI & `.oamod`](https://www.youtube.com/watch?v=ru2LhHqi4ws)**<br><sub>Classic wooden menus, bitmap fonts, live PC Lens portholes & authoritative hero carry-over</sub> |
+
+- **Earlier 2026 episodes:** [Devlog #2 — Equipment, Dialogue & Temple Save/Restart Persistence](https://www.youtube.com/watch?v=QmlKgT9ZMHg) · [Devlog #1 — Herbology Crafting, Persuasion & Sogg Follower AI](https://www.youtube.com/watch?v=Ek2bYFH8EZo)
+
+---
+
 ## Quick Start
 
 Requires **Node.js 24 LTS** (`>=24.11.0 <25`) and **npm 11+**. All workspace packages (`@openarcanum/agate`, `@openarcanum/asset-converter`, `@openarcanum/original-formats`) install from the root lockfile.

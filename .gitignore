@@ -93,3 +93,6 @@ package.json.ember-try
 
 /examples/creation-workshop/data/scripts/
 /examples/combat-workshop/data/scripts/
+
+# Local Graphify knowledge graph output
+graphify-out/
