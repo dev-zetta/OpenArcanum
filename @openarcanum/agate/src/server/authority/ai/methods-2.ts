@@ -27,7 +27,9 @@ import {
   tickBehaviorTree,
   abortBehaviorTree,
   validateTreeMemory,
+  clamp01,
   evaluateUtility,
+  inverseLerp01,
   selectUtility,
   validateUtilitySelection,
   type BehaviorTreeMemory,
@@ -443,7 +445,9 @@ export function _m_tick(_self: AuthorityAi,
             brain.waypointIndex = (brain.waypointIndex + 1) % profile.waypoints.length
           }
           const facts = _self.facts(agent, brain, nowMs),
-            score = (value: number) => [{ id: 'priority', weight: 1, score: () => value }]
+            score = (value: number) => [{ id: 'priority', weight: 1, score: () => value }],
+            leashSpan = Math.max(1, profile.leash),
+            followGap = Math.max(1, _self.companion(agent)?.followDistance ?? 1)
           agent.evaluations = evaluateUtility<Facts, Position>(
             [
               {
@@ -462,7 +466,15 @@ export function _m_tick(_self: AuthorityAi,
                       !f.returning,
                   },
                 ],
-                considerations: score(0.92),
+                combiner: 'compensated-product',
+                considerations: [
+                  { id: 'combat-urgency', weight: 1, score: () => 0.92 },
+                  {
+                    id: 'within-leash-comfort',
+                    weight: 1,
+                    score: f => clamp01(0.88 + 0.1 * inverseLerp01(f.distanceHome, leashSpan, 0)),
+                  },
+                ],
               },
               {
                 intentId: 'return-to-post',
@@ -478,7 +490,18 @@ export function _m_tick(_self: AuthorityAi,
                       (f.distanceHome > profile.leash || (f.distanceHome > 0 && (f.returning || f.wounded))),
                   },
                 ],
-                considerations: score(0.95),
+                considerations: [
+                  {
+                    id: 'leash-pressure',
+                    weight: 2,
+                    score: f => clamp01(0.93 + 0.07 * inverseLerp01(f.distanceHome, 0, leashSpan * 1.5)),
+                  },
+                  {
+                    id: 'wound-urgency',
+                    weight: 1,
+                    score: f => (f.wounded ? 1 : f.returning ? 0.96 : 0.94),
+                  },
+                ],
               },
               {
                 intentId: 'patrol',
@@ -496,7 +519,13 @@ export function _m_tick(_self: AuthorityAi,
                       !f.wounded,
                   },
                 ],
-                considerations: score(0.6),
+                considerations: [
+                  {
+                    id: 'patrol-comfort',
+                    weight: 1,
+                    score: f => clamp01(0.55 + 0.12 * inverseLerp01(f.distanceHome, leashSpan, 0)),
+                  },
+                ],
               },
               {
                 intentId: 'follow',
@@ -514,7 +543,13 @@ export function _m_tick(_self: AuthorityAi,
                       f.distanceLeader > (_self.companion(agent)?.followDistance ?? 1),
                   },
                 ],
-                considerations: score(0.9),
+                considerations: [
+                  {
+                    id: 'leader-separation',
+                    weight: 1,
+                    score: f => clamp01(0.84 + 0.14 * inverseLerp01(f.distanceLeader, followGap, followGap * 4)),
+                  },
+                ],
               },
               {
                 intentId: 'original-follow',
@@ -552,7 +587,13 @@ export function _m_tick(_self: AuthorityAi,
                       !f.wounded,
                   },
                 ],
-                considerations: score(0.85),
+                considerations: [
+                  {
+                    id: 'sighting-urgency',
+                    weight: 1,
+                    score: f => clamp01(0.8 + 0.08 * inverseLerp01(f.distanceHome, leashSpan, 0)),
+                  },
+                ],
               },
               { intentId: 'idle', targetKey: 'self', target: brain.location, considerations: score(0.05) },
             ],

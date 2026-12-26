@@ -10,6 +10,8 @@ export interface UtilityConsideration<Facts> {
   readonly weight: number
   readonly score: (facts: Facts) => number
 }
+export type UtilityCombiner = 'weighted-mean' | 'compensated-product'
+
 export interface UtilityCandidate<Facts, Target = unknown> {
   readonly intentId: string
   /** A stable target identity. Changing target counts as changing intent. */
@@ -17,6 +19,42 @@ export interface UtilityCandidate<Facts, Target = unknown> {
   readonly target: Target
   readonly gates?: readonly UtilityGate<Facts>[]
   readonly considerations: readonly UtilityConsideration<Facts>[]
+  /** Defaults to 'weighted-mean'. Use 'compensated-product' for Dave Mark veto-preserving multiplicative scoring. */
+  readonly combiner?: UtilityCombiner
+}
+
+/** Clamp a finite value to [0, 1]. Non-finite values map to 0. */
+export function clamp01(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0
+  if (value >= 1) return 1
+  return value
+}
+
+/** Linear response curve mapping [from, to] to [0, 1] (supports inverted ranges where from > to). */
+export function inverseLerp01(value: number, from: number, to: number): number {
+  if (!Number.isFinite(value) || !Number.isFinite(from) || !Number.isFinite(to) || from === to) return 0
+  return clamp01((value - from) / (to - from))
+}
+
+/** Logistic sigmoid response curve centered at `midpoint` with slope `steepness`. */
+export function sigmoid01(value: number, steepness: number, midpoint: number): number {
+  if (!Number.isFinite(value) || !Number.isFinite(steepness) || !Number.isFinite(midpoint)) return 0
+  return clamp01(1 / (1 + Math.exp(-steepness * (value - midpoint))))
+}
+
+/** Power/polynomial response curve `clamp01(x)^exponent` for convex (>1) or concave (<1) shaping. */
+export function polynomial01(value: number, exponent: number): number {
+  if (!Number.isFinite(exponent) || exponent <= 0) return 0
+  return clamp01(Math.pow(clamp01(value), exponent))
+}
+
+/** Dave Mark compensation factor: preserves exact 0 as a veto without collapsing multi-factor products. */
+export function compensateUtility(product: number, considerationCount: number): number {
+  if (!Number.isFinite(product) || product <= 0) return 0
+  if (considerationCount <= 1) return clamp01(product)
+  const modFactor = 1 - 1 / considerationCount
+  const makeupValue = (1 - product) * modFactor
+  return clamp01(product + makeupValue * product)
 }
 export interface UtilityEvaluation<Target = unknown> {
   readonly intentId: string
@@ -127,12 +165,24 @@ export function evaluateUtility<Facts, Target>(
           normalized(score, `${candidate.intentId}.${consideration.id}`)
           return { id: consideration.id, weight: consideration.weight, score }
         })
+    const combiner = candidate.combiner ?? 'weighted-mean'
+    if (combiner !== 'weighted-mean' && combiner !== 'compensated-product') {
+      throw new AiValidationError(`${candidate.intentId} combiner must be weighted-mean or compensated-product`)
+    }
     const score = blockedBy.length
       ? null
-      : Math.min(
-          1,
-          considerations.reduce((sum, item) => sum + item.score * (item.weight / weightSum), 0),
-        )
+      : combiner === 'compensated-product'
+        ? compensateUtility(
+            considerations.reduce((prod, item) => {
+              if (prod === 0 || item.score === 0) return 0
+              return prod * (item.weight === 1 ? item.score : Math.pow(item.score, item.weight))
+            }, 1),
+            considerations.length,
+          )
+        : Math.min(
+            1,
+            considerations.reduce((sum, item) => sum + item.score * (item.weight / weightSum), 0),
+          )
     return {
       intentId: candidate.intentId,
       targetKey: candidate.targetKey,

@@ -18,7 +18,9 @@ STATE = ROOT / 'local-data/reference/oracle'
 GAME = STATE / 'game'
 SCRIPTS = Path(__file__).resolve().parent
 PREFIX = ROOT / 'local-data/reference/wineprefix'
-EXECUTABLES = ('Arcanum.exe', 'Arcanum-w.exe', 'Arcanum_window.exe')
+EXECUTABLES = ('Arcanum.exe', 'Arcanum-w.exe', 'Arcanum_window.exe', 'WorldEd.exe')
+DEFAULT_SIZES = {'WorldEd.exe': [1280, 960]}
+DEFAULT_FLAGS = {'WorldEd.exe': []}
 
 
 def now():
@@ -150,14 +152,19 @@ def launch(args):
     authority.touch(mode=0o600, exist_ok=True)
     authority.chmod(0o600)
     subprocess.run(['xauth', '-f', str(authority), 'add', display, '.', secrets.token_hex(16)], check=True)
+    raw_size = getattr(args, 'size', None)
+    game_size = list(raw_size) if raw_size else list(DEFAULT_SIZES.get(args.exe, [800, 600]))
+    if len(game_size) != 2 or not (320 <= game_size[0] <= 3840 and 240 <= game_size[1] <= 2160):
+        raise ValueError('Oracle desktop size must be between 320x240 and 3840x2160')
+    flags = list(DEFAULT_FLAGS.get(args.exe, ['-no3d', '-doublebuffer']))
     log = (STATE / 'xvfb.log').open('w')
-    display_process = subprocess.Popen([str(SCRIPTS / 'xvfb.sh'), display, '-screen', '0', '800x600x24',
+    display_process = subprocess.Popen([str(SCRIPTS / 'xvfb.sh'), display, '-screen', '0', f'{game_size[0]}x{game_size[1]}x24',
                          '-nolisten', 'tcp', '-auth', str(authority), '-noreset'],
                          stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     log.close()
     state = dict(startedAt=now(), display=display, authority=str(authority), xvfbPid=display_process.pid,
                  executable=args.exe, executableSHA256=sha(executable), winePrefix=str(PREFIX),
-                 desktop='OpenArcanumOracle', gameSize=[800, 600], flags=['-no3d', '-doublebuffer'])
+                 desktop='OpenArcanumOracle', gameSize=game_size, flags=flags)
     env = session_env(state)
     try:
         for _ in range(50):
@@ -173,7 +180,7 @@ def launch(args):
         state['xvfbIdentity'] = process_identity(display_process.pid)
         log = (STATE / 'wine.log').open('w')
         game_process = subprocess.Popen([str(SCRIPTS / 'wine.sh'), 'explorer',
-                            '/desktop=OpenArcanumOracle,800x600', str(executable), *state['flags']],
+                            f'/desktop=OpenArcanumOracle,{game_size[0]}x{game_size[1]}', str(executable), *state['flags']],
                             cwd=GAME, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         log.close()
         state['winePid'] = game_process.pid
@@ -249,21 +256,23 @@ def input_event(args):
         with (STATE / 'actions.jsonl').open('a') as stream:
             stream.write(json.dumps(record) + '\n')
         return dict(ok=True, **{key: value for key, value in record.items() if key != 'at'})
+    max_w, max_h = state.get('gameSize', [800, 600])
+    button = str(getattr(args, 'button', 1))
     if args.key:
         if not re.fullmatch(r'[A-Za-z0-9_+]+', args.key):
             raise ValueError('Expected an xdotool key name or chord')
         command = [tool, 'key', '--clearmodifiers', '--delay', '120', args.key]
     elif relative is not None:
         if (len(relative) != 2 or any(type(value) is not int for value in relative)
-                or not (-800 <= relative[0] <= 800 and -600 <= relative[1] <= 600)):
-            raise ValueError('Relative movement must stay within +/-800x600 oracle pixels')
+                or not (-max_w <= relative[0] <= max_w and -max_h <= relative[1] <= max_h)):
+            raise ValueError(f'Relative movement must stay within +/-{max_w}x{max_h} oracle pixels')
         command = [tool, 'mousemove_relative', '--', str(relative[0]), str(relative[1])]
         record['moveRelative'] = list(relative)
     else:
         if not click_current:
             x, y = args.click
-            if not (0 <= x < 800 and 0 <= y < 600):
-                raise ValueError('Click coordinates must be inside the 800x600 oracle desktop')
+            if not (0 <= x < max_w and 0 <= y < max_h):
+                raise ValueError(f'Click coordinates must be inside the {max_w}x{max_h} oracle desktop')
             window = oracle_window(state)
             subprocess.run([tool, 'mousemove', '--window', window, str(x), str(y)], env=session_env(state), check=True)
             time.sleep(0.12)
@@ -272,9 +281,9 @@ def input_event(args):
         # Relative DirectInput may recenter the physical cursor after a warp.
         # Observe the software cursor before using click-current; do not warp
         # again between that observation and the frame-polled button press.
-        subprocess.run([tool, 'mousedown', '1'], env=session_env(state), check=True)
+        subprocess.run([tool, 'mousedown', button], env=session_env(state), check=True)
         time.sleep(0.12)
-        command = [tool, 'mouseup', '1']
+        command = [tool, 'mouseup', button]
     subprocess.run(command, env=session_env(state), check=True)
     with (STATE / 'actions.jsonl').open('a') as stream:
         stream.write(json.dumps(record) + '\n')
@@ -303,7 +312,8 @@ def ghidra(args):
     digest = sha(executable)
     name = executable.stem + '-' + digest[:12]
     output = STATE / 'analysis' / name
-    project = 'Arcanum-' + digest[:12]
+    project_prefix = 'Arcanum-' if executable.stem.startswith('Arcanum') else executable.stem + '-'
+    project = project_prefix + digest[:12]
     candidates = [output, *sorted(output.parent.glob(name + '-*'), reverse=True)]
     for candidate in candidates:
         report = candidate / 'program-summary.json'
@@ -379,12 +389,16 @@ def main():
     commands.add_parser('verify-source', help='Verify that the supplied original has not changed')
     command = commands.add_parser('launch', help='Launch the working copy in its private Wine/Xvfb desktop')
     command.add_argument('--exe', choices=EXECUTABLES, default='Arcanum.exe')
+    command.add_argument('--size', nargs=2, type=int, metavar=('WIDTH', 'HEIGHT'),
+                         help='Virtual desktop dimensions (default: 800x600 for Arcanum, 1280x960 for WorldEd.exe)')
     command = commands.add_parser('capture', help='Capture only the private reference-game desktop')
     command.add_argument('label')
     command.add_argument('--note')
     command = commands.add_parser('input', help='Send input only to the private reference display')
     command.add_argument('--backend', choices=('x11', 'win32'), default='x11',
                          help='Win32 uses a foreground-checked SendInput helper; observe the software cursor before clicking')
+    command.add_argument('--button', type=int, choices=(1, 2, 3), default=1,
+                         help='X11 mouse button (1=left, 2=middle, 3=right)')
     group = command.add_mutually_exclusive_group(required=True)
     group.add_argument('--key')
     group.add_argument('--click', nargs=2, type=int, metavar=('X', 'Y'))

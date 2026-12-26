@@ -245,6 +245,24 @@ class OracleInputTests(unittest.TestCase):
         self.assertFalse((self.directory / 'actions.jsonl').exists())
 
 
+    def test_worlded_dynamic_desktop_bounds_and_right_click(self):
+        self.state['gameSize'] = [1280, 960]
+        with patch.object(oracle, 'oracle_window', return_value='42'):
+            result = oracle.input_event(SimpleNamespace(key=None, click=[1100, 820], button=3))
+        self.assertEqual(result['click'], [1100, 820])
+        self.assertEqual(
+            [call.args[0][1:] for call in self.process.call_args_list],
+            [['mousemove', '--window', '42', '1100', '820'], ['mousedown', '3'], ['mouseup', '3']],
+        )
+        with self.assertRaisesRegex(ValueError, '1280x960'):
+            oracle.input_event(SimpleNamespace(key=None, click=[1280, 100], button=1))
+
+    def test_worlded_is_supported_executable_with_desktop_defaults(self):
+        self.assertIn('WorldEd.exe', oracle.EXECUTABLES)
+        self.assertEqual(oracle.DEFAULT_SIZES['WorldEd.exe'], [1280, 960])
+        self.assertEqual(oracle.DEFAULT_FLAGS['WorldEd.exe'], [])
+
+
 class OracleLifecycleTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix='openarcanum-oracle-test-')

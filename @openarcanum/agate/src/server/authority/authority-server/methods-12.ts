@@ -1582,7 +1582,13 @@ function clearPublishCoalesce(_self: AuthorityServer): void {
   }
 }
 
-export function _m_publish(_self: AuthorityServer, mutated = true, precheckedActionContext?: string | null, preserveVersionedPublication = false) {
+export function _m_publish(
+  _self: AuthorityServer,
+  mutated = true,
+  precheckedActionContext?: string | null,
+  preserveVersionedPublication = false,
+  flushCoalesced = false,
+) {
   const profileSpan = authorityProfile.begin('publication', 'Publish snapshots')
   try {
     if (_self.stopped) return
@@ -1638,25 +1644,27 @@ export function _m_publish(_self: AuthorityServer, mutated = true, precheckedAct
         state = { lastFanoutAtMs: 0, timer: null }
         publishCoalesceState.set(_self, state)
       }
+      const coalesce = state
       const now = performance.now()
-      if (now - state.lastFanoutAtMs < PUBLISH_COALESCE_MS) {
-        if (!state.timer) {
-          const delay = Math.max(1, PUBLISH_COALESCE_MS - (now - state.lastFanoutAtMs))
-          state.timer = setTimeout(() => {
-            state.timer = null
+      if (!flushCoalesced && now - coalesce.lastFanoutAtMs < PUBLISH_COALESCE_MS) {
+        if (!coalesce.timer) {
+          const delay = Math.max(1, PUBLISH_COALESCE_MS - (now - coalesce.lastFanoutAtMs))
+          coalesce.timer = setTimeout(() => {
+            coalesce.timer = null
             if (_self.stopped || !_self.started) return
-            state.lastFanoutAtMs = performance.now()
-            _m_publish(_self, false)
+            _m_publish(_self, false, undefined, false, true)
           }, delay)
-          state.timer.unref?.()
+          coalesce.timer.unref?.()
         }
         return
       }
-      if (state.timer) {
-        clearTimeout(state.timer)
-        state.timer = null
+      if (coalesce.timer) {
+        clearTimeout(coalesce.timer)
+        coalesce.timer = null
       }
-      state.lastFanoutAtMs = now
+      coalesce.lastFanoutAtMs = now
+    } else {
+      clearPublishCoalesce(_self)
     }
     const sharedGuestUdpCache = new Map<string, { data: Buffer; flags: number }>()
     for (const socket of allSockets) {

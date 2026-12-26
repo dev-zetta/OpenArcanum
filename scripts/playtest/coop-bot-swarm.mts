@@ -29,11 +29,33 @@ import { io } from 'socket.io-client'
 
 import { AUTHORITY_PROTOCOL_VERSION as PROTOCOL } from '../../@openarcanum/agate/src/shared/AuthorityProtocol.ts'
 import type { UdpClientSocket } from '../../@openarcanum/agate/src/shared/network/UdpAuthorityTransport.ts'
+import type {
+  NetworkImpairmentConfig,
+  NetworkImpairmentPresetName,
+  NetworkImpairmentStats,
+} from '../../@openarcanum/agate/src/shared/network/NetworkImpairment.ts'
+import { ArcanumBotBrain } from './arcanum-bot-brain.mts'
+import { ArcanumBotNavGrid } from './bot-nav-grid.mts'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const require = createRequire(import.meta.url)
-const { createUdpAuthoritySocket } = require('../../@openarcanum/agate/dist/host-services.cjs') as {
-  createUdpAuthoritySocket: (url: string, options?: { auth?: Record<string, unknown>; timeout?: number }) => UdpClientSocket
+const {
+  createUdpAuthoritySocket,
+  createNetworkImpairmentPreset,
+  isNetworkImpairmentPreset,
+  NETWORK_IMPAIRMENT_PRESET_NAMES,
+} = require('../../@openarcanum/agate/dist/host-services.cjs') as {
+  createUdpAuthoritySocket: (
+    url: string,
+    options?: {
+      auth?: Record<string, unknown>
+      timeout?: number
+      impairment?: NetworkImpairmentConfig | NetworkImpairmentPresetName | null
+    },
+  ) => UdpClientSocket
+  createNetworkImpairmentPreset: (preset: NetworkImpairmentPresetName, seed?: number) => NetworkImpairmentConfig
+  isNetworkImpairmentPreset: (value: string) => value is NetworkImpairmentPresetName
+  NETWORK_IMPAIRMENT_PRESET_NAMES: readonly NetworkImpairmentPresetName[]
 }
 const travelData = path.join(REPO_ROOT, 'examples/travel-workshop/data')
 const { CAMP_MAP, CAMP_EXIT_ID, RETURN_EXIT_ID } = require('../../examples/travel-workshop/generate.cts') as {
@@ -48,7 +70,9 @@ interface BotClient {
   readonly name: string
   readonly isHost: boolean
   readonly socket: BotSocket
+  readonly brain: ArcanumBotBrain
   actorId: string
+  tile: [number, number]
   nextCmdId: number
 }
 
@@ -136,6 +160,14 @@ async function runCoopSwarm(): Promise<void> {
       bots: { type: 'string', default: '4' },
       rounds: { type: 'string', default: '8' },
       transport: { type: 'string', default: 'udp' },
+      autonomous: { type: 'boolean', default: false },
+      'max-anomalies': { type: 'string' },
+      'net-profile': { type: 'string' },
+      'net-latency-ms': { type: 'string' },
+      'net-jitter-ms': { type: 'string' },
+      'net-loss-pct': { type: 'string' },
+      'net-bandwidth-kbps': { type: 'string' },
+      'net-seed': { type: 'string' },
       out: { type: 'string' },
     },
     strict: false,
@@ -144,6 +176,56 @@ async function runCoopSwarm(): Promise<void> {
   const botCount = Math.max(2, Math.min(32, Number(values.bots ?? '4')))
   const rounds = Math.max(3, Math.min(30, Number(values.rounds ?? '8')))
   const transportMode = values.transport === 'ws' ? 'ws' : 'udp'
+  const autonomousMode = Boolean(values.autonomous)
+  const maxAnomalies = values['max-anomalies'] !== undefined ? Math.max(0, Number(values['max-anomalies'])) : null
+
+  let netImpairmentBase: NetworkImpairmentConfig | null = null
+  const netProfileRaw = typeof values['net-profile'] === 'string' ? values['net-profile'].trim().toLowerCase() : ''
+  const hasNetOverride =
+    values['net-latency-ms'] !== undefined ||
+    values['net-jitter-ms'] !== undefined ||
+    values['net-loss-pct'] !== undefined ||
+    values['net-bandwidth-kbps'] !== undefined
+  if (netProfileRaw || hasNetOverride) {
+    const seed = values['net-seed'] !== undefined ? Number(values['net-seed']) : 42
+    const validSeed = Number.isFinite(seed) ? seed : 42
+    if (netProfileRaw) {
+      if (!isNetworkImpairmentPreset(netProfileRaw)) {
+        throw new Error(
+          `Unknown --net-profile '${netProfileRaw}' (expected one of: ${NETWORK_IMPAIRMENT_PRESET_NAMES.join(', ')})`,
+        )
+      }
+      netImpairmentBase = createNetworkImpairmentPreset(netProfileRaw, validSeed)
+    } else {
+      netImpairmentBase = createNetworkImpairmentPreset('lan', validSeed)
+      netImpairmentBase.enabled = true
+      netImpairmentBase.preset = undefined
+    }
+    if (values['net-latency-ms'] !== undefined) {
+      const v = Math.max(0, Number(values['net-latency-ms']) || 0)
+      netImpairmentBase.uplink.latencyMs = v
+      netImpairmentBase.downlink.latencyMs = v
+      if (v > 0) netImpairmentBase.enabled = true
+    }
+    if (values['net-jitter-ms'] !== undefined) {
+      const v = Math.max(0, Number(values['net-jitter-ms']) || 0)
+      netImpairmentBase.uplink.jitterMs = v
+      netImpairmentBase.downlink.jitterMs = v
+      if (v > 0) netImpairmentBase.enabled = true
+    }
+    if (values['net-loss-pct'] !== undefined) {
+      const v = Math.max(0, Math.min(1, (Number(values['net-loss-pct']) || 0) / 100))
+      netImpairmentBase.uplink.lossRate = v
+      netImpairmentBase.downlink.lossRate = v
+      if (v > 0) netImpairmentBase.enabled = true
+    }
+    if (values['net-bandwidth-kbps'] !== undefined) {
+      const bps = Math.round(Math.max(0, Number(values['net-bandwidth-kbps']) || 0) * 1000)
+      netImpairmentBase.uplink.bandwidthBytesPerSec = bps > 0 ? bps : undefined
+      netImpairmentBase.downlink.bandwidthBytesPerSec = bps > 0 ? bps : undefined
+      if (bps > 0) netImpairmentBase.enabled = true
+    }
+  }
   const cpuStart = process.cpuUsage()
   const wallStartMs = performance.now()
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
@@ -176,6 +258,18 @@ async function runCoopSwarm(): Promise<void> {
     flatbuffersPackets: number
     jsonFallbackPackets: number
   } | null = null
+  let impairmentSummary: {
+    preset: NetworkImpairmentPresetName | 'custom'
+    sent: number
+    sentDropped: number
+    sentReordered: number
+    sentDuplicated: number
+    received: number
+    receivedDropped: number
+    receivedReordered: number
+    receivedDuplicated: number
+    avgDelayMs: number
+  } | null = null
 
   const recordStep = async (goal: string, fn: () => Promise<{ ok: boolean; detail: string }>): Promise<void> => {
     const t0 = Date.now()
@@ -198,9 +292,23 @@ async function runCoopSwarm(): Promise<void> {
 
     // Goal 1: Connect and join all N local co-op bots
     await recordStep('party-join-and-sync', async () => {
+      let peerSeedIndex = 0
       const connectSocket = async (auth: Record<string, unknown>): Promise<BotSocket> => {
         if (transportMode === 'udp' && ready.udpUrl) {
-          const socket = createUdpAuthoritySocket(ready.udpUrl, { auth, timeout: 8000 })
+          const peerIdx = peerSeedIndex++
+          const peerImpairment: NetworkImpairmentConfig | undefined = netImpairmentBase
+            ? {
+                ...netImpairmentBase,
+                seed: (netImpairmentBase.seed ?? 42) + peerIdx * 97,
+                uplink: { ...netImpairmentBase.uplink },
+                downlink: { ...netImpairmentBase.downlink },
+              }
+            : undefined
+          const socket = createUdpAuthoritySocket(ready.udpUrl, {
+            auth,
+            timeout: 12000,
+            ...(peerImpairment ? { impairment: peerImpairment } : {}),
+          })
           await new Promise<void>((resolve, reject) => {
             socket.once('connect', () => resolve())
             socket.once('connect_error', err => reject(err))
@@ -219,7 +327,15 @@ async function runCoopSwarm(): Promise<void> {
       const hostSock = await connectSocket({ version: PROTOCOL, token: ready.ownerToken, displayName: 'Host-Bot' })
       const hostJoin = await emitAck<{ ok: boolean; actorId?: string }>(hostSock, 'authority:join', { version: PROTOCOL })
       assert.equal(hostJoin.reply.ok, true)
-      bots.push({ name: 'Host-Bot', isHost: true, socket: hostSock, actorId: hostJoin.reply.actorId ?? '0', nextCmdId: 1 })
+      bots.push({
+        name: 'Host-Bot',
+        isHost: true,
+        socket: hostSock,
+        brain: new ArcanumBotBrain({ mode: 'coop' }),
+        actorId: hostJoin.reply.actorId ?? '0',
+        tile: [4, 4],
+        nextCmdId: 1,
+      })
 
       const guestIndices = Array.from({ length: botCount - 1 }, (_, idx) => idx + 2)
       const joinedGuests = await Promise.all(
@@ -232,7 +348,12 @@ async function runCoopSwarm(): Promise<void> {
             name,
             isHost: false,
             socket: sock,
+            brain: new ArcanumBotBrain({
+              mode: 'coop',
+              navGrid: new ArcanumBotNavGrid({ minX: 4, minY: 4, width: 2, height: 3 }),
+            }),
             actorId: joinRes.reply.actorId ?? String(i - 1),
+            tile: [4 + (i % 2), 4 + (i % 3)] as [number, number],
             nextCmdId: 1,
           }
         }),
@@ -248,17 +369,70 @@ async function runCoopSwarm(): Promise<void> {
     const host = bots[0]!
     const guests = bots.slice(1)
 
-    // Goal 2: Concurrent movement & party chat across all bots
+    // Goal 2: Concurrent movement & party chat across all bots (autonomous BT/NavGrid when --autonomous)
     await recordStep('concurrent-movement-and-chat', async () => {
       let totalCommands = 0
       for (let r = 0; r < rounds; r++) {
-        const tx = r % 2 === 0 ? 5 : 4
-        const ty = 4 + (r % 3)
+        const nowMs = Date.now()
         const replies = await Promise.all([
           sendCmd(host, 'chat', { channel: 'party', text: `Co-op sync round ${r + 1}` }, latenciesMs),
-          ...guests.map(g =>
-            sendCmd(g, 'move', { target: [tx, ty] }, latenciesMs),
-          ),
+          ...guests.map(g => {
+            if (autonomousMode) {
+              const teammates = bots
+                .filter(other => other.actorId !== g.actorId)
+                .map(other => ({
+                  id: other.actorId,
+                  name: other.name,
+                  type: 'Player',
+                  tile: other.tile as readonly [number, number],
+                  distance: Math.hypot(other.tile[0] - g.tile[0], other.tile[1] - g.tile[1]),
+                  dead: false,
+                  category: 'teammate' as const,
+                }))
+              const { action } = g.brain.decide({
+                nowMs,
+                mapId: CAMP_MAP,
+                activeWindow: 'none',
+                heroTile: g.tile,
+                hp: 24,
+                maxHp: 24,
+                fatigue: 24,
+                maxFatigue: 24,
+                gold: 100,
+                unspentPoints: 0,
+                knownSpells: [],
+                inventory: [],
+                activeDialogue: null,
+                openLoot: null,
+                openBarter: false,
+                entities: teammates,
+                errorCount: 0,
+                failedRequestCount: 0,
+              })
+              let nextX =
+                action.kind === 'walk-delta'
+                  ? Math.max(4, Math.min(5, g.tile[0] + Math.sign(action.dx)))
+                  : action.kind === 'walk-to'
+                    ? Math.max(4, Math.min(5, action.x))
+                    : 4 + (r % 2)
+              let nextY =
+                action.kind === 'walk-delta'
+                  ? Math.max(4, Math.min(6, g.tile[1] + Math.sign(action.dy)))
+                  : action.kind === 'walk-to'
+                    ? Math.max(4, Math.min(6, action.y))
+                    : 4 + (r % 3)
+              if (nextX === g.tile[0] && nextY === g.tile[1]) {
+                nextX = g.tile[0] === 4 ? 5 : 4
+                nextY = 4 + ((g.tile[1] - 4 + 1) % 3)
+              }
+              g.tile = [nextX, nextY]
+              return sendCmd(g, 'move', { target: [nextX, nextY] }, latenciesMs)
+            }
+            const tx = r % 2 === 0 ? 5 : 4
+            const ty = 4 + (r % 3)
+            g.tile = [tx, ty]
+            return sendCmd(g, 'move', { target: [tx, ty] }, latenciesMs)
+          }),
         ])
         for (const rep of replies) {
           assert.equal(rep.ok, true, `Movement/chat command failed: ${JSON.stringify(rep)}`)
@@ -266,9 +440,21 @@ async function runCoopSwarm(): Promise<void> {
         }
       }
       const p95 = percentile(latenciesMs, 95)
+      const totalAnomalies = bots.reduce((sum, b) => sum + b.brain.anomalies.length, 0)
+      const anomalyOk = maxAnomalies === null || totalAnomalies <= maxAnomalies
+      const latencyGateMs = netImpairmentBase?.enabled
+        ? 50 +
+          (netImpairmentBase.uplink.latencyMs +
+            netImpairmentBase.downlink.latencyMs +
+            netImpairmentBase.uplink.jitterMs +
+            netImpairmentBase.downlink.jitterMs) *
+            4 +
+          (netImpairmentBase.uplink.blackoutDurationMs ?? 0) +
+          (netImpairmentBase.downlink.blackoutDurationMs ?? 0)
+        : 50
       return {
-        ok: p95 <= 50,
-        detail: `Executed ${totalCommands} concurrent movement/chat commands across ${rounds} rounds (p50=${percentile(latenciesMs, 50)}ms, p95=${p95}ms)`,
+        ok: p95 <= latencyGateMs && anomalyOk,
+        detail: `Executed ${totalCommands} concurrent ${autonomousMode ? 'autonomous BT/NavGrid ' : ''}movement/chat commands across ${rounds} rounds (p50=${percentile(latenciesMs, 50)}ms, p95=${p95}ms, gate=${latencyGateMs}ms, anomalies=${totalAnomalies})`,
       }
     })
 
@@ -412,6 +598,27 @@ async function runCoopSwarm(): Promise<void> {
         flatbuffersPackets,
         jsonFallbackPackets,
       }
+      if (netImpairmentBase?.enabled) {
+        const allStats: NetworkImpairmentStats[] = bots
+          .map(b => (b.socket as UdpClientSocket).getNetworkImpairmentStats?.())
+          .filter((s): s is NetworkImpairmentStats => Boolean(s))
+        if (allStats.length > 0) {
+          const delayAvg =
+            allStats.reduce((acc, s) => acc + s.avgDelayMs, 0) / allStats.length
+          impairmentSummary = {
+            preset: netImpairmentBase.preset ?? 'custom',
+            sent: allStats.reduce((acc, s) => acc + s.sent, 0),
+            sentDropped: allStats.reduce((acc, s) => acc + s.sentDropped, 0),
+            sentReordered: allStats.reduce((acc, s) => acc + s.sentReordered, 0),
+            sentDuplicated: allStats.reduce((acc, s) => acc + s.sentDuplicated, 0),
+            received: allStats.reduce((acc, s) => acc + s.received, 0),
+            receivedDropped: allStats.reduce((acc, s) => acc + s.receivedDropped, 0),
+            receivedReordered: allStats.reduce((acc, s) => acc + s.receivedReordered, 0),
+            receivedDuplicated: allStats.reduce((acc, s) => acc + s.receivedDuplicated, 0),
+            avgDelayMs: Number(delayAvg.toFixed(2)),
+          }
+        }
+      }
     }
     for (const b of bots) b.socket.disconnect()
     await server.stop()
@@ -445,6 +652,7 @@ async function runCoopSwarm(): Promise<void> {
       heapUsedMiB: Number((mem.heapUsed / (1024 * 1024)).toFixed(1)),
       rssMiB: Number((mem.rss / (1024 * 1024)).toFixed(1)),
       ...(udpStatsSummary ? { udp: udpStatsSummary } : {}),
+      ...(impairmentSummary ? { networkImpairment: impairmentSummary } : {}),
     },
     totalSteps: steps.length,
     passedSteps,

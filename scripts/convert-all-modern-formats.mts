@@ -11,6 +11,7 @@
  *    115 stitched bit-exact lossless `.webp` town charts + `.json` metadata
  *  - `--only=movies`: Runs the Vulkan `ArtCNN_C4F32_DS` 2x AI `.bik` -> AV1 + Opus `.webm` converter
  */
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -19,6 +20,7 @@ import { convertRetailAudioToOpus } from '../@openarcanum/asset-converter/dist/s
 import { convertRetailMesAndMetadata } from '../@openarcanum/asset-converter/dist/src/mes/OriginalMesAndMetadataConverter.cjs'
 import { convertRetailBinkMovies } from '../@openarcanum/asset-converter/dist/src/movies/OriginalMovieConverter.cjs'
 import { convertRetailTownmaps } from '../@openarcanum/asset-converter/dist/src/townmaps/OriginalTownmapConverter.cjs'
+import { buildModuleActorAtlasesOnly } from './import-retail-world.mts'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -78,6 +80,13 @@ async function main(): Promise<void> {
       ...(concurrency !== undefined ? { concurrency } : {}),
       force,
     })
+  }
+
+  if (only === 'all' || only === 'actors') {
+    const moduleOut = path.join(outDir, 'modules', 'arcanum-1074')
+    if (fs.existsSync(path.join(moduleOut, 'archives', 'arcanum-gfx.oamod'))) {
+      report.actorAtlases = await buildModuleActorAtlasesOnly(sourceDir, moduleOut, { force })
+    }
   }
 
   if (only === 'movies') {

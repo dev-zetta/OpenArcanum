@@ -7,6 +7,7 @@
  * talk, loot, fight, and report QA anomalies in real time.
  */
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
+import { ArcanumBotNavGrid, type TilePoint } from './bot-nav-grid'
 import { getHeroTile } from './combat-vfx-overlay'
 import { LocalLlmBotAdvisor, type BotStrategicGoal } from './local-llm-bot-advisor'
 
@@ -23,14 +24,33 @@ interface InGameBotState {
   lastAction: string
   anomalies: string[]
   lastTile: readonly [number, number] | null
+  lastMapId: string
+  lastWalkTarget: TilePoint | null
   stagnantTicks: number
+  unstuckAttempts: number
   exploreIdx: number
+  lastQuestSig: string
+  navGrid: ArcanumBotNavGrid | null
   advisor: LocalLlmBotAdvisor
 }
 
 const BOT_HUD_ID = 'oa-bot-autopilot-hud'
 const HOSTILE_RE =
   /wolf|kite|rat|zombie|skeleton|ghoul|spider|bear|boar|molochean|assassin|stalker|beast|demon|elemental|bandit|ogre|golem|orc/i
+
+function createDefaultAdvisor(): LocalLlmBotAdvisor {
+  const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+  const url = params?.get('botLlmUrl') ?? undefined
+  const model = params?.get('botLlmModel') ?? undefined
+  const advisor = new LocalLlmBotAdvisor({
+    ...(url ? { endpointUrl: url } : {}),
+    ...(model ? { model } : {}),
+  })
+  if (url || params?.get('botLlm') === '1') {
+    advisor.enabled = true
+  }
+  return advisor
+}
 
 const botState: InGameBotState = {
   enabled: false,
@@ -45,9 +65,14 @@ const botState: InGameBotState = {
   lastAction: 'idle',
   anomalies: [],
   lastTile: null,
+  lastMapId: '',
+  lastWalkTarget: null,
   stagnantTicks: 0,
+  unstuckAttempts: 0,
   exploreIdx: 0,
-  advisor: new LocalLlmBotAdvisor(),
+  lastQuestSig: '',
+  navGrid: null,
+  advisor: createDefaultAdvisor(),
 }
 
 function getBridge(): AuthoritativeGuiBridge | null {
@@ -209,12 +234,31 @@ async function tickInGameBot(): Promise<void> {
     const vm = b.controller.viewModel
     const heroTile = getHeroTile(b)
     const mapId = String((b.client as unknown as { map?: { id?: string } }).map?.id ?? 'Arcanum1-024-fixed')
+    if (mapId !== botState.lastMapId || !botState.navGrid || !botState.navGrid.inBoundsTile(heroTile[0], heroTile[1])) {
+      botState.lastMapId = mapId
+      botState.navGrid = ArcanumBotNavGrid.createCentered(heroTile[0], heroTile[1], 64)
+      botState.stagnantTicks = 0
+      botState.lastWalkTarget = null
+    }
     botState.exploredCells.add(`${mapId}:${Math.floor(heroTile[0] / 4)},${Math.floor(heroTile[1] / 4)}`)
+
+    // Reset talked-NPC cache when quest log advances so bot revisits quest-givers
+    const questSig = (vm.snapshot?.sharedQuests ?? []).map(q => `${q.title}:${q.status ?? ''}`).join('|')
+    if (botState.lastQuestSig && questSig !== botState.lastQuestSig) {
+      botState.talkedNpcs.clear()
+    }
+    botState.lastQuestSig = questSig
 
     if (botState.lastTile) {
       const moved = Math.hypot(heroTile[0] - botState.lastTile[0], heroTile[1] - botState.lastTile[1])
-      if (moved < 0.4 && botState.activeLeaf.startsWith('Explore:')) {
+      if (moved < 0.4 && (botState.activeLeaf.startsWith('Explore:') || botState.activeLeaf.startsWith('Unstuck:'))) {
         botState.stagnantTicks++
+        if (botState.lastWalkTarget && botState.navGrid) {
+          botState.navGrid.setStaticBlocked(botState.lastWalkTarget.x, botState.lastWalkTarget.y, true)
+        }
+        if (botState.stagnantTicks === 3) {
+          botState.anomalies.push(`stuck@${mapId}[${heroTile[0]},${heroTile[1]}]`)
+        }
       } else {
         botState.stagnantTicks = 0
       }
@@ -238,13 +282,26 @@ async function tickInGameBot(): Promise<void> {
       botState.activeLeaf = `Dialogue:${dlg.npcName}`
       const opts = dlg.options
       if (opts.length === 0) {
+        botState.anomalies.push(`empty_dialogue@${dlg.npcName}`)
         b.activeRetailDialogue = null
         b.scheduleSync(0)
       } else {
-        const pick = opts.findIndex(o => /join|come with|help|yes|gladly/i.test(o.text))
-        const chosen = opts[pick >= 0 ? pick : 0]!
+        let pick = opts.findIndex(o => /join|come with|help|yes|gladly/i.test(o.text))
+        if (botState.advisor.enabled && !botState.advisor.backoffDisabled && opts.length > 1) {
+          const llmChoice = await botState.advisor
+            .chooseDialogueOption({
+              npcName: dlg.npcName,
+              npcText: dlg.npcText ?? '',
+              options: opts.map((o, idx) => ({ index: idx, text: o.text })),
+              activeQuests: (vm.snapshot?.sharedQuests ?? []).slice(0, 4).map(q => q.title),
+            })
+            .catch(() => null)
+          if (llmChoice) pick = llmChoice.index
+        }
+        const chosenIdx = pick >= 0 ? pick : 0
+        const chosen = opts[chosenIdx]!
         botState.lastAction = `Reply to ${dlg.npcName}: ${chosen.text.slice(0, 32)}`
-        const btn = document.querySelectorAll<HTMLButtonElement>('[data-retail-dlg-target]')[pick >= 0 ? pick : 0]
+        const btn = document.querySelectorAll<HTMLButtonElement>('[data-retail-dlg-target]')[chosenIdx]
         if (btn) btn.click()
         else b.activeRetailDialogue = null
       }
@@ -381,23 +438,57 @@ async function tickInGameBot(): Promise<void> {
       return
     }
 
-    // 9. Frontier explore walk
-    const dirs: ReadonlyArray<readonly [number, number]> = [
-      [5, 0],
-      [0, 5],
-      [-5, 0],
-      [0, -5],
-      [4, 4],
-      [-4, 4],
-      [-4, -4],
-      [4, -4],
-    ]
-    const [dx, dy] = dirs[botState.exploreIdx++ % dirs.length]!
-    botState.activeLeaf = 'Explore:Frontier'
-    botState.lastAction = `Exploring (${dx > 0 ? '+' : ''}${dx}, ${dy > 0 ? '+' : ''}${dy})`
+    // 9. Unstuck escape or NavGrid BFS Frontier explore walk
+    let destX = heroTile[0]
+    let destY = heroTile[1]
+    if (botState.stagnantTicks >= 2 && botState.navGrid) {
+      botState.stagnantTicks = 0
+      botState.unstuckAttempts++
+      const esc = botState.navGrid.findEscapeTile(heroTile[0], heroTile[1], botState.unstuckAttempts)
+      if (esc) {
+        destX = esc.x
+        destY = esc.y
+        botState.activeLeaf = 'Unstuck:NavEscape'
+        botState.lastAction = `Unstuck escape -> [${destX},${destY}]`
+      }
+    }
+    if (destX === heroTile[0] && destY === heroTile[1]) {
+      const frontier = botState.navGrid?.findNearestFrontier(
+        mapId,
+        heroTile[0],
+        heroTile[1],
+        botState.exploredCells,
+        4,
+      )
+      if (frontier) {
+        const pathRes = botState.navGrid?.findPath(heroTile[0], heroTile[1], frontier.x, frontier.y, false)
+        const nextPt = pathRes?.path[0] ?? frontier
+        destX = heroTile[0] + Math.max(-7, Math.min(7, nextPt.x - heroTile[0]))
+        destY = heroTile[1] + Math.max(-7, Math.min(7, nextPt.y - heroTile[1]))
+        botState.activeLeaf = 'Explore:NavFrontier'
+        botState.lastAction = `Nav frontier -> [${destX},${destY}]`
+      } else {
+        const dirs: ReadonlyArray<readonly [number, number]> = [
+          [5, 0],
+          [0, 5],
+          [-5, 0],
+          [0, -5],
+          [4, 4],
+          [-4, 4],
+          [-4, -4],
+          [4, -4],
+        ]
+        const [dx, dy] = dirs[botState.exploreIdx++ % dirs.length]!
+        destX = heroTile[0] + dx
+        destY = heroTile[1] + dy
+        botState.activeLeaf = 'Explore:Frontier'
+        botState.lastAction = `Exploring (${dx > 0 ? '+' : ''}${dx}, ${dy > 0 ? '+' : ''}${dy})`
+      }
+    }
+    botState.lastWalkTarget = { x: destX, y: destY }
     if (typeof clientAny.movePlayerTo === 'function') {
       await Promise.race([
-        clientAny.movePlayerTo([heroTile[0] + dx, heroTile[1] + dy]),
+        clientAny.movePlayerTo([destX, destY]),
         new Promise(r => setTimeout(r, 2600)),
       ]).catch(() => {})
     }

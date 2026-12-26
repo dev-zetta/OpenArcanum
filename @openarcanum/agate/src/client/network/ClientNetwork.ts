@@ -11,6 +11,7 @@ export interface ClientOptions extends Record<string, unknown> {
   stepPeriod?: number
   authoredGui?: boolean
   regionalGroundAtlases?: boolean
+  instancedGroundMesh?: boolean
   authoritySession?: import('../ClientTypes').AuthoritySession
 }
 interface ResolvedOptions extends ClientOptions {
@@ -176,7 +177,7 @@ export class ClientNetwork {
   configureSynchronization() {
     // the reflect syncronizer is just interpolate strategy,
     // configured to show server syncs
-    let syncOptions = this.options.syncOptions!
+    const syncOptions = this.options.syncOptions!
     if (syncOptions.sync === `reflect`) {
       syncOptions.sync = `interpolate`
       syncOptions.reflect = true
@@ -194,7 +195,7 @@ export class ClientNetwork {
    * @return {Promise} Resolved when the connection is made to the server
    */
   async connect(options: Record<string, unknown> = {}) {
-    let connectSocket = (matchMakerAnswer: { status: string; serverURL: string | null | undefined }) =>
+    const connectSocket = (matchMakerAnswer: { status: string; serverURL: string | null | undefined }) =>
       new Promise<void>((resolve, reject) => {
         if (matchMakerAnswer.status !== `ok`) reject(`matchMaker failed status: ` + matchMakerAnswer.status)
 
@@ -289,15 +290,15 @@ export class ClientNetwork {
 
     await this.world.start()
 
-    let entities = this.world.getDynamicEntities()
+    const entities = this.world.getDynamicEntities()
 
-    for (let [id, entity] of entities) {
+    for (const [id, entity] of entities) {
       this.onObjectAdded(entity)
     }
 
     const map = this.world.getMap(undefined!)!
 
-    let location = map.getStartLocation()
+    const location = map.getStartLocation()
 
     this.addPlayer(location)
   }
@@ -357,11 +358,11 @@ export class ClientNetwork {
       return
     }
 
-    let thresholds = this.synchronizer.syncStrategy.STEP_DRIFT_THRESHOLDS
-    let maxLead = thresholds[checkType].MAX_LEAD
-    let maxLag = thresholds[checkType].MAX_LAG
-    let clientStep = this.world.stepCount
-    let serverStep = this.highestServerStep
+    const thresholds = this.synchronizer.syncStrategy.STEP_DRIFT_THRESHOLDS
+    const maxLead = thresholds[checkType].MAX_LEAD
+    const maxLag = thresholds[checkType].MAX_LAG
+    const clientStep = this.world.stepCount
+    const serverStep = this.highestServerStep
     if (clientStep > serverStep + maxLead) {
       this.gameEngine.trace.warn(
         () =>
@@ -451,10 +452,9 @@ export class ClientNetwork {
     if (!this.delayedInputs) {
       return
     }
-    let that = this
-    let delayed = this.delayedInputs.shift()
+    const delayed = this.delayedInputs.shift()
     if (delayed && delayed.length) {
-      delayed.forEach(that.doRequestLocal.bind(that))
+      delayed.forEach(this.doRequestLocal.bind(this))
     }
     this.delayedInputs.push([])
   }
@@ -472,7 +472,7 @@ export class ClientNetwork {
    * @param {Object} options - options for the input
    */
   sendRequest(name: string, payload: unknown) {
-    let inputEvent = {
+    const inputEvent = {
       command: `request`,
       data: {
         messageIndex: this.messageIndex,
@@ -503,12 +503,12 @@ export class ClientNetwork {
 
   // handle a message that has been received from the server
   handleInboundMessage(syncData: Record<string, unknown>) {
-    let syncEvents = (
+    const syncEvents = (
       this.networkTransmitter.deserializePayload(syncData as unknown as SerializeResult) as unknown as {
         events: (SyncEvent & { fullUpdate?: boolean })[]
       }
     ).events
-    let syncHeader = syncEvents.find(e => e.eventName === `syncHeader`)!
+    const syncHeader = syncEvents.find(e => e.eventName === `syncHeader`)!
 
     // emit that a snapshot has been received
     if (!this.highestServerStep || syncHeader.stepCount > this.highestServerStep)

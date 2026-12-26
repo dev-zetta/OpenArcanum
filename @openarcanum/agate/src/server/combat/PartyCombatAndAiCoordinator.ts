@@ -42,6 +42,9 @@ export interface OwnedFollowerRecord {
   readonly ownerActorId: string
   readonly delegatedToActorId: string | null
   readonly skills: Readonly<Partial<Record<CharacterSkillId, number>>>
+  readonly knownSchematics?: readonly string[]
+  readonly lockEquipment?: boolean
+  readonly manualLeveling?: boolean
   order: FollowerOrderKind
   orderTargetId: string | null
   orderLocation: readonly [number, number] | null
@@ -101,6 +104,91 @@ export function resolvePartySkillSubstitution(
     effectiveRank: bestRank,
     substituted: bestActor !== playerActorId,
   })
+}
+
+/**
+ * Follower equipment lock (UAP QoL): prevents followers from autonomously
+ * equipping items stored in their inventory as "stat upgrades".
+ */
+export function setFollowerEquipmentLock(
+  follower: OwnedFollowerRecord,
+  requestingActorId: string,
+  locked: boolean,
+): OwnedFollowerRecord {
+  if (requestingActorId !== follower.ownerActorId && requestingActorId !== follower.delegatedToActorId) {
+    throw Object.assign(
+      new Error('Only the follower owner or explicit delegate may configure follower equipment lock'),
+      {
+        code: 'FORBIDDEN_FOLLOWER_ORDER',
+      },
+    )
+  }
+  return Object.freeze({
+    ...follower,
+    lockEquipment: Boolean(locked),
+  })
+}
+
+export function shouldFollowerAutoEquip(follower: Pick<OwnedFollowerRecord, 'lockEquipment'>): boolean {
+  return follower.lockEquipment !== true
+}
+
+/**
+ * Manual follower leveling toggle (UAP 2.0.2): disables automatic follower
+ * level-up schemes so the player can allocate companion character points.
+ */
+export function setFollowerManualLeveling(
+  follower: OwnedFollowerRecord,
+  requestingActorId: string,
+  manualLeveling: boolean,
+): OwnedFollowerRecord {
+  if (requestingActorId !== follower.ownerActorId && requestingActorId !== follower.delegatedToActorId) {
+    throw Object.assign(new Error('Only the follower owner or explicit delegate may configure follower leveling'), {
+      code: 'FORBIDDEN_FOLLOWER_ORDER',
+    })
+  }
+  return Object.freeze({
+    ...follower,
+    manualLeveling: Boolean(manualLeveling),
+  })
+}
+
+/**
+ * Party schematic crafting access (UAP 2.0.2): allows crafting via a nearby
+ * owned follower's known schematics WITHOUT leaking or copying the schematic
+ * into the player's own permanent schematic list (prevents vanilla bleed bug).
+ */
+export function resolvePartySchematicAccess(
+  schematicId: string,
+  playerActorId: string,
+  playerSchematics: readonly string[],
+  nearbyOwnedFollowers: readonly OwnedFollowerRecord[],
+): { readonly crafterActorId: string | null; readonly viaFollower: boolean } {
+  if (playerSchematics.includes(schematicId)) {
+    return Object.freeze({ crafterActorId: playerActorId, viaFollower: false })
+  }
+  for (const f of nearbyOwnedFollowers) {
+    if (f.ownerActorId !== playerActorId && f.delegatedToActorId !== playerActorId) continue
+    if (f.knownSchematics?.includes(schematicId)) {
+      return Object.freeze({ crafterActorId: f.followerId, viaFollower: true })
+    }
+  }
+  return Object.freeze({ crafterActorId: null, viaFollower: false })
+}
+
+/**
+ * Master Educator training cap (UAP 2.0.2): when enabled globally, followers
+ * can receive training up to the player's training rank (0=none, 1=apprentice,
+ * 2=expert, 3=master) provided they have enough skill ranks (1/3/5).
+ */
+export function resolveMasterEducatorTrainingRank(
+  playerTrainingRank: number,
+  followerSkillRanks: number,
+  masterEducatorEnabled: boolean,
+): number {
+  if (!masterEducatorEnabled || playerTrainingRank <= 0) return 0
+  const maxByPoints = followerSkillRanks >= 5 ? 3 : followerSkillRanks >= 3 ? 2 : followerSkillRanks >= 1 ? 1 : 0
+  return Math.min(Math.max(0, Math.min(3, Math.trunc(playerTrainingRank))), maxByPoints)
 }
 
 export type NpcCombatAiDecision =

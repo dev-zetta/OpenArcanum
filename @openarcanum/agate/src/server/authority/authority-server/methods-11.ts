@@ -2049,14 +2049,24 @@ export function _m__p_dispatchGuestCommand(_self: AuthorityServer, socket: Comma
     'actorId',
     'type',
     ...(_self.travel ? ['mapEpoch'] : []),
-    ...(chat ? ['channel', 'text'] : move ? ['target'] : travel || pickup ? ['targetId', 'expectedRevision'] : []),
+    ...(chat
+      ? ['channel', 'text']
+      : move
+        ? ['target', ...(Object.hasOwn(raw, 'runRequested') ? ['runRequested'] : [])]
+        : travel || pickup
+          ? ['targetId', 'expectedRevision']
+          : []),
   ]
   if (
     (!chat && !move && !travel && !pickup && !betaState && !listSaves) ||
     !integer(raw.id) ||
     raw.id < 1 ||
     (chat && ((raw.channel !== 'party' && raw.channel !== 'global') || validateChatText(raw.text) === null)) ||
-    (move && (!Array.isArray(raw.target) || raw.target.length !== 2 || !raw.target.every(Number.isSafeInteger))) ||
+    (move &&
+      (!Array.isArray(raw.target) ||
+        raw.target.length !== 2 ||
+        !raw.target.every(Number.isSafeInteger) ||
+        (Object.hasOwn(raw, 'runRequested') && typeof raw.runRequested !== 'boolean'))) ||
     ((travel || pickup) &&
       (typeof raw.targetId !== 'string' ||
         !raw.targetId ||
@@ -2118,6 +2128,7 @@ export function _m__p_dispatchGuestCommand(_self: AuthorityServer, socket: Comma
       const last: LastCommand = { id, type: 'move', status: 'completed' }
       _self._p_guestLastCommand.set(guest.actorId, last)
       _self.publish(true)
+      _self._p_broadcastBetaSnapshots()
       return {
         ok: true,
         version: PROTOCOL_VERSION,
@@ -2161,6 +2172,7 @@ export function _m__p_dispatchGuestCommand(_self: AuthorityServer, socket: Comma
     }
     _self._p_guestLastCommand.set(guest.actorId, last)
     _self.publish(true)
+    _self._p_broadcastBetaSnapshots()
     return {
       ok: true,
       version: PROTOCOL_VERSION,
@@ -2190,6 +2202,7 @@ export function _m__p_dispatchGuestCommand(_self: AuthorityServer, socket: Comma
     }
     _self._p_guestLastCommand.set(guest.actorId, last)
     _self.publish(true)
+    _self._p_broadcastBetaSnapshots()
     return {
       ok: true,
       version: PROTOCOL_VERSION,

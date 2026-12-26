@@ -14,6 +14,12 @@ import { readScriptedConversationEvent, type ScriptedConversationEvent } from '.
 import type { AuthorityPresentation, AuthorityInventoryInvalidation } from '../ClientScriptTypes'
 import { readAuthorityPresentation } from '../../shared/written/WrittenPresentationEvent'
 import type { Socket } from 'socket.io-client'
+import type {
+  NetworkImpairmentConfig,
+  NetworkImpairmentPresetName,
+  NetworkImpairmentStats,
+} from '../../shared/network/NetworkImpairment'
+import type { UdpTransportStats } from '../../shared/network/UdpAuthorityTransport'
 import type { AuthoritySession, AuthoritySnapshot, CommandAck, MovementAck, JoinAck } from '../ClientTypes'
 import { isRecord, isInteger, errorMessage } from '../SessionTypes'
 import { snapshotNpcs, readActorSourcePose } from '../ClientNpcTypes'
@@ -671,15 +677,40 @@ export default class AuthorityClient {
             (combat.epoch === previousCombat.epoch && combat.clockMs < previousCombat.clockMs))
         )
           throw new Error('Authoritative combat timeline regressed')
+        const validShortString = (v: unknown, max = 128): v is string =>
+          typeof v === 'string' && v.length > 0 && v.length <= max && !/[\x00-\x1f\x7f]/.test(v)
         let actors = snapshot.actors
         for (let index = 0; index < snapshot.actors.length; index++) {
           const actor = snapshot.actors[index]
           if (!isRecord(actor)) throw new Error('Invalid authoritative actor')
+          if (actor.playerId !== undefined && !validShortString(actor.playerId, 128))
+            throw new Error('Invalid authoritative actor playerId')
+          if (actor.displayName !== undefined && !validShortString(actor.displayName, 128))
+            throw new Error('Invalid authoritative actor displayName')
           readActorAppearance(actor.appearance)
           const sourcePose = readActorSourcePose(actor)
           if (sourcePose !== undefined) {
             if (actors === snapshot.actors) actors = [...actors]
             actors[index] = { ...actor, sourcePose }
+          }
+        }
+        if (snapshot.players !== undefined) {
+          if (!Array.isArray(snapshot.players) || snapshot.players.length > 64)
+            throw new Error('Invalid authoritative multiplayer roster')
+          for (const p of snapshot.players) {
+            if (
+              !isRecord(p) ||
+              !validShortString(p.playerId, 128) ||
+              !validShortString(p.actorId, 128) ||
+              !validShortString(p.displayName, 128) ||
+              (p.role !== 'owner' && p.role !== 'player' && p.role !== 'observer') ||
+              typeof p.connected !== 'boolean' ||
+              !validShortString(p.mapId, 256) ||
+              !Array.isArray(p.location) ||
+              p.location.length !== 2 ||
+              !p.location.every(Number.isSafeInteger)
+            )
+              throw new Error('Invalid authoritative multiplayer player record')
           }
         }
         if (this.snapshot && snapshot.scriptEpoch < this.snapshot.scriptEpoch)
@@ -1504,6 +1535,38 @@ export default class AuthorityClient {
         reject(error)
       }
     })
+  }
+
+  setNetworkImpairmentPreset(preset: NetworkImpairmentPresetName, seed?: number): boolean {
+    const udpSocket = this.socket as unknown as {
+      setNetworkImpairmentPreset?: (p: NetworkImpairmentPresetName, s?: number) => void
+    } | null
+    if (!udpSocket?.setNetworkImpairmentPreset) return false
+    udpSocket.setNetworkImpairmentPreset(preset, seed)
+    return true
+  }
+
+  setNetworkImpairmentConfig(config: NetworkImpairmentConfig): boolean {
+    const udpSocket = this.socket as unknown as {
+      setNetworkImpairmentConfig?: (c: NetworkImpairmentConfig) => void
+    } | null
+    if (!udpSocket?.setNetworkImpairmentConfig) return false
+    udpSocket.setNetworkImpairmentConfig(config)
+    return true
+  }
+
+  getNetworkImpairmentStats(): NetworkImpairmentStats | null {
+    const udpSocket = this.socket as unknown as {
+      getNetworkImpairmentStats?: () => NetworkImpairmentStats
+    } | null
+    return udpSocket?.getNetworkImpairmentStats ? udpSocket.getNetworkImpairmentStats() : null
+  }
+
+  getUdpTransportStats(): UdpTransportStats | null {
+    const udpSocket = this.socket as unknown as {
+      getStats?: () => UdpTransportStats
+    } | null
+    return udpSocket?.getStats ? udpSocket.getStats() : null
   }
 
   fail(error: Error) {

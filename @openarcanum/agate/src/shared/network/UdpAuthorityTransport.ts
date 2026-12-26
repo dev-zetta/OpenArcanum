@@ -22,6 +22,37 @@ import {
   encodeFlatBufferEnvelope,
   PayloadCodec,
 } from './UdpFlatBuffersCodec'
+import {
+  NetworkImpairment,
+  parseNetworkImpairmentFromEnv,
+  resolveNetworkImpairmentConfig,
+  type NetworkImpairmentConfig,
+  type NetworkImpairmentPresetName,
+  type NetworkImpairmentStats,
+} from './NetworkImpairment'
+
+function toBuffer(bytes: Uint8Array): Buffer {
+  return Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+}
+
+function buildInitialImpairment(
+  explicit: NetworkImpairmentConfig | NetworkImpairmentPresetName | null | undefined,
+  simulateDropRate: number | undefined,
+  side: 'client' | 'server',
+): NetworkImpairment {
+  if (explicit !== undefined) {
+    return new NetworkImpairment(resolveNetworkImpairmentConfig(explicit))
+  }
+  if (simulateDropRate && simulateDropRate > 0) {
+    return new NetworkImpairment({
+      enabled: true,
+      uplink: { latencyMs: 0, jitterMs: 0, lossRate: simulateDropRate },
+      downlink: { latencyMs: 0, jitterMs: 0, lossRate: 0 },
+    })
+  }
+  const env = typeof process !== 'undefined' && process?.env ? process.env : {}
+  return new NetworkImpairment(parseNetworkImpairmentFromEnv(env, side))
+}
 
 export const UDP_MAGIC = 0x4f41 // 'OA'
 export const UDP_HEADER_BYTES = 24
@@ -578,6 +609,7 @@ export type UdpAuthMiddleware = (socket: UdpPeerSocket, next: (error?: Error & {
 export interface UdpServerOptions {
   readonly timeoutMs?: number
   readonly simulateDropRate?: number
+  readonly impairment?: NetworkImpairmentConfig | NetworkImpairmentPresetName | null
   readonly lanInfoProvider?: () => Record<string, unknown>
   readonly unreliableEvents?: ReadonlySet<string>
 }
@@ -590,7 +622,7 @@ export class UdpAuthorityServer extends EventEmitter {
   private readonly peersByEndpoint = new Map<string, UdpPeerSocket>()
   private tickTimer: ReturnType<typeof setInterval> | null = null
   private readonly timeoutMs: number
-  private readonly simulateDropRate: number
+  private readonly impairment: NetworkImpairment
   private readonly lanInfoProvider?: () => Record<string, unknown>
   private readonly unreliableEvents?: ReadonlySet<string>
   private boundPort = 0
@@ -600,9 +632,29 @@ export class UdpAuthorityServer extends EventEmitter {
   constructor(options: UdpServerOptions = {}) {
     super()
     this.timeoutMs = options.timeoutMs ?? UDP_DEFAULT_TIMEOUT_MS
-    this.simulateDropRate = options.simulateDropRate ?? 0
+    this.impairment = buildInitialImpairment(options.impairment, options.simulateDropRate, 'server')
     this.lanInfoProvider = options.lanInfoProvider
     this.unreliableEvents = options.unreliableEvents
+  }
+
+  setNetworkImpairmentPreset(preset: NetworkImpairmentPresetName, seed?: number): void {
+    this.impairment.clear()
+    this.impairment.setPreset(preset, seed)
+    this.impairment.resetStats()
+  }
+
+  setNetworkImpairmentConfig(config: NetworkImpairmentConfig): void {
+    this.impairment.clear()
+    this.impairment.setConfig(config)
+    this.impairment.resetStats()
+  }
+
+  getNetworkImpairmentConfig(): NetworkImpairmentConfig {
+    return this.impairment.getConfig()
+  }
+
+  getNetworkImpairmentStats(): NetworkImpairmentStats {
+    return this.impairment.getStats()
   }
 
   use(middleware: UdpAuthMiddleware): this {
@@ -663,7 +715,14 @@ export class UdpAuthorityServer extends EventEmitter {
     this.socket = sock
 
     sock.on('message', (msg, rinfo) => {
-      this.handleDatagram(msg, rinfo)
+      if (msg.length >= UDP_HEADER_BYTES && msg.readUInt16LE(0) === UDP_MAGIC && msg.readUInt8(2) === PacketType.LanDiscover) {
+        this.handleDatagram(msg, rinfo)
+        return
+      }
+      this.impairment.receive(msg, bytes => {
+        if (this.closed) return
+        this.handleDatagram(toBuffer(bytes), rinfo)
+      })
     })
 
     await new Promise<void>((resolve, reject) => {
@@ -692,10 +751,20 @@ export class UdpAuthorityServer extends EventEmitter {
     return { host: this.boundHost, port: this.boundPort, url }
   }
 
-  private sendRaw(buf: Buffer, port: number, address: string): void {
+  private sendRaw(buf: Buffer, port: number, address: string, bypassImpairment = false): void {
     if (this.closed || !this.socket) return
-    if (this.simulateDropRate > 0 && Math.random() < this.simulateDropRate) return
-    this.socket.send(buf, port, address)
+    if (bypassImpairment) {
+      this.socket.send(buf, port, address)
+      return
+    }
+    this.impairment.send(buf, bytes => {
+      if (this.closed || !this.socket) return
+      try {
+        this.socket.send(bytes, port, address)
+      } catch {
+        /* ignore closed socket */
+      }
+    })
   }
 
   private handleDatagram(raw: Buffer, rinfo: dgram.RemoteInfo): void {
@@ -712,7 +781,7 @@ export class UdpAuthorityServer extends EventEmitter {
         ...(this.lanInfoProvider ? this.lanInfoProvider() : {}),
       }
       const reply = encodePacket(PacketType.LanInfo, 0, pkt.seq, 0, 0, 0, 1, Buffer.from(JSON.stringify(info), 'utf8'))
-      this.sendRaw(reply, rinfo.port, rinfo.address)
+      this.sendRaw(reply, rinfo.port, rinfo.address, true)
       return
     }
 
@@ -852,6 +921,7 @@ export class UdpAuthorityServer extends EventEmitter {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    this.impairment.clear()
     if (this.tickTimer) {
       clearInterval(this.tickTimer)
       this.tickTimer = null
@@ -880,6 +950,7 @@ export interface UdpClientOptions {
   readonly auth?: Record<string, unknown>
   readonly timeout?: number
   readonly simulateDropRate?: number
+  readonly impairment?: NetworkImpairmentConfig | NetworkImpairmentPresetName | null
   readonly unreliableEvents?: ReadonlySet<string>
 }
 
@@ -889,7 +960,7 @@ export class UdpClientSocket extends EventEmitter {
   private readonly port: number
   private readonly auth: Record<string, unknown>
   private readonly connectTimeoutMs: number
-  private readonly simulateDropRate: number
+  private readonly impairment: NetworkImpairment
   private readonly unreliableEvents: ReadonlySet<string>
   private socket: dgram.Socket | null = null
   private sessionId = 0
@@ -914,8 +985,28 @@ export class UdpClientSocket extends EventEmitter {
     if (!Number.isInteger(this.port) || this.port <= 0) throw new Error(`Invalid UDP port in ${url}`)
     this.auth = options.auth ?? {}
     this.connectTimeoutMs = options.timeout ?? 10000
-    this.simulateDropRate = options.simulateDropRate ?? 0
+    this.impairment = buildInitialImpairment(options.impairment, options.simulateDropRate, 'client')
     this.unreliableEvents = options.unreliableEvents ?? DEFAULT_UNRELIABLE_EVENTS
+  }
+
+  setNetworkImpairmentPreset(preset: NetworkImpairmentPresetName, seed?: number): void {
+    this.impairment.clear()
+    this.impairment.setPreset(preset, seed)
+    this.impairment.resetStats()
+  }
+
+  setNetworkImpairmentConfig(config: NetworkImpairmentConfig): void {
+    this.impairment.clear()
+    this.impairment.setConfig(config)
+    this.impairment.resetStats()
+  }
+
+  getNetworkImpairmentConfig(): NetworkImpairmentConfig {
+    return this.impairment.getConfig()
+  }
+
+  getNetworkImpairmentStats(): NetworkImpairmentStats {
+    return this.impairment.getStats()
   }
 
   connect(): this {
@@ -928,7 +1019,12 @@ export class UdpClientSocket extends EventEmitter {
     })
     this.socket = sock
 
-    sock.on('message', raw => this.handleDatagram(raw))
+    sock.on('message', raw => {
+      this.impairment.receive(raw, bytes => {
+        if (this.closed) return
+        this.handleDatagram(toBuffer(bytes))
+      })
+    })
     sock.on('error', err => {
       if (!this.connected) {
         this.failConnect(err)
@@ -976,8 +1072,14 @@ export class UdpClientSocket extends EventEmitter {
 
   private sendRaw(buf: Buffer): void {
     if (this.closed || !this.socket) return
-    if (this.simulateDropRate > 0 && Math.random() < this.simulateDropRate) return
-    this.socket.send(buf, this.port, this.host)
+    this.impairment.send(buf, bytes => {
+      if (this.closed || !this.socket) return
+      try {
+        this.socket.send(bytes, this.port, this.host)
+      } catch {
+        /* ignore closed socket */
+      }
+    })
   }
 
   private handleDatagram(raw: Buffer): void {
@@ -1206,6 +1308,7 @@ export class UdpClientSocket extends EventEmitter {
     if (this.closed) return
     this.closed = true
     this.connected = false
+    this.impairment.clear()
     this.clearConnectTimers()
     if (this.tickTimer) {
       clearInterval(this.tickTimer)

@@ -61,12 +61,27 @@ export function copyAttributes(value: unknown): Attributes {
   }
 }
 
+export const VANILLA_MAX_LEVEL = 50 as const
+export const UAP_MAX_LEVEL = 100 as const
+
 /** Pure previews of the reviewed original formulas and effective clamps.
  * arcanum-ce stat.c: stat_base_get (0x4B0740), stat_level_get (0x4B0490),
  * object.c: object_hp_max (0x43D5A0), critter.c: critter_fatigue_max (0x45D670).
  * These values do not install movement, combat, encumbrance or follower rules. */
-export function deriveNeutralStats(attributes: Attributes, level: number): DerivedNeutralStats {
-  if (!validAttributes(attributes) || !Number.isSafeInteger(level) || level < 1 || level > 50) {
+export function deriveNeutralStats(
+  attributes: Attributes,
+  level: number,
+  maxLevel: number = VANILLA_MAX_LEVEL,
+): DerivedNeutralStats {
+  if (
+    !validAttributes(attributes) ||
+    !Number.isSafeInteger(maxLevel) ||
+    maxLevel < 1 ||
+    maxLevel > UAP_MAX_LEVEL ||
+    !Number.isSafeInteger(level) ||
+    level < 1 ||
+    level > maxLevel
+  ) {
     throw new Error('Invalid neutral human stat preview')
   }
   const { strength: st, dexterity: dx, constitution: cn, beauty: be, willpower: wp, charisma: ch } = attributes

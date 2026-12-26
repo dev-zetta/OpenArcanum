@@ -203,9 +203,53 @@ export class RetailDatVirtualFs {
     return current
   }
 
+  async #discoverArchiveOrder(): Promise<string[]> {
+    const ordered: string[] = ['arcanum1.dat', 'arcanum2.dat', 'arcanum3.dat', 'arcanum4.dat']
+
+    // Discover UAP / community extension DATs (arcanum5.dat, arcanum6.dat, ...) in numeric order
+    try {
+      const rootEntries = await readdir(this.sourceRoot)
+      const extraDats: Array<{ num: number; name: string }> = []
+      for (const name of rootEntries) {
+        const match = /^arcanum(\d+)\.dat$/i.exec(name)
+        if (!match) continue
+        const num = Number.parseInt(match[1]!, 10)
+        if (Number.isSafeInteger(num) && num >= 5) extraDats.push({ num, name })
+      }
+      extraDats.sort((a, b) => a.num - b.num || a.name.localeCompare(b.name))
+      for (const extra of extraDats) ordered.push(extra.name)
+    } catch {
+      // Ignore unreadable root (handled during open/stat)
+    }
+
+    ordered.push('tig.dat', 'modules/arcanum.dat', 'modules/arcanum.patch0')
+
+    // Discover additional module patches (modules/arcanum.patch1, patch2, ...) in numeric order
+    const modulesDir = await this.#resolveCaseInsensitive('modules')
+    if (modulesDir) {
+      try {
+        const modEntries = await readdir(modulesDir)
+        const extraPatches: Array<{ num: number; name: string }> = []
+        for (const name of modEntries) {
+          const match = /^arcanum\.patch(\d+)$/i.exec(name)
+          if (!match) continue
+          const num = Number.parseInt(match[1]!, 10)
+          if (Number.isSafeInteger(num) && num >= 1) extraPatches.push({ num, name })
+        }
+        extraPatches.sort((a, b) => a.num - b.num || a.name.localeCompare(b.name))
+        for (const patch of extraPatches) ordered.push(`modules/${patch.name}`)
+      } catch {
+        // Ignore unreadable modules directory
+      }
+    }
+
+    return ordered
+  }
+
   async #indexAll(): Promise<void> {
-    // 1. Index pinned DAT archives in original precedence order (later overrides earlier)
-    for (const relArchive of RETAIL_DAT_ORDER) {
+    // 1. Index pinned retail + discovered UAP/community DAT archives in precedence order (later overrides earlier)
+    const archiveOrder = await this.#discoverArchiveOrder()
+    for (const relArchive of archiveOrder) {
       const fullPath = await this.#resolveCaseInsensitive(relArchive)
       if (!fullPath) continue
       let fileStat

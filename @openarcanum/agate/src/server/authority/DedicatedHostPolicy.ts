@@ -49,6 +49,10 @@ export interface DedicatedHostPolicyInput {
   readonly pvpEnabled?: boolean
   readonly friendlyFire?: boolean
   readonly saveOnShutdown?: boolean
+  readonly maxLevel?: number
+  readonly noXpPerHit?: boolean
+  readonly masterEducator?: boolean
+  readonly manualFollowerLeveling?: boolean
   readonly manifestHash?: string
   readonly playerTokens?: Readonly<Record<string, string>>
   readonly masterServer?: DedicatedMasterServerInput
@@ -63,6 +67,10 @@ export interface DedicatedHostPolicy {
   readonly pvpEnabled: boolean
   readonly friendlyFire: boolean
   readonly saveOnShutdown: boolean
+  readonly maxLevel: number
+  readonly noXpPerHit: boolean
+  readonly masterEducator: boolean
+  readonly manualFollowerLeveling: boolean
   readonly manifestHash: string | null
   readonly playerTokens: ReadonlyMap<string, string>
   readonly masterServer: DedicatedMasterServerPolicy | null
@@ -105,6 +113,20 @@ export function createDedicatedHostPolicy(input: DedicatedHostPolicyInput = {}):
 
   const saveOnShutdown = input.saveOnShutdown ?? false
   if (typeof saveOnShutdown !== 'boolean') throw new Error('saveOnShutdown must be a boolean')
+
+  const maxLevel = input.maxLevel ?? 50
+  if (!Number.isSafeInteger(maxLevel) || maxLevel < 50 || maxLevel > 100) {
+    throw new Error('maxLevel must be an integer between 50 and 100')
+  }
+
+  const noXpPerHit = input.noXpPerHit ?? false
+  if (typeof noXpPerHit !== 'boolean') throw new Error('noXpPerHit must be a boolean')
+
+  const masterEducator = input.masterEducator ?? false
+  if (typeof masterEducator !== 'boolean') throw new Error('masterEducator must be a boolean')
+
+  const manualFollowerLeveling = input.manualFollowerLeveling ?? false
+  if (typeof manualFollowerLeveling !== 'boolean') throw new Error('manualFollowerLeveling must be a boolean')
 
   let manifestHash: string | null = null
   if (input.manifestHash !== undefined) {
@@ -267,6 +289,10 @@ export function createDedicatedHostPolicy(input: DedicatedHostPolicyInput = {}):
     pvpEnabled,
     friendlyFire,
     saveOnShutdown,
+    maxLevel,
+    noXpPerHit,
+    masterEducator,
+    manualFollowerLeveling,
     manifestHash,
     playerTokens,
     masterServer,

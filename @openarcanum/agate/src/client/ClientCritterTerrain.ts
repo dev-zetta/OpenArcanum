@@ -110,6 +110,7 @@ export function prepareCritterTerrain(
     readonly actorIds: ReadonlySet<string>
     readonly generatedIds?: ReadonlySet<string>
     readonly deferActors?: boolean
+    readonly remoteActorIds?: ReadonlySet<string>
   },
 ): CritterTerrainDraft {
   const snapshot = readCritterTerrainSnapshot(input),
@@ -133,7 +134,7 @@ export function prepareCritterTerrain(
     if (options.generatedIds?.has(row.id)) continue
     const actor = options.actorIds.has(row.id)
     const matches = (actor ? byId.get(row.id) : bySource.get(row.id)) ?? []
-    if (actor && options.deferActors && matches.length === 0) continue
+    if (actor && (options.deferActors || options.remoteActorIds?.has(row.id)) && matches.length === 0) continue
     if (matches.length !== 1) invalid('allocated identity')
     const entity = matches[0]!,
       base = entity.base,

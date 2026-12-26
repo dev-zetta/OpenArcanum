@@ -59,7 +59,7 @@ interface BotStatusResponse {
     }
     readonly activeDialogue?: BotDialogueState | null
     readonly openLoot?: { readonly items?: readonly unknown[] } | null
-    readonly inventory?: readonly { readonly id: string; readonly label: string; readonly quantity: number }[]
+    readonly inventory?: readonly { readonly id: string; readonly label: string; readonly quantity: number; readonly type?: string }[]
     readonly quests?: readonly unknown[]
     readonly recruitedFollowers?: readonly string[]
     readonly currentArea?: string | null

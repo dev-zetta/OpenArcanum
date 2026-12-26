@@ -13,8 +13,9 @@ import { CooperativeFrame, runSynchronousFrame } from '../CooperativeFrame'
 import { readAuthorityOriginalSourceAttackPublicPose } from '../AuthorityOriginalSpellWorld'
 import { assertAuthoritySourceGroundPlanningCurrentAidProvider } from '../AuthoritySourceGroundOrder'
 import type AuthorityOriginalPcMotionInputs from '../AuthorityOriginalPcMotionInputs'
-import AuthorityOriginalAttackNative, { disposeAuthorityOriginalAttackNative } from '../AuthorityOriginalAttackNative'
-import AuthorityOriginalSourceAttackInputs from '../AuthorityOriginalSourceAttackInputs'
+import type AuthorityOriginalAttackNative from '../AuthorityOriginalAttackNative'
+import { disposeAuthorityOriginalAttackNative } from '../AuthorityOriginalAttackNative'
+import type AuthorityOriginalSourceAttackInputs from '../AuthorityOriginalSourceAttackInputs'
 import {
   readOriginalNativeCombatCheckpoint,
   type OriginalNativeCombatCheckpoint,
@@ -87,14 +88,14 @@ import { performance } from 'node:perf_hooks'
 import { types } from 'node:util'
 import { Server } from 'socket.io'
 import AssetLoader from '../../../shared/assets/AssetLoader'
-import EventEmitter from '../../../shared/misc/EventEmitter'
+import type EventEmitter from '../../../shared/misc/EventEmitter'
 import GameWorld from '../../../shared/GameWorld'
-import Location from '../../../shared/Location'
-import Utils from '../../../shared/misc/Utils'
+import type Location from '../../../shared/Location'
+import type Utils from '../../../shared/misc/Utils'
 import Sector from '../../../shared/map/Sector'
 import GameMap, { MAX_LOADED_SECTORS } from '../../../shared/map/GameMap'
 import StreamZip from 'node-stream-zip'
-import DoorInteractions from '../DoorInteractions'
+import type DoorInteractions from '../DoorInteractions'
 import AuthorityCompanions from '../AuthorityCompanions'
 import { COMPANION_ORDERS, type CompanionOrderName } from '../../../shared/ai/Companion'
 import AuthorityAi, {
@@ -137,19 +138,23 @@ import {
   requestAuthorityOriginalSourceMove,
 } from '../AuthorityOriginalSpellWorld'
 import AiDoorActions from '../AiDoorActions'
-import OriginalPortalActions from '../OriginalPortalActions'
+import type OriginalPortalActions from '../OriginalPortalActions'
 import { loadOriginalKeyContent, captureOriginalKeyItems } from '../OriginalKeyContent'
 import { loadOriginalKeyLifecycleContent, captureOriginalKeyLifecycle } from '../OriginalKeyLifecycleContent'
 import AuthorityNamedItemTransfers from '../AuthorityNamedItemTransfers'
 import { loadAiDoorPermissions } from '../AiPackets'
 import { prepareOriginalWaypointProfiles } from '../OriginalWaypointProfiles'
-import AuthorityScripts, { type PreparedAuthorityRestore } from '../AuthorityScripts'
+import type AuthorityScripts from '../AuthorityScripts'
+import type { PreparedAuthorityRestore } from '../AuthorityScripts'
 import AuthorityOriginalActorMetadata, { type PreparedOriginalActorMetadata } from '../AuthorityOriginalActorMetadata'
 import { readOriginalResourceActorIds } from '../OriginalResourceSources'
 import { loadOriginalSourceResourceContent } from '../OriginalSourceResourceContent'
 import AuthorityOriginalNearbyActors from '../AuthorityOriginalNearbyActors'
 import { readOriginalScrollDistance } from '../OriginalScrollDistance'
-import { readAuthorityResourceSourcePcPerception, readAuthorityResourceSourceAptitudeTerms } from '../AuthorityResources'
+import {
+  readAuthorityResourceSourcePcPerception,
+  readAuthorityResourceSourceAptitudeTerms,
+} from '../AuthorityResources'
 import { evaluateOriginalSourceAptitude } from '../../combat/OriginalSourceAptitude'
 import { withAuthoritySourceDefenderInputs } from '../AuthoritySourceDefenderInputs'
 import ScriptEngine, {
@@ -181,7 +186,10 @@ import ContainerInteractions from '../ContainerInteractions'
 import GroundInteractions from '../GroundInteractions'
 import ConversationInteractions from '../ConversationInteractions'
 import OriginalConversations, { type OriginalConversationPage } from '../OriginalConversations'
-import { originalCritterIsDead, originalCritterIsUnconscious } from '../../../shared/scripting/OriginalCritterConditions'
+import {
+  originalCritterIsDead,
+  originalCritterIsUnconscious,
+} from '../../../shared/scripting/OriginalCritterConditions'
 import { readOriginalSpellActorState, readOriginalSourceActorState } from '../OriginalSpellActorState'
 import type { ScriptedConversationEvent } from '../../../shared/ScriptedConversation'
 import OriginalConversationState, { type OriginalHealingServices } from '../OriginalConversationState'
@@ -254,12 +262,13 @@ import AuthorityAmmo, {
   type AuthorityAmmoRestoreWeightContext,
   type AuthorityAmmoSavedChange,
 } from '../AuthorityAmmo'
-import OriginalAmmoSource, { assertOriginalAmmoSourceNativeMetadata } from '../OriginalAmmoSource'
+import type OriginalAmmoSource from '../OriginalAmmoSource'
+import { assertOriginalAmmoSourceNativeMetadata } from '../OriginalAmmoSource'
 import AuthorityOriginalMtAiCache from '../AuthorityOriginalMtAiCache'
 import AuthorityOriginalInventoryPresentation, {
   type OriginalInventoryPresentationEvent,
 } from '../AuthorityOriginalInventoryPresentation'
-import AuthorityOriginalInventoryEffects from '../AuthorityOriginalInventoryEffects'
+import type AuthorityOriginalInventoryEffects from '../AuthorityOriginalInventoryEffects'
 import AuthorityOriginalAmmunitionNative, {
   beginAuthorityOriginalAmmunitionRetirement,
   type AuthorityOriginalAmmunitionRetirement,
@@ -270,7 +279,7 @@ import AuthorityItemTransactions, {
   readAuthorityItemFinalCandidateOwnershipFlags,
   type AuthorityItemFinalCandidate,
 } from '../AuthorityItemTransactions'
-import OwnedGroundOrder from '../OwnedGroundOrder'
+import type OwnedGroundOrder from '../OwnedGroundOrder'
 import type { OwnershipSnapshot } from '../InventoryOwnership'
 import type Entity from '../../../shared/entity/Entity'
 import AuthorityItemBirths, {
@@ -345,7 +354,7 @@ import { loadOriginalAmmoBirthContent, type OriginalAmmoBirthContent } from '../
 import { loadOriginalMerchantBuyContent, type OriginalMerchantBuyContent } from '../OriginalMerchantBuyContent'
 import {
   loadOriginalItemBirthTerrains,
-  captureOriginalRouteTerrainCatalog,
+  type captureOriginalRouteTerrainCatalog,
   assertOriginalRouteTerrainCatalog,
   readOriginalRouteTerrainSlippery,
   readOriginalRouteTerrainAptitudeAdjustment,
@@ -379,13 +388,14 @@ import AuthorityRuntimeReferences, {
   readAuthorityRuntimeReferenceCandidate,
   type PreparedRuntimeReferences,
 } from '../AuthorityRuntimeReferences'
-import AuthoritySourceGroundOrder, { type PreparedSourceGroundOrder } from '../AuthoritySourceGroundOrder'
+import type AuthoritySourceGroundOrder from '../AuthoritySourceGroundOrder'
+import type { PreparedSourceGroundOrder } from '../AuthoritySourceGroundOrder'
 import { loadOriginalSelectedDetailContent, type OriginalSelectedDetailContent } from '../OriginalSelectedDetailContent'
 import { loadOriginalSelectedIconContent, type OriginalSelectedIconContent } from '../OriginalSelectedIconContent'
 import { describeAuthoritySelectedObject } from '../AuthoritySelectedDetails'
 import { OriginalSelectedDetailsError } from '../OriginalSelectedDetails'
 import type { SelectedObjectDetails } from '../../../shared/render/SelectedObjectDetails'
-import AuthorityStaticReferenceQueries from '../AuthorityStaticReferenceQueries'
+import type AuthorityStaticReferenceQueries from '../AuthorityStaticReferenceQueries'
 import {
   captureManagerPlanningAllocation,
   assertManagerPlanningAllocation,
@@ -445,7 +455,7 @@ import {
 } from '../OriginalProjectileBirthContent'
 import { loadOriginalProjectileArtContent, type OriginalProjectileArtContent } from '../OriginalProjectileArtContent'
 import { captureOriginalTileScriptContent, type OriginalTileScriptContent } from '../OriginalTileScriptContent'
-import AuthorityTileScripts from '../AuthorityTileScripts'
+import type AuthorityTileScripts from '../AuthorityTileScripts'
 import AuthoritySectorScripts from '../AuthoritySectorScripts'
 import AuthorityFollowerNewSector from '../AuthorityFollowerNewSector'
 import AuthorityPositionTerrain from '../AuthorityPositionTerrain'
@@ -518,7 +528,7 @@ import {
 } from '../OriginalStartingInventoryEcs'
 import { originalStartupGoldGrid } from '../OriginalStartupGoldGrid'
 import Manager, { type InitialSpatialAcquisition } from '../../../shared/entity/Manager'
-import AuthoritySectorPlacement from '../AuthoritySectorPlacement'
+import type AuthoritySectorPlacement from '../AuthoritySectorPlacement'
 import { loadReviewedWineDestruction } from '../ReviewedItemDestruction'
 import AuthorityEquipment from '../AuthorityEquipment'
 import { readOriginalFixedWeaponAttack, type OriginalSourceWeaponAttackFacts } from '../OriginalSourceWeaponAttack'
@@ -547,7 +557,8 @@ import AuthorityOriginalSpellRuns, {
   type AuthorityOriginalSpellRun,
   type PreparedAuthorityOriginalSpellRunRestore,
 } from '../AuthorityOriginalSpellRuns'
-import AuthorityOriginalSpellCasting, {
+import type AuthorityOriginalSpellCasting from '../AuthorityOriginalSpellCasting'
+import {
   assertAuthorityOriginalTimedComponentRunOwner,
   dispatchAuthorityOriginalTimedInterrupt,
   snapshotAuthorityOriginalNativeCasting,
@@ -624,7 +635,7 @@ import AuthorityOriginalNpcMotionInputs, {
   captureOriginalNpcMotionInputSourceBaseline,
   type OriginalNpcMotionInputSourceBaseline,
 } from '../AuthorityOriginalNpcMotionInputs'
-import AuthorityOriginalNpcPlannerInputs from '../AuthorityOriginalNpcPlannerInputs'
+import type AuthorityOriginalNpcPlannerInputs from '../AuthorityOriginalNpcPlannerInputs'
 import AuthorityOriginalNpcRouteWorld, {
   bindAuthorityOriginalNpcRoutePlanningServer,
   bindAuthorityOriginalNpcRoutePlanningGroundRewind,
@@ -667,7 +678,8 @@ import {
   readOriginalActorAnimationCheckpointActiveSubjects,
 } from '../OriginalActorAnimationPose'
 import type { AuthorityOriginalNpcRunQueueOptions } from '../AuthorityOriginalNpcRunQueue'
-import AuthorityOriginalNpcAnimationPump, {
+import type AuthorityOriginalNpcAnimationPump from '../AuthorityOriginalNpcAnimationPump'
+import {
   ORIGINAL_NPC_ANIMATION_SHARED_PUMP_POLICY,
   assertAuthorityOriginalNpcAnimationPumpCanDispose,
 } from '../AuthorityOriginalNpcAnimationPump'
@@ -859,9 +871,13 @@ import GameplayRuntime, {
   type BetaAuthoritativeMapEntitySeed,
   type GameplayCheckpoint,
 } from '../GameplayRuntime'
-import { OamodArchiveReader } from '../../../shared/modules/OamodArchive'
-import { RuntimeFlatBufferCache } from '../../../shared/cache/RuntimeFlatBufferCache'
-import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../../shared/modules/ModuleManifest'
+import type { OamodArchiveReader } from '../../../shared/modules/OamodArchive'
+import type { RuntimeFlatBufferCache } from '../../../shared/cache/RuntimeFlatBufferCache'
+import {
+  parseModuleManifest,
+  resolveModuleLoadOrder,
+  type ModuleManifest,
+} from '../../../shared/modules/ModuleManifest'
 import { resolveUnifiedRulesProfile, type UnifiedRulesProfile } from '../UnifiedRulesProfile'
 import { parseTravelRules, type TravelRules } from '../../../shared/travel/Travel'
 import { bindAuthorityWorld, enrollAuthorityWorldMap } from '../AuthorityWorldScope'
@@ -892,7 +908,6 @@ import {
 import AuthorityDialogueItemGifts from '../AuthorityDialogueItemGifts'
 import { applyOriginalDialogueMoney } from '../../trade/OriginalDialogueMoney'
 import type { AuthorityServer } from '../AuthorityServer'
-
 
 export const PROTOCOL_VERSION = AUTHORITY_PROTOCOL_VERSION
 export const DEFAULT_MAP = 'Bates Mansion Lev 2'
@@ -1010,6 +1025,7 @@ export interface AuthorityOptions {
   port?: number
   tickMs?: number
   allowPause?: boolean
+  studioMode?: boolean
   ownerToken?: string
   observerToken?: string
   checkpointPath?: string
@@ -1152,7 +1168,11 @@ export type GroundCommand = CommandBase &
     | { type: 'drop'; itemId: string; expectedRevision: number; quantity?: number }
     | { type: 'pickup'; targetId: string; expectedRevision: number }
   )
-export type CloseConversationCommand = CommandBase & { type: 'close-conversation'; targetId: string; conversationId: string }
+export type CloseConversationCommand = CommandBase & {
+  type: 'close-conversation'
+  targetId: string
+  conversationId: string
+}
 export type CloseMerchantCommand = CommandBase & { type: 'close-merchant'; targetId: string; sessionId: string }
 export type BuyMerchantCommand = CommandBase & {
   type: 'buy-merchant'
@@ -1199,7 +1219,12 @@ export type CombatCommand = CommandBase & { scriptEpoch?: number } & (
     | { type: 'cancel-attack'; expectedRevision: number }
   )
 export type TravelCommand = CommandBase & { type: 'travel'; targetId: string; expectedRevision: number }
-export type CraftCommand = CommandBase & { type: 'craft'; schematicId: number; expectedRevision: number; scriptEpoch: number }
+export type CraftCommand = CommandBase & {
+  type: 'craft'
+  schematicId: number
+  expectedRevision: number
+  scriptEpoch: number
+}
 export type Command =
   | DeleteSaveCommand
   | ChatCommand
@@ -1257,7 +1282,8 @@ export interface PendingItemUse {
   readonly itemLease: { isCurrent(): boolean }
   readonly targetLease: { isCurrent(): boolean }
 }
-export type PendingUseKind = 'corpse' | 'container' | 'ground' | 'conversation' | 'original-conversation' | 'door' | 'script'
+export type PendingUseKind =
+  'corpse' | 'container' | 'ground' | 'conversation' | 'original-conversation' | 'door' | 'script'
 export interface NativePendingUseContext {
   readonly manager: Manager
   readonly map: AuthorityMap
@@ -1602,7 +1628,12 @@ export function openGeometryArchive(loader: AuthorityAssetLoader, filename: stri
   })
 }
 
-export async function loadOptionalRules(loader: AuthorityAssetLoader, dataPath: string, filename: string, maxBytes: number) {
+export async function loadOptionalRules(
+  loader: AuthorityAssetLoader,
+  dataPath: string,
+  filename: string,
+  maxBytes: number,
+) {
   const [directory, name] = filename.split('/')
   let present =
     (loader.archiveEntries.get(directory) as ArchiveTree | undefined)?.has(name) === true ||
@@ -1621,7 +1652,11 @@ export async function loadOptionalRules(loader: AuthorityAssetLoader, dataPath: 
   return rules
 }
 
-export function readFromOamodIfSafe(loader: AuthorityAssetLoader, filename: string, maximumBytes: number): Buffer | null {
+export function readFromOamodIfSafe(
+  loader: AuthorityAssetLoader,
+  filename: string,
+  maximumBytes: number,
+): Buffer | null {
   if (
     typeof filename !== 'string' ||
     !filename ||
@@ -1803,7 +1838,9 @@ export const npcPickupTransferImplementation = new Map(
     (AuthorityWholeItemTransfer.prototype as unknown as Record<string, unknown>)[key],
   ]),
 )
-export type PreparedNpcMovementWorld = NonNullable<ReturnType<AuthorityOriginalSpellWorld['prepareNpcMovementFinalizedWorld']>>
+export type PreparedNpcMovementWorld = NonNullable<
+  ReturnType<AuthorityOriginalSpellWorld['prepareNpcMovementFinalizedWorld']>
+>
 export type NpcCapturedReview = <T>(body: () => T) => T
 export const NpcCapturedWeakRef = WeakRef,
   npcCapturedDeref = WeakRef.prototype.deref,
@@ -2374,4 +2411,3 @@ export interface AmmoNativeStartupContext {
   phase: 'preparing' | 'bound' | 'retired'
   service: AuthorityOriginalAmmunitionNative | null
 }
-

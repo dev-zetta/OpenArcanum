@@ -15,6 +15,8 @@ export type BotStrategicGoalKind =
   | 'loot_items'
   | 'enter_portal'
   | 'open_door'
+  | 'barter'
+  | 'rest'
   | 'explore'
 
 export interface BotStrategicGoal {
@@ -23,6 +25,28 @@ export interface BotStrategicGoal {
   readonly reason: string
   readonly issuedAtMs: number
   readonly source: 'local-llm'
+}
+
+export interface LocalLlmAdvisorConfig {
+  readonly endpointUrl?: string
+  readonly model?: string
+  readonly apiKey?: string
+  readonly pollIntervalMs?: number
+  readonly timeoutMs?: number
+  readonly maxConsecutiveErrors?: number
+}
+
+export interface DialogueAdvisorInput {
+  readonly npcName: string
+  readonly npcText: string
+  readonly options: ReadonlyArray<{ readonly index: number; readonly text: string }>
+  readonly activeQuests?: readonly string[]
+  readonly personality?: string
+}
+
+export interface DialogueAdvisorChoice {
+  readonly index: number
+  readonly reason: string
 }
 
 export interface LlmAdvisorSummaryInput {
@@ -54,8 +78,33 @@ const VALID_GOALS = new Set<BotStrategicGoalKind>([
   'loot_items',
   'enter_portal',
   'open_door',
+  'barter',
+  'rest',
   'explore',
 ])
+
+export function parseDialogueChoiceJson(raw: string, optionCount: number): DialogueAdvisorChoice | null {
+  if (optionCount <= 0) return null
+  const start = raw.indexOf('{')
+  const end = raw.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  try {
+    const parsed = JSON.parse(raw.slice(start, end + 1)) as {
+      index?: unknown
+      optionIndex?: unknown
+      reason?: unknown
+    }
+    const rawIdx = typeof parsed.index === 'number' ? parsed.index : Number(parsed.optionIndex)
+    if (!Number.isInteger(rawIdx) || rawIdx < 0 || rawIdx >= optionCount) return null
+    const reason =
+      typeof parsed.reason === 'string' && parsed.reason.trim()
+        ? parsed.reason.trim().slice(0, 120)
+        : `LLM chose option ${rawIdx}`
+    return { index: rawIdx, reason }
+  } catch {
+    return null
+  }
+}
 
 export function parseStrategicGoalJson(raw: string, nowMs = Date.now()): BotStrategicGoal | null {
   const start = raw.indexOf('{')
@@ -90,7 +139,7 @@ export function parseStrategicGoalJson(raw: string, nowMs = Date.now()): BotStra
  */
 async function localHttpJson(
   urlStr: string,
-  opts: { readonly method?: 'GET' | 'POST'; readonly body?: string; readonly timeoutMs: number },
+  opts: { readonly method?: 'GET' | 'POST'; readonly body?: string; readonly apiKey?: string; readonly timeoutMs: number },
 ): Promise<{ readonly ok: boolean; readonly status: number; readonly json: unknown }> {
   const nodeReq = (
     globalThis as {
@@ -120,9 +169,12 @@ async function localHttpJson(
           urlStr,
           {
             method: opts.method ?? 'GET',
-            headers: opts.body
-              ? { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(opts.body)) }
-              : undefined,
+            headers: {
+              ...(opts.body
+                ? { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(opts.body)) }
+                : {}),
+              ...(opts.apiKey ? { Authorization: `Bearer ${opts.apiKey}` } : {}),
+            },
             timeout: opts.timeoutMs,
           },
           res => {
@@ -158,7 +210,10 @@ async function localHttpJson(
   try {
     const res = await fetch(urlStr, {
       method: opts.method ?? 'GET',
-      headers: opts.body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: {
+        ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(opts.apiKey ? { Authorization: `Bearer ${opts.apiKey}` } : {}),
+      },
       body: opts.body,
       signal: controller.signal,
     })
@@ -179,22 +234,84 @@ export class LocalLlmBotAdvisor {
   lastQueriedAtMs = 0
   currentGoal: BotStrategicGoal | null = null
   queryCount = 0
+  consecutiveErrors = 0
+  backoffDisabled = false
+
+  readonly #config: LocalLlmAdvisorConfig
+  readonly #pollIntervalMs: number
+  readonly #timeoutMs: number
+  readonly #maxConsecutiveErrors: number
+
+  constructor(config: LocalLlmAdvisorConfig = {}) {
+    this.#config = config
+    this.#pollIntervalMs = config.pollIntervalMs ?? 6500
+    this.#timeoutMs = config.timeoutMs ?? 5500
+    this.#maxConsecutiveErrors = Math.max(1, config.maxConsecutiveErrors ?? 3)
+    const explicitUrl = this.getConfiguredEndpoint()
+    const explicitModel = this.getConfiguredModel()
+    if (explicitUrl) {
+      this.activeEndpoint = explicitUrl
+      this.activeProvider = explicitUrl.includes(':8080')
+        ? 'Strata'
+        : explicitUrl.includes(':11434')
+          ? 'Ollama'
+          : explicitUrl.includes(':1234')
+            ? 'LM Studio'
+            : 'Custom LLM'
+      if (explicitModel) this.activeModel = explicitModel
+    }
+  }
+
+  reset(): void {
+    this.currentGoal = null
+    this.lastQueriedAtMs = 0
+    this.consecutiveErrors = 0
+    this.backoffDisabled = false
+    this.lastError = null
+  }
+
+  private getConfiguredApiKey(): string | undefined {
+    if (this.#config.apiKey) return this.#config.apiKey
+    const envKey = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+      ?.OPENARCANUM_BOT_LLM_API_KEY
+    return envKey?.trim() || undefined
+  }
 
   private getConfiguredEndpoint(): string | null {
+    if (this.#config.endpointUrl?.trim()) {
+      return this.#config.endpointUrl.trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '')
+    }
+    const envUrl = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+      ?.OPENARCANUM_BOT_LLM_URL
+    if (envUrl?.trim()) {
+      return envUrl.trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '')
+    }
     try {
       const saved = globalThis.localStorage?.getItem('oa_bot_llm_url')?.trim()
-      return saved ? saved.replace(/\/+$/, '') : null
+      return saved ? saved.replace(/\/+$/, '').replace(/\/chat\/completions$/i, '') : null
     } catch {
       return null
     }
   }
 
   private getConfiguredModel(): string | null {
+    if (this.#config.model?.trim()) return this.#config.model.trim()
+    const envModel = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+      ?.OPENARCANUM_BOT_LLM_MODEL
+    if (envModel?.trim()) return envModel.trim()
     try {
       const saved = globalThis.localStorage?.getItem('oa_bot_llm_model')?.trim()
       return saved || null
     } catch {
       return null
+    }
+  }
+
+  private recordFailure(message: string): void {
+    this.lastError = message
+    this.consecutiveErrors++
+    if (this.consecutiveErrors >= this.#maxConsecutiveErrors) {
+      this.backoffDisabled = true
     }
   }
 
@@ -230,9 +347,9 @@ export class LocalLlmBotAdvisor {
 
   /** Requests a high-level strategic goal from the local LLM without blocking the BT loop. */
   maybeRequestGoal(input: LlmAdvisorSummaryInput, force = false): void {
-    if (!this.enabled || this.inFlight) return
+    if (!this.enabled || this.backoffDisabled || this.inFlight) return
     const now = Date.now()
-    if (!force && now - this.lastQueriedAtMs < 9500) return
+    if (!force && now - this.lastQueriedAtMs < this.#pollIntervalMs) return
     this.inFlight = true
     this.lastQueriedAtMs = now
     void this.runQuery(input).finally(() => {
@@ -240,17 +357,75 @@ export class LocalLlmBotAdvisor {
     })
   }
 
+  /** Optional bounded query to pick the most meaningful RPG dialogue option. */
+  async chooseDialogueOption(input: DialogueAdvisorInput): Promise<DialogueAdvisorChoice | null> {
+    if (!this.enabled || this.backoffDisabled || input.options.length === 0) return null
+    if (!this.activeEndpoint || !this.activeModel) {
+      const found = await this.discoverLocalServer()
+      if (!found) {
+        this.recordFailure(this.lastError ?? 'No local LLM available')
+        return null
+      }
+    }
+    const prompt = [
+      'You are playing Arcanum: Of Steamworks and Magick Obscura as an inquisitive RPG adventurer.',
+      'Choose the best dialogue response index to advance quests, recruit companions, or learn lore.',
+      'Respond ONLY with compact JSON: {"index":0,"reason":"short reason"}',
+      `NPC: ${input.npcName}`,
+      `NPC says: "${input.npcText.slice(0, 260)}"`,
+      ...(input.activeQuests?.length ? [`Active quests: ${input.activeQuests.slice(0, 4).join('; ')}`] : []),
+      ...(input.personality ? [`Bot personality: ${input.personality}`] : []),
+      `Options: ${JSON.stringify(input.options.map((o, i) => ({ index: i, text: o.text.slice(0, 110) })))}`,
+    ].join('\n')
+
+    try {
+      const res = await localHttpJson(`${this.activeEndpoint!}/chat/completions`, {
+        method: 'POST',
+        apiKey: this.getConfiguredApiKey(),
+        timeoutMs: Math.min(this.#timeoutMs, 3500),
+        body: JSON.stringify({
+          model: this.activeModel!,
+          temperature: 0.15,
+          max_tokens: 72,
+          messages: [
+            { role: 'system', content: 'Respond strictly with compact valid JSON.' },
+            { role: 'user', content: prompt },
+          ],
+        }),
+      })
+      if (!res.ok) {
+        this.recordFailure(`LLM HTTP ${res.status}`)
+        return null
+      }
+      const data = res.json as { choices?: Array<{ message?: { content?: string } }> } | null
+      const text = data?.choices?.[0]?.message?.content ?? ''
+      const parsed = parseDialogueChoiceJson(text, input.options.length)
+      if (parsed) {
+        this.consecutiveErrors = 0
+        this.lastError = null
+        this.queryCount++
+      }
+      return parsed
+    } catch (err) {
+      this.recordFailure(err instanceof Error ? err.message : 'Local LLM dialogue query failed')
+      return null
+    }
+  }
+
   private async runQuery(input: LlmAdvisorSummaryInput): Promise<void> {
     if (!this.activeEndpoint || !this.activeModel) {
       const found = await this.discoverLocalServer()
-      if (!found) return
+      if (!found) {
+        this.recordFailure(this.lastError ?? 'No local LLM available')
+        return
+      }
     }
     const endpoint = this.activeEndpoint!
     const model = this.activeModel!
     const prompt = [
       'You are the strategic AI advisor for an autonomous player bot playing Arcanum: Of Steamworks and Magick Obscura.',
       'Choose the single best next high-level goal and respond ONLY with a JSON object:',
-      '{"goal":"talk_to_npc|fight_enemies|loot_items|enter_portal|open_door|explore","targetName":"optional exact name","reason":"short reason"}',
+      '{"goal":"talk_to_npc|fight_enemies|loot_items|enter_portal|open_door|barter|rest|explore","targetName":"optional exact name","reason":"short reason"}',
       '',
       `State: ${JSON.stringify(input)}`,
     ].join('\n')
@@ -258,7 +433,8 @@ export class LocalLlmBotAdvisor {
     try {
       const res = await localHttpJson(`${endpoint}/chat/completions`, {
         method: 'POST',
-        timeoutMs: 6500,
+        apiKey: this.getConfiguredApiKey(),
+        timeoutMs: this.#timeoutMs,
         body: JSON.stringify({
           model,
           temperature: 0.2,
@@ -270,7 +446,7 @@ export class LocalLlmBotAdvisor {
         }),
       })
       if (!res.ok) {
-        this.lastError = `LLM HTTP ${res.status}`
+        this.recordFailure(`LLM HTTP ${res.status}`)
         return
       }
       const data = res.json as {
@@ -281,10 +457,11 @@ export class LocalLlmBotAdvisor {
       if (parsed) {
         this.currentGoal = parsed
         this.queryCount++
+        this.consecutiveErrors = 0
         this.lastError = null
       }
     } catch (err) {
-      this.lastError = err instanceof Error ? err.message : 'Local LLM request failed'
+      this.recordFailure(err instanceof Error ? err.message : 'Local LLM request failed')
     }
   }
 }

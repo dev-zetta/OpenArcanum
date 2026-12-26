@@ -58,6 +58,41 @@ test('utility uses a named normalized weighted mean and keeps stable ties', () =
   const equal = evaluate(candidate('patrol', 0.5), candidate('idle', 0.5))
   assert.equal(ai.selectUtility(equal, null, 0, policy).selected.intentId, 'patrol')
 })
+test('utility response curves and compensated-product combiner preserve 0-veto without collapsing scores', () => {
+  assert.equal(ai.clamp01(-0.5), 0)
+  assert.equal(ai.clamp01(1.5), 1)
+  assert.equal(ai.inverseLerp01(5, 0, 10), 0.5)
+  assert.equal(ai.inverseLerp01(2, 10, 0), 0.8)
+  assert.ok(ai.sigmoid01(0.5, 8, 0.5) === 0.5)
+  assert.ok(ai.polynomial01(0.5, 2) === 0.25)
+  assert.equal(ai.compensateUtility(0, 3), 0)
+  assert.ok(ai.compensateUtility(0.512, 3) > 0.512)
+
+  const compensated = {
+    intentId: 'tactical-cast',
+    targetKey: 'enemy-1',
+    target: { id: 'enemy-1' },
+    combiner: 'compensated-product' as const,
+    considerations: [
+      { id: 'dist', weight: 1, score: () => 0.8 },
+      { id: 'fatigue', weight: 1, score: () => 0.8 },
+      { id: 'hp', weight: 1, score: () => 0.8 },
+    ],
+  }
+  const vetoed = {
+    intentId: 'vetoed-cast',
+    targetKey: 'enemy-1',
+    target: { id: 'enemy-1' },
+    combiner: 'compensated-product' as const,
+    considerations: [
+      { id: 'dist', weight: 1, score: () => 0.9 },
+      { id: 'fatigue', weight: 1, score: () => 0 },
+    ],
+  }
+  const rows = ai.evaluateUtility([compensated, vetoed], {})
+  assert.ok(rows[0].score! > 0.65 && rows[0].score! <= 1)
+  assert.equal(rows[1].score, 0)
+})
 test('hard gates exclude candidates before their scoring callbacks and retain rejection reasons', () => {
   const blocked = candidate('attack', 1, 'enemy', false)
   blocked.considerations[0].score = () => {

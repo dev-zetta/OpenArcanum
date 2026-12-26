@@ -158,13 +158,21 @@ async function handleGhidraDecompile(args: Record<string, unknown>): Promise<Too
   }
   const outDir = sanitizeOutputSubdir(args.outputDirName, 'mcp-decompile')
   fs.mkdirSync(outDir, { recursive: true })
+  const project =
+    typeof args.project === 'string' && /^[A-Za-z0-9._-]+$/.test(args.project.trim())
+      ? args.project.trim()
+      : DEFAULT_PROJECT
+  const program =
+    typeof args.program === 'string' && /^(Arcanum(-w|_window)?|WorldEd)\.exe$/.test(args.program.trim())
+      ? args.program.trim()
+      : 'Arcanum.exe'
   const ghidraArgs = [
     GHIDRA_SH,
     '--headless',
     PROJECTS_DIR,
-    DEFAULT_PROJECT,
+    project,
     '-process',
-    'Arcanum.exe',
+    program,
     '-noanalysis',
     '-scriptPath',
     SCRIPT_DIR,
@@ -236,6 +244,8 @@ const TOOLS = [
           description: 'Hex addresses to decompile, e.g. ["0x0044b120"].',
         },
         outputDirName: { type: 'string', description: 'Subdirectory name under local-data/research/.' },
+        project: { type: 'string', description: 'Optional Ghidra project name (default: Arcanum-a07f9ac1bb5a).' },
+        program: { type: 'string', description: 'Optional executable name (Arcanum.exe or WorldEd.exe).' },
       },
       required: ['addresses'],
     },
@@ -243,7 +253,7 @@ const TOOLS = [
   {
     name: 'oracle_wine_command',
     description:
-      'Run a bounded Wine oracle.py action (launch, capture, input, compare, stop, verify-source) on the isolated 800x600 Xvfb Arcanum.exe desktop.',
+      'Run a bounded Wine oracle.py action (launch, capture, input, compare, stop, verify-source) on the isolated Xvfb desktop (supports Arcanum.exe and WorldEd.exe).',
     inputSchema: {
       type: 'object',
       properties: {

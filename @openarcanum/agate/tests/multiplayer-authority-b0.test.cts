@@ -368,7 +368,7 @@ test('multiplayer handshake enforces manifestHash, password, observer policy, ca
   })
   assert.equal(deleted.ok, true)
 
-  // Move guest away, then load named slot to restore [5, 5].
+  // Move guest away (including optional boolean runRequested sent on pcMotion worlds), then load named slot to restore [5, 5].
   assert.equal(
     (
       await emitAck<{ ok: boolean }>(guestReconnected.socket, 'authority:command', {
@@ -377,9 +377,23 @@ test('multiplayer handshake enforces manifestHash, password, observer policy, ca
         actorId: guestJoin.actorId,
         type: 'move',
         target: [6, 5],
+        runRequested: true,
       })
     ).ok,
     true,
+  )
+  assert.equal(
+    (
+      await emitAck<{ ok: boolean; code?: string }>(guestReconnected.socket, 'authority:command', {
+        version: PROTOCOL,
+        id: 6,
+        actorId: guestJoin.actorId,
+        type: 'move',
+        target: [6, 5],
+        runRequested: 'fast',
+      })
+    ).code,
+    'INVALID_COMMAND',
   )
   assert.equal(
     (

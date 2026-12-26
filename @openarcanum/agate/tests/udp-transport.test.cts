@@ -14,6 +14,7 @@ const {
   decodeFlatBufferEnvelope,
   FB_NET_IDENTIFIER,
   PayloadCodec,
+  createNetworkImpairmentPreset,
 } = require('../dist/host-services.cjs') as typeof import('../src/shared/host/index')
 
 test('UdpAuthorityServer and UdpClientSocket deliver reliable RPCs and 18KB fragmented payloads under 15% packet loss', async () => {
@@ -249,5 +250,102 @@ test('UdpFlatBuffersCodec encodes hot UDP packets with OANP FlatBuffers schema a
     assert.equal(decoded.codec, tc.expectedCodec)
     assert.equal(decoded.k, tc.input.k)
     assert.deepEqual(decoded.d, tc.input.d)
+  }
+})
+
+test('UdpAuthorityServer and UdpClientSocket handle bad-wifi preset (latency, jitter, burst loss, reorder, dup) and live preset switching', async () => {
+  const server = new UdpAuthorityServer()
+  const receivedOrder: number[] = []
+  server.on('connection', peer => {
+    peer.on('authority:command', (payload: { seq: number; pad?: string }, ack?: (res: unknown) => void) => {
+      receivedOrder.push(payload.seq)
+      ack?.({ ok: true, seq: payload.seq, padLen: payload.pad?.length ?? 0 })
+    })
+  })
+
+  const ready = await server.listen(0, '127.0.0.1')
+  const client = createUdpAuthoritySocket(ready.url, {
+    auth: { name: 'BadWifiTester' },
+    impairment: createNetworkImpairmentPreset('bad-wifi', 2026),
+    timeout: 10000,
+  })
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      client.once('connect', () => resolve())
+      client.once('connect_error', reject)
+      client.connect()
+    })
+
+    const largePad = 'X'.repeat(12_000)
+    for (let i = 1; i <= 8; i++) {
+      const payload = i === 4 ? { seq: i, pad: largePad } : { seq: i }
+      const res = (await client.timeout(10000).emitWithAck('authority:command', payload)) as {
+        ok: boolean
+        seq: number
+        padLen: number
+      }
+      assert.equal(res.ok, true)
+      assert.equal(res.seq, i)
+      assert.equal(res.padLen, i === 4 ? largePad.length : 0)
+    }
+
+    assert.deepEqual(receivedOrder, [1, 2, 3, 4, 5, 6, 7, 8])
+    const impStats = client.getNetworkImpairmentStats()
+    assert.equal(impStats.enabled, true)
+    assert.equal(impStats.preset, 'bad-wifi')
+    assert.ok(impStats.sentDelayed > 0 && impStats.receivedDelayed > 0)
+    assert.ok(impStats.avgDelayMs >= 20, `expected bad-wifi delay, got ${impStats.avgDelayMs}`)
+
+    // Live switch back to LAN zero-overhead mode
+    client.setNetworkImpairmentPreset('lan')
+    assert.equal(client.getNetworkImpairmentStats().enabled, false)
+    assert.equal(client.getNetworkImpairmentStats().preset, 'lan')
+    const fastRes = (await client.timeout(3000).emitWithAck('authority:command', { seq: 9 })) as { ok: boolean; seq: number }
+    assert.equal(fastRes.ok, true)
+    assert.equal(fastRes.seq, 9)
+  } finally {
+    client.disconnect()
+    await server.close()
+  }
+})
+
+test('UdpClientSocket recovers reliable delivery after a temporary blackout stall', async () => {
+  const server = new UdpAuthorityServer()
+  server.on('connection', peer => {
+    peer.on('authority:command', (payload: { id: number }, ack?: (res: unknown) => void) => {
+      ack?.({ ok: true, id: payload.id })
+    })
+  })
+
+  const ready = await server.listen(0, '127.0.0.1')
+  const client = createUdpAuthoritySocket(ready.url, {
+    auth: { name: 'BlackoutTester' },
+    impairment: {
+      enabled: true,
+      seed: 77,
+      uplink: { latencyMs: 10, jitterMs: 2, lossRate: 0, blackoutIntervalMs: 600, blackoutDurationMs: 220 },
+      downlink: { latencyMs: 10, jitterMs: 2, lossRate: 0, blackoutIntervalMs: 600, blackoutDurationMs: 220 },
+    },
+    timeout: 8000,
+  })
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      client.once('connect', () => resolve())
+      client.once('connect_error', reject)
+      client.connect()
+    })
+
+    // Wait into the blackout window (~400ms after construction) and send an RPC;
+    // reliable retransmission must recover once the blackout ends.
+    await new Promise(resolve => setTimeout(resolve, 410))
+    const res = (await client.timeout(8000).emitWithAck('authority:command', { id: 42 })) as { ok: boolean; id: number }
+    assert.equal(res.ok, true)
+    assert.equal(res.id, 42)
+    assert.ok(client.getNetworkImpairmentStats().sentDropped >= 1 || client.getStats().retransmits >= 1)
+  } finally {
+    client.disconnect()
+    await server.close()
   }
 })

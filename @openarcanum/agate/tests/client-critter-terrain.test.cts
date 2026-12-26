@@ -14,8 +14,10 @@ before(async () => {
   const result = await build({
     stdin: {
       contents: `export * from './client/ClientCritterTerrain'; export * from './client/ClientGeneratedNpcs';
+    export {syncRemoteCoopAvatars} from './client/engine/session-and-world';
     export {effectiveWading} from './shared/entity/EntityTerrain'; export {default as ClientEngine} from './client/ClientEngine';
     export {default as AuthorityClient} from './client/network/AuthorityClient'; export {default as Manager} from './shared/entity/Manager';
+    export {default as World} from './shared/GameWorld';
     export {default as Location} from './shared/Location'; export {AUTHORITY_PROTOCOL_VERSION} from './shared/AuthorityProtocol';`,
       resolveDir: path.join(root, '@openarcanum/agate/src'),
       sourcefile: 'owned-client-critter-terrain.ts',
@@ -146,7 +148,16 @@ async function fixture(
         },
         getSectorFromLocation(point: any) {
           const k = `${point.sectorX},${point.sectorY}`
-          if (!sectors.has(k)) sectors.set(k, { entities: new Map() })
+          if (!sectors.has(k)) {
+            const entities = new Map()
+            sectors.set(k, {
+              entities,
+              addEntity(entity: any) {
+                entities.set(entity.id, entity)
+                map.getTile(entity.base.location.x, entity.base.location.y)[entity.base.type] = { [entity.id]: entity }
+              },
+            })
+          }
           return sectors.get(k)
         },
       }
@@ -467,4 +478,195 @@ test('AuthorityClient binds terrain to the complete frame and ignores stale pack
   assert.equal(client.closed, true)
   assert.equal(errors.length, 1)
   assert.equal(client.snapshot.revision, 3)
+})
+test('GameWorld.addPlayer allocates custom co-op controlled actor IDs instead of hardcoding 0', async t => {
+  const f = await fixture(t, { deferPlayer: true })
+  const fakeWorld = Object.create(api.World.prototype)
+  fakeWorld.entityManager = f.manager
+  fakeWorld.loadPlayer = async () => structuredClone(f.pcRaw)
+  const guestEntity = await fakeWorld.addPlayer(new api.Location([3, 5]), f.source, 'pc-2')
+  assert.equal(guestEntity.id, 'pc-2')
+  assert.equal(f.manager.entities.get('pc-2') === guestEntity, true)
+  assert.equal(f.manager.entities.has('0'), false)
+  await assert.rejects(() => fakeWorld.addPlayer(new api.Location([3, 5]), f.source, '   '), /valid actorId/)
+})
+test('multi-player co-op snapshots commit cleanly on both Host (0) and Guest (pc-2) across terrain, resources, and combat', async t => {
+  const host = await fixture(t)
+  const makeMultiFrame = (templates: any, includePlayers = true) =>
+    frame(1, {
+      actors: [
+        { id: '0', location: [2, 5] },
+        { id: 'pc-2', playerId: 'p-guest', displayName: 'Garret Ironhand', location: [3, 5] },
+      ],
+      ...(includePlayers
+        ? {
+            players: [
+              {
+                playerId: 'owner',
+                actorId: '0',
+                displayName: 'Living One',
+                role: 'owner',
+                connected: true,
+                mapId: home,
+                location: [2, 5],
+              },
+              {
+                playerId: 'p-guest',
+                actorId: 'pc-2',
+                displayName: 'Garret Ironhand',
+                role: 'player',
+                connected: true,
+                mapId: home,
+                location: [3, 5],
+              },
+            ],
+          }
+        : {}),
+      npcs: [{ id: fixedId, location: [3, 5], movement: null, sourcePose: null }],
+      managedNpcs: { version: 1, objects: [{ id: fixedId, mapId: home, location: [3, 5] }] },
+      generatedNpcs: { version: 1, templates, objects: [] },
+      critterTerrain: terrain(['0', true], ['pc-2', false], [fixedId, true]),
+      resources: {
+        epoch: 1,
+        clockMs: 120,
+        sequence: 1,
+        actors: [
+          {
+            id: '0',
+            hitPoints: 20,
+            maxHitPoints: 20,
+            fatiguePoints: 20,
+            maxFatigue: 20,
+            life: 'conscious',
+            profile: 'owned-combat',
+            healthSequence: 1,
+            fatigueSequence: 1,
+          },
+          {
+            id: fixedId,
+            hitPoints: 12,
+            maxHitPoints: 12,
+            fatiguePoints: 10,
+            maxFatigue: 10,
+            life: 'conscious',
+            profile: 'owned-combat',
+            healthSequence: 1,
+            fatigueSequence: 1,
+          },
+        ],
+      },
+      combat: {
+        epoch: 1,
+        clockMs: 120,
+        actors: [
+          {
+            id: '0',
+            life: 'conscious',
+            health: 20,
+            maxHealth: 20,
+            fatigue: 20,
+            maxFatigue: 20,
+            pose: 'Stand',
+            action: null,
+          },
+          {
+            id: fixedId,
+            life: 'conscious',
+            health: 12,
+            maxHealth: 12,
+            fatigue: 10,
+            maxFatigue: 10,
+            pose: 'Stand',
+            action: null,
+          },
+        ],
+      },
+    })
+
+  // 1. Host client ('0') commits multi-actor snapshot without requiring a local Entity for guest 'pc-2',
+  //    while still requiring its own controlled '0' allocation.
+  const hostFrame = makeMultiFrame(host.generated().templates)
+  host.client.authority = { actorId: '0', role: 'owner' }
+  host.client.ready = true
+  const hostPrepared = host.client.prepareAuthorityNpcProjection(hostFrame)
+  host.client.commitAuthorityWorldProjection(hostPrepared)
+  host.client.validateInitialAuthorityPlayer(hostFrame)
+  assert.equal(api.effectiveWading(host.player), true)
+  assert.equal(api.effectiveWading(host.seed), true)
+
+  // Single-player snapshots without verified multiplayer `players` must still reject extra unallocated actor IDs!
+  assert.throws(
+    () => host.client.prepareNpcWorld(makeMultiFrame(host.generated().templates, false), host.source),
+    /allocated identity/,
+  )
+
+  // Removing host's own controlled player '0' must still reject!
+  host.manager.removeEntity(host.player)
+  assert.throws(() => host.client.prepareNpcWorld(hostFrame, host.source), /allocated identity/)
+
+  // 2. Guest client ('pc-2') commits initial-before-player AND active multi-actor snapshots
+  //    even though '0' is in actors, resources.actors, and combat.actors without a local '0' Pc entity!
+  const guest = await fixture(t, { deferPlayer: true })
+  const guestFrame = makeMultiFrame(guest.generated().templates)
+  guest.client.authority = { actorId: 'pc-2', role: 'player' }
+  guest.client.applyInitialManagedNpcs(guestFrame)
+  assert.equal(api.effectiveWading(guest.seed), true)
+
+  const fakeWorld = Object.create(api.World.prototype)
+  fakeWorld.entityManager = guest.manager
+  fakeWorld.loadPlayer = async () => structuredClone(guest.pcRaw)
+  const guestPlayer = await fakeWorld.addPlayer(new api.Location([3, 5]), guest.source, 'pc-2')
+  guest.client.player = guestPlayer
+  guest.client.validateInitialAuthorityPlayer(guestFrame)
+  guest.client.ready = true
+
+  const guestPrepared = guest.client.prepareAuthorityNpcProjection(guestFrame)
+  guest.client.commitAuthorityWorldProjection(guestPrepared)
+  guest.client.applyCombatProjection(guestPrepared.combat, guestPrepared.combatEntities)
+  assert.equal(guestPlayer.id, 'pc-2')
+  assert.equal(guest.seed.combatLife, 'conscious')
+  assert.equal(guest.client.combatPoseStarts.has('0'), false)
+
+  // Removing guest's own controlled 'pc-2' entity must also reject!
+  guest.manager.removeEntity(guestPlayer)
+  assert.throws(() => guest.client.prepareNpcWorld(guestFrame, guest.source), /allocated identity/)
+
+  // 3. AuthorityClient wire validation & syncRemoteCoopAvatars cross-map/disconnect hygiene
+  const errors: Error[] = []
+  const wireClient = new api.AuthorityClient(
+    { protocolVersion: api.AUTHORITY_PROTOCOL_VERSION, url: 'http://127.0.0.1:1', token: 'owned' },
+    { onSnapshot() {}, onError(e: Error) { errors.push(e) } },
+  )
+  wireClient.receiveSnapshot(hostFrame)
+  assert.equal(errors.length, 0)
+  wireClient.receiveSnapshot(frame(2, { players: [{ playerId: 'bad', actorId: 'pc-2', displayName: 'Bad', role: 'player', connected: true, mapId: home, location: ['nan', 0] }] }))
+  assert.equal(errors.length, 1)
+
+  const syncedCalls: any[] = []
+  guest.client.authority = { actorId: 'pc-2', role: 'player' }
+  guest.client.map = { id: away }
+  guest.client.scene = {
+    syncRemotePartyAvatars(members: any[], localId: string, mapId: string) {
+      syncedCalls.push({ members, localId, mapId })
+    },
+  }
+  guest.client.authorityState = frame(3, {
+    mapId: away,
+    actors: [
+      { id: '0', location: [2, 5] },
+      { id: 'pc-2', location: [10, 12] },
+    ],
+    players: [
+      { playerId: 'owner', actorId: '0', displayName: 'Living One', role: 'owner', connected: true, mapId: home, location: [2, 5] },
+      { playerId: 'p-guest', actorId: 'pc-2', displayName: 'Garret Ironhand', role: 'player', connected: true, mapId: away, location: [10, 12] },
+    ],
+  })
+  api.syncRemoteCoopAvatars(guest.client)
+  assert.equal(syncedCalls.length, 1)
+  const hostAvatarRow = syncedCalls[0].members.find((m: any) => m.actorId === '0')
+  assert.equal(hostAvatarRow.mapId, home, 'Host on home map must keep home mapId when guest is on away map')
+
+  guest.client.authorityState = frame(4, { mapId: away, actors: [{ id: '0', location: [2, 5] }], players: [] })
+  api.syncRemoteCoopAvatars(guest.client)
+  assert.equal(syncedCalls.at(-1).members.length, 0, 'Empty roster must flush syncRemotePartyAvatars([])')
 })

@@ -4,10 +4,17 @@ import type GuiWidget from '../../../pods/components/gui-widget/component'
 import type { GameClient } from '../../../types/runtime'
 import { ensureOverlayHost, escapeHtml, setOverlayHtml } from '../dom-helpers'
 import { resolveOracleQuestDisplay } from '../actions/oracle-quest-progression'
-import type { ExtendedWindowId, SelectedHeroIdentity, SummonedConstructAlly } from '../types'
+import type { ExtendedWindowId, GuiBridgeCallbacks, SelectedHeroIdentity, SummonedConstructAlly } from '../types'
 
 export interface SaveCoopAudioRendererHost {
   readonly activeWindow: ExtendedWindowId
+  readonly callbacks: GuiBridgeCallbacks
+  readonly coopChatMessages: ReadonlyArray<{
+    readonly id: string
+    readonly senderName: string
+    readonly channel: string
+    readonly text: string
+  }>
   readonly client: GameClient
   readonly controller: ArcanumHudController
   readonly currentOverlandAreaId: number
@@ -67,11 +74,21 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
       ? peers
           .map(p => {
             const isSelf = p.actorId === snap?.actor.actorId
+            const isHost = p.playerId === 'owner' || p.actorId === '0'
             const inMyParty = partyMembers.has(p.actorId) && partyMembers.size > 1
+            const badgeLabel = isSelf
+              ? isHost
+                ? 'Host / You'
+                : 'Player / You'
+              : isHost
+                ? 'Host'
+                : inMyParty
+                  ? '✓ Party Member'
+                  : 'Player'
             return `
           <div class="oa-coop-member-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
-              <div><strong>${escapeHtml(p.displayName)}</strong> <span class="oa-coop-badge">${isSelf ? 'Host / You' : inMyParty ? '✓ Party Member' : 'Player'}</span></div>
+              <div><strong>${escapeHtml(p.displayName)}</strong> <span class="oa-coop-badge">${badgeLabel}</span></div>
               ${
                 isSelf
                   ? ''
@@ -197,6 +214,19 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
           <h4 style="margin-top:10px">Player-to-Player Escrow Trade</h4>
           ${tradeHtml}
           <h4 style="margin-top:10px">Party Chat</h4>
+          <div data-coop-chat-feed="1" style="margin-top:4px;max-height:74px;overflow-y:auto;background:rgba(12,9,6,0.55);border:1px solid #4e3b20;padding:4px 6px;font-size:11px">
+            ${
+              ctx.coopChatMessages.length > 0
+                ? ctx.coopChatMessages
+                    .slice(-6)
+                    .map(
+                      m =>
+                        `<div style="margin-bottom:2px"><strong style="color:#e8c468">${escapeHtml(m.senderName)}:</strong> <span style="color:#f4e6c1">${escapeHtml(m.text)}</span></div>`,
+                    )
+                    .join('')
+                : `<div class="oa-coop-muted">No party messages yet.</div>`
+            }
+          </div>
           <div style="display:flex;gap:4px;margin-top:4px">
             <input type="text" data-coop-chat-input="1" placeholder="Send message to party..." style="flex:1;background:#120f0b;color:#f4e6c1;border:1px solid #6b532f;padding:3px 6px;font-size:11px" />
             <button type="button" class="oa-coop-btn" data-coop-chat-send="1">Send</button>
@@ -400,7 +430,7 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
     const text = (chatInput?.value ?? '').trim()
     if (!text) return
     if (chatInput) chatInput.value = ''
-    void ctx.dispatchGameplay('party-chat', { text }).catch(() => {})
+    void ctx.callbacks.sendChat('party', text).catch(() => {})
     ctx.scheduleSync(0)
   }
   host.querySelector<HTMLButtonElement>('[data-coop-chat-send]')?.addEventListener('click', sendChat)
