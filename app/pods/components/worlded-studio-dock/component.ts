@@ -6,6 +6,7 @@ import {
   SPARSE_OVERRIDE_DOMAINS,
   analyzeDialogueGraph,
   applySparseOverridePatch,
+  buildSafeViewBoxCss,
   buildSparseOverridePath,
   computeSparseOverridePatch,
   createBlankDialogueDocument,
@@ -29,6 +30,8 @@ interface DbItemRow {
   readonly key: string
   readonly label: string
   readonly basePath: string
+  readonly thumbnailUrl?: string
+  readonly thumbStyle?: string
 }
 
 class WorldedStudioDockComponent extends Component {
@@ -106,6 +109,7 @@ class WorldedStudioDockComponent extends Component {
   #audioSynthCtx: AudioContext | null = null
   #audioSynthOsc: OscillatorNode | null = null
   #pngLoadSeq = 0
+  #dbLoadSeq = 0
 
   // 5. Git History Dock state
   gitBranch: string | null = 'main'
@@ -396,6 +400,7 @@ class WorldedStudioDockComponent extends Component {
   private async loadDbCatalog(): Promise<void> {
     const b = this.bridge
     if (!b) return
+    const loadSeq = ++this.#dbLoadSeq
     if (this.dbDomain === 'prototypes') {
       const catMap: Record<string, string> = {
         Npc: 'critters',
@@ -405,22 +410,21 @@ class WorldedStudioDockComponent extends Component {
         Trap: 'traps',
       }
       const cat = catMap[this.dbProtoSubType] ?? 'items'
-      const entries = (await b.listCatalog(cat as never, this.dbSearch || this.dbProtoSubType, 150)) as readonly Record<
-        string,
-        unknown
-      >[]
-      const filtered = entries
+      const protoQuery = cat === 'items' ? `subtype:${this.dbProtoSubType} ${this.dbSearch}`.trim() : this.dbSearch
+      const entries = (await b.listCatalog(cat as never, protoQuery, 160)) as readonly Record<string, unknown>[]
+      if (this.isDestroying || this.isDestroyed || loadSeq !== this.#dbLoadSeq) return
+      const filtered: DbItemRow[] = entries
         .filter(e => !e.subType || e.subType === this.dbProtoSubType)
         .map(e => ({
           key: `${String(e.subType ?? this.dbProtoSubType)}/${String(e.prototypeId ?? e.id)}`,
           label: String(e.name ?? e.id),
           basePath: String(e.path ?? `Prototypes/${this.dbProtoSubType}/${e.prototypeId}.json`),
+          thumbnailUrl: typeof e.thumbnailUrl === 'string' ? e.thumbnailUrl : undefined,
+          thumbStyle: buildSafeViewBoxCss(typeof e.thumbnailViewBox === 'string' ? e.thumbnailViewBox : undefined),
         }))
-      if (!this.isDestroying && !this.isDestroyed) {
-        this.set('dbItems', filtered)
-        if (filtered[0] && !this.selectedDbKey) {
-          await this.selectDbRecord(filtered[0])
-        }
+      this.set('dbItems', filtered)
+      if (filtered[0] && !this.selectedDbKey) {
+        await this.selectDbRecord(filtered[0])
       }
     } else {
       const ruleFileByDomain: Record<string, string> = {
@@ -429,23 +433,34 @@ class WorldedStudioDockComponent extends Component {
         quests: 'rules/GameQuestLog.json',
         backgrounds: 'rules/RetailBackgrounds.json',
         areas: 'rules/GameAreas.json',
-        schematics: 'rules/TechSchematics.json',
-        spells: 'rules/MagickSpells.json',
+        schematics: 'rules/RetailSchematics.json',
+        spells: 'rules/RetailSpells.json',
         'sound-schemes': 'rules/SoundSchemes.json',
       }
       const basePath = ruleFileByDomain[this.dbDomain] ?? `rules/${this.dbDomain}.json`
-      const table = (await b.readJson<Record<string, unknown>>(basePath).catch(() => null)) ?? {}
-      const keys = Object.keys(table)
-        .filter(k => !this.dbSearch || k.toLowerCase().includes(this.dbSearch.toLowerCase()))
-        .slice(0, 150)
-      const rows: DbItemRow[] = keys.map(k => ({
-        key: k,
-        label: `${this.dbDomain} #${k}`,
-        basePath,
-      }))
-      if (!this.isDestroying && !this.isDestroyed) {
-        this.set('dbItems', rows)
+      const rawTable = (await b.readJson<Record<string, unknown>>(basePath).catch(() => null)) ?? {}
+      if (this.isDestroying || this.isDestroyed || loadSeq !== this.#dbLoadSeq) return
+      const table =
+        rawTable.entries && typeof rawTable.entries === 'object' && !Array.isArray(rawTable.entries)
+          ? (rawTable.entries as Record<string, unknown>)
+          : rawTable
+      const q = this.dbSearch.trim().toLowerCase()
+      const rows: DbItemRow[] = []
+      for (const [k, val] of Object.entries(table)) {
+        let summary = ''
+        if (typeof val === 'string') {
+          summary = val.slice(0, 56)
+        } else if (val && typeof val === 'object') {
+          const obj = val as Record<string, unknown>
+          const candidate = obj.name ?? obj.title ?? obj.text ?? obj.label ?? obj.soundId
+          if (typeof candidate === 'string') summary = candidate.slice(0, 56)
+        }
+        const label = summary ? `${summary}` : `${this.dbDomain} #${k}`
+        if (q && !k.toLowerCase().includes(q) && !label.toLowerCase().includes(q)) continue
+        rows.push({ key: k, label, basePath })
+        if (rows.length >= 160) break
       }
+      this.set('dbItems', rows)
     }
   }
 

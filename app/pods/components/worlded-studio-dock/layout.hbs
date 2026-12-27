@@ -42,7 +42,12 @@
           <div class="oa-we-catalog-list">
             {{#each this.dbItems as |row|}}
               <button type="button" class="oa-we-catalog-item" {{on "click" (fn this.pickDbItem row)}}>
-                <span>{{row.label}}</span>
+                {{#if row.thumbnailUrl}}
+                  <span class="oa-we-row-thumb">
+                    <img src={{row.thumbnailUrl}} alt="" loading="lazy" decoding="async" style={{row.thumbStyle}} />
+                  </span>
+                {{/if}}
+                <span class="oa-we-cat-name">{{row.label}}</span>
                 <small>{{row.key}}</small>
               </button>
             {{else}}

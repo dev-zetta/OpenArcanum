@@ -1,18 +1,49 @@
 {{#if this.selection}}
   <div class="oa-we-section">
-    <div class="oa-we-kv"><span>Selection</span><strong>{{this.selection.label}}</strong></div>
-    <div class="oa-we-kv"><span>Kind</span><code>{{this.selection.kind}}{{#if this.selection.entityType}} · {{this.selection.entityType}}{{/if}}</code></div>
-    <div class="oa-we-kv"><span>Tile / Sector</span><code>[{{this.selection.tileX}}, {{this.selection.tileY}}] · S[{{this.selection.sectorX}}, {{this.selection.sectorY}}]</code></div>
+    <div class="oa-we-inspector-hero">
+      {{#if this.selection.thumbnailUrl}}
+        <div class="oa-we-inspector-thumb">
+          <img src={{this.selection.thumbnailUrl}} alt={{this.selection.label}} decoding="async" style={{this.selectionThumbStyle}} />
+        </div>
+      {{/if}}
+      <div class="oa-we-inspector-meta">
+        <strong>{{this.selection.label}}</strong>
+        <small><code>{{this.selection.kind}}{{#if this.selection.entityType}} · {{this.selection.entityType}}{{/if}}</code></small>
+        <small>Tile <code>[{{this.selection.tileX}}, {{this.selection.tileY}}]</code> · Sector <code>[{{this.selection.sectorX}}, {{this.selection.sectorY}}]</code></small>
+      </div>
+    </div>
 
     <div class="oa-we-actions-row">
       {{#if this.isEntity}}
         <button type="button" class="oa-we-mini-btn" title="Rotate 45° (R)" {{on "click" this.rotateSelected}}>↻ Rotate</button>
         <button type="button" class="oa-we-mini-btn" title="Duplicate (Ctrl+D)" {{on "click" this.duplicateSelected}}>⧉ Clone</button>
       {{/if}}
-      <button type="button" class="oa-we-mini-btn oa-we-mini-btn--danger" title="Delete (Del)" {{on "click" this.deleteSelected}}>✕ Delete</button>
+      {{#unless this.isTile}}
+        <button type="button" class="oa-we-mini-btn oa-we-mini-btn--danger" title="Delete (Del)" {{on "click" this.deleteSelected}}>✕ Delete</button>
+      {{/unless}}
       <button type="button" class="oa-we-mini-btn" {{on "click" this.toggleRawJson}}>{{if this.showRawJson "Hide JSON" "JSON"}}</button>
     </div>
   </div>
+
+  {{!-- Specialized Ground Tile Inspector --}}
+  {{#if this.isTile}}
+    <div class="oa-we-comp-card">
+      <div class="oa-we-comp-hdr">Ground Tile Properties</div>
+      {{#if this.tileResourcePath}}
+        <div class="oa-we-kv"><span>Resource</span><code>{{this.tileResourcePath}}</code></div>
+      {{/if}}
+      <div class="oa-we-actions-row" style="flex-wrap:wrap;gap:6px;">
+        <button type="button" class="oa-we-mini-btn {{if this.tileBlocked 'is-on'}}" {{on "click" this.toggleSelectedTileBlocker}}>
+          {{if this.tileBlocked "⛔ Walk Blocked" "✓ Walkable Tile"}}
+        </button>
+        {{#if this.tileResourcePath}}
+          <button type="button" class="oa-we-mini-btn" {{on "click" this.sampleSelectedTileAsBrush}}>
+            💧 Paint with This Tile
+          </button>
+        {{/if}}
+      </div>
+    </div>
+  {{/if}}
 
   {{!-- Specialized Light Inspector --}}
   {{#if this.isLight}}

@@ -1,34 +1,76 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Component, { setComponentTemplate } from '@ember/component'
 import { action, computed } from '@ember/object'
-import type {
-  EditorController,
-  EditorDayPhaseKind,
-  EditorDockId,
-  EditorMapSettings,
-  EditorPaletteBrush,
-  EditorStateSnapshot,
-  EditorTabId,
-  EditorToolId,
-  EditorViewOptions,
-  EditorWeatherKind,
+import {
+  ARCANUM_ROOF_PIECE_OPTIONS,
+  ARCANUM_ROTATION_LABELS,
+  buildSafeViewBoxCss,
+  type EditorController,
+  type EditorDayPhaseKind,
+  type EditorDockId,
+  type EditorMapSettings,
+  type EditorPaletteBrush,
+  type EditorStateSnapshot,
+  type EditorTabId,
+  type EditorToolId,
+  type EditorViewOptions,
+  type EditorWeatherKind,
 } from '@openarcanum/agate/browser'
 import template from './layout.hbs'
+
+interface FilterChipView {
+  readonly id: string
+  readonly label: string
+  readonly active: boolean
+}
 
 interface CatalogItemView {
   readonly id: string
   readonly name: string
+  readonly code?: string
+  readonly subtitle?: string
+  readonly biome?: string
   readonly category: string
   readonly subType?: string
   readonly prototypeId?: number
   readonly resourcePath?: string
   readonly path?: string
+  readonly thumbnailUrl?: string
+  readonly thumbnailViewBox?: string
+  readonly thumbStyle: string
+  readonly isSelected: boolean
   readonly kind: EditorPaletteBrush['kind']
 }
+
+const TILE_BIOME_FILTERS: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'grass', label: 'Grass' },
+  { id: 'dirt', label: 'Dirt' },
+  { id: 'stone', label: 'Stone' },
+  { id: 'wood', label: 'Wood' },
+  { id: 'indoor', label: 'Indoor' },
+  { id: 'water', label: 'Water' },
+  { id: 'snow-sand', label: 'Snow/Sand' },
+  { id: 'facade', label: 'Facades' },
+]
+
+const ITEM_SUBTYPE_FILTERS: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'Weapon', label: 'Weapons' },
+  { id: 'Armor', label: 'Armor' },
+  { id: 'Ammo', label: 'Ammo' },
+  { id: 'Scroll', label: 'Scrolls' },
+  { id: 'Food', label: 'Food/Potions' },
+  { id: 'Key', label: 'Keys' },
+  { id: 'Written', label: 'Books/Notes' },
+  { id: 'Gold', label: 'Coins' },
+  { id: 'Generic', label: 'Tech/Misc' },
+]
 
 class WorldEditorComponent extends Component {
   tagName = 'div'
   classNames = ['oa-worlded-root']
+  classNameBindings = ['paletteCollapsed:is-left-collapsed', 'inspectorCollapsed:is-right-collapsed']
   attributeBindings = ['dataWorldEd:data-oa-worlded']
   dataWorldEd = 'true'
 
@@ -37,14 +79,18 @@ class WorldEditorComponent extends Component {
   snapshot: EditorStateSnapshot | null = null
   openMenu: 'file' | 'edit' | 'view' | 'tools' | 'studio' | null = null
   catalogQuery = ''
-  catalogItems: readonly CatalogItemView[] = []
+  catalogBiomeFilter = 'all'
+  catalogViewMode: 'grid' | 'list' = 'grid'
+  rawCatalogItems: readonly Omit<CatalogItemView, 'isSelected'>[] = []
   catalogLoading = false
   catalogCategory = 'tiles'
   jumpX = '0'
   jumpY = '0'
+  paletteCollapsed = false
   inspectorCollapsed = false
   requestedScriptId: string | null = null
   requestedDialogueId: string | null = null
+  roofPieceOptions = ARCANUM_ROOF_PIECE_OPTIONS
 
   // Inline modals
   showNewMapModal = false
@@ -67,6 +113,8 @@ class WorldEditorComponent extends Component {
 
   #unsubscribe?: () => void
   #onDocClick?: (e: MouseEvent) => void
+  #catalogLoadSeq = 0
+  #catalogInitializedScope = ''
 
   didInsertElement(): this {
     super.didInsertElement()
@@ -75,8 +123,14 @@ class WorldEditorComponent extends Component {
       this.#unsubscribe = this.controller.onChange(next => {
         if (!this.isDestroying && !this.isDestroyed) {
           this.set('snapshot', next)
-          if (next.active && this.catalogItems.length === 0 && !this.catalogLoading) {
-            void this.loadCatalogForTab(next.activeTab)
+          if (next.active) {
+            const scopeKey = `${next.mapId}|${next.activeModId ?? ''}`
+            if (this.#catalogInitializedScope !== scopeKey) {
+              this.#catalogInitializedScope = scopeKey
+              void this.loadCatalogForTab(next.activeTab)
+            }
+          } else {
+            this.#catalogInitializedScope = ''
           }
         }
       })
@@ -137,6 +191,110 @@ class WorldEditorComponent extends Component {
   @computed('snapshot.activeTool') get isWallTool(): boolean {
     return this.snapshot?.activeTool === 'wall-place'
   }
+  @computed('snapshot.activeTool') get isSelectTool(): boolean {
+    return this.snapshot?.activeTool === 'select'
+  }
+  @computed('snapshot.activeTool') get isDeleteTool(): boolean {
+    return this.snapshot?.activeTool === 'delete'
+  }
+  @computed('snapshot.activeTool') get isTileScriptTool(): boolean {
+    return this.snapshot?.activeTool === 'tilescript-place'
+  }
+  @computed('snapshot.activeTool') get isJumpPointTool(): boolean {
+    return this.snapshot?.activeTool === 'jumppoint-place'
+  }
+  @computed('snapshot.activeTool') get isBlockerTool(): boolean {
+    return this.snapshot?.activeTool === 'blocker-paint'
+  }
+  @computed('snapshot.activeTool') get isEyedropperTool(): boolean {
+    return this.snapshot?.activeTool === 'eyedropper'
+  }
+  @computed('snapshot.activeTool') get isEntityPlaceTool(): boolean {
+    return this.snapshot?.activeTool === 'entity-place'
+  }
+  @computed('snapshot.activeTool') get isWaypointTool(): boolean {
+    return this.snapshot?.activeTool === 'waypoint-edit'
+  }
+
+  @computed('catalogCategory') get isCatTiles(): boolean {
+    return this.catalogCategory === 'tiles'
+  }
+  @computed('catalogCategory') get isCatScenery(): boolean {
+    return this.catalogCategory === 'scenery'
+  }
+  @computed('catalogCategory') get isCatContainers(): boolean {
+    return this.catalogCategory === 'containers'
+  }
+  @computed('catalogCategory') get isCatLights(): boolean {
+    return this.snapshot?.activeTool === 'light-place' || this.catalogCategory === 'lights'
+  }
+  @computed('catalogCategory') get isCatWalls(): boolean {
+    return this.catalogCategory === 'walls'
+  }
+  @computed('catalogCategory') get isCatRoofs(): boolean {
+    return this.catalogCategory === 'roofs'
+  }
+  @computed('catalogCategory') get isCatPortals(): boolean {
+    return this.catalogCategory === 'portals'
+  }
+  @computed('catalogCategory') get isCatTraps(): boolean {
+    return this.catalogCategory === 'traps'
+  }
+
+  @computed('snapshot.brushSize') get isBrush1(): boolean {
+    return (this.snapshot?.brushSize ?? 1) === 1
+  }
+  @computed('snapshot.brushSize') get isBrush2(): boolean {
+    return this.snapshot?.brushSize === 2
+  }
+  @computed('snapshot.brushSize') get isBrush3(): boolean {
+    return this.snapshot?.brushSize === 3
+  }
+  @computed('snapshot.brushSize') get isBrush5(): boolean {
+    return this.snapshot?.brushSize === 5
+  }
+
+  @computed('snapshot.placementRotation') get placementCompassLabel(): string {
+    const rot = (((this.snapshot?.placementRotation ?? 0) % 8) + 8) % 8
+    const shortLabels = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+    return shortLabels[rot] ?? ARCANUM_ROTATION_LABELS[rot] ?? String(rot)
+  }
+
+  @computed('snapshot.selectedBrush') get activeBrushThumbStyle(): string {
+    return buildSafeViewBoxCss(this.snapshot?.selectedBrush?.thumbnailViewBox)
+  }
+
+  @computed('catalogViewMode', 'catalogCategory') get isVisualGridMode(): boolean {
+    if (this.catalogCategory === 'scripts') return false
+    return this.catalogViewMode === 'grid'
+  }
+
+  @computed('catalogCategory', 'catalogBiomeFilter') get filterChips(): readonly FilterChipView[] {
+    if (this.catalogCategory === 'tiles') {
+      return TILE_BIOME_FILTERS.map(f => ({ ...f, active: this.catalogBiomeFilter === f.id }))
+    }
+    if (this.catalogCategory === 'items') {
+      return ITEM_SUBTYPE_FILTERS.map(f => ({ ...f, active: this.catalogBiomeFilter === f.id }))
+    }
+    return []
+  }
+
+  @computed('rawCatalogItems', 'catalogBiomeFilter', 'catalogCategory', 'snapshot.selectedBrush')
+  get catalogItems(): readonly CatalogItemView[] {
+    const selectedId = this.snapshot?.selectedBrush?.id
+    const filter = this.catalogBiomeFilter
+    return this.rawCatalogItems
+      .filter(it => {
+        if (!filter || filter === 'all') return true
+        if (this.catalogCategory === 'tiles') return it.biome === filter
+        if (this.catalogCategory === 'items') return it.subType === filter
+        return true
+      })
+      .map(it => ({
+        ...it,
+        isSelected: Boolean(selectedId && it.id === selectedId),
+      }))
+  }
 
   @computed('openMenu') get isFileMenuOpen(): boolean {
     return this.openMenu === 'file'
@@ -191,10 +349,24 @@ class WorldEditorComponent extends Component {
       critters: 'critters',
     }
     const category = overrideCategory ?? defaultCat[tab] ?? 'tiles'
+    if (category !== this.catalogCategory) {
+      this.set('catalogBiomeFilter', 'all')
+    }
+    const loadSeq = ++this.#catalogLoadSeq
     this.set('catalogCategory', category)
     this.set('catalogLoading', true)
     try {
-      const raw = await bridge.listCatalog(category as never, this.catalogQuery, 120)
+      const filterPrefix =
+        this.catalogBiomeFilter !== 'all'
+          ? category === 'tiles'
+            ? `biome:${this.catalogBiomeFilter}`
+            : category === 'items'
+              ? `subtype:${this.catalogBiomeFilter}`
+              : ''
+          : ''
+      const effectiveQuery = `${filterPrefix} ${this.catalogQuery}`.trim()
+      const raw = await bridge.listCatalog(category as never, effectiveQuery, 180)
+      if (this.isDestroying || this.isDestroyed || loadSeq !== this.#catalogLoadSeq) return
       const kind: EditorPaletteBrush['kind'] =
         category === 'tiles'
           ? 'tile'
@@ -205,25 +377,36 @@ class WorldEditorComponent extends Component {
               : category === 'scripts'
                 ? 'script'
                 : 'prototype'
-      if (!this.isDestroying && !this.isDestroyed) {
-        this.set(
-          'catalogItems',
-          (raw as readonly Record<string, unknown>[]).map(item => ({
+      this.set(
+        'rawCatalogItems',
+        (raw as readonly Record<string, unknown>[]).map(item => {
+          const thumbnailViewBox = typeof item.thumbnailViewBox === 'string' ? item.thumbnailViewBox : undefined
+          return {
             id: String(item.id),
             name: String(item.name),
+            code: typeof item.code === 'string' ? item.code : undefined,
+            subtitle: typeof item.subtitle === 'string' ? item.subtitle : undefined,
+            biome: typeof item.biome === 'string' ? item.biome : undefined,
             category: String(item.category),
             subType: typeof item.subType === 'string' ? item.subType : undefined,
             prototypeId: typeof item.prototypeId === 'number' ? item.prototypeId : undefined,
             resourcePath: typeof item.resourcePath === 'string' ? item.resourcePath : undefined,
             path: typeof item.path === 'string' ? item.path : undefined,
+            thumbnailUrl: typeof item.thumbnailUrl === 'string' ? item.thumbnailUrl : undefined,
+            thumbnailViewBox,
+            thumbStyle: buildSafeViewBoxCss(thumbnailViewBox),
             kind,
-          })),
-        )
-      }
+          }
+        }),
+      )
     } catch {
-      if (!this.isDestroying && !this.isDestroyed) this.set('catalogItems', [])
+      if (!this.isDestroying && !this.isDestroyed && loadSeq === this.#catalogLoadSeq) {
+        this.set('rawCatalogItems', [])
+      }
     } finally {
-      if (!this.isDestroying && !this.isDestroyed) this.set('catalogLoading', false)
+      if (!this.isDestroying && !this.isDestroyed && loadSeq === this.#catalogLoadSeq) {
+        this.set('catalogLoading', false)
+      }
     }
   }
 
@@ -278,7 +461,37 @@ class WorldEditorComponent extends Component {
     else if (category === 'tiles') this.controller?.setTool('tile-paint')
     else if (category === 'walls') this.controller?.setTool('wall-place')
     else if (category === 'lights') this.controller?.setTool('light-place')
+    else this.controller?.setTool('entity-place')
     void this.loadCatalogForTab(this.snapshot?.activeTab ?? 'environment', category)
+  }
+
+  @action
+  setCatalogViewMode(mode: 'grid' | 'list'): void {
+    this.set('catalogViewMode', mode)
+  }
+
+  @action
+  selectBiomeFilter(filterId: string): void {
+    this.set('catalogBiomeFilter', filterId)
+    void this.loadCatalogForTab(this.snapshot?.activeTab ?? 'environment', this.catalogCategory)
+  }
+
+  @action
+  clearCatalogSearch(): void {
+    this.set('catalogQuery', '')
+    this.set('catalogBiomeFilter', 'all')
+    void this.loadCatalogForTab(this.snapshot?.activeTab ?? 'environment', this.catalogCategory)
+  }
+
+  @action
+  clearActiveBrush(): void {
+    this.controller?.setSelectedBrush(null)
+    this.controller?.setTool('select')
+  }
+
+  @action
+  togglePalette(): void {
+    this.set('paletteCollapsed', !this.paletteCollapsed)
   }
 
   @action
@@ -293,7 +506,8 @@ class WorldEditorComponent extends Component {
 
   @action
   onChangeRoofPiece(e: Event): void {
-    this.controller?.setRoofPiece(Number.parseInt((e.target as HTMLInputElement).value, 10) || 0)
+    const val = Number.parseInt((e.target as HTMLInputElement | HTMLSelectElement).value, 10)
+    this.controller?.setRoofPiece(Number.isFinite(val) ? val : 8)
   }
 
   @action
@@ -311,11 +525,16 @@ class WorldEditorComponent extends Component {
     this.controller?.setSelectedBrush({
       id: item.id,
       name: item.name,
+      code: item.code,
+      subtitle: item.subtitle,
+      biome: item.biome,
       kind: item.kind,
       subType: item.subType,
       prototypeId: item.prototypeId,
       resourcePath: item.resourcePath,
       path: item.path,
+      thumbnailUrl: item.thumbnailUrl,
+      thumbnailViewBox: item.thumbnailViewBox,
     })
   }
 

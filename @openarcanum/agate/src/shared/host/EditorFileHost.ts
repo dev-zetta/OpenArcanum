@@ -3,6 +3,15 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { canonicalJsonStringify } from '../modules/DatabaseOverrideMerger'
+import {
+  buildSafeSpriteThumbnailUrl,
+  humanizeArcanumLightName,
+  humanizeArcanumRoofName,
+  humanizeArcanumTileName,
+  humanizeFallbackResourceName,
+  isSafeCatalogResourcePath,
+  resolveCritterFallbackThumbnail,
+} from '../editor/EditorCatalogHumanizer'
 import { writeOamodArchive, type OamodArchiveReceipt, type OamodTextCompression } from '../modules/OamodArchive'
 import type { MainAssetHost } from './MainAssetHost'
 
@@ -22,11 +31,16 @@ export type EditorCatalogCategory =
 export interface EditorCatalogEntry {
   readonly id: string
   readonly name: string
+  readonly code?: string
+  readonly subtitle?: string
+  readonly biome?: string
   readonly category: EditorCatalogCategory
   readonly subType?: string
   readonly path: string
   readonly prototypeId?: number
   readonly resourcePath?: string
+  readonly thumbnailUrl?: string
+  readonly thumbnailViewBox?: string
 }
 
 export interface EditorWriteJsonResult {
@@ -122,10 +136,21 @@ function defaultTileSpec(base?: EditorCreateMapOptions['baseTile']) {
 export class EditorFileHost {
   private currentRootDir: string
   private readonly assetHost: MainAssetHost | null
+  private descriptionCachePromise: Promise<ReadonlyMap<string, string>> | null = null
+  private readonly protoIndexCache = new Map<string, Promise<readonly EditorCatalogEntry[]>>()
+  private readonly tileRoofLightCache = new Map<EditorCatalogCategory, Promise<readonly EditorCatalogEntry[]>>()
+  private readonly stageViewBoxCache = new Map<string, string | null>()
 
   constructor(dataPath: string, assetHost?: MainAssetHost | null) {
     this.currentRootDir = path.resolve(dataPath)
     this.assetHost = assetHost ?? null
+  }
+
+  invalidateCatalogCache(): void {
+    this.descriptionCachePromise = null
+    this.protoIndexCache.clear()
+    this.tileRoofLightCache.clear()
+    this.stageViewBoxCache.clear()
   }
 
   get rootDir(): string {
@@ -139,6 +164,7 @@ export class EditorFileHost {
       throw new Error(`Refusing symlinked editor target root: ${newDataPath}`)
     }
     this.currentRootDir = resolved
+    this.invalidateCatalogCache()
   }
 
   private resolveConfinedTarget(relPath: string): { normalized: string; absolute: string } {
@@ -173,8 +199,9 @@ export class EditorFileHost {
     const normalized = normalizeRelPath(relPath)
     if (this.assetHost) {
       const bytes = await this.assetHost.readFile(normalized)
-      if (!bytes) return null
-      return JSON.parse(Buffer.from(bytes).toString('utf8')) as T
+      if (bytes) {
+        return JSON.parse(Buffer.from(bytes).toString('utf8')) as T
+      }
     }
     const { absolute } = this.resolveConfinedTarget(normalized)
     if (!fs.existsSync(absolute)) return null
@@ -206,6 +233,9 @@ export class EditorFileHost {
     }
 
     this.assetHost?.invalidateLooseCache()
+    if (/^(Prototypes|db-overrides|Gfx|rules)\//i.test(normalized)) {
+      this.invalidateCatalogCache()
+    }
     return { written: true, path: normalized, bytes: bytes.length, sha256: digest }
   }
 
@@ -245,6 +275,9 @@ export class EditorFileHost {
     }
 
     this.assetHost?.invalidateLooseCache()
+    if (/^(Prototypes|db-overrides|Gfx|rules)\//i.test(normalized)) {
+      this.invalidateCatalogCache()
+    }
     return { written: true, path: normalized, bytes: bytes.length, sha256: digest }
   }
 
@@ -291,6 +324,7 @@ export class EditorFileHost {
     }
     await fs.promises.unlink(absolute)
     this.assetHost?.invalidateLooseCache()
+    this.invalidateCatalogCache()
     return { deleted: true, path: normalized }
   }
 
@@ -376,42 +410,356 @@ export class EditorFileHost {
     return { mapId, width, height, sectorsWritten, mapJsonPath }
   }
 
-  async listCatalog(category: EditorCatalogCategory, query = '', limit = 200): Promise<readonly EditorCatalogEntry[]> {
-    const q = query.trim().toLowerCase()
-    const cap = Math.max(1, Math.min(limit, 1000))
-    const results: EditorCatalogEntry[] = []
+  private getDescriptionTable(): Promise<ReadonlyMap<string, string>> {
+    if (this.descriptionCachePromise) return this.descriptionCachePromise
+    this.descriptionCachePromise = (async () => {
+      const map = new Map<string, string>()
+      try {
+        const raw = await this.readJson<Record<string, unknown>>('rules/Description.json')
+        if (raw && typeof raw === 'object') {
+          const entries =
+            raw.entries && typeof raw.entries === 'object' && !Array.isArray(raw.entries)
+              ? (raw.entries as Record<string, unknown>)
+              : raw
+          for (const [k, v] of Object.entries(entries)) {
+            if (typeof v === 'string' && v.trim()) {
+              map.set(k, v.trim())
+            } else if (v && typeof v === 'object' && typeof (v as { text?: unknown }).text === 'string') {
+              const txt = ((v as { text: string }).text ?? '').trim()
+              if (txt) map.set(k, txt)
+            }
+          }
+        }
+      } catch {
+        /* optional in minimal unit fixtures without rules/Description.json */
+      }
+      return map
+    })()
+    return this.descriptionCachePromise
+  }
 
-    const pushIfMatches = (entry: EditorCatalogEntry) => {
-      if (results.length >= cap) return
-      if (
-        !q ||
-        entry.name.toLowerCase().includes(q) ||
-        entry.id.toLowerCase().includes(q) ||
-        (entry.subType && entry.subType.toLowerCase().includes(q)) ||
-        (entry.resourcePath && entry.resourcePath.toLowerCase().includes(q))
-      ) {
-        results.push(entry)
+  private async searchCatalogFiles(prefix: string, ext: string, maxSearch = 8000): Promise<readonly string[]> {
+    const merged = new Map<string, string>()
+    if (this.assetHost) {
+      const fromHost = await this.assetHost.searchAssets(prefix, { extension: ext, limit: maxSearch })
+      for (const p of fromHost) {
+        merged.set(p.toLowerCase(), p)
       }
     }
-
-    const search = async (prefix: string, ext: string): Promise<readonly string[]> => {
-      if (this.assetHost) {
-        return this.assetHost.searchAssets(prefix, { extension: ext, limit: cap * 4 })
-      }
-      const absPrefix = path.join(this.rootDir, prefix)
-      if (!fs.existsSync(absPrefix)) return []
-      const out: string[] = []
-      const walk = (dir: string) => {
-        for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const absPrefix = path.join(this.rootDir, prefix)
+    if (fs.existsSync(absPrefix)) {
+      const walk = async (dir: string): Promise<void> => {
+        const entries = await fs.promises.readdir(dir, { withFileTypes: true })
+        for (const ent of entries) {
+          if (merged.size >= maxSearch) return
+          if (ent.isSymbolicLink()) continue
           const full = path.join(dir, ent.name)
-          if (ent.isDirectory()) walk(full)
-          else if (!ext || ent.name.toLowerCase().endsWith(ext.toLowerCase())) {
-            out.push(path.relative(this.rootDir, full).replaceAll('\\', '/'))
+          if (ent.isDirectory()) {
+            await walk(full)
+          } else if (ent.isFile() && (!ext || ent.name.toLowerCase().endsWith(ext.toLowerCase()))) {
+            const rel = path.relative(this.rootDir, full).replaceAll('\\', '/')
+            merged.set(rel.toLowerCase(), rel)
           }
         }
       }
-      walk(absPrefix)
-      return out
+      await walk(absPrefix)
+    }
+    return [...merged.values()]
+  }
+
+  private cacheStageViewBox(key: string, value: string | null): void {
+    if (!this.stageViewBoxCache.has(key) && this.stageViewBoxCache.size >= 2048) {
+      const oldest = this.stageViewBoxCache.keys().next().value
+      if (oldest !== undefined) this.stageViewBoxCache.delete(oldest)
+    }
+    this.stageViewBoxCache.set(key, value)
+  }
+
+  private async resolveStageViewBox(stageRelPath: string, preferRoofCenter = false): Promise<string | undefined> {
+    const cacheKey = `${stageRelPath}|${preferRoofCenter ? '8' : '0'}`
+    if (this.stageViewBoxCache.has(cacheKey)) {
+      return this.stageViewBoxCache.get(cacheKey) ?? undefined
+    }
+    try {
+      const stageDoc = await this.readJson<{
+        frames?: Record<string, { frame?: { x?: number; y?: number; w?: number; h?: number } }>
+        meta?: { size?: { w?: number; h?: number } }
+      }>(stageRelPath)
+      const framesObj = stageDoc?.frames
+      const sheetW = Number(stageDoc?.meta?.size?.w ?? 0)
+      const sheetH = Number(stageDoc?.meta?.size?.h ?? 0)
+      if (framesObj && Number.isInteger(sheetW) && Number.isInteger(sheetH) && sheetW > 0 && sheetH > 0) {
+        const keys = Object.keys(framesObj)
+        const targetKey =
+          (preferRoofCenter ? keys.find(k => k.endsWith('/8')) : undefined) ??
+          keys.find(k => k.endsWith('/0')) ??
+          keys[0]
+        const rect = targetKey ? framesObj[targetKey]?.frame : undefined
+        const fx = Number(rect?.x ?? -1)
+        const fy = Number(rect?.y ?? -1)
+        const fw = Number(rect?.w ?? 0)
+        const fh = Number(rect?.h ?? 0)
+        if (
+          Number.isInteger(fx) &&
+          Number.isInteger(fy) &&
+          Number.isInteger(fw) &&
+          Number.isInteger(fh) &&
+          fx >= 0 &&
+          fy >= 0 &&
+          fw >= 1 &&
+          fh >= 1 &&
+          fx + fw <= sheetW &&
+          fy + fh <= sheetH &&
+          (sheetW > fw * 1.25 || sheetH > fh * 1.25)
+        ) {
+          const box = `xywh(${fx}px ${fy}px ${fw}px ${fh}px)`
+          this.cacheStageViewBox(cacheKey, box)
+          return box
+        }
+      }
+    } catch {
+      /* single-frame or missing Stage.json renders full Sprite.png */
+    }
+    this.cacheStageViewBox(cacheKey, null)
+    return undefined
+  }
+
+  private async attachStageViewBoxes(entries: readonly EditorCatalogEntry[]): Promise<readonly EditorCatalogEntry[]> {
+    const out: EditorCatalogEntry[] = new Array(entries.length)
+    const batchSize = 24
+    for (let start = 0; start < entries.length; start += batchSize) {
+      const slice = entries.slice(start, start + batchSize)
+      const resolved = await Promise.all(
+        slice.map(async entry => {
+          if (!entry.thumbnailUrl || entry.thumbnailViewBox || !entry.thumbnailUrl.endsWith('/Sprite.png')) {
+            return entry
+          }
+          const stageRelPath = entry.thumbnailUrl.replace(/^asset:\/\//i, '').replace(/\/Sprite\.png$/i, '/Stage.json')
+          const box = await this.resolveStageViewBox(stageRelPath, entry.category === 'roofs')
+          return box ? { ...entry, thumbnailViewBox: box } : entry
+        }),
+      )
+      for (let j = 0; j < resolved.length; j++) {
+        out[start + j] = resolved[j]!
+      }
+    }
+    return out
+  }
+
+  private getIndexedPrototypesForSubType(
+    category: EditorCatalogCategory,
+    subType: string,
+  ): Promise<readonly EditorCatalogEntry[]> {
+    const cacheKey = `${category}:${subType}`
+    const cached = this.protoIndexCache.get(cacheKey)
+    if (cached) return cached
+
+    const buildPromise = (async (): Promise<readonly EditorCatalogEntry[]> => {
+      const descriptions = await this.getDescriptionTable()
+      const files = await this.searchCatalogFiles(`Prototypes/${subType}/`, '.json', 6000)
+      const built: EditorCatalogEntry[] = []
+
+      for (const file of files) {
+        const base = path.posix.basename(file, '.json')
+        const protoId = Number.parseInt(base, 10)
+        const numericId = Number.isFinite(protoId) ? protoId : undefined
+        let displayName = ''
+        let resourcePath: string | undefined
+        let thumbnailUrl: string | undefined
+        let subtitle = `${subType} #${base}`
+
+        try {
+          const doc = await this.readJson<Record<string, unknown>>(file)
+          if (doc && typeof doc === 'object') {
+            const baseComp = doc.Base as { descIndex?: number; nameIndex?: number } | undefined
+            if (typeof baseComp?.descIndex === 'number') {
+              displayName = descriptions.get(String(baseComp.descIndex)) ?? ''
+            }
+            if (!displayName && typeof baseComp?.nameIndex === 'number') {
+              displayName = descriptions.get(String(baseComp.nameIndex)) ?? ''
+            }
+            const visClasses = (doc.Visual as { classes?: Record<string, unknown> } | undefined)?.classes
+            const curClass = (visClasses?.current ?? visClasses?.normal) as
+              | {
+                  resourcePath?: string
+                  race?: string
+                  gender?: string
+                }
+              | undefined
+            if (isSafeCatalogResourcePath(curClass?.resourcePath)) {
+              resourcePath = curClass.resourcePath.trim()
+              thumbnailUrl = buildSafeSpriteThumbnailUrl(resourcePath)
+            } else if (subType === 'Npc') {
+              const stats = (doc.Critter as { stats?: { race?: string; gender?: string; level?: number } } | undefined)
+                ?.stats
+              const race = curClass?.race ?? stats?.race
+              const gender = curClass?.gender ?? stats?.gender
+              thumbnailUrl = resolveCritterFallbackThumbnail(race, gender)
+              if (race) {
+                subtitle = `${race}${gender ? ` ${gender}` : ''}${stats?.level ? ` · Lv${stats.level}` : ''} · #${base}`
+              }
+            }
+          }
+        } catch {
+          /* retain clean fallback title if a prototype JSON is malformed */
+        }
+
+        const fallbackTitle = humanizeFallbackResourceName(resourcePath, subType, numericId)
+        const finalName =
+          displayName && displayName.toLowerCase() !== subType.toLowerCase() ? displayName : fallbackTitle
+
+        built.push({
+          id: `${subType}:${base}`,
+          name: finalName,
+          code: `#${base}`,
+          subtitle,
+          category,
+          subType,
+          path: file,
+          prototypeId: numericId,
+          ...(resourcePath ? { resourcePath } : {}),
+          ...(thumbnailUrl ? { thumbnailUrl } : {}),
+        })
+      }
+
+      built.sort((a, b) => a.name.localeCompare(b.name) || (a.prototypeId ?? 0) - (b.prototypeId ?? 0))
+      return built
+    })()
+
+    const tracked = buildPromise.catch(err => {
+      this.protoIndexCache.delete(cacheKey)
+      throw err
+    })
+    this.protoIndexCache.set(cacheKey, tracked)
+    return tracked
+  }
+
+  private getIndexedVisualFolderCatalog(
+    category: 'tiles' | 'roofs' | 'lights',
+  ): Promise<readonly EditorCatalogEntry[]> {
+    const cached = this.tileRoofLightCache.get(category)
+    if (cached) return cached
+
+    const buildPromise = (async (): Promise<readonly EditorCatalogEntry[]> => {
+      const stockItems: EditorCatalogEntry[] = []
+      const customItems: EditorCatalogEntry[] = []
+      const seen = new Set<string>()
+
+      const folders: ReadonlyArray<{ readonly folder: string; readonly isFacade?: boolean }> =
+        category === 'tiles'
+          ? [{ folder: 'tile' }, { folder: 'facade', isFacade: true }]
+          : category === 'roofs'
+            ? [{ folder: 'roof' }]
+            : [{ folder: 'light' }]
+
+      for (const spec of folders) {
+        const files = await this.searchCatalogFiles(`Gfx/2D/Original/${spec.folder}/`, '.json', 12000)
+        const pattern = new RegExp(`^Gfx/2D/(Original/${spec.folder}/([^/]+))/`, 'i')
+        for (const file of files) {
+          const match = file.match(pattern)
+          if (!match) continue
+          const resourcePath = match[1]!
+          const rawCode = match[2]!
+          if (!isSafeCatalogResourcePath(resourcePath)) continue
+          const lower = resourcePath.toLowerCase()
+          if (seen.has(lower)) continue
+          seen.add(lower)
+
+          const humanized =
+            category === 'tiles'
+              ? humanizeArcanumTileName(rawCode, spec.isFacade === true)
+              : category === 'roofs'
+                ? humanizeArcanumRoofName(rawCode)
+                : humanizeArcanumLightName(rawCode)
+
+          stockItems.push({
+            id: resourcePath,
+            name: humanized.title,
+            code: humanized.code,
+            subtitle: humanized.subtitle,
+            ...(humanized.biome ? { biome: humanized.biome } : {}),
+            category,
+            ...(spec.isFacade ? { subType: 'Facade' } : {}),
+            path: file,
+            resourcePath,
+            thumbnailUrl: buildSafeSpriteThumbnailUrl(resourcePath),
+          })
+        }
+      }
+
+      for (const spec of folders) {
+        const customFiles = await this.searchCatalogFiles(`Gfx/2D/Custom/${spec.folder}/`, '.json', 1000)
+        const customPattern = new RegExp(`^Gfx/2D/(Custom/${spec.folder}/([^/]+))/`, 'i')
+        for (const file of customFiles) {
+          const match = file.match(customPattern)
+          if (!match) continue
+          const resourcePath = match[1]!
+          const rawCode = match[2]!
+          if (!isSafeCatalogResourcePath(resourcePath)) continue
+          const lower = resourcePath.toLowerCase()
+          if (seen.has(lower)) continue
+          seen.add(lower)
+          customItems.push({
+            id: resourcePath,
+            name: `${humanizeFallbackResourceName(resourcePath, spec.folder)} (Mod)`,
+            code: rawCode,
+            subtitle: `Custom Mod · ${rawCode}`,
+            ...(category === 'tiles' ? { biome: spec.isFacade ? 'facade' : 'stone' } : {}),
+            category,
+            path: file,
+            resourcePath,
+            thumbnailUrl: buildSafeSpriteThumbnailUrl(resourcePath),
+          })
+        }
+      }
+
+      customItems.sort((a, b) => a.name.localeCompare(b.name) || (a.code ?? '').localeCompare(b.code ?? ''))
+      stockItems.sort((a, b) => a.name.localeCompare(b.name) || (a.code ?? '').localeCompare(b.code ?? ''))
+      return [...customItems, ...stockItems]
+    })()
+
+    const tracked = buildPromise.catch(err => {
+      this.tileRoofLightCache.delete(category)
+      throw err
+    })
+    this.tileRoofLightCache.set(category, tracked)
+    return tracked
+  }
+
+  async listCatalog(category: EditorCatalogCategory, query = '', limit = 200): Promise<readonly EditorCatalogEntry[]> {
+    const q = query.trim().toLowerCase()
+    const rawTokens = q ? q.split(/\s+/).filter(Boolean) : []
+    let requiredBiome: string | null = null
+    let requiredSubType: string | null = null
+    const tokens: string[] = []
+    for (const tok of rawTokens) {
+      if (tok.startsWith('biome:') && tok.length > 6) {
+        requiredBiome = tok.slice(6)
+      } else if (tok.startsWith('subtype:') && tok.length > 8) {
+        requiredSubType = tok.slice(8)
+      } else {
+        tokens.push(tok)
+      }
+    }
+    const cap = Math.max(1, Math.min(limit, 1000))
+    const results: EditorCatalogEntry[] = []
+
+    const matchesQuery = (entry: EditorCatalogEntry): boolean => {
+      if (requiredBiome !== null && (entry.biome ?? '').toLowerCase() !== requiredBiome) return false
+      if (requiredSubType !== null && (entry.subType ?? '').toLowerCase() !== requiredSubType) return false
+      if (tokens.length === 0) return true
+      const hay = [
+        entry.name,
+        entry.code ?? '',
+        entry.subtitle ?? '',
+        entry.biome ?? '',
+        entry.id,
+        entry.subType ?? '',
+        entry.resourcePath ?? '',
+      ]
+        .join(' ')
+        .toLowerCase()
+      return tokens.every(tok => hay.includes(tok))
     }
 
     const protoTypes: Record<string, readonly string[]> = {
@@ -426,60 +774,45 @@ export class EditorFileHost {
 
     if (category in protoTypes) {
       for (const subType of protoTypes[category]!) {
-        const files = await search(`Prototypes/${subType}/`, '.json')
-        for (const file of files) {
-          const base = path.posix.basename(file, '.json')
-          const protoId = Number.parseInt(base, 10)
-          pushIfMatches({
-            id: `${subType}:${base}`,
-            name: `${subType} #${base}`,
-            category,
-            subType,
-            path: file,
-            prototypeId: Number.isFinite(protoId) ? protoId : undefined,
-          })
-          if (results.length >= cap) break
+        const indexed = await this.getIndexedPrototypesForSubType(category, subType)
+        for (const entry of indexed) {
+          if (matchesQuery(entry)) {
+            results.push(entry)
+            if (results.length >= cap) break
+          }
         }
         if (results.length >= cap) break
       }
-      return results
+      return this.attachStageViewBoxes(results)
     }
 
     if (category === 'tiles' || category === 'roofs' || category === 'lights') {
-      const folder = category === 'tiles' ? 'tile' : category === 'roofs' ? 'roof' : 'light'
-      const files = await search(`Gfx/2D/Original/${folder}/`, '.json')
-      const seen = new Set<string>()
-      for (const file of files) {
-        // e.g. Gfx/2D/Original/tile/bg1bg21a/Meta.json -> Original/tile/bg1bg21a
-        const match = file.match(new RegExp(`^Gfx/2D/(Original/${folder}/([^/]+))/`, 'i'))
-        if (!match) continue
-        const resourcePath = match[1]!
-        const name = match[2]!
-        if (seen.has(resourcePath.toLowerCase())) continue
-        seen.add(resourcePath.toLowerCase())
-        pushIfMatches({
-          id: resourcePath,
-          name,
-          category,
-          path: file,
-          resourcePath,
-        })
-        if (results.length >= cap) break
+      const indexed = await this.getIndexedVisualFolderCatalog(category)
+      for (const entry of indexed) {
+        if (matchesQuery(entry)) {
+          results.push(entry)
+          if (results.length >= cap) break
+        }
       }
-      return results
+      return this.attachStageViewBoxes(results)
     }
 
     if (category === 'scripts') {
-      const files = await search('scripts/src/', '.ts')
+      const files = await this.searchCatalogFiles('scripts/src/', '.ts', cap * 6)
       for (const file of files) {
         const base = path.posix.basename(file, '.ts')
-        pushIfMatches({
+        const entry: EditorCatalogEntry = {
           id: base,
           name: base,
+          code: `${base}.ts`,
+          subtitle: 'TypeScript Trigger Script',
           category: 'scripts',
           path: file,
-        })
-        if (results.length >= cap) break
+        }
+        if (matchesQuery(entry)) {
+          results.push(entry)
+          if (results.length >= cap) break
+        }
       }
       return results
     }

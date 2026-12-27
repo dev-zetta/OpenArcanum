@@ -2,7 +2,10 @@
 import Component, { setComponentTemplate } from '@ember/component'
 import { action, computed } from '@ember/object'
 import {
+  buildSafeSpriteThumbnailUrl,
+  buildSafeViewBoxCss,
   getSchemasForEntity,
+  humanizeArcanumTileName,
   type ComponentFieldSchema,
   type EditorController,
   type EditorSelection,
@@ -98,6 +101,21 @@ class WorldedInspectorComponent extends Component {
   @computed('selection')
   get isTile(): boolean {
     return this.selection?.kind === 'tile'
+  }
+
+  @computed('selection')
+  get selectionThumbStyle(): string {
+    return buildSafeViewBoxCss(this.selection?.thumbnailViewBox)
+  }
+
+  @computed('selection')
+  get tileBlocked(): boolean {
+    return Boolean(this.selection?.data?.blocked)
+  }
+
+  @computed('selection')
+  get tileResourcePath(): string {
+    return String(this.selection?.data?.resourcePath ?? '')
   }
 
   @computed('selection')
@@ -385,6 +403,32 @@ class WorldedInspectorComponent extends Component {
   @action
   deleteSelected(): void {
     this.controller?.deleteSelection()
+  }
+
+  @action
+  toggleSelectedTileBlocker(): void {
+    if (!this.selection || this.selection.kind !== 'tile') return
+    this.controller?.toggleBlockerAt(this.selection.tileX, this.selection.tileY)
+  }
+
+  @action
+  sampleSelectedTileAsBrush(): void {
+    if (!this.selection || this.selection.kind !== 'tile') return
+    const resPath = String(this.selection.data?.resourcePath ?? '')
+    if (!resPath) return
+    const rawCode = String(this.selection.data?.name ?? resPath.split('/').pop() ?? resPath)
+    const isFacade = resPath.toLowerCase().includes('/facade/')
+    const humanized = humanizeArcanumTileName(rawCode, isFacade)
+    this.controller?.setSelectedBrush({
+      id: resPath,
+      name: humanized.title,
+      code: rawCode,
+      subtitle: humanized.subtitle,
+      biome: humanized.biome,
+      kind: 'tile',
+      resourcePath: resPath,
+      thumbnailUrl: buildSafeSpriteThumbnailUrl(resPath),
+    })
   }
 }
 

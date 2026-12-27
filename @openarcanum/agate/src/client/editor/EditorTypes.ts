@@ -80,12 +80,17 @@ export interface EditorViewOptions {
 export interface EditorPaletteBrush {
   readonly id: string
   readonly name: string
+  readonly code?: string
+  readonly subtitle?: string
+  readonly biome?: string
   readonly kind: 'tile' | 'roof' | 'prototype' | 'light' | 'script'
   readonly subType?: string
   readonly prototypeId?: number
   readonly resourcePath?: string
   readonly path?: string
   readonly roofPiece?: number
+  readonly thumbnailUrl?: string
+  readonly thumbnailViewBox?: string
 }
 
 export interface EditorJumpPointRecord {
@@ -123,6 +128,8 @@ export interface EditorSelection {
   readonly sectorX: number
   readonly sectorY: number
   readonly rotation?: number
+  readonly thumbnailUrl?: string
+  readonly thumbnailViewBox?: string
   readonly data: Record<string, unknown>
 }
 

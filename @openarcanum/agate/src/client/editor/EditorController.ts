@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Sector, { type Tile } from '../../shared/map/Sector'
+import {
+  buildSafeSpriteThumbnailUrl,
+  humanizeArcanumTileName,
+  humanizeFallbackResourceName,
+  resolveCritterFallbackThumbnail,
+} from '../../shared/editor/EditorCatalogHumanizer'
 import { solveWallNeighborhood } from '../../shared/editor/WallAutoJunction'
 import type { StudioAuthorityReply, StudioAuthorityRequest, StudioSimMode } from '../../shared/editor/StudioProtocol'
 import type { ActiveModDescriptor } from '../../shared/modules/ModuleManifest'
@@ -209,7 +215,10 @@ interface PlacedEntityEntry {
   relPath: string
   subType: string
   prototypeId: number
+  displayName?: string
   resourcePath?: string
+  thumbnailUrl?: string
+  thumbnailViewBox?: string
   tileX: number
   tileY: number
   offsetX: number
@@ -924,7 +933,9 @@ export class EditorController {
   paintTileAt(tx: number, ty: number, mergeKey?: string): void {
     const brush = this.selectedBrush
     const resourcePath = brush?.resourcePath ?? 'Original/tile/drtBlk8a'
-    const name = brush?.name ?? 'drtBlk8a'
+    const isFacade = resourcePath.toLowerCase().includes('/facade/')
+    const rawCode = brush?.code ?? resourcePath.split('/').pop() ?? 'drtBlk8a'
+    const displayLabel = brush?.name ?? humanizeArcanumTileName(rawCode, isFacade).title
     const half = Math.floor(this.brushSize / 2)
     type TileDiff = { key: string; sector: Sector; lx: number; ly: number; prev: Tile; next: Tile; relPath: string }
     const diffMap = new Map<string, TileDiff>()
@@ -940,9 +951,9 @@ export class EditorController {
         const ly = y % Sector.Height
         const existing = sec.getTile(lx, ly)
         if (!existing) continue
-        if (existing.resourcePath === resourcePath && existing.name === name) continue
+        if (existing.resourcePath === resourcePath && existing.name === rawCode) continue
         const prev = { ...existing }
-        const next: Tile = { ...existing, resourcePath, name }
+        const next: Tile = { ...existing, type: isFacade ? 'Facade' : 'Tile', resourcePath, name: rawCode }
         const key = `${sec.x}:${sec.y}:${lx}:${ly}`
         diffMap.set(key, { key, sector: sec, lx, ly, prev, next, relPath: this.sectorRelPath(sec.x, sec.y) })
       }
@@ -953,7 +964,7 @@ export class EditorController {
       entries: Map<string, TileDiff>,
     ): EditorCommand & { readonly _diffs: Map<string, TileDiff> } => ({
       id: `tile-${Date.now()}-${Math.random()}`,
-      label: `Paint tile ${name}`,
+      label: `Paint ${displayLabel}`,
       mergeKey,
       dirtyPaths: [...new Set([...entries.values()].map(p => p.relPath))],
       _diffs: entries,
@@ -979,7 +990,7 @@ export class EditorController {
     })
 
     this.commands.execute(createTileCommand(diffMap))
-    this.statusMessage = `Painted ${diffMap.size} tile(s) with ${name}`
+    this.statusMessage = `Painted ${diffMap.size} tile(s) with ${displayLabel} (${rawCode})`
     this.emit()
   }
 
@@ -992,7 +1003,7 @@ export class EditorController {
     const resourcePath =
       this.selectedBrush?.kind === 'roof' && this.selectedBrush.resourcePath
         ? this.selectedBrush.resourcePath
-        : 'Original/roof/rfsle1a'
+        : 'Original/roof/BB1'
     const piece = this.selectedBrush?.roofPiece ?? this.roofPiece
 
     const roofGrid = (Array.isArray(sec.roofs) ? sec.roofs : []) as Array<
@@ -1135,6 +1146,8 @@ export class EditorController {
   fillSectorAt(tx: number, ty: number, resourcePath: string, name: string): void {
     const sec = this.getSectorAt(tx, ty)
     if (!sec || !sec.tiles) return
+    const rawTileName = resourcePath.split('/').pop() ?? name
+    const isFacade = resourcePath.toLowerCase().includes('/facade/')
     const relPath = this.sectorRelPath(sec.x, sec.y)
     const snapshot = sec.tiles.map(row => row.map(t => (t ? { ...t } : t)))
 
@@ -1152,14 +1165,16 @@ export class EditorController {
               lx,
               ly,
               resourcePath: String(tile.resourcePath ?? resourcePath),
-              name: String(tile.name ?? name),
+              name: String(tile.name ?? rawTileName),
             })
         }
       }
       void this.getClient()?.scene?.patchEditorSectorTiles?.(sec.x, sec.y, patches)
     }
 
-    const filled = snapshot.map(row => row.map(t => (t ? { ...t, resourcePath, name } : t)))
+    const filled = snapshot.map(row =>
+      row.map(t => (t ? { ...t, type: isFacade ? 'Facade' : 'Tile', resourcePath, name: rawTileName } : t)),
+    )
 
     this.commands.execute({
       id: `fill-sector-${sec.id}-${Date.now()}`,
@@ -1188,7 +1203,9 @@ export class EditorController {
   }
 
   private syncPlacedEntityVisualAndAuthority(uuid: string, entry: PlacedEntityEntry): void {
-    const label = `${entry.subType} #${entry.prototypeId}`
+    const label = entry.displayName
+      ? `${entry.displayName} (#${entry.prototypeId})`
+      : `${entry.subType} #${entry.prototypeId}`
     this.getClient()?.scene?.upsertEditorEntityMarker?.(uuid, {
       subType: entry.subType,
       label,
@@ -1253,11 +1270,18 @@ export class EditorController {
       ...(junctionRole ? { Wall: { styleId: target.name, junctionRole } } : {}),
     }
 
+    const friendlyName = target.name && !target.name.startsWith(`${subType} #`) ? target.name : undefined
+    const entryLabel = friendlyName
+      ? `${friendlyName} (#${protoId || uuid.slice(0, 6)})`
+      : `${subType} #${protoId || uuid.slice(0, 6)}`
     const entry: PlacedEntityEntry = {
       relPath,
       subType,
       prototypeId: protoId,
+      displayName: friendlyName,
       resourcePath: target.resourcePath,
+      thumbnailUrl: target.thumbnailUrl ?? buildSafeSpriteThumbnailUrl(target.resourcePath),
+      thumbnailViewBox: target.thumbnailViewBox,
       tileX: tx,
       tileY: ty,
       offsetX: 0,
@@ -1269,7 +1293,7 @@ export class EditorController {
 
     this.commands.execute({
       id: `place-entity-${uuid}`,
-      label: `Place ${subType} #${protoId || uuid.slice(0, 6)}`,
+      label: `Place ${entryLabel}`,
       dirtyPaths: [relPath],
       execute: () => {
         this.placedEntities.set(uuid, entry)
@@ -1284,13 +1308,15 @@ export class EditorController {
           kind: 'entity',
           id: uuid,
           selectedIds: [uuid],
-          label: `${subType} #${protoId || uuid.slice(0, 6)}`,
+          label: entryLabel,
           entityType: subType,
           tileX: tx,
           tileY: ty,
           sectorX: sx,
           sectorY: sy,
           rotation,
+          thumbnailUrl: entry.thumbnailUrl,
+          thumbnailViewBox: entry.thumbnailViewBox,
           data: structuredClone(entry.doc),
         }
       },
@@ -1431,11 +1457,17 @@ export class EditorController {
       location: [tx, ty],
     }
     const sourcePlaced = this.selection.id ? this.placedEntities.get(this.selection.id) : undefined
+    const dupLabel = sourcePlaced?.displayName
+      ? `${sourcePlaced.displayName} (#${protoId} Copy)`
+      : `${subType} #${protoId} (Copy)`
     const entry: PlacedEntityEntry = {
       relPath,
       subType,
       prototypeId: protoId,
+      displayName: sourcePlaced?.displayName,
       resourcePath: sourcePlaced?.resourcePath,
+      thumbnailUrl: sourcePlaced?.thumbnailUrl ?? this.selection.thumbnailUrl,
+      thumbnailViewBox: sourcePlaced?.thumbnailViewBox ?? this.selection.thumbnailViewBox,
       tileX: tx,
       tileY: ty,
       offsetX: 0,
@@ -1457,13 +1489,15 @@ export class EditorController {
           kind: 'entity',
           id: uuid,
           selectedIds: [uuid],
-          label: `${subType} #${protoId} (Copy)`,
+          label: dupLabel,
           entityType: subType,
           tileX: tx,
           tileY: ty,
           sectorX: sx,
           sectorY: sy,
           rotation: entry.rotation,
+          thumbnailUrl: entry.thumbnailUrl,
+          thumbnailViewBox: entry.thumbnailViewBox,
           data: structuredClone(clonedDoc),
         }
       },
@@ -2279,17 +2313,22 @@ export class EditorController {
     for (const [uuid, entry] of this.placedEntities) {
       if (entry.tileX === tx && entry.tileY === ty) {
         this.multiSelectedIds.add(uuid)
+        const lbl = entry.displayName
+          ? `${entry.displayName} (#${entry.prototypeId})`
+          : `${entry.subType} #${entry.prototypeId} (${uuid.slice(0, 8)})`
         this.selection = {
           kind: 'entity',
           id: uuid,
           selectedIds: [...this.multiSelectedIds],
-          label: `${entry.subType} #${entry.prototypeId} (${uuid.slice(0, 8)})`,
+          label: lbl,
           entityType: entry.subType,
           tileX: tx,
           tileY: ty,
           sectorX: sx,
           sectorY: sy,
           rotation: entry.rotation,
+          thumbnailUrl: entry.thumbnailUrl,
+          thumbnailViewBox: entry.thumbnailViewBox,
           data: structuredClone(entry.doc),
         }
         this.emit()
@@ -2343,6 +2382,9 @@ export class EditorController {
       type: string
       prototype?: number
       rotation: number
+      resourcePath?: string
+      race?: string
+      gender?: string
       instDoc?: Record<string, unknown>
     } | null = null
 
@@ -2352,11 +2394,14 @@ export class EditorController {
         const typedEnt = ent as {
           instanceData?: Record<string, unknown>
           base?: { location?: { x: number; y: number }; type?: string; prototype?: number; rotation?: number }
+          visual?: { classes?: { current?: { resourcePath?: string; race?: string; gender?: string } } }
+          critter?: { stats?: { race?: string; gender?: string } }
         }
         const base = typedEnt?.base
         if (!base?.location) continue
         const dist = Math.hypot(base.location.x - tx, base.location.y - ty)
         if (dist <= 2.25 && (!bestMatch || dist < bestMatch.dist)) {
+          const curVis = typedEnt.visual?.classes?.current
           bestMatch = {
             id,
             dist,
@@ -2365,6 +2410,9 @@ export class EditorController {
             type: base.type ?? 'Entity',
             prototype: base.prototype,
             rotation: base.rotation ?? 0,
+            resourcePath: typeof curVis?.resourcePath === 'string' ? curVis.resourcePath : undefined,
+            race: curVis?.race ?? typedEnt.critter?.stats?.race,
+            gender: curVis?.gender ?? typedEnt.critter?.stats?.gender,
             instDoc: typedEnt.instanceData,
           }
         }
@@ -2374,17 +2422,26 @@ export class EditorController {
     if (bestMatch) {
       const matchId = bestMatch.id
       this.multiSelectedIds.add(matchId)
+      const stockThumb =
+        buildSafeSpriteThumbnailUrl(bestMatch.resourcePath) ??
+        (bestMatch.type === 'Npc' || bestMatch.type === 'Pc'
+          ? resolveCritterFallbackThumbnail(bestMatch.race, bestMatch.gender)
+          : undefined)
+      const stockTitle = bestMatch.resourcePath
+        ? `${humanizeFallbackResourceName(bestMatch.resourcePath, bestMatch.type, bestMatch.prototype)} (#${bestMatch.prototype ?? matchId.slice(0, 6)})`
+        : `${bestMatch.type} #${bestMatch.prototype ?? matchId.slice(0, 8)}`
       this.selection = {
         kind: 'entity',
         id: matchId,
         selectedIds: [...this.multiSelectedIds],
-        label: `${bestMatch.type} #${bestMatch.prototype ?? matchId.slice(0, 8)}`,
+        label: stockTitle,
         entityType: bestMatch.type,
         tileX: bestMatch.locX,
         tileY: bestMatch.locY,
         sectorX: Math.floor(bestMatch.locX / Sector.Width),
         sectorY: Math.floor(bestMatch.locY / Sector.Height),
         rotation: bestMatch.rotation,
+        thumbnailUrl: stockThumb,
         data: bestMatch.instDoc
           ? structuredClone(bestMatch.instDoc)
           : {
@@ -2415,13 +2472,17 @@ export class EditorController {
     }
 
     const tile = sec?.getTile(tx % Sector.Width, ty % Sector.Height)
+    const rawTileName = String(tile?.name ?? 'empty')
+    const isFacadeTile = Boolean(tile?.resourcePath && String(tile.resourcePath).toLowerCase().includes('/facade/'))
+    const humanizedTile = rawTileName !== 'empty' ? humanizeArcanumTileName(rawTileName, isFacadeTile) : null
     this.selection = {
       kind: 'tile',
-      label: `Tile [${tx}, ${ty}] (${String(tile?.name ?? 'empty')})`,
+      label: humanizedTile ? `${humanizedTile.title} (${rawTileName})` : `Tile [${tx}, ${ty}] (${rawTileName})`,
       tileX: tx,
       tileY: ty,
       sectorX: sx,
       sectorY: sy,
+      thumbnailUrl: buildSafeSpriteThumbnailUrl(tile?.resourcePath),
       data: tile ? { ...tile } : { blocked: false, outdoor: true },
     }
     this.emit()
@@ -2504,11 +2565,18 @@ export class EditorController {
         const sec = this.getSectorAt(tx, ty)
         const tile = sec?.getTile(tx % Sector.Width, ty % Sector.Height)
         if (tile && typeof tile.resourcePath === 'string') {
+          const rawCode = String(tile.name ?? tile.resourcePath.split('/').pop() ?? tile.resourcePath)
+          const isFacade = tile.resourcePath.toLowerCase().includes('/facade/')
+          const humanized = humanizeArcanumTileName(rawCode, isFacade)
           this.setSelectedBrush({
             id: tile.resourcePath,
-            name: String(tile.name ?? tile.resourcePath),
+            name: humanized.title,
+            code: rawCode,
+            subtitle: humanized.subtitle,
+            biome: humanized.biome,
             kind: 'tile',
             resourcePath: tile.resourcePath,
+            thumbnailUrl: buildSafeSpriteThumbnailUrl(tile.resourcePath),
           })
         }
         break

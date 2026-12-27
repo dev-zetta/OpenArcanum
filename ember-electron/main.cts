@@ -1084,6 +1084,8 @@ async function syncMainModStack(ensureStudioWritable = false): Promise<string> {
   await assetHost.setModOverlays(resolved.overlays)
   if (resolved.activeStudioModDir) {
     editorFileHost.setTargetRoot(resolved.activeStudioModDir)
+  } else {
+    editorFileHost.invalidateCatalogCache()
   }
   void localServer.studioRequest({ type: 'studio:set-mod-overlays', overlays: resolved.overlays }).catch(() => {})
   return resolved.activeStudioModDir ?? editorFileHost.rootDir
@@ -1293,6 +1295,7 @@ ipcMain.handle('openarcanum:mod-git-restore-file', async (event, filepath: unkno
   const dir = await resolveModDirById(modId)
   await modGitHost.restoreFile(dir, filepath, typeof ref === 'string' ? ref : 'HEAD')
   assetHost.invalidateLooseCache()
+  editorFileHost.invalidateCatalogCache()
   return { ok: true }
 })
 ipcMain.handle('openarcanum:mod-git-checkout', async (event, oid: unknown, modId?: unknown) => {
@@ -1301,6 +1304,7 @@ ipcMain.handle('openarcanum:mod-git-checkout', async (event, oid: unknown, modId
   const dir = await resolveModDirById(modId)
   await modGitHost.checkoutCommit(dir, oid)
   assetHost.invalidateLooseCache()
+  editorFileHost.invalidateCatalogCache()
   return { ok: true }
 })
 ipcMain.handle('openarcanum:mod-asset-sprite', async (event, options: unknown) => {
@@ -1309,6 +1313,7 @@ ipcMain.handle('openarcanum:mod-asset-sprite', async (event, options: unknown) =
   const dir = await syncMainModStack(true)
   const res = await modAssetImporter.importSpriteAtlas(dir, options as ImportSpriteAtlasOptions)
   assetHost.invalidateLooseCache()
+  editorFileHost.invalidateCatalogCache()
   return res
 })
 ipcMain.handle('openarcanum:mod-asset-portrait', async (event, options: unknown) => {
@@ -1317,6 +1322,7 @@ ipcMain.handle('openarcanum:mod-asset-portrait', async (event, options: unknown)
   const dir = await syncMainModStack(true)
   const res = await modAssetImporter.importPortrait(dir, options as ImportPortraitOptions)
   assetHost.invalidateLooseCache()
+  editorFileHost.invalidateCatalogCache()
   return res
 })
 ipcMain.handle('openarcanum:mod-asset-audio', async (event, options: unknown) => {
@@ -1325,6 +1331,7 @@ ipcMain.handle('openarcanum:mod-asset-audio', async (event, options: unknown) =>
   const dir = await syncMainModStack(true)
   const res = await modAssetImporter.importAudio(dir, options as ImportAudioOptions)
   assetHost.invalidateLooseCache()
+  editorFileHost.invalidateCatalogCache()
   return res
 })
 ipcMain.on('openarcanum:client-script-init', (event, epoch: unknown) => {

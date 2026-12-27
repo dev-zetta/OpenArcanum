@@ -149,111 +149,203 @@
       {{#if this.snapshot.hasBaseline}}
         <button type="button" class="oa-we-btn" title="Reset to Authored Baseline (Shift+F5)" {{on "click" this.resetBaselineNow}}>↺ Reset</button>
       {{/if}}
-      <button type="button" class="oa-we-btn" {{on "click" this.toggleInspector}}>Inspector</button>
+      <button type="button" class="oa-we-btn {{if this.paletteCollapsed '' 'is-active'}}" title="Toggle Asset Palette" {{on "click" this.togglePalette}}>Palette</button>
+      <button type="button" class="oa-we-btn {{if this.inspectorCollapsed '' 'is-active'}}" title="Toggle Property Inspector" {{on "click" this.toggleInspector}}>Inspector</button>
       <button type="button" class="oa-we-btn oa-we-btn--danger" title="Exit Studio (F4)" {{on "click" this.exitEditor}}>✕ Exit</button>
     </div>
   </header>
 
-  {{!-- Left Palette & Tool Dock --}}
-  <aside class="oa-worlded-left-dock" data-worlded-palette="true" {{on "mousedown" this.stopPropagation}} {{on "wheel" this.stopPropagation}}>
-    <div class="oa-we-tabs">
-      <button type="button" class="oa-we-tab {{if this.isTabEdit 'is-active'}}" {{on "click" (fn this.selectTab "edit")}}>Edit</button>
-      <button type="button" class="oa-we-tab {{if this.isTabBuild 'is-active'}}" {{on "click" (fn this.selectTab "build")}}>Build</button>
-      <button type="button" class="oa-we-tab {{if this.isTabEnvironment 'is-active'}}" {{on "click" (fn this.selectTab "environment")}}>Env</button>
-      <button type="button" class="oa-we-tab {{if this.isTabItems 'is-active'}}" {{on "click" (fn this.selectTab "items")}}>Items</button>
-      <button type="button" class="oa-we-tab {{if this.isTabCritters 'is-active'}}" {{on "click" (fn this.selectTab "critters")}}>Critters</button>
-    </div>
-
-    <div class="oa-we-tool-grid">
-      <button type="button" class="oa-we-tool-btn" title="Select / Move / Shift+Box-Select (V)" {{on "click" (fn this.selectTool "select")}}>↖ Sel</button>
-      <button type="button" class="oa-we-tool-btn" title="Delete" {{on "click" (fn this.selectTool "delete")}}>⊘ Del</button>
-      {{#if this.isTabEdit}}
-        <button type="button" class="oa-we-tool-btn" title="Tile Script (TS)" {{on "click" (fn this.selectTool "tilescript-place")}}>TS</button>
-        <button type="button" class="oa-we-tool-btn" title="Jump Point (J)" {{on "click" (fn this.selectTool "jumppoint-place")}}>jmp</button>
-        <button type="button" class="oa-we-tool-btn" title="Tile Blocker (K)" {{on "click" (fn this.selectTool "blocker-paint")}}>TB</button>
-        <button type="button" class="oa-we-tool-btn" title="Eyedropper (I)" {{on "click" (fn this.selectTool "eyedropper")}}>💧 Pick</button>
-      {{else if this.isTabBuild}}
-        <button type="button" class="oa-we-tool-btn" title="Walls (Auto-Junction)" {{on "click" (fn this.selectCategory "walls")}}>Wall</button>
-        <button type="button" class="oa-we-tool-btn" title="4x4 Roofs (G, Shift+Click erase)" {{on "click" (fn this.selectCategory "roofs")}}>Roof</button>
-        <button type="button" class="oa-we-tool-btn" title="Portals / Doors" {{on "click" (fn this.selectCategory "portals")}}>P Door</button>
-        <button type="button" class="oa-we-tool-btn" title="Traps" {{on "click" (fn this.selectCategory "traps")}}>💥 Trap</button>
-      {{else if this.isTabEnvironment}}
-        <button type="button" class="oa-we-tool-btn" title="Paint Tiles (B)" {{on "click" (fn this.selectCategory "tiles")}}>◆ Tile</button>
-        <button type="button" class="oa-we-tool-btn" title="Scenery" {{on "click" (fn this.selectCategory "scenery")}}>🌲 Scen</button>
-        <button type="button" class="oa-we-tool-btn" title="Containers" {{on "click" (fn this.selectCategory "containers")}}>📦 Cont</button>
-        <button type="button" class="oa-we-tool-btn" title="Lights (L)" {{on "click" (fn this.selectCategory "lights")}}>💡 Light</button>
-      {{else if this.isTabItems}}
-        <button type="button" class="oa-we-tool-btn" title="Place Item (P)" {{on "click" (fn this.selectTool "entity-place")}}>⚔ Place</button>
-        <button type="button" class="oa-we-tool-btn" title="Eyedropper (I)" {{on "click" (fn this.selectTool "eyedropper")}}>💧 Pick</button>
-      {{else}}
-        <button type="button" class="oa-we-tool-btn" title="Place Critter (P)" {{on "click" (fn this.selectTool "entity-place")}}>👤 NPC</button>
-        <button type="button" class="oa-we-tool-btn" title="Author Patrol Waypoints" {{on "click" (fn this.selectTool "waypoint-edit")}}>⚑ Waypt</button>
-      {{/if}}
-    </div>
-
-    <div class="oa-we-brush-row">
-      <span>Brush:</span>
-      <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.setBrushSize 1)}}>1×1</button>
-      <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.setBrushSize 2)}}>2×2</button>
-      <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.setBrushSize 3)}}>3×3</button>
-      <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.setBrushSize 5)}}>5×5</button>
-      <button type="button" class="oa-we-mini-btn" title="Rotate Facing (R)" {{on "click" this.rotateFacing}}>↻{{this.snapshot.placementRotation}}</button>
-    </div>
-
-    {{#if this.isRoofTool}}
-      <div class="oa-we-brush-row">
-        <span>Roof Piece (0–12):</span>
-        <input type="number" min="0" max="12" class="oa-we-input" style="max-width:64px;" value={{this.snapshot.roofPiece}} {{on "input" this.onChangeRoofPiece}} />
+  {{!-- Left Visual Asset Palette & Tool Dock --}}
+  {{#unless this.paletteCollapsed}}
+    <aside class="oa-worlded-left-dock" data-worlded-palette="true" {{on "mousedown" this.stopPropagation}} {{on "wheel" this.stopPropagation}}>
+      <div class="oa-we-tabs">
+        <button type="button" class="oa-we-tab {{if this.isTabEnvironment 'is-active'}}" title="Ground Tiles, Facades, Scenery, Chests &amp; Lights" {{on "click" (fn this.selectTab "environment")}}>Terrain</button>
+        <button type="button" class="oa-we-tab {{if this.isTabBuild 'is-active'}}" title="Walls, 4×4 Roofs, Doors &amp; Traps" {{on "click" (fn this.selectTab "build")}}>Build</button>
+        <button type="button" class="oa-we-tab {{if this.isTabItems 'is-active'}}" title="Weapons, Armor, Scrolls, Potions &amp; Tech" {{on "click" (fn this.selectTab "items")}}>Items</button>
+        <button type="button" class="oa-we-tab {{if this.isTabCritters 'is-active'}}" title="NPCs, Monsters &amp; Patrol Waypoints" {{on "click" (fn this.selectTab "critters")}}>NPCs</button>
+        <button type="button" class="oa-we-tab {{if this.isTabEdit 'is-active'}}" title="Triggers, Jump Portals &amp; Walk Blockers" {{on "click" (fn this.selectTab "edit")}}>Logic</button>
       </div>
-    {{/if}}
 
-    {{#if this.isWallTool}}
-      <div class="oa-we-brush-row">
-        <button type="button" class="oa-we-mini-btn {{if this.snapshot.wallAutoJunction 'is-on'}}" {{on "click" this.onToggleWallAutoJunction}}>
-          {{if this.snapshot.wallAutoJunction "✓ Auto-Junction Walls" "Manual Wall Pieces"}}
-        </button>
-      </div>
-    {{/if}}
-
-    <div class="oa-we-catalog-search">
-      <input
-        type="search"
-        class="oa-we-input"
-        placeholder="Filter {{this.catalogCategory}}..."
-        value={{this.catalogQuery}}
-        {{on "input" this.onCatalogSearch}}
-      />
-    </div>
-
-    <div class="oa-we-catalog-list" data-worlded-catalog="true">
-      {{#if this.catalogLoading}}
-        <div class="oa-we-muted">Loading .oamod catalog...</div>
-      {{else}}
-        {{#each this.catalogItems as |item|}}
-          <button type="button" class="oa-we-catalog-item" {{on "click" (fn this.pickCatalogItem item)}}>
-            <span class="oa-we-cat-name">{{item.name}}</span>
-            {{#if item.subType}}<small>{{item.subType}}</small>{{/if}}
-          </button>
+      <div class="oa-we-tool-grid">
+        <button type="button" class="oa-we-tool-btn {{if this.isSelectTool 'is-active'}}" title="Select / Move / Shift+Box-Select (V)" {{on "click" (fn this.selectTool "select")}}>↖ Select</button>
+        <button type="button" class="oa-we-tool-btn {{if this.isEyedropperTool 'is-active'}}" title="Sample Tile from Map (I)" {{on "click" (fn this.selectTool "eyedropper")}}>💧 Sample</button>
+        <button type="button" class="oa-we-tool-btn {{if this.isDeleteTool 'is-active'}}" title="Erase Clicked Object (Del)" {{on "click" (fn this.selectTool "delete")}}>🗑 Erase</button>
+        {{#if this.isTabEdit}}
+          <button type="button" class="oa-we-tool-btn {{if this.isTileScriptTool 'is-active'}}" title="Attach Tile Trigger Script" {{on "click" (fn this.selectTool "tilescript-place")}}>📜 Script</button>
+          <button type="button" class="oa-we-tool-btn {{if this.isJumpPointTool 'is-active'}}" title="Place Map Jump Portal (J)" {{on "click" (fn this.selectTool "jumppoint-place")}}>🧭 Jump</button>
+          <button type="button" class="oa-we-tool-btn {{if this.isBlockerTool 'is-active'}}" title="Paint Collision Blocker (K, Shift+Click clear)" {{on "click" (fn this.selectTool "blocker-paint")}}>⛔ Blocker</button>
+        {{else if this.isTabBuild}}
+          <button type="button" class="oa-we-tool-btn {{if this.isCatWalls 'is-active'}}" title="Walls with Auto-Junction" {{on "click" (fn this.selectCategory "walls")}}>🧱 Walls</button>
+          <button type="button" class="oa-we-tool-btn {{if this.isCatRoofs 'is-active'}}" title="4×4 Roofs (G, Shift+Click erase)" {{on "click" (fn this.selectCategory "roofs")}}>🏠 Roofs</button>
+          <button type="button" class="oa-we-tool-btn {{if this.isCatPortals 'is-active'}}" title="Doors &amp; Portals" {{on "click" (fn this.selectCategory "portals")}}>🚪 Doors</button>
+          <button type="button" class="oa-we-tool-btn {{if this.isCatTraps 'is-active'}}" title="Mechanical &amp; Magical Traps" {{on "click" (fn this.selectCategory "traps")}}>⚙ Traps</button>
+        {{else if this.isTabEnvironment}}
+          <button type="button" class="oa-we-tool-btn {{if this.isCatTiles 'is-active'}}" data-we-cat="tiles" title="Paint Ground Tiles &amp; Facades (B)" {{on "click" (fn this.selectCategory "tiles")}}>◆ Tiles</button>
+          <button type="button" class="oa-we-tool-btn {{if this.isCatScenery 'is-active'}}" data-we-cat="scenery" title="Trees, Props, Machinery &amp; Furniture" {{on "click" (fn this.selectCategory "scenery")}}>🌲 Scenery</button>
+          <button type="button" class="oa-we-tool-btn {{if this.isCatContainers 'is-active'}}" data-we-cat="containers" title="Chests, Barrels, Safes &amp; Altars" {{on "click" (fn this.selectCategory "containers")}}>📦 Chests</button>
+          <button type="button" class="oa-we-tool-btn {{if this.isCatLights 'is-active'}}" data-we-cat="lights" title="Point Lights &amp; Shadows (L)" {{on "click" (fn this.selectCategory "lights")}}>💡 Lights</button>
+        {{else if this.isTabItems}}
+          <button type="button" class="oa-we-tool-btn {{if this.isEntityPlaceTool 'is-active'}}" title="Place Selected Item on Ground (P)" {{on "click" (fn this.selectTool "entity-place")}}>⚔ Place Item</button>
         {{else}}
-          <div class="oa-we-muted">No matching assets in {{this.catalogCategory}}.</div>
-        {{/each}}
-      {{/if}}
-    </div>
-
-    <div class="oa-we-proj-row">
-      <button type="button" class="oa-we-btn {{if this.isIsometric 'is-active'}}" data-we-proj="isometric" {{on "click" (fn this.setProjection "isometric")}}>Isometric</button>
-      <button type="button" class="oa-we-btn {{if this.isTopDown 'is-active'}}" data-we-proj="top-down" {{on "click" (fn this.setProjection "top-down")}}>Top-down</button>
-    </div>
-
-    <div class="oa-we-loc-box">
-      <div class="oa-we-loc-hdr">Location (Tile X / Y)</div>
-      <div class="oa-we-loc-inputs">
-        <input type="number" class="oa-we-input" value={{this.jumpX}} aria-label="Tile X" {{on "input" this.onJumpXInput}} />
-        <input type="number" class="oa-we-input" value={{this.jumpY}} aria-label="Tile Y" {{on "input" this.onJumpYInput}} />
-        <button type="button" class="oa-we-mini-btn" {{on "click" this.jumpToLocation}}>Set</button>
+          <button type="button" class="oa-we-tool-btn {{if this.isEntityPlaceTool 'is-active'}}" title="Place Selected NPC / Monster (P)" {{on "click" (fn this.selectTool "entity-place")}}>👤 Place NPC</button>
+          <button type="button" class="oa-we-tool-btn {{if this.isWaypointTool 'is-active'}}" title="Paint or Drag Patrol Waypoints" {{on "click" (fn this.selectTool "waypoint-edit")}}>⚑ Patrol</button>
+        {{/if}}
       </div>
-    </div>
-  </aside>
+
+      <div class="oa-we-brush-row">
+        <span class="oa-we-sub-lbl">Brush</span>
+        <button type="button" class="oa-we-mini-btn {{if this.isBrush1 'is-on'}}" {{on "click" (fn this.setBrushSize 1)}}>1×1</button>
+        <button type="button" class="oa-we-mini-btn {{if this.isBrush2 'is-on'}}" {{on "click" (fn this.setBrushSize 2)}}>2×2</button>
+        <button type="button" class="oa-we-mini-btn {{if this.isBrush3 'is-on'}}" {{on "click" (fn this.setBrushSize 3)}}>3×3</button>
+        <button type="button" class="oa-we-mini-btn {{if this.isBrush5 'is-on'}}" {{on "click" (fn this.setBrushSize 5)}}>5×5</button>
+        <button type="button" class="oa-we-mini-btn" style="margin-left:auto;" title="Rotate Facing 45° (R)" {{on "click" this.rotateFacing}}>↻ {{this.placementCompassLabel}}</button>
+      </div>
+
+      {{#if this.isRoofTool}}
+        <div class="oa-we-brush-row">
+          <span class="oa-we-sub-lbl">Shape</span>
+          <select class="oa-we-input" style="padding:2px 4px;font-size:11px;" value={{this.snapshot.roofPiece}} {{on "change" this.onChangeRoofPiece}}>
+            {{#each this.roofPieceOptions as |opt|}}
+              <option value={{opt.value}}>{{opt.label}}</option>
+            {{/each}}
+          </select>
+        </div>
+      {{/if}}
+
+      {{#if this.isWallTool}}
+        <div class="oa-we-brush-row">
+          <button type="button" class="oa-we-mini-btn {{if this.snapshot.wallAutoJunction 'is-on'}}" style="width:100%;" {{on "click" this.onToggleWallAutoJunction}}>
+            {{if this.snapshot.wallAutoJunction "✓ Auto-Connect Wall Corners &amp; T-Junctions" "Manual Single Wall Pieces"}}
+          </button>
+        </div>
+      {{/if}}
+
+      {{#if this.snapshot.selectedBrush}}
+        <div class="oa-we-active-brush" data-we-active-brush="true">
+          {{#if this.snapshot.selectedBrush.thumbnailUrl}}
+            <div class="oa-we-active-brush-thumb">
+              <img src={{this.snapshot.selectedBrush.thumbnailUrl}} alt={{this.snapshot.selectedBrush.name}} decoding="async" style={{this.activeBrushThumbStyle}} />
+            </div>
+          {{/if}}
+          <div class="oa-we-active-brush-meta">
+            <strong>{{this.snapshot.selectedBrush.name}}</strong>
+            <small>{{if this.snapshot.selectedBrush.code this.snapshot.selectedBrush.code this.snapshot.selectedBrush.kind}} · Click map to place</small>
+          </div>
+          <button type="button" class="oa-we-mini-btn" title="Deselect Brush (V)" {{on "click" this.clearActiveBrush}}>✕</button>
+        </div>
+      {{/if}}
+
+      <div class="oa-we-catalog-toolbar">
+        <input
+          type="search"
+          class="oa-we-input"
+          placeholder="Search {{this.catalogCategory}} by name or code..."
+          value={{this.catalogQuery}}
+          {{on "input" this.onCatalogSearch}}
+        />
+        <button
+          type="button"
+          class="oa-we-mini-btn {{if this.isVisualGridMode 'is-on'}}"
+          data-we-view="grid"
+          title="Visual Thumbnail Grid"
+          {{on "click" (fn this.setCatalogViewMode "grid")}}
+        >⊞</button>
+        <button
+          type="button"
+          class="oa-we-mini-btn {{unless this.isVisualGridMode 'is-on'}}"
+          data-we-view="list"
+          title="Compact List View"
+          {{on "click" (fn this.setCatalogViewMode "list")}}
+        >☰</button>
+      </div>
+
+      {{#if this.filterChips.length}}
+        <div class="oa-we-chip-bar" data-we-biome-chips="true">
+          {{#each this.filterChips as |chip|}}
+            <button
+              type="button"
+              class="oa-we-chip {{if chip.active 'is-on'}}"
+              data-we-chip={{chip.id}}
+              {{on "click" (fn this.selectBiomeFilter chip.id)}}
+            >{{chip.label}}</button>
+          {{/each}}
+        </div>
+      {{/if}}
+
+      <div class="oa-we-catalog-list {{if this.isVisualGridMode 'is-grid'}}" data-worlded-catalog="true">
+        {{#if this.catalogLoading}}
+          <div class="oa-we-muted">Indexing {{this.catalogCategory}} catalog...</div>
+        {{else if this.isVisualGridMode}}
+          {{#each this.catalogItems as |item|}}
+            <button
+              type="button"
+              class="oa-we-catalog-card {{if item.isSelected 'is-selected'}}"
+              data-we-card={{item.id}}
+              title="{{item.name}} ({{if item.subtitle item.subtitle item.id}})"
+              {{on "click" (fn this.pickCatalogItem item)}}
+            >
+              <div class="oa-we-card-stage">
+                {{#if item.thumbnailUrl}}
+                  <img
+                    src={{item.thumbnailUrl}}
+                    alt={{item.name}}
+                    loading="lazy"
+                    decoding="async"
+                    style={{item.thumbStyle}}
+                  />
+                {{else}}
+                  <span class="oa-we-card-fallback">{{item.kind}}</span>
+                {{/if}}
+              </div>
+              <div class="oa-we-card-title">{{item.name}}</div>
+              <div class="oa-we-card-code">{{if item.code item.code item.subType}}</div>
+            </button>
+          {{else}}
+            <div class="oa-we-muted" style="grid-column:1 / -1;">
+              No matching {{this.catalogCategory}}.
+              <button type="button" class="oa-we-link-btn" {{on "click" this.clearCatalogSearch}}>Reset filters</button>
+            </div>
+          {{/each}}
+        {{else}}
+          {{#each this.catalogItems as |item|}}
+            <button
+              type="button"
+              class="oa-we-catalog-item {{if item.isSelected 'is-selected'}}"
+              title="{{item.name}} ({{if item.subtitle item.subtitle item.id}})"
+              {{on "click" (fn this.pickCatalogItem item)}}
+            >
+              {{#if item.thumbnailUrl}}
+                <span class="oa-we-row-thumb">
+                  <img src={{item.thumbnailUrl}} alt="" loading="lazy" decoding="async" style={{item.thumbStyle}} />
+                </span>
+              {{/if}}
+              <span class="oa-we-cat-name">{{item.name}}</span>
+              <small>{{if item.code item.code item.subType}}</small>
+            </button>
+          {{else}}
+            <div class="oa-we-muted">
+              No matching {{this.catalogCategory}}.
+              <button type="button" class="oa-we-link-btn" {{on "click" this.clearCatalogSearch}}>Reset filters</button>
+            </div>
+          {{/each}}
+        {{/if}}
+      </div>
+
+      <div class="oa-we-proj-row">
+        <button type="button" class="oa-we-btn {{if this.isIsometric 'is-active'}}" data-we-proj="isometric" {{on "click" (fn this.setProjection "isometric")}}>Isometric</button>
+        <button type="button" class="oa-we-btn {{if this.isTopDown 'is-active'}}" data-we-proj="top-down" {{on "click" (fn this.setProjection "top-down")}}>Top-down</button>
+      </div>
+
+      <div class="oa-we-loc-box">
+        <div class="oa-we-loc-hdr">Jump to Tile (X / Y)</div>
+        <div class="oa-we-loc-inputs">
+          <input type="number" class="oa-we-input" value={{this.jumpX}} aria-label="Tile X" {{on "input" this.onJumpXInput}} />
+          <input type="number" class="oa-we-input" value={{this.jumpY}} aria-label="Tile Y" {{on "input" this.onJumpYInput}} />
+          <button type="button" class="oa-we-mini-btn" {{on "click" this.jumpToLocation}}>Go</button>
+        </div>
+      </div>
+    </aside>
+  {{/unless}}
 
   {{!-- Floating Studio Workspace Dock (Database, Scripts, Dialogues, Assets, Git, Mod Manager) --}}
   <WorldedStudioDock

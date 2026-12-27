@@ -58,6 +58,20 @@ export {
   type EditorWeatherKind,
 } from './client/editor/EditorTypes'
 export {
+  ARCANUM_ROOF_PIECE_OPTIONS,
+  SAFE_XYWH_VIEW_BOX_PATTERN,
+  buildSafeSpriteThumbnailUrl,
+  buildSafeViewBoxCss,
+  humanizeArcanumLightName,
+  humanizeArcanumRoofName,
+  humanizeArcanumTileName,
+  humanizeFallbackResourceName,
+  isSafeCatalogResourcePath,
+  resolveCritterFallbackThumbnail,
+  type EditorTileBiome,
+  type HumanizedCatalogAsset,
+} from './shared/editor/EditorCatalogHumanizer'
+export {
   ALL_ARCANUM_COMPONENTS,
   ARCANUM_ROTATION_LABELS,
   BASE_OBJECT_FLAGS,
