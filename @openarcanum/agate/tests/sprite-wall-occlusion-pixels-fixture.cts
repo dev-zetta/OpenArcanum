@@ -189,12 +189,17 @@ export async function runWallOcclusionPixelFixture(api: {
     expect('bothLeft', pixels, 68, 70, [64, 0, 191, 255], 1)
     expect('bothRight', pixels, 127, 70, [64, 0, 191, 255], 1)
     expect('bothHole', pixels, 93, 75, [0, 0, 255, 255], 0)
-    const wallFilter = sprite.iso.filters?.[0]
-    check(wallFilter, 'Owned wall filter was not installed')
+    check(
+      sprite.iso.inlineOcclusion?.kind === 'wall' && !sprite.iso.filters?.length,
+      'Inline wall occlusion was not active without per-sprite Filter RTT',
+    )
     sprite.setWallOcclusion(0)
     pixels = frame()
     expect('zeroSides', pixels, 80, 70, [255, 0, 0, 255], 0)
-    check(sprite.iso.filters?.length === 0, 'Zero side bits retained the wall filter')
+    check(
+      sprite.iso.inlineOcclusion === null && !sprite.iso.filters?.length,
+      'Zero side bits retained inline wall occlusion',
+    )
 
     sprite.setFrame(1)
     sprite.setWallOcclusion(2)
@@ -243,8 +248,8 @@ export async function runWallOcclusionPixelFixture(api: {
     expect('actualLightMultiplyBoth', pixels, 80, 70, [32, 0, 191, 255], 1)
     expect('actualLightMultiplyHole', pixels, 93, 75, [0, 0, 255, 255], 0)
     check(
-      sprite.iso.filters?.length === 2 && sprite.iso.filters[0] === wallFilter,
-      'Wall and actual LightLayer filters did not compose',
+      sprite.iso.inlineOcclusion?.kind === 'wall' && sprite.iso.filters?.length === 1,
+      'Inline wall occlusion and actual LightLayer filter did not compose',
     )
     sprite.setWallOcclusion(null)
     pixels = frame()
@@ -272,8 +277,8 @@ export async function runWallOcclusionPixelFixture(api: {
     check(sprite.iso.visible && sprite.iso.eventMode === 'static', 'Wall fading changed visibility or picking')
     sprite.iso.destroy()
     check(
-      wallFilter!.glProgram === null && !source.destroyed && !originalTexture.destroyed,
-      'Owned filter destruction affected shared ART resources',
+      sprite.iso.inlineOcclusion === null && !source.destroyed && !originalTexture.destroyed,
+      'Owned sprite destruction affected shared ART resources',
     )
     replacement = new api.Sprite(scene as unknown as SceneType)
     replacement.setData(entity)

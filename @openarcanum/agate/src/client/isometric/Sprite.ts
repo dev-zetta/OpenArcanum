@@ -6,6 +6,12 @@ import type { Point2Like } from './GeometryTypes'
 import type Projector from './Projector'
 
 import PIXI from '../libs/PIXI'
+import {
+  ARCANUM_SPRITE_PIPE_NAME,
+  ensureArcanumOcclusionBatcherRegistered,
+  inlineOcclusionEquals,
+  type InlineSpriteOcclusion,
+} from '../render/ArcanumOcclusionBatcher'
 import Isometric from './Isometric'
 import Point3 from './Point3'
 import Cube from './Cube'
@@ -34,13 +40,31 @@ import Point2 from './Point2'
  */
 
 const kPresentationOffsetY = Symbol('presentationOffsetY')
+const kInlineOcclusion = Symbol('inlineOcclusion')
+const kOcclusionRev = Symbol('occlusionRev')
+const kOcclusionCache = Symbol('occlusionCache')
 const kGroundCullingOwner = Symbol('groundCullingOwner')
+
+interface OcclusionDirtyCache {
+  rev: number
+  sx: number
+  sy: number
+  sw: number
+  sh: number
+  a: number
+  b: number
+  c: number
+  d: number
+  tx: number
+  ty: number
+}
 const kCullSaved = Symbol('cullSaved')
 const kCullManager = Symbol('cullManager')
 const kStaticSectorFloorGroup = Symbol('staticSectorFloorGroup')
 let groundCullingMutationEpoch = 1
 
 export default class IsoSprite extends PIXI.Sprite {
+  override readonly renderPipeId = ARCANUM_SPRITE_PIPE_NAME
   declare zIndex: number
   declare isometric: Isometric
   declare offset: Point2Like
@@ -57,13 +81,20 @@ export default class IsoSprite extends PIXI.Sprite {
   declare _isoBoundsChanged: boolean
   declare _isoBounds: Cube;
   [kPresentationOffsetY] = 0;
+  [kInlineOcclusion]: InlineSpriteOcclusion | null = null;
+  [kOcclusionRev] = 0;
+  [kOcclusionCache]: OcclusionDirtyCache | null = null;
   [kGroundCullingOwner]: unknown = null;
   [kCullSaved]: unknown = null;
   [kCullManager]: object | null = null
 
   static _bindGroundCullingOwner(iso: IsoSprite, owner: unknown): void {
+    const prev = iso[kGroundCullingOwner] as { placement?: string } | null
+    const next = owner as { placement?: string } | null
     iso[kGroundCullingOwner] = owner
-    groundCullingMutationEpoch++
+    if (prev?.placement === 'original-ground' || next?.placement === 'original-ground') {
+      groundCullingMutationEpoch++
+    }
   }
   static _bumpGroundCullingEpoch(): void {
     groundCullingMutationEpoch++
@@ -95,6 +126,86 @@ export default class IsoSprite extends PIXI.Sprite {
    * their logical values (native Wading's 43DFD0 rectangle adjustment). */
   get presentationOffsetY(): number {
     return this[kPresentationOffsetY]
+  }
+  get inlineOcclusion(): InlineSpriteOcclusion | null {
+    return this[kInlineOcclusion]
+  }
+  setInlineOcclusion(value: InlineSpriteOcclusion | null): void {
+    if (this.destroyed) {
+      this[kInlineOcclusion] = null
+      this[kOcclusionCache] = null
+      return
+    }
+    if (inlineOcclusionEquals(this[kInlineOcclusion], value)) return
+    this[kInlineOcclusion] = value
+    this[kOcclusionRev]++
+    if ((this[kGroundCullingOwner] as { placement?: string } | null)?.placement === 'original-ground') {
+      groundCullingMutationEpoch++
+    }
+    this.onViewUpdate()
+  }
+  clearInlineOcclusionOnDestroy(): void {
+    this[kInlineOcclusion] = null
+    this[kOcclusionCache] = null
+  }
+  markOcclusionRenderDirty(screen?: {
+    readonly x: number
+    readonly y: number
+    readonly width: number
+    readonly height: number
+  }): void {
+    if (this.destroyed || this[kInlineOcclusion] === null) return
+    const wt = this.worldTransform
+    const sx = screen?.x ?? 0
+    const sy = screen?.y ?? 0
+    const sw = screen?.width ?? 0
+    const sh = screen?.height ?? 0
+    const rev = this[kOcclusionRev]
+    const c = this[kOcclusionCache]
+    if (
+      c !== null &&
+      c.rev === rev &&
+      c.sx === sx &&
+      c.sy === sy &&
+      c.sw === sw &&
+      c.sh === sh &&
+      c.a === wt.a &&
+      c.b === wt.b &&
+      c.c === wt.c &&
+      c.d === wt.d &&
+      c.tx === wt.tx &&
+      c.ty === wt.ty
+    ) {
+      return
+    }
+    if (c === null) {
+      this[kOcclusionCache] = {
+        rev,
+        sx,
+        sy,
+        sw,
+        sh,
+        a: wt.a,
+        b: wt.b,
+        c: wt.c,
+        d: wt.d,
+        tx: wt.tx,
+        ty: wt.ty,
+      }
+    } else {
+      c.rev = rev
+      c.sx = sx
+      c.sy = sy
+      c.sw = sw
+      c.sh = sh
+      c.a = wt.a
+      c.b = wt.b
+      c.c = wt.c
+      c.d = wt.d
+      c.tx = wt.tx
+      c.ty = wt.ty
+    }
+    this.onViewUpdate()
   }
   setPresentationOffsetY(value: number): void {
     if (!Number.isFinite(value)) throw new Error('Invalid sprite presentation offset')
@@ -159,6 +270,7 @@ export default class IsoSprite extends PIXI.Sprite {
   }
 
   constructor(isometric: Isometric) {
+    ensureArcanumOcclusionBatcherRegistered()
     super()
     this.isometric = isometric
     this.type = Isometric.ISOSPRITE
@@ -284,7 +396,7 @@ export default class IsoSprite extends PIXI.Sprite {
       return
     }
 
-    let pos = this.projector.project(this._isoPosition, this.offset)
+    const pos = this.projector.project(this._isoPosition, this.offset)
 
     if (this.snap > 0) {
       this._setPosition(Utils.snapTo(pos.x, this.snap, 0, false), Utils.snapTo(pos.y, this.snap, 0, false))
@@ -312,7 +424,7 @@ export default class IsoSprite extends PIXI.Sprite {
     const asx = Math.abs(this.scale.x)
     const asy = Math.abs(this.scale.y)
 
-    let bounds = this._isoBounds
+    const bounds = this._isoBounds
 
     /*let x =
       this.scale.x < 0
@@ -321,7 +433,7 @@ export default class IsoSprite extends PIXI.Sprite {
 
     let anchor = { x: x / this.width, y: this.displayOrigin.y / this.height }*/
 
-    let anchor = this.anchor
+    const anchor = this.anchor
 
     if (false) {
       bounds.widthX = Math.round(Math.abs(this.width) * 0.5) * asx
@@ -332,8 +444,8 @@ export default class IsoSprite extends PIXI.Sprite {
       bounds.y = this.isoY + bounds.widthY * anchor.x - bounds.widthY * 0.5
       bounds.z = this.isoZ - Math.abs(this.height) * (1 - anchor.y) + Math.abs(this.width * 0.5)
     } else {
-      let tileWidth = Math.abs(this.width) * this.projector._transform[0]
-      let tileHeight = Math.abs(this.width) * this.projector._transform[1] //* Math.tan(this.scene.iso.projectionAngle);
+      const tileWidth = Math.abs(this.width) * this.projector._transform[0]
+      const tileHeight = Math.abs(this.width) * this.projector._transform[1] //* Math.tan(this.scene.iso.projectionAngle);
 
       bounds.widthX = Math.round(Math.sqrt(Math.pow(tileWidth, 2) + Math.pow(tileHeight, 2)) * 0.5) * asx
       bounds.widthY = bounds.widthX //Math.round(Math.sqrt(Math.pow(tileWidth, 2) + Math.pow(tileHeight, 2)) * 0.5) * asx;
@@ -560,11 +672,11 @@ export default class IsoSprite extends PIXI.Sprite {
 
     const corners = this.isoBounds.getCorners()
 
-    let camera = this.scene.cameras.main
+    const camera = this.scene.cameras.main
     const posX = -camera.x
     const posY = -camera.y
 
-    let graphics = this.scene.add.graphics({ x: 0, y: 0 })
+    const graphics = this.scene.add.graphics({ x: 0, y: 0 })
 
     graphics.lineStyle(1, color)
 

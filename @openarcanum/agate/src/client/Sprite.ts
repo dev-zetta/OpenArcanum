@@ -103,9 +103,9 @@ import { effectiveWading } from '../shared/entity/EntityTerrain'
 import { createAlphaHitArea } from './AlphaHitArea'
 import { nativeWadingGeometry, NativeWadingFilter } from './render/NativeWading'
 import type { NativeWadingGeometry } from './render/NativeWading'
-import { nativeWallOcclusionGeometry, NativeWallOcclusionFilter } from './render/NativeWallOcclusion'
+import { nativeWallOcclusionGeometry } from './render/NativeWallOcclusion'
 import type { NativeWallOcclusionGeometry, WallOcclusionSides } from './render/NativeWallOcclusion'
-import { nativeRoofOcclusionGeometry, NativeRoofOcclusionFilter } from './render/NativeRoofOcclusion'
+import { nativeRoofOcclusionGeometry } from './render/NativeRoofOcclusion'
 import type { NativeRoofOcclusionGeometry, NativeRoofOcclusionInput } from './render/NativeRoofOcclusion'
 
 const kSpriteMeta = Symbol('spriteMeta')
@@ -184,7 +184,7 @@ export default class Sprite {
   [kSpriteIso]!: IsoSprite & { data: Sprite };
   [kCullMetaRef]: object | null = null;
   [kCullDataRef]: object | null = null;
-  [kRenderHook]: (() => void) | null = null
+  [kRenderHook]: ((renderer?: unknown) => void) | null = null
   private _isSingleFrameStage = false
 
   private isWadingCapableData(): boolean {
@@ -203,10 +203,19 @@ export default class Sprite {
 
   private ensureRenderHook(): void {
     if (this[kSpriteIso].destroyed) return
-    this[kRenderHook] ??= () => {
+    this[kRenderHook] ??= (renderer?: unknown) => {
       this.refreshTerrainPresentation()
       this.refreshWallOcclusionPresentation()
       this.refreshRoofOcclusionPresentation()
+      if (
+        this[kSpriteIso].inlineOcclusion !== null &&
+        renderer !== null &&
+        typeof renderer === 'object' &&
+        'screen' in renderer
+      ) {
+        const screen = (renderer as { screen?: { x: number; y: number; width: number; height: number } }).screen
+        this[kSpriteIso].markOcclusionRenderDirty(screen)
+      }
     }
     if (this[kSpriteIso].onRender === null) {
       this[kSpriteIso].onRender = this[kRenderHook]
@@ -294,10 +303,8 @@ export default class Sprite {
   private wadingFilter: NativeWadingFilter | null = null
   private terrainPlan: NativeWadingGeometry | null = null
   private wallSideFlags: WallOcclusionSides | null = null
-  private wallFilter: NativeWallOcclusionFilter | null = null
   private wallPlan: NativeWallOcclusionGeometry | null = null
   private roofInput: NativeRoofOcclusionInput | null = null
-  private roofFilter: NativeRoofOcclusionFilter | null = null
   private roofPlan: NativeRoofOcclusionGeometry | null = null
   #loadedClip: PreparedSpriteClip | null = null
   #preparedClips = new Map<string, PreparedSpriteClip>()
@@ -310,6 +317,26 @@ export default class Sprite {
   }
   get roofOcclusionPresentation(): NativeRoofOcclusionGeometry | null {
     return this.roofPlan
+  }
+
+  private syncInlineOcclusion(): void {
+    if (this.iso.destroyed) return
+    if (this.wallPlan?.supported && this.wallSideFlags) {
+      this.iso.setInlineOcclusion({
+        kind: 'wall',
+        alphaLeft: globalThis.Math.round(this.wallPlan.alphaLeft * 255),
+        alphaRight: globalThis.Math.round(this.wallPlan.alphaRight * 255),
+      })
+      return
+    }
+    if (this.roofPlan?.supported && this.roofPlan.fade && !this.roofPlan.fill) {
+      this.iso.setInlineOcclusion({
+        kind: 'roof',
+        corners: this.roofPlan.corners,
+      })
+      return
+    }
+    this.iso.setInlineOcclusion(null)
   }
 
   setRoofOcclusion(presentation: NativeRoofOcclusionInput | null): void {
@@ -327,7 +354,7 @@ export default class Sprite {
     if (this.iso.destroyed) return
     this.roofPlan = null
     // Floor tiles and ordinary objects have no roof input. Resolve ancestry
-    // only for an active effect; still remove a previously installed filter.
+    // only for an active effect; inline batcher attributes avoid per-sprite Filter RTTs.
     if (this.roofInput) {
       let blendMode = 'normal',
         found = false,
@@ -350,14 +377,7 @@ export default class Sprite {
       }
       this.roofPlan = nativeRoofOcclusionGeometry({ ...this.roofInput, blendMode, alpha: this.iso.alpha, axisAligned })
     }
-    if (this.roofPlan?.supported && this.roofPlan.fade && !this.roofPlan.fill) {
-      this.roofFilter ??= new NativeRoofOcclusionFilter(this.iso)
-      this.roofFilter.setGeometry(this.roofPlan)
-      const filters = this.iso.filters || []
-      if (!filters.includes(this.roofFilter)) this.iso.filters = [this.roofFilter, ...filters]
-    } else if (this.roofFilter && this.iso.filters?.includes(this.roofFilter)) {
-      this.iso.filters = this.iso.filters.filter(filter => filter !== this.roofFilter)
-    }
+    this.syncInlineOcclusion()
   }
 
   /** The client-world occlusion controller owns these transient side bits.
@@ -417,14 +437,7 @@ export default class Sprite {
           ].some(flag => renderFlags?.has(flag)),
       })
     }
-    if (this.wallPlan?.supported && this.wallSideFlags) {
-      this.wallFilter ??= new NativeWallOcclusionFilter(this.iso)
-      this.wallFilter.setGeometry(this.wallPlan)
-      const filters = this.iso.filters || []
-      if (!filters.includes(this.wallFilter)) this.iso.filters = [this.wallFilter, ...filters]
-    } else if (this.wallFilter && this.iso.filters?.includes(this.wallFilter)) {
-      this.iso.filters = this.iso.filters.filter(filter => filter !== this.wallFilter)
-    }
+    this.syncInlineOcclusion()
   }
 
   /** Read the instance override at render time too: paused authority snapshots
@@ -453,8 +466,7 @@ export default class Sprite {
       owner.wallSideFlags !== null ||
       owner.roofInput !== null ||
       owner.wadingFilter !== null ||
-      owner.wallFilter !== null ||
-      owner.roofFilter !== null
+      iso.inlineOcclusion !== null
     )
       return false
     const metadata = owner[kSpriteMeta],
@@ -484,6 +496,7 @@ export default class Sprite {
       iso.setPresentationOffsetY !== groundCullingSetOffset ||
       owner.wallSideFlags !== null ||
       owner.roofInput !== null ||
+      iso.inlineOcclusion !== null ||
       (owner.terrainPlan?.offsetY ?? 0) !== 0
     ) {
       return false
@@ -602,12 +615,9 @@ export default class Sprite {
       this.#loadedClip = null
       this.#preparedClips.clear()
       IsoSprite._bindGroundCullingOwner(sprite, null)
+      sprite.clearInlineOcclusionOnDestroy()
       this.wadingFilter?.destroy()
       this.wadingFilter = null
-      this.wallFilter?.destroy()
-      this.wallFilter = null
-      this.roofFilter?.destroy()
-      this.roofFilter = null
     })
 
     this.variants = []
@@ -1452,14 +1462,7 @@ export default class Sprite {
    */
   setFilter(...args: PixiFilter[]) {
     this.iso.filters = [
-      ...new Set([
-        ...(this.wadingFilter && this.iso.presentationOffsetY ? [this.wadingFilter] : []),
-        ...(this.wallFilter && this.wallPlan?.supported && this.wallSideFlags ? [this.wallFilter] : []),
-        ...(this.roofFilter && this.roofPlan?.supported && this.roofPlan.fade && !this.roofPlan.fill
-          ? [this.roofFilter]
-          : []),
-        ...args,
-      ]),
+      ...new Set([...(this.wadingFilter && this.iso.presentationOffsetY ? [this.wadingFilter] : []), ...args]),
     ]
   }
 

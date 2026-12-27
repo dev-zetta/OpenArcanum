@@ -195,12 +195,17 @@ export async function runRoofOcclusionPixelFixture(api: {
       expect(`piece${n}Hole`, pixels, 93, 77, [0, 0, 255, 255], 0)
       check(sprite.roofOcclusionPresentation?.supported === true, 'Ordinary roof arrangement was rejected')
     }
-    const roofFilter = sprite.iso.filters?.[0]
-    check(roofFilter, 'Actual roof filter missing')
+    check(
+      sprite.iso.inlineOcclusion?.kind === 'roof' && !sprite.iso.filters?.length,
+      'Inline roof occlusion missing or unexpectedly installed Filter RTT',
+    )
     sprite.setRoofOcclusion({ aid: roofAid(1, 0), corners: arrangements[1] })
     pixels = frame()
     expect('noFadeRemovesFilter', pixels, 80, 70, [255, 0, 0, 255], 0)
-    check(sprite.iso.filters?.length === 0, 'Nonfaded roof retained its filter')
+    check(
+      sprite.iso.inlineOcclusion === null && !sprite.iso.filters?.length,
+      'Nonfaded roof retained inline roof occlusion',
+    )
 
     set(1)
     sprite.setFrame(1)
@@ -253,8 +258,8 @@ export async function runRoofOcclusionPixelFixture(api: {
     expect('actualLightComposesRoof', pixels, 80, 70, [64, 0, 127, 255], 1)
     expect('lightPreservesHole', pixels, 93, 77, [0, 0, 255, 255], 0)
     check(
-      sprite.iso.filters?.length === 2 && sprite.iso.filters[0] === roofFilter,
-      'Roof filter did not preserve actual LightLayer ownership',
+      sprite.iso.inlineOcclusion?.kind === 'roof' && sprite.iso.filters?.length === 1,
+      'Inline roof occlusion did not preserve actual LightLayer filter ownership',
     )
     sprite.setRoofOcclusion(null)
     pixels = frame()
@@ -269,7 +274,9 @@ export async function runRoofOcclusionPixelFixture(api: {
     sprite.iso.scale.set(1, -1)
     pixels = frame()
     check(
-      sprite.roofOcclusionPresentation?.reason === 'transform' && sprite.iso.filters?.length === 0,
+      sprite.roofOcclusionPresentation?.reason === 'transform' &&
+        sprite.iso.inlineOcclusion === null &&
+        !sprite.iso.filters?.length,
       'Unsupported negativeY retained/admitted roof fade',
     )
     expect('negativeYBaseline', pixels, 80, 50, [255, 0, 0, 255], 0)
@@ -277,7 +284,9 @@ export async function runRoofOcclusionPixelFixture(api: {
     sprite.iso.rotation = Math.PI
     pixels = frame()
     check(
-      sprite.roofOcclusionPresentation?.reason === 'transform' && sprite.iso.filters?.length === 0,
+      sprite.roofOcclusionPresentation?.reason === 'transform' &&
+        sprite.iso.inlineOcclusion === null &&
+        !sprite.iso.filters?.length,
       'Unsupported half-turn retained/admitted roof fade',
     )
     expect('halfTurnBaseline', pixels, 48, 50, [255, 0, 0, 255], 0)
@@ -304,8 +313,8 @@ export async function runRoofOcclusionPixelFixture(api: {
     check(sprite.iso.visible && sprite.iso.eventMode === 'static', 'Roof fade changed picking/visibility')
     sprite.iso.destroy()
     check(
-      roofFilter!.glProgram === null && !source.destroyed && !originalTexture.destroyed,
-      'Roof filter disposal destroyed shared source',
+      sprite.iso.inlineOcclusion === null && !source.destroyed && !originalTexture.destroyed,
+      'Roof sprite disposal destroyed shared source',
     )
     replacement = new api.Sprite(scene as unknown as SceneType)
     replacement.setData({ type: 'Roof', roof: {} })

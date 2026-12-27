@@ -453,8 +453,9 @@ test('real Sprite preserves source, picking and filter ownership; unsupported tr
       pose = [sprite.iso.x, sprite.iso.y, sprite.iso.anchor.x, sprite.iso.anchor.y, sprite.iso.zIndex]
     sprite.setRoofOcclusion({ aid: (FULL | 0x1000) >>> 0, corners: [32, 144, 240, 32] })
     assert.equal(sprite.roofOcclusionPresentation.supported, true)
-    assert.equal(sprite.iso.filters.length, 2)
-    const owned = sprite.iso.filters[0]
+    assert.deepEqual(sprite.iso.inlineOcclusion, { kind: 'roof', corners: [32, 144, 240, 32] })
+    assert.equal(sprite.iso.filters.length, 1)
+    assert.equal(sprite.iso.filters[0] === other, true)
     for (const mutate of [
       () => {
         group.rotation = Math.PI
@@ -467,17 +468,21 @@ test('real Sprite preserves source, picking and filter ownership; unsupported tr
       mutate()
       sprite.refreshRoofOcclusionPresentation()
       assert.equal(sprite.roofOcclusionPresentation.reason, 'transform')
-      assert.equal(sprite.iso.filters.includes(owned), false)
+      assert.equal(sprite.iso.inlineOcclusion, null)
+      assert.equal(sprite.iso.filters.length, 1)
     }
     group.scale.y = 1
     group.rotation = 0
     sprite.refreshRoofOcclusionPresentation()
-    assert.equal(sprite.iso.filters[0] === owned, true)
+    assert.deepEqual(sprite.iso.inlineOcclusion, { kind: 'roof', corners: [32, 144, 240, 32] })
+    assert.equal(sprite.iso.filters[0] === other, true)
     sprite.iso.alpha = 0.5
     sprite.refreshRoofOcclusionPresentation()
     assert.equal(sprite.roofOcclusionPresentation.reason, 'constant-alpha')
+    assert.equal(sprite.iso.inlineOcclusion, null)
     sprite.iso.alpha = 1
     sprite.setRoofOcclusion(null)
+    assert.equal(sprite.iso.inlineOcclusion, null)
     assert.equal(sprite.iso.filters.length, 1)
     assert.equal(sprite.iso.filters[0] === other, true)
     assert.equal(sprite.iso.texture === texture, true)
