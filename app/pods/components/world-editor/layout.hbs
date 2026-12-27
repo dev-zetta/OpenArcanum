@@ -74,8 +74,11 @@
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "jumpPoints")}}><span>{{if this.snapshot.viewOptions.jumpPoints "✓ " ""}}Jump Points</span></button>
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "tileScripts")}}><span>{{if this.snapshot.viewOptions.tileScripts "✓ " ""}}Tile Scripts</span></button>
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "waypoints")}}><span>{{if this.snapshot.viewOptions.waypoints "✓ " ""}}NPC Waypoints</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "aiCones")}}><span>{{if this.snapshot.viewOptions.aiCones "✓ " ""}}AI Sight Cones &amp; Standpoints</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "aiIntentBadges")}}><span>{{if this.snapshot.viewOptions.aiIntentBadges "✓ " ""}}Live AI Intent Badges</span></button>
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "tileBlockers")}}><span>{{if this.snapshot.viewOptions.tileBlockers "✓ " ""}}Tile Blockers</span></button>
             <hr />
+            <button type="button" class="oa-we-drop-item" {{on "click" this.toggleTimelineBar}}><span>{{if this.timelineOpen "✓ " ""}}Timeline &amp; DVR Rewind Bar</span></button>
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "sectorGrid")}}><span>{{if this.snapshot.viewOptions.sectorGrid "✓ " ""}}Sectors (64×64)</span></button>
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "roofGrid")}}><span>{{if this.snapshot.viewOptions.roofGrid "✓ " ""}}Roof Grid (4×4)</span></button>
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleViewOption "tileGrid")}}><span>{{if this.snapshot.viewOptions.tileGrid "✓ " ""}}Tile Grid</span></button>
@@ -93,6 +96,7 @@
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "database")}}><span>🗄 RPG Database &amp; Prototypes</span></button>
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "scripts")}}><span>📜 TypeScript Script Editor</span></button>
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "dialogues")}}><span>💬 Dialogue &amp; Quest Studio</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "ai")}}><span>🧠 AI &amp; Perception Studio (17-Param)</span></button>
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "assets")}}><span>🎨 2D Art &amp; Audio Importer</span></button>
             <hr />
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "git")}}><span>⎇ Embedded Git History</span></button>
@@ -131,6 +135,7 @@
       <button type="button" class="oa-we-btn {{if this.isDockDb 'is-active'}}" data-we-pill="database" {{on "click" (fn this.toggleDock "database")}}>DB</button>
       <button type="button" class="oa-we-btn {{if this.isDockScripts 'is-active'}}" data-we-pill="scripts" {{on "click" (fn this.toggleDock "scripts")}}>Scripts</button>
       <button type="button" class="oa-we-btn {{if this.isDockDialogues 'is-active'}}" data-we-pill="dialogues" {{on "click" (fn this.toggleDock "dialogues")}}>Dialogues</button>
+      <button type="button" class="oa-we-btn {{if this.isDockAi 'is-active'}}" data-we-pill="ai" title="AI Packet Tuner, Perception Cones &amp; Encounter Sandbox" {{on "click" (fn this.toggleDock "ai")}}>AI</button>
       <button type="button" class="oa-we-btn {{if this.isDockAssets 'is-active'}}" data-we-pill="assets" {{on "click" (fn this.toggleDock "assets")}}>Assets</button>
       <button type="button" class="oa-we-btn {{if this.isDockGit 'is-active'}}" data-we-pill="git" {{on "click" (fn this.toggleDock "git")}}>Git</button>
       <button type="button" class="oa-we-btn {{if this.isDockMods 'is-active'}}" data-we-pill="mods" {{on "click" (fn this.toggleDock "mods")}}>
@@ -144,11 +149,19 @@
       </button>
       <button type="button" class="oa-we-btn" disabled={{unless this.snapshot.canUndo true}} {{on "click" this.undo}}>Undo</button>
       <button type="button" class="oa-we-btn" disabled={{unless this.snapshot.canRedo true}} {{on "click" this.redo}}>Redo</button>
+      <button
+        type="button"
+        class="oa-we-btn {{if this.snapshot.liveDockedActive 'oa-we-btn--live'}}"
+        data-we-live-sim="true"
+        title="Run Authoritative Simulation Live Inside WorldEd Studio"
+        {{on "click" this.toggleLiveSim}}
+      >{{if this.snapshot.liveDockedActive "⏸ Live ON" "⚡ Live Sim"}}</button>
       <button type="button" class="oa-we-btn" title="Step 1 Authoritative Tick (F6)" {{on "click" this.stepTick}}>⏭ Step</button>
-      <button type="button" class="oa-we-btn oa-we-btn--play" data-we-pie-start="true" title="Playtest from Here (F5)" {{on "click" this.startPie}}>▶ Play (F5)</button>
+      <button type="button" class="oa-we-btn oa-we-btn--play" data-we-pie-start="true" title="Playtest Full HUD from Here (F5)" {{on "click" this.startPie}}>▶ Play (F5)</button>
       {{#if this.snapshot.hasBaseline}}
         <button type="button" class="oa-we-btn" title="Reset to Authored Baseline (Shift+F5)" {{on "click" this.resetBaselineNow}}>↺ Reset</button>
       {{/if}}
+      <button type="button" class="oa-we-btn {{if this.timelineOpen 'is-active'}}" data-we-timeline-toggle="true" title="Toggle 24h Schedule &amp; DVR Rewind Bar" {{on "click" this.toggleTimelineBar}}>⏱ Timeline</button>
       <button type="button" class="oa-we-btn {{if this.paletteCollapsed '' 'is-active'}}" title="Toggle Asset Palette" {{on "click" this.togglePalette}}>Palette</button>
       <button type="button" class="oa-we-btn {{if this.inspectorCollapsed '' 'is-active'}}" title="Toggle Property Inspector" {{on "click" this.toggleInspector}}>Inspector</button>
       <button type="button" class="oa-we-btn oa-we-btn--danger" title="Exit Studio (F4)" {{on "click" this.exitEditor}}>✕ Exit</button>
@@ -174,6 +187,7 @@
           <button type="button" class="oa-we-tool-btn {{if this.isTileScriptTool 'is-active'}}" title="Attach Tile Trigger Script" {{on "click" (fn this.selectTool "tilescript-place")}}>📜 Script</button>
           <button type="button" class="oa-we-tool-btn {{if this.isJumpPointTool 'is-active'}}" title="Place Map Jump Portal (J)" {{on "click" (fn this.selectTool "jumppoint-place")}}>🧭 Jump</button>
           <button type="button" class="oa-we-tool-btn {{if this.isBlockerTool 'is-active'}}" title="Paint Collision Blocker (K, Shift+Click clear)" {{on "click" (fn this.selectTool "blocker-paint")}}>⛔ Blocker</button>
+          <button type="button" class="oa-we-tool-btn {{if this.isPathProbeTool 'is-active'}}" data-we-tool="path-los-probe" title="Probe Door-Aware A* Path &amp; Sight Ray (Click Start → Destination)" {{on "click" (fn this.selectTool "path-los-probe")}}>📐 A* / LoS</button>
         {{else if this.isTabBuild}}
           <button type="button" class="oa-we-tool-btn {{if this.isCatWalls 'is-active'}}" title="Walls with Auto-Junction" {{on "click" (fn this.selectCategory "walls")}}>🧱 Walls</button>
           <button type="button" class="oa-we-tool-btn {{if this.isCatRoofs 'is-active'}}" title="4×4 Roofs (G, Shift+Click erase)" {{on "click" (fn this.selectCategory "roofs")}}>🏠 Roofs</button>
@@ -189,8 +203,23 @@
         {{else}}
           <button type="button" class="oa-we-tool-btn {{if this.isEntityPlaceTool 'is-active'}}" title="Place Selected NPC / Monster (P)" {{on "click" (fn this.selectTool "entity-place")}}>👤 Place NPC</button>
           <button type="button" class="oa-we-tool-btn {{if this.isWaypointTool 'is-active'}}" title="Paint or Drag Patrol Waypoints" {{on "click" (fn this.selectTool "waypoint-edit")}}>⚑ Patrol</button>
+          <button type="button" class="oa-we-tool-btn {{if this.isPathProbeTool 'is-active'}}" data-we-tool="path-los-probe" title="Probe Door-Aware A* Path &amp; Sight Ray (Click Start → Destination)" {{on "click" (fn this.selectTool "path-los-probe")}}>📐 A* / LoS</button>
         {{/if}}
       </div>
+
+      {{#if this.snapshot.probeReport}}
+        <div class="oa-we-probe-card" data-we-probe-card="true">
+          <div class="oa-we-actions-row">
+            <strong>📐 A* &amp; LoS [{{this.snapshot.probeReport.from.[0]}},{{this.snapshot.probeReport.from.[1]}}] → [{{this.snapshot.probeReport.to.[0]}},{{this.snapshot.probeReport.to.[1]}}]</strong>
+            <button type="button" class="oa-we-mini-btn" style="margin-left:auto;" title="Clear Path/Sight Probe" {{on "click" this.clearPathProbe}}>✕</button>
+          </div>
+          <div class="oa-we-probe-stats">
+            <span class="oa-we-badge {{if this.snapshot.probeReport.reachable 'is-ok' 'is-err'}}">{{if this.snapshot.probeReport.reachable "Reachable" "Blocked"}} ({{this.snapshot.probeReport.pathTiles.length}}t)</span>
+            <span class="oa-we-badge {{if this.snapshot.probeReport.losClear 'is-ok' 'is-err'}}">LoS {{if this.snapshot.probeReport.losClear "Clear" "Occluded"}}</span>
+            <span class="oa-we-badge">Doors: {{this.snapshot.probeReport.doorTilesUsed.length}} (D17={{if this.snapshot.probeReport.canOpenDoors "ON" "OFF"}})</span>
+          </div>
+        </div>
+      {{/if}}
 
       <div class="oa-we-brush-row">
         <span class="oa-we-sub-lbl">Brush</span>
@@ -347,12 +376,14 @@
     </aside>
   {{/unless}}
 
-  {{!-- Floating Studio Workspace Dock (Database, Scripts, Dialogues, Assets, Git, Mod Manager) --}}
+  {{!-- Floating Studio Workspace Dock (Database, Scripts, Dialogues, AI, Assets, Git, Mod Manager) --}}
   <WorldedStudioDock
     @controller={{this.controller}}
     @activeDock={{this.snapshot.activeDock}}
+    @snapshot={{this.snapshot}}
     @requestedScriptId={{this.requestedScriptId}}
     @requestedDialogueId={{this.requestedDialogueId}}
+    @requestedAiPacketId={{this.requestedAiPacketId}}
   />
 
   {{!-- Right Dock: 22-Component Property Inspector & Diagnostics --}}
@@ -366,9 +397,11 @@
       <WorldedInspector
         @controller={{this.controller}}
         @selection={{this.snapshot.selection}}
+        @snapshot={{this.snapshot}}
         @availableMaps={{this.snapshot.availableMaps}}
         @onOpenScript={{this.openScriptInDock}}
         @onOpenDialogue={{this.openDialogueInDock}}
+        @onOpenAiPacket={{this.openAiPacketInDock}}
       />
 
       {{#if this.snapshot.diagnostics.length}}
@@ -504,6 +537,114 @@
         </div>
       </div>
     </div>
+  {{/if}}
+
+  {{!-- Dual-Mode Timeline Bar (24h World Clock Schedule & Bounded In-Memory 60s DVR Rewind) --}}
+  {{#if this.timelineOpen}}
+    <section
+      class="oa-worlded-timeline"
+      data-worlded-timeline="true"
+      {{on "mousedown" this.stopPropagation}}
+      {{on "wheel" this.stopPropagation}}
+    >
+      <div class="oa-we-tl-top">
+        <div class="oa-we-tl-modes">
+          <button
+            type="button"
+            class="oa-we-mini-btn {{if this.isTimelineSchedule 'is-on'}}"
+            data-we-tl-mode="schedule"
+            {{on "click" (fn this.setTimelineMode "schedule")}}
+          >☀ 24h Schedule</button>
+          <button
+            type="button"
+            class="oa-we-mini-btn {{if this.isTimelineDvr 'is-on'}}"
+            data-we-tl-mode="dvr"
+            {{on "click" (fn this.setTimelineMode "dvr")}}
+          >⏪ DVR Rewind ({{this.dvrTotalFrames}}/64)</button>
+        </div>
+
+        {{#if this.isTimelineSchedule}}
+          <span class="oa-we-tl-clock" data-we-clock-readout="true">
+            Day {{this.snapshot.worldClock.day}} · <strong>{{this.snapshot.worldClock.clockLabel}}</strong>
+          </span>
+          <span class="oa-we-badge is-phase-{{this.snapshot.worldClock.phase}}">{{this.snapshot.worldClock.phase}}</span>
+          <span class="oa-we-badge {{if this.snapshot.worldClock.shopsOpen 'is-ok' 'is-muted'}}">
+            {{if this.snapshot.worldClock.shopsOpen "Shops Open (07–20)" "Shops Closed"}}
+          </span>
+
+          <div class="oa-we-tl-jumps">
+            <button type="button" class="oa-we-chip" data-we-clock-jump="6" {{on "click" (fn this.jumpWorldClock 6 0)}}>06:00 Dawn</button>
+            <button type="button" class="oa-we-chip" data-we-clock-jump="7" {{on "click" (fn this.jumpWorldClock 7 0)}}>07:00 Shops</button>
+            <button type="button" class="oa-we-chip" data-we-clock-jump="12" {{on "click" (fn this.jumpWorldClock 12 0)}}>12:00 Noon</button>
+            <button type="button" class="oa-we-chip" data-we-clock-jump="19" {{on "click" (fn this.jumpWorldClock 19 0)}}>19:00 Dusk</button>
+            <button type="button" class="oa-we-chip" data-we-clock-jump="20" {{on "click" (fn this.jumpWorldClock 20 0)}}>20:00 Lock</button>
+            <button type="button" class="oa-we-chip" data-we-clock-jump="0" {{on "click" (fn this.jumpWorldClock 0 0)}}>00:00 Night</button>
+          </div>
+
+          <div class="oa-we-tl-speeds">
+            <button type="button" class="oa-we-mini-btn {{if this.isTimeScale1 'is-on'}}" {{on "click" (fn this.setClockTimeScale 1)}}>1×</button>
+            <button type="button" class="oa-we-mini-btn {{if this.isTimeScale10 'is-on'}}" {{on "click" (fn this.setClockTimeScale 10)}}>10×</button>
+            <button type="button" class="oa-we-mini-btn {{if this.isTimeScale60 'is-on'}}" {{on "click" (fn this.setClockTimeScale 60)}}>60×</button>
+          </div>
+        {{else}}
+          <div class="oa-we-actions-row">
+            <button type="button" class="oa-we-mini-btn {{if this.snapshot.liveDockedActive 'is-on'}}" {{on "click" this.toggleLiveSim}}>
+              {{if this.snapshot.liveDockedActive "⏸ Pause" "⚡ Record Live"}}
+            </button>
+            <button type="button" class="oa-we-mini-btn" {{on "click" this.stepTick}}>⏭ +1 Tick</button>
+            {{#if this.snapshot.hasBaseline}}
+              <button type="button" class="oa-we-mini-btn" {{on "click" this.resetBaselineNow}}>↺ Baseline</button>
+            {{/if}}
+          </div>
+          <span class="oa-we-tl-clock" data-we-dvr-readout="true">
+            Frame <strong>#{{this.dvrCurrentNumber}}/{{this.dvrTotalFrames}}</strong> · {{this.dvrMemoryLabel}} / 16 MiB RAM (0 B disk)
+          </span>
+          <div class="oa-we-tl-pins">
+            {{#each this.dvrRecentEvents as |pin|}}
+              <button
+                type="button"
+                class="oa-we-tl-pin is-{{pin.kind}}"
+                title="{{pin.clockLabel}} — {{pin.label}} (click to rewind)"
+                {{on "click" (fn this.jumpToDvrEvent pin)}}
+              >{{pin.clockLabel}} · {{pin.label}}</button>
+            {{else}}
+              <span class="oa-we-muted" style="padding:0;">Click "⚡ Record Live" to capture 1 Hz simulation keyframes &amp; AI/combat event pins.</span>
+            {{/each}}
+          </div>
+        {{/if}}
+      </div>
+
+      <div class="oa-we-tl-scrub-row">
+        {{#if this.isTimelineSchedule}}
+          <span class="oa-we-tl-bound">00:00</span>
+          <input
+            type="range"
+            class="oa-we-tl-slider"
+            data-we-clock-slider="true"
+            min="0"
+            max="1439"
+            value={{this.worldClockTotalMinutes}}
+            aria-label="24-Hour World Schedule Clock"
+            {{on "input" this.onScrubWorldClock}}
+          />
+          <span class="oa-we-tl-bound">23:59</span>
+        {{else}}
+          <span class="oa-we-tl-bound">#1</span>
+          <input
+            type="range"
+            class="oa-we-tl-slider"
+            data-we-dvr-slider="true"
+            min="0"
+            max={{this.dvrMaxIndex}}
+            value={{this.dvrCurrentIndex}}
+            disabled={{unless this.hasDvrFrames true}}
+            aria-label="DVR Keyframe Scrubber"
+            {{on "input" this.onScrubDvrFrame}}
+          />
+          <span class="oa-we-tl-bound">#{{this.dvrTotalFrames}}</span>
+        {{/if}}
+      </div>
+    </section>
   {{/if}}
 
   {{!-- Bottom Status Bar --}}

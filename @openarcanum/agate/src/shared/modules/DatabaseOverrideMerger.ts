@@ -10,6 +10,7 @@ export type SparseOverrideDomain =
   | 'schematics'
   | 'spells'
   | 'sound-schemes'
+  | 'ai-packets'
 
 export const SPARSE_OVERRIDE_DOMAINS: readonly SparseOverrideDomain[] = Object.freeze([
   'prototypes',
@@ -21,9 +22,10 @@ export const SPARSE_OVERRIDE_DOMAINS: readonly SparseOverrideDomain[] = Object.f
   'schematics',
   'spells',
   'sound-schemes',
+  'ai-packets',
 ])
 
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor'])
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 const PREFERRED_TOP_ORDER = [
   '$mode',
@@ -261,11 +263,19 @@ export function buildSparseOverridePath(domain: SparseOverrideDomain, recordKey:
   if (!SPARSE_OVERRIDE_DOMAINS.includes(domain)) {
     throw new Error(`Unsupported sparse override domain: "${String(domain)}"`)
   }
+  if (/[\x00-\x1f\x7f]/.test(recordKey)) {
+    throw new Error('Invalid sparse override record key: control characters are forbidden')
+  }
   const clean = recordKey
     .trim()
     .replaceAll('\\', '/')
     .replace(/\.json$/i, '')
-  if (!clean || clean.startsWith('/') || clean.split('/').some(p => !p || p === '.' || p === '..')) {
+  if (
+    !clean ||
+    clean.startsWith('/') ||
+    /^[A-Za-z]:/.test(clean) ||
+    clean.split('/').some(p => !p || p === '.' || p === '..' || FORBIDDEN_KEYS.has(p))
+  ) {
     throw new Error(`Invalid sparse override record key: "${recordKey}"`)
   }
   return `db-overrides/${domain}/${clean}.json`

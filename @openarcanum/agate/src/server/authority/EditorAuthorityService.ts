@@ -4,16 +4,31 @@ import nodeModule from 'node:module'
 import { performance } from 'node:perf_hooks'
 import Location from '../../shared/Location'
 import Sector from '../../shared/map/Sector'
-import { applySparseOverridePatch } from '../../shared/modules/DatabaseOverrideMerger'
+import {
+  buildMergedAiPacketCatalog,
+  evaluateWorldClockPhase,
+  explainNpcAiDecision,
+  probeAStarAndLineOfSight,
+  type ArcanumAiPacketRecord,
+  type ProbeTileState,
+} from '../../shared/editor/AiPacketCatalog'
+import {
+  SPARSE_OVERRIDE_DOMAINS,
+  applySparseOverridePatch,
+  type SparseOverrideDomain,
+} from '../../shared/modules/DatabaseOverrideMerger'
 import type {
   StudioAuthorityReply,
   StudioAuthorityRequest,
+  StudioLiveActorTelemetry,
   StudioScriptDiagnostic,
   StudioSimMode,
   StudioStatusSnapshot,
+  StudioWorldClockState,
 } from '../../shared/editor/StudioProtocol'
 import type { AuthorityServer } from './AuthorityServer'
 import { ModuleScriptHost } from './ModuleScriptHost'
+import { StudioDvrRingBuffer } from './StudioDvrRingBuffer'
 
 export interface AuthoredStudioEntityRecord {
   readonly entityId: string
@@ -200,7 +215,20 @@ export class EditorAuthorityService {
   private readonly deletedStockEntityIds = new Set<string>()
   private readonly liveDialogueOverrides = new Map<string, Record<string, unknown>>()
   private readonly liveDbOverrides = new Map<string, Record<string, unknown>>()
+  private readonly liveAiPacketOverrides = new Map<number, Record<string, unknown>>()
+  private readonly provokedEntityIds = new Set<string>()
+  private readonly previousActorHp = new Map<string, number>()
+  private readonly previousActorFleeing = new Set<string>()
   private readonly liveMapSettings = new Map<string, Record<string, unknown>>()
+  private readonly dvr = new StudioDvrRingBuffer()
+  private dvrCaptureTimer: ReturnType<typeof setInterval> | null = null
+  private studioClock: { day: number; hour: number; minute: number; timeScale: number } = {
+    day: 1,
+    hour: 12,
+    minute: 0,
+    timeScale: 1,
+  }
+  private hasClockOverride = false
   private scriptHost: ModuleScriptHost | null = null
 
   constructor(server: AuthorityServer) {
@@ -221,16 +249,72 @@ export class EditorAuthorityService {
     }
   }
 
+  dispose(): void {
+    this.stopDvrAutoCapture()
+    this.dvr.clear()
+  }
+
+  getDvrBuffer(): StudioDvrRingBuffer {
+    return this.dvr
+  }
+
+  getWorldClockState(): StudioWorldClockState {
+    let day = this.studioClock.day
+    let hour = this.studioClock.hour
+    let minute = this.studioClock.minute
+    if (!this.hasClockOverride) {
+      const cal = (
+        this.server as unknown as {
+          calendar?: { hour?: () => number; snapshot?: () => { days?: number; milliseconds?: number } }
+        }
+      ).calendar
+      if (cal && typeof cal.hour === 'function') {
+        try {
+          hour = cal.hour()
+          const snap = cal.snapshot?.()
+          if (snap && typeof snap.days === 'number') day = snap.days + 1
+          if (snap && typeof snap.milliseconds === 'number') {
+            minute = Math.floor((snap.milliseconds % 3_600_000) / 60_000)
+          }
+        } catch {
+          // Keep default studioClock on uninitialized test fixtures
+        }
+      }
+    }
+    const phaseInfo = evaluateWorldClockPhase(hour, minute)
+    return {
+      day,
+      hour: ((Math.trunc(hour) % 24) + 24) % 24,
+      minute: Math.max(0, Math.min(59, Math.trunc(minute))),
+      timeScale: this.studioClock.timeScale,
+      clockLabel: phaseInfo.clockLabel,
+      phase: phaseInfo.phase,
+      shopsOpen: phaseInfo.shopsOpen,
+      lightFactor: phaseInfo.lightFactor,
+      outdoorAmbientRgb: phaseInfo.outdoorAmbientRgb,
+      indoorAmbientRgb: phaseInfo.indoorAmbientRgb,
+    }
+  }
+
   getStatusSnapshot(): StudioStatusSnapshot {
+    const activeSim: StudioSimMode = this.server.paused
+      ? 'paused'
+      : this.simMode === 'live-docked'
+        ? 'live-docked'
+        : this.simMode === 'playtest'
+          ? 'playtest'
+          : 'paused'
     return {
       studioMode: true,
-      simMode: this.server.paused ? 'paused' : this.simMode === 'playtest' ? 'playtest' : 'paused',
+      simMode: activeSim,
       paused: Boolean(this.server.paused),
       mapId: this.server.map?.id ?? this.server.mapId ?? 'Untitled',
       hasBaseline: this.baseline !== null,
       baselineSavedAt: this.baseline?.savedAt ?? null,
       authoredEntityCount: this.authoredEntities.size,
       revision: this.server.revision ?? 0,
+      worldClock: this.getWorldClockState(),
+      dvrKeyframeCount: this.dvr.length,
     }
   }
 
@@ -264,6 +348,23 @@ export class EditorAuthorityService {
           return { ok: true, status: this.getStatusSnapshot() }
         }
 
+        case 'studio:poll-live-telemetry':
+          return this.pollLiveTelemetry(request)
+
+        case 'studio:set-world-clock':
+          return this.setWorldClock(request)
+
+        case 'studio:get-timeline':
+          return {
+            ok: true,
+            timeline: this.dvr.getSummary(),
+            worldClock: this.getWorldClockState(),
+            status: this.getStatusSnapshot(),
+          }
+
+        case 'studio:scrub-timeline':
+          return await this.scrubTimeline(request.frameIndex)
+
         case 'editor:inspect-entity':
           return this.inspectEntity(request.entityId)
 
@@ -288,12 +389,20 @@ export class EditorAuthorityService {
         case 'editor:apply-db-override':
           return this.applyDbOverride(request.domain, request.recordKey, request.patch)
 
+        case 'editor:tune-ai-packet':
+          return this.tuneAiPacket(request.packetId, request.patch)
+
+        case 'editor:ai-sandbox':
+          return this.runAiSandboxAction(request)
+
+        case 'editor:probe-path-los':
+          return this.probePathAndLos(request.from, request.to, request.canOpenDoors ?? true)
+
         case 'editor:reload-script':
           return this.reloadScript(request.scriptId, request.tsSource, request.dryRun)
 
         case 'editor:reload-dialogue':
-          this.liveDialogueOverrides.set(request.dialogueId, structuredClone(request.doc))
-          return { ok: true, status: this.getStatusSnapshot() }
+          return this.reloadDialogue(request.dialogueId, request.doc)
 
         case 'editor:update-map-settings':
           return this.updateLiveMapSettings(request.mapId, request.settings)
@@ -367,8 +476,124 @@ export class EditorAuthorityService {
     return { ok: true, status: this.getStatusSnapshot() }
   }
 
+  private clockMinuteCarry = 0
+
+  private reloadDialogue(dialogueId: unknown, doc: unknown): StudioAuthorityReply {
+    if (
+      typeof dialogueId !== 'string' ||
+      !dialogueId.trim() ||
+      dialogueId.length > 128 ||
+      dialogueId.includes('..') ||
+      /[\x00-\x1f\x7f/\\]/.test(dialogueId)
+    ) {
+      return { ok: false, code: 'INVALID_DIALOGUE_ID', error: 'Invalid dialogueId' }
+    }
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+      return { ok: false, code: 'INVALID_DIALOGUE_DOC', error: 'Dialogue doc must be a plain object' }
+    }
+    const cleanId = dialogueId.trim()
+    if (!this.liveDialogueOverrides.has(cleanId) && this.liveDialogueOverrides.size >= 256) {
+      return { ok: false, code: 'DIALOGUE_CAP_EXCEEDED', error: 'Exceeded 256 live dialogue overrides' }
+    }
+    this.liveDialogueOverrides.set(cleanId, structuredClone(doc as Record<string, unknown>))
+    return { ok: true, status: this.getStatusSnapshot() }
+  }
+
+  private startDvrAutoCapture(): void {
+    if (this.dvrCaptureTimer) return
+    this.captureDvrTick()
+    this.dvrCaptureTimer = setInterval(() => {
+      try {
+        if (this.server.stopped || this.server.paused) return
+        if (this.simMode !== 'live-docked' && this.simMode !== 'playtest') return
+        if (this.studioClock.timeScale > 0 && this.hasClockOverride) {
+          this.clockMinuteCarry += this.studioClock.timeScale / 60
+          const wholeMinutes = Math.floor(this.clockMinuteCarry)
+          if (wholeMinutes >= 1) {
+            this.clockMinuteCarry -= wholeMinutes
+            const totalMin = this.studioClock.hour * 60 + this.studioClock.minute + wholeMinutes
+            const extraDays = Math.floor(totalMin / 1440)
+            const rem = ((totalMin % 1440) + 1440) % 1440
+            this.studioClock = {
+              ...this.studioClock,
+              day: this.studioClock.day + extraDays,
+              hour: Math.floor(rem / 60),
+              minute: rem % 60,
+            }
+          }
+        }
+        this.captureDvrTick()
+      } catch {
+        /* guard periodic DVR timer against unexpected world state serialization errors */
+      }
+    }, 1000)
+    this.dvrCaptureTimer.unref?.()
+  }
+
+  private stopDvrAutoCapture(): void {
+    if (this.dvrCaptureTimer) {
+      clearInterval(this.dvrCaptureTimer)
+      this.dvrCaptureTimer = null
+    }
+  }
+
+  captureDvrTick(nowMs = Date.now()): void {
+    let checkpointDoc: unknown | null = null
+    try {
+      const serverWithCkpt = this.server as unknown as { createCheckpoint?: () => unknown }
+      if (typeof serverWithCkpt.createCheckpoint === 'function') {
+        checkpointDoc = serverWithCkpt.createCheckpoint()
+      }
+    } catch {
+      checkpointDoc = null
+    }
+    const worldClock = this.getWorldClockState()
+    this.dvr.captureKeyframe({
+      nowMs,
+      worldClock,
+      revision: this.server.revision ?? 0,
+      checkpointDoc,
+      authoredEntities: this.authoredEntities,
+      deletedStockIds: this.deletedStockEntityIds,
+      hostileIds: this.provokedEntityIds,
+    })
+
+    // Detect discrete AI/combat events across active actors for DVR event pins
+    const actors = this.collectLiveActors(undefined, 48)
+    for (const actor of actors) {
+      const prevHp = this.previousActorHp.get(actor.entityId)
+      if (prevHp !== undefined && actor.hp < prevHp) {
+        this.dvr.recordEvent({
+          kind: 'combat',
+          actorId: actor.entityId,
+          label: `${actor.label} took ${prevHp - actor.hp} dmg (${actor.hp}/${actor.maxHp} HP)`,
+          clockLabel: worldClock.clockLabel,
+          tile: actor.tile,
+          nowMs,
+        })
+      }
+      this.previousActorHp.set(actor.entityId, actor.hp)
+
+      const isFleeing = actor.aiIntent.startsWith('Fleeing')
+      if (isFleeing && !this.previousActorFleeing.has(actor.entityId)) {
+        this.previousActorFleeing.add(actor.entityId)
+        this.dvr.recordEvent({
+          kind: 'flee',
+          actorId: actor.entityId,
+          label: `${actor.label} began fleeing`,
+          clockLabel: worldClock.clockLabel,
+          tile: actor.tile,
+          nowMs,
+        })
+      } else if (!isFleeing) {
+        this.previousActorFleeing.delete(actor.entityId)
+      }
+    }
+  }
+
   private async setSimMode(mode: StudioSimMode): Promise<StudioAuthorityReply> {
     if (mode === 'paused') {
+      this.stopDvrAutoCapture()
       if (!this.server.paused) {
         await this.server.setPausedAsync({ id: this.nextCmdId(), type: 'pause' } as never)
       }
@@ -377,6 +602,10 @@ export class EditorAuthorityService {
     }
 
     if (mode === 'step') {
+      this.stopDvrAutoCapture()
+      if (!this.baseline) {
+        await this.snapshotBaseline()
+      }
       if (this.server.paused) {
         await this.server.setPausedAsync({ id: this.nextCmdId(), type: 'resume' } as never)
       }
@@ -384,18 +613,20 @@ export class EditorAuthorityService {
       await this.server.advanceSimulationAsync(nextNow)
       await this.server.setPausedAsync({ id: this.nextCmdId(), type: 'pause' } as never)
       this.simMode = 'paused'
-      return { ok: true, status: this.getStatusSnapshot() }
+      this.captureDvrTick()
+      return { ok: true, timeline: this.dvr.getSummary(), status: this.getStatusSnapshot() }
     }
 
-    // Playtest mode: ensure we have an authored baseline before unpausing!
+    // Both 'live-docked' and 'playtest' snapshot the authored baseline first and capture 1 Hz DVR frames!
     if (!this.baseline) {
       await this.snapshotBaseline()
     }
     if (this.server.paused) {
       await this.server.setPausedAsync({ id: this.nextCmdId(), type: 'resume' } as never)
     }
-    this.simMode = 'playtest'
-    return { ok: true, status: this.getStatusSnapshot() }
+    this.simMode = mode === 'live-docked' ? 'live-docked' : 'playtest'
+    this.startDvrAutoCapture()
+    return { ok: true, timeline: this.dvr.getSummary(), status: this.getStatusSnapshot() }
   }
 
   private async snapshotBaseline(): Promise<StudioAuthorityReply> {
@@ -432,10 +663,15 @@ export class EditorAuthorityService {
 
   private async resetBaseline(): Promise<StudioAuthorityReply> {
     const t0 = performance.now()
+    this.stopDvrAutoCapture()
     if (!this.server.paused) {
       await this.server.setPausedAsync({ id: this.nextCmdId(), type: 'pause' } as never)
     }
     this.simMode = 'paused'
+    this.provokedEntityIds.clear()
+    this.previousActorFleeing.clear()
+    this.previousActorHp.clear()
+    this.dvr.clear()
     if (!this.baseline) {
       return { ok: true, resetDurationMs: 0, status: this.getStatusSnapshot() }
     }
@@ -494,6 +730,15 @@ export class EditorAuthorityService {
         }
       }
       this.baseline = null
+      this.provokedEntityIds.clear()
+      this.previousActorHp.clear()
+      this.previousActorFleeing.clear()
+      this.hasClockOverride = false
+      this.clockMinuteCarry = 0
+      this.dvr.clear()
+      this.stopDvrAutoCapture()
+      this.dvr.clear()
+      this.provokedEntityIds.clear()
       this.server.mutationRevision = (this.server.mutationRevision ?? 0) + 1
       this.server.publish(true)
       return { ok: true, status: this.getStatusSnapshot() }
@@ -819,6 +1064,9 @@ export class EditorAuthorityService {
       if (!this.authoredEntities.delete(id)) {
         this.deletedStockEntityIds.add(id)
       }
+      this.provokedEntityIds.delete(id)
+      this.previousActorHp.delete(id)
+      this.previousActorFleeing.delete(id)
       this.removeEntityFromWorld(id)
     }
     this.server.mutationRevision = (this.server.mutationRevision ?? 0) + 1
@@ -885,15 +1133,564 @@ export class EditorAuthorityService {
     recordKey: string,
     patch: Record<string, unknown> | null,
   ): StudioAuthorityReply {
-    const compositeKey = `${domain}:${recordKey}`
+    if (!SPARSE_OVERRIDE_DOMAINS.includes(domain as SparseOverrideDomain)) {
+      return { ok: false, code: 'INVALID_DB_DOMAIN', error: `Unsupported sparse override domain: ${domain}` }
+    }
+    if (
+      typeof recordKey !== 'string' ||
+      !recordKey.trim() ||
+      recordKey.length > 128 ||
+      recordKey.includes('..') ||
+      /[\x00-\x1f\x7f\\]/.test(recordKey)
+    ) {
+      return { ok: false, code: 'INVALID_RECORD_KEY', error: 'Invalid sparse override recordKey' }
+    }
+    const cleanKey = recordKey.trim()
+    const compositeKey = `${domain}:${cleanKey}`
     if (patch === null) {
       this.liveDbOverrides.delete(compositeKey)
     } else {
+      if (!this.liveDbOverrides.has(compositeKey) && this.liveDbOverrides.size >= 512) {
+        return { ok: false, code: 'DB_OVERRIDE_CAP_EXCEEDED', error: 'Exceeded 512 live database overrides' }
+      }
       this.liveDbOverrides.set(compositeKey, structuredClone(patch))
+    }
+    if (domain === 'ai-packets') {
+      const pid = Number(cleanKey)
+      if (Number.isInteger(pid) && pid >= 0) {
+        return this.tuneAiPacket(pid, patch)
+      }
     }
     this.server.mutationRevision = (this.server.mutationRevision ?? 0) + 1
     this.server.publish(true)
     return { ok: true, status: this.getStatusSnapshot() }
+  }
+
+  private resolveEffectiveAiPacket(packetId: number): ArcanumAiPacketRecord {
+    const catalog = buildMergedAiPacketCatalog(undefined, this.liveAiPacketOverrides)
+    return catalog.find(p => p.id === packetId) ?? catalog[0]!
+  }
+
+  private getPlayerPose(): { tile: readonly [number, number]; alignment: number } | null {
+    const srv = this.server as unknown as {
+      actorStates?: { actors?: Map<string, { location?: readonly [number, number]; alignment?: number }> }
+    }
+    const firstActor = srv.actorStates?.actors?.values().next().value
+    if (firstActor && Array.isArray(firstActor.location) && firstActor.location.length >= 2) {
+      return {
+        tile: [Number(firstActor.location[0]), Number(firstActor.location[1])],
+        alignment: typeof firstActor.alignment === 'number' ? firstActor.alignment : 0,
+      }
+    }
+    return null
+  }
+
+  private collectLiveActors(centerTile?: readonly [number, number], radiusTiles = 36): StudioLiveActorTelemetry[] {
+    const out: StudioLiveActorTelemetry[] = []
+    const seen = new Set<string>()
+    const clock = this.getWorldClockState()
+    const playerPose = this.getPlayerPose()
+
+    const pushActorFromRecord = (
+      entityId: string,
+      subType: string,
+      protoId: number,
+      tile: readonly [number, number],
+      rotation: number,
+      doc: Record<string, unknown> | undefined,
+      liveEnt?: Record<string, unknown>,
+    ) => {
+      if (seen.has(entityId) || this.deletedStockEntityIds.has(entityId)) return
+      if (subType !== 'Npc' && subType !== 'Pc' && subType !== 'Critter') return
+      if (centerTile) {
+        const dist = Math.hypot(tile[0] - centerTile[0], tile[1] - centerTile[1])
+        if (dist > radiusTiles) return
+      }
+      seen.add(entityId)
+
+      const baseObj = (doc?.Base ?? {}) as {
+        health?: { points?: number; damage?: number }
+      }
+      const critterObj = (doc?.Critter ?? {}) as {
+        fatigue?: { points?: number; damage?: number }
+        attributes?: { pe?: number }
+        alignment?: number
+      }
+      const npcObj = (doc?.Npc ?? {}) as {
+        aiPacket?: number
+        reactionBase?: number
+        standpointDay?: [number, number]
+        standpointNight?: [number, number]
+        waypoints?: Array<[number, number]>
+      }
+      const liveBase = (liveEnt?.base ?? {}) as {
+        health?: { points?: number; damage?: number }
+      }
+      const maxHp = Math.max(1, Number(baseObj.health?.points ?? liveBase.health?.points ?? 30))
+      const hpDmg = Math.max(0, Number(baseObj.health?.damage ?? liveBase.health?.damage ?? 0))
+      const hp = Math.max(0, maxHp - hpDmg)
+
+      const maxFatigue = Math.max(1, Number(critterObj.fatigue?.points ?? 30))
+      const fatDmg = Math.max(0, Number(critterObj.fatigue?.damage ?? 0))
+      const fatigue = Math.max(0, maxFatigue - fatDmg)
+
+      const perception = Math.max(1, Math.min(20, Number(critterObj.attributes?.pe ?? 8)))
+      const reaction = Number(npcObj.reactionBase ?? 50)
+      const alignment = Number(critterObj.alignment ?? 0)
+      const aiPacketId = Math.max(0, Math.trunc(Number(npcObj.aiPacket ?? 0)))
+      const packet = this.resolveEffectiveAiPacket(aiPacketId)
+      const hostile = this.provokedEntityIds.has(entityId) || reaction < packet.killOnSightWhenHeroReactionBelow
+      const targetDist = playerPose ? Math.hypot(tile[0] - playerPose.tile[0], tile[1] - playerPose.tile[1]) : null
+      const waypointCount = Array.isArray(npcObj.waypoints) ? npcObj.waypoints.length : 0
+
+      const explained = explainNpcAiDecision({
+        packet,
+        hp,
+        maxHp,
+        perception,
+        reaction,
+        alignment,
+        heroAlignment: playerPose?.alignment ?? 0,
+        hostile,
+        hour: clock.hour,
+        minute: clock.minute,
+        tile,
+        standpointDay: Array.isArray(npcObj.standpointDay) ? npcObj.standpointDay : null,
+        standpointNight: Array.isArray(npcObj.standpointNight) ? npcObj.standpointNight : null,
+        waypointCount,
+        targetDistanceTiles: targetDist,
+      })
+
+      out.push({
+        entityId,
+        label: `${subType} #${protoId || entityId.slice(0, 6)}`,
+        subType,
+        prototypeId: protoId,
+        tile: [tile[0], tile[1]],
+        rotation,
+        hp,
+        maxHp,
+        fatigue,
+        maxFatigue,
+        perception,
+        reaction,
+        alignment,
+        aiPacketId,
+        aiIntent: explained.headlineIntent,
+        schedulePhase: explained.schedulePhase,
+        targetId: hostile ? 'player-1' : null,
+        hostile: explained.kosTriggered,
+        ...(Array.isArray(npcObj.standpointDay) && npcObj.standpointDay.length >= 2
+          ? { standpointDay: [Number(npcObj.standpointDay[0]), Number(npcObj.standpointDay[1])] }
+          : {}),
+        ...(Array.isArray(npcObj.standpointNight) && npcObj.standpointNight.length >= 2
+          ? { standpointNight: [Number(npcObj.standpointNight[0]), Number(npcObj.standpointNight[1])] }
+          : {}),
+        waypointCount,
+      })
+    }
+
+    const activeMapId = this.server.map?.id ?? this.server.mapId
+    for (const rec of this.authoredEntities.values()) {
+      if (out.length >= 64) break
+      if (rec.mapId !== activeMapId) continue
+      pushActorFromRecord(rec.entityId, rec.subType, rec.prototypeId, rec.tile, rec.rotation, rec.doc)
+    }
+
+    const entityMap = (this.server.map as unknown as StudioMutableMap | undefined)?.entityManager?.entities
+    if (entityMap) {
+      for (const [id, ent] of entityMap) {
+        if (seen.has(id) || out.length >= 64) continue
+        const typed = ent as {
+          instanceData?: Record<string, unknown>
+          base?: { type?: string; prototype?: number; location?: { x: number; y: number }; rotation?: number }
+        }
+        const subType = String(typed.base?.type ?? '')
+        if (subType !== 'Npc' && subType !== 'Pc') continue
+        const tx = Math.round(typed.base?.location?.x ?? 0)
+        const ty = Math.round(typed.base?.location?.y ?? 0)
+        pushActorFromRecord(
+          id,
+          subType,
+          Number(typed.base?.prototype ?? 0),
+          [tx, ty],
+          Number(typed.base?.rotation ?? 0),
+          typed.instanceData,
+          ent,
+        )
+      }
+    }
+    return out
+  }
+
+  private pollLiveTelemetry(
+    req: Extract<StudioAuthorityRequest, { readonly type: 'studio:poll-live-telemetry' }>,
+  ): StudioAuthorityReply {
+    const radius =
+      typeof req.radiusTiles === 'number' && Number.isFinite(req.radiusTiles)
+        ? Math.max(4, Math.min(96, Math.trunc(req.radiusTiles)))
+        : 40
+    const liveActors = this.collectLiveActors(req.centerTile, radius)
+    const clock = this.getWorldClockState()
+    let selectedAiExplanation = null
+
+    if (req.selectedEntityId) {
+      let target = liveActors.find(a => a.entityId === req.selectedEntityId)
+      if (!target) {
+        const authored = this.authoredEntities.get(req.selectedEntityId)
+        if (authored) {
+          target = this.collectLiveActors(authored.tile, 2).find(a => a.entityId === req.selectedEntityId)
+        } else {
+          const ent = (this.server.map as unknown as StudioMutableMap | undefined)?.entityManager?.entities?.get(
+            req.selectedEntityId,
+          ) as { base?: { location?: { x: number; y: number } } } | undefined
+          if (ent?.base?.location) {
+            target = this.collectLiveActors([Math.round(ent.base.location.x), Math.round(ent.base.location.y)], 2).find(
+              a => a.entityId === req.selectedEntityId,
+            )
+          }
+        }
+      }
+      if (target) {
+        const packet = this.resolveEffectiveAiPacket(target.aiPacketId)
+        const playerPose = this.getPlayerPose()
+        const dist = playerPose
+          ? Math.hypot(target.tile[0] - playerPose.tile[0], target.tile[1] - playerPose.tile[1])
+          : null
+        selectedAiExplanation = explainNpcAiDecision({
+          packet,
+          hp: target.hp,
+          maxHp: target.maxHp,
+          perception: target.perception,
+          reaction: target.reaction,
+          alignment: target.alignment,
+          heroAlignment: playerPose?.alignment ?? 0,
+          hostile: target.hostile,
+          hour: clock.hour,
+          minute: clock.minute,
+          tile: target.tile,
+          standpointDay: target.standpointDay ?? null,
+          standpointNight: target.standpointNight ?? null,
+          waypointCount: target.waypointCount,
+          targetDistanceTiles: dist,
+        })
+      }
+    }
+
+    return {
+      ok: true,
+      worldClock: clock,
+      liveActors,
+      selectedAiExplanation,
+      timeline: this.dvr.getSummary(req.sinceEventSeq ?? 0),
+      status: this.getStatusSnapshot(),
+    }
+  }
+
+  private setWorldClock(
+    req: Extract<StudioAuthorityRequest, { readonly type: 'studio:set-world-clock' }>,
+  ): StudioAuthorityReply {
+    if (typeof req.hour !== 'number' || !Number.isFinite(req.hour)) {
+      return { ok: false, code: 'INVALID_CLOCK_HOUR', error: 'hour must be a finite integer in 0..23' }
+    }
+    const prevPhase = this.getWorldClockState().phase
+    const hour = ((Math.trunc(req.hour) % 24) + 24) % 24
+    const minute =
+      typeof req.minute === 'number' && Number.isFinite(req.minute)
+        ? Math.max(0, Math.min(59, Math.trunc(req.minute)))
+        : 0
+    const day =
+      typeof req.day === 'number' && Number.isFinite(req.day) && req.day >= 1
+        ? Math.trunc(req.day)
+        : this.studioClock.day
+    const timeScale =
+      typeof req.timeScale === 'number' && Number.isFinite(req.timeScale)
+        ? Math.max(0.25, Math.min(120, req.timeScale))
+        : this.studioClock.timeScale
+
+    this.studioClock = { day, hour, minute, timeScale }
+    this.hasClockOverride = true
+    const worldClock = this.getWorldClockState()
+    if (worldClock.phase !== prevPhase && this.dvr.length > 0) {
+      this.dvr.recordEvent({
+        kind: 'schedule',
+        label: `World clock scrubbed to ${worldClock.clockLabel} (${worldClock.phase}, shops ${worldClock.shopsOpen ? 'open' : 'closed'})`,
+        clockLabel: worldClock.clockLabel,
+      })
+    }
+    return {
+      ok: true,
+      worldClock,
+      liveActors: this.collectLiveActors(undefined, 48),
+      status: this.getStatusSnapshot(),
+    }
+  }
+
+  private async scrubTimeline(frameIndex: number): Promise<StudioAuthorityReply> {
+    const t0 = performance.now()
+    const frame = this.dvr.peekKeyframe(frameIndex)
+    if (!frame) {
+      return {
+        ok: false,
+        code: 'KEYFRAME_OUT_OF_RANGE',
+        error: `DVR keyframe ${frameIndex} is out of range (0..${Math.max(0, this.dvr.length - 1)})`,
+      }
+    }
+
+    this.stopDvrAutoCapture()
+    if (!this.server.paused) {
+      await this.server.setPausedAsync({ id: this.nextCmdId(), type: 'pause' } as never)
+    }
+    this.simMode = 'paused'
+
+    const serverWithCkpt = this.server as unknown as {
+      validateCheckpoint?: (doc: unknown) => unknown
+      applyCheckpoint?: (candidate: unknown) => void
+    }
+    if (
+      frame.checkpointDoc &&
+      typeof serverWithCkpt.validateCheckpoint === 'function' &&
+      typeof serverWithCkpt.applyCheckpoint === 'function'
+    ) {
+      const candidate = serverWithCkpt.validateCheckpoint(frame.checkpointDoc)
+      serverWithCkpt.applyCheckpoint(candidate)
+    }
+    this.dvr.commitScrubIndex(frameIndex)
+
+    this.authoredEntities.clear()
+    for (const [k, v] of frame.authoredEntities) {
+      const copy: AuthoredStudioEntityRecord = {
+        ...v,
+        tile: [v.tile[0], v.tile[1]],
+        offset: [v.offset[0], v.offset[1]],
+        doc: structuredClone(v.doc),
+      }
+      this.authoredEntities.set(k, copy)
+      this.syncAuthoredEntityIntoWorld(copy)
+    }
+    this.deletedStockEntityIds.clear()
+    for (const id of frame.deletedStockIds) {
+      this.deletedStockEntityIds.add(id)
+      this.removeEntityFromWorld(id)
+    }
+    this.provokedEntityIds.clear()
+    for (const id of frame.hostileIds) this.provokedEntityIds.add(id)
+    this.previousActorHp.clear()
+    this.previousActorFleeing.clear()
+
+    this.studioClock = {
+      day: frame.worldClock.day,
+      hour: frame.worldClock.hour,
+      minute: frame.worldClock.minute,
+      timeScale: frame.worldClock.timeScale,
+    }
+    this.hasClockOverride = true
+    this.clockMinuteCarry = 0
+
+    this.server.mutationRevision = (this.server.mutationRevision ?? 0) + 1
+    this.server.publish(true)
+    const resetDurationMs = Math.round((performance.now() - t0) * 100) / 100
+    return {
+      ok: true,
+      resetDurationMs,
+      worldClock: this.getWorldClockState(),
+      liveActors: this.collectLiveActors(undefined, 48),
+      timeline: this.dvr.getSummary(),
+      status: this.getStatusSnapshot(),
+    }
+  }
+
+  private tuneAiPacket(packetId: number, patch: Record<string, unknown> | null): StudioAuthorityReply {
+    if (!Number.isInteger(packetId) || packetId < 0 || packetId > 4096) {
+      return { ok: false, code: 'INVALID_AI_PACKET_ID', error: 'packetId must be an integer in 0..4096' }
+    }
+    if (patch === null) {
+      this.liveAiPacketOverrides.delete(packetId)
+      this.liveDbOverrides.delete(`ai-packets:${packetId}`)
+    } else {
+      const existing = this.liveAiPacketOverrides.get(packetId) ?? null
+      const merged = applySparseOverridePatch(existing, patch)
+      if (merged) {
+        this.liveAiPacketOverrides.set(packetId, merged)
+        this.liveDbOverrides.set(`ai-packets:${packetId}`, structuredClone(merged))
+      } else {
+        this.liveAiPacketOverrides.delete(packetId)
+        this.liveDbOverrides.delete(`ai-packets:${packetId}`)
+      }
+    }
+
+    const effective = this.resolveEffectiveAiPacket(packetId)
+    // Hot-patch D17 door permission map on AuthorityServer when exposed as a mutable Map
+    const srvDoors = (this.server as unknown as { aiDoorPermissions?: Map<number, boolean> }).aiDoorPermissions
+    if (srvDoors instanceof Map) {
+      srvDoors.set(packetId, effective.canOpenDoors)
+    }
+
+    this.server.mutationRevision = (this.server.mutationRevision ?? 0) + 1
+    this.server.publish(true)
+    return { ok: true, status: this.getStatusSnapshot() }
+  }
+
+  private runAiSandboxAction(
+    req: Extract<StudioAuthorityRequest, { readonly type: 'editor:ai-sandbox' }>,
+  ): StudioAuthorityReply {
+    const clock = this.getWorldClockState()
+    if (req.action === 'spawn-dummy') {
+      const playerPose = this.getPlayerPose()
+      const tile: readonly [number, number] = req.tile
+        ? [Math.max(0, Math.trunc(req.tile[0])), Math.max(0, Math.trunc(req.tile[1]))]
+        : playerPose
+          ? [playerPose.tile[0] + 2, playerPose.tile[1]]
+          : [10, 10]
+      const dummyId = `DUMMY-${makeEntityUuid().slice(0, 8)}`
+      return this.spawnEntity({
+        type: 'editor:spawn-entity',
+        entityId: dummyId,
+        subType: 'Npc',
+        prototypeId: 17087,
+        tile,
+        rotation: 4,
+        doc: {
+          Base: {
+            id: dummyId,
+            type: 'Npc',
+            prototype: 17087,
+            location: [tile[0], tile[1]],
+            offset: [0, 0],
+            rotation: 4,
+            health: { points: 50, damage: 0 },
+            flags: [],
+          },
+          Critter: {
+            level: 3,
+            fatigue: { points: 40, damage: 0 },
+            attributes: { st: 8, cn: 8, dx: 8, be: 8, in: 8, wp: 8, pe: 9, ch: 8 },
+            alignment: 0,
+            flags: [],
+          },
+          Npc: {
+            aiPacket: 1,
+            faction: 0,
+            reactionBase: 50,
+            standpointDay: [tile[0], tile[1]],
+            standpointNight: [tile[0], tile[1]],
+            waypoints: [],
+          },
+        },
+      })
+    }
+
+    if (!req.entityId || !req.entityId.trim()) {
+      return { ok: false, code: 'MISSING_ENTITY_ID', error: `${req.action} requires entityId` }
+    }
+    const id = req.entityId.trim()
+    if (req.action === 'provoke') {
+      this.provokedEntityIds.add(id)
+      this.dvr.recordEvent({
+        kind: 'spotted',
+        actorId: id,
+        label: `Provoked ${id.slice(0, 10)} into combat aggro`,
+        clockLabel: clock.clockLabel,
+      })
+    } else if (req.action === 'calm') {
+      this.provokedEntityIds.delete(id)
+      this.dvr.recordEvent({
+        kind: 'schedule',
+        actorId: id,
+        label: `Cleared aggro on ${id.slice(0, 10)}`,
+        clockLabel: clock.clockLabel,
+      })
+    }
+    return {
+      ok: true,
+      liveActors: this.collectLiveActors(undefined, 48),
+      status: this.getStatusSnapshot(),
+    }
+  }
+
+  private probePathAndLos(
+    from: readonly [number, number],
+    to: readonly [number, number],
+    canOpenDoors: boolean,
+  ): StudioAuthorityReply {
+    const rawMap = this.server.map as unknown as StudioMutableMap | undefined
+    const checkEnt = (doc: Record<string, unknown> | undefined, subType: string): ProbeTileState | null => {
+      if (subType === 'Wall') return 'blocked'
+      if (subType === 'Portal') {
+        const portalComp = doc?.Portal as { flags?: unknown } | undefined
+        const baseComp = doc?.Base as { flags?: unknown } | undefined
+        const pFlags = Array.isArray(portalComp?.flags) ? (portalComp.flags as string[]) : []
+        const bFlags = Array.isArray(baseComp?.flags) ? (baseComp.flags as string[]) : []
+        if (pFlags.includes('Open') || bFlags.includes('NoBlock')) return 'walkable'
+        if (pFlags.includes('Locked') || pFlags.includes('Jammed') || pFlags.includes('MagicLocked')) {
+          return 'locked-door'
+        }
+        return 'unlocked-door'
+      }
+      return null
+    }
+
+    const authoredByTile = new Map<string, AuthoredStudioEntityRecord[]>()
+    for (const rec of this.authoredEntities.values()) {
+      const k = `${rec.tile[0]},${rec.tile[1]}`
+      const bucket = authoredByTile.get(k)
+      if (bucket) bucket.push(rec)
+      else authoredByTile.set(k, [rec])
+    }
+
+    const classifyTile = (tx: number, ty: number): ProbeTileState => {
+      if (tx < 0 || ty < 0) return 'blocked'
+      const authoredBucket = authoredByTile.get(`${tx},${ty}`)
+      if (authoredBucket) {
+        for (const rec of authoredBucket) {
+          const st = checkEnt(rec.doc, rec.subType)
+          if (st) return st
+        }
+      }
+      if (!rawMap) return 'walkable'
+      const sx = Math.floor(tx / Sector.Width)
+      const sy = Math.floor(ty / Sector.Height)
+      const sec = lookupMutableSector(rawMap, sx, sy)
+      if (!sec) return 'walkable'
+      const lx = tx % Sector.Width
+      const ly = ty % Sector.Height
+      const tile = sec.tiles?.[ly]?.[lx] as Record<string, unknown> | null | undefined
+      if (tile?.blocked === true) return 'blocked'
+
+      if (sec.entities) {
+        for (const [id, ent] of sec.entities) {
+          if (this.deletedStockEntityIds.has(id)) continue
+          const typed = ent as {
+            instanceData?: Record<string, unknown>
+            base?: { type?: string; location?: { x: number; y: number } }
+          }
+          if (Math.round(typed.base?.location?.x ?? -1) === tx && Math.round(typed.base?.location?.y ?? -1) === ty) {
+            const st = checkEnt(typed.instanceData, String(typed.base?.type ?? ''))
+            if (st) return st
+          }
+        }
+      }
+      return 'walkable'
+    }
+
+    const isOpaqueTile = (tx: number, ty: number): boolean => {
+      const state = classifyTile(tx, ty)
+      return state === 'blocked' || state === 'locked-door' || state === 'unlocked-door'
+    }
+
+    const probeReport = probeAStarAndLineOfSight({
+      from,
+      to,
+      canOpenDoors,
+      classifyTile,
+      isOpaqueTile,
+    })
+
+    return {
+      ok: true,
+      probeReport,
+      status: this.getStatusSnapshot(),
+    }
   }
 
   private reloadScript(scriptId: string, tsSource: string, dryRun = false): StudioAuthorityReply {

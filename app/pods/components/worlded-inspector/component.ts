@@ -9,6 +9,8 @@ import {
   type ComponentFieldSchema,
   type EditorController,
   type EditorSelection,
+  type EditorStateSnapshot,
+  type NpcAiDecisionExplanation,
 } from '@openarcanum/agate/browser'
 import template from './layout.hbs'
 
@@ -69,9 +71,11 @@ class WorldedInspectorComponent extends Component {
 
   declare controller: EditorController
   declare selection: EditorSelection | null
+  declare snapshot?: EditorStateSnapshot | null
   declare availableMaps: readonly string[]
   declare onOpenScript?: (scriptId: string) => void
   declare onOpenDialogue?: (dialogueId: string) => void
+  declare onOpenAiPacket?: (packetId: number) => void
 
   collapsedSections: Record<string, boolean> = {}
   showRawJson = false
@@ -81,6 +85,12 @@ class WorldedInspectorComponent extends Component {
   @computed('selection')
   get isEntity(): boolean {
     return this.selection?.kind === 'entity'
+  }
+
+  @computed('selection', 'snapshot.selectedAiExplanation')
+  get aiExplanation(): NpcAiDecisionExplanation | null {
+    if (this.selection?.kind !== 'entity') return null
+    return this.snapshot?.selectedAiExplanation ?? null
   }
 
   @computed('selection')
@@ -364,6 +374,22 @@ class WorldedInspectorComponent extends Component {
   jumpToDialogue(dialogueId: string): void {
     const clean = dialogueId.trim() || '01000praetor'
     this.onOpenDialogue?.(clean)
+  }
+
+  @action
+  openAiTunerForSelection(): void {
+    const pktId = this.aiExplanation?.packetId ?? 0
+    this.onOpenAiPacket?.(pktId)
+  }
+
+  @action
+  probePathFromSelection(): void {
+    if (!this.selection) return
+    this.controller?.setTool('path-los-probe')
+    void this.controller?.probePathAndLos(
+      [this.selection.tileX, this.selection.tileY],
+      [this.selection.tileX + 4, this.selection.tileY],
+    )
   }
 
   @action

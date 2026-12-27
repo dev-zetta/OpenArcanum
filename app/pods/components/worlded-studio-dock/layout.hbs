@@ -10,6 +10,7 @@
         <button type="button" class="oa-we-btn {{if this.isDatabase 'is-active'}}" data-we-dock-tab="database" {{on "click" (fn this.switchDock "database")}}>🗄 Database</button>
         <button type="button" class="oa-we-btn {{if this.isScripts 'is-active'}}" data-we-dock-tab="scripts" {{on "click" (fn this.switchDock "scripts")}}>📜 Scripts (.ts)</button>
         <button type="button" class="oa-we-btn {{if this.isDialogues 'is-active'}}" data-we-dock-tab="dialogues" {{on "click" (fn this.switchDock "dialogues")}}>💬 Dialogues &amp; Quests</button>
+        <button type="button" class="oa-we-btn {{if this.isAi 'is-active'}}" data-we-dock-tab="ai" {{on "click" (fn this.switchDock "ai")}}>🧠 AI &amp; Perception</button>
         <button type="button" class="oa-we-btn {{if this.isAssets 'is-active'}}" data-we-dock-tab="assets" {{on "click" (fn this.switchDock "assets")}}>🎨 Assets &amp; Audio</button>
         <button type="button" class="oa-we-btn {{if this.isGit 'is-active'}}" data-we-dock-tab="git" {{on "click" (fn this.switchDock "git")}}>⎇ Git History</button>
         <button type="button" class="oa-we-btn {{if this.isMods 'is-active'}}" data-we-dock-tab="mods" {{on "click" (fn this.switchDock "mods")}}>📦 Mod Manager</button>
@@ -209,6 +210,136 @@
           </div>
         </div>
       {{/if}}
+    {{/if}}
+
+    {{!-- 3B. AI & PERCEPTION STUDIO (17-PARAM TROIKA AI_PARAMS + LIVE ENCOUNTER SANDBOX) --}}
+    {{#if this.isAi}}
+      <div class="oa-we-studio-split">
+        <div class="oa-we-studio-sidebar">
+          <input
+            type="search"
+            class="oa-we-input"
+            placeholder="Filter AI packets (#id, guard, mage)..."
+            value={{this.aiSearch}}
+            {{on "input" this.onAiSearchInput}}
+          />
+          <div class="oa-we-catalog-list" data-we-ai-packet-list="true">
+            {{#each this.filteredAiPackets as |pkt|}}
+              <button
+                type="button"
+                class="oa-we-catalog-item {{if pkt.isSelected 'is-selected'}}"
+                data-we-ai-packet={{pkt.id}}
+                title={{pkt.description}}
+                {{on "click" (fn this.selectAiPacket pkt.id)}}
+              >
+                <span class="oa-we-cat-name">#{{pkt.id}} {{pkt.name}}</span>
+                <small>{{pkt.category}}</small>
+              </button>
+            {{else}}
+              <div class="oa-we-muted">No matching AI packets.</div>
+            {{/each}}
+          </div>
+
+          <div class="oa-we-comp-card">
+            <div class="oa-we-comp-hdr">Clone Custom AI Packet</div>
+            <div class="oa-we-ref-row">
+              <input type="number" min="1" class="oa-we-input" style="max-width:68px;" value={{this.cloneAiPacketId}} aria-label="New Packet ID" {{on "input" (fn this.updateTextField "cloneAiPacketId")}} />
+              <input type="text" class="oa-we-input" placeholder="Packet Name" value={{this.cloneAiPacketName}} {{on "input" (fn this.updateTextField "cloneAiPacketName")}} />
+            </div>
+            <button type="button" class="oa-we-btn" data-we-clone-ai-packet="true" {{on "click" this.cloneCurrentAiPacket}}>⧉ Clone to Mod Override</button>
+          </div>
+        </div>
+
+        <div class="oa-we-studio-main" style="overflow-y:auto;">
+          <div class="oa-we-actions-row" style="flex-wrap:wrap;gap:6px;">
+            <strong>Packet #{{this.activeAiPacket.id}}</strong>
+            <input
+              type="text"
+              class="oa-we-input"
+              style="max-width:210px;"
+              value={{this.activeAiPacket.name}}
+              aria-label="AI Packet Name"
+              {{on "change" this.onUpdateAiPacketName}}
+            />
+            <span class="oa-we-badge">{{this.activeAiPacket.category}}</span>
+            <button type="button" class="oa-we-btn oa-we-btn--accent" style="margin-left:auto;" {{on "click" this.assignAiPacketToSelectedNpc}}>
+              👤 Assign to Selected NPC
+            </button>
+            <button type="button" class="oa-we-btn" {{on "click" this.revertCurrentAiPacket}}>↺ Reset Vanilla</button>
+          </div>
+
+          {{!-- Live AI Decision Explainer & 1-Click Encounter Sandbox --}}
+          <div class="oa-we-ai-explainer" data-we-ai-explainer="true">
+            <div class="oa-we-actions-row" style="flex-wrap:wrap;gap:6px;">
+              <strong>⚡ Live Decision Explainer:</strong>
+              <span class="oa-we-badge {{if this.activeAiDecisionPreview.kosTriggered 'is-err' 'is-ok'}}">
+                {{this.activeAiDecisionPreview.headlineIntent}}
+              </span>
+              <span class="oa-we-badge">Sight {{this.activeAiDecisionPreview.effectiveSightTiles}}t (5-octant)</span>
+              <span class="oa-we-badge">Hearing {{this.activeAiDecisionPreview.hearingRadiusTiles}}t</span>
+              <div class="oa-we-actions-row" style="margin-left:auto;">
+                <button type="button" class="oa-we-mini-btn {{if this.snapshot.liveDockedActive 'is-on'}}" {{on "click" this.toggleLiveSimFromAiDock}}>
+                  {{if this.snapshot.liveDockedActive "⏸ Live Sim ON" "⚡ Start Live Sim"}}
+                </button>
+                <button type="button" class="oa-we-mini-btn" data-we-ai-sandbox="spawn-dummy" {{on "click" (fn this.triggerAiSandbox "spawn-dummy")}}>🎯 Spawn Dummy</button>
+                <button type="button" class="oa-we-mini-btn" data-we-ai-sandbox="provoke" {{on "click" (fn this.triggerAiSandbox "provoke")}}>⚔ Provoke</button>
+                <button type="button" class="oa-we-mini-btn" data-we-ai-sandbox="calm" {{on "click" (fn this.triggerAiSandbox "calm")}}>🕊 Calm</button>
+              </div>
+            </div>
+            <ul class="oa-we-ai-reasons">
+              {{#each this.activeAiDecisionPreview.reasons as |reason|}}
+                <li>{{reason}}</li>
+              {{/each}}
+            </ul>
+          </div>
+
+          {{!-- 17-Parameter Troika ai_params Grouped Sliders & Toggles --}}
+          <div class="oa-we-ai-groups-grid">
+            {{#each this.aiFieldGroupsView as |grp|}}
+              <div class="oa-we-comp-card" data-we-ai-group={{grp.id}}>
+                <div class="oa-we-comp-hdr">{{grp.title}}</div>
+                {{#each grp.fields as |fld|}}
+                  <div class="oa-we-ai-field" data-we-ai-field={{fld.key}} title={{fld.hint}}>
+                    <div class="oa-we-ai-field-lbl">
+                      <code>{{fld.code}}</code>
+                      <span>{{fld.label}}</span>
+                      {{#if fld.unit}}<small>({{fld.unit}})</small>{{/if}}
+                    </div>
+                    {{#if fld.isBoolean}}
+                      <label class="oa-we-inline-lbl">
+                        <input
+                          type="checkbox"
+                          checked={{fld.boolValue}}
+                          {{on "change" (fn this.onTuneAiBoolField fld.key)}}
+                        />
+                        <span>{{if fld.boolValue "Enabled" "Disabled"}}</span>
+                      </label>
+                    {{else}}
+                      <div class="oa-we-ai-slider-wrap">
+                        <input
+                          type="range"
+                          min={{fld.min}}
+                          max={{fld.max}}
+                          value={{fld.numValue}}
+                          {{on "input" (fn this.onTuneAiNumberField fld.key)}}
+                        />
+                        <input
+                          type="number"
+                          class="oa-we-input oa-we-ai-num"
+                          min={{fld.min}}
+                          max={{fld.max}}
+                          value={{fld.numValue}}
+                          {{on "change" (fn this.onTuneAiNumberField fld.key)}}
+                        />
+                      </div>
+                    {{/if}}
+                  </div>
+                {{/each}}
+              </div>
+            {{/each}}
+          </div>
+        </div>
+      </div>
     {{/if}}
 
     {{!-- 4. CUSTOM 2D ART ATLAS, PORTRAIT & AUDIO IMPORTER --}}

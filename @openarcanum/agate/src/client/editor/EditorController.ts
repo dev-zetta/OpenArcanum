@@ -1,18 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Sector, { type Tile } from '../../shared/map/Sector'
 import {
+  BUILTIN_AI_PACKET_PRESETS,
+  buildMergedAiPacketCatalog,
+  computeCritterSightFan,
+  evaluateWorldClockPhase,
+  explainNpcAiDecision,
+  probeAStarAndLineOfSight,
+  type ArcanumAiPacketRecord,
+  type NpcAiDecisionExplanation,
+  type PathLosProbeResult,
+  type ProbeTileState,
+} from '../../shared/editor/AiPacketCatalog'
+import {
   buildSafeSpriteThumbnailUrl,
   humanizeArcanumTileName,
   humanizeFallbackResourceName,
   resolveCritterFallbackThumbnail,
 } from '../../shared/editor/EditorCatalogHumanizer'
 import { solveWallNeighborhood } from '../../shared/editor/WallAutoJunction'
-import type { StudioAuthorityReply, StudioAuthorityRequest, StudioSimMode } from '../../shared/editor/StudioProtocol'
+import type {
+  StudioAuthorityReply,
+  StudioAuthorityRequest,
+  StudioLiveActorTelemetry,
+  StudioSimMode,
+  StudioTimelineSummary,
+  StudioWorldClockState,
+} from '../../shared/editor/StudioProtocol'
 import type { ActiveModDescriptor } from '../../shared/modules/ModuleManifest'
-import type { SparseOverrideDomain } from '../../shared/modules/DatabaseOverrideMerger'
+import { buildSparseOverridePath, type SparseOverrideDomain } from '../../shared/modules/DatabaseOverrideMerger'
 import { EditorCommandStack, type EditorCommand } from './EditorCommandStack'
 import { executeEditorAutomationTool } from './EditorAutomationDispatcher'
-import { EditorOverlayLayer, type OverlayGhostPreview, type OverlayTileProjector } from './EditorOverlayLayer'
+import {
+  EditorOverlayLayer,
+  type OverlayGhostPreview,
+  type OverlaySightFanInput,
+  type OverlayTileProjector,
+} from './EditorOverlayLayer'
 import {
   createDefaultMapSettings,
   createDefaultViewOptions,
@@ -267,7 +291,7 @@ function sanitizePlainJsonValue(val: unknown, depth = 0): unknown {
     if (proto !== Object.prototype && proto !== null) return undefined
     const out: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
-      if (k === 'location' || k === 'sprite') continue
+      if (k === 'location' || k === 'sprite' || k === '__proto__' || k === 'constructor' || k === 'prototype') continue
       const cleaned = sanitizePlainJsonValue(v, depth + 1)
       if (cleaned !== undefined) out[k] = cleaned
     }
@@ -390,6 +414,28 @@ export class EditorController {
   private hudWasHiddenBeforeEditor = false
   private pieSavedCamera: { x: number; y: number; zoom: number } | null = null
 
+  private worldClock: StudioWorldClockState = {
+    day: 1,
+    hour: 12,
+    minute: 0,
+    timeScale: 1,
+    ...evaluateWorldClockPhase(12, 0),
+  }
+  private timeline: StudioTimelineSummary | null = null
+  private liveActors: StudioLiveActorTelemetry[] = []
+  private selectedAiExplanation: NpcAiDecisionExplanation | null = null
+  private selectedAiExplanationEntityId: string | null = null
+  private rawAiParamsCache: unknown = null
+  private aiPacketCatalog: ArcanumAiPacketRecord[] = [...BUILTIN_AI_PACKET_PRESETS]
+  private aiPacketOverrides = new Map<number, Record<string, unknown>>()
+  private probeStartTile: [number, number] | null = null
+  private probeReport: PathLosProbeResult | null = null
+  private livePollTimer: ReturnType<typeof setInterval> | null = null
+  private livePollInFlight = false
+  private livePollEpoch = 0
+  private lastTelemetrySignature = ''
+  private lastTimelineEventSeq = 0
+
   private isPainting = false
   private isPanning = false
   private isDraggingEntity = false
@@ -436,14 +482,44 @@ export class EditorController {
     return this.bindings.getDesktopEditor()
   }
 
-  private async sendAuthority(req: StudioAuthorityRequest): Promise<StudioAuthorityReply | null> {
+  private async sendAuthority(
+    req: StudioAuthorityRequest,
+    options?: { readonly applyTelemetry?: boolean },
+  ): Promise<StudioAuthorityReply | null> {
     const bridge = this.bindings.getDesktopEditor()
     if (!bridge?.studioAuthority) return null
     try {
       const reply = await bridge.studioAuthority(req)
+      if (options?.applyTelemetry === false) {
+        return reply
+      }
       if (reply?.status) {
         this.hasBaseline = reply.status.hasBaseline
         this.simMode = reply.status.simMode
+        if (reply.status.worldClock) {
+          this.worldClock = reply.status.worldClock
+        }
+      }
+      if (reply?.worldClock) {
+        this.worldClock = reply.worldClock
+      }
+      if (reply?.timeline) {
+        this.timeline = reply.timeline
+        const events = reply.timeline.events
+        if (events.length > 0) {
+          this.lastTimelineEventSeq = Math.max(this.lastTimelineEventSeq, events[events.length - 1]!.seq)
+        }
+      }
+      if (reply?.liveActors) {
+        this.liveActors = [...reply.liveActors]
+      }
+      if (reply?.selectedAiExplanation !== undefined) {
+        this.selectedAiExplanation = reply.selectedAiExplanation
+        this.selectedAiExplanationEntityId =
+          req.type === 'studio:poll-live-telemetry' ? (req.selectedEntityId ?? null) : (this.selection?.id ?? null)
+      }
+      if (reply?.probeReport) {
+        this.probeReport = reply.probeReport
       }
       return reply
     } catch {
@@ -483,9 +559,15 @@ export class EditorController {
 
   getSnapshot(): EditorStateSnapshot {
     const [tx, ty] = this.cursorTile
+    const currentEntityId = this.selection?.kind === 'entity' ? (this.selection.id ?? null) : null
+    const selectedExplanation =
+      currentEntityId && this.selectedAiExplanationEntityId === currentEntityId
+        ? (this.selectedAiExplanation ?? this.computeLocalAiExplanation())
+        : this.computeLocalAiExplanation()
     return {
       active: this.active,
       pieActive: this.pieActive,
+      liveDockedActive: this.active && this.simMode === 'live-docked',
       simMode: this.simMode,
       hasBaseline: this.hasBaseline,
       activeModId: this.activeModId,
@@ -531,6 +613,24 @@ export class EditorController {
       statusMessage: this.statusMessage,
       diagnostics: [...this.diagnostics],
       contextMenu: this.contextMenu,
+      worldClock: {
+        ...this.worldClock,
+        outdoorAmbientRgb: [
+          this.worldClock.outdoorAmbientRgb[0],
+          this.worldClock.outdoorAmbientRgb[1],
+          this.worldClock.outdoorAmbientRgb[2],
+        ],
+        indoorAmbientRgb: [
+          this.worldClock.indoorAmbientRgb[0],
+          this.worldClock.indoorAmbientRgb[1],
+          this.worldClock.indoorAmbientRgb[2],
+        ],
+      },
+      timeline: this.timeline,
+      liveActors: [...this.liveActors],
+      selectedAiExplanation: selectedExplanation,
+      probeStartTile: this.probeStartTile ? [this.probeStartTile[0], this.probeStartTile[1]] : null,
+      probeReport: this.probeReport,
     }
   }
 
@@ -546,6 +646,7 @@ export class EditorController {
       const maps = await bridge.listMaps()
       this.availableMaps = [...maps]
       await this.loadMapSettingsFromWorkspace()
+      await this.loadAiPacketCatalog(false)
     } catch {
       /* optional in browser-only unit fixtures */
     }
@@ -719,6 +820,7 @@ export class EditorController {
 
   async enterEditorMode(): Promise<void> {
     if (this.active) return
+    this.stopLiveTelemetryLoop()
     this.active = true
     this.pieActive = false
     this.simMode = 'paused'
@@ -733,6 +835,8 @@ export class EditorController {
       if (client?.setPaused) {
         await client.setPaused(true).catch(() => {})
       }
+    } else {
+      await this.pollLiveTelemetryOnce(true)
     }
 
     this.attachToScene()
@@ -743,6 +847,7 @@ export class EditorController {
 
   async exitEditorMode(): Promise<void> {
     if (!this.active && !this.pieActive) return
+    this.stopLiveTelemetryLoop()
     this.active = false
     this.pieActive = false
     this.simMode = 'playtest'
@@ -776,11 +881,589 @@ export class EditorController {
   }
 
   async stepSimulationTick(): Promise<void> {
+    this.stopLiveTelemetryLoop()
     const reply = await this.sendAuthority({ type: 'studio:set-sim-mode', mode: 'step' })
+    await this.pollLiveTelemetryOnce(false)
     this.statusMessage = reply?.ok
       ? `Stepped 1 authoritative tick (rev ${reply.status?.revision ?? 0})`
       : 'Stepped simulation tick'
     this.emit()
+  }
+
+  /**
+   * Toggles Docked Live-Simulation Mode (`simMode = 'live-docked'`):
+   * AuthorityServer ticks live while WorldEd Studio docks, Inspector, Timeline, and AI cones remain interactive.
+   */
+  async toggleLiveDockedSimulation(forceEnable?: boolean): Promise<StudioSimMode> {
+    if (!this.active && !this.pieActive) {
+      await this.enterEditorMode()
+    }
+    if (this.pieActive) {
+      await this.stopPlayInEditor(false)
+    }
+    const enable = forceEnable !== undefined ? forceEnable : this.simMode !== 'live-docked'
+    if (enable) {
+      if (!this.hasBaseline) {
+        await this.sendAuthority({ type: 'studio:snapshot-baseline' })
+      }
+      this.active = true
+      this.pieActive = false
+      this.simMode = 'live-docked'
+      const reply = await this.sendAuthority({ type: 'studio:set-sim-mode', mode: 'live-docked' })
+      if (this.disposed || !this.active || this.simMode !== 'live-docked') {
+        this.stopLiveTelemetryLoop()
+        return this.simMode
+      }
+      if (!reply) {
+        await this.getClient()
+          ?.setPaused?.(false)
+          .catch(() => {})
+      }
+      if (this.disposed || !this.active || this.simMode !== 'live-docked') {
+        this.stopLiveTelemetryLoop()
+        return this.simMode
+      }
+      this.startLiveTelemetryLoop()
+      await this.pollLiveTelemetryOnce(true)
+      this.statusMessage = '⚡ Live Docked Sim active — edit tiles, AI & clock live (Shift+F5 resets baseline)'
+    } else {
+      this.stopLiveTelemetryLoop()
+      this.simMode = 'paused'
+      const reply = await this.sendAuthority({ type: 'studio:set-sim-mode', mode: 'paused' })
+      if (!reply) {
+        await this.getClient()
+          ?.setPaused?.(true)
+          .catch(() => {})
+      }
+      await this.pollLiveTelemetryOnce(false)
+      this.statusMessage = 'Paused Live Docked Simulation'
+    }
+    this.emit()
+    return this.simMode
+  }
+
+  private startLiveTelemetryLoop(): void {
+    this.stopLiveTelemetryLoop()
+    this.livePollTimer = setInterval(() => {
+      if (this.disposed || !this.active || this.simMode !== 'live-docked') {
+        this.stopLiveTelemetryLoop()
+        return
+      }
+      void this.pollLiveTelemetryOnce(true)
+    }, 100)
+  }
+
+  private stopLiveTelemetryLoop(): void {
+    this.livePollEpoch++
+    if (this.livePollTimer !== null) {
+      clearInterval(this.livePollTimer)
+      this.livePollTimer = null
+    }
+    this.livePollInFlight = false
+  }
+
+  async refreshLiveTelemetry(): Promise<void> {
+    await this.pollLiveTelemetryOnce(false)
+  }
+
+  private async pollLiveTelemetryOnce(emitOnDirty: boolean): Promise<void> {
+    if (this.livePollInFlight || this.disposed) return
+    const bridge = this.bindings.getDesktopEditor()
+    if (!bridge?.studioAuthority) return
+    const pollEpoch = this.livePollEpoch
+    this.livePollInFlight = true
+    try {
+      const selectedId = this.selection?.kind === 'entity' ? this.selection.id : undefined
+      const reply = await this.sendAuthority(
+        {
+          type: 'studio:poll-live-telemetry',
+          selectedEntityId: selectedId,
+          centerTile: this.cursorTile,
+          radiusTiles: 44,
+          sinceEventSeq: this.lastTimelineEventSeq,
+        },
+        { applyTelemetry: false },
+      )
+      if (!reply?.ok || this.disposed || pollEpoch !== this.livePollEpoch) return
+
+      if (reply.status) {
+        this.hasBaseline = reply.status.hasBaseline
+        this.simMode = reply.status.simMode
+        if (reply.status.worldClock) this.worldClock = reply.status.worldClock
+      }
+      if (reply.worldClock) this.worldClock = reply.worldClock
+      if (reply.timeline) {
+        this.timeline = reply.timeline
+        const events = reply.timeline.events
+        if (events.length > 0) {
+          this.lastTimelineEventSeq = Math.max(this.lastTimelineEventSeq, events[events.length - 1]!.seq)
+        }
+      }
+      if (reply.liveActors) this.liveActors = [...reply.liveActors]
+      if (reply.selectedAiExplanation !== undefined) {
+        this.selectedAiExplanation = reply.selectedAiExplanation
+        this.selectedAiExplanationEntityId = selectedId ?? null
+      }
+
+      // Keep selected entity gizmo locked onto live moving NPC coordinates
+      if (selectedId && reply.liveActors) {
+        const liveSel = reply.liveActors.find(a => a.entityId === selectedId)
+        if (liveSel && this.selection?.id === selectedId) {
+          this.selection = {
+            ...this.selection,
+            tileX: liveSel.tile[0],
+            tileY: liveSel.tile[1],
+            sectorX: Math.floor(liveSel.tile[0] / Sector.Width),
+            sectorY: Math.floor(liveSel.tile[1] / Sector.Height),
+            rotation: liveSel.rotation,
+          }
+        }
+      }
+
+      const actorSig = this.liveActors
+        .slice(0, 24)
+        .map(a => `${a.entityId}:${a.tile[0]},${a.tile[1]}:${a.rotation}:${a.hp}:${a.aiIntent}`)
+        .join(';')
+      const sig = [
+        reply.status?.revision ?? 0,
+        this.worldClock.clockLabel,
+        this.timeline?.keyframeCount ?? 0,
+        this.timeline?.currentFrameIndex ?? -1,
+        this.selectedAiExplanation?.headlineIntent ?? '',
+        actorSig,
+      ].join('|')
+
+      if (sig !== this.lastTelemetrySignature) {
+        this.lastTelemetrySignature = sig
+        if (emitOnDirty) {
+          this.emit()
+        }
+      }
+    } finally {
+      if (pollEpoch === this.livePollEpoch) {
+        this.livePollInFlight = false
+      }
+    }
+  }
+
+  async setWorldClock(hour: number, minute = 0, timeScale?: number): Promise<StudioWorldClockState> {
+    const h = ((Math.trunc(hour) % 24) + 24) % 24
+    const m = Math.max(0, Math.min(59, Math.trunc(minute)))
+    const scale =
+      typeof timeScale === 'number' && Number.isFinite(timeScale)
+        ? Math.max(0, Math.min(120, timeScale))
+        : this.worldClock.timeScale
+    const evaluated = evaluateWorldClockPhase(h, m)
+    this.worldClock = {
+      day: this.worldClock.day,
+      hour: h,
+      minute: m,
+      timeScale: scale,
+      ...evaluated,
+    }
+    this.previewMapSettingsLive({
+      outdoorAmbientRgb: evaluated.outdoorAmbientRgb,
+      indoorAmbientRgb: evaluated.indoorAmbientRgb,
+      dayPhase: evaluated.phase,
+    })
+
+    const reply = await this.sendAuthority({
+      type: 'studio:set-world-clock',
+      hour: h,
+      minute: m,
+      day: this.worldClock.day,
+      timeScale: scale,
+    })
+    if (reply?.worldClock) {
+      this.worldClock = reply.worldClock
+    }
+    await this.pollLiveTelemetryOnce(false)
+    this.statusMessage = `World Clock → ${this.worldClock.clockLabel} (${this.worldClock.phase.toUpperCase()} · Shops ${this.worldClock.shopsOpen ? 'OPEN' : 'CLOSED'})`
+    this.emit()
+    return this.worldClock
+  }
+
+  async refreshTimeline(): Promise<StudioTimelineSummary | null> {
+    await this.sendAuthority({ type: 'studio:get-timeline' })
+    this.emit()
+    return this.timeline
+  }
+
+  async scrubTimeline(frameIndex: number): Promise<StudioTimelineSummary | null> {
+    const targetIdx = Math.max(0, Math.trunc(frameIndex))
+    this.stopLiveTelemetryLoop()
+    const reply = await this.sendAuthority({
+      type: 'studio:scrub-timeline',
+      frameIndex: targetIdx,
+    })
+    if (reply?.worldClock) {
+      this.previewMapSettingsLive({
+        outdoorAmbientRgb: reply.worldClock.outdoorAmbientRgb,
+        indoorAmbientRgb: reply.worldClock.indoorAmbientRgb,
+        dayPhase: reply.worldClock.phase,
+      })
+    }
+    if (this.selection?.kind === 'entity' && this.selection.id && reply?.liveActors) {
+      const match = reply.liveActors.find(a => a.entityId === this.selection?.id)
+      if (match) {
+        this.selection = {
+          ...this.selection,
+          tileX: match.tile[0],
+          tileY: match.tile[1],
+          sectorX: Math.floor(match.tile[0] / Sector.Width),
+          sectorY: Math.floor(match.tile[1] / Sector.Height),
+          rotation: match.rotation,
+        }
+      }
+    }
+    this.statusMessage = reply?.ok
+      ? `⏪ Scrubbed DVR to frame #${this.timeline?.currentFrameIndex ?? targetIdx} (${this.worldClock.clockLabel}${reply.resetDurationMs !== undefined ? `, ${reply.resetDurationMs} ms` : ''})`
+      : `DVR frame #${targetIdx} unavailable`
+    this.emit()
+    return this.timeline
+  }
+
+  async loadAiPacketCatalog(emitAfter = true): Promise<readonly ArcanumAiPacketRecord[]> {
+    const bridge = this.bindings.getDesktopEditor()
+    if (bridge) {
+      try {
+        if (!this.rawAiParamsCache) {
+          this.rawAiParamsCache = await bridge.readJson('rules/ai_params.json')
+        }
+        const candidateIds = new Set<number>(BUILTIN_AI_PACKET_PRESETS.map(p => p.id))
+        const rawArr = (this.rawAiParamsCache as { ai_params?: unknown } | null)?.ai_params
+        if (Array.isArray(rawArr)) {
+          for (const item of rawArr) {
+            const id = (item as { id?: unknown } | null)?.id
+            if (typeof id === 'number' && Number.isInteger(id) && id >= 0 && id <= 4096) {
+              candidateIds.add(id)
+            }
+          }
+        }
+        const customIdx = await bridge.readJson<{ customIds?: unknown }>('db-overrides/ai-packets/_index.json')
+        if (Array.isArray(customIdx?.customIds)) {
+          for (const id of customIdx.customIds) {
+            if (typeof id === 'number' && Number.isInteger(id) && id >= 0 && id <= 4096) {
+              candidateIds.add(id)
+            }
+          }
+        }
+        for (const pid of candidateIds) {
+          if (this.aiPacketOverrides.has(pid)) continue
+          const ov = await bridge.readJson<Record<string, unknown>>(buildSparseOverridePath('ai-packets', String(pid)))
+          if (ov && typeof ov === 'object') {
+            this.aiPacketOverrides.set(pid, ov)
+          }
+        }
+      } catch {
+        /* optional in browser-only unit fixtures */
+      }
+    }
+    this.aiPacketCatalog = buildMergedAiPacketCatalog(this.rawAiParamsCache, this.aiPacketOverrides)
+    this.selectedAiExplanation = this.computeLocalAiExplanation()
+    if (emitAfter) this.emit()
+    return this.aiPacketCatalog
+  }
+
+  getAiPacketCatalog(): readonly ArcanumAiPacketRecord[] {
+    return this.aiPacketCatalog
+  }
+
+  getAiPacketById(packetId: number): ArcanumAiPacketRecord {
+    return (
+      this.aiPacketCatalog.find(p => p.id === packetId) ??
+      BUILTIN_AI_PACKET_PRESETS.find(p => p.id === packetId) ??
+      BUILTIN_AI_PACKET_PRESETS[0]!
+    )
+  }
+
+  async tuneAiPacket(
+    packetId: number,
+    patch: Partial<ArcanumAiPacketRecord> | Record<string, unknown> | null,
+  ): Promise<ArcanumAiPacketRecord> {
+    if (!Number.isFinite(packetId) || Math.trunc(packetId) < 0 || Math.trunc(packetId) > 4096) {
+      throw new Error('AI Packet ID must be an integer in 0..4096')
+    }
+    const cleanId = Math.trunc(packetId)
+    const relPath = buildSparseOverridePath('ai-packets', String(cleanId))
+    const prevPatch = this.aiPacketOverrides.has(cleanId) ? structuredClone(this.aiPacketOverrides.get(cleanId)!) : null
+    const cleanedPatchObj =
+      patch === null ? null : (sanitizePlainJsonValue(patch) as Record<string, unknown> | undefined)
+    const nextPatch =
+      patch === null
+        ? null
+        : {
+            ...(prevPatch ?? {}),
+            ...(cleanedPatchObj ?? {}),
+            id: cleanId,
+          }
+
+    let pendingAuth: Promise<StudioAuthorityReply | null> = Promise.resolve(null)
+    const applyPacketOverride = (targetPatch: Record<string, unknown> | null) => {
+      if (targetPatch === null) {
+        this.aiPacketOverrides.delete(cleanId)
+      } else {
+        this.aiPacketOverrides.set(cleanId, structuredClone(targetPatch))
+      }
+      this.aiPacketCatalog = buildMergedAiPacketCatalog(this.rawAiParamsCache, this.aiPacketOverrides)
+      this.pendingDbOverrides.set(`ai-packets:${cleanId}`, {
+        domain: 'ai-packets',
+        recordKey: String(cleanId),
+        relPath,
+        patch: targetPatch,
+      })
+      const customIds = [...this.aiPacketOverrides.keys()].sort((a, b) => a - b)
+      this.pendingDbOverrides.set('ai-packets:_index', {
+        domain: 'ai-packets',
+        recordKey: '_index',
+        relPath: 'db-overrides/ai-packets/_index.json',
+        patch: customIds.length > 0 ? { customIds } : null,
+      })
+      pendingAuth = this.sendAuthority({
+        type: 'editor:tune-ai-packet',
+        packetId: cleanId,
+        patch: targetPatch,
+      })
+      this.selectedAiExplanation = this.computeLocalAiExplanation()
+      if (this.probeStartTile && this.probeReport) {
+        this.probeReport = this.computeLocalPathProbe(
+          this.probeReport.from,
+          this.probeReport.to,
+          this.getSelectedNpcCanOpenDoors(),
+        )
+      }
+    }
+
+    this.commands.execute({
+      id: `tune-ai-${cleanId}-${Date.now()}-${++this.cmdSeq}`,
+      label: nextPatch ? `Tune AI Packet #${cleanId}` : `Reset AI Packet #${cleanId}`,
+      dirtyPaths: [relPath],
+      execute: () => applyPacketOverride(nextPatch),
+      undo: () => applyPacketOverride(prevPatch),
+    })
+    const authReply = await pendingAuth
+    if (authReply && !authReply.ok) {
+      this.commands.undo()
+      await pendingAuth
+      throw new Error(authReply.error ?? `Authority rejected AI Packet #${cleanId}`)
+    }
+
+    const updated = this.getAiPacketById(cleanId)
+    this.selectedAiExplanation = this.computeLocalAiExplanation()
+    this.statusMessage = nextPatch
+      ? `Tuned AI Packet #${cleanId} (${updated.name} · D1=${updated.fleeWhenHealthBelowPercent}% · D17=${updated.canOpenDoors ? 'Doors ON' : 'Doors OFF'})`
+      : `Reverted AI Packet #${cleanId} to vanilla`
+    this.emit()
+    return updated
+  }
+
+  async runAiSandboxAction(
+    action: 'spawn-dummy' | 'provoke' | 'calm',
+    entityId?: string,
+    tile?: readonly [number, number],
+  ): Promise<boolean> {
+    const targetEntityId = entityId ?? (this.selection?.kind === 'entity' ? this.selection.id : undefined)
+    const targetTile: readonly [number, number] = tile ?? [this.cursorTile[0] + 2, this.cursorTile[1]]
+    const reply = await this.sendAuthority({
+      type: 'editor:ai-sandbox',
+      action,
+      entityId: targetEntityId,
+      tile: targetTile,
+    })
+    const ok = Boolean(reply?.ok)
+    if (ok) {
+      await this.pollLiveTelemetryOnce(false)
+      this.statusMessage =
+        action === 'spawn-dummy'
+          ? `Spawned AI Combat Test Dummy at [${targetTile[0]}, ${targetTile[1]}]`
+          : action === 'provoke'
+            ? `Provoked ${targetEntityId ?? 'selected NPC'} into live combat evaluation`
+            : `Calmed ${targetEntityId ?? 'NPCs'} & cleared encounter hostility`
+    } else {
+      this.statusMessage = reply?.error ?? `AI sandbox "${action}" requires a connected Studio Authority session`
+    }
+    this.emit()
+    return ok
+  }
+
+  private getSelectedNpcPacketId(): number {
+    if (!this.selection || this.selection.kind !== 'entity') return 0
+    const liveMatch = this.selection.id ? this.liveActors.find(a => a.entityId === this.selection?.id) : undefined
+    if (liveMatch) return liveMatch.aiPacketId
+    const npc = this.selection.data.Npc as { aiPacket?: unknown; aiData?: unknown } | undefined
+    const raw = npc?.aiPacket ?? npc?.aiData ?? 0
+    return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.trunc(raw)) : 0
+  }
+
+  private getSelectedNpcCanOpenDoors(): boolean {
+    return this.getAiPacketById(this.getSelectedNpcPacketId()).canOpenDoors
+  }
+
+  private buildClientObstacleIndex(): Map<string, PlacedEntityEntry[]> {
+    const byTile = new Map<string, PlacedEntityEntry[]>()
+    for (const [, ent] of this.placedEntities) {
+      if (ent.subType !== 'Portal' && ent.subType !== 'Wall') continue
+      const k = `${ent.tileX},${ent.tileY}`
+      const bucket = byTile.get(k)
+      if (bucket) bucket.push(ent)
+      else byTile.set(k, [ent])
+    }
+    return byTile
+  }
+
+  private classifyClientTile(
+    rawTx: number,
+    rawTy: number,
+    obstacleIndex?: ReadonlyMap<string, readonly PlacedEntityEntry[]>,
+  ): ProbeTileState {
+    if (!Number.isFinite(rawTx) || !Number.isFinite(rawTy)) return 'blocked'
+    const tx = Math.trunc(rawTx)
+    const ty = Math.trunc(rawTy)
+    if (tx < 0 || ty < 0) return 'blocked'
+    const candidates = obstacleIndex ? (obstacleIndex.get(`${tx},${ty}`) ?? []) : this.placedEntities.values()
+    for (const ent of candidates) {
+      if (ent.tileX === tx && ent.tileY === ty) {
+        if (ent.subType === 'Portal') {
+          const portal = ent.doc.Portal as { flags?: unknown; lockDifficulty?: unknown } | undefined
+          const flags = Array.isArray(portal?.flags) ? portal.flags.map(String) : []
+          const locked = flags.some(f => f.toLowerCase().includes('locked')) || Number(portal?.lockDifficulty ?? 0) > 0
+          const open = flags.some(f => f.toLowerCase().includes('open'))
+          if (open) return 'walkable'
+          return locked ? 'locked-door' : 'unlocked-door'
+        }
+        if (ent.subType === 'Wall') return 'blocked'
+      }
+    }
+    const sec = this.getSectorAt(tx, ty)
+    const tile = sec?.getTile(tx % Sector.Width, ty % Sector.Height)
+    if (tile?.blocked) return 'blocked'
+    return 'walkable'
+  }
+
+  private isClientTileOpaque(
+    tx: number,
+    ty: number,
+    obstacleIndex?: ReadonlyMap<string, readonly PlacedEntityEntry[]>,
+  ): boolean {
+    const state = this.classifyClientTile(tx, ty, obstacleIndex)
+    return state === 'blocked' || state === 'locked-door' || state === 'unlocked-door'
+  }
+
+  private computeLocalPathProbe(
+    from: readonly [number, number],
+    to: readonly [number, number],
+    canOpenDoors?: boolean,
+  ): PathLosProbeResult {
+    const obstacleIndex = this.buildClientObstacleIndex()
+    return probeAStarAndLineOfSight({
+      from,
+      to,
+      canOpenDoors: canOpenDoors ?? this.getSelectedNpcCanOpenDoors(),
+      classifyTile: (tx, ty) => this.classifyClientTile(tx, ty, obstacleIndex),
+      isOpaqueTile: (tx, ty) => this.isClientTileOpaque(tx, ty, obstacleIndex),
+    })
+  }
+
+  async probePathAndLos(
+    from: readonly [number, number],
+    to: readonly [number, number],
+    canOpenDoors?: boolean,
+  ): Promise<PathLosProbeResult> {
+    const doors = canOpenDoors ?? this.getSelectedNpcCanOpenDoors()
+    this.probeStartTile = [Math.max(0, Math.trunc(from[0])), Math.max(0, Math.trunc(from[1]))]
+    const localReport = this.computeLocalPathProbe(this.probeStartTile, to, doors)
+    this.probeReport = localReport
+
+    const reply = await this.sendAuthority({
+      type: 'editor:probe-path-los',
+      from: this.probeStartTile,
+      to: [Math.max(0, Math.trunc(to[0])), Math.max(0, Math.trunc(to[1]))],
+      canOpenDoors: doors,
+    })
+    const finalReport = reply?.probeReport ?? localReport
+    this.probeReport = finalReport
+    this.statusMessage = finalReport.reachable
+      ? `🧭 Path [${finalReport.from[0]},${finalReport.from[1]}] → [${finalReport.to[0]},${finalReport.to[1]}]: ${finalReport.pathTiles.length} tiles (cost ${finalReport.pathCost}, doors ${finalReport.doorTilesUsed.length}, LoS ${finalReport.losClear ? 'CLEAR' : 'BLOCKED'})`
+      : `🧭 Unreachable [${finalReport.from[0]},${finalReport.from[1]}] → [${finalReport.to[0]},${finalReport.to[1]}] (D17 doors=${finalReport.canOpenDoors ? 'ON' : 'OFF'}, LoS ${finalReport.losClear ? 'CLEAR' : 'BLOCKED'})`
+    this.emit()
+    return finalReport
+  }
+
+  clearPathProbe(): void {
+    this.probeStartTile = null
+    this.probeReport = null
+    this.emit()
+  }
+
+  private computeLocalAiExplanation(): NpcAiDecisionExplanation | null {
+    const sel = this.selection
+    if (!sel || sel.kind !== 'entity') return null
+    if (sel.entityType !== 'Npc' && sel.entityType !== 'Critter' && !sel.data.Npc && !sel.data.Critter) {
+      return null
+    }
+    const liveMatch = sel.id ? this.liveActors.find(a => a.entityId === sel.id) : undefined
+    const critter = (sel.data.Critter as Record<string, unknown> | undefined) ?? {}
+    const npc = (sel.data.Npc as Record<string, unknown> | undefined) ?? {}
+    const packetId = liveMatch?.aiPacketId ?? this.getSelectedNpcPacketId()
+    const packet = this.getAiPacketById(packetId)
+
+    const parsePt = (v: unknown): readonly [number, number] | null =>
+      Array.isArray(v) && v.length >= 2 ? [Math.trunc(Number(v[0]) || 0), Math.trunc(Number(v[1]) || 0)] : null
+
+    return explainNpcAiDecision({
+      packet,
+      hp: liveMatch?.hp ?? Number(critter.hp ?? 30),
+      maxHp: liveMatch?.maxHp ?? Math.max(1, Number(critter.maxHp ?? critter.hp ?? 30)),
+      perception: liveMatch?.perception ?? Math.max(1, Number(critter.perception ?? 8)),
+      reaction: liveMatch?.reaction ?? Number(npc.reaction ?? 50),
+      alignment: liveMatch?.alignment ?? Number(critter.alignment ?? 0),
+      hostile: liveMatch?.hostile ?? false,
+      hour: this.worldClock.hour,
+      minute: this.worldClock.minute,
+      tile: [sel.tileX, sel.tileY],
+      standpointDay: liveMatch?.standpointDay ?? parsePt(npc.standpointDay),
+      standpointNight: liveMatch?.standpointNight ?? parsePt(npc.standpointNight),
+      waypointCount: this.getSelectedNpcWaypoints().length,
+    })
+  }
+
+  private computeSelectedSightFan(): OverlaySightFanInput | null {
+    const sel = this.selection
+    if (!sel || sel.kind !== 'entity') return null
+    if (
+      sel.entityType !== 'Npc' &&
+      sel.entityType !== 'Critter' &&
+      sel.entityType !== 'Pc' &&
+      !sel.data.Critter &&
+      !sel.data.Npc
+    ) {
+      return null
+    }
+    const liveMatch = sel.id ? this.liveActors.find(a => a.entityId === sel.id) : undefined
+    const critter = (sel.data.Critter as Record<string, unknown> | undefined) ?? {}
+    const npc = (sel.data.Npc as Record<string, unknown> | undefined) ?? {}
+    const perception = liveMatch?.perception ?? Math.max(1, Math.min(20, Number(critter.perception ?? 8)))
+    const rotation = liveMatch?.rotation ?? sel.rotation ?? 0
+    const obstacleIndex = this.buildClientObstacleIndex()
+    const fan = computeCritterSightFan({
+      originX: sel.tileX,
+      originY: sel.tileY,
+      rotation,
+      perception,
+      lightFactor: this.worldClock.lightFactor,
+      isOpaqueTile: (tx, ty) => this.isClientTileOpaque(tx, ty, obstacleIndex),
+    })
+    const parsePt = (v: unknown): readonly [number, number] | null =>
+      Array.isArray(v) && v.length >= 2 ? [Math.trunc(Number(v[0]) || 0), Math.trunc(Number(v[1]) || 0)] : null
+
+    return {
+      origin: [sel.tileX, sel.tileY],
+      boundaryVertices: fan.boundaryVertices,
+      hearingRadius: fan.hearingRadius,
+      hostile: liveMatch?.hostile ?? false,
+      standpointDay: liveMatch?.standpointDay ?? parsePt(npc.standpointDay),
+      standpointNight: liveMatch?.standpointNight ?? parsePt(npc.standpointNight),
+    }
   }
 
   setTab(tab: EditorTabId): void {
@@ -2187,6 +2870,7 @@ export class EditorController {
 
   async startPlayInEditor(): Promise<void> {
     if (!this.active) return
+    this.stopLiveTelemetryLoop()
     if (this.commands.dirtyCount > 0) {
       await this.saveDirty()
     }
@@ -2216,15 +2900,23 @@ export class EditorController {
 
   async stopPlayInEditor(resetToBaseline = true): Promise<void> {
     if (!this.pieActive && !resetToBaseline) return
+    this.stopLiveTelemetryLoop()
     let resetMs: number | undefined
     if (resetToBaseline) {
       const reply = await this.sendAuthority({ type: 'studio:reset-baseline' })
       resetMs = reply?.resetDurationMs
     }
+    const wasPie = this.pieActive
     this.pieActive = false
-    await this.enterEditorMode()
+    this.simMode = 'paused'
+    if (!this.active) {
+      await this.enterEditorMode()
+    } else {
+      await this.sendAuthority({ type: 'studio:set-sim-mode', mode: 'paused' })
+      await this.pollLiveTelemetryOnce(false)
+    }
     const vp = this.getClient()?.scene?.renderer?.viewport
-    if (vp && this.pieSavedCamera) {
+    if (wasPie && vp && this.pieSavedCamera) {
       this.setZoom(this.pieSavedCamera.zoom)
       if (typeof vp.moveCenter === 'function') {
         vp.moveCenter(this.pieSavedCamera.x, this.pieSavedCamera.y)
@@ -2436,6 +3128,7 @@ export class EditorController {
         thumbnailViewBox: placed.thumbnailViewBox,
         data: this.safeCloneDoc(placed.doc),
       }
+      this.selectedAiExplanation = this.computeLocalAiExplanation()
       this.emit()
       return true
     }
@@ -2522,8 +3215,10 @@ export class EditorController {
             rotation: reply.entity.rotation,
             data: this.safeCloneDoc(reply.entity.doc),
           }
+          this.selectedAiExplanation = this.computeLocalAiExplanation()
           this.emit()
         })
+        this.selectedAiExplanation = this.computeLocalAiExplanation()
         this.emit()
         return true
       }
@@ -2535,6 +3230,7 @@ export class EditorController {
     const tx = Math.max(0, Math.floor(Number.isFinite(rawTx) ? rawTx : 0))
     const ty = Math.max(0, Math.floor(Number.isFinite(rawTy) ? rawTy : 0))
     this.draggingWaypointIndex = null
+    this.selectedAiExplanation = null
     const sx = Math.floor(tx / Sector.Width)
     const sy = Math.floor(ty / Sector.Height)
     if (!additive) this.multiSelectedIds.clear()
@@ -2703,8 +3399,10 @@ export class EditorController {
           rotation: reply.entity.rotation,
           data: this.safeCloneDoc(reply.entity.doc),
         }
+        this.selectedAiExplanation = this.computeLocalAiExplanation()
         this.emit()
       })
+      this.selectedAiExplanation = this.computeLocalAiExplanation()
       this.emit()
       return
     }
@@ -2798,6 +3496,16 @@ export class EditorController {
       case 'waypoint-edit':
         this.toggleWaypointAt(tx, ty)
         break
+      case 'path-los-probe':
+        if (!this.probeStartTile || shiftKey) {
+          this.probeStartTile = [tx, ty]
+          this.probeReport = null
+          this.statusMessage = `🧭 Probe start set at [${tx}, ${ty}] — click destination tile (Shift+click resets start)`
+          this.emit()
+        } else {
+          void this.probePathAndLos(this.probeStartTile, [tx, ty])
+        }
+        break
       case 'delete':
         this.selectAtTile(tx, ty)
         this.deleteSelection()
@@ -2877,11 +3585,18 @@ export class EditorController {
       activeWaypoints: this.getSelectedNpcWaypoints(),
       draggingWaypointIndex: this.draggingWaypointIndex,
       ghostPreview,
+      selectedSightFan: this.computeSelectedSightFan(),
+      liveActors: this.liveActors,
+      probeStartTile: this.probeStartTile,
+      probeReport: this.probeReport,
       loadedSectors: sectors,
       jumpPoints: this.jumpPoints,
       tileScripts: this.tileScripts,
       extraLights: this.placedLights,
-      viewportSize: [screen?.width ?? window.innerWidth, screen?.height ?? window.innerHeight],
+      viewportSize: [
+        screen?.width ?? (typeof window !== 'undefined' ? window.innerWidth : 1280),
+        screen?.height ?? (typeof window !== 'undefined' ? window.innerHeight : 720),
+      ],
     })
   }
 
@@ -2902,7 +3617,7 @@ export class EditorController {
     if (!(target instanceof Element)) return false
     return Boolean(
       target.closest(
-        '[data-worlded-menubar], [data-worlded-palette], [data-worlded-inspector], [data-worlded-studio-dock], [data-worlded-statusbar], .oa-worlded-modal-backdrop, .oa-worlded-context-menu, [data-worlded-pie], .oa-dev-toolbar, .jsPanel',
+        '[data-worlded-menubar], [data-worlded-palette], [data-worlded-inspector], [data-worlded-studio-dock], [data-worlded-timeline], [data-worlded-statusbar], .oa-worlded-modal-backdrop, .oa-worlded-context-menu, [data-worlded-pie], .oa-dev-toolbar, .jsPanel',
       ),
     )
   }
@@ -3001,6 +3716,9 @@ export class EditorController {
           this.moveSelectedEntitiesBy(dx, dy, `drag-${this.strokeId}`)
         } else if (this.isPainting) {
           this.applyToolAt(tx, ty, `stroke-${this.strokeId}`, e.shiftKey)
+        } else if (this.activeTool === 'path-los-probe' && this.probeStartTile) {
+          this.probeReport = this.computeLocalPathProbe(this.probeStartTile, [tx, ty])
+          this.emit()
         } else {
           this.emit()
         }
@@ -3162,22 +3880,26 @@ export class EditorController {
       }
     }
 
-    window.addEventListener('mousedown', this.boundPointerDown, true)
-    window.addEventListener('mousemove', this.boundPointerMove, true)
-    window.addEventListener('mouseup', this.boundPointerUp, true)
-    window.addEventListener('wheel', this.boundWheel, { capture: true, passive: false })
-    window.addEventListener('contextmenu', this.boundContextMenu, true)
-    window.addEventListener('keydown', this.boundKeyDown)
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mousedown', this.boundPointerDown, true)
+      window.addEventListener('mousemove', this.boundPointerMove, true)
+      window.addEventListener('mouseup', this.boundPointerUp, true)
+      window.addEventListener('wheel', this.boundWheel, { capture: true, passive: false })
+      window.addEventListener('contextmenu', this.boundContextMenu, true)
+      window.addEventListener('keydown', this.boundKeyDown)
+    }
   }
 
   private detachFromScene(): void {
     this.overlay.detach()
-    if (this.boundPointerDown) window.removeEventListener('mousedown', this.boundPointerDown, true)
-    if (this.boundPointerMove) window.removeEventListener('mousemove', this.boundPointerMove, true)
-    if (this.boundPointerUp) window.removeEventListener('mouseup', this.boundPointerUp, true)
-    if (this.boundWheel) window.removeEventListener('wheel', this.boundWheel, true)
-    if (this.boundContextMenu) window.removeEventListener('contextmenu', this.boundContextMenu, true)
-    if (this.boundKeyDown) window.removeEventListener('keydown', this.boundKeyDown)
+    if (typeof window !== 'undefined') {
+      if (this.boundPointerDown) window.removeEventListener('mousedown', this.boundPointerDown, true)
+      if (this.boundPointerMove) window.removeEventListener('mousemove', this.boundPointerMove, true)
+      if (this.boundPointerUp) window.removeEventListener('mouseup', this.boundPointerUp, true)
+      if (this.boundWheel) window.removeEventListener('wheel', this.boundWheel, true)
+      if (this.boundContextMenu) window.removeEventListener('contextmenu', this.boundContextMenu, true)
+      if (this.boundKeyDown) window.removeEventListener('keydown', this.boundKeyDown)
+    }
     this.boundPointerDown = undefined
     this.boundPointerMove = undefined
     this.boundPointerUp = undefined
@@ -3188,6 +3910,7 @@ export class EditorController {
 
   dispose(): void {
     this.disposed = true
+    this.stopLiveTelemetryLoop()
     this.ghostBrushTexture = null
     this.detachFromScene()
     this.getClient()?.scene?.clearEditorEntityMarkers?.()

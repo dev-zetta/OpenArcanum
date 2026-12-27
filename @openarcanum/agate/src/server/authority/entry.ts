@@ -90,6 +90,7 @@ async function stop() {
     clearTimeout(startCapture)
     clearTimeout(endCapture)
     const dump = finishCapture?.('shutdown').catch(reportCaptureError)
+    studioAuthority?.dispose()
     studioAuthority = undefined
     await server?.stop()
     await dump
@@ -137,6 +138,8 @@ async function start(input: unknown, child = false, capture?: HeadlessCapture) {
     }
   } catch (error) {
     starting = false
+    studioAuthority?.dispose()
+    studioAuthority = undefined
     if (child && process.connected) process.send?.({ type: 'error', message: errorMessage(error) })
     else console.error(`Authority startup failed: ${errorMessage(error)}`)
     await server?.stop()

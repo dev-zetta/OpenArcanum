@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import * as PIXI from 'pixi.js'
+import type { PathLosProbeResult } from '../../shared/editor/AiPacketCatalog'
+import type { StudioLiveActorTelemetry } from '../../shared/editor/StudioProtocol'
 import Sector from '../../shared/map/Sector'
 import type {
   EditorJumpPointRecord,
@@ -24,6 +26,15 @@ export interface OverlayGhostPreview {
   readonly isRoof?: boolean
 }
 
+export interface OverlaySightFanInput {
+  readonly origin: readonly [number, number]
+  readonly boundaryVertices: ReadonlyArray<readonly [number, number]>
+  readonly hearingRadius: number
+  readonly hostile: boolean
+  readonly standpointDay?: readonly [number, number] | null
+  readonly standpointNight?: readonly [number, number] | null
+}
+
 export interface OverlayRenderInput {
   readonly view: Readonly<EditorViewOptions>
   readonly activeTool: EditorToolId
@@ -36,6 +47,10 @@ export interface OverlayRenderInput {
   readonly activeWaypoints?: ReadonlyArray<readonly [number, number]>
   readonly draggingWaypointIndex?: number | null
   readonly ghostPreview?: OverlayGhostPreview | null
+  readonly selectedSightFan?: OverlaySightFanInput | null
+  readonly liveActors?: readonly StudioLiveActorTelemetry[]
+  readonly probeStartTile?: readonly [number, number] | null
+  readonly probeReport?: PathLosProbeResult | null
   readonly loadedSectors: Iterable<{
     readonly x: number
     readonly y: number
@@ -82,6 +97,8 @@ export class EditorOverlayLayer {
   private readonly worldGfx = new PIXI.Graphics()
   private readonly screenGfx = new PIXI.Graphics()
   private readonly waypointLabels: PIXI.Text[] = []
+  private readonly intentLabels: PIXI.Text[] = []
+  private readonly standpointLabels: PIXI.Text[] = []
   private attachedWorldParent: PIXI.Container | null = null
   private attachedScreenParent: PIXI.Container | null = null
 
@@ -124,6 +141,8 @@ export class EditorOverlayLayer {
     this.ghostSprite.visible = false
     this.ghostSprite.texture = PIXI.Texture.EMPTY
     for (const lbl of this.waypointLabels) lbl.visible = false
+    for (const lbl of this.intentLabels) lbl.visible = false
+    for (const lbl of this.standpointLabels) lbl.visible = false
     this.worldGfx.clear()
     this.screenGfx.clear()
   }
@@ -135,7 +154,7 @@ export class EditorOverlayLayer {
     sg.clear()
 
     const { view, activeTool, cursorTile, brushSize, selection } = input
-    const sectors = [...input.loadedSectors]
+    const sectors = Array.isArray(input.loadedSectors) ? input.loadedSectors : [...input.loadedSectors]
 
     // 1. 64x64 Sector Boundaries (WorldEd bright yellow lines)
     if (view.sectorGrid) {
@@ -317,6 +336,182 @@ export class EditorOverlayLayer {
       }
     }
 
+    // 6c. AI Sight Cone (5-octant forward fan), Hearing Ring & Day/Night Standpoint Anchors
+    for (const lbl of this.standpointLabels) lbl.visible = false
+    if (view.aiCones && input.selectedSightFan) {
+      const fan = input.selectedSightFan
+      const originPt = projector.tileToWorld(fan.origin[0], fan.origin[1])
+
+      // Hearing radius isometric ellipse (TileHalfW=40, TileHalfH=20)
+      if (fan.hearingRadius > 0) {
+        g.ellipse(originPt.x, originPt.y, fan.hearingRadius * 40, fan.hearingRadius * 20)
+        g.stroke({ color: 0x38bdf8, width: 1.4, alpha: 0.36 })
+      }
+
+      // Clipped 5-octant forward sight fan polygon
+      if (fan.boundaryVertices.length >= 3) {
+        const first = projector.tileToWorld(fan.boundaryVertices[0]![0], fan.boundaryVertices[0]![1])
+        g.moveTo(first.x, first.y)
+        for (let i = 1; i < fan.boundaryVertices.length; i++) {
+          const v = fan.boundaryVertices[i]!
+          const vp = projector.tileToWorld(v[0], v[1])
+          g.lineTo(vp.x, vp.y)
+        }
+        g.closePath()
+        g.fill({ color: fan.hostile ? 0xef4444 : 0xfacc15, alpha: fan.hostile ? 0.2 : 0.16 })
+        g.stroke({ color: fan.hostile ? 0xf87171 : 0xfde047, width: 2, alpha: 0.85 })
+      }
+
+      // Day & Night Standpoints
+      const standpoints: Array<{
+        tile: readonly [number, number]
+        tag: string
+        color: number
+      }> = []
+      if (fan.standpointDay) standpoints.push({ tile: fan.standpointDay, tag: '☀ DAY', color: 0xfbbf24 })
+      if (fan.standpointNight) standpoints.push({ tile: fan.standpointNight, tag: '🌙 NIGHT', color: 0x818cf8 })
+
+      for (let i = 0; i < standpoints.length; i++) {
+        const sp = standpoints[i]!
+        const spt = projector.tileToWorld(sp.tile[0], sp.tile[1])
+        if (sp.tile[0] !== fan.origin[0] || sp.tile[1] !== fan.origin[1]) {
+          g.moveTo(originPt.x, originPt.y)
+          g.lineTo(spt.x, spt.y)
+          g.stroke({ color: sp.color, width: 1.5, alpha: 0.55 })
+        }
+        drawIsoDiamond(g, spt.x, spt.y, 22, 11)
+        g.fill({ color: sp.color, alpha: 0.26 })
+        g.stroke({ color: sp.color, width: 1.8, alpha: 0.92 })
+
+        let slbl = this.standpointLabels[i]
+        if (!slbl) {
+          slbl = new PIXI.Text({
+            text: sp.tag,
+            style: { fontFamily: 'monospace', fontSize: 10, fontWeight: 'bold', fill: 0xf8fafc },
+          })
+          slbl.anchor.set(0.5, 1)
+          slbl.eventMode = 'none'
+          this.worldContainer.addChild(slbl)
+          this.standpointLabels[i] = slbl
+        }
+        if (slbl.text !== sp.tag) slbl.text = sp.tag
+        slbl.position.set(spt.x, spt.y - 14)
+        slbl.visible = true
+      }
+    }
+
+    // 6d. Live NPC Intent Badges & Hostile Aggro Rays (pooled, capped to 24 nearby actors)
+    for (const lbl of this.intentLabels) lbl.visible = false
+    if (view.aiIntentBadges && input.liveActors && input.liveActors.length > 0) {
+      const actorById = new Map<string, StudioLiveActorTelemetry>()
+      for (const a of input.liveActors) actorById.set(a.entityId, a)
+      let badgeIdx = 0
+      for (let i = 0; i < input.liveActors.length && badgeIdx < 24; i++) {
+        const actor = input.liveActors[i]!
+        if (
+          Math.abs(actor.tile[0] - cursorTile[0]) > 42 &&
+          Math.abs(actor.tile[1] - cursorTile[1]) > 42 &&
+          selection?.id !== actor.entityId
+        ) {
+          continue
+        }
+        const apt = projector.tileToWorld(actor.tile[0], actor.tile[1])
+
+        if (actor.targetId) {
+          const targetActor = actorById.get(actor.targetId)
+          if (targetActor) {
+            const tpt = projector.tileToWorld(targetActor.tile[0], targetActor.tile[1])
+            g.moveTo(apt.x, apt.y - 18)
+            g.lineTo(tpt.x, tpt.y - 18)
+            g.stroke({ color: 0xef4444, width: 2, alpha: 0.85 })
+          }
+        }
+
+        const badgeText = `${actor.label}: ${actor.aiIntent}`
+        const pillW = Math.min(220, Math.max(76, badgeText.length * 6.2 + 14))
+        const pillColor = actor.hostile ? 0x991b1b : actor.schedulePhase === 'night-rest' ? 0x1e1b4b : 0x0f172a
+        const borderColor = actor.hostile ? 0xf87171 : actor.schedulePhase === 'patrol' ? 0x34d399 : 0x38bdf8
+
+        g.roundRect(apt.x - pillW / 2, apt.y - 64, pillW, 18, 4)
+        g.fill({ color: pillColor, alpha: 0.84 })
+        g.stroke({ color: borderColor, width: 1.2, alpha: 0.92 })
+
+        let ilbl = this.intentLabels[badgeIdx]
+        if (!ilbl) {
+          ilbl = new PIXI.Text({
+            text: badgeText,
+            style: { fontFamily: 'monospace', fontSize: 10, fontWeight: 'bold', fill: 0xf8fafc },
+          })
+          ilbl.anchor.set(0.5, 0.5)
+          ilbl.eventMode = 'none'
+          this.worldContainer.addChild(ilbl)
+          this.intentLabels[badgeIdx] = ilbl
+        }
+        const clippedText = badgeText.length > 34 ? `${badgeText.slice(0, 33)}…` : badgeText
+        if (ilbl.text !== clippedText) ilbl.text = clippedText
+        ilbl.position.set(apt.x, apt.y - 55)
+        ilbl.visible = true
+        badgeIdx++
+      }
+    }
+
+    // 6e. Interactive A* Path & Bresenham Line-of-Sight Probe
+    if (input.probeStartTile) {
+      const spt = projector.tileToWorld(input.probeStartTile[0], input.probeStartTile[1])
+      drawIsoDiamond(g, spt.x, spt.y, 28, 14)
+      g.fill({ color: 0x10b981, alpha: 0.35 })
+      g.stroke({ color: 0x6ee7b7, width: 2.2, alpha: 0.98 })
+    }
+    if (input.probeReport) {
+      const rep = input.probeReport
+      const fromPt = projector.tileToWorld(rep.from[0], rep.from[1])
+      const toPt = projector.tileToWorld(rep.to[0], rep.to[1])
+
+      // Sight Ray (cyan when clear, crimson up to blocker with X cross when occluded)
+      if (rep.losClear) {
+        g.moveTo(fromPt.x, fromPt.y - 10)
+        g.lineTo(toPt.x, toPt.y - 10)
+        g.stroke({ color: 0x22d3ee, width: 1.8, alpha: 0.82 })
+      } else {
+        const stopTile = rep.losBlockedAt ?? rep.to
+        const blockPt = projector.tileToWorld(stopTile[0], stopTile[1])
+        g.moveTo(fromPt.x, fromPt.y - 10)
+        g.lineTo(blockPt.x, blockPt.y - 10)
+        g.stroke({ color: 0xef4444, width: 2, alpha: 0.88 })
+        g.moveTo(blockPt.x - 9, blockPt.y - 19)
+        g.lineTo(blockPt.x + 9, blockPt.y - 1)
+        g.moveTo(blockPt.x + 9, blockPt.y - 19)
+        g.lineTo(blockPt.x - 9, blockPt.y - 1)
+        g.stroke({ color: 0xfca5a5, width: 2.4, alpha: 0.98 })
+      }
+
+      // A* Path Polyline & Door Steps
+      if (rep.reachable && rep.pathTiles.length > 0) {
+        const first = projector.tileToWorld(rep.pathTiles[0]![0], rep.pathTiles[0]![1])
+        g.moveTo(first.x, first.y)
+        for (let i = 1; i < rep.pathTiles.length; i++) {
+          const step = rep.pathTiles[i]!
+          const stepPt = projector.tileToWorld(step[0], step[1])
+          g.lineTo(stepPt.x, stepPt.y)
+        }
+        g.stroke({ color: 0x10b981, width: 3, alpha: 0.95 })
+
+        for (const [dtx, dty] of rep.doorTilesUsed) {
+          const dpt = projector.tileToWorld(dtx, dty)
+          drawIsoDiamond(g, dpt.x, dpt.y, 26, 13)
+          g.fill({ color: 0xf59e0b, alpha: 0.42 })
+          g.stroke({ color: 0xfef08a, width: 2, alpha: 0.98 })
+        }
+        drawIsoDiamond(g, toPt.x, toPt.y, 30, 15)
+        g.fill({ color: 0x10b981, alpha: 0.28 })
+        g.stroke({ color: 0x34d399, width: 2.2, alpha: 0.98 })
+      } else {
+        drawIsoDiamond(g, toPt.x, toPt.y, 32, 16)
+        g.fill({ color: 0xef4444, alpha: 0.28 })
+        g.stroke({ color: 0xf87171, width: 2.2, alpha: 0.98 })
+      }
+    }
+
     // 7a. Translucent Artwork Ghost Brush Preview Under Cursor
     const ghost = input.ghostPreview
     if (ghost && ghost.texture && ghost.texture !== PIXI.Texture.EMPTY && !ghost.texture.destroyed) {
@@ -436,6 +631,14 @@ export class EditorOverlayLayer {
       if (!lbl.destroyed) lbl.destroy()
     }
     this.waypointLabels.length = 0
+    for (const lbl of this.intentLabels) {
+      if (!lbl.destroyed) lbl.destroy()
+    }
+    this.intentLabels.length = 0
+    for (const lbl of this.standpointLabels) {
+      if (!lbl.destroyed) lbl.destroy()
+    }
+    this.standpointLabels.length = 0
     this.ghostSprite.destroy()
     this.worldGfx.destroy()
     this.screenGfx.destroy()

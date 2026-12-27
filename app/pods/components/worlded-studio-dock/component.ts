@@ -3,6 +3,8 @@ import Component, { setComponentTemplate } from '@ember/component'
 import { action, computed } from '@ember/object'
 import { scheduleOnce } from '@ember/runloop'
 import {
+  AI_PACKET_FIELD_GROUPS,
+  BUILTIN_AI_PACKET_PRESETS,
   SPARSE_OVERRIDE_DOMAINS,
   analyzeDialogueGraph,
   applySparseOverridePatch,
@@ -11,15 +13,20 @@ import {
   computeSparseOverridePatch,
   createBlankDialogueDocument,
   createStarterTypeScriptScript,
+  explainNpcAiDecision,
   isNpcDialogueLine,
   parseArcanumDialogueDocument,
   previewDialogueNode,
   type ActiveModDescriptor,
+  type AiPacketFieldKey,
+  type ArcanumAiPacketRecord,
   type ArcanumDialogueDocument,
   type ArcanumDialogueRecord,
   type DialogueValidationIssue,
   type EditorController,
   type EditorDockId,
+  type EditorStateSnapshot,
+  type NpcAiDecisionExplanation,
   type SparseOverrideDomain,
   type StudioScriptDiagnostic,
 } from '@openarcanum/agate/browser'
@@ -40,8 +47,10 @@ class WorldedStudioDockComponent extends Component {
 
   declare controller: EditorController
   declare activeDock: EditorDockId
+  declare snapshot?: EditorStateSnapshot | null
   declare requestedScriptId?: string | null
   declare requestedDialogueId?: string | null
+  declare requestedAiPacketId?: number | null
 
   dockNotice = ''
 
@@ -151,6 +160,13 @@ class WorldedStudioDockComponent extends Component {
   importArchivePath = ''
   importUnpackWorkspace = false
 
+  // 7. AI & Perception Studio (17-Param Troika ai_params) state
+  aiSearch = ''
+  aiPackets: readonly ArcanumAiPacketRecord[] = [...BUILTIN_AI_PACKET_PRESETS]
+  selectedAiPacketId = 0
+  cloneAiPacketId = '25'
+  cloneAiPacketName = 'Custom Clockwork Sentinel'
+
   #cmScript: ScriptCodeMirrorHandle | null = null
   #cmDb: ScriptCodeMirrorHandle | null = null
   #lastDock: EditorDockId = 'none'
@@ -177,6 +193,14 @@ class WorldedStudioDockComponent extends Component {
       if (target !== this.activeDialogueFile) {
         void this.loadDialogueFile(target)
       }
+    }
+    if (
+      this.activeDock === 'ai' &&
+      typeof this.requestedAiPacketId === 'number' &&
+      Number.isFinite(this.requestedAiPacketId) &&
+      this.requestedAiPacketId !== this.selectedAiPacketId
+    ) {
+      this.set('selectedAiPacketId', Math.max(0, Math.trunc(this.requestedAiPacketId)))
     }
   }
 
@@ -250,6 +274,9 @@ class WorldedStudioDockComponent extends Component {
   @computed('activeDock') get isDialogues(): boolean {
     return this.activeDock === 'dialogues'
   }
+  @computed('activeDock') get isAi(): boolean {
+    return this.activeDock === 'ai'
+  }
   @computed('activeDock') get isAssets(): boolean {
     return this.activeDock === 'assets'
   }
@@ -308,6 +335,71 @@ class WorldedStudioDockComponent extends Component {
     ]
   }
 
+  @computed('aiPackets', 'aiSearch', 'selectedAiPacketId')
+  get filteredAiPackets(): ReadonlyArray<ArcanumAiPacketRecord & { readonly isSelected: boolean }> {
+    const q = this.aiSearch.trim().toLowerCase()
+    return this.aiPackets
+      .filter(p => {
+        if (!q) return true
+        return (
+          String(p.id).includes(q) ||
+          p.name.toLowerCase().includes(q) ||
+          p.category.toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q)
+        )
+      })
+      .map(p => ({
+        ...p,
+        isSelected: p.id === this.selectedAiPacketId,
+      }))
+  }
+
+  @computed('aiPackets', 'selectedAiPacketId')
+  get activeAiPacket(): ArcanumAiPacketRecord {
+    return (
+      this.aiPackets.find(p => p.id === this.selectedAiPacketId) ??
+      this.controller?.getAiPacketById(this.selectedAiPacketId) ??
+      BUILTIN_AI_PACKET_PRESETS[0]!
+    )
+  }
+
+  @computed('activeAiPacket')
+  get aiFieldGroupsView() {
+    const pkt = this.activeAiPacket
+    return AI_PACKET_FIELD_GROUPS.map(group => ({
+      id: group.id,
+      title: group.title,
+      fields: group.fields.map(f => ({
+        ...f,
+        isBoolean: f.kind === 'boolean',
+        numValue: typeof pkt[f.key] === 'number' ? (pkt[f.key] as number) : 0,
+        boolValue: Boolean(pkt[f.key]),
+      })),
+    }))
+  }
+
+  @computed('activeAiPacket', 'snapshot.selectedAiExplanation', 'snapshot.worldClock')
+  get activeAiDecisionPreview(): NpcAiDecisionExplanation {
+    const liveExp = this.snapshot?.selectedAiExplanation
+    if (liveExp && liveExp.packetId === this.activeAiPacket.id) {
+      return liveExp
+    }
+    const wc = this.snapshot?.worldClock
+    return explainNpcAiDecision({
+      packet: this.activeAiPacket,
+      hp: 32,
+      maxHp: 40,
+      perception: 9,
+      reaction: 50,
+      alignment: 0,
+      hostile: false,
+      hour: wc?.hour ?? 12,
+      minute: wc?.minute ?? 0,
+      tile: this.snapshot?.cursorTile ?? [0, 0],
+      waypointCount: 0,
+    })
+  }
+
   @computed('dialogueDoc')
   get dialogueRecordsView(): ReadonlyArray<ArcanumDialogueRecord & { readonly isNpc: boolean }> {
     return this.dialogueDoc.records.map(r => ({
@@ -340,6 +432,8 @@ class WorldedStudioDockComponent extends Component {
       scheduleOnce('afterRender', this, this.mountTsCodeMirror)
     } else if (dock === 'dialogues') {
       await this.loadDialogueCatalog()
+    } else if (dock === 'ai') {
+      await this.refreshAiPackets()
     } else if (dock === 'git') {
       await this.refreshGit()
     } else if (dock === 'mods') {
@@ -428,6 +522,7 @@ class WorldedStudioDockComponent extends Component {
       }
     } else {
       const ruleFileByDomain: Record<string, string> = {
+        'ai-packets': 'rules/ai_params.json',
         descriptions: 'rules/Description.json',
         'inven-source': 'rules/InvenSource.json',
         quests: 'rules/GameQuestLog.json',
@@ -619,6 +714,18 @@ class WorldedStudioDockComponent extends Component {
     const list = await ws.list()
     if (!this.isDestroying && !this.isDestroyed) {
       this.set('modsList', list)
+    }
+  }
+
+  private async refreshAiPackets(): Promise<void> {
+    const list = (await this.controller?.loadAiPacketCatalog(false)) ?? BUILTIN_AI_PACKET_PRESETS
+    if (!this.isDestroying && !this.isDestroyed) {
+      this.set('aiPackets', [...list])
+      if (typeof this.requestedAiPacketId === 'number' && Number.isFinite(this.requestedAiPacketId)) {
+        this.set('selectedAiPacketId', Math.max(0, Math.trunc(this.requestedAiPacketId)))
+      } else if (this.snapshot?.selectedAiExplanation) {
+        this.set('selectedAiPacketId', this.snapshot.selectedAiExplanation.packetId)
+      }
     }
   }
 
@@ -1467,6 +1574,127 @@ class WorldedStudioDockComponent extends Component {
     } catch (err) {
       this.set('dockNotice', `Import rejected: ${err instanceof Error ? err.message : String(err)}`)
     }
+  }
+
+  // --- AI & Perception Studio Actions ---
+  @action
+  onAiSearchInput(e: Event): void {
+    this.set('aiSearch', (e.target as HTMLInputElement).value)
+  }
+
+  @action
+  selectAiPacket(packetId: number): void {
+    this.set('selectedAiPacketId', packetId)
+  }
+
+  @action
+  async onTuneAiNumberField(key: AiPacketFieldKey, e: Event): Promise<void> {
+    const raw = Number.parseInt((e.target as HTMLInputElement).value, 10)
+    if (!Number.isFinite(raw)) return
+    const spec = AI_PACKET_FIELD_GROUPS.flatMap(g => g.fields).find(f => f.key === key)
+    const clamped = Math.max(spec?.min ?? -1000, Math.min(spec?.max ?? 1000, raw))
+    const updated = await this.controller?.tuneAiPacket(this.selectedAiPacketId, { [key]: clamped })
+    if (this.controller && !this.isDestroying && !this.isDestroyed) {
+      this.set('aiPackets', [...this.controller.getAiPacketCatalog()])
+      if (updated) {
+        this.set(
+          'dockNotice',
+          `Updated Packet #${updated.id} (${key}=${clamped}) → db-overrides/ai-packets/${updated.id}.json`,
+        )
+      }
+    }
+  }
+
+  @action
+  async onTuneAiBoolField(key: AiPacketFieldKey, e: Event): Promise<void> {
+    const checked = (e.target as HTMLInputElement).checked
+    const updated = await this.controller?.tuneAiPacket(this.selectedAiPacketId, { [key]: checked })
+    if (this.controller && !this.isDestroying && !this.isDestroyed) {
+      this.set('aiPackets', [...this.controller.getAiPacketCatalog()])
+      if (updated) {
+        this.set('dockNotice', `Hot-patched Packet #${updated.id} (${key}=${checked})`)
+      }
+    }
+  }
+
+  @action
+  async onUpdateAiPacketName(e: Event): Promise<void> {
+    const name = (e.target as HTMLInputElement).value.trim()
+    if (!name) return
+    await this.controller?.tuneAiPacket(this.selectedAiPacketId, { name })
+    if (this.controller && !this.isDestroying && !this.isDestroyed) {
+      this.set('aiPackets', [...this.controller.getAiPacketCatalog()])
+      this.set('dockNotice', `Renamed AI Packet #${this.selectedAiPacketId} → "${name}"`)
+    }
+  }
+
+  @action
+  async cloneCurrentAiPacket(): Promise<void> {
+    const parsedId = Number.parseInt(this.cloneAiPacketId.trim(), 10)
+    if (!Number.isInteger(parsedId) || parsedId < 0 || parsedId > 4096) {
+      this.set('dockNotice', 'Custom AI Packet ID must be an integer between 0 and 4096')
+      return
+    }
+    const newId = parsedId
+    const src = this.activeAiPacket
+    const clonedPatch: Record<string, unknown> = {
+      ...src,
+      id: newId,
+      name: this.cloneAiPacketName.trim() || `${src.name} (Copy)`,
+      category: 'custom',
+    }
+    await this.controller?.tuneAiPacket(newId, clonedPatch)
+    if (this.controller && !this.isDestroying && !this.isDestroyed) {
+      this.set('aiPackets', [...this.controller.getAiPacketCatalog()])
+      this.set('selectedAiPacketId', newId)
+      this.set('dockNotice', `Cloned AI Packet #${newId} → db-overrides/ai-packets/${newId}.json`)
+    }
+  }
+
+  @action
+  async revertCurrentAiPacket(): Promise<void> {
+    await this.controller?.tuneAiPacket(this.selectedAiPacketId, null)
+    if (this.controller && !this.isDestroying && !this.isDestroyed) {
+      this.set('aiPackets', [...this.controller.getAiPacketCatalog()])
+      this.set('dockNotice', `Reverted AI Packet #${this.selectedAiPacketId} to vanilla`)
+    }
+  }
+
+  @action
+  assignAiPacketToSelectedNpc(): void {
+    if (!this.snapshot?.selection || this.snapshot.selection.kind !== 'entity') {
+      this.set('dockNotice', 'Select an NPC on the map first to assign this AI Packet')
+      return
+    }
+    this.controller?.updateSelectedProperty('Npc.aiPacket', this.selectedAiPacketId)
+    this.set(
+      'dockNotice',
+      `Assigned AI Packet #${this.selectedAiPacketId} (${this.activeAiPacket.name}) to ${this.snapshot.selection.label}`,
+    )
+  }
+
+  @action
+  async triggerAiSandbox(mode: 'spawn-dummy' | 'provoke' | 'calm'): Promise<void> {
+    const ok = await this.controller?.runAiSandboxAction(mode)
+    if (!this.isDestroying && !this.isDestroyed) {
+      if (!ok) {
+        this.set('dockNotice', `Sandbox action "${mode}" failed (select an NPC first or verify Studio Authority)`)
+        return
+      }
+      this.set(
+        'dockNotice',
+        mode === 'spawn-dummy'
+          ? 'Spawned combat test dummy near cursor'
+          : mode === 'provoke'
+            ? 'Provoked selected NPC into live combat evaluation'
+            : 'Calmed NPC hostility & restored peaceful schedule',
+      )
+    }
+  }
+
+  @action
+  toggleLiveSimFromAiDock(): void {
+    void this.controller?.toggleLiveDockedSimulation()
   }
 }
 

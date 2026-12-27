@@ -15,6 +15,7 @@ import {
   type EditorToolId,
   type EditorViewOptions,
   type EditorWeatherKind,
+  type StudioTimelineEventPin,
 } from '@openarcanum/agate/browser'
 import template from './layout.hbs'
 
@@ -70,7 +71,11 @@ const ITEM_SUBTYPE_FILTERS: ReadonlyArray<{ readonly id: string; readonly label:
 class WorldEditorComponent extends Component {
   tagName = 'div'
   classNames = ['oa-worlded-root']
-  classNameBindings = ['paletteCollapsed:is-left-collapsed', 'inspectorCollapsed:is-right-collapsed']
+  classNameBindings = [
+    'paletteCollapsed:is-left-collapsed',
+    'inspectorCollapsed:is-right-collapsed',
+    'timelineOpen:has-timeline-open',
+  ]
   attributeBindings = ['dataWorldEd:data-oa-worlded']
   dataWorldEd = 'true'
 
@@ -88,8 +93,11 @@ class WorldEditorComponent extends Component {
   jumpY = '0'
   paletteCollapsed = false
   inspectorCollapsed = false
+  timelineOpen = true
+  timelineMode: 'schedule' | 'dvr' = 'schedule'
   requestedScriptId: string | null = null
   requestedDialogueId: string | null = null
+  requestedAiPacketId: number | null = null
   roofPieceOptions = ARCANUM_ROOF_PIECE_OPTIONS
 
   // Inline modals
@@ -215,6 +223,9 @@ class WorldEditorComponent extends Component {
   @computed('snapshot.activeTool') get isWaypointTool(): boolean {
     return this.snapshot?.activeTool === 'waypoint-edit'
   }
+  @computed('snapshot.activeTool') get isPathProbeTool(): boolean {
+    return this.snapshot?.activeTool === 'path-los-probe'
+  }
 
   @computed('catalogCategory') get isCatTiles(): boolean {
     return this.catalogCategory === 'tiles'
@@ -321,6 +332,9 @@ class WorldEditorComponent extends Component {
   @computed('snapshot.activeDock') get isDockDialogues(): boolean {
     return this.snapshot?.activeDock === 'dialogues'
   }
+  @computed('snapshot.activeDock') get isDockAi(): boolean {
+    return this.snapshot?.activeDock === 'ai'
+  }
   @computed('snapshot.activeDock') get isDockAssets(): boolean {
     return this.snapshot?.activeDock === 'assets'
   }
@@ -329,6 +343,56 @@ class WorldEditorComponent extends Component {
   }
   @computed('snapshot.activeDock') get isDockMods(): boolean {
     return this.snapshot?.activeDock === 'mods'
+  }
+
+  @computed('timelineMode') get isTimelineSchedule(): boolean {
+    return this.timelineMode === 'schedule'
+  }
+  @computed('timelineMode') get isTimelineDvr(): boolean {
+    return this.timelineMode === 'dvr'
+  }
+  @computed('snapshot.worldClock') get worldClockTotalMinutes(): number {
+    const wc = this.snapshot?.worldClock
+    return (wc?.hour ?? 12) * 60 + (wc?.minute ?? 0)
+  }
+  @computed('snapshot.worldClock') get isTimeScale1(): boolean {
+    return (this.snapshot?.worldClock?.timeScale ?? 1) <= 1.5
+  }
+  @computed('snapshot.worldClock') get isTimeScale10(): boolean {
+    const ts = this.snapshot?.worldClock?.timeScale ?? 1
+    return ts > 1.5 && ts <= 20
+  }
+  @computed('snapshot.worldClock') get isTimeScale60(): boolean {
+    return (this.snapshot?.worldClock?.timeScale ?? 1) > 20
+  }
+  @computed('snapshot.timeline') get hasDvrFrames(): boolean {
+    return (this.snapshot?.timeline?.keyframeCount ?? 0) > 0
+  }
+  @computed('snapshot.timeline') get dvrTotalFrames(): number {
+    return this.snapshot?.timeline?.keyframeCount ?? 0
+  }
+  @computed('snapshot.timeline') get dvrMaxIndex(): number {
+    return Math.max(0, (this.snapshot?.timeline?.keyframeCount ?? 1) - 1)
+  }
+  @computed('snapshot.timeline') get dvrCurrentIndex(): number {
+    const tl = this.snapshot?.timeline
+    if (!tl || tl.keyframeCount <= 0) return 0
+    return Math.max(0, Math.min(tl.keyframeCount - 1, tl.currentFrameIndex))
+  }
+  @computed('snapshot.timeline') get dvrCurrentNumber(): number {
+    const tl = this.snapshot?.timeline
+    if (!tl || tl.keyframeCount <= 0) return 0
+    return this.dvrCurrentIndex + 1
+  }
+  @computed('snapshot.timeline') get dvrMemoryLabel(): string {
+    const bytes = this.snapshot?.timeline?.totalBytes ?? 0
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`
+  }
+  @computed('snapshot.timeline') get dvrRecentEvents(): readonly StudioTimelineEventPin[] {
+    const events = this.snapshot?.timeline?.events ?? []
+    return events.slice(-8)
   }
 
   @computed('snapshot.contextMenu')
@@ -441,6 +505,76 @@ class WorldEditorComponent extends Component {
     if (this.snapshot?.activeDock !== 'dialogues') {
       this.controller?.setActiveDock('dialogues')
     }
+  }
+
+  @action
+  openAiPacketInDock(packetId: number): void {
+    this.set('requestedAiPacketId', packetId)
+    if (this.snapshot?.activeDock !== 'ai') {
+      this.controller?.setActiveDock('ai')
+    }
+  }
+
+  @action
+  toggleTimelineBar(): void {
+    this.set('openMenu', null)
+    this.set('timelineOpen', !this.timelineOpen)
+  }
+
+  @action
+  setTimelineMode(mode: 'schedule' | 'dvr'): void {
+    this.set('timelineMode', mode)
+    if (mode === 'dvr') {
+      void this.controller?.refreshTimeline()
+    }
+  }
+
+  @action
+  toggleLiveSim(): void {
+    this.set('openMenu', null)
+    void this.controller?.toggleLiveDockedSimulation()
+  }
+
+  @action
+  onScrubWorldClock(e: Event): void {
+    const rawMin = Number.parseInt((e.target as HTMLInputElement).value, 10)
+    if (!Number.isFinite(rawMin)) return
+    const clamped = Math.max(0, Math.min(1439, rawMin))
+    const hour = Math.floor(clamped / 60)
+    const minute = clamped % 60
+    void this.controller?.setWorldClock(hour, minute)
+  }
+
+  @action
+  jumpWorldClock(hour: number, minute = 0): void {
+    void this.controller?.setWorldClock(hour, minute)
+  }
+
+  @action
+  setClockTimeScale(scale: number): void {
+    const wc = this.snapshot?.worldClock
+    void this.controller?.setWorldClock(wc?.hour ?? 12, wc?.minute ?? 0, scale)
+  }
+
+  @action
+  onScrubDvrFrame(e: Event): void {
+    const idx = Number.parseInt((e.target as HTMLInputElement).value, 10)
+    if (Number.isFinite(idx)) {
+      void this.controller?.scrubTimeline(idx)
+    }
+  }
+
+  @action
+  jumpToDvrEvent(pin: StudioTimelineEventPin): void {
+    void this.controller?.scrubTimeline(pin.frameIndex)
+    if (pin.tile) {
+      this.controller?.jumpToTile(pin.tile[0], pin.tile[1])
+    }
+  }
+
+  @action
+  clearPathProbe(): void {
+    this.controller?.clearPathProbe()
   }
 
   @action

@@ -23,12 +23,16 @@ const CAPABILITIES = Object.freeze([
   'scripts',
   'dialogue',
   'pie-baseline-reset',
+  'live-docked-sim',
+  'timeline-24h-dvr',
+  'ai-perception-studio',
+  'astar-los-probe',
   'isomorphic-git',
   'mod-packaging',
 ])
 
 const VALID_TABS = new Set<EditorTabId>(['edit', 'build', 'environment', 'items', 'critters'])
-const VALID_DOCKS = new Set<EditorDockId>(['none', 'database', 'scripts', 'dialogues', 'assets', 'git', 'mods'])
+const VALID_DOCKS = new Set<EditorDockId>(['none', 'database', 'scripts', 'dialogues', 'ai', 'assets', 'git', 'mods'])
 const VALID_TOOLS = new Set<EditorToolId>([
   'select',
   'tile-paint',
@@ -38,6 +42,7 @@ const VALID_TOOLS = new Set<EditorToolId>([
   'blocker-paint',
   'light-place',
   'waypoint-edit',
+  'path-los-probe',
   'jumppoint-place',
   'tilescript-place',
   'eyedropper',
@@ -64,6 +69,8 @@ const VALID_VIEW_OPTIONS = new Set<keyof EditorViewOptions>([
   'gameWindowFrame',
   'centerCrosshair',
   'ambientLighting',
+  'aiCones',
+  'aiIntentBadges',
 ])
 const VIEW_OPTION_ALIASES: Readonly<Record<string, keyof EditorViewOptions>> = Object.freeze({
   showGrid: 'tileGrid',
@@ -77,6 +84,8 @@ const VIEW_OPTION_ALIASES: Readonly<Record<string, keyof EditorViewOptions>> = O
   showJumpPoints: 'jumpPoints',
   showWaypoints: 'waypoints',
   showTileScripts: 'tileScripts',
+  showAiCones: 'aiCones',
+  showAiBadges: 'aiIntentBadges',
 })
 const VALID_DIAGNOSTICS = Object.freeze([
   'bad-art',
@@ -947,8 +956,17 @@ export async function executeEditorAutomationTool(
       await ctrl.startPlayInEditor()
       return { ok: true, action: act, snapshot: ctrl.getSnapshot() }
     }
+    if (act === 'live-docked') {
+      const enabled = typeof args.enabled === 'boolean' ? args.enabled : true
+      const simMode = await ctrl.toggleLiveDockedSimulation(enabled)
+      return { ok: true, action: act, simMode, snapshot: ctrl.getSnapshot() }
+    }
     if (act === 'pause') {
-      await ctrl.stopPlayInEditor(false)
+      if (ctrl.getSnapshot().liveDockedActive) {
+        await ctrl.toggleLiveDockedSimulation(false)
+      } else {
+        await ctrl.stopPlayInEditor(false)
+      }
       return { ok: true, action: act, snapshot: ctrl.getSnapshot() }
     }
     if (act === 'step') {
@@ -959,7 +977,157 @@ export async function executeEditorAutomationTool(
       await ctrl.stopPlayInEditor(true)
       return { ok: true, action: act, snapshot: ctrl.getSnapshot() }
     }
+    if (act === 'set-clock') {
+      if (!isFiniteInt(args.hour) || args.hour < 0 || args.hour > 23) {
+        return { ok: false, httpStatus: 400, error: 'set-clock requires integer hour in 0..23' }
+      }
+      const minute = args.minute === undefined ? 0 : args.minute
+      if (!isFiniteInt(minute) || minute < 0 || minute > 59) {
+        return { ok: false, httpStatus: 400, error: 'set-clock minute must be an integer in 0..59' }
+      }
+      let timeScale: number | undefined
+      if (args.timeScale !== undefined) {
+        if (
+          typeof args.timeScale !== 'number' ||
+          !Number.isFinite(args.timeScale) ||
+          args.timeScale < 0 ||
+          args.timeScale > 120
+        ) {
+          return { ok: false, httpStatus: 400, error: 'set-clock timeScale must be a finite number in 0..120' }
+        }
+        timeScale = args.timeScale
+      }
+      const worldClock = await ctrl.setWorldClock(args.hour, minute, timeScale)
+      return { ok: true, action: act, worldClock, snapshot: ctrl.getSnapshot() }
+    }
+    if (act === 'timeline-status') {
+      const timeline = await ctrl.refreshTimeline()
+      const snap = ctrl.getSnapshot()
+      return { ok: true, action: act, worldClock: snap.worldClock, timeline }
+    }
+    if (act === 'timeline-scrub') {
+      if (!isNonNegativeInt(args.frameIndex)) {
+        return { ok: false, httpStatus: 400, error: 'timeline-scrub requires non-negative integer frameIndex' }
+      }
+      const timeline = await ctrl.scrubTimeline(args.frameIndex)
+      const snap = ctrl.getSnapshot()
+      return {
+        ok: true,
+        action: act,
+        frameIndex: args.frameIndex,
+        worldClock: snap.worldClock,
+        timeline,
+        snapshot: snap,
+      }
+    }
     return { ok: false, httpStatus: 400, error: `Unsupported playtest action: ${act}` }
+  }
+
+  if (tool === 'ai') {
+    if (!ctrl.getSnapshot().active) await ctrl.enterEditorMode()
+    const act = String(args.action ?? '')
+
+    if (act === 'list-packets') {
+      const packets = await ctrl.loadAiPacketCatalog(false)
+      return { ok: true, action: act, count: packets.length, packets }
+    }
+
+    if (act === 'inspect-npc') {
+      if (typeof args.entityId === 'string' && args.entityId.trim()) {
+        if (!ctrl.selectEntityById(args.entityId.trim())) {
+          return { ok: false, httpStatus: 404, error: `Entity not found: ${args.entityId}` }
+        }
+      } else if (isNonNegativeInt(args.x) && isNonNegativeInt(args.y)) {
+        ctrl.selectAtTile(args.x, args.y, false)
+      }
+      await ctrl.refreshLiveTelemetry()
+      const snap = ctrl.getSnapshot()
+      return {
+        ok: true,
+        action: act,
+        selection: snap.selection,
+        explanation: snap.selectedAiExplanation,
+        worldClock: snap.worldClock,
+        liveActors: snap.liveActors,
+      }
+    }
+
+    if (act === 'tune-packet') {
+      if (!isNonNegativeInt(args.packetId) || args.packetId > 4096) {
+        return { ok: false, httpStatus: 400, error: 'tune-packet requires integer packetId in 0..4096' }
+      }
+      if (args.revert === true) {
+        const packet = await ctrl.tuneAiPacket(args.packetId, null)
+        return { ok: true, action: act, reverted: true, packet, snapshot: ctrl.getSnapshot() }
+      }
+      if (!isPlainRecord(args.patch)) {
+        return { ok: false, httpStatus: 400, error: 'tune-packet requires patch object (or revert: true)' }
+      }
+      const packet = await ctrl.tuneAiPacket(args.packetId, args.patch)
+      return { ok: true, action: act, packet, snapshot: ctrl.getSnapshot() }
+    }
+
+    if (act === 'probe-path-los') {
+      if (
+        !Array.isArray(args.from) ||
+        args.from.length !== 2 ||
+        !isNonNegativeInt(args.from[0]) ||
+        !isNonNegativeInt(args.from[1]) ||
+        !Array.isArray(args.to) ||
+        args.to.length !== 2 ||
+        !isNonNegativeInt(args.to[0]) ||
+        !isNonNegativeInt(args.to[1])
+      ) {
+        return {
+          ok: false,
+          httpStatus: 400,
+          error: 'probe-path-los requires from: [x, y] and to: [x, y] integer pairs',
+        }
+      }
+      const probeReport = await ctrl.probePathAndLos(
+        [args.from[0], args.from[1]],
+        [args.to[0], args.to[1]],
+        typeof args.canOpenDoors === 'boolean' ? args.canOpenDoors : undefined,
+      )
+      return { ok: true, action: act, probeReport }
+    }
+
+    if (act === 'sandbox') {
+      const sbAct = String(args.sandboxAction ?? '')
+      if (sbAct !== 'spawn-dummy' && sbAct !== 'provoke' && sbAct !== 'calm') {
+        return {
+          ok: false,
+          httpStatus: 400,
+          error: 'sandbox requires sandboxAction: "spawn-dummy" | "provoke" | "calm"',
+        }
+      }
+      let tile: readonly [number, number] | undefined
+      if (args.tile !== undefined) {
+        if (
+          !Array.isArray(args.tile) ||
+          args.tile.length !== 2 ||
+          !isNonNegativeInt(args.tile[0]) ||
+          !isNonNegativeInt(args.tile[1])
+        ) {
+          return { ok: false, httpStatus: 400, error: 'sandbox tile must be [x, y] non-negative integers' }
+        }
+        tile = [args.tile[0], args.tile[1]]
+      }
+      const entityId = typeof args.entityId === 'string' && args.entityId.trim() ? args.entityId.trim() : undefined
+      const ok = await ctrl.runAiSandboxAction(sbAct, entityId, tile)
+      if (!ok) {
+        return {
+          ok: false,
+          httpStatus: 422,
+          error: `AI sandbox action "${sbAct}" could not execute`,
+          action: act,
+          sandboxAction: sbAct,
+        }
+      }
+      return { ok: true, action: act, sandboxAction: sbAct, snapshot: ctrl.getSnapshot() }
+    }
+
+    return { ok: false, httpStatus: 400, error: `Unsupported ai action: ${act}` }
   }
 
   if (tool === 'history') {

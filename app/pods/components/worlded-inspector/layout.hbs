@@ -92,6 +92,38 @@
     </div>
   {{/if}}
 
+  {{!-- Live NPC AI, Perception & Schedule Card --}}
+  {{#if this.aiExplanation}}
+    <div class="oa-we-comp-card oa-we-ai-inspector-card" data-we-inspector-ai="true">
+      <div class="oa-we-actions-row">
+        <span class="oa-we-comp-hdr">🧠 AI &amp; Perception</span>
+        <span class="oa-we-badge {{if this.aiExplanation.kosTriggered 'is-err' 'is-ok'}}" style="margin-left:auto;">
+          {{this.aiExplanation.headlineIntent}}
+        </span>
+      </div>
+      <div class="oa-we-kv">
+        <span>Packet #{{this.aiExplanation.packetId}}</span>
+        <strong>{{this.aiExplanation.packetName}}</strong>
+      </div>
+      <div class="oa-we-kv">
+        <span>Sight / Hearing</span>
+        <code>{{this.aiExplanation.effectiveSightTiles}}t fan · {{this.aiExplanation.hearingRadiusTiles}}t ring</code>
+      </div>
+      <div class="oa-we-kv">
+        <span>Morale / Doors</span>
+        <code>HP {{this.aiExplanation.hpPercent}}% (flee ≤{{this.aiExplanation.fleeThresholdPercent}}%) · D17={{if this.aiExplanation.canOpenDoors "ON" "OFF"}}</code>
+      </div>
+      <div class="oa-we-actions-row" style="flex-wrap:wrap;gap:4px;">
+        <button type="button" class="oa-we-mini-btn is-on" data-we-open-ai-tuner="true" {{on "click" this.openAiTunerForSelection}}>
+          🧠 Tune 17-Param AI ↗
+        </button>
+        <button type="button" class="oa-we-mini-btn" {{on "click" this.probePathFromSelection}}>
+          📐 Probe A* Path
+        </button>
+      </div>
+    </div>
+  {{/if}}
+
   {{!-- Schema-Driven 22-Component Entity Inspector --}}
   {{#if this.isEntity}}
     {{#each this.componentSections as |sec|}}

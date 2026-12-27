@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import type { StudioSimMode } from '../../shared/editor/StudioProtocol'
+import type { NpcAiDecisionExplanation, PathLosProbeResult } from '../../shared/editor/AiPacketCatalog'
+import type {
+  StudioLiveActorTelemetry,
+  StudioSimMode,
+  StudioTimelineSummary,
+  StudioWorldClockState,
+} from '../../shared/editor/StudioProtocol'
 
 export type EditorTabId = 'edit' | 'build' | 'environment' | 'items' | 'critters'
 
-export type EditorDockId = 'none' | 'database' | 'scripts' | 'dialogues' | 'assets' | 'git' | 'mods'
+export type EditorDockId = 'none' | 'database' | 'scripts' | 'dialogues' | 'ai' | 'assets' | 'git' | 'mods'
 
 export type EditorToolId =
   | 'select'
@@ -17,6 +23,7 @@ export type EditorToolId =
   | 'jumppoint-place'
   | 'tilescript-place'
   | 'waypoint-edit'
+  | 'path-los-probe'
   | 'eyedropper'
 
 export type EditorProjectionMode = 'isometric' | 'top-down'
@@ -75,6 +82,8 @@ export interface EditorViewOptions {
   gameWindowFrame: boolean
   centerCrosshair: boolean
   ambientLighting: boolean
+  aiCones: boolean
+  aiIntentBadges: boolean
 }
 
 export interface EditorPaletteBrush {
@@ -163,6 +172,7 @@ export interface EditorDiagnosticIssue {
 export interface EditorStateSnapshot {
   readonly active: boolean
   readonly pieActive: boolean
+  readonly liveDockedActive: boolean
   readonly simMode: StudioSimMode
   readonly hasBaseline: boolean
   readonly activeModId: string | null
@@ -195,6 +205,12 @@ export interface EditorStateSnapshot {
   readonly statusMessage: string
   readonly diagnostics: readonly EditorDiagnosticIssue[]
   readonly contextMenu: EditorContextMenuRequest | null
+  readonly worldClock: Readonly<StudioWorldClockState>
+  readonly timeline: Readonly<StudioTimelineSummary> | null
+  readonly liveActors: readonly StudioLiveActorTelemetry[]
+  readonly selectedAiExplanation: Readonly<NpcAiDecisionExplanation> | null
+  readonly probeStartTile: readonly [number, number] | null
+  readonly probeReport: Readonly<PathLosProbeResult> | null
 }
 
 export function createDefaultViewOptions(): EditorViewOptions {
@@ -219,5 +235,7 @@ export function createDefaultViewOptions(): EditorViewOptions {
     gameWindowFrame: false,
     centerCrosshair: false,
     ambientLighting: true,
+    aiCones: true,
+    aiIntentBadges: true,
   }
 }
