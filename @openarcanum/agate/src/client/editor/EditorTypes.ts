@@ -9,7 +9,7 @@ import type {
 
 export type EditorTabId = 'edit' | 'build' | 'environment' | 'items' | 'critters'
 
-export type EditorDockId = 'none' | 'database' | 'scripts' | 'dialogues' | 'ai' | 'assets' | 'git' | 'mods'
+export type EditorDockId = 'none' | 'database' | 'scripts' | 'dialogues' | 'quests' | 'ai' | 'assets' | 'git' | 'mods'
 
 export type EditorToolId =
   | 'select'

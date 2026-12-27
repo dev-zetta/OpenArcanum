@@ -95,7 +95,8 @@
           <div class="oa-we-dropdown">
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "database")}}><span>🗄 RPG Database &amp; Prototypes</span></button>
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "scripts")}}><span>📜 TypeScript Script Editor</span></button>
-            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "dialogues")}}><span>💬 Dialogue &amp; Quest Studio</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "dialogues")}}><span>💬 Dialogue Editor &amp; Simulator</span></button>
+            <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "quests")}}><span>🧭 Quests, Bounties &amp; Encounters</span></button>
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "ai")}}><span>🧠 AI &amp; Perception Studio (17-Param)</span></button>
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "assets")}}><span>🎨 2D Art &amp; Audio Importer</span></button>
             <hr />
@@ -135,6 +136,7 @@
       <button type="button" class="oa-we-btn {{if this.isDockDb 'is-active'}}" data-we-pill="database" {{on "click" (fn this.toggleDock "database")}}>DB</button>
       <button type="button" class="oa-we-btn {{if this.isDockScripts 'is-active'}}" data-we-pill="scripts" {{on "click" (fn this.toggleDock "scripts")}}>Scripts</button>
       <button type="button" class="oa-we-btn {{if this.isDockDialogues 'is-active'}}" data-we-pill="dialogues" {{on "click" (fn this.toggleDock "dialogues")}}>Dialogues</button>
+      <button type="button" class="oa-we-btn {{if this.isDockQuests 'is-active'}}" data-we-pill="quests" title="Static Quests, Procedural Bounties &amp; Overland Random Encounters" {{on "click" (fn this.toggleDock "quests")}}>Quests</button>
       <button type="button" class="oa-we-btn {{if this.isDockAi 'is-active'}}" data-we-pill="ai" title="AI Packet Tuner, Perception Cones &amp; Encounter Sandbox" {{on "click" (fn this.toggleDock "ai")}}>AI</button>
       <button type="button" class="oa-we-btn {{if this.isDockAssets 'is-active'}}" data-we-pill="assets" {{on "click" (fn this.toggleDock "assets")}}>Assets</button>
       <button type="button" class="oa-we-btn {{if this.isDockGit 'is-active'}}" data-we-pill="git" {{on "click" (fn this.toggleDock "git")}}>Git</button>

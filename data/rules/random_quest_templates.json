@@ -1,0 +1,194 @@
+{
+  "format": "openarcanum-random-quest-templates",
+  "version": 1,
+  "templates": {
+    "thieves-underground-heist": {
+      "id": "thieves-underground-heist",
+      "name": "Thieves Underground Fence Contract",
+      "archetype": "heist",
+      "enabled": true,
+      "repeatable": true,
+      "cooldownHours": 24,
+      "timeLimitHours": 72,
+      "heroLevelMin": 3,
+      "heroLevelMax": 50,
+      "alignmentDelta": -3,
+      "xpLevelOffset": 0,
+      "rewardGoldRange": [110, 340],
+      "regions": ["Tarant", "Black Root", "Caladon", "Ashbury"],
+      "targetPool": [
+        {
+          "label": "Intricate Pocket Watch",
+          "prototypeId": 8041,
+          "locationHint": "Parnell's Curiosities Lockbox",
+          "weight": 30
+        },
+        {
+          "label": "Silver Candelabra",
+          "prototypeId": 8042,
+          "locationHint": "Kensington Park Townhouse Safe",
+          "weight": 25
+        },
+        {
+          "label": "Emerald Signet Ring",
+          "prototypeId": 8018,
+          "locationHint": "Merchant Guild Counting Chest",
+          "weight": 25
+        },
+        {
+          "label": "Ledger of Maritime Tariffs",
+          "prototypeId": 12015,
+          "locationHint": "Harbormaster's Desk",
+          "weight": 20
+        }
+      ],
+      "titleTemplate": "Fence Job: Steal {target} in {region}",
+      "dumbTitleTemplate": "Take {target} From Box in {region}",
+      "journalTemplate": "A Thieves Underground fence in {region} offered {gold} coins for the {target} locked inside {locationHint}.",
+      "dumbJournalTemplate": "Whisper man in {region} give {gold} shiny coins if me sneak {target} out of {locationHint}.",
+      "rumorTemplate": "Word in the back alleys says a fence in {region} is paying {gold} gold for a certain {target}."
+    },
+    "town-constable-bounty": {
+      "id": "town-constable-bounty",
+      "name": "Constabulary Monster & Bandit Bounty",
+      "archetype": "bounty",
+      "enabled": true,
+      "repeatable": true,
+      "cooldownHours": 36,
+      "timeLimitHours": 96,
+      "heroLevelMin": 1,
+      "heroLevelMax": 50,
+      "alignmentDelta": 3,
+      "xpLevelOffset": 1,
+      "rewardGoldRange": [85, 280],
+      "regions": ["Shrouded Hills", "Dernholm", "Ashbury", "Black Root"],
+      "targetPool": [
+        {
+          "label": "Crag Wolf Pack Alpha",
+          "prototypeId": 28012,
+          "locationHint": "the Stonewall Foothills trail",
+          "weight": 35
+        },
+        {
+          "label": "Orcish Highway Marauder",
+          "prototypeId": 28031,
+          "locationHint": "the old trade milestone",
+          "weight": 30
+        },
+        {
+          "label": "Restless Ghoul Stalker",
+          "prototypeId": 28044,
+          "locationHint": "the overgrown cemetery barrow",
+          "weight": 25
+        }
+      ],
+      "titleTemplate": "Bounty: Eliminate {target} near {region}",
+      "dumbTitleTemplate": "Smash {target} Near {region}",
+      "journalTemplate": "The {region} notice board promises {gold} coins to anyone who clears out the {target} haunting {locationHint}.",
+      "dumbJournalTemplate": "Guard man in {region} pay {gold} coins when me clobber {target} at {locationHint}.",
+      "rumorTemplate": "Travelers at the inn warn that a {target} has been ambushing wagons near {locationHint} outside {region}."
+    },
+    "steamworks-courier-contract": {
+      "id": "steamworks-courier-contract",
+      "name": "Unified Kingdom Steamworks Courier Run",
+      "archetype": "delivery",
+      "enabled": true,
+      "repeatable": true,
+      "cooldownHours": 18,
+      "timeLimitHours": 48,
+      "heroLevelMin": 2,
+      "heroLevelMax": 40,
+      "alignmentDelta": 1,
+      "xpLevelOffset": -1,
+      "rewardGoldRange": [60, 190],
+      "regions": ["Tarant", "Ashbury", "Black Root", "Caladon"],
+      "targetPool": [
+        {
+          "label": "Crate of Calibrated Pressure Gauges",
+          "prototypeId": 15021,
+          "locationHint": "the Factory Row Foremen's Office",
+          "weight": 40
+        },
+        {
+          "label": "Sealed Brass Telegraph Relays",
+          "prototypeId": 15024,
+          "locationHint": "the Railway Station Dispatch Clerk",
+          "weight": 35
+        }
+      ],
+      "titleTemplate": "Courier Dispatch: {target} to {region}",
+      "dumbTitleTemplate": "Carry {target} Box to {region}",
+      "journalTemplate": "Deliver the {target} safely to {locationHint} in {region} within the allotted schedule for {gold} coins.",
+      "dumbJournalTemplate": "Carry heavy {target} to {locationHint} in {region} and get {gold} coins. Don't drop!",
+      "rumorTemplate": "Railway clerks say {locationHint} in {region} is urgently waiting on a shipment of {target}."
+    },
+    "vendigroth-tech-salvage": {
+      "id": "vendigroth-tech-salvage",
+      "name": "Technological Relic & Schematic Salvage",
+      "archetype": "salvage",
+      "enabled": true,
+      "repeatable": true,
+      "cooldownHours": 48,
+      "timeLimitHours": 120,
+      "heroLevelMin": 8,
+      "heroLevelMax": 50,
+      "alignmentDelta": 1,
+      "xpLevelOffset": 2,
+      "rewardGoldRange": [220, 600],
+      "regions": ["Tarant", "Wheel Clan", "Caladon", "Vendigroth Wastes"],
+      "targetPool": [
+        {
+          "label": "Machined Automaton Gearwork",
+          "prototypeId": 15110,
+          "locationHint": "collapsed steam-shaft ruins",
+          "weight": 30
+        },
+        {
+          "label": "High-Tension Tesla Coil Core",
+          "prototypeId": 15114,
+          "locationHint": "an abandoned foundry cellar",
+          "weight": 25
+        }
+      ],
+      "titleTemplate": "Tech Salvage: Recover {target} ({region})",
+      "dumbTitleTemplate": "Bring Shiny Clanky {target} ({region})",
+      "journalTemplate": "An artificer in {region} is offering {gold} coins for intact {target} recovered from {locationHint}.",
+      "dumbJournalTemplate": "Goggle tinker man in {region} pay {gold} coins for clanky {target} in {locationHint}.",
+      "rumorTemplate": "University engineers in {region} rumor that intact {target} still lies buried inside {locationHint}."
+    },
+    "tavern-arcane-rumor": {
+      "id": "tavern-arcane-rumor",
+      "name": "Tavern Rumor: Forgotten Arcane Curio",
+      "archetype": "rumor",
+      "enabled": true,
+      "repeatable": true,
+      "cooldownHours": 48,
+      "timeLimitHours": 0,
+      "heroLevelMin": 4,
+      "heroLevelMax": 50,
+      "alignmentDelta": 2,
+      "xpLevelOffset": 1,
+      "rewardGoldRange": [140, 420],
+      "regions": ["Shrouded Hills", "Tarant", "Ashbury", "Caladon", "Qintarra"],
+      "targetPool": [
+        {
+          "label": "Cracked Divination Prism",
+          "prototypeId": 11022,
+          "locationHint": "a moss-choked stone circle",
+          "weight": 35
+        },
+        {
+          "label": "Derian-Ka Bone Reliquary",
+          "prototypeId": 11035,
+          "locationHint": "a sunken crypt",
+          "weight": 30
+        }
+      ],
+      "titleTemplate": "Rumor: The {target} near {region}",
+      "dumbTitleTemplate": "Glowy {target} Near {region}",
+      "journalTemplate": "A tavern rumor in {region} speaks of a {target} hidden within {locationHint}, prized by local mages for {gold} coins.",
+      "dumbJournalTemplate": "Ale man in {region} say magic {target} sit in {locationHint} worth {gold} coins.",
+      "rumorTemplate": "Over a mug of ale in {region}, locals whisper of a {target} resting untouched in {locationHint}."
+    }
+  }
+}

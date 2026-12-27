@@ -101,6 +101,11 @@ const editor = Object.freeze({
   readJson<T = unknown>(relPath: string): Promise<T | null> {
     return ipcRenderer.invoke('openarcanum:editor-read-json', relPath) as Promise<T | null>
   },
+  readMergedSparseDomain(domain: string): Promise<Record<string, Record<string, unknown>>> {
+    return ipcRenderer.invoke('openarcanum:editor-read-merged-sparse', domain) as Promise<
+      Record<string, Record<string, unknown>>
+    >
+  },
   writeJson: async (relPath: string, data: unknown) => {
     const res = (await ipcRenderer.invoke('openarcanum:editor-write-json', relPath, data)) as EditorWriteJsonResult
     directAssetHost.invalidateLooseCache()

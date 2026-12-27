@@ -215,6 +215,35 @@ export type StudioAuthorityRequest =
       readonly mapId: string
       readonly settings: Record<string, unknown>
     }
+  | {
+      readonly type: 'editor:reload-moddable-rules'
+      readonly sparseOverrides?: Readonly<Record<string, Readonly<Record<string, Record<string, unknown>>>>>
+    }
+  | {
+      readonly type: 'editor:set-quest-state'
+      readonly questId: number
+      readonly state: number
+      readonly heroLevel?: number
+      readonly forceRedeem?: boolean
+    }
+  | {
+      readonly type: 'editor:spawn-encounter-preview'
+      readonly encounterId: string
+      readonly tile?: readonly [number, number]
+      readonly provoke?: boolean
+    }
+
+export interface StudioQuestStateTransitionReport {
+  readonly questId: number
+  readonly prevState: number
+  readonly state: number
+  readonly status: 'unknown' | 'mentioned' | 'accepted' | 'achieved' | 'completed' | 'botched'
+  readonly title: string
+  readonly xpAwarded: number
+  readonly alignmentDelta: number
+  readonly followerWarnings: readonly string[]
+  readonly newspaperHeadline: { readonly title: string; readonly body: string; readonly reputation?: string } | null
+}
 
 export interface StudioStatusSnapshot {
   readonly studioMode: boolean
@@ -252,4 +281,7 @@ export interface StudioAuthorityReply {
   readonly liveActors?: readonly StudioLiveActorTelemetry[]
   readonly selectedAiExplanation?: NpcAiDecisionExplanation | null
   readonly probeReport?: PathLosProbeResult
+  readonly questStateReport?: StudioQuestStateTransitionReport
+  readonly spawnedEncounterEntityIds?: readonly string[]
+  readonly rulesVersionEpoch?: number
 }

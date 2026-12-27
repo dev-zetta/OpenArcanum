@@ -86,6 +86,7 @@ try {
   for (const rel of [
     'config.json',
     'config/project.js',
+    'data',
     'dist',
     'dist-electron',
     'LICENSE',

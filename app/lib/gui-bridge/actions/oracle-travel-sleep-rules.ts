@@ -20,6 +20,8 @@
  *     blocks opening while active NPC dialogue or combat is open.
  */
 
+import { getActiveModdableRules } from '@openarcanum/agate/browser'
+
 export type OracleRestOptionKind =
   | '1-hour'
   | '2-hours'
@@ -41,22 +43,6 @@ export type OracleEncumbranceBand =
   | 'severe'
   | 'overloaded'
 
-const URBAN_PASS_TIME_LOCATION_IDS = new Set([
-  'loc:tarant',
-  'loc:caladon',
-  'loc:ashbury',
-  'loc:black-root',
-  'loc:dernholm',
-])
-
-const TELEPORT_WARDED_MAP_IDS = new Set([
-  'Void',
-  "VOID - Arronax's Interior",
-  "Void - Cave Of Kriggyrd's Falchion",
-  'VOID-Kerghans Castle',
-  'Vendigroth Underground',
-])
-
 /**
  * Authentic Arcanum Constitution -> Derived Heal Rate table (`CN 8 => 3`, `CN 20 => 10`).
  */
@@ -75,7 +61,7 @@ export function computeOracleConstitutionHealRate(constitution: number): number 
 
 /**
  * Determines whether the current area/map uses urban Pass-Time mode (`DAT_006834b0 = 1`)
- * rather than wilderness/inn Sleep mode (`DAT_006834b0 = 0`).
+ * rather than wilderness/inn Sleep mode (`DAT_006834b0 = 0`), reading from `overland_locations.json`.
  */
 export function isOraclePassTimeUrbanZone(options: {
   readonly locationId?: string | null
@@ -83,7 +69,7 @@ export function isOraclePassTimeUrbanZone(options: {
 }): boolean {
   if (options.hasInnBed) return false
   const loc = (options.locationId ?? '').trim().toLowerCase()
-  return URBAN_PASS_TIME_LOCATION_IDS.has(loc)
+  return getActiveModdableRules().urbanPassTimeLocationIds.has(loc)
 }
 
 /**
@@ -340,7 +326,7 @@ export function evaluateOracleOverlandTravel(options: {
 
   if (options.mode === 'teleport') {
     const mapId = (options.currentMapId ?? '').trim()
-    if (TELEPORT_WARDED_MAP_IDS.has(mapId)) {
+    if (getActiveModdableRules().teleportWardedMapIds.has(mapId)) {
       return {
         allowed: false,
         code: 'TELEPORT_WARDED',

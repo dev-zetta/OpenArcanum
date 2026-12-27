@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { getActiveModdableRules } from '../../shared/editor/QuestEncounterCatalog'
 
 export type RestActionKind = '1-hour' | 'until-healed' | 'until-morning' | 'until-evening' | 'inn-bed'
 export type WorldTimePolicy = 'singleplayer' | 'coop-ready-check' | 'persistent-continuous'
@@ -131,131 +132,34 @@ export interface OverlandLocation {
   readonly discoveredByDefault: boolean
 }
 
-export const ARCANUM_OVERLAND_LOCATIONS: readonly OverlandLocation[] = Object.freeze([
-  {
-    id: 'loc:crash-site',
-    name: 'Crash Site',
-    x: 1290,
-    y: 1452,
-    mapId: 'Arcanum1-024-fixed',
-    terrain: 'plains',
-    discoveredByDefault: true,
-  },
-  {
-    id: 'loc:shrouded-hills',
-    name: 'Shrouded Hills',
-    x: 1315,
-    y: 1409,
-    mapId: 'Arcanum1-024-fixed',
-    terrain: 'road',
-    discoveredByDefault: true,
-  },
-  {
-    id: 'loc:dernholm',
-    name: 'Dernholm',
-    x: 1236,
-    y: 1652,
-    mapId: 'Arcanum1-024-fixed',
-    terrain: 'road',
-    discoveredByDefault: false,
-  },
-  {
-    id: 'loc:black-root',
-    name: 'Black Root',
-    x: 1097,
-    y: 1441,
-    mapId: 'Arcanum1-024-fixed',
-    terrain: 'road',
-    discoveredByDefault: false,
-  },
-  {
-    id: 'loc:tarant',
-    name: 'Tarant',
-    x: 1025,
-    y: 971,
-    mapId: 'Arcanum1-024-fixed',
-    terrain: 'road',
-    discoveredByDefault: false,
-  },
-  {
-    id: 'loc:ashbury',
-    name: 'Ashbury',
-    x: 505,
-    y: 978,
-    mapId: 'Arcanum1-024-fixed',
-    terrain: 'plains',
-    discoveredByDefault: false,
-  },
-  {
-    id: 'loc:caladon',
-    name: 'Caladon',
-    x: 1605,
-    y: 1829,
-    mapId: 'Arcanum1-024-fixed',
-    terrain: 'road',
-    discoveredByDefault: false,
-  },
-  {
-    id: 'loc:wheel-clan',
-    name: 'Wheel Clan',
-    x: 954,
-    y: 666,
-    mapId: 'Arcanum1-024-fixed',
-    terrain: 'mountains',
-    discoveredByDefault: false,
-  },
-  {
-    id: 'loc:quintarra',
-    name: 'Quintarra',
-    x: 1549,
-    y: 656,
-    mapId: 'Arcanum1-024-fixed',
-    terrain: 'forest',
-    discoveredByDefault: false,
-  },
-  {
-    id: 'loc:isle-of-despair',
-    name: 'Isle of Despair',
-    x: 256,
-    y: 1412,
-    mapId: 'Arcanum1-024-fixed',
-    terrain: 'plains',
-    discoveredByDefault: false,
-  },
-  {
-    id: 'loc:tsen-ang',
-    name: "T'sen-Ang",
-    x: 1506,
-    y: 296,
-    mapId: 'Arcanum1-024-fixed',
-    terrain: 'forest',
-    discoveredByDefault: false,
-  },
-  {
-    id: 'loc:vendigroth',
-    name: 'Vendigroth Wastes',
-    x: 308,
-    y: 589,
-    mapId: 'Arcanum1-024-fixed',
-    terrain: 'mountains',
-    discoveredByDefault: false,
-  },
-  {
-    id: 'loc:the-void',
-    name: 'The Void',
-    x: 100,
-    y: 100,
-    mapId: 'Void',
-    terrain: 'mountains',
-    discoveredByDefault: false,
-  },
-])
+export function getActiveOverlandLocations(): readonly OverlandLocation[] {
+  return getActiveModdableRules().overlandLocationsList
+}
 
-const TERRAIN_SPEED_FACTOR: Readonly<Record<OverlandLocation['terrain'], number>> = Object.freeze({
-  road: 1,
-  plains: 1.25,
-  forest: 1.6,
-  mountains: 2.2,
+/**
+ * Live proxy view over `data/rules/overland_locations.json` + active mod
+ * `db-overrides/overland-locations/*.json` overrides (zero hardcoded coordinates).
+ */
+export const ARCANUM_OVERLAND_LOCATIONS: readonly OverlandLocation[] = new Proxy([] as readonly OverlandLocation[], {
+  get(_target, prop) {
+    const live = getActiveModdableRules().overlandLocationsList
+    const val = Reflect.get(live, prop, live)
+    return typeof val === 'function' ? val.bind(live) : val
+  },
+  has(_target, prop) {
+    return Reflect.has(getActiveModdableRules().overlandLocationsList, prop)
+  },
+  ownKeys() {
+    return Reflect.ownKeys(getActiveModdableRules().overlandLocationsList)
+  },
+  getOwnPropertyDescriptor(_target, prop) {
+    const live = getActiveModdableRules().overlandLocationsList
+    if (prop === 'length') {
+      return { value: live.length, writable: true, enumerable: false, configurable: false }
+    }
+    const desc = Reflect.getOwnPropertyDescriptor(live, prop)
+    return desc ? { ...desc, configurable: true, writable: true } : undefined
+  },
 })
 
 export class OverlandWorldMapService {
@@ -264,14 +168,18 @@ export class OverlandWorldMapService {
   private ensure(actorId: string): Set<string> {
     let set = this.#discovered.get(actorId)
     if (!set) {
-      set = new Set(ARCANUM_OVERLAND_LOCATIONS.filter(l => l.discoveredByDefault).map(l => l.id))
+      set = new Set(
+        getActiveOverlandLocations()
+          .filter(l => l.discoveredByDefault)
+          .map(l => l.id),
+      )
       this.#discovered.set(actorId, set)
     }
     return set
   }
 
   discoverLocation(actorId: string, locationId: string): boolean {
-    if (!ARCANUM_OVERLAND_LOCATIONS.some(l => l.id === locationId)) {
+    if (!getActiveOverlandLocations().some(l => l.id === locationId)) {
       throw Object.assign(new Error(`Unknown overland location "${locationId}"`), { code: 'UNKNOWN_LOCATION' })
     }
     const set = this.ensure(actorId)
@@ -282,7 +190,7 @@ export class OverlandWorldMapService {
 
   visibleLocationsForActor(actorId: string): readonly OverlandLocation[] {
     const set = this.ensure(actorId)
-    return Object.freeze(ARCANUM_OVERLAND_LOCATIONS.filter(l => set.has(l.id)))
+    return Object.freeze(getActiveOverlandLocations().filter(l => set.has(l.id)))
   }
 
   planOverlandJourney(options: {
@@ -295,8 +203,10 @@ export class OverlandWorldMapService {
     readonly travelHours: number
     readonly randomEncounterTriggered: boolean
   } {
-    const from = ARCANUM_OVERLAND_LOCATIONS.find(l => l.id === options.fromLocationId)
-    const to = ARCANUM_OVERLAND_LOCATIONS.find(l => l.id === options.toLocationId)
+    const rules = getActiveModdableRules()
+    const locs = rules.overlandLocationsList
+    const from = locs.find(l => l.id === options.fromLocationId)
+    const to = locs.find(l => l.id === options.toLocationId)
     if (!from || !to) throw Object.assign(new Error('Unknown overland location'), { code: 'UNKNOWN_LOCATION' })
     if (!this.ensure(options.actorId).has(to.id)) {
       throw Object.assign(new Error(`Location "${to.name}" has not been discovered yet`), {
@@ -304,7 +214,8 @@ export class OverlandWorldMapService {
       })
     }
     const dist = Math.hypot(to.x - from.x, to.y - from.y)
-    const travelHours = Math.max(1, Math.round((dist / 40) * TERRAIN_SPEED_FACTOR[to.terrain]))
+    const speedFactor = rules.terrainSpeedFactors[to.terrain] ?? 1.25
+    const travelHours = Math.max(1, Math.round((dist / 40) * speedFactor))
     const encounterChance = Math.min(60, Math.floor(travelHours * 3))
     return Object.freeze({
       destination: to,

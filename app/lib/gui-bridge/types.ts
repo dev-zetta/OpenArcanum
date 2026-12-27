@@ -50,15 +50,17 @@ export interface ActiveOverlandJourney {
   paused: boolean
   stoppedByUser: boolean
   triggerEncounterAtFraction: number | null
-  encounterKind: 'molochean' | 'wolves' | 'orcs'
+  encounterKind: OverlandEncounterKind
   trailHistory: Array<readonly [number, number]>
 }
+
+export type OverlandEncounterKind = 'molochean' | 'wolves' | 'orcs' | (string & {})
 
 export interface ActiveOverlandEncounter {
   readonly id: string
   readonly title: string
   readonly subtitle: string
-  readonly kind: 'molochean' | 'wolves' | 'orcs'
+  readonly kind: OverlandEncounterKind
   readonly originAreaId: number
   readonly originName: string
   readonly destAreaId: number

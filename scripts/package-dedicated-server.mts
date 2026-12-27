@@ -47,6 +47,7 @@ try {
   for (const rel of [
     '@openarcanum/agate/dist/authority.cjs',
     '@openarcanum/agate/package.json',
+    'data',
     'examples/inventory-workshop/module.json',
     'examples/inventory-workshop/data',
     'LICENSE',

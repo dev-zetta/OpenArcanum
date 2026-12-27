@@ -14,9 +14,16 @@ import {
   createBlankDialogueDocument,
   createStarterTypeScriptScript,
   explainNpcAiDecision,
+  getActiveModdableRules,
   isNpcDialogueLine,
+  normalizeModdableQuestRecord,
+  normalizeOverlandEncounter,
+  normalizeOverlandLocation,
+  normalizeRandomQuestTemplate,
   parseArcanumDialogueDocument,
   previewDialogueNode,
+  rollProceduralQuestFromTemplate,
+  simulateOverlandEncounterDistribution,
   type ActiveModDescriptor,
   type AiPacketFieldKey,
   type ArcanumAiPacketRecord,
@@ -26,8 +33,21 @@ import {
   type EditorController,
   type EditorDockId,
   type EditorStateSnapshot,
+  type ModdableOverlandEncounterRecord,
+  type ModdableOverlandLocation,
+  type ModdableQuestRecord,
+  type ModdableTravelTerrain,
   type NpcAiDecisionExplanation,
+  type OverlandEncounterCategory,
+  type OverlandEncounterLootEntry,
+  type OverlandEncounterSimulationSummary,
+  type OverlandEncounterSquadMember,
+  type RandomQuestArchetype,
+  type RandomQuestTargetOption,
+  type RandomQuestTemplateRecord,
+  type RolledProceduralQuest,
   type SparseOverrideDomain,
+  type StudioQuestStateTransitionReport,
   type StudioScriptDiagnostic,
 } from '@openarcanum/agate/browser'
 import { mountScriptCodeMirror, type ScriptCodeMirrorHandle } from '../../../lib/world-editor/script-codemirror'
@@ -167,6 +187,65 @@ class WorldedStudioDockComponent extends Component {
   cloneAiPacketId = '25'
   cloneAiPacketName = 'Custom Clockwork Sentinel'
 
+  // 8. Quests, Procedural Bounties & Overland Random Encounters Studio state
+  questStudioTab: 'quests' | 'bounties' | 'encounters' = 'quests'
+  questCatalogSearch = ''
+  questCatalogItems: readonly ModdableQuestRecord[] = []
+  selectedQuestId = 1036
+  editQuestDraft: ModdableQuestRecord =
+    getActiveModdableRules().questsById[1036] ??
+    getActiveModdableRules().questsList[0] ??
+    normalizeModdableQuestRecord({ questId: 901, title: 'New Quest', level: 2, alignmentDelta: 0 }, 901, true)!
+  newQuestCloneId = '910'
+  newQuestCloneTitle = 'The Clockwork Conspiracy'
+  lastLiveQuestTransition: StudioQuestStateTransitionReport | null = null
+
+  bountySearch = ''
+  bountyTemplates: readonly RandomQuestTemplateRecord[] = []
+  selectedTemplateId = 'thieves-underground-heist'
+  editTemplateDraft: RandomQuestTemplateRecord =
+    getActiveModdableRules().questTemplatesById['thieves-underground-heist'] ??
+    getActiveModdableRules().questTemplatesList[0] ??
+    normalizeRandomQuestTemplate({ id: 'custom-bounty', name: 'Custom Bounty' }, 'custom-bounty', true)!
+  newTemplateSlug = 'custom-tarant-bounty'
+  newTargetLabel = 'Clockwork Arachnid'
+  newTargetProtoId = '28055'
+  newTargetHint = 'the lower steam tunnels'
+  newTargetWeight = '25'
+  rolledQuestSample: RolledProceduralQuest | null = null
+  rolledQuestDumbPreview = false
+
+  encounterSearch = ''
+  encounterItems: readonly ModdableOverlandEncounterRecord[] = []
+  selectedEncounterId = 'molochean'
+  editEncounterDraft: ModdableOverlandEncounterRecord =
+    getActiveModdableRules().encountersById.molochean ??
+    getActiveModdableRules().encountersList[0] ??
+    normalizeOverlandEncounter({ id: 'custom-ambush', title: 'Custom Ambush' }, 'custom-ambush', true)!
+  newEncounterSlug = 'clockwork-brigands'
+  newSquadLabel = 'Clockwork Decoy Sentinel (Lv 7)'
+  newSquadProtoId = '28050'
+  newSquadLevel = '7'
+  newSquadCountMin = '1'
+  newSquadCountMax = '2'
+  newSquadAiPacketId = '5'
+  newLootLabel = 'Machined Steel Plate'
+  newLootProtoId = '15110'
+  newLootChance = '0.75'
+  simDistanceWorld = 320
+  simStoryState = 4
+  simProwlingRanks = 0
+  simPerception = 8
+  simDisguiseEquipped = false
+
+  overlandPinItems: readonly ModdableOverlandLocation[] = []
+  selectedPinId = 'loc:shrouded-hills'
+  newPinId = 'loc:iron-clan-peak'
+  newPinName = 'Iron Clan Peak'
+  newPinX = '880'
+  newPinY = '710'
+  newPinTerrain: ModdableTravelTerrain = 'mountains'
+
   #cmScript: ScriptCodeMirrorHandle | null = null
   #cmDb: ScriptCodeMirrorHandle | null = null
   #lastDock: EditorDockId = 'none'
@@ -274,6 +353,9 @@ class WorldedStudioDockComponent extends Component {
   @computed('activeDock') get isDialogues(): boolean {
     return this.activeDock === 'dialogues'
   }
+  @computed('activeDock') get isQuests(): boolean {
+    return this.activeDock === 'quests'
+  }
   @computed('activeDock') get isAi(): boolean {
     return this.activeDock === 'ai'
   }
@@ -296,6 +378,153 @@ class WorldedStudioDockComponent extends Component {
 
   @computed('dialogueSubTab') get isDialogueTreeTab(): boolean {
     return this.dialogueSubTab === 'dialogue'
+  }
+  @computed('questStudioTab') get isQuestSubStatic(): boolean {
+    return this.questStudioTab === 'quests'
+  }
+  @computed('questStudioTab') get isQuestSubBounties(): boolean {
+    return this.questStudioTab === 'bounties'
+  }
+  @computed('questStudioTab') get isQuestSubEncounters(): boolean {
+    return this.questStudioTab === 'encounters'
+  }
+
+  @computed('questCatalogItems', 'questCatalogSearch', 'selectedQuestId')
+  get filteredQuestCatalog(): ReadonlyArray<
+    ModdableQuestRecord & { readonly isSelected: boolean; readonly xpPreview: number }
+  > {
+    const q = this.questCatalogSearch.trim().toLowerCase()
+    const xpMap = getActiveModdableRules().questXp.xpByLevel
+    return this.questCatalogItems
+      .filter(item => {
+        if (!q) return true
+        return (
+          String(item.questId).includes(q) ||
+          item.title.toLowerCase().includes(q) ||
+          (item.region ?? '').toLowerCase().includes(q) ||
+          (item.dumbTitle ?? '').toLowerCase().includes(q)
+        )
+      })
+      .map(item => ({
+        ...item,
+        isSelected: item.questId === this.selectedQuestId,
+        xpPreview: typeof item.xpOverride === 'number' ? item.xpOverride : (xpMap[item.level] ?? 1000),
+      }))
+  }
+
+  @computed('editQuestDraft')
+  get activeQuestComputedXp(): number {
+    const d = this.editQuestDraft
+    if (typeof d.xpOverride === 'number' && d.xpOverride >= 0) return d.xpOverride
+    return getActiveModdableRules().questXp.xpByLevel[d.level] ?? 1000
+  }
+
+  @computed('editQuestDraft')
+  get activeQuestFollowerWarnings(): readonly string[] {
+    const delta = this.editQuestDraft.alignmentDelta
+    if (!delta) return []
+    const out: string[] = []
+    for (const rule of getActiveModdableRules().followerMorality) {
+      if (rule.ethos === 'good' && delta < 0) {
+        out.push(`Good ethos (${rule.id}): warns <= ${rule.warnAt}, departs <= ${rule.departAt}`)
+      } else if (rule.ethos === 'evil' && delta > 0) {
+        out.push(`Evil ethos (${rule.id}): warns >= +${rule.warnAt}, departs >= +${rule.departAt}`)
+      }
+    }
+    return out
+  }
+
+  @computed('editQuestDraft')
+  get editQuestRegionsText(): string {
+    return this.editQuestDraft.region ?? 'Shrouded Hills'
+  }
+
+  @computed('bountyTemplates', 'bountySearch', 'selectedTemplateId')
+  get filteredBountyTemplates(): ReadonlyArray<RandomQuestTemplateRecord & { readonly isSelected: boolean }> {
+    const q = this.bountySearch.trim().toLowerCase()
+    return this.bountyTemplates
+      .filter(t => !q || t.id.toLowerCase().includes(q) || t.name.toLowerCase().includes(q) || t.archetype.includes(q))
+      .map(t => ({ ...t, isSelected: t.id === this.selectedTemplateId }))
+  }
+
+  @computed('editTemplateDraft')
+  get editTemplateRegionsCsv(): string {
+    return this.editTemplateDraft.regions.join(', ')
+  }
+
+  @computed('editTemplateDraft')
+  get editTemplateGoldMin(): number {
+    return this.editTemplateDraft.rewardGoldRange[0]
+  }
+
+  @computed('editTemplateDraft')
+  get editTemplateGoldMax(): number {
+    return this.editTemplateDraft.rewardGoldRange[1]
+  }
+
+  @computed('editTemplateDraft')
+  get bountyArchetypeOptions(): ReadonlyArray<{ readonly id: RandomQuestArchetype; readonly selected: boolean }> {
+    const cur = this.editTemplateDraft.archetype
+    const all: readonly RandomQuestArchetype[] = ['heist', 'bounty', 'delivery', 'salvage', 'rumor']
+    return all.map(id => ({ id, selected: id === cur }))
+  }
+
+  @computed('encounterItems', 'encounterSearch', 'selectedEncounterId')
+  get filteredEncounters(): ReadonlyArray<ModdableOverlandEncounterRecord & { readonly isSelected: boolean }> {
+    const q = this.encounterSearch.trim().toLowerCase()
+    return this.encounterItems
+      .filter(
+        e =>
+          !q ||
+          e.id.toLowerCase().includes(q) ||
+          e.title.toLowerCase().includes(q) ||
+          e.category.toLowerCase().includes(q),
+      )
+      .map(e => ({ ...e, isSelected: e.id === this.selectedEncounterId }))
+  }
+
+  @computed('editEncounterDraft')
+  get encounterBiomeChipsView(): ReadonlyArray<{
+    readonly id: ModdableTravelTerrain
+    readonly label: string
+    readonly active: boolean
+  }> {
+    const biomes = this.editEncounterDraft.biomes
+    const defs: ReadonlyArray<readonly [ModdableTravelTerrain, string]> = [
+      ['road', '🛣 Road'],
+      ['plains', '🌾 Plains'],
+      ['forest', '🌲 Forest'],
+      ['mountains', '⛰ Mountains'],
+    ]
+    return defs.map(([id, label]) => ({ id, label, active: biomes.includes(id) }))
+  }
+
+  @computed('editEncounterDraft')
+  get editEncounterSuppressedProtosCsv(): string {
+    return this.editEncounterDraft.suppressedByEquippedPrototypes.join(', ')
+  }
+
+  @computed(
+    'encounterItems',
+    'editEncounterDraft',
+    'simDistanceWorld',
+    'simStoryState',
+    'simProwlingRanks',
+    'simPerception',
+    'simDisguiseEquipped',
+  )
+  get encounterSimulationPreview(): OverlandEncounterSimulationSummary {
+    return simulateOverlandEncounterDistribution(
+      {
+        totalDistanceWorld: this.simDistanceWorld,
+        totalHours: Math.max(2, Math.round(this.simDistanceWorld * 0.08)),
+        storyState: this.simStoryState,
+        prowlingRanks: this.simProwlingRanks,
+        perception: this.simPerception,
+        wearingMolocheanAmulet: this.simDisguiseEquipped,
+      },
+      200,
+    )
   }
 
   @computed('assetTab') get isAssetSprite(): boolean {
@@ -432,6 +661,8 @@ class WorldedStudioDockComponent extends Component {
       scheduleOnce('afterRender', this, this.mountTsCodeMirror)
     } else if (dock === 'dialogues') {
       await this.loadDialogueCatalog()
+    } else if (dock === 'quests') {
+      await this.refreshQuestEncounterStudio()
     } else if (dock === 'ai') {
       await this.refreshAiPackets()
     } else if (dock === 'git') {
@@ -525,7 +756,11 @@ class WorldedStudioDockComponent extends Component {
         'ai-packets': 'rules/ai_params.json',
         descriptions: 'rules/Description.json',
         'inven-source': 'rules/InvenSource.json',
-        quests: 'rules/GameQuestLog.json',
+        quests: 'rules/quests.json',
+        'quest-templates': 'rules/random_quest_templates.json',
+        encounters: 'rules/overland_encounters.json',
+        'overland-locations': 'rules/overland_locations.json',
+        'follower-morality': 'rules/follower_morality.json',
         backgrounds: 'rules/RetailBackgrounds.json',
         areas: 'rules/GameAreas.json',
         schematics: 'rules/RetailSchematics.json',
@@ -535,10 +770,16 @@ class WorldedStudioDockComponent extends Component {
       const basePath = ruleFileByDomain[this.dbDomain] ?? `rules/${this.dbDomain}.json`
       const rawTable = (await b.readJson<Record<string, unknown>>(basePath).catch(() => null)) ?? {}
       if (this.isDestroying || this.isDestroyed || loadSeq !== this.#dbLoadSeq) return
-      const table =
-        rawTable.entries && typeof rawTable.entries === 'object' && !Array.isArray(rawTable.entries)
-          ? (rawTable.entries as Record<string, unknown>)
-          : rawTable
+      const unwrapContainer = (doc: Record<string, unknown>): Record<string, unknown> => {
+        for (const subKey of ['entries', 'quests', 'templates', 'encounters', 'locations', 'rules']) {
+          const candidate = doc[subKey]
+          if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+            return candidate as Record<string, unknown>
+          }
+        }
+        return doc
+      }
+      const table = unwrapContainer(rawTable)
       const q = this.dbSearch.trim().toLowerCase()
       const rows: DbItemRow[] = []
       for (const [k, val] of Object.entries(table)) {
@@ -566,8 +807,18 @@ class WorldedStudioDockComponent extends Component {
     if (this.dbDomain === 'prototypes') {
       baseDoc = await b.readJson<Record<string, unknown>>(row.basePath).catch(() => null)
     } else {
-      const table = await b.readJson<Record<string, unknown>>(row.basePath).catch(() => null)
-      const entry = table?.[row.key]
+      const rawTable = await b.readJson<Record<string, unknown>>(row.basePath).catch(() => null)
+      let container: Record<string, unknown> | null = rawTable
+      if (rawTable) {
+        for (const subKey of ['entries', 'quests', 'templates', 'encounters', 'locations', 'rules']) {
+          const candidate = rawTable[subKey]
+          if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+            container = candidate as Record<string, unknown>
+            break
+          }
+        }
+      }
+      const entry = container?.[row.key]
       baseDoc =
         entry && typeof entry === 'object' && !Array.isArray(entry)
           ? (entry as Record<string, unknown>)
@@ -1028,18 +1279,25 @@ class WorldedStudioDockComponent extends Component {
   @action
   async saveQuestOverride(): Promise<void> {
     if (!this.bridge) return
-    const qId = this.questIdInput.trim()
-    if (!qId) return
+    const qNum = Number.parseInt(this.questIdInput.trim(), 10)
+    if (!Number.isInteger(qNum) || qNum < 1 || qNum > 999999) {
+      this.set('dockNotice', 'Quest Numeric ID must be an integer in 1..999999')
+      return
+    }
+    const qId = String(qNum)
     const relPath = buildSparseOverridePath('quests', qId)
+    const prevPatch = await this.bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
     const patch = {
       $mode: 'create',
-      questId: Number.parseInt(qId, 10) || 0,
-      title: this.questTitleInput.trim(),
+      questId: qNum,
+      title: this.questTitleInput.trim() || `Quest #${qNum}`,
       description: this.questDescInput.trim(),
     }
     await this.bridge.writeJson(relPath, patch)
-    this.controller?.recordDatabaseOverride('quests', qId, relPath, null, patch)
-    this.set('dockNotice', `Saved Quest #${qId} → ${relPath}`)
+    this.controller?.recordDatabaseOverride('quests', qId, relPath, prevPatch, patch)
+    if (!this.isDestroying && !this.isDestroyed) {
+      this.set('dockNotice', `Saved Quest #${qId} → ${relPath}`)
+    }
   }
 
   // --- Custom Asset Importer Actions ---
@@ -1695,6 +1953,571 @@ class WorldedStudioDockComponent extends Component {
   @action
   toggleLiveSimFromAiDock(): void {
     void this.controller?.toggleLiveDockedSimulation()
+  }
+
+  // --- Phase 3: Quests, Procedural Bounties & Overland Random Encounters Actions ---
+
+  private async refreshQuestEncounterStudio(): Promise<void> {
+    const snap = (await this.controller?.refreshModdableRulesRegistry().catch(() => null)) ?? getActiveModdableRules()
+    if (this.isDestroying || this.isDestroyed) return
+
+    this.set('questCatalogItems', [...snap.questsList])
+    const curQuest = snap.questsById[this.selectedQuestId] ?? snap.questsList[0]
+    if (curQuest) {
+      this.set('selectedQuestId', curQuest.questId)
+      this.set('editQuestDraft', structuredClone(curQuest))
+    }
+
+    this.set('bountyTemplates', [...snap.questTemplatesList])
+    const curTpl = snap.questTemplatesById[this.selectedTemplateId] ?? snap.questTemplatesList[0]
+    if (curTpl) {
+      this.set('selectedTemplateId', curTpl.id)
+      this.set('editTemplateDraft', structuredClone(curTpl))
+      if (!this.rolledQuestSample) {
+        this.set('rolledQuestSample', rollProceduralQuestFromTemplate({ template: curTpl, seed: 188501 }))
+      }
+    }
+
+    this.set('encounterItems', [...snap.encountersList])
+    const curEnc = snap.encountersById[this.selectedEncounterId] ?? snap.encountersList[0]
+    if (curEnc) {
+      this.set('selectedEncounterId', curEnc.id)
+      this.set('editEncounterDraft', structuredClone(curEnc))
+    }
+
+    this.set('overlandPinItems', [...snap.overlandLocationsList])
+  }
+
+  @action
+  setQuestStudioTab(tab: 'quests' | 'bounties' | 'encounters'): void {
+    this.set('questStudioTab', tab)
+  }
+
+  @action
+  onQuestCatalogSearch(e: Event): void {
+    this.set('questCatalogSearch', (e.target as HTMLInputElement).value)
+  }
+
+  @action
+  selectQuestCatalogItem(qId: number): void {
+    const found = this.questCatalogItems.find(q => q.questId === qId)
+    if (!found) return
+    this.set('selectedQuestId', found.questId)
+    this.set('editQuestDraft', structuredClone(found))
+    this.set('lastLiveQuestTransition', null)
+  }
+
+  @action
+  updateQuestDraftField(field: string, e: Event): void {
+    const target = e.target as HTMLInputElement | HTMLTextAreaElement
+    const rawVal = target.type === 'checkbox' ? (target as HTMLInputElement).checked : target.value
+    const cur = structuredClone(this.editQuestDraft) as unknown as Record<string, unknown>
+    if (field === 'level' || field === 'alignmentDelta') {
+      cur[field] = Number(rawVal) || 0
+    } else if (field === 'storyStateFloor' || field === 'xpOverride') {
+      const str = String(rawVal).trim()
+      cur[field] = str === '' ? undefined : Number(str) || 0
+    } else if (field === 'isMainArc') {
+      cur.isMainArc = Boolean(rawVal)
+    } else if (field === 'headlineTitle' || field === 'headlineBody' || field === 'headlineReputation') {
+      const prevH = (cur.newspaperHeadline as Record<string, unknown> | undefined) ?? { title: '', body: '' }
+      const nextH: Record<string, unknown> = {
+        ...prevH,
+        ...(field === 'headlineTitle' ? { title: String(rawVal) } : {}),
+        ...(field === 'headlineBody' ? { body: String(rawVal) } : {}),
+        ...(field === 'headlineReputation' ? { reputation: String(rawVal) } : {}),
+      }
+      cur.newspaperHeadline = nextH
+    } else if (field === 'botchedTitle' || field === 'botchedBody') {
+      const prevB = (cur.botchedHeadline as Record<string, unknown> | undefined) ?? { title: '', body: '' }
+      cur.botchedHeadline = {
+        ...prevB,
+        ...(field === 'botchedTitle' ? { title: String(rawVal) } : {}),
+        ...(field === 'botchedBody' ? { body: String(rawVal) } : {}),
+      }
+    } else {
+      cur[field] = rawVal
+    }
+    const norm = normalizeModdableQuestRecord(cur, this.selectedQuestId, true)
+    if (norm) this.set('editQuestDraft', norm)
+  }
+
+  @action
+  async saveCurrentQuestRecord(): Promise<void> {
+    if (!this.bridge) return
+    const draft = this.editQuestDraft
+    const key = String(draft.questId)
+    const relPath = buildSparseOverridePath('quests', key)
+    const prevPatch = await this.bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+    const payload: Record<string, unknown> = {
+      $mode: 'create',
+      ...structuredClone(draft),
+    }
+    delete payload.isModOverride
+    await this.bridge.writeJson(relPath, payload)
+    this.controller?.recordDatabaseOverride('quests', key, relPath, prevPatch, payload, { autoRefreshRules: false })
+    await this.refreshQuestEncounterStudio()
+    if (this.isDestroying || this.isDestroyed) return
+    this.set('dockNotice', `Saved Quest #${draft.questId} (${draft.title}) → ${relPath}`)
+  }
+
+  @action
+  async cloneNewQuestRecord(): Promise<void> {
+    const newId = Number.parseInt(this.newQuestCloneId.trim(), 10)
+    if (!Number.isInteger(newId) || newId < 1 || newId > 999999) {
+      this.set('dockNotice', 'Quest ID must be a positive integer (e.g. 910)')
+      return
+    }
+    const cloned = normalizeModdableQuestRecord(
+      {
+        ...structuredClone(this.editQuestDraft),
+        questId: newId,
+        title: this.newQuestCloneTitle.trim() || `Custom Quest #${newId}`,
+      },
+      newId,
+      true,
+    )
+    if (!cloned) return
+    this.set('selectedQuestId', newId)
+    this.set('editQuestDraft', cloned)
+    await this.saveCurrentQuestRecord()
+  }
+
+  @action
+  async revertCurrentQuestRecord(): Promise<void> {
+    if (!this.bridge) return
+    const key = String(this.selectedQuestId)
+    const relPath = buildSparseOverridePath('quests', key)
+    const prevPatch = await this.bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+    await this.bridge.deleteFile(relPath, false)
+    this.controller?.recordDatabaseOverride('quests', key, relPath, prevPatch, null, { autoRefreshRules: false })
+    await this.refreshQuestEncounterStudio()
+    if (this.isDestroying || this.isDestroyed) return
+    this.set('dockNotice', `Reverted Quest #${key} to base data/rules/quests.json`)
+  }
+
+  @action
+  async testLiveQuestState(state: number): Promise<void> {
+    const reply = await this.bridge?.studioAuthority?.({
+      type: 'editor:set-quest-state',
+      questId: this.selectedQuestId,
+      state,
+      forceRedeem: true,
+    })
+    if (this.isDestroying || this.isDestroyed) return
+    if (reply?.ok && reply.questStateReport) {
+      this.set('lastLiveQuestTransition', reply.questStateReport)
+      this.set(
+        'dockNotice',
+        `Live Quest #${this.selectedQuestId} → ${reply.questStateReport.status.toUpperCase()} (+${reply.questStateReport.xpAwarded} XP, ΔAlign ${reply.questStateReport.alignmentDelta})`,
+      )
+    } else {
+      this.set('dockNotice', `Live quest test failed: ${reply?.error ?? 'Studio Authority unavailable'}`)
+    }
+  }
+
+  // --- Procedural / Random Quest Templates ---
+  @action
+  onBountySearch(e: Event): void {
+    this.set('bountySearch', (e.target as HTMLInputElement).value)
+  }
+
+  @action
+  selectBountyTemplate(id: string): void {
+    const found = this.bountyTemplates.find(t => t.id === id)
+    if (!found) return
+    this.set('selectedTemplateId', found.id)
+    this.set('editTemplateDraft', structuredClone(found))
+    this.set('rolledQuestSample', rollProceduralQuestFromTemplate({ template: found }))
+  }
+
+  @action
+  updateTemplateField(field: string, e: Event): void {
+    const target = e.target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+    const rawVal = target.type === 'checkbox' ? (target as HTMLInputElement).checked : target.value
+    const cur = structuredClone(this.editTemplateDraft) as unknown as Record<string, unknown>
+    if (
+      field === 'cooldownHours' ||
+      field === 'timeLimitHours' ||
+      field === 'heroLevelMin' ||
+      field === 'heroLevelMax' ||
+      field === 'alignmentDelta' ||
+      field === 'xpLevelOffset'
+    ) {
+      cur[field] = Number(rawVal) || 0
+    } else if (field === 'goldMin' || field === 'goldMax') {
+      const [g0, g1] = this.editTemplateDraft.rewardGoldRange
+      cur.rewardGoldRange = field === 'goldMin' ? [Number(rawVal) || 0, g1] : [g0, Number(rawVal) || 0]
+    } else if (field === 'regionsCsv') {
+      cur.regions = String(rawVal)
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean)
+    } else {
+      cur[field] = rawVal
+    }
+    const norm = normalizeRandomQuestTemplate(cur, this.selectedTemplateId, true)
+    if (norm) {
+      this.set('editTemplateDraft', norm)
+      this.set('rolledQuestSample', rollProceduralQuestFromTemplate({ template: norm }))
+    }
+  }
+
+  @action
+  addTemplateTargetRow(): void {
+    const label = this.newTargetLabel.trim()
+    if (!label) return
+    const nextPool: RandomQuestTargetOption[] = [
+      ...this.editTemplateDraft.targetPool,
+      {
+        label,
+        prototypeId: Math.max(1, Number.parseInt(this.newTargetProtoId, 10) || 8041),
+        locationHint: this.newTargetHint.trim() || 'hidden cache',
+        weight: Math.max(1, Number.parseInt(this.newTargetWeight, 10) || 25),
+      },
+    ]
+    const norm = normalizeRandomQuestTemplate(
+      { ...structuredClone(this.editTemplateDraft), targetPool: nextPool },
+      this.selectedTemplateId,
+      true,
+    )
+    if (norm) {
+      this.set('editTemplateDraft', norm)
+      this.set('rolledQuestSample', rollProceduralQuestFromTemplate({ template: norm }))
+    }
+  }
+
+  @action
+  removeTemplateTargetRow(idx: number): void {
+    const nextPool = this.editTemplateDraft.targetPool.filter((_, i) => i !== idx)
+    if (nextPool.length === 0) return
+    const norm = normalizeRandomQuestTemplate(
+      { ...structuredClone(this.editTemplateDraft), targetPool: nextPool },
+      this.selectedTemplateId,
+      true,
+    )
+    if (norm) this.set('editTemplateDraft', norm)
+  }
+
+  @action
+  rollSampleRandomQuest(): void {
+    const sample = rollProceduralQuestFromTemplate({
+      template: this.editTemplateDraft,
+      seed: Math.floor(Math.random() * 1_000_000_000),
+    })
+    this.set('rolledQuestSample', sample)
+  }
+
+  @action
+  toggleRolledDumbPreview(): void {
+    this.set('rolledQuestDumbPreview', !this.rolledQuestDumbPreview)
+  }
+
+  @action
+  async saveCurrentBountyTemplate(): Promise<void> {
+    if (!this.bridge) return
+    const draft = this.editTemplateDraft
+    const relPath = buildSparseOverridePath('quest-templates', draft.id)
+    const prevPatch = await this.bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+    const payload: Record<string, unknown> = { $mode: 'create', ...structuredClone(draft) }
+    delete payload.isModOverride
+    await this.bridge.writeJson(relPath, payload)
+    this.controller?.recordDatabaseOverride('quest-templates', draft.id, relPath, prevPatch, payload, {
+      autoRefreshRules: false,
+    })
+    await this.refreshQuestEncounterStudio()
+    if (this.isDestroying || this.isDestroyed) return
+    this.set('dockNotice', `Saved procedural quest template "${draft.id}" → ${relPath}`)
+  }
+
+  @action
+  async createNewBountyTemplate(): Promise<void> {
+    const slug = this.newTemplateSlug.trim().replace(/[^A-Za-z0-9_-]/g, '-') || 'custom-bounty'
+    const norm = normalizeRandomQuestTemplate(
+      { ...structuredClone(this.editTemplateDraft), id: slug, name: `Custom Contract (${slug})` },
+      slug,
+      true,
+    )
+    if (!norm) return
+    this.set('selectedTemplateId', norm.id)
+    this.set('editTemplateDraft', norm)
+    await this.saveCurrentBountyTemplate()
+  }
+
+  @action
+  async injectRolledQuestIntoLiveSim(): Promise<void> {
+    const sample = this.rolledQuestSample ?? rollProceduralQuestFromTemplate({ template: this.editTemplateDraft })
+    if (!sample || !this.bridge) return
+    const key = String(sample.questId)
+    const relPath = buildSparseOverridePath('quests', key)
+    const payload: Record<string, unknown> = {
+      $mode: 'create',
+      questId: sample.questId,
+      title: sample.title,
+      dumbTitle: sample.dumbTitle,
+      description: sample.description,
+      dumbDescription: sample.dumbDescription,
+      region: sample.region,
+      level: sample.level,
+      xpOverride: sample.xpReward,
+      alignmentDelta: sample.alignmentDelta,
+      repeatable: true,
+    }
+    const prevPatch = await this.bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+    await this.bridge.writeJson(relPath, payload)
+    this.controller?.recordDatabaseOverride('quests', key, relPath, prevPatch, payload, { autoRefreshRules: false })
+    await this.refreshQuestEncounterStudio()
+    const reply = await this.bridge.studioAuthority?.({
+      type: 'editor:set-quest-state',
+      questId: sample.questId,
+      state: 2,
+      forceRedeem: true,
+    })
+    if (!this.isDestroying && !this.isDestroyed) {
+      this.set(
+        'dockNotice',
+        reply?.ok
+          ? `Injected & Accepted Rolled Quest #${sample.questId}: "${sample.title}"`
+          : `Saved Rolled Quest #${sample.questId} → ${relPath}`,
+      )
+    }
+  }
+
+  // --- Overland Random Encounters & World Map Pins ---
+  @action
+  onEncounterSearch(e: Event): void {
+    this.set('encounterSearch', (e.target as HTMLInputElement).value)
+  }
+
+  @action
+  selectEncounterItem(id: string): void {
+    const found = this.encounterItems.find(e => e.id === id)
+    if (!found) return
+    this.set('selectedEncounterId', found.id)
+    this.set('editEncounterDraft', structuredClone(found))
+  }
+
+  @action
+  updateEncounterField(field: string, e: Event): void {
+    const target = e.target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+    const rawVal = target.type === 'checkbox' ? (target as HTMLInputElement).checked : target.value
+    const cur = structuredClone(this.editEncounterDraft) as unknown as Record<string, unknown>
+    if (
+      field === 'priority' ||
+      field === 'weight' ||
+      field === 'minDistanceWorld' ||
+      field === 'storyStateMin' ||
+      field === 'storyStateMax' ||
+      field === 'heroLevelMin' ||
+      field === 'heroLevelMax'
+    ) {
+      cur[field] = Number(rawVal) || 0
+    } else if (field === 'bonusRollChance') {
+      cur.bonusRollChance = Number(rawVal) || 0
+    } else if (field === 'suppressedProtosCsv') {
+      cur.suppressedByEquippedPrototypes = String(rawVal)
+        .split(',')
+        .map(s => Number.parseInt(s.trim(), 10))
+        .filter(n => Number.isInteger(n) && n > 0)
+    } else {
+      cur[field] = rawVal
+    }
+    const norm = normalizeOverlandEncounter(cur, this.selectedEncounterId, true)
+    if (norm) this.set('editEncounterDraft', norm)
+  }
+
+  @action
+  toggleEncounterBiome(biome: ModdableTravelTerrain): void {
+    const cur = this.editEncounterDraft.biomes
+    const next = cur.includes(biome) ? cur.filter(b => b !== biome) : [...cur, biome]
+    if (next.length === 0) return
+    const norm = normalizeOverlandEncounter(
+      { ...structuredClone(this.editEncounterDraft), biomes: next },
+      this.selectedEncounterId,
+      true,
+    )
+    if (norm) this.set('editEncounterDraft', norm)
+  }
+
+  @action
+  addEncounterSquadRow(): void {
+    const label = this.newSquadLabel.trim()
+    if (!label) return
+    const nextSquad: OverlandEncounterSquadMember[] = [
+      ...this.editEncounterDraft.squad,
+      {
+        label,
+        prototypeId: Math.max(1, Number.parseInt(this.newSquadProtoId, 10) || 28050),
+        level: Math.max(1, Math.min(50, Number.parseInt(this.newSquadLevel, 10) || 5)),
+        countMin: Math.max(1, Number.parseInt(this.newSquadCountMin, 10) || 1),
+        countMax: Math.max(1, Number.parseInt(this.newSquadCountMax, 10) || 2),
+        aiPacketId: Math.max(0, Number.parseInt(this.newSquadAiPacketId, 10) || 1),
+      },
+    ]
+    const norm = normalizeOverlandEncounter(
+      { ...structuredClone(this.editEncounterDraft), squad: nextSquad },
+      this.selectedEncounterId,
+      true,
+    )
+    if (norm) this.set('editEncounterDraft', norm)
+  }
+
+  @action
+  removeEncounterSquadRow(idx: number): void {
+    const nextSquad = this.editEncounterDraft.squad.filter((_, i) => i !== idx)
+    if (nextSquad.length === 0) return
+    const norm = normalizeOverlandEncounter(
+      { ...structuredClone(this.editEncounterDraft), squad: nextSquad },
+      this.selectedEncounterId,
+      true,
+    )
+    if (norm) this.set('editEncounterDraft', norm)
+  }
+
+  @action
+  addEncounterLootRow(): void {
+    const label = this.newLootLabel.trim()
+    if (!label) return
+    const nextLoot: OverlandEncounterLootEntry[] = [
+      ...this.editEncounterDraft.lootTable,
+      {
+        label,
+        prototypeId: Math.max(1, Number.parseInt(this.newLootProtoId, 10) || 6001),
+        dropChance: Math.max(0, Math.min(1, Number(this.newLootChance) || 1)),
+        quantityMin: 1,
+        quantityMax: 1,
+      },
+    ]
+    const norm = normalizeOverlandEncounter(
+      { ...structuredClone(this.editEncounterDraft), lootTable: nextLoot },
+      this.selectedEncounterId,
+      true,
+    )
+    if (norm) this.set('editEncounterDraft', norm)
+  }
+
+  @action
+  removeEncounterLootRow(idx: number): void {
+    const nextLoot = this.editEncounterDraft.lootTable.filter((_, i) => i !== idx)
+    const norm = normalizeOverlandEncounter(
+      { ...structuredClone(this.editEncounterDraft), lootTable: nextLoot },
+      this.selectedEncounterId,
+      true,
+    )
+    if (norm) this.set('editEncounterDraft', norm)
+  }
+
+  @action
+  async saveCurrentEncounterRecord(): Promise<void> {
+    if (!this.bridge) return
+    const draft = this.editEncounterDraft
+    const relPath = buildSparseOverridePath('encounters', draft.id)
+    const prevPatch = await this.bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+    const payload: Record<string, unknown> = { $mode: 'create', ...structuredClone(draft) }
+    delete payload.isModOverride
+    await this.bridge.writeJson(relPath, payload)
+    this.controller?.recordDatabaseOverride('encounters', draft.id, relPath, prevPatch, payload, {
+      autoRefreshRules: false,
+    })
+    await this.refreshQuestEncounterStudio()
+    if (this.isDestroying || this.isDestroyed) return
+    this.set('dockNotice', `Saved Overland Encounter "${draft.id}" → ${relPath}`)
+  }
+
+  @action
+  async createNewEncounterRecord(): Promise<void> {
+    const slug = this.newEncounterSlug.trim().replace(/[^A-Za-z0-9_-]/g, '-') || 'custom-ambush'
+    const norm = normalizeOverlandEncounter(
+      {
+        ...structuredClone(this.editEncounterDraft),
+        id: slug,
+        title: `Custom Ambush (${slug})`,
+        priority: 50,
+      },
+      slug,
+      true,
+    )
+    if (!norm) return
+    this.set('selectedEncounterId', norm.id)
+    this.set('editEncounterDraft', norm)
+    await this.saveCurrentEncounterRecord()
+  }
+
+  @action
+  async revertCurrentEncounterRecord(): Promise<void> {
+    if (!this.bridge) return
+    const key = this.selectedEncounterId
+    const relPath = buildSparseOverridePath('encounters', key)
+    const prevPatch = await this.bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+    await this.bridge.deleteFile(relPath, false)
+    this.controller?.recordDatabaseOverride('encounters', key, relPath, prevPatch, null, { autoRefreshRules: false })
+    await this.refreshQuestEncounterStudio()
+    if (this.isDestroying || this.isDestroyed) return
+    this.set('dockNotice', `Reverted Encounter "${key}" to base data/rules/overland_encounters.json`)
+  }
+
+  @action
+  updateSimParam(field: 'simDistanceWorld' | 'simStoryState' | 'simProwlingRanks' | 'simPerception', e: Event): void {
+    this.set(field, Number((e.target as HTMLInputElement).value) || 0)
+  }
+
+  @action
+  toggleSimDisguise(e: Event): void {
+    this.set('simDisguiseEquipped', (e.target as HTMLInputElement).checked)
+  }
+
+  @action
+  async spawnActiveEncounterInLiveSim(): Promise<void> {
+    await this.saveCurrentEncounterRecord()
+    const reply = await this.bridge?.studioAuthority?.({
+      type: 'editor:spawn-encounter-preview',
+      encounterId: this.selectedEncounterId,
+      tile: this.snapshot?.cursorTile,
+      provoke: true,
+    })
+    if (!this.isDestroying && !this.isDestroyed) {
+      if (reply?.ok) {
+        const count = reply.spawnedEncounterEntityIds?.length ?? 0
+        this.set(
+          'dockNotice',
+          `Spawned "${this.editEncounterDraft.title}" (${count} hostile units) on canvas — Shift+F5 restores baseline`,
+        )
+      } else {
+        this.set('dockNotice', `Spawn preview failed: ${reply?.error ?? 'Studio Authority unavailable'}`)
+      }
+    }
+  }
+
+  @action
+  async addCustomOverlandPin(): Promise<void> {
+    if (!this.bridge) return
+    const slug = this.newPinId.trim().replace(/[^A-Za-z0-9:_-]/g, '-') || 'loc:custom-pin'
+    const pin = normalizeOverlandLocation(
+      {
+        id: slug,
+        name: this.newPinName.trim() || slug,
+        x: Number.parseInt(this.newPinX, 10) || 1200,
+        y: Number.parseInt(this.newPinY, 10) || 1400,
+        mapId: this.snapshot?.mapId ?? 'Arcanum1-024-fixed',
+        terrain: this.newPinTerrain,
+        discoveredByDefault: true,
+        urbanPassTime: false,
+      },
+      slug,
+      true,
+    )
+    if (!pin) return
+    const relPath = buildSparseOverridePath('overland-locations', pin.id)
+    const payload: Record<string, unknown> = { $mode: 'create', ...pin }
+    delete payload.isModOverride
+    const prevPatch = await this.bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+    await this.bridge.writeJson(relPath, payload)
+    this.controller?.recordDatabaseOverride('overland-locations', pin.id, relPath, prevPatch, payload, {
+      autoRefreshRules: false,
+    })
+    await this.refreshQuestEncounterStudio()
+    if (this.isDestroying || this.isDestroyed) return
+    this.set('dockNotice', `Added World Map Pin "${pin.name}" (${pin.x}, ${pin.y}) → ${relPath}`)
   }
 }
 

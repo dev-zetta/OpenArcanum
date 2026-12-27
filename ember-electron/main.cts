@@ -29,6 +29,7 @@ import {
   ModPackageHost,
   ModWorkspaceHost,
   parseModuleManifest,
+  SPARSE_OVERRIDE_DOMAINS,
   type CreateModWorkspaceOptions,
   type EditorCatalogCategory,
   type EditorCreateMapOptions,
@@ -764,9 +765,18 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
   try {
     const virtualPath = settings.scheme === 'asset' ? resolveProtocolVirtualPath(request.url, settings) : null
     const firstSegment = virtualPath ? (virtualPath.split('/')[0] ?? '') : ''
+    const hasModOverlays = settings.scheme === 'asset' && assetHost.getModOverlays().length > 0
+    const isDynamicRulePath =
+      settings.scheme === 'asset' &&
+      (firstSegment.toLowerCase() === 'rules' ||
+        firstSegment.toLowerCase() === 'db-overrides' ||
+        firstSegment.toLowerCase() === 'dialogue')
     const checkDisk =
       settings.scheme !== 'asset' ||
-      (Boolean(firstSegment) && assetHost.hasLooseTopSegmentCaseInsensitive(firstSegment))
+      (!hasModOverlays &&
+        !isDynamicRulePath &&
+        Boolean(firstSegment) &&
+        assetHost.hasLooseTopSegmentCaseInsensitive(firstSegment))
     let file = checkDisk ? resolveProtocolFile(settings.root, request.url, settings) : null
     if (!file) {
       if (settings.scheme === 'asset') {
@@ -778,7 +788,7 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
               'Content-Length': String(bytes.byteLength),
               'Access-Control-Allow-Origin': 'serve://app',
               'Cross-Origin-Resource-Policy': 'cross-origin',
-              'Cache-Control': 'public, max-age=31536000, immutable',
+              'Cache-Control': hasModOverlays || isDynamicRulePath ? 'no-store' : 'public, max-age=31536000, immutable',
             })
             return recorded(
               new Response(request.method === 'HEAD' ? null : (bytes as BodyInit), { status: 200, headers }),
@@ -1108,6 +1118,14 @@ ipcMain.handle('openarcanum:editor-read-json', (event, relPath: unknown) => {
   authorizeLocalServer(event)
   if (typeof relPath !== 'string') throw new Error('relPath must be a string')
   return editorFileHost.readJson(relPath)
+})
+ipcMain.handle('openarcanum:editor-read-merged-sparse', async (event, domain: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof domain !== 'string' || !(SPARSE_OVERRIDE_DOMAINS as readonly string[]).includes(domain)) {
+    throw new Error(`Unsupported sparse override domain: ${String(domain)}`)
+  }
+  const map = await assetHost.readMergedSparseDomain(domain as Parameters<typeof assetHost.readMergedSparseDomain>[0])
+  return Object.fromEntries(map.entries())
 })
 ipcMain.handle('openarcanum:editor-write-json', async (event, relPath: unknown, data: unknown) => {
   authorizeLocalServer(event)

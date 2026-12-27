@@ -17,10 +17,16 @@ import {
   applySparseOverridePatch,
   type SparseOverrideDomain,
 } from '../../shared/modules/DatabaseOverrideMerger'
+import {
+  getActiveModdableRules,
+  setActiveModdableRules,
+  type ModdableRulesSparseOverlays,
+} from '../../shared/editor/QuestEncounterCatalog'
 import type {
   StudioAuthorityReply,
   StudioAuthorityRequest,
   StudioLiveActorTelemetry,
+  StudioQuestStateTransitionReport,
   StudioScriptDiagnostic,
   StudioSimMode,
   StudioStatusSnapshot,
@@ -220,6 +226,7 @@ export class EditorAuthorityService {
   private readonly previousActorHp = new Map<string, number>()
   private readonly previousActorFleeing = new Set<string>()
   private readonly liveMapSettings = new Map<string, Record<string, unknown>>()
+  private readonly studioQuestStates = new Map<number, number>()
   private readonly dvr = new StudioDvrRingBuffer()
   private dvrCaptureTimer: ReturnType<typeof setInterval> | null = null
   private studioClock: { day: number; hour: number; minute: number; timeScale: number } = {
@@ -407,6 +414,15 @@ export class EditorAuthorityService {
         case 'editor:update-map-settings':
           return this.updateLiveMapSettings(request.mapId, request.settings)
 
+        case 'editor:reload-moddable-rules':
+          return this.reloadModdableRules(request.sparseOverrides)
+
+        case 'editor:set-quest-state':
+          return this.setStudioQuestState(request.questId, request.state, request.heroLevel, request.forceRedeem)
+
+        case 'editor:spawn-encounter-preview':
+          return this.spawnEncounterPreview(request.encounterId, request.tile, request.provoke ?? true)
+
         default:
           return { ok: false, code: 'UNKNOWN_STUDIO_REQUEST', error: 'Unsupported Studio authority request' }
       }
@@ -497,6 +513,238 @@ export class EditorAuthorityService {
     }
     this.liveDialogueOverrides.set(cleanId, structuredClone(doc as Record<string, unknown>))
     return { ok: true, status: this.getStatusSnapshot() }
+  }
+
+  private rebuildAuthorityModdableRulesFromLiveMap(
+    externalSparse?: Readonly<Record<string, Readonly<Record<string, Record<string, unknown>>>>>,
+  ): number {
+    const collectDomain = (domain: SparseOverrideDomain): Map<string, Record<string, unknown>> => {
+      const m = new Map<string, Record<string, unknown>>()
+      const ext = externalSparse?.[domain]
+      if (ext && typeof ext === 'object' && !Array.isArray(ext)) {
+        let count = 0
+        for (const [k, v] of Object.entries(ext)) {
+          if (count >= 2048) break
+          if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue
+          if (v && typeof v === 'object' && !Array.isArray(v)) {
+            m.set(k, structuredClone(v))
+            count += 1
+          }
+        }
+      }
+      const prefix = `${domain}:`
+      for (const [compKey, patch] of this.liveDbOverrides.entries()) {
+        if (compKey.startsWith(prefix)) {
+          const recKey = compKey.slice(prefix.length)
+          if (recKey === '__proto__' || recKey === 'constructor' || recKey === 'prototype') continue
+          m.set(recKey, structuredClone(patch))
+        }
+      }
+      return m
+    }
+    const sparse: ModdableRulesSparseOverlays = {
+      quests: collectDomain('quests'),
+      questTemplates: collectDomain('quest-templates'),
+      overlandLocations: collectDomain('overland-locations'),
+      encounters: collectDomain('encounters'),
+      followerMorality: collectDomain('follower-morality'),
+    }
+    return setActiveModdableRules(undefined, sparse, true).versionEpoch
+  }
+
+  private reloadModdableRules(
+    sparseOverrides?: Readonly<Record<string, Readonly<Record<string, Record<string, unknown>>>>>,
+  ): StudioAuthorityReply {
+    const epoch = this.rebuildAuthorityModdableRulesFromLiveMap(sparseOverrides)
+    return {
+      ok: true,
+      rulesVersionEpoch: epoch,
+      status: this.getStatusSnapshot(),
+    }
+  }
+
+  private setStudioQuestState(
+    questId: number,
+    nextRawState: number,
+    heroLevel?: number,
+    forceRedeem = true,
+  ): StudioAuthorityReply {
+    if (!Number.isInteger(questId) || questId < 1 || questId > 999999) {
+      return { ok: false, code: 'INVALID_QUEST_ID', error: 'questId must be a positive integer' }
+    }
+    const state = Math.max(0, Math.min(6, Math.trunc(Number(nextRawState) || 0)))
+    const prevState = this.studioQuestStates.get(questId) ?? 0
+    const prevTerminal = prevState === 4 || prevState === 5 || prevState === 6
+    if (!forceRedeem && (prevTerminal || state <= prevState)) {
+      return {
+        ok: false,
+        code: 'QUEST_NON_ADVANCING',
+        error: `Quest #${questId} is already at state ${prevState}`,
+      }
+    }
+    this.studioQuestStates.set(questId, state)
+    const rules = getActiveModdableRules()
+    const meta = rules.questsById[questId]
+    const status: StudioQuestStateTransitionReport['status'] =
+      state <= 0
+        ? 'unknown'
+        : state === 1
+          ? 'mentioned'
+          : state === 2
+            ? 'accepted'
+            : state === 3
+              ? 'achieved'
+              : state === 4
+                ? 'completed'
+                : 'botched'
+    const effLevel = meta?.level ?? Math.max(1, Math.min(50, Math.trunc(heroLevel ?? 5)))
+    const xpAwarded =
+      state === 4
+        ? typeof meta?.xpOverride === 'number' && meta.xpOverride >= 0
+          ? meta.xpOverride
+          : (rules.questXp.xpByLevel[effLevel] ?? 1000)
+        : 0
+    const alignmentDelta = state === 4 ? (meta?.alignmentDelta ?? 0) : 0
+    const beforeAlign = Math.max(-100, Math.min(100, Math.round(this.getPlayerPose()?.alignment ?? 0)))
+    const afterAlign = Math.max(-100, Math.min(100, beforeAlign + alignmentDelta))
+    const followerWarnings: string[] = []
+    if (alignmentDelta !== 0) {
+      for (const rule of rules.followerMorality) {
+        if (rule.ethos === 'good' && alignmentDelta < 0) {
+          if (afterAlign <= rule.departAt) followerWarnings.push(rule.departureLine)
+          else if (afterAlign <= rule.warnAt) followerWarnings.push(rule.warningLine)
+        } else if (rule.ethos === 'evil' && alignmentDelta > 0) {
+          if (afterAlign >= rule.departAt) followerWarnings.push(rule.departureLine)
+          else if (afterAlign >= rule.warnAt) followerWarnings.push(rule.warningLine)
+        }
+      }
+    }
+    const newspaperHeadline =
+      state === 4 ? (meta?.newspaperHeadline ?? null) : status === 'botched' ? (meta?.botchedHeadline ?? null) : null
+    const title = meta?.title ?? `Quest #${questId}`
+    const clock = this.getWorldClockState()
+    this.dvr.recordEvent({
+      kind: 'quest',
+      label: `Quest #${questId} (${title}) → ${status.toUpperCase()}${xpAwarded > 0 ? ` (+${xpAwarded} XP)` : ''}`,
+      clockLabel: clock.clockLabel,
+    })
+    const report: StudioQuestStateTransitionReport = {
+      questId,
+      prevState,
+      state,
+      status,
+      title,
+      xpAwarded,
+      alignmentDelta,
+      followerWarnings,
+      newspaperHeadline,
+    }
+    return {
+      ok: true,
+      questStateReport: report,
+      timeline: this.dvr.getSummary(),
+      status: this.getStatusSnapshot(),
+    }
+  }
+
+  private spawnEncounterPreview(
+    encounterId: string,
+    rawTile?: readonly [number, number],
+    provoke = true,
+  ): StudioAuthorityReply {
+    const cleanId = typeof encounterId === 'string' ? encounterId.trim() : ''
+    if (!cleanId) {
+      return { ok: false, code: 'INVALID_ENCOUNTER_ID', error: 'encounterId is required' }
+    }
+    const rules = getActiveModdableRules()
+    const enc = rules.encountersById[cleanId]
+    if (!enc) {
+      return {
+        ok: false,
+        code: 'ENCOUNTER_NOT_FOUND',
+        error: `Overland encounter "${cleanId}" not found in moddable rules registry`,
+      }
+    }
+    const playerPose = this.getPlayerPose()
+    const baseTile: readonly [number, number] = rawTile
+      ? [Math.max(0, Math.trunc(rawTile[0])), Math.max(0, Math.trunc(rawTile[1]))]
+      : playerPose
+        ? [playerPose.tile[0] + 3, playerPose.tile[1]]
+        : [12, 12]
+
+    const spawnedIds: string[] = []
+    const offsets: ReadonlyArray<readonly [number, number]> = [
+      [0, 0],
+      [1, 1],
+      [-1, 1],
+      [2, 0],
+      [0, 2],
+      [-1, -1],
+      [2, 2],
+      [1, -1],
+    ]
+    let slotIdx = 0
+    for (const member of enc.squad) {
+      const count = Math.max(1, Math.min(4, member.countMin))
+      for (let i = 0; i < count && spawnedIds.length < 8; i++) {
+        const off = offsets[slotIdx % offsets.length]!
+        slotIdx += 1
+        const tile: readonly [number, number] = [Math.max(0, baseTile[0] + off[0]), Math.max(0, baseTile[1] + off[1])]
+        const entId = `ENC-${enc.id.slice(0, 10).toUpperCase()}-${makeEntityUuid().slice(0, 6)}`
+        const hp = Math.max(18, member.level * 12)
+        this.spawnEntity({
+          type: 'editor:spawn-entity',
+          entityId: entId,
+          subType: 'Npc',
+          prototypeId: member.prototypeId,
+          tile,
+          rotation: 4,
+          doc: {
+            Base: {
+              id: entId,
+              type: 'Npc',
+              prototype: member.prototypeId,
+              location: [tile[0], tile[1]],
+              offset: [0, 0],
+              rotation: 4,
+              health: { points: hp, damage: 0 },
+              flags: [],
+            },
+            Critter: {
+              level: member.level,
+              fatigue: { points: 45, damage: 0 },
+              attributes: { st: 9, cn: 9, dx: 9, be: 8, in: 8, wp: 8, pe: 10, ch: 7 },
+              alignment: -20,
+              flags: [],
+            },
+            Npc: {
+              aiPacket: member.aiPacketId,
+              faction: 0,
+              reactionBase: provoke ? 5 : 45,
+              standpointDay: [tile[0], tile[1]],
+              standpointNight: [tile[0], tile[1]],
+              waypoints: [],
+            },
+          },
+        })
+        if (provoke) this.provokedEntityIds.add(entId)
+        spawnedIds.push(entId)
+      }
+    }
+    const clock = this.getWorldClockState()
+    this.dvr.recordEvent({
+      kind: 'combat',
+      label: `Spawned encounter "${enc.title}" (${spawnedIds.length} units) at (${baseTile[0]}, ${baseTile[1]})`,
+      tile: baseTile,
+      clockLabel: clock.clockLabel,
+    })
+    return {
+      ok: true,
+      spawnedEncounterEntityIds: spawnedIds,
+      liveActors: this.collectLiveActors(baseTile, 40),
+      timeline: this.dvr.getSummary(),
+      status: this.getStatusSnapshot(),
+    }
   }
 
   private startDvrAutoCapture(): void {
@@ -705,6 +953,7 @@ export class EditorAuthorityService {
       this.deletedStockEntityIds.add(id)
       this.removeEntityFromWorld(id)
     }
+    this.studioQuestStates.clear()
 
     this.server.mutationRevision = (this.server.mutationRevision ?? 0) + 1
     this.server.publish(true)
@@ -1160,6 +1409,15 @@ export class EditorAuthorityService {
       if (Number.isInteger(pid) && pid >= 0) {
         return this.tuneAiPacket(pid, patch)
       }
+    }
+    if (
+      domain === 'quests' ||
+      domain === 'quest-templates' ||
+      domain === 'encounters' ||
+      domain === 'overland-locations' ||
+      domain === 'follower-morality'
+    ) {
+      this.rebuildAuthorityModdableRulesFromLiveMap()
     }
     this.server.mutationRevision = (this.server.mutationRevision ?? 0) + 1
     this.server.publish(true)

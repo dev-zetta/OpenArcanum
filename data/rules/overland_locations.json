@@ -1,0 +1,149 @@
+{
+  "format": "openarcanum-overland-locations",
+  "version": 1,
+  "terrainSpeedFactors": {
+    "road": 1.0,
+    "plains": 1.25,
+    "forest": 1.6,
+    "mountains": 2.2
+  },
+  "teleportWardedMapIds": [
+    "Void",
+    "VOID - Arronax's Interior",
+    "Void - Cave Of Kriggyrd's Falchion",
+    "VOID-Kerghans Castle",
+    "Vendigroth Underground"
+  ],
+  "locations": {
+    "loc:crash-site": {
+      "id": "loc:crash-site",
+      "name": "Crash Site",
+      "x": 1290,
+      "y": 1452,
+      "mapId": "Arcanum1-024-fixed",
+      "terrain": "plains",
+      "discoveredByDefault": true,
+      "urbanPassTime": false
+    },
+    "loc:shrouded-hills": {
+      "id": "loc:shrouded-hills",
+      "name": "Shrouded Hills",
+      "x": 1315,
+      "y": 1409,
+      "mapId": "Arcanum1-024-fixed",
+      "terrain": "road",
+      "discoveredByDefault": true,
+      "urbanPassTime": false
+    },
+    "loc:dernholm": {
+      "id": "loc:dernholm",
+      "name": "Dernholm",
+      "x": 1236,
+      "y": 1652,
+      "mapId": "Arcanum1-024-fixed",
+      "terrain": "road",
+      "discoveredByDefault": false,
+      "urbanPassTime": true
+    },
+    "loc:black-root": {
+      "id": "loc:black-root",
+      "name": "Black Root",
+      "x": 1097,
+      "y": 1441,
+      "mapId": "Arcanum1-024-fixed",
+      "terrain": "road",
+      "discoveredByDefault": false,
+      "urbanPassTime": true
+    },
+    "loc:tarant": {
+      "id": "loc:tarant",
+      "name": "Tarant",
+      "x": 1025,
+      "y": 971,
+      "mapId": "Arcanum1-024-fixed",
+      "terrain": "road",
+      "discoveredByDefault": false,
+      "urbanPassTime": true
+    },
+    "loc:ashbury": {
+      "id": "loc:ashbury",
+      "name": "Ashbury",
+      "x": 505,
+      "y": 978,
+      "mapId": "Arcanum1-024-fixed",
+      "terrain": "plains",
+      "discoveredByDefault": false,
+      "urbanPassTime": true
+    },
+    "loc:caladon": {
+      "id": "loc:caladon",
+      "name": "Caladon",
+      "x": 1605,
+      "y": 1829,
+      "mapId": "Arcanum1-024-fixed",
+      "terrain": "road",
+      "discoveredByDefault": false,
+      "urbanPassTime": true
+    },
+    "loc:wheel-clan": {
+      "id": "loc:wheel-clan",
+      "name": "Wheel Clan",
+      "x": 954,
+      "y": 666,
+      "mapId": "Arcanum1-024-fixed",
+      "terrain": "mountains",
+      "discoveredByDefault": false,
+      "urbanPassTime": false
+    },
+    "loc:quintarra": {
+      "id": "loc:quintarra",
+      "name": "Qintarra",
+      "x": 1549,
+      "y": 656,
+      "mapId": "Arcanum1-024-fixed",
+      "terrain": "forest",
+      "discoveredByDefault": false,
+      "urbanPassTime": false
+    },
+    "loc:isle-of-despair": {
+      "id": "loc:isle-of-despair",
+      "name": "Isle of Despair",
+      "x": 256,
+      "y": 1412,
+      "mapId": "Arcanum1-024-fixed",
+      "terrain": "plains",
+      "discoveredByDefault": false,
+      "urbanPassTime": false
+    },
+    "loc:tsen-ang": {
+      "id": "loc:tsen-ang",
+      "name": "T'sen-Ang",
+      "x": 1506,
+      "y": 296,
+      "mapId": "Arcanum1-024-fixed",
+      "terrain": "forest",
+      "discoveredByDefault": false,
+      "urbanPassTime": false
+    },
+    "loc:vendigroth": {
+      "id": "loc:vendigroth",
+      "name": "Vendigroth Wastes",
+      "x": 308,
+      "y": 589,
+      "mapId": "Arcanum1-024-fixed",
+      "terrain": "mountains",
+      "discoveredByDefault": false,
+      "urbanPassTime": false
+    },
+    "loc:the-void": {
+      "id": "loc:the-void",
+      "name": "The Void",
+      "x": 100,
+      "y": 100,
+      "mapId": "Void",
+      "terrain": "mountains",
+      "discoveredByDefault": false,
+      "urbanPassTime": false
+    }
+  }
+}

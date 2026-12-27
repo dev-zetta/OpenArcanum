@@ -29,6 +29,12 @@ import type {
 } from '../../shared/editor/StudioProtocol'
 import type { ActiveModDescriptor } from '../../shared/modules/ModuleManifest'
 import { buildSparseOverridePath, type SparseOverrideDomain } from '../../shared/modules/DatabaseOverrideMerger'
+import {
+  getActiveModdableRules,
+  setActiveModdableRules,
+  type ModdableRulesSnapshot,
+  type ModdableRulesSparseOverlays,
+} from '../../shared/editor/QuestEncounterCatalog'
 import { EditorCommandStack, type EditorCommand } from './EditorCommandStack'
 import { executeEditorAutomationTool } from './EditorAutomationDispatcher'
 import {
@@ -61,6 +67,7 @@ import {
 
 export interface EditorDesktopBridgeLike {
   readJson<T = unknown>(relPath: string): Promise<T | null>
+  readMergedSparseDomain?(domain: SparseOverrideDomain): Promise<Record<string, Record<string, unknown>>>
   writeJson(relPath: string, data: unknown): Promise<{ written: boolean; path: string; bytes: number; sha256?: string }>
   readText?(relPath: string): Promise<string | null>
   writeText?(
@@ -828,6 +835,7 @@ export class EditorController {
     this.bindings.setSpriteHudHidden(true)
 
     await this.refreshWorkspaceMeta()
+    await this.refreshModdableRulesRegistry().catch(() => {})
 
     const authReply = await this.sendAuthority({ type: 'studio:set-sim-mode', mode: 'paused' })
     if (!authReply) {
@@ -2648,23 +2656,126 @@ export class EditorController {
     relPath: string,
     prevPatch: Record<string, unknown> | null,
     nextPatch: Record<string, unknown> | null,
+    options?: { readonly autoRefreshRules?: boolean },
   ): void {
     const key = `${domain}:${recordKey}`
+    const isModdableRulesDomain =
+      domain === 'quests' ||
+      domain === 'quest-templates' ||
+      domain === 'encounters' ||
+      domain === 'overland-locations' ||
+      domain === 'follower-morality'
+    let initialCall = true
     this.commands.execute({
       id: `db-${key}-${Date.now()}`,
       label: nextPatch ? `Override ${domain}/${recordKey}` : `Revert ${domain}/${recordKey} to vanilla`,
       dirtyPaths: [relPath],
       execute: () => {
+        const shouldRefresh = isModdableRulesDomain && (!initialCall || options?.autoRefreshRules !== false)
+        initialCall = false
         this.pendingDbOverrides.set(key, { domain, recordKey, relPath, patch: nextPatch })
         void this.sendAuthority({ type: 'editor:apply-db-override', domain, recordKey, patch: nextPatch })
+        if (shouldRefresh) void this.refreshModdableRulesRegistry()
       },
       undo: () => {
         this.pendingDbOverrides.set(key, { domain, recordKey, relPath, patch: prevPatch })
         void this.sendAuthority({ type: 'editor:apply-db-override', domain, recordKey, patch: prevPatch })
+        if (isModdableRulesDomain) void this.refreshModdableRulesRegistry()
       },
     })
     this.statusMessage = nextPatch ? `Queued sparse override: ${relPath}` : `Reverted override: ${relPath}`
     this.emit()
+  }
+
+  private rulesRefreshSeq = 0
+
+  /**
+   * Reloads externalized `rules/*.json` + multi-mod `db-overrides/<domain>/*.json`
+   * + pending Studio overrides into both the Renderer and AuthorityServer registries.
+   */
+  async refreshModdableRulesRegistry(): Promise<ModdableRulesSnapshot> {
+    const seq = ++this.rulesRefreshSeq
+    const bridge = this.getDesktopBridge()
+    const readRule = async (rel: string): Promise<unknown> => {
+      try {
+        return (await bridge?.readJson(rel)) ?? undefined
+      } catch {
+        return undefined
+      }
+    }
+    const readDomainMap = async (domain: SparseOverrideDomain): Promise<Map<string, Record<string, unknown>>> => {
+      const m = new Map<string, Record<string, unknown>>()
+      try {
+        if (bridge?.readMergedSparseDomain) {
+          const obj = await bridge.readMergedSparseDomain(domain)
+          if (obj && typeof obj === 'object') {
+            for (const [k, v] of Object.entries(obj)) {
+              if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue
+              if (v && typeof v === 'object' && !Array.isArray(v)) m.set(k, v)
+            }
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+      for (const item of this.pendingDbOverrides.values()) {
+        if (item.domain !== domain) continue
+        if (item.patch === null) m.delete(item.recordKey)
+        else m.set(item.recordKey, item.patch)
+      }
+      return m
+    }
+
+    const [questXp, quests, followerMorality, randomQuestTemplates, overlandLocations, overlandEncounters] =
+      await Promise.all([
+        readRule('rules/quest_xp.json'),
+        readRule('rules/quests.json'),
+        readRule('rules/follower_morality.json'),
+        readRule('rules/random_quest_templates.json'),
+        readRule('rules/overland_locations.json'),
+        readRule('rules/overland_encounters.json'),
+      ])
+    const [spQuests, spTemplates, spLocations, spEncounters, spMorality] = await Promise.all([
+      readDomainMap('quests'),
+      readDomainMap('quest-templates'),
+      readDomainMap('overland-locations'),
+      readDomainMap('encounters'),
+      readDomainMap('follower-morality'),
+    ])
+    if (seq !== this.rulesRefreshSeq) {
+      return getActiveModdableRules()
+    }
+    const sparse: ModdableRulesSparseOverlays = {
+      quests: spQuests,
+      questTemplates: spTemplates,
+      overlandLocations: spLocations,
+      encounters: spEncounters,
+      followerMorality: spMorality,
+    }
+    const snap = setActiveModdableRules(
+      {
+        ...(questXp ? { questXp } : {}),
+        ...(quests ? { quests } : {}),
+        ...(followerMorality ? { followerMorality } : {}),
+        ...(randomQuestTemplates ? { randomQuestTemplates } : {}),
+        ...(overlandLocations ? { overlandLocations } : {}),
+        ...(overlandEncounters ? { overlandEncounters } : {}),
+      },
+      sparse,
+      false,
+    )
+    await this.sendAuthority({
+      type: 'editor:reload-moddable-rules',
+      sparseOverrides: {
+        quests: Object.fromEntries(spQuests.entries()),
+        'quest-templates': Object.fromEntries(spTemplates.entries()),
+        'overland-locations': Object.fromEntries(spLocations.entries()),
+        encounters: Object.fromEntries(spEncounters.entries()),
+        'follower-morality': Object.fromEntries(spMorality.entries()),
+      },
+    })
+    this.emit()
+    return snap
   }
 
   deleteSelection(): void {
@@ -2863,6 +2974,7 @@ export class EditorController {
     if (!bridge) return false
     const res = await bridge.createMap({ mapId, width, height })
     await this.refreshWorkspaceMeta()
+    await this.refreshModdableRulesRegistry().catch(() => {})
     this.statusMessage = `Created map "${res.mapId}" (${res.width}×${res.height} sectors)`
     this.emit()
     return true

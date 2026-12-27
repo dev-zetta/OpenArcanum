@@ -1439,3 +1439,106 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+
+/* Phase 3: Quests, Procedural Bounties & Overland Random Encounters Dock */
+.oa-we-qe-subbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: #0b1323;
+  border-bottom: 1px solid #334155;
+  flex-wrap: wrap;
+}
+
+.oa-we-qe-scroll {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.oa-we-qe-grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.oa-we-qe-grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.oa-we-qe-grid4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.oa-we-qe-card {
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 5px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.oa-we-qe-card--accent {
+  background: #081224;
+  border-color: #38bdf8;
+}
+
+.oa-we-qe-card--gold {
+  background: #18140b;
+  border-color: #f59e0b;
+}
+
+.oa-we-qe-row-table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.oa-we-qe-row-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: #070d19;
+  border: 1px solid #1e293b;
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+
+.oa-we-qe-sim-bar-row {
+  display: grid;
+  grid-template-columns: 160px 1fr 68px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #e2e8f0;
+}
+
+.oa-we-qe-sim-track {
+  height: 10px;
+  background: #1e293b;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.oa-we-qe-sim-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+  border-radius: 999px;
+}
+
+.oa-we-qe-biome-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}

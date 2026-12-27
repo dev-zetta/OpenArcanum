@@ -16,14 +16,16 @@ import { playWorldSfx, spawnFloatingCombatText } from './combat-vfx-overlay'
 import { resolveArchiveContainerSfxCue } from '../data/archive-sound-catalog'
 import { getLoadedArchiveLoreSync, resolveArchiveTownRumor } from '../data/archive-lore-catalog'
 import { stopLiveCombatLoop } from './live-combat-loop'
+import { getActiveModdableRules } from '@openarcanum/agate/browser'
 import { evaluateOracleOverlandTravel, type OracleTravelTerrain } from './oracle-travel-sleep-rules'
+import { buildActiveOverlandEncounterSpec } from './oracle-quest-progression'
 import { triggerEntityScript, triggerLoadedMapEntityScripts } from './world-script-triggers'
 
 export async function travelToOverlandArea(b: AuthoritativeGuiBridge, 
   queryOrId: string,
   options?: {
     readonly triggerEncounter?: boolean
-    readonly encounterKind?: 'molochean' | 'wolves' | 'orcs'
+    readonly encounterKind?: string
     readonly viaTeleportSpell?: boolean
   },
 ): Promise<{
@@ -50,7 +52,7 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
     readonly music: string
     readonly areaId: number
   }[] = [
-    { match: s => s === 'void' || s === 'the void' || s === 'loc:the void', mapId: 'Void', tile: [1049, 1049], name: 'The Void — Central Nexus Island', music: 'music:void', areaId: 99 },
+    { match: s => s === 'void' || s === 'the void', mapId: 'Void', tile: [1049, 1049], name: 'The Void — Central Nexus Island', music: 'music:void', areaId: 99 },
     { match: s => s.includes('schuyler'), mapId: 'PSchuylers Lev 1-fixed', tile: [79, 88], name: 'P. Schuyler & Sons — Basement Level 1', music: 'music:tarant', areaId: 101 },
     { match: s => s.includes('bates mansion'), mapId: 'Bates Mansion Lev 1', tile: [93, 107], name: "Gilbert Bates' Mansion — Ground Floor", music: 'music:tarant', areaId: 102 },
     { match: s => s.includes('black mountain mines interior') || s === 'bmc', mapId: 'BMC', tile: [124, 672], name: 'The Black Mountain Mines — Level 1', music: 'music:wheel-clan', areaId: 103 },
@@ -310,7 +312,37 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
         description: 'Overgrown labyrinth of weathered stone.',
         tile: [101345, 87527],
       }
-    else return { ok: false, error: `Unknown overland destination "${q}"` }
+    else {
+      const modPin = getActiveModdableRules().overlandLocationsList.find(loc => {
+        const cleanId = loc.id.toLowerCase().replace(/^loc:/, '').replace(/-/g, ' ')
+        return loc.id.toLowerCase() === q.toLowerCase() || cleanId === qLower || loc.name.toLowerCase().includes(qLower)
+      })
+      if (modPin) {
+        if (modPin.mapId !== 'Arcanum1-024-fixed') {
+          const switched = await b.transitionToSubMap(modPin.mapId, modPin.y, modPin.x, modPin.name)
+          if (!switched.ok) return { ok: false, error: switched.error ?? `Failed to transition to ${modPin.mapId}` }
+          b.inCombatMusicActive = false
+          b.syncAreaSoundScheme({ mapId: modPin.mapId, areaName: modPin.name, inCombat: false })
+          b.pushLog(`Entered ${modPin.name}.`)
+          b.scheduleSync(0)
+          return {
+            ok: true,
+            name: modPin.name,
+            description: modPin.name,
+            destinationTile: [modPin.y, modPin.x] as const,
+            travelHours: 1,
+          }
+        }
+        targetArea = {
+          id: 900 + Math.abs(modPin.x + modPin.y) % 9000,
+          name: modPin.name,
+          description: `Overland location (${modPin.terrain}).`,
+          tile: [modPin.y * 64, modPin.x * 64],
+        }
+      } else {
+        return { ok: false, error: `Unknown overland destination "${q}"` }
+      }
+    }
   }
 
   b.discoveredAreaIds.add(targetArea.id)
@@ -365,60 +397,17 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
     const midpointW = Math.round((originW + destW) * 0.5)
     const midpointS = Math.round((originS + destS) * 0.5)
     const encKind = options.encounterKind ?? (b.retailStoryState >= 1 ? 'molochean' : 'wolves')
-    const encounterSpec: ActiveOverlandEncounter =
-      encKind === 'wolves'
-        ? {
-            id: `enc-wolves-${Date.now()}`,
-            title: 'Voracious Mountain Wolves',
-            subtitle: 'A snarling pack of grey Stonewall timber wolves surrounds your camp along the trail!',
-            kind: 'wolves',
-            originAreaId: originArea.id,
-            originName: originArea.name,
-            destAreaId: targetArea.id,
-            destName: targetArea.name,
-            destTile: targetArea.tile,
-            midpointW,
-            midpointS,
-            travelHours,
-            enemies: ['Voracious Timber Wolf', 'Alpha Crag Wolf', 'Timber Wolf'],
-            lootDropLabel: 'Wolf Pelt',
-            lootPrototypeId: 15085,
-          }
-        : encKind === 'orcs'
-          ? {
-              id: `enc-orcs-${Date.now()}`,
-              title: 'Stonewall Orc Bandits',
-              subtitle: 'Armed orcish highwaymen block the mountain road and demand a toll!',
-              kind: 'orcs',
-              originAreaId: originArea.id,
-              originName: originArea.name,
-              destAreaId: targetArea.id,
-              destName: targetArea.name,
-              destTile: targetArea.tile,
-              midpointW,
-              midpointS,
-              travelHours,
-              enemies: ['Orc Highwayman', 'Orc Crossbowman'],
-              lootDropLabel: 'Unidentified Enchanted Dagger',
-              lootPrototypeId: 6001,
-            }
-          : {
-              id: `enc-molochean-${Date.now()}`,
-              title: 'Molochean Hand Ambush',
-              subtitle: 'Cloaked assassins bearing crimson hand medallions emerge from ambush on the overland trail!',
-              kind: 'molochean',
-              originAreaId: originArea.id,
-              originName: originArea.name,
-              destAreaId: targetArea.id,
-              destName: targetArea.name,
-              destTile: targetArea.tile,
-              midpointW,
-              midpointS,
-              travelHours,
-              enemies: ['Molochean Hand Assassin', 'Molochean Hand Cutthroat'],
-              lootDropLabel: 'Molochean Hand Amulet',
-              lootPrototypeId: 8179,
-            }
+    const encounterSpec: ActiveOverlandEncounter = buildActiveOverlandEncounterSpec({
+      encounterKind: encKind,
+      originAreaId: originArea.id,
+      originName: originArea.name,
+      destAreaId: targetArea.id,
+      destName: targetArea.name,
+      destTile: targetArea.tile,
+      midpointW,
+      midpointS,
+      travelHours,
+    })
     const curBetaLocEnc = b.controller.viewModel.snapshot?.overland?.currentLocationId
     const encBetaDest = curBetaLocEnc === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant'
     await b.dispatchGameplay('overland-travel', {

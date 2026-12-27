@@ -9,7 +9,8 @@
       <div class="oa-we-studio-tabs">
         <button type="button" class="oa-we-btn {{if this.isDatabase 'is-active'}}" data-we-dock-tab="database" {{on "click" (fn this.switchDock "database")}}>🗄 Database</button>
         <button type="button" class="oa-we-btn {{if this.isScripts 'is-active'}}" data-we-dock-tab="scripts" {{on "click" (fn this.switchDock "scripts")}}>📜 Scripts (.ts)</button>
-        <button type="button" class="oa-we-btn {{if this.isDialogues 'is-active'}}" data-we-dock-tab="dialogues" {{on "click" (fn this.switchDock "dialogues")}}>💬 Dialogues &amp; Quests</button>
+        <button type="button" class="oa-we-btn {{if this.isDialogues 'is-active'}}" data-we-dock-tab="dialogues" {{on "click" (fn this.switchDock "dialogues")}}>💬 Dialogues</button>
+        <button type="button" class="oa-we-btn {{if this.isQuests 'is-active'}}" data-we-dock-tab="quests" {{on "click" (fn this.switchDock "quests")}}>🧭 Quests &amp; Encounters</button>
         <button type="button" class="oa-we-btn {{if this.isAi 'is-active'}}" data-we-dock-tab="ai" {{on "click" (fn this.switchDock "ai")}}>🧠 AI &amp; Perception</button>
         <button type="button" class="oa-we-btn {{if this.isAssets 'is-active'}}" data-we-dock-tab="assets" {{on "click" (fn this.switchDock "assets")}}>🎨 Assets &amp; Audio</button>
         <button type="button" class="oa-we-btn {{if this.isGit 'is-active'}}" data-we-dock-tab="git" {{on "click" (fn this.switchDock "git")}}>⎇ Git History</button>
@@ -120,7 +121,7 @@
     {{#if this.isDialogues}}
       <div class="oa-we-actions-row" style="padding:6px 10px;border-bottom:1px solid #334155;">
         <button type="button" class="oa-we-btn {{if this.isDialogueTreeTab 'is-active'}}" {{on "click" (fn this.setDialogueSubTab "dialogue")}}>NPC Dialogue Trees (<code>dialogue/*.json</code>)</button>
-        <button type="button" class="oa-we-btn {{unless this.isDialogueTreeTab 'is-active'}}" {{on "click" (fn this.setDialogueSubTab "quests")}}>Quest Log Studio (<code>GameQuestLog</code>)</button>
+        <button type="button" class="oa-we-btn" {{on "click" (fn this.switchDock "quests")}}>🧭 Open Quests, Bounties &amp; Encounters Studio →</button>
       </div>
 
       {{#if this.isDialogueTreeTab}}
@@ -207,6 +208,380 @@
           <label class="oa-we-lbl">Journal Description <textarea rows="4" class="oa-we-input" value={{this.questDescInput}} {{on "input" (fn this.updateTextField "questDescInput")}}></textarea></label>
           <div class="oa-we-actions-row">
             <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.saveQuestOverride}}>💾 Save Quest Override</button>
+          </div>
+        </div>
+      {{/if}}
+    {{/if}}
+
+    {{!-- 3A. QUESTS, PROCEDURAL BOUNTIES & OVERLAND RANDOM ENCOUNTERS DOCK --}}
+    {{#if this.isQuests}}
+      <div class="oa-we-qe-subbar" data-we-quests-subbar="true">
+        <button type="button" class="oa-we-btn {{if this.isQuestSubStatic 'is-active'}}" data-we-quest-subtab="quests" {{on "click" (fn this.setQuestStudioTab "quests")}}>📜 Static Quests (<code>data/rules/quests.json</code>)</button>
+        <button type="button" class="oa-we-btn {{if this.isQuestSubBounties 'is-active'}}" data-we-quest-subtab="bounties" {{on "click" (fn this.setQuestStudioTab "bounties")}}>🎲 Random &amp; Repeatable Bounties (<code>random_quest_templates.json</code>)</button>
+        <button type="button" class="oa-we-btn {{if this.isQuestSubEncounters 'is-active'}}" data-we-quest-subtab="encounters" {{on "click" (fn this.setQuestStudioTab "encounters")}}>🗺 Overland Encounters &amp; Pins (<code>overland_encounters.json</code>)</button>
+      </div>
+
+      {{!-- SUB-TAB 1: STATIC QUESTS CATALOG & 7-STATE LIFECYCLE --}}
+      {{#if this.isQuestSubStatic}}
+        <div class="oa-we-studio-split">
+          <div class="oa-we-studio-sidebar">
+            <input type="search" class="oa-we-input" placeholder="Search quests (#id, title, region)..." value={{this.questCatalogSearch}} {{on "input" this.onQuestCatalogSearch}} />
+            <div class="oa-we-catalog-list" data-we-quest-catalog="true">
+              {{#each this.filteredQuestCatalog as |q|}}
+                <button type="button" class="oa-we-catalog-item {{if q.isSelected 'is-selected'}}" data-we-quest-item={{q.questId}} {{on "click" (fn this.selectQuestCatalogItem q.questId)}}>
+                  <div class="oa-we-actions-row">
+                    <strong>#{{q.questId}} {{q.title}}</strong>
+                    {{#if q.isModOverride}}<span class="oa-we-badge">MOD</span>{{/if}}
+                  </div>
+                  <small>Lv {{q.level}} ({{q.xpPreview}} XP){{#if q.region}} · {{q.region}}{{/if}}</small>
+                </button>
+              {{/each}}
+            </div>
+            <div class="oa-we-comp-card">
+              <div class="oa-we-comp-hdr">+ New / Clone Quest</div>
+              <div class="oa-we-tuple2">
+                <input type="number" class="oa-we-input" placeholder="ID (910)" value={{this.newQuestCloneId}} {{on "input" (fn this.updateTextField "newQuestCloneId")}} />
+                <input type="text" class="oa-we-input" placeholder="Quest Title" value={{this.newQuestCloneTitle}} {{on "input" (fn this.updateTextField "newQuestCloneTitle")}} />
+              </div>
+              <button type="button" class="oa-we-btn" data-we-quest-clone="true" {{on "click" this.cloneNewQuestRecord}}>+ Create Mod Quest</button>
+            </div>
+          </div>
+
+          <div class="oa-we-studio-main">
+            <div class="oa-we-actions-row">
+              <strong>Quest #{{this.editQuestDraft.questId}} — {{this.editQuestDraft.title}}</strong>
+              <span class="oa-we-badge">Completion XP: {{this.activeQuestComputedXp}}</span>
+              <span class="oa-we-badge">Align Δ: {{this.editQuestDraft.alignmentDelta}}</span>
+              <button type="button" class="oa-we-mini-btn" style="margin-left:auto;" {{on "click" this.revertCurrentQuestRecord}}>↺ Revert Vanilla</button>
+              <button type="button" class="oa-we-btn oa-we-btn--accent" data-we-quest-save="true" {{on "click" this.saveCurrentQuestRecord}}>💾 Save Override (<code>db-overrides/quests/{{this.editQuestDraft.questId}}.json</code>)</button>
+            </div>
+
+            <div class="oa-we-qe-scroll">
+              <div class="oa-we-qe-card">
+                <div class="oa-we-qe-grid2">
+                  <label class="oa-we-lbl">Journal Title
+                    <input type="text" class="oa-we-input" value={{this.editQuestDraft.title}} {{on "input" (fn this.updateQuestDraftField "title")}} />
+                  </label>
+                  <label class="oa-we-lbl">Low-IN Dumb Title (<code>IN &lt;= 4</code>)
+                    <input type="text" class="oa-we-input" placeholder="e.g. Smash Mean Bridge Ogre" value={{this.editQuestDraft.dumbTitle}} {{on "input" (fn this.updateQuestDraftField "dumbTitle")}} />
+                  </label>
+                </div>
+                <div class="oa-we-qe-grid4">
+                  <label class="oa-we-lbl">Region / Hub
+                    <input type="text" class="oa-we-input" value={{this.editQuestRegionsText}} {{on "input" (fn this.updateQuestDraftField "region")}} />
+                  </label>
+                  <label class="oa-we-lbl">Quest Level (1–50)
+                    <input type="number" min="1" max="50" class="oa-we-input" value={{this.editQuestDraft.level}} {{on "input" (fn this.updateQuestDraftField "level")}} />
+                  </label>
+                  <label class="oa-we-lbl">Alignment Shift (-100..+100)
+                    <input type="number" min="-100" max="100" class="oa-we-input" value={{this.editQuestDraft.alignmentDelta}} {{on "input" (fn this.updateQuestDraftField "alignmentDelta")}} />
+                  </label>
+                  <label class="oa-we-lbl">Story State Floor
+                    <input type="number" min="0" max="99" class="oa-we-input" placeholder="(none)" value={{this.editQuestDraft.storyStateFloor}} {{on "input" (fn this.updateQuestDraftField "storyStateFloor")}} />
+                  </label>
+                </div>
+                <div class="oa-we-qe-grid2">
+                  <label class="oa-we-lbl">Journal Prose
+                    <textarea rows="2" class="oa-we-input" value={{this.editQuestDraft.description}} {{on "input" (fn this.updateQuestDraftField "description")}}></textarea>
+                  </label>
+                  <label class="oa-we-lbl">Low-IN Dumb Prose (<code>GameQuestLogDumb</code>)
+                    <textarea rows="2" class="oa-we-input" value={{this.editQuestDraft.dumbDescription}} {{on "input" (fn this.updateQuestDraftField "dumbDescription")}}></textarea>
+                  </label>
+                </div>
+                <div class="oa-we-qe-grid2">
+                  <label class="oa-we-lbl">The Tarantian Completion Headline
+                    <input type="text" class="oa-we-input" placeholder="OPTIONAL NEWSPAPER HEADLINE" value={{this.editQuestDraft.newspaperHeadline.title}} {{on "input" (fn this.updateQuestDraftField "headlineTitle")}} />
+                  </label>
+                  <label class="oa-we-lbl">The Tarantian Article Body
+                    <input type="text" class="oa-we-input" placeholder="Reactive broadsheet dispatch..." value={{this.editQuestDraft.newspaperHeadline.body}} {{on "input" (fn this.updateQuestDraftField "headlineBody")}} />
+                  </label>
+                </div>
+              </div>
+
+              <div class="oa-we-qe-card oa-we-qe-card--accent">
+                <div class="oa-we-actions-row">
+                  <strong>⚡ Live Sim 7-State Tester &amp; Dialogue Opcodes</strong>
+                  <code>Accept: qu{{this.editQuestDraft.questId}} 2</code>
+                  <code>Complete: qu{{this.editQuestDraft.questId}} 4</code>
+                  <code>Botch: qu{{this.editQuestDraft.questId}} 6</code>
+                </div>
+                <div class="oa-we-actions-row">
+                  <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.testLiveQuestState 1)}}>1 · Mention</button>
+                  <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.testLiveQuestState 2)}}>2 · Accept</button>
+                  <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.testLiveQuestState 3)}}>3 · Achieve</button>
+                  <button type="button" class="oa-we-btn oa-we-btn--accent" data-we-quest-complete-live="true" {{on "click" (fn this.testLiveQuestState 4)}}>4 · Complete (+{{this.activeQuestComputedXp}} XP)</button>
+                  <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.testLiveQuestState 6)}}>6 · Botch</button>
+                </div>
+                {{#if this.activeQuestFollowerWarnings.length}}
+                  {{#each this.activeQuestFollowerWarnings as |warn|}}
+                    <small style="color:#fbbf24;">Follower Morality ({{this.editQuestDraft.alignmentDelta}}): {{warn}}</small>
+                  {{/each}}
+                {{/if}}
+                {{#if this.lastLiveQuestTransition}}
+                  <div class="oa-we-dlg-sim-npc">
+                    <strong>Live Receipt:</strong> #{{this.lastLiveQuestTransition.questId}} → <code>{{this.lastLiveQuestTransition.status}}</code> · +{{this.lastLiveQuestTransition.xpAwarded}} XP · Align Δ {{this.lastLiveQuestTransition.alignmentDelta}}
+                    {{#if this.lastLiveQuestTransition.newspaperHeadline}} · 📰 {{this.lastLiveQuestTransition.newspaperHeadline.title}}{{/if}}
+                  </div>
+                {{/if}}
+              </div>
+            </div>
+          </div>
+        </div>
+      {{/if}}
+
+      {{!-- SUB-TAB 2: PROCEDURAL / RANDOM & REPEATABLE QUESTS --}}
+      {{#if this.isQuestSubBounties}}
+        <div class="oa-we-studio-split">
+          <div class="oa-we-studio-sidebar">
+            <input type="search" class="oa-we-input" placeholder="Filter templates (heist, bounty)..." value={{this.bountySearch}} {{on "input" this.onBountySearch}} />
+            <div class="oa-we-catalog-list" data-we-bounty-catalog="true">
+              {{#each this.filteredBountyTemplates as |tpl|}}
+                <button type="button" class="oa-we-catalog-item {{if tpl.isSelected 'is-selected'}}" data-we-bounty-item={{tpl.id}} {{on "click" (fn this.selectBountyTemplate tpl.id)}}>
+                  <div class="oa-we-actions-row">
+                    <strong>{{tpl.name}}</strong>
+                    <span class="oa-we-badge">{{tpl.archetype}}</span>
+                  </div>
+                  <small>{{tpl.id}} · {{tpl.regions.length}} hubs · {{tpl.targetPool.length}} targets</small>
+                </button>
+              {{/each}}
+            </div>
+            <div class="oa-we-comp-card">
+              <div class="oa-we-comp-hdr">+ New Procedural Template</div>
+              <input type="text" class="oa-we-input" placeholder="custom-tarant-bounty" value={{this.newTemplateSlug}} {{on "input" (fn this.updateTextField "newTemplateSlug")}} />
+              <button type="button" class="oa-we-btn" {{on "click" this.createNewBountyTemplate}}>+ Clone Template</button>
+            </div>
+          </div>
+
+          <div class="oa-we-studio-main">
+            <div class="oa-we-actions-row">
+              <strong>{{this.editTemplateDraft.name}} (<code>{{this.editTemplateDraft.id}}</code>)</strong>
+              <span class="oa-we-badge">{{this.editTemplateDraft.archetype}}</span>
+              <button type="button" class="oa-we-btn oa-we-btn--accent" style="margin-left:auto;" data-we-bounty-save="true" {{on "click" this.saveCurrentBountyTemplate}}>💾 Save Template (<code>db-overrides/quest-templates/{{this.editTemplateDraft.id}}.json</code>)</button>
+            </div>
+
+            <div class="oa-we-qe-scroll">
+              <div class="oa-we-qe-card">
+                <div class="oa-we-qe-grid4">
+                  <label class="oa-we-lbl">Template Name
+                    <input type="text" class="oa-we-input" value={{this.editTemplateDraft.name}} {{on "input" (fn this.updateTemplateField "name")}} />
+                  </label>
+                  <label class="oa-we-lbl">Archetype
+                    <select class="oa-we-input" {{on "change" (fn this.updateTemplateField "archetype")}}>
+                      {{#each this.bountyArchetypeOptions as |opt|}}
+                        <option value={{opt.id}} selected={{opt.selected}}>{{opt.id}}</option>
+                      {{/each}}
+                    </select>
+                  </label>
+                  <label class="oa-we-lbl">Gold Min..Max
+                    <div class="oa-we-tuple2">
+                      <input type="number" class="oa-we-input" value={{this.editTemplateGoldMin}} {{on "input" (fn this.updateTemplateField "goldMin")}} />
+                      <input type="number" class="oa-we-input" value={{this.editTemplateGoldMax}} {{on "input" (fn this.updateTemplateField "goldMax")}} />
+                    </div>
+                  </label>
+                  <label class="oa-we-lbl">Regions (CSV)
+                    <input type="text" class="oa-we-input" value={{this.editTemplateRegionsCsv}} {{on "change" (fn this.updateTemplateField "regionsCsv")}} />
+                  </label>
+                </div>
+                <div class="oa-we-qe-grid2">
+                  <label class="oa-we-lbl">Title Pattern (<code>&#123;target&#125; &#123;region&#125; &#123;gold&#125;</code>)
+                    <input type="text" class="oa-we-input" value={{this.editTemplateDraft.titleTemplate}} {{on "input" (fn this.updateTemplateField "titleTemplate")}} />
+                  </label>
+                  <label class="oa-we-lbl">Journal Pattern (<code>&#123;locationHint&#125;</code>)
+                    <input type="text" class="oa-we-input" value={{this.editTemplateDraft.journalTemplate}} {{on "input" (fn this.updateTemplateField "journalTemplate")}} />
+                  </label>
+                </div>
+                <div class="oa-we-qe-row-table">
+                  <small style="color:#94a3b8;">Weighted Target Pool ({{this.editTemplateDraft.targetPool.length}} options)</small>
+                  {{#each this.editTemplateDraft.targetPool as |tgt idx|}}
+                    <div class="oa-we-qe-row-item">
+                      <strong>{{tgt.label}}</strong>
+                      <code>Proto #{{tgt.prototypeId}}</code>
+                      <small style="color:#94a3b8;">@ {{tgt.locationHint}}</small>
+                      <span class="oa-we-badge" style="margin-left:auto;">w={{tgt.weight}}</span>
+                      <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.removeTemplateTargetRow idx)}}>✕</button>
+                    </div>
+                  {{/each}}
+                  <div class="oa-we-actions-row">
+                    <input type="text" class="oa-we-input" placeholder="Target Label" value={{this.newTargetLabel}} {{on "input" (fn this.updateTextField "newTargetLabel")}} />
+                    <input type="number" class="oa-we-input" style="width:92px;" placeholder="Proto #" value={{this.newTargetProtoId}} {{on "input" (fn this.updateTextField "newTargetProtoId")}} />
+                    <input type="text" class="oa-we-input" placeholder="Location Hint" value={{this.newTargetHint}} {{on "input" (fn this.updateTextField "newTargetHint")}} />
+                    <input type="number" class="oa-we-input" style="width:72px;" placeholder="Weight" value={{this.newTargetWeight}} {{on "input" (fn this.updateTextField "newTargetWeight")}} />
+                    <button type="button" class="oa-we-mini-btn" {{on "click" this.addTemplateTargetRow}}>+ Target</button>
+                  </div>
+                </div>
+              </div>
+
+              {{#if this.rolledQuestSample}}
+                <div class="oa-we-qe-card oa-we-qe-card--gold" data-we-rolled-quest-card="true">
+                  <div class="oa-we-actions-row">
+                    <strong>🎲 Rolled Preview (#{{this.rolledQuestSample.questId}} · Lv {{this.rolledQuestSample.level}} · +{{this.rolledQuestSample.xpReward}} XP · {{this.rolledQuestSample.goldReward}} gp)</strong>
+                    <button type="button" class="oa-we-mini-btn" style="margin-left:auto;" {{on "click" this.toggleRolledDumbPreview}}>{{if this.rolledQuestDumbPreview "Showing Dumb (IN<=4)" "Showing Normal"}}</button>
+                    <button type="button" class="oa-we-mini-btn" data-we-roll-bounty="true" {{on "click" this.rollSampleRandomQuest}}>🎲 Re-Roll</button>
+                    <button type="button" class="oa-we-btn oa-we-btn--accent" data-we-inject-bounty="true" {{on "click" this.injectRolledQuestIntoLiveSim}}>⚡ Inject &amp; Accept in Live Sim</button>
+                  </div>
+                  <div class="oa-we-dlg-sim-npc">
+                    <div><strong>{{if this.rolledQuestDumbPreview this.rolledQuestSample.dumbTitle this.rolledQuestSample.title}}</strong></div>
+                    <div>{{if this.rolledQuestDumbPreview this.rolledQuestSample.dumbDescription this.rolledQuestSample.description}}</div>
+                    <small style="color:#93c5fd;">Tavern Rumor: "{{this.rolledQuestSample.rumorText}}"</small>
+                  </div>
+                </div>
+              {{/if}}
+            </div>
+          </div>
+        </div>
+      {{/if}}
+
+      {{!-- SUB-TAB 3: OVERLAND RANDOM ENCOUNTERS & WORLD MAP PINS --}}
+      {{#if this.isQuestSubEncounters}}
+        <div class="oa-we-studio-split">
+          <div class="oa-we-studio-sidebar">
+            <input type="search" class="oa-we-input" placeholder="Search overland encounters..." value={{this.encounterSearch}} {{on "input" this.onEncounterSearch}} />
+            <div class="oa-we-catalog-list" data-we-encounter-catalog="true">
+              {{#each this.filteredEncounters as |enc|}}
+                <button type="button" class="oa-we-catalog-item {{if enc.isSelected 'is-selected'}}" data-we-encounter-item={{enc.id}} {{on "click" (fn this.selectEncounterItem enc.id)}}>
+                  <div class="oa-we-actions-row">
+                    <strong>{{enc.title}}</strong>
+                    {{#if enc.isModOverride}}<span class="oa-we-badge">MOD</span>{{/if}}
+                  </div>
+                  <small>{{enc.id}} · tier={{enc.priority}} · w={{enc.weight}} · {{enc.squad.length}} squad</small>
+                </button>
+              {{/each}}
+            </div>
+            <div class="oa-we-comp-card">
+              <div class="oa-we-comp-hdr">+ New Encounter / World Pin</div>
+              <div class="oa-we-actions-row">
+                <input type="text" class="oa-we-input" placeholder="clockwork-brigands" value={{this.newEncounterSlug}} {{on "input" (fn this.updateTextField "newEncounterSlug")}} />
+                <button type="button" class="oa-we-mini-btn" data-we-encounter-clone="true" {{on "click" this.createNewEncounterRecord}}>+ Ambush</button>
+              </div>
+              <div class="oa-we-tuple2">
+                <input type="text" class="oa-we-input" placeholder="loc:pin-id" value={{this.newPinId}} {{on "input" (fn this.updateTextField "newPinId")}} />
+                <input type="text" class="oa-we-input" placeholder="Pin Name" value={{this.newPinName}} {{on "input" (fn this.updateTextField "newPinName")}} />
+              </div>
+              <div class="oa-we-actions-row">
+                <input type="number" class="oa-we-input" placeholder="W" value={{this.newPinX}} {{on "input" (fn this.updateTextField "newPinX")}} />
+                <input type="number" class="oa-we-input" placeholder="S" value={{this.newPinY}} {{on "input" (fn this.updateTextField "newPinY")}} />
+                <button type="button" class="oa-we-mini-btn" {{on "click" this.addCustomOverlandPin}}>+ Pin ({{this.overlandPinItems.length}})</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="oa-we-studio-main">
+            <div class="oa-we-actions-row">
+              <strong>{{this.editEncounterDraft.title}} (<code>{{this.editEncounterDraft.id}}</code>)</strong>
+              <span class="oa-we-badge">Priority {{this.editEncounterDraft.priority}}</span>
+              <span class="oa-we-badge">Weight {{this.editEncounterDraft.weight}}</span>
+              <button type="button" class="oa-we-mini-btn" style="margin-left:auto;" {{on "click" this.revertCurrentEncounterRecord}}>↺ Revert</button>
+              <button type="button" class="oa-we-btn" data-we-spawn-ambush="true" {{on "click" this.spawnActiveEncounterInLiveSim}}>⚔ Spawn Ambush on Map</button>
+              <button type="button" class="oa-we-btn oa-we-btn--accent" data-we-encounter-save="true" {{on "click" this.saveCurrentEncounterRecord}}>💾 Save Encounter</button>
+            </div>
+
+            <div class="oa-we-qe-scroll">
+              <div class="oa-we-qe-card">
+                <div class="oa-we-qe-grid2">
+                  <label class="oa-we-lbl">Encounter Title
+                    <input type="text" class="oa-we-input" value={{this.editEncounterDraft.title}} {{on "input" (fn this.updateEncounterField "title")}} />
+                  </label>
+                  <label class="oa-we-lbl">Ambush Banner Subtitle
+                    <input type="text" class="oa-we-input" value={{this.editEncounterDraft.subtitle}} {{on "input" (fn this.updateEncounterField "subtitle")}} />
+                  </label>
+                </div>
+                <div class="oa-we-qe-grid4">
+                  <label class="oa-we-lbl">Priority Tier
+                    <input type="number" class="oa-we-input" value={{this.editEncounterDraft.priority}} {{on "input" (fn this.updateEncounterField "priority")}} />
+                  </label>
+                  <label class="oa-we-lbl">Tier Weight
+                    <input type="number" class="oa-we-input" value={{this.editEncounterDraft.weight}} {{on "input" (fn this.updateEncounterField "weight")}} />
+                  </label>
+                  <label class="oa-we-lbl">Min Trek Dist
+                    <input type="number" class="oa-we-input" value={{this.editEncounterDraft.minDistanceWorld}} {{on "input" (fn this.updateEncounterField "minDistanceWorld")}} />
+                  </label>
+                  <label class="oa-we-lbl">Story State Min..Max
+                    <div class="oa-we-tuple2">
+                      <input type="number" class="oa-we-input" value={{this.editEncounterDraft.storyStateMin}} {{on "input" (fn this.updateEncounterField "storyStateMin")}} />
+                      <input type="number" class="oa-we-input" value={{this.editEncounterDraft.storyStateMax}} {{on "input" (fn this.updateEncounterField "storyStateMax")}} />
+                    </div>
+                  </label>
+                </div>
+                <div class="oa-we-actions-row">
+                  <div class="oa-we-qe-biome-chips">
+                    <small style="color:#94a3b8;">Biomes:</small>
+                    {{#each this.encounterBiomeChipsView as |chip|}}
+                      <button type="button" class="oa-we-mini-btn {{if chip.active 'is-active'}}" {{on "click" (fn this.toggleEncounterBiome chip.id)}}>{{chip.label}}</button>
+                    {{/each}}
+                  </div>
+                  <label class="oa-we-inline-lbl" style="margin-left:auto;">Disguise Protos
+                    <input type="text" class="oa-we-input" style="width:110px;" placeholder="8179, 2807" value={{this.editEncounterSuppressedProtosCsv}} {{on "change" (fn this.updateEncounterField "suppressedProtosCsv")}} />
+                  </label>
+                </div>
+
+                <div class="oa-we-qe-grid2">
+                  <div class="oa-we-qe-row-table">
+                    <small style="color:#94a3b8;">Enemy Squad ({{this.editEncounterDraft.squad.length}} entries)</small>
+                    {{#each this.editEncounterDraft.squad as |unit idx|}}
+                      <div class="oa-we-qe-row-item">
+                        <strong>{{unit.label}}</strong>
+                        <code>#{{unit.prototypeId}}</code>
+                        <small>×{{unit.countMin}}..{{unit.countMax}} · AI#{{unit.aiPacketId}}</small>
+                        <button type="button" class="oa-we-mini-btn" style="margin-left:auto;" {{on "click" (fn this.removeEncounterSquadRow idx)}}>✕</button>
+                      </div>
+                    {{/each}}
+                    <div class="oa-we-actions-row">
+                      <input type="text" class="oa-we-input" placeholder="Unit Name" value={{this.newSquadLabel}} {{on "input" (fn this.updateTextField "newSquadLabel")}} />
+                      <input type="number" class="oa-we-input" style="width:74px;" placeholder="Proto#" value={{this.newSquadProtoId}} {{on "input" (fn this.updateTextField "newSquadProtoId")}} />
+                      <input type="number" class="oa-we-input" style="width:52px;" placeholder="AI#" value={{this.newSquadAiPacketId}} {{on "input" (fn this.updateTextField "newSquadAiPacketId")}} />
+                      <button type="button" class="oa-we-mini-btn" {{on "click" this.addEncounterSquadRow}}>+ Unit</button>
+                    </div>
+                  </div>
+
+                  <div class="oa-we-qe-row-table">
+                    <small style="color:#94a3b8;">Loot Drops ({{this.editEncounterDraft.lootTable.length}} entries)</small>
+                    {{#each this.editEncounterDraft.lootTable as |lt idx|}}
+                      <div class="oa-we-qe-row-item">
+                        <strong>{{lt.label}}</strong>
+                        <code>#{{lt.prototypeId}}</code>
+                        <small>p={{lt.dropChance}}</small>
+                        <button type="button" class="oa-we-mini-btn" style="margin-left:auto;" {{on "click" (fn this.removeEncounterLootRow idx)}}>✕</button>
+                      </div>
+                    {{/each}}
+                    <div class="oa-we-actions-row">
+                      <input type="text" class="oa-we-input" placeholder="Loot Item" value={{this.newLootLabel}} {{on "input" (fn this.updateTextField "newLootLabel")}} />
+                      <input type="number" class="oa-we-input" style="width:74px;" placeholder="Proto#" value={{this.newLootProtoId}} {{on "input" (fn this.updateTextField "newLootProtoId")}} />
+                      <button type="button" class="oa-we-mini-btn" {{on "click" this.addEncounterLootRow}}>+ Loot</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="oa-we-qe-card oa-we-qe-card--accent" data-we-encounter-monte-carlo="true">
+                <div class="oa-we-actions-row">
+                  <strong>📊 Monte Carlo Overland Roll Simulator ({{this.encounterSimulationPreview.trials}} treks)</strong>
+                  <span class="oa-we-badge">Trigger: {{this.encounterSimulationPreview.triggerRatePct}}%</span>
+                  <span class="oa-we-badge">Stealth Evaded: {{this.encounterSimulationPreview.stealthEvadeRatePct}}%</span>
+                  <span class="oa-we-badge">Safe Arrival: {{this.encounterSimulationPreview.safeArrivalRatePct}}%</span>
+                </div>
+                <div class="oa-we-qe-grid4">
+                  <label class="oa-we-inline-lbl">Dist {{this.simDistanceWorld}}
+                    <input type="range" min="20" max="600" step="10" value={{this.simDistanceWorld}} {{on "input" (fn this.updateSimParam "simDistanceWorld")}} />
+                  </label>
+                  <label class="oa-we-inline-lbl">Story {{this.simStoryState}}
+                    <input type="range" min="0" max="25" step="1" value={{this.simStoryState}} {{on "input" (fn this.updateSimParam "simStoryState")}} />
+                  </label>
+                  <label class="oa-we-inline-lbl">Prowl {{this.simProwlingRanks}}
+                    <input type="range" min="0" max="5" step="1" value={{this.simProwlingRanks}} {{on "input" (fn this.updateSimParam "simProwlingRanks")}} />
+                  </label>
+                  <label class="oa-we-inline-lbl">
+                    <input type="checkbox" checked={{this.simDisguiseEquipped}} {{on "change" this.toggleSimDisguise}} /> Molochean Disguise
+                  </label>
+                </div>
+                {{#each this.encounterSimulationPreview.breakdown as |row|}}
+                  <div class="oa-we-qe-sim-bar-row">
+                    <span>{{row.title}}</span>
+                    <div class="oa-we-qe-sim-track"><div class="oa-we-qe-sim-fill" style="width:{{row.sharePct}}%;"></div></div>
+                    <small style="text-align:right;">{{row.sharePct}}% ({{row.hits}})</small>
+                  </div>
+                {{/each}}
+              </div>
+            </div>
           </div>
         </div>
       {{/if}}

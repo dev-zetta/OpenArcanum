@@ -1,5 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { SPARSE_OVERRIDE_DOMAINS, type SparseOverrideDomain } from '../../shared/modules/DatabaseOverrideMerger'
+import {
+  SPARSE_OVERRIDE_DOMAINS,
+  buildSparseOverridePath,
+  type SparseOverrideDomain,
+} from '../../shared/modules/DatabaseOverrideMerger'
+import {
+  getActiveModdableRules,
+  normalizeModdableQuestRecord,
+  normalizeOverlandEncounter,
+  normalizeOverlandLocation,
+  normalizeRandomQuestTemplate,
+  rollProceduralQuestFromTemplate,
+  simulateOverlandEncounterDistribution,
+  type ModdableTravelTerrain,
+} from '../../shared/editor/QuestEncounterCatalog'
 import type { EditorController } from './EditorController'
 import type {
   EditorDiagnosticIssue,
@@ -27,12 +41,23 @@ const CAPABILITIES = Object.freeze([
   'timeline-24h-dvr',
   'ai-perception-studio',
   'astar-los-probe',
+  'quests-bounties-encounters',
   'isomorphic-git',
   'mod-packaging',
 ])
 
 const VALID_TABS = new Set<EditorTabId>(['edit', 'build', 'environment', 'items', 'critters'])
-const VALID_DOCKS = new Set<EditorDockId>(['none', 'database', 'scripts', 'dialogues', 'ai', 'assets', 'git', 'mods'])
+const VALID_DOCKS = new Set<EditorDockId>([
+  'none',
+  'database',
+  'scripts',
+  'dialogues',
+  'quests',
+  'ai',
+  'assets',
+  'git',
+  'mods',
+])
 const VALID_TOOLS = new Set<EditorToolId>([
   'select',
   'tile-paint',
@@ -1289,6 +1314,302 @@ export async function executeEditorAutomationTool(
       return { ok: true, imported }
     }
     return { ok: false, httpStatus: 400, error: `Unsupported mod action: ${act}` }
+  }
+
+  if (tool === 'quest_encounter') {
+    const act = String(args.action ?? '')
+    const snap = await ctrl.refreshModdableRulesRegistry().catch(() => getActiveModdableRules())
+    const qFilter = typeof args.query === 'string' ? args.query.trim().toLowerCase() : ''
+
+    if (act === 'list-quests') {
+      const lim = isFiniteInt(args.limit) && args.limit > 0 ? Math.min(500, args.limit) : 100
+      const items = snap.questsList
+        .filter(
+          q =>
+            !qFilter ||
+            String(q.questId).includes(qFilter) ||
+            q.title.toLowerCase().includes(qFilter) ||
+            (q.region ?? '').toLowerCase().includes(qFilter),
+        )
+        .slice(0, lim)
+        .map(q => ({
+          ...q,
+          xpReward: typeof q.xpOverride === 'number' ? q.xpOverride : (snap.questXp.xpByLevel[q.level] ?? 1000),
+        }))
+      return { ok: true, count: items.length, quests: items }
+    }
+
+    if (act === 'get-quest') {
+      if (!isFiniteInt(args.questId) || args.questId < 1 || args.questId > 999999) {
+        return { ok: false, httpStatus: 400, error: 'get-quest requires integer questId in 1..999999' }
+      }
+      const quest = snap.questsById[args.questId]
+      if (!quest) return { ok: false, httpStatus: 404, error: `Quest #${args.questId} not found` }
+      return {
+        ok: true,
+        quest,
+        xpReward:
+          typeof quest.xpOverride === 'number' ? quest.xpOverride : (snap.questXp.xpByLevel[quest.level] ?? 1000),
+      }
+    }
+
+    if (act === 'upsert-quest') {
+      if (!bridge) return { ok: false, httpStatus: 501, error: 'Desktop editor IPC bridge is unavailable' }
+      if (!isFiniteInt(args.questId) || args.questId < 1 || args.questId > 999999) {
+        return { ok: false, httpStatus: 400, error: 'upsert-quest requires integer questId in 1..999999' }
+      }
+      if (!isPlainRecord(args.patch)) {
+        return { ok: false, httpStatus: 400, error: 'upsert-quest requires a plain JSON patch object' }
+      }
+      await bridge.modWorkspaces?.ensureWritable?.()
+      const base = snap.questsById[args.questId] ?? {}
+      const norm = normalizeModdableQuestRecord({ ...base, ...args.patch, questId: args.questId }, args.questId, true)
+      if (!norm) return { ok: false, httpStatus: 400, error: 'Invalid quest payload' }
+      const key = String(norm.questId)
+      const relPath = buildSparseOverridePath('quests', key)
+      const prev = await bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+      const payload: Record<string, unknown> = { $mode: 'create', ...norm }
+      delete payload.isModOverride
+      await bridge.writeJson(relPath, payload)
+      ctrl.recordDatabaseOverride('quests', key, relPath, prev, payload, { autoRefreshRules: false })
+      await ctrl.refreshModdableRulesRegistry()
+      return { ok: true, quest: norm, overridePath: relPath, snapshot: ctrl.getSnapshot() }
+    }
+
+    if (act === 'revert-quest') {
+      if (!bridge) return { ok: false, httpStatus: 501, error: 'Desktop editor IPC bridge is unavailable' }
+      if (!isFiniteInt(args.questId) || args.questId < 1 || args.questId > 999999) {
+        return { ok: false, httpStatus: 400, error: 'revert-quest requires integer questId in 1..999999' }
+      }
+      const key = String(args.questId)
+      const relPath = buildSparseOverridePath('quests', key)
+      const prev = await bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+      await bridge.deleteFile(relPath, false)
+      ctrl.recordDatabaseOverride('quests', key, relPath, prev, null, { autoRefreshRules: false })
+      await ctrl.refreshModdableRulesRegistry()
+      return { ok: true, revertedQuestId: args.questId, overridePath: relPath }
+    }
+
+    if (act === 'set-quest-state') {
+      if (!bridge?.studioAuthority) {
+        return { ok: false, httpStatus: 501, error: 'Studio Authority bridge is unavailable' }
+      }
+      if (
+        !isFiniteInt(args.questId) ||
+        args.questId < 1 ||
+        !isFiniteInt(args.state) ||
+        args.state < 0 ||
+        args.state > 6
+      ) {
+        return { ok: false, httpStatus: 400, error: 'set-quest-state requires questId >= 1 and integer state in 0..6' }
+      }
+      const reply = await bridge.studioAuthority({
+        type: 'editor:set-quest-state',
+        questId: args.questId,
+        state: args.state,
+        ...(isFiniteInt(args.heroLevel) ? { heroLevel: args.heroLevel } : {}),
+        forceRedeem: args.forceRedeem !== false,
+      })
+      if (!reply.ok) return { ok: false, httpStatus: 422, error: reply.error ?? 'set-quest-state failed' }
+      return { ok: true, report: reply.questStateReport, timeline: reply.timeline }
+    }
+
+    if (act === 'list-quest-templates') {
+      const templates = snap.questTemplatesList.filter(
+        t => !qFilter || t.id.toLowerCase().includes(qFilter) || t.name.toLowerCase().includes(qFilter),
+      )
+      return { ok: true, count: templates.length, templates }
+    }
+
+    if (act === 'upsert-quest-template') {
+      if (!bridge) return { ok: false, httpStatus: 501, error: 'Desktop editor IPC bridge is unavailable' }
+      const rawId = typeof args.templateId === 'string' ? args.templateId.trim() : ''
+      if (!rawId || !/^[A-Za-z0-9_-]{1,80}$/.test(rawId) || !isPlainRecord(args.patch)) {
+        return { ok: false, httpStatus: 400, error: 'upsert-quest-template requires templateId slug and patch object' }
+      }
+      await bridge.modWorkspaces?.ensureWritable?.()
+      const base = snap.questTemplatesById[rawId] ?? {}
+      const norm = normalizeRandomQuestTemplate({ ...base, ...args.patch, id: rawId }, rawId, true)
+      if (!norm) return { ok: false, httpStatus: 400, error: 'Invalid quest template payload' }
+      const relPath = buildSparseOverridePath('quest-templates', norm.id)
+      const prev = await bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+      const payload: Record<string, unknown> = { $mode: 'create', ...norm }
+      delete payload.isModOverride
+      await bridge.writeJson(relPath, payload)
+      ctrl.recordDatabaseOverride('quest-templates', norm.id, relPath, prev, payload, { autoRefreshRules: false })
+      await ctrl.refreshModdableRulesRegistry()
+      return { ok: true, template: norm, overridePath: relPath }
+    }
+
+    if (act === 'roll-random-quest') {
+      const templateId = typeof args.templateId === 'string' ? args.templateId.trim() : undefined
+      const rolled = rollProceduralQuestFromTemplate({
+        templateId,
+        heroLevel: isFiniteInt(args.heroLevel) ? args.heroLevel : 5,
+        ...(isFiniteInt(args.questId) && args.questId > 0 && args.questId <= 999999 ? { questId: args.questId } : {}),
+        ...(isFiniteInt(args.seed) ? { seed: args.seed } : {}),
+        rulesSnapshot: snap,
+      })
+      if (!rolled) return { ok: false, httpStatus: 404, error: `Quest template "${templateId ?? ''}" not found` }
+      let liveReport: unknown = null
+      if (args.injectLive === true) {
+        if (!bridge?.studioAuthority) {
+          return { ok: false, httpStatus: 501, error: 'Studio Authority bridge is required when injectLive is true' }
+        }
+        await bridge.modWorkspaces?.ensureWritable?.()
+        const key = String(rolled.questId)
+        const relPath = buildSparseOverridePath('quests', key)
+        const prev = await bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+        const payload: Record<string, unknown> = {
+          $mode: 'create',
+          questId: rolled.questId,
+          title: rolled.title,
+          dumbTitle: rolled.dumbTitle,
+          description: rolled.description,
+          dumbDescription: rolled.dumbDescription,
+          region: rolled.region,
+          level: rolled.level,
+          xpOverride: rolled.xpReward,
+          alignmentDelta: rolled.alignmentDelta,
+          repeatable: true,
+        }
+        await bridge.writeJson(relPath, payload)
+        ctrl.recordDatabaseOverride('quests', key, relPath, prev, payload, { autoRefreshRules: false })
+        await ctrl.refreshModdableRulesRegistry()
+        const reply = await bridge.studioAuthority({
+          type: 'editor:set-quest-state',
+          questId: rolled.questId,
+          state: 2,
+          forceRedeem: true,
+        })
+        liveReport = reply?.questStateReport ?? null
+      }
+      return { ok: true, rolledQuest: rolled, ...(liveReport ? { liveReport } : {}) }
+    }
+
+    if (act === 'list-encounters') {
+      const encounters = snap.encountersList.filter(
+        e => !qFilter || e.id.toLowerCase().includes(qFilter) || e.title.toLowerCase().includes(qFilter),
+      )
+      return { ok: true, count: encounters.length, rollRules: snap.encounterRollRules, encounters }
+    }
+
+    if (act === 'upsert-encounter') {
+      if (!bridge) return { ok: false, httpStatus: 501, error: 'Desktop editor IPC bridge is unavailable' }
+      const rawId = typeof args.encounterId === 'string' ? args.encounterId.trim() : ''
+      if (!rawId || !/^[A-Za-z0-9_-]{1,80}$/.test(rawId) || !isPlainRecord(args.patch)) {
+        return { ok: false, httpStatus: 400, error: 'upsert-encounter requires encounterId slug and patch object' }
+      }
+      await bridge.modWorkspaces?.ensureWritable?.()
+      const base = snap.encountersById[rawId] ?? {}
+      const norm = normalizeOverlandEncounter({ ...base, ...args.patch, id: rawId }, rawId, true)
+      if (!norm) return { ok: false, httpStatus: 400, error: 'Invalid overland encounter payload' }
+      const relPath = buildSparseOverridePath('encounters', norm.id)
+      const prev = await bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+      const payload: Record<string, unknown> = { $mode: 'create', ...norm }
+      delete payload.isModOverride
+      await bridge.writeJson(relPath, payload)
+      ctrl.recordDatabaseOverride('encounters', norm.id, relPath, prev, payload, { autoRefreshRules: false })
+      await ctrl.refreshModdableRulesRegistry()
+      return { ok: true, encounter: norm, overridePath: relPath }
+    }
+
+    if (act === 'revert-encounter') {
+      if (!bridge) return { ok: false, httpStatus: 501, error: 'Desktop editor IPC bridge is unavailable' }
+      const rawId = typeof args.encounterId === 'string' ? args.encounterId.trim() : ''
+      if (!rawId || !/^[A-Za-z0-9_-]{1,80}$/.test(rawId)) {
+        return { ok: false, httpStatus: 400, error: 'revert-encounter requires encounterId slug' }
+      }
+      const relPath = buildSparseOverridePath('encounters', rawId)
+      const prev = await bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+      await bridge.deleteFile(relPath, false)
+      ctrl.recordDatabaseOverride('encounters', rawId, relPath, prev, null, { autoRefreshRules: false })
+      await ctrl.refreshModdableRulesRegistry()
+      return { ok: true, revertedEncounterId: rawId, overridePath: relPath }
+    }
+
+    if (act === 'simulate-encounter-roll') {
+      const dist =
+        typeof args.distanceWorld === 'number' && Number.isFinite(args.distanceWorld)
+          ? Math.max(0, Math.min(10000, args.distanceWorld))
+          : 320
+      const story = isFiniteInt(args.storyState) ? args.storyState : 4
+      const prowl = isFiniteInt(args.prowlingRanks) ? args.prowlingRanks : 0
+      const pe = isFiniteInt(args.perception) ? args.perception : 8
+      const trials = isFiniteInt(args.trials) ? args.trials : 200
+      const biome =
+        args.biome === 'road' || args.biome === 'plains' || args.biome === 'forest' || args.biome === 'mountains'
+          ? (args.biome as ModdableTravelTerrain)
+          : undefined
+      const summary = simulateOverlandEncounterDistribution(
+        {
+          totalDistanceWorld: dist,
+          totalHours: Math.max(2, Math.round(dist * 0.08)),
+          storyState: story,
+          prowlingRanks: prowl,
+          perception: pe,
+          wearingMolocheanAmulet: Boolean(args.disguiseEquipped),
+          ...(biome ? { biome } : {}),
+        },
+        trials,
+        snap,
+      )
+      return { ok: true, simulation: summary }
+    }
+
+    if (act === 'spawn-encounter') {
+      if (!bridge?.studioAuthority) {
+        return { ok: false, httpStatus: 501, error: 'Studio Authority bridge is unavailable' }
+      }
+      const rawId = typeof args.encounterId === 'string' ? args.encounterId.trim() : ''
+      if (!rawId) return { ok: false, httpStatus: 400, error: 'spawn-encounter requires encounterId' }
+      const tile =
+        Array.isArray(args.tile) &&
+        args.tile.length === 2 &&
+        isNonNegativeInt(args.tile[0]) &&
+        isNonNegativeInt(args.tile[1])
+          ? ([args.tile[0], args.tile[1]] as const)
+          : ctrl.getSnapshot().cursorTile
+      const reply = await bridge.studioAuthority({
+        type: 'editor:spawn-encounter-preview',
+        encounterId: rawId,
+        tile,
+        provoke: args.provoke !== false,
+      })
+      if (!reply.ok) return { ok: false, httpStatus: 422, error: reply.error ?? 'spawn-encounter failed' }
+      return { ok: true, spawnedEntityIds: reply.spawnedEncounterEntityIds ?? [], timeline: reply.timeline }
+    }
+
+    if (act === 'list-overland-locations') {
+      return {
+        ok: true,
+        count: snap.overlandLocationsList.length,
+        terrainSpeedFactors: snap.terrainSpeedFactors,
+        locations: snap.overlandLocationsList,
+      }
+    }
+
+    if (act === 'upsert-overland-location') {
+      if (!bridge) return { ok: false, httpStatus: 501, error: 'Desktop editor IPC bridge is unavailable' }
+      const rawId = typeof args.locationId === 'string' ? args.locationId.trim() : ''
+      if (!rawId || !/^[A-Za-z0-9:_-]{1,80}$/.test(rawId) || !isPlainRecord(args.patch)) {
+        return { ok: false, httpStatus: 400, error: 'upsert-overland-location requires locationId and patch object' }
+      }
+      await bridge.modWorkspaces?.ensureWritable?.()
+      const base = snap.overlandLocationsById[rawId] ?? {}
+      const norm = normalizeOverlandLocation({ ...base, ...args.patch, id: rawId }, rawId, true)
+      if (!norm) return { ok: false, httpStatus: 400, error: 'Invalid overland location payload' }
+      const relPath = buildSparseOverridePath('overland-locations', norm.id)
+      const prev = await bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+      const payload: Record<string, unknown> = { $mode: 'create', ...norm }
+      delete payload.isModOverride
+      await bridge.writeJson(relPath, payload)
+      ctrl.recordDatabaseOverride('overland-locations', norm.id, relPath, prev, payload, { autoRefreshRules: false })
+      await ctrl.refreshModdableRulesRegistry()
+      return { ok: true, location: norm, overridePath: relPath }
+    }
+
+    return { ok: false, httpStatus: 400, error: `Unsupported quest_encounter action: ${act}` }
   }
 
   return { ok: false, httpStatus: 404, error: `Unknown WorldEd tool: ${tool}` }

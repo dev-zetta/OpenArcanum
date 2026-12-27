@@ -1,0 +1,429 @@
+{
+  "format": "openarcanum-quests-catalog",
+  "version": 1,
+  "quests": {
+    "1": {
+      "questId": 1,
+      "title": "Mrs. Randolph's Lost Tome",
+      "dumbTitle": "Find Old Book in Cave",
+      "description": "Retrieve Mrs. Randolph's missing heirloom tome from the nearby cavern.",
+      "dumbDescription": "Nice lady want old paper book from dark cave.",
+      "region": "Shrouded Hills",
+      "isMainArc": false,
+      "level": 2,
+      "alignmentDelta": 2
+    },
+    "1000": {
+      "questId": 1000,
+      "title": "Collect Black Root Taxes for King Praetor",
+      "dumbTitle": "Get Gold Box for Sad King",
+      "description": "Travel to Black Root and recover the overdue royal tax chest owed to King Praetor of Dernholm.",
+      "dumbDescription": "Sad crown man in Dernholm want heavy gold chest from Black Root mayor.",
+      "region": "Dernholm",
+      "isMainArc": false,
+      "level": 10,
+      "alignmentDelta": 3,
+      "newspaperHeadline": {
+        "title": "BLACK ROOT REMITS ROYAL TAXES TO DERNHOLM",
+        "body": "After months of bitter commercial dispute, Mayor-appointed envoys delivered the overdue royal tax chest to King Praetor at Dernholm Keep, averting armed intervention along the Cattan border."
+      }
+    },
+    "1001": {
+      "questId": 1001,
+      "title": "Locate Princess Aria for King Praetor",
+      "description": "Find King Praetor's missing daughter Princess Aria and bring word of her fate back to Dernholm Keep.",
+      "region": "Dernholm",
+      "isMainArc": false,
+      "level": 14,
+      "alignmentDelta": 5
+    },
+    "1002": {
+      "questId": 1002,
+      "title": "Assassinate Prince Auguste Farad",
+      "description": "Carry out a covert plot against Prince Auguste Farad inside the Royal Palace of Caladon.",
+      "region": "Caladon",
+      "isMainArc": false,
+      "level": 18,
+      "alignmentDelta": -25,
+      "newspaperHeadline": {
+        "title": "CALADON MOURNS ASSASSINATED PRINCE FARAD",
+        "body": "Bells tolled across Caladon today following a brazen attack inside the Royal Palace. Authorities suspect foreign agents in the tragedy."
+      }
+    },
+    "1003": {
+      "questId": 1003,
+      "title": "Gladys's Family Heirloom Ring",
+      "description": "Recover Gladys's stolen family ring and return it to her.",
+      "region": "Dernholm",
+      "isMainArc": false,
+      "level": 6,
+      "alignmentDelta": 3
+    },
+    "1004": {
+      "questId": 1004,
+      "title": "Bow Mastery: The Bow of Ecclesiastes",
+      "description": "Prove your supreme archery skill by recovering the legendary Bow of Ecclesiastes.",
+      "region": "Black Root",
+      "isMainArc": false,
+      "level": 16,
+      "alignmentDelta": 2
+    },
+    "1005": {
+      "questId": 1005,
+      "title": "Recover the Mayor of Black Root’s Ceremonial Dagger",
+      "dumbTitle": "Get Shiny Knife Back from Thieves",
+      "description": "Track down the thieves near Black Root and retrieve the Mayor's ceremonial dagger.",
+      "dumbDescription": "Mayor man want his fancy knife back from mean camp men.",
+      "region": "Black Root",
+      "isMainArc": false,
+      "level": 9,
+      "alignmentDelta": 4
+    },
+    "1010": {
+      "questId": 1010,
+      "title": "Discover the Origins of the Strange Ring",
+      "dumbTitle": "Find Boy From Pretty Ring",
+      "description": "Trace the engraved initials 'G.B.' and 'P. Schuyler & Sons' on the silver ring given to you at the Zephyr crash site.",
+      "dumbDescription": "Dying gnome give me shiny ring. Find boy who own it.",
+      "region": "Crash Site",
+      "isMainArc": true,
+      "level": 3,
+      "alignmentDelta": 2,
+      "storyStateFloor": 1
+    },
+    "1011": {
+      "questId": 1011,
+      "title": "Investigate P. Schuyler & Sons in Tarant",
+      "dumbTitle": "Talk to Dead-Dirt Men About Ring",
+      "description": "Question the jewelers at P. Schuyler & Sons on Devonshire Way in Tarant about the Strange Ring.",
+      "dumbDescription": "Go big smoky city and ask Schuyler men who buy shiny ring.",
+      "region": "Tarant",
+      "isMainArc": true,
+      "level": 6,
+      "alignmentDelta": 2,
+      "storyStateFloor": 2
+    },
+    "1012": {
+      "questId": 1012,
+      "title": "Present the Strange Ring to Gilbert Bates",
+      "dumbTitle": "Ask Rich Steam Man About Ring",
+      "description": "Gain an audience with industrialist Gilbert Bates at his Tarant estate regarding the Strange Ring.",
+      "dumbDescription": "Show shiny ring to rich man in big house with guards.",
+      "region": "Tarant",
+      "isMainArc": true,
+      "level": 7,
+      "alignmentDelta": 3,
+      "storyStateFloor": 3
+    },
+    "1013": {
+      "questId": 1013,
+      "title": "Search the Black Mountain Clan Mines for Bates",
+      "dumbTitle": "Look in Dark Dwarf Cave",
+      "description": "Explore the abandoned Black Mountain Clan mines to learn what happened to the banished dwarven clan.",
+      "dumbDescription": "Rich steam man want me look inside spooky mountain hole for little beard men.",
+      "region": "Tarant",
+      "isMainArc": true,
+      "level": 11,
+      "alignmentDelta": 5,
+      "storyStateFloor": 5,
+      "newspaperHeadline": {
+        "title": "BATES ESTATE WELCOMES DISTINGUISHED EXPLORER",
+        "body": "Industrialist Gilbert Bates hosted a private audience at his Kensington Park estate following reports of an expedition returning from the sealed Black Mountain peaks."
+      }
+    },
+    "1014": {
+      "questId": 1014,
+      "title": "Uncover the Fate of the Black Mountain Clan",
+      "description": "Deliver intelligence on the Black Mountain Clan's disappearance to Cedric Appleby.",
+      "region": "Tarant",
+      "isMainArc": false,
+      "level": 11,
+      "alignmentDelta": -8
+    },
+    "1015": {
+      "questId": 1015,
+      "title": "Seek the Black Mountain Clan on the Isle of Despair",
+      "description": "Charter passage to the penal colony on the Isle of Despair to search for Black Mountain Clan exiles.",
+      "region": "Isle of Despair",
+      "isMainArc": true,
+      "level": 14,
+      "alignmentDelta": 3,
+      "storyStateFloor": 7
+    },
+    "1016": {
+      "questId": 1016,
+      "title": "Learn What Befell the Black Mountain Clan",
+      "description": "Speak with Thorvald Two Stones on the Isle of Despair about the Wheel Clan and the Black Mountain dwarves.",
+      "region": "Isle of Despair",
+      "isMainArc": true,
+      "level": 15,
+      "alignmentDelta": 4,
+      "storyStateFloor": 8
+    },
+    "1017": {
+      "questId": 1017,
+      "title": "Gain Entry to the Wheel Clan",
+      "description": "Use Kathorn Crystal spectacles to reveal and enter the hidden dwarven stronghold of the Wheel Clan.",
+      "region": "Wheel Clan",
+      "isMainArc": true,
+      "level": 16,
+      "alignmentDelta": 4,
+      "storyStateFloor": 9
+    },
+    "1018": {
+      "questId": 1018,
+      "title": "Find the Hidden Elven City of Qintarra",
+      "description": "Cross Hardin's Pass into the Glimmering Forest and locate the hidden elven capital of Qintarra.",
+      "region": "Qintarra",
+      "isMainArc": true,
+      "level": 18,
+      "alignmentDelta": 5,
+      "storyStateFloor": 11
+    },
+    "1019": {
+      "questId": 1019,
+      "title": "Resolve the Dispute at Falcon's Ache",
+      "description": "Settle the crisis at the sacred elven shrine of Falcon's Ache without needless bloodshed.",
+      "region": "Qintarra",
+      "isMainArc": false,
+      "level": 18,
+      "alignmentDelta": 6
+    },
+    "1020": {
+      "questId": 1020,
+      "title": "Infiltrate T'sen-Ang, City of the Dark Elves",
+      "description": "Enter T'sen-Ang beneath the northern canopy and uncover the Dark Elves' involvement with the Black Mountain Clan.",
+      "region": "T'sen-Ang",
+      "isMainArc": true,
+      "level": 21,
+      "alignmentDelta": 2,
+      "storyStateFloor": 13
+    },
+    "1021": {
+      "questId": 1021,
+      "title": "Trace Renford A. Terwilliger in Tarant",
+      "description": "Search the Hall of Records and Tarant Library to identify the elusive author Renford A. Terwilliger.",
+      "region": "Tarant",
+      "isMainArc": true,
+      "level": 19,
+      "alignmentDelta": 2
+    },
+    "1022": {
+      "questId": 1022,
+      "title": "Locate 'Horror Among the Dark Elves'",
+      "description": "Track down the suppressed manuscript 'Horror Among the Dark Elves' to find Nasrudin's true resting place.",
+      "region": "Caladon",
+      "isMainArc": true,
+      "level": 20,
+      "alignmentDelta": 2
+    },
+    "1026": {
+      "questId": 1026,
+      "title": "Uncover the Truth of Saint Mannox's Tomb in Caladon",
+      "description": "Investigate the catacombs beneath the Panarii First Temple in Caladon and recover Saint Mannox's true journal.",
+      "region": "Caladon",
+      "isMainArc": true,
+      "level": 23,
+      "alignmentDelta": 6,
+      "storyStateFloor": 16,
+      "newspaperHeadline": {
+        "title": "ANCIENT PANARII RELICS UNEARTHED IN CALADON",
+        "body": "Scholars of the Panarii First Temple convened an emergency synod in Caladon after long-lost writings attributed to Saint Mannox surfaced beneath the cathedral catacombs."
+      }
+    },
+    "1027": {
+      "questId": 1027,
+      "title": "Confront Archpriest K’an Hua and Seek Nasrudin on Thanatos",
+      "description": "Expose K'an Hua's deception and sail south to the untamed island of Thanatos to meet Nasrudin.",
+      "region": "Caladon",
+      "isMainArc": true,
+      "level": 25,
+      "alignmentDelta": 6,
+      "storyStateFloor": 18
+    },
+    "1028": {
+      "questId": 1028,
+      "title": "Recover the Vendigroth Device from the Vendigroth Wastes",
+      "dumbTitle": "Find Big Metal Drum in Sand Ruin",
+      "description": "Descend into the buried ruins beneath the Vendigroth Wastes and retrieve the ancient Vendigroth Device.",
+      "dumbDescription": "Old elf man say go hot sand place and bring big shiny drum machine.",
+      "region": "Vendigroth Wastes",
+      "isMainArc": true,
+      "level": 28,
+      "alignmentDelta": 8,
+      "storyStateFloor": 20,
+      "newspaperHeadline": {
+        "title": "EXPEDITION RETURNS FROM THE VENDIGROTH WASTES",
+        "body": "Caravan masters in Dernholm and Tarant report that a lone company crossed the forbidden northern wastes and emerged bearing relics predating the Age of Legends."
+      }
+    },
+    "1029": {
+      "questId": 1029,
+      "title": "Enter the Void from the Ring of Brodgar",
+      "description": "Step through the ancient portal at the Ring of Brodgar in Roseborough to confront what waits in the Void.",
+      "region": "Void",
+      "isMainArc": true,
+      "level": 29,
+      "alignmentDelta": 4,
+      "storyStateFloor": 21
+    },
+    "1030": {
+      "questId": 1030,
+      "title": "Defeat Kerghan the Terrible in the Void",
+      "dumbTitle": "Stop Bad Ghost Man in Sky Place",
+      "description": "Confront Kerghan the Terrible inside his obsidian citadel and seal the rift threatening all life in Arcanum.",
+      "dumbDescription": "Stop scary dead-king in floaty rock castle so friends stay alive.",
+      "region": "Void",
+      "isMainArc": true,
+      "level": 34,
+      "alignmentDelta": 20,
+      "storyStateFloor": 24,
+      "newspaperHeadline": {
+        "title": "STRANGE AURORA OVER RING OF BRODGAR SUBSIDES",
+        "body": "Astronomers at Tarant University report that the violent atmospheric disturbances observed over the Roseborough stones vanished at dawn, ushering clear skies across the continent.",
+        "reputation": "Savior of Arcanum"
+      }
+    },
+    "1031": {
+      "questId": 1031,
+      "title": "Join Kerghan’s Crusade Against the Living",
+      "description": "Forsake Arcanum and side with Kerghan the Terrible to extinguish the world of the living.",
+      "region": "Void",
+      "isMainArc": true,
+      "level": 30,
+      "alignmentDelta": -80,
+      "storyStateFloor": 24
+    },
+    "1036": {
+      "questId": 1036,
+      "title": "Clear the Bridge Thieves in Shrouded Hills",
+      "dumbTitle": "Smash Mean Bridge Ogre & Man",
+      "description": "Remove Lukan the Witless and his half-ogre enforcers blocking the stone bridge out of Shrouded Hills.",
+      "dumbDescription": "Mean word-man and two big ogres block stone bridge. Make them go away.",
+      "botchedDescription": "Lukan's gang retained control of the Shrouded Hills crossing.",
+      "region": "Shrouded Hills",
+      "isMainArc": false,
+      "level": 2,
+      "alignmentDelta": 5,
+      "newspaperHeadline": {
+        "title": "SHROUDED HILLS BRIDGE REOPENED TO COMMERCE",
+        "body": "Constable Owens confirmed that Lukan the Witless and his extortionist gang no longer control the brass-mine crossing in Shrouded Hills.",
+        "reputation": "Hero of Shrouded Hills"
+      },
+      "botchedHeadline": {
+        "title": "BANDITS TIGHTEN GRIP ON SHROUDED HILLS CROSSING",
+        "body": "Merchants bound for Tarant complain of brazen highway extortion at the Shrouded Hills stone bridge."
+      }
+    },
+    "1037": {
+      "questId": 1037,
+      "title": "Defend Doc Roberts and the Shrouded Hills Bank",
+      "description": "Stand alongside Doc Roberts to foil the Bowen gang's armed robbery of the Bank of Shrouded Hills.",
+      "region": "Shrouded Hills",
+      "isMainArc": false,
+      "level": 3,
+      "alignmentDelta": 8,
+      "newspaperHeadline": {
+        "title": "BOWEN GANG FOILED IN SHROUDED HILLS BANK HEIST",
+        "body": "Physician-deputy Doc Roberts and a passing adventurer repelled an armed robbery at the Bank of Shrouded Hills.",
+        "reputation": "Defender of Shrouded Hills"
+      }
+    },
+    "1038": {
+      "questId": 1038,
+      "title": "Repair the Shrouded Hills Steam Engine for Jongle Dunne",
+      "description": "Recover a replacement sprocket and repair the Bessie Toone mine steam engine.",
+      "region": "Shrouded Hills",
+      "isMainArc": false,
+      "level": 2,
+      "alignmentDelta": 3
+    },
+    "1039": {
+      "questId": 1039,
+      "title": "Destroy the Shrouded Hills Steam Engine for Jongle Dunne",
+      "description": "Sabotage Constable Owens's noisy steam pump in Shrouded Hills on behalf of alchemist Jongle Dunne.",
+      "region": "Shrouded Hills",
+      "isMainArc": false,
+      "level": 2,
+      "alignmentDelta": 2,
+      "botchedHeadline": {
+        "title": "SABOTAGE DESTROYS SHROUDED HILLS STEAM PUMP",
+        "body": "Townsfolk in Shrouded Hills were left without steam power after an explosion wrecked the Bessie Toone mine engine."
+      }
+    },
+    "1040": {
+      "questId": 1040,
+      "title": "Sabotage Bates’s Steam Engine Factory for Cedric Appleby",
+      "description": "Infiltrate Bates's Factory Row plant in Tarant and wreck the main steam boiler for rival Cedric Appleby.",
+      "region": "Tarant",
+      "isMainArc": false,
+      "level": 8,
+      "alignmentDelta": -10,
+      "newspaperHeadline": {
+        "title": "SABOTAGE SUSPECTED AT BATES STEAM FACTORY",
+        "body": "Guards doubled patrols along Factory Row in Tarant after an intruder targeted the main boiler assembly."
+      }
+    },
+    "1051": {
+      "questId": 1051,
+      "title": "Journey to Nasrudin’s Resting Place on Thanatos",
+      "description": "Cross the ancient wilds of Thanatos to reach the sanctuary of Nasrudin.",
+      "region": "Thanatos",
+      "isMainArc": true,
+      "level": 26,
+      "alignmentDelta": 6,
+      "storyStateFloor": 19
+    },
+    "1053": {
+      "questId": 1053,
+      "title": "Retrieve Kryggird’s Falchion from the Bangellian Deeps",
+      "description": "Brave the Bangellian Deeps and claim Kryggird's Falchion before entering the Void.",
+      "region": "Void",
+      "isMainArc": false,
+      "level": 27,
+      "alignmentDelta": 5
+    },
+    "1057": {
+      "questId": 1057,
+      "title": "Free Arronax from the Warven’s Crystal Bond",
+      "description": "Shatter the prison binding Arronax inside the Void so the exiled mage can stand at your side.",
+      "region": "Void",
+      "isMainArc": false,
+      "level": 30,
+      "alignmentDelta": 8
+    },
+    "1058": {
+      "questId": 1058,
+      "title": "Persuade King Loghaire Thunder Stone to Resume His Throne",
+      "description": "Convince the exiled dwarven monarch Loghaire Thunder Stone of Stone and Shape to reclaim leadership of the Wheel Clan.",
+      "region": "Wheel Clan",
+      "isMainArc": false,
+      "level": 19,
+      "alignmentDelta": 12,
+      "newspaperHeadline": {
+        "title": "KING LOGHAIRE RETURNS TO THE WHEEL CLAN THRONE",
+        "body": "Dwarven emissaries announced that King Loghaire Thunder Stone has ended his self-imposed exile beneath Stonewall Mountain.",
+        "reputation": "Friend of the Wheel Clan"
+      }
+    },
+    "1111": {
+      "questId": 1111,
+      "title": "Find and Redeem Arronax in the Void",
+      "description": "Locate Nasrudin's wayward son Arronax in the Void and bring him to account for the destruction of Vendigroth.",
+      "region": "Void",
+      "isMainArc": true,
+      "level": 30,
+      "alignmentDelta": 10,
+      "storyStateFloor": 22
+    },
+    "1139": {
+      "questId": 1139,
+      "title": "Commune with Pelojian’s Spirit in Tulla",
+      "description": "Solve the ancient magical trials of Tulla and speak with the spirit of Master Pelojian.",
+      "region": "Tulla",
+      "isMainArc": true,
+      "level": 24,
+      "alignmentDelta": 5
+    }
+  }
+}

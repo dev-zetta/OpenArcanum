@@ -128,6 +128,7 @@ else {
     for (const entry of [
       'config.json',
       'config/project.js',
+      'data',
       'dist',
       'dist-electron',
       'LICENSE',

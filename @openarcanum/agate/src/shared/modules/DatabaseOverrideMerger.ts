@@ -5,6 +5,10 @@ export type SparseOverrideDomain =
   | 'descriptions'
   | 'inven-source'
   | 'quests'
+  | 'quest-templates'
+  | 'encounters'
+  | 'overland-locations'
+  | 'follower-morality'
   | 'backgrounds'
   | 'areas'
   | 'schematics'
@@ -17,6 +21,10 @@ export const SPARSE_OVERRIDE_DOMAINS: readonly SparseOverrideDomain[] = Object.f
   'descriptions',
   'inven-source',
   'quests',
+  'quest-templates',
+  'encounters',
+  'overland-locations',
+  'follower-morality',
   'backgrounds',
   'areas',
   'schematics',
@@ -25,7 +33,9 @@ export const SPARSE_OVERRIDE_DOMAINS: readonly SparseOverrideDomain[] = Object.f
   'ai-packets',
 ])
 
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+// Only `__proto__` and `constructor` can traverse the prototype chain on JSON plain objects;
+// `"prototype"` is an ordinary data key required by Arcanum's `Base.prototype` schema.
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor'])
 
 const PREFERRED_TOP_ORDER = [
   '$mode',

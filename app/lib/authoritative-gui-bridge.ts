@@ -1189,7 +1189,7 @@ export class AuthoritativeGuiBridge {
     queryOrId: string,
     options?: {
       readonly triggerEncounter?: boolean
-      readonly encounterKind?: 'molochean' | 'wolves' | 'orcs'
+      readonly encounterKind?: string
       readonly viaTeleportSpell?: boolean
     },
   ) {
@@ -1238,7 +1238,7 @@ export class AuthoritativeGuiBridge {
   startAnimatedOverlandJourney(options?: {
     readonly waypoints?: readonly WorldMapWaypoint[]
     readonly triggerEncounter?: boolean
-    readonly encounterKind?: 'molochean' | 'wolves' | 'orcs'
+    readonly encounterKind?: string
   }) {
     return startAnimatedOverlandJourneyImpl(this, options)
   }

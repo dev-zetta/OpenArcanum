@@ -4,7 +4,11 @@ import path from 'node:path'
 import StreamZip from 'node-stream-zip'
 import { OamodArchiveReader, type OamodIndexedRecord } from '../modules/OamodArchive'
 import type { ModOverlaySpec } from '../modules/ModuleManifest'
-import { applySparseOverridePatch, type SparseOverrideDomain } from '../modules/DatabaseOverrideMerger'
+import {
+  SPARSE_OVERRIDE_DOMAINS,
+  applySparseOverridePatch,
+  type SparseOverrideDomain,
+} from '../modules/DatabaseOverrideMerger'
 import { AssetWorkerPool, type AssetWorkerReadJob } from './AssetWorkerPool'
 import {
   RuntimeFlatBufferCache,
@@ -276,37 +280,58 @@ export class MainAssetHost {
 
   async readMergedSparseDomain(domain: SparseOverrideDomain): Promise<ReadonlyMap<string, Record<string, unknown>>> {
     const merged = new Map<string, Record<string, unknown>>()
+    if (!SPARSE_OVERRIDE_DOMAINS.includes(domain)) return merged
+    const MAX_SPARSE_FILE_BYTES = 4 * 1024 * 1024
+    const MAX_SPARSE_DEPTH = 6
+    const MAX_SPARSE_FILES = 10000
     const prefix = `db-overrides/${domain}/`
     for (const overlay of this.modOverlays) {
       if (overlay.kind === 'dir') {
         const absDir = this.resolveConfinedOverlayDiskPath(overlay, `db-overrides/${domain}`, 'dir')
         if (!absDir) continue
-        const walk = (dir: string) => {
+        let seenFiles = 0
+        const walk = (dir: string, depth: number) => {
+          if (depth > MAX_SPARSE_DEPTH || seenFiles >= MAX_SPARSE_FILES) return
           for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+            if (seenFiles >= MAX_SPARSE_FILES) break
             if (ent.isSymbolicLink() || ent.name.includes('.tmp.')) continue
             const full = path.join(dir, ent.name)
-            if (ent.isDirectory()) walk(full)
+            if (ent.isDirectory()) walk(full, depth + 1)
             else if (ent.isFile() && ent.name.toLowerCase().endsWith('.json')) {
-              const rel = path
-                .relative(absDir, full)
-                .replaceAll('\\', '/')
-                .replace(/\.json$/i, '')
-              const patch = JSON.parse(fs.readFileSync(full, 'utf8')) as Record<string, unknown>
-              const next = applySparseOverridePatch(merged.get(rel) ?? null, patch)
-              if (next === null) merged.delete(rel)
-              else merged.set(rel, next)
+              seenFiles += 1
+              try {
+                const st = fs.statSync(full)
+                if (!st.isFile() || st.size > MAX_SPARSE_FILE_BYTES) continue
+                const rel = path
+                  .relative(absDir, full)
+                  .replaceAll('\\', '/')
+                  .replace(/\.json$/i, '')
+                const parsed = JSON.parse(fs.readFileSync(full, 'utf8')) as unknown
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue
+                const next = applySparseOverridePatch(merged.get(rel) ?? null, parsed as Record<string, unknown>)
+                if (next === null) merged.delete(rel)
+                else merged.set(rel, next)
+              } catch {
+                /* skip corrupt or invalid sparse patch */
+              }
             }
           }
         }
-        walk(absDir)
+        walk(absDir, 0)
       } else if (overlay.reader) {
-        for (const rec of overlay.reader.searchPrefix(prefix, { extension: '.json', limit: 10000 })) {
-          const rel = rec.path.slice(prefix.length).replace(/\.json$/i, '')
-          const bytes = overlay.reader.readRecordBytesSync(rec.index)
-          const patch = JSON.parse(Buffer.from(bytes).toString('utf8')) as Record<string, unknown>
-          const next = applySparseOverridePatch(merged.get(rel) ?? null, patch)
-          if (next === null) merged.delete(rel)
-          else merged.set(rel, next)
+        for (const rec of overlay.reader.searchPrefix(prefix, { extension: '.json', limit: MAX_SPARSE_FILES })) {
+          if (rec.unpackedBytes > MAX_SPARSE_FILE_BYTES) continue
+          try {
+            const rel = rec.path.slice(prefix.length).replace(/\.json$/i, '')
+            const bytes = overlay.reader.readRecordBytesSync(rec.index)
+            const parsed = JSON.parse(Buffer.from(bytes).toString('utf8')) as unknown
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue
+            const next = applySparseOverridePatch(merged.get(rel) ?? null, parsed as Record<string, unknown>)
+            if (next === null) merged.delete(rel)
+            else merged.set(rel, next)
+          } catch {
+            /* skip corrupt or invalid sparse patch */
+          }
         }
       }
     }
@@ -445,6 +470,34 @@ export class MainAssetHost {
     if (expectedKind === 'file' && !stat.isFile()) return null
     if (expectedKind === 'dir' && !stat.isDirectory()) return null
     return realCandidate
+  }
+
+  private resolveShippedDataRuleFile(virtual: string): string | null {
+    const m = /^rules\/([a-z0-9_-]+\.json)$/i.exec(virtual)
+    if (!m) return null
+    const fileName = m[1]!
+    const seeds = [this.configuredRoot, process.cwd()]
+    if (typeof __dirname === 'string' && __dirname) seeds.push(__dirname)
+    for (const seed of seeds) {
+      let cursor = path.resolve(seed)
+      for (let depth = 0; depth <= 6; depth++) {
+        const rulesRoot = path.join(cursor, 'data', 'rules')
+        const candidate = path.join(rulesRoot, fileName)
+        try {
+          if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+            const realRoot = fs.realpathSync(rulesRoot)
+            const realFile = fs.realpathSync(candidate)
+            if (isContained(realRoot, realFile)) return realFile
+          }
+        } catch {
+          /* ignore */
+        }
+        const parent = path.dirname(cursor)
+        if (parent === cursor) break
+        cursor = parent
+      }
+    }
+    return null
   }
 
   private findInArchives(virtual: string): ArchiveEntry | ArchiveDirectory | null {
@@ -595,6 +648,7 @@ export class MainAssetHost {
       if (listing.files.length > 0 || listing.dirs.length > 0) return true
     }
     if (this.findInArchives(virtual) !== null) return true
+    if (virtual && this.resolveShippedDataRuleFile(virtual) !== null) return true
     return false
   }
 
@@ -643,7 +697,17 @@ export class MainAssetHost {
         return view
       }
       const found = this.findInArchives(virtual)
-      if (!found || found instanceof Map) return null
+      if (!found || found instanceof Map) {
+        const shippedRule = this.resolveShippedDataRuleFile(virtual)
+        if (shippedRule) {
+          const st = await fs.promises.stat(shippedRule)
+          if (st.isFile() && st.size <= MAX_READ_BYTES) {
+            const bytes = await fs.promises.readFile(shippedRule)
+            return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+          }
+        }
+        return null
+      }
       if (found.entry.size > MAX_READ_BYTES) throw new Error('Archive asset exceeds read bound')
       const archive = this.archives[found.zipId]
       if (!archive) return null

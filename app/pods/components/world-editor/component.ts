@@ -332,6 +332,9 @@ class WorldEditorComponent extends Component {
   @computed('snapshot.activeDock') get isDockDialogues(): boolean {
     return this.snapshot?.activeDock === 'dialogues'
   }
+  @computed('snapshot.activeDock') get isDockQuests(): boolean {
+    return this.snapshot?.activeDock === 'quests'
+  }
   @computed('snapshot.activeDock') get isDockAi(): boolean {
     return this.snapshot?.activeDock === 'ai'
   }

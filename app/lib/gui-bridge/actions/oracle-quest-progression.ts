@@ -15,385 +15,65 @@
  *  - `GameQuestLog.json` & `GameQuestLogDumb.json` (`Intelligence <= 4` dumb-dialogue quest log entries).
  */
 
+import {
+  getActiveModdableRules,
+  rollModdableOverlandEncounter,
+  type ModdableOverlandEncounterRecord,
+  type ModdableQuestRecord,
+} from '@openarcanum/agate/browser'
+import type { ActiveOverlandEncounter } from '../types'
+
 export type OracleQuestStatusKind = 'unknown' | 'mentioned' | 'accepted' | 'achieved' | 'completed' | 'botched'
 
-export interface OracleQuestCatalogMeta {
-  readonly questId: number
-  readonly title: string
-  readonly dumbTitle?: string
-  readonly level: number
-  /** Alignment shift on the -100..+100 UI scale when completed (`state === 4`). */
-  readonly alignmentDelta: number
-  readonly storyStateFloor?: number
-  readonly newspaperHeadline?: {
-    readonly title: string
-    readonly body: string
-    readonly reputation?: string
-  }
-  readonly botchedHeadline?: {
-    readonly title: string
-    readonly body: string
-  }
-}
+export type OracleQuestCatalogMeta = ModdableQuestRecord
 
-/** Verbatim `mes/ExperienceQuest.json` level -> XP table (levels 1..50). */
-export const ORACLE_EXPERIENCE_QUEST_BY_LEVEL: Readonly<Record<number, number>> = Object.freeze({
-  1: 800,
-  2: 1000,
-  3: 1200,
-  4: 1500,
-  5: 1700,
-  6: 2000,
-  7: 2200,
-  8: 2500,
-  9: 2800,
-  10: 3100,
-  11: 3300,
-  12: 3600,
-  13: 3900,
-  14: 4300,
-  15: 4600,
-  16: 4900,
-  17: 5300,
-  18: 5600,
-  19: 6000,
-  20: 6400,
-  21: 6800,
-  22: 7200,
-  23: 7600,
-  24: 8000,
-  25: 8500,
-  26: 9000,
-  27: 9400,
-  28: 9900,
-  29: 10400,
-  30: 10900,
-  31: 11400,
-  32: 12000,
-  33: 12600,
-  34: 13200,
-  35: 13800,
-  36: 14500,
-  37: 15200,
-  38: 15900,
-  39: 16600,
-  40: 17400,
-  41: 18200,
-  42: 19000,
-  43: 19800,
-  44: 20700,
-  45: 21600,
-  46: 22500,
-  47: 23400,
-  48: 24300,
-  49: 25300,
-  50: 26300,
-})
+/**
+ * Live proxy view over `data/rules/quest_xp.json` + active mod `rules/quest_xp.json`
+ * (zero hardcoded XP numbers in TypeScript).
+ */
+export const ORACLE_EXPERIENCE_QUEST_BY_LEVEL: Readonly<Record<number, number>> = new Proxy(
+  {} as Readonly<Record<number, number>>,
+  {
+    get(_target, prop) {
+      const live = getActiveModdableRules().questXp.xpByLevel
+      return Reflect.get(live, prop, live)
+    },
+    has(_target, prop) {
+      return Reflect.has(getActiveModdableRules().questXp.xpByLevel, prop)
+    },
+    ownKeys() {
+      return Reflect.ownKeys(getActiveModdableRules().questXp.xpByLevel)
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      const desc = Reflect.getOwnPropertyDescriptor(getActiveModdableRules().questXp.xpByLevel, prop)
+      return desc ? { ...desc, configurable: true, writable: true } : undefined
+    },
+  },
+)
 
-/** Canonical Arcanum 1.0.7.4 main-arc & regional quest metadata (`rules/gamequest.mes` + `gamenewspaper.mes`). */
-export const ORACLE_QUEST_CATALOG: Readonly<Record<number, OracleQuestCatalogMeta>> = Object.freeze({
-  1: {
-    questId: 1,
-    title: "Mrs. Randolph's Lost Tome",
-    dumbTitle: 'Find Old Book in Cave',
-    level: 2,
-    alignmentDelta: 2,
-  },
-  1000: {
-    questId: 1000,
-    title: 'Collect Black Root Taxes for King Praetor',
-    dumbTitle: 'Get Gold Box for Sad King',
-    level: 10,
-    alignmentDelta: 3,
-    newspaperHeadline: {
-      title: 'BLACK ROOT REMITS ROYAL TAXES TO DERNHOLM',
-      body: 'After months of bitter commercial dispute, Mayor-appointed envoys delivered the overdue royal tax chest to King Praetor at Dernholm Keep, averting armed intervention along the Cattan border.',
+/**
+ * Live proxy view over `data/rules/quests.json` + active mod `db-overrides/quests/<id>.json`
+ * (zero hardcoded quest records in TypeScript).
+ */
+export const ORACLE_QUEST_CATALOG: Readonly<Record<number, OracleQuestCatalogMeta>> = new Proxy(
+  {} as Readonly<Record<number, OracleQuestCatalogMeta>>,
+  {
+    get(_target, prop) {
+      const live = getActiveModdableRules().questsById
+      return Reflect.get(live, prop, live)
+    },
+    has(_target, prop) {
+      return Reflect.has(getActiveModdableRules().questsById, prop)
+    },
+    ownKeys() {
+      return Reflect.ownKeys(getActiveModdableRules().questsById)
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      const desc = Reflect.getOwnPropertyDescriptor(getActiveModdableRules().questsById, prop)
+      return desc ? { ...desc, configurable: true, writable: true } : undefined
     },
   },
-  1001: {
-    questId: 1001,
-    title: "Locate Princess Aria for King Praetor",
-    level: 14,
-    alignmentDelta: 5,
-  },
-  1002: {
-    questId: 1002,
-    title: 'Assassinate Prince Auguste Farad',
-    level: 18,
-    alignmentDelta: -25,
-    newspaperHeadline: {
-      title: 'CALADON MOURNS ASSASSINATED PRINCE FARAD',
-      body: 'Bells tolled across Caladon today following a brazen attack inside the Royal Palace. Authorities suspect foreign agents in the tragedy.',
-    },
-  },
-  1003: {
-    questId: 1003,
-    title: "Gladys's Family Heirloom Ring",
-    level: 6,
-    alignmentDelta: 3,
-  },
-  1004: {
-    questId: 1004,
-    title: 'Bow Mastery: The Bow of Ecclesiastes',
-    level: 16,
-    alignmentDelta: 2,
-  },
-  1005: {
-    questId: 1005,
-    title: 'Recover the Mayor of Black Root’s Ceremonial Dagger',
-    dumbTitle: 'Get Shiny Knife Back from Thieves',
-    level: 9,
-    alignmentDelta: 4,
-  },
-  1010: {
-    questId: 1010,
-    title: 'Discover the Origins of the Strange Ring',
-    dumbTitle: 'Find Boy From Pretty Ring',
-    level: 3,
-    alignmentDelta: 2,
-    storyStateFloor: 1,
-  },
-  1011: {
-    questId: 1011,
-    title: 'Investigate P. Schuyler & Sons in Tarant',
-    dumbTitle: 'Talk to Dead-Dirt Men About Ring',
-    level: 6,
-    alignmentDelta: 2,
-    storyStateFloor: 2,
-  },
-  1012: {
-    questId: 1012,
-    title: 'Present the Strange Ring to Gilbert Bates',
-    dumbTitle: 'Ask Rich Steam Man About Ring',
-    level: 7,
-    alignmentDelta: 3,
-    storyStateFloor: 3,
-  },
-  1013: {
-    questId: 1013,
-    title: 'Search the Black Mountain Clan Mines for Bates',
-    dumbTitle: 'Look in Dark Dwarf Cave',
-    level: 11,
-    alignmentDelta: 5,
-    storyStateFloor: 5,
-    newspaperHeadline: {
-      title: 'BATES ESTATE WELCOMES DISTINGUISHED EXPLORER',
-      body: 'Industrialist Gilbert Bates hosted a private audience at his Kensington Park estate following reports of an expedition returning from the sealed Black Mountain peaks.',
-    },
-  },
-  1014: {
-    questId: 1014,
-    title: 'Uncover the Fate of the Black Mountain Clan',
-    level: 11,
-    alignmentDelta: -8,
-  },
-  1015: {
-    questId: 1015,
-    title: 'Seek the Black Mountain Clan on the Isle of Despair',
-    level: 14,
-    alignmentDelta: 3,
-    storyStateFloor: 7,
-  },
-  1016: {
-    questId: 1016,
-    title: 'Learn What Befell the Black Mountain Clan',
-    level: 15,
-    alignmentDelta: 4,
-    storyStateFloor: 8,
-  },
-  1017: {
-    questId: 1017,
-    title: 'Gain Entry to the Wheel Clan',
-    level: 16,
-    alignmentDelta: 4,
-    storyStateFloor: 9,
-  },
-  1018: {
-    questId: 1018,
-    title: 'Find the Hidden Elven City of Qintarra',
-    level: 18,
-    alignmentDelta: 5,
-    storyStateFloor: 11,
-  },
-  1019: {
-    questId: 1019,
-    title: "Resolve the Dispute at Falcon's Ache",
-    level: 18,
-    alignmentDelta: 6,
-  },
-  1020: {
-    questId: 1020,
-    title: "Infiltrate T'sen-Ang, City of the Dark Elves",
-    level: 21,
-    alignmentDelta: 2,
-    storyStateFloor: 13,
-  },
-  1021: {
-    questId: 1021,
-    title: 'Trace Renford A. Terwilliger in Tarant',
-    level: 19,
-    alignmentDelta: 2,
-  },
-  1022: {
-    questId: 1022,
-    title: "Locate 'Horror Among the Dark Elves'",
-    level: 20,
-    alignmentDelta: 2,
-  },
-  1026: {
-    questId: 1026,
-    title: "Uncover the Truth of Saint Mannox's Tomb in Caladon",
-    level: 23,
-    alignmentDelta: 6,
-    storyStateFloor: 16,
-    newspaperHeadline: {
-      title: 'ANCIENT PANARII RELICS UNEARTHED IN CALADON',
-      body: 'Scholars of the Panarii First Temple convened an emergency synod in Caladon after long-lost writings attributed to Saint Mannox surfaced beneath the cathedral catacombs.',
-    },
-  },
-  1027: {
-    questId: 1027,
-    title: 'Confront Archpriest K’an Hua and Seek Nasrudin on Thanatos',
-    level: 25,
-    alignmentDelta: 6,
-    storyStateFloor: 18,
-  },
-  1028: {
-    questId: 1028,
-    title: 'Recover the Vendigroth Device from the Vendigroth Wastes',
-    dumbTitle: 'Find Big Metal Drum in Sand Ruin',
-    level: 28,
-    alignmentDelta: 8,
-    storyStateFloor: 20,
-    newspaperHeadline: {
-      title: 'EXPEDITION RETURNS FROM THE VENDIGROTH WASTES',
-      body: 'Caravan masters in Dernholm and Tarant report that a lone company crossed the forbidden northern wastes and emerged bearing relics predating the Age of Legends.',
-    },
-  },
-  1029: {
-    questId: 1029,
-    title: 'Enter the Void from the Ring of Brodgar',
-    level: 29,
-    alignmentDelta: 4,
-    storyStateFloor: 21,
-  },
-  1030: {
-    questId: 1030,
-    title: 'Defeat Kerghan the Terrible in the Void',
-    dumbTitle: 'Stop Bad Ghost Man in Sky Place',
-    level: 34,
-    alignmentDelta: 20,
-    storyStateFloor: 24,
-    newspaperHeadline: {
-      title: 'STRANGE AURORA OVER RING OF BRODGAR SUBSIDES',
-      body: 'Astronomers at Tarant University report that the violent atmospheric disturbances observed over the Roseborough stones vanished at dawn, ushering clear skies across the continent.',
-      reputation: 'Savior of Arcanum',
-    },
-  },
-  1031: {
-    questId: 1031,
-    title: 'Join Kerghan’s Crusade Against the Living',
-    level: 30,
-    alignmentDelta: -80,
-    storyStateFloor: 24,
-  },
-  1036: {
-    questId: 1036,
-    title: 'Clear the Bridge Thieves in Shrouded Hills',
-    dumbTitle: 'Smash Mean Bridge Ogre & Man',
-    level: 2,
-    alignmentDelta: 5,
-    newspaperHeadline: {
-      title: 'SHROUDED HILLS BRIDGE REOPENED TO COMMERCE',
-      body: 'Constable Owens confirmed that Lukan the Witless and his extortionist gang no longer control the brass-mine crossing in Shrouded Hills.',
-      reputation: 'Hero of Shrouded Hills',
-    },
-    botchedHeadline: {
-      title: 'BANDITS TIGHTEN GRIP ON SHROUDED HILLS CROSSING',
-      body: 'Merchants bound for Tarant complain of brazen highway extortion at the Shrouded Hills stone bridge.',
-    },
-  },
-  1037: {
-    questId: 1037,
-    title: 'Defend Doc Roberts and the Shrouded Hills Bank',
-    level: 3,
-    alignmentDelta: 8,
-    newspaperHeadline: {
-      title: 'BOWEN GANG FOILED IN SHROUDED HILLS BANK HEIST',
-      body: 'Physician-deputy Doc Roberts and a passing adventurer repelled an armed robbery at the Bank of Shrouded Hills.',
-      reputation: 'Defender of Shrouded Hills',
-    },
-  },
-  1038: {
-    questId: 1038,
-    title: 'Repair the Shrouded Hills Steam Engine for Jongle Dunne',
-    level: 2,
-    alignmentDelta: 3,
-  },
-  1039: {
-    questId: 1039,
-    title: 'Destroy the Shrouded Hills Steam Engine for Jongle Dunne',
-    level: 2,
-    alignmentDelta: 2,
-    botchedHeadline: {
-      title: 'SABOTAGE DESTROYS SHROUDED HILLS STEAM PUMP',
-      body: 'Townsfolk in Shrouded Hills were left without steam power after an explosion wrecked the Bessie Toone mine engine.',
-    },
-  },
-  1040: {
-    questId: 1040,
-    title: 'Sabotage Bates’s Steam Engine Factory for Cedric Appleby',
-    level: 8,
-    alignmentDelta: -10,
-    newspaperHeadline: {
-      title: 'SABOTAGE SUSPECTED AT BATES STEAM FACTORY',
-      body: 'Guards doubled patrols along Factory Row in Tarant after an intruder targeted the main boiler assembly.',
-    },
-  },
-  1051: {
-    questId: 1051,
-    title: 'Journey to Nasrudin’s Resting Place on Thanatos',
-    level: 26,
-    alignmentDelta: 6,
-    storyStateFloor: 19,
-  },
-  1053: {
-    questId: 1053,
-    title: 'Retrieve Kryggird’s Falchion from the Bangellian Deeps',
-    level: 27,
-    alignmentDelta: 5,
-  },
-  1057: {
-    questId: 1057,
-    title: 'Free Arronax from the Warven’s Crystal Bond',
-    level: 30,
-    alignmentDelta: 8,
-  },
-  1058: {
-    questId: 1058,
-    title: 'Persuade King Loghaire Thunder Stone to Resume His Throne',
-    level: 19,
-    alignmentDelta: 12,
-    newspaperHeadline: {
-      title: 'KING LOGHAIRE RETURNS TO THE WHEEL CLAN THRONE',
-      body: 'Dwarven emissaries announced that King Loghaire Thunder Stone has ended his self-imposed exile beneath Stonewall Mountain.',
-      reputation: 'Friend of the Wheel Clan',
-    },
-  },
-  1111: {
-    questId: 1111,
-    title: 'Find and Redeem Arronax in the Void',
-    level: 30,
-    alignmentDelta: 10,
-    storyStateFloor: 22,
-  },
-  1139: {
-    questId: 1139,
-    title: 'Commune with Pelojian’s Spirit in Tulla',
-    level: 24,
-    alignmentDelta: 5,
-  },
-})
+)
 
 /** Maps raw `Arcanum.exe` quest state integers (`0..6` or `0x100` botched bit) to canonical UI status. */
 export function mapOracleQuestNumericState(rawState: number): OracleQuestStatusKind {
@@ -574,15 +254,22 @@ export function resolveOracleQuestTransition(input: OracleQuestTransitionInput):
 
   const status = mapOracleQuestNumericState(next)
   const questLevel = meta?.level ?? Math.max(1, Math.min(50, Math.round(input.heroLevel ?? 2)))
-  const xpAwarded = next === 4 ? lookupOracleQuestXpForLevel(questLevel, input.archiveQuestXpByLevel) : 0
+  const xpAwarded =
+    next === 4
+      ? typeof meta?.xpOverride === 'number' && meta.xpOverride >= 0
+        ? meta.xpOverride
+        : lookupOracleQuestXpForLevel(questLevel, input.archiveQuestXpByLevel)
+      : 0
   const alignmentDelta = next === 4 ? (meta?.alignmentDelta ?? 0) : 0
 
-  // FUN_004c4e60 lines 60-70: accept raises hostile/cold giver reaction up to 41; complete adds +10
+  // FUN_004c4e60 lines 60-70: accept raises hostile/cold giver reaction up to reaction floor (default 41); complete adds +10
   let updatedGiverReaction = baseReaction
-  if (next === 2 && baseReaction <= 40) {
-    updatedGiverReaction = 41
+  const acceptFloor = meta?.giverReactionFloor ?? 41
+  const completeBonus = meta?.completionReactionBonus ?? 10
+  if (next === 2 && baseReaction < acceptFloor) {
+    updatedGiverReaction = acceptFloor
   } else if (next === 4) {
-    updatedGiverReaction = Math.min(100, baseReaction + 10)
+    updatedGiverReaction = Math.max(0, Math.min(100, baseReaction + completeBonus))
   }
 
   const newspaperHeadline =
@@ -606,59 +293,6 @@ export function resolveOracleQuestTransition(input: OracleQuestTransitionInput):
   }
 }
 
-interface FollowerMoralThreshold {
-  readonly pattern: RegExp
-  readonly ethos: 'good' | 'evil'
-  /** Warns when alignment crosses this threshold; departs when crossing `departAt`. */
-  readonly warnAt: number
-  readonly departAt: number
-  readonly warningLine: string
-  readonly departureLine: string
-}
-
-const FOLLOWER_MORAL_THRESHOLDS: readonly FollowerMoralThreshold[] = [
-  {
-    pattern: /raven/i,
-    ethos: 'good',
-    warnAt: -15,
-    departAt: -40,
-    warningLine: 'Raven: "Your cruelty troubles my spirit. Do not walk further into darkness."',
-    departureLine: 'Raven refuses to abide your evil deeds any longer and departs for Qintarra!',
-  },
-  {
-    pattern: /magnus/i,
-    ethos: 'good',
-    warnAt: -15,
-    departAt: -35,
-    warningLine: 'Magnus: "Bah! My clan’s honor won’t stomach much more of this villainy!"',
-    departureLine: 'Magnus spits on the ground in disgust at your dishonor and leaves your party!',
-  },
-  {
-    pattern: /loghaire/i,
-    ethos: 'good',
-    warnAt: -20,
-    departAt: -45,
-    warningLine: 'Loghaire Thunder Stone: "A true leader does not slaughter the innocent."',
-    departureLine: 'King Loghaire Thunder Stone withdraws his axe from your service and returns to the Wheel Clan!',
-  },
-  {
-    pattern: /dante|sebastian|jormund/i,
-    ethos: 'good',
-    warnAt: -25,
-    departAt: -55,
-    warningLine: 'Your companion frowns deeply at the dark turn your conscience has taken.',
-    departureLine: 'Disgusted by your ruthless alignment, your good-aligned companion leaves your party!',
-  },
-  {
-    pattern: /geoffrey|torian|z'an|zan|gorgoth|bane/i,
-    ethos: 'evil',
-    warnAt: 40,
-    departAt: 75,
-    warningLine: 'Your dark-aligned follower sneers at your tiresome charity and saintly posturing.',
-    departureLine: 'Sickened by your righteous alignment, your evil-aligned companion abandons your party!',
-  },
-]
-
 export interface OracleAlignmentShiftResult {
   /** New clamped UI alignment in `[-100, +100]`. */
   readonly alignment: number
@@ -669,9 +303,9 @@ export interface OracleAlignmentShiftResult {
 }
 
 /**
- * Applies a dialogue (`al +/-N`) or quest alignment shift on the `-100..+100` scale.
- * Note: Retail `.dlg` `al` opcodes use tenths when `|rawDelta| >= 25` (e.g. `al -50` => `-5`, `al -200` => `-20`)
- * unless `isDirectUiScale` is true. Persuasion Master (`persuasionMaster: true`) suppresses moral departures!
+ * Applies a dialogue (`al +/-N`) or quest alignment shift on the `-100..+100` scale,
+ * evaluating follower morality warnings & departures from `data/rules/follower_morality.json`
+ * + active mod `db-overrides/follower-morality/*.json`.
  */
 export function applyOracleAlignmentShift(input: {
   readonly currentAlignment: number
@@ -691,10 +325,12 @@ export function applyOracleAlignmentShift(input: {
 
   const warnings: string[] = []
   const departedFollowers: string[] = []
+  const moralityRules = getActiveModdableRules().followerMorality
 
   if (appliedDelta !== 0 && input.recruitedFollowers) {
     for (const follower of input.recruitedFollowers) {
-      const rule = FOLLOWER_MORAL_THRESHOLDS.find(r => r.pattern.test(follower))
+      const lower = follower.toLowerCase()
+      const rule = moralityRules.find(r => r.matchTokens.some(tok => lower.includes(tok)))
       if (!rule) continue
       if (rule.ethos === 'good' && appliedDelta < 0) {
         if (after <= rule.departAt && !input.persuasionMaster) {
@@ -761,9 +397,14 @@ export interface OverlandRandomEncounterRollInput {
   readonly totalDistanceWorld: number
   readonly totalHours: number
   readonly storyState: number
+  readonly heroLevel?: number
+  readonly biome?: 'road' | 'plains' | 'forest' | 'mountains'
+  readonly timeOfDay?: 'day' | 'night'
   readonly prowlingRanks?: number
   readonly perception?: number
   readonly wearingMolocheanAmulet?: boolean
+  readonly equippedPrototypeIds?: readonly number[]
+  readonly equippedItemLabels?: readonly string[]
   /** Deterministic `[0, 1)` roll override for reproducible testing. */
   readonly rngValue?: number
 }
@@ -771,59 +412,70 @@ export interface OverlandRandomEncounterRollInput {
 export interface OverlandRandomEncounterRollResult {
   readonly triggered: boolean
   readonly triggerFraction: number | null
-  readonly encounterKind: 'molochean' | 'orcs' | 'wolves'
+  readonly encounterKind: string
+  readonly encounter?: ModdableOverlandEncounterRecord | null
   readonly evadedByStealth: boolean
   readonly chance: number
 }
 
 /**
- * Rolls Arcanum overland World Map random encounters based on trek distance, Story State,
- * Molochean Hand disguise, and Prowling / Perception scouting mitigation.
+ * Rolls Arcanum overland World Map random encounters from `data/rules/overland_encounters.json`
+ * + active mod `db-overrides/encounters/*.json` overrides.
  */
 export function rollOracleOverlandEncounter(
   input: OverlandRandomEncounterRollInput,
 ): OverlandRandomEncounterRollResult {
-  // Very short local hops (< 45 world units / < 4 hours) stay safe
-  if (input.totalDistanceWorld < 45 || input.totalHours < 4) {
-    return {
-      triggered: false,
-      triggerFraction: null,
-      encounterKind: 'wolves',
-      evadedByStealth: false,
-      chance: 0,
-    }
-  }
-
-  const molocheanHunting = input.storyState >= 1 && input.storyState < 14 && !input.wearingMolocheanAmulet
-  const baseChance = Math.min(0.65, 0.14 + input.totalDistanceWorld / 950 + (molocheanHunting ? 0.12 : 0))
-  const stealthReduction =
-    Math.min(0.42, (input.prowlingRanks ?? 0) * 0.06 + Math.max(0, (input.perception ?? 8) - 8) * 0.025)
-  const effectiveChance = Math.max(0.05, baseChance - stealthReduction)
-  const roll = input.rngValue ?? Math.random()
-
-  const encounterKind: 'molochean' | 'orcs' | 'wolves' = molocheanHunting
-    ? 'molochean'
-    : input.totalDistanceWorld >= 220
-      ? 'orcs'
-      : 'wolves'
-
-  if (roll >= effectiveChance) {
-    return {
-      triggered: false,
-      triggerFraction: null,
-      encounterKind,
-      evadedByStealth: roll < baseChance && stealthReduction > 0,
-      chance: Number(effectiveChance.toFixed(3)),
-    }
-  }
-
-  const frac = Number((0.35 + ((roll / Math.max(0.001, effectiveChance)) * 0.35)).toFixed(2))
+  const res = rollModdableOverlandEncounter(input)
   return {
-    triggered: true,
-    triggerFraction: Math.max(0.32, Math.min(0.74, frac)),
-    encounterKind,
-    evadedByStealth: false,
-    chance: Number(effectiveChance.toFixed(3)),
+    triggered: res.triggered,
+    triggerFraction: res.triggerFraction,
+    encounterKind: res.encounterKind,
+    encounter: res.encounter,
+    evadedByStealth: res.evadedByStealth,
+    chance: res.chance,
+  }
+}
+
+/**
+ * Builds an `ActiveOverlandEncounter` HUD/runtime ambush specification from the externalized
+ * `overland_encounters.json` + mod override registry (eliminating hardcoded encounter switches).
+ */
+export function buildActiveOverlandEncounterSpec(options: {
+  readonly encounterKind: string
+  readonly originAreaId: number
+  readonly originName: string
+  readonly destAreaId: number
+  readonly destName: string
+  readonly destTile: readonly [number, number]
+  readonly midpointW: number
+  readonly midpointS: number
+  readonly travelHours: number
+}): ActiveOverlandEncounter {
+  const rules = getActiveModdableRules()
+  const record =
+    rules.encountersById[options.encounterKind] ??
+    rules.encountersById.wolves ??
+    rules.encountersList[0]
+  const enemies = record
+    ? record.squad.map(s => (s.countMax > 1 ? `${s.label} ×${s.countMin}` : s.label))
+    : ['Wilderness Marauder']
+  const topLoot = record?.lootTable[0]
+  return {
+    id: `enc-${record?.id ?? options.encounterKind}-${Date.now()}`,
+    title: record?.title ?? `Overland Ambush (${options.encounterKind})`,
+    subtitle: record?.subtitle ?? 'Hostile forces block the trail ahead!',
+    kind: record?.id ?? options.encounterKind,
+    originAreaId: options.originAreaId,
+    originName: options.originName,
+    destAreaId: options.destAreaId,
+    destName: options.destName,
+    destTile: options.destTile,
+    midpointW: options.midpointW,
+    midpointS: options.midpointS,
+    travelHours: Math.max(1, Math.round(options.travelHours)),
+    enemies,
+    lootDropLabel: topLoot?.label ?? 'Recovered Supplies',
+    lootPrototypeId: topLoot?.prototypeId ?? 6001,
   }
 }
 

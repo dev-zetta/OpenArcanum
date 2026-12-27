@@ -78,6 +78,26 @@ function browserShimsPlugin(): Plugin {
         lines.push(`export const staticGuiScripts = [${entries.join(', ')}]`)
         return { contents: lines.join('\n'), loader: 'ts', resolveDir: root }
       })
+      pluginBuild.onResolve({ filter: /browser-shims\/default-rule-bundles(?:\.ts)?$/ }, () => ({
+        path: 'openarcanum-default-rule-bundles',
+        namespace: 'openarcanum-virtual',
+      }))
+      pluginBuild.onLoad({ filter: /^openarcanum-default-rule-bundles$/, namespace: 'openarcanum-virtual' }, () => {
+        const rulesDir = path.join(root, 'data', 'rules')
+        const readJsonText = (fileName: string) => fs.readFileSync(path.join(rulesDir, fileName), 'utf8').trim()
+        const contents = [
+          `const BUNDLES = Object.freeze({`,
+          `  questXp: ${readJsonText('quest_xp.json')},`,
+          `  quests: ${readJsonText('quests.json')},`,
+          `  followerMorality: ${readJsonText('follower_morality.json')},`,
+          `  randomQuestTemplates: ${readJsonText('random_quest_templates.json')},`,
+          `  overlandLocations: ${readJsonText('overland_locations.json')},`,
+          `  overlandEncounters: ${readJsonText('overland_encounters.json')},`,
+          `})`,
+          `export function loadDefaultModdableRuleBundles() { return BUNDLES }`,
+        ].join('\n')
+        return { contents, loader: 'ts', resolveDir: root }
+      })
     },
   }
 }

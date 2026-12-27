@@ -75,7 +75,7 @@ export interface MapRendererHost {
     options?: {
       readonly plotOnly?: boolean
       readonly triggerEncounter?: boolean
-      readonly encounterKind?: 'molochean' | 'wolves' | 'orcs'
+      readonly encounterKind?: string
     },
   ) => Promise<unknown>
   readonly plotWorldMapWaypoint: (wp: WorldMapWaypoint, append?: boolean) => void
@@ -84,7 +84,7 @@ export interface MapRendererHost {
   readonly startAnimatedOverlandJourney: (options?: {
     readonly waypoints?: readonly WorldMapWaypoint[]
     readonly triggerEncounter?: boolean
-    readonly encounterKind?: 'molochean' | 'wolves' | 'orcs'
+    readonly encounterKind?: string
   }) => Promise<unknown>
   readonly stopOverlandJourney: () => boolean
 }

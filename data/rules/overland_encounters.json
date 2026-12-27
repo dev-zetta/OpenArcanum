@@ -1,0 +1,165 @@
+{
+  "format": "openarcanum-overland-encounters",
+  "version": 1,
+  "rollRules": {
+    "minSafeDistanceWorld": 45,
+    "minSafeHours": 4,
+    "baseChance": 0.14,
+    "distanceDivisor": 950,
+    "maxChance": 0.65,
+    "minEffectiveChance": 0.05,
+    "prowlingReductionPerRank": 0.06,
+    "perceptionBaseline": 8,
+    "perceptionReductionPerPoint": 0.025,
+    "maxStealthReduction": 0.42
+  },
+  "encounters": {
+    "molochean": {
+      "id": "molochean",
+      "title": "Molochean Hand Assassins",
+      "subtitle": "Cloaked assassins block the road, clutching a crumpled parchment with your likeness.",
+      "category": "hostile",
+      "enabled": true,
+      "priority": 100,
+      "weight": 45,
+      "bonusRollChance": 0.12,
+      "biomes": ["road", "plains", "forest", "mountains"],
+      "minDistanceWorld": 45,
+      "storyStateMin": 1,
+      "storyStateMax": 13,
+      "heroLevelMin": 1,
+      "heroLevelMax": 50,
+      "timeOfDay": "any",
+      "uniqueOnce": false,
+      "suppressedByEquippedPrototypes": [8179, 2807],
+      "suppressedByItemToken": "molochean",
+      "ambushMapId": null,
+      "squad": [
+        {
+          "label": "Molochean Hand Assassin (Lv 6)",
+          "prototypeId": 28050,
+          "level": 6,
+          "countMin": 1,
+          "countMax": 2,
+          "aiPacketId": 5
+        },
+        {
+          "label": "Molochean Hand Cutthroat (Lv 5)",
+          "prototypeId": 28051,
+          "level": 5,
+          "countMin": 1,
+          "countMax": 2,
+          "aiPacketId": 1
+        }
+      ],
+      "lootTable": [
+        {
+          "label": "Molochean Hand Amulet",
+          "prototypeId": 8179,
+          "dropChance": 1.0,
+          "quantityMin": 1,
+          "quantityMax": 1
+        }
+      ],
+      "goldRewardRange": [25, 80]
+    },
+    "orcs": {
+      "id": "orcs",
+      "title": "Orcish Road Bandits",
+      "subtitle": "A band of heavily armed Orc marauders demands 50 gold pieces for safe passage.",
+      "category": "hostile",
+      "enabled": true,
+      "priority": 50,
+      "weight": 40,
+      "bonusRollChance": 0,
+      "biomes": ["road", "plains", "mountains"],
+      "minDistanceWorld": 220,
+      "storyStateMin": 0,
+      "storyStateMax": 99,
+      "heroLevelMin": 1,
+      "heroLevelMax": 50,
+      "timeOfDay": "any",
+      "uniqueOnce": false,
+      "suppressedByEquippedPrototypes": [],
+      "suppressedByItemToken": "",
+      "ambushMapId": null,
+      "squad": [
+        {
+          "label": "Orc Bandit Leader (Lv 5)",
+          "prototypeId": 28031,
+          "level": 5,
+          "countMin": 1,
+          "countMax": 1,
+          "aiPacketId": 1
+        },
+        {
+          "label": "Orc Thug (Lv 4)",
+          "prototypeId": 28032,
+          "level": 4,
+          "countMin": 1,
+          "countMax": 3,
+          "aiPacketId": 1
+        }
+      ],
+      "lootTable": [
+        {
+          "label": "Fine Steel Dagger",
+          "prototypeId": 6001,
+          "dropChance": 1.0,
+          "quantityMin": 1,
+          "quantityMax": 1
+        }
+      ],
+      "goldRewardRange": [15, 55]
+    },
+    "wolves": {
+      "id": "wolves",
+      "title": "Ravenous Timber Wolves",
+      "subtitle": "A pack of snarling wolves emerges from the brush along the mountain trail.",
+      "category": "hostile",
+      "enabled": true,
+      "priority": 10,
+      "weight": 55,
+      "bonusRollChance": 0,
+      "biomes": ["road", "plains", "forest", "mountains"],
+      "minDistanceWorld": 45,
+      "storyStateMin": 0,
+      "storyStateMax": 99,
+      "heroLevelMin": 1,
+      "heroLevelMax": 50,
+      "timeOfDay": "any",
+      "uniqueOnce": false,
+      "suppressedByEquippedPrototypes": [],
+      "suppressedByItemToken": "",
+      "ambushMapId": null,
+      "squad": [
+        {
+          "label": "Timber Wolf Alpha (Lv 4)",
+          "prototypeId": 28012,
+          "level": 4,
+          "countMin": 1,
+          "countMax": 1,
+          "aiPacketId": 2
+        },
+        {
+          "label": "Timber Wolf (Lv 3)",
+          "prototypeId": 28013,
+          "level": 3,
+          "countMin": 2,
+          "countMax": 3,
+          "aiPacketId": 2
+        }
+      ],
+      "lootTable": [
+        {
+          "label": "Wolf Pelt",
+          "prototypeId": 15003,
+          "dropChance": 1.0,
+          "quantityMin": 1,
+          "quantityMax": 2
+        }
+      ],
+      "goldRewardRange": [0, 0]
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "format": "openarcanum-follower-morality",
+  "version": 1,
+  "rules": {
+    "raven": {
+      "id": "raven",
+      "matchTokens": ["raven"],
+      "ethos": "good",
+      "warnAt": -15,
+      "departAt": -40,
+      "warningLine": "Raven: \"Your cruelty troubles my spirit. Do not walk further into darkness.\"",
+      "departureLine": "Raven refuses to abide your evil deeds any longer and departs for Qintarra!"
+    },
+    "magnus": {
+      "id": "magnus",
+      "matchTokens": ["magnus"],
+      "ethos": "good",
+      "warnAt": -15,
+      "departAt": -35,
+      "warningLine": "Magnus: \"Bah! My clan’s honor won’t stomach much more of this villainy!\"",
+      "departureLine": "Magnus spits on the ground in disgust at your dishonor and leaves your party!"
+    },
+    "loghaire": {
+      "id": "loghaire",
+      "matchTokens": ["loghaire"],
+      "ethos": "good",
+      "warnAt": -20,
+      "departAt": -45,
+      "warningLine": "Loghaire Thunder Stone: \"A true leader does not slaughter the innocent.\"",
+      "departureLine": "King Loghaire Thunder Stone withdraws his axe from your service and returns to the Wheel Clan!"
+    },
+    "good-companions": {
+      "id": "good-companions",
+      "matchTokens": ["dante", "sebastian", "jormund"],
+      "ethos": "good",
+      "warnAt": -25,
+      "departAt": -55,
+      "warningLine": "Your companion frowns deeply at the dark turn your conscience has taken.",
+      "departureLine": "Disgusted by your ruthless alignment, your good-aligned companion leaves your party!"
+    },
+    "evil-companions": {
+      "id": "evil-companions",
+      "matchTokens": ["geoffrey", "torian", "z'an", "zan", "gorgoth", "bane"],
+      "ethos": "evil",
+      "warnAt": 40,
+      "departAt": 75,
+      "warningLine": "Your dark-aligned follower sneers at your tiresome charity and saintly posturing.",
+      "departureLine": "Sickened by your righteous alignment, your evil-aligned companion abandons your party!"
+    }
+  }
+}

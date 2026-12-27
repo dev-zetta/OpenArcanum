@@ -2,7 +2,8 @@
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import type { ActiveOverlandEncounter, ActiveOverlandJourney, WorldMapWaypoint } from '../types'
 import { hideTravelLoadingOverlay, showTravelLoadingOverlay, updateTravelLoadingOverlay } from './travel-loading-overlay'
-import { rollOracleOverlandEncounter } from './oracle-quest-progression'
+import { getActiveModdableRules } from '@openarcanum/agate/browser'
+import { buildActiveOverlandEncounterSpec, rollOracleOverlandEncounter } from './oracle-quest-progression'
 
 const activeJourneyTimers = new WeakMap<AuthoritativeGuiBridge, number>()
 
@@ -180,7 +181,7 @@ export function startAnimatedOverlandJourney(
   options?: {
     readonly waypoints?: readonly WorldMapWaypoint[]
     readonly triggerEncounter?: boolean
-    readonly encounterKind?: 'molochean' | 'wolves' | 'orcs'
+    readonly encounterKind?: string
   },
 ): Promise<{
   ok: boolean
@@ -218,22 +219,36 @@ export function startAnimatedOverlandJourney(
   const snapActor = b.controller.viewModel.snapshot?.actor
   const prowlingRanks = b.getEffectiveSkillState('prowl').ranks
   const perception = (snapActor?.attributes.perception ?? 8) + (b.allocatedAttributeBonuses.get('perception') ?? 0)
-  const wearingMolocheanAmulet = [...b.localEquippedSlots.values()].some(
+  const equippedItems = [...b.localEquippedSlots.values()]
+  const equippedPrototypeIds = equippedItems.map(it => it.prototypeId).filter((id): id is number => typeof id === 'number')
+  const equippedItemLabels = equippedItems.map(it => it.label)
+  const wearingMolocheanAmulet = equippedItems.some(
     it => it.prototypeId === 8179 || it.prototypeId === 2807 || /molochean/i.test(it.label),
   )
+  const modDestPin = getActiveModdableRules().overlandLocationsList.find(
+    loc => loc.name.toLowerCase() === destName.toLowerCase(),
+  )
+  const worldHour = b.controller.viewModel.snapshot?.worldClock?.hour ?? 12
+  const timeOfDay: 'day' | 'night' = worldHour >= 6 && worldHour < 20 ? 'day' : 'night'
   const autoRoll =
     options?.triggerEncounter === undefined
       ? rollOracleOverlandEncounter({
           totalDistanceWorld: totalDist,
           totalHours,
           storyState: b.retailStoryState,
+          heroLevel: snapActor?.level ?? 5,
+          ...(modDestPin ? { biome: modDestPin.terrain } : {}),
+          timeOfDay,
           prowlingRanks,
           perception,
           wearingMolocheanAmulet,
+          equippedPrototypeIds,
+          equippedItemLabels,
         })
       : null
   if (autoRoll?.evadedByStealth) {
-    b.pushLog('Your scouting and stealth allowed the party to evade a hostile patrol along the overland trail.')
+    const noun = autoRoll.encounter && autoRoll.encounter.category !== 'hostile' ? 'an overland encounter' : 'a hostile patrol'
+    b.pushLog(`Your scouting and stealth allowed the party to evade ${noun} along the overland trail.`)
   }
   const encKind =
     options?.encounterKind ??
@@ -307,60 +322,17 @@ export function startAnimatedOverlandJourney(
       const mw = Math.round(journey.currentW)
       const ms = Math.round(journey.currentS)
       const destTile: readonly [number, number] = destArea?.tile ?? [Math.round(finalWp.s * 64), Math.round(finalWp.w * 64)]
-      const encSpec: ActiveOverlandEncounter =
-        encKind === 'molochean'
-          ? {
-              id: `enc-molochean-${Date.now()}`,
-              title: 'Molochean Hand Assassins',
-              subtitle: 'Cloaked assassins block the road, clutching a crumpled parchment with your likeness.',
-              kind: 'molochean',
-              originAreaId: b.currentOverlandAreaId,
-              originName,
-              destAreaId: journey.destAreaId ?? b.currentOverlandAreaId,
-              destName,
-              destTile,
-              midpointW: mw,
-              midpointS: ms,
-              travelHours: Math.max(1, Math.round(journey.elapsedHours)),
-              enemies: ['Molochean Hand Assassin (Lv 6)', 'Molochean Hand Cutthroat (Lv 5)'],
-              lootDropLabel: 'Molochean Hand Amulet',
-              lootPrototypeId: 8179,
-            }
-          : encKind === 'orcs'
-            ? {
-                id: `enc-orcs-${Date.now()}`,
-                title: 'Orcish Road Bandits',
-                subtitle: 'A band of heavily armed Orc marauders demands 50 gold pieces for safe passage.',
-                kind: 'orcs',
-                originAreaId: b.currentOverlandAreaId,
-                originName,
-                destAreaId: journey.destAreaId ?? b.currentOverlandAreaId,
-                destName,
-                destTile,
-                midpointW: mw,
-                midpointS: ms,
-                travelHours: Math.max(1, Math.round(journey.elapsedHours)),
-                enemies: ['Orc Bandit Leader (Lv 5)', 'Orc Thug (Lv 4)'],
-                lootDropLabel: 'Fine Steel Dagger',
-                lootPrototypeId: 6001,
-              }
-            : {
-                id: `enc-wolves-${Date.now()}`,
-                title: 'Ravenous Timber Wolves',
-                subtitle: 'A pack of snarling wolves emerges from the brush along the mountain trail.',
-                kind: 'wolves',
-                originAreaId: b.currentOverlandAreaId,
-                originName,
-                destAreaId: journey.destAreaId ?? b.currentOverlandAreaId,
-                destName,
-                destTile,
-                midpointW: mw,
-                midpointS: ms,
-                travelHours: Math.max(1, Math.round(journey.elapsedHours)),
-                enemies: ['Timber Wolf Alpha (Lv 4)', 'Timber Wolf (Lv 3)'],
-                lootDropLabel: 'Wolf Pelt',
-                lootPrototypeId: 15003,
-              }
+      const encSpec: ActiveOverlandEncounter = buildActiveOverlandEncounterSpec({
+        encounterKind: encKind,
+        originAreaId: b.currentOverlandAreaId,
+        originName,
+        destAreaId: journey.destAreaId ?? b.currentOverlandAreaId,
+        destName,
+        destTile,
+        midpointW: mw,
+        midpointS: ms,
+        travelHours: Math.max(1, Math.round(journey.elapsedHours)),
+      })
       b.activeOverlandEncounter = encSpec
       b.pushLog(`Overland ambush en route to ${destName}: ${encSpec.title} at (${mw} W, ${ms} S)!`)
       b.renderWorldMap()
