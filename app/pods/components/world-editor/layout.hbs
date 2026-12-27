@@ -24,6 +24,7 @@
         {{#if this.isFileMenuOpen}}
           <div class="oa-we-dropdown">
             <button type="button" class="oa-we-drop-item" data-we-act="new-map" {{on "click" this.openNewMapModal}}><span>New Map...</span><kbd>Ctrl+N</kbd></button>
+            <button type="button" class="oa-we-drop-item" data-we-act="map-settings" {{on "click" this.openMapSettingsModal}}><span>Map Settings &amp; Lighting...</span></button>
             <button type="button" class="oa-we-drop-item" data-we-act="save" {{on "click" this.saveDirty}}><span>Save Mod Workspace</span><kbd>Ctrl+S</kbd></button>
             <button type="button" class="oa-we-drop-item" data-we-act="export" {{on "click" this.openExportModal}}><span>Export .oamod Archive...</span></button>
             <button type="button" class="oa-we-drop-item" {{on "click" (fn this.toggleDock "mods")}}><span>Mod Manager &amp; Load Order...</span></button>
@@ -126,6 +127,7 @@
     {{/if}}
 
     <div class="oa-we-dock-pills">
+      <button type="button" class="oa-we-btn" data-we-pill="map-settings" title="Map Settings, Ambient Lighting &amp; Weather" {{on "click" this.openMapSettingsModal}}>⚙ Map</button>
       <button type="button" class="oa-we-btn {{if this.isDockDb 'is-active'}}" data-we-pill="database" {{on "click" (fn this.toggleDock "database")}}>DB</button>
       <button type="button" class="oa-we-btn {{if this.isDockScripts 'is-active'}}" data-we-pill="scripts" {{on "click" (fn this.toggleDock "scripts")}}>Scripts</button>
       <button type="button" class="oa-we-btn {{if this.isDockDialogues 'is-active'}}" data-we-pill="dialogues" {{on "click" (fn this.toggleDock "dialogues")}}>Dialogues</button>
@@ -333,6 +335,80 @@
         <div class="oa-we-modal-actions">
           <button type="button" class="oa-we-btn" {{on "click" this.closeExportModal}}>Cancel</button>
           <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.confirmExportOamod}}>Export .oamod</button>
+        </div>
+      </div>
+    </div>
+  {{/if}}
+
+  {{!-- Map Settings, Ambient Lighting & Weather Atmosphere Wizard --}}
+  {{#if this.showMapSettingsModal}}
+    <div class="oa-worlded-modal-backdrop" data-worlded-map-settings="true" {{on "mousedown" this.stopPropagation}}>
+      <div class="oa-worlded-modal" style="min-width:460px;max-width:540px;">
+        <h4>Map Settings, Ambient Lighting &amp; Weather ({{this.snapshot.mapId}})</h4>
+        <div class="oa-we-actions-row" style="flex-wrap:wrap;gap:4px;margin-bottom:8px;">
+          <span class="oa-we-muted">Live Presets:</span>
+          <button type="button" class="oa-we-mini-btn" data-we-preset="noon" {{on "click" (fn this.applyLightingPreset "noon")}}>☀ Noon</button>
+          <button type="button" class="oa-we-mini-btn" data-we-preset="dusk" {{on "click" (fn this.applyLightingPreset "dusk")}}>🌇 Dusk</button>
+          <button type="button" class="oa-we-mini-btn" data-we-preset="midnight-rain" {{on "click" (fn this.applyLightingPreset "midnight-rain")}}>🌧 Night Rain</button>
+          <button type="button" class="oa-we-mini-btn" data-we-preset="storm" {{on "click" (fn this.applyLightingPreset "storm")}}>⚡ Storm</button>
+          <button type="button" class="oa-we-mini-btn" data-we-preset="fog" {{on "click" (fn this.applyLightingPreset "fog")}}>🌫 Arcane Fog</button>
+          <button type="button" class="oa-we-mini-btn" data-we-preset="dungeon" {{on "click" (fn this.applyLightingPreset "dungeon")}}>🕯 Dungeon</button>
+        </div>
+
+        <div class="oa-we-tuple3">
+          <label class="oa-we-lbl" style="grid-column:span 2;">Display Name
+            <input type="text" class="oa-we-input" value={{this.mapDisplayName}} {{on "input" (fn this.updateMapSettingsField "mapDisplayName")}} />
+          </label>
+          <label class="oa-we-lbl">World Area ID
+            <input type="number" class="oa-we-input" value={{this.mapAreaId}} {{on "input" (fn this.updateMapSettingsField "mapAreaId")}} />
+          </label>
+        </div>
+
+        <div class="oa-we-tuple3" style="align-items:end;">
+          <label class="oa-we-lbl">Spawn Tile X
+            <input type="number" class="oa-we-input" value={{this.mapStartX}} {{on "input" (fn this.updateMapSettingsField "mapStartX")}} />
+          </label>
+          <label class="oa-we-lbl">Spawn Tile Y
+            <input type="number" class="oa-we-input" value={{this.mapStartY}} {{on "input" (fn this.updateMapSettingsField "mapStartY")}} />
+          </label>
+          <button type="button" class="oa-we-mini-btn" style="height:28px;" {{on "click" this.setStartLocationFromCursor}}>Use Cursor Tile</button>
+        </div>
+
+        <div class="oa-we-tuple3">
+          <label class="oa-we-lbl">Outdoor Ambient
+            <input type="color" class="oa-we-input" style="height:30px;padding:2px;" value={{this.mapOutdoorHex}} {{on "input" (fn this.updateMapSettingsField "mapOutdoorHex")}} />
+          </label>
+          <label class="oa-we-lbl">Indoor Ambient
+            <input type="color" class="oa-we-input" style="height:30px;padding:2px;" value={{this.mapIndoorHex}} {{on "input" (fn this.updateMapSettingsField "mapIndoorHex")}} />
+          </label>
+          <label class="oa-we-lbl">Day/Night Phase
+            <select class="oa-we-input" value={{this.mapDayPhase}} {{on "change" (fn this.updateMapSettingsField "mapDayPhase")}}>
+              <option value="day">day</option>
+              <option value="dawn">dawn</option>
+              <option value="dusk">dusk</option>
+              <option value="night">night</option>
+              <option value="dungeon">dungeon</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="oa-we-tuple3" style="align-items:center;">
+          <label class="oa-we-lbl">Weather Shader
+            <select class="oa-we-input" value={{this.mapWeather}} {{on "change" (fn this.updateMapSettingsField "mapWeather")}}>
+              <option value="clear">clear</option>
+              <option value="overcast">overcast</option>
+              <option value="rain">rain</option>
+              <option value="storm">storm</option>
+              <option value="fog">fog</option>
+            </select>
+          </label>
+          <label style="margin-top:14px;"><input type="checkbox" checked={{this.mapTorchPreview}} {{on "change" (fn this.toggleMapSettingsBool "mapTorchPreview")}} /> Torch Halo</label>
+          <label style="margin-top:14px;"><input type="checkbox" checked={{this.mapDayNightCycle}} {{on "change" (fn this.toggleMapSettingsBool "mapDayNightCycle")}} /> Day/Night Cycle</label>
+        </div>
+
+        <div class="oa-we-modal-actions">
+          <button type="button" class="oa-we-btn" {{on "click" this.closeMapSettingsModal}}>Cancel</button>
+          <button type="button" class="oa-we-btn oa-we-btn--accent" data-we-apply-map-settings="true" {{on "click" this.confirmMapSettings}}>Apply &amp; Queue Map.json</button>
         </div>
       </div>
     </div>

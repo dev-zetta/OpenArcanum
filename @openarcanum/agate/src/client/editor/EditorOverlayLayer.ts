@@ -15,6 +15,15 @@ export interface OverlayTileProjector {
   tileToWorld(tx: number, ty: number): { x: number; y: number }
 }
 
+export interface OverlayGhostPreview {
+  readonly texture: PIXI.Texture
+  readonly tileX: number
+  readonly tileY: number
+  readonly flipped?: boolean
+  readonly isGroundTile?: boolean
+  readonly isRoof?: boolean
+}
+
 export interface OverlayRenderInput {
   readonly view: Readonly<EditorViewOptions>
   readonly activeTool: EditorToolId
@@ -25,6 +34,8 @@ export interface OverlayRenderInput {
   readonly multiSelectTiles?: ReadonlyArray<readonly [number, number]>
   readonly marquee?: EditorMarqueeBox | null
   readonly activeWaypoints?: ReadonlyArray<readonly [number, number]>
+  readonly draggingWaypointIndex?: number | null
+  readonly ghostPreview?: OverlayGhostPreview | null
   readonly loadedSectors: Iterable<{
     readonly x: number
     readonly y: number
@@ -67,8 +78,10 @@ function drawFacingArrow(g: PIXI.Graphics, cx: number, cy: number, rotation: num
 export class EditorOverlayLayer {
   readonly worldContainer = new PIXI.Container()
   readonly screenContainer = new PIXI.Container()
+  private readonly ghostSprite = new PIXI.Sprite(PIXI.Texture.EMPTY)
   private readonly worldGfx = new PIXI.Graphics()
   private readonly screenGfx = new PIXI.Graphics()
+  private readonly waypointLabels: PIXI.Text[] = []
   private attachedWorldParent: PIXI.Container | null = null
   private attachedScreenParent: PIXI.Container | null = null
 
@@ -76,7 +89,10 @@ export class EditorOverlayLayer {
     this.worldContainer.label = 'worlded-world-overlay'
     this.worldContainer.zIndex = 999999
     this.worldContainer.eventMode = 'none'
-    this.worldContainer.addChild(this.worldGfx)
+    this.ghostSprite.alpha = 0.58
+    this.ghostSprite.eventMode = 'none'
+    this.ghostSprite.visible = false
+    this.worldContainer.addChild(this.ghostSprite, this.worldGfx)
 
     this.screenContainer.label = 'worlded-screen-overlay'
     this.screenContainer.zIndex = 999999
@@ -105,6 +121,9 @@ export class EditorOverlayLayer {
     }
     this.attachedWorldParent = null
     this.attachedScreenParent = null
+    this.ghostSprite.visible = false
+    this.ghostSprite.texture = PIXI.Texture.EMPTY
+    for (const lbl of this.waypointLabels) lbl.visible = false
     this.worldGfx.clear()
     this.screenGfx.clear()
   }
@@ -256,7 +275,8 @@ export class EditorOverlayLayer {
       }
     }
 
-    // 6b. Selected NPC Patrol Waypoints Graph
+    // 6b. Selected NPC Patrol Waypoints Graph (with numbered draggable vertex handles)
+    for (const lbl of this.waypointLabels) lbl.visible = false
     if (view.waypoints && input.activeWaypoints && input.activeWaypoints.length > 0) {
       const pts = input.activeWaypoints.map(([wx, wy]) => projector.tileToWorld(wx, wy))
       if (selection) {
@@ -270,10 +290,55 @@ export class EditorOverlayLayer {
         g.lineTo(pts[i + 1]!.x, pts[i + 1]!.y)
         g.stroke({ color: 0x10b981, width: 2.2, alpha: 0.9 })
       }
-      for (const pt of pts) {
-        g.circle(pt.x, pt.y, 9)
-        g.fill({ color: 0x10b981, alpha: 0.85 })
-        g.stroke({ color: 0xecfdf5, width: 1.6, alpha: 1 })
+      for (let i = 0; i < pts.length; i++) {
+        const pt = pts[i]!
+        const isDragging = input.draggingWaypointIndex === i
+        if (isDragging) {
+          g.circle(pt.x, pt.y, 15)
+          g.stroke({ color: 0xfef08a, width: 2.4, alpha: 0.98 })
+        }
+        g.circle(pt.x, pt.y, 10)
+        g.fill({ color: isDragging ? 0xf59e0b : 0x10b981, alpha: 0.9 })
+        g.stroke({ color: 0xecfdf5, width: 1.8, alpha: 1 })
+        let lbl = this.waypointLabels[i]
+        if (!lbl) {
+          lbl = new PIXI.Text({
+            text: String(i + 1),
+            style: { fontFamily: 'monospace', fontSize: 10, fontWeight: 'bold', fill: 0xffffff },
+          })
+          lbl.anchor.set(0.5, 0.5)
+          lbl.eventMode = 'none'
+          this.worldContainer.addChild(lbl)
+          this.waypointLabels[i] = lbl
+        }
+        lbl.text = String(i + 1)
+        lbl.position.set(pt.x, pt.y)
+        lbl.visible = true
+      }
+    }
+
+    // 7a. Translucent Artwork Ghost Brush Preview Under Cursor
+    const ghost = input.ghostPreview
+    if (ghost && ghost.texture && ghost.texture !== PIXI.Texture.EMPTY && !ghost.texture.destroyed) {
+      const gx = ghost.isRoof ? Math.floor(ghost.tileX / 4) * 4 : ghost.tileX
+      const gy = ghost.isRoof ? Math.floor(ghost.tileY / 4) * 4 : ghost.tileY
+      const pt = projector.tileToWorld(gx, gy)
+      this.ghostSprite.texture = ghost.texture
+      if (ghost.isGroundTile) {
+        const origH = ghost.texture.orig.height > 0 ? ghost.texture.orig.height : 40
+        this.ghostSprite.anchor.set(39 / 78, 39 / origH)
+      } else if (ghost.texture.defaultAnchor) {
+        this.ghostSprite.anchor.set(ghost.texture.defaultAnchor.x, ghost.texture.defaultAnchor.y)
+      } else {
+        this.ghostSprite.anchor.set(0.5, 0.85)
+      }
+      this.ghostSprite.scale.set(ghost.flipped ? -1 : 1, 1)
+      this.ghostSprite.position.set(pt.x, pt.y)
+      this.ghostSprite.visible = true
+    } else {
+      this.ghostSprite.visible = false
+      if (this.ghostSprite.texture !== PIXI.Texture.EMPTY) {
+        this.ghostSprite.texture = PIXI.Texture.EMPTY
       }
     }
 
@@ -367,6 +432,11 @@ export class EditorOverlayLayer {
 
   dispose(): void {
     this.detach()
+    for (const lbl of this.waypointLabels) {
+      if (!lbl.destroyed) lbl.destroy()
+    }
+    this.waypointLabels.length = 0
+    this.ghostSprite.destroy()
     this.worldGfx.destroy()
     this.screenGfx.destroy()
     this.worldContainer.destroy()

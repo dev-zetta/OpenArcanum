@@ -37,12 +37,15 @@ export {
 export { EditorCommandStack, type EditorCommand } from './client/editor/EditorCommandStack'
 export { EditorOverlayLayer } from './client/editor/EditorOverlayLayer'
 export {
+  createDefaultMapSettings,
   createDefaultViewOptions,
   type EditorContextMenuRequest,
+  type EditorDayPhaseKind,
   type EditorDiagnosticIssue,
   type EditorDockId,
   type EditorJumpPointRecord,
   type EditorLightRecord,
+  type EditorMapSettings,
   type EditorMarqueeBox,
   type EditorPaletteBrush,
   type EditorProjectionMode,
@@ -52,6 +55,7 @@ export {
   type EditorTileScriptRecord,
   type EditorToolId,
   type EditorViewOptions,
+  type EditorWeatherKind,
 } from './client/editor/EditorTypes'
 export {
   ALL_ARCANUM_COMPONENTS,
@@ -103,6 +107,15 @@ export {
   computeSparseOverridePatch,
   type SparseOverrideDomain,
 } from './shared/modules/DatabaseOverrideMerger'
+export {
+  evaluateMultiplayerModHandshake,
+  normalizeMultiplayerModSummaries,
+  parseMultiplayerModSummariesStrict,
+  type MultiplayerModHandshakeEvaluation,
+  type MultiplayerModHandshakeInput,
+  type MultiplayerModSummary,
+  type StrictMultiplayerModParseResult,
+} from './shared/modules/MultiplayerModHandshake'
 export type {
   ActiveModDescriptor,
   ModOverlaySpec,

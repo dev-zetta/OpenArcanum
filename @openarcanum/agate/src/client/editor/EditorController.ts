@@ -5,14 +5,17 @@ import type { StudioAuthorityReply, StudioAuthorityRequest, StudioSimMode } from
 import type { ActiveModDescriptor } from '../../shared/modules/ModuleManifest'
 import type { SparseOverrideDomain } from '../../shared/modules/DatabaseOverrideMerger'
 import { EditorCommandStack, type EditorCommand } from './EditorCommandStack'
-import { EditorOverlayLayer, type OverlayTileProjector } from './EditorOverlayLayer'
+import { EditorOverlayLayer, type OverlayGhostPreview, type OverlayTileProjector } from './EditorOverlayLayer'
 import {
+  createDefaultMapSettings,
   createDefaultViewOptions,
   type EditorContextMenuRequest,
+  type EditorDayPhaseKind,
   type EditorDiagnosticIssue,
   type EditorDockId,
   type EditorJumpPointRecord,
   type EditorLightRecord,
+  type EditorMapSettings,
   type EditorMarqueeBox,
   type EditorPaletteBrush,
   type EditorProjectionMode,
@@ -22,6 +25,7 @@ import {
   type EditorTileScriptRecord,
   type EditorToolId,
   type EditorViewOptions,
+  type EditorWeatherKind,
 } from './EditorTypes'
 
 export interface EditorDesktopBridgeLike {
@@ -179,10 +183,25 @@ interface LiveClientLike {
         offsetX?: number
         offsetY?: number
         rotation?: number
+        resourcePath?: string
       },
     ) => void
     removeEditorEntityMarker?: (entityId: string) => void
     clearEditorEntityMarkers?: () => void
+    resolveEditorBrushPreviewTexture?: (spec: {
+      readonly kind: string
+      readonly subType?: string
+      readonly resourcePath?: string
+      readonly rotation?: number
+      readonly roofPiece?: number
+    }) => Promise<import('pixi.js').Texture | null>
+    applyEditorMapAtmosphere?: (settings: {
+      readonly outdoorAmbientRgb: readonly [number, number, number]
+      readonly indoorAmbientRgb: readonly [number, number, number]
+      readonly dayPhase: EditorDayPhaseKind
+      readonly weather: EditorWeatherKind
+      readonly torchLightPreview: boolean
+    }) => void
   }
 }
 
@@ -190,6 +209,7 @@ interface PlacedEntityEntry {
   relPath: string
   subType: string
   prototypeId: number
+  resourcePath?: string
   tileX: number
   tileY: number
   offsetX: number
@@ -229,6 +249,14 @@ export class EditorController {
   private activeModId: string | null = null
   private activeModName: string | null = null
   private availableMaps: string[] = []
+  private mapSettings: EditorMapSettings = createDefaultMapSettings()
+  private mapSettingsDirty = false
+  private mapSettingsEditVersion = 0
+  private mapSettingsLoadEpoch = 0
+  private cmdSeq = 0
+  private disposed = false
+  private ghostBrushTexture: import('pixi.js').Texture | null = null
+  private ghostBrushEpoch = 0
   private activeTab: EditorTabId = 'environment'
   private activeDock: EditorDockId = 'none'
   private activeTool: EditorToolId = 'select'
@@ -264,6 +292,7 @@ export class EditorController {
   private isPainting = false
   private isPanning = false
   private isDraggingEntity = false
+  private draggingWaypointIndex: number | null = null
   private isBoxSelecting = false
   private dragStartTile: [number, number] = [0, 0]
   private panLast: [number, number] = [0, 0]
@@ -361,6 +390,20 @@ export class EditorController {
       activeModName: this.activeModName,
       mapId: this.getMapId(),
       availableMaps: [...this.availableMaps],
+      mapSettings: {
+        ...this.mapSettings,
+        startLocation: [this.mapSettings.startLocation[0], this.mapSettings.startLocation[1]],
+        outdoorAmbientRgb: [
+          this.mapSettings.outdoorAmbientRgb[0],
+          this.mapSettings.outdoorAmbientRgb[1],
+          this.mapSettings.outdoorAmbientRgb[2],
+        ],
+        indoorAmbientRgb: [
+          this.mapSettings.indoorAmbientRgb[0],
+          this.mapSettings.indoorAmbientRgb[1],
+          this.mapSettings.indoorAmbientRgb[2],
+        ],
+      },
       activeTab: this.activeTab,
       activeDock: this.activeDock,
       activeTool: this.activeTool,
@@ -400,10 +443,176 @@ export class EditorController {
       }
       const maps = await bridge.listMaps()
       this.availableMaps = [...maps]
+      await this.loadMapSettingsFromWorkspace()
     } catch {
       /* optional in browser-only unit fixtures */
     }
     this.emit()
+  }
+
+  async loadMapSettingsFromWorkspace(force = false): Promise<EditorMapSettings> {
+    if (!force && this.mapSettingsDirty) {
+      return this.mapSettings
+    }
+    const mapId = this.getMapId()
+    const loadEpoch = ++this.mapSettingsLoadEpoch
+    const startEditVersion = this.mapSettingsEditVersion
+    const defaults = createDefaultMapSettings(mapId, this.cursorTile)
+    const bridge = this.bindings.getDesktopEditor()
+    if (!bridge) {
+      this.mapSettings = defaults
+      return this.mapSettings
+    }
+    try {
+      const raw = await bridge.readJson<Record<string, unknown>>(`${mapId}/Map.json`)
+      if (
+        this.disposed ||
+        loadEpoch !== this.mapSettingsLoadEpoch ||
+        startEditVersion !== this.mapSettingsEditVersion ||
+        this.getMapId() !== mapId
+      ) {
+        return this.mapSettings
+      }
+      if (raw && typeof raw === 'object') {
+        const studio = (raw.worldedStudio && typeof raw.worldedStudio === 'object' ? raw.worldedStudio : raw) as Record<
+          string,
+          unknown
+        >
+        const parseRgb = (
+          v: unknown,
+          fallback: readonly [number, number, number],
+        ): readonly [number, number, number] =>
+          Array.isArray(v) && v.length >= 3
+            ? [
+                Math.max(0, Math.min(255, Math.round(Number(v[0]) || 0))),
+                Math.max(0, Math.min(255, Math.round(Number(v[1]) || 0))),
+                Math.max(0, Math.min(255, Math.round(Number(v[2]) || 0))),
+              ]
+            : fallback
+        const startLoc = Array.isArray(studio.startLocation)
+          ? studio.startLocation
+          : Array.isArray(raw.startLocation)
+            ? raw.startLocation
+            : null
+        const validPhases = new Set<string>(['dawn', 'day', 'dusk', 'night', 'dungeon'])
+        const validWeather = new Set<string>(['clear', 'overcast', 'rain', 'storm', 'fog'])
+        this.mapSettings = {
+          displayName: typeof studio.displayName === 'string' && studio.displayName.trim() ? studio.displayName : mapId,
+          areaId:
+            typeof studio.areaId === 'number' && Number.isFinite(studio.areaId)
+              ? Math.max(0, Math.trunc(studio.areaId))
+              : 0,
+          startLocation:
+            startLoc && startLoc.length >= 2
+              ? [Math.max(0, Math.trunc(Number(startLoc[0]) || 0)), Math.max(0, Math.trunc(Number(startLoc[1]) || 0))]
+              : defaults.startLocation,
+          outdoorAmbientRgb: parseRgb(studio.outdoorAmbientRgb ?? raw.ambient, defaults.outdoorAmbientRgb),
+          indoorAmbientRgb: parseRgb(studio.indoorAmbientRgb ?? raw.indoorAmbient, defaults.indoorAmbientRgb),
+          dayPhase:
+            typeof studio.dayPhase === 'string' && validPhases.has(studio.dayPhase)
+              ? (studio.dayPhase as EditorDayPhaseKind)
+              : 'day',
+          weather:
+            typeof studio.weather === 'string' && validWeather.has(studio.weather)
+              ? (studio.weather as EditorWeatherKind)
+              : 'clear',
+          torchLightPreview: Boolean(studio.torchLightPreview),
+          dayNightCycle: studio.dayNightCycle === undefined ? true : Boolean(studio.dayNightCycle),
+        }
+        return this.mapSettings
+      }
+    } catch {
+      /* fallback to defaults when Map.json has no studio block */
+    }
+    if (
+      !this.disposed &&
+      loadEpoch === this.mapSettingsLoadEpoch &&
+      startEditVersion === this.mapSettingsEditVersion &&
+      this.getMapId() === mapId
+    ) {
+      this.mapSettings = defaults
+    }
+    return this.mapSettings
+  }
+
+  previewMapSettingsLive(partial: Partial<EditorMapSettings>): void {
+    const merged: EditorMapSettings = {
+      ...this.mapSettings,
+      ...partial,
+    }
+    this.getClient()?.scene?.applyEditorMapAtmosphere?.({
+      outdoorAmbientRgb: merged.outdoorAmbientRgb,
+      indoorAmbientRgb: merged.indoorAmbientRgb,
+      dayPhase: merged.dayPhase,
+      weather: merged.weather,
+      torchLightPreview: merged.torchLightPreview,
+    })
+  }
+
+  updateMapSettings(next: EditorMapSettings): void {
+    const mapId = this.getMapId()
+    const relPath = `${mapId}/Map.json`
+    const prev = structuredClone(this.mapSettings)
+    const target: EditorMapSettings = {
+      ...structuredClone(next),
+      areaId: Math.max(0, Math.trunc(next.areaId || 0)),
+    }
+    const applyState = (state: EditorMapSettings) => {
+      this.mapSettings = structuredClone(state)
+      this.mapSettingsEditVersion++
+      this.mapSettingsDirty = true
+      this.previewMapSettingsLive(this.mapSettings)
+      void this.sendAuthority({
+        type: 'editor:update-map-settings',
+        mapId,
+        settings: this.mapSettings as unknown as Record<string, unknown>,
+      })
+    }
+    this.commands.execute({
+      id: `map-settings-${Date.now()}-${++this.cmdSeq}`,
+      label: `Update Map Settings (${target.displayName})`,
+      dirtyPaths: [relPath],
+      execute: () => applyState(target),
+      undo: () => applyState(prev),
+    })
+    this.statusMessage = `Updated Map Settings & Lighting (${target.dayPhase} / ${target.weather})`
+    this.emit()
+  }
+
+  private refreshGhostBrushTexture(): void {
+    const brush = this.selectedBrush
+    const scene = this.getClient()?.scene
+    const epoch = ++this.ghostBrushEpoch
+    if (
+      !brush ||
+      !brush.resourcePath ||
+      !scene?.resolveEditorBrushPreviewTexture ||
+      (brush.kind !== 'tile' && brush.kind !== 'roof' && brush.kind !== 'prototype')
+    ) {
+      if (this.ghostBrushTexture !== null) {
+        this.ghostBrushTexture = null
+        this.redrawOverlay()
+      }
+      return
+    }
+    void scene
+      .resolveEditorBrushPreviewTexture({
+        kind: brush.kind,
+        subType: brush.subType,
+        resourcePath: brush.resourcePath,
+        rotation: this.placementRotation,
+        roofPiece: brush.roofPiece ?? this.roofPiece,
+      })
+      .then(tex => {
+        if (this.disposed || epoch !== this.ghostBrushEpoch) return
+        this.ghostBrushTexture = tex
+        this.redrawOverlay()
+      })
+      .catch(() => {
+        if (this.disposed || epoch !== this.ghostBrushEpoch) return
+        this.ghostBrushTexture = null
+        this.redrawOverlay()
+      })
   }
 
   async enterEditorMode(): Promise<void> {
@@ -437,6 +646,7 @@ export class EditorController {
     this.simMode = 'playtest'
     this.contextMenu = null
     this.marquee = null
+    this.draggingWaypointIndex = null
     this.activeDock = 'none'
     this.detachFromScene()
     this.bindings.setSpriteHudHidden(this.hudWasHiddenBeforeEditor)
@@ -484,6 +694,7 @@ export class EditorController {
   setTool(tool: EditorToolId): void {
     this.activeTool = tool
     this.contextMenu = null
+    this.draggingWaypointIndex = null
     this.statusMessage = `Tool: ${tool}`
     this.emit()
   }
@@ -495,6 +706,7 @@ export class EditorController {
 
   setRoofPiece(piece: number): void {
     this.roofPiece = Math.max(0, Math.min(12, Math.trunc(piece)))
+    this.refreshGhostBrushTexture()
     this.emit()
   }
 
@@ -512,6 +724,7 @@ export class EditorController {
       return
     }
     this.statusMessage = `Placement facing: ${this.placementRotation}`
+    this.refreshGhostBrushTexture()
     this.emit()
   }
 
@@ -526,6 +739,7 @@ export class EditorController {
       } else if (brush.kind === 'script') this.activeTool = 'tilescript-place'
       this.statusMessage = `Selected ${brush.kind}: ${brush.name}`
     }
+    this.refreshGhostBrushTexture()
     this.emit()
   }
 
@@ -619,12 +833,14 @@ export class EditorController {
   }
 
   undo(): void {
+    this.draggingWaypointIndex = null
     const cmd = this.commands.undo()
     this.statusMessage = cmd ? `Undo: ${cmd.label}` : 'Nothing to undo'
     this.emit()
   }
 
   redo(): void {
+    this.draggingWaypointIndex = null
     const cmd = this.commands.redo()
     this.statusMessage = cmd ? `Redo: ${cmd.label}` : 'Nothing to redo'
     this.emit()
@@ -981,6 +1197,7 @@ export class EditorController {
       offsetX: entry.offsetX,
       offsetY: entry.offsetY,
       rotation: entry.rotation,
+      resourcePath: entry.resourcePath,
     })
     void this.sendAuthority({
       type: 'editor:spawn-entity',
@@ -1040,6 +1257,7 @@ export class EditorController {
       relPath,
       subType,
       prototypeId: protoId,
+      resourcePath: target.resourcePath,
       tileX: tx,
       tileY: ty,
       offsetX: 0,
@@ -1212,10 +1430,12 @@ export class EditorController {
       id: uuid,
       location: [tx, ty],
     }
+    const sourcePlaced = this.selection.id ? this.placedEntities.get(this.selection.id) : undefined
     const entry: PlacedEntityEntry = {
       relPath,
       subType,
       prototypeId: protoId,
+      resourcePath: sourcePlaced?.resourcePath,
       tileX: tx,
       tileY: ty,
       offsetX: 0,
@@ -1280,6 +1500,72 @@ export class EditorController {
     }
     this.placedEntities.set(sel.id, entry)
     return entry
+  }
+
+  findWaypointVertexAtTile(tx: number, ty: number): number {
+    const current = this.getSelectedNpcWaypoints()
+    for (let i = 0; i < current.length; i++) {
+      const [wx, wy] = current[i]!
+      if (Math.abs(wx - tx) <= 1 && Math.abs(wy - ty) <= 1) return i
+    }
+    return -1
+  }
+
+  moveWaypointVertex(index: number, toX: number, toY: number, mergeKey?: string): void {
+    if (!this.selection || this.selection.kind !== 'entity' || !this.selection.id) return
+    const current = this.getSelectedNpcWaypoints().map(pt => [pt[0], pt[1]] as [number, number])
+    if (index < 0 || index >= current.length) return
+    const prevPt: [number, number] = [current[index]![0], current[index]![1]]
+    if (prevPt[0] === toX && prevPt[1] === toY) return
+
+    const entityId = this.selection.id
+    let entry = this.placedEntities.get(entityId)
+    if (!entry) entry = this.promoteSelectionToPlacedOverride()
+    if (!entry) return
+
+    const applyPoints = (pts: ReadonlyArray<readonly [number, number]>) => {
+      const cloned = pts.map(p => [p[0], p[1]])
+      const npcObj = (entry!.doc.Npc && typeof entry!.doc.Npc === 'object' ? entry!.doc.Npc : {}) as Record<
+        string,
+        unknown
+      >
+      npcObj.waypoints = cloned
+      entry!.doc.Npc = npcObj
+      if (this.selection?.id === entityId) {
+        this.selection = {
+          ...this.selection,
+          data: structuredClone(entry!.doc),
+        }
+      }
+      void this.sendAuthority({
+        type: 'editor:update-navigation',
+        mapId: this.getMapId(),
+        waypoints: { entityId, points: cloned.map(p => [p[0]!, p[1]!] as const) },
+      })
+    }
+
+    const beforePts = current.map(p => [p[0], p[1]] as const)
+    const afterPts = current.map((p, idx) => (idx === index ? ([toX, toY] as const) : ([p[0], p[1]] as const)))
+
+    const cmd: EditorCommand & { _afterPts: ReadonlyArray<readonly [number, number]>; label: string } = {
+      id: `move-wp-${entityId}-${index}-${Date.now()}-${++this.cmdSeq}`,
+      label: `Move waypoint #${index + 1} to [${toX}, ${toY}]`,
+      mergeKey,
+      dirtyPaths: [entry.relPath],
+      _afterPts: afterPts,
+      execute: () => applyPoints(cmd._afterPts),
+      undo: () => applyPoints(beforePts),
+      merge: nextCmd => {
+        const other = nextCmd as EditorCommand & { _afterPts?: ReadonlyArray<readonly [number, number]> }
+        if (!mergeKey || other.mergeKey !== mergeKey || !other._afterPts) return false
+        cmd._afterPts = other._afterPts
+        cmd.label = other.label
+        return true
+      },
+    }
+    this.commands.execute(cmd)
+    this.statusMessage = `Moved waypoint #${index + 1} to [${toX}, ${toY}]`
+    this.emit()
   }
 
   toggleWaypointAt(tx: number, ty: number): void {
@@ -1570,6 +1856,7 @@ export class EditorController {
   }
 
   deleteSelection(): void {
+    this.draggingWaypointIndex = null
     const sel = this.selection
     if (!sel || !sel.id) return
     const id = sel.id
@@ -1714,6 +2001,34 @@ export class EditorController {
       })
       if (res.written) savedFiles++
       else skippedFiles++
+    }
+
+    if (this.mapSettingsDirty) {
+      const savedVersion = this.mapSettingsEditVersion
+      const settingsSnapshot = structuredClone(this.mapSettings)
+      const mapRelPath = `${this.getMapId()}/Map.json`
+      const existingMapDoc = (await bridge.readJson<Record<string, unknown>>(mapRelPath)) ?? {
+        name: this.getMapId(),
+        width: 2,
+        height: 2,
+      }
+      const res = await bridge.writeJson(mapRelPath, {
+        ...existingMapDoc,
+        startLocation: [settingsSnapshot.startLocation[0], settingsSnapshot.startLocation[1]],
+        ambient: [...settingsSnapshot.outdoorAmbientRgb],
+        indoorAmbient: [...settingsSnapshot.indoorAmbientRgb],
+        worldedStudio: {
+          ...settingsSnapshot,
+          startLocation: [settingsSnapshot.startLocation[0], settingsSnapshot.startLocation[1]],
+          outdoorAmbientRgb: [...settingsSnapshot.outdoorAmbientRgb],
+          indoorAmbientRgb: [...settingsSnapshot.indoorAmbientRgb],
+        },
+      })
+      if (res.written) savedFiles++
+      else skippedFiles++
+      if (this.mapSettingsEditVersion === savedVersion) {
+        this.mapSettingsDirty = false
+      }
     }
 
     this.modifiedSectors.clear()
@@ -1956,6 +2271,7 @@ export class EditorController {
   }
 
   private selectAtTile(tx: number, ty: number, additive = false): void {
+    this.draggingWaypointIndex = null
     const sx = Math.floor(tx / Sector.Width)
     const sy = Math.floor(ty / Sector.Height)
     if (!additive) this.multiSelectedIds.clear()
@@ -2224,6 +2540,22 @@ export class EditorController {
     const projector: OverlayTileProjector = {
       tileToWorld: (tx, ty) => this.tileToWorld(tx, ty),
     }
+    const showGhost =
+      this.ghostBrushTexture !== null &&
+      (this.activeTool === 'tile-paint' ||
+        this.activeTool === 'roof-paint' ||
+        this.activeTool === 'wall-place' ||
+        this.activeTool === 'entity-place')
+    const ghostPreview: OverlayGhostPreview | null = showGhost
+      ? {
+          texture: this.ghostBrushTexture!,
+          tileX: this.cursorTile[0],
+          tileY: this.cursorTile[1],
+          isGroundTile: this.activeTool === 'tile-paint',
+          isRoof: this.activeTool === 'roof-paint',
+          flipped: false,
+        }
+      : null
     this.overlay.redraw(projector, {
       view: this.viewOptions,
       activeTool: this.activeTool,
@@ -2234,6 +2566,8 @@ export class EditorController {
       multiSelectTiles: this.getMultiSelectTiles(),
       marquee: this.marquee,
       activeWaypoints: this.getSelectedNpcWaypoints(),
+      draggingWaypointIndex: this.draggingWaypointIndex,
+      ghostPreview,
       loadedSectors: sectors,
       jumpPoints: this.jumpPoints,
       tileScripts: this.tileScripts,
@@ -2287,6 +2621,23 @@ export class EditorController {
         this.cursorTile = [tx, ty]
         this.strokeId++
 
+        if (
+          (this.activeTool === 'waypoint-edit' || this.activeTool === 'select') &&
+          this.selection?.kind === 'entity'
+        ) {
+          const hitWp = this.findWaypointVertexAtTile(tx, ty)
+          if (hitWp !== -1) {
+            if (e.shiftKey) {
+              const exact = this.getSelectedNpcWaypoints()[hitWp]!
+              this.toggleWaypointAt(exact[0], exact[1])
+            } else {
+              this.draggingWaypointIndex = hitWp
+              this.emit()
+            }
+            return
+          }
+        }
+
         if (this.activeTool === 'select') {
           if (
             !e.shiftKey &&
@@ -2332,7 +2683,9 @@ export class EditorController {
       const [tx, ty] = this.screenToTile(e.clientX, e.clientY)
       if (tx !== this.cursorTile[0] || ty !== this.cursorTile[1]) {
         this.cursorTile = [tx, ty]
-        if (this.isDraggingEntity) {
+        if (this.draggingWaypointIndex !== null) {
+          this.moveWaypointVertex(this.draggingWaypointIndex, tx, ty, `wp-drag-${this.strokeId}`)
+        } else if (this.isDraggingEntity) {
           const dx = tx - this.dragStartTile[0]
           const dy = ty - this.dragStartTile[1]
           this.dragStartTile = [tx, ty]
@@ -2354,6 +2707,10 @@ export class EditorController {
       this.isPainting = false
       this.isPanning = false
       this.isDraggingEntity = false
+      if (this.draggingWaypointIndex !== null) {
+        this.draggingWaypointIndex = null
+        this.emit()
+      }
       this.isBoxSelecting = false
     }
 
@@ -2521,6 +2878,8 @@ export class EditorController {
   }
 
   dispose(): void {
+    this.disposed = true
+    this.ghostBrushTexture = null
     this.detachFromScene()
     this.getClient()?.scene?.clearEditorEntityMarkers?.()
     this.overlay.dispose()

@@ -96,6 +96,16 @@ class WorldedStudioDockComponent extends Component {
   soundVolume = '85'
   pendingAudioBytes: Uint8Array | null = null
   pendingAudioFileName = ''
+  spritePreviewDimensions = ''
+  isAudioPreviewPlaying = false
+  #isDraggingPivot = false
+  #previewImg: HTMLImageElement | null = null
+  #previewImgUrl: string | null = null
+  #audioPreviewEl: HTMLAudioElement | null = null
+  #audioPreviewUrl: string | null = null
+  #audioSynthCtx: AudioContext | null = null
+  #audioSynthOsc: OscillatorNode | null = null
+  #pngLoadSeq = 0
 
   // 5. Git History Dock state
   gitBranch: string | null = 'main'
@@ -149,6 +159,9 @@ class WorldedStudioDockComponent extends Component {
       if (this.activeDock !== 'none') {
         void this.activateDockData(this.activeDock)
       }
+      if (this.activeDock === 'assets' && this.assetTab === 'sprite') {
+        scheduleOnce('afterRender', this, this.renderSpritePivotCanvas)
+      }
     }
     if (this.activeDock === 'scripts' && this.requestedScriptId && this.requestedScriptId !== this.activeScriptId) {
       void this.loadScriptById(this.requestedScriptId)
@@ -173,6 +186,48 @@ class WorldedStudioDockComponent extends Component {
     this.#cmScript = null
     this.#cmDb?.destroy()
     this.#cmDb = null
+    this.stopAudioPreviewInternal()
+    if (this.#previewImgUrl) {
+      URL.revokeObjectURL(this.#previewImgUrl)
+      this.#previewImgUrl = null
+    }
+    this.#previewImg = null
+  }
+
+  private stopAudioPreviewInternal(): void {
+    if (this.#audioPreviewEl) {
+      const el = this.#audioPreviewEl
+      this.#audioPreviewEl = null
+      el.onended = null
+      el.onerror = null
+      try {
+        el.pause()
+      } catch {
+        /* ignore audio teardown error */
+      }
+    }
+    if (this.#audioPreviewUrl) {
+      URL.revokeObjectURL(this.#audioPreviewUrl)
+      this.#audioPreviewUrl = null
+    }
+    if (this.#audioSynthOsc) {
+      const osc = this.#audioSynthOsc
+      this.#audioSynthOsc = null
+      osc.onended = null
+      try {
+        osc.stop()
+      } catch {
+        /* oscillator may already be stopped */
+      }
+    }
+    if (this.#audioSynthCtx) {
+      const ctx = this.#audioSynthCtx
+      this.#audioSynthCtx = null
+      void ctx.close().catch(() => {})
+    }
+    if (!this.isDestroying && !this.isDestroyed && this.isAudioPreviewPlaying) {
+      this.set('isAudioPreviewPlaying', false)
+    }
   }
 
   private get bridge() {
@@ -203,6 +258,9 @@ class WorldedStudioDockComponent extends Component {
 
   @computed('dbDomain') get isDbPrototypes(): boolean {
     return this.dbDomain === 'prototypes'
+  }
+  @computed('dbDomain') get isDbSoundSchemes(): boolean {
+    return this.dbDomain === 'sound-schemes'
   }
 
   @computed('dialogueSubTab') get isDialogueTreeTab(): boolean {
@@ -567,6 +625,14 @@ class WorldedStudioDockComponent extends Component {
   @action
   updateTextField(field: string, e: Event): void {
     this.set(field as never, (e.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).value as never)
+    if (
+      field === 'spriteCenterX' ||
+      field === 'spriteCenterY' ||
+      field === 'spriteFrameCount' ||
+      field === 'spriteCategory'
+    ) {
+      scheduleOnce('afterRender', this, this.renderSpritePivotCanvas)
+    }
   }
 
   @action
@@ -858,15 +924,289 @@ class WorldedStudioDockComponent extends Component {
   @action
   setAssetTab(tab: 'sprite' | 'portrait' | 'audio'): void {
     this.set('assetTab', tab)
+    if (tab === 'sprite') {
+      scheduleOnce('afterRender', this, this.renderSpritePivotCanvas)
+    }
+  }
+
+  private renderSpritePivotCanvas(): void {
+    if (this.isDestroying || this.isDestroyed || !this.isAssets || !this.isAssetSprite) return
+    const canvas = this.element?.querySelector('[data-we-pivot-canvas]') as HTMLCanvasElement | null
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const w = canvas.width
+    const h = canvas.height
+    ctx.clearRect(0, 0, w, h)
+
+    // Checkerboard dark studio backdrop
+    const cell = 12
+    for (let y = 0; y < h; y += cell) {
+      for (let x = 0; x < w; x += cell) {
+        ctx.fillStyle = ((x / cell + y / cell) & 1) === 0 ? '#0f172a' : '#1e293b'
+        ctx.fillRect(x, y, cell, cell)
+      }
+    }
+
+    const originX = Math.round(w * 0.5)
+    const originY = Math.round(h * 0.68)
+
+    // Isometric ground diamond reference footprint
+    const halfW = this.spriteCategory === 'roof' ? 78 : 39
+    const halfH = this.spriteCategory === 'roof' ? 40 : 20
+    ctx.beginPath()
+    ctx.moveTo(originX, originY - halfH)
+    ctx.lineTo(originX + halfW, originY)
+    ctx.lineTo(originX, originY + halfH)
+    ctx.lineTo(originX - halfW, originY)
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.16)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+
+    const cx = Number.parseInt(this.spriteCenterX, 10) || 0
+    const cy = Number.parseInt(this.spriteCenterY, 10) || 0
+    const frames = Math.max(1, Number.parseInt(this.spriteFrameCount, 10) || 1)
+    const img = this.#previewImg
+    if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      const frameW = Math.max(1, Math.floor(img.naturalWidth / frames))
+      const frameH = img.naturalHeight
+      ctx.imageSmoothingEnabled = false
+      const drawX = originX - cx
+      const drawY = originY - cy
+      ctx.drawImage(img, 0, 0, frameW, frameH, drawX, drawY, frameW, frameH)
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)'
+      ctx.lineWidth = 1
+      ctx.strokeRect(drawX + 0.5, drawY + 0.5, frameW, frameH)
+    } else {
+      ctx.fillStyle = '#94a3b8'
+      ctx.font = '11px monospace'
+      ctx.textAlign = 'center'
+      ctx.fillText('Upload .png — click/drag to tune isometric pivot', originX, 24)
+    }
+
+    // Pivot crosshair at (originX, originY)
+    ctx.strokeStyle = '#facc15'
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.moveTo(originX - 12, originY)
+    ctx.lineTo(originX + 12, originY)
+    ctx.moveTo(originX, originY - 12)
+    ctx.lineTo(originX, originY + 12)
+    ctx.stroke()
+    ctx.fillStyle = '#fef08a'
+    ctx.font = '11px monospace'
+    ctx.textAlign = 'left'
+    ctx.fillText(`pivot=(${cx}, ${cy}) · frames=${frames}`, 8, h - 8)
+  }
+
+  private updatePivotFromCanvasEvent(e: MouseEvent): void {
+    const canvas = e.currentTarget as HTMLCanvasElement | null
+    if (!canvas) return
+    const rect = canvas.getBoundingClientRect()
+    const scaleX = canvas.width / Math.max(1, rect.width)
+    const scaleY = canvas.height / Math.max(1, rect.height)
+    const canvasX = (e.clientX - rect.left) * scaleX
+    const canvasY = (e.clientY - rect.top) * scaleY
+    const originX = Math.round(canvas.width * 0.5)
+    const originY = Math.round(canvas.height * 0.68)
+    const img = this.#previewImg
+    if (img && img.naturalWidth > 0) {
+      const curCx = Number.parseInt(this.spriteCenterX, 10) || 0
+      const curCy = Number.parseInt(this.spriteCenterY, 10) || 0
+      const drawX = originX - curCx
+      const drawY = originY - curCy
+      const nextCx = Math.round(canvasX - drawX)
+      const nextCy = Math.round(canvasY - drawY)
+      this.set('spriteCenterX', String(nextCx))
+      this.set('spriteCenterY', String(nextCy))
+    } else {
+      this.set('spriteCenterX', String(Math.round(canvasX - originX + 39)))
+      this.set('spriteCenterY', String(Math.round(canvasY - originY + 39)))
+    }
+    this.renderSpritePivotCanvas()
+  }
+
+  @action
+  onPivotCanvasDown(e: MouseEvent): void {
+    this.#isDraggingPivot = true
+    this.updatePivotFromCanvasEvent(e)
+  }
+
+  @action
+  onPivotCanvasMove(e: MouseEvent): void {
+    if (!this.#isDraggingPivot) return
+    this.updatePivotFromCanvasEvent(e)
+  }
+
+  @action
+  onPivotCanvasUp(): void {
+    this.#isDraggingPivot = false
+  }
+
+  @action
+  applyPivotPreset(preset: 'prop-bottom' | 'ground-tile' | 'center'): void {
+    const img = this.#previewImg
+    const frames = Math.max(1, Number.parseInt(this.spriteFrameCount, 10) || 1)
+    const fw = img && img.naturalWidth > 0 ? Math.max(1, Math.floor(img.naturalWidth / frames)) : 78
+    const fh = img && img.naturalHeight > 0 ? img.naturalHeight : 40
+    if (preset === 'ground-tile') {
+      this.set('spriteCenterX', '39')
+      this.set('spriteCenterY', '39')
+    } else if (preset === 'center') {
+      this.set('spriteCenterX', String(Math.round(fw / 2)))
+      this.set('spriteCenterY', String(Math.round(fh / 2)))
+    } else {
+      this.set('spriteCenterX', String(Math.round(fw / 2)))
+      this.set('spriteCenterY', String(Math.max(0, fh - 10)))
+    }
+    this.renderSpritePivotCanvas()
   }
 
   @action
   async onPngFileSelected(e: Event): Promise<void> {
     const file = (e.target as HTMLInputElement).files?.[0]
     if (!file) return
+    const loadSeq = ++this.#pngLoadSeq
     const buf = await file.arrayBuffer()
-    this.set('pendingPngBytes', new Uint8Array(buf))
+    if (this.isDestroying || this.isDestroyed || loadSeq !== this.#pngLoadSeq) return
+    const bytes = new Uint8Array(buf)
+    this.set('pendingPngBytes', bytes)
     this.set('pendingPngFileName', file.name)
+    if (this.#previewImgUrl) {
+      URL.revokeObjectURL(this.#previewImgUrl)
+      this.#previewImgUrl = null
+    }
+    const blob = new Blob([bytes.slice().buffer], { type: 'image/png' })
+    const url = URL.createObjectURL(blob)
+    this.#previewImgUrl = url
+    const img = new Image()
+    img.onload = () => {
+      if (this.isDestroying || this.isDestroyed || loadSeq !== this.#pngLoadSeq || this.#previewImgUrl !== url) return
+      this.#previewImg = img
+      const frames = Math.max(1, Number.parseInt(this.spriteFrameCount, 10) || 1)
+      const fw = Math.max(1, Math.floor(img.naturalWidth / frames))
+      this.set(
+        'spritePreviewDimensions',
+        `${img.naturalWidth}×${img.naturalHeight}px (${fw}×${img.naturalHeight} frame)`,
+      )
+      if (this.spriteCategory === 'tile') {
+        this.set('spriteCenterX', '39')
+        this.set('spriteCenterY', '39')
+      } else {
+        this.set('spriteCenterX', String(Math.round(fw / 2)))
+        this.set('spriteCenterY', String(Math.max(0, img.naturalHeight - 10)))
+      }
+      this.renderSpritePivotCanvas()
+    }
+    img.onerror = () => {
+      if (this.isDestroying || this.isDestroyed || loadSeq !== this.#pngLoadSeq) return
+      this.#previewImg = null
+      if (this.#previewImgUrl === url) {
+        URL.revokeObjectURL(url)
+        this.#previewImgUrl = null
+      }
+      this.set('spritePreviewDimensions', 'Invalid PNG preview')
+      this.renderSpritePivotCanvas()
+    }
+    img.src = url
+  }
+
+  @action
+  previewPendingAudio(): void {
+    this.stopAudioPreviewInternal()
+    const rawVol = Number.parseInt(this.soundVolume, 10)
+    const pct = Number.isFinite(rawVol) ? Math.max(0, Math.min(100, rawVol)) : 85
+    const vol = pct / 100
+    if (this.pendingAudioBytes && this.pendingAudioBytes.byteLength > 0) {
+      const mime = this.soundFormat === 'wav' ? 'audio/wav' : 'audio/ogg'
+      const blob = new Blob([this.pendingAudioBytes.slice().buffer], { type: mime })
+      const url = URL.createObjectURL(blob)
+      this.#audioPreviewUrl = url
+      const audio = new Audio(url)
+      audio.volume = vol
+      audio.onended = () => {
+        if (this.#audioPreviewEl === audio) this.stopAudioPreviewInternal()
+      }
+      audio.onerror = () => {
+        if (this.#audioPreviewEl === audio) {
+          this.stopAudioPreviewInternal()
+          this.set('dockNotice', 'Browser audio decoder could not play this clip')
+        }
+      }
+      this.#audioPreviewEl = audio
+      this.set('isAudioPreviewPlaying', true)
+      void audio.play().catch(() => {
+        if (this.#audioPreviewEl === audio) this.stopAudioPreviewInternal()
+      })
+      this.set('dockNotice', `Playing "${this.pendingAudioFileName || this.soundIdInput}" (${pct}% vol)`)
+      return
+    }
+    this.playSynthesizedSchemeAudition(this.soundIdInput, vol)
+  }
+
+  @action
+  auditionSelectedSoundScheme(): void {
+    this.stopAudioPreviewInternal()
+    let vol = 0.75
+    let label = this.selectedDbKey || 'sound-scheme'
+    try {
+      const parsed = JSON.parse(this.dbEditorText) as Record<string, unknown>
+      if (typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)) {
+        vol = Math.max(0, Math.min(1, parsed.volume / 100))
+      }
+      if (typeof parsed.soundId === 'string' && parsed.soundId.trim()) {
+        label = parsed.soundId.trim()
+      }
+    } catch {
+      /* use default volume */
+    }
+    this.playSynthesizedSchemeAudition(label, vol)
+  }
+
+  private playSynthesizedSchemeAudition(label: string, vol: number): void {
+    const AudioCtx = globalThis.AudioContext
+    if (typeof AudioCtx !== 'function') {
+      this.set('dockNotice', 'Web Audio API unavailable in this environment')
+      return
+    }
+    let ctx: AudioContext | null = null
+    try {
+      ctx = new AudioCtx()
+      this.#audioSynthCtx = ctx
+      const osc = ctx.createOscillator()
+      this.#audioSynthOsc = osc
+      const gain = ctx.createGain()
+      let hash = 0
+      for (let i = 0; i < label.length; i++) hash = (hash * 31 + label.charCodeAt(i)) | 0
+      const baseFreq = 220 + (Math.abs(hash) % 320)
+      const peakGain = vol <= 0 ? 0.0001 : Math.max(0.005, Math.min(0.4, vol * 0.28))
+      osc.type = 'triangle'
+      osc.frequency.setValueAtTime(baseFreq, ctx.currentTime)
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.25, ctx.currentTime + 0.16)
+      gain.gain.setValueAtTime(peakGain, ctx.currentTime)
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.34)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      this.set('isAudioPreviewPlaying', true)
+      osc.onended = () => {
+        if (this.#audioSynthOsc === osc) this.stopAudioPreviewInternal()
+      }
+      osc.start()
+      osc.stop(ctx.currentTime + 0.35)
+      this.set('dockNotice', `Auditioning sound scheme "${label}" (${baseFreq} Hz preview cue)`)
+    } catch {
+      this.stopAudioPreviewInternal()
+      this.set('dockNotice', 'Audio preview blocked or unavailable in current session')
+    }
+  }
+
+  @action
+  stopAudioPreview(): void {
+    this.stopAudioPreviewInternal()
+    this.set('dockNotice', 'Stopped audio preview')
   }
 
   @action

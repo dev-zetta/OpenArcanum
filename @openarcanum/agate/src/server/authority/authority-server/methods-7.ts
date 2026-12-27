@@ -44,6 +44,10 @@ import {
   readAuthorityOriginalNpcRouteRevisionDiagnostics,
   type OriginalNpcRouteRevisionCounters,
 } from '../AuthorityOriginalNpcRouteWorld'
+import {
+  evaluateMultiplayerModHandshake,
+  parseMultiplayerModSummariesStrict,
+} from '../../../shared/modules/MultiplayerModHandshake'
 const checkpointOwnedRegistryMetadata = readOwnedRegistryGenerationMetadata,
   checkpointOwnedRegistryGet = registryMapGet,
   sourceOwnedRegistryProperty = readOwnedRegistryProperty,
@@ -149,7 +153,10 @@ import { readOriginalResourceActorIds } from '../OriginalResourceSources'
 import { loadOriginalSourceResourceContent } from '../OriginalSourceResourceContent'
 import AuthorityOriginalNearbyActors from '../AuthorityOriginalNearbyActors'
 import { readOriginalScrollDistance } from '../OriginalScrollDistance'
-import { readAuthorityResourceSourcePcPerception, readAuthorityResourceSourceAptitudeTerms } from '../AuthorityResources'
+import {
+  readAuthorityResourceSourcePcPerception,
+  readAuthorityResourceSourceAptitudeTerms,
+} from '../AuthorityResources'
 import { evaluateOriginalSourceAptitude } from '../../combat/OriginalSourceAptitude'
 import { withAuthoritySourceDefenderInputs } from '../AuthoritySourceDefenderInputs'
 import ScriptEngine, {
@@ -181,7 +188,10 @@ import ContainerInteractions from '../ContainerInteractions'
 import GroundInteractions from '../GroundInteractions'
 import ConversationInteractions from '../ConversationInteractions'
 import OriginalConversations, { type OriginalConversationPage } from '../OriginalConversations'
-import { originalCritterIsDead, originalCritterIsUnconscious } from '../../../shared/scripting/OriginalCritterConditions'
+import {
+  originalCritterIsDead,
+  originalCritterIsUnconscious,
+} from '../../../shared/scripting/OriginalCritterConditions'
 import { readOriginalSpellActorState, readOriginalSourceActorState } from '../OriginalSpellActorState'
 import type { ScriptedConversationEvent } from '../../../shared/ScriptedConversation'
 import OriginalConversationState, { type OriginalHealingServices } from '../OriginalConversationState'
@@ -517,7 +527,8 @@ import {
   type OriginalStartingInventoryEcsOptions,
 } from '../OriginalStartingInventoryEcs'
 import { originalStartupGoldGrid } from '../OriginalStartupGoldGrid'
-import Manager, { type InitialSpatialAcquisition } from '../../../shared/entity/Manager'
+import type Manager from '../../../shared/entity/Manager'
+import type { InitialSpatialAcquisition } from '../../../shared/entity/Manager'
 import AuthoritySectorPlacement from '../AuthoritySectorPlacement'
 import { loadReviewedWineDestruction } from '../ReviewedItemDestruction'
 import AuthorityEquipment from '../AuthorityEquipment'
@@ -611,7 +622,8 @@ import AuthorityOriginalSpellWorld, {
   readAuthorityOriginalAnimationView,
   readAuthorityOriginalNpcRunCasting,
 } from '../AuthorityOriginalSpellWorld'
-import AuthorityOriginalPcMotion, { type OriginalPcMotionFrameResult } from '../AuthorityOriginalPcMotion'
+import type AuthorityOriginalPcMotion from '../AuthorityOriginalPcMotion'
+import type { OriginalPcMotionFrameResult } from '../AuthorityOriginalPcMotion'
 import AuthorityOriginalNpcMotion, {
   readOriginalNpcMotionIdleCheckpoint,
   readAuthorityOriginalNpcCurrentAid,
@@ -861,7 +873,11 @@ import GameplayRuntime, {
 } from '../GameplayRuntime'
 import { OamodArchiveReader } from '../../../shared/modules/OamodArchive'
 import { RuntimeFlatBufferCache } from '../../../shared/cache/RuntimeFlatBufferCache'
-import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../../shared/modules/ModuleManifest'
+import {
+  parseModuleManifest,
+  resolveModuleLoadOrder,
+  type ModuleManifest,
+} from '../../../shared/modules/ModuleManifest'
 import { resolveUnifiedRulesProfile, type UnifiedRulesProfile } from '../UnifiedRulesProfile'
 import { parseTravelRules, type TravelRules } from '../../../shared/travel/Travel'
 import { bindAuthorityWorld, enrollAuthorityWorldMap } from '../AuthorityWorldScope'
@@ -891,7 +907,7 @@ import {
 } from '../../../shared/character/CharacterDisciplines'
 import AuthorityDialogueItemGifts from '../AuthorityDialogueItemGifts'
 import { applyOriginalDialogueMoney } from '../../trade/OriginalDialogueMoney'
-import { AuthorityServer } from '../AuthorityServer'
+import type { AuthorityServer } from '../AuthorityServer'
 import {
   ACTOR_ID,
   DEFAULT_STEP_DURATION_MS,
@@ -936,7 +952,8 @@ import {
   type TravelCommand,
 } from './support'
 
-export function _m_preparePartyDraft(_self: AuthorityServer, 
+export function _m_preparePartyDraft(
+  _self: AuthorityServer,
   party: PartySnapshot,
   draft: ScriptTransactionDraft,
   orders: readonly OriginalFollowerOrder[] = [],
@@ -1008,7 +1025,8 @@ export function _m__p_supportsNativeTempleMap(_self: AuthorityServer, map: Autho
   )
 }
 
-export function _m_preparePartyTravel(_self: AuthorityServer, 
+export function _m_preparePartyTravel(
+  _self: AuthorityServer,
   map: AuthorityMap,
   point: Position,
   off: Readonly<Record<string, boolean>>,
@@ -1275,7 +1293,10 @@ export function _m__p_npcHealingEpochWrites(_self: AuthorityServer, mapEpoch: nu
 export function _m_prepareActivation(_self: AuthorityServer, map: AuthorityMap): Transaction {
   if (_self._p_npcHealingQueue && map !== _self.map)
     throw new Error('Standalone healing profile does not support map travel')
-  if (_self.options.pcMotion && (!_self._p_supportsNativeTempleMap(_self.map) || !_self._p_supportsNativeTempleMap(map)))
+  if (
+    _self.options.pcMotion &&
+    (!_self._p_supportsNativeTempleMap(_self.map) || !_self._p_supportsNativeTempleMap(map))
+  )
     throw new Error('Controlled source PC travel does not support this map activation')
   const ai = _self.ais.get(map.id!)!,
     aiDoors = _self.aiDoorServices.get(map.id!)!
@@ -1345,10 +1366,27 @@ export async function _m_start(_self: AuthorityServer) {
       if (auth?.version !== PROTOCOL_VERSION) {
         code = 'VERSION_MISMATCH'
         message = 'Unsupported authority protocol version'
-      } else if (_self.hostPolicy.manifestHash && auth?.manifestHash !== _self.hostPolicy.manifestHash) {
-        code = 'MANIFEST_MISMATCH'
-        message = 'Client module manifest hash does not match the server'
-      } else if (tokenMatches(auth.token, _self.ownerToken)) {
+      } else if (_self.hostPolicy.manifestHash) {
+        const parsedClientMods =
+          auth?.activeMods !== undefined ? parseMultiplayerModSummariesStrict(auth.activeMods) : null
+        const modHandshake = evaluateMultiplayerModHandshake({
+          serverManifestHash: _self.hostPolicy.manifestHash,
+          baseManifestHash: _self.hostPolicy.baseManifestHash ?? _self.moduleManifestHash,
+          serverMods: _self.hostPolicy.activeMods,
+          clientManifestHash: typeof auth?.manifestHash === 'string' ? auth.manifestHash : null,
+          clientMods: parsedClientMods?.ok ? parsedClientMods.mods : undefined,
+          clientModsMalformed: parsedClientMods !== null && !parsedClientMods.ok,
+        })
+        if (!modHandshake.compatible) {
+          code = 'MANIFEST_MISMATCH'
+          message = modHandshake.message
+        }
+      }
+      if (code) {
+        const error = Object.assign(new Error(message), { data: { code } })
+        return next(error)
+      }
+      if (tokenMatches(auth.token, _self.ownerToken)) {
         socket.data.role = 'owner'
         socket.data.playerId = 'owner'
         socket.data.actorId = ACTOR_ID
@@ -1526,6 +1564,9 @@ export async function _m_start(_self: AuthorityServer) {
               mapId: _self.mapId,
               moduleName: _self.moduleManifest?.name ?? masterPolicy.moduleName,
               manifestHash: _self.hostPolicy.manifestHash ?? _self.moduleManifestHash,
+              activeMods: _self.hostPolicy.activeMods,
+              isMapOnlyModStack:
+                _self.hostPolicy.activeMods.length > 0 && _self.hostPolicy.activeMods.every(m => m.isMapOnly),
               allowObservers: _self.hostPolicy.allowObservers,
               pvpEnabled: _self.hostPolicy.pvpEnabled,
               friendlyFire: _self.hostPolicy.friendlyFire,
@@ -1622,13 +1663,21 @@ export function _m_onConnection(_self: AuthorityServer, socket: Socket) {
       acknowledge(_self.reject(null, 'VERSION_MISMATCH', 'Unsupported authority protocol version'))
       return
     }
-    if (
-      _self.hostPolicy.manifestHash &&
-      request.manifestHash !== undefined &&
-      request.manifestHash !== _self.hostPolicy.manifestHash
-    ) {
-      acknowledge(_self.reject(null, 'MANIFEST_MISMATCH', 'Client module manifest hash does not match the server'))
-      return
+    if (_self.hostPolicy.manifestHash && (request.manifestHash !== undefined || request.activeMods !== undefined)) {
+      const parsedJoinMods =
+        request.activeMods !== undefined ? parseMultiplayerModSummariesStrict(request.activeMods) : null
+      const joinModCheck = evaluateMultiplayerModHandshake({
+        serverManifestHash: _self.hostPolicy.manifestHash,
+        baseManifestHash: _self.hostPolicy.baseManifestHash ?? _self.moduleManifestHash,
+        serverMods: _self.hostPolicy.activeMods,
+        clientManifestHash: typeof request.manifestHash === 'string' ? request.manifestHash : null,
+        clientMods: parsedJoinMods?.ok ? parsedJoinMods.mods : undefined,
+        clientModsMalformed: parsedJoinMods !== null && !parsedJoinMods.ok,
+      })
+      if (!joinModCheck.compatible) {
+        acknowledge(_self.reject(null, 'MANIFEST_MISMATCH', joinModCheck.message))
+        return
+      }
     }
     _self._p_dialogueConnections.delete(socket)
     _self.merchants?.retire(socket)
@@ -2347,11 +2396,7 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
   if (explicitRun && !_self.options.pcMotion)
     return _self.reject(command.id, 'UNSUPPORTED_PC_MOTION_ACTION', 'Run requests are unavailable in this world')
   if (_self.options.pcMotion && pendingTravelId)
-    return _self.reject(
-      command.id,
-      'UNSUPPORTED_PC_MOTION_ACTION',
-      'Source PC Walk does not support travel approaches',
-    )
+    return _self.reject(command.id, 'UNSUPPORTED_PC_MOTION_ACTION', 'Source PC Walk does not support travel approaches')
   const [x, y] = target
   if (x < 0 || y < 0 || x >= _self.map.width * Sector.Width || y >= _self.map.height * Sector.Height) {
     return _self.reject(command.id, 'OUT_OF_BOUNDS', 'Destination is outside the map')
@@ -2451,17 +2496,18 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
         _self.gameplayRuntime!._touched = true
         _self._p_broadcastBetaSnapshots()
       } else {
-        return _self.reject(command.id, 'INSUFFICIENT_AP', 'Out of Action Points and Fatigue — press Enter to end your turn.')
+        return _self.reject(
+          command.id,
+          'INSUFFICIENT_AP',
+          'Out of Action Points and Fatigue — press Enter to end your turn.',
+        )
       }
     }
   }
   if (_self.options.pcMotion) return _self.beginNativeMovement(command, path, target, runRequested)
   const startedNow = performance.now()
   const preserveStride =
-    carryNextTile !== null &&
-    carryElapsedMs > 0 &&
-    path[1]![0] === carryNextTile[0] &&
-    path[1]![1] === carryNextTile[1]
+    carryNextTile !== null && carryElapsedMs > 0 && path[1]![0] === carryNextTile[0] && path[1]![1] === carryNextTile[1]
   // Authentic Arcanum.exe 1.0.7.4 (0x437990) Walk/Run cadence scaled by Speed/Dexterity:
   // Speed 8 -> 17 fps (580 ms/tile Walk, 290 ms/tile Run); Speed 10 -> 21 fps (470 ms/tile Walk, 235 ms/tile Run).
   // Preserves explicit test-fixture stepDurationMs (e.g. 1000ms) when not an oamod world.
@@ -2486,9 +2532,7 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
       }
     }
   }
-  const effectiveStepMs = _self.betaRunMode
-    ? Math.max(190, Math.round(baseWalkMs * 0.5))
-    : baseWalkMs
+  const effectiveStepMs = _self.betaRunMode ? Math.max(190, Math.round(baseWalkMs * 0.5)) : baseWalkMs
   _self.movement = {
     commandId: command.id,
     path,
@@ -2516,7 +2560,12 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
   }
 }
 
-export function _m_beginSourcePcLocationMove(_self: AuthorityServer, command: CommandBase, target: Position, runRequested: boolean) {
+export function _m_beginSourcePcLocationMove(
+  _self: AuthorityServer,
+  command: CommandBase,
+  target: Position,
+  runRequested: boolean,
+) {
   const world = _self.sourceSpellWorld,
     origin = position(_self.player)
   if (!world || !_self._p_pcLocationPlanningFactory || _self.movement)
@@ -2601,9 +2650,7 @@ export function _m_stagePcWalkRoute(_self: AuthorityServer, draft: ScriptTransac
       route.path.some(point => !Object.isFrozen(point) || !validPosition(point))
     )
       throw new Error('Source route metadata requires its immutable bounded native path')
-    const descriptors = new Map(
-        Reflect.ownKeys(route).map(key => [key, Object.getOwnPropertyDescriptor(route, key)!]),
-      ),
+    const descriptors = new Map(Reflect.ownKeys(route).map(key => [key, Object.getOwnPropertyDescriptor(route, key)!])),
       next = values.find(([object, key]) => object === route && key === 'index')
     return { route, descriptors, index: route.index, next: next ? next[2] : route.index }
   })
@@ -2669,7 +2716,10 @@ export function _m_pcWalkPublicationFault(_self: AuthorityServer, failure: unkno
   return _self.worldFault
 }
 
-export function _m_guardPcWalkPublication(_self: AuthorityServer, common: PreparedAuthoritySpatialMoves): PreparedAuthoritySpatialMoves {
+export function _m_guardPcWalkPublication(
+  _self: AuthorityServer,
+  common: PreparedAuthoritySpatialMoves,
+): PreparedAuthoritySpatialMoves {
   if (!_self.options.pcMotion) return common
   return Object.freeze({
     rollbackBarrier: true,
@@ -2723,7 +2773,8 @@ export function _m_assertSourceAnimationDraft(_self: AuthorityServer, draft: Scr
   _self.assertPcWalkDraft(draft)
 }
 
-export function _m_commitPcWalk(_self: AuthorityServer, 
+export function _m_commitPcWalk(
+  _self: AuthorityServer,
   prepare: (owner: AuthorityOriginalPcMotion, draft: ScriptTransactionDraft) => void,
   values: OwnWrite[],
 ): void {
@@ -2769,7 +2820,8 @@ export function _m_commitPcWalk(_self: AuthorityServer,
   }
 }
 
-export function _m_beginNativeMovement(_self: AuthorityServer, 
+export function _m_beginNativeMovement(
+  _self: AuthorityServer,
   command: CommandBase,
   path: Position[],
   target: Position,
@@ -2792,8 +2844,7 @@ export function _m_beginNativeMovement(_self: AuthorityServer,
         throw new Error('Source PC Walk route contains a nonadjacent segment')
       // Even source directions can cross each partial tile before the full
       // adjacent target. Admit all possible crossed cells against travel.
-      const cells: Position[] =
-        from[0] !== to[0] && from[1] !== to[1] ? [[from[0], to[1]], [to[0], from[1]], to] : [to]
+      const cells: Position[] = from[0] !== to[0] && from[1] !== to[1] ? [[from[0], to[1]], [to[0], from[1]], to] : [to]
       for (const cell of cells)
         if (_self.travel?.at(cell)) throw new Error('Source PC Walk route reaches an unsupported exit')
     }
@@ -2863,7 +2914,12 @@ export function _m_beginNativeMovement(_self: AuthorityServer,
   }
 }
 
-export function _m_interruptNativeMovement(_self: AuthorityServer, movement: Movement, code: string, message: string): boolean {
+export function _m_interruptNativeMovement(
+  _self: AuthorityServer,
+  movement: Movement,
+  code: string,
+  message: string,
+): boolean {
   if (_self.movement !== movement) return false
   if (!movement.native) throw new Error('Source interruption requires its genuine native route')
   _self.commitPcWalk(
@@ -2950,9 +3006,7 @@ export function _m_replanNativePcRoute(_self: AuthorityServer, movement: Movemen
         throw new Error('Source PC replan context changed')
     }
   review()
-  const path = planner
-    .findPath(new Location(current), new Location(goal))
-    .map((point): Position => [point.x, point.y])
+  const path = planner.findPath(new Location(current), new Location(goal)).map((point): Position => [point.x, point.y])
   review()
   if (path.length < 2 || path.length > PC_WALK_MAX_POINTS) return null
   if (!same(path[0]!, current) || !same(path[path.length - 1]!, goal))

@@ -3,12 +3,15 @@ import Component, { setComponentTemplate } from '@ember/component'
 import { action, computed } from '@ember/object'
 import type {
   EditorController,
+  EditorDayPhaseKind,
   EditorDockId,
+  EditorMapSettings,
   EditorPaletteBrush,
   EditorStateSnapshot,
   EditorTabId,
   EditorToolId,
   EditorViewOptions,
+  EditorWeatherKind,
 } from '@openarcanum/agate/browser'
 import template from './layout.hbs'
 
@@ -50,6 +53,17 @@ class WorldEditorComponent extends Component {
   newMapHeight = '2'
   showExportModal = false
   exportName = 'my-worlded-patch'
+  showMapSettingsModal = false
+  mapDisplayName = 'Untitled'
+  mapAreaId = '0'
+  mapStartX = '0'
+  mapStartY = '0'
+  mapOutdoorHex = '#ffffff'
+  mapIndoorHex = '#beb6a8'
+  mapDayPhase: EditorDayPhaseKind = 'day'
+  mapWeather: EditorWeatherKind = 'clear'
+  mapTorchPreview = false
+  mapDayNightCycle = true
 
   #unsubscribe?: () => void
   #onDocClick?: (e: MouseEvent) => void
@@ -534,6 +548,157 @@ class WorldEditorComponent extends Component {
   async confirmExportOamod(): Promise<void> {
     await this.controller?.exportOamod(this.exportName)
     this.set('showExportModal', false)
+  }
+
+  private static rgbToHex(rgb: readonly [number, number, number]): string {
+    const h = (n: number) =>
+      Math.max(0, Math.min(255, Math.round(n)))
+        .toString(16)
+        .padStart(2, '0')
+    return `#${h(rgb[0])}${h(rgb[1])}${h(rgb[2])}`
+  }
+
+  private static hexToRgb(hex: string): [number, number, number] {
+    const clean = hex.replace(/^#/, '')
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return [255, 255, 255]
+    return [
+      Number.parseInt(clean.slice(0, 2), 16),
+      Number.parseInt(clean.slice(2, 4), 16),
+      Number.parseInt(clean.slice(4, 6), 16),
+    ]
+  }
+
+  private buildPendingMapSettings(): EditorMapSettings {
+    return {
+      displayName: this.mapDisplayName.trim() || this.snapshot?.mapId || 'Untitled',
+      areaId: Math.max(0, Number.parseInt(this.mapAreaId, 10) || 0),
+      startLocation: [
+        Math.max(0, Number.parseInt(this.mapStartX, 10) || 0),
+        Math.max(0, Number.parseInt(this.mapStartY, 10) || 0),
+      ],
+      outdoorAmbientRgb: WorldEditorComponent.hexToRgb(this.mapOutdoorHex),
+      indoorAmbientRgb: WorldEditorComponent.hexToRgb(this.mapIndoorHex),
+      dayPhase: this.mapDayPhase,
+      weather: this.mapWeather,
+      torchLightPreview: this.mapTorchPreview,
+      dayNightCycle: this.mapDayNightCycle,
+    }
+  }
+
+  @action
+  openMapSettingsModal(): void {
+    this.set('openMenu', null)
+    const ms = this.snapshot?.mapSettings
+    if (ms) {
+      this.set('mapDisplayName', ms.displayName)
+      this.set('mapAreaId', String(ms.areaId))
+      this.set('mapStartX', String(ms.startLocation[0]))
+      this.set('mapStartY', String(ms.startLocation[1]))
+      this.set('mapOutdoorHex', WorldEditorComponent.rgbToHex(ms.outdoorAmbientRgb))
+      this.set('mapIndoorHex', WorldEditorComponent.rgbToHex(ms.indoorAmbientRgb))
+      this.set('mapDayPhase', ms.dayPhase)
+      this.set('mapWeather', ms.weather)
+      this.set('mapTorchPreview', ms.torchLightPreview)
+      this.set('mapDayNightCycle', ms.dayNightCycle)
+    }
+    this.set('showMapSettingsModal', true)
+  }
+
+  @action
+  closeMapSettingsModal(): void {
+    if (this.snapshot?.mapSettings) {
+      this.controller?.previewMapSettingsLive(this.snapshot.mapSettings)
+    }
+    this.set('showMapSettingsModal', false)
+  }
+
+  @action
+  updateMapSettingsField(
+    field:
+      | 'mapDisplayName'
+      | 'mapAreaId'
+      | 'mapStartX'
+      | 'mapStartY'
+      | 'mapOutdoorHex'
+      | 'mapIndoorHex'
+      | 'mapDayPhase'
+      | 'mapWeather',
+    e: Event,
+  ): void {
+    const val = (e.target as HTMLInputElement | HTMLSelectElement).value
+    if (field === 'mapDayPhase') {
+      if (val === 'dawn' || val === 'day' || val === 'dusk' || val === 'night' || val === 'dungeon') {
+        this.set('mapDayPhase', val)
+      }
+    } else if (field === 'mapWeather') {
+      if (val === 'clear' || val === 'overcast' || val === 'rain' || val === 'storm' || val === 'fog') {
+        this.set('mapWeather', val)
+      }
+    } else {
+      this.set(field, val)
+    }
+    this.controller?.previewMapSettingsLive(this.buildPendingMapSettings())
+  }
+
+  @action
+  toggleMapSettingsBool(field: 'mapTorchPreview' | 'mapDayNightCycle', e: Event): void {
+    this.set(field, (e.target as HTMLInputElement).checked)
+    this.controller?.previewMapSettingsLive(this.buildPendingMapSettings())
+  }
+
+  @action
+  setStartLocationFromCursor(): void {
+    const cur = this.snapshot?.cursorTile ?? [0, 0]
+    this.set('mapStartX', String(cur[0]))
+    this.set('mapStartY', String(cur[1]))
+  }
+
+  @action
+  applyLightingPreset(preset: 'noon' | 'dusk' | 'midnight-rain' | 'storm' | 'fog' | 'dungeon'): void {
+    if (preset === 'noon') {
+      this.set('mapOutdoorHex', '#ffffff')
+      this.set('mapIndoorHex', '#c8c0b4')
+      this.set('mapDayPhase', 'day')
+      this.set('mapWeather', 'clear')
+      this.set('mapTorchPreview', false)
+    } else if (preset === 'dusk') {
+      this.set('mapOutdoorHex', '#f4a261')
+      this.set('mapIndoorHex', '#b08968')
+      this.set('mapDayPhase', 'dusk')
+      this.set('mapWeather', 'clear')
+      this.set('mapTorchPreview', false)
+    } else if (preset === 'midnight-rain') {
+      this.set('mapOutdoorHex', '#4a628a')
+      this.set('mapIndoorHex', '#7f6a52')
+      this.set('mapDayPhase', 'night')
+      this.set('mapWeather', 'rain')
+      this.set('mapTorchPreview', true)
+    } else if (preset === 'storm') {
+      this.set('mapOutdoorHex', '#3b4d6b')
+      this.set('mapIndoorHex', '#6e5d4f')
+      this.set('mapDayPhase', 'night')
+      this.set('mapWeather', 'storm')
+      this.set('mapTorchPreview', true)
+    } else if (preset === 'fog') {
+      this.set('mapOutdoorHex', '#9eb3c2')
+      this.set('mapIndoorHex', '#8d99ae')
+      this.set('mapDayPhase', 'dawn')
+      this.set('mapWeather', 'fog')
+      this.set('mapTorchPreview', false)
+    } else {
+      this.set('mapOutdoorHex', '#2b2523')
+      this.set('mapIndoorHex', '#3d312a')
+      this.set('mapDayPhase', 'dungeon')
+      this.set('mapWeather', 'clear')
+      this.set('mapTorchPreview', true)
+    }
+    this.controller?.previewMapSettingsLive(this.buildPendingMapSettings())
+  }
+
+  @action
+  confirmMapSettings(): void {
+    this.controller?.updateMapSettings(this.buildPendingMapSettings())
+    this.set('showMapSettingsModal', false)
   }
 }
 

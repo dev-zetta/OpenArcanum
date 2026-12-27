@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { AUTHORITY_PROTOCOL_VERSION, type CombatModeKind } from '../../shared/AuthorityProtocol'
+import {
+  normalizeMultiplayerModSummaries,
+  type MultiplayerModSummary,
+} from '../../shared/modules/MultiplayerModHandshake'
 
 export const OPENARCANUM_GAME_ID = 'openarcanum' as const
 
@@ -47,6 +51,8 @@ export interface OpenArcanumDirectoryServer {
   readonly mapId: string
   readonly moduleName: string
   readonly manifestHash: string | null
+  readonly activeMods: readonly MultiplayerModSummary[]
+  readonly isMapOnlyModStack: boolean
   readonly allowObservers: boolean
   readonly pvpEnabled: boolean
   readonly friendlyFire: boolean
@@ -133,6 +139,8 @@ function normalizeServerEntry(raw: Record<string, unknown>): OpenArcanumDirector
     mapId: typeof metadata.mapId === 'string' && metadata.mapId ? metadata.mapId : 'Unknown',
     moduleName: typeof metadata.moduleName === 'string' && metadata.moduleName ? metadata.moduleName : 'Arcanum',
     manifestHash: typeof metadata.manifestHash === 'string' ? metadata.manifestHash : null,
+    activeMods: normalizeMultiplayerModSummaries(metadata.activeMods),
+    isMapOnlyModStack: metadata.isMapOnlyModStack === true,
     allowObservers: metadata.allowObservers !== false,
     pvpEnabled: metadata.pvpEnabled === true,
     friendlyFire: metadata.friendlyFire === true,

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import {
+  parseMultiplayerModSummariesStrict,
+  type MultiplayerModSummary,
+} from '../../shared/modules/MultiplayerModHandshake'
 import { normalizeMasterServerUrl } from './MasterDirectoryPublisher'
 
 export const MAX_DEDICATED_PLAYERS = 32 as const
@@ -54,6 +58,8 @@ export interface DedicatedHostPolicyInput {
   readonly masterEducator?: boolean
   readonly manualFollowerLeveling?: boolean
   readonly manifestHash?: string
+  readonly baseManifestHash?: string
+  readonly activeMods?: readonly MultiplayerModSummary[]
   readonly playerTokens?: Readonly<Record<string, string>>
   readonly masterServer?: DedicatedMasterServerInput
 }
@@ -72,6 +78,8 @@ export interface DedicatedHostPolicy {
   readonly masterEducator: boolean
   readonly manualFollowerLeveling: boolean
   readonly manifestHash: string | null
+  readonly baseManifestHash: string | null
+  readonly activeMods: readonly MultiplayerModSummary[]
   readonly playerTokens: ReadonlyMap<string, string>
   readonly masterServer: DedicatedMasterServerPolicy | null
   verifyPassword(candidate: unknown): boolean
@@ -135,6 +143,20 @@ export function createDedicatedHostPolicy(input: DedicatedHostPolicyInput = {}):
     }
     manifestHash = input.manifestHash
   }
+
+  let baseManifestHash: string | null = null
+  if (input.baseManifestHash !== undefined) {
+    if (typeof input.baseManifestHash !== 'string' || !SHA256_HEX.test(input.baseManifestHash)) {
+      throw new Error('baseManifestHash must be a lowercase 64-character SHA-256 hex digest')
+    }
+    baseManifestHash = input.baseManifestHash
+  }
+
+  const parsedMods = parseMultiplayerModSummariesStrict(input.activeMods ?? [])
+  if (!parsedMods.ok) {
+    throw new Error(`Invalid DedicatedHostPolicy.activeMods: ${parsedMods.error}`)
+  }
+  const activeMods = parsedMods.mods
 
   const playerTokens = new Map<string, string>()
   if (input.playerTokens !== undefined) {
@@ -294,6 +316,8 @@ export function createDedicatedHostPolicy(input: DedicatedHostPolicyInput = {}):
     masterEducator,
     manualFollowerLeveling,
     manifestHash,
+    baseManifestHash,
+    activeMods,
     playerTokens,
     masterServer,
     verifyPassword,

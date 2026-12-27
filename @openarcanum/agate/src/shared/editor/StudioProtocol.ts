@@ -107,6 +107,11 @@ export type StudioAuthorityRequest =
       readonly dialogueId: string
       readonly doc: Record<string, unknown>
     }
+  | {
+      readonly type: 'editor:update-map-settings'
+      readonly mapId: string
+      readonly settings: Record<string, unknown>
+    }
 
 export interface StudioStatusSnapshot {
   readonly studioMode: boolean

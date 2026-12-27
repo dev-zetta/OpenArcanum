@@ -200,6 +200,7 @@ export class EditorAuthorityService {
   private readonly deletedStockEntityIds = new Set<string>()
   private readonly liveDialogueOverrides = new Map<string, Record<string, unknown>>()
   private readonly liveDbOverrides = new Map<string, Record<string, unknown>>()
+  private readonly liveMapSettings = new Map<string, Record<string, unknown>>()
   private scriptHost: ModuleScriptHost | null = null
 
   constructor(server: AuthorityServer) {
@@ -294,6 +295,9 @@ export class EditorAuthorityService {
           this.liveDialogueOverrides.set(request.dialogueId, structuredClone(request.doc))
           return { ok: true, status: this.getStatusSnapshot() }
 
+        case 'editor:update-map-settings':
+          return this.updateLiveMapSettings(request.mapId, request.settings)
+
         default:
           return { ok: false, code: 'UNKNOWN_STUDIO_REQUEST', error: 'Unsupported Studio authority request' }
       }
@@ -305,6 +309,62 @@ export class EditorAuthorityService {
         status: this.getStatusSnapshot(),
       }
     }
+  }
+
+  getLiveMapSettings(mapId: string): Record<string, unknown> | undefined {
+    const found = this.liveMapSettings.get(mapId)
+    return found ? structuredClone(found) : undefined
+  }
+
+  private updateLiveMapSettings(mapId: unknown, rawSettings: unknown): StudioAuthorityReply {
+    if (
+      typeof mapId !== 'string' ||
+      mapId.trim().length < 1 ||
+      mapId.length > 128 ||
+      mapId.includes('..') ||
+      /[\x00-\x1f\x7f]/.test(mapId)
+    ) {
+      return { ok: false, code: 'INVALID_MAP_ID', error: 'Invalid mapId for editor:update-map-settings' }
+    }
+    const cleanMapId = mapId.trim()
+    if (!rawSettings || typeof rawSettings !== 'object' || Array.isArray(rawSettings)) {
+      return { ok: false, code: 'INVALID_MAP_SETTINGS', error: 'settings must be a plain object' }
+    }
+    if (!this.liveMapSettings.has(cleanMapId) && this.liveMapSettings.size >= 128) {
+      return { ok: false, code: 'MAP_SETTINGS_CAP_EXCEEDED', error: 'Exceeded 128 live map settings entries' }
+    }
+    const s = rawSettings as Record<string, unknown>
+    const clampByte = (v: unknown, def: number): number =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(255, Math.round(v))) : def
+    const parseRgb = (v: unknown, def: readonly [number, number, number]): [number, number, number] =>
+      Array.isArray(v) && v.length >= 3
+        ? [clampByte(v[0], def[0]), clampByte(v[1], def[1]), clampByte(v[2], def[2])]
+        : [def[0], def[1], def[2]]
+    const validPhases = new Set(['dawn', 'day', 'dusk', 'night', 'dungeon'])
+    const validWeather = new Set(['clear', 'overcast', 'rain', 'storm', 'fog'])
+    const startLoc = Array.isArray(s.startLocation) ? s.startLocation : [0, 0]
+    const cleanDisplayName =
+      typeof s.displayName === 'string' && s.displayName.trim().length > 0 && !/[\x00-\x1f\x7f]/.test(s.displayName)
+        ? s.displayName.trim().slice(0, 128)
+        : cleanMapId
+    const cleanAreaId =
+      typeof s.areaId === 'number' && Number.isFinite(s.areaId) ? Math.max(0, Math.min(99999, Math.trunc(s.areaId))) : 0
+    const validated: Record<string, unknown> = {
+      displayName: cleanDisplayName,
+      areaId: cleanAreaId,
+      startLocation: [
+        Math.max(0, Math.min(65535, Math.trunc(Number(startLoc[0]) || 0))),
+        Math.max(0, Math.min(65535, Math.trunc(Number(startLoc[1]) || 0))),
+      ],
+      outdoorAmbientRgb: parseRgb(s.outdoorAmbientRgb, [255, 255, 255]),
+      indoorAmbientRgb: parseRgb(s.indoorAmbientRgb, [200, 192, 180]),
+      dayPhase: typeof s.dayPhase === 'string' && validPhases.has(s.dayPhase) ? s.dayPhase : 'day',
+      weather: typeof s.weather === 'string' && validWeather.has(s.weather) ? s.weather : 'clear',
+      torchLightPreview: Boolean(s.torchLightPreview),
+      dayNightCycle: s.dayNightCycle === undefined ? true : Boolean(s.dayNightCycle),
+    }
+    this.liveMapSettings.set(cleanMapId, validated)
+    return { ok: true, status: this.getStatusSnapshot() }
   }
 
   private async setSimMode(mode: StudioSimMode): Promise<StudioAuthorityReply> {

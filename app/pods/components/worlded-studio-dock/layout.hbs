@@ -58,6 +58,9 @@
               <input type="number" class="oa-we-input" style="max-width:96px;margin-left:auto;" value={{this.cloneNewProtoId}} title="New Cloned Prototype ID" {{on "input" (fn this.updateTextField "cloneNewProtoId")}} />
               <button type="button" class="oa-we-btn" {{on "click" this.cloneCurrentPrototype}}>⧉ Clone Prototype</button>
             {{/if}}
+            {{#if this.isDbSoundSchemes}}
+              <button type="button" class="oa-we-btn" style="margin-left:auto;" {{on "click" this.auditionSelectedSoundScheme}}>▶ Audition Scheme</button>
+            {{/if}}
             <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.saveDbSparseOverride}}>💾 Save Sparse Override</button>
             <button type="button" class="oa-we-btn" {{on "click" this.revertDbOverrideToVanilla}}>↺ Revert to Vanilla</button>
           </div>
@@ -233,6 +236,23 @@
             <label class="oa-we-lbl">Frames / Strip <input type="number" min="1" max="64" class="oa-we-input" value={{this.spriteFrameCount}} {{on "input" (fn this.updateTextField "spriteFrameCount")}} /></label>
           </div>
           <label class="oa-we-lbl">PNG Sprite Sheet <input type="file" accept="image/png" class="oa-we-input" {{on "change" this.onPngFileSelected}} /></label>
+          <div class="oa-we-actions-row" style="gap:6px;margin:6px 0;">
+            <span class="oa-we-muted">Pivot Presets:</span>
+            <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.applyPivotPreset "prop-bottom")}}>Bottom-Center Prop</button>
+            <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.applyPivotPreset "ground-tile")}}>Ground Tile (39, 39)</button>
+            <button type="button" class="oa-we-mini-btn" {{on "click" (fn this.applyPivotPreset "center")}}>Center 50%</button>
+            {{#if this.spritePreviewDimensions}}<small class="oa-we-muted" style="margin-left:auto;">{{this.spritePreviewDimensions}}</small>{{/if}}
+          </div>
+          <canvas
+            width="440"
+            height="190"
+            data-we-pivot-canvas="true"
+            style="display:block;width:100%;max-width:440px;height:190px;border:1px solid #334155;border-radius:4px;cursor:crosshair;margin-bottom:8px;"
+            {{on "mousedown" this.onPivotCanvasDown}}
+            {{on "mousemove" this.onPivotCanvasMove}}
+            {{on "mouseup" this.onPivotCanvasUp}}
+            {{on "mouseleave" this.onPivotCanvasUp}}
+          ></canvas>
           <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.importCustomSprite}}>📥 Pack Stage.json + Sprite.png into Active Mod</button>
         {{else if this.isAssetPortrait}}
           <label class="oa-we-lbl">Portrait Identifier <input type="text" class="oa-we-input" value={{this.portraitIdInput}} {{on "input" (fn this.updateTextField "portraitIdInput")}} /></label>
@@ -252,7 +272,14 @@
             <label class="oa-we-lbl">Volume (0–100) <input type="number" min="0" max="100" class="oa-we-input" value={{this.soundVolume}} {{on "input" (fn this.updateTextField "soundVolume")}} /></label>
           </div>
           <label class="oa-we-lbl">Audio File (.ogg / .wav) <input type="file" accept=".ogg,.wav,audio/*" class="oa-we-input" {{on "change" this.onAudioFileSelected}} /></label>
-          <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.importCustomAudio}}>📥 Import Audio &amp; Register Sound Scheme</button>
+          <div class="oa-we-actions-row" style="gap:8px;margin-top:6px;">
+            {{#if this.isAudioPreviewPlaying}}
+              <button type="button" class="oa-we-btn" data-we-audio-stop="true" {{on "click" this.stopAudioPreview}}>⏹ Stop Preview</button>
+            {{else}}
+              <button type="button" class="oa-we-btn" data-we-audio-preview="true" {{on "click" this.previewPendingAudio}}>▶ Preview Audio</button>
+            {{/if}}
+            <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.importCustomAudio}}>📥 Import Audio &amp; Register Sound Scheme</button>
+          </div>
         {{/if}}
       </div>
     {{/if}}

@@ -34,7 +34,11 @@ import Light from './Light'
 import Sprite from './Sprite'
 import RoofLayer from './RoofLayer'
 import { SpellVfxManager } from './render/SpellVfxShaders'
-import { WeatherAtmosphereOverlay } from './render/WeatherAtmosphereShader'
+import {
+  WeatherAtmosphereOverlay,
+  type AtmospherePhaseKind,
+  type AtmosphereWeatherKind,
+} from './render/WeatherAtmosphereShader'
 import { invalidateWorldPropAtlasOverride } from './WorldPropAtlasRuntime'
 import { GroundTileAtlasManager, SectorFloorMesh, type InstancedGroundTelemetry } from './render/InstancedGroundFloor'
 import LightLayer, { lightRGB } from './LightLayer'
@@ -1000,7 +1004,10 @@ export default class Scene {
     lll(`Placing to scene: ${map.path}`)
     this.mapRoofs ||= new Map()
     this.renderedSectors ||= new WeakSet()
-    if (this.activeMap && this.activeMap !== map) this.retireMap(this.activeMap, this.client.player)
+    if (this.activeMap && this.activeMap !== map) {
+      this.editorBrushTextureCache.clear()
+      this.retireMap(this.activeMap, this.client.player)
+    }
     const preserveDualAmbient =
       this.activeMap === map && this.lightLayer?.dualAmbient ? this.lastDualAmbientPair : undefined
     if (this.lightLayer) this.lightLayer.destroy()
@@ -1570,6 +1577,145 @@ export default class Scene {
     return updated
   }
 
+  private readonly editorBrushTextureCache = new Map<string, Promise<import('pixi.js').Texture | null>>()
+
+  /**
+   * Resolves a preview texture for WorldEd Studio's translucent cursor ghost brush
+   * without duplicating GPU texture loads on pointer move.
+   */
+  resolveEditorBrushPreviewTexture(spec: {
+    readonly kind: string
+    readonly subType?: string
+    readonly resourcePath?: string
+    readonly rotation?: number
+    readonly roofPiece?: number
+  }): Promise<import('pixi.js').Texture | null> {
+    const resourcePath = spec.resourcePath?.trim()
+    if (!resourcePath) return Promise.resolve(null)
+    const rotNames = ['North', 'NorthEast', 'East', 'SouthEast', 'South', 'SouthWest', 'West', 'NorthWest']
+    const stageName = rotNames[(((spec.rotation ?? 0) % 8) + 8) % 8] ?? 'North'
+    const typeName =
+      spec.kind === 'tile'
+        ? resourcePath.toLowerCase().includes('/facade/')
+          ? 'Facade'
+          : 'Tile'
+        : spec.kind === 'roof'
+          ? 'Roof'
+          : spec.subType === 'Wall'
+            ? 'Wall'
+            : spec.subType === 'Portal'
+              ? 'Portal'
+              : spec.subType === 'Npc'
+                ? 'Critter'
+                : spec.subType === 'Container'
+                  ? 'Container'
+                  : spec.subType === 'Scenery' || spec.subType === 'Trap'
+                    ? 'Scenery'
+                    : 'Item'
+    const frameIndex = spec.kind === 'roof' ? Math.max(0, Math.min(12, spec.roofPiece ?? 0)) : 0
+    const cacheKey = `${typeName}|${resourcePath}|${stageName}|${frameIndex}`
+    const cached = this.editorBrushTextureCache.get(cacheKey)
+    if (cached) return cached
+
+    const loadPromise = (async (): Promise<import('pixi.js').Texture | null> => {
+      let temp: Sprite | null = null
+      try {
+        temp = new Sprite(this)
+        const rawId =
+          typeName === 'Wall'
+            ? (0x10000000 | (((spec.rotation ?? 0) & 7) << 11)) >>> 0
+            : typeName === 'Portal'
+              ? (0x30000000 | (((spec.rotation ?? 0) & 7) << 11)) >>> 0
+              : typeName === 'Roof'
+                ? 0xa0000000
+                : undefined
+        await temp.load(
+          {
+            type: typeName,
+            artIdentityVersion: 1,
+            resourcePath,
+            stage:
+              typeName === 'Wall' ||
+              typeName === 'Portal' ||
+              typeName === 'Roof' ||
+              typeName === 'Tile' ||
+              typeName === 'Facade'
+                ? 'North'
+                : stageName,
+            frame: frameIndex,
+            palette: 0,
+            ...(rawId !== undefined ? { rawId } : {}),
+          },
+          frameIndex,
+        )
+        const tex = temp.iso.texture
+        const valid = tex && tex !== PIXI.Texture.EMPTY ? tex : null
+        if (!valid) this.editorBrushTextureCache.delete(cacheKey)
+        return valid
+      } catch {
+        this.editorBrushTextureCache.delete(cacheKey)
+        return null
+      } finally {
+        if (temp && !temp.iso.destroyed) temp.iso.destroy()
+      }
+    })()
+    if (this.editorBrushTextureCache.size >= 256) {
+      const oldestKey = this.editorBrushTextureCache.keys().next().value
+      if (oldestKey !== undefined) this.editorBrushTextureCache.delete(oldestKey)
+    }
+    this.editorBrushTextureCache.set(cacheKey, loadPromise)
+    return loadPromise
+  }
+
+  clearEditorBrushTextureCache(): void {
+    this.editorBrushTextureCache.clear()
+  }
+
+  /**
+   * Live-updates ambient outdoor/indoor map lighting and procedural WebGPU weather atmosphere
+   * in WorldEd Studio's Map Settings & Lighting Wizard.
+   */
+  applyEditorMapAtmosphere(settings: {
+    readonly outdoorAmbientRgb: readonly [number, number, number]
+    readonly indoorAmbientRgb: readonly [number, number, number]
+    readonly dayPhase: AtmospherePhaseKind
+    readonly weather: AtmosphereWeatherKind
+    readonly torchLightPreview: boolean
+  }): void {
+    const clampByte = (v: number) => Math.max(0, Math.min(255, Math.round(v)))
+    const outR = clampByte(settings.outdoorAmbientRgb[0])
+    const outG = clampByte(settings.outdoorAmbientRgb[1])
+    const outB = clampByte(settings.outdoorAmbientRgb[2])
+    const inR = clampByte(settings.indoorAmbientRgb[0])
+    const inG = clampByte(settings.indoorAmbientRgb[1])
+    const inB = clampByte(settings.indoorAmbientRgb[2])
+
+    if (this.lightLayer && !this.lightLayer.destroyed) {
+      if (this.lightLayer.dualAmbient) {
+        this.lightLayer.setAmbientPair({
+          outdoor: (outR << 16) | (outG << 8) | outB,
+          indoor: (inR << 16) | (inG << 8) | inB,
+        })
+      } else {
+        this.lightLayer.setAmbient([outR, outG, outB])
+      }
+      this.lightLayer.update()
+      this.syncInstancedGroundLighting()
+    }
+
+    const overlay = this.ensureWeatherOverlay()
+    if (overlay) {
+      const screen = this.pixi?.screen
+      overlay.configure({
+        phase: settings.dayPhase,
+        weather: settings.weather,
+        torchActive: settings.torchLightPreview,
+        screenWidth: screen?.width ?? 800,
+        screenHeight: screen?.height ?? 600,
+      })
+    }
+  }
+
   /**
    * Renders or moves a live isometric WorldEd entity marker/sprite inside `activeMap.objectGroup`
    * immediately upon placement, drag-move, or rotation in Studio Mode.
@@ -1584,19 +1730,28 @@ export default class Scene {
       readonly offsetX?: number
       readonly offsetY?: number
       readonly rotation?: number
+      readonly resourcePath?: string
     },
   ): void {
     const map = this.activeMap
     const targetGroup = map?.objectGroup ?? this.renderer?.stage
     if (!targetGroup) return
 
-    let marker = this.editorOverlaySprites.get(entityId)
+    type TaggedMarker = Container & {
+      _gfx?: InstanceType<typeof PIXI.Graphics>
+      _label?: InstanceType<typeof PIXI.Text>
+      _artKey?: string
+      _artPreview?: InstanceType<typeof PIXI.Sprite>
+    }
+
+    let marker = this.editorOverlaySprites.get(entityId) as TaggedMarker | undefined
     if (!marker || marker.destroyed) {
-      marker = new PIXI.Container()
+      marker = new PIXI.Container() as TaggedMarker
       marker.label = `worlded-entity-${entityId}`
       marker.eventMode = 'none'
       const gfx = new PIXI.Graphics()
       marker.addChild(gfx)
+      marker._gfx = gfx
       const txt = new PIXI.Text({
         text: spec.label,
         style: {
@@ -1608,6 +1763,7 @@ export default class Scene {
       })
       txt.anchor.set(0.5, 1.4)
       marker.addChild(txt)
+      marker._label = txt
       targetGroup.addChild(marker)
       this.editorOverlaySprites.set(entityId, marker)
     } else if (marker.parent !== targetGroup) {
@@ -1623,8 +1779,8 @@ export default class Scene {
       Scenery: 0x14b8a6,
     }
     const color = paletteByType[spec.subType] ?? 0x38bdf8
-    const gfx = marker.children[0] as InstanceType<typeof PIXI.Graphics> | undefined
-    if (gfx) {
+    const gfx = marker._gfx
+    if (gfx && !gfx.destroyed) {
       gfx.clear()
       // Isometric footprint + vertical pillar + facing indicator
       gfx.moveTo(0, -14)
@@ -1642,8 +1798,8 @@ export default class Scene {
       gfx.lineTo(Math.cos(rotRad) * 24, Math.sin(rotRad) * 14)
       gfx.stroke({ color: 0xfef08a, width: 2.2, alpha: 1 })
     }
-    const labelNode = marker.children[1] as InstanceType<typeof PIXI.Text> | undefined
-    if (labelNode && labelNode.text !== spec.label) {
+    const labelNode = marker._label
+    if (labelNode && !labelNode.destroyed && labelNode.text !== spec.label) {
       labelNode.text = spec.label
     }
 
@@ -1651,6 +1807,35 @@ export default class Scene {
     const wy = (spec.tileX + spec.tileY) * Sector.TileHeightHalf + (spec.offsetY ?? 0)
     marker.position.set(wx, wy)
     marker.zIndex = (spec.tileX + spec.tileY) * 100 + 50
+
+    if (spec.resourcePath) {
+      const tagged = marker
+      const nextKey = `${spec.subType}|${spec.resourcePath}|${spec.rotation ?? 0}`
+      if (tagged._artKey !== nextKey) {
+        tagged._artKey = nextKey
+        void this.resolveEditorBrushPreviewTexture({
+          kind: 'prototype',
+          subType: spec.subType,
+          resourcePath: spec.resourcePath,
+          rotation: spec.rotation ?? 0,
+        })
+          .then(tex => {
+            if (!tex || marker.destroyed || tagged._artKey !== nextKey) return
+            if (!tagged._artPreview || tagged._artPreview.destroyed) {
+              const art = new PIXI.Sprite(tex)
+              art.eventMode = 'none'
+              marker.addChildAt(art, Math.min(1, marker.children.length))
+              tagged._artPreview = art
+            } else {
+              tagged._artPreview.texture = tex
+            }
+            const anchor = tex.defaultAnchor ?? { x: 0.5, y: 0.85 }
+            tagged._artPreview.anchor.set(anchor.x, anchor.y)
+          })
+          .catch(() => {})
+      }
+    }
+
     if (targetGroup.sortableChildren) targetGroup.sortChildren()
   }
 

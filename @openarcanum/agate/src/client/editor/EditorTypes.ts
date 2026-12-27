@@ -21,6 +21,39 @@ export type EditorToolId =
 
 export type EditorProjectionMode = 'isometric' | 'top-down'
 
+export type EditorWeatherKind = 'clear' | 'overcast' | 'rain' | 'storm' | 'fog'
+
+export type EditorDayPhaseKind = 'dawn' | 'day' | 'dusk' | 'night' | 'dungeon'
+
+export interface EditorMapSettings {
+  readonly displayName: string
+  readonly areaId: number
+  readonly startLocation: readonly [number, number]
+  readonly outdoorAmbientRgb: readonly [number, number, number]
+  readonly indoorAmbientRgb: readonly [number, number, number]
+  readonly dayPhase: EditorDayPhaseKind
+  readonly weather: EditorWeatherKind
+  readonly torchLightPreview: boolean
+  readonly dayNightCycle: boolean
+}
+
+export function createDefaultMapSettings(
+  mapId = 'Untitled',
+  startLocation: readonly [number, number] = [0, 0],
+): EditorMapSettings {
+  return {
+    displayName: mapId,
+    areaId: 0,
+    startLocation: [startLocation[0], startLocation[1]],
+    outdoorAmbientRgb: [255, 255, 255],
+    indoorAmbientRgb: [190, 182, 168],
+    dayPhase: 'day',
+    weather: 'clear',
+    torchLightPreview: false,
+    dayNightCycle: true,
+  }
+}
+
 export interface EditorViewOptions {
   tiles: boolean
   roofs: boolean
@@ -129,6 +162,7 @@ export interface EditorStateSnapshot {
   readonly activeModName: string | null
   readonly mapId: string
   readonly availableMaps: readonly string[]
+  readonly mapSettings: Readonly<EditorMapSettings>
   readonly activeTab: EditorTabId
   readonly activeDock: EditorDockId
   readonly activeTool: EditorToolId
