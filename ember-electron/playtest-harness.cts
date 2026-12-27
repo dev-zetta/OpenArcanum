@@ -45,13 +45,27 @@ const DEFAULT_TRACE_CATEGORIES = [
   'disabled-by-default-v8.cpu_profiler',
 ]
 
+class BadRequestError extends Error {}
+
 function sanitizePathInside(rootDir: string, candidate: string): string {
   const resolvedRoot = path.resolve(rootDir)
-  const normalized = candidate.replace(/^(?:\.\/)?local-data\/research\/+/, '')
-  const resolved = path.resolve(resolvedRoot, normalized)
-  const rel = path.relative(resolvedRoot, resolved)
-  if (rel.startsWith('..') || path.isAbsolute(rel)) {
-    throw new Error(`Output path must reside inside ${resolvedRoot}`)
+  fs.mkdirSync(resolvedRoot, { recursive: true })
+  const realRoot = fs.realpathSync(resolvedRoot)
+  const normalized = candidate.replace(/^(?:\.\/)?local-data\/research\/+/, '').replaceAll('\\', '/')
+  const resolved = path.resolve(realRoot, normalized)
+  const rel = path.relative(realRoot, resolved)
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new BadRequestError(`Output path must reside inside ${realRoot}`)
+  }
+  // Reject symlinks along any existing path component inside realRoot
+  if (rel) {
+    let probe = realRoot
+    for (const seg of rel.split(path.sep)) {
+      probe = path.join(probe, seg)
+      if (fs.existsSync(probe) && fs.lstatSync(probe).isSymbolicLink()) {
+        throw new BadRequestError(`Refusing symlinked path inside ${realRoot}`)
+      }
+    }
   }
   return resolved
 }
@@ -62,12 +76,19 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array)
     total += buf.byteLength
-    if (total > 1024 * 1024) throw new Error('Request body exceeds 1 MiB limit')
+    if (total > 1024 * 1024) throw new BadRequestError('Request body exceeds 1 MiB limit')
     chunks.push(buf)
   }
   if (chunks.length === 0) return {}
-  const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch (err) {
+    throw new BadRequestError(`Invalid JSON request body: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new BadRequestError('Request body must be a JSON object')
+  }
   return parsed as Record<string, unknown>
 }
 
@@ -2014,18 +2035,29 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
         return
       }
 
-      if (route === 'POST /screenshot') {
-        const body = await readJsonBody(req)
-        const subDir = typeof body.outDir === 'string' && body.outDir.trim() ? body.outDir.trim() : 'playtest-captures'
-        const filename =
+      const captureViewportPng = async (
+        defaultOutDir: string,
+        body: Record<string, unknown>,
+      ): Promise<{ status: number; payload: Record<string, unknown> }> => {
+        const subDir = typeof body.outDir === 'string' && body.outDir.trim() ? body.outDir.trim() : defaultOutDir
+        const rawName =
           typeof body.filename === 'string' && body.filename.trim() ? body.filename.trim() : `shot-${Date.now()}.png`
-        if (!/^[A-Za-z0-9._-]+$/.test(filename)) {
-          sendJson(res, 400, { ok: false, error: 'Invalid screenshot filename' })
-          return
+        if (!/^[A-Za-z0-9._-]{1,128}$/.test(rawName) || rawName === '.' || rawName === '..') {
+          return { status: 400, payload: { ok: false, error: 'Invalid screenshot filename' } }
         }
+        const normalizedName = /\.png$/i.test(rawName) ? `${rawName.slice(0, -4)}.png` : `${rawName}.png`
         const dirPath = sanitizePathInside(researchRoot, subDir)
         fs.mkdirSync(dirPath, { recursive: true })
-        const outFile = path.join(dirPath, filename.endsWith('.png') ? filename : `${filename}.png`)
+        const realDir = fs.realpathSync(dirPath)
+        const realResearchRoot = fs.realpathSync(researchRoot)
+        const dirRel = path.relative(realResearchRoot, realDir)
+        if (dirRel === '..' || dirRel.startsWith(`..${path.sep}`) || path.isAbsolute(dirRel)) {
+          return { status: 400, payload: { ok: false, error: 'Screenshot output directory escapes research root' } }
+        }
+        const outFile = path.join(realDir, normalizedName)
+        if (fs.existsSync(outFile) && fs.lstatSync(outFile).isSymbolicLink()) {
+          return { status: 400, payload: { ok: false, error: 'Refusing to overwrite symlinked screenshot target' } }
+        }
         const { contents } = requireContents()
         await new Promise(resolve => setTimeout(resolve, 140))
         let png: Buffer
@@ -2041,31 +2073,112 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           width = size.width
           height = size.height
         } catch {
-          // Fallback when X11 DPMS blanks the physical display surface on visible (--show) windows:
-          // capture directly from Chromium Blink/Viz via CDP Page.captureScreenshot (fromSurface: false).
-          const wasAttached = contents.debugger.isAttached()
+          const { contents: liveContents } = requireContents()
+          const wasAttached = liveContents.debugger.isAttached()
           try {
-            if (!wasAttached) contents.debugger.attach('1.3')
-            const cdpShot = (await contents.debugger.sendCommand('Page.captureScreenshot', {
+            if (!wasAttached) liveContents.debugger.attach('1.3')
+            const cdpShot = (await liveContents.debugger.sendCommand('Page.captureScreenshot', {
               format: 'png',
               fromSurface: false,
             })) as { data: string }
             png = Buffer.from(cdpShot.data, 'base64')
             const winSize = options.getWindow()?.getContentSize()
             if (winSize && winSize.length >= 2) {
-              width = winSize[0]!
-              height = winSize[1]!
+              width = winSize[0] ?? 1280
+              height = winSize[1] ?? 900
             }
           } finally {
-            if (!wasAttached && contents.debugger.isAttached()) {
+            if (!wasAttached && liveContents.debugger.isAttached()) {
               try {
-                contents.debugger.detach()
+                liveContents.debugger.detach()
               } catch {}
             }
           }
         }
-        fs.writeFileSync(outFile, png)
-        sendJson(res, 200, { ok: true, path: outFile, bytes: png.byteLength, width, height })
+        const tmpOut = `${outFile}.${process.pid}.${Date.now()}.tmp`
+        await fs.promises.writeFile(tmpOut, png)
+        await fs.promises.rename(tmpOut, outFile)
+        return { status: 200, payload: { ok: true, path: outFile, bytes: png.byteLength, width, height } }
+      }
+
+      if (route === 'POST /screenshot') {
+        const body = await readJsonBody(req)
+        const shot = await captureViewportPng('playtest-captures', body)
+        sendJson(res, shot.status, shot.payload)
+        return
+      }
+
+      if (route === 'POST /worlded') {
+        const body = await readJsonBody(req)
+        const tool = typeof body.tool === 'string' ? body.tool.trim() : ''
+        if (!tool) {
+          sendJson(res, 400, { ok: false, error: 'Missing required string field: tool' })
+          return
+        }
+        if (
+          body.arguments !== undefined &&
+          (!body.arguments || typeof body.arguments !== 'object' || Array.isArray(body.arguments))
+        ) {
+          sendJson(res, 400, { ok: false, error: 'arguments must be a JSON object' })
+          return
+        }
+        const toolArgs: Record<string, unknown> = body.arguments
+          ? { ...(body.arguments as Record<string, unknown>) }
+          : {}
+        delete toolArgs.confinedArchivePath
+
+        if (tool === 'screenshot') {
+          const shot = await captureViewportPng('worlded-captures', toolArgs)
+          sendJson(res, shot.status, shot.payload)
+          return
+        }
+
+        // Confine import-package archive paths strictly inside <projectRoot>/local-data/ on the Node host.
+        if (tool === 'mod' && toolArgs.action === 'import-package') {
+          const rawArchive = typeof toolArgs.archivePath === 'string' ? toolArgs.archivePath.trim() : ''
+          if (!rawArchive || !/\.oamod$/i.test(rawArchive)) {
+            sendJson(res, 400, { ok: false, error: 'import-package requires a .oamod archivePath inside local-data/' })
+            return
+          }
+          const localDataRoot = path.join(options.projectRoot, 'local-data')
+          const confined = sanitizePathInside(localDataRoot, rawArchive.replace(/^(?:\.\/)?local-data\/+/, ''))
+          if (!fs.existsSync(confined) || !fs.lstatSync(confined).isFile()) {
+            sendJson(res, 404, { ok: false, error: `Mod archive not found inside local-data: ${rawArchive}` })
+            return
+          }
+          toolArgs.confinedArchivePath = confined
+        }
+
+        const { contents } = requireContents()
+        const rawJson = (await contents.executeJavaScript(`(async () => {
+          const ctrl = globalThis.__OPENARCANUM_WORLDED__;
+          const tool = ${JSON.stringify(tool)};
+          const args = ${JSON.stringify(toolArgs)};
+          if (!ctrl || typeof ctrl.executeAutomationTool !== 'function') {
+            if (tool === 'status') {
+              return JSON.stringify({
+                ok: true,
+                inGame: false,
+                editorReady: false,
+                hint: 'WorldEd controller attaches once an in-game map is loaded (run playtest_start_game first).',
+              });
+            }
+            return JSON.stringify({
+              ok: false,
+              httpStatus: 409,
+              error: 'WorldEd controller is not attached yet — load an in-game map first (e.g. playtest_start_game).',
+            });
+          }
+          const out = await ctrl.executeAutomationTool(tool, args);
+          return JSON.stringify(out);
+        })()`)) as string
+
+        const result = JSON.parse(rawJson) as Record<string, unknown>
+        const httpStatus =
+          typeof result?.httpStatus === 'number' && Number.isInteger(result.httpStatus)
+            ? Number(result.httpStatus)
+            : 200
+        sendJson(res, httpStatus, result)
         return
       }
 
@@ -2293,7 +2406,8 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
 
       sendJson(res, 404, { ok: false, error: `Unknown playtest route: ${route}` })
     })().catch(error => {
-      sendJson(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) })
+      const status = error instanceof BadRequestError ? 400 : 500
+      sendJson(res, status, { ok: false, error: error instanceof Error ? error.message : String(error) })
     })
   })
 

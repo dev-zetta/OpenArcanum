@@ -98,13 +98,37 @@ export const PERFETTO_SQL_PRESETS: Readonly<Record<string, string>> = {
   `,
 }
 
+const ALLOWED_PLAYTEST_HOSTS = new Set(['127.0.0.1', '::1', '[::1]'])
+
 export function readSessionFile(sessionFile = DEFAULT_SESSION_FILE): PlaytestSessionInfo | null {
   try {
     if (!fs.existsSync(sessionFile)) return null
+    const st = fs.lstatSync(sessionFile)
+    if (!st.isFile() || st.isSymbolicLink() || st.size > 65536) return null
     const parsed = JSON.parse(fs.readFileSync(sessionFile, 'utf8')) as PlaytestSessionInfo
-    if (!parsed || typeof parsed.port !== 'number' || typeof parsed.token !== 'string') return null
-    return parsed
-  } catch {
+    if (!parsed || typeof parsed !== 'object') return null
+    const host = String(parsed.host ?? '127.0.0.1')
+      .trim()
+      .toLowerCase()
+    if (!ALLOWED_PLAYTEST_HOSTS.has(host)) {
+      throw new Error(`Refusing non-loopback playtest session host "${String(parsed.host)}" in ${sessionFile}`)
+    }
+    if (
+      typeof parsed.port !== 'number' ||
+      !Number.isInteger(parsed.port) ||
+      parsed.port < 1 ||
+      parsed.port > 65535 ||
+      typeof parsed.token !== 'string' ||
+      !parsed.token.trim()
+    ) {
+      return null
+    }
+    return {
+      ...parsed,
+      host: host === '[::1]' ? '::1' : host,
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('non-loopback')) throw err
     return null
   }
 }
@@ -119,8 +143,10 @@ export async function callPlaytestApi(
   if (!session) {
     throw new Error(`No active playtest session at ${sessionFile}. Run 'launch' first.`)
   }
-  const res = await fetch(`http://${session.host}:${session.port}${endpoint}`, {
+  const urlHost = session.host === '::1' ? '[::1]' : session.host
+  const res = await fetch(`http://${urlHost}:${session.port}${endpoint}`, {
     method,
+    signal: AbortSignal.timeout(30_000),
     headers: {
       Authorization: `Bearer ${session.token}`,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -418,6 +444,8 @@ async function cliMain(): Promise<void> {
       xy: { type: 'string' },
       'out-dir': { type: 'string' },
       name: { type: 'string' },
+      tool: { type: 'string' },
+      args: { type: 'string' },
       fps: { type: 'string' },
       'max-duration': { type: 'string' },
       recording: { type: 'string' },
@@ -1020,6 +1048,33 @@ async function cliMain(): Promise<void> {
     case 'stop':
       result = await stopPlaytestSession()
       break
+    case 'worlded': {
+      if (values.tool !== undefined && (typeof values.tool !== 'string' || !values.tool.trim())) {
+        throw new Error('--tool requires a non-empty WorldEd tool name (e.g. status, toggle, catalog, paint_terrain)')
+      }
+      const worldedTool = typeof values.tool === 'string' ? values.tool.trim() : 'status'
+      let parsedArgs: Record<string, unknown> = {}
+      if (values.args !== undefined) {
+        if (typeof values.args !== 'string' || !values.args.trim()) {
+          throw new Error('--args requires a JSON object string (e.g. \'{"category":"tiles"}\')')
+        }
+        let rawParsed: unknown
+        try {
+          rawParsed = JSON.parse(values.args)
+        } catch (err) {
+          throw new Error(`Invalid JSON passed to --args: ${err instanceof Error ? err.message : String(err)}`)
+        }
+        if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
+          throw new Error('--args must parse to a plain JSON object')
+        }
+        parsedArgs = rawParsed as Record<string, unknown>
+      }
+      result = await callPlaytestApi('POST', '/worlded', {
+        tool: worldedTool.replace(/^worlded_/, ''),
+        arguments: parsedArgs,
+      })
+      break
+    }
     case 'help':
     case '--help':
     case '-h':
@@ -1042,6 +1097,7 @@ Session & Inspection:
   start-game          Start a pregen or custom hero campaign [--mode pregen|custom --hero-name ... --race ... --background ...]
   ui                  Drive HUD modals, tabs, skill/stat allocation, saves, keys & clicks [--window ... --allocate ... --save-slot ...]
   screenshot          Capture a live WebGPU + HUD PNG [--out-dir <dir> --name <file.png>]
+  worlded             Drive in-game WorldEd Studio over loopback [--tool <status|toggle|catalog|paint_terrain|entity|map|database|script_dialogue|playtest|history|mod|screenshot> --args '<json>']
   stop                Stop the active playtest session cleanly
 
 Gameplay & World Systems:

@@ -193,7 +193,44 @@ export class ModGitHost {
     if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
       throw new Error(`Mod workspace directory does not exist: ${modDir}`)
     }
-    return resolved
+    return fs.realpathSync(resolved)
+  }
+
+  private validateGitRef(ref: string): string {
+    const clean = ref.trim()
+    if (!clean || !/^[A-Za-z0-9._/-]{1,80}$/.test(clean) || clean.includes('..') || clean.startsWith('-')) {
+      throw new Error(`Invalid Git reference: "${ref}"`)
+    }
+    return clean
+  }
+
+  private resolveConfinedModFile(dir: string, filepath: string): { normPath: string; absPath: string } {
+    const normPath = filepath.replaceAll('\\', '/').replace(/^\/+/, '').trim()
+    const segments = normPath.split('/')
+    if (
+      !normPath ||
+      segments.some(seg => !seg || seg === '.' || seg === '..') ||
+      segments[0]?.toLowerCase() === '.git'
+    ) {
+      throw new Error(`Invalid or forbidden mod filepath: "${filepath}"`)
+    }
+    const absPath = path.resolve(dir, ...segments)
+    const rel = path.relative(dir, absPath)
+    if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+      throw new Error(`Mod filepath escapes workspace: "${filepath}"`)
+    }
+    // Reject symlinks along any existing ancestor or target file
+    let probe = dir
+    for (const seg of segments) {
+      probe = path.join(probe, seg)
+      if (fs.existsSync(probe)) {
+        const lst = fs.lstatSync(probe)
+        if (lst.isSymbolicLink()) {
+          throw new Error(`Refusing symlink inside mod workspace: "${filepath}"`)
+        }
+      }
+    }
+    return { normPath, absPath }
   }
 
   private async readBlobUtf8(dir: string, oid: string | null, filepath: string): Promise<string | null> {
@@ -293,21 +330,19 @@ export class ModGitHost {
 
   async getFileDiff(modDir: string, filepath: string, refA = 'HEAD', refB?: string): Promise<ModGitFileDiffReport> {
     const dir = this.resolveDir(modDir)
-    const normPath = filepath.replaceAll('\\', '/').replace(/^\/+/, '')
-    if (!normPath || normPath.includes('..')) {
-      throw new Error(`Invalid diff filepath: "${filepath}"`)
-    }
-    const oidA = await git.resolveRef({ fs, dir, ref: refA }).catch(() => null)
+    const { normPath, absPath } = this.resolveConfinedModFile(dir, filepath)
+    const cleanRefA = this.validateGitRef(refA)
+    const cleanRefB = refB !== undefined ? this.validateGitRef(refB) : undefined
+    const oidA = await git.resolveRef({ fs, dir, ref: cleanRefA }).catch(() => null)
     const beforeText = await this.readBlobUtf8(dir, oidA, normPath)
 
     let afterText: string | null = null
-    if (refB) {
-      const oidB = await git.resolveRef({ fs, dir, ref: refB }).catch(() => null)
+    if (cleanRefB) {
+      const oidB = await git.resolveRef({ fs, dir, ref: cleanRefB }).catch(() => null)
       afterText = await this.readBlobUtf8(dir, oidB, normPath)
     } else {
-      const abs = path.join(dir, ...normPath.split('/'))
-      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-        const raw = await fs.promises.readFile(abs)
+      if (fs.existsSync(absPath) && fs.lstatSync(absPath).isFile()) {
+        const raw = await fs.promises.readFile(absPath)
         afterText = raw.includes(0) ? `[Binary asset: ${raw.byteLength} bytes]` : raw.toString('utf8')
       }
     }
@@ -321,8 +356,8 @@ export class ModGitHost {
       `b/${normPath}`,
       beforeText ?? '',
       afterText ?? '',
-      refA,
-      refB ?? 'Working Tree',
+      cleanRefA,
+      cleanRefB ?? 'Working Tree',
       { context: 3 },
     )
 
@@ -408,7 +443,8 @@ export class ModGitHost {
 
   async switchBranch(modDir: string, branchName: string): Promise<void> {
     const dir = this.resolveDir(modDir)
-    await git.checkout({ fs, dir, ref: branchName.trim(), force: true })
+    const clean = this.validateGitRef(branchName)
+    await git.checkout({ fs, dir, ref: clean, force: true })
   }
 
   async createTag(modDir: string, tagName: string): Promise<void> {
@@ -422,26 +458,26 @@ export class ModGitHost {
 
   async restoreFile(modDir: string, filepath: string, ref = 'HEAD'): Promise<void> {
     const dir = this.resolveDir(modDir)
-    const norm = filepath.replaceAll('\\', '/').replace(/^\/+/, '')
-    if (!norm || norm.includes('..')) throw new Error(`Invalid filepath: "${filepath}"`)
-    const oid = await git.resolveRef({ fs, dir, ref }).catch(() => null)
-    const abs = path.join(dir, ...norm.split('/'))
+    const { normPath, absPath } = this.resolveConfinedModFile(dir, filepath)
+    const cleanRef = this.validateGitRef(ref)
+    const oid = await git.resolveRef({ fs, dir, ref: cleanRef }).catch(() => null)
     if (!oid) {
-      await fs.promises.rm(abs, { force: true })
+      await fs.promises.rm(absPath, { force: true })
       return
     }
     try {
-      const { blob } = await git.readBlob({ fs, dir, oid, filepath: norm })
-      await fs.promises.mkdir(path.dirname(abs), { recursive: true })
-      await fs.promises.writeFile(abs, blob)
+      const { blob } = await git.readBlob({ fs, dir, oid, filepath: normPath })
+      await fs.promises.mkdir(path.dirname(absPath), { recursive: true })
+      await fs.promises.writeFile(absPath, blob)
     } catch {
       // File did not exist in `ref` -> remove untracked/added working tree file
-      await fs.promises.rm(abs, { force: true })
+      await fs.promises.rm(absPath, { force: true })
     }
   }
 
   async checkoutCommit(modDir: string, refOrOid: string): Promise<void> {
     const dir = this.resolveDir(modDir)
-    await git.checkout({ fs, dir, ref: refOrOid.trim(), force: true })
+    const clean = this.validateGitRef(refOrOid)
+    await git.checkout({ fs, dir, ref: clean, force: true })
   }
 }

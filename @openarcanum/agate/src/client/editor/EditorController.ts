@@ -11,6 +11,7 @@ import type { StudioAuthorityReply, StudioAuthorityRequest, StudioSimMode } from
 import type { ActiveModDescriptor } from '../../shared/modules/ModuleManifest'
 import type { SparseOverrideDomain } from '../../shared/modules/DatabaseOverrideMerger'
 import { EditorCommandStack, type EditorCommand } from './EditorCommandStack'
+import { executeEditorAutomationTool } from './EditorAutomationDispatcher'
 import { EditorOverlayLayer, type OverlayGhostPreview, type OverlayTileProjector } from './EditorOverlayLayer'
 import {
   createDefaultMapSettings,
@@ -211,6 +212,97 @@ interface LiveClientLike {
   }
 }
 
+const SERIALIZABLE_TILE_KEYS = [
+  'type',
+  'artIdentityVersion',
+  'resourcePath',
+  'name',
+  'stage',
+  'frame',
+  'rotation',
+  'palette',
+  'variant',
+  'flipped',
+  'originalFlags',
+  'outdoor',
+  'blocked',
+  'sound',
+] as const
+
+function sanitizeTileForJson(tile: Tile | Record<string, unknown> | null | undefined): Record<string, unknown> {
+  if (!tile || typeof tile !== 'object') {
+    return {
+      type: 'Tile',
+      artIdentityVersion: 1,
+      resourcePath: 'Original/tile/drtBlk8a',
+      name: 'drtBlk8a',
+      stage: 'North',
+      frame: 0,
+      palette: 0,
+      variant: 0,
+      flipped: false,
+      outdoor: true,
+      blocked: false,
+    }
+  }
+  const clean: Record<string, unknown> = {}
+  for (const key of SERIALIZABLE_TILE_KEYS) {
+    const val = (tile as Record<string, unknown>)[key]
+    if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+      clean[key] = val
+    }
+  }
+  if (!clean.type) clean.type = 'Tile'
+  if (!clean.resourcePath) clean.resourcePath = 'Original/tile/drtBlk8a'
+  if (!clean.name) clean.name = 'drtBlk8a'
+  return clean
+}
+
+function sanitizePlainJsonValue(val: unknown, depth = 0): unknown {
+  if (depth > 8 || val === null || val === undefined) return val ?? null
+  if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') return val
+  if (Array.isArray(val)) return val.map(item => sanitizePlainJsonValue(item, depth + 1))
+  if (typeof val === 'object') {
+    const proto = Object.getPrototypeOf(val)
+    if (proto !== Object.prototype && proto !== null) return undefined
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (k === 'location' || k === 'sprite') continue
+      const cleaned = sanitizePlainJsonValue(v, depth + 1)
+      if (cleaned !== undefined) out[k] = cleaned
+    }
+    return out
+  }
+  return undefined
+}
+
+function serializeSectorForDisk(sec: Sector): {
+  tiles: Record<string, unknown>[][]
+  roofs: unknown
+  lights: unknown[]
+} {
+  // Sector.load transposes on-disk rawTiles[tx][ty] into runtime sec.tiles[ty][tx];
+  // transpose back to [tx][ty] when persisting Sector.json and strip runtime Location/Entity refs.
+  const diskTiles: Record<string, unknown>[][] = Array.from({ length: Sector.Width }, (_, tx) =>
+    Array.from({ length: Sector.Height }, (_, ty) => sanitizeTileForJson(sec.tiles?.[ty]?.[tx])),
+  )
+  const rawRoofs = Array.isArray(sec.roofs) ? sec.roofs : []
+  const diskRoofs =
+    rawRoofs.length > 0 && rawRoofs.some(Array.isArray)
+      ? Array.from({ length: rawRoofs.length }, (_, rx) =>
+          Array.from({ length: rawRoofs.length }, (_, ry) =>
+            sanitizePlainJsonValue((rawRoofs[ry] as unknown[] | null)?.[rx]),
+          ),
+        )
+      : Array.from({ length: 16 }, () => Array.from({ length: 16 }, () => null))
+  const diskLights = Array.isArray(sec.lights)
+    ? sec.lights
+        .map(light => sanitizePlainJsonValue(light))
+        .filter((l): l is Record<string, unknown> => Boolean(l) && typeof l === 'object')
+    : []
+  return { tiles: diskTiles, roofs: diskRoofs, lights: diskLights }
+}
+
 interface PlacedEntityEntry {
   relPath: string
   subType: string
@@ -306,6 +398,7 @@ export class EditorController {
   private dragStartTile: [number, number] = [0, 0]
   private panLast: [number, number] = [0, 0]
   private strokeId = 0
+  private inspectEntityReqSeq = 0
 
   private boundPointerDown?: (e: MouseEvent) => void
   private boundPointerMove?: (e: MouseEvent) => void
@@ -826,12 +919,14 @@ export class EditorController {
   }
 
   setViewOption<K extends keyof EditorViewOptions>(key: K, value: EditorViewOptions[K]): void {
+    if (!Object.hasOwn(this.viewOptions, key)) return
     this.viewOptions[key] = value
     this.applyViewOptionsToScene()
     this.emit()
   }
 
   toggleViewOption(key: keyof EditorViewOptions): void {
+    if (!Object.hasOwn(this.viewOptions, key)) return
     this.setViewOption(key, !this.viewOptions[key])
   }
 
@@ -925,7 +1020,7 @@ export class EditorController {
         mapId: this.getMapId(),
         sectorX: sector.x,
         sectorY: sector.y,
-        tiles: items.map(it => ({ lx: it.lx, ly: it.ly, tile: { ...it.tile } })),
+        tiles: items.map(it => ({ lx: it.lx, ly: it.ly, tile: sanitizeTileForJson(it.tile) })),
       })
     }
   }
@@ -1317,7 +1412,7 @@ export class EditorController {
           rotation,
           thumbnailUrl: entry.thumbnailUrl,
           thumbnailViewBox: entry.thumbnailViewBox,
-          data: structuredClone(entry.doc),
+          data: this.safeCloneDoc(entry.doc),
         }
       },
       undo: () => {
@@ -1988,11 +2083,7 @@ export class EditorController {
     let skippedFiles = 0
 
     for (const [relPath, sec] of this.modifiedSectors) {
-      const res = await bridge.writeJson(relPath, {
-        tiles: sec.tiles,
-        roofs: sec.roofs ?? Array.from({ length: 16 }, () => Array.from({ length: 16 }, () => null)),
-        lights: sec.lights ?? [],
-      })
+      const res = await bridge.writeJson(relPath, serializeSectorForDisk(sec))
       if (res.written) savedFiles++
       else skippedFiles++
     }
@@ -2304,7 +2395,145 @@ export class EditorController {
     return [tx, ty]
   }
 
-  private selectAtTile(tx: number, ty: number, additive = false): void {
+  private safeCloneDoc<T>(value: T): T {
+    try {
+      return structuredClone(value)
+    } catch {
+      return JSON.parse(JSON.stringify(value)) as T
+    }
+  }
+
+  async executeAutomationTool(tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return executeEditorAutomationTool(this, tool, args)
+  }
+
+  selectEntityById(entityId: string): boolean {
+    const trimmed = entityId.trim()
+    if (!trimmed) return false
+
+    const placed = this.placedEntities.get(trimmed)
+    if (placed) {
+      this.draggingWaypointIndex = null
+      this.multiSelectedIds.clear()
+      this.multiSelectedIds.add(trimmed)
+      const sx = Math.floor(placed.tileX / Sector.Width)
+      const sy = Math.floor(placed.tileY / Sector.Height)
+      const lbl = placed.displayName
+        ? `${placed.displayName} (#${placed.prototypeId})`
+        : `${placed.subType} #${placed.prototypeId} (${trimmed.slice(0, 8)})`
+      this.selection = {
+        kind: 'entity',
+        id: trimmed,
+        selectedIds: [trimmed],
+        label: lbl,
+        entityType: placed.subType,
+        tileX: placed.tileX,
+        tileY: placed.tileY,
+        sectorX: sx,
+        sectorY: sy,
+        rotation: placed.rotation,
+        thumbnailUrl: placed.thumbnailUrl,
+        thumbnailViewBox: placed.thumbnailViewBox,
+        data: this.safeCloneDoc(placed.doc),
+      }
+      this.emit()
+      return true
+    }
+
+    const rawEntities = this.getActiveMap()?.entityManager?.entities
+    if (rawEntities && !this.deletedEntities.has(trimmed)) {
+      let foundEnt: unknown
+      if (rawEntities instanceof Map) {
+        foundEnt = rawEntities.get(trimmed)
+      } else {
+        for (const [id, ent] of rawEntities as Iterable<[string, unknown]>) {
+          if (id === trimmed) {
+            foundEnt = ent
+            break
+          }
+        }
+      }
+      if (foundEnt) {
+        const typedEnt = foundEnt as {
+          instanceData?: Record<string, unknown>
+          base?: { location?: { x: number; y: number }; type?: string; prototype?: number; rotation?: number }
+          visual?: { classes?: { current?: { resourcePath?: string; race?: string; gender?: string } } }
+          critter?: { stats?: { race?: string; gender?: string } }
+        }
+        const locX = typedEnt.base?.location?.x ?? 0
+        const locY = typedEnt.base?.location?.y ?? 0
+        const eType = typedEnt.base?.type ?? 'Entity'
+        const proto = typedEnt.base?.prototype
+        const rot = typedEnt.base?.rotation ?? 0
+        const curVis = typedEnt.visual?.classes?.current
+        const resPath = typeof curVis?.resourcePath === 'string' ? curVis.resourcePath : undefined
+        const race = curVis?.race ?? typedEnt.critter?.stats?.race
+        const gender = curVis?.gender ?? typedEnt.critter?.stats?.gender
+        this.draggingWaypointIndex = null
+        this.multiSelectedIds.clear()
+        this.multiSelectedIds.add(trimmed)
+        const stockThumb =
+          buildSafeSpriteThumbnailUrl(resPath) ??
+          (eType === 'Npc' || eType === 'Pc' ? resolveCritterFallbackThumbnail(race, gender) : undefined)
+        const stockTitle = resPath
+          ? `${humanizeFallbackResourceName(resPath, eType, proto)} (#${proto ?? trimmed.slice(0, 6)})`
+          : `${eType} #${proto ?? trimmed.slice(0, 8)}`
+        this.selection = {
+          kind: 'entity',
+          id: trimmed,
+          selectedIds: [trimmed],
+          label: stockTitle,
+          entityType: eType,
+          tileX: locX,
+          tileY: locY,
+          sectorX: Math.floor(locX / Sector.Width),
+          sectorY: Math.floor(locY / Sector.Height),
+          rotation: rot,
+          thumbnailUrl: stockThumb,
+          data: typedEnt.instanceData
+            ? this.safeCloneDoc(typedEnt.instanceData)
+            : {
+                Base: {
+                  id: trimmed,
+                  type: eType,
+                  prototype: proto,
+                  location: [locX, locY],
+                  offset: [0, 0],
+                  rotation: rot,
+                  flags: [],
+                },
+              },
+        }
+        const reqSeq = ++this.inspectEntityReqSeq
+        const reqMapId = this.getMapId()
+        void this.sendAuthority({ type: 'editor:inspect-entity', entityId: trimmed }).then(reply => {
+          if (
+            this.disposed ||
+            reqSeq !== this.inspectEntityReqSeq ||
+            this.getMapId() !== reqMapId ||
+            !reply?.ok ||
+            !reply.entity ||
+            this.selection?.id !== trimmed
+          ) {
+            return
+          }
+          this.selection = {
+            ...this.selection,
+            rotation: reply.entity.rotation,
+            data: this.safeCloneDoc(reply.entity.doc),
+          }
+          this.emit()
+        })
+        this.emit()
+        return true
+      }
+    }
+    return false
+  }
+
+  selectAtTile(rawTx: number, rawTy: number, additive = false): void {
+    const tx = Math.max(0, Math.floor(Number.isFinite(rawTx) ? rawTx : 0))
+    const ty = Math.max(0, Math.floor(Number.isFinite(rawTy) ? rawTy : 0))
     this.draggingWaypointIndex = null
     const sx = Math.floor(tx / Sector.Width)
     const sy = Math.floor(ty / Sector.Height)
@@ -2329,7 +2558,7 @@ export class EditorController {
           rotation: entry.rotation,
           thumbnailUrl: entry.thumbnailUrl,
           thumbnailViewBox: entry.thumbnailViewBox,
-          data: structuredClone(entry.doc),
+          data: this.safeCloneDoc(entry.doc),
         }
         this.emit()
         return
@@ -2443,7 +2672,7 @@ export class EditorController {
         rotation: bestMatch.rotation,
         thumbnailUrl: stockThumb,
         data: bestMatch.instDoc
-          ? structuredClone(bestMatch.instDoc)
+          ? this.safeCloneDoc(bestMatch.instDoc)
           : {
               Base: {
                 id: matchId,
@@ -2456,22 +2685,34 @@ export class EditorController {
               },
             },
       }
-      // Fetch full authoritative instance components asynchronously if connected
+      const reqSeq = ++this.inspectEntityReqSeq
+      const reqMapId = this.getMapId()
       void this.sendAuthority({ type: 'editor:inspect-entity', entityId: matchId }).then(reply => {
-        if (reply?.ok && reply.entity && this.selection?.id === matchId) {
-          this.selection = {
-            ...this.selection,
-            rotation: reply.entity.rotation,
-            data: structuredClone(reply.entity.doc),
-          }
-          this.emit()
+        if (
+          this.disposed ||
+          reqSeq !== this.inspectEntityReqSeq ||
+          this.getMapId() !== reqMapId ||
+          !reply?.ok ||
+          !reply.entity ||
+          this.selection?.id !== matchId
+        ) {
+          return
         }
+        this.selection = {
+          ...this.selection,
+          rotation: reply.entity.rotation,
+          data: this.safeCloneDoc(reply.entity.doc),
+        }
+        this.emit()
       })
       this.emit()
       return
     }
 
-    const tile = sec?.getTile(tx % Sector.Width, ty % Sector.Height)
+    const tile = sec?.getTile(
+      ((tx % Sector.Width) + Sector.Width) % Sector.Width,
+      ((ty % Sector.Height) + Sector.Height) % Sector.Height,
+    )
     const rawTileName = String(tile?.name ?? 'empty')
     const isFacadeTile = Boolean(tile?.resourcePath && String(tile.resourcePath).toLowerCase().includes('/facade/'))
     const humanizedTile = rawTileName !== 'empty' ? humanizeArcanumTileName(rawTileName, isFacadeTile) : null
@@ -2483,7 +2724,7 @@ export class EditorController {
       sectorX: sx,
       sectorY: sy,
       thumbnailUrl: buildSafeSpriteThumbnailUrl(tile?.resourcePath),
-      data: tile ? { ...tile } : { blocked: false, outdoor: true },
+      data: tile ? sanitizeTileForJson(tile) : { blocked: false, outdoor: true },
     }
     this.emit()
   }
