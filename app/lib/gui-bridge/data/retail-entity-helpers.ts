@@ -384,11 +384,19 @@ export function getUnifiedInventoryItems(b: AuthoritativeGuiBridge): ItemRow[] {
           .filter(it => !(shopDone && (it.id === 'starter-dagger-0' || it.id === 'starter-salve-0')))
           .map(it => {
             const rem = it.quantity - (b.consumedShopQuantities.get(it.id) ?? 0)
+            const starterProtoId = it.id.startsWith('starter-suit-')
+              ? 8097
+              : it.id.startsWith('starter-boots-')
+                ? 8073
+                : it.id.startsWith('starter-dagger-')
+                  ? 6070
+                  : undefined
             return {
               id: it.id,
-              label: b.enrichItemLabel(it.name, undefined, it.id),
+              label: b.enrichItemLabel(it.name, starterProtoId, it.id),
               quantity: rem,
               type: it.category,
+              ...(starterProtoId !== undefined ? { prototypeId: starterProtoId } : {}),
             }
           })
           .filter(it => (it.quantity ?? 1) > 0)

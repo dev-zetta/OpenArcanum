@@ -228,7 +228,9 @@ export function executeCoreCharacterCommand(
       actor.race = CREATION_RACE_KEYS[race]!
       actor.gender = gender === 1 ? 'male' : 'female'
       actor.portraitId = portraitId
-      actor.age = typeof raw.age === 'number' ? raw.age : creationRaceAge(race)
+      const raceDefaultAge = creationRaceAge(race)
+      actor.age =
+        typeof raw.age === 'number' && !(raw.age === 20 && raceDefaultAge !== 20) ? raw.age : raceDefaultAge
       actor.presetId =
         typeof raw.presetId === 'string' && HERO_PORTRAIT_PATTERN.test(raw.presetId) ? raw.presetId : null
       const applyFullCreation = raw.applyBackgroundGold === true
