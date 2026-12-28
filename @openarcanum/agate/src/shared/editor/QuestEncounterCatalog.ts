@@ -777,14 +777,27 @@ export function compileModdableRulesSnapshot(
   })
 }
 
-let activeEpoch = 1
-let activeSnapshot: ModdableRulesSnapshot | null = null
+interface GlobalModdableRulesHolder {
+  __OPENARCANUM_MODDABLE_RULES_STATE__?: {
+    epoch: number
+    snapshot: ModdableRulesSnapshot | null
+  }
+}
+
+function getModdableRulesHolder(): { epoch: number; snapshot: ModdableRulesSnapshot | null } {
+  const g = globalThis as unknown as GlobalModdableRulesHolder
+  if (!g.__OPENARCANUM_MODDABLE_RULES_STATE__) {
+    g.__OPENARCANUM_MODDABLE_RULES_STATE__ = { epoch: 1, snapshot: null }
+  }
+  return g.__OPENARCANUM_MODDABLE_RULES_STATE__
+}
 
 export function getActiveModdableRules(): ModdableRulesSnapshot {
-  if (!activeSnapshot) {
-    activeSnapshot = compileModdableRulesSnapshot(loadDefaultModdableRuleBundles(false), undefined, activeEpoch)
+  const holder = getModdableRulesHolder()
+  if (!holder.snapshot) {
+    holder.snapshot = compileModdableRulesSnapshot(loadDefaultModdableRuleBundles(false), undefined, holder.epoch)
   }
-  return activeSnapshot
+  return holder.snapshot
 }
 
 export function setActiveModdableRules(
@@ -792,8 +805,10 @@ export function setActiveModdableRules(
   sparse?: ModdableRulesSparseOverlays,
   forceReloadDisk = false,
 ): ModdableRulesSnapshot {
+  const holder = getModdableRulesHolder()
   const base = loadDefaultModdableRuleBundles(forceReloadDisk)
   const mergedBundles: DefaultModdableRuleBundles = {
+    ...base,
     questXp: bundles?.questXp ?? base.questXp,
     quests: bundles?.quests ?? base.quests,
     followerMorality: bundles?.followerMorality ?? base.followerMorality,
@@ -801,9 +816,9 @@ export function setActiveModdableRules(
     overlandLocations: bundles?.overlandLocations ?? base.overlandLocations,
     overlandEncounters: bundles?.overlandEncounters ?? base.overlandEncounters,
   }
-  activeEpoch += 1
-  activeSnapshot = compileModdableRulesSnapshot(mergedBundles, sparse, activeEpoch)
-  return activeSnapshot
+  holder.epoch += 1
+  holder.snapshot = compileModdableRulesSnapshot(mergedBundles, sparse, holder.epoch)
+  return holder.snapshot
 }
 
 function isEncounterSuppressedByEquipment(

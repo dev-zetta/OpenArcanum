@@ -5,6 +5,11 @@ import {
   type SparseOverrideDomain,
 } from '../../shared/modules/DatabaseOverrideMerger'
 import {
+  getActiveExtendedRules,
+  listExtendedModdableCatalogRecords,
+  type ExtendedModdableCatalogName,
+} from '../../shared/editor/ExtendedModdableRulesCatalog'
+import {
   getActiveModdableRules,
   normalizeModdableQuestRecord,
   normalizeOverlandEncounter,
@@ -812,34 +817,150 @@ export async function executeEditorAutomationTool(
 
   if (tool === 'database') {
     if (!bridge) return { ok: false, httpStatus: 501, error: 'Desktop editor IPC bridge is unavailable' }
+    if (args.action === 'reload-rules') {
+      const rules = await ctrl.refreshModdableRulesRegistry()
+      return {
+        ok: true,
+        rulesVersionEpoch: rules.versionEpoch,
+        extendedVersionEpoch: getActiveExtendedRules().versionEpoch,
+        snapshot: ctrl.getSnapshot(),
+      }
+    }
+    const EXTENDED_CATALOGS = new Set<ExtendedModdableCatalogName>([
+      'backgrounds',
+      'starting-shop',
+      'auto-schemes',
+      'trainers',
+      'altars',
+      'companions',
+      'spells',
+      'schematics',
+      'weapon-profiles',
+      'crafted-devices',
+      'consumables',
+      'transitions',
+      'fast-travel',
+      'story-gates',
+    ])
+    const PHASE3_RULE_DOMAINS = new Set<SparseOverrideDomain>([
+      'quests',
+      'quest-templates',
+      'encounters',
+      'overland-locations',
+      'follower-morality',
+    ])
     const domain = String(args.domain ?? '') as SparseOverrideDomain
     if (!SPARSE_OVERRIDE_DOMAINS.includes(domain)) {
       return { ok: false, httpStatus: 400, error: `Invalid sparse override domain: ${String(args.domain)}` }
     }
+    const isRuleDomain = EXTENDED_CATALOGS.has(domain as ExtendedModdableCatalogName) || PHASE3_RULE_DOMAINS.has(domain)
+    const listRuleRecordsForDomain = (): ReadonlyArray<Record<string, unknown>> => {
+      if (EXTENDED_CATALOGS.has(domain as ExtendedModdableCatalogName)) {
+        return listExtendedModdableCatalogRecords(domain as ExtendedModdableCatalogName)
+      }
+      const p3 = getActiveModdableRules()
+      switch (domain) {
+        case 'quests':
+          return p3.questsList as unknown as ReadonlyArray<Record<string, unknown>>
+        case 'quest-templates':
+          return p3.questTemplatesList as unknown as ReadonlyArray<Record<string, unknown>>
+        case 'encounters':
+          return p3.encountersList as unknown as ReadonlyArray<Record<string, unknown>>
+        case 'overland-locations':
+          return p3.overlandLocationsList as unknown as ReadonlyArray<Record<string, unknown>>
+        case 'follower-morality':
+          return p3.followerMorality as unknown as ReadonlyArray<Record<string, unknown>>
+        default:
+          return []
+      }
+    }
+    if (args.action === 'list-rules') {
+      if (!isRuleDomain) {
+        return {
+          ok: false,
+          httpStatus: 400,
+          error: `list-rules supports moddable rule catalogs (${[...EXTENDED_CATALOGS, ...PHASE3_RULE_DOMAINS].join(', ')})`,
+        }
+      }
+      await ctrl.refreshModdableRulesRegistry()
+      const all = listRuleRecordsForDomain()
+      const q = typeof args.query === 'string' ? args.query.trim().toLowerCase() : ''
+      const limit =
+        typeof args.limit === 'number' && Number.isInteger(args.limit) ? Math.max(1, Math.min(300, args.limit)) : 80
+      const filtered = q ? all.filter(rec => JSON.stringify(rec).toLowerCase().includes(q)) : all
+      return {
+        ok: true,
+        domain,
+        totalCount: all.length,
+        returnedCount: Math.min(limit, filtered.length),
+        records: filtered.slice(0, limit),
+      }
+    }
     const rawKey = typeof args.recordKey === 'string' ? args.recordKey.trim().replace(/\.json$/i, '') : ''
-    const keySegments = rawKey.split('/')
-    if (
-      !rawKey ||
-      !/^[A-Za-z0-9._/-]{1,128}$/.test(rawKey) ||
-      keySegments.some(seg => !seg || seg === '.' || seg === '..')
-    ) {
-      return { ok: false, httpStatus: 400, error: 'Invalid recordKey' }
+    let relPath: string
+    try {
+      relPath = buildSparseOverridePath(domain, rawKey)
+    } catch (err) {
+      return {
+        ok: false,
+        httpStatus: 400,
+        error: err instanceof Error ? err.message : 'Invalid recordKey',
+      }
     }
-    const relPath = `db-overrides/${domain}/${rawKey}.json`
+    const safeFileKey = rawKey.replaceAll(':', '__')
     const existing = await bridge.readJson<Record<string, unknown>>(relPath)
-    if (args.action === 'read') {
-      const stockProto = domain === 'prototypes' ? await bridge.readJson(`Prototypes/${rawKey}.json`) : null
-      return { ok: true, domain, recordKey: rawKey, overridePath: relPath, override: existing, stockBase: stockProto }
+    if (args.action === 'read' || args.action === 'get-rule') {
+      let stockProto: unknown = null
+      if (domain === 'prototypes') {
+        stockProto = await bridge.readJson(`Prototypes/${rawKey}.json`)
+      } else if (isRuleDomain) {
+        await ctrl.refreshModdableRulesRegistry()
+        const all = listRuleRecordsForDomain()
+        stockProto =
+          all.find(
+            r =>
+              String(r.id ?? r.questId ?? r.areaId ?? r.itemId ?? r.spellId ?? '') === rawKey ||
+              String(r.id ?? r.questId ?? r.areaId ?? r.itemId ?? r.spellId ?? '').replaceAll(':', '__') ===
+                safeFileKey,
+          ) ?? null
+      }
+      return {
+        ok: true,
+        domain,
+        recordKey: rawKey,
+        overridePath: relPath,
+        override: existing,
+        record: stockProto,
+        stockBase: stockProto,
+      }
     }
-    if (args.action === 'write-override') {
+    if (args.action === 'write-override' || args.action === 'upsert-rule') {
       if (!isPlainRecord(args.patch)) {
         return { ok: false, httpStatus: 400, error: 'write-override requires a plain JSON patch object' }
       }
-      ctrl.recordDatabaseOverride(domain, rawKey, relPath, existing, args.patch)
+      if (bridge.modWorkspaces) {
+        await bridge.modWorkspaces.ensureWritable()
+      }
+      await bridge.writeJson(relPath, args.patch)
+      ctrl.recordDatabaseOverride(domain, rawKey, relPath, existing, args.patch, { autoRefreshRules: false })
+      if (isRuleDomain) {
+        await ctrl.refreshModdableRulesRegistry()
+      }
       return { ok: true, domain, recordKey: rawKey, overridePath: relPath, snapshot: ctrl.getSnapshot() }
     }
-    if (args.action === 'revert-override') {
-      ctrl.recordDatabaseOverride(domain, rawKey, relPath, existing, null)
+    if (args.action === 'revert-override' || args.action === 'revert-rule') {
+      if (existing !== null) {
+        await bridge.deleteFile(relPath, false)
+      } else {
+        await bridge.deleteFile(relPath, false).catch(err => {
+          const msg = err instanceof Error ? err.message : String(err)
+          if (!/ENOENT|not exist|not found/i.test(msg)) throw err
+        })
+      }
+      ctrl.recordDatabaseOverride(domain, rawKey, relPath, existing, null, { autoRefreshRules: false })
+      if (isRuleDomain) {
+        await ctrl.refreshModdableRulesRegistry()
+      }
       return {
         ok: true,
         domain,

@@ -1,0 +1,168 @@
+{
+  "format": "openarcanum-cutscenes",
+  "version": 1,
+  "movies": {
+    "1": {
+      "id": 1,
+      "key": "00069",
+      "title": "Aboard the I.F.S. Zephyr"
+    },
+    "2": {
+      "id": 2,
+      "key": "51169",
+      "title": "The Fall of Kerghan's Citadel"
+    },
+    "3": {
+      "id": 3,
+      "key": "91568",
+      "title": "The Vendigroth Device"
+    },
+    "4": {
+      "id": 4,
+      "key": "02112",
+      "title": "The Age of Legends — Banishment of Arronax"
+    },
+    "5": {
+      "id": 5,
+      "key": "g0021",
+      "title": "Arcanum Restored"
+    },
+    "6": {
+      "id": 6,
+      "key": "a0021",
+      "title": "The Silence of Kerghan"
+    },
+    "7": {
+      "id": 7,
+      "key": "01138",
+      "title": "The Crash of the I.F.S. Zephyr"
+    },
+    "8": {
+      "id": 8,
+      "key": "50000",
+      "title": "Arcanum: Of Steamworks & Magick Obscura — Intro"
+    }
+  },
+  "sequences": {
+    "startup-logos": [
+      {
+        "key": "sierralogo",
+        "movieId": null,
+        "title": "Sierra On-Line",
+        "audioTrack": 0
+      },
+      {
+        "key": "troikalogo",
+        "movieId": null,
+        "title": "Troika Games",
+        "audioTrack": 0
+      },
+      {
+        "key": "50000",
+        "movieId": 8,
+        "title": "Arcanum: Of Steamworks & Magick Obscura — Intro",
+        "audioTrack": 0
+      }
+    ],
+    "view-intro": [
+      {
+        "key": "50000",
+        "movieId": 8,
+        "title": "Arcanum: Of Steamworks & Magick Obscura — Intro",
+        "audioTrack": 0
+      },
+      {
+        "key": "00069",
+        "movieId": 1,
+        "title": "Aboard the I.F.S. Zephyr",
+        "audioTrack": 0
+      },
+      {
+        "key": "01138",
+        "movieId": 7,
+        "title": "The Crash of the I.F.S. Zephyr",
+        "audioTrack": 0
+      }
+    ],
+    "new-game-intro": [
+      {
+        "key": "00069",
+        "movieId": 1,
+        "title": "Aboard the I.F.S. Zephyr",
+        "audioTrack": 0
+      },
+      {
+        "key": "01138",
+        "movieId": 7,
+        "title": "The Crash of the I.F.S. Zephyr",
+        "audioTrack": 0
+      }
+    ],
+    "nasrudin-history": [
+      {
+        "key": "02112",
+        "movieId": 4,
+        "title": "The Banishment of Arronax (Nasrudin)",
+        "audioTrack": 0
+      }
+    ],
+    "kanhua-history": [
+      {
+        "key": "02112",
+        "movieId": 4,
+        "title": "The Banishment of Arronax (K'an Hua)",
+        "audioTrack": 1
+      }
+    ],
+    "endgame-vendigroth-device": [
+      {
+        "key": "91568",
+        "movieId": 3,
+        "title": "The Vendigroth Device",
+        "audioTrack": 0
+      },
+      {
+        "key": "g0021",
+        "movieId": 5,
+        "title": "Arcanum Restored",
+        "audioTrack": 0
+      }
+    ],
+    "endgame-falchion": [
+      {
+        "key": "51169",
+        "movieId": 2,
+        "title": "The Fall of Kerghan's Citadel",
+        "audioTrack": 0
+      },
+      {
+        "key": "g0021",
+        "movieId": 5,
+        "title": "Arcanum Restored",
+        "audioTrack": 0
+      }
+    ],
+    "endgame-combat": [
+      {
+        "key": "51169",
+        "movieId": 2,
+        "title": "The Fall of Kerghan's Citadel",
+        "audioTrack": 0
+      },
+      {
+        "key": "g0021",
+        "movieId": 5,
+        "title": "Arcanum Restored",
+        "audioTrack": 0
+      }
+    ],
+    "endgame-dark-alliance": [
+      {
+        "key": "a0021",
+        "movieId": 6,
+        "title": "The Silence of Kerghan",
+        "audioTrack": 0
+      }
+    ]
+  }
+}

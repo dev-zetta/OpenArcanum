@@ -1,0 +1,116 @@
+{
+  "format": "openarcanum-pagan-altars",
+  "version": 1,
+  "velorienMinCompletedAltars": 4,
+  "greaterCircleGods": ["moorindal", "kaitan", "halcyon"],
+  "altars": {
+    "terel": {
+      "id": "terel",
+      "name": "Ter'el",
+      "circle": 1,
+      "offeringLabel": "Li'tani Figurine",
+      "blessingSummary": "+1 Bow, +1 Spot Trap",
+      "prereqAnyOf": [],
+      "grantsVelorienUltimate": false
+    },
+    "makaal": {
+      "id": "makaal",
+      "name": "Makaal",
+      "circle": 1,
+      "offeringLabel": "Heartstone",
+      "blessingSummary": "+1 Dexterity",
+      "prereqAnyOf": [],
+      "grantsVelorienUltimate": false
+    },
+    "alberich": {
+      "id": "alberich",
+      "name": "Alberich",
+      "circle": 1,
+      "offeringLabel": "Lava Rock",
+      "blessingSummary": "+1 Strength",
+      "prereqAnyOf": [],
+      "grantsVelorienUltimate": false
+    },
+    "geshtianna": {
+      "id": "geshtianna",
+      "name": "Geshtianna",
+      "circle": 1,
+      "offeringLabel": "Passion Root",
+      "blessingSummary": "+1 Beauty",
+      "prereqAnyOf": [],
+      "grantsVelorienUltimate": false
+    },
+    "torg": {
+      "id": "torg",
+      "name": "Torg",
+      "circle": 1,
+      "offeringLabel": "Ruby",
+      "blessingSummary": "+1 Constitution",
+      "prereqAnyOf": [],
+      "grantsVelorienUltimate": false
+    },
+    "bolo": {
+      "id": "bolo",
+      "name": "Bolo",
+      "circle": 1,
+      "offeringLabel": "Ring",
+      "blessingSummary": "+1 Pick Locks, +1 Pick Pocket",
+      "prereqAnyOf": [],
+      "grantsVelorienUltimate": false
+    },
+    "kerlin": {
+      "id": "kerlin",
+      "name": "Kerlin",
+      "circle": 1,
+      "offeringLabel": "Golden Idol",
+      "blessingSummary": "+1 Gambling, +1 Haggle",
+      "prereqAnyOf": [],
+      "grantsVelorienUltimate": false
+    },
+    "shakar": {
+      "id": "shakar",
+      "name": "Shakar",
+      "circle": 1,
+      "offeringLabel": "Bone Dagger",
+      "blessingSummary": "+1 Melee, +1 Dodge",
+      "prereqAnyOf": [],
+      "grantsVelorienUltimate": false
+    },
+    "moorindal": {
+      "id": "moorindal",
+      "name": "Moorindal",
+      "circle": 2,
+      "offeringLabel": "Black Diamond",
+      "blessingSummary": "+2 Backstab, +2 Prowling (Greater Shadow Circle)",
+      "prereqAnyOf": ["terel", "makaal", "alberich", "geshtianna"],
+      "grantsVelorienUltimate": false
+    },
+    "kaitan": {
+      "id": "kaitan",
+      "name": "Kai'tan",
+      "circle": 2,
+      "offeringLabel": "Geode",
+      "blessingSummary": "+1 Beauty, +1 Charisma, +2 Persuasion, +1 Bow (Greater Neutral Circle)",
+      "prereqAnyOf": ["halcyon", "torg", "bolo", "kerlin"],
+      "grantsVelorienUltimate": false
+    },
+    "halcyon": {
+      "id": "halcyon",
+      "name": "Halcyon",
+      "circle": 2,
+      "offeringLabel": "Olive Branch",
+      "blessingSummary": "+2 Willpower, +2 Perception, +2 Heal (Greater Good Circle)",
+      "prereqAnyOf": ["terel", "makaal", "alberich", "geshtianna"],
+      "grantsVelorienUltimate": false
+    },
+    "velorien": {
+      "id": "velorien",
+      "name": "Velorien (All-Father)",
+      "circle": 3,
+      "offeringLabel": "Hero Self-Sacrifice at Vendigroth Altar",
+      "blessingSummary": "+100 HP, +100 FT, +4 DX, +30% DR/MR, +3 Melee/Dodge/PickPocket/Persuasion/Firearms",
+      "prereqAnyOf": ["moorindal", "kaitan", "halcyon"],
+      "grantsVelorienUltimate": true
+    }
+  }
+}

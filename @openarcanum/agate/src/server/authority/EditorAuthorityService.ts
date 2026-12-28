@@ -18,6 +18,10 @@ import {
   type SparseOverrideDomain,
 } from '../../shared/modules/DatabaseOverrideMerger'
 import {
+  setActiveExtendedRules,
+  type ExtendedModdableSparseOverlays,
+} from '../../shared/editor/ExtendedModdableRulesCatalog'
+import {
   getActiveModdableRules,
   setActiveModdableRules,
   type ModdableRulesSparseOverlays,
@@ -525,9 +529,10 @@ export class EditorAuthorityService {
         let count = 0
         for (const [k, v] of Object.entries(ext)) {
           if (count >= 2048) break
-          if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue
+          const ck = k.replaceAll(':', '__')
+          if (ck === '__proto__' || ck === 'constructor' || ck === 'prototype') continue
           if (v && typeof v === 'object' && !Array.isArray(v)) {
-            m.set(k, structuredClone(v))
+            m.set(ck, structuredClone(v))
             count += 1
           }
         }
@@ -535,7 +540,7 @@ export class EditorAuthorityService {
       const prefix = `${domain}:`
       for (const [compKey, patch] of this.liveDbOverrides.entries()) {
         if (compKey.startsWith(prefix)) {
-          const recKey = compKey.slice(prefix.length)
+          const recKey = compKey.slice(prefix.length).replaceAll(':', '__')
           if (recKey === '__proto__' || recKey === 'constructor' || recKey === 'prototype') continue
           m.set(recKey, structuredClone(patch))
         }
@@ -549,6 +554,23 @@ export class EditorAuthorityService {
       encounters: collectDomain('encounters'),
       followerMorality: collectDomain('follower-morality'),
     }
+    const extSparse: ExtendedModdableSparseOverlays = {
+      backgrounds: collectDomain('backgrounds'),
+      startingShop: collectDomain('starting-shop'),
+      autoSchemes: collectDomain('auto-schemes'),
+      trainers: collectDomain('trainers'),
+      altars: collectDomain('altars'),
+      companions: collectDomain('companions'),
+      spells: collectDomain('spells'),
+      schematics: collectDomain('schematics'),
+      weaponProfiles: collectDomain('weapon-profiles'),
+      craftedDevices: collectDomain('crafted-devices'),
+      consumables: collectDomain('consumables'),
+      transitions: collectDomain('transitions'),
+      fastTravel: collectDomain('fast-travel'),
+      storyGates: collectDomain('story-gates'),
+    }
+    setActiveExtendedRules(undefined, extSparse, true)
     return setActiveModdableRules(undefined, sparse, true).versionEpoch
   }
 
@@ -1394,7 +1416,7 @@ export class EditorAuthorityService {
     ) {
       return { ok: false, code: 'INVALID_RECORD_KEY', error: 'Invalid sparse override recordKey' }
     }
-    const cleanKey = recordKey.trim()
+    const cleanKey = recordKey.trim().replaceAll(':', '__')
     const compositeKey = `${domain}:${cleanKey}`
     if (patch === null) {
       this.liveDbOverrides.delete(compositeKey)
@@ -1411,11 +1433,12 @@ export class EditorAuthorityService {
       }
     }
     if (
-      domain === 'quests' ||
-      domain === 'quest-templates' ||
-      domain === 'encounters' ||
-      domain === 'overland-locations' ||
-      domain === 'follower-morality'
+      domain !== 'prototypes' &&
+      domain !== 'descriptions' &&
+      domain !== 'inven-source' &&
+      domain !== 'areas' &&
+      domain !== 'sound-schemes' &&
+      domain !== 'ai-packets'
     ) {
       this.rebuildAuthorityModdableRulesFromLiveMap()
     }

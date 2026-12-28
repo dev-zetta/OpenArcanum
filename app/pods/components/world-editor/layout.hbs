@@ -386,6 +386,8 @@
     @requestedScriptId={{this.requestedScriptId}}
     @requestedDialogueId={{this.requestedDialogueId}}
     @requestedAiPacketId={{this.requestedAiPacketId}}
+    @requestedDbDomain={{this.requestedDbDomain}}
+    @requestedDbKey={{this.requestedDbKey}}
   />
 
   {{!-- Right Dock: 22-Component Property Inspector & Diagnostics --}}
@@ -404,6 +406,7 @@
         @onOpenScript={{this.openScriptInDock}}
         @onOpenDialogue={{this.openDialogueInDock}}
         @onOpenAiPacket={{this.openAiPacketInDock}}
+        @onOpenDbRecord={{this.openDbRecordInDock}}
       />
 
       {{#if this.snapshot.diagnostics.length}}

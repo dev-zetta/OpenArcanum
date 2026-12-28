@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { createLiveArrayProxy, getActiveExtendedRules } from '../../shared/editor/ExtendedModdableRulesCatalog'
+import { getActiveModdableRules } from '../../shared/editor/QuestEncounterCatalog'
 import { decideNpcCombatAction, distributeCombatXp, type PartyMemberPose } from '../combat/PartyCombatAndAiCoordinator'
 import { isShopOpenAtHour } from '../world/WorldTimeAndOverlandTravel'
 
@@ -32,128 +34,16 @@ export interface FastTravelRoute {
   readonly travelHours: number
 }
 
-export const ARCANUM_FAST_TRAVEL_ROUTES: readonly FastTravelRoute[] = Object.freeze([
-  {
-    routeId: 'train:tarant-ashbury',
-    kind: 'train',
-    fromLocationId: 'loc:tarant',
-    toLocationId: 'loc:ashbury',
-    fareGold: 50,
-    travelHours: 4,
-  },
-  {
-    routeId: 'train:ashbury-tarant',
-    kind: 'train',
-    fromLocationId: 'loc:ashbury',
-    toLocationId: 'loc:tarant',
-    fareGold: 50,
-    travelHours: 4,
-  },
-  {
-    routeId: 'train:tarant-black-root',
-    kind: 'train',
-    fromLocationId: 'loc:tarant',
-    toLocationId: 'loc:black-root',
-    fareGold: 50,
-    travelHours: 4,
-  },
-  {
-    routeId: 'train:black-root-tarant',
-    kind: 'train',
-    fromLocationId: 'loc:black-root',
-    toLocationId: 'loc:tarant',
-    fareGold: 50,
-    travelHours: 4,
-  },
-  {
-    routeId: 'ship:tarant-ashbury',
-    kind: 'ship',
-    fromLocationId: 'loc:tarant',
-    toLocationId: 'loc:ashbury',
-    fareGold: 100,
-    travelHours: 9,
-  },
-  {
-    routeId: 'ship:ashbury-tarant',
-    kind: 'ship',
-    fromLocationId: 'loc:ashbury',
-    toLocationId: 'loc:tarant',
-    fareGold: 100,
-    travelHours: 9,
-  },
-  {
-    routeId: 'ship:tarant-black-root',
-    kind: 'ship',
-    fromLocationId: 'loc:tarant',
-    toLocationId: 'loc:black-root',
-    fareGold: 100,
-    travelHours: 10,
-  },
-  {
-    routeId: 'ship:black-root-tarant',
-    kind: 'ship',
-    fromLocationId: 'loc:black-root',
-    toLocationId: 'loc:tarant',
-    fareGold: 100,
-    travelHours: 10,
-  },
-  {
-    routeId: 'ship:tarant-caladon',
-    kind: 'ship',
-    fromLocationId: 'loc:tarant',
-    toLocationId: 'loc:caladon',
-    fareGold: 100,
-    travelHours: 16,
-  },
-  {
-    routeId: 'ship:caladon-tarant',
-    kind: 'ship',
-    fromLocationId: 'loc:caladon',
-    toLocationId: 'loc:tarant',
-    fareGold: 100,
-    travelHours: 16,
-  },
-  {
-    routeId: 'ship:black-root-caladon',
-    kind: 'ship',
-    fromLocationId: 'loc:black-root',
-    toLocationId: 'loc:caladon',
-    fareGold: 100,
-    travelHours: 12,
-  },
-  {
-    routeId: 'ship:caladon-black-root',
-    kind: 'ship',
-    fromLocationId: 'loc:caladon',
-    toLocationId: 'loc:black-root',
-    fareGold: 100,
-    travelHours: 12,
-  },
-  {
-    routeId: 'ship:ashbury-caladon',
-    kind: 'ship',
-    fromLocationId: 'loc:ashbury',
-    toLocationId: 'loc:caladon',
-    fareGold: 100,
-    travelHours: 10,
-  },
-  {
-    routeId: 'ship:caladon-ashbury',
-    kind: 'ship',
-    fromLocationId: 'loc:caladon',
-    toLocationId: 'loc:ashbury',
-    fareGold: 100,
-    travelHours: 10,
-  },
-  {
-    routeId: 'ship:black-root-isle-of-despair',
-    kind: 'ship',
-    fromLocationId: 'loc:black-root',
-    toLocationId: 'loc:isle-of-despair',
-    fareGold: 150,
-    travelHours: 18,
-  },
-])
+export const ARCANUM_FAST_TRAVEL_ROUTES: readonly FastTravelRoute[] = createLiveArrayProxy(() =>
+  getActiveExtendedRules().fastTravelRoutesList.map(r => ({
+    routeId: r.routeId,
+    kind: r.kind,
+    fromLocationId: r.fromLocationId,
+    toLocationId: r.toLocationId,
+    fareGold: r.fareGold,
+    travelHours: r.travelHours,
+  })),
+)
 
 export interface RandomEncounterTemplate {
   readonly id: string
@@ -162,35 +52,18 @@ export interface RandomEncounterTemplate {
   readonly enemies: readonly { readonly name: string; readonly maxHp: number; readonly xpReward: number }[]
 }
 
-export const OVERLAND_RANDOM_ENCOUNTERS: readonly RandomEncounterTemplate[] = Object.freeze([
-  {
-    id: 'enc:wolves',
-    name: 'Pack of Wolves',
-    terrain: 'plains',
-    enemies: [
-      { name: 'Timber Wolf', maxHp: 22, xpReward: 35 },
-      { name: 'Alpha Wolf', maxHp: 30, xpReward: 50 },
-    ],
-  },
-  {
-    id: 'enc:bandits',
-    name: 'Roadside Bandits',
-    terrain: 'road',
-    enemies: [{ name: 'Highwayman', maxHp: 35, xpReward: 65 }],
-  },
-  {
-    id: 'enc:molochean',
-    name: 'Molochean Hand Assassins',
-    terrain: 'forest',
-    enemies: [{ name: 'Molochean Agent', maxHp: 55, xpReward: 140 }],
-  },
-  {
-    id: 'enc:automaton',
-    name: 'Rogue Vendigroth Automaton',
-    terrain: 'mountains',
-    enemies: [{ name: 'Vendigroth Scout', maxHp: 90, xpReward: 260 }],
-  },
-])
+export const OVERLAND_RANDOM_ENCOUNTERS: readonly RandomEncounterTemplate[] = createLiveArrayProxy(() =>
+  getActiveModdableRules().encountersList.map(enc => ({
+    id: enc.id.startsWith('enc:') ? enc.id : `enc:${enc.id}`,
+    name: enc.title,
+    terrain: enc.biomes[0] ?? 'plains',
+    enemies: enc.squad.map(sq => ({
+      name: sq.label,
+      maxHp: Math.max(10, sq.level * 12),
+      xpReward: Math.max(20, sq.level * 25),
+    })),
+  })),
+)
 
 export interface NpcAgendaTickAction {
   readonly npcId: string
@@ -340,6 +213,14 @@ export default class GeneralNpcAiAndTravelCoordinator {
   }
 
   selectRandomEncounter(terrain: 'road' | 'plains' | 'forest' | 'mountains'): RandomEncounterTemplate {
-    return OVERLAND_RANDOM_ENCOUNTERS.find(e => e.terrain === terrain) ?? OVERLAND_RANDOM_ENCOUNTERS[0]!
+    return (
+      OVERLAND_RANDOM_ENCOUNTERS.find(e => e.terrain === terrain) ??
+      OVERLAND_RANDOM_ENCOUNTERS[0] ?? {
+        id: 'fallback-wolves',
+        name: 'Timber Wolves',
+        terrain,
+        enemies: [{ name: 'Timber Wolf', maxHp: 36, xpReward: 75 }],
+      }
+    )
   }
 }

@@ -20,14 +20,26 @@
       <button type="button" class="oa-we-mini-btn" {{on "click" this.closeDock}}>✕ Close</button>
     </header>
 
-    {{!-- 1. RPG DATABASE STUDIO --}}
+    {{!-- 1. RPG DATABASE & MODDABLE RULES STUDIO --}}
     {{#if this.isDatabase}}
+      <div class="oa-we-actions-row" style="padding:6px 10px;border-bottom:1px solid #334155;flex-wrap:wrap;gap:6px;">
+        <button type="button" class="oa-we-btn {{if this.isDbGroupPrototypes 'is-active'}}" data-we-db-group="prototypes" {{on "click" (fn this.selectDbGroup "prototypes")}}>🧱 Prototypes &amp; Assets</button>
+        <button type="button" class="oa-we-btn {{if this.isDbGroupCharacters 'is-active'}}" data-we-db-group="characters" {{on "click" (fn this.selectDbGroup "characters")}}>🧙 Characters, Skills &amp; Companions</button>
+        <button type="button" class="oa-we-btn {{if this.isDbGroupMagicCombat 'is-active'}}" data-we-db-group="magic-combat" {{on "click" (fn this.selectDbGroup "magic-combat")}}>✨ Spells, Crafting &amp; Combat</button>
+        <button type="button" class="oa-we-btn {{if this.isDbGroupWorldTravel 'is-active'}}" data-we-db-group="world-travel" {{on "click" (fn this.selectDbGroup "world-travel")}}>🚪 Portals, Rail/Ship &amp; Story Gates</button>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;margin-left:auto;">
+          {{#each this.dbGroupDomainPills as |pill|}}
+            <button type="button" class="oa-we-mini-btn {{if pill.active 'is-on'}}" data-we-db-domain-pill={{pill.id}} {{on "click" (fn this.selectDbDomainPill pill.id)}}>{{pill.label}}</button>
+          {{/each}}
+        </div>
+      </div>
+
       <div class="oa-we-studio-split">
         <div class="oa-we-studio-sidebar">
-          <label class="oa-we-lbl">Domain
+          <label class="oa-we-lbl">Active Domain (<code>db-overrides/{{this.dbDomain}}</code>)
             <select class="oa-we-input" {{on "change" this.changeDbDomain}}>
-              {{#each this.dbDomains as |dom|}}
-                <option value={{dom}}>{{dom}}</option>
+              {{#each this.dbDomainOptions as |opt|}}
+                <option value={{opt.id}} selected={{opt.selected}}>{{opt.id}}</option>
               {{/each}}
             </select>
           </label>
@@ -40,10 +52,10 @@
               </select>
             </label>
           {{/if}}
-          <input type="search" class="oa-we-input" placeholder="Search records..." value={{this.dbSearch}} {{on "input" this.onDbSearchInput}} />
+          <input type="search" class="oa-we-input" placeholder="Search {{this.dbDomain}}..." value={{this.dbSearch}} {{on "input" this.onDbSearchInput}} />
           <div class="oa-we-catalog-list">
             {{#each this.dbItems as |row|}}
-              <button type="button" class="oa-we-catalog-item" {{on "click" (fn this.pickDbItem row)}}>
+              <button type="button" class="oa-we-catalog-item" data-we-db-item={{row.key}} {{on "click" (fn this.pickDbItem row)}}>
                 {{#if row.thumbnailUrl}}
                   <span class="oa-we-row-thumb">
                     <img src={{row.thumbnailUrl}} alt="" loading="lazy" decoding="async" style={{row.thumbStyle}} />
@@ -56,24 +68,51 @@
               <div class="oa-we-muted">No matching records.</div>
             {{/each}}
           </div>
+          {{#unless this.isDbPrototypes}}
+            <div class="oa-we-ref-row" style="padding-top:6px;border-top:1px solid #1e293b;">
+              <input type="text" class="oa-we-input" placeholder="New record ID..." value={{this.newRuleRecordKey}} {{on "input" (fn this.updateTextField "newRuleRecordKey")}} />
+              <button type="button" class="oa-we-mini-btn is-on" data-we-clone-rule="true" {{on "click" this.cloneCurrentRuleRecord}}>+ Clone</button>
+            </div>
+          {{/unless}}
         </div>
 
         <div class="oa-we-studio-main">
           <div class="oa-we-actions-row">
-            <strong>Record: <code>{{this.selectedDbKey}}</code></strong>
+            <strong><code>{{this.dbDomain}}</code> / <code>{{this.selectedDbKey}}</code></strong>
             {{#if this.isDbPrototypes}}
               <input type="number" class="oa-we-input" style="max-width:96px;margin-left:auto;" value={{this.cloneNewProtoId}} title="New Cloned Prototype ID" {{on "input" (fn this.updateTextField "cloneNewProtoId")}} />
               <button type="button" class="oa-we-btn" {{on "click" this.cloneCurrentPrototype}}>⧉ Clone Prototype</button>
-            {{/if}}
-            {{#if this.isDbSoundSchemes}}
+            {{else if this.isDbSoundSchemes}}
               <button type="button" class="oa-we-btn" style="margin-left:auto;" {{on "click" this.auditionSelectedSoundScheme}}>▶ Audition Scheme</button>
+            {{else if this.isDbTransitions}}
+              <button type="button" class="oa-we-btn" style="margin-left:auto;" data-we-jump-portal-source="true" {{on "click" this.jumpCameraToSelectedPortal}}>🎯 Jump Camera to Portal Source</button>
+            {{else}}
+              <span style="margin-left:auto;"></span>
             {{/if}}
-            <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.saveDbSparseOverride}}>💾 Save Sparse Override</button>
+            <button type="button" class="oa-we-btn oa-we-btn--accent" data-we-save-db-override="true" {{on "click" this.saveDbSparseOverride}}>💾 Save Sparse Override</button>
             <button type="button" class="oa-we-btn" {{on "click" this.revertDbOverrideToVanilla}}>↺ Revert to Vanilla</button>
           </div>
+
+          {{#if this.dbVisualScalarFields.length}}
+            <div class="oa-we-visual-form-grid" data-we-db-visual-form="true" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;padding:6px 8px;background:rgba(15,23,42,0.72);border:1px solid #334155;border-radius:6px;margin-bottom:6px;">
+              {{#each this.dbVisualScalarFields as |vf|}}
+                <label class="oa-we-lbl" style="margin:0;">
+                  <span>{{vf.label}}</span>
+                  {{#if vf.isBoolean}}
+                    <input type="checkbox" checked={{vf.boolVal}} data-we-vf={{vf.key}} {{on "change" (fn this.updateDbVisualField vf.key "boolean")}} />
+                  {{else if vf.isNumber}}
+                    <input type="number" class="oa-we-input" value={{vf.strVal}} data-we-vf={{vf.key}} {{on "input" (fn this.updateDbVisualField vf.key "number")}} />
+                  {{else}}
+                    <input type="text" class="oa-we-input" value={{vf.strVal}} data-we-vf={{vf.key}} {{on "input" (fn this.updateDbVisualField vf.key "string")}} />
+                  {{/if}}
+                </label>
+              {{/each}}
+            </div>
+          {{/if}}
+
           <div class="oa-we-cm-host" data-we-cm-db="true"></div>
           <div class="oa-we-lbl">Generated Sparse Diff (<code>db-overrides/{{this.dbDomain}}/{{this.selectedDbKey}}.json</code>)</div>
-          <pre class="oa-we-json-pre" style="max-height:110px;">{{this.dbPatchPreview}}</pre>
+          <pre class="oa-we-json-pre" style="max-height:96px;">{{this.dbPatchPreview}}</pre>
         </div>
       </div>
     {{/if}}

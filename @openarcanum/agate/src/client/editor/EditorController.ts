@@ -30,6 +30,11 @@ import type {
 import type { ActiveModDescriptor } from '../../shared/modules/ModuleManifest'
 import { buildSparseOverridePath, type SparseOverrideDomain } from '../../shared/modules/DatabaseOverrideMerger'
 import {
+  listMapPortalTransitions,
+  setActiveExtendedRules,
+  type ExtendedModdableSparseOverlays,
+} from '../../shared/editor/ExtendedModdableRulesCatalog'
+import {
   getActiveModdableRules,
   setActiveModdableRules,
   type ModdableRulesSnapshot,
@@ -2658,13 +2663,15 @@ export class EditorController {
     nextPatch: Record<string, unknown> | null,
     options?: { readonly autoRefreshRules?: boolean },
   ): void {
-    const key = `${domain}:${recordKey}`
+    const canonicalKey = recordKey.trim().replaceAll(':', '__')
+    const key = `${domain}:${canonicalKey}`
     const isModdableRulesDomain =
-      domain === 'quests' ||
-      domain === 'quest-templates' ||
-      domain === 'encounters' ||
-      domain === 'overland-locations' ||
-      domain === 'follower-morality'
+      domain !== 'prototypes' &&
+      domain !== 'descriptions' &&
+      domain !== 'inven-source' &&
+      domain !== 'areas' &&
+      domain !== 'sound-schemes' &&
+      domain !== 'ai-packets'
     let initialCall = true
     this.commands.execute({
       id: `db-${key}-${Date.now()}`,
@@ -2673,13 +2680,13 @@ export class EditorController {
       execute: () => {
         const shouldRefresh = isModdableRulesDomain && (!initialCall || options?.autoRefreshRules !== false)
         initialCall = false
-        this.pendingDbOverrides.set(key, { domain, recordKey, relPath, patch: nextPatch })
-        void this.sendAuthority({ type: 'editor:apply-db-override', domain, recordKey, patch: nextPatch })
+        this.pendingDbOverrides.set(key, { domain, recordKey: canonicalKey, relPath, patch: nextPatch })
+        void this.sendAuthority({ type: 'editor:apply-db-override', domain, recordKey: canonicalKey, patch: nextPatch })
         if (shouldRefresh) void this.refreshModdableRulesRegistry()
       },
       undo: () => {
-        this.pendingDbOverrides.set(key, { domain, recordKey, relPath, patch: prevPatch })
-        void this.sendAuthority({ type: 'editor:apply-db-override', domain, recordKey, patch: prevPatch })
+        this.pendingDbOverrides.set(key, { domain, recordKey: canonicalKey, relPath, patch: prevPatch })
+        void this.sendAuthority({ type: 'editor:apply-db-override', domain, recordKey: canonicalKey, patch: prevPatch })
         if (isModdableRulesDomain) void this.refreshModdableRulesRegistry()
       },
     })
@@ -2710,8 +2717,9 @@ export class EditorController {
           const obj = await bridge.readMergedSparseDomain(domain)
           if (obj && typeof obj === 'object') {
             for (const [k, v] of Object.entries(obj)) {
-              if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue
-              if (v && typeof v === 'object' && !Array.isArray(v)) m.set(k, v)
+              const ck = k.replaceAll(':', '__')
+              if (ck === '__proto__' || ck === 'constructor' || ck === 'prototype') continue
+              if (v && typeof v === 'object' && !Array.isArray(v)) m.set(ck, v)
             }
           }
         }
@@ -2726,21 +2734,85 @@ export class EditorController {
       return m
     }
 
-    const [questXp, quests, followerMorality, randomQuestTemplates, overlandLocations, overlandEncounters] =
-      await Promise.all([
-        readRule('rules/quest_xp.json'),
-        readRule('rules/quests.json'),
-        readRule('rules/follower_morality.json'),
-        readRule('rules/random_quest_templates.json'),
-        readRule('rules/overland_locations.json'),
-        readRule('rules/overland_encounters.json'),
-      ])
-    const [spQuests, spTemplates, spLocations, spEncounters, spMorality] = await Promise.all([
+    const [
+      questXp,
+      quests,
+      followerMorality,
+      randomQuestTemplates,
+      overlandLocations,
+      overlandEncounters,
+      characterCreation,
+      levelProgression,
+      skillTrainingAndSchemes,
+      paganAltars,
+      companions,
+      spells,
+      schematics,
+      combatAndConsumables,
+      submapTransitions,
+      fastTravelRoutes,
+      storyEntityGates,
+      cutscenes,
+    ] = await Promise.all([
+      readRule('rules/quest_xp.json'),
+      readRule('rules/quests.json'),
+      readRule('rules/follower_morality.json'),
+      readRule('rules/random_quest_templates.json'),
+      readRule('rules/overland_locations.json'),
+      readRule('rules/overland_encounters.json'),
+      readRule('rules/character_creation.json'),
+      readRule('rules/level_progression.json'),
+      readRule('rules/skill_training_and_schemes.json'),
+      readRule('rules/pagan_altars.json'),
+      readRule('rules/companions.json'),
+      readRule('rules/spells.json'),
+      readRule('rules/schematics.json'),
+      readRule('rules/combat_and_consumables.json'),
+      readRule('rules/submap_transitions.json'),
+      readRule('rules/fast_travel_routes.json'),
+      readRule('rules/story_entity_gates.json'),
+      readRule('rules/cutscenes.json'),
+    ])
+    const [
+      spQuests,
+      spTemplates,
+      spLocations,
+      spEncounters,
+      spMorality,
+      spBackgrounds,
+      spStartingShop,
+      spAutoSchemes,
+      spTrainers,
+      spAltars,
+      spCompanions,
+      spSpells,
+      spSchematics,
+      spWeaponProfiles,
+      spCraftedDevices,
+      spConsumables,
+      spTransitions,
+      spFastTravel,
+      spStoryGates,
+    ] = await Promise.all([
       readDomainMap('quests'),
       readDomainMap('quest-templates'),
       readDomainMap('overland-locations'),
       readDomainMap('encounters'),
       readDomainMap('follower-morality'),
+      readDomainMap('backgrounds'),
+      readDomainMap('starting-shop'),
+      readDomainMap('auto-schemes'),
+      readDomainMap('trainers'),
+      readDomainMap('altars'),
+      readDomainMap('companions'),
+      readDomainMap('spells'),
+      readDomainMap('schematics'),
+      readDomainMap('weapon-profiles'),
+      readDomainMap('crafted-devices'),
+      readDomainMap('consumables'),
+      readDomainMap('transitions'),
+      readDomainMap('fast-travel'),
+      readDomainMap('story-gates'),
     ])
     if (seq !== this.rulesRefreshSeq) {
       return getActiveModdableRules()
@@ -2752,18 +2824,44 @@ export class EditorController {
       encounters: spEncounters,
       followerMorality: spMorality,
     }
-    const snap = setActiveModdableRules(
-      {
-        ...(questXp ? { questXp } : {}),
-        ...(quests ? { quests } : {}),
-        ...(followerMorality ? { followerMorality } : {}),
-        ...(randomQuestTemplates ? { randomQuestTemplates } : {}),
-        ...(overlandLocations ? { overlandLocations } : {}),
-        ...(overlandEncounters ? { overlandEncounters } : {}),
-      },
-      sparse,
-      false,
-    )
+    const extSparse: ExtendedModdableSparseOverlays = {
+      backgrounds: spBackgrounds,
+      startingShop: spStartingShop,
+      autoSchemes: spAutoSchemes,
+      trainers: spTrainers,
+      altars: spAltars,
+      companions: spCompanions,
+      spells: spSpells,
+      schematics: spSchematics,
+      weaponProfiles: spWeaponProfiles,
+      craftedDevices: spCraftedDevices,
+      consumables: spConsumables,
+      transitions: spTransitions,
+      fastTravel: spFastTravel,
+      storyGates: spStoryGates,
+    }
+    const bundleOverrides = {
+      ...(questXp ? { questXp } : {}),
+      ...(quests ? { quests } : {}),
+      ...(followerMorality ? { followerMorality } : {}),
+      ...(randomQuestTemplates ? { randomQuestTemplates } : {}),
+      ...(overlandLocations ? { overlandLocations } : {}),
+      ...(overlandEncounters ? { overlandEncounters } : {}),
+      ...(characterCreation ? { characterCreation } : {}),
+      ...(levelProgression ? { levelProgression } : {}),
+      ...(skillTrainingAndSchemes ? { skillTrainingAndSchemes } : {}),
+      ...(paganAltars ? { paganAltars } : {}),
+      ...(companions ? { companions } : {}),
+      ...(spells ? { spells } : {}),
+      ...(schematics ? { schematics } : {}),
+      ...(combatAndConsumables ? { combatAndConsumables } : {}),
+      ...(submapTransitions ? { submapTransitions } : {}),
+      ...(fastTravelRoutes ? { fastTravelRoutes } : {}),
+      ...(storyEntityGates ? { storyEntityGates } : {}),
+      ...(cutscenes ? { cutscenes } : {}),
+    }
+    const snap = setActiveModdableRules(bundleOverrides, sparse, false)
+    setActiveExtendedRules(bundleOverrides, extSparse, false)
     await this.sendAuthority({
       type: 'editor:reload-moddable-rules',
       sparseOverrides: {
@@ -2772,8 +2870,25 @@ export class EditorController {
         'overland-locations': Object.fromEntries(spLocations.entries()),
         encounters: Object.fromEntries(spEncounters.entries()),
         'follower-morality': Object.fromEntries(spMorality.entries()),
+        backgrounds: Object.fromEntries(spBackgrounds.entries()),
+        'starting-shop': Object.fromEntries(spStartingShop.entries()),
+        'auto-schemes': Object.fromEntries(spAutoSchemes.entries()),
+        trainers: Object.fromEntries(spTrainers.entries()),
+        altars: Object.fromEntries(spAltars.entries()),
+        companions: Object.fromEntries(spCompanions.entries()),
+        spells: Object.fromEntries(spSpells.entries()),
+        schematics: Object.fromEntries(spSchematics.entries()),
+        'weapon-profiles': Object.fromEntries(spWeaponProfiles.entries()),
+        'crafted-devices': Object.fromEntries(spCraftedDevices.entries()),
+        consumables: Object.fromEntries(spConsumables.entries()),
+        transitions: Object.fromEntries(spTransitions.entries()),
+        'fast-travel': Object.fromEntries(spFastTravel.entries()),
+        'story-gates': Object.fromEntries(spStoryGates.entries()),
       },
     })
+    if (seq !== this.rulesRefreshSeq) {
+      return getActiveModdableRules()
+    }
     this.emit()
     return snap
   }
@@ -3703,6 +3818,7 @@ export class EditorController {
       probeReport: this.probeReport,
       loadedSectors: sectors,
       jumpPoints: this.jumpPoints,
+      portalTransitions: this.viewOptions.jumpPoints ? this.getNearbyPortalTransitionBadges() : undefined,
       tileScripts: this.tileScripts,
       extraLights: this.placedLights,
       viewportSize: [
@@ -3710,6 +3826,42 @@ export class EditorController {
         screen?.height ?? (typeof window !== 'undefined' ? window.innerHeight : 720),
       ],
     })
+  }
+
+  private getNearbyPortalTransitionBadges(): ReadonlyArray<{
+    readonly tile: readonly [number, number]
+    readonly label: string
+    readonly isModOverride?: boolean
+  }> {
+    const mapId = this.getMapId()
+    if (!mapId) return []
+    const cx = this.selection?.tileX ?? this.cursorTile[0]
+    const cy = this.selection?.tileY ?? this.cursorTile[1]
+    const out: Array<{
+      readonly tile: readonly [number, number]
+      readonly label: string
+      readonly isModOverride?: boolean
+      readonly dist: number
+    }> = []
+    for (const tr of listMapPortalTransitions(mapId)) {
+      for (const box of tr.sourceBoxes) {
+        if (box.mapId !== mapId) continue
+        const tx = Math.round((box.minX + box.maxX) / 2)
+        const ty = Math.round((box.minY + box.maxY) / 2)
+        const dist = Math.abs(tx - cx) + Math.abs(ty - cy)
+        if (dist <= 96) {
+          out.push({
+            tile: [tx, ty],
+            label: `${tr.objectName} → ${tr.targetMapId} (${tr.tileX},${tr.tileY})`,
+            isModOverride: tr.isModOverride,
+            dist,
+          })
+          break
+        }
+      }
+    }
+    out.sort((a, b) => a.dist - b.dist)
+    return out.slice(0, 24)
   }
 
   private isTextInputFocused(target: EventTarget | null): boolean {

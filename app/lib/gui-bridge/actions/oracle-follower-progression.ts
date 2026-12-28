@@ -29,78 +29,34 @@ export interface FollowerProgressionResult {
   readonly curesPoison: boolean
 }
 
-const FOLLOWER_SCHEMES: Readonly<Record<string, readonly FollowerProgressionStep[]>> = {
-  virgil: [
-    { kind: 'spell', name: 'Minor Healing' },
-    { kind: 'skill', key: 'melee', cap: 5 },
-    { kind: 'attr', key: 'dexterity', cap: 16 },
-    { kind: 'skill', key: 'dodge', cap: 5 },
-    { kind: 'spell', name: 'Halt Poison' },
-    { kind: 'skill', key: 'pick_locks', cap: 4 },
-    { kind: 'attr', key: 'constitution', cap: 14 },
-    { kind: 'spell', name: 'Major Healing' },
-    { kind: 'attr', key: 'willpower', cap: 18 },
-    { kind: 'skill', key: 'heal', cap: 4 },
-    { kind: 'spell', name: 'Resurrect' },
-    { kind: 'attr', key: 'strength', cap: 14 },
-  ],
-  sogg: [
-    { kind: 'attr', key: 'strength', cap: 20 },
-    { kind: 'skill', key: 'melee', cap: 5 },
-    { kind: 'attr', key: 'constitution', cap: 20 },
-    { kind: 'skill', key: 'dodge', cap: 5 },
-    { kind: 'attr', key: 'dexterity', cap: 16 },
-  ],
-  magnus: [
-    { kind: 'attr', key: 'strength', cap: 18 },
-    { kind: 'skill', key: 'melee', cap: 5 },
-    { kind: 'attr', key: 'intelligence', cap: 16 },
-    { kind: 'attr', key: 'constitution', cap: 18 },
-    { kind: 'skill', key: 'dodge', cap: 5 },
-    { kind: 'attr', key: 'dexterity', cap: 15 },
-  ],
-  jayna: [
-    { kind: 'skill', key: 'heal', cap: 5 },
-    { kind: 'attr', key: 'intelligence', cap: 18 },
-    { kind: 'skill', key: 'dodge', cap: 4 },
-    { kind: 'attr', key: 'dexterity', cap: 15 },
-    { kind: 'skill', key: 'melee', cap: 4 },
-  ],
-  raven: [
-    { kind: 'skill', key: 'bow', cap: 5 },
-    { kind: 'attr', key: 'dexterity', cap: 20 },
-    { kind: 'spell', name: 'Minor Healing' },
-    { kind: 'skill', key: 'dodge', cap: 5 },
-    { kind: 'spell', name: 'Major Healing' },
-    { kind: 'attr', key: 'perception', cap: 18 },
-    { kind: 'attr', key: 'willpower', cap: 18 },
-  ],
-  dog: [
-    { kind: 'attr', key: 'dexterity', cap: 20 },
-    { kind: 'skill', key: 'melee', cap: 5 },
-    { kind: 'attr', key: 'strength', cap: 20 },
-    { kind: 'skill', key: 'dodge', cap: 5 },
-    { kind: 'attr', key: 'constitution', cap: 20 },
-  ],
-}
+import { getActiveExtendedRules, matchCompanionProfileRecord } from '@openarcanum/agate/moddable-rules'
 
-const DEFAULT_FOLLOWER_SCHEME: readonly FollowerProgressionStep[] = [
-  { kind: 'skill', key: 'melee', cap: 5 },
-  { kind: 'attr', key: 'dexterity', cap: 16 },
-  { kind: 'skill', key: 'dodge', cap: 5 },
-  { kind: 'attr', key: 'strength', cap: 16 },
-  { kind: 'attr', key: 'constitution', cap: 16 },
-]
-
-function resolveSchemeKey(name: string): string {
+function resolveFollowerProgressionProfile(name: string): {
+  readonly id: string
+  readonly steps: readonly FollowerProgressionStep[]
+  readonly knownSpellNames: readonly string[]
+} {
   const l = name.toLowerCase()
-  if (l.includes('virgil')) return 'virgil'
-  if (l.includes('sogg') || l.includes('chukka') || l.includes('gar')) return 'sogg'
-  if (l.includes('magnus') || l.includes('loghaire') || l.includes('thorvald')) return 'magnus'
-  if (l.includes('jayna')) return 'jayna'
-  if (l.includes('raven') || l.includes('dante') || l.includes('arronax')) return 'raven'
-  if (l.includes('dog') || l.includes('worthless mutt')) return 'dog'
-  return 'default'
+  const rules = getActiveExtendedRules()
+  // Alias Chukka/Gar -> sogg, Loghaire/Thorvald -> magnus, Dante/Arronax -> raven if no explicit custom scheme
+  if (l.includes('chukka') || l.includes('gar')) {
+    const sogg = rules.companionsById.sogg
+    if (sogg) return { id: 'sogg', steps: sogg.progressionSteps, knownSpellNames: sogg.knownSpellNames }
+  }
+  if (l.includes('thorvald')) {
+    const mag = rules.companionsById.magnus
+    if (mag) return { id: 'magnus', steps: mag.progressionSteps, knownSpellNames: mag.knownSpellNames }
+  }
+  if (l.includes('dante')) {
+    const rav = rules.companionsById.raven
+    if (rav) return { id: 'raven', steps: rav.progressionSteps, knownSpellNames: rav.knownSpellNames }
+  }
+  const matched = matchCompanionProfileRecord(name, rules)
+  return {
+    id: matched.id,
+    steps: matched.progressionSteps.length > 0 ? matched.progressionSteps : rules.defaultFollowerProgressionScheme,
+    knownSpellNames: matched.knownSpellNames,
+  }
 }
 
 /**
@@ -108,11 +64,12 @@ function resolveSchemeKey(name: string): string {
  * (Arcanum 1.0.7.4: 1 CP per level + 1 bonus CP on every 5th level).
  */
 export function computeFollowerEarnedPoints(baseLevel: number, heroLevel: number): number {
+  const bonusEvery = getActiveExtendedRules().levelProgression.bonusCpEveryLevels
   const start = Math.max(1, Math.trunc(baseLevel))
   const end = Math.max(start, Math.trunc(heroLevel))
   let pts = 0
   for (let lv = start + 1; lv <= end; lv++) {
-    pts += lv % 5 === 0 ? 2 : 1
+    pts += lv % bonusEvery === 0 ? 2 : 1
   }
   return pts
 }
@@ -130,12 +87,13 @@ export function computeOracleFollowerProgression(input: {
   const start = Math.max(1, Math.trunc(input.baseLevel))
   const level = Math.max(start, Math.trunc(input.heroLevel))
   const points = computeFollowerEarnedPoints(start, level)
-  const schemeKey = resolveSchemeKey(input.name)
-  const scheme = FOLLOWER_SCHEMES[schemeKey] ?? DEFAULT_FOLLOWER_SCHEME
+  const prof = resolveFollowerProgressionProfile(input.name)
+  const schemeKey = prof.id
+  const scheme = prof.steps
 
   const attributes: Record<string, number> = { ...input.baseAttributes }
   const skills: Record<string, number> = { ...(input.baseSkills ?? {}) }
-  const unlockedSpells: string[] = schemeKey === 'virgil' || schemeKey === 'raven' ? ['Minor Healing'] : []
+  const unlockedSpells: string[] = prof.knownSpellNames.includes('Minor Healing') ? ['Minor Healing'] : []
 
   let spentPoints = 0
   let cursor = 0
@@ -180,7 +138,12 @@ export function computeOracleFollowerProgression(input: {
   const meleeRanks = skills.melee ?? 0
   const meleeDamageBonus = Math.max(0, Math.floor((str - 8) / 2)) + meleeRanks * 2
 
-  const isHealer = schemeKey === 'virgil' || schemeKey === 'raven' || schemeKey === 'jayna'
+  const isHealer =
+    schemeKey === 'virgil' ||
+    schemeKey === 'raven' ||
+    schemeKey === 'jayna' ||
+    unlockedSpells.includes('Minor Healing') ||
+    unlockedSpells.includes('Major Healing')
   const hasMajor = unlockedSpells.includes('Major Healing') || (schemeKey === 'jayna' && level >= 5)
   const healSpellName = isHealer ? (hasMajor ? 'Major Healing' : 'Minor Healing') : null
   const healAmount = !isHealer ? 0 : hasMajor ? 18 + Math.min(12, level) : 8 + Math.min(6, Math.floor(level / 2))
@@ -216,8 +179,17 @@ export function resolveFollowerSkillSubstitution(input: {
   readonly skillKey: 'pick_locks' | 'disarm_traps' | 'heal'
   readonly heroRanks: number
   readonly heroLevel: number
-  readonly followers: readonly { readonly name: string; readonly order?: FollowerOrderKind; readonly baseLevel?: number }[]
-}): { readonly delegated: boolean; readonly followerName: string | null; readonly effectiveRanks: number; readonly bonusRanks: number } {
+  readonly followers: readonly {
+    readonly name: string
+    readonly order?: FollowerOrderKind
+    readonly baseLevel?: number
+  }[]
+}): {
+  readonly delegated: boolean
+  readonly followerName: string | null
+  readonly effectiveRanks: number
+  readonly bonusRanks: number
+} {
   let bestName: string | null = null
   let bestRanks = Math.max(0, Math.trunc(input.heroRanks))
   for (const f of input.followers) {

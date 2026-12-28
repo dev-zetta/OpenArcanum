@@ -142,6 +142,7 @@ export interface DesktopEditorBridge {
   readonly readText: (relPath: string) => Promise<string | null>
   readonly writeText: (relPath: string, content: string) => Promise<EditorWriteJsonResult>
   readonly deleteFile: (relPath: string, recordTombstone?: boolean) => Promise<EditorDeleteResult>
+  readonly readMergedSparseDomain?: (domain: string) => Promise<Record<string, Record<string, unknown>>>
   readonly listMaps: () => Promise<readonly string[]>
   readonly createMap: (options: EditorCreateMapOptions) => Promise<EditorCreateMapResult>
   readonly listCatalog: (

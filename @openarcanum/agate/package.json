@@ -59,6 +59,10 @@
     "./browser": {
       "types": "./dist-types/AGateBrowser.d.ts",
       "default": "./dist/browser.mjs"
+    },
+    "./moddable-rules": {
+      "types": "./dist-types/shared/editor/ModdableRulesIndex.d.ts",
+      "default": "./dist/moddable-rules.mjs"
     }
   }
 }

@@ -34,8 +34,7 @@ export function evaluateOracleRepairOutcome(options: {
       canRepairMagickal: true,
     }
   }
-  const wearLoss =
-    options.training === 'expert' ? 2 : options.training === 'apprentice' ? 4 : 8
+  const wearLoss = options.training === 'expert' ? 2 : options.training === 'apprentice' ? 4 : 8
   const nextMax = Math.max(15, curMax - wearLoss)
   const repairGain = Math.max(15, 20 + Math.max(1, options.repairRanks) * 16)
   const nextCondition = Math.min(nextMax, curCond + repairGain)
@@ -82,6 +81,8 @@ export function evaluateOracleMedicalHeal(options: {
 
 export type PaganGodCircle = 1 | 2 | 3
 
+import { getActiveExtendedRules } from '@openarcanum/agate/moddable-rules'
+
 export interface PaganAltarEvaluation {
   readonly allowed: boolean
   readonly circle: PaganGodCircle
@@ -89,48 +90,48 @@ export interface PaganAltarEvaluation {
   readonly reason?: string
 }
 
-const CIRCLE_2_PREREQS: Readonly<Record<string, readonly string[]>> = {
-  moorindal: ['terel', 'makaal', 'alberich', 'geshtianna'],
-  kaitan: ['halcyon', 'torg', 'bolo', 'kerlin'],
-  halcyon: ['terel', 'makaal', 'alberich', 'geshtianna'],
-}
-
 /**
- * Validates the authentic Arcanum 3-circle Pagan God offering chain:
- * Circle 1 (Lesser) -> Circle 2 (Greater) -> Circle 3 (Velorien's Blessing).
+ * Validates the moddable Arcanum 3-circle Pagan God offering chain backed by
+ * `data/rules/pagan_altars.json` + `db-overrides/altars/<id>.json`.
  */
 export function evaluateOraclePaganAltarChain(
   altarKey: string,
   completedAltarKeys: ReadonlySet<string>,
 ): PaganAltarEvaluation {
+  const rules = getActiveExtendedRules()
   const key = altarKey.trim().toLowerCase()
-  if (key === 'velorien') {
-    const hasGreater =
-      completedAltarKeys.has('moorindal') ||
-      completedAltarKeys.has('kaitan') ||
-      completedAltarKeys.has('halcyon')
-    if (!hasGreater || completedAltarKeys.size < 4) {
+  const altar = rules.altarsById[key]
+
+  if (altar?.grantsVelorienUltimate || key === 'velorien') {
+    const greater = altar?.prereqAnyOf.length ? altar.prereqAnyOf : rules.greaterCircleGods
+    const hasGreater = greater.some(g => completedAltarKeys.has(g))
+    if (!hasGreater || completedAltarKeys.size < rules.velorienMinCompletedAltars) {
       return {
         allowed: false,
-        circle: 3,
+        circle: altar?.circle ?? 3,
         grantsVelorienUltimate: false,
         reason: 'Velorien requires completing Lesser and Greater Pagan God offerings first.',
       }
     }
-    return { allowed: true, circle: 3, grantsVelorienUltimate: true }
+    return { allowed: true, circle: altar?.circle ?? 3, grantsVelorienUltimate: true }
   }
-  const prereqs = CIRCLE_2_PREREQS[key]
-  if (prereqs) {
-    const completedAnyLesser = prereqs.some(p => completedAltarKeys.has(p))
+
+  if (altar && altar.prereqAnyOf.length > 0) {
+    const completedAnyLesser = altar.prereqAnyOf.some(p => completedAltarKeys.has(p))
     if (!completedAnyLesser) {
       return {
         allowed: false,
-        circle: 2,
+        circle: altar.circle,
         grantsVelorienUltimate: false,
-        reason: `Complete a Lesser Circle altar (${prereqs.join(', ')}) before offering to ${key}.`,
+        reason: `Complete a prerequisite altar (${altar.prereqAnyOf.join(', ')}) before offering to ${altar.name}.`,
       }
     }
-    return { allowed: true, circle: 2, grantsVelorienUltimate: false }
+    return { allowed: true, circle: altar.circle, grantsVelorienUltimate: altar.grantsVelorienUltimate }
   }
-  return { allowed: true, circle: 1, grantsVelorienUltimate: false }
+
+  return {
+    allowed: true,
+    circle: altar?.circle ?? 1,
+    grantsVelorienUltimate: altar?.grantsVelorienUltimate ?? false,
+  }
 }

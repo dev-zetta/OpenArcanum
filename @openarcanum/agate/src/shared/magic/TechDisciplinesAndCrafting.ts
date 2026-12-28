@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { createLiveArrayProxy, getActiveExtendedRules } from '../editor/ExtendedModdableRulesCatalog'
 
 export const TECH_DISCIPLINES = Object.freeze([
   'herbology',
@@ -11,8 +12,6 @@ export const TECH_DISCIPLINES = Object.freeze([
   'therapeutics',
 ] as const)
 export type TechDisciplineId = (typeof TECH_DISCIPLINES)[number]
-
-const DEGREE_INT_GATE = [5, 8, 11, 14, 16, 18, 19] as const
 
 export interface SchematicDefinition {
   readonly id: string
@@ -29,152 +28,17 @@ export interface SchematicDefinition {
   readonly outputQuantity: number
 }
 
-const LEARNED_NAMES: Readonly<
-  Record<TechDisciplineId, readonly [string, string, string, string, string, string, string]>
-> = {
-  herbology: [
-    'Healing Salve',
-    'Fatigue Restorer',
-    'Poison Cure',
-    'Fatigue Limiter',
-    'Accelerate Healing',
-    'Wonder Drug',
-    'Cure All',
-  ],
-  chemistry: [
-    'Strong Poison',
-    'Charges',
-    'Animal Scent',
-    'Corrosive Acid',
-    'Hallucinite',
-    'Paralyzer',
-    'Anaesthisizer',
-  ],
-  electric: [
-    'Electric Light',
-    'Charged Ring',
-    'Flow Spektrometer',
-    'Shocking Staff',
-    'Chapeau of Magnetic Inversion',
-    'Healing Jacket',
-    'Tesla Rod',
-  ],
-  explosives: [
-    'Molotov Cocktail',
-    'Flash Grenade',
-    'Smoke Grenade',
-    'Stun Grenade',
-    'Explosive Grenade',
-    'Fire Obstruction',
-    'Dynamite',
-  ],
-  'gun-smithy': [
-    'Hand Crafted Flintlock',
-    'Fine Revolver',
-    'Repeater Rifle',
-    'Hushed Revolver',
-    'Looking Glass Rifle',
-    'Hand Cannon',
-    'Elephant Gun',
-  ],
-  mechanical: [
-    'Spike Trap',
-    'Trap Springer',
-    'Auto Skeleton Key',
-    'Eye Gear',
-    'Bear Trap',
-    'Clockwork Decoy',
-    'Mechanized Arachnid',
-  ],
-  smithy: [
-    'Pure Ore',
-    'Balanced Sword',
-    'Feather-Weight Axe',
-    'Dwarven Gauntlets',
-    'Helmet of Vision',
-    'Feather-Weight Chainmail',
-    'Elite Platemail',
-  ],
-  therapeutics: [
-    'Elixir of Persuasion',
-    'Elixir of Physical Prowess',
-    'Liquid of Awareness',
-    'Tonic of Increased Reflexes',
-    'Mind Marvel',
-    'Energizer',
-    'Revitalizer',
-  ],
-}
-
-export const LEARNED_SCHEMATICS: readonly SchematicDefinition[] = Object.freeze(
-  TECH_DISCIPLINES.flatMap(discipline =>
-    LEARNED_NAMES[discipline].map((name, idx) => {
-      const degree = (idx + 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7
-      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-      return Object.freeze({
-        id: `tech:${discipline}:${degree}`,
-        name,
-        source: 'learned' as const,
-        primaryDiscipline: discipline,
-        primaryExpertiseRequired: degree * 14,
-        secondaryDiscipline: null,
-        secondaryExpertiseRequired: 0,
-        degree,
-        ingredientA: `component:${discipline}:a:${degree}`,
-        ingredientB: `component:${discipline}:b:${degree}`,
-        outputItemId: `crafted:${slug}`,
-        outputQuantity: 1,
-      })
-    }),
-  ),
+export const LEARNED_SCHEMATICS: readonly SchematicDefinition[] = createLiveArrayProxy(
+  () => getActiveExtendedRules().learnedSchematicsList as readonly SchematicDefinition[],
 )
 
-export const FOUND_SCHEMATICS: readonly SchematicDefinition[] = Object.freeze([
-  {
-    id: 'found:pyrotechnic-axe',
-    name: 'Pyrotechnic Axe',
-    source: 'found',
-    primaryDiscipline: 'smithy',
-    primaryExpertiseRequired: 42,
-    secondaryDiscipline: 'explosives',
-    secondaryExpertiseRequired: 28,
-    ingredientA: 'crafted:feather-weight-axe',
-    ingredientB: 'component:fuel',
-    outputItemId: 'crafted:pyrotechnic-axe',
-    outputQuantity: 1,
-  },
-  {
-    id: 'found:automaton',
-    name: 'Automaton',
-    source: 'found',
-    primaryDiscipline: 'mechanical',
-    primaryExpertiseRequired: 84,
-    secondaryDiscipline: 'smithy',
-    secondaryExpertiseRequired: 84,
-    ingredientA: 'crafted:mechanized-arachnid',
-    ingredientB: 'crafted:elite-platemail',
-    outputItemId: 'crafted:automaton',
-    outputQuantity: 1,
-  },
-  {
-    id: 'found:drochs-warbringer',
-    name: "Droch's Warbringer",
-    source: 'found',
-    primaryDiscipline: 'gun-smithy',
-    primaryExpertiseRequired: 84,
-    secondaryDiscipline: 'electric',
-    secondaryExpertiseRequired: 56,
-    ingredientA: 'crafted:hand-cannon',
-    ingredientB: 'component:vendigroth-device',
-    outputItemId: 'crafted:drochs-warbringer',
-    outputQuantity: 1,
-  },
-])
+export const FOUND_SCHEMATICS: readonly SchematicDefinition[] = createLiveArrayProxy(
+  () => getActiveExtendedRules().foundSchematicsList as readonly SchematicDefinition[],
+)
 
-export const ALL_SCHEMATICS: readonly SchematicDefinition[] = Object.freeze([
-  ...LEARNED_SCHEMATICS,
-  ...FOUND_SCHEMATICS,
-])
+export const ALL_SCHEMATICS: readonly SchematicDefinition[] = createLiveArrayProxy(
+  () => getActiveExtendedRules().schematicsList as readonly SchematicDefinition[],
+)
 
 export interface ActorTechState {
   readonly degrees: Readonly<Record<TechDisciplineId, number>>
@@ -188,7 +52,7 @@ export function createEmptyTechState(): ActorTechState {
 }
 
 export function expertiseFor(state: ActorTechState, discipline: TechDisciplineId, manualBonus = 0): number {
-  return Math.min(100, state.degrees[discipline] * 14 + Math.max(0, manualBonus))
+  return Math.min(100, (state.degrees[discipline] ?? 0) * 14 + Math.max(0, manualBonus))
 }
 
 export function learnTechDegree(
@@ -196,10 +60,11 @@ export function learnTechDegree(
   discipline: TechDisciplineId,
   intelligence: number,
 ): ActorTechState {
-  const current = state.degrees[discipline]
+  const current = state.degrees[discipline] ?? 0
   if (current >= 7)
     throw Object.assign(new Error(`${discipline} is already at maximum degree 7`), { code: 'MAX_DEGREE_REACHED' })
-  const requiredInt = DEGREE_INT_GATE[current]!
+  const gates = getActiveExtendedRules().degreeIntGates
+  const requiredInt = gates[current] ?? 19
   if (intelligence < requiredInt) {
     throw Object.assign(new Error(`${discipline} degree ${current + 1} requires Intelligence ${requiredInt}`), {
       code: 'INSUFFICIENT_INTELLIGENCE',
@@ -212,8 +77,9 @@ export function learnTechDegree(
 }
 
 export function learnFoundSchematic(state: ActorTechState, schematicId: string): ActorTechState {
-  const found = FOUND_SCHEMATICS.find(s => s.id === schematicId)
-  if (!found) throw Object.assign(new Error(`Unknown found schematic "${schematicId}"`), { code: 'UNKNOWN_SCHEMATIC' })
+  const found = getActiveExtendedRules().schematicsById[schematicId]
+  if (!found || found.source !== 'found')
+    throw Object.assign(new Error(`Unknown found schematic "${schematicId}"`), { code: 'UNKNOWN_SCHEMATIC' })
   if (state.foundSchematics.includes(schematicId)) return state
   return Object.freeze({
     degrees: state.degrees,
@@ -229,23 +95,18 @@ export interface CraftResult {
   readonly remainingInventory: readonly string[]
 }
 
-/**
- * Atomic multi-actor component crafting (F30): verifies schematic knowledge,
- * primary/secondary Expertise, and both distinct ingredients before mutating
- * inventory so failed or racing craft requests never duplicate output.
- */
 export function craftSchematicAtomically(options: {
   readonly techState: ActorTechState
   readonly schematicId: string
   readonly inventoryItemIds: readonly string[]
   readonly manualBonuses?: Readonly<Partial<Record<TechDisciplineId, number>>>
 }): CraftResult {
-  const schematic = ALL_SCHEMATICS.find(s => s.id === options.schematicId)
+  const schematic = getActiveExtendedRules().schematicsById[options.schematicId] as SchematicDefinition | undefined
   if (!schematic)
     throw Object.assign(new Error(`Unknown schematic "${options.schematicId}"`), { code: 'UNKNOWN_SCHEMATIC' })
 
   if (schematic.source === 'learned') {
-    if (options.techState.degrees[schematic.primaryDiscipline] < (schematic.degree ?? 1)) {
+    if ((options.techState.degrees[schematic.primaryDiscipline] ?? 0) < (schematic.degree ?? 1)) {
       throw Object.assign(new Error(`Schematic ${schematic.name} has not been learned`), {
         code: 'SCHEMATIC_NOT_LEARNED',
       })

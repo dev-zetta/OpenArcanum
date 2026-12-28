@@ -89,7 +89,15 @@ export function loadArchiveSchematicCatalog(): Promise<LoadedArchiveSchematics> 
       const schemNameById: Record<string, string> = {}
       const schemFlavorById: Record<string, string> = {}
       if (rawSchemDesc && typeof rawSchemDesc === 'object') {
-        const arr = (rawSchemDesc as { readonly SchematicDescription?: readonly { readonly id?: string; readonly name?: string; readonly description?: string }[] }).SchematicDescription
+        const arr = (
+          rawSchemDesc as {
+            readonly SchematicDescription?: readonly {
+              readonly id?: string
+              readonly name?: string
+              readonly description?: string
+            }[]
+          }
+        ).SchematicDescription
         if (Array.isArray(arr)) {
           for (const row of arr) {
             if (row.id && row.name) schemNameById[String(row.id)] = row.name.trim()
@@ -105,7 +113,8 @@ export function loadArchiveSchematicCatalog(): Promise<LoadedArchiveSchematics> 
       // Parse Description.json ({ Description: [{ id, text }] } or flat map)
       const descById: Record<string, string> = {}
       if (rawDesc && typeof rawDesc === 'object') {
-        const arr = (rawDesc as { readonly Description?: readonly { readonly id?: string; readonly text?: string }[] }).Description
+        const arr = (rawDesc as { readonly Description?: readonly { readonly id?: string; readonly text?: string }[] })
+          .Description
         if (Array.isArray(arr)) {
           for (const row of arr) {
             if (row.id && row.text) descById[String(row.id)] = row.text.trim()
@@ -172,84 +181,36 @@ export function loadArchiveSchematicCatalog(): Promise<LoadedArchiveSchematics> 
   return cachedPromise
 }
 
-export const SCHEMATIC_DISCIPLINE_FALLBACK: Readonly<Record<string, string>> = {
-  herbology: 'SInvigorator',
-  chemistry: 'acidscheme',
-  electric: 'Chargesscheme',
-  explosives: 'MolitovSchematic',
-  'gun-smithy': 'CrudeFlintlockschem',
-  mechanical: 'AutomatonSchem',
-  smithy: 'MachinedPlateSchematic',
-  therapeutics: 'intelligenceboosterscheme',
-}
+import { createLiveRecordProxy, getActiveExtendedRules } from '@openarcanum/agate/moddable-rules'
 
-export const SCHEMATIC_DISCIPLINE_TITLE_SPRITE: Readonly<Record<string, string>> = {
-  herbology: 'SchemTitleHerbal',
-  chemistry: 'SchemTitleChemical',
-  electric: 'SchemTitleElectric',
-  explosives: 'SchemTitleExplosive',
-  'gun-smithy': 'SchemTitleGunSmith',
-  mechanical: 'SchemTitleMechanical',
-  smithy: 'SchemTitleSmithy',
-  therapeutics: 'SchemTitleThreu',
-}
+export const SCHEMATIC_DISCIPLINE_FALLBACK: Readonly<Record<string, string>> = createLiveRecordProxy(() => {
+  const out: Record<string, string> = {}
+  for (const [k, d] of Object.entries(getActiveExtendedRules().disciplinesById)) {
+    if (d.fallbackSprite) out[k] = d.fallbackSprite
+  }
+  return out
+})
 
-export const FALLBACK_DISCIPLINE_OVERVIEW: Readonly<Record<string, SchematicCategoryOverview>> = {
-  herbology: {
-    name: 'Herbology',
-    description:
-      'The Science of Herbology can bring the wounded back from the gaping maw of death! Do not allow yourself to be caught DEAD without the ability to harness the power of plants to bring you back from the edge of certain defeat!',
-  },
-  chemistry: {
-    name: 'Chemistry',
-    description:
-      'The realm of the Chemical Sciences reveals the wonders of substances sprung from the mind of modern man! From Fuel to Charges, from Corrosive Acid to Animal Lures, the wonders of Chemistry never cease to amaze!',
-  },
-  electric: {
-    name: 'Electric',
-    description:
-      "Those with intimate knowledge of the Electric Sciences may never find themselves in the dark again! Command the gods' very own lightning at your fingertips, or heal heretofore-debilitating injuries in no time by harnessing the unleashed power of nature, tamed by man!",
-  },
-  explosives: {
-    name: 'Explosives',
-    description:
-      'The excitement of researching new and unstable substances awaits the hearty individual that would brave the realm of the Explosive Discipline. The effect on living tissue of these creations must be seen in order to be believed!',
-  },
-  'gun-smithy': {
-    name: 'Gun Smithy',
-    description:
-      'No longer is death at a distance reserved for those handy with a bow! Become a Gun Smith and experience the thrill of assembling these brand new Scientific Marvels of Engineering, that when wielded by those of appropriate skill, make magick weapons of old seem obsolete!',
-  },
-  mechanical: {
-    name: 'Mechanical',
-    description:
-      'Study the theories of the Mechanical Discipline and the clockwork nature of the universe reveals itself before your very eyes! Create machines whose very function mocks the will of the gods!',
-  },
-  smithy: {
-    name: 'Smithy',
-    description:
-      "The Discipline of the Smithy has been revolutionized by technology! No longer must one slave away in dark mystical dungeons to create the finest armor ever known to Arcanum! People will swear that Magick is afoot, but we know better, don't we?",
-  },
-  therapeutics: {
-    name: 'Therapeutics',
-    description:
-      'Physical laws will no longer seem to apply to you once the mysteries of Therapeutics are discerned! A bit befuddled? A tad slow to react when evil shows its face? With a sound knowledge of Therapeutics, these and other shortcomings need not bother you again!',
-  },
-}
+export const SCHEMATIC_DISCIPLINE_TITLE_SPRITE: Readonly<Record<string, string>> = createLiveRecordProxy(() => {
+  const out: Record<string, string> = {}
+  for (const [k, d] of Object.entries(getActiveExtendedRules().disciplinesById)) {
+    if (d.titleSprite) out[k] = d.titleSprite
+  }
+  return out
+})
 
-const MANUAL_DISCIPLINE_PATTERNS: Readonly<Record<string, RegExp>> = {
-  herbology: /\b(herbology|herbal)\b.*\bmanual\b|\bmanual\b.*\b(herbology|herbal)\b/i,
-  chemistry: /\b(chemistry|chemical)\b.*\bmanual\b|\bmanual\b.*\b(chemistry|chemical)\b/i,
-  electric: /\b(electric|electrical|electricity)\b.*\bmanual\b|\bmanual\b.*\b(electric|electrical|electricity)\b/i,
-  explosives: /\b(explosives?|pyrotechnics?)\b.*\bmanual\b|\bmanual\b.*\b(explosives?|pyrotechnics?)\b/i,
-  'gun-smithy': /\b(gun\s*smithy|gunsmithing|firearms?)\b.*\bmanual\b|\bmanual\b.*\b(gun\s*smithy|gunsmithing|firearms?)\b/i,
-  mechanical: /\b(mechanical|mechanics?)\b.*\bmanual\b|\bmanual\b.*\b(mechanical|mechanics?)\b/i,
-  smithy: /(?<!gun\s)\b(smithy|smithing)\b.*\bmanual\b|\bmanual\b.*(?<!gun\s)\b(smithy|smithing)\b/i,
-  therapeutics: /\b(therapeutics?|therapeutic)\b.*\bmanual\b|\bmanual\b.*\b(therapeutics?|therapeutic)\b/i,
-}
+export const FALLBACK_DISCIPLINE_OVERVIEW: Readonly<Record<string, SchematicCategoryOverview>> = createLiveRecordProxy(
+  () => {
+    const out: Record<string, SchematicCategoryOverview> = {}
+    for (const [k, d] of Object.entries(getActiveExtendedRules().disciplinesById)) {
+      out[k] = { name: d.name, description: d.description }
+    }
+    return out
+  },
+)
 
 /**
- * Authentic Arcanum Technical Manual rule:
+ * Authentic Arcanum Technical Manual rule backed by `data/rules/schematics.json`:
  * Each carried Technical Manual matching a discipline grants +Intelligence expertise
  * in that specific discipline (stacking per copy carried).
  */
@@ -258,22 +219,19 @@ export function computeDisciplineManualBonus(
   discipline: string,
   intelligence: number,
 ): number {
-  const pattern = MANUAL_DISCIPLINE_PATTERNS[discipline]
-  if (!pattern || intelligence <= 0) return 0
+  const meta = getActiveExtendedRules().disciplinesById[discipline]
+  if (!meta || intelligence <= 0) return 0
   let matchingCopies = 0
   for (const item of items) {
-    const label = (item.label ?? item.name ?? '').trim()
-    if (!label || !pattern.test(label)) continue
+    const lower = (item.label ?? item.name ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
+    if (!lower || !lower.includes('manual')) continue
+    if (meta.excludeTokens.some(ex => ex && lower.includes(ex))) continue
+    if (!meta.manualTokens.some(tok => tok && lower.includes(tok))) continue
     matchingCopies += Math.max(1, Math.round(item.quantity ?? 1))
   }
   return matchingCopies * Math.max(1, Math.round(intelligence))
 }
 
-/**
- * Resolves the authentic Arcanum.exe 1.0.7.4 crafted output quantity from
- * retail `Schematic.json` (`result.amount`, e.g. Healing Salve x5, Charges x5,
- * Fatigue Restorer x4, Poison Cure x3), falling back to the catalog default.
- */
 export function resolveSchematicOutputQuantity(
   archive: LoadedArchiveSchematics | null | undefined,
   schematicName: string,
@@ -286,8 +244,11 @@ export function resolveSchematicOutputQuantity(
   return Math.max(1, Math.trunc(fallback || 1))
 }
 
-export const CANONICAL_FOUND_SCHEMATIC_PARTS: Readonly<Record<string, readonly [string, string]>> = {
-  'found:pyrotechnic-axe': ['Feather-Weight Axe', 'Fuel'],
-  'found:automaton': ['Mechanized Arachnid', 'Elite Platemail'],
-  'found:drochs-warbringer': ['Hand Cannon', 'Vendigroth Device'],
-}
+export const CANONICAL_FOUND_SCHEMATIC_PARTS: Readonly<Record<string, readonly [string, string]>> =
+  createLiveRecordProxy(() => {
+    const out: Record<string, readonly [string, string]> = {}
+    for (const sc of getActiveExtendedRules().foundSchematicsList) {
+      if (sc.canonicalPartNames) out[sc.id] = sc.canonicalPartNames
+    }
+    return out
+  })

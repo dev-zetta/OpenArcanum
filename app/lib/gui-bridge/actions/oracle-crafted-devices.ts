@@ -33,275 +33,27 @@ export interface CraftedDeviceSpec {
   readonly toolEffect?: 'trap-springer' | 'skeleton-key' | 'flow-spektrometer' | 'clockwork-decoy' | 'animal-scent'
 }
 
+import { matchCraftedDeviceRecord } from '@openarcanum/agate/moddable-rules'
+
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v))
 
 export function classifyCraftedDevice(itemLabel: string | null | undefined): CraftedDeviceSpec | null {
-  if (!itemLabel) return null
-  const l = itemLabel.toLowerCase().trim()
-
-  // --- Explosives Discipline ---
-  if (/molotov/i.test(l)) {
-    return {
-      kind: 'thrown-grenade',
-      canonicalName: 'Molotov Cocktail',
-      channel: 'fire',
-      baseHpDamage: 18,
-      baseFatigueDamage: 4,
-      aoeRadiusTiles: 2.8,
-      stunDurationMs: 0,
-      groundFireDurationMs: 4000,
-      armorDurabilitySunder: 0,
-      demolishesDoors: false,
-      trapImmobilizeMs: 0,
-    }
+  const rec = matchCraftedDeviceRecord(itemLabel)
+  if (!rec) return null
+  return {
+    kind: rec.kind,
+    canonicalName: rec.canonicalName,
+    channel: rec.channel,
+    baseHpDamage: rec.baseHpDamage,
+    baseFatigueDamage: rec.baseFatigueDamage,
+    aoeRadiusTiles: rec.aoeRadiusTiles,
+    stunDurationMs: rec.stunDurationMs,
+    groundFireDurationMs: rec.groundFireDurationMs,
+    armorDurabilitySunder: rec.armorDurabilitySunder,
+    demolishesDoors: rec.demolishesDoors,
+    trapImmobilizeMs: rec.trapImmobilizeMs,
+    ...(rec.toolEffect ? { toolEffect: rec.toolEffect } : {}),
   }
-  if (/flash\s*grenade/i.test(l)) {
-    return {
-      kind: 'thrown-grenade',
-      canonicalName: 'Flash Grenade',
-      channel: 'fire',
-      baseHpDamage: 4,
-      baseFatigueDamage: 12,
-      aoeRadiusTiles: 3.5,
-      stunDurationMs: 3200,
-      groundFireDurationMs: 0,
-      armorDurabilitySunder: 0,
-      demolishesDoors: false,
-      trapImmobilizeMs: 0,
-    }
-  }
-  if (/smoke\s*grenade/i.test(l)) {
-    return {
-      kind: 'thrown-grenade',
-      canonicalName: 'Smoke Grenade',
-      channel: 'normal',
-      baseHpDamage: 0,
-      baseFatigueDamage: 8,
-      aoeRadiusTiles: 3.5,
-      stunDurationMs: 2500,
-      groundFireDurationMs: 0,
-      armorDurabilitySunder: 0,
-      demolishesDoors: false,
-      trapImmobilizeMs: 0,
-    }
-  }
-  if (/stun\s*grenade|concussion\s*grenade/i.test(l)) {
-    return {
-      kind: 'thrown-grenade',
-      canonicalName: 'Stun Grenade',
-      channel: 'normal',
-      baseHpDamage: 6,
-      baseFatigueDamage: 28,
-      aoeRadiusTiles: 3.2,
-      stunDurationMs: 5000,
-      groundFireDurationMs: 0,
-      armorDurabilitySunder: 0,
-      demolishesDoors: false,
-      trapImmobilizeMs: 0,
-    }
-  }
-  if (/explosive\s*grenade|mustard\s*gas\s*grenade/i.test(l)) {
-    const isGas = /mustard/i.test(l)
-    return {
-      kind: 'thrown-grenade',
-      canonicalName: isGas ? 'Mustard Gas Grenade' : 'Explosive Grenade',
-      channel: isGas ? 'poison' : 'fire',
-      baseHpDamage: isGas ? 24 : 34,
-      baseFatigueDamage: isGas ? 18 : 10,
-      aoeRadiusTiles: 3.5,
-      stunDurationMs: 1800,
-      groundFireDurationMs: isGas ? 5000 : 0,
-      armorDurabilitySunder: 0,
-      demolishesDoors: !isGas,
-      trapImmobilizeMs: 0,
-    }
-  }
-  if (/fire\s*obstruction/i.test(l)) {
-    return {
-      kind: 'thrown-grenade',
-      canonicalName: 'Fire Obstruction',
-      channel: 'fire',
-      baseHpDamage: 22,
-      baseFatigueDamage: 6,
-      aoeRadiusTiles: 3.0,
-      stunDurationMs: 0,
-      groundFireDurationMs: 9000,
-      armorDurabilitySunder: 0,
-      demolishesDoors: false,
-      trapImmobilizeMs: 0,
-    }
-  }
-  if (/\bdynamite\b|plastique/i.test(l)) {
-    return {
-      kind: 'thrown-grenade',
-      canonicalName: 'Dynamite',
-      channel: 'fire',
-      baseHpDamage: 52,
-      baseFatigueDamage: 14,
-      aoeRadiusTiles: 3.8,
-      stunDurationMs: 2500,
-      groundFireDurationMs: 0,
-      armorDurabilitySunder: 15,
-      demolishesDoors: true,
-      trapImmobilizeMs: 0,
-    }
-  }
-
-  // --- Chemistry Offensive Vials ---
-  if (/corrosive\s*acid/i.test(l)) {
-    return {
-      kind: 'thrown-grenade',
-      canonicalName: 'Corrosive Acid',
-      channel: 'poison',
-      baseHpDamage: 20,
-      baseFatigueDamage: 4,
-      aoeRadiusTiles: 1.8,
-      stunDurationMs: 0,
-      groundFireDurationMs: 0,
-      armorDurabilitySunder: 25,
-      demolishesDoors: false,
-      trapImmobilizeMs: 0,
-    }
-  }
-  if (/paralyzer|anaesthisizer|hallucinite|strong\s*poison/i.test(l)) {
-    const isParalyzer = /paralyzer/i.test(l)
-    const isSleep = /anaesthisizer/i.test(l)
-    return {
-      kind: 'thrown-grenade',
-      canonicalName: isParalyzer
-        ? 'Paralyzer'
-        : isSleep
-          ? 'Anaesthisizer'
-          : /hallucinite/i.test(l)
-            ? 'Hallucinite'
-            : 'Strong Poison',
-      channel: 'poison',
-      baseHpDamage: /strong\s*poison/i.test(l) ? 26 : 6,
-      baseFatigueDamage: isSleep ? 45 : 18,
-      aoeRadiusTiles: 1.5,
-      stunDurationMs: isParalyzer ? 7000 : isSleep ? 5500 : 3500,
-      groundFireDurationMs: 0,
-      armorDurabilitySunder: 0,
-      demolishesDoors: false,
-      trapImmobilizeMs: 0,
-    }
-  }
-
-  // --- Mechanical Floor Traps ---
-  if (/spike\s*trap/i.test(l)) {
-    return {
-      kind: 'mechanical-trap',
-      canonicalName: 'Spike Trap',
-      channel: 'normal',
-      baseHpDamage: 30,
-      baseFatigueDamage: 6,
-      aoeRadiusTiles: 1.6,
-      stunDurationMs: 1200,
-      groundFireDurationMs: 0,
-      armorDurabilitySunder: 0,
-      demolishesDoors: false,
-      trapImmobilizeMs: 1500,
-    }
-  }
-  if (/bear\s*trap/i.test(l)) {
-    return {
-      kind: 'mechanical-trap',
-      canonicalName: 'Bear Trap',
-      channel: 'normal',
-      baseHpDamage: 22,
-      baseFatigueDamage: 10,
-      aoeRadiusTiles: 1.6,
-      stunDurationMs: 0,
-      groundFireDurationMs: 0,
-      armorDurabilitySunder: 0,
-      demolishesDoors: false,
-      trapImmobilizeMs: 5500,
-    }
-  }
-
-  // --- Field Tools ---
-  if (/trap\s*springer/i.test(l)) {
-    return {
-      kind: 'field-tool',
-      canonicalName: 'Trap Springer',
-      channel: 'normal',
-      baseHpDamage: 0,
-      baseFatigueDamage: 0,
-      aoeRadiusTiles: 6,
-      stunDurationMs: 0,
-      groundFireDurationMs: 0,
-      armorDurabilitySunder: 0,
-      demolishesDoors: false,
-      trapImmobilizeMs: 0,
-      toolEffect: 'trap-springer',
-    }
-  }
-  if (/auto\s*skeleton\s*key/i.test(l)) {
-    return {
-      kind: 'field-tool',
-      canonicalName: 'Auto Skeleton Key',
-      channel: 'normal',
-      baseHpDamage: 0,
-      baseFatigueDamage: 0,
-      aoeRadiusTiles: 3,
-      stunDurationMs: 0,
-      groundFireDurationMs: 0,
-      armorDurabilitySunder: 0,
-      demolishesDoors: false,
-      trapImmobilizeMs: 0,
-      toolEffect: 'skeleton-key',
-    }
-  }
-  if (/flow\s*spektrometer/i.test(l)) {
-    return {
-      kind: 'field-tool',
-      canonicalName: 'Flow Spektrometer',
-      channel: 'electrical',
-      baseHpDamage: 0,
-      baseFatigueDamage: 0,
-      aoeRadiusTiles: 14,
-      stunDurationMs: 0,
-      groundFireDurationMs: 0,
-      armorDurabilitySunder: 0,
-      demolishesDoors: false,
-      trapImmobilizeMs: 0,
-      toolEffect: 'flow-spektrometer',
-    }
-  }
-  if (/clockwork\s*decoy/i.test(l)) {
-    return {
-      kind: 'field-tool',
-      canonicalName: 'Clockwork Decoy',
-      channel: 'normal',
-      baseHpDamage: 0,
-      baseFatigueDamage: 0,
-      aoeRadiusTiles: 8,
-      stunDurationMs: 4000,
-      groundFireDurationMs: 0,
-      armorDurabilitySunder: 0,
-      demolishesDoors: false,
-      trapImmobilizeMs: 0,
-      toolEffect: 'clockwork-decoy',
-    }
-  }
-  if (/animal\s*scent/i.test(l)) {
-    return {
-      kind: 'field-tool',
-      canonicalName: 'Animal Scent',
-      channel: 'normal',
-      baseHpDamage: 0,
-      baseFatigueDamage: 0,
-      aoeRadiusTiles: 16,
-      stunDurationMs: 0,
-      groundFireDurationMs: 0,
-      armorDurabilitySunder: 0,
-      demolishesDoors: false,
-      trapImmobilizeMs: 0,
-      toolEffect: 'animal-scent',
-    }
-  }
-
-  return null
 }
 
 export function evaluateThrownDeviceAttack(
@@ -345,7 +97,8 @@ export function evaluateThrownDeviceAttack(
   }
   const rangePenalty = options.throwingTraining === 'master' ? 0 : Math.max(0, (dist - 5) * 4)
   const hitChancePct = clamp(45 + ranks * 10 + (dx - 8) * 2 - rangePenalty, 15, 95)
-  const magickInterference = options.throwerAptitude > 20 ? Math.min(40, Math.floor((options.throwerAptitude - 20) * 0.5)) : 0
+  const magickInterference =
+    options.throwerAptitude > 20 ? Math.min(40, Math.floor((options.throwerAptitude - 20) * 0.5)) : 0
   const roll =
     typeof options.roll0to99 === 'number' && Number.isFinite(options.roll0to99)
       ? clamp(Math.trunc(options.roll0to99), 0, 99)

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build, type Plugin } from 'esbuild'
+import { buildEmbeddedRuleBundlesModule } from './rule-bundles-manifest.mts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const engine = path.join(root, '@openarcanum/agate')
@@ -83,20 +84,9 @@ function browserShimsPlugin(): Plugin {
         namespace: 'openarcanum-virtual',
       }))
       pluginBuild.onLoad({ filter: /^openarcanum-default-rule-bundles$/, namespace: 'openarcanum-virtual' }, () => {
-        const rulesDir = path.join(root, 'data', 'rules')
-        const readJsonText = (fileName: string) => fs.readFileSync(path.join(rulesDir, fileName), 'utf8').trim()
-        const contents = [
-          `const BUNDLES = Object.freeze({`,
-          `  questXp: ${readJsonText('quest_xp.json')},`,
-          `  quests: ${readJsonText('quests.json')},`,
-          `  followerMorality: ${readJsonText('follower_morality.json')},`,
-          `  randomQuestTemplates: ${readJsonText('random_quest_templates.json')},`,
-          `  overlandLocations: ${readJsonText('overland_locations.json')},`,
-          `  overlandEncounters: ${readJsonText('overland_encounters.json')},`,
-          `})`,
-          `export function loadDefaultModdableRuleBundles() { return BUNDLES }`,
-        ].join('\n')
-        return { contents, loader: 'ts', resolveDir: root }
+        const watchFiles: string[] = []
+        const contents = buildEmbeddedRuleBundlesModule(root, absFilePath => watchFiles.push(absFilePath))
+        return { contents, loader: 'ts', resolveDir: root, watchFiles }
       })
     },
   }
@@ -127,6 +117,7 @@ await build({
   absWorkingDir: root,
   entryPoints: {
     browser: path.join(engine, 'src/AGateBrowser.ts'),
+    'moddable-rules': path.join(engine, 'src/shared/editor/ModdableRulesIndex.ts'),
   },
   outdir: path.join(engine, 'dist'),
   outExtension: { '.js': '.mjs' },

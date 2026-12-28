@@ -1,0 +1,377 @@
+{
+  "format": "openarcanum-skill-training-and-schemes",
+  "version": 1,
+  "trainingTiers": [
+    {
+      "tier": 1,
+      "name": "apprentice",
+      "minSkillPoints": 1,
+      "goldCost": 100,
+      "requiresMasteryQuest": false
+    },
+    {
+      "tier": 2,
+      "name": "expert",
+      "minSkillPoints": 3,
+      "goldCost": 500,
+      "requiresMasteryQuest": false
+    },
+    {
+      "tier": 3,
+      "name": "master",
+      "minSkillPoints": 5,
+      "goldCost": 0,
+      "requiresMasteryQuest": true
+    }
+  ],
+  "skillPerks": {
+    "bow": {
+      "skillId": "bow",
+      "apprentice": "Faster bow draw (+speed)",
+      "expert": "Fires two arrows per attack",
+      "master": "No range penalty with bows"
+    },
+    "dodge": {
+      "skillId": "dodge",
+      "apprentice": "Reduced critical miss penalty",
+      "expert": "No critical miss penalty on dodge",
+      "master": "Reduced chance to be critically hit"
+    },
+    "melee": {
+      "skillId": "melee",
+      "apprentice": "Faster melee swing (+speed)",
+      "expert": "No critical miss penalty in melee",
+      "master": "No penalty to called shots in melee"
+    },
+    "throwing": {
+      "skillId": "throwing",
+      "apprentice": "Extended throwing range",
+      "expert": "No range penalty on thrown attacks",
+      "master": "Thrown weapons return to hand"
+    },
+    "backstab": {
+      "skillId": "backstab",
+      "apprentice": "Increased backstab multiplier",
+      "expert": "Backstab works with swords and axes",
+      "master": "Higher critical chance on backstab"
+    },
+    "pick-pocket": {
+      "skillId": "pick-pocket",
+      "apprentice": "Ignore item size penalty",
+      "expert": "Steal equipped items except armor",
+      "master": "Cannot be caught on failed attempts"
+    },
+    "prowling": {
+      "skillId": "prowling",
+      "apprentice": "No lighting penalty while prowling",
+      "expert": "Move at full walk speed while prowling",
+      "master": "Remain hidden even while attacking"
+    },
+    "spot-trap": {
+      "skillId": "spot-trap",
+      "apprentice": "Increased trap detection radius",
+      "expert": "Detect magickal traps",
+      "master": "Automatic trap detection on sight"
+    },
+    "gambling": {
+      "skillId": "gambling",
+      "apprentice": "Higher stakes unlocked",
+      "expert": "Gamble for merchant inventory items",
+      "master": "Gamble for unique/equipped items"
+    },
+    "haggle": {
+      "skillId": "haggle",
+      "apprentice": "Improved buy/sell prices",
+      "expert": "Sell any item type to any merchant",
+      "master": "Merchants pay full base value"
+    },
+    "heal": {
+      "skillId": "heal",
+      "apprentice": "Increased bandage healing amount",
+      "expert": "Heal scars and minor injuries",
+      "master": "Heal all scars and restore full health"
+    },
+    "persuasion": {
+      "skillId": "persuasion",
+      "apprentice": "One extra follower slot",
+      "expert": "Followers ignore alignment conflicts",
+      "master": "Any willing follower joins regardless of alignment"
+    },
+    "repair": {
+      "skillId": "repair",
+      "apprentice": "Reduced max-condition loss on repair",
+      "expert": "Repair damaged items to near-full",
+      "master": "Zero max-condition loss on repair"
+    },
+    "firearms": {
+      "skillId": "firearms",
+      "apprentice": "Reduced range penalty",
+      "expert": "Reduced lighting and cover penalties",
+      "master": "No range penalty with firearms"
+    },
+    "pick-locks": {
+      "skillId": "pick-locks",
+      "apprentice": "Faster lockpicking",
+      "expert": "Never jam locks on failure",
+      "master": "Unlock all mechanical locks reliably"
+    },
+    "disarm-traps": {
+      "skillId": "disarm-traps",
+      "apprentice": "Salvage trap components",
+      "expert": "Never trigger traps on failed disarm",
+      "master": "Disarm mechanical and magickal traps"
+    }
+  },
+  "autoLevelSchemes": {
+    "melee-dodge": {
+      "id": "melee-dodge",
+      "name": "Melee & Dodge",
+      "steps": [
+        {
+          "kind": "skill",
+          "skillId": "melee"
+        },
+        {
+          "kind": "skill",
+          "skillId": "dodge"
+        },
+        {
+          "kind": "attribute",
+          "statId": "dexterity"
+        },
+        {
+          "kind": "attribute",
+          "statId": "strength"
+        },
+        {
+          "kind": "skill",
+          "skillId": "melee"
+        },
+        {
+          "kind": "skill",
+          "skillId": "dodge"
+        }
+      ]
+    },
+    "sogg-bruiser": {
+      "id": "sogg-bruiser",
+      "name": "Sogg Mead Mug (Warrior)",
+      "steps": [
+        {
+          "kind": "attribute",
+          "statId": "strength"
+        },
+        {
+          "kind": "skill",
+          "skillId": "melee"
+        },
+        {
+          "kind": "attribute",
+          "statId": "constitution"
+        },
+        {
+          "kind": "skill",
+          "skillId": "dodge"
+        },
+        {
+          "kind": "attribute",
+          "statId": "dexterity"
+        }
+      ]
+    },
+    "gunslinger": {
+      "id": "gunslinger",
+      "name": "Gunslinger",
+      "steps": [
+        {
+          "kind": "attribute",
+          "statId": "perception"
+        },
+        {
+          "kind": "skill",
+          "skillId": "firearms"
+        },
+        {
+          "kind": "attribute",
+          "statId": "dexterity"
+        },
+        {
+          "kind": "skill",
+          "skillId": "dodge"
+        },
+        {
+          "kind": "skill",
+          "skillId": "firearms"
+        }
+      ]
+    },
+    "elemental-mage": {
+      "id": "elemental-mage",
+      "name": "Elemental Mage",
+      "steps": [
+        {
+          "kind": "attribute",
+          "statId": "willpower"
+        },
+        {
+          "kind": "attribute",
+          "statId": "intelligence"
+        },
+        {
+          "kind": "attribute",
+          "statId": "constitution"
+        },
+        {
+          "kind": "skill",
+          "skillId": "persuasion"
+        }
+      ]
+    },
+    "tech-smith": {
+      "id": "tech-smith",
+      "name": "Tech Smith",
+      "steps": [
+        {
+          "kind": "attribute",
+          "statId": "intelligence"
+        },
+        {
+          "kind": "skill",
+          "skillId": "repair"
+        },
+        {
+          "kind": "attribute",
+          "statId": "perception"
+        },
+        {
+          "kind": "skill",
+          "skillId": "firearms"
+        }
+      ]
+    },
+    "thief-prowler": {
+      "id": "thief-prowler",
+      "name": "Thief & Prowler",
+      "steps": [
+        {
+          "kind": "attribute",
+          "statId": "dexterity"
+        },
+        {
+          "kind": "skill",
+          "skillId": "prowling"
+        },
+        {
+          "kind": "skill",
+          "skillId": "pick-locks"
+        },
+        {
+          "kind": "attribute",
+          "statId": "perception"
+        },
+        {
+          "kind": "skill",
+          "skillId": "backstab"
+        }
+      ]
+    },
+    "diplomat-charlatan": {
+      "id": "diplomat-charlatan",
+      "name": "Diplomat & Persuader",
+      "steps": [
+        {
+          "kind": "attribute",
+          "statId": "charisma"
+        },
+        {
+          "kind": "skill",
+          "skillId": "persuasion"
+        },
+        {
+          "kind": "attribute",
+          "statId": "intelligence"
+        },
+        {
+          "kind": "skill",
+          "skillId": "haggle"
+        }
+      ]
+    }
+  },
+  "npcTrainers": {
+    "master-trainers": {
+      "id": "master-trainers",
+      "title": "Master Skill Mentors (Garrick, Sammie, Vollinger, Adkin, Hallaway, Jormund, Payne)",
+      "priority": 100,
+      "matchTokens": [
+        "master",
+        "garrick",
+        "sammie",
+        "vollinger",
+        "adkin",
+        "daniel hallaway",
+        "jormund",
+        "franklin payne"
+      ],
+      "skills": [
+        "melee",
+        "dodge",
+        "bow",
+        "throwing",
+        "firearms",
+        "haggle",
+        "gambling",
+        "persuasion",
+        "pick-locks",
+        "pick-pocket",
+        "prowling",
+        "backstab",
+        "spot-trap",
+        "disarm-traps",
+        "heal",
+        "repair"
+      ],
+      "maxTier": "master"
+    },
+    "physicians-healers": {
+      "id": "physicians-healers",
+      "title": "Physicians & Herbalists (Doc Roberts, Gaylin)",
+      "priority": 80,
+      "matchTokens": ["doc roberts", "doctor", "physician", "herbalist", "gaylin", "healer"],
+      "skills": ["heal", "firearms", "dodge", "melee"],
+      "maxTier": "expert"
+    },
+    "smiths-inventors": {
+      "id": "smiths-inventors",
+      "title": "Blacksmiths, Gunsmiths & Inventors (Lloyd, Hervor, Hieronymus)",
+      "priority": 75,
+      "matchTokens": ["smith", "lloyd", "hervor", "armorer", "gunsmith", "inventor", "hieronymus"],
+      "skills": ["repair", "melee", "firearms", "pick-locks", "disarm-traps"],
+      "maxTier": "expert"
+    },
+    "town-guards": {
+      "id": "town-guards",
+      "title": "Town Guards, Captains & Soldiers (Owens)",
+      "priority": 60,
+      "matchTokens": ["guard", "captain", "owens", "soldier", "knight"],
+      "skills": ["melee", "dodge", "bow", "throwing", "firearms", "spot-trap"],
+      "maxTier": "apprentice"
+    },
+    "thieves-underground": {
+      "id": "thieves-underground",
+      "title": "Thieves Underground & Fences (Lukan)",
+      "priority": 70,
+      "matchTokens": ["thief", "fence", "lukan", "underground", "pickpocket", "prowler"],
+      "skills": ["pick-locks", "pick-pocket", "prowling", "backstab", "spot-trap", "disarm-traps"],
+      "maxTier": "expert"
+    },
+    "default-merchants": {
+      "id": "default-merchants",
+      "title": "Default Merchants & Innkeepers (Ristezze)",
+      "priority": 0,
+      "matchTokens": [],
+      "skills": ["haggle", "gambling", "persuasion", "pick-locks", "heal", "repair", "melee", "dodge"],
+      "maxTier": "apprentice"
+    }
+  }
+}

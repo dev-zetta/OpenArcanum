@@ -20,12 +20,18 @@ import {
   classifyCraftedDevice,
   evaluateThrownDeviceAttack,
 } from '../../../app/lib/gui-bridge/actions/oracle-crafted-devices.ts'
-import { ALL_SCHEMATICS, LEARNED_SCHEMATICS, FOUND_SCHEMATICS } from '../src/shared/magic/TechDisciplinesAndCrafting.ts'
-
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const magickEntry = path.resolve(__dirname, '../src/shared/magic/MagickCollegesMatrix.ts')
+const techEntry = path.resolve(__dirname, '../src/shared/magic/TechDisciplinesAndCrafting.ts')
 const built = esbuild.buildSync({
   entryPoints: [magickEntry],
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  write: false,
+})
+const techBuilt = esbuild.buildSync({
+  entryPoints: [techEntry],
   bundle: true,
   format: 'esm',
   platform: 'node',
@@ -39,6 +45,13 @@ const magickMod = (await import(
     castSpell: (req: Record<string, unknown>) => unknown
   }
   ALL_COLLEGE_SPELLS: readonly unknown[]
+}
+const { ALL_SCHEMATICS, LEARNED_SCHEMATICS, FOUND_SCHEMATICS } = (await import(
+  `data:text/javascript;base64,${Buffer.from(techBuilt.outputFiles[0]!.text).toString('base64')}`
+)) as {
+  ALL_SCHEMATICS: readonly { id: string; name: string; source: string; degree?: number }[]
+  LEARNED_SCHEMATICS: readonly { id: string; name: string; source: string; degree?: number }[]
+  FOUND_SCHEMATICS: readonly { id: string; name: string; source: string; outputQuantity: number }[]
 }
 
 describe('Oracle Arcanum 1.0.7.4 Combat, 80 Spells & 59 Schematics / Crafted Devices Parity', () => {

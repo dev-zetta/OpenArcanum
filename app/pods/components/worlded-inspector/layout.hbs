@@ -92,6 +92,46 @@
     </div>
   {{/if}}
 
+  {{!-- Moddable Sub-Map Portal Transition Card (data/rules/submap_transitions.json) --}}
+  {{#if this.canAuthorPortalTransition}}
+    <div class="oa-we-comp-card" data-we-inspector-portal="true">
+      <div class="oa-we-actions-row">
+        <span class="oa-we-comp-hdr">🚪 Portal Transition</span>
+        {{#if this.matchedPortalTransition}}
+          <span class="oa-we-badge is-ok" style="margin-left:auto;">{{if this.matchedPortalTransition.isModOverride "MOD" "LINKED"}}</span>
+        {{else}}
+          <span class="oa-we-badge" style="margin-left:auto;">Unlinked</span>
+        {{/if}}
+      </div>
+      <div class="oa-we-field-row">
+        <label>Target Map</label>
+        <input type="text" class="oa-we-input" list="oa-we-maplist" value={{this.effectivePortalTargetMap}} {{on "input" (fn this.updatePortalDraftField "portalTargetMapDraft")}} />
+      </div>
+      <div class="oa-we-field-row">
+        <label>Dest [X, Y]</label>
+        <div class="oa-we-tuple2">
+          <input type="number" min="0" class="oa-we-input" value={{this.effectivePortalTileX}} {{on "input" (fn this.updatePortalDraftField "portalTileXDraft")}} />
+          <input type="number" min="0" class="oa-we-input" value={{this.effectivePortalTileY}} {{on "input" (fn this.updatePortalDraftField "portalTileYDraft")}} />
+        </div>
+      </div>
+      <div class="oa-we-field-row">
+        <label>Banner Label</label>
+        <input type="text" class="oa-we-input" value={{this.effectivePortalLabel}} {{on "input" (fn this.updatePortalDraftField "portalLabelDraft")}} />
+      </div>
+      <div class="oa-we-actions-row" style="flex-wrap:wrap;gap:4px;">
+        <button type="button" class="oa-we-mini-btn is-on" data-we-save-portal-link="true" {{on "click" this.savePortalTransitionOverride}}>
+          💾 {{if this.matchedPortalTransition "Update Portal" "+ Link Portal"}}
+        </button>
+        <button type="button" class="oa-we-mini-btn" {{on "click" this.openPortalInDatabaseStudio}}>
+          🗄 Rules DB ↗
+        </button>
+      </div>
+      {{#if this.portalNotice}}
+        <small class="oa-we-muted">{{this.portalNotice}}</small>
+      {{/if}}
+    </div>
+  {{/if}}
+
   {{!-- Live NPC AI, Perception & Schedule Card --}}
   {{#if this.aiExplanation}}
     <div class="oa-we-comp-card oa-we-ai-inspector-card" data-we-inspector-ai="true">

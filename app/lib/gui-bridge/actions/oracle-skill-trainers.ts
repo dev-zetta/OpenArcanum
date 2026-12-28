@@ -33,25 +33,21 @@ export interface NpcTrainerOffer {
   readonly feeForTier: (tier: 'apprentice' | 'expert' | 'master') => number
 }
 
-const ALL_COMBAT_SKILLS: readonly CharacterSkillId[] = ['melee', 'dodge', 'bow', 'throwing', 'firearms']
-const ALL_SOCIAL_SKILLS: readonly CharacterSkillId[] = ['haggle', 'gambling', 'persuasion']
-const ALL_THIEF_SKILLS: readonly CharacterSkillId[] = [
-  'pick-locks',
-  'pick-pocket',
-  'prowling',
-  'backstab',
-  'spot-trap',
-  'disarm-traps',
-]
-const ALL_TECH_SKILLS: readonly CharacterSkillId[] = ['heal', 'repair']
+import { getActiveExtendedRules, matchNpcTrainerRule } from '@openarcanum/agate/moddable-rules'
 
 export function standardTrainingFee(tier: 'apprentice' | 'expert' | 'master'): number {
+  const tiers = getActiveExtendedRules().trainingTiers
+  const found = tiers.find(t => t.name === tier)
+  if (found) return found.goldCost
   if (tier === 'apprentice') return 100
   if (tier === 'expert') return 500
   return 0
 }
 
 export function requiredRanksForTrainingTier(tier: 'apprentice' | 'expert' | 'master'): number {
+  const tiers = getActiveExtendedRules().trainingTiers
+  const found = tiers.find(t => t.name === tier)
+  if (found) return found.minSkillPoints
   if (tier === 'apprentice') return 1
   if (tier === 'expert') return 3
   return 5
@@ -65,35 +61,17 @@ export function nextTrainingTier(current: SkillTierLabel): 'apprentice' | 'exper
 }
 
 /**
- * Resolves which skills and maximum training tier an NPC can teach based on their role/identity.
+ * Resolves which skills and maximum training tier an NPC can teach from
+ * external moddable `data/rules/skill_training_and_schemes.json` + `db-overrides/trainers/<id>.json`.
  */
 export function resolveNpcTrainerCatalog(npcName: string): {
   readonly skills: readonly CharacterSkillId[]
   readonly maxTier: 'apprentice' | 'expert' | 'master'
 } {
-  const l = npcName.toLowerCase()
-  if (/master|garrick|sammie|vollinger|adkin|daniel hallaway|jormund|franklin payne/i.test(l)) {
-    return {
-      skills: [...ALL_COMBAT_SKILLS, ...ALL_SOCIAL_SKILLS, ...ALL_THIEF_SKILLS, ...ALL_TECH_SKILLS],
-      maxTier: 'master',
-    }
-  }
-  if (/doc roberts|doctor|physician|herbalist|gaylin|healer/i.test(l)) {
-    return { skills: ['heal', 'firearms', 'dodge', 'melee'], maxTier: 'expert' }
-  }
-  if (/smith|lloyd|hervor|armorer|gunsmith|inventor|hieronymus/i.test(l)) {
-    return { skills: ['repair', 'melee', 'firearms', 'pick-locks', 'disarm-traps'], maxTier: 'expert' }
-  }
-  if (/guard|captain|owens|soldier|knight/i.test(l)) {
-    return { skills: [...ALL_COMBAT_SKILLS, 'spot-trap'], maxTier: 'apprentice' }
-  }
-  if (/thief|fence|lukan|underground|pickpocket|prowler/i.test(l)) {
-    return { skills: ALL_THIEF_SKILLS, maxTier: 'expert' }
-  }
-  // Default merchants / innkeepers / Ristezze teach Social Apprentice + basic survival
+  const rule = matchNpcTrainerRule(npcName)
   return {
-    skills: [...ALL_SOCIAL_SKILLS, 'pick-locks', 'heal', 'repair', 'melee', 'dodge'],
-    maxTier: 'apprentice',
+    skills: rule.skills as readonly CharacterSkillId[],
+    maxTier: rule.maxTier,
   }
 }
 
@@ -134,11 +112,17 @@ export function selectBestTrainableSkill(input: {
     }
   }
 
-  let bestInsufficientGold: { skillId: CharacterSkillId; tier: 'apprentice' | 'expert' | 'master'; fee: number } | null = null
-  let bestNeedsRanks: { skillId: CharacterSkillId; tier: 'apprentice' | 'expert' | 'master'; needed: number } | null = null
+  let bestInsufficientGold: {
+    skillId: CharacterSkillId
+    tier: 'apprentice' | 'expert' | 'master'
+    fee: number
+  } | null = null
+  let bestNeedsRanks: { skillId: CharacterSkillId; tier: 'apprentice' | 'expert' | 'master'; needed: number } | null =
+    null
 
   for (const skillId of candidates) {
-    const st = input.skills[skillId] ?? input.skills[skillId.replace(/-/g, '_')] ?? { ranks: 0, training: 'none' as const }
+    const st = input.skills[skillId] ??
+      input.skills[skillId.replace(/-/g, '_')] ?? { ranks: 0, training: 'none' as const }
     const next = nextTrainingTier(st.training)
     if (!next) continue
     if (TIER_ORDER[next] > maxOrder) continue

@@ -9,7 +9,7 @@
  *  - `0x4B0740` / `0x4614A0`: Magick/Technology Aptitude scaling & opposing-discipline critical failure
  */
 
-const MAX_SKILL_BY_DX = Object.freeze([3, 3, 3, 3, 3, 7, 7, 7, 11, 11, 11, 15, 15, 15, 19, 19, 19, 20, 20, 20])
+import { createLiveRecordProxy, getActiveExtendedRules } from '@openarcanum/agate/moddable-rules'
 
 const trunc = (v: number): number => Math.trunc(v) || 0
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v))
@@ -22,13 +22,15 @@ export function oracleStrengthDamageBonus(strength: number): number {
 
 export function oracleMeleeEffectiveness(skillRanks: number, dexterity: number, intelligence: number): number {
   const dx = clamp(Math.trunc(dexterity), 1, 20)
-  const capped = Math.min(Math.max(0, Math.trunc(skillRanks)), MAX_SKILL_BY_DX[dx - 1]!)
+  const maxByDx = getActiveExtendedRules().levelProgression.maxSkillByDexterity
+  const capped = Math.min(Math.max(0, Math.trunc(skillRanks)), maxByDx[dx - 1] ?? 20)
   return 5 * capped + 25 + (intelligence >= 20 ? 10 : 0)
 }
 
 export function oracleDodgeEffectiveness(dodgeRanks: number, dexterity: number, intelligence: number): number {
   const dx = clamp(Math.trunc(dexterity), 1, 20)
-  const capped = Math.min(Math.max(0, Math.trunc(dodgeRanks)), MAX_SKILL_BY_DX[dx - 1]!)
+  const maxByDx = getActiveExtendedRules().levelProgression.maxSkillByDexterity
+  const capped = Math.min(Math.max(0, Math.trunc(dodgeRanks)), maxByDx[dx - 1] ?? 20)
   return Math.min(95, 2 * capped + (intelligence >= 20 ? 10 : 0))
 }
 
@@ -132,60 +134,10 @@ export function resolveTargetChannelResistance(
   return clamp(Math.trunc(raw), -100, 95)
 }
 
-/** Verbatim `rules/xp_critter.mes` (`CritterExperience`) level -> kill XP table (levels 0..50). */
-export const ORACLE_XP_CRITTER_BY_LEVEL: Readonly<Record<number, number>> = Object.freeze({
-  0: 10,
-  1: 160,
-  2: 200,
-  3: 240,
-  4: 300,
-  5: 340,
-  6: 400,
-  7: 440,
-  8: 500,
-  9: 560,
-  10: 620,
-  11: 660,
-  12: 720,
-  13: 780,
-  14: 860,
-  15: 920,
-  16: 980,
-  17: 1060,
-  18: 1120,
-  19: 1200,
-  20: 1280,
-  21: 1360,
-  22: 1440,
-  23: 1520,
-  24: 1600,
-  25: 1700,
-  26: 1800,
-  27: 1880,
-  28: 1980,
-  29: 2080,
-  30: 2180,
-  31: 2300,
-  32: 2400,
-  33: 2520,
-  34: 2640,
-  35: 2760,
-  36: 2880,
-  37: 3000,
-  38: 3140,
-  39: 3280,
-  40: 3420,
-  41: 3560,
-  42: 3720,
-  43: 3860,
-  44: 4020,
-  45: 4200,
-  46: 4360,
-  47: 4540,
-  48: 4720,
-  49: 4900,
-  50: 5100,
-})
+/** Moddable `data/rules/level_progression.json` (`critterKillXpByLevel`) level -> kill XP table (levels 0..50). */
+export const ORACLE_XP_CRITTER_BY_LEVEL: Readonly<Record<number, number>> = createLiveRecordProxy(
+  () => getActiveExtendedRules().levelProgression.critterKillXpByLevel,
+)
 
 export function computeOracleCritterKillXp(
   targetLevel = 1,
@@ -257,11 +209,7 @@ export interface OracleAttackResult {
 }
 
 export function computeOracleAttackResolution(input: OracleAttackInput): OracleAttackResult {
-  const eff = oracleMeleeEffectiveness(
-    input.attackerSkillRanks,
-    input.attackerDexterity,
-    input.attackerIntelligence,
-  )
+  const eff = oracleMeleeEffectiveness(input.attackerSkillRanks, input.attackerDexterity, input.attackerIntelligence)
   const dodgeEff = oracleDodgeEffectiveness(input.targetDodgeRanks, input.targetDexterity, 8)
   const acDiff = oracleArmorClassDifficulty(eff, input.targetArmorClass)
   const calledPenalty =
@@ -273,7 +221,8 @@ export function computeOracleAttackResolution(input: OracleAttackInput): OracleA
   const baseCritMissPct = oracleCriticalMissChance(eff)
   const totalCritMissPct = Math.min(90, baseCritMissPct + techMalfunction)
 
-  const roll = input.roll0to99 !== undefined ? clamp(Math.trunc(input.roll0to99), 0, 99) : Math.floor(Math.random() * 100)
+  const roll =
+    input.roll0to99 !== undefined ? clamp(Math.trunc(input.roll0to99), 0, 99) : Math.floor(Math.random() * 100)
 
   // Tech malfunction / critical miss check
   if (roll >= 100 - totalCritMissPct) {
@@ -358,7 +307,8 @@ export interface OracleSpellResult {
 
 export function computeOracleSpellResolution(input: OracleSpellInput): OracleSpellResult {
   const fizzleChance = oracleSpellFizzleChance(input.casterAptitude, input.spellTier ?? 1)
-  const roll = input.roll0to99 !== undefined ? clamp(Math.trunc(input.roll0to99), 0, 99) : Math.floor(Math.random() * 100)
+  const roll =
+    input.roll0to99 !== undefined ? clamp(Math.trunc(input.roll0to99), 0, 99) : Math.floor(Math.random() * 100)
   if (fizzleChance > 0 && roll < fizzleChance) {
     return {
       fizzled: true,
@@ -371,7 +321,8 @@ export function computeOracleSpellResolution(input: OracleSpellInput): OracleSpe
   // Magickal Aptitude scales spell power from 50% (neutral/tech) up to 100% (+100 MA)
   const maScalePercent = Math.max(50, oracleItemEffectivenessPercent(100, input.casterAptitude))
   const scaled = Math.max(1, trunc((input.baseDamage * maScalePercent) / 100))
-  const techTargetMr = (input.targetAptitude ?? 0) < 0 ? Math.min(95, Math.abs(Math.trunc(input.targetAptitude ?? 0))) : 0
+  const techTargetMr =
+    (input.targetAptitude ?? 0) < 0 ? Math.min(95, Math.abs(Math.trunc(input.targetAptitude ?? 0))) : 0
   const baseRes =
     typeof input.targetChannelResistance === 'number' ? input.targetChannelResistance : input.targetMagicResistance
   const effectiveMagicResistance = Math.min(95, Math.max(baseRes, techTargetMr))

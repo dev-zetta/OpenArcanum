@@ -58,6 +58,11 @@ export interface OverlayRenderInput {
     readonly lights?: readonly Record<string, unknown>[]
   }>
   readonly jumpPoints: readonly EditorJumpPointRecord[]
+  readonly portalTransitions?: ReadonlyArray<{
+    readonly tile: readonly [number, number]
+    readonly label: string
+    readonly isModOverride?: boolean
+  }>
   readonly tileScripts: readonly EditorTileScriptRecord[]
   readonly extraLights: readonly EditorLightRecord[]
   readonly viewportSize: readonly [number, number]
@@ -99,6 +104,7 @@ export class EditorOverlayLayer {
   private readonly waypointLabels: PIXI.Text[] = []
   private readonly intentLabels: PIXI.Text[] = []
   private readonly standpointLabels: PIXI.Text[] = []
+  private readonly portalLabels: PIXI.Text[] = []
   private attachedWorldParent: PIXI.Container | null = null
   private attachedScreenParent: PIXI.Container | null = null
 
@@ -143,6 +149,7 @@ export class EditorOverlayLayer {
     for (const lbl of this.waypointLabels) lbl.visible = false
     for (const lbl of this.intentLabels) lbl.visible = false
     for (const lbl of this.standpointLabels) lbl.visible = false
+    for (const lbl of this.portalLabels) lbl.visible = false
     this.worldGfx.clear()
     this.screenGfx.clear()
   }
@@ -268,7 +275,8 @@ export class EditorOverlayLayer {
       }
     }
 
-    // 5. Jump Points (with destination link indicator if same-map)
+    // 5. Jump Points & Moddable Sub-Map Portal Transitions
+    for (const lbl of this.portalLabels) lbl.visible = false
     if (view.jumpPoints) {
       for (const jp of input.jumpPoints) {
         const pt = projector.tileToWorld(jp.source[0], jp.source[1])
@@ -280,6 +288,36 @@ export class EditorOverlayLayer {
           g.moveTo(pt.x, pt.y)
           g.lineTo(dst.x, dst.y)
           g.stroke({ color: 0x22d3ee, width: 1.2, alpha: 0.45 })
+        }
+      }
+      if (input.portalTransitions && input.portalTransitions.length > 0) {
+        const maxBadges = Math.min(24, input.portalTransitions.length)
+        for (let i = 0; i < maxBadges; i++) {
+          const tr = input.portalTransitions[i]!
+          const pt = projector.tileToWorld(tr.tile[0], tr.tile[1])
+          drawIsoDiamond(g, pt.x, pt.y, 34, 17)
+          g.fill({ color: tr.isModOverride ? 0xf59e0b : 0x0284c7, alpha: 0.32 })
+          g.stroke({ color: tr.isModOverride ? 0xfbbf24 : 0x38bdf8, width: 2.2, alpha: 0.95 })
+          let lbl = this.portalLabels[i]
+          if (!lbl) {
+            lbl = new PIXI.Text({
+              text: '',
+              style: {
+                fontFamily: 'monospace',
+                fontSize: 10,
+                fontWeight: 'bold',
+                fill: 0xe0f2fe,
+                stroke: { color: 0x0f172a, width: 3 },
+              },
+            })
+            lbl.anchor.set(0.5, 1)
+            lbl.eventMode = 'none'
+            this.worldContainer.addChild(lbl)
+            this.portalLabels[i] = lbl
+          }
+          lbl.text = `🚪 ${tr.label}`
+          lbl.position.set(pt.x, pt.y - 18)
+          lbl.visible = true
         }
       }
     }
@@ -639,6 +677,10 @@ export class EditorOverlayLayer {
       if (!lbl.destroyed) lbl.destroy()
     }
     this.standpointLabels.length = 0
+    for (const lbl of this.portalLabels) {
+      if (!lbl.destroyed) lbl.destroy()
+    }
+    this.portalLabels.length = 0
     this.ghostSprite.destroy()
     this.worldGfx.destroy()
     this.screenGfx.destroy()

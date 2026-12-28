@@ -10,9 +10,20 @@ export type SparseOverrideDomain =
   | 'overland-locations'
   | 'follower-morality'
   | 'backgrounds'
+  | 'starting-shop'
+  | 'auto-schemes'
+  | 'trainers'
+  | 'altars'
+  | 'companions'
   | 'areas'
   | 'schematics'
   | 'spells'
+  | 'weapon-profiles'
+  | 'crafted-devices'
+  | 'consumables'
+  | 'transitions'
+  | 'fast-travel'
+  | 'story-gates'
   | 'sound-schemes'
   | 'ai-packets'
 
@@ -26,9 +37,20 @@ export const SPARSE_OVERRIDE_DOMAINS: readonly SparseOverrideDomain[] = Object.f
   'overland-locations',
   'follower-morality',
   'backgrounds',
+  'starting-shop',
+  'auto-schemes',
+  'trainers',
+  'altars',
+  'companions',
   'areas',
   'schematics',
   'spells',
+  'weapon-profiles',
+  'crafted-devices',
+  'consumables',
+  'transitions',
+  'fast-travel',
+  'story-gates',
   'sound-schemes',
   'ai-packets',
 ])
@@ -283,10 +305,11 @@ export function buildSparseOverridePath(domain: SparseOverrideDomain, recordKey:
   if (
     !clean ||
     clean.startsWith('/') ||
-    /^[A-Za-z]:/.test(clean) ||
+    /^[A-Za-z]:\//.test(clean) ||
     clean.split('/').some(p => !p || p === '.' || p === '..' || FORBIDDEN_KEYS.has(p))
   ) {
     throw new Error(`Invalid sparse override record key: "${recordKey}"`)
   }
-  return `db-overrides/${domain}/${clean}.json`
+  const safeFsKey = clean.replaceAll(':', '__')
+  return `db-overrides/${domain}/${safeFsKey}.json`
 }

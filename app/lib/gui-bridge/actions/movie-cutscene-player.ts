@@ -61,9 +61,7 @@ export interface MovieAudioDuckTarget {
     readonly muted?: boolean
     readonly categories?: { readonly music?: number; readonly ambient?: number }
   }
-  updateMixer?: (patch: {
-    readonly categories?: { readonly music?: number; readonly ambient?: number }
-  }) => unknown
+  updateMixer?: (patch: { readonly categories?: { readonly music?: number; readonly ambient?: number } }) => unknown
   stopVoice?: () => void
 }
 
@@ -99,68 +97,22 @@ export interface PlayMovieQueueResult {
   readonly keys: readonly string[]
 }
 
+import { getActiveExtendedRules } from '@openarcanum/agate/moddable-rules'
+
 const CUTSCENE_OVERLAY_ID = 'oa-cutscene-video-overlay'
 
-const CANONICAL_MOVIES_BY_ID: Readonly<Record<number, { readonly key: string; readonly title: string }>> = Object.freeze({
-  1: { key: '00069', title: 'Aboard the I.F.S. Zephyr' },
-  2: { key: '51169', title: "The Fall of Kerghan's Citadel" },
-  3: { key: '91568', title: 'The Vendigroth Device' },
-  4: { key: '02112', title: 'The Age of Legends — Banishment of Arronax' },
-  5: { key: 'g0021', title: 'Arcanum Restored' },
-  6: { key: 'a0021', title: 'The Silence of Kerghan' },
-  7: { key: '01138', title: 'The Crash of the I.F.S. Zephyr' },
-  8: { key: '50000', title: 'Arcanum: Of Steamworks & Magick Obscura — Intro' },
-})
-
 /**
- * Pure Ghidra-verified mapping from campaign cutscene triggers to the exact `movies.mes` queue.
+ * Moddable mapping from campaign cutscene triggers to `data/rules/cutscenes.json`.
  */
 export function resolveRetailMovieSequence(trigger: RetailMovieTriggerKind): readonly RetailMovieQueueItem[] {
-  switch (trigger) {
-    case 'startup-logos':
-      return [
-        { key: 'sierralogo', movieId: null, title: 'Sierra On-Line', audioTrack: 0 },
-        { key: 'troikalogo', movieId: null, title: 'Troika Games', audioTrack: 0 },
-        { key: '50000', movieId: 8, title: 'Arcanum: Of Steamworks & Magick Obscura — Intro', audioTrack: 0 },
-      ]
-    case 'view-intro':
-      return [
-        { key: '50000', movieId: 8, title: 'Arcanum: Of Steamworks & Magick Obscura — Intro', audioTrack: 0 },
-        { key: '00069', movieId: 1, title: 'Aboard the I.F.S. Zephyr', audioTrack: 0 },
-        { key: '01138', movieId: 7, title: 'The Crash of the I.F.S. Zephyr', audioTrack: 0 },
-      ]
-    case 'new-game-intro':
-      return [
-        { key: '00069', movieId: 1, title: 'Aboard the I.F.S. Zephyr', audioTrack: 0 },
-        { key: '01138', movieId: 7, title: 'The Crash of the I.F.S. Zephyr', audioTrack: 0 },
-      ]
-    case 'nasrudin-history':
-      return [{ key: '02112', movieId: 4, title: 'The Banishment of Arronax (Nasrudin)', audioTrack: 0 }]
-    case 'kanhua-history':
-      return [{ key: '02112', movieId: 4, title: "The Banishment of Arronax (K'an Hua)", audioTrack: 1 }]
-    case 'endgame-vendigroth-device':
-      return [
-        { key: '91568', movieId: 3, title: 'The Vendigroth Device', audioTrack: 0 },
-        { key: 'g0021', movieId: 5, title: 'Arcanum Restored', audioTrack: 0 },
-      ]
-    case 'endgame-falchion':
-    case 'endgame-combat':
-      return [
-        { key: '51169', movieId: 2, title: "The Fall of Kerghan's Citadel", audioTrack: 0 },
-        { key: 'g0021', movieId: 5, title: 'Arcanum Restored', audioTrack: 0 },
-      ]
-    case 'endgame-dark-alliance':
-      return [{ key: 'a0021', movieId: 6, title: 'The Silence of Kerghan', audioTrack: 0 }]
-  }
+  return (getActiveExtendedRules().cutsceneSequencesByTrigger[trigger] ?? []) as readonly RetailMovieQueueItem[]
 }
 
-export function resolveMovieItemByKeyOrId(
-  keyOrId: string | number,
-  audioTrack = 0,
-): RetailMovieQueueItem | null {
+export function resolveMovieItemByKeyOrId(keyOrId: string | number, audioTrack = 0): RetailMovieQueueItem | null {
+  const moviesById = getActiveExtendedRules().cutsceneMoviesById
   if (typeof keyOrId === 'number' || /^\d+$/.test(String(keyOrId).trim())) {
     const num = Number(keyOrId)
-    const byId = CANONICAL_MOVIES_BY_ID[num]
+    const byId = moviesById[num]
     if (byId) {
       return {
         key: byId.key,
@@ -175,7 +127,7 @@ export function resolveMovieItemByKeyOrId(
     .toLowerCase()
     .replace(/\.(?:bik|webm|mp4)$/i, '')
   if (!clean) return null
-  for (const [idStr, meta] of Object.entries(CANONICAL_MOVIES_BY_ID)) {
+  for (const [idStr, meta] of Object.entries(moviesById)) {
     if (meta.key === clean) {
       return { key: meta.key, movieId: Number(idStr), title: meta.title, audioTrack }
     }
@@ -331,9 +283,11 @@ export async function controlActiveRetailMovie(command: {
           resolve()
         }
         const onSeeked = () => {
-          const rvfc = (ctl.videoEl as HTMLVideoElement & {
-            requestVideoFrameCallback?: (cb: () => void) => number
-          }).requestVideoFrameCallback
+          const rvfc = (
+            ctl.videoEl as HTMLVideoElement & {
+              requestVideoFrameCallback?: (cb: () => void) => number
+            }
+          ).requestVideoFrameCallback
           if (typeof rvfc === 'function' && !ctl.videoEl.paused) {
             rvfc.call(ctl.videoEl, () => finish())
             setTimeout(finish, 180)
@@ -372,7 +326,10 @@ function attachGlobalMovieApi(): void {
     control: (cmd: Parameters<typeof controlActiveRetailMovie>[0]) => controlActiveRetailMovie(cmd),
     playTrigger: (trigger: RetailMovieTriggerKind, opts?: { autoSkipMs?: number }) =>
       playRetailMovieTrigger(trigger, opts),
-    playMovie: (keyOrId: string | number, opts?: { audioTrack?: number; autoSkipMs?: number; startPausedAtSec?: number }) => {
+    playMovie: (
+      keyOrId: string | number,
+      opts?: { audioTrack?: number; autoSkipMs?: number; startPausedAtSec?: number },
+    ) => {
       const item = resolveMovieItemByKeyOrId(keyOrId, opts?.audioTrack ?? 0)
       if (!item) return Promise.resolve({ played: false, skipped: false, keys: [] })
       return playRetailMovieQueue([item], {
@@ -440,7 +397,9 @@ export async function playRetailMovieQueue(
     const trackIdx = item.audioTrack ?? 0
     const altFile =
       trackIdx > 0
-        ? (entry.alternateAudioFiles.find(f => f.includes(`.track${trackIdx}.`)) ?? entry.alternateAudioFiles[0] ?? null)
+        ? (entry.alternateAudioFiles.find(f => f.includes(`.track${trackIdx}.`)) ??
+          entry.alternateAudioFiles[0] ??
+          null)
         : null
     resolvedQueue.push({
       item,

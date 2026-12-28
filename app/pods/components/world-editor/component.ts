@@ -98,6 +98,8 @@ class WorldEditorComponent extends Component {
   requestedScriptId: string | null = null
   requestedDialogueId: string | null = null
   requestedAiPacketId: number | null = null
+  requestedDbDomain: string | null = null
+  requestedDbKey: string | null = null
   roofPieceOptions = ARCANUM_ROOF_PIECE_OPTIONS
 
   // Inline modals
@@ -515,6 +517,15 @@ class WorldEditorComponent extends Component {
     this.set('requestedAiPacketId', packetId)
     if (this.snapshot?.activeDock !== 'ai') {
       this.controller?.setActiveDock('ai')
+    }
+  }
+
+  @action
+  openDbRecordInDock(domain: string, recordKey: string): void {
+    this.set('requestedDbDomain', domain)
+    this.set('requestedDbKey', recordKey)
+    if (this.snapshot?.activeDock !== 'database') {
+      this.controller?.setActiveDock('database')
     }
   }
 

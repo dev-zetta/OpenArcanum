@@ -18,7 +18,14 @@ export interface TimedGameplayBuff {
   readonly source: 'potion' | 'therapeutic' | 'alcohol' | 'spell'
   readonly durationMs: number
   readonly expiresAtMs: number
-  readonly statDeltas: Readonly<Partial<Record<'strength' | 'constitution' | 'dexterity' | 'beauty' | 'intelligence' | 'willpower' | 'perception' | 'charisma', number>>>
+  readonly statDeltas: Readonly<
+    Partial<
+      Record<
+        'strength' | 'constitution' | 'dexterity' | 'beauty' | 'intelligence' | 'willpower' | 'perception' | 'charisma',
+        number
+      >
+    >
+  >
   readonly speedBonus: number
   readonly acBonus: number
   readonly drBonus: number
@@ -40,10 +47,7 @@ export interface ConsumableEffectResolution {
 /**
  * Computes Tech vs Magick consumable efficacy multiplier from character Aptitude (-100 Tech .. +100 Magick).
  */
-export function computeConsumableAptitudeMultiplier(
-  origin: 'tech' | 'magick' | 'neutral',
-  aptitude: number,
-): number {
+export function computeConsumableAptitudeMultiplier(origin: 'tech' | 'magick' | 'neutral', aptitude: number): number {
   const apt = Math.max(-100, Math.min(100, Math.round(aptitude)))
   if (origin === 'neutral') return 1
   if (origin === 'tech') {
@@ -54,304 +58,95 @@ export function computeConsumableAptitudeMultiplier(
   return apt < 0 ? Math.max(0.2, Number((1 - Math.abs(apt) * 0.008).toFixed(2))) : 1
 }
 
-export function resolveOracleConsumableEffect(
-  label: string,
-  aptitude: number,
-): ConsumableEffectResolution {
-  const l = label.toLowerCase().trim()
+import { matchConsumableRecord } from '@openarcanum/agate/moddable-rules'
 
-  if (/wonder drug|miracle cure|panacea/i.test(l)) {
-    const mult = computeConsumableAptitudeMultiplier('tech', aptitude)
-    const hp = Math.max(10, Math.round(80 * mult))
-    const ft = Math.max(10, Math.round(80 * mult))
+export function resolveOracleConsumableEffect(label: string, aptitude: number): ConsumableEffectResolution {
+  const lower = label.toLowerCase().trim()
+  const rec = matchConsumableRecord(label)
+  if (!rec) {
     return {
-      recognized: true,
-      consumeOne: true,
-      hpRestore: hp,
-      fatigueRestore: ft,
-      curePoison: true,
-      cureInjuries: true,
-      aptitudeMultiplier: mult,
-      timedBuff: null,
-      summary: `Used ${label} (+${hp} HP, +${ft} FT, poison & injuries cured)!`,
-    }
-  }
-
-  if (/healing salve/i.test(l)) {
-    const mult = computeConsumableAptitudeMultiplier('tech', aptitude)
-    const hp = Math.max(4, Math.round(20 * mult))
-    return {
-      recognized: true,
-      consumeOne: true,
-      hpRestore: hp,
-      fatigueRestore: 0,
-      curePoison: false,
-      cureInjuries: false,
-      aptitudeMultiplier: mult,
-      timedBuff: null,
-      summary: `Applied ${label} (+${hp} HP${mult < 1 ? `, ${Math.round(mult * 100)}% tech efficacy` : ''}).`,
-    }
-  }
-
-  if (/fatigue restorer|fatigue limiter/i.test(l)) {
-    const mult = computeConsumableAptitudeMultiplier('tech', aptitude)
-    const ft = Math.max(5, Math.round(26 * mult))
-    return {
-      recognized: true,
-      consumeOne: true,
-      hpRestore: 0,
-      fatigueRestore: ft,
-      curePoison: false,
-      cureInjuries: false,
-      aptitudeMultiplier: mult,
-      timedBuff: null,
-      summary: `Used ${label} (+${ft} Fatigue${mult < 1 ? `, ${Math.round(mult * 100)}% tech efficacy` : ''}).`,
-    }
-  }
-
-  if (/revitalizer/i.test(l)) {
-    const mult = computeConsumableAptitudeMultiplier('tech', aptitude)
-    const bonus = Math.max(1, Math.round(2 * mult))
-    return {
-      recognized: true,
-      consumeOne: true,
-      hpRestore: 0,
-      fatigueRestore: 10,
-      curePoison: false,
-      cureInjuries: false,
-      aptitudeMultiplier: mult,
-      timedBuff: {
-        name: 'Revitalizer',
-        source: 'therapeutic',
-        durationMs: 60000,
-        statDeltas: { strength: bonus, constitution: bonus, dexterity: bonus, beauty: bonus },
-        speedBonus: 0,
-        acBonus: 0,
-        drBonus: 0,
-        mrBonus: 0,
-      },
-      summary: `Injected ${label} (+${bonus} ST/CN/DX/BE for 60s)!`,
-    }
-  }
-
-  if (/energizer/i.test(l)) {
-    const mult = computeConsumableAptitudeMultiplier('tech', aptitude)
-    const bonus = Math.max(1, Math.round(2 * mult))
-    return {
-      recognized: true,
-      consumeOne: true,
-      hpRestore: 0,
-      fatigueRestore: 10,
-      curePoison: false,
-      cureInjuries: false,
-      aptitudeMultiplier: mult,
-      timedBuff: {
-        name: 'Energizer',
-        source: 'therapeutic',
-        durationMs: 60000,
-        statDeltas: { intelligence: bonus, willpower: bonus, perception: bonus, charisma: bonus },
-        speedBonus: 0,
-        acBonus: 0,
-        drBonus: 0,
-        mrBonus: 0,
-      },
-      summary: `Injected ${label} (+${bonus} IN/WP/PE/CH for 60s)!`,
-    }
-  }
-
-  if (/muscle maker|potion of strength/i.test(l)) {
-    const isTech = /muscle maker/i.test(l)
-    const mult = computeConsumableAptitudeMultiplier(isTech ? 'tech' : 'magick', aptitude)
-    const bonus = Math.max(1, Math.round(4 * mult))
-    return {
-      recognized: true,
-      consumeOne: true,
+      recognized: false,
+      consumeOne: false,
       hpRestore: 0,
       fatigueRestore: 0,
-      curePoison: false,
-      cureInjuries: false,
-      aptitudeMultiplier: mult,
-      timedBuff: {
-        name: label,
-        source: isTech ? 'therapeutic' : 'potion',
-        durationMs: 60000,
-        statDeltas: isTech ? { strength: bonus, intelligence: -2 } : { strength: bonus },
-        speedBonus: 0,
-        acBonus: 0,
-        drBonus: 0,
-        mrBonus: 0,
-      },
-      summary: `Used ${label} (+${bonus} ST${isTech ? ', -2 IN' : ''} for 60s)!`,
-    }
-  }
-
-  if (/brain builder|intellect/i.test(l)) {
-    const mult = computeConsumableAptitudeMultiplier('tech', aptitude)
-    const bonus = Math.max(1, Math.round(4 * mult))
-    return {
-      recognized: true,
-      consumeOne: true,
-      hpRestore: 0,
-      fatigueRestore: 0,
-      curePoison: false,
-      cureInjuries: false,
-      aptitudeMultiplier: mult,
-      timedBuff: {
-        name: label,
-        source: 'therapeutic',
-        durationMs: 60000,
-        statDeltas: { intelligence: bonus, strength: -2 },
-        speedBonus: 0,
-        acBonus: 0,
-        drBonus: 0,
-        mrBonus: 0,
-      },
-      summary: `Used ${label} (+${bonus} IN, -2 ST for 60s)!`,
-    }
-  }
-
-  if (/haste|reflex|quickness/i.test(l)) {
-    const isTech = /tonic|reflex|quickness/i.test(l)
-    const mult = computeConsumableAptitudeMultiplier(isTech ? 'tech' : 'magick', aptitude)
-    const spd = Math.max(2, Math.round(5 * mult))
-    return {
-      recognized: true,
-      consumeOne: true,
-      hpRestore: 0,
-      fatigueRestore: 8,
-      curePoison: false,
-      cureInjuries: false,
-      aptitudeMultiplier: mult,
-      timedBuff: {
-        name: label,
-        source: isTech ? 'therapeutic' : 'potion',
-        durationMs: 45000,
-        statDeltas: { dexterity: Math.max(1, Math.round(2 * mult)) },
-        speedBonus: spd,
-        acBonus: 4,
-        drBonus: 0,
-        mrBonus: 0,
-      },
-      summary: `Drank ${label} (+${spd} Speed, +DX for 45s)!`,
-    }
-  }
-
-  if (/awareness|perception/i.test(l)) {
-    const mult = computeConsumableAptitudeMultiplier('magick', aptitude)
-    const bonus = Math.max(1, Math.round(3 * mult))
-    return {
-      recognized: true,
-      consumeOne: true,
-      hpRestore: 0,
-      fatigueRestore: 0,
-      curePoison: false,
-      cureInjuries: false,
-      aptitudeMultiplier: mult,
-      timedBuff: {
-        name: label,
-        source: 'potion',
-        durationMs: 60000,
-        statDeltas: { perception: bonus },
-        speedBonus: 0,
-        acBonus: 0,
-        drBonus: 0,
-        mrBonus: 0,
-      },
-      summary: `Drank ${label} (+${bonus} PE for 60s)!`,
-    }
-  }
-
-  if (/fortifier/i.test(l)) {
-    const mult = computeConsumableAptitudeMultiplier('tech', aptitude)
-    const dr = Math.max(5, Math.round(20 * mult))
-    return {
-      recognized: true,
-      consumeOne: true,
-      hpRestore: 10,
-      fatigueRestore: 10,
-      curePoison: false,
-      cureInjuries: false,
-      aptitudeMultiplier: mult,
-      timedBuff: {
-        name: label,
-        source: 'therapeutic',
-        durationMs: 60000,
-        statDeltas: {},
-        speedBonus: 0,
-        acBonus: 10,
-        drBonus: dr,
-        mrBonus: 0,
-      },
-      summary: `Used ${label} (+10 AC, +${dr}% DR for 60s)!`,
-    }
-  }
-
-  if (/\bwine\b|\bbrandy\b|\bale\b|\bwhiskey\b|\bliquor\b/i.test(l)) {
-    return {
-      recognized: true,
-      consumeOne: true,
-      hpRestore: 2,
-      fatigueRestore: -4,
       curePoison: false,
       cureInjuries: false,
       aptitudeMultiplier: 1,
-      timedBuff: {
-        name: 'Tipsy (' + label + ')',
-        source: 'alcohol',
-        durationMs: 30000,
-        statDeltas: { strength: 1, intelligence: -1 },
-        speedBonus: 0,
-        acBonus: 0,
-        drBonus: 0,
-        mrBonus: 0,
-      },
-      summary: `Drank ${label} (+1 ST, -1 IN, -4 FT for 30s).`,
+      timedBuff: null,
+      summary: '',
     }
   }
 
-  if (/fatigue|mana|blue potion/i.test(l) && /potion|elixir|tonic/i.test(l)) {
-    const mult = computeConsumableAptitudeMultiplier('magick', aptitude)
-    const ft = Math.max(6, Math.round(30 * mult))
-    return {
-      recognized: true,
-      consumeOne: true,
-      hpRestore: 0,
-      fatigueRestore: ft,
-      curePoison: false,
-      cureInjuries: false,
-      aptitudeMultiplier: mult,
-      timedBuff: null,
-      summary: `Drank ${label} (+${ft} Fatigue${mult < 1 ? `, ${Math.round(mult * 100)}% magick efficacy` : ''}).`,
+  const mult = computeConsumableAptitudeMultiplier(rec.origin, aptitude)
+  const hpRestore =
+    rec.baseHpRestore === 0
+      ? 0
+      : rec.flatHp
+        ? rec.baseHpRestore
+        : Math.max(rec.minHpRestore, Math.round(rec.baseHpRestore * mult))
+  const fatigueRestore =
+    rec.baseFatigueRestore === 0
+      ? 0
+      : rec.flatFatigue
+        ? rec.baseFatigueRestore
+        : Math.max(rec.minFatigueRestore, Math.round(rec.baseFatigueRestore * mult))
+  const curePoison =
+    rec.curePoison || (rec.curePoisonIfTokens ? rec.curePoisonIfTokens.some(t => lower.includes(t)) : false)
+
+  let timedBuff: Omit<TimedGameplayBuff, 'id' | 'expiresAtMs'> | null = null
+  if (rec.timedBuff) {
+    const tb = rec.timedBuff
+    const statDeltas: Record<string, number> = { ...tb.fixedStatDeltas }
+    if (tb.scaledStatKeys.length > 0 && tb.scaledStatBase !== 0) {
+      const scaledBonus = Math.max(tb.scaledStatMin, Math.round(tb.scaledStatBase * mult))
+      for (const k of tb.scaledStatKeys) {
+        statDeltas[k] = (statDeltas[k] ?? 0) + scaledBonus
+      }
+    }
+    const speedBonus =
+      tb.scaledSpeedBase !== undefined
+        ? Math.max(tb.scaledSpeedMin ?? 0, Math.round(tb.scaledSpeedBase * mult))
+        : tb.speedBonus
+    const drBonus =
+      tb.scaledDrBase !== undefined ? Math.max(tb.scaledDrMin ?? 0, Math.round(tb.scaledDrBase * mult)) : tb.drBonus
+    timedBuff = {
+      name: tb.source === 'alcohol' ? `Tipsy (${label})` : tb.useItemLabel ? label : tb.name,
+      source: tb.source,
+      durationMs: tb.durationMs,
+      statDeltas,
+      speedBonus,
+      acBonus: tb.acBonus,
+      drBonus,
+      mrBonus: tb.mrBonus,
     }
   }
 
-  if (/heal|potion|elixir/i.test(l)) {
-    const isGreater = /greater|major/i.test(l)
-    const mult = computeConsumableAptitudeMultiplier('magick', aptitude)
-    const hp = Math.max(5, Math.round((isGreater ? 48 : 24) * mult))
-    return {
-      recognized: true,
-      consumeOne: true,
-      hpRestore: hp,
-      fatigueRestore: 0,
-      curePoison: /poison|halt|cure/i.test(l),
-      cureInjuries: isGreater,
-      aptitudeMultiplier: mult,
-      timedBuff: null,
-      summary: `Drank ${label} (+${hp} HP${mult < 1 ? `, ${Math.round(mult * 100)}% magick efficacy` : ''}).`,
+  const parts: string[] = []
+  if (hpRestore !== 0) parts.push(`${hpRestore > 0 ? '+' : ''}${hpRestore} HP`)
+  if (fatigueRestore !== 0) parts.push(`${fatigueRestore > 0 ? '+' : ''}${fatigueRestore} FT`)
+  if (curePoison) parts.push('poison cured')
+  if (rec.cureInjuries) parts.push('injuries cured')
+  if (timedBuff) {
+    for (const [k, v] of Object.entries(timedBuff.statDeltas)) {
+      if (v) parts.push(`${v > 0 ? '+' : ''}${v} ${k.slice(0, 2).toUpperCase()}`)
     }
+    if (timedBuff.speedBonus) parts.push(`+${timedBuff.speedBonus} Speed`)
+    if (timedBuff.acBonus) parts.push(`+${timedBuff.acBonus} AC`)
+    if (timedBuff.drBonus) parts.push(`+${timedBuff.drBonus}% DR`)
+    parts.push(`for ${Math.round(timedBuff.durationMs / 1000)}s`)
   }
+  const effNote = mult < 1 && rec.origin !== 'neutral' ? ` (${Math.round(mult * 100)}% ${rec.origin} efficacy)` : ''
 
   return {
-    recognized: false,
-    consumeOne: false,
-    hpRestore: 0,
-    fatigueRestore: 0,
-    curePoison: false,
-    cureInjuries: false,
-    aptitudeMultiplier: 1,
-    timedBuff: null,
-    summary: '',
+    recognized: true,
+    consumeOne: true,
+    hpRestore,
+    fatigueRestore,
+    curePoison,
+    cureInjuries: rec.cureInjuries,
+    aptitudeMultiplier: mult,
+    timedBuff,
+    summary: `Used ${label} (${parts.join(', ')})${effNote}!`,
   }
 }
 

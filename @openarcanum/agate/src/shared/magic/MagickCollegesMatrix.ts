@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { createLiveArrayProxy, getActiveExtendedRules } from '../editor/ExtendedModdableRulesCatalog'
 import { evaluateAptitudeInterference, spellResistanceFromTargetAptitude } from './AptitudeAndInterference'
 
 export const MAGICK_COLLEGES = Object.freeze([
@@ -25,7 +26,7 @@ export type SpellEffectCategory =
   'damage' | 'heal' | 'buff' | 'debuff' | 'control' | 'summon' | 'utility' | 'teleport' | 'resurrect'
 
 export interface CollegeSpellDefinition {
-  readonly spellId: number // 0..79
+  readonly spellId: number // 0..79 (or custom mod spellId >= 80)
   readonly college: MagickCollegeId
   readonly tier: 1 | 2 | 3 | 4 | 5
   readonly name: string
@@ -38,149 +39,12 @@ export interface CollegeSpellDefinition {
   readonly multiplayerPlayerTargetAllowed: boolean
 }
 
-const TIER_WP = [6, 9, 12, 15, 18] as const
-
-type SpellSpec = readonly [string, number, boolean, number, SpellTargetKind, SpellEffectCategory, boolean?]
-
-const COLLEGE_SPELLS_RAW: Readonly<
-  Record<MagickCollegeId, readonly [SpellSpec, SpellSpec, SpellSpec, SpellSpec, SpellSpec]>
-> = {
-  conveyance: [
-    ['Disarm', 10, false, 0, 'actor', 'debuff'],
-    ['Unlocking Cantrip', 15, false, 0, 'portal', 'utility'],
-    ['Unseen Force', 20, false, 0, 'actor', 'damage'],
-    ['Spatial Distortion', 25, false, 0, 'tile', 'teleport'],
-    ['Teleport', 50, false, 0, 'self', 'teleport'],
-  ],
-  divination: [
-    ['Sense Alignment', 5, false, 0, 'actor', 'utility'],
-    ['See Contents', 10, false, 0, 'portal', 'utility'],
-    ['Read Aura', 15, false, 0, 'actor', 'utility'],
-    ['Sense Hidden', 20, true, 2, 'self', 'utility'],
-    ['Divine Magic', 25, false, 0, 'item', 'utility'],
-  ],
-  air: [
-    ['Vitality of Air', 10, true, 1, 'actor', 'buff'],
-    ['Poison Vapours', 15, false, 0, 'area', 'damage'],
-    ['Call Winds', 20, false, 0, 'area', 'debuff'],
-    ['Body of Air', 25, true, 3, 'self', 'buff'],
-    ['Call Air Elemental', 40, true, 4, 'tile', 'summon'],
-  ],
-  earth: [
-    ['Strength of Earth', 10, true, 1, 'actor', 'buff'],
-    ['Stone Throw', 15, false, 0, 'actor', 'damage'],
-    ['Wall of Stone', 20, true, 2, 'tile', 'utility'],
-    ['Body of Stone', 25, true, 3, 'self', 'buff'],
-    ['Call Earth Elemental', 40, true, 4, 'tile', 'summon'],
-  ],
-  fire: [
-    ['Agility of Fire', 10, true, 1, 'actor', 'buff'],
-    ['Wall of Fire', 15, true, 2, 'tile', 'damage'],
-    ['Fireflash', 25, false, 0, 'area', 'damage'],
-    ['Body of Fire', 25, true, 3, 'self', 'buff'],
-    ['Call Fire Elemental', 40, true, 4, 'tile', 'summon'],
-  ],
-  water: [
-    ['Purity of Water', 10, true, 1, 'actor', 'buff'],
-    ['Call Fog', 15, true, 2, 'area', 'debuff'],
-    ['Squall of Ice', 20, false, 0, 'area', 'damage'],
-    ['Body of Water', 25, true, 3, 'self', 'buff'],
-    ['Call Water Elemental', 40, true, 4, 'tile', 'summon'],
-  ],
-  force: [
-    ['Shield of Protection', 10, true, 1, 'self', 'buff'],
-    ['Jolt', 15, false, 0, 'area', 'damage'],
-    ['Wall of Force', 20, true, 2, 'tile', 'utility'],
-    ['Bolt of Lightning', 30, false, 0, 'actor', 'damage'],
-    ['Disintegrate', 50, false, 0, 'actor', 'damage'],
-  ],
-  mental: [
-    ['Charm', 15, true, 2, 'actor', 'control', false],
-    ['Stun', 15, false, 0, 'actor', 'debuff'],
-    ['Drain Will', 20, true, 2, 'actor', 'debuff'],
-    ['Nightmare', 25, false, 0, 'area', 'debuff'],
-    ['Dominate Will', 40, true, 4, 'actor', 'control', false],
-  ],
-  meta: [
-    ['Dweomer Shield', 15, true, 2, 'actor', 'buff'],
-    ['Disperse Magick', 20, false, 0, 'area', 'utility'],
-    ['Bonds of Magic', 20, true, 2, 'actor', 'debuff'],
-    ['Reflection Shield', 25, true, 3, 'self', 'buff'],
-    ['Spell Shield', 35, true, 4, 'self', 'buff'],
-  ],
-  morph: [
-    ['Hardened Hands', 10, true, 1, 'self', 'buff'],
-    ['Weaken', 15, true, 2, 'actor', 'debuff'],
-    ['Shrink', 20, true, 2, 'actor', 'debuff'],
-    ['Flesh to Stone', 30, false, 0, 'actor', 'debuff'],
-    ['Polymorph', 40, true, 4, 'actor', 'debuff', false],
-  ],
-  nature: [
-    ['Charm Beast', 10, true, 1, 'actor', 'control', false],
-    ['Entangle', 15, true, 2, 'area', 'debuff'],
-    ['Control Beast', 20, true, 2, 'actor', 'control', false],
-    ['Succour Beast', 30, true, 3, 'tile', 'summon'],
-    ['Regenerate', 40, true, 4, 'actor', 'heal'],
-  ],
-  'necromantic-black': [
-    ['Harm', 5, false, 0, 'actor', 'damage'],
-    ['Conjure Spirit', 15, true, 2, 'corpse', 'utility'],
-    ['Summon Undead', 25, true, 3, 'tile', 'summon'],
-    ['Create Undead', 30, true, 3, 'corpse', 'summon'],
-    ['Quench Life', 50, false, 0, 'actor', 'damage'],
-  ],
-  'necromantic-white': [
-    ['Minor Healing', 5, false, 0, 'actor', 'heal'],
-    ['Halt Poison', 10, false, 0, 'actor', 'heal'],
-    ['Major Healing', 25, false, 0, 'actor', 'heal'],
-    ['Sanctuary', 30, true, 3, 'self', 'buff'],
-    ['Resurrect', 50, false, 0, 'corpse', 'resurrect'],
-  ],
-  phantasm: [
-    ['Illuminate', 5, true, 1, 'self', 'utility'],
-    ['Flash', 10, false, 0, 'area', 'debuff'],
-    ['Blur Sight', 15, true, 2, 'self', 'buff'],
-    ['Phantasmal Fiend', 25, true, 3, 'tile', 'summon'],
-    ['Invisibility', 35, true, 4, 'self', 'buff'],
-  ],
-  summoning: [
-    ['Plague of Insects', 15, true, 2, 'actor', 'damage'],
-    ['Orcish Champion', 25, true, 3, 'tile', 'summon'],
-    ['Guardian Ogre', 35, true, 4, 'tile', 'summon'],
-    ['Hellgate', 45, true, 5, 'tile', 'summon'],
-    ['Familiar', 50, true, 5, 'tile', 'summon'],
-  ],
-  temporal: [
-    ['Magelock', 10, true, 1, 'portal', 'utility'],
-    ['Congeal Time', 15, true, 2, 'area', 'debuff'],
-    ['Hasten', 20, true, 2, 'actor', 'buff'],
-    ['Stasis', 30, true, 3, 'actor', 'debuff'],
-    ['Tempus Fugit', 50, true, 5, 'area', 'buff'],
-  ],
-}
-
-export const ALL_COLLEGE_SPELLS: readonly CollegeSpellDefinition[] = Object.freeze(
-  MAGICK_COLLEGES.flatMap((college, collegeIndex) =>
-    COLLEGE_SPELLS_RAW[college].map((spec, tierIdx) =>
-      Object.freeze({
-        spellId: collegeIndex * 5 + tierIdx,
-        college,
-        tier: (tierIdx + 1) as 1 | 2 | 3 | 4 | 5,
-        name: spec[0],
-        willpowerRequired: TIER_WP[tierIdx]!,
-        fatigueCost: spec[1],
-        maintained: spec[2],
-        upkeepPerTick: spec[3],
-        targetKind: spec[4],
-        effectCategory: spec[5],
-        multiplayerPlayerTargetAllowed: spec[6] ?? true,
-      }),
-    ),
-  ),
+export const ALL_COLLEGE_SPELLS: readonly CollegeSpellDefinition[] = createLiveArrayProxy(
+  () => getActiveExtendedRules().spellsList as readonly CollegeSpellDefinition[],
 )
 
 export function getCollegeSpell(spellId: number): CollegeSpellDefinition {
-  const spell = ALL_COLLEGE_SPELLS[spellId]
+  const spell = getActiveExtendedRules().spellsById[spellId] as CollegeSpellDefinition | undefined
   if (!spell) throw Object.assign(new Error(`Unknown college spell ${spellId}`), { code: 'UNKNOWN_SPELL' })
   return spell
 }
@@ -244,10 +108,17 @@ export default class MagickCastingEngine {
     const known = this.#knownSpells.get(actorId) ?? new Set<number>()
     if (known.has(spellId))
       throw Object.assign(new Error(`${spell.name} is already learned`), { code: 'ALREADY_LEARNED' })
-    if (spell.tier > 1 && !known.has(spellId - 1)) {
-      throw Object.assign(new Error(`Must learn tier ${spell.tier - 1} in ${spell.college} first`), {
-        code: 'PREREQUISITE_SPELL_REQUIRED',
-      })
+    if (spell.tier > 1) {
+      const prevTierSpells = getActiveExtendedRules().spellsList.filter(
+        s => s.college === spell.college && s.tier === spell.tier - 1,
+      )
+      const hasPrevTier =
+        prevTierSpells.length > 0 ? prevTierSpells.some(s => known.has(s.spellId)) : known.has(spellId - 1)
+      if (!hasPrevTier) {
+        throw Object.assign(new Error(`Must learn tier ${spell.tier - 1} in ${spell.college} first`), {
+          code: 'PREREQUISITE_SPELL_REQUIRED',
+        })
+      }
     }
     known.add(spellId)
     this.#knownSpells.set(actorId, known)
@@ -268,13 +139,9 @@ export default class MagickCastingEngine {
   isCollegeMastered(actorId: string, college: MagickCollegeId): boolean {
     const known = this.#knownSpells.get(actorId)
     if (!known || known.size < 5) return false
-    const collegeIdx = MAGICK_COLLEGES.indexOf(college)
-    if (collegeIdx < 0) return false
-    const baseId = collegeIdx * 5
-    for (let t = 0; t < 5; t++) {
-      if (!known.has(baseId + t)) return false
-    }
-    return true
+    const collegeSpells = getActiveExtendedRules().spellsList.filter(s => s.college === college)
+    if (collegeSpells.length < 5) return false
+    return collegeSpells.every(s => known.has(s.spellId))
   }
 
   castSpell(req: CastSpellRequest): CastSpellOutcome {
@@ -295,9 +162,8 @@ export default class MagickCastingEngine {
       : mastered
         ? Math.max(1, Math.floor(spell.fatigueCost / 2))
         : spell.fatigueCost
-    const effectiveUpkeep = mastered && spell.upkeepPerTick > 0
-      ? Math.max(1, Math.floor(spell.upkeepPerTick / 2))
-      : spell.upkeepPerTick
+    const effectiveUpkeep =
+      mastered && spell.upkeepPerTick > 0 ? Math.max(1, Math.floor(spell.upkeepPerTick / 2)) : spell.upkeepPerTick
     if (req.casterFatigue < fatigueCost) {
       throw Object.assign(new Error(`Insufficient fatigue (${req.casterFatigue}) for ${spell.name} (${fatigueCost})`), {
         code: 'INSUFFICIENT_FATIGUE',

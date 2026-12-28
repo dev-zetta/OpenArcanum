@@ -1,0 +1,184 @@
+{
+  "format": "openarcanum-fast-travel-routes",
+  "version": 1,
+  "trainMagickBanAptitude": 45,
+  "hubs": {
+    "loc-tarant": {
+      "id": "loc-tarant",
+      "locationId": "loc:tarant",
+      "areaId": 21,
+      "name": "Tarant",
+      "stationTile": [65663, 62178],
+      "harborTile": [65760, 62310]
+    },
+    "loc-black-root": {
+      "id": "loc-black-root",
+      "locationId": "loc:black-root",
+      "areaId": 3,
+      "name": "Black Root",
+      "stationTile": [92096, 70218],
+      "harborTile": [92166, 70276]
+    },
+    "loc-ashbury": {
+      "id": "loc-ashbury",
+      "locationId": "loc:ashbury",
+      "areaId": 8,
+      "name": "Ashbury",
+      "stationTile": [62472, 32320],
+      "harborTile": [62497, 32199]
+    },
+    "loc-caladon": {
+      "id": "loc-caladon",
+      "locationId": "loc:caladon",
+      "areaId": 4,
+      "name": "Caladon",
+      "stationTile": [116894, 102768],
+      "harborTile": [116894, 102768]
+    },
+    "loc-isle-of-despair": {
+      "id": "loc-isle-of-despair",
+      "locationId": "loc:isle-of-despair",
+      "areaId": 19,
+      "name": "Isle of Despair",
+      "stationTile": [56027, 20691],
+      "harborTile": [56027, 20691]
+    }
+  },
+  "routes": {
+    "train-tarant-ashbury": {
+      "id": "train-tarant-ashbury",
+      "routeId": "train:tarant-ashbury",
+      "kind": "train",
+      "fromLocationId": "loc:tarant",
+      "toLocationId": "loc:ashbury",
+      "fareGold": 50,
+      "travelHours": 4
+    },
+    "train-ashbury-tarant": {
+      "id": "train-ashbury-tarant",
+      "routeId": "train:ashbury-tarant",
+      "kind": "train",
+      "fromLocationId": "loc:ashbury",
+      "toLocationId": "loc:tarant",
+      "fareGold": 50,
+      "travelHours": 4
+    },
+    "train-tarant-black-root": {
+      "id": "train-tarant-black-root",
+      "routeId": "train:tarant-black-root",
+      "kind": "train",
+      "fromLocationId": "loc:tarant",
+      "toLocationId": "loc:black-root",
+      "fareGold": 50,
+      "travelHours": 4
+    },
+    "train-black-root-tarant": {
+      "id": "train-black-root-tarant",
+      "routeId": "train:black-root-tarant",
+      "kind": "train",
+      "fromLocationId": "loc:black-root",
+      "toLocationId": "loc:tarant",
+      "fareGold": 50,
+      "travelHours": 4
+    },
+    "ship-tarant-ashbury": {
+      "id": "ship-tarant-ashbury",
+      "routeId": "ship:tarant-ashbury",
+      "kind": "ship",
+      "fromLocationId": "loc:tarant",
+      "toLocationId": "loc:ashbury",
+      "fareGold": 100,
+      "travelHours": 9
+    },
+    "ship-ashbury-tarant": {
+      "id": "ship-ashbury-tarant",
+      "routeId": "ship:ashbury-tarant",
+      "kind": "ship",
+      "fromLocationId": "loc:ashbury",
+      "toLocationId": "loc:tarant",
+      "fareGold": 100,
+      "travelHours": 9
+    },
+    "ship-tarant-black-root": {
+      "id": "ship-tarant-black-root",
+      "routeId": "ship:tarant-black-root",
+      "kind": "ship",
+      "fromLocationId": "loc:tarant",
+      "toLocationId": "loc:black-root",
+      "fareGold": 100,
+      "travelHours": 10
+    },
+    "ship-black-root-tarant": {
+      "id": "ship-black-root-tarant",
+      "routeId": "ship:black-root-tarant",
+      "kind": "ship",
+      "fromLocationId": "loc:black-root",
+      "toLocationId": "loc:tarant",
+      "fareGold": 100,
+      "travelHours": 10
+    },
+    "ship-tarant-caladon": {
+      "id": "ship-tarant-caladon",
+      "routeId": "ship:tarant-caladon",
+      "kind": "ship",
+      "fromLocationId": "loc:tarant",
+      "toLocationId": "loc:caladon",
+      "fareGold": 100,
+      "travelHours": 16
+    },
+    "ship-caladon-tarant": {
+      "id": "ship-caladon-tarant",
+      "routeId": "ship:caladon-tarant",
+      "kind": "ship",
+      "fromLocationId": "loc:caladon",
+      "toLocationId": "loc:tarant",
+      "fareGold": 100,
+      "travelHours": 16
+    },
+    "ship-black-root-caladon": {
+      "id": "ship-black-root-caladon",
+      "routeId": "ship:black-root-caladon",
+      "kind": "ship",
+      "fromLocationId": "loc:black-root",
+      "toLocationId": "loc:caladon",
+      "fareGold": 100,
+      "travelHours": 12
+    },
+    "ship-caladon-black-root": {
+      "id": "ship-caladon-black-root",
+      "routeId": "ship:caladon-black-root",
+      "kind": "ship",
+      "fromLocationId": "loc:caladon",
+      "toLocationId": "loc:black-root",
+      "fareGold": 100,
+      "travelHours": 12
+    },
+    "ship-ashbury-caladon": {
+      "id": "ship-ashbury-caladon",
+      "routeId": "ship:ashbury-caladon",
+      "kind": "ship",
+      "fromLocationId": "loc:ashbury",
+      "toLocationId": "loc:caladon",
+      "fareGold": 100,
+      "travelHours": 10
+    },
+    "ship-caladon-ashbury": {
+      "id": "ship-caladon-ashbury",
+      "routeId": "ship:caladon-ashbury",
+      "kind": "ship",
+      "fromLocationId": "loc:caladon",
+      "toLocationId": "loc:ashbury",
+      "fareGold": 100,
+      "travelHours": 10
+    },
+    "ship-black-root-isle-of-despair": {
+      "id": "ship-black-root-isle-of-despair",
+      "routeId": "ship:black-root-isle-of-despair",
+      "kind": "ship",
+      "fromLocationId": "loc:black-root",
+      "toLocationId": "loc:isle-of-despair",
+      "fareGold": 150,
+      "travelHours": 18
+    }
+  }
+}

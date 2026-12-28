@@ -4,7 +4,10 @@ import type { GameplaySnapshot, BetaWorldTargetInfo } from '@openarcanum/agate/b
 import type { EquipmentSlot, ItemRow } from '../../../types/runtime'
 import type { ActiveOverlandEncounter, CustomMapNote } from '../types'
 import { PAGAN_GOD_ALTARS } from '../data/hud-constants'
-import { lookupSubMapTransition as lookupSubMapTransitionFromCatalog, type SubMapTransition } from '../data/submap-transitions'
+import {
+  lookupSubMapTransition as lookupSubMapTransitionFromCatalog,
+  type SubMapTransition,
+} from '../data/submap-transitions'
 import { resolveCompanionProfile as resolveCompanionProfileFromCatalog } from '../data/companion-profiles'
 import {
   hideTravelLoadingOverlay,
@@ -16,12 +19,17 @@ import { playWorldSfx, spawnFloatingCombatText } from './combat-vfx-overlay'
 import { resolveArchiveContainerSfxCue } from '../data/archive-sound-catalog'
 import { getLoadedArchiveLoreSync, resolveArchiveTownRumor } from '../data/archive-lore-catalog'
 import { stopLiveCombatLoop } from './live-combat-loop'
-import { getActiveModdableRules } from '@openarcanum/agate/browser'
+import {
+  evaluateStoryEntityGateDecision,
+  getActiveExtendedRules,
+  getActiveModdableRules,
+} from '@openarcanum/agate/browser'
 import { evaluateOracleOverlandTravel, type OracleTravelTerrain } from './oracle-travel-sleep-rules'
 import { buildActiveOverlandEncounterSpec } from './oracle-quest-progression'
 import { triggerEntityScript, triggerLoadedMapEntityScripts } from './world-script-triggers'
 
-export async function travelToOverlandArea(b: AuthoritativeGuiBridge, 
+export async function travelToOverlandArea(
+  b: AuthoritativeGuiBridge,
   queryOrId: string,
   options?: {
     readonly triggerEncounter?: boolean
@@ -52,13 +60,62 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
     readonly music: string
     readonly areaId: number
   }[] = [
-    { match: s => s === 'void' || s === 'the void', mapId: 'Void', tile: [1049, 1049], name: 'The Void — Central Nexus Island', music: 'music:void', areaId: 99 },
-    { match: s => s.includes('schuyler'), mapId: 'PSchuylers Lev 1-fixed', tile: [79, 88], name: 'P. Schuyler & Sons — Basement Level 1', music: 'music:tarant', areaId: 101 },
-    { match: s => s.includes('bates mansion'), mapId: 'Bates Mansion Lev 1', tile: [93, 107], name: "Gilbert Bates' Mansion — Ground Floor", music: 'music:tarant', areaId: 102 },
-    { match: s => s.includes('black mountain mines interior') || s === 'bmc', mapId: 'BMC', tile: [124, 672], name: 'The Black Mountain Mines — Level 1', music: 'music:wheel-clan', areaId: 103 },
-    { match: s => s.includes('tulla interior'), mapId: 'Tulla Interior', tile: [221, 507], name: 'Tulla — Great Hall of the Mage-Masters', music: 'music:tulla', areaId: 104 },
-    { match: s => s.includes('vendigroth underground'), mapId: 'Vendigroth Underground', tile: [2038, 2051], name: 'Vendigroth Ruins — Underground Level 1', music: 'music:vendigroth-ruins', areaId: 105 },
-    { match: s => s.includes('arronax'), mapId: "VOID - Arronax's Interior", tile: [349, 361], name: "The Void — Arronax's Prison", music: 'music:void', areaId: 106 },
+    {
+      match: s => s === 'void' || s === 'the void',
+      mapId: 'Void',
+      tile: [1049, 1049],
+      name: 'The Void — Central Nexus Island',
+      music: 'music:void',
+      areaId: 99,
+    },
+    {
+      match: s => s.includes('schuyler'),
+      mapId: 'PSchuylers Lev 1-fixed',
+      tile: [79, 88],
+      name: 'P. Schuyler & Sons — Basement Level 1',
+      music: 'music:tarant',
+      areaId: 101,
+    },
+    {
+      match: s => s.includes('bates mansion'),
+      mapId: 'Bates Mansion Lev 1',
+      tile: [93, 107],
+      name: "Gilbert Bates' Mansion — Ground Floor",
+      music: 'music:tarant',
+      areaId: 102,
+    },
+    {
+      match: s => s.includes('black mountain mines interior') || s === 'bmc',
+      mapId: 'BMC',
+      tile: [124, 672],
+      name: 'The Black Mountain Mines — Level 1',
+      music: 'music:wheel-clan',
+      areaId: 103,
+    },
+    {
+      match: s => s.includes('tulla interior'),
+      mapId: 'Tulla Interior',
+      tile: [221, 507],
+      name: 'Tulla — Great Hall of the Mage-Masters',
+      music: 'music:tulla',
+      areaId: 104,
+    },
+    {
+      match: s => s.includes('vendigroth underground'),
+      mapId: 'Vendigroth Underground',
+      tile: [2038, 2051],
+      name: 'Vendigroth Ruins — Underground Level 1',
+      music: 'music:vendigroth-ruins',
+      areaId: 105,
+    },
+    {
+      match: s => s.includes('arronax'),
+      mapId: "VOID - Arronax's Interior",
+      tile: [349, 361],
+      name: "The Void — Arronax's Prison",
+      music: 'music:void',
+      areaId: 106,
+    },
   ]
   const direct = directSubMaps.find(entry => entry.match(qLower))
   if (direct) {
@@ -334,7 +391,7 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
           }
         }
         targetArea = {
-          id: 900 + Math.abs(modPin.x + modPin.y) % 9000,
+          id: 900 + (Math.abs(modPin.x + modPin.y) % 9000),
           name: modPin.name,
           description: `Overland location (${modPin.terrain}).`,
           tile: [modPin.y * 64, modPin.x * 64],
@@ -367,7 +424,11 @@ export async function travelToOverlandArea(b: AuthoritativeGuiBridge,
       ? 'mountains'
       : destNameLow.includes('qintarra') || destNameLow.includes("t'sen") || destNameLow.includes('bedokaan')
         ? 'forest'
-        : destNameLow.includes('tarant') || destNameLow.includes('shrouded') || destNameLow.includes('caladon') || destNameLow.includes('ashbury') || destNameLow.includes('black root')
+        : destNameLow.includes('tarant') ||
+            destNameLow.includes('shrouded') ||
+            destNameLow.includes('caladon') ||
+            destNameLow.includes('ashbury') ||
+            destNameLow.includes('black root')
           ? 'road'
           : 'plains'
   const travelEval = evaluateOracleOverlandTravel({
@@ -656,38 +717,11 @@ export function getAvailableFastTravelRoutesForCurrentHub(b: AuthoritativeGuiBri
   readonly bannedByMagick: boolean
   readonly label: string
 }> {
-  const HUB_BY_AREA: Readonly<Record<number, string>> = {
-    21: 'loc:tarant',
-    3: 'loc:black-root',
-    8: 'loc:ashbury',
-    4: 'loc:caladon',
-    19: 'loc:isle-of-despair',
-  }
-  const DEST_META: Readonly<
-    Record<
-      string,
-      {
-        readonly areaId: number
-        readonly name: string
-        readonly stationTile: readonly [number, number]
-        readonly harborTile: readonly [number, number]
-      }
-    >
-  > = {
-    'loc:tarant': { areaId: 21, name: 'Tarant', stationTile: [65663, 62178], harborTile: [65760, 62310] },
-    'loc:black-root': { areaId: 3, name: 'Black Root', stationTile: [92096, 70218], harborTile: [92166, 70276] },
-    'loc:ashbury': { areaId: 8, name: 'Ashbury', stationTile: [62472, 32320], harborTile: [62497, 32199] },
-    'loc:caladon': { areaId: 4, name: 'Caladon', stationTile: [116894, 102768], harborTile: [116894, 102768] },
-    'loc:isle-of-despair': {
-      areaId: 19,
-      name: 'Isle of Despair',
-      stationTile: [56027, 20691],
-      harborTile: [56027, 20691],
-    },
-  }
+  const extRules = getActiveExtendedRules()
   const snap = b.controller.viewModel.snapshot
   const aptitude = snap?.actor.aptitude ?? 0
-  const curHub = HUB_BY_AREA[b.currentOverlandAreaId] ?? snap?.overland?.currentLocationId ?? ''
+  const curHub =
+    extRules.fastTravelHubsByAreaId[b.currentOverlandAreaId]?.locationId ?? snap?.overland?.currentLocationId ?? ''
   const allRoutes = snap?.fastTravel?.routes ?? []
   const out: Array<{
     readonly id: string
@@ -704,9 +738,9 @@ export function getAvailableFastTravelRoutesForCurrentHub(b: AuthoritativeGuiBri
   }> = []
   for (const rt of allRoutes) {
     if (curHub && rt.fromLocationId !== curHub) continue
-    const meta = DEST_META[rt.toLocationId]
+    const meta = extRules.fastTravelHubsByLocationId[rt.toLocationId]
     if (!meta) continue
-    const bannedByMagick = rt.kind === 'train' && aptitude >= 45
+    const bannedByMagick = rt.kind === 'train' && aptitude >= extRules.trainMagickBanAptitude
     const destTile = rt.kind === 'train' ? meta.stationTile : meta.harborTile
     out.push({
       id: rt.id,
@@ -725,7 +759,8 @@ export function getAvailableFastTravelRoutesForCurrentHub(b: AuthoritativeGuiBri
   return out
 }
 
-export async function bookFastTravelTicket(b: AuthoritativeGuiBridge, 
+export async function bookFastTravelTicket(
+  b: AuthoritativeGuiBridge,
   routeOrDest: string,
   preferredKind?: 'train' | 'ship',
 ): Promise<{
@@ -744,38 +779,13 @@ export async function bookFastTravelTicket(b: AuthoritativeGuiBridge,
 }> {
   const q = routeOrDest.trim().toLowerCase()
   if (!q) return { ok: false, error: 'Expected fast-travel routeId or destination city' }
-  const DEST_META: Readonly<
-    Record<
-      string,
-      {
-        readonly areaId: number
-        readonly name: string
-        readonly stationTile: readonly [number, number]
-        readonly harborTile: readonly [number, number]
-      }
-    >
-  > = {
-    'loc:tarant': { areaId: 21, name: 'Tarant', stationTile: [65663, 62178], harborTile: [65760, 62310] },
-    'loc:black-root': { areaId: 3, name: 'Black Root', stationTile: [92096, 70218], harborTile: [92166, 70276] },
-    'loc:ashbury': { areaId: 8, name: 'Ashbury', stationTile: [62472, 32320], harborTile: [62497, 32199] },
-    'loc:caladon': { areaId: 4, name: 'Caladon', stationTile: [116894, 102768], harborTile: [116894, 102768] },
-    'loc:isle-of-despair': {
-      areaId: 19,
-      name: 'Isle of Despair',
-      stationTile: [56027, 20691],
-      harborTile: [56027, 20691],
-    },
-  }
-  const HUB_BY_AREA: Readonly<Record<number, string>> = {
-    21: 'loc:tarant',
-    3: 'loc:black-root',
-    8: 'loc:ashbury',
-    4: 'loc:caladon',
-    19: 'loc:isle-of-despair',
-  }
+  const extRules = getActiveExtendedRules()
   const snap = b.controller.viewModel.snapshot
   const allRoutes = snap?.fastTravel?.routes ?? []
-  const curHub = HUB_BY_AREA[b.currentOverlandAreaId] ?? snap?.overland?.currentLocationId ?? 'loc:tarant'
+  const curHub =
+    extRules.fastTravelHubsByAreaId[b.currentOverlandAreaId]?.locationId ??
+    snap?.overland?.currentLocationId ??
+    'loc:tarant'
   let matched = allRoutes.find(r => r.id.toLowerCase() === q)
   if (!matched) {
     const slug = q.replace(/\s+/g, '-')
@@ -792,13 +802,13 @@ export async function bookFastTravelTicket(b: AuthoritativeGuiBridge,
     return { ok: false, error: `No Steam Rail or Passenger Ship route matched "${routeOrDest}" from current hub` }
   }
   const aptitude = snap?.actor.aptitude ?? 0
-  const meta = DEST_META[matched.toLocationId] ?? {
+  const meta = extRules.fastTravelHubsByLocationId[matched.toLocationId] ?? {
     areaId: 21,
     name: 'Tarant',
     stationTile: [65663, 62178] as const,
     harborTile: [65760, 62310] as const,
   }
-  if (matched.kind === 'train' && aptitude >= 45) {
+  if (matched.kind === 'train' && aptitude >= extRules.trainMagickBanAptitude) {
     await b.dispatchGameplay('fast-travel', { routeId: matched.id })
     const msg = `Train Conductor refuses boarding on ${matched.id}: your Magickal Aptitude (+${aptitude}) threatens the steam locomotive boiler! Travel by passenger ship or overland instead.`
     b.pushLog(msg)
@@ -1064,7 +1074,8 @@ export async function resolveOverlandEncounter(
   }
 }
 
-export function addMapNote(b: AuthoritativeGuiBridge, 
+export function addMapNote(
+  b: AuthoritativeGuiBridge,
   rawTitle: string,
   rawText = '',
   explicitTile?: readonly [number, number],
@@ -1098,7 +1109,10 @@ export function addMapNote(b: AuthoritativeGuiBridge,
   return { ok: true, note, totalNotes: b.customMapNotes.length }
 }
 
-export function computeCompanionWeaponBonus(b: AuthoritativeGuiBridge, companionName: string): {
+export function computeCompanionWeaponBonus(
+  b: AuthoritativeGuiBridge,
+  companionName: string,
+): {
   readonly bonus: number
   readonly weaponLabel: string | null
 } {
@@ -1108,9 +1122,7 @@ export function computeCompanionWeaponBonus(b: AuthoritativeGuiBridge, companion
   if (!wpn) return { bonus: 0, weaponLabel: null }
   const l = wpn.label.toLowerCase()
   if (
-    /walking staff|fine steel dagger|heavy broadsword|dwarven war axe|elven hunter bow|arcane archmage staff/.test(
-      l,
-    ) &&
+    /walking staff|fine steel dagger|heavy broadsword|dwarven war axe|elven hunter bow|arcane archmage staff/.test(l) &&
     wpn.id.startsWith('comp-')
   ) {
     return { bonus: 0, weaponLabel: wpn.label }
@@ -1134,9 +1146,7 @@ export function getCompanionRosterSummary(b: AuthoritativeGuiBridge): readonly {
   readonly inventory: readonly { readonly id: string; readonly label: string; readonly quantity: number }[]
 }[] {
   const heroLv = b.controller.viewModel.snapshot?.actor.level ?? 1
-  const allNames = [
-    ...new Set([...b.recruitedNpcNames, ...(b.latestCompanions?.companions.map(c => c.label) ?? [])]),
-  ]
+  const allNames = [...new Set([...b.recruitedNpcNames, ...(b.latestCompanions?.companions.map(c => c.label) ?? [])])]
   return allNames.map(name => {
     const prof = b.resolveCompanionProfile(name)
     const { equipped, pack } = b.ensureCompanionGearInitialized(name)
@@ -1151,7 +1161,8 @@ export function getCompanionRosterSummary(b: AuthoritativeGuiBridge): readonly {
   })
 }
 
-export async function manageFollowerGear(b: AuthoritativeGuiBridge, 
+export async function manageFollowerGear(
+  b: AuthoritativeGuiBridge,
   action: 'inspect-inventory' | 'inspect-sheet' | 'hero' | 'give' | 'take' | 'equip' | 'unequip' | 'order',
   followerQuery?: string,
   itemQuery?: string,
@@ -1214,9 +1225,7 @@ export async function manageFollowerGear(b: AuthoritativeGuiBridge,
   if (action === 'give' || action === 'equip') {
     const heroItems = b.getUnifiedInventoryItems().filter(i => !i.equippedSlot && i.id !== '__pc_gold__')
     const target = q
-      ? heroItems.find(
-          i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower),
-        )
+      ? heroItems.find(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
       : heroItems[0]
     if (!target) {
       // Also check if the item is already in the follower's pack when action === 'equip'
@@ -1227,8 +1236,7 @@ export async function manageFollowerGear(b: AuthoritativeGuiBridge,
         if (inPackIdx >= 0) {
           const fromPack = pack[inPackIdx]!
           const slot = b.inferEquipmentSlot(fromPack)
-          if (!slot)
-            return { ok: false, action, follower: followerName, error: `${fromPack.label} cannot be equipped` }
+          if (!slot) return { ok: false, action, follower: followerName, error: `${fromPack.label} cannot be equipped` }
           pack.splice(inPackIdx, 1)
           const prevEq = equipped.get(slot)
           if (prevEq) pack.push({ ...prevEq, equippedSlot: undefined })
@@ -1388,8 +1396,8 @@ export function buildRetailEntityLoot(b: AuthoritativeGuiBridge, ent: unknown, s
     container?: { inventory?: readonly { id: string; slot?: number }[]; inventorySource?: number }
   }
   const items: ItemRow[] = []
-  const entities = (b.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } })
-    .world?.entityManager?.entities
+  const entities = (b.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world
+    ?.entityManager?.entities
   const byPath = new Map<string, unknown>()
   if (entities && typeof entities.values === 'function') {
     for (const e of entities.values()) {
@@ -1464,7 +1472,8 @@ export function buildRetailEntityLoot(b: AuthoritativeGuiBridge, ent: unknown, s
   return items
 }
 
-export async function lootCurrentContainer(b: AuthoritativeGuiBridge, 
+export async function lootCurrentContainer(
+  b: AuthoritativeGuiBridge,
   action: 'take-all' | 'take' | 'close',
   itemId?: string,
 ): Promise<{ ok: boolean; looted?: string[]; targetId?: string; error?: string }> {
@@ -1704,209 +1713,109 @@ export function syncStoryDrivenWorldEntities(b: AuthoritativeGuiBridge): void {
   const activeSectors = clientAny.map?.getActiveSectors?.() ?? []
   const activeSectorKey =
     activeSectors.length > 0 ? activeSectors.map(s => s?.id ?? '').join(',') : String(entities.size)
-  const sig = `${mapId}|${activeSectorKey}|${b.retailStoryState}|${b.recruitedNpcNames.size}|${b.dialogueGlobalFlags.size}|${b.retailQuestStates.size}|${b.discoveredAreaIds.size}|${b.knownRumorIds.size}`
+  const extRules = getActiveExtendedRules()
+  const sig = `${mapId}|${activeSectorKey}|${extRules.versionEpoch}|${b.retailStoryState}|${b.recruitedNpcNames.size}|${b.dialogueGlobalFlags.size}|${b.retailQuestStates.size}|${b.discoveredAreaIds.size}|${b.knownRumorIds.size}`
   if (lastStorySyncSignature.get(b) === sig) return
   lastStorySyncSignature.set(b, sig)
   const activeEntityGroups: Iterable<unknown>[] =
     activeSectors.length > 0 && activeSectors.some(s => (s?.entities?.size ?? 0) > 0)
       ? activeSectors.filter(s => s?.entities).map(s => s.entities!.values())
       : [entities.values()]
-  const shouldUnhide = (sp: string): boolean => {
-    if (mapId === 'BMC' && b.retailStoryState >= 4 && sp.includes('4187123A')) return true
-    if (mapId === 'Arcanum1-024-fixed' && b.retailStoryState >= 8 && sp.includes('31F152A3')) return true
-    if ((mapId === 'Qintarra' || b.recruitedNpcNames.has('Raven')) && sp.includes('EC9330E4')) return true
-    if (mapId === "T'sen-Ang" && (sp.includes('8E633C20') || sp.includes('EA78902F') || sp.includes('ECB7776C')))
-      return true
-    if (
-      mapId === 'Caladon-Panarrii Temple' &&
-      (sp.includes('BC3A4281') ||
-        sp.includes('9504A4F2') ||
-        sp.includes('BC3A4285') ||
-        ((b.retailStoryState >= 15 || (b.retailQuestStates.get(1026) ?? 0) >= 2) && sp.includes('12081D55')))
-    ) {
-      return true
-    }
-    if (
-      mapId === 'Arcanum1-024-fixed' &&
-      b.retailStoryState >= 17 &&
-      (sp.includes('67F14C77') || sp.includes('52CB9E16') || sp.includes('97877195'))
-    ) {
-      return true
-    }
-    if (
-      mapId === 'Arcanum1-024-fixed' &&
-      (b.retailStoryState >= 19 || b.hasDialogueItem(5616) || (b.retailQuestStates.get(1028) ?? 0) >= 2) &&
-      sp.includes('EECA6E6F')
-    ) {
-      return true
-    }
-    if (
-      mapId === 'Arcanum1-024-fixed' &&
-      (b.retailQuestStates.get(1027) ?? 0) >= 2 &&
-      (b.dialogueGlobalFlags.get(2035) ?? 0) !== 1 &&
-      sp.includes('BA544F06')
-    ) {
-      return true
-    }
-    if (
-      mapId === 'Arcanum1-024-fixed' &&
-      ((b.retailQuestStates.get(1139) ?? 0) >= 2 ||
-        (b.dialogueGlobalFlags.get(2552) ?? 0) === 1 ||
-        b.hasDialogueItem(2848)) &&
-      (b.dialogueGlobalFlags.get(2553) ?? 0) !== 1 &&
-      sp.includes('8630A5FE')
-    ) {
-      return true
-    }
-    if (
-      (mapId === 'Temple of the Derian Ka' ||
-        [...b.recruitedNpcNames].some(n => n.toLowerCase().includes('torian'))) &&
-      ((b.dialogueGlobalFlags.get(2680) ?? 0) === 1 ||
-        [...b.recruitedNpcNames].some(n => n.toLowerCase().includes('torian'))) &&
-      sp.includes('6657C4AD')
-    ) {
-      return true
-    }
-    if (
-      (mapId === 'Arcanum1-024-fixed' ||
-        [...b.recruitedNpcNames].some(n => n.toLowerCase().includes('sebastian'))) &&
-      (b.knownRumorIds.has(2139) ||
-        b.retailStoryState >= 5 ||
-        [...b.recruitedNpcNames].some(n => n.toLowerCase().includes('sebastian'))) &&
-      sp.includes('32D4BD4E')
-    ) {
-      return true
-    }
-    if (
-      (mapId === 'Arcanum1-024-fixed' ||
-        [...b.recruitedNpcNames].some(n => n.toLowerCase().includes('franklin'))) &&
-      (b.retailStoryState >= 16 ||
-        b.discoveredAreaIds.has(3) ||
-        (b.retailQuestStates.get(1053) ?? 0) >= 1 ||
-        [...b.recruitedNpcNames].some(n => n.toLowerCase().includes('franklin'))) &&
-      sp.includes('98F7DAE0')
-    ) {
-      return true
-    }
-    return false
-  }
-  const shouldHide = (sp: string): boolean => {
-    const spLow = sp.toLowerCase()
-    if (
-      mapId === 'Temple of the Derian Ka' &&
-      ((b.dialogueGlobalFlags.get(2680) ?? 0) === 1 ||
-        [...b.recruitedNpcNames].some(n => n.toLowerCase().includes('torian'))) &&
-      spLow.includes('400eb7ca')
-    ) {
-      return true
-    }
-    if (
-      mapId === 'Arcanum1-024-fixed' &&
-      ((b.dialogueGlobalFlags.get(2368) ?? 0) === 1 ||
-        [...b.recruitedNpcNames].some(n => n.toLowerCase().includes('mutt') || n.toLowerCase().includes('dog'))) &&
-      spLow.includes('3c502fbe')
-    ) {
-      return true
-    }
-    if (
-      mapId === "VOID - Arronax's Interior" &&
-      ((b.dialogueGlobalFlags.get(2091) ?? 0) === 1 ||
-        (b.dialogueGlobalFlags.get(2068) ?? 0) === 1 ||
-        b.recruitedNpcNames.has('Arronax')) &&
-      spLow.includes('79cb6bb1')
-    ) {
-      return true
-    }
-    if (
-      mapId === "Void - Cave Of Kriggyrd's Falchion" &&
-      ((b.dialogueGlobalFlags.get(2675) ?? 0) === 1 || b.hasDialogueItem(2008)) &&
-      spLow.includes('e86dd72a')
-    ) {
-      return true
-    }
-    return false
-  }
+  const evalEntityGate = (sp: string) =>
+    evaluateStoryEntityGateDecision(
+      {
+        mapId,
+        sourcePath: sp,
+        storyState: b.retailStoryState,
+        questStates: b.retailQuestStates,
+        globalFlags: b.dialogueGlobalFlags,
+        recruitedNames: b.recruitedNpcNames,
+        knownRumorIds: b.knownRumorIds,
+        discoveredAreaIds: b.discoveredAreaIds,
+        hasDialogueItem: protoId => b.hasDialogueItem(protoId),
+      },
+      extRules,
+    )
   for (const group of activeEntityGroups)
     for (const ent of group) {
-    const rec = ent as Record<string, unknown>
-    if (rec.map && rec.map !== clientAny.map) continue
-    const sp = String(rec.sourcePath ?? rec.id ?? '')
-    if (shouldHide(sp)) {
-      const base = rec.base as { flags?: { add?: (f: string) => void } } | undefined
-      rec.scriptOff = true
-      base?.flags?.add?.('Off')
-      const sprite = (
-        rec.visual as
-          | { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } }
-          | undefined
-      )?.classes?.current?.sprite
-      if (sprite?.iso) {
-        sprite.iso.visible = false
-        sprite.iso.renderable = false
+      const rec = ent as Record<string, unknown>
+      if (rec.map && rec.map !== clientAny.map) continue
+      const sp = String(rec.sourcePath ?? rec.id ?? '')
+      const gateDecision = evalEntityGate(sp)
+      if (gateDecision === 'hide') {
+        const base = rec.base as { flags?: { add?: (f: string) => void } } | undefined
+        rec.scriptOff = true
+        base?.flags?.add?.('Off')
+        const sprite = (
+          rec.visual as
+            | { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } }
+            | undefined
+        )?.classes?.current?.sprite
+        if (sprite?.iso) {
+          sprite.iso.visible = false
+          sprite.iso.renderable = false
+        }
+        continue
       }
-      continue
-    }
-    if (!shouldUnhide(sp)) continue
-    const base = rec.base as
-      | { flags?: { has?: (f: string) => boolean; remove?: (f: string) => void; delete?: (f: string) => void } }
-      | undefined
-    if (rec.scriptOff === true || base?.flags?.has?.('Off')) {
-      rec.scriptOff = false
-      base?.flags?.remove?.('Off')
-      base?.flags?.delete?.('Off')
-      const sprite = (
-        rec.visual as
-          | { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } }
-          | undefined
-      )?.classes?.current?.sprite
-      if (sprite?.iso) {
-        sprite.iso.visible = true
-        sprite.iso.renderable = true
-      } else if (clientAny.scene?.addEntity && clientAny.map?.objectGroup) {
-        void clientAny.scene
-          .addEntity(rec, clientAny.map.objectGroup)
-          .then(() => {
-            const loaded = (
-              rec.visual as
-                | { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } }
-                | undefined
-            )?.classes?.current?.sprite
-            if (loaded?.iso) {
-              loaded.iso.visible = true
-              loaded.iso.renderable = true
-            }
-            clientAny.scene?.sortGroup?.(clientAny.map?.objectGroup)
-          })
-          .catch(() => {})
+      if (gateDecision !== 'unhide') continue
+      const base = rec.base as
+        | { flags?: { has?: (f: string) => boolean; remove?: (f: string) => void; delete?: (f: string) => void } }
+        | undefined
+      if (rec.scriptOff === true || base?.flags?.has?.('Off')) {
+        rec.scriptOff = false
+        base?.flags?.remove?.('Off')
+        base?.flags?.delete?.('Off')
+        const sprite = (
+          rec.visual as
+            | { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } }
+            | undefined
+        )?.classes?.current?.sprite
+        if (sprite?.iso) {
+          sprite.iso.visible = true
+          sprite.iso.renderable = true
+        } else if (clientAny.scene?.addEntity && clientAny.map?.objectGroup) {
+          void clientAny.scene
+            .addEntity(rec, clientAny.map.objectGroup)
+            .then(() => {
+              const loaded = (
+                rec.visual as
+                  | { classes?: { current?: { sprite?: { iso?: { visible?: boolean; renderable?: boolean } } } } }
+                  | undefined
+              )?.classes?.current?.sprite
+              if (loaded?.iso) {
+                loaded.iso.visible = true
+                loaded.iso.renderable = true
+              }
+              clientAny.scene?.sortGroup?.(clientAny.map?.objectGroup)
+            })
+            .catch(() => {})
+        }
       }
     }
-  }
   if (
     (b.dialogueGlobalFlags.get(1036) === 1 || b.hasDialogueItem(4419)) &&
     clientAny.map?.id === 'Arcanum1-024-fixed'
   ) {
     for (const group of activeEntityGroups)
-    for (const ent of group) {
-      const rec = ent as Record<string, unknown>
-      if (rec.map && rec.map !== clientAny.map) continue
-      const sp = String(rec.sourcePath ?? rec.id ?? '').toLowerCase()
-      if (
-        (sp.includes('a86a1b45197a') ||
-          sp.includes('e77b24f15e7e') ||
-          sp.includes('6409b585d706') ||
-          sp.includes('463a7426f2ff')) &&
-        rec.portalOpen !== true
-      ) {
-        void b.toggleWorldPortal(
-          sp.includes('6409') || sp.includes('463a') ? '6409b585d706' : 'a86a1b45197a',
-          true,
-        )
+      for (const ent of group) {
+        const rec = ent as Record<string, unknown>
+        if (rec.map && rec.map !== clientAny.map) continue
+        const sp = String(rec.sourcePath ?? rec.id ?? '').toLowerCase()
+        if (
+          (sp.includes('a86a1b45197a') ||
+            sp.includes('e77b24f15e7e') ||
+            sp.includes('6409b585d706') ||
+            sp.includes('463a7426f2ff')) &&
+          rec.portalOpen !== true
+        ) {
+          void b.toggleWorldPortal(sp.includes('6409') || sp.includes('463a') ? '6409b585d706' : 'a86a1b45197a', true)
+        }
       }
-    }
   }
 }
 
-export async function transitionToSubMap(b: AuthoritativeGuiBridge, 
+export async function transitionToSubMap(
+  b: AuthoritativeGuiBridge,
   targetMapId: string,
   tileX: number,
   tileY: number,
@@ -1976,105 +1885,110 @@ export async function transitionToSubMap(b: AuthoritativeGuiBridge,
   })
   try {
     b.ensureMapDialogueBindings(targetMapId)
-  for (let bWait = 0; bWait < 20 && b.mapDialogueBindingsLoading.has(targetMapId); bWait++) {
-    await new Promise(resolve => setTimeout(resolve, 25))
-  }
+    for (let bWait = 0; bWait < 20 && b.mapDialogueBindingsLoading.has(targetMapId); bWait++) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
 
-  if (clientAny.world?.loadMap) {
-    const isStreamedTarget =
-      targetMapId === 'Arcanum1-024-fixed' ||
-      targetMapId === 'Wheel Clan' ||
-      targetMapId === 'Qintarra' ||
-      targetMapId === "T'sen-Ang" ||
-      targetMapId === 'Caladon-Panarrii Temple' ||
-      targetMapId === 'Caladon-Castle Main Floor' ||
-      targetMapId === 'Dernholm-Castle' ||
-      targetMapId === 'Dernholm Pits' ||
-      targetMapId === 'Ashbury Haunted Castle' ||
-      targetMapId === 'Temple of the Derian Ka' ||
-      targetMapId === 'Dungeon of the Dragon Pool' ||
-      targetMapId === 'Vollingers Basement' ||
-      targetMapId === 'Tulla Interior' ||
-      targetMapId === 'Vendigroth Underground' ||
-      targetMapId === 'Void' ||
-      targetMapId === "VOID - Arronax's Interior" ||
-      targetMapId === "Void - Cave Of Kriggyrd's Falchion" ||
-      targetMapId === 'VOID-Kerghans Castle'
-    const preMap = await clientAny.world.loadMap(targetMapId, isStreamedTarget ? undefined : landingLoc)
-    if (isStreamedTarget && landingLoc && typeof preMap.streamToLocation === 'function') {
-      await preMap.streamToLocation(landingLoc)
-    } else {
-      const coords =
-        typeof preMap.getLoadableSectorCoordinates === 'function' ? preMap.getLoadableSectorCoordinates() : []
-      if (coords.length > 0 && coords.length <= 9 && typeof preMap.loadSector === 'function') {
-        await Promise.all(coords.map(([sx, sy]) => preMap.loadSector!(sx, sy).catch(() => {})))
+    if (clientAny.world?.loadMap) {
+      const isStreamedTarget =
+        targetMapId === 'Arcanum1-024-fixed' ||
+        targetMapId === 'Wheel Clan' ||
+        targetMapId === 'Qintarra' ||
+        targetMapId === "T'sen-Ang" ||
+        targetMapId === 'Caladon-Panarrii Temple' ||
+        targetMapId === 'Caladon-Castle Main Floor' ||
+        targetMapId === 'Dernholm-Castle' ||
+        targetMapId === 'Dernholm Pits' ||
+        targetMapId === 'Ashbury Haunted Castle' ||
+        targetMapId === 'Temple of the Derian Ka' ||
+        targetMapId === 'Dungeon of the Dragon Pool' ||
+        targetMapId === 'Vollingers Basement' ||
+        targetMapId === 'Tulla Interior' ||
+        targetMapId === 'Vendigroth Underground' ||
+        targetMapId === 'Void' ||
+        targetMapId === "VOID - Arronax's Interior" ||
+        targetMapId === "Void - Cave Of Kriggyrd's Falchion" ||
+        targetMapId === 'VOID-Kerghans Castle'
+      const preMap = await clientAny.world.loadMap(targetMapId, isStreamedTarget ? undefined : landingLoc)
+      if (isStreamedTarget && landingLoc && typeof preMap.streamToLocation === 'function') {
+        await preMap.streamToLocation(landingLoc)
+      } else {
+        const coords =
+          typeof preMap.getLoadableSectorCoordinates === 'function' ? preMap.getLoadableSectorCoordinates() : []
+        if (coords.length > 0 && coords.length <= 9 && typeof preMap.loadSector === 'function') {
+          await Promise.all(coords.map(([sx, sy]) => preMap.loadSector!(sx, sy).catch(() => {})))
+        }
+        if (typeof preMap.sectors?.load === 'function') {
+          await preMap.sectors.load(Math.floor(tileX / 64), Math.floor(tileY / 64)).catch(() => {})
+        }
       }
-      if (typeof preMap.sectors?.load === 'function') {
-        await preMap.sectors.load(Math.floor(tileX / 64), Math.floor(tileY / 64)).catch(() => {})
+    }
+
+    const curBetaLoc = b.controller.viewModel.snapshot?.overland?.currentLocationId
+    const subBetaDestId = curBetaLoc === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant'
+    const [, res] = await Promise.all([
+      sameMapBefore && clientAny.map && clientAny.scene?.addMap
+        ? clientAny.scene.addMap(clientAny.map)
+        : Promise.resolve(),
+      b.dispatchGameplay('overland-travel', {
+        destinationId: subBetaDestId,
+        discoverFirst: true,
+        targetMapId,
+        tileX,
+        tileY,
+      }) as Promise<{ mapTransition?: { destinationTile?: readonly [number, number] } } | null>,
+    ])
+
+    const destTile: readonly [number, number] = res?.mapTransition?.destinationTile ?? [tileX, tileY]
+    for (let wait = 0; wait < 80; wait++) {
+      if (clientAny.mapVisualReady) {
+        await clientAny.mapVisualReady.catch(() => {})
       }
+      const loading = Boolean(
+        (clientAny as { mapLoading?: boolean; mapActivationPending?: boolean }).mapLoading ||
+          (clientAny as { mapActivationPending?: boolean }).mapActivationPending,
+      )
+      if (clientAny.map?.id === targetMapId && !loading) break
+      await new Promise(resolve => setTimeout(resolve, 60))
     }
-  }
 
-  const curBetaLoc = b.controller.viewModel.snapshot?.overland?.currentLocationId
-  const subBetaDestId = curBetaLoc === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant'
-  const [, res] = await Promise.all([
-    sameMapBefore && clientAny.map && clientAny.scene?.addMap ? clientAny.scene.addMap(clientAny.map) : Promise.resolve(),
-    b.dispatchGameplay('overland-travel', {
-      destinationId: subBetaDestId,
-      discoverFirst: true,
-      targetMapId,
-      tileX,
-      tileY,
-    }) as Promise<{ mapTransition?: { destinationTile?: readonly [number, number] } } | null>,
-  ])
-
-  const destTile: readonly [number, number] = res?.mapTransition?.destinationTile ?? [tileX, tileY]
-  for (let wait = 0; wait < 80; wait++) {
-    if (clientAny.mapVisualReady) {
-      await clientAny.mapVisualReady.catch(() => {})
+    clientAny.authorityLastPath = null
+    if (sameMapBefore && LocCtor && clientAny.player?.base?.location && clientAny.map) {
+      const prevLoc = new LocCtor([clientAny.player.base.location.x, clientAny.player.base.location.y])
+      const nextLoc = new LocCtor(destTile)
+      if (clientAny.map.isOverlandStreamed?.() && typeof clientAny.map.relocateEntityToStreamedTile === 'function') {
+        clientAny.map.relocateEntityToStreamedTile(clientAny.player, prevLoc, nextLoc)
+      } else {
+        clientAny.map.moveEntity?.(clientAny.player, prevLoc, nextLoc)
+        clientAny.player.base.location.set?.([destTile[0], destTile[1]])
+      }
+      clientAny.player.visual?.classes?.current?.sprite?.setPosition?.(destTile[0] * 40, destTile[1] * 40)
     }
-    const loading = Boolean(
-      (clientAny as { mapLoading?: boolean; mapActivationPending?: boolean }).mapLoading ||
-        (clientAny as { mapActivationPending?: boolean }).mapActivationPending,
-    )
-    if (clientAny.map?.id === targetMapId && !loading) break
-    await new Promise(resolve => setTimeout(resolve, 60))
-  }
-
-  clientAny.authorityLastPath = null
-  if (sameMapBefore && LocCtor && clientAny.player?.base?.location && clientAny.map) {
-    const prevLoc = new LocCtor([clientAny.player.base.location.x, clientAny.player.base.location.y])
-    const nextLoc = new LocCtor(destTile)
-    if (clientAny.map.isOverlandStreamed?.() && typeof clientAny.map.relocateEntityToStreamedTile === 'function') {
-      clientAny.map.relocateEntityToStreamedTile(clientAny.player, prevLoc, nextLoc)
-    } else {
-      clientAny.map.moveEntity?.(clientAny.player, prevLoc, nextLoc)
-      clientAny.player.base.location.set?.([destTile[0], destTile[1]])
+    if (LocCtor) {
+      clientAny.scene?.setCameraLocation?.(new LocCtor(destTile))
     }
-    clientAny.player.visual?.classes?.current?.sprite?.setPosition?.(destTile[0] * 40, destTile[1] * 40)
-  }
-  if (LocCtor) {
-    clientAny.scene?.setCameraLocation?.(new LocCtor(destTile))
-  }
-  b.syncStoryDrivenWorldEntities()
-  b.syncFollowerPositions(destTile)
-  clientAny.scene?.renderer?.clearViewportCulling?.()
-  if (clientAny.map?.objectGroup) {
-    clientAny.scene?.sortGroup?.(clientAny.map.objectGroup)
-  }
-  b.inCombatMusicActive = false
-  b.syncAreaSoundScheme({ mapId: targetMapId, areaName: label, inCombat: false })
-  b.pushLog(`Entered ${label}.`)
-  b.scheduleSync(0)
-  updateTravelLoadingOverlay(`Entering ${label}...`, 100)
-  await new Promise(resolve => setTimeout(resolve, 16))
-  return { ok: true, targetMapId, destinationTile: destTile, label }
+    b.syncStoryDrivenWorldEntities()
+    b.syncFollowerPositions(destTile)
+    clientAny.scene?.renderer?.clearViewportCulling?.()
+    if (clientAny.map?.objectGroup) {
+      clientAny.scene?.sortGroup?.(clientAny.map.objectGroup)
+    }
+    b.inCombatMusicActive = false
+    b.syncAreaSoundScheme({ mapId: targetMapId, areaName: label, inCombat: false })
+    b.pushLog(`Entered ${label}.`)
+    b.scheduleSync(0)
+    updateTravelLoadingOverlay(`Entering ${label}...`, 100)
+    await new Promise(resolve => setTimeout(resolve, 16))
+    return { ok: true, targetMapId, destinationTile: destTile, label }
   } finally {
     hideTravelLoadingOverlay()
   }
 }
 
-export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: string): Promise<{
+export async function interactWithWorldEntity(
+  b: AuthoritativeGuiBridge,
+  query: string,
+): Promise<{
   ok: boolean
   action?: string
   targetId?: string
@@ -2108,36 +2022,36 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
         ? activeSectors.filter(s => s?.entities).map(s => s.entities!.values())
         : [entities.values()]
     for (const group of activeEntityGroups)
-    for (const ent of group) {
-      if (!ent || ent === clientAny.player) continue
-      const rec = ent as Record<string, unknown>
-      if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-      const base = rec.base as
-        | { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } }
-        | undefined
-      const subTrans = b.lookupSubMapTransition(rec)
-      const sp = String(rec.sourcePath ?? rec.id ?? '')
-      const spLow = sp.toLowerCase()
-      const isPaganScenery = PAGAN_GOD_ALTARS.some(a => a.uuids.some(u => spLow.includes(u)))
-      const isInteractiveScenery =
-        spLow.includes('99e92c8cb0e9') || spLow.includes('fa006f32') || spLow.includes('b5b59aa0') || isPaganScenery
-      if (
-        !base ||
-        (base.type === 'Scenery' && !subTrans && !isInteractiveScenery) ||
-        base.type === 'Wall' ||
-        base.type === 'Tile'
-      )
-        continue
-      if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
-      const disp = subTrans?.objectName ?? b.resolveEntityDisplayName(rec)
-      if (sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) {
-        const d = Math.hypot((base.location?.x ?? 0) - pSearch[0], (base.location?.y ?? 0) - pSearch[1])
-        if (d < bestDist) {
-          bestDist = d
-          found = rec
+      for (const ent of group) {
+        if (!ent || ent === clientAny.player) continue
+        const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as
+          | { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } }
+          | undefined
+        const subTrans = b.lookupSubMapTransition(rec)
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        const spLow = sp.toLowerCase()
+        const isPaganScenery = PAGAN_GOD_ALTARS.some(a => a.uuids.some(u => spLow.includes(u)))
+        const isInteractiveScenery =
+          spLow.includes('99e92c8cb0e9') || spLow.includes('fa006f32') || spLow.includes('b5b59aa0') || isPaganScenery
+        if (
+          !base ||
+          (base.type === 'Scenery' && !subTrans && !isInteractiveScenery) ||
+          base.type === 'Wall' ||
+          base.type === 'Tile'
+        )
+          continue
+        if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+        const disp = subTrans?.objectName ?? b.resolveEntityDisplayName(rec)
+        if (sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) {
+          const d = Math.hypot((base.location?.x ?? 0) - pSearch[0], (base.location?.y ?? 0) - pSearch[1])
+          if (d < bestDist) {
+            bestDist = d
+            found = rec
+          }
         }
       }
-    }
   }
   if (!found) {
     return { ok: false, error: `No nearby world entity matched "${q}"` }
@@ -2201,9 +2115,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
         b.dialogueGlobalFlags.get(2095) === 1 ||
         b.hasDialogueItem(2806)
       if (!wearingSpectacles) {
-        b.pushLog(
-          'Solid mountain rock blocks the cliffside. Only Wheel Clan crystal lenses can pierce the illusion.',
-        )
+        b.pushLog('Solid mountain rock blocks the cliffside. Only Wheel Clan crystal lenses can pierce the illusion.')
         b.scheduleSync(0)
         return { ok: false, error: 'Wheel Clan entrance illusion unrevealed — equip Wheel Clan Spectacles first' }
       }
@@ -2406,9 +2318,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
   if (sourceId.toLowerCase().includes('fa006f32')) {
     b.dialogueGlobalFlags.set(2528, 1)
     b.knownRumorIds.add(2200)
-    b.pushLog(
-      "Studied Pelojian's Mural of Enlightenment — the four outer arcane sigils converge upon the Wanderer!",
-    )
+    b.pushLog("Studied Pelojian's Mural of Enlightenment — the four outer arcane sigils converge upon the Wanderer!")
     b.openWrittenDocument({
       title: 'The Mural of Enlightenment — Tulla',
       kind: 'book',
@@ -2470,9 +2380,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
     }
     if (
       (sourceId.includes('E505FDAE') || dlgPath === 'dialogue/01937batesbeforess2.json') &&
-      (b.retailStoryState >= 2 ||
-        b.dialogueGlobalFlags.get(1022) === 1 ||
-        b.dialogueGlobalFlags.get(1024) === 1)
+      (b.retailStoryState >= 2 || b.dialogueGlobalFlags.get(1022) === 1 || b.dialogueGlobalFlags.get(1024) === 1)
     ) {
       dlgPath = 'dialogue/01047gilbertbatesdialogue.json'
     }
@@ -2488,8 +2396,7 @@ export async function interactWithWorldEntity(b: AuthoritativeGuiBridge, query: 
     }
     const lore = getLoadedArchiveLoreSync()
     const areaName =
-      b.retailGameAreas[String(b.currentOverlandAreaId)]?.name ??
-      String(clientAny.map?.id ?? 'Shrouded Hills')
+      b.retailGameAreas[String(b.currentOverlandAreaId)]?.name ?? String(clientAny.map?.id ?? 'Shrouded Hills')
     const rumor = resolveArchiveTownRumor(areaName, b.knownRumorIds, lore)
     if (rumor) {
       b.knownRumorIds.add(rumor.id)

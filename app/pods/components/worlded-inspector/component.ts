@@ -4,12 +4,15 @@ import { action, computed } from '@ember/object'
 import {
   buildSafeSpriteThumbnailUrl,
   buildSafeViewBoxCss,
+  buildSparseOverridePath,
   getSchemasForEntity,
   humanizeArcanumTileName,
+  matchSubMapTransitionRecord,
   type ComponentFieldSchema,
   type EditorController,
   type EditorSelection,
   type EditorStateSnapshot,
+  type ModdableSubMapTransitionRecord,
   type NpcAiDecisionExplanation,
 } from '@openarcanum/agate/browser'
 import template from './layout.hbs'
@@ -76,11 +79,18 @@ class WorldedInspectorComponent extends Component {
   declare onOpenScript?: (scriptId: string) => void
   declare onOpenDialogue?: (dialogueId: string) => void
   declare onOpenAiPacket?: (packetId: number) => void
+  declare onOpenDbRecord?: (domain: string, recordKey: string) => void
 
   collapsedSections: Record<string, boolean> = {}
   showRawJson = false
   newInvProto = '6012'
   newInvQty = '1'
+  portalTargetMapDraft = ''
+  portalTileXDraft = ''
+  portalTileYDraft = ''
+  portalLabelDraft = ''
+  portalEditSeedKey = ''
+  portalNotice = ''
 
   @computed('selection')
   get isEntity(): boolean {
@@ -91,6 +101,59 @@ class WorldedInspectorComponent extends Component {
   get aiExplanation(): NpcAiDecisionExplanation | null {
     if (this.selection?.kind !== 'entity') return null
     return this.snapshot?.selectedAiExplanation ?? null
+  }
+
+  @computed('selection', 'snapshot.mapId')
+  get matchedPortalTransition(): ModdableSubMapTransitionRecord | null {
+    const sel = this.selection
+    if (!sel || sel.kind !== 'entity') return null
+    const mapId = this.snapshot?.mapId ?? ''
+    const probe = {
+      id: sel.id,
+      sourcePath: sel.id,
+      map: { id: mapId },
+      base: {
+        type: sel.entityType,
+        location: { x: sel.tileX, y: sel.tileY },
+      },
+    }
+    return matchSubMapTransitionRecord(probe, mapId)
+  }
+
+  @computed('selection', 'matchedPortalTransition')
+  get canAuthorPortalTransition(): boolean {
+    const sel = this.selection
+    if (!sel || sel.kind !== 'entity') return false
+    if (this.matchedPortalTransition) return true
+    return sel.entityType === 'Portal' || sel.entityType === 'Scenery'
+  }
+
+  @computed('selection', 'matchedPortalTransition', 'portalTargetMapDraft', 'portalEditSeedKey')
+  get effectivePortalTargetMap(): string {
+    const seed = `${this.selection?.id ?? ''}:${this.matchedPortalTransition?.id ?? ''}`
+    if (this.portalEditSeedKey === seed && this.portalTargetMapDraft) return this.portalTargetMapDraft
+    return this.matchedPortalTransition?.targetMapId ?? this.snapshot?.mapId ?? 'Arcanum1-024-fixed'
+  }
+
+  @computed('selection', 'matchedPortalTransition', 'portalTileXDraft', 'portalEditSeedKey')
+  get effectivePortalTileX(): string {
+    const seed = `${this.selection?.id ?? ''}:${this.matchedPortalTransition?.id ?? ''}`
+    if (this.portalEditSeedKey === seed && this.portalTileXDraft !== '') return this.portalTileXDraft
+    return String(this.matchedPortalTransition?.tileX ?? 80)
+  }
+
+  @computed('selection', 'matchedPortalTransition', 'portalTileYDraft', 'portalEditSeedKey')
+  get effectivePortalTileY(): string {
+    const seed = `${this.selection?.id ?? ''}:${this.matchedPortalTransition?.id ?? ''}`
+    if (this.portalEditSeedKey === seed && this.portalTileYDraft !== '') return this.portalTileYDraft
+    return String(this.matchedPortalTransition?.tileY ?? 80)
+  }
+
+  @computed('selection', 'matchedPortalTransition', 'portalLabelDraft', 'portalEditSeedKey')
+  get effectivePortalLabel(): string {
+    const seed = `${this.selection?.id ?? ''}:${this.matchedPortalTransition?.id ?? ''}`
+    if (this.portalEditSeedKey === seed && this.portalLabelDraft) return this.portalLabelDraft
+    return this.matchedPortalTransition?.label ?? `${this.selection?.label ?? 'Portal'} Destination`
   }
 
   @computed('selection')
@@ -455,6 +518,95 @@ class WorldedInspectorComponent extends Component {
       resourcePath: resPath,
       thumbnailUrl: buildSafeSpriteThumbnailUrl(resPath),
     })
+  }
+
+  private ensurePortalSeedSynced(): void {
+    const seed = `${this.selection?.id ?? ''}:${this.matchedPortalTransition?.id ?? ''}`
+    if (this.portalEditSeedKey !== seed) {
+      this.set('portalEditSeedKey', seed)
+      this.set(
+        'portalTargetMapDraft',
+        this.matchedPortalTransition?.targetMapId ?? this.snapshot?.mapId ?? 'Arcanum1-024-fixed',
+      )
+      this.set('portalTileXDraft', String(this.matchedPortalTransition?.tileX ?? 80))
+      this.set('portalTileYDraft', String(this.matchedPortalTransition?.tileY ?? 80))
+      this.set(
+        'portalLabelDraft',
+        this.matchedPortalTransition?.label ?? `${this.selection?.label ?? 'Portal'} Destination`,
+      )
+    }
+  }
+
+  @action
+  updatePortalDraftField(
+    field: 'portalTargetMapDraft' | 'portalTileXDraft' | 'portalTileYDraft' | 'portalLabelDraft',
+    e: Event,
+  ): void {
+    this.ensurePortalSeedSynced()
+    this.set(field, (e.target as HTMLInputElement).value)
+  }
+
+  @action
+  async savePortalTransitionOverride(): Promise<void> {
+    const sel = this.selection
+    const bridge = this.controller?.getDesktopBridge()
+    if (!sel || sel.kind !== 'entity' || !bridge) return
+    const mapId = this.snapshot?.mapId ?? 'Arcanum1-024-fixed'
+    const existing = this.matchedPortalTransition
+    const slugMap = mapId
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+    const recordId = existing?.id ?? `mod-portal-${slugMap}-${sel.tileX}-${sel.tileY}`
+    const targetMapId = this.effectivePortalTargetMap.trim() || 'Arcanum1-024-fixed'
+    const tileX = Math.max(0, Number.parseInt(this.effectivePortalTileX, 10) || 0)
+    const tileY = Math.max(0, Number.parseInt(this.effectivePortalTileY, 10) || 0)
+    const label = this.effectivePortalLabel.trim() || targetMapId
+    const patch: Record<string, unknown> = existing
+      ? {
+          objectName: sel.label || existing.objectName,
+          targetMapId,
+          tileX,
+          tileY,
+          label,
+        }
+      : {
+          $mode: 'create',
+          id: recordId,
+          order: -10,
+          sourcePathTokens: sel.id ? [sel.id.toLowerCase()] : [],
+          sourceBoxes: [
+            {
+              mapId,
+              minX: sel.tileX,
+              maxX: sel.tileX,
+              minY: sel.tileY,
+              maxY: sel.tileY,
+              ...(sel.entityType ? { entityType: sel.entityType } : {}),
+            },
+          ],
+          objectName: sel.label || 'Portal',
+          targetMapId,
+          tileX,
+          tileY,
+          label,
+        }
+    const relPath = buildSparseOverridePath('transitions', recordId)
+    await bridge.modWorkspaces?.ensureWritable().catch(() => {})
+    const prev = await bridge.readJson<Record<string, unknown>>(relPath).catch(() => null)
+    await bridge.writeJson(relPath, patch)
+    this.controller?.recordDatabaseOverride('transitions', recordId, relPath, prev, patch, { autoRefreshRules: false })
+    await this.controller?.refreshModdableRulesRegistry()
+    if (!this.isDestroying && !this.isDestroyed) {
+      this.set('portalNotice', `Saved → ${relPath}`)
+    }
+  }
+
+  @action
+  openPortalInDatabaseStudio(): void {
+    const id = this.matchedPortalTransition?.id
+    if (id) this.onOpenDbRecord?.('transitions', id)
+    else this.onOpenDbRecord?.('transitions', '')
   }
 }
 

@@ -71,10 +71,13 @@ class WorldedStudioDockComponent extends Component {
   declare requestedScriptId?: string | null
   declare requestedDialogueId?: string | null
   declare requestedAiPacketId?: number | null
+  declare requestedDbDomain?: string | null
+  declare requestedDbKey?: string | null
 
   dockNotice = ''
 
-  // 1. Database Studio state
+  // 1. Database & Moddable Rules Studio state
+  dbGroup: 'prototypes' | 'characters' | 'magic-combat' | 'world-travel' = 'prototypes'
   dbDomain: SparseOverrideDomain = 'prototypes'
   dbProtoSubType = 'Weapon'
   dbSearch = ''
@@ -84,6 +87,7 @@ class WorldedStudioDockComponent extends Component {
   dbEditorText = '{\n}\n'
   dbPatchPreview = ''
   cloneNewProtoId = '95001'
+  newRuleRecordKey = 'custom-rule-01'
 
   // 2. TypeScript Script Studio state
   scriptSearch = ''
@@ -280,6 +284,19 @@ class WorldedStudioDockComponent extends Component {
       this.requestedAiPacketId !== this.selectedAiPacketId
     ) {
       this.set('selectedAiPacketId', Math.max(0, Math.trunc(this.requestedAiPacketId)))
+    }
+    if (
+      this.activeDock === 'database' &&
+      this.requestedDbDomain &&
+      SPARSE_OVERRIDE_DOMAINS.includes(this.requestedDbDomain as SparseOverrideDomain)
+    ) {
+      const targetDom = this.requestedDbDomain as SparseOverrideDomain
+      if (targetDom !== this.dbDomain || (this.requestedDbKey && this.requestedDbKey !== this.selectedDbKey)) {
+        this.syncDbGroupForDomain(targetDom)
+        this.set('dbDomain', targetDom)
+        if (this.requestedDbKey) this.set('selectedDbKey', this.requestedDbKey)
+        void this.loadDbCatalog()
+      }
     }
   }
 
@@ -545,6 +562,134 @@ class WorldedStudioDockComponent extends Component {
     return SPARSE_OVERRIDE_DOMAINS
   }
 
+  @computed('dbDomain')
+  get dbDomainOptions(): ReadonlyArray<{ readonly id: SparseOverrideDomain; readonly selected: boolean }> {
+    return SPARSE_OVERRIDE_DOMAINS.map(id => ({ id, selected: id === this.dbDomain }))
+  }
+
+  @computed('dbGroup')
+  get isDbGroupPrototypes(): boolean {
+    return this.dbGroup === 'prototypes'
+  }
+  @computed('dbGroup')
+  get isDbGroupCharacters(): boolean {
+    return this.dbGroup === 'characters'
+  }
+  @computed('dbGroup')
+  get isDbGroupMagicCombat(): boolean {
+    return this.dbGroup === 'magic-combat'
+  }
+  @computed('dbGroup')
+  get isDbGroupWorldTravel(): boolean {
+    return this.dbGroup === 'world-travel'
+  }
+
+  @computed('dbDomain')
+  get isDbTransitions(): boolean {
+    return this.dbDomain === 'transitions'
+  }
+
+  @computed('dbGroup', 'dbDomain')
+  get dbGroupDomainPills(): ReadonlyArray<{
+    readonly id: SparseOverrideDomain
+    readonly label: string
+    readonly active: boolean
+  }> {
+    const groups: Record<
+      'prototypes' | 'characters' | 'magic-combat' | 'world-travel',
+      ReadonlyArray<readonly [SparseOverrideDomain, string]>
+    > = {
+      prototypes: [
+        ['prototypes', '🧱 Prototypes'],
+        ['descriptions', '📝 Names'],
+        ['inven-source', '🎒 Shop Inv'],
+        ['sound-schemes', '🔊 Audio'],
+        ['areas', '🗺 Areas'],
+      ],
+      characters: [
+        ['backgrounds', '🎭 Backgrounds (18)'],
+        ['starting-shop', '🛒 Start Shop (14)'],
+        ['auto-schemes', '📈 Auto-Schemes (7)'],
+        ['companions', '🛡 Companions (12)'],
+        ['trainers', '🎓 Trainers (6)'],
+        ['altars', '⛩ Pagan Altars (12)'],
+      ],
+      'magic-combat': [
+        ['spells', '✨ Spells (80)'],
+        ['schematics', '⚙ Schematics (59)'],
+        ['weapon-profiles', '⚔ Weapons (13)'],
+        ['crafted-devices', '💣 Devices (20)'],
+        ['consumables', '🧪 Consumables (16)'],
+      ],
+      'world-travel': [
+        ['transitions', '🚪 Portals (132)'],
+        ['fast-travel', '🚂 Rail & Ship (15)'],
+        ['story-gates', '👁 Story Gates (17)'],
+      ],
+    }
+    return (groups[this.dbGroup] ?? groups.prototypes).map(([id, label]) => ({
+      id,
+      label,
+      active: id === this.dbDomain,
+    }))
+  }
+
+  @computed('dbDomain', 'dbEditorText')
+  get dbVisualScalarFields(): ReadonlyArray<{
+    readonly key: string
+    readonly label: string
+    readonly isNumber: boolean
+    readonly isBoolean: boolean
+    readonly strVal: string
+    readonly boolVal: boolean
+  }> {
+    if (this.dbDomain === 'prototypes') return []
+    let parsed: Record<string, unknown>
+    try {
+      const p = JSON.parse(this.dbEditorText) as unknown
+      if (!p || typeof p !== 'object' || Array.isArray(p)) return []
+      parsed = p as Record<string, unknown>
+    } catch {
+      return []
+    }
+    const skip = new Set(['$mode', '$delete', 'isModOverride'])
+    const out: Array<{
+      readonly key: string
+      readonly label: string
+      readonly isNumber: boolean
+      readonly isBoolean: boolean
+      readonly strVal: string
+      readonly boolVal: boolean
+    }> = []
+    for (const [k, v] of Object.entries(parsed)) {
+      if (skip.has(k)) continue
+      if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+        out.push({
+          key: k,
+          label: k.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase()),
+          isNumber: typeof v === 'number',
+          isBoolean: typeof v === 'boolean',
+          strVal: String(v),
+          boolVal: Boolean(v),
+        })
+      }
+      if (out.length >= 10) break
+    }
+    return out
+  }
+
+  private syncDbGroupForDomain(domain: SparseOverrideDomain): void {
+    if (['backgrounds', 'starting-shop', 'auto-schemes', 'companions', 'trainers', 'altars'].includes(domain)) {
+      this.set('dbGroup', 'characters')
+    } else if (['spells', 'schematics', 'weapon-profiles', 'crafted-devices', 'consumables'].includes(domain)) {
+      this.set('dbGroup', 'magic-combat')
+    } else if (['transitions', 'fast-travel', 'story-gates'].includes(domain)) {
+      this.set('dbGroup', 'world-travel')
+    } else {
+      this.set('dbGroup', 'prototypes')
+    }
+  }
+
   get protoSubTypes(): readonly string[] {
     return [
       'Weapon',
@@ -752,25 +897,49 @@ class WorldedStudioDockComponent extends Component {
         await this.selectDbRecord(filtered[0])
       }
     } else {
-      const ruleFileByDomain: Record<string, string> = {
-        'ai-packets': 'rules/ai_params.json',
-        descriptions: 'rules/Description.json',
-        'inven-source': 'rules/InvenSource.json',
-        quests: 'rules/quests.json',
-        'quest-templates': 'rules/random_quest_templates.json',
-        encounters: 'rules/overland_encounters.json',
-        'overland-locations': 'rules/overland_locations.json',
-        'follower-morality': 'rules/follower_morality.json',
-        backgrounds: 'rules/RetailBackgrounds.json',
-        areas: 'rules/GameAreas.json',
-        schematics: 'rules/RetailSchematics.json',
-        spells: 'rules/RetailSpells.json',
-        'sound-schemes': 'rules/SoundSchemes.json',
+      const ruleSpecByDomain: Record<string, { readonly file: string; readonly subKey?: string }> = {
+        'ai-packets': { file: 'rules/ai_params.json' },
+        descriptions: { file: 'rules/Description.json' },
+        'inven-source': { file: 'rules/InvenSource.json' },
+        quests: { file: 'rules/quests.json', subKey: 'quests' },
+        'quest-templates': { file: 'rules/random_quest_templates.json', subKey: 'templates' },
+        encounters: { file: 'rules/overland_encounters.json', subKey: 'encounters' },
+        'overland-locations': { file: 'rules/overland_locations.json', subKey: 'locations' },
+        'follower-morality': { file: 'rules/follower_morality.json', subKey: 'rules' },
+        backgrounds: { file: 'rules/character_creation.json', subKey: 'backgrounds' },
+        'starting-shop': { file: 'rules/character_creation.json', subKey: 'startingShop' },
+        'auto-schemes': { file: 'rules/skill_training_and_schemes.json', subKey: 'autoLevelSchemes' },
+        trainers: { file: 'rules/skill_training_and_schemes.json', subKey: 'npcTrainers' },
+        altars: { file: 'rules/pagan_altars.json', subKey: 'altars' },
+        companions: { file: 'rules/companions.json', subKey: 'companions' },
+        areas: { file: 'rules/GameAreas.json' },
+        schematics: { file: 'rules/schematics.json', subKey: 'schematics' },
+        spells: { file: 'rules/spells.json', subKey: 'spells' },
+        'weapon-profiles': { file: 'rules/combat_and_consumables.json', subKey: 'weaponProfiles' },
+        'crafted-devices': { file: 'rules/combat_and_consumables.json', subKey: 'craftedDevices' },
+        consumables: { file: 'rules/combat_and_consumables.json', subKey: 'consumables' },
+        transitions: { file: 'rules/submap_transitions.json', subKey: 'transitions' },
+        'fast-travel': { file: 'rules/fast_travel_routes.json', subKey: 'routes' },
+        'story-gates': { file: 'rules/story_entity_gates.json', subKey: 'gates' },
+        'sound-schemes': { file: 'rules/SoundSchemes.json' },
       }
-      const basePath = ruleFileByDomain[this.dbDomain] ?? `rules/${this.dbDomain}.json`
-      const rawTable = (await b.readJson<Record<string, unknown>>(basePath).catch(() => null)) ?? {}
+      const spec = ruleSpecByDomain[this.dbDomain] ?? { file: `rules/${this.dbDomain}.json` }
+      const basePath = spec.file
+      const [rawTable, mergedOverrides] = await Promise.all([
+        b.readJson<Record<string, unknown>>(basePath).catch(() => null),
+        b.readMergedSparseDomain ? b.readMergedSparseDomain(this.dbDomain).catch(() => ({})) : Promise.resolve({}),
+      ])
       if (this.isDestroying || this.isDestroyed || loadSeq !== this.#dbLoadSeq) return
-      const unwrapContainer = (doc: Record<string, unknown>): Record<string, unknown> => {
+      const unwrapContainer = (doc: Record<string, unknown> | null): Record<string, unknown> => {
+        if (!doc) return {}
+        if (
+          spec.subKey &&
+          doc[spec.subKey] &&
+          typeof doc[spec.subKey] === 'object' &&
+          !Array.isArray(doc[spec.subKey])
+        ) {
+          return doc[spec.subKey] as Record<string, unknown>
+        }
         for (const subKey of ['entries', 'quests', 'templates', 'encounters', 'locations', 'rules']) {
           const candidate = doc[subKey]
           if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
@@ -779,24 +948,63 @@ class WorldedStudioDockComponent extends Component {
         }
         return doc
       }
-      const table = unwrapContainer(rawTable)
+      const table: Record<string, unknown> = { ...unwrapContainer(rawTable) }
+      if (mergedOverrides && typeof mergedOverrides === 'object') {
+        for (const [ovKey, ovPatch] of Object.entries(mergedOverrides)) {
+          const colonKey = ovKey.includes('__') ? ovKey.replaceAll('__', ':') : ovKey
+          const targetKey = Object.hasOwn(table, ovKey)
+            ? ovKey
+            : Object.hasOwn(table, colonKey)
+              ? colonKey
+              : String((ovPatch as Record<string, unknown>)?.id ?? colonKey)
+          if (ovPatch && typeof ovPatch === 'object') {
+            const baseRec =
+              table[targetKey] && typeof table[targetKey] === 'object' && !Array.isArray(table[targetKey])
+                ? (table[targetKey] as Record<string, unknown>)
+                : null
+            const applied = applySparseOverridePatch(baseRec, ovPatch as Record<string, unknown>)
+            if (applied === null) delete table[targetKey]
+            else table[targetKey] = { ...applied, __isMod: true }
+          }
+        }
+      }
       const q = this.dbSearch.trim().toLowerCase()
       const rows: DbItemRow[] = []
       for (const [k, val] of Object.entries(table)) {
         let summary = ''
+        let isMod = false
         if (typeof val === 'string') {
           summary = val.slice(0, 56)
         } else if (val && typeof val === 'object') {
           const obj = val as Record<string, unknown>
-          const candidate = obj.name ?? obj.title ?? obj.text ?? obj.label ?? obj.soundId
-          if (typeof candidate === 'string') summary = candidate.slice(0, 56)
+          isMod = Boolean(obj.__isMod)
+          const candidate =
+            obj.name ??
+            obj.title ??
+            obj.canonicalName ??
+            obj.label ??
+            obj.description ??
+            obj.routeId ??
+            obj.text ??
+            obj.soundId
+          if (typeof candidate === 'string') summary = candidate.slice(0, 64)
         }
-        const label = summary ? `${summary}` : `${this.dbDomain} #${k}`
-        if (q && !k.toLowerCase().includes(q) && !label.toLowerCase().includes(q)) continue
+        const label = `${isMod ? '[MOD] ' : ''}${summary ? summary : `${this.dbDomain} #${k}`}`
+        if (
+          q &&
+          !k.toLowerCase().includes(q) &&
+          !label.toLowerCase().includes(q) &&
+          !JSON.stringify(val).toLowerCase().includes(q)
+        )
+          continue
         rows.push({ key: k, label, basePath })
-        if (rows.length >= 160) break
+        if (rows.length >= 200) break
       }
       this.set('dbItems', rows)
+      const targetRow = (this.selectedDbKey ? rows.find(r => r.key === this.selectedDbKey) : undefined) ?? rows[0]
+      if (targetRow) {
+        await this.selectDbRecord(targetRow)
+      }
     }
   }
 
@@ -810,19 +1018,52 @@ class WorldedStudioDockComponent extends Component {
       const rawTable = await b.readJson<Record<string, unknown>>(row.basePath).catch(() => null)
       let container: Record<string, unknown> | null = rawTable
       if (rawTable) {
-        for (const subKey of ['entries', 'quests', 'templates', 'encounters', 'locations', 'rules']) {
-          const candidate = rawTable[subKey]
-          if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
-            container = candidate as Record<string, unknown>
-            break
+        const subKeyByDomain: Record<string, string> = {
+          quests: 'quests',
+          'quest-templates': 'templates',
+          encounters: 'encounters',
+          'overland-locations': 'locations',
+          'follower-morality': 'rules',
+          backgrounds: 'backgrounds',
+          'starting-shop': 'startingShop',
+          'auto-schemes': 'autoLevelSchemes',
+          trainers: 'npcTrainers',
+          altars: 'altars',
+          companions: 'companions',
+          schematics: 'schematics',
+          spells: 'spells',
+          'weapon-profiles': 'weaponProfiles',
+          'crafted-devices': 'craftedDevices',
+          consumables: 'consumables',
+          transitions: 'transitions',
+          'fast-travel': 'routes',
+          'story-gates': 'gates',
+        }
+        const preferred = subKeyByDomain[this.dbDomain]
+        if (
+          preferred &&
+          rawTable[preferred] &&
+          typeof rawTable[preferred] === 'object' &&
+          !Array.isArray(rawTable[preferred])
+        ) {
+          container = rawTable[preferred] as Record<string, unknown>
+        } else {
+          for (const subKey of ['entries', 'quests', 'templates', 'encounters', 'locations', 'rules']) {
+            const candidate = rawTable[subKey]
+            if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+              container = candidate as Record<string, unknown>
+              break
+            }
           }
         }
       }
       const entry = container?.[row.key]
       baseDoc =
-        entry && typeof entry === 'object' && !Array.isArray(entry)
-          ? (entry as Record<string, unknown>)
-          : { key: row.key, value: entry ?? '' }
+        entry === undefined
+          ? null
+          : entry && typeof entry === 'object' && !Array.isArray(entry)
+            ? (entry as Record<string, unknown>)
+            : { key: row.key, value: entry ?? '' }
     }
     const ovPath = buildSparseOverridePath(this.dbDomain, row.key)
     const existingPatch = await b.readJson<Record<string, unknown>>(ovPath).catch(() => null)
@@ -1015,10 +1256,116 @@ class WorldedStudioDockComponent extends Component {
 
   // --- Database Studio Actions ---
   @action
-  async changeDbDomain(e: Event): Promise<void> {
-    this.set('dbDomain', (e.target as HTMLSelectElement).value as SparseOverrideDomain)
+  async selectDbGroup(group: 'prototypes' | 'characters' | 'magic-combat' | 'world-travel'): Promise<void> {
+    this.set('dbGroup', group)
+    const defaultByGroup: Record<typeof group, SparseOverrideDomain> = {
+      prototypes: 'prototypes',
+      characters: 'backgrounds',
+      'magic-combat': 'spells',
+      'world-travel': 'transitions',
+    }
+    this.set('dbDomain', defaultByGroup[group])
     this.set('selectedDbKey', '')
     await this.loadDbCatalog()
+  }
+
+  @action
+  async selectDbDomainPill(domain: SparseOverrideDomain): Promise<void> {
+    this.syncDbGroupForDomain(domain)
+    this.set('dbDomain', domain)
+    this.set('selectedDbKey', '')
+    await this.loadDbCatalog()
+  }
+
+  @action
+  async changeDbDomain(e: Event): Promise<void> {
+    const dom = (e.target as HTMLSelectElement).value as SparseOverrideDomain
+    this.syncDbGroupForDomain(dom)
+    this.set('dbDomain', dom)
+    this.set('selectedDbKey', '')
+    await this.loadDbCatalog()
+  }
+
+  @action
+  updateDbVisualField(key: string, kind: 'string' | 'number' | 'boolean', e: Event): void {
+    try {
+      const parsed = JSON.parse(this.dbEditorText) as Record<string, unknown>
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
+      if (kind === 'boolean') {
+        parsed[key] = (e.target as HTMLInputElement).checked
+      } else if (kind === 'number') {
+        const num = Number((e.target as HTMLInputElement).value)
+        parsed[key] = Number.isFinite(num) ? num : 0
+      } else {
+        parsed[key] = (e.target as HTMLInputElement).value
+      }
+      const txt = JSON.stringify(parsed, null, 2)
+      this.set('dbEditorText', txt)
+      this.#cmDb?.setValue(txt)
+      this.recomputeDbSparsePreview(txt)
+    } catch {
+      /* ignore malformed JSON while editing */
+    }
+  }
+
+  @action
+  async cloneCurrentRuleRecord(): Promise<void> {
+    const newKey = this.newRuleRecordKey.trim().replace(/\.json$/i, '')
+    if (!newKey || !this.bridge) return
+    try {
+      const parsed = JSON.parse(this.dbEditorText) as Record<string, unknown>
+      const cloned: Record<string, unknown> = {
+        ...structuredClone(parsed),
+        $mode: 'create',
+      }
+      if ('id' in cloned) cloned.id = newKey
+      if ('itemId' in cloned) cloned.itemId = newKey
+      if ('spellId' in cloned && /^\d+$/.test(newKey)) cloned.spellId = Number(newKey)
+      const relPath = buildSparseOverridePath(this.dbDomain, newKey)
+      if (this.bridge.modWorkspaces) {
+        await this.bridge.modWorkspaces.ensureWritable()
+        if (this.isDestroying || this.isDestroyed) return
+      }
+      await this.bridge.writeJson(relPath, cloned)
+      if (this.isDestroying || this.isDestroyed) return
+      this.controller?.recordDatabaseOverride(this.dbDomain, newKey, relPath, null, cloned)
+      this.set('selectedDbKey', newKey)
+      this.set('selectedDbBaseDoc', null)
+      const txt = JSON.stringify(cloned, null, 2)
+      this.set('dbEditorText', txt)
+      this.#cmDb?.setValue(txt)
+      this.recomputeDbSparsePreview(txt)
+      this.set('dockNotice', `Created mod rule ${this.dbDomain}/${newKey} → ${relPath}`)
+      await this.loadDbCatalog()
+    } catch (err) {
+      if (this.isDestroying || this.isDestroyed) return
+      this.set('dockNotice', `Clone failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  @action
+  jumpCameraToSelectedPortal(): void {
+    try {
+      const parsed = JSON.parse(this.dbEditorText) as {
+        sourceBoxes?: Array<{ mapId?: string; minX?: number; maxX?: number; minY?: number; maxY?: number }>
+        tileX?: number
+        tileY?: number
+        targetMapId?: string
+      }
+      const curMap = this.snapshot?.mapId ?? ''
+      const sameMapBox = parsed.sourceBoxes?.find(b => b.mapId === curMap) ?? parsed.sourceBoxes?.[0]
+      if (sameMapBox && typeof sameMapBox.minX === 'number' && typeof sameMapBox.minY === 'number') {
+        const tx = Math.round((sameMapBox.minX + (sameMapBox.maxX ?? sameMapBox.minX)) / 2)
+        const ty = Math.round((sameMapBox.minY + (sameMapBox.maxY ?? sameMapBox.minY)) / 2)
+        this.controller?.jumpToTile(tx, ty)
+        this.set('dockNotice', `Jumped camera to portal source [${tx}, ${ty}] (${sameMapBox.mapId})`)
+      } else if (typeof parsed.tileX === 'number' && typeof parsed.tileY === 'number') {
+        this.controller?.jumpToTile(parsed.tileX, parsed.tileY)
+        this.set('dockNotice', `Jumped camera to [${parsed.tileX}, ${parsed.tileY}]`)
+      }
+    } catch {
+      /* ignore */
+    }
   }
 
   @action

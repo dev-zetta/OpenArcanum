@@ -20,7 +20,7 @@ import {
   rollModdableOverlandEncounter,
   type ModdableOverlandEncounterRecord,
   type ModdableQuestRecord,
-} from '@openarcanum/agate/browser'
+} from '@openarcanum/agate/moddable-rules'
 import type { ActiveOverlandEncounter } from '../types'
 
 export type OracleQuestStatusKind = 'unknown' | 'mentioned' | 'accepted' | 'achieved' | 'completed' | 'botched'
@@ -452,10 +452,7 @@ export function buildActiveOverlandEncounterSpec(options: {
   readonly travelHours: number
 }): ActiveOverlandEncounter {
   const rules = getActiveModdableRules()
-  const record =
-    rules.encountersById[options.encounterKind] ??
-    rules.encountersById.wolves ??
-    rules.encountersList[0]
+  const record = rules.encountersById[options.encounterKind] ?? rules.encountersById.wolves ?? rules.encountersList[0]
   const enemies = record
     ? record.squad.map(s => (s.countMax > 1 ? `${s.label} ×${s.countMin}` : s.label))
     : ['Wilderness Marauder']

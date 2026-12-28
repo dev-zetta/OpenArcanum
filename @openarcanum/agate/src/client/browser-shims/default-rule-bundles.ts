@@ -9,6 +9,18 @@ export interface DefaultModdableRuleBundles {
   readonly randomQuestTemplates: unknown
   readonly overlandLocations: unknown
   readonly overlandEncounters: unknown
+  readonly characterCreation: unknown
+  readonly levelProgression: unknown
+  readonly skillTrainingAndSchemes: unknown
+  readonly paganAltars: unknown
+  readonly companions: unknown
+  readonly spells: unknown
+  readonly schematics: unknown
+  readonly combatAndConsumables: unknown
+  readonly submapTransitions: unknown
+  readonly fastTravelRoutes: unknown
+  readonly storyEntityGates: unknown
+  readonly cutscenes: unknown
 }
 
 function locateDataRulesDir(): string | null {
@@ -22,8 +34,15 @@ function locateDataRulesDir(): string | null {
   } catch {
     /* CJS bundle target */
   }
+  if (typeof process.env?.OPENARCANUM_LOCAL_TMP_ROOT === 'string' && process.env.OPENARCANUM_LOCAL_TMP_ROOT) {
+    seeds.push(path.dirname(process.env.OPENARCANUM_LOCAL_TMP_ROOT))
+  }
+  if (typeof process.argv?.[1] === 'string' && process.argv[1]) {
+    seeds.push(path.dirname(process.argv[1]))
+  }
   try {
-    seeds.push(process.cwd())
+    const cwd = process.cwd()
+    seeds.push(cwd, path.join(cwd, 'OpenArcanum'))
   } catch {
     /* ignore */
   }
@@ -109,6 +128,92 @@ export function loadDefaultModdableRuleBundles(forceReloadDisk = false): Default
       format: 'openarcanum-overland-encounters',
       version: 1,
       encounters: {},
+    }),
+    characterCreation: readRuleJsonOnNode(cachedDir, 'character_creation.json', {
+      format: 'openarcanum-character-creation',
+      version: 1,
+      baseStartingGold: 400,
+      backgrounds: {},
+      startingShop: {},
+      presets: {},
+      heroRaces: {},
+      heroPortraits: {},
+      pregenHeroes: {},
+    }),
+    levelProgression: readRuleJsonOnNode(cachedDir, 'level_progression.json', {
+      format: 'openarcanum-level-progression',
+      version: 1,
+      maxCharacterLevel: 50,
+      skillRankAttributeGates: [6, 9, 12, 15, 18],
+      bonusCpEveryLevels: 5,
+      maxSkillByDexterity: [3, 3, 3, 3, 3, 7, 7, 7, 11, 11, 11, 15, 15, 15, 19, 19, 19, 20, 20, 20],
+      levelXpThresholds: [0, 0],
+      critterKillXpByLevel: {},
+    }),
+    skillTrainingAndSchemes: readRuleJsonOnNode(cachedDir, 'skill_training_and_schemes.json', {
+      format: 'openarcanum-skill-training-and-schemes',
+      version: 1,
+      trainingTiers: [],
+      skillPerks: {},
+      autoLevelSchemes: {},
+      npcTrainers: {},
+    }),
+    paganAltars: readRuleJsonOnNode(cachedDir, 'pagan_altars.json', {
+      format: 'openarcanum-pagan-altars',
+      version: 1,
+      velorienMinCompletedAltars: 4,
+      greaterCircleGods: [],
+      altars: {},
+    }),
+    companions: readRuleJsonOnNode(cachedDir, 'companions.json', {
+      format: 'openarcanum-companions',
+      version: 1,
+      defaultProgressionScheme: [],
+      companions: {},
+    }),
+    spells: readRuleJsonOnNode(cachedDir, 'spells.json', {
+      format: 'openarcanum-spells-catalog',
+      version: 1,
+      tierWillpowerGates: [6, 9, 12, 15, 18],
+      colleges: {},
+      spells: {},
+    }),
+    schematics: readRuleJsonOnNode(cachedDir, 'schematics.json', {
+      format: 'openarcanum-schematics-catalog',
+      version: 1,
+      degreeIntGates: [5, 8, 11, 14, 16, 18, 19],
+      disciplines: {},
+      schematics: {},
+    }),
+    combatAndConsumables: readRuleJsonOnNode(cachedDir, 'combat_and_consumables.json', {
+      format: 'openarcanum-combat-and-consumables',
+      version: 1,
+      weaponProfiles: {},
+      craftedDevices: {},
+      consumables: {},
+    }),
+    submapTransitions: readRuleJsonOnNode(cachedDir, 'submap_transitions.json', {
+      format: 'openarcanum-submap-transitions',
+      version: 1,
+      transitions: {},
+    }),
+    fastTravelRoutes: readRuleJsonOnNode(cachedDir, 'fast_travel_routes.json', {
+      format: 'openarcanum-fast-travel-routes',
+      version: 1,
+      trainMagickBanAptitude: 45,
+      hubs: {},
+      routes: {},
+    }),
+    storyEntityGates: readRuleJsonOnNode(cachedDir, 'story_entity_gates.json', {
+      format: 'openarcanum-story-entity-gates',
+      version: 1,
+      gates: {},
+    }),
+    cutscenes: readRuleJsonOnNode(cachedDir, 'cutscenes.json', {
+      format: 'openarcanum-cutscenes',
+      version: 1,
+      movies: {},
+      sequences: {},
     }),
   }
 }

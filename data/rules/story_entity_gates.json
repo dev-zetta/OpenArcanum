@@ -1,0 +1,299 @@
+{
+  "format": "openarcanum-story-entity-gates",
+  "version": 1,
+  "gates": {
+    "bmc-gudmund-ore": {
+      "id": "bmc-gudmund-ore",
+      "action": "unhide",
+      "description": "Black Mountain Clan story NPC/container after storyState >= 4",
+      "mapIds": ["BMC"],
+      "orRecruitedTokens": [],
+      "sourcePathTokens": ["4187123A"],
+      "anyConditions": [
+        {
+          "minStoryState": 4
+        }
+      ],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "tarant-bates-courier": {
+      "id": "tarant-bates-courier",
+      "action": "unhide",
+      "description": "Tarant story contact after storyState >= 8",
+      "mapIds": ["Arcanum1-024-fixed"],
+      "orRecruitedTokens": [],
+      "sourcePathTokens": ["31F152A3"],
+      "anyConditions": [
+        {
+          "minStoryState": 8
+        }
+      ],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "qintarra-raven-spawn": {
+      "id": "qintarra-raven-spawn",
+      "action": "unhide",
+      "description": "Raven in Qintarra or once recruited",
+      "mapIds": ["Qintarra"],
+      "orRecruitedTokens": ["raven"],
+      "sourcePathTokens": ["EC9330E4"],
+      "anyConditions": [{}],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "tsen-ang-inner-sanctum": {
+      "id": "tsen-ang-inner-sanctum",
+      "action": "unhide",
+      "description": "T'sen-Ang dark elf inner actors",
+      "mapIds": ["T'sen-Ang"],
+      "orRecruitedTokens": [],
+      "sourcePathTokens": ["8E633C20", "EA78902F", "ECB7776C"],
+      "anyConditions": [{}],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "caladon-panarii-clergy": {
+      "id": "caladon-panarii-clergy",
+      "action": "unhide",
+      "description": "Caladon Panarii Temple permanent clergy & archaeologists",
+      "mapIds": ["Caladon-Panarrii Temple"],
+      "orRecruitedTokens": [],
+      "sourcePathTokens": ["BC3A4281", "9504A4F2", "BC3A4285"],
+      "anyConditions": [{}],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "caladon-panarii-mannox-witness": {
+      "id": "caladon-panarii-mannox-witness",
+      "action": "unhide",
+      "description": "Caladon Panarii witness after storyState >= 15 or Quest #1026 >= 2",
+      "mapIds": ["Caladon-Panarrii Temple"],
+      "orRecruitedTokens": [],
+      "sourcePathTokens": ["12081D55"],
+      "anyConditions": [
+        {
+          "minStoryState": 15
+        },
+        {
+          "questId": 1026,
+          "minState": 2
+        }
+      ],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "caladon-late-arc-actors": {
+      "id": "caladon-late-arc-actors",
+      "action": "unhide",
+      "description": "Late-arc mainland encounters after storyState >= 17",
+      "mapIds": ["Arcanum1-024-fixed"],
+      "orRecruitedTokens": [],
+      "sourcePathTokens": ["67F14C77", "52CB9E16", "97877195"],
+      "anyConditions": [
+        {
+          "minStoryState": 17
+        }
+      ],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "vendigroth-expedition-contact": {
+      "id": "vendigroth-expedition-contact",
+      "action": "unhide",
+      "description": "Vendigroth contact after storyState >= 19, item #5616, or Quest #1028 >= 2",
+      "mapIds": ["Arcanum1-024-fixed"],
+      "orRecruitedTokens": [],
+      "sourcePathTokens": ["EECA6E6F"],
+      "anyConditions": [
+        {
+          "minStoryState": 19
+        },
+        {
+          "hasDialogueItem": 5616
+        },
+        {
+          "questId": 1028,
+          "minState": 2
+        }
+      ],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "quest-1027-target": {
+      "id": "quest-1027-target",
+      "action": "unhide",
+      "description": "Quest #1027 active target while global flag 2035 != 1",
+      "mapIds": ["Arcanum1-024-fixed"],
+      "orRecruitedTokens": [],
+      "sourcePathTokens": ["BA544F06"],
+      "anyConditions": [
+        {
+          "questId": 1027,
+          "minState": 2
+        }
+      ],
+      "excludeGlobalFlagsEqual": {
+        "2035": 1
+      }
+    },
+    "quest-1139-target": {
+      "id": "quest-1139-target",
+      "action": "unhide",
+      "description": "Quest #1139 target while global flag 2553 != 1",
+      "mapIds": ["Arcanum1-024-fixed"],
+      "orRecruitedTokens": [],
+      "sourcePathTokens": ["8630A5FE"],
+      "anyConditions": [
+        {
+          "questId": 1139,
+          "minState": 2
+        },
+        {
+          "globalFlagId": 2552,
+          "equals": 1
+        },
+        {
+          "hasDialogueItem": 2848
+        }
+      ],
+      "excludeGlobalFlagsEqual": {
+        "2553": 1
+      }
+    },
+    "torian-kel-awakened": {
+      "id": "torian-kel-awakened",
+      "action": "unhide",
+      "description": "Torian Kel awakened form in Temple of the Derian Ka (flag 2680 == 1)",
+      "mapIds": ["Temple of the Derian Ka"],
+      "orRecruitedTokens": ["torian"],
+      "sourcePathTokens": ["6657C4AD"],
+      "anyConditions": [
+        {
+          "globalFlagId": 2680,
+          "equals": 1
+        },
+        {
+          "recruitedToken": "torian"
+        }
+      ],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "sebastian-boil-spawn": {
+      "id": "sebastian-boil-spawn",
+      "action": "unhide",
+      "description": "Sebastian in The Boil once rumor #2139 or storyState >= 5",
+      "mapIds": ["Arcanum1-024-fixed"],
+      "orRecruitedTokens": ["sebastian"],
+      "sourcePathTokens": ["32D4BD4E"],
+      "anyConditions": [
+        {
+          "knownRumorId": 2139
+        },
+        {
+          "minStoryState": 5
+        },
+        {
+          "recruitedToken": "sebastian"
+        }
+      ],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "franklin-payne-blackroot": {
+      "id": "franklin-payne-blackroot",
+      "action": "unhide",
+      "description": "Franklin Payne in Black Root once storyState >= 16, area 3 discovered, or Quest #1053 >= 1",
+      "mapIds": ["Arcanum1-024-fixed"],
+      "orRecruitedTokens": ["franklin"],
+      "sourcePathTokens": ["98F7DAE0"],
+      "anyConditions": [
+        {
+          "minStoryState": 16
+        },
+        {
+          "discoveredAreaId": 3
+        },
+        {
+          "questId": 1053,
+          "minState": 1
+        },
+        {
+          "recruitedToken": "franklin"
+        }
+      ],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "torian-kel-dormant-skeleton-hide": {
+      "id": "torian-kel-dormant-skeleton-hide",
+      "action": "hide",
+      "description": "Hide dormant Torian Kel skeleton once awakened (flag 2680 == 1)",
+      "mapIds": ["Temple of the Derian Ka"],
+      "orRecruitedTokens": [],
+      "sourcePathTokens": ["400eb7ca"],
+      "anyConditions": [
+        {
+          "globalFlagId": 2680,
+          "equals": 1
+        },
+        {
+          "recruitedToken": "torian"
+        }
+      ],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "ashbury-dog-attacker-hide": {
+      "id": "ashbury-dog-attacker-hide",
+      "action": "hide",
+      "description": "Hide Ashbury dog abuser once Worthless Mutt rescued (flag 2368 == 1)",
+      "mapIds": ["Arcanum1-024-fixed"],
+      "orRecruitedTokens": [],
+      "sourcePathTokens": ["3c502fbe"],
+      "anyConditions": [
+        {
+          "globalFlagId": 2368,
+          "equals": 1
+        },
+        {
+          "recruitedToken": "mutt"
+        },
+        {
+          "recruitedToken": "dog"
+        }
+      ],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "void-arronax-prison-shell-hide": {
+      "id": "void-arronax-prison-shell-hide",
+      "action": "hide",
+      "description": "Hide Void Arronax prison shell once freed (flag 2091/2068 or recruited)",
+      "mapIds": ["VOID - Arronax's Interior"],
+      "orRecruitedTokens": [],
+      "sourcePathTokens": ["79cb6bb1"],
+      "anyConditions": [
+        {
+          "globalFlagId": 2091,
+          "equals": 1
+        },
+        {
+          "globalFlagId": 2068,
+          "equals": 1
+        },
+        {
+          "recruitedToken": "arronax"
+        }
+      ],
+      "excludeGlobalFlagsEqual": {}
+    },
+    "void-falchion-pedestal-hide": {
+      "id": "void-falchion-pedestal-hide",
+      "action": "hide",
+      "description": "Hide Kryggird's Falchion pedestal sword once taken (flag 2675 or item #2008)",
+      "mapIds": ["Void - Cave Of Kriggyrd's Falchion"],
+      "orRecruitedTokens": [],
+      "sourcePathTokens": ["e86dd72a"],
+      "anyConditions": [
+        {
+          "globalFlagId": 2675,
+          "equals": 1
+        },
+        {
+          "hasDialogueItem": 2008
+        }
+      ],
+      "excludeGlobalFlagsEqual": {}
+    }
+  }
+}

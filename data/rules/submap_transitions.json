@@ -1,0 +1,2637 @@
+{
+  "format": "openarcanum-submap-transitions",
+  "version": 1,
+  "transitions": {
+    "tr-001-pschuylers-lev-1-fixed": {
+      "id": "tr-001-pschuylers-lev-1-fixed",
+      "order": 1,
+      "sourcePathTokens": ["c0d77f6cacdf"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 65626,
+          "maxX": 65626,
+          "minY": 62102,
+          "maxY": 62102
+        }
+      ],
+      "objectName": "Trap Door",
+      "targetMapId": "PSchuylers Lev 1-fixed",
+      "tileX": 79,
+      "tileY": 88,
+      "label": "P. Schuyler & Sons — Basement Level 1"
+    },
+    "tr-002-arcanum1-024-fixed": {
+      "id": "tr-002-arcanum1-024-fixed",
+      "order": 2,
+      "sourcePathTokens": ["736689aef739"],
+      "sourceBoxes": [
+        {
+          "mapId": "PSchuylers Lev 1-fixed",
+          "minX": 78,
+          "maxX": 78,
+          "minY": 86,
+          "maxY": 86
+        }
+      ],
+      "objectName": "Ladder",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 65629,
+      "tileY": 62105,
+      "label": "P. Schuyler & Sons Jewelers — Tarant"
+    },
+    "tr-003-pschuylers-lev-2-fixed": {
+      "id": "tr-003-pschuylers-lev-2-fixed",
+      "order": 3,
+      "sourcePathTokens": ["f56fb327cefd"],
+      "sourceBoxes": [
+        {
+          "mapId": "PSchuylers Lev 1-fixed",
+          "minX": 95,
+          "maxX": 95,
+          "minY": 102,
+          "maxY": 102
+        }
+      ],
+      "objectName": "Trap Door",
+      "targetMapId": "PSchuylers Lev 2-fixed",
+      "tileX": 94,
+      "tileY": 83,
+      "label": "P. Schuyler & Sons — Catacombs Level 2"
+    },
+    "tr-004-pschuylers-lev-1-fixed": {
+      "id": "tr-004-pschuylers-lev-1-fixed",
+      "order": 4,
+      "sourcePathTokens": ["299b73adc8ca"],
+      "sourceBoxes": [
+        {
+          "mapId": "PSchuylers Lev 2-fixed",
+          "minX": 95,
+          "maxX": 95,
+          "minY": 82,
+          "maxY": 82
+        }
+      ],
+      "objectName": "Ladder",
+      "targetMapId": "PSchuylers Lev 1-fixed",
+      "tileX": 93,
+      "tileY": 101,
+      "label": "P. Schuyler & Sons — Basement Level 1"
+    },
+    "tr-005-pschuylers-lev-3-fixed": {
+      "id": "tr-005-pschuylers-lev-3-fixed",
+      "order": 5,
+      "sourcePathTokens": ["870d22cd9f8a"],
+      "sourceBoxes": [
+        {
+          "mapId": "PSchuylers Lev 2-fixed",
+          "minX": 111,
+          "maxX": 111,
+          "minY": 95,
+          "maxY": 95
+        }
+      ],
+      "objectName": "Trap Door",
+      "targetMapId": "PSchuylers Lev 3-fixed",
+      "tileX": 121,
+      "tileY": 95,
+      "label": "P. Schuyler & Sons — Necromancers' Sanctum (Level 3)"
+    },
+    "tr-006-pschuylers-lev-2-fixed": {
+      "id": "tr-006-pschuylers-lev-2-fixed",
+      "order": 6,
+      "sourcePathTokens": ["635d6ba7947a"],
+      "sourceBoxes": [
+        {
+          "mapId": "PSchuylers Lev 3-fixed",
+          "minX": 123,
+          "maxX": 123,
+          "minY": 94,
+          "maxY": 94
+        }
+      ],
+      "objectName": "Ladder",
+      "targetMapId": "PSchuylers Lev 2-fixed",
+      "tileX": 112,
+      "tileY": 96,
+      "label": "P. Schuyler & Sons — Catacombs Level 2"
+    },
+    "tr-007-bates-mansion-lev-1": {
+      "id": "tr-007-bates-mansion-lev-1",
+      "order": 7,
+      "sourcePathTokens": ["f4b64302491a", "878a1fd09de2"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 65664,
+          "maxX": 65664,
+          "minY": 61974,
+          "maxY": 61974
+        },
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 65662,
+          "maxX": 65662,
+          "minY": 61974,
+          "maxY": 61974
+        }
+      ],
+      "objectName": "Bates Mansion Front Door",
+      "targetMapId": "Bates Mansion Lev 1",
+      "tileX": 93,
+      "tileY": 107,
+      "label": "Gilbert Bates' Mansion — Ground Floor"
+    },
+    "tr-008-arcanum1-024-fixed": {
+      "id": "tr-008-arcanum1-024-fixed",
+      "order": 8,
+      "sourcePathTokens": ["972c27b76622", "729322735597"],
+      "sourceBoxes": [
+        {
+          "mapId": "Bates Mansion Lev 1",
+          "minX": 92,
+          "maxX": 94,
+          "minY": 109,
+          "maxY": 110,
+          "entityType": "Portal"
+        }
+      ],
+      "objectName": "Mansion Exit Door",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 65663,
+      "tileY": 61977,
+      "label": "Gilbert Bates' Estate — Tarant"
+    },
+    "tr-009-bates-mansion-lev-2": {
+      "id": "tr-009-bates-mansion-lev-2",
+      "order": 9,
+      "sourcePathTokens": ["1ee452ff7e59"],
+      "sourceBoxes": [
+        {
+          "mapId": "Bates Mansion Lev 1",
+          "minX": 97,
+          "maxX": 97,
+          "minY": 101,
+          "maxY": 101
+        }
+      ],
+      "objectName": "Grand Stairs",
+      "targetMapId": "Bates Mansion Lev 2",
+      "tileX": 93,
+      "tileY": 98,
+      "label": "Gilbert Bates' Mansion — Upper Floor"
+    },
+    "tr-010-bates-mansion-lev-1": {
+      "id": "tr-010-bates-mansion-lev-1",
+      "order": 10,
+      "sourcePathTokens": ["33c5e79e7b42", "c32118eabd7a"],
+      "sourceBoxes": [
+        {
+          "mapId": "Bates Mansion Lev 2",
+          "minX": 92,
+          "maxX": 92,
+          "minY": 100,
+          "maxY": 100
+        },
+        {
+          "mapId": "Bates Mansion Lev 2",
+          "minX": 96,
+          "maxX": 96,
+          "minY": 100,
+          "maxY": 100
+        }
+      ],
+      "objectName": "Grand Stairs",
+      "targetMapId": "Bates Mansion Lev 1",
+      "tileX": 92,
+      "tileY": 104,
+      "label": "Gilbert Bates' Mansion — Ground Floor"
+    },
+    "tr-011-bmc": {
+      "id": "tr-011-bmc",
+      "order": 11,
+      "sourcePathTokens": ["d87a83022af8"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 48173,
+          "maxX": 48173,
+          "minY": 83686,
+          "maxY": 83686
+        }
+      ],
+      "objectName": "Mine Entrance",
+      "targetMapId": "BMC",
+      "tileX": 124,
+      "tileY": 672,
+      "label": "The Black Mountain Mines — Level 1"
+    },
+    "tr-012-arcanum1-024-fixed": {
+      "id": "tr-012-arcanum1-024-fixed",
+      "order": 12,
+      "sourcePathTokens": ["29195b42b2c4"],
+      "sourceBoxes": [
+        {
+          "mapId": "BMC",
+          "minX": 125,
+          "maxX": 125,
+          "minY": 678,
+          "maxY": 678
+        }
+      ],
+      "objectName": "Mine Exit",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 48174,
+      "tileY": 83690,
+      "label": "The Black Mountain Mines — Exterior"
+    },
+    "tr-013-bmc": {
+      "id": "tr-013-bmc",
+      "order": 13,
+      "sourcePathTokens": ["ad8ac993fce2"],
+      "sourceBoxes": [
+        {
+          "mapId": "BMC",
+          "minX": 86,
+          "maxX": 86,
+          "minY": 694,
+          "maxY": 694
+        }
+      ],
+      "objectName": "Dwarven Stairs Down",
+      "targetMapId": "BMC",
+      "tileX": 68,
+      "tileY": 440,
+      "label": "Black Mountain Mines — Level 2 Tunnels"
+    },
+    "tr-014-bmc": {
+      "id": "tr-014-bmc",
+      "order": 14,
+      "sourcePathTokens": ["7353d877"],
+      "sourceBoxes": [
+        {
+          "mapId": "BMC",
+          "minX": 66,
+          "maxX": 66,
+          "minY": 440,
+          "maxY": 440
+        }
+      ],
+      "objectName": "Dwarven Stairs Up",
+      "targetMapId": "BMC",
+      "tileX": 88,
+      "tileY": 694,
+      "label": "Black Mountain Mines — Level 1 Cavern"
+    },
+    "tr-015-bmc": {
+      "id": "tr-015-bmc",
+      "order": 15,
+      "sourcePathTokens": ["e6554cee94a0"],
+      "sourceBoxes": [
+        {
+          "mapId": "BMC",
+          "minX": 70,
+          "maxX": 70,
+          "minY": 677,
+          "maxY": 677
+        }
+      ],
+      "objectName": "Dwarven Stairs Down",
+      "targetMapId": "BMC",
+      "tileX": 68,
+      "tileY": 358,
+      "label": "Black Mountain Mines — Level 2 North"
+    },
+    "tr-016-bmc": {
+      "id": "tr-016-bmc",
+      "order": 16,
+      "sourcePathTokens": ["b42533cda001"],
+      "sourceBoxes": [
+        {
+          "mapId": "BMC",
+          "minX": 66,
+          "maxX": 66,
+          "minY": 359,
+          "maxY": 359
+        }
+      ],
+      "objectName": "Dwarven Stairs Up",
+      "targetMapId": "BMC",
+      "tileX": 71,
+      "tileY": 677,
+      "label": "Black Mountain Mines — Three-Archway Hub"
+    },
+    "tr-017-bmc": {
+      "id": "tr-017-bmc",
+      "order": 17,
+      "sourcePathTokens": ["55c2ddb9e517"],
+      "sourceBoxes": [
+        {
+          "mapId": "BMC",
+          "minX": 70,
+          "maxX": 70,
+          "minY": 671,
+          "maxY": 671
+        }
+      ],
+      "objectName": "Dwarven Stairs Down",
+      "targetMapId": "BMC",
+      "tileX": 158,
+      "tileY": 157,
+      "label": "Black Mountain Mines — Deep Dwarven Halls"
+    },
+    "tr-018-bmc": {
+      "id": "tr-018-bmc",
+      "order": 18,
+      "sourcePathTokens": ["7debda20472a"],
+      "sourceBoxes": [
+        {
+          "mapId": "BMC",
+          "minX": 162,
+          "maxX": 162,
+          "minY": 159,
+          "maxY": 159
+        }
+      ],
+      "objectName": "Dwarven Passage Up",
+      "targetMapId": "BMC",
+      "tileX": 71,
+      "tileY": 670,
+      "label": "Black Mountain Mines — Three-Archway Hub"
+    },
+    "tr-019-bmc": {
+      "id": "tr-019-bmc",
+      "order": 19,
+      "sourcePathTokens": ["c0ca923d6cd0"],
+      "sourceBoxes": [
+        {
+          "mapId": "BMC",
+          "minX": 70,
+          "maxX": 70,
+          "minY": 665,
+          "maxY": 665
+        }
+      ],
+      "objectName": "Dwarven Stairs Down",
+      "targetMapId": "BMC",
+      "tileX": 79,
+      "tileY": 577,
+      "label": "Black Mountain Mines — Dwarven Quarters"
+    },
+    "tr-020-bmc": {
+      "id": "tr-020-bmc",
+      "order": 20,
+      "sourcePathTokens": ["daf1df671f96"],
+      "sourceBoxes": [
+        {
+          "mapId": "BMC",
+          "minX": 78,
+          "maxX": 78,
+          "minY": 578,
+          "maxY": 578
+        }
+      ],
+      "objectName": "Dwarven Stairs Up",
+      "targetMapId": "BMC",
+      "tileX": 71,
+      "tileY": 665,
+      "label": "Black Mountain Mines — Three-Archway Hub"
+    },
+    "tr-021-bmc": {
+      "id": "tr-021-bmc",
+      "order": 21,
+      "sourcePathTokens": ["550e9584bde8"],
+      "sourceBoxes": [
+        {
+          "mapId": "BMC",
+          "minX": 86,
+          "maxX": 86,
+          "minY": 650,
+          "maxY": 650
+        }
+      ],
+      "objectName": "Dwarven Stairs Down",
+      "targetMapId": "BMC",
+      "tileX": 67,
+      "tileY": 529,
+      "label": "Black Mountain Mines — Great Vaults"
+    },
+    "tr-022-bmc": {
+      "id": "tr-022-bmc",
+      "order": 22,
+      "sourcePathTokens": ["1e971d5ce147"],
+      "sourceBoxes": [
+        {
+          "mapId": "BMC",
+          "minX": 66,
+          "maxX": 66,
+          "minY": 530,
+          "maxY": 530
+        }
+      ],
+      "objectName": "Dwarven Stairs Up",
+      "targetMapId": "BMC",
+      "tileX": 87,
+      "tileY": 649,
+      "label": "Black Mountain Mines — Level 1 North"
+    },
+    "tr-023-wheel-clan": {
+      "id": "tr-023-wheel-clan",
+      "order": 23,
+      "sourcePathTokens": ["10528b16e724"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 42557,
+          "maxX": 42557,
+          "minY": 61039,
+          "maxY": 61039
+        }
+      ],
+      "objectName": "Wheel Clan Hidden Entrance",
+      "targetMapId": "Wheel Clan",
+      "tileX": 96,
+      "tileY": 696,
+      "label": "The Wheel Clan — Entrance Hall"
+    },
+    "tr-024-arcanum1-024-fixed": {
+      "id": "tr-024-arcanum1-024-fixed",
+      "order": 24,
+      "sourcePathTokens": ["8aa5aed36b0e"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 96,
+          "maxX": 96,
+          "minY": 699,
+          "maxY": 699
+        }
+      ],
+      "objectName": "Wheel Clan Exit",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 42562,
+      "tileY": 61050,
+      "label": "The Wheel Clan — Mountain Exterior"
+    },
+    "tr-025-wheel-clan": {
+      "id": "tr-025-wheel-clan",
+      "order": 25,
+      "sourcePathTokens": ["13124d2559ba"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 79,
+          "maxX": 79,
+          "minY": 646,
+          "maxY": 646
+        }
+      ],
+      "objectName": "Dwarven Stairs",
+      "targetMapId": "Wheel Clan",
+      "tileX": 75,
+      "tileY": 479,
+      "label": "The Wheel Clan — Residential Plaza"
+    },
+    "tr-026-wheel-clan": {
+      "id": "tr-026-wheel-clan",
+      "order": 26,
+      "sourcePathTokens": ["bb4e6421a615"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 74,
+          "maxX": 74,
+          "minY": 478,
+          "maxY": 478
+        }
+      ],
+      "objectName": "Dwarven Stairs",
+      "targetMapId": "Wheel Clan",
+      "tileX": 80,
+      "tileY": 647,
+      "label": "The Wheel Clan — Entrance Hall"
+    },
+    "tr-027-wheel-clan": {
+      "id": "tr-027-wheel-clan",
+      "order": 27,
+      "sourcePathTokens": ["58abf8f1b90b"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 111,
+          "maxX": 111,
+          "minY": 646,
+          "maxY": 646
+        }
+      ],
+      "objectName": "Dwarven Stairs",
+      "targetMapId": "Wheel Clan",
+      "tileX": 121,
+      "tileY": 475,
+      "label": "The Wheel Clan — Market Tier"
+    },
+    "tr-028-wheel-clan": {
+      "id": "tr-028-wheel-clan",
+      "order": 28,
+      "sourcePathTokens": ["48e563f393c7"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 121,
+          "maxX": 121,
+          "minY": 474,
+          "maxY": 474
+        }
+      ],
+      "objectName": "Dwarven Stairs",
+      "targetMapId": "Wheel Clan",
+      "tileX": 111,
+      "tileY": 648,
+      "label": "The Wheel Clan — Entrance Hall"
+    },
+    "tr-029-wheel-clan": {
+      "id": "tr-029-wheel-clan",
+      "order": 29,
+      "sourcePathTokens": ["11b492c4"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 98,
+          "maxX": 98,
+          "minY": 450,
+          "maxY": 450
+        }
+      ],
+      "objectName": "Dwarven Passage",
+      "targetMapId": "Wheel Clan",
+      "tileX": 224,
+      "tileY": 634,
+      "label": "The Wheel Clan — Upper Halls"
+    },
+    "tr-030-wheel-clan": {
+      "id": "tr-030-wheel-clan",
+      "order": 30,
+      "sourcePathTokens": ["9b16768e"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 223,
+          "maxX": 223,
+          "minY": 638,
+          "maxY": 638
+        }
+      ],
+      "objectName": "Dwarven Passage",
+      "targetMapId": "Wheel Clan",
+      "tileX": 98,
+      "tileY": 452,
+      "label": "The Wheel Clan — Residential Plaza"
+    },
+    "tr-031-wheel-clan": {
+      "id": "tr-031-wheel-clan",
+      "order": 31,
+      "sourcePathTokens": ["3da66a8d2d46"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 68,
+          "maxX": 68,
+          "minY": 464,
+          "maxY": 464
+        }
+      ],
+      "objectName": "Dwarven Stairs",
+      "targetMapId": "Wheel Clan",
+      "tileX": 30,
+      "tileY": 465,
+      "label": "The Wheel Clan — Western Quarters"
+    },
+    "tr-032-wheel-clan": {
+      "id": "tr-032-wheel-clan",
+      "order": 32,
+      "sourcePathTokens": ["0a5424b913d5"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 29,
+          "maxX": 29,
+          "minY": 464,
+          "maxY": 464
+        }
+      ],
+      "objectName": "Dwarven Stairs",
+      "targetMapId": "Wheel Clan",
+      "tileX": 69,
+      "tileY": 465,
+      "label": "The Wheel Clan — Residential Plaza"
+    },
+    "tr-033-wheel-clan": {
+      "id": "tr-033-wheel-clan",
+      "order": 33,
+      "sourcePathTokens": ["f5a6daec3c8d"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 194,
+          "maxX": 194,
+          "minY": 602,
+          "maxY": 602
+        }
+      ],
+      "objectName": "Royal Corridor Stairs",
+      "targetMapId": "Wheel Clan",
+      "tileX": 194,
+      "tileY": 548,
+      "label": "The Wheel Clan — Royal Antechamber"
+    },
+    "tr-034-wheel-clan": {
+      "id": "tr-034-wheel-clan",
+      "order": 34,
+      "sourcePathTokens": ["04800408b25c"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 193,
+          "maxX": 193,
+          "minY": 546,
+          "maxY": 546
+        }
+      ],
+      "objectName": "Royal Corridor Stairs",
+      "targetMapId": "Wheel Clan",
+      "tileX": 193,
+      "tileY": 605,
+      "label": "The Wheel Clan — Upper Halls"
+    },
+    "tr-035-wheel-clan": {
+      "id": "tr-035-wheel-clan",
+      "order": 35,
+      "sourcePathTokens": ["3bb5e3a2d7e8"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 255,
+          "maxX": 255,
+          "minY": 602,
+          "maxY": 602
+        }
+      ],
+      "objectName": "East Gallery Stairs",
+      "targetMapId": "Wheel Clan",
+      "tileX": 254,
+      "tileY": 548,
+      "label": "The Wheel Clan — East Royal Gallery"
+    },
+    "tr-036-wheel-clan": {
+      "id": "tr-036-wheel-clan",
+      "order": 36,
+      "sourcePathTokens": ["8facafd100ab"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 253,
+          "maxX": 253,
+          "minY": 546,
+          "maxY": 546
+        }
+      ],
+      "objectName": "East Gallery Stairs",
+      "targetMapId": "Wheel Clan",
+      "tileX": 254,
+      "tileY": 605,
+      "label": "The Wheel Clan — Upper Halls"
+    },
+    "tr-037-wheel-clan": {
+      "id": "tr-037-wheel-clan",
+      "order": 37,
+      "sourcePathTokens": ["7085e6903168"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 224,
+          "maxX": 224,
+          "minY": 524,
+          "maxY": 524
+        }
+      ],
+      "objectName": "Throne Room Entry",
+      "targetMapId": "Wheel Clan",
+      "tileX": 224,
+      "tileY": 486,
+      "label": "The Wheel Clan — Randver's Throne Room"
+    },
+    "tr-038-wheel-clan": {
+      "id": "tr-038-wheel-clan",
+      "order": 38,
+      "sourcePathTokens": ["01060277cd06"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 224,
+          "maxX": 224,
+          "minY": 487,
+          "maxY": 487
+        }
+      ],
+      "objectName": "Throne Room Exit",
+      "targetMapId": "Wheel Clan",
+      "tileX": 223,
+      "tileY": 525,
+      "label": "The Wheel Clan — Royal Antechamber"
+    },
+    "tr-039-wheel-clan": {
+      "id": "tr-039-wheel-clan",
+      "order": 39,
+      "sourcePathTokens": ["995b2fd2caa6", "16a264986042"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 224,
+          "maxX": 224,
+          "minY": 478,
+          "maxY": 478
+        },
+        {
+          "mapId": "Wheel Clan",
+          "minX": 220,
+          "maxX": 220,
+          "minY": 478,
+          "maxY": 478
+        }
+      ],
+      "objectName": "Secret Stone Passage",
+      "targetMapId": "Wheel Clan",
+      "tileX": 372,
+      "tileY": 79,
+      "label": "The Wheel Clan — King Loghaire's Exile Chamber"
+    },
+    "tr-040-wheel-clan": {
+      "id": "tr-040-wheel-clan",
+      "order": 40,
+      "sourcePathTokens": ["57d74d52b2d4"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 377,
+          "maxX": 377,
+          "minY": 86,
+          "maxY": 86
+        }
+      ],
+      "objectName": "Secret Stone Stairs",
+      "targetMapId": "Wheel Clan",
+      "tileX": 224,
+      "tileY": 481,
+      "label": "The Wheel Clan — Randver's Throne Room"
+    },
+    "tr-041-wheel-clan": {
+      "id": "tr-041-wheel-clan",
+      "order": 41,
+      "sourcePathTokens": ["42e560fa03b2"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 197,
+          "maxX": 197,
+          "minY": 535,
+          "maxY": 535
+        }
+      ],
+      "objectName": "Dredge Descent",
+      "targetMapId": "Wheel Clan",
+      "tileX": 263,
+      "tileY": 162,
+      "label": "The Wheel Clan — The Dredge"
+    },
+    "tr-042-wheel-clan": {
+      "id": "tr-042-wheel-clan",
+      "order": 42,
+      "sourcePathTokens": ["1506a1212a07"],
+      "sourceBoxes": [
+        {
+          "mapId": "Wheel Clan",
+          "minX": 262,
+          "maxX": 262,
+          "minY": 160,
+          "maxY": 160
+        }
+      ],
+      "objectName": "Dredge Ascent",
+      "targetMapId": "Wheel Clan",
+      "tileX": 198,
+      "tileY": 536,
+      "label": "The Wheel Clan — Royal Antechamber"
+    },
+    "tr-043-stillwater-giants-cave": {
+      "id": "tr-043-stillwater-giants-cave",
+      "order": 43,
+      "sourcePathTokens": [],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 48130,
+          "maxX": 48136,
+          "minY": 75980,
+          "maxY": 75986
+        }
+      ],
+      "objectName": "Stillwater Cave Entrance",
+      "targetMapId": "Stillwater Giants Cave",
+      "tileX": 2095,
+      "tileY": 2083,
+      "label": "Stillwater Giant's Cave"
+    },
+    "tr-044-arcanum1-024-fixed": {
+      "id": "tr-044-arcanum1-024-fixed",
+      "order": 44,
+      "sourcePathTokens": [],
+      "sourceBoxes": [
+        {
+          "mapId": "Stillwater Giants Cave",
+          "minX": 2091,
+          "maxX": 2099,
+          "minY": 2081,
+          "maxY": 2089
+        }
+      ],
+      "objectName": "Cave Exit",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 48133,
+      "tileY": 75986,
+      "label": "Stillwater — North Hills"
+    },
+    "tr-045-arcanum1-024-fixed": {
+      "id": "tr-045-arcanum1-024-fixed",
+      "order": 45,
+      "sourcePathTokens": ["82b7a6ddd445"],
+      "sourceBoxes": [
+        {
+          "mapId": "Qintarra",
+          "minX": 2032,
+          "maxX": 2032,
+          "minY": 2006,
+          "maxY": 2006
+        }
+      ],
+      "objectName": "Qintarra Exit Passage",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 42009,
+      "tileY": 98910,
+      "label": "Glimmering Forest — Qintarra Gate"
+    },
+    "tr-046-qintarra-queens-chambers": {
+      "id": "tr-046-qintarra-queens-chambers",
+      "order": 46,
+      "sourcePathTokens": ["4f4cbc942e7f"],
+      "sourceBoxes": [
+        {
+          "mapId": "Qintarra",
+          "minX": 2063,
+          "maxX": 2063,
+          "minY": 1974,
+          "maxY": 1974
+        }
+      ],
+      "objectName": "Queen's Chambers Door",
+      "targetMapId": "Qintarra-Queens Chambers",
+      "tileX": 99,
+      "tileY": 100,
+      "label": "Qintarra — The Silver Lady's Sanctuary"
+    },
+    "tr-047-qintarra": {
+      "id": "tr-047-qintarra",
+      "order": 47,
+      "sourcePathTokens": ["3a3ec634dd2f"],
+      "sourceBoxes": [
+        {
+          "mapId": "Qintarra-Queens Chambers",
+          "minX": 99,
+          "maxX": 99,
+          "minY": 102,
+          "maxY": 102
+        }
+      ],
+      "objectName": "Sanctuary Exit",
+      "targetMapId": "Qintarra",
+      "tileX": 2064,
+      "tileY": 1975,
+      "label": "Qintarra — Royal Platform"
+    },
+    "tr-048-t-sen-ang": {
+      "id": "tr-048-t-sen-ang",
+      "order": 48,
+      "sourcePathTokens": ["ae43f9d2ed8a"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 18912,
+          "maxX": 18912,
+          "minY": 96387,
+          "maxY": 96387
+        }
+      ],
+      "objectName": "T'sen-Ang Tree Lift",
+      "targetMapId": "T'sen-Ang",
+      "tileX": 2038,
+      "tileY": 2040,
+      "label": "T'sen-Ang — Dark Elf Treetop Walkways"
+    },
+    "tr-049-arcanum1-024-fixed": {
+      "id": "tr-049-arcanum1-024-fixed",
+      "order": 49,
+      "sourcePathTokens": ["2f8155e0c467", "fcb2930c3f9b"],
+      "sourceBoxes": [
+        {
+          "mapId": "T'sen-Ang",
+          "minX": 2038,
+          "maxX": 2038,
+          "minY": 2037,
+          "maxY": 2037
+        },
+        {
+          "mapId": "T'sen-Ang",
+          "minX": 2035,
+          "maxX": 2035,
+          "minY": 2033,
+          "maxY": 2033
+        }
+      ],
+      "objectName": "T'sen-Ang Forest Descent",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 18909,
+      "tileY": 96390,
+      "label": "Glimmering Forest — Beneath T'sen-Ang"
+    },
+    "tr-050-t-sen-ang": {
+      "id": "tr-050-t-sen-ang",
+      "order": 50,
+      "sourcePathTokens": ["96cd69a77646"],
+      "sourceBoxes": [
+        {
+          "mapId": "T'sen-Ang",
+          "minX": 2008,
+          "maxX": 2008,
+          "minY": 2006,
+          "maxY": 2006
+        }
+      ],
+      "objectName": "M'in Gorad's Chamber Door",
+      "targetMapId": "T'sen-Ang",
+      "tileX": 1955,
+      "tileY": 1939,
+      "label": "T'sen-Ang — M'in Gorad's Sanctum"
+    },
+    "tr-051-t-sen-ang": {
+      "id": "tr-051-t-sen-ang",
+      "order": 51,
+      "sourcePathTokens": ["90438db47cb7"],
+      "sourceBoxes": [
+        {
+          "mapId": "T'sen-Ang",
+          "minX": 1955,
+          "maxX": 1955,
+          "minY": 1942,
+          "maxY": 1942
+        }
+      ],
+      "objectName": "Sanctum Exit",
+      "targetMapId": "T'sen-Ang",
+      "tileX": 2008,
+      "tileY": 2007,
+      "label": "T'sen-Ang — Upper Canopy"
+    },
+    "tr-052-caladon-panarrii-temple": {
+      "id": "tr-052-caladon-panarrii-temple",
+      "order": 52,
+      "sourcePathTokens": ["9fc9ed9364da"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 116817,
+          "maxX": 116817,
+          "minY": 102645,
+          "maxY": 102645
+        }
+      ],
+      "objectName": "First Panarii Temple Entrance",
+      "targetMapId": "Caladon-Panarrii Temple",
+      "tileX": 96,
+      "tileY": 124,
+      "label": "Caladon — First Panarii Temple"
+    },
+    "tr-053-arcanum1-024-fixed": {
+      "id": "tr-053-arcanum1-024-fixed",
+      "order": 53,
+      "sourcePathTokens": ["eb047445768f"],
+      "sourceBoxes": [
+        {
+          "mapId": "Caladon-Panarrii Temple",
+          "minX": 96,
+          "maxX": 96,
+          "minY": 127,
+          "maxY": 127
+        }
+      ],
+      "objectName": "Temple Courtyard Exit",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 116816,
+      "tileY": 102647,
+      "label": "Caladon — Panarii Temple Courtyard"
+    },
+    "tr-054-caladon-panarrii-temple": {
+      "id": "tr-054-caladon-panarrii-temple",
+      "order": 54,
+      "sourcePathTokens": ["ed6e98d2d5e4"],
+      "sourceBoxes": [
+        {
+          "mapId": "Caladon-Panarrii Temple",
+          "minX": 94,
+          "maxX": 94,
+          "minY": 46,
+          "maxY": 46
+        }
+      ],
+      "objectName": "Catacomb Stairs Down",
+      "targetMapId": "Caladon-Panarrii Temple",
+      "tileX": 36,
+      "tileY": 129,
+      "label": "First Panarii Temple — Nasrudin's Crypt"
+    },
+    "tr-055-caladon-panarrii-temple": {
+      "id": "tr-055-caladon-panarrii-temple",
+      "order": 55,
+      "sourcePathTokens": ["2b5438854d98"],
+      "sourceBoxes": [
+        {
+          "mapId": "Caladon-Panarrii Temple",
+          "minX": 34,
+          "maxX": 34,
+          "minY": 130,
+          "maxY": 130
+        }
+      ],
+      "objectName": "Catacomb Stairs Up",
+      "targetMapId": "Caladon-Panarrii Temple",
+      "tileX": 93,
+      "tileY": 47,
+      "label": "First Panarii Temple — Inner Hall"
+    },
+    "tr-056-caladon-panarrii-temple": {
+      "id": "tr-056-caladon-panarrii-temple",
+      "order": 56,
+      "sourcePathTokens": ["a02455a874f8"],
+      "sourceBoxes": [
+        {
+          "mapId": "Caladon-Panarrii Temple",
+          "minX": 78,
+          "maxX": 78,
+          "minY": 62,
+          "maxY": 62
+        }
+      ],
+      "objectName": "High Priesthood Stairs",
+      "targetMapId": "Caladon-Panarrii Temple",
+      "tileX": 149,
+      "tileY": 117,
+      "label": "First Panarii Temple — K'an Hua's Sanctum"
+    },
+    "tr-057-caladon-panarrii-temple": {
+      "id": "tr-057-caladon-panarrii-temple",
+      "order": 57,
+      "sourcePathTokens": ["1691dd896c32"],
+      "sourceBoxes": [
+        {
+          "mapId": "Caladon-Panarrii Temple",
+          "minX": 146,
+          "maxX": 146,
+          "minY": 118,
+          "maxY": 118
+        }
+      ],
+      "objectName": "High Priesthood Exit",
+      "targetMapId": "Caladon-Panarrii Temple",
+      "tileX": 79,
+      "tileY": 61,
+      "label": "First Panarii Temple — Inner Hall"
+    },
+    "tr-058-mannox-s-hole": {
+      "id": "tr-058-mannox-s-hole",
+      "order": 58,
+      "sourcePathTokens": ["c2f688ff825b"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 96651,
+          "maxX": 96651,
+          "minY": 112027,
+          "maxY": 112027
+        }
+      ],
+      "objectName": "Mannox's Stone Vault",
+      "targetMapId": "Mannox's Hole",
+      "tileX": 89,
+      "tileY": 163,
+      "label": "Roseborough — Hidden Tomb of Saint Mannox"
+    },
+    "tr-059-arcanum1-024-fixed": {
+      "id": "tr-059-arcanum1-024-fixed",
+      "order": 59,
+      "sourcePathTokens": ["afc1b06ea7b1"],
+      "sourceBoxes": [
+        {
+          "mapId": "Mannox's Hole",
+          "minX": 90,
+          "maxX": 90,
+          "minY": 162,
+          "maxY": 162
+        }
+      ],
+      "objectName": "Vault Ladder Exit",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 96650,
+      "tileY": 112028,
+      "label": "Roseborough — Coastal Cliffs"
+    },
+    "tr-060-tulla-interior": {
+      "id": "tr-060-tulla-interior",
+      "order": 60,
+      "sourcePathTokens": ["13c1320e"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 31171,
+          "maxX": 31171,
+          "minY": 28376,
+          "maxY": 28376
+        }
+      ],
+      "objectName": "Tulla Sanctum Entrance",
+      "targetMapId": "Tulla Interior",
+      "tileX": 221,
+      "tileY": 507,
+      "label": "Tulla — Great Hall of the Mage-Masters"
+    },
+    "tr-061-arcanum1-024-fixed": {
+      "id": "tr-061-arcanum1-024-fixed",
+      "order": 61,
+      "sourcePathTokens": ["5d2d4e13e787"],
+      "sourceBoxes": [
+        {
+          "mapId": "Tulla Interior",
+          "minX": 221,
+          "maxX": 221,
+          "minY": 510,
+          "maxY": 510
+        }
+      ],
+      "objectName": "Tulla Courtyard Door",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 31171,
+      "tileY": 28378,
+      "label": "Tulla — Pelojian's Courtyard"
+    },
+    "tr-062-tulla-interior": {
+      "id": "tr-062-tulla-interior",
+      "order": 62,
+      "sourcePathTokens": ["be855ea13e72"],
+      "sourceBoxes": [
+        {
+          "mapId": "Tulla Interior",
+          "minX": 218,
+          "maxX": 218,
+          "minY": 282,
+          "maxY": 282
+        }
+      ],
+      "objectName": "Simeon Tor's Sanctum Door",
+      "targetMapId": "Tulla Interior",
+      "tileX": 218,
+      "tileY": 165,
+      "label": "Tulla — Master Simeon Tor's Sanctum"
+    },
+    "tr-063-tulla-interior": {
+      "id": "tr-063-tulla-interior",
+      "order": 63,
+      "sourcePathTokens": ["5225440e1abf"],
+      "sourceBoxes": [
+        {
+          "mapId": "Tulla Interior",
+          "minX": 219,
+          "maxX": 219,
+          "minY": 169,
+          "maxY": 169
+        }
+      ],
+      "objectName": "Sanctum Descent Door",
+      "targetMapId": "Tulla Interior",
+      "tileX": 217,
+      "tileY": 284,
+      "label": "Tulla — Hall of Divination"
+    },
+    "tr-064-arcanum1-024-fixed": {
+      "id": "tr-064-arcanum1-024-fixed",
+      "order": 64,
+      "sourcePathTokens": ["2fad5cf17e0d"],
+      "sourceBoxes": [
+        {
+          "mapId": "Tulla Interior",
+          "minX": 217,
+          "maxX": 217,
+          "minY": 156,
+          "maxY": 156
+        }
+      ],
+      "objectName": "Ring of Brodgar Teleporter",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 96793,
+      "tileY": 111985,
+      "label": "Ring of Brodgar — Standing Stones"
+    },
+    "tr-065-vendigroth-underground": {
+      "id": "tr-065-vendigroth-underground",
+      "order": 65,
+      "sourcePathTokens": ["90f1db7c2aeb"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 37486,
+          "maxX": 37486,
+          "minY": 19689,
+          "maxY": 19689
+        }
+      ],
+      "objectName": "Vendigroth Subterranean Entrance",
+      "targetMapId": "Vendigroth Underground",
+      "tileX": 2038,
+      "tileY": 2051,
+      "label": "Vendigroth Ruins — Underground Level 1"
+    },
+    "tr-066-arcanum1-024-fixed": {
+      "id": "tr-066-arcanum1-024-fixed",
+      "order": 66,
+      "sourcePathTokens": ["f2832b8292a1"],
+      "sourceBoxes": [
+        {
+          "mapId": "Vendigroth Underground",
+          "minX": 2038,
+          "maxX": 2038,
+          "minY": 2050,
+          "maxY": 2050
+        }
+      ],
+      "objectName": "Vendigroth Surface Stairs",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 37487,
+      "tileY": 19689,
+      "label": "Vendigroth Wastes — Surface Ruins"
+    },
+    "tr-067-vendigroth-underground": {
+      "id": "tr-067-vendigroth-underground",
+      "order": 67,
+      "sourcePathTokens": ["621771e8b4b9"],
+      "sourceBoxes": [
+        {
+          "mapId": "Vendigroth Underground",
+          "minX": 1982,
+          "maxX": 1982,
+          "minY": 2094,
+          "maxY": 2094
+        }
+      ],
+      "objectName": "Vendigroth Shaft Down (L2)",
+      "targetMapId": "Vendigroth Underground",
+      "tileX": 2033,
+      "tileY": 1951,
+      "label": "Vendigroth Underground — Level 2"
+    },
+    "tr-068-vendigroth-underground": {
+      "id": "tr-068-vendigroth-underground",
+      "order": 68,
+      "sourcePathTokens": ["845bf4588d9c"],
+      "sourceBoxes": [
+        {
+          "mapId": "Vendigroth Underground",
+          "minX": 2034,
+          "maxX": 2034,
+          "minY": 1950,
+          "maxY": 1950
+        }
+      ],
+      "objectName": "Vendigroth Shaft Up (L1)",
+      "targetMapId": "Vendigroth Underground",
+      "tileX": 1982,
+      "tileY": 2094,
+      "label": "Vendigroth Underground — Level 1"
+    },
+    "tr-069-vendigroth-underground": {
+      "id": "tr-069-vendigroth-underground",
+      "order": 69,
+      "sourcePathTokens": ["04ff3cfe1c12"],
+      "sourceBoxes": [
+        {
+          "mapId": "Vendigroth Underground",
+          "minX": 1998,
+          "maxX": 1998,
+          "minY": 1964,
+          "maxY": 1964
+        }
+      ],
+      "objectName": "Vendigroth Shaft Down (L3)",
+      "targetMapId": "Vendigroth Underground",
+      "tileX": 2032,
+      "tileY": 1803,
+      "label": "Vendigroth Underground — Level 3"
+    },
+    "tr-070-vendigroth-underground": {
+      "id": "tr-070-vendigroth-underground",
+      "order": 70,
+      "sourcePathTokens": ["a18b3b4d6c8b"],
+      "sourceBoxes": [
+        {
+          "mapId": "Vendigroth Underground",
+          "minX": 2032,
+          "maxX": 2032,
+          "minY": 1802,
+          "maxY": 1802
+        }
+      ],
+      "objectName": "Vendigroth Shaft Up (L2)",
+      "targetMapId": "Vendigroth Underground",
+      "tileX": 1998,
+      "tileY": 1963,
+      "label": "Vendigroth Underground — Level 2"
+    },
+    "tr-071-vendigroth-underground": {
+      "id": "tr-071-vendigroth-underground",
+      "order": 71,
+      "sourcePathTokens": ["3140188c8623"],
+      "sourceBoxes": [
+        {
+          "mapId": "Vendigroth Underground",
+          "minX": 1999,
+          "maxX": 1999,
+          "minY": 1878,
+          "maxY": 1878
+        }
+      ],
+      "objectName": "Vendigroth Shaft Down (L4)",
+      "targetMapId": "Vendigroth Underground",
+      "tileX": 1994,
+      "tileY": 1708,
+      "label": "Vendigroth Underground — Sunken City Plaza (Level 4)"
+    },
+    "tr-072-vendigroth-underground": {
+      "id": "tr-072-vendigroth-underground",
+      "order": 72,
+      "sourcePathTokens": ["78d7fe14c550"],
+      "sourceBoxes": [
+        {
+          "mapId": "Vendigroth Underground",
+          "minX": 1998,
+          "maxX": 1998,
+          "minY": 1708,
+          "maxY": 1708
+        }
+      ],
+      "objectName": "Vendigroth Shaft Up (L3)",
+      "targetMapId": "Vendigroth Underground",
+      "tileX": 1998,
+      "tileY": 1882,
+      "label": "Vendigroth Underground — Level 3"
+    },
+    "tr-073-vendigroth-underground": {
+      "id": "tr-073-vendigroth-underground",
+      "order": 73,
+      "sourcePathTokens": ["7a2dd63b4d6f"],
+      "sourceBoxes": [
+        {
+          "mapId": "Vendigroth Underground",
+          "minX": 2019,
+          "maxX": 2019,
+          "minY": 1697,
+          "maxY": 1697
+        }
+      ],
+      "objectName": "Vendigroth Great Laboratory Archway",
+      "targetMapId": "Vendigroth Underground",
+      "tileX": 2008,
+      "tileY": 1594,
+      "label": "Vendigroth Underground — Great Laboratory"
+    },
+    "tr-074-vendigroth-underground": {
+      "id": "tr-074-vendigroth-underground",
+      "order": 74,
+      "sourcePathTokens": ["b43230fbc42f", "1f9506436bf4"],
+      "sourceBoxes": [
+        {
+          "mapId": "Vendigroth Underground",
+          "minX": 2009,
+          "maxX": 2009,
+          "minY": 1598,
+          "maxY": 1598
+        },
+        {
+          "mapId": "Vendigroth Underground",
+          "minX": 2011,
+          "maxX": 2011,
+          "minY": 1602,
+          "maxY": 1602
+        }
+      ],
+      "objectName": "Vendigroth Plaza Exit",
+      "targetMapId": "Vendigroth Underground",
+      "tileX": 2020,
+      "tileY": 1700,
+      "label": "Vendigroth Underground — Sunken City Plaza"
+    },
+    "tr-075-vendigroth-underground": {
+      "id": "tr-075-vendigroth-underground",
+      "order": 75,
+      "sourcePathTokens": ["5050fc67f27d"],
+      "sourceBoxes": [
+        {
+          "mapId": "Vendigroth Underground",
+          "minX": 2007,
+          "maxX": 2007,
+          "minY": 1527,
+          "maxY": 1527
+        }
+      ],
+      "objectName": "Vendigroth Deep Vault Stairs",
+      "targetMapId": "Vendigroth Underground",
+      "tileX": 2042,
+      "tileY": 1444,
+      "label": "Vendigroth Underground — Bottom Vault (Level 5)"
+    },
+    "tr-076-vendigroth-underground": {
+      "id": "tr-076-vendigroth-underground",
+      "order": 76,
+      "sourcePathTokens": ["9f5769d1d66a"],
+      "sourceBoxes": [
+        {
+          "mapId": "Vendigroth Underground",
+          "minX": 2041,
+          "maxX": 2041,
+          "minY": 1446,
+          "maxY": 1446
+        }
+      ],
+      "objectName": "Vendigroth Laboratory Stairs Up",
+      "targetMapId": "Vendigroth Underground",
+      "tileX": 2008,
+      "tileY": 1530,
+      "label": "Vendigroth Underground — Great Laboratory"
+    },
+    "tr-077-void": {
+      "id": "tr-077-void",
+      "order": 77,
+      "sourcePathTokens": ["707ba1a90444", "9c428924b8af"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1185,
+          "maxX": 1185,
+          "minY": 1050,
+          "maxY": 1050
+        }
+      ],
+      "objectName": "Void Arrival Teleporter",
+      "targetMapId": "Void",
+      "tileX": 1049,
+      "tileY": 1049,
+      "label": "The Void — Central Nexus Island"
+    },
+    "tr-078-void": {
+      "id": "tr-078-void",
+      "order": 78,
+      "sourcePathTokens": ["70d8e714f470"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1046,
+          "maxX": 1046,
+          "minY": 1037,
+          "maxY": 1037
+        }
+      ],
+      "objectName": "Void Teleporter (Arronax's Prison)",
+      "targetMapId": "Void",
+      "tileX": 1126,
+      "tileY": 932,
+      "label": "The Void — Arronax's Prison Island"
+    },
+    "tr-079-void": {
+      "id": "tr-079-void",
+      "order": 79,
+      "sourcePathTokens": ["de10518c6144"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1037,
+          "maxX": 1037,
+          "minY": 1047,
+          "maxY": 1047
+        }
+      ],
+      "objectName": "Void Teleporter (Kryggird's Cave)",
+      "targetMapId": "Void",
+      "tileX": 996,
+      "tileY": 957,
+      "label": "The Void — Island of Kryggird's Falchion"
+    },
+    "tr-080-void": {
+      "id": "tr-080-void",
+      "order": 80,
+      "sourcePathTokens": ["8707d9c1006e"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1039,
+          "maxX": 1039,
+          "minY": 1055,
+          "maxY": 1055
+        }
+      ],
+      "objectName": "Void Teleporter (Kerghan's Castle)",
+      "targetMapId": "Void",
+      "tileX": 871,
+      "tileY": 1052,
+      "label": "The Void — Kerghan's Fortress Approach"
+    },
+    "tr-081-void": {
+      "id": "tr-081-void",
+      "order": 81,
+      "sourcePathTokens": ["b7e46c4b570a"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1050,
+          "maxX": 1050,
+          "minY": 1049,
+          "maxY": 1049
+        }
+      ],
+      "objectName": "Void Return Teleporter",
+      "targetMapId": "Void",
+      "tileX": 1180,
+      "tileY": 1055,
+      "label": "The Void — Arrival Island"
+    },
+    "tr-082-void": {
+      "id": "tr-082-void",
+      "order": 82,
+      "sourcePathTokens": ["8574bf7489ac", "dcb47089d72b"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1125,
+          "maxX": 1125,
+          "minY": 937,
+          "maxY": 937
+        },
+        {
+          "mapId": "Void",
+          "minX": 1124,
+          "maxX": 1124,
+          "minY": 933,
+          "maxY": 933
+        }
+      ],
+      "objectName": "Void Hub Return Teleporter",
+      "targetMapId": "Void",
+      "tileX": 1049,
+      "tileY": 1049,
+      "label": "The Void — Central Nexus Island"
+    },
+    "tr-083-void": {
+      "id": "tr-083-void",
+      "order": 83,
+      "sourcePathTokens": ["91c80a19c553"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 982,
+          "maxX": 982,
+          "minY": 937,
+          "maxY": 937
+        }
+      ],
+      "objectName": "Void Hub Return Teleporter",
+      "targetMapId": "Void",
+      "tileX": 1049,
+      "tileY": 1049,
+      "label": "The Void — Central Nexus Island"
+    },
+    "tr-084-void": {
+      "id": "tr-084-void",
+      "order": 84,
+      "sourcePathTokens": ["647eaa4c5efd"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 875,
+          "maxX": 875,
+          "minY": 1053,
+          "maxY": 1053
+        }
+      ],
+      "objectName": "Void Hub Return Teleporter",
+      "targetMapId": "Void",
+      "tileX": 1049,
+      "tileY": 1049,
+      "label": "The Void — Central Nexus Island"
+    },
+    "tr-085-void-arronax-s-interior": {
+      "id": "tr-085-void-arronax-s-interior",
+      "order": 85,
+      "sourcePathTokens": ["9e4198b75dcb"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1127,
+          "maxX": 1127,
+          "minY": 934,
+          "maxY": 934
+        }
+      ],
+      "objectName": "Arronax's Prison Entrance",
+      "targetMapId": "VOID - Arronax's Interior",
+      "tileX": 349,
+      "tileY": 361,
+      "label": "The Void — Arronax's Prison"
+    },
+    "tr-086-void": {
+      "id": "tr-086-void",
+      "order": 86,
+      "sourcePathTokens": ["505914775b8c", "947596ab0932"],
+      "sourceBoxes": [
+        {
+          "mapId": "VOID - Arronax's Interior",
+          "minX": 346,
+          "maxX": 346,
+          "minY": 364,
+          "maxY": 364
+        }
+      ],
+      "objectName": "Prison Exit Teleporter",
+      "targetMapId": "Void",
+      "tileX": 1126,
+      "tileY": 932,
+      "label": "The Void — Arronax's Prison Island"
+    },
+    "tr-087-void-cave-of-kriggyrd-s-falchion": {
+      "id": "tr-087-void-cave-of-kriggyrd-s-falchion",
+      "order": 87,
+      "sourcePathTokens": ["06cd41f7577c"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 997,
+          "maxX": 997,
+          "minY": 957,
+          "maxY": 957
+        }
+      ],
+      "objectName": "Cave of Kryggird's Falchion Entrance",
+      "targetMapId": "Void - Cave Of Kriggyrd's Falchion",
+      "tileX": 379,
+      "tileY": 435,
+      "label": "The Void — Cave of Kryggird's Falchion"
+    },
+    "tr-088-void": {
+      "id": "tr-088-void",
+      "order": 88,
+      "sourcePathTokens": ["3e3f162654e2"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void - Cave Of Kriggyrd's Falchion",
+          "minX": 379,
+          "maxX": 379,
+          "minY": 441,
+          "maxY": 441
+        }
+      ],
+      "objectName": "Cave Exit Passage",
+      "targetMapId": "Void",
+      "tileX": 996,
+      "tileY": 957,
+      "label": "The Void — Island of Kryggird's Falchion"
+    },
+    "tr-089-void-kerghans-castle": {
+      "id": "tr-089-void-kerghans-castle",
+      "order": 89,
+      "sourcePathTokens": ["4f54b2b27fe4"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 871,
+          "maxX": 871,
+          "minY": 1051,
+          "maxY": 1051
+        }
+      ],
+      "objectName": "Kerghan's Castle Gate",
+      "targetMapId": "VOID-Kerghans Castle",
+      "tileX": 93,
+      "tileY": 696,
+      "label": "The Void — Kerghan's Castle"
+    },
+    "tr-090-void": {
+      "id": "tr-090-void",
+      "order": 90,
+      "sourcePathTokens": ["41870d626309"],
+      "sourceBoxes": [
+        {
+          "mapId": "VOID-Kerghans Castle",
+          "minX": 94,
+          "maxX": 94,
+          "minY": 703,
+          "maxY": 703
+        }
+      ],
+      "objectName": "Castle Exterior Gate",
+      "targetMapId": "Void",
+      "tileX": 871,
+      "tileY": 1052,
+      "label": "The Void — Kerghan's Fortress Approach"
+    },
+    "tr-091-void-kerghans-castle": {
+      "id": "tr-091-void-kerghans-castle",
+      "order": 91,
+      "sourcePathTokens": ["f56f44fcbe35"],
+      "sourceBoxes": [
+        {
+          "mapId": "VOID-Kerghans Castle",
+          "minX": 93,
+          "maxX": 93,
+          "minY": 653,
+          "maxY": 653
+        }
+      ],
+      "objectName": "Stargate Chamber Teleporter",
+      "targetMapId": "VOID-Kerghans Castle",
+      "tileX": 96,
+      "tileY": 563,
+      "label": "Kerghan's Castle — Black Mountain Clan Stargate Chamber"
+    },
+    "tr-092-void-kerghans-castle": {
+      "id": "tr-092-void-kerghans-castle",
+      "order": 92,
+      "sourcePathTokens": ["6dd0d65fa66c"],
+      "sourceBoxes": [
+        {
+          "mapId": "VOID-Kerghans Castle",
+          "minX": 96,
+          "maxX": 96,
+          "minY": 565,
+          "maxY": 565
+        }
+      ],
+      "objectName": "Castle Entrance Teleporter",
+      "targetMapId": "VOID-Kerghans Castle",
+      "tileX": 93,
+      "tileY": 656,
+      "label": "Kerghan's Castle — Entrance Hall"
+    },
+    "tr-093-void-kerghans-castle": {
+      "id": "tr-093-void-kerghans-castle",
+      "order": 93,
+      "sourcePathTokens": ["5c3bdcbe36f4"],
+      "sourceBoxes": [
+        {
+          "mapId": "VOID-Kerghans Castle",
+          "minX": 106,
+          "maxX": 106,
+          "minY": 553,
+          "maxY": 553
+        }
+      ],
+      "objectName": "Upper Sanctum Teleporter",
+      "targetMapId": "VOID-Kerghans Castle",
+      "tileX": 73,
+      "tileY": 439,
+      "label": "Kerghan's Castle — Upper Sanctum Halls"
+    },
+    "tr-094-void-kerghans-castle": {
+      "id": "tr-094-void-kerghans-castle",
+      "order": 94,
+      "sourcePathTokens": ["5b52365f7f09"],
+      "sourceBoxes": [
+        {
+          "mapId": "VOID-Kerghans Castle",
+          "minX": 71,
+          "maxX": 71,
+          "minY": 439,
+          "maxY": 439
+        }
+      ],
+      "objectName": "Stargate Chamber Teleporter",
+      "targetMapId": "VOID-Kerghans Castle",
+      "tileX": 104,
+      "tileY": 553,
+      "label": "Kerghan's Castle — Black Mountain Clan Stargate Chamber"
+    },
+    "tr-095-void-kerghans-castle": {
+      "id": "tr-095-void-kerghans-castle",
+      "order": 95,
+      "sourcePathTokens": ["6498c7045b44", "0dc2c0e377af", "9f2d7e537e06"],
+      "sourceBoxes": [
+        {
+          "mapId": "VOID-Kerghans Castle",
+          "minX": 112,
+          "maxX": 112,
+          "minY": 428,
+          "maxY": 428
+        },
+        {
+          "mapId": "VOID-Kerghans Castle",
+          "minX": 122,
+          "maxX": 122,
+          "minY": 428,
+          "maxY": 428
+        }
+      ],
+      "objectName": "Kerghan's Sanctum Teleporter",
+      "targetMapId": "VOID-Kerghans Castle",
+      "tileX": 667,
+      "tileY": 96,
+      "label": "Kerghan's Castle — Inner Throne Sanctum"
+    },
+    "tr-096-void-kerghans-castle": {
+      "id": "tr-096-void-kerghans-castle",
+      "order": 96,
+      "sourcePathTokens": ["32ca989c68b1"],
+      "sourceBoxes": [
+        {
+          "mapId": "VOID-Kerghans Castle",
+          "minX": 667,
+          "maxX": 667,
+          "minY": 105,
+          "maxY": 105
+        }
+      ],
+      "objectName": "Castle Halls Teleporter",
+      "targetMapId": "VOID-Kerghans Castle",
+      "tileX": 109,
+      "tileY": 426,
+      "label": "Kerghan's Castle — Upper Sanctum Halls"
+    },
+    "tr-097-void": {
+      "id": "tr-097-void",
+      "order": 97,
+      "sourcePathTokens": ["fc50a52750aa"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1039,
+          "maxX": 1039,
+          "minY": 1039,
+          "maxY": 1039
+        }
+      ],
+      "objectName": "Void Teleporter (Gorgoth's Island)",
+      "targetMapId": "Void",
+      "tileX": 843,
+      "tileY": 942,
+      "label": "The Void — Gorgoth's Island"
+    },
+    "tr-098-void": {
+      "id": "tr-098-void",
+      "order": 98,
+      "sourcePathTokens": ["4a5619a642de", "7a55f814ab14"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 843,
+          "maxX": 843,
+          "minY": 942,
+          "maxY": 942
+        },
+        {
+          "mapId": "Void",
+          "minX": 876,
+          "maxX": 876,
+          "minY": 940,
+          "maxY": 940
+        }
+      ],
+      "objectName": "Void Hub Return Teleporter",
+      "targetMapId": "Void",
+      "tileX": 1049,
+      "tileY": 1049,
+      "label": "The Void — Central Nexus Island"
+    },
+    "tr-099-void": {
+      "id": "tr-099-void",
+      "order": 99,
+      "sourcePathTokens": ["70569ebd203a"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1056,
+          "maxX": 1056,
+          "minY": 1060,
+          "maxY": 1060
+        }
+      ],
+      "objectName": "Void Teleporter (Kraka-tur's Island)",
+      "targetMapId": "Void",
+      "tileX": 1060,
+      "tileY": 1173,
+      "label": "The Void — Kraka-tur's Island"
+    },
+    "tr-100-void": {
+      "id": "tr-100-void",
+      "order": 100,
+      "sourcePathTokens": ["4efb181dcd30", "8ad5f3e0808e"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1060,
+          "maxX": 1060,
+          "minY": 1173,
+          "maxY": 1173
+        },
+        {
+          "mapId": "Void",
+          "minX": 1048,
+          "maxX": 1048,
+          "minY": 1176,
+          "maxY": 1176
+        }
+      ],
+      "objectName": "Void Hub Return Teleporter",
+      "targetMapId": "Void",
+      "tileX": 1049,
+      "tileY": 1049,
+      "label": "The Void — Central Nexus Island"
+    },
+    "tr-101-void": {
+      "id": "tr-101-void",
+      "order": 101,
+      "sourcePathTokens": ["79041b21ae1c"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1047,
+          "maxX": 1047,
+          "minY": 1061,
+          "maxY": 1061
+        }
+      ],
+      "objectName": "Void Teleporter (Bane of Kree)",
+      "targetMapId": "Void",
+      "tileX": 865,
+      "tileY": 1167,
+      "label": "The Void — Island of the Bane of Kree"
+    },
+    "tr-102-void": {
+      "id": "tr-102-void",
+      "order": 102,
+      "sourcePathTokens": ["93add493689a", "40303339c138"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 865,
+          "maxX": 865,
+          "minY": 1167,
+          "maxY": 1167
+        },
+        {
+          "mapId": "Void",
+          "minX": 853,
+          "maxX": 853,
+          "minY": 1167,
+          "maxY": 1167
+        }
+      ],
+      "objectName": "Void Hub Return Teleporter",
+      "targetMapId": "Void",
+      "tileX": 1049,
+      "tileY": 1049,
+      "label": "The Void — Central Nexus Island"
+    },
+    "tr-103-void": {
+      "id": "tr-103-void",
+      "order": 103,
+      "sourcePathTokens": ["c9b3e995eb74"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1055,
+          "maxX": 1055,
+          "minY": 1038,
+          "maxY": 1038
+        }
+      ],
+      "objectName": "Void Teleporter (North Ridge)",
+      "targetMapId": "Void",
+      "tileX": 1100,
+      "tileY": 947,
+      "label": "The Void — North Ridge Island"
+    },
+    "tr-104-void": {
+      "id": "tr-104-void",
+      "order": 104,
+      "sourcePathTokens": ["409ca0796e9e", "2a39c19e4b84"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1100,
+          "maxX": 1100,
+          "minY": 947,
+          "maxY": 947
+        },
+        {
+          "mapId": "Void",
+          "minX": 1100,
+          "maxX": 1100,
+          "minY": 938,
+          "maxY": 938
+        }
+      ],
+      "objectName": "Void Hub Return Teleporter",
+      "targetMapId": "Void",
+      "tileX": 1049,
+      "tileY": 1049,
+      "label": "The Void — Central Nexus Island"
+    },
+    "tr-105-void": {
+      "id": "tr-105-void",
+      "order": 105,
+      "sourcePathTokens": ["4e8210564e86"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1062,
+          "maxX": 1062,
+          "minY": 1046,
+          "maxY": 1046
+        }
+      ],
+      "objectName": "Void Teleporter (Beast Hunting Grounds)",
+      "targetMapId": "Void",
+      "tileX": 1166,
+      "tileY": 1068,
+      "label": "The Void — Beast Hunting Grounds"
+    },
+    "tr-106-void": {
+      "id": "tr-106-void",
+      "order": 106,
+      "sourcePathTokens": ["83ddd1482778"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1166,
+          "maxX": 1166,
+          "minY": 1068,
+          "maxY": 1068
+        }
+      ],
+      "objectName": "Void Hub Return Teleporter",
+      "targetMapId": "Void",
+      "tileX": 1049,
+      "tileY": 1049,
+      "label": "The Void — Central Nexus Island"
+    },
+    "tr-107-void": {
+      "id": "tr-107-void",
+      "order": 107,
+      "sourcePathTokens": ["6776aef253a6"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1062,
+          "maxX": 1062,
+          "minY": 1055,
+          "maxY": 1055
+        }
+      ],
+      "objectName": "Void Teleporter (Eastern Ruins)",
+      "targetMapId": "Void",
+      "tileX": 1178,
+      "tileY": 1159,
+      "label": "The Void — Eastern Ruins Island"
+    },
+    "tr-108-void": {
+      "id": "tr-108-void",
+      "order": 108,
+      "sourcePathTokens": ["4f47fb707c8d", "67e839997853"],
+      "sourceBoxes": [
+        {
+          "mapId": "Void",
+          "minX": 1178,
+          "maxX": 1178,
+          "minY": 1159,
+          "maxY": 1159
+        },
+        {
+          "mapId": "Void",
+          "minX": 1165,
+          "maxX": 1165,
+          "minY": 1181,
+          "maxY": 1181
+        }
+      ],
+      "objectName": "Void Hub Return Teleporter",
+      "targetMapId": "Void",
+      "tileX": 1049,
+      "tileY": 1049,
+      "label": "The Void — Central Nexus Island"
+    },
+    "tr-109-dernholm-castle": {
+      "id": "tr-109-dernholm-castle",
+      "order": 109,
+      "sourcePathTokens": ["03fc5a269941", "685c7d9d4980", "6bb874b64d1d", "abe4b5abef9c"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 105618,
+          "maxX": 105621,
+          "minY": 79071,
+          "maxY": 79071,
+          "entityType": "Scenery"
+        }
+      ],
+      "objectName": "Dernholm Castle Entrance",
+      "targetMapId": "Dernholm-Castle",
+      "tileX": 225,
+      "tileY": 246,
+      "label": "Dernholm Castle — Royal Hall of King Praetor"
+    },
+    "tr-110-arcanum1-024-fixed": {
+      "id": "tr-110-arcanum1-024-fixed",
+      "order": 110,
+      "sourcePathTokens": ["cb579df3a120"],
+      "sourceBoxes": [
+        {
+          "mapId": "Dernholm-Castle",
+          "minX": 226,
+          "maxX": 226,
+          "minY": 250,
+          "maxY": 250
+        }
+      ],
+      "objectName": "Dernholm Castle Exit",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 105620,
+      "tileY": 79072,
+      "label": "Dernholm — Castle Courtyard"
+    },
+    "tr-111-dernholm-pits": {
+      "id": "tr-111-dernholm-pits",
+      "order": 111,
+      "sourcePathTokens": ["2361a2562721"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 105609,
+          "maxX": 105609,
+          "minY": 79027,
+          "maxY": 79027
+        }
+      ],
+      "objectName": "The Pits of Dernholm",
+      "targetMapId": "Dernholm Pits",
+      "tileX": 360,
+      "tileY": 414,
+      "label": "The Pits of Dernholm — Prison Cavern"
+    },
+    "tr-112-dernholm-pits": {
+      "id": "tr-112-dernholm-pits",
+      "order": 112,
+      "sourcePathTokens": ["672a8386d97d", "ff9639ba1b66"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 105433,
+          "maxX": 105433,
+          "minY": 79133,
+          "maxY": 79133
+        },
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 105433,
+          "maxX": 105433,
+          "minY": 79134,
+          "maxY": 79134
+        }
+      ],
+      "objectName": "Dernholm Cliff Tunnel",
+      "targetMapId": "Dernholm Pits",
+      "tileX": 279,
+      "tileY": 435,
+      "label": "The Pits of Dernholm — Escape Tunnel"
+    },
+    "tr-113-arcanum1-024-fixed": {
+      "id": "tr-113-arcanum1-024-fixed",
+      "order": 113,
+      "sourcePathTokens": ["435146b3e5a1", "506f0d55a9fa"],
+      "sourceBoxes": [
+        {
+          "mapId": "Dernholm Pits",
+          "minX": 358,
+          "maxX": 358,
+          "minY": 414,
+          "maxY": 414
+        }
+      ],
+      "objectName": "Pit Rope Ladder",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 105611,
+      "tileY": 79029,
+      "label": "Dernholm — Pit Rim"
+    },
+    "tr-114-arcanum1-024-fixed": {
+      "id": "tr-114-arcanum1-024-fixed",
+      "order": 114,
+      "sourcePathTokens": ["a0ecdd8819cb", "c6450e03d0c3"],
+      "sourceBoxes": [
+        {
+          "mapId": "Dernholm Pits",
+          "minX": 279,
+          "maxX": 279,
+          "minY": 433,
+          "maxY": 433
+        }
+      ],
+      "objectName": "Pit Escape Passage",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 105437,
+      "tileY": 79134,
+      "label": "Dernholm — Western Cliffs"
+    },
+    "tr-115-caladon-castle-main-floor": {
+      "id": "tr-115-caladon-castle-main-floor",
+      "order": 115,
+      "sourcePathTokens": ["3e9554c7-6bb1", "6a9d8ef5-6899", "e3d916f1-a8f4", "f4b0454e-004a"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 116893,
+          "maxX": 116896,
+          "minY": 102612,
+          "maxY": 102612,
+          "entityType": "Scenery"
+        }
+      ],
+      "objectName": "Castle Caladon Entrance",
+      "targetMapId": "Caladon-Castle Main Floor",
+      "tileX": 93,
+      "tileY": 502,
+      "label": "Castle Caladon — Royal Palace Hall"
+    },
+    "tr-116-arcanum1-024-fixed": {
+      "id": "tr-116-arcanum1-024-fixed",
+      "order": 116,
+      "sourcePathTokens": ["106d3628a197", "36d7e1ea5e53", "5992953ca46b", "6cf92c522997", "d64786eab8eb"],
+      "sourceBoxes": [
+        {
+          "mapId": "Caladon-Castle Main Floor",
+          "minX": 93,
+          "maxX": 96,
+          "minY": 506,
+          "maxY": 506
+        },
+        {
+          "mapId": "Caladon-Castle Main Floor",
+          "minX": 93,
+          "maxX": 96,
+          "minY": 507,
+          "maxY": 507
+        }
+      ],
+      "objectName": "Castle Caladon Exit",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 116894,
+      "tileY": 102613,
+      "label": "Caladon — Royal Palace Steps"
+    },
+    "tr-117-ashbury-haunted-castle": {
+      "id": "tr-117-ashbury-haunted-castle",
+      "order": 117,
+      "sourcePathTokens": ["04e7c7d35660", "31b5b1ecd93a", "88889bce3215", "bb263ea84853"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 62366,
+          "maxX": 62369,
+          "minY": 32231,
+          "maxY": 32231,
+          "entityType": "Scenery"
+        }
+      ],
+      "objectName": "Haunted Castle Entrance",
+      "targetMapId": "Ashbury Haunted Castle",
+      "tileX": 92,
+      "tileY": 376,
+      "label": "Ashbury Haunted Castle — Entrance Hall"
+    },
+    "tr-118-arcanum1-024-fixed": {
+      "id": "tr-118-arcanum1-024-fixed",
+      "order": 118,
+      "sourcePathTokens": ["3674793623d7", "3846fb9be4a2", "82276f1b1e28", "dbfea28d932f"],
+      "sourceBoxes": [
+        {
+          "mapId": "Ashbury Haunted Castle",
+          "minX": 92,
+          "maxX": 95,
+          "minY": 382,
+          "maxY": 382
+        }
+      ],
+      "objectName": "Haunted Castle Exit",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 62368,
+      "tileY": 32233,
+      "label": "Ashbury — Castle Courtyard"
+    },
+    "tr-119-ashbury-haunted-castle": {
+      "id": "tr-119-ashbury-haunted-castle",
+      "order": 119,
+      "sourcePathTokens": [],
+      "sourceBoxes": [
+        {
+          "mapId": "Ashbury Haunted Castle",
+          "minX": 66,
+          "maxX": 70,
+          "minY": 373,
+          "maxY": 378,
+          "entityType": "Scenery"
+        }
+      ],
+      "objectName": "Castle Stairs Up",
+      "targetMapId": "Ashbury Haunted Castle",
+      "tileX": 68,
+      "tileY": 120,
+      "label": "Ashbury Haunted Castle — Upper Gallery"
+    },
+    "tr-120-ashbury-haunted-castle": {
+      "id": "tr-120-ashbury-haunted-castle",
+      "order": 120,
+      "sourcePathTokens": [],
+      "sourceBoxes": [
+        {
+          "mapId": "Ashbury Haunted Castle",
+          "minX": 66,
+          "maxX": 70,
+          "minY": 118,
+          "maxY": 123,
+          "entityType": "Scenery"
+        }
+      ],
+      "objectName": "Castle Stairs Down",
+      "targetMapId": "Ashbury Haunted Castle",
+      "tileX": 68,
+      "tileY": 376,
+      "label": "Ashbury Haunted Castle — Entrance Hall"
+    },
+    "tr-121-ashbury-haunted-castle": {
+      "id": "tr-121-ashbury-haunted-castle",
+      "order": 121,
+      "sourcePathTokens": [],
+      "sourceBoxes": [
+        {
+          "mapId": "Ashbury Haunted Castle",
+          "minX": 114,
+          "maxX": 118,
+          "minY": 321,
+          "maxY": 327,
+          "entityType": "Scenery"
+        }
+      ],
+      "objectName": "Castle Crypt Stairs Down",
+      "targetMapId": "Ashbury Haunted Castle",
+      "tileX": 121,
+      "tileY": 196,
+      "label": "Ashbury Haunted Castle — Lorderdam's Crypt"
+    },
+    "tr-122-ashbury-haunted-castle": {
+      "id": "tr-122-ashbury-haunted-castle",
+      "order": 122,
+      "sourcePathTokens": [],
+      "sourceBoxes": [
+        {
+          "mapId": "Ashbury Haunted Castle",
+          "minX": 119,
+          "maxX": 124,
+          "minY": 193,
+          "maxY": 199,
+          "entityType": "Scenery"
+        }
+      ],
+      "objectName": "Castle Crypt Stairs Up",
+      "targetMapId": "Ashbury Haunted Castle",
+      "tileX": 116,
+      "tileY": 324,
+      "label": "Ashbury Haunted Castle — East Wing"
+    },
+    "tr-123-temple-of-the-derian-ka": {
+      "id": "tr-123-temple-of-the-derian-ka",
+      "order": 123,
+      "sourcePathTokens": ["62fa33662a94"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 58731,
+          "maxX": 58737,
+          "minY": 49710,
+          "maxY": 49716,
+          "entityType": "Scenery"
+        }
+      ],
+      "objectName": "Ancient Temple Entrance",
+      "targetMapId": "Temple of the Derian Ka",
+      "tileX": 340,
+      "tileY": 323,
+      "label": "Ancient Temple — Hall of the Derian-Ka"
+    },
+    "tr-124-arcanum1-024-fixed": {
+      "id": "tr-124-arcanum1-024-fixed",
+      "order": 124,
+      "sourcePathTokens": ["68982e5eda0a", "d5c538efc82e"],
+      "sourceBoxes": [
+        {
+          "mapId": "Temple of the Derian Ka",
+          "minX": 342,
+          "maxX": 342,
+          "minY": 322,
+          "maxY": 322
+        },
+        {
+          "mapId": "Temple of the Derian Ka",
+          "minX": 338,
+          "maxX": 338,
+          "minY": 325,
+          "maxY": 325
+        }
+      ],
+      "objectName": "Ancient Temple Exit",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 58716,
+      "tileY": 49689,
+      "label": "Ancient Temple — Ruined Courtyard"
+    },
+    "tr-125-dungeon-of-the-dragon-pool": {
+      "id": "tr-125-dungeon-of-the-dragon-pool",
+      "order": 125,
+      "sourcePathTokens": ["546aa826126f", "e20cba6ce581"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 50449,
+          "maxX": 50449,
+          "minY": 63570,
+          "maxY": 63570
+        },
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 50449,
+          "maxX": 50449,
+          "minY": 63571,
+          "maxY": 63571
+        }
+      ],
+      "objectName": "Dragon Pool Cavern Entrance",
+      "targetMapId": "Dungeon of the Dragon Pool",
+      "tileX": 327,
+      "tileY": 416,
+      "label": "Dungeon of the Dragon Pool — Upper Cavern"
+    },
+    "tr-126-arcanum1-024-fixed": {
+      "id": "tr-126-arcanum1-024-fixed",
+      "order": 126,
+      "sourcePathTokens": ["2ac9e9afcd2e"],
+      "sourceBoxes": [
+        {
+          "mapId": "Dungeon of the Dragon Pool",
+          "minX": 326,
+          "maxX": 326,
+          "minY": 416,
+          "maxY": 416
+        }
+      ],
+      "objectName": "Cavern Surface Exit",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 50452,
+      "tileY": 63571,
+      "label": "Grey Mountains — Dragon Pool Cavern Mouth"
+    },
+    "tr-127-dungeon-of-the-dragon-pool": {
+      "id": "tr-127-dungeon-of-the-dragon-pool",
+      "order": 127,
+      "sourcePathTokens": ["91b4231f8160"],
+      "sourceBoxes": [
+        {
+          "mapId": "Dungeon of the Dragon Pool",
+          "minX": 347,
+          "maxX": 347,
+          "minY": 334,
+          "maxY": 334
+        }
+      ],
+      "objectName": "Dragon Pool Descent",
+      "targetMapId": "Dungeon of the Dragon Pool",
+      "tileX": 331,
+      "tileY": 267,
+      "label": "Dungeon of the Dragon Pool — Sanctum of the Pool"
+    },
+    "tr-128-dungeon-of-the-dragon-pool": {
+      "id": "tr-128-dungeon-of-the-dragon-pool",
+      "order": 128,
+      "sourcePathTokens": ["4cec1998412c"],
+      "sourceBoxes": [
+        {
+          "mapId": "Dungeon of the Dragon Pool",
+          "minX": 331,
+          "maxX": 331,
+          "minY": 266,
+          "maxY": 266
+        }
+      ],
+      "objectName": "Dragon Pool Ascent",
+      "targetMapId": "Dungeon of the Dragon Pool",
+      "tileX": 347,
+      "tileY": 335,
+      "label": "Dungeon of the Dragon Pool — Upper Cavern"
+    },
+    "tr-129-vollingers-basement": {
+      "id": "tr-129-vollingers-basement",
+      "order": 129,
+      "sourcePathTokens": ["89f7b20967b2"],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 62743,
+          "maxX": 62743,
+          "minY": 78741,
+          "maxY": 78741
+        }
+      ],
+      "objectName": "Vollinger's Trap Door",
+      "targetMapId": "Vollingers Basement",
+      "tileX": 155,
+      "tileY": 163,
+      "label": "Vollinger's Basement"
+    },
+    "tr-130-arcanum1-024-fixed": {
+      "id": "tr-130-arcanum1-024-fixed",
+      "order": 130,
+      "sourcePathTokens": ["2c9a9500664f", "eca96aec00ed"],
+      "sourceBoxes": [
+        {
+          "mapId": "Vollingers Basement",
+          "minX": 154,
+          "maxX": 155,
+          "minY": 158,
+          "maxY": 160
+        }
+      ],
+      "objectName": "Basement Ladder",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 62744,
+      "tileY": 78738,
+      "label": "Vollinger's Meeting Place"
+    },
+    "tr-131-bessietoonesmine-fixed": {
+      "id": "tr-131-bessietoonesmine-fixed",
+      "order": 131,
+      "sourcePathTokens": [],
+      "sourceBoxes": [
+        {
+          "mapId": "Arcanum1-024-fixed",
+          "minX": 84093,
+          "maxX": 84099,
+          "minY": 90315,
+          "maxY": 90321,
+          "entityType": "Scenery"
+        }
+      ],
+      "objectName": "Bessie Toone's Mine Entrance",
+      "targetMapId": "BessieToonesMine-fixed",
+      "tileX": 124,
+      "tileY": 95,
+      "label": "Bessie Toone's Mine"
+    },
+    "tr-132-arcanum1-024-fixed": {
+      "id": "tr-132-arcanum1-024-fixed",
+      "order": 132,
+      "sourcePathTokens": [],
+      "sourceBoxes": [
+        {
+          "mapId": "BessieToonesMine-fixed",
+          "minX": 120,
+          "maxX": 128,
+          "minY": 91,
+          "maxY": 99,
+          "entityType": "Scenery"
+        }
+      ],
+      "objectName": "Mine Exit",
+      "targetMapId": "Arcanum1-024-fixed",
+      "tileX": 84096,
+      "tileY": 90318,
+      "label": "Shrouded Hills — Mine Entrance"
+    }
+  }
+}
