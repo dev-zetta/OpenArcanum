@@ -1254,6 +1254,8 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
         readonly distance: number
         readonly ent: Record<string, unknown>
         readonly tile: readonly [number, number]
+        readonly summonHandle?: SummonedAllyWorldRef
+        readonly summonDamage?: number
       }
     | {
         readonly id: string
@@ -1299,6 +1301,8 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
       distance: Math.hypot(sx - heroTile[0], sy - heroTile[1]),
       ent: h.entity,
       tile: [sx, sy],
+      summonHandle: h,
+      summonDamage: ally.attackDamage,
     })
   }
   for (const enemy of hostiles) {
@@ -1336,11 +1340,36 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
         continue
       }
 
-      const target = hostiles.find(h => !isEntityDead(h.ent, b) && Math.hypot(h.tile[0] - fx, h.tile[1] - fy) <= 3.5)
-      if (!target) continue
+      let nearestHostile: (typeof hostiles)[number] | null = null
+      let nearestDist = Infinity
+      for (const h of hostiles) {
+        if (isEntityDead(h.ent, b)) continue
+        const d = Math.hypot(h.tile[0] - fx, h.tile[1] - fy)
+        if (d < nearestDist) {
+          nearestHostile = h
+          nearestDist = d
+        }
+      }
+      if (!nearestHostile) continue
+      if (nearestDist > 3.5) {
+        const stepTile = computePursuitStepTile([fx, fy], nearestHostile.tile, 2)
+        if (stepTile[0] !== fx || stepTile[1] !== fy) {
+          stepEntityToTile(b, actor.ent, stepTile, 380)
+          b.pushLog(`${actor.name} advances toward ${nearestHostile.name}.`)
+        }
+        continue
+      }
+      const target = nearestHostile
       const dir = compassDirectionForDelta(target.tile[0] - fx, target.tile[1] - fy)
-      playTransientAnim(actor.ent, 'Attack', dir, 360)
-      const dmg = Math.max(4, 6 + b.computeCompanionWeaponBonus(actor.name).bonus)
+      if (actor.summonHandle) {
+        playSummonedAllyAttackAnim(actor.summonHandle, dir, 360)
+      } else {
+        playTransientAnim(actor.ent, 'Attack', dir, 360)
+      }
+      const dmg =
+        typeof actor.summonDamage === 'number'
+          ? Math.max(4, actor.summonDamage)
+          : Math.max(4, 6 + b.computeCompanionWeaponBonus(actor.name).bonus)
       let enemyStat = b.retailCombatStats.get(target.id)
       if (!enemyStat) {
         enemyStat = { hp: 16, maxHp: 16 }
@@ -1416,7 +1445,90 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
     }
 
     const tbRange = profile.role === 'melee' ? 3.2 : profile.attackRange
-    if (enemy.dist > tbRange) continue
+    // Turn-Based enemy targeting: check if a closer living summoned ally or recruited follower is in range
+    const rawDmg = Math.max(1, Math.min(9, Math.round((stat?.maxHp ?? 14) / 4)))
+    let tbSummonTarget: { ally: (typeof b.summonedAllies)[number]; handle: SummonedAllyWorldRef; dist: number } | null = null
+    for (const ally of b.summonedAllies) {
+      if (ally.hp <= 0) continue
+      const h = tbSummonHandles.get(ally.id)
+      if (!h) continue
+      const sDist = Math.hypot(h.baseLocation.x - enemy.tile[0], h.baseLocation.y - enemy.tile[1])
+      if (sDist <= tbRange && sDist < enemy.dist && (!tbSummonTarget || sDist < tbSummonTarget.dist)) {
+        tbSummonTarget = { ally, handle: h, dist: sDist }
+      }
+    }
+    if (tbSummonTarget) {
+      const sTile: readonly [number, number] = [
+        Math.round(tbSummonTarget.handle.baseLocation.x),
+        Math.round(tbSummonTarget.handle.baseLocation.y),
+      ]
+      playTransientAnim(enemy.ent, 'Attack', compassDirectionForDelta(sTile[0] - enemy.tile[0], sTile[1] - enemy.tile[1]), 380)
+      tbSummonTarget.ally.hp = Math.max(0, tbSummonTarget.ally.hp - rawDmg)
+      flashActorSprite(tbSummonTarget.handle.entity, 0xff4433, 180)
+      spawnImpactBurst(b, sTile[0], sTile[1], 'melee')
+      spawnFloatingCombatText(b, sTile[0], sTile[1], `-${rawDmg}`, 'enemy-hit')
+      if (tbSummonTarget.ally.hp <= 0) {
+        const deadAlly = tbSummonTarget.ally
+        const idx = b.summonedAllies.indexOf(deadAlly)
+        if (idx >= 0) b.summonedAllies.splice(idx, 1)
+        if (deadAlly.spellInstanceId) {
+          void b.dispatchGameplay('cancel-maintained-spell', { instanceId: deadAlly.spellInstanceId }).catch(() => {})
+        }
+        syncSummonedAllySprites(b)
+        b.pushLog(`${enemy.name} slays ${deadAlly.name} on its turn!`)
+      } else {
+        b.pushLog(`${enemy.name} strikes ${tbSummonTarget.ally.name} for ${rawDmg} dmg (${tbSummonTarget.ally.hp}/${tbSummonTarget.ally.maxHp} HP).`)
+      }
+      continue
+    }
+
+    let tbFollowerTarget: { name: string; ent: Record<string, unknown>; tile: readonly [number, number]; dist: number; stat: { hp: number; maxHp: number } } | null = null
+    for (const fName of b.recruitedNpcNames) {
+      const fStat = getRecruitedFollowerStat(b, fName)
+      if (fStat.hp <= 0) continue
+      const fEnt = b.recruitedFollowerEntities.get(fName)
+      const fLoc = (fEnt?.base as { location?: { x?: number; y?: number } } | undefined)?.location
+      if (!fEnt || !fLoc) continue
+      const fx = Math.round(fLoc.x ?? 0)
+      const fy = Math.round(fLoc.y ?? 0)
+      const fDist = Math.hypot(fx - enemy.tile[0], fy - enemy.tile[1])
+      if (fDist <= tbRange && fDist < enemy.dist && (!tbFollowerTarget || fDist < tbFollowerTarget.dist)) {
+        tbFollowerTarget = { name: fName, ent: fEnt, tile: [fx, fy], dist: fDist, stat: fStat }
+      }
+    }
+    if (tbFollowerTarget) {
+      playTransientAnim(enemy.ent, 'Attack', compassDirectionForDelta(tbFollowerTarget.tile[0] - enemy.tile[0], tbFollowerTarget.tile[1] - enemy.tile[1]), 380)
+      tbFollowerTarget.stat.hp = Math.max(0, tbFollowerTarget.stat.hp - rawDmg)
+      flashActorSprite(tbFollowerTarget.ent, 0xff4433, 180)
+      spawnImpactBurst(b, tbFollowerTarget.tile[0], tbFollowerTarget.tile[1], 'melee')
+      spawnFloatingCombatText(b, tbFollowerTarget.tile[0], tbFollowerTarget.tile[1], `-${rawDmg}`, 'enemy-hit')
+      if (tbFollowerTarget.stat.hp <= 0) {
+        const fVis = (
+          tbFollowerTarget.ent.visual as
+            | { classes?: { current?: { animation?: string; sprite?: { change?: (v: unknown) => Promise<void> } } } }
+            | undefined
+        )?.classes?.current
+        if (fVis) {
+          fVis.animation = 'FallDown'
+          void fVis.sprite?.change?.(fVis)?.catch?.(() => {})
+        }
+        b.pushLog(`${enemy.name} strikes down ${tbFollowerTarget.name} on its turn!`)
+      } else {
+        b.pushLog(`${enemy.name} strikes ${tbFollowerTarget.name} for ${rawDmg} dmg (${tbFollowerTarget.stat.hp}/${tbFollowerTarget.stat.maxHp} HP).`)
+      }
+      continue
+    }
+
+    if (enemy.dist > tbRange) {
+      const stepTile = computePursuitStepTile(enemy.tile, heroTile, 2)
+      if (stepTile[0] !== enemy.tile[0] || stepTile[1] !== enemy.tile[1]) {
+        const chaseDir = compassDirectionForDelta(stepTile[0] - enemy.tile[0], stepTile[1] - enemy.tile[1])
+        playTransientAnim(enemy.ent, 'Run', chaseDir, 420)
+        stepEntityToTile(b, enemy.ent, stepTile, 400)
+        b.pushLog(`${enemy.name} advances toward you on its turn.`)
+      }
+      continue
+    }
 
     const dir = compassDirectionForDelta(heroTile[0] - enemy.tile[0], heroTile[1] - enemy.tile[1])
     playTransientAnim(enemy.ent, 'Attack', dir, 380)
@@ -1432,7 +1544,6 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
       spawnProjectileTracer(b, enemy.tile, heroTile, tracerStyle)
     }
 
-    const rawDmg = Math.max(1, Math.min(9, Math.round((stat?.maxHp ?? 14) / 4)))
     const defRes = computeOraclePlayerDefense(
       rawDmg,
       estimatePlayerArmorDr(b),
