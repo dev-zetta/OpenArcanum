@@ -1216,6 +1216,7 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
   if (engagedInRealtimeCombat !== b.inCombatMusicActive) {
     b.inCombatMusicActive = engagedInRealtimeCombat
     b.syncAreaSoundScheme({ inCombat: engagedInRealtimeCombat })
+    b.syncPlayerEquipmentAppearance()
   }
 }
 

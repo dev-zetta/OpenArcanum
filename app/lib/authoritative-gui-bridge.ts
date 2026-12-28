@@ -766,6 +766,7 @@ export class AuthoritativeGuiBridge {
     mode: CombatModeKind,
   ): Promise<{ ok: boolean; mode: CombatModeKind; inTurnBasedCombat: boolean; ap: number; maxAp: number }> {
     await this.dispatchGameplay('set-combat-mode', { mode })
+    this.syncPlayerEquipmentAppearance()
     if (mode === 'realtime' && this.controller.viewModel.snapshot?.combat.active) {
       await this.dispatchGameplay('end-encounter')
     }
@@ -2390,6 +2391,7 @@ export class AuthoritativeGuiBridge {
     const current = this.controller.viewModel.combatMode
     const next = order[(order.indexOf(current) + 1) % order.length]!
     await this.dispatchGameplay('set-combat-mode', { mode: next })
+    this.syncPlayerEquipmentAppearance()
   }
 
   async triggerHotbarSlot(slotIndex: number): Promise<void> {

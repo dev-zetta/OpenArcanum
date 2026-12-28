@@ -107,11 +107,15 @@ export function syncPlayerEquipmentAppearance(b: AuthoritativeGuiBridge): void {
   const torsoItem = b.localEquippedSlots.get('torso') ?? nativeItems.find(i => i.equippedSlot === 'torso')
   const weaponItem = b.localEquippedSlots.get('weapon') ?? nativeItems.find(i => i.equippedSlot === 'weapon')
   const shieldItem = b.localEquippedSlots.get('shield') ?? nativeItems.find(i => i.equippedSlot === 'shield')
+  // Original Arcanum 1.0.7.4 parity: equipped weapons & shields stay sheathed (Unarmed idle pose)
+  // outside combat mode, and are drawn only when Combat Mode is active or engaged in combat.
+  const vm = b.controller.viewModel
+  const weaponDrawn = Boolean(vm.inTurnBasedCombat || vm.combatMode !== 'realtime' || b.inCombatMusicActive)
   clientAny.setLocalEquipmentAppearance({
     armor: resolveArmorAppearanceKey(torsoItem?.label),
     variant: 0,
-    weapon: resolveWeaponAppearanceKey(weaponItem?.label),
-    shield: shieldItem ? 'Shield' : 'None',
+    weapon: weaponDrawn ? resolveWeaponAppearanceKey(weaponItem?.label) : 'Unarmed',
+    shield: weaponDrawn && shieldItem ? 'Shield' : 'None',
   })
 }
 
