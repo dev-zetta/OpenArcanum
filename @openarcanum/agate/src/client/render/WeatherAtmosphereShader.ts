@@ -119,6 +119,13 @@ void main() {
     outRgb += vec3(0.72, 0.84, 0.98) * rainAlpha;
     outAlpha = clamp(outAlpha + rainAlpha, 0.0, 0.9);
 
+    // Wet-ground specular puddle sheen & raindrop ripple highlights
+    float puddleMask = smoothstep(0.56, 0.78, fbm(uv * vec2(7.5, 5.2)));
+    float ripple = sin(length(fract(uv * vec2(18.0, 12.0)) - 0.5) * 34.0 - uTime * 9.5) * 0.5 + 0.5;
+    float sheen = puddleMask * (0.07 + 0.05 * ripple) * (1.0 + isStorm * 0.4);
+    outRgb += vec3(0.62, 0.74, 0.92) * sheen;
+    outAlpha = clamp(outAlpha + sheen * 0.5, 0.0, 0.9);
+
     if (isStorm > 0.5) {
       float flashPhase = fract(uTime * 0.14);
       float bolt = smoothstep(0.0, 0.015, flashPhase) * (1.0 - smoothstep(0.015, 0.06, flashPhase));
@@ -134,6 +141,14 @@ void main() {
     float mist = clamp((m1 * 0.65 + m2 * 0.45) * 0.52, 0.0, 0.56);
     outRgb += vec3(0.66, 0.72, 0.76) * mist;
     outAlpha = clamp(outAlpha + mist, 0.0, 0.85);
+  }
+
+  // Subtle cinematic peripheral vignette when atmospheric tint is active
+  if (uTintColor.a > 0.05) {
+    vec2 centered = (uv - 0.5) * vec2(uAspect * 0.65, 1.0);
+    float vig = smoothstep(0.48, 0.96, length(centered)) * 0.16 * clamp(uTintColor.a * 2.5, 0.0, 1.0);
+    outRgb += vec3(0.01, 0.02, 0.05) * vig;
+    outAlpha = clamp(outAlpha + vig, 0.0, 0.92);
   }
 
   finalColor = vec4(outRgb, outAlpha);
@@ -261,6 +276,13 @@ fn mainFrag(@location(0) vUV: vec2<f32>) -> @location(0) vec4<f32> {
     outRgb = outRgb + vec3<f32>(0.72, 0.84, 0.98) * rainAlpha;
     outAlpha = clamp(outAlpha + rainAlpha, 0.0, 0.9);
 
+    // Wet-ground specular puddle sheen & raindrop ripple highlights
+    let puddleMask = smoothstep(0.56, 0.78, fbm(uv * vec2<f32>(7.5, 5.2)));
+    let ripple = sin(length(fract(uv * vec2<f32>(18.0, 12.0)) - vec2<f32>(0.5)) * 34.0 - uTime * 9.5) * 0.5 + 0.5;
+    let sheen = puddleMask * (0.07 + 0.05 * ripple) * (1.0 + isStorm * 0.4);
+    outRgb = outRgb + vec3<f32>(0.62, 0.74, 0.92) * sheen;
+    outAlpha = clamp(outAlpha + sheen * 0.5, 0.0, 0.9);
+
     if (isStorm > 0.5) {
       let flashPhase = fract(uTime * 0.14);
       let bolt = smoothstep(0.0, 0.015, flashPhase) * (1.0 - smoothstep(0.015, 0.06, flashPhase));
@@ -275,6 +297,14 @@ fn mainFrag(@location(0) vUV: vec2<f32>) -> @location(0) vec4<f32> {
     let mist = clamp((m1 * 0.65 + m2 * 0.45) * 0.52, 0.0, 0.56);
     outRgb = outRgb + vec3<f32>(0.66, 0.72, 0.76) * mist;
     outAlpha = clamp(outAlpha + mist, 0.0, 0.85);
+  }
+
+  // Subtle cinematic peripheral vignette when atmospheric tint is active
+  if (tint.a > 0.05) {
+    let centered = (uv - vec2<f32>(0.5)) * vec2<f32>(uAspect * 0.65, 1.0);
+    let vig = smoothstep(0.48, 0.96, length(centered)) * 0.16 * clamp(tint.a * 2.5, 0.0, 1.0);
+    outRgb = outRgb + vec3<f32>(0.01, 0.02, 0.05) * vig;
+    outAlpha = clamp(outAlpha + vig, 0.0, 0.92);
   }
 
   return vec4<f32>(outRgb, outAlpha);

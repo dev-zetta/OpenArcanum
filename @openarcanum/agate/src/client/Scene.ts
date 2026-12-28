@@ -34,6 +34,7 @@ import Light from './Light'
 import Sprite from './Sprite'
 import RoofLayer from './RoofLayer'
 import { SpellVfxManager } from './render/SpellVfxShaders'
+import { DynamicShadowLayer } from './render/DynamicShadowLayer'
 import {
   WeatherAtmosphereOverlay,
   type AtmospherePhaseKind,
@@ -224,6 +225,9 @@ export default class Scene {
   private authorityObjectLighting = false
   private authoritativeAmbient = false
   private dynamicWorldLighting = false
+  private lightingPreset: 'enhanced' | 'classic' = 'enhanced'
+  private dynamicShadowLayer: DynamicShadowLayer | null = null
+  private lastLightFlickerMs = 0
   private currentWorldHour = 10
   private currentWorldMinute = 0
   private currentWorldWeather: AtmosphereWeatherKind = 'clear'
@@ -233,12 +237,22 @@ export default class Scene {
   private dynamicLights: Array<{
     readonly handle: Light
     readonly mode: 'outdoor' | 'indoor' | 'night-lamp' | 'always-on'
+    readonly flickerMode: 'fire' | 'gas-lamp' | 'steady'
+    readonly phaseSeed: number
     readonly baseRgb: readonly [number, number, number]
     readonly dark: boolean
     readonly flameSprite?: Sprite
     readonly location: readonly [number, number]
     readonly offset: readonly [number, number]
     enabled: boolean
+  }> = []
+  private transientLights: Array<{
+    readonly handle: Light
+    readonly baseRgb: readonly [number, number, number]
+    readonly location: readonly [number, number]
+    readonly offset: readonly [number, number]
+    readonly startedAtMs: number
+    readonly durationMs: number
   }> = []
   private positionPresentationOwned = false
   private positionCameraAnchor: Readonly<{ mapId: string; location: readonly [number, number] }> | null = null
@@ -433,6 +447,7 @@ export default class Scene {
       this.roofLayer?.refreshPosition(player.base.location)
       this.refreshWallOcclusion(player.base.location)
     }
+    this.updateEnhancedVisualEffects(time)
     this.renderer.update(time, delta)
   }
 
@@ -1030,6 +1045,7 @@ export default class Scene {
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
     this.dynamicLights = []
+    this.transientLights = []
     this.dynamicWorldLighting = false
     this.lastWorldClockLightingKey = ''
     this.activeMap = map
@@ -1037,6 +1053,11 @@ export default class Scene {
       map.rootGroup = this.newGroup()
       map.litGroup = this.newGroup(map.rootGroup)
       map.tileGroup = this.newGroup(map.litGroup)
+      if (!this.dynamicShadowLayer || this.dynamicShadowLayer.container.destroyed) {
+        this.dynamicShadowLayer = new DynamicShadowLayer()
+      }
+      this.dynamicShadowLayer.setEnabled(this.lightingPreset === 'enhanced' && !this.authoritativeAmbient)
+      map.litGroup.addChild(this.dynamicShadowLayer.container)
       map.objectGroup = this.newGroup(map.litGroup)
       if (
         this.roofOcclusionContent &&
@@ -1278,6 +1299,8 @@ export default class Scene {
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
     this.dynamicLights = []
+    this.transientLights = []
+    this.dynamicShadowLayer?.clear()
     this.dynamicWorldLighting = false
     this.lastWorldClockLightingKey = ''
     this.lastDualAmbientPair = undefined
@@ -1643,6 +1666,8 @@ export default class Scene {
             this.dynamicLights.push({
               handle,
               mode,
+              flickerMode: mode === 'night-lamp' ? 'gas-lamp' : 'steady',
+              phaseSeed: (lx * 13.7 + ly * 7.3) % 62.83,
               baseRgb: rawRgb,
               dark: false,
               location: [lx, ly],
@@ -1708,9 +1733,13 @@ export default class Scene {
               radialTex,
               { x: 128, y: 128 },
             )
+            const flickerMode: 'fire' | 'gas-lamp' | 'steady' =
+              /TorchFlame|CampFire|Brazier|FirePit|CandleStand/i.test(rp) ? 'fire' : 'gas-lamp'
             this.dynamicLights.push({
               handle,
               mode,
+              flickerMode,
+              phaseSeed: (loc.x * 17.3 + loc.y * 11.1) % 62.83,
               baseRgb,
               dark: false,
               flameSprite: isFlameOverlay ? cur?.sprite : undefined,
@@ -1797,8 +1826,181 @@ export default class Scene {
     this.syncInstancedGroundLighting()
   }
 
+  setLightingPreset(preset: 'enhanced' | 'classic'): void {
+    this.lightingPreset = preset === 'classic' ? 'classic' : 'enhanced'
+    this.dynamicShadowLayer?.setEnabled(this.lightingPreset === 'enhanced' && !this.authoritativeAmbient)
+  }
+
+  getLightingPreset(): 'enhanced' | 'classic' {
+    return this.lightingPreset
+  }
+
+  /**
+   * Spawns a brief additive dynamic point light on `LightLayer` for spell impacts,
+   * fireballs, lightning bolts, healing bursts, and firearm muzzle flashes.
+   */
+  spawnTransientPointLight(options: {
+    readonly tileX: number
+    readonly tileY: number
+    readonly rgb: readonly [number, number, number]
+    readonly durationMs?: number
+    readonly offsetY?: number
+  }): void {
+    if (this.lightingPreset !== 'enhanced' || this.authoritativeAmbient) return
+    if (!this.lightLayer || this.lightLayer.destroyed) return
+    if (this.transientLights.length >= 16) return
+    const radialTex = this.getRadialLightTexture()
+    if (!radialTex) return
+    const durationMs = Math.max(120, Math.min(2000, Math.round(options.durationMs ?? 450)))
+    const location: readonly [number, number] = [options.tileX, options.tileY]
+    const offset: readonly [number, number] = [0, options.offsetY ?? -24]
+    const baseRgb: readonly [number, number, number] = [
+      Math.max(0, Math.min(255, Math.round(options.rgb[0]))),
+      Math.max(0, Math.min(255, Math.round(options.rgb[1]))),
+      Math.max(0, Math.min(255, Math.round(options.rgb[2]))),
+    ]
+    try {
+      const handle = this.lightLayer.createLight(
+        {
+          location: [...location],
+          offset: [...offset],
+          rgb: [...baseRgb],
+          enabled: true,
+          dark: false,
+        },
+        radialTex,
+        { x: 128, y: 128 },
+      )
+      this.transientLights.push({
+        handle,
+        baseRgb,
+        location,
+        offset,
+        startedAtMs: performance.now(),
+        durationMs,
+      })
+      this.lightLayer.update()
+    } catch {
+      // Ignore transient light errors if layer is clearing
+    }
+  }
+
+  private updateEnhancedVisualEffects(timeMs: number): void {
+    if (this.authoritativeAmbient || !this.activeMap) return
+    const enhanced = this.lightingPreset === 'enhanced'
+
+    // 1. Update dynamic time-of-day sprite cast shadows
+    if (this.dynamicShadowLayer) {
+      this.dynamicShadowLayer.setEnabled(enhanced)
+      if (enhanced) {
+        const playerIso = (
+          this.client.player?.visual?.classes?.current as { sprite?: Sprite } | undefined
+        )?.sprite?.iso
+        const pLoc = this.client.player?.base?.location
+        const centerX =
+          playerIso && !playerIso.destroyed && Number.isFinite(playerIso.position.x)
+            ? playerIso.position.x
+            : pLoc
+              ? (pLoc.x - pLoc.y) * 40
+              : (this.renderer?.viewport?.center?.x ?? 0)
+        const centerY =
+          playerIso && !playerIso.destroyed && Number.isFinite(playerIso.position.y)
+            ? playerIso.position.y
+            : pLoc
+              ? (pLoc.x + pLoc.y) * 20
+              : (this.renderer?.viewport?.center?.y ?? 0)
+        this.dynamicShadowLayer.update({
+          entities: this.client.world?.entityManager?.entities?.values(),
+          map: this.activeMap,
+          centerWorldX: centerX,
+          centerWorldY: centerY,
+          hour: this.currentWorldHour,
+          minute: this.currentWorldMinute,
+          weather: this.currentWorldWeather,
+          isUnderground: this.currentWorldUnderground,
+        })
+      }
+    }
+
+    // 2. Animate flickering fire/gas lights & fading transient spell lights (~20 Hz)
+    if (!enhanced || !this.lightLayer || this.lightLayer.destroyed) return
+    const nowMs = Number.isFinite(timeMs) && timeMs > 0 ? timeMs : performance.now()
+    if (nowMs - this.lastLightFlickerMs < 50 && this.transientLights.length === 0) return
+    this.lastLightFlickerMs = nowMs
+
+    let dirty = false
+    const tSec = nowMs * 0.001
+
+    for (const entry of this.dynamicLights) {
+      if (!entry.enabled || entry.flickerMode === 'steady') continue
+      const wave =
+        entry.flickerMode === 'fire'
+          ? 0.92 + 0.09 * Math.sin(tSec * 9.7 + entry.phaseSeed) * Math.cos(tSec * 5.3 + entry.phaseSeed * 0.7)
+          : 0.98 + 0.035 * Math.sin(tSec * 4.1 + entry.phaseSeed)
+      const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)))
+      try {
+        entry.handle.update({
+          location: [...entry.location],
+          offset: [...entry.offset],
+          rgb: [
+            clamp(entry.baseRgb[0] * wave),
+            clamp(entry.baseRgb[1] * wave),
+            clamp(entry.baseRgb[2] * (entry.flickerMode === 'fire' ? wave * 0.96 : wave)),
+          ],
+          enabled: true,
+          dark: entry.dark,
+        })
+        dirty = true
+      } catch {
+        // Skip retired light handle
+      }
+    }
+
+    if (this.transientLights.length > 0) {
+      const perfNow = performance.now()
+      for (let i = this.transientLights.length - 1; i >= 0; i--) {
+        const tl = this.transientLights[i]!
+        const progress = (perfNow - tl.startedAtMs) / tl.durationMs
+        if (progress >= 1) {
+          try {
+            tl.handle.remove()
+          } catch {
+            // Already removed
+          }
+          this.transientLights.splice(i, 1)
+          dirty = true
+          continue
+        }
+        const falloff = (1 - progress) * (1 - progress)
+        try {
+          tl.handle.update({
+            location: [...tl.location],
+            offset: [...tl.offset],
+            rgb: [
+              Math.round(tl.baseRgb[0] * falloff),
+              Math.round(tl.baseRgb[1] * falloff),
+              Math.round(tl.baseRgb[2] * falloff),
+            ],
+            enabled: true,
+            dark: false,
+          })
+          dirty = true
+        } catch {
+          this.transientLights.splice(i, 1)
+        }
+      }
+    }
+
+    if (dirty) {
+      this.lightLayer.update()
+    }
+  }
+
   getDynamicLightingDiagnostics(): {
     readonly active: boolean
+    readonly lightingPreset: 'enhanced' | 'classic'
+    readonly activeShadows: number
+    readonly transientLights: number
     readonly hour: number
     readonly minute: number
     readonly weather: AtmosphereWeatherKind
@@ -1818,6 +2020,9 @@ export default class Scene {
     const nightLamps = this.dynamicLights.filter(l => l.mode === 'night-lamp')
     return {
       active: Boolean(this.lightLayer && !this.lightLayer.destroyed && this.dynamicWorldLighting),
+      lightingPreset: this.lightingPreset,
+      activeShadows: this.dynamicShadowLayer?.getActiveShadowCount() ?? 0,
+      transientLights: this.transientLights.length,
       hour: this.currentWorldHour,
       minute: this.currentWorldMinute,
       weather: this.currentWorldWeather,

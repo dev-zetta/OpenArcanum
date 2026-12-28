@@ -273,6 +273,28 @@ export function spawnProjectileTracer(
     }
     const [cA, cB, thick] = palette[style]
     gpu.spawnProjectile(fx, fy, tx, ty, cA, cB, style === 'firearm' ? 190 : 280, thick)
+    if (style === 'firearm' || style === 'fire' || style === 'arcane') {
+      const sceneAny = (
+        b.client as unknown as {
+          scene?: {
+            spawnTransientPointLight?: (opts: {
+              tileX: number
+              tileY: number
+              rgb: readonly [number, number, number]
+              durationMs?: number
+            }) => void
+          }
+        }
+      ).scene
+      const flashRgb: readonly [number, number, number] =
+        style === 'arcane' ? [120, 195, 255] : style === 'fire' ? [255, 130, 45] : [255, 225, 140]
+      sceneAny?.spawnTransientPointLight?.({
+        tileX: fromTile[0],
+        tileY: fromTile[1],
+        rgb: flashRgb,
+        durationMs: style === 'firearm' ? 200 : 320,
+      })
+    }
     return
   }
   const layer = ensureVfxLayer()
@@ -365,6 +387,32 @@ export function spawnImpactBurst(
     }
     const [cA, cB, rad, arch] = colors[kind]
     gpu.spawnBurst(wx, wy, rad, cA, cB, kind === 'fire' ? 620 : 480, arch)
+    const sceneAny = (
+      b.client as unknown as {
+        scene?: {
+          spawnTransientPointLight?: (opts: {
+            tileX: number
+            tileY: number
+            rgb: readonly [number, number, number]
+            durationMs?: number
+          }) => void
+        }
+      }
+    ).scene
+    const lightRgb: readonly [number, number, number] =
+      kind === 'fire'
+        ? [255, 128, 38]
+        : kind === 'arcane'
+          ? [110, 195, 255]
+          : kind === 'heal'
+            ? [120, 255, 175]
+            : [255, 210, 130]
+    sceneAny?.spawnTransientPointLight?.({
+      tileX,
+      tileY,
+      rgb: lightRgb,
+      durationMs: kind === 'fire' ? 540 : 420,
+    })
     return
   }
   const layer = ensureVfxLayer()
