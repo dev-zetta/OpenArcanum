@@ -831,26 +831,53 @@ export function executeCoreCharacterCommand(
         Array.isArray(raw.enemyIds) && raw.enemyIds.every(e => typeof e === 'string')
           ? (raw.enemyIds as string[])
           : ['sparring-opponent']
+      const enemySpeedMap =
+        raw.enemySpeeds && typeof raw.enemySpeeds === 'object'
+          ? (raw.enemySpeeds as Readonly<Record<string, unknown>>)
+          : null
       const combatants = [
         ...ctx.activePlayerIds.map(pid => {
           const p = rt.actorStates.ensureActor(pid)
+          const carriedWeight = (p.inventory ?? []).reduce(
+            (sum, it) => sum + Math.max(0, it.weight ?? 0) * Math.max(1, it.quantity ?? 1),
+            0,
+          )
+          const loco = computeRuntimeLocomotionMetrics({
+            dexterity: p.attributes.dexterity ?? 8,
+            strength: p.attributes.strength ?? 8,
+            carriedWeight,
+            raceOrSpecies: p.race,
+            fatiguePoints: p.fatiguePoints,
+            unconscious: p.unconscious,
+            prowling: p.prowling,
+            prowlTraining: p.skills?.prowling?.training ?? 'none',
+            maintainedSpellIds: (p.maintainedSpells ?? []).map(ms => String(ms.spellId)),
+            equippedItemNames: (p.inventory ?? []).map(it => it.name),
+          })
           return {
             actorId: pid,
-            speed: Math.max(4, p.attributes.dexterity ?? 8),
+            speed: Math.max(1, loco.effectiveSpeed),
             dexterity: p.attributes.dexterity ?? 8,
             fatigue: p.fatiguePoints,
             maxFatigue: p.maxFatigue,
             isPlayer: true,
           }
         }),
-        ...enemyIds.map(eid => ({
-          actorId: eid,
-          speed: 7,
-          dexterity: 7,
-          fatigue: 35,
-          maxFatigue: 35,
-          isPlayer: false,
-        })),
+        ...enemyIds.map(eid => {
+          const rawEnemySpd = enemySpeedMap?.[eid]
+          const enemySpd =
+            typeof rawEnemySpd === 'number' && Number.isFinite(rawEnemySpd)
+              ? Math.max(1, Math.min(60, Math.round(rawEnemySpd)))
+              : 8
+          return {
+            actorId: eid,
+            speed: enemySpd,
+            dexterity: enemySpd,
+            fatigue: 35,
+            maxFatigue: 35,
+            isPlayer: false,
+          }
+        }),
       ]
       rt._combatScheduler.startEncounter(combatants, ctx.nowMs)
       rt._touched = true

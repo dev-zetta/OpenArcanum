@@ -248,6 +248,18 @@ test('WorldClock enforces co-op ready-check resting, danger blocking, shop hours
   assert.equal(confirmed.calendar.day, 2)
   assert.equal(confirmed.calendar.hour, 7)
 
+  // Multi-hour explicit sleep choices (2h / 4h / 8h) advance exact requested hours
+  const soloClock = new worldMod.WorldClockAndRestService('singleplayer', 1, 9, 0)
+  const rest4 = soloClock.requestRest({
+    actorId: '0',
+    kind: '4-hours',
+    hostilesNearby: false,
+    affectedPlayerActorIds: ['0'],
+  })
+  assert.equal(rest4.executed, true)
+  assert.equal(rest4.hoursAdvanced, 4)
+  assert.equal(rest4.calendar.hour, 13)
+
   const persistent = new worldMod.WorldClockAndRestService('persistent-continuous')
   assert.throws(
     () =>

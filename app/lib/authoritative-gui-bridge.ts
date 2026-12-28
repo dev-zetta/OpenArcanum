@@ -907,10 +907,13 @@ export class AuthoritativeGuiBridge {
   }
 
   async toggleProwl(desired?: boolean): Promise<{ ok: boolean; prowling: boolean; fateUsed: boolean }> {
-    const hostile = this.findNearbyLivingHostile(10)
+    const wasProwling = Boolean(this.controller.viewModel.snapshot?.actor.prowling)
+    const wantEnable = typeof desired === 'boolean' ? desired : !wasProwling
+    const hostile = wantEnable ? this.findNearbyLivingHostile(10) : null
     const res = (await this.dispatchGameplay('toggle-prowl', {
-      ...(typeof desired === 'boolean' ? { enabled: desired } : {}),
-      observerPerception: hostile ? 10 : 6,
+      enabled: wantEnable,
+      hostileNearby: Boolean(hostile),
+      observerPerception: hostile ? 10 : 0,
       roll: hostile ? 25 : 10,
     })) as { prowling?: boolean; fateUsed?: boolean } | null
     const prowling = Boolean(res?.prowling ?? this.controller.viewModel.snapshot?.actor.prowling)
@@ -919,7 +922,9 @@ export class AuthoritativeGuiBridge {
     this.pushLog(
       prowling
         ? `Entered stealth (Prowling — hidden in shadow${fateUsed ? ', Fate Point: Force Prowl!' : ''}).`
-        : 'Exited stealth.',
+        : wantEnable && hostile
+          ? `Failed to enter Prowling — spotted by ${hostile.name}!`
+          : 'Exited stealth.',
     )
     this.scheduleSync(0)
     return { ok: true, prowling, fateUsed }

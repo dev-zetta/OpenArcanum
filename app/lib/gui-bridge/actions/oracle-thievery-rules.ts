@@ -120,7 +120,10 @@ export interface OracleProwlMovementResult {
 }
 
 /**
- * Evaluates authentic Arcanum Prowling training perks (Apprentice/Expert/Master).
+ * Evaluates authentic Arcanum Prowling training perks (Apprentice/Expert/Master, 0x42EDC0):
+ * - Apprentice removes the +15 lit-area penalty.
+ * - Expert/Master restores full Walk gait speed (`1.0x`).
+ * - Master allows Running while remaining concealed (`allowedWhileRunning: true`).
  */
 export function evaluateOracleProwlMovement(
   training: SkillTrainingTier,
@@ -129,7 +132,7 @@ export function evaluateOracleProwlMovement(
   const lightingPenalty = isLitArea && training === 'none' ? 15 : 0
   const speedMultiplier = training === 'expert' || training === 'master' ? 1.0 : 0.65
   return {
-    allowedWhileRunning: false,
+    allowedWhileRunning: training === 'master',
     lightingPenalty,
     speedMultiplier,
     spriteAlpha: 0.52,

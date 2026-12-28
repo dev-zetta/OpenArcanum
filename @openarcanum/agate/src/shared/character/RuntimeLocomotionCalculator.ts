@@ -523,3 +523,43 @@ export function computePathAverageStepEuclidean(path: readonly (readonly [number
   }
   return sum / segs
 }
+
+/**
+ * Exact `0x004B7C30` Action Point cost from effective weapon speed (`1..30+`).
+ */
+export function computeOriginalWeaponApCost(weaponSpeed: number): number {
+  const spd = Math.trunc(Number.isFinite(weaponSpeed) ? weaponSpeed : 10)
+  return spd < 21 ? Math.max(1, 8 - Math.trunc(spd / 3)) : spd < 25 ? 2 : 1
+}
+
+/**
+ * Exact `0x004B0740` (`stat 12`) derived Heal Rate from Constitution (`1..6`).
+ */
+export function computeOriginalHealRate(constitution: number): number {
+  const cn = Math.max(1, Math.min(40, Math.trunc(Number.isFinite(constitution) ? constitution : 8)))
+  return Math.max(1, Math.min(6, Math.trunc((cn + 1) / 3)))
+}
+
+/**
+ * Scales real-time attack cadence (`ms` between swings) using `0x00432700` + `0x0042EE90` + `0x00437990`:
+ *  - Critter `STAT_SPEED` scales playback FPS around baseline Speed `8` (`17` FPS -> `1.0x`,
+ *    Speed `20` -> `~0.68x`, Speed `30` -> `~0.57x`, Speed `4` -> `~1.55x`).
+ *  - Optional `weaponSpeed` (`0x00465CF0`, baseline `10`) adjusts per-frame interval by `-(weaponSpeed - 10) * 10 ms`.
+ *  - `Slow` doubles the effective swing interval (`0x0042EE90`).
+ */
+export function computeRuntimeAttackCadenceMs(input: {
+  readonly effectiveSpeed: number
+  readonly baseSwingMs: number
+  readonly weaponSpeed?: number
+  readonly slowed?: boolean
+}): number {
+  const baseMs = Math.max(220, Math.round(Number.isFinite(input.baseSwingMs) ? input.baseSwingMs : 950))
+  const fps = computeOriginalCritterMoveFps(input.effectiveSpeed, 'walk', false)
+  let scaled = Math.round(baseMs * (17 / Math.max(4, fps)))
+  if (typeof input.weaponSpeed === 'number' && Number.isFinite(input.weaponSpeed)) {
+    // ~10 frames per Attack clip -> -(weaponSpeed - 10) * 10ms per frame * ~3.5 effective recovery weight
+    scaled -= Math.round((Math.trunc(input.weaponSpeed) - 10) * 25)
+  }
+  if (input.slowed) scaled *= 2
+  return Math.max(220, Math.min(3600, scaled))
+}

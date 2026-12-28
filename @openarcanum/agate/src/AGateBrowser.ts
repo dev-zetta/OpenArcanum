@@ -298,7 +298,10 @@ export {
 export {
   classifyRuntimeEncumbranceTier,
   computeOriginalCritterMoveFps,
+  computeOriginalHealRate,
+  computeOriginalWeaponApCost,
   computePathAverageStepEuclidean,
+  computeRuntimeAttackCadenceMs,
   computeRuntimeLocomotionMetrics,
   measureLoadedSpriteClipStride,
   type RuntimeClipStrideSpec,

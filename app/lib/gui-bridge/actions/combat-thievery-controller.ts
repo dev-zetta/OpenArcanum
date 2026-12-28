@@ -48,6 +48,7 @@ import { resolveFollowerSkillSubstitution } from './oracle-follower-progression'
 import { selectBestTrainableSkill } from './oracle-skill-trainers'
 import { resolveOracleCreatureDeathSfx, resolveOracleCreatureHitSfx } from './oracle-audio-dialogue-rules'
 import { resolveArchiveMeleeSfxCue } from '../data/archive-sound-catalog'
+import { resolveNpcEntityLocomotionMetrics } from '../data/retail-entity-helpers'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -1409,34 +1410,16 @@ export async function restParty(b: AuthoritativeGuiBridge,
       error: msg,
     }
   }
-  let totalHours = 0
-  if (kind === '2-hours' || kind === '4-hours' || kind === '8-hours') {
-    const n = Number.parseInt(kind, 10)
-    const perHourHp = evalRes.hourlyHpRate
-    const perHourFt = evalRes.hourlyFatigueRate
-    for (let i = 0; i < n; i++) {
-      const r = (await b.dispatchGameplay('rest', {
-        kind: '1-hour',
-        hostileWithinRange: false,
-        hpHealed: perHourHp,
-        fatigueHealed: perHourFt,
-      })) as {
-        hoursAdvanced?: number
-      } | null
-      totalHours += r?.hoursAdvanced ?? 1
-    }
-  } else {
-    const r = (await b.dispatchGameplay('rest', {
-      kind,
-      hostileWithinRange: false,
-      hpHealed: evalRes.hpHealed,
-      fatigueHealed: evalRes.fatigueHealed,
-      hoursOverride: evalRes.hoursToAdvance,
-    })) as {
-      hoursAdvanced?: number
-    } | null
-    totalHours = r?.hoursAdvanced ?? evalRes.hoursToAdvance
-  }
+  const r = (await b.dispatchGameplay('rest', {
+    kind,
+    hostileWithinRange: false,
+    hpHealed: evalRes.hpHealed,
+    fatigueHealed: evalRes.fatigueHealed,
+    hoursOverride: evalRes.hoursToAdvance,
+  })) as {
+    hoursAdvanced?: number
+  } | null
+  const totalHours = r?.hoursAdvanced ?? evalRes.hoursToAdvance
   const nextVm = b.controller.viewModel
   const cal = nextVm.snapshot?.worldClock ?? curCal
   const hh = String(cal.hour).padStart(2, '0')
@@ -1733,7 +1716,15 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   const calledZone: CalledShotZoneKind = options?.calledShot ?? b.controller.viewModel.calledShot
   const curMode = b.controller.viewModel.combatMode
   if (curMode !== 'realtime' && !b.controller.viewModel.snapshot?.combat.active) {
-    await b.dispatchGameplay('start-encounter', { mode: curMode, enemyIds: [sourceId] })
+    const fVis = (found.visual as { classes?: { current?: Record<string, unknown> } } | undefined)?.classes?.current
+    const targetSpeed = resolveNpcEntityLocomotionMetrics(found, fVis, fVis?.sprite, true, {
+      fallbackName: displayName,
+    }).effectiveSpeed
+    await b.dispatchGameplay('start-encounter', {
+      mode: curMode,
+      enemyIds: [sourceId],
+      enemySpeeds: { [sourceId]: targetSpeed },
+    })
   }
   const requiredAp = weaponProfile.apCost
   if (b.controller.viewModel.snapshot?.combat.active) {
@@ -1989,6 +1980,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
       targetId: sourceId,
       zone: calledZone,
       baseDamage: heroDamage,
+      apCost: requiredAp,
       roll: calledZone !== 'none' ? 88 : 50,
       ...(options?.forceCritical ? { forceCritical: options.forceCritical } : {}),
       allowOverreach: false,

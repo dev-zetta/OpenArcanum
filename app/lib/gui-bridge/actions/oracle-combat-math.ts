@@ -336,9 +336,16 @@ export function computeOracleSpellResolution(input: OracleSpellInput): OracleSpe
   }
 }
 
+export interface OracleDefenseOptions {
+  readonly playerArmorClass?: number
+  readonly enemyAttackEffectiveness?: number
+}
+
 export interface OracleDefenseResult {
   readonly dodged: boolean
+  readonly outcome: 'dodged' | 'missed-ac' | 'hit'
   readonly dodgeChance: number
+  readonly toHitChance: number
   readonly finalDamage: number
   readonly armorMitigated: number
 }
@@ -350,16 +357,55 @@ export function computeOraclePlayerDefense(
   playerDexterity: number,
   playerIntelligence: number,
   roll0to99?: number,
+  options?: OracleDefenseOptions,
 ): OracleDefenseResult {
   const dodgeChance = oracleDodgeEffectiveness(playerDodgeRanks, playerDexterity, playerIntelligence)
   const roll = roll0to99 !== undefined ? clamp(Math.trunc(roll0to99), 0, 99) : Math.floor(Math.random() * 100)
-  if (dodgeChance > 0 && roll < dodgeChance) {
-    return { dodged: true, dodgeChance, finalDamage: 0, armorMitigated: rawEnemyDamage }
+  if (options === undefined) {
+    if (dodgeChance > 0 && roll < dodgeChance) {
+      return {
+        dodged: true,
+        outcome: 'dodged',
+        dodgeChance,
+        toHitChance: Math.max(5, 100 - dodgeChance),
+        finalDamage: 0,
+        armorMitigated: rawEnemyDamage,
+      }
+    }
+    const finalDamage = Math.max(1, oracleResistedDamage(rawEnemyDamage, playerArmorResistance, false))
+    return {
+      dodged: false,
+      outcome: 'hit',
+      dodgeChance,
+      toHitChance: Math.max(5, 100 - dodgeChance),
+      finalDamage,
+      armorMitigated: Math.max(0, rawEnemyDamage - finalDamage),
+    }
+  }
+
+  // Authentic Arcanum.exe 0x43D880 + 0x4C6333 hit resolution:
+  // Enemy attack effectiveness is reduced by both Player Dodge effectiveness AND Armor Class difficulty.
+  const enemyEff = clamp(Math.trunc(options.enemyAttackEffectiveness ?? 60), 5, 195)
+  const playerAc = clamp(Math.trunc(options.playerArmorClass ?? 0), 0, 95)
+  const acPenalty = oracleArmorClassDifficulty(enemyEff, playerAc)
+  const toHitChance = clamp(enemyEff - dodgeChance - acPenalty, 5, 95)
+  if (roll >= toHitChance) {
+    const isDodge = dodgeChance > 0 && roll < toHitChance + dodgeChance
+    return {
+      dodged: true,
+      outcome: isDodge ? 'dodged' : 'missed-ac',
+      dodgeChance,
+      toHitChance,
+      finalDamage: 0,
+      armorMitigated: rawEnemyDamage,
+    }
   }
   const finalDamage = Math.max(1, oracleResistedDamage(rawEnemyDamage, playerArmorResistance, false))
   return {
     dodged: false,
+    outcome: 'hit',
     dodgeChance,
+    toHitChance,
     finalDamage,
     armorMitigated: Math.max(0, rawEnemyDamage - finalDamage),
   }

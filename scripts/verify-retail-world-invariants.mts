@@ -158,6 +158,72 @@ async function runPass1Behavioral(): Promise<void> {
       `[invariants]   OK: Walk vs Run velocity verified (walk=${Math.round(walkElapsedMs)}ms, run=${Math.round(runElapsedMs)}ms, speedup=${velocityRatio.toFixed(2)}x, 0 atlas fallbacks)`,
     )
 
+    // Mid-stride 'R' hotkey acceleration invariant: start in Walk mode, toggle 'r' mid-flight,
+    // and assert active movement duration rescales dynamically without stopping.
+    const midStartAt = performance.now()
+    const midMovePromise = callPlaytestApi('POST', '/walk', { x: startTile[0] + 6, y: startTile[1] + 6 })
+    await wait(550)
+    await callPlaytestApi('POST', '/ui', { key: 'r' })
+    await midMovePromise
+    const midElapsedMs = performance.now() - midStartAt
+    await callPlaytestApi('POST', '/ui', { key: 'r' })
+    await wait(90)
+    assert.ok(
+      midElapsedMs <= walkElapsedMs * 0.78,
+      `Expected mid-stride 'R' toggle to accelerate in-flight movement (walk=${Math.round(walkElapsedMs)}ms, midToggle=${Math.round(midElapsedMs)}ms)`,
+    )
+    console.log(
+      `[invariants]   OK: Mid-stride 'R' acceleration verified (walk=${Math.round(walkElapsedMs)}ms -> midToggle=${Math.round(midElapsedMs)}ms)`,
+    )
+
+    // Real <100ms human canvas double-click Run gesture invariant (while Always Run is OFF):
+    // Close Virgil's opening dialogue overlay so real OS mouse clicks hit the WebGPU canvas,
+    // then double-click wide-open clearing at [280, 450] directly west of the hero.
+    await callPlaytestApi('POST', '/dialogue', { close: true })
+    await wait(120)
+    const dc1 = callPlaytestApi('POST', '/ui', { clickXY: [280, 450] })
+    await wait(90)
+    const dc2 = callPlaytestApi('POST', '/ui', { clickXY: [280, 450] })
+    await Promise.all([dc1, dc2])
+    const sDblMid = await getStatus()
+    const dblMidAnim = sDblMid.rendererState?.renderer?.worldInvariants?.heroSprite?.animation
+    assert.equal(
+      dblMidAnim,
+      'Run',
+      `Expected <100ms canvas double-click in Walk mode to promote hero gait to 'Run' (got ${dblMidAnim})`,
+    )
+    await wait(1900)
+    const sDblEnd = await getStatus()
+    const dblEndAnim = sDblEnd.rendererState?.renderer?.worldInvariants?.heroSprite?.animation
+    assert.equal(
+      dblEndAnim,
+      'Stand',
+      `Expected hero to return to 'Stand' after temporary double-click run completes (got ${dblEndAnim})`,
+    )
+    console.log('[invariants]   OK: Real 90ms canvas double-click temporary Run -> Stand reset verified')
+
+    // Prowl StealthWalk gait transition & zero-fallback invariant:
+    const preProwlTile = sDblEnd.rendererState?.hero?.tile ?? startTile
+    await callPlaytestApi('POST', '/thievery', { action: 'prowl', enabled: true })
+    const prowlMove = callPlaytestApi('POST', '/walk', { x: preProwlTile[0] + 3, y: preProwlTile[1] + 3 })
+    await wait(450)
+    const sProwlMid = await getStatus()
+    const prowlAnim = sProwlMid.rendererState?.renderer?.worldInvariants?.heroSprite?.animation
+    assert.equal(
+      prowlAnim,
+      'StealthWalk',
+      `Expected unskilled/apprentice Prowl movement to use 'StealthWalk' clip (got ${prowlAnim})`,
+    )
+    await prowlMove
+    await callPlaytestApi('POST', '/thievery', { action: 'prowl', enabled: false })
+    const sAfterProwl = await getStatus()
+    assert.equal(
+      sAfterProwl.rendererState?.renderer?.fallbacks?.actorAtlasFallbacks ?? 0,
+      0,
+      `Unexpected ActorAtlas fallbacks after StealthWalk: ${JSON.stringify(sAfterProwl.rendererState?.renderer?.fallbacks?.actorAtlasRecent)}`,
+    )
+    console.log('[invariants]   OK: Prowl StealthWalk clip & zero-fallback transition verified')
+
     // Temporal looping animation invariant: sample animatedScenery across >2 cycles
     const scenA = new Map((sWalk.rendererState?.renderer?.worldInvariants?.animatedScenery ?? []).map(x => [x.id, x.frame]))
     await wait(2200)
@@ -254,15 +320,31 @@ async function runPass1Behavioral(): Promise<void> {
     assert.equal(shopDayRes.interactResult?.action, 'open-door')
     await callPlaytestApi('POST', '/screenshot', { outDir: OUT_DIR, filename: 'shrouded-hills-1x.png' })
 
-    // Advance to night (22:00+) and verify dayNightPhase === 'night' AND LockedNight door locks
+    // Advance to night (23:00+) using multi-hour '4-hours' rest and verify exact +4h clock delta,
+    // dayNightPhase === 'night', AND LockedNight door locks
     await callPlaytestApi('POST', '/rest', { kind: 'until-evening' })
-    await callPlaytestApi('POST', '/rest', { kind: '1-hour' })
-    await callPlaytestApi('POST', '/rest', { kind: '1-hour' })
-    await callPlaytestApi('POST', '/rest', { kind: '1-hour' })
+    const eveSt = await getStatus()
+    const eveCal = (eveSt.rendererState as { calendar?: { day?: number; hour?: number; minute?: number } } | undefined)?.calendar
+    const eveTotalMins = ((eveCal?.day ?? 1) * 1440) + ((eveCal?.hour ?? 19) * 60) + (eveCal?.minute ?? 0)
+    const rest4Res = (await callPlaytestApi('POST', '/rest', { kind: '4-hours' })) as {
+      restResult?: { ok?: boolean; hoursAdvanced?: number }
+    }
+    assert.equal(rest4Res.restResult?.ok, true, `Expected '4-hours' rest to succeed: ${JSON.stringify(rest4Res.restResult)}`)
+    assert.equal(
+      rest4Res.restResult?.hoursAdvanced,
+      4,
+      `Expected '4-hours' rest to advance 4 hours, not coerce to 1 hour: ${JSON.stringify(rest4Res.restResult)}`,
+    )
     await wait(600)
     const nightSt = await getStatus()
+    const nightCal = (nightSt.rendererState as { calendar?: { day?: number; hour?: number; minute?: number } } | undefined)?.calendar
+    const nightTotalMins = ((nightCal?.day ?? 1) * 1440) + ((nightCal?.hour ?? 23) * 60) + (nightCal?.minute ?? 0)
+    assert.ok(
+      nightTotalMins - eveTotalMins >= 240,
+      `Expected worldClock to advance >= 240 minutes on 4-hours rest (before=${JSON.stringify(eveCal)}, after=${JSON.stringify(nightCal)})`,
+    )
     const nightPhase = (nightSt.rendererState as { dayNightPhase?: string } | undefined)?.dayNightPhase
-    assert.equal(nightPhase, 'night', `Expected dayNightPhase === 'night' after resting to 22:00+ (got ${nightPhase})`)
+    assert.equal(nightPhase, 'night', `Expected dayNightPhase === 'night' after resting to 23:00+ (got ${nightPhase})`)
     const nightShopDoorId = 'static-fab69f982d393a38fe544743635456235e27b1a317a071b4126e2206d4fa03a1.json'
     const shopNightRes = (await callPlaytestApi('POST', '/interact', { targetId: nightShopDoorId })) as {
       interactResult?: { ok?: boolean; action?: string }

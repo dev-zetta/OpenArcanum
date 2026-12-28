@@ -85,6 +85,12 @@ describe('Oracle Thievery Rules Parity (Arcanum 1.0.7.4)', () => {
     const expert = evaluateOracleProwlMovement('expert', true)
     assert.equal(expert.lightingPenalty, 0)
     assert.equal(expert.speedMultiplier, 1.0)
+    assert.equal(expert.allowedWhileRunning, false)
+
+    const master = evaluateOracleProwlMovement('master', true)
+    assert.equal(master.lightingPenalty, 0)
+    assert.equal(master.speedMultiplier, 1.0)
+    assert.equal(master.allowedWhileRunning, true)
   })
 
   it('Disarm Traps: Expert prevents detonation on failure; magickal traps require Master', () => {

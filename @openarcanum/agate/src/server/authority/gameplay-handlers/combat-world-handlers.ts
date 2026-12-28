@@ -286,7 +286,11 @@ export function executeCombatWorldCommand(
         ),
       )
       if (rt._combatScheduler.snapshot().active) {
-        const spent = rt._combatScheduler.spendAction(ctx.actorId, 4, raw.allowOverreach !== false)
+        const requestedAp =
+          typeof raw.apCost === 'number' && Number.isFinite(raw.apCost)
+            ? Math.max(1, Math.min(16, Math.round(raw.apCost)))
+            : 4
+        const spent = rt._combatScheduler.spendAction(ctx.actorId, requestedAp, raw.allowOverreach !== false)
         actor.fatiguePoints = spent.remainingFatigue
       }
       const partyEntries = ctx.activePlayerIds.map(pid => ({
@@ -373,7 +377,11 @@ export function executeCombatWorldCommand(
         }
       }
       if (rt._combatScheduler.snapshot().active) {
-        const spent = rt._combatScheduler.spendAction(ctx.actorId, 4, raw.allowOverreach !== false)
+        const requestedAp =
+          typeof raw.apCost === 'number' && Number.isFinite(raw.apCost)
+            ? Math.max(1, Math.min(16, Math.round(raw.apCost)))
+            : 4
+        const spent = rt._combatScheduler.spendAction(ctx.actorId, requestedAp, raw.allowOverreach !== false)
         actor.fatiguePoints = spent.remainingFatigue
       }
       const fateCrit =
@@ -1156,7 +1164,11 @@ export function executeCombatWorldCommand(
           rt._records.consumeQueuedFateAction(ctx.actorId, 'critical-success'))
       if (!desired) {
         actor.prowling = false
-      } else if (fateProwl) {
+      } else if (
+        fateProwl ||
+        raw.hostileNearby === false ||
+        (typeof raw.observerPerception === 'number' && raw.observerPerception <= 0)
+      ) {
         actor.prowling = true
       } else {
         const cal = rt._worldClock.now()
@@ -1306,12 +1318,25 @@ export function executeCombatWorldCommand(
     case 'rest': {
       const kind =
         raw.kind === '1-hour' ||
+        raw.kind === '2-hours' ||
+        raw.kind === '4-hours' ||
+        raw.kind === '8-hours' ||
         raw.kind === 'until-healed' ||
         raw.kind === 'until-morning' ||
         raw.kind === 'until-evening' ||
         raw.kind === 'inn-bed'
           ? (raw.kind as RestActionKind)
           : '1-hour'
+      const healRate = Math.max(1, Math.min(6, Math.trunc(((actor.attributes.constitution ?? 8) + 1) / 3)))
+      const hpNeedHours = actor.maxHitPoints > actor.hitPoints ? Math.ceil((actor.maxHitPoints - actor.hitPoints) / healRate) : 0
+      const ftNeedHours = actor.maxFatigue > actor.fatiguePoints ? Math.ceil((actor.maxFatigue - actor.fatiguePoints) / (healRate * 3)) : 0
+      const derivedHealHours = Math.max(1, hpNeedHours, ftNeedHours)
+      const hoursOverride =
+        typeof raw.hoursOverride === 'number' && Number.isFinite(raw.hoursOverride) && raw.hoursOverride >= 1
+          ? Math.round(raw.hoursOverride)
+          : kind === 'until-healed'
+            ? derivedHealHours
+            : undefined
       const missingRatio =
         actor.maxHitPoints > 0 ? Math.max(0, (actor.maxHitPoints - actor.hitPoints) / actor.maxHitPoints) : 0
       const res = rt._worldClock.requestRest({
@@ -1320,19 +1345,23 @@ export function executeCombatWorldCommand(
         affectedPlayerActorIds: ctx.activePlayerIds,
         hostilesNearby: raw.hostileWithinRange === true,
         missingHpRatio: missingRatio,
+        ...(hoursOverride !== undefined ? { hoursOverride } : {}),
       })
       if (res.executed) {
         rt._pendingRestProposalId = null
         rt._pendingRestReadyActors.clear()
         const explicitHp = typeof raw.hpHealed === 'number' && Number.isFinite(raw.hpHealed) ? Math.max(0, Math.round(raw.hpHealed)) : null
         const explicitFt = typeof raw.fatigueHealed === 'number' && Number.isFinite(raw.fatigueHealed) ? Math.max(0, Math.round(raw.fatigueHealed)) : null
+        const innMult = kind === 'inn-bed' ? 2 : 1
         for (const pid of ctx.activePlayerIds) {
           const member = rt.actorStates.ensureActor(pid)
           if (member.alive) {
-            member.hitPoints =
-              explicitHp !== null ? Math.min(member.maxHitPoints, member.hitPoints + explicitHp) : member.maxHitPoints
-            member.fatiguePoints =
-              explicitFt !== null ? Math.min(member.maxFatigue, member.fatiguePoints + explicitFt) : member.maxFatigue
+            const mRate = Math.max(1, Math.min(6, Math.trunc(((member.attributes.constitution ?? 8) + 1) / 3)))
+            const defaultHp = kind === 'until-healed' ? member.maxHitPoints : mRate * res.hoursAdvanced * innMult
+            const defaultFt = kind === 'until-healed' ? member.maxFatigue : mRate * 3 * res.hoursAdvanced * innMult
+            member.hitPoints = Math.min(member.maxHitPoints, member.hitPoints + (explicitHp ?? defaultHp))
+            member.fatiguePoints = Math.min(member.maxFatigue, member.fatiguePoints + (explicitFt ?? defaultFt))
+            if (member.fatiguePoints >= 5) member.unconscious = false
           }
         }
       } else if (res.proposalId) {

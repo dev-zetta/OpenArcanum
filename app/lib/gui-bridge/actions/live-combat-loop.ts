@@ -2,6 +2,10 @@
 /**
  * Live Real-Time Combat Loop, Animated Enemy Counterattacks, & Active Follower Combat/Healing AI.
  */
+import {
+  computeRuntimeAttackCadenceMs,
+  computeRuntimeLocomotionMetrics,
+} from '@openarcanum/agate/browser'
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import {
   flashActorSprite,
@@ -20,7 +24,7 @@ import {
   type SummonedAllyWorldRef,
 } from '../data/retail-entity-helpers'
 import { resolveWeaponCombatProfile } from './weapon-combat-profiles'
-import { computeOraclePlayerDefense } from './oracle-combat-math'
+import { computeOraclePlayerDefense, oracleMeleeEffectiveness } from './oracle-combat-math'
 import {
   buildTurnBasedInitiativeQueue,
   classifyNpcCombatProfile,
@@ -76,6 +80,44 @@ function estimatePlayerArmorDr(b: AuthoritativeGuiBridge): number {
     }
   }
   return Math.min(95, dr)
+}
+
+/**
+ * Estimates Player Armor Class (`AC`) following Ghidra `0x43D880` + `0x4B0740` (`OriginalArmorClass.ts`):
+ * sums worn armor/shield/helm/boots/gauntlets/ring AC adjustments plus derived `clamp(DX - 10, -9, 95)`.
+ */
+function estimatePlayerArmorClass(b: AuthoritativeGuiBridge): number {
+  const dx = Math.max(1, Math.min(40, Math.round(b.controller.viewModel.snapshot?.actor?.attributes.dexterity ?? 8)))
+  let ac = Math.max(-9, Math.min(95, dx - 10))
+  for (const slot of ['torso', 'shield', 'helmet', 'boots', 'gauntlets', 'ring1', 'ring2', 'medallion'] as const) {
+    const it = b.localEquippedSlots.get(slot)
+    if (!it || (b.getItemDurability(it)?.condition ?? 100) <= 0) continue
+    const protoStats = b.getPrototypeCombatStats(it.prototypeId)
+    if (typeof protoStats?.acAdj === 'number' && protoStats.acAdj !== 0) {
+      ac += protoStats.acAdj
+      continue
+    }
+    const l = it.label.toLowerCase()
+    if (slot === 'torso') {
+      ac += /plate|dwarven|machined/i.test(l) ? 34 : /chain|scale|mail/i.test(l) ? 22 : /leather|stud|brigandine/i.test(l) ? 14 : 5
+    } else if (slot === 'shield') {
+      ac += /tower|large|flow|arcane/i.test(l) ? 18 : 12
+    } else if (slot === 'helmet' || slot === 'boots' || slot === 'gauntlets') {
+      ac += 4
+    } else if (/protection|ring of/i.test(l)) {
+      ac += 5
+    }
+  }
+  return Math.max(0, Math.min(95, ac))
+}
+
+function estimateEnemyAttackEffectiveness(enemyName: string, enemyMaxHp: number, enemySpeed: number): number {
+  const approxRanks = Math.max(1, Math.min(16, Math.round(enemyMaxHp / 10)))
+  const approxDx = Math.max(4, Math.min(20, Math.round(enemySpeed)))
+  const baseEff = oracleMeleeEffectiveness(approxRanks, approxDx, 8)
+  return /guard|knight|kerghan|demon|automaton|master|assassin/i.test(enemyName)
+    ? Math.min(135, baseEff + 15)
+    : baseEff
 }
 
 interface ActiveGroundHazard {
@@ -593,12 +635,38 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     }
   }
 
-  // 1. Continuous Real-Time Player Auto-Attack Loop (respects equipped weapon speed + Haste!)
+  // 1. Continuous Real-Time Player Auto-Attack Loop (respects equipped weapon speed, STAT_SPEED, Encumbrance & Haste!)
   const equippedWeapon =
     b.localEquippedSlots.get('weapon') ??
     (b.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
-  const baseSwingMs = resolveWeaponCombatProfile(equippedWeapon?.label, equippedWeapon?.id).swingIntervalMs
-  const weaponSwingMs = st.hasteUntil > now ? Math.max(240, Math.round(baseSwingMs * 0.6)) : baseSwingMs
+  const wepProf = resolveWeaponCombatProfile(equippedWeapon?.label, equippedWeapon?.id)
+  const snapActorForSpeed = b.controller.viewModel.snapshot?.actor
+  const equippedLabels: string[] = []
+  for (const eq of b.localEquippedSlots.values()) {
+    if (eq?.label) equippedLabels.push(eq.label)
+  }
+  const maintainedSpellsForSpeed = [
+    ...(snapActorForSpeed?.maintainedSpells ?? []).map(ms => String(ms.spellId)),
+    ...(st.hasteUntil > now ? ['haste'] : []),
+  ]
+  const carrying = b.latestInventory?.carrying
+  const playerSpeedLoco = computeRuntimeLocomotionMetrics({
+    dexterity: snapActorForSpeed?.attributes.dexterity ?? 8,
+    strength: snapActorForSpeed?.attributes.strength ?? 8,
+    carriedWeight: carrying && carrying.supported ? carrying.weight : 0,
+    maxCarryCapacity: carrying && carrying.supported ? carrying.capacity : 0,
+    raceOrSpecies: snapActorForSpeed?.race ?? 'Human',
+    fatiguePoints: b.controller.viewModel.fatigueVial.current,
+    maintainedSpellIds: maintainedSpellsForSpeed,
+    equippedItemNames: equippedLabels,
+  })
+  // Derive weapon speed from 0x4B7C30 inverse (`apCost` 2 -> speed 21, 3 -> 15, 4 -> 12, 5 -> 9, 6 -> 6)
+  const approxWeaponSpeed = Math.max(4, Math.min(25, (8 - wepProf.apCost) * 3))
+  const weaponSwingMs = computeRuntimeAttackCadenceMs({
+    effectiveSpeed: playerSpeedLoco.effectiveSpeed,
+    baseSwingMs: wepProf.swingIntervalMs,
+    weaponSpeed: approxWeaponSpeed,
+  })
   if (st.autoAttackTargetId && !st.autoAttackBusy && now - st.lastAutoSwingAt >= weaponSwingMs) {
     const stat = b.retailCombatStats.get(st.autoAttackTargetId)
     if (stat && stat.hp <= 0) {
@@ -752,10 +820,21 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     }
     hostiles.push(enemy)
 
-    const lastAct = st.lastEnemyAttackAt.get(enemy.id) ?? 0
-    if (now - lastAct < 1350) continue
-
     const status = b.retailEnemyStatuses.get(enemy.id)
+    const eVisForSpeed = (enemy.ent.visual as { classes?: { current?: Record<string, unknown> } } | undefined)?.classes?.current
+    const enemyLoco = resolveNpcEntityLocomotionMetrics(enemy.ent, eVisForSpeed, eVisForSpeed?.sprite, true, {
+      fallbackName: enemy.name,
+      crippledLegs: (status?.crippledLegsUntil ?? 0) > now,
+      slowed: (status?.slowedUntil ?? 0) > now,
+    })
+    const enemyAttackCooldownMs = computeRuntimeAttackCadenceMs({
+      effectiveSpeed: enemyLoco.effectiveSpeed,
+      baseSwingMs: 1350,
+      slowed: (status?.slowedUntil ?? 0) > now,
+    })
+    const lastAct = st.lastEnemyAttackAt.get(enemy.id) ?? 0
+    if (now - lastAct < enemyAttackCooldownMs) continue
+
     if (status && ((status.stunnedUntil ?? 0) > now || (status.knockedDownUntil ?? 0) > now)) {
       st.lastEnemyAttackAt.set(enemy.id, now)
       spawnFloatingCombatText(
@@ -966,11 +1045,25 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       pActor?.skills.dodge?.ranks ?? 0,
       pActor?.attributes.dexterity ?? 8,
       pActor?.attributes.intelligence ?? 8,
+      undefined,
+      {
+        playerArmorClass: estimatePlayerArmorClass(b),
+        enemyAttackEffectiveness: estimateEnemyAttackEffectiveness(
+          enemy.name,
+          stat?.maxHp ?? 14,
+          enemyLoco.effectiveSpeed,
+        ),
+      },
     )
     if (defRes.dodged) {
       playWorldSfx(b, profile.role === 'melee' ? 'sfx:swing-light' : profile.sfxId, heroTile)
-      spawnFloatingCombatText(b, heroTile[0], heroTile[1], 'DODGED!', 'status')
-      b.pushLog(`You dodged ${enemy.name}'s ${profile.role === 'melee' ? 'attack' : 'shot'}!`)
+      const callout = defRes.outcome === 'dodged' ? 'DODGED!' : 'MISSED!'
+      spawnFloatingCombatText(b, heroTile[0], heroTile[1], callout, 'status')
+      b.pushLog(
+        defRes.outcome === 'dodged'
+          ? `You dodged ${enemy.name}'s ${profile.role === 'melee' ? 'attack' : 'shot'}!`
+          : `${enemy.name}'s ${profile.role === 'melee' ? 'attack' : 'shot'} glances off your defenses!`,
+      )
       b.scheduleSync(0)
       continue
     }
@@ -1095,19 +1188,30 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
         }
       }
       if (!primaryTarget) continue
+      const fVis = (fEnt.visual as { classes?: { current?: Record<string, unknown> } } | undefined)?.classes?.current
+      const fLoco = resolveNpcEntityLocomotionMetrics(fEnt, fVis, fVis?.sprite, true, { fallbackName: fName })
       if (fDist > 2.4) {
+        const fPursuitCadenceMs = Math.max(160, Math.min(1000, fLoco.msPerEuclideanTile))
         const lastStep = st.lastPursuitAt.get(`follower:${fName}`) ?? 0
-        if (now - lastStep >= 420) {
-          st.lastPursuitAt.set(`follower:${fName}`, now)
+        if (now - lastStep >= fPursuitCadenceMs) {
           const nextTile = computePursuitStepTile([fx, fy], primaryTarget.tile, 1)
+          const stepDist = Math.max(1, Math.hypot(nextTile[0] - fx, nextTile[1] - fy))
+          const stepMs = Math.max(160, Math.min(1200, Math.round(stepDist * fLoco.msPerEuclideanTile)))
+          st.lastPursuitAt.set(`follower:${fName}`, now + (stepMs - fPursuitCadenceMs))
           if (nextTile[0] !== fx || nextTile[1] !== fy) {
-            stepEntityToTile(b, fEnt, nextTile, 380)
+            const cDir = compassDirectionForDelta(nextTile[0] - fx, nextTile[1] - fy)
+            playTransientAnim(fEnt, 'Run', cDir, stepMs + 25)
+            stepEntityToTile(b, fEnt, nextTile, stepMs)
           }
         }
         continue
       }
+      const fSwingCadenceMs = computeRuntimeAttackCadenceMs({
+        effectiveSpeed: fLoco.effectiveSpeed,
+        baseSwingMs: 1200,
+      })
       const lastSwing = st.lastFollowerAttackAt.get(fName) ?? 0
-      if (now - lastSwing < 1200) continue
+      if (now - lastSwing < fSwingCadenceMs) continue
       st.lastFollowerAttackAt.set(fName, now)
 
       const dir = compassDirectionForDelta(primaryTarget.tile[0] - fx, primaryTarget.tile[1] - fy)
@@ -1175,19 +1279,28 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
         }
       }
       if (!nearest) continue
+      const sVis = (handle.entity.visual as { classes?: { current?: Record<string, unknown> } } | undefined)?.classes?.current
+      const sLoco = resolveNpcEntityLocomotionMetrics(handle.entity, sVis, sVis?.sprite, true, { fallbackName: ally.name })
       if (nearestDist > 2.2) {
+        const sPursuitCadenceMs = Math.max(160, Math.min(1100, sLoco.msPerEuclideanTile))
         const lastStep = st.lastPursuitAt.get(ally.id) ?? 0
-        if (now - lastStep >= 420) {
-          st.lastPursuitAt.set(ally.id, now)
+        if (now - lastStep >= sPursuitCadenceMs) {
           const nextTile = computePursuitStepTile([sx, sy], nearest.tile, 1)
+          const stepDist = Math.max(1, Math.hypot(nextTile[0] - sx, nextTile[1] - sy))
+          const stepMs = Math.max(160, Math.min(1250, Math.round(stepDist * sLoco.msPerEuclideanTile)))
+          st.lastPursuitAt.set(ally.id, now + (stepMs - sPursuitCadenceMs))
           if (nextTile[0] !== sx || nextTile[1] !== sy) {
-            stepEntityToTile(b, handle.entity, nextTile, 380)
+            stepEntityToTile(b, handle.entity, nextTile, stepMs)
           }
         }
         continue
       }
+      const sSwingCadenceMs = computeRuntimeAttackCadenceMs({
+        effectiveSpeed: sLoco.effectiveSpeed,
+        baseSwingMs: 1250,
+      })
       const lastSwing = st.lastFollowerAttackAt.get(ally.id) ?? 0
-      if (now - lastSwing < 1250) continue
+      if (now - lastSwing < sSwingCadenceMs) continue
       st.lastFollowerAttackAt.set(ally.id, now)
 
       const dir = compassDirectionForDelta(nearest.tile[0] - sx, nearest.tile[1] - sy)
@@ -1294,7 +1407,8 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
     if (!fEnt || !fLoc) continue
     const fx = Math.round(fLoc.x ?? 0)
     const fy = Math.round(fLoc.y ?? 0)
-    const fSpeed = /raven|gar|dog|worthless/i.test(fName) ? 14 : /sogg|chukka/i.test(fName) ? 9 : 11
+    const fVisTb = (fEnt.visual as { classes?: { current?: Record<string, unknown> } } | undefined)?.classes?.current
+    const fSpeed = resolveNpcEntityLocomotionMetrics(fEnt, fVisTb, fVisTb?.sprite, true, { fallbackName: fName }).effectiveSpeed
     participants.push({
       id: `follower:${fName}`,
       name: fName,
@@ -1312,11 +1426,13 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
     if (!h) continue
     const sx = Math.round(h.baseLocation.x)
     const sy = Math.round(h.baseLocation.y)
+    const sVisTb = (h.entity.visual as { classes?: { current?: Record<string, unknown> } } | undefined)?.classes?.current
+    const sSpeed = resolveNpcEntityLocomotionMetrics(h.entity, sVisTb, sVisTb?.sprite, true, { fallbackName: ally.name }).effectiveSpeed
     participants.push({
       id: ally.id,
       name: ally.name,
       kind: 'follower',
-      speed: 11,
+      speed: sSpeed,
       distance: Math.hypot(sx - heroTile[0], sy - heroTile[1]),
       ent: h.entity,
       tile: [sx, sy],
@@ -1327,11 +1443,15 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
   for (const enemy of hostiles) {
     const stat = b.retailCombatStats.get(enemy.id)
     const profile = classifyNpcCombatProfile(enemy.name, stat?.maxHp ?? 16)
+    const eVisTb = (enemy.ent.visual as { classes?: { current?: Record<string, unknown> } } | undefined)?.classes?.current
+    const protoSpeed = resolveNpcEntityLocomotionMetrics(enemy.ent, eVisTb, eVisTb?.sprite, true, {
+      fallbackName: enemy.name,
+    }).effectiveSpeed
     participants.push({
       id: enemy.id,
       name: enemy.name,
       kind: 'enemy',
-      speed: profile.speed,
+      speed: Math.max(profile.speed, protoSpeed),
       distance: enemy.dist,
       enemy,
     })
@@ -1569,11 +1689,25 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
       pActor?.skills.dodge?.ranks ?? 0,
       pActor?.attributes.dexterity ?? 8,
       pActor?.attributes.intelligence ?? 8,
+      undefined,
+      {
+        playerArmorClass: estimatePlayerArmorClass(b),
+        enemyAttackEffectiveness: estimateEnemyAttackEffectiveness(
+          enemy.name,
+          stat?.maxHp ?? 14,
+          actor.speed,
+        ),
+      },
     )
     if (defRes.dodged) {
       playWorldSfx(b, profile.role === 'melee' ? 'sfx:swing-light' : profile.sfxId, heroTile)
-      spawnFloatingCombatText(b, heroTile[0], heroTile[1], 'DODGED!', 'status')
-      b.pushLog(`You dodged ${enemy.name}'s turn-based ${profile.role === 'melee' ? 'strike' : 'shot'}!`)
+      const callout = defRes.outcome === 'dodged' ? 'DODGED!' : 'MISSED!'
+      spawnFloatingCombatText(b, heroTile[0], heroTile[1], callout, 'status')
+      b.pushLog(
+        defRes.outcome === 'dodged'
+          ? `You dodged ${enemy.name}'s turn-based ${profile.role === 'melee' ? 'strike' : 'shot'}!`
+          : `${enemy.name}'s turn-based ${profile.role === 'melee' ? 'strike' : 'shot'} misses your armor!`,
+      )
       continue
     }
 

@@ -80,11 +80,21 @@ test('Oracle Arcanum.exe Magick/Tech aptitude interference parity', () => {
   assert.equal(fizzle.fizzled, true)
   assert.equal(fizzle.finalDamage, 0)
 
-  // Player Dodge & Armor DR
+  // Player Dodge, Armor Class (0x43D880), & Armor DR
   const dodged = computeOraclePlayerDefense(10, 20, 10, 12, 8, 5)
   assert.equal(dodged.dodged, true)
   assert.equal(dodged.finalDamage, 0)
   const mitigated = computeOraclePlayerDefense(10, 40, 0, 8, 8, 50)
   assert.equal(mitigated.dodged, false)
   assert.equal(mitigated.finalDamage, 6)
+
+  // Wearing high Armor Class (AC 70) with 0 Dodge ranks deflects inaccurate enemy attacks (enemyEff=60 -> toHit=39%)
+  const acDeflected = computeOraclePlayerDefense(12, 40, 0, 10, 8, 50, {
+    playerArmorClass: 70,
+    enemyAttackEffectiveness: 60,
+  })
+  assert.equal(acDeflected.dodged, true)
+  assert.equal(acDeflected.outcome, 'missed-ac')
+  assert.equal(acDeflected.toHitChance, 39)
+  assert.equal(acDeflected.finalDamage, 0)
 })

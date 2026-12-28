@@ -73,6 +73,16 @@
         "originalFlags": 0,
         "rawId": 1879048192
       }
+    },
+    "artIds": {
+      "normal": 1879048192,
+      "destroyed": 4294967295,
+      "shadow": 4294967295
+    },
+    "light": {
+      "flags": 0,
+      "aid": 4294967295,
+      "color": 0
     }
   }
 }

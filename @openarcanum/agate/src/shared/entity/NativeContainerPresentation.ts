@@ -35,7 +35,7 @@ export interface NativeContainerTemplateDocument {
   Visual: {
     classes: { current: NativeContainerArt }
     render: { flags: string[]; alpha?: number; color?: Scalar; scale?: Scalar }
-    light?: { flags?: string[]; color?: Scalar; radius?: number }
+    light?: { flags?: string[] | number; aid?: number; color?: Scalar; radius?: number }
   }
 }
 const BASE_REQUIRED = ['type', 'prototype', 'flags', 'location', 'offset'] as const
@@ -176,10 +176,16 @@ function visual(source: unknown, strict: boolean): NativeContainerTemplateDocume
   )
     return invalid('render alpha')
   if (source.light !== undefined) {
-    if (!record(source.light) || (strict && !keys(source.light, [], ['flags', 'color', 'radius'])))
+    if (!record(source.light) || (strict && !keys(source.light, [], ['flags', 'aid', 'color', 'radius'])))
       return invalid('light fields')
     const light: NonNullable<NativeContainerTemplateDocument['Visual']['light']> = {}
-    if (source.light.flags !== undefined) light.flags = flags(source.light.flags)
+    if (source.light.flags !== undefined) {
+      light.flags = integer(source.light.flags, 0xffffffff) ? source.light.flags : flags(source.light.flags)
+    }
+    if (source.light.aid !== undefined) {
+      if (!integer(source.light.aid, 0xffffffff)) return invalid('light aid')
+      light.aid = source.light.aid
+    }
     copyScalars(source.light, light, ['color', 'radius'])
     if (light.radius !== undefined && (typeof light.radius !== 'number' || !Number.isFinite(light.radius)))
       return invalid('light radius')

@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { getActiveModdableRules } from '../../shared/editor/QuestEncounterCatalog'
 
-export type RestActionKind = '1-hour' | 'until-healed' | 'until-morning' | 'until-evening' | 'inn-bed'
+export type RestActionKind =
+  | '1-hour'
+  | '2-hours'
+  | '4-hours'
+  | '8-hours'
+  | 'until-healed'
+  | 'until-morning'
+  | 'until-evening'
+  | 'inn-bed'
 export type WorldTimePolicy = 'singleplayer' | 'coop-ready-check' | 'persistent-continuous'
 
 export interface WorldCalendarState {
@@ -57,12 +65,17 @@ export class WorldClockAndRestService {
     return this.now()
   }
 
-  computeRestHours(kind: RestActionKind, missingHpRatio = 0): number {
+  computeRestHours(kind: RestActionKind, missingHpRatio = 0, hoursOverride?: number): number {
     const { hour } = this.now()
     if (kind === '1-hour') return 1
-    if (kind === 'inn-bed') return 8
+    if (kind === '2-hours') return 2
+    if (kind === '4-hours') return 4
+    if (kind === '8-hours' || kind === 'inn-bed') return 8
     if (kind === 'until-morning') return hour < 7 ? 7 - hour : 24 - hour + 7
     if (kind === 'until-evening') return hour < 19 ? 19 - hour : 24 - hour + 19
+    if (typeof hoursOverride === 'number' && Number.isFinite(hoursOverride) && hoursOverride >= 1) {
+      return Math.max(1, Math.min(48, Math.round(hoursOverride)))
+    }
     return Math.max(1, Math.min(24, Math.ceil(missingHpRatio * 8)))
   }
 
@@ -72,6 +85,7 @@ export class WorldClockAndRestService {
     readonly hostilesNearby: boolean
     readonly affectedPlayerActorIds: readonly string[]
     readonly missingHpRatio?: number
+    readonly hoursOverride?: number
   }): {
     readonly executed: boolean
     readonly proposalId: string | null
@@ -84,7 +98,7 @@ export class WorldClockAndRestService {
     if (options.hostilesNearby) {
       throw Object.assign(new Error('Cannot rest or wait while enemies are nearby'), { code: 'IN_DANGER' })
     }
-    const hours = this.computeRestHours(options.kind, options.missingHpRatio ?? 0)
+    const hours = this.computeRestHours(options.kind, options.missingHpRatio ?? 0, options.hoursOverride)
     if (this.policy === 'singleplayer' || options.affectedPlayerActorIds.length <= 1) {
       const calendar = this.advanceMinutes(hours * 60)
       return Object.freeze({ executed: true, proposalId: null, hoursAdvanced: hours, calendar })

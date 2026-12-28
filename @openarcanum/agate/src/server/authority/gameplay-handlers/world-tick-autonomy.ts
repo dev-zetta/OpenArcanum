@@ -4,12 +4,15 @@
  * and deployed mechanical traps inside GameplayRuntime.tick().
  */
 import type { ActorSessionRecord } from '../ActorSessionStateStore'
+import { computeOriginalHealRate } from '../../../shared/character/RuntimeLocomotionCalculator'
 import type {
   CompanionAiStateRecord,
   DeployedTrapRecord,
   FactionStandingRecord,
   SummonedAllyRecord,
 } from './extended-checkpoint'
+
+const actorHourlyRegenMinutes = new WeakMap<ActorSessionRecord, number>()
 
 export interface WorldTickAutonomyHost {
   readonly actors: readonly ActorSessionRecord[]
@@ -106,6 +109,7 @@ export function runWorldTickAutonomy(host: WorldTickAutonomyHost): WorldTickAuto
 
     // 2. Active summoned ally upkeep fatigue (mechanical constructs cost 0 FT)
     const allies = host.summonedAllies.get(actor.actorId)
+    let summonUpkeep = 0
     if (allies && allies.length > 0) {
       for (const ally of allies) {
         if (!ally.active || ally.upkeepFatigue <= 0) continue
@@ -115,8 +119,45 @@ export function runWorldTickAutonomy(host: WorldTickAutonomyHost): WorldTickAuto
           changed = true
         } else {
           actor.fatiguePoints = Math.max(0, actor.fatiguePoints - ally.upkeepFatigue)
+          summonUpkeep += ally.upkeepFatigue
           changed = true
         }
+      }
+    }
+
+    // 2b. Authentic Arcanum 0x45E610 / 0x434DE0 / 0x45EA00 natural out-of-combat Fatigue & hourly HP regeneration
+    if (!host.inCombat && actor.alive && actor.hitPoints > 0) {
+      const healRate = computeOriginalHealRate(actor.attributes.constitution ?? 8)
+      const spellUpkeep = (actor.maintainedSpells ?? []).reduce(
+        (sum, ms) => sum + Math.max(0, Math.round(ms.fatiguePerTick ?? 0)),
+        0,
+      )
+      if (summonUpkeep === 0 && spellUpkeep === 0 && actor.fatiguePoints < actor.maxFatigue) {
+        const nextFt = Math.min(actor.maxFatigue, actor.fatiguePoints + healRate * mins)
+        if (nextFt !== actor.fatiguePoints) {
+          actor.fatiguePoints = nextFt
+          changed = true
+        }
+      }
+      if (actor.unconscious && actor.fatiguePoints >= 5) {
+        actor.unconscious = false
+        changed = true
+      }
+      if (actor.hitPoints < actor.maxHitPoints) {
+        const acc = (actorHourlyRegenMinutes.get(actor) ?? 0) + mins
+        if (acc >= 60) {
+          const hours = Math.trunc(acc / 60)
+          actorHourlyRegenMinutes.set(actor, acc % 60)
+          const nextHp = Math.min(actor.maxHitPoints, actor.hitPoints + healRate * hours)
+          if (nextHp !== actor.hitPoints) {
+            actor.hitPoints = nextHp
+            changed = true
+          }
+        } else {
+          actorHourlyRegenMinutes.set(actor, acc)
+        }
+      } else {
+        actorHourlyRegenMinutes.set(actor, 0)
       }
     }
   }
