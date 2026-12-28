@@ -246,7 +246,7 @@ test('ClientAudioEngine updates live loop category gains on mixer/mute change an
   assert.ok(Math.abs((categoryGains.get('music') ?? 0) - 0.34) < 1e-6)
 
   // Playing a voice line and then calling stopVoice() cuts off active voice cleanly
-  await engine.handleCue({ version: 52, category: 'voice', soundId: 'voice:01324/v1_m.mp3' })
+  await engine.handleCue({ version: 53, category: 'voice', soundId: 'voice:01324/v1_m.mp3' })
   assert.deepEqual(playedVoices, ['voice:01324/v1_m.mp3'])
   assert.equal(engine.activeVoiceLine?.lineId, 'voice:01324/v1_m.mp3')
 

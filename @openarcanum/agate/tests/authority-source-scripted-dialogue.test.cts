@@ -6,7 +6,9 @@ const fs = require('node:fs') as typeof import('node:fs'),
   path = require('node:path') as typeof import('node:path')
 const { createHash } = require('node:crypto') as typeof import('node:crypto'),
   Module = require('node:module') as typeof import('node:module')
-const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { io: _rawSocketIo } = require('socket.io-client') as typeof import('socket.io-client')
+const { installSocketDeltaDecoder } = require('../dist/host-services.cjs') as typeof import('../src/shared/host/index')
+const io = ((...args: Parameters<typeof _rawSocketIo>) => installSocketDeltaDecoder(_rawSocketIo(...args))) as typeof _rawSocketIo
 const actorId = 'Arcanum1-024-fixed/Sector/1314/1409/Npc/C7509037-6022-4F5C-80D9-7E1C40B6E1C0.json',
   targetId = 'Arcanum1-024-fixed/Sector/1315/1409/Npc/AB557CA0-158F-11D4-8F1D-00E02920220C.json'
 const job = () => new Promise<void>(resolve => setImmediate(resolve))

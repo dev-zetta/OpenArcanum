@@ -13,7 +13,9 @@ const Module = require('node:module') as typeof import('node:module')
 const { removeOwnedGroundOrder } = require('./fixtures/legacy-owned-ground.cts') as {
   removeOwnedGroundOrder: import('./fixtures/legacy-owned-ground.cts').RemoveOwnedGroundOrder
 }
-const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { io: _rawSocketIo } = require('socket.io-client') as typeof import('socket.io-client')
+const { installSocketDeltaDecoder } = require('../dist/host-services.cjs') as typeof import('../src/shared/host/index')
+const io = ((...args: Parameters<typeof _rawSocketIo>) => installSocketDeltaDecoder(_rawSocketIo(...args))) as typeof _rawSocketIo
 const {
   MAP_ID,
   RECYCLER_ID,

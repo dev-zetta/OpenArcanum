@@ -52,43 +52,71 @@ export class FlatBufferReader {
   }
 
   rootTableOffset(): number {
-    return this.view.getUint32(0, true)
+    const off = this.view.getUint32(0, true)
+    if (off < 4 || off + 4 > this.bytes.byteLength) {
+      throw new RangeError('FlatBuffer root table offset out of bounds')
+    }
+    return off
   }
 
   /** Resolves a field's absolute offset inside `tablePos` via its FlatBuffers vtable, or 0 if absent. */
   fieldOffset(tablePos: number, fieldSlot: number): number {
+    if (tablePos < 0 || tablePos + 4 > this.bytes.byteLength) {
+      throw new RangeError('FlatBuffer tablePos out of bounds')
+    }
     const vtableRel = this.view.getInt32(tablePos, true)
     const vtablePos = tablePos - vtableRel
+    if (vtablePos < 0 || vtablePos + 4 > this.bytes.byteLength) {
+      throw new RangeError('FlatBuffer vtablePos out of bounds')
+    }
     const vtableLen = this.view.getUint16(vtablePos, true)
+    if (vtableLen < 4 || vtablePos + vtableLen > this.bytes.byteLength) {
+      throw new RangeError('FlatBuffer vtableLen out of bounds')
+    }
     const slotByte = 4 + fieldSlot * 2
-    if (slotByte >= vtableLen) return 0
+    if (slotByte + 2 > vtableLen) return 0
     const rel = this.view.getUint16(vtablePos + slotByte, true)
-    return rel === 0 ? 0 : tablePos + rel
+    if (rel === 0) return 0
+    const outPos = tablePos + rel
+    if (outPos < 0 || outPos > this.bytes.byteLength) {
+      throw new RangeError('FlatBuffer field offset out of bounds')
+    }
+    return outPos
   }
 
   readUint8Field(tablePos: number, slot: number, fallback = 0): number {
     const off = this.fieldOffset(tablePos, slot)
-    return off === 0 ? fallback : this.view.getUint8(off)
+    if (off === 0) return fallback
+    if (off + 1 > this.bytes.byteLength) throw new RangeError('FlatBuffer uint8 field out of bounds')
+    return this.view.getUint8(off)
   }
 
   readUint16Field(tablePos: number, slot: number, fallback = 0): number {
     const off = this.fieldOffset(tablePos, slot)
-    return off === 0 ? fallback : this.view.getUint16(off, true)
+    if (off === 0) return fallback
+    if (off + 2 > this.bytes.byteLength) throw new RangeError('FlatBuffer uint16 field out of bounds')
+    return this.view.getUint16(off, true)
   }
 
   readInt32Field(tablePos: number, slot: number, fallback = 0): number {
     const off = this.fieldOffset(tablePos, slot)
-    return off === 0 ? fallback : this.view.getInt32(off, true)
+    if (off === 0) return fallback
+    if (off + 4 > this.bytes.byteLength) throw new RangeError('FlatBuffer int32 field out of bounds')
+    return this.view.getInt32(off, true)
   }
 
   readUint32Field(tablePos: number, slot: number, fallback = 0): number {
     const off = this.fieldOffset(tablePos, slot)
-    return off === 0 ? fallback : this.view.getUint32(off, true)
+    if (off === 0) return fallback
+    if (off + 4 > this.bytes.byteLength) throw new RangeError('FlatBuffer uint32 field out of bounds')
+    return this.view.getUint32(off, true)
   }
 
   readFloat64Field(tablePos: number, slot: number, fallback = 0): number {
     const off = this.fieldOffset(tablePos, slot)
-    return off === 0 ? fallback : this.view.getFloat64(off, true)
+    if (off === 0) return fallback
+    if (off + 8 > this.bytes.byteLength) throw new RangeError('FlatBuffer float64 field out of bounds')
+    return this.view.getFloat64(off, true)
   }
 
   readStringField(tablePos: number, slot: number, fallback = ''): string {
@@ -97,21 +125,41 @@ export class FlatBufferReader {
   }
 
   indirect(pos: number): number {
-    return pos + this.view.getUint32(pos, true)
+    if (pos < 0 || pos + 4 > this.bytes.byteLength) {
+      throw new RangeError('FlatBuffer uoffset position out of bounds')
+    }
+    const target = pos + this.view.getUint32(pos, true)
+    if (target < 0 || target > this.bytes.byteLength) {
+      throw new RangeError('FlatBuffer indirect target out of bounds')
+    }
+    return target
   }
 
   vectorLength(vecFieldPos: number): number {
     const vecPos = this.indirect(vecFieldPos)
+    if (vecPos + 4 > this.bytes.byteLength) {
+      throw new RangeError('FlatBuffer vector length out of bounds')
+    }
     return this.view.getUint32(vecPos, true)
   }
 
   vectorDataStart(vecFieldPos: number): number {
-    return this.indirect(vecFieldPos) + 4
+    const start = this.indirect(vecFieldPos) + 4
+    if (start > this.bytes.byteLength) {
+      throw new RangeError('FlatBuffer vector start out of bounds')
+    }
+    return start
   }
 
   readStringAt(uoffsetPos: number): string {
     const strPos = this.indirect(uoffsetPos)
+    if (strPos + 4 > this.bytes.byteLength) {
+      throw new RangeError('FlatBuffer string header out of bounds')
+    }
     const len = this.view.getUint32(strPos, true)
+    if (strPos + 4 + len > this.bytes.byteLength) {
+      throw new RangeError('FlatBuffer string body out of bounds')
+    }
     return textDecoder.decode(this.bytes.subarray(strPos + 4, strPos + 4 + len))
   }
 
@@ -120,6 +168,9 @@ export class FlatBufferReader {
     if (off === 0) return null
     const len = this.vectorLength(off)
     const start = this.vectorDataStart(off)
+    if (start + len > this.bytes.byteLength) {
+      throw new RangeError('FlatBuffer byte vector out of bounds')
+    }
     return this.bytes.subarray(start, start + len)
   }
 }

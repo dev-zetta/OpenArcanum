@@ -2,7 +2,9 @@
 // Opt-in original-data replay through the primary NPC's real bow release.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { test } = require('node:test') as typeof import('node:test')
-const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { io: _rawSocketIo } = require('socket.io-client') as typeof import('socket.io-client')
+const { installSocketDeltaDecoder } = require('../dist/host-services.cjs') as typeof import('../src/shared/host/index')
+const io = ((...args: Parameters<typeof _rawSocketIo>) => installSocketDeltaDecoder(_rawSocketIo(...args))) as typeof _rawSocketIo
 const fs: typeof import('node:fs') = require('node:fs')
 const path: typeof import('node:path') = require('node:path')
 type Draft = import('../src/shared/scripting/ScriptApi').ScriptTransactionDraft

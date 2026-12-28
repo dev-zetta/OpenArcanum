@@ -24,7 +24,7 @@ export type AuthorityReply = {
   waitDurationMs?: number | null
   error?: string
   runtime?: AuthorityRuntime
-  connection?: { url: string; token: string; protocolVersion: 52 }
+  connection?: { url: string; token: string; protocolVersion: 53 }
   records?: ReturnType<typeof readAlphaCampaignCheckpoint>
 }
 

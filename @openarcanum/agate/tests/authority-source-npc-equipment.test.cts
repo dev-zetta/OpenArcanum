@@ -7,7 +7,9 @@ const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const { constants } = require('node:fs') as typeof import('node:fs')
 const path = require('node:path') as typeof import('node:path')
 const { createHash } = require('node:crypto') as typeof import('node:crypto')
-const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { io: _rawSocketIo } = require('socket.io-client') as typeof import('socket.io-client')
+const { installSocketDeltaDecoder } = require('../dist/host-services.cjs') as typeof import('../src/shared/host/index')
+const io = ((...args: Parameters<typeof _rawSocketIo>) => installSocketDeltaDecoder(_rawSocketIo(...args))) as typeof _rawSocketIo
 const Module = require('node:module') as typeof import('node:module') & { _nodeModulePaths(root: string): string[] }
 const root = path.resolve(__dirname, '../../..'),
   stage = path.join(root, 'local-data/workshops/source-npc-roster-attempt1'),

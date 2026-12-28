@@ -176,7 +176,7 @@ export function syncPlayerDeathFlow(b: AuthoritativeGuiBridge): PlayerDeathEvalu
         b.controller.audio.stopVoice()
         const deathSlideVoice = resolveOracleSlideVoiceCue('death', getLoadedRetailSpeechSet())
         if (deathSlideVoice) {
-          void b.controller.receiveAudioCue({ version: 52, category: 'voice', soundId: deathSlideVoice })
+          void b.controller.receiveAudioCue({ version: 53, category: 'voice', soundId: deathSlideVoice })
         }
       }
       spawnFloatingCombatText(

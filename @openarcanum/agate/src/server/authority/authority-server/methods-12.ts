@@ -1,4 +1,7 @@
 import { authorityProfile } from '../../../shared/profiler/runtime'
+import type { FastTickActorEntry, WorldFastTickEvent } from '../../../shared/AuthorityProtocol'
+import { getOrCreateSocketSnapshotEncoder, isWireTransportSocket } from '../../../shared/network/SnapshotDeltaCodec'
+import { filterWorldSnapshotByAoi } from '../SpatialInterestFilter'
 import {
   readOriginalPcMotionWorldCheckpoint,
   readAuthoritySourceDialogueHostility,
@@ -1480,7 +1483,7 @@ export function _m__p_snapshotForAudience(_self: AuthorityServer,
             objects: Object.freeze([...critterTerrain.objects, ...guestTerrainRows]),
           })
         : critterTerrain
-    return {
+    const builtSnapshot = {
       version: PROTOCOL_VERSION,
       ...(soundScheme ? { soundScheme } : {}),
       ...(originalFloatingSpeech ? { originalFloatingSpeech } : {}),
@@ -1563,6 +1566,20 @@ export function _m__p_snapshotForAudience(_self: AuthorityServer,
           }
         : {}),
     }
+    const audienceRole = audienceSocket?.data?.role as string | undefined
+    const shouldAoiFilter =
+      multiplayerActive &&
+      _self.hostPolicy.aoiRadiusTiles > 0 &&
+      (audienceRole === 'player' || audienceRole === 'observer')
+    if (!shouldAoiFilter) return builtSnapshot
+    const aoiCenter: readonly [number, number] = audienceGuest
+      ? audienceGuest.location
+      : [_self.player.base.location.x, _self.player.base.location.y]
+    return filterWorldSnapshotByAoi(
+      builtSnapshot as unknown as Record<string, unknown>,
+      aoiCenter,
+      _self.hostPolicy.aoiRadiusTiles,
+    ) as unknown as typeof builtSnapshot
   } finally {
     authorityProfile.end(profileSpan)
   }
@@ -1666,30 +1683,9 @@ export function _m_publish(
     } else {
       clearPublishCoalesce(_self)
     }
-    const sharedGuestUdpCache = new Map<string, { data: Buffer; flags: number }>()
+    const multiplayerFastTicks = _self.hostPolicy.maxPlayers > 1
     for (const socket of allSockets) {
       if (!socket.data.joined) continue
-      const udpSocket = socket as unknown as {
-        transport?: string
-        _sendPreencodedReliable?: (d: Buffer, f: number) => void
-      }
-      const isGuestUdp =
-        socket.data.role === 'player' &&
-        udpSocket.transport === 'udp' &&
-        typeof udpSocket._sendPreencodedReliable === 'function'
-      const guestMapKey = isGuestUdp
-        ? (_self.sessions?.getBySocket(socket.id)?.mapId ?? _self.mapId)
-        : null
-      if (isGuestUdp && guestMapKey && sharedGuestUdpCache.has(guestMapKey)) {
-        const cached = sharedGuestUdpCache.get(guestMapKey)!
-        try {
-          udpSocket._sendPreencodedReliable!(cached.data, cached.flags)
-          delivered.push(socket)
-        } catch {
-          _self.retireNativeItemAudience(socket)
-        }
-        continue
-      }
       let snapshot: ReturnType<AuthorityServer['getSnapshot']>
       try {
         snapshot = _self._p_snapshotForAudience(socket, serverTime, readLights, versionedWalkRoster)
@@ -1710,21 +1706,78 @@ export function _m_publish(
       }
       try {
         if (snapshot && !delivered.length) authorityProfile.flow('start', _self.scriptEpoch, _self.revision)
-        if (isGuestUdp && guestMapKey && snapshot) {
-          const raw = Buffer.from(JSON.stringify({ k: 'e', n: 'authority:snapshot', d: snapshot }), 'utf8')
-          let data: Buffer = raw
-          let flags = 0
-          if (raw.length >= 768) {
-            const compressed = zlib.deflateRawSync(raw, { level: 1 })
-            if (compressed.length + 16 < raw.length) {
-              data = compressed
-              flags = 0x01
-            }
+        const wirePayload =
+          snapshot && isWireTransportSocket(socket)
+            ? getOrCreateSocketSnapshotEncoder(socket).encode(snapshot as unknown as Record<string, unknown>)
+            : snapshot
+        socket.emit('authority:snapshot', wirePayload)
+        if (multiplayerFastTicks && snapshot && isWireTransportSocket(socket)) {
+          const fastEntries: FastTickActorEntry[] = []
+          const resById = new Map<
+            string,
+            { hitPoints: number; maxHitPoints: number; fatiguePoints: number; maxFatigue: number; life: string }
+          >()
+          for (const r of snapshot.resources?.actors ?? []) {
+            resById.set(r.id, r)
           }
-          sharedGuestUdpCache.set(guestMapKey, { data, flags })
-          udpSocket._sendPreencodedReliable!(data, flags)
-        } else {
-          socket.emit('authority:snapshot', snapshot)
+          const inCombatIds = new Set((snapshot.combat?.actors ?? []).map(a => a.id))
+          for (const act of snapshot.actors) {
+            if (fastEntries.length >= 24) break
+            const res = resById.get(act.id)
+            const alive = res ? res.life !== 'dead' : true
+            const moving = act.movement !== null
+            const inCombat = inCombatIds.has(act.id)
+            fastEntries.push({
+              id: act.id,
+              x: act.location[0],
+              y: act.location[1],
+              progressQ8: act.movement
+                ? Math.max(0, Math.min(65535, Math.round((act.movement.progress % 256) * 256)))
+                : 0,
+              facing: act.sourcePose?.direction ?? 0,
+              flags: (alive ? 1 : 0) | (moving ? 2 : 0) | (inCombat ? 4 : 0),
+              hp: res ? res.hitPoints : -1,
+              maxHp: res ? res.maxHitPoints : -1,
+              fatigue: res ? res.fatiguePoints : -1,
+              maxFatigue: res ? res.maxFatigue : -1,
+            })
+          }
+          for (const npc of snapshot.npcs) {
+            if (fastEntries.length >= 24) break
+            const moving = npc.movement !== null || npc.sourcePose !== null
+            const inCombat = inCombatIds.has(npc.id)
+            if (!moving && !inCombat) continue
+            const res = resById.get(npc.id)
+            const alive = res ? res.life !== 'dead' : true
+            fastEntries.push({
+              id: npc.id,
+              x: npc.location[0],
+              y: npc.location[1],
+              progressQ8: npc.movement
+                ? Math.max(
+                    0,
+                    Math.min(65535, Math.round((npc.movement.elapsedMs / Math.max(1, npc.movement.durationMs)) * 256)),
+                  )
+                : 0,
+              facing: npc.sourcePose?.direction ?? 0,
+              flags: (alive ? 1 : 0) | (moving ? 2 : 0) | (inCombat ? 4 : 0),
+              hp: res ? res.hitPoints : -1,
+              maxHp: res ? res.maxHitPoints : -1,
+              fatigue: res ? res.fatiguePoints : -1,
+              maxFatigue: res ? res.maxFatigue : -1,
+            })
+          }
+          if (fastEntries.length > 0) {
+            const fastTick: WorldFastTickEvent = {
+              version: PROTOCOL_VERSION,
+              mapId: snapshot.mapId,
+              mapEpoch: snapshot.mapEpoch ?? 1,
+              revision: snapshot.revision,
+              serverTimeMs: serverTime,
+              entries: fastEntries,
+            }
+            socket.emit('authority:fast-tick', fastTick)
+          }
         }
         delivered.push(socket)
       } catch {

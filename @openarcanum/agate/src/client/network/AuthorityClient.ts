@@ -8,7 +8,15 @@ import {
   type BetaEpilogueSnapshot,
   type BetaKickedEvent,
   type BetaSnapshotPushEvent,
+  type GameplaySnapshot,
+  type WorldFastTickEvent,
 } from '../../shared/AuthorityProtocol'
+import {
+  applyWorldFastTickToGameplaySnapshot,
+  BetaSnapshotDeltaDecoder,
+  freezeBaselineStaticCatalogs,
+  SnapshotDeltaDecoder,
+} from '../../shared/network/SnapshotDeltaCodec'
 import { AUTHORITY_COMMAND_TIMEOUT_MS, AUTHORITY_CHECKPOINT_TIMEOUT_MS } from '../../shared/AuthorityTimeouts'
 import { readScriptedConversationEvent, type ScriptedConversationEvent } from '../../shared/ScriptedConversation'
 import type { AuthorityPresentation, AuthorityInventoryInvalidation } from '../ClientScriptTypes'
@@ -117,6 +125,16 @@ export default class AuthorityClient {
   private inventoryInvalidationRevision = -1
   private townmapInvalidation: TownmapInvalidation | null = null
   private townmapLast?: TownmapInvalidation
+  private readonly snapshotDecoder = new SnapshotDeltaDecoder()
+  private readonly betaDecoder = new BetaSnapshotDeltaDecoder()
+  private joinBaselineSeeded = false
+  private earlySnapshotFrames: unknown[] = []
+  private latestBetaSnapshot: GameplaySnapshot | null = null
+  private lastFastTickRevision = 0
+  private lastFrozenRawScriptCatalog: unknown = null
+  private lastFrozenRawSpellCatalog: unknown = null
+  private lastFrozenRawFloatingFont: unknown = null
+  private lastFrozenRawTravelMapIds: unknown = null
   declare onError: (error: Error) => void
   declare socketFactory: typeof io
   declare nextId: number
@@ -239,7 +257,7 @@ export default class AuthorityClient {
         timeout: 10000,
       })
     }
-    this.socket.on('authority:snapshot', snapshot => this.receiveSnapshot(snapshot))
+    this.socket.on('authority:snapshot', frame => this.receiveWireSnapshot(frame))
     this.socket.on('authority:scripted-conversation', event => this.receiveScriptedConversation(event))
     this.socket.on('authority:presentation', event => this.receivePresentation(event))
     this.socket.on('authority:inventory-invalidated', event => this.receiveInventoryInvalidated(event))
@@ -250,9 +268,48 @@ export default class AuthorityClient {
     this.socket.on('authority:overlay-eye-candy', event => this.receiveEyeCandyRemoval(event))
     this.socket.on('authority:original-floating-speech', event => this.receiveOriginalFloatingSpeech(event))
     this.socket.on('authority:beta-snapshot', event => {
-      if (this.closed || !isRecord(event) || event.version !== AUTHORITY_PROTOCOL_VERSION || !isRecord(event.snapshot))
+      if (this.closed) return
+      let decoded: BetaSnapshotPushEvent | null = null
+      try {
+        decoded = this.betaDecoder.decode(event)
+      } catch {
+        this.betaDecoder.reset()
+        decoded = null
+      }
+      if (!decoded) {
+        this.socket.emit('authority:resync-request')
         return
-      this.onBetaSnapshot?.(event as unknown as BetaSnapshotPushEvent)
+      }
+      this.latestBetaSnapshot = decoded.snapshot
+      this.onBetaSnapshot?.(decoded)
+    })
+    this.socket.on('authority:fast-tick', event => {
+      if (
+        this.closed ||
+        !this.latestBetaSnapshot ||
+        !isRecord(event) ||
+        event.version !== AUTHORITY_PROTOCOL_VERSION ||
+        typeof event.mapId !== 'string' ||
+        !Number.isSafeInteger(event.revision) ||
+        (event.revision as number) <= this.lastFastTickRevision ||
+        !Array.isArray(event.entries)
+      ) {
+        return
+      }
+      this.lastFastTickRevision = event.revision as number
+      const updated = applyWorldFastTickToGameplaySnapshot(
+        this.latestBetaSnapshot,
+        event as unknown as WorldFastTickEvent,
+        this.actorId || '0',
+      )
+      if (updated !== this.latestBetaSnapshot) {
+        this.latestBetaSnapshot = updated
+        this.onBetaSnapshot?.({
+          version: AUTHORITY_PROTOCOL_VERSION,
+          actorId: this.actorId || '0',
+          snapshot: updated,
+        })
+      }
     })
     this.socket.on('authority:audio', event => {
       if (
@@ -343,8 +400,17 @@ export default class AuthorityClient {
         this.conversationConnectionId = joined.conversationConnectionId
       }
       const earlyConversations = this.scriptedConversationQueue.splice(0)
+      const earlySnapshots = this.earlySnapshotFrames.splice(0)
       this.nextId = joined.nextCommandId
+      if (isRecord(joined.snapshot)) {
+        freezeBaselineStaticCatalogs(joined.snapshot)
+        this.snapshotDecoder.seedBaseline(joined.snapshot)
+      }
+      this.joinBaselineSeeded = true
       this.receiveSnapshot(joined.snapshot)
+      for (const earlyFrame of earlySnapshots) {
+        this.receiveWireSnapshot(earlyFrame)
+      }
       if (Array.isArray(joined.chatHistory)) {
         for (const msg of joined.chatHistory) {
           if (isRecord(msg) && typeof msg.text === 'string') {
@@ -360,6 +426,36 @@ export default class AuthorityClient {
       this.close()
       throw error
     }
+  }
+
+  private receiveWireSnapshot(frame: unknown): void {
+    if (this.closed) return
+    const isWireDelta = isRecord(frame) && frame.kind === 'delta'
+    const isWireBaseline = isRecord(frame) && frame.kind === 'baseline' && isRecord(frame.snapshot)
+    if (isWireDelta && !this.joinBaselineSeeded) {
+      if (this.earlySnapshotFrames.length < 16) this.earlySnapshotFrames.push(frame)
+      return
+    }
+    if (isWireDelta || isWireBaseline) {
+      let decoded: Record<string, unknown> | null = null
+      try {
+        decoded = this.snapshotDecoder.decode(frame)
+      } catch {
+        this.snapshotDecoder.reset()
+        decoded = null
+      }
+      if (!decoded) {
+        this.socket?.emit('authority:resync-request')
+        return
+      }
+      this.receiveSnapshot(decoded)
+      return
+    }
+    // Non-wire-wrapped input (e.g. already decoded by UdpClientSocket or direct unit-test fixture)
+    if (isRecord(frame)) {
+      this.snapshotDecoder.seedBaseline(frame)
+    }
+    this.receiveSnapshot(frame)
   }
 
   receiveSnapshot(snapshot: unknown) {
@@ -420,11 +516,19 @@ export default class AuthorityClient {
         const scriptEyeCandy = eyeCandyField ? readScriptEyeCandyState(eyeCandyField.value) : undefined
         if (this.snapshot && (this.snapshot.scriptEyeCandy !== undefined) !== (scriptEyeCandy !== undefined))
           throw new Error('Authoritative EyeCandy profile changed')
+        const rawScriptCatalog = isRecord(eyeCandyField?.value) ? eyeCandyField.value.catalog : undefined
+        const scriptCatalogFrozenSame =
+          rawScriptCatalog !== undefined &&
+          rawScriptCatalog !== null &&
+          typeof rawScriptCatalog === 'object' &&
+          Object.isFrozen(rawScriptCatalog) &&
+          rawScriptCatalog === this.lastFrozenRawScriptCatalog
         if (
           this.snapshot?.scriptEyeCandy &&
           scriptEyeCandy &&
           (this.snapshot.scriptEyeCandy.catalog?.identity !== scriptEyeCandy.catalog?.identity ||
-            JSON.stringify(this.snapshot.scriptEyeCandy.catalog) !== JSON.stringify(scriptEyeCandy.catalog) ||
+            (!scriptCatalogFrozenSame &&
+              JSON.stringify(this.snapshot.scriptEyeCandy.catalog) !== JSON.stringify(scriptEyeCandy.catalog)) ||
             (this.snapshot.scriptEpoch === snapshot.scriptEpoch &&
               scriptEyeCandy.animationMs < this.snapshot.scriptEyeCandy.animationMs))
         )
@@ -435,11 +539,19 @@ export default class AuthorityClient {
         const spellEyeCandy = spellEyeCandyField ? readSpellEyeCandyState(spellEyeCandyField.value) : undefined
         if (this.snapshot && (this.snapshot.spellEyeCandy !== undefined) !== (spellEyeCandy !== undefined))
           throw new Error('Authoritative spell EyeCandy profile changed')
+        const rawSpellCatalog = isRecord(spellEyeCandyField?.value) ? spellEyeCandyField.value.catalog : undefined
+        const spellCatalogFrozenSame =
+          rawSpellCatalog !== undefined &&
+          rawSpellCatalog !== null &&
+          typeof rawSpellCatalog === 'object' &&
+          Object.isFrozen(rawSpellCatalog) &&
+          rawSpellCatalog === this.lastFrozenRawSpellCatalog
         if (
           this.snapshot?.spellEyeCandy &&
           spellEyeCandy &&
           (this.snapshot.spellEyeCandy.catalog?.identity !== spellEyeCandy.catalog?.identity ||
-            JSON.stringify(this.snapshot.spellEyeCandy.catalog) !== JSON.stringify(spellEyeCandy.catalog) ||
+            (!spellCatalogFrozenSame &&
+              JSON.stringify(this.snapshot.spellEyeCandy.catalog) !== JSON.stringify(spellEyeCandy.catalog)) ||
             (this.snapshot.scriptEpoch === snapshot.scriptEpoch &&
               spellEyeCandy.animationMs < this.snapshot.spellEyeCandy.animationMs))
         )
@@ -512,12 +624,20 @@ export default class AuthorityClient {
           (snapshot.scriptEpoch !== this.snapshot.scriptEpoch ||
             snapshot.mapEpoch !== this.snapshot.mapEpoch ||
             snapshot.mapId !== this.snapshot.mapId)
+        const rawFloatingFont = isRecord(floatingField?.value) ? floatingField.value.font : undefined
+        const floatingFontFrozenSame =
+          rawFloatingFont !== undefined &&
+          rawFloatingFont !== null &&
+          typeof rawFloatingFont === 'object' &&
+          Object.isFrozen(rawFloatingFont) &&
+          rawFloatingFont === this.lastFrozenRawFloatingFont
         if (
           originalFloatingSpeech &&
           (!isInteger(snapshot.mapEpoch) ||
             snapshot.mapEpoch < 1 ||
             (previousSpeech &&
-              (JSON.stringify(previousSpeech.font) !== JSON.stringify(originalFloatingSpeech.font) ||
+              ((!floatingFontFrozenSame &&
+                JSON.stringify(previousSpeech.font) !== JSON.stringify(originalFloatingSpeech.font)) ||
                 (previousSpeech.sessionId !== originalFloatingSpeech.sessionId) !== speechReset)))
         )
           throw new Error('Original floating speech lifetime or font changed')
@@ -605,9 +725,15 @@ export default class AuthorityClient {
             (snapshot.mapEpoch === previousEpoch && snapshot.mapId !== this.snapshot?.mapId))
         )
           throw new Error('Authoritative map timeline regressed')
+        const rawTravelMapIds = isRecord(snapshot.travel) ? snapshot.travel.mapIds : undefined
+        const travelMapIdsFrozenSame =
+          Array.isArray(rawTravelMapIds) &&
+          Object.isFrozen(rawTravelMapIds) &&
+          rawTravelMapIds === this.lastFrozenRawTravelMapIds
         if (
           this.snapshot?.travel &&
           travel &&
+          !travelMapIdsFrozenSame &&
           JSON.stringify(this.snapshot.travel.mapIds) !== JSON.stringify(travel.mapIds)
         )
           throw new Error('Authoritative world registry changed')
@@ -739,6 +865,20 @@ export default class AuthorityClient {
           for (const actor of resources.actors) this.resourceHistory.set(actor.id, actor)
           if (this.resourceHistory.size > 4096) throw new Error('Too many observed canonical resource actors')
         }
+        this.lastFrozenRawScriptCatalog =
+          rawScriptCatalog && typeof rawScriptCatalog === 'object' && Object.isFrozen(rawScriptCatalog)
+            ? rawScriptCatalog
+            : null
+        this.lastFrozenRawSpellCatalog =
+          rawSpellCatalog && typeof rawSpellCatalog === 'object' && Object.isFrozen(rawSpellCatalog)
+            ? rawSpellCatalog
+            : null
+        this.lastFrozenRawFloatingFont =
+          rawFloatingFont && typeof rawFloatingFont === 'object' && Object.isFrozen(rawFloatingFont)
+            ? rawFloatingFont
+            : null
+        this.lastFrozenRawTravelMapIds =
+          Array.isArray(rawTravelMapIds) && Object.isFrozen(rawTravelMapIds) ? rawTravelMapIds : null
         this.snapshot = {
           ...snapshot,
           ...(movementModes ? { movementModes } : {}),

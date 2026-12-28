@@ -48,6 +48,10 @@ import {
   evaluateMultiplayerModHandshake,
   parseMultiplayerModSummariesStrict,
 } from '../../../shared/modules/MultiplayerModHandshake'
+import {
+  getOrCreateSocketSnapshotEncoder,
+  resetSocketDeltaEncoders,
+} from '../../../shared/network/SnapshotDeltaCodec'
 const checkpointOwnedRegistryMetadata = readOwnedRegistryGenerationMetadata,
   checkpointOwnedRegistryGet = registryMapGet,
   sourceOwnedRegistryProperty = readOwnedRegistryProperty,
@@ -1735,7 +1739,7 @@ export function _m_onConnection(_self: AuthorityServer, socket: Socket) {
     socket.data.joined = true
     try {
       const isRegisteredSocket =
-        _self.io.sockets.sockets.get(socket.id) === socket ||
+        _self.io?.sockets?.sockets?.get(socket.id) === socket ||
         (_self.udpServer?.getSocket(socket.id) as unknown) === socket
       const connection =
         _self._p_authenticatedDialogueOwners.has(socket) && isRegisteredSocket
@@ -1745,6 +1749,10 @@ export function _m_onConnection(_self: AuthorityServer, socket: Socket) {
       socket.join('authority:joined')
       if (socket.data.role === 'owner') socket.join('authority:owner')
       if (socket.data.role === 'owner' || socket.data.role === 'player') socket.join('authority:players')
+      resetSocketDeltaEncoders(socket)
+      if (snapshot) {
+        getOrCreateSocketSnapshotEncoder(socket).seedBaseline(snapshot as unknown as Record<string, unknown>)
+      }
       if (guestSession) {
         acknowledge({
           ok: true,
@@ -1777,6 +1785,27 @@ export function _m_onConnection(_self: AuthorityServer, socket: Socket) {
     } catch {
       if (guestSession) _self.sessions.disconnectSocket(socket.id)
       _self.retireNativeItemAudience(socket)
+    }
+  })
+  let lastResyncAtMs = 0
+  socket.on('authority:resync-request', () => {
+    if (!socket.data?.joined || _self.stopped) return
+    const now = performance.now()
+    if (now - lastResyncAtMs < 1000) return
+    lastResyncAtMs = now
+    resetSocketDeltaEncoders(socket)
+    try {
+      const fresh = _self.getSnapshot(socket)
+      if (fresh) {
+        const baselineFrame = getOrCreateSocketSnapshotEncoder(socket).encode(
+          fresh as unknown as Record<string, unknown>,
+          true,
+        )
+        socket.emit('authority:snapshot', baselineFrame)
+      }
+      _self._p_broadcastBetaSnapshots()
+    } catch {
+      /* ignore disconnected or retired audience */
     }
   })
   socket.on('authority:command', async (command: unknown, acknowledge: unknown) => {

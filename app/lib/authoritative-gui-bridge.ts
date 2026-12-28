@@ -1912,7 +1912,7 @@ export class AuthoritativeGuiBridge {
         void this.controller.audio.setMusicTheme('music:epilogue')
         const slideVoice = resolveOracleSlideVoiceCue(endingKind, getLoadedRetailSpeechSet())
         if (slideVoice) {
-          void this.controller.receiveAudioCue({ version: 52, category: 'voice', soundId: slideVoice })
+          void this.controller.receiveAudioCue({ version: 53, category: 'voice', soundId: slideVoice })
         }
       })
   }
@@ -2108,7 +2108,7 @@ export class AuthoritativeGuiBridge {
       this.controller.toggleWindow(windowId)
     }
     if (windowId !== 'none') {
-      void this.controller.receiveAudioCue({ version: 52, category: 'ui', soundId: `ui:open-${windowId}` })
+      void this.controller.receiveAudioCue({ version: 53, category: 'ui', soundId: `ui:open-${windowId}` })
     }
 
     const mgr = this.client.guiManager

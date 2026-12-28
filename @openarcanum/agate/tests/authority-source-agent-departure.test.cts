@@ -5,7 +5,9 @@ const { test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs') as typeof import('node:fs')
 const path = require('node:path') as typeof import('node:path')
 const crypto = require('node:crypto') as typeof import('node:crypto')
-const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { io: _rawSocketIo } = require('socket.io-client') as typeof import('socket.io-client')
+const { installSocketDeltaDecoder } = require('../dist/host-services.cjs') as typeof import('../src/shared/host/index')
+const io = ((...args: Parameters<typeof _rawSocketIo>) => installSocketDeltaDecoder(_rawSocketIo(...args))) as typeof _rawSocketIo
 const Module = require('node:module') as typeof import('node:module') & { _nodeModulePaths(root: string): string[] }
 const attacker = 'Arcanum1-024-fixed/Sector/1314/1409/Npc/C7509037-6022-4F5C-80D9-7E1C40B6E1C0.json'
 const agent = 'Arcanum1-024-fixed/Sector/1315/1409/Npc/AB557CA0-158F-11D4-8F1D-00E02920220C.json'

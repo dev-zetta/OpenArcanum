@@ -283,4 +283,15 @@ export type {
   BetaWorldTargetInfo,
   CalledShotZoneKind,
   CombatModeKind,
+  FastTickActorEntry,
+  WorldFastTickEvent,
 } from './shared/AuthorityProtocol'
+export {
+  SnapshotDeltaEncoder,
+  SnapshotDeltaDecoder,
+  BetaSnapshotDeltaEncoder,
+  BetaSnapshotDeltaDecoder,
+  applyWorldFastTickToGameplaySnapshot,
+  createSocketSnapshotStreamDecoder,
+  installSocketDeltaDecoder,
+} from './shared/network/SnapshotDeltaCodec'

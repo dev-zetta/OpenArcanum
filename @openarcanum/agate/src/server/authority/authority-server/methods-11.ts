@@ -1,4 +1,6 @@
 import { authorityProfile } from '../../../shared/profiler/runtime'
+import { getOrCreateSocketBetaEncoder, isWireTransportSocket } from '../../../shared/network/SnapshotDeltaCodec'
+import { filterGameplaySnapshotByAoi } from '../SpatialInterestFilter'
 import {
   readOriginalPcMotionWorldCheckpoint,
   readAuthoritySourceDialogueHostility,
@@ -1522,15 +1524,27 @@ function flushBetaSnapshots(_self: AuthorityServer): void {
     ...(_self.io?.sockets.sockets.values() ?? []),
     ...((_self.udpServer?.getSockets() as Iterable<Socket> | undefined) ?? []),
   ]
+  const multiplayerActive = _self.hostPolicy.maxPlayers > 1
+  const aoiRadius = _self.hostPolicy.aoiRadiusTiles
   for (const socket of allSockets) {
     if (!socket.data?.joined) continue
     const role = socket.data.role as string | undefined
     const actorId = role === 'player' && typeof socket.data.actorId === 'string' ? socket.data.actorId : ACTOR_ID
     const guest = role === 'player' && socket.id ? _self.sessions?.getBySocket(socket.id) : undefined
     const mapId = guest?.mapId ?? _self.mapId
-    const snapshot = _self.gameplayRuntime.snapshotFor(actorId, mapId, partyActors)
+    const rawSnapshot = _self.gameplayRuntime.snapshotFor(actorId, mapId, partyActors)
+    const shouldAoiFilter = multiplayerActive && aoiRadius > 0 && (role === 'player' || role === 'observer')
+    const aoiCenter: readonly [number, number] = guest
+      ? guest.location
+      : [_self.player.base.location.x, _self.player.base.location.y]
+    const snapshot = shouldAoiFilter
+      ? filterGameplaySnapshotByAoi(rawSnapshot, mapId, aoiCenter, aoiRadius)
+      : rawSnapshot
     try {
-      socket.emit('authority:beta-snapshot', { version: PROTOCOL_VERSION, actorId, snapshot })
+      const wireFrame = isWireTransportSocket(socket)
+        ? getOrCreateSocketBetaEncoder(socket).encode(actorId, snapshot)
+        : { version: PROTOCOL_VERSION, actorId, snapshot }
+      socket.emit('authority:beta-snapshot', wireFrame)
     } catch {
       /* ignore disconnected socket */
     }

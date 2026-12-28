@@ -9,7 +9,9 @@ const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module')
 const crypto = require('node:crypto') as typeof import('node:crypto')
-const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { io: _rawSocketIo } = require('socket.io-client') as typeof import('socket.io-client')
+const { installSocketDeltaDecoder } = require('../dist/host-services.cjs') as typeof import('../src/shared/host/index')
+const io = ((...args: Parameters<typeof _rawSocketIo>) => installSocketDeltaDecoder(_rawSocketIo(...args))) as typeof _rawSocketIo
 const content = require('../../../examples/travel-workshop/generate.cts')
 const root = path.resolve(__dirname, '../../..')
 let make: typeof import('../dist-types/server/authority/AuthorityServer').createAuthorityServer

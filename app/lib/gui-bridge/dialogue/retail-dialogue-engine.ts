@@ -48,7 +48,7 @@ export function syncActiveRetailDialogueVoice(b: AuthoritativeGuiBridge): void {
       availableSpeechPaths: speechSet,
     })
     if (cue) {
-      void b.controller.receiveAudioCue({ version: 52, category: 'voice', soundId: cue.soundId })
+      void b.controller.receiveAudioCue({ version: 53, category: 'voice', soundId: cue.soundId })
     }
   }
   const loaded = getLoadedRetailSpeechSet()

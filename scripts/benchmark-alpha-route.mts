@@ -11,7 +11,10 @@ import { setImmediate as nextJob } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { build } from 'esbuild'
-import { io, type Socket } from 'socket.io-client'
+import { io as _rawSocketIo, type Socket } from 'socket.io-client'
+import hostServicesPkg from '../@openarcanum/agate/dist/host-services.cjs'
+const { installSocketDeltaDecoder } = hostServicesPkg as typeof import('../@openarcanum/agate/src/shared/host/index')
+const io = ((...args: Parameters<typeof _rawSocketIo>) => installSocketDeltaDecoder(_rawSocketIo(...args))) as typeof _rawSocketIo
 import type { AuthorityProtocolVersion as Version } from '../@openarcanum/agate/src/shared/AuthorityProtocol'
 import { alphaRegions, alphaSourceProfile } from './alpha-source-profile.mts'
 

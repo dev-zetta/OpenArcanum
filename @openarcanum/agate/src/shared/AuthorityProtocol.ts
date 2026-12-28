@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** Exact local/multiplayer authority wire contract; content/checkpoint formats version separately. */
-export const AUTHORITY_PROTOCOL_VERSION = 52 as const
+export const AUTHORITY_PROTOCOL_VERSION = 53 as const
 export type AuthorityProtocolVersion = typeof AUTHORITY_PROTOCOL_VERSION
 
 export type CombatModeKind = 'realtime' | 'turn-based' | 'fast-turn-based'
@@ -205,6 +205,7 @@ export interface BetaChatEnvelope {
     readonly channel: 'party' | 'global' | 'system'
     readonly text: string
     readonly sentAtMs: number
+    readonly revision?: number
   }
 }
 
@@ -257,6 +258,30 @@ export interface BetaMultiplayerHostRulesSnapshot {
   readonly minLevel: number
   readonly maxLevel: number
   readonly maxPlayers: number
+}
+
+export interface FastTickActorEntry {
+  readonly id: string
+  readonly x: number
+  readonly y: number
+  /** Quantized path progress (0..65535 -> 0.0..655.35, or 0 when stationary). */
+  readonly progressQ8: number
+  readonly facing: number
+  /** Bit 0: alive, Bit 1: moving, Bit 2: inCombat, Bit 3: prowling, Bit 4: isPlayer */
+  readonly flags: number
+  readonly hp: number
+  readonly maxHp: number
+  readonly fatigue: number
+  readonly maxFatigue: number
+}
+
+export interface WorldFastTickEvent {
+  readonly version: AuthorityProtocolVersion
+  readonly mapId: string
+  readonly mapEpoch: number
+  readonly revision: number
+  readonly serverTimeMs: number
+  readonly entries: readonly FastTickActorEntry[]
 }
 
 export interface GameplaySnapshot {

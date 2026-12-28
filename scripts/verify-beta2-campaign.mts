@@ -12,7 +12,10 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { parseArgs } from 'node:util'
-import { io } from 'socket.io-client'
+import { io as _rawSocketIo } from 'socket.io-client'
+import hostServicesPkg from '../@openarcanum/agate/dist/host-services.cjs'
+const { installSocketDeltaDecoder } = hostServicesPkg as typeof import('../@openarcanum/agate/src/shared/host/index')
+const io = ((...args: Parameters<typeof _rawSocketIo>) => installSocketDeltaDecoder(_rawSocketIo(...args))) as typeof _rawSocketIo
 import { AUTHORITY_PROTOCOL_VERSION as PROTOCOL } from '../@openarcanum/agate/src/shared/AuthorityProtocol.ts'
 import { importFullRetailWorld } from './import-retail-world.mts'
 

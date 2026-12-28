@@ -15,7 +15,7 @@ const { MainAssetHost, ModWorkspaceHost, EditorFileHost, writeOamodArchive, AUTH
   const engine = require(path.join(repoRoot, '@openarcanum/agate/dist/index.cjs')) as {
     AUTHORITY_PROTOCOL_VERSION?: number
   }
-  return { ...host, AUTHORITY_PROTOCOL_VERSION: engine.AUTHORITY_PROTOCOL_VERSION ?? 52 }
+  return { ...host, AUTHORITY_PROTOCOL_VERSION: engine.AUTHORITY_PROTOCOL_VERSION ?? 53 }
 })()
 
 test('Layered Mod VFS resolves mod dir > mod .oamod > stock .oamod, enforces tombstones, and isolates save profiles', async () => {
@@ -31,7 +31,7 @@ test('Layered Mod VFS resolves mod dir > mod .oamod > stock .oamod, enforces tom
     id: 'openarcanum:base-fixture',
     name: 'Base Fixture',
     semver: '1.0.0',
-    engineProtocol: [52, 52],
+    engineProtocol: [AUTHORITY_PROTOCOL_VERSION, AUTHORITY_PROTOCOL_VERSION],
     contentProfile: 'arcanum-1074-full-v1',
     rulesProfile: 'source-native-unified-v1',
     entryMapId: 'ShroudedHills',
@@ -71,7 +71,7 @@ test('Layered Mod VFS resolves mod dir > mod .oamod > stock .oamod, enforces tom
 
   try {
     // Vanilla stack -> zero overlays, null isolatedProfileDir
-    const vanillaStack = await wsHost.resolveActiveStack(52)
+    const vanillaStack = await wsHost.resolveActiveStack(AUTHORITY_PROTOCOL_VERSION)
     assert.equal(vanillaStack.overlays.length, 0)
     assert.equal(vanillaStack.isolatedProfileDir, null)
 
@@ -112,7 +112,7 @@ test('Layered Mod VFS resolves mod dir > mod .oamod > stock .oamod, enforces tom
     // Studio mod tombstones stock-guard non-destructively
     await editorHost.deleteSectorEntity('ShroudedHills/Sector/0/0/Npc/stock-guard.json', true)
 
-    const activeStack = await wsHost.resolveActiveStack(52)
+    const activeStack = await wsHost.resolveActiveStack(AUTHORITY_PROTOCOL_VERSION)
     assert.equal(activeStack.overlays.length, 2)
     assert.ok(activeStack.isolatedProfileDir && activeStack.isolatedProfileDir.startsWith(profilesRoot))
     await assetHost.setModOverlays(activeStack.overlays)

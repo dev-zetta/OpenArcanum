@@ -541,7 +541,7 @@ export function renderAudioMixerModal(ctx: SaveCoopAudioRendererHost, saveWin: G
       const cat = sid.startsWith('ambient:') ? 'ambient' : 'ui'
       void ctx.controller.audio
         .unlock()
-        .then(() => ctx.controller.receiveAudioCue({ version: 52, category: cat, soundId: sid }))
+        .then(() => ctx.controller.receiveAudioCue({ version: 53, category: cat, soundId: sid }))
         .then(() => ctx.scheduleSync(0))
     }
   })

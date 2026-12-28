@@ -6,7 +6,9 @@ const { test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs') as typeof import('node:fs'),
   path = require('node:path') as typeof import('node:path'),
   crypto = require('node:crypto') as typeof import('node:crypto')
-const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { io: _rawSocketIo } = require('socket.io-client') as typeof import('socket.io-client')
+const { installSocketDeltaDecoder } = require('../dist/host-services.cjs') as typeof import('../src/shared/host/index')
+const io = ((...args: Parameters<typeof _rawSocketIo>) => installSocketDeltaDecoder(_rawSocketIo(...args))) as typeof _rawSocketIo
 const option = (key: string) => process.env['OPENARCANUM_SOURCE_PC_FATIGUE_' + key]
 const job = () => new Promise<void>(resolve => setImmediate(resolve))
 const canonical = (v: any): any =>

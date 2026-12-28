@@ -17,11 +17,8 @@ import dgram from 'node:dgram'
 import { EventEmitter } from 'node:events'
 import { performance } from 'node:perf_hooks'
 import zlib from 'node:zlib'
-import {
-  decodeFlatBufferEnvelope,
-  encodeFlatBufferEnvelope,
-  PayloadCodec,
-} from './UdpFlatBuffersCodec'
+import { decodeFlatBufferEnvelope, encodeFlatBufferEnvelope, PayloadCodec, safeJsonParse } from './UdpFlatBuffersCodec'
+import { BetaSnapshotDeltaDecoder, freezeBaselineStaticCatalogs, SnapshotDeltaDecoder } from './SnapshotDeltaCodec'
 import {
   NetworkImpairment,
   parseNetworkImpairmentFromEnv,
@@ -57,7 +54,12 @@ function buildInitialImpairment(
 export const UDP_MAGIC = 0x4f41 // 'OA'
 export const UDP_HEADER_BYTES = 24
 export const UDP_MAX_FRAGMENT_PAYLOAD = 1150
-export const UDP_COMPRESS_THRESHOLD = 768
+export const UDP_COMPRESS_THRESHOLD = 1150
+export const MAX_UDP_DECOMPRESSED_BYTES = 4 * 1024 * 1024
+export const MAX_UDP_FRAGMENTS = 4096
+export const MAX_UDP_RECV_RELIABLE_QUEUE = 1024
+export const MAX_UDP_UNRELIABLE_ASSEMBLIES = 64
+const MAX_RETRANSMITS_PER_TICK = 32
 const FLAG_COMPRESSED = 0x01
 export const FLAG_FLATBUFFERS = 0x02
 const UDP_SOCKET_BUFFER_BYTES = 4 * 1024 * 1024
@@ -88,12 +90,19 @@ function decodeWireEnvelope(raw: Buffer, flags: number): WireEnvelope | null {
   if ((flags & FLAG_FLATBUFFERS) !== 0) {
     return decodeFlatBufferEnvelope(decoded)
   }
-  return JSON.parse(decoded.toString('utf8')) as WireEnvelope
+  const parsed = safeJsonParse(decoded.toString('utf8'))
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  return parsed as WireEnvelope
 }
 
 function maybeDecompressEnvelope(raw: Buffer, flags: number): Buffer {
-  if ((flags & FLAG_COMPRESSED) === 0) return raw
-  return zlib.inflateRawSync(raw)
+  if ((flags & FLAG_COMPRESSED) === 0) {
+    if (raw.length > MAX_UDP_DECOMPRESSED_BYTES) {
+      throw new Error('UDP uncompressed payload exceeds MAX_UDP_DECOMPRESSED_BYTES')
+    }
+    return raw
+  }
+  return zlib.inflateRawSync(raw, { maxOutputLength: MAX_UDP_DECOMPRESSED_BYTES })
 }
 export const UDP_DEFAULT_HEARTBEAT_MS = 2000
 export const UDP_DEFAULT_TIMEOUT_MS = 15000
@@ -196,6 +205,8 @@ export interface UdpTransportStats {
   readonly rttMs: number
   readonly sentPackets: number
   readonly recvPackets: number
+  readonly wireBytesSent: number
+  readonly wireBytesRecv: number
   readonly retransmits: number
   readonly unreliableDropped: number
   readonly flatbuffersPackets: number
@@ -203,6 +214,7 @@ export interface UdpTransportStats {
 }
 
 const DEFAULT_UNRELIABLE_EVENTS = new Set<string>([
+  'authority:fast-tick',
   'authority:position',
   'authority:audio',
   'authority:script-eye-candy',
@@ -225,6 +237,8 @@ class UdpChannelState {
   rttMs = 20
   sentPackets = 0
   recvPackets = 0
+  wireBytesSent = 0
+  wireBytesRecv = 0
   retransmits = 0
   unreliableDropped = 0
   flatbuffersPackets = 0
@@ -251,6 +265,12 @@ class UdpChannelState {
     flags: number,
     payload: Buffer,
   ): { data: Buffer; flags: number }[] {
+    if (fragCount < 1 || fragCount > MAX_UDP_FRAGMENTS || fragIndex >= fragCount) {
+      return []
+    }
+    if (seq >= this.nextExpectedReliableSeq + MAX_UDP_RECV_RELIABLE_QUEUE) {
+      return []
+    }
     this.ackDirty = true
     if (seq > this.highestRecvReliableSeq) {
       const shift = seq - this.highestRecvReliableSeq
@@ -309,6 +329,10 @@ class UdpChannelState {
     flags: number,
     payload: Buffer,
   ): { data: Buffer; flags: number } | null {
+    if (fragCount < 1 || fragCount > MAX_UDP_FRAGMENTS || fragIndex >= fragCount) {
+      this.unreliableDropped++
+      return null
+    }
     if (seq <= this.lastUnreliableDeliveredSeq) {
       this.unreliableDropped++
       return null
@@ -320,6 +344,13 @@ class UdpChannelState {
     }
     let assembly = this.unreliableAssemblies.get(seq)
     if (!assembly) {
+      if (this.unreliableAssemblies.size >= MAX_UDP_UNRELIABLE_ASSEMBLIES) {
+        const oldestKey = this.unreliableAssemblies.keys().next().value
+        if (oldestKey !== undefined) {
+          this.unreliableAssemblies.delete(oldestKey)
+          this.unreliableDropped++
+        }
+      }
       assembly = {
         fragCount,
         flags,
@@ -328,8 +359,11 @@ class UdpChannelState {
         received: 0,
       }
       this.unreliableAssemblies.set(seq, assembly)
+    } else if (fragCount !== assembly.fragCount || flags !== assembly.flags) {
+      this.unreliableDropped++
+      return null
     }
-    if (fragIndex < fragCount && !assembly.parts[fragIndex]) {
+    if (fragIndex < assembly.fragCount && !assembly.parts[fragIndex]) {
       assembly.parts[fragIndex] = Buffer.from(payload)
       assembly.received++
     }
@@ -340,6 +374,15 @@ class UdpChannelState {
       return { data: Buffer.concat(assembly.parts as Buffer[]), flags: assembly.flags }
     }
     return null
+  }
+
+  pruneExpiredUnreliable(nowMs = performance.now()): void {
+    for (const [id, item] of this.unreliableAssemblies) {
+      if (nowMs - item.createdAtMs > 250) {
+        this.unreliableAssemblies.delete(id)
+        this.unreliableDropped++
+      }
+    }
   }
 
   private pruneUnreliable(deliveredSeq: number): void {
@@ -377,6 +420,8 @@ class UdpChannelState {
       rttMs: Number(this.rttMs.toFixed(2)),
       sentPackets: this.sentPackets,
       recvPackets: this.recvPackets,
+      wireBytesSent: this.wireBytesSent,
+      wireBytesRecv: this.wireBytesRecv,
       retransmits: this.retransmits,
       unreliableDropped: this.unreliableDropped,
       flatbuffersPackets: this.flatbuffersPackets,
@@ -410,7 +455,10 @@ export class UdpPeerSocket extends EventEmitter {
   private readonly _onDisconnect: (peer: UdpPeerSocket, reason: string) => void
   private readonly _unreliableEvents: ReadonlySet<string>
   private _nextRpcId = 1
-  private readonly _pendingAcks = new Map<number, { resolve: (val: unknown) => void; timer: ReturnType<typeof setTimeout> }>()
+  private readonly _pendingAcks = new Map<
+    number,
+    { resolve: (val: unknown) => void; timer: ReturnType<typeof setTimeout> }
+  >()
 
   constructor(options: {
     sessionId: number
@@ -452,7 +500,8 @@ export class UdpPeerSocket extends EventEmitter {
 
   emitReliable(event: string, payload?: unknown, rpcAckId?: number): void {
     if (!this.connected) return
-    const env: WireEnvelope = rpcAckId !== undefined ? { k: 'e', n: event, i: rpcAckId, d: payload } : { k: 'e', n: event, d: payload }
+    const env: WireEnvelope =
+      rpcAckId !== undefined ? { k: 'e', n: event, i: rpcAckId, d: payload } : { k: 'e', n: event, d: payload }
     this._sendReliableEnvelope(env)
   }
 
@@ -473,6 +522,9 @@ export class UdpPeerSocket extends EventEmitter {
   _sendPreencodedReliable(data: Buffer, flags: number): void {
     if (!this.connected) return
     const fragCount = Math.max(1, Math.ceil(data.length / UDP_MAX_FRAGMENT_PAYLOAD))
+    if (fragCount > MAX_UDP_FRAGMENTS) {
+      throw new RangeError(`UDP reliable payload exceeds MAX_UDP_FRAGMENTS (${fragCount} > ${MAX_UDP_FRAGMENTS})`)
+    }
     const { ack, ackBits } = this._channel.buildAckState()
     this._channel.ackDirty = false
     const now = performance.now()
@@ -488,6 +540,7 @@ export class UdpPeerSocket extends EventEmitter {
         retries: 0,
       })
       this._channel.sentPackets++
+      this._channel.wireBytesSent += pkt.length
       this._sendRaw(pkt, this.remotePort, this.remoteAddress)
     }
   }
@@ -496,12 +549,17 @@ export class UdpPeerSocket extends EventEmitter {
   _sendPreencodedUnreliable(data: Buffer, flags: number): void {
     if (!this.connected) return
     const fragCount = Math.max(1, Math.ceil(data.length / UDP_MAX_FRAGMENT_PAYLOAD))
+    if (fragCount > MAX_UDP_FRAGMENTS) {
+      this._channel.unreliableDropped++
+      return
+    }
     const { ack, ackBits } = this._channel.buildAckState()
     const seq = this._channel.nextUnreliableSeq++
     for (let f = 0; f < fragCount; f++) {
       const chunk = data.subarray(f * UDP_MAX_FRAGMENT_PAYLOAD, (f + 1) * UDP_MAX_FRAGMENT_PAYLOAD)
       const pkt = encodePacket(PacketType.Unreliable, this.sessionId, seq, ack, ackBits, f, fragCount, chunk, flags)
       this._channel.sentPackets++
+      this._channel.wireBytesSent += pkt.length
       this._sendRaw(pkt, this.remotePort, this.remoteAddress)
     }
   }
@@ -538,7 +596,7 @@ export class UdpPeerSocket extends EventEmitter {
       }
       return
     }
-    if (env.k === 'e' && typeof env.n === 'string') {
+    if (env.k === 'e' && typeof env.n === 'string' && env.n.startsWith('authority:')) {
       if (typeof env.i === 'number') {
         const rpcId = env.i
         let replied = false
@@ -604,7 +662,10 @@ export class UdpPeerSocket extends EventEmitter {
   }
 }
 
-export type UdpAuthMiddleware = (socket: UdpPeerSocket, next: (error?: Error & { data?: { code?: string } }) => void) => void
+export type UdpAuthMiddleware = (
+  socket: UdpPeerSocket,
+  next: (error?: Error & { data?: { code?: string } }) => void,
+) => void
 
 export interface UdpServerOptions {
   readonly timeoutMs?: number
@@ -620,6 +681,8 @@ export class UdpAuthorityServer extends EventEmitter {
   private readonly peersBySession = new Map<number, UdpPeerSocket>()
   private readonly peersById = new Map<string, UdpPeerSocket>()
   private readonly peersByEndpoint = new Map<string, UdpPeerSocket>()
+  private readonly pendingHandshakes = new Set<string>()
+  private lastLanInfoAtMs = 0
   private tickTimer: ReturnType<typeof setInterval> | null = null
   private readonly timeoutMs: number
   private readonly impairment: NetworkImpairment
@@ -715,7 +778,11 @@ export class UdpAuthorityServer extends EventEmitter {
     this.socket = sock
 
     sock.on('message', (msg, rinfo) => {
-      if (msg.length >= UDP_HEADER_BYTES && msg.readUInt16LE(0) === UDP_MAGIC && msg.readUInt8(2) === PacketType.LanDiscover) {
+      if (
+        msg.length >= UDP_HEADER_BYTES &&
+        msg.readUInt16LE(0) === UDP_MAGIC &&
+        msg.readUInt8(2) === PacketType.LanDiscover
+      ) {
         this.handleDatagram(msg, rinfo)
         return
       }
@@ -732,6 +799,9 @@ export class UdpAuthorityServer extends EventEmitter {
       }
       const onListening = () => {
         sock.off('error', onError)
+        sock.on('error', () => {
+          /* prevent unhandled error crash after bind */
+        })
         resolve()
       }
       sock.once('error', onError)
@@ -754,7 +824,11 @@ export class UdpAuthorityServer extends EventEmitter {
   private sendRaw(buf: Buffer, port: number, address: string, bypassImpairment = false): void {
     if (this.closed || !this.socket) return
     if (bypassImpairment) {
-      this.socket.send(buf, port, address)
+      try {
+        this.socket.send(buf, port, address)
+      } catch {
+        /* ignore closed socket */
+      }
       return
     }
     this.impairment.send(buf, bytes => {
@@ -774,6 +848,8 @@ export class UdpAuthorityServer extends EventEmitter {
     const endpointKey = `${rinfo.address}:${rinfo.port}`
 
     if (pkt.type === PacketType.LanDiscover) {
+      if (now - this.lastLanInfoAtMs < 25) return
+      this.lastLanInfoAtMs = now
       const info = {
         protocol: 'openarcanum-udp',
         port: this.boundPort,
@@ -786,24 +862,46 @@ export class UdpAuthorityServer extends EventEmitter {
     }
 
     if (pkt.type === PacketType.ConnectReq) {
-      // Idempotent CONNECT_REQ retry from an already-connected endpoint
+      // Idempotent CONNECT_REQ retry from an already-connected or in-flight endpoint
       const existing = this.peersByEndpoint.get(endpointKey)
       if (existing && existing.connected) {
         const ackPayload = Buffer.from(JSON.stringify({ ok: true, sessionId: existing.sessionId }), 'utf8')
-        this.sendRaw(encodePacket(PacketType.ConnectAck, existing.sessionId, 0, 0, 0, 0, 1, ackPayload), rinfo.port, rinfo.address)
+        this.sendRaw(
+          encodePacket(PacketType.ConnectAck, existing.sessionId, 0, 0, 0, 0, 1, ackPayload),
+          rinfo.port,
+          rinfo.address,
+        )
+        return
+      }
+      if (this.pendingHandshakes.has(endpointKey)) {
         return
       }
       let auth: Record<string, unknown> = {}
       try {
-        const parsed = JSON.parse(pkt.payload.toString('utf8')) as { auth?: Record<string, unknown> }
-        if (parsed && typeof parsed.auth === 'object' && parsed.auth !== null) auth = parsed.auth
+        const parsed = safeJsonParse(pkt.payload.toString('utf8')) as { auth?: Record<string, unknown> } | null
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          typeof parsed.auth === 'object' &&
+          parsed.auth !== null &&
+          !Array.isArray(parsed.auth)
+        ) {
+          auth = parsed.auth
+        }
       } catch {
-        const rejectPayload = Buffer.from(JSON.stringify({ ok: false, code: 'BAD_HANDSHAKE', message: 'Invalid UDP handshake' }), 'utf8')
+        const rejectPayload = Buffer.from(
+          JSON.stringify({ ok: false, code: 'BAD_HANDSHAKE', message: 'Invalid UDP handshake' }),
+          'utf8',
+        )
         this.sendRaw(encodePacket(PacketType.ConnectAck, 0, 0, 0, 0, 0, 1, rejectPayload), rinfo.port, rinfo.address)
         return
       }
 
-      const sessionId = crypto.randomBytes(4).readUInt32LE(0) || 1
+      let sessionId = crypto.randomBytes(4).readUInt32LE(0) || 1
+      while (this.peersBySession.has(sessionId)) {
+        sessionId = crypto.randomBytes(4).readUInt32LE(0) || 1
+      }
+      this.pendingHandshakes.add(endpointKey)
       const peer = new UdpPeerSocket({
         sessionId,
         remoteAddress: rinfo.address,
@@ -819,6 +917,7 @@ export class UdpAuthorityServer extends EventEmitter {
       })
 
       this.runMiddlewares(peer, err => {
+        this.pendingHandshakes.delete(endpointKey)
         if (this.closed) return
         if (err) {
           const code = err.data?.code ?? 'UNAUTHORIZED'
@@ -830,7 +929,11 @@ export class UdpAuthorityServer extends EventEmitter {
         this.peersById.set(peer.id, peer)
         this.peersByEndpoint.set(endpointKey, peer)
         const ackPayload = Buffer.from(JSON.stringify({ ok: true, sessionId }), 'utf8')
-        this.sendRaw(encodePacket(PacketType.ConnectAck, sessionId, 0, 0, 0, 0, 1, ackPayload), rinfo.port, rinfo.address)
+        this.sendRaw(
+          encodePacket(PacketType.ConnectAck, sessionId, 0, 0, 0, 0, 1, ackPayload),
+          rinfo.port,
+          rinfo.address,
+        )
         this.emit('connection', peer)
       })
       return
@@ -841,6 +944,7 @@ export class UdpAuthorityServer extends EventEmitter {
     if (peer.remoteAddress !== rinfo.address || peer.remotePort !== rinfo.port) return
 
     peer._channel.recvPackets++
+    peer._channel.wireBytesRecv += raw.length
     peer._channel.lastRecvAtMs = now
     peer._channel.processAck(pkt.ack, pkt.ackBits, now)
 
@@ -858,13 +962,25 @@ export class UdpAuthorityServer extends EventEmitter {
       case PacketType.Ack:
         return
       case PacketType.Reliable: {
-        const completed = peer._channel.recordIncomingReliable(pkt.seq, pkt.fragIndex, pkt.fragCount, pkt.flags, pkt.payload)
+        const completed = peer._channel.recordIncomingReliable(
+          pkt.seq,
+          pkt.fragIndex,
+          pkt.fragCount,
+          pkt.flags,
+          pkt.payload,
+        )
         for (const msgBuf of completed) peer._handleEnvelope(msgBuf.data, msgBuf.flags)
         peer._flushAck()
         return
       }
       case PacketType.Unreliable: {
-        const completed = peer._channel.recordIncomingUnreliable(pkt.seq, pkt.fragIndex, pkt.fragCount, pkt.flags, pkt.payload)
+        const completed = peer._channel.recordIncomingUnreliable(
+          pkt.seq,
+          pkt.fragIndex,
+          pkt.fragCount,
+          pkt.flags,
+          pkt.payload,
+        )
         if (completed) peer._handleEnvelope(completed.data, completed.flags)
         return
       }
@@ -900,15 +1016,20 @@ export class UdpAuthorityServer extends EventEmitter {
         peer._forceDisconnect('ping timeout')
         continue
       }
-      const rto = Math.max(40, Math.min(400, peer._channel.rttMs * 2.2))
+      peer._channel.pruneExpiredUnreliable(now)
+      const baseRto = Math.max(40, Math.min(400, peer._channel.rttMs * 2.2))
+      let sentThisTick = 0
       for (const entry of peer._channel.sentReliable.values()) {
-        if (now - entry.sentAtMs >= rto) {
+        if (sentThisTick >= MAX_RETRANSMITS_PER_TICK) break
+        const backoffRto = Math.min(1200, baseRto * Math.min(4, 1 << Math.min(2, entry.retries)))
+        if (now - entry.sentAtMs >= backoffRto) {
           if (entry.retries >= 25) {
             peer._forceDisconnect('transport error')
             break
           }
           entry.retries++
           entry.sentAtMs = now
+          sentThisTick++
           peer._channel.retransmits++
           peer._channel.sentPackets++
           this.sendRaw(entry.packet, peer.remotePort, peer.remoteAddress)
@@ -956,6 +1077,7 @@ export interface UdpClientOptions {
 
 export class UdpClientSocket extends EventEmitter {
   readonly transport = 'udp' as const
+  readonly __v53DeltaInstalled = true as const
   private readonly host: string
   private readonly port: number
   private readonly auth: Record<string, unknown>
@@ -967,13 +1089,20 @@ export class UdpClientSocket extends EventEmitter {
   private connected = false
   private closed = false
   private readonly channel = new UdpChannelState()
+  private readonly snapshotDecoder = new SnapshotDeltaDecoder()
+  private readonly betaDecoder = new BetaSnapshotDeltaDecoder()
   private tickTimer: ReturnType<typeof setInterval> | null = null
   private connectTimer: ReturnType<typeof setTimeout> | null = null
   private connectRetryTimer: ReturnType<typeof setInterval> | null = null
   private nextRpcId = 1
   private readonly pendingAcks = new Map<
     number,
-    { resolve: (val: unknown) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }
+    {
+      event: string
+      resolve: (val: unknown) => void
+      reject: (err: Error) => void
+      timer: ReturnType<typeof setTimeout>
+    }
   >()
 
   constructor(url: string, options: UdpClientOptions = {}) {
@@ -1041,6 +1170,7 @@ export class UdpClientSocket extends EventEmitter {
     }
 
     sock.bind(0, () => {
+      if (this.closed || !this.socket || this.connected) return
       sendConnectReq()
       this.connectRetryTimer = setInterval(sendConnectReq, 150)
       unrefTimer(this.connectRetryTimer)
@@ -1114,6 +1244,7 @@ export class UdpClientSocket extends EventEmitter {
 
     if (!this.connected || pkt.sessionId !== this.sessionId) return
     this.channel.recvPackets++
+    this.channel.wireBytesRecv += raw.length
     this.channel.lastRecvAtMs = now
     this.channel.processAck(pkt.ack, pkt.ackBits, now)
 
@@ -1135,13 +1266,25 @@ export class UdpClientSocket extends EventEmitter {
       case PacketType.Ack:
         return
       case PacketType.Reliable: {
-        const completed = this.channel.recordIncomingReliable(pkt.seq, pkt.fragIndex, pkt.fragCount, pkt.flags, pkt.payload)
+        const completed = this.channel.recordIncomingReliable(
+          pkt.seq,
+          pkt.fragIndex,
+          pkt.fragCount,
+          pkt.flags,
+          pkt.payload,
+        )
         for (const msgBuf of completed) this.handleEnvelope(msgBuf.data, msgBuf.flags)
         this.flushAck()
         return
       }
       case PacketType.Unreliable: {
-        const completed = this.channel.recordIncomingUnreliable(pkt.seq, pkt.fragIndex, pkt.fragCount, pkt.flags, pkt.payload)
+        const completed = this.channel.recordIncomingUnreliable(
+          pkt.seq,
+          pkt.fragIndex,
+          pkt.fragCount,
+          pkt.flags,
+          pkt.payload,
+        )
         if (completed) this.handleEnvelope(completed.data, completed.flags)
         return
       }
@@ -1161,11 +1304,53 @@ export class UdpClientSocket extends EventEmitter {
       if (pending) {
         clearTimeout(pending.timer)
         this.pendingAcks.delete(env.i)
+        if (
+          pending.event === 'authority:join' &&
+          env.d &&
+          typeof env.d === 'object' &&
+          !Array.isArray(env.d) &&
+          (env.d as { snapshot?: unknown }).snapshot &&
+          typeof (env.d as { snapshot?: unknown }).snapshot === 'object'
+        ) {
+          const snap = (env.d as { snapshot: Record<string, unknown> }).snapshot
+          freezeBaselineStaticCatalogs(snap)
+          this.snapshotDecoder.seedBaseline(snap)
+        }
         pending.resolve(env.d)
       }
       return
     }
-    if (env.k === 'e' && typeof env.n === 'string') {
+    if (env.k === 'e' && typeof env.n === 'string' && env.n.startsWith('authority:')) {
+      if (env.n === 'authority:snapshot') {
+        let decoded: Record<string, unknown> | null = null
+        try {
+          decoded = this.snapshotDecoder.decode(env.d)
+        } catch {
+          this.snapshotDecoder.reset()
+          decoded = null
+        }
+        if (!decoded) {
+          this.emitReliable('authority:resync-request')
+          return
+        }
+        super.emit('authority:snapshot', decoded)
+        return
+      }
+      if (env.n === 'authority:beta-snapshot') {
+        let decoded: ReturnType<BetaSnapshotDeltaDecoder['decode']> = null
+        try {
+          decoded = this.betaDecoder.decode(env.d)
+        } catch {
+          this.betaDecoder.reset()
+          decoded = null
+        }
+        if (!decoded) {
+          this.emitReliable('authority:resync-request')
+          return
+        }
+        super.emit('authority:beta-snapshot', decoded)
+        return
+      }
       super.emit(env.n, env.d)
     }
   }
@@ -1173,7 +1358,10 @@ export class UdpClientSocket extends EventEmitter {
   override emit(event: string | symbol, ...args: unknown[]): boolean {
     if (typeof event === 'string' && event.startsWith('authority:')) {
       const payload = args[0]
-      const maybeAck = args.length > 1 && typeof args[args.length - 1] === 'function' ? (args[args.length - 1] as (reply: unknown) => void) : undefined
+      const maybeAck =
+        args.length > 1 && typeof args[args.length - 1] === 'function'
+          ? (args[args.length - 1] as (reply: unknown) => void)
+          : undefined
       if (maybeAck) {
         void this.emitWithAckInternal(event, payload, 10000)
           .then(reply => maybeAck(reply))
@@ -1205,7 +1393,7 @@ export class UdpClientSocket extends EventEmitter {
         reject(new Error(`operation has timed out (${event})`))
       }, timeoutMs)
       unrefTimer(timer)
-      this.pendingAcks.set(rpcId, { resolve, reject, timer })
+      this.pendingAcks.set(rpcId, { event, resolve, reject, timer })
       const env: WireEnvelope = { k: 'e', n: event, i: rpcId, d: payload }
       this.sendReliableEnvelope(env)
     })
@@ -1228,6 +1416,11 @@ export class UdpClientSocket extends EventEmitter {
     if (codec === PayloadCodec.JsonFallback) this.channel.jsonFallbackPackets++
     else this.channel.flatbuffersPackets++
     const fragCount = Math.max(1, Math.ceil(data.length / UDP_MAX_FRAGMENT_PAYLOAD))
+    if (fragCount > MAX_UDP_FRAGMENTS) {
+      throw new RangeError(
+        `UDP client reliable payload exceeds MAX_UDP_FRAGMENTS (${fragCount} > ${MAX_UDP_FRAGMENTS})`,
+      )
+    }
     const { ack, ackBits } = this.channel.buildAckState()
     this.channel.ackDirty = false
     const now = performance.now()
@@ -1243,6 +1436,7 @@ export class UdpClientSocket extends EventEmitter {
         retries: 0,
       })
       this.channel.sentPackets++
+      this.channel.wireBytesSent += pkt.length
       this.sendRaw(pkt)
     }
   }
@@ -1252,12 +1446,17 @@ export class UdpClientSocket extends EventEmitter {
     if (codec === PayloadCodec.JsonFallback) this.channel.jsonFallbackPackets++
     else this.channel.flatbuffersPackets++
     const fragCount = Math.max(1, Math.ceil(data.length / UDP_MAX_FRAGMENT_PAYLOAD))
+    if (fragCount > MAX_UDP_FRAGMENTS) {
+      this.channel.unreliableDropped++
+      return
+    }
     const { ack, ackBits } = this.channel.buildAckState()
     const seq = this.channel.nextUnreliableSeq++
     for (let f = 0; f < fragCount; f++) {
       const chunk = data.subarray(f * UDP_MAX_FRAGMENT_PAYLOAD, (f + 1) * UDP_MAX_FRAGMENT_PAYLOAD)
       const pkt = encodePacket(PacketType.Unreliable, this.sessionId, seq, ack, ackBits, f, fragCount, chunk, flags)
       this.channel.sentPackets++
+      this.channel.wireBytesSent += pkt.length
       this.sendRaw(pkt)
     }
   }
@@ -1283,15 +1482,20 @@ export class UdpClientSocket extends EventEmitter {
       this.channel.sentPackets++
       this.sendRaw(encodePacket(PacketType.Ping, this.sessionId, 0, ack, ackBits, 0, 1, Buffer.alloc(0)))
     }
-    const rto = Math.max(40, Math.min(400, this.channel.rttMs * 2.2))
+    this.channel.pruneExpiredUnreliable(now)
+    const baseRto = Math.max(40, Math.min(400, this.channel.rttMs * 2.2))
+    let sentThisTick = 0
     for (const entry of this.channel.sentReliable.values()) {
-      if (now - entry.sentAtMs >= rto) {
+      if (sentThisTick >= MAX_RETRANSMITS_PER_TICK) break
+      const backoffRto = Math.min(1200, baseRto * Math.min(4, 1 << Math.min(2, entry.retries)))
+      if (now - entry.sentAtMs >= backoffRto) {
         if (entry.retries >= 25) {
           this.forceDisconnect('transport error')
           return
         }
         entry.retries++
         entry.sentAtMs = now
+        sentThisTick++
         this.channel.retransmits++
         this.channel.sentPackets++
         this.sendRaw(entry.packet)
@@ -1379,10 +1583,15 @@ export async function discoverUdpServers(
   const seen = new Set<string>()
   return new Promise((resolve, reject) => {
     let retryTimer: ReturnType<typeof setInterval> | null = null
+    let doneTimer: ReturnType<typeof setTimeout> | null = null
     const cleanup = () => {
       if (retryTimer) {
         clearInterval(retryTimer)
         retryTimer = null
+      }
+      if (doneTimer) {
+        clearTimeout(doneTimer)
+        doneTimer = null
       }
       try {
         sock.close()
@@ -1400,9 +1609,11 @@ export async function discoverUdpServers(
       const key = `${rinfo.address}:${rinfo.port}`
       if (seen.has(key)) return
       try {
-        const info = JSON.parse(pkt.payload.toString('utf8')) as Record<string, unknown>
-        seen.add(key)
-        results.push({ address: rinfo.address, port: rinfo.port, info })
+        const info = safeJsonParse(pkt.payload.toString('utf8')) as Record<string, unknown> | null
+        if (info && typeof info === 'object' && !Array.isArray(info)) {
+          seen.add(key)
+          results.push({ address: rinfo.address, port: rinfo.port, info })
+        }
       } catch {
         /* ignore malformed reply */
       }
@@ -1426,7 +1637,7 @@ export async function discoverUdpServers(
       sendProbe()
       retryTimer = setInterval(sendProbe, 80)
       unrefTimer(retryTimer)
-      const doneTimer = setTimeout(() => {
+      doneTimer = setTimeout(() => {
         cleanup()
         resolve(results)
       }, timeoutMs)

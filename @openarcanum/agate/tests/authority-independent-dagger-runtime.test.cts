@@ -3,7 +3,9 @@ const assert: typeof import('node:assert/strict') = require('node:assert/strict'
 const { test } = require('node:test') as typeof import('node:test')
 const path: typeof import('node:path') = require('node:path')
 const fs: typeof import('node:fs') = require('node:fs')
-const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { io: _rawSocketIo } = require('socket.io-client') as typeof import('socket.io-client')
+const { installSocketDeltaDecoder } = require('../dist/host-services.cjs') as typeof import('../src/shared/host/index')
+const io = ((...args: Parameters<typeof _rawSocketIo>) => installSocketDeltaDecoder(_rawSocketIo(...args))) as typeof _rawSocketIo
 type PresentationSocket = ReturnType<typeof io>
 type FeedbackEvent = { type: string; text?: string; targetId?: string; revision: number; epoch: number }
 

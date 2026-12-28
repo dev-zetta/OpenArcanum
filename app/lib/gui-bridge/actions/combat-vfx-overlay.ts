@@ -642,7 +642,7 @@ export function playWorldSfx(
     b.controller.audio.setListenerTile(heroTile)
     void b.controller.audio
       .handleCue({
-        version: 52,
+        version: 53,
         category: 'sfx',
         soundId,
         ...(sourceTile ? { sourceTile } : {}),

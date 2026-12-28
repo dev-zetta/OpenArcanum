@@ -7,6 +7,7 @@ import {
 import { normalizeMasterServerUrl } from './MasterDirectoryPublisher'
 
 export const MAX_DEDICATED_PLAYERS = 32 as const
+export const DEFAULT_AOI_RADIUS_TILES = 192 as const
 const SHA256_HEX = /^[a-f0-9]{64}$/
 const BIND_HOST_PATTERN = /^[A-Za-z0-9.:[\]-]{1,253}$/
 const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/
@@ -57,6 +58,8 @@ export interface DedicatedHostPolicyInput {
   readonly noXpPerHit?: boolean
   readonly masterEducator?: boolean
   readonly manualFollowerLeveling?: boolean
+  /** Spatial Area-of-Interest culling radius in tiles for remote peers (0 disables culling; default 192 = 3x3 sectors). */
+  readonly aoiRadiusTiles?: number
   readonly manifestHash?: string
   readonly baseManifestHash?: string
   readonly activeMods?: readonly MultiplayerModSummary[]
@@ -77,6 +80,7 @@ export interface DedicatedHostPolicy {
   readonly noXpPerHit: boolean
   readonly masterEducator: boolean
   readonly manualFollowerLeveling: boolean
+  readonly aoiRadiusTiles: number
   readonly manifestHash: string | null
   readonly baseManifestHash: string | null
   readonly activeMods: readonly MultiplayerModSummary[]
@@ -135,6 +139,14 @@ export function createDedicatedHostPolicy(input: DedicatedHostPolicyInput = {}):
 
   const manualFollowerLeveling = input.manualFollowerLeveling ?? false
   if (typeof manualFollowerLeveling !== 'boolean') throw new Error('manualFollowerLeveling must be a boolean')
+
+  const aoiRadiusTiles = input.aoiRadiusTiles ?? DEFAULT_AOI_RADIUS_TILES
+  if (
+    !Number.isSafeInteger(aoiRadiusTiles) ||
+    (aoiRadiusTiles !== 0 && (aoiRadiusTiles < 32 || aoiRadiusTiles > 4096))
+  ) {
+    throw new Error('aoiRadiusTiles must be 0 (disabled) or an integer between 32 and 4096')
+  }
 
   let manifestHash: string | null = null
   if (input.manifestHash !== undefined) {
@@ -315,6 +327,7 @@ export function createDedicatedHostPolicy(input: DedicatedHostPolicyInput = {}):
     noXpPerHit,
     masterEducator,
     manualFollowerLeveling,
+    aoiRadiusTiles,
     manifestHash,
     baseManifestHash,
     activeMods,

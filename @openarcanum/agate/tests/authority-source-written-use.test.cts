@@ -79,7 +79,8 @@ test('actual Source public written Use retains native hooks, private bitmap deli
     await client.start()
     assert.equal((await client.pause('0')).ok, true)
     await job()
-    const io = require('socket.io-client').io
+    const { installSocketDeltaDecoder } = require('../dist/host-services.cjs');
+    const io = (...args: any[]) => installSocketDeltaDecoder(require('socket.io-client').io(...args))
     observer = io(session.url, {
       auth: { version: api.AUTHORITY_PROTOCOL_VERSION, token: session.observerToken },
       transports: ['websocket'],

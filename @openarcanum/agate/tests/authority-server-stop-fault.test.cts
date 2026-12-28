@@ -12,7 +12,9 @@ const path = require('node:path') as typeof import('node:path')
 const Module = require('node:module') as typeof import('node:module') & {
   _nodeModulePaths(directory: string): string[]
 }
-const { io } = require('socket.io-client') as typeof import('socket.io-client')
+const { io: _rawSocketIo } = require('socket.io-client') as typeof import('socket.io-client')
+const { installSocketDeltaDecoder } = require('../dist/host-services.cjs') as typeof import('../src/shared/host/index')
+const io = ((...args: Parameters<typeof _rawSocketIo>) => installSocketDeltaDecoder(_rawSocketIo(...args))) as typeof _rawSocketIo
 const root = path.resolve(__dirname, '../../..')
 let api: any
 before(async () => {

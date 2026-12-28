@@ -104,12 +104,14 @@ for (const scenario of [
       await client.start()
       assert.equal((await client.pause('0')).ok, true)
       await job()
-      observer = require('socket.io-client').io(session.url, {
-        auth: { version: api.AUTHORITY_PROTOCOL_VERSION, token: session.observerToken },
-        transports: ['websocket'],
-        autoConnect: false,
-        reconnection: false,
-      })
+      observer = require('../dist/host-services.cjs').installSocketDeltaDecoder(
+        require('socket.io-client').io(session.url, {
+          auth: { version: api.AUTHORITY_PROTOCOL_VERSION, token: session.observerToken },
+          transports: ['websocket'],
+          autoConnect: false,
+          reconnection: false,
+        }),
+      )
       observer.on('authority:snapshot', (s: any) => {
         publicFrames.push(JSON.stringify(s))
         if (publicFrames.length > 16) publicFrames.shift()

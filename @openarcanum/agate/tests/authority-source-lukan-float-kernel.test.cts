@@ -6,7 +6,9 @@ const { test } = require('node:test') as typeof import('node:test')
 const fs = require('node:fs') as typeof import('node:fs'),
   path = require('node:path') as typeof import('node:path')
 const { createHash } = require('node:crypto') as typeof import('node:crypto'),
-  { io } = require('socket.io-client') as typeof import('socket.io-client')
+  { io: _rawSocketIo } = require('socket.io-client') as typeof import('socket.io-client'),
+  { installSocketDeltaDecoder } = require('../dist/host-services.cjs') as typeof import('../src/shared/host/index'),
+  io = ((...args: Parameters<typeof _rawSocketIo>) => installSocketDeltaDecoder(_rawSocketIo(...args))) as typeof _rawSocketIo
 const job = () => new Promise<void>(resolve => setImmediate(resolve))
 test('original Lukan Float400 still executes through its real Script host and dedicated channel', {
   skip: process.env.OPENARCANUM_SOURCE_LUKAN_FLOAT_KERNEL !== '1',

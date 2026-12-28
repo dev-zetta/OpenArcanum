@@ -176,7 +176,7 @@ test('UdpFlatBuffersCodec encodes hot UDP packets with OANP FlatBuffers schema a
         k: 'e' as const,
         n: 'authority:command',
         i: 42,
-        d: { version: 52, id: 7, actorId: 'pc-19', mapEpoch: 1, type: 'move', target: [128, 256] },
+        d: { version: 53, id: 7, actorId: 'pc-19', mapEpoch: 1, type: 'move', target: [128, 256] },
       },
     },
     {
@@ -187,7 +187,7 @@ test('UdpFlatBuffersCodec encodes hot UDP packets with OANP FlatBuffers schema a
         i: 42,
         d: {
           ok: true,
-          version: 52,
+          version: 53,
           id: 7,
           actorId: 'pc-19',
           status: 'completed',
@@ -207,7 +207,7 @@ test('UdpFlatBuffersCodec encodes hot UDP packets with OANP FlatBuffers schema a
         k: 'e' as const,
         n: 'authority:command',
         i: 43,
-        d: { version: 52, id: 8, actorId: '0', mapEpoch: 1, type: 'chat', channel: 'party', text: 'Hello Tarant!' },
+        d: { version: 53, id: 8, actorId: '0', mapEpoch: 1, type: 'chat', channel: 'party', text: 'Hello Tarant!' },
       },
     },
     {
@@ -217,7 +217,7 @@ test('UdpFlatBuffersCodec encodes hot UDP packets with OANP FlatBuffers schema a
         k: 'e' as const,
         n: 'authority:chat',
         d: {
-          version: 52,
+          version: 53,
           message: {
             id: 'msg-1',
             senderId: 'owner',
@@ -236,7 +236,7 @@ test('UdpFlatBuffersCodec encodes hot UDP packets with OANP FlatBuffers schema a
       input: {
         k: 'e' as const,
         n: 'authority:position',
-        d: { version: 52, actorId: 'pc-4', x: 65663, y: 62178, revision: 102, mapId: 'Arcanum1-024-fixed' },
+        d: { version: 53, actorId: 'pc-4', x: 65663, y: 62178, revision: 102, mapId: 'Arcanum1-024-fixed' },
       },
     },
   ]
