@@ -37,6 +37,26 @@ import {
 import { computePursuitStepTile, evaluateOracleNpcHostility } from './oracle-npc-hostility'
 import { resolveOracleCreatureAttackSfx, resolveOracleCreatureDeathSfx } from './oracle-audio-dialogue-rules'
 
+function getRecruitedFollowerStat(
+  b: AuthoritativeGuiBridge,
+  name: string,
+): { hp: number; maxHp: number } {
+  const key = `follower:${name}`
+  let stat = b.retailCombatStats.get(key)
+  if (!stat) {
+    const low = name.toLowerCase()
+    const maxHp =
+      low.includes('sogg') || low.includes('chukka') || low.includes('gorgoth')
+        ? 56
+        : low.includes('virgil')
+          ? 38
+          : 44
+    stat = { hp: maxHp, maxHp }
+    b.retailCombatStats.set(key, stat)
+  }
+  return stat
+}
+
 function estimatePlayerArmorDr(b: AuthoritativeGuiBridge): number {
   let dr = 0
   for (const slot of ['torso', 'shield', 'helmet', 'boots', 'gauntlets'] as const) {
@@ -843,6 +863,53 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       continue
     }
 
+    // Also allow enemies to target a closer living recruited follower (Virgil, Sogg, Magnus, etc.)
+    let targetFollower: { name: string; ent: Record<string, unknown>; tile: readonly [number, number]; dist: number; stat: { hp: number; maxHp: number } } | null = null
+    for (const fName of b.recruitedNpcNames) {
+      const fStat = getRecruitedFollowerStat(b, fName)
+      if (fStat.hp <= 0) continue
+      const fEnt = b.recruitedFollowerEntities.get(fName)
+      const fLoc = (fEnt?.base as { location?: { x?: number; y?: number } } | undefined)?.location
+      if (!fEnt || !fLoc) continue
+      const fx = Math.round(fLoc.x ?? 0)
+      const fy = Math.round(fLoc.y ?? 0)
+      const fDist = Math.hypot(fx - enemy.tile[0], fy - enemy.tile[1])
+      if (fDist <= Math.max(2.2, profile.attackRange) && fDist < enemy.dist) {
+        if (!targetFollower || fDist < targetFollower.dist) {
+          targetFollower = { name: fName, ent: fEnt, tile: [fx, fy], dist: fDist, stat: fStat }
+        }
+      }
+    }
+    if (targetFollower) {
+      const fDir = compassDirectionForDelta(targetFollower.tile[0] - enemy.tile[0], targetFollower.tile[1] - enemy.tile[1])
+      playTransientAnim(enemy.ent, 'Attack', fDir, 380)
+      const fDmg = Math.max(1, Math.min(9, Math.round((stat?.maxHp ?? 14) / 4)))
+      targetFollower.stat.hp = Math.max(0, targetFollower.stat.hp - fDmg)
+      flashActorSprite(targetFollower.ent, 0xff4433, 180)
+      const fCue = (profile.role === 'melee' ? resolveOracleCreatureAttackSfx(enemy.name) : null) ?? profile.sfxId
+      playWorldSfx(b, fCue, targetFollower.tile)
+      spawnImpactBurst(b, targetFollower.tile[0], targetFollower.tile[1], 'melee')
+      spawnFloatingCombatText(b, targetFollower.tile[0], targetFollower.tile[1], `-${fDmg}`, 'enemy-hit')
+      if (targetFollower.stat.hp <= 0) {
+        const fVis = (
+          targetFollower.ent.visual as
+            | { classes?: { current?: { animation?: string; sprite?: { change?: (v: unknown) => Promise<void> } } } }
+            | undefined
+        )?.classes?.current
+        if (fVis) {
+          fVis.animation = 'FallDown'
+          void fVis.sprite?.change?.(fVis)?.catch?.(() => {})
+        }
+        b.pushLog(`${enemy.name} strikes down ${targetFollower.name}! Use Revive or Resurrect to restore them.`)
+      } else {
+        b.pushLog(
+          `${enemy.name} strikes ${targetFollower.name} for ${fDmg} damage (${targetFollower.stat.hp}/${targetFollower.stat.maxHp} HP)!`,
+        )
+      }
+      b.scheduleSync(0)
+      continue
+    }
+
     const dir = compassDirectionForDelta(heroTile[0] - enemy.tile[0], heroTile[1] - enemy.tile[1])
     playTransientAnim(enemy.ent, 'Attack', dir, 380)
 
@@ -953,9 +1020,45 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     }
   }
 
+  // 3b. Active Follower Healing AI for wounded recruited followers (when hero is healthy)
+  if (heroHp >= heroMaxHp * 0.75 && now - st.lastFollowerHealAt >= 4200 && b.recruitedNpcNames.size > 0) {
+    let healerName: string | null = null
+    for (const fName of b.recruitedNpcNames) {
+      if (getRecruitedFollowerStat(b, fName).hp <= 0) continue
+      if (shouldFollowerHeal(b.recruitedFollowerOrders.get(fName)) && /virgil|jayna|dante|arronax|raven/i.test(fName)) {
+        healerName = fName
+        break
+      }
+    }
+    if (healerName) {
+      for (const patientName of b.recruitedNpcNames) {
+        const pStat = getRecruitedFollowerStat(b, patientName)
+        if (pStat.hp <= 0 || pStat.hp >= pStat.maxHp * 0.75) continue
+        st.lastFollowerHealAt = now
+        const healAmt = 8
+        pStat.hp = Math.min(pStat.maxHp, pStat.hp + healAmt)
+        const pEnt = b.recruitedFollowerEntities.get(patientName)
+        const pLoc = (pEnt?.base as { location?: { x?: number; y?: number } } | undefined)?.location
+        const pTile: readonly [number, number] = pLoc ? [Math.round(pLoc.x ?? 0), Math.round(pLoc.y ?? 0)] : heroTile
+        if (pEnt) flashActorSprite(pEnt, 0x55ff99, 240)
+        playWorldSfx(b, 'sfx:spell:minor-healing', pTile)
+        spawnImpactBurst(b, pTile[0], pTile[1], 'heal')
+        spawnFloatingCombatText(b, pTile[0], pTile[1], `+${healAmt} Minor Healing`, 'heal')
+        b.pushLog(
+          healerName === patientName
+            ? `${healerName} casts Minor Healing on himself (+${healAmt} HP, ${pStat.hp}/${pStat.maxHp})!`
+            : `${healerName} casts Minor Healing on ${patientName} (+${healAmt} HP, ${pStat.hp}/${pStat.maxHp})!`,
+        )
+        b.scheduleSync(0)
+        break
+      }
+    }
+  }
+
   // 4. Active Follower Combat AI (engaged followers autonomously pursue and swing at nearby hostiles)
   if (hostiles.length > 0 && b.recruitedNpcNames.size > 0) {
     for (const fName of b.recruitedNpcNames) {
+      if (getRecruitedFollowerStat(b, fName).hp <= 0) continue
       if (!shouldFollowerAttack(b.recruitedFollowerOrders.get(fName))) continue
       const fEnt = b.recruitedFollowerEntities.get(fName)
       if (!fEnt) continue
@@ -1163,6 +1266,7 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
 
   const participants: TbActor[] = []
   for (const fName of b.recruitedNpcNames) {
+    if (getRecruitedFollowerStat(b, fName).hp <= 0) continue
     if (b.recruitedFollowerOrders.get(fName) === 'wait') continue
     const fEnt = b.recruitedFollowerEntities.get(fName)
     const fLoc = (fEnt?.base as { location?: { x?: number; y?: number } } | undefined)?.location

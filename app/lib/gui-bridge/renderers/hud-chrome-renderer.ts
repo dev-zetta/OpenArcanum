@@ -1029,6 +1029,11 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
       if (companions.some(c => c.label.toLowerCase() === recName.toLowerCase())) continue
       const fid = `recruited:${recName}`
       const order = b.recruitedFollowerOrders.get(recName) ?? 'follow'
+      const fStat = b.retailCombatStats.get(`follower:${recName}`)
+      const fHp = fStat ? fStat.hp : 38
+      const fMaxHp = fStat ? fStat.maxHp : 38
+      const fHpPct = fMaxHp > 0 ? Math.min(100, Math.max(0, Math.round((fHp / fMaxHp) * 100))) : 100
+      const fDowned = fHp <= 0
       const fallbackPort = recName.toLowerCase().includes('sogg')
         ? 'npcsogg'
         : recName.toLowerCase().includes('magnus')
@@ -1041,19 +1046,17 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
       const portUrl = b.resolveNpcPortraitUrl(recName, fallbackPort)
       const menuOpen = b.selectedFollowerMenuId === fid
       cards.push(`<div class="oa-follower-slot">
-        <button type="button" class="oa-follower-card${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(fid)}" data-follower-name="${escapeHtml(recName)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(recName)} (${order})">
+        <button type="button" class="oa-follower-card${fDowned ? ' is-downed' : ''}${menuOpen ? ' is-selected' : ''}" data-comp-menu="${escapeHtml(fid)}" data-follower-name="${escapeHtml(recName)}" style="${frameUrl ? `background-image:url('${escapeHtml(frameUrl)}')` : ''}" title="${escapeHtml(recName)} (${fHp}/${fMaxHp} HP · ${fDowned ? 'FALLEN' : order})">
           <span class="oa-follower-port-box">
             ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="${escapeHtml(recName)}" />` : `<span class="oa-follower-initials">${escapeHtml(recName.slice(0, 2).toUpperCase())}</span>`}
           </span>
-          <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:100%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
-          <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:100%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
+          <span class="oa-follower-bar oa-follower-bar--hp"><span style="width:${fHpPct}%;${hpBarUrl ? `background-image:url('${escapeHtml(hpBarUrl)}')` : ''}"></span></span>
+          <span class="oa-follower-bar oa-follower-bar--ft"><span style="width:${fDowned ? 0 : 100}%;${ftBarUrl ? `background-image:url('${escapeHtml(ftBarUrl)}')` : ''}"></span></span>
         </button>
         ${
           menuOpen
             ? `<div class="oa-follower-cmd-menu" data-oa-follower-menu="${escapeHtml(fid)}">
-          <button type="button" data-fcmd="follow" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Follow</button>
-          <button type="button" data-fcmd="wait" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Wait</button>
-          <button type="button" data-fcmd="back-off" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Back Off</button>
+          ${fDowned ? `<button type="button" data-fcmd="revive" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Revive</button>` : `<button type="button" data-fcmd="follow" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Follow</button><button type="button" data-fcmd="wait" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Wait</button><button type="button" data-fcmd="back-off" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Back Off</button>`}
           <button type="button" data-fcmd="inventory" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Inventory</button>
           <button type="button" data-fcmd="character" data-fid="${escapeHtml(fid)}" data-fname="${escapeHtml(recName)}">Character</button>
         </div>`
@@ -1156,6 +1159,23 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
           } else if (cmd === 'character') {
             b.inspectedCompanionName = fname
             b.openWindow('character')
+          } else if (fid && fid.startsWith('recruited:') && cmd === 'revive') {
+            const rName = fid.slice('recruited:'.length)
+            const fStat = b.retailCombatStats.get(`follower:${rName}`)
+            if (fStat) {
+              fStat.hp = Math.max(1, Math.round(fStat.maxHp * 0.5))
+            }
+            const fEnt = b.recruitedFollowerEntities.get(rName)
+            const fVis = (
+              fEnt?.visual as
+                | { classes?: { current?: { animation?: string; sprite?: { change?: (v: unknown) => Promise<void> } } } }
+                | undefined
+            )?.classes?.current
+            if (fVis) {
+              fVis.animation = 'Stand'
+              void fVis.sprite?.change?.(fVis)?.catch?.(() => {})
+            }
+            b.pushLog(`Revived ${rName} (${fStat?.hp ?? 19}/${fStat?.maxHp ?? 38} HP)!`)
           } else if (fid && fid.startsWith('recruited:') && (cmd === 'follow' || cmd === 'wait' || cmd === 'back-off')) {
             const rName = fid.slice('recruited:'.length)
             b.recruitedFollowerOrders.set(rName, cmd)

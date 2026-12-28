@@ -582,6 +582,8 @@ export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?:
   ]
   for (const name of b.recruitedNpcNames) {
     b.bindRecruitedFollowerEntity(name)
+    const fStat = b.retailCombatStats.get(`follower:${name}`)
+    if (fStat && fStat.hp <= 0) continue
     if (b.recruitedFollowerOrders.get(name) === 'wait' && !forceSnapNear) continue
     const ent = b.recruitedFollowerEntities.get(name)
     if (!ent) continue
