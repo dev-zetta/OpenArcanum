@@ -2297,7 +2297,7 @@ export async function interactWithWorldEntity(
     const toggled = await b.toggleWorldPortal(sourceId)
     return {
       ok: toggled.ok,
-      action: toggled.open ? 'open-door' : 'close-door',
+      action: !toggled.ok ? 'door-locked' : toggled.open ? 'open-door' : 'close-door',
       targetId: sourceId,
       name: displayName,
       ...(toggled.error ? { error: toggled.error } : {}),

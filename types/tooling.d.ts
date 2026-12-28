@@ -5,3 +5,8 @@ declare module 'ember-cli/lib/broccoli/ember-app.js' {
   ) => Parameters<typeof import('@embroider/compat').compatBuild>[0]
   export default EmberApp
 }
+
+declare module '*/@openarcanum/agate/dist/host-services.cjs' {
+  const hostServices: typeof import('../@openarcanum/agate/src/shared/host/index')
+  export default hostServices
+}

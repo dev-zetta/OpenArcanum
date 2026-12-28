@@ -42,6 +42,7 @@
     "start:built": "node scripts/with-local-tmp.mts node scripts/electron-launch.cts",
     "start:oamod": "node scripts/with-local-tmp.mts node scripts/retail-oamod-launch.cts",
     "smoke:oamod": "node scripts/with-local-tmp.mts node scripts/retail-oamod-launch.cts --smoke-game --smoke-rc1-hud",
+    "verify:retail-invariants": "node scripts/with-local-tmp.mts node scripts/verify-retail-world-invariants.mts",
     "start:dedicated-server": "node scripts/with-local-tmp.mts node @openarcanum/agate/dist/authority.cjs",
     "start:workshop": "node scripts/with-local-tmp.mts npm run build && node scripts/with-local-tmp.mts node scripts/workshop-launch.cts",
     "start:economy": "node scripts/with-local-tmp.mts npm run build && node scripts/with-local-tmp.mts node scripts/economy-launch.cts",

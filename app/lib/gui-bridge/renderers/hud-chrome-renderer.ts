@@ -1407,10 +1407,13 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
     const latestMsg = b.latestExamine?.text || b.actionLog[b.actionLog.length - 1] || ''
     const nameWidget = mgr.findWidget('dialogPanel.name')
     nameWidget?.setValue(coopDlg?.npcId || latestMsg)
+    const showModeLine =
+      (coopDlg?.npcId || latestMsg).length <= 36 &&
+      (vm.combatMode !== 'realtime' || vm.prowling || vm.calledShot !== 'none')
     mgr
       .findWidget('dialogPanel.reaction')
       ?.setValue(
-        vm.combatMode !== 'realtime' || vm.prowling || vm.calledShot !== 'none'
+        showModeLine
           ? `Mode: ${vm.combatMode}${vm.prowling ? ' · Prowling' : ''}${vm.calledShot !== 'none' ? ` · Aim: ${vm.calledShot}` : ''}`
           : '',
       )
@@ -1510,13 +1513,16 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
             const hostRect = floatDlgHost.getBoundingClientRect()
             const canvasRect = clientAny.scene.renderer.canvas?.getBoundingClientRect()
             if (pt && hostRect.width > 10) {
-              const screenX = (canvasRect?.left ?? 0) + pt.x
-              const screenY = (canvasRect?.top ?? 0) + pt.y - 96
+              const canvasLeft = canvasRect?.left ?? 0
+              const canvasTop = canvasRect?.top ?? 0
+              const canvasRight = canvasRect?.right ?? window.innerWidth
+              const screenX = Math.max(canvasLeft + 110, Math.min(canvasRight - 110, canvasLeft + pt.x))
+              const screenY = Math.max(canvasTop + 56, Math.min(hostRect.top - 16, canvasTop + pt.y - 96))
               const pct = ((screenX - hostRect.left) / hostRect.width) * 100
-              overheadCenterPct = Math.max(18, Math.min(82, Math.round(pct)))
+              overheadCenterPct = Math.round(pct)
               const scaleY = hostRect.height / 98
               const rawBottom = (hostRect.top - screenY) / Math.max(0.5, scaleY)
-              overheadBottomPx = Math.max(24, Math.min(248, Math.round(rawBottom)))
+              overheadBottomPx = Math.max(16, Math.round(rawBottom))
             }
           }
           break

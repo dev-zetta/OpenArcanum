@@ -329,7 +329,31 @@ async function loadUnifiedWorldAtlasClipInternal(
   if (!parsed) return null
 
   const canonicalKey = parsed.manifest.clips[gfxPath] ? gfxPath : parsed.canonicalByLower.get(normalizedPath)
-  if (!canonicalKey) return null
+  if (!canonicalKey) {
+    const g = globalThis as {
+      __oaFallbackTelemetry?: {
+        actorAtlasFallbacks: number
+        actorAtlasRecent: string[]
+        missingWorldPropClips: number
+        missingWorldPropRecent: string[]
+        heuristicItemIconFallbacks: number
+        heuristicItemIconRecent: string[]
+      }
+    }
+    const t = (g.__oaFallbackTelemetry ??= {
+      actorAtlasFallbacks: 0,
+      actorAtlasRecent: [],
+      missingWorldPropClips: 0,
+      missingWorldPropRecent: [],
+      heuristicItemIconFallbacks: 0,
+      heuristicItemIconRecent: [],
+    })
+    t.missingWorldPropClips++
+    if (t.missingWorldPropRecent.length < 32 && !t.missingWorldPropRecent.includes(gfxPath)) {
+      t.missingWorldPropRecent.push(gfxPath)
+    }
+    return null
+  }
   const clip = parsed.manifest.clips[canonicalKey]
   if (!clip) return null
 

@@ -40,9 +40,23 @@ export interface VisualRender {
 }
 export interface VisualLight {
   color?: string | number
-  flags?: string[]
+  flags?: string[] | number
+  aid?: number
   radius?: number
   [key: string]: unknown
+}
+export interface VisualArtIds {
+  normal?: number
+  destroyed?: number
+  shadow?: number
+}
+export interface VisualOverlays {
+  fore?: Array<{ slot: number; value: number }>
+  back?: Array<{ slot: number; value: number }>
+  underlay?: Array<{ slot: number; value: number }>
+  lightFlags?: Array<{ slot: number; value: number }>
+  lightAid?: Array<{ slot: number; value: number }>
+  lightColor?: Array<{ slot: number; value: number }>
 }
 import Component from './Component'
 import Flags from '../../Flags'
@@ -51,6 +65,8 @@ export default class Visual extends Component {
   declare classes: Record<string, VisualClass> & { current: VisualClass }
   declare render: VisualRender
   declare light: VisualLight
+  declare artIds?: VisualArtIds
+  declare overlays?: VisualOverlays
 
   constructor() {
     super()

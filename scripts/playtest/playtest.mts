@@ -170,6 +170,7 @@ export async function launchPlaytestSession(
   options: {
     readonly show?: boolean
     readonly uncapped?: boolean
+    readonly deviceScaleFactor?: number
     readonly sessionFile?: string
     readonly timeoutMs?: number
   } = {},
@@ -207,6 +208,9 @@ export async function launchPlaytestSession(
   const args = [WITH_LOCAL_TMP, process.execPath, RETAIL_LAUNCH, `--playtest-session=${sessionFile}`]
   if (options.show !== false) args.push('--show')
   if (wantUncapped) args.push('--uncapped')
+  if (typeof options.deviceScaleFactor === 'number' && Number.isFinite(options.deviceScaleFactor)) {
+    args.push(`--force-device-scale-factor=${options.deviceScaleFactor}`)
+  }
 
   const child = spawn(process.execPath, args, {
     cwd: REPO_ROOT,

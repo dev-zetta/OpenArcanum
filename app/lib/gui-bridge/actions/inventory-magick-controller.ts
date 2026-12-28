@@ -69,10 +69,10 @@ function resolveArmorAppearanceKey(label: string | null | undefined): string {
   if (/leather|stud|hide|brigandine|padded|fur|oilskin/i.test(l)) return 'Leather'
   if (/barbarian|savage|tribal/i.test(l)) return 'Barbarian'
   if (/robe|mystic|mage|wizard|druid|priest|cloak|mantle/i.test(l)) return 'Robe'
-  if (/coat|trench|duster|smoking jacket|fancy suit|gentleman|suit|tuxedo/i.test(l)) return 'Coat'
+  if (/coat|trench|duster|smoking jacket|fancy suit|gentleman|suit|tuxedo/i.test(l)) return 'CityDweller'
   if (/dress|gown|noble|fine/i.test(l)) return 'CityDweller'
   if (/shirt|tunic|peasant|villager|rag|cloth/i.test(l)) return 'Villager'
-  return 'Coat'
+  return 'CityDweller'
 }
 
 function resolveWeaponAppearanceKey(label: string | null | undefined): string {
@@ -2517,23 +2517,39 @@ export async function toggleWorldPortal(b: AuthoritativeGuiBridge,
         base.flags?.delete?.('NoBlock')
         base.flags?.delete?.('Open')
       }
-      const sprite = (
+      const visualCur = (
         rec.visual as
           | {
               classes?: {
                 current?: {
-                  sprite?: { totalFrames?: number; setFrame?: (f: number) => void; iso?: { alpha?: number } }
+                  rotation?: number
+                  sprite?: {
+                    totalFrames?: number
+                    setPortalState?: (f: number) => void
+                    setFrame?: (f: number) => void
+                    iso?: { alpha?: number }
+                  }
                 }
               }
             }
           | undefined
-      )?.classes?.current?.sprite
+      )?.classes?.current
+      const sprite = visualCur?.sprite
       if (sprite) {
         const total = sprite.totalFrames ?? 0
-        if (typeof sprite.setFrame === 'function' && total > 1) {
-          sprite.setFrame(nextOpen ? Math.min(total - 1, 3) : 0)
+        if (total > 1) {
+          const rot = visualCur?.rotation ?? 0
+          const openFrame = total <= 2 ? 1 : rot === 0 || rot === 6 ? Math.min(total - 1, 6) : Math.min(total - 1, 3)
+          const targetFrame = nextOpen ? openFrame : 0
+          if (typeof sprite.setPortalState === 'function') {
+            sprite.setPortalState(targetFrame)
+          } else if (typeof sprite.setFrame === 'function') {
+            sprite.setFrame(targetFrame)
+          }
+          if (sprite.iso) sprite.iso.alpha = 1
+        } else if (sprite.iso) {
+          sprite.iso.alpha = nextOpen ? 0.38 : 1
         }
-        if (sprite.iso) sprite.iso.alpha = nextOpen ? 0.38 : 1
       }
       pairedIds.push(String(rec.sourcePath ?? rec.id ?? ''))
     }

@@ -40,7 +40,7 @@ export function syncActiveRetailDialogueVoice(b: AuthoritativeGuiBridge): void {
   if (!rawSpeech) return
   const tryPlay = (speechSet: ReadonlySet<string>) => {
     if (b.disposed || b.lastPlayedDialogueVoiceKey !== voiceKey || !b.activeRetailDialogue) return
-    const isFemale = b.controller.viewModel.snapshot?.actor?.gender === 'Female'
+    const isFemale = String(b.controller.viewModel.snapshot?.actor?.gender ?? '').toLowerCase() === 'female'
     const cue = resolveOracleDialogueVoiceCue({
       dlgPathOrId: dlg.dlgPath,
       speechIdText: rawSpeech,
@@ -608,7 +608,15 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
                   : absId === 3619
                     ? 'Food'
                     : 'Generic'
-        if (!b.lootedRetailItems.some(i => i.id === syntheticId)) {
+        const existingRingIdx =
+          absId === 2804 ? b.lootedRetailItems.findIndex(i => i.prototypeId === 2804) : -1
+        if (existingRingIdx >= 0) {
+          b.lootedRetailItems[existingRingIdx] = {
+            ...b.lootedRetailItems[existingRingIdx]!,
+            id: syntheticId,
+            label: itemLabel,
+          }
+        } else if (!b.lootedRetailItems.some(i => i.id === syntheticId)) {
           b.lootedRetailItems.push({
             id: syntheticId,
             label: itemLabel,
@@ -987,7 +995,8 @@ export async function resolveNegativeDialogueScriptTarget(b: AuthoritativeGuiBri
   if (scriptId === 1074 && entryLine === 31 && b.activeRetailDialogue) {
     const actor = b.controller.viewModel.snapshot?.actor
     const isMaleElfOrHuman =
-      actor?.gender !== 'Female' && /^(human|elf|half-elf|half elf)$/i.test(actor?.race ?? 'Human')
+      String(actor?.gender ?? '').toLowerCase() !== 'female' &&
+      /^(human|elf|half-elf|half elf)$/i.test(actor?.race ?? 'Human')
     b.activeRetailDialogue.nodeId = isMaleElfOrHuman ? 498 : 493
     b.scheduleSync(0)
     return
@@ -1832,7 +1841,7 @@ export function maybeTriggerCrashSiteOpeningDialogue(b: AuthoritativeGuiBridge):
   if (snapLoc && (snapLoc[0] !== 0 || snapLoc[1] !== 0) && Math.hypot(snapLoc[0] - 82590, snapLoc[1] - 92956) > 40)
     return
   b.hideCrashSitePregenTemplates()
-  if (!b.lootedRetailItems.some(i => i.prototypeId === 2804)) {
+  if (!b.lootedRetailItems.some(i => i.prototypeId === 2804) && !b.hasDialogueItem(2804)) {
     b.lootedRetailItems.push({
       id: 'quest-strange-ring-2804',
       label: 'Strange Silver Ring',
@@ -2266,7 +2275,7 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
     if (!b.activeRetailDialogue) return null
   }
   const actor = b.controller.viewModel.snapshot?.actor
-  const isFemale = actor?.gender === 'Female'
+  const isFemale = String(actor?.gender ?? '').toLowerCase() === 'female'
   const intel = (actor?.attributes?.intelligence ?? 8) + (b.allocatedAttributeBonuses.get('intelligence') ?? 0)
   const rawNpcText = (isFemale && npcRec.femaleText ? npcRec.femaleText : npcRec.text).trim()
   const greetDispatch = /^G:\s*(.+)$/i.exec(rawNpcText)
@@ -2434,7 +2443,7 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
       }
       continue
     }
-    const isBarter = /^B:?$/i.test(rawOptText)
+    const isBarter = /^B:?$/i.test(rawOptText) || /^P:?$/i.test(rawOptText)
     const isHealService = /^H:?$/i.test(rawOptText)
     const isIdentifyService = /^I:?$/i.test(rawOptText)
     const text = /^E:?$/i.test(rawOptText)
@@ -2447,29 +2456,41 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
           : 'Farewell.'
         : /^A:?$/i.test(rawOptText)
           ? '[Continue]'
-          : isBarter
+          : /^P:?$/i.test(rawOptText)
             ? intel <= 4
-              ? 'Me trade shiny things?'
-              : 'What do you have for sale?'
-            : /^K:?$/i.test(rawOptText)
-              ? 'Let me ask you something else.'
-              : /^Y:?$/i.test(rawOptText)
-                ? 'Yes.'
-                : /^N:?$/i.test(rawOptText)
-                  ? 'No.'
-                  : /^C:?$/i.test(rawOptText)
-                    ? 'Can you tell me about this place?'
-                    : /^W:?$/i.test(rawOptText)
-                      ? 'Who are you?'
-                      : /^R:?$/i.test(rawOptText)
-                        ? 'Have you heard any rumors lately?'
-                        : isIdentifyService
-                          ? 'Can you identify something for me?'
-                          : isHealService
-                            ? 'Can you heal my wounds?'
-                            : /^T:\s*\d*$/i.test(rawOptText)
-                              ? 'Can you train me?'
-                              : rawOptText
+              ? 'Me want paper!'
+              : "I'd like to buy a newspaper."
+            : isBarter
+              ? intel <= 4
+                ? 'Me trade shiny things?'
+                : 'What do you have for sale?'
+              : /^K:?$/i.test(rawOptText)
+                ? 'Let me ask you something else.'
+                : /^Y:?$/i.test(rawOptText)
+                  ? 'Yes.'
+                  : /^N:?$/i.test(rawOptText)
+                    ? 'No.'
+                    : /^C:?$/i.test(rawOptText)
+                      ? 'Can you tell me about this place?'
+                      : /^W:?$/i.test(rawOptText)
+                        ? 'Who are you?'
+                        : /^R:(?:.*)?$/i.test(rawOptText) || /^R$/i.test(rawOptText)
+                          ? 'Have you heard any rumors lately?'
+                          : /^D:(?:.*)?$/i.test(rawOptText)
+                            ? 'Can you give me directions around here?'
+                            : /^L:?$/i.test(rawOptText)
+                              ? "Thank you, I'll check my map."
+                              : /^S:?$/i.test(rawOptText)
+                                ? 'Sorry to disturb you.'
+                                : /^U:(?:\s*\d+)?$/i.test(rawOptText)
+                                  ? 'Can you repair something for me?'
+                                  : isIdentifyService
+                                    ? 'Can you identify something for me?'
+                                    : isHealService
+                                      ? 'Can you heal my wounds?'
+                                      : /^T:\s*\d*$/i.test(rawOptText)
+                                        ? 'Can you train me?'
+                                        : rawOptText
     if (!text || seenText.has(text)) continue
     seenText.add(text)
     options.push({

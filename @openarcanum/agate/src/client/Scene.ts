@@ -2334,7 +2334,9 @@ export default class Scene {
     this.iso.topologicalSort(groups)
   }
 
-  static stringToColor(value: string): number | undefined {
+  static stringToColor(value: string | number | null | undefined): number | undefined {
+    if (typeof value === 'number' && Number.isFinite(value)) return value >>> 0
+    if (typeof value !== 'string') return undefined
     if (value.startsWith(`rgba`) || value.startsWith(`rgb`)) {
       const text = value.substring(value.indexOf(`(`) + 1, value.indexOf(`)`) - 1)
       const values = text.split(`,`)

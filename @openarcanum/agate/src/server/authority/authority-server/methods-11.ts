@@ -1662,6 +1662,9 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
         if (ent.map !== _self.map || ent.base.type !== 'Portal') continue
         if (ent === primary || Math.hypot(ent.base.location.x - px, ent.base.location.y - py) <= 1.6) {
           ent.portalOpen = nextOpen
+          const flagMut = ent.base.flags as unknown as { add?: (flag: string) => void; delete?: (flag: string) => void }
+          if (nextOpen) flagMut.add?.('NoBlock')
+          else flagMut.delete?.('NoBlock')
           paired.push(ent.sourcePath || ent.id)
         }
       }
@@ -1732,6 +1735,8 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
     ) {
       await streamTarget.ensureLocationLoaded(new Location([tx, ty])).catch(() => {})
     }
+    const doorsAny = _self.doors as unknown as { enrollStreamedDoors?: (map: AuthorityMap) => number } | undefined
+    doorsAny?.enrollStreamedDoors?.(_self.map)
   }
   let effectiveMapId = mapId
   let mapTransition:

@@ -13,8 +13,14 @@ import Component from './Component'
 export default class Weapon extends Component {
   declare magic: Magic
   declare paperDoll: Record<string, unknown>
+  declare paperDollAid?: number
   declare missile: Record<string, unknown>
+  declare missileAid?: number
   declare visualEffect: Record<string, unknown>
+  declare visualEffectAid?: number
+  declare damageLower?: number[]
+  declare damageUpper?: number[]
+  declare magicDamageAdjustment?: number[]
   declare bonusToHit: number
   declare speedFactor: number
   declare range: number

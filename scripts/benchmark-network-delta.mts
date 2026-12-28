@@ -303,8 +303,8 @@ function measureLegacyFullSnapshotFanout(
 async function runLiveV53UdpBenchmark(players: number, dropRate: number, ticks: number): Promise<ScenarioResult> {
   const server = new UdpAuthorityServer({ simulateDropRate: dropRate })
   const peers: import('../@openarcanum/agate/src/shared/host/index').UdpPeerSocket[] = []
-  const worldEncoders = new Map<string, SnapshotDeltaEncoder>()
-  const betaEncoders = new Map<string, BetaSnapshotDeltaEncoder>()
+  const worldEncoders = new Map<string, InstanceType<typeof SnapshotDeltaEncoder>>()
+  const betaEncoders = new Map<string, InstanceType<typeof BetaSnapshotDeltaEncoder>>()
 
   server.on('connection', peer => {
     const idx = peers.length

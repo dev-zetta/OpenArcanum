@@ -752,6 +752,50 @@ export default class DoorInteractions {
       )
   }
 
+  /**
+   * Enrolls newly streamed-in `Portal` door entities on overland / multi-sector maps
+   * into authoritative server state without disturbing already-registered doors.
+   */
+  enrollStreamedDoors(map: AuthorityMap = this.bindingMap): number {
+    let added = 0
+    for (const entity of authorityEntities(map)) {
+      if (!this.isDoor(entity) || !entity.sourcePath || this.states.has(entity.sourcePath)) continue
+      const visual = entity.visual.getCurrent()
+      const original = originalPortal(visual),
+        side = visual.side ?? 0
+      const rotation = original
+        ? original.rotation
+        : Number.isInteger(side) && side >= 0 && side <= 7
+          ? side - (side % 2)
+          : -1
+      const window = original?.door === false,
+        openFrame = window ? 1 : rotation === 0 || rotation === 6 ? 6 : 3
+      const stage = visual.stage ?? 0
+      const frame = original ? original.frame : typeof stage === 'string' ? DIRECTIONS.indexOf(stage) : stage
+      const artSupported =
+        [0, 2, 4, 6].includes(rotation) && Number.isInteger(frame) && frame >= 0 && frame <= (window ? 1 : 6)
+      const isOpen = artSupported && (frame !== 0 || entity.portalOpen === true || entity.portal.flags.has('Open'))
+      const state: DoorState = {
+        map: entity.map,
+        initialOpen: isOpen,
+        id: entity.sourcePath,
+        entity,
+        open: isOpen,
+        openFrame,
+        closedFrame: 0,
+        artSupported,
+        originalFlags: flagsOf(entity.portal),
+        keyId: entity.portal.keyID,
+        keyUseMarker: entity.portal.keyUseSupported,
+      }
+      this.states.set(state.id, state)
+      if (visual.artIdentityVersion === 1) this.sourceIds.add(state.id)
+      if (artSupported) entity.portalOpen = state.open
+      added++
+    }
+    return added
+  }
+
   /** Only the source-backed original action service enables this route. */
   enableOriginalActions(): void {
     this.originalActions = true

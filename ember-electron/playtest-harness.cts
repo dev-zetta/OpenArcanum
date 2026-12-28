@@ -306,6 +306,68 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           gpuDiagnostics: typeof c?.scene?.renderer?.getGpuDiagnosticsSnapshot === 'function' ? c.scene.renderer.getGpuDiagnosticsSnapshot() : null,
           groundAtlas: typeof c?.scene?.getGroundAtlasTelemetry === 'function' ? c.scene.getGroundAtlasTelemetry() : null,
           sceneBreakdown: typeof c?.scene?.collectSceneBreakdown === 'function' ? c.scene.collectSceneBreakdown() : null,
+          fallbacks: globalThis.__oaFallbackTelemetry ?? {
+            actorAtlasFallbacks: 0,
+            actorAtlasRecent: [],
+            missingWorldPropClips: 0,
+            missingWorldPropRecent: [],
+            heuristicItemIconFallbacks: 0,
+            heuristicItemIconRecent: [],
+          },
+          worldInvariants: (() => {
+            const heroVisual = c?.player?.visual?.classes?.current;
+            const heroSprite = heroVisual?.sprite;
+            const activeSectors = c?.map?.getActiveSectors?.() ?? [];
+            const groups = activeSectors.length > 0
+              ? activeSectors.filter(s => s?.entities).map(s => s.entities.values())
+              : c?.world?.entityManager?.entities ? [c.world.entityManager.entities.values()] : [];
+            const animatedScenery = [];
+            let portalTotal = 0;
+            let portalClosed = 0;
+            let portalOpen = 0;
+            const portalSample = [];
+            for (const grp of groups) {
+              for (const ent of grp) {
+                const bt = ent?.base?.type;
+                const sp = ent?.visual?.classes?.current?.sprite;
+                if (bt === 'Scenery' && sp && (sp.totalFrames ?? 0) > 1) {
+                  const noAuto = Boolean(ent?.scenery?.flags?.has?.('NoAutoAnimate'));
+                  if (!noAuto && animatedScenery.length < 12) {
+                    animatedScenery.push({
+                      id: String(ent.sourcePath ?? ent.id ?? ''),
+                      frame: sp.frame ?? 0,
+                      totalFrames: sp.totalFrames ?? 0,
+                      animated: Boolean(sp.animated),
+                    });
+                  }
+                } else if (bt === 'Portal' && sp && (sp.totalFrames ?? 0) > 1) {
+                  portalTotal++;
+                  const isOpen = (sp.frame ?? 0) !== 0;
+                  if (isOpen) portalOpen++; else portalClosed++;
+                  if (portalSample.length < 12) {
+                    portalSample.push({
+                      id: String(ent.sourcePath ?? ent.id ?? ''),
+                      frame: sp.frame ?? 0,
+                      totalFrames: sp.totalFrames ?? 0,
+                      portalOpen: Boolean(ent.portalOpen),
+                    });
+                  }
+                }
+              }
+            }
+            return {
+              heroSprite: heroSprite ? {
+                path: heroSprite.path ?? null,
+                armor: heroVisual?.armor ?? null,
+                animation: heroVisual?.animation ?? null,
+                frame: heroSprite.frame ?? 0,
+                totalFrames: heroSprite.totalFrames ?? 0,
+                animated: Boolean(heroSprite.animated),
+              } : null,
+              animatedScenery,
+              portals: { total: portalTotal, closed: portalClosed, open: portalOpen, sample: portalSample },
+            };
+          })(),
         },
         mapId: snap?.mapId || c?.map?.id || c?.map?.name || null,
         activeWindow: bridge?.activeWindow ?? 'none',

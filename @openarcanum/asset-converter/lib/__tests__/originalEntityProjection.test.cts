@@ -1362,3 +1362,86 @@ test('retail5048 projectile projects its explicit null parent weapon from the ac
   assert.equal((result.provenance.effectiveFields as Record<string, unknown>).PROJECTILE_PARENT_WEAPON, null)
   assert.deepEqual(objects.encodeOriginalObject(native), bytes)
 })
+test('GENERIC_FLAGS 0x20 (ShowHitPoints), weapon/critter/npc/item/visual fields and native cross-type projection', () => {
+  assert.deepEqual(projection.projectOriginalFlags('GENERIC_FLAGS', 0x21), ['UsesTorchShieldLocation', 'ShowHitPoints'])
+  const genericProto = record(14, 15086, 'prototype', {
+    CURRENT_AID: 0x60000001,
+    GENERIC_FLAGS: 0x20,
+    ITEM_INV_AID: 0x60081080,
+    ITEM_USE_AID_FRAGMENT: 0x60082080,
+    ITEM_SPELL_1: 150,
+    ITEM_SPELL_2: 10000,
+    LIGHT_FLAGS: 0x12,
+    LIGHT_AID: 0x50000001,
+    LIGHT_COLOR: 0xffffff,
+    AID: 0x60000002,
+    DESTROYED_AID: 0x60000003,
+    SHADOW: -1,
+  })
+  const projectedGeneric = projection.projectOriginalEntity(genericProto.record, genericProto.record, {
+    mapName: 'Owned',
+    prototype: true,
+    resolveArt: art,
+  })
+  assert.deepEqual(projectedGeneric.document.Generic.flags, ['ShowHitPoints'])
+  assert.equal(projectedGeneric.document.Item.invAid, 0x60081080)
+  assert.equal(projectedGeneric.document.Item.useAidFragment, 0x60082080)
+  assert.deepEqual(projectedGeneric.document.Item.spells, [150, 10000, 0, 0, 0])
+  assert.deepEqual(projectedGeneric.document.Visual.light, { flags: 0x12, aid: 0x50000001, color: 0xffffff })
+  assert.deepEqual(projectedGeneric.document.Visual.artIds, {
+    normal: 0x60000002,
+    destroyed: 0x60000003,
+    shadow: 0xffffffff,
+  })
+
+  const weaponProto = record(5, 6049, 'prototype', {
+    CURRENT_AID: 0x60000010,
+    WEAPON_PAPER_DOLL_AID: 0x60082080,
+    WEAPON_MISSILE_AID: 0x50000002,
+    WEAPON_VISUAL_EFFECT_AID: 0x50000003,
+    WEAPON_DAMAGE_LOWER_IDX: sparse(4, [{ slot: 0, value: '02000000' }]),
+    WEAPON_DAMAGE_UPPER_IDX: sparse(4, [{ slot: 0, value: '08000000' }, { slot: 4, value: '04000000' }]),
+    WEAPON_MAGIC_DAMAGE_ADJ_IDX: sparse(4, [{ slot: 0, value: '03000000' }]),
+  })
+  const projectedWeapon = projection.projectOriginalEntity(weaponProto.record, weaponProto.record, {
+    mapName: 'Owned',
+    prototype: true,
+    resolveArt: art,
+  })
+  assert.deepEqual(projectedWeapon.document.Weapon.damageLower, [2, 0, 0, 0, 0])
+  assert.deepEqual(projectedWeapon.document.Weapon.damageUpper, [8, 0, 0, 0, 4])
+  assert.deepEqual(projectedWeapon.document.Weapon.magicDamageAdjustment, [3, 0, 0, 0, 0])
+  assert.equal(projectedWeapon.document.Weapon.paperDollAid, 0x60082080)
+  assert.equal(projectedWeapon.document.Weapon.missileAid, 0x50000002)
+  assert.equal(projectedWeapon.document.Weapon.visualEffectAid, 0x50000003)
+
+  const npcProto = record(16, 27332, 'prototype', {
+    CURRENT_AID: 0x20000001,
+    CRITTER_BASIC_SKILL_IDX: sparse(4, [{ slot: 2, value: '0c000000' }]),
+    CRITTER_TECH_SKILL_IDX: sparse(4, [{ slot: 1, value: '04000000' }]),
+    CRITTER_SPELL_TECH_IDX: sparse(4, [{ slot: 0, value: '02000000' }]),
+    CRITTER_EFFECTS_IDX: sparse(4, [{ slot: 0, value: '40000000' }]),
+    CRITTER_EFFECT_CAUSE_IDX: sparse(4, [{ slot: 0, value: '01000000' }]),
+    NPC_DAMAGE_IDX: sparse(4, [{ slot: 0, value: '05000000' }, { slot: 5, value: '0a000000' }]),
+  })
+  const projectedNpc = projection.projectOriginalEntity(npcProto.record, npcProto.record, {
+    mapName: 'Owned',
+    prototype: true,
+    resolveArt: art,
+  })
+  assert.equal((projectedNpc.document.Critter.basicSkills as number[])[2], 12)
+  assert.equal((projectedNpc.document.Critter.techSkills as number[])[1], 4)
+  assert.equal((projectedNpc.document.Critter.spellTech as number[])[0], 2)
+  assert.deepEqual(projectedNpc.document.Critter.effects, [{ slot: 0, effectId: 64 }])
+  assert.deepEqual(projectedNpc.document.Critter.effectCauses, [{ slot: 0, causeId: 1 }])
+  assert.deepEqual(projectedNpc.document.Npc.damage, [5, 0, 0, 0, 0, 10, 0, 0, 0, 0])
+
+  const plainGenericProto = record(14, 15095, 'prototype', { CURRENT_AID: 0x60000001, GENERIC_FLAGS: 0 })
+  const foodOverGeneric = record(9, 15095, 'mobile', { LOCATION: location(10, 20), FLAGS: 0 }, ITEM)
+  const projectedFood = projection.projectOriginalNativeEntity(foodOverGeneric.record, plainGenericProto.record, {
+    mapName: 'Owned',
+    resolveArt: art,
+  })
+  assert.equal(projectedFood.document.Base.type, 'Food')
+  assert.equal(projectedFood.document.Base.prototype, 15095)
+})

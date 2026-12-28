@@ -4,11 +4,34 @@ export interface Tile {
   location?: Location
   [key: string]: unknown
 }
+export interface SectorTileScriptDocument {
+  readonly ordinal: number
+  readonly location: number
+  readonly x: number
+  readonly y: number
+  readonly flags: number
+  readonly counters: number
+  readonly scriptId: number
+}
+export interface SectorScriptDocument {
+  readonly flags: number
+  readonly counters: number
+  readonly scriptId: number
+}
+export interface SectorMetadataDocument {
+  readonly townmapInfo: number
+  readonly aptitudeAdjustment: number
+  readonly lightScheme: number
+  readonly sounds: { readonly flags: number; readonly musicScheme: number; readonly ambientScheme: number }
+}
 export interface SectorDocument {
   tiles: (Tile | null | undefined)[][]
   lights?: Record<string, unknown>[]
   roofs?: unknown[]
   roof?: unknown[]
+  tileScripts?: SectorTileScriptDocument[]
+  sectorScript?: SectorScriptDocument | null
+  metadata?: SectorMetadataDocument | null
 }
 import type GameMap from './GameMap'
 import type Entity from '../entity/Entity'
@@ -41,6 +64,9 @@ export default class Sector {
   declare tiles: (Tile | null | undefined)[][]
   declare roofs: unknown[]
   declare lights: Array<Record<string, unknown>>
+  declare tileScripts: SectorTileScriptDocument[]
+  declare sectorScript: SectorScriptDocument | null
+  declare metadata: SectorMetadataDocument | null
   declare entities: Map<string, Entity>
   declare flatBufferView: SectorFlatBufferView | null
   declare id: string
@@ -344,6 +370,14 @@ export default class Sector {
           Array.from({ length: rawRoofs.length }, (_, rx) => cloneRoofCell((rawRoofs[rx] as unknown[] | null)?.[ry])),
         )
       : rawRoofs.map(cloneRoofCell)
+    this.tileScripts = Array.isArray(data.tileScripts) ? data.tileScripts.map(row => ({ ...row })) : []
+    this.sectorScript = data.sectorScript ? { ...data.sectorScript } : null
+    this.metadata = data.metadata
+      ? {
+          ...data.metadata,
+          sounds: { ...data.metadata.sounds },
+        }
+      : null
 
     this.events.emit(`Sector:Loading`, this)
 

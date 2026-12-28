@@ -1012,7 +1012,20 @@ export function executeCombatWorldCommand(
         typeof raw.merchantId === 'string' && rt._merchants.has(raw.merchantId)
           ? raw.merchantId
           : 'default-merchant'
-      const merchant = rt._merchants.get(merchantId)!
+      let merchant = rt._merchants.get(merchantId) ?? rt._merchants.values().next().value
+      if (!merchant) {
+        merchant = {
+          merchantId: 'default-merchant',
+          name: 'Tavern Gambler',
+          acceptedCategories: ['weapon', 'armor', 'clothing', 'supply', 'magick', 'tech', 'junk'],
+          openHour: 0,
+          closeHour: 24,
+          gold: 1000,
+          lastRestockDay: 1,
+          stock: new Map(),
+        }
+        rt._merchants.set('default-merchant', merchant)
+      }
       const wagerGold = typeof raw.wagerGold === 'number' ? raw.wagerGold : 0
       const targetItemId = typeof raw.targetItemId === 'string' ? raw.targetItemId : undefined
       const outcome = resolveGamblingWager({

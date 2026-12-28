@@ -145,17 +145,24 @@ export default class Spritesheet {
           }
         }
 
-        this.textures[key] = new PIXI.Texture({
-          source: this.baseTexture,
-          frame,
-          orig,
-          trim,
-          rotate: data.rotated ? 2 : 0,
-          defaultAnchor: anchor,
-        })
+        const existing = PIXI.Cache.has(key) ? (PIXI.Cache.get(key) as PIXI.Texture | undefined) : undefined
+        if (existing && existing.source === this.baseTexture) {
+          this.textures[key] = existing
+        } else {
+          this.textures[key] = new PIXI.Texture({
+            source: this.baseTexture,
+            frame,
+            orig,
+            trim,
+            rotate: data.rotated ? 2 : 0,
+            defaultAnchor: anchor,
+          })
 
-        // lets also add the frame to pixi's global cache for 'from' and 'fromLoader' functions
-        PIXI.Cache.set(key, this.textures[key])
+          // lets also add the frame to pixi's global cache for 'from' and 'fromLoader' functions
+          if (!PIXI.Cache.has(key)) {
+            PIXI.Cache.set(key, this.textures[key])
+          }
+        }
       }
     }
 

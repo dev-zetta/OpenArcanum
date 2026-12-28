@@ -545,7 +545,9 @@ function buildCandidateClipSpecs(
         push(`Critter/${normRace}/${norm.gender}/${norm.armor}`, `None/${wp}/${an}`)
       }
     }
-    push(`Critter/${normRace}/${ genderBit === 0 ? 'Female' : 'Male' }/Underwear`, `None/Unarmed/Stand`)
+    for (const an of [norm.animation, 'Stand']) {
+      push(`Critter/${normRace}/${genderBit === 0 ? 'Female' : 'Male'}/Underwear`, `None/Unarmed/${an}`)
+    }
   } else if (family === 'Monster' && parts.length === 6) {
     const [, species, rawArmor, rawShield, rawWeapon, rawAnim] = parts as [
       string,
@@ -679,6 +681,35 @@ async function loadUnifiedActorAtlasClipInternal(
 
   const variant = choosePaletteSlot(visual, matchedClip, originalResource)
   const resolvedPath = `${matchedGroupKey}/${matchedClipKey}`
+  const degradedArmor =
+    !/\/Underwear\//.test(gfxPath) && /\/Underwear\//.test(resolvedPath)
+  const degradedMotion =
+    /\/(Walk|Run)$/.test(gfxPath) && /\/Stand$/.test(resolvedPath)
+  if (degradedArmor || degradedMotion) {
+    const g = globalThis as {
+      __oaFallbackTelemetry?: {
+        actorAtlasFallbacks: number
+        actorAtlasRecent: string[]
+        missingWorldPropClips: number
+        missingWorldPropRecent: string[]
+        heuristicItemIconFallbacks: number
+        heuristicItemIconRecent: string[]
+      }
+    }
+    const t = (g.__oaFallbackTelemetry ??= {
+      actorAtlasFallbacks: 0,
+      actorAtlasRecent: [],
+      missingWorldPropClips: 0,
+      missingWorldPropRecent: [],
+      heuristicItemIconFallbacks: 0,
+      heuristicItemIconRecent: [],
+    })
+    t.actorAtlasFallbacks++
+    const entry = `${gfxPath} -> ${resolvedPath}`
+    if (t.actorAtlasRecent.length < 32 && !t.actorAtlasRecent.includes(entry)) {
+      t.actorAtlasRecent.push(entry)
+    }
+  }
   const state = getLoaderState(loader)
   const clipCacheKey = `${resolvedPath}#pal${variant}`
   const cachedClip = state.clipStagesCache.get(clipCacheKey)

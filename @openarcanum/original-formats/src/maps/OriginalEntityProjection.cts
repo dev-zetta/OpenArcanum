@@ -347,7 +347,9 @@ const FLAGS: Readonly<Record<string, readonly string[]>> = {
   FOOD_FLAGS: ['None'],
   SCROLL_FLAGS: ['None'],
   KEY_RING_FLAGS: ['PrimaryRing'],
-  GENERIC_FLAGS: ['UsesTorchShieldLocation', 'IsLockpick', 'IsTrapDevice', 'IsHealingItem', 'IsGrenade'],
+  // Bit 5 (0x20): EXE FUN_00554f10 checks GENERIC_FLAGS & 0x20 to display "%d/%d"
+  // hit points / durability on Generic items alongside Weapons and Armor.
+  GENERIC_FLAGS: ['UsesTorchShieldLocation', 'IsLockpick', 'IsTrapDevice', 'IsHealingItem', 'IsGrenade', 'ShowHitPoints'],
   CRITTER_FLAGS:
     'IsConcealed MovingSilently Undead Animal Fleeing Stunned Paralyzed Blinded CrippledArmsOne CrippledArmsBoth CrippledLegsBoth Unused Sleeping Mute Surrendered Monster SpellFlee Encounter CombatModeActive LightSmall LightMedium LightLarge LightExtraLarge Unrevivifiable Unressurectable Demon FatigueImmune NoFlee NonLethalCombat Mechanical AnimalEnshroud FatigueLimiting'.split(
       ' ',
@@ -495,6 +497,28 @@ function intArray(
   }
   return result
 }
+function denseIntArray(value: OriginalFieldValue | undefined, length: number, field: string): number[] {
+  const rows = sparse(value, 4, field)
+  const result = Array.from({ length }, () => 0)
+  for (const row of rows?.entries || []) {
+    if (row.slot >= length || typeof row.value !== 'string' || !/^[0-9a-f]{8}$/i.test(row.value))
+      fail(`unsupported ${field} slot`)
+    result[row.slot] = Buffer.from(row.value as string, 'hex').readInt32LE()
+  }
+  return result
+}
+function sparseIntEntries(
+  value: OriginalFieldValue | undefined,
+  field: string,
+  unsigned = false,
+): { slot: number; value: number }[] {
+  const rows = sparse(value, 4, field)
+  return (rows?.entries || []).map(row => {
+    if (typeof row.value !== 'string' || !/^[0-9a-f]{8}$/i.test(row.value)) fail(`invalid ${field} entry`)
+    const buf = Buffer.from(row.value as string, 'hex')
+    return { slot: row.slot, value: unsigned ? buf.readUInt32LE() : buf.readInt32LE() }
+  })
+}
 function component(doc: OriginalEntityDocument, name: string): Record<string, unknown> {
   return (doc[name] ||= {})
 }
@@ -523,6 +547,20 @@ export function projectOriginalEntity(
   },
 ): OriginalEntityProjection {
   return projectEntity(record, prototype, options, resolveOriginalEntityFields)
+}
+/** Native mobile/prototype projection using slot-compatible inheritance
+ * (00408A20), e.g. Food instances backed by layout-compatible Generic protos. */
+export function projectOriginalNativeEntity(
+  record: OriginalObjectRecord,
+  prototype: OriginalObjectRecord,
+  options: {
+    mapName: string
+    resolveArt: OriginalArtResolver
+    staticContext?: OriginalStaticContext
+    prototype?: boolean
+  },
+): OriginalEntityProjection {
+  return projectEntity(record, prototype, options, resolveOriginalNativeEntityFields)
 }
 function projectEntity(
   record: OriginalObjectRecord,
@@ -624,6 +662,49 @@ function projectEntity(
     ],
   ] as const)
     if (own(fields, field)) component(document, name)[key] = intArray(fields[field], names, field)
+  for (const [field, name, key, length] of [
+    ['WEAPON_DAMAGE_LOWER_IDX', 'Weapon', 'damageLower', 5],
+    ['WEAPON_DAMAGE_UPPER_IDX', 'Weapon', 'damageUpper', 5],
+    ['WEAPON_MAGIC_DAMAGE_ADJ_IDX', 'Weapon', 'magicDamageAdjustment', 5],
+    ['NPC_DAMAGE_IDX', 'Npc', 'damage', 10],
+    ['CRITTER_BASIC_SKILL_IDX', 'Critter', 'basicSkills', 12],
+    ['CRITTER_TECH_SKILL_IDX', 'Critter', 'techSkills', 4],
+    ['CRITTER_SPELL_TECH_IDX', 'Critter', 'spellTech', 25],
+  ] as const)
+    if (own(fields, field)) component(document, name)[key] = denseIntArray(fields[field], length, field)
+  if (own(fields, 'CRITTER_EFFECTS_IDX'))
+    component(document, 'Critter').effects = sparseIntEntries(fields.CRITTER_EFFECTS_IDX, 'CRITTER_EFFECTS_IDX').map(
+      row => ({ slot: row.slot, effectId: row.value }),
+    )
+  if (own(fields, 'CRITTER_EFFECT_CAUSE_IDX'))
+    component(document, 'Critter').effectCauses = sparseIntEntries(
+      fields.CRITTER_EFFECT_CAUSE_IDX,
+      'CRITTER_EFFECT_CAUSE_IDX',
+    ).map(row => ({ slot: row.slot, causeId: row.value }))
+  if (
+    own(fields, 'ITEM_SPELL_1') ||
+    own(fields, 'ITEM_SPELL_2') ||
+    own(fields, 'ITEM_SPELL_3') ||
+    own(fields, 'ITEM_SPELL_4') ||
+    own(fields, 'ITEM_SPELL_5')
+  ) {
+    component(document, 'Item').spells = [
+      own(fields, 'ITEM_SPELL_1') ? number(fields.ITEM_SPELL_1, 'ITEM_SPELL_1') : 10000,
+      own(fields, 'ITEM_SPELL_2') ? number(fields.ITEM_SPELL_2, 'ITEM_SPELL_2') : 10000,
+      own(fields, 'ITEM_SPELL_3') ? number(fields.ITEM_SPELL_3, 'ITEM_SPELL_3') : 10000,
+      own(fields, 'ITEM_SPELL_4') ? number(fields.ITEM_SPELL_4, 'ITEM_SPELL_4') : 10000,
+      own(fields, 'ITEM_SPELL_5') ? number(fields.ITEM_SPELL_5, 'ITEM_SPELL_5') : 10000,
+    ]
+  }
+  for (const [field, name, key] of [
+    ['ITEM_INV_AID', 'Item', 'invAid'],
+    ['ITEM_USE_AID_FRAGMENT', 'Item', 'useAidFragment'],
+    ['WEAPON_PAPER_DOLL_AID', 'Weapon', 'paperDollAid'],
+    ['WEAPON_MISSILE_AID', 'Weapon', 'missileAid'],
+    ['WEAPON_VISUAL_EFFECT_AID', 'Weapon', 'visualEffectAid'],
+    ['ARMOR_PAPER_DOLL_AID', 'Armor', 'paperDollAid'],
+  ] as const)
+    if (own(fields, field)) component(document, name)[key] = number(fields[field], field) >>> 0
   // The original int64 accessor returns zero for a null pointer. Runtime Vec2
   // setters need that zero value; retained effectiveFields still distinguish
   // the explicit null from an inherited packed coordinate.
@@ -693,6 +774,33 @@ function projectEntity(
     ['BLIT_COLOR', 'color'],
   ] as const)
     if (own(fields, field)) render[key] = number(fields[field], field)
+  const artIds: Record<string, number> = {}
+  for (const [field, key] of [
+    ['AID', 'normal'],
+    ['DESTROYED_AID', 'destroyed'],
+    ['SHADOW', 'shadow'],
+  ] as const)
+    if (own(fields, field)) artIds[key] = number(fields[field], field) >>> 0
+  if (Object.keys(artIds).length) component(document, 'Visual').artIds = artIds
+  const light: Record<string, number> = {}
+  if (own(fields, 'LIGHT_FLAGS')) light.flags = number(fields.LIGHT_FLAGS, 'LIGHT_FLAGS') >>> 0
+  if (own(fields, 'LIGHT_AID')) light.aid = number(fields.LIGHT_AID, 'LIGHT_AID') >>> 0
+  if (own(fields, 'LIGHT_COLOR')) light.color = number(fields.LIGHT_COLOR, 'LIGHT_COLOR') >>> 0
+  if (Object.keys(light).length) component(document, 'Visual').light = light
+  const overlays: Record<string, { slot: number; value: number }[]> = {}
+  for (const [field, key] of [
+    ['OVERLAY_FORE', 'fore'],
+    ['OVERLAY_BACK', 'back'],
+    ['UNDERLAY', 'underlay'],
+    ['OVERLAY_LIGHT_FLAGS', 'lightFlags'],
+    ['OVERLAY_LIGHT_AID', 'lightAid'],
+    ['OVERLAY_LIGHT_COLOR', 'lightColor'],
+  ] as const)
+    if (own(fields, field)) {
+      const entries = sparseIntEntries(fields[field], field, true)
+      if (entries.length) overlays[key] = entries
+    }
+  if (Object.keys(overlays).length) component(document, 'Visual').overlays = overlays
   const scriptSlots = decodeOriginalScriptSlots(fields.SCRIPTS_IDX)
   const relativePath = isPrototype
     ? `Prototypes/${record.type}/${id}.json`

@@ -301,13 +301,14 @@ export function renderPaperdollModal(ctx: InventoryRendererHost): void {
     slotsHost.style.pointerEvents = 'none'
     const compWpnBonus = compName ? ctx.computeCompanionWeaponBonus(compName).bonus : 0
     const eqWpn = equippedBySlot.get('weapon')
-    const wpnBonus = eqWpn
+    const wpnBase = eqWpn
       ? /falchion|greatsword|claymore|tesla|pyrotechnic|arcane|rifle/i.test(eqWpn.label)
-        ? 9
+        ? 12
         : /sword|axe|mace|pistol|revolver|bow|staff|hammer/i.test(eqWpn.label)
-          ? 6
-          : 4
-      : 0
+          ? 8
+          : 6
+      : 2
+    const stDmgBonus = st < 8 ? st - 7 : st > 12 ? st - 12 : 0
     const eqTorso = equippedBySlot.get('torso')
     const torsoAc = eqTorso
       ? /plate|dwarven|machined/i.test(eqTorso.label)
@@ -316,18 +317,19 @@ export function renderPaperdollModal(ctx: InventoryRendererHost): void {
           ? 10
           : /leather|stud|brigandine/i.test(eqTorso.label)
             ? 6
-            : 3
+            : 4
       : 0
     const shieldAc = equippedBySlot.has('shield') ? 5 : 0
     const accessoryAc =
       (equippedBySlot.has('helmet') ? 2 : 0) +
       (equippedBySlot.has('gauntlets') ? 2 : 0) +
-      (equippedBySlot.has('boots') ? 2 : 0) +
+      (equippedBySlot.has('boots') ? 3 : 0) +
       (equippedBySlot.has('ring1') ? 1 : 0) +
       (equippedBySlot.has('ring2') ? 1 : 0) +
       (equippedBySlot.has('medallion') ? 1 : 0)
-    const atkBonus = Math.max(0, dx - 5) + wpnBonus + compWpnBonus
-    const defBonus = Math.max(0, dx - 6) + torsoAc + shieldAc + accessoryAc
+    const dxAcAdj = Math.max(0, dx - 10)
+    const atkBonus = Math.max(1, wpnBase + stDmgBonus + compWpnBonus)
+    const defBonus = dxAcAdj + torsoAc + shieldAc + accessoryAc
     const atkBmp = renderBitmapTextHtml(mgr, 'latinxcn30font', String(atkBonus), {
       color: '#ffffff',
       align: 'right',

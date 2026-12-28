@@ -2,6 +2,7 @@ import Component from './Component'
 
 export default class Armor extends Component {
   declare paperDoll: string
+  declare paperDollAid?: number
   declare armorClassAdjustment: number
   declare magicArmorClassAdjustment: number
   declare silentMoveAdjustment: number

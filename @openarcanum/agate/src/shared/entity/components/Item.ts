@@ -14,6 +14,9 @@ export default class Item extends Component {
   declare descriptionEffects: number
   declare spellManaStore: number
   declare aiAction: number
+  declare invAid?: number
+  declare useAidFragment?: number
+  declare spells?: number[]
 
   // Canonical converted source path recovered from the original MOB.
 

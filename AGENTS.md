@@ -156,6 +156,8 @@
   `local-data/reference/` and `local-data/research/`.
 - Always run `python3 scripts/oracle/oracle.py stop` and
   `python3 scripts/oracle/oracle.py verify-source` after a Wine oracle session.
-- See `docs/ORACLE.md`, the workspace skill
-  `../.agents/skills/arcanum-oracle-audit/SKILL.md`, and the local stdio MCP
-  server `scripts/oracle/oracle-mcp-server.mts`.
+- See `docs/ORACLE.md`, the workspace skills
+  `../.agents/skills/arcanum-oracle-audit/SKILL.md` and
+  `../.agents/skills/openarcanum-smoke-verify/SKILL.md` (including the
+  data-to-pixels rule and `npm run verify:retail-invariants` live gate), and the
+  local stdio MCP server `scripts/oracle/oracle-mcp-server.mts`.

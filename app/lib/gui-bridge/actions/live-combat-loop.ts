@@ -32,14 +32,22 @@ import { computePursuitStepTile, evaluateOracleNpcHostility } from './oracle-npc
 import { resolveOracleCreatureAttackSfx, resolveOracleCreatureDeathSfx } from './oracle-audio-dialogue-rules'
 
 function estimatePlayerArmorDr(b: AuthoritativeGuiBridge): number {
-  const torso = b.localEquippedSlots.get('torso')
-  const shield = b.localEquippedSlots.get('shield')
   let dr = 0
-  if (torso && (b.getItemDurability(torso)?.condition ?? 100) > 0) {
-    const l = torso.label.toLowerCase()
-    dr += /plate|dwarven|machined/i.test(l) ? 45 : /chain|scale|mail/i.test(l) ? 30 : /leather|stud|brigandine/i.test(l) ? 18 : 8
+  for (const slot of ['torso', 'shield', 'helmet', 'boots', 'gauntlets'] as const) {
+    const it = b.localEquippedSlots.get(slot)
+    if (!it || (b.getItemDurability(it)?.condition ?? 100) <= 0) continue
+    const protoStats = b.getPrototypeCombatStats(it.prototypeId)
+    if (typeof protoStats?.drAdj === 'number' && protoStats.drAdj > 0) {
+      dr += protoStats.drAdj
+      continue
+    }
+    if (slot === 'torso') {
+      const l = it.label.toLowerCase()
+      dr += /plate|dwarven|machined/i.test(l) ? 45 : /chain|scale|mail/i.test(l) ? 30 : /leather|stud|brigandine/i.test(l) ? 18 : 8
+    } else if (slot === 'shield') {
+      dr += 10
+    }
   }
-  if (shield) dr += 10
   return Math.min(95, dr)
 }
 
@@ -190,18 +198,81 @@ export function setHeroTacticalBuff(
   else if (kind === 'reflective-shield') st.reflectiveShieldUntil = until
 }
 
-function stepEntityToTile(entity: Record<string, unknown>, targetTile: readonly [number, number]): void {
+const activeEnemyStepTweens = new WeakMap<object, number>()
+
+function stepEntityToTile(
+  b: AuthoritativeGuiBridge,
+  entity: Record<string, unknown>,
+  targetTile: readonly [number, number],
+  durationMs = 360,
+): void {
   const base = entity.base as { location?: { x?: number; y?: number } } | undefined
   if (!base?.location) return
-  base.location.x = targetTile[0]
-  base.location.y = targetTile[1]
-  const iso = (
-    entity.visual as { classes?: { current?: { sprite?: { iso?: { x?: number; y?: number } } } } } | undefined
-  )?.classes?.current?.sprite?.iso
-  if (iso && typeof iso.x === 'number' && typeof iso.y === 'number') {
-    iso.x = (targetTile[0] - targetTile[1]) * 40
-    iso.y = (targetTile[0] + targetTile[1]) * 20
+  const fromX = Math.round(base.location.x ?? targetTile[0])
+  const fromY = Math.round(base.location.y ?? targetTile[1])
+  const clientAny = b.client as unknown as {
+    map?: { isTileBlocked?: (x: number, y: number) => boolean; objectGroup?: unknown }
+    scene?: { sortGroup?: (group: unknown) => void }
   }
+  let destX = targetTile[0]
+  let destY = targetTile[1]
+  if (clientAny.map?.isTileBlocked?.(destX, destY)) {
+    const dx = Math.sign(destX - fromX)
+    const dy = Math.sign(destY - fromY)
+    const candidates: Array<readonly [number, number]> = [
+      [fromX + dx, fromY],
+      [fromX, fromY + dy],
+      [fromX + dx, fromY - dy],
+      [fromX - dx, fromY + dy],
+    ]
+    const alt = candidates.find(([cx, cy]) => (cx !== fromX || cy !== fromY) && !clientAny.map?.isTileBlocked?.(cx, cy))
+    if (!alt) return
+    destX = alt[0]
+    destY = alt[1]
+  }
+  base.location.x = destX
+  base.location.y = destY
+  const sprite = (
+    entity.visual as {
+      classes?: {
+        current?: {
+          sprite?: { setPosition?: (x: number, y: number) => void; iso?: { x?: number; y?: number } }
+        }
+      }
+    } | undefined
+  )?.classes?.current?.sprite
+  if (!sprite) return
+  const prevRaf = activeEnemyStepTweens.get(entity)
+  if (prevRaf !== undefined && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(prevRaf)
+  }
+  if (typeof requestAnimationFrame !== 'function') {
+    if (typeof sprite.setPosition === 'function') sprite.setPosition(destX * 40, destY * 40)
+    else if (sprite.iso) {
+      sprite.iso.x = (destX - destY) * 40
+      sprite.iso.y = (destX + destY) * 20
+    }
+    return
+  }
+  const startAt = performance.now()
+  const tick = (now: number) => {
+    const t = Math.min(1, (now - startAt) / Math.max(80, durationMs))
+    const curX = fromX + (destX - fromX) * t
+    const curY = fromY + (destY - fromY) * t
+    if (typeof sprite.setPosition === 'function') {
+      sprite.setPosition(curX * 40, curY * 40)
+    } else if (sprite.iso) {
+      sprite.iso.x = (curX - curY) * 40
+      sprite.iso.y = (curX + curY) * 20
+    }
+    if (clientAny.map?.objectGroup) clientAny.scene?.sortGroup?.(clientAny.map.objectGroup)
+    if (t < 1) {
+      activeEnemyStepTweens.set(entity, requestAnimationFrame(tick))
+    } else {
+      activeEnemyStepTweens.delete(entity)
+    }
+  }
+  activeEnemyStepTweens.set(entity, requestAnimationFrame(tick))
 }
 
 function playTransientAnim(
@@ -686,7 +757,7 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       const fleeTile = computeFleeStepTile(enemy.tile, heroTile, 2)
       const awayDir = compassDirectionForDelta(fleeTile[0] - enemy.tile[0], fleeTile[1] - enemy.tile[1])
       playTransientAnim(enemy.ent, 'Run', awayDir, 450)
-      stepEntityToTile(enemy.ent, fleeTile)
+      stepEntityToTile(b, enemy.ent, fleeTile, 420)
       if (firstFlee) {
         spawnFloatingCombatText(b, fleeTile[0], fleeTile[1], 'FLEEING!', 'status')
         b.pushLog(`${enemy.name} is badly wounded and flees in panic!`)
@@ -703,7 +774,7 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
         if (nextTile[0] !== enemy.tile[0] || nextTile[1] !== enemy.tile[1]) {
           const chaseDir = compassDirectionForDelta(nextTile[0] - enemy.tile[0], nextTile[1] - enemy.tile[1])
           playTransientAnim(enemy.ent, 'Run', chaseDir, 420)
-          stepEntityToTile(enemy.ent, nextTile)
+          stepEntityToTile(b, enemy.ent, nextTile, 400)
           if (!st.aggroAlertedIds.has(enemy.id)) {
             st.aggroAlertedIds.add(enemy.id)
             spawnFloatingCombatText(b, nextTile[0], nextTile[1], 'HOSTILE!', 'enemy-hit')
@@ -1067,7 +1138,7 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
       const fleeTile = computeFleeStepTile(enemy.tile, heroTile, 2)
       const awayDir = compassDirectionForDelta(fleeTile[0] - enemy.tile[0], fleeTile[1] - enemy.tile[1])
       playTransientAnim(enemy.ent, 'Run', awayDir, 420)
-      stepEntityToTile(enemy.ent, fleeTile)
+      stepEntityToTile(b, enemy.ent, fleeTile, 400)
       spawnFloatingCombatText(b, fleeTile[0], fleeTile[1], 'FLEEING!', 'status')
       b.pushLog(`${enemy.name} flees on its turn!`)
       continue

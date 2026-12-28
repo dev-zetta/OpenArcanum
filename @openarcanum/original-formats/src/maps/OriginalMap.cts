@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { createHash } from 'node:crypto'
+import { inflateSync } from 'node:zlib'
 
 // Equivalent local copies of the former BinaryScript MES helpers; the shared
 // formats package must not depend on the converter or script opcode catalog.
@@ -51,11 +52,41 @@ export interface OriginalMapProperties {
   sourceEntry: string
   sha256: string
   terrain: number
+  /** MSVC 4-byte struct alignment padding before int64 width (EXE 0x0040F4E0 never reads +4). */
   opaquePadding4: number
   originalWidthTiles: number
   originalHeightTiles: number
   width: number
   height: number
+}
+export interface OriginalMapInfo {
+  sourceEntry: string
+  sha256: string
+  lightScheme: number | null
+  soundScheme: { readonly music: number; readonly ambient: number } | null
+}
+export interface OriginalTerrainDefinition {
+  sourceEntry: string
+  sha256: string
+  versionBits: number
+  version: number
+  flags: number
+  compressed: boolean
+  widthSectors: number
+  heightSectors: number
+  baseTerrain: number
+  opaquePadding28: number
+  payloadByteLength: number
+}
+export interface OriginalBlockedSector {
+  readonly packedId: string
+  readonly originalSector: readonly [number, number]
+  readonly sector: readonly [number, number]
+}
+export interface OriginalSectorBlockingFile {
+  sourceEntry: string
+  sha256: string
+  sectors: readonly OriginalBlockedSector[]
 }
 const uint32 = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff
@@ -219,5 +250,137 @@ export function parseOriginalMapProperties(input: Uint8Array, sourceEntry = 'map
     originalHeightTiles: Number(height),
     width: Number(height) / 64,
     height: Number(width) / 64,
+  })
+}
+
+/** EXE 0x004115D0 reads maps/<map>/mapinfo.txt for LightScheme:<id> and SoundScheme:<music>,<ambient>. */
+export function parseOriginalMapInfo(input: Uint8Array | string, sourceEntry = 'mapinfo.txt'): OriginalMapInfo {
+  const bytes = typeof input === 'string' ? Buffer.from(input, 'utf8') : Buffer.from(input)
+  if (bytes.length > 256 * 1024) invalid(sourceEntry, 'oversized mapinfo.txt')
+  const text = typeof input === 'string' ? input : decoder.decode(bytes)
+  let lightScheme: number | null = null
+  let soundScheme: { readonly music: number; readonly ambient: number } | null = null
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('//') || line.startsWith('#')) continue
+    const colon = line.indexOf(':')
+    if (colon < 0) continue
+    const key = line.slice(0, colon).trim().toLowerCase()
+    const val = line.slice(colon + 1).trim()
+    if (key === 'lightscheme') {
+      lightScheme = signedToken(val, sourceEntry)
+    } else if (key === 'soundscheme') {
+      const parts = val.split(',').map(part => part.trim())
+      if (parts.length < 2) invalid(sourceEntry, 'SoundScheme requires music and ambient scheme IDs')
+      soundScheme = Object.freeze({
+        music: signedToken(parts[0]!, sourceEntry),
+        ambient: signedToken(parts[1]!, sourceEntry),
+      })
+    }
+  }
+  return Object.freeze({
+    sourceEntry,
+    sha256: digest(bytes),
+    lightScheme,
+    soundScheme,
+  })
+}
+
+/** EXE 0x004E7CB0 reads maps/<map>/terrain.tdf: 32-byte header (float version 1.2 = 0x3f99999a,
+ * flags bit 0 = compressed, int64 widthSectors, int64 heightSectors, int32 baseTerrain, u32 pad)
+ * followed by the compressed or raw uint16 per-sector terrain grid. */
+export function parseOriginalTerrainDefinition(
+  input: Uint8Array,
+  sourceEntry = 'terrain.tdf',
+): OriginalTerrainDefinition {
+  const bytes = Buffer.from(input)
+  if (bytes.length < 32) invalid(sourceEntry, 'truncated terrain.tdf header')
+  const versionBits = bytes.readUInt32LE(0)
+  if (versionBits !== 0x3f99999a) invalid(sourceEntry, `unsupported terrain.tdf version 0x${versionBits.toString(16)}`)
+  const flags = bytes.readUInt32LE(4)
+  const widthSectors = bytes.readBigInt64LE(8)
+  const heightSectors = bytes.readBigInt64LE(16)
+  if (widthSectors <= 0n || heightSectors <= 0n || widthSectors > 65536n || heightSectors > 65536n)
+    invalid(sourceEntry, 'unsupported terrain.tdf sector dimensions')
+  const baseTerrain = bytes.readInt32LE(24)
+  const opaquePadding28 = bytes.readUInt32LE(28)
+  const compressed = (flags & 1) !== 0
+  const payloadByteLength = bytes.length - 32
+  if (!compressed && BigInt(payloadByteLength) !== widthSectors * heightSectors * 2n)
+    invalid(sourceEntry, 'uncompressed terrain.tdf payload size mismatch')
+  return Object.freeze({
+    sourceEntry,
+    sha256: digest(bytes),
+    versionBits,
+    version: bytes.readFloatLE(0),
+    flags,
+    compressed,
+    widthSectors: Number(widthSectors),
+    heightSectors: Number(heightSectors),
+    baseTerrain,
+    opaquePadding28,
+    payloadByteLength,
+  })
+}
+
+/** EXE 0x004E9580 + 0x004E9490: decodes terrain.tdf into a flat Uint16Array of
+ * widthSectors * heightSectors terrain descriptors. When flags & 1 is set, each
+ * row is [uint32 compressedByteLength][zlib-compressed widthSectors * 2 bytes]. */
+export function decodeOriginalTerrainGrid(
+  input: Uint8Array,
+  sourceEntry = 'terrain.tdf',
+): { readonly definition: OriginalTerrainDefinition; readonly grid: Uint16Array } {
+  const bytes = Buffer.from(input)
+  const definition = parseOriginalTerrainDefinition(bytes, sourceEntry)
+  const totalCells = definition.widthSectors * definition.heightSectors
+  if (totalCells > 16_777_216) invalid(sourceEntry, 'terrain.tdf grid exceeds decode limit')
+  const rowBytes = definition.widthSectors * 2
+  const out = Buffer.allocUnsafe(totalCells * 2)
+  if (!definition.compressed) {
+    bytes.copy(out, 0, 32, 32 + totalCells * 2)
+  } else {
+    let offset = 32
+    for (let row = 0; row < definition.heightSectors; row++) {
+      if (offset + 4 > bytes.length) invalid(sourceEntry, `truncated terrain.tdf row ${row} length`)
+      const compLen = bytes.readUInt32LE(offset)
+      offset += 4
+      if (offset + compLen > bytes.length) invalid(sourceEntry, `truncated terrain.tdf row ${row} payload`)
+      const inflated = inflateSync(bytes.subarray(offset, offset + compLen))
+      if (inflated.length !== rowBytes)
+        invalid(sourceEntry, `terrain.tdf row ${row} inflated to ${inflated.length} bytes, expected ${rowBytes}`)
+      inflated.copy(out, row * rowBytes)
+      offset += compLen
+    }
+    if (offset !== bytes.length) invalid(sourceEntry, 'trailing bytes after compressed terrain.tdf rows')
+  }
+  const grid = new Uint16Array(out.buffer, out.byteOffset, totalCells)
+  return Object.freeze({ definition, grid })
+}
+
+/** EXE 0x004D31C0 reads maps/<map>/map.sbf: uint32 count followed by count × uint64 packed sector IDs
+ * listing wholly blocked sectors (e.g. impassable mountains/oceans on the world map). */
+export function parseOriginalSectorBlockingFile(
+  input: Uint8Array,
+  sourceEntry = 'map.sbf',
+): OriginalSectorBlockingFile {
+  const bytes = Buffer.from(input)
+  if (bytes.length < 4) invalid(sourceEntry, 'truncated map.sbf count')
+  const count = bytes.readUInt32LE(0)
+  if (count > 1000000 || bytes.length !== 4 + count * 8)
+    invalid(sourceEntry, 'invalid map.sbf sector count or exact size')
+  const sectors = Array.from({ length: count }, (_, index): OriginalBlockedSector => {
+    const id = bytes.readBigUInt64LE(4 + index * 8)
+    const x = Number(id & 0x3ffffffn)
+    const y = Number((id >> 26n) & 0x3ffffffn)
+    return Object.freeze({
+      packedId: id.toString(),
+      originalSector: Object.freeze([x, y] as const),
+      sector: Object.freeze([y, x] as const),
+    })
+  })
+  return Object.freeze({
+    sourceEntry,
+    sha256: digest(bytes),
+    sectors: Object.freeze(sectors),
   })
 }

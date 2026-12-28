@@ -542,6 +542,9 @@ export function findNearbyLivingHostile(b: AuthoritativeGuiBridge,
     if (anim === 'FallDown' || (base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0) continue
     if ([...b.recruitedFollowerEntities.values()].includes(rec)) continue
     const disp = b.resolveEntityDisplayName(rec)
+    if (/\b(bunny|rabbit|sheep|cow|pig|chicken|rooster|dog|hound|cat|squirrel|deer|horse|donkey|mule|goat|duck|bird)\b/i.test(disp)) {
+      continue
+    }
     const isAnimal = Array.isArray(critter?.flags)
       ? critter!.flags.includes('Animal')
       : Boolean(critter?.flags?.has?.('Animal'))
@@ -1644,6 +1647,12 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   code?: string
   error?: string
 }> {
+  if ((b.controller.viewModel.healthVial?.current ?? 1) <= 0) {
+    const msg = 'Cannot attack while dead — load a saved game or revive.'
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, code: 'HERO_DEAD', error: msg }
+  }
   if (b.controller.viewModel.snapshot?.actor.unconscious) {
     const msg = 'Cannot attack while UNCONSCIOUS — recover Fatigue first!'
     b.pushLog(msg)

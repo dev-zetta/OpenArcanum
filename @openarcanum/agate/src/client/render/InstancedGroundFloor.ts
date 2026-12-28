@@ -512,7 +512,7 @@ export class GroundTileAtlasManager {
     })
 
     this.sharedQuadPos = new PIXI.Buffer({
-      data: new Float32Array([0, 0, GROUND_FRAME_W, 0, GROUND_FRAME_W, GROUND_FRAME_H, 0, GROUND_FRAME_H]),
+      data: new Float32Array([0, 0, Sector.TileWidth, 0, Sector.TileWidth, GROUND_FRAME_H, 0, GROUND_FRAME_H]),
       usage: PIXI.BufferUsage.VERTEX | PIXI.BufferUsage.COPY_DST,
     })
     this.sharedQuadUv = new PIXI.Buffer({
@@ -1214,8 +1214,8 @@ export class SectorFloorMesh {
     // Exact sector isometric world AABB for O(1) Pixi frustum culling (1 AABB check per 4,096 tiles!)
     const gx0 = sector.x * Sector.Width
     const gy0 = sector.y * Sector.Height
-    const xMin = (gx0 - (gy0 + 63)) * Sector.TileWidthHalf - 39
-    const xMax = (gx0 + 63 - gy0) * Sector.TileWidthHalf + 39
+    const xMin = (gx0 - (gy0 + 63)) * Sector.TileWidthHalf - Sector.TileWidthHalf
+    const xMax = (gx0 + 63 - gy0) * Sector.TileWidthHalf + Sector.TileWidthHalf
     const yMin = (gx0 + gy0) * Sector.TileHeightHalf - 20
     const yMax = (gx0 + 63 + gy0 + 63) * Sector.TileHeightHalf + 20
     const bounds = new PIXI.Rectangle(xMin, yMin, xMax - xMin, yMax - yMin)
@@ -1336,7 +1336,7 @@ export class SectorFloorMesh {
         const gx = gx0 + lx
         const gy = gy0 + ly
         const o = idx * 4
-        data[o] = (gx - gy) * Sector.TileWidthHalf - 39
+        data[o] = (gx - gy) * Sector.TileWidthHalf - Sector.TileWidthHalf
         data[o + 1] = (gx + gy) * Sector.TileHeightHalf - 20
 
         if (!resourcePath || (fbFlags & 16) !== 0) {
@@ -1372,7 +1372,7 @@ export class SectorFloorMesh {
           const gx = gx0 + lx
           const gy = gy0 + ly
           const o = idx * 4
-          data[o] = (gx - gy) * Sector.TileWidthHalf - 39
+          data[o] = (gx - gy) * Sector.TileWidthHalf - Sector.TileWidthHalf
           data[o + 1] = (gx + gy) * Sector.TileHeightHalf - 20
 
           const t = this.sector.getTile(lx, ly) as (RenderedTile & Record<string, unknown>) | undefined
@@ -1523,7 +1523,7 @@ export class SectorFloorMesh {
       const outdoor = p.outdoor ?? (prevFlags & TILE_FLAG_OUTDOOR) !== 0
       const flipped = (p.flipped ?? (prevFlags & TILE_FLAG_FLIPPED) !== 0) && !p.isFacade
 
-      this.instanceData[o] = (gx - gy) * Sector.TileWidthHalf - 39
+      this.instanceData[o] = (gx - gy) * Sector.TileWidthHalf - Sector.TileWidthHalf
       this.instanceData[o + 1] = (gx + gy) * Sector.TileHeightHalf - 20
       this.instanceData[o + 2] = slot
       this.instanceData[o + 3] = keepRoofBit | (outdoor ? TILE_FLAG_OUTDOOR : 0) | (flipped ? TILE_FLAG_FLIPPED : 0)

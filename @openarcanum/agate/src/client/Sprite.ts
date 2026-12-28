@@ -1150,7 +1150,11 @@ export default class Sprite {
     this.frameRate = timing.frameRate
     this.triggerFrame = timing.triggerFrame
     this.animated = timing.animated
-    if (type !== Gfx.Types.Portal) this.portalStateFrame = undefined
+    if (type !== Gfx.Types.Portal) {
+      this.portalStateFrame = undefined
+    } else if (this.portalStateFrame === undefined) {
+      this.portalStateFrame = selectedFrame
+    }
     this.frame = selectedFrame
     this.animationPosition = selectedFrame
     this.totalElapsed = 0
@@ -1203,6 +1207,19 @@ export default class Sprite {
    */
   setData(data: unknown) {
     this.data = data
+    if (this.type === Gfx.Types.Portal && this.totalFrames > 1 && data && typeof data === 'object') {
+      const rec = data as {
+        portalOpen?: boolean
+        portal?: { flags?: { has?: (flag: string) => boolean } }
+      }
+      const startsOpen = rec.portalOpen === true || rec.portal?.flags?.has?.('Open') === true
+      if (startsOpen && (this.portalStateFrame === undefined || this.portalStateFrame === 0)) {
+        const rot = this.meta?.rotation ?? 0
+        const openFrame =
+          this.totalFrames <= 2 ? 1 : rot === 0 || rot === 6 ? Math.min(this.totalFrames - 1, 6) : Math.min(this.totalFrames - 1, 3)
+        this.setPortalState(openFrame)
+      }
+    }
     this.iso.updateDepth()
     this.syncRenderHook()
     this.refreshTerrainPresentation()
@@ -1350,7 +1367,15 @@ export default class Sprite {
    * @param speed
    */
   update(elapsed: number, speed: number = 1.0, loopOverride?: boolean) {
-    if (this.loading || this.iso.destroyed || this.portalStateFrame !== undefined || !this.frameRate) return
+    if (
+      this.loading ||
+      this.iso.destroyed ||
+      this.portalStateFrame !== undefined ||
+      this.type === Gfx.Types.Portal ||
+      this.type === Gfx.Types.Container ||
+      !this.frameRate
+    )
+      return
     const spritesheet = this.spritesheet
     if (!spritesheet) return
     if (
@@ -1366,7 +1391,22 @@ export default class Sprite {
       this.totalElapsed = Math.min(Number.MAX_SAFE_INTEGER, this.totalElapsed + elapsed * speed)
       return
     }
-    const animated = loopOverride ?? this.animated
+    let defaultLoop = this.animated
+    if (!defaultLoop && spritesheet.totalFrames > 1) {
+      if (this.type === Gfx.Types.Scenery) {
+        const sceneryFlags = (
+          this.data as { scenery?: { flags?: { has?: (flag: string) => boolean } } } | null
+        )?.scenery?.flags
+        if (sceneryFlags?.has?.('NoAutoAnimate')) return
+        defaultLoop = true
+      } else if (this.type === Gfx.Types.Critter) {
+        const animName = this.meta?.animation
+        if (animName === 'Stand' || animName === 'Walk' || animName === 'Run' || animName === 'StealthWalk') {
+          defaultLoop = true
+        }
+      }
+    }
+    const animated = loopOverride ?? defaultLoop
     const next = advanceSpriteAnimation(
       { position: this.animationPosition, firstAdvance: this.firstAnimationAdvance },
       { frameRate: this.frameRate, animated, triggerFrame: this.triggerFrame },

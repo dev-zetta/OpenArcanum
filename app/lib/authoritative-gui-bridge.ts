@@ -2607,8 +2607,167 @@ export class AuthoritativeGuiBridge {
     return renderSchematicsDrumImpl(this)
   }
 
-  resolveItemVisual(item: { label: string; prototypeId?: number }): ResolvedItemVisual {
-    return resolveItemVisualFromCatalog(item, this.client.guiManager)
+  private readonly prototypeStatsCache = new Map<
+    number,
+    {
+      readonly invAid: number | null
+      readonly acAdj: number | null
+      readonly drAdj: number | null
+      readonly damageLower: number | null
+      readonly damageUpper: number | null
+    }
+  >()
+  private readonly prototypeStatsLoading = new Set<number>()
+
+  private queuePrototypeStatsFetch(prototypeId: number): void {
+    if (
+      this.prototypeStatsCache.has(prototypeId) ||
+      this.prototypeStatsLoading.has(prototypeId) ||
+      typeof fetch !== 'function'
+    )
+      return
+    const folder =
+      prototypeId >= 6000 && prototypeId < 7000
+        ? 'Weapon'
+        : prototypeId >= 7000 && prototypeId < 8000
+          ? 'Ammo'
+          : prototypeId >= 8000 && prototypeId < 9000
+            ? 'Armor'
+            : prototypeId >= 9000 && prototypeId < 10000
+              ? 'Gold'
+              : prototypeId >= 10000 && prototypeId < 11000
+                ? 'Food'
+                : prototypeId >= 11000 && prototypeId < 12000
+                  ? 'Scroll'
+                  : prototypeId >= 13000 && prototypeId < 14000
+                    ? 'Key'
+                    : prototypeId >= 14000 && prototypeId < 15000
+                      ? 'Written'
+                      : 'Generic'
+    this.prototypeStatsLoading.add(prototypeId)
+    void fetch(`asset://Prototypes/${folder}/${prototypeId}.json`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(
+        (
+          doc: {
+            Item?: { invAid?: number }
+            Armor?: {
+              armorClassAdjustment?: number
+              magicArmorClassAdjustment?: number
+              resistanceAdjustment?: { damage?: number }
+              magicResistanceAdjustment?: { damage?: number }
+            }
+            Weapon?: { damageLower?: number[]; damageUpper?: number[] }
+          } | null,
+        ) => {
+          const aid = typeof doc?.Item?.invAid === 'number' ? doc.Item.invAid : null
+          const acAdj =
+            typeof doc?.Armor?.armorClassAdjustment === 'number'
+              ? doc.Armor.armorClassAdjustment + (doc.Armor.magicArmorClassAdjustment ?? 0)
+              : null
+          const drAdj =
+            typeof doc?.Armor?.resistanceAdjustment?.damage === 'number'
+              ? doc.Armor.resistanceAdjustment.damage + (doc.Armor.magicResistanceAdjustment?.damage ?? 0)
+              : null
+          const damageLower =
+            Array.isArray(doc?.Weapon?.damageLower) && typeof doc.Weapon.damageLower[0] === 'number'
+              ? doc.Weapon.damageLower[0]
+              : null
+          const damageUpper =
+            Array.isArray(doc?.Weapon?.damageUpper) && typeof doc.Weapon.damageUpper[0] === 'number'
+              ? doc.Weapon.damageUpper[0]
+              : null
+          this.prototypeStatsCache.set(prototypeId, { invAid: aid, acAdj, drAdj, damageLower, damageUpper })
+          if ((aid !== null || acAdj !== null || drAdj !== null || damageUpper !== null) && !this.disposed) {
+            this.scheduleSync(50)
+          }
+        },
+      )
+      .catch(() => {
+        this.prototypeStatsCache.set(prototypeId, {
+          invAid: null,
+          acAdj: null,
+          drAdj: null,
+          damageLower: null,
+          damageUpper: null,
+        })
+      })
+      .finally(() => {
+        this.prototypeStatsLoading.delete(prototypeId)
+      })
+  }
+
+  getPrototypeCombatStats(prototypeId?: number): {
+    readonly invAid: number | null
+    readonly acAdj: number | null
+    readonly drAdj: number | null
+    readonly damageLower: number | null
+    readonly damageUpper: number | null
+  } | null {
+    if (prototypeId === undefined || !Number.isInteger(prototypeId)) return null
+    const cached = this.prototypeStatsCache.get(prototypeId)
+    if (cached) return cached
+    const protos = (
+      this.client as unknown as {
+        world?: {
+          entityManager?: {
+            prototypes?: Map<
+              string,
+              {
+                item?: { invAid?: number }
+                armor?: {
+                  armorClassAdjustment?: number
+                  magicArmorClassAdjustment?: number
+                  resistanceAdjustment?: { damage?: number }
+                  magicResistanceAdjustment?: { damage?: number }
+                }
+                weapon?: { damageLower?: number[]; damageUpper?: number[] }
+              }
+            >
+          }
+        }
+      }
+    ).world?.entityManager?.prototypes
+    const proto = protos?.get(String(prototypeId))
+    if (proto) {
+      const entry = {
+        invAid: typeof proto.item?.invAid === 'number' ? proto.item.invAid : null,
+        acAdj:
+          typeof proto.armor?.armorClassAdjustment === 'number'
+            ? proto.armor.armorClassAdjustment + (proto.armor.magicArmorClassAdjustment ?? 0)
+            : null,
+        drAdj:
+          typeof proto.armor?.resistanceAdjustment?.damage === 'number'
+            ? proto.armor.resistanceAdjustment.damage + (proto.armor.magicResistanceAdjustment?.damage ?? 0)
+            : null,
+        damageLower:
+          Array.isArray(proto.weapon?.damageLower) && typeof proto.weapon.damageLower[0] === 'number'
+            ? proto.weapon.damageLower[0]
+            : null,
+        damageUpper:
+          Array.isArray(proto.weapon?.damageUpper) && typeof proto.weapon.damageUpper[0] === 'number'
+            ? proto.weapon.damageUpper[0]
+            : null,
+      }
+      this.prototypeStatsCache.set(prototypeId, entry)
+      return entry
+    }
+    this.queuePrototypeStatsFetch(prototypeId)
+    return null
+  }
+
+  resolveItemVisual(item: { label: string; prototypeId?: number; invAid?: number }): ResolvedItemVisual {
+    let invAid = item.invAid
+    if (invAid === undefined && item.prototypeId !== undefined) {
+      const stats = this.getPrototypeCombatStats(item.prototypeId)
+      if (typeof stats?.invAid === 'number') {
+        invAid = stats.invAid
+      }
+    }
+    return resolveItemVisualFromCatalog(
+      invAid !== undefined ? { ...item, invAid } : item,
+      this.client.guiManager,
+    )
   }
 
   resolveItemIconUrl(item: { label: string; prototypeId?: number }): string | null {

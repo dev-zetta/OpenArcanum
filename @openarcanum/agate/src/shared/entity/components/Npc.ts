@@ -21,6 +21,7 @@ export default class Npc extends Component {
   declare socialClass: string
   declare wait: unknown
   declare generatorData: string
+  declare damage?: number[]
   declare waypoints: WaypointList
   declare currentWaypoint: number | null | undefined
 

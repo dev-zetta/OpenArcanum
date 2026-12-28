@@ -769,6 +769,13 @@ interface FollowerWalkTween {
 const activeFollowerWalkTweens = new WeakMap<object, FollowerWalkTween>()
 const followerPursuitTimers = new WeakMap<AuthoritativeGuiBridge, number>()
 
+interface NpcWaypointPatrolState {
+  index: number
+  waitUntilMs: number
+}
+
+const npcWaypointPatrolStates = new WeakMap<object, NpcWaypointPatrolState>()
+
 export function startFollowerPursuitLoop(b: AuthoritativeGuiBridge): void {
   if (typeof window === 'undefined' || followerPursuitTimers.has(b)) return
   let hostileTick = 0
@@ -780,11 +787,254 @@ export function startFollowerPursuitLoop(b: AuthoritativeGuiBridge): void {
     if (b.recruitedNpcNames.size > 0) {
       syncFollowerPositions(b)
     }
-    if ((hostileTick++ & 1) === 0) {
+    const tick = hostileTick++
+    if ((tick & 1) === 0) {
       syncHostileNpcPursuit(b)
+    }
+    if (tick % 3 === 0) {
+      syncNpcWaypointPatrols(b)
     }
   }, 160)
   followerPursuitTimers.set(b, timer)
+}
+
+function readNpcWaypointCoords(npcComp: unknown): Array<readonly [number, number]> {
+  if (!npcComp || typeof npcComp !== 'object') return []
+  const raw = (npcComp as { waypoints?: unknown }).waypoints
+  let list: unknown = raw
+  if (raw && typeof raw === 'object' && typeof (raw as { toPlainObject?: () => unknown }).toPlainObject === 'function') {
+    list = (raw as { toPlainObject: () => unknown }).toPlainObject()
+  } else if (raw && typeof raw === 'object' && Array.isArray((raw as { waypoints?: unknown[] }).waypoints)) {
+    list = (raw as { waypoints: unknown[] }).waypoints
+  }
+  if (!Array.isArray(list) || list.length === 0) return []
+  const out: Array<readonly [number, number]> = []
+  for (const item of list) {
+    if (Array.isArray(item) && item.length >= 2 && Number.isFinite(item[0]) && Number.isFinite(item[1])) {
+      out.push([Math.round(item[0] as number), Math.round(item[1] as number)])
+    } else if (item && typeof item === 'object') {
+      const pt = item as { x?: unknown; y?: unknown }
+      if (typeof pt.x === 'number' && typeof pt.y === 'number' && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+        out.push([Math.round(pt.x), Math.round(pt.y)])
+      }
+    }
+  }
+  return out
+}
+
+export function syncNpcWaypointPatrols(b: AuthoritativeGuiBridge): void {
+  const activeDlgNpcId =
+    b.latestConversation?.status === 'ready'
+      ? (b.latestConversation as { npcId?: string; targetId?: string }).npcId ??
+        (b.latestConversation as { npcId?: string; targetId?: string }).targetId ??
+        null
+      : null
+  const clientAny = b.client as unknown as {
+    player?: { base?: { location?: { x: number; y: number; constructor?: new (xy: readonly [number, number]) => unknown } } }
+    map?: {
+      objectGroup?: unknown
+      isTileBlocked?: (x: number, y: number) => boolean
+      pathFind?: { findPath?: (s: unknown, e: unknown) => Array<{ x: number; y: number }> | null }
+      getActiveSectors?: () => ReadonlyArray<{ entities?: Map<string, unknown> }>
+      entities?: Array<Record<string, unknown>>
+      objects?: Array<Record<string, unknown>>
+    }
+    world?: { entityManager?: { entities?: Map<string, unknown> } }
+    scene?: { sortGroup?: (group: unknown) => void }
+  }
+  const pLocObj = clientAny.player?.base?.location
+  const map = clientAny.map
+  if (!pLocObj || !map?.objectGroup) return
+  const px = Math.round(pLocObj.x)
+  const py = Math.round(pLocObj.y)
+  const clockHour =
+    (b.controller.viewModel.snapshot as { worldClock?: { hour?: number } } | null)?.worldClock?.hour ?? 10
+  const isNight = clockHour < 6 || clockHour >= 21
+  const followers = new Set<unknown>(b.recruitedFollowerEntities.values())
+  const now = performance.now()
+
+  const activeSectors = map.getActiveSectors?.() ?? []
+  const entityGroups: Iterable<unknown>[] =
+    activeSectors.length > 0 && activeSectors.some(s => (s?.entities?.size ?? 0) > 0)
+      ? activeSectors.filter(s => s?.entities).map(s => s.entities!.values())
+      : clientAny.world?.entityManager?.entities
+        ? [clientAny.world.entityManager.entities.values()]
+        : [(map.entities ?? map.objects ?? []) as unknown[]]
+
+  let startedThisTick = 0
+  for (const group of entityGroups) {
+    for (const rawEnt of group) {
+      if (startedThisTick >= 4) return
+      if (!rawEnt || typeof rawEnt !== 'object' || rawEnt === clientAny.player) continue
+      const ent = rawEnt as Record<string, unknown>
+      if (followers.has(ent) || ent.scriptOff === true) continue
+      if (activeDlgNpcId && (ent.sourcePath === activeDlgNpcId || ent.id === activeDlgNpcId)) continue
+      if (activeFollowerWalkTweens.has(ent)) continue
+
+      const base = ent.base as
+        | {
+            type?: string
+            location?: { x: number; y: number; set?: (v: [number, number]) => void }
+            offset?: unknown
+            health?: { damage?: number }
+            flags?: { has?: (f: string) => boolean }
+          }
+        | undefined
+      if (!base || base.type !== 'Npc' || !base.location) continue
+      if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed') || (base.health?.damage ?? 0) >= 1000) continue
+
+      const critter = ent.critter as { deathTime?: number } | undefined
+      if ((critter?.deathTime ?? 0) > 0) continue
+
+      const npcComp = ent.npc as
+        | {
+            waypoints?: unknown
+            waypointCurrent?: number
+            waypointDelay?: number
+            flags?: { has?: (f: string) => boolean }
+          }
+        | undefined
+      if (!npcComp) continue
+      const waypoints = readNpcWaypointCoords(npcComp)
+      if (waypoints.length < 2) continue
+
+      const hasDay = npcComp.flags?.has?.('WaypointsDay') === true
+      const hasNight = npcComp.flags?.has?.('WaypointsNight') === true
+      if (isNight) {
+        if (!hasNight && hasDay) continue
+      } else {
+        if (!hasDay && hasNight) continue
+      }
+
+      const visualCur = (
+        ent.visual as
+          | {
+              classes?: {
+                current?: {
+                  animation?: string
+                  stage?: string
+                  sprite?: {
+                    addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void
+                    setPosition?: (x: number, y: number) => void
+                    setStage?: (stage: string) => void
+                    change?: (visual: unknown) => Promise<void>
+                    update?: (dtMs: number) => void
+                    loading?: boolean
+                    stage?: string
+                    stages?: Record<string, unknown>
+                    iso?: { visible?: boolean; isoX?: number; isoY?: number }
+                  }
+                }
+              }
+            }
+          | undefined
+      )?.classes?.current
+      const sprite = visualCur?.sprite
+      if (!sprite || !visualCur || visualCur.animation === 'Death' || visualCur.animation === 'FallDown') continue
+
+      const isoReady =
+        typeof sprite.iso?.isoX === 'number' &&
+        typeof sprite.iso?.isoY === 'number' &&
+        Number.isFinite(sprite.iso.isoX) &&
+        Number.isFinite(sprite.iso.isoY) &&
+        (sprite.iso.isoX !== 0 || sprite.iso.isoY !== 0)
+      const curX = isoReady ? sprite.iso!.isoX! / 40 : Math.round(base.location.x)
+      const curY = isoReady ? sprite.iso!.isoY! / 40 : Math.round(base.location.y)
+      if (Math.hypot(curX - px, curY - py) > 42) continue
+
+      let patrol = npcWaypointPatrolStates.get(ent)
+      if (!patrol) {
+        const initIdx =
+          typeof npcComp.waypointCurrent === 'number' &&
+          Number.isInteger(npcComp.waypointCurrent) &&
+          npcComp.waypointCurrent >= 0 &&
+          npcComp.waypointCurrent < waypoints.length
+            ? npcComp.waypointCurrent
+            : 0
+        patrol = { index: initIdx, waitUntilMs: 0 }
+        npcWaypointPatrolStates.set(ent, patrol)
+      }
+      if (now < patrol.waitUntilMs) continue
+
+      let target = waypoints[patrol.index % waypoints.length]!
+      if (Math.hypot(curX - target[0], curY - target[1]) <= 2.2) {
+        patrol.index = (patrol.index + 1) % waypoints.length
+        const delayMs =
+          typeof npcComp.waypointDelay === 'number' && npcComp.waypointDelay > 0
+            ? Math.min(8000, npcComp.waypointDelay)
+            : npcComp.flags?.has?.('WaypointDelay')
+              ? 1800
+              : 500
+        patrol.waitUntilMs = now + delayMs
+        continue
+      }
+
+      // If the exact waypoint tile is blocked, resolve a nearby unblocked tile within radius 2.
+      let goalX = target[0]
+      let goalY = target[1]
+      if (map.isTileBlocked?.(goalX, goalY)) {
+        let foundGoal = false
+        for (let r = 1; r <= 2 && !foundGoal; r++) {
+          for (let dy = -r; dy <= r && !foundGoal; dy++) {
+            for (let dx = -r; dx <= r && !foundGoal; dx++) {
+              if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue
+              if (!map.isTileBlocked(target[0] + dx, target[1] + dy)) {
+                goalX = target[0] + dx
+                goalY = target[1] + dy
+                foundGoal = true
+              }
+            }
+          }
+        }
+        if (!foundGoal) {
+          patrol.index = (patrol.index + 1) % waypoints.length
+          patrol.waitUntilMs = now + 1000
+          continue
+        }
+      }
+
+      const gridPath = computeFollowerAStarPath(
+        clientAny.player?.base?.location?.constructor ?? null,
+        map.pathFind?.findPath ? (s, e) => map.pathFind!.findPath!(s, e) : null,
+        map.isTileBlocked ? (x, y) => Boolean(map.isTileBlocked!(x, y)) : null,
+        Math.round(curX),
+        Math.round(curY),
+        goalX,
+        goalY,
+      )
+      const fullPath: Array<readonly [number, number]> =
+        gridPath.length >= 2
+          ? [[curX, curY], ...gridPath.slice(1)]
+          : buildFollowerTilePath(
+              curX,
+              curY,
+              goalX,
+              goalY,
+              map.isTileBlocked ? (x, y) => Boolean(map.isTileBlocked!(x, y)) : null,
+            )
+      if (fullPath.length < 2) {
+        patrol.index = (patrol.index + 1) % waypoints.length
+        patrol.waitUntilMs = now + 1200
+        continue
+      }
+      ;(ent as Record<string, unknown>).__clientFollowerControlled = true
+      startSmoothFollowerWalk({
+        name: resolveEntityDisplayName(b, ent),
+        entity: ent,
+        baseLocation: base.location,
+        visualCur,
+        sprite,
+        objectGroup: map.objectGroup,
+        sortGroup: () => clientAny.scene?.sortGroup?.(map.objectGroup),
+        path: fullPath,
+        toX: goalX,
+        toY: goalY,
+        offset: base.offset ?? null,
+        forceWalk: true,
+      })
+      startedThisTick++
+    }
+  }
 }
 
 export function syncHostileNpcPursuit(b: AuthoritativeGuiBridge): void {
@@ -1020,6 +1270,7 @@ function startSmoothFollowerWalk(opts: {
   readonly toY: number
   readonly offset: unknown
   readonly forceRun?: boolean
+  readonly forceWalk?: boolean
 }): void {
   cancelFollowerWalkTween(opts.entity)
   if (opts.path.length < 2) return
@@ -1042,7 +1293,7 @@ function startSmoothFollowerWalk(opts: {
   // Original Arcanum (OriginalFollowerPolicy.ts): followers Run when beyond nearRange + 2
   // (> 4 tiles in normal follow) and Walk when closer to the leader.
   const initialRemaining = Math.hypot(opts.toX - path[0]![0], opts.toY - path[0]![1])
-  let curAnim: 'Walk' | 'Run' = opts.forceRun || initialRemaining > 4 ? 'Run' : 'Walk'
+  let curAnim: 'Walk' | 'Run' = opts.forceWalk ? 'Walk' : opts.forceRun || initialRemaining > 4 ? 'Run' : 'Walk'
   let atlasReady = opts.visualCur.animation === curAnim && !opts.sprite.loading
   let curDir = dirForSeg(0, opts.visualCur.stage ?? 'South')
 
@@ -1131,7 +1382,7 @@ function startSmoothFollowerWalk(opts: {
         opts.baseLocation.y = Math.round(entered[1])
       }
       // Hysteresis between Walk and Run based on remaining distance to target.
-      if (!opts.forceRun) {
+      if (!opts.forceRun && !opts.forceWalk) {
         const remTiles = Math.hypot(tween.toX - entered[0], tween.toY - entered[1])
         const desiredAnim: 'Walk' | 'Run' =
           curAnim === 'Walk' ? (remTiles > 4.5 ? 'Run' : 'Walk') : remTiles <= 2.5 ? 'Walk' : 'Run'

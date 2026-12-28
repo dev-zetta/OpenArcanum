@@ -36,6 +36,11 @@ import AiState from '../ai/State'
 export default class Critter extends Component {
   declare stats: Stats
   declare fatigue: Fatigue
+  declare basicSkills?: number[]
+  declare techSkills?: number[]
+  declare spellTech?: number[]
+  declare effects?: Array<{ slot: number; effectId: number }>
+  declare effectCauses?: Array<{ slot: number; causeId: number }>
   declare gender: string
   declare race: string
   declare armor: string

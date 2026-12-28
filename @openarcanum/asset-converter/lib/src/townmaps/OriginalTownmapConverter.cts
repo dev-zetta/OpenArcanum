@@ -111,6 +111,8 @@ export function decodeTownmapTmiHeader(rawBytes: Uint8Array, sourcePath: string)
     throw new Error(`Truncated .tmi header in ${sourcePath} (${buf.byteLength} bytes)`)
   }
   const version = buf.readInt32LE(0)
+  // Offset +4 is unused/reserved (always 0 in retail); offsets +28 and +44 are
+  // MSVC 8-byte struct alignment padding around int64 center (EXE 0x004BE4E0).
   const nativeCacheMapId = buf.readInt32LE(8)
   const width = buf.readInt32LE(12)
   const height = buf.readInt32LE(16)

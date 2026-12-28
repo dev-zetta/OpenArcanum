@@ -48,7 +48,11 @@ import {
   parseOriginalDatDirectory,
   type OriginalDatMember,
 } from '@openarcanum/original-formats/maps/OriginalDatDirectory'
-import { projectOriginalEntity } from '@openarcanum/original-formats/maps/OriginalEntityProjection'
+import {
+  projectOriginalEntity,
+  projectOriginalNativeEntity,
+  type OriginalScriptSlot,
+} from '@openarcanum/original-formats/maps/OriginalEntityProjection'
 import {
   parseOriginalFacadeNames,
   parseOriginalTileNames,
@@ -56,8 +60,14 @@ import {
 } from '@openarcanum/original-formats/maps/OriginalGroundArt'
 import {
   parseOriginalJumpPoints,
+  parseOriginalMapInfo,
   parseOriginalMapList,
   parseOriginalMapProperties,
+  parseOriginalSectorBlockingFile,
+  parseOriginalTerrainDefinition,
+  type OriginalMapInfo,
+  type OriginalSectorBlockingFile,
+  type OriginalTerrainDefinition,
 } from '@openarcanum/original-formats/maps/OriginalMap'
 import {
   originalMobileAggregateBasename,
@@ -1069,6 +1079,9 @@ export async function importFullRetailWorld(
       const parsedMaps: Record<string, unknown>[] = []
       const parsedJumpPoints: Record<string, unknown>[] = []
       const mapPropertiesByKey = new Map<string, ReturnType<typeof parseOriginalMapProperties>>()
+      const mapInfoByKey = new Map<string, OriginalMapInfo>()
+      const terrainDefByKey = new Map<string, OriginalTerrainDefinition>()
+      const sectorBlockingByKey = new Map<string, OriginalSectorBlockingFile>()
 
       for (const mapDef of mapList.maps) {
         const mapKey = mapDef.name.toLowerCase()
@@ -1085,6 +1098,45 @@ export async function importFullRetailWorld(
             mapPropertiesByKey.set(mapKey, properties)
           } catch {
             properties = null
+          }
+        }
+        const mapInfoSupplier = resources.get(`maps/${mapKey}/mapinfo.txt`)
+        let mapInfo: OriginalMapInfo | null = null
+        if (mapInfoSupplier) {
+          try {
+            mapInfo = parseOriginalMapInfo(
+              await readSupplierBytes(game, mapInfoSupplier),
+              `maps/${mapKey}/mapinfo.txt`,
+            )
+            mapInfoByKey.set(mapKey, mapInfo)
+          } catch {
+            mapInfo = null
+          }
+        }
+        const tdfSupplier = resources.get(`maps/${mapKey}/terrain.tdf`)
+        let terrainDef: OriginalTerrainDefinition | null = null
+        if (tdfSupplier) {
+          try {
+            terrainDef = parseOriginalTerrainDefinition(
+              await readSupplierBytes(game, tdfSupplier),
+              `maps/${mapKey}/terrain.tdf`,
+            )
+            terrainDefByKey.set(mapKey, terrainDef)
+          } catch {
+            terrainDef = null
+          }
+        }
+        const sbfSupplier = resources.get(`maps/${mapKey}/map.sbf`)
+        let sectorBlocking: OriginalSectorBlockingFile | null = null
+        if (sbfSupplier) {
+          try {
+            sectorBlocking = parseOriginalSectorBlockingFile(
+              await readSupplierBytes(game, sbfSupplier),
+              `maps/${mapKey}/map.sbf`,
+            )
+            sectorBlockingByKey.set(mapKey, sectorBlocking)
+          } catch {
+            sectorBlocking = null
           }
         }
         const jmpSupplier = resources.get(`maps/${mapKey}/map.jmp`)
@@ -1113,6 +1165,21 @@ export async function importFullRetailWorld(
           properties: properties
             ? { width: properties.width, height: properties.height, terrain: properties.terrain }
             : null,
+          ...(mapInfo ? { mapInfo: { lightScheme: mapInfo.lightScheme, soundScheme: mapInfo.soundScheme } } : {}),
+          ...(terrainDef
+            ? {
+                terrainDefinition: {
+                  version: terrainDef.version,
+                  flags: terrainDef.flags,
+                  compressed: terrainDef.compressed,
+                  widthSectors: terrainDef.widthSectors,
+                  heightSectors: terrainDef.heightSectors,
+                  baseTerrain: terrainDef.baseTerrain,
+                  payloadByteLength: terrainDef.payloadByteLength,
+                },
+              }
+            : {}),
+          ...(sectorBlocking ? { blockedSectorCount: sectorBlocking.sectors.length } : {}),
         })
       }
 
@@ -1513,6 +1580,7 @@ export async function importFullRetailWorld(
             const presentSectors = new Set<string>()
             const walkableInStartSector = new Set<string>()
             const blockedByObjectInStartSector = new Set<string>()
+            const entityScriptBindings: Record<string, Readonly<Record<string, OriginalScriptSlot>>> = {}
             const desiredStart: readonly [number, number] = [mapDef.location[0], mapDef.location[1]]
             const desiredSectorX = Math.floor(desiredStart[0] / 64)
             const desiredSectorY = Math.floor(desiredStart[1] / 64)
@@ -1598,14 +1666,30 @@ export async function importFullRetailWorld(
                   flags: light.flags,
                   rgb: [light.color.red, light.color.green, light.color.blue],
                   color: `rgba(${light.color.red}, ${light.color.green}, ${light.color.blue}, 1)`,
-                  tintColor: light.tintColor,
-                  palette: light.palette,
+                  objectId: ((BigInt(light.objectHandle.high) << 32n) | BigInt(light.objectHandle.low)).toString(),
                 })
               }
 
+              const tileScripts = sector.tileScripts.map(ts => ({
+                ordinal: ts.ordinal,
+                location: ts.location,
+                x: ts.x,
+                y: ts.y,
+                flags: ts.flags,
+                counters: ts.counters,
+                scriptId: ts.scriptId,
+              }))
+
               mapsWriter.addEntry({
                 path: `${mapDef.name}/Sector/${runtimeX}/${runtimeY}/Sector.json`,
-                data: jsonBytes({ tiles, roofs, lights }),
+                data: jsonBytes({
+                  tiles,
+                  roofs,
+                  lights,
+                  tileScripts,
+                  sectorScript: sector.sectorScript,
+                  metadata: sector.metadata,
+                }),
               })
 
               // Project static sector objects against converted prototypes
@@ -1624,6 +1708,9 @@ export async function importFullRetailWorld(
                       return found?.visual ?? fallbackVisualForRawArtId(rawId >>> 0)
                     },
                   })
+                  if (Object.keys(projected.scriptSlots).length > 0) {
+                    entityScriptBindings[projected.relativePath] = projected.scriptSlots
+                  }
                   if (isStartSector) {
                     const loc = projected.document.Base?.location
                     const flags = Array.isArray(projected.document.Base?.flags)
@@ -1721,7 +1808,7 @@ export async function importFullRetailWorld(
                       }
                     }
                   }
-                  const projected = projectOriginalEntity(mob, proto, {
+                  const projected = projectOriginalNativeEntity(mob, proto, {
                     mapName: mapDef.name,
                     resolveArt: rawId => {
                       const found = resolvedArtCache.get(rawId >>> 0)
@@ -1729,6 +1816,9 @@ export async function importFullRetailWorld(
                       return found?.visual ?? fallbackVisualForRawArtId(rawId >>> 0)
                     },
                   })
+                  if (Object.keys(projected.scriptSlots).length > 0) {
+                    entityScriptBindings[projected.relativePath] = projected.scriptSlots
+                  }
                   projectedMobilesByGuid.set(projected.id, { record: mob, proto, projected })
                 } catch {
                   // Unsupported experimental mobile subtype skipped without aborting map
@@ -1924,6 +2014,31 @@ export async function importFullRetailWorld(
                 }
               }
 
+              if (Object.keys(entityScriptBindings).length > 0) {
+                mapsWriter.addEntry({
+                  path: `${mapDef.name}/entity-script-bindings.json`,
+                  data: jsonBytes({
+                    format: 'openarcanum-script-bindings',
+                    version: 1,
+                    objects: entityScriptBindings,
+                  }),
+                })
+              }
+
+              const mapInfo = mapInfoByKey.get(mapKey) ?? null
+              const terrainDef = terrainDefByKey.get(mapKey) ?? null
+              const sectorBlocking = sectorBlockingByKey.get(mapKey) ?? null
+              let terrainTdfPath: string | null = null
+              if (terrainDef) {
+                const tdfSup = resources.get(`maps/${mapKey}/terrain.tdf`)
+                if (tdfSup) {
+                  terrainTdfPath = `${mapDef.name}/terrain.tdf`
+                  mapsWriter.addEntry({
+                    path: terrainTdfPath,
+                    data: await readSupplierBytes(game, tdfSup),
+                  })
+                }
+              }
               mapsWriter.addEntry({
                 path: `${mapDef.name}/Map.json`,
                 data: jsonBytes({
@@ -1937,11 +2052,94 @@ export async function importFullRetailWorld(
                     height: ry1 - ry0 + 1,
                   },
                   nonSpatialEntities: [],
+                  ...(mapInfo ? { mapInfo: { lightScheme: mapInfo.lightScheme, soundScheme: mapInfo.soundScheme } } : {}),
+                  ...(terrainDef
+                    ? {
+                        terrainDefinition: {
+                          version: terrainDef.version,
+                          flags: terrainDef.flags,
+                          compressed: terrainDef.compressed,
+                          widthSectors: terrainDef.widthSectors,
+                          heightSectors: terrainDef.heightSectors,
+                          baseTerrain: terrainDef.baseTerrain,
+                          payloadByteLength: terrainDef.payloadByteLength,
+                          ...(terrainTdfPath ? { file: terrainTdfPath } : {}),
+                        },
+                      }
+                    : {}),
+                  ...(sectorBlocking ? { blockedSectors: sectorBlocking.sectors.map(s => s.sector) } : {}),
                 }),
               })
               convertedMapNames.add(mapDef.name.toLowerCase())
               convertedMapCount++
             }
+          }
+
+          // Convert all retail terrain/**/*.sec template sectors for procedural wilderness fallback
+          const terrainSecKeys = [...resources.keys()]
+            .filter(key => key.startsWith('terrain/') && key.endsWith('.sec'))
+            .sort()
+          if (terrainSecKeys.length > 0) {
+            const terrainIndex: { sourceEntry: string; path: string; packedId: string }[] = []
+            for (const tSecKey of terrainSecKeys) {
+              const tSup = resources.get(tSecKey)
+              if (!tSup) continue
+              const tSector = parseOriginalSector(await readSupplierBytes(game, tSup), tSecKey)
+              const tTiles = Array.from({ length: 64 }, (_, y) =>
+                Array.from({ length: 64 }, (_, x) => {
+                  const ordinal = y * 64 + x
+                  const rawId = tSector.groundAids[ordinal]!
+                  const sectorBlocked = !!(tSector.blockMask && tSector.blockMask[ordinal >>> 5]! & (1 << (ordinal & 31)))
+                  if (tileNames && facadeNames) {
+                    const cell = resolveOriginalGroundArt(rawId, {
+                      tileNames,
+                      facadeNames,
+                      sectorBlocked,
+                      source: {
+                        entry: tSector.sourceEntry,
+                        offset: (tSector.spans.ground?.offset ?? 0) + ordinal * 4,
+                        ordinal,
+                      },
+                    })
+                    referencedArtSources.set(cell.resourcePath, originalDatPath(cell.sourceEntry))
+                    return {
+                      ...cell.visual,
+                      outdoor: cell.decoded.fields.outdoor === 1,
+                      blocked: cell.blocking.grounded,
+                      originalArtId: cell.rawId,
+                    }
+                  }
+                  return {
+                    ...fallbackVisualForRawArtId(rawId),
+                    outdoor: true,
+                    blocked: sectorBlocked,
+                    originalArtId: rawId,
+                  }
+                }),
+              )
+              const outPath = `Terrain/${tSecKey.slice('terrain/'.length).replace(/\.sec$/i, '.json')}`
+              mapsWriter.addEntry({
+                path: outPath,
+                data: jsonBytes({
+                  tiles: tTiles,
+                  roofs: [],
+                  lights: [],
+                  tileScripts: [],
+                  sectorScript: tSector.sectorScript,
+                  metadata: tSector.metadata,
+                }),
+              })
+              terrainIndex.push({ sourceEntry: tSecKey, path: outPath, packedId: tSector.packedId })
+            }
+            mapsWriter.addEntry({
+              path: 'Terrain/index.json',
+              data: jsonBytes({
+                format: 'openarcanum-terrain-templates',
+                version: 1,
+                count: terrainIndex.length,
+                templates: terrainIndex,
+              }),
+            })
           }
 
           if (mapsWriter.entryCount > 0) {

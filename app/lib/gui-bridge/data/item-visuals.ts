@@ -3,13 +3,59 @@ import type { GameClient } from '../../../types/runtime'
 import { preloadDynamicIconUrls } from '../../ui-sprite-cache'
 import type { ResolvedItemVisual } from '../types'
 
+/**
+ * Decodes a Troika `Item.invAid` (ArtType 6 = Item) into its exact `art/item/item_inven.mes`
+ * icon index using the Ghidra-verified `OriginalVisualArt.cts` bitfield layout.
+ */
+export function decodeItemInvAidToIconIndex(invAid: number | undefined): number | null {
+  if (typeof invAid !== 'number' || !Number.isInteger(invAid) || invAid <= 0) return null
+  const raw = invAid >>> 0
+  const artType = (raw >>> 28) & 0xf
+  if (artType !== 6) return null
+  const itemNumber = (raw >>> 17) & 2047
+  const subtype = (raw >>> 6) & 15
+  const itemType = raw & 15
+  const coverage = (raw >>> 14) & 7
+  let key = itemNumber + 20 * (subtype + 50 * itemType)
+  if (itemType === 2 && coverage !== 0) key += 20 * (5 * coverage + 10)
+  return key
+}
+
+function recordItemVisualFallback(detail: string): void {
+  const g = globalThis as {
+    __oaFallbackTelemetry?: {
+      actorAtlasFallbacks: number
+      actorAtlasRecent: string[]
+      missingWorldPropClips: number
+      missingWorldPropRecent: string[]
+      heuristicItemIconFallbacks: number
+      heuristicItemIconRecent: string[]
+    }
+  }
+  const t = (g.__oaFallbackTelemetry ??= {
+    actorAtlasFallbacks: 0,
+    actorAtlasRecent: [],
+    missingWorldPropClips: 0,
+    missingWorldPropRecent: [],
+    heuristicItemIconFallbacks: 0,
+    heuristicItemIconRecent: [],
+  })
+  t.heuristicItemIconFallbacks++
+  if (t.heuristicItemIconRecent.length < 32 && !t.heuristicItemIconRecent.includes(detail)) {
+    t.heuristicItemIconRecent.push(detail)
+  }
+}
+
 export function resolveItemVisual(
-item: { label: string; prototypeId?: number },
+item: { label: string; prototypeId?: number; invAid?: number },
 guiManager: GameClient['guiManager'],
 ): ResolvedItemVisual {
   const mgr = guiManager
-  const directMeta =
-    item.prototypeId !== undefined && item.prototypeId < 6000 ? mgr.getItemIcon?.(item.prototypeId) : undefined
+  const invIconIdx = decodeItemInvAidToIconIndex(item.invAid)
+  const directMeta = invIconIdx !== null ? mgr.getItemIcon?.(invIconIdx) : undefined
+  if (!directMeta && item.prototypeId !== undefined) {
+    recordItemVisualFallback(`proto:${item.prototypeId}:${item.label}`)
+  }
   const lower = item.label.toLowerCase()
   const fallbackIdx =
     lower.includes('gold') || lower.includes('coin')
@@ -57,7 +103,17 @@ guiManager: GameClient['guiManager'],
                                         lower.includes('rum')
                                       ? 4009
                                       : lower.includes('ring')
-                                        ? 2700
+                                        ? lower.includes('bates') || lower.includes('strange silver')
+                                          ? 2702
+                                          : lower.includes('void')
+                                            ? 2714
+                                            : lower.includes('copper')
+                                              ? 2706
+                                              : lower.includes('charged')
+                                                ? 2703
+                                                : lower.includes('diamond')
+                                                  ? 2713
+                                                  : 2700
                                         : lower.includes('amulet') ||
                                             lower.includes('medallion') ||
                                             lower.includes('necklace')
@@ -106,34 +162,36 @@ guiManager: GameClient['guiManager'],
                                                                       ? /arcane|magic|mystic|arronax/i.test(lower)
                                                                         ? 2104
                                                                         : 2100
-                                                                      : lower.includes('jacket') ||
-                                                                          lower.includes('suit') ||
-                                                                          lower.includes('coat') ||
-                                                                          lower.includes('dress') ||
-                                                                          lower.includes('vest')
-                                                                        ? 2020
-                                                          : lower.includes('armor') ||
-                                                              lower.includes('leather') ||
-                                                              lower.includes('mail') ||
-                                                              /\bplate\b/.test(lower)
-                                                            ? 2040
-                                                            : lower.includes('helmet') || lower.includes('helm')
-                                                              ? 2400
-                                                              : lower.includes('hat') ||
-                                                                  /\bcap\b/.test(lower) ||
-                                                                  lower.includes('chapeau')
-                                                                ? 2406
-                                                                : lower.includes('glove') ||
-                                                                    lower.includes('gauntlet')
-                                                                  ? 2503
-                                                                  : lower.includes('shoe')
-                                                                    ? 2603
-                                                                    : lower.includes('boot')
-                                                                      ? /metal|plate|iron|steel|greave|dwarven|machined/i.test(lower)
-                                                                        ? 2600
-                                                                        : 2603
-                                                                      : lower.includes('shield')
-                                                                        ? 2300
+                                                                      : lower.includes('smoking jacket') || lower.includes('tuxedo')
+                                                                        ? 2160
+                                                                        : lower.includes('jacket') ||
+                                                                            lower.includes('suit') ||
+                                                                            lower.includes('coat') ||
+                                                                            lower.includes('dress') ||
+                                                                            lower.includes('vest')
+                                                                          ? 2020
+                                                                          : lower.includes('helmet') || lower.includes('helm')
+                                                                            ? 2400
+                                                                            : lower.includes('hat') ||
+                                                                                /\bcap\b/.test(lower) ||
+                                                                                lower.includes('chapeau')
+                                                                              ? 2406
+                                                                              : lower.includes('glove') ||
+                                                                                  lower.includes('gauntlet')
+                                                                                ? 2503
+                                                                                : lower.includes('shoe')
+                                                                                  ? 2603
+                                                                                  : lower.includes('boot')
+                                                                                    ? /metal|plate|iron|steel|greave|dwarven|machined/i.test(lower)
+                                                                                      ? 2600
+                                                                                      : 2603
+                                                                                    : lower.includes('shield')
+                                                                                      ? 2300
+                                                                                      : lower.includes('armor') ||
+                                                                                          lower.includes('leather') ||
+                                                                                          lower.includes('mail') ||
+                                                                                          /\bplate\b/.test(lower)
+                                                                                        ? 2040
                                                                         : lower.includes('key')
                                                                           ? 6000
                                                                           : lower.includes('pure ore')
