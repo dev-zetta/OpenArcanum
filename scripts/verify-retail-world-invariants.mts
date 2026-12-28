@@ -103,6 +103,28 @@ async function runPass1Behavioral(): Promise<void> {
     )
     console.log('[invariants]   OK: Hero clothed:', inv0.heroSprite.path)
 
+    // Peace vs Combat weapon-stance invariant: weapon stays sheathed (Unarmed/Stand) in Peace Mode,
+    // draws (e.g. Dagger/Stand) in Combat Mode, and sheathes again when exiting Combat Mode.
+    assert.ok(
+      String(inv0.heroSprite.path ?? '').endsWith('/Unarmed/Stand'),
+      `Hero weapon must stay sheathed (Unarmed/Stand) in Peace Mode: ${inv0.heroSprite.path}`,
+    )
+    await callPlaytestApi('POST', '/attack', { combatMode: 'turn-based' })
+    const sCombat = await getStatus()
+    const combatPath = String(sCombat.rendererState?.renderer?.worldInvariants?.heroSprite?.path ?? '')
+    assert.ok(
+      combatPath.includes('/Dagger/Stand') && !combatPath.includes('/Unarmed/'),
+      `Hero must draw equipped weapon in Combat Mode: ${combatPath}`,
+    )
+    await callPlaytestApi('POST', '/attack', { combatMode: 'realtime' })
+    const sPeaceBack = await getStatus()
+    const peaceBackPath = String(sPeaceBack.rendererState?.renderer?.worldInvariants?.heroSprite?.path ?? '')
+    assert.ok(
+      peaceBackPath.endsWith('/Unarmed/Stand'),
+      `Hero must sheathe weapon when exiting Combat Mode: ${peaceBackPath}`,
+    )
+    console.log('[invariants]   OK: Peace/Combat weapon stance transitions verified:', combatPath, '->', peaceBackPath)
+
     // Walk 4 tiles and confirm zero silent fallback to Stand/Underwear
     const startTile = s0.rendererState?.hero?.tile
     assert.ok(startTile && startTile.length === 2, 'Expected valid hero start tile')
