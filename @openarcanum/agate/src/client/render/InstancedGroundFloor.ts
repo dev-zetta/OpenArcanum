@@ -173,6 +173,7 @@ flat in int vOutdoor;
 out vec4 finalColor;
 
 uniform vec4 uLightParams;
+uniform vec4 uSunRelief;
 uniform sampler2D uBaseAtlas;
 uniform sampler2D uFacadeAtlas0;
 uniform sampler2D uFacadeAtlas1;
@@ -219,8 +220,27 @@ void main() {
     }
   }
 
+  // Procedural GPU Sobel normal-mapped ground relief (Enhanced mode only; 0 cost when uSunRelief.w == 0)
+  float reliefFactor = 1.0;
+  if (uSunRelief.w > 0.001) {
+    ivec2 txL = vCellOrigin + ivec2(max(localTexel.x - 1, 0), localTexel.y);
+    ivec2 txR = vCellOrigin + ivec2(min(localTexel.x + 1, 77), localTexel.y);
+    ivec2 txU = vCellOrigin + ivec2(localTexel.x, max(localTexel.y - 1, 0));
+    ivec2 txD = vCellOrigin + ivec2(localTexel.x, min(localTexel.y + 1, 39));
+    vec3 lumaW = vec3(0.299, 0.587, 0.114);
+    float hL = dot(fetchSheetTexel(vSheet, txL).rgb, lumaW);
+    float hR = dot(fetchSheetTexel(vSheet, txR).rgb, lumaW);
+    float hU = dot(fetchSheetTexel(vSheet, txU).rgb, lumaW);
+    float hD = dot(fetchSheetTexel(vSheet, txD).rgb, lumaW);
+    vec3 normal = normalize(vec3((hL - hR) * 2.2, (hU - hD) * 2.2, 0.65));
+    vec3 sunDir = normalize(uSunRelief.xyz);
+    float ndotl = clamp(dot(normal, sunDir), 0.25, 1.35);
+    float spec = pow(max(0.0, dot(normal, normalize(sunDir + vec3(0.0, 0.0, 1.0)))), 14.0) * 0.14;
+    reliefFactor = mix(1.0, ndotl + spec, uSunRelief.w);
+  }
+
   // Output premultiplied RGBA matching PixiJS v8 State.for2d() normal blending
-  finalColor = vec4(artwork.rgb * illumination * artwork.a, artwork.a);
+  finalColor = vec4(artwork.rgb * illumination * reliefFactor * artwork.a, artwork.a);
 }
 `
 
@@ -241,6 +261,7 @@ struct LocalUniforms {
 struct FloorUniforms {
   uAtlasSizes: vec4<f32>,
   uLightParams: vec4<f32>,
+  uSunRelief: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globalUniforms: GlobalUniforms;
@@ -374,7 +395,28 @@ fn mainFrag(
     }
   }
 
-  return vec4<f32>(artwork.rgb * illumination * artwork.a, artwork.a);
+  // Procedural GPU Sobel normal-mapped ground relief (Enhanced mode only; 0 cost when uSunRelief.w == 0)
+  var reliefFactor = 1.0;
+  let reliefStrength = floorUniforms.uSunRelief.w;
+  if (reliefStrength > 0.001) {
+    let txL = vCellOrigin + vec2<i32>(max(localTexel.x - 1, 0), localTexel.y);
+    let txR = vCellOrigin + vec2<i32>(min(localTexel.x + 1, 77), localTexel.y);
+    let txU = vCellOrigin + vec2<i32>(localTexel.x, max(localTexel.y - 1, 0));
+    let txD = vCellOrigin + vec2<i32>(localTexel.x, min(localTexel.y + 1, 39));
+    let lumaW = vec3<f32>(0.299, 0.587, 0.114);
+    let hL = dot(loadGroundSheetTexel(vSheet, txL).rgb, lumaW);
+    let hR = dot(loadGroundSheetTexel(vSheet, txR).rgb, lumaW);
+    let hU = dot(loadGroundSheetTexel(vSheet, txU).rgb, lumaW);
+    let hD = dot(loadGroundSheetTexel(vSheet, txD).rgb, lumaW);
+    let normal = normalize(vec3<f32>((hL - hR) * 2.2, (hU - hD) * 2.2, 0.65));
+    let sunDir = normalize(floorUniforms.uSunRelief.xyz);
+    let ndotl = clamp(dot(normal, sunDir), 0.25, 1.35);
+    let halfVec = normalize(sunDir + vec3<f32>(0.0, 0.0, 1.0));
+    let spec = pow(max(0.0, dot(normal, halfVec)), 14.0) * 0.14;
+    reliefFactor = mix(1.0, ndotl + spec, reliefStrength);
+  }
+
+  return vec4<f32>(artwork.rgb * illumination * reliefFactor * artwork.a, artwork.a);
 }
 `
 
@@ -468,6 +510,7 @@ export class GroundTileAtlasManager {
   private readonly whiteFallbackSource: PIXI.BufferImageSource
   private readonly atlasSizesArray = new Float32Array([1, 1, GROUND_SHEET_WIDTH, OVERFLOW_SHEET_HEIGHT])
   private readonly lightParamsArray = new Float32Array([1 / 1280, 1 / 900, 0, 0])
+  private readonly sunReliefArray = new Float32Array([0.35, -0.45, 0.82, 0])
   readonly floorUniforms: PIXI.UniformGroup
   readonly sharedShader: PIXI.Shader
 
@@ -486,6 +529,7 @@ export class GroundTileAtlasManager {
     this.floorUniforms = new PIXI.UniformGroup({
       uAtlasSizes: { value: this.atlasSizesArray, type: 'vec4<f32>' },
       uLightParams: { value: this.lightParamsArray, type: 'vec4<f32>' },
+      uSunRelief: { value: this.sunReliefArray, type: 'vec4<f32>' },
     })
 
     const programs = getSharedFloorPrograms()
@@ -611,6 +655,25 @@ export class GroundTileAtlasManager {
       this.sharedShader.resources.uIndoorLightMap = pair.indoorSource
       this.sharedShader.resources.uIndoorLightSampler = pair.indoorSource.style
     }
+  }
+
+  /** Updates directional sun/moon relief vector and bump strength (`0` = Classic 1:1, `0.32..0.46` = Enhanced). */
+  syncReliefLighting(sunDir: readonly [number, number, number], strength: number): void {
+    if (this.disposed) return
+    const clampedStrength = Math.max(0, Math.min(1, Number.isFinite(strength) ? strength : 0))
+    if (
+      Math.abs(this.sunReliefArray[0]! - sunDir[0]) < 0.002 &&
+      Math.abs(this.sunReliefArray[1]! - sunDir[1]) < 0.002 &&
+      Math.abs(this.sunReliefArray[2]! - sunDir[2]) < 0.002 &&
+      Math.abs(this.sunReliefArray[3]! - clampedStrength) < 0.002
+    ) {
+      return
+    }
+    this.sunReliefArray[0] = sunDir[0]
+    this.sunReliefArray[1] = sunDir[1]
+    this.sunReliefArray[2] = sunDir[2]
+    this.sunReliefArray[3] = clampedStrength
+    this.floorUniforms.update()
   }
 
   /** Marks a specific `resourcePath` as customized by WorldEd / active mod overlays so it reloads into `uOverflowAtlas`. */

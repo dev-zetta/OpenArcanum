@@ -35,6 +35,7 @@ import Sprite from './Sprite'
 import RoofLayer from './RoofLayer'
 import { SpellVfxManager } from './render/SpellVfxShaders'
 import { DynamicShadowLayer } from './render/DynamicShadowLayer'
+import { LightOcclusionGrid } from './render/LightOcclusionGrid'
 import {
   WeatherAtmosphereOverlay,
   type AtmospherePhaseKind,
@@ -227,6 +228,8 @@ export default class Scene {
   private dynamicWorldLighting = false
   private lightingPreset: 'enhanced' | 'classic' = 'enhanced'
   private dynamicShadowLayer: DynamicShadowLayer | null = null
+  private lightOcclusionGrid: LightOcclusionGrid | null = null
+  private emissiveBloomContainer: Container | null = null
   private lastLightFlickerMs = 0
   private currentWorldHour = 10
   private currentWorldMinute = 0
@@ -242,12 +245,14 @@ export default class Scene {
     readonly baseRgb: readonly [number, number, number]
     readonly dark: boolean
     readonly flameSprite?: Sprite
+    readonly bloomSprite?: InstanceType<typeof PIXI.Sprite>
     readonly location: readonly [number, number]
     readonly offset: readonly [number, number]
     enabled: boolean
   }> = []
   private transientLights: Array<{
     readonly handle: Light
+    readonly bloomSprite?: InstanceType<typeof PIXI.Sprite>
     readonly baseRgb: readonly [number, number, number]
     readonly location: readonly [number, number]
     readonly offset: readonly [number, number]
@@ -1046,6 +1051,7 @@ export default class Scene {
     this.lightLayer = null
     this.dynamicLights = []
     this.transientLights = []
+    this.clearEmissiveBloomSprites()
     this.dynamicWorldLighting = false
     this.lastWorldClockLightingKey = ''
     this.activeMap = map
@@ -1059,6 +1065,14 @@ export default class Scene {
       this.dynamicShadowLayer.setEnabled(this.lightingPreset === 'enhanced' && !this.authoritativeAmbient)
       map.litGroup.addChild(this.dynamicShadowLayer.container)
       map.objectGroup = this.newGroup(map.litGroup)
+      if (!this.emissiveBloomContainer || this.emissiveBloomContainer.destroyed) {
+        this.emissiveBloomContainer = new PIXI.Container()
+        this.emissiveBloomContainer.label = 'emissive-hdr-bloom'
+        this.emissiveBloomContainer.eventMode = 'none'
+        this.emissiveBloomContainer.interactiveChildren = false
+      }
+      this.emissiveBloomContainer.visible = this.lightingPreset === 'enhanced' && !this.authoritativeAmbient
+      map.litGroup.addChild(this.emissiveBloomContainer)
       if (
         this.roofOcclusionContent &&
         (this.roofOcclusionWorld !== map.world ||
@@ -1300,7 +1314,9 @@ export default class Scene {
     this.lightLayer = null
     this.dynamicLights = []
     this.transientLights = []
+    this.clearEmissiveBloomSprites()
     this.dynamicShadowLayer?.clear()
+    this.lightOcclusionGrid?.clearCache()
     this.dynamicWorldLighting = false
     this.lastWorldClockLightingKey = ''
     this.lastDualAmbientPair = undefined
@@ -1610,6 +1626,12 @@ export default class Scene {
 
     const nightLampsOn = this.currentWorldUnderground || this.currentWorldHour >= 18 || this.currentWorldHour < 7
     const radialTex = this.getRadialLightTexture()
+    this.clearEmissiveBloomSprites()
+    if (!this.lightOcclusionGrid) {
+      this.lightOcclusionGrid = new LightOcclusionGrid()
+    }
+    this.lightOcclusionGrid.rebuild(this.client.world?.entityManager?.entities?.values(), map)
+    const useRaymarch = this.lightingPreset === 'enhanced' && !this.authoritativeAmbient
     const seenPositions = new Set<string>()
     const MAX_DYNAMIC_LIGHTS = 128
 
@@ -1652,6 +1674,8 @@ export default class Scene {
           const enabled = mode === 'night-lamp' ? nightLampsOn : true
 
           try {
+            const lightTex = (useRaymarch ? this.lightOcclusionGrid.getRaymarchedMask(lx, ly, 128) : null) ?? radialTex
+            const maskCenter = lightTex === radialTex ? { x: 128, y: 128 } : { x: 64, y: 64 }
             const handle = layer.createLight(
               {
                 location: [lx, ly],
@@ -1660,9 +1684,13 @@ export default class Scene {
                 enabled,
                 dark: false,
               },
-              radialTex,
-              { x: 128, y: 128 },
+              lightTex,
+              maskCenter,
             )
+            const bloomSprite =
+              mode === 'night-lamp' || mode === 'always-on'
+                ? this.createEmissiveBloomSprite(lx, ly, ox, oy - 16, rawRgb, enabled, radialTex, 0.32, 0.55)
+                : undefined
             this.dynamicLights.push({
               handle,
               mode,
@@ -1670,6 +1698,7 @@ export default class Scene {
               phaseSeed: (lx * 13.7 + ly * 7.3) % 62.83,
               baseRgb: rawRgb,
               dark: false,
+              bloomSprite,
               location: [lx, ly],
               offset: [ox, oy],
               enabled,
@@ -1722,6 +1751,9 @@ export default class Scene {
           ]
 
           try {
+            const lightTex =
+              (useRaymarch ? this.lightOcclusionGrid.getRaymarchedMask(loc.x, loc.y, 128) : null) ?? radialTex
+            const maskCenter = lightTex === radialTex ? { x: 128, y: 128 } : { x: 64, y: 64 }
             const handle = layer.createLight(
               {
                 location: [loc.x, loc.y],
@@ -1730,11 +1762,22 @@ export default class Scene {
                 enabled,
                 dark: false,
               },
-              radialTex,
-              { x: 128, y: 128 },
+              lightTex,
+              maskCenter,
             )
             const flickerMode: 'fire' | 'gas-lamp' | 'steady' =
               /TorchFlame|CampFire|Brazier|FirePit|CandleStand/i.test(rp) ? 'fire' : 'gas-lamp'
+            const bloomSprite = this.createEmissiveBloomSprite(
+              loc.x,
+              loc.y,
+              0,
+              -52,
+              baseRgb,
+              enabled,
+              radialTex,
+              flickerMode === 'fire' ? 0.42 : 0.36,
+              flickerMode === 'fire' ? 0.62 : 0.56,
+            )
             this.dynamicLights.push({
               handle,
               mode,
@@ -1743,6 +1786,7 @@ export default class Scene {
               baseRgb,
               dark: false,
               flameSprite: isFlameOverlay ? cur?.sprite : undefined,
+              bloomSprite,
               location: [loc.x, loc.y],
               offset: [0, -32],
               enabled,
@@ -1756,6 +1800,57 @@ export default class Scene {
 
     layer.update()
     this.syncInstancedGroundLighting()
+    this.syncGroundReliefUniforms()
+  }
+
+  private clearEmissiveBloomSprites(): void {
+    if (!this.emissiveBloomContainer || this.emissiveBloomContainer.destroyed) return
+    const removed = this.emissiveBloomContainer.removeChildren()
+    for (const child of removed) {
+      if (!child.destroyed) child.destroy()
+    }
+  }
+
+  private createEmissiveBloomSprite(
+    tileX: number,
+    tileY: number,
+    offsetX: number,
+    offsetY: number,
+    rgb: readonly [number, number, number],
+    visible: boolean,
+    tex: Texture,
+    alpha: number,
+    scale: number,
+  ): InstanceType<typeof PIXI.Sprite> | undefined {
+    if (!this.emissiveBloomContainer || this.emissiveBloomContainer.destroyed) return undefined
+    const sp = new PIXI.Sprite(tex)
+    sp.anchor.set(0.5, 0.5)
+    sp.position.set(40 * (tileX - tileY) + offsetX, 20 * (tileX + tileY) + offsetY)
+    sp.tint = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2]
+    sp.blendMode = 'add'
+    sp.alpha = alpha
+    sp.scale.set(scale, scale)
+    sp.visible = visible && this.lightingPreset === 'enhanced'
+    sp.eventMode = 'none'
+    this.emissiveBloomContainer.addChild(sp)
+    return sp
+  }
+
+  private syncGroundReliefUniforms(): void {
+    if (!this.groundAtlasManager) return
+    if (this.lightingPreset !== 'enhanced' || this.authoritativeAmbient) {
+      this.groundAtlasManager.syncReliefLighting([0, 0, 1], 0)
+      return
+    }
+    const frac = (((this.currentWorldHour % 24) + 24) % 24) + this.currentWorldMinute / 60
+    const isDay = frac >= 5.5 && frac <= 19.5 && !this.currentWorldUnderground
+    const t = isDay ? Math.max(0, Math.min(1, (frac - 5.5) / 14.0)) : 0.5
+    const sunX = isDay ? -0.75 + t * 1.5 : 0.35
+    const sunY = isDay ? -0.45 : -0.35
+    const sunZ = isDay ? 0.55 + Math.sin(t * Math.PI) * 0.4 : 0.72
+    const wetBoost = this.currentWorldWeather === 'rain' || this.currentWorldWeather === 'storm' ? 0.46 : 0.34
+    const strength = isDay ? wetBoost : 0.24
+    this.groundAtlasManager.syncReliefLighting([sunX, sunY, sunZ], strength)
   }
 
   /**
@@ -1806,6 +1901,9 @@ export default class Scene {
       if (entry.flameSprite?.iso && !entry.flameSprite.iso.destroyed) {
         entry.flameSprite.iso.visible = nextEnabled
       }
+      if (entry.bloomSprite && !entry.bloomSprite.destroyed) {
+        entry.bloomSprite.visible = nextEnabled && this.lightingPreset === 'enhanced'
+      }
       if (nextEnabled !== entry.enabled || entry.mode === 'outdoor' || entry.mode === 'indoor') {
         entry.enabled = nextEnabled
         try {
@@ -1824,11 +1922,17 @@ export default class Scene {
 
     this.lightLayer.update()
     this.syncInstancedGroundLighting()
+    this.syncGroundReliefUniforms()
   }
 
   setLightingPreset(preset: 'enhanced' | 'classic'): void {
     this.lightingPreset = preset === 'classic' ? 'classic' : 'enhanced'
-    this.dynamicShadowLayer?.setEnabled(this.lightingPreset === 'enhanced' && !this.authoritativeAmbient)
+    const enhanced = this.lightingPreset === 'enhanced' && !this.authoritativeAmbient
+    this.dynamicShadowLayer?.setEnabled(enhanced)
+    if (this.emissiveBloomContainer && !this.emissiveBloomContainer.destroyed) {
+      this.emissiveBloomContainer.visible = enhanced
+    }
+    this.syncGroundReliefUniforms()
   }
 
   getLightingPreset(): 'enhanced' | 'classic' {
@@ -1871,8 +1975,20 @@ export default class Scene {
         radialTex,
         { x: 128, y: 128 },
       )
+      const bloomSprite = this.createEmissiveBloomSprite(
+        options.tileX,
+        options.tileY,
+        0,
+        options.offsetY ?? -28,
+        baseRgb,
+        true,
+        radialTex,
+        0.52,
+        0.72,
+      )
       this.transientLights.push({
         handle,
+        bloomSprite,
         baseRgb,
         location,
         offset,
@@ -1950,6 +2066,9 @@ export default class Scene {
           enabled: true,
           dark: entry.dark,
         })
+        if (entry.bloomSprite && !entry.bloomSprite.destroyed) {
+          entry.bloomSprite.alpha = (entry.flickerMode === 'fire' ? 0.38 : 0.32) * wave
+        }
         dirty = true
       } catch {
         // Skip retired light handle
@@ -1967,11 +2086,18 @@ export default class Scene {
           } catch {
             // Already removed
           }
+          if (tl.bloomSprite && !tl.bloomSprite.destroyed) {
+            tl.bloomSprite.removeFromParent()
+            tl.bloomSprite.destroy()
+          }
           this.transientLights.splice(i, 1)
           dirty = true
           continue
         }
         const falloff = (1 - progress) * (1 - progress)
+        if (tl.bloomSprite && !tl.bloomSprite.destroyed) {
+          tl.bloomSprite.alpha = 0.52 * falloff
+        }
         try {
           tl.handle.update({
             location: [...tl.location],
