@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { ProfileLane } from '@zetta-app/microprofiler'
+import { createNetworkBandwidthTracker, ProfileLane } from '@zetta-app/microprofiler'
 
 export {
+  attachNodeDgramDiagnostics,
+  attachWebSocketDiagnostics,
+  createNetworkBandwidthTracker,
   PROFILE_CAPACITY,
   PROFILE_IPC_VERSION,
   PROFILE_REFRESH_MS,
@@ -10,6 +13,7 @@ export {
   ProfileLane,
   profileNowUs,
   readProfileRequest,
+  type NetworkBandwidthTracker,
   type ProfileAction,
   type ProfileRequest,
   type ProfileResponse,
@@ -30,3 +34,5 @@ export const authorityProfile = new ProfileLane({
   processId: 2,
   threadId: 1,
 })
+
+export const authorityNetworkTracker = createNetworkBandwidthTracker(authorityProfile)

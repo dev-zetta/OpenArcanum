@@ -19,6 +19,7 @@ import { performance } from 'node:perf_hooks'
 import zlib from 'node:zlib'
 import { decodeFlatBufferEnvelope, encodeFlatBufferEnvelope, PayloadCodec, safeJsonParse } from './UdpFlatBuffersCodec'
 import { BetaSnapshotDeltaDecoder, freezeBaselineStaticCatalogs, SnapshotDeltaDecoder } from './SnapshotDeltaCodec'
+import { authorityNetworkTracker } from '../profiler/runtime'
 import {
   NetworkImpairment,
   parseNetworkImpairmentFromEnv,
@@ -566,15 +567,33 @@ export class UdpPeerSocket extends EventEmitter {
 
   private _sendReliableEnvelope(env: WireEnvelope): void {
     const { data, flags, codec } = encodeWireEnvelope(env)
-    if (codec === PayloadCodec.JsonFallback) this._channel.jsonFallbackPackets++
+    const isJson = codec === PayloadCodec.JsonFallback
+    if (isJson) this._channel.jsonFallbackPackets++
     else this._channel.flatbuffersPackets++
+    const fragCount = Math.max(1, Math.ceil(data.length / UDP_MAX_FRAGMENT_PAYLOAD))
+    const frameKind =
+      env.d && typeof env.d === 'object' && !Array.isArray(env.d) ? (env.d as { kind?: unknown }).kind : undefined
+    authorityNetworkTracker.recordOutgoingPacket(data.length + fragCount * UDP_HEADER_BYTES, {
+      fragments: fragCount,
+      isJsonFallback: isJson,
+      isBinaryCodec: !isJson,
+      isBaseline: frameKind === 'baseline',
+      isDelta: frameKind === 'delta',
+    })
     this._sendPreencodedReliable(data, flags)
   }
 
   private _sendUnreliableEnvelope(env: WireEnvelope): void {
     const { data, flags, codec } = encodeWireEnvelope(env)
-    if (codec === PayloadCodec.JsonFallback) this._channel.jsonFallbackPackets++
+    const isJson = codec === PayloadCodec.JsonFallback
+    if (isJson) this._channel.jsonFallbackPackets++
     else this._channel.flatbuffersPackets++
+    const fragCount = Math.max(1, Math.ceil(data.length / UDP_MAX_FRAGMENT_PAYLOAD))
+    authorityNetworkTracker.recordOutgoingPacket(data.length + fragCount * UDP_HEADER_BYTES, {
+      fragments: fragCount,
+      isJsonFallback: isJson,
+      isBinaryCodec: !isJson,
+    })
     this._sendPreencodedUnreliable(data, flags)
   }
 
@@ -747,11 +766,18 @@ export class UdpAuthorityServer extends EventEmitter {
         if (recipients.length === 0) return
         const env: WireEnvelope = { k: 'e', n: event, d: payload }
         const { data, flags, codec } = encodeWireEnvelope(env)
+        const isJson = codec === PayloadCodec.JsonFallback
+        const fragCount = Math.max(1, Math.ceil(data.length / UDP_MAX_FRAGMENT_PAYLOAD))
         const unreliable = (this.unreliableEvents ?? DEFAULT_UNRELIABLE_EVENTS).has(event)
         for (const peer of recipients) {
           try {
-            if (codec === PayloadCodec.JsonFallback) peer._channel.jsonFallbackPackets++
+            if (isJson) peer._channel.jsonFallbackPackets++
             else peer._channel.flatbuffersPackets++
+            authorityNetworkTracker.recordOutgoingPacket(data.length + fragCount * UDP_HEADER_BYTES, {
+              fragments: fragCount,
+              isJsonFallback: isJson,
+              isBinaryCodec: !isJson,
+            })
             if (unreliable) peer._sendPreencodedUnreliable(data, flags)
             else peer._sendPreencodedReliable(data, flags)
           } catch {
@@ -945,6 +971,11 @@ export class UdpAuthorityServer extends EventEmitter {
 
     peer._channel.recvPackets++
     peer._channel.wireBytesRecv += raw.length
+    authorityNetworkTracker.recordIncomingPacket(raw.length, {
+      fragments: 1,
+      isBinaryCodec: (pkt.flags & FLAG_FLATBUFFERS) !== 0,
+      isJsonFallback: (pkt.flags & FLAG_FLATBUFFERS) === 0,
+    })
     peer._channel.lastRecvAtMs = now
     peer._channel.processAck(pkt.ack, pkt.ackBits, now)
 
@@ -1032,6 +1063,7 @@ export class UdpAuthorityServer extends EventEmitter {
           sentThisTick++
           peer._channel.retransmits++
           peer._channel.sentPackets++
+          authorityNetworkTracker.recordRetransmit(1)
           this.sendRaw(entry.packet, peer.remotePort, peer.remoteAddress)
         }
       }

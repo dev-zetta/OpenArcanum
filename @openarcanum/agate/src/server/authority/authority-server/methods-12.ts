@@ -1,4 +1,4 @@
-import { authorityProfile } from '../../../shared/profiler/runtime'
+import { authorityNetworkTracker, authorityProfile } from '../../../shared/profiler/runtime'
 import type { FastTickActorEntry, WorldFastTickEvent } from '../../../shared/AuthorityProtocol'
 import { getOrCreateSocketSnapshotEncoder, isWireTransportSocket } from '../../../shared/network/SnapshotDeltaCodec'
 import { filterWorldSnapshotByAoi } from '../SpatialInterestFilter'
@@ -152,7 +152,10 @@ import { readOriginalResourceActorIds } from '../OriginalResourceSources'
 import { loadOriginalSourceResourceContent } from '../OriginalSourceResourceContent'
 import AuthorityOriginalNearbyActors from '../AuthorityOriginalNearbyActors'
 import { readOriginalScrollDistance } from '../OriginalScrollDistance'
-import { readAuthorityResourceSourcePcPerception, readAuthorityResourceSourceAptitudeTerms } from '../AuthorityResources'
+import {
+  readAuthorityResourceSourcePcPerception,
+  readAuthorityResourceSourceAptitudeTerms,
+} from '../AuthorityResources'
 import { evaluateOriginalSourceAptitude } from '../../combat/OriginalSourceAptitude'
 import { withAuthoritySourceDefenderInputs } from '../AuthoritySourceDefenderInputs'
 import ScriptEngine, {
@@ -184,7 +187,10 @@ import ContainerInteractions from '../ContainerInteractions'
 import GroundInteractions from '../GroundInteractions'
 import ConversationInteractions from '../ConversationInteractions'
 import OriginalConversations, { type OriginalConversationPage } from '../OriginalConversations'
-import { originalCritterIsDead, originalCritterIsUnconscious } from '../../../shared/scripting/OriginalCritterConditions'
+import {
+  originalCritterIsDead,
+  originalCritterIsUnconscious,
+} from '../../../shared/scripting/OriginalCritterConditions'
 import { readOriginalSpellActorState, readOriginalSourceActorState } from '../OriginalSpellActorState'
 import type { ScriptedConversationEvent } from '../../../shared/ScriptedConversation'
 import OriginalConversationState, { type OriginalHealingServices } from '../OriginalConversationState'
@@ -864,7 +870,11 @@ import GameplayRuntime, {
 } from '../GameplayRuntime'
 import { OamodArchiveReader } from '../../../shared/modules/OamodArchive'
 import { RuntimeFlatBufferCache } from '../../../shared/cache/RuntimeFlatBufferCache'
-import { parseModuleManifest, resolveModuleLoadOrder, type ModuleManifest } from '../../../shared/modules/ModuleManifest'
+import {
+  parseModuleManifest,
+  resolveModuleLoadOrder,
+  type ModuleManifest,
+} from '../../../shared/modules/ModuleManifest'
 import { resolveUnifiedRulesProfile, type UnifiedRulesProfile } from '../UnifiedRulesProfile'
 import { parseTravelRules, type TravelRules } from '../../../shared/travel/Travel'
 import { bindAuthorityWorld, enrollAuthorityWorldMap } from '../AuthorityWorldScope'
@@ -921,7 +931,10 @@ import {
   pcPlanningServicesDispose,
 } from '../AuthorityServer'
 
-export function _m_nativeItemRecords(_self: AuthorityServer, census?: NativePublicationCensus): NativeItemPublicationRecord[] {
+export function _m_nativeItemRecords(
+  _self: AuthorityServer,
+  census?: NativePublicationCensus,
+): NativeItemPublicationRecord[] {
   const profileSpan = authorityProfile.begin('publication', 'Native item records')
   try {
     if (_self.stopped) return []
@@ -981,7 +994,10 @@ export function _m_nativeItemRecords(_self: AuthorityServer, census?: NativePubl
   }
 }
 
-export function _m_nativeContainerRecords(_self: AuthorityServer, census?: NativePublicationCensus): NativeContainerPublicationRecord[] {
+export function _m_nativeContainerRecords(
+  _self: AuthorityServer,
+  census?: NativePublicationCensus,
+): NativeContainerPublicationRecord[] {
   const profileSpan = authorityProfile.begin('publication', 'Native container records')
   try {
     if (_self.stopped) return []
@@ -1030,7 +1046,11 @@ export function _m__p_publicLightContext(_self: AuthorityServer): PublicLightFra
   }
 }
 
-export function _m__p_samePublicLightContext(_self: AuthorityServer, a: PublicLightFrameContext, b: PublicLightFrameContext): boolean {
+export function _m__p_samePublicLightContext(
+  _self: AuthorityServer,
+  a: PublicLightFrameContext,
+  b: PublicLightFrameContext,
+): boolean {
   return (
     a.owner === b.owner &&
     a.ambientOwner === b.ambientOwner &&
@@ -1043,7 +1063,10 @@ export function _m__p_samePublicLightContext(_self: AuthorityServer, a: PublicLi
   )
 }
 
-export function _m__p_publicLightFrameReader(_self: AuthorityServer, versionedWalkRoster?: AuthorityRosterVersion): () => LightProjection | null {
+export function _m__p_publicLightFrameReader(
+  _self: AuthorityServer,
+  versionedWalkRoster?: AuthorityRosterVersion,
+): () => LightProjection | null {
   let captured: PublicLightFrameContext | null = null,
     frame: LightProjection | null = null
   return () => {
@@ -1077,7 +1100,8 @@ export function _m__p_publicLightFrameReader(_self: AuthorityServer, versionedWa
   }
 }
 
-export function _m__p_projectNativeInventoryForAudience(_self: AuthorityServer, 
+export function _m__p_projectNativeInventoryForAudience(
+  _self: AuthorityServer,
   audience: object | undefined,
   nativeRecords: readonly NativeItemPublicationRecord[],
   nativeIds: ReadonlySet<string>,
@@ -1154,7 +1178,11 @@ export function _m__p_projectNativeInventoryForAudience(_self: AuthorityServer,
   return { nativeItems, nativeIds, nativePickupTargets, nativeContainers }
 }
 
-export function _m__p_nativeInventoryForAudience(_self: AuthorityServer, audience: object | undefined, census?: NativePublicationCensus) {
+export function _m__p_nativeInventoryForAudience(
+  _self: AuthorityServer,
+  audience: object | undefined,
+  census?: NativePublicationCensus,
+) {
   const itemRecords = _self.nativeItemRecords(census),
     nativeIds = new Set(itemRecords.map(row => row.id))
   const containerRecords = _self.nativeContainerRecords(census)
@@ -1182,7 +1210,11 @@ export function _m__p_nativeInventoryForAudience(_self: AuthorityServer, audienc
   return _self._p_projectNativeInventoryForAudience(audience, itemRecords, nativeIds, containerRecords)
 }
 
-export function _m__p_tryVersionedNativeInventoryForAudience(_self: AuthorityServer, audience: object | undefined, versionedWalkRoster: AuthorityRosterVersion) {
+export function _m__p_tryVersionedNativeInventoryForAudience(
+  _self: AuthorityServer,
+  audience: object | undefined,
+  versionedWalkRoster: AuthorityRosterVersion,
+) {
   const seal = _self._p_nativePublicationSeal
   if (!seal || !_self.itemBirths || !_self.containerBirths || !_self.liveReferences || _self.ownership.invalidBaseline)
     return null
@@ -1207,7 +1239,8 @@ export function _m__p_tryVersionedNativeInventoryForAudience(_self: AuthoritySer
   return _self._p_projectNativeInventoryForAudience(audience, seal.itemRecords, seal.nativeIds, seal.containerRecords)
 }
 
-export function _m__p_snapshotForAudience(_self: AuthorityServer, 
+export function _m__p_snapshotForAudience(
+  _self: AuthorityServer,
   audience: object | undefined,
   serverTime: number,
   readLights: () => LightProjection | null,
@@ -1784,6 +1817,8 @@ export function _m_publish(
         _self.retireNativeItemAudience(socket)
       }
     }
+    authorityNetworkTracker.setConnectedPeers(delivered.length)
+    authorityNetworkTracker.flushTick(_self.revision)
     _self._p_publishScriptedDialogues(delivered)
     const itemSpellContextChanged =
       itemSpellContextObserved && itemSpellContext !== _self.publishedItemSpellInventoryContext
