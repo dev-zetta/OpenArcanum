@@ -624,6 +624,7 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
             minute: number
             weather?: 'clear' | 'overcast' | 'rain' | 'storm' | 'fog'
             isUnderground?: boolean
+            torchActive?: boolean
           }) => void
           ensureWeatherOverlay?: () => {
             configure: (opts: {
@@ -645,7 +646,12 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
       minute,
       weather,
       isUnderground,
+      torchActive,
     })
+    const hasSceneLightLayer = Boolean(
+      (sceneAny as { getDynamicLightingDiagnostics?: () => { active?: boolean } } | undefined)
+        ?.getDynamicLightingDiagnostics?.()?.active,
+    )
     const overlay = sceneAny?.ensureWeatherOverlay?.()
     if (overlay) {
       const scrW = sceneAny?.pixi?.screen?.width ?? window.innerWidth
@@ -661,10 +667,13 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
           heroScreenY = pt.y
         }
       }
+      // When Scene.lightLayer owns retail day/night ambient + point lights, pass phase='day'
+      // (zero fullscreen dark veil) to WeatherAtmosphereOverlay so it renders ONLY weather
+      // particles (rain/storm/fog) without double-darkening the world or tinting street lamps!
       overlay.configure({
-        phase,
+        phase: hasSceneLightLayer ? 'day' : phase,
         weather,
-        torchActive,
+        torchActive: hasSceneLightLayer ? false : torchActive,
         screenWidth: scrW,
         screenHeight: scrH,
         heroScreenX,

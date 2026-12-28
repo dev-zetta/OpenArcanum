@@ -10,10 +10,13 @@ import * as PIXI from 'pixi.js'
 import type Entity from '../../shared/entity/Entity'
 import type GameMap from '../Map'
 
-const MASK_SIZE = 128
-const HALF_MASK = MASK_SIZE / 2
+// Match retail Arcanum's 2:1 isometric elliptical light footprint (e.g. Disk5x5 / largelight ~450x225)
+export const RAYMARCH_MASK_W = 384
+export const RAYMARCH_MASK_H = 192
+const HALF_W = RAYMARCH_MASK_W / 2
+const HALF_H = RAYMARCH_MASK_H / 2
 const RAY_STEPS = 14
-const MAX_CACHED_MASKS = 256
+const MAX_CACHED_MASKS = 192
 
 function tileHashKey(tx: number, ty: number): number {
   return ((tx & 0xfffff) * 0x100000) + (ty & 0xfffff)
@@ -93,19 +96,19 @@ export class LightOcclusionGrid {
   }
 
   /**
-   * Renders (or returns cached) a `128x128` 2D raymarched radial light mask for a light
-   * at `(lightTx, lightTy)`. Returns `null` if no occluders exist within radius (caller
-   * should use the shared unoccluded radial texture for zero extra GPU memory).
+   * Renders (or returns cached) a `384x192` 2:1 isometric elliptical 2D raymarched light mask
+   * for a light at `(lightTx, lightTy)`. Returns `null` if no occluders exist within radius
+   * (caller uses the shared unoccluded `448x224` isometric texture for zero extra GPU memory).
    */
-  getRaymarchedMask(lightTx: number, lightTy: number, radiusPx = 128): PIXI.Texture | null {
+  getRaymarchedMask(lightTx: number, lightTy: number): PIXI.Texture | null {
     if (typeof document === 'undefined') return null
     const cx = Math.round(lightTx)
     const cy = Math.round(lightTy)
 
-    // Fast check: if there are no walls/closed doors within 6 tiles, reuse unoccluded radial texture
+    // Fast check: if there are no walls/closed doors within 5 tiles, reuse unoccluded isometric texture
     let hasNearbyOccluder = false
-    for (let dy = -6; dy <= 6 && !hasNearbyOccluder; dy++) {
-      for (let dx = -6; dx <= 6; dx++) {
+    for (let dy = -5; dy <= 5 && !hasNearbyOccluder; dy++) {
+      for (let dx = -5; dx <= 5; dx++) {
         if ((dx !== 0 || dy !== 0) && this.isOccluded(cx + dx, cy + dy)) {
           hasNearbyOccluder = true
           break
@@ -114,7 +117,7 @@ export class LightOcclusionGrid {
     }
     if (!hasNearbyOccluder) return null
 
-    const sig = this.localSignature(cx, cy, 6)
+    const sig = this.localSignature(cx, cy, 5)
     const cached = this.maskCache.get(sig)
     if (cached && !cached.destroyed) return cached
 
@@ -125,28 +128,29 @@ export class LightOcclusionGrid {
     }
 
     const canvas = document.createElement('canvas')
-    canvas.width = MASK_SIZE
-    canvas.height = MASK_SIZE
+    canvas.width = RAYMARCH_MASK_W
+    canvas.height = RAYMARCH_MASK_H
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
-    const img = ctx.createImageData(MASK_SIZE, MASK_SIZE)
+    const img = ctx.createImageData(RAYMARCH_MASK_W, RAYMARCH_MASK_H)
     const data = img.data
 
     // Isometric inverse scale: worldX = 40*(tx - ty), worldY = 20*(tx + ty)
-    // => dtx = dx/80 + dy/40, dty = dy/40 - dx/80
-    const worldScale = (radiusPx * 2) / MASK_SIZE
-
-    for (let py = 0; py < MASK_SIZE; py++) {
-      const ny = (py + 0.5 - HALF_MASK) / HALF_MASK
-      const wy = ny * HALF_MASK * worldScale
-      for (let px = 0; px < MASK_SIZE; px++) {
-        const nx = (px + 0.5 - HALF_MASK) / HALF_MASK
+    // => dtx = wx/80 + wy/40, dty = wy/40 - wx/80
+    for (let py = 0; py < RAYMARCH_MASK_H; py++) {
+      const ny = (py + 0.5 - HALF_H) / HALF_H
+      const wy = ny * HALF_H
+      for (let px = 0; px < RAYMARCH_MASK_W; px++) {
+        const nx = (px + 0.5 - HALF_W) / HALF_W
         const dist = Math.hypot(nx, ny)
         if (dist >= 1.0) continue
 
-        // Smooth radial falloff matching Arcanum's warm light pools
-        const radial = Math.pow(1.0 - dist, 1.85)
-        const wx = nx * HALF_MASK * worldScale
+        // Bright wide plateau matching retail Arcanum street-lamp pools (Disk5x5 / largelight)
+        const radial =
+          dist < 0.24
+            ? 1.0
+            : Math.pow(Math.max(0, (1.0 - dist) / 0.76), 1.35)
+        const wx = nx * HALF_W
         const dtx = wx / 80 + wy / 40
         const dty = wy / 40 - wx / 80
 
@@ -158,17 +162,16 @@ export class LightOcclusionGrid {
           const ry = Math.round(lightTy + dty * frac)
           if (rx === cx && ry === cy) continue
           if (this.isOccluded(rx, ry)) {
-            // Soft penumbra: attenuate strongly behind opaque walls/closed doors
-            visibility *= 0.22
-            if (visibility < 0.08) {
-              visibility = 0.06
+            visibility *= 0.28
+            if (visibility < 0.12) {
+              visibility = 0.1
               break
             }
           }
         }
 
         const intensity = Math.max(0, Math.min(255, Math.round(radial * visibility * 255)))
-        const idx = (py * MASK_SIZE + px) * 4
+        const idx = (py * RAYMARCH_MASK_W + px) * 4
         data[idx] = intensity
         data[idx + 1] = intensity
         data[idx + 2] = intensity

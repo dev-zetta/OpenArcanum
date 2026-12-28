@@ -235,8 +235,11 @@ export default class Scene {
   private currentWorldMinute = 0
   private currentWorldWeather: AtmosphereWeatherKind = 'clear'
   private currentWorldUnderground = false
+  private currentTorchActive = false
+  private heroPresenceLight: Light | null = null
   private lastWorldClockLightingKey = ''
   private cachedRadialLightTexture: Texture | null = null
+  private cachedBloomOrbTexture: Texture | null = null
   private dynamicLights: Array<{
     readonly handle: Light
     readonly mode: 'outdoor' | 'indoor' | 'night-lamp' | 'always-on'
@@ -1049,6 +1052,7 @@ export default class Scene {
       this.activeMap === map && this.lightLayer?.dualAmbient ? this.lastDualAmbientPair : undefined
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
+    this.heroPresenceLight = null
     this.dynamicLights = []
     this.transientLights = []
     this.clearEmissiveBloomSprites()
@@ -1312,6 +1316,7 @@ export default class Scene {
     player?.visual?.classes.current?.sprite?.iso.removeFromParent()
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
+    this.heroPresenceLight = null
     this.dynamicLights = []
     this.transientLights = []
     this.clearEmissiveBloomSprites()
@@ -1452,7 +1457,32 @@ export default class Scene {
       this.lightLayer = layer
       this.lastDualAmbientPair = pair
       for (const { entity, sprite } of this.roofLayer.objects.values()) this.applyEntityLighting(entity, sprite)
-      layer.update()
+      // 3. Subtle hero night-readability / torch presence light so player & immediate nearby NPCs
+    // remain crisp and readable even in unlit wilderness on OLED/Mini-LED HDR monitors.
+    const pLoc = this.client.player?.base?.location
+    if (radialTex && pLoc && Number.isFinite(pLoc.x) && Number.isFinite(pLoc.y)) {
+      const heroNight = this.currentWorldUnderground || this.currentWorldHour >= 19 || this.currentWorldHour < 6
+      const heroRgb: readonly [number, number, number] = this.currentTorchActive
+        ? [238, 192, 124]
+        : [58, 62, 74]
+      try {
+        this.heroPresenceLight = layer.createLight(
+          {
+            location: [pLoc.x, pLoc.y],
+            offset: [0, 0],
+            rgb: [...heroRgb],
+            enabled: heroNight && (this.currentTorchActive || this.lightingPreset === 'enhanced'),
+            dark: false,
+          },
+          radialTex,
+          { x: 224, y: 112 },
+        )
+      } catch {
+        this.heroPresenceLight = null
+      }
+    }
+
+    layer.update()
       this.syncInstancedGroundLighting()
       return layer
     } catch (error) {
@@ -1491,30 +1521,40 @@ export default class Scene {
     readonly indoor: readonly [number, number, number]
   } {
     if (isUnderground) {
+      const floor = this.lightingPreset === 'enhanced' ? ([96, 100, 116] as const) : ([78, 82, 98] as const)
       return {
-        outdoor: [78, 82, 98],
-        indoor: [78, 82, 98],
+        outdoor: floor,
+        indoor: floor,
       }
     }
-    // Exact keyframes from retail Arcanum 1.0.7.4 Rules/Lighting Default.mes:
-    //   00:00..04:00 = (74, 80, 98)   [Night]
-    //   06:00        = (213, 182, 222) [Dawn]
-    //   09:00        = (255, 255, 246) [Morning]
-    //   12:00        = (255, 255, 255) [Noon]
-    //   15:00        = (255, 255, 246) [Afternoon]
-    //   18:00        = (246, 186, 148) [Dusk]
-    //   20:00..23:00 = (74, 80, 98)   [Night]
-    const keyframes: ReadonlyArray<readonly [number, number, number, number]> = [
-      [0, 74, 80, 98],
-      [4, 74, 80, 98],
-      [6, 213, 182, 222],
-      [9, 255, 255, 246],
-      [12, 255, 255, 255],
-      [15, 255, 255, 246],
-      [18, 246, 186, 148],
-      [20, 74, 80, 98],
-      [24, 74, 80, 98],
-    ]
+    // Retail Arcanum 1.0.7.4 Rules/Lighting Default.mes keyframes; in 'enhanced' mode,
+    // lift the CRT-era night floor slightly ((74,80,98) -> (92,98,116)) and extend golden dusk
+    // smoothly to 20:30 so OLED/Mini-LED HDR monitors do not crush dark midtones into pitch black.
+    const enhanced = this.lightingPreset === 'enhanced'
+    const keyframes: ReadonlyArray<readonly [number, number, number, number]> = enhanced
+      ? [
+          [0, 92, 98, 116],
+          [4.5, 92, 98, 116],
+          [6, 218, 190, 224],
+          [9, 255, 255, 246],
+          [12, 255, 255, 255],
+          [15, 255, 255, 246],
+          [18, 250, 208, 172],
+          [19.25, 198, 170, 154],
+          [20.5, 96, 102, 120],
+          [24, 96, 102, 120],
+        ]
+      : [
+          [0, 74, 80, 98],
+          [4, 74, 80, 98],
+          [6, 213, 182, 222],
+          [9, 255, 255, 246],
+          [12, 255, 255, 255],
+          [15, 255, 255, 246],
+          [18, 246, 186, 148],
+          [20, 74, 80, 98],
+          [24, 74, 80, 98],
+        ]
     const frac = (((hour % 24) + 24) % 24) + Math.max(0, Math.min(59, minute)) / 60
     let k0 = keyframes[0]!
     let k1 = keyframes[keyframes.length - 1]!
@@ -1557,27 +1597,65 @@ export default class Scene {
     }
   }
 
+  /**
+   * Shared `448x224` 2:1 isometric elliptical ground light texture matching retail
+   * Arcanum's `Disk5x5` / `largelight` (`450x225`) street-lamp & lantern light pools.
+   */
   private getRadialLightTexture(): Texture | null {
     if (this.cachedRadialLightTexture && !this.cachedRadialLightTexture.destroyed) {
       return this.cachedRadialLightTexture
     }
     if (typeof document === 'undefined') return null
-    const size = 256
+    const width = 448
+    const height = 224
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    const halfW = width / 2
+    ctx.save()
+    ctx.scale(1, 0.5)
+    const grad = ctx.createRadialGradient(halfW, halfW, 12, halfW, halfW, halfW)
+    grad.addColorStop(0, 'rgba(255, 255, 255, 1.0)')
+    grad.addColorStop(0.24, 'rgba(255, 255, 255, 0.94)')
+    grad.addColorStop(0.55, 'rgba(255, 255, 255, 0.54)')
+    grad.addColorStop(0.8, 'rgba(255, 255, 255, 0.20)')
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0.0)')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, width, width)
+    ctx.restore()
+    const tex = PIXI.Texture.from(canvas)
+    this.cachedRadialLightTexture = tex
+    return tex
+  }
+
+  /**
+   * Circular `128x128` lantern-head bulb glow texture with a blazing white-gold inner core
+   * matching retail Arcanum's `lamp1p_light` street-lamp glass bulb radiance.
+   */
+  private getBloomOrbTexture(): Texture | null {
+    if (this.cachedBloomOrbTexture && !this.cachedBloomOrbTexture.destroyed) {
+      return this.cachedBloomOrbTexture
+    }
+    if (typeof document === 'undefined') return null
+    const size = 128
     const canvas = document.createElement('canvas')
     canvas.width = size
     canvas.height = size
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
     const half = size / 2
-    const grad = ctx.createRadialGradient(half, half, 4, half, half, half)
+    const grad = ctx.createRadialGradient(half, half, 2, half, half, half)
     grad.addColorStop(0, 'rgba(255, 255, 255, 1.0)')
-    grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.65)')
-    grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.22)')
-    grad.addColorStop(1, 'rgba(255, 255, 255, 0.0)')
+    grad.addColorStop(0.16, 'rgba(255, 252, 236, 0.95)')
+    grad.addColorStop(0.42, 'rgba(255, 232, 178, 0.44)')
+    grad.addColorStop(0.75, 'rgba(255, 205, 130, 0.12)')
+    grad.addColorStop(1, 'rgba(255, 195, 110, 0.0)')
     ctx.fillStyle = grad
     ctx.fillRect(0, 0, size, size)
     const tex = PIXI.Texture.from(canvas)
-    this.cachedRadialLightTexture = tex
+    this.cachedBloomOrbTexture = tex
     return tex
   }
 
@@ -1601,6 +1679,7 @@ export default class Scene {
 
     this.lightLayer?.destroy()
     this.lightLayer = null
+    this.heroPresenceLight = null
     this.dynamicLights = []
 
     const instancedFloor = this.useInstancedGroundFloor()
@@ -1623,9 +1702,26 @@ export default class Scene {
     for (const { entity, sprite } of this.roofLayer.objects.values()) {
       this.applyEntityLighting(entity, sprite)
     }
+    // Also register outdoor critters (player, followers, patrolling NPCs) and props not under roofs
+    // so they brighten naturally to full color when walking into street-lamp and torch pools.
+    const allEntitiesForLighting = this.client.world?.entityManager?.entities
+    if (allEntitiesForLighting) {
+      for (const ent of allEntitiesForLighting.values()) {
+        if (ent.map !== map) continue
+        const cur = ent.visual?.classes?.current as { sprite?: Sprite } | undefined
+        if (cur?.sprite?.iso && !cur.sprite.iso.destroyed) {
+          try {
+            this.applyEntityLighting(ent, cur.sprite)
+          } catch {
+            // Already registered via roofLayer.objects or filtered target
+          }
+        }
+      }
+    }
 
     const nightLampsOn = this.currentWorldUnderground || this.currentWorldHour >= 18 || this.currentWorldHour < 7
     const radialTex = this.getRadialLightTexture()
+    const orbTex = this.getBloomOrbTexture() ?? radialTex
     this.clearEmissiveBloomSprites()
     if (!this.lightOcclusionGrid) {
       this.lightOcclusionGrid = new LightOcclusionGrid()
@@ -1674,8 +1770,8 @@ export default class Scene {
           const enabled = mode === 'night-lamp' ? nightLampsOn : true
 
           try {
-            const lightTex = (useRaymarch ? this.lightOcclusionGrid.getRaymarchedMask(lx, ly, 128) : null) ?? radialTex
-            const maskCenter = lightTex === radialTex ? { x: 128, y: 128 } : { x: 64, y: 64 }
+            const lightTex = (useRaymarch ? this.lightOcclusionGrid.getRaymarchedMask(lx, ly) : null) ?? radialTex
+            const maskCenter = lightTex === radialTex ? { x: 224, y: 112 } : { x: 192, y: 96 }
             const handle = layer.createLight(
               {
                 location: [lx, ly],
@@ -1687,10 +1783,6 @@ export default class Scene {
               lightTex,
               maskCenter,
             )
-            const bloomSprite =
-              mode === 'night-lamp' || mode === 'always-on'
-                ? this.createEmissiveBloomSprite(lx, ly, ox, oy - 16, rawRgb, enabled, radialTex, 0.32, 0.55)
-                : undefined
             this.dynamicLights.push({
               handle,
               mode,
@@ -1698,7 +1790,6 @@ export default class Scene {
               phaseSeed: (lx * 13.7 + ly * 7.3) % 62.83,
               baseRgb: rawRgb,
               dark: false,
-              bloomSprite,
               location: [lx, ly],
               offset: [ox, oy],
               enabled,
@@ -1723,9 +1814,10 @@ export default class Scene {
           const vFlags = vLight?.flags ?? 0
           if ((vFlags & 0x02) !== 0) continue // skip tree shadows (dark flag)
 
-          const isStreetLampOrLantern = /StreetLamp|LanternHang|LanternBarrel|lamp1p|TorchFlame|Glow001/i.test(rp)
+          const isStreetLampOrLantern =
+            /StreetLamp|WTlampp|lamp\d*p|LanternHang|LanternBarrel|TorchFlame|Glow001/i.test(rp)
           const isAlwaysFire = /CampFire|CandleStand|Brazier|FirePit/i.test(rp)
-          const isFlameOverlay = /TorchFlame|lamp1p_light|lamp1p-low-glow|Glow001/i.test(rp)
+          const isFlameOverlay = /TorchFlame|lamp\d*p[_-]?(?:light|low-glow)|Glow001/i.test(rp)
           if (!isStreetLampOrLantern && !isAlwaysFire) continue
 
           const loc = ent.base?.location
@@ -1739,44 +1831,77 @@ export default class Scene {
           if (isFlameOverlay && cur?.sprite?.iso && !cur.sprite.iso.destroyed) {
             cur.sprite.iso.visible = enabled
           }
-          if (seenPositions.has(posKey)) continue
-          seenPositions.add(posKey)
 
+          const isTallStreetLamp = /StreetLamp|WTlampp|lamp\d*p/i.test(rp) && !isFlameOverlay
           const colorInt =
-            typeof vLight?.color === 'number' && vLight.color > 0 && vLight.color <= 0xffffff ? vLight.color : 0xffc878
+            typeof vLight?.color === 'number' && vLight.color > 0 && vLight.color < 0xffffff
+              ? vLight.color
+              : isTallStreetLamp
+                ? 0xfff5d6
+                : 0xffdc9a
+          // Ensure street-lamp & lantern RGB stays bright incandescent white-gold (never dim/dark-tinted)
           const baseRgb: readonly [number, number, number] = [
-            (colorInt >> 16) & 255,
-            (colorInt >> 8) & 255,
-            colorInt & 255,
+            Math.max(isTallStreetLamp ? 250 : 235, (colorInt >> 16) & 255),
+            Math.max(isTallStreetLamp ? 240 : 205, (colorInt >> 8) & 255),
+            Math.max(isTallStreetLamp ? 205 : 145, colorInt & 255),
           ]
+          const groundOffset: readonly [number, number] = isTallStreetLamp ? [0, 0] : [0, -14]
+          const flickerMode: 'fire' | 'gas-lamp' | 'steady' =
+            /TorchFlame|CampFire|Brazier|FirePit|CandleStand/i.test(rp) ? 'fire' : 'gas-lamp'
+
+          // Place the emissive bulb halo directly inside the physical lamp/lantern head
+          // (skip standalone Glow001 / lamp1p_light overlays so no duplicate orb lands on the ground!)
+          const isoSprite = cur?.sprite?.iso
+          const bulbWorldX =
+            isoSprite && !isoSprite.destroyed && Number.isFinite(isoSprite.position.x)
+              ? isoSprite.position.x
+              : 40 * (loc.x - loc.y)
+          const bulbWorldY =
+            isoSprite && !isoSprite.destroyed && Number.isFinite(isoSprite.position.y)
+              ? isoSprite.position.y + (isTallStreetLamp ? -118 : -26)
+              : 20 * (loc.x + loc.y) + (isTallStreetLamp ? -118 : -26)
+          const shouldAttachBloom = !/lamp\d*p[_-]?(?:light|low-glow)|Glow001/i.test(rp)
+          const bloomSprite =
+            orbTex && shouldAttachBloom
+              ? this.createEmissiveBloomSpriteWorld(
+                  bulbWorldX,
+                  bulbWorldY,
+                  isTallStreetLamp ? [255, 252, 232] : baseRgb,
+                  enabled,
+                  orbTex,
+                  isTallStreetLamp ? 0.92 : 0.62,
+                  isTallStreetLamp ? 0.56 : 0.46,
+                )
+              : undefined
+
+          if (seenPositions.has(posKey)) {
+            // Sector.json already created the ground light pool at this tile; attach our physical
+            // lantern-head bulb bloom & flame overlay to that existing dynamic light entry!
+            const existing = this.dynamicLights.find(
+              d => Math.round(d.location[0]) === Math.round(loc.x) && Math.round(d.location[1]) === Math.round(loc.y),
+            ) as { bloomSprite?: InstanceType<typeof PIXI.Sprite>; flameSprite?: Sprite } | undefined
+            if (existing) {
+              if (bloomSprite && !existing.bloomSprite) existing.bloomSprite = bloomSprite
+              if (isFlameOverlay && cur?.sprite && !existing.flameSprite) existing.flameSprite = cur.sprite
+            }
+            continue
+          }
+          seenPositions.add(posKey)
 
           try {
             const lightTex =
-              (useRaymarch ? this.lightOcclusionGrid.getRaymarchedMask(loc.x, loc.y, 128) : null) ?? radialTex
-            const maskCenter = lightTex === radialTex ? { x: 128, y: 128 } : { x: 64, y: 64 }
+              (useRaymarch ? this.lightOcclusionGrid.getRaymarchedMask(loc.x, loc.y) : null) ?? radialTex
+            const maskCenter = lightTex === radialTex ? { x: 224, y: 112 } : { x: 192, y: 96 }
             const handle = layer.createLight(
               {
                 location: [loc.x, loc.y],
-                offset: [0, -32],
+                offset: [...groundOffset],
                 rgb: [...baseRgb],
                 enabled,
                 dark: false,
               },
               lightTex,
               maskCenter,
-            )
-            const flickerMode: 'fire' | 'gas-lamp' | 'steady' =
-              /TorchFlame|CampFire|Brazier|FirePit|CandleStand/i.test(rp) ? 'fire' : 'gas-lamp'
-            const bloomSprite = this.createEmissiveBloomSprite(
-              loc.x,
-              loc.y,
-              0,
-              -52,
-              baseRgb,
-              enabled,
-              radialTex,
-              flickerMode === 'fire' ? 0.42 : 0.36,
-              flickerMode === 'fire' ? 0.62 : 0.56,
             )
             this.dynamicLights.push({
               handle,
@@ -1788,13 +1913,38 @@ export default class Scene {
               flameSprite: isFlameOverlay ? cur?.sprite : undefined,
               bloomSprite,
               location: [loc.x, loc.y],
-              offset: [0, -32],
+              offset: groundOffset,
               enabled,
             })
           } catch {
             // Skip malformed scenery light
           }
         }
+      }
+    }
+
+    // 3. Subtle hero night-readability / torch presence light so player & immediate nearby NPCs
+    // remain crisp and readable even in unlit wilderness on OLED/Mini-LED HDR monitors.
+    const pLoc = this.client.player?.base?.location
+    if (radialTex && pLoc && Number.isFinite(pLoc.x) && Number.isFinite(pLoc.y)) {
+      const heroNight = this.currentWorldUnderground || this.currentWorldHour >= 19 || this.currentWorldHour < 6
+      const heroRgb: readonly [number, number, number] = this.currentTorchActive
+        ? [238, 192, 124]
+        : [58, 62, 74]
+      try {
+        this.heroPresenceLight = layer.createLight(
+          {
+            location: [pLoc.x, pLoc.y],
+            offset: [0, 0],
+            rgb: [...heroRgb],
+            enabled: heroNight && (this.currentTorchActive || this.lightingPreset === 'enhanced'),
+            dark: false,
+          },
+          radialTex,
+          { x: 224, y: 112 },
+        )
+      } catch {
+        this.heroPresenceLight = null
       }
     }
 
@@ -1822,10 +1972,30 @@ export default class Scene {
     alpha: number,
     scale: number,
   ): InstanceType<typeof PIXI.Sprite> | undefined {
+    return this.createEmissiveBloomSpriteWorld(
+      40 * (tileX - tileY) + offsetX,
+      20 * (tileX + tileY) + offsetY,
+      rgb,
+      visible,
+      tex,
+      alpha,
+      scale,
+    )
+  }
+
+  private createEmissiveBloomSpriteWorld(
+    worldX: number,
+    worldY: number,
+    rgb: readonly [number, number, number],
+    visible: boolean,
+    tex: Texture,
+    alpha: number,
+    scale: number,
+  ): InstanceType<typeof PIXI.Sprite> | undefined {
     if (!this.emissiveBloomContainer || this.emissiveBloomContainer.destroyed) return undefined
     const sp = new PIXI.Sprite(tex)
     sp.anchor.set(0.5, 0.5)
-    sp.position.set(40 * (tileX - tileY) + offsetX, 20 * (tileX + tileY) + offsetY)
+    sp.position.set(worldX, worldY)
     sp.tint = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2]
     sp.blendMode = 'add'
     sp.alpha = alpha
@@ -1862,19 +2032,22 @@ export default class Scene {
     readonly minute: number
     readonly weather?: AtmosphereWeatherKind
     readonly isUnderground?: boolean
+    readonly torchActive?: boolean
   }): void {
     const hour = ((Math.trunc(options.hour) % 24) + 24) % 24
     const minute = Math.max(0, Math.min(59, Math.trunc(options.minute)))
     const weather: AtmosphereWeatherKind = options.weather ?? 'clear'
     const isUnderground = Boolean(options.isUnderground)
+    const torchActive = Boolean(options.torchActive)
 
     this.currentWorldHour = hour
     this.currentWorldMinute = minute
     this.currentWorldWeather = weather
     this.currentWorldUnderground = isUnderground
+    this.currentTorchActive = torchActive
 
     if (this.authoritativeAmbient) return
-    const key = `${hour}:${minute}:${weather}:${isUnderground ? 1 : 0}:${this.dynamicLights.length}`
+    const key = `${hour}:${minute}:${weather}:${isUnderground ? 1 : 0}:${torchActive ? 1 : 0}:${this.dynamicLights.length}`
     if (key === this.lastWorldClockLightingKey && this.lightLayer && !this.lightLayer.destroyed) return
     this.lastWorldClockLightingKey = key
 
@@ -1973,8 +2146,9 @@ export default class Scene {
           dark: false,
         },
         radialTex,
-        { x: 128, y: 128 },
+        { x: 224, y: 112 },
       )
+      const orbTex = this.getBloomOrbTexture() ?? radialTex
       const bloomSprite = this.createEmissiveBloomSprite(
         options.tileX,
         options.tileY,
@@ -1982,9 +2156,9 @@ export default class Scene {
         options.offsetY ?? -28,
         baseRgb,
         true,
-        radialTex,
-        0.52,
+        orbTex,
         0.72,
+        0.85,
       )
       this.transientLights.push({
         handle,
@@ -2067,7 +2241,7 @@ export default class Scene {
           dark: entry.dark,
         })
         if (entry.bloomSprite && !entry.bloomSprite.destroyed) {
-          entry.bloomSprite.alpha = (entry.flickerMode === 'fire' ? 0.38 : 0.32) * wave
+          entry.bloomSprite.alpha = (entry.flickerMode === 'fire' ? 0.65 : 0.88) * wave
         }
         dirty = true
       } catch {
@@ -2113,6 +2287,30 @@ export default class Scene {
           dirty = true
         } catch {
           this.transientLights.splice(i, 1)
+        }
+      }
+    }
+
+    // Keep hero night-readability / torch light tracking the player smoothly
+    if (this.heroPresenceLight) {
+      const pLoc = this.client.player?.base?.location
+      if (pLoc && Number.isFinite(pLoc.x) && Number.isFinite(pLoc.y)) {
+        const heroNight = this.currentWorldUnderground || this.currentWorldHour >= 19 || this.currentWorldHour < 6
+        const heroEnabled = heroNight && (this.currentTorchActive || enhanced)
+        const heroRgb: readonly [number, number, number] = this.currentTorchActive
+          ? [238, 192, 124]
+          : [58, 62, 74]
+        try {
+          this.heroPresenceLight.update({
+            location: [pLoc.x, pLoc.y],
+            offset: [0, 0],
+            rgb: [...heroRgb],
+            enabled: heroEnabled,
+            dark: false,
+          })
+          dirty = true
+        } catch {
+          this.heroPresenceLight = null
         }
       }
     }
