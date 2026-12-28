@@ -32,6 +32,7 @@ import {
   TROIKA_SKILL_BY_INDEX,
 } from '../data/hud-constants'
 import { SCHEMATIC_DISCIPLINE_FALLBACK } from '../data/archive-schematic-catalog'
+import { buildArchiveNewspaperIssuePages } from '../data/archive-lore-catalog'
 import { guiPortraitBase, type BottomDrumId, type ExtendedWindowId } from '../types'
 import { resurrectFallenPlayer } from '../actions/oracle-death-resurrection'
 
@@ -1556,7 +1557,7 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
           ${retailDlg.options
             .map(
               opt =>
-                `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}" data-retail-dlg-barter="${opt.barter ? '1' : '0'}" data-retail-dlg-heal="${opt.healService ? '1' : '0'}" data-retail-dlg-identify="${opt.identifyService ? '1' : '0'}" data-retail-dlg-effects="${escapeHtml(opt.effects ?? '')}">${escapeHtml(opt.text)}</button>`,
+                `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}" data-retail-dlg-barter="${opt.barter ? '1' : '0'}" data-retail-dlg-newspaper="${opt.newspaper ? '1' : '0'}" data-retail-dlg-heal="${opt.healService ? '1' : '0'}" data-retail-dlg-identify="${opt.identifyService ? '1' : '0'}" data-retail-dlg-effects="${escapeHtml(opt.effects ?? '')}">${escapeHtml(opt.text)}</button>`,
             )
             .join('')}
           ${retailDlg.options.length === 0 ? `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="0" data-retail-dlg-barter="0" data-retail-dlg-heal="0" data-retail-dlg-identify="0" data-retail-dlg-effects="">Farewell.</button>` : ''}
@@ -1570,6 +1571,29 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
         const eff = btn.getAttribute('data-retail-dlg-effects') ?? ''
         if (eff) b.applyRetailDialogueEffects(eff)
         if (!b.activeRetailDialogue) {
+          b.scheduleSync(0)
+          return
+        }
+        if (btn.getAttribute('data-retail-dlg-newspaper') === '1') {
+          b.lastPlayedDialogueVoiceKey = ''
+          b.controller.audio.stopVoice()
+          b.activeRetailDialogue = null
+          const curGold = b.controller.viewModel.snapshot?.actor.gold ?? 0
+          if (curGold < 2) {
+            b.pushLog(`You need 2 gold to buy The Tarantian (you have ${curGold}g).`)
+            b.scheduleSync(0)
+            return
+          }
+          void b.dispatchGameplay('merchant-service', { service: 'newspaper' }).catch(() => {})
+          b.lootedRetailItems.push({
+            id: `tarantian-${Date.now()}`,
+            label: 'The Tarantian',
+            quantity: 1,
+            type: 'Written',
+          })
+          const pages = buildArchiveNewspaperIssuePages()
+          b.openWrittenDocument({ title: 'The Tarantian', kind: 'newspaper', pages })
+          b.pushLog('Bought a copy of The Tarantian (-2g).')
           b.scheduleSync(0)
           return
         }

@@ -974,10 +974,32 @@ export function executeCombatWorldCommand(
     }
 
     case 'merchant-service': {
+      if (raw.service === 'newspaper') {
+        const fee = 2
+        if (actor.gold < fee) {
+          return { ok: false, code: 'INSUFFICIENT_GOLD', message: `Need ${fee} gold to buy The Tarantian` }
+        }
+        actor.gold -= fee
+        rt._touched = true
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'merchant-service',
+            service: 'newspaper',
+            feePaid: fee,
+            remainingGold: actor.gold,
+            snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+          audioCues: [
+            { version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location },
+          ],
+        }
+      }
       const service =
         raw.service === 'repair' || raw.service === 'identify' || raw.service === 'heal' ? raw.service : null
       if (!service)
-        return { ok: false, code: 'INVALID_COMMAND', message: 'Expected service: repair, identify, or heal' }
+        return { ok: false, code: 'INVALID_COMMAND', message: 'Expected service: repair, identify, heal, or newspaper' }
       const fee = service === 'repair' ? 40 : service === 'identify' ? 100 : 50
       const paid = payMerchantService({ service, baseFeeGold: fee, playerGold: actor.gold })
       actor.gold = paid.remainingGold

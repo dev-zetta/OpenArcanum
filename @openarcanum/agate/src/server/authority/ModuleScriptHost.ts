@@ -73,6 +73,8 @@ export interface LiveScriptContext {
   readonly attachee: { readonly id: string; readonly name: string }
   readonly triggerer: { readonly id: string; readonly name: string }
   readonly player: { readonly id: string; readonly name: string }
+  readonly playerObject: { readonly id: string; readonly name: string }
+  readonly extra: null
   readonly localFlags: Record<number, boolean>
   readonly counters: [number, number, number, number]
   readonly vars: Record<number, number>
@@ -85,6 +87,14 @@ export interface LiveScriptContext {
     counter(id: number): { readonly kind: 'number-reference'; value: number }
     number(id: number): { readonly kind: 'number-reference'; value: number }
     object(id: number): { readonly kind: 'object-reference'; value: unknown }
+  }
+  localFlag(id: number): { readonly kind: 'number-reference'; value: number }
+  localCounter(id: number): { readonly kind: 'number-reference'; value: number }
+  localNumber(id: number): { readonly kind: 'number-reference'; value: number }
+  localObject(id: number): { readonly kind: 'object-reference'; value: unknown }
+  playerState(selector: number): {
+    flag(id: number): { readonly kind: 'number-reference'; value: number }
+    variable(id: number): { readonly kind: 'number-reference'; value: number }
   }
   number(ref: unknown): number
   object(ref: unknown): unknown
@@ -664,84 +674,95 @@ export class ModuleScriptHost {
     const unwrapObj = (v: unknown): unknown =>
       v && typeof v === 'object' && 'value' in v ? (v as { value: unknown }).value : v
 
+    const sharedNs = {
+      flag(id: number) {
+        return {
+          kind: 'number-reference' as const,
+          get value() {
+            return bridge.getGlobalFlag(id) ? 1 : 0
+          },
+          set value(v: number) {
+            bridge.setGlobalFlag(id, Boolean(v))
+          },
+        }
+      },
+      variable(id: number) {
+        return {
+          kind: 'number-reference' as const,
+          get value() {
+            return bridge.getGlobalVar(id)
+          },
+          set value(v: number) {
+            bridge.setGlobalVar(id, Number(v))
+          },
+        }
+      },
+    }
+    const localNs = {
+      flag(id: number) {
+        return {
+          kind: 'number-reference' as const,
+          get value() {
+            return localFlags![id] ? 1 : 0
+          },
+          set value(v: number) {
+            localFlags![id] = Boolean(v)
+          },
+        }
+      },
+      counter(id: number) {
+        const idx = Math.max(0, Math.min(3, Math.trunc(id))) as 0 | 1 | 2 | 3
+        return {
+          kind: 'number-reference' as const,
+          get value() {
+            return counters![idx]
+          },
+          set value(v: number) {
+            counters![idx] = Number(v)
+          },
+        }
+      },
+      number(id: number) {
+        return {
+          kind: 'number-reference' as const,
+          get value() {
+            return vars[id] ?? 0
+          },
+          set value(v: number) {
+            vars[id] = Number(v)
+          },
+        }
+      },
+      object(id: number) {
+        return {
+          kind: 'object-reference' as const,
+          get value() {
+            return localObjs[id] ?? null
+          },
+          set value(v: unknown) {
+            localObjs[id] = v
+          },
+        }
+      },
+    }
+
+    const playerRef = { id: bridge.actorId, name: 'Player' }
     const ctx: LiveScriptContext = {
       attachee: { id: entityKey, name: attacheeName },
-      triggerer: { id: bridge.actorId, name: 'Player' },
-      player: { id: bridge.actorId, name: 'Player' },
+      triggerer: playerRef,
+      player: playerRef,
+      playerObject: playerRef,
+      extra: null,
       localFlags,
       counters,
       vars,
-      shared: {
-        flag(id: number) {
-          return {
-            kind: 'number-reference',
-            get value() {
-              return bridge.getGlobalFlag(id) ? 1 : 0
-            },
-            set value(v: number) {
-              bridge.setGlobalFlag(id, Boolean(v))
-            },
-          }
-        },
-        variable(id: number) {
-          return {
-            kind: 'number-reference',
-            get value() {
-              return bridge.getGlobalVar(id)
-            },
-            set value(v: number) {
-              bridge.setGlobalVar(id, Number(v))
-            },
-          }
-        },
-      },
-      local: {
-        flag(id: number) {
-          return {
-            kind: 'number-reference',
-            get value() {
-              return localFlags![id] ? 1 : 0
-            },
-            set value(v: number) {
-              localFlags![id] = Boolean(v)
-            },
-          }
-        },
-        counter(id: number) {
-          const idx = Math.max(0, Math.min(3, Math.trunc(id))) as 0 | 1 | 2 | 3
-          return {
-            kind: 'number-reference',
-            get value() {
-              return counters![idx]
-            },
-            set value(v: number) {
-              counters![idx] = Number(v)
-            },
-          }
-        },
-        number(id: number) {
-          return {
-            kind: 'number-reference',
-            get value() {
-              return vars[id] ?? 0
-            },
-            set value(v: number) {
-              vars[id] = Number(v)
-            },
-          }
-        },
-        object(id: number) {
-          return {
-            kind: 'object-reference',
-            get value() {
-              return localObjs[id] ?? null
-            },
-            set value(v: unknown) {
-              localObjs[id] = v
-            },
-          }
-        },
-      },
+      shared: sharedNs,
+      local: localNs,
+      localFlag: id => localNs.flag(id),
+      localCounter: id => localNs.counter(id),
+      localNumber: id => localNs.number(id),
+      localObject: id => localNs.object(id),
+      playerState: () => sharedNs,
       number: unwrapNum,
       object: unwrapObj,
       at(line, op, opcode) {

@@ -2257,6 +2257,7 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
     readonly target: number
     readonly effects?: string
     readonly barter?: boolean
+    readonly newspaper?: boolean
     readonly healService?: boolean
     readonly identifyService?: boolean
   }[]
@@ -2395,6 +2396,7 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
     target: number
     effects?: string
     barter?: boolean
+    newspaper?: boolean
     healService?: boolean
     identifyService?: boolean
   }[] = []
@@ -2443,7 +2445,8 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
       }
       continue
     }
-    const isBarter = /^B:?$/i.test(rawOptText) || /^P:?$/i.test(rawOptText)
+    const isNewspaper = /^P:?$/i.test(rawOptText)
+    const isBarter = /^B:?$/i.test(rawOptText)
     const isHealService = /^H:?$/i.test(rawOptText)
     const isIdentifyService = /^I:?$/i.test(rawOptText)
     const text = /^E:?$/i.test(rawOptText)
@@ -2499,6 +2502,7 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
       target: rec.target,
       ...(rec.effects ? { effects: rec.effects } : {}),
       ...(isBarter ? { barter: true } : {}),
+      ...(isNewspaper ? { newspaper: true } : {}),
       ...(isHealService ? { healService: true } : {}),
       ...(isIdentifyService ? { identifyService: true } : {}),
     })

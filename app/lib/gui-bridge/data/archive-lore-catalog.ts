@@ -675,7 +675,11 @@ export function resolveRetailCritterXp(
 
 function stripNewspaperFormatPrefix(raw: string): string {
   // Retail `gamenewspaper.mes` prefixes rows with layout codes like `492c ` or `483l `
-  return raw.replace(/^\d{3}[a-z]\s+/i, '').trim()
+  // and wraps section headings in `_ ... _` underline markers.
+  return raw
+    .replace(/^\d{3}[a-z]\s+/i, '')
+    .replace(/^_\s+(.+?)\s+_$/s, '$1')
+    .trim()
 }
 
 /**
