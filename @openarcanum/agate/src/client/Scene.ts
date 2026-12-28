@@ -1,4 +1,4 @@
-import type { Application, Container, Renderer as PixiAppRenderer } from 'pixi.js'
+import type { Application, Container, Renderer as PixiAppRenderer, Texture } from 'pixi.js'
 import { rendererProfile } from '../shared/profiler/runtime'
 import type { AssetDescriptor, AssetTarget } from '../shared/assets/AssetLoader'
 import type Projector from './isometric/Projector'
@@ -223,6 +223,23 @@ export default class Scene {
   private roofOcclusionWorld: GameWorld | null = null
   private authorityObjectLighting = false
   private authoritativeAmbient = false
+  private dynamicWorldLighting = false
+  private currentWorldHour = 10
+  private currentWorldMinute = 0
+  private currentWorldWeather: AtmosphereWeatherKind = 'clear'
+  private currentWorldUnderground = false
+  private lastWorldClockLightingKey = ''
+  private cachedRadialLightTexture: Texture | null = null
+  private dynamicLights: Array<{
+    readonly handle: Light
+    readonly mode: 'outdoor' | 'indoor' | 'night-lamp' | 'always-on'
+    readonly baseRgb: readonly [number, number, number]
+    readonly dark: boolean
+    readonly flameSprite?: Sprite
+    readonly location: readonly [number, number]
+    readonly offset: readonly [number, number]
+    enabled: boolean
+  }> = []
   private positionPresentationOwned = false
   private positionCameraAnchor: Readonly<{ mapId: string; location: readonly [number, number] }> | null = null
 
@@ -1012,6 +1029,9 @@ export default class Scene {
       this.activeMap === map && this.lightLayer?.dualAmbient ? this.lastDualAmbientPair : undefined
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
+    this.dynamicLights = []
+    this.dynamicWorldLighting = false
+    this.lastWorldClockLightingKey = ''
     this.activeMap = map
     if (!map.rootGroup || map.rootGroup.destroyed) {
       map.rootGroup = this.newGroup()
@@ -1257,6 +1277,9 @@ export default class Scene {
     player?.visual?.classes.current?.sprite?.iso.removeFromParent()
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
+    this.dynamicLights = []
+    this.dynamicWorldLighting = false
+    this.lastWorldClockLightingKey = ''
     this.lastDualAmbientPair = undefined
     this.groundAtlasManager?.syncLighting(null)
     const loadedSectors = (map as unknown as { loadedSectors?: Map<string, Sector> }).loadedSectors
@@ -1309,7 +1332,10 @@ export default class Scene {
     // Only use recovered, verified constant ambient data. Older archives have
     // neither valid Light ART descriptors nor an ambient scheme.
     const lighting = map.lighting as { constant?: boolean; outdoor: unknown; indoor: unknown } | null
-    if (lighting?.constant !== true) return
+    if (lighting?.constant !== true) {
+      await this.setupDynamicWorldLighting(map, sectors)
+      return
+    }
     const environments = new Set<boolean | undefined>()
     for (const sector of sectors) {
       sector.inspectTiles((input: unknown) => {
@@ -1319,9 +1345,15 @@ export default class Scene {
       })
     }
     // One filter can model one ambient environment. Mixed maps need separate
-    // indoor/outdoor light buffers; leave them unlit rather than tinting them
-    // with the wrong ambient or guessing which roof/wall they belong to.
-    if (environments.size !== 1 || ![true, false].includes([...environments][0]!)) return
+    // indoor/outdoor light buffers; use dual-ambient dynamic lighting when the map
+    // declares a retail light scheme, otherwise preserve strict legacy behavior.
+    if (environments.size !== 1 || ![true, false].includes([...environments][0]!)) {
+      const hasLightScheme = Boolean((map as unknown as { mapInfo?: { lightScheme?: number } }).mapInfo?.lightScheme)
+      if (hasLightScheme) {
+        await this.setupDynamicWorldLighting(map, sectors)
+      }
+      return
+    }
     const ambient = lightRGB(environments.has(true) ? lighting.outdoor : lighting.indoor)
     const outdoor = lightRGB(lighting.outdoor)
     this.lightLayer?.destroy()
@@ -1394,10 +1426,408 @@ export default class Scene {
   private objectLightEnvironment(entity: Entity): LightEnvironment {
     const map = this.activeMap,
       location = entity.base.location
-    if (!map || entity.map !== map) throw new Error('Object lighting requires the active ground map')
+    if (!map || entity.map !== map) {
+      if (this.dynamicWorldLighting && !this.authoritativeAmbient) return 'outdoor'
+      throw new Error('Object lighting requires the active ground map')
+    }
     const tile = map.getTile(location.x, location.y)
-    if (typeof tile?.outdoor !== 'boolean') throw new Error('Object lighting requires a known ground tile environment')
+    if (typeof tile?.outdoor !== 'boolean') {
+      if (this.dynamicWorldLighting && !this.authoritativeAmbient) return 'outdoor'
+      throw new Error('Object lighting requires a known ground tile environment')
+    }
     return tile.outdoor ? 'outdoor' : 'indoor'
+  }
+
+  /**
+   * Retail Arcanum 1.0.7.4 `Rules/Lighting Default.mes` 24-hour ambient color table
+   * with smooth per-minute linear interpolation and subtle weather modulation.
+   */
+  private evaluateRetailAmbientRgb(
+    hour: number,
+    minute: number,
+    isUnderground: boolean,
+    weather: AtmosphereWeatherKind,
+  ): {
+    readonly outdoor: readonly [number, number, number]
+    readonly indoor: readonly [number, number, number]
+  } {
+    if (isUnderground) {
+      return {
+        outdoor: [78, 82, 98],
+        indoor: [78, 82, 98],
+      }
+    }
+    // Exact keyframes from retail Arcanum 1.0.7.4 Rules/Lighting Default.mes:
+    //   00:00..04:00 = (74, 80, 98)   [Night]
+    //   06:00        = (213, 182, 222) [Dawn]
+    //   09:00        = (255, 255, 246) [Morning]
+    //   12:00        = (255, 255, 255) [Noon]
+    //   15:00        = (255, 255, 246) [Afternoon]
+    //   18:00        = (246, 186, 148) [Dusk]
+    //   20:00..23:00 = (74, 80, 98)   [Night]
+    const keyframes: ReadonlyArray<readonly [number, number, number, number]> = [
+      [0, 74, 80, 98],
+      [4, 74, 80, 98],
+      [6, 213, 182, 222],
+      [9, 255, 255, 246],
+      [12, 255, 255, 255],
+      [15, 255, 255, 246],
+      [18, 246, 186, 148],
+      [20, 74, 80, 98],
+      [24, 74, 80, 98],
+    ]
+    const frac = (((hour % 24) + 24) % 24) + Math.max(0, Math.min(59, minute)) / 60
+    let k0 = keyframes[0]!
+    let k1 = keyframes[keyframes.length - 1]!
+    for (let i = 0; i < keyframes.length - 1; i++) {
+      if (frac >= keyframes[i]![0] && frac <= keyframes[i + 1]![0]) {
+        k0 = keyframes[i]!
+        k1 = keyframes[i + 1]!
+        break
+      }
+    }
+    const span = Math.max(0.0001, k1[0] - k0[0])
+    const t = Math.max(0, Math.min(1, (frac - k0[0]) / span))
+    let r = Math.round(k0[1] + (k1[1] - k0[1]) * t)
+    let g = Math.round(k0[2] + (k1[2] - k0[2]) * t)
+    let b = Math.round(k0[3] + (k1[3] - k0[3]) * t)
+
+    // Subtle weather tint modulation for overcast / rain / storm / fog
+    if (weather === 'overcast') {
+      r = Math.round(r * 0.88)
+      g = Math.round(g * 0.9)
+      b = Math.round(Math.min(255, b * 0.95))
+    } else if (weather === 'rain') {
+      r = Math.round(r * 0.82)
+      g = Math.round(g * 0.86)
+      b = Math.round(Math.min(255, b * 0.96))
+    } else if (weather === 'storm') {
+      r = Math.round(r * 0.68)
+      g = Math.round(g * 0.74)
+      b = Math.round(Math.min(255, b * 0.88))
+    } else if (weather === 'fog') {
+      r = Math.round(r * 0.9 + 14)
+      g = Math.round(g * 0.92 + 16)
+      b = Math.round(Math.min(255, b * 0.95 + 18))
+    }
+
+    const clamp = (n: number) => Math.max(0, Math.min(255, n))
+    return {
+      outdoor: [clamp(r), clamp(g), clamp(b)],
+      indoor: [108, 108, 118],
+    }
+  }
+
+  private getRadialLightTexture(): Texture | null {
+    if (this.cachedRadialLightTexture && !this.cachedRadialLightTexture.destroyed) {
+      return this.cachedRadialLightTexture
+    }
+    if (typeof document === 'undefined') return null
+    const size = 256
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    const half = size / 2
+    const grad = ctx.createRadialGradient(half, half, 4, half, half, half)
+    grad.addColorStop(0, 'rgba(255, 255, 255, 1.0)')
+    grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.65)')
+    grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.22)')
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0.0)')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, size, size)
+    const tex = PIXI.Texture.from(canvas)
+    this.cachedRadialLightTexture = tex
+    return tex
+  }
+
+  private async setupDynamicWorldLighting(map: GameMap, sectors: Sector[]): Promise<void> {
+    if (this.authoritativeAmbient || this.activeMap !== map || !map.tileGroup) return
+    const mapId = String((map as unknown as { id?: string }).id ?? '')
+    const hasLightScheme = Boolean((map as unknown as { mapInfo?: { lightScheme?: number } }).mapInfo?.lightScheme)
+    const isRetailWorld = hasLightScheme || mapId === 'Arcanum1-024-fixed' || map.width * map.height > 64
+    if (!isRetailWorld) return
+
+    const { outdoor, indoor } = this.evaluateRetailAmbientRgb(
+      this.currentWorldHour,
+      this.currentWorldMinute,
+      this.currentWorldUnderground,
+      this.currentWorldWeather,
+    )
+    const pair: LightProjectionAmbient = {
+      outdoor: (outdoor[0] << 16) | (outdoor[1] << 8) | outdoor[2],
+      indoor: (indoor[0] << 16) | (indoor[1] << 8) | indoor[2],
+    }
+
+    this.lightLayer?.destroy()
+    this.lightLayer = null
+    this.dynamicLights = []
+
+    const instancedFloor = this.useInstancedGroundFloor()
+    const targets = instancedFloor ? [] : map.tileGroup.children.flatMap(group => [...createFloorLightRuns(group)])
+    const layer = new LightLayer({
+      renderer: this.pixi.renderer,
+      viewport: this.renderer.viewport,
+      ambient: [...outdoor],
+      indoorAmbient: [...indoor],
+    })
+    for (const run of targets) {
+      if (run.outdoor !== undefined) layer.addTarget(run.target, run.outdoor ? 'outdoor' : 'indoor')
+    }
+    if (this.roofLayer?.container && !this.roofLayer.container.destroyed) {
+      layer.addOutdoorAmbientTarget(this.roofLayer.container)
+    }
+    this.lightLayer = layer
+    this.dynamicWorldLighting = true
+    this.lastDualAmbientPair = pair
+    for (const { entity, sprite } of this.roofLayer.objects.values()) {
+      this.applyEntityLighting(entity, sprite)
+    }
+
+    const nightLampsOn = this.currentWorldUnderground || this.currentWorldHour >= 18 || this.currentWorldHour < 7
+    const radialTex = this.getRadialLightTexture()
+    const seenPositions = new Set<string>()
+    const MAX_DYNAMIC_LIGHTS = 128
+
+    // 1. Sector static lights (from Sector.json)
+    if (radialTex && !this.authorityObjectLighting) {
+      for (const sector of sectors) {
+        if (this.dynamicLights.length >= MAX_DYNAMIC_LIGHTS) break
+        for (const light of (sector.lights || []) as unknown as MapLight[]) {
+          if (this.dynamicLights.length >= MAX_DYNAMIC_LIGHTS) break
+          const flags = typeof light.flags === 'number' ? light.flags : 0
+          if ((flags & 0x01) !== 0) continue // off
+          if ((flags & 0x02) !== 0) continue // dark shadow mask
+          const loc = light.location as { x?: number; y?: number } | [number, number] | undefined
+          const lx = Array.isArray(loc) ? Number(loc[0] ?? 0) : Number(loc?.x ?? 0)
+          const ly = Array.isArray(loc) ? Number(loc[1] ?? 0) : Number(loc?.y ?? 0)
+          if (!Number.isFinite(lx) || !Number.isFinite(ly)) continue
+          const posKey = `${Math.round(lx)},${Math.round(ly)}`
+          if (seenPositions.has(posKey)) continue
+          seenPositions.add(posKey)
+
+          const off = light.offset as { x?: number; y?: number } | [number, number] | undefined
+          const ox = Array.isArray(off) ? Number(off[0] ?? 0) : Number(off?.x ?? 0)
+          const oy = Array.isArray(off) ? Number(off[1] ?? 0) : Number(off?.y ?? 0)
+          const tile = map.getTile(Math.round(lx), Math.round(ly))
+          const isOutdoorTile = tile?.outdoor !== false
+
+          const mode: 'outdoor' | 'indoor' | 'night-lamp' | 'always-on' =
+            (flags & 0x10) !== 0
+              ? 'outdoor'
+              : (flags & 0x08) !== 0
+                ? 'indoor'
+                : isOutdoorTile
+                  ? 'night-lamp'
+                  : 'always-on'
+          const rawRgb =
+            Array.isArray(light.rgb) && light.rgb.length >= 3
+              ? ([Number(light.rgb[0]) || 255, Number(light.rgb[1]) || 210, Number(light.rgb[2]) || 130] as const)
+              : ([255, 204, 128] as const)
+          const activeRgb = mode === 'outdoor' ? outdoor : mode === 'indoor' ? indoor : rawRgb
+          const enabled = mode === 'night-lamp' ? nightLampsOn : true
+
+          try {
+            const handle = layer.createLight(
+              {
+                location: [lx, ly],
+                offset: [ox, oy],
+                rgb: [...activeRgb],
+                enabled,
+                dark: false,
+              },
+              radialTex,
+              { x: 128, y: 128 },
+            )
+            this.dynamicLights.push({
+              handle,
+              mode,
+              baseRgb: rawRgb,
+              dark: false,
+              location: [lx, ly],
+              offset: [ox, oy],
+              enabled,
+            })
+          } catch {
+            // Skip malformed light coordinates safely
+          }
+        }
+      }
+    }
+
+    // 2. Scenery street lamps, hanging lanterns, torches, campfires & candles
+    if (radialTex && !this.authorityObjectLighting) {
+      const entities = this.client.world?.entityManager?.entities
+      if (entities) {
+        for (const ent of entities.values()) {
+          if (this.dynamicLights.length >= MAX_DYNAMIC_LIGHTS) break
+          if (ent.map !== map || String(ent.base?.type) !== 'Scenery') continue
+          const cur = ent.visual?.classes?.current as { resourcePath?: string; sprite?: Sprite } | undefined
+          const rp = String(cur?.resourcePath ?? '')
+          const vLight = (ent.visual as unknown as { light?: { flags?: number; aid?: number; color?: number } })?.light
+          const vFlags = vLight?.flags ?? 0
+          if ((vFlags & 0x02) !== 0) continue // skip tree shadows (dark flag)
+
+          const isStreetLampOrLantern = /StreetLamp|LanternHang|LanternBarrel|lamp1p|TorchFlame|Glow001/i.test(rp)
+          const isAlwaysFire = /CampFire|CandleStand|Brazier|FirePit/i.test(rp)
+          const isFlameOverlay = /TorchFlame|lamp1p_light|lamp1p-low-glow|Glow001/i.test(rp)
+          if (!isStreetLampOrLantern && !isAlwaysFire) continue
+
+          const loc = ent.base?.location
+          if (!loc || !Number.isFinite(loc.x) || !Number.isFinite(loc.y)) continue
+          const posKey = `${Math.round(loc.x)},${Math.round(loc.y)}`
+          const tile = map.getTile(Math.round(loc.x), Math.round(loc.y))
+          const isOutdoorTile = tile?.outdoor !== false
+          const mode: 'night-lamp' | 'always-on' = isAlwaysFire || !isOutdoorTile ? 'always-on' : 'night-lamp'
+          const enabled = mode === 'night-lamp' ? nightLampsOn : true
+
+          if (isFlameOverlay && cur?.sprite?.iso && !cur.sprite.iso.destroyed) {
+            cur.sprite.iso.visible = enabled
+          }
+          if (seenPositions.has(posKey)) continue
+          seenPositions.add(posKey)
+
+          const colorInt =
+            typeof vLight?.color === 'number' && vLight.color > 0 && vLight.color <= 0xffffff ? vLight.color : 0xffc878
+          const baseRgb: readonly [number, number, number] = [
+            (colorInt >> 16) & 255,
+            (colorInt >> 8) & 255,
+            colorInt & 255,
+          ]
+
+          try {
+            const handle = layer.createLight(
+              {
+                location: [loc.x, loc.y],
+                offset: [0, -32],
+                rgb: [...baseRgb],
+                enabled,
+                dark: false,
+              },
+              radialTex,
+              { x: 128, y: 128 },
+            )
+            this.dynamicLights.push({
+              handle,
+              mode,
+              baseRgb,
+              dark: false,
+              flameSprite: isFlameOverlay ? cur?.sprite : undefined,
+              location: [loc.x, loc.y],
+              offset: [0, -32],
+              enabled,
+            })
+          } catch {
+            // Skip malformed scenery light
+          }
+        }
+      }
+    }
+
+    layer.update()
+    this.syncInstancedGroundLighting()
+  }
+
+  /**
+   * Synchronizes the active map's dual-ambient WebGPU `LightLayer` and hourly street lamps / torches
+   * with the authoritative world clock (`hour`, `minute`) and active outdoor weather.
+   */
+  syncWorldClockLighting(options: {
+    readonly hour: number
+    readonly minute: number
+    readonly weather?: AtmosphereWeatherKind
+    readonly isUnderground?: boolean
+  }): void {
+    const hour = ((Math.trunc(options.hour) % 24) + 24) % 24
+    const minute = Math.max(0, Math.min(59, Math.trunc(options.minute)))
+    const weather: AtmosphereWeatherKind = options.weather ?? 'clear'
+    const isUnderground = Boolean(options.isUnderground)
+
+    this.currentWorldHour = hour
+    this.currentWorldMinute = minute
+    this.currentWorldWeather = weather
+    this.currentWorldUnderground = isUnderground
+
+    if (this.authoritativeAmbient) return
+    const key = `${hour}:${minute}:${weather}:${isUnderground ? 1 : 0}:${this.dynamicLights.length}`
+    if (key === this.lastWorldClockLightingKey && this.lightLayer && !this.lightLayer.destroyed) return
+    this.lastWorldClockLightingKey = key
+
+    if (!this.lightLayer && this.activeMap) {
+      void this.setupDynamicWorldLighting(this.activeMap, this.activeMap.getActiveSectors())
+      return
+    }
+    if (!this.lightLayer || this.lightLayer.destroyed) return
+
+    const { outdoor, indoor } = this.evaluateRetailAmbientRgb(hour, minute, isUnderground, weather)
+    const outdoorPacked = (outdoor[0] << 16) | (outdoor[1] << 8) | outdoor[2]
+    const indoorPacked = (indoor[0] << 16) | (indoor[1] << 8) | indoor[2]
+    if (this.lightLayer.dualAmbient) {
+      this.lightLayer.setAmbientPair({ outdoor: outdoorPacked, indoor: indoorPacked })
+      this.lastDualAmbientPair = { outdoor: outdoorPacked, indoor: indoorPacked }
+    } else {
+      this.lightLayer.setAmbient([...outdoor])
+    }
+
+    const nightLampsOn = isUnderground || hour >= 18 || hour < 7
+    for (const entry of this.dynamicLights) {
+      const nextEnabled = entry.mode === 'night-lamp' ? nightLampsOn : true
+      const nextRgb = entry.mode === 'outdoor' ? outdoor : entry.mode === 'indoor' ? indoor : entry.baseRgb
+      if (entry.flameSprite?.iso && !entry.flameSprite.iso.destroyed) {
+        entry.flameSprite.iso.visible = nextEnabled
+      }
+      if (nextEnabled !== entry.enabled || entry.mode === 'outdoor' || entry.mode === 'indoor') {
+        entry.enabled = nextEnabled
+        try {
+          entry.handle.update({
+            location: [...entry.location],
+            offset: [...entry.offset],
+            rgb: [...nextRgb],
+            enabled: nextEnabled,
+            dark: entry.dark,
+          })
+        } catch {
+          // Light handle retired on sector unload
+        }
+      }
+    }
+
+    this.lightLayer.update()
+    this.syncInstancedGroundLighting()
+  }
+
+  getDynamicLightingDiagnostics(): {
+    readonly active: boolean
+    readonly hour: number
+    readonly minute: number
+    readonly weather: AtmosphereWeatherKind
+    readonly outdoorRgb: readonly [number, number, number]
+    readonly indoorRgb: readonly [number, number, number]
+    readonly nightLampsOn: boolean
+    readonly totalDynamicLights: number
+    readonly nightLampCount: number
+    readonly lampsLitCount: number
+  } {
+    const { outdoor, indoor } = this.evaluateRetailAmbientRgb(
+      this.currentWorldHour,
+      this.currentWorldMinute,
+      this.currentWorldUnderground,
+      this.currentWorldWeather,
+    )
+    const nightLamps = this.dynamicLights.filter(l => l.mode === 'night-lamp')
+    return {
+      active: Boolean(this.lightLayer && !this.lightLayer.destroyed && this.dynamicWorldLighting),
+      hour: this.currentWorldHour,
+      minute: this.currentWorldMinute,
+      weather: this.currentWorldWeather,
+      outdoorRgb: outdoor,
+      indoorRgb: indoor,
+      nightLampsOn: this.currentWorldUnderground || this.currentWorldHour >= 18 || this.currentWorldHour < 7,
+      totalDynamicLights: this.dynamicLights.length,
+      nightLampCount: nightLamps.length,
+      lampsLitCount: this.dynamicLights.filter(l => l.enabled).length,
+    }
   }
 
   applyEntityLighting(entity: Entity, sprite: Sprite) {

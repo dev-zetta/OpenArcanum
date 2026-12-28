@@ -555,6 +555,8 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
     hostParent.appendChild(layer)
   }
   const hour = snap?.worldClock.hour ?? 10
+  const minute = snap?.worldClock.minute ?? 0
+  const day = snap?.worldClock.day ?? 1
   const mapId = String((b.client as unknown as { map?: { id?: string } }).map?.id ?? '')
   const isUnderground =
     mapId !== '' &&
@@ -571,6 +573,7 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
           : 'night'
   if (layer.getAttribute('data-daynight-phase') !== phase) {
     layer.setAttribute('data-daynight-phase', phase)
+    b.syncAreaSoundScheme()
   }
   const hourStr = String(hour)
   if (layer.getAttribute('data-clock-hour') !== hourStr) {
@@ -590,18 +593,38 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
     weatherLayer.className = 'oa-weather-layer'
     hostParent.appendChild(weatherLayer)
   }
-  const weather = b.currentWeather ?? 'clear'
+  // Natural outdoor weather progression across 4-hour blocks when not explicitly overridden
+  const weatherSlot = ((day - 1) * 6 + Math.floor(hour / 4)) % 12
+  const autoWeather: 'clear' | 'overcast' | 'rain' | 'storm' | 'fog' = isUnderground
+    ? 'clear'
+    : weatherSlot === 2
+      ? 'fog'
+      : weatherSlot === 5
+        ? 'overcast'
+        : weatherSlot === 8
+          ? 'rain'
+          : weatherSlot === 11
+            ? 'overcast'
+            : 'clear'
+  const weather = b.currentWeather !== 'clear' ? b.currentWeather : autoWeather
   if (weatherLayer.getAttribute('data-weather') !== weather) {
     weatherLayer.setAttribute('data-weather', weather)
   }
 
-  // Drive the native WebGPU (WGSL) / WebGL2 (GLSL) Weather & Atmosphere GPU shader
+  // Drive BOTH the native WebGPU dual-ambient LightLayer (retail Lighting Default.mes RGB +
+  // hourly street lamps/torches) AND the Weather & Atmosphere GPU shader overlay.
   try {
     const sceneAny = (
       b.client as unknown as {
         scene?: {
           pixi?: { screen?: { width: number; height: number } }
           renderer?: { viewport?: { toScreen?: (x: number, y: number) => { x: number; y: number } } }
+          syncWorldClockLighting?: (opts: {
+            hour: number
+            minute: number
+            weather?: 'clear' | 'overcast' | 'rain' | 'storm' | 'fog'
+            isUnderground?: boolean
+          }) => void
           ensureWeatherOverlay?: () => {
             configure: (opts: {
               phase: 'dawn' | 'day' | 'dusk' | 'night' | 'dungeon'
@@ -617,6 +640,12 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
         player?: { base?: { location?: { x?: number; y?: number } } }
       }
     ).scene
+    sceneAny?.syncWorldClockLighting?.({
+      hour,
+      minute,
+      weather,
+      isUnderground,
+    })
     const overlay = sceneAny?.ensureWeatherOverlay?.()
     if (overlay) {
       const scrW = sceneAny?.pixi?.screen?.width ?? window.innerWidth

@@ -170,16 +170,31 @@ async function runPass1Behavioral(): Promise<void> {
       if (e.type === 'Npc' && e.id && e.tile) npcTiles0.set(e.id, e.tile)
     }
 
-    // Wait 4.5s: verify closed doors STAY closed (not auto-opened) AND waypoint NPCs move!
-    await wait(4500)
+    // Wait 5.5s: verify closed doors STAY closed (not auto-opened), waypoint NPCs move,
+    // AND the real-time world clock advances at least 1 game minute!
+    const calBefore = (sh0.rendererState as { calendar?: { day?: number; hour?: number; minute?: number } } | undefined)
+      ?.calendar
+    const minsBefore = ((calBefore?.day ?? 1) * 1440) + ((calBefore?.hour ?? 0) * 60) + (calBefore?.minute ?? 0)
+    await wait(5500)
     const sh1 = await getStatus()
+    const calAfter = (sh1.rendererState as { calendar?: { day?: number; hour?: number; minute?: number } } | undefined)
+      ?.calendar
+    const minsAfter = ((calAfter?.day ?? 1) * 1440) + ((calAfter?.hour ?? 0) * 60) + (calAfter?.minute ?? 0)
+    assert.ok(
+      minsAfter > minsBefore,
+      `Expected real-time world clock to advance over 5.5s (before=${JSON.stringify(calBefore)}, after=${JSON.stringify(calAfter)})`,
+    )
+    console.log(
+      `[invariants]   OK: Real-time world clock advanced (${calBefore?.hour}:${String(calBefore?.minute ?? 0).padStart(2, '0')} -> ${calAfter?.hour}:${String(calAfter?.minute ?? 0).padStart(2, '0')})`,
+    )
+
     const portals = sh1.rendererState?.renderer?.worldInvariants?.portals
     assert.ok(portals && portals.total > 0, 'Expected streamed Portal doors in Shrouded Hills')
     assert.ok(
       portals.closed >= Math.ceil(portals.total * 0.75),
-      `Expected most Shrouded Hills doors to remain closed on frame 0 after 4.5s (closed=${portals.closed}, open=${portals.open}, total=${portals.total})`,
+      `Expected most Shrouded Hills doors to remain closed on frame 0 after 5.5s (closed=${portals.closed}, open=${portals.open}, total=${portals.total})`,
     )
-    console.log(`[invariants]   OK: Streamed doors remained closed (${portals.closed}/${portals.total} closed after 4.5s)`)
+    console.log(`[invariants]   OK: Streamed doors remained closed (${portals.closed}/${portals.total} closed after 5.5s)`)
 
     let movedNpcs = 0
     const sampleAfter: string[] = []
@@ -195,18 +210,50 @@ async function runPass1Behavioral(): Promise<void> {
     const fm = (sh1.rendererState as { followerMotion?: { samples?: number; walkFrames?: number } } | undefined)?.followerMotion
     assert.ok(
       movedNpcs >= 2 || (fm?.walkFrames ?? 0) >= 5,
-      `Expected >=2 waypoint NPCs in Shrouded Hills to move over 4.5s (moved=${movedNpcs}, tracked0=${npcTiles0.size}, followerMotion=${JSON.stringify(fm)}, sample=${sampleAfter.join(' | ')})`,
+      `Expected >=2 waypoint NPCs in Shrouded Hills to move over 5.5s (moved=${movedNpcs}, tracked0=${npcTiles0.size}, followerMotion=${JSON.stringify(fm)}, sample=${sampleAfter.join(' | ')})`,
     )
     console.log(`[invariants]   OK: NPC waypoint patrols active (moved=${movedNpcs}, walkFrames=${fm?.walkFrames ?? 0}, ${sampleAfter.slice(0, 3).join(' | ')})`)
 
-    // Verify unlocked door toggles open cleanly
+    // Verify unlocked door AND LockedNight shop door both open cleanly during daytime (FUN_00441d40)
     const innDoorId = 'static-b89ac203af28a701a648f7305fe2e6d7a9c5ffb555752e02bdba06ef168dd432'
     const openRes = (await callPlaytestApi('POST', '/interact', { targetId: innDoorId })) as {
       interactResult?: { ok?: boolean; action?: string }
     }
     assert.equal(openRes.interactResult?.ok, true, `Expected unlocked Inn door to open: ${JSON.stringify(openRes.interactResult)}`)
     assert.equal(openRes.interactResult?.action, 'open-door')
+
+    const dayShopDoorId = 'static-5becf9c3a9c5f857150b59b5f4c681b6d2d8d1ef5d9512f741e60225b88d34c3.json'
+    const shopDayRes = (await callPlaytestApi('POST', '/interact', { targetId: dayShopDoorId })) as {
+      interactResult?: { ok?: boolean; action?: string }
+    }
+    assert.equal(
+      shopDayRes.interactResult?.ok,
+      true,
+      `Expected LockedNight shop door to open during daytime: ${JSON.stringify(shopDayRes.interactResult)}`,
+    )
+    assert.equal(shopDayRes.interactResult?.action, 'open-door')
     await callPlaytestApi('POST', '/screenshot', { outDir: OUT_DIR, filename: 'shrouded-hills-1x.png' })
+
+    // Advance to night (22:00+) and verify dayNightPhase === 'night' AND LockedNight door locks
+    await callPlaytestApi('POST', '/rest', { kind: 'until-evening' })
+    await callPlaytestApi('POST', '/rest', { kind: '1-hour' })
+    await callPlaytestApi('POST', '/rest', { kind: '1-hour' })
+    await callPlaytestApi('POST', '/rest', { kind: '1-hour' })
+    await wait(600)
+    const nightSt = await getStatus()
+    const nightPhase = (nightSt.rendererState as { dayNightPhase?: string } | undefined)?.dayNightPhase
+    assert.equal(nightPhase, 'night', `Expected dayNightPhase === 'night' after resting to 22:00+ (got ${nightPhase})`)
+    const nightShopDoorId = 'static-fab69f982d393a38fe544743635456235e27b1a317a071b4126e2206d4fa03a1.json'
+    const shopNightRes = (await callPlaytestApi('POST', '/interact', { targetId: nightShopDoorId })) as {
+      interactResult?: { ok?: boolean; action?: string }
+    }
+    assert.equal(
+      shopNightRes.interactResult?.ok,
+      false,
+      `Expected LockedNight shop door to lock at night: ${JSON.stringify(shopNightRes.interactResult)}`,
+    )
+    assert.equal(shopNightRes.interactResult?.action, 'door-locked')
+    console.log('[invariants]   OK: Day/Night lighting phase & LockedNight door schedule verified (open by day, locked at night)')
 
     const finalSt = await getStatus()
     assert.equal(

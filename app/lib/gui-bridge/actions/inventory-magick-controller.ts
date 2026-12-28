@@ -2409,23 +2409,38 @@ export function checkWorldEntityLock(
   if (hasEntityFlag(lockFlags, 'NeverLocked') || hasEntityFlag(lockFlags, 'Busted')) {
     return { locked: false }
   }
-  const snapTime = b.controller.viewModel.snapshot as { time?: { hour?: number }; clock?: { hour?: number } } | null
-  const hour = snapTime?.time?.hour ?? snapTime?.clock?.hour ?? 12
-  const timedLocked =
-    (hasEntityFlag(lockFlags, 'LockedNight') && (hour >= 20 || hour < 6)) ||
-    (hasEntityFlag(lockFlags, 'LockedDay') && hour >= 6 && hour < 20)
-  const isLocked =
-    b.jammedWorldLockIds.has(sourceId) ||
-    hasEntityFlag(lockFlags, 'Locked') ||
-    hasEntityFlag(lockFlags, 'AlwaysLocked') ||
-    hasEntityFlag(lockFlags, 'Jammed') ||
-    hasEntityFlag(lockFlags, 'MagicallyHeld') ||
-    timedLocked
-  if (!isLocked) return { locked: false }
-
+  const snapTime = b.controller.viewModel.snapshot as {
+    worldClock?: { hour?: number }
+    time?: { hour?: number }
+    clock?: { hour?: number }
+  } | null
+  const hour = snapTime?.worldClock?.hour ?? snapTime?.time?.hour ?? snapTime?.clock?.hour ?? 10
   const isJammed = b.jammedWorldLockIds.has(sourceId) || hasEntityFlag(lockFlags, 'Jammed')
   const isMagicallyHeld = hasEntityFlag(lockFlags, 'MagicallyHeld')
-  if (!isJammed && !isMagicallyHeld && !hasEntityFlag(lockFlags, 'AlwaysLocked')) {
+  const isAlwaysLocked = hasEntityFlag(lockFlags, 'AlwaysLocked')
+  // Retail Arcanum.exe 1.0.7.4 FUN_00441d40 (object_locked_get):
+  //   - Busted (0x80) and NeverLocked (0x08) override Locked -> unlocked
+  //   - LockedDay (0x20): unlocked when hour < 7 || hour > 21 (locked 07:00..21:59)
+  //   - LockedNight (0x40): unlocked when 7 <= hour <= 21 (locked 22:00..06:59)
+  //   - Otherwise locked iff Locked (0x01) is set
+  const hasLockedDay = hasEntityFlag(lockFlags, 'LockedDay')
+  const hasLockedNight = hasEntityFlag(lockFlags, 'LockedNight')
+  const hasLockedFlag = hasEntityFlag(lockFlags, 'Locked')
+  if (!isJammed && !isMagicallyHeld && !isAlwaysLocked) {
+    if (hasLockedDay && (hour < 7 || hour > 21)) {
+      return { locked: false }
+    }
+    if (hasLockedNight && hour >= 7 && hour <= 21) {
+      return { locked: false }
+    }
+  }
+  const timedLocked =
+    (hasLockedNight && (hour >= 22 || hour < 7)) ||
+    (hasLockedDay && hour >= 7 && hour <= 21)
+  const isLocked = isJammed || isMagicallyHeld || isAlwaysLocked || hasLockedFlag || timedLocked
+  if (!isLocked) return { locked: false }
+
+  if (!isJammed && !isMagicallyHeld && !isAlwaysLocked) {
     const keyId = portalMeta?.keyId ?? containerMeta?.keyId
     const keyring = b.getKeyringItems()
     const dl = displayName.toLowerCase()
@@ -2451,7 +2466,9 @@ export function checkWorldEntityLock(
     ? `${displayName} is magically held shut — cast Unlocking Cantrip or smash it open.`
     : isJammed
       ? `${displayName} lock is jammed — use Unlocking Cantrip or bash it open.`
-      : `${displayName} is locked — use a matching key, Lockpick, Unlocking Cantrip, or Bash.`
+      : hasLockedNight && (hour >= 22 || hour < 7)
+        ? `${displayName} is locked for the night (opens at 07:00) — pick the lock or return during the day.`
+        : `${displayName} is locked — use a matching key, Lockpick, Unlocking Cantrip, or Bash.`
   return { locked: true, reason }
 }
 

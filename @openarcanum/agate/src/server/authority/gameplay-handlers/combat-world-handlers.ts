@@ -1400,7 +1400,12 @@ export function executeCombatWorldCommand(
         typeof raw.travelHoursOverride === 'number' && Number.isFinite(raw.travelHoursOverride)
           ? Math.max(0, Math.round(raw.travelHoursOverride))
           : journey.travelHours
-      rt._worldClock.advanceMinutes(Math.round(effectiveHours * 60))
+      // In singleplayer (1 active player), overland travel advances the world clock.
+      // In multiplayer (>1 connected players), keep the shared server clock continuous
+      // so one player's travel does not warp day/night lighting or shop locks for others.
+      if (ctx.activePlayerIds.length <= 1) {
+        rt._worldClock.advanceMinutes(Math.round(effectiveHours * 60))
+      }
       const hpRecovered =
         typeof raw.hpRecovered === 'number' && Number.isFinite(raw.hpRecovered) ? Math.max(0, Math.round(raw.hpRecovered)) : 0
       const fatigueDelta =
@@ -1839,7 +1844,9 @@ export function executeCombatWorldCommand(
       const ticket = rt._npcAi.bookFastTravel(routeId, actor.gold)
       actor.gold = ticket.remainingGold
       rt._currentOverlandId = ticket.route.toLocationId
-      rt._worldClock.advanceMinutes(ticket.route.travelHours * 60)
+      if (ctx.activePlayerIds.length <= 1) {
+        rt._worldClock.advanceMinutes(ticket.route.travelHours * 60)
+      }
       for (const pid of ctx.activePlayerIds) {
         rt._overland.discoverLocation(pid, ticket.route.toLocationId)
       }

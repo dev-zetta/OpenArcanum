@@ -1029,11 +1029,16 @@ export default class GameplayRuntime {
     }[],
   ): { readonly changed: boolean } {
     let changed = false
-    this._tickAccumMs += Math.max(0, deltaMs)
+    const combatSnap = this._combatScheduler.snapshot()
+    const pausedInTurnBased = combatSnap.active && combatSnap.mode === 'turn-based'
+    if (!pausedInTurnBased) {
+      this._tickAccumMs += Math.max(0, deltaMs)
+    }
     if (this._tickAccumMs >= 5000) {
       const minutes = Math.floor(this._tickAccumMs / 5000)
       this._tickAccumMs -= minutes * 5000
       this._worldClock.advanceMinutes(minutes)
+      if (minutes > 0) changed = true
       const cal = this._worldClock.now()
       for (const actor of this.actorStates.list()) {
         const upkeep = this._magick.tickMaintainedUpkeep(actor.actorId, actor.fatiguePoints)
