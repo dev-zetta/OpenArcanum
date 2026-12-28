@@ -1715,6 +1715,11 @@ export async function moveAuthoritativePlayer(
   } finally {
     self.preparingMovement = false
     self.finishInventoryMovementRequest(movementRequestId)
+    if (self.pendingRetargetDestination && !self.stopped && self.ready) {
+      const queued = self.pendingRetargetDestination
+      self.pendingRetargetDestination = null
+      void self.retargetAuthoritativePlayerMove(queued).catch(() => {})
+    }
   }
 }
 
@@ -1723,7 +1728,10 @@ export async function retargetAuthoritativePlayerMove(
   destination: Location | number[],
 ): Promise<MovementCompletion | null> {
   if (!self.authority) return self.movePlayerTo(destination)
-  if (self.preparingMovement) return null
+  if (self.preparingMovement) {
+    self.pendingRetargetDestination = destination
+    return null
+  }
   const movingActor = self.authorityState?.actors.find(actor => actor.id === self.player?.id)
   if (!self.movement && !isActorMoving(movingActor)) return self.moveAuthoritativePlayer(destination)
   self.assertAuthorityCommandReady({ allowMovementRetarget: true })
@@ -1764,6 +1772,11 @@ export async function retargetAuthoritativePlayerMove(
   } finally {
     self.preparingMovement = false
     self.finishInventoryMovementRequest(movementRequestId)
+    if (self.pendingRetargetDestination && !self.stopped && self.ready) {
+      const queued = self.pendingRetargetDestination
+      self.pendingRetargetDestination = null
+      void self.retargetAuthoritativePlayerMove(queued).catch(() => {})
+    }
   }
 }
 

@@ -1875,7 +1875,7 @@ export function combatIdentity(self: ClientEngine, actor: CombatActor): string {
 export function combatAnimation(self: ClientEngine, 
   actor: CombatActor | undefined,
   moving: boolean,
-  mode: 'walk' | 'run' | 'vault' = 'walk',
+  mode: 'walk' | 'run' | 'stealth' | 'vault' = 'walk',
 ): string {
   return actor?.life === 'dead'
     ? 'Death'
@@ -1888,7 +1888,9 @@ export function combatAnimation(self: ClientEngine,
             ? 'Vault'
             : mode === 'run'
               ? 'Run'
-              : 'Walk'
+              : mode === 'stealth'
+                ? 'StealthWalk'
+                : 'Walk'
           : 'Stand'
 }
 

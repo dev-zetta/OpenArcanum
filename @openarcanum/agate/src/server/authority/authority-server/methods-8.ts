@@ -1,4 +1,5 @@
 import { authorityProfile } from '../../../shared/profiler/runtime'
+import { computeAuthoritativePlayerStepMs } from './methods-7'
 import {
   readOriginalPcMotionWorldCheckpoint,
   readAuthoritySourceDialogueHostility,
@@ -1944,7 +1945,7 @@ export function _m_useHeldItem(_self: AuthorityServer, command: ItemUseCommand) 
       path,
       index: 0,
       elapsedMs: 0,
-      durationMs: _self.stepDurationMs,
+      durationMs: computeAuthoritativePlayerStepMs(_self, path),
       startedAt: performance.now(),
       pendingItemUse: pending,
     }
@@ -2039,7 +2040,7 @@ export function _m_useTarget(_self: AuthorityServer, command: TargetCommand) {
     path,
     index: 0,
     elapsedMs: 0,
-    durationMs: _self.stepDurationMs,
+    durationMs: computeAuthoritativePlayerStepMs(_self, path),
     startedAt: performance.now(),
     pendingUse: pending,
     pendingUseKind: kind,
@@ -2372,7 +2373,7 @@ export function _m_changeCombat(_self: AuthorityServer, command: CombatCommand) 
           path,
           index: 0,
           elapsedMs: 0,
-          durationMs: _self.stepDurationMs,
+          durationMs: computeAuthoritativePlayerStepMs(_self, path),
           startedAt: performance.now(),
           pendingAttack,
         }

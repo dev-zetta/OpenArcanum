@@ -561,7 +561,10 @@ export class AuthoritativeGuiBridge {
   activeTimedBuffs: TimedGameplayBuff[] = []
   readonly recruitedFollowerEntities = new Map<string, Record<string, unknown>>()
   readonly retailCombatStats = new Map<string, { hp: number; maxHp: number }>()
-  readonly retailEnemyStatuses = new Map<string, { stunnedUntil?: number; knockedDownUntil?: number }>()
+  readonly retailEnemyStatuses = new Map<
+    string,
+    { stunnedUntil?: number; knockedDownUntil?: number; crippledLegsUntil?: number; slowedUntil?: number }
+  >()
   retailXpEarned = 0
   retailKills = 0
   persuasionQuarterRanks = 0
@@ -876,13 +879,31 @@ export class AuthoritativeGuiBridge {
   }
 
   syncPlayerStealthVisual(prowling: boolean): void {
+    const snapActor = this.controller.viewModel.snapshot?.actor
     const clientAny = this.client as unknown as {
       player?: { visual?: { classes?: { current?: { sprite?: { iso?: { alpha?: number; tint?: number } } } } } }
+      setBetaLocomotionContext?: (ctx: {
+        prowling?: boolean
+        prowlTraining?: 'none' | 'apprentice' | 'expert' | 'master'
+        dexterity?: number
+        strength?: number
+        carriedWeight?: number
+        maxCarry?: number
+        race?: string
+      }) => void
     }
     const iso = clientAny.player?.visual?.classes?.current?.sprite?.iso
     if (iso) {
       iso.alpha = prowling ? 0.52 : 1.0
     }
+    const prowlTraining = snapActor?.skills?.prowling?.training ?? 'none'
+    clientAny.setBetaLocomotionContext?.({
+      prowling,
+      prowlTraining,
+      dexterity: snapActor?.attributes?.dexterity ?? 8,
+      strength: snapActor?.attributes?.strength ?? 8,
+      race: snapActor?.race ?? this.heroIdentity?.race ?? 'Human',
+    })
   }
 
   async toggleProwl(desired?: boolean): Promise<{ ok: boolean; prowling: boolean; fateUsed: boolean }> {
@@ -3161,10 +3182,31 @@ export class AuthoritativeGuiBridge {
     }
     const res = (await this.dispatchGameplay('set-run-mode', { running }).catch(() => null)) as {
       running?: boolean
+      effectiveSpeed?: number
+      tilesPerSecond?: number
       reason?: string
     } | null
     const admitted = res && typeof res.running === 'boolean' ? res.running : running
     this.gameOptions.alwaysRun = admitted ? 'On' : 'Off'
+    ;(this as unknown as { playerRunMode?: boolean }).playerRunMode = admitted
+    const snapActor = this.controller.viewModel.snapshot?.actor
+    ;(
+      this.client as unknown as {
+        setBetaLocomotionContext?: (ctx: {
+          prowling?: boolean
+          prowlTraining?: 'none' | 'apprentice' | 'expert' | 'master'
+          dexterity?: number
+          strength?: number
+          race?: string
+        }) => void
+      }
+    ).setBetaLocomotionContext?.({
+      prowling: Boolean(snapActor?.prowling),
+      prowlTraining: snapActor?.skills?.prowling?.training ?? 'none',
+      dexterity: snapActor?.attributes?.dexterity ?? 8,
+      strength: snapActor?.attributes?.strength ?? 8,
+      race: snapActor?.race ?? this.heroIdentity?.race ?? 'Human',
+    })
     clientAny.setBetaRunMode?.(admitted)
     if (clientAny.movementModeState?.modes) {
       try {

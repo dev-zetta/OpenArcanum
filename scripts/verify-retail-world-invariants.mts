@@ -125,18 +125,38 @@ async function runPass1Behavioral(): Promise<void> {
     )
     console.log('[invariants]   OK: Peace/Combat weapon stance transitions verified:', combatPath, '->', peaceBackPath)
 
-    // Walk 4 tiles and confirm zero silent fallback to Stand/Underwear
+    // Walk vs Run velocity & zero-fallback invariant:
+    // Walk 6 diagonal tiles (~8.49 Euclidean tiles), then press 'r' to toggle Run and traverse
+    // the exact 6 diagonal tiles back, asserting Run velocity is >= 1.9x faster than Walk.
     const startTile = s0.rendererState?.hero?.tile
     assert.ok(startTile && startTile.length === 2, 'Expected valid hero start tile')
-    await callPlaytestApi('POST', '/walk', { x: startTile[0] + 4, y: startTile[1] + 4 })
+    const walkStartAt = performance.now()
+    await callPlaytestApi('POST', '/walk', { x: startTile[0] + 6, y: startTile[1] + 6 })
+    const walkElapsedMs = performance.now() - walkStartAt
+
+    await callPlaytestApi('POST', '/ui', { key: 'r' })
+    await wait(120)
+    const runStartAt = performance.now()
+    await callPlaytestApi('POST', '/walk', { x: startTile[0], y: startTile[1] })
+    const runElapsedMs = performance.now() - runStartAt
+    await callPlaytestApi('POST', '/ui', { key: 'r' })
+    await wait(80)
+
+    const velocityRatio = walkElapsedMs / Math.max(1, runElapsedMs)
+    assert.ok(
+      velocityRatio >= 1.9,
+      `Expected Run traversal to be >= 1.9x faster than Walk (walk=${Math.round(walkElapsedMs)}ms, run=${Math.round(runElapsedMs)}ms, ratio=${velocityRatio.toFixed(2)}x)`,
+    )
     const sWalk = await getStatus()
     const fbWalk = sWalk.rendererState?.renderer?.fallbacks
     assert.equal(
       fbWalk?.actorAtlasFallbacks ?? 0,
       0,
-      `Unexpected ActorAtlas silent fallbacks during walk: ${JSON.stringify(fbWalk?.actorAtlasRecent)}`,
+      `Unexpected ActorAtlas silent fallbacks during walk/run: ${JSON.stringify(fbWalk?.actorAtlasRecent)}`,
     )
-    console.log('[invariants]   OK: Walk completed with 0 silent atlas fallbacks')
+    console.log(
+      `[invariants]   OK: Walk vs Run velocity verified (walk=${Math.round(walkElapsedMs)}ms, run=${Math.round(runElapsedMs)}ms, speedup=${velocityRatio.toFixed(2)}x, 0 atlas fallbacks)`,
+    )
 
     // Temporal looping animation invariant: sample animatedScenery across >2 cycles
     const scenA = new Map((sWalk.rendererState?.renderer?.worldInvariants?.animatedScenery ?? []).map(x => [x.id, x.frame]))

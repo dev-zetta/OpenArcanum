@@ -8,6 +8,10 @@ import * as Enums from '../Enums'
 import { State as AiState } from '../../entity/ai'
 import State from '../ai/State'
 import Location from '../../Location'
+import {
+  computeRuntimeLocomotionMetrics,
+  measureLoadedSpriteClipStride,
+} from '../../character/RuntimeLocomotionCalculator'
 
 const WithAnimation = [
   Enums.Entity.Portal,
@@ -88,6 +92,43 @@ export default class Render extends System {
 
   getVisualRate(entity: Entity): number {
     let rate = 1.0
+
+    if (entity.base?.type === 'Pc' || Enums.Entity.get(entity.base?.type) === Enums.Entity.Pc) {
+      const cur = entity.visual?.classes?.current
+      const anim = cur?.animation
+      if (anim === 'Walk' || anim === 'Run' || anim === 'StealthWalk') {
+        const client = this.gameEngine.client as unknown as
+          | {
+              betaRunMode?: boolean
+              oneShotRunMove?: boolean
+              betaProwling?: boolean
+              betaProwlTraining?: 'none' | 'apprentice' | 'expert' | 'master'
+              betaDexterity?: number
+              betaStrength?: number
+              betaCarriedWeight?: number
+              betaMaxCarry?: number
+              betaRace?: string
+            }
+          | undefined
+        const measuredClip = measureLoadedSpriteClipStride(
+          cur?.sprite as Parameters<typeof measureLoadedSpriteClipStride>[0],
+        )
+        const metrics = computeRuntimeLocomotionMetrics({
+          dexterity: client?.betaDexterity ?? 8,
+          strength: client?.betaStrength ?? 8,
+          carriedWeight: client?.betaCarriedWeight ?? 0,
+          maxCarryCapacity: client?.betaMaxCarry ?? 2000,
+          raceOrSpecies: (typeof cur?.race === 'string' && cur.race) || client?.betaRace || 'Human',
+          artType: typeof cur?.type === 'string' ? cur.type : 'Critter',
+          runRequested: anim === 'Run' || Boolean(client?.betaRunMode || client?.oneShotRunMove),
+          prowling: anim === 'StealthWalk' || Boolean(client?.betaProwling),
+          prowlTraining: client?.betaProwlTraining ?? 'none',
+          measuredClip,
+        })
+        return metrics.spriteSpeedMultiplier
+      }
+      return 1.0
+    }
 
     if (entity.npc && entity.critter) {
       const { critter, npc } = entity

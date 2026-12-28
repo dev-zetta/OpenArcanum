@@ -543,6 +543,35 @@ export async function applyHeroAutoLevelScheme(b: AuthoritativeGuiBridge,
 }
 
 export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySnapshot | null): void {
+  if (snap?.actor) {
+    const str = Math.max(1, snap.actor.attributes?.strength ?? 8)
+    const maxCarry = Math.max(100, str * 250)
+    const carriedWeight = b
+      .getUnifiedInventoryItems()
+      .reduce((sum, item) => sum + Math.max(0, item.weight ?? 0) * Math.max(1, item.quantity ?? 1), 0)
+    const prowlTraining = snap.actor.skills?.prowling?.training ?? 'none'
+    ;(
+      b.client as unknown as {
+        setBetaLocomotionContext?: (ctx: {
+          prowling?: boolean
+          prowlTraining?: 'none' | 'apprentice' | 'expert' | 'master'
+          dexterity?: number
+          strength?: number
+          carriedWeight?: number
+          maxCarry?: number
+          race?: string
+        }) => void
+      }
+    ).setBetaLocomotionContext?.({
+      prowling: Boolean(snap.actor.prowling),
+      prowlTraining,
+      dexterity: snap.actor.attributes?.dexterity ?? 8,
+      strength: str,
+      carriedWeight,
+      maxCarry,
+      race: snap.actor.race ?? b.heroIdentity?.race ?? 'Human',
+    })
+  }
   if (typeof document === 'undefined') return
   const canvas = document.getElementById('render2d')
   const hostParent = canvas?.parentElement

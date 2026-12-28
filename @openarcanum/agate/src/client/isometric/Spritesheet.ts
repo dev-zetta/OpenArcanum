@@ -145,7 +145,7 @@ export default class Spritesheet {
           }
         }
 
-        const existing = PIXI.Cache.has(key) ? (PIXI.Cache.get(key) as PIXI.Texture | undefined) : undefined
+        const existing = PIXI.Cache.has(key) ? (PIXI.Cache.get(key) as Pixi.Texture | undefined) : undefined
         if (existing && existing.source === this.baseTexture) {
           this.textures[key] = existing
         } else {

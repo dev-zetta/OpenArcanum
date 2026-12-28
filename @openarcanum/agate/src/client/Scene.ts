@@ -1459,6 +1459,7 @@ export default class Scene {
       for (const { entity, sprite } of this.roofLayer.objects.values()) this.applyEntityLighting(entity, sprite)
       // 3. Subtle hero night-readability / torch presence light so player & immediate nearby NPCs
     // remain crisp and readable even in unlit wilderness on OLED/Mini-LED HDR monitors.
+    const radialTex = this.getRadialLightTexture()
     const pLoc = this.client.player?.base?.location
     if (radialTex && pLoc && Number.isFinite(pLoc.x) && Number.isFinite(pLoc.y)) {
       const heroNight = this.currentWorldUnderground || this.currentWorldHour >= 19 || this.currentWorldHour < 6
@@ -2256,7 +2257,9 @@ export default class Scene {
         const progress = (perfNow - tl.startedAtMs) / tl.durationMs
         if (progress >= 1) {
           try {
-            tl.handle.remove()
+            const h = tl.handle as unknown as { remove?: () => void; destroy?: () => void }
+            if (typeof h.remove === 'function') h.remove()
+            else h.destroy?.()
           } catch {
             // Already removed
           }

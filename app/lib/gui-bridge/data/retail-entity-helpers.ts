@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import type { EquipmentSlot, ItemRow } from '../../../types/runtime'
+import {
+  computeRuntimeLocomotionMetrics,
+  measureLoadedSpriteClipStride,
+  type RuntimeLocomotionMetrics,
+} from '@openarcanum/agate/browser'
 import { loadArchiveSchematicCatalog } from './archive-schematic-catalog'
 import { loadArchiveLoreCatalog } from './archive-lore-catalog'
 import { PAGAN_GOD_ALTARS } from './hud-constants'
@@ -1629,20 +1634,79 @@ function buildFollowerTilePath(
   return path
 }
 
+function inferDefaultSpeciesDexterity(speciesOrName: string): number {
+  const s = speciesOrName.toLowerCase()
+  if (s.includes('zombie') || s.includes('mummy') || s.includes('golem') || s.includes('earth elemental')) return 5
+  if (s.includes('cow') || s.includes('pig') || s.includes('sheep')) return 7
+  if (s.includes('wolf') || s.includes('cougar') || s.includes('tiger') || s.includes('spider')) return 14
+  if (s.includes('air elemental') || s.includes('fire elemental') || s.includes('demon')) return 15
+  if (s.includes('automaton')) return 10
+  if (s.includes('halfogre') || s.includes('half-ogre') || s.includes('ogre') || s.includes('giant')) return 9
+  return 9
+}
+
+export function resolveNpcEntityLocomotionMetrics(
+  entity: unknown,
+  visualCur: { readonly type?: unknown; readonly name?: unknown; readonly race?: unknown } | null | undefined,
+  sprite: unknown,
+  runRequested: boolean,
+  opts?: { readonly slowed?: boolean; readonly crippledLegs?: boolean; readonly fallbackName?: string },
+): RuntimeLocomotionMetrics {
+  const entRec = entity && typeof entity === 'object' ? (entity as Record<string, unknown>) : null
+  const critter = entRec?.critter as
+    | {
+        race?: string
+        flags?: { has?: (flag: string) => boolean }
+        stats?: { dexterity?: number; strength?: number; speed?: number }
+      }
+    | undefined
+  const artType = typeof visualCur?.type === 'string' ? visualCur.type : 'Critter'
+  const speciesOrRace =
+    (typeof visualCur?.name === 'string' && visualCur.name) ||
+    (typeof visualCur?.race === 'string' && visualCur.race) ||
+    (typeof critter?.race === 'string' && critter.race) ||
+    opts?.fallbackName ||
+    'Human'
+  const protoDex = critter?.stats?.dexterity
+  const dexterity =
+    typeof protoDex === 'number' && Number.isFinite(protoDex) && protoDex >= 1
+      ? protoDex
+      : inferDefaultSpeciesDexterity(speciesOrRace)
+  const protoStr = critter?.stats?.strength
+  const strength = typeof protoStr === 'number' && Number.isFinite(protoStr) && protoStr >= 1 ? protoStr : 8
+  const explicitSpeedBonus =
+    typeof critter?.stats?.speed === 'number' && Number.isFinite(critter.stats.speed) ? critter.stats.speed : 0
+  const crippledLegs = Boolean(opts?.crippledLegs || critter?.flags?.has?.('CrippledLegs'))
+  const measuredClip = measureLoadedSpriteClipStride(sprite as Parameters<typeof measureLoadedSpriteClipStride>[0])
+  return computeRuntimeLocomotionMetrics({
+    dexterity,
+    strength,
+    explicitSpeedBonus,
+    raceOrSpecies: speciesOrRace,
+    artType,
+    runRequested,
+    crippledLegs,
+    slowed: opts?.slowed,
+    measuredClip,
+  })
+}
+
 function startSmoothFollowerWalk(opts: {
   readonly name: string
   readonly entity: object
   readonly baseLocation: { x: number; y: number; set?: (xy: [number, number]) => void }
-  readonly visualCur: { animation?: string; stage?: string }
+  readonly visualCur: { animation?: string; stage?: string; type?: string; name?: string; race?: string }
   readonly sprite: {
     addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void
     setPosition?: (x: number, y: number) => void
     setStage?: (stage: string) => void
     change?: (visual: unknown) => Promise<void>
-    update?: (dtMs: number) => void
+    update?: (dtMs: number, speed?: number) => void
     loading?: boolean
     stage?: string
     stages?: Record<string, unknown>
+    frameRate?: number
+    spritesheet?: unknown
     iso?: { visible?: boolean; isoX?: number; isoY?: number }
   }
   readonly objectGroup: unknown
@@ -1744,8 +1808,12 @@ function startSmoothFollowerWalk(opts: {
       return
     }
 
-    // Match authentic Arcanum.exe 1.0.7.4 (0x437990) cadence: ~470ms/tile Walk, ~235ms/tile Run
-    const msPerTile = curAnim === 'Run' ? (opts.forceRun ? 225 : 240) : 480
+    // Authentic Arcanum.exe 1.0.7.4 (0x437990 + 0x42E9B0) per-critter/species locomotion velocity:
+    // derived from each NPC prototype's Dexterity/Speed, race/species clip stride, and Walk vs Run gait.
+    const loco = resolveNpcEntityLocomotionMetrics(opts.entity, opts.visualCur, opts.sprite, curAnim === 'Run', {
+      fallbackName: opts.name,
+    })
+    const msPerTile = loco.msPerEuclideanTile
     const p0 = path[segIdx]!
     const p1 = path[segIdx + 1]!
     const segDist = Math.max(0.25, Math.hypot(p1[0] - p0[0], p1[1] - p0[1]))
@@ -1808,7 +1876,7 @@ function startSmoothFollowerWalk(opts: {
       opts.sprite.addToScene?.(opts.objectGroup, cx * 40, cy * 40, 0, opts.offset)
     }
     if (!opts.sprite.loading) {
-      opts.sprite.update?.(dt)
+      opts.sprite.update?.(dt, loco.spriteSpeedMultiplier)
     }
     opts.sortGroup()
     const renderedX = typeof opts.sprite.iso?.isoX === 'number' ? opts.sprite.iso.isoX / 40 : cx

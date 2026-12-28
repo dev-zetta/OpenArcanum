@@ -295,3 +295,15 @@ export {
   createSocketSnapshotStreamDecoder,
   installSocketDeltaDecoder,
 } from './shared/network/SnapshotDeltaCodec'
+export {
+  classifyRuntimeEncumbranceTier,
+  computeOriginalCritterMoveFps,
+  computePathAverageStepEuclidean,
+  computeRuntimeLocomotionMetrics,
+  measureLoadedSpriteClipStride,
+  type RuntimeClipStrideSpec,
+  type RuntimeLocomotionGait,
+  type RuntimeLocomotionInput,
+  type RuntimeLocomotionMetrics,
+  type RuntimeProwlTraining,
+} from './shared/character/RuntimeLocomotionCalculator'

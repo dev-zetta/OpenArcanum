@@ -1048,13 +1048,56 @@ export default class ClientEngine extends ClientNetwork {
 
   /** Session preference for subsequent Move requests; it never chooses a pose. */
   betaRunMode = false
+  betaProwling = false
+  betaProwlTraining: 'none' | 'apprentice' | 'expert' | 'master' = 'none'
+  betaDexterity = 8
+  betaStrength = 8
+  betaCarriedWeight = 0
+  betaMaxCarry = 2000
+  betaRace = 'Human'
   oneShotRunMove = false
+  oneShotRunSawMovement = false
+  oneShotRunStartedAt = 0
+  cameraPanSubX = 0
+  cameraPanSubY = 0
+  pendingRetargetDestination: Location | Array<number> | null = null
   lastGroundClickAt = 0
   lastGroundClickTile: readonly [number, number] | null = null
   localEquipmentAppearance: Partial<Pick<ActorAppearance, 'armor' | 'variant' | 'weapon' | 'shield'>> | null = null
 
   setBetaRunMode(enabled: boolean): void {
     this.betaRunMode = Boolean(enabled)
+    if (!enabled) {
+      this.oneShotRunMove = false
+      this.oneShotRunSawMovement = false
+    }
+    if (this.authorityState) {
+      this.applyAuthoritySnapshot(this.authorityState)
+    }
+  }
+
+  setBetaLocomotionContext(ctx: {
+    readonly prowling?: boolean
+    readonly prowlTraining?: 'none' | 'apprentice' | 'expert' | 'master'
+    readonly dexterity?: number
+    readonly strength?: number
+    readonly carriedWeight?: number
+    readonly maxCarry?: number
+    readonly race?: string
+  }): void {
+    const prevProwl = this.betaProwling
+    const prevTrain = this.betaProwlTraining
+    if (typeof ctx.prowling === 'boolean') this.betaProwling = ctx.prowling
+    if (ctx.prowlTraining) this.betaProwlTraining = ctx.prowlTraining
+    if (typeof ctx.dexterity === 'number' && Number.isFinite(ctx.dexterity)) this.betaDexterity = ctx.dexterity
+    if (typeof ctx.strength === 'number' && Number.isFinite(ctx.strength)) this.betaStrength = ctx.strength
+    if (typeof ctx.carriedWeight === 'number' && Number.isFinite(ctx.carriedWeight))
+      this.betaCarriedWeight = ctx.carriedWeight
+    if (typeof ctx.maxCarry === 'number' && Number.isFinite(ctx.maxCarry)) this.betaMaxCarry = ctx.maxCarry
+    if (typeof ctx.race === 'string' && ctx.race) this.betaRace = ctx.race
+    if ((this.betaProwling !== prevProwl || this.betaProwlTraining !== prevTrain) && this.authorityState) {
+      this.applyAuthoritySnapshot(this.authorityState)
+    }
   }
 
   setLocalEquipmentAppearance(
@@ -1634,7 +1677,11 @@ export default class ClientEngine extends ClientNetwork {
     return combatIdentityImpl(this, actor)
   }
 
-  combatAnimation(actor: CombatActor | undefined, moving: boolean, mode: 'walk' | 'run' | 'vault' = 'walk') {
+  combatAnimation(
+    actor: CombatActor | undefined,
+    moving: boolean,
+    mode: 'walk' | 'run' | 'stealth' | 'vault' = 'walk',
+  ) {
     return combatAnimationImpl(this, actor, moving, mode)
   }
 

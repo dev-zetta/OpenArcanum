@@ -38,6 +38,7 @@ import {
   evaluateSkillRankPrerequisite,
 } from '../../../shared/character/ExperienceLevelTable'
 import { evaluateMultiplayerCombatModeSwitch } from '../../../shared/character/MultiplayerPvpRules'
+import { computeRuntimeLocomotionMetrics } from '../../../shared/character/RuntimeLocomotionCalculator'
 import { type AttributeId, ATTRIBUTE_IDS, type Attributes } from '../../../shared/character/NeutralStats'
 import {
   CREATION_RACE_KEYS,
@@ -516,7 +517,7 @@ export function executeCoreCharacterCommand(
       const skillPts = {} as Record<CharacterSkillId, number>
       for (const id of CHARACTER_SKILL_IDS) skillPts[id] = actor.skills[id]?.ranks ?? 0
 
-      const knownSpellIds = new Set<number>(actor.knownSpells)
+      const knownSpellIds = new Set<number>(actor.knownSpells.map(s => Number(s)).filter(n => Number.isFinite(n)))
       const currentDisciplines: Record<string, number> = { ...actor.disciplines }
       const plan = applyAutoLevelScheme({
         scheme,
@@ -732,22 +733,42 @@ export function executeCoreCharacterCommand(
         (sum, item) => sum + Math.max(0, Number((item as { weight?: number }).weight ?? 10)) * Math.max(1, item.quantity ?? 1),
         0,
       )
-      const overencumbered = carriedWeight >= maxCarry
+      const prowlTraining = actor.skills?.prowling?.training ?? 'none'
+      const metrics = computeRuntimeLocomotionMetrics({
+        dexterity: actor.attributes.dexterity ?? 8,
+        strength: str,
+        carriedWeight,
+        maxCarryCapacity: maxCarry,
+        raceOrSpecies: actor.race ?? 'Human',
+        runRequested: requested,
+        fatiguePoints: actor.fatiguePoints,
+        unconscious: actor.unconscious,
+        prowling: actor.prowling,
+        prowlTraining,
+        maintainedSpellIds: (actor.maintainedSpells ?? []).map(s => s.spellId),
+        equippedItemNames: (actor.inventory ?? []).map(i => i.name),
+      })
+      const overencumbered = metrics.encumbranceTier >= 4
       const exhausted = actor.fatiguePoints <= 0 || actor.unconscious
-      const admitted = requested && !overencumbered && !exhausted
+      const prowlBlocked = actor.prowling && prowlTraining !== 'master'
+      const admitted = requested && metrics.canRun
       const reason = !requested
         ? undefined
         : overencumbered
           ? 'Too heavily encumbered to run.'
           : exhausted
             ? 'Too fatigued to run.'
-            : undefined
+            : prowlBlocked
+              ? 'Only a Prowling Master can run while sneaking.'
+              : undefined
       return {
         ok: true,
         mutated: false,
         result: {
           kind: 'set-run-mode',
           running: admitted,
+          effectiveSpeed: metrics.effectiveSpeed,
+          tilesPerSecond: metrics.tilesPerSecond,
           ...(reason ? { reason } : {}),
           snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
         },

@@ -1,4 +1,5 @@
 import { authorityProfile } from '../../../shared/profiler/runtime'
+import { computeAuthoritativePlayerStepMs } from './methods-7'
 import { getOrCreateSocketBetaEncoder, isWireTransportSocket } from '../../../shared/network/SnapshotDeltaCodec'
 import { filterGameplaySnapshotByAoi } from '../SpatialInterestFilter'
 import {
@@ -1638,6 +1639,36 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
   if (!outcome.ok) return _self.reject(id, outcome.code, outcome.message)
   if (type === 'set-run-mode' && actorId === ACTOR_ID && outcome.result && typeof outcome.result === 'object') {
     _self.betaRunMode = Boolean((outcome.result as { running?: unknown }).running)
+  }
+  if (
+    actorId === ACTOR_ID &&
+    !_self.options.pcMotion &&
+    _self.movement &&
+    !_self.paused &&
+    !_self.stopped &&
+    (type === 'set-run-mode' ||
+      type === 'toggle-prowl' ||
+      type === 'cast-spell' ||
+      type === 'tick-maintained-spells' ||
+      type === 'allocate-attribute' ||
+      type === 'starting-shop' ||
+      type === 'pickup-ground-item' ||
+      type === 'drop-ground-item')
+  ) {
+    const now = performance.now()
+    _self.advanceMovement(now, false)
+    if (_self.movement && _self.movement.index < _self.movement.path.length - 1) {
+      const remPath = _self.movement.path.slice(_self.movement.index)
+      const nextDurationMs = computeAuthoritativePlayerStepMs(_self, remPath)
+      if (nextDurationMs !== _self.movement.durationMs) {
+        const frac = Math.max(0, Math.min(0.999, _self.movement.elapsedMs / Math.max(1, _self.movement.durationMs)))
+        const newElapsed = Math.floor(frac * nextDurationMs)
+        _self.movement.durationMs = nextDurationMs
+        _self.movement.elapsedMs = newElapsed
+        _self.movement.startedAt = now - (_self.movement.index * nextDurationMs + newElapsed)
+        _self.publish()
+      }
+    }
   }
   let portalToggleResult:
     | { readonly portalId: string; readonly open: boolean; readonly pairedIds: readonly string[] }

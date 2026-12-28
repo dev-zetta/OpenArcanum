@@ -1,5 +1,9 @@
 import { authorityProfile } from '../../../shared/profiler/runtime'
 import {
+  computePathAverageStepEuclidean,
+  computeRuntimeLocomotionMetrics,
+} from '../../../shared/character/RuntimeLocomotionCalculator'
+import {
   readOriginalPcMotionWorldCheckpoint,
   readAuthoritySourceDialogueHostility,
   prepareAuthoritySourceDialogueActors,
@@ -2417,6 +2421,40 @@ export function _m_activateExit(_self: AuthorityServer, id: string) {
   _self.finishExit(id)
 }
 
+export function computeAuthoritativePlayerStepMs(
+  _self: AuthorityServer,
+  path: readonly (readonly [number, number])[],
+): number {
+  // Preserve explicit test-fixture stepDurationMs (e.g. 1000ms or custom Movement.json)
+  // when not running an .oamod gameplay world.
+  if (_self.assetLoader.oamodArchives.length === 0 || _self.stepDurationMs > 650) {
+    return _self.stepDurationMs
+  }
+  const rawActor = _self.gameplayRuntime?.actorStates.get(ACTOR_ID)
+  const str = Math.max(1, rawActor?.attributes?.strength ?? 8)
+  const maxCarry = Math.max(100, str * 250)
+  const carriedWeight = (rawActor?.inventory ?? []).reduce(
+    (sum, item) => sum + Math.max(0, Number((item as { weight?: number }).weight ?? 10)) * Math.max(1, item.quantity ?? 1),
+    0,
+  )
+  const metrics = computeRuntimeLocomotionMetrics({
+    dexterity: rawActor?.attributes?.dexterity ?? 8,
+    strength: str,
+    carriedWeight,
+    maxCarryCapacity: maxCarry,
+    raceOrSpecies: rawActor?.race ?? 'Human',
+    runRequested: _self.betaRunMode,
+    fatiguePoints: rawActor?.fatiguePoints ?? 10,
+    unconscious: rawActor?.unconscious ?? false,
+    prowling: rawActor?.prowling ?? false,
+    prowlTraining: rawActor?.skills?.prowling?.training ?? 'none',
+    maintainedSpellIds: (rawActor?.maintainedSpells ?? []).map(s => s.spellId),
+    equippedItemNames: (rawActor?.inventory ?? []).map(i => i.name),
+  })
+  const avgStepEuclid = computePathAverageStepEuclidean(path)
+  return Math.max(80, Math.round(metrics.msPerEuclideanTile * avgStepEuclid))
+}
+
 export function _m_beginMove(_self: AuthorityServer, command: CommandBase, target: Position, pendingTravelId?: string) {
   if (_self._p_npcHealingQueue?.hasGoal())
     return _self.reject(command.id, 'BUSY', 'Wait until healing finishes before moving')
@@ -2431,16 +2469,18 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
     return _self.reject(command.id, 'OUT_OF_BOUNDS', 'Destination is outside the map')
   }
   let carryElapsedMs = 0
+  let carryDurationMs = _self.stepDurationMs
   let carryNextTile: Position | null = null
   if (!_self.options.pcMotion && _self.movement && !_self.paused && !_self.stopped) {
     const now = performance.now()
     _self.advanceMovement(now, false)
     if (_self.movement && _self.movement.index + 1 < _self.movement.path.length) {
       carryNextTile = _self.movement.path[_self.movement.index + 1]!
+      carryDurationMs = Math.max(1, _self.movement.durationMs)
       carryElapsedMs = Math.max(
         0,
         Math.min(
-          _self.stepDurationMs - 1,
+          carryDurationMs - 1,
           Math.floor(now - _self.movement.startedAt - _self.movement.index * _self.movement.durationMs),
         ),
       )
@@ -2537,38 +2577,17 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
   const startedNow = performance.now()
   const preserveStride =
     carryNextTile !== null && carryElapsedMs > 0 && path[1]![0] === carryNextTile[0] && path[1]![1] === carryNextTile[1]
-  // Authentic Arcanum.exe 1.0.7.4 (0x437990) Walk/Run cadence scaled by Speed/Dexterity:
-  // Speed 8 -> 17 fps (580 ms/tile Walk, 290 ms/tile Run); Speed 10 -> 21 fps (470 ms/tile Walk, 235 ms/tile Run).
-  // Preserves explicit test-fixture stepDurationMs (e.g. 1000ms) when not an oamod world.
-  let baseWalkMs = _self.stepDurationMs
-  if (_self.assetLoader.oamodArchives.length > 0 && _self.stepDurationMs <= 650) {
-    const rawActor = _self.gameplayRuntime?.actorStates.get(ACTOR_ID)
-    const dex = rawActor?.attributes?.dexterity ?? 8
-    const speed = Math.max(1, Math.min(30, Math.round(dex)))
-    const walkFps =
-      speed === 8
-        ? 17
-        : speed < 8
-          ? 6 + Math.trunc((11 * speed) / 8)
-          : speed < 30
-            ? 17 + Math.trunc((13 * speed) / 30)
-            : 30
-    baseWalkMs = Math.min(900, Math.max(330, Math.trunc(1000 / walkFps) * 10))
-    if (rawActor?.prowling) {
-      const prowlTraining = rawActor.skills?.prowling?.training ?? 'none'
-      if (prowlTraining !== 'expert' && prowlTraining !== 'master') {
-        baseWalkMs = Math.round(baseWalkMs * 1.45)
-      }
-    }
-  }
-  const effectiveStepMs = _self.betaRunMode ? Math.max(190, Math.round(baseWalkMs * 0.5)) : baseWalkMs
+  const effectiveStepMs = computeAuthoritativePlayerStepMs(_self, path)
+  const scaledCarryMs = preserveStride
+    ? Math.min(effectiveStepMs - 1, Math.max(0, Math.floor((carryElapsedMs / carryDurationMs) * effectiveStepMs)))
+    : 0
   _self.movement = {
     commandId: command.id,
     path,
     index: 0,
-    elapsedMs: preserveStride ? carryElapsedMs : 0,
+    elapsedMs: scaledCarryMs,
     durationMs: effectiveStepMs,
-    startedAt: preserveStride ? startedNow - carryElapsedMs : startedNow,
+    startedAt: startedNow - scaledCarryMs,
     ...(pendingTravelId ? { pendingTravelId } : {}),
   }
   _self.invalidateConversations()

@@ -299,6 +299,9 @@ class GameRender extends Component {
     const curIdx = vals.indexOf(cur)
     const next = vals[((curIdx >= 0 ? curIdx : 0) + dir + vals.length) % vals.length]!
     this.set('menuOptions', { ...this.menuOptions, [key]: next })
+    if (key === 'alwaysRun' && this.guiBridge) {
+      void this.guiBridge.setPlayerRunMode(next === 'On')
+    }
     if (key === 'resolution' || key === 'displayMode') {
       const applyDisplay = window.openArcanumDesktop?.applyDisplaySettings
       if (applyDisplay) {

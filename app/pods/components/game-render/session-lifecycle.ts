@@ -479,6 +479,9 @@ export async function startGame(c: GameRender) {
       })
       c.guiBridge.coopChatMessages = [...c.betaChatMessages]
       c.guiBridge.attach()
+      if (c.menuOptions.alwaysRun === 'On') {
+        void c.guiBridge.setPlayerRunMode(true)
+      }
     }
     c.onWindowResize = () => c.client.emitUI('window.resize')
     window.addEventListener('resize', c.onWindowResize)

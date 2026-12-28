@@ -15,6 +15,7 @@ import {
   compassDirectionForDelta,
   getSummonedAllyWorldHandles,
   playSummonedAllyAttackAnim,
+  resolveNpcEntityLocomotionMetrics,
   syncSummonedAllySprites,
   type SummonedAllyWorldRef,
 } from '../data/retail-entity-helpers'
@@ -781,9 +782,17 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       const firstFlee = !st.fleeingEnemies.has(enemy.id)
       st.fleeingEnemies.add(enemy.id)
       const fleeTile = computeFleeStepTile(enemy.tile, heroTile, 2)
+      const fleeDist = Math.max(1, Math.hypot(fleeTile[0] - enemy.tile[0], fleeTile[1] - enemy.tile[1]))
+      const eVis = (enemy.ent.visual as { classes?: { current?: Record<string, unknown> } } | undefined)?.classes?.current
+      const fleeLoco = resolveNpcEntityLocomotionMetrics(enemy.ent, eVis, eVis?.sprite, true, {
+        fallbackName: enemy.name,
+        crippledLegs: (status?.crippledLegsUntil ?? 0) > now,
+        slowed: (status?.slowedUntil ?? 0) > now,
+      })
+      const fleeStepMs = Math.max(160, Math.min(1200, Math.round(fleeDist * fleeLoco.msPerEuclideanTile)))
       const awayDir = compassDirectionForDelta(fleeTile[0] - enemy.tile[0], fleeTile[1] - enemy.tile[1])
-      playTransientAnim(enemy.ent, 'Run', awayDir, 450)
-      stepEntityToTile(b, enemy.ent, fleeTile, 420)
+      playTransientAnim(enemy.ent, 'Run', awayDir, fleeStepMs + 30)
+      stepEntityToTile(b, enemy.ent, fleeTile, fleeStepMs)
       if (firstFlee) {
         spawnFloatingCombatText(b, fleeTile[0], fleeTile[1], 'FLEEING!', 'status')
         b.pushLog(`${enemy.name} is badly wounded and flees in panic!`)
@@ -793,14 +802,23 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     }
 
     if (enemy.dist > profile.attackRange) {
+      const eVis = (enemy.ent.visual as { classes?: { current?: Record<string, unknown> } } | undefined)?.classes?.current
+      const chaseLoco = resolveNpcEntityLocomotionMetrics(enemy.ent, eVis, eVis?.sprite, true, {
+        fallbackName: enemy.name,
+        crippledLegs: (status?.crippledLegsUntil ?? 0) > now,
+        slowed: (status?.slowedUntil ?? 0) > now,
+      })
+      const basePursuitCadenceMs = Math.max(150, Math.min(1100, chaseLoco.msPerEuclideanTile))
       const lastPursuit = st.lastPursuitAt.get(enemy.id) ?? 0
-      if (now - lastPursuit >= 420) {
-        st.lastPursuitAt.set(enemy.id, now)
+      if (now - lastPursuit >= basePursuitCadenceMs) {
         const nextTile = computePursuitStepTile(enemy.tile, heroTile, 1)
+        const stepDist = Math.max(1, Math.hypot(nextTile[0] - enemy.tile[0], nextTile[1] - enemy.tile[1]))
+        const chaseStepMs = Math.max(150, Math.min(1300, Math.round(stepDist * chaseLoco.msPerEuclideanTile)))
+        st.lastPursuitAt.set(enemy.id, now + (chaseStepMs - basePursuitCadenceMs))
         if (nextTile[0] !== enemy.tile[0] || nextTile[1] !== enemy.tile[1]) {
           const chaseDir = compassDirectionForDelta(nextTile[0] - enemy.tile[0], nextTile[1] - enemy.tile[1])
-          playTransientAnim(enemy.ent, 'Run', chaseDir, 420)
-          stepEntityToTile(b, enemy.ent, nextTile, 400)
+          playTransientAnim(enemy.ent, 'Run', chaseDir, chaseStepMs + 25)
+          stepEntityToTile(b, enemy.ent, nextTile, chaseStepMs)
           if (!st.aggroAlertedIds.has(enemy.id)) {
             st.aggroAlertedIds.add(enemy.id)
             spawnFloatingCombatText(b, nextTile[0], nextTile[1], 'HOSTILE!', 'enemy-hit')

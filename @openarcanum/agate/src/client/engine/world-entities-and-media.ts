@@ -1540,8 +1540,14 @@ export function applyCurrentAuthoritySnapshot(self: ClientEngine, snapshot: Auth
     actor.sourcePose?.death?.corpse === true,
     actor.sourcePose?.death?.destroyed === true,
   )
-  if (!actor.movement && self.oneShotRunMove) {
+  if (actor.movement) {
+    if (self.oneShotRunMove) self.oneShotRunSawMovement = true
+  } else if (
+    self.oneShotRunMove &&
+    (self.oneShotRunSawMovement || performance.now() - self.oneShotRunStartedAt > 1500)
+  ) {
     self.oneShotRunMove = false
+    self.oneShotRunSawMovement = false
     const authAny = self.authority as unknown as {
       command?: (actorId: string, type: string, payload: Record<string, unknown>) => Promise<unknown>
     }
@@ -1549,7 +1555,14 @@ export function applyCurrentAuthoritySnapshot(self: ClientEngine, snapshot: Auth
       void authAny.command(self.player.id, 'set-run-mode', { running: self.betaRunMode }).catch(() => {})
     }
   }
-  const activeRunGait: 'walk' | 'run' = self.betaRunMode || self.oneShotRunMove ? 'run' : 'walk'
+  const prowlSneak =
+    self.betaProwling && self.betaProwlTraining !== 'expert' && self.betaProwlTraining !== 'master'
+  const prowlForbidsRun = self.betaProwling && self.betaProwlTraining !== 'master'
+  const activeRunGait: 'walk' | 'run' | 'stealth' = prowlSneak
+    ? 'stealth'
+    : (self.betaRunMode || self.oneShotRunMove) && !prowlForbidsRun
+      ? 'run'
+      : 'walk'
   self.queueAuthorityAnimation(
     actor.sourcePose
       ? (actor.sourcePose.knockdown?.animation ??
@@ -1885,8 +1898,21 @@ export function updateAuthorityPresentation(self: ClientEngine) {
       else if (sy > maxY) dy = maxY - sy
       if (dx !== 0 || dy !== 0) {
         const camAlpha = 1 - Math.exp(-frameDtMs / 110)
-        vp.x += dx * camAlpha
-        vp.y += dy * camAlpha
+        self.cameraPanSubX = (self.cameraPanSubX || 0) + dx * camAlpha
+        self.cameraPanSubY = (self.cameraPanSubY || 0) + dy * camAlpha
+        const stepX = Math.trunc(self.cameraPanSubX)
+        const stepY = Math.trunc(self.cameraPanSubY)
+        if (stepX !== 0) {
+          vp.x = Math.round(vp.x) + stepX
+          self.cameraPanSubX -= stepX
+        }
+        if (stepY !== 0) {
+          vp.y = Math.round(vp.y) + stepY
+          self.cameraPanSubY -= stepY
+        }
+      } else {
+        self.cameraPanSubX = 0
+        self.cameraPanSubY = 0
       }
     }
   }
@@ -1970,17 +1996,49 @@ export function onObjectClick(self: ClientEngine, gameObject: Record<string, unk
         Math.hypot(rawDest[0] - self.lastGroundClickTile[0], rawDest[1] - self.lastGroundClickTile[1]) <= 2.5
       self.lastGroundClickAt = now
       self.lastGroundClickTile = [rawDest[0], rawDest[1]]
+      const movingActor = self.authorityState?.actors?.find(actor => actor.id === self.player?.id)
+      const alreadyMoving = Boolean(self.authority && (self.movement || isActorMoving(movingActor)))
       if (isDoubleClick && !self.betaRunMode) {
         self.oneShotRunMove = true
+        self.oneShotRunSawMovement = alreadyMoving
+        self.oneShotRunStartedAt = now
         const authAny = self.authority as unknown as {
           command?: (actorId: string, type: string, payload: Record<string, unknown>) => Promise<unknown>
         }
-        if (typeof authAny?.command === 'function' && self.player?.id) {
-          void authAny.command(self.player.id, 'set-run-mode', { running: true }).catch(() => {})
-        }
+        const runTogglePromise =
+          typeof authAny?.command === 'function' && self.player?.id
+            ? authAny
+                .command(self.player.id, 'set-run-mode', { running: true })
+                .then((ack: unknown) => {
+                  const res = (ack as { result?: { running?: boolean } } | null)?.result
+                  if (res && res.running === false) {
+                    self.oneShotRunMove = false
+                    self.oneShotRunSawMovement = false
+                  }
+                })
+                .catch(() => {})
+            : Promise.resolve()
+        void runTogglePromise.then(() => {
+          if (self.stopped) return
+          const curMoving = self.authorityState?.actors?.find(actor => actor.id === self.player?.id)
+          const activePath = curMoving?.movement?.path
+          const endTile = activePath && activePath.length > 0 ? activePath[activePath.length - 1] : null
+          // If Click 1 already started moving to the exact same tile, set-run-mode already rescaled
+          // its velocity to Run on the server; only retarget if destination differs or not moving yet!
+          if (endTile && endTile[0] === rawDest[0] && endTile[1] === rawDest[1] && isActorMoving(curMoving)) {
+            if (self.authorityState) self.applyAuthoritySnapshot(self.authorityState)
+            return
+          }
+          const doRetarget = Boolean(self.authority && (self.movement || isActorMoving(curMoving)))
+          const act = doRetarget ? self.retargetAuthoritativePlayerMove(dest) : self.movePlayerTo(dest)
+          act.catch(error => {
+            self.events.emit('Player:MovementRejected', errorMessage(error))
+            console.warn(errorMessage(error))
+          })
+        })
+        return
       }
-      const movingActor = self.authorityState?.actors?.find(actor => actor.id === self.player?.id)
-      const retargeting = Boolean(self.authority && (self.movement || isActorMoving(movingActor)))
+      const retargeting = alreadyMoving
       const action = retargeting ? self.retargetAuthoritativePlayerMove(dest) : self.movePlayerTo(dest)
       action.catch(error => {
         self.events.emit('Player:MovementRejected', errorMessage(error))
