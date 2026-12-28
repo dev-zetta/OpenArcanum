@@ -12,6 +12,7 @@
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import { stopLiveCombatLoop } from './live-combat-loop'
 import { getHeroTile, playWorldSfx, spawnFloatingCombatText, spawnImpactBurst } from './combat-vfx-overlay'
+import { syncSummonedAllySprites } from '../data/retail-entity-helpers'
 import { getLoadedRetailSpeechSet } from '../data/retail-audio-resolver'
 import { resolveOracleSlideVoiceCue } from './oracle-audio-dialogue-rules'
 import { skipActiveRetailMovie } from './movie-cutscene-player'
@@ -41,6 +42,26 @@ function clearUnconsciousTimer(b: AuthoritativeGuiBridge): void {
   if (existing !== undefined) {
     clearInterval(existing)
     unconsciousRecoveryTimerByBridge.delete(b)
+  }
+}
+
+function dropMaintainedSpellsAndSummons(b: AuthoritativeGuiBridge): void {
+  const maintained = b.controller.viewModel.snapshot?.actor.maintainedSpells ?? []
+  for (const m of maintained) {
+    const cancelKey = m.instanceId ?? String(m.spellId)
+    void b.dispatchGameplay('cancel-maintained-spell', { instanceId: cancelKey }).catch(() => {})
+  }
+  let removedMagical = false
+  for (let i = b.summonedAllies.length - 1; i >= 0; i--) {
+    const ally = b.summonedAllies[i]!
+    // Mechanical constructs remain deployed; magical summons dissolve when the caster dies or faints.
+    if (ally.kind !== 'automaton' && ally.kind !== 'arachnid') {
+      b.summonedAllies.splice(i, 1)
+      removedMagical = true
+    }
+  }
+  if (removedMagical) {
+    syncSummonedAllySprites(b)
   }
 }
 
@@ -139,6 +160,7 @@ export function syncPlayerDeathFlow(b: AuthoritativeGuiBridge): PlayerDeathEvalu
   if (evalResult.mode === 'unconscious') {
     if (prevMode !== 'unconscious') {
       stopLiveCombatLoop(b)
+      dropMaintainedSpellsAndSummons(b)
       setHeroDeathPose(b, true)
       const [hx, hy] = getHeroTile(b)
       playWorldSfx(b, 'sfx:knockdown', [hx, hy])
@@ -169,6 +191,7 @@ export function syncPlayerDeathFlow(b: AuthoritativeGuiBridge): PlayerDeathEvalu
     clearUnconsciousTimer(b)
     if (prevMode === 'alive' || prevMode === 'unconscious') {
       stopLiveCombatLoop(b)
+      dropMaintainedSpellsAndSummons(b)
       setHeroDeathPose(b, true)
       const [hx, hy] = getHeroTile(b)
       playWorldSfx(b, 'sfx:death', [hx, hy])

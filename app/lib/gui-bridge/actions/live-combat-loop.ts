@@ -953,9 +953,8 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     }
   }
 
-  // 4. Active Follower Combat AI (engaged followers swing at nearby hostiles, scaled by Auto-Level Scheme)
+  // 4. Active Follower Combat AI (engaged followers autonomously pursue and swing at nearby hostiles)
   if (hostiles.length > 0 && b.recruitedNpcNames.size > 0) {
-    const primaryTarget = hostiles[0]!
     for (const fName of b.recruitedNpcNames) {
       if (!shouldFollowerAttack(b.recruitedFollowerOrders.get(fName))) continue
       const fEnt = b.recruitedFollowerEntities.get(fName)
@@ -964,8 +963,28 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       if (!fLoc) continue
       const fx = Math.round(fLoc.x ?? 0)
       const fy = Math.round(fLoc.y ?? 0)
-      const fDist = Math.hypot(primaryTarget.tile[0] - fx, primaryTarget.tile[1] - fy)
-      if (fDist > 3.2) continue
+      let primaryTarget: (typeof hostiles)[number] | null = null
+      let fDist = Infinity
+      for (const h of hostiles) {
+        if (isEntityDead(h.ent, b)) continue
+        const d = Math.hypot(h.tile[0] - fx, h.tile[1] - fy)
+        if (d <= 12 && d < fDist) {
+          primaryTarget = h
+          fDist = d
+        }
+      }
+      if (!primaryTarget) continue
+      if (fDist > 2.4) {
+        const lastStep = st.lastPursuitAt.get(`follower:${fName}`) ?? 0
+        if (now - lastStep >= 420) {
+          st.lastPursuitAt.set(`follower:${fName}`, now)
+          const nextTile = computePursuitStepTile([fx, fy], primaryTarget.tile, 1)
+          if (nextTile[0] !== fx || nextTile[1] !== fy) {
+            stepEntityToTile(b, fEnt, nextTile, 380)
+          }
+        }
+        continue
+      }
       const lastSwing = st.lastFollowerAttackAt.get(fName) ?? 0
       if (now - lastSwing < 1200) continue
       st.lastFollowerAttackAt.set(fName, now)

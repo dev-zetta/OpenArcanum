@@ -2072,58 +2072,8 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     [...b.recruitedNpcNames].some(
       n => n.toLowerCase().includes(kw) && b.recruitedFollowerOrders.get(n) !== 'wait',
     )
-  const hasVirgil = b.recruitedNpcNames.has('Virgil') && b.recruitedFollowerOrders.get('Virgil') !== 'wait'
-  const hasSogg = activePartyOrder('sogg')
-  const hasMagnus = activePartyOrder('magnus')
-  const hasChukka = activePartyOrder('chukka')
-  const hasRaven = activePartyOrder('raven')
-  const hasArronax = activePartyOrder('arronax')
-  const hasJayna = activePartyOrder('jayna')
-  const hasDante = activePartyOrder('dante')
-  const hasGeoffrey = activePartyOrder('geoffrey')
-  const hasDog = activePartyOrder('mutt') || activePartyOrder('dog')
-  const hasTorian = activePartyOrder('torian')
-  const hasVollinger = activePartyOrder('vollinger')
-  const hasSebastian = activePartyOrder('sebastian')
-  const hasFranklin = activePartyOrder('franklin') || activePartyOrder('payne')
-  const hasZan = activePartyOrder("z'an") || activePartyOrder('zan')
-  const hasBane = activePartyOrder('bane')
-  const hasGorgoth = activePartyOrder('gorgoth')
-  const hasKraka = activePartyOrder('kraka')
-  const virgilBonus = hasVirgil ? b.computeCompanionWeaponBonus('Virgil') : { bonus: 0, weaponLabel: null }
-  const soggBonus = hasSogg ? b.computeCompanionWeaponBonus('Sogg Mead Mug') : { bonus: 0, weaponLabel: null }
-  const magnusBonus = hasMagnus ? b.computeCompanionWeaponBonus('Magnus') : { bonus: 0, weaponLabel: null }
-  const virgilDmg = hasVirgil ? 6 + virgilBonus.bonus : 0
-  const soggDmg = hasSogg ? 10 + soggBonus.bonus : 0
-  const magnusDmg = hasMagnus ? 9 + magnusBonus.bonus : 0
-  const chukkaDmg = hasChukka ? 11 + b.computeCompanionWeaponBonus('Chukka').bonus : 0
-  const ravenDmg = hasRaven ? 9 + b.computeCompanionWeaponBonus('Raven').bonus : 0
-  const arronaxDmg = hasArronax ? 18 + b.computeCompanionWeaponBonus('Arronax').bonus : 0
-  const extraCompanions: readonly [boolean, string, number][] = [
-    [hasJayna, 'Jayna Stiles', 7 + (hasJayna ? b.computeCompanionWeaponBonus('Jayna Stiles').bonus : 0)],
-    [hasDante, 'Dante', 9 + (hasDante ? b.computeCompanionWeaponBonus('Dante').bonus : 0)],
-    [
-      hasGeoffrey,
-      'Geoffrey Tarrelond-Ashe',
-      11 + (hasGeoffrey ? b.computeCompanionWeaponBonus('Geoffrey Tarrelond-Ashe').bonus : 0),
-    ],
-    [hasDog, 'Worthless Mutt', 14],
-    [hasTorian, 'Torian Kel', 13 + (hasTorian ? b.computeCompanionWeaponBonus('Torian Kel').bonus : 0)],
-    [hasVollinger, 'Vollinger', 10 + (hasVollinger ? b.computeCompanionWeaponBonus('Vollinger').bonus : 0)],
-    [hasSebastian, 'Sebastian', 12 + (hasSebastian ? b.computeCompanionWeaponBonus('Sebastian').bonus : 0)],
-    [
-      hasFranklin,
-      'Franklin Payne',
-      12 + (hasFranklin ? b.computeCompanionWeaponBonus('Franklin Payne').bonus : 0),
-    ],
-    [hasZan, "Z'an Al'urin", 11 + (hasZan ? b.computeCompanionWeaponBonus("Z'an Al'urin").bonus : 0)],
-    [hasBane, 'The Bane of Kree', 17 + (hasBane ? b.computeCompanionWeaponBonus('The Bane of Kree').bonus : 0)],
-    [hasGorgoth, 'Gorgoth', 19 + (hasGorgoth ? b.computeCompanionWeaponBonus('Gorgoth').bonus : 0)],
-    [hasKraka, 'Kraka-tur', 20],
-  ]
-  const extraDmg = extraCompanions.reduce((sum, [active, , dmg]) => sum + (active ? dmg : 0), 0)
-  // Summoned creatures & constructs fight autonomously on their own AI ticks/turns in live-combat-loop.ts
-  const followerDamage = virgilDmg + soggDmg + magnusDmg + chukkaDmg + ravenDmg + arronaxDmg + extraDmg
+  // Recruited followers and summoned allies fight autonomously on their own AI ticks/turns in live-combat-loop.ts
+  const followerDamage = 0
 
   // Oracle Backstab (Prowling melee blade bonus + auto-crit) & Crit Hit Secondary Effects
   const pActorBs = b.controller.viewModel.snapshot?.actor
@@ -2285,33 +2235,6 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   b.pushLog(
     `${attackDescParts.join(' ')} → ${displayName} takes ${heroDamage} dmg!${typeof ammoRemaining === 'number' ? ` (${ammoRemaining} ammo left)` : ''}`,
   )
-  if (virgilDmg > 0) {
-    b.pushLog(
-      `Virgil strikes ${displayName}${virgilBonus.weaponLabel ? ` with ${virgilBonus.weaponLabel}` : ''} for ${virgilDmg} dmg!`,
-    )
-  }
-  if (soggDmg > 0) {
-    b.pushLog(
-      `Sogg Mead Mug smashes ${displayName}${soggBonus.weaponLabel ? ` with ${soggBonus.weaponLabel}` : ''} for ${soggDmg} dmg!`,
-    )
-  }
-  if (magnusDmg > 0) {
-    b.pushLog(
-      `Magnus cleaves ${displayName}${magnusBonus.weaponLabel ? ` with ${magnusBonus.weaponLabel}` : ''} for ${magnusDmg} dmg!`,
-    )
-  }
-  if (chukkaDmg > 0) {
-    b.pushLog(`Chukka crushes ${displayName} for ${chukkaDmg} dmg!`)
-  }
-  if (ravenDmg > 0) {
-    b.pushLog(`Raven looses an elven arrow into ${displayName} for ${ravenDmg} dmg!`)
-  }
-  if (arronaxDmg > 0) {
-    b.pushLog(`Arronax unleashes arcane wrath upon ${displayName} for ${arronaxDmg} dmg!`)
-  }
-  for (const [active, compLabel, dmg] of extraCompanions) {
-    if (active) b.pushLog(`${compLabel} strikes ${displayName} for ${dmg} dmg!`)
-  }
 
   let killed = false
   const targetLvl = critter.stats?.level ?? 1
