@@ -11,7 +11,13 @@ import {
   spawnImpactBurst,
   spawnProjectileTracer,
 } from './combat-vfx-overlay'
-import { compassDirectionForDelta } from '../data/retail-entity-helpers'
+import {
+  compassDirectionForDelta,
+  getSummonedAllyWorldHandles,
+  playSummonedAllyAttackAnim,
+  syncSummonedAllySprites,
+  type SummonedAllyWorldRef,
+} from '../data/retail-entity-helpers'
 import { resolveWeaponCombatProfile } from './weapon-combat-profiles'
 import { computeOraclePlayerDefense } from './oracle-combat-math'
 import {
@@ -786,6 +792,57 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       continue
     }
     st.lastEnemyAttackAt.set(enemy.id, now)
+    // Original Arcanum parity: if a living summoned ally/construct is closer to the enemy than the hero,
+    // the enemy targets and damages the summon (which can die and vanish without dropping summoned gear).
+    const summonHandles = getSummonedAllyWorldHandles(b)
+    let targetSummon: { ally: (typeof b.summonedAllies)[number]; handle: SummonedAllyWorldRef; dist: number } | null = null
+    for (const ally of b.summonedAllies) {
+      if (ally.hp <= 0) continue
+      const h = summonHandles.get(ally.id)
+      if (!h) continue
+      const sDist = Math.hypot(h.baseLocation.x - enemy.tile[0], h.baseLocation.y - enemy.tile[1])
+      if (sDist <= Math.max(2.2, profile.attackRange) && sDist < enemy.dist) {
+        if (!targetSummon || sDist < targetSummon.dist) {
+          targetSummon = { ally, handle: h, dist: sDist }
+        }
+      }
+    }
+    if (targetSummon) {
+      const sTile: readonly [number, number] = [
+        Math.round(targetSummon.handle.baseLocation.x),
+        Math.round(targetSummon.handle.baseLocation.y),
+      ]
+      const sDir = compassDirectionForDelta(sTile[0] - enemy.tile[0], sTile[1] - enemy.tile[1])
+      playTransientAnim(enemy.ent, 'Attack', sDir, 380)
+      const sDmg = Math.max(1, Math.min(9, Math.round((stat?.maxHp ?? 14) / 4)))
+      targetSummon.ally.hp = Math.max(0, targetSummon.ally.hp - sDmg)
+      flashActorSprite(targetSummon.handle.entity, 0xff4433, 180)
+      const sCue = (profile.role === 'melee' ? resolveOracleCreatureAttackSfx(enemy.name) : null) ?? profile.sfxId
+      playWorldSfx(b, sCue, sTile)
+      spawnImpactBurst(b, sTile[0], sTile[1], 'melee')
+      spawnFloatingCombatText(b, sTile[0], sTile[1], `-${sDmg}`, 'enemy-hit')
+      if (targetSummon.ally.hp <= 0) {
+        const deadAlly = targetSummon.ally
+        const idx = b.summonedAllies.indexOf(deadAlly)
+        if (idx >= 0) b.summonedAllies.splice(idx, 1)
+        if (deadAlly.spellInstanceId) {
+          void b.dispatchGameplay('cancel-maintained-spell', { instanceId: deadAlly.spellInstanceId }).catch(() => {})
+        }
+        syncSummonedAllySprites(b)
+        b.pushLog(
+          deadAlly.kind === 'automaton' || deadAlly.kind === 'arachnid'
+            ? `${enemy.name} destroys ${deadAlly.name}!`
+            : `${enemy.name} slays ${deadAlly.name}! Its summoned form dissolves.`,
+        )
+      } else {
+        b.pushLog(
+          `${enemy.name} strikes ${targetSummon.ally.name} for ${sDmg} damage (${targetSummon.ally.hp}/${targetSummon.ally.maxHp} HP)!`,
+        )
+      }
+      b.scheduleSync(0)
+      continue
+    }
+
     const dir = compassDirectionForDelta(heroTile[0] - enemy.tile[0], heroTile[1] - enemy.tile[1])
     playTransientAnim(enemy.ent, 'Attack', dir, 380)
 
@@ -957,6 +1014,80 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     }
   }
 
+  // 4b. Autonomous Summoned Ally & Mechanical Construct Combat AI (original Arcanum parity:
+  // summons independently pursue and attack nearby hostiles with their own Attack animation & damage)
+  if (hostiles.length > 0 && b.summonedAllies.length > 0) {
+    const summonHandles = getSummonedAllyWorldHandles(b)
+    for (const ally of b.summonedAllies) {
+      if (ally.hp <= 0 || ally.order === 'wait') continue
+      const handle = summonHandles.get(ally.id)
+      if (!handle) continue
+      const sx = Math.round(handle.baseLocation.x)
+      const sy = Math.round(handle.baseLocation.y)
+      let nearest: (typeof hostiles)[number] | null = null
+      let nearestDist = Infinity
+      for (const h of hostiles) {
+        if (isEntityDead(h.ent, b)) continue
+        const d = Math.hypot(h.tile[0] - sx, h.tile[1] - sy)
+        if (d <= 12 && d < nearestDist) {
+          nearest = h
+          nearestDist = d
+        }
+      }
+      if (!nearest) continue
+      if (nearestDist > 2.2) {
+        const lastStep = st.lastPursuitAt.get(ally.id) ?? 0
+        if (now - lastStep >= 420) {
+          st.lastPursuitAt.set(ally.id, now)
+          const nextTile = computePursuitStepTile([sx, sy], nearest.tile, 1)
+          if (nextTile[0] !== sx || nextTile[1] !== sy) {
+            stepEntityToTile(b, handle.entity, nextTile, 380)
+          }
+        }
+        continue
+      }
+      const lastSwing = st.lastFollowerAttackAt.get(ally.id) ?? 0
+      if (now - lastSwing < 1250) continue
+      st.lastFollowerAttackAt.set(ally.id, now)
+
+      const dir = compassDirectionForDelta(nearest.tile[0] - sx, nearest.tile[1] - sy)
+      playSummonedAllyAttackAnim(handle, dir, 360)
+      const dmg = Math.max(4, ally.attackDamage)
+      let enemyStat = b.retailCombatStats.get(nearest.id)
+      if (!enemyStat) {
+        enemyStat = { hp: 16, maxHp: 16 }
+        b.retailCombatStats.set(nearest.id, enemyStat)
+      }
+      enemyStat.hp = Math.max(0, enemyStat.hp - dmg)
+      flashActorSprite(nearest.ent, 0xff8844, 160)
+      playWorldSfx(b, 'sfx:melee-hit', nearest.tile)
+      spawnImpactBurst(b, nearest.tile[0], nearest.tile[1], 'melee')
+      spawnFloatingCombatText(b, nearest.tile[0], nearest.tile[1], `-${dmg}`, 'follower')
+      if (enemyStat.hp <= 0) {
+        playWorldSfx(b, resolveOracleCreatureDeathSfx(nearest.name), nearest.tile)
+        const enemyVis = (
+          nearest.ent.visual as
+            | { classes?: { current?: { animation?: string; stage?: string; sprite?: { change?: (v: unknown) => Promise<void> } } } }
+            | undefined
+        )?.classes?.current
+        if (enemyVis) {
+          enemyVis.animation = 'FallDown'
+          if (typeof enemyVis.sprite?.change === 'function') {
+            void enemyVis.sprite.change(enemyVis).catch(() => {})
+          }
+        }
+        b.pushLog(`${ally.name} defeats ${nearest.name}! (+120 XP)`)
+        void b.dispatchGameplay('grant-party-xp', { xp: 120, source: `kill:${nearest.name}` }).catch(() => {})
+        if (st.autoAttackTargetId === nearest.id) {
+          st.autoAttackTargetId = null
+        }
+      } else {
+        b.pushLog(`${ally.name} strikes ${nearest.name} for ${dmg} damage (${enemyStat.hp}/${enemyStat.maxHp} HP).`)
+      }
+      b.scheduleSync(0)
+    }
+  }
+
   // 5. Dynamic Combat Music Deferral & Restoration (Combat 1..6 vs area SoundScheme)
   const engagedInRealtimeCombat =
     Boolean(st.autoAttackTargetId) || hostiles.some(h => h.dist <= 11 && !isEntityDead(h.ent, b))
@@ -1028,6 +1159,23 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
       distance: Math.hypot(fx - heroTile[0], fy - heroTile[1]),
       ent: fEnt,
       tile: [fx, fy],
+    })
+  }
+  const tbSummonHandles = getSummonedAllyWorldHandles(b)
+  for (const ally of b.summonedAllies) {
+    if (ally.hp <= 0 || ally.order === 'wait') continue
+    const h = tbSummonHandles.get(ally.id)
+    if (!h) continue
+    const sx = Math.round(h.baseLocation.x)
+    const sy = Math.round(h.baseLocation.y)
+    participants.push({
+      id: ally.id,
+      name: ally.name,
+      kind: 'follower',
+      speed: 11,
+      distance: Math.hypot(sx - heroTile[0], sy - heroTile[1]),
+      ent: h.entity,
+      tile: [sx, sy],
     })
   }
   for (const enemy of hostiles) {

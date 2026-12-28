@@ -19,6 +19,7 @@ import {
   SCHEMATIC_DISCIPLINE_FALLBACK,
 } from '../data/archive-schematic-catalog'
 import { isSpellKnownInSet } from '../dom-helpers'
+import { syncSummonedAllySprites } from '../data/retail-entity-helpers'
 import {
   flashActorSprite,
   getHeroTile,
@@ -1821,6 +1822,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     b.pushLog(
       `Summoned ${summonSpec.name} (${summonSpec.maxHp} HP, +${summonSpec.dmg} dmg) — maintained in top bar!`,
     )
+    syncSummonedAllySprites(b)
   } else if (def.effectCategory === 'heal' || def.effectCategory === 'resurrect') {
     if (def.name === 'Halt Poison' || def.name === 'Major Healing') {
       b.poisonLevel = 0
@@ -1886,6 +1888,7 @@ export async function cancelMaintainedSpell(b: AuthoritativeGuiBridge, instanceI
   b.pushLog(
     `Cancelled maintained spell: ${spellName}${dismissedAllies.length > 0 ? ` — banished ${dismissedAllies.join(', ')}` : ''}.`,
   )
+  syncSummonedAllySprites(b)
   b.scheduleSync(0)
   return {
     ok: true,
@@ -1972,6 +1975,7 @@ export function deployMechanicalConstruct(b: AuthoritativeGuiBridge,
     void b.dispatchGameplay('heal-target', {})
   }
   b.pushLog(`Deployed ${spec.name} (${spec.hp} HP, +${spec.dmg} mechanical dmg)!`)
+  syncSummonedAllySprites(b)
   b.scheduleSync(0)
   return {
     ok: true,
@@ -2016,6 +2020,7 @@ export async function dismissSummonedAlly(b: AuthoritativeGuiBridge, idOrQuery?:
     }
     b.pushLog(`Dismissed ${ally.name}.`)
   }
+  syncSummonedAllySprites(b)
   b.scheduleSync(0)
   return {
     ok: true,

@@ -88,6 +88,8 @@ export function applySkillTraining(options: {
 export type AutoLevelStep =
   | { readonly kind: 'attribute'; readonly statId: AttributeId }
   | { readonly kind: 'skill'; readonly skillId: CharacterSkillId }
+  | { readonly kind: 'spell'; readonly spellId: number }
+  | { readonly kind: 'discipline'; readonly discipline: string }
 
 export interface AutoLevelScheme {
   readonly id: string
@@ -119,6 +121,12 @@ export function validateAutoLevelScheme(scheme: AutoLevelScheme): void {
     if (step.kind === 'skill' && !CHARACTER_SKILL_IDS.includes(step.skillId)) {
       throw Object.assign(new Error(`Invalid skill step at index ${i}`), { code: 'INVALID_SCHEME' })
     }
+    if (step.kind === 'spell' && (!Number.isInteger(step.spellId) || step.spellId < 0 || step.spellId >= 80)) {
+      throw Object.assign(new Error(`Invalid spell step at index ${i}`), { code: 'INVALID_SCHEME' })
+    }
+    if (step.kind === 'discipline' && !step.discipline) {
+      throw Object.assign(new Error(`Invalid discipline step at index ${i}`), { code: 'INVALID_SCHEME' })
+    }
   }
 }
 
@@ -128,6 +136,8 @@ export interface AutoLevelPlanResult {
   readonly unspentRemaining: number
   readonly attributes: Attributes
   readonly skillPoints: Readonly<Record<CharacterSkillId, number>>
+  readonly learnedSpellIds: readonly number[]
+  readonly learnedDisciplines: readonly string[]
 }
 
 const SKILL_KEY_STAT: Readonly<Record<CharacterSkillId, AttributeId>> = Object.freeze({
@@ -156,11 +166,19 @@ export function applyAutoLevelScheme(options: {
   readonly attributes: Attributes
   readonly skillPoints: Readonly<Record<CharacterSkillId, number>>
   readonly attributeCaps?: Readonly<Partial<Record<AttributeId, number>>>
+  readonly knownSpellIds?: ReadonlySet<number>
+  readonly disciplines?: Readonly<Record<string, number>>
+  readonly canLearnSpell?: (spellId: number, attrs: Attributes, known: ReadonlySet<number>) => boolean
+  readonly canLearnDiscipline?: (discipline: string, attrs: Attributes, degrees: Readonly<Record<string, number>>) => boolean
 }): AutoLevelPlanResult {
   validateAutoLevelScheme(options.scheme)
   const gates = getActiveExtendedRules().levelProgression.skillRankAttributeGates
   const attrs = { ...options.attributes }
   const skills = { ...options.skillPoints }
+  const knownSpells = new Set<number>(options.knownSpellIds ?? [])
+  const degrees: Record<string, number> = { ...(options.disciplines ?? {}) }
+  const learnedSpellIds: number[] = []
+  const learnedDisciplines: string[] = []
   const applied: AutoLevelStep[] = []
   let idx = options.startIndex
   let points = options.unspentPoints
@@ -178,12 +196,31 @@ export function applyAutoLevelScheme(options: {
         skippedInPass = 0
         continue
       }
-    } else {
+    } else if (step.kind === 'skill') {
       const curRank = skills[step.skillId] ?? 0
       const keyStat = SKILL_KEY_STAT[step.skillId]
       const requiredStat = gates[curRank] ?? (curRank + 1) * 3 + 3
       if (curRank < 5 && attrs[keyStat] >= requiredStat) {
         skills[step.skillId] = curRank + 1
+        points -= 1
+        applied.push(step)
+        skippedInPass = 0
+        continue
+      }
+    } else if (step.kind === 'spell') {
+      if (!knownSpells.has(step.spellId) && (options.canLearnSpell ? options.canLearnSpell(step.spellId, attrs, knownSpells) : true)) {
+        knownSpells.add(step.spellId)
+        learnedSpellIds.push(step.spellId)
+        points -= 1
+        applied.push(step)
+        skippedInPass = 0
+        continue
+      }
+    } else if (step.kind === 'discipline') {
+      const curDeg = degrees[step.discipline] ?? 0
+      if (curDeg < 7 && (options.canLearnDiscipline ? options.canLearnDiscipline(step.discipline, attrs, degrees) : true)) {
+        degrees[step.discipline] = curDeg + 1
+        learnedDisciplines.push(step.discipline)
         points -= 1
         applied.push(step)
         skippedInPass = 0
@@ -199,5 +236,7 @@ export function applyAutoLevelScheme(options: {
     unspentRemaining: points,
     attributes: Object.freeze(attrs),
     skillPoints: Object.freeze(skills),
+    learnedSpellIds: Object.freeze(learnedSpellIds),
+    learnedDisciplines: Object.freeze(learnedDisciplines),
   })
 }

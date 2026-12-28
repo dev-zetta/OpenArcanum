@@ -214,8 +214,40 @@
           "statId": "willpower"
         },
         {
+          "kind": "spell",
+          "spellId": 20
+        },
+        {
+          "kind": "spell",
+          "spellId": 15
+        },
+        {
+          "kind": "attribute",
+          "statId": "willpower"
+        },
+        {
+          "kind": "spell",
+          "spellId": 21
+        },
+        {
+          "kind": "spell",
+          "spellId": 70
+        },
+        {
+          "kind": "attribute",
+          "statId": "willpower"
+        },
+        {
+          "kind": "spell",
+          "spellId": 71
+        },
+        {
           "kind": "attribute",
           "statId": "intelligence"
+        },
+        {
+          "kind": "spell",
+          "spellId": 22
         },
         {
           "kind": "attribute",
@@ -236,8 +268,24 @@
           "statId": "intelligence"
         },
         {
+          "kind": "discipline",
+          "discipline": "smithy"
+        },
+        {
           "kind": "skill",
           "skillId": "repair"
+        },
+        {
+          "kind": "discipline",
+          "discipline": "gun_smithy"
+        },
+        {
+          "kind": "attribute",
+          "statId": "intelligence"
+        },
+        {
+          "kind": "discipline",
+          "discipline": "smithy"
         },
         {
           "kind": "attribute",

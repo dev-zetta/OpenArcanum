@@ -2122,9 +2122,8 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     [hasKraka, 'Kraka-tur', 20],
   ]
   const extraDmg = extraCompanions.reduce((sum, [active, , dmg]) => sum + (active ? dmg : 0), 0)
-  const activeSummons = b.summonedAllies.filter(a => a.order !== 'wait' && a.hp > 0)
-  const summonDamage = activeSummons.reduce((sum, a) => sum + a.attackDamage, 0)
-  const followerDamage = virgilDmg + soggDmg + magnusDmg + chukkaDmg + ravenDmg + arronaxDmg + extraDmg + summonDamage
+  // Summoned creatures & constructs fight autonomously on their own AI ticks/turns in live-combat-loop.ts
+  const followerDamage = virgilDmg + soggDmg + magnusDmg + chukkaDmg + ravenDmg + arronaxDmg + extraDmg
 
   // Oracle Backstab (Prowling melee blade bonus + auto-crit) & Crit Hit Secondary Effects
   const pActorBs = b.controller.viewModel.snapshot?.actor
@@ -2312,15 +2311,6 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   }
   for (const [active, compLabel, dmg] of extraCompanions) {
     if (active) b.pushLog(`${compLabel} strikes ${displayName} for ${dmg} dmg!`)
-  }
-  for (const ally of activeSummons) {
-    const verb =
-      ally.kind === 'automaton' || ally.kind === 'arachnid'
-        ? 'delivers a steam-driven strike to'
-        : ally.kind === 'demon' || ally.kind === 'elemental'
-          ? 'sears'
-          : 'savages'
-    b.pushLog(`${ally.name} ${verb} ${displayName} for ${ally.attackDamage} dmg!`)
   }
 
   let killed = false

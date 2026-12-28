@@ -514,18 +514,70 @@ export function executeCoreCharacterCommand(
       const skillPts = {} as Record<CharacterSkillId, number>
       for (const id of CHARACTER_SKILL_IDS) skillPts[id] = actor.skills[id]?.ranks ?? 0
 
+      const knownSpellIds = new Set<number>(actor.knownSpells)
+      const currentDisciplines: Record<string, number> = { ...actor.disciplines }
       const plan = applyAutoLevelScheme({
         scheme,
         startIndex: 0,
         unspentPoints: actor.unspentPoints,
         attributes: attrs as Attributes,
         skillPoints: skillPts,
+        knownSpellIds,
+        disciplines: currentDisciplines,
+        canLearnSpell: (spellId, curAttrs, known) => {
+          try {
+            const def = getCollegeSpell(spellId)
+            const requiredWp = 6 + def.tier * 3
+            if ((curAttrs.willpower ?? 8) < requiredWp) return false
+            if (def.tier > 1 && !known.has(spellId - 1)) return false
+            return true
+          } catch {
+            return false
+          }
+        },
+        canLearnDiscipline: (disc, curAttrs, degs) => {
+          if (!TECH_DISCIPLINES.includes(disc as TechDisciplineId)) return false
+          const nextDeg = (degs[disc] ?? 0) + 1
+          const requiredInt = 5 + nextDeg * 2
+          return (curAttrs.intelligence ?? 8) >= requiredInt
+        },
       })
       actor.autoLevelSchemeId = scheme.id
       actor.unspentPoints = plan.unspentRemaining
       for (const id of ATTRIBUTE_IDS) actor.attributes[id] = plan.attributes[id]
       for (const id of CHARACTER_SKILL_IDS) {
         actor.skills[id] = { ranks: plan.skillPoints[id], training: actor.skills[id]?.training ?? 'none' }
+      }
+      for (const spellId of plan.learnedSpellIds) {
+        try {
+          rt._magick.learnSpell(
+            ctx.actorId,
+            spellId,
+            actor.attributes.willpower ?? 8,
+            actor.attributes.intelligence ?? 8,
+          )
+          actor.aptitude = Math.min(100, actor.aptitude + 5)
+        } catch {
+          // Refund CP if runtime magick engine rejected a spell prerequisite
+          actor.unspentPoints += 1
+        }
+      }
+      if (plan.learnedSpellIds.length > 0) {
+        rt._syncActorFromMagick(actor)
+      }
+      for (const disc of plan.learnedDisciplines) {
+        try {
+          const nextState = learnTechDegree(
+            rt._getTechState(ctx.actorId),
+            disc as TechDisciplineId,
+            actor.attributes.intelligence ?? 8,
+          )
+          rt._techStates.set(ctx.actorId, nextState)
+          actor.disciplines[disc as TechDisciplineId] = nextState.degrees[disc as TechDisciplineId]
+          actor.aptitude = Math.max(-100, actor.aptitude - 5)
+        } catch {
+          actor.unspentPoints += 1
+        }
       }
       const schemeDerived = deriveCreatedStats(plan.attributes, Math.max(1, actor.level))
       const hpGain = Math.max(0, schemeDerived.maxHealth - actor.maxHitPoints)

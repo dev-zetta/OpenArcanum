@@ -230,6 +230,8 @@ export interface ModdableSkillPerks {
 export type ModdableAutoLevelStep =
   | { readonly kind: 'attribute'; readonly statId: AttributeId }
   | { readonly kind: 'skill'; readonly skillId: CharacterSkillId }
+  | { readonly kind: 'spell'; readonly spellId: number }
+  | { readonly kind: 'discipline'; readonly discipline: string }
 
 export interface ModdableAutoLevelScheme {
   readonly id: string
@@ -943,6 +945,10 @@ export function compileExtendedModdableRulesSnapshot(
         steps.push(Object.freeze({ kind: 'attribute', statId: st.statId as AttributeId }))
       } else if (st.kind === 'skill' && typeof st.skillId === 'string') {
         steps.push(Object.freeze({ kind: 'skill', skillId: st.skillId as CharacterSkillId }))
+      } else if (st.kind === 'spell' && typeof st.spellId === 'number' && Number.isInteger(st.spellId)) {
+        steps.push(Object.freeze({ kind: 'spell', spellId: st.spellId }))
+      } else if (st.kind === 'discipline' && typeof st.discipline === 'string' && st.discipline.trim()) {
+        steps.push(Object.freeze({ kind: 'discipline', discipline: st.discipline.trim() }))
       }
     }
     const rec: ModdableAutoLevelScheme = Object.freeze({

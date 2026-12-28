@@ -548,6 +548,7 @@ export function bindRecruitedFollowerEntity(b: AuthoritativeGuiBridge, name: str
 }
 
 export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?: readonly [number, number]): void {
+  syncSummonedAllySprites(b, forceSnapNear)
   if (b.recruitedNpcNames.size === 0) return
   const clientAny = b.client as unknown as {
     player?: { base?: { location?: { x: number; y: number; constructor: new (xy: readonly [number, number]) => unknown } } }
@@ -707,6 +708,377 @@ export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?:
       } else {
         base.location.x = chosen[0]
         base.location.y = chosen[1]
+      }
+    }
+    idx++
+  }
+}
+
+interface SummonedSpriteHandle {
+  readonly allyId: string
+  readonly entity: Record<string, unknown>
+  readonly baseLocation: { x: number; y: number }
+  readonly visualCur: Record<string, unknown>
+  readonly sprite: {
+    load: (visual: unknown) => Promise<unknown>
+    setData?: (ent: unknown) => void
+    addToScene?: (target: unknown, x: number, y: number, z: number, offset: unknown) => void
+    setPosition?: (x: number, y: number) => void
+    setStage?: (stage: string) => void
+    change?: (visual: unknown) => Promise<void>
+    update?: (dtMs: number) => void
+    destroy?: () => void
+    loading?: boolean
+    stage?: string
+    stages?: Record<string, unknown>
+    iso?: {
+      visible?: boolean
+      isoX?: number
+      isoY?: number
+      parent?: { removeChild?: (child: unknown) => void }
+      destroy?: (opts?: unknown) => void
+    }
+  }
+  mapRef: unknown
+  loaded: boolean
+}
+
+const activeSummonedSprites = new WeakMap<AuthoritativeGuiBridge, Map<string, SummonedSpriteHandle>>()
+
+export interface SummonedAllyWorldRef {
+  readonly allyId: string
+  readonly entity: Record<string, unknown>
+  readonly baseLocation: { x: number; y: number }
+  readonly visualCur: Record<string, unknown>
+  readonly sprite: SummonedSpriteHandle['sprite']
+}
+
+export function getSummonedAllyWorldHandles(b: AuthoritativeGuiBridge): Map<string, SummonedAllyWorldRef> {
+  const pool = activeSummonedSprites.get(b)
+  const out = new Map<string, SummonedAllyWorldRef>()
+  if (!pool) return out
+  for (const [id, handle] of pool.entries()) {
+    if (!handle.loaded) continue
+    out.set(id, {
+      allyId: handle.allyId,
+      entity: handle.entity,
+      baseLocation: handle.baseLocation,
+      visualCur: handle.visualCur,
+      sprite: handle.sprite,
+    })
+  }
+  return out
+}
+
+export function playSummonedAllyAttackAnim(
+  handle: SummonedAllyWorldRef,
+  dir: string,
+  durationMs = 360,
+): void {
+  const vc = handle.visualCur
+  const sprite = handle.sprite
+  if (!vc || typeof sprite?.change !== 'function') return
+  const prevAnim = typeof vc.animation === 'string' ? vc.animation : 'Stand'
+  const prevWeapon = typeof vc.weapon === 'string' ? vc.weapon : 'Unarmed'
+  const species = typeof vc.name === 'string' ? vc.name : ''
+  const attackWeapon = species === 'Orc' || species === 'LesserSkeleton' ? 'Axe' : 'Default'
+  vc.stage = dir
+  vc.weapon = attackWeapon
+  vc.animation = 'Attack'
+  void sprite.change({ ...vc, sprite: undefined }).catch(() => {})
+  window.setTimeout(() => {
+    vc.weapon = prevWeapon
+    vc.animation = prevAnim === 'Attack' ? 'Stand' : prevAnim
+    void sprite.change?.({ ...vc, sprite: undefined }).catch(() => {})
+  }, durationMs)
+}
+
+function resolveSummonVisualSpec(ally: { readonly name: string; readonly kind: string }): {
+  readonly type: 'Monster'
+  readonly name: string
+  readonly armor: string
+  readonly shield: string
+  readonly weapon: string
+  readonly animation: string
+} {
+  const low = ally.name.toLowerCase()
+  if (low.includes('orc')) {
+    return { type: 'Monster', name: 'Orc', armor: 'Barbarian', shield: 'None', weapon: 'Axe', animation: 'Stand' }
+  }
+  if (low.includes('fire elemental')) {
+    return { type: 'Monster', name: 'FireElemental', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }
+  }
+  if (low.includes('earth elemental')) {
+    return { type: 'Monster', name: 'EarthElemental', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }
+  }
+  if (low.includes('air elemental')) {
+    return { type: 'Monster', name: 'AirElemental', armor: 'Underwear', shield: 'None', weapon: 'Default', animation: 'Stand' }
+  }
+  if (low.includes('water elemental')) {
+    return { type: 'Monster', name: 'WaterElemental', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }
+  }
+  if (low.includes('zombie')) {
+    return { type: 'Monster', name: 'LesserZombie', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }
+  }
+  if (low.includes('undead') || low.includes('skeleton')) {
+    return { type: 'Monster', name: 'LesserSkeleton', armor: 'Underwear', shield: 'None', weapon: 'Axe', animation: 'Stand' }
+  }
+  if (low.includes('demon') || low.includes('fiend') || ally.kind === 'demon') {
+    return { type: 'Monster', name: 'GreaterDemon', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }
+  }
+  if (low.includes('automaton') || ally.kind === 'automaton') {
+    return { type: 'Monster', name: 'Automaton', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }
+  }
+  if (low.includes('arachnid') || low.includes('spider') || ally.kind === 'arachnid') {
+    return { type: 'Monster', name: 'MechanicalSpider', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }
+  }
+  if (ally.kind === 'elemental') {
+    return { type: 'Monster', name: 'FireElemental', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }
+  }
+  return { type: 'Monster', name: 'Wolf', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }
+}
+
+function disposeSummonedSprite(handle: SummonedSpriteHandle): void {
+  cancelFollowerWalkTween(handle.entity)
+  try {
+    const iso = handle.sprite.iso
+    if (iso) {
+      iso.visible = false
+      iso.parent?.removeChild?.(iso)
+    }
+    handle.sprite.destroy?.()
+  } catch {
+    // ignore teardown race during map transition
+  }
+}
+
+export function syncSummonedAllySprites(
+  b: AuthoritativeGuiBridge,
+  forceSnapNear?: readonly [number, number],
+): void {
+  let pool = activeSummonedSprites.get(b)
+  if (!pool) {
+    pool = new Map()
+    activeSummonedSprites.set(b, pool)
+  }
+
+  const liveAllies = b.summonedAllies.filter(a => a.hp > 0)
+  const liveIds = new Set(liveAllies.map(a => a.id))
+  for (const [id, handle] of [...pool.entries()]) {
+    if (!liveIds.has(id)) {
+      disposeSummonedSprite(handle)
+      pool.delete(id)
+    }
+  }
+  if (liveAllies.length === 0) return
+
+  const clientAny = b.client as unknown as {
+    player?: {
+      base?: {
+        type?: unknown
+        location?: { x: number; y: number; constructor: new (xy: readonly [number, number]) => unknown }
+      }
+      visual?: {
+        classes?: {
+          current?: { sprite?: { constructor?: new (scene: unknown) => SummonedSpriteHandle['sprite'] } }
+          normal?: { sprite?: { constructor?: new (scene: unknown) => SummonedSpriteHandle['sprite'] } }
+        }
+      }
+    }
+    map?: {
+      objectGroup?: unknown
+      isTileBlocked?: (x: number, y: number) => boolean
+      pathFind?: { findPath?: (start: unknown, end: unknown) => Array<{ x: number; y: number }> | null }
+    }
+    scene?: { sortGroup?: (group: unknown) => void }
+  }
+  const pLoc =
+    forceSnapNear ??
+    (clientAny.player?.base?.location
+      ? ([Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)] as const)
+      : null)
+  const SpriteCtor =
+    clientAny.player?.visual?.classes?.current?.sprite?.constructor ??
+    clientAny.player?.visual?.classes?.normal?.sprite?.constructor
+  if (!pLoc || !clientAny.map?.objectGroup || !clientAny.scene || typeof SpriteCtor !== 'function') return
+
+  const summonOffsets: readonly (readonly [number, number])[] = [
+    [-1, 1],
+    [1, -1],
+    [0, 2],
+    [2, 0],
+    [-2, 0],
+    [1, 1],
+    [0, -2],
+  ]
+
+  let idx = 0
+  for (const ally of liveAllies) {
+    let handle = pool.get(ally.id)
+    if (!handle) {
+      let spawnTile: readonly [number, number] = [pLoc[0] - 1, pLoc[1] + 1]
+      for (let k = 0; k < summonOffsets.length; k++) {
+        const [dx, dy] = summonOffsets[(idx + k) % summonOffsets.length]!
+        const cx = pLoc[0] + dx
+        const cy = pLoc[1] + dy
+        if (!clientAny.map.isTileBlocked || !clientAny.map.isTileBlocked(cx, cy)) {
+          spawnTile = [cx, cy]
+          break
+        }
+      }
+      const spec = resolveSummonVisualSpec(ally)
+      const baseLocation = { x: spawnTile[0], y: spawnTile[1] }
+      const sprite = new SpriteCtor(clientAny.scene)
+      const visualDescriptor: Record<string, unknown> = {
+        ...spec,
+        stage: 'SouthEast',
+      }
+      const visualCur: Record<string, unknown> = {
+        ...visualDescriptor,
+        sprite,
+      }
+      const entity: Record<string, unknown> = {
+        id: ally.id,
+        sourcePath: ally.id,
+        map: clientAny.map,
+        base: {
+          type: clientAny.player?.base?.type ?? { key: 'Npc' },
+          name: ally.name,
+          location: baseLocation,
+          flags: new Set<string>(),
+        },
+        visual: { classes: { current: visualCur, normal: visualCur } },
+        __clientFollowerControlled: true,
+        __summonedAlly: true,
+      }
+      sprite.setData?.(entity)
+      handle = {
+        allyId: ally.id,
+        entity,
+        baseLocation,
+        visualCur,
+        sprite,
+        mapRef: clientAny.map,
+        loaded: false,
+      }
+      pool.set(ally.id, handle)
+      const capturedHandle = handle
+      const capturedMap = clientAny.map
+      void sprite
+        .load(visualDescriptor)
+        .then(() => {
+          if (b.disposed || pool?.get(ally.id) !== capturedHandle) {
+            disposeSummonedSprite(capturedHandle)
+            return
+          }
+          capturedHandle.loaded = true
+          if (capturedMap.objectGroup) {
+            capturedHandle.sprite.addToScene?.(
+              capturedMap.objectGroup,
+              capturedHandle.baseLocation.x * 40,
+              capturedHandle.baseLocation.y * 40,
+              0,
+              null,
+            )
+            if (capturedHandle.sprite.iso) capturedHandle.sprite.iso.visible = true
+            clientAny.scene?.sortGroup?.(capturedMap.objectGroup)
+          }
+        })
+        .catch(err => {
+          console.warn('[summon-sprite] failed to load summon sprite:', ally.name, err)
+        })
+      idx++
+      continue
+    }
+
+    if (!handle.loaded) {
+      idx++
+      continue
+    }
+    if (ally.order === 'wait' && !forceSnapNear) {
+      idx++
+      continue
+    }
+
+    const activeTween = activeFollowerWalkTweens.get(handle.entity)
+    const isoReady =
+      typeof handle.sprite.iso?.isoX === 'number' &&
+      typeof handle.sprite.iso?.isoY === 'number' &&
+      Number.isFinite(handle.sprite.iso.isoX) &&
+      Number.isFinite(handle.sprite.iso.isoY) &&
+      (handle.sprite.iso.isoX !== 0 || handle.sprite.iso.isoY !== 0)
+    const curX = activeTween ? activeTween.curX : isoReady ? handle.sprite.iso!.isoX! / 40 : Math.round(handle.baseLocation.x)
+    const curY = activeTween ? activeTween.curY : isoReady ? handle.sprite.iso!.isoY! / 40 : Math.round(handle.baseLocation.y)
+    const sameMap = handle.mapRef === clientAny.map
+    if (!forceSnapNear && sameMap && activeTween && Math.hypot(activeTween.toX - pLoc[0], activeTween.toY - pLoc[1]) <= 2.6) {
+      idx++
+      continue
+    }
+    const dist = Math.hypot(curX - pLoc[0], curY - pLoc[1])
+    if (!forceSnapNear && sameMap && !activeTween && dist <= 2.6) {
+      idx++
+      continue
+    }
+
+    handle.mapRef = clientAny.map
+    handle.entity.map = clientAny.map
+    let chosen: readonly [number, number] = [pLoc[0] - 1, pLoc[1] + 1]
+    for (let k = 0; k < summonOffsets.length; k++) {
+      const [dx, dy] = summonOffsets[(idx + k) % summonOffsets.length]!
+      const cx = pLoc[0] + dx
+      const cy = pLoc[1] + dy
+      if (!clientAny.map.isTileBlocked || !clientAny.map.isTileBlocked(cx, cy)) {
+        chosen = [cx, cy]
+        break
+      }
+    }
+
+    const shouldSnap = Boolean(forceSnapNear) || !sameMap || dist > 26 || typeof requestAnimationFrame !== 'function'
+    if (shouldSnap) {
+      cancelFollowerWalkTween(handle.entity)
+      handle.baseLocation.x = chosen[0]
+      handle.baseLocation.y = chosen[1]
+      handle.sprite.addToScene?.(clientAny.map.objectGroup, chosen[0] * 40, chosen[1] * 40, 0, null)
+      if (handle.sprite.iso) handle.sprite.iso.visible = true
+      clientAny.scene?.sortGroup?.(clientAny.map.objectGroup)
+    } else {
+      const planFromX = activeTween ? Math.round(activeTween.nextTileX) : Math.round(curX)
+      const planFromY = activeTween ? Math.round(activeTween.nextTileY) : Math.round(curY)
+      const gridPath = computeFollowerAStarPath(
+        clientAny.player?.base?.location?.constructor ?? null,
+        clientAny.map.pathFind?.findPath ? (s, e) => clientAny.map!.pathFind!.findPath!(s, e) : null,
+        clientAny.map.isTileBlocked ? (x, y) => Boolean(clientAny.map!.isTileBlocked!(x, y)) : null,
+        planFromX,
+        planFromY,
+        chosen[0],
+        chosen[1],
+      )
+      if (activeTween && !activeTween.cancelled) {
+        activeTween.spliceTail(gridPath, chosen[0], chosen[1])
+      } else {
+        const fullPath: Array<readonly [number, number]> =
+          gridPath.length >= 2
+            ? [[curX, curY], ...gridPath.slice(1)]
+            : buildFollowerTilePath(
+                curX,
+                curY,
+                chosen[0],
+                chosen[1],
+                clientAny.map.isTileBlocked ? (x, y) => Boolean(clientAny.map!.isTileBlocked!(x, y)) : null,
+              )
+        startSmoothFollowerWalk({
+          name: ally.name,
+          entity: handle.entity,
+          baseLocation: handle.baseLocation,
+          visualCur: handle.visualCur as { animation?: string; stage?: string },
+          sprite: handle.sprite,
+          objectGroup: clientAny.map.objectGroup,
+          sortGroup: () => clientAny.scene?.sortGroup?.(clientAny.map!.objectGroup),
+          path: fullPath,
+          toX: chosen[0],
+          toY: chosen[1],
+          offset: null,
+        })
       }
     }
     idx++
