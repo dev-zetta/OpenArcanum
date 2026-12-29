@@ -1,6 +1,6 @@
 {
   "name": "@openarcanum/asset-converter",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Converter tool to convert Arcanum assets to OpenArcanum new format",
   "homepage": "https://github.com/dev-zetta/OpenArcanum",
   "author": "Gabriel Max <dev@zetta.app>",
@@ -18,7 +18,7 @@
   ],
   "dependencies": {
     "iconv-lite": "0.7.3",
-    "@openarcanum/original-formats": "1.0.0"
+    "@openarcanum/original-formats": "1.1.0"
   },
   "scripts": {
     "build": "node ../../scripts/with-local-tmp.mts npm run build --workspace @openarcanum/original-formats && node ../../scripts/with-local-tmp.mts tsc -p ../../tsconfig.converter.json",
