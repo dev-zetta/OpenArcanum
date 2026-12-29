@@ -276,6 +276,28 @@ export function executeCoreCharacterCommand(
         actor.backgroundId = 'none'
         if (applyFullCreation) actor.gold = 400
       }
+      // Retail Arcanum 1.0.7.4 racial starting skill bonuses (Manual pp. 18-26; +2/+1 out of 20 -> +1 rank in 5-rank scale where +2/20 = +0.5 -> +1 starting rank on key racial skills when full creation is active)
+      if (applyFullCreation) {
+        const addRacialRank = (sk: CharacterSkillId, deltaRanks: number) => {
+          const cur = actor.skills[sk] ?? { ranks: 0, training: 'none' as const }
+          actor.skills[sk] = { ranks: Math.min(5, cur.ranks + deltaRanks), training: cur.training }
+        }
+        // race indices: 0=Human, 1=Dwarf, 2=Elf, 3=Half-Elf, 4=Gnome, 5=Halfling, 6=Half-Orc, 7=Half-Ogre
+        if (race === 1) {
+          addRacialRank('firearms', 1)
+          addRacialRank('repair', 1)
+          addRacialRank('pick-locks', 1)
+          addRacialRank('disarm-traps', 1)
+        } else if (race === 4) {
+          addRacialRank('haggle', 1)
+        } else if (race === 5) {
+          addRacialRank('prowling', 1)
+          addRacialRank('dodge', 1)
+        } else if (race === 6) {
+          addRacialRank('melee', 1)
+          addRacialRank('dodge', 1)
+        }
+      }
       actor.heroAttributeModifiers = Object.fromEntries(
         ATTRIBUTE_IDS.map(id => [id, (actor.attributes[id] ?? 8) - (worldAttributes[id] ?? 8)]),
       )
@@ -366,6 +388,22 @@ export function executeCoreCharacterCommand(
       const purchase = resolveStartingShopPurchase(actor.gold, carryCap, cart)
       actor.gold = purchase.remainingGold
       actor.startingShopCompleted = true
+      if (raw.fromCustomChargen === true) {
+        const boughtTorsoArmor = purchase.items.some(b => {
+          const sp = catalogById.get(b.itemId)
+          return sp?.category === 'armor' && !/boots|gloves|gauntlets|helmet|helm|cap|shield/i.test(sp.name)
+        })
+        const boughtBoots = purchase.items.some(b => {
+          const sp = catalogById.get(b.itemId)
+          return sp?.category === 'armor' && /\bboots?\b/i.test(sp.name)
+        })
+        actor.inventory = actor.inventory.filter(it => {
+          if (it.id.startsWith('starter-dagger-') || it.id.startsWith('starter-salve-')) return false
+          if (boughtTorsoArmor && it.id.startsWith('starter-suit-')) return false
+          if (boughtBoots && it.id.startsWith('starter-boots-')) return false
+          return true
+        })
+      }
       for (const bought of purchase.items) {
         const spec = catalogById.get(bought.itemId)
         actor.inventory.push({
@@ -501,7 +539,8 @@ export function executeCoreCharacterCommand(
     }
 
     case 'allocate-attribute': {
-      const statId = typeof raw.statId === 'string' ? raw.statId : ''
+      const statId =
+        typeof raw.statId === 'string' ? raw.statId : typeof raw.attribute === 'string' ? raw.attribute : ''
       const delta = typeof raw.delta === 'number' && raw.delta < 0 ? -1 : 1
       if (statId === 'hitPoints' || statId === 'fatigue') {
         if (delta > 0) {
@@ -861,7 +900,24 @@ export function executeCoreCharacterCommand(
       }
       const entryLine = typeof raw.entryLine === 'number' && Number.isFinite(raw.entryLine) ? Math.trunc(raw.entryLine) : 0
       const attacheeName = typeof raw.attacheeName === 'string' && raw.attacheeName.trim() ? raw.attacheeName.trim() : 'Object'
-      const execution = rt.invokeModuleScript(ctx.actorId, ctx.mapId, scriptId, entryLine, attacheeName)
+      const entityId = typeof raw.entityId === 'string' && raw.entityId.trim() ? raw.entityId.trim() : undefined
+      const counters = Array.isArray(raw.counters)
+        ? raw.counters.slice(0, 4).map(v => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : 0))
+        : undefined
+      const execution = rt.invokeModuleScript(ctx.actorId, ctx.mapId, scriptId, entryLine, attacheeName, {
+        ...(entityId ? { entityId } : {}),
+        ...(counters ? { counters } : {}),
+        ...(raw.syncFlags && typeof raw.syncFlags === 'object'
+          ? { syncFlags: raw.syncFlags as Readonly<Record<string, number | boolean>> }
+          : {}),
+        ...(raw.syncVars && typeof raw.syncVars === 'object'
+          ? { syncVars: raw.syncVars as Readonly<Record<string, number>> }
+          : {}),
+        ...(raw.syncQuests && typeof raw.syncQuests === 'object'
+          ? { syncQuests: raw.syncQuests as Readonly<Record<string, number>> }
+          : {}),
+        ...(typeof raw.storyState === 'number' ? { storyState: raw.storyState } : {}),
+      })
       if (!execution.ok) {
         return {
           ok: false,
@@ -981,7 +1037,11 @@ export function executeCoreCharacterCommand(
     }
 
     case 'end-turn': {
-      let next = rt._combatScheduler.endTurn(ctx.actorId, ctx.nowMs)
+      const curBefore = rt._combatScheduler.activeActor()
+      let next =
+        raw.resolveAiTurns === true && curBefore && !curBefore.isPlayer
+          ? curBefore.actorId
+          : rt._combatScheduler.endTurn(ctx.actorId, ctx.nowMs)
       if (raw.resolveAiTurns === true) {
         let guard = 0
         while (guard++ < 16) {
@@ -1032,7 +1092,8 @@ export function executeCoreCharacterCommand(
       if (recover) {
         const gain = amount > 0 ? amount : Math.max(6, Math.ceil(actor.maxFatigue * 0.35))
         actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + gain)
-        if (actor.fatiguePoints > 0) actor.unconscious = false
+        const wakeThreshold = Math.min(5, Math.max(1, actor.maxFatigue))
+        if (actor.fatiguePoints >= wakeThreshold) actor.unconscious = false
       } else {
         actor.fatiguePoints = Math.max(0, actor.fatiguePoints - amount)
         if (actor.fatiguePoints <= 0 && !wasUnconscious) {

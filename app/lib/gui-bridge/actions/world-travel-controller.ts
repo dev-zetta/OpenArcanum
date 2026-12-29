@@ -20,7 +20,8 @@ import { checkWorldEntityLock } from './inventory-magick-controller'
 import { playWorldSfx, spawnFloatingCombatText } from './combat-vfx-overlay'
 import { resolveArchiveContainerSfxCue } from '../data/archive-sound-catalog'
 import { getLoadedArchiveLoreSync, resolveArchiveTownRumor } from '../data/archive-lore-catalog'
-import { stopLiveCombatLoop } from './live-combat-loop'
+import { isWorldNpcCurrentlyHostile, stopLiveCombatLoop } from './live-combat-loop'
+import { detonateArmedWorldTrapIfPresent } from './combat-thievery-controller'
 import {
   evaluateStoryEntityGateDecision,
   getActiveExtendedRules,
@@ -28,7 +29,46 @@ import {
 } from '@openarcanum/agate/browser'
 import { evaluateOracleOverlandTravel, type OracleTravelTerrain } from './oracle-travel-sleep-rules'
 import { buildActiveOverlandEncounterSpec } from './oracle-quest-progression'
-import { triggerEntityScript, triggerLoadedMapEntityScripts } from './world-script-triggers'
+import {
+  ensureMapScriptBindingsLoaded,
+  ensureRetailMapsRegistryLoaded,
+  resolveRetailMapNameByNumericIdSync,
+  triggerEntityScript,
+  triggerLoadedMapEntityScripts,
+} from './world-script-triggers'
+
+interface CachedJumpPoint {
+  readonly location: readonly [number, number]
+  readonly destinationRuntimeMapId: number
+  readonly destinationLocation: readonly [number, number]
+}
+let retailJumpPointsByMap: Map<string, readonly CachedJumpPoint[]> | null = null
+let retailJumpPointsLoading: Promise<Map<string, readonly CachedJumpPoint[]> | null> | null = null
+
+async function ensureRetailJumpPointsLoaded(): Promise<Map<string, readonly CachedJumpPoint[]> | null> {
+  if (retailJumpPointsByMap) return retailJumpPointsByMap
+  if (typeof fetch !== 'function') return null
+  if (!retailJumpPointsLoading) {
+    retailJumpPointsLoading = Promise.all([
+      ensureRetailMapsRegistryLoaded(),
+      fetch('asset://rules/RetailJumpPoints.json').then(r => (r.ok ? r.json() : null)),
+    ])
+      .then(([, raw]) => {
+        const maps = (raw as { maps?: ReadonlyArray<{ mapId?: string; points?: readonly CachedJumpPoint[] }> } | null)?.maps
+        if (!Array.isArray(maps)) return null
+        const out = new Map<string, readonly CachedJumpPoint[]>()
+        for (const m of maps) {
+          if (typeof m.mapId === 'string' && Array.isArray(m.points) && m.points.length > 0) {
+            out.set(m.mapId, m.points)
+          }
+        }
+        retailJumpPointsByMap = out
+        return out
+      })
+      .catch(() => null)
+  }
+  return retailJumpPointsLoading
+}
 
 export async function travelToOverlandArea(
   b: AuthoritativeGuiBridge,
@@ -1476,6 +1516,8 @@ export function buildRetailEntityLoot(b: AuthoritativeGuiBridge, ent: unknown, s
             {
               readonly base?: { readonly type?: string; readonly descIndex?: number; readonly nameIndex?: number }
               readonly ammo?: { readonly quantity?: number }
+              readonly key?: { readonly keyId?: number }
+              readonly Key?: { readonly keyId?: number }
             }
           >
         }
@@ -1498,6 +1540,7 @@ export function buildRetailEntityLoot(b: AuthoritativeGuiBridge, ent: unknown, s
     rec.container?.inventory ??
     rec.Container?.inventory ??
     []
+  const isCritterOwner = Boolean(rec.critter?.inventory || rec.Critter?.inventory)
   for (const entry of listed) {
     const child = byPath.get(entry.id) as
       | {
@@ -1507,6 +1550,8 @@ export function buildRetailEntityLoot(b: AuthoritativeGuiBridge, ent: unknown, s
           Gold?: { quantity?: number }
           ammo?: { quantity?: number }
           Ammo?: { quantity?: number }
+          key?: { keyId?: number }
+          Key?: { keyId?: number }
         }
       | undefined
     if (!child && entry.id.startsWith('ShopMap/')) {
@@ -1530,6 +1575,8 @@ export function buildRetailEntityLoot(b: AuthoritativeGuiBridge, ent: unknown, s
         : type === 'Ammo'
           ? (child?.ammo?.quantity ?? child?.Ammo?.quantity ?? protoRec?.ammo?.quantity ?? 20)
           : 1
+    const keyId = child?.key?.keyId ?? child?.Key?.keyId ?? protoRec?.key?.keyId ?? protoRec?.Key?.keyId
+    const isEquippedOnNpc = isCritterOwner && typeof entry.slot === 'number' && entry.slot >= 0
     const label = child ? b.resolveEntityDisplayName(child) : b.enrichItemLabel(type, proto, entry.id)
     items.push({
       id: entry.id,
@@ -1537,6 +1584,8 @@ export function buildRetailEntityLoot(b: AuthoritativeGuiBridge, ent: unknown, s
       quantity: qty,
       type,
       ...(proto !== undefined ? { prototypeId: proto } : {}),
+      ...(typeof keyId === 'number' && keyId > 0 ? { keyId } : {}),
+      ...(isEquippedOnNpc ? { isEquippedOnNpc: true } : {}),
     })
   }
   const invSrc =
@@ -2039,6 +2088,7 @@ export async function transitionToSubMap(
   })
   try {
     b.ensureMapDialogueBindings(targetMapId)
+    ensureMapScriptBindingsLoaded(b, targetMapId)
     for (let bWait = 0; bWait < 20 && b.mapDialogueBindingsLoading.has(targetMapId); bWait++) {
       await new Promise(resolve => setTimeout(resolve, 25))
     }
@@ -2078,15 +2128,12 @@ export async function transitionToSubMap(
       }
     }
 
-    const curBetaLoc = b.controller.viewModel.snapshot?.overland?.currentLocationId
-    const subBetaDestId = curBetaLoc === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant'
     const [, res] = await Promise.all([
       sameMapBefore && clientAny.map && clientAny.scene?.addMap
         ? clientAny.scene.addMap(clientAny.map)
         : Promise.resolve(),
       b.dispatchGameplay('overland-travel', {
-        destinationId: subBetaDestId,
-        discoverFirst: true,
+        submapTransition: true,
         targetMapId,
         tileX,
         tileY,
@@ -2447,7 +2494,43 @@ export async function interactWithWorldEntity(
   }
 
   if (entType === 'Portal') {
-    void triggerEntityScript(b, found, sourceId, displayName, 'Use')
+    const wasOpen = found.portalOpen === true
+    if (!wasOpen) {
+      await detonateArmedWorldTrapIfPresent(b, found, sourceId, displayName, [tx, ty])
+    }
+    const curMapIdForPortal = String(clientAny.map?.id ?? '')
+    const jumpMap = await ensureRetailJumpPointsLoaded()
+    const nearJump = (jumpMap?.get(curMapIdForPortal) ?? []).find(
+      jp => Math.hypot(jp.location[0] - tx, jp.location[1] - ty) <= 3.2,
+    )
+    if (nearJump) {
+      const destMapName =
+        nearJump.destinationRuntimeMapId < 0
+          ? curMapIdForPortal
+          : resolveRetailMapNameByNumericIdSync(nearJump.destinationRuntimeMapId, curMapIdForPortal)
+      const jRes = await b.transitionToSubMap(
+        destMapName,
+        nearJump.destinationLocation[0],
+        nearJump.destinationLocation[1],
+        destMapName,
+      )
+      return {
+        ok: jRes.ok,
+        action: 'jump-point-transition',
+        targetId: sourceId,
+        name: displayName,
+        targetMapId: destMapName,
+      }
+    }
+    const useScr = await triggerEntityScript(b, found, sourceId, displayName, 'Use')
+    if (useScr?.teleported || useScr?.flowResult === 'skip-default') {
+      return {
+        ok: true,
+        action: useScr.teleported ? 'script-teleport' : 'script-use',
+        targetId: sourceId,
+        name: displayName,
+      }
+    }
     const toggled = await b.toggleWorldPortal(sourceId)
     return {
       ok: toggled.ok,
@@ -2455,6 +2538,17 @@ export async function interactWithWorldEntity(
       targetId: sourceId,
       name: displayName,
       ...(toggled.error ? { error: toggled.error } : {}),
+    }
+  }
+  if (entType === 'Scenery') {
+    const useScr = await triggerEntityScript(b, found, sourceId, displayName, 'Use')
+    if (useScr?.teleported || (useScr && useScr.effectsCount > 0)) {
+      return {
+        ok: true,
+        action: useScr.teleported ? 'script-teleport' : 'script-use',
+        targetId: sourceId,
+        name: displayName,
+      }
     }
   }
 
@@ -2516,6 +2610,16 @@ export async function interactWithWorldEntity(
     entType === 'Npc' &&
     (!dead || isPelojianSpirit || (sourceId.includes('EA78AF98') && b.dialogueGlobalFlags.get(2345) === 1))
   ) {
+    if (!isPelojianSpirit && !dead && isWorldNpcCurrentlyHostile(b, found, sourceId)) {
+      const atkRes = await b.attackWorldEntity(sourceId)
+      return {
+        ok: atkRes.ok,
+        action: 'attack-hostile-npc',
+        targetId: sourceId,
+        name: displayName,
+        ...(atkRes.error ? { error: atkRes.error } : {}),
+      }
+    }
     b.controller.setSelectedTarget({
       id: sourceId,
       name: displayName,
@@ -2581,6 +2685,7 @@ export async function interactWithWorldEntity(
           error: lockCheck.reason ?? `${displayName} is locked.`,
         }
       }
+      await detonateArmedWorldTrapIfPresent(b, found, sourceId, displayName, [tx, ty])
       playWorldSfx(b, resolveArchiveContainerSfxCue(displayName, 'open') ?? 'sfx:chest-open', [tx, ty])
       void triggerEntityScript(b, found, sourceId, displayName, 'Use')
     }

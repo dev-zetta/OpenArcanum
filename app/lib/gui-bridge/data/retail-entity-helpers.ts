@@ -442,25 +442,41 @@ export function getUnifiedInventoryItems(b: AuthoritativeGuiBridge): ItemRow[] {
     if (b.localEquippedSlots.size === 0) {
       const hasNativeEquipped = baseRows.some(r => Boolean(r.equippedSlot))
       if (!hasNativeEquipped) {
-        const suitRow = baseRows.find(
-          r => r.id.startsWith('starter-suit-') || /smoking jacket|fancy suit|fine dress/i.test(r.label),
-        )
+        const shopTorso = baseRows.find(r => r.id.startsWith('shop-') && inferEquipmentSlot(b, r) === 'torso')
+        const suitRow =
+          shopTorso ??
+          baseRows.find(
+            r => r.id.startsWith('starter-suit-') || /smoking jacket|fancy suit|fine dress/i.test(r.label),
+          )
         if (suitRow) {
           const isFemale = b.heroIdentity.gender === 'Female'
           const equippedSuit: ItemRow = {
             ...suitRow,
             label: isFemale && suitRow.id.startsWith('starter-suit-') ? 'Fine Dress' : suitRow.label,
             type: 'Armor',
-            prototypeId: suitRow.prototypeId ?? 8069,
+            ...(suitRow.prototypeId !== undefined
+              ? { prototypeId: suitRow.prototypeId }
+              : suitRow.id.startsWith('starter-suit-')
+                ? { prototypeId: 8069 }
+                : {}),
             equippedSlot: 'torso',
           }
           b.localEquippedSlots.set('torso', equippedSuit)
         }
-        const bootsRow = baseRows.find(r => r.id.startsWith('starter-boots-') || /\bboots?\b/i.test(r.label))
+        const shopBoots = baseRows.find(r => r.id.startsWith('shop-') && inferEquipmentSlot(b, r) === 'boots')
+        const bootsRow =
+          shopBoots ?? baseRows.find(r => r.id.startsWith('starter-boots-') || /\bboots?\b/i.test(r.label))
         if (bootsRow) {
           b.localEquippedSlots.set('boots', { ...bootsRow, type: 'Armor', equippedSlot: 'boots' })
         }
-        const weaponRow = baseRows.find(r => r.id.startsWith('starter-dagger-'))
+        for (const extraSlot of ['helmet', 'gauntlets', 'shield'] as const) {
+          const shopExtra = baseRows.find(r => r.id.startsWith('shop-') && inferEquipmentSlot(b, r) === extraSlot)
+          if (shopExtra) {
+            b.localEquippedSlots.set(extraSlot, { ...shopExtra, type: 'Armor', equippedSlot: extraSlot })
+          }
+        }
+        const shopWeapon = baseRows.find(r => r.id.startsWith('shop-') && inferEquipmentSlot(b, r) === 'weapon')
+        const weaponRow = shopWeapon ?? baseRows.find(r => r.id.startsWith('starter-dagger-'))
         if (weaponRow) {
           b.localEquippedSlots.set('weapon', { ...weaponRow, type: 'Weapon', equippedSlot: 'weapon' })
         }
@@ -562,9 +578,74 @@ export function bindRecruitedFollowerEntity(b: AuthoritativeGuiBridge, name: str
       rec.__clientFollowerControlled = true
       b.recruitedFollowerEntities.set(name, rec)
       if (!b.recruitedFollowerOrders.has(name)) b.recruitedFollowerOrders.set(name, 'follow')
-      break
+      return
     }
   }
+  // If the follower's home spawn sector is not currently resident (e.g. loaded save in another city),
+  // synthesize a real animated follower sprite handle so companions remain visible everywhere!
+  const pClient = b.client as unknown as {
+    player?: {
+      base?: { type?: unknown; location?: { x: number; y: number } }
+      visual?: {
+        classes?: {
+          current?: { sprite?: { constructor?: new (scene: unknown) => SummonedSpriteHandle['sprite'] } }
+          normal?: { sprite?: { constructor?: new (scene: unknown) => SummonedSpriteHandle['sprite'] } }
+        }
+      }
+    }
+    map?: { objectGroup?: unknown }
+    scene?: { sortGroup?: (group: unknown) => void }
+  }
+  const SpriteCtor =
+    pClient.player?.visual?.classes?.current?.sprite?.constructor ??
+    pClient.player?.visual?.classes?.normal?.sprite?.constructor
+  const pLoc = pClient.player?.base?.location
+  if (!pLoc || !pClient.map?.objectGroup || !pClient.scene || typeof SpriteCtor !== 'function') return
+  const low = name.toLowerCase()
+  const visualDescriptor: Record<string, unknown> =
+    low.includes('mutt') || low.includes('dog')
+      ? { type: 'Monster', name: 'Dog', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand', stage: 'SouthEast' }
+      : low.includes('sogg') || low.includes('chukka')
+        ? { type: 'Character', name: 'HalfOgreMale', armor: 'Plate', shield: 'None', weapon: 'Unarmed', animation: 'Stand', stage: 'SouthEast' }
+        : low.includes('magnus') || low.includes('loghaire') || low.includes('jormund')
+          ? { type: 'Character', name: 'DwarfMale', armor: 'Chain', shield: 'None', weapon: 'Unarmed', animation: 'Stand', stage: 'SouthEast' }
+          : low.includes('raven') || low.includes("z'an") || low.includes('zan')
+            ? { type: 'Character', name: 'ElfFemale', armor: 'Robes', shield: 'None', weapon: 'Unarmed', animation: 'Stand', stage: 'SouthEast' }
+            : low.includes('jayna')
+              ? { type: 'Character', name: 'HumanFemale', armor: 'Fancy', shield: 'None', weapon: 'Unarmed', animation: 'Stand', stage: 'SouthEast' }
+              : { type: 'Character', name: 'HumanMale', armor: 'Robes', shield: 'None', weapon: 'Unarmed', animation: 'Stand', stage: 'SouthEast' }
+  const baseLocation = { x: Math.round(pLoc.x) + 1, y: Math.round(pLoc.y) + 1 }
+  const sprite = new SpriteCtor(pClient.scene)
+  const visualCur: Record<string, unknown> = { ...visualDescriptor, sprite }
+  const synthEnt: Record<string, unknown> = {
+    id: `follower-synth:${name}`,
+    sourcePath: `follower-synth:${name}`,
+    map: pClient.map,
+    base: {
+      type: 'Npc',
+      name,
+      location: baseLocation,
+      flags: new Set<string>(['NoBlock']),
+    },
+    visual: { classes: { current: visualCur, normal: visualCur } },
+    __clientFollowerControlled: true,
+    __syntheticFollower: true,
+  }
+  sprite.setData?.(synthEnt)
+  b.recruitedFollowerEntities.set(name, synthEnt)
+  if (!b.recruitedFollowerOrders.has(name)) b.recruitedFollowerOrders.set(name, 'follow')
+  const capturedMap = pClient.map
+  void sprite
+    .load(visualDescriptor)
+    .then(() => {
+      if (b.disposed || b.recruitedFollowerEntities.get(name) !== synthEnt) return
+      if (capturedMap.objectGroup) {
+        sprite.addToScene?.(capturedMap.objectGroup, baseLocation.x * 40, baseLocation.y * 40, 0, null)
+        if (sprite.iso) sprite.iso.visible = true
+        pClient.scene?.sortGroup?.(capturedMap.objectGroup)
+      }
+    })
+    .catch(() => {})
 }
 
 export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?: readonly [number, number]): void {
@@ -604,7 +685,7 @@ export function syncFollowerPositions(b: AuthoritativeGuiBridge, forceSnapNear?:
     b.bindRecruitedFollowerEntity(name)
     const fStat = b.retailCombatStats.get(`follower:${name}`)
     if (fStat && fStat.hp <= 0) continue
-    if (b.recruitedFollowerOrders.get(name) === 'wait' && !forceSnapNear) continue
+    if (b.recruitedFollowerOrders.get(name) === 'wait') continue
     const ent = b.recruitedFollowerEntities.get(name)
     if (!ent) continue
     const base = ent.base as
@@ -1017,7 +1098,7 @@ export function syncSummonedAllySprites(
       idx++
       continue
     }
-    if (ally.order === 'wait' && !forceSnapNear) {
+    if (ally.order === 'wait') {
       idx++
       continue
     }

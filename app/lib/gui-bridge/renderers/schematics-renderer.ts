@@ -106,7 +106,11 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
   }
 
   const list = knownList
-  const current = list[ctx.state.schematicPageIndex] ?? list[0]
+  const clampedPageIndex = Math.min(list.length - 1, Math.max(0, ctx.state.schematicPageIndex))
+  if (ctx.state.schematicPageIndex !== clampedPageIndex) {
+    ctx.state.schematicPageIndex = clampedPageIndex
+  }
+  const current = list[clampedPageIndex] ?? list[0]
   if (!current) return
 
   const blueprintSprite =
@@ -139,7 +143,6 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
   )
   mgr.findWidget('schemaWin.schemeItem1')?.setSprite(hasA ? 'SchemHaveItem' : 'SchemNOItem')
   mgr.findWidget('schemaWin.schemeItem2')?.setSprite(hasB ? 'SchemHaveItem' : 'SchemNOItem')
-  const clampedPageIndex = Math.min(list.length - 1, Math.max(0, ctx.state.schematicPageIndex))
   const heroInt = snap?.actor.attributes.intelligence ?? 8
   const manualBonus = computeDisciplineManualBonus(invItems, current.primaryDiscipline, heroInt)
   const effectiveExpertise = Math.min(100, learnedDegrees * 14 + manualBonus)

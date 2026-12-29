@@ -28,9 +28,11 @@ export interface SystemModalsRendererHost {
     autoSwitchWeapons: string
     alwaysRun: string
     followerSkills: string
+    scrollSpeed: number
     brightness: number
     objectLighting: string
     shadows: string
+    lightingPreset: string
     showFps: string
     resolution: string
     displayMode: string
@@ -42,6 +44,7 @@ export interface SystemModalsRendererHost {
   readonly openWindow: (win: ExtendedWindowId) => void
   readonly dispatchGameplay: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
   readonly setPlayerRunMode: (running: boolean) => Promise<void>
+  readonly applyGameAndVideoOptions: () => void
   readonly queueFatePower: (power: string) => Promise<unknown>
   readonly restParty: (kind: '1-hour' | '2-hours' | '4-hours' | '8-hours' | 'until-morning' | 'until-evening' | 'until-healed') => Promise<unknown>
   readonly scheduleSync: (delayMs?: number) => void
@@ -61,7 +64,7 @@ export function renderFateModal(ctx: SystemModalsRendererHost): void {
   const fateUi = getLoadedArchiveLoreSync().fateUiStrings
   const powers: readonly [string, string][] = [
     ['critical-hit', fateUi['2'] ?? 'Critical Hit'],
-    ['critical-success', fateUi['10'] ?? 'Critical Success'],
+    ['critical-success', fateUi['9'] ?? 'Critical Success'],
     ['critical-miss', fateUi['3'] ?? 'Critical Miss (Opponent)'],
     ['good-reaction', fateUi['1'] ?? 'Force Good Reaction'],
     ['heal-full', fateUi['0'] ?? 'Miraculous Heal'],
@@ -86,7 +89,7 @@ export function renderFateModal(ctx: SystemModalsRendererHost): void {
     btn.onclick = e => {
       e.stopPropagation()
       const act = btn.getAttribute('data-fate-act')
-      if (act) void ctx.queueFatePower(act)
+      if (act) void ctx.queueFatePower(queued === act ? 'cancel' : act)
       ctx.closeAllModalWindows()
     }
   })
@@ -101,7 +104,8 @@ export function renderRestModal(ctx: SystemModalsRendererHost): void {
   if (!host) return
 
   const curLocId = ctx.controller.viewModel.snapshot?.overland?.currentLocationId ?? null
-  const passTimeOnly = isOraclePassTimeUrbanZone({ locationId: curLocId, hasInnBed: false })
+  const curMapId = String((ctx.client as unknown as { map?: { id?: string } }).map?.id ?? '')
+  const passTimeOnly = isOraclePassTimeUrbanZone({ locationId: curLocId, mapId: curMapId, hasInnBed: false })
   const options = getOracleSleepMenuOptions(passTimeOnly)
   host.innerHTML = `
     <div class="oa-oracle-menu-list">
@@ -197,7 +201,8 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
       cyclicRow('autoAttack', 'Auto Attack', g.autoAttack, 530, 122) +
       cyclicRow('autoSwitchWeapons', 'Auto Switch Weapons', g.autoSwitchWeapons, 530, 198) +
       cyclicRow('alwaysRun', 'Always Run', g.alwaysRun, 530, 274) +
-      cyclicRow('followerSkills', 'Follower Skills', g.followerSkills, 530, 350)
+      cyclicRow('followerSkills', 'Follower Skills', g.followerSkills, 530, 350) +
+      cyclicRow('scrollSpeed', 'Scroll Speed', `${g.scrollSpeed}`, 530, 426)
   } else if (ctx.state.optionsTab === 'video') {
     if (!g.displaySynced && window.openArcanumDesktop?.getDisplayState) {
       g.displaySynced = true
@@ -218,7 +223,8 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
       cyclicRow('shadows', 'Shadows', g.shadows, 260, 274) +
       cyclicRow('showFps', 'Show FPS', g.showFps, 260, 350) +
       cyclicRow('resolution', 'Resolution', g.resolution, 530, 122) +
-      cyclicRow('displayMode', 'Display Mode', g.displayMode, 530, 198)
+      cyclicRow('displayMode', 'Display Mode', g.displayMode, 530, 198) +
+      cyclicRow('lightingPreset', 'Lighting Preset', g.lightingPreset, 530, 274)
   } else {
     bodyHtml =
       cyclicRow('masterVol', 'Master Volume', `${Math.round(mixer.masterVolume * 100)}%`, 260, 122) +
@@ -285,9 +291,12 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
         void ctx.setPlayerRunMode(g.alwaysRun === 'On')
       }
       else if (id === 'followerSkills') g.followerSkills = g.followerSkills === 'On' ? 'Off' : 'On'
+      else if (id === 'scrollSpeed') g.scrollSpeed = Math.min(10, Math.max(1, g.scrollSpeed + dir))
       else if (id === 'brightness') g.brightness = Math.min(100, Math.max(0, g.brightness + dir * 10))
       else if (id === 'objectLighting') g.objectLighting = g.objectLighting === 'On' ? 'Off' : 'On'
       else if (id === 'shadows') g.shadows = g.shadows === 'On' ? 'Off' : 'On'
+      else if (id === 'lightingPreset')
+        g.lightingPreset = cycleList(g.lightingPreset, ['Enhanced HD-2D', 'Classic 1:1'], dir)
       else if (id === 'showFps') g.showFps = g.showFps === 'On' ? 'Off' : 'On'
       else if (id === 'resolution' || id === 'displayMode') {
         const resList = g.availableResolutions.length > 0 ? g.availableResolutions : ['800x600', '1280x900', '1920x1080']
@@ -331,6 +340,7 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
           categories: { voice: Math.min(1, Math.max(0, Math.round((mixer.categories.voice + dir * 0.1) * 10) / 10)) },
         })
       else if (id === 'muted') ctx.controller.updateAudioMixer({ muted: !mixer.muted })
+      ctx.applyGameAndVideoOptions()
       ctx.scheduleSync(0)
     }
   })
@@ -350,6 +360,13 @@ export function renderWrittenReader(ctx: SystemModalsRendererHost): void {
   const desiredSprite = bgByKind[ctx.state.activeWrittenDoc.kind]
   if (writtenWin.sprite?.key !== desiredSprite) {
     writtenWin.setSprite(desiredSprite)
+  }
+  const bookmarkWidget = ctx.client.guiManager.findWidget('writtenWin.bookmark') as
+    | { setActiveState?: (active: boolean) => void; changeFrame?: (frame: number) => void }
+    | undefined
+  bookmarkWidget?.setActiveState?.(ctx.state.writtenBookmarked)
+  if (!bookmarkWidget?.setActiveState) {
+    bookmarkWidget?.changeFrame?.(ctx.state.writtenBookmarked ? 2 : 0)
   }
 
   const isNote = ctx.state.activeWrittenDoc.kind === 'note'

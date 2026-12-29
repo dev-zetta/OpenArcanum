@@ -167,12 +167,27 @@ export function executeCombatWorldCommand(
         rt._records.consumeQueuedFateAction(ctx.actorId, 'critical-success')
       const fateMaxDmg = rt._records.consumeQueuedFateAction(ctx.actorId, 'max-damage')
       const fateBackstab = rt._records.consumeQueuedFateAction(ctx.actorId, 'backstab')
+      const rawWeaponClass = typeof raw.weaponClass === 'string' ? raw.weaponClass.trim().toLowerCase() : 'dagger'
+      const bsWeaponClass: 'dagger' | 'sword' | 'axe' | 'blunt' | 'ranged' =
+        rawWeaponClass === 'sword'
+          ? 'sword'
+          : rawWeaponClass === 'axe' || rawWeaponClass === 'heavy-melee'
+            ? 'axe'
+            : rawWeaponClass === 'mace' || rawWeaponClass === 'blunt' || rawWeaponClass === 'unarmed'
+              ? 'blunt'
+              : rawWeaponClass === 'ranged' || rawWeaponClass === 'bow' || rawWeaponClass === 'pistol' || rawWeaponClass === 'rifle'
+                ? 'ranged'
+                : 'dagger'
       const backstab = evaluateBackstab({
         attackerHiddenOrFlanking: actor.prowling || fateBackstab,
-        weaponClass: 'dagger',
+        weaponClass: bsWeaponClass,
         backstabSkillRank: Math.max(fateBackstab ? 3 : 0, actor.skills.backstab?.ranks ?? 0),
         backstabTrainingTier: trainingTierToNumber(actor.skills.backstab?.training ?? 'none'),
       })
+      const keepProwlOnAttack =
+        actor.skills.prowling?.training === 'master' || actor.skills.backstab?.training === 'master'
+      const clientResolved = raw.clientResolved === true
+      const clientHit = raw.hit !== false
       const forceCritical = typeof raw.forceCritical === 'string' ? raw.forceCritical.trim().toLowerCase() : ''
       const rollVal = fateCrit
         ? 99
@@ -189,8 +204,64 @@ export function executeCombatWorldCommand(
             : rt._nextRoll(raw.roll)
       const baseWeaponDmg =
         typeof raw.baseDamage === 'number' && Number.isFinite(raw.baseDamage)
-          ? Math.max(1, Math.trunc(raw.baseDamage))
+          ? clientResolved && !clientHit
+            ? 0
+            : Math.max(1, Math.trunc(raw.baseDamage))
           : 8
+
+      // Ordinary non-fumble miss resolved by client Oracle to-hit table: spend AP, deal 0 damage, award 0 XP
+      if (
+        clientResolved &&
+        !clientHit &&
+        !fateCrit &&
+        !forceCritical &&
+        (raw.roll === undefined || rollVal > 5)
+      ) {
+        if (rt._combatScheduler.snapshot().active) {
+          const requestedAp =
+            typeof raw.apCost === 'number' && Number.isFinite(raw.apCost)
+              ? Math.max(1, Math.min(16, Math.round(raw.apCost)))
+              : 4
+          const spent = rt._combatScheduler.spendAction(ctx.actorId, requestedAp, raw.allowOverreach === true)
+          actor.fatiguePoints = spent.remainingFatigue
+        }
+        if (!keepProwlOnAttack) actor.prowling = false
+        rt._syncActorFromRecords(actor)
+        rt._touched = true
+        const nextSnap = rt.snapshotFor(ctx.actorId, ctx.mapId)
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'called-shot',
+            targetId,
+            zone,
+            penalty,
+            hit: false,
+            damage: 0,
+            apRemaining: nextSnap.combat.remainingAp,
+            criticalTier: 'normal',
+            effect: 'miss',
+            selfDamage: 0,
+            selfFatigueDamage: 0,
+            weaponDamagePenalty: 0,
+            targetKnockedDown: false,
+            targetStunned: false,
+            xpAwarded: 0,
+            backstab: false,
+            fateUsed: false,
+            snapshot: nextSnap,
+          },
+          audioCues: [
+            {
+              version: AUTHORITY_PROTOCOL_VERSION,
+              category: 'sfx',
+              soundId: 'sfx:swing-medium',
+              sourceTile: ctx.location,
+            },
+          ],
+        }
+      }
 
       // Critical Miss (Fumble) Table (Arcanum.exe 4B6410): self-hit, fumble knockdown, weapon break, zero XP
       if (
@@ -225,6 +296,14 @@ export function executeCombatWorldCommand(
         }
         if (rt._combatScheduler.snapshot().active) {
           rt._combatScheduler.endTurn(ctx.actorId)
+          if (ctx.activePlayerIds.length <= 1) {
+            let guard = 0
+            while (guard++ < 16) {
+              const cur = rt._combatScheduler.activeActor()
+              if (!cur || cur.isPlayer) break
+              rt._combatScheduler.endTurn(cur.actorId, ctx.nowMs)
+            }
+          }
         }
         actor.prowling = false
         rt._touched = true
@@ -260,7 +339,6 @@ export function executeCombatWorldCommand(
         }
       }
 
-      const crit = resolveCriticalSuccess(internalZone, rollVal)
       const isCritHit =
         fateCrit ||
         rollVal >= 95 ||
@@ -268,6 +346,10 @@ export function executeCombatWorldCommand(
         forceCritical === 'knockdown' ||
         forceCritical === 'stun' ||
         forceCritical === 'cripple'
+      const evaluateZoneCrit = !clientResolved ? isCritHit || zone !== 'none' : isCritHit || (zone !== 'none' && rollVal >= 85)
+      const crit = evaluateZoneCrit
+        ? resolveCriticalSuccess(internalZone, rollVal)
+        : { kind: 'critical-success' as const, damageMultiplier: 1, effect: 'none' as const, wearPenalty: 0 }
       const critEffect =
         forceCritical === 'knockdown'
           ? 'knockdown'
@@ -278,33 +360,51 @@ export function executeCombatWorldCommand(
               : isCritHit && crit.effect === 'none'
                 ? 'double-damage'
                 : crit.effect
-      const critMult = isCritHit ? Math.max(2, crit.damageMultiplier) : crit.damageMultiplier
-      const dealt = Math.max(
-        1,
-        Math.round(
-          baseWeaponDmg * (fateMaxDmg ? 2 : 1) * critMult * (backstab.eligible ? backstab.damageMultiplier : 1),
-        ),
-      )
+      const critMult = clientResolved
+        ? fateCrit || Boolean(forceCritical)
+          ? Math.max(2, crit.damageMultiplier)
+          : 1
+        : isCritHit
+          ? Math.max(2, crit.damageMultiplier)
+          : crit.damageMultiplier
+      const bsMult = clientResolved
+        ? fateBackstab && backstab.eligible
+          ? backstab.damageMultiplier
+          : 1
+        : backstab.eligible
+          ? backstab.damageMultiplier
+          : 1
+      const dealt = Math.max(1, Math.round(baseWeaponDmg * (fateMaxDmg ? 2 : 1) * critMult * bsMult))
       if (rt._combatScheduler.snapshot().active) {
         const requestedAp =
           typeof raw.apCost === 'number' && Number.isFinite(raw.apCost)
             ? Math.max(1, Math.min(16, Math.round(raw.apCost)))
             : 4
-        const spent = rt._combatScheduler.spendAction(ctx.actorId, requestedAp, raw.allowOverreach !== false)
+        const spent = rt._combatScheduler.spendAction(
+          ctx.actorId,
+          requestedAp,
+          clientResolved ? raw.allowOverreach === true : raw.allowOverreach !== false,
+        )
         actor.fatiguePoints = spent.remainingFatigue
       }
-      const partyEntries = ctx.activePlayerIds.map(pid => ({
-        actorId: pid,
-        mapId: ctx.activePlayerPositions.get(pid)?.mapId ?? ctx.mapId,
-        location: ctx.activePlayerPositions.get(pid)?.location ?? ctx.location,
-        alive: rt.actorStates.ensureActor(pid).alive,
-      }))
-      const xpAwards = distributeCombatXp(40, ctx.mapId, ctx.location, partyEntries)
-      for (const [pid, xp] of Object.entries(xpAwards)) {
-        rt.actorStates.ensureActor(pid).experiencePoints += xp
+      let xpAwards: Record<string, number> = {}
+      if (!clientResolved) {
+        const partyEntries = ctx.activePlayerIds.map(pid => ({
+          actorId: pid,
+          mapId: ctx.activePlayerPositions.get(pid)?.mapId ?? ctx.mapId,
+          location: ctx.activePlayerPositions.get(pid)?.location ?? ctx.location,
+          alive: rt.actorStates.ensureActor(pid).alive,
+        }))
+        xpAwards = distributeCombatXp(40, ctx.mapId, ctx.location, partyEntries)
+        for (const [pid, xp] of Object.entries(xpAwards)) {
+          const pRec = rt.actorStates.ensureActor(pid)
+          advanceActorExperience(pRec, xp)
+        }
       }
-      actor.prowling = false
-      rt._records.recordKill(ctx.actorId, targetId)
+      if (!keepProwlOnAttack) actor.prowling = false
+      if (!clientResolved || raw.killed === true) {
+        rt._records.recordKill(ctx.actorId, targetId)
+      }
       rt._syncActorFromRecords(actor)
       rt._touched = true
       return {
@@ -366,7 +466,7 @@ export function executeCombatWorldCommand(
           targetInCover: raw.inCover === true,
           trainingTier,
           ammoAvailable: typeof raw.ammoAvailable === 'number' ? raw.ammoAvailable : 10,
-          weaponBroken: false,
+          weaponBroken: raw.weaponBroken === true,
         },
       )
       if (!evalRes.allowed) {
@@ -441,8 +541,11 @@ export function executeCombatWorldCommand(
       }
       const curCond = item ? item.condition : Math.max(0, Math.trunc(Number(raw.condition)))
       const curMax = item ? item.maxCondition : Math.max(1, Math.trunc(Number(raw.maxCondition)))
-      const fateRepair = actor.queuedFateAction === 'critical-success'
-      if (fateRepair) actor.queuedFateAction = null
+      const fateRepair =
+        rt._records.consumeQueuedFateAction(ctx.actorId, 'critical-success') ||
+        actor.queuedFateAction === 'critical-success'
+      if (actor.queuedFateAction === 'critical-success') actor.queuedFateAction = null
+      rt._syncActorFromRecords(actor)
       const repaired = fateRepair
         ? { itemId: item?.id ?? (itemId || 'retail-item'), condition: curMax, maxCondition: curMax, broken: false }
         : repairItemDurability(
@@ -639,11 +742,16 @@ export function executeCombatWorldCommand(
         }
       }
       actor.fatiguePoints = outcome.remainingFatigue
+      const fateSpellBoost =
+        rt._records.consumeQueuedFateAction(ctx.actorId, 'max-damage') ||
+        rt._records.consumeQueuedFateAction(ctx.actorId, 'critical-hit')
+      if (fateSpellBoost) rt._syncActorFromRecords(actor)
       const def = getCollegeSpell(spellId)
       let spellDamage = 0
       let healedHp = 0
       const magickScale =
-        1 + Math.max(0, actor.aptitude) / 100 + Math.max(0, (actor.attributes.willpower ?? 8) - 8) * 0.05
+        (1 + Math.max(0, actor.aptitude) / 100 + Math.max(0, (actor.attributes.willpower ?? 8) - 8) * 0.05) *
+        (fateSpellBoost ? 1.75 : 1)
       if (def.effectCategory === 'damage') {
         const baseBySpell: Record<string, number> = {
           Harm: 16,
@@ -727,6 +835,7 @@ export function executeCombatWorldCommand(
           effectCategory: def.effectCategory,
           spellDamage,
           healedHp,
+          fateUsed: fateSpellBoost,
           outcome,
           snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
         },
@@ -1416,6 +1525,37 @@ export function executeCombatWorldCommand(
     }
 
     case 'overland-travel': {
+      if (raw.submapTransition === true) {
+        const targetMapId =
+          typeof raw.targetMapId === 'string' && raw.targetMapId.trim() ? raw.targetMapId.trim() : ctx.mapId
+        const hasTile =
+          typeof raw.tileX === 'number' &&
+          Number.isFinite(raw.tileX) &&
+          typeof raw.tileY === 'number' &&
+          Number.isFinite(raw.tileY)
+        const tx = hasTile ? Math.trunc(raw.tileX as number) : ctx.location[0]
+        const ty = hasTile ? Math.trunc(raw.tileY as number) : ctx.location[1]
+        rt._touched = true
+        return {
+          ok: true,
+          mutated: false,
+          result: {
+            kind: 'overland-travel',
+            submapTransition: true,
+            destinationId: rt._currentOverlandId,
+            snapshot: rt.snapshotFor(ctx.actorId, targetMapId),
+          },
+          audioCues: [],
+          requestedTransition: {
+            destinationLocationId: rt._currentOverlandId,
+            targetMapId,
+            sectorX: Math.floor(tx / 64),
+            sectorY: Math.floor(ty / 64),
+            tileX: tx,
+            tileY: ty,
+          },
+        }
+      }
       const destinationId = typeof raw.destinationId === 'string' ? raw.destinationId : ''
       if (!destinationId) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected destinationId' }
       if (raw.discoverFirst === true) {
@@ -1878,6 +2018,17 @@ export function executeCombatWorldCommand(
       rt._currentOverlandId = ticket.route.toLocationId
       if (ctx.activePlayerIds.length <= 1) {
         rt._worldClock.advanceMinutes(ticket.route.travelHours * 60)
+        // Natural HP & Fatigue transit regeneration during Steam Rail / Passenger Ship voyage
+        const cn = actor.attributes.constitution ?? 8
+        const healRanks = actor.skills.heal?.ranks ?? 0
+        const baseRate = cn <= 1 ? 0 : cn <= 3 ? 1 : cn <= 6 ? 2 : cn <= 9 ? 3 : cn <= 12 ? 4 : cn <= 15 ? 5 : cn <= 18 ? 6 : 10
+        const hpPerHr = baseRate > 0 ? baseRate + healRanks * 2 : 0
+        const ftPerHr = Math.max(6, Math.max(1, baseRate) * 3 + 4)
+        if (actor.alive) {
+          actor.hitPoints = Math.min(actor.maxHitPoints, actor.hitPoints + hpPerHr * ticket.route.travelHours)
+          actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + ftPerHr * ticket.route.travelHours)
+          if (actor.fatiguePoints >= 5) actor.unconscious = false
+        }
       }
       for (const pid of ctx.activePlayerIds) {
         rt._overland.discoverLocation(pid, ticket.route.toLocationId)
@@ -1932,7 +2083,10 @@ export function executeCombatWorldCommand(
       const enc = rt._activeEncounter
       let awardedXp = 0
       let goldDelta = 0
-      let fateUsed = false
+      let fateUsed =
+        rt._records.consumeQueuedFateAction(ctx.actorId, 'critical-success') ||
+        (action === 'evade' && rt._records.consumeQueuedFateAction(ctx.actorId, 'prowl'))
+      if (fateUsed) rt._syncActorFromRecords(actor)
       if (action === 'fight') {
         awardedXp = enc.enemies.length * 60
         goldDelta = enc.enemies.length * 25
@@ -2044,7 +2198,11 @@ export function executeCombatWorldCommand(
         }
       }
       if (typeof raw.fateDelta === 'number' && Number.isFinite(raw.fateDelta) && raw.fateDelta > 0) {
-        actor.fatePoints += Math.trunc(raw.fateDelta)
+        const count = Math.min(10, Math.trunc(raw.fateDelta))
+        for (let i = 0; i < count; i++) {
+          rt._records.awardFatePoint(ctx.actorId, `adjust-gold-fate:${rt._rollCounter++}:${Date.now()}:${i}`)
+        }
+        rt._syncActorFromRecords(actor)
       }
       rt._touched = true
       return {
@@ -2246,6 +2404,13 @@ export function executeCombatWorldCommand(
     }
 
     case 'mp-set-host-rules': {
+      if (ctx.isMultiplayer && ctx.actorId !== '0') {
+        return {
+          ok: false,
+          code: 'FORBIDDEN_NOT_HOST',
+          message: 'Only the multiplayer host can change server host rules.',
+        }
+      }
       rt._hostRules = sanitizeMultiplayerHostRules(rt._hostRules, {
         gameType:
           raw.gameType === 'cooperative' || raw.gameType === 'free-for-all' || raw.gameType === 'roleplay'

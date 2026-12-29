@@ -132,6 +132,16 @@ const RETAIL_SFX_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'sfx:spider-die': 'asset://sound/sfx/spider_die.opus',
   'sfx:melee-hit': 'asset://sound/sfx/melee-metal-flesh1.opus',
   'sfx:crit-hit': 'asset://sound/sfx/melee-flesh-flesh1.opus',
+  'sfx:crit-miss': 'asset://sound/sfx/swish_heavy.opus',
+  'sfx:combat-start': 'asset://sound/sfx/fg-equip.opus',
+  'sfx:guard-alert': 'asset://sound/sfx/fg-equip.opus',
+  'sfx:repair': 'asset://sound/sfx/fg-equip.opus',
+  'sfx:heal': 'asset://sound/sfx/spell_necromantic_good_minor_healing.opus',
+  'sfx:drop-item': 'asset://sound/sfx/item_drop.opus',
+  'sfx:pickup-item': 'asset://sound/sfx/item_pick_up.opus',
+  'sfx:unlock': 'asset://sound/sfx/chest_wooden_open.opus',
+  'sfx:lock-fail': 'asset://sound/sfx/box_small_locked.opus',
+  'sfx:trap-boom': 'asset://sound/sfx/com_explosive.opus',
   'sfx:swing-light': 'asset://sound/sfx/swish_thin.opus',
   'sfx:swing-medium': 'asset://sound/sfx/swish_medium.opus',
   'sfx:swing-heavy': 'asset://sound/sfx/swish_heavy.opus',
@@ -164,9 +174,11 @@ const RETAIL_SFX_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'sfx:spell:bolt-of-lightning': 'asset://sound/sfx/spell_force_lightning.opus',
   'sfx:spell:disintegrate': 'asset://sound/sfx/spell_force_disintegrate.opus',
   'sfx:spell:black-necromantic': 'asset://sound/sfx/spell_necromantic_evil.opus',
+  'sfx:spell:necromantic-black': 'asset://sound/sfx/spell_necromantic_evil.opus',
   'sfx:spell:harm': 'asset://sound/sfx/spell_necromantic_evil_harm.opus',
   'sfx:spell:quench-life': 'asset://sound/sfx/spell_necromantic_evil_quench_life.opus',
   'sfx:spell:white-necromantic': 'asset://sound/sfx/spell_necromantic_good.opus',
+  'sfx:spell:necromantic-white': 'asset://sound/sfx/spell_necromantic_good.opus',
   'sfx:spell:minor-healing': 'asset://sound/sfx/spell_necromantic_good_minor_healing.opus',
   'sfx:spell:major-healing': 'asset://sound/sfx/spell_necromantic_good_major_healing.opus',
   'sfx:spell:full-healing': 'asset://sound/sfx/spell_necromantic_good_full_healing.opus',
@@ -192,6 +204,12 @@ const RETAIL_SFX_TRACKS: Readonly<Record<string, string>> = Object.freeze({
   'ui:page-turn': 'asset://sound/sfx/book_page_turn.opus',
   'ui:close': 'asset://sound/sfx/book_close.opus',
   'ui:click': 'asset://sound/sfx/button_medium.opus',
+  'ui:button': 'asset://sound/sfx/button_medium.opus',
+  'ui:toggle': 'asset://sound/sfx/press.opus',
+  'ui:turn-end': 'asset://sound/sfx/button_metal.opus',
+  'ui:fate': 'asset://sound/sfx/questcomplete.opus',
+  'ui:levelup': 'asset://sound/sfx/level_up.opus',
+  'ui:spell-learn': 'asset://sound/sfx/book_page_turn.opus',
   'ui:hover': 'asset://sound/sfx/hover.opus',
   'ui:press': 'asset://sound/sfx/press.opus',
   'ui:release': 'asset://sound/sfx/release.opus',
@@ -241,6 +259,11 @@ export function resolveRetailAudioUrl(soundId: string): string | undefined {
   if (RETAIL_MUSIC_TRACKS[key]) return RETAIL_MUSIC_TRACKS[key]
   if (RETAIL_AMBIENT_TRACKS[key]) return RETAIL_AMBIENT_TRACKS[key]
   if (RETAIL_SFX_TRACKS[key]) return RETAIL_SFX_TRACKS[key]
+  if (key.startsWith('sfx:spell-')) {
+    const normalizedSpell = `sfx:spell:${key.slice('sfx:spell-'.length)}`
+    if (RETAIL_SFX_TRACKS[normalizedSpell]) return RETAIL_SFX_TRACKS[normalizedSpell]
+    return 'asset://sound/sfx/spell_conveyance.opus'
+  }
   if (key.startsWith('voice:')) {
     const rel = key.slice('voice:'.length).replace(/\\/g, '/')
     const stem = rel.replace(/\.(mp3|wav|opus)$/i, '')

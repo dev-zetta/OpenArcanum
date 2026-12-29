@@ -273,7 +273,7 @@ export function syncPlayerDeathFlow(b: AuthoritativeGuiBridge): PlayerDeathEvalu
       <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
         <button type="button" class="oa-sprite-mini-btn" data-death-quickload="1" style="padding:6px 14px">Load Last Save</button>
         <button type="button" class="oa-sprite-mini-btn" data-death-load="1" style="padding:6px 14px">Load Game</button>
-        <button type="button" class="oa-sprite-mini-btn" data-death-respawn="1" style="padding:6px 14px">Revive (Debug)</button>
+        <button type="button" class="oa-sprite-mini-btn" data-death-mainmenu="1" style="padding:6px 14px">Main Menu</button>
       </div>`
 
   overlay.querySelector<HTMLButtonElement>('[data-unconscious-recover]')?.addEventListener('click', e => {
@@ -298,6 +298,11 @@ export function syncPlayerDeathFlow(b: AuthoritativeGuiBridge): PlayerDeathEvalu
   overlay.querySelector<HTMLButtonElement>('[data-death-respawn]')?.addEventListener('click', e => {
     e.stopPropagation()
     void resurrectFallenPlayer(b, selfActorId, 'host:respawn')
+  })
+  overlay.querySelector<HTMLButtonElement>('[data-death-mainmenu]')?.addEventListener('click', e => {
+    e.stopPropagation()
+    dismissPlayerDeathOverlay()
+    void b.callbacks.quitToMenu()
   })
 
   return evalResult

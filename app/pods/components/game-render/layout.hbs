@@ -96,16 +96,42 @@
                 </div>
               </div>
             {{/if}}
+            {{#if this.isChargenPointsOpen}}
+              <div class="oa-chargen-shop-overlay" data-arcanum-chargen-points>
+                <div class="oa-chargen-shop-overlay-hdr">
+                  <span>Character Points — Training &amp; Stats</span>
+                  <span class="oa-chargen-shop-gold">{{this.chargenRemainingPoints}} CP Left</span>
+                  <button type="button" class="oa-chargen-shop-toggle" {{on "click" this.toggleChargenPoints}}>Done</button>
+                </div>
+                <div class="oa-chargen-shop-list" style="overflow-y:auto;flex:1;">
+                  {{#each this.chargenPointRows as |row|}}
+                    <div class="oa-chargen-shop-row" data-chargen-point={{row.key}}>
+                      <span class="oa-chargen-shop-name">[{{row.category}}] {{row.label}}</span>
+                      <div class="oa-chargen-shop-ctrls">
+                        <button type="button" class="oa-chargen-shop-btn" disabled={{unless row.canRemove true}} data-cp-remove={{row.key}} {{on "click" (fn this.removeChargenPointStep row.kind row.id)}}>-</button>
+                        <span class="oa-chargen-shop-qty">{{row.count}}</span>
+                        <button type="button" class="oa-chargen-shop-btn" disabled={{unless row.canAdd true}} data-cp-add={{row.key}} {{on "click" (fn this.addChargenPointStep row.kind row.id)}}>+</button>
+                      </div>
+                    </div>
+                  {{/each}}
+                </div>
+              </div>
+            {{/if}}
           </div>
           <div class="oa-chargen-bottom oa-chargen-bottom--arrows">
             <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--back" title="Back to New Game Menu" {{on "click" (fn this.setMainMenuView "newgame")}}>
               <span class="oa-sr-only">Back to Main Menu</span>
             </button>
             <div class="oa-chargen-bottom-hint">
-              <div>Choose your name, gender, race, background, and portrait.</div>
-              <button type="button" class="oa-chargen-shop-toggle" style="margin-top:6px;" data-chargen-open-shop {{on "click" this.toggleChargenShop}}>
-                {{#if this.isChargenShopOpen}}Close Starting Shop{{else}}Starting Shop ({{this.chargenRemainingGold}}g){{/if}}
-              </button>
+              <div>Choose your name, gender, race, background, points, and starting gear.</div>
+              <div style="display:flex;gap:8px;justify-content:center;margin-top:6px;">
+                <button type="button" class="oa-chargen-shop-toggle" data-chargen-open-points {{on "click" this.toggleChargenPoints}}>
+                  {{#if this.isChargenPointsOpen}}Close Character Points{{else}}Spend Points ({{this.chargenRemainingPoints}} CP){{/if}}
+                </button>
+                <button type="button" class="oa-chargen-shop-toggle" data-chargen-open-shop {{on "click" this.toggleChargenShop}}>
+                  {{#if this.isChargenShopOpen}}Close Starting Shop{{else}}Starting Shop ({{this.chargenRemainingGold}}g){{/if}}
+                </button>
+              </div>
             </div>
             <button type="button" class="oa-chargen-round-btn oa-chargen-round-btn--next" title="Begin Adventure" disabled={{this.starting}} {{on "click" this.beginWithCreatedHero}}>
               <span class="oa-sr-only">Begin Adventure</span>

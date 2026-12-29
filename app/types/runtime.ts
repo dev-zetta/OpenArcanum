@@ -139,6 +139,8 @@ export interface ItemRow extends DisplayTarget {
   quantity: number
   type: string
   prototypeId?: number
+  keyId?: number
+  isEquippedOnNpc?: boolean
   ammunition?: PrivateAmmunition
   canDrop?: boolean
   weight?: number

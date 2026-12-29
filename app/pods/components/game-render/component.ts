@@ -339,8 +339,12 @@ class GameRender extends Component {
   heroAge = 20
   heroPortrait = 'hum1'
   heroBackgroundId = 'none'
-  chargenFocusTopic: 'race' | 'background' | 'shop' = 'race'
+  chargenFocusTopic: 'race' | 'background' | 'shop' | 'points' = 'race'
   shopCartIds: string[] = []
+  chargenPointSteps: {
+    readonly kind: 'attribute' | 'skill' | 'spell' | 'discipline'
+    readonly id: string | number
+  }[] = []
   readonly heroBackgrounds = CHARACTER_BACKGROUNDS.map(bg => ({
     id: bg.id,
     name: bg.id === 'none' ? 'No significant background' : bg.name,
@@ -570,21 +574,114 @@ class GameRender extends Component {
   @computed('heroPortrait') get heroPortraitBigUrl() {
     return `asset://gui/portraits/${this.heroPortrait}_b.png`
   }
-  @computed('heroRace', 'heroGender', 'heroBackgroundId')
+  @computed('heroRace', 'heroGender', 'heroBackgroundId', 'chargenPointSteps.[]')
   get heroInitialStats() {
-    return heroPreviewStats(this.heroRace, this.heroGender, this.heroBackgroundId)
+    const base = heroPreviewStats(this.heroRace, this.heroGender, this.heroBackgroundId)
+    if (this.chargenPointSteps.length === 0) return base
+    const bonus = {
+      strength: 0,
+      constitution: 0,
+      dexterity: 0,
+      beauty: 0,
+      intelligence: 0,
+      willpower: 0,
+      perception: 0,
+      charisma: 0,
+    }
+    for (const s of this.chargenPointSteps) {
+      if (s.kind === 'attribute' && typeof s.id === 'string' && s.id in bonus) {
+        bonus[s.id as keyof typeof bonus] += 1
+      }
+    }
+    const st = (base.st ?? 8) + bonus.strength
+    const cn = (base.cn ?? 8) + bonus.constitution
+    const dx = (base.dx ?? 8) + bonus.dexterity
+    const wp = (base.wp ?? 8) + bonus.willpower
+    return {
+      ...base,
+      st,
+      cn,
+      dx,
+      be: (base.be ?? 8) + bonus.beauty,
+      inStat: (base.inStat ?? 8) + bonus.intelligence,
+      wp,
+      pe: (base.pe ?? 8) + bonus.perception,
+      ch: (base.ch ?? 8) + bonus.charisma,
+      speed: Math.max(1, dx),
+      carryWeight: Math.max(300, st * 500),
+    }
   }
   @computed('chargenFocusTopic')
   get isChargenShopOpen() {
     return this.chargenFocusTopic === 'shop'
   }
   @computed('chargenFocusTopic')
+  get isChargenPointsOpen() {
+    return this.chargenFocusTopic === 'points'
+  }
+  @computed('chargenPointSteps.[]')
+  get chargenRemainingPoints() {
+    return Math.max(0, 5 - this.chargenPointSteps.length)
+  }
+  @computed('chargenPointSteps.[]', 'chargenRemainingPoints')
+  get chargenPointRows() {
+    const catalog: readonly {
+      readonly kind: 'attribute' | 'skill' | 'spell' | 'discipline'
+      readonly id: string | number
+      readonly category: string
+      readonly label: string
+      readonly maxSteps: number
+    }[] = [
+      { kind: 'attribute', id: 'strength', category: 'Attr', label: 'Strength (+1)', maxSteps: 5 },
+      { kind: 'attribute', id: 'constitution', category: 'Attr', label: 'Constitution (+1)', maxSteps: 5 },
+      { kind: 'attribute', id: 'dexterity', category: 'Attr', label: 'Dexterity (+1)', maxSteps: 5 },
+      { kind: 'attribute', id: 'beauty', category: 'Attr', label: 'Beauty (+1)', maxSteps: 5 },
+      { kind: 'attribute', id: 'intelligence', category: 'Attr', label: 'Intelligence (+1)', maxSteps: 5 },
+      { kind: 'attribute', id: 'willpower', category: 'Attr', label: 'Willpower (+1)', maxSteps: 5 },
+      { kind: 'attribute', id: 'perception', category: 'Attr', label: 'Perception (+1)', maxSteps: 5 },
+      { kind: 'attribute', id: 'charisma', category: 'Attr', label: 'Charisma (+1)', maxSteps: 5 },
+      { kind: 'skill', id: 'melee', category: 'Skill', label: 'Melee', maxSteps: 2 },
+      { kind: 'skill', id: 'dodge', category: 'Skill', label: 'Dodge', maxSteps: 2 },
+      { kind: 'skill', id: 'bow', category: 'Skill', label: 'Bow', maxSteps: 2 },
+      { kind: 'skill', id: 'firearms', category: 'Skill', label: 'Firearms', maxSteps: 2 },
+      { kind: 'skill', id: 'pick-locks', category: 'Skill', label: 'Pick Locks', maxSteps: 2 },
+      { kind: 'skill', id: 'prowling', category: 'Skill', label: 'Prowling', maxSteps: 2 },
+      { kind: 'skill', id: 'persuasion', category: 'Skill', label: 'Persuasion', maxSteps: 2 },
+      { kind: 'skill', id: 'heal', category: 'Skill', label: 'Heal', maxSteps: 2 },
+      { kind: 'skill', id: 'repair', category: 'Skill', label: 'Repair', maxSteps: 2 },
+      { kind: 'skill', id: 'haggle', category: 'Skill', label: 'Haggle', maxSteps: 2 },
+      { kind: 'spell', id: 55, category: 'Spell', label: 'Harm (Black Necro I)', maxSteps: 1 },
+      { kind: 'spell', id: 60, category: 'Spell', label: 'Minor Healing (White Necro I)', maxSteps: 1 },
+      { kind: 'spell', id: 30, category: 'Spell', label: 'Shield of Protection (Force I)', maxSteps: 1 },
+      { kind: 'spell', id: 0, category: 'Spell', label: 'Disarm (Conveyance I)', maxSteps: 1 },
+      { kind: 'spell', id: 35, category: 'Spell', label: 'Charm (Mental I)', maxSteps: 1 },
+      { kind: 'discipline', id: 'herbology', category: 'Tech', label: 'Herbology Degree I', maxSteps: 1 },
+      { kind: 'discipline', id: 'smithy', category: 'Tech', label: 'Smithy Degree I', maxSteps: 1 },
+      { kind: 'discipline', id: 'gun-smithy', category: 'Tech', label: 'Gun Smithy Degree I', maxSteps: 1 },
+      { kind: 'discipline', id: 'mechanical', category: 'Tech', label: 'Mechanical Degree I', maxSteps: 1 },
+      { kind: 'discipline', id: 'electric', category: 'Tech', label: 'Electrical Degree I', maxSteps: 1 },
+      { kind: 'discipline', id: 'therapeutics', category: 'Tech', label: 'Therapeutics Degree I', maxSteps: 1 },
+    ]
+    return catalog.map(entry => {
+      const count = this.chargenPointSteps.filter(s => s.kind === entry.kind && s.id === entry.id).length
+      return {
+        ...entry,
+        key: `${entry.kind}:${entry.id}`,
+        count,
+        canAdd: this.chargenRemainingPoints > 0 && count < entry.maxSteps,
+        canRemove: count > 0,
+      }
+    })
+  }
+  @computed('chargenFocusTopic')
   get heroLoreHeading() {
     return this.chargenFocusTopic === 'shop'
       ? 'Starting Equipment Shop'
-      : this.chargenFocusTopic === 'background'
-        ? 'Background'
-        : 'Race'
+      : this.chargenFocusTopic === 'points'
+        ? 'Starting Character Points (5 CP)'
+        : this.chargenFocusTopic === 'background'
+          ? 'Background'
+          : 'Race'
   }
   @computed('chargenFocusTopic', 'heroRace', 'heroBackgroundId', 'eligibleHeroBackgrounds')
   get heroLoreDescription() {
@@ -646,6 +743,7 @@ class GameRender extends Component {
       this.set('heroPortrait', validPortraits[0]!.id)
     }
     this.set('shopCartIds', [])
+    this.set('chargenPointSteps', [])
   }
 
   @action setMainMenuView(
@@ -711,12 +809,35 @@ class GameRender extends Component {
   @action toggleChargenShop() {
     this.set('chargenFocusTopic', this.chargenFocusTopic === 'shop' ? 'race' : 'shop')
   }
+  @action toggleChargenPoints() {
+    this.set('chargenFocusTopic', this.chargenFocusTopic === 'points' ? 'race' : 'points')
+  }
+  @action addChargenPointStep(kind: 'attribute' | 'skill' | 'spell' | 'discipline', id: string | number) {
+    if (this.chargenRemainingPoints <= 0) return
+    const row = this.chargenPointRows.find(r => r.kind === kind && r.id === id)
+    if (row && !row.canAdd) return
+    this.set('chargenPointSteps', [...this.chargenPointSteps, { kind, id }])
+  }
+  @action removeChargenPointStep(kind: 'attribute' | 'skill' | 'spell' | 'discipline', id: string | number) {
+    let idx = -1
+    for (let i = this.chargenPointSteps.length - 1; i >= 0; i--) {
+      const s = this.chargenPointSteps[i]!
+      if (s.kind === kind && s.id === id) {
+        idx = i
+        break
+      }
+    }
+    if (idx < 0) return
+    const next = [...this.chargenPointSteps]
+    next.splice(idx, 1)
+    this.set('chargenPointSteps', next)
+  }
   @action addChargenShopItem(itemId: string) {
     const item = STARTING_SHOP_CATALOG.find(i => i.itemId === itemId)
     if (!item) return
     const count = this.shopCartIds.filter(id => id === itemId).length
     if (!item.stackable && count >= 1) return
-    const maxWeight = Math.max(100, (this.heroInitialStats.st ?? 8) * 50)
+    const maxWeight = Math.max(300, (this.heroInitialStats.st ?? 8) * 500)
     if (item.priceGold > this.chargenRemainingGold || this.chargenSpentWeight + item.weightStone > maxWeight) return
     this.set('shopCartIds', [...this.shopCartIds, itemId])
   }
@@ -732,6 +853,7 @@ class GameRender extends Component {
     const found = this.eligibleHeroBackgrounds.find(b => b.id === val || b.name === val)
     this.set('heroBackgroundId', found?.id ?? 'none')
     this.set('shopCartIds', [])
+    this.set('chargenPointSteps', [])
   }
   @action stepHeroPortrait(delta: number) {
     const pool = this.eligibleHeroPortraits
@@ -771,7 +893,9 @@ class GameRender extends Component {
     const next = pool[(curIdx + delta + len) % len]!
     this.set('heroBackgroundId', next.id)
     this.set('shopCartIds', [])
-    if (this.chargenFocusTopic !== 'shop') this.set('chargenFocusTopic', 'background')
+    this.set('chargenPointSteps', [])
+    if (this.chargenFocusTopic !== 'shop' && this.chargenFocusTopic !== 'points')
+      this.set('chargenFocusTopic', 'background')
   }
   @action exitDesktopApp() {
     window.close()
@@ -822,6 +946,7 @@ class GameRender extends Component {
       backgroundId: this.heroBackgroundId || 'none',
       applyBackgroundGold: true,
       shopItemIds: [...this.shopCartIds],
+      chargenPointSteps: [...this.chargenPointSteps],
     }
     if (this.authenticMainMenu && typeof document !== 'undefined' && document.visibilityState === 'visible') {
       await playRetailMovieTrigger('new-game-intro')
@@ -2024,8 +2149,14 @@ class GameRender extends Component {
     this.startupAbort?.abort()
     this.removeBeforeUnloadListener()
     if (this.onWindowResize) window.removeEventListener('resize', this.onWindowResize)
-    document.body.classList.remove('oa-sprite-hud-hidden')
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('oa-sprite-hud-hidden')
+      document.querySelector('[data-oa-epilogue-slideshow="true"]')?.remove()
+      document.getElementById('oa-player-death-overlay')?.remove()
+    }
     this.pendingHeroSelection = null
+    this.guiBridge?.dispose()
+    this.guiBridge = null
     this.removeInteractionListeners()
     const client = this.client || this.gameEngine?.client
     if (client) {
@@ -2041,6 +2172,11 @@ class GameRender extends Component {
         authoredGuiActive: false,
         spriteHudHidden: false,
         error: null,
+        shopCartIds: [],
+        chargenPointSteps: [],
+        chargenFocusTopic: 'race',
+        betaChatMessages: [],
+        betaSnapshot: null,
       })
     }
   }
@@ -2828,6 +2964,7 @@ class GameRender extends Component {
     }
     if (result?.message && !this.isDestroying && !this.isDestroyed) {
       this.set('betaChatMessages', [...this.betaChatMessages.slice(-49), result.message])
+      this.guiBridge?.onChat(result.message)
     }
     return reply
   }

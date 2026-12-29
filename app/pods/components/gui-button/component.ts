@@ -122,6 +122,14 @@ class GuiButton extends GuiWidget {
   click(e?: MouseEvent) {
     e?.stopPropagation()
     if (this.disabled) return false
+    const liveBridge = (
+      globalThis as unknown as {
+        __oaGuiBridge?: {
+          controller?: { receiveAudioCue?: (cue: { version: 53; category: 'ui'; soundId: string }) => unknown }
+        }
+      }
+    ).__oaGuiBridge
+    void liveBridge?.controller?.receiveAudioCue?.({ version: 53, category: 'ui', soundId: 'ui:click' })
     super.click()
 
     const action2 = this.get('onClick')

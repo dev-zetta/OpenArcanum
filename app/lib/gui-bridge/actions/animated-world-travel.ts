@@ -4,6 +4,7 @@ import type { ActiveOverlandEncounter, ActiveOverlandJourney, WorldMapWaypoint }
 import { hideTravelLoadingOverlay, showTravelLoadingOverlay, updateTravelLoadingOverlay } from './travel-loading-overlay'
 import { getActiveModdableRules } from '@openarcanum/agate/browser'
 import { buildActiveOverlandEncounterSpec, rollOracleOverlandEncounter } from './oracle-quest-progression'
+import { evaluateOracleOverlandTravel } from './oracle-travel-sleep-rules'
 
 const activeJourneyTimers = new WeakMap<AuthoritativeGuiBridge, number>()
 
@@ -158,7 +159,15 @@ export async function dropPartyAtWorldCoords(
   }
 
   if (travelHours > 0) {
-    await b.dispatchGameplay('rest', { mode: 'hours', hours: Math.max(1, Math.min(24, Math.round(travelHours))) }).catch(() => {})
+    await b
+      .dispatchGameplay('rest', {
+        kind: '1-hour',
+        hostileWithinRange: false,
+        hpHealed: 0,
+        fatigueHealed: 0,
+        hoursOverride: Math.max(1, Math.min(24, Math.round(travelHours))),
+      })
+      .catch(() => {})
   }
   b.activeOverlandEncounter = null
   b.activeOverlandJourney = null
@@ -198,6 +207,44 @@ export function startAnimatedOverlandJourney(
 
   const wps = options?.waypoints && options.waypoints.length > 0 ? [...options.waypoints] : [...b.plottedWaypoints]
   if (wps.length === 0) {
+    return Promise.resolve({ ok: false })
+  }
+  const curSnap = b.controller.viewModel.snapshot
+  const curMapName = String((b.client as unknown as { map?: { id?: string } }).map?.id ?? 'Arcanum1-024-fixed')
+  if (Boolean(curSnap?.combat.active) || b.inCombatMusicActive) {
+    b.pushLog('Cannot travel on the World Map during active combat!')
+    b.scheduleSync(0)
+    return Promise.resolve({ ok: false })
+  }
+  if (b.activeRetailDialogue || b.latestConversation?.status === 'ready') {
+    b.pushLog('Cannot travel on the World Map while engaged in conversation!')
+    b.scheduleSync(0)
+    return Promise.resolve({ ok: false })
+  }
+  if (/void|kerghan/i.test(curMapName)) {
+    b.pushLog(`Cannot open World Map travel from ${curMapName}!`)
+    b.scheduleSync(0)
+    return Promise.resolve({ ok: false })
+  }
+  const strength = b.getEffectiveAttribute('strength')
+  const carriedWeight =
+    b.getUnifiedInventoryItems().reduce((sum, it) => sum + Math.max(0, it.weight ?? 0) * Math.max(1, it.quantity ?? 1), 0) +
+    b.extraCarriedStone
+  const rawTileDist = Math.hypot((wps[0]!.s - originS) * 64, (wps[0]!.w - originW) * 64)
+  const precheck = evaluateOracleOverlandTravel({
+    mode: 'overland',
+    rawTileDistance: rawTileDist,
+    carriedStone: carriedWeight,
+    capacityStone: strength * 500,
+    currentMapId: curMapName,
+    currentFatigue: b.controller.viewModel.fatigueVial.current,
+    constitution: b.getEffectiveAttribute('constitution'),
+    healSkillRanks: b.getEffectiveSkillState('heal').ranks,
+    isPoisoned: b.poisonLevel > 0,
+  })
+  if (!precheck.allowed) {
+    b.pushLog(precheck.reason ?? 'Cannot travel on the World Map right now!')
+    b.scheduleSync(0)
     return Promise.resolve({ ok: false })
   }
 
@@ -322,6 +369,18 @@ export function startAnimatedOverlandJourney(
       const mw = Math.round(journey.currentW)
       const ms = Math.round(journey.currentS)
       const destTile: readonly [number, number] = destArea?.tile ?? [Math.round(finalWp.s * 64), Math.round(finalWp.w * 64)]
+      const elapsedHrs = Math.max(1, Math.round(journey.elapsedHours))
+      const curLoc = b.controller.viewModel.snapshot?.overland?.currentLocationId ?? 'loc:shrouded-hills'
+      const armDestLoc = curLoc === 'loc:tarant' ? 'loc:shrouded-hills' : 'loc:tarant'
+      void b
+        .dispatchGameplay('overland-travel', {
+          destinationId: armDestLoc,
+          discoverFirst: false,
+          travelHoursOverride: elapsedHrs,
+          triggerEncounter: true,
+          pauseForEncounter: true,
+        })
+        .catch(() => {})
       const encSpec: ActiveOverlandEncounter = buildActiveOverlandEncounterSpec({
         encounterKind: encKind,
         originAreaId: b.currentOverlandAreaId,
@@ -331,12 +390,12 @@ export function startAnimatedOverlandJourney(
         destTile,
         midpointW: mw,
         midpointS: ms,
-        travelHours: Math.max(1, Math.round(journey.elapsedHours)),
+        travelHours: elapsedHrs,
       })
       b.activeOverlandEncounter = encSpec
       b.pushLog(`Overland ambush en route to ${destName}: ${encSpec.title} at (${mw} W, ${ms} S)!`)
       b.renderWorldMap()
-      resolve({ ok: true, encounterTriggered: true, name: destName, travelHours: Math.round(journey.elapsedHours) })
+      resolve({ ok: true, encounterTriggered: true, name: destName, travelHours: elapsedHrs })
     }
 
     const step = (now: number) => {

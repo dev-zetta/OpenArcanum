@@ -185,6 +185,7 @@ import {
   drainRunningFatigue as drainRunningFatigueImpl,
   attackWorldEntity as attackWorldEntityImpl,
 } from './gui-bridge/actions/combat-thievery-controller'
+import { isWorldNpcCurrentlyHostile } from './gui-bridge/actions/live-combat-loop'
 import {
   clearWorldMapWaypoints as clearWorldMapWaypointsImpl,
   dropPartyAtWorldCoords as dropPartyAtWorldCoordsImpl,
@@ -195,6 +196,7 @@ import {
 } from './gui-bridge/actions/animated-world-travel'
 import {
   getExecutedWorldScripts as getExecutedWorldScriptsImpl,
+  hasEntityUseOrTransferScriptBinding,
   triggerLoadedMapEntityScripts as triggerLoadedMapEntityScriptsImpl,
 } from './gui-bridge/actions/world-script-triggers'
 import {
@@ -367,8 +369,14 @@ export class AuthoritativeGuiBridge {
   saveLoadMode: 'save' | 'load' = 'save'
   /** Local character-sheet portrait cycling override; null follows the authority. */
   portraitOverride: string | null = null
+  heroSelectionMeta: {
+    readonly customBigPortraitUrl?: string | null
+    readonly customSmallPortraitUrl?: string | null
+    readonly autoLevelSteps?: readonly string[]
+  } | null = null
   get heroIdentity(): SelectedHeroIdentity {
-    return heroIdentityFromSnapshot(this.controller.viewModel.snapshot?.actor)
+    const base = heroIdentityFromSnapshot(this.controller.viewModel.snapshot?.actor)
+    return this.heroSelectionMeta ? { ...base, ...this.heroSelectionMeta } : base
   }
   get selectedPortraitBase(): string {
     return this.portraitOverride ?? this.heroIdentity.portraitBase
@@ -383,9 +391,11 @@ export class AuthoritativeGuiBridge {
     autoSwitchWeapons: 'Off',
     alwaysRun: 'Off',
     followerSkills: 'On',
+    scrollSpeed: 5,
     brightness: 50,
     objectLighting: 'On',
-    shadows: 'Off',
+    shadows: 'On',
+    lightingPreset: 'Enhanced HD-2D',
     showFps: 'Off',
     resolution: '1280x900',
     displayMode: 'Windowed',
@@ -570,8 +580,15 @@ export class AuthoritativeGuiBridge {
   readonly retailCombatStats = new Map<string, { hp: number; maxHp: number }>()
   readonly retailEnemyStatuses = new Map<
     string,
-    { stunnedUntil?: number; knockedDownUntil?: number; crippledLegsUntil?: number; slowedUntil?: number }
+    {
+      stunnedUntil?: number
+      knockedDownUntil?: number
+      crippledLegsUntil?: number
+      crippledArmsUntil?: number
+      slowedUntil?: number
+    }
   >()
+  lastPointerAltKey = false
   retailXpEarned = 0
   retailKills = 0
   persuasionQuarterRanks = 0
@@ -823,10 +840,37 @@ export class AuthoritativeGuiBridge {
     return t === 'weapon' || t === 'armor' || this.inferEquipmentSlot(item) !== null
   }
 
+  getEffectiveAttribute(
+    statId:
+      | 'strength'
+      | 'dexterity'
+      | 'constitution'
+      | 'beauty'
+      | 'intelligence'
+      | 'perception'
+      | 'willpower'
+      | 'charisma'
+      | 'speed',
+  ): number {
+    const attrs = this.controller.viewModel.snapshot?.actor.attributes
+    let base =
+      statId === 'speed'
+        ? Math.max(1, attrs?.dexterity ?? 8)
+        : Math.max(1, (attrs as Record<string, number | undefined> | undefined)?.[statId] ?? 8)
+    for (const inj of this.activeInjuries) {
+      if (inj.statId === statId) base -= inj.penaltyAmount
+    }
+    if (statId === 'beauty' && this.recordedScars.length > 0) {
+      base -= this.recordedScars.length
+    }
+    return Math.max(1, base)
+  }
+
   getItemDurability(item: {
     readonly id: string
     readonly label: string
     readonly type?: string
+    readonly prototypeId?: number
   }): { condition: number; maxCondition: number } | null {
     if (!this.isDurableGearItem(item)) return null
     const local = this.itemDurability.get(item.id)
@@ -837,18 +881,73 @@ export class AuthoritativeGuiBridge {
       this.itemDurability.set(item.id, entry)
       return entry
     }
-    const seeded = { condition: 100, maxCondition: 100 }
+    let protoMaxHp = 0
+    if (typeof item.prototypeId === 'number' && item.prototypeId > 0) {
+      const protos = (
+        this.client as unknown as {
+          world?: {
+            entityManager?: {
+              prototypes?: Map<string, { readonly base?: { readonly health?: { readonly points?: number } } }>
+            }
+          }
+        }
+      ).world?.entityManager?.prototypes
+      const pts = protos?.get(String(item.prototypeId))?.base?.health?.points
+      if (typeof pts === 'number' && Number.isFinite(pts) && pts > 0) {
+        protoMaxHp = Math.max(10, Math.trunc(pts))
+      }
+    }
+    const maxCond = protoMaxHp > 0 ? protoMaxHp : 100
+    const seeded = { condition: maxCond, maxCondition: maxCond }
     this.itemDurability.set(item.id, seeded)
     return seeded
   }
 
+  isItemUnbreakable(item: {
+    readonly id: string
+    readonly label: string
+    readonly prototypeId?: number
+  }): boolean {
+    if (/kryggird|falchion|\barcane\b/i.test(item.label)) return true
+    if (typeof item.prototypeId === 'number' && item.prototypeId > 0) {
+      const protos = (
+        this.client as unknown as {
+          world?: {
+            entityManager?: {
+              prototypes?: Map<
+                string,
+                {
+                  readonly base?: {
+                    readonly flags?: { readonly has?: (f: string) => boolean } | readonly string[]
+                  }
+                }
+              >
+            }
+          }
+        }
+      ).world?.entityManager?.prototypes
+      const flags = protos?.get(String(item.prototypeId))?.base?.flags
+      if (
+        Array.isArray(flags)
+          ? flags.includes('CannotDamage')
+          : Boolean((flags as { readonly has?: (f: string) => boolean } | undefined)?.has?.('CannotDamage'))
+      ) {
+        return true
+      }
+    }
+    return false
+  }
+
   degradeItemDurability(
-    item: { readonly id: string; readonly label: string; readonly type?: string } | undefined,
+    item: { readonly id: string; readonly label: string; readonly type?: string; readonly prototypeId?: number } | undefined,
     wearAmount = 2,
   ): { condition: number; maxCondition: number; brokeNow: boolean } | null {
     if (!item) return null
     const cur = this.getItemDurability(item)
     if (!cur) return null
+    if (this.isItemUnbreakable(item)) {
+      return { condition: cur.condition, maxCondition: cur.maxCondition, brokeNow: false }
+    }
     const prev = cur.condition
     const nextCond = Math.max(0, prev - Math.max(1, Math.trunc(wearAmount)))
     const updated = { condition: nextCond, maxCondition: cur.maxCondition }
@@ -914,8 +1013,8 @@ export class AuthoritativeGuiBridge {
     clientAny.setBetaLocomotionContext?.({
       prowling,
       prowlTraining,
-      dexterity: snapActor?.attributes?.dexterity ?? 8,
-      strength: snapActor?.attributes?.strength ?? 8,
+      dexterity: this.getEffectiveAttribute('dexterity'),
+      strength: this.getEffectiveAttribute('strength'),
       race: snapActor?.race ?? this.heroIdentity?.race ?? 'Human',
     })
   }
@@ -960,10 +1059,41 @@ export class AuthoritativeGuiBridge {
   }
 
   getKeyringItems(): ItemRow[] {
-    return this.getUnifiedInventoryItems().filter(i => {
-      if (/auto skeleton key|lockpick/i.test(i.label)) return false
-      return i.type === 'Key' || /\bkey\b|passkey|combination/i.test(i.label)
-    })
+    const em = (
+      this.client as unknown as {
+        world?: {
+          entityManager?: {
+            entities?: Map<string, { readonly sourcePath?: string; readonly id?: string; readonly key?: { readonly keyId?: number }; readonly Key?: { readonly keyId?: number } }>
+            prototypes?: Map<string, { readonly key?: { readonly keyId?: number }; readonly Key?: { readonly keyId?: number } }>
+          }
+        }
+      }
+    ).world?.entityManager
+    return this.getUnifiedInventoryItems()
+      .filter(i => {
+        if (/auto skeleton key|lockpick/i.test(i.label)) return false
+        return i.type === 'Key' || typeof i.keyId === 'number' || /\bkey\b|passkey|combination/i.test(i.label)
+      })
+      .map(i => {
+        if (typeof i.keyId === 'number' && i.keyId > 0) return i
+        let resolvedKeyId: number | undefined
+        if (em?.entities && typeof em.entities.values === 'function') {
+          const cleanId = i.id.replace(/^stolen:/, '')
+          for (const ent of em.entities.values()) {
+            if (ent?.sourcePath === cleanId || ent?.id === cleanId) {
+              const kid = ent.key?.keyId ?? ent.Key?.keyId
+              if (typeof kid === 'number' && kid > 0) resolvedKeyId = kid
+              break
+            }
+          }
+        }
+        if (resolvedKeyId === undefined && typeof i.prototypeId === 'number' && em?.prototypes) {
+          const p = em.prototypes.get(String(i.prototypeId))
+          const kid = p?.key?.keyId ?? p?.Key?.keyId
+          if (typeof kid === 'number' && kid > 0) resolvedKeyId = kid
+        }
+        return resolvedKeyId !== undefined ? { ...i, keyId: resolvedKeyId } : i
+      })
   }
 
   inflictCharacterCondition(
@@ -1474,9 +1604,37 @@ export class AuthoritativeGuiBridge {
           : ''
     const spClick = sourcePath.toLowerCase()
     const isAltarScenery = PAGAN_GOD_ALTARS.some(a => a.uuids.some(u => spClick.includes(u)))
-    if (!t || t === 'Tile' || t === 'Facade' || (t === 'Scenery' && !subTrans && !isAltarScenery) || t === 'Wall')
+    const hasSceneryUseScript =
+      t === 'Scenery' && hasEntityUseOrTransferScriptBinding(this, data as Record<string, unknown>, sourcePath)
+    if (
+      !t ||
+      t === 'Tile' ||
+      t === 'Facade' ||
+      (t === 'Scenery' && !subTrans && !isAltarScenery && !hasSceneryUseScript) ||
+      t === 'Wall'
+    )
       return
     if (!sourcePath) return
+    if (t === 'Npc') {
+      const rec = data as Record<string, unknown>
+      const base = rec.base as { health?: { damage?: number } } | undefined
+      const critter = rec.critter as { deathTime?: number } | undefined
+      const anim = (rec.visual as { classes?: { current?: { animation?: string } } } | undefined)?.classes?.current
+        ?.animation
+      const isDead = anim === 'FallDown' || anim === 'Death' || (base?.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0
+      const dispName = this.resolveEntityDisplayName(rec)
+      const isFollower = this.recruitedNpcNames.has(dispName) || [...this.recruitedFollowerEntities.values()].includes(rec)
+      const forceAttack =
+        !isDead &&
+        !isFollower &&
+        (this.lastPointerAltKey ||
+          Boolean(this.controller.viewModel.snapshot?.combat.active) ||
+          isWorldNpcCurrentlyHostile(this, rec, sourcePath))
+      if (forceAttack) {
+        void this.attackWorldEntity(sourcePath).catch(() => {})
+        return
+      }
+    }
     if (!subTrans && t !== 'Container') {
       const clientAny = this.client as unknown as {
         getInteractionTarget?: (id: string) => { usable?: boolean } | undefined
@@ -1983,6 +2141,7 @@ export class AuthoritativeGuiBridge {
 
   triggerRetailEndgameEpilogue(
     endingKind: 'vendigroth-device' | 'kryggirds-falchion' | 'combat' | 'dark-alliance',
+    queuedSlideIds?: readonly number[],
   ): void {
     this.epilogueCompleted = true
     this.epilogueEndingId = endingKind
@@ -2000,13 +2159,25 @@ export class AuthoritativeGuiBridge {
             ? 'endgame-dark-alliance'
             : 'endgame-combat'
 
-    const slides = buildChoiceReactiveEpilogueSlides({
+    const baseSlides = buildChoiceReactiveEpilogueSlides({
       endingKind,
       heroName: this.heroIdentity.name,
       pcAlignment: this.pcAlignment,
       questStates: this.retailQuestStates,
       recruitedFollowers: this.recruitedNpcNames,
     })
+    const extraSlides =
+      Array.isArray(queuedSlideIds) && queuedSlideIds.length > 0
+        ? queuedSlideIds
+            .filter(id => Number.isFinite(id) && id > 0)
+            .slice(0, 6)
+            .map(id => ({
+              id: `slide-${id}`,
+              heading: `Chronicle Slide #${id}`,
+              text: `Recorded in the annals of Arcanum (Endgame Slide #${id}).`,
+            }))
+        : []
+    const slides = [...baseSlides, ...extraSlides]
 
     const epilogueSnapshot: BetaEpilogueSnapshot = {
       endingId: endingKind,
@@ -2019,7 +2190,9 @@ export class AuthoritativeGuiBridge {
       kind: 'book',
       pages: slides.map(s => `${s.heading.toUpperCase()}\n\n${s.text}`),
     })
+    this.renderEpilogueSlideshowOverlay(slides, endingKind)
 
+    const protoVer = 53 as const
     void playRetailMovieTrigger(movieTrigger, { audioEngine: this.controller.audio })
       .catch(() => ({ played: false, skipped: false, keys: [] }))
       .then(() => {
@@ -2027,9 +2200,66 @@ export class AuthoritativeGuiBridge {
         void this.controller.audio.setMusicTheme('music:epilogue')
         const slideVoice = resolveOracleSlideVoiceCue(endingKind, getLoadedRetailSpeechSet())
         if (slideVoice) {
-          void this.controller.receiveAudioCue({ version: 53, category: 'voice', soundId: slideVoice })
+          void this.controller.receiveAudioCue({ version: protoVer, category: 'voice', soundId: slideVoice })
         }
       })
+  }
+
+  private renderEpilogueSlideshowOverlay(
+    slides: ReadonlyArray<{ readonly heading: string; readonly text: string }>,
+    endingKind: 'vendigroth-device' | 'kryggirds-falchion' | 'combat' | 'dark-alliance',
+  ): void {
+    if (typeof document === 'undefined' || slides.length === 0) return
+    document.querySelector('[data-oa-epilogue-slideshow="true"]')?.remove()
+    const host = document.getElementById('gui') ?? document.body
+    const el = document.createElement('div')
+    el.setAttribute('data-oa-epilogue-slideshow', 'true')
+    el.style.cssText =
+      'position:fixed;inset:0;z-index:9900;background:radial-gradient(circle at 50% 35%,rgba(38,26,16,0.96),rgba(10,7,5,0.98));display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;color:#eadcc2;font-family:Georgia,serif;text-align:center;'
+    let slideIdx = 0
+    const protoVer = 53 as const
+    const draw = () => {
+      const cur = slides[slideIdx] ?? slides[0]!
+      el.innerHTML = `
+        <div style="max-width:660px;width:100%;border:2px solid #b58d46;background:rgba(20,14,10,0.92);box-shadow:0 18px 48px rgba(0,0,0,0.88);padding:28px 34px;border-radius:6px">
+          <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#c79f59;margin-bottom:8px">The Chronicles of Arcanum · Slide ${slideIdx + 1} of ${slides.length}</div>
+          <div style="font-size:24px;font-weight:700;color:#f3e3c3;margin-bottom:16px">${escapeHtml(cur.heading)}</div>
+          <div style="font-size:15px;line-height:1.65;color:#dfd0b4;min-height:110px;white-space:pre-line;margin-bottom:24px">${escapeHtml(cur.text)}</div>
+          <div style="display:flex;gap:12px;justify-content:center">
+            <button type="button" class="oa-sprite-mini-btn" data-epilogue-prev="1" style="padding:7px 16px"${slideIdx === 0 ? ' disabled' : ''}>Previous</button>
+            ${
+              slideIdx + 1 < slides.length
+                ? `<button type="button" class="oa-sprite-mini-btn" data-epilogue-next="1" style="padding:7px 18px">Next Chronicle</button>`
+                : `<button type="button" class="oa-sprite-mini-btn" data-epilogue-close="1" style="padding:7px 18px">Finish Epilogue</button>`
+            }
+            <button type="button" class="oa-sprite-mini-btn" data-epilogue-close="1" style="padding:7px 14px">Close</button>
+          </div>
+        </div>`
+      el.querySelector<HTMLButtonElement>('[data-epilogue-prev]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        if (slideIdx > 0) {
+          slideIdx--
+          draw()
+        }
+      })
+      el.querySelector<HTMLButtonElement>('[data-epilogue-next]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        if (slideIdx + 1 < slides.length) {
+          slideIdx++
+          const cue = resolveOracleSlideVoiceCue(endingKind, getLoadedRetailSpeechSet())
+          if (cue) void this.controller.receiveAudioCue({ version: protoVer, category: 'voice', soundId: cue })
+          draw()
+        }
+      })
+      el.querySelectorAll<HTMLButtonElement>('[data-epilogue-close]').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation()
+          el.remove()
+        })
+      })
+    }
+    draw()
+    host.appendChild(el)
   }
 
   playMovieTrigger(
@@ -2255,10 +2485,25 @@ export class AuthoritativeGuiBridge {
         mgr.findWidget('bookWin')?.show()
         void this.client.refreshJournal?.().catch(() => {})
         break
-      case 'schematics':
-        mgr.findWidget('schemaWin')?.show()
+      case 'schematics': {
+        const schemaWin = mgr.findWidget('schemaWin') as (GuiWidget & { currentDiscipline?: string }) | undefined
+        if (schemaWin) {
+          const discLabelMap: Record<string, string> = {
+            herbology: 'Herbology',
+            chemistry: 'Chemistry',
+            electric: 'Electric',
+            explosives: 'Explosives',
+            'gun-smithy': 'Gun Smithy',
+            mechanical: 'Mechanical',
+            smithy: 'Smithy',
+            therapeutics: 'Therapeutics',
+          }
+          schemaWin.currentDiscipline = discLabelMap[this.selectedDiscipline] ?? 'Herbology'
+          schemaWin.show()
+        }
         void this.client.refreshSchematics?.().catch(() => {})
         break
+      }
       case 'overland':
         mgr.findWidget('mapWin')?.show()
         break
@@ -2548,13 +2793,21 @@ export class AuthoritativeGuiBridge {
     return byType.filter(sc => knownFound.has(sc.id))
   }
 
-  getPortraitAssetUrl(big = false): string | null {
+  getPortraitAssetUrl(big = false, portraitBaseOverride?: string): string | null {
+    if (!portraitBaseOverride && !this.portraitOverride) {
+      const custom = big ? this.heroIdentity.customBigPortraitUrl : this.heroIdentity.customSmallPortraitUrl
+      if (custom) {
+        preloadDynamicIconUrls([custom])
+        return custom
+      }
+    }
+    const base = portraitBaseOverride || this.selectedPortraitBase
     const mgr = this.client.guiManager
-    const id = big ? `${this.selectedPortraitBase}_b` : this.selectedPortraitBase
+    const id = big ? `${base}_b` : base
     const meta = mgr.getPortrait?.(id)
     const url =
       meta?.assetUrl ??
-      mgr.getSprite(big ? `portrait${this.selectedPortraitBase}b` : `portrait${this.selectedPortraitBase}`)?.url ??
+      mgr.getSprite(big ? `portrait${base}b` : `portrait${base}`)?.url ??
       null
     if (url) preloadDynamicIconUrls([url])
     return url
@@ -3260,9 +3513,56 @@ export class AuthoritativeGuiBridge {
       openWindow: win => this.openWindow(win),
       dispatchGameplay: (type, payload) => this.dispatchGameplay(type, payload),
       setPlayerRunMode: running => this.setPlayerRunMode(running),
+      applyGameAndVideoOptions: () => this.applyGameAndVideoOptions(),
       queueFatePower: power => this.queueFatePower(power),
       restParty: kind => this.restParty(kind),
       scheduleSync: delayMs => this.scheduleSync(delayMs),
+    }
+  }
+
+  applyGameAndVideoOptions(): void {
+    const g = this.gameOptions
+    const sceneAny = (
+      this.client as unknown as {
+        scene?: {
+          setLightingPreset?: (preset: 'classic' | 'enhanced') => void
+          dynamicShadowLayer?: { container?: { visible?: boolean } }
+          lightLayer?: { enabled?: boolean }
+          scrollSpeed?: number
+        }
+      }
+    ).scene
+    if (sceneAny) {
+      sceneAny.setLightingPreset?.(g.lightingPreset === 'Classic 1:1' ? 'classic' : 'enhanced')
+      if (sceneAny.dynamicShadowLayer?.container) {
+        sceneAny.dynamicShadowLayer.container.visible = g.shadows === 'On'
+      }
+      if (sceneAny.lightLayer && typeof sceneAny.lightLayer.enabled === 'boolean') {
+        sceneAny.lightLayer.enabled = g.objectLighting === 'On'
+      }
+      if (typeof g.scrollSpeed === 'number') {
+        sceneAny.scrollSpeed = g.scrollSpeed
+      }
+    }
+    if (typeof document !== 'undefined') {
+      const canvasHost = document.getElementById('render2d')
+      if (canvasHost) {
+        const brightFactor = Number((0.6 + (Math.max(0, Math.min(100, g.brightness)) / 100) * 0.8).toFixed(2))
+        canvasHost.style.filter = brightFactor === 1 ? '' : `brightness(${brightFactor})`
+      }
+      let fpsEl = document.querySelector<HTMLElement>('[data-oa-fps-badge="true"]')
+      if (g.showFps === 'On') {
+        if (!fpsEl) {
+          fpsEl = document.createElement('div')
+          fpsEl.setAttribute('data-oa-fps-badge', 'true')
+          fpsEl.style.cssText =
+            'position:fixed;top:6px;right:8px;z-index:9500;padding:2px 7px;background:rgba(12,9,6,0.82);border:1px solid #8a6d3b;color:#f4d258;font:600 11px monospace;pointer-events:none;border-radius:3px;'
+          fpsEl.textContent = 'FPS: 60'
+          ;(document.getElementById('gui') ?? document.body).appendChild(fpsEl)
+        }
+      } else {
+        fpsEl?.remove()
+      }
     }
   }
 
@@ -3384,7 +3684,7 @@ export class AuthoritativeGuiBridge {
       closeAllModalWindows: () => this.closeAllModalWindows(),
       openWindow: win => this.openWindow(win),
       dispatchGameplay: (type, payload) => this.dispatchGameplay(type, payload),
-      getPortraitAssetUrl: small => this.getPortraitAssetUrl(small),
+      getPortraitAssetUrl: (big, portraitOverride) => this.getPortraitAssetUrl(big, portraitOverride),
       getSavedCampaignSlots: () => this.getSavedCampaignSlots(),
       describeStoryStateSummary: (ss, mapId) => this.describeStoryStateSummary(ss, mapId),
       saveCampaignSlot: slot => this.saveCampaignSlot(slot),

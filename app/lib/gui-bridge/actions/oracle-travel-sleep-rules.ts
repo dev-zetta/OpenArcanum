@@ -59,15 +59,25 @@ export function computeOracleConstitutionHealRate(constitution: number): number 
   return 10 + (cn - 20) * 2
 }
 
+const FORBIDDEN_SLEEP_MAP_REGEX =
+  /\b(bmc|pschuyler|bates mansion|bates tunnel|void|crematorium|caladon.*prison|dernholm.*pit|haunted castle|dredge|sewer|lair of the bogaroth|kerghan)\b/i
+
+export function isOracleForbiddenSleepMap(mapId?: string | null): boolean {
+  const m = (mapId ?? '').trim()
+  return m.length > 0 && m !== 'Arcanum1-024-fixed' && FORBIDDEN_SLEEP_MAP_REGEX.test(m)
+}
+
 /**
  * Determines whether the current area/map uses urban Pass-Time mode (`DAT_006834b0 = 1`)
  * rather than wilderness/inn Sleep mode (`DAT_006834b0 = 0`), reading from `overland_locations.json`.
  */
 export function isOraclePassTimeUrbanZone(options: {
   readonly locationId?: string | null
+  readonly mapId?: string | null
   readonly hasInnBed?: boolean
 }): boolean {
   if (options.hasInnBed) return false
+  if (isOracleForbiddenSleepMap(options.mapId)) return true
   const loc = (options.locationId ?? '').trim().toLowerCase()
   return getActiveModdableRules().urbanPassTimeLocationIds.has(loc)
 }
@@ -127,6 +137,7 @@ export function evaluateOracleRestExecution(options: {
   readonly inCombat?: boolean
   readonly inDialogue?: boolean
   readonly nearbyHostileName?: string | null
+  readonly forbiddenSleepDungeon?: boolean
 }): OracleRestEvaluation {
   const passTimeMode = Boolean(options.passTimeOnly && !options.hasInnBed)
   if (options.inCombat) {
@@ -176,6 +187,18 @@ export function evaluateOracleRestExecution(options: {
   const hourlyFatigueRate = Math.max(4, (Math.max(1, healRate) * 3 + 4) * bedMult)
 
   if (options.kind === 'until-healed') {
+    if (options.forbiddenSleepDungeon) {
+      return {
+        allowed: false,
+        passTimeMode: true,
+        hoursToAdvance: 0,
+        hpHealed: 0,
+        fatigueHealed: 0,
+        hourlyHpRate: 0,
+        hourlyFatigueRate,
+        reason: 'You cannot sleep in this dangerous dungeon — leave the dungeon or pass time cautiously!',
+      }
+    }
     if (passTimeMode && missingHp > 0) {
       return {
         allowed: false,

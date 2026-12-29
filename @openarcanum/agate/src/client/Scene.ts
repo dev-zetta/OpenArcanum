@@ -1136,7 +1136,11 @@ export default class Scene {
           ) {
             const detached: Container[] = []
             for (const ent of loaded.entities.values()) {
-              if (ent === this.client.player) continue
+              if (
+                ent === this.client.player ||
+                (ent as unknown as { __clientFollowerControlled?: boolean }).__clientFollowerControlled === true
+              )
+                continue
               ;(ent as unknown as { __sectorEvicted?: boolean }).__sectorEvicted = true
               const iso = (ent.visual?.classes?.current?.sprite ?? ent.visual?.classes?.normal?.sprite)?.iso
               if (iso && !iso.destroyed && iso.parent === map.objectGroup) {

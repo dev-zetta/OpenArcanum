@@ -17,11 +17,14 @@ import {
   spawnProjectileTracer,
 } from './combat-vfx-overlay'
 import {
+  isWorldNpcCurrentlyHostile,
   provokeNpcAndWitnesses,
   resolveTurnBasedAiRound,
+  startLiveCombatLoop,
   startRealtimeAutoAttack,
   stopRealtimeAutoAttack,
 } from './live-combat-loop'
+import { checkWorldEntityLock } from './inventory-magick-controller'
 import { triggerEntityScript } from './world-script-triggers'
 import { resolveWeaponCombatProfile, rollWeaponProfileDamage } from './weapon-combat-profiles'
 import {
@@ -132,6 +135,22 @@ export async function repairInventoryItem(b: AuthoritativeGuiBridge,
     b.degradeItemDurability(target, options.preWear)
   }
   const before = b.getItemDurability(target) ?? { condition: 85, maxCondition: 100 }
+  if (before.condition >= before.maxCondition && !(typeof options?.preWear === 'number' && options.preWear > 0)) {
+    const msg = `${target.label} is already in pristine condition (${before.condition}/${before.maxCondition} HP).`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      item: target.label,
+      itemId: target.id,
+      previousCondition: before.condition,
+      condition: before.condition,
+      maxCondition: before.maxCondition,
+      repairSkillRanks: b.getEffectiveSkillState('repair').ranks,
+      repairTraining: b.getEffectiveSkillState('repair').training,
+      fateUsed: false,
+    }
+  }
   const sk = b.getEffectiveSkillState('repair')
   const queuedFate = b.controller.viewModel.snapshot?.actor.queuedFateAction
   if (sk.ranks < 1 && queuedFate !== 'critical-success') {
@@ -140,7 +159,7 @@ export async function repairInventoryItem(b: AuthoritativeGuiBridge,
     b.scheduleSync(0)
     return { ok: false, item: target.label, itemId: target.id, previousCondition: before.condition, error: msg }
   }
-  const startCond = before.condition >= before.maxCondition ? Math.max(1, before.maxCondition - 12) : before.condition
+  const startCond = before.condition
   const res = (await b.dispatchGameplay('repair-item', {
     itemId: target.id,
     condition: startCond,
@@ -605,7 +624,10 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
       const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
       const matches = q
         ? sp.toLowerCase() === q || sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q)
-        : d <= 14 && rec.portalOpen !== true && !b.unlockedWorldLockIds.has(sp)
+        : d <= 14 &&
+          rec.portalOpen !== true &&
+          !b.unlockedWorldLockIds.has(sp) &&
+          checkWorldEntityLock(b, rec, sp, disp).locked
       if (matches && d < bestDist) {
         bestDist = d
         targetEnt = rec
@@ -619,12 +641,6 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
     }
   const sourceId = String(targetEnt.sourcePath ?? targetEnt.id ?? '')
   const disp = b.resolveEntityDisplayName(targetEnt)
-  if (b.jammedWorldLockIds.has(sourceId)) {
-    const msg = `${disp} lock is jammed — use Unlocking Cantrip or smash it open!`
-    b.pushLog(msg)
-    b.scheduleSync(0)
-    return { ok: false, targetId: sourceId, name: disp, unlocked: false, jammed: true, error: msg }
-  }
   const base = targetEnt.base as {
     type?: string
     location?: { x?: number; y?: number }
@@ -645,45 +661,6 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
       } catch {}
     }
   }
-  const inv = b.getUnifiedInventoryItems()
-  const keyring = b.getKeyringItems()
-  const matchingKey = keyring.find(k => {
-    const kl = k.label.toLowerCase()
-    const dl = disp.toLowerCase()
-    if (/skeleton key/i.test(kl)) return false
-    if (kl.includes('safe') && dl.includes('safe')) return true
-    if (kl.includes('chest') && dl.includes('chest')) return true
-    if (
-      kl.includes('door') ||
-      kl.includes('bridge') ||
-      kl.includes('vault') ||
-      kl.includes('schuyler') ||
-      kl.includes('ogdin') ||
-      kl.includes('iron key') ||
-      kl.includes('brass key')
-    ) {
-      return base.type === 'Portal' || dl.includes('chest') || dl.includes('safe')
-    }
-    return true
-  })
-  if (matchingKey) {
-    b.unlockedWorldLockIds.add(sourceId)
-    b.jammedWorldLockIds.delete(sourceId)
-    if (base.type === 'Portal') {
-      targetEnt.portalOpen = true
-      base.flags?.add?.('NoBlock')
-      await b.dispatchGameplay('toggle-portal', { portalId: sourceId, open: true }).catch(() => {})
-    }
-    b.pushLog(`Unlocked ${disp} automatically using ${matchingKey.label} from Keyring!`)
-    b.scheduleSync(0)
-    return { ok: true, targetId: sourceId, name: disp, unlocked: true, jammed: false, fateUsed: false }
-  }
-  const hasAutoKey = inv.some(i => /auto skeleton key/i.test(i.label))
-  const hasStandardLockpicks = inv.some(
-    i => (/lockpick/i.test(i.label) && !/crude/i.test(i.label)) || i.prototypeId === 15084,
-  )
-  const hasCrudeLockpicks = inv.some(i => /crude lockpick/i.test(i.label) || i.prototypeId === 15178 || i.prototypeId === 12004)
-  const hasLockpicks = hasAutoKey || hasStandardLockpicks || hasCrudeLockpicks
   if (b.jammedWorldLockIds.has(sourceId)) {
     const msg = `The lock on ${disp} is jammed! Cast Unlocking Cantrip or bash it open.`
     playWorldSfx(b, 'sfx:trap-arm', [tx, ty])
@@ -692,6 +669,28 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
     b.scheduleSync(0)
     return { ok: false, targetId: sourceId, name: disp, unlocked: false, jammed: true, error: msg }
   }
+  // Check exact `.oamod` lock flags & strict `keyID`/`keyId` matching first (blocks unlocked-door XP farming & universal skeleton-key bug!)
+  const lockCheck = checkWorldEntityLock(b, targetEnt, sourceId, disp)
+  if (!lockCheck.locked) {
+    if (lockCheck.unlockedByKey) {
+      if (base.type === 'Portal') {
+        await b.toggleWorldPortal(sourceId, true).catch(() => {})
+      }
+      b.scheduleSync(0)
+      return { ok: true, targetId: sourceId, name: disp, unlocked: true, jammed: false, fateUsed: false }
+    }
+    const msg = `${disp} is not locked.`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, targetId: sourceId, name: disp, unlocked: true, jammed: false, error: msg }
+  }
+  const inv = b.getUnifiedInventoryItems()
+  const hasAutoKey = inv.some(i => /auto skeleton key/i.test(i.label))
+  const hasStandardLockpicks = inv.some(
+    i => (/lockpick/i.test(i.label) && !/crude/i.test(i.label)) || i.prototypeId === 15084,
+  )
+  const hasCrudeLockpicks = inv.some(i => /crude lockpick/i.test(i.label) || i.prototypeId === 15178 || i.prototypeId === 12004)
+  const hasLockpicks = hasAutoKey || hasStandardLockpicks || hasCrudeLockpicks
   const queuedFate = b.controller.viewModel.snapshot?.actor.queuedFateAction
   if (!hasLockpicks && queuedFate !== 'lockpick' && queuedFate !== 'critical-success') {
     const msg = `You need Lockpicks (or Auto Skeleton Key) to pick ${disp}!`
@@ -752,20 +751,21 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
     targetId: sourceId,
     hasLockpicks: true,
     difficulty: Math.max(5, lockCtx.effectiveDifficulty - followerSub.bonusRanks * 8),
-  })) as { outcome?: { unlocked?: boolean; jammed?: boolean }; fateUsed?: boolean } | null
+    ...(lockCheck.lockKeyId ? { keyId: lockCheck.lockKeyId } : {}),
+  })) as { outcome?: { unlocked?: boolean; jammed?: boolean; jammedNow?: boolean }; fateUsed?: boolean } | null
   const unlocked = Boolean(res?.outcome?.unlocked)
-  const jammed = Boolean(res?.outcome?.jammed)
+  const jammed = Boolean(res?.outcome?.jammedNow ?? res?.outcome?.jammed)
   const fateUsed = Boolean(res?.fateUsed)
   if (unlocked) {
     b.unlockedWorldLockIds.add(sourceId)
     b.jammedWorldLockIds.delete(sourceId)
     if (base.type === 'Portal') {
-      targetEnt.portalOpen = true
-      base.flags?.add?.('NoBlock')
-      await b.dispatchGameplay('toggle-portal', { targetId: sourceId, open: true }).catch(() => {})
+      await b.toggleWorldPortal(sourceId, true).catch(() => {})
     }
     b.retailXpEarned += 30
-    playWorldSfx(b, 'chest-open', [tx, ty])
+    void b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: 30 }).catch(() => {})
+    void triggerEntityScript(b, targetEnt, sourceId, disp, 'Unlock')
+    playWorldSfx(b, 'sfx:unlock', [tx, ty])
     spawnFloatingCombatText(b, tx, ty, 'UNLOCKED! +30 XP', 'xp')
     b.pushLog(`Picked lock on ${disp}${fateUsed ? ' (Fate Point: Force Pick Lock!)' : ''}! (+30 XP)`)
   } else if (jammed) {
@@ -774,13 +774,22 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
     spawnFloatingCombatText(b, tx, ty, 'LOCK JAMMED!', 'enemy-hit')
     b.pushLog(`Critical failure — jammed the lock on ${disp}!`)
   } else {
-    playWorldSfx(b, 'ui-click', [tx, ty])
+    playWorldSfx(b, 'sfx:lock-fail', [tx, ty])
     spawnFloatingCombatText(b, tx, ty, 'LOCKPICK FAILED', 'status')
     b.pushLog(`Failed to pick the lock on ${disp}.`)
   }
   if (lockCtx.witnessDetected && nearestWitnessName) {
     spawnFloatingCombatText(b, tx, ty, `${nearestWitnessName}: STOP THIEF!`, 'enemy-hit')
     b.pushLog(`${nearestWitnessName} witnessed you tampering with ${disp}! (${lockCtx.witnessReactionPenalty} Reaction)`)
+    const townName = b.retailGameAreas[String(b.currentOverlandAreaId)]?.name ?? 'Shrouded Hills'
+    void b
+      .dispatchGameplay('commit-crime', {
+        town: townName,
+        crimeKind: 'trespass',
+        witnessed: true,
+        witnessName: nearestWitnessName,
+      })
+      .catch(() => {})
   }
   b.scheduleSync(0)
   return {
@@ -870,39 +879,58 @@ export async function pickPocketWorldNpc(b: AuthoritativeGuiBridge, targetQuery?
     (b.controller.viewModel.snapshot?.worldClock.hour ?? 10) >= 20 ||
     (b.controller.viewModel.snapshot?.worldClock.hour ?? 10) <= 5
   const currentReaction =
-    b.activeRetailDialogue && b.activeRetailDialogue.npcName === npcName ? b.activeRetailDialogue.reaction : 50
+    b.activeRetailDialogue && b.activeRetailDialogue.npcName === npcName
+      ? b.activeRetailDialogue.reaction
+      : (b.npcReactions.get(npcName.toLowerCase()) ?? 50)
+  const npcCombatRec = resolveOamodEntityCombatRecord(b, npcEnt, npcName)
+  const sleepingPenalty = npcEnt.__oaSleepingAtNight === true ? 4 : 0
+  const baseNpcPerception = Math.max(1, npcCombatRec.profile.perception - sleepingPenalty)
+  let pool = b.retailLootInventories.get(sourceId)
+  if (!pool) {
+    pool = b.buildRetailEntityLoot(npcEnt, sourceId)
+    b.retailLootInventories.set(sourceId, pool)
+  }
   const ppCtx = evaluateOraclePickpocketContext({
-    baseTargetPerception: 8,
+    baseTargetPerception: baseNpcPerception,
     training: ppTraining,
     prowling: Boolean(b.controller.viewModel.prowling),
     isDarkOrNight,
     priorCaughtCount: b.pickpocketedWorldNpcIds.has(`caught:${sourceId}`) ? 1 : 0,
     currentReaction,
   })
+  const stealableNonGold = pool.find(it => it.type !== 'Gold' && (!it.isEquippedOnNpc || ppCtx.canStealEquipped))
+  const stealableGoldRow = pool.find(it => it.type === 'Gold' && (it.quantity ?? 0) > 0)
   const res = (await b.dispatchGameplay('pickpocket', {
     targetId: sourceId,
     action: 'steal',
     targetPerception: ppCtx.effectiveTargetPerception,
+    itemWeightStone: stealableNonGold?.weight ?? 2,
+    itemEquipped: Boolean(stealableNonGold?.isEquippedOnNpc),
+    itemIsArmor: stealableNonGold?.type === 'Armor',
   })) as { outcome?: { succeeded?: boolean; caught?: boolean }; fateUsed?: boolean } | null
   const succeeded = Boolean(res?.outcome?.succeeded)
   const caught = Boolean(res?.outcome?.caught)
   const fateUsed = Boolean(res?.fateUsed)
   if (succeeded) {
-    let pool = b.retailLootInventories.get(sourceId)
-    if (!pool) {
-      pool = b.buildRetailEntityLoot(npcEnt, sourceId)
-      b.retailLootInventories.set(sourceId, pool)
-    }
-    const nonGold = pool.find(it => it.type !== 'Gold')
     let stolenItem: string | undefined
     let stolenGold = 0
-    if (nonGold) {
-      const idx = pool.findIndex(it => it.id === nonGold.id)
+    if (stealableNonGold) {
+      const idx = pool.findIndex(it => it.id === stealableNonGold.id)
       if (idx >= 0) pool.splice(idx, 1)
-      b.lootedRetailItems.push({ ...nonGold, id: `stolen:${nonGold.id}` })
-      stolenItem = nonGold.label
+      b.lootedRetailItems.push({ ...stealableNonGold, id: `stolen:${stealableNonGold.id}`, isEquippedOnNpc: false })
+      stolenItem = stealableNonGold.label
+    } else if (stealableGoldRow) {
+      const idx = pool.findIndex(it => it.id === stealableGoldRow.id)
+      if (idx >= 0) pool.splice(idx, 1)
+      stolenGold = Math.max(1, stealableGoldRow.quantity ?? 1)
+      await b.dispatchGameplay('adjust-gold', { delta: stolenGold })
     } else if (!b.pickpocketedWorldNpcIds.has(sourceId)) {
-      stolenGold = 45
+      if (pool.some(it => it.isEquippedOnNpc)) {
+        b.pushLog(`${npcName}'s remaining gear is equipped — Master Pick Pocket is required to lift worn items!`)
+        b.scheduleSync(0)
+        return { ok: false, targetId: sourceId, npcName, caught: false, fateUsed, error: 'Master Pick Pocket required for equipped items' }
+      }
+      stolenGold = 18
       await b.dispatchGameplay('adjust-gold', { delta: stolenGold })
     } else {
       b.pushLog(`${npcName}'s pockets are already empty.`)
@@ -928,19 +956,46 @@ export async function pickPocketWorldNpc(b: AuthoritativeGuiBridge, targetQuery?
   }
   if (caught) {
     b.pickpocketedWorldNpcIds.add(`caught:${sourceId}`)
+    const nextReaction = Math.max(0, currentReaction + ppCtx.reactionDeltaIfCaught)
+    b.npcReactions.set(npcName.toLowerCase(), nextReaction)
     if (b.activeRetailDialogue && b.activeRetailDialogue.npcName === npcName) {
-      b.activeRetailDialogue.reaction = Math.max(1, b.activeRetailDialogue.reaction + ppCtx.reactionDeltaIfCaught)
+      b.activeRetailDialogue.reaction = Math.max(1, nextReaction)
+    }
+    void triggerEntityScript(b, npcEnt, sourceId, npcName, 'CatchThief')
+    const townName = b.retailGameAreas[String(b.currentOverlandAreaId)]?.name ?? 'Shrouded Hills'
+    void b
+      .dispatchGameplay('commit-crime', {
+        town: townName,
+        crimeKind: 'theft',
+        witnessed: true,
+        witnessName: npcName,
+      })
+      .catch(() => {})
+    if (ppCtx.escalatesToHostileIfCaught || nextReaction <= 10) {
+      provokeNpcAndWitnesses(b, sourceId, npcEnt)
+      startLiveCombatLoop(b)
+      if (b.controller.viewModel.combatMode !== 'realtime' && !b.controller.viewModel.snapshot?.combat.active) {
+        const nVis = (npcEnt.visual as { classes?: { current?: Record<string, unknown> } } | undefined)?.classes?.current
+        const nSpd = resolveNpcEntityLocomotionMetrics(npcEnt, nVis, nVis?.sprite, true, { fallbackName: npcName }).effectiveSpeed
+        await b
+          .dispatchGameplay('start-encounter', {
+            mode: b.controller.viewModel.combatMode,
+            enemyIds: [sourceId],
+            enemySpeeds: { [sourceId]: nSpd },
+          })
+          .catch(() => {})
+      }
     }
     playWorldSfx(b, 'sfx:trap-arm', [tx, ty])
     spawnFloatingCombatText(
       b,
       tx,
       ty,
-      ppCtx.escalatesToHostileIfCaught ? 'THIEF! HOSTILE!' : 'CAUGHT! -30',
+      ppCtx.escalatesToHostileIfCaught || nextReaction <= 10 ? 'THIEF! HOSTILE!' : 'CAUGHT! -30',
       'enemy-hit',
     )
     b.pushLog(
-      `Caught attempting to pickpocket ${npcName}! (${ppCtx.reactionDeltaIfCaught} Reaction${ppCtx.escalatesToHostileIfCaught ? ' — turned hostile!' : ''})`,
+      `Caught attempting to pickpocket ${npcName}! (${ppCtx.reactionDeltaIfCaught} Reaction${ppCtx.escalatesToHostileIfCaught || nextReaction <= 10 ? ' — turned hostile!' : ''})`,
     )
   } else {
     playWorldSfx(b, 'ui-click', [tx, ty])
@@ -956,6 +1011,96 @@ export async function pickPocketWorldNpc(b: AuthoritativeGuiBridge, targetQuery?
     fateUsed,
     error: caught ? `Caught pickpocketing ${npcName}` : 'Pickpocket failed',
   }
+}
+
+export function resolveGenuineWorldTrapMeta(
+  b: AuthoritativeGuiBridge,
+  rec: Record<string, unknown>,
+  disp: string,
+): { readonly isTrapped: boolean; readonly difficulty: number; readonly damage: number; readonly isMagickal: boolean; readonly trapId: string } {
+  const sp = String(rec.sourcePath ?? rec.id ?? '')
+  if (b.disarmedWorldTrapIds.has(sp)) {
+    return { isTrapped: false, difficulty: 0, damage: 0, isMagickal: false, trapId: sp }
+  }
+  const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
+  const trapComp = (rec.trap ?? rec.Trap) as { difficulty?: number; damage?: number; flags?: unknown } | undefined
+  const scripts = rec.scripts as ReadonlyArray<{ slot?: number | string; scriptId?: number | string } | number> | undefined
+  const hasTrapScript = Array.isArray(scripts)
+    ? scripts.some(entry => {
+        if (!entry || typeof entry !== 'object') return false
+        const slot = entry.slot
+        return slot === 6 || slot === 'SanTrap' || slot === 'Trap'
+      })
+    : false
+  let colocatedTrapId: string | null = null
+  let colocatedDiff = 0
+  if (base?.type !== 'Trap' && !trapComp && !hasTrapScript && base?.location) {
+    const clientAny = b.client as unknown as {
+      map?: unknown
+      world?: { entityManager?: { entities?: Map<string, unknown> } }
+    }
+    const entities = clientAny.world?.entityManager?.entities
+    if (entities && typeof entities.values === 'function') {
+      const bx = base.location.x ?? 0
+      const by = base.location.y ?? 0
+      for (const other of entities.values()) {
+        const oRec = other as Record<string, unknown>
+        if (oRec === rec) continue
+        if (clientAny.map && oRec.map && oRec.map !== clientAny.map) continue
+        const ob = oRec.base as { type?: string; location?: { x?: number; y?: number }; flags?: { has?: (f: string) => boolean } } | undefined
+        if (!ob || ob.type !== 'Trap' || !ob.location) continue
+        if (ob.flags?.has?.('Off') || ob.flags?.has?.('Destroyed')) continue
+        const osp = String(oRec.sourcePath ?? oRec.id ?? '')
+        if (b.disarmedWorldTrapIds.has(osp)) continue
+        if (Math.hypot((ob.location.x ?? 0) - bx, (ob.location.y ?? 0) - by) <= 1.8) {
+          colocatedTrapId = osp
+          colocatedDiff = ((oRec.trap ?? oRec.Trap) as { difficulty?: number } | undefined)?.difficulty ?? 15
+          break
+        }
+      }
+    }
+  }
+  const isTrapped =
+    base?.type === 'Trap' ||
+    Boolean(trapComp && (typeof trapComp.difficulty !== 'number' || trapComp.difficulty > 0)) ||
+    hasTrapScript ||
+    colocatedTrapId !== null ||
+    /\btrap\b/i.test(disp)
+  if (!isTrapped) {
+    return { isTrapped: false, difficulty: 0, damage: 0, isMagickal: false, trapId: sp }
+  }
+  const difficulty = Math.max(5, Math.trunc(trapComp?.difficulty ?? (colocatedDiff || 15)))
+  const damage = Math.max(4, Math.trunc(trapComp?.damage ?? Math.round(6 + difficulty * 0.4)))
+  const isMagickal = /magick|arcane|rune|glyph|ward/i.test(disp)
+  return {
+    isTrapped: true,
+    difficulty,
+    damage,
+    isMagickal,
+    trapId: colocatedTrapId ?? sp,
+  }
+}
+
+export async function detonateArmedWorldTrapIfPresent(
+  b: AuthoritativeGuiBridge,
+  rec: Record<string, unknown>,
+  sourceId: string,
+  displayName: string,
+  tile: readonly [number, number],
+): Promise<boolean> {
+  const meta = resolveGenuineWorldTrapMeta(b, rec, displayName)
+  if (!meta.isTrapped || b.disarmedWorldTrapIds.has(meta.trapId) || b.disarmedWorldTrapIds.has(sourceId)) {
+    return false
+  }
+  b.disarmedWorldTrapIds.add(meta.trapId)
+  b.disarmedWorldTrapIds.add(sourceId)
+  await b.dispatchGameplay('drain-fatigue', { amount: 2, hpDamage: meta.damage, reason: 'trap' }).catch(() => {})
+  playWorldSfx(b, 'sfx:explosion', tile)
+  spawnImpactBurst(b, tile[0], tile[1], 'fire')
+  spawnFloatingCombatText(b, tile[0], tile[1], `-${meta.damage} TRAP!`, 'enemy-hit')
+  b.pushLog(`Triggered hidden trap on ${displayName} for ${meta.damage} damage!`)
+  b.scheduleSync(0)
+  return true
 }
 
 export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge, 
@@ -983,9 +1128,13 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
   const q = (targetQuery ?? '').trim().toLowerCase()
   const candidates: {
     readonly id: string
+    readonly trapId: string
     readonly name: string
     readonly rec: Record<string, unknown>
     readonly dist: number
+    readonly difficulty: number
+    readonly damage: number
+    readonly isMagickal: boolean
   }[] = []
   if (entities && typeof entities.values === 'function') {
     for (const ent of entities.values()) {
@@ -1004,14 +1153,20 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
       if (b.disarmedWorldTrapIds.has(sp)) continue
       const disp = b.resolveEntityDisplayName(rec)
       if (/non opening window|stained glass/i.test(disp)) continue
-      const isTrapCandidate =
-        base.type === 'Trap' ||
-        /trap|safe|chest|vault|door/i.test(disp) ||
-        Boolean((rec.scripts as unknown[] | undefined)?.length)
-      if (!isTrapCandidate && !q) continue
+      const trapMeta = resolveGenuineWorldTrapMeta(b, rec, disp)
+      if (!trapMeta.isTrapped) continue
       const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
       if (q ? sp.toLowerCase().includes(q) || disp.toLowerCase().includes(q) : d <= 14) {
-        candidates.push({ id: sp, name: disp, rec, dist: d })
+        candidates.push({
+          id: sp,
+          trapId: trapMeta.trapId,
+          name: disp,
+          rec,
+          dist: d,
+          difficulty: trapMeta.difficulty,
+          damage: trapMeta.damage,
+          isMagickal: trapMeta.isMagickal,
+        })
       }
     }
   }
@@ -1023,13 +1178,31 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
       b.scheduleSync(0)
       return { ok: true, action: 'spot', spotted: [] }
     }
-    await b.dispatchGameplay('spot-traps', { trapId: target.id, difficulty: 12, roll: 5 })
+    const spotSkill = b.getEffectiveSkillState('spot-trap')
+    const peBonus = Math.max(0, (b.getEffectiveAttribute('perception') - 8) * 3)
+    const adjustedDiff = Math.max(5, target.difficulty - peBonus - spotSkill.ranks * 2)
+    const spotRes = (await b.dispatchGameplay('spot-traps', {
+      trapId: target.trapId,
+      difficulty: adjustedDiff,
+      damage: target.damage,
+      trapKind: target.isMagickal ? 'magickal' : 'mechanical',
+    })) as { spottedNow?: readonly string[] } | null
+    const wasSpotted = Boolean(
+      b.spottedWorldTrapIds.has(target.id) ||
+        (spotRes?.spottedNow && spotRes.spottedNow.includes(target.trapId)),
+    )
+    if (!wasSpotted) {
+      b.pushLog('Scanned surroundings for traps — nothing spotted.')
+      b.scheduleSync(0)
+      return { ok: true, action: 'spot', spotted: [] }
+    }
     b.spottedWorldTrapIds.add(target.id)
+    b.spottedWorldTrapIds.add(target.trapId)
     const tLoc = (target.rec.base as { location?: { x?: number; y?: number } } | undefined)?.location
     const tTile: readonly [number, number] = [Math.round(tLoc?.x ?? pLoc[0]), Math.round(tLoc?.y ?? pLoc[1])]
     playWorldSfx(b, 'sfx:trap-arm', tTile)
     spawnFloatingCombatText(b, tTile[0], tTile[1], 'TRAP SPOTTED!', 'status')
-    b.pushLog(`Spotted mechanical trap wired to ${target.name}!`)
+    b.pushLog(`Spotted ${target.isMagickal ? 'magickal' : 'mechanical'} trap wired to ${target.name}!`)
     b.scheduleSync(0)
     return { ok: true, action: 'spot', spotted: [target.name] }
   }
@@ -1052,15 +1225,23 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
     }
   }
   if (!b.spottedWorldTrapIds.has(target.id)) {
-    await b.dispatchGameplay('spot-traps', { trapId: target.id, difficulty: 12, roll: 1 })
+    await b.dispatchGameplay('spot-traps', {
+      trapId: target.trapId,
+      difficulty: target.difficulty,
+      damage: target.damage,
+      trapKind: target.isMagickal ? 'magickal' : 'mechanical',
+      roll: 1,
+    })
     b.spottedWorldTrapIds.add(target.id)
+    b.spottedWorldTrapIds.add(target.trapId)
   }
   const disarmTraining = b.getEffectiveSkillState('disarm-traps').training
-  const isMagickalTrap = /magick|arcane|rune|glyph|ward/i.test(target.name)
+  const isMagickalTrap = target.isMagickal
   const res = (await b.dispatchGameplay('disarm-trap', {
-    trapId: target.id,
-    difficulty: 15,
-    damage: 8,
+    trapId: target.trapId,
+    difficulty: target.difficulty,
+    damage: target.damage,
+    trapKind: isMagickalTrap ? 'magickal' : 'mechanical',
   })) as { outcome?: { disarmed?: boolean; triggered?: boolean; damageDealt?: number }; fateUsed?: boolean } | null
   const disarmEval = evaluateOracleDisarmTrapOutcome({
     training: disarmTraining,
@@ -1079,7 +1260,9 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
   }
   if (disarmed) {
     b.disarmedWorldTrapIds.add(target.id)
+    b.disarmedWorldTrapIds.add(target.trapId)
     b.retailXpEarned += 35
+    void b.dispatchGameplay('adjust-gold', { delta: 0, xpDelta: 35 }).catch(() => {})
     playWorldSfx(b, 'sfx:trap-arm', [tx, ty])
     spawnFloatingCombatText(b, tx, ty, 'DISARMED! +35 XP', 'xp')
     b.pushLog(`Disarmed trap on ${target.name}${fateUsed ? ' (Fate Point: Force Disarm Trap!)' : ''}! (+35 XP)`)
@@ -1095,6 +1278,7 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
   }
   if (triggered) {
     b.disarmedWorldTrapIds.add(target.id)
+    b.disarmedWorldTrapIds.add(target.trapId)
     b.inflictCharacterCondition('crippled-arm', 12)
     playWorldSfx(b, 'sfx:explosion', [tx, ty])
     spawnImpactBurst(b, tx, ty, 'fire')
@@ -1282,6 +1466,13 @@ export async function queueFatePower(b: AuthoritativeGuiBridge,
         identifiedCount++
       }
     }
+    const snapInv = b.controller.viewModel.snapshot?.actor.inventory ?? []
+    for (const snapIt of snapInv) {
+      if (snapIt.identified === false || /^unidentified\b/i.test(snapIt.name)) {
+        await b.dispatchGameplay('identify-item', { itemId: snapIt.id }).catch(() => {})
+        identifiedCount++
+      }
+    }
     await b.dispatchGameplay('fate-consume', { action: 'identify' })
     b.pushLog(`Fate Point spent — divined ${identifiedCount || 1} enchanted item(s) in inventory!`)
     b.scheduleSync(0)
@@ -1366,24 +1557,18 @@ export async function restParty(b: AuthoritativeGuiBridge,
   const vm = b.controller.viewModel
   const snap = vm.snapshot
   const curCal = snap?.worldClock ?? { day: 1, hour: 10, minute: 0 }
-  const { evaluateOracleRestExecution, isOraclePassTimeUrbanZone } = await import('./oracle-travel-sleep-rules')
+  const { evaluateOracleRestExecution, isOracleForbiddenSleepMap, isOraclePassTimeUrbanZone } = await import(
+    './oracle-travel-sleep-rules'
+  )
   const curLocId = snap?.overland?.currentLocationId ?? null
-  const inCombat = Boolean(snap?.combat?.active)
-  const inDialogue = Boolean(b.activeRetailDialogue)
-  const actorRec = (snap?.actor ?? {}) as {
-    attributes?: { constitution?: number }
-    poisonLevel?: number
-    skills?: ReadonlyArray<{ id?: string; ranks?: number }> | Readonly<Record<string, number>>
-  }
-  const constitution = actorRec.attributes?.constitution ?? 8
-  const rawSkills = actorRec.skills
-  const healRanks = Array.isArray(rawSkills)
-    ? (rawSkills.find(s => s.id === 'heal')?.ranks ?? 0)
-    : typeof (rawSkills as Readonly<Record<string, unknown>> | undefined)?.heal === 'number'
-      ? ((rawSkills as Readonly<Record<string, number>>).heal ?? 0)
-      : 0
-  const isPoisoned = (actorRec.poisonLevel ?? 0) > 0
-  const passTimeOnly = isOraclePassTimeUrbanZone({ locationId: curLocId, hasInnBed: false })
+  const curMapId = String((b.client as unknown as { map?: { id?: string } }).map?.id ?? '')
+  const inCombat = Boolean(snap?.combat?.active) || b.inCombatMusicActive
+  const inDialogue = Boolean(b.activeRetailDialogue) || b.latestConversation?.status === 'ready'
+  const constitution = b.getEffectiveAttribute('constitution')
+  const healRanks = b.getEffectiveSkillState('heal').ranks
+  const isPoisoned = b.poisonLevel > 0
+  const forbiddenSleepDungeon = isOracleForbiddenSleepMap(curMapId)
+  const passTimeOnly = isOraclePassTimeUrbanZone({ locationId: curLocId, mapId: curMapId, hasInnBed: false })
   const evalRes = evaluateOracleRestExecution({
     kind,
     currentHour: curCal.hour,
@@ -1395,6 +1580,7 @@ export async function restParty(b: AuthoritativeGuiBridge,
     healSkillRanks: healRanks,
     hasInnBed: false,
     passTimeOnly,
+    forbiddenSleepDungeon,
     isPoisoned,
     inCombat,
     inDialogue,
@@ -1422,8 +1608,23 @@ export async function restParty(b: AuthoritativeGuiBridge,
     fatigueHealed: evalRes.fatigueHealed,
     hoursOverride: evalRes.hoursToAdvance,
   })) as {
+    executed?: boolean
+    proposalId?: string
     hoursAdvanced?: number
   } | null
+  if (r && r.executed === false) {
+    const waitMsg = 'Rest proposed to Co-op party — waiting for all players to confirm ready...'
+    b.pushLog(waitMsg)
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      kind,
+      hoursAdvanced: 0,
+      calendar: { day: curCal.day, hour: curCal.hour, minute: curCal.minute },
+      hp: [vm.healthVial.current, vm.healthVial.max],
+      fatigue: [vm.fatigueVial.current, vm.fatigueVial.max],
+    }
+  }
   const totalHours = r?.hoursAdvanced ?? evalRes.hoursToAdvance
   const nextVm = b.controller.viewModel
   const cal = nextVm.snapshot?.worldClock ?? curCal
@@ -1731,6 +1932,10 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
       enemyIds: [sourceId],
       enemySpeeds: { [sourceId]: targetSpeed },
     })
+    if (!b.inCombatMusicActive) {
+      b.inCombatMusicActive = true
+      b.syncAreaSoundScheme({ inCombat: true })
+    }
   }
   const requiredAp = weaponProfile.apCost
   if (b.controller.viewModel.snapshot?.combat.active) {
@@ -1841,43 +2046,74 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     stats = { hp: targetCombatRec.initialHp, maxHp: targetCombatRec.maxHp }
     b.retailCombatStats.set(sourceId, stats)
   }
+  const wasAlreadyHostile = isWorldNpcCurrentlyHostile(b, found, sourceId)
   provokeNpcAndWitnesses(b, sourceId, found)
 
   const preWeaponDur = equippedWeapon ? b.getItemDurability(equippedWeapon) : null
   const weaponBrokenBefore = Boolean(preWeaponDur && preWeaponDur.condition <= 0)
+  if (weaponBrokenBefore && rangedKind !== null) {
+    const msg = `${weaponName} is broken (0/${preWeaponDur?.maxCondition ?? 100} durability) — repair it before firing!`
+    playWorldSfx(b, 'sfx:out-of-ammo', pStart)
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return {
+      ok: false,
+      code: 'WEAPON_BROKEN',
+      targetId: sourceId,
+      name: displayName,
+      weapon: weaponName,
+      ranged: true,
+      error: msg,
+    }
+  }
+  const effectiveWeaponProfile =
+    weaponBrokenBefore && rangedKind === null ? resolveOamodWeaponCombatProfile(b, undefined, heroAptitudeForWep) : weaponProfile
   const actorSnap = b.controller.viewModel.snapshot?.actor
-  const attrs = actorSnap?.attributes
+  const effSt = b.getEffectiveAttribute('strength')
+  const effDx = b.getEffectiveAttribute('dexterity')
+  const effIn = b.getEffectiveAttribute('intelligence')
+  const effPe = b.getEffectiveAttribute('perception')
   const skills = actorSnap?.skills ?? {}
   const relevantSkill =
-    weaponProfile.rangedKind === 'firearm'
+    effectiveWeaponProfile.rangedKind === 'firearm'
       ? (skills.firearms?.ranks ?? 0)
-      : weaponProfile.rangedKind === 'bow'
+      : effectiveWeaponProfile.rangedKind === 'bow'
         ? (skills.bow?.ranks ?? 0)
-        : weaponProfile.rangedKind === 'thrown'
+        : effectiveWeaponProfile.rangedKind === 'thrown'
           ? (skills.throwing?.ranks ?? 0)
           : (skills.melee?.ranks ?? 0)
-  const wepChannel = weaponProfile.fromOamodPrototype ? weaponProfile.primaryChannel : inferWeaponDamageChannel(weaponName)
+  const wepChannel = effectiveWeaponProfile.fromOamodPrototype
+    ? effectiveWeaponProfile.primaryChannel
+    : inferWeaponDamageChannel(weaponBrokenBefore ? 'Fists' : weaponName)
   const targetChannelRes = resolveTargetChannelResistance(
     wepChannel,
     targetCombatRec.resistance,
     targetCombatRec.resistance.normal,
   )
   const oracleAtk = computeOracleAttackResolution({
-    baseMinDamage: weaponProfile.channelLower[0] > 0 ? weaponProfile.channelLower[0] : weaponProfile.minDamage,
-    baseMaxDamage: weaponProfile.channelUpper[0] > 0 ? weaponProfile.channelUpper[0] : weaponProfile.maxDamage,
-    baseFatigueDamage: weaponProfile.fatigueDamage,
-    isRanged: weaponProfile.rangedKind !== null,
+    baseMinDamage:
+      !weaponBrokenBefore && weaponProfile.channelLower[0] > 0
+        ? weaponProfile.channelLower[0]
+        : effectiveWeaponProfile.minDamage,
+    baseMaxDamage:
+      !weaponBrokenBefore && weaponProfile.channelUpper[0] > 0
+        ? weaponProfile.channelUpper[0]
+        : effectiveWeaponProfile.maxDamage,
+    baseFatigueDamage: effectiveWeaponProfile.fatigueDamage,
+    isRanged: effectiveWeaponProfile.rangedKind !== null,
     isTechWeapon:
-      weaponProfile.complexity < 0 ||
-      weaponProfile.weaponClass === 'pistol' ||
-      weaponProfile.weaponClass === 'rifle' ||
-      weaponProfile.weaponClass === 'tech-gun',
-    isUnarmed: weaponProfile.weaponClass === 'unarmed',
-    isMagickalWeapon: weaponProfile.complexity > 0 || /arcane|magick|falchion|mystic|elven/i.test(weaponName),
-    attackerSkillRanks: relevantSkill,
-    attackerStrength: attrs?.strength ?? 8,
-    attackerDexterity: attrs?.dexterity ?? 8,
-    attackerIntelligence: attrs?.intelligence ?? 8,
+      effectiveWeaponProfile.complexity < 0 ||
+      effectiveWeaponProfile.weaponClass === 'pistol' ||
+      effectiveWeaponProfile.weaponClass === 'rifle' ||
+      effectiveWeaponProfile.weaponClass === 'tech-gun',
+    isUnarmed: effectiveWeaponProfile.weaponClass === 'unarmed',
+    isMagickalWeapon:
+      !weaponBrokenBefore &&
+      (weaponProfile.complexity > 0 || /arcane|magick|falchion|mystic|elven/i.test(weaponName)),
+    attackerSkillRanks: relevantSkill + (rangedKind !== null ? Math.floor((effPe - 8) / 2) : 0),
+    attackerStrength: effSt,
+    attackerDexterity: effDx,
+    attackerIntelligence: effIn,
     attackerAptitude: actorSnap?.aptitude ?? 0,
     targetArmorClass: targetCombatRec.armorClass,
     targetNormalResistance: targetChannelRes,
@@ -1885,10 +2121,15 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     targetDexterity: targetCombatRec.dexterity,
     calledShotZone: calledZone,
   })
+  const prowlingBeforeAttack = Boolean(b.controller.viewModel.prowling || actorSnap?.prowling)
+  const masterStealthKeepProwl =
+    b.getEffectiveSkillState('prowling').training === 'master' ||
+    b.getEffectiveSkillState('backstab').training === 'master'
   let heroDamage = oracleAtk.hit ? oracleAtk.finalDamage : 0
   // Add multi-channel elemental damage (`poison`, `electrical`, `fire`) from `.oamod` Weapon prototype!
   if (
     oracleAtk.hit &&
+    !weaponBrokenBefore &&
     weaponProfile.fromOamodPrototype &&
     (weaponProfile.channelUpper[1] > 0 || weaponProfile.channelUpper[2] > 0 || weaponProfile.channelUpper[3] > 0)
   ) {
@@ -1899,10 +2140,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     )
     heroDamage += elemRoll.finalDamage
   }
-  if (oracleAtk.hit && heroDamage <= 0) heroDamage = rollWeaponProfileDamage(weaponProfile)
-  if (weaponBrokenBefore && heroDamage > 0) {
-    heroDamage = Math.max(2, Math.round(heroDamage * 0.5))
-  }
+  if (oracleAtk.hit && heroDamage <= 0) heroDamage = rollWeaponProfileDamage(effectiveWeaponProfile)
   let shotsFired = 1
   let ammoRemaining: number | undefined
   let criticalTier: 'critical-hit' | 'critical-miss' | 'normal' = oracleAtk.criticalTier
@@ -1964,47 +2202,88 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
         weaponId: equippedWeapon?.id ?? `ranged-${rangedKind ?? neededAmmoKind}`,
         distanceTiles: Math.min(14, liveDist),
         ammoAvailable: avail,
+        apCost: requiredAp,
+        weaponBroken: weaponBrokenBefore,
         allowOverreach: false,
       })) as { shotsFired?: number; damage?: number; fateUsed?: boolean } | null
-      const spent =
-        neededAmmoKind === 'bullet' ||
-        neededAmmoKind === 'arrow' ||
-        neededAmmoKind === 'charge' ||
-        neededAmmoKind === 'fuel'
-          ? b.consumeInventoryAmmo(neededAmmoKind)
-          : { remaining: Math.max(0, avail - 1) }
+      const spent = b.consumeInventoryAmmo(neededAmmoKind)
       ammoRemaining = spent.remaining
       shotsFired = rangedRes?.shotsFired ?? 1
       fateUsed = Boolean(rangedRes?.fateUsed)
-      const msPenalty = evaluateWeaponMinStrength(
-        attrs?.strength ?? 8,
-        weaponName,
-        weaponProfile.fromOamodPrototype ? weaponProfile.minStrength : undefined,
-      ).toHitPenaltyPct
-      const msScale = Math.max(0.5, 1 - msPenalty / 100)
-      const zoneMult = calledZone === 'head' ? 1.5 : calledZone === 'arms' || calledZone === 'legs' ? 1.25 : 1
-      const baseRangedDmg = weaponProfile.fromOamodPrototype
-        ? rollOamodMultiChannelDamage(weaponProfile.channelLower, weaponProfile.channelUpper, targetCombatRec.resistance)
-            .finalDamage
-        : (rangedRes?.damage ?? 11)
-      heroDamage = Math.max(1, Math.round(baseRangedDmg * shotsFired * zoneMult * msScale))
-      if (calledZone === 'head') criticalEffect = 'head-shot-stun'
-      else if (calledZone === 'arms') criticalEffect = 'arm-shot-disarm'
-      else if (calledZone === 'legs') criticalEffect = 'leg-shot-cripple'
+      if (oracleAtk.techBackfire && !fateUsed) {
+        criticalTier = 'critical-miss'
+        criticalEffect = 'weapon-break'
+        selfDamage = Math.max(3, Math.round((weaponProfile.maxDamage || 10) * 0.45))
+        selfFatigueDamage = 3
+        weaponDamagePenalty = 15
+        heroDamage = 0
+        await b.dispatchGameplay('drain-fatigue', { amount: selfFatigueDamage, hpDamage: selfDamage, reason: 'backfire' }).catch(() => {})
+      } else if (!oracleAtk.hit && !fateUsed) {
+        heroDamage = 0
+      } else {
+        const msPenalty = evaluateWeaponMinStrength(
+          effSt,
+          weaponName,
+          weaponProfile.fromOamodPrototype ? weaponProfile.minStrength : undefined,
+        ).toHitPenaltyPct
+        const msScale = Math.max(0.5, 1 - msPenalty / 100)
+        const zoneMult = calledZone === 'head' ? 1.5 : calledZone === 'arms' || calledZone === 'legs' ? 1.25 : 1
+        const baseRangedDmg = weaponProfile.fromOamodPrototype
+          ? rollOamodMultiChannelDamage(weaponProfile.channelLower, weaponProfile.channelUpper, targetCombatRec.resistance)
+              .finalDamage
+          : (rangedRes?.damage ?? 11)
+        const fateMult = fateUsed ? 2 : 1
+        heroDamage = Math.max(1, Math.round(baseRangedDmg * shotsFired * zoneMult * msScale * fateMult))
+        if (calledZone === 'head') criticalEffect = 'head-shot-stun'
+        else if (calledZone === 'arms') criticalEffect = 'arm-shot-disarm'
+        else if (calledZone === 'legs') criticalEffect = 'leg-shot-cripple'
+      }
     } else {
-      heroDamage = 12
+      heroDamage = oracleAtk.hit ? heroDamage : 0
     }
-    if (b.controller.viewModel.snapshot?.actor.prowling) {
+    if (prowlingBeforeAttack && !masterStealthKeepProwl) {
       await b.dispatchGameplay('toggle-prowl', { enabled: false })
       b.syncPlayerStealthVisual(false)
     }
   } else {
+    // Oracle Backstab evaluated BEFORE server snapshot sync clears Prowling!
+    const bsSkill = (
+      actorSnap?.skills as Record<string, { ranks?: number; training?: 'none' | 'apprentice' | 'expert' | 'master' }> | undefined
+    )?.backstab
+    const bsRes = computeOracleBackstab({
+      prowling: prowlingBeforeAttack,
+      isMeleeWeapon: true,
+      isDaggerOrSword: /dagger|knife|sword|blade|rapier/i.test(weaponName),
+      backstabRanks: bsSkill?.ranks ?? 0,
+      backstabTraining: bsSkill?.training ?? 'none',
+    })
+    if (bsRes.triggered && heroDamage > 0) {
+      backstabTriggered = true
+      heroDamage = Math.max(1, Math.round(heroDamage * bsRes.damageMultiplier))
+      if (bsRes.guaranteedCrit) criticalTier = 'critical-hit'
+      spawnFloatingCombatText(b, tx, ty, `BACKSTAB ×${bsRes.damageMultiplier}!`, 'crit', { offsetY: -22 })
+      b.pushLog(`Backstab! Sneak attack with ${weaponName} multiplies damage ×${bsRes.damageMultiplier}!`)
+    }
+    const serverRoll =
+      options?.forceCritical !== undefined
+        ? undefined
+        : criticalTier === 'critical-miss'
+          ? 2
+          : criticalTier === 'critical-hit'
+            ? 97
+            : calledZone !== 'none' && oracleAtk.hit
+              ? 88
+              : 50
     const csRes = (await b.dispatchGameplay('called-shot', {
       targetId: sourceId,
       zone: calledZone,
       baseDamage: heroDamage,
       apCost: requiredAp,
-      roll: calledZone !== 'none' ? 88 : 50,
+      hit: oracleAtk.hit,
+      clientResolved: true,
+      weaponClass: effectiveWeaponProfile.weaponClass,
+      killed: oracleAtk.hit && stats.hp - heroDamage <= 0,
+      ...(serverRoll !== undefined ? { roll: serverRoll } : {}),
       ...(options?.forceCritical ? { forceCritical: options.forceCritical } : {}),
       allowOverreach: false,
     })) as {
@@ -2021,37 +2300,44 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     } | null
     if (csRes && typeof csRes.damage === 'number') {
       heroDamage = csRes.damage
-      criticalTier = csRes.criticalTier ?? 'normal'
-      criticalEffect = csRes.effect ?? 'normal'
+      criticalTier = csRes.criticalTier ?? criticalTier
+      criticalEffect = csRes.effect ?? criticalEffect
       selfDamage = csRes.selfDamage ?? 0
       selfFatigueDamage = csRes.selfFatigueDamage ?? 0
       weaponDamagePenalty = csRes.weaponDamagePenalty ?? 0
       targetKnockedDown = Boolean(csRes.targetKnockedDown)
       targetStunned = Boolean(csRes.targetStunned)
-      backstabTriggered = Boolean(csRes.backstab)
+      backstabTriggered = backstabTriggered || Boolean(csRes.backstab)
       fateUsed = Boolean(csRes.fateUsed)
     }
-    b.syncPlayerStealthVisual(false)
+    if (!masterStealthKeepProwl) {
+      b.syncPlayerStealthVisual(false)
+    }
   }
 
-  // Critical Miss (Fumble) — attacker misses target, takes self-hit / knockdown / weapon wear, 0 XP
+  // Critical Miss (Fumble / Tech Firearm Backfire) — 0 target dmg, 0 XP, auto-resolve TB turn loss
   if (criticalTier === 'critical-miss') {
     const wearExtra =
       equippedWeapon && weaponDamagePenalty > 0
         ? b.degradeItemDurability(equippedWeapon, weaponDamagePenalty)
         : null
     const fumbleMsg =
-      criticalEffect === 'weapon-break'
-        ? `CRITICAL MISS! ${weaponName} struck hard stone and suffered -${weaponDamagePenalty} durability!${wearExtra ? ` (${wearExtra.condition}/${wearExtra.maxCondition})` : ''}`
-        : criticalEffect === 'fumble-knockdown'
-          ? `CRITICAL MISS! Slipped and fell prone (${selfDamage} self-dmg, -${selfFatigueDamage} FT, turn lost)!`
-          : `CRITICAL MISS! Self-hit with ${weaponName} for ${selfDamage} HP and ${selfFatigueDamage} FT (0 XP)!`
+      oracleAtk.techBackfire
+        ? `TECH BACKFIRE! Magickal aptitude caused ${weaponName} to misfire (${selfDamage} self-dmg, -${weaponDamagePenalty} durability)!`
+        : criticalEffect === 'weapon-break'
+          ? `CRITICAL MISS! ${weaponName} struck hard stone and suffered -${weaponDamagePenalty} durability!${wearExtra ? ` (${wearExtra.condition}/${wearExtra.maxCondition})` : ''}`
+          : criticalEffect === 'fumble-knockdown'
+            ? `CRITICAL MISS! Slipped and fell prone (${selfDamage} self-dmg, -${selfFatigueDamage} FT, turn lost)!`
+            : `CRITICAL MISS! Self-hit with ${weaponName} for ${selfDamage} HP and ${selfFatigueDamage} FT (0 XP)!`
     b.lastCriticalCallout = fumbleMsg
     b.pushLog(fumbleMsg)
-    spawnFloatingCombatText(b, tx, ty, 'FUMBLE!', 'miss')
+    spawnFloatingCombatText(b, tx, ty, oracleAtk.techBackfire ? 'BACKFIRE!' : 'FUMBLE!', 'miss')
     if (selfDamage > 0) {
       const [hx, hy] = getHeroTile(b)
       spawnFloatingCombatText(b, hx, hy, `-${selfDamage}`, 'enemy-hit', { delayMs: 80 })
+    }
+    if (b.controller.viewModel.snapshot?.combat.active) {
+      await endTurnBasedRound(b).catch(() => {})
     }
     b.scheduleSync(0)
     const vmMiss = b.controller.viewModel
@@ -2063,6 +2349,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
       ...(wearExtra ? { weaponCondition: [wearExtra.condition, wearExtra.maxCondition] as const } : {}),
       ranged: rangedKind !== null,
       shotsFired,
+      ...(typeof ammoRemaining === 'number' ? { ammoRemaining } : {}),
       calledShot: calledZone,
       criticalTier,
       criticalEffect,
@@ -2082,31 +2369,27 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
       xpAwarded: 0,
     }
   }
-  const weaponWear = equippedWeapon ? b.degradeItemDurability(equippedWeapon, 2) : null
-  const activePartyOrder = (kw: string) =>
-    [...b.recruitedNpcNames].some(
-      n => n.toLowerCase().includes(kw) && b.recruitedFollowerOrders.get(n) !== 'wait',
+  const isGolemOrElementalTarget = /golem|fire elemental|ore golem|stone|seething mass|automaton/i.test(displayName)
+  const isBluntMelee = /hammer|mace|maul|club|staff|gloves|gauntlet/i.test(weaponName)
+  const recoilWear =
+    rangedKind === null &&
+    heroDamage > 0 &&
+    equippedWeapon &&
+    !weaponBrokenBefore &&
+    isGolemOrElementalTarget &&
+    !isBluntMelee &&
+    !b.isItemUnbreakable(equippedWeapon)
+      ? 8
+      : 2
+  const weaponWear = equippedWeapon && heroDamage > 0 ? b.degradeItemDurability(equippedWeapon, recoilWear) : null
+  if (recoilWear > 2 && weaponWear && equippedWeapon) {
+    b.pushLog(
+      `${weaponName} chips against ${displayName}'s hard body (-${recoilWear} durability → ${weaponWear.condition}/${weaponWear.maxCondition})!`,
     )
+  }
   // Recruited followers and summoned allies fight autonomously on their own AI ticks/turns in live-combat-loop.ts
   const followerDamage = 0
 
-  // Oracle Backstab (Prowling melee blade bonus + auto-crit) & Crit Hit Secondary Effects
-  const pActorBs = b.controller.viewModel.snapshot?.actor
-  const bsSkill = (pActorBs?.skills as Record<string, { ranks?: number; training?: 'none' | 'apprentice' | 'expert' | 'master' }> | undefined)?.backstab
-  const bsRes = computeOracleBackstab({
-    prowling: Boolean(b.controller.viewModel.prowling),
-    isMeleeWeapon: rangedKind === null,
-    isDaggerOrSword: /dagger|knife|sword|blade|rapier/i.test(weaponName),
-    backstabRanks: bsSkill?.ranks ?? 0,
-    backstabTraining: bsSkill?.training ?? 'none',
-  })
-  if (bsRes.triggered && heroDamage > 0) {
-    backstabTriggered = true
-    heroDamage = Math.max(1, Math.round(heroDamage * bsRes.damageMultiplier))
-    if (bsRes.guaranteedCrit) criticalTier = 'critical-hit'
-    spawnFloatingCombatText(b, tx, ty, `BACKSTAB ×${bsRes.damageMultiplier}!`, 'crit', { offsetY: -22 })
-    b.pushLog(`Backstab! Sneak attack with ${weaponName} multiplies damage ×${bsRes.damageMultiplier}!`)
-  }
   if (criticalTier === 'critical-hit' && heroDamage > 0) {
     const critFx = rollOracleCritHitEffect()
     if (critFx.extraDamageMultiplier > 1) {
@@ -2118,7 +2401,28 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   }
 
   const totalDmg = heroDamage + followerDamage
-  stats.hp = Math.max(0, stats.hp - totalDmg)
+  const isKerghanBoss = sourceId.includes('36A0BF2E') || /\bkerghan\b/i.test(displayName)
+  const wieldingKryggirdsFalchion =
+    equippedWeapon?.prototypeId === 6097 || /falchion|kryggird/i.test(weaponName)
+  const hasVendigrothDeviceReady = b
+    .getUnifiedInventoryItems()
+    .some(it => it.prototypeId === 8278 || /vendigroth device/i.test(it.label))
+  const shellFloorHp = Math.max(1, Math.ceil(stats.maxHp * 0.25))
+  if (
+    isKerghanBoss &&
+    stats.hp - totalDmg <= 0 &&
+    !wieldingKryggirdsFalchion &&
+    !hasVendigrothDeviceReady &&
+    b.dialogueGlobalFlags.get(2675) !== 1
+  ) {
+    stats.hp = shellFloorHp
+    spawnFloatingCombatText(b, tx, ty, 'CRYSTAL SHELL (IMMUNE!)', 'status', { offsetY: -28 })
+    b.pushLog(
+      "Kerghan retreats into an impenetrable necromantic crystal shell! Only Kryggird's Falchion or the Vendigroth Device can shatter his essence!",
+    )
+  } else {
+    stats.hp = Math.max(0, stats.hp - totalDmg)
+  }
 
   // Milestone AG: World-space combat VFX (travelling projectile, muzzle flash, impact burst, hit-flash, floating numbers)
   const heroTileNow = getHeroTile(b)
@@ -2182,6 +2486,24 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   if (!targetStunned && !targetKnockedDown && weaponProfile.fatigueDamage >= 6 && heroDamage > 0 && Math.random() < 0.3) {
     targetStunned = true
   }
+  if (heroDamage > 0 && (calledZone === 'legs' || criticalEffect === 'crippled-leg' || criticalEffect === 'leg-shot-cripple')) {
+    b.retailEnemyStatuses.set(sourceId, {
+      ...(b.retailEnemyStatuses.get(sourceId) ?? {}),
+      crippledLegsUntil: performance.now() + 18000,
+    })
+    spawnFloatingCombatText(b, tx, ty, 'CRIPPLED LEG', 'status', { offsetY: -20, delayMs: 90 })
+  } else if (
+    heroDamage > 0 &&
+    (calledZone === 'arms' || criticalEffect === 'crippled-arm' || criticalEffect === 'disarm' || criticalEffect === 'arm-shot-disarm')
+  ) {
+    b.retailEnemyStatuses.set(sourceId, {
+      ...(b.retailEnemyStatuses.get(sourceId) ?? {}),
+      crippledArmsUntil: performance.now() + 18000,
+    })
+    spawnFloatingCombatText(b, tx, ty, 'CRIPPLED ARM', 'status', { offsetY: -20, delayMs: 90 })
+  } else if (heroDamage > 0 && calledZone === 'head') {
+    targetStunned = true
+  }
   if (targetStunned) {
     b.retailEnemyStatuses.set(sourceId, {
       ...(b.retailEnemyStatuses.get(sourceId) ?? {}),
@@ -2234,7 +2556,9 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   }
 
   const attackDescParts: string[] = []
-  if (rangedKind) {
+  if (heroDamage <= 0) {
+    attackDescParts.push(`${rangedKind ? `Fired ${weaponName}` : `Swung ${weaponName}`} — missed ${displayName}`)
+  } else if (rangedKind) {
     attackDescParts.push(`Fired ${weaponName}${shotsFired > 1 ? ` (${shotsFired}x Expert Volley)` : ''}`)
   } else if (backstabTriggered) {
     attackDescParts.push(`Backstabbed with ${weaponName}`)
@@ -2242,13 +2566,15 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     attackDescParts.push(`Hit with ${weaponName}`)
   }
   if (calledZone !== 'none') attackDescParts.push(`[${calledZone.toUpperCase()} Called Shot]`)
-  if (criticalTier === 'critical-hit') {
+  if (criticalTier === 'critical-hit' && heroDamage > 0) {
     attackDescParts.push(`[CRITICAL HIT: ${criticalEffect.toUpperCase()}!]`)
     b.lastCriticalCallout = `CRITICAL HIT (${criticalEffect.toUpperCase()}) on ${displayName} for ${heroDamage} dmg!`
   }
   if (fateUsed) attackDescParts.push('[FATE CRITICAL!]')
   b.pushLog(
-    `${attackDescParts.join(' ')} → ${displayName} takes ${heroDamage} dmg!${typeof ammoRemaining === 'number' ? ` (${ammoRemaining} ammo left)` : ''}`,
+    heroDamage <= 0
+      ? `${attackDescParts.join(' ')}.${typeof ammoRemaining === 'number' ? ` (${ammoRemaining} ammo left)` : ''}`
+      : `${attackDescParts.join(' ')} → ${displayName} takes ${heroDamage} dmg!${typeof ammoRemaining === 'number' ? ` (${ammoRemaining} ammo left)` : ''}`,
   )
 
   let killed = false
@@ -2346,7 +2672,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
       b.advanceRetailQuest(1030, 4)
       b.retailStoryState = 24
       b.dialogueGlobalFlags.set(2676, 1)
-      b.triggerRetailEndgameEpilogue('combat')
+      b.triggerRetailEndgameEpilogue(wieldingKryggirdsFalchion ? 'kryggirds-falchion' : 'combat')
     }
     void b.dispatchGameplay('npc-attack', {
       targetNpcId: sourceId,
@@ -2355,6 +2681,54 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     })
     if (b.controller.viewModel.snapshot?.combat.active && !b.findNearbyLivingHostile(8)) {
       await b.dispatchGameplay('end-encounter')
+    }
+  }
+
+  // Unprovoked civilian assault/murder: shift alignment, alert nearby Town Guards, and check good-aligned follower backlash
+  if (!wasAlreadyHostile && !isAnimal && (heroDamage > 0 || killed)) {
+    const alignDelta = killed ? -10 : -2
+    b.pcAlignment = Math.max(-100, Math.min(100, b.pcAlignment + alignDelta))
+    const townName = b.retailGameAreas[String(b.currentOverlandAreaId)]?.name ?? ''
+    if (townName && entities && typeof entities.values === 'function') {
+      let guardWitness: string | null = null
+      for (const other of entities.values()) {
+        const oRec = other as Record<string, unknown>
+        if (oRec === found) continue
+        if (clientAny.map && oRec.map && oRec.map !== clientAny.map) continue
+        const ob = oRec.base as { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number } } | undefined
+        if (!ob || ob.type !== 'Npc' || !ob.location || (ob.health?.damage ?? 0) >= 1000) continue
+        const gd = Math.hypot((ob.location.x ?? 0) - tx, (ob.location.y ?? 0) - ty)
+        if (gd > 18) continue
+        const gName = b.resolveEntityDisplayName(oRec)
+        const gNpc = oRec.npc as { socialClass?: string | number } | undefined
+        if (String(gNpc?.socialClass ?? '') === '5' || /\bguard|constable|officer|watchman\b/i.test(gName)) {
+          const gid = String(oRec.sourcePath ?? oRec.id ?? '')
+          if (gid) provokeNpcAndWitnesses(b, gid, oRec)
+          if (!guardWitness) guardWitness = gName
+        }
+      }
+      if (guardWitness) {
+        b.pushLog(`${guardWitness} witnessed your ${killed ? 'murder' : 'assault'} of ${displayName} (${alignDelta} Alignment)!`)
+        void b
+          .dispatchGameplay('commit-crime', {
+            town: townName,
+            crimeKind: killed ? 'murder' : 'assault',
+            witnessed: true,
+            witnessName: guardWitness,
+          })
+          .catch(() => {})
+      }
+    }
+    if (killed && b.pcAlignment <= -25 && b.recruitedNpcNames.size > 0) {
+      for (const fName of [...b.recruitedNpcNames]) {
+        if (/magnus|raven|sebastian|dante|jormund/i.test(fName)) {
+          b.recruitedNpcNames.delete(fName)
+          b.recruitedFollowerOrders.delete(fName)
+          b.recruitedFollowerEntities.delete(fName)
+          void b.dispatchGameplay('dismiss-follower', { followerId: `npc:${fName.toLowerCase()}` }).catch(() => {})
+          b.pushLog(`${fName} refuses to travel with a cold-blooded murderer and leaves your party!`)
+        }
+      }
     }
   }
 

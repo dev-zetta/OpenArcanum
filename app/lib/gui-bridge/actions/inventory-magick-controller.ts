@@ -460,17 +460,17 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
       found.type === 'Scroll' ||
       found.type === 'Generic'
     ) {
+      const strippedName = lower.replace(/^schematic\s*:\s*/i, '').replace(/\s*schematic\s*/gi, '').trim()
       const foundCat = ArcanumHudController.catalogs.schematics.find(
         s =>
           s.source === 'found' &&
           (lower.includes(s.name.toLowerCase()) ||
-            s.name.toLowerCase().includes(lower.replace(/\s*schematic\s*/g, '').trim())),
+            (strippedName.length >= 3 && s.name.toLowerCase().includes(strippedName))),
       )
       if (foundCat) {
         const learned = await b.learnFoundSchematic(foundCat.id)
         if (learned.ok) {
-          const scIdx = b.lootedRetailItems.findIndex(i => i.id === found.id)
-          if (scIdx >= 0) b.lootedRetailItems.splice(scIdx, 1)
+          b.consumeHeroInventoryUnit(found.id, 1)
           b.selectedDiscipline = foundCat.primaryDiscipline
           b.selectedSchematicType = 'found'
           b.openWindow('schematics')
@@ -2588,7 +2588,25 @@ export async function offerAtPaganAltar(b: AuthoritativeGuiBridge,
   if (!spec)
     return { ok: false, action: 'pagan-altar', name: 'Altar', error: `Unknown Pagan Altar "${String(altarOrQuery)}"` }
 
-  const missingPrereqs = spec.prerequisiteGods.filter(reqKey => !b.completedPaganAltars.has(reqKey))
+  if (spec.key !== 'velorien' && b.completedPaganAltars.has('velorien')) {
+    const msg = `${spec.altarLabel} slumbers beneath Velorien's Supreme Blessing — no lesser god may supersede the All-Father.`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return {
+      ok: false,
+      action: 'pagan-altar-locked',
+      targetId: sourceId || spec.key,
+      name: spec.altarLabel,
+      error: msg,
+    }
+  }
+
+  const missingPrereqs = spec.prerequisiteGods.filter(reqKey => {
+    if (spec.key === 'velorien') {
+      return !b.completedPaganAltars.has(reqKey)
+    }
+    return !b.activePaganBlessings.has(`god:${reqKey}`) && !b.completedPaganAltars.has(reqKey)
+  })
   if (missingPrereqs.length > 0) {
     const prettyMissing = missingPrereqs
       .map(k => PAGAN_GOD_ALTARS.find(a => a.key === k)?.altarLabel.replace(/^Altar of /, '') ?? k)
@@ -2635,12 +2653,7 @@ export async function offerAtPaganAltar(b: AuthoritativeGuiBridge,
       }
     }
     consumedLabel = nonQuestRingFirst.label
-    const idx = b.lootedRetailItems.findIndex(i => i.id === nonQuestRingFirst.id)
-    if (idx >= 0) {
-      const cur = b.lootedRetailItems[idx]!
-      if ((cur.quantity ?? 1) > 1) b.lootedRetailItems[idx] = { ...cur, quantity: (cur.quantity ?? 1) - 1 }
-      else b.lootedRetailItems.splice(idx, 1)
-    }
+    b.consumeHeroInventoryUnit(nonQuestRingFirst.id)
   }
 
   for (const remId of spec.supersedes) {
@@ -2724,10 +2737,10 @@ export function checkWorldEntityLock(
   ent: Record<string, unknown>,
   sourceId: string,
   displayName: string,
-): { readonly locked: boolean; readonly unlockedByKey?: string; readonly reason?: string } {
+): { readonly locked: boolean; readonly unlockedByKey?: string; readonly reason?: string; readonly lockKeyId?: number } {
   if (b.unlockedWorldLockIds.has(sourceId)) return { locked: false }
-  const portalMeta = ent.portal as { flags?: unknown; keyId?: number } | undefined
-  const containerMeta = ent.container as { flags?: unknown; keyId?: number } | undefined
+  const portalMeta = ent.portal as { flags?: unknown; keyId?: number; keyID?: number } | undefined
+  const containerMeta = ent.container as { flags?: unknown; keyId?: number; keyID?: number } | undefined
   const lockFlags = portalMeta?.flags ?? containerMeta?.flags
   if (hasEntityFlag(lockFlags, 'NeverLocked') || hasEntityFlag(lockFlags, 'Busted')) {
     return { locked: false }
@@ -2763,25 +2776,16 @@ export function checkWorldEntityLock(
   const isLocked = isJammed || isMagicallyHeld || isAlwaysLocked || hasLockedFlag || timedLocked
   if (!isLocked) return { locked: false }
 
-  if (!isJammed && !isMagicallyHeld && !isAlwaysLocked) {
-    const keyId = portalMeta?.keyId ?? containerMeta?.keyId
+  const rawLockKeyId = portalMeta?.keyID ?? portalMeta?.keyId ?? containerMeta?.keyId ?? containerMeta?.keyID ?? 0
+  const lockKeyId = typeof rawLockKeyId === 'number' && Number.isFinite(rawLockKeyId) ? Math.trunc(rawLockKeyId) : 0
+  if (!isJammed && !isMagicallyHeld && !isAlwaysLocked && lockKeyId > 0) {
     const keyring = b.getKeyringItems()
-    const dl = displayName.toLowerCase()
-    const matchingKey = keyring.find(k => {
-      if (typeof keyId === 'number' && keyId > 0 && k.prototypeId === keyId) return true
-      const kl = k.label.toLowerCase()
-      if (/skeleton key/i.test(kl)) return false
-      if (kl.includes('safe') && dl.includes('safe')) return true
-      if (kl.includes('chest') && dl.includes('chest')) return true
-      if (kl.includes('vault') && dl.includes('vault')) return true
-      if (kl.includes('door') && (ent.base as { type?: string } | undefined)?.type === 'Portal') return true
-      return false
-    })
+    const matchingKey = keyring.find(k => k.keyId === lockKeyId || k.prototypeId === lockKeyId)
     if (matchingKey) {
       b.unlockedWorldLockIds.add(sourceId)
       b.jammedWorldLockIds.delete(sourceId)
       b.pushLog(`Unlocked ${displayName} using ${matchingKey.label} from Keyring.`)
-      return { locked: false, unlockedByKey: matchingKey.label }
+      return { locked: false, unlockedByKey: matchingKey.label, lockKeyId }
     }
   }
 
@@ -2792,7 +2796,7 @@ export function checkWorldEntityLock(
       : hasLockedNight && (hour >= 22 || hour < 7)
         ? `${displayName} is locked for the night (opens at 07:00) — pick the lock or return during the day.`
         : `${displayName} is locked — use a matching key, Lockpick, Unlocking Cantrip, or Bash.`
-  return { locked: true, reason }
+  return { locked: true, reason, ...(lockKeyId > 0 ? { lockKeyId } : {}) }
 }
 
 export async function toggleWorldPortal(b: AuthoritativeGuiBridge, 

@@ -4,6 +4,9 @@ import type { EquipmentSlot, ItemRow } from '../../../types/runtime'
 import type { CustomMapNote } from '../types'
 import { PAGAN_GOD_ALTARS } from '../data/hud-constants'
 import { resolveRetailStoryStateText } from '../data/archive-lore-catalog'
+import { cancelActiveJourneyRaf } from './animated-world-travel'
+import { stopLiveCombatLoop } from './live-combat-loop'
+import { dismissPlayerDeathOverlay } from './oracle-death-resurrection'
 
 export const CAMPAIGN_SAVE_SCHEMA_VERSION = 2
 
@@ -45,6 +48,7 @@ export function getSavedCampaignSlots(b: AuthoritativeGuiBridge): readonly {
   readonly storyState?: number
   readonly level?: number
   readonly heroName?: string
+  readonly portraitBase?: string
 }[] {
   const merged = new Map<
     string,
@@ -56,6 +60,7 @@ export function getSavedCampaignSlots(b: AuthoritativeGuiBridge): readonly {
       storyState?: number
       level?: number
       heroName?: string
+      portraitBase?: string
     }
   >()
   for (const s of b.callbacks.getSaveSlots()) {
@@ -100,6 +105,7 @@ export function getSavedCampaignSlots(b: AuthoritativeGuiBridge): readonly {
       ...(typeof rec.retailStoryState === 'number' ? { storyState: rec.retailStoryState } : {}),
       ...(typeof rec.level === 'number' ? { level: rec.level } : {}),
       ...(typeof rec.heroName === 'string' ? { heroName: rec.heroName } : {}),
+      ...(typeof rec.portraitBase === 'string' && rec.portraitBase ? { portraitBase: rec.portraitBase } : {}),
     })
   }
   return [...merged.values()].sort((a, b) => b.savedAt.localeCompare(a.savedAt))
@@ -140,7 +146,7 @@ export async function saveCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
     slot,
     savedAt,
     heroName: b.heroIdentity.name,
-    portraitBase: (b.heroIdentity as { portraitId?: string; portrait?: string }).portraitId ?? 'hum1',
+    portraitBase: b.selectedPortraitBase || 'hum1',
     storySummary: describeStoryStateSummary(b, b.retailStoryState, mapId),
     level: snap?.actor.level ?? 1,
     mapId,
@@ -214,6 +220,11 @@ export async function saveCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
     activeTonicBuffs: b.activeTonicBuffs.map(tb => ({ ...tb })),
     summonedAllies: b.summonedAllies.map(ally => ({ ...ally })),
     retailCombatStats: [...b.retailCombatStats.entries()].map(([id, st]) => [id, { hp: st.hp, maxHp: st.maxHp }]),
+    retailLootInventories: [...b.retailLootInventories.entries()].map(([srcId, rows]) => [
+      srcId,
+      rows.map(r => ({ ...r })),
+    ]),
+    revealedWorldCells: [...b.revealedWorldCells],
   }
   b.campaignSlotMemory.set(slot, payload)
   if (typeof localStorage !== 'undefined') {
@@ -236,6 +247,42 @@ export async function saveCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
     tile: [px, py],
     storyState: b.retailStoryState,
     companions: [...b.recruitedNpcNames],
+  }
+}
+
+export function resetCampaignClientState(b: AuthoritativeGuiBridge): void {
+  cancelActiveJourneyRaf(b)
+  b.activeOverlandJourney = null
+  b.activeOverlandEncounter = null
+  b.plottedWaypoints.splice(0, b.plottedWaypoints.length)
+  b.revealedWorldCells.clear()
+  b.retailLootInventories.clear()
+  b.lootedRetailItems.splice(0, b.lootedRetailItems.length)
+  b.localEquippedSlots.clear()
+  b.groundDroppedItems.clear()
+  b.droppedInventoryItemIds.clear()
+  b.droppedWorldItems.clear()
+  b.retailEnemyStatuses.clear()
+  b.retailCombatStats.clear()
+  b.recruitedFollowerEntities.clear()
+  b.recruitedNpcNames.clear()
+  b.recruitedFollowerOrders.clear()
+  b.companionInventories.clear()
+  b.companionEquippedSlots.clear()
+  b.summonedAllies.splice(0, b.summonedAllies.length)
+  b.activeInjuries.splice(0, b.activeInjuries.length)
+  b.recordedScars.splice(0, b.recordedScars.length)
+  b.activeTimedBuffs = []
+  b.activeTonicBuffs.splice(0, b.activeTonicBuffs.length)
+  b.poisonLevel = 0
+  b.activeRetailMerchant = null
+  b.activeRetailDialogue = null
+  b.inspectedCompanionName = null
+  b.inCombatMusicActive = false
+  stopLiveCombatLoop(b)
+  dismissPlayerDeathOverlay()
+  if (typeof document !== 'undefined') {
+    document.querySelector('[data-oa-epilogue-slideshow="true"]')?.remove()
   }
 }
 
@@ -276,7 +323,8 @@ export async function loadCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
     b.scheduleSync(0)
     return { ok: false, slot, error: msg }
   }
-  // Suppress opening Crash Site Virgil dialogue immediately before async restore
+  // Suppress opening Crash Site Virgil dialogue and scrub stale runtime session state before restore
+  resetCampaignClientState(b)
   b.openingVirgilTriggered = true
   b.activeRetailDialogue = null
   b.closeAllModalWindows()
@@ -663,6 +711,23 @@ export async function loadCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
           b.retailCombatStats.set(pair[0], { hp: st.hp, maxHp: st.maxHp })
         }
       }
+    }
+  }
+  if (Array.isArray(payload.retailLootInventories)) {
+    b.retailLootInventories.clear()
+    for (const pair of payload.retailLootInventories) {
+      if (Array.isArray(pair) && typeof pair[0] === 'string' && Array.isArray(pair[1])) {
+        b.retailLootInventories.set(
+          pair[0],
+          (pair[1] as ItemRow[]).map(r => ({ ...r })),
+        )
+      }
+    }
+  }
+  if (Array.isArray(payload.revealedWorldCells)) {
+    b.revealedWorldCells.clear()
+    for (const cell of payload.revealedWorldCells) {
+      if (typeof cell === 'string') b.revealedWorldCells.add(cell)
     }
   }
   // Never replay the new-game Crash Site opening Virgil cutscene after loading a saved game

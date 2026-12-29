@@ -115,7 +115,7 @@ export async function startGame(c: GameRender) {
     }
     const heroSelection = c.pendingHeroSelection
     c.pendingHeroSelection = null
-    if (heroSelection && !remoteSession) {
+    if (heroSelection) {
       // The world is ready but the HUD is not yet attached: commit the hero
       // on the authority before the first frame the player can act in.
       await c.commitHeroSelection(heroSelection)
@@ -187,6 +187,36 @@ export async function startGame(c: GameRender) {
       if (!c.isDestroying && !c.isDestroyed) c.set('scriptMessage', message)
     }
     c.client.events.on('Player:ScriptMessage', c.onScriptMessage)
+    const paginateWrittenBody = (rawBody: string, maxCharsPerPage = 850): string[] => {
+      const cleaned = rawBody.trim()
+      if (!cleaned) return ['']
+      if (cleaned.length <= maxCharsPerPage) return [cleaned]
+      const paragraphs = cleaned.split(/\n\s*\n/)
+      const pages: string[] = []
+      let current = ''
+      for (const p of paragraphs) {
+        const para = p.trim()
+        if (!para) continue
+        const candidate = current ? `${current}\n\n${para}` : para
+        if (candidate.length <= maxCharsPerPage) {
+          current = candidate
+        } else {
+          if (current) pages.push(current)
+          if (para.length <= maxCharsPerPage) {
+            current = para
+          } else {
+            let offset = 0
+            while (offset < para.length) {
+              pages.push(para.slice(offset, offset + maxCharsPerPage))
+              offset += maxCharsPerPage
+            }
+            current = ''
+          }
+        }
+      }
+      if (current) pages.push(current)
+      return pages.length > 0 ? pages : [cleaned]
+    }
     c.onNewspaperUpdated = reading => {
       if (!c.isDestroying && !c.isDestroyed) {
         c.set('newspaperReading', reading)
@@ -196,7 +226,7 @@ export async function startGame(c: GameRender) {
             (reading.document.edition === 'vendigroth' ? 'Vendigroth Daily' : 'The Tarantian')
           const body = reading.document.paragraphs.map(p => p.text).join('\n\n')
           if (body) {
-            c.guiBridge?.openWrittenDocument({ title, kind: 'newspaper', pages: [body] })
+            c.guiBridge?.openWrittenDocument({ title, kind: 'newspaper', pages: paginateWrittenBody(body, 850) })
           }
         }
       }
@@ -209,7 +239,12 @@ export async function startGame(c: GameRender) {
         if (c.authoredGuiActive && reading && reading.text) {
           const rawKind = reading.document.kind
           const kind = rawKind === 'telegram' ? 'telegram' : rawKind === 'note' ? 'note' : 'book'
-          c.guiBridge?.openWrittenDocument({ title: 'Written Document', kind, pages: [reading.text] })
+          const maxLen = kind === 'note' ? 420 : 850
+          c.guiBridge?.openWrittenDocument({
+            title: 'Written Document',
+            kind,
+            pages: paginateWrittenBody(reading.text, maxLen),
+          })
         }
       }
     }
@@ -477,8 +512,34 @@ export async function startGame(c: GameRender) {
         },
         getSaveSlots: () => c.betaSaveSlots,
       })
+      if (heroSelection) {
+        c.guiBridge.heroSelectionMeta = {
+          ...(heroSelection.customBigPortraitUrl ? { customBigPortraitUrl: heroSelection.customBigPortraitUrl } : {}),
+          ...(heroSelection.customSmallPortraitUrl
+            ? { customSmallPortraitUrl: heroSelection.customSmallPortraitUrl }
+            : {}),
+          ...(heroSelection.autoLevelSteps ? { autoLevelSteps: heroSelection.autoLevelSteps } : {}),
+        }
+      }
+      const parsePct = (raw: string | undefined, fallback: number): number => {
+        const n = Number(String(raw ?? '').replace('%', ''))
+        return Number.isFinite(n) ? Math.max(0, Math.min(1, n / 100)) : fallback
+      }
+      c.guiBridge.gameOptions.difficulty = c.menuOptions.difficulty || c.guiBridge.gameOptions.difficulty
+      c.guiBridge.gameOptions.alwaysRun = c.menuOptions.alwaysRun || c.guiBridge.gameOptions.alwaysRun
+      c.guiBridge.gameOptions.resolution = c.menuOptions.resolution || c.guiBridge.gameOptions.resolution
+      c.guiBridge.gameOptions.displayMode = c.menuOptions.displayMode || c.guiBridge.gameOptions.displayMode
+      c.guiBridge.controller.updateAudioMixer({
+        masterVolume: parsePct(c.menuOptions.masterVol, 0.8),
+        categories: {
+          music: parsePct(c.menuOptions.musicVol, 0.8),
+          sfx: parsePct(c.menuOptions.sfxVol, 0.8),
+          voice: parsePct(c.menuOptions.voiceVol, 0.8),
+        },
+      })
       c.guiBridge.coopChatMessages = [...c.betaChatMessages]
       c.guiBridge.attach()
+      c.guiBridge.applyGameAndVideoOptions()
       if (c.menuOptions.alwaysRun === 'On') {
         void c.guiBridge.setPlayerRunMode(true)
       }
@@ -516,9 +577,23 @@ export async function commitHeroSelection(c: GameRender, hero: SelectedHeroIdent
       console.warn(`Hero selection rejected (${reply.code ?? 'unknown'}): ${reply.message ?? ''}`)
       return
     }
-    if (Array.isArray(hero.shopItemIds) && hero.shopItemIds.length > 0) {
+    if (Array.isArray(hero.chargenPointSteps) && hero.chargenPointSteps.length > 0) {
+      for (const step of hero.chargenPointSteps.slice(0, 5)) {
+        if (step.kind === 'attribute' && typeof step.id === 'string') {
+          await c.sendBetaCommand('allocate-attribute', { statId: step.id, delta: 1 })
+        } else if (step.kind === 'skill' && typeof step.id === 'string') {
+          await c.sendBetaCommand('allocate-skill', { skillId: step.id, delta: 1 })
+        } else if (step.kind === 'spell' && typeof step.id === 'number') {
+          await c.sendBetaCommand('learn-spell', { spellId: step.id })
+        } else if (step.kind === 'discipline' && typeof step.id === 'string') {
+          await c.sendBetaCommand('learn-tech-degree', { discipline: step.id })
+        }
+      }
+    }
+    if (hero.applyBackgroundGold || (Array.isArray(hero.shopItemIds) && hero.shopItemIds.length > 0)) {
       const shopReply = (await c.sendBetaCommand('starting-shop', {
-        itemIds: [...hero.shopItemIds],
+        itemIds: Array.isArray(hero.shopItemIds) ? [...hero.shopItemIds] : [],
+        ...(hero.applyBackgroundGold ? { fromCustomChargen: true } : {}),
       })) as { ok?: boolean; code?: string; message?: string } | undefined
       if (shopReply && shopReply.ok === false) {
         console.warn(`Starting shop rejected (${shopReply.code ?? 'unknown'}): ${shopReply.message ?? ''}`)

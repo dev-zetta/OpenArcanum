@@ -127,6 +127,13 @@ export function bindKeyboard(b: AuthoritativeGuiBridge): void {
     }
   }
   window.addEventListener('keydown', b.keyListener)
+  window.addEventListener(
+    'pointerdown',
+    e => {
+      if (!b.disposed) b.lastPointerAltKey = Boolean(e.altKey)
+    },
+    { capture: true },
+  )
 }
 
 export function bindUiEvents(b: AuthoritativeGuiBridge): void {
@@ -357,6 +364,8 @@ export function bindUiEvents(b: AuthoritativeGuiBridge): void {
   b.client.listenUI('oa:ui:schemaDiscipline', (name: unknown, type: unknown) => {
     if (typeof name === 'string') {
       b.selectedDiscipline = DISCIPLINE_ID_MAP[name] ?? name.toLowerCase()
+      const schemaWidget = b.client.guiManager.findWidget('schemaWin') as { currentDiscipline?: string } | undefined
+      if (schemaWidget) schemaWidget.currentDiscipline = name
     }
     if (type === 'learned' || type === 'found') {
       b.selectedSchematicType = type
@@ -594,8 +603,8 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
     ).setBetaLocomotionContext?.({
       prowling: Boolean(snap.actor.prowling),
       prowlTraining,
-      dexterity: snap.actor.attributes?.dexterity ?? 8,
-      strength: str,
+      dexterity: b.getEffectiveAttribute('dexterity'),
+      strength: b.getEffectiveAttribute('strength'),
       carriedWeight,
       maxCarry,
       race: snap.actor.race ?? b.heroIdentity?.race ?? 'Human',
@@ -636,6 +645,7 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
   const hourStr = String(hour)
   if (layer.getAttribute('data-clock-hour') !== hourStr) {
     layer.setAttribute('data-clock-hour', hourStr)
+    syncWorldNpcDayNightSchedules(b, hour, isUnderground)
   }
   const hasTorchItem = b.getUnifiedInventoryItems().some(item => /torch|lantern|lamp/i.test(item.label))
   const torchActive = (b.torchLit || hasTorchItem) && (phase === 'night' || phase === 'dusk' || phase === 'dungeon')
@@ -744,6 +754,85 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
   } catch {
     // Fallback gracefully to DOM lighting layers in headless tests
   }
+}
+
+function extractStandpointTile(raw: unknown): readonly [number, number] | null {
+  if (!raw || typeof raw !== 'object') return null
+  const sp = raw as {
+    location?: { x?: number; y?: number }
+    x?: number
+    y?: number
+  }
+  const x = sp.location?.x ?? sp.x
+  const y = sp.location?.y ?? sp.y
+  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return null
+  if (x <= 0 && y <= 0) return null
+  return [Math.round(x), Math.round(y)]
+}
+
+/**
+ * Applies `.oamod` `npc.standpointDay` (07:00..20:59) and `npc.standpointNight` (21:00..06:59)
+ * schedules to unengaged, living, non-follower map NPCs, and flags nocturnal bed-standpoint
+ * sleepers (`__oaSleepingAtNight`) for reduced stealth/pickpocket perception.
+ */
+export function syncWorldNpcDayNightSchedules(
+  b: AuthoritativeGuiBridge,
+  hour: number,
+  isUnderground: boolean,
+): void {
+  if (isUnderground || b.inCombatMusicActive || b.controller.viewModel.snapshot?.combat.active) return
+  const clientAny = b.client as unknown as {
+    map?: { isTileBlocked?: (x: number, y: number) => boolean }
+    world?: { entityManager?: { entities?: Map<string, unknown> } }
+    scene?: { sortIsoEntities?: () => void }
+  }
+  const entities = clientAny.world?.entityManager?.entities
+  if (!entities || typeof entities.values !== 'function') return
+  const isNight = hour >= 21 || hour < 7
+  const followers = new Set<unknown>(b.recruitedFollowerEntities.values())
+  for (const rawEnt of entities.values()) {
+    const rec = rawEnt as Record<string, unknown>
+    if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+    if (followers.has(rec)) continue
+    const base = rec.base as
+      | {
+          type?: string
+          location?: { x?: number; y?: number }
+          health?: { damage?: number }
+          flags?: { has?: (f: string) => boolean }
+        }
+      | undefined
+    if (!base || base.type !== 'Npc' || !base.location) continue
+    if (base.flags?.has?.('Off') || base.flags?.has?.('Destroyed') || (base.health?.damage ?? 0) >= 1000) continue
+    const critter = rec.critter as { deathTime?: number } | undefined
+    if ((critter?.deathTime ?? 0) > 0) continue
+    const disp = b.resolveEntityDisplayName(rec)
+    if (b.recruitedNpcNames.has(disp)) continue
+    const npcMeta = rec.npc as { standpointDay?: unknown; standpointNight?: unknown } | undefined
+    const dayTile = extractStandpointTile(npcMeta?.standpointDay)
+    const nightTile = extractStandpointTile(npcMeta?.standpointNight)
+    if (!dayTile && !nightTile) continue
+    const hasDistinctNight =
+      Boolean(dayTile && nightTile) && (dayTile![0] !== nightTile![0] || dayTile![1] !== nightTile![1])
+    rec.__oaSleepingAtNight = Boolean(isNight && hasDistinctNight)
+    const targetTile = isNight ? (nightTile ?? dayTile) : (dayTile ?? nightTile)
+    if (!targetTile) continue
+    const curX = Math.round(base.location.x ?? 0)
+    const curY = Math.round(base.location.y ?? 0)
+    if ((curX === targetTile[0] && curY === targetTile[1]) || Math.hypot(targetTile[0] - curX, targetTile[1] - curY) > 64) {
+      continue
+    }
+    if (clientAny.map?.isTileBlocked?.(targetTile[0], targetTile[1])) continue
+    base.location.x = targetTile[0]
+    base.location.y = targetTile[1]
+    const iso = (
+      rec.visual as
+        | { classes?: { current?: { sprite?: { iso?: { position?: { set?: (x: number, y: number) => void } } } } } }
+        | undefined
+    )?.classes?.current?.sprite?.iso
+    iso?.position?.set?.((targetTile[0] - targetTile[1]) * 40, (targetTile[0] + targetTile[1]) * 20)
+  }
+  clientAny.scene?.sortIsoEntities?.()
 }
 
 export function syncWindowChrome(b: AuthoritativeGuiBridge, mgr: GameClient['guiManager']): void {

@@ -53,7 +53,10 @@ import {
   originalCreationAppearance,
   originalStartingAttributes,
 } from '../../shared/character/CharacterCreation'
-import CharacterRecordsLedger, { type FateActionKind } from '../../shared/character/FateAndRecords'
+import CharacterRecordsLedger, {
+  type ActorCharacterRecordsSnapshot,
+  type FateActionKind,
+} from '../../shared/character/FateAndRecords'
 import TurnBasedCombatScheduler, { type CombatMode } from '../combat/TurnBasedCombatScheduler'
 import {
   applyItemWear,
@@ -334,6 +337,14 @@ export interface GameplayCheckpoint {
   /** Whether Beta-only commands diverged actor state from the World ledgers.
    * Absent in older checkpoints, which restore as diverged (true). */
   readonly touched?: boolean
+  readonly recordsSnapshots?: readonly ActorCharacterRecordsSnapshot[]
+  readonly scriptState?: {
+    readonly flags?: Readonly<Record<string, number>>
+    readonly vars?: Readonly<Record<string, number>>
+    readonly quests?: Readonly<Record<string, number>>
+    readonly storyState?: number
+    readonly queuedEndSlides?: readonly number[]
+  }
   /** Optional extended RPG campaign state (weather, bounties, blessings, rumors, hexed items, traps, etc.). */
   readonly extended?: BetaExtendedCampaignCheckpoint
 }
@@ -539,6 +550,8 @@ export default class GameplayRuntime {
   readonly _playerTrades = new PlayerTradeLedger()
   readonly _globalScriptFlags = new Map<number, boolean>()
   readonly _globalScriptVars = new Map<number, number>()
+  readonly _retailQuestStates = new Map<number, number>()
+  _storyState = 0
   readonly _queuedEndSlides: number[] = []
   readonly _floatingScriptLines: number[] = []
   _scriptHost: ModuleScriptHost | null = null
@@ -561,20 +574,66 @@ export default class GameplayRuntime {
     scriptId: string | number,
     entryLine = 0,
     attacheeName = 'Object',
-  ): LiveScriptExecutionResult {
+    options?: {
+      readonly entityId?: string
+      readonly counters?: readonly number[]
+      readonly syncFlags?: Readonly<Record<string, number | boolean>>
+      readonly syncVars?: Readonly<Record<string, number>>
+      readonly syncQuests?: Readonly<Record<string, number>>
+      readonly storyState?: number
+    },
+  ): LiveScriptExecutionResult & {
+    readonly mutatedFlags: Readonly<Record<string, number>>
+    readonly mutatedVars: Readonly<Record<string, number>>
+    readonly mutatedQuests: Readonly<Record<string, number>>
+    readonly storyState: number
+    readonly floatingLines: readonly number[]
+  } {
     const actor = this.actorStates.ensureActor(actorId)
     const rt = this
+    if (options?.syncFlags && typeof options.syncFlags === 'object') {
+      for (const [k, v] of Object.entries(options.syncFlags)) {
+        const fid = Number(k)
+        if (Number.isSafeInteger(fid)) rt._globalScriptFlags.set(fid, Boolean(v))
+      }
+    }
+    if (options?.syncVars && typeof options.syncVars === 'object') {
+      for (const [k, v] of Object.entries(options.syncVars)) {
+        const vid = Number(k)
+        if (Number.isSafeInteger(vid) && typeof v === 'number' && Number.isFinite(v)) {
+          rt._globalScriptVars.set(vid, Math.trunc(v))
+        }
+      }
+    }
+    if (options?.syncQuests && typeof options.syncQuests === 'object') {
+      for (const [k, v] of Object.entries(options.syncQuests)) {
+        const qid = Number(k)
+        if (Number.isSafeInteger(qid) && typeof v === 'number' && Number.isFinite(v)) {
+          rt._retailQuestStates.set(qid, Math.trunc(v))
+        }
+      }
+    }
+    if (typeof options?.storyState === 'number' && Number.isFinite(options.storyState)) {
+      rt._storyState = Math.max(rt._storyState, Math.trunc(options.storyState))
+    }
+    const mutatedFlags: Record<string, number> = {}
+    const mutatedVars: Record<string, number> = {}
+    const mutatedQuests: Record<string, number> = {}
+    const localFloats: number[] = []
     const bridge: LiveScriptBridge = {
       actorId,
       mapId,
       getGlobalFlag: id => rt._globalScriptFlags.get(id) === true,
       setGlobalFlag: (id, val) => {
         rt._globalScriptFlags.set(id, val)
+        mutatedFlags[String(id)] = val ? 1 : 0
         rt._touched = true
       },
       getGlobalVar: id => rt._globalScriptVars.get(id) ?? 0,
       setGlobalVar: (id, val) => {
-        rt._globalScriptVars.set(id, val)
+        const num = Math.trunc(val)
+        rt._globalScriptVars.set(id, num)
+        mutatedVars[String(id)] = num
         rt._touched = true
       },
       getGold: () => actor.gold,
@@ -589,22 +648,49 @@ export default class GameplayRuntime {
         rt._touched = true
       },
       getQuestState: questId => {
-        const q = rt._sharedQuests.get(`quest:${questId}`)
+        const exact = rt._retailQuestStates.get(questId)
+        if (typeof exact === 'number') return exact
+        const q = rt._sharedQuests.get(`quest:${questId}`) ?? rt._sharedQuests.get(`quest-${questId}`)
         if (!q) return 0
-        if (q.status === 'completed') return 3
-        if (q.status === 'failed') return 4
+        if (q.status === 'completed') return 4
+        if (q.status === 'failed') return 6
         return 2
       },
       setQuestState: (questId, state) => {
+        const st = Math.max(0, Math.min(6, Math.trunc(state)))
+        rt._retailQuestStates.set(questId, st)
+        mutatedQuests[String(questId)] = st
         const key = `quest:${questId}`
-        const status: 'active' | 'completed' | 'failed' = state >= 4 ? 'failed' : state === 3 ? 'completed' : 'active'
-        const prev = rt._sharedQuests.get(key)
-        rt._sharedQuests.set(key, {
-          id: key,
-          title: prev?.title ?? `Quest #${questId}`,
-          status,
-          rewardClaimed: prev?.rewardClaimed ?? status === 'completed',
-        })
+        // Retail Arcanum quest states: 1=mentioned, 2=accepted, 3=achieved, 4=completed, 5=completed-other, 6=botched
+        const status: 'active' | 'completed' | 'failed' =
+          st === 6 ? 'failed' : st === 4 || st === 5 ? 'completed' : 'active'
+        if (st >= 2) {
+          const prev = rt._sharedQuests.get(key)
+          rt._sharedQuests.set(key, {
+            id: key,
+            title: prev?.title ?? `Quest #${questId}`,
+            status,
+            rewardClaimed: prev?.rewardClaimed ?? (st === 4 || st === 5),
+          })
+        }
+        rt._touched = true
+      },
+      getStoryState: () => rt._storyState,
+      setStoryState: state => {
+        rt._storyState = Math.max(0, Math.trunc(state))
+        rt._touched = true
+      },
+      grantFatePoint: () => {
+        rt._records.awardFatePoint(actorId, `script:${scriptId}:${Date.now()}`)
+        rt._syncActorFromRecords(actor)
+        rt._touched = true
+      },
+      getCurrentHour: () => rt._worldClock.now().hour,
+      getCurrentMinute: () => rt._worldClock.now().minute,
+      getFatiguePoints: () => actor.fatiguePoints,
+      adjustFatiguePoints: delta => {
+        actor.fatiguePoints = Math.max(0, Math.min(actor.maxFatigue, actor.fatiguePoints + Math.trunc(delta)))
+        if (actor.fatiguePoints >= 5) actor.unconscious = false
         rt._touched = true
       },
       isRumorKnown: rumorId => actor.rumors.includes(`rumor:${rumorId}`),
@@ -623,6 +709,7 @@ export default class GameplayRuntime {
         rt._touched = true
       },
       floatLine: lineId => {
+        localFloats.push(lineId)
         rt._floatingScriptLines.push(lineId)
         if (rt._floatingScriptLines.length > 32) rt._floatingScriptLines.shift()
       },
@@ -638,7 +725,18 @@ export default class GameplayRuntime {
         rt._touched = true
       },
     }
-    return this.getScriptHost().execute(scriptId, entryLine, bridge, attacheeName)
+    const res = this.getScriptHost().execute(scriptId, entryLine, bridge, attacheeName, 0, {
+      ...(options?.entityId ? { entityId: options.entityId } : {}),
+      ...(options?.counters ? { counters: options.counters } : {}),
+    })
+    return {
+      ...res,
+      mutatedFlags,
+      mutatedVars,
+      mutatedQuests,
+      storyState: rt._storyState,
+      floatingLines: localFloats,
+    }
   }
   _touched = false
 
@@ -1312,6 +1410,14 @@ export default class GameplayRuntime {
         .map(n => ({ ...n, location: [n.location[0], n.location[1]] as [number, number], loot: [...n.loot] })),
       activeEncounter: this._activeEncounter,
       touched: this._touched,
+      recordsSnapshots: this._records.snapshotAll(),
+      scriptState: {
+        flags: Object.fromEntries([...this._globalScriptFlags.entries()].map(([k, v]) => [String(k), v ? 1 : 0])),
+        vars: Object.fromEntries([...this._globalScriptVars.entries()].map(([k, v]) => [String(k), v])),
+        quests: Object.fromEntries([...this._retailQuestStates.entries()].map(([k, v]) => [String(k), v])),
+        storyState: this._storyState,
+        queuedEndSlides: [...this._queuedEndSlides],
+      },
       extended: exportExtendedCampaignCheckpoint({
         weather: this._currentWeather,
         townBounties: this._townBounties,
@@ -1386,26 +1492,31 @@ export default class GameplayRuntime {
             /* ignore */
           }
         }
-        for (const bName of actor.blessings) {
-          this._records.grantBlessingOrCurse(actor.actorId, {
-            id: `blessing:${bName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-            name: bName,
-            kind: 'blessing',
-            bypassesResistance: true,
-            attributeDeltas: {},
-            skillDeltas: {},
-          })
+        if (!Array.isArray(raw.recordsSnapshots)) {
+          for (const bName of actor.blessings) {
+            this._records.grantBlessingOrCurse(actor.actorId, {
+              id: `blessing:${bName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+              name: bName,
+              kind: 'blessing',
+              bypassesResistance: true,
+              attributeDeltas: {},
+              skillDeltas: {},
+            })
+          }
+          for (const cName of actor.curses) {
+            this._records.grantBlessingOrCurse(actor.actorId, {
+              id: `curse:${cName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+              name: cName,
+              kind: 'curse',
+              bypassesResistance: true,
+              attributeDeltas: {},
+              skillDeltas: {},
+            })
+          }
         }
-        for (const cName of actor.curses) {
-          this._records.grantBlessingOrCurse(actor.actorId, {
-            id: `curse:${cName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-            name: cName,
-            kind: 'curse',
-            bypassesResistance: true,
-            attributeDeltas: {},
-            skillDeltas: {},
-          })
-        }
+      }
+      if (Array.isArray(raw.recordsSnapshots)) {
+        this._records.restoreAll(raw.recordsSnapshots)
       }
     }
     if (Array.isArray(raw.locks)) {
@@ -1423,6 +1534,42 @@ export default class GameplayRuntime {
     }
     this._activeEncounter = raw.activeEncounter ?? null
     this._touched = typeof raw.touched === 'boolean' ? raw.touched : true
+    const rawScriptState = (raw as {
+      scriptState?: {
+        flags?: Record<string, number | boolean>
+        vars?: Record<string, number>
+        quests?: Record<string, number>
+        storyState?: number
+        queuedEndSlides?: number[]
+      }
+    }).scriptState
+    this._globalScriptFlags.clear()
+    this._globalScriptVars.clear()
+    this._retailQuestStates.clear()
+    this._queuedEndSlides.length = 0
+    this._storyState = 0
+    if (rawScriptState && typeof rawScriptState === 'object') {
+      for (const [k, v] of Object.entries(rawScriptState.flags ?? {})) {
+        const fid = Number(k)
+        if (Number.isSafeInteger(fid)) this._globalScriptFlags.set(fid, Boolean(v))
+      }
+      for (const [k, v] of Object.entries(rawScriptState.vars ?? {})) {
+        const vid = Number(k)
+        if (Number.isSafeInteger(vid) && typeof v === 'number') this._globalScriptVars.set(vid, Math.trunc(v))
+      }
+      for (const [k, v] of Object.entries(rawScriptState.quests ?? {})) {
+        const qid = Number(k)
+        if (Number.isSafeInteger(qid) && typeof v === 'number') this._retailQuestStates.set(qid, Math.trunc(v))
+      }
+      if (typeof rawScriptState.storyState === 'number' && Number.isFinite(rawScriptState.storyState)) {
+        this._storyState = Math.max(0, Math.trunc(rawScriptState.storyState))
+      }
+      if (Array.isArray(rawScriptState.queuedEndSlides)) {
+        for (const sid of rawScriptState.queuedEndSlides) {
+          if (typeof sid === 'number' && Number.isSafeInteger(sid)) this._queuedEndSlides.push(sid)
+        }
+      }
+    }
     this._currentWeather = importExtendedCampaignCheckpoint(
       {
         weather: this._currentWeather,

@@ -351,8 +351,7 @@ export const PAGAN_GOD_ALTARS: readonly PaganGodAltarSpec[] = [
     attributeDeltas: {},
     skillDeltas: { melee: 1, dodge: 1 },
     matchOffering: it =>
-      !it.equippedSlot &&
-      (it.prototypeId === 2027 || /bone|dagger|sword|axe|mace/i.test(it.label) || it.type === 'Weapon'),
+      !it.equippedSlot && (it.prototypeId === 2027 || /bone[- ]handled dagger/i.test(it.label)),
   },
   {
     key: 'moorindal',

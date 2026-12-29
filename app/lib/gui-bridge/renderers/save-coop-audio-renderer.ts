@@ -28,7 +28,7 @@ export interface SaveCoopAudioRendererHost {
   readonly closeAllModalWindows: () => void
   readonly openWindow: (win: ExtendedWindowId) => void
   readonly dispatchGameplay: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
-  readonly getPortraitAssetUrl: (small?: boolean) => string | null
+  readonly getPortraitAssetUrl: (big?: boolean, portraitBaseOverride?: string) => string | null
   readonly getSavedCampaignSlots: () => readonly {
     readonly slot: string
     readonly savedAt: string
@@ -37,6 +37,7 @@ export interface SaveCoopAudioRendererHost {
     readonly storyState?: number
     readonly level?: number
     readonly heroName?: string
+    readonly portraitBase?: string
   }[]
   readonly describeStoryStateSummary: (storyState: number, mapId: string) => string
   readonly saveCampaignSlot: (rawSlot: string) => Promise<unknown>
@@ -186,9 +187,8 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
               <div style="margin-top:4px">Items: ${theirOffer.itemLabels.length > 0 ? escapeHtml(theirOffer.itemLabels.join(', ')) : '<em>none</em>'}${typeof theirOffer.totalWeight === 'number' && theirOffer.totalWeight > 0 ? ` <span class="oa-coop-muted">(${theirOffer.totalWeight} st)</span>` : ''}</div>
             </div>
           </div>
-          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">
+          <div style="display:flex;gap:4px;flex-wrap:wrap;max-height:84px;overflow-y:auto;margin-bottom:6px">
             ${myInv
-              .slice(0, 6)
               .map(it => {
                 const offered = myOffer.itemIds.includes(it.id)
                 const offeredQty = myOffer.itemQuantities?.[it.id] ?? it.quantity
@@ -238,9 +238,9 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
           <h4>Multiplayer Host Options (Arcanum 1.0.7.4)</h4>
           <div class="oa-coop-vote-box" style="margin-bottom:8px">
             <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
-              <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px" data-mp-cycle-gametype="${escapeHtml(hostRules.gameType)}">Mode: ${escapeHtml(hostRules.gameType.toUpperCase())}</button>
-              <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px;${hostRules.allowPlayerKilling ? 'border-color:#c85242;color:#ff9e8e' : ''}" data-mp-toggle-pk="${hostRules.allowPlayerKilling ? '0' : '1'}">Player Killing: ${hostRules.allowPlayerKilling ? 'ON' : 'OFF'}</button>
-              <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px;${hostRules.friendlyFireDamage ? 'border-color:#d89c42;color:#ffd08a' : ''}" data-mp-toggle-ff="${hostRules.friendlyFireDamage ? '0' : '1'}">Friendly Fire: ${hostRules.friendlyFireDamage ? 'ON' : 'OFF'}</button>
+              <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px" data-mp-cycle-gametype="${escapeHtml(hostRules.gameType)}"${(snap?.actor.actorId ?? '0') !== '0' ? ' disabled title="Host only"' : ''}>Mode: ${escapeHtml(hostRules.gameType.toUpperCase())}</button>
+              <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px;${hostRules.allowPlayerKilling ? 'border-color:#c85242;color:#ff9e8e' : ''}" data-mp-toggle-pk="${hostRules.allowPlayerKilling ? '0' : '1'}"${(snap?.actor.actorId ?? '0') !== '0' ? ' disabled title="Host only"' : ''}>Player Killing: ${hostRules.allowPlayerKilling ? 'ON' : 'OFF'}</button>
+              <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px;${hostRules.friendlyFireDamage ? 'border-color:#d89c42;color:#ffd08a' : ''}" data-mp-toggle-ff="${hostRules.friendlyFireDamage ? '0' : '1'}"${(snap?.actor.actorId ?? '0') !== '0' ? ' disabled title="Host only"' : ''}>Friendly Fire: ${hostRules.friendlyFireDamage ? 'ON' : 'OFF'}</button>
             </div>
             <div class="oa-coop-muted" style="margin-top:4px">Vicinity Party XP Split: equal share within 24 tiles · Players immune to Charm/Dominate Will.</div>
           </div>
@@ -570,7 +570,7 @@ export function renderSaveAndSystemModal(ctx: SaveCoopAudioRendererHost): void {
     ctx.state.saveSlotName = activeSlot.slot
   }
   const lv = activeSlot?.level ?? snap?.actor.level ?? 1
-  const portUrl = ctx.getPortraitAssetUrl(false)
+  const portUrl = ctx.getPortraitAssetUrl(false, activeSlot?.portraitBase)
   const clientMapId = String((ctx.client as unknown as { map?: { id?: string } }).map?.id ?? 'Arcanum1-024-fixed')
   const liveLocLabel =
     clientMapId === 'Arcanum1-024-fixed'

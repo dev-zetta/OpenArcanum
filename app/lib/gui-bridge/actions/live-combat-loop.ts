@@ -419,6 +419,85 @@ function isEntityDead(ent: Record<string, unknown>, b: AuthoritativeGuiBridge): 
   return anim === 'FallDown' || anim === 'Death'
 }
 
+export function isWorldNpcCurrentlyHostile(
+  b: AuthoritativeGuiBridge,
+  ent: Record<string, unknown>,
+  entityId: string,
+): boolean {
+  if (!ent || !entityId) return false
+  const base = ent.base as { type?: string } | undefined
+  if (!base || base.type !== 'Npc') return false
+  if (isEntityDead(ent, b)) return false
+  const followers = new Set<unknown>(b.recruitedFollowerEntities.values())
+  if (followers.has(ent)) return false
+  const name = b.resolveEntityDisplayName(ent)
+  if (b.recruitedNpcNames.has(name)) return false
+  const snap = b.controller.viewModel.snapshot as {
+    actor?: {
+      race?: string
+      attributes?: { beauty?: number }
+      reputations?: readonly string[]
+    }
+    npcs?: Array<{ id: string; alive?: boolean; hostile?: boolean }>
+  } | null
+  const serverHostile = Boolean(
+    (snap?.npcs ?? []).some(n => n.id === entityId && n.alive !== false && n.hostile === true),
+  )
+  const st = getState(b)
+  const now = performance.now()
+  const pcBeauty = b.getEffectiveAttribute('beauty')
+  const pcRace = snap?.actor?.race
+  const pcWearingFormalAttire = b
+    .getUnifiedInventoryItems()
+    .some(it => Boolean(it.equippedSlot) && /smoking jacket|fine suit|elegant dress|fancy dress/i.test(it.label))
+  const pcReputationDelta = (snap?.actor?.reputations ?? []).reduce((sum, r) => {
+    const s = typeof r === 'string' ? r.toLowerCase() : ''
+    if (/hero|savior|champion|friend|blessed/i.test(s)) return sum + 5
+    if (/butcher|murder|criminal|thief|villain|cursed/i.test(s)) return sum - 10
+    return sum
+  }, 0)
+  const critter = ent.critter as
+    | {
+        flags?: { has?: (f: string) => boolean } | string[]
+        stats?: { alignment?: number }
+        race?: string
+      }
+    | undefined
+  const hasCritterFlag = (flag: string): boolean =>
+    Array.isArray(critter?.flags) ? critter!.flags.includes(flag) : Boolean(critter?.flags?.has?.(flag))
+  const npcMeta = ent.npc as
+    | {
+        reactionBase?: number
+        faction?: string | number
+        origin?: string | number
+        socialClass?: string | number
+      }
+    | undefined
+  const hostEval = evaluateOracleNpcHostility({
+    name,
+    serverHostile,
+    isFollower: false,
+    isCharmed: (st.charmedEnemies.get(entityId) ?? 0) > now,
+    killOnSight: hasCritterFlag('KillOnSight') || hasCritterFlag('Kos'),
+    kosOverride: hasCritterFlag('KosOverride'),
+    provoked: st.provokedNpcIds.has(entityId),
+    reactionBase: npcMeta?.reactionBase,
+    npcAlignment: critter?.stats?.alignment,
+    npcRace: critter?.race,
+    npcFaction: npcMeta?.faction !== undefined ? String(npcMeta.faction) : undefined,
+    npcOrigin: npcMeta?.origin !== undefined ? String(npcMeta.origin) : undefined,
+    npcSocialClass: npcMeta?.socialClass !== undefined ? String(npcMeta.socialClass) : undefined,
+    alertedOrigins: st.alertedOrigins,
+    alertedFactions: st.alertedFactions,
+    pcBeauty,
+    pcWearingFormalAttire,
+    pcAlignment: b.pcAlignment,
+    pcRace,
+    pcReputationDelta,
+  })
+  return hostEval.hostile
+}
+
 export function provokeNpcAndWitnesses(
   b: AuthoritativeGuiBridge,
   entityId: string,
@@ -587,6 +666,54 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
   if (paused) return
   if (vm.combatMode !== 'realtime') {
     st.autoAttackTargetId = null
+    // Auto-initiate Turn-Based combat when a nearby hostile detects the player
+    if (!vm.snapshot?.combat.active && vm.healthVial.current > 0) {
+      const heroTileTb = getHeroTile(b)
+      const nearbyHostiles = findHostileMapEntities(b, heroTileTb, 9.5)
+      if (nearbyHostiles.length > 0) {
+        const pActorTb = vm.snapshot?.actor
+        const prowlSkillTb = pActorTb?.skills.prowling
+        const worldHourTb = vm.snapshot?.worldClock?.hour ?? 12
+        const spottingHostiles = nearbyHostiles.filter(h => {
+          const rec = resolveOamodEntityCombatRecord(b, h.ent, h.name)
+          return evaluateOracleProwlDetection({
+            prowling: vm.prowling,
+            prowlRanks: prowlSkillTb?.ranks ?? 0,
+            prowlTraining: prowlSkillTb?.training ?? 'none',
+            distanceTiles: h.dist,
+            observerPerception: rec.profile.perception,
+            worldHour: worldHourTb,
+            running: false,
+          }).detected
+        })
+        if (spottingHostiles.length > 0) {
+          const enemyIds = spottingHostiles.map(h => h.id)
+          const enemySpeeds: Record<string, number> = {}
+          for (const h of spottingHostiles) {
+            const hVis = (h.ent.visual as { classes?: { current?: Record<string, unknown> } } | undefined)?.classes?.current
+            enemySpeeds[h.id] = resolveNpcEntityLocomotionMetrics(h.ent, hVis, hVis?.sprite, true, {
+              fallbackName: h.name,
+            }).effectiveSpeed
+          }
+          await b
+            .dispatchGameplay('start-encounter', {
+              mode: vm.combatMode,
+              enemyIds,
+              enemySpeeds,
+            })
+            .catch(() => {})
+          if (!b.inCombatMusicActive) {
+            b.inCombatMusicActive = true
+            b.syncAreaSoundScheme({ inCombat: true })
+          }
+          b.syncPlayerEquipmentAppearance()
+          b.pushLog(
+            `${spottingHostiles[0]!.name} spotted you — entering ${vm.combatMode === 'fast-turn-based' ? 'Fast Turn-Based' : 'Turn-Based'} combat!`,
+          )
+          b.scheduleSync(0)
+        }
+      }
+    }
     return
   }
 
@@ -1104,6 +1231,8 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       spawnFloatingCombatText(b, enemy.tile[0], enemy.tile[1], `REFLECT -${reflected}`, 'spell')
       b.pushLog(`Reflective Shield bounces ${reflected} damage back at ${enemy.name}!`)
     }
+    const rtEquippedTorso = b.localEquippedSlots.get('torso')
+    if (rtEquippedTorso) b.degradeItemDurability(rtEquippedTorso, 1)
     flashActorSprite(heroEntity, 0xff4433, 180)
     const enemyAttackCue =
       (profile.role === 'melee' ? resolveOracleCreatureAttackSfx(enemy.name) : null) ?? profile.sfxId
@@ -1488,14 +1617,17 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
   const hasVelorien = b.completedPaganAltars.has('velorien')
   const equippedTorso = b.localEquippedSlots.get('torso')
   const nowTb = performance.now()
+  const stepAnimMs = vm.combatMode === 'fast-turn-based' ? 115 : 320
 
   for (const actor of ordered) {
     if (actor.kind === 'follower') {
-      const [fx, fy] = actor.tile
+      let fx = actor.tile[0]
+      let fy = actor.tile[1]
+      let fAp = Math.max(4, actor.speed)
       if (!healedThisRound && heroHp < heroMaxHp * 0.75 && /virgil|jayna|dante|arronax|raven/i.test(actor.name)) {
         healedThisRound = true
         const dir = compassDirectionForDelta(heroTile[0] - fx, heroTile[1] - fy)
-        playTransientAnim(actor.ent, 'Attack', dir, 380)
+        playTransientAnim(actor.ent, 'Attack', dir, stepAnimMs)
         flashActorSprite(heroEntity, 0x55ff99, 240)
         playWorldSfx(b, 'sfx:spell:minor-healing', heroTile)
         spawnImpactBurst(b, heroTile[0], heroTile[1], 'heal')
@@ -1516,20 +1648,32 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
         }
       }
       if (!nearestHostile) continue
-      if (nearestDist > 3.5) {
-        const stepTile = computePursuitStepTile([fx, fy], nearestHostile.tile, 2)
+      if (nearestDist > 3.2) {
+        const reserveForSwing = fAp >= 5 ? 4 : 0
+        const moveSteps = Math.max(1, Math.min(Math.ceil(nearestDist - 1.5), fAp - reserveForSwing))
+        const stepTile = computePursuitStepTile([fx, fy], nearestHostile.tile, moveSteps)
         if (stepTile[0] !== fx || stepTile[1] !== fy) {
-          stepEntityToTile(b, actor.ent, stepTile, 380)
-          b.pushLog(`${actor.name} advances toward ${nearestHostile.name}.`)
+          const moved = Math.max(1, Math.round(Math.hypot(stepTile[0] - fx, stepTile[1] - fy)))
+          fAp = Math.max(0, fAp - moved)
+          stepEntityToTile(b, actor.ent, stepTile, stepAnimMs)
+          fx = stepTile[0]
+          fy = stepTile[1]
+          nearestDist = Math.hypot(nearestHostile.tile[0] - fx, nearestHostile.tile[1] - fy)
+          if (nearestDist > 3.2 || fAp < 4) {
+            b.pushLog(`${actor.name} advances toward ${nearestHostile.name}.`)
+            continue
+          }
+        } else {
+          continue
         }
-        continue
       }
+      if (fAp < 4) continue
       const target = nearestHostile
       const dir = compassDirectionForDelta(target.tile[0] - fx, target.tile[1] - fy)
       if (actor.summonHandle) {
-        playSummonedAllyAttackAnim(actor.summonHandle, dir, 360)
+        playSummonedAllyAttackAnim(actor.summonHandle, dir, stepAnimMs)
       } else {
-        playTransientAnim(actor.ent, 'Attack', dir, 360)
+        playTransientAnim(actor.ent, 'Attack', dir, stepAnimMs)
       }
       const dmg =
         typeof actor.summonDamage === 'number'
@@ -1592,11 +1736,21 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
     const status = b.retailEnemyStatuses.get(enemy.id)
     if (status && ((status.stunnedUntil ?? 0) > nowTb || (status.knockedDownUntil ?? 0) > nowTb)) {
       const label = (status.knockedDownUntil ?? 0) > nowTb ? 'knocked down' : 'stunned'
-      b.retailEnemyStatuses.delete(enemy.id)
+      b.retailEnemyStatuses.set(enemy.id, {
+        ...status,
+        stunnedUntil: 0,
+        knockedDownUntil: 0,
+      })
       spawnFloatingCombatText(b, enemy.tile[0], enemy.tile[1], label.toUpperCase(), 'status')
       b.pushLog(`${enemy.name} is ${label} and loses its turn!`)
       continue
     }
+    const legCrippled = Boolean(status && (status.crippledLegsUntil ?? 0) > nowTb)
+    const armCrippled = Boolean(status && (status.crippledArmsUntil ?? 0) > nowTb)
+    let enemyAp = Math.max(4, actor.speed)
+    const apPerStep = legCrippled ? 2 : 1
+    let curEnemyTile: readonly [number, number] = enemy.tile
+    let curEnemyDist = enemy.dist
 
     if (
       stat &&
@@ -1694,19 +1848,31 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
       continue
     }
 
-    if (enemy.dist > tbRange) {
-      const stepTile = computePursuitStepTile(enemy.tile, heroTile, 2)
-      if (stepTile[0] !== enemy.tile[0] || stepTile[1] !== enemy.tile[1]) {
-        const chaseDir = compassDirectionForDelta(stepTile[0] - enemy.tile[0], stepTile[1] - enemy.tile[1])
-        playTransientAnim(enemy.ent, 'Run', chaseDir, 420)
-        stepEntityToTile(b, enemy.ent, stepTile, 400)
-        b.pushLog(`${enemy.name} advances toward you on its turn.`)
+    if (curEnemyDist > tbRange) {
+      const reserveAp = enemyAp >= 4 + apPerStep ? 4 : 0
+      const maxSteps = Math.max(1, Math.floor((enemyAp - reserveAp) / apPerStep))
+      const wantedSteps = Math.max(1, Math.min(maxSteps, Math.ceil(curEnemyDist - Math.max(1.4, tbRange - 0.5))))
+      const stepTile = computePursuitStepTile(curEnemyTile, heroTile, wantedSteps)
+      if (stepTile[0] !== curEnemyTile[0] || stepTile[1] !== curEnemyTile[1]) {
+        const movedSteps = Math.max(1, Math.round(Math.hypot(stepTile[0] - curEnemyTile[0], stepTile[1] - curEnemyTile[1])))
+        enemyAp = Math.max(0, enemyAp - movedSteps * apPerStep)
+        const chaseDir = compassDirectionForDelta(stepTile[0] - curEnemyTile[0], stepTile[1] - curEnemyTile[1])
+        playTransientAnim(enemy.ent, legCrippled ? 'Walk' : 'Run', chaseDir, stepAnimMs)
+        stepEntityToTile(b, enemy.ent, stepTile, stepAnimMs)
+        curEnemyTile = stepTile
+        curEnemyDist = Math.hypot(heroTile[0] - curEnemyTile[0], heroTile[1] - curEnemyTile[1])
+        if (curEnemyDist > tbRange || enemyAp < 4) {
+          b.pushLog(`${enemy.name} advances toward you on its turn.`)
+          continue
+        }
+      } else {
+        continue
       }
-      continue
     }
+    if (enemyAp < 4) continue
 
-    const dir = compassDirectionForDelta(heroTile[0] - enemy.tile[0], heroTile[1] - enemy.tile[1])
-    playTransientAnim(enemy.ent, 'Attack', dir, 380)
+    const dir = compassDirectionForDelta(heroTile[0] - curEnemyTile[0], heroTile[1] - curEnemyTile[1])
+    playTransientAnim(enemy.ent, 'Attack', dir, stepAnimMs)
     if (profile.projectileKind) {
       const tracerStyle =
         profile.projectileKind === 'arrow'
@@ -1716,19 +1882,19 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
             : profile.projectileKind === 'lightning'
               ? 'arcane'
               : 'fire'
-      spawnProjectileTracer(b, enemy.tile, heroTile, tracerStyle)
+      spawnProjectileTracer(b, curEnemyTile, heroTile, tracerStyle)
     }
 
     const defRes = computeOraclePlayerDefense(
       rawDmg,
       playerTbRes.normal,
       pActor?.skills.dodge?.ranks ?? 0,
-      pActor?.attributes.dexterity ?? 8,
-      pActor?.attributes.intelligence ?? 8,
+      b.getEffectiveAttribute('dexterity'),
+      b.getEffectiveAttribute('intelligence'),
       undefined,
       {
         playerArmorClass: estimatePlayerArmorClass(b),
-        enemyAttackEffectiveness: tbEnemyRec.attackEffectiveness,
+        enemyAttackEffectiveness: Math.max(5, tbEnemyRec.attackEffectiveness - (armCrippled ? 25 : 0)),
       },
     )
     if (defRes.dodged) {
@@ -1746,6 +1912,8 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
     if (equippedTorso) b.degradeItemDurability(equippedTorso, 2)
     const dmg = Math.max(1, Math.round(tbDmgRoll.finalDamage * (hasVelorien ? 0.7 : 1)))
     enemyCounterDamage += dmg
+    const rtEquippedTorso = b.localEquippedSlots.get('torso')
+    if (rtEquippedTorso) b.degradeItemDurability(rtEquippedTorso, 1)
     flashActorSprite(heroEntity, 0xff4433, 180)
     const enemyAttackCue =
       (profile.role === 'melee' ? resolveOracleCreatureAttackSfx(enemy.name) : null) ?? profile.sfxId

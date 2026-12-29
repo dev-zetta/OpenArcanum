@@ -2545,17 +2545,25 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
   const tbSnap = _self.gameplayRuntime?._combatScheduler.snapshot()
   if (tbSnap?.active && tbSnap.mode !== 'real-time') {
     const activeTurn = _self.gameplayRuntime!._combatScheduler.activeActor()
+    if (activeTurn && activeTurn.actorId !== ACTOR_ID) {
+      return _self.reject(
+        command.id,
+        'NOT_YOUR_TURN',
+        'Wait for your turn in Turn-Based combat (or press Enter to resolve the round).',
+      )
+    }
     if (activeTurn && activeTurn.actorId === ACTOR_ID) {
       const wantedSteps = path.length - 1
+      const allowOverreach = (command as { allowOverreach?: boolean }).allowOverreach === true
       if (activeTurn.ap >= 1) {
         const maxSteps = Math.min(wantedSteps, activeTurn.ap)
         path = path.slice(0, maxSteps + 1)
         _self.gameplayRuntime!._combatScheduler.spendAction(ACTOR_ID, maxSteps, false)
         _self.gameplayRuntime!._touched = true
         _self._p_broadcastBetaSnapshots()
-      } else if (actorBeforeMove && actorBeforeMove.fatiguePoints >= 2) {
+      } else if (allowOverreach && actorBeforeMove && actorBeforeMove.fatiguePoints >= 2) {
         // Original Arcanum 1.0.7.4 Turn-Based Fatigue Overreach (Manual p. 87):
-        // When AP is 0, players may overreach using Fatigue (2 FT per extra tile step).
+        // Explicit overreach spends 2 FT per extra tile step when AP is 0.
         const maxOverreachSteps = Math.min(wantedSteps, Math.floor(actorBeforeMove.fatiguePoints / 2))
         path = path.slice(0, maxOverreachSteps + 1)
         actorBeforeMove.fatiguePoints = Math.max(0, actorBeforeMove.fatiguePoints - maxOverreachSteps * 2)
@@ -2568,7 +2576,7 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
         return _self.reject(
           command.id,
           'INSUFFICIENT_AP',
-          'Out of Action Points and Fatigue — press Enter to end your turn.',
+          'Out of Action Points — press Enter or Space to end your turn.',
         )
       }
     }

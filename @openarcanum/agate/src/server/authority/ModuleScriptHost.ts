@@ -58,6 +58,13 @@ export interface LiveScriptBridge {
   addExperience(amount: number): void
   getQuestState(questId: number): number
   setQuestState(questId: number, state: number): void
+  getStoryState?(): number
+  setStoryState?(state: number): void
+  grantFatePoint?(): void
+  getCurrentHour?(): number
+  getCurrentMinute?(): number
+  getFatiguePoints?(): number
+  adjustFatiguePoints?(delta: number): void
   isRumorKnown(rumorId: number): boolean
   addRumor(rumorId: number): void
   addReputation(repId: number): void
@@ -71,6 +78,9 @@ export interface LiveScriptBridge {
 
 export interface LiveScriptContext {
   readonly attachee: { readonly id: string; readonly name: string }
+  readonly attachment: {
+    counter(id: number): { readonly kind: 'number-reference'; value: number }
+  }
   readonly triggerer: { readonly id: string; readonly name: string }
   readonly player: { readonly id: string; readonly name: string }
   readonly playerObject: { readonly id: string; readonly name: string }
@@ -102,6 +112,10 @@ export interface LiveScriptContext {
   readonly game: {
     readonly conditions: Record<string, (...args: unknown[]) => boolean>
     readonly actions: Record<string, (...args: unknown[]) => unknown>
+    select(selector: number): { readonly id: string; readonly name: string; readonly selector: number }
+    loopFor(selectorThunk?: () => unknown): ScriptFlowSignal
+    loopEnd(): ScriptFlowSignal
+    loopBreak(): ScriptFlowSignal
   }
 }
 
@@ -125,6 +139,9 @@ const MAX_SCRIPT_STEPS = 256
 const scriptFlowApi = Object.freeze({
   jump(target: ((ctx: LiveScriptContext) => ScriptFlowSignal) | number): ScriptFlowSignal {
     return { kind: 'jump', target }
+  },
+  jumpByLine(line: number): ScriptFlowSignal {
+    return { kind: 'jump', target: Number.isFinite(Number(line)) ? Math.trunc(Number(line)) : 0 }
   },
   runDefault(): ScriptFlowSignal {
     return { kind: 'run-default' }
@@ -304,10 +321,32 @@ export class ModuleScriptHost {
         },
       }),
     })
+    const parseCatalogJson = (jsonText: string): { flags: Record<string, number>; variables: Record<string, number> } | null => {
+      try {
+        const raw = JSON.parse(jsonText) as {
+          flags?: Record<string, number>
+          variables?: Record<string, number>
+          symbols?: { flags?: Record<string, number>; variables?: Record<string, number> }
+        }
+        const src = raw?.symbols ?? raw
+        if (src && typeof src === 'object' && (src.flags || src.variables)) {
+          return { flags: src.flags ?? {}, variables: src.variables ?? {} }
+        }
+      } catch {
+        /* ignore */
+      }
+      return null
+    }
     for (const symPath of symbolsPaths) {
       try {
         if (!fs.existsSync(symPath)) continue
-        if (symPath.endsWith('.ts')) {
+        if (symPath.endsWith('.json')) {
+          const parsed = parseCatalogJson(fs.readFileSync(symPath, 'utf8'))
+          if (parsed) {
+            this.symbols = wrapFallback(parsed)
+            return
+          }
+        } else if (symPath.endsWith('.ts')) {
           const parsed = parseCatalogTs(fs.readFileSync(symPath, 'utf8'))
           if (parsed) {
             this.symbols = wrapFallback(parsed)
@@ -319,6 +358,18 @@ export class ModuleScriptHost {
       }
     }
     for (const { reader } of this.oamodReaders) {
+      try {
+        const jsonBuf = reader.readBytesSync('scripts/symbol-catalog.json')
+        if (jsonBuf) {
+          const parsed = parseCatalogJson(jsonBuf.toString('utf8'))
+          if (parsed) {
+            this.symbols = wrapFallback(parsed)
+            return
+          }
+        }
+      } catch {
+        /* try ts next */
+      }
       try {
         const buf = reader.readBytesSync('scripts/symbols/SharedSymbolCatalog.ts')
         const parsed = parseCatalogTs(buf.toString('utf8'))
@@ -480,6 +531,7 @@ export class ModuleScriptHost {
     bridge: LiveScriptBridge,
     attacheeName = 'Object',
     depth = 0,
+    options?: { readonly entityId?: string; readonly counters?: readonly number[] },
   ): LiveScriptExecutionResult {
     if (depth > 8) {
       return {
@@ -548,7 +600,7 @@ export class ModuleScriptHost {
       }
     }
 
-    const entityKey = `${def.id}:${attacheeName}`
+    const entityKey = `${def.id}:${options?.entityId || attacheeName}`
     let localFlags = this.localFlagsByEntity.get(entityKey)
     if (!localFlags) {
       localFlags = {}
@@ -556,9 +608,14 @@ export class ModuleScriptHost {
     }
     let counters = this.countersByEntity.get(entityKey)
     if (!counters) {
-      const c = def.template?.counters ?? [0, 0, 0, 0]
-      counters = [c[0] ?? 0, c[1] ?? 0, c[2] ?? 0, c[3] ?? 0]
+      const c = options?.counters && options.counters.length > 0 ? options.counters : (def.template?.counters ?? [0, 0, 0, 0])
+      counters = [Number(c[0] ?? 0), Number(c[1] ?? 0), Number(c[2] ?? 0), Number(c[3] ?? 0)]
       this.countersByEntity.set(entityKey, counters)
+    } else if (options?.counters && options.counters.length >= 4 && counters.every(v => v === 0)) {
+      counters[0] = Number(options.counters[0] ?? 0)
+      counters[1] = Number(options.counters[1] ?? 0)
+      counters[2] = Number(options.counters[2] ?? 0)
+      counters[3] = Number(options.counters[3] ?? 0)
     }
 
     const trace: LiveScriptTraceEntry[] = []
@@ -569,20 +626,45 @@ export class ModuleScriptHost {
       effects.push({ action, args })
     }
 
+    const unwrapNum = (v: unknown): number =>
+      v && typeof v === 'object' && 'value' in v ? Number((v as { value: unknown }).value) : Number(v ?? 0)
+    const unwrapObj = (v: unknown): unknown =>
+      v && typeof v === 'object' && 'value' in v ? (v as { value: unknown }).value : v
+    const writeNumTarget = (slotOrRef: unknown, nextVal: number): void => {
+      const num = Number.isFinite(nextVal) ? Math.trunc(nextVal) : 0
+      if (slotOrRef && typeof slotOrRef === 'object' && 'value' in slotOrRef) {
+        ;(slotOrRef as { value: number }).value = num
+      } else {
+        vars[Number(slotOrRef ?? 0)] = num
+      }
+    }
+
     const conditions = new Proxy<Record<string, (...args: unknown[]) => boolean>>(
       {
         true: () => true,
-        eq: (a, b) => Number(a) === Number(b),
-        le: (a, b) => Number(a) <= Number(b),
-        globalFlag: id => bridge.getGlobalFlag(Number(id)),
-        localFlag: id => Boolean(localFlags![Number(id)]),
-        hasGold: (_obj, amount) => bridge.getGold() >= Number(amount ?? _obj ?? 0),
-        pcQuestState: (questId, expected) => bridge.getQuestState(Number(questId)) === Number(expected),
-        globalQuestState: (questId, expected) => bridge.getQuestState(Number(questId)) === Number(expected),
-        rumorKnown: rumorId => bridge.isRumorKnown(Number(rumorId)),
+        eq: (a, b) => unwrapNum(a) === unwrapNum(b),
+        le: (a, b) => unwrapNum(a) <= unwrapNum(b),
+        globalFlag: id => bridge.getGlobalFlag(unwrapNum(id)),
+        localFlag: id => Boolean(localFlags![unwrapNum(id)]),
+        hasGold: (_obj, amount) => bridge.getGold() >= unwrapNum(amount !== undefined ? amount : _obj),
+        pcQuestState: (...args) => {
+          const [a0, a1, a2] = args
+          const questId = args.length >= 3 ? unwrapNum(a1) : unwrapNum(a0)
+          const expected = args.length >= 3 ? unwrapNum(a2) : unwrapNum(a1)
+          return bridge.getQuestState(questId) === expected
+        },
+        globalQuestState: (...args) => {
+          const [a0, a1, a2] = args
+          const questId = args.length >= 3 ? unwrapNum(a1) : unwrapNum(a0)
+          const expected = args.length >= 3 ? unwrapNum(a2) : unwrapNum(a1)
+          return bridge.getQuestState(questId) === expected
+        },
+        rumorKnown: rumorId => bridge.isRumorKnown(unwrapNum(rumorId)),
+        rumorQuelled: () => false,
         daytime: () => bridge.isDaytime(),
         prowling: () => bridge.isProwling(),
         objIsDead: () => bridge.getHitPoints() <= 0,
+        canOpenPortal: () => true,
       },
       {
         get(target, prop: string) {
@@ -595,66 +677,255 @@ export class ModuleScriptHost {
     const actions = new Proxy<Record<string, (...args: unknown[]) => unknown>>(
       {
         setGlobalFlag: (id, val) => {
-          const b = Boolean(val)
-          bridge.setGlobalFlag(Number(id), b)
-          record('setGlobalFlag', [Number(id), b])
+          const flagId = unwrapNum(id)
+          const b = val === undefined ? true : Boolean(unwrapNum(val))
+          bridge.setGlobalFlag(flagId, b)
+          record('setGlobalFlag', [flagId, b])
+        },
+        clearGlobalFlag: id => {
+          const flagId = unwrapNum(id)
+          bridge.setGlobalFlag(flagId, false)
+          record('clearGlobalFlag', [flagId])
         },
         setGlobalVar: (id, val) => {
-          bridge.setGlobalVar(Number(id), Number(val))
-          record('setGlobalVar', [Number(id), Number(val)])
+          const varId = unwrapNum(id)
+          const num = unwrapNum(val)
+          bridge.setGlobalVar(varId, num)
+          record('setGlobalVar', [varId, num])
         },
         setLocalFlag: (id, val) => {
-          localFlags![Number(id)] = Boolean(val)
-          record('setLocalFlag', [Number(id), Boolean(val)])
+          const flagId = unwrapNum(id)
+          const b = val === undefined ? true : Boolean(unwrapNum(val))
+          localFlags![flagId] = b
+          record('setLocalFlag', [flagId, b])
+        },
+        clearLocalFlag: id => {
+          const flagId = unwrapNum(id)
+          localFlags![flagId] = false
+          record('clearLocalFlag', [flagId])
         },
         adjustGold: (_obj, delta) => {
-          const amt = Number(delta ?? _obj ?? 0)
+          const amt = unwrapNum(delta !== undefined ? delta : _obj)
           bridge.adjustGold(amt)
           record('adjustGold', [amt])
         },
         addExperience: (_obj, amt) => {
-          const xp = Number(amt ?? _obj ?? 0)
+          const xp = unwrapNum(amt !== undefined ? amt : _obj)
           bridge.addExperience(xp)
           record('addExperience', [xp])
         },
-        setQuestState: (questId, state) => {
-          bridge.setQuestState(Number(questId), Number(state))
-          record('setQuestState', [Number(questId), Number(state)])
+        giveQuestXp: (_obj, levelOrAmt) => {
+          const rawVal = unwrapNum(levelOrAmt !== undefined ? levelOrAmt : _obj)
+          const xp = rawVal > 0 && rawVal <= 50 ? rawVal * 200 : Math.max(0, rawVal)
+          if (xp > 0) bridge.addExperience(xp)
+          record('giveQuestXp', [xp])
+        },
+        setQuestState: (...args) => {
+          const questId = args.length >= 3 ? unwrapNum(args[1]) : unwrapNum(args[0])
+          const state = args.length >= 3 ? unwrapNum(args[2]) : unwrapNum(args[1])
+          bridge.setQuestState(questId, state)
+          record('setQuestState', [questId, state])
+        },
+        setPcQuestState: (...args) => {
+          const questId = args.length >= 3 ? unwrapNum(args[1]) : unwrapNum(args[0])
+          const state = args.length >= 3 ? unwrapNum(args[2]) : unwrapNum(args[1])
+          bridge.setQuestState(questId, state)
+          record('setPcQuestState', [questId, state])
+        },
+        setQuestGlobalState: (questId, state) => {
+          const qid = unwrapNum(questId)
+          const st = unwrapNum(state)
+          bridge.setQuestState(qid, st)
+          record('setQuestGlobalState', [qid, st])
+        },
+        setStoryState: state => {
+          const st = unwrapNum(state)
+          bridge.setStoryState?.(st)
+          record('setStoryState', [st])
+        },
+        getStoryState: outRef => {
+          const cur = bridge.getStoryState?.() ?? 0
+          writeNumTarget(outRef, cur)
+          record('getStoryState', [cur])
         },
         addRumor: rumorId => {
-          bridge.addRumor(Number(rumorId))
-          record('addRumor', [Number(rumorId)])
+          const rid = unwrapNum(rumorId)
+          bridge.addRumor(rid)
+          record('addRumor', [rid])
         },
-        addReputation: repId => {
-          bridge.addReputation(Number(repId))
-          record('addReputation', [Number(repId)])
+        setRumor: (...args) => {
+          const rid = unwrapNum(args[args.length - 1])
+          bridge.addRumor(rid)
+          record('setRumor', [rid])
+        },
+        quellRumor: (...args) => {
+          const rid = unwrapNum(args[args.length - 1])
+          record('quellRumor', [rid])
+        },
+        addReputation: (arg0, arg1) => {
+          const repId = unwrapNum(arg1 !== undefined ? arg1 : arg0)
+          bridge.addReputation(repId)
+          record('addReputation', [repId])
+        },
+        grantOneFatePoint: () => {
+          bridge.grantFatePoint?.()
+          record('grantOneFatePoint', [1])
         },
         queueSlide: slideId => {
-          bridge.queueSlide(Number(slideId))
-          record('queueSlide', [Number(slideId)])
+          const sid = unwrapNum(slideId)
+          bridge.queueSlide(sid)
+          record('queueSlide', [sid])
         },
-        floatLine: (_obj, lineId) => {
-          const id = Number(lineId ?? _obj ?? 0)
+        endGameAndPlaySlides: () => {
+          record('endGameAndPlaySlides', [])
+        },
+        floatLine: (arg0, arg1) => {
+          const firstNum = typeof arg0 === 'number' || (arg0 && typeof arg0 === 'object' && 'value' in arg0)
+          const id = firstNum ? unwrapNum(arg0) : unwrapNum(arg1)
           bridge.floatLine(id)
-          record('floatLine', [id])
+          record('floatLine', [id, attacheeName])
+        },
+        dialog: nodeId => {
+          const nid = unwrapNum(nodeId)
+          record('dialog', [nid])
+        },
+        createItem: (protoId, _target) => {
+          record('createItem', [unwrapNum(protoId)])
+        },
+        destroyItemNamed: (protoId, _target) => {
+          record('destroyItemNamed', [unwrapNum(protoId)])
+        },
+        toggleOpenClosed: target => {
+          record('toggleOpenClosed', [target])
+        },
+        setLockState: (target, lockState) => {
+          record('setLockState', [target, unwrapNum(lockState)])
+        },
+        teleport: (_who, mapNum, tileX, tileY) => {
+          record('teleport', [unwrapNum(mapNum), unwrapNum(tileX), unwrapNum(tileY)])
+        },
+        fadeAndTeleport: (fadeTime, soundId, movieId, _who, mapNum, tileX, tileY) => {
+          record('fadeAndTeleport', [
+            unwrapNum(mapNum),
+            unwrapNum(tileX),
+            unwrapNum(tileY),
+            unwrapNum(movieId),
+            unwrapNum(soundId),
+            unwrapNum(fadeTime),
+          ])
         },
         damage: (_obj, amount) => {
-          const dmg = Math.abs(Number(amount ?? _obj ?? 0))
+          const dmg = Math.abs(unwrapNum(amount !== undefined ? amount : _obj))
           bridge.adjustHitPoints(-dmg)
           record('damage', [dmg])
         },
+        applyUnresistableDamage: (_obj, amount) => {
+          const dmg = Math.abs(unwrapNum(amount !== undefined ? amount : _obj))
+          bridge.adjustHitPoints(-dmg)
+          record('applyUnresistableDamage', [dmg])
+        },
         heal: (_obj, amount) => {
-          const hp = Math.abs(Number(amount ?? _obj ?? 0))
+          const hp = Math.abs(unwrapNum(amount !== undefined ? amount : _obj))
           bridge.adjustHitPoints(hp)
           record('heal', [hp])
         },
-        assignNum: (slot, val) => {
-          vars[Number(slot)] = Number(val)
-          record('assignNum', [Number(slot), Number(val)])
+        healHp: (_obj, amount) => {
+          const hp = Math.abs(unwrapNum(amount !== undefined ? amount : _obj))
+          bridge.adjustHitPoints(hp)
+          record('healHp', [hp])
+        },
+        healFatigue: (_obj, amount) => {
+          const ft = Math.abs(unwrapNum(amount !== undefined ? amount : _obj))
+          bridge.adjustFatiguePoints?.(ft)
+          record('healFatigue', [ft])
+        },
+        getHitPoints: (_obj, outRef) => {
+          const hp = bridge.getHitPoints()
+          if (outRef !== undefined) writeNumTarget(outRef, hp)
+          return hp
+        },
+        getFatiguePoints: (_obj, outRef) => {
+          const ft = bridge.getFatiguePoints?.() ?? 20
+          if (outRef !== undefined) writeNumTarget(outRef, ft)
+          return ft
+        },
+        getCurrentHour: outRef => {
+          const h = bridge.getCurrentHour?.() ?? 12
+          if (outRef !== undefined) writeNumTarget(outRef, h)
+          return h
+        },
+        getCurrentMinute: outRef => {
+          const m = bridge.getCurrentMinute?.() ?? 0
+          if (outRef !== undefined) writeNumTarget(outRef, m)
+          return m
+        },
+        assignNum: (slotOrRef, val) => {
+          const num = unwrapNum(val)
+          writeNumTarget(slotOrRef, num)
+          record('assignNum', [num])
+        },
+        assignObj: (slotOrRef, obj) => {
+          const val = unwrapObj(obj)
+          if (slotOrRef && typeof slotOrRef === 'object' && 'value' in slotOrRef) {
+            ;(slotOrRef as { value: unknown }).value = val
+          }
+        },
+        add: (slotOrRef, a, bVal) => {
+          const res =
+            bVal === undefined ? unwrapNum(slotOrRef) + unwrapNum(a) : unwrapNum(a) + unwrapNum(bVal)
+          writeNumTarget(slotOrRef, res)
+        },
+        subtract: (slotOrRef, a, bVal) => {
+          const res =
+            bVal === undefined ? unwrapNum(slotOrRef) - unwrapNum(a) : unwrapNum(a) - unwrapNum(bVal)
+          writeNumTarget(slotOrRef, res)
+        },
+        multiply: (slotOrRef, a, bVal) => {
+          const res =
+            bVal === undefined
+              ? Math.imul(unwrapNum(slotOrRef), unwrapNum(a))
+              : Math.imul(unwrapNum(a), unwrapNum(bVal))
+          writeNumTarget(slotOrRef, res)
+        },
+        divide: (slotOrRef, a, bVal) => {
+          const lhs = bVal === undefined ? unwrapNum(slotOrRef) : unwrapNum(a)
+          const denom = bVal === undefined ? unwrapNum(a) : unwrapNum(bVal)
+          const res = denom !== 0 ? Math.trunc(lhs / denom) : 0
+          writeNumTarget(slotOrRef, res)
+        },
+        random: (a0, a1, a2) => {
+          const destIsThird = Boolean(a2 && typeof a2 === 'object' && 'value' in a2)
+          const lo = destIsThird ? unwrapNum(a0) : a2 !== undefined ? unwrapNum(a1) : 1
+          const hi = destIsThird ? Math.max(lo, unwrapNum(a1)) : a2 !== undefined ? unwrapNum(a2) : Math.max(1, unwrapNum(a1))
+          const target = destIsThird ? a2 : a0
+          const span = Math.max(1, hi - lo + 1)
+          const val = lo + Math.floor(Math.random() * span)
+          writeNumTarget(target, val)
         },
         callScript: (targetScriptId, targetLine = 0) => {
-          const nested = this.execute(String(targetScriptId), Number(targetLine), bridge, attacheeName, depth + 1)
-          record('callScript', [targetScriptId, Number(targetLine), nested.ok])
+          const nested = this.execute(
+            String(targetScriptId),
+            unwrapNum(targetLine),
+            bridge,
+            attacheeName,
+            depth + 1,
+            options,
+          )
+          for (const eff of nested.effects) effects.push(eff)
+          record('callScript', [targetScriptId, unwrapNum(targetLine), nested.ok])
+          return nested
+        },
+        callScriptAt: (targetScriptId, targetLine = 0) => {
+          const nested = this.execute(
+            String(targetScriptId),
+            unwrapNum(targetLine),
+            bridge,
+            attacheeName,
+            depth + 1,
+            options,
+          )
+          for (const eff of nested.effects) effects.push(eff)
+          record('callScriptAt', [targetScriptId, unwrapNum(targetLine), nested.ok])
           return nested
         },
       },
@@ -669,10 +940,6 @@ export class ModuleScriptHost {
     )
 
     const localObjs: Record<number, unknown> = {}
-    const unwrapNum = (v: unknown): number =>
-      v && typeof v === 'object' && 'value' in v ? Number((v as { value: unknown }).value) : Number(v ?? 0)
-    const unwrapObj = (v: unknown): unknown =>
-      v && typeof v === 'object' && 'value' in v ? (v as { value: unknown }).value : v
 
     const sharedNs = {
       flag(id: number) {
@@ -747,8 +1014,13 @@ export class ModuleScriptHost {
     }
 
     const playerRef = { id: bridge.actorId, name: 'Player' }
+    let currentLineNum = entryLine
+    let loopSkipDone = false
     const ctx: LiveScriptContext = {
       attachee: { id: entityKey, name: attacheeName },
+      attachment: {
+        counter: id => localNs.counter(id),
+      },
       triggerer: playerRef,
       player: playerRef,
       playerObject: playerRef,
@@ -766,9 +1038,43 @@ export class ModuleScriptHost {
       number: unwrapNum,
       object: unwrapObj,
       at(line, op, opcode) {
+        currentLineNum = line
         trace.push({ line, op, opcode })
       },
-      game: { conditions, actions },
+      game: {
+        conditions,
+        actions,
+        select: selector => ({ id: `${entityKey}:sel:${selector}`, name: attacheeName, selector }),
+        loopFor: () => {
+          // Single-pass safe iteration over nearby selection; if already visited, skip past loopEnd
+          const sortedLines = Object.keys(def.entryPoints)
+            .map(Number)
+            .filter(Number.isFinite)
+            .sort((a, b) => a - b)
+          if (!loopSkipDone) {
+            loopSkipDone = true
+            const nextLine = sortedLines.find(l => l > currentLineNum)
+            if (nextLine !== undefined) return { kind: 'jump', target: nextLine }
+          }
+          return { kind: 'run-default' }
+        },
+        loopEnd: () => {
+          const sortedLines = Object.keys(def.entryPoints)
+            .map(Number)
+            .filter(Number.isFinite)
+            .sort((a, b) => a - b)
+          const afterLoop = sortedLines.find(l => l > currentLineNum)
+          return afterLoop !== undefined ? { kind: 'jump', target: afterLoop } : { kind: 'run-default' }
+        },
+        loopBreak: () => {
+          const sortedLines = Object.keys(def.entryPoints)
+            .map(Number)
+            .filter(Number.isFinite)
+            .sort((a, b) => a - b)
+          const afterLoop = sortedLines.find(l => l > currentLineNum)
+          return afterLoop !== undefined ? { kind: 'jump', target: afterLoop } : { kind: 'run-default' }
+        },
+      },
     }
 
     let currentFn: ((c: LiveScriptContext) => ScriptFlowSignal) | null = startFn

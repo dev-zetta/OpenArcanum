@@ -86,6 +86,10 @@ export interface SelectedHeroIdentity {
   readonly autoLevelSteps?: readonly string[]
   readonly applyBackgroundGold?: boolean
   readonly shopItemIds?: readonly string[]
+  readonly chargenPointSteps?: ReadonlyArray<{
+    readonly kind: 'attribute' | 'skill' | 'spell' | 'discipline'
+    readonly id: string | number
+  }>
 }
 
 export const DEFAULT_HERO_IDENTITY: SelectedHeroIdentity = Object.freeze({
