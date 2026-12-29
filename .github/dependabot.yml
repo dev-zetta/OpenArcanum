@@ -1,0 +1,78 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "Europe/Prague"
+    open-pull-requests-limit: 10
+    versioning-strategy: "increase"
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      electron-runtime:
+        patterns:
+          - "electron"
+      ember-and-embroider:
+        patterns:
+          - "@ember/*"
+          - "@ember-data/*"
+          - "@embroider/*"
+          - "@glimmer/*"
+          - "@warp-drive/*"
+          - "ember-*"
+          - "babel-plugin-ember-template-compilation"
+          - "decorator-transforms"
+          - "qunit"
+          - "qunit-dom"
+          - "@types/ember-qunit"
+          - "@types/qunit"
+      pixi-rendering:
+        patterns:
+          - "pixi.js"
+          - "pixi-*"
+      codemirror-editor:
+        patterns:
+          - "codemirror"
+          - "@codemirror/*"
+      build-and-lint-tooling:
+        patterns:
+          - "typescript"
+          - "vite"
+          - "esbuild"
+          - "@biomejs/*"
+          - "@babel/*"
+          - "@rollup/*"
+          - "sass"
+          - "@types/node"
+      network-and-runtime:
+        patterns:
+          - "socket.io"
+          - "socket.io-*"
+          - "isomorphic-git"
+          - "workerpool"
+          - "lodash"
+          - "@types/lodash"
+          - "lru-cache"
+          - "mime-types"
+          - "@types/mime-types"
+          - "uuid"
+          - "pathfinding"
+          - "eventemitter3"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "Europe/Prague"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci(deps)"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
