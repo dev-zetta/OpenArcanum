@@ -49,6 +49,11 @@ import { selectBestTrainableSkill } from './oracle-skill-trainers'
 import { resolveOracleCreatureDeathSfx, resolveOracleCreatureHitSfx } from './oracle-audio-dialogue-rules'
 import { resolveArchiveMeleeSfxCue } from '../data/archive-sound-catalog'
 import { resolveNpcEntityLocomotionMetrics } from '../data/retail-entity-helpers'
+import {
+  resolveOamodEntityCombatRecord,
+  resolveOamodWeaponCombatProfile,
+  rollOamodMultiChannelDamage,
+} from '../data/archive-prototype-catalog'
 
 export async function endTurnBasedRound(b: AuthoritativeGuiBridge): Promise<{
   ok: boolean
@@ -1706,7 +1711,8 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
     b.localEquippedSlots.get('weapon') ??
     (b.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
   const weaponName = equippedWeapon?.label ?? 'Fists'
-  const weaponProfile = resolveWeaponCombatProfile(weaponName, equippedWeapon?.id)
+  const heroAptitudeForWep = b.controller.viewModel.snapshot?.actor.aptitude ?? 0
+  const weaponProfile = resolveOamodWeaponCombatProfile(b, equippedWeapon, heroAptitudeForWep)
   const rangedKind: 'firearm' | 'bow' | 'thrown' | null = weaponProfile.rangedKind
 
   if (options?.calledShot) {
@@ -1829,20 +1835,10 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   const isAnimal = Array.isArray(critter.flags)
     ? critter.flags.includes('Animal')
     : Boolean(critter.flags?.has?.('Animal'))
+  const targetCombatRec = resolveOamodEntityCombatRecord(b, found, displayName)
   let stats = b.retailCombatStats.get(sourceId)
   if (!stats) {
-    const isKerghan = sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)
-    const isWarven = sourceId.includes('9B69841C') || /warven/i.test(displayName)
-    const defaultMax = isKerghan
-      ? 120
-      : isWarven
-        ? 36
-        : isAnimal
-          ? 14
-          : /kite|wolf|bear|rat|zombie|bandit/i.test(displayName)
-            ? 18
-            : 24
-    stats = { hp: defaultMax, maxHp: defaultMax }
+    stats = { hp: targetCombatRec.initialHp, maxHp: targetCombatRec.maxHp }
     b.retailCombatStats.set(sourceId, stats)
   }
   provokeNpcAndWitnesses(b, sourceId, found)
@@ -1860,33 +1856,49 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
         : weaponProfile.rangedKind === 'thrown'
           ? (skills.throwing?.ranks ?? 0)
           : (skills.melee?.ranks ?? 0)
-  const targetBaseMeta = found.base as { armorClass?: number; resistance?: OracleResistanceProfile } | undefined
-  const wepChannel = inferWeaponDamageChannel(weaponName)
+  const wepChannel = weaponProfile.fromOamodPrototype ? weaponProfile.primaryChannel : inferWeaponDamageChannel(weaponName)
   const targetChannelRes = resolveTargetChannelResistance(
     wepChannel,
-    targetBaseMeta?.resistance,
-    targetBaseMeta?.resistance?.damage ?? 0,
+    targetCombatRec.resistance,
+    targetCombatRec.resistance.normal,
   )
   const oracleAtk = computeOracleAttackResolution({
-    baseMinDamage: weaponProfile.minDamage,
-    baseMaxDamage: weaponProfile.maxDamage,
+    baseMinDamage: weaponProfile.channelLower[0] > 0 ? weaponProfile.channelLower[0] : weaponProfile.minDamage,
+    baseMaxDamage: weaponProfile.channelUpper[0] > 0 ? weaponProfile.channelUpper[0] : weaponProfile.maxDamage,
     baseFatigueDamage: weaponProfile.fatigueDamage,
     isRanged: weaponProfile.rangedKind !== null,
-    isTechWeapon: weaponProfile.weaponClass === 'pistol' || weaponProfile.weaponClass === 'rifle' || weaponProfile.weaponClass === 'tech-gun',
+    isTechWeapon:
+      weaponProfile.complexity < 0 ||
+      weaponProfile.weaponClass === 'pistol' ||
+      weaponProfile.weaponClass === 'rifle' ||
+      weaponProfile.weaponClass === 'tech-gun',
     isUnarmed: weaponProfile.weaponClass === 'unarmed',
-    isMagickalWeapon: /arcane|magick|falchion|mystic|elven/i.test(weaponName),
+    isMagickalWeapon: weaponProfile.complexity > 0 || /arcane|magick|falchion|mystic|elven/i.test(weaponName),
     attackerSkillRanks: relevantSkill,
     attackerStrength: attrs?.strength ?? 8,
     attackerDexterity: attrs?.dexterity ?? 8,
     attackerIntelligence: attrs?.intelligence ?? 8,
     attackerAptitude: actorSnap?.aptitude ?? 0,
-    targetArmorClass: targetBaseMeta?.armorClass ?? 0,
+    targetArmorClass: targetCombatRec.armorClass,
     targetNormalResistance: targetChannelRes,
-    targetDodgeRanks: 0,
-    targetDexterity: 8,
+    targetDodgeRanks: targetCombatRec.dodgeRanks,
+    targetDexterity: targetCombatRec.dexterity,
     calledShotZone: calledZone,
   })
   let heroDamage = oracleAtk.hit ? oracleAtk.finalDamage : 0
+  // Add multi-channel elemental damage (`poison`, `electrical`, `fire`) from `.oamod` Weapon prototype!
+  if (
+    oracleAtk.hit &&
+    weaponProfile.fromOamodPrototype &&
+    (weaponProfile.channelUpper[1] > 0 || weaponProfile.channelUpper[2] > 0 || weaponProfile.channelUpper[3] > 0)
+  ) {
+    const elemRoll = rollOamodMultiChannelDamage(
+      [0, weaponProfile.channelLower[1], weaponProfile.channelLower[2], weaponProfile.channelLower[3], 0],
+      [0, weaponProfile.channelUpper[1], weaponProfile.channelUpper[2], weaponProfile.channelUpper[3], 0],
+      targetCombatRec.resistance,
+    )
+    heroDamage += elemRoll.finalDamage
+  }
   if (oracleAtk.hit && heroDamage <= 0) heroDamage = rollWeaponProfileDamage(weaponProfile)
   if (weaponBrokenBefore && heroDamage > 0) {
     heroDamage = Math.max(2, Math.round(heroDamage * 0.5))
@@ -1961,10 +1973,18 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
       ammoRemaining = spent.remaining
       shotsFired = rangedRes?.shotsFired ?? 1
       fateUsed = Boolean(rangedRes?.fateUsed)
-      const msPenalty = evaluateWeaponMinStrength(attrs?.strength ?? 8, weaponName).toHitPenaltyPct
+      const msPenalty = evaluateWeaponMinStrength(
+        attrs?.strength ?? 8,
+        weaponName,
+        weaponProfile.fromOamodPrototype ? weaponProfile.minStrength : undefined,
+      ).toHitPenaltyPct
       const msScale = Math.max(0.5, 1 - msPenalty / 100)
       const zoneMult = calledZone === 'head' ? 1.5 : calledZone === 'arms' || calledZone === 'legs' ? 1.25 : 1
-      heroDamage = Math.max(4, Math.round((rangedRes?.damage ?? 11) * zoneMult * msScale))
+      const baseRangedDmg = weaponProfile.fromOamodPrototype
+        ? rollOamodMultiChannelDamage(weaponProfile.channelLower, weaponProfile.channelUpper, targetCombatRec.resistance)
+            .finalDamage
+        : (rangedRes?.damage ?? 11)
+      heroDamage = Math.max(1, Math.round(baseRangedDmg * shotsFired * zoneMult * msScale))
       if (calledZone === 'head') criticalEffect = 'head-shot-stun'
       else if (calledZone === 'arms') criticalEffect = 'arm-shot-disarm'
       else if (calledZone === 'legs') criticalEffect = 'leg-shot-cripple'
@@ -2229,7 +2249,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   )
 
   let killed = false
-  const targetLvl = critter.stats?.level ?? 1
+  const targetLvl = targetCombatRec.level
   const perHitXp = heroDamage > 0 ? computeOraclePerHitXp(heroDamage, targetLvl) : 0
   let xpAwarded = perHitXp
   if (stats.hp > 0 && perHitXp > 0) {
@@ -2239,7 +2259,7 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   if (stats.hp <= 0) {
     killed = true
     playWorldSfx(b, resolveOracleCreatureDeathSfx(displayName), [tx, ty])
-    const killBonusXp = computeOracleCritterKillXp(targetLvl, getLoadedArchiveLoreSync().critterXpByLevel)
+    const killBonusXp = targetCombatRec.killXp
     xpAwarded = killBonusXp + perHitXp
     spawnFloatingCombatText(b, tx, ty, `+${xpAwarded} XP`, 'xp', { offsetY: -26, delayMs: 220 })
     b.retailKills++

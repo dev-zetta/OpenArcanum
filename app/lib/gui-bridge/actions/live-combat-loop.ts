@@ -41,6 +41,12 @@ import {
 } from './oracle-follower-progression'
 import { computePursuitStepTile, evaluateOracleNpcHostility } from './oracle-npc-hostility'
 import { resolveOracleCreatureAttackSfx, resolveOracleCreatureDeathSfx } from './oracle-audio-dialogue-rules'
+import {
+  resolveOamodEntityCombatRecord,
+  resolveOamodItemCombatStats,
+  resolveOamodWeaponCombatProfile,
+  rollOamodMultiChannelDamage,
+} from '../data/archive-prototype-catalog'
 
 function getRecruitedFollowerStat(
   b: AuthoritativeGuiBridge,
@@ -49,75 +55,87 @@ function getRecruitedFollowerStat(
   const key = `follower:${name}`
   let stat = b.retailCombatStats.get(key)
   if (!stat) {
-    const low = name.toLowerCase()
-    const maxHp =
-      low.includes('sogg') || low.includes('chukka') || low.includes('gorgoth')
-        ? 56
-        : low.includes('virgil')
-          ? 38
-          : 44
-    stat = { hp: maxHp, maxHp }
+    const fEnt = b.recruitedFollowerEntities.get(name)
+    if (fEnt) {
+      const rec = resolveOamodEntityCombatRecord(b, fEnt, name)
+      stat = { hp: rec.initialHp, maxHp: rec.maxHp }
+    } else {
+      const low = name.toLowerCase()
+      const maxHp =
+        low.includes('sogg') || low.includes('chukka') || low.includes('gorgoth')
+          ? 56
+          : low.includes('virgil')
+            ? 38
+            : 44
+      stat = { hp: maxHp, maxHp }
+    }
     b.retailCombatStats.set(key, stat)
   }
   return stat
 }
 
-function estimatePlayerArmorDr(b: AuthoritativeGuiBridge): number {
-  let dr = 0
-  for (const slot of ['torso', 'shield', 'helmet', 'boots', 'gauntlets'] as const) {
+function estimatePlayerResistanceProfile(b: AuthoritativeGuiBridge): {
+  readonly normal: number
+  readonly fire: number
+  readonly electrical: number
+  readonly poison: number
+  readonly magic: number
+} {
+  const aptitude = b.controller.viewModel.snapshot?.actor?.aptitude ?? 0
+  let normal = 0
+  let fire = 0
+  let electrical = 0
+  let poison = 0
+  let magic = 0
+  for (const slot of ['torso', 'shield', 'helmet', 'boots', 'gauntlets', 'ring1', 'ring2', 'medallion'] as const) {
     const it = b.localEquippedSlots.get(slot)
     if (!it || (b.getItemDurability(it)?.condition ?? 100) <= 0) continue
-    const protoStats = b.getPrototypeCombatStats(it.prototypeId)
-    if (typeof protoStats?.drAdj === 'number' && protoStats.drAdj > 0) {
-      dr += protoStats.drAdj
+    const oamod = resolveOamodItemCombatStats(b, it, aptitude)
+    if (oamod) {
+      normal += oamod.resistanceAdj.normal
+      fire += oamod.resistanceAdj.fire
+      electrical += oamod.resistanceAdj.electrical
+      poison += oamod.resistanceAdj.poison
+      magic += oamod.resistanceAdj.magic
       continue
     }
-    if (slot === 'torso') {
-      const l = it.label.toLowerCase()
-      dr += /plate|dwarven|machined/i.test(l) ? 45 : /chain|scale|mail/i.test(l) ? 30 : /leather|stud|brigandine/i.test(l) ? 18 : 8
-    } else if (slot === 'shield') {
-      dr += 10
+    const protoStats = b.getPrototypeCombatStats(it.prototypeId, it)
+    if (typeof protoStats?.drAdj === 'number' && protoStats.drAdj > 0) {
+      normal += protoStats.drAdj
     }
   }
-  return Math.min(95, dr)
+  return {
+    normal: Math.min(95, normal),
+    fire: Math.min(95, fire),
+    electrical: Math.min(95, electrical),
+    poison: Math.min(95, poison),
+    magic: Math.min(95, magic),
+  }
 }
 
 /**
  * Estimates Player Armor Class (`AC`) following Ghidra `0x43D880` + `0x4B0740` (`OriginalArmorClass.ts`):
- * sums worn armor/shield/helm/boots/gauntlets/ring AC adjustments plus derived `clamp(DX - 10, -9, 95)`.
+ * sums worn `.oamod` armor/shield/helm/boots/gauntlets/ring/medallion AC adjustments plus `clamp(DX - 10, -9, 95)`.
  */
 function estimatePlayerArmorClass(b: AuthoritativeGuiBridge): number {
-  const dx = Math.max(1, Math.min(40, Math.round(b.controller.viewModel.snapshot?.actor?.attributes.dexterity ?? 8)))
+  const snapActor = b.controller.viewModel.snapshot?.actor
+  const dx = Math.max(1, Math.min(40, Math.round(snapActor?.attributes.dexterity ?? 8)))
+  const aptitude = snapActor?.aptitude ?? 0
   let ac = Math.max(-9, Math.min(95, dx - 10))
   for (const slot of ['torso', 'shield', 'helmet', 'boots', 'gauntlets', 'ring1', 'ring2', 'medallion'] as const) {
     const it = b.localEquippedSlots.get(slot)
     if (!it || (b.getItemDurability(it)?.condition ?? 100) <= 0) continue
-    const protoStats = b.getPrototypeCombatStats(it.prototypeId)
-    if (typeof protoStats?.acAdj === 'number' && protoStats.acAdj !== 0) {
-      ac += protoStats.acAdj
+    const oamod = resolveOamodItemCombatStats(b, it, aptitude)
+    if (oamod && typeof oamod.acAdj === 'number') {
+      ac += oamod.acAdj
       continue
     }
-    const l = it.label.toLowerCase()
-    if (slot === 'torso') {
-      ac += /plate|dwarven|machined/i.test(l) ? 34 : /chain|scale|mail/i.test(l) ? 22 : /leather|stud|brigandine/i.test(l) ? 14 : 5
-    } else if (slot === 'shield') {
-      ac += /tower|large|flow|arcane/i.test(l) ? 18 : 12
-    } else if (slot === 'helmet' || slot === 'boots' || slot === 'gauntlets') {
-      ac += 4
-    } else if (/protection|ring of/i.test(l)) {
-      ac += 5
+    const protoStats = b.getPrototypeCombatStats(it.prototypeId, it)
+    if (typeof protoStats?.acAdj === 'number') {
+      ac += protoStats.acAdj
     }
   }
   return Math.max(0, Math.min(95, ac))
-}
-
-function estimateEnemyAttackEffectiveness(enemyName: string, enemyMaxHp: number, enemySpeed: number): number {
-  const approxRanks = Math.max(1, Math.min(16, Math.round(enemyMaxHp / 10)))
-  const approxDx = Math.max(4, Math.min(20, Math.round(enemySpeed)))
-  const baseEff = oracleMeleeEffectiveness(approxRanks, approxDx, 8)
-  return /guard|knight|kerghan|demon|automaton|master|assassin/i.test(enemyName)
-    ? Math.min(135, baseEff + 15)
-    : baseEff
 }
 
 interface ActiveGroundHazard {
@@ -625,7 +643,8 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       } else if (hz.dotDamage > 0) {
         let eStat = b.retailCombatStats.get(v.id)
         if (!eStat) {
-          eStat = { hp: 16, maxHp: 16 }
+          const vRec = resolveOamodEntityCombatRecord(b, v.ent, v.name)
+          eStat = { hp: vRec.initialHp, maxHp: vRec.maxHp }
           b.retailCombatStats.set(v.id, eStat)
         }
         eStat.hp = Math.max(0, eStat.hp - hz.dotDamage)
@@ -635,12 +654,12 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     }
   }
 
-  // 1. Continuous Real-Time Player Auto-Attack Loop (respects equipped weapon speed, STAT_SPEED, Encumbrance & Haste!)
+  // 1. Continuous Real-Time Player Auto-Attack Loop (respects `.oamod` weapon speed, STAT_SPEED, Encumbrance & Haste!)
   const equippedWeapon =
     b.localEquippedSlots.get('weapon') ??
     (b.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
-  const wepProf = resolveWeaponCombatProfile(equippedWeapon?.label, equippedWeapon?.id)
   const snapActorForSpeed = b.controller.viewModel.snapshot?.actor
+  const wepProf = resolveOamodWeaponCombatProfile(b, equippedWeapon, snapActorForSpeed?.aptitude ?? 0)
   const equippedLabels: string[] = []
   for (const eq of b.localEquippedSlots.values()) {
     if (eq?.label) equippedLabels.push(eq.label)
@@ -660,12 +679,10 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     maintainedSpellIds: maintainedSpellsForSpeed,
     equippedItemNames: equippedLabels,
   })
-  // Derive weapon speed from 0x4B7C30 inverse (`apCost` 2 -> speed 21, 3 -> 15, 4 -> 12, 5 -> 9, 6 -> 6)
-  const approxWeaponSpeed = Math.max(4, Math.min(25, (8 - wepProf.apCost) * 3))
   const weaponSwingMs = computeRuntimeAttackCadenceMs({
     effectiveSpeed: playerSpeedLoco.effectiveSpeed,
     baseSwingMs: wepProf.swingIntervalMs,
-    weaponSpeed: approxWeaponSpeed,
+    weaponSpeed: wepProf.weaponSpeed,
   })
   if (st.autoAttackTargetId && !st.autoAttackBusy && now - st.lastAutoSwingAt >= weaponSwingMs) {
     const stat = b.retailCombatStats.get(st.autoAttackTargetId)
@@ -760,7 +777,8 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
         pt.armed = false
         let eStat = b.retailCombatStats.get(enemy.id)
         if (!eStat) {
-          eStat = { hp: 18, maxHp: 18 }
+          const tRec = resolveOamodEntityCombatRecord(b, enemy.ent, enemy.name)
+          eStat = { hp: tRec.initialHp, maxHp: tRec.maxHp }
           b.retailCombatStats.set(enemy.id, eStat)
         }
         eStat.hp = Math.max(0, eStat.hp - pt.hpDamage)
@@ -798,8 +816,15 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       }
     }
     if (isEntityDead(enemy.ent, b)) continue
-    const stat = b.retailCombatStats.get(enemy.id)
-    const profile = classifyNpcCombatProfile(enemy.name, stat?.maxHp ?? 16)
+    const enemyRec = resolveOamodEntityCombatRecord(b, enemy.ent, enemy.name)
+    let stat = b.retailCombatStats.get(enemy.id)
+    if (!stat) {
+      stat = { hp: enemyRec.initialHp, maxHp: enemyRec.maxHp }
+      b.retailCombatStats.set(enemy.id, stat)
+    }
+    const profile = enemyRec.fromOamodPrototype
+      ? enemyRec.profile
+      : classifyNpcCombatProfile(enemy.name, stat.maxHp)
     const det = evaluateOracleProwlDetection({
       prowling: vm.prowling || isInvisible,
       prowlRanks: isInvisible ? 20 : (prowlSkill?.ranks ?? 0),
@@ -931,7 +956,7 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       ]
       const sDir = compassDirectionForDelta(sTile[0] - enemy.tile[0], sTile[1] - enemy.tile[1])
       playTransientAnim(enemy.ent, 'Attack', sDir, 380)
-      const sDmg = Math.max(1, Math.min(9, Math.round((stat?.maxHp ?? 14) / 4)))
+      const sDmg = rollOamodMultiChannelDamage(enemyRec.channelLower, enemyRec.channelUpper).finalDamage
       targetSummon.ally.hp = Math.max(0, targetSummon.ally.hp - sDmg)
       flashActorSprite(targetSummon.handle.entity, 0xff4433, 180)
       const sCue = (profile.role === 'melee' ? resolveOracleCreatureAttackSfx(enemy.name) : null) ?? profile.sfxId
@@ -980,7 +1005,8 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     if (targetFollower) {
       const fDir = compassDirectionForDelta(targetFollower.tile[0] - enemy.tile[0], targetFollower.tile[1] - enemy.tile[1])
       playTransientAnim(enemy.ent, 'Attack', fDir, 380)
-      const fDmg = Math.max(1, Math.min(9, Math.round((stat?.maxHp ?? 14) / 4)))
+      const fRec = resolveOamodEntityCombatRecord(b, targetFollower.ent, targetFollower.name)
+      const fDmg = rollOamodMultiChannelDamage(enemyRec.channelLower, enemyRec.channelUpper, fRec.resistance).finalDamage
       targetFollower.stat.hp = Math.max(0, targetFollower.stat.hp - fDmg)
       flashActorSprite(targetFollower.ent, 0xff4433, 180)
       const fCue = (profile.role === 'melee' ? resolveOracleCreatureAttackSfx(enemy.name) : null) ?? profile.sfxId
@@ -1022,7 +1048,9 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       spawnProjectileTracer(b, enemy.tile, heroTile, tracerStyle)
     }
 
-    const rawEnemyDmg = Math.max(1, Math.min(9, Math.round((stat?.maxHp ?? 14) / 4)))
+    const playerResProfile = estimatePlayerResistanceProfile(b)
+    const enemyDmgRoll = rollOamodMultiChannelDamage(enemyRec.channelLower, enemyRec.channelUpper, playerResProfile)
+    const rawEnemyDmg = enemyDmgRoll.rawTotal
     const queuedFateDef = pActor?.queuedFateAction
     if (queuedFateDef === 'auto-dodge' || queuedFateDef === 'critical-miss' || queuedFateDef === 'critical-miss-avoid') {
       void b.dispatchGameplay('fate-consume', { action: queuedFateDef }).catch(() => {})
@@ -1041,18 +1069,14 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     }
     const defRes = computeOraclePlayerDefense(
       rawEnemyDmg,
-      estimatePlayerArmorDr(b),
+      playerResProfile.normal,
       pActor?.skills.dodge?.ranks ?? 0,
       pActor?.attributes.dexterity ?? 8,
       pActor?.attributes.intelligence ?? 8,
       undefined,
       {
         playerArmorClass: estimatePlayerArmorClass(b),
-        enemyAttackEffectiveness: estimateEnemyAttackEffectiveness(
-          enemy.name,
-          stat?.maxHp ?? 14,
-          enemyLoco.effectiveSpeed,
-        ),
+        enemyAttackEffectiveness: enemyRec.attackEffectiveness,
       },
     )
     if (defRes.dodged) {
@@ -1067,7 +1091,7 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       b.scheduleSync(0)
       continue
     }
-    const enemyDmg = defRes.finalDamage
+    const enemyDmg = Math.max(1, enemyDmgRoll.finalDamage)
     if (st.reflectiveShieldUntil > now && profile.role !== 'melee') {
       const reflected = Math.max(1, Math.round(enemyDmg * 0.5))
       let eStat = b.retailCombatStats.get(enemy.id)
@@ -1224,9 +1248,10 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       })
       const bonus = b.computeCompanionWeaponBonus(fName).bonus
       const dmg = Math.max(4, 6 + bonus + fProg.meleeDamageBonus)
+      const targetRec = resolveOamodEntityCombatRecord(b, primaryTarget.ent, primaryTarget.name)
       let enemyStat = b.retailCombatStats.get(primaryTarget.id)
       if (!enemyStat) {
-        enemyStat = { hp: 16, maxHp: 16 }
+        enemyStat = { hp: targetRec.initialHp, maxHp: targetRec.maxHp }
         b.retailCombatStats.set(primaryTarget.id, enemyStat)
       }
       enemyStat.hp = Math.max(0, enemyStat.hp - dmg)
@@ -1246,8 +1271,8 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
             void enemyVis.sprite.change(enemyVis).catch(() => {})
           }
         }
-        b.pushLog(`${fName} defeats ${primaryTarget.name}! (+120 XP)`)
-        void b.dispatchGameplay('grant-party-xp', { xp: 120, source: `kill:${primaryTarget.name}` }).catch(() => {})
+        b.pushLog(`${fName} defeats ${primaryTarget.name}! (+${targetRec.killXp} XP)`)
+        void b.dispatchGameplay('grant-party-xp', { xp: targetRec.killXp, source: `kill:${primaryTarget.name}` }).catch(() => {})
         if (st.autoAttackTargetId === primaryTarget.id) {
           st.autoAttackTargetId = null
         }
@@ -1306,9 +1331,10 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
       const dir = compassDirectionForDelta(nearest.tile[0] - sx, nearest.tile[1] - sy)
       playSummonedAllyAttackAnim(handle, dir, 360)
       const dmg = Math.max(4, ally.attackDamage)
+      const nearRec = resolveOamodEntityCombatRecord(b, nearest.ent, nearest.name)
       let enemyStat = b.retailCombatStats.get(nearest.id)
       if (!enemyStat) {
-        enemyStat = { hp: 16, maxHp: 16 }
+        enemyStat = { hp: nearRec.initialHp, maxHp: nearRec.maxHp }
         b.retailCombatStats.set(nearest.id, enemyStat)
       }
       enemyStat.hp = Math.max(0, enemyStat.hp - dmg)
@@ -1329,8 +1355,8 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
             void enemyVis.sprite.change(enemyVis).catch(() => {})
           }
         }
-        b.pushLog(`${ally.name} defeats ${nearest.name}! (+120 XP)`)
-        void b.dispatchGameplay('grant-party-xp', { xp: 120, source: `kill:${nearest.name}` }).catch(() => {})
+        b.pushLog(`${ally.name} defeats ${nearest.name}! (+${nearRec.killXp} XP)`)
+        void b.dispatchGameplay('grant-party-xp', { xp: nearRec.killXp, source: `kill:${nearest.name}` }).catch(() => {})
         if (st.autoAttackTargetId === nearest.id) {
           st.autoAttackTargetId = null
         }
@@ -1509,9 +1535,10 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
         typeof actor.summonDamage === 'number'
           ? Math.max(4, actor.summonDamage)
           : Math.max(4, 6 + b.computeCompanionWeaponBonus(actor.name).bonus)
+      const tbTargetRec = resolveOamodEntityCombatRecord(b, target.ent, target.name)
       let enemyStat = b.retailCombatStats.get(target.id)
       if (!enemyStat) {
-        enemyStat = { hp: 16, maxHp: 16 }
+        enemyStat = { hp: tbTargetRec.initialHp, maxHp: tbTargetRec.maxHp }
         b.retailCombatStats.set(target.id, enemyStat)
       }
       enemyStat.hp = Math.max(0, enemyStat.hp - dmg)
@@ -1531,8 +1558,8 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
           enemyVis.animation = 'FallDown'
           if (typeof enemyVis.sprite?.change === 'function') void enemyVis.sprite.change(enemyVis).catch(() => {})
         }
-        b.pushLog(`${actor.name} defeats ${target.name} during the party turn! (+120 XP)`)
-        await b.dispatchGameplay('grant-party-xp', { xp: 120, source: `kill:${target.name}` }).catch(() => {})
+        b.pushLog(`${actor.name} defeats ${target.name} during the party turn! (+${tbTargetRec.killXp} XP)`)
+        await b.dispatchGameplay('grant-party-xp', { xp: tbTargetRec.killXp, source: `kill:${target.name}` }).catch(() => {})
       } else {
         b.pushLog(`${actor.name} strikes ${target.name} for ${dmg} dmg (${enemyStat.hp}/${enemyStat.maxHp} HP).`)
       }
@@ -1542,8 +1569,15 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
     // Enemy turn in Speed-ordered queue
     const enemy = actor.enemy
     if (isEntityDead(enemy.ent, b)) continue
-    const stat = b.retailCombatStats.get(enemy.id)
-    const profile = classifyNpcCombatProfile(enemy.name, stat?.maxHp ?? 16)
+    const tbEnemyRec = resolveOamodEntityCombatRecord(b, enemy.ent, enemy.name)
+    let stat = b.retailCombatStats.get(enemy.id)
+    if (!stat) {
+      stat = { hp: tbEnemyRec.initialHp, maxHp: tbEnemyRec.maxHp }
+      b.retailCombatStats.set(enemy.id, stat)
+    }
+    const profile = tbEnemyRec.fromOamodPrototype
+      ? tbEnemyRec.profile
+      : classifyNpcCombatProfile(enemy.name, stat.maxHp)
     const det = evaluateOracleProwlDetection({
       prowling: vm.prowling,
       prowlRanks: prowlSkill?.ranks ?? 0,
@@ -1585,7 +1619,9 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
 
     const tbRange = profile.role === 'melee' ? 3.2 : profile.attackRange
     // Turn-Based enemy targeting: check if a closer living summoned ally or recruited follower is in range
-    const rawDmg = Math.max(1, Math.min(9, Math.round((stat?.maxHp ?? 14) / 4)))
+    const playerTbRes = estimatePlayerResistanceProfile(b)
+    const tbDmgRoll = rollOamodMultiChannelDamage(tbEnemyRec.channelLower, tbEnemyRec.channelUpper, playerTbRes)
+    const rawDmg = tbDmgRoll.rawTotal
     let tbSummonTarget: { ally: (typeof b.summonedAllies)[number]; handle: SummonedAllyWorldRef; dist: number } | null = null
     for (const ally of b.summonedAllies) {
       if (ally.hp <= 0) continue
@@ -1685,18 +1721,14 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
 
     const defRes = computeOraclePlayerDefense(
       rawDmg,
-      estimatePlayerArmorDr(b),
+      playerTbRes.normal,
       pActor?.skills.dodge?.ranks ?? 0,
       pActor?.attributes.dexterity ?? 8,
       pActor?.attributes.intelligence ?? 8,
       undefined,
       {
         playerArmorClass: estimatePlayerArmorClass(b),
-        enemyAttackEffectiveness: estimateEnemyAttackEffectiveness(
-          enemy.name,
-          stat?.maxHp ?? 14,
-          actor.speed,
-        ),
+        enemyAttackEffectiveness: tbEnemyRec.attackEffectiveness,
       },
     )
     if (defRes.dodged) {
@@ -1712,7 +1744,7 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
     }
 
     if (equippedTorso) b.degradeItemDurability(equippedTorso, 2)
-    const dmg = Math.max(1, Math.round(defRes.finalDamage * (hasVelorien ? 0.7 : 1)))
+    const dmg = Math.max(1, Math.round(tbDmgRoll.finalDamage * (hasVelorien ? 0.7 : 1)))
     enemyCounterDamage += dmg
     flashActorSprite(heroEntity, 0xff4433, 180)
     const enemyAttackCue =

@@ -28,9 +28,10 @@ export function inferArmorItemSize(label: string): ActorBodySize | null {
 export function evaluateArmorSizeCompatibility(
   race: string | null | undefined,
   itemLabel: string,
+  explicitItemSize?: ActorBodySize | null,
 ): { readonly compatible: boolean; readonly actorSize: ActorBodySize; readonly itemSize: ActorBodySize | null; readonly reason?: string } {
   const actorSize = resolveActorBodySize(race)
-  const itemSize = inferArmorItemSize(itemLabel)
+  const itemSize = explicitItemSize !== undefined ? explicitItemSize : inferArmorItemSize(itemLabel)
   if (!itemSize || itemSize === actorSize) {
     return { compatible: true, actorSize, itemSize }
   }
@@ -53,8 +54,12 @@ export function inferWeaponMinStrength(label: string): number {
 export function evaluateWeaponMinStrength(
   strength: number,
   itemLabel: string,
+  explicitMinStrength?: number | null,
 ): { readonly meetsRequirement: boolean; readonly minStrength: number; readonly deficit: number; readonly toHitPenaltyPct: number } {
-  const minStrength = inferWeaponMinStrength(itemLabel)
+  const minStrength =
+    typeof explicitMinStrength === 'number' && Number.isFinite(explicitMinStrength) && explicitMinStrength > 0
+      ? Math.round(explicitMinStrength)
+      : inferWeaponMinStrength(itemLabel)
   const st = Number.isFinite(strength) ? Math.max(1, Math.trunc(strength)) : 8
   const deficit = Math.max(0, minStrength - st)
   return {
@@ -107,19 +112,29 @@ export function resolveTwoHandedShieldConflict(options: {
   readonly equippingLabel: string
   readonly currentWeaponLabel?: string | null
   readonly hasShieldEquipped: boolean
+  readonly explicitEquippingTwoHanded?: boolean | null
+  readonly explicitCurrentWeaponTwoHanded?: boolean | null
 }): {
   readonly unequipShield: boolean
   readonly unequipWeapon: boolean
   readonly reason?: string
 } {
-  if (options.equippingSlot === 'weapon' && isTwoHandedWeapon(options.equippingLabel) && options.hasShieldEquipped) {
+  const equippingIs2H =
+    typeof options.explicitEquippingTwoHanded === 'boolean'
+      ? options.explicitEquippingTwoHanded
+      : isTwoHandedWeapon(options.equippingLabel)
+  const currentIs2H =
+    typeof options.explicitCurrentWeaponTwoHanded === 'boolean'
+      ? options.explicitCurrentWeaponTwoHanded
+      : isTwoHandedWeapon(options.currentWeaponLabel)
+  if (options.equippingSlot === 'weapon' && equippingIs2H && options.hasShieldEquipped) {
     return {
       unequipShield: true,
       unequipWeapon: false,
       reason: `${options.equippingLabel} requires two hands — unequipped shield.`,
     }
   }
-  if (options.equippingSlot === 'shield' && isTwoHandedWeapon(options.currentWeaponLabel)) {
+  if (options.equippingSlot === 'shield' && currentIs2H) {
     return {
       unequipShield: false,
       unequipWeapon: true,

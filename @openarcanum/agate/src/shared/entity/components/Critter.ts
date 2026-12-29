@@ -125,13 +125,15 @@ export default class Critter extends Component {
   }
 
   maxHealth() {
-    let { base } = this.entity
-
-    let health = base.health.points + base.health.adjustment
-
-    health += this.stats.strength * 2
-    health += this.stats.willpower
-    return health
+    const { base } = this.entity
+    // Exact Ghidra 0x0043D5A0 Critter Maximum Hit Points (`OriginalCritterResources.ts`):
+    // WP + 4 + 2*(LV + ST) + 4*HP_PTS + HP_ADJ
+    const wp = this.stats.willpower ?? 8
+    const lv = this.stats.level ?? 1
+    const st = this.stats.strength ?? 8
+    const pts = base.health.points ?? 0
+    const adj = base.health.adjustment ?? 0
+    return Math.max(1, wp + 4 + 2 * (lv + st) + 4 * pts + adj)
   }
 
   currentHealth() {

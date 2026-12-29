@@ -42,6 +42,7 @@ import {
   syncSpottedTrapMarkersAndDungeonLos,
   syncMaintainedSpellAura,
 } from './gui-bridge/actions/combat-vfx-overlay'
+import { resolveOamodItemCombatStats } from './gui-bridge/data/archive-prototype-catalog'
 import {
   disposeWorldTargetOverlay,
   startWorldTargetOverlay,
@@ -2725,69 +2726,48 @@ export class AuthoritativeGuiBridge {
       })
   }
 
-  getPrototypeCombatStats(prototypeId?: number): {
+  getPrototypeCombatStats(
+    prototypeId?: number,
+    itemQuery?: { readonly label?: string | null; readonly id?: string | null },
+  ): {
     readonly invAid: number | null
     readonly acAdj: number | null
     readonly drAdj: number | null
     readonly damageLower: number | null
     readonly damageUpper: number | null
   } | null {
+    const aptitude = this.controller.viewModel.snapshot?.actor.aptitude ?? 0
+    const fromOamod = resolveOamodItemCombatStats(
+      this,
+      {
+        ...(prototypeId !== undefined ? { prototypeId } : {}),
+        ...(itemQuery?.id ? { id: itemQuery.id } : {}),
+        ...(itemQuery?.label ? { label: itemQuery.label } : {}),
+      },
+      aptitude,
+    )
+    if (fromOamod) {
+      const entry = {
+        invAid: fromOamod.invAid,
+        acAdj: fromOamod.acAdj,
+        drAdj: fromOamod.drAdj,
+        damageLower: fromOamod.damageLower,
+        damageUpper: fromOamod.damageUpper,
+      }
+      this.prototypeStatsCache.set(fromOamod.prototypeId, entry)
+      return entry
+    }
     if (prototypeId === undefined || !Number.isInteger(prototypeId)) return null
     const cached = this.prototypeStatsCache.get(prototypeId)
     if (cached) return cached
-    const protos = (
-      this.client as unknown as {
-        world?: {
-          entityManager?: {
-            prototypes?: Map<
-              string,
-              {
-                item?: { invAid?: number }
-                armor?: {
-                  armorClassAdjustment?: number
-                  magicArmorClassAdjustment?: number
-                  resistanceAdjustment?: { damage?: number }
-                  magicResistanceAdjustment?: { damage?: number }
-                }
-                weapon?: { damageLower?: number[]; damageUpper?: number[] }
-              }
-            >
-          }
-        }
-      }
-    ).world?.entityManager?.prototypes
-    const proto = protos?.get(String(prototypeId))
-    if (proto) {
-      const entry = {
-        invAid: typeof proto.item?.invAid === 'number' ? proto.item.invAid : null,
-        acAdj:
-          typeof proto.armor?.armorClassAdjustment === 'number'
-            ? proto.armor.armorClassAdjustment + (proto.armor.magicArmorClassAdjustment ?? 0)
-            : null,
-        drAdj:
-          typeof proto.armor?.resistanceAdjustment?.damage === 'number'
-            ? proto.armor.resistanceAdjustment.damage + (proto.armor.magicResistanceAdjustment?.damage ?? 0)
-            : null,
-        damageLower:
-          Array.isArray(proto.weapon?.damageLower) && typeof proto.weapon.damageLower[0] === 'number'
-            ? proto.weapon.damageLower[0]
-            : null,
-        damageUpper:
-          Array.isArray(proto.weapon?.damageUpper) && typeof proto.weapon.damageUpper[0] === 'number'
-            ? proto.weapon.damageUpper[0]
-            : null,
-      }
-      this.prototypeStatsCache.set(prototypeId, entry)
-      return entry
-    }
     this.queuePrototypeStatsFetch(prototypeId)
     return null
   }
 
-  resolveItemVisual(item: { label: string; prototypeId?: number; invAid?: number }): ResolvedItemVisual {
+  resolveItemVisual(item: { label: string; prototypeId?: number; invAid?: number; id?: string }): ResolvedItemVisual {
     let invAid = item.invAid
-    if (invAid === undefined && item.prototypeId !== undefined) {
-      const stats = this.getPrototypeCombatStats(item.prototypeId)
+    if (invAid === undefined) {
+      const stats = this.getPrototypeCombatStats(item.prototypeId, { label: item.label, id: item.id })
       if (typeof stats?.invAid === 'number') {
         invAid = stats.invAid
       }

@@ -366,6 +366,12 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
               } : null,
               animatedScenery,
               portals: { total: portalTotal, closed: portalClosed, open: portalOpen, sample: portalSample },
+              prototypeCatalog: {
+                loadedPrototypes: c?.world?.entityManager?.prototypes?.size ?? 0,
+                retailDescriptions: Object.keys(bridge?.retailDescriptions ?? {}).length,
+                retailInvenSources: Object.keys(bridge?.retailInvenSources ?? {}).length,
+                telemetry: globalThis.__oaPrototypeTelemetry ?? null,
+              },
             };
           })(),
         },

@@ -61,6 +61,7 @@ import {
 } from './oracle-equipment-rules'
 import { resolveOracleConsumableEffect } from './oracle-timed-effects'
 import { classifyCraftedDevice, evaluateThrownDeviceAttack } from './oracle-crafted-devices'
+import { resolveOamodItemCombatStats } from '../data/archive-prototype-catalog'
 
 function resolveArmorAppearanceKey(label: string | null | undefined): string {
   if (!label) return 'Underwear'
@@ -756,8 +757,9 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
 
   if (found.equipSlots && found.equipSlots.length > 0) {
     const heroActor = b.controller.viewModel.snapshot?.actor
+    const foundProtoStats = resolveOamodItemCombatStats(b, found, heroActor?.aptitude ?? 0)
     if (found.equipSlots[0] === 'torso') {
-      const sizeCheck = evaluateArmorSizeCompatibility(heroActor?.race, found.label)
+      const sizeCheck = evaluateArmorSizeCompatibility(heroActor?.race, found.label, foundProtoStats?.armorBodySize)
       if (!sizeCheck.compatible) {
         b.pushLog(sizeCheck.reason ?? `${found.label} does not fit your race!`)
         b.scheduleSync(0)
@@ -765,7 +767,11 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
       }
     }
     if (found.equipSlots[0] === 'weapon') {
-      const msCheck = evaluateWeaponMinStrength(heroActor?.attributes.strength ?? 8, found.label)
+      const msCheck = evaluateWeaponMinStrength(
+        heroActor?.attributes.strength ?? 8,
+        found.label,
+        foundProtoStats?.minStrength,
+      )
       if (!msCheck.meetsRequirement) {
         b.pushLog(`Warning: ${found.label} requires ST ${msCheck.minStrength} (-${msCheck.toHitPenaltyPct}% to-hit penalty).`)
       }
@@ -774,6 +780,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     const curWep =
       b.localEquippedSlots.get('weapon') ??
       (b.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
+    const curWepProtoStats = curWep ? resolveOamodItemCombatStats(b, curWep, heroActor?.aptitude ?? 0) : null
     const hasShield =
       b.localEquippedSlots.has('shield') ||
       Boolean((b.latestInventory?.items ?? []).some(i => i.equippedSlot === 'shield'))
@@ -782,6 +789,8 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
       equippingLabel: found.label,
       currentWeaponLabel: curWep?.label,
       hasShieldEquipped: hasShield,
+      explicitEquippingTwoHanded: foundProtoStats?.twoHanded,
+      explicitCurrentWeaponTwoHanded: curWepProtoStats?.twoHanded,
     })
     if (handConflict.unequipShield) {
       b.localEquippedSlots.delete('shield')
@@ -809,8 +818,9 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
   const inferredSlot = b.inferEquipmentSlot(found)
   if (inferredSlot) {
     const heroActor = b.controller.viewModel.snapshot?.actor
+    const foundProtoStats = resolveOamodItemCombatStats(b, found, heroActor?.aptitude ?? 0)
     if (inferredSlot === 'torso') {
-      const sizeCheck = evaluateArmorSizeCompatibility(heroActor?.race, found.label)
+      const sizeCheck = evaluateArmorSizeCompatibility(heroActor?.race, found.label, foundProtoStats?.armorBodySize)
       if (!sizeCheck.compatible) {
         b.pushLog(sizeCheck.reason ?? `${found.label} does not fit your race!`)
         b.scheduleSync(0)
@@ -818,7 +828,11 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
       }
     }
     if (inferredSlot === 'weapon') {
-      const msCheck = evaluateWeaponMinStrength(heroActor?.attributes.strength ?? 8, found.label)
+      const msCheck = evaluateWeaponMinStrength(
+        heroActor?.attributes.strength ?? 8,
+        found.label,
+        foundProtoStats?.minStrength,
+      )
       if (!msCheck.meetsRequirement) {
         b.pushLog(`Warning: ${found.label} requires ST ${msCheck.minStrength} (-${msCheck.toHitPenaltyPct}% to-hit penalty).`)
       }
@@ -826,6 +840,7 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     const curWep =
       b.localEquippedSlots.get('weapon') ??
       (b.latestInventory?.items ?? []).find(i => i.equippedSlot === 'weapon')
+    const curWepProtoStats = curWep ? resolveOamodItemCombatStats(b, curWep, heroActor?.aptitude ?? 0) : null
     const hasShield =
       b.localEquippedSlots.has('shield') ||
       Boolean((b.latestInventory?.items ?? []).some(i => i.equippedSlot === 'shield'))
@@ -834,6 +849,8 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
       equippingLabel: found.label,
       currentWeaponLabel: curWep?.label,
       hasShieldEquipped: hasShield,
+      explicitEquippingTwoHanded: foundProtoStats?.twoHanded,
+      explicitCurrentWeaponTwoHanded: curWepProtoStats?.twoHanded,
     })
     if (handConflict.unequipShield) {
       b.localEquippedSlots.delete('shield')

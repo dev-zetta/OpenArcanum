@@ -59,6 +59,19 @@ interface PlaytestStatus {
           readonly open: number
           readonly sample: readonly PortalSample[]
         }
+        readonly prototypeCatalog?: {
+          readonly loadedPrototypes: number
+          readonly retailDescriptions: number
+          readonly retailInvenSources: number
+          readonly telemetry?: {
+            readonly weaponOamodHits: number
+            readonly weaponHeuristicFallbacks: number
+            readonly armorOamodHits: number
+            readonly armorHeuristicFallbacks: number
+            readonly npcOamodHits: number
+            readonly npcHeuristicFallbacks: number
+          } | null
+        }
       }
     }
     readonly nearbyEntities?: ReadonlyArray<{
@@ -87,10 +100,19 @@ async function runPass1Behavioral(): Promise<void> {
   await launchPlaytestSession({ show: false, deviceScaleFactor: 1 })
   try {
     await callPlaytestApi('POST', '/start-game', { mode: 'pregen', pregenIndex: 0 })
+    await wait(350)
     const s0 = await getStatus()
     const inv0 = s0.rendererState?.renderer?.worldInvariants
     const fb0 = s0.rendererState?.renderer?.fallbacks
     assert.ok(inv0?.heroSprite, 'Expected heroSprite telemetry in Crash Site')
+    const pCat0 = inv0?.prototypeCatalog
+    assert.ok(
+      (pCat0?.loadedPrototypes ?? 0) >= 1400 && (pCat0?.retailDescriptions ?? 0) >= 3000,
+      `Expected >=1400 converted .oamod prototypes and >=3000 Description.json entries loaded in memory (got ${JSON.stringify(pCat0)})`,
+    )
+    console.log(
+      `[invariants]   OK: Direct .oamod catalog loaded (${pCat0?.loadedPrototypes} prototypes, ${pCat0?.retailDescriptions} descriptions, ${pCat0?.retailInvenSources} invenSources)`,
+    )
     assert.notEqual(inv0.heroSprite.armor, 'Underwear', 'Hero must not fall back to Underwear while wearing Smoking Jacket')
     assert.ok(
       !String(inv0.heroSprite.path ?? '').includes('/Underwear/'),
@@ -358,6 +380,20 @@ async function runPass1Behavioral(): Promise<void> {
     console.log('[invariants]   OK: Day/Night lighting phase & LockedNight door schedule verified (open by day, locked at night)')
 
     const finalSt = await getStatus()
+    const finalProtoTel = finalSt.rendererState?.renderer?.worldInvariants?.prototypeCatalog?.telemetry
+    if (finalProtoTel) {
+      assert.equal(
+        finalProtoTel.weaponHeuristicFallbacks,
+        0,
+        `Expected 0 weapon heuristic fallbacks on .oamod retail run: ${JSON.stringify(finalProtoTel)}`,
+      )
+      assert.equal(
+        finalProtoTel.npcHeuristicFallbacks,
+        0,
+        `Expected 0 NPC combat heuristic fallbacks on .oamod retail run: ${JSON.stringify(finalProtoTel)}`,
+      )
+      console.log('[invariants]   OK: Zero heuristic combat/item fallbacks:', JSON.stringify(finalProtoTel))
+    }
     assert.equal(
       finalSt.diagnostics?.errors?.length ?? 0,
       0,
